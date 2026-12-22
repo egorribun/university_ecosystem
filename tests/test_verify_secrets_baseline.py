@@ -61744,8 +61744,8 @@ _RENEWAL_PINS = {
             " 85 d4 46 22 45 f1 71 0c f0 2b b9 33 85 0b 0a c1"
         ),
         bytes.fromhex(
-            "08 5d 4c d4 ba 24 2f ec 19 c6 2f 48 47 8a ee 3b"
-            " 67 48 be d6 8e af 28 c0 99 30 a1 47 c6 11 2a 4c"
+            "51 bd 11 3f 88 cc 1d 8b 42 e5 88 e1 1c a6 63 4a"
+            " b2 e4 99 7b 4e 7c 47 92 05 67 bb a9 3e 54 06 81"
         ),
     ),
     _RENEWAL_LEDGER: (
@@ -61764,8 +61764,8 @@ _RENEWAL_PINS = {
             " 9e 4b 61 90 93 c7 6c da d2 e0 30 33 d2 4b 1f 2b"
         ),
         bytes.fromhex(
-            "60 b8 ba 1c c0 1a a7 df 81 ea 9d cc b9 66 10 da"
-            " 18 16 ad e9 e6 73 6a 5e 6d bc 30 0b 28 17 ee 25"
+            "d1 6d 14 c7 d5 21 7a dc 59 09 e7 64 d0 4e 59 ef"
+            " 65 a5 7a be 1a 88 4d ff 31 af 51 97 07 6a dc 43"
         ),
     ),
     _RENEWAL_VALIDATOR: (
@@ -61774,8 +61774,8 @@ _RENEWAL_PINS = {
             " 68 5c cf f1 63 d1 82 79 8f fd 0b 49 0c c3 33 c3"
         ),
         bytes.fromhex(
-            "5e 0b 8a d5 e2 29 45 e8 f3 42 b7 5f e9 2a f3 c9"
-            " a0 89 d9 bc 7b 1a d8 12 ff 94 a1 f3 0e eb 4c 61"
+            "0a 0d 10 b0 c4 27 16 fe ff a6 d9 91 c8 06 0e e9"
+            " e4 70 ee 50 50 8b 1e dc a5 71 10 e9 65 49 fb 63"
         ),
     ),
     _RENEWAL_CONTRACT: (
@@ -61832,16 +61832,18 @@ def _renewal_identity(path: str, generation: int) -> list[int]:
     return _nov15_identity(_RENEWAL_PINS[path][generation].hex())
 
 
-# path -> ((current fragment, predecessor fragment, occurrences), ...)
-_RENEWAL_REVERSALS: dict[str, tuple[tuple[bytes, bytes, int], ...]] = {
+# path -> ((current fragment, predecessor fragment, occurrences, predecessor
+# fragments that were never renewed), ...)
+_RENEWAL_REVERSALS: dict[str, tuple[tuple[bytes, bytes, int, int], ...]] = {
     _RENEWAL_LEDGER: (
         (
             _renewal_hex(_RENEWAL_CONTRACT, 1),
             _renewal_hex(_RENEWAL_CONTRACT, 0),
             1,
+            0,
         ),
-        (b'"approved": "2026-12-15"', b'"approved": "2026-11-05"', _RENEWAL_ROWS),
-        (b'"expires": "2027-03-15"', b'"expires": "2027-01-10"', _RENEWAL_ROWS),
+        (b'"approved": "2026-12-15"', b'"approved": "2026-11-05"', _RENEWAL_ROWS, 0),
+        (b'"expires": "2027-03-15"', b'"expires": "2027-01-10"', _RENEWAL_ROWS, 0),
     ),
     _RENEWAL_IGNORE: (
         (
@@ -61850,9 +61852,11 @@ _RENEWAL_REVERSALS: dict[str, tuple[tuple[bytes, bytes, int], ...]] = {
             b"  - id: KSV-0012\n",
             b"(ADR-047 addendum).\n  - id: KSV-0012\n",
             1,
+            0,
         ),
-        (b"expired_at: 2027-03-15", b"expired_at: 2027-01-10", 14),
-        (b"expiry 2027-03-15", b"expiry 2027-01-10", 4),
+        # GHSA-6mp9-8xrw-74r4 keeps its date in the live file.
+        (b"expired_at: 2027-03-15", b"expired_at: 2027-01-10", 13, 1),
+        (b"expiry 2027-03-15", b"expiry 2027-01-10", 3, 1),
         (
             b"verify_dependency_review_scope.py (renewed\n"
             b"# once to 2027-03-15, owner decision 2026-12-06, ADR-047). The finding"
@@ -61862,10 +61866,11 @@ _RENEWAL_REVERSALS: dict[str, tuple[tuple[bytes, bytes, int], ...]] = {
             b"# finding has no patched release; it is pulled in through"
             b" services/caddy only.\n",
             1,
+            0,
         ),
     ),
     _RENEWAL_VALIDATOR: (
-        (_renewal_hex(_RENEWAL_IGNORE, 1), _renewal_hex(_RENEWAL_IGNORE, 0), 1),
+        (_renewal_hex(_RENEWAL_IGNORE, 1), _renewal_hex(_RENEWAL_IGNORE, 0), 1, 0),
         (
             b"# Owner decision 2026-12-06 (ADR-047): renewed once, for one 90-day"
             b" cycle, to\n"
@@ -61873,6 +61878,7 @@ _RENEWAL_REVERSALS: dict[str, tuple[tuple[bytes, bytes, int], ...]] = {
             b"EXPECTED_IGNORE_EXPIRY = date(2027, 3, 15)\n",
             b"EXPECTED_IGNORE_EXPIRY = date(2027, 1, 10)\n",
             1,
+            0,
         ),
     ),
     _RENEWAL_CONTRACT: (
@@ -61882,6 +61888,7 @@ _RENEWAL_REVERSALS: dict[str, tuple[tuple[bytes, bytes, int], ...]] = {
             b'scoped_fixture_entries] == [\n        "2027-01-10",\n'
             b'        "2027-01-10",\n',
             1,
+            0,
         ),
     ),
 }
@@ -61954,9 +61961,11 @@ def _renewal_source_predecessor(path: str, actual: bytes) -> bytes:
         ).encode("utf-8")
     else:
         restored = actual
-        for current_fragment, predecessor_fragment, count in _RENEWAL_REVERSALS[path]:
+        for current_fragment, predecessor_fragment, count, kept in _RENEWAL_REVERSALS[
+            path
+        ]:
             assert restored.count(current_fragment) == count, message
-            assert restored.count(predecessor_fragment) == 0, message
+            assert restored.count(predecessor_fragment) == kept, message
             restored = restored.replace(current_fragment, predecessor_fragment)
     assert hashlib.sha256(restored).digest() == previous, message
     return restored
@@ -62056,8 +62065,12 @@ def test_renewal_changes_only_dates_and_the_rebound_digests() -> None:
 
 def test_renewal_binds_the_live_trivy_ignore_policy() -> None:
     ignore_policy = _renewal_live_bytes(_RENEWAL_IGNORE)
-    assert b"2027-01-10" not in ignore_policy
-    assert ignore_policy.count(b"expired_at: 2027-03-15") == 14
+    # Only GHSA-6mp9-8xrw-74r4, which the renewal does not cover, keeps the
+    # first expiry.
+    assert ignore_policy.count(b"expired_at: 2027-03-15") == 13
+    assert ignore_policy.count(b"expired_at: 2027-01-10") == 1
+    unrenewed = ignore_policy[ignore_policy.index(b"  - id: GHSA-6mp9-8xrw-74r4\n") :]
+    assert unrenewed.count(b"2027-01-10") == 2 and b"2027-03-15" not in unrenewed
     validator = _renewal_live_bytes(_RENEWAL_VALIDATOR)
     assert validator.count(_renewal_hex(_RENEWAL_IGNORE, 1)) == 1
     assert _renewal_hex(_RENEWAL_IGNORE, 0) not in validator
@@ -62094,7 +62107,7 @@ def test_renewal_structural_checks_decide_for_a_pinned_edit(
     path: str, index: int, mutation: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     actual = _renewal_live_bytes(path)
-    current_fragment, predecessor_fragment, count = _RENEWAL_REVERSALS[path][index]
+    current_fragment, predecessor_fragment, count, _ = _RENEWAL_REVERSALS[path][index]
     assert actual.count(current_fragment) == count
     if mutation == "duplicate":
         changed = actual.replace(current_fragment, current_fragment * 2, 1)

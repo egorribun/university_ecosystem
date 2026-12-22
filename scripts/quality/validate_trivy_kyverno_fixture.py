@@ -20,7 +20,7 @@ EXPECTED_FIXTURE_SHA256 = (
     "866376024f7d68dc94ffa11e3ad010f5edbcd610af7f61342c46f33b7400cd45"
 )
 EXPECTED_IGNORE_POLICY_SHA256 = (
-    "60b8ba1cc01aa7df81ea9dccb96610da1816ade9e6736a5e6dbc300b2817ee25"
+    "d16d14c7d5217adc5909e764d04e59ef65a57abe1a884dff31af5197076adc43"
 )
 # Owner decision 2026-11-04: every path-scoped KSV exception expires 2027-01-10.
 # Owner decision 2026-12-06 (ADR-047): renewed once, for one 90-day cycle, to

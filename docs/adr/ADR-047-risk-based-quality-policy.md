@@ -4271,19 +4271,24 @@ lands later. Nothing else in an exception changes.
   expiry. That file is a companion of row 13, so its digest moves from
   `93965c29…` to `6172b75a…` and the public-integrity identity in record 505 is
   rebound one-to-one to the SHA-1 of the new digest hex.
-- **Trivy and the Kyverno fixture.** The ten KSV entries and the four go-jose
-  entries in `.trivyignore.yaml` expire on 2027-03-15. The file's SHA-256 moves
-  from `74478c32…` to `60b8ba1c…`; `EXPECTED_IGNORE_POLICY_SHA256` and
+- **Trivy and the Kyverno fixture.** The ten KSV entries and the three entries
+  of the original go-jose exception in `.trivyignore.yaml` expire on
+  2027-03-15. The file's SHA-256 moves from `74478c32…` to
+  `d16d14c7…`; `EXPECTED_IGNORE_POLICY_SHA256` and
   `EXPECTED_IGNORE_EXPIRY` in
   `scripts/quality/validate_trivy_kyverno_fixture.py` follow, and its 90-day
   limit is unchanged. The identity of record 306 is rebound one-to-one to the
   SHA-1 of the new digest hex, in the ledger and in the verifier.
 - **Dependency Review, OSV and govulncheck.** The go-jose/v3 v3.0.5 exception
-  (its three original advisories and GHSA-6mp9-8xrw-74r4, added on 2026-12-11
-  to the same exception with the same scope) and the TruffleHog licence
-  exception for the same pin expire on 2027-03-15 in
+  for its three original advisories and the TruffleHog licence exception for
+  the same pin expire on 2027-03-15 in
   `scripts/quality/verify_dependency_review_scope.py`, which the OSV and
   govulncheck gates also read. Scopes, pins and decision dates are unchanged.
+- **Not covered: GHSA-6mp9-8xrw-74r4.** This advisory was added to the go-jose
+  exception on 2026-12-11, after the approval. It keeps 2027-01-10 in
+  `GHSA_EXCEPTIONS` and in `.trivyignore.yaml`. From that day the Dependency
+  Review preflight, and the OSV, govulncheck and Trivy gates wherever they
+  report the advisory, fail until the owner renews or removes it.
 - **ZAP.** Rules 40026, 10106, 10202, 20012 and 10055-6 in
   `quality/zap-dispositions.json` carry approval 2026-12-15 and expiry
   2027-03-15. The other eight rows of that ledger (10015, 10017, 10027, 10054,
