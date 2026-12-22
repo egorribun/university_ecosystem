@@ -26,7 +26,7 @@ from tests.test_helm_staging_contract import _render_staging
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 BASELINE_REVISION = "202611020000"
-CURRENT_HEAD = "202612220001"
+CURRENT_HEAD = "202612220002"
 
 _RUN = os.getenv("RUN_INTEGRATION_TESTS") == "1"
 
@@ -58,7 +58,7 @@ def migration_postgres() -> Iterator[_OwnedMigrationPostgres]:
 
 
 def _spotify_table_shape(engine: sa.Engine) -> list[str]:
-    """Columns, constraints and indexes of the table revision 202612220001 empties."""
+    """Columns, constraints and indexes of the table revision 202612220002 drops."""
     query = sa.text(
         """
         SELECT concat_ws(' ', a.attname, format_type(a.atttypid, a.atttypmod),
@@ -158,7 +158,7 @@ def test_baseline_upgrades_an_empty_database_and_refuses_its_downgrade(
                 },
             )
 
-        # One connected account, stored before the revision that erases the data.
+        # The last revision that still has the Spotify table, with one account in it.
         command.upgrade(config, "202612140001")
         spotify_shape = _spotify_table_shape(inspection_engine)
         assert any("ck_spotify_integrations_" in item for item in spotify_shape)
@@ -172,15 +172,23 @@ def test_baseline_upgrades_an_empty_database_and_refuses_its_downgrade(
             )
 
         rows = sa.text("SELECT count(*) FROM spotify_integrations")
+        command.upgrade(config, "202612220001")
+        # The rows are erased while the table stays.
+        assert _spotify_table_shape(inspection_engine) == spotify_shape
+        with inspection_engine.connect() as connection:
+            assert connection.execute(rows).scalar_one() == 0
         command.upgrade(config, "head")
-        # The rows are erased; the table stays for instances of an earlier release.
-        assert _spotify_table_shape(inspection_engine) == spotify_shape
-        with inspection_engine.connect() as connection:
-            assert connection.execute(rows).scalar_one() == 0
+        assert _spotify_table_shape(inspection_engine) == []
         command.downgrade(config, "202612140001")
+        # Downgrade restores the schema; the stored tokens do not come back.
         assert _spotify_table_shape(inspection_engine) == spotify_shape
         with inspection_engine.connect() as connection:
-            assert connection.execute(rows).scalar_one() == 0
+            assert (
+                connection.execute(
+                    sa.text("SELECT count(*) FROM spotify_integrations")
+                ).scalar_one()
+                == 0
+            )
 
         command.upgrade(config, "head")
         new_subscription_id = uuid4()

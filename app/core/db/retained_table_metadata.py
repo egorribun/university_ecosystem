@@ -13,19 +13,7 @@ import sqlalchemy as sa
 from pgvector.sqlalchemy import Vector
 from sqlalchemy.dialects import postgresql
 
-RETAINED_TABLES = frozenset({"spotify_integrations", "user_stats", "vector_chunks"})
-
-_SPOTIFY_LENGTH_LIMITS = (
-    ("spotify_user_id", 128),
-    ("scope", 1024),
-    ("display_name", 256),
-    ("last_track_id", 64),
-    ("last_track_name", 512),
-    ("last_artist_name", 512),
-    ("last_album_name", 512),
-    ("last_track_url", 2048),
-    ("last_album_image_url", 2048),
-)
+RETAINED_TABLES = frozenset({"user_stats", "vector_chunks"})
 
 # The squashed MVP baseline is the single revision that owns every migration-owned
 # object below. It replaces the historical revisions these annotations used to name.
@@ -376,54 +364,7 @@ def _register_migration_owned_hot_indexes(
         )
 
 
-def _register_spotify_integrations(metadata: sa.MetaData) -> None:
-    """The integration is removed (ADR-062); revision 202612220001 empties this."""
-    table = sa.Table(
-        "spotify_integrations",
-        metadata,
-        sa.Column("spotify_user_id", sa.String(), nullable=True),
-        sa.Column("access_token", sa.Text(), nullable=True),
-        sa.Column("refresh_token", sa.Text(), nullable=True),
-        sa.Column("token_expires_at", sa.DateTime(timezone=True), nullable=True),
-        sa.Column("scope", sa.String(), nullable=True),
-        sa.Column("display_name", sa.String(), nullable=True),
-        sa.Column("is_connected", sa.Boolean(), server_default="false", nullable=False),
-        sa.Column("is_playing", sa.Boolean(), server_default="false", nullable=False),
-        sa.Column("last_checked_at", sa.DateTime(timezone=True), nullable=True),
-        sa.Column("last_track_id", sa.String(), nullable=True),
-        sa.Column("last_track_name", sa.String(), nullable=True),
-        sa.Column("last_artist_name", sa.String(), nullable=True),
-        sa.Column("last_album_name", sa.String(), nullable=True),
-        sa.Column("last_track_url", sa.String(), nullable=True),
-        sa.Column("last_album_image_url", sa.String(), nullable=True),
-        sa.Column("user_id", postgresql.UUID(as_uuid=True), nullable=False),
-        sa.ForeignKeyConstraint(["user_id"], ["users.id"], ondelete="CASCADE"),
-        sa.PrimaryKeyConstraint("user_id"),
-        *(
-            sa.CheckConstraint(
-                f"length({column}) <= {limit}",
-                name=f"ck_spotify_integrations_{column}_max_length",
-            )
-            for column, limit in _SPOTIFY_LENGTH_LIMITS
-        ),
-    )
-    for column in (
-        "is_connected",
-        "is_playing",
-        "last_checked_at",
-        "last_track_id",
-        "spotify_user_id",
-        "token_expires_at",
-    ):
-        sa.Index(
-            f"ix_spotify_integrations_{column}",
-            table.c[column],
-            unique=column == "spotify_user_id",
-        )
-
-
 def _register_retained_tables(metadata: sa.MetaData) -> None:
-    _register_spotify_integrations(metadata)
     sa.Table(
         "user_stats",
         metadata,

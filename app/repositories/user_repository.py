@@ -8,19 +8,7 @@ import uuid
 from datetime import datetime
 from typing import TYPE_CHECKING, Any, TypedDict
 
-from sqlalchemy import (
-    Uuid,
-    and_,
-    column,
-    delete,
-    exists,
-    func,
-    inspect,
-    or_,
-    select,
-    table,
-    update,
-)
+from sqlalchemy import and_, delete, exists, func, or_, select, update
 from sqlalchemy.orm import contains_eager, selectinload
 
 import app.models as models
@@ -36,9 +24,6 @@ from app.schemas.dtos import UserAuthDTO, UserDTO
 
 if TYPE_CHECKING:
     from app.core.protocols import AsyncDatabaseSession
-
-# The table of the removed Spotify integration (ADR-062): no model maps it.
-_SPOTIFY_ROWS = table("spotify_integrations", column("user_id", Uuid()))
 
 
 class _MfaEnrollmentExport(TypedDict):
@@ -777,23 +762,6 @@ class UserRepository(BaseRepository[User, UserDTO, schemas.UserCreate, dict[str,
         await self.db.execute(
             delete(models.RecoveryCode).where(models.RecoveryCode.user_id == user_id)
         )
-        await self._delete_retired_spotify_row(user_id)
-
-    async def _delete_retired_spotify_row(self, user_id: uuid.UUID) -> None:
-        """Delete the account's row in the table of the removed integration.
-
-        An instance of a release that still had Spotify can write a row after
-        revision 202612220001 erased the table, and anonymisation keeps the user
-        row, so the foreign key never cascades (ADR-062). A database created from
-        the models has no such table. The revision that drops the table removes
-        this method.
-        """
-        if await self.db.run_sync(
-            lambda session: inspect(session.connection()).has_table(_SPOTIFY_ROWS.name)
-        ):
-            await self.db.execute(
-                delete(_SPOTIFY_ROWS).where(_SPOTIFY_ROWS.c.user_id == user_id)
-            )
 
     # Hard-cap at 200. The old default of 2000 was an
     # OOM risk — a single GDPR export call could return multi-MB payloads.
