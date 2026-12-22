@@ -374,10 +374,9 @@ export function useScheduleData() {
         if (offset === undefined) continue
         const jsDay = (offset + 1) % 7
         const firstOccurrence = 1 + ((jsDay - firstDay + 7) % 7)
-        const occurrences = Math.floor((daysInMonth - firstOccurrence) / 7) + 1
-        Array.from({ length: occurrences }, (_, week) => firstOccurrence + week * 7).forEach(
-          (day) => days.add(day)
-        )
+        for (let d = firstOccurrence; d <= daysInMonth; d += 7) {
+          days.add(d)
+        }
       }
       return days
     },

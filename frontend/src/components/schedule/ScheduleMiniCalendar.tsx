@@ -73,10 +73,9 @@ export function ScheduleMiniCalendar({
     const firstDay = new Date(year, monthIdx, 1).getDay()
     const offset = firstDay === 0 ? 6 : firstDay - 1 // shift to Monday-start
 
-    return {
-      days: Array.from({ length: daysInMonth }, (_, i) => i + 1),
-      firstDayOffset: offset,
-    }
+    const result: number[] = []
+    for (let d = 1; d <= daysInMonth; d++) result.push(d)
+    return { days: result, firstDayOffset: offset }
   }, [year, monthIdx])
 
   const todayDate = today.getDate()
@@ -274,18 +273,19 @@ export function ScheduleMiniCalendar({
           : (() => {
               // Build flat cell array (offset + days), then chunk into weeks
               type Cell = { kind: "empty"; key: string } | { kind: "day"; day: number }
-              const cells: Cell[] = [
-                ...Array.from({ length: firstDayOffset }, (_, i): Cell => ({
-                  kind: "empty",
-                  key: `offset-${i}`,
-                })),
-                ...days.map((day): Cell => ({ kind: "day", day })),
-              ]
+              const cells: Cell[] = []
+              for (let i = 0; i < firstDayOffset; i++) {
+                cells.push({ kind: "empty", key: `offset-${i}` })
+              }
+              for (const day of days) {
+                cells.push({ kind: "day", day })
+              }
               // Chunk into weeks of 7 (last week may be partial; that's OK
               // per ARIA grid spec — rows can have variable cell counts).
-              const weeks = Array.from({ length: Math.ceil(cells.length / 7) }, (_, week) =>
-                cells.slice(week * 7, week * 7 + 7)
-              )
+              const weeks: Cell[][] = []
+              for (let i = 0; i < cells.length; i += 7) {
+                weeks.push(cells.slice(i, i + 7))
+              }
               return weeks.map((week, weekI) => (
                 <div
                   key={`week-${weekI}`}
