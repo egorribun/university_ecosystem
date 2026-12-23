@@ -403,11 +403,11 @@ async def test_outbox_row_stores_no_database_value(
     monkeypatch.setattr(worker, "_dispatch_event", fail)
 
     @contextlib.asynccontextmanager
-    async def test_session() -> AsyncIterator[AsyncSession]:
+    async def outbox_session() -> AsyncIterator[AsyncSession]:
         yield db_session
 
     # The worker and the check below both read the test's transaction.
-    monkeypatch.setattr("app.workers.outbox.async_session", test_session)
+    monkeypatch.setattr("app.workers.outbox.async_session", outbox_session)
     assert await worker.process_batch() == 1
 
     row = await db_session.get(StoredEvent, event_id)
