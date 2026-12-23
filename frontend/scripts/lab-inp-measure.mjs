@@ -13,6 +13,7 @@ import {
   CDP_SLOW_4G_CPU_4X,
   aggregateInpEntries,
   applySlow4gCpu4xThrottling,
+  assertNoRecordYet,
   buildLabMetricsRecord,
   clearLabThrottling,
   validateLabBaseUrl,
@@ -28,6 +29,15 @@ const SYNTHETIC_PROBE_INPUT = "SyntheticProbe123!"
 
 // A signed-in user is redirected away from /login, and everybody else from the
 // other routes, so the two plans share no page.
+// Every step names what its click or typing must change. A control that is
+// already in that state would answer with nothing, so the selectors pick one
+// that is not, whatever the weekday or the date.
+const EXPANDED = Object.freeze({ attribute: "aria-expanded", value: "true" })
+const SELECTED_TAB = Object.freeze({
+  selector: 'main [role="tab"][aria-selected="false"]',
+  effect: Object.freeze({ attribute: "aria-selected", value: "true" }),
+})
+
 const SIGNED_OUT_PLAN = Object.freeze([
   {
     id: "login-email-input",
@@ -44,21 +54,26 @@ const SIGNED_OUT_PLAN = Object.freeze([
 ])
 
 const SIGNED_IN_PLAN = Object.freeze([
-  { id: "news-main-click", route: "/news", selector: "main button" },
+  {
+    id: "news-category-click",
+    route: "/news",
+    selector: "main .news-category-bar button:not([aria-current])",
+    effect: Object.freeze({ attribute: "aria-current", value: "page" }),
+  },
   {
     id: "navbar-account-menu",
     route: "/dashboard",
     selector: "#navbar-account-btn",
-    opens: true,
+    effect: EXPANDED,
   },
   {
     id: "mobile-drawer-toggle",
     route: "/dashboard",
     selector: 'button[aria-controls="mobile-drawer"]',
-    opens: true,
+    effect: EXPANDED,
   },
-  { id: "events-filter-click", route: "/events", selector: 'main [role="tab"]', nth: 1 },
-  { id: "schedule-view-click", route: "/schedule", selector: 'main [role="tab"]', nth: 1 },
+  { id: "events-filter-click", route: "/events", ...SELECTED_TAB },
+  { id: "schedule-view-click", route: "/schedule", ...SELECTED_TAB },
 ])
 
 export function parseCliArgs(argv = process.argv.slice(2)) {
@@ -216,25 +231,37 @@ export function waitTwoFramesInPage() {
   })
 }
 
+async function showsEffect(element, step) {
+  if (step.text) return (await element.inputValue()) === step.text
+  return (await element.getAttribute(step.effect.attribute)) === step.effect.value
+}
+
 async function performStep(page, step, timeouts) {
-  const matches = page.locator(step.selector)
-  const target = step.nth === undefined ? matches.first() : matches.nth(step.nth)
+  const match = page.locator(step.selector).first()
+  let element
   try {
-    await target.waitFor({ state: "visible", timeout: timeouts.actionMs })
+    await match.waitFor({ state: "visible", timeout: timeouts.actionMs })
+    // Hold on to this element: after the click the selector means another one.
+    element = await match.elementHandle()
+    if (await showsEffect(element, step)) {
+      throw new Error("the control is already in the target state")
+    }
     await page.evaluate(waitTwoFramesInPage)
     await page.evaluate(resetInpInPage)
-    await target.click({ timeout: timeouts.actionMs })
-    if (step.text) await target.type(step.text, { timeout: timeouts.actionMs })
+    await element.click({ timeout: timeouts.actionMs })
+    if (step.text) await element.type(step.text, { timeout: timeouts.actionMs })
   } catch (error) {
     throw new Error(`step ${step.id} could not be performed: ${error.message.split("\n")[0]}`, {
       cause: error,
     })
   }
-  await page.evaluate(waitTwoFramesInPage)
   // A click that the app ignored says nothing about how fast the app answers.
-  if (step.opens && (await target.getAttribute("aria-expanded")) !== "true") {
-    throw new Error(`step ${step.id} did not open its panel`)
-  }
+  const deadline = Date.now() + timeouts.actionMs
+  do {
+    await page.evaluate(waitTwoFramesInPage)
+    if (await showsEffect(element, step)) return
+  } while (Date.now() < deadline)
+  throw new Error(`step ${step.id} had no visible effect`)
 }
 
 export async function runLabInpMeasurement({
@@ -246,6 +273,7 @@ export async function runLabInpMeasurement({
 }) {
   const origin = validateLabBaseUrl(baseUrl)
   const authenticated = Boolean(credentials)
+  assertNoRecordYet(outPath)
   let browser = null
   let cdp = null
   let signOut = null

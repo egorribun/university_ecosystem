@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { existsSync } from "node:fs"
-import { mkdtemp, readFile, rm } from "node:fs/promises"
+import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import path from "node:path"
 import test from "node:test"
@@ -37,7 +37,13 @@ import {
   readLabCredentials,
   signOutQuietly,
 } from "./lab-browser.mjs"
-import { FAKE_CREDENTIALS, FAKE_ORIGIN, FAKE_TIMEOUTS, createFakeLab } from "./lab-fake-browser.mjs"
+import {
+  FAKE_CREDENTIALS,
+  FAKE_ORIGIN,
+  FAKE_TIMEOUTS,
+  createFakeLab,
+  withFakeTimeline,
+} from "./lab-fake-browser.mjs"
 
 test("aggregateInpEntries handles single interaction and deduplicates by max duration", () => {
   const single = aggregateInpEntries([
@@ -342,43 +348,37 @@ test("assessInpStep refuses a missing observer and a step nobody observed", () =
   )
 })
 
-function withFakeObserver(types, run) {
-  const original = {
-    observer: Object.getOwnPropertyDescriptor(globalThis, "PerformanceObserver"),
-  }
-  const observers = []
-  class FakeObserver {
-    static supportedEntryTypes = types
-    constructor(callback) {
-      this.callback = callback
-      this.pending = []
-      observers.push(this)
-    }
-    observe() {}
-    takeRecords() {
-      return this.pending.splice(0)
-    }
-    disconnect() {}
-  }
-  Object.defineProperty(globalThis, "PerformanceObserver", {
-    configurable: true,
-    value: FakeObserver,
+const eventEntry = (interactionId, duration, entryType = "event") => ({
+  name: entryType === "event" ? "click" : "pointerdown",
+  entryType,
+  interactionId,
+  startTime: 100 + interactionId,
+  duration,
+  processingStart: 101 + interactionId,
+  processingEnd: 102 + interactionId,
+})
+
+test("the INP observers capture both entry types, from before and after their start", () => {
+  withFakeTimeline(["event", "first-input"], (timeline) => {
+    const early = [eventEntry(1, 24), eventEntry(2, 8, "first-input")]
+    for (const entry of early) timeline.emit(entry)
+    installInpObserverInPage()
+    const late = eventEntry(3, 16)
+    timeline.emit(late)
+    timeline.emit(eventEntry(4, 8))
+    const seen = drainInpInPage().entries.sort((a, b) => a.interactionId - b.interactionId)
+    assert.deepEqual(seen, [...early, late])
   })
-  try {
-    run(observers)
-  } finally {
-    Object.defineProperty(globalThis, "PerformanceObserver", original.observer)
-    delete globalThis.__labInp
-  }
-}
+})
 
 test("the INP observer drops what came before the reset and reports missing support", () => {
-  withFakeObserver(["event", "first-input"], (observers) => {
+  withFakeTimeline(["event", "first-input"], (timeline) => {
     installInpObserverInPage()
-    observers[0].callback({ getEntries: () => [{ interactionId: 1, duration: 5000 }] })
-    observers[0].pending.push({ interactionId: 2, duration: 4000 })
+    timeline.emit(eventEntry(1, 5000))
+    timeline.deliver()
+    timeline.emit(eventEntry(2, 4000))
     resetInpInPage()
-    observers[0].pending.push({ interactionId: 3, duration: 24 })
+    timeline.emit(eventEntry(3, 24))
     const drained = drainInpInPage()
     assert.equal(drained.supported, true)
     assert.deepEqual(
@@ -386,7 +386,7 @@ test("the INP observer drops what came before the reset and reports missing supp
       [3]
     )
   })
-  withFakeObserver(["layout-shift"], () => {
+  withFakeTimeline(["layout-shift"], () => {
     installInpObserverInPage()
     assert.equal(drainInpInPage().supported, false)
   })
@@ -510,10 +510,79 @@ test("a run that cannot measure fails without a record", async () => {
     [{ redirects: { "/news": `${FAKE_ORIGIN}/login` } }, /redirected to \/login/u],
     [{ redirects: { "/news": "http://192.0.2.1/news" } }, /left http/u],
     [{ inpUnsupported: true }, /observer is missing/u],
-    [{ silentSelectors: ["main button"] }, /no interaction was observed/u],
-    [{ deadClicks: true }, /did not open|not measured/u],
+    [{ silentSelectors: ["main .news-category-bar button:not([aria-current])"] }, /not measured/u],
+    [{ deadClicks: true }, /had no visible effect/u],
+    [{ lateRedirects: { "/news": `${FAKE_ORIGIN}/login` } }, /redirected to \/login/u],
   ]) {
     await assert.rejects(() => measure(options), reason, JSON.stringify(options))
+  }
+})
+
+test("every click and every typed text must change something", async () => {
+  for (const selector of [
+    "main .news-category-bar button:not([aria-current])",
+    "#navbar-account-btn",
+    'button[aria-controls="mobile-drawer"]',
+    'main [role="tab"][aria-selected="false"]',
+  ]) {
+    await assert.rejects(
+      () => measure({ deadSelectors: [selector] }),
+      /had no visible effect/u,
+      selector
+    )
+  }
+  for (const selector of [
+    'input[type="email"], input[name="email"]',
+    'input[type="password"], input[name="password"]',
+  ]) {
+    await assert.rejects(
+      () => measure({ deadSelectors: [selector] }, { credentials: null }),
+      /had no visible effect/u,
+      selector
+    )
+  }
+})
+
+test("no step clicks a tab or a chip that is already selected, on any weekday", async () => {
+  for (let selectedTab = 0; selectedTab < 7; selectedTab += 1) {
+    const { lab } = await measure({ selectedTab })
+    const clicks = lab.log.filter((item) => item.type === "click")
+    assert.equal(clicks.length, 5)
+    assert.ok(clicks.every((item) => item.before["aria-selected"] !== "true"))
+    assert.ok(clicks.every((item) => item.before["aria-current"] === undefined))
+  }
+})
+
+test("a run whose session check fails signs the session out again", async () => {
+  const failure = await measure({ usersMeStatus: 500 }).catch((error) => error)
+  assert.match(failure.message, /sign-in failed.*500/u)
+  assert.ok(failure.lab.log.some((item) => item.url?.endsWith("/api/v1/auth/logout")))
+  assert.equal(failure.lab.isLoggedIn(), false)
+})
+
+test("an existing record is never overwritten", async () => {
+  const directory = await mkdtemp(path.join(tmpdir(), "lab-inp-"))
+  const outPath = path.join(directory, "inp.json")
+  try {
+    await writeFile(outPath, "raw record")
+    const lab = createFakeLab()
+    await assert.rejects(
+      () =>
+        runLabInpMeasurement({
+          baseUrl: FAKE_ORIGIN,
+          outPath,
+          launchBrowser: lab.launchBrowser,
+          timeouts: FAKE_TIMEOUTS,
+        }),
+      /refusing to overwrite/u
+    )
+    assert.equal(lab.launches(), 0, "nothing is measured that could not be written")
+    // Also when the record appears while the run measures.
+    await assert.rejects(() => writeLabMetricsRecord(outPath, {}), /refusing to overwrite/u)
+    assert.equal(await readFile(outPath, "utf8"), "raw record")
+    assert.deepEqual(await readdir(directory), ["inp.json"])
+  } finally {
+    await rm(directory, { recursive: true, force: true })
   }
 })
 
@@ -574,7 +643,7 @@ test("buildInpInteractionPlan keeps the signed-out and signed-in pages apart", (
   const signedIn = buildInpInteractionPlan(true)
   assert.ok(signedIn.every((step) => step.route !== "/login"))
   assert.deepEqual(
-    signedIn.filter((step) => step.opens).map((step) => step.id),
+    signedIn.filter((step) => step.effect.attribute === "aria-expanded").map((step) => step.id),
     ["navbar-account-menu", "mobile-drawer-toggle"]
   )
 })

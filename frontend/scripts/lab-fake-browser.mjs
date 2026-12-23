@@ -35,6 +35,105 @@ export const FAKE_TIMEOUTS = Object.freeze({
   settleMs: 40,
 })
 
+const DEFAULT_EVENT_THRESHOLD_MS = 104
+
+/**
+ * `PerformanceObserver` over a timeline the test writes: an observer sees only
+ * the type it observes, earlier entries only when buffered, and event entries
+ * only from its duration threshold on.
+ */
+export function withFakeTimeline(supportedEntryTypes, run) {
+  const original = Object.getOwnPropertyDescriptor(globalThis, "PerformanceObserver")
+  const history = []
+  const observers = []
+  const wants = ({ options }, entry) =>
+    options?.type === entry.entryType &&
+    (entry.entryType !== "event" ||
+      entry.duration >= (options.durationThreshold ?? DEFAULT_EVENT_THRESHOLD_MS))
+  class FakeObserver {
+    static supportedEntryTypes = supportedEntryTypes
+    constructor(callback) {
+      this.callback = callback
+      this.pending = []
+      this.options = null
+      observers.push(this)
+    }
+    observe(options) {
+      if (!supportedEntryTypes.includes(options.type)) return
+      this.options = options
+      if (options.buffered) this.pending.push(...history.filter((entry) => wants(this, entry)))
+    }
+    takeRecords() {
+      return this.pending.splice(0)
+    }
+    disconnect() {
+      this.options = null
+    }
+  }
+  const timeline = {
+    emit(entry) {
+      history.push(entry)
+      for (const observer of observers) {
+        if (wants(observer, entry)) observer.pending.push(entry)
+      }
+    },
+    /** Run the callbacks, as the browser does between tasks. */
+    deliver() {
+      for (const observer of observers) {
+        const records = observer.takeRecords()
+        if (records.length > 0) observer.callback({ getEntries: () => records })
+      }
+    },
+  }
+  Object.defineProperty(globalThis, "PerformanceObserver", {
+    configurable: true,
+    value: FakeObserver,
+  })
+  try {
+    run(timeline)
+  } finally {
+    Object.defineProperty(globalThis, "PerformanceObserver", original)
+    delete globalThis.__labInp
+    delete globalThis.__labCls
+  }
+}
+
+/** The controls the INP plan clicks, as the app renders them right after a load. */
+function makeControls(selectedTab) {
+  const tabs = Array.from({ length: 7 }, (_, day) => ({
+    "aria-selected": String(day === selectedTab),
+  }))
+  return [
+    ['input[type="email"]', [{ value: "" }]],
+    ['input[type="password"]', [{ value: "" }]],
+    [".news-category-bar button", [{ "aria-current": "page" }, {}, {}]],
+    ['[role="tab"]', tabs],
+    ["#navbar-account-btn", [{ "aria-expanded": "false" }]],
+    ['aria-controls="mobile-drawer"', [{ "aria-expanded": "false" }]],
+  ]
+}
+
+function filterControls(selector, elements) {
+  if (selector.includes(":not([aria-current])")) {
+    return elements.filter((element) => !element["aria-current"])
+  }
+  if (selector.includes('[aria-selected="false"]')) {
+    return elements.filter((element) => element["aria-selected"] === "false")
+  }
+  return elements
+}
+
+function applyClick(element, group) {
+  if (element["aria-expanded"] !== undefined) element["aria-expanded"] = "true"
+  if (element["aria-selected"] !== undefined) {
+    for (const other of group) other["aria-selected"] = String(other === element)
+  }
+  if ("aria-current" in element || group.some((other) => other["aria-current"])) {
+    for (const other of group) delete other["aria-current"]
+    element["aria-current"] = "page"
+  }
+}
+
 export function createFakeLab(options = {}) {
   const log = []
   const cookies = new Map()
@@ -78,7 +177,9 @@ export function createFakeLab(options = {}) {
       entries: [],
       shifts: [],
       longTasks: null,
-      expanded: false,
+      controls: [],
+      settled: false,
+      touch: false,
       interaction: 0,
     }
     const emit = (event, payload) => {
@@ -94,24 +195,43 @@ export function createFakeLab(options = {}) {
       state.longTasks?.push({ startTime: state.longTasks.length, duration: 60 })
     }
 
-    const makeLocator = (selector) => {
+    const controlsOf = (selector) => {
+      const [, group] = state.controls.find(([part]) => selector.includes(part)) ?? []
+      return group ?? null
+    }
+    const isDead = (selector) =>
+      !state.hydrated || options.deadClicks || options.deadSelectors?.includes(selector)
+
+    // A locator looks its element up on every call; a handle keeps the one it got.
+    const makeLocator = (selector, index = 0, held = null) => {
+      const element = () =>
+        held ?? filterControls(selector, controlsOf(selector) ?? [])[index] ?? {}
       const hidden = () =>
         (options.hidden ?? []).includes(selector) ||
-        (selector === "#navbar-account-btn" && !loggedIn)
+        (selector === "#navbar-account-btn" && !loggedIn) ||
+        (selector.includes('data-testid="news-card"') && options.newsItems === 0)
       const locator = {
-        first: () => locator,
-        nth: () => locator,
+        first: () => makeLocator(selector, 0),
+        nth: (position) => makeLocator(selector, position),
+        async elementHandle() {
+          return makeLocator(selector, index, element())
+        },
         async waitFor() {
           if (hidden()) throw new Error(`${selector} is not visible`)
         },
         async click() {
-          log.push({ type: "click", selector, hydrated: state.hydrated })
+          const target = element()
+          log.push({
+            type: "click",
+            selector,
+            hydrated: state.hydrated,
+            before: { ...target },
+          })
           if (selector === "zoom-in") {
             if (!options.deadZoomButton) setZoom(1)
             return
           }
-          if (!state.hydrated || options.deadClicks) return
-          state.expanded = true
+          // The browser times a click whether or not the app answers it.
           state.interaction += 1
           if (!options.silentSelectors?.includes(selector)) {
             state.entries.push({
@@ -120,10 +240,16 @@ export function createFakeLab(options = {}) {
               duration: state.throttled ? 950 : 40,
             })
           }
+          if (!isDead(selector)) applyClick(target, controlsOf(selector) ?? [target])
         },
-        async type() {},
-        async getAttribute() {
-          return String(state.expanded)
+        async type(text) {
+          if (!isDead(selector)) element().value += text
+        },
+        async inputValue() {
+          return element().value
+        },
+        async getAttribute(name) {
+          return element()[name] ?? null
         },
         async scrollIntoViewIfNeeded() {},
         async boundingBox() {
@@ -132,7 +258,8 @@ export function createFakeLab(options = {}) {
             : options.canvasBox
         },
         async evaluate(fn) {
-          if (fn === readRectInPage) return { top: 0, height: 64 }
+          // Until the navbar has settled, its box is that of an animation frame.
+          if (fn === readRectInPage) return { top: 0, height: state.settled ? 64 : 40 }
           throw new Error("unexpected element script")
         },
       }
@@ -142,8 +269,18 @@ export function createFakeLab(options = {}) {
     const scripts = new Map([
       [waitTwoFramesInPage, () => undefined],
       [waitFramesInPage, () => undefined],
-      [settleNavbarInPage, () => undefined],
-      [scrollToInPage, () => undefined],
+      [
+        settleNavbarInPage,
+        () => {
+          state.settled = true
+        },
+      ],
+      [
+        scrollToInPage,
+        () => {
+          state.settled = false
+        },
+      ],
       [
         resetInpInPage,
         () => {
@@ -161,6 +298,7 @@ export function createFakeLab(options = {}) {
       [
         readNavbarContentInPage,
         () => ({
+          newsItemCount: options.newsItems ?? 24,
           mainTextLength: options.mainTextLength ?? 120,
           mainHeight: 900,
           navbarHeight: 64,
@@ -210,7 +348,8 @@ export function createFakeLab(options = {}) {
         if (options.gotoError) throw options.gotoError
         state.url = options.redirects?.[asked.pathname] ?? asked.href
         state.hydrated = false
-        state.expanded = false
+        state.controls = makeControls(options.selectedTab ?? 1)
+        state.settled = false
         state.longTasks = null
         // The page load leaves a slow entry and a small shift behind.
         state.entries = [{ interactionId: 999, name: "load", duration: 5000 }]
@@ -228,6 +367,9 @@ export function createFakeLab(options = {}) {
       async waitForFunction(fn) {
         if (fn !== isAppHydratedInPage || options.neverHydrates) throw new Error("timeout")
         state.hydrated = true
+        // A redirect the app makes itself, after it has taken over the page.
+        const late = options.lateRedirects?.[new URL(state.url).pathname]
+        if (late) state.url = late
       },
       locator: makeLocator,
       getByRole: () => makeLocator("zoom-in"),
@@ -247,7 +389,8 @@ export function createFakeLab(options = {}) {
         async send(method, params) {
           log.push({ type: "cdp", method, params })
           if (method === "Emulation.setCPUThrottlingRate") state.throttled = params.rate > 1
-          if (method === "Input.dispatchTouchEvent" && params.type === "touchEnd") {
+          if (method === "Emulation.setTouchEmulationEnabled") state.touch = params.enabled
+          if (method === "Input.dispatchTouchEvent" && params.type === "touchEnd" && state.touch) {
             if (!options.deadPinch) setZoom(1)
           }
         },

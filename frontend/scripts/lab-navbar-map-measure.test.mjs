@@ -15,7 +15,13 @@ import {
   assessQuiescence,
   writeLabMetricsRecord,
 } from "./lab-metrics-record.mjs"
-import { FAKE_CREDENTIALS, FAKE_ORIGIN, FAKE_TIMEOUTS, createFakeLab } from "./lab-fake-browser.mjs"
+import {
+  FAKE_CREDENTIALS,
+  FAKE_ORIGIN,
+  FAKE_TIMEOUTS,
+  createFakeLab,
+  withFakeTimeline,
+} from "./lab-fake-browser.mjs"
 import {
   assessMapPageContent,
   assessNavbarPageContent,
@@ -287,7 +293,13 @@ test("assessQuiescence increments stable polls and resets on pending work or rev
 })
 
 test("assessNavbarPageContent accepts loaded content and rejects empty states", () => {
-  const valid = { mainTextLength: 40, mainHeight: 900, navbarHeight: 64, scrollRange: 300 }
+  const valid = {
+    newsItemCount: 1,
+    mainTextLength: 40,
+    mainHeight: 900,
+    navbarHeight: 64,
+    scrollRange: 300,
+  }
   assert.equal(assessNavbarPageContent(valid).ok, true)
   for (const key of Object.keys(valid)) {
     const outcome = assessNavbarPageContent({ ...valid, [key]: 0 })
@@ -344,54 +356,49 @@ test("validateNavbarMapRecord needs every view, and high values stay non-gating"
   assert.throws(() => buildMapLongTaskMeasurement({}), /missing/u)
 })
 
-function withFakeObserver(types, run) {
-  const original = Object.getOwnPropertyDescriptor(globalThis, "PerformanceObserver")
-  const observers = []
-  class FakeObserver {
-    static supportedEntryTypes = types
-    constructor(callback) {
-      this.callback = callback
-      this.pending = []
-      observers.push(this)
-    }
-    observe() {}
-    takeRecords() {
-      return this.pending.splice(0)
-    }
-    disconnect() {}
-  }
-  Object.defineProperty(globalThis, "PerformanceObserver", {
-    configurable: true,
-    value: FakeObserver,
-  })
-  try {
-    run(observers)
-  } finally {
-    Object.defineProperty(globalThis, "PerformanceObserver", original)
-    delete globalThis.__labCls
-  }
-}
+const shift = (value, startTime, hadRecentInput = false) => ({
+  entryType: "layout-shift",
+  value,
+  startTime,
+  hadRecentInput,
+})
+const longTask = (startTime, duration) => ({ entryType: "longtask", startTime, duration })
 
-test("the browser observers collect queued entries and report missing support", () => {
-  withFakeObserver(["layout-shift", "longtask"], (observers) => {
+test("the CLS observer keeps the shifts of the load and every captured field", () => {
+  withFakeTimeline(["layout-shift", "longtask"], (timeline) => {
+    timeline.emit(shift(0.1, 1))
     installClsObserverInPage()
-    observers[0].callback({ getEntries: () => [{ value: 0.1, startTime: 1 }] })
-    observers[0].pending.push({ value: 0.2, startTime: 2, hadRecentInput: true })
+    timeline.emit(shift(0.3, 2, true))
+    timeline.deliver()
+    timeline.emit(shift(0.2, 3))
     const cls = drainClsInPage()
     assert.equal(cls.supported, true)
     assert.deepEqual(
-      cls.entries.map((entry) => entry.value),
-      [0.1, 0.2]
+      cls.entries,
+      [shift(0.1, 1), shift(0.3, 2, true), shift(0.2, 3)].map(
+        ({ value, startTime, hadRecentInput }) => ({ value, startTime, hadRecentInput })
+      )
     )
+  })
+})
+
+test("long tasks are counted from the start of the measurement only", () => {
+  withFakeTimeline(["layout-shift", "longtask"], (timeline) => {
+    timeline.emit(longTask(1, 500))
     assert.equal(startLongTasksInPage(), true)
-    observers[1].pending.push({ startTime: 3, duration: 70 })
+    timeline.emit(longTask(2, 70))
+    timeline.deliver()
+    timeline.emit(longTask(3, 90))
     assert.deepEqual(stopLongTasksInPage(), {
       supported: true,
-      samples: [{ startTime: 3, duration: 70 }],
+      samples: [
+        { startTime: 2, duration: 70 },
+        { startTime: 3, duration: 90 },
+      ],
     })
     assert.equal(stopLongTasksInPage().supported, false)
   })
-  withFakeObserver(["event"], () => {
+  withFakeTimeline(["event"], () => {
     installClsObserverInPage()
     assert.equal(drainClsInPage().supported, false)
     assert.equal(startLongTasksInPage(), false)
@@ -447,6 +454,9 @@ test("CLS covers the scripted scroll on both widths and every zoom is measured",
   assert.equal(saved.summary.map.buttonZoomCountAtOrAbove50ms, 3)
   assert.equal(saved.summary.map.gestureDesktopCountAtOrAbove50ms, 3)
   assert.equal(saved.summary.map.gestureMobileCountAtOrAbove50ms, 3)
+  const settled = { top: 0, height: 64 }
+  assert.deepEqual(saved.measurements.navbar.rects.initial, settled)
+  assert.deepEqual(saved.measurements.navbar.rects.final, settled)
   assert.equal(saved.environment.authenticated, true)
   assert.equal(lab.log.find((item) => item.type === "context").options.serviceWorkers, "block")
   assert.equal(lab.isLoggedIn(), false, "the run signs its session out")
@@ -457,6 +467,8 @@ test("a navbar or map run that cannot measure fails without a record", async () 
     [{ loginStatus: 401 }, /sign-in failed/u],
     [{ neverHydrates: true }, /did not hydrate/u],
     [{ redirects: { "/news": `${FAKE_ORIGIN}/login` } }, /redirected to \/login/u],
+    [{ lateRedirects: { "/news": `${FAKE_ORIGIN}/login` } }, /redirected to \/login/u],
+    [{ newsItems: 0 }, /shows no news item/u],
     [{ mainTextLength: 0 }, /main content is empty/u],
     [{ scrollRange: 0 }, /no scroll range/u],
     [{ maxScrollY: 0 }, /did not scroll/u],

@@ -109,9 +109,13 @@ export async function signInLabUser({ context, origin, credentials }) {
   } catch (error) {
     failure = redact(String(error?.message), credentials)
   }
+  const signOut = () =>
+    logoutOwnedBrowserSession({ context: client, origin, session: ownedSession })
+  // A refused run must not leave its session signed in.
+  if (failure !== undefined && ownedSession) await signOutQuietly(signOut)
   // Thrown outside the catch, without a `cause`: a request log can quote what was sent.
   if (failure !== undefined) throw new Error(`sign-in failed: ${failure}`)
-  return () => logoutOwnedBrowserSession({ context: client, origin, session: ownedSession })
+  return signOut
 }
 
 /** Sign out after a run without hiding the run's own result. */

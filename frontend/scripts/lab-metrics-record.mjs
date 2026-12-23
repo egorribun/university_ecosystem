@@ -1,4 +1,5 @@
-import { mkdir, rename, unlink, writeFile } from "node:fs/promises"
+import { existsSync } from "node:fs"
+import { link, mkdir, unlink, writeFile } from "node:fs/promises"
 import path from "node:path"
 
 export const LAB_METRICS_FORMAT = "browser-lab-metrics"
@@ -274,16 +275,28 @@ export function buildLabMetricsRecord({
   }
 }
 
+function recordExists(outPath) {
+  return new Error(`refusing to overwrite the record ${outPath}: pass a new --out`)
+}
+
+/** Fail before a run measures anything it could not write down. */
+export function assertNoRecordYet(outPath) {
+  if (existsSync(outPath)) throw recordExists(outPath)
+}
+
 export async function writeLabMetricsRecord(outPath, record) {
   const dir = path.dirname(outPath)
   await mkdir(dir, { recursive: true })
   const tmpPath = path.join(dir, `.${path.basename(outPath)}.${process.pid}.${Date.now()}.tmp`)
+  // "wx" fails on a foreign file of this name, which is then left alone.
+  await writeFile(tmpPath, `${JSON.stringify(record, null, 2)}\n`, { flag: "wx" })
   try {
-    await writeFile(tmpPath, `${JSON.stringify(record, null, 2)}\n`, "utf8")
-    await rename(tmpPath, outPath)
+    // A hard link, unlike a rename, never replaces an existing record.
+    await link(tmpPath, outPath)
   } catch (error) {
-    await unlink(tmpPath).catch(() => {})
-    throw error
+    throw error.code === "EEXIST" ? recordExists(outPath) : error
+  } finally {
+    await unlink(tmpPath)
   }
 }
 

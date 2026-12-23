@@ -21,6 +21,7 @@ import {
   aggregateClsEntries,
   aggregateFrameGaps,
   aggregateLongTasks,
+  assertNoRecordYet,
   assessQuiescence,
   buildLabMetricsRecord,
   validateLabBaseUrl,
@@ -180,12 +181,19 @@ export function buildNavbarMapLabRecord({
   })
 }
 
+// A skeleton or an error text also fills the page; only news cards are content.
+const NEWS_ITEM_SELECTOR = 'main [data-testid="news-card"]'
+
 export function assessNavbarPageContent({
+  newsItemCount,
   mainTextLength,
   mainHeight,
   navbarHeight,
   scrollRange,
 } = {}) {
+  if (!(Number.isFinite(newsItemCount) && newsItemCount > 0)) {
+    return { ok: false, reason: "navbar page shows no news item" }
+  }
   if (!(Number.isFinite(mainTextLength) && mainTextLength > 0)) {
     return { ok: false, reason: "navbar page main content is empty" }
   }
@@ -323,6 +331,7 @@ export function readNavbarContentInPage() {
   const main = globalThis.document.querySelector("main")
   const navbar = globalThis.document.querySelector("nav.vt-navbar")
   return {
+    newsItemCount: globalThis.document.querySelectorAll('main [data-testid="news-card"]').length,
     mainTextLength: main?.textContent?.trim().length ?? 0,
     mainHeight: main?.getBoundingClientRect().height ?? 0,
     navbarHeight: navbar?.getBoundingClientRect().height ?? 0,
@@ -388,6 +397,13 @@ async function measureNavbarView(context, origin, viewport, { compact, timeouts 
     await page.addInitScript(installClsObserverInPage)
     await openLabPage(page, { origin, route: NAVBAR_LAB_SPEC.route, signedIn: true, timeouts })
     await page.locator("nav.vt-navbar").waitFor({ state: "visible", timeout: timeouts.actionMs })
+    await page
+      .locator(NEWS_ITEM_SELECTOR)
+      .first()
+      .waitFor({ state: "visible", timeout: timeouts.actionMs })
+      .catch(() => {
+        throw new Error(`navbar page at ${viewport.width}px shows no news item`)
+      })
     await page.evaluate(settleNavbarInPage)
     const content = await page.evaluate(readNavbarContentInPage)
     const ready = assessNavbarPageContent(content)
@@ -640,6 +656,7 @@ export async function runNavbarMapLabMeasurement({
     )
   }
 
+  assertNoRecordYet(outPath)
   const browser = await launchBrowser()
   let signOut = null
   try {
