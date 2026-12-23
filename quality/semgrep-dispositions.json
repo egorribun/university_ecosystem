@@ -450,7 +450,7 @@
         },
         {
           "path": "frontend/WASM_SOURCE_PROVENANCE.json",
-          "sha256": "5fe29b38a604d7ecb51756e2daac33c1b47863d8b2cff21fd64fd2d6e0f221fc"
+          "sha256": "b9ae761bceffba9bbaac2a6fac689028141d6cbeefbf79ab5c7bd60639253689"
         },
         {
           "path": "frontend/wasm-sanitizer/src/lib.rs",
@@ -458,11 +458,11 @@
         },
         {
           "path": "frontend/wasm-sanitizer/Cargo.toml",
-          "sha256": "ee8e6d0f0fd553b4404df91f5882703e649ebbfdd4003b207a0325234a617832"
+          "sha256": "5ab6e619e82027c9aa8f9ec1793bd51798c5914a904ee5c13e43b362cd400191"
         },
         {
           "path": "frontend/wasm-sanitizer/Cargo.lock",
-          "sha256": "ec24246bc66bf8e840ecfb9b0466d590a4c01bf646b0f000b33477c90e833abf"
+          "sha256": "06394611c95cbfe02774f65a8717108b94424d2014695cb97c51c6ca64472963"
         },
         {
           "path": "frontend/wasm-sanitizer/pkg/package.json",
@@ -474,7 +474,7 @@
         },
         {
           "path": "frontend/wasm-sanitizer/pkg/wasm_sanitizer_bg.wasm",
-          "sha256": "ef3c64388c114502bc59d44e1b4831fcc7e2708c4cba1917ce96fb1c8e20c45c"
+          "sha256": "597fa1d3e0fcac442238eb23d38e1a1daddf96f3dc9a5337c8e7ba5a62d89ea3"
         },
         {
           "path": "frontend/package.json",
