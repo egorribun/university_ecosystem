@@ -50,9 +50,8 @@ afterEach(() => {
 
 describe("api/client — module exports + instance config", () => {
   it("exposes the documented public constants", async () => {
-    const { API_UNAUTHORIZED_EVENT, SKIP_UNAUTHORIZED_HEADER } = await loadClient()
+    const { SKIP_UNAUTHORIZED_HEADER } = await loadClient()
 
-    expect(API_UNAUTHORIZED_EVENT).toBe("auth:unauthorized")
     expect(SKIP_UNAUTHORIZED_HEADER).toBe("X-Client-Skip-Unauthorized")
   })
 
