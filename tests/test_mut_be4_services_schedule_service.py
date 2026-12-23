@@ -5,7 +5,7 @@ from __future__ import annotations
 import uuid
 from datetime import UTC, datetime, time, timedelta, timezone
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock, call, patch
 
 import pytest
 
@@ -51,6 +51,7 @@ def _make_schedule(
         group_id=group_id,
         subject="Physics",
         teacher=teacher,
+        teacher_id=None,
         room=room,
         weekday=weekday,
         start_time=datetime(2026, 9, 1, 9, 0, tzinfo=UTC)
@@ -172,6 +173,8 @@ async def test_create_schedule_forwards_candidate_fields_and_creator_id() -> Non
     uow.schedules.create.assert_awaited_once_with(data, creator_id=creator_id)
     record_event.assert_awaited_once()
     assert record_event.await_args.kwargs["actor_id"] == creator_id
+    uow.groups.get.assert_awaited_once_with(group_id, with_for_update=True)
+    uow.commit.assert_awaited_once_with()
 
 
 @pytest.mark.asyncio
@@ -234,6 +237,8 @@ async def test_update_schedule_normalizes_naive_time_but_keeps_aware_offset_payl
     assert naive_payload.start_time.tzinfo is UTC
     assert aware_payload.start_time == aware_start
     assert aware_payload.start_time.tzinfo == _PLUS_THREE
+    assert uow.groups.get.await_args_list == [call(group_id, with_for_update=True)] * 2
+    assert uow.commit.await_args_list == [call(), call()]
 
 
 @pytest.mark.asyncio
@@ -370,6 +375,23 @@ async def test_update_schedule_forwards_candidate_room_teacher_and_exact_conflic
         )
     ]
     assert exc_info.value.message == "Schedule entry conflicts with an existing event"
+
+
+@pytest.mark.asyncio
+async def test_delete_schedule_commits_the_deletion() -> None:
+    schedule_id = uuid.uuid4()
+    uow = _make_uow()
+    uow.schedules.get_for_update_fresh = AsyncMock(
+        return_value=_make_schedule(uuid.uuid4(), schedule_id=schedule_id)
+    )
+    uow.schedules.delete = AsyncMock(return_value=True)
+    service = ScheduleService(uow, MagicMock())
+
+    with patch("app.services.audit_service.get_secure_audit_service") as factory:
+        factory.return_value.record_domain_event = AsyncMock()
+        assert await service.delete_schedule(schedule_id) is True
+
+    uow.commit.assert_awaited_once_with()
 
 
 @pytest.mark.asyncio

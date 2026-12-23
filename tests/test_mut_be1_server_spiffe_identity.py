@@ -4,13 +4,12 @@ from __future__ import annotations
 
 import ssl
 from datetime import UTC, datetime, timedelta
-from hashlib import sha256
 from unittest.mock import Mock
 
 import pytest
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes
-from cryptography.hazmat.primitives.asymmetric import ec
+from cryptography.hazmat.primitives.asymmetric import ec, ed25519
 from cryptography.hazmat.primitives.serialization import Encoding
 from cryptography.x509.oid import NameOID
 from spiffe import X509Source
@@ -33,6 +32,8 @@ TRUST_DOMAIN = "university.ecosystem"
 SERVER_ID = "spiffe://university.ecosystem/ns/university-ecosystem/sa/gateway"
 CLIENT_ID = "spiffe://university.ecosystem/ns/university-ecosystem/sa/worker"
 
+_Key = ec.EllipticCurvePrivateKey | ed25519.Ed25519PrivateKey
+
 
 def _build_cert(
     *,
@@ -45,11 +46,12 @@ def _build_cert(
     include_san: bool = True,
     include_usage: bool = True,
     include_constraints: bool = True,
-    private_key: ec.EllipticCurvePrivateKey | None = None,
-    issuer: tuple[x509.Certificate, ec.EllipticCurvePrivateKey] | None = None,
+    private_key: _Key | None = None,
+    issuer: tuple[x509.Certificate, _Key] | None = None,
+    serial: int | None = None,
     not_before: datetime | None = None,
     not_after: datetime | None = None,
-) -> tuple[x509.Certificate, ec.EllipticCurvePrivateKey]:
+) -> tuple[x509.Certificate, _Key]:
     key = private_key or ec.generate_private_key(ec.SECP256R1())
     now = datetime.now(UTC)
     subject = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, common_name)])
@@ -64,7 +66,7 @@ def _build_cert(
         .subject_name(subject)
         .issuer_name(issuer_name)
         .public_key(key.public_key())
-        .serial_number(x509.random_serial_number())
+        .serial_number(serial or x509.random_serial_number())
         .not_valid_before(not_before or now - timedelta(minutes=5))
         .not_valid_after(not_after or now + timedelta(minutes=5))
         .add_extension(
@@ -104,7 +106,12 @@ def _build_cert(
             ),
             critical=True,
         )
-    return builder.sign(signing_key, hashes.SHA256()), key
+    # Ed25519 signs without a separate digest, and the same input gives the
+    # same signature.
+    digest = (
+        None if isinstance(signing_key, ed25519.Ed25519PrivateKey) else hashes.SHA256()
+    )
+    return builder.sign(signing_key, digest), key
 
 
 def _build_chained_contexts() -> tuple[X509Context, X509Context]:
@@ -153,6 +160,48 @@ def _build_chained_contexts() -> tuple[X509Context, X509Context]:
         X509Context([server_svid], bundle_set),
         X509Context([client_svid], bundle_set),
     )
+
+
+def _fixed_context() -> X509Context:
+    """A chain and two roots whose PEM bytes are the same on every run."""
+
+    def build(name, seed, *, issuer=None, uri=None, ca=True):
+        return _build_cert(
+            common_name=name,
+            uris=(uri or f"spiffe://{TRUST_DOMAIN}/{name}",),
+            ca=ca,
+            key_cert_sign=ca,
+            crl_sign=ca,
+            private_key=ed25519.Ed25519PrivateKey.from_private_bytes(
+                bytes([seed]) * 32
+            ),
+            issuer=issuer,
+            serial=seed,
+            not_before=datetime(2020, 1, 1, tzinfo=UTC),
+            not_after=datetime(2099, 1, 1, tzinfo=UTC),
+        )
+
+    root_a = build("fixed-root-a", 1)
+    root_b = build("fixed-root-b", 2)
+    intermediate = build("fixed-intermediate", 3, issuer=root_a)
+    leaf, leaf_key = build(
+        "fixed-server", 4, issuer=intermediate, uri=SERVER_ID, ca=False
+    )
+    bundle = X509Bundle(TrustDomain(TRUST_DOMAIN), {root_a[0], root_b[0]})
+    svid = X509Svid(SpiffeId(SERVER_ID), [leaf, intermediate[0]], leaf_key)
+    return X509Context([svid], X509BundleSet.of([bundle]))
+
+
+def test_current_fingerprints_the_chain_and_the_sorted_authorities() -> None:
+    source = Mock(spec=X509Source)
+    source.get_x509_context.return_value = _fixed_context()
+
+    fingerprint = WorkloadContexts(source, SERVER_ID).current().fingerprint
+
+    # SHA-256 of the chain PEMs in order, then the authority PEMs sorted. The
+    # first eight digits of a fixed input are enough to notice another recipe.
+    assert len(fingerprint) == 32
+    assert fingerprint.hex()[:8] == "d0c08fa0"
 
 
 def _handshake(
@@ -322,20 +371,6 @@ def test_current_uses_real_utc_clock_strict_flags_and_completes_alpn_handshake()
     server_gen = WorkloadContexts(server_source, SERVER_ID).current()
     client_gen = WorkloadContexts(client_source, CLIENT_ID, server=False).current()
 
-    expected_chain = b"".join(
-        cert.public_bytes(Encoding.PEM)
-        for cert in server_snapshot.default_svid.cert_chain
-    )
-    bundle = server_snapshot.x509_bundle_set.get_bundle_for_trust_domain(
-        TrustDomain(TRUST_DOMAIN)
-    )
-    assert bundle is not None
-    expected_authorities = b"".join(
-        sorted(cert.public_bytes(Encoding.PEM) for cert in bundle.x509_authorities)
-    )
-    assert (
-        server_gen.fingerprint == sha256(expected_chain + expected_authorities).digest()
-    )
     assert server_gen.context.cert_store_stats()["x509_ca"] == 2
     assert client_gen.context.cert_store_stats()["x509_ca"] == 2
 
