@@ -106,3 +106,31 @@ decision and is not an alternative accepted by this ADR.
 - [Pinned SDK source](https://github.com/HewlettPackard/py-spiffe/blob/spiffe-v0.3.2/spiffe/src/spiffe/workloadapi/x509_source.py)
 - [Pinned SDK metadata](https://github.com/HewlettPackard/py-spiffe/blob/spiffe-v0.3.2/spiffe/pyproject.toml)
 - [Python SSL context rules](https://docs.python.org/3.14/library/ssl.html#ssl-contexts)
+
+## SSR transport integration addendum (2026-12-23)
+
+The frontend pod gets a pod-local, loopback-only Go `ssr-proxy` binary,
+`services/gateway/cmd/ssr-proxy/`, shipped in the gateway image at `/ssr-proxy`
+(`services/gateway/Dockerfile`), to carry frontend SSR requests over SPIFFE mTLS
+to the backend:
+
+- Reuses `services/pkg/spiffe` configuration types.
+- Enforces loopback-only listen (`SSR_PROXY_LISTEN_ADDR`, default
+  `127.0.0.1:18000`).
+- Enforces TLS 1.3 only, disables TLS session tickets and HTTP keep-alives, and
+  verifies the exact backend SPIFFE ID.
+- Reads per-request coherent `FetchX509Context` snapshots, cancels active
+  generations on replacement, and enforces peer expiry timers.
+- Strips untrusted forwarding and internal headers, and fails closed at startup
+  with no plaintext fallback.
+
+The chart wires it in as a sidecar of the frontend when `internalHttpMTLS.enabled`
+is true and requires `internalHttpMTLS.frontendSpiffeID`; the SPIRE registration
+plan includes that identity. Its probes look only at the proxy, so a backend outage
+does not make frontend pods unready. With the flag off the frontend and network
+policy renders are unchanged. The hosted kind proof sets the identity because the
+chart requires it, and runs no frontend image.
+
+No new acceptance, waiver, or scanner disposition is recorded by this addendum.
+Live SPIRE issuance and rotation for `frontend` -> `ssr-proxy` -> `backend`
+remains required before enablement.

@@ -58,6 +58,7 @@ def _cleanup1212_key(path: pathlib.Path) -> str | None:
         **(globals().get("_MUTBATCH_PINS") or {}),
         **(globals().get("_SENTRYQUIET_PINS") or {}),
         **(globals().get("_SPANSCRUB_PINS") or {}),
+        **(globals().get("_KINDEDGE_PINS") or {}),
     }
     if key in sources or key in _CLEANUP1212_RENAMES or key in newer:
         return key
@@ -67475,6 +67476,8 @@ def _spanscrub_reversals(path: str) -> tuple[tuple[bytes, bytes], ...]:
 
 
 def _spanscrub_source_predecessor(path: str, actual: bytes) -> bytes:
+    # The newer kind edge layer restores its exact predecessor first.
+    actual = _kindedge_source_if_current(path, actual)
     pins = _SPANSCRUB_PINS.get(path)
     if isinstance(actual, _ProjectedDigest) or pins is None:
         return actual
@@ -67494,6 +67497,8 @@ def _spanscrub_source_predecessor(path: str, actual: bytes) -> bytes:
 
 
 def _spanscrub_source_if_current(path: str, actual: bytes) -> bytes:
+    # The newer kind edge layer restores its exact predecessor first.
+    actual = _kindedge_source_if_current(path, actual)
     if (
         not isinstance(actual, _ProjectedDigest)
         and path in _SPANSCRUB_PINS
@@ -67654,3 +67659,392 @@ def test_spanscrub_structural_checks_decide_for_a_pinned_edit(
     )
     with pytest.raises(AssertionError, match="SHA-256 changed"):
         _spanscrub_source_predecessor(path, changed)
+
+
+# The kind edge profile: the frontend gets its own SPIFFE identity for the
+# ssr-proxy sidecar, the gateway takes optional Pod annotations (its address pool),
+# and the hosted proof sets the identity the chart now requires. This newest layer
+# heads the source chain and gives every older layer the exact previous bytes. No
+# identity is added: the inventory stays 524/242/27/15.
+_KINDEDGE_VALUES = "charts/university-ecosystem/values.yaml"
+_KINDEDGE_SCHEMA = "charts/university-ecosystem/values.schema.json"
+_KINDEDGE_STAGING = "charts/university-ecosystem/values-staging.yaml"
+_KINDEDGE_BACKEND = "charts/university-ecosystem/templates/backend-deployment.yaml"
+_KINDEDGE_GATEWAY = "charts/university-ecosystem/templates/gateway-deployment.yaml"
+_KINDEDGE_PROOF = "scripts/kind/internal_mtls_proof.sh"
+# path -> (exact predecessor digest, exact current digest)
+_KINDEDGE_PINS = {
+    _KINDEDGE_VALUES: (
+        bytes.fromhex(
+            "27 ca b6 c8 27 6b b8 30 1e 67 4f 32 47 18 78 a1"
+            " 18 9c 8e 3f a4 19 9d fc e0 75 b2 d2 d3 91 d3 17"
+        ),
+        bytes.fromhex(
+            "11 04 67 42 15 0a e7 07 db c5 d2 59 92 ec 3c d8"
+            " bb 49 72 2b 3a 56 84 76 cf 2c 3a 54 6e 61 31 32"
+        ),
+    ),
+    _KINDEDGE_SCHEMA: (
+        bytes.fromhex(
+            "88 ca 78 f7 9f 38 92 23 e0 e7 87 f0 cf a4 e1 de"
+            " 0c 87 f9 00 22 e3 6a 3a 7d e6 35 35 99 5d 4d 1e"
+        ),
+        bytes.fromhex(
+            "10 49 76 5e 64 eb 20 25 94 14 b1 60 6b ce 83 77"
+            " cb 56 2b 74 e7 77 7b 45 f8 dd 4e 06 87 04 55 4a"
+        ),
+    ),
+    _KINDEDGE_STAGING: (
+        bytes.fromhex(
+            "95 c0 cd 33 eb bf 5b 06 44 44 af 67 07 11 da 6e"
+            " ef b1 80 cd 52 a9 8d 10 d5 b6 6e 0f 39 70 c8 41"
+        ),
+        bytes.fromhex(
+            "36 2a bc 50 f6 5f 2d d1 d7 f7 13 6a 4e b3 7c 2f"
+            " ae da b6 95 9d d7 6e 35 41 5a 74 e1 ca d6 8a 31"
+        ),
+    ),
+    _KINDEDGE_BACKEND: (
+        bytes.fromhex(
+            "ab 7c ac 70 66 d2 50 9a 4e 13 70 21 66 52 40 19"
+            " de f3 e0 17 a7 42 da 4b 62 ea 00 59 ac a0 aa 19"
+        ),
+        bytes.fromhex(
+            "89 c1 f5 8e c8 67 ee 13 f8 25 dc 88 4d 86 ac 64"
+            " 36 fe 1e 8b ff a8 f8 c0 ef fc c9 b8 55 83 d4 3e"
+        ),
+    ),
+    _KINDEDGE_GATEWAY: (
+        bytes.fromhex(
+            "9a 7d c5 99 22 71 91 c5 e7 4e 6d a4 00 b2 c7 1c"
+            " df 9c 8a 3e c6 c3 2a f3 22 bf 2e 07 cc bb 5a 82"
+        ),
+        bytes.fromhex(
+            "80 32 e4 ef 5f 26 bd 57 62 9e 2d a7 0b 73 6c 3e"
+            " 2a ad 4a dd 67 72 92 e3 65 50 0d 99 a7 ea fb c9"
+        ),
+    ),
+    _KINDEDGE_PROOF: (
+        bytes.fromhex(
+            "87 b7 e3 5a 32 f3 bc 02 7f 42 6e 39 fe 21 2f 48"
+            " 62 39 1d 62 d8 96 ae f4 35 aa f3 05 dd f8 11 23"
+        ),
+        bytes.fromhex(
+            "8b 80 9f 99 77 42 c8 bd 0a a6 41 92 7c df 62 ca"
+            " 7a 1c cb 49 7d d7 00 77 5e a2 57 6d fe 2c 1d 0d"
+        ),
+    ),
+}
+# path -> ((current fragment, predecessor fragment), ...)
+_KINDEDGE_REVERSALS = {
+    _KINDEDGE_VALUES: (
+        (
+            (
+                b'    mountPath: "/spiffe-workload-api"\n'
+                b"  # Identity of the frontend's ssr-proxy sidecar, which carries SSR requests to\n"
+                b"  # the backend. Required when enabled, like the identities above.\n"
+                b'  frontendSpiffeID: ""\n'
+                b"\n"
+            ),
+            (b'    mountPath: "/spiffe-workload-api"\n\n'),
+        ),
+        (
+            (
+                b"frontend:\n"
+                b"  # The SPIFFE sidecar reuses the gateway image, never its gateway identity.\n"
+                b"  ssrProxyResources:\n"
+                b"    requests:\n"
+                b"      cpu: 25m\n"
+                b"      memory: 32Mi\n"
+                b"    limits:\n"
+                b"      cpu: 100m\n"
+                b"      memory: 128Mi\n"
+                b"  replicaCount: 2\n"
+            ),
+            (b"frontend:\n  replicaCount: 2\n"),
+        ),
+        (
+            (
+                b"    nodePort: 30080  # Used only when type=NodePort.\n"
+                b"  # Extra annotations of the gateway Pods, for example a Calico IP pool.\n"
+                b"  podAnnotations: {}\n"
+                b"  resources:\n"
+            ),
+            (b"    nodePort: 30080  # Used only when type=NodePort.\n  resources:\n"),
+        ),
+    ),
+    _KINDEDGE_SCHEMA: (
+        (
+            (
+                b'        "gatewaySpiffeID",\n'
+                b'        "frontendSpiffeID",\n'
+                b'        "wsHubSpiffeID",\n'
+            ),
+            (b'        "gatewaySpiffeID",\n        "wsHubSpiffeID",\n'),
+        ),
+        (
+            (
+                b'              "pattern": "^/[A-Za-z0-9._/-]{1,200}$"\n'
+                b"            }\n"
+                b"          }\n"
+                b"        },\n"
+                b'        "frontendSpiffeID": {\n'
+                b'          "type": "string",\n'
+                b'          "maxLength": 2048,\n'
+                b'          "pattern": "^(|spiffe://[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\\\\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*(?:/[A-Za-z0-9._~-]+)+)$"\n'
+                b"        }\n"
+                b"      }\n"
+                b"    },\n"
+            ),
+            (
+                b'              "pattern": "^/[A-Za-z0-9._/-]{1,200}$"\n'
+                b"            }\n"
+                b"          }\n"
+                b"        }\n"
+                b"      }\n"
+                b"    },\n"
+            ),
+        ),
+        (
+            (
+                b'          "$ref": "#/definitions/autoscaling"\n'
+                b"        },\n"
+                b'        "ssrProxyResources": {\n'
+                b'          "$ref": "#/definitions/resources"\n'
+                b"        }\n"
+            ),
+            (b'          "$ref": "#/definitions/autoscaling"\n        }\n'),
+        ),
+        (
+            (
+                b'          "type": "integer",\n'
+                b'          "minimum": 1\n'
+                b"        },\n"
+                b'        "image": {\n'
+                b'          "$ref": "#/definitions/image"\n'
+                b"        },\n"
+                b'        "service": {\n'
+                b'          "$ref": "#/definitions/service"\n'
+                b"        },\n"
+                b'        "podAnnotations": {\n'
+                b'          "type": "object",\n'
+                b'          "additionalProperties": {\n'
+                b'            "type": "string"\n'
+                b"          }\n"
+                b"        },\n"
+                b'        "resources": {\n'
+                b'          "$ref": "#/definitions/resources"\n'
+                b"        },\n"
+                b'        "autoscaling": {\n'
+                b'          "$ref": "#/definitions/autoscaling"\n'
+                b"        },\n"
+                b'        "config": {\n'
+            ),
+            (
+                b'          "type": "integer",\n'
+                b'          "minimum": 1\n'
+                b"        },\n"
+                b'        "image": {\n'
+                b'          "$ref": "#/definitions/image"\n'
+                b"        },\n"
+                b'        "service": {\n'
+                b'          "$ref": "#/definitions/service"\n'
+                b"        },\n"
+                b'        "resources": {\n'
+                b'          "$ref": "#/definitions/resources"\n'
+                b"        },\n"
+                b'        "autoscaling": {\n'
+                b'          "$ref": "#/definitions/autoscaling"\n'
+                b"        },\n"
+                b'        "config": {\n'
+            ),
+        ),
+    ),
+    _KINDEDGE_STAGING: (
+        (
+            (
+                b"  gatewaySpiffeID: spiffe://university.ecosystem/ns/university-ecosystem/sa/gateway\n"
+                b"  frontendSpiffeID: spiffe://university.ecosystem/ns/university-ecosystem/sa/frontend\n"
+                b"  wsHubSpiffeID: spiffe://university.ecosystem/ns/university-ecosystem/sa/ws-hub\n"
+            ),
+            (
+                b"  gatewaySpiffeID: spiffe://university.ecosystem/ns/university-ecosystem/sa/gateway\n"
+                b"  wsHubSpiffeID: spiffe://university.ecosystem/ns/university-ecosystem/sa/ws-hub\n"
+            ),
+        ),
+    ),
+    _KINDEDGE_BACKEND: (
+        (
+            (
+                b"            - name: INTERNAL_HTTP_MTLS_ALLOWED_CLIENT_SPIFFE_IDS\n"
+                b"              {{- $clients := list .Values.internalHttpMTLS.backendSpiffeID .Values.internalHttpMTLS.gatewaySpiffeID .Values.internalHttpMTLS.frontendSpiffeID }}\n"
+                b"              {{- if .Values.wsHub.enabled }}\n"
+            ),
+            (
+                b"            - name: INTERNAL_HTTP_MTLS_ALLOWED_CLIENT_SPIFFE_IDS\n"
+                b"              {{- $clients := list .Values.internalHttpMTLS.backendSpiffeID .Values.internalHttpMTLS.gatewaySpiffeID }}\n"
+                b"              {{- if .Values.wsHub.enabled }}\n"
+            ),
+        ),
+    ),
+    _KINDEDGE_GATEWAY: (
+        (
+            (
+                b'        prometheus.io/path: "/metrics"\n'
+                b"        {{- with .Values.gateway.podAnnotations }}\n"
+                b"        {{- toYaml . | nindent 8 }}\n"
+                b"        {{- end }}\n"
+                b"    spec:\n"
+            ),
+            (b'        prometheus.io/path: "/metrics"\n    spec:\n'),
+        ),
+    ),
+    _KINDEDGE_PROOF: (
+        (
+            (
+                b"  # proof only needs the backend and gateway Deployments to become Available.\n"
+                b"  # The chart requires the frontend's identity; without the image no SPIRE entry exists.\n"
+                b'  local frontend_identity="internalHttpMTLS.frontendSpiffeID=spiffe://university.ecosystem/ns/${NAMESPACE}/sa/${RELEASE}-frontend"\n'
+                b'  helm upgrade --install "$RELEASE" "${ROOT_DIR}/charts/university-ecosystem" \\\n'
+            ),
+            (
+                b"  # proof only needs the backend and gateway Deployments to become Available.\n"
+                b'  helm upgrade --install "$RELEASE" "${ROOT_DIR}/charts/university-ecosystem" \\\n'
+            ),
+        ),
+        (
+            (
+                b'    --values "${WORK_DIR}/values.yaml" \\\n'
+                b'    --set-string "$frontend_identity" \\\n'
+                b'    --set-file "backend.config.jwtPrivateKeyPEM=${WORK_DIR}/jwt-private.pem" \\\n'
+            ),
+            (
+                b'    --values "${WORK_DIR}/values.yaml" \\\n'
+                b'    --set-file "backend.config.jwtPrivateKeyPEM=${WORK_DIR}/jwt-private.pem" \\\n'
+            ),
+        ),
+        (
+            (
+                b"    --set fileProcessor.enabled=true \\\n"
+                b'    --set-string "$frontend_identity" \\\n'
+                b'    --set-file "backend.config.jwtPrivateKeyPEM=${WORK_DIR}/jwt-private.pem" \\\n'
+            ),
+            (
+                b"    --set fileProcessor.enabled=true \\\n"
+                b'    --set-file "backend.config.jwtPrivateKeyPEM=${WORK_DIR}/jwt-private.pem" \\\n'
+            ),
+        ),
+    ),
+}
+
+
+def _kindedge_source_predecessor(path: str, actual: bytes) -> bytes:
+    # Older layers name the renamed proof script by its previous path.
+    bound = _cleanup1212_live_path(path)
+    pins = _KINDEDGE_PINS.get(bound)
+    if isinstance(actual, _ProjectedDigest) or pins is None:
+        return actual
+    previous, current = pins
+    digest = hashlib.sha256(actual).digest()
+    if digest == previous:
+        return actual
+    message = f"conditional disposition source file SHA-256 changed: {path}"
+    assert digest == current, message
+    restored = actual
+    for current_fragment, predecessor_fragment in _KINDEDGE_REVERSALS[bound]:
+        assert restored.count(current_fragment) == 1, message
+        assert restored.count(predecessor_fragment) == 0, message
+        restored = restored.replace(current_fragment, predecessor_fragment, 1)
+    assert hashlib.sha256(restored).digest() == previous, message
+    return restored
+
+
+def _kindedge_source_if_current(path: str, actual: bytes) -> bytes:
+    bound = _cleanup1212_live_path(path)
+    if (
+        not isinstance(actual, _ProjectedDigest)
+        and bound in _KINDEDGE_PINS
+        and hashlib.sha256(actual).digest() == _KINDEDGE_PINS[bound][1]
+    ):
+        return _kindedge_source_predecessor(path, actual)
+    return actual
+
+
+def _kindedge_live_bytes(path: str) -> bytes:
+    return (_CLEANUP1212_ROOT / path).read_bytes()
+
+
+def test_kindedge_rebind_restores_exact_predecessors() -> None:
+    for path, (previous, current) in _KINDEDGE_PINS.items():
+        live = _kindedge_live_bytes(path)
+        assert hashlib.sha256(live).digest() == current
+        restored = _kindedge_source_predecessor(path, live)
+        assert hashlib.sha256(restored).digest() == previous
+        assert _kindedge_source_predecessor(path, restored) == restored
+        assert _kindedge_source_if_current(path, live) == restored
+        assert _kindedge_source_if_current(path, restored) == restored
+        # An unknown generation passes through to the older layers unchanged.
+        assert _kindedge_source_if_current(path, live + b"\n") == live + b"\n"
+    assert _kindedge_source_predecessor("unrelated", b"same") == b"same"
+    assert _kindedge_source_if_current("unrelated", b"same") == b"same"
+
+
+def test_kindedge_layer_heads_the_source_chain() -> None:
+    # Every older layer sees the previous generation whatever path reaches it.
+    for path in _KINDEDGE_PINS:
+        live = _kindedge_live_bytes(path)
+        restored = _kindedge_source_predecessor(path, live)
+        for layer in (
+            _spanscrub_source_if_current,
+            _spanscrub_source_predecessor,
+            _sentryquiet_source_if_current,
+            _kind_probe_host_source_if_current,
+            _cleanup1212_source_if_current,
+        ):
+            assert layer(path, live) == layer(path, restored)
+        assert Path(_CLEANUP1212_ROOT / path).read_bytes() == (
+            _cleanup1212_source_if_current(path, live)
+        )
+
+
+def test_kindedge_rebind_adds_no_identity() -> None:
+    root = Path(__file__).resolve().parents[1]
+    policy = json.loads(_cleanup1212_read_policy(root))
+    assert len(policy["records"]) == 524
+    ledger = json.loads((root / "quality/semgrep-dispositions.json").read_bytes())
+    assert len(ledger["dispositions"]) == 15
+    baseline = json.loads((root / ".secrets.baseline").read_bytes())
+    assert sum(len(findings) for findings in baseline["results"].values()) == 242
+
+
+@pytest.mark.parametrize(
+    ("path", "index"),
+    [
+        (path, index)
+        for path in sorted(_KINDEDGE_REVERSALS)
+        for index in range(len(_KINDEDGE_REVERSALS[path]))
+    ],
+)
+@pytest.mark.parametrize("mutation", ["duplicate", "missing", "moved"])
+def test_kindedge_structural_checks_decide_for_a_pinned_edit(
+    path: str, index: int, mutation: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    actual = _kindedge_live_bytes(path)
+    current_fragment, predecessor_fragment = _KINDEDGE_REVERSALS[path][index]
+    assert actual.count(current_fragment) == 1
+    if mutation == "duplicate":
+        changed = actual.replace(current_fragment, current_fragment * 2, 1)
+    elif mutation == "missing":
+        changed = actual.replace(current_fragment, b"", 1)
+    else:
+        changed = actual.replace(current_fragment, predecessor_fragment, 1)
+        changed += current_fragment
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _kindedge_source_predecessor(path, changed)
+    previous, _ = _KINDEDGE_PINS[path]
+    # Pin the edited bytes as current so only the fragment checks decide.
+    monkeypatch.setitem(
+        _KINDEDGE_PINS, path, (previous, hashlib.sha256(changed).digest())
+    )
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _kindedge_source_predecessor(path, changed)
