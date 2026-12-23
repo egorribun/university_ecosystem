@@ -148,6 +148,12 @@ class ScenarioContext:
         return text or default
 
 
+def _sender_time(context: ScenarioContext, *keys: str) -> str | None:
+    """A start time written by the sender; an ISO timestamp is shown like any other."""
+    text = context.get_text(*keys)
+    return _datetime_details(text)[1] or text
+
+
 def _build_schedule_change(
     context: ScenarioContext, *, locale: str | None = None
 ) -> dict[str, Any]:
@@ -243,7 +249,7 @@ def _build_schedule_reminder(
     room_text = context.get_text("room", "auditory", "location")
     room = _format_room(room_text, locale=locale)
     manual_date = context.get_text("date", "day", "date_text")
-    manual_time = context.get_text("time", "start_time_text", "start_text")
+    manual_time = _sender_time(context, "time", "start_time_text", "start_text")
     start_source = context.get(
         "starts_at",
         "start_time",
@@ -422,7 +428,7 @@ def _build_event(
     )
     auto_date, auto_time, start_iso = _datetime_details(start_source)
     manual_date = context.get_text("date", "day")
-    manual_time = context.get_text("time", "start_time_text")
+    manual_time = _sender_time(context, "time", "start_time_text")
     date_text = manual_date or auto_date
     time_text = manual_time or auto_time
     url = context.get_url("url", "link", "event_url", default="/events")

@@ -59,6 +59,25 @@ def test_schedule_reminder_converts_utc_timestamp_to_campus_timezone(
     assert data["startsAt"] == "2026-05-10T10:30:00+00:00"
 
 
+@pytest.mark.parametrize("notification_type", ["schedule.reminder", "events.new"])
+def test_iso_timestamp_in_time_is_shown_as_campus_time(
+    monkeypatch: pytest.MonkeyPatch,
+    notification_type: str,
+) -> None:
+    monkeypatch.setattr(
+        notification_templates.settings, "campus_timezone", "Asia/Tokyo"
+    )
+
+    rendered = _render_required(
+        notification_type, {"time": "2026-05-10T10:30:00Z"}, locale="ru"
+    )
+
+    data = rendered["data"]
+    assert isinstance(data, dict)
+    assert data["startText"] == "10.05 · 19:30"
+    assert "2026-05-10" not in str(rendered["body"])
+
+
 def test_scenario_context_get_url_defaults_to_root() -> None:
     assert ScenarioContext({}).get_url("url") == "/"
 
@@ -290,9 +309,6 @@ def test_schedule_reminder_parses_iso_start_aliases(
 ) -> None:
     monkeypatch.setattr(notification_templates.settings, "campus_timezone", "UTC")
 
-    expected_start_text = (
-        "10.05 · 2026-05-10T10:30:00Z" if key == "time" else "10.05 · 10:30"
-    )
     rendered = _render_required(
         "schedule.reminder",
         {key: "2026-05-10T10:30:00Z"},
@@ -301,7 +317,7 @@ def test_schedule_reminder_parses_iso_start_aliases(
     data = rendered["data"]
     assert isinstance(data, dict)
     assert data["startsAt"] == "2026-05-10T10:30:00+00:00"
-    assert data["startText"] == expected_start_text
+    assert data["startText"] == "10.05 · 10:30"
 
 
 @pytest.mark.parametrize("key", ["url", "link"])
@@ -533,9 +549,6 @@ def test_event_parses_iso_start_aliases(
 ) -> None:
     monkeypatch.setattr(notification_templates.settings, "campus_timezone", "UTC")
 
-    expected_start_text = (
-        "10.05 · 2026-05-10T10:30:00Z" if key == "time" else "10.05 · 10:30"
-    )
     rendered = _render_required(
         "events.new",
         {key: "2026-05-10T10:30:00Z"},
@@ -544,7 +557,7 @@ def test_event_parses_iso_start_aliases(
     data = rendered["data"]
     assert isinstance(data, dict)
     assert data["startsAt"] == "2026-05-10T10:30:00+00:00"
-    assert data["startText"] == expected_start_text
+    assert data["startText"] == "10.05 · 10:30"
 
 
 @pytest.mark.parametrize("key", ["url", "link", "event_url"])
