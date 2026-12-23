@@ -21,12 +21,7 @@ def _get_allowed_ws_origins() -> frozenset[str]:
     """
     from app.core.config import settings
 
-    configured = getattr(settings, "frontend_origins_list", []) or []
-    return frozenset(
-        origin.rstrip("/")
-        for origin in configured
-        if isinstance(origin, str) and origin
-    )
+    return frozenset(origin.rstrip("/") for origin in settings.frontend_origins_list)
 
 
 # _ALLOWED_WS_ORIGINS is intentionally computed once at import time.

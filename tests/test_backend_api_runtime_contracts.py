@@ -1327,11 +1327,16 @@ async def test_notify_new_message_bounds_metrics_and_preserves_broadcast_ids() -
         for index, chat_id in enumerate(chat_ids)
     ]
 
+    presence = AsyncMock(side_effect=lambda user_ids: dict.fromkeys(user_ids, "live"))
+
     with (
-        patch("app.api.websocket.build_presence_map", AsyncMock(return_value={})),
+        patch("app.api.websocket.build_presence_map", presence),
         patch(
             "app.api.websocket.serialize_message",
-            side_effect=lambda message, _presence: {"id": str(message.id)},
+            side_effect=lambda message, statuses: {
+                "id": str(message.id),
+                "sender_presence": statuses[message.sender_id],
+            },
         ),
         patch("app.api.websocket.metrics.record_chat_message") as record_metric,
         patch("app.api.websocket.manager") as mock_manager,
@@ -1354,7 +1359,7 @@ async def test_notify_new_message_bounds_metrics_and_preserves_broadcast_ids() -
                 {
                     "type": "new_message",
                     "chat_id": message.chat_id,
-                    "message": {"id": str(message.id)},
+                    "message": {"id": str(message.id), "sender_presence": "live"},
                 },
                 exclude_user_id=excluded_user_id,
             )
