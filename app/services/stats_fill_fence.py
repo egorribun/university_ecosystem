@@ -131,10 +131,9 @@ class StatsFillFence:
             slot = cache._entries.get(key)
             if slot is not None:
                 _, deadline = slot
-                if deadline and deadline <= now:
-                    cache._entries.pop(key, None)
-                else:
+                if not deadline or deadline > now:
                     return False
+            # An expired entry is simply overwritten by the new marker.
             cache._store_entry(key, marker, now + ttl)
             return True
         redis_cache = cast("RedisCache", redis_cache)
