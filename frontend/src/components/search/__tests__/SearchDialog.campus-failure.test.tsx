@@ -48,5 +48,7 @@ describe("search dialog: campus data that cannot be fetched", () => {
 
     fireEvent.change(input, { target: { value: "password" } })
     expect(await screen.findByRole("button", { name: /^Password/u })).toBeInTheDocument()
+    // The new search asked for the chunk again: wait for that answer too.
+    expect(await screen.findByRole("alert")).toBeInTheDocument()
   })
 })
