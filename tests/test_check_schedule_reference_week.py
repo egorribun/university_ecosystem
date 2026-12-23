@@ -176,7 +176,12 @@ def test_numbered_weekday_matches_up_to_the_last_instant_of_the_window() -> None
 
 
 def _freeze_reminder_clock(monkeypatch: pytest.MonkeyPatch, instant: datetime) -> None:
-    class _Clock(datetime):
+    class _AnyDatetime(type):
+        # The module also checks stored values against its ``datetime`` name.
+        def __instancecheck__(cls, value: object) -> bool:
+            return isinstance(value, datetime)
+
+    class _Clock(datetime, metaclass=_AnyDatetime):
         @classmethod
         def now(cls, tz=None):
             return instant.astimezone(tz) if tz else instant.replace(tzinfo=None)
@@ -184,6 +189,7 @@ def _freeze_reminder_clock(monkeypatch: pytest.MonkeyPatch, instant: datetime) -
     clock = SimpleNamespace(**vars(dt))
     clock.datetime = _Clock
     monkeypatch.setattr(schedule_reminders, "dt", clock)
+    monkeypatch.setattr(schedule_reminders, "datetime", _Clock)
     monkeypatch.setattr(notification_delivery, "dt", clock)
     monkeypatch.setattr(notification_delivery, "_is_push_configured", lambda: False)
     monkeypatch.setattr(settings, "campus_timezone", "UTC")

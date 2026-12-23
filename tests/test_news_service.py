@@ -148,7 +148,10 @@ async def test_toggle_like(news_service, mock_uow, mock_repo):
 async def test_get_news_enriches_with_interactions(news_service, mock_repo):
     news_id, user_id = uuid4(), uuid4()
     news_obj = MagicMock()
-    mock_repo.get_with_interactions.return_value = (5, True)
+    # Only the asked item and viewer have the like, so swapped arguments show.
+    mock_repo.get_with_interactions.side_effect = lambda asked_news, asked_user: (
+        (5, True) if (asked_news, asked_user) == (news_id, user_id) else (0, False)
+    )
     mock_repo.get.return_value = news_obj
 
     result = await news_service.get_news(news_id, user_id)
@@ -325,19 +328,6 @@ async def test_list_news_holds_twenty_items_unless_told_otherwise(
 
     assert [item.title for item in page.items] == [f"News {n}" for n in range(20)]
     assert page.has_more is True
-
-
-@pytest.mark.asyncio
-async def test_get_news_shows_the_like_state_of_the_viewer(news_service, mock_repo):
-    news_id, viewer_id = uuid4(), uuid4()
-    mock_repo.get_with_interactions.side_effect = lambda asked_news, asked_user: (
-        (9, True) if (asked_news, asked_user) == (news_id, viewer_id) else (9, False)
-    )
-    mock_repo.get.return_value = MagicMock()
-
-    result = await news_service.get_news(news_id, viewer_id)
-
-    assert (result.likes_count, result.is_liked) == (9, True)
 
 
 @pytest.mark.asyncio
