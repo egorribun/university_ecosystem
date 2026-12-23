@@ -70,7 +70,7 @@ async def cleanup_stale_password_reset_tokens(
     )
     result = await db.execute(stmt)
     await db.commit()
-    deleted = int(getattr(result, "rowcount", 0) or 0)
+    deleted = int(getattr(result, "rowcount", None) or 0)
     if deleted:
         logger.info("Removed %s stale password reset tokens", deleted)
     await _quarantine_expired_dlq_auth_payloads(db, now=now)

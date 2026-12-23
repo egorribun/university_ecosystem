@@ -38,7 +38,6 @@ def _build_arg_parser() -> argparse.ArgumentParser:
     )
     group.add_argument(
         "--email",
-        type=str,
         help="Reset MFA for the user with the given email address",
     )
     parser.add_argument(

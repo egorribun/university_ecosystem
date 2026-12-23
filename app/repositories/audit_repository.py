@@ -29,7 +29,7 @@ class AuditRepository(
         """Delete logs older than cutoff."""
         stmt = delete(DataAccessLog).where(DataAccessLog.created_at < cutoff)
         result = await self.db.execute(stmt)
-        return int(getattr(result, "rowcount", 0) or 0)
+        return int(getattr(result, "rowcount", None) or 0)
 
     async def list_logs(
         self,

@@ -61,7 +61,7 @@ def _resolve_schedule_occurrence(
     """
     stored_start = getattr(schedule, "start_time", None)
     if isinstance(stored_start, datetime):
-        wall_time = stored_start.timetz().replace(tzinfo=None, fold=0)
+        wall_time = stored_start.timetz().replace(tzinfo=None)
     else:
         return None
 
@@ -203,14 +203,13 @@ def build_schedule_reminder_message(
     when_line = f"{start_local.strftime('%d.%m')} · {start_local.strftime('%H:%M')}"
 
     schedule_id = getattr(lesson, "id", None)
-    timestamp_part = str(int(start_dt.timestamp())) if start_dt else "timestamp"
+    timestamp_part = str(int(start_dt.timestamp()))
 
-    cache: dict[str, tuple[str, str, str, dict[str, Any], str]] = {}
+    cache: dict[str | None, tuple[str, str, str, dict[str, Any], str]] = {}
 
     def _render(locale_option: str | None) -> tuple[str, str, str, dict[str, Any], str]:
-        cache_key = locale_option if locale_option is not None else "__default__"
-        if cache_key in cache:
-            return cache[cache_key]
+        if locale_option in cache:
+            return cache[locale_option]
 
         lesson_type_display = translate_lesson_type(
             lesson_type_raw, locale=locale_option
@@ -325,7 +324,7 @@ def build_schedule_reminder_message(
             str(dedupe_candidate) if dedupe_candidate not in (None, "") else ""
         )
         result = (title_value, body_value, tag_value, filtered_data, dedupe_value)
-        cache[cache_key] = result
+        cache[locale_option] = result
         return result
 
     title, body, tag, data_payload, dedupe_value = _render(locale)
