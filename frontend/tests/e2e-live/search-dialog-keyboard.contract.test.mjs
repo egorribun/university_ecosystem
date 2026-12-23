@@ -16,7 +16,17 @@ test("SearchDialog focus regression uses the real seeded browser and keyboard", 
   assert.match(config, /testDir:\s*["']\.\/tests\/e2e-live["']/u)
   assert.match(config, /name:\s*["']desktop["']/u)
   assert.match(config, /name:\s*["']mobile["']/u)
-  assert.match(dialog, /enabled:\s*open\s*&&\s*debouncedQuery\.length\s*>=\s*2/u)
+  assert.match(
+    dialog,
+    /const showResults = query\.length >= 2 && query === debouncedQuery/u,
+    "one typed character never starts a search request"
+  )
+  assert.match(dialog, /enabled:\s*showResults && !verifying,/u)
+  assert.match(
+    dialog,
+    /if \(open\) \{\s*requestAnimationFrame\([^\n]*\n\s*\} else \{\s*setQuery\(""\)/u,
+    "closing the dialog empties the query, so a closed dialog never searches"
+  )
   assert.match(dialog, /active:\s*open,\s*returnFocus:\s*true/u)
   assert.match(spec, /loginAs\(page,\s*["']student["']\)/u)
   assert.match(spec, /addInitScript[\s\S]*ue:deferred-global-overlays-ready/u)
