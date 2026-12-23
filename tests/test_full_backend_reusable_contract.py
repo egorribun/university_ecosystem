@@ -345,9 +345,9 @@ _REVIEWED_MUTATION_SHARD_HUNKS = {
         (
             r"""  REVOCATION_REDIS_URL: redis://localhost:6380/0
   # The one ceiling of a shard's mutation budget, for planning and for the shard:
-  # the 21,600 s job less 600 s for the evidence upload, 2,130 s for the survivor
+  # the 21,600 s job less 600 s for the evidence upload, 3,030 s for the survivor
   # confirmation, 30 s kill grace and 900 s of setup before the run.
-  MUTMUT_SHARD_CEILING_SECONDS: "17940"
+  MUTMUT_SHARD_CEILING_SECONDS: "17040"
 jobs:
 """,
             r"""  REVOCATION_REDIS_URL: redis://localhost:6380/0
@@ -403,7 +403,7 @@ jobs:
             r"""          MUTMUT_TIMEOUT_KILL_GRACE_SECONDS=30
           # The confirmation of the survivors runs after the primary pass and keeps
           # its time: its box, mutmut's start-up and the last workers.
-          FULL_MAP_BOX_SECONDS=1500
+          FULL_MAP_BOX_SECONDS=2400
           FULL_MAP_TIMEOUT_SECONDS="$((FULL_MAP_BOX_SECONDS + 600))"
           MUTMUT_CONFIRMATION_RESERVE_SECONDS="$((FULL_MAP_TIMEOUT_SECONDS + MUTMUT_TIMEOUT_KILL_GRACE_SECONDS))"
           MUTMUT_CURRENT_EPOCH="$(date -u +%s)"
