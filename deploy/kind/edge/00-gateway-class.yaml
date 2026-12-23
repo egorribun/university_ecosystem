@@ -11,8 +11,11 @@ spec:
     kubernetes:
       envoyDeployment:
         replicas: 1
+        pod:
+          annotations:
+            cni.projectcalico.org/ipv4pools: '["ue-kind-envoy-pool"]'
         container:
-          # PROPOSED pin (deploy/kind/pins.env, ENVOY_PROXY_IMAGE). Keep in step.
+          # Adopted pin (2026-12-22) (deploy/kind/pins.env, ENVOY_PROXY_IMAGE). Keep in step.
           image: docker.io/envoyproxy/envoy:distroless-v1.39.6@sha256:1cac8b3a2f72d5a0918f54d7b49e68aae0b0ba325c2d50c8a9a3fff7a4d1f994
           resources:
             requests:

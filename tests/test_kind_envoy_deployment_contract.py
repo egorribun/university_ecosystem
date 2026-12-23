@@ -9,16 +9,21 @@ has until its first run, so each one names the failure it prevents.
 
 from __future__ import annotations
 
+import asyncio
 import copy
 import functools
+import ipaddress
 import json
+import os
 import re
 import shlex
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
+import pytest
 import yaml
 
 from tests.test_gateway_api_helm_contract import _render
@@ -271,6 +276,28 @@ def test_oci_chart_digests_are_pinned() -> None:
         assert re.fullmatch(r"sha256:[0-9a-f]{64}", pins[name]), name
 
 
+def test_envoy_gateway_and_proxy_pins_match_adopted_v195_digests() -> None:
+    pins = _pins()
+    assert pins["GATEWAY_API_VERSION"] == "v1.6.1"
+    assert pins["ENVOY_GATEWAY_VERSION"] == "v1.9.5"
+    assert (
+        pins["ENVOY_GATEWAY_CHART_DIGEST"]
+        == "sha256:be9fb615d9d7f242d451f0909cca54cb5a672f620ff0e0a31b0ce936c022a7a6"
+    )
+    assert (
+        pins["ENVOY_GATEWAY_CRDS_CHART_DIGEST"]
+        == "sha256:4f04c38c4c84fee351cd26246f83824e6cefdaf89e7752790dbd7b3c7c415ba5"
+    )
+    expected_proxy = (
+        "docker.io/envoyproxy/envoy:distroless-v1.39.6"
+        "@sha256:1cac8b3a2f72d5a0918f54d7b49e68aae0b0ba325c2d50c8a9a3fff7a4d1f994"
+    )
+    assert pins["ENVOY_PROXY_IMAGE"] == expected_proxy
+    proxy = next(doc for doc in _kind_manifests("edge") if doc["kind"] == "EnvoyProxy")
+    container = proxy["spec"]["provider"]["kubernetes"]["envoyDeployment"]["container"]
+    assert container["image"] == expected_proxy
+
+
 def test_dependency_image_pins_equal_compose_and_chart() -> None:
     pins = _pins()
     compose = _read(ROOT / "docker-compose.yml") + _read(
@@ -324,6 +351,190 @@ def test_every_image_in_the_kind_manifests_is_digest_pinned_and_in_the_pins() ->
 
 
 # --- the cluster and the script ----------------------------------------------
+
+
+def _git_bash() -> str | None:
+    if os.name == "nt":
+        candidate = Path(r"C:\Program Files\Git\bin\bash.exe")
+        return str(candidate) if candidate.is_file() else None
+    return "/bin/bash" if Path("/bin/bash").is_file() else None
+
+
+def test_address_pools_are_disjoint_and_the_only_trusted_proxy_ranges() -> None:
+    cluster = yaml.safe_load(_read(KIND / "cluster.yaml"))
+    pod_subnet = ipaddress.ip_network(cluster["networking"]["podSubnet"], strict=True)
+    service_subnet = ipaddress.ip_network(
+        cluster["networking"]["serviceSubnet"], strict=True
+    )
+    edge = _kind_manifests("edge")
+    pools = {
+        doc["metadata"]["name"]: doc
+        for doc in edge
+        if doc.get("kind") == "IPPool"
+        and doc.get("apiVersion") == "crd.projectcalico.org/v1"
+    }
+    assert set(pools) == {
+        "default-ipv4-ippool",
+        "ue-kind-envoy-pool",
+        "ue-kind-gateway-pool",
+    }
+    default_pool = ipaddress.ip_network(
+        pools["default-ipv4-ippool"]["spec"]["cidr"], strict=True
+    )
+    envoy_spec = pools["ue-kind-envoy-pool"]["spec"]
+    envoy_pool = ipaddress.ip_network(envoy_spec["cidr"], strict=True)
+
+    assert default_pool.subnet_of(pod_subnet) and default_pool != pod_subnet
+    assert envoy_pool.subnet_of(pod_subnet) and envoy_pool != pod_subnet
+    assert not default_pool.overlaps(envoy_pool)
+    assert not default_pool.overlaps(service_subnet)
+    assert not envoy_pool.overlaps(service_subnet)
+    assert envoy_spec["nodeSelector"] == "!all()"
+    assert envoy_spec["allowedUses"] == ["Workload"]
+
+    gateway_spec = pools["ue-kind-gateway-pool"]["spec"]
+    gateway_pool = ipaddress.ip_network(gateway_spec["cidr"], strict=True)
+    assert gateway_pool.subnet_of(pod_subnet)
+    assert not gateway_pool.overlaps(default_pool)
+    assert not gateway_pool.overlaps(envoy_pool)
+    assert gateway_spec["nodeSelector"] == "!all()"
+    assert gateway_spec["allowedUses"] == ["Workload"]
+
+    # A namespace annotation would hand the pool to the controller too.
+    assert not [doc for doc in edge if doc.get("kind") == "Namespace"]
+    proxy = next(doc for doc in edge if doc["kind"] == "EnvoyProxy")
+    pod_annotations = proxy["spec"]["provider"]["kubernetes"]["envoyDeployment"]["pod"][
+        "annotations"
+    ]
+    assert (
+        pod_annotations["cni.projectcalico.org/ipv4pools"] == '["ue-kind-envoy-pool"]'
+    )
+
+    values = yaml.safe_load(_read(KIND / "values-kind.yaml"))
+    envoy, gateway = str(envoy_pool), str(gateway_pool)
+    # Each hop trusts only the hop before it: Envoy before the gateway and
+    # ws-hub; Envoy (/.well-known, /static) or the gateway (/api) before the API.
+    expected = {
+        "gateway": [envoy],
+        "wsHub": [envoy],
+        "backend": [envoy, gateway],
+    }
+    for component, trusted in expected.items():
+        assert values[component]["config"]["trustedProxies"] == trusted, component
+    assert values["gateway"]["podAnnotations"] == {
+        "cni.projectcalico.org/ipv4pools": '["ue-kind-gateway-pool"]'
+    }
+
+    rendered_checks = {
+        "gateway": ("GATEWAY_TRUSTED_PROXIES", envoy),
+        "ws-hub": ("TRUSTED_PROXIES", envoy),
+        "backend": ("TRUSTED_PROXIES", f"{envoy},{gateway}"),
+    }
+    seen: set[str] = set()
+    for doc in _rendered():
+        if doc["kind"] != "Deployment":
+            continue
+        component = doc["metadata"]["labels"].get("app.kubernetes.io/component")
+        if component not in rendered_checks:
+            continue
+        env = {
+            item["name"]: item.get("value", "")
+            for container in doc["spec"]["template"]["spec"]["containers"]
+            for item in container.get("env", [])
+        }
+        name, value = rendered_checks[component]
+        assert env[name] == value, component
+        seen.add(component)
+    assert seen == set(rendered_checks)
+
+    assert _shell_constant(SCRIPT, "ENVOY_IPPOOL_CIDR") == envoy
+    assert _shell_constant(SCRIPT, "GATEWAY_IPPOOL_CIDR") == gateway
+    calico_body = _script_function("install_calico")
+    assert "00-ippool.yaml" in calico_body
+    assert calico_body.index("00-ippool.yaml") < calico_body.index(
+        "rollout status daemonset/calico-node"
+    )
+
+
+def test_only_the_two_proxy_workloads_may_request_a_trusted_pool() -> None:
+    edge = _kind_manifests("edge")
+    (policy,) = [d for d in edge if d["kind"] == "ValidatingAdmissionPolicy"]
+    (binding,) = [d for d in edge if d["kind"] == "ValidatingAdmissionPolicyBinding"]
+
+    assert binding["spec"] == {
+        "policyName": policy["metadata"]["name"],
+        "validationActions": ["Deny"],
+    }
+    spec = policy["spec"]
+    assert spec["failurePolicy"] == "Fail"
+    (rule,) = spec["matchConstraints"]["resourceRules"]
+    assert rule["resources"] == ["pods", "namespaces"]
+    assert rule["operations"] == ["CREATE", "UPDATE"]
+    variables = {item["name"]: item["expression"] for item in spec["variables"]}
+    for annotation in ("ipv4pools", "ipv6pools", "ipAddrs", "floatingIPs"):
+        assert f"cni.projectcalico.org/{annotation}" in variables["addressRequests"]
+    for literal in (
+        "'envoy-gateway-system'",
+        "'university-ecosystem'",
+        """'["ue-kind-envoy-pool"]'""",
+        """'["ue-kind-gateway-pool"]'""",
+    ):
+        assert literal in variables["ownPool"], literal
+    assert "05-address-pools.yaml" in _script_function("apply_edge_platform")
+
+
+def _run_bash_helper(
+    bash: str, script: str, env: dict[str, str] | None = None
+) -> tuple[int, str, str]:
+    """Run a fixed local bash probe via asyncio subprocess."""
+    if sys.platform == "win32":
+        loop = asyncio.ProactorEventLoop()
+    else:
+        loop = asyncio.new_event_loop()
+    try:
+
+        async def _execute() -> tuple[int, str, str]:
+            process = await asyncio.create_subprocess_exec(
+                bash,
+                "-c",
+                script,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE,
+                env=env,
+            )
+            stdout, stderr = await asyncio.wait_for(process.communicate(), timeout=10)
+            return (
+                int(process.returncode or 0),
+                stdout.decode("utf-8", errors="replace"),
+                stderr.decode("utf-8", errors="replace"),
+            )
+
+        return loop.run_until_complete(_execute())
+    finally:
+        loop.close()
+
+
+def test_script_ip_in_cidr_helper_matches_only_pool_addresses() -> None:
+    bash = _git_bash()
+    assert bash is not None, "Git Bash is required for ue-kind.sh helper tests"
+    helper = _script_function("ip_in_cidr")
+    probe = f"""set -euo pipefail
+ip_in_cidr() {{
+{helper}
+}}
+ip_in_cidr 192.168.128.0 192.168.128.0/24
+ip_in_cidr 192.168.128.1 192.168.128.0/24
+ip_in_cidr 192.168.128.254 192.168.128.0/24
+! ip_in_cidr 192.168.0.10 192.168.128.0/24
+! ip_in_cidr 192.168.127.255 192.168.128.0/24
+! ip_in_cidr 192.168.129.0 192.168.128.0/24
+! ip_in_cidr 10.96.0.1 192.168.128.0/24
+! ip_in_cidr 192.168.128.256 192.168.128.0/24
+! ip_in_cidr not-an-ip 192.168.128.0/24
+! ip_in_cidr 192.168.128.1 192.168.128.0/33
+"""
+    returncode, _, stderr = _run_bash_helper(bash, probe)
+    assert returncode == 0, stderr
 
 
 def test_cluster_config_matches_the_script_and_the_edge_service() -> None:
@@ -384,12 +595,18 @@ def test_script_only_ever_acts_on_the_cluster_it_created() -> None:
         "~/.kube",
         ".kube/config",
         "kubectl delete",
-        "--all-namespaces",
         "export KUBECONFIG",
         "kind delete clusters",
         "kind delete cluster --all",
     ):
         assert forbidden not in code, forbidden
+    # Cluster-wide only to read the Pod addresses of the owned cluster.
+    assert [line for line in code.splitlines() if "--all-namespaces" in line] == [
+        line
+        for line in code.splitlines()
+        if "kc get pods --all-namespaces -o 'jsonpath=" in line
+    ]
+    assert code.count("--all-namespaces") == 1
     # Every cluster call goes through the wrappers that pin kubeconfig and context.
     assert (
         'kc() { kubectl --kubeconfig "$KUBECONFIG_FILE" --context "$CONTEXT" "$@"; }'
@@ -409,6 +626,346 @@ def test_script_only_ever_acts_on_the_cluster_it_created() -> None:
             assert verb in allowed[tool], stripped
     assert "umask 077" in code
     assert "trap cleanup EXIT" in code
+
+
+# --- failure and rollback drill, verify --------------------------------------
+
+BAD_DIGEST = "sha256:" + "0" * 64
+FRONTEND = "deployment/ue-university-ecosystem-frontend"
+
+
+@dataclass
+class FakeCluster:
+    """Answers of the fake binaries that one drill or verify run sees."""
+
+    owner_mode: str = "valid"
+    upgrade_exit: int = 1
+    rollback_exit: int = 0
+    wait_reason: str = "ImagePullBackOff"
+    interrupt: bool = False
+    history: tuple[str, ...] = ("2 superseded", "3 deployed")
+    envoy_ips: str = "192.168.128.10"
+    gateway_ips: str = "192.168.129.20"
+    other_ips: str = "192.168.0.30"
+    available_replicas: int = 1
+    stale_access_log: bool = False
+
+
+def _fake_cluster_env(
+    tmp_path: Path, cluster: FakeCluster
+) -> tuple[dict[str, str], Path]:
+    bin_dir = tmp_path / "bin"
+    state_dir = tmp_path / "state"
+    call_log = tmp_path / "calls.log"
+    bin_dir.mkdir(parents=True)
+    state_dir.mkdir()
+    call_log.write_text("", encoding="utf-8", newline="\n")
+
+    owner_cm = {
+        "valid": "printf 'abcdef012345'",
+        "missing_owner": "printf 'abcdef012345'",
+        "mismatch": "printf '999999999999'",
+    }[cluster.owner_mode]
+
+    def _write_fake(name: str, body: str) -> None:
+        path = bin_dir / name
+        path.write_text(
+            "#!/usr/bin/env bash\n"
+            "set -euo pipefail\n"
+            f'printf \'%s %s\\n\' "{name}" "$*" >> "$CALL_LOG"\n'
+            f"{body}\n",
+            encoding="utf-8",
+            newline="\n",
+        )
+        path.chmod(0o755)
+
+    _write_fake(
+        "kind",
+        "case \"$*\" in *'get clusters'*) printf 'ue-v11-kind\\n' ;; esac",
+    )
+    _write_fake("docker", "case \"$*\" in inspect*) printf 'node-123\\n' ;; esac")
+    _write_fake(
+        "openssl",
+        'case "$*" in\n'
+        "  *'rand -base64 16'*) printf 'AAAAAAAAAAAAAAAAAAAAAA==\\n' ;;\n"
+        "  *'rand -hex'*) printf '%06d%06d\\n' \"$RANDOM\" \"$RANDOM\" ;;\n"
+        "esac",
+    )
+    _write_fake("sleep", "exit 0")
+    _write_fake(
+        "curl",
+        'for arg in "$@"; do\n'
+        '  case "$arg" in "User-Agent: "*) printf \'%s\' "${arg#User-Agent: }" > "$FAKE_STATE/agent" ;; esac\n'
+        "done\n"
+        'if [[ " $* " == *" --head "* ]]; then\n'
+        "  printf 'HTTP/2 200\\r\\n'\n"
+        "  printf 'Strict-Transport-Security: "
+        "max-age=31536000; includeSubDomains; preload\\r\\n'\n"
+        "  printf 'X-Content-Type-Options: nosniff\\r\\n'\n"
+        "  printf 'X-Frame-Options: DENY\\r\\n'\n"
+        "  printf 'Referrer-Policy: no-referrer\\r\\n\\r\\n'\n"
+        "fi\n"
+        'if [[ " $* " == *" --write-out"* ]]; then\n'
+        '  case "$*" in\n'
+        "    *'http://'*) printf '308' ;;\n"
+        "    *TRACE*) printf '405' ;;\n"
+        "    *'Upgrade: websocket'*) printf '401' ;;\n"
+        "    *chat_attachments*|*POST*) printf '404' ;;\n"
+        "    *) printf '200' ;;\n"
+        "  esac\n"
+        "fi",
+    )
+    all_ips = f"{cluster.envoy_ips} {cluster.gateway_ips} {cluster.other_ips}"
+    _write_fake(
+        "kubectl",
+        'bad=0; [[ -f "$FAKE_STATE/upgraded" ]] && bad=1\n'
+        'case " $* " in\n'
+        f"  *'get configmap ue-kind-owner'*) {owner_cm} ;;\n"
+        "  *'get secret ue-kind-tls'*) printf 'ZmFrZS1jZXJ0' ;;\n"
+        f"  *'--all-namespaces'*) printf '{all_ips}' ;;\n"
+        "  *'get deployment ue-university-ecosystem-frontend'*availableReplicas*)\n"
+        f"    printf '{cluster.available_replicas}' ;;\n"
+        "  *'get deployment ue-university-ecosystem-frontend'*)\n"
+        f"    if [[ \"$bad\" == 1 ]]; then printf 'frontend@{BAD_DIGEST}'; else printf 'frontend@good'; fi ;;\n"
+        "  *'get pods'*component=frontend*)\n"
+        "    printf 'frontend@good \\n'\n"
+        f"    [[ \"$bad\" == 0 ]] || printf 'frontend@{BAD_DIGEST} {cluster.wait_reason}\\n' ;;\n"
+        "  *'get pods'*managed-by=envoy-gateway*)\n"
+        '    case "$*" in\n'
+        f"      *status.podIP*) printf '{cluster.envoy_ips}' ;;\n"
+        "      *) printf 'envoy-pod-1 1/1 Running 0 1m\\n' ;;\n"
+        "    esac ;;\n"
+        "  *'get pods'*component=gateway*status.podIP*)\n"
+        f"    printf '{cluster.gateway_ips}' ;;\n"
+        "  *'get pods'*component=backend*) printf 'ue-backend-pod-1' ;;\n"
+        "  *'get pods'*component=ws-hub*) printf 'ue-ws-hub-pod-1' ;;\n"
+        "  *'get deployments,statefulsets'*)\n"
+        "    printf 'deployment.apps/ue-university-ecosystem-backend\\n'\n"
+        "    printf 'deployment.apps/ue-university-ecosystem-ws-hub\\n' ;;\n"
+        "  *' logs '*)\n"
+        '    agent="$(< "$FAKE_STATE/agent")"\n'
+        + ('    agent="an-earlier-probe"\n' if cluster.stale_access_log else "")
+        + '    printf \'"GET /ws HTTP/1.1" 401 "%s"\\n\' "$agent" ;;\n'
+        "esac",
+    )
+    history = "".join(
+        f"printf '%s\\t%s\\t%s\\n' {line.split()[0]} date {line.split()[1]}\n"
+        for line in cluster.history
+    )
+    interrupt = 'kill -INT "$PPID"; ' if cluster.interrupt else ""
+    _write_fake(
+        "helm",
+        'case " $* " in\n'
+        "  *' history '*)\n"
+        "    printf 'REVISION\\tUPDATED\\tSTATUS\\n'\n"
+        f"    {history}    ;;\n"
+        "  *' upgrade '*)\n"
+        f'    : > "$FAKE_STATE/upgraded"; {interrupt}exit {cluster.upgrade_exit} ;;\n'
+        "  *' rollback '*)\n"
+        f'    rm -f "$FAKE_STATE/upgraded"; exit {cluster.rollback_exit} ;;\n'
+        "esac",
+    )
+
+    (state_dir / "kubeconfig").write_text("", encoding="utf-8", newline="\n")
+    if cluster.owner_mode != "missing_owner":
+        (state_dir / "owner.env").write_text(
+            "".join(
+                f"{key}={value}\n"
+                for key, value in (
+                    ("CLUSTER_NAME", "ue-v11-kind"),
+                    ("RUN_ID", "abcdef012345"),
+                    ("NODE_CONTAINER_ID", "node-123"),
+                    ("TENANT_ID", TENANT),
+                )
+            ),
+            encoding="utf-8",
+            newline="\n",
+        )
+
+    env = os.environ.copy()
+    env.update(
+        {
+            "CALL_LOG": call_log.as_posix(),
+            "FAKE_STATE": tmp_path.as_posix(),
+            "FAKE_BIN_DIR": bin_dir.as_posix(),
+            "UE_KIND_STATE_DIR": state_dir.as_posix(),
+            **{
+                f"UE_KIND_{name}_DIGEST": DIGEST
+                for name in (
+                    "BACKEND",
+                    "FRONTEND",
+                    "GATEWAY",
+                    "WS_HUB",
+                    "FILE_PROCESSOR",
+                )
+            },
+        }
+    )
+    return env, call_log
+
+
+def _run_script(
+    tmp_path: Path, command: str, **answers: Any
+) -> tuple[int, str, list[str]]:
+    bash = _git_bash()
+    assert bash is not None, "Git Bash is required for ue-kind.sh tests"
+    env, call_log = _fake_cluster_env(tmp_path, FakeCluster(**answers))
+    probe = (
+        "set -euo pipefail\n"
+        'fake_bin="$FAKE_BIN_DIR"\n'
+        "if command -v cygpath >/dev/null 2>&1; then\n"
+        '  fake_bin="$(cygpath -u "$FAKE_BIN_DIR")"\n'
+        "fi\n"
+        'export PATH="${fake_bin}:${PATH}"\n'
+        f'exec "$BASH" {shlex.quote(SCRIPT.as_posix())} {command}\n'
+    )
+    returncode, stdout, stderr = _run_bash_helper(bash, probe, env=env)
+    calls = call_log.read_text(encoding="utf-8").splitlines()
+    return returncode, stdout + stderr, calls
+
+
+def _index(calls: list[str], *parts: str) -> list[int]:
+    return [
+        number
+        for number, line in enumerate(calls)
+        if all(part in f" {line} " for part in parts)
+    ]
+
+
+def _rollbacks(calls: list[str]) -> list[str]:
+    return [line for line in calls if " rollback " in line]
+
+
+def _mutations(calls: list[str]) -> list[str]:
+    return [
+        line
+        for line in calls
+        if any(part in line for part in ("delete pod", " upgrade ", " rollback "))
+    ]
+
+
+@pytest.mark.parametrize("owner_mode", ["missing_owner", "mismatch"])
+def test_drill_refuses_unowned_cluster_without_mutating(
+    tmp_path: Path, owner_mode: str
+) -> None:
+    returncode, _, calls = _run_script(tmp_path, "drill", owner_mode=owner_mode)
+
+    assert returncode != 0
+    assert not _mutations(calls)
+
+
+def test_drill_breaks_a_deployment_proves_the_reason_and_rolls_back(
+    tmp_path: Path,
+) -> None:
+    returncode, output, calls = _run_script(tmp_path, "drill")
+
+    assert returncode == 0, output
+    # The revision is noted before the drill changes anything.
+    assert _index(calls, " history ")[0] < _index(calls, "delete pod")[0]
+    assert _index(calls, "delete pod ue-backend-pod-1")
+    assert _index(calls, "delete pod ue-ws-hub-pod-1")
+    (upgrade,) = _index(calls, " upgrade ue ")
+    # The migration hook runs the backend image, so only the frontend breaks.
+    assert f"frontend.image.digest={BAD_DIGEST}" in calls[upgrade]
+    assert f"backend.image.digest={BAD_DIGEST}" not in calls[upgrade]
+    (rollback,) = _index(calls, " rollback ue 3 ")
+    for evidence in (
+        ("get deployment ue-university-ecosystem-frontend", "containers"),
+        ("get pods", "component=frontend", "waiting.reason"),
+        ("availableReplicas",),
+    ):
+        assert any(upgrade < i < rollback for i in _index(calls, *evidence)), evidence
+    # The old pods answer through the edge while the bad release is in place.
+    assert any(upgrade < i < rollback for i in _index(calls, "curl ", "/login"))
+    assert any(i > rollback for i in _index(calls, "rollout status"))
+    assert any(i > rollback for i in _index(calls, " logs "))
+
+
+@pytest.mark.parametrize(
+    "answers",
+    [
+        {"upgrade_exit": 0},
+        {"wait_reason": "CrashLoopBackOff"},
+        {"wait_reason": ""},
+        {"available_replicas": 0},
+    ],
+    ids=["upgrade-succeeds", "other-reason", "no-reason", "old-pods-gone"],
+)
+def test_drill_fails_on_anything_but_the_expected_failure_and_rolls_back(
+    tmp_path: Path, answers: dict[str, Any]
+) -> None:
+    returncode, output, calls = _run_script(tmp_path, "drill", **answers)
+
+    assert returncode != 0, output
+    assert _rollbacks(calls) == [calls[_index(calls, " rollback ue 3 ")[0]]]
+
+
+def test_interrupted_drill_still_rolls_back(tmp_path: Path) -> None:
+    returncode, output, calls = _run_script(tmp_path, "drill", interrupt=True)
+
+    assert returncode != 0, output
+    assert len(_rollbacks(calls)) == 1, calls
+    assert " rollback ue 3 " in _rollbacks(calls)[0]
+
+
+def test_drill_repeats_after_a_release_was_left_failed(tmp_path: Path) -> None:
+    returncode, output, calls = _run_script(
+        tmp_path, "drill", history=("3 deployed", "4 failed")
+    )
+
+    assert returncode == 0, output
+    rollbacks = _index(calls, " rollback ue 3 ")
+    assert len(rollbacks) == 2
+    assert rollbacks[0] < _index(calls, "delete pod")[0]
+
+
+def test_drill_stops_without_a_deployed_revision(tmp_path: Path) -> None:
+    returncode, _, calls = _run_script(tmp_path, "drill", history=("1 failed",))
+
+    assert returncode != 0
+    assert not _mutations(calls)
+
+
+def test_drill_fails_when_helm_rollback_fails(tmp_path: Path) -> None:
+    returncode, output, calls = _run_script(tmp_path, "drill", rollback_exit=1)
+
+    assert returncode != 0, output
+    assert _rollbacks(calls)
+
+
+def test_verify_passes_and_probes_the_api_through_the_gateway(tmp_path: Path) -> None:
+    returncode, output, calls = _run_script(tmp_path, "verify")
+
+    assert returncode == 0, output
+    assert _index(calls, "curl ", "/api/v1/push/vapid-public-key")
+
+
+@pytest.mark.parametrize(
+    "answers",
+    [
+        {"envoy_ips": "192.168.0.10"},
+        {"envoy_ips": ""},
+        {"gateway_ips": "192.168.0.11"},
+        {"gateway_ips": ""},
+        {"other_ips": "192.168.128.200"},
+        {"other_ips": "192.168.129.200"},
+        {"stale_access_log": True},
+    ],
+    ids=[
+        "envoy-outside",
+        "no-envoy",
+        "gateway-outside",
+        "no-gateway",
+        "stranger-in-envoy-pool",
+        "stranger-in-gateway-pool",
+        "only-an-older-probe-logged",
+    ],
+)
+def test_verify_fails(tmp_path: Path, answers: dict[str, Any]) -> None:
+    returncode, output, _ = _run_script(tmp_path, "verify", **answers)
+
+    assert returncode != 0, output
+    assert "FAIL" in output
 
 
 def test_script_writes_no_empty_credential_file() -> None:
@@ -506,8 +1063,10 @@ CORE_API_GROUPS = {
     "networking.k8s.io",
     "policy",
     "rbac.authorization.k8s.io",
+    "admissionregistration.k8s.io",
 }
 INSTALLED_CRD_GROUPS = {
+    "crd.projectcalico.org": ("install_calico", "ippools.crd.projectcalico.org"),
     "gateway.networking.k8s.io": (
         "install_envoy_gateway",
         "crds.gatewayAPI.enabled=true",
@@ -695,8 +1254,11 @@ def test_ws_hub_is_restarted_after_the_release_redis_is_ready() -> None:
     restart = body.index(
         'rollout restart "deployment/${RELEASE}-university-ecosystem-ws-hub"'
     )
-    final_wait = body.index('rollout status "$workload"')
+    final_wait = body.index("wait_for_release_workloads")
     assert install < redis < restart < final_wait
+    assert 'rollout status "$workload"' in _script_function(
+        "wait_for_release_workloads"
+    )
     # The restart only works around released v1.0.1 ws-hub images, which lack the
     # Redis dial retry; the marker tells the next editor when to drop it.
     assert "REMOVE WHEN the deployed ws-hub image includes the Redis dial retry" in body
@@ -727,9 +1289,7 @@ def test_script_has_no_pipeline_that_can_fail_through_sigpipe() -> None:
     assert "ue-kind-probe-ticket" in verify
     # An empty or unreadable log must fail instead of passing without evidence.
     assert '"GET /ws HTTP/1.1" 401' in verify
-    assert verify.index('if [[ "$access_log" != ') < verify.index(
-        "ue-kind-probe-ticket'"
-    )
+    assert verify.index('if [[ "$line" != ') < verify.index("ue-kind-probe-ticket'")
 
 
 # --- the values overlay --------------------------------------------------------

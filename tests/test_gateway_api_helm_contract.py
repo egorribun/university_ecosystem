@@ -537,7 +537,7 @@ def test_gateway_api_blocker_matches_the_retained_ingress_limit_contract() -> No
 def test_gateway_api_v19_buffer_memory_and_scope_limitations_are_documented() -> None:
     documentation = (CHART / "README.md").read_text(encoding="utf-8")
 
-    assert "v1.9.2" in documentation
+    assert "v1.9.5" in documentation
     assert "BackendTrafficPolicy.requestBuffer" in documentation
     assert "fully buffers each request" in documentation
     assert "concurrent-buffer memory budget" in documentation
