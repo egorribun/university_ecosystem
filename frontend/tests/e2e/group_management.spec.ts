@@ -192,7 +192,10 @@ test.describe("Group Chat Management", () => {
         await route.fulfill({
           status: 200,
           contentType: "application/json",
-          body: JSON.stringify(SEARCH_RESULTS),
+          // Like the server, answer only with users whose name matches.
+          body: JSON.stringify(
+            SEARCH_RESULTS.filter((candidate) => candidate.full_name.includes(fullName))
+          ),
         })
       } else {
         await route.fallback()
@@ -216,7 +219,7 @@ test.describe("Group Chat Management", () => {
         await route.fulfill({
           status: 200,
           contentType: "application/json",
-          body: JSON.stringify(currentGroup),
+          body: JSON.stringify({ status: "ok" }),
         })
       } else if (route.request().method() === "DELETE") {
         await route.fulfill({
@@ -275,7 +278,7 @@ test.describe("Group Chat Management", () => {
       await route.fulfill({
         status: 200,
         contentType: "application/json",
-        body: JSON.stringify(currentGroup),
+        body: JSON.stringify({ status: "ok" }),
       })
     })
 
@@ -326,7 +329,7 @@ test.describe("Group Chat Management", () => {
 
     // 12. The chat header shows the group name. It is rendered as a button
     //     (clicking it opens the GroupInfoPanel).
-    const groupHeaderBtn = page.getByRole("button", { name: /Супер Группа/ })
+    const groupHeaderBtn = page.getByRole("button", { name: "Супер Группа 3 участника" })
     await expect(groupHeaderBtn).toBeVisible({ timeout: 10_000 })
 
     // 13. Open the GroupInfoPanel.
