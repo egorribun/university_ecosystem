@@ -25,7 +25,7 @@ from app.utils.sanitization import (
 
 
 def _sanitize_html_validator(value: Any) -> str:
-    """Sanitize HTML, escaping all tags."""
+    """Sanitize HTML, removing all tags."""
     if not isinstance(value, str):
         return str(value) if value is not None else ""
     return sanitize_html(value)
@@ -103,7 +103,7 @@ def _truncate_5000(value: str) -> str:
 # Annotated types for use in Pydantic models
 # These automatically sanitize input when validating
 
-# Plain text - escapes all HTML
+# Plain text - removes all HTML tags
 SanitizedStr = Annotated[str, AfterValidator(_sanitize_html_validator)]
 
 # Rich text - allows basic formatting tags (b, i, em, strong)
@@ -159,6 +159,7 @@ __all__ = [
     "CleanStr",
     "LongSanitizedStr",
     "MediumSanitizedStr",
+    "NulFreeStr",
     "RichTextStr",
     "SafeFilename",
     "SafeRichText",

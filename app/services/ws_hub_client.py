@@ -1,4 +1,4 @@
-"""Client for the ws-hub internal HTTP API.
+"""Publish ws-hub cache invalidations and control events through NATS.
 
 The ws-hub caches auth checks for 60 seconds.
 When a participant is removed from a chat the backend must explicitly invalidate

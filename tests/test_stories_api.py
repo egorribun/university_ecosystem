@@ -181,7 +181,9 @@ async def test_cleanup_expired_stories_handles_naive_now(db_session, story_facto
         expires_at=dt.datetime.now(dt.UTC) - dt.timedelta(minutes=30),
     )
 
-    removed = await cleanup_expired_stories(db=db_session, now=dt.datetime.now(dt.UTC))
+    # A time without a zone means UTC, on a host of any time zone.
+    naive_utc_now = dt.datetime.now(dt.UTC).replace(tzinfo=None)
+    removed = await cleanup_expired_stories(db=db_session, now=naive_utc_now)
     assert removed >= 1
     async with async_session() as verify_session:
         assert await verify_session.get(models.Story, past_story.id) is None

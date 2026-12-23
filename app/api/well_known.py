@@ -76,7 +76,10 @@ def _get_jwk_from_pem(kid: str, pem_content: str, alg: str) -> JWK | None:
             e=_to_base64url(e_bytes),
         )
     except Exception as exc:  # RZ-22-01-JUSTIFIED: handler-nak — JWK generation failure returns None (skips key)
-        _logger.warning("Failed to generate JWK for kid %s: %s", kid, exc)
+        # The log redactor masks exception objects; the type name is safe to keep.
+        _logger.warning(
+            "Failed to generate JWK for kid %s: %s", kid, type(exc).__name__
+        )
         return None
 
 

@@ -112,7 +112,6 @@ async def handle_mfa_email_delivery_requested(
     """Decrypt and send one leased MFA envelope; failures remain retryable."""
     if event.delivery_id is None:
         raise ValueError("MFA delivery event is missing delivery_id")
-    from uuid import UUID
 
     from app.auth.mfa.email_otp import (
         MfaDeliveryError,
