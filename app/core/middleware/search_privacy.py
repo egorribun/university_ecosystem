@@ -35,9 +35,12 @@ _HIDDEN = r"\1REDACTED"
 # An address as a browser sends it: the value ends at the next separator.
 _ADDRESS_PARAMETER = re.compile(rf"([?&](?:{_NAMES})=)[^&#\"\s]*", re.IGNORECASE)
 # The same inside a percent-encoded return address: the value ends at that
-# address's own separator, which is encoded too.
+# address's own separator, which is encoded too. An address may be encoded
+# again on its way (up to four times here); the value then runs to a separator
+# encoded once or not at all, so that nothing typed is left over.
 _ENCODED_PARAMETER = re.compile(
-    rf"((?:%3F|%26)(?:{_NAMES})%3D)(?:(?!%26|%23)[^&#\"\s])*", re.IGNORECASE
+    rf"(%(?:25){{0,3}}(?:3F|26)(?:{_NAMES})%(?:25){{0,3}}3D)(?:(?!%26|%23)[^&#\"\s])*",
+    re.IGNORECASE,
 )
 # A breadcrumb holds the text already decoded, so where it ends is unknown.
 _DECODED_PARAMETER = re.compile(

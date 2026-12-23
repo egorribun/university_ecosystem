@@ -5,9 +5,10 @@
  */
 // An apostrophe does not end a value: encodeURIComponent and axios send it as it is.
 const PARAMETER = /((?:^|[?&])(?:q|search|query|full_name|location|loc)=)[^&#\s"]*/gi
-// A sign-in redirect carries the address it returns to, percent-encoded.
+// A sign-in redirect carries the address it returns to, percent-encoded, at
+// times more than once (up to four times here).
 const ENCODED_PARAMETER =
-  /((?:%3F|%26)(?:q|search|query|full_name|location|loc)%3D)(?:(?!%26|%23)[^&#\s"])*/gi
+  /(%(?:25){0,3}(?:3F|26)(?:q|search|query|full_name|location|loc)%(?:25){0,3}3D)(?:(?!%26|%23)[^&#\s"])*/gi
 
 export function hideSearchText(value: string): string {
   return value.replace(PARAMETER, "$1REDACTED").replace(ENCODED_PARAMETER, "$1REDACTED")

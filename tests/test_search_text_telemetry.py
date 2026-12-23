@@ -67,6 +67,20 @@ HIDDEN_REFERER = "http://testserver/news?tab=1&q=REDACTED&faq=2"
             "Q=anna&Full_Name=p&SEARCH=z",
             "Q=REDACTED&Full_Name=REDACTED&SEARCH=REDACTED",
         ),
+        # A return address encoded again keeps nothing of the typed words.
+        (
+            "redirect=%252Fnews%253Fq%253Danna%252526petrov%2526page%253D2&x=1",
+            "redirect=%252Fnews%253Fq%253DREDACTED&x=1",
+        ),
+        (
+            "redirect=%2525252Fnews%2525253Floc%2525253Danna%26page%3D2",
+            "redirect=%2525252Fnews%2525253Floc%2525253DREDACTED%26page%3D2",
+        ),
+        # Five times over is past the bound.
+        (
+            "redirect=%252525252Fnews%252525253Fq%252525253Danna",
+            "redirect=%252525252Fnews%252525253Fq%252525253Danna",
+        ),
         ("faq=anna&research=2&q&name=b", "faq=anna&research=2&q&name=b"),
         ("", ""),
     ],

@@ -30,6 +30,15 @@ describe("hideSearchText", () => {
       `/login?redirect=%2Fnews%3fpage%3d2%26q%3d${TYPED}%23a`,
       "/login?redirect=%2Fnews%3fpage%3d2%26q%3dREDACTED%23a",
     ],
+    // A return address encoded twice and four times over.
+    [
+      `/login?redirect=%252Fnews%253Fq%253D${TYPED}%252526b%2526page%253D2`,
+      "/login?redirect=%252Fnews%253Fq%253DREDACTED",
+    ],
+    [
+      `/login?redirect=%2525252Fnews%2525253Fq%2525253D${TYPED}%26page%3D2`,
+      "/login?redirect=%2525252Fnews%2525253Fq%2525253DREDACTED%26page%3D2",
+    ],
   ])("hides only the searched words in %s", (address, hidden) => {
     expect(hideSearchText(address)).toBe(hidden)
   })
