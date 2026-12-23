@@ -162,6 +162,12 @@ def test_mutation_worker_installs_atfork_guard_before_running_mutmut(
     assert events == ["guard", "run"]
 
 
+def test_confirmation_box_defaults_to_forty_minutes(monkeypatch) -> None:
+    monkeypatch.setattr(sys, "argv", ["run_mutmut_with_stats.py", "app.fn__mutmut_1"])
+
+    assert run_module._parse_args().box_seconds == 2400
+
+
 def test_mutation_worker_guard_covers_finite_otel_reader(monkeypatch) -> None:
     """Exercise the real SDK callback shape, not only a synthetic weak method."""
 
