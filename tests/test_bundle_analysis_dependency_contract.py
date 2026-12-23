@@ -216,3 +216,19 @@ def test_bundle_analysis_contract_rejects_bypassed_graph_binding_tests(
 
     with pytest.raises(AssertionError):
         test_bundle_analysis_tests_and_analyzes_only_after_install_and_artifact_download()
+
+
+def test_default_bundle_is_checked_for_the_test_only_sign_in() -> None:
+    workflow = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
+    steps = workflow["jobs"]["build"]["steps"]
+    names = [step.get("name") for step in steps]
+    check = steps[names.index("Check the default bundle for the test-only sign-in")]
+
+    assert check == {
+        "name": "Check the default bundle for the test-only sign-in",
+        "run": "node scripts/check-default-bundle-identity.mjs",
+    }
+    # dist/ holds the default build only between these two builds.
+    assert names.index("Build app") < names.index(check["name"])
+    assert names.index(check["name"]) < names.index("Upload production bundle")
+    assert names.index(check["name"]) < names.index("Build Lighthouse bundle")
