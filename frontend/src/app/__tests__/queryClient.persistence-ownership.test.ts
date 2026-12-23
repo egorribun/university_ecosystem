@@ -1069,6 +1069,26 @@ describe("profile persistence boundaries", () => {
     expect(await get<PersistedClient>(key)).toBeUndefined()
   })
 
+  it("drops the track the removed Spotify integration left in a v1.0.1 browser", async () => {
+    publishAccount("A")
+    setQueryCacheIdentity("A")
+    acceptBrowserSessionGeneration()
+    const key = accountKey("A")
+    localStorage.setItem("spotify:now-playing:last:account:A", '{"track_name":"Retired"}')
+    await set(
+      key,
+      appendQueryData(snapshot("A"), ["spotify", "now-playing"], { track_name: "Retired" })
+    )
+
+    const restored = await idbPersister.restoreClient()
+
+    expect(restored?.clientState.queries.map((query) => query.queryKey)).toStrictEqual([
+      ["schedule"],
+    ])
+    expect(JSON.stringify(await get<PersistedClient>(key))).not.toContain("Retired")
+    expect(localStorage.getItem("spotify:now-playing:last:account:A")).toBeNull()
+  })
+
   it("sanitizes a current snapshot added after legacy enumeration", async () => {
     publishAccount("A")
     setQueryCacheIdentity("A")

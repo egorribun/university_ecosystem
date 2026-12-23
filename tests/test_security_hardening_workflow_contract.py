@@ -56,6 +56,9 @@ SQUAWK_EXCLUSIONS = (
     "prefer-bigint-over-int",
 )
 SQUAWK_BASELINE_PATH = "alembic/versions/202611020000_mvp_baseline.py"
+# The one revision that may drop a table: the emptied Spotify table (ADR-047).
+SQUAWK_DROP_PATH = "alembic/versions/202612220002_drop_spotify_integration.py"
+SQUAWK_DROP_RULE = "ban-drop-table"
 
 TRIVY_SHA256 = "c6e65abddb348e25f10549df887045629cf28cc72453cd1c63acb717316b3f3f"
 CRD_CATALOG_COMMIT = "866b2653a5334db9aed20ad74701e20fd464471b"  # pragma: allowlist secret -- immutable schema revision
@@ -84,6 +87,11 @@ def _squawk_exclusions(run: Any) -> tuple[str, ...] | None:
         *(f"--exclude {rule}" for rule in SQUAWK_EXCLUSIONS),
         ")",
         "fi",
+        f'if [[ "$migration" == "{SQUAWK_DROP_PATH}" ]]; then',
+        "squawk_args=(",
+        f"--exclude {SQUAWK_DROP_RULE}",
+        ")",
+        "fi",
     ]
     width = len(expected)
     matches = sum(
@@ -92,8 +100,8 @@ def _squawk_exclusions(run: Any) -> tuple[str, ...] | None:
     )
     if (
         matches != 1
-        or run.count("squawk_args") != 3
-        or run.count("--exclude") != len(SQUAWK_EXCLUSIONS)
+        or run.count("squawk_args") != 4
+        or run.count("--exclude") != len(SQUAWK_EXCLUSIONS) + 1
     ):
         return None
     return SQUAWK_EXCLUSIONS
@@ -1009,7 +1017,16 @@ def test_generated_signing_keys_are_masked_before_environment_export() -> None:
 
 @pytest.mark.parametrize(
     "defect",
-    ["missing-reset", "wrong-path", "extra-rule", "extra-assignment", "unguarded"],
+    [
+        "missing-reset",
+        "wrong-path",
+        "extra-rule",
+        "extra-assignment",
+        "unguarded",
+        "drop-wrong-path",
+        "drop-extra-rule",
+        "drop-unguarded",
+    ],
 )
 def test_squawk_integrity_contract_rejects_baseline_exception_scope_drift(
     defect: str,
@@ -1030,6 +1047,20 @@ def test_squawk_integrity_contract_rejects_baseline_exception_scope_drift(
         )
     elif defect == "extra-assignment":
         changed = run + "\nsquawk_args=(--exclude ban-drop-table)\n"
+    elif defect == "drop-wrong-path":
+        changed = run.replace(SQUAWK_DROP_PATH, "alembic/versions/other.py", 1)
+    elif defect == "drop-extra-rule":
+        changed = run.replace(
+            "--exclude ban-drop-table",
+            "--exclude ban-drop-table --exclude ban-drop-column",
+            1,
+        )
+    elif defect == "drop-unguarded":
+        changed = run.replace(
+            f'if [[ "$migration" == "{SQUAWK_DROP_PATH}" ]]; then',
+            "if true; then",
+            1,
+        )
     else:
         assert defect == "unguarded"
         changed = run.replace(

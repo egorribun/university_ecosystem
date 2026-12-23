@@ -89,6 +89,23 @@ class SendReceiptState:
 
 
 @dataclass(frozen=True, slots=True)
+class ChatSearchRow:
+    """A chat that matched the unified search, described as its member sees it."""
+
+    chat_id: uuid.UUID
+    title: str
+    # The matched member of a group whose title did not match; "" otherwise.
+    matched_participant: str
+    # 0 = the title starts with the query, 1 = the title matches, 2 = a member does.
+    rank: int
+
+
+def _search_folded(expression: Any) -> Any:
+    """Case-insensitive SQL form of a name; "ё" is written as "е" in both."""
+    return func.replace(func.lower(expression), "ё", "е")
+
+
+@dataclass(frozen=True, slots=True)
 class LockedChatMembership:
     """Fresh chat identity and roster held under the membership lock order."""
 
@@ -1434,6 +1451,89 @@ class ChatRepository(BaseRepository[Chat, ChatDTO, dict[str, Any], dict[str, Any
             stmt = select(membership.exists())
             result = await self.db.execute(stmt)
             return bool(result.scalar())
+
+    async def search_chats(
+        self, user_id: uuid.UUID, words: Sequence[str], limit: int
+    ) -> list[ChatSearchRow]:
+        """Find the user's chats by group title or another member's name.
+
+        ``words`` are non-empty and already lower-cased; every one of them must
+        occur in the same name. Only chats with a current membership row of
+        ``user_id`` are considered and message text is never read. The
+        association table has no tenant policy, so both protected parents are
+        joined: an RLS-hidden chat or user cannot match.
+        """
+        mine = chat_participants.alias("mine")
+        other = chat_participants.alias("other")
+
+        def has_words(name: Any) -> Any:
+            folded = _search_folded(name)
+            return and_(*(folded.contains(word, autoescape=True) for word in words))
+
+        member_name = (
+            select(UserProfile.full_name)
+            .select_from(other)
+            .join(User, User.id == other.c.user_id)
+            .join(UserProfile, UserProfile.user_id == User.id)
+            .where(
+                other.c.chat_id == Chat.id,
+                other.c.user_id != user_id,
+                has_words(UserProfile.full_name),
+            )
+            .order_by(UserProfile.full_name, User.id)
+            .limit(1)
+            .correlate(Chat)
+            .scalar_subquery()
+        )
+        # A direct chat is titled by the other member, a group by its own name.
+        is_direct = Chat.chat_type == "dm"
+        group_title_matches = and_(Chat.chat_type == "group", has_words(Chat.name))
+        title = case((is_direct, member_name), else_=Chat.name)
+        titled = or_(is_direct, group_title_matches)
+        rank = case(
+            (
+                and_(
+                    titled,
+                    _search_folded(title).startswith(words[0], autoescape=True),
+                ),
+                0,
+            ),
+            (titled, 1),
+            else_=2,
+        )
+        stmt = (
+            select(
+                Chat.id,
+                Chat.chat_type,
+                Chat.name,
+                member_name.label("member_name"),
+                rank.label("rank"),
+            )
+            .join(mine, and_(mine.c.chat_id == Chat.id, mine.c.user_id == user_id))
+            .where(or_(group_title_matches, member_name.is_not(None)))
+            .order_by(rank, Chat.updated_at.desc(), Chat.id.desc())
+            .limit(limit)
+        )
+        # A database error quotes the bound search words: the span must not.
+        with _tracer.start_as_current_span(
+            "chat_repository.search_chats",
+            attributes={"user.id": str(user_id)},
+            record_exception=False,
+            set_status_on_exception=False,
+        ):
+            result = await self.db.execute(stmt)
+        found: list[ChatSearchRow] = []
+        for chat_id, chat_type, name, member, position in result.all():
+            direct = chat_type == "dm"
+            found.append(
+                ChatSearchRow(
+                    chat_id=chat_id,
+                    title=member if direct else (name or ""),
+                    matched_participant=member if position == 2 else "",
+                    rank=position,
+                )
+            )
+        return found
 
     async def get_participants(self, chat_id: uuid.UUID) -> list[uuid.UUID]:
         """Fetch all participant IDs for a chat."""

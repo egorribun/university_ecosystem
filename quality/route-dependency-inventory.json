@@ -1234,6 +1234,8 @@
         "app.api.deps.auth.get_current_user_from_dishka"
       ],
       "dishka_signals": [
+        "FromDishka[ChatQueryService]",
+        "FromDishka[SearchListingService]",
         "FromDishka[SearchService]",
         "inject"
       ],
@@ -1279,63 +1281,6 @@
         "inject"
       ],
       "id": "app.api.sessions:revoke_session:DELETE:/{session_id}",
-      "legacy_dependencies": [],
-      "ownership": "canonical_dishka"
-    },
-    {
-      "dishka_dependencies": [
-        "app.api.deps.auth.get_current_user_from_dishka"
-      ],
-      "dishka_signals": [
-        "FromDishka[AsyncDatabaseSession]",
-        "inject"
-      ],
-      "id": "app.api.spotify:disconnect:POST:/disconnect",
-      "legacy_dependencies": [],
-      "ownership": "canonical_dishka"
-    },
-    {
-      "dishka_dependencies": [
-        "app.api.deps.auth.get_current_user_from_dishka"
-      ],
-      "dishka_signals": [
-        "FromDishka[AsyncDatabaseSession]",
-        "inject"
-      ],
-      "id": "app.api.spotify:list_playlists:GET:/playlists",
-      "legacy_dependencies": [],
-      "ownership": "canonical_dishka"
-    },
-    {
-      "dishka_dependencies": [
-        "app.api.deps.auth.get_current_user_from_dishka"
-      ],
-      "dishka_signals": [
-        "FromDishka[AsyncDatabaseSession]",
-        "inject"
-      ],
-      "id": "app.api.spotify:now_playing:GET:/now-playing",
-      "legacy_dependencies": [],
-      "ownership": "canonical_dishka"
-    },
-    {
-      "dishka_dependencies": [
-        "app.api.deps.auth.get_current_user_from_dishka"
-      ],
-      "dishka_signals": [],
-      "id": "app.api.spotify:spotify_auth_url:GET:/auth-url",
-      "legacy_dependencies": [],
-      "ownership": "canonical_dishka"
-    },
-    {
-      "dishka_dependencies": [
-        "app.api.deps.auth.get_current_user_from_dishka"
-      ],
-      "dishka_signals": [
-        "FromDishka[AsyncDatabaseSession]",
-        "inject"
-      ],
-      "id": "app.api.spotify:spotify_callback:GET:/callback",
       "legacy_dependencies": [],
       "ownership": "canonical_dishka"
     },
@@ -1863,7 +1808,7 @@
   ],
   "schema_version": 1,
   "summary": {
-    "canonical_dishka": 144,
+    "canonical_dishka": 139,
     "public_no_db": 10,
     "websocket_session": 1,
     "worker_internal": 2

@@ -43,8 +43,6 @@ export const testUser: User = {
   profile_detail: undefined,
   education_path: undefined,
   preferences: { dnd_enabled: false, timezone: null, dnd_start: null, dnd_end: null },
-  spotify_connected: false,
-  spotify_is_connected: false,
   is_active: true,
   mfa_required: false,
   mfa_default_method: null,
@@ -693,25 +691,6 @@ export const handlers = [
     }
     return HttpResponse.json({ ok: true })
   }),
-  http.get("*/spotify/auth-url", () =>
-    HttpResponse.json({ url: "https://spotify.example/connect" })
-  ),
-  http.post("*/spotify/disconnect", () => HttpResponse.json({ ok: true })),
-  http.get("*/spotify/now-playing", () =>
-    HttpResponse.json({
-      is_playing: false,
-      track_id: null,
-      track_name: null,
-      artists: [],
-      album_name: null,
-      album_image_url: null,
-      track_url: null,
-      preview_url: null,
-      duration_ms: null,
-      progress_ms: 0,
-      fetched_at: nowIso(),
-    })
-  ),
   http.get("https://api.pwnedpasswords.com/range/:prefix", () =>
     HttpResponse.text("0000000000000000000000000000000000000:2")
   ),

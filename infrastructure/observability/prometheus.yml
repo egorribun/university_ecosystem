@@ -31,6 +31,16 @@ scrape_configs:
       - targets: ['notifications-worker:9101']
     scrape_interval: 30s
 
+  # Compose backups (production): the age and result of the latest backup of
+  # every part, served by backup-agent. DNS discovery, so a stack without the
+  # backup services has no target instead of a permanently failing one.
+  - job_name: 'backup-agent'
+    dns_sd_configs:
+      - names: ['backup-agent']
+        type: A
+        port: 9103
+    scrape_interval: 60s
+
   # Valkey/Redis (native RESP is not an HTTP metrics endpoint)
   - job_name: 'redis-exporter'
     static_configs:

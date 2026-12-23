@@ -18,22 +18,11 @@ export const fmtTime = (s?: string) =>
 const DAY_MS = 86_400_000
 
 /**
- * ISO-8601 week number of the selected calendar date, as Python's
- * ``date.isocalendar()`` reports it: weeks start on Monday and week 1 holds
- * the year's first Thursday.
+ * ISO-8601 week number of a Gregorian calendar date (`month` counts from 0), as
+ * Python's ``date.isocalendar()`` reports it: weeks start on Monday and week 1
+ * holds the year's first Thursday. No time zone is involved.
  */
-export const isoWeekNumber = (date: Date, timeZone?: string | null): number => {
-  const campusClock = timeZone ? getCampusClockParts(date, timeZone) : null
-  let year = date.getFullYear()
-  let month = date.getMonth()
-  let day = date.getDate()
-  if (campusClock) {
-    const [campusYear, campusMonth, campusDay] = campusClock.dateKey.split("-").map(Number)
-    year = campusYear!
-    month = campusMonth! - 1
-    day = campusDay!
-  }
-
+const isoWeekOfCalendarDate = (year: number, month: number, day: number): number => {
   const thursday = new Date(0)
   thursday.setUTCFullYear(year, month, day)
   thursday.setUTCHours(0, 0, 0, 0)
@@ -44,6 +33,21 @@ export const isoWeekNumber = (date: Date, timeZone?: string | null): number => {
   return Math.floor((thursday.getTime() - yearStart.getTime()) / DAY_MS / 7) + 1
 }
 
+/** ISO-8601 week number of the selected calendar date, read in the campus zone when given. */
+export const isoWeekNumber = (date: Date, timeZone?: string | null): number => {
+  const campusClock = timeZone ? getCampusClockParts(date, timeZone) : null
+  if (!campusClock)
+    return isoWeekOfCalendarDate(date.getFullYear(), date.getMonth(), date.getDate())
+  const [campusYear, campusMonth, campusDay] = campusClock.dateKey.split("-").map(Number)
+  return isoWeekOfCalendarDate(campusYear!, campusMonth! - 1, campusDay!)
+}
+
+const weekParity = (week: number) => (week % 2 === 0 ? "even" : "odd")
+
 /** Campus ISO parity when configured; existing callers retain the local-calendar default. */
 export const nowParity = (date: Date = new Date(), timeZone?: string | null) =>
-  isoWeekNumber(date, timeZone) % 2 === 0 ? "even" : "odd"
+  weekParity(isoWeekNumber(date, timeZone))
+
+/** ISO parity of a calendar date given as year, 0-based month and day, in any host zone. */
+export const calendarDateParity = (year: number, month: number, day: number) =>
+  weekParity(isoWeekOfCalendarDate(year, month, day))

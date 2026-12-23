@@ -6,14 +6,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { rotateBrowserSession } from "@/stores/sessionEpoch"
 import type { User } from "@/types/User"
 
-const { authState, apiState, nowPlayingState, avatarState } = vi.hoisted(() => ({
+const { authState, apiState, avatarState } = vi.hoisted(() => ({
   authState: {
     user: null as User | null,
     loading: false,
     setUser: vi.fn(),
   },
   apiState: { put: vi.fn() },
-  nowPlayingState: { data: null as unknown, enabledCalls: [] as boolean[] },
   avatarState: { inputRef: { current: null as HTMLInputElement | null } },
 }))
 
@@ -27,13 +26,6 @@ vi.mock("@/contexts/AuthContext", () => ({
 
 vi.mock("@/api/client", () => ({
   default: apiState,
-}))
-
-vi.mock("@/hooks/useNowPlaying", () => ({
-  useNowPlaying: (enabled: boolean) => {
-    nowPlayingState.enabledCalls.push(enabled)
-    return { data: nowPlayingState.data }
-  },
 }))
 
 vi.mock("@/pages/settings/hooks/useAvatarUpload", () => ({
@@ -60,7 +52,6 @@ const user = {
   full_name: "Ada Lovelace",
   email: "ada@example.com",
   role: "student",
-  spotify_connected: true,
   profile_detail: {
     about: "Analyst",
     status: "Studying",
@@ -84,8 +75,6 @@ beforeEach(() => {
   authState.user = user
   authState.loading = false
   apiState.put.mockResolvedValue({ data: user })
-  nowPlayingState.data = { track_id: "track-1", track_name: "Analytical Engine", artists: ["Ada"] }
-  nowPlayingState.enabledCalls = []
   avatarState.inputRef.current = null
 })
 
@@ -96,16 +85,13 @@ afterEach(() => {
 })
 
 describe("SettingsAccount", () => {
-  it("renders the profile card, achievements and now playing as plain sections", () => {
+  it("renders the profile card and achievements as plain sections", () => {
     const { container } = render(view())
 
     const root = screen.getByTestId("profile-root")
     expect(within(root).getByRole("region", { name: "Ada Lovelace" })).toBeInTheDocument()
     const achievements = screen.getByRole("region", { name: "profile:sections.achievements" })
     expect(within(achievements).getAllByRole("listitem")).toHaveLength(2)
-    const nowPlaying = screen.getByRole("region", { name: "profile:sections.nowPlaying" })
-    expect(within(nowPlaying).getByText("Analytical Engine")).toBeInTheDocument()
-    expect(nowPlayingState.enabledCalls.at(-1)).toBe(true)
     expect(container.innerHTML).not.toMatch(
       /media\.cover|cover_url|backdrop-blur|glass|gradient|font-bold/u
     )
@@ -191,37 +177,14 @@ describe("SettingsAccount", () => {
     ).toBeInTheDocument()
   })
 
-  it.each([
-    ["no Spotify connection", { ...user, spotify_connected: false }, { track_id: "t" }],
-    ["no playback", user, null],
-    ["an empty playback identity", user, { track_id: null, track_name: null, artists: [] }],
-  ])("hides now playing with %s", (_, account, data) => {
-    authState.user = account as User
-    nowPlayingState.data = data
-    render(view())
-    expect(
-      screen.queryByRole("region", { name: "profile:sections.nowPlaying" })
-    ).not.toBeInTheDocument()
-  })
-
-  it.each([
-    ["track id", { track_id: "t", track_name: null, artists: [] }],
-    ["track name", { track_id: null, track_name: "Name", artists: [] }],
-    ["artists", { track_id: null, track_name: null, artists: ["Artist"] }],
-  ])("shows now playing from its %s alone", (_, data) => {
-    nowPlayingState.data = data
-    render(view())
-    expect(screen.getByRole("region", { name: "profile:sections.nowPlaying" })).toBeInTheDocument()
-  })
-
-  it("supports the legacy Spotify connection field and the signed-out view", () => {
-    authState.user = { ...user, spotify_connected: false, spotify_is_connected: true } as User
+  it("drops the achievements in the signed-out view", () => {
     const { rerender } = render(view())
-    expect(screen.getByRole("region", { name: "profile:sections.nowPlaying" })).toBeInTheDocument()
+    expect(
+      screen.getByRole("region", { name: "profile:sections.achievements" })
+    ).toBeInTheDocument()
 
     authState.user = null
     rerender(view())
-    expect(nowPlayingState.enabledCalls.at(-1)).toBe(false)
     expect(
       screen.queryByRole("region", { name: "profile:sections.achievements" })
     ).not.toBeInTheDocument()

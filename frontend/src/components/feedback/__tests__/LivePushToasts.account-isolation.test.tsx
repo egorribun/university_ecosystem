@@ -38,8 +38,8 @@ vi.mock("@/hooks/useDashboardEvents", () => ({ prefetchDashboardEvents: vi.fn() 
 vi.mock("@/api/hooks/events", () => ({ EVENTS_PAGE_SIZE: 20, prefetchEventsListQuery: vi.fn() }))
 vi.mock("@/app/logger", () => ({ logWarning: vi.fn(), logError: vi.fn() }))
 
-const USER_A = { id: "push-owner-a", spotify_connected: false } as UserState
-const USER_B = { id: "push-owner-b", spotify_connected: false } as UserState
+const USER_A = { id: "push-owner-a" } as UserState
+const USER_B = { id: "push-owner-b" } as UserState
 const KEY_A = "livePushToastBuffer:push-owner-a"
 const KEY_B = "livePushToastBuffer:push-owner-b"
 

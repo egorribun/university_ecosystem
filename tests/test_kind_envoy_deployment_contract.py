@@ -831,7 +831,6 @@ def test_overlay_uses_neither_chart_routing_mode_and_holds_no_secret() -> None:
         "internalHMACSecret",
         "wsHubInternalSecret",
         "csrfHMACSecret",
-        "spotifyTokenSecret",
         "elasticsearchPassword",
         "spicedbPresharedKey",
         "auditLogSecret",

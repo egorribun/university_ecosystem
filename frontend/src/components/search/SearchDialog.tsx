@@ -4,7 +4,8 @@
  * Features:
  * - Keyboard shortcut Cmd+K (Mac) / Ctrl+K (Windows)
  * - Debounced search with 200ms delay
- * - Results grouped by type (news, events)
+ * - Results grouped: pages and settings, own schedule, campus (matched in the
+ *   browser), own chats and news and events (matched by the server)
  * - Keyboard navigation (Arrow keys + Enter)
  * - Recent searches in localStorage, kept per account
  * - Flat floating surface (solid fill, 1px subtle border)
@@ -19,13 +20,25 @@ import {
   useId,
   useRef,
   useCallback,
-  useMemo,
   type KeyboardEvent,
   type ReactNode,
 } from "react"
 import { useNavigate } from "@tanstack/react-router"
 import { m, AnimatePresence } from "framer-motion"
-import { Search, X, FileText, Calendar, ArrowRight, Clock } from "lucide-react"
+import {
+  Search,
+  X,
+  FileText,
+  Calendar,
+  ArrowRight,
+  Clock,
+  MessageSquare,
+  Compass,
+  CalendarClock,
+  Building2,
+  DoorOpen,
+  MapPin,
+} from "lucide-react"
 import { useTranslation } from "react-i18next"
 import { useQuery } from "@tanstack/react-query"
 import api from "@/api/client"
@@ -42,6 +55,8 @@ import {
   reducedMotionInitial,
   reducedMotionTransition,
 } from "@/utils/reducedMotion"
+import { SEARCH_GROUP_LIMIT, type SearchGroup, type SearchItem } from "./searchItems"
+import { useLocalSearch } from "./useLocalSearch"
 
 interface SearchResult {
   id: string
@@ -52,16 +67,44 @@ interface SearchResult {
   url: string
 }
 
+interface ChatResult {
+  id: string
+  title: string
+  summary: string
+  url: string
+}
+
 interface SearchResponse {
   query: string
   results: {
     news?: SearchResult[]
     events?: SearchResult[]
+    chats?: ChatResult[]
   }
 }
 
+const KIND_ICON = {
+  news: FileText,
+  events: Calendar,
+  chat: MessageSquare,
+  section: Compass,
+  lesson: CalendarClock,
+  building: Building2,
+  room: DoorOpen,
+  place: MapPin,
+} as const
+
 const HIGHLIGHT_OPEN = "\u0000MARK_OPEN\u0000"
 const HIGHLIGHT_CLOSE = "\u0000MARK_CLOSE\u0000"
+
+/** The longest text `GET /search` accepts. */
+const SEARCH_QUERY_MAX_LENGTH = 256
+
+/** A row as a screen reader hears it: rows may share their title. */
+function spokenText({ title, summary }: SearchItem): string {
+  const parts = [title, summary].filter(Boolean).join(", ")
+  return parts.replaceAll(HIGHLIGHT_OPEN, "").replaceAll(HIGHLIGHT_CLOSE, "")
+}
 
 function renderSearchSummary(summary: string): ReactNode {
   const [prefix, ...segments] = summary.split(HIGHLIGHT_OPEN) as [string, ...string[]]
@@ -89,17 +132,33 @@ interface SearchDialogProps {
 }
 
 export function SearchDialog({ subscribeOpenRequest }: SearchDialogProps = {}) {
-  const { t } = useTranslation(["common"])
+  const { t } = useTranslation(["common", "messenger"])
   const dialogTitleId = useId()
   const dialogDescriptionId = useId()
+  const groupHeadingId = useId()
   const navigate = useNavigate()
   const prefersReducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)")
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState("")
-  const [activeIndex, setActiveIndex] = useState(-1)
+  // The selected row is remembered by what it is, not by where it is: groups
+  // arrive and change under the keyboard.
+  const [selected, setSelected] = useState<{ key: string; index: number } | null>(null)
   const [recentSearches, setRecentSearches] = useState<string[]>([])
   // Recent searches belong to the confirmed account; nobody else reads or writes them.
   const owner = useAuthStore(getConfirmedUserId)
+  const signedOut = useAuthStore((state) => !state.loading && state.user === null)
+  // The typed text belongs to the account that typed it. "" stands for a settled
+  // sign-out and null for an account that is not, or not again, confirmed.
+  const account = owner ?? (signedOut ? "" : null)
+  const [typedBy, setTypedBy] = useState(account)
+  if (account !== null && account !== typedBy) {
+    setTypedBy(account)
+    if (typedBy !== null) {
+      setQuery("")
+      setSelected(null)
+    }
+  }
+  const verifying = account !== typedBy
   const inputRef = useRef<HTMLInputElement>(null)
   const resultsRef = useRef<HTMLDivElement>(null)
 
@@ -115,10 +174,7 @@ export function SearchDialog({ subscribeOpenRequest }: SearchDialogProps = {}) {
     returnFocus: true,
     escapeDeactivates: false,
   })
-  const isMac = useMemo(
-    () => typeof navigator !== "undefined" && /Mac/i.test(navigator.platform),
-    []
-  )
+  const isMac = typeof navigator !== "undefined" && /Mac/i.test(navigator.platform)
 
   const debouncedQuery = useDebounced(query, "search")
 
@@ -146,42 +202,103 @@ export function SearchDialog({ subscribeOpenRequest }: SearchDialogProps = {}) {
       requestAnimationFrame(() => inputRef.current?.focus())
     } else {
       setQuery("")
-      setActiveIndex(-1)
+      setSelected(null)
     }
   }, [open])
 
-  // Search query
-  const { data, isLoading, isError, refetch } = useQuery<SearchResponse>({
-    queryKey: ["search", debouncedQuery],
+  const showResults = query.length >= 2 && query === debouncedQuery
+
+  // Search query. The account is part of the key and the cache entry is never
+  // written to disk: the answer contains the names of the user's own chats.
+  const { data, isLoading, isError, isPaused, refetch } = useQuery<SearchResponse>({
+    queryKey: ["search", debouncedQuery, owner],
     queryFn: async () => {
       const res = await api.get<SearchResponse>("/search", {
         params: { q: debouncedQuery, type: "all", limit: 8 },
       })
       return res.data
     },
-    enabled: open && debouncedQuery.length >= 2,
+    // Only what is still in the field is sent, for the account that typed it.
+    enabled: showResults && !verifying,
     staleTime: 30_000,
+    meta: { persist: false },
   })
 
-  const allResults: SearchResult[] = [
+  const local = useLocalSearch(open, debouncedQuery)
+  const serverAnswered = !isLoading && !isError
+  const chatItems: SearchItem[] = (data?.results.chats ?? [])
+    .slice(0, SEARCH_GROUP_LIMIT)
+    .map((chat) => ({
+      key: `chat-${chat.id}`,
+      kind: "chat",
+      // Only a group without a name, found by a member, arrives untitled.
+      title: chat.title || t("messenger:group.untitled"),
+      summary: chat.summary,
+      url: chat.url,
+    }))
+  const contentItems: SearchItem[] = [
     ...(data?.results.news ?? []),
     ...(data?.results.events ?? []),
-  ].sort((a, b) => b.score - a.score)
-  const showResults = query.length >= 2 && query === debouncedQuery
+  ]
+    .sort((a, b) => b.score - a.score)
+    .map((result) => ({
+      key: `${result.type}-${result.id}`,
+      kind: result.type,
+      title: result.title,
+      summary: result.summary,
+      url: result.url,
+    }))
+  // What the browser matched comes first, so the server's answer is appended
+  // below it and never moves the row the keyboard has already selected.
+  const groups: SearchGroup[] = showResults
+    ? [
+        ...local.groups,
+        ...(serverAnswered
+          ? [
+              { id: "chats" as const, items: chatItems },
+              { id: "content" as const, items: contentItems },
+            ].filter((group) => group.items.length > 0)
+          : []),
+      ]
+    : []
+  const allResults = groups.flatMap((group) => group.items)
+  // A selected row that disappears passes to the one now in its place, or to the
+  // last one.
+  let activeIndex = -1
+  if (selected) {
+    const found = allResults.findIndex((result) => result.key === selected.key)
+    activeIndex = found >= 0 ? found : Math.min(selected.index, allResults.length - 1)
+  }
   const activeResult = allResults[activeIndex]
+  if (activeResult && (activeResult.key !== selected?.key || activeIndex !== selected.index)) {
+    setSelected({ key: activeResult.key, index: activeIndex })
+  }
+  const groupLabels = {
+    sections: t("common:search.groups.sections"),
+    schedule: t("common:search.groups.schedule"),
+    campus: t("common:search.groups.campus"),
+    chats: t("common:search.groups.chats"),
+    content: t("common:search.groups.content"),
+  }
+  const loading = isLoading || local.isPending || verifying
+  // Offline the server request waits, and so does a schedule never loaded.
+  const offline = (isPaused && !data) || (local.isPaused && allResults.length === 0)
+  const failed = isError || local.isError
   let searchStatus = ""
-  if (showResults && !isError) {
-    if (isLoading) {
-      searchStatus = t("common:search.loading")
-    } else if (activeResult) {
-      searchStatus = t("common:search.activeResult", { title: activeResult.title })
-    } else if (data) {
-      searchStatus = t("common:search.resultCount", { count: allResults.length })
+  if (showResults) {
+    // The selection comes first: the rows of one source can be walked while
+    // another is still on its way or has failed.
+    if (activeResult) {
+      searchStatus = t("common:search.activeResult", { title: spokenText(activeResult) })
+    } else if (!failed) {
+      if (loading) searchStatus = t("common:search.loading")
+      else if (offline) searchStatus = t("common:search.offline")
+      else searchStatus = t("common:search.resultCount", { count: allResults.length })
     }
   }
 
   const handleSelect = useCallback(
-    (result: SearchResult) => {
+    (result: SearchItem) => {
       saveRecentSearch(owner, query)
       setOpen(false)
       navigate({ href: resolveRedirectPath(result.url, "/") })
@@ -189,22 +306,25 @@ export function SearchDialog({ subscribeOpenRequest }: SearchDialogProps = {}) {
     [navigate, owner, query]
   )
 
-  const handleKeyDown = useCallback(
-    (e: KeyboardEvent<HTMLInputElement>) => {
-      if (!showResults || isError) return
-      if (e.key === "ArrowDown") {
-        e.preventDefault()
-        setActiveIndex((prev) => Math.min(prev + 1, allResults.length - 1))
-      } else if (e.key === "ArrowUp") {
-        e.preventDefault()
-        setActiveIndex((prev) => Math.max(prev - 1, -1))
-      } else if (e.key === "Enter" && allResults[activeIndex]) {
-        e.preventDefault()
-        handleSelect(allResults[activeIndex])
-      }
-    },
-    [activeIndex, allResults, handleSelect, isError, showResults]
-  )
+  /** No row at `index` (above the first one) means no selection. */
+  const select = (index: number) => {
+    const result = allResults[index]
+    setSelected(result ? { key: result.key, index } : null)
+  }
+
+  const handleKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
+    if (!showResults || (failed && allResults.length === 0)) return
+    if (e.key === "ArrowDown") {
+      e.preventDefault()
+      select(Math.min(activeIndex + 1, allResults.length - 1))
+    } else if (e.key === "ArrowUp") {
+      e.preventDefault()
+      select(activeIndex - 1)
+    } else if (e.key === "Enter" && activeResult) {
+      e.preventDefault()
+      handleSelect(activeResult)
+    }
+  }
 
   // Scroll active item into view
   useEffect(() => {
@@ -213,7 +333,51 @@ export function SearchDialog({ subscribeOpenRequest }: SearchDialogProps = {}) {
   }, [activeIndex])
 
   const showRecent = !query && recentSearches.length > 0
-  const TypeIcon = { news: FileText, events: Calendar } as const
+
+  const renderResult = (result: SearchItem) => {
+    const Icon = KIND_ICON[result.kind] ?? FileText
+    const isActive = result.key === activeResult?.key
+    return (
+      <button
+        key={result.key}
+        type="button"
+        data-search-item
+        onClick={() => handleSelect(result)}
+        className={cn(
+          "flex w-full items-center gap-3 rounded-lg px-3 py-3 text-left transition-colors",
+          isActive
+            ? "bg-brand/[calc(var(--opacity-subtle)*100%)] text-brand"
+            : "text-text-primary hover:bg-(--bg-surface-hover)"
+        )}
+      >
+        <div
+          className={cn(
+            "flex h-8 w-8 shrink-0 items-center justify-center rounded-lg",
+            result.kind === "events"
+              ? "bg-success-bg text-success-text"
+              : "bg-brand/[calc(var(--opacity-subtle)*100%)] text-brand"
+          )}
+        >
+          <Icon className="h-4 w-4" aria-hidden="true" />
+        </div>
+        <div className="min-w-0 flex-1">
+          <p className="truncate text-sm font-medium">{result.title}</p>
+          {result.summary && (
+            <p className="truncate text-xs text-(--text-tertiary)">
+              {renderSearchSummary(result.summary)}
+            </p>
+          )}
+        </div>
+        <ArrowRight
+          className={cn(
+            "h-4 w-4 shrink-0 transition-opacity",
+            isActive ? "opacity-100" : "opacity-0"
+          )}
+          aria-hidden="true"
+        />
+      </button>
+    )
+  }
 
   return (
     <AnimatePresence>
@@ -265,8 +429,9 @@ export function SearchDialog({ subscribeOpenRequest }: SearchDialogProps = {}) {
                 value={query}
                 onChange={(e) => {
                   setQuery(e.target.value)
-                  setActiveIndex(-1)
+                  setSelected(null)
                 }}
+                maxLength={SEARCH_QUERY_MAX_LENGTH}
                 onKeyDown={handleKeyDown}
                 placeholder={t("common:search.placeholder")}
                 className="flex-1 bg-transparent text-base text-text-primary placeholder:text-text-tertiary outline-none"
@@ -277,7 +442,7 @@ export function SearchDialog({ subscribeOpenRequest }: SearchDialogProps = {}) {
                   type="button"
                   onClick={() => {
                     setQuery("")
-                    setActiveIndex(-1)
+                    setSelected(null)
                     inputRef.current?.focus()
                   }}
                   className="p-1 min-h-[44px] min-w-[44px] flex items-center justify-center rounded-md hover:bg-surface-hover transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
@@ -317,8 +482,27 @@ export function SearchDialog({ subscribeOpenRequest }: SearchDialogProps = {}) {
                 </div>
               )}
 
+              {/* Search Results */}
+              <div className="p-2 empty:hidden">
+                {groups.map((group) => (
+                  <div
+                    key={group.id}
+                    role="group"
+                    aria-labelledby={`${groupHeadingId}-${group.id}`}
+                  >
+                    <h3
+                      id={`${groupHeadingId}-${group.id}`}
+                      className="px-3 py-1.5 text-xs font-medium text-text-tertiary"
+                    >
+                      {groupLabels[group.id]}
+                    </h3>
+                    {group.items.map(renderResult)}
+                  </div>
+                ))}
+              </div>
+
               {/* Loading */}
-              {isLoading && showResults && (
+              {loading && showResults && (
                 <div
                   aria-busy="true"
                   aria-label={t("common:search.searching")}
@@ -328,64 +512,18 @@ export function SearchDialog({ subscribeOpenRequest }: SearchDialogProps = {}) {
                 </div>
               )}
 
-              {/* Search Results */}
-              {!isLoading && !isError && showResults && allResults.length > 0 && (
-                <div className="p-2">
-                  {allResults.map((result, idx) => {
-                    const Icon = TypeIcon[result.type] ?? FileText
-                    return (
-                      <button
-                        key={`${result.type}-${result.id}`}
-                        type="button"
-                        data-search-item
-                        onClick={() => handleSelect(result)}
-                        className={cn(
-                          "flex w-full items-center gap-3 rounded-lg px-3 py-3 text-left transition-colors",
-                          idx === activeIndex
-                            ? "bg-brand/[calc(var(--opacity-subtle)*100%)] text-brand"
-                            : "text-text-primary hover:bg-(--bg-surface-hover)"
-                        )}
-                      >
-                        <div
-                          className={cn(
-                            "flex h-8 w-8 shrink-0 items-center justify-center rounded-lg",
-                            result.type === "news"
-                              ? "bg-brand/[calc(var(--opacity-subtle)*100%)] text-brand"
-                              : "bg-success-bg text-success-text"
-                          )}
-                        >
-                          <Icon className="h-4 w-4" aria-hidden="true" />
-                        </div>
-                        <div className="min-w-0 flex-1">
-                          <p className="truncate text-sm font-medium">{result.title}</p>
-                          {result.summary && (
-                            <p className="truncate text-xs text-(--text-tertiary)">
-                              {renderSearchSummary(result.summary)}
-                            </p>
-                          )}
-                        </div>
-                        <ArrowRight
-                          className={cn(
-                            "h-4 w-4 shrink-0 transition-opacity",
-                            idx === activeIndex ? "opacity-100" : "opacity-0"
-                          )}
-                          aria-hidden="true"
-                        />
-                      </button>
-                    )
-                  })}
-                </div>
-              )}
-
               {/* A transport failure is not an empty successful search. */}
-              {!isLoading && isError && showResults && (
+              {!loading && failed && showResults && (
                 <div className="py-8 text-center" role="alert">
                   <p className="text-sm font-medium text-(--text-tertiary)">
                     {t("common:errors.generic")}
                   </p>
                   <button
                     type="button"
-                    onClick={() => void refetch()}
+                    onClick={() => {
+                      void refetch()
+                      local.retry()
+                    }}
                     className="min-h-[44px] min-w-[44px] px-3 py-2 text-sm font-medium text-brand"
                   >
                     {t("common:errorBoundary.retry")}
@@ -393,8 +531,15 @@ export function SearchDialog({ subscribeOpenRequest }: SearchDialogProps = {}) {
                 </div>
               )}
 
+              {/* Offline the request waits: say what was not searched. */}
+              {offline && showResults && (
+                <p className="px-4 py-3 text-center text-sm font-medium text-(--text-tertiary)">
+                  {t("common:search.offline")}
+                </p>
+              )}
+
               {/* No Results */}
-              {!isLoading && !isError && showResults && allResults.length === 0 && (
+              {!loading && !offline && !failed && showResults && allResults.length === 0 && (
                 <div className="py-8 text-center">
                   <p className="text-sm font-medium text-(--text-tertiary)">
                     {t("common:search.noResults")}

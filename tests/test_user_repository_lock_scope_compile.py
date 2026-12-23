@@ -35,7 +35,6 @@ def _compiled_sql(statement: Select[tuple[User]]) -> str:
 
 _NULLABLE_JOIN_TABLES = (
     "USER_PREFERENCES",
-    "SPOTIFY_INTEGRATIONS",
     "USER_PROFILES",
     "USER_EDUCATION_PATHS",
 )

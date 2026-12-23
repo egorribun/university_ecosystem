@@ -475,6 +475,48 @@ describe("useScheduleData — identity, session, and selection-scope behavior", 
     expect(result.current.selectedGroup).toBe("group-2")
   })
 
+  it("falls back to the default group when the selected group leaves the group list", async () => {
+    const client = makeClient()
+    const teacher = makeUser({ id: "teacher-a", role: "teacher", group_id: null })
+    useAuthStore.setState({ user: teacher, loading: false })
+    const groupsKey = scheduleGroupsQueryOptions().queryKey
+    client.setQueryData(groupsKey, [
+      { id: "group-1", name: "Group 1" },
+      { id: "group-2", name: "Group 2" },
+    ])
+    for (const id of ["group-1", "group-2", "group-3"]) {
+      client.setQueryData(pageScheduleQueryOptions(id).queryKey, [])
+    }
+    hoisted.apiGet.mockImplementation(() => new Promise(() => undefined))
+
+    const committed: Array<string | null> = []
+    const { result } = renderHook(
+      () => {
+        const value = useScheduleData()
+        useLayoutEffect(() => {
+          committed.push(value.selectedGroup)
+        }, [value.selectedGroup])
+        return value
+      },
+      { wrapper: clientWrapper(client) }
+    )
+    act(() => result.current.setSelectedGroup("group-2"))
+    expect(result.current.selectedGroup).toBe("group-2")
+
+    act(() => {
+      client.setQueryData(groupsKey, [
+        { id: "group-1", name: "Group 1" },
+        { id: "group-3", name: "Group 3" },
+      ])
+    })
+
+    await waitFor(() =>
+      expect(result.current.groups.map((group) => group.id)).toEqual(["group-1", "group-3"])
+    )
+    expect(result.current.selectedGroup).toBe("group-1")
+    expect(committed.slice(committed.indexOf("group-2"))).toEqual(["group-2", "group-1"])
+  })
+
   it("re-selects the incoming account default group before committing a null view on account switch", () => {
     const client = makeClient()
     const ownerA = makeUser({ id: "owner-a", role: "student", group_id: "group-a" })
@@ -623,6 +665,44 @@ describe("useScheduleData — parity, role selection, scope, and offline persist
     const { result } = renderHook(() => useScheduleData(), { wrapper: clientWrapper(client) })
     expect(result.current.selectedGroup).toBe("group-1")
     expect(result.current.isOwnGroupSelected).toBe(false)
+  })
+
+  it("calls the own schedule settled only when the server's last answer is shown", async () => {
+    const student = makeUser({ id: "student-settled", role: "student", group_id: "group-1" })
+    useAuthStore.setState({ user: student, loading: false })
+    const client = makeClient()
+    client.setQueryData(scheduleGroupsQueryOptions().queryKey, [
+      { id: "group-1", name: "Group 1" },
+      { id: "group-2", name: "Group 2" },
+    ])
+    client.setQueryData(pageScheduleQueryOptions("group-1").queryKey, [])
+    client.setQueryData(pageScheduleQueryOptions("group-2").queryKey, [])
+
+    const { result } = renderHook(() => useScheduleData(), { wrapper: clientWrapper(client) })
+    await waitFor(() => expect(result.current.isOwnScheduleSettled).toBe(true))
+
+    const response = deferred<{ data: unknown }>()
+    hoisted.apiGet.mockReturnValue(response.promise)
+    act(() => {
+      result.current.refresh()
+    })
+    await waitFor(() => expect(result.current.isOwnScheduleSettled).toBe(false))
+    await act(async () => {
+      response.resolve({ data: [] })
+    })
+    await waitFor(() => expect(result.current.isOwnScheduleSettled).toBe(true))
+
+    hoisted.apiGet.mockRejectedValue(new Error("unavailable"))
+    act(() => {
+      result.current.refresh()
+    })
+    await waitFor(() => expect(result.current.error).not.toBeNull())
+    expect(result.current.isOwnScheduleSettled).toBe(false)
+
+    act(() => {
+      result.current.setSelectedGroup("group-2")
+    })
+    expect(result.current.isOwnScheduleSettled).toBe(false)
   })
 
   it("tracks exact schedule query hashes even when a longer prefix-matching key is cached first", async () => {

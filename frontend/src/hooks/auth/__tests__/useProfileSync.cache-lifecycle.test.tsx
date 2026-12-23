@@ -49,7 +49,6 @@ const makeSnapshot = (id: string, fullName = id): CachedUserSnapshot => ({
   avatar_url: null,
   cover_url: null,
   is_active: true,
-  spotify_connected: false,
 })
 
 const writeLegacyEnvelope = (snapshot: CachedUserSnapshot, key = signingKey): string => {

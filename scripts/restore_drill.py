@@ -9,7 +9,12 @@ bucket name: anything it did not create itself is refused.
 
     uv run python -m scripts.restore_drill preflight
     uv run python -m scripts.restore_drill run --profile smoke
+    uv run python -m scripts.restore_drill restore-dump --dump <file>.dump
     uv run python -m scripts.restore_drill cleanup --run-id <id>
+
+``restore-dump`` restores one custom-format dump, such as the files that the
+Compose ``db-backup`` service writes, into a disposable PostgreSQL container and
+checks the result. It measures the restore time (RTO) but not RPO.
 
 Exit codes: 0 all checks passed and both targets met; 1 the drill or a check
 failed; 2 usage error (including an out-of-range option) or a target was
@@ -45,6 +50,7 @@ from cryptography.fernet import Fernet
 
 from scripts import backup_db
 from scripts import restore_drill_checks as checks
+from scripts import restore_drill_dump as dump_flow
 from scripts import restore_drill_io as drill_io
 from scripts import restore_drill_targets as targets
 from scripts.restore_drill_writer import SyntheticWriter
@@ -169,6 +175,9 @@ class RunContext:
     refused: bool = False
     interrupted: bool = False
     primary_removed: list[str] = field(default_factory=list)
+    dump_path: Path | None = None
+    dump_facts: dict[str, Any] = field(default_factory=dict)
+    restored: dump_flow.RestoredFacts | None = None
 
     def database_connection(
         self, endpoint: targets.DatabaseEndpoint, *, database: str | None = None
@@ -283,6 +292,12 @@ def repository_heads(repo_root: Path) -> list[str]:
     config = AlembicConfig(str(repo_root / "alembic.ini"))
     config.set_main_option("script_location", str(repo_root / "alembic"))
     return sorted(ScriptDirectory.from_config(config).get_heads())
+
+
+def known_revisions(repo_root: Path) -> list[str]:
+    config = AlembicConfig(str(repo_root / "alembic.ini"))
+    config.set_main_option("script_location", str(repo_root / "alembic"))
+    return dump_flow.known_revisions(ScriptDirectory.from_config(config))
 
 
 def source_revision(repo_root: Path, runner: Callable[..., Any]) -> str:
@@ -587,12 +602,9 @@ def step_disaster(ctx: RunContext) -> None:
             )
 
 
-def step_recover(ctx: RunContext) -> None:
-    facts = ctx.source_facts
-    if ctx.backup_store is None or facts is None:
-        raise targets.DrillError("nothing to recover from")
-    recorder = ctx.recorder
-    with recorder.stage("provision_database", counted_in_rto=True):
+def _provision_target_database(ctx: RunContext) -> targets.ContainerPgRunner:
+    """Start the recovery server and return the runner for its client tools."""
+    with ctx.recorder.stage("provision_database", counted_in_rto=True):
         ctx.tgt_db = targets.start_database(
             ctx.cli,
             ctx.registry,
@@ -605,9 +617,17 @@ def step_recover(ctx: RunContext) -> None:
         )
         with ctx.database_connection(ctx.tgt_db, database="postgres") as connection:
             connection.execute("SELECT 1")
-    runner = targets.ContainerPgRunner(
+    return targets.ContainerPgRunner(
         ctx.cli, ctx.tgt_db.container, user=DATABASE_USER, redact=ctx.vault.redact
     )
+
+
+def step_recover(ctx: RunContext) -> None:
+    facts = ctx.source_facts
+    if ctx.backup_store is None or facts is None:
+        raise targets.DrillError("nothing to recover from")
+    recorder = ctx.recorder
+    runner = _provision_target_database(ctx)
     with recorder.stage("bootstrap_roles", counted_in_rto=True):
         # pg_dump carries no roles. The drill recreates the source's roles as
         # NOLOGIN; a real recovery runs infrastructure/postgres-roles instead.
@@ -732,6 +752,65 @@ STEPS: tuple[Step, ...] = (
 )
 
 
+# --------------------------------------------------------------- dump steps
+
+
+def step_check_dump(ctx: RunContext) -> None:
+    """The dump file is readable and matches its checksum file."""
+    dump = ctx.dump_path
+    if dump is None:
+        raise targets.DrillError("no dump file was given")
+    ctx.dump_facts["dump_file"] = dump.name
+    results = dump_flow.check_dump_file(dump)
+    ctx.results.extend(results)
+    if not all(result.passed for result in results):
+        raise targets.DrillError("the dump file failed its checks; it was not restored")
+
+
+def step_restore_dump(ctx: RunContext) -> None:
+    dump = ctx.dump_path
+    if dump is None:
+        raise targets.DrillError("no dump file was given")
+    runner = _provision_target_database(ctx)
+    target = ctx.tgt_db
+    if target is None:
+        raise targets.DrillError("the recovery server does not exist")
+    with ctx.recorder.stage("restore_dump", counted_in_rto=True):
+        try:
+            dump_flow.restore_dump(runner, ctx.identity.restore_database, dump)
+        except targets.DrillError as error:
+            raise _tool_failure("restore failed", error, runner) from None
+    with ctx.recorder.stage("usable_probe", counted_in_rto=True):
+        with ctx.database_connection(
+            target, database=ctx.identity.restore_database
+        ) as connection:
+            ctx.restored = dump_flow.read_restored(connection)
+        dump_flow.require_data(ctx.restored)
+
+
+def step_verify_dump(ctx: RunContext) -> None:
+    facts = ctx.restored
+    if facts is None:
+        raise targets.DrillError("there is no restored database to verify")
+    with ctx.recorder.stage("verification", counted_in_rto=False):
+        ctx.results.extend(
+            dump_flow.check_restored(
+                facts,
+                known=known_revisions(ctx.repo_root),
+                heads=repository_heads(ctx.repo_root),
+            )
+        )
+    ctx.dump_facts["table_row_counts"] = dict(sorted(facts.counts.items()))
+
+
+DUMP_STEPS: tuple[Step, ...] = (
+    step_preflight,
+    step_check_dump,
+    step_restore_dump,
+    step_verify_dump,
+)
+
+
 # ------------------------------------------------------------ orchestration
 
 
@@ -773,19 +852,46 @@ def finish(ctx: RunContext) -> dict[str, list[str]]:
     return outcome
 
 
-def assemble_report(ctx: RunContext, cleanup: Mapping[str, Any]) -> dict[str, Any]:
-    recorder = ctx.recorder
+def _recovery_time(ctx: RunContext) -> checks.RtoResult | None:
+    """The time to a usable service, when the run reached the usable probe."""
     recovered = any(
         stage.name == "usable_probe" and stage.counted_in_rto and stage.succeeded
-        for stage in recorder.stages
+        for stage in ctx.recorder.stages
     )
-    rto = checks.compute_rto(recorder) if recovered else None
     ctx.host.update(
         {
             "platform": platform.platform(),
             "cpu_count": os.cpu_count(),
         }
     )
+    return checks.compute_rto(ctx.recorder) if recovered else None
+
+
+def assemble_dump_report(ctx: RunContext, cleanup: Mapping[str, Any]) -> dict[str, Any]:
+    recorder = ctx.recorder
+    return checks.build_report(
+        drill_id=ctx.identity.run_id,
+        generated_at=recorder.now(),
+        source_revision=source_revision(ctx.repo_root, ctx.process_runner),
+        profile={"name": "restore-dump", **ctx.dump_facts},
+        images=ctx.images,
+        rpo=None,
+        rto=_recovery_time(ctx),
+        other_stages=[stage for stage in recorder.stages if not stage.counted_in_rto],
+        stage_details=checks.stage_details(recorder),
+        checks=ctx.results,
+        failure=ctx.failure,
+        cleanup={**cleanup, "removed_at_disaster": []},
+        host=ctx.host,
+        diagnostics=ctx.diagnostics,
+        scope=dump_flow.SCOPE,
+        not_measured=dump_flow.NOT_MEASURED,
+    )
+
+
+def assemble_report(ctx: RunContext, cleanup: Mapping[str, Any]) -> dict[str, Any]:
+    recorder = ctx.recorder
+    rto = _recovery_time(ctx)
     return checks.build_report(
         drill_id=ctx.identity.run_id,
         generated_at=recorder.now(),
@@ -815,7 +921,13 @@ def assemble_report(ctx: RunContext, cleanup: Mapping[str, Any]) -> dict[str, An
     )
 
 
-def run_drill(ctx: RunContext, steps: Sequence[Step] = STEPS) -> dict[str, Any]:
+def run_drill(
+    ctx: RunContext,
+    steps: Sequence[Step] = STEPS,
+    assemble: Callable[
+        [RunContext, Mapping[str, Any]], dict[str, Any]
+    ] = assemble_report,
+) -> dict[str, Any]:
     """Run the steps, always clean up, and report what cleanup left behind.
 
     An interrupt stops the steps like a failure does. Cleanup still runs and its
@@ -828,7 +940,7 @@ def run_drill(ctx: RunContext, steps: Sequence[Step] = STEPS) -> dict[str, Any]:
         ctx.interrupted = True
         ctx.failure = "interrupted by the operator"
     cleanup = finish(ctx)
-    return assemble_report(ctx, cleanup)
+    return assemble(ctx, cleanup)
 
 
 # ----------------------------------------------------------------------- CLI
@@ -890,7 +1002,7 @@ def build_parser() -> Any:
     commands = parser.add_subparsers(
         dest="command", parser_class=backup_db.SafeArgumentParser
     )
-    for name in ("preflight", "run", "cleanup"):
+    for name in ("preflight", "run", "restore-dump", "cleanup"):
         sub = commands.add_parser(name, allow_abbrev=False)
         sub.add_argument("--state-dir", default=None)
         if name == "run":
@@ -905,6 +1017,9 @@ def build_parser() -> Any:
                 type=float,
                 default=DEFAULT_BACKUP_INTERVAL_HOURS,
             )
+            sub.add_argument("--report", default=None)
+        if name == "restore-dump":
+            sub.add_argument("--dump", required=True)
             sub.add_argument("--report", default=None)
         if name == "cleanup":
             sub.add_argument("--run-id", required=True)
@@ -994,6 +1109,44 @@ def command_run(args: Any, environ: Mapping[str, str], runners: Runners) -> int:
         docker_runner=runners.docker,
         process_runner=runners.process,
     )
+    return _run_and_report(config, ctx, run_drill, checks.exit_code)
+
+
+def command_restore_dump(
+    args: Any, environ: Mapping[str, str], runners: Runners
+) -> int:
+    dump = Path(args.dump)
+    if not dump.is_file():
+        raise targets.UsageError("--dump must name an existing file")
+    report_path = Path(args.report) if args.report else None
+    config = replace(
+        default_config(_state_root(args.state_dir)), report_path=report_path
+    )
+    ctx = new_context(
+        config,
+        environ=environ,
+        docker_runner=runners.docker,
+        process_runner=runners.process,
+    )
+    # Only the PostgreSQL image is needed: nothing else is started or checked.
+    ctx.images = {"postgres": ctx.images["postgres"]}
+    ctx.dump_path = dump
+
+    def run(context: RunContext) -> dict[str, Any]:
+        return run_drill(context, DUMP_STEPS, assemble_dump_report)
+
+    def exit_of(report: Mapping[str, Any]) -> int:
+        return checks.exit_code(report, rpo_required=False)
+
+    return _run_and_report(config, ctx, run, exit_of)
+
+
+def _run_and_report(
+    config: DrillConfig,
+    ctx: RunContext,
+    run: Callable[[RunContext], dict[str, Any]],
+    exit_of: Callable[[Mapping[str, Any]], int],
+) -> int:
     run_directory = config.state_root / f"run-{ctx.identity.run_id}"
     if config.report_path is not None:
         _require_writable_report(config.report_path)
@@ -1001,7 +1154,7 @@ def command_run(args: Any, environ: Mapping[str, str], runners: Runners) -> int:
         ctx.vault, f"Restore drill run {ctx.identity.run_id}; files in {run_directory}"
     )
     try:
-        report = run_drill(ctx)
+        report = run(ctx)
     except KeyboardInterrupt:
         # A second interrupt reached the cleanup itself: the state file stays.
         _emit(
@@ -1018,7 +1171,7 @@ def command_run(args: Any, environ: Mapping[str, str], runners: Runners) -> int:
     )
     _emit(ctx.vault, checks.render_summary(report))
     _emit(ctx.vault, f"Report: {report_path}")
-    code = checks.exit_code(report)
+    code = exit_of(report)
     if code == 4:
         return code
     if ctx.interrupted:
@@ -1093,6 +1246,7 @@ def main(argv: Sequence[str] | None = None, *, runners: Runners = Runners()) -> 
         return 2
     handlers: Mapping[str | None, Callable[[Any, Mapping[str, str], Runners], int]] = {
         "run": command_run,
+        "restore-dump": command_restore_dump,
         "preflight": command_preflight,
         "cleanup": command_cleanup,
     }

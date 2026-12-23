@@ -10,13 +10,11 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from fastapi import HTTPException
-from httpx import Response
 from sqlalchemy.exc import IntegrityError
 
 # Targets
 import app.api.auth.mfa as mfa_api
 import app.api.notifications as notifications_api
-import app.api.spotify as spotify_api
 import app.api.users as users_api
 import app.api.websocket as websocket_api
 import app.core.database as database_core
@@ -389,127 +387,6 @@ async def test_unsubscribe_errors():
                 provides={"AsyncDatabaseSession": db},
             )
         assert exc.value.status_code == 429
-
-
-# ----------------------------------------------------
-# 4. app/api/spotify.py
-# ----------------------------------------------------
-
-
-def test_spotify_mint_state_token_no_secret():
-    with patch("app.api.spotify.settings") as mock_settings:
-        mock_settings.spotify_oauth_state_secret = ""
-        with pytest.raises(ValueError, match="SPOTIFY_OAUTH_STATE_SECRET must be set"):
-            spotify_api._mint_state_token(
-                "user1", session_id="session1", nonce="nonce1", expires_minutes=5
-            )
-
-
-def test_spotify_coerce_expires():
-    assert spotify_api._coerce_expires("invalid") == 3600
-    assert spotify_api._coerce_expires(None) == 3600
-    assert spotify_api._coerce_expires(10) == 30
-    assert spotify_api._coerce_expires(60) == 60
-
-
-def test_spotify_disconnect_user_none():
-    mock_user = MagicMock()
-    mock_user.spotify = None
-    assert (spotify_api._disconnect_user(mock_user)) is None
-    assert mock_user.spotify is None
-
-
-def test_spotify_fallback_now_playing_none():
-    mock_user = MagicMock()
-    mock_user.spotify = None
-    res = spotify_api._fallback_now_playing(mock_user)
-    assert not res.is_playing
-
-
-@pytest.mark.asyncio
-async def test_now_playing_endpoint_error_states():
-    db = AsyncMock()
-    user = MagicMock()
-    user.spotify = MagicMock()
-    user.spotify.access_token = "access"
-    user.spotify.last_track_id = "t1"
-    user.spotify.last_track_name = "Track1"
-    user.spotify.last_album_name = "Album1"
-    user.spotify.last_album_image_url = "http://image"
-    user.spotify.last_track_url = "http://track"
-    user.spotify.last_artist_name = "Artist1"
-
-    request = MagicMock()
-
-    with (
-        patch("app.api.spotify._ensure_access_token", AsyncMock(return_value="token")),
-        patch(
-            "app.api.spotify._spotify_http_client.get",
-            AsyncMock(return_value=Response(204)),
-        ),
-    ):
-        res = await call_injected(
-            spotify_api.now_playing,
-            request=request,
-            user=user,
-            provides={"AsyncDatabaseSession": db},
-        )
-        assert res.status_code == 204
-        assert not user.spotify.is_playing
-
-    with (
-        patch("app.api.spotify._ensure_access_token", AsyncMock(return_value="token")),
-        patch(
-            "app.api.spotify._spotify_http_client.get",
-            AsyncMock(return_value=Response(401)),
-        ),
-    ):
-        with pytest.raises(HTTPException) as exc:
-            await call_injected(
-                spotify_api.now_playing,
-                request=request,
-                user=user,
-                provides={"AsyncDatabaseSession": db},
-            )
-        assert exc.value.status_code == 401
-        assert not user.spotify.is_connected
-
-    user.spotify.is_connected = True
-    resp_429 = Response(429)
-    resp_429.headers["Retry-After"] = "10"
-    with (
-        patch("app.api.spotify._ensure_access_token", AsyncMock(return_value="token")),
-        patch(
-            "app.api.spotify._spotify_http_client.get", AsyncMock(return_value=resp_429)
-        ),
-    ):
-        with pytest.raises(HTTPException) as exc:
-            await call_injected(
-                spotify_api.now_playing,
-                request=request,
-                user=user,
-                provides={"AsyncDatabaseSession": db},
-            )
-        assert exc.value.status_code == 429
-
-    from app.core.circuit_breaker import CircuitBreakerOpenError
-
-    with (
-        patch("app.api.spotify._ensure_access_token", AsyncMock(return_value="token")),
-        patch(
-            "app.api.spotify._spotify_http_client.get",
-            side_effect=CircuitBreakerOpenError(
-                "open", remaining_seconds=10.0, failure_count=5
-            ),
-        ),
-    ):
-        res = await call_injected(
-            spotify_api.now_playing,
-            request=request,
-            user=user,
-            provides={"AsyncDatabaseSession": db},
-        )
-        assert not res.is_playing
 
 
 # ----------------------------------------------------

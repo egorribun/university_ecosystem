@@ -12,7 +12,6 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from fastapi import Response
-from httpx import Response as HttpxResponse
 from rich.console import Console
 from starlette.requests import Request
 from starlette.types import Message, Receive, Scope, Send
@@ -167,71 +166,6 @@ async def test_check_schedule_notifications_covers_empty_and_partial_dedupe_bran
         )
     create_mock2.assert_awaited_once()
     db_partial.commit.assert_awaited_once()
-
-
-@pytest.mark.asyncio
-async def test_spotify_callback_ignores_non_dict_profile_payload() -> None:
-    """Cover app/api/spotify.py:567->579 when /v1/me returns non-dict JSON."""
-    from app.api import spotify
-
-    user = MagicMock()
-    user.id = uuid.uuid4()
-    user.spotify = SimpleNamespace(
-        access_token="access-tok",
-        refresh_token="refresh-tok",
-        token_expires_at=None,
-        is_connected=True,
-        scope="",
-        spotify_user_id=None,
-        display_name=None,
-    )
-    request = MagicMock()
-    request.headers.get.return_value = "en"
-    db = AsyncMock()
-
-    token_resp = HttpxResponse(
-        200,
-        json={
-            "access_token": "new-tok",
-            "refresh_token": "new-ref",
-            "expires_in": 3600,
-        },
-    )
-    me_resp = HttpxResponse(200, json=["unexpected-list-payload"])
-
-    fake_http = SimpleNamespace(
-        post=AsyncMock(return_value=token_resp),
-        get=AsyncMock(return_value=me_resp),
-    )
-    breaker = MagicMock()
-    breaker.__aenter__ = AsyncMock(return_value=None)
-    breaker.__aexit__ = AsyncMock(return_value=None)
-    fake_settings = MagicMock(
-        spotify_client_id="cid",
-        spotify_redirect_uri="http://localhost/callback",
-        frontend_origin="http://frontend/",
-    )
-
-    with (
-        patch.object(spotify, "settings", fake_settings),
-        patch.object(spotify, "_consume_oauth_state", AsyncMock()),
-        patch.object(spotify, "_spotify_circuit_breaker", breaker),
-        patch.object(spotify, "_spotify_http_client", fake_http),
-        patch.object(spotify, "_save_tokens", AsyncMock()),
-    ):
-        resp = await call_injected(
-            spotify.spotify_callback,
-            provides={"AsyncDatabaseSession": db},
-            request=request,
-            code="auth-code",
-            state="signed-state",
-            user=user,
-        )
-
-    assert resp.status_code == 302
-    assert user.spotify.spotify_user_id is None
-    assert user.spotify.display_name is None
-    db.commit.assert_awaited_once()
 
 
 @pytest.mark.asyncio

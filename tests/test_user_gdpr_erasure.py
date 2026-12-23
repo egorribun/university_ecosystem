@@ -62,7 +62,6 @@ async def test_anonymize_user_data_clears_email_verification_and_bumps_mfa_epoch
         ),
         education_path=None,
         preferences=None,
-        spotify=None,
     )
 
     anonymized = await anonymize_user_data(user)
@@ -90,7 +89,6 @@ async def test_anonymize_user_data_clears_email_verification_and_bumps_mfa_epoch
         profile=None,
         education_path=None,
         preferences=None,
-        spotify=None,
     )
     await anonymize_user_data(none_epoch_user)
     assert none_epoch_user.pending_email is None

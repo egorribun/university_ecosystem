@@ -88,6 +88,30 @@ afterEach(() => {
 })
 
 describe("useScheduleReminders", () => {
+  it("follows the campus day to the next one exactly at campus midnight", async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date("2026-06-15T23:59:20.300Z"))
+    const reminderDays = () =>
+      idbGet.mock.calls.flatMap(([key]) =>
+        typeof key === "string" ? (key.match(/\d{4}-\d{2}-\d{2}$/) ?? []) : []
+      )
+
+    const { unmount } = renderHook(() => useScheduleReminders([]))
+    try {
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(39_699)
+      })
+      expect(new Set(reminderDays())).toEqual(new Set(["2026-06-15"]))
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1)
+      })
+      expect(new Set(reminderDays())).toEqual(new Set(["2026-06-15", "2026-06-16"]))
+    } finally {
+      unmount()
+    }
+  })
+
   it("defaults to 15-minutes-before and disabled when permission is default", async () => {
     const { result } = renderHook(() => useScheduleReminders([]))
     await flush()

@@ -337,13 +337,13 @@ class TestCspSettingsMixin:
     def test_connect_src_values_dedup_and_self_prepend(self, monkeypatch):
         monkeypatch.setenv(
             "SECURITY_CONNECT_SRC_EXTRA",
-            "https://api.spotify.com,https://api.spotify.com,'self'",
+            "https://api.open-meteo.com,https://api.open-meteo.com,'self'",
         )
         s = SecuritySettings()
         vals = s.security_connect_src_values
         assert vals[0] == "'self'"
-        # dedup: spotify appears once; 'self' appears once even though re-listed
-        assert vals.count("https://api.spotify.com") == 1
+        # dedup: the origin appears once; 'self' appears once even though re-listed
+        assert vals.count("https://api.open-meteo.com") == 1
         assert vals.count("'self'") == 1
 
     def test_development_connect_overrides_empty_without_is_development(self):

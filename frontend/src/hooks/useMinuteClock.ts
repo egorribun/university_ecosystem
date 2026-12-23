@@ -8,9 +8,9 @@ let minuteTimer: number | undefined
 let sharedMinute = floorToMinute(Date.now())
 
 function notifyMinuteListeners() {
-  const next = floorToMinute(Date.now())
-  if (next === sharedMinute) return
-  sharedMinute = next
+  // useSyncExternalStore re-renders a subscriber only when its snapshot changed,
+  // so an early tick that finds the same minute costs nothing.
+  sharedMinute = floorToMinute(Date.now())
   for (const listener of minuteListeners) listener()
 }
 

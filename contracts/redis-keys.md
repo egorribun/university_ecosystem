@@ -116,17 +116,6 @@ service that shares the Redis instance.
 
 ---
 
-### Spotify OAuth State
-
-| Key Pattern | TTL | Owner (write) | Readers | Purpose |
-|-------------|-----|---------------|---------|---------|
-| `oauth:spotify:{nonce}` | 600s | Python `app/api/spotify.py` authorization flow | Python Spotify callback (`app/api/spotify.py`) | One-time binding between the OAuth state and the initiating user/session |
-
-The flow creates the value with `SET NX` and consumes it with `GETDEL`. It uses
-the dedicated revocation Redis client; callback state is single-use.
-
----
-
 ### WebSocket Upgrade Tickets
 
 | Key Pattern | TTL | Owner (write) | Readers | Purpose |

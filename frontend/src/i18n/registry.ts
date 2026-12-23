@@ -6,12 +6,6 @@
 export type DynamicTranslationRegistry = Readonly<Record<string, readonly string[]>>
 
 export const dynamicTranslationRegistry = {
-  "feedback.key": [
-    "common:errors.generic",
-    "settings:integrations.spotify.snackbar.openFailed",
-    "settings:integrations.spotify.snackbar.connectFailed",
-    "settings:integrations.spotify.snackbar.disconnectFailed",
-  ],
   'errors.email.message || "auth:messages.invalidFormat"': [
     "auth:messages.emailRequired",
     "auth:messages.invalidEmail",
@@ -352,8 +346,6 @@ export const dynamicTranslationRegistry = {
     "auth:validation.emailInvalid",
   ],
   "profile:snackbar.${snackbar.key}": [
-    "profile:snackbar.spotifyConnected",
-    "profile:snackbar.spotifyError",
     "profile:snackbar.copied",
     "profile:snackbar.profileUpdated",
     "profile:snackbar.error",

@@ -92,22 +92,6 @@ def map_user_orm_to_dict(user: Any) -> dict[str, Any]:
         }
     )
 
-    # Spotify fields
-    spotify = getattr(user, "spotify", None)
-    out.update(
-        {
-            "spotify_is_connected": get_attr(spotify, "is_connected", False),
-        }
-    )
-
-    # Computed/Other
-    out["spotify_connected"] = getattr(user, "spotify_is_connected", False)
-    out["spotify_display_name"] = (
-        user.spotify.display_name
-        if getattr(user, "spotify", None) and user.spotify.is_connected
-        else None
-    )
-
     # Publicly serializable relationship list. Challenge records contain
     # authentication state and bindings, so they must never enter UserOut.
     out["totp_enrollments"] = getattr(user, "totp_enrollments", [])

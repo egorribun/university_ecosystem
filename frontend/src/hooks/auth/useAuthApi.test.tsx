@@ -18,7 +18,6 @@ import {
   rotateBrowserSession,
 } from "@/stores/sessionEpoch"
 import { API_UNAUTHORIZED_EVENT } from "@/api/client"
-import { SPOTIFY_REAUTH_EVENT } from "@/hooks/useNowPlaying"
 import { useLogoutNoticeStore } from "@/stores/logoutNoticeStore"
 import { deferred } from "@/tests/helpers/testHarness"
 
@@ -176,7 +175,6 @@ const fullUser = (extra: Partial<User> = {}): User =>
     email: "a@b.dev",
     full_name: "A",
     role: "student",
-    spotify_connected: false,
     ...extra,
   }) as unknown as User
 
@@ -311,13 +309,12 @@ describe("login", () => {
     expect(w.updatePendingMfa).toHaveBeenCalledWith(expect.objectContaining({ reason: "login" }))
   })
 
-  it("on success sets user, bumps epoch, clears MFA + fires spotify event (lines 161-184)", async () => {
+  it("on success sets user, bumps epoch and clears MFA (lines 161-184)", async () => {
     useLogoutNoticeStore.setState({ notice: "server-unconfirmed" })
     const w = makeWires()
-    const dispatch = vi.spyOn(window, "dispatchEvent")
     mocks.apiPost.mockResolvedValue({
       status: 200,
-      data: { user: fullUser({ spotify_connected: true }), session: { signing_key: "sk-1" } },
+      data: { user: fullUser(), session: { signing_key: "sk-1" } },
     })
     const { result } = renderApi(w)
     let out: unknown = "x"
@@ -330,8 +327,6 @@ describe("login", () => {
     expect(w.setUser).toHaveBeenCalledWith(expect.objectContaining({ id: "u-1" }))
     expect(useLogoutNoticeStore.getState().notice).toBeNull()
     expect(w.updatePendingMfa).toHaveBeenCalledWith(null)
-    expect(dispatch).toHaveBeenCalledWith(expect.objectContaining({ type: SPOTIFY_REAUTH_EVENT }))
-    dispatch.mockRestore()
   })
 
   it("starts a new sign-in without anything the previous sign-out left behind", async () => {
@@ -495,26 +490,6 @@ describe("login", () => {
     }
   })
 
-  it("does not request Spotify reauthorization for an unconnected login profile", async () => {
-    const dispatch = vi.spyOn(window, "dispatchEvent")
-    const w = makeWires()
-    mocks.apiPost.mockResolvedValueOnce({
-      status: 200,
-      data: { user: fullUser({ spotify_connected: false }) },
-    })
-    const { result } = renderApi(w)
-
-    try {
-      await act(async () => {
-        await result.current.login("a@b.dev", "pw")
-      })
-      expect(dispatch).not.toHaveBeenCalledWith(
-        expect.objectContaining({ type: SPOTIFY_REAUTH_EVENT })
-      )
-    } finally {
-      dispatch.mockRestore()
-    }
-  })
   it("hands push sync to the identity gate for exactly the logged-in account", async () => {
     const w = makeWires()
     mocks.apiPost.mockResolvedValue({ status: 200, data: { user: fullUser({ id: 42 } as never) } })
@@ -1906,9 +1881,8 @@ describe("submitMfaChallenge", () => {
     const w = makeWires({ updateSessionSigningKey: vi.fn(() => invalidateSessionEpoch()) })
     mocks.apiPost.mockResolvedValue({
       status: 200,
-      data: { user: fullUser({ spotify_connected: true }), session: { signing_key: "sk-2" } },
+      data: { user: fullUser(), session: { signing_key: "sk-2" } },
     })
-    const dispatch = vi.spyOn(window, "dispatchEvent")
     const { result } = renderApi(w)
     let accepted: boolean | undefined
     await act(async () => {
@@ -1935,8 +1909,6 @@ describe("submitMfaChallenge", () => {
     expect(mocks.incrementSessionEpoch).toHaveBeenCalled()
     expect(w.setUser).toHaveBeenCalled()
     expect(useLogoutNoticeStore.getState().notice).toBeNull()
-    expect(dispatch).toHaveBeenCalledWith(expect.objectContaining({ type: SPOTIFY_REAUTH_EVENT }))
-    dispatch.mockRestore()
 
     await waitFor(() => {
       expect(mocks.prefetchDashboardStories).toHaveBeenCalledWith(expect.anything())
@@ -2056,26 +2028,6 @@ describe("submitMfaChallenge", () => {
     }
   })
 
-  it("does not request Spotify reauthorization for an unconnected login MFA profile", async () => {
-    const dispatch = vi.spyOn(window, "dispatchEvent")
-    const w = makeWires({ pendingMfa: { reason: "login" } as PendingMfaState })
-    mocks.apiPost.mockResolvedValueOnce({
-      status: 200,
-      data: { user: fullUser({ spotify_connected: false }) },
-    })
-    const { result } = renderApi(w)
-
-    try {
-      await act(async () => {
-        await result.current.submitMfaChallenge({ code: "123456" })
-      })
-      expect(dispatch).not.toHaveBeenCalledWith(
-        expect.objectContaining({ type: SPOTIFY_REAUTH_EVENT })
-      )
-    } finally {
-      dispatch.mockRestore()
-    }
-  })
   it("sends an empty challenge token when the optional token is absent", async () => {
     const w = makeWires()
     mocks.apiPost.mockResolvedValue({ status: 200, data: { user: fullUser() } })

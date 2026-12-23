@@ -148,7 +148,6 @@ async def postgres_totp_scope(
 
         monkeypatch.setattr(settings, "environment", "production")
         monkeypatch.setattr(settings, "secret_key", "synthetic-pg-test-secret-key")
-        monkeypatch.setattr(settings, "spotify_token_secret", "")
         monkeypatch.setattr(settings, "mfa_totp_encryption_keys", "")
         monkeypatch.setattr(settings, "mfa_totp_active_encryption_key_id", "")
         reset_cached_cipher()

@@ -56,18 +56,12 @@ def test_config_reject_insecure_production():
 
 
 def test_config_security_invariants():
-    """Test Spotify and NATS security validation in production."""
+    """Test NATS security validation in production."""
     settings = Settings(_allow_missing=True)
     settings.environment = "production"
     settings.event_file_scanner_enabled = True
 
-    # Missing spotify token
-    settings.spotify_token_secret = ""
-    with pytest.raises(ValueError, match="SPOTIFY_TOKEN_SECRET required in production"):
-        settings._validate_security_invariants()
-
     # Missing NATS auth token
-    settings.spotify_token_secret = "secret"  # pragma: allowlist secret
     settings.nats_auth_token = ""
     with pytest.raises(ValueError, match="NATS_AUTH_TOKEN required in production"):
         settings._validate_security_invariants()
@@ -76,7 +70,6 @@ def test_config_security_invariants():
 def test_config_security_invariants_accept_complete_production_credentials():
     settings = Settings(_allow_missing=True)
     settings.environment = "production"
-    settings.spotify_token_secret = "spotify-test-secret"  # pragma: allowlist secret
     settings.nats_auth_token = "nats-test-secret"  # pragma: allowlist secret
 
     assert settings._validate_security_invariants() is settings
@@ -323,7 +316,6 @@ def test_integration_settings_file_secrets():
             loaded
             if env_name
             in [
-                "SPOTIFY_CLIENT_SECRET_FILE",
                 "SPICEDB_PRESHARED_KEY_FILE",
                 "ELASTICSEARCH_PASSWORD_FILE",
                 "WS_HUB_INTERNAL_SECRET_FILE",
@@ -334,12 +326,10 @@ def test_integration_settings_file_secrets():
         s = IntegrationSettings(
             _allow_missing=True,
             environment="development",
-            spotify_client_secret="dummy",  # pragma: allowlist secret
             spicedb_preshared_key="dummy",  # pragma: allowlist secret
             elasticsearch_password="dummy",  # pragma: allowlist secret
             ws_hub_internal_secret="dummy",  # pragma: allowlist secret
         )
-        assert s.spotify_client_secret == loaded
         assert s.spicedb_preshared_key == loaded
         assert s.elasticsearch_password == loaded
         assert s.ws_hub_internal_secret == loaded
@@ -367,38 +357,22 @@ def test_integration_settings_production_validation():
                 spicedb_preshared_key="development-preshared-key",
             )
 
-    # 3. Spotify enabled but OAuth state secret missing
-    with patch.dict(os.environ, prod_env):
-        with pytest.raises(ValueError, match="SPOTIFY_OAUTH_STATE_SECRET must be set"):
-            IntegrationSettings(
-                _allow_missing=True,
-                elasticsearch_password="secure-password",  # pragma: allowlist secret
-                spicedb_preshared_key="secure-preshared-key",
-                spotify_client_id="some-client-id",
-                spotify_oauth_state_secret="",
-            )
-
-    # 4. WS hub internal secret missing
+    # 3. WS hub internal secret missing
     with patch.dict(os.environ, prod_env):
         with pytest.raises(ValueError, match="WS_HUB_INTERNAL_SECRET must be set"):
             IntegrationSettings(
                 _allow_missing=True,
                 elasticsearch_password="secure-password",  # pragma: allowlist secret
                 spicedb_preshared_key="secure-preshared-key",
-                spotify_client_id="some-client-id",
-                spotify_oauth_state_secret="secure-state-secret",  # pragma: allowlist secret
                 ws_hub_internal_secret="",
             )
 
-    # 5. Success in production with secure values
+    # 4. Success in production with secure values
     with patch.dict(os.environ, prod_env):
         s = IntegrationSettings(
             _allow_missing=True,
             elasticsearch_password="secure-password",  # pragma: allowlist secret
             spicedb_preshared_key="secure-preshared-key",
-            spotify_client_id="some-client-id",
-            spotify_client_secret=secrets.token_urlsafe(32),
-            spotify_oauth_state_secret="secure-state-secret",  # pragma: allowlist secret
             ws_hub_internal_secret="secure-internal-secret",  # pragma: allowlist secret
             idempotency_hmac_secret=secrets.token_urlsafe(32),
         )

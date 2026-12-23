@@ -169,8 +169,6 @@ async def test_lifespan_binds_nats_app_and_disposes_pools_in_production() -> Non
         patch("app.core.lifespan.settings") as mock_settings,
         patch.object(nats_broker, "set_app") as mock_set_app,
     ):
-        fernet_placeholder = "configured-fernet-value"
-        mock_settings.spotify_token_secret = fernet_placeholder
         mock_settings.environment = "production"
         await _startup_database_and_di(app)
         mock_set_app.assert_called_once_with(app)

@@ -6,7 +6,7 @@ import datetime as dt
 import secrets
 import uuid
 from types import SimpleNamespace
-from typing import Any, ClassVar, cast
+from typing import Any, cast
 from unittest.mock import AsyncMock, MagicMock
 
 import pyotp
@@ -215,111 +215,6 @@ async def test_api_020_cwv_export_authenticates_before_checking_binding(
             authorization=None,
         )
     assert auth_exc.value.status_code == 401
-
-
-# ---------------------------------------------------------------------------
-#  Spotify runtime/proxy/misconfig fixes
-# ---------------------------------------------------------------------------
-
-
-@pytest.mark.asyncio
-async def test_api_021_spotify_auth_url_503_when_secret_missing(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    from app.api import spotify as spotify_api
-
-    monkeypatch.setattr(spotify_api.settings, "spotify_oauth_state_secret", "")
-    req = _make_request("/api/v1/spotify/auth-url")
-    req.state.active_session = SimpleNamespace(id=uuid.uuid4())
-    user = SimpleNamespace(id=uuid.uuid4(), preferred_locale="en")
-
-    with pytest.raises(HTTPException) as exc_info:
-        await spotify_api.spotify_auth_url(request=req, user=cast(Any, user))
-    assert exc_info.value.status_code == 503
-
-
-@pytest.mark.asyncio
-async def test_api_021_spotify_now_playing_null_artists_and_external_urls(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    from app.api import spotify as spotify_api
-
-    class _FakeResp:
-        status_code = 200
-        headers: ClassVar[dict[str, str]] = {}
-
-        def json(self) -> dict[str, Any]:
-            return {
-                "is_playing": True,
-                "progress_ms": 1000,
-                "item": {
-                    "id": "local-track",
-                    "name": "Local Track",
-                    "artists": None,
-                    "album": None,
-                    "external_urls": None,
-                },
-            }
-
-    fake_http = MagicMock()
-    fake_http.get = AsyncMock(return_value=_FakeResp())
-    monkeypatch.setattr(spotify_api, "_spotify_http_client", fake_http)
-    monkeypatch.setattr(
-        spotify_api, "_ensure_access_token", AsyncMock(return_value="tok")
-    )
-
-    req = _make_request("/api/v1/spotify/now-playing")
-    db = MagicMock()
-    db.commit = AsyncMock()
-    sp = SimpleNamespace(
-        is_connected=True,
-        access_token="tok",
-        is_playing=False,
-        last_checked_at=None,
-        last_track_id=None,
-        last_track_name=None,
-        last_artist_name=None,
-        last_album_name=None,
-        last_track_url=None,
-        last_album_image_url=None,
-        token_expires_at=None,
-    )
-    user = SimpleNamespace(id=uuid.uuid4(), spotify=sp, preferred_locale="en")
-
-    out = await spotify_api.now_playing.__dishka_orig_func__(
-        request=req, db=db, user=cast(Any, user)
-    )
-    assert out.track_name == "Local Track"
-    assert out.artists == []
-    assert out.track_url is None
-
-
-@pytest.mark.asyncio
-async def test_api_021_spotify_list_playlists_maps_upstream_403_to_502(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    from app.api import spotify as spotify_api
-
-    class _FakeErrResp:
-        status_code = 403
-        headers: ClassVar[dict[str, str]] = {}
-
-    fake_http = MagicMock()
-    fake_http.get = AsyncMock(return_value=_FakeErrResp())
-    monkeypatch.setattr(spotify_api, "_spotify_http_client", fake_http)
-    monkeypatch.setattr(
-        spotify_api, "_ensure_access_token", AsyncMock(return_value="tok")
-    )
-
-    req = _make_request("/api/v1/spotify/playlists")
-    db = MagicMock()
-    user = SimpleNamespace(id=uuid.uuid4(), spotify=None, preferred_locale="en")
-
-    with pytest.raises(HTTPException) as exc_info:
-        await spotify_api.list_playlists.__dishka_orig_func__(
-            request=req, db=db, user=cast(Any, user)
-        )
-    assert exc_info.value.status_code == 403
 
 
 # ---------------------------------------------------------------------------
@@ -823,10 +718,15 @@ async def test_api_034_unified_search_validation_logging_and_locale(
         headers=[(b"accept-language", b"en")],
     )
     user = SimpleNamespace(id=uuid.uuid4(), preferred_locale="en")
+    listing = MagicMock()
+    listing.keep_listed = AsyncMock(side_effect=lambda _search_type, hits: hits)
 
     invalid_res = await search_api.unified_search.__dishka_orig_func__(
         request=req,
+        response=Response(),
         search_svc=search_svc,
+        listing=listing,
+        chat_svc=MagicMock(),
         q="math",
         type="invalid_type",
         limit=5,
@@ -840,7 +740,10 @@ async def test_api_034_unified_search_validation_logging_and_locale(
     )
     res = await search_api.unified_search.__dishka_orig_func__(
         request=req,
+        response=Response(),
         search_svc=search_svc,
+        listing=listing,
+        chat_svc=MagicMock(),
         q="math",
         type="news",
         limit=5,
@@ -874,11 +777,11 @@ async def test_api_034_unified_search_validation_logging_and_locale(
 
 
 # ---------------------------------------------------------------------------
-#  UserDTO preserves spotify and totp_enrollments
+#  UserDTO preserves totp_enrollments
 # ---------------------------------------------------------------------------
 
 
-def test_api_035_user_dto_preserves_spotify_and_totp_enrollments() -> None:
+def test_api_035_user_dto_preserves_totp_enrollments() -> None:
     from app.models.enums import UserRole
     from app.schemas.dtos.user import UserDTO
     from app.schemas.users import UserOut
@@ -903,7 +806,6 @@ def test_api_035_user_dto_preserves_spotify_and_totp_enrollments() -> None:
         profile=None,
         preferences=None,
         education_path=None,
-        spotify=SimpleNamespace(is_connected=True, display_name="DJ Test"),
         totp_enrollments=[
             SimpleNamespace(
                 id=eid,
@@ -918,8 +820,6 @@ def test_api_035_user_dto_preserves_spotify_and_totp_enrollments() -> None:
     )
     dto = UserDTO.model_validate(orm_like)
     out = UserOut.model_validate(dto)
-    assert out.spotify_connected is True
-    assert out.spotify_display_name == "DJ Test"
     assert len(out.totp_enrollments) == 1
     assert out.totp_enrollments[0].id == eid
 
@@ -1128,131 +1028,6 @@ async def test_sec_008_collect_mfa_session_revocations_invalidates_email_change_
     await lifecycle_mod.collect_mfa_session_revocations(db, user_id=uid)
     inv_pw.assert_awaited_once_with(db, user_id=uid)
     inv_email.assert_awaited_once_with(db, user_id=uid)
-
-
-# ---------------------------------------------------------------------------
-#  Additional Spotify edge-branch coverage (callback non-JSON,
-#              list_playlists 401 refresh + 429 + transport 503 + invalid JSON)
-# ---------------------------------------------------------------------------
-
-
-@pytest.mark.asyncio
-async def test_api_021_spotify_list_playlists_refresh_429_503_and_invalid_json(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    import httpx
-
-    from app.api import spotify as spotify_api
-
-    class _Resp:
-        def __init__(
-            self,
-            status_code: int,
-            *,
-            headers: dict[str, str] | None = None,
-            body: Any = None,
-            bad_json: bool = False,
-        ) -> None:
-            self.status_code = status_code
-            self.headers = headers or {}
-            self._body = body
-            self._bad_json = bad_json
-
-        def json(self) -> Any:
-            if self._bad_json:
-                raise ValueError("not json")
-            return self._body
-
-    req = _make_request("/api/v1/spotify/playlists")
-    db = MagicMock()
-    db.commit = AsyncMock()
-
-    # 1. Transport error -> 503
-    fake_http = MagicMock()
-    fake_http.get = AsyncMock(side_effect=httpx.ConnectError("down"))
-    monkeypatch.setattr(spotify_api, "_spotify_http_client", fake_http)
-    monkeypatch.setattr(
-        spotify_api, "_ensure_access_token", AsyncMock(return_value="tok")
-    )
-    user = SimpleNamespace(
-        id=uuid.uuid4(),
-        spotify=SimpleNamespace(
-            access_token="tok",
-            refresh_token="ref",
-            token_expires_at=None,
-            is_connected=True,
-            is_playing=False,
-        ),
-        preferred_locale="en",
-    )
-    with pytest.raises(HTTPException) as exc_503:
-        await spotify_api.list_playlists.__dishka_orig_func__(
-            request=req, db=db, user=cast(Any, user)
-        )
-    assert exc_503.value.status_code == 503
-
-    # 2. 401 -> refresh -> 200 valid JSON
-    fake_http.get = AsyncMock(side_effect=[_Resp(401), _Resp(200, body={"items": []})])
-    monkeypatch.setattr(
-        spotify_api,
-        "_ensure_access_token",
-        AsyncMock(side_effect=["old-tok", "new-tok"]),
-    )
-    ok = await spotify_api.list_playlists.__dishka_orig_func__(
-        request=req, db=db, user=cast(Any, user)
-    )
-    assert ok == {"items": []}
-
-    # 3. 401 -> refresh returns None -> 401
-    fake_http.get = AsyncMock(return_value=_Resp(401))
-    monkeypatch.setattr(
-        spotify_api, "_ensure_access_token", AsyncMock(side_effect=["old", None])
-    )
-    with pytest.raises(HTTPException) as exc_401a:
-        await spotify_api.list_playlists.__dishka_orig_func__(
-            request=req, db=db, user=cast(Any, user)
-        )
-    assert exc_401a.value.status_code == 401
-
-    # 4. 401 -> refresh -> second 401 -> disconnect + commit + 401
-    fake_http.get = AsyncMock(side_effect=[_Resp(401), _Resp(401)])
-    monkeypatch.setattr(
-        spotify_api, "_ensure_access_token", AsyncMock(side_effect=["old", "new"])
-    )
-    monkeypatch.setattr(spotify_api, "_disconnect_user", MagicMock())
-    with pytest.raises(HTTPException) as exc_401b:
-        await spotify_api.list_playlists.__dishka_orig_func__(
-            request=req, db=db, user=cast(Any, user)
-        )
-    assert exc_401b.value.status_code == 401
-    db.commit.assert_awaited()
-
-    # 5. 429 with valid and invalid Retry-After
-    monkeypatch.setattr(
-        spotify_api, "_ensure_access_token", AsyncMock(return_value="tok")
-    )
-    fake_http.get = AsyncMock(return_value=_Resp(429, headers={"Retry-After": "9"}))
-    with pytest.raises(HTTPException) as exc_429a:
-        await spotify_api.list_playlists.__dishka_orig_func__(
-            request=req, db=db, user=cast(Any, user)
-        )
-    assert exc_429a.value.status_code == 429
-    assert exc_429a.value.headers == {"Retry-After": "9"}
-
-    fake_http.get = AsyncMock(return_value=_Resp(429, headers={"Retry-After": "bad"}))
-    with pytest.raises(HTTPException) as exc_429b:
-        await spotify_api.list_playlists.__dishka_orig_func__(
-            request=req, db=db, user=cast(Any, user)
-        )
-    assert exc_429b.value.headers == {"Retry-After": "5"}
-
-    # 6. 200 invalid JSON -> 502
-    fake_http.get = AsyncMock(return_value=_Resp(200, bad_json=True))
-    with pytest.raises(HTTPException) as exc_502:
-        await spotify_api.list_playlists.__dishka_orig_func__(
-            request=req, db=db, user=cast(Any, user)
-        )
-    assert exc_502.value.status_code == 502
 
 
 # ---------------------------------------------------------------------------
@@ -1587,7 +1362,6 @@ async def test_api_diff_coverage_edge_paths(
 ) -> None:
     import asyncio
 
-    from app.api import spotify as spotify_api
     from app.api import users as users_api
     from app.api.ws import auth as ws_auth
     from app.api.ws.connection_manager import ConnectionManager
@@ -1616,54 +1390,7 @@ async def test_api_diff_coverage_edge_paths(
     with pytest.raises(ValidationError):
         StoryUpdate(title=None, short_text=None, cover_url=None, cta_url=None)
 
-    # 2. Spotify now_playing invalid JSON & non-dict JSON fallback
-    class _BadJsonResp:
-        status_code = 200
-        headers: ClassVar[dict[str, str]] = {}
-
-        def json(self) -> Any:
-            raise ValueError("bad json")
-
-    class _ListJsonResp:
-        status_code = 200
-        headers: ClassVar[dict[str, str]] = {}
-
-        def json(self) -> Any:
-            return ["not-a-dict"]
-
-    sp = SimpleNamespace(
-        is_connected=True,
-        access_token="tok",
-        refresh_token="ref",
-        token_expires_at=dt.datetime.now(dt.UTC) + dt.timedelta(hours=1),
-        is_playing=False,
-        last_checked_at=None,
-        last_track_id=None,
-        last_track_name=None,
-        last_artist_name=None,
-        last_album_name=None,
-        last_album_image_url=None,
-        last_track_url=None,
-    )
-    sp_user = SimpleNamespace(id=uuid.uuid4(), spotify=sp, preferred_locale="en")
-    fake_http = MagicMock()
-    fake_http.get = AsyncMock(side_effect=[_BadJsonResp(), _ListJsonResp()])
-    monkeypatch.setattr(spotify_api, "_spotify_http_client", fake_http)
-    monkeypatch.setattr(
-        spotify_api, "_ensure_access_token", AsyncMock(return_value="tok")
-    )
-    db_sp = MagicMock()
-    db_sp.commit = AsyncMock()
-    req_sp = _make_request("/api/v1/spotify/now-playing")
-    r1 = await spotify_api.now_playing.__dishka_orig_func__(
-        request=req_sp, db=db_sp, user=cast(Any, sp_user)
-    )
-    r2 = await spotify_api.now_playing.__dishka_orig_func__(
-        request=req_sp, db=db_sp, user=cast(Any, sp_user)
-    )
-    assert r1 is not None and r2 is not None
-
-    # 3. users.create_user generic ValueError -> localized 400
+    # 2. users.create_user generic ValueError -> localized 400
     monkeypatch.setattr(
         users_api, "create_admin_user", AsyncMock(side_effect=ValueError("invalid"))
     )
@@ -1676,7 +1403,7 @@ async def test_api_diff_coverage_edge_paths(
         )
     assert exc_u.value.status_code == 400
 
-    # 4. ws/auth tenant mismatch returns (None, None) on both token & ticket paths
+    # 3. ws/auth tenant mismatch returns (None, None) on both token & ticket paths
     configured_tenant = uuid.uuid4()
     other_tenant = uuid.uuid4()
     monkeypatch.setattr(ws_auth.settings, "mvp_tenant_id", configured_tenant)
@@ -1717,7 +1444,7 @@ async def test_api_diff_coverage_edge_paths(
         None,
     )
 
-    # 5. PresencePubSub.shutdown fallback .close() + RedisError swallow
+    # 4. PresencePubSub.shutdown fallback .close() + RedisError swallow
     close_client = SimpleNamespace(close=AsyncMock())
     ps_close = PresencePubSub()
     ps_close._redis = cast(Any, close_client)
@@ -1732,7 +1459,7 @@ async def test_api_diff_coverage_edge_paths(
     await ps_err.shutdown()
     assert ps_err._redis is None
 
-    # 6. cli/infra S3 TimeoutError branch
+    # 5. cli/infra S3 TimeoutError branch
     fake_s3 = S3Storage.__new__(S3Storage)
     fake_s3.exists = AsyncMock(side_effect=TimeoutError("s3 timeout"))
     from app.services import storage as storage_mod
@@ -1757,7 +1484,7 @@ async def test_api_diff_coverage_edge_paths(
     monkeypatch.setattr(cli_infra, "engine", SimpleNamespace(connect=lambda: _EngCM()))
     await cli_infra.check_infra()
 
-    # 7. routers/notifications 429 Retry-After on subscribe/unsubscribe/send_test/release + broadcast counters
+    # 6. routers/notifications 429 Retry-After on subscribe/unsubscribe/send_test/release + broadcast counters
     monkeypatch.setattr(
         push_router,
         "enforce_rate_limit",
@@ -1837,7 +1564,7 @@ async def test_api_diff_coverage_edge_paths(
         1,
     )
 
-    # 8. ConnectionManager._get_lock() outside a running loop (sync helper below)
+    # 7. ConnectionManager._get_lock() outside a running loop (sync helper below)
     assert isinstance(ConnectionManager()._get_lock(), asyncio.Lock)
 
 

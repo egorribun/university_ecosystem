@@ -12,9 +12,9 @@
   },
   "source": {
     "package": "@fontsource/onest",
-    "version": "5.3.1",
-    "registryTarball": "https://registry.npmjs.org/@fontsource/onest/-/onest-5.3.1.tgz",
-    "packageIntegrity": "sha512-2uA9HUzQHBB8H7T2R6inmrnqPofB6+svATHM/huIG640duJr4rm+uanmAIheTTlbZvRC0ujMtf2T4U4RX51oEQ==",
+    "version": "5.3.2",
+    "registryTarball": "https://registry.npmjs.org/@fontsource/onest/-/onest-5.3.2.tgz",
+    "packageIntegrity": "sha512-71KtKtNMC+9uKX7A6y4pOnfO9SKfiIb7zpOpTFme1ZnTo3V2kxgMrsw990kAogutUBUqW0kntA59ruDl/0z2pw==",
     "license": "SIL Open Font License 1.1",
     "licenseFile": "OFL.txt",
     "licenseFileSha256": "a2a09da98a3d0d1ec79fc2d6deeac748b20a8153e26699552e7b59b5a40b63a3",

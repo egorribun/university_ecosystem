@@ -25,12 +25,20 @@ const noteId = lessonNoteId
 const selectOwner = getConfirmedUserId
 
 // Serialize each namespace so a late write can be rolled back without deleting
-// a newer note. Different accounts never share a persistence key.
-const writes = new Map<string, Promise<void>>()
+// a newer note. Different accounts never share a persistence key. A key's set
+// holds its writes in queue order until each settles; a load walks the live set,
+// so it also waits for a write queued after it started.
+const writes = new Map<string, Set<Promise<void>>>()
+function writesFor(key: string) {
+  const queued = writes.get(key) ?? new Set<Promise<void>>()
+  writes.set(key, queued)
+  return queued
+}
 function persistNote(key: string, lesson: string, note: LessonNote | null, owns: () => boolean) {
   const session = captureSessionEpoch()
   const isCurrent = () => session() && owns()
-  const pending = (writes.get(key) ?? Promise.resolve()).then(async () => {
+  const queued = writesFor(key)
+  const pending = ([...queued].pop() ?? Promise.resolve()).then(async () => {
     if (!isCurrent()) return
     try {
       const db = await getDatabaseLazily()
@@ -62,10 +70,8 @@ function persistNote(key: string, lesson: string, note: LessonNote | null, owns:
       logError("[schedule:notes]", err)
     }
   })
-  writes.set(key, pending)
-  void pending.finally(() => {
-    if (writes.get(key) === pending) writes.delete(key)
-  })
+  queued.add(pending)
+  void pending.finally(() => queued.delete(pending))
 }
 
 function persistPendingNote(pending: PendingNoteWrite) {
@@ -102,35 +108,31 @@ export function useLessonNotes(lessonId: string | null | undefined) {
       setState(pending.snapshot)
       lastSavedRef.current = null
       setLoadingKey(null)
-      return () => {
-        active = false
-      }
+      return
     }
     setState({ key, note: null })
     lastSavedRef.current = null
     setLoadingKey(key)
-    if (!key)
-      return () => {
-        active = false
-      }
+    if (!key) return
     async function load() {
       const sessionIsCurrent = captureSessionEpoch()
       const owns = () => ownsAccount() && sessionIsCurrent()
+      // True when this pass must stop: its effect is gone or its account changed,
+      // or the session was renewed and a new pass has taken over.
       const restartIfStale = () => {
-        if (owns()) return false
-        if (ownsAccount()) {
-          if (editSessionRef.current && !editSessionRef.current()) {
-            if (pendingWriteRef.current?.key === key) pendingWriteRef.current = null
-            editRevisionAtStart = editRevisionRef.current
-            setState({ key, note: null })
-          }
-          void load()
+        if (!ownsAccount()) return true
+        if (sessionIsCurrent()) return false
+        // A draft typed under the session that has ended is dropped.
+        if (editSessionRef.current && !editSessionRef.current()) {
+          if (pendingWriteRef.current?.key === key) pendingWriteRef.current = null
+          editRevisionAtStart = editRevisionRef.current
+          setState({ key, note: null })
         }
+        void load()
         return true
       }
-      while (owns()) {
-        const pendingWrite = writes.get(key!)
-        if (!pendingWrite) break
+      for (const pendingWrite of writesFor(key!)) {
+        if (!owns()) break
         await pendingWrite
       }
       if (restartIfStale()) return
@@ -144,7 +146,8 @@ export function useLessonNotes(lessonId: string | null | undefined) {
         /* fall back to IndexedDB */
       }
       if (restartIfStale()) return
-      if (!loaded) loaded = (await get<LessonNote>(lessonNoteKey(key!)).catch(() => null)) ?? null
+      if (!loaded)
+        loaded = (await get<LessonNote>(lessonNoteKey(key!)).catch(() => undefined)) ?? null
       if (restartIfStale()) return
       if (editRevisionRef.current !== editRevisionAtStart) {
         setLoadingKey(null)
@@ -181,9 +184,9 @@ export function useLessonNotes(lessonId: string | null | undefined) {
 
   useEffect(() => {
     const pending = pendingWriteRef.current
+    // Without an account or a lesson the key is null, while a pending write's
+    // snapshot always carries one, so the key and snapshot checks stop that pass.
     if (
-      !key ||
-      !lessonId ||
       loadingKey === key ||
       debounced.key !== key ||
       // A slow load can make the empty loading state the debounced value.
@@ -196,7 +199,7 @@ export function useLessonNotes(lessonId: string | null | undefined) {
     lastSavedRef.current = debounced
     pendingWriteRef.current = null
     persistPendingNote(pending)
-  }, [debounced, state, key, lessonId, owner, loadingKey])
+  }, [debounced, state, key, loadingKey])
 
   const setNote = useCallback(
     (text: string) => {
@@ -247,10 +250,7 @@ export function useLessonNotes(lessonId: string | null | undefined) {
 export function useLessonNotesMap(lessonIds: string[]) {
   const owner = useAuthStore(selectOwner)
   const depKey = JSON.stringify(lessonIds)
-  const [state, setState] = useState<{ scope: string; map: Map<string, boolean> }>({
-    scope: "",
-    map: new Map(),
-  })
+  const [state, setState] = useState<{ scope: string; map: Map<string, boolean> } | null>(null)
   const scope = JSON.stringify([owner, depKey])
   useEffect(() => {
     if (!owner || lessonIds.length === 0) return
@@ -281,7 +281,7 @@ export function useLessonNotesMap(lessonIds: string[]) {
         lessonIds.map(async (id) => {
           if (!map.has(id)) {
             const stored = await get<LessonNote>(lessonNoteKey(noteId(owner!, id))).catch(
-              () => null
+              () => undefined
             )
             map.set(id, !!stored?.text.trim())
           }
@@ -295,5 +295,5 @@ export function useLessonNotesMap(lessonIds: string[]) {
       active = false
     }
   }, [depKey, owner, scope]) // eslint-disable-line react-hooks/exhaustive-deps -- stable serialized lesson IDs
-  return state.scope === scope ? state.map : new Map<string, boolean>()
+  return state?.scope === scope ? state.map : new Map<string, boolean>()
 }

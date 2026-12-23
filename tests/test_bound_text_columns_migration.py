@@ -27,6 +27,9 @@ VOCABULARY_COLUMNS = frozenset(
     }
 )
 
+# Tables a later revision drops (202612220002), so no model maps them any more.
+DROPPED_TABLES = frozenset({"spotify_integrations"})
+
 
 def _migration() -> ModuleType:
     spec = importlib.util.spec_from_file_location(
@@ -164,6 +167,8 @@ def test_every_constraint_matches_the_model_declaration() -> None:
     model_checks = _model_checks()
 
     for table, name, condition in migration._constraints():
+        if table in DROPPED_TABLES:
+            continue
         assert model_checks[(table, name)] == condition
         assert len(name) <= 63
 
@@ -183,7 +188,10 @@ def test_every_model_check_is_created_by_a_revision() -> None:
     assert missing == []
 
 
-@pytest.mark.parametrize(("table", "column", "limit"), _migration()._LENGTH_LIMITS)
+@pytest.mark.parametrize(
+    ("table", "column", "limit"),
+    [bound for bound in _migration()._LENGTH_LIMITS if bound[0] not in DROPPED_TABLES],
+)
 def test_bounded_column_is_an_unbounded_string_with_a_matching_check(
     table: str, column: str, limit: int
 ) -> None:

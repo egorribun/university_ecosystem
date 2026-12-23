@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest"
-import { messagesSchema } from "@/db/schemas/messages"
-import { notesSchema } from "@/db/schemas/notes"
-import { scheduleSchema } from "@/db/schemas/schedule"
+import { createMessagesSchema } from "@/db/schemas/messages"
+import { createNotesSchema } from "@/db/schemas/notes"
+import { createScheduleSchema } from "@/db/schemas/schedule"
 
 describe("RxDB persisted schema contracts", () => {
   it("keeps the message document keys, bounds, required fields, and indexes stable", () => {
-    expect(messagesSchema).toEqual({
+    expect(createMessagesSchema()).toEqual({
       version: 0,
       primaryKey: "id",
       type: "object",
@@ -29,7 +29,7 @@ describe("RxDB persisted schema contracts", () => {
   })
 
   it("keeps the note document sync and timestamp constraints stable", () => {
-    expect(notesSchema).toEqual({
+    expect(createNotesSchema()).toEqual({
       version: 0,
       primaryKey: "id",
       type: "object",
@@ -46,7 +46,7 @@ describe("RxDB persisted schema contracts", () => {
   })
 
   it("keeps the offline schedule identity, fields, and compound index stable", () => {
-    expect(scheduleSchema).toEqual({
+    expect(createScheduleSchema()).toEqual({
       version: 0,
       primaryKey: "id",
       type: "object",

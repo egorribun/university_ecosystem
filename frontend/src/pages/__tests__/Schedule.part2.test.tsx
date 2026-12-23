@@ -29,6 +29,7 @@ interface ScheduleFixtureState {
   isLoading: boolean
   isIdentityUnconfirmed: boolean
   isPrivateIdentityUnavailable: boolean
+  isOwnScheduleSettled: boolean
   error: Error | null
   selectedGroup: string | null
   currentParity: "odd" | "even" | null
@@ -87,6 +88,7 @@ function createInitialFixtureState(): ScheduleFixtureState {
     isLoading: false,
     isIdentityUnconfirmed: false,
     isPrivateIdentityUnavailable: false,
+    isOwnScheduleSettled: false,
     error: null,
     selectedGroup: "group-1",
     currentParity: "odd",
@@ -199,6 +201,7 @@ vi.mock("@/hooks/useScheduleData", () => ({
       isLoading: state.isLoading,
       isIdentityUnconfirmed: state.isIdentityUnconfirmed,
       isPrivateIdentityUnavailable: state.isPrivateIdentityUnavailable,
+      isOwnScheduleSettled: state.isOwnScheduleSettled,
       error: state.error,
       refresh: harness.refresh,
       applyScheduleUpdate: harness.applyScheduleUpdate,
@@ -314,6 +317,7 @@ vi.mock("@/components/schedule/ScheduleMobileView", () => ({
   ),
 }))
 
+import { useScheduleURLSync } from "@/hooks/useScheduleURLSync"
 import Schedule from "../Schedule"
 
 function MountedSchedule({ timeZone = "Europe/Istanbul" }: { timeZone?: string }) {
@@ -554,6 +558,21 @@ describe("Schedule page part 2", () => {
       ).toBe(true)
     })
     expect(harness.refresh).toHaveBeenCalledTimes(1)
+  })
+
+  it("says that a linked lesson is gone, and only once the own schedule is settled", async () => {
+    render(<MountedSchedule />)
+    const reportMissing = () => vi.mocked(useScheduleURLSync).mock.lastCall?.[2]
+    expect(reportMissing()).toBeUndefined()
+
+    act(() => {
+      harness.update({ isOwnScheduleSettled: true })
+    })
+    act(() => {
+      reportMissing()?.()
+    })
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(enSchedule.snackbar.lessonMissing)
   })
 
   it("rolls back deletion and shows the localized error toast when offline", async () => {

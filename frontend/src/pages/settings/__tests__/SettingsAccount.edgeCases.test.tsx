@@ -9,20 +9,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import enCommon from "@/i18n/locales/en/common.json"
 import enProfile from "@/i18n/locales/en/profile.json"
 import type { AchievementItem } from "@/components/profile/profileUtils"
-import type { NowPlaying } from "@/types/spotify"
 import type { User } from "@/types/User"
 
 const state = vi.hoisted(() => ({
   user: null as User | null,
-  nowPlaying: null as NowPlaying | null,
 }))
 
 vi.mock("@/contexts/AuthContext", () => ({
   useAuth: () => ({ user: state.user, loading: false, setUser: vi.fn() }),
-}))
-
-vi.mock("@/hooks/useNowPlaying", () => ({
-  useNowPlaying: () => ({ data: state.nowPlaying }),
 }))
 
 vi.mock("../sections", () => ({
@@ -56,10 +50,6 @@ vi.mock("@/components/profile/AchievementsSection", () => ({
   ),
 }))
 
-vi.mock("@/components/profile/NowPlayingCard", () => ({
-  NowPlayingCard: ({ data }: { data: NowPlaying }) => <div>{data.track_name}</div>,
-}))
-
 import { SettingsAccount } from "../SettingsAccount"
 
 const sampleUser: User = {
@@ -67,23 +57,14 @@ const sampleUser: User = {
   email: "ada@example.test",
   is_active: true,
   full_name: "Ada Lovelace",
-  spotify_connected: true,
   profile_detail: {
     achievements: "Award | Royal Society | 2026-04 | https://example.test/award",
   },
 }
 
-const sampleNowPlaying: NowPlaying = {
-  is_playing: true,
-  track_id: "track-1",
-  track_name: "Analytical Engine",
-  artists: ["Ada"],
-}
-
 describe("SettingsAccount edge cases", () => {
   beforeEach(() => {
     state.user = sampleUser
-    state.nowPlaying = sampleNowPlaying
   })
 
   afterEach(() => {
@@ -111,11 +92,7 @@ describe("SettingsAccount edge cases", () => {
       </I18nextProvider>
     )
 
-    const nowPlayingRegion = await screen.findByRole("region", {
-      name: enProfile.sections.nowPlaying,
-    })
-    expect(within(nowPlayingRegion).getByText("Analytical Engine")).toBeInTheDocument()
-    expect(screen.getByRole("region", { name: "Achievements list" })).toBeInTheDocument()
+    expect(await screen.findByRole("region", { name: "Achievements list" })).toBeInTheDocument()
     expect(failedNamespaces).toEqual([])
 
     await userAction.click(screen.getByRole("button", { name: "Award" }))

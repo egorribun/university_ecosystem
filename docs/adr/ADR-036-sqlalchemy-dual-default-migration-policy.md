@@ -542,11 +542,12 @@ Revision `202612130001` and the models now agree:
   - `attachments.filename` is 255 characters, the file-name limit of NTFS, ext4
     and APFS, so no browser file input can send a longer name. The chat send
     route answers 422 for a longer one before any storage or scan work.
-  - The nine `spotify_integrations` columns hold text the Spotify Web API returns
-    and cannot be rejected as client input, so `app/api/spotify.py` fits each
-    value to its bound: display text is cut, identifiers and URLs are kept whole
-    or dropped, an artist list keeps whole names, and a token response with an
-    oversized scope is refused. Bounds: user ID 128, track ID 64 (22-character
+  - The nine `spotify_integrations` columns held text the Spotify Web API
+    returned, which could not be rejected as client input, so the integration
+    (removed by [ADR-062](ADR-062-remove-spotify-integration.md)) fitted each
+    value to its bound: display text was cut, identifiers and URLs were kept
+    whole or dropped, an artist list kept whole names, and a token response with
+    an oversized scope was refused. Bounds: user ID 128, track ID 64 (22-character
     base-62 in practice), scope 1024 (all 24 documented scopes are 490
     characters), display name 256, track, artist list and album names 512, URLs
     2048.

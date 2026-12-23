@@ -1,0 +1,39 @@
+# Optional off-host copy of the Compose backups to an external S3-compatible store
+# (owner decision 2026-12-22). Off unless this file is part of the command:
+#
+#   docker compose --profile prod -f docker-compose.yml -f docker-compose.go.yml \
+#     -f docker-compose.prod.yml -f docker-compose.prod-tls.yml \
+#     -f docker-compose.backup-offhost.yml up -d
+#
+# Required, and rendering fails without them:
+#   BACKUP_OFFHOST_ENDPOINT_URL   https URL of the store, without credentials
+#   BACKUP_OFFHOST_BUCKET         an existing bucket, apart from the uploads
+#   BACKUP_OFFHOST_ACCESS_KEY_ID_SOURCE_FILE
+#   BACKUP_OFFHOST_SECRET_ACCESS_KEY_SOURCE_FILE   readable by UID 10001
+# Optional: BACKUP_OFFHOST_PREFIX (university-backup), BACKUP_OFFHOST_REGION
+# (us-east-1), BACKUP_OFFHOST_KEEP (the newest dumps per database and files
+# manifests kept in the store, default DB_BACKUP_KEEP; 0 deletes nothing) and, for
+# a store with a private certificate authority, BACKUP_OFFHOST_CA_FILE: the path
+# inside the container of a mounted PEM file.
+# Retention and the restore from this copy: docs/runbooks/database-backup-restore.md.
+
+secrets:
+  backup_offhost_access_key_id:
+    file: ${BACKUP_OFFHOST_ACCESS_KEY_ID_SOURCE_FILE:?Set BACKUP_OFFHOST_ACCESS_KEY_ID_SOURCE_FILE for the off-host copy}
+  backup_offhost_secret_access_key:
+    file: ${BACKUP_OFFHOST_SECRET_ACCESS_KEY_SOURCE_FILE:?Set BACKUP_OFFHOST_SECRET_ACCESS_KEY_SOURCE_FILE for the off-host copy}
+
+services:
+  backup-agent:
+    environment:
+      BACKUP_OFFHOST_ENDPOINT_URL: ${BACKUP_OFFHOST_ENDPOINT_URL:?Set BACKUP_OFFHOST_ENDPOINT_URL to the https URL of the off-host store}
+      BACKUP_OFFHOST_BUCKET: ${BACKUP_OFFHOST_BUCKET:?Set BACKUP_OFFHOST_BUCKET to the off-host bucket}
+      BACKUP_OFFHOST_PREFIX: ${BACKUP_OFFHOST_PREFIX:-university-backup}
+      BACKUP_OFFHOST_REGION: ${BACKUP_OFFHOST_REGION:-us-east-1}
+      BACKUP_OFFHOST_KEEP: ${BACKUP_OFFHOST_KEEP:-${DB_BACKUP_KEEP:-14}}
+      BACKUP_OFFHOST_CA_FILE: ${BACKUP_OFFHOST_CA_FILE:-}
+      BACKUP_OFFHOST_ACCESS_KEY_ID_FILE: /run/secrets/backup_offhost_access_key_id
+      BACKUP_OFFHOST_SECRET_ACCESS_KEY_FILE: /run/secrets/backup_offhost_secret_access_key
+    secrets:
+      - backup_offhost_access_key_id
+      - backup_offhost_secret_access_key

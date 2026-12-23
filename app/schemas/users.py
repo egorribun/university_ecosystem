@@ -123,8 +123,6 @@ class UserBase(UserProfileFullFlattened):
     group_id: uuid.UUID | None = None
     avatar_url: str | None = None
     cover_url: str | None = None
-    spotify_connected: bool = False
-    spotify_display_name: str | None = None
 
     # Overrides for Identity schemas where these have strict types/defaults
     dnd_enabled: bool = Field(default=False, title="Dnd Enabled")
@@ -157,7 +155,6 @@ class UserOut(OrmModel, UserBase):
     pending_email: EmailStr | None = None
     email_verified_at: datetime | None = None
     email_mfa_enabled_at: datetime | None = None
-    spotify_is_connected: bool | None = None
     mfa_required: bool = False
     mfa_default_method: Literal["totp", "email_otp"] | None = None
     mfa_last_verified_at: datetime | None = None

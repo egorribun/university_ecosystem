@@ -27,10 +27,10 @@
 --                  Notifications worker. Its schedule-reminder scan reads every
 --                  tenant, so it cannot be confined to one tenant's session.
 --
--- Maintenance is not provisioned here. A pg_dump login needs the BYPASSRLS
--- attribute, not membership: pg_dump runs with row_security off, and PostgreSQL
--- rejects a policy-subject role that dumps an RLS table even when membership
--- would make the policy true. The operator provisions that login.
+-- The pg_dump login, ue_backup, is provisioned by bootstrap-backup-role.sql.
+-- It needs the BYPASSRLS attribute, not membership: pg_dump runs with
+-- row_security off, and PostgreSQL rejects a policy-subject role that dumps an
+-- RLS table even when membership would make the policy true.
 --
 -- Required psql variables: db, migrator_password, app_password, worker_password.
 \set ON_ERROR_STOP on

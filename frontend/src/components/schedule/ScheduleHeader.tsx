@@ -96,7 +96,7 @@ export function ScheduleHeader({
   scheduleUnavailable = false,
   onOpenSettings,
 }: ScheduleHeaderProps) {
-  const { t } = useTranslation(["schedule", "common"])
+  const { t } = useTranslation(["schedule"])
   const timeZone = useCampusTimezone()
   const isMobile = useMediaQuery(`(max-width: ${breakpoints.desktop})`)
   const activeGroupName = useMemo(
@@ -116,10 +116,10 @@ export function ScheduleHeader({
   const minutesNow = clock
     ? clock.hour * 60 + clock.minute
     : nowTick.getHours() * 60 + nowTick.getMinutes()
-  const showCountdown = useMemo(() => {
-    if (nextStartMinutes == null) return false
+  const countdownTarget = useMemo(() => {
+    if (nextStartMinutes == null) return null
     const diff = nextStartMinutes - minutesNow
-    return diff > 0 && diff <= 30
+    return diff > 0 && diff <= 30 ? nextStartMinutes : null
   }, [nextStartMinutes, minutesNow])
 
   return (
@@ -236,9 +236,7 @@ export function ScheduleHeader({
                     {timeLeftShort}
                   </span>
                 )}
-                {showCountdown && nextStartMinutes != null && (
-                  <FlipCountdown targetMinutes={nextStartMinutes} />
-                )}
+                {countdownTarget !== null && <FlipCountdown targetMinutes={countdownTarget} />}
               </div>
             </Card>
           ) : scheduleUnavailable ? null : (

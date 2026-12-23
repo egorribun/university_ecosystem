@@ -27,11 +27,9 @@ _MAX_SECRET_FILE_SIZE_BYTES = 1 << 20
 _SECRET_FILE_READ_CHUNK_BYTES = 64 * 1024
 
 # These integration secrets are optional; an explicit empty source file disables
-# the integration. Spotify's token-encryption secret is intentionally absent.
+# the integration.
 _OPTIONAL_EMPTY_SECRET_FILE_ENV_VARS: frozenset[str] = frozenset(
     {
-        "SPOTIFY_CLIENT_SECRET_FILE",
-        "SPOTIFY_OAUTH_STATE_SECRET_FILE",
         "VAPID_PRIVATE_KEY_FILE",
     }
 )
@@ -118,10 +116,8 @@ def _load_file_secret(env_file_var: str, value: str | None) -> str | None:
 
     A configured path is an explicit operator choice. Blank, unreadable, invalid
     UTF-8, and empty files fail closed instead of falling back to a default or a
-    plain environment value. Only VAPID_PRIVATE_KEY_FILE,
-    SPOTIFY_CLIENT_SECRET_FILE, and SPOTIFY_OAUTH_STATE_SECRET_FILE accept an
-    empty regular file as an explicit disabled-integration input. The Spotify
-    token-encryption key remains mandatory in production.
+    plain environment value. Only VAPID_PRIVATE_KEY_FILE accepts an empty
+    regular file as an explicit disabled-integration input.
     """
     file_path = os.environ.get(env_file_var)
     if file_path is None:

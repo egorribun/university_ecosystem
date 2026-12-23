@@ -26,7 +26,7 @@ from tests.test_helm_staging_contract import _render_staging
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 BASELINE_REVISION = "202611020000"
-CURRENT_HEAD = "202612140001"
+CURRENT_HEAD = "202612220002"
 
 _RUN = os.getenv("RUN_INTEGRATION_TESTS") == "1"
 
@@ -55,6 +55,29 @@ def migration_postgres() -> Iterator[_OwnedMigrationPostgres]:
     """Provides one disposable owned PostgreSQL lease for this module's proofs."""
     with owned.owned_postgres_server() as server:
         yield _OwnedMigrationPostgres(server)
+
+
+def _spotify_table_shape(engine: sa.Engine) -> list[str]:
+    """Columns, constraints and indexes of the table revision 202612220002 drops."""
+    query = sa.text(
+        """
+        SELECT concat_ws(' ', a.attname, format_type(a.atttypid, a.atttypmod),
+                         a.attnotnull, pg_get_expr(d.adbin, d.adrelid))
+          FROM pg_attribute a
+          LEFT JOIN pg_attrdef d ON d.adrelid = a.attrelid AND d.adnum = a.attnum
+         WHERE a.attrelid = to_regclass('public.spotify_integrations')
+           AND a.attnum > 0 AND NOT a.attisdropped
+        UNION ALL
+        SELECT concat_ws(' ', conname, pg_get_constraintdef(oid), convalidated)
+          FROM pg_constraint
+         WHERE conrelid = to_regclass('public.spotify_integrations')
+        UNION ALL
+        SELECT indexdef FROM pg_indexes
+         WHERE schemaname = 'public' AND tablename = 'spotify_integrations'
+        """
+    )
+    with engine.connect() as connection:
+        return sorted(connection.execute(query).scalars())
 
 
 def test_baseline_upgrades_an_empty_database_and_refuses_its_downgrade(
@@ -133,6 +156,50 @@ def test_baseline_upgrades_an_empty_database_and_refuses_its_downgrade(
                     "p256dh": "fixture-key",
                     "auth": "fixture-auth",
                 },
+            )
+
+        # The last revision that still has the Spotify table, with one account in it.
+        command.upgrade(config, "202612140001")
+        spotify_shape = _spotify_table_shape(inspection_engine)
+        assert any("ck_spotify_integrations_" in item for item in spotify_shape)
+        stored_row = sa.text(
+            "INSERT INTO spotify_integrations (user_id, refresh_token) "
+            "VALUES (:user_id, 'ciphertext')"
+        ).bindparams(sa.bindparam("user_id", type_=sa.Uuid()))
+        with inspection_engine.begin() as connection:
+            connection.execute(stored_row, {"user_id": user_id})
+
+        rows = sa.text("SELECT count(*) FROM spotify_integrations")
+        command.upgrade(config, "202612220001")
+        # The rows are erased while the table stays.
+        assert _spotify_table_shape(inspection_engine) == spotify_shape
+        with inspection_engine.connect() as connection:
+            assert connection.execute(rows).scalar_one() == 0
+        # An instance of an earlier release can write again before the drop, which
+        # then takes that row with the table and leaves the account.
+        with inspection_engine.begin() as connection:
+            connection.execute(stored_row, {"user_id": user_id})
+        command.upgrade(config, "head")
+        assert _spotify_table_shape(inspection_engine) == []
+        with inspection_engine.connect() as connection:
+            assert (
+                connection.execute(
+                    sa.text(
+                        "SELECT count(*) FROM users WHERE id = :user_id"
+                    ).bindparams(sa.bindparam("user_id", type_=sa.Uuid())),
+                    {"user_id": user_id},
+                ).scalar_one()
+                == 1
+            )
+        command.downgrade(config, "202612140001")
+        # Downgrade restores the schema; the stored tokens do not come back.
+        assert _spotify_table_shape(inspection_engine) == spotify_shape
+        with inspection_engine.connect() as connection:
+            assert (
+                connection.execute(
+                    sa.text("SELECT count(*) FROM spotify_integrations")
+                ).scalar_one()
+                == 0
             )
 
         command.upgrade(config, "head")
@@ -396,8 +463,6 @@ def _write_rendered_secret_files(
             encryption_key = Fernet.generate_key().decode("ascii")
             contents = f"{active_key_id}:{encryption_key}"
             secret_values.append(encryption_key)
-        elif variable == "SPOTIFY_TOKEN_SECRET_FILE":
-            contents = Fernet.generate_key().decode("ascii")
         else:
             # Generated only for this isolated settings/migration process.
             contents = uuid4().hex + uuid4().hex

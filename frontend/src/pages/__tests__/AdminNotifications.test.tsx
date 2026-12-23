@@ -26,7 +26,6 @@ const adminUser: User = {
   profile_detail: undefined,
   education_path: undefined,
   preferences: undefined,
-  spotify_connected: false,
   is_active: true,
   mfa_required: false,
   mfa_default_method: null,

@@ -511,6 +511,9 @@ func initSentry(cfg *config.Config, logger *slog.Logger) {
 		// Configurable via SENTRY_TRACES_SAMPLE_RATE env var.
 		// Default 1.0 (100%) for dev; recommend 0.1 (10%) for production.
 		TracesSampleRate: cfg.SentryTracesSampleRate,
+		// The request an event describes carries the typed search text.
+		BeforeSend:            middleware.ScrubSentryEvent,
+		BeforeSendTransaction: middleware.ScrubSentryEvent,
 	})
 	if err != nil {
 		logger.ErrorContext(context.Background(), "Sentry initialization failed", "err", err)
@@ -746,13 +749,14 @@ func setupRouter(cfg *config.Config, logger *slog.Logger, grpcConn *grpc.ClientC
 	// Replace ginzap with gin.Recovery + otelgin.
 	// gin.Recovery provides panic recovery; otelgin provides trace-correlated
 	// request logging via OpenTelemetry. This eliminates the uber-go/zap dependency.
-	router.Use(gin.Recovery())
+	router.Use(gin.RecoveryWithWriter(middleware.SearchTextFreeWriter(gin.DefaultErrorWriter)))
 	router.Use(middleware.BodyReadDeadline(bodyReadPolicy, logger))
 
 	if cfg.SentryDSN != "" {
 		router.Use(sentrygin.New(sentrygin.Options{Repanic: true}))
 	}
 	router.Use(otelgin.Middleware("gateway"))
+	router.Use(middleware.SearchTextSpan())
 
 	if cfg.H3Enabled {
 		router.Use(middleware.AltSvcMiddleware(cfg.H3Port, cfg.H3AltSvcMaxAge))

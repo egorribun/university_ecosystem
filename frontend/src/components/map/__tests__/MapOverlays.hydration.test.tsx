@@ -16,9 +16,6 @@ vi.mock("@/contexts/CampusTimezoneContext", () => ({
 import { MapShortcutsOverlay } from "@/components/map/MapShortcutsOverlay"
 import { MapSidebar } from "@/components/map/MapSidebar"
 
-const BUILDING = getCampusBuildings("ru")[0]!
-const FLOOR = BUILDING.floors[0]
-
 let root: Root | undefined
 let container: HTMLElement | undefined
 
@@ -35,11 +32,13 @@ function Providers({ children }: { children: ReactNode }) {
 }
 
 function sidebar(open: boolean) {
+  // Read inside the test: a load-time call would turn the campus data mutants static.
+  const building = getCampusBuildings("ru")[0]!
   return (
     <Providers>
       <MapSidebar
-        building={open ? BUILDING : undefined}
-        floor={open ? FLOOR : undefined}
+        building={open ? building : undefined}
+        floor={open ? building.floors[0] : undefined}
         selectedFloor={1}
         selectedRoom={null}
         onFloorChange={() => {}}

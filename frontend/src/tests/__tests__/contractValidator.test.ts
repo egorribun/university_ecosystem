@@ -5,37 +5,21 @@ describe("OpenAPI contractValidator & global test baselines", () => {
   it("validates unprefixed api.* paths against /api/v1 OpenAPI templates", () => {
     expect(() =>
       validateResponseBody({
-        path: "/spotify/now-playing",
+        path: "/auth/session/signing-key",
         method: "GET",
         statusCode: 200,
-        body: {
-          is_playing: false,
-          item: null,
-          progress_ms: 0,
-        },
+        body: { signing_key: 42 },
       })
     ).toThrow(/\[Contract\] Response body violation/)
   })
 
-  it("accepts schema-compliant unprefixed responses for spotify, mfa, and register", () => {
+  it("accepts schema-compliant unprefixed responses for the signing key, mfa, and register", () => {
     expect(() =>
       validateResponseBody({
-        path: "/spotify/now-playing",
+        path: "/auth/session/signing-key",
         method: "GET",
         statusCode: 200,
-        body: {
-          is_playing: false,
-          track_id: null,
-          track_name: null,
-          artists: [],
-          album_name: null,
-          album_image_url: null,
-          track_url: null,
-          preview_url: null,
-          duration_ms: null,
-          progress_ms: 0,
-          fetched_at: new Date().toISOString(),
-        },
+        body: { signing_key: "key" },
       })
     ).not.toThrow()
 
@@ -81,8 +65,6 @@ describe("OpenAPI contractValidator & global test baselines", () => {
 
   it("validates default MSW handlers through setupTests without contract violations", async () => {
     const getPaths = [
-      "/spotify/now-playing",
-      "/spotify/auth-url",
       "/users/me",
       "/stories",
       "/news",
