@@ -1136,6 +1136,53 @@ describe("useNewsInteraction — a failed write takes back only its own change",
     }
   })
 
+  it("counts a restored comment when the server's lists carry no count", async () => {
+    const list = (...comments: NewsComment[]): NewsInteractions => ({
+      likes_count: 3,
+      is_liked: false,
+      comments,
+    })
+    const view = await openHook(list(makeComment(1), makeComment(2)))
+    try {
+      const fail = await startWrite("delete", () =>
+        view.result.current.deleteCommentAsync(makeComment(2).id)
+      )
+      await waitFor(() => expect(view.count()).toBe(1))
+      // The server did delete it, so a read agrees before the answer is lost.
+      await view.refetch(list(makeComment(1)))
+      await waitFor(() => expect(view.count()).toBeUndefined())
+
+      await fail()
+      await waitFor(() => expect(view.texts()).toEqual(["Comment 1", "Comment 2"]))
+      expect(view.count()).toBe(2)
+    } finally {
+      view.close()
+    }
+  })
+
+  it("fails a write that cannot be prepared without sending or reading anything", async () => {
+    const view = await openHook(serverData([makeComment(1)]))
+    try {
+      const failure = new Error("No secure random source")
+      vi.spyOn(crypto, "randomUUID").mockImplementation(() => {
+        throw failure
+      })
+      const post = vi.spyOn(api, "post")
+      const readsSoFar = view.reads.mock.calls.length
+
+      await act(async () => {
+        await expect(view.result.current.toggleLikeAsync()).rejects.toBe(failure)
+        await new Promise((resolve) => setTimeout(resolve, 0))
+      })
+
+      expect(post).not.toHaveBeenCalled()
+      expect(view.reads.mock.calls.length).toBe(readsSoFar)
+      expect(view.result.current.interactions?.likes_count).toBe(3)
+    } finally {
+      view.close()
+    }
+  })
+
   it("finishes quietly when the cache was cleared during the write", async () => {
     const view = await openHook(serverData([makeComment(1)]))
     try {
