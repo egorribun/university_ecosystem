@@ -20,6 +20,9 @@ import type {
   AddScheduleApiV1SchedulePostData,
   AddScheduleApiV1SchedulePostErrors,
   AddScheduleApiV1SchedulePostResponses,
+  AddTeacherLinkApiV1ScheduleTeacherLinksPostData,
+  AddTeacherLinkApiV1ScheduleTeacherLinksPostErrors,
+  AddTeacherLinkApiV1ScheduleTeacherLinksPostResponses,
   AdminGetUserTopicsApiV1PushAdminTopicsUserIdGetData,
   AdminGetUserTopicsApiV1PushAdminTopicsUserIdGetErrors,
   AdminGetUserTopicsApiV1PushAdminTopicsUserIdGetResponses,
@@ -137,9 +140,6 @@ import type {
   DisableUserPushApiV1PushAdminDisableUserPostData,
   DisableUserPushApiV1PushAdminDisableUserPostErrors,
   DisableUserPushApiV1PushAdminDisableUserPostResponses,
-  DisconnectApiV1SpotifyDisconnectPostData,
-  DisconnectApiV1SpotifyDisconnectPostErrors,
-  DisconnectApiV1SpotifyDisconnectPostResponses,
   DownloadChatAttachmentApiV1ChatsChatIdAttachmentsFilenameGetData,
   DownloadChatAttachmentApiV1ChatsChatIdAttachmentsFilenameGetErrors,
   DownloadChatAttachmentApiV1ChatsChatIdAttachmentsFilenameGetResponses,
@@ -194,6 +194,9 @@ import type {
   GetMyEventTicketApiV1EventsEventIdTicketGetData,
   GetMyEventTicketApiV1EventsEventIdTicketGetErrors,
   GetMyEventTicketApiV1EventsEventIdTicketGetResponses,
+  GetMyLessonsApiV1ScheduleMineGetData,
+  GetMyLessonsApiV1ScheduleMineGetErrors,
+  GetMyLessonsApiV1ScheduleMineGetResponses,
   GetNewsApiV1NewsIdGetData,
   GetNewsApiV1NewsIdGetErrors,
   GetNewsApiV1NewsIdGetResponses,
@@ -215,12 +218,18 @@ import type {
   GetSessionSigningKeyApiV1AuthSessionSigningKeyGetData,
   GetSessionSigningKeyApiV1AuthSessionSigningKeyGetErrors,
   GetSessionSigningKeyApiV1AuthSessionSigningKeyGetResponses,
+  GetTeacherAccountsApiV1ScheduleTeacherAccountsGetData,
+  GetTeacherAccountsApiV1ScheduleTeacherAccountsGetErrors,
+  GetTeacherAccountsApiV1ScheduleTeacherAccountsGetResponses,
   GetTimeTravelStateAdminAuditTimeTravelGetData,
   GetTimeTravelStateAdminAuditTimeTravelGetErrors,
   GetTimeTravelStateAdminAuditTimeTravelGetResponses,
   GetTimeTravelStateApiV1AdminAuditTimeTravelGetData,
   GetTimeTravelStateApiV1AdminAuditTimeTravelGetErrors,
   GetTimeTravelStateApiV1AdminAuditTimeTravelGetResponses,
+  GetUnlinkedTeachersApiV1ScheduleUnlinkedTeachersGetData,
+  GetUnlinkedTeachersApiV1ScheduleUnlinkedTeachersGetErrors,
+  GetUnlinkedTeachersApiV1ScheduleUnlinkedTeachersGetResponses,
   GetUsersApiV1UsersGetData,
   GetUsersApiV1UsersGetErrors,
   GetUsersApiV1UsersGetResponses,
@@ -260,9 +269,6 @@ import type {
   ListNotificationsApiV1NotificationsGetData,
   ListNotificationsApiV1NotificationsGetErrors,
   ListNotificationsApiV1NotificationsGetResponses,
-  ListPlaylistsApiV1SpotifyPlaylistsGetData,
-  ListPlaylistsApiV1SpotifyPlaylistsGetErrors,
-  ListPlaylistsApiV1SpotifyPlaylistsGetResponses,
   ListSessionsApiV1AuthSessionsGetData,
   ListSessionsApiV1AuthSessionsGetErrors,
   ListSessionsApiV1AuthSessionsGetResponses,
@@ -308,9 +314,6 @@ import type {
   NewsListApiV1NewsGetData,
   NewsListApiV1NewsGetErrors,
   NewsListApiV1NewsGetResponses,
-  NowPlayingApiV1SpotifyNowPlayingGetData,
-  NowPlayingApiV1SpotifyNowPlayingGetErrors,
-  NowPlayingApiV1SpotifyNowPlayingGetResponses,
   ParticipationSummaryApiV1StatsParticipationGetData,
   ParticipationSummaryApiV1StatsParticipationGetErrors,
   ParticipationSummaryApiV1StatsParticipationGetResponses,
@@ -371,12 +374,6 @@ import type {
   SendTestApiV1PushTestPostData,
   SendTestApiV1PushTestPostErrors,
   SendTestApiV1PushTestPostResponses,
-  SpotifyAuthUrlApiV1SpotifyAuthUrlGetData,
-  SpotifyAuthUrlApiV1SpotifyAuthUrlGetErrors,
-  SpotifyAuthUrlApiV1SpotifyAuthUrlGetResponses,
-  SpotifyCallbackApiV1SpotifyCallbackGetData,
-  SpotifyCallbackApiV1SpotifyCallbackGetErrors,
-  SpotifyCallbackApiV1SpotifyCallbackGetResponses,
   StartEmailMfaEnablementApiV1AuthMfaEmailEnablePostData,
   StartEmailMfaEnablementApiV1AuthMfaEmailEnablePostErrors,
   StartEmailMfaEnablementApiV1AuthMfaEmailEnablePostResponses,
@@ -3185,6 +3182,108 @@ export const downloadScheduleIcsApiV1ScheduleIcsGet = <ThrowOnError extends bool
   >({ url: "/api/v1/schedule/ics", ...options })
 
 /**
+ * Get My Lessons
+ *
+ * The lessons linked to the signed-in teacher; empty for anyone else.
+ */
+export const getMyLessonsApiV1ScheduleMineGet = <ThrowOnError extends boolean = false>(
+  options?: Options<GetMyLessonsApiV1ScheduleMineGetData, ThrowOnError>
+): RequestResult<
+  GetMyLessonsApiV1ScheduleMineGetResponses,
+  GetMyLessonsApiV1ScheduleMineGetErrors,
+  ThrowOnError
+> =>
+  (options?.client ?? client).get<
+    GetMyLessonsApiV1ScheduleMineGetResponses,
+    GetMyLessonsApiV1ScheduleMineGetErrors,
+    ThrowOnError
+  >({
+    responseType: "json",
+    security: [{ scheme: "bearer", type: "http" }],
+    url: "/api/v1/schedule/mine",
+    ...options,
+  })
+
+/**
+ * Get Teacher Accounts
+ *
+ * The accounts the caller may set on a lesson.
+ *
+ * An administrator gets every active teacher, a teacher only themselves.
+ */
+export const getTeacherAccountsApiV1ScheduleTeacherAccountsGet = <
+  ThrowOnError extends boolean = false,
+>(
+  options?: Options<GetTeacherAccountsApiV1ScheduleTeacherAccountsGetData, ThrowOnError>
+): RequestResult<
+  GetTeacherAccountsApiV1ScheduleTeacherAccountsGetResponses,
+  GetTeacherAccountsApiV1ScheduleTeacherAccountsGetErrors,
+  ThrowOnError
+> =>
+  (options?.client ?? client).get<
+    GetTeacherAccountsApiV1ScheduleTeacherAccountsGetResponses,
+    GetTeacherAccountsApiV1ScheduleTeacherAccountsGetErrors,
+    ThrowOnError
+  >({
+    responseType: "json",
+    security: [{ scheme: "bearer", type: "http" }],
+    url: "/api/v1/schedule/teacher-accounts",
+    ...options,
+  })
+
+/**
+ * Add Teacher Link
+ *
+ * Link every unlinked lesson that carries a teacher name to one account.
+ */
+export const addTeacherLinkApiV1ScheduleTeacherLinksPost = <ThrowOnError extends boolean = false>(
+  options: Options<AddTeacherLinkApiV1ScheduleTeacherLinksPostData, ThrowOnError>
+): RequestResult<
+  AddTeacherLinkApiV1ScheduleTeacherLinksPostResponses,
+  AddTeacherLinkApiV1ScheduleTeacherLinksPostErrors,
+  ThrowOnError
+> =>
+  (options.client ?? client).post<
+    AddTeacherLinkApiV1ScheduleTeacherLinksPostResponses,
+    AddTeacherLinkApiV1ScheduleTeacherLinksPostErrors,
+    ThrowOnError
+  >({
+    responseType: "json",
+    security: [{ scheme: "bearer", type: "http" }],
+    url: "/api/v1/schedule/teacher-links",
+    ...options,
+    headers: {
+      "Content-Type": "application/json",
+      ...options.headers,
+    },
+  })
+
+/**
+ * Get Unlinked Teachers
+ *
+ * Teacher names of lessons that no account is linked to.
+ */
+export const getUnlinkedTeachersApiV1ScheduleUnlinkedTeachersGet = <
+  ThrowOnError extends boolean = false,
+>(
+  options?: Options<GetUnlinkedTeachersApiV1ScheduleUnlinkedTeachersGetData, ThrowOnError>
+): RequestResult<
+  GetUnlinkedTeachersApiV1ScheduleUnlinkedTeachersGetResponses,
+  GetUnlinkedTeachersApiV1ScheduleUnlinkedTeachersGetErrors,
+  ThrowOnError
+> =>
+  (options?.client ?? client).get<
+    GetUnlinkedTeachersApiV1ScheduleUnlinkedTeachersGetResponses,
+    GetUnlinkedTeachersApiV1ScheduleUnlinkedTeachersGetErrors,
+    ThrowOnError
+  >({
+    responseType: "json",
+    security: [{ scheme: "bearer", type: "http" }],
+    url: "/api/v1/schedule/unlinked-teachers",
+    ...options,
+  })
+
+/**
  * Delete Schedule
  *
  * Delete Schedule
@@ -3260,10 +3359,11 @@ export const updateScheduleApiV1ScheduleIdPatch = <ThrowOnError extends boolean 
 /**
  * Unified Search
  *
- * Unified search across news and events.
+ * Unified search across news, events and the caller's own chats.
  *
- * Combines Elasticsearch full-text search.
- * Results are grouped by type for the frontend SearchDialog.
+ * News and events come from Elasticsearch full-text search. Chats are matched
+ * by title and participant names only, among the chats the caller is a member
+ * of. Results are grouped by type for the frontend SearchDialog.
  */
 export const unifiedSearchApiV1SearchGet = <ThrowOnError extends boolean = false>(
   options: Options<UnifiedSearchApiV1SearchGetData, ThrowOnError>
@@ -3280,131 +3380,6 @@ export const unifiedSearchApiV1SearchGet = <ThrowOnError extends boolean = false
     responseType: "json",
     security: [{ scheme: "bearer", type: "http" }],
     url: "/api/v1/search",
-    ...options,
-  })
-
-/**
- * Spotify Auth Url
- *
- * Spotify Auth Url
- *
- * @deprecated
- */
-export const spotifyAuthUrlApiV1SpotifyAuthUrlGet = <ThrowOnError extends boolean = false>(
-  options?: Options<SpotifyAuthUrlApiV1SpotifyAuthUrlGetData, ThrowOnError>
-): RequestResult<
-  SpotifyAuthUrlApiV1SpotifyAuthUrlGetResponses,
-  SpotifyAuthUrlApiV1SpotifyAuthUrlGetErrors,
-  ThrowOnError
-> =>
-  (options?.client ?? client).get<
-    SpotifyAuthUrlApiV1SpotifyAuthUrlGetResponses,
-    SpotifyAuthUrlApiV1SpotifyAuthUrlGetErrors,
-    ThrowOnError
-  >({
-    responseType: "json",
-    security: [{ scheme: "bearer", type: "http" }],
-    url: "/api/v1/spotify/auth-url",
-    ...options,
-  })
-
-/**
- * Spotify Callback
- *
- * Spotify Callback
- *
- * @deprecated
- */
-export const spotifyCallbackApiV1SpotifyCallbackGet = <ThrowOnError extends boolean = false>(
-  options: Options<SpotifyCallbackApiV1SpotifyCallbackGetData, ThrowOnError>
-): RequestResult<
-  SpotifyCallbackApiV1SpotifyCallbackGetResponses,
-  SpotifyCallbackApiV1SpotifyCallbackGetErrors,
-  ThrowOnError
-> =>
-  (options.client ?? client).get<
-    SpotifyCallbackApiV1SpotifyCallbackGetResponses,
-    SpotifyCallbackApiV1SpotifyCallbackGetErrors,
-    ThrowOnError
-  >({
-    responseType: "json",
-    security: [{ scheme: "bearer", type: "http" }],
-    url: "/api/v1/spotify/callback",
-    ...options,
-  })
-
-/**
- * Disconnect
- *
- * Disconnect
- *
- * @deprecated
- */
-export const disconnectApiV1SpotifyDisconnectPost = <ThrowOnError extends boolean = false>(
-  options?: Options<DisconnectApiV1SpotifyDisconnectPostData, ThrowOnError>
-): RequestResult<
-  DisconnectApiV1SpotifyDisconnectPostResponses,
-  DisconnectApiV1SpotifyDisconnectPostErrors,
-  ThrowOnError
-> =>
-  (options?.client ?? client).post<
-    DisconnectApiV1SpotifyDisconnectPostResponses,
-    DisconnectApiV1SpotifyDisconnectPostErrors,
-    ThrowOnError
-  >({
-    responseType: "json",
-    security: [{ scheme: "bearer", type: "http" }],
-    url: "/api/v1/spotify/disconnect",
-    ...options,
-  })
-
-/**
- * Now Playing
- *
- * Now Playing
- *
- * @deprecated
- */
-export const nowPlayingApiV1SpotifyNowPlayingGet = <ThrowOnError extends boolean = false>(
-  options?: Options<NowPlayingApiV1SpotifyNowPlayingGetData, ThrowOnError>
-): RequestResult<
-  NowPlayingApiV1SpotifyNowPlayingGetResponses,
-  NowPlayingApiV1SpotifyNowPlayingGetErrors,
-  ThrowOnError
-> =>
-  (options?.client ?? client).get<
-    NowPlayingApiV1SpotifyNowPlayingGetResponses,
-    NowPlayingApiV1SpotifyNowPlayingGetErrors,
-    ThrowOnError
-  >({
-    responseType: "json",
-    security: [{ scheme: "bearer", type: "http" }],
-    url: "/api/v1/spotify/now-playing",
-    ...options,
-  })
-
-/**
- * List Playlists
- *
- * List Playlists
- *
- * @deprecated
- */
-export const listPlaylistsApiV1SpotifyPlaylistsGet = <ThrowOnError extends boolean = false>(
-  options?: Options<ListPlaylistsApiV1SpotifyPlaylistsGetData, ThrowOnError>
-): RequestResult<
-  ListPlaylistsApiV1SpotifyPlaylistsGetResponses,
-  ListPlaylistsApiV1SpotifyPlaylistsGetErrors,
-  ThrowOnError
-> =>
-  (options?.client ?? client).get<
-    ListPlaylistsApiV1SpotifyPlaylistsGetResponses,
-    ListPlaylistsApiV1SpotifyPlaylistsGetErrors,
-    ThrowOnError
-  >({
-    responseType: "json",
-    security: [{ scheme: "bearer", type: "http" }],
-    url: "/api/v1/spotify/playlists",
     ...options,
   })
 

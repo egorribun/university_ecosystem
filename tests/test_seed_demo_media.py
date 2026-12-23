@@ -1,8 +1,8 @@
 """Bundled demo media: provenance, storage keys and the seed's install step.
 
 Seeded news, stories and events load their photographs from the site's own
-storage, because img-src allows no third-party image host apart from Spotify
-album art (ADR-047, owner decision 2026-11-21).
+storage, because img-src allows no third-party image host (ADR-047, owner
+decision 2026-11-21; its one album-art exception went with ADR-062).
 """
 
 from __future__ import annotations

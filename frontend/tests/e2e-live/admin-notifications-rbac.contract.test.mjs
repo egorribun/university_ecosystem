@@ -379,7 +379,7 @@ test("owned demo seeding retains separate worker dead-letter fixtures", () => {
   const jobsStart = seed.indexOf("DEAD_LETTER_JOBS = [")
   const helpersStart = seed.indexOf("# Helpers", jobsStart)
   const jobDefinitions = seed.slice(jobsStart, helpersStart)
-  assert.equal([...jobDefinitions.matchAll(/"job_type":/gmu)].length, 4)
+  assert.equal([...jobDefinitions.matchAll(/"job_type":/gmu)].length, 3)
   requireMatch(
     seed,
     /async def seed_dead_letter_jobs\(db\)/u,

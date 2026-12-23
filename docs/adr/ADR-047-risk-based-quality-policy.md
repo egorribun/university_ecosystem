@@ -4360,6 +4360,50 @@ The owner approved this exception on 2026-12-22, for this advisory only and
 until 2027-01-15. This record is not scanner, hosted-check or release
 evidence.
 
+### Spotify removal: one table drop and three rebinds (owner approved 2026-12-22)
+
+Squawk's `ban-drop-table` rule is excluded for one revision,
+`alembic/versions/202612220002_drop_spotify_integration.py`, which drops
+`spotify_integrations` after revision `202612220001` erased its rows
+([ADR-062](ADR-062-remove-spotify-integration.md)). The lint step selects the
+exclusion by that exact path and resets it for every other changed revision, and
+`.squawk.toml` still excludes nothing. The three contracts of the step pin both
+path-bound exceptions and reject another path or a further rule. No other table
+refers to the dropped one, and a row written after the erase goes with it.
+
+The removal also takes the last Spotify wiring out of three Semgrep companions:
+`app/core/config/mixins/mfa_settings.py` and `app/schemas/users.py` (row 14) and
+`frontend/scripts/server-csp.mjs` (row 15). Their digests and the identities of
+records 433, 434 and 443 are rebound one to one; reason, category, approval date
+and expiry are unchanged. With them no served Content-Security-Policy allows a
+Spotify origin, user responses lose the three `spotify_*` fields, and the TOTP
+key check refuses the key derived from `SECRET_KEY` only. The newest layer in
+`tests/test_verify_secrets_baseline.py` restores the exact predecessor bytes of
+these files and of both ledgers. The inventory remains 242 baseline identities,
+524 dispositions, 27 Gitleaks fingerprints and 15 Semgrep rows. This record adds
+no identity, inline allowlist pragma, wildcard or automatic approval and is not
+scanner, hosted-check or release evidence.
+
+### One-to-one ledger rebinds for v1.1 (owner approved 2026-12-22)
+
+The owner approved on 2026-12-22 one-to-one ledger rebinds for all of v1.1: a
+record may follow the content it is bound to, with no new exception and no
+longer term.
+
+- **@fontsource/onest 5.3.2 (2026-12-22).** The release ships byte-identical
+  font files, so the committed PDF font is unchanged. Policy records 270 and 272
+  are rebound to the SHA-1 of the new package integrity string and each gains a
+  dated note. A restore-only `_onest532` layer in
+  `tests/test_verify_secrets_baseline.py` returns the manifest, the generator,
+  the provenance record and the policy to their previous bytes. The inventory
+  stays 524/242/27/15.
+- **codeql-action/upload-sarif 4.39.7 (2026-12-22).** The quality workflow
+  contract names the pinned action, so its companion digest in Semgrep row 13
+  and the identity of policy record 505 are rebound, and the record gains a
+  dated note. A restore-only `_upsarif` layer returns the contract, both
+  ledgers and the two bound workflows to their previous bytes. The inventory
+  stays 524/242/27/15.
+
 ### Changed-line coverage stays at 100 % (owner decision 2026-12-22)
 
 This amends Decision 2 and the Q3 stage row. The 90 % patch floor for changed

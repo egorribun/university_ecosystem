@@ -161,6 +161,11 @@
     "groupLabel": "Group",
     "subject": "Subject",
     "teacher": "Teacher",
+    "teacherAccount": "Teacher account",
+    "teacherAccountHint": "Optional. The teacher finds the lesson in search; it gives no rights over the lesson.",
+    "noAccount": "No account",
+    "otherAccount": "Another account",
+    "teacherAccountsError": "Could not load teacher accounts.",
     "room": "Room",
     "lessonType": "Lesson type",
     "day": "Day",
@@ -207,7 +212,8 @@
     "addError": "Couldn't add the lesson",
     "deleted": "Lesson removed",
     "deleteError": "Couldn't remove the lesson",
-    "exportError": "Failed to export schedule"
+    "exportError": "Failed to export schedule",
+    "lessonMissing": "This lesson is no longer in the schedule."
   },
   "parity": {
     "odd": "Odd week",

@@ -1,4 +1,4 @@
-import { useState, useCallback, useEffect, useId } from "react"
+import { useState, useCallback, useId } from "react"
 import { useSearch, useNavigate } from "@tanstack/react-router"
 import { useTranslation } from "react-i18next"
 import { Settings as SettingsIcon } from "lucide-react"
@@ -22,7 +22,6 @@ import { SettingsGeneral } from "./settings/SettingsGeneral"
 import { SettingsSecurity } from "./settings/SettingsSecurity"
 import { SettingsNotifications } from "./settings/SettingsNotifications"
 import { SettingsSessions } from "./settings/SettingsSessions"
-import { SettingsIntegrations } from "./settings/SettingsIntegrations"
 
 export default function Settings() {
   const { t } = useTranslation(["settings", "common"])
@@ -34,7 +33,6 @@ export default function Settings() {
   const search = useSearch({ strict: false }) as {
     tab?: unknown
     edit?: unknown
-    spotify?: string
   }
   const navigate = useNavigate()
   const tab = resolveSettingsTab(search.tab ?? DEFAULT_SETTINGS_TAB)
@@ -55,34 +53,6 @@ export default function Settings() {
 
   // StepUp State (Shared across tabs, mostly for Security)
   const { dialogId, openStepUpFor, closeStepUp, completeStepUp } = useStepUpAction()
-
-  useEffect(() => {
-    const spotifyStatus = search.spotify
-    if (spotifyStatus) {
-      if (spotifyStatus === "connected")
-        setSnackbar({
-          text: t("settings:integrations.spotify.snackbar.connected"),
-          severity: "success",
-        })
-      if (spotifyStatus === "error")
-        setSnackbar({
-          text: t("settings:integrations.spotify.snackbar.connectFailed"),
-          severity: "error",
-        })
-
-      // Clean up the URL param without refreshing
-      void navigate({
-        to: ".",
-        search: (prev: Record<string, unknown>) => {
-          const next = { ...prev }
-          delete next.spotify
-          return next
-        },
-        replace: true,
-        viewTransition: false,
-      })
-    }
-  }, [search, navigate, t])
 
   // A tab change navigates to /settings?tab=<id>. `replace: true` keeps
   // intermediate tabs out of the history and `viewTransition: false`
@@ -158,7 +128,6 @@ export default function Settings() {
               <Tab label={t("settings:tabs.security")} />
               <Tab label={t("settings:tabs.notifications")} />
               <Tab label={t("settings:tabs.sessions")} />
-              <Tab label={t("settings:tabs.integrations")} />
             </Tabs>
           </div>
 
@@ -187,9 +156,6 @@ export default function Settings() {
             )}
             {tab === SETTINGS_TAB.SESSIONS && (
               <SettingsSessions setSnackbar={setSnackbar} openStepUpFor={openStepUpFor} isActive />
-            )}
-            {tab === SETTINGS_TAB.INTEGRATIONS && (
-              <SettingsIntegrations setSnackbar={setSnackbar} />
             )}
           </section>
 

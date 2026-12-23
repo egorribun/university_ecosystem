@@ -8,8 +8,7 @@
     "account": "Account",
     "security": "Security",
     "notifications": "Notifications",
-    "sessions": "Sessions",
-    "integrations": "Integrations"
+    "sessions": "Sessions"
   },
   "appearance": {
     "title": "Appearance",
@@ -236,26 +235,6 @@
         "generateFailed": "Couldn't create recovery codes",
         "copied": "Codes copied",
         "copyFailed": "Couldn't copy the codes"
-      }
-    }
-  },
-  "integrations": {
-    "spotify": {
-      "title": "Spotify",
-      "alt": "Spotify logo",
-      "status": {
-        "connected": "Connected",
-        "disconnected": "Disconnected",
-        "connectedFallback": "Account connected"
-      },
-      "connect": "Connect Spotify",
-      "disconnect": "Disconnect Spotify",
-      "snackbar": {
-        "connected": "Spotify connected",
-        "connectFailed": "Couldn't connect to Spotify",
-        "openFailed": "Couldn't open Spotify authorization",
-        "disconnected": "Spotify disconnected",
-        "disconnectFailed": "Couldn't disconnect Spotify"
       }
     }
   },

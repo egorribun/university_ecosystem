@@ -10,6 +10,7 @@ import {
 } from "@/constants/campus"
 import { getCampusBuildings } from "@/data/campusBuildings"
 import { CAMPUS_POIS } from "@/data/campusPOI"
+import type { MapPlace } from "@/features/map/place"
 
 const translationState = vi.hoisted(() => ({
   language: "en",
@@ -277,16 +278,19 @@ function captureReadinessFrames() {
 /** Scoped spy + mockRestore: restoreAllMocks would wipe the global setupTests
  *  matchMedia vi.fn() implementation for later tests. */
 function preferReducedMotion() {
-  return vi.spyOn(window, "matchMedia").mockReturnValue({
-    matches: true,
-    media: "(prefers-reduced-motion: reduce)",
-    onchange: null,
-    addListener: vi.fn(),
-    removeListener: vi.fn(),
-    addEventListener: vi.fn(),
-    removeEventListener: vi.fn(),
-    dispatchEvent: vi.fn(),
-  } as unknown as MediaQueryList)
+  return vi.spyOn(window, "matchMedia").mockImplementation(
+    (query) =>
+      ({
+        matches: query === "(prefers-reduced-motion: reduce)",
+        media: query,
+        onchange: null,
+        addListener: vi.fn(),
+        removeListener: vi.fn(),
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+        dispatchEvent: vi.fn(),
+      }) as unknown as MediaQueryList
+  )
 }
 
 const CAMPUS_INTRO_FLIGHT = {
@@ -1672,5 +1676,105 @@ describe("MapLibreMap", () => {
       requestFrame.mockRestore()
       cancelFrame.mockRestore()
     }
+  })
+})
+
+describe("MapLibreMap requested place", () => {
+  const poi = CAMPUS_POIS[1]!
+  const other = CAMPUS_POIS[2]!
+  const ask = (entry: typeof poi) => ({ kind: "poi" as const, id: entry.id, coords: entry.coords })
+  const easeSpy = (ref: ReturnType<typeof makeRef>) =>
+    (ref.current as unknown as { easeTo: ReturnType<typeof vi.fn> }).easeTo
+
+  it("opens the popup of the requested place and pans to it", async () => {
+    const ref = makeRef(makeMap())
+    const { rerender } = render(<MapLibreMapComponent {...baseProps} mapRef={ref} />)
+    expect(latestPoi(poi.id)!.isPopupOpen).toBe(false)
+
+    rerender(<MapLibreMapComponent {...baseProps} mapRef={ref} requestedPlace={ask(poi)} />)
+
+    await waitFor(() => expect(latestPoi(poi.id)!.isPopupOpen).toBe(true))
+    expect(latestPoi(other.id)!.isPopupOpen).toBe(false)
+    expect(easeSpy(ref)).toHaveBeenCalledExactlyOnceWith({
+      center: [poi.coords[1], poi.coords[0]],
+      duration: 600,
+    })
+  })
+
+  it("lets the popup be closed, and opens it again on a new request", () => {
+    const ref = makeRef(makeMap())
+    const request = ask(poi)
+    const view = () => <MapLibreMapComponent {...baseProps} mapRef={ref} requestedPlace={request} />
+    const { rerender } = render(view())
+    expect(latestPoi(poi.id)!.isPopupOpen).toBe(true)
+
+    act(() => (latestPoi(poi.id)!.onPopupClose as () => void)())
+    rerender(view())
+    expect(latestPoi(poi.id)!.isPopupOpen).toBe(false)
+
+    rerender(<MapLibreMapComponent {...baseProps} mapRef={ref} requestedPlace={ask(poi)} />)
+    expect(latestPoi(poi.id)!.isPopupOpen).toBe(true)
+  })
+
+  it("jumps to the requested place for a reader who asked for less motion", () => {
+    const matchMedia = preferReducedMotion()
+    const ref = makeRef(makeMap())
+    const { rerender } = render(<MapLibreMapComponent {...baseProps} mapRef={ref} />)
+
+    rerender(<MapLibreMapComponent {...baseProps} mapRef={ref} requestedPlace={ask(poi)} />)
+
+    expect(easeSpy(ref)).toHaveBeenCalledExactlyOnceWith({
+      center: [poi.coords[1], poi.coords[0]],
+      duration: 0,
+    })
+    matchMedia.mockRestore()
+  })
+
+  it("pans with the map it currently holds", () => {
+    const [first, second] = [makeRef(makeMap()), makeRef(makeMap())]
+    const { rerender } = render(<MapLibreMapComponent {...baseProps} mapRef={first} />)
+
+    rerender(<MapLibreMapComponent {...baseProps} mapRef={second} requestedPlace={ask(poi)} />)
+
+    expect(easeSpy(second)).toHaveBeenCalledOnce()
+    expect(easeSpy(first)).not.toHaveBeenCalled()
+  })
+
+  it("pans back to the building already selected when it is asked for again", () => {
+    const [building] = getCampusBuildings("en")
+    const ref = makeRef(makeMap())
+    const view = (requestedPlace: MapPlace | null) => (
+      <MapLibreMapComponent
+        {...baseProps}
+        mapRef={ref}
+        selectedBuilding={building!.letter}
+        requestedPlace={requestedPlace}
+      />
+    )
+    const { rerender } = render(view(null))
+    easeSpy(ref).mockClear()
+
+    rerender(
+      view({
+        kind: "building",
+        building: building!.letter,
+        floor: 1,
+        room: null,
+        coords: building!.geoCoords,
+      })
+    )
+
+    expect(easeSpy(ref)).toHaveBeenCalledExactlyOnceWith({
+      center: [building!.geoCoords[1], building!.geoCoords[0]],
+      duration: 600,
+    })
+  })
+
+  it("keeps an open popup when the request is withdrawn", () => {
+    const { rerender } = render(<MapLibreMapComponent {...baseProps} requestedPlace={ask(poi)} />)
+
+    rerender(<MapLibreMapComponent {...baseProps} requestedPlace={null} />)
+
+    expect(latestPoi(poi.id)!.isPopupOpen).toBe(true)
   })
 })

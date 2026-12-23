@@ -16,6 +16,10 @@ import enCommon from "@/i18n/locales/en/common.json"
 import enSchedule from "@/i18n/locales/en/schedule.json"
 import { createLazyI18n } from "@/tests/helpers/lazyI18n"
 
+// The account field has its own tests and needs a query client and a session.
+vi.mock("@/components/schedule/dialogs/TeacherAccountField", () => ({
+  TeacherAccountField: () => null,
+}))
 vi.mock("framer-motion", async () =>
   (await import("@/tests/helpers/framerMotionMock")).framerMotionMock()
 )
@@ -400,6 +404,34 @@ describe("EditLessonDialog edge behaviors", () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
     expect(screen.getByRole("status")).toHaveTextContent("Changes saved")
     expect(refresh).toHaveBeenCalledOnce()
+  })
+
+  it("shows the conflict text as soon as a save is refused", async () => {
+    const user = userEvent.setup()
+    vi.spyOn(logger, "logError").mockImplementation(() => undefined)
+    vi.spyOn(api, "patch").mockRejectedValueOnce(
+      new AxiosError("Conflict", "ERR_BAD_REQUEST", undefined, undefined, {
+        data: {},
+        status: 409,
+        statusText: "Conflict",
+        headers: new AxiosHeaders(),
+        config: { headers: new AxiosHeaders() },
+      })
+    )
+
+    render(
+      <I18nextProvider i18n={createLazyI18n(I18N_RESOURCES)}>
+        <SchedulePageProvider>
+          <OpenEditOnMount lesson={FIRST_LESSON}>
+            <EditLessonDialog {...makeDialogProps()} />
+          </OpenEditOnMount>
+        </SchedulePageProvider>
+      </I18nextProvider>
+    )
+    await user.click(screen.getByRole("button", { name: "Save" }))
+    await act(async () => {})
+
+    expect(screen.getByRole("dialog")).toHaveTextContent("Schedule conflict")
   })
 
   it("maps lesson_type through toBackendLessonType, surfaces 409 conflict feedback, and closes on Escape", async () => {

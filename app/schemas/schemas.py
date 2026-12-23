@@ -58,10 +58,6 @@ from app.schemas.identity import (
     UserMfaMethodsOut,
     UserPasswordChangeIn,
 )
-from app.schemas.integrations import (
-    SpotifyAuthURL,
-    SpotifyNowPlayingOut,
-)
 from app.schemas.news import (
     NewsCommentCreate,
     NewsCommentOut,
@@ -84,10 +80,15 @@ from app.schemas.notification_delivery import (
     NotificationsListOut,
 )
 from app.schemas.schedule import (
+    MyScheduleOut,
     ScheduleBase,
     ScheduleCreate,
     ScheduleOut,
     ScheduleUpdate,
+    TeacherAccountOut,
+    TeacherLinkCreate,
+    TeacherLinkOut,
+    UnlinkedTeacherOut,
 )
 from app.schemas.stories import (
     StoryCreate,
@@ -140,6 +141,7 @@ __all__ = [
     "MfaChallengeOut",
     "MfaFactorStatusOut",
     "MfaTotpEnrollmentOut",
+    "MyScheduleOut",
     "NewsCommentCreate",
     "NewsCommentOut",
     "NewsCommentUpdate",
@@ -170,14 +172,16 @@ __all__ = [
     "ScheduleUpdate",
     "SessionBulkRevokeOut",
     "SessionSigningKeyOut",
-    "SpotifyAuthURL",
-    "SpotifyNowPlayingOut",
     "StoryCreate",
     "StoryOut",
     "StoryUpdate",
+    "TeacherAccountOut",
+    "TeacherLinkCreate",
+    "TeacherLinkOut",
     "TimeTravelResponse",
     "Token",
     "TokenWithProfile",
+    "UnlinkedTeacherOut",
     "UserAdminUpdate",
     "UserBase",
     "UserCreate",

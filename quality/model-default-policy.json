@@ -3,14 +3,14 @@
   "expected": {
     "computed_columns": ["events.search_vector"],
     "effective_counts": {
-      "both": 88,
-      "python_only": 42,
+      "both": 89,
+      "python_only": 43,
       "server_only": 0
     },
-    "effective_default_count": 130,
-    "migration_head": "202612140001",
+    "effective_default_count": 132,
+    "migration_head": "202612220005",
     "source_counts": {
-      "both": 88,
+      "both": 89,
       "python_only": 16,
       "server_only": 0
     },
@@ -29,7 +29,7 @@
       "schedule.lesson_type",
       "users.demo_seed_key"
     ],
-    "source_mapped_column_count": 104,
+    "source_mapped_column_count": 105,
     "table_count": 48
   },
   "exceptions": [
@@ -131,6 +131,12 @@
     },
     {
       "column": "invite_codes.id",
+      "kind": "inherited_uuid7_primary_key",
+      "owner": "backend-platform",
+      "reason": "UUIDv7 is supplied by UUID7PrimaryKeyMixin; a database fallback could violate the time-ordered identifier contract."
+    },
+    {
+      "column": "known_login_devices.id",
       "kind": "inherited_uuid7_primary_key",
       "owner": "backend-platform",
       "reason": "UUIDv7 is supplied by UUID7PrimaryKeyMixin; a database fallback could violate the time-ordered identifier contract."

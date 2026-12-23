@@ -228,9 +228,11 @@ export function initApiCaching() {
       const lineage = sessionLineage
       const scope = currentSessionScope
       // Fail closed until this worker receives a confirmed session identity.
+      // A search answer names the user's own chats and is never stored.
       if (
         !confirmed ||
         !scope ||
+        new URL(request.url).pathname === "/api/v1/search" ||
         request.cache === "no-store" ||
         /\bno-store\b/i.test(request.headers.get("Cache-Control") ?? "")
       ) {

@@ -49,7 +49,6 @@ async def test_actual_sqlite_join_and_authoritative_rejections(monkeypatch, case
         "active_sessions",
         "user_preferences",
         "user_profiles",
-        "spotify_integrations",
         "user_education_paths",
     ]
     try:

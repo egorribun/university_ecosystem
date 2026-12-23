@@ -3,11 +3,11 @@ import { getRxStorageDexie } from "rxdb/plugins/storage-dexie"
 import { disableWarnings, RxDBDevModePlugin } from "rxdb/plugins/dev-mode"
 import { wrappedValidateZSchemaStorage } from "rxdb/plugins/validate-z-schema"
 
-import { scheduleSchema, type ScheduleDoc } from "./schemas/schedule"
-import { notesSchema, type NoteDoc } from "./schemas/notes"
-import { messagesSchema, type MessageDoc } from "./schemas/messages"
+import { createScheduleSchema, type ScheduleDoc } from "./schemas/schedule"
+import { createNotesSchema, type NoteDoc } from "./schemas/notes"
+import { createMessagesSchema, type MessageDoc } from "./schemas/messages"
 import {
-  OFFLINE_DATABASE_NAME,
+  offlineDatabaseName,
   pendingOfflineDatabasePurge,
   registerOfflineDatabaseCloser,
 } from "./purge"
@@ -33,29 +33,31 @@ let dbPromise: Promise<AppDatabase> | null = null
 
 // A purge deletes the database from under this module, so it releases the
 // instance first and the next getDatabase() opens a fresh one.
-registerOfflineDatabaseCloser(async () => {
+async function closeDatabase(): Promise<void> {
   const pending = dbPromise
   dbPromise = null
   const db = await pending?.catch(() => null)
   await db?.close()
-})
+}
 
 export async function getDatabase(): Promise<AppDatabase> {
   for (let purge = pendingOfflineDatabasePurge(); purge; purge = pendingOfflineDatabasePurge()) {
     await purge
   }
   if (!dbPromise) {
+    // Registered here, not while the module loads: until a database opens there is nothing to close.
+    registerOfflineDatabaseCloser(closeDatabase)
     const pending: Promise<AppDatabase> = createRxDatabase<AppCollections>({
-      name: OFFLINE_DATABASE_NAME,
+      name: offlineDatabaseName(),
       // The Ajv validator compiles with new Function, which the production CSP blocks.
       storage: wrappedValidateZSchemaStorage({ storage: getRxStorageDexie() }),
     }).then(
       async (db) => {
         try {
           await db.addCollections({
-            schedule: { schema: scheduleSchema },
-            notes: { schema: notesSchema },
-            messages: { schema: messagesSchema },
+            schedule: { schema: createScheduleSchema() },
+            notes: { schema: createNotesSchema() },
+            messages: { schema: createMessagesSchema() },
           })
           return db
         } catch (error) {

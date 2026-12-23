@@ -654,7 +654,6 @@ describe("useProfileSync focused mutation survivor contracts", () => {
         avatar_url: null,
         cover_url: null,
         is_active: true,
-        spotify_connected: false,
       } as unknown as CachedUserSnapshot,
     }
     const secondPayload: CacheSignaturePayload = {
@@ -833,7 +832,6 @@ describe("useProfileSync — synchronous bootstrap (useState initFn)", () => {
         avatar_url: null,
         cover_url: null,
         is_active: true,
-        spotify_connected: false,
       } as unknown as CachedUserSnapshot,
       mockSigningKey
     )
@@ -866,7 +864,6 @@ describe("useProfileSync — synchronous bootstrap (useState initFn)", () => {
         avatar_url: null,
         cover_url: null,
         is_active: true,
-        spotify_connected: false,
       } as unknown as CachedUserSnapshot,
       mockSigningKey
     )
@@ -897,7 +894,6 @@ describe("useProfileSync — synchronous bootstrap (useState initFn)", () => {
       avatar_url: null,
       cover_url: null,
       is_active: true,
-      spotify_connected: false,
     } as unknown as CachedUserSnapshot
     const payload: CacheSignaturePayload = {
       version: PROFILE_CACHE_SCHEMA_VERSION,
@@ -927,7 +923,6 @@ describe("useProfileSync — synchronous bootstrap (useState initFn)", () => {
       group_id: undefined,
       avatar_url: undefined,
       cover_url: undefined,
-      spotify_connected: undefined,
       preferences: undefined,
       is_active: true,
     } as unknown as CachedUserSnapshot
@@ -949,7 +944,6 @@ describe("useProfileSync — synchronous bootstrap (useState initFn)", () => {
       group_id: null,
       avatar_url: null,
       cover_url: null,
-      spotify_connected: false,
       preferences: null,
     })
     await waitFor(() => expect(result.current.loading).toBe(false))
@@ -1012,7 +1006,6 @@ describe("useProfileSync — synchronous bootstrap (useState initFn)", () => {
           avatar_url: null,
           cover_url: null,
           is_active: true,
-          spotify_connected: false,
         } as unknown as CachedUserSnapshot,
       }
       return JSON.stringify({ ...payload, signature: signSync(payload, key) })
@@ -2461,7 +2454,6 @@ describe("useProfileSync — cross-tab sync effect", () => {
       avatar_url: null,
       cover_url: null,
       is_active: true,
-      spotify_connected: false,
     } as unknown as CachedUserSnapshot
     const payload: CacheSignaturePayload = {
       version: PROFILE_CACHE_SCHEMA_VERSION,
@@ -2506,7 +2498,6 @@ describe("useProfileSync — cross-tab sync effect", () => {
       avatar_url: null,
       cover_url: null,
       is_active: true,
-      spotify_connected: false,
     } as unknown as CachedUserSnapshot
     const payload: CacheSignaturePayload = {
       version: PROFILE_CACHE_SCHEMA_VERSION,
@@ -2537,7 +2528,6 @@ describe("useProfileSync — cross-tab sync effect", () => {
       group_id: null,
       avatar_url: null,
       cover_url: null,
-      spotify_connected: false,
       is_active: false,
       mfa_required: false,
       totp_enrollments: [],
@@ -2561,7 +2551,6 @@ describe("useProfileSync — cross-tab sync effect", () => {
       avatar_url: "https://cdn.example/avatar.png",
       cover_url: null,
       is_active: true,
-      spotify_connected: false,
       mfa_required: true,
       mfa_default_method: "totp",
       mfa_last_verified_at: "2026-08-01T00:00:00Z",
@@ -2658,7 +2647,6 @@ describe("useProfileSync — cross-tab sync effect", () => {
           avatar_url: null,
           cover_url: null,
           is_active: true,
-          spotify_connected: false,
         },
         mockSigningKey
       )
@@ -2836,7 +2824,6 @@ describe("useProfileSync — cross-tab sync effect", () => {
           avatar_url: null,
           cover_url: null,
           is_active: true,
-          spotify_connected: false,
         },
         mockSigningKey
       )
@@ -3284,7 +3271,6 @@ describe("useProfileSync crypto failure paths", () => {
     avatar_url: null,
     cover_url: null,
     is_active: true,
-    spotify_connected: false,
   } as unknown as CachedUserSnapshot
 
   it("returns null when key import is unavailable", async () => {
@@ -3533,7 +3519,6 @@ it.each([PROFILE_CACHE_STORAGE_KEY, PROFILE_CACHE_VERSION_KEY])(
         avatar_url: null,
         cover_url: null,
         is_active: true,
-        spotify_connected: false,
       } as CachedUserSnapshot,
     }
     const secondPayload: CacheSignaturePayload = {

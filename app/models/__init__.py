@@ -12,6 +12,9 @@ from app.models.auth import (
     FailedLoginAttempt as FailedLoginAttempt,
 )
 from app.models.auth import (
+    KnownLoginDevice as KnownLoginDevice,
+)
+from app.models.auth import (
     LoginHistory as LoginHistory,
 )
 from app.models.auth import (
@@ -107,7 +110,6 @@ from app.models.quarantine import (
 )
 from app.models.schedule import Group as Group
 from app.models.schedule import Schedule as Schedule
-from app.models.spotify import SpotifyIntegration as SpotifyIntegration
 from app.models.stories import Story as Story
 from app.models.tenant import Tenant as Tenant
 from app.models.users import (

@@ -117,7 +117,6 @@ async def test_security_headers_production_mode(monkeypatch):
                 continue
         return False
 
-    assert check_csp_host("api.spotify.com")
     assert check_csp_host("fcm.googleapis.com")
     assert check_csp_host("fcmregistrations.googleapis.com")
 

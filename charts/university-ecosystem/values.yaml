@@ -55,7 +55,7 @@ connections:
 # chart creates <release>-secrets from the explicit values below for local/dev.
 # Required keys: jwt-secret, jwt-rsa-private-key, jwt-rsa-public-key,
 # internal-hmac-secret, ws-hub-internal-secret, csrf-hmac-secret,
-# spotify-token-secret, elasticsearch-password, spicedb-preshared-key,
+# elasticsearch-password, spicedb-preshared-key,
 # audit-log-secret, token-hmac-secret, idempotency-hmac-secret, all keys configured under
 # applicationSecrets.keys, minio-access-key, minio-secret-key, temporal-api-key.
 # An ExternalSecret may own this Secret; keep its refreshInterval at 1m so both
@@ -224,7 +224,7 @@ backend:
     internalHMACSecret: ""
     wsHubInternalSecret: ""
     csrfHMACSecret: ""
-    spotifyTokenSecret: ""
+    # spotifyTokenSecret is gone with the Spotify integration (ADR-062).
     elasticsearchPassword: ""
     spicedbPresharedKey: ""
     auditLogSecret: ""
@@ -232,7 +232,7 @@ backend:
     idempotencyHMACSecret: ""
     # Development-only key-ring material used when existingSecret is empty.
     # Format: "key-id:Fernet-key[,previous-id:Fernet-key]". The active key
-    # must be independent from Spotify; retain legacy entries only for decrypt.
+    # is the one that encrypts; retain legacy entries only for decrypt.
     # Never set key material in staging/production values; use the Secret store.
     mfaTotpEncryptionKeys: ""
     mfaTotpActiveEncryptionKeyId: ""
@@ -604,7 +604,7 @@ networkPolicy:
   outboxWorkerHTTPSEgress:
     egressCIDRs: []
   # TCP 443 egress for backup, backend and outbox-worker (Web Push) only: their declared public
-  # dependencies (object storage, HIBP, Spotify OAuth). Public destinations stay
+  # dependencies (object storage, HIBP). Public destinations stay
   # reachable; cluster, private and link-local ranges are excepted. The listed
   # baseline exclusions must remain when adding cluster CIDRs; owner-verified
   # private HTTPS endpoints go in privateCIDRs.

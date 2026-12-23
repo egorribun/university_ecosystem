@@ -16,6 +16,9 @@ vi.mock("@tanstack/react-router", () => ({
 const apiGetMock = vi.hoisted(() => vi.fn())
 vi.mock("@/api/client", () => ({ default: { get: apiGetMock } }))
 
+// The campus data is a chunk of its own. It is loaded with this file, so that no
+// assertion races the first import of it on a busy machine.
+import "@/components/search/campusEntries"
 import { SearchDialog } from "@/components/search/SearchDialog"
 import { useAuthStore } from "@/stores/useAuthStore"
 import type { User } from "@/types/User"

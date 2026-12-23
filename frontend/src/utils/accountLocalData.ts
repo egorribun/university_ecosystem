@@ -10,10 +10,12 @@
 // localStorage
 const RECENT_SEARCHES_KEY = "ue:recent-searches"
 const BOOKMARKS_KEY = "news:bookmarks"
-const NOW_PLAYING_KEY = "spotify:now-playing:last"
 const NEWS_LIST_ACCOUNT_PREFIX = "news:list:account:"
 const EVENT_REGISTRATION_PREFIX = "event:reg:"
 const EVENT_QR_PREFIX = "event:qr:"
+// The last track the removed Spotify integration stored (releases up to 1.0.1).
+// Nothing writes it now, so it is dropped on start and by every account wipe.
+const RETIRED_NOW_PLAYING_KEY = "spotify:now-playing:last"
 
 /** The key every account shared before recent searches were stored per account. */
 export const SHARED_RECENT_SEARCHES_KEY = RECENT_SEARCHES_KEY
@@ -24,9 +26,6 @@ export const recentSearchesKey = (owner: string) =>
 export const bookmarksKey = (scope: string | null) =>
   scope ? `${BOOKMARKS_KEY}:${scope}` : BOOKMARKS_KEY
 export const LEGACY_BOOKMARKS_KEY = BOOKMARKS_KEY
-
-export const nowPlayingKey = (owner: string) =>
-  `${NOW_PLAYING_KEY}:account:${encodeURIComponent(owner)}`
 
 /**
  * The offline snapshot of the news list one account last saw, one entry per
@@ -61,7 +60,7 @@ type LocalFamily = {
 const LOCAL_STORAGE_FAMILIES: readonly LocalFamily[] = [
   { prefix: RECENT_SEARCHES_KEY, isOwnedBy: (key, owner) => key === recentSearchesKey(owner) },
   { prefix: BOOKMARKS_KEY, isOwnedBy: (key, owner) => key === bookmarksKey(owner) },
-  { prefix: NOW_PLAYING_KEY, isOwnedBy: (key, owner) => key === nowPlayingKey(owner) },
+  { prefix: RETIRED_NOW_PLAYING_KEY, isOwnedBy: () => false },
   {
     prefix: NEWS_LIST_ACCOUNT_PREFIX,
     isOwnedBy: (key, owner) => key.startsWith(newsListOwnerPrefix(owner)),
@@ -72,8 +71,8 @@ const LOCAL_STORAGE_FAMILIES: readonly LocalFamily[] = [
 
 /**
  * Deletes every account's own data from localStorage except `keepOwner`'s:
- * recent searches, bookmarks, the now-playing snapshot, the offline news list
- * snapshots (every language) and event registration flags with their QR tokens.
+ * recent searches, bookmarks, the offline news list snapshots (every language)
+ * and event registration flags with their QR tokens.
  * Idempotent, and a blocked storage is a no-op.
  */
 export function clearAccountLocalStorage(keepOwner: string | null): void {
@@ -86,6 +85,18 @@ export function clearAccountLocalStorage(keepOwner: string | null): void {
       if (family && !(keepOwner !== null && family.isOwnedBy(key, keepOwner))) stale.push(key)
     }
     for (const key of stale) localStorage.removeItem(key)
+  } catch {
+    // Storage is blocked: there is nothing stored to clear.
+  }
+}
+
+/** Drops what a removed feature left in localStorage. A blocked storage is a no-op. */
+export function clearRetiredLocalStorage(): void {
+  try {
+    const keys = Array.from({ length: localStorage.length }, (_, index) => localStorage.key(index))
+    for (const key of keys) {
+      if (key?.startsWith(RETIRED_NOW_PLAYING_KEY)) localStorage.removeItem(key)
+    }
   } catch {
     // Storage is blocked: there is nothing stored to clear.
   }

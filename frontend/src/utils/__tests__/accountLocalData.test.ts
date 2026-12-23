@@ -3,13 +3,13 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 import {
   bookmarksKey,
   clearAccountLocalStorage,
+  clearRetiredLocalStorage,
   eventQrKey,
   eventRegistrationKey,
   isStaleLessonNoteKey,
   lessonNoteId,
   lessonNoteKey,
   newsListKey,
-  nowPlayingKey,
   recentSearchesKey,
 } from "../accountLocalData"
 
@@ -21,7 +21,6 @@ afterEach(() => {
 const seed = (owner: string) => {
   localStorage.setItem(recentSearchesKey(owner), "[]")
   localStorage.setItem(bookmarksKey(owner), "{}")
-  localStorage.setItem(nowPlayingKey(owner), "{}")
   localStorage.setItem(newsListKey(owner, "en"), "[]")
   localStorage.setItem(newsListKey(owner, "ru"), "[]")
   localStorage.setItem(eventRegistrationKey("event-1", owner), "1")
@@ -36,7 +35,6 @@ describe("account local storage keys", () => {
     expect(recentSearchesKey("a/b")).toBe("ue:recent-searches:a%2Fb")
     expect(bookmarksKey("A")).toBe("news:bookmarks:A")
     expect(bookmarksKey(null)).toBe("news:bookmarks")
-    expect(nowPlayingKey("a/b")).toBe("spotify:now-playing:last:account:a%2Fb")
     expect(newsListKey("12", "ru")).toBe("news:list:account:12:ru")
     expect(newsListKey("a:b/c", "en")).toBe("news:list:account:a%3Ab%2Fc:en")
     expect(eventRegistrationKey("e", 7)).toBe("event:reg:e:7")
@@ -85,7 +83,6 @@ describe("clearAccountLocalStorage", () => {
       [
         recentSearchesKey("12"),
         bookmarksKey("12"),
-        nowPlayingKey("12"),
         newsListKey("12", "en"),
         newsListKey("12", "ru"),
         eventRegistrationKey("event-1", "12"),
@@ -192,7 +189,7 @@ describe("clearAccountLocalStorage", () => {
 
     expect(() => clearAccountLocalStorage(null)).not.toThrow()
 
-    // Only the slot that read as empty is left; the six others were removed.
+    // Only the slot that read as empty is left; the five others were removed.
     expect(localStorage.length).toBe(1)
   })
 
@@ -202,6 +199,57 @@ describe("clearAccountLocalStorage", () => {
     })
 
     expect(() => clearAccountLocalStorage(null)).not.toThrow()
+  })
+})
+
+describe("the track stored by the removed Spotify integration", () => {
+  const retiredKeys = [
+    "spotify:now-playing:last",
+    "spotify:now-playing:last:account:A",
+    "spotify:now-playing:last:account:B",
+  ]
+  const store = () => {
+    for (const key of retiredKeys) localStorage.setItem(key, "{}")
+  }
+
+  it("goes in a wipe even for the account that stays", () => {
+    store()
+    localStorage.setItem("theme", "dark")
+
+    clearAccountLocalStorage("A")
+
+    expect(remainingKeys()).toEqual(["theme"])
+  })
+
+  it("goes at start while the account data and other keys stay", () => {
+    store()
+    localStorage.setItem(bookmarksKey("A"), "{}")
+    localStorage.setItem("theme", "dark")
+
+    clearRetiredLocalStorage()
+
+    expect(remainingKeys()).toEqual([bookmarksKey("A"), "theme"])
+  })
+
+  it("still goes when another slot reads as empty", () => {
+    localStorage.setItem("theme", "dark")
+    store()
+    const realKey = Storage.prototype.key
+    vi.spyOn(Storage.prototype, "key").mockImplementationOnce(() => null)
+    vi.spyOn(Storage.prototype, "key").mockImplementation(realKey)
+
+    expect(() => clearRetiredLocalStorage()).not.toThrow()
+
+    expect(localStorage.length).toBeLessThan(retiredKeys.length + 1)
+  })
+
+  it("is left alone where storage is blocked", () => {
+    store()
+    vi.spyOn(Storage.prototype, "key").mockImplementation(() => {
+      throw new DOMException("blocked", "SecurityError")
+    })
+
+    expect(() => clearRetiredLocalStorage()).not.toThrow()
   })
 })
 

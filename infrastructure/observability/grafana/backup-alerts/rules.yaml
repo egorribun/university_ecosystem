@@ -1,0 +1,67 @@
+# Mails backup problems to BACKUP_ALERT_EMAIL. Installed by start.sh, only when the
+# address is set. Prometheus keeps judging the backups (alerts/backup.yaml); this
+# rule turns its firing alerts, and a silent backup-agent, into e-mail.
+apiVersion: 1
+
+contactPoints:
+  - orgId: 1
+    name: backup-alert-mail
+    receivers:
+      - uid: ue-backup-alert-mail
+        type: email
+        disableResolveMessage: false
+        settings:
+          addresses: $BACKUP_ALERT_EMAIL
+          singleEmail: true
+
+groups:
+  - orgId: 1
+    name: backup-alerts
+    folder: Backups
+    interval: 1m
+    rules:
+      - uid: ue-backup-problem
+        title: Backup problem
+        condition: B
+        data:
+          - refId: A
+            datasourceUid: prometheus
+            relativeTimeRange:
+              from: 600
+              to: 0
+            model:
+              refId: A
+              instant: true
+              # One series for every backup problem, so one mail per incident.
+              # The window bridges restarts and the 30 minutes until a silent
+              # backup-agent counts as missing; "resolved" follows it.
+              expr: |
+                count(last_over_time(ALERTS{alertname=~"Backup.*",alertstate="firing"}[45m]))
+                or absent_over_time(ue_backup_max_age_seconds[30m])
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator:
+                    type: gt
+                    params: [0]
+        noDataState: OK
+        # An unreachable Prometheus also leaves the backups unwatched.
+        execErrState: Alerting
+        for: 5m
+        annotations:
+          summary: The backups need attention
+          description: >-
+            A database or files backup failed or is overdue, or the backups are
+            not monitored. Grafana (Alerting) and Prometheus (/alerts) name the
+            part; then read the db-backup and backup-agent logs.
+            Runbook: docs/runbooks/database-backup-restore.md
+        notification_settings:
+          receiver: backup-alert-mail
+          group_by: [grafana_folder, alertname]
+          group_wait: 30s
+          group_interval: 5m
+          repeat_interval: $BACKUP_ALERT_REPEAT_INTERVAL

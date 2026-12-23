@@ -17,6 +17,9 @@ vi.mock("framer-motion", async () =>
   (await import("@/tests/helpers/framerMotionMock")).framerMotionMock()
 )
 
+// The teacher names card has its own tests and its own requests.
+vi.mock("../components/TeacherLinksCard", () => ({ TeacherLinksCard: () => null }))
+
 vi.mock("@/api/client", () => ({
   default: {
     defaults: { baseURL: "" },
@@ -71,7 +74,6 @@ function makeAuthUser(id: string, fullName: string, email: string): User {
     profile_detail: undefined,
     education_path: undefined,
     preferences: undefined,
-    spotify_connected: false,
     is_active: true,
     mfa_required: false,
     mfa_default_method: null,

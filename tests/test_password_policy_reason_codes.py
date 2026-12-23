@@ -97,8 +97,51 @@ def test_too_few_classes_name_the_class_rule(monkeypatch: pytest.MonkeyPatch) ->
     )
 
 
-def test_a_compliant_password_passes() -> None:
-    assert security._validate_password_policy(STRONG) is None
+@pytest.mark.parametrize(
+    "candidate",
+    [STRONG, STRONG + "x" * 188],
+    ids=["shortest", "longest-and-past-the-strength-estimator-limit"],
+)
+def test_a_compliant_password_passes(candidate: str) -> None:
+    assert security._validate_password_policy(candidate) is None
+
+
+@pytest.mark.parametrize(
+    ("overrides", "candidate", "code"),
+    [
+        (
+            {"min_character_classes": 1},
+            "汉字汉字汉字汉字汉字汉字",
+            "password_missing_classes",
+        ),
+        ({"min_character_classes": 3}, "lowercase-only-4", None),
+        ({"zxcvbn_min_score": 1}, "aaaaaaaaaaaa", "password_too_weak"),
+        ({"zxcvbn_min_score": 4}, STRONG, None),
+    ],
+    ids=[
+        "no-class-at-all",
+        "exactly-enough-classes",
+        "lowest-strength-floor",
+        "exactly-enough-strength",
+    ],
+)
+def test_class_and_strength_floors_are_inclusive(
+    monkeypatch: pytest.MonkeyPatch,
+    overrides: dict[str, int],
+    candidate: str,
+    code: str | None,
+) -> None:
+    for name in ("uppercase", "lowercase", "digit", "special"):
+        monkeypatch.setattr(settings, f"password_require_{name}", False)
+    monkeypatch.setattr(settings, "password_min_character_classes", 0)
+    monkeypatch.setattr(settings, "password_zxcvbn_min_score", 0)
+    for name, value in overrides.items():
+        monkeypatch.setattr(settings, f"password_{name}", value)
+
+    if code is None:
+        assert security._validate_password_policy(candidate) is None
+    else:
+        assert _policy_error(candidate).code == code
 
 
 def _unreachable(request: httpx.Request) -> httpx.Response:
@@ -130,8 +173,13 @@ def _breached(_: httpx.Request) -> httpx.Response:
             "password_check_unavailable",
             "errors.auth.password_policy_hibp_unavailable",
         ),
+        (
+            lambda _: httpx.Response(200, text=""),
+            "password_check_unavailable",
+            "errors.auth.password_policy_hibp_unavailable",
+        ),
     ],
-    ids=["breached", "unreachable", "status", "malformed"],
+    ids=["breached", "unreachable", "status", "malformed", "empty"],
 )
 async def test_breach_check_rejections_name_their_rule(
     monkeypatch: pytest.MonkeyPatch,
@@ -148,10 +196,59 @@ async def test_breach_check_rejections_name_their_rule(
 
         monkeypatch.setattr(security, "_get_hibp_client", get_client)
         with pytest.raises(PasswordPolicyError) as caught:
-            await security.validate_password_hibp(STRONG, locale="en")
+            await security.validate_password_hibp(STRONG, locale="ru")
 
     assert caught.value.code == code
-    assert str(caught.value) == translate(key, locale="en")
+    assert str(caught.value) == translate(key, locale="ru")
+
+
+@pytest.mark.asyncio(loop_scope="session")
+@pytest.mark.parametrize("fail_open", [False, True], ids=["closed", "open"])
+@pytest.mark.parametrize(
+    ("handler", "logged"),
+    [
+        (
+            _unreachable,
+            ("External breach lookup failed (fail-%s): %s", "{mode}", "unreachable"),
+        ),
+        (
+            lambda _: httpx.Response(503),
+            ("External breach lookup returned status %s", "503"),
+        ),
+        (
+            lambda _: httpx.Response(200, text="not a range record"),
+            ("External breach lookup returned a malformed response",),
+        ),
+    ],
+    ids=["unreachable", "status", "malformed"],
+)
+async def test_an_unavailable_breach_check_is_logged_and_follows_the_policy(
+    monkeypatch: pytest.MonkeyPatch,
+    handler: Callable[[httpx.Request], httpx.Response],
+    logged: tuple[str, ...],
+    fail_open: bool,
+) -> None:
+    log = MagicMock()
+    monkeypatch.setattr(security, "_logger", log)
+    monkeypatch.setattr(settings, "password_hibp_fail_open", fail_open)
+    transport = httpx.MockTransport(handler)
+    async with httpx.AsyncClient(transport=transport, trust_env=False) as client:
+
+        async def get_client() -> httpx.AsyncClient:
+            return client
+
+        monkeypatch.setattr(security, "_get_hibp_client", get_client)
+        if fail_open:
+            assert await security.validate_password_hibp(STRONG) is None
+        else:
+            with pytest.raises(PasswordPolicyError):
+                await security.validate_password_hibp(STRONG)
+
+    log.warning.assert_called_once()
+    mode = "open" if fail_open else "closed"
+    assert [str(value) for value in log.warning.call_args.args] == [
+        value.format(mode=mode) if value == "{mode}" else value for value in logged
+    ]
 
 
 def test_the_detail_carries_the_reason_only_for_a_policy_error() -> None:

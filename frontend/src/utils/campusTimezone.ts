@@ -36,20 +36,18 @@ const getClockFormatter = cachedFormatter({
   year: "numeric",
 })
 
-const datePartFormatter = cachedFormatter({
-  calendar: "gregory",
-  day: "2-digit",
-  month: "2-digit",
-  numberingSystem: "latn",
-  year: "numeric",
-})
+const readNumericPart = (parts: Intl.DateTimeFormatPart[], type: string): number =>
+  Number(parts.find((part) => part.type === type)!.value)
+
+const toDateKey = (year: number, month: number, day: number): string =>
+  `${String(year).padStart(4, "0")}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`
 
 const getCalendarParts = (date: Date, timeZone: string): CalendarDateParts => {
-  const parts = datePartFormatter(timeZone).formatToParts(date)
+  const parts = getClockFormatter(timeZone).formatToParts(date)
   return {
-    year: Number(parts.find((part) => part.type === "year")!.value),
-    month: Number(parts.find((part) => part.type === "month")!.value),
-    day: Number(parts.find((part) => part.type === "day")!.value),
+    year: readNumericPart(parts, "year"),
+    month: readNumericPart(parts, "month"),
+    day: readNumericPart(parts, "day"),
   }
 }
 
@@ -62,7 +60,7 @@ export function getCampusClockParts(
   if (!timeZone || Number.isNaN(date.getTime())) return null
   try {
     const parts = getClockFormatter(timeZone).formatToParts(date)
-    const read = (type: string) => Number(parts.find((part) => part.type === type)!.value)
+    const read = (type: string) => readNumericPart(parts, type)
     const year = read("year")
     const month = read("month")
     const day = read("day")
@@ -70,7 +68,7 @@ export function getCampusClockParts(
     utcDate.setUTCFullYear(year, month - 1, day)
     utcDate.setUTCHours(0, 0, 0, 0)
     return {
-      dateKey: `${String(year).padStart(4, "0")}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`,
+      dateKey: toDateKey(year, month, day),
       weekday: utcDate.getUTCDay(),
       hour: read("hour"),
       minute: read("minute"),
@@ -100,7 +98,7 @@ export function getCampusDateKey(input: DateInput, timeZone: string | null): str
   const date = toDate(input)
   if (!timeZone || Number.isNaN(date.getTime())) return null
   const { year, month, day } = getCalendarParts(date, timeZone)
-  return `${String(year).padStart(4, "0")}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`
+  return toDateKey(year, month, day)
 }
 
 /** Format an event instant only when the authoritative campus zone is available. */
@@ -138,7 +136,7 @@ export function getCampusRelativeDay(
 ): "today" | "yesterday" | null {
   const day = getCampusDateKey(input, timeZone)
   const today = getCampusDateKey(now, timeZone)
-  if (day === null || today === null) return null
+  if (today === null) return null
   if (day === today) return "today"
   return day === shiftCampusDateKey(today, -1) ? "yesterday" : null
 }

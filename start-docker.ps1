@@ -1408,13 +1408,6 @@ function New-HexSecret {
     return [System.Convert]::ToHexString($bytes).ToLowerInvariant()
 }
 
-function New-FernetKey {
-    # Fernet requires exactly 32 random bytes encoded with padded URL-safe
-    # Base64. Keep this native so a fresh launcher does not depend on Python.
-    $bytes = [System.Security.Cryptography.RandomNumberGenerator]::GetBytes(32)
-    return [System.Convert]::ToBase64String($bytes).Replace('+', '-').Replace('/', '_')
-}
-
 function Write-Utf8NoBom {
     param([string]$Path, [string]$Content)
     $absolutePath = Resolve-StatePath -Path $Path
@@ -1750,30 +1743,23 @@ function Ensure-ApplicationSecrets {
         # Security-state Redis has a distinct credential from the eviction-enabled
         # cache. Do not merge this with REDIS_PASSWORD: cache-only workers must
         # be unable to erase revoked-JTI tombstones.
-        @{ Key = "REVOCATION_REDIS_PASSWORD"; Length = 32; Fernet = $false },
-        @{ Key = "TOKEN_HMAC_SECRET"; Length = 48; Fernet = $false },
-        @{ Key = "CSRF_HMAC_SECRET"; Length = 48; Fernet = $false },
-        @{ Key = "INTERNAL_HMAC_SECRET"; Length = 48; Fernet = $false },
-        @{ Key = "IDEMPOTENCY_HMAC_SECRET"; Length = 48; Fernet = $false },
-        @{ Key = "AUDIT_LOG_SECRET"; Length = 64; Fernet = $false },
-        @{ Key = "SPOTIFY_TOKEN_SECRET"; Length = 44; Fernet = $true },
-        @{ Key = "SPOTIFY_OAUTH_STATE_SECRET"; Length = 48; Fernet = $false }
+        @{ Key = "REVOCATION_REDIS_PASSWORD"; Length = 32 },
+        @{ Key = "TOKEN_HMAC_SECRET"; Length = 48 },
+        @{ Key = "CSRF_HMAC_SECRET"; Length = 48 },
+        @{ Key = "INTERNAL_HMAC_SECRET"; Length = 48 },
+        @{ Key = "IDEMPOTENCY_HMAC_SECRET"; Length = 48 },
+        @{ Key = "AUDIT_LOG_SECRET"; Length = 64 }
     )
 
     foreach ($spec in $specs) {
         $value = Get-EnvEntry -Path $EnvFile -Key $spec.Key
-        $invalid = -not $value -or $value -match "CHANGE_ME"
-        if ($spec.Fernet) {
-            $invalid = $invalid -or $value -notmatch '^[A-Za-z0-9_-]{43}=$'
-        } else {
-            $invalid = $invalid -or $value.Length -lt 32
-        }
+        $invalid = -not $value -or $value -match "CHANGE_ME" -or $value.Length -lt 32
         if ($spec.Key -eq "AUDIT_LOG_SECRET") {
             $invalid = $invalid -or -not (Test-AuditLogSecretValue -Value $value)
         }
 
         if ($invalid) {
-            $value = if ($spec.Fernet) { New-FernetKey } else { New-Secret -Length $spec.Length }
+            $value = New-Secret -Length $spec.Length
             Write-Ok "Generated independent $($spec.Key)"
         }
 
@@ -3225,8 +3211,6 @@ if ($needsEnvDocker -and $needsEnvCompose) {
     $csrfHmacSecret    = New-Secret -Length 48
     $internalHmacSecret = New-Secret -Length 48
     $idempotencyHmacSecret = New-Secret -Length 48
-    $spotifyTokenSecret = New-FernetKey
-    $spotifyOauthStateSecret = New-Secret -Length 48
 
     # Login passwords for the database roles created by
     # infrastructure/postgres-roles/bootstrap-app-roles.sql and bootstrap-service-roles.sql
@@ -3274,15 +3258,9 @@ IMGPROXY_SALT=$imgproxySalt
 IMGPROXY_BASE_URL=http://localhost/imgproxy
 VAPID_SUBJECT=mailto:admin@example.com
 ENVIRONMENT=development
-SPOTIFY_CLIENT_ID=
-SPOTIFY_CLIENT_SECRET=
-SPOTIFY_REDIRECT_URI=
-SPOTIFY_SCOPES=
 CSRF_HMAC_SECRET=$csrfHmacSecret
 INTERNAL_HMAC_SECRET=$internalHmacSecret
 IDEMPOTENCY_HMAC_SECRET=$idempotencyHmacSecret
-SPOTIFY_TOKEN_SECRET=$spotifyTokenSecret
-SPOTIFY_OAUTH_STATE_SECRET=$spotifyOauthStateSecret
 "@
     Write-Utf8NoBom $EnvFile $dockerEnv
 
@@ -3323,15 +3301,9 @@ IMGPROXY_SALT=$imgproxySalt
 IMGPROXY_BASE_URL=http://localhost/imgproxy
 ENVIRONMENT=development
 VAPID_SUBJECT=mailto:admin@example.com
-SPOTIFY_CLIENT_ID=
-SPOTIFY_CLIENT_SECRET=
-SPOTIFY_REDIRECT_URI=
-SPOTIFY_SCOPES=
 CSRF_HMAC_SECRET=$csrfHmacSecret
 INTERNAL_HMAC_SECRET=$internalHmacSecret
 IDEMPOTENCY_HMAC_SECRET=$idempotencyHmacSecret
-SPOTIFY_TOKEN_SECRET=$spotifyTokenSecret
-SPOTIFY_OAUTH_STATE_SECRET=$spotifyOauthStateSecret
 "@
     Write-Utf8NoBom $EnvCompose $composeEnv
 

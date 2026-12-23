@@ -582,14 +582,6 @@ TRANSLATIONS: Mapping[str, Mapping[str, str]] = {
         "ru": "Отсутствует конверт кэша профиля",
         "en": "The profile cache envelope is missing",
     },
-    "errors.spotify.misconfigured": {
-        "ru": "Интеграция со Spotify не настроена",
-        "en": "The Spotify integration is not configured",
-    },
-    "errors.spotify.scope_downgraded": {
-        "ru": "Права доступа Spotify уменьшены; подключите аккаунт заново",
-        "en": "Spotify permissions were reduced; reconnect your account",
-    },
     "errors.users.confirmation_required": {
         "ru": "Требуется подтверждение действия",
         "en": "Confirmation is required",
@@ -707,6 +699,10 @@ TRANSLATIONS: Mapping[str, Mapping[str, str]] = {
         "ru": "Время окончания должно быть позже времени начала",
         "en": "End time must be after start time",
     },
+    "errors.schedule.teacher_account": {
+        "ru": "Этот аккаунт нельзя указать преподавателем занятия",
+        "en": "This account cannot be set as the lesson's teacher",
+    },
     "errors.schedule.conflict": {
         "ru": "Запись расписания конфликтует с существующим событием",
         "en": "Schedule entry conflicts with an existing event",
@@ -730,26 +726,6 @@ TRANSLATIONS: Mapping[str, Mapping[str, str]] = {
     "errors.message.not_found": {
         "ru": "Сообщение не найдено",
         "en": "Message not found",
-    },
-    "errors.spotify.reconnect_required": {
-        "ru": "Требуется переподключить Spotify",
-        "en": "Spotify connection needs to be re-authorized",
-    },
-    "errors.spotify.invalid_state": {
-        "ru": "Некорректный параметр state",
-        "en": "Invalid state parameter",
-    },
-    "errors.spotify.user_not_found": {
-        "ru": "Пользователь не найден",
-        "en": "User not found",
-    },
-    "errors.spotify.token_exchange_failed": {
-        "ru": "Не удалось обменять код на токен",
-        "en": "Token exchange failed",
-    },
-    "errors.spotify.rate_limited": {
-        "ru": "Превышен лимит запросов Spotify",
-        "en": "Rate limited by Spotify",
     },
     "errors.password.invalid_or_expired_link": {
         "ru": "Недействительная или просроченная ссылка",
@@ -1032,13 +1008,5 @@ TRANSLATIONS: Mapping[str, Mapping[str, str]] = {
     "success.dlq.retry_queued": {
         "ru": "Задание {job_id} поставлено в очередь на повтор",
         "en": "Job {job_id} queued for retry",
-    },
-    "errors.spotify.service_unavailable": {
-        "ru": "Служба Spotify временно недоступна",
-        "en": "Spotify service is temporarily unavailable",
-    },
-    "errors.spotify.api_error": {
-        "ru": "Ошибка API Spotify (код {status_code})",
-        "en": "Spotify API error (status {status_code})",
     },
 }

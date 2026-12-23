@@ -1,0 +1,77 @@
+[
+  {
+    "name": "ampersand",
+    "typed": "Q&A: R&D at AT&T, fish & chips",
+    "stored": "Q&A: R&D at AT&T, fish & chips"
+  },
+  {
+    "name": "quote",
+    "typed": "> Fish & chips\n> a -> b\n\nAfter *the* quote",
+    "stored": "> Fish & chips\n> a -> b\n\nAfter *the* quote"
+  },
+  {
+    "name": "comparison",
+    "typed": "2 < 3 and 5 > 4, I <3 it",
+    "stored": "2 < 3 and 5 > 4, I <3 it"
+  },
+  {
+    "name": "code",
+    "typed": "Run `a && b > c < 1` today\n\n```\nif (a && b < 2) {}\n```",
+    "stored": "Run `a && b > c < 1` today\n\n```\nif (a && b < 2) {}\n```"
+  },
+  {
+    "name": "query link",
+    "typed": "[open](https://example.com/a?b=1&c=2&copy=3)",
+    "stored": "[open](https://example.com/a?b=1&c=2\u00a9=3)"
+  },
+  {
+    "name": "literal references",
+    "typed": "&lt;script&gt;alert(1)&lt;/script&gt;",
+    "stored": "&lt;script>alert(1)&lt;/script>"
+  },
+  {
+    "name": "double encoded",
+    "typed": "&amp;lt;script&amp;gt;alert(1)&amp;lt;/script&amp;gt;",
+    "stored": "&amp;lt;script&amp;gt;alert(1)&amp;lt;/script&amp;gt;"
+  },
+  {
+    "name": "nested tags",
+    "typed": "<<b></b>script>alert(1)<<b></b>/script>",
+    "stored": "<<b></b>script>alert(1)<<b></b>/script>"
+  },
+  {
+    "name": "split tags",
+    "typed": "<scr<script></script>ipt>alert(1)</scr<script></script>ipt>",
+    "stored": "ipt>alert(1)ipt>"
+  },
+  {
+    "name": "nul",
+    "typed": "<\u0000script>alert(1)</script> and &lt;\u0000img src=x onerror=alert(1)>",
+    "stored": " and &lt;img src=x onerror=alert(1)>"
+  },
+  {
+    "name": "bom reference",
+    "typed": "&lt;&#xFEFF;img src=x onerror=alert(1)> &lt;&#1;svg onload=alert(1)>",
+    "stored": "&lt;img src=x onerror=alert(1)> &lt;svg onload=alert(1)>"
+  },
+  {
+    "name": "comment",
+    "typed": "&lt;!--x--> &lt;?php &lt;/p>",
+    "stored": "&lt;!--x--> &lt;?php &lt;/p>"
+  },
+  {
+    "name": "event handler",
+    "typed": "<p onclick=\"alert(1)\">hi</p><img src=x onerror=alert(1)><svg onload=alert(1)></svg>",
+    "stored": "<p>hi</p>"
+  },
+  {
+    "name": "javascript links",
+    "typed": "<a href=\"javascript:alert(1)\">a</a> [b](javascript:alert(1)) [c](javascript&colon;alert(1)) [d](jav&#x09;ascript:alert(1)) <javascript:alert(1)>",
+    "stored": "<a rel=\"noopener noreferrer\">a</a> [b](javascript:alert(1)) [c](javascript:alert(1)) [d](jav\tascript:alert(1)) "
+  },
+  {
+    "name": "attribute breakout",
+    "typed": "<a href=\"https://e.example/\" title=\"a&gt;&quot; onmouseover=&quot;alert(1)\">t</a> [u](https://e.example/ \"x&quot; onclick=&quot;y\")",
+    "stored": "<a href=\"https://e.example/\" title=\"a>&quot; onmouseover=&quot;alert(1)\" rel=\"noopener noreferrer\">t</a> [u](https://e.example/ \"x\" onclick=\"y\")"
+  }
+]

@@ -155,7 +155,6 @@ def test_migration_settings_use_release_environment_and_required_secrets(
         ("INTERNAL_HMAC_SECRET", "internal-hmac-secret"),
         ("MFA_TOTP_ENCRYPTION_KEYS", "mfa-totp-encryption-keys"),
         ("SPICEDB_PRESHARED_KEY", "spicedb-preshared-key"),
-        ("SPOTIFY_TOKEN_SECRET", "spotify-token-secret"),
         ("TOKEN_HMAC_SECRET", "token-hmac-secret"),
         ("WS_HUB_INTERNAL_SECRET", "ws-hub-internal-secret"),
     )

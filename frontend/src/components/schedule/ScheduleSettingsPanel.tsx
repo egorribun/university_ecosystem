@@ -157,11 +157,11 @@ export function ScheduleSettingsPanel({
                           : "border-border-subtle bg-surface text-text-primary hover:bg-surface-hover"
                       )}
                     >
-                      {weekOffset === 0
-                        ? t("schedule:toolbar.thisWeek")
-                        : weekOffset > 0
-                          ? t("schedule:toolbar.weekOffset", { offset: `+${weekOffset}` })
-                          : t("schedule:toolbar.weekOffset", { offset: String(weekOffset) })}
+                      {weekOffset > 0
+                        ? t("schedule:toolbar.weekOffset", { offset: `+${weekOffset}` })
+                        : weekOffset < 0
+                          ? t("schedule:toolbar.weekOffset", { offset: String(weekOffset) })
+                          : t("schedule:toolbar.thisWeek")}
                     </button>
                     <button
                       type="button"

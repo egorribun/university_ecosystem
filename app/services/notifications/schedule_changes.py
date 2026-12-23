@@ -37,10 +37,14 @@ _WEEKDAYS = frozenset(
 def is_significant_change(
     previous: Mapping[str, Any], current: Mapping[str, Any] | None
 ) -> bool:
-    """A cancellation always matters; an update matters when any field differs."""
+    """A cancellation always matters; an update matters when a shown field differs.
+
+    The teacher's account is recorded for the history only: linking it changes
+    nothing a student sees.
+    """
     if current is None:
         return bool(previous)
-    return dict(previous) != dict(current)
+    return {**previous, "teacher_id": None} != {**current, "teacher_id": None}
 
 
 def _group_ids(*states: Mapping[str, Any] | None) -> list[uuid.UUID]:

@@ -11,6 +11,12 @@ import * as v from "valibot"
  *   w — signed integer offset from current week (0 = this week, -1 =
  *       previous, +1 = next). Absent when w=0 (clean URL).
  *
+ *   lesson — a lesson whose details to open once, as the search dialog links
+ *       it; the page removes it from the URL after opening them.
+ *
+ *   group — the group whose timetable holds that lesson, for a viewer whose
+ *       own group it is not; removed from the URL together with `lesson`.
+ *
  * Accept BOTH number and numeric-string for `w`.
  *
  * Per the Map URL-sync gotcha (`tokens/map.ts schema.ts`),
@@ -28,14 +34,17 @@ import * as v from "valibot"
  * with an additional integer regex guard on the string variant (week
  * offset must be a signed integer; map coords can be floats).
  */
+// `v.fallback` discards every validation issue, so the checks carry no messages.
 export const scheduleSearchSchema = v.object({
+  group: v.fallback(v.optional(v.string()), undefined),
+  lesson: v.fallback(v.optional(v.string()), undefined),
   w: v.fallback(
     v.optional(
       v.union([
-        v.pipe(v.number(), v.integer("Week offset must be an integer")),
+        v.pipe(v.number(), v.integer()),
         v.pipe(
           v.string(),
-          v.regex(/^-?\d+$/, "Week offset must be an integer"),
+          v.regex(/^-?\d+$/),
           v.transform((s) => Number.parseInt(s, 10))
         ),
       ])

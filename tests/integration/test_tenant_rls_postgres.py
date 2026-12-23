@@ -17,6 +17,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from app.core.db.listeners import set_pg_tenant_context
 from app.core.tenant import bypass_rls_ctx, tenant_id_ctx
 from tests.fixtures import owned_baseline_postgres as owned
+from tests.integration.test_chat_membership_http_postgres import _committed_head
 
 initialize_database_for_tests = owned.initialize_database_for_tests
 prepare_database = owned.prepare_database
@@ -77,7 +78,8 @@ def rls_schema(request: pytest.FixtureRequest) -> Iterator[SimpleNamespace]:
         "Tenant RLS tests require --timeout-disable-debugger-detection"
     )
     server = request.getfixturevalue("owned_baseline_server")
-    with owned.committed_baseline(server) as baseline:
+    # The schedule model has columns of later revisions.
+    with _committed_head(server) as baseline:
         ordinary_role = "tenant_reader_" + uuid.uuid4().hex
         bypass_role = "tenant_member_" + uuid.uuid4().hex
         credential = uuid.uuid4().hex + uuid.uuid4().hex

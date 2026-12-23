@@ -612,7 +612,7 @@ def _assert_zap_pipeline(workflow: dict) -> None:
     artifact = by_name[ZAP_ARTIFACT_NAME]
     assert (
         sarif["uses"]
-        == "github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3"
+        == "github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c"
     )
     assert (
         artifact["uses"]

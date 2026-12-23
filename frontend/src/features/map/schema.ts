@@ -23,6 +23,9 @@ import { CAMPUS_AREA_BOUNDS } from "@/constants/campus"
  *
  * All five must be present together for the consumer to apply URL state
  * (partial state would jumpTo a center without zoom or pitch — confusing UX).
+ *
+ *   place — a building, room or POI to select once (see `place.ts`); the map
+ *           removes it from the URL after selecting it.
  */
 
 /**
@@ -60,6 +63,7 @@ export const mapSearchSchema = v.object({
   lng: numericField(CAMPUS_AREA_BOUNDS.west, CAMPUS_AREA_BOUNDS.east),
   p: numericField(0, 70),
   b: numericField(0, 360),
+  place: v.fallback(v.optional(v.string()), undefined),
 })
 
 export type MapSearch = v.InferOutput<typeof mapSearchSchema>

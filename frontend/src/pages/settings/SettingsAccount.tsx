@@ -2,24 +2,14 @@ import { useId, useMemo, useState } from "react"
 import { useTranslation } from "react-i18next"
 
 import { useAuth } from "@/contexts/AuthContext"
-import { useNowPlaying } from "@/hooks/useNowPlaying"
 import { AchievementsSection } from "@/components/profile/AchievementsSection"
-import { NowPlayingCard } from "@/components/profile/NowPlayingCard"
 import {
   formatAchievementDate,
   parseAchievements,
   type AchievementItem,
 } from "@/components/profile/profileUtils"
 import { useCampusDisplayTimezone } from "@/contexts/CampusTimezoneContext"
-import {
-  Button,
-  Dialog,
-  DialogActions,
-  DialogContent,
-  DialogTitle,
-  SectionCard,
-  SectionTitle,
-} from "@/components/settings"
+import { Button, Dialog, DialogActions, DialogContent, DialogTitle } from "@/components/settings"
 
 import { ProfileSection } from "./sections"
 import type { SetSnackbar } from "./types"
@@ -34,7 +24,7 @@ interface SettingsAccountProps {
 
 /**
  * The Account tab (former profile page): the profile card with inline
- * editing, then compact Achievements and "Now playing" sections.
+ * editing, then a compact Achievements section.
  */
 export function SettingsAccount({ setSnackbar, editRequested, onEditEnd }: SettingsAccountProps) {
   const { t, i18n } = useTranslation(["profile", "common"])
@@ -45,15 +35,6 @@ export function SettingsAccount({ setSnackbar, editRequested, onEditEnd }: Setti
   const [editing, setEditing] = useState(false)
   const achievementTitleId = useId()
   const achievementDescId = useId()
-  const nowPlayingTitleId = useId()
-
-  const spotifyConnected = Boolean(user?.spotify_connected || user?.spotify_is_connected)
-  const nowPlaying = useNowPlaying(spotifyConnected).data ?? null
-  const showNowPlaying = Boolean(
-    spotifyConnected &&
-    nowPlaying &&
-    (nowPlaying.track_id || nowPlaying.track_name || nowPlaying.artists.length > 0)
-  )
   const rawAchievements = user?.profile_detail?.achievements
   const achievements = useMemo(() => parseAchievements(rawAchievements), [rawAchievements])
   const displayTimeZone = useCampusDisplayTimezone()
@@ -78,13 +59,6 @@ export function SettingsAccount({ setSnackbar, editRequested, onEditEnd }: Setti
       {editing ? null : (
         <AchievementsSection achievements={achievements} onAchievementClick={setAchievementOpen} />
       )}
-
-      {showNowPlaying && nowPlaying ? (
-        <SectionCard component="section" aria-labelledby={nowPlayingTitleId}>
-          <SectionTitle id={nowPlayingTitleId}>{t("profile:sections.nowPlaying")}</SectionTitle>
-          <NowPlayingCard data={nowPlaying} />
-        </SectionCard>
-      ) : null}
 
       <Dialog
         open={!!achievementOpen}

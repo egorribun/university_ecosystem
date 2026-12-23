@@ -19,7 +19,8 @@ _DEFAULT_BADGE = _DEFAULT_ICON
 _SYSTEM_ICON = "/guu_logo.png"
 
 
-_TAG_RE = re.compile(r"<[^>]+>")
+# Only what can open a tag: "a < b" and "<3" are words.
+_TAG_RE = re.compile(r"<[A-Za-z!/?][^>]*>")
 _SPACE_RE = re.compile(r"\s+")
 # A date followed by an hour. ``fromisoformat`` also reads a bare date, or one
 # with a zone suffix, and would give it a time of day the sender never wrote.

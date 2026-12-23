@@ -22,6 +22,7 @@ import ForgotPassword from "@/pages/ForgotPassword"
 import ResetPassword from "@/pages/ResetPassword"
 import i18n from "@/i18n/config"
 import type { User } from "@/types/User"
+import type { TeacherAccountOut, UnlinkedTeacherOut } from "@/api/generated"
 
 // Keep the dashboard translation contract independent from the wall-clock.
 // `useClock` schedules a real minute-alignment timeout; under slow mutation
@@ -91,9 +92,6 @@ const {
       dnd_end: null,
       timezone: null,
     },
-    spotify_connected: false,
-    spotify_display_name: null,
-    spotify_is_connected: false,
     is_active: true,
     mfa_required: false,
     mfa_default_method: null,
@@ -232,6 +230,11 @@ const {
     recent: [{ title: "Volunteer Day", date: "2025-09-12", role: "helper" }],
   }
 
+  const unlinkedTeachers: UnlinkedTeacherOut[] = [
+    { teacher: "Dr. Matrix", lessons: 1, groups: ["IU5-21"] },
+  ]
+  const teacherAccounts: TeacherAccountOut[] = []
+
   const apiGetMock = vi.fn((url: string): ApiResponse => {
     if (url === "/stats/attendance") return Promise.resolve({ data: attendanceSummary })
     if (url === "/stats/grades") return Promise.resolve({ data: gradeSummary })
@@ -255,12 +258,10 @@ const {
     if (url === "/notifications" || url === "/api/v1/notifications")
       return Promise.resolve({ data: notificationsResponse })
     if (url === "/groups") return Promise.resolve({ data: scheduleGroups })
+    if (url === "/schedule/unlinked-teachers") return Promise.resolve({ data: unlinkedTeachers })
+    if (url === "/schedule/teacher-accounts") return Promise.resolve({ data: teacherAccounts })
     if (url.startsWith("/schedule/")) return Promise.resolve({ data: scheduleLessons })
     if (url === "/users") return Promise.resolve({ data: adminUsers })
-    if (url === "/spotify/auth-url")
-      return Promise.resolve({
-        data: { url: "https://accounts.spotify.com/authorize?client_id=1" },
-      })
     return Promise.resolve({ data: [] })
   })
 
@@ -378,16 +379,6 @@ vi.mock("@/contexts/AuthContext", () => ({
 
 vi.mock("@/hooks/useScheduleData", () => ({
   useScheduleData: () => scheduleDataMock,
-}))
-
-vi.mock("@/hooks/useNowPlaying", () => ({
-  useNowPlaying: () => ({
-    data: null,
-    isFetching: false,
-    status: "success",
-    refetch: vi.fn(),
-  }),
-  nowPlayingQueryKey: ["now-playing"],
 }))
 
 vi.mock("@/hooks/useWeather", () => ({
@@ -648,11 +639,13 @@ describe("page translations", () => {
     // The legacy MUI select still exposes its label text without a name. Assert the
     // rendered label so we track the translation until the filter is replaced in Tailwind.
     expect(screen.getByText("Role", { selector: "label" })).toBeInTheDocument()
+    expect(await screen.findByRole("button", { name: "Link “Dr. Matrix”" })).toBeInTheDocument()
 
     await user.click(screen.getByTestId("lang-toggle"))
 
     expect(await screen.findByRole("heading", { name: "Пользователи" })).toBeInTheDocument()
     expect(screen.getByText("Роль", { selector: "label" })).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Связать «Dr. Matrix»" })).toBeInTheDocument()
   })
 
   it("switches dashboard page translations", async () => {

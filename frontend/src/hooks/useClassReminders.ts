@@ -10,8 +10,6 @@ export type RemindItem = {
   tag?: string
 }
 
-type Timer = { id: number; at: number; key: string }
-
 function scheduleAt(ts: number, cb: () => void) {
   const delay = Math.max(0, ts - Date.now())
   return window.setTimeout(cb, delay)
@@ -37,11 +35,11 @@ export function useClassReminders(
   opts?: { defaultMinutesBefore?: number }
 ) {
   const { t } = useTranslation("notifications")
-  const timers = useRef<Timer[]>([])
+  const timers = useRef<number[]>([])
   const defMins = Math.max(0, opts?.defaultMinutesBefore ?? 10)
 
   const clearAll = useCallback(() => {
-    for (const t of timers.current) clearTimeout(t.id)
+    for (const id of timers.current) clearTimeout(id)
     timers.current = []
   }, [])
 
@@ -54,7 +52,6 @@ export function useClassReminders(
   }, [])
 
   useEffect(() => {
-    clearAll()
     if (!items || !items.length) return
 
     items.forEach((ev) => {
@@ -62,7 +59,6 @@ export function useClassReminders(
       const at = new Date(ev.when).getTime() - mins * 60000
       if (!Number.isFinite(at) || at <= Date.now()) return
 
-      const key = String(ev.id) + ":" + at
       const cb = async () => {
         if (!("Notification" in window) || Notification.permission !== "granted") return
         const data = { url: ev.url || "/", id: ev.id, type: "reminder" }
@@ -91,7 +87,7 @@ export function useClassReminders(
       }
 
       const id = scheduleAt(at, cb)
-      timers.current.push({ id, at, key })
+      timers.current.push(id)
     })
 
     return clearAll

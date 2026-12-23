@@ -21,6 +21,7 @@ from .content_size import ContentSizeLimitMiddleware
 from .input_guard import NulCharacterGuardMiddleware
 from .request_id import RequestIDMiddleware
 from .response_hardening import ResponseHardeningMiddleware
+from .search_privacy import SearchTextPrivacyMiddleware
 from .tenant import TenantContextMiddleware
 
 logger = get_logger(__name__)
@@ -172,8 +173,8 @@ def configure_middleware(app: FastAPI, settings: Settings) -> None:
     Starlette's ``add_middleware`` prepends to ``app.user_middleware`` (last added
     is outermost). Registering innermost-to-outermost yields runtime execution:
 
-    ProxyHeaders -> RequestID -> PrometheusMetrics -> SecurityHeaders
-    -> ResponseHardening -> CORS -> TrustedHost -> ContentSizeLimit
+    ProxyHeaders -> RequestID -> SearchTextPrivacy -> PrometheusMetrics
+    -> SecurityHeaders -> ResponseHardening -> CORS -> TrustedHost -> ContentSizeLimit
     -> NulCharacterGuard -> RateLimit -> InternalAccess -> CSRF -> Brotli
     -> TenantContext -> Router.
     """
@@ -222,10 +223,14 @@ def configure_middleware(app: FastAPI, settings: Settings) -> None:
     # 11. Promote Prometheus metrics outside SecurityHeaders so early rejections count
     _promote_prometheus_middleware(app)
 
-    # 12. Request correlation ID (outermost before ProxyHeaders so all logs & errors have it)
+    # 12. Hide search text from traces and error reports, outside everything that
+    # can reject or fail a request
+    app.add_middleware(SearchTextPrivacyMiddleware)
+
+    # 13. Request correlation ID (outermost before ProxyHeaders so all logs & errors have it)
     app.add_middleware(RequestIDMiddleware)
 
-    # 13. Outermost: Proxy header normalization so client IP/scheme are trusted downstream
+    # 14. Outermost: Proxy header normalization so client IP/scheme are trusted downstream
     if ProxyHeadersMiddleware is not None and (
         trusted_proxies := settings.trusted_proxies_list
     ):

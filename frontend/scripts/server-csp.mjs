@@ -11,7 +11,6 @@ const DEFAULT_CONNECT_SOURCES = Object.freeze([
   "https://*.push.apple.com",
   "https://*.push.services.mozilla.com",
   "https://api.open-meteo.com",
-  "https://api.spotify.com",
   "https://fcm.googleapis.com",
   "https://fcmregistrations.googleapis.com",
   "https://tiles.openfreemap.org",
@@ -67,8 +66,8 @@ export function buildNodeCspHeaders(nonce, { upgradeInsecureRequests = true } = 
     `script-src 'self' 'nonce-${nonce}' 'strict-dynamic' ` +
       "https://accounts.google.com 'report-sample' 'wasm-unsafe-eval'",
     "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
-    // Spotify album art is the only third-party image (ADR-047, 2026-11-21).
-    "img-src 'self' data: blob: https://i.scdn.co",
+    // No third-party image origin (ADR-047, ADR-062).
+    "img-src 'self' data: blob:",
     `connect-src ${connectSources}`,
     "font-src 'self' data: https://fonts.gstatic.com",
     "object-src 'none'",

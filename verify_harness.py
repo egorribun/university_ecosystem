@@ -643,7 +643,9 @@ class TestHierarchicalRules(unittest.TestCase):
         self.assertIn("ADR-047", content)
         self.assertIn("Tier 0 files", content)
         self.assertIn("100% line", content)
-        self.assertIn("current contract floors until ADR-047 stage Q3", content)
+        self.assertIn(
+            "keep their current contract floors: 100% for every measured total", content
+        )
         self.assertIn("ADR-047 stage Q1 keeps full", content)
         self.assertIn("nightly/manual lanes outside the MVP release gate", content)
         self.assertIn("Q1/Q4 source migration is", content)

@@ -1,18 +1,17 @@
 # Admin visual smoke monitoring (`frontend/scripts/admin-visual-smoke.mjs`).
 #
 # This workflow performs a real browser-context login with the seeded admin
-# account, then runs the app through Caddy, Node SSR, and the backend. It
-# verifies five admin routes in English and Russian, each in light and dark
+# account, then runs the app through Caddy, Node SSR, the backend and SpiceDB.
+# It verifies five admin routes in English and Russian, each in light and dark
 # themes. A capture is valid only when the `/dashboard` bootstrap succeeds,
 # the authenticated client route, document language, main landmark, admin
-# theme and localized heading match, and a screenshot is written. Hydration
-# errors fail the run. Artifacts contain sanitized sidecars and screenshots
-# from this invocation only.
-#
-# What a passing run does not prove: that admin data loads. The job starts no
-# SpiceDB, so admin API requests that ask it for permission (audit log, feature
-# flags, notification dead letters) answer HTTP 503 and the smoke still passes:
-# a capture checks the page shell and its heading, not the API responses.
+# theme and localized heading match, the page shows its seeded data (or, for
+# the empty feature flag registry, its empty state) from an API call that
+# answered 200, and a screenshot is written. Every 4xx/5xx API answer, failed
+# request, uncaught page error and hydration error fails the run, and a seeded
+# student must get no admin data. Artifacts contain sanitized sidecars,
+# screenshots and `violations.txt` (page, method, redacted path) from this
+# invocation only.
 #
 # Manual runs use `workflow_dispatch`; scheduled runs use Monday 03:00 UTC.
 # GitHub requires this workflow file to be present on the repository's default
@@ -20,14 +19,16 @@
 # feature branch is not an active scheduled workflow.
 #
 # The job starts PostgreSQL, Redis (cache and a separate session-revocation
-# instance) and NATS services, runs migrations and seeds a dedicated admin
-# account, then starts the backend, Node SSR, and Caddy. `/api/v1/*` and
-# `/.well-known/*` route to the backend; other requests route to Node SSR.
-# The admin account is seeded server-side because public registration cannot
-# assign the admin role.
+# instance) and NATS services and SpiceDB (the image pin of
+# docker-compose.yml, with the in-memory datastore), runs migrations, seeds the
+# demo student, the admin data and the admin's grant from `schema.zed`, then
+# starts the backend, Node SSR, and Caddy. `/api/v1/*` and `/.well-known/*`
+# route to the backend; other requests route to Node SSR. The admin account is
+# seeded server-side because public registration cannot assign the admin role.
 #
-# Exit codes: 0 means all 20 captures pass with no hydration errors; 1 means a
-# bootstrap, route, locale, or screenshot check failed; 2 means a hydration
+# Exit codes: 0 means all 20 captures pass with no violations; 1 means a
+# bootstrap, route, locale, data, network, page-error, access or screenshot
+# check failed; 2 means a hydration
 # error was found; 3 means the login token is not RS256; 4 means the JWKS
 # endpoint has no usable RSA key. The summary step independently checks capture
 # completeness and page/screenshot readiness before the workflow concludes.
@@ -61,6 +62,9 @@ jobs:
       FRONTEND_ORIGINS: http://localhost:8080
       APP_BASE_URL: http://localhost:8080
       DATABASE_URL: "postgresql+asyncpg://test:test@localhost:5432/test_admin_smoke" # pragma: allowlist secret
+      # The SpiceDB container below: plaintext, published on loopback only.
+      SPICEDB_ENDPOINT: "127.0.0.1:50051"
+      SPICEDB_INSECURE: "true"
       UE_SEED_TARGET: admin-smoke
       OTEL_SDK_DISABLED: "true"
       ALGORITHM: "RS256"
@@ -147,7 +151,7 @@ jobs:
         run: uv sync --frozen
 
       - name: Install wasm-pack
-        uses: taiki-e/install-action@6b1983e84476c97f6b18dcdbcd440e2c7b9cb579 # v2.91.0
+        uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
         with:
           tool: wasm-pack@0.15.0
 
@@ -225,10 +229,45 @@ jobs:
           printf '::add-mask::%s\n' "$key"
           printf 'value=%s\n' "$key" >> "$GITHUB_OUTPUT"
 
+      - name: Generate masked authorization and audit keys
+        id: service_keys
+        shell: bash
+        run: |
+          for name in spicedb audit; do
+            key="$(python -c 'import secrets; print(secrets.token_hex(32))')"
+            printf '::add-mask::%s\n' "$key"
+            printf '%s=%s\n' "$name" "$key" >> "$GITHUB_OUTPUT"
+          done
+
+      - name: Start SpiceDB
+        # The image pin of the Compose stack; a contract test keeps them equal.
+        # Ready means its gRPC server answers the health probe. The image has no
+        # shell, so the probe runs through `docker exec`, not `--health-cmd`.
+        env:
+          SPICEDB_GRPC_PRESHARED_KEY: ${{ steps.service_keys.outputs.spicedb }}
+        run: |
+          docker run -d --name spicedb -p 127.0.0.1:50051:50051 \
+            -e SPICEDB_GRPC_PRESHARED_KEY -e SPICEDB_GRPC_NO_TLS=true \
+            authzed/spicedb:v1.56.2@sha256:aa96009a0477f8a759149823407d47ad16d1a74390bae3102b3b0b7143502764 \
+            serve --datastore-engine memory \
+            --telemetry-endpoint= --skip-release-check=true
+          for _ in {1..30}; do
+            if docker exec spicedb grpc_health_probe -addr=:50051; then
+              echo "OK: SpiceDB ready"
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "::error::SpiceDB did not become ready within 60s"
+          docker logs spicedb || true
+          exit 1
+
       - name: Start backend
         env:
           JWT_ISSUER: university-ecosystem
           CSRF_HMAC_SECRET: ${{ steps.csrf_signing_key.outputs.value }}
+          SPICEDB_PRESHARED_KEY: ${{ steps.service_keys.outputs.spicedb }}
+          AUDIT_LOG_SECRET: ${{ steps.service_keys.outputs.audit }}
         # Mirrors the visual-audit.yml "Start backend" step.
         run: |
           uv run uvicorn app.main:app --host 127.0.0.1 --port 8000 --log-level debug > /tmp/backend.log 2>&1 &
@@ -277,8 +316,19 @@ jobs:
           printf '::add-mask::%s\n' "$password"
           printf 'password=%s\n' "$password" >> "$GITHUB_OUTPUT"
 
+      - name: Generate masked demo student password
+        id: student_password
+        shell: bash
+        run: |
+          password="$(python -c 'import secrets; print(secrets.token_urlsafe(32) + "!Aa0")')"
+          printf '::add-mask::%s\n' "$password"
+          printf 'password=%s\n' "$password" >> "$GITHUB_OUTPUT"
+
       - name: Seed demo data
-        # Base demo content does not need the ephemeral admin password.
+        # The demo student is the normal user of the access check. It gets its
+        # own password, never the admin one.
+        env:
+          TEST_PASSWORD: ${{ steps.student_password.outputs.password }}
         run: |
           uv run python scripts/seed_demo_data.py
           echo "OK: demo data seeded"
@@ -287,7 +337,15 @@ jobs:
         # Reuse the run-scoped password for the real browser login.
         env:
           TEST_PASSWORD: ${{ steps.admin_smoke_password.outputs.password }}
+          AUDIT_LOG_SECRET: ${{ steps.service_keys.outputs.audit }}
         run: uv run python scripts/seed_admin_data.py
+
+      - name: Grant the seeded admin in SpiceDB
+        # The live stand's authorization seed: writes schema.zed and the admin
+        # relation, then checks that SpiceDB confirms it.
+        env:
+          SPICEDB_PRESHARED_KEY: ${{ steps.service_keys.outputs.spicedb }}
+        run: uv run python scripts/seed_live_authorization.py
 
       - name: Start frontend Node SSR
         # Start the production Node SSR server on :3000.
@@ -391,6 +449,7 @@ jobs:
           ORIGIN: http://localhost:8080
           TEST_EMAIL: admin@university.dev
           TEST_PASSWORD: ${{ steps.admin_smoke_password.outputs.password }}
+          TEST_USER_PASSWORD: ${{ steps.student_password.outputs.password }}
         run: node ./scripts/admin-visual-smoke.mjs
         continue-on-error: true
 
@@ -473,7 +532,12 @@ jobs:
               }
             }
             const incomplete = files.length !== 20 || locales.size !== 2;
-            const monitoringFailed = captureFailed > 0 || incomplete || totalHydration > 0;
+            const violationsFile = path.join(dir, "violations.txt");
+            const violations = fs.existsSync(violationsFile)
+              ? fs.readFileSync(violationsFile, "utf8").split("\n").filter(Boolean)
+              : [];
+            const monitoringFailed =
+              captureFailed > 0 || incomplete || totalHydration > 0 || violations.length > 0;
             lines.push("");
             if (totalHydration > 0) {
               lines.push(`⚠ **${totalHydration} hydration error(s) detected across ${files.length} capture(s)** — review the current-run screenshots and sanitized sidecars.`);
@@ -484,8 +548,12 @@ jobs:
             if (incomplete) {
               lines.push(`⚠ **Incomplete run: ${files.length}/20 captures and ${locales.size}/2 locales found.**`);
             }
+            if (violations.length > 0) {
+              lines.push(`⚠ **${violations.length} violation(s)** (network, page error, data or access):`);
+              lines.push("", "```text", ...violations.slice(0, 100), "```");
+            }
             if (!monitoringFailed) {
-              lines.push(`✅ **All ${files.length} captures clean** (bootstrap HTTP 200 + authenticated + ready page + screenshot + 0 hydration errors).`);
+              lines.push(`✅ **All ${files.length} captures clean** (bootstrap HTTP 200 + authenticated + seeded data + screenshot + 0 violations and hydration errors).`);
             } else {
               lines.push("❌ **Admin smoke monitoring failed; inspect the current run artifact.**");
             }
@@ -502,7 +570,7 @@ jobs:
         run: |
           if [ -n "$BACKEND_PID" ]; then kill "$BACKEND_PID" 2>/dev/null || true; fi
           if [ -n "$FRONTEND_PID" ]; then kill "$FRONTEND_PID" 2>/dev/null || true; fi
-          docker rm -f caddy 2>/dev/null || true
+          docker rm -f caddy spicedb 2>/dev/null || true
 
       - name: Upload smoke reports
         # 30-day retention (vs visual-audit's 14) — enables quarterly trend
@@ -523,5 +591,5 @@ jobs:
         # upload steps have run, so scheduled runs are visible as failed.
         if: always() && (steps.smoke.outcome == 'failure' || steps.summary.outputs.failed == 'true')
         run: |
-          echo "::error::Admin smoke detected a bootstrap, route, locale, screenshot, or hydration violation. Review the step summary and current-run artifact."
+          echo "::error::Admin smoke detected a bootstrap, route, locale, data, network, access, screenshot, or hydration violation. Review the step summary and current-run artifact."
           exit 1

@@ -185,7 +185,7 @@ def test_notification_once_id_is_application_owned_uuid7_without_server_default(
     assert column["exception_kind"] == "inherited_uuid7_primary_key"
     assert column["exception_owner"] == "backend-platform"
     policy = json.loads(POLICY_PATH.read_text(encoding="utf-8"))
-    assert len(policy["exceptions"]) == 42
+    assert len(policy["exceptions"]) == 43
     record = next(
         item
         for item in policy["exceptions"]

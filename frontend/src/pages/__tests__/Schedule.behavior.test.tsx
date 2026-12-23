@@ -1,28 +1,43 @@
 import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react"
 import { QueryClient } from "@tanstack/react-query"
-import { useEffect, useReducer, type ComponentType, type ReactNode } from "react"
+import {
+  useEffect,
+  useReducer,
+  type ComponentProps,
+  type ComponentType,
+  type ReactNode,
+} from "react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import Schedule from "@/pages/Schedule"
 import { CampusTimezoneProvider } from "@/contexts/CampusTimezoneContext"
 import { AuthBootstrapContext } from "@/contexts/AuthBootstrapContext"
 import { renderWithRouter } from "@/tests/helpers/renderWithRouter"
+import { useScheduleURLSync } from "@/hooks/useScheduleURLSync"
 import { getConfirmedUserId } from "@/stores/authIdentity"
 import { acceptBrowserSessionGeneration } from "@/stores/sessionEpoch"
 import type { UserState } from "@/types/Auth"
+import type { Lesson } from "@/components/schedule/scheduleUtils"
+import type { useSchedulePage } from "@/contexts/SchedulePageContext"
+import type { useScheduleData } from "@/hooks/useScheduleData"
+
+type ScheduleData = ReturnType<typeof useScheduleData>
 
 const {
   apiMocks,
   authState,
   scheduleState,
   uiState,
+  urlState,
   pageState,
   mediaState,
   keyboardState,
+  settingsPanelState,
+  motionState,
   scrollToElement,
   baseLesson,
 } = vi.hoisted(() => {
-  const lesson = {
+  const lesson: Lesson = {
     id: "lesson-42",
     weekday: "Monday",
     parity: "odd",
@@ -33,7 +48,7 @@ const {
     room: "101",
     lesson_type: "lecture",
     group_id: "group-1",
-    creator_id: null as string | null,
+    creator_id: null,
   }
 
   return {
@@ -45,47 +60,78 @@ const {
       loading: false,
       bootstrapPending: false,
     },
+    // Typed by the hook itself: a field the page starts to read is missing here
+    // only until the compiler says so.
     scheduleState: {
       isLoading: false,
-      error: null as Error | null,
+      isIdentityUnconfirmed: false,
+      isPrivateIdentityUnavailable: false,
+      error: null,
+      groups: [],
+      selectedGroup: null,
+      setSelectedGroup: vi.fn(),
+      isOwnGroupSelected: false,
+      isOwnScheduleSettled: false,
+      isScheduleSettled: false,
       schedule: [lesson],
       rawSchedule: [lesson],
+      weekdayConfigs: [],
       weekdayBackend: ["Monday"],
       weekdayLabels: ["Monday"],
       weekdayShort: ["Mon"],
+      lessonTypeConfigs: [],
+      lessonTypeOptions: [],
+      lessonTypeLabels: new Map([["lecture", "Lecture"]]),
+      defaultLessonType: "lecture",
+      toBackendLessonType: (value) => value ?? "lecture",
       hasToday: false,
       todayIdx: 0,
       conflictedIds: new Set<string>(),
-      user: { role: "student" } as { role: string; id?: string },
+      user: { role: "student" } as ScheduleData["user"],
       refresh: vi.fn(),
-      getDayLabel: (value: string) => value,
+      getDayLabel: (value) => value,
       getLessonTypeColor: () => "#3366ff",
       applyScheduleUpdate: vi.fn(),
-      currentLesson: null as any,
-      nextLesson: null as any,
+      currentLesson: null,
+      nextLesson: null,
       nowTick: new Date("2024-03-25T08:00:00.000Z"),
-      lessonDaysForMonth: (month: Date) => new Set<number>(month.getMonth() === 8 ? [7] : [1]),
-      lessonTypeLabels: new Map([["lecture", "Lecture"]]),
+      lessonDaysForMonth: (month) => new Set<number>(month.getMonth() === 8 ? [7] : [1]),
       todayLessons: [],
+      timeLeftText: "",
+      timeLeftShort: "",
       currentProgress: 0,
       currentParity: "odd",
       setCurrentParity: vi.fn(),
-    },
+    } as ScheduleData,
     uiState: {
       weekOffset: 0,
       showPastLessons: true,
       hiddenWeekdays: [] as number[],
       resetPreferences: vi.fn(),
+      setWeekOffset: vi.fn(),
+    },
+    urlState: {
+      params: {} as { w?: number; lesson?: string; group?: string },
+      setParam: vi.fn(),
+      // Applies the change, as the address bar would.
+      setParams: vi.fn((changes: object) => {
+        urlState.params = { ...urlState.params, ...changes }
+      }),
     },
     pageState: {
       activeDialog: null,
-      selectedLesson: null as any,
-      snackbarMessage: null as string | null,
-      snackbarSeverity: "success" as "success" | "error",
+      dialogSessionId: 0,
+      isDialogSessionCurrent: () => true,
+      selectedLesson: null,
+      snackbarMessage: null,
+      snackbarSeverity: "success",
       showSnackbar: vi.fn(),
       hideSnackbar: vi.fn(),
       openDialog: vi.fn(),
-    },
+      closeDialog: vi.fn(),
+      addDay: null,
+      setAddDay: vi.fn(),
+    } as ReturnType<typeof useSchedulePage>,
     mediaState: {
       mobile: false,
       reduced: false,
@@ -94,6 +140,13 @@ const {
     keyboardState: {
       options: null as any,
     },
+    settingsPanelState: {
+      props: null as {
+        googleCalendarUrl: string | null
+        googleCalendarDisabledReason?: string
+      } | null,
+    },
+    motionState: { real: false },
     scrollToElement: vi.fn(),
     baseLesson: lesson,
   }
@@ -131,9 +184,21 @@ vi.mock("@/hooks/useMediaQuery", () => ({
   },
 }))
 
-vi.mock("@/hooks/useScheduleURLSync", () => ({
-  useScheduleURLSync: vi.fn(),
+vi.mock("@/hooks/useURLState", () => ({
+  useURLState: () => ({
+    params: urlState.params,
+    setParam: urlState.setParam,
+    setParams: urlState.setParams,
+  }),
 }))
+
+// The real hook runs; the spy only shows what the page hands to it.
+vi.mock("@/hooks/useScheduleURLSync", async () => {
+  const actual = await vi.importActual<typeof import("@/hooks/useScheduleURLSync")>(
+    "@/hooks/useScheduleURLSync"
+  )
+  return { useScheduleURLSync: vi.fn(actual.useScheduleURLSync) }
+})
 
 vi.mock("@/hooks/useLessonNotes", () => ({
   useLessonNotesMap: () => new Map<string, boolean>(),
@@ -156,6 +221,9 @@ vi.mock("@/stores/scheduleUIStore", () => ({
   useScheduleDisplayPreferences: () => ({ showPastLessons: uiState.showPastLessons }),
   useScheduleUIActions: () => ({ resetPreferences: uiState.resetPreferences }),
   useHiddenWeekdays: () => uiState.hiddenWeekdays,
+  useScheduleUIStore: (
+    select: (state: { weekOffset: number; setWeekOffset: (offset: number) => void }) => unknown
+  ) => select({ weekOffset: uiState.weekOffset, setWeekOffset: uiState.setWeekOffset }),
 }))
 
 vi.mock("@/contexts/SchedulePageContext", () => ({
@@ -215,12 +283,14 @@ vi.mock("@/components/schedule/ScheduleDesktopTable", () => ({
     schedule,
     onDeleteLesson,
     getLessonTypeLabel,
+    todayComplete,
   }: {
     schedule: Array<{ id: string }>
     onDeleteLesson: (id: string) => void
     getLessonTypeLabel: (value?: string | null) => string
+    todayComplete?: boolean
   }) => (
-    <div data-testid="desktop-view">
+    <div data-testid="desktop-view" data-today-complete={String(todayComplete)}>
       <span data-testid="visible-lesson-ids">{schedule.map((lesson) => lesson.id).join(",")}</span>
       <span data-testid="desktop-labels">
         {getLessonTypeLabel("lecture")}|{getLessonTypeLabel("missing")}|{getLessonTypeLabel(null)}
@@ -289,14 +359,24 @@ vi.mock("@/components/schedule/ScheduleMiniCalendar", () => ({
 }))
 
 vi.mock("@/components/schedule/ScheduleSettingsPanel", () => ({
-  ScheduleSettingsPanel: ({ open, onClose }: { open: boolean; onClose: () => void }) =>
-    open ? (
+  ScheduleSettingsPanel: (props: {
+    open: boolean
+    onClose: () => void
+    googleCalendarUrl: string | null
+    googleCalendarDisabledReason?: string
+  }) => {
+    const { open, onClose } = props
+    useEffect(() => {
+      settingsPanelState.props = props
+    })
+    return open ? (
       <div data-testid="settings-panel">
         <button type="button" onClick={onClose}>
           Close settings
         </button>
       </div>
-    ) : null,
+    ) : null
+  },
 }))
 
 vi.mock("@/components/ui/ConfirmDialog", () => ({
@@ -330,14 +410,22 @@ vi.mock("@/components/error/FeatureErrorBoundary", () => ({
   FeatureErrorBoundary: ({ children }: { children: ReactNode }) => <>{children}</>,
 }))
 
-vi.mock("framer-motion", () => ({
-  LazyMotion: ({ children }: { children: ReactNode }) => <>{children}</>,
-  domAnimation: {},
-  AnimatePresence: ({ children }: { children: ReactNode }) => <>{children}</>,
-  m: {
-    div: ({ children }: { children: ReactNode }) => <div>{children}</div>,
-  },
-}))
+vi.mock("framer-motion", async () => {
+  const actual = await vi.importActual<typeof import("framer-motion")>("framer-motion")
+  return {
+    LazyMotion: ({ children }: { children: ReactNode }) => <>{children}</>,
+    domAnimation: {},
+    AnimatePresence: (props: ComponentProps<typeof actual.AnimatePresence>) =>
+      motionState.real ? <actual.AnimatePresence {...props} /> : <>{props.children}</>,
+    m: {
+      div: (props: ComponentProps<typeof actual.m.div>) =>
+        motionState.real ? <actual.m.div {...props} /> : <div>{props.children as ReactNode}</div>,
+    },
+  }
+})
+
+/** The page reads only the id and the role of the signed-in user. */
+const viewer = (user: { id?: string; role: string }) => user as ScheduleData["user"]
 
 async function renderSchedule(timeZone?: string, Page: ComponentType = Schedule) {
   const queryClient = new QueryClient({
@@ -397,14 +485,23 @@ describe("Schedule page behavior", () => {
     scheduleState.weekdayShort = ["Mon"]
     scheduleState.hasToday = false
     scheduleState.todayIdx = 0
-    scheduleState.user = { role: "student" }
+    scheduleState.user = viewer({ role: "student" })
     scheduleState.currentLesson = null
     scheduleState.nextLesson = null
     scheduleState.nowTick = new Date("2024-03-25T08:00:00.000Z")
     scheduleState.currentParity = "odd"
+    scheduleState.todayLessons = []
+    scheduleState.selectedGroup = null
+    scheduleState.weekdayConfigs = []
+    scheduleState.groups = []
+    scheduleState.isOwnScheduleSettled = false
+    scheduleState.isScheduleSettled = false
     uiState.weekOffset = 0
     uiState.showPastLessons = true
     uiState.hiddenWeekdays = []
+    uiState.setWeekOffset.mockClear()
+    urlState.params = {}
+    urlState.setParam.mockClear()
     mediaState.mobile = false
     mediaState.reduced = false
     mediaState.online = true
@@ -413,12 +510,14 @@ describe("Schedule page behavior", () => {
     pageState.snackbarMessage = null
     pageState.snackbarSeverity = "success"
     keyboardState.options = null
+    settingsPanelState.props = null
+    motionState.real = false
     scrollToElement.mockClear()
     apiMocks.delete.mockResolvedValue({})
-    scheduleState.applyScheduleUpdate.mockImplementation(
-      (update: (lessons: typeof scheduleState.rawSchedule) => typeof scheduleState.rawSchedule) =>
-        update(scheduleState.rawSchedule)
-    )
+    vi.mocked(scheduleState.applyScheduleUpdate).mockImplementation((update) => {
+      update(scheduleState.rawSchedule)
+      return undefined
+    })
   })
 
   afterEach(() => {
@@ -621,6 +720,17 @@ describe("Schedule page behavior", () => {
     expect(pageState.openDialog).toHaveBeenCalledWith("details", baseLesson)
   })
 
+  it("opens the details of the lesson the URL sync hands over", async () => {
+    await renderSchedule()
+    const [lessons, openLesson] = vi.mocked(useScheduleURLSync).mock.lastCall!
+    expect(lessons).toBe(scheduleState.rawSchedule)
+    expect(pageState.openDialog).not.toHaveBeenCalled()
+
+    act(() => openLesson!(baseLesson))
+
+    expect(pageState.openDialog).toHaveBeenCalledExactlyOnceWith("details", baseLesson)
+  })
+
   it("maps keyboard columns to the visible weekdays", async () => {
     const tuesdayLesson = { ...baseLesson, id: "lesson-tuesday", weekday: "Tuesday" }
     scheduleState.weekdayBackend = ["Monday", "Tuesday"]
@@ -787,7 +897,7 @@ describe("Schedule page behavior", () => {
     "respects reduced motion %s when scrolling to the current lesson",
     async (reduced) => {
       mediaState.reduced = reduced
-      scheduleState.currentLesson = scheduleState.schedule[0]
+      scheduleState.currentLesson = scheduleState.schedule[0]!
 
       await renderSchedule()
 
@@ -841,8 +951,8 @@ describe("Schedule page behavior", () => {
 
   it("routes keyboard edit and delete callbacks for privileged users", async () => {
     authState.user = { role: "admin" }
-    scheduleState.user = { role: "admin" }
-    pageState.selectedLesson = scheduleState.schedule[0]
+    scheduleState.user = viewer({ role: "admin" })
+    pageState.selectedLesson = scheduleState.schedule[0]!
     await renderSchedule()
 
     act(() => keyboardState.options.onEdit())
@@ -856,9 +966,9 @@ describe("Schedule page behavior", () => {
 
   it("allows teachers to use keyboard edit and delete callbacks", async () => {
     authState.user = { id: "teacher-1", role: "teacher" }
-    scheduleState.user = { id: "teacher-1", role: "teacher" }
+    scheduleState.user = viewer({ id: "teacher-1", role: "teacher" })
     scheduleState.schedule = [{ ...baseLesson, creator_id: "teacher-1" }]
-    pageState.selectedLesson = scheduleState.schedule[0]
+    pageState.selectedLesson = scheduleState.schedule[0]!
     await renderSchedule()
 
     act(() => keyboardState.options.onEdit())
@@ -873,9 +983,9 @@ describe("Schedule page behavior", () => {
     ["seeded without a creator", null],
   ])("ignores keyboard edit and delete for a lesson %s", async (_label, creator) => {
     authState.user = { id: "teacher-1", role: "teacher" }
-    scheduleState.user = { id: "teacher-1", role: "teacher" }
+    scheduleState.user = viewer({ id: "teacher-1", role: "teacher" })
     scheduleState.schedule = [{ ...baseLesson, creator_id: creator }]
-    pageState.selectedLesson = scheduleState.schedule[0]
+    pageState.selectedLesson = scheduleState.schedule[0]!
     await renderSchedule()
 
     act(() => keyboardState.options.onEdit())
@@ -966,7 +1076,7 @@ describe("Schedule page behavior", () => {
       weekday: "Tuesday",
       subject: "Discrete Math",
     }
-    scheduleState.user = { role: "admin" }
+    scheduleState.user = viewer({ role: "admin" })
     scheduleState.weekdayBackend = ["Monday", "Tuesday", "Wednesday"]
     scheduleState.weekdayLabels = ["Monday", "Tuesday", "Wednesday"]
     scheduleState.weekdayShort = ["Mon", "Tue", "Wed"]
@@ -989,7 +1099,7 @@ describe("Schedule page behavior", () => {
     await waitFor(() => expect(apiMocks.delete).toHaveBeenCalledWith("/schedule/lesson-99"))
 
     // Focus an empty cell (Wednesday row 0) -> e/Delete must NOT act on stale selectedLesson.
-    pageState.openDialog.mockClear()
+    vi.mocked(pageState.openDialog).mockClear()
     act(() => keyboardState.options.onSelect(0, 2))
     act(() => keyboardState.options.onEdit())
     act(() => keyboardState.options.onDelete())
@@ -1001,4 +1111,158 @@ describe("Schedule page behavior", () => {
     act(() => keyboardState.options.onEdit())
     expect(pageState.openDialog).toHaveBeenCalledWith("edit", baseLesson)
   })
+  it("opens the week named in the address bar", async () => {
+    urlState.params = { w: 3 }
+
+    await renderSchedule()
+
+    expect(uiState.setWeekOffset).toHaveBeenCalledExactlyOnceWith(3)
+  })
+
+  it("writes a week chosen on the page to the address bar", async () => {
+    await renderSchedule(undefined, ScheduleRerenderHarness)
+    const rerender = rerenderMountedSchedule
+    if (!rerender) throw new Error("Schedule rerender harness is not mounted")
+    expect(urlState.setParam).not.toHaveBeenCalled()
+
+    act(() => {
+      uiState.weekOffset = 2
+      rerender()
+    })
+
+    expect(urlState.setParam).toHaveBeenCalledExactlyOnceWith("w", 2)
+  })
+
+  const linkedGroups = [
+    { id: "group-1", name: "First" },
+    { id: "group-2", name: "Second" },
+  ]
+
+  it("opens the lesson of a linked group only once the page is on that group", async () => {
+    const linked: Lesson = { ...baseLesson, id: "lesson-99", group_id: "group-2" }
+    urlState.params = { group: "group-2", lesson: linked.id }
+    scheduleState.groups = linkedGroups
+    scheduleState.selectedGroup = "group-1"
+    scheduleState.isScheduleSettled = true
+    await renderSchedule(undefined, ScheduleRerenderHarness)
+    expect(scheduleState.setSelectedGroup).toHaveBeenCalledExactlyOnceWith("group-2")
+    expect(pageState.openDialog).not.toHaveBeenCalled()
+
+    act(() => {
+      scheduleState.selectedGroup = "group-2"
+      scheduleState.rawSchedule = [linked]
+      rerenderMountedSchedule!()
+    })
+
+    expect(pageState.openDialog).toHaveBeenCalledExactlyOnceWith("details", linked)
+    // The change closes the dialogs of the old group; the lesson opens after that.
+    expect(vi.mocked(pageState.closeDialog).mock.invocationCallOrder.at(-1)!).toBeLessThan(
+      vi.mocked(pageState.openDialog).mock.invocationCallOrder[0]!
+    )
+    expect(pageState.showSnackbar).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ["the linked group does not hold", "group-1"],
+    ["a group that no longer exists held", "group-9"],
+  ])("reports a linked lesson that %s as missing", async (_case, group) => {
+    urlState.params = { group, lesson: "lesson-gone" }
+    scheduleState.groups = linkedGroups
+    scheduleState.selectedGroup = "group-1"
+    scheduleState.isScheduleSettled = true
+
+    await renderSchedule()
+
+    expect(pageState.showSnackbar).toHaveBeenCalledExactlyOnceWith(
+      "This lesson is no longer in the schedule.",
+      "error"
+    )
+    expect(pageState.openDialog).not.toHaveBeenCalled()
+  })
+
+  it("waits for the linked group's lessons before it calls one missing", async () => {
+    urlState.params = { group: "group-1", lesson: "lesson-gone" }
+    scheduleState.groups = linkedGroups
+    scheduleState.selectedGroup = "group-1"
+
+    await renderSchedule()
+
+    expect(pageState.showSnackbar).not.toHaveBeenCalled()
+    expect(urlState.setParams).not.toHaveBeenCalled()
+  })
+
+  it("passes no keyboard column for today when the campus day is unavailable", async () => {
+    scheduleState.hasToday = false
+    await renderSchedule()
+
+    expect(keyboardState.options.todayColIdx).toBe(-1)
+  })
+
+  it.each([
+    ["has no lessons today", [], false],
+    ["has lessons today and none is left", [baseLesson], true],
+  ])(
+    "tells the views whether a day that %s is complete",
+    async (_label, todayLessons, complete) => {
+      scheduleState.hasToday = true
+      scheduleState.currentLesson = null
+      scheduleState.nextLesson = null
+      scheduleState.todayLessons = todayLessons
+
+      await renderSchedule()
+
+      expect(screen.getByTestId("desktop-view")).toHaveAttribute(
+        "data-today-complete",
+        String(complete)
+      )
+    }
+  )
+
+  it("explains a disabled calendar export to the settings panel only when no lesson can be exported", async () => {
+    scheduleState.selectedGroup = "group-1"
+    scheduleState.weekdayConfigs = [
+      { id: "mon", backend: ["Monday"], long: "Monday", short: "Mon" },
+    ]
+    scheduleState.schedule = [{ ...baseLesson, parity: "both" }]
+    scheduleState.rawSchedule = [...scheduleState.schedule]
+
+    await renderSchedule("Europe/Istanbul")
+    expect(settingsPanelState.props?.googleCalendarUrl).toContain(
+      "https://calendar.google.com/calendar/r/eventedit"
+    )
+    expect(settingsPanelState.props?.googleCalendarDisabledReason).toBeUndefined()
+    cleanup()
+
+    scheduleState.schedule = []
+    scheduleState.rawSchedule = []
+    await renderSchedule("Europe/Istanbul")
+    expect(settingsPanelState.props?.googleCalendarUrl).toBeNull()
+    expect(settingsPanelState.props?.googleCalendarDisabledReason).toBe(
+      "No displayed lesson occurs in the selected week with the current filters."
+    )
+  })
+
+  it("anchors the toast at the bottom centre of the page", async () => {
+    pageState.snackbarMessage = "Lesson saved"
+
+    await renderSchedule()
+
+    // The fixed box the shared Snackbar places the visible toast in.
+    const box = document.querySelector<HTMLElement>(".z-toast")
+    expect(box).toHaveTextContent("Lesson saved")
+    expect(box).toHaveClass("left-1/2", "-translate-x-1/2", "md:bottom-8")
+    expect(box).not.toHaveClass("top-1/2")
+  })
+
+  it.each([false, true])(
+    "shows the lesson view on the first paint, not faded in (reduced motion %s)",
+    async (reduced) => {
+      motionState.real = true
+      mediaState.reduced = reduced
+      await renderSchedule()
+
+      const view = screen.getByTestId("desktop-view").parentElement
+      expect(view).toHaveStyle({ opacity: "1" })
+    }
+  )
 })

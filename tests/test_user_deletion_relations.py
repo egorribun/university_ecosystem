@@ -63,7 +63,6 @@ async def test_delete_account_anonymizes_existing_relations(
     assert profile.status == "deleted"
     assert preferences.timezone is None
     assert await db_session.get(models.EducationPath, target_id) is None
-    assert await db_session.get(models.SpotifyIntegration, target_id) is None
 
 
 @pytest.mark.asyncio

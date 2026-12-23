@@ -1121,7 +1121,7 @@ jobs:
 
       - name: Upload Semgrep SARIF to Code Scanning
         if: ${{ always() }}
-        uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
           sarif_file: ${{ runner.temp }}/semgrep/semgrep.sarif
           category: semgrep-sast
@@ -1552,7 +1552,9 @@ jobs:
           # Lint the DDL each changed revision executes against a live
           # PostgreSQL scratch database. Offline --sql has no inspector, so drop
           # guards render nothing. Only the exact empty-schema baseline receives
-          # its five owner-approved rules; timeout rules remain enabled.
+          # its five owner-approved rules, and only the revision that drops the
+          # emptied Spotify table may drop a table (owner approved 2026-12-22,
+          # ADR-047); timeout rules remain enabled.
           sql_dir="$(mktemp -d)"
           while IFS= read -r migration; do
             [ -z "$migration" ] && continue
@@ -1564,6 +1566,11 @@ jobs:
                 --exclude adding-foreign-key-constraint
                 --exclude prefer-text-field
                 --exclude prefer-bigint-over-int
+              )
+            fi
+            if [[ "$migration" == "alembic/versions/202612220002_drop_spotify_integration.py" ]]; then
+              squawk_args=(
+                --exclude ban-drop-table
               )
             fi
             migration_mode="$(git ls-tree --format='%(objectmode)' HEAD -- "$migration")"
@@ -1948,7 +1955,7 @@ jobs:
           ignore-unfixed: true
 
       - name: Upload Trivy results to GitHub Security tab
-        uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         if: always() && hashFiles('trivy-results.sarif') != ''
         continue-on-error: true
         with:
@@ -2051,7 +2058,7 @@ jobs:
       - name: Upload Trivy results to GitHub Security tab
         if: always() && hashFiles(format('trivy-{0}.sarif', matrix.image_name)) != ''
         continue-on-error: true
-        uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
           sarif_file: "trivy-${{ matrix.image_name }}.sarif"
           category: ${{ matrix.category }}
@@ -2551,7 +2558,6 @@ jobs:
             tests/test_owned_nats_docker_context_pins.py \
             tests/test_owned_nats_runtime_adapter.py \
             tests/test_owned_nats_transport_port.py \
-            tests/test_spotify_fallback.py \
             tests/test_api_dlq.py \
             tests/test_event_create_api_fix.py \
             tests/test_event_time_constraints.py::test_internal_partial_time_update_uses_the_stored_time_pair \
@@ -3468,7 +3474,7 @@ jobs:
             ${{ runner.os }}-cargo-rust-tests-v2-
 
       - name: Install cargo-llvm-cov
-        uses: taiki-e/install-action@6b1983e84476c97f6b18dcdbcd440e2c7b9cb579 # v2.91.0
+        uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
         with:
           # 0.9.1 understands Cargo's build-dir v2 layout used by current
           # nightly Rust, while remaining immutable and reproducible here.
@@ -3619,7 +3625,7 @@ jobs:
           if-no-files-found: error
 
       - name: Install wasm-pack
-        uses: taiki-e/install-action@6b1983e84476c97f6b18dcdbcd440e2c7b9cb579 # v2.91.0
+        uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
         with:
           tool: wasm-pack@0.15.0
 

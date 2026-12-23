@@ -96,6 +96,45 @@ def test_ddl_recorder_does_not_duplicate_transaction_events_as_cursor_sql() -> N
     ]
 
 
+def _event_connection(detect: Callable[[object], bool]) -> SimpleNamespace:
+    return SimpleNamespace(
+        dialect=SimpleNamespace(detect_autocommit_setting=detect),
+        connection=SimpleNamespace(dbapi_connection=object()),
+    )
+
+
+def _unreadable_autocommit(_dbapi_connection: object) -> bool:
+    raise NotImplementedError
+
+
+@pytest.mark.parametrize(
+    ("detect", "transaction_statements"),
+    [
+        (lambda _dbapi: False, ["BEGIN", "COMMIT", "ROLLBACK"]),
+        (lambda _dbapi: True, []),
+        (_unreadable_autocommit, ["BEGIN", "COMMIT", "ROLLBACK"]),
+    ],
+    ids=["transactional", "autocommit", "unreadable"],
+)
+def test_ddl_recorder_writes_transaction_statements_only_outside_autocommit(
+    detect: Callable[[object], bool], transaction_statements: list[str]
+) -> None:
+    recorder = renderer._DdlRecorder()
+    recorder.active = True
+    connection = _event_connection(detect)
+
+    recorder._on_begin(connection)
+    recorder._on_commit(connection)
+    recorder._on_rollback(connection)
+
+    lines = "\n".join(recorder.statements).splitlines()
+    assert [line for line in lines if not line.startswith("--")] == (
+        transaction_statements
+    )
+    assert len(recorder.statements) == 3
+    assert ("driver autocommit mode" in lines[0]) is (not transaction_statements)
+
+
 def test_ddl_recorder_preserves_do_and_select_guard_sql_without_bound_values() -> None:
     recorder = renderer._DdlRecorder()
     recorder.active = True
@@ -616,6 +655,74 @@ def downgrade():
     assert "CREATE TABLE public.renderer_parent" not in sql
     assert "BEGIN;" in sql
     assert "COMMIT;" in sql
+
+
+@pytest.mark.skipif(not _LIVE_DATABASE, reason="Set RUN_INTEGRATION_TESTS=1 to run")
+def test_live_render_shows_the_concurrent_index_outside_a_transaction() -> None:
+    migration = (
+        _PROJECT_ROOT
+        / "alembic"
+        / "versions"
+        / "202612220004_add_schedule_teacher_account.py"
+    )
+
+    sql = renderer.render_revision_sql(migration, os.environ["DATABASE_URL"])
+
+    executed = [line for line in sql.splitlines() if not line.startswith("--")]
+    ordered = [
+        next(i for i, line in enumerate(executed) if line.startswith(prefix))
+        for prefix in (
+            "ALTER TABLE public.schedule ADD CONSTRAINT",
+            "COMMIT;",
+            "ALTER TABLE public.schedule VALIDATE CONSTRAINT",
+            "DROP INDEX CONCURRENTLY",
+            "CREATE INDEX CONCURRENTLY",
+        )
+    ]
+    assert ordered == sorted(ordered)
+    block = executed[ordered[1] + 1 :]
+    resumed = block.index("BEGIN;")
+    assert any(line.startswith("CREATE INDEX CONCURRENTLY") for line in block[:resumed])
+    assert not {"COMMIT;", "ROLLBACK;"} & set(block[:resumed])
+
+
+@pytest.mark.skipif(not _LIVE_DATABASE, reason="Set RUN_INTEGRATION_TESTS=1 to run")
+def test_live_render_keeps_a_concurrent_index_inside_its_transaction(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Only the driver state removes a BEGIN, never the wording of a statement."""
+
+    def upgrade(_config: object, destination: str) -> None:
+        if destination == "parent":
+            return
+        engine = sa.create_engine(
+            make_url(os.environ["DATABASE_URL"]).set(drivername="postgresql+psycopg")
+        )
+        try:
+            with engine.connect() as connection:
+                with connection.begin():
+                    connection.exec_driver_sql("CREATE TABLE rendered (id integer)")
+                    # PostgreSQL itself rejects this inside a transaction.
+                    with pytest.raises(sa.exc.InternalError):
+                        connection.exec_driver_sql(
+                            "CREATE INDEX CONCURRENTLY ix_rendered ON rendered (id)"
+                        )
+        finally:
+            engine.dispose()
+
+    monkeypatch.setattr(
+        renderer, "read_revision_metadata", lambda _path: ("target", "parent")
+    )
+    monkeypatch.setattr(renderer.command, "upgrade", upgrade)
+
+    sql = renderer.render_revision_sql(
+        tmp_path / "target.py", os.environ["DATABASE_URL"]
+    )
+
+    executed = [line for line in sql.splitlines() if not line.startswith("--")]
+    index = next(i for i, line in enumerate(executed) if "CONCURRENTLY" in line)
+    assert "BEGIN;" in executed[:index]
+    assert not {"COMMIT;", "ROLLBACK;"} & set(executed[:index])
 
 
 @pytest.mark.skipif(not _LIVE_DATABASE, reason="Set RUN_INTEGRATION_TESTS=1 to run")

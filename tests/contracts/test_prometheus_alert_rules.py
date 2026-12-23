@@ -17,7 +17,14 @@ def test_prometheus_generator_preserves_actual_rule_groups() -> None:
     source = ROOT / "k8s/monitoring/prometheus-rules.yaml"
     manifest = yaml.safe_load(source.read_text(encoding="utf-8"))
 
-    assert alert_contract.rules() == {"groups": manifest["spec"]["groups"]}
+    backup = yaml.safe_load(
+        (ROOT / "infrastructure/observability/alerts/backup.yaml").read_text(
+            encoding="utf-8"
+        )
+    )
+    assert alert_contract.rules() == {
+        "groups": [*manifest["spec"]["groups"], *backup["groups"]]
+    }
 
 
 def _existing_prometheus_image() -> str:
@@ -82,7 +89,9 @@ def test_prometheus_generator_has_six_actual_metric_boundary_cases() -> None:
     assert generated["evaluation_interval"] == "30s"
     tests = generated["tests"]
     assert isinstance(tests, list)
-    assert len(tests) == 6
+    # The six Kubernetes cases come first, then the Compose backup cases.
+    assert tests[6:] == alert_contract.backup_cases()
+    tests = tests[:6]
     by_name = {case["name"]: case for case in tests}
     assert len(by_name) == 6
 
@@ -204,3 +213,19 @@ def test_prometheus_image_cli_rejects_ambiguous_or_nonstring_paths(
         alert_contract.main()
 
     assert capsys.readouterr().out == ""
+
+
+def test_the_backup_cases_cover_every_alert_with_a_firing_and_a_quiet_run() -> None:
+    cases = {case["name"]: case for case in alert_contract.backup_cases()}
+    assert set(cases) == {
+        f"{alert}-{level}"
+        for alert in ("BackupStale", "BackupFailed", "BackupMetricsMissing")
+        for level in ("high", "low")
+    } | {"BackupMetricsMissing-recreated"}
+    for name, case in cases.items():
+        firing = [
+            check["exp_samples"][0]["value"]
+            for check in case["promql_expr_test"]
+            if 'alertstate="firing"' in check["expr"]
+        ]
+        assert firing[-1] == int(name.endswith("-high")), name

@@ -13,7 +13,7 @@ const CampusConfigSchema = v.pipe(
     } catch {
       return false
     }
-  }, "campus_timezone must be a supported IANA timezone")
+  })
 )
 
 /** Read only the public campus setting; never infer it from the browser or a frontend env. */

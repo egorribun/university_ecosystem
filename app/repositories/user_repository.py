@@ -152,7 +152,6 @@ class UserRepository(BaseRepository[User, UserDTO, schemas.UserCreate, dict[str,
                 selectinload(User.profile),
                 selectinload(User.preferences),
                 selectinload(User.education_path),
-                selectinload(User.spotify),
                 selectinload(User.totp_enrollments),
             )
             .with_for_update()
@@ -170,7 +169,6 @@ class UserRepository(BaseRepository[User, UserDTO, schemas.UserCreate, dict[str,
                 selectinload(User.profile),
                 selectinload(User.preferences),
                 selectinload(User.education_path),
-                selectinload(User.spotify),
             )
             .execution_options(populate_existing=True)
             .with_for_update(of=User)
@@ -697,6 +695,21 @@ class UserRepository(BaseRepository[User, UserDTO, schemas.UserCreate, dict[str,
             except ValueError:
                 return
 
+        # An anonymised account keeps its row, so no foreign key action unlinks
+        # the lessons it taught.
+        unlinked = await self.db.execute(
+            update(models.Schedule)
+            .where(models.Schedule.teacher_id == user_id)
+            .values(teacher_id=None)
+            .returning(*models.Schedule.__table__.columns)
+        )
+        # Imported here: the services import the repositories.
+        from app.services.schedule_snapshot import record_link_changes
+
+        # Who deleted the account is in the data access log; this layer is not told.
+        await record_link_changes(
+            self.db, unlinked.all(), previous_teacher_id=user_id, actor_id=None
+        )
         await self.db.execute(
             delete(models.ActiveSession).where(models.ActiveSession.user_id == user_id)
         )
@@ -740,6 +753,11 @@ class UserRepository(BaseRepository[User, UserDTO, schemas.UserCreate, dict[str,
         )
         await self.db.execute(
             delete(models.TrustedDevice).where(models.TrustedDevice.user_id == user_id)
+        )
+        await self.db.execute(
+            delete(models.KnownLoginDevice).where(
+                models.KnownLoginDevice.user_id == user_id
+            )
         )
         await self.db.execute(
             delete(models.PushSubscription).where(

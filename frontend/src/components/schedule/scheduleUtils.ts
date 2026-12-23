@@ -23,6 +23,8 @@ export type Lesson = {
   end_time: string | null
   subject?: string | null
   teacher?: string | null
+  /** The teacher's account; the API sends it only to staff. */
+  teacher_id?: string | null
   room?: string | null
   lesson_type?: string | null
   /** The server's localized name for lesson_type (GET /schedule). */
@@ -30,11 +32,14 @@ export type Lesson = {
   group_id?: string | null
   /** Who created the lesson; the API sends it only to staff and may send null. */
   creator_id?: string | null
+  /** Sent with the signed-in teacher's own lessons, which span groups. */
+  group_name?: string
 }
 
 export type AddLessonFields = {
   subject: string
   teacher: string
+  teacherId?: string | null
   room: string
   lessonType: string
   startTime: string
@@ -183,6 +188,16 @@ export function minutesDiff(a?: string | null, b?: string | null): number {
   const ma = parseMinutes(a) ?? 0
   const mb = parseMinutes(b) ?? 0
   return mb - ma
+}
+
+/** The day numbers of a month, from the 1st to its last day (`monthIndex` is 0-based). */
+export function monthDayNumbers(year: number, monthIndex: number): number[] {
+  const longestMonth = [
+    1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26,
+    27, 28, 29, 30, 31,
+  ]
+  // Day 0 of the next month is the last day of this one.
+  return longestMonth.slice(0, new Date(year, monthIndex + 1, 0).getDate())
 }
 
 // Moved to utils/date.ts or used directly

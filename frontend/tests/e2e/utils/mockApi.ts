@@ -91,7 +91,6 @@ const DEV_BASE_API_ROOTS = new Set([
   "push",
   "schedule",
   "search",
-  "spotify",
   "stats",
   "stories",
   "users",
@@ -135,9 +134,6 @@ const createBaseProfile = (): User => ({
     dnd_end: null,
     timezone: null,
   },
-  spotify_connected: false,
-  spotify_display_name: null,
-  spotify_is_connected: false,
   is_active: true,
   mfa_required: false,
   mfa_default_method: null,
@@ -1186,6 +1182,12 @@ export async function useMockApi(page: Page, options: MockApiOptions = {}) {
         status: 200,
         body: JSON.stringify([{ id: "uuid-1", name: "ИУ-21", faculty: "ИТ" }]),
       })
+      return
+    }
+
+    // The teacher-account lists are not lessons; none of the mocked users has any.
+    if (/api\/schedule\/(mine|teacher-accounts|unlinked-teachers)/.test(normPath)) {
+      await route.fulfill({ status: 200, body: JSON.stringify([]) })
       return
     }
 

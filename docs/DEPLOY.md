@@ -114,12 +114,10 @@ SeaweedFS и Go-сервисам обычными переменными:
 Остальным файлам секретов пара не нужна: `AUDIT_LOG_SECRET_SOURCE_FILE`,
 `TOKEN_HMAC_SECRET_SOURCE_FILE`, `IDEMPOTENCY_HMAC_SECRET_SOURCE_FILE`,
 `CSRF_HMAC_SECRET_SOURCE_FILE`, `MFA_TOTP_ENCRYPTION_KEYS_SOURCE_FILE`,
-`SPOTIFY_TOKEN_SECRET_SOURCE_FILE` (ключ Fernet, обязателен даже без Spotify),
 `MFA_EMAIL_OTP_HMAC_KEYS_SOURCE_FILE`, `MFA_EMAIL_DELIVERY_KEKS_SOURCE_FILE`,
 `MFA_TRUSTED_DEVICE_HMAC_KEYS_SOURCE_FILE`, `ELASTICSEARCH_PASSWORD_SOURCE_FILE`,
-`SMTP_PASSWORD_SOURCE_FILE` и три файла, которые могут быть пустыми, пока
-интеграция выключена: `VAPID_PRIVATE_KEY_SOURCE_FILE`,
-`SPOTIFY_CLIENT_SECRET_SOURCE_FILE`, `SPOTIFY_OAUTH_STATE_SECRET_SOURCE_FILE`.
+`SMTP_PASSWORD_SOURCE_FILE` и `VAPID_PRIVATE_KEY_SOURCE_FILE`, который может быть
+пустым, пока Web Push выключен.
 
 Скрипт ниже создаёт все файлы со случайными значениями (запускайте из корня
 репозитория на Linux-хосте с `openssl`; замените имя хоста, почту, адреса
@@ -164,6 +162,7 @@ put ue_temporal_db_password "$UE_TEMPORAL_DB_PASSWORD"
 put ue_app_db_password "$UE_APP_DB_PASSWORD"
 put ue_worker_db_password "$UE_WORKER_DB_PASSWORD"
 put ue_migrator_db_password "$UE_MIGRATOR_DB_PASSWORD"
+put ue_backup_db_password "$(rand 32)"  # логин бэкапа только на чтение
 put database_url "$(dburl "ue_app:$UE_APP_DB_PASSWORD" pgbouncer:5432)"
 put notifications_database_url "$(dburl "ue_worker:$UE_WORKER_DB_PASSWORD" pgbouncer:5432)"
 put migration_database_url "$(dburl "ue_migrator:$UE_MIGRATOR_DB_PASSWORD" postgres:5432)"
@@ -175,14 +174,13 @@ put storage_s3_secret_access_key "$MINIO_ROOT_PASSWORD"  # must equal MINIO_ROOT
 put audit_log_secret "$(rand 64)";         put token_hmac_secret "$(rand 64)"
 put idempotency_hmac_secret "$(rand 64)";  put csrf_hmac_secret "$(rand 64)"
 put mfa_totp_encryption_keys "totp1:$(fernet)"
-put spotify_token_secret "$(fernet)"                     # always required, even without Spotify
 put mfa_email_otp_hmac_keys "otp1:$(b64url)"
 put mfa_email_delivery_keks "kek1:$(b64url)"
 put mfa_trusted_device_hmac_keys "trusted1:$(b64url)"
 put elasticsearch_password "<password of your HTTPS Elasticsearch>"
 put smtp_password "<password of your SMTP account>"
-# Empty while those integrations are off.
-: > "$S/vapid_private_key"; : > "$S/spotify_client_secret"; : > "$S/spotify_oauth_state_secret"
+# Empty while Web Push is off.
+: > "$S/vapid_private_key"
 
 # RS256 signing key (backend) and public key (file processor), then the two
 # Temporal credentials the stack mounts from the host.
@@ -354,6 +352,41 @@ docker compose --profile prod -f docker-compose.yml -f docker-compose.go.yml -f 
 например в журнале аудита `data_access_logs`. `-T` нужен, потому что у cron нет
 терминала.
 
+### Резервные копии базы данных
+
+Production-файл сам делает резервные копии каждые 12 часов, в 02:00 и 14:00 по московскому
+времени, с той же частотой, что и Helm CronJob (решения владельца 2026-12-20 и
+2026-12-22). Sidecar `db-backup` из того же закреплённого образа, что и `postgres`, делает
+дампы базы приложения, SpiceDB и обеих баз Temporal; `backup-agent` копирует загруженные
+файлы из `minio`. На сервере хранятся 14 последних копий (7 суток); cron на хосте и новые
+пакеты не нужны. Значения по умолчанию меняются через `DB_BACKUP_TIMES` (`02:00 14:00`),
+`DB_BACKUP_TIMEZONE` (`Europe/Moscow`) и `DB_BACKUP_KEEP` (`14`).
+
+Sidecar входит под `ue_backup` — ролью только на чтение, которую `postgres-roles-init`
+создаёт по файлу секрета `ue_backup_db_password` (`UE_BACKUP_DB_PASSWORD_SOURCE_FILE`,
+обязателен). **На уже работающем сервере создайте этот файл и переменную до следующего
+`up`:** без них стек не рендерится. Используйте буквы и цифры, например
+`openssl rand -hex 24`.
+
+`docker compose --profile prod -f docker-compose.yml -f docker-compose.go.yml -f docker-compose.prod.yml -f docker-compose.prod-tls.yml ps db-backup backup-agent`
+показывает состояние. `unhealthy` значит, что какая-то часть не сохранялась 13 часов;
+причина — строка `ERROR:` в `logs db-backup backup-agent`. Возраст и результат каждой части
+отдаются метриками Prometheus с алертами `BackupStale`, `BackupFailed` и
+`BackupMetricsMissing`; их проверяет только `docker-compose.observability.yml`.
+Письмо о несделанной копии отправляется, только если добавить
+`docker-compose.backup-alerts.yml` и задать `BACKUP_ALERT_EMAIL`
+([письма об ошибках](runbooks/database-backup-restore.md#e-mail-alerts)). Если база или
+бакет резко опустели (нет строк или объектов, либо осталось меньше половины), новая копия
+не принимается, старые не удаляются; после намеренного удаления его подтверждают вручную —
+[отклонённая копия](runbooks/database-backup-restore.md#a-refused-backup).
+
+Копии лежат на том же хосте, что и данные: потеря хоста или `down -v` уничтожает и то и
+другое. Чтобы копировать их наружу, добавьте `docker-compose.backup-offhost.yml` со своим
+S3-совместимым хранилищем (по умолчанию выключено) или копируйте вручную. Порядок
+восстановления, возможные расхождения между частями, хранение, внешняя копия и проверка
+restore drill:
+[runbook резервного копирования](runbooks/database-backup-restore.md#compose-database-backup-sidecar).
+
 ## Локальный Docker: режимы ресурсов
 
 Обычный `.\start-docker.ps1` (и `-Build`/`-Rebuild`) остаётся полным production-like
@@ -487,6 +520,12 @@ Workflow проверяет эти права до мутаций и прину�
   приложения работают во время и после обновления: новые участники получают
   `now()` из значения по умолчанию. Downgrade удаляет колонку, правило наследника
   возвращается к наименьшему user id; сначала остановите обновлённое приложение.
+- Для баз с `202612220002` примените `202612220003` до запуска обновлённого
+  приложения. Ревизия создаёт таблицу `known_login_devices` (отметки устройств,
+  с которых уже входили, ADR-063) и на краткое время берёт
+  `SHARE ROW EXCLUSIVE` на `users`; прежние экземпляры работают во время и после
+  обновления. Downgrade удаляет таблицу, и устройства становятся неизвестными до
+  следующего входа; сначала остановите обновлённое приложение.
 - Запускайте Alembic в выделенном окружении мигратора, а не с runtime-логином
   приложения:
 
@@ -529,9 +568,9 @@ Workflow проверяет эти права до мутаций и прину�
   (`backup.s3ClientImage`) загружает файл в настроенный bucket. Нужны `backup-database-url` в connection
   Secret и `minio-access-key`/`minio-secret-key` в application Secret.
   Расписание по умолчанию — `backup.schedule: "0 2,14 * * *"`, то есть каждые 12 часов
-  (решение владельца 2026-12-17). В Compose планировщика резервного копирования нет: оператор
-  выполняет парный snapshot не реже раза в 12 часов
-  ([каденс резервного копирования](runbooks/database-backup-restore.md#backup-cadence)).
+  (решение владельца 2026-12-17). В Compose та же частота обеспечивается sidecar `db-backup`
+  (решение владельца 2026-12-20, [Резервные копии базы данных](#резервные-копии-базы-данных));
+  см. [каденс резервного копирования](runbooks/database-backup-restore.md#backup-cadence).
 
 ### Пул соединений базы данных
 
@@ -548,13 +587,41 @@ Workflow проверяет эти права до мутаций и прину�
 
 ### Поисковые индексы
 
-- `GET /api/v1/search` читает индексы Elasticsearch `news` и `events`. Воркеры
-  создают их с русскими и английскими анализаторами (и полем `title.suggest`) при
-  первой индексации документа, поэтому на новом развёртывании ручной шаг не нужен.
+- Из адресов в трассах и отчётах Sentry backend и gateway убирают набранный
+  текст (`q`, `search`, `query`, `full_name`, `location`, `loc`), браузер — тоже
+  из своих трасс OpenTelemetry и отчётов Sentry. Журналы gateway и Caddy
+  скрывают те же параметры. Этот текст ещё могут содержать сообщения серверных
+  ошибок (например, базы данных) в трассах и отчётах Sentry.
+- Журнал доступа ingress-nginx по умолчанию содержит строку запроса (поля
+  `$request` и `$http_referer`): чтобы она не записывалась, задайте в ConfigMap
+  контроллера свой `log-format-upstream`, где вместо `$request` стоят
+  `$request_method $uri`, а поля `$http_referer` нет.
+- `GET /api/v1/search` берёт новости и события из индексов Elasticsearch `news` и
+  `events`, а чаты самого пользователя — из PostgreSQL. Индексы создают воркеры с
+  русскими и английскими анализаторами (и полем `title.suggest`) при первой
+  индексации документа, поэтому на новом развёртывании ручной шаг не нужен.
 - Контент, появившийся до первой индексации (например, восстановленная база), и
   любое последующее изменение маппингов требуют одной перестройки в окно
   обслуживания при остановленной записи контента:
   `python -m app.cli search reindex` (нужен `MVP_TENANT_ID`).
+- Ревизия `202612220005` переписывает тексты новостей (см. ниже) обычным SQL,
+  которого индексы не видят. Выполните ту же перестройку один раз после этого
+  обновления, иначе в результатах поиска у старых новостей останется `&amp;`.
+
+### Тексты новостей
+
+- В `news.content` и `news.content_en` лежит Markdown в том виде, в каком его
+  ввели. Санитайзер по-прежнему удаляет все теги и атрибуты вне списка
+  разрешённых, но больше не сохраняет `&`, `>` и безопасный `<` в виде
+  HTML-сущностей. Значит, это не HTML: потребитель, собирающий из него HTML,
+  обязан санитизировать или экранировать его сам (веб-рендерер строит
+  React-узлы по собственному списку разрешённых).
+- Обновление: ревизия `202612220005` один раз исправляет существующие строки,
+  пакетами и без изменения смысла. Ей нужна роль, которую не фильтрует row-level
+  security (`ue_migrator`), иначе она останавливается. Экземпляр прежней версии,
+  сохраняющий новость во время поэтапного обновления, запишет старую форму;
+  повторное сохранение новости это исправляет. Кэш списка новостей показывает
+  старый текст до истечения. Откат данные не меняет.
 
 ### Метрики фоновых задач
 
@@ -625,15 +692,17 @@ VITE_APP_RELEASE=$(git rev-parse --short HEAD) \
 передаётся через файл Secret. Явные роли `outbox-worker` и
 `notifications-worker` остаются без TOTP-ключей; вызов TOTP crypto в них
 завершается fail-closed. Активный ключ
-обязан отличаться от `SPOTIFY_TOKEN_SECRET`; неактивные записи кольца нужны
-только для расшифровки старых enrollment. Если существующие строки TOTP были
-зашифрованы ключом Spotify, временно сохраните тот же материал под неактивным
-TOTP key ID и опубликуйте новый независимый активный ключ. Не вставляйте ключи
-в команды, shell history, логи или документацию.
+обязан отличаться от ключа, который старые релизы выводили из `SECRET_KEY`;
+неактивные записи кольца нужны только для расшифровки старых enrollment. Если
+существующие строки TOTP были зашифрованы ключом удалённой интеграции Spotify
+(значением бывшей настройки `SPOTIFY_TOKEN_SECRET`), временно сохраните тот же
+материал под неактивным TOTP key ID, опубликуйте новый независимый активный
+ключ и не удаляйте старое значение, пока строки не перешифрованы. Не вставляйте
+ключи в команды, shell history, логи или документацию.
 
 До любого сканирования или ротации остановите все экземпляры backend API со
-старым кодом, который ещё может записывать TOTP ciphertext ключом Spotify или
-fallback от `SECRET_KEY`. Продолжайте только когда все активные процессы,
+старым кодом, который ещё может записывать TOTP ciphertext бывшим ключом Spotify
+или fallback от `SECRET_KEY`. Продолжайте только когда все активные процессы,
 записывающие enrollment, используют изолированный релиз, который всегда
 шифрует новые enrollment активным TOTP-ключом. Сохраняйте этот состав
 процессов и версию кода неизменными с первого сканирования до всех партий
@@ -667,26 +736,33 @@ python scripts/rotate_totp_encryption_keys.py --apply --batch-size 100
 Убедитесь, что команда завершилась успешно, `scanned` соответствует полному
 числу enrollment, а `would_rotate=0`; любая ошибка расшифровки или изменение
 числа строк блокирует удаление ключа. Только после этого удалите legacy-материал
-из TOTP-кольца всех API и процессов миграции. Ключ Spotify остаётся в отдельной
-конфигурации Spotify.
+из TOTP-кольца всех API и процессов миграции.
 
 Provisioning production-ключей, dry run и применение на полной таблице,
 постротационная проверка и удаление legacy-ключа требуют действий оператора и
 пока остаются незавершёнными. Изменение исходного кода не означает, что данные
 production уже были перешифрованы.
 
-### Spotify токены
+### Обновление с релиза, где была интеграция Spotify
 
-- Backend шифрует Spotify access/refresh токены с помощью Fernet. Перед включением интеграции задайте `SPOTIFY_TOKEN_SECRET` — это base64-строка из `Fernet.generate_key()`.
+Интеграция удалена ([ADR-062](adr/ADR-062-remove-spotify-integration.md)).
 
-```bash
-python - <<'PY'
-from cryptography.fernet import Fernet
-print(Fernet.generate_key().decode())
-PY
-```
-
-- Для существующих токенов `SPOTIFY_TOKEN_SECRET` принимает список Fernet-ключей через запятую: первый шифрует новые значения, при расшифровке проверяется каждый перечисленный ключ. Поддерживаемой команды массовой миграции Spotify-токенов нет. Не удаляйте ключ, необходимый для чтения ciphertext, до завершения проверенной миграции и последующей проверки; храните ключи в защищённом хранилище.
+1. До обновления остановите все экземпляры релизов, где интеграция ещё была:
+   ревизия `202612220002` удаляет таблицу `spotify_integrations`, а такие
+   экземпляры её читают.
+2. Миграция удаляет все сохранённые токены Spotify, имена профилей и последние
+   прослушанные треки. Downgrade их не возвращает. Резервные копии, снятые до
+   обновления, всё ещё содержат эти данные, поэтому защищайте их, пока они не
+   истекут.
+3. Уберите `backend.config.spotifyTokenSecret` из своих values для Helm: схема чарта
+   его отклоняет. Запись `spotify-token-secret` во внешнем Secret игнорируется, её
+   можно удалить после обновления.
+4. `SPOTIFY_CLIENT_ID`, `SPOTIFY_CLIENT_SECRET`, `SPOTIFY_REDIRECT_URI`,
+   `SPOTIFY_SCOPES`, `SPOTIFY_OAUTH_STATE_SECRET`, `SPOTIFY_TOKEN_SECRET` и их формы
+   `_FILE` / `_SOURCE_FILE` больше не читаются. Старый ключ токенов сохраняйте, пока
+   от него зависит хотя бы один TOTP enrollment (см. раздел о ротации ключа TOTP
+   выше), после этого удалите его и отзовите приложение в панели разработчика
+   Spotify.
 
 ### Подпись аудит-логов
 

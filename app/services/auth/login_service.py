@@ -8,6 +8,7 @@ from app.auth import schemas as auth_schemas
 from app.core.localization import resolve_locale
 from app.core.logging import get_logger
 from app.schemas import schemas
+from app.services.auth.known_devices import KnownDevices, device_claim
 
 if TYPE_CHECKING:
     from app.auth.mfa.email_otp import EmailOtpService
@@ -84,7 +85,8 @@ class LoginService:
         mfa_completed: bool = False,
         method: str = "password",
     ) -> schemas.TokenWithProfile:
-        return await self.session_manager.finalize_login(
+        device = device_claim(user, request)
+        result = await self.session_manager.finalize_login(
             user=user,
             request=request,
             response=response,
@@ -93,6 +95,9 @@ class LoginService:
             mfa_completed=mfa_completed,
             method=method,
         )
+        # Only a sign-in that has its session makes the device known.
+        await KnownDevices(self.db).remember(device, response)
+        return result
 
     @staticmethod
     def clear_access_token_cookie(response: Response) -> None:

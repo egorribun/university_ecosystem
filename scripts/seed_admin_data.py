@@ -218,16 +218,6 @@ DEAD_LETTER_JOBS = [
         "retry_count": 1,
         "status": JobStatus.PENDING.value,
     },
-    {
-        "job_type": "spotify_sync",
-        "payload": {
-            "user_id": "01234567-89ab-cdef-0123-456789abcdef",
-            "operation": "refresh_currently_playing",
-        },
-        "error_message": "401 Unauthorized: refresh token expired",
-        "retry_count": 3,
-        "status": JobStatus.FAILED.value,
-    },
 ]
 
 
@@ -407,7 +397,7 @@ async def seed_extra_users(db, groups: dict[str, Group]) -> list[User]:
 
 
 def should_seed_live_notification_fixture(*, seed_target: str) -> bool:
-    """Prepare notification fixtures on every full owned-stand seed."""
+    """Prepare the delivery roster on every full owned-stand seed."""
     return seed_target != ADMIN_SMOKE_PROJECT
 
 
@@ -495,7 +485,7 @@ async def seed_live_notification_delivery_fixture(db) -> Group:
 
 
 async def seed_live_notification_queue_fixture(db) -> None:
-    """Prepare inert pagination rows only for a verified full owned stand."""
+    """Prepare inert pagination rows for every verified seed target."""
     existing = {
         job.record_id: job
         for job in (
@@ -674,7 +664,7 @@ async def main() -> None:
         async with async_session() as db:
             try:
                 await ensure_seed_tenant(db, seed_target, tenant_identity)
-                seed_notification_fixture = should_seed_live_notification_fixture(
+                seed_delivery_fixture = should_seed_live_notification_fixture(
                     seed_target=seed_target,
                 )
 
@@ -693,10 +683,10 @@ async def main() -> None:
                 print("\n[3/6] Extra users")
                 others = await seed_extra_users(db, groups)
 
-                if seed_notification_fixture:
-                    print("\n[4/6] Owned-stand notification fixture")
+                print("\n[4/6] Notification fixtures")
+                if seed_delivery_fixture:
                     await seed_live_notification_delivery_fixture(db)
-                    await seed_live_notification_queue_fixture(db)
+                await seed_live_notification_queue_fixture(db)
 
                 print("\n[5/6] Audit logs")
                 await seed_audit_logs(db, admin, others)

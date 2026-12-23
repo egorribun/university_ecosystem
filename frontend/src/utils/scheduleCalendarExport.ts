@@ -5,7 +5,7 @@ import {
   type WeekdayConfig,
 } from "@/components/schedule/scheduleUtils"
 import { getCampusClockParts, shiftCampusDateKey } from "@/utils/campusTimezone"
-import { nowParity } from "@/utils/scheduleUtils"
+import { calendarDateParity } from "@/utils/scheduleUtils"
 
 export interface ScheduleExportLabels {
   title?: string
@@ -45,6 +45,19 @@ const CALENDAR_WEEKDAY_OFFSETS = new Map<string, number>([
 const VALID_EXPORT_TIME = /^(?:[01]\d|2[0-3]):[0-5]\d$/
 const VALID_EXPORT_DATE_KEY = /^\d{4}-\d{2}-\d{2}$/
 
+interface Candidate {
+  lesson: Lesson
+  rank: number
+  offset: number
+  start: string
+}
+
+/** The earlier weekday wins, then the earlier start time, then the smaller lesson ID. */
+function precedes(candidate: Candidate, other: Candidate): boolean {
+  const order = candidate.rank - other.rank || candidate.start.localeCompare(other.start)
+  return order < 0 || (order === 0 && candidate.lesson.id < other.lesson.id)
+}
+
 export function selectGoogleCalendarLesson({
   schedule,
   weekdayConfigs,
@@ -65,13 +78,8 @@ export function selectGoogleCalendarLesson({
   const dayOffset = weekOffset * 7 - ((clock.weekday + 6) % 7)
   const campusMidnight = Date.parse(`${clock.dateKey}T00:00:00Z`)
   const selectedMondayTime = campusMidnight + dayOffset * 86_400_000
-  if (
-    !Number.isSafeInteger(dayOffset) ||
-    !Number.isFinite(selectedMondayTime) ||
-    Math.abs(selectedMondayTime) > 8_640_000_000_000_000
-  ) {
-    return { status: "unavailable" }
-  }
+  // A week beyond the representable date range has no Monday.
+  if (Number.isNaN(new Date(selectedMondayTime).getTime())) return { status: "unavailable" }
 
   const monday = shiftCampusDateKey(clock.dateKey, dayOffset)
   if (
@@ -81,8 +89,8 @@ export function selectGoogleCalendarLesson({
     return { status: "unavailable" }
   }
 
-  // UTC represents an explicit calendar key here, not the user's timezone.
-  const occurrenceParity = nowParity(new Date(selectedMondayTime), "UTC")
+  const [mondayYear, mondayMonth, mondayDay] = monday.split("-").map(Number)
+  const occurrenceParity = calendarDateParity(mondayYear!, mondayMonth! - 1, mondayDay!)
   const offsets = new Map<string, number>()
   for (const config of weekdayConfigs) {
     const offset = CALENDAR_WEEKDAY_OFFSETS.get(config.id)
@@ -90,22 +98,15 @@ export function selectGoogleCalendarLesson({
     for (const backend of config.backend) offsets.set(backend, offset)
   }
 
-  const candidates: Array<{ lesson: Lesson; rank: number; offset: number; start: string }> = []
+  let first: Candidate | undefined
   for (const lesson of schedule) {
     const rank = visibleWeekdays.indexOf(lesson.weekday)
     const offset = offsets.get(lesson.weekday)
     if (rank < 0 || offset === undefined) continue
     if (lesson.parity !== "both" && lesson.parity !== occurrenceParity) continue
-    candidates.push({ lesson, rank, offset, start: getTimeStr(lesson) })
+    const candidate = { lesson, rank, offset, start: getTimeStr(lesson) }
+    if (!first || precedes(candidate, first)) first = candidate
   }
-  candidates.sort(
-    (a, b) =>
-      a.rank - b.rank ||
-      a.start.localeCompare(b.start) ||
-      (a.lesson.id < b.lesson.id ? -1 : a.lesson.id > b.lesson.id ? 1 : 0)
-  )
-
-  const first = candidates.at(0)
   if (!first) return { status: "empty" }
   if (first.lesson.group_id && first.lesson.group_id !== selectedGroup) {
     return { status: "unavailable" }

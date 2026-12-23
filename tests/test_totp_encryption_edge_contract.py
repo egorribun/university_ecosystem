@@ -29,7 +29,6 @@ def _configure_totp(
     active_key_id: str,
     environment: str = "production",
     secret_key: str | None = None,
-    spotify_secret: str = "",
 ) -> None:
     if secret_key is None:
         secret_key = secrets.token_urlsafe(32)
@@ -39,7 +38,6 @@ def _configure_totp(
     monkeypatch.setattr(
         settings.security, "mfa_totp_active_encryption_key_id", active_key_id
     )
-    monkeypatch.setattr(settings.integrations, "spotify_token_secret", spotify_secret)
     reset_cached_cipher()
 
 
@@ -101,47 +99,38 @@ def test_runtime_keyring_errors_are_domain_errors_without_key_echo(
         assert invalid_key not in str(error.value)
 
 
-def test_invalid_live_spotify_key_is_sanitized_after_cipher_cache(
+def test_independence_recheck_failure_is_sanitized_after_cipher_cache(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     active_key = Fernet.generate_key().decode("ascii")
-    spotify_key = Fernet.generate_key().decode("ascii")
-    invalid_live_value = "synthetic-invalid-spotify-key"
-    _configure_totp(
-        monkeypatch,
-        keyring=f"active:{active_key}",
-        active_key_id="active",
-        spotify_secret=spotify_key,
-    )
+    hidden_detail = "synthetic-backend-detail"
+    _configure_totp(monkeypatch, keyring=f"active:{active_key}", active_key_id="active")
+    assert encrypt_totp_string("synthetic-enrollment") is not None
 
-    original = encrypt_totp_string("synthetic-enrollment")
-    assert original is not None
+    def _fail(_secret_key: str) -> str:
+        raise RuntimeError(hidden_detail)
 
-    # The Fernet cipher is cached by keyring, but composed settings are rechecked
-    # on every operation before that cached cipher can be used.
-    monkeypatch.setattr(
-        settings.integrations, "spotify_token_secret", invalid_live_value
-    )
+    # The Fernet cipher is cached by keyring, but the composed settings are
+    # rechecked on every operation before that cached cipher can be used.
+    monkeypatch.setattr("app.utils.encryption._derive_spotify_fallback_key", _fail)
     with pytest.raises(
         TotpEncryptionError, match="Invalid MFA TOTP encryption configuration"
     ) as error:
         encrypt_totp_string("synthetic-next-enrollment")
 
-    assert invalid_live_value not in str(error.value)
+    assert hidden_detail not in str(error.value)
     assert error.value.__cause__ is None
 
 
-def test_explicit_keyring_works_without_spotify_fallback_secret(
+def test_explicit_keyring_works_without_a_secret_key(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     active_key = Fernet.generate_key().decode("ascii")
-    spotify_key = Fernet.generate_key().decode("ascii")
     _configure_totp(
         monkeypatch,
         keyring=f"active:{active_key}",
         active_key_id="active",
         secret_key="",
-        spotify_secret=spotify_key,
     )
 
     token = encrypt_totp_string("synthetic-enrollment")
@@ -165,7 +154,6 @@ def test_legacy_key_before_active_key_remains_readable_and_rotates(
             f"legacy:{legacy_key.decode('ascii')},active:{active_key.decode('ascii')}"
         ),
         active_key_id="active",
-        spotify_secret=legacy_key.decode("ascii"),
     )
 
     assert decrypt_totp_string(legacy_token) == "synthetic-legacy-seed"

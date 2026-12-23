@@ -1124,7 +1124,6 @@ test("isolates every source from the observed UI and auth timeout shards", async
     "src/components/ui/SkeletonMorph.tsx",
     "src/components/ui/Snackbar.tsx",
     "src/components/ui/Spinner.tsx",
-    "src/components/ui/SpotifyConnect.tsx",
     "src/components/ui/StoryCircle.tsx",
     "src/components/ui/Switch.tsx",
     "src/components/ui/TextField.tsx",
@@ -1876,20 +1875,19 @@ test("plans 96 nightly shards without collapsing the static reload hotspots", as
         end: { line: index * 3, column: 4 },
       },
     }))
-  // Nightly run 49791420658 shard 45/64: module-level mutants of these sources
-  // took 98% of the shard's time and the 255-minute deadline stopped it.
+  // Every module-level mutant of these sources reloads the test environment; nightly
+  // run 49791420658 lost a shard to its 255-minute deadline that way.
   const staticSources = [
-    ["src/data/campusBuildingsStructureResidential.ts", 104],
-    ["src/db/purge.ts", 47],
-    ["src/db/schemas/messages.ts", 46],
-    ["src/db/schemas/notes.ts", 22],
-    ["src/db/schemas/schedule.ts", 41],
+    ["src/i18n/config.ts", 104],
+    ["src/stores/sessionEpoch.ts", 47],
+    ["src/app/queryClient.ts", 46],
+    ["src/utils/accountLocalData.ts", 63],
   ]
-  // Alphabetical neighbours that were packed into the same regular lane.
+  // Alphabetical neighbours that would otherwise share their regular lane.
   const regularNeighbours = [
-    ["src/data/campusPOI.ts", 6],
-    ["src/db/RxDBContext.tsx", 30],
-    ["src/db/lazy.ts", 12],
+    ["src/i18n/formatters.ts", 6],
+    ["src/stores/appShellStore.ts", 30],
+    ["src/utils/animations.ts", 12],
   ]
   const regularFiles = Array.from({ length: 70 }, (_, index) => [
     `src/regular/file-${String(index).padStart(2, "0")}.ts`,
@@ -1926,7 +1924,7 @@ test("plans 96 nightly shards without collapsing the static reload hotspots", as
       .filter((file) => !staticFiles.includes(file) && !file.startsWith("src/api/"))
     assert.deepEqual(foreign, [], `static lane ${index} must not carry regular sources`)
   }
-  // The five sources are spread over several lanes instead of one.
+  // The hotspots are spread over several lanes instead of one.
   assert.ok(staticShardIndexes.size >= 3, "static hotspots need more than two lanes")
   for (const [file] of regularNeighbours) {
     assert.ok(
@@ -1952,14 +1950,13 @@ test("plans 96 nightly shards without collapsing the static reload hotspots", as
 //
 // The inventory is synthetic but shaped like the nightly one: 56,843 mutants in 479
 // sources, the dedicated and cost-weighted API/UI sources, the static hotspots of the
-// pre-v1.1 list, the five module-level sources of old shard 45 and 450 regular sources of
+// pre-v1.1 list, the four static hotspots that only v1.1 adds and 450 regular sources of
 // 20 to 230 mutants from a fixed sequence.
 const v11StaticSources = [
-  "src/data/campusBuildingsStructureResidential.ts",
-  "src/db/purge.ts",
-  "src/db/schemas/messages.ts",
-  "src/db/schemas/notes.ts",
-  "src/db/schemas/schedule.ts",
+  "src/i18n/config.ts",
+  "src/stores/sessionEpoch.ts",
+  "src/app/queryClient.ts",
+  "src/utils/accountLocalData.ts",
 ]
 
 function nightlyLikeInventory() {
@@ -1998,8 +1995,7 @@ function nightlyLikeInventory() {
     [v11StaticSources[0], 104],
     [v11StaticSources[1], 47],
     [v11StaticSources[2], 46],
-    [v11StaticSources[3], 22],
-    [v11StaticSources[4], 41],
+    [v11StaticSources[3], 63],
     ["src/data/campusPOI.ts", 6],
     ["src/db/RxDBContext.tsx", 30],
     ["src/db/lazy.ts", 12],
@@ -2023,45 +2019,45 @@ const planShape = (plan) => ({
 })
 
 const PRE_V11_PLAN_SHAPES = {
-  derived: {
-    loads: [
-      24, 160, 120, 90, 260, 158, 239, 301, 174, 170, 8, 38, 70, 90, 57, 110, 150, 40, 60, 45, 40,
-      2567, 2504, 2554, 2648, 863, 973, 881, 819, 889, 847, 794, 899, 864, 967, 953, 847, 821, 900,
-      893, 901, 788, 881, 880, 880, 847, 890, 755, 881, 838, 865, 872, 850, 785, 849, 934, 876, 884,
-      942, 910, 903, 914, 932, 917, 739, 825, 889, 804, 849, 842, 747, 913, 882, 841, 840, 811,
-    ],
-    ranges: [
-      1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 19, 26, 25, 20, 10, 6, 8, 5, 6,
-      9, 6, 5, 6, 8, 6, 7, 5, 13, 10, 6, 7, 6, 7, 9, 6, 9, 6, 8, 6, 7, 7, 7, 6, 5, 6, 7, 7, 5, 9, 7,
-      7, 8, 10, 7, 10, 8, 7, 5, 8, 6, 8, 9, 6, 7, 9,
-    ],
-  },
   64: {
     loads: [
       24, 56, 56, 48, 56, 56, 8, 56, 34, 28, 28, 28, 28, 28, 28, 28, 28, 28, 8, 28, 28, 28, 28, 28,
-      18, 1592, 2567, 2560, 2554, 2592, 1310, 1317, 1309, 1313, 1271, 1299, 1288, 1294, 1317, 1302,
-      1318, 1277, 1278, 1324, 1321, 1290, 1302, 1303, 1282, 1313, 1312, 1279, 1303, 1273, 1288,
-      1308, 1300, 1298, 1315, 1306, 1270, 1274, 1316, 1296,
+      18, 1592, 2602, 2588, 2554, 2592, 1300, 1307, 1292, 1287, 1323, 1300, 1288, 1294, 1317, 1288,
+      1279, 1291, 1322, 1285, 1313, 1289, 1320, 1315, 1277, 1295, 1312, 1270, 1312, 1273, 1310,
+      1299, 1320, 1277, 1295, 1306, 1282, 1262, 1291, 1312,
     ],
     ranges: [
-      1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 51, 57, 58, 57, 56,
-      30, 29, 27, 29, 28, 27, 29, 29, 27, 31, 27, 27, 27, 30, 28, 29, 29, 28, 29, 28, 27, 27, 28,
-      27, 28, 28, 28, 33, 29, 27, 27, 29, 28, 29,
+      1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 51, 58, 59, 57, 56,
+      30, 28, 27, 29, 28, 28, 29, 29, 27, 30, 26, 27, 28, 30, 28, 29, 29, 28, 29, 27, 27, 27, 28,
+      27, 29, 28, 28, 33, 28, 27, 28, 28, 28, 29,
     ],
   },
   95: {
     loads: [
       24, 38, 38, 38, 38, 8, 38, 38, 38, 6, 38, 38, 14, 19, 19, 19, 19, 19, 19, 19, 19, 19, 19, 19,
-      19, 19, 13, 19, 19, 19, 19, 19, 19, 19, 19, 6, 319, 548, 365, 161, 199, 2567, 2580, 2554,
-      2572, 901, 864, 882, 881, 894, 888, 870, 899, 879, 876, 886, 876, 897, 900, 893, 901, 864,
-      881, 881, 879, 874, 901, 893, 869, 883, 901, 868, 872, 889, 898, 876, 866, 891, 863, 865, 896,
-      892, 893, 888, 871, 880, 901, 899, 880, 870, 867, 898, 880, 872, 878,
+      19, 19, 13, 19, 19, 19, 19, 19, 19, 19, 19, 6, 319, 548, 365, 161, 199, 2586, 2586, 2592,
+      2572, 879, 894, 882, 881, 894, 885, 873, 899, 879, 876, 886, 891, 882, 872, 868, 865, 901,
+      888, 898, 899, 874, 864, 870, 874, 865, 894, 878, 878, 876, 892, 885, 876, 882, 894, 878, 901,
+      875, 875, 875, 876, 875, 901, 899, 894, 894, 867, 860, 880, 872, 887,
     ],
     ranges: [
       1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
-      1, 1, 1, 1, 1, 13, 20, 15, 9, 10, 76, 79, 81, 77, 29, 26, 26, 25, 28, 30, 26, 27, 26, 26, 25,
-      26, 26, 32, 29, 27, 25, 27, 29, 26, 26, 27, 28, 28, 26, 25, 27, 29, 25, 26, 27, 25, 25, 26,
-      25, 27, 25, 26, 29, 27, 27, 28, 25, 27, 28, 26, 29, 26, 26, 29,
+      1, 1, 1, 1, 1, 13, 20, 15, 9, 10, 76, 80, 82, 77, 29, 27, 26, 25, 28, 29, 27, 27, 26, 26, 25,
+      25, 27, 29, 28, 26, 26, 28, 29, 27, 26, 26, 27, 28, 25, 25, 28, 28, 25, 26, 27, 25, 25, 27,
+      26, 26, 25, 26, 28, 28, 26, 28, 25, 28, 28, 26, 28, 26, 26, 30,
+    ],
+  },
+  derived: {
+    loads: [
+      24, 160, 120, 90, 260, 158, 239, 301, 174, 170, 8, 38, 70, 90, 57, 110, 150, 40, 60, 45, 40,
+      2630, 2504, 2554, 2648, 909, 973, 881, 819, 889, 847, 794, 899, 864, 967, 772, 777, 924, 864,
+      817, 901, 788, 881, 880, 880, 847, 890, 969, 907, 853, 931, 830, 851, 910, 936, 876, 796, 745,
+      851, 893, 827, 883, 932, 917, 843, 825, 889, 804, 849, 842, 747, 913, 882, 841, 840, 858,
+    ],
+    ranges: [
+      1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 20, 26, 25, 20, 11, 6, 8, 5, 6,
+      9, 6, 5, 6, 8, 5, 6, 6, 10, 9, 6, 7, 6, 7, 9, 6, 9, 7, 9, 7, 6, 7, 7, 6, 6, 7, 6, 5, 6, 8, 7,
+      6, 8, 10, 8, 10, 8, 7, 5, 8, 6, 8, 9, 6, 7, 10,
     ],
   },
 }
@@ -2070,13 +2066,13 @@ const V11_PLAN_SHAPE_96 = {
   loads: [
     24, 38, 38, 38, 38, 8, 38, 38, 38, 6, 38, 38, 14, 19, 19, 19, 19, 19, 19, 19, 19, 19, 19, 19,
     19, 19, 13, 19, 19, 19, 19, 19, 19, 19, 19, 6, 38, 38, 38, 38, 38, 38, 11, 111, 136, 122, 132,
-    152, 138, 202, 224, 198, 198, 2567, 2580, 2554, 2572, 1115, 1143, 1118, 1125, 1120, 1142, 1142,
+    152, 188, 150, 216, 210, 196, 2567, 2580, 2554, 2572, 1115, 1143, 1118, 1125, 1120, 1142, 1142,
     1128, 1123, 1113, 1119, 1123, 1128, 1119, 1141, 1113, 1119, 1123, 1130, 1142, 1133, 1121, 1120,
     1138, 1134, 1139, 1130, 1134, 1103, 1131, 1139, 1127, 1106, 1105, 1118, 1126, 1113, 1130, 1133,
   ],
   ranges: [
     1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
-    1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 3, 4, 4, 4, 4, 9, 12, 13, 12, 12, 76, 79, 81, 77, 36, 33, 33,
+    1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 3, 4, 4, 4, 4, 11, 10, 12, 12, 12, 76, 79, 81, 77, 36, 33, 33,
     35, 37, 33, 34, 34, 32, 33, 36, 35, 34, 34, 37, 32, 34, 35, 35, 33, 34, 36, 32, 34, 33, 32, 34,
     34, 31, 35, 35, 35, 34, 32, 36, 33, 36, 34, 36,
   ],
@@ -2098,14 +2094,14 @@ test("plans fewer than 96 shards exactly as before the v1.1 tuning", async () =>
       `the ${shardCount}-shard plan differs from the plan before the v1.1 tuning`
     )
     const sourceOf = (pattern) => pattern.split(":", 1)[0]
-    // The five sources of old shard 45 are ordinary sources here: unweighted and packed
-    // with regular work, not routed into a static lane.
+    // The v1.1 hotspots are ordinary sources here: unweighted and packed with regular
+    // work, not routed into a static lane.
     const lanes = plan.filter((shard) =>
       shard.files.some((pattern) => v11StaticSources.includes(sourceOf(pattern)))
     )
     assert.ok(
       lanes.every((shard) => shard.files.some((pattern) => sourceOf(pattern).includes("/module-"))),
-      "a lane of the five sources also carries regular sources"
+      "a lane of the v1.1 hotspots also carries regular sources"
     )
   }
 })
@@ -2117,11 +2113,13 @@ test("keeps the explicit-count gate: no shard count, or one below 96, uses the p
   assert.deepEqual(planShape(withoutCount), PRE_V11_PLAN_SHAPES.derived)
   // Bounded static ranges appear only with the tuning: one more shard changes the plan,
   // and 96 shards split the static hotspot into more ranges than 95 do.
-  const purgeRanges = (plan) =>
-    plan.flatMap((shard) => shard.files).filter((pattern) => pattern.startsWith("src/db/purge.ts"))
+  const hotspotRanges = (plan) =>
+    plan
+      .flatMap((shard) => shard.files)
+      .filter((pattern) => pattern.startsWith(v11StaticSources[0]))
   const at95 = planMutationShards(nightlyLikeInventory(), 750, 95)
   const at96 = planMutationShards(nightlyLikeInventory(), 750, 96)
-  assert.ok(purgeRanges(at96).length > purgeRanges(at95).length)
+  assert.ok(hotspotRanges(at96).length > hotspotRanges(at95).length)
 })
 
 test("plans 96 shards with the v1.1 tuning for the same inventory", async () => {
@@ -2135,7 +2133,7 @@ test("plans 96 shards with the v1.1 tuning for the same inventory", async () => 
     56_843
   )
   const sourceOf = (pattern) => pattern.split(":", 1)[0]
-  // The five sources get lanes of their own, away from every regular source.
+  // The hotspots get lanes of their own, away from every regular source.
   const staticLanes = plan.filter((shard) =>
     shard.files.some((pattern) => v11StaticSources.includes(sourceOf(pattern)))
   )
@@ -2159,12 +2157,9 @@ test("plans 96 shards with the v1.1 tuning for the same inventory", async () => 
 //
 // A source here is the list of its unsplittable blocks: one enclosing mutant and what it
 // holds, sized as the planner of that run emitted them (the sizes of the ranges of
-// shards 44 to 54).
+// shards 44 to 54).  The schema, purge and campus-data modules of that run are left out:
+// they no longer run at module load.
 const NIGHTLY_STATIC_BLOCKS = [
-  ["src/db/schemas/messages.ts", [46]],
-  ["src/db/schemas/schedule.ts", [41]],
-  ["src/db/schemas/notes.ts", [22]],
-  ["src/db/purge.ts", [24, 23]],
   ["src/db/index.ts", [38, 16]],
   ["src/i18n/config.ts", [33, 8]],
   ["src/stores/sessionEpoch.ts", [333, 46, 45, 40, 38, 36, 35, 32, 28, 24, 22, 15]],
@@ -2175,7 +2170,7 @@ const NIGHTLY_STATIC_BLOCKS = [
   ["src/utils/accountLocalData.ts", [22, 32, 24, 20]],
 ]
 
-function nightlyStaticInventory() {
+function nightlyStaticInventory(staticBlocks = NIGHTLY_STATIC_BLOCKS) {
   const flatMutants = (file, count) =>
     Array.from({ length: count }, (_, index) => ({
       fileName: file,
@@ -2233,10 +2228,7 @@ function nightlyStaticInventory() {
   ]
   return new Map([
     ...flatSources.map(([file, count]) => [file, { mutants: flatMutants(file, count) }]),
-    ...NIGHTLY_STATIC_BLOCKS.map(([file, blocks]) => [
-      file,
-      { mutants: blockMutants(file, blocks) },
-    ]),
+    ...staticBlocks.map(([file, blocks]) => [file, { mutants: blockMutants(file, blocks) }]),
   ])
 }
 
@@ -2248,7 +2240,7 @@ test("estimates the static reloads of a range from the measured sources only", a
 
   // A source whose graph is the whole suite counts every static mutant; a source with a
   // few thousand related tests counts 30% of them; an unmeasured source counts none.
-  close(estimateStaticReloads(["src/db/schemas/schedule.ts"], inventory), 41)
+  close(estimateStaticReloads(["src/i18n/config.ts"], inventory), 41)
   close(estimateStaticReloads(["src/app/queryClient.ts"], inventory), 53 * 0.3)
   close(estimateStaticReloads(["src/components/ui/SEO.tsx"], inventory), 0)
   close(estimateStaticReloads(["src/regular/file-00.ts"], inventory), 0)
@@ -2297,35 +2289,19 @@ test("keeps every 96-shard lane within the whole-suite reload budget the nightly
   assert.ok(Math.abs(reloads.reduce((total, value) => total + value, 0) - wholeSource) < 1e-6)
 
   // No lane may plan more than 40 reloads (about 200 minutes beside the initial test run,
-  // which leaves the 255-minute deadline a margin), unless one unsplittable range of a
-  // single source is larger on its own: the 46 mutants of db/schemas/messages.ts and
-  // the 41 of db/schemas/schedule.ts are enclosed in one mutant each.
+  // which leaves the 255-minute deadline a margin).
   const budget = 40
   for (const [index, shard] of plan.entries()) {
     assert.ok(
-      reloads[index] <= budget || shard.files.length === 1,
+      reloads[index] <= budget,
       `${shard.id} plans ${reloads[index].toFixed(1)} reloads in ${shard.files.length} ranges`
     )
   }
-  assert.ok(Math.max(...reloads) <= 46)
   const lanesOf = (file) =>
     new Set(
       plan.flatMap((shard, index) => (shard.files.some((p) => sourceOf(p) === file) ? [index] : []))
     )
-  const overBudget = plan.flatMap((shard, index) => (reloads[index] > budget ? [index] : []))
-  assert.deepEqual(overBudget.map((index) => sourceOf(plan[index].files[0])).sort(), [
-    "src/db/schemas/messages.ts",
-    "src/db/schemas/schedule.ts",
-  ])
-
-  // Lane 48/96 of the nightly: schedule.ts shared a lane with db/index.ts, hydration.ts,
-  // SEO.tsx and Snackbar.tsx. Its enclosed range and the ranges of db/index.ts now sit in
-  // different lanes, and none of the neighbours joins the 41 reloads.
-  const scheduleLane = [...lanesOf("src/db/schemas/schedule.ts")]
-  assert.equal(scheduleLane.length, 1)
-  assert.equal(plan[scheduleLane[0]].files.length, 1)
   assert.ok(lanesOf("src/db/index.ts").size >= 2, "the two db/index.ts ranges share no lane")
-  assert.ok(![...lanesOf("src/db/index.ts")].some((index) => index === scheduleLane[0]))
   // The 33-mutant range of i18n/config.ts and the 8-mutant one are no longer one lane,
   // and neither sits among the ordinary modules (lane 87/96). Every measured source of this
   // fixture is a static hotspot or a dedicated source; in the real inventory measured sources
@@ -2350,15 +2326,23 @@ test("reports the static reload estimate of a plan for the preflight log", async
     /^Static reload estimate: at most (\d+\.\d) per lane \(shard-\d{3}\) of 96 lanes, reference 40$/u
   const unnumbered = (line) => line.replace(/shard-\d{3}/gu, "shard")
 
-  // The nightly shape: the two enclosed ranges are named, nothing else is.
+  // The nightly shape fits the reference: the summary is the only line.
   const lines = describeStaticReloadBudget(planMutationShards(inventory, 750, 96), inventory)
-  assert.equal(lines[0].match(summary)?.[1], "46.0")
-  assert.deepEqual(lines.slice(1).map(unnumbered).sort(), [
+  assert.ok(Number(lines[0].match(summary)?.[1]) <= 40, lines[0])
+  assert.deepEqual(lines.slice(1), [])
+
+  // An enclosed range above the reference cannot be split and is named.
+  const enclosed = nightlyStaticInventory([
+    ...NIGHTLY_STATIC_BLOCKS.filter(([file]) => file !== "src/i18n/config.ts"),
+    ["src/i18n/config.ts", [41]],
+  ])
+  const enclosedLines = describeStaticReloadBudget(planMutationShards(enclosed, 750, 96), enclosed)
+  assert.equal(enclosedLines[0].match(summary)?.[1], "41.0")
+  assert.deepEqual(enclosedLines.slice(1).map(unnumbered), [
     "WARNING: shard plans 41.0 static reloads, above 40: one enclosed range that cannot be split",
-    "WARNING: shard plans 46.0 static reloads, above 40: one enclosed range that cannot be split",
   ])
 
-  // The cliff: with a third more regular work the regular reserve takes the static lanes
+  // The cliff: with 30 more regular modules the regular reserve takes the static lanes
   // and ranges of several sources pile into the few that are left.
   const flatMutants = (file) =>
     Array.from({ length: 800 }, (_, index) => ({
@@ -2368,7 +2352,7 @@ test("reports the static reload estimate of a plan for the preflight log", async
       location: { start: { line: index * 3, column: 0 }, end: { line: index * 3, column: 4 } },
     }))
   const grown = nightlyStaticInventory()
-  for (let index = 0; index < 24; index += 1) {
+  for (let index = 0; index < 30; index += 1) {
     const file = `src/regular/more-${String(index).padStart(2, "0")}.ts`
     grown.set(file, { mutants: flatMutants(file) })
   }

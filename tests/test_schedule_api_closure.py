@@ -42,7 +42,7 @@ class _Request:
 
 
 def _user(role=UserRole.TEACHER):
-    return SimpleNamespace(id=uuid.uuid4(), role=role)
+    return SimpleNamespace(id=uuid.uuid4(), role=role, tenant_id=None)
 
 
 def _schedule_out():

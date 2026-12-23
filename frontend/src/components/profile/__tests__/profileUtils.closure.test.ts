@@ -3,7 +3,6 @@ import { describe, expect, it, vi } from "vitest"
 import {
   buildVCardString,
   formatAchievementDate,
-  formatDuration,
   parseAchievementDrafts,
   parseAchievements,
   serializeAchievementDrafts,
@@ -223,12 +222,5 @@ describe("profileUtils closure paths", () => {
     expect(lines).toContain("TITLE:Lead\\nNOTE:Injected\\;Role\\,One\\\\Two")
     expect(lines.some((line) => line.startsWith("TEL:"))).toBe(false)
     expect(lines.some((line) => line.startsWith("NOTE:"))).toBe(false)
-  })
-
-  it("formats duration values at their lower bound", () => {
-    expect(formatDuration(null)).toBe("0:00")
-    expect(formatDuration(-1)).toBe("0:00")
-    expect(formatDuration(61_000)).toBe("1:01")
-    expect(formatDuration(3_661_000)).toBe("61:01")
   })
 })

@@ -27,6 +27,25 @@ vi.mock("framer-motion", async () =>
 vi.mock("react-i18next", () => ({
   useTranslation: translationMocks.useTranslation,
 }))
+vi.mock("@/components/schedule/dialogs/TeacherAccountField", () => ({
+  TeacherAccountField: ({
+    value,
+    onChange,
+  }: {
+    value: string | null | undefined
+    onChange: (accountId: string | null, fullName?: string) => void
+  }) => (
+    <>
+      <output data-testid="teacher-account">{value ?? ""}</output>
+      <button type="button" onClick={() => onChange("t-1", "Ada Lovelace")}>
+        choose-account
+      </button>
+      <button type="button" onClick={() => onChange("t-2", "")}>
+        choose-unnamed-account
+      </button>
+    </>
+  ),
+}))
 
 import {
   AddLessonDialog,
@@ -156,6 +175,44 @@ function fillRequiredFields() {
   })
 }
 
+describe("AddLessonDialog teacher account", () => {
+  beforeEach(() => {
+    apiMocks.post.mockClear()
+    apiMocks.post.mockResolvedValue({ data: {} })
+  })
+
+  it("posts the chosen account and fills the teacher's name with it", async () => {
+    renderDialog()
+    fillRequiredFields()
+    fireEvent.click(screen.getByText("choose-account"))
+    expect(screen.getByLabelText("schedule:form.teacher")).toHaveValue("Ada Lovelace")
+
+    // An account without a name leaves the typed one.
+    fireEvent.click(screen.getByText("choose-unnamed-account"))
+    expect(screen.getByLabelText("schedule:form.teacher")).toHaveValue("Ada Lovelace")
+    fireEvent.click(screen.getByText("schedule:buttons.add"))
+
+    await waitFor(() =>
+      expect(apiMocks.post).toHaveBeenCalledWith(
+        "/schedule",
+        expect.objectContaining({ teacher: "Ada Lovelace", teacher_id: "t-2" })
+      )
+    )
+  })
+
+  it("posts no account field when none was chosen", async () => {
+    renderDialog()
+    fillRequiredFields()
+    fireEvent.click(screen.getByText("schedule:buttons.add"))
+
+    await waitFor(() => expect(apiMocks.post).toHaveBeenCalled())
+    expect(apiMocks.post.mock.calls[0]).not.toEqual([
+      "/schedule",
+      expect.objectContaining({ teacher_id: expect.anything() }),
+    ])
+  })
+})
+
 describe("AddLessonDialog", () => {
   beforeEach(() => {
     apiMocks.post.mockClear()
@@ -198,6 +255,7 @@ describe("AddLessonDialog", () => {
     })
     expect(fields.teacher).toBe("Teacher")
     expect(resetAddLessonTextFields(fields)).toEqual({
+      teacherId: null,
       ...fields,
       subject: "",
       teacher: "",

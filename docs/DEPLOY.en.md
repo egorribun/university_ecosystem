@@ -117,12 +117,10 @@ variables:
 The remaining secret files need no counterpart: `AUDIT_LOG_SECRET_SOURCE_FILE`,
 `TOKEN_HMAC_SECRET_SOURCE_FILE`, `IDEMPOTENCY_HMAC_SECRET_SOURCE_FILE`,
 `CSRF_HMAC_SECRET_SOURCE_FILE`, `MFA_TOTP_ENCRYPTION_KEYS_SOURCE_FILE`,
-`SPOTIFY_TOKEN_SECRET_SOURCE_FILE` (a Fernet key, required even without Spotify),
 `MFA_EMAIL_OTP_HMAC_KEYS_SOURCE_FILE`, `MFA_EMAIL_DELIVERY_KEKS_SOURCE_FILE`,
 `MFA_TRUSTED_DEVICE_HMAC_KEYS_SOURCE_FILE`, `ELASTICSEARCH_PASSWORD_SOURCE_FILE`,
-`SMTP_PASSWORD_SOURCE_FILE`, and the three that may be empty while their integration
-is off: `VAPID_PRIVATE_KEY_SOURCE_FILE`, `SPOTIFY_CLIENT_SECRET_SOURCE_FILE`,
-`SPOTIFY_OAUTH_STATE_SECRET_SOURCE_FILE`.
+`SMTP_PASSWORD_SOURCE_FILE`, and `VAPID_PRIVATE_KEY_SOURCE_FILE`, which may be
+empty while Web Push is off.
 
 The script below creates every file with random values (run it from
 the repository root on a Linux host with `openssl`; replace the host name, mail,
@@ -168,6 +166,7 @@ put ue_temporal_db_password "$UE_TEMPORAL_DB_PASSWORD"
 put ue_app_db_password "$UE_APP_DB_PASSWORD"
 put ue_worker_db_password "$UE_WORKER_DB_PASSWORD"
 put ue_migrator_db_password "$UE_MIGRATOR_DB_PASSWORD"
+put ue_backup_db_password "$(rand 32)"  # read-only backup login
 put database_url "$(dburl "ue_app:$UE_APP_DB_PASSWORD" pgbouncer:5432)"
 put notifications_database_url "$(dburl "ue_worker:$UE_WORKER_DB_PASSWORD" pgbouncer:5432)"
 put migration_database_url "$(dburl "ue_migrator:$UE_MIGRATOR_DB_PASSWORD" postgres:5432)"
@@ -179,14 +178,13 @@ put storage_s3_secret_access_key "$MINIO_ROOT_PASSWORD"  # must equal MINIO_ROOT
 put audit_log_secret "$(rand 64)";         put token_hmac_secret "$(rand 64)"
 put idempotency_hmac_secret "$(rand 64)";  put csrf_hmac_secret "$(rand 64)"
 put mfa_totp_encryption_keys "totp1:$(fernet)"
-put spotify_token_secret "$(fernet)"                     # always required, even without Spotify
 put mfa_email_otp_hmac_keys "otp1:$(b64url)"
 put mfa_email_delivery_keks "kek1:$(b64url)"
 put mfa_trusted_device_hmac_keys "trusted1:$(b64url)"
 put elasticsearch_password "<password of your HTTPS Elasticsearch>"
 put smtp_password "<password of your SMTP account>"
-# Empty while those integrations are off.
-: > "$S/vapid_private_key"; : > "$S/spotify_client_secret"; : > "$S/spotify_oauth_state_secret"
+# Empty while Web Push is off.
+: > "$S/vapid_private_key"
 
 # RS256 signing key (backend) and public key (file processor), then the two
 # Temporal credentials the stack mounts from the host.
@@ -359,6 +357,37 @@ If no run happens, inserts dated after 2028-05 fail in tables without a default
 partition, such as the audit log `data_access_logs`. `-T` is needed because cron has
 no terminal.
 
+### Database backups
+
+The production file backs itself up every 12 hours, at 02:00 and 14:00 Moscow time,
+the cadence of the Helm CronJob (owner decisions 2026-12-20 and 2026-12-22). The
+`db-backup` sidecar, built from the same pinned image as `postgres`, dumps the
+application, SpiceDB and both Temporal databases; `backup-agent` copies the uploaded
+files of `minio`. Both keep the newest 14 rounds (7 days) on the server, without cron
+on the host or any new package. Change the defaults with `DB_BACKUP_TIMES`
+(`02:00 14:00`), `DB_BACKUP_TIMEZONE` (`Europe/Moscow`) and `DB_BACKUP_KEEP` (`14`).
+
+The sidecar logs in as `ue_backup`, a read-only role that `postgres-roles-init`
+creates from the secret file `ue_backup_db_password`
+(`UE_BACKUP_DB_PASSWORD_SOURCE_FILE`, required). **An existing server needs that file
+and variable before its next `up`:** the stack does not render without them. Use
+letters and digits, for example `openssl rand -hex 24`.
+
+`docker compose --profile prod -f docker-compose.yml -f docker-compose.go.yml -f docker-compose.prod.yml -f docker-compose.prod-tls.yml ps db-backup backup-agent`
+shows the state. `unhealthy` means that no backup of some part succeeded for 13
+hours; the reason is an `ERROR:` line in `logs db-backup backup-agent`. The age and
+result of every part are Prometheus metrics with the alert `BackupStale`, which only
+`docker-compose.observability.yml` evaluates. A person gets an e-mail only with
+`docker-compose.backup-alerts.yml` and `BACKUP_ALERT_EMAIL`
+([e-mail alerts](runbooks/database-backup-restore.md#e-mail-alerts)).
+
+The backups live on the same host as the data: losing the host or running `down -v`
+removes both. Add `docker-compose.backup-offhost.yml` with your own S3-compatible
+store to copy them elsewhere (off by default), or copy them by hand. Restore order,
+what can be inconsistent between the parts, retention, the off-host copy and the
+restore-drill check:
+[the backup runbook](runbooks/database-backup-restore.md#compose-database-backup-sidecar).
+
 ## Local Docker resource modes
 
 The ordinary `./start-docker.ps1` (and `-Build`/`-Rebuild`) remains the full
@@ -487,6 +516,12 @@ reconciliation proof, and an explicit rollout applies the new values.
   new memberships get `now()` from the column default. Downgrade drops the column
   and the heir rule reverts to the lowest user id; stop the updated application
   first.
+- For databases already at `202612220002`, apply `202612220003` before starting
+  the upgraded application. The revision creates `known_login_devices` (the marks
+  of devices that have signed in, ADR-063) and takes a brief
+  `SHARE ROW EXCLUSIVE` lock on `users`; earlier instances keep working during and
+  after the upgrade. Downgrade drops the table, so devices are unknown until their
+  next sign-in; stop the upgraded application first.
 - Run Alembic in the designated migrator environment, not with the application's
   runtime login:
 
@@ -527,9 +562,9 @@ reconciliation proof, and an explicit rollout applies the new values.
   to the configured bucket. This requires `backup-database-url` in the connection Secret and
   `minio-access-key`/`minio-secret-key` in the application Secret.
   The default schedule is `backup.schedule: "0 2,14 * * *"`, that is, every 12 hours
-  (owner decision 2026-12-17). Compose has no backup scheduler: the operator takes a paired
-  snapshot at least every 12 hours
-  ([backup cadence](runbooks/database-backup-restore.md#backup-cadence)).
+  (owner decision 2026-12-17). Compose runs the `db-backup` sidecar on the same cadence
+  (owner decision 2026-12-20, [Database backups](#database-backups));
+  see the [backup cadence](runbooks/database-backup-restore.md#backup-cadence).
 
 ### Database connection pool
 
@@ -546,14 +581,42 @@ reconciliation proof, and an explicit rollout applies the new values.
 
 ### Search indices
 
-- `GET /api/v1/search` reads the Elasticsearch indices `news` and `events`. The
-  workers create them with the Russian and English analyzer mappings (and the
+- The backend and gateway remove the typed text (`q`, `search`, `query`,
+  `full_name`, `location`, `loc`) from the addresses in traces and Sentry
+  reports, and the browser does the same in its OpenTelemetry traces and Sentry
+  reports. The gateway and Caddy logs hide the same parameters. The text can
+  still appear in server error messages (a database error, for example) inside
+  traces and Sentry reports.
+- By default the ingress-nginx access log contains the query string (the
+  `$request` and `$http_referer` fields): to keep it out, set your own
+  `log-format-upstream` in the controller ConfigMap with `$request_method $uri`
+  in place of `$request` and without `$http_referer`.
+- `GET /api/v1/search` reads news and events from the Elasticsearch indices
+  `news` and `events`, and the caller's own chats from PostgreSQL. The workers
+  create the indices with the Russian and English analyzer mappings (and the
   `title.suggest` field) when they first index a document, so a fresh deployment
   needs no manual step.
 - Content that exists before its first indexing, such as a restored database, and
   every later change to the mappings need one rebuild in a maintenance window with
   content writes paused: `python -m app.cli search reindex` (it requires
   `MVP_TENANT_ID`).
+- Revision `202612220005` rewrites stored news bodies (see below) with plain SQL,
+  which the indices do not see. Run the same rebuild once after that upgrade, or
+  search summaries keep showing `&amp;` for older articles.
+
+### News bodies
+
+- `news.content` and `news.content_en` hold the Markdown as typed. The sanitizer
+  still removes every tag and attribute outside its allow-list, but no longer
+  stores `&`, `>` or a harmless `<` as character references. The value is
+  therefore not HTML: a consumer that builds HTML from it must sanitize or escape
+  it itself (the web renderer builds React nodes through its own allow-list).
+- Upgrade: revision `202612220005` repairs existing rows once, in batches, without
+  changing their meaning. It needs a role that row-level security does not filter
+  (`ue_migrator`) and stops otherwise. Instances of an earlier release that save
+  an article during a rolling update store the old form again; saving that article
+  once more repairs it. Cached news lists keep the old text until they expire.
+  Downgrading changes no data.
 
 ### Background task metrics
 
@@ -623,15 +686,17 @@ Secret for the API and migration Job. Set the non-secret
 not a file-backed secret. The explicit `outbox-worker` and
 `notifications-worker` roles remain keyless for TOTP, and any TOTP crypto call
 there fails closed. The active key
-must be independent of `SPOTIFY_TOKEN_SECRET`; non-active ring entries exist only
-to decrypt legacy enrollments. If existing TOTP rows were encrypted with the
-Spotify key, keep that same key material under a non-active TOTP key ID while
-publishing a newly generated active TOTP key. Never copy key material into a
-command, shell history, log, or documentation.
+must be independent of the key that older releases derived from `SECRET_KEY`;
+non-active ring entries exist only to decrypt legacy enrollments. If existing
+TOTP rows were encrypted with the key of the removed Spotify integration (the
+value of its former `SPOTIFY_TOKEN_SECRET` setting), keep that same key material
+under a non-active TOTP key ID while publishing a newly generated active TOTP
+key, and do not delete the old value before the rows are rotated. Never copy key
+material into a command, shell history, log, or documentation.
 
 Before any scan or rotation, drain every API/backend instance running
-pre-isolation code that can still write TOTP ciphertext with a Spotify key or
-`SECRET_KEY` fallback. Proceed only when the active enrollment writers are the
+pre-isolation code that can still write TOTP ciphertext with the former Spotify
+key or `SECRET_KEY` fallback. Proceed only when the active enrollment writers are the
 isolated release, which always encrypts new TOTP enrollments with the active
 TOTP key. Keep this writer set and code version stable from the initial scan
 through every rotation batch, the final no-legacy full-table dry run, and legacy
@@ -663,25 +728,30 @@ staging a verification ring without it. Run the read-only scan against the same
 database and with the same active TOTP key. Confirm the command succeeds,
 `scanned` matches the complete enrollment count, and `would_rotate=0`; any
 decryption failure or changed count blocks retirement. Only then remove the
-legacy material from the TOTP ring used by every API and migration process. The
-Spotify key remains in its separate Spotify configuration for Spotify ciphertext.
+legacy material from the TOTP ring used by every API and migration process.
 
 Production key provisioning, a full-table dry run and apply, post-rotation
 validation, and legacy-key retirement are operator actions and remain pending;
 the source change does not claim that existing production data has been rotated.
 
-### Spotify tokens
+### Upgrading from a release with the Spotify integration
 
-- The backend encrypts Spotify access/refresh tokens with Fernet. Before enabling the integration, set `SPOTIFY_TOKEN_SECRET` — a base64 string generated by `Fernet.generate_key()`.
+The integration is removed ([ADR-062](adr/ADR-062-remove-spotify-integration.md)).
 
-```bash
-python - <<'PY'
-from cryptography.fernet import Fernet
-print(Fernet.generate_key().decode())
-PY
-```
-
-- For an existing token dataset, `SPOTIFY_TOKEN_SECRET` accepts comma-separated Fernet keys: the first encrypts new values and decryption tries each listed key. No supported bulk Spotify-token migration command is provided. Do not remove a key needed to read existing ciphertext until a reviewed migration and verification have completed; keep key material in a protected store.
+1. Stop every instance of a release that still had the integration before this
+   upgrade: revision `202612220002` drops the `spotify_integrations` table, which
+   such an instance reads.
+2. The migration deletes every stored Spotify token, profile name and last played
+   track. A downgrade does not bring them back. Backups taken before the upgrade
+   still hold them, so keep protecting those backups until they expire.
+3. Remove `backend.config.spotifyTokenSecret` from your own Helm values: the chart
+   schema rejects it. A `spotify-token-secret` entry in an external Secret is
+   ignored and can be deleted after the rollout.
+4. `SPOTIFY_CLIENT_ID`, `SPOTIFY_CLIENT_SECRET`, `SPOTIFY_REDIRECT_URI`,
+   `SPOTIFY_SCOPES`, `SPOTIFY_OAUTH_STATE_SECRET`, `SPOTIFY_TOKEN_SECRET` and their
+   `_FILE` / `_SOURCE_FILE` forms are no longer read. Keep the old token key until
+   no TOTP enrollment depends on it (see the section on TOTP key migration above),
+   then delete it and revoke the application in the Spotify developer dashboard.
 
 ### Audit log signing
 

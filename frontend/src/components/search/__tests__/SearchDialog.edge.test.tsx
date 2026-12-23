@@ -18,6 +18,17 @@ vi.mock("@tanstack/react-router", () => ({
 
 const apiGetMock = vi.hoisted(() => vi.fn())
 vi.mock("@/api/client", () => ({ default: { get: apiGetMock } }))
+// This file's contracts are about the server's answer. The sources the browser
+// matches itself are covered by SearchDialog.local-sources.test.tsx.
+vi.mock("@/components/search/useLocalSearch", () => ({
+  useLocalSearch: () => ({
+    groups: [],
+    isPending: false,
+    isPaused: false,
+    isError: false,
+    retry: () => {},
+  }),
+}))
 
 import { SearchDialog } from "@/components/search/SearchDialog"
 import { useAuthStore } from "@/stores/useAuthStore"
@@ -321,7 +332,7 @@ describe("SearchDialog edge behaviors", () => {
     expect(screen.getByRole("dialog", { name: "Search" })).toBeInTheDocument()
   })
 
-  it("keeps status silent when a debounced query is paused offline without data", async () => {
+  it("says that nothing was searched when a query is paused offline without data", async () => {
     onlineManager.setOnline(false)
     vi.useFakeTimers()
     renderSearchDialog()
@@ -333,7 +344,10 @@ describe("SearchDialog edge behaviors", () => {
     })
 
     expect(apiGetMock).not.toHaveBeenCalled()
-    expect(screen.getByRole("status")).toBeEmptyDOMElement()
+    const note = "No connection: news, events and chats were not searched."
+    expect(screen.getByRole("status")).toHaveTextContent(note)
+    expect(screen.getAllByText(note)).toHaveLength(2)
+    expect(screen.queryByText("No matching results")).not.toBeInTheDocument()
   })
 
   it("labels the loading indicator and shows empty state when no items match", async () => {

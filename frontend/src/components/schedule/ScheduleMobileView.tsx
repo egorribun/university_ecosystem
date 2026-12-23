@@ -105,24 +105,18 @@ export function ScheduleMobileView({
   const [swipeDir, setSwipeDir] = useState<1 | -1>(1)
   const [prevWeek, setPrevWeek] = useState(weekOffset)
 
-  if (weekOffset !== prevWeek) {
-    setSwipeDir(weekOffset > prevWeek ? 1 : -1)
+  if (weekOffset > prevWeek) {
+    setSwipeDir(1) // content slides left → new week from right
+    setPrevWeek(weekOffset)
+  } else if (weekOffset < prevWeek) {
+    setSwipeDir(-1) // content slides right → new week from left
     setPrevWeek(weekOffset)
   }
 
-  const handleSwipeLeft = useCallback(() => {
-    setSwipeDir(1) // content slides left → new week from right
-    nextWeek()
-  }, [nextWeek])
-
-  const handleSwipeRight = useCallback(() => {
-    setSwipeDir(-1) // content slides right → new week from left
-    previousWeek()
-  }, [previousWeek])
-
+  // The week change itself sets the slide direction above, on the same render.
   const swipeHandlers = useSwipe({
-    onSwipeLeft: handleSwipeLeft,
-    onSwipeRight: handleSwipeRight,
+    onSwipeLeft: nextWeek,
+    onSwipeRight: previousWeek,
   })
 
   // Shared utility (also used by ScheduleListView)
@@ -149,7 +143,7 @@ export function ScheduleMobileView({
 
   useEffect(() => {
     const behavior: ScrollBehavior = prefersReduced ? "instant" : "smooth"
-    const activeDay = activeDayIdx >= 0 ? weekdayBackend[activeDayIdx] : undefined
+    const activeDay = weekdayBackend[activeDayIdx]
     const activeTab = activeDay ? document.getElementById(`day-tab-${activeDay}`) : null
     activeTab?.scrollIntoView({ behavior, block: "nearest", inline: "nearest" })
     if (pendingDayScrollRef.current === activeDayIdx) {

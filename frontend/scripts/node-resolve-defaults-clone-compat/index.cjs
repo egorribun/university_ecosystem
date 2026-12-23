@@ -1,6 +1,6 @@
 "use strict"
 
-// First-party adapter for one operation in @rollup/plugin-node-resolve 16.0.3.
+// First-party adapter for one operation in @rollup/plugin-node-resolve 16.1.0.
 // This is not a general-purpose deepmerge implementation.
 const expectedDefaults = {
   dedupe: [],
@@ -25,7 +25,8 @@ function assertExactData(actual, expected) {
     actual === null ||
     typeof actual !== "object" ||
     Object.getPrototypeOf(actual) !== Object.getPrototypeOf(expected)
-  ) reject()
+  )
+    reject()
   const keys = Reflect.ownKeys(expected)
   const actualKeys = Reflect.ownKeys(actual)
   if (actualKeys.length !== keys.length) reject()
@@ -36,7 +37,8 @@ function assertExactData(actual, expected) {
       !descriptor ||
       !("value" in descriptor) ||
       descriptor.enumerable !== expectedDescriptor.enumerable
-    ) reject()
+    )
+      reject()
     assertExactData(descriptor.value, expectedDescriptor.value)
   }
 }

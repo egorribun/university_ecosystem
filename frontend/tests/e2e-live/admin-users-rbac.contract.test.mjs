@@ -13,7 +13,6 @@ const userSchemasUrl = new URL("../../../app/schemas/users.py", import.meta.url)
 const identitySchemasUrl = new URL("../../../app/schemas/identity.py", import.meta.url)
 const userDtoUrl = new URL("../../../app/schemas/dtos/user.py", import.meta.url)
 const authModelsUrl = new URL("../../../app/models/auth.py", import.meta.url)
-const spotifyModelUrl = new URL("../../../app/models/spotify.py", import.meta.url)
 const userProfileServiceUrl = new URL(
   "../../../app/services/user/profile_service.py",
   import.meta.url
@@ -110,12 +109,11 @@ test("users page and unfiltered user directory retain their existing admin gate"
 })
 
 test("credential denylist follows the current response, identity and auth fields", async () => {
-  const [userSchemas, identitySchemas, userDto, authModels, spotifyModel] = await Promise.all([
+  const [userSchemas, identitySchemas, userDto, authModels] = await Promise.all([
     readFile(userSchemasUrl, "utf8"),
     readFile(identitySchemasUrl, "utf8"),
     readFile(userDtoUrl, "utf8"),
     readFile(authModelsUrl, "utf8"),
-    readFile(spotifyModelUrl, "utf8"),
   ])
 
   assert.match(userSchemas, /class UserOut\([\s\S]*?recovery_codes_left: int/u)
@@ -126,6 +124,4 @@ test("credential denylist follows the current response, identity and auth fields
   assert.match(authModels, /class MfaTotpEnrollment\([\s\S]*?secret: Mapped\[str\]/u)
   assert.match(authModels, /class MfaChallenge\([\s\S]*?token_digest: Mapped\[str\]/u)
   assert.match(authModels, /class RecoveryCode\([\s\S]*?code_hash: Mapped\[str\]/u)
-  assert.match(spotifyModel, /access_token: Mapped\[str \| None\]/u)
-  assert.match(spotifyModel, /refresh_token: Mapped\[str \| None\]/u)
 })

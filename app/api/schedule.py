@@ -1,6 +1,7 @@
 import uuid
 from collections.abc import Callable
 from functools import lru_cache
+from typing import NoReturn
 
 from dishka.integrations.fastapi import FromDishka, inject
 from fastapi import (
@@ -17,10 +18,28 @@ from app.api.deps import (
     get_current_user_from_dishka,
     get_current_user_optional_from_dishka,
 )
-from app.api.deps.auth import ensure_admin, get_permission_checker
-from app.api.validation import ensure_exists, raise_forbidden, require_teacher_or_admin
+from app.api.deps.auth import (
+    ensure_admin,
+    get_current_admin_user_from_dishka,
+    get_permission_checker,
+)
+from app.api.openapi_responses import (
+    ADMIN_FORBIDDEN,
+    CSRF_REJECTED,
+    RATE_LIMITED,
+    UNAUTHENTICATED,
+    combine,
+)
+from app.api.validation import (
+    ensure_exists,
+    raise_forbidden,
+    raise_http_error,
+    require_teacher_or_admin,
+)
 from app.auth.rbac import PermissionChecker
-from app.core.localization import resolve_locale
+from app.core.localization import resolve_locale, translate_lesson_type
+from app.core.protocols import AsyncDatabaseSession
+from app.core.ratelimit import sensitive_route_limit
 from app.cqrs.bus import CommandBus, QueryBus
 from app.cqrs.commands.schedule import (
     CreateScheduleCommand,
@@ -30,6 +49,14 @@ from app.cqrs.commands.schedule import (
 from app.cqrs.queries import GetScheduleQuery
 from app.models.enums import UserRole
 from app.schemas import schemas
+from app.services.audit_service import AuditService
+from app.services.schedule_teacher_links import (
+    InvalidTeacherAccountError,
+    link_teacher_name,
+    list_own_lessons,
+    list_teacher_accounts,
+    list_unlinked_teachers,
+)
 
 
 @lru_cache(maxsize=1)
@@ -45,6 +72,14 @@ _SCHEDULE_CACHE_CONTROL = "private, no-cache"
 
 
 router = APIRouter(prefix="/schedule", tags=["schedule"])
+
+
+def _reject_teacher_account(locale: str) -> NoReturn:
+    raise_http_error(
+        status.HTTP_422_UNPROCESSABLE_CONTENT,
+        "errors.schedule.teacher_account",
+        locale,
+    )
 
 
 def _set_schedule_cache_headers(response: Response) -> None:
@@ -69,13 +104,143 @@ async def add_schedule(
     from app.core.exceptions.domain import BusinessRuleViolation
 
     try:
-        command = CreateScheduleCommand(data=data, locale=locale, actor_id=user.id)
+        command = CreateScheduleCommand(
+            data=data,
+            locale=locale,
+            actor_id=user.id,
+            actor_role=UserRole(user.role),
+            actor_tenant_id=user.tenant_id,
+        )
         result = await command_bus.execute(command)
+    except PermissionError:
+        raise_forbidden(locale)
+    except InvalidTeacherAccountError:
+        _reject_teacher_account(locale)
     except BusinessRuleViolation:
         # Map domain exception to localized API conflict error without leaking str(e).
         raise_conflict("errors.schedule.conflict", locale)
 
     return schemas.ScheduleOut.model_validate(result)
+
+
+# The static paths stay above "/{id}", which would otherwise take them.
+@router.get(
+    "/mine",
+    response_model=list[schemas.MyScheduleOut],
+    responses=UNAUTHENTICATED,
+)
+@inject
+async def get_my_lessons(
+    request: Request,
+    response: Response,
+    db: FromDishka[AsyncDatabaseSession],
+    user: models.User = Depends(get_current_user_from_dishka),
+) -> list[schemas.MyScheduleOut]:
+    """The lessons linked to the signed-in teacher; empty for anyone else."""
+    locale = resolve_locale(request=request, user=user)
+    response.headers["Cache-Control"] = "private, no-store"
+    return [
+        schemas.MyScheduleOut.model_validate(
+            {
+                **schemas.ScheduleOut.model_validate(lesson).model_dump(),
+                "lesson_type_display": translate_lesson_type(
+                    lesson.lesson_type, locale=locale
+                ),
+                "group_name": group_name,
+            }
+        )
+        for lesson, group_name in await list_own_lessons(db, user)
+    ]
+
+
+@router.get(
+    "/teacher-accounts",
+    response_model=list[schemas.TeacherAccountOut],
+    responses=combine(UNAUTHENTICATED, ADMIN_FORBIDDEN),
+)
+@inject
+async def get_teacher_accounts(
+    request: Request,
+    response: Response,
+    db: FromDishka[AsyncDatabaseSession],
+    user: models.User = Depends(get_current_user_from_dishka),
+    checker: PermissionChecker = Depends(get_permission_checker),
+) -> list[schemas.TeacherAccountOut]:
+    """The accounts the caller may set on a lesson.
+
+    An administrator gets every active teacher, a teacher only themselves.
+    """
+    locale = resolve_locale(request=request, user=user)
+    require_teacher_or_admin(user, locale)
+    if user.role == UserRole.ADMIN:
+        await ensure_admin(checker, user, request)
+    response.headers["Cache-Control"] = "private, no-store"
+    accounts = await list_teacher_accounts(
+        db,
+        tenant_id=user.tenant_id,
+        only=None if user.role == UserRole.ADMIN else user.id,
+    )
+    return [
+        schemas.TeacherAccountOut(id=account_id, full_name=name, email=email)
+        for account_id, name, email in accounts
+    ]
+
+
+@router.get(
+    "/unlinked-teachers",
+    response_model=list[schemas.UnlinkedTeacherOut],
+    responses=combine(UNAUTHENTICATED, ADMIN_FORBIDDEN),
+)
+@inject
+async def get_unlinked_teachers(
+    response: Response,
+    db: FromDishka[AsyncDatabaseSession],
+    _: models.User = Depends(get_current_admin_user_from_dishka),
+) -> list[schemas.UnlinkedTeacherOut]:
+    """Teacher names of lessons that no account is linked to."""
+    response.headers["Cache-Control"] = "private, no-store"
+    return [
+        schemas.UnlinkedTeacherOut(teacher=name, lessons=lessons, groups=groups)
+        for name, lessons, groups in await list_unlinked_teachers(db)
+    ]
+
+
+@router.post(
+    "/teacher-links",
+    response_model=schemas.TeacherLinkOut,
+    dependencies=[Depends(sensitive_route_limit())],
+    responses=combine(UNAUTHENTICATED, ADMIN_FORBIDDEN, CSRF_REJECTED, RATE_LIMITED),
+)
+@inject
+async def add_teacher_link(
+    data: schemas.TeacherLinkCreate,
+    request: Request,
+    db: FromDishka[AsyncDatabaseSession],
+    audit: FromDishka[AuditService],
+    user: models.User = Depends(get_current_admin_user_from_dishka),
+) -> schemas.TeacherLinkOut:
+    """Link every unlinked lesson that carries a teacher name to one account."""
+    locale = resolve_locale(request=request, user=user)
+    actor_id, tenant_id = user.id, user.tenant_id
+    try:
+        linked = await link_teacher_name(
+            db,
+            data.teacher,
+            data.teacher_id,
+            tenant_id=tenant_id,
+            actor_id=actor_id,
+        )
+    except InvalidTeacherAccountError:
+        _reject_teacher_account(locale)
+    await db.commit()
+    audit.log(
+        "schedule.teacher_linked",
+        request,
+        user_id=actor_id,
+        teacher_id=str(data.teacher_id),
+        lessons=linked,
+    )
+    return schemas.TeacherLinkOut(linked=linked)
 
 
 @router.get("/{id}", response_model=list[schemas.ScheduleOut])
@@ -167,7 +332,7 @@ async def update_schedule(
     if user.role == UserRole.ADMIN:
         await ensure_admin(checker, user, request)
 
-    from app.api.validation import raise_conflict, raise_http_error
+    from app.api.validation import raise_conflict
     from app.core.exceptions.domain import BusinessRuleViolation
     from app.services.schedule_service import InvalidScheduleTimeRangeError
 
@@ -177,8 +342,11 @@ async def update_schedule(
             data=data,
             actor_id=user.id,
             actor_role=UserRole(user.role) if user.role else UserRole.STUDENT,
+            actor_tenant_id=user.tenant_id,
         )
         updated = await command_bus.execute(command)
+    except InvalidTeacherAccountError:
+        _reject_teacher_account(locale)
     except InvalidScheduleTimeRangeError:
         raise_http_error(
             status.HTTP_422_UNPROCESSABLE_CONTENT,

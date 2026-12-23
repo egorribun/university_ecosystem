@@ -94,6 +94,8 @@ if [[ "$name" == "202611020000_mvp_baseline.sql" ]]; then
             --exclude adding-foreign-key-constraint
             --exclude prefer-text-field
             --exclude prefer-bigint-over-int)
+elif [[ "$name" == "202612220002_drop_spotify_integration.sql" ]]; then
+  expected=(--exclude ban-drop-table)
 fi
 [[ "${arguments[*]}" == "${expected[*]}" ]] || exit 93
 printf '%s\\n' "$name" >> "$TEST_SCAN_LOG"
@@ -404,6 +406,7 @@ def test_current_baseline_lint_has_no_retired_admission_or_failure_bypass() -> N
 
 
 BASELINE = "alembic/versions/202611020000_mvp_baseline.py"
+DROP = "alembic/versions/202612220002_drop_spotify_integration.py"
 
 
 def test_baseline_exception_is_reset_before_the_next_migration(
@@ -433,6 +436,24 @@ def test_baseline_exception_cannot_add_an_unapproved_rule(
             "--exclude adding-foreign-key-constraint",
             "--exclude adding-foreign-key-constraint --exclude ban-drop-table",
         ),
+    )
+    assert status == 93
+    assert scans == []
+
+
+def test_table_drop_exception_is_reset_before_the_next_migration(
+    migration_gate: MigrationGate,
+) -> None:
+    status, scans = migration_gate([DROP, SECOND])
+    assert status == 0
+    assert scans == ["202612220002_drop_spotify_integration.sql", "second.sql"]
+
+
+def test_table_drop_exception_cannot_be_widened_to_another_path(
+    migration_gate: MigrationGate,
+) -> None:
+    status, scans = migration_gate(
+        [SECOND], mutate=lambda text: text.replace(DROP, SECOND)
     )
     assert status == 93
     assert scans == []
