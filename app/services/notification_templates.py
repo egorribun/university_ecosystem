@@ -101,7 +101,11 @@ def _datetime_details(value: Any) -> tuple[str | None, str | None, str | None]:
     if not parsed:
         return None, None, None
     aware = parsed if parsed.tzinfo else parsed.replace(tzinfo=UTC)
-    local = aware.astimezone(_campus_timezone())
+    try:
+        local = aware.astimezone(_campus_timezone())
+    except OverflowError:
+        # Year 1 or 9999 can leave the calendar when the zone is applied.
+        return None, None, None
     return local.strftime("%d.%m"), local.strftime("%H:%M"), aware.isoformat()
 
 
@@ -152,16 +156,17 @@ class ScenarioContext:
         return text or default
 
 
-def _sender_time(context: ScenarioContext, *keys: str) -> str | None:
-    """A start time written by the sender.
+def _sender_time(context: ScenarioContext, *keys: str) -> tuple[str | None, str | None]:
+    """The date and the start time of a time written by the sender.
 
     An ISO timestamp with a time of day is shown in campus time; any other text
-    stays as written.
+    stays as written and carries no separate date.
     """
     text = context.get_text(*keys)
     if text is None or not _DATE_AND_HOUR_RE.search(text):
-        return text
-    return _datetime_details(text)[1] or text
+        return None, text
+    date_text, time_text, _ = _datetime_details(text)
+    return date_text, time_text or text
 
 
 def _build_schedule_change(
@@ -259,7 +264,9 @@ def _build_schedule_reminder(
     room_text = context.get_text("room", "auditory", "location")
     room = _format_room(room_text, locale=locale)
     manual_date = context.get_text("date", "day", "date_text")
-    manual_time = _sender_time(context, "time", "start_time_text", "start_text")
+    sender_date, manual_time = _sender_time(
+        context, "time", "start_time_text", "start_text"
+    )
     start_source = context.get(
         "starts_at",
         "start_time",
@@ -268,7 +275,7 @@ def _build_schedule_reminder(
         "time",
     )
     auto_date, auto_time, start_iso = _datetime_details(start_source)
-    date_text = manual_date or auto_date
+    date_text = manual_date or auto_date or sender_date
     time_text = manual_time or auto_time
     url = context.get_url("url", "link", default="/schedule")
     identifier = context.get_identifier(
@@ -438,8 +445,8 @@ def _build_event(
     )
     auto_date, auto_time, start_iso = _datetime_details(start_source)
     manual_date = context.get_text("date", "day")
-    manual_time = _sender_time(context, "time", "start_time_text")
-    date_text = manual_date or auto_date
+    sender_date, manual_time = _sender_time(context, "time", "start_time_text")
+    date_text = manual_date or auto_date or sender_date
     time_text = manual_time or auto_time
     url = context.get_url("url", "link", "event_url", default="/events")
     identifier = context.get_identifier("id", "event_id", "eventId", "slug")
