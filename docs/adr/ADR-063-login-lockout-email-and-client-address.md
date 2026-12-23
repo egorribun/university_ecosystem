@@ -112,7 +112,10 @@ always. The mark does not skip MFA; the trusted-device cookie is separate.
   one account take turns on its row lock, so parallel ones cannot exceed it.
 - **One browser, one mark.** On a shared computer the second account's sign-in
   replaces the first account's mark; the first owner then waits there as from a
-  new device.
+  new device. When that first owner signs in again, the browser presents the
+  other account's mark, so the sign-in adds a mark instead of replacing one;
+  five such sign-ins push out the owner's other devices, which then wait during
+  an attack. Accounts never share one secret.
 - **Two tabs.** Requests sent with the old mark before the new one arrives both
   sign in. During an attack a request that still carries a replaced mark waits;
   sending it again, now with the new mark, does not.

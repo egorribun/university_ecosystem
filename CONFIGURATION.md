@@ -460,7 +460,7 @@ and are not part of this inventory.
 | `OTEL_EXPORTER_OTLP_HEADERS` | OTEL exporter otlp headers. Defined in `app/core/config/observability.py`. | Empty |
 | `OTEL_SERVICE_NAME` | OTEL service name. Defined in `app/core/config/observability.py`. | `university-ecosystem` |
 | `OTEL_TRACE_SAMPLER_RATIO` | OTEL trace sampler ratio. Defined in `app/core/config/observability.py`. | `1.0` |
-| `SENTRY_DSN` | Sentry DSN. Defined in `app/core/config/observability.py`. | Empty |
+| `SENTRY_DSN` | Sentry DSN. Backend events carry no frame variables, request bodies, cookies, query strings or Redis keys, and only a few harmless request headers. Defined in `app/core/config/observability.py`. | Empty |
 | `SENTRY_ENVIRONMENT` | Sentry environment. Defined in `app/core/config/observability.py`. | Empty |
 | `SENTRY_PROFILES_SAMPLE_RATE` | Sentry profiles sample rate. Defined in `app/core/config/observability.py`. | `0.0` |
 | `SENTRY_TRACES_SAMPLE_RATE` | Sentry traces sample rate. The Go gateway defaults to `1.0`; the backend field is defined in `app/core/config/observability.py`. | `0.0` (backend) |
