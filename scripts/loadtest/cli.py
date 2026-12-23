@@ -1,6 +1,6 @@
 """Command line for the load tooling: ``python -m scripts.loadtest <command>``.
 
-Commands: list, plan, stack, seed, probe, report, compare, summarize, preflight, compare-browser. Exit codes: 0 pass,
+Commands: list, plan, stack, targets, seed, probe, report, compare, summarize, preflight, compare-browser. Exit codes: 0 pass,
 1 fail or regression, 2 invalid input or evidence, 3 incomplete or inconclusive.
 Process control (k6, the hub restart, teardown) stays in ``run_scenario.sh``.
 """
@@ -27,6 +27,7 @@ from scripts.loadtest import (
     report,
     seed,
     summarize,
+    targets,
 )
 
 EXIT_OK = 0
@@ -142,6 +143,16 @@ def _cmd_stack(args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
+def _cmd_targets(args: argparse.Namespace) -> int:
+    for name, url in (
+        ("API_BASE_URL", args.api_base_url),
+        ("WS_URL", args.ws_url),
+        ("WS_LOAD_METRICS_URL", args.metrics_url),
+    ):
+        targets.require_local_url(url, targets.TARGET_SCHEMES[name], name)
+    return EXIT_OK
+
+
 def _cmd_seed(args: argparse.Namespace) -> int:
     resolved = _read_json(args.plan)
     topology = resolved["topology"]
@@ -171,6 +182,12 @@ def _cmd_report(args: argparse.Namespace) -> int:
     timeline = resolved["timeline_ms"]
     started = float(run["scenario_started_at"])
     probe_metrics: dict[str, float | None] = {}
+    outage = None
+    if resolved["kind"] == "restart" and run.get("hub_restart_started_at"):
+        outage = (
+            float(run["hub_restart_started_at"]),
+            float(run["hub_restarted_at"]),
+        )
     if args.probe and args.probe.exists():
         probe_metrics = probe.summarize(
             probe.load_samples(args.probe),
@@ -179,6 +196,7 @@ def _cmd_report(args: argparse.Namespace) -> int:
             steady_start_at=started + timeline["warmup_end_ms"] / 1000,
             steady_end_at=started + timeline["send_end_ms"] / 1000,
             expected_connections=resolved["topology"]["connections"],
+            planned_outage=outage,
         )
     commit = args.commit
     if not _SHA_RE.fullmatch(commit):
@@ -359,6 +377,14 @@ def build_parser() -> argparse.ArgumentParser:
     stack_cmd.add_argument("--stack", action="append", default=[], metavar="KEY=VALUE")
     stack_cmd.set_defaults(handler=_cmd_stack)
 
+    targets_cmd = commands.add_parser(
+        "targets", help="refuse targets outside the local stand"
+    )
+    targets_cmd.add_argument("--api-base-url", required=True)
+    targets_cmd.add_argument("--ws-url", required=True)
+    targets_cmd.add_argument("--metrics-url", required=True)
+    targets_cmd.set_defaults(handler=_cmd_targets)
+
     seed_cmd = commands.add_parser("seed", help="create the synthetic users and rooms")
     seed_cmd.add_argument("--plan", type=Path, required=True)
     seed_cmd.add_argument("--api-base-url", required=True)
@@ -455,6 +481,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         compare.ComparisonError,
         summarize.SummarizeError,
         preflight.PreflightError,
+        targets.TargetError,
         OSError,
     ) as exc:
         sys.stderr.write(f"error: {exc}\n")

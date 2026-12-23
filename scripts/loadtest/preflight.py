@@ -30,7 +30,7 @@ from typing import Any
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import padding, rsa
 
-from scripts.loadtest import profiles
+from scripts.loadtest import profiles, targets
 
 PREFLIGHT_FORMAT = "ws-load-preflight"
 PREFLIGHT_SCHEMA_VERSION = 1
@@ -573,6 +573,25 @@ def _check_token_lifetime(
     }
 
 
+def _check_targets(active: SystemProbes) -> dict[str, Any]:
+    """Refuse a run whose environment already points away from the local stand."""
+    refused = []
+    for name, schemes in targets.TARGET_SCHEMES.items():
+        url = active.env.get(name)
+        if not url:
+            continue
+        try:
+            targets.require_local_url(url, schemes, name)
+        except targets.TargetError as exc:
+            refused.append(str(exc))
+    return {
+        "name": "targets",
+        "status": "fail" if refused else "ok",
+        "detail": "; ".join(refused)
+        or "no target outside the local stand in the environment",
+    }
+
+
 def run_preflight(
     *,
     scenario: str,
@@ -595,6 +614,7 @@ def run_preflight(
     active = probes if probes is not None else default_probes()
     active_stack = stack if stack is not None else {}
     checks = [
+        _check_targets(active),
         _check_tools(active),
         _check_shell(active),
         _check_memory(active),

@@ -374,6 +374,16 @@ def test_summarize_excludes_failed_and_incomplete_runs_from_proposals(
     assert delivery["suggested_threshold"] is not None
 
 
+@pytest.mark.parametrize("verdict", [[], {}, None, 1])
+def test_a_verdict_that_is_not_a_string_is_invalid_input(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], verdict: object
+) -> None:
+    report = {**_build_report(1), "verdict": verdict}
+    _write_report(tmp_path / "run-1", report)
+    assert cli.main(["summarize", str(tmp_path)]) == cli.EXIT_INVALID
+    assert "unexpected verdict" in capsys.readouterr().err
+
+
 def test_summarize_refuses_mixed_environment_or_bad_metadata() -> None:
     with pytest.raises(summarize.SummarizeError):
         summarize.summarize_reports([])

@@ -22,6 +22,8 @@ from statistics import median
 from typing import Any
 from urllib.parse import urlsplit
 
+from scripts.loadtest import targets
+
 WANTED_SERIES = (
     "process_resident_memory_bytes",
     "process_open_fds",
@@ -39,6 +41,8 @@ _LINE_RE = re.compile(
     r"(?P<value>[-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][-+]?\d+)?)(?:\s+-?\d+)?$"
 )
 DEFAULT_TIMEOUT_S = 5.0
+# The hub does not answer for a moment after `docker restart` returns.
+RESTART_GRACE_S = 10.0
 MIN_WINDOW_SAMPLES = 5
 
 
@@ -65,10 +69,14 @@ def parse_prometheus_text(text: str) -> dict[str, float]:
 
 def make_fetcher(url: str, timeout_s: float = DEFAULT_TIMEOUT_S) -> Callable[[], str]:
     """Return a function that reads the metrics text over plain HTTP."""
+    try:
+        targets.require_local_url(
+            url, targets.TARGET_SCHEMES["WS_LOAD_METRICS_URL"], "the metrics URL"
+        )
+    except targets.TargetError as exc:
+        raise ProbeError(str(exc)) from exc
     parts = urlsplit(url)
-    host = parts.hostname
-    if parts.scheme != "http" or not host:
-        raise ProbeError("the metrics URL must be http://host:port/path")
+    host = str(parts.hostname)
     path = (parts.path or "/metrics") + (f"?{parts.query}" if parts.query else "")
 
     def fetch() -> str:
@@ -183,10 +191,20 @@ def summarize(
     steady_start_at: float,
     steady_end_at: float,
     expected_connections: int,
+    planned_outage: tuple[float, float] | None = None,
 ) -> dict[str, float | None]:
     """Reduce the samples to the ``probe.*`` metrics the report rules name."""
     during = [s for s in samples if run_started_at <= s["t"] <= run_ended_at]
-    scrape_errors = sum(1 for sample in during if not sample.get("ok"))
+    # A lost sample before or after the run damages the report as much as one during it.
+    scrape_errors = sum(
+        1
+        for sample in samples
+        if not (sample.get("ok") and sample.get("values"))
+        and not (
+            planned_outage
+            and planned_outage[0] <= sample["t"] <= planned_outage[1] + RESTART_GRACE_S
+        )
+    )
     before = _ok(s for s in samples if s["t"] < run_started_at - 1)
     after = _ok(s for s in samples if s["t"] > run_ended_at)
     run = _ok(during)

@@ -183,7 +183,8 @@ marker and run-scoped idempotency keys.
    `python -m scripts.loadtest preflight --scenario ... --profile ... --project ue-wsload-...`
    (with optional `--prepare-dir DIR` and `--out FILE`) start no containers. Preflight exits `0`
    when all blocking checks pass (including memory/disk warnings), `1` on a blocking failure and
-   `2` on invalid input; memory warnings are never gates.
+   `2` on invalid input; memory warnings are never gates. A set `API_BASE_URL`, `WS_URL` or
+   `WS_LOAD_METRICS_URL` that does not point at the local stand is a blocking failure.
 2. Warm-up. Start the project and run the scenario once with `--sequence 0` and an `--out-root`
    outside the two side directories; discard it. This warms images, connection pools and caches.
    Inside every run the first `warmup_s` seconds of sends do not enter the latency percentiles.
@@ -228,6 +229,13 @@ number. On top of that:
 - the overall decision is `regression` if any metric regresses, otherwise `inconclusive` if any is
   inconclusive, otherwise `pass`. Exit codes are 0, 1 and 3, and 2 for invalid evidence.
 
+A run that lost a probe sample (`probe.scrape_errors` above 0, also before the first or after the
+last client) is not valid: its verdict is `incomplete`, never `pass`, so it cannot enter a passing
+comparison or summary. A rule that fails on top of that still makes the verdict `fail`. In
+`reconnect_after_restart` the samples lost while the runner restarts the hub, and for 10 s after,
+are expected and not counted; a slower restart makes the run not valid. The profiles themselves are
+unchanged.
+
 What is not noise: a lost or duplicated message, a failed send, a closed healthy socket, a leak
 after the stop, or a revoked socket that stays open. Any of these fails the run on its own.
 
@@ -247,8 +255,8 @@ Each run writes to `<out root>/<run id>/`; the default out root is `artifacts/pe
 which Git ignores. Use one out root per commit (`--out-root`) so that `compare` can read a side:
 
 - `plan.json` (the resolved scenario), `summary.json` (k6 metrics), `probe.jsonl` (hub samples),
-  `run.json` (start and end times, k6 exit code), `report.json` and `report.md` (verdict, every
-  rule with its source), `k6.log`, and `hub_restarted_at` for the restart scenario;
+  `run.json` (start and end times, k6 exit code, hub restart times), `report.json` and `report.md`
+  (verdict, every rule with its source), `k6.log`, and `hub_restarted_at` for the restart scenario;
 - the report meta holds the commit, tree state, sequence, k6 version, stack settings, host facts
   and times. A comparison is written where `--out` says; keep it beside the two report sets.
 
@@ -277,7 +285,7 @@ base/obs-02/...                      cand/obs-02/...
 
 It takes the median of the runs of an observation (`--runs-per-observation`, at least 3), requires 5
 pairs by default (`--min-pairs`, at least 3), applies the section 6 paired ratio, one-sided 95 percent
-bootstrap, noise limit and zero-baseline rules (for both CLS and TBT), and exits `0` (pass), `1`
+bootstrap, noise limit and zero-baseline rules (for both CLS and TBT), treats a TBT rise below 50 ms in every pair as noise (proposal), and exits `0` (pass), `1`
 (regression), `2` (invalid evidence) or `3` (inconclusive). Metadata comes from
 `lhci-run-evidence.json` (written by `frontend/scripts/lhci-run-evidence.mjs` with the measured
 `checkout_sha`, `tracked_files_clean`, `runtime.host` and `runtime.node_version`) plus the LHR files
@@ -302,15 +310,16 @@ Both accept a loopback `--base-url` only, sign in through the API (the password 
 and no request follows a redirect), block the service worker, and open a page only after the app
 reports hydration (`window.__APP_HYDRATED`). A run that cannot measure exits non-zero and writes no
 record: failed sign-in, a redirect, no hydration, a missing or unsupported observer, an interaction
-nobody observed, a panel that did not open, a page that did not scroll, a map that did not load or
-settle, or a camera that did not zoom.
+nobody observed, a click or typed text with no visible effect, a news page without a news item, a
+page that did not scroll, a map that did not load or settle, or a camera that did not zoom. Neither
+replaces an existing record: pass a new `--out` for every run.
 
 ## 10. Commands
 
 Without a stand:
 
 ```bash
-uv run --frozen --no-sync python -m pytest -q -p no:cacheprovider tests/test_ws_load_profiles.py tests/test_ws_load_probe.py tests/test_ws_load_seed.py tests/test_ws_load_report.py tests/test_ws_load_compare.py tests/test_ws_load_preflight.py tests/test_browser_lane_compare.py tests/test_ws_load_contract.py
+uv run --frozen --no-sync python -m pytest -q -p no:cacheprovider tests/test_ws_load_profiles.py tests/test_ws_load_probe.py tests/test_ws_load_seed.py tests/test_ws_load_report.py tests/test_ws_load_compare.py tests/test_ws_load_preflight.py tests/test_browser_lane_compare.py tests/test_ws_load_contract.py tests/test_ws_load_targets.py
 uv run --frozen --no-sync python -m scripts.loadtest preflight --scenario steady_fanout --profile smoke --project ue-wsload-smoke
 node --test "tests/performance/ws_load/helpers/*.test.mjs"
 node --test frontend/scripts/lab-inp-measure.test.mjs frontend/scripts/lab-navbar-map-measure.test.mjs
@@ -360,19 +369,24 @@ bash scripts/loadtest/run_scenario.sh --project ue-wsload-cand --teardown-only
 
 The base Compose file already publishes the backend on `127.0.0.1:8000`; the overlay adds the lab
 port 18000. Neither goes through the gateway, so the gateway rate limiter does not apply. The
-seeder sends passwords and tokens, so it refuses plain http to anything but `localhost` or a
-loopback or private IP address; any other host needs https.
+Only the local stand is ever loaded. The preflight, the seeder, the probe, `ws_load.js` and
+`run_scenario.sh` each accept `localhost`, 127.0.0.0/8 and `[::1]` only, written out in full and
+without user info, follow no redirect and use no proxy. There is no switch that turns this off.
 
 ## 11. Recorded results
 
-One run of each recorder on 2026-12-23: a production build of this change served by `vite preview`
-on loopback, a mock backend with a synthetic student and 24 news items, headless Chromium 1255 (the
-lockfile asks for 1259), Windows 11 on a shared development machine. These are not figures of a
+One run of the navbar and map recorder on 2026-12-23, with the application source and the script of
+commit `e401bd502`: a production build served by `vite preview` on loopback, a mock backend with a
+synthetic student and 24 news items, headless Chromium 1255 (the lockfile asks for 1259), Windows 11
+on a shared development machine. No CPU or network throttling. Navbar viewports 1440 x 900 and
+390 x 844; map button zoom at 1440 x 900, wheel and pinch zoom at both. These are not figures of a
 deployed stack, and no gate reads them.
+
+The INP record of that day is not listed: its script did not check that every click changed
+something. INP will be measured again with the current script (CPU 4x, Slow 4G, 412 x 823).
 
 | Record                                             | Value                       |
 | -------------------------------------------------- | --------------------------- |
-| Lab INP, signed-in pages, 5 interactions           | 248 ms (median 120 ms)      |
 | Navbar CLS, 1440 px, whole scripted scroll         | 0.099                       |
 | Navbar CLS, 390 px, whole scripted scroll          | 0.193 (above the 0.1 limit) |
 | Longest frame gap while scrolling, 1440 and 390 px | 67 ms and 83 ms             |

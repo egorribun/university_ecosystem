@@ -24,6 +24,7 @@ _GIB = 1024**3
 _MIB = 1024**2
 _EXPECTED_CHECKS = frozenset(
     {
+        "targets",
         "tools",
         "shell",
         "memory",
@@ -603,6 +604,34 @@ def test_prepare_lab_files_refuses_existing_target_without_changes(
     assert ".env" in captured.err
     assert existing_env.read_text(encoding="utf-8") == "KEEP_ENV=1\n"
     assert cli_chmod_calls == []
+
+
+def test_a_file_that_appears_after_the_check_is_kept_and_not_cleaned_up(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    target = tmp_path / "lab"
+    foreign = target / ".secrets" / "jwt_rs256.pub.pem"
+    generate = preflight._generate_jwt_artifacts
+
+    def another_writer() -> tuple[bytes, bytes, bytes]:
+        foreign.parent.mkdir(parents=True)
+        foreign.write_text("NOT_OURS\n", encoding="utf-8")
+        return generate()
+
+    monkeypatch.setattr(preflight, "_generate_jwt_artifacts", another_writer)
+    with pytest.raises(preflight.PreflightError, match="refusing to overwrite"):
+        preflight.prepare_lab_files(
+            target,
+            project="ue-wsload-race1",
+            scenario="steady_fanout",
+            profile="smoke",
+            probes=_fake_probes(),
+        )
+    assert foreign.read_text(encoding="utf-8") == "NOT_OURS\n"
+    assert sorted(path.name for path in target.rglob("*")) == [
+        ".secrets",
+        "jwt_rs256.pub.pem",
+    ]
 
 
 def test_prepare_lab_files_does_not_chmod_existing_directories(tmp_path: Path) -> None:

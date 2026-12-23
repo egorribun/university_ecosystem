@@ -207,7 +207,7 @@ def test_fixture_is_exclusive_private_and_purgeable(tmp_path: Path) -> None:
 
 def test_http_transport_rejects_unusable_base_urls() -> None:
     for bad in ("ftp://host", "localhost:8000", "http://"):
-        with pytest.raises(seed.SeedError, match="http"):
+        with pytest.raises(seed.SeedError, match="local stand"):
             seed.HttpTransport(bad)
 
 
@@ -247,12 +247,10 @@ class _RecordedConnection:
         ("http://127.0.0.1:18000", ("http", "127.0.0.1", 18000)),
         ("http://localhost:8000", ("http", "localhost", 8000)),
         ("http://[::1]:8000", ("http", "::1", 8000)),
-        ("http://10.1.2.3", ("http", "10.1.2.3", None)),
-        ("http://192.168.0.5:8000", ("http", "192.168.0.5", 8000)),
-        ("https://api.example.com", ("https", "api.example.com", None)),
+        ("https://127.0.0.1", ("https", "127.0.0.1", None)),
     ],
 )
-def test_transport_accepts_lab_hosts_and_any_https_host(
+def test_transport_connects_to_the_local_host_it_was_given(
     url: str, expected: tuple[str, str, int | None], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     opened: list[tuple[str, str, int | None]] = []
@@ -270,20 +268,6 @@ def test_transport_accepts_lab_hosts_and_any_https_host(
 
     assert result.status == 204
     assert opened == [expected]
-
-
-@pytest.mark.parametrize(
-    "url",
-    [
-        "http://api.example.com",
-        "http://backend:8000",
-        "http://8.8.8.8",
-        "http://0.0.0.0:8000",
-    ],
-)
-def test_transport_refuses_plain_http_to_other_hosts(url: str) -> None:
-    with pytest.raises(seed.SeedError, match="https"):
-        seed.HttpTransport(url)
 
 
 def test_stack_settings_accept_the_documented_keys_with_whole_numbers() -> None:

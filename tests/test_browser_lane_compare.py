@@ -7,7 +7,7 @@ from typing import Any
 
 import pytest
 
-from scripts.loadtest import browser_compare, cli, compare
+from scripts.loadtest import browser_compare, cli, compare, profiles
 
 BASE_COMMIT = "a" * 40
 CANDIDATE_COMMIT = "b" * 40
@@ -542,6 +542,49 @@ def test_tbt_zero_baseline_is_valid_pass_and_detects_regression(
     improved_tbt = _metric_entry(improved_result, "tbt")
     assert improved_tbt["decision"] == "pass"
     assert improved_result["decision"] == "pass"
+
+
+@pytest.mark.parametrize(
+    ("base", "candidate", "decision"),
+    [
+        (0.0, 1.0, "pass"),
+        (0.0, 49.0, "pass"),
+        (1.0, 40.0, "pass"),
+        (0.0, 50.0, "regression"),
+        (100.0, 160.0, "regression"),
+    ],
+)
+def test_blocking_time_below_the_noise_floor_is_not_a_regression(
+    tmp_path: Path, base: float, candidate: float, decision: str
+) -> None:
+    sides = [
+        browser_compare.load_side(
+            _write_side(
+                tmp_path / name,
+                commit=commit,
+                observations=_default_observations(tbt=value),
+            )
+        )
+        for name, commit, value in (
+            ("base", BASE_COMMIT, base),
+            ("cand", CANDIDATE_COMMIT, candidate),
+        )
+    ]
+    result = browser_compare.compare_observations(*sides)
+    assert _metric_entry(result, "tbt")["decision"] == decision
+
+
+def test_one_noisy_millisecond_in_one_run_passes() -> None:
+    settings = profiles.load_profiles()["comparison"]
+    values = ([0.0] * 5, [0.0, 0.0, 0.0, 0.0, 1.0])
+    without = compare.decide_paired_metric(
+        "tbt", None, "latency", *values, settings, zero_baseline=True
+    )
+    floored = compare.decide_paired_metric(
+        "tbt", None, "latency", *values, settings, zero_baseline=True, noise_floor=50.0
+    )
+    assert without["decision"] == "regression"
+    assert (floored["decision"], floored["mode"]) == ("pass", "within_noise_floor")
 
 
 def test_noisy_metric_and_null_performance_score_are_inconclusive(

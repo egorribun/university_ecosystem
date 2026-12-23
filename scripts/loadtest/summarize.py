@@ -48,7 +48,7 @@ def _validate_reports(reports: Sequence[Mapping[str, Any]]) -> None:
         if not isinstance(report.get("measurements"), Mapping):
             raise SummarizeError(f"report[{index}] must contain a measurements mapping")
         verdict = report.get("verdict")
-        if verdict not in _VALID_VERDICTS:
+        if not isinstance(verdict, str) or verdict not in _VALID_VERDICTS:
             raise SummarizeError(f"report[{index}] has unexpected verdict {verdict!r}")
 
 
