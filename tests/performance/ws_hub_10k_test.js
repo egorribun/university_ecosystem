@@ -47,7 +47,8 @@ const WS_URL = __ENV.WS_URL || 'ws://localhost:8083';
 
 // Per-VU JWT cache — a module-level object persists across iterations within the
 // same JS context (VU), so we authenticate once and reuse the token.
-// See ws_hub_load_test.js for full rationale (ROUND-11 discussion).
+// k6 does not keep the access_token_v2 cookie across iterations, so the token is
+// cached here and sent as a Bearer header.
 const vuTokens = {};
 
 // csrfHeaders builds the double-submit CSRF headers required by the backend.
@@ -60,7 +61,6 @@ function csrfHeaders(targetUrl, extra) {
 }
 
 // authenticate registers + logs in a VU's user exactly once, returns the JWT.
-// Mirrors the same flow as ws_hub_load_test.js (authenticate function).
 function authenticate(vuId) {
     const email = `stress_user_${vuId}@example.com`;
     const password = 'ValidPass123!'; // pragma: allowlist secret
