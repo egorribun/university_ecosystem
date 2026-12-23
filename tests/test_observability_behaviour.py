@@ -10,6 +10,7 @@ from types import SimpleNamespace
 import pytest
 from fastapi import FastAPI
 from prometheus_client import CollectorRegistry
+from prometheus_client.metrics import MetricWrapperBase
 
 from app.core import observability
 from app.core.config import settings
@@ -291,25 +292,27 @@ async def test_start_worker_monitoring_server_polls_started_flag(
     assert created[0].should_exit is True
 
 
-def _exported(source: object) -> dict[tuple[str, tuple[tuple[str, str], ...]], float]:
+def _exported(
+    source: MetricWrapperBase | CollectorRegistry,
+) -> dict[tuple[str, tuple[tuple[str, str], ...]], float]:
     """Exported values of a metric or a registry, without creation timestamps."""
     return {
         (sample.name, tuple(sorted(sample.labels.items()))): sample.value
-        for family in source.collect()  # type: ignore[attr-defined]
+        for family in source.collect()
         for sample in family.samples
         if not sample.name.endswith("_created")
     }
 
 
-def _raise_metric(metric: object) -> None:
-    labels = metric._labelnames  # type: ignore[attr-defined]
-    child = metric.labels(*["email"] * len(labels)) if labels else metric  # type: ignore[attr-defined]
-    if isinstance(metric, observability.Counter):
+def _raise_metric(metric: MetricWrapperBase) -> None:
+    labels = metric._labelnames
+    child = metric.labels(*["email"] * len(labels)) if labels else metric
+    if isinstance(child, observability.Counter):
         child.inc()
-    elif isinstance(metric, observability.Gauge):
+    elif isinstance(child, observability.Gauge):
         child.set(2)
     else:
-        assert isinstance(metric, observability.Histogram)
+        assert isinstance(child, observability.Histogram)
         child.observe(3.0)
 
 
