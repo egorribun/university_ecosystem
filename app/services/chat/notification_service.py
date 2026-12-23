@@ -59,6 +59,9 @@ async def _already_notified(
     return {(uuid.UUID(str(user_id)), str(key)) for user_id, key in rows.all()}
 
 
+_DIRECT_CHAT = "dm"
+
+
 class ChatNotificationService:
     """Handles real-time and push notifications for chat events."""
 
@@ -71,7 +74,7 @@ class ChatNotificationService:
         chat_participants: Sequence[User | ChatParticipantDTO],
         sender: User,
         replied: Any = None,
-        chat_type: str = "dm",
+        chat_type: str = _DIRECT_CHAT,
         chat_name: str | None = None,
         *,
         propagate_nats_failure: bool = False,

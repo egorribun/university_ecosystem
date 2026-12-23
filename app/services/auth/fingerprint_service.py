@@ -53,7 +53,7 @@ class AuthFingerprintService:
         # Header text may contain non-ASCII values; compare_digest only accepts
         # ASCII str inputs. UTF-8 preserves exact equality without normalization.
         if stored_fp.user_agent and hmac.compare_digest(
-            current_fp.user_agent.encode("utf-8"), stored_fp.user_agent.encode("utf-8")
+            current_fp.user_agent.encode(), stored_fp.user_agent.encode()
         ):
             return
         if current_fp.fingerprint_hash != stored_fp.fingerprint_hash:
@@ -81,7 +81,7 @@ class AuthFingerprintService:
                 env = (
                     os.getenv("ENVIRONMENT")
                     or getattr(settings, "environment", None)
-                    or getattr(settings, "ENVIRONMENT", "production")
+                    or getattr(settings, "ENVIRONMENT", None)
                 )
                 # FIX-44-03: Skip revocation in development — Docker proxy layers
                 # can cause subtle header differences (Accept-Language normalization).
