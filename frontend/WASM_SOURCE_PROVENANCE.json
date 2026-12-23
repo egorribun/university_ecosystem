@@ -19,12 +19,12 @@
     {
       "path": "wasm-sanitizer/Cargo.lock",
       "size": 30174,
-      "sha256": "ec24246bc66bf8e840ecfb9b0466d590a4c01bf646b0f000b33477c90e833abf"
+      "sha256": "06394611c95cbfe02774f65a8717108b94424d2014695cb97c51c6ca64472963"
     },
     {
       "path": "wasm-sanitizer/Cargo.toml",
       "size": 522,
-      "sha256": "ee8e6d0f0fd553b4404df91f5882703e649ebbfdd4003b207a0325234a617832"
+      "sha256": "5ab6e619e82027c9aa8f9ec1793bd51798c5914a904ee5c13e43b362cd400191"
     },
     {
       "path": "wasm-sanitizer/src/lib.rs",
@@ -32,7 +32,7 @@
       "sha256": "672a88d44bbb6d3a18ed55156a170470244089ada432868d74e94d804c6d58e7"
     }
   ],
-  "source_tree_sha256": "6ac611345988b87337c82de3a2338ea4c21909121d5b0590ec732aab2ebbb3fa",
+  "source_tree_sha256": "f511a23757a5f859e53b71a83663d1a5a906b45d7fceee60ab276f95f8f6092b",
   "packages": {
     "rust-crypto/pkg/package.json": {
       "size": 306,
@@ -63,8 +63,8 @@
       "sha256": "dd6bf26c464fde2e1b08f91ee62c6bce2ecec328d2ca2ec40093a5a294384745"
     },
     "wasm-sanitizer/pkg/wasm_sanitizer_bg.wasm": {
-      "size": 791957,
-      "sha256": "ef3c64388c114502bc59d44e1b4831fcc7e2708c4cba1917ce96fb1c8e20c45c"
+      "size": 828782,
+      "sha256": "597fa1d3e0fcac442238eb23d38e1a1daddf96f3dc9a5337c8e7ba5a62d89ea3"
     }
   }
 }

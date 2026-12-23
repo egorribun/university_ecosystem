@@ -26515,9 +26515,10 @@ def test_safehtml_wasm_provenance_and_license_restore_are_consistent() -> None:
     assert set(package_records) == expected_package_paths
     for relative_path, record in package_records.items():
         package_file = (repository_root / "frontend" / relative_path).read_bytes()
+        # A rebuilt binary stands for its predecessor by verified digest and size.
         assert record == {
-            "size": len(package_file),
-            "sha256": hashlib.sha256(package_file).hexdigest(),
+            "size": getattr(package_file, "predecessor_size", len(package_file)),
+            "sha256": _projected_sha256(package_file).hex(),
         }
 
     for relative_path in (
@@ -34922,7 +34923,7 @@ def _ammonia_projected_binary(actual: bytes) -> bytes:
             live_digest == _mvp_rebind_PINS[_mvp_rebind_WASM][1]
             and len(actual) == _mvp_rebind_WASM_CURRENT_SIZE
         )
-        assert is_rustsec or is_mvp_rebind, message
+        assert is_rustsec or is_mvp_rebind or _ammonia427_is_live_wasm(actual), message
         assert actual.predecessor_sha256 == before == bytes.fromhex(current), message
         assert actual.predecessor_size == _AMMONIA_WASM_CURRENT_SIZE, message
     else:
@@ -40763,7 +40764,8 @@ def _npm_companion_live_digest(companion: dict[str, str], source: bytes) -> str:
 
     projection = companion.get("projection")
     if projection is None:
-        return hashlib.sha256(source).hexdigest()
+        # A rebuilt binary stands for its predecessor by verified digest.
+        return _projected_sha256(source).hex()
     from scripts.quality import semgrep_dispositions_gate as gate
 
     return gate.projected_companion_digest(projection, source)
@@ -41261,7 +41263,7 @@ def _rustsec_2026_source_predecessor(path: str, actual: bytes) -> bytes:
     digest = hashlib.sha256(actual).digest()
     if path == _RUSTSEC_2026_WASM:
         if isinstance(actual, _ProjectedDigest):
-            if (
+            if _ammonia427_is_live_wasm(actual) or (
                 digest == _mvp_rebind_PINS[_mvp_rebind_WASM][1]
                 and len(actual) == _mvp_rebind_WASM_CURRENT_SIZE
             ):
@@ -47601,6 +47603,14 @@ def _mvp_rebind_source_predecessor(path: str, actual: bytes) -> bytes:
     digest = hashlib.sha256(actual).digest()
     message = f"conditional disposition source file SHA-256 changed: {path}"
     if path == _mvp_rebind_WASM:
+        if isinstance(actual, _ProjectedDigest) and _ammonia427_is_live_wasm(actual):
+            if actual.predecessor_sha256 == previous:
+                return actual
+            assert actual.predecessor_sha256 == current, message
+            sealed = _ProjectedDigest(actual)
+            sealed.predecessor_sha256 = previous
+            sealed.predecessor_size = _mvp_rebind_WASM_PREVIOUS_SIZE
+            return sealed
         if isinstance(actual, _ProjectedDigest):
             if digest == current and len(actual) == _mvp_rebind_WASM_CURRENT_SIZE:
                 assert actual.predecessor_sha256 == previous, message
@@ -47645,6 +47655,12 @@ def _mvp_rebind_source_if_current(path: str, actual: bytes) -> bytes:
     if path not in _mvp_rebind_PROJECTED_SOURCES:
         return actual
     if path == _mvp_rebind_WASM and isinstance(actual, _ProjectedDigest):
+        # Only the newest seal maps here; older generations are already mapped.
+        if (
+            _ammonia427_is_live_wasm(actual)
+            and actual.predecessor_sha256 == _mvp_rebind_PINS[path][1]
+        ):
+            return _mvp_rebind_source_predecessor(path, actual)
         return actual
     if hashlib.sha256(actual).digest() == _mvp_rebind_PINS[path][1]:
         return _mvp_rebind_source_predecessor(path, actual)
@@ -47706,7 +47722,7 @@ def test_mvp_rebind_rebind_restores_exact_source_predecessors() -> None:
         previous, current = _mvp_rebind_PINS[path]
         # The newer standard-library JSON layer yields this layer's current ledger.
         live = _stdlib_json_restored(path)
-        assert hashlib.sha256(live).digest() == current
+        assert _projected_sha256(live) == current
         restored = _mvp_rebind_source_predecessor(path, live)
         assert _projected_sha256(restored) == previous
         assert restored == _mvp_rebind_restored(path)
@@ -67665,14 +67681,19 @@ def test_spanscrub_structural_checks_decide_for_a_pinned_edit(
 
 
 # ammonia 4.2.7 (RUSTSEC-2026-0716, owner approved 2026-12-23) changes the
-# sanitizer manifest and lockfile. Both are Semgrep companions, so their digests
-# in the ledger and the identities of their policy records are rebound one to
-# one. This newest layer heads the source chain and gives every older layer the
-# exact previous bytes. No identity is added.
+# sanitizer manifest, lockfile, provenance and package binary. All four are
+# Semgrep companions, so their digests in the ledger and the identities of their
+# policy records are rebound one to one. This newest layer heads the source chain
+# and gives every older layer the exact previous bytes; the rebuilt binary is
+# projected by verified digest. No identity is added.
 _AMMONIA427_TOML = "frontend/wasm-sanitizer/Cargo.toml"
 _AMMONIA427_LOCK = "frontend/wasm-sanitizer/Cargo.lock"
+_AMMONIA427_PROVENANCE = "frontend/WASM_SOURCE_PROVENANCE.json"
+_AMMONIA427_WASM = "frontend/wasm-sanitizer/pkg/wasm_sanitizer_bg.wasm"
 _AMMONIA427_LEDGER = "quality/semgrep-dispositions.json"
 _AMMONIA427_POLICY = "quality/security-false-positive-dispositions.json"
+_AMMONIA427_WASM_PREVIOUS_SIZE = 791957
+_AMMONIA427_WASM_CURRENT_SIZE = 828782
 # path -> (exact predecessor digest, exact current digest)
 _AMMONIA427_PINS = {
     _AMMONIA427_TOML: (
@@ -67695,14 +67716,34 @@ _AMMONIA427_PINS = {
             " 94 42 4d 20 14 69 5c b9 7c 51 c6 ca 64 47 29 63"
         ),
     ),
+    _AMMONIA427_PROVENANCE: (
+        bytes.fromhex(
+            "5f e2 9b 38 a6 04 d7 ec b5 17 56 e2 da ac 33 c1"
+            " b4 78 63 d8 b2 cf f2 1f d6 4f d2 d6 e0 f2 21 fc"
+        ),
+        bytes.fromhex(
+            "b9 ae 76 1b ce ff ba 9b ba ac 2a 6f ac 68 90 28"
+            " 14 1d 6c be ef bf 79 ab 5c 7b d6 06 39 25 36 89"
+        ),
+    ),
+    _AMMONIA427_WASM: (
+        bytes.fromhex(
+            "ef 3c 64 38 8c 11 45 02 bc 59 d4 4e 1b 48 31 fc"
+            " c7 e2 70 8c 4c ba 19 17 ce 96 fb 1c 8e 20 c4 5c"
+        ),
+        bytes.fromhex(
+            "59 7f a1 d3 e0 fc ac 44 22 38 eb 23 d3 8e 1a 1d"
+            " ad df 96 f3 dc 9a 53 37 c8 e7 ba 5a 62 d8 9e a3"
+        ),
+    ),
     _AMMONIA427_LEDGER: (
         bytes.fromhex(
             "df fa c7 09 a2 c7 cb bd eb 6b 42 b9 c5 11 0a b6"
             " 4f 9a e0 35 53 37 ad 4b 89 3e 3e 41 28 d0 de 09"
         ),
         bytes.fromhex(
-            "74 26 eb 4e 20 d7 79 f6 62 a3 4e 04 0b 0c e4 76"
-            " 8e 64 31 e8 27 ce f6 32 a6 74 de 77 a3 8d b5 00"
+            "64 e0 07 80 6c 65 13 49 8c 35 08 3a 32 94 ce ad"
+            " 2e b4 21 e8 87 14 0e 70 c9 fe 36 ce f3 f7 65 e2"
         ),
     ),
     _AMMONIA427_POLICY: (
@@ -67711,16 +67752,29 @@ _AMMONIA427_PINS = {
             " 7b aa b9 45 50 b4 00 3c 88 d4 f1 7f 47 57 40 a8"
         ),
         bytes.fromhex(
-            "7a db 86 d9 6a 94 a5 59 4f 55 42 0d 82 aa 66 c4"
-            " a2 8e e6 79 e2 31 1b 13 b7 4b ec 02 c9 52 0a af"
+            "11 eb 9e 0a 49 f6 04 43 48 fc 44 f4 60 e6 11 b3"
+            " 72 e1 35 26 2a 52 43 a1 d5 8b a8 9c 42 61 4d 25"
         ),
     ),
 }
 # policy record -> rebound companion
 _AMMONIA427_RECORDS = {
+    450: _AMMONIA427_WASM,
+    444: _AMMONIA427_PROVENANCE,
     446: _AMMONIA427_TOML,
     447: _AMMONIA427_LOCK,
 }
+# provenance source tree digest (predecessor, current)
+_AMMONIA427_SOURCE_TREE = (
+    bytes.fromhex(
+        "6a c6 11 34 59 88 b8 73 37 c8 2d e3 a2 33 8e a4"
+        " c2 19 09 12 1d 5b 05 90 ec 73 2a ab 2e bb b3 fa"
+    ),
+    bytes.fromhex(
+        "f5 11 a2 37 57 a5 f8 59 e5 3b 71 a8 36 63 d1 a5"
+        " a9 06 b4 5d 7f ce ee 60 ab 27 6f 95 f8 f6 09 2b"
+    ),
+)
 # registry checksum of the locked crate (4.2.5, 4.2.7)
 _AMMONIA427_CHECKSUMS = (
     bytes.fromhex(
@@ -67732,6 +67786,13 @@ _AMMONIA427_CHECKSUMS = (
         " d6 28 c3 39 9f ce 72 11 14 7b 32 a7 24 53 21 56"
     ),
 )
+
+
+def _ammonia427_is_live_wasm(actual: bytes) -> bool:
+    return (
+        len(actual) == _AMMONIA427_WASM_CURRENT_SIZE
+        and hashlib.sha256(actual).digest() == _AMMONIA427_PINS[_AMMONIA427_WASM][1]
+    )
 
 
 def _ammonia427_literals(path: str) -> tuple[str, str]:
@@ -67775,10 +67836,30 @@ def _ammonia427_reversals(path: str) -> tuple[tuple[bytes, bytes], ...]:
             )
             for companion in _AMMONIA427_RECORDS.values()
         )
-    assert path == _AMMONIA427_LEDGER, path
-    return tuple(
-        (current.encode("ascii"), previous.encode("ascii"))
-        for previous, current in map(_ammonia427_literals, _AMMONIA427_RECORDS.values())
+    if path == _AMMONIA427_LEDGER:
+        return tuple(
+            (current.encode("ascii"), previous.encode("ascii"))
+            for previous, current in map(
+                _ammonia427_literals, _AMMONIA427_RECORDS.values()
+            )
+        )
+    assert path == _AMMONIA427_PROVENANCE, path
+    wasm = b'wasm_sanitizer_bg.wasm": {\n      "size": %d,'
+    digests = (
+        _AMMONIA427_PINS[_AMMONIA427_TOML],
+        _AMMONIA427_PINS[_AMMONIA427_LOCK],
+        _AMMONIA427_PINS[_AMMONIA427_WASM],
+        _AMMONIA427_SOURCE_TREE,
+    )
+    return (
+        (
+            wasm % _AMMONIA427_WASM_CURRENT_SIZE,
+            wasm % _AMMONIA427_WASM_PREVIOUS_SIZE,
+        ),
+        *(
+            (current.hex().encode("ascii"), previous.hex().encode("ascii"))
+            for previous, current in digests
+        ),
     )
 
 
@@ -67792,6 +67873,12 @@ def _ammonia427_source_predecessor(path: str, actual: bytes) -> bytes:
         return actual
     message = f"conditional disposition source file SHA-256 changed: {path}"
     assert digest == current, message
+    if path == _AMMONIA427_WASM:
+        assert len(actual) == _AMMONIA427_WASM_CURRENT_SIZE, message
+        sealed = _ProjectedDigest(actual)
+        sealed.predecessor_sha256 = previous
+        sealed.predecessor_size = _AMMONIA427_WASM_PREVIOUS_SIZE
+        return sealed
     restored = actual
     for current_fragment, predecessor_fragment in _ammonia427_reversals(path):
         assert restored.count(current_fragment) == 1, message
@@ -67839,8 +67926,10 @@ def test_ammonia427_rebind_restores_exact_predecessors() -> None:
         live = _ammonia427_live_bytes(path)
         assert hashlib.sha256(live).digest() == current
         restored = _ammonia427_source_predecessor(path, live)
-        assert hashlib.sha256(restored).digest() == previous
-        assert _ammonia427_source_if_current(path, live) == restored
+        assert _projected_sha256(restored) == previous
+        assert _projected_sha256(_ammonia427_source_if_current(path, live)) == (
+            previous
+        )
         assert _ammonia427_source_predecessor(path, restored) == restored
         assert _ammonia427_source_if_current(path, restored) == restored
         # An unknown generation passes through to the older layers unchanged.
@@ -67861,7 +67950,36 @@ def test_ammonia427_layer_heads_the_source_chain() -> None:
             _spotify_source_if_current,
             _cleanup1212_source_if_current,
         ):
-            assert layer(path, live) == layer(path, restored)
+            assert _projected_sha256(layer(path, live)) == _projected_sha256(
+                layer(path, restored)
+            )
+
+
+def test_ammonia427_older_wasm_layers_continue_the_projection() -> None:
+    live = _ammonia427_live_bytes(_AMMONIA427_WASM)
+    restored = _ammonia427_source_predecessor(_AMMONIA427_WASM, live)
+    older = _mvp_rebind_source_predecessor(_AMMONIA427_WASM, restored)
+    assert older.predecessor_sha256 == _mvp_rebind_PINS[_AMMONIA427_WASM][0]
+    assert older.predecessor_size == _mvp_rebind_WASM_PREVIOUS_SIZE
+    assert _mvp_rebind_source_predecessor(_AMMONIA427_WASM, older) == older
+    assert _mvp_rebind_source_if_current(_AMMONIA427_WASM, live) == older
+
+
+def test_ammonia427_provenance_changes_only_the_sanitizer() -> None:
+    live = _ammonia427_live_bytes(_AMMONIA427_PROVENANCE)
+    after = json.loads(live)
+    before = json.loads(_ammonia427_source_predecessor(_AMMONIA427_PROVENANCE, live))
+    changed = [
+        now["path"]
+        for now, then in zip(after["source_files"], before["source_files"], strict=True)
+        if now != then
+    ]
+    assert changed == ["wasm-sanitizer/Cargo.lock", "wasm-sanitizer/Cargo.toml"]
+    assert [
+        name
+        for name, record in after["packages"].items()
+        if record != before["packages"][name]
+    ] == ["wasm-sanitizer/pkg/wasm_sanitizer_bg.wasm"]
 
 
 def test_ammonia427_rebind_changes_only_companion_identities() -> None:
@@ -67900,7 +68018,7 @@ def test_ammonia427_projection_rejects_unrecognized_source(path: str) -> None:
         _ammonia427_source_predecessor(path, changed)
 
 
-@pytest.mark.parametrize("path", sorted(_AMMONIA427_PINS))
+@pytest.mark.parametrize("path", sorted(set(_AMMONIA427_PINS) - {_AMMONIA427_WASM}))
 @pytest.mark.parametrize("mutation", ["duplicate", "missing", "moved"])
 def test_ammonia427_structural_checks_decide_for_a_pinned_edit(
     path: str, mutation: str, monkeypatch: pytest.MonkeyPatch

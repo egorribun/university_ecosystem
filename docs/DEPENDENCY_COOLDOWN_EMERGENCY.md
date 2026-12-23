@@ -1309,14 +1309,19 @@ The exception covers only the version/checksum records of `ammonia` in
 `frontend/wasm-sanitizer/Cargo.lock` and
 `frontend/wasm-sanitizer/fuzz/Cargo.lock`, the version floor in
 `frontend/wasm-sanitizer/Cargo.toml` and the package rebuilt from them. The
-sources are updated first. The tracked package and
-`frontend/WASM_SOURCE_PROVENANCE.json` follow from the hosted canonical build
-(`reusable-e2e-wasm-build.yml`) in the next commit of the same pull request;
-until then their byte checks fail. The
 checksum of the downloaded file equals the checksum in the registry index and in
 both lock records:
 `46e8e86c5554732f3adf61fa85d9e5acd628c3399fce7211147b32a724532156`. The
 dependency list of 4.2.7 equals that of 4.2.5, so no other package moves.
+
+The tracked package comes from the hosted canonical build
+(`reusable-e2e-wasm-build.yml`, run 51302676786, artifact 17649669143) of the
+commit that updated the sources. In that build every file of `rust-crypto/pkg`
+and the JavaScript glue of `wasm-sanitizer/pkg` are byte-identical to the
+tracked ones, which shows that the build reproduces them. Only
+`wasm_sanitizer_bg.wasm` differs (791957 to 828782 bytes), and it
+names `ammonia-4.2.7`. `frontend/WASM_SOURCE_PROVENANCE.json` is the record
+that the same build wrote.
 
 The application was not exposed to the advisory: it needs the `math` and `set`
 elements and `href` on `set` to be allowed, and none of the three sanitizer
