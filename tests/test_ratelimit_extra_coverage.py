@@ -16,6 +16,7 @@ from structlog.testing import capture_logs
 from app.core.config import settings
 from app.core.localization import translate
 from app.core.logging import get_logger
+from app.core.ratelimit import fastapi as fastapi_module
 from app.core.ratelimit import logic as rate_limit_logic
 from app.core.ratelimit.exceptions import RateLimitExceeded, RateLimitStorageUnavailable
 from app.core.ratelimit.fastapi import (
@@ -39,6 +40,7 @@ from app.core.ratelimit.utils import (
 )
 
 # ── 1. parse_rate_limit edge cases ──────────────────────────────────────────
+from tests.helpers.log_events import captured_log_events
 
 
 def test_parse_rate_limit_edge_cases():
@@ -819,7 +821,7 @@ async def test_sensitive_route_refusal_is_localized_and_names_the_caller(
 
     with (
         patch("app.core.ratelimit.fastapi.enforce_rate_limit", side_effect=refusal),
-        capture_logs() as logs,
+        captured_log_events(fastapi_module) as events,
         pytest.raises(HTTPException) as caught,
     ):
         await sensitive_route_limit(limit=3, window_sec=60)(
@@ -830,8 +832,13 @@ async def test_sensitive_route_refusal_is_localized_and_names_the_caller(
     assert caught.value.headers == {"Retry-After": "7"}
     assert caught.value.detail == translate("errors.rate_limit.generic", locale="ru")
     assert caught.value.detail != translate("errors.rate_limit.generic", locale="en")
-    [entry] = [entry for entry in logs if entry["log_level"] == "warning"]
-    assert entry["positional_args"] == ("ip", "192.0.2.7", "/sensitive", 3)
+    assert events == [
+        {
+            "event": "Sensitive route rate limit exceeded: %s=%s, path=%s, limit=%d",
+            "log_level": "warning",
+            "positional_args": ("ip", "192.0.2.7", "/sensitive", 3),
+        }
+    ]
 
 
 @pytest.mark.asyncio

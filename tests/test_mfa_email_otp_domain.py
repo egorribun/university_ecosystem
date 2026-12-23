@@ -1395,29 +1395,67 @@ async def _delivery_of(db: AsyncSession, issued: Any) -> MfaEmailDelivery:
     ).scalar_one()
 
 
+_ID = "AAAAAAAAAAAAAAAAAAAAAA"
+_SECRET = "a" * 32
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    ("secret", "error"),
+    ("token", "known", "error", "queries", "digests"),
     [
-        ("a" * 32, MfaNotEmailChallenge),
-        ("a" * 31, MfaOtpRejected),
-        ("aaaa." + "a" * 32, MfaNotEmailChallenge),
-        ("a" * 32 + ".." + "a" * 32, MfaNotEmailChallenge),
+        ("", False, MfaOtpRejected, 0, 0),
+        (_ID + _SECRET, False, MfaOtpRejected, 0, 0),
+        (f".{_SECRET}", False, MfaOtpRejected, 0, 0),
+        (f"{_ID}.", False, MfaOtpRejected, 0, 0),
+        (f"{_ID}.{_SECRET[1:]}", False, MfaOtpRejected, 0, 0),
+        (f"a.b.{_SECRET}", False, MfaOtpRejected, 0, 0),
+        (f"{_ID[1:]}\u00e9.{_SECRET}", False, MfaOtpRejected, 0, 0),
+        (f"\u00e9{_SECRET}", False, MfaOtpRejected, 0, 0),
+        (f"{_ID}.{_SECRET}", False, MfaNotEmailChallenge, 1, 0),
+        (f"{_ID}.aaaa.{_SECRET}", False, MfaNotEmailChallenge, 1, 0),
+        (f"{_ID}..{_SECRET}", False, MfaNotEmailChallenge, 1, 0),
+        (f"{_ID}.\u00e9{_SECRET}", False, MfaNotEmailChallenge, 1, 0),
+        (f"{_ID}..{_SECRET}", True, MfaOtpRejected, 1, 1),
+        (f"{_ID}.\u00e9{_SECRET}", True, MfaOtpRejected, 1, 1),
     ],
-    ids=["shortest", "too-short", "dotted", "twice-dotted"],
+    ids=[
+        "empty",
+        "no-dot",
+        "empty-id",
+        "empty-secret",
+        "short-secret",
+        "dotted-bad-id",
+        "non-ascii-id",
+        "non-ascii-no-dot",
+        "unknown-shortest",
+        "unknown-dotted",
+        "unknown-twice-dotted",
+        "unknown-non-ascii",
+        "known-twice-dotted",
+        "known-non-ascii",
+    ],
 )
-async def test_challenge_id_ends_at_the_first_dot_of_the_token(
-    secret: str,
+async def test_malformed_challenge_token_is_refused_at_a_fixed_cost(
+    token: str,
+    known: bool,
     error: type[Exception],
-    db_session: AsyncSession,
+    queries: int,
+    digests: int,
     otp_service: EmailOtpService,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    identifier = email_otp_module._generate_challenge_token(uuid.uuid4())
-    token = f"{identifier.partition('.')[0]}.{secret}"
+    challenge = SimpleNamespace(method=MFA_METHOD_EMAIL_OTP, token_key_id="hmac-old")
+    challenge.token_digest = "0" * 64
+    digest = MagicMock(return_value="1" * 64)
+    monkeypatch.setattr(otp_service, "_digest", digest)
+    result = MagicMock()
+    result.scalar_one_or_none.return_value = challenge if known else None
+    db = MagicMock()
+    db.execute = AsyncMock(return_value=result)
 
     with pytest.raises(MfaOtpRejected) as caught:
         await otp_service.verify_opaque(
-            db_session,
+            db,
             challenge_token=token,
             code="000000",
             client_fingerprint=FINGERPRINT,
@@ -1427,6 +1465,8 @@ async def test_challenge_id_ends_at_the_first_dot_of_the_token(
         )
 
     assert caught.type is error
+    assert db.execute.await_count == queries
+    assert digest.call_count == digests
 
 
 @pytest.mark.asyncio
@@ -1503,3 +1543,49 @@ async def test_failed_send_leaves_a_lease_taken_over_by_another_worker(
 
     assert delivery.status == "sending"
     assert delivery.lease_token == "other-worker"
+
+
+@pytest.mark.asyncio
+async def test_no_challenge_is_stored_when_its_code_digest_cannot_be_made(
+    db_session: AsyncSession,
+    test_user: User,
+    otp_service: EmailOtpService,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    real_digest = otp_service._digest
+
+    def failing_for_the_code(**arguments: Any) -> str:
+        if arguments["purpose"] == "email-otp":
+            raise MfaSecurityUnavailable()
+        return real_digest(**arguments)
+
+    monkeypatch.setattr(otp_service, "_digest", failing_for_the_code)
+
+    with pytest.raises(MfaSecurityUnavailable):
+        await _issue(otp_service, db_session, test_user)
+    await db_session.flush()
+
+    assert (await db_session.execute(select(MfaChallenge))).scalars().all() == []
+
+
+@pytest.mark.asyncio
+async def test_stored_challenge_without_a_code_digest_accepts_no_code(
+    db_session: AsyncSession, test_user: User, otp_service: EmailOtpService
+) -> None:
+    issued = await _issue(otp_service, db_session, test_user)
+    challenge = await db_session.get(MfaChallenge, issued.challenge_id)
+    assert challenge is not None
+    assert len(challenge.otp_digest or "") == 64
+    challenge.otp_digest = None
+    await db_session.flush()
+
+    with pytest.raises(MfaOtpRejected):
+        await otp_service.verify_opaque(
+            db_session,
+            challenge_token=issued.challenge_token,
+            code=issued.otp,
+            client_fingerprint=FINGERPRINT,
+            client_ip=IP,
+            login_session_identifier=SESSION,
+            now=NOW,
+        )

@@ -4,10 +4,10 @@ from types import SimpleNamespace
 
 import pytest
 from fastapi import HTTPException, UploadFile
-from structlog.testing import capture_logs
 
 from app.core.config import settings
 from app.utils import files
+from tests.helpers.log_events import captured_log_events
 
 
 def test_normalize_mime_type_strips_parameters_and_whitespace():
@@ -81,6 +81,7 @@ def test_mime_type_ends_at_the_first_parameter(value):
     ("data", "mime"),
     [
         (b"\xff\xd8\xff\xe0rest", "image/jpeg"),
+        (b"\xff\xd8\xff", "image/jpeg"),
         (b"\xff\xd8\x00rest", None),
         (b"\xff\xd8", None),
         (b"GIF87arest", "image/gif"),
@@ -109,11 +110,50 @@ def test_missing_libmagic_is_reported_with_its_cause(monkeypatch):
     monkeypatch.setattr(files, "_magic_mime_detector", files._MAGIC_NOT_INITIALIZED)
     monkeypatch.setattr(files, "_magic_module", None)
 
-    with capture_logs() as logs:
+    with captured_log_events(files) as events:
         assert files.detect_mime_type(b"%PDF-1.7") == "application/pdf"
 
-    assert [entry.get("exc_info") for entry in logs] == [True]
+    assert events == [
+        {
+            "event": "Failed to initialize libmagic MIME detector",
+            "log_level": "warning",
+            "exc_info": True,
+        }
+    ]
 
 
 def test_repeated_separators_collapse_in_a_file_name_prefix():
     assert files.normalize_filename_prefix("Room -- 12--B") == "room-12-b"
+
+
+def _failing(error):
+    def from_buffer(*_args, **_kwargs):
+        raise error
+
+    return SimpleNamespace(from_buffer=from_buffer)
+
+
+@pytest.mark.parametrize(
+    ("detector", "legacy_module"),
+    [
+        (_failing(ValueError("broken")), None),
+        (_failing(AttributeError("old API")), _failing(ValueError("broken"))),
+    ],
+    ids=["current-api", "legacy-api"],
+)
+def test_libmagic_failure_is_reported_and_the_signature_decides(
+    detector, legacy_module, monkeypatch
+):
+    monkeypatch.setattr(files, "_magic_mime_detector", detector)
+    monkeypatch.setattr(files, "_magic_module", legacy_module)
+
+    with captured_log_events(files) as events:
+        assert files.detect_mime_type(b"%PDF-1.7") == "application/pdf"
+
+    assert events == [
+        {
+            "event": "libmagic failed to detect MIME type",
+            "log_level": "warning",
+            "exc_info": True,
+        }
+    ]

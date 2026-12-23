@@ -15,9 +15,11 @@ from redis.exceptions import (
 from redis.exceptions import ConnectionError as RedisConnectionError
 from redis.exceptions import TimeoutError as RedisTimeoutError
 
+from app.core import cache as cache_module
 from app.core import json_codec
 from app.core.cache import LRUCache, MultiLayerCache, _init_caches, cached
 from app.core.config import settings
+from tests.helpers.log_events import captured_log_events
 
 
 def test_lru_update_and_prefix_invalidation_empty_result():
@@ -274,8 +276,16 @@ async def test_multilayer_get_drops_corrupted_json_without_crashing():
     redis.get.return_value = b"{not-valid-json"
     cache = MultiLayerCache(redis_client=redis)
 
-    assert await cache.get("corrupt:key") is None
+    with captured_log_events(cache_module) as events:
+        assert await cache.get("corrupt:key") is None
+
     assert cache.l1.get("corrupt:key") is None
+    assert events == [
+        {
+            "event": "Invalid L2 cache JSON payload, treating as miss",
+            "log_level": "debug",
+        }
+    ]
 
 
 def test_expired_entries_count_as_misses_one_by_one() -> None:
@@ -337,3 +347,22 @@ def test_global_caches_take_their_sizes_and_lifetimes_from_settings(
         assert cache.get("key") == "value"
         now[0] += 1.0
         assert cache.get("key") is None
+
+
+@pytest.mark.asyncio
+async def test_failed_l2_write_keeps_the_value_locally_and_names_the_error() -> None:
+    redis = AsyncMock()
+    redis.set.side_effect = RedisTimeoutError("slow")
+    cache = MultiLayerCache(redis_client=redis)
+
+    with captured_log_events(cache_module) as events:
+        await cache.set("key", "value")
+
+    assert cache.l1.get("key") == "value"
+    assert events == [
+        {
+            "event": "L2 cache set failed (%s)",
+            "log_level": "warning",
+            "positional_args": ("TimeoutError",),
+        }
+    ]

@@ -5,8 +5,8 @@ from datetime import UTC, datetime
 from unittest.mock import MagicMock
 
 import pytest
-from structlog.testing import capture_logs
 
+from app.auth import fingerprint as fingerprint_module
 from app.auth.fingerprint import (
     SessionFingerprint,
     SuspiciousActivityDetector,
@@ -16,6 +16,7 @@ from app.auth.fingerprint import (
     extract_fingerprint,
     get_suspicious_activity_detector,
 )
+from tests.helpers.log_events import captured_log_events
 
 
 class TestSessionFingerprint:
@@ -437,14 +438,16 @@ def _fingerprint(
 def test_mismatch_is_logged_at_the_level_of_its_severity(changes, severity, level):
     detector = SuspiciousActivityDetector()
 
-    with capture_logs() as logs:
+    with captured_log_events(fingerprint_module) as events:
         event = detector.check_fingerprint_mismatch(
             uuid.uuid4(), uuid.uuid4(), _fingerprint("a"), _fingerprint("b", **changes)
         )
 
     assert event is not None
     assert event.severity == severity
-    assert [entry["log_level"] for entry in logs] == [level]
+    assert [(entry["event"], entry["log_level"]) for entry in events] == [
+        ("Suspicious activity detected", level)
+    ]
 
 
 def test_oldest_event_leaves_the_history_when_it_is_full(monkeypatch):
