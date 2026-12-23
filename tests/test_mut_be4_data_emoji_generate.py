@@ -67,6 +67,10 @@ def test_main_help_documents_source_and_output_arguments(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     monkeypatch.setattr(sys, "argv", ["generate.py", "--help"])
+    # argparse takes colour and line width from the environment; PYTHON_COLORS
+    # outranks NO_COLOR and FORCE_COLOR.
+    monkeypatch.setenv("PYTHON_COLORS", "0")
+    monkeypatch.setenv("COLUMNS", "80")
     with pytest.raises(SystemExit) as exit_info:
         emoji_generate.main()
 

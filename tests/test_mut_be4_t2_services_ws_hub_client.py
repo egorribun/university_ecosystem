@@ -98,13 +98,14 @@ def _install_client_env(
     return WsHubClient(), sleep_delays, counter
 
 
-def _expected_signature(data: dict[str, object]) -> str:
-    canonical = json.dumps(data, sort_keys=True, separators=(",", ":")).encode()
-    return hmac.new(
-        _FIXTURE_SIGNING_KEY.encode(),
-        canonical,
-        hashlib.sha256,
-    ).hexdigest()
+def _signed_envelope(wire: bytes) -> dict[str, object]:
+    """What ws-hub accepts: the data and the HMAC of its compact, key-sorted JSON."""
+    return {
+        "data": json.loads(wire),
+        "signature": hmac.new(
+            _FIXTURE_SIGNING_KEY.encode(), wire, hashlib.sha256
+        ).hexdigest(),
+    }
 
 
 @pytest.mark.asyncio
@@ -152,16 +153,9 @@ async def test_publish_control_event_includes_exact_timestamp_field(
     subject, payload, kwargs = broker.core_calls[0]
     assert subject == "ws_hub.control"
     assert kwargs == {"strict": True}
-    expected_data: dict[str, object] = {
-        "user_id": "user-7",
-        "action": "disconnect",
-        "reason": "access_revoked",
-        "timestamp": _FIXED_TIME_NS,
-    }
-    assert payload == {
-        "data": expected_data,
-        "signature": _expected_signature(expected_data),
-    }
+    assert payload == _signed_envelope(
+        b'{"action":"disconnect","reason":"access_revoked","timestamp":1700000000000000000,"user_id":"user-7"}'
+    )
 
 
 @pytest.mark.asyncio
@@ -177,16 +171,9 @@ async def test_invalidate_ws_hub_cache_forwards_evict_room_alone(
     subject, payload, kwargs = broker.publish_calls[0]
     assert subject == "cache.revoke"
     assert kwargs == {}
-    expected_data: dict[str, object] = {
-        "user_id": "user-1",
-        "room_id": "room-1",
-        "timestamp": _FIXED_TIME_NS,
-        "evict_room": True,
-    }
-    assert payload == {
-        "data": expected_data,
-        "signature": _expected_signature(expected_data),
-    }
+    assert payload == _signed_envelope(
+        b'{"evict_room":true,"room_id":"room-1","timestamp":1700000000000000000,"user_id":"user-1"}'
+    )
 
 
 @pytest.mark.asyncio
@@ -202,15 +189,9 @@ async def test_invalidate_ws_hub_cache_forwards_event_id_alone(
     subject, payload, kwargs = broker.publish_calls[0]
     assert subject == "cache.invalidate"
     assert kwargs == {"msg_id": "evt-1"}
-    expected_data: dict[str, object] = {
-        "user_id": "user-1",
-        "room_id": "room-1",
-        "timestamp": _FIXED_TIME_NS,
-    }
-    assert payload == {
-        "data": expected_data,
-        "signature": _expected_signature(expected_data),
-    }
+    assert payload == _signed_envelope(
+        b'{"room_id":"room-1","timestamp":1700000000000000000,"user_id":"user-1"}'
+    )
 
 
 @pytest.mark.asyncio
@@ -226,13 +207,6 @@ async def test_publish_ws_hub_control_uses_default_action_and_reason(
     subject, payload, kwargs = broker.core_calls[0]
     assert subject == "ws_hub.control"
     assert kwargs == {"strict": True}
-    expected_data: dict[str, object] = {
-        "user_id": "user-9",
-        "action": "disconnect",
-        "reason": "access_revoked",
-        "timestamp": _FIXED_TIME_NS,
-    }
-    assert payload == {
-        "data": expected_data,
-        "signature": _expected_signature(expected_data),
-    }
+    assert payload == _signed_envelope(
+        b'{"action":"disconnect","reason":"access_revoked","timestamp":1700000000000000000,"user_id":"user-9"}'
+    )

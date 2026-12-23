@@ -78,6 +78,64 @@ def test_iso_timestamp_in_time_is_shown_as_campus_time(
     assert "2026-05-10" not in str(rendered["body"])
 
 
+@pytest.mark.parametrize("notification_type", ["schedule.reminder", "events.new"])
+@pytest.mark.parametrize(
+    ("raw_time", "shown"),
+    [
+        ("09:00", "09:00"),
+        ("09:00–10:30", "09:00–10:30"),
+        ("2026-05-10T10:30:00+02:00", "17:30"),
+        ("2026-05-10 10:30", "19:30"),
+        ("2026-09-28", "2026-09-28"),
+        ("20260928", "20260928"),
+        ("2026-09-28Z", "2026-09-28Z"),
+        ("2026-09-28+03:00", "2026-09-28+03:00"),
+        (930, "930"),
+    ],
+)
+def test_only_a_time_of_day_in_time_is_converted(
+    monkeypatch: pytest.MonkeyPatch,
+    notification_type: str,
+    raw_time: object,
+    shown: str,
+) -> None:
+    monkeypatch.setattr(
+        notification_templates.settings, "campus_timezone", "Asia/Tokyo"
+    )
+
+    rendered = _render_required(
+        notification_type, {"date": "10.05", "time": raw_time}, locale="ru"
+    )
+
+    data = rendered["data"]
+    assert isinstance(data, dict)
+    assert data["startText"] == f"10.05 · {shown}"
+
+
+@pytest.mark.parametrize("notification_type", ["schedule.reminder", "events.new"])
+def test_empty_time_adds_no_start_line(notification_type: str) -> None:
+    rendered = _render_required(notification_type, {"time": ""}, locale="ru")
+
+    data = rendered["data"]
+    assert isinstance(data, dict)
+    assert "startText" not in data
+    assert "startsAt" not in data
+
+
+def test_schedule_change_keeps_the_time_as_written(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        notification_templates.settings, "campus_timezone", "Asia/Tokyo"
+    )
+
+    rendered = _render_required(
+        "schedule.change", {"time": "2026-05-10T10:30:00Z"}, locale="ru"
+    )
+
+    assert rendered["body"] == "2026-05-10T10:30:00Z"
+
+
 def test_scenario_context_get_url_defaults_to_root() -> None:
     assert ScenarioContext({}).get_url("url") == "/"
 

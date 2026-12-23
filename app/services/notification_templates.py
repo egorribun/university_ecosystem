@@ -21,6 +21,9 @@ _SYSTEM_ICON = "/guu_logo.png"
 
 _TAG_RE = re.compile(r"<[^>]+>")
 _SPACE_RE = re.compile(r"\s+")
+# A date followed by an hour. ``fromisoformat`` also reads a bare date, or one
+# with a zone suffix, and would give it a time of day the sender never wrote.
+_DATE_AND_HOUR_RE = re.compile(r"\d[Tt ]\d{2}")
 
 
 def _room_label_prefixes() -> set[str]:
@@ -149,8 +152,14 @@ class ScenarioContext:
 
 
 def _sender_time(context: ScenarioContext, *keys: str) -> str | None:
-    """A start time written by the sender; an ISO timestamp is shown like any other."""
+    """A start time written by the sender.
+
+    An ISO timestamp with a time of day is shown in campus time; any other text
+    stays as written.
+    """
     text = context.get_text(*keys)
+    if text is None or not _DATE_AND_HOUR_RE.search(text):
+        return text
     return _datetime_details(text)[1] or text
 
 
