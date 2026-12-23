@@ -119,6 +119,11 @@ def _receipt_utc(value: datetime) -> datetime:
     return value.replace(tzinfo=UTC) if value.tzinfo is None else value
 
 
+def _rowcount(result: Any) -> int:
+    """Rows a write statement touched; a driver that reports none counts as zero."""
+    return int(result.rowcount or 0)
+
+
 def _message_dto_without_senders(message: Message) -> MessageDTO:
     """Do not read ORM User attributes before the explicit sender projection."""
     fields = MessageDTO.model_fields.keys() - {"sender", "replied_to"}
@@ -181,8 +186,8 @@ class ChatRepository(BaseRepository[Chat, ChatDTO, dict[str, Any], dict[str, Any
         return func.current_timestamp()
 
     async def _send_receipt_now(self) -> datetime:
-        value = await self.db.scalar(select(self._send_receipt_clock()))
-        return _receipt_utc(cast(datetime, value))
+        value: Any = await self.db.scalar(select(self._send_receipt_clock()))
+        return _receipt_utc(value)
 
     async def get_send_receipt(
         self, chat_id: uuid.UUID, user_id: uuid.UUID, key_digest: str
@@ -385,7 +390,8 @@ class ChatRepository(BaseRepository[Chat, ChatDTO, dict[str, Any], dict[str, Any
             if callable(get_bind) and not inspect.iscoroutinefunction(get_bind)
             else None
         )
-        return cast("str | None", getattr(getattr(bind, "dialect", None), "name", None))
+        name: str | None = getattr(getattr(bind, "dialect", None), "name", None)
+        return name
 
     async def _get_chats_for_user_impl(
         self,
@@ -757,9 +763,7 @@ class ChatRepository(BaseRepository[Chat, ChatDTO, dict[str, Any], dict[str, Any
         """Add a user to a chat idempotently. Returns True iff a NEW row inserted.
 
         SELECT-then-INSERT (the existing check_participant + a plain
-        Core insert), NOT pg_insert.on_conflict_do_nothing like add_reaction:
-        dialect-agnostic, so the full add-participant path is real-DB-testable on
-        the SQLite test DB as well as PostgreSQL. The composite (chat_id, user_id)
+        Core insert). The composite (chat_id, user_id)
         PK still guarantees uniqueness; the pre-check makes a repeat add a clean
         no-op (returns False → the caller skips the broadcast) and avoids the
         IntegrityError-driven transaction abort a bare insert would cause. The
@@ -786,7 +790,7 @@ class ChatRepository(BaseRepository[Chat, ChatDTO, dict[str, Any], dict[str, Any
             )
         )
         result = await self.db.execute(stmt)
-        affected = int(getattr(result, "rowcount", 0) or 0)
+        affected = _rowcount(result)
         return affected if affected > 0 else 0
 
     async def select_group_heir(
@@ -815,7 +819,7 @@ class ChatRepository(BaseRepository[Chat, ChatDTO, dict[str, Any], dict[str, Any
         result = await self.db.execute(
             update(Chat).where(Chat.id == chat_id).values(created_by=owner_id)
         )
-        return int(getattr(result, "rowcount", 0) or 0)
+        return _rowcount(result)
 
     async def seed_read_receipt(
         self, chat_id: uuid.UUID, user_id: uuid.UUID, read_at: datetime
@@ -825,21 +829,13 @@ class ChatRepository(BaseRepository[Chat, ChatDTO, dict[str, Any], dict[str, Any
         A member added to a group has not missed the history that came before they
         joined, so without this mark every earlier message would count as unread.
         """
-        receipt_stmt: Any
-        if self._dialect_name() == "sqlite":
-            from sqlalchemy.dialects.sqlite import insert as sqlite_insert
-
-            receipt_stmt = (
-                sqlite_insert(ChatReadReceipt)
-                .values(chat_id=chat_id, user_id=user_id, last_read_at=read_at)
-                .on_conflict_do_nothing(index_elements=["chat_id", "user_id"])
+        receipt_stmt = (
+            pg_insert(ChatReadReceipt)
+            .values(chat_id=chat_id, user_id=user_id, last_read_at=read_at)
+            .on_conflict_do_nothing(
+                index_elements=[ChatReadReceipt.chat_id, ChatReadReceipt.user_id]
             )
-        else:
-            receipt_stmt = (
-                pg_insert(ChatReadReceipt)
-                .values(chat_id=chat_id, user_id=user_id, last_read_at=read_at)
-                .on_conflict_do_nothing(index_elements=["chat_id", "user_id"])
-            )
+        )
         await self.db.execute(receipt_stmt)
 
     async def mark_chat_notifications_read(
@@ -860,7 +856,7 @@ class ChatRepository(BaseRepository[Chat, ChatDTO, dict[str, Any], dict[str, Any
             )
             .values(read=True, read_at=utc_now())
         )
-        return int(getattr(result, "rowcount", 0) or 0)
+        return _rowcount(result)
 
     async def delete_message_notifications(
         self, chat_id: uuid.UUID, message_ids: Sequence[uuid.UUID]
@@ -905,7 +901,7 @@ class ChatRepository(BaseRepository[Chat, ChatDTO, dict[str, Any], dict[str, Any
                     column("tenant_id", Uuid(as_uuid=True)) == uuid.UUID(str(tenant))
                 )
             result = await self.db.execute(stmt)
-            deleted += max(int(getattr(result, "rowcount", 0) or 0), 0)
+            deleted += max(_rowcount(result), 0)
         return deleted
 
     async def rename_chat(self, chat_id: uuid.UUID, name: str) -> int:
@@ -916,7 +912,7 @@ class ChatRepository(BaseRepository[Chat, ChatDTO, dict[str, Any], dict[str, Any
         """
         stmt = update(Chat).where(Chat.id == chat_id).values(name=name)
         result = await self.db.execute(stmt)
-        return int(getattr(result, "rowcount", 0) or 0)
+        return _rowcount(result)
 
     async def get_unread_count(
         self, chat_id: uuid.UUID, user_id: uuid.UUID, chat_type: str = "dm"
@@ -1092,9 +1088,7 @@ class ChatRepository(BaseRepository[Chat, ChatDTO, dict[str, Any], dict[str, Any
         ChatReadReceipt high-water-mark: (a) count messages from OTHER senders not
         yet covered by the mark BEFORE upserting, so the broadcast gate keeps DM
         semantics (only broadcast when something new became read); (b) upsert the
-        receipt to ``read_at`` via the dialect-agnostic SELECT-then-(UPDATE|INSERT)
-        pattern (the add_participant precedent — NOT pg_insert.on_conflict, which
-        is PG-only and would not compile on the SQLite test DB); (c) return
+        receipt to ``read_at``, never moving it backwards; (c) return
         ``(read_at, affected)``. The WS frame shape is UNCHANGED
         (``{type:"read", chat_id, user_id, read_at}``).
         """
@@ -1133,27 +1127,14 @@ class ChatRepository(BaseRepository[Chat, ChatDTO, dict[str, Any], dict[str, Any
                 (ChatReadReceipt.last_read_at < read_at, read_at),
                 else_=ChatReadReceipt.last_read_at,
             )
-            receipt_stmt: Any
-            if self._dialect_name() == "sqlite":
-                from sqlalchemy.dialects.sqlite import insert as sqlite_insert
-
-                receipt_stmt = (
-                    sqlite_insert(ChatReadReceipt)
-                    .values(chat_id=chat_id, user_id=user_id, last_read_at=read_at)
-                    .on_conflict_do_update(
-                        index_elements=["chat_id", "user_id"],
-                        set_={"last_read_at": monotonic_read_at},
-                    )
+            receipt_stmt = (
+                pg_insert(ChatReadReceipt)
+                .values(chat_id=chat_id, user_id=user_id, last_read_at=read_at)
+                .on_conflict_do_update(
+                    index_elements=[ChatReadReceipt.chat_id, ChatReadReceipt.user_id],
+                    set_={"last_read_at": monotonic_read_at},
                 )
-            else:
-                receipt_stmt = (
-                    pg_insert(ChatReadReceipt)
-                    .values(chat_id=chat_id, user_id=user_id, last_read_at=read_at)
-                    .on_conflict_do_update(
-                        index_elements=["chat_id", "user_id"],
-                        set_={"last_read_at": monotonic_read_at},
-                    )
-                )
+            )
             await self.db.execute(receipt_stmt)
             return read_at, int(affected)
 
@@ -1170,7 +1151,7 @@ class ChatRepository(BaseRepository[Chat, ChatDTO, dict[str, Any], dict[str, Any
             .values(read_status=True, read_at=read_at)
         )
         result = await self.db.execute(stmt)
-        affected = int(getattr(result, "rowcount", 0) or 0)
+        affected = _rowcount(result)
         if affected < 0:
             affected = 0
         return read_at, affected
@@ -1288,34 +1269,14 @@ class ChatRepository(BaseRepository[Chat, ChatDTO, dict[str, Any], dict[str, Any
         created_at column defaults (generate_uuid7 / utc_now) are applied by the
         Core insert for the omitted columns.
         """
-        stmt: Any
-        get_bind = getattr(self.db, "get_bind", None)
-        bind = (
-            get_bind()
-            if callable(get_bind) and not inspect.iscoroutinefunction(get_bind)
-            else None
+        # SQLAlchemy compiles this PostgreSQL upsert for SQLite as well.
+        stmt = (
+            pg_insert(MessageReaction)
+            .values(message_id=message_id, user_id=user_id, emoji=emoji)
+            .on_conflict_do_nothing()
         )
-        dialect_name = getattr(getattr(bind, "dialect", None), "name", None)
-        if dialect_name == "sqlite":
-            from sqlalchemy.dialects.sqlite import insert as sqlite_insert
-
-            stmt = (
-                sqlite_insert(MessageReaction)
-                .values(message_id=message_id, user_id=user_id, emoji=emoji)
-                .on_conflict_do_nothing(
-                    index_elements=["user_id", "message_id", "emoji"]
-                )
-            )
-        else:
-            stmt = (
-                pg_insert(MessageReaction)
-                .values(message_id=message_id, user_id=user_id, emoji=emoji)
-                .on_conflict_do_nothing(
-                    index_elements=["user_id", "message_id", "emoji"]
-                )
-            )
         result = await self.db.execute(stmt)
-        return int(getattr(result, "rowcount", 0) or 0) > 0
+        return _rowcount(result) > 0
 
     async def remove_reaction(
         self, message_id: uuid.UUID, user_id: uuid.UUID, emoji: str
@@ -1333,7 +1294,7 @@ class ChatRepository(BaseRepository[Chat, ChatDTO, dict[str, Any], dict[str, Any
             )
         )
         result = await self.db.execute(stmt)
-        affected = int(getattr(result, "rowcount", 0) or 0)
+        affected = _rowcount(result)
         return affected if affected > 0 else 0
 
     async def get_reactors(
@@ -1357,7 +1318,7 @@ class ChatRepository(BaseRepository[Chat, ChatDTO, dict[str, Any], dict[str, Any
         await self._set_message_rls_user(user_id)
         stmt = (
             select(User)
-            .join(MessageReaction, MessageReaction.user_id == User.id)
+            .join(MessageReaction)
             .join(Message, Message.id == MessageReaction.message_id)
             .where(
                 and_(
@@ -1392,10 +1353,7 @@ class ChatRepository(BaseRepository[Chat, ChatDTO, dict[str, Any], dict[str, Any
         result = await self.db.execute(stmt)
         # Use actual rowcount from the driver rather than input length —
         # some rows may have been deleted by a concurrent request.
-        rc = getattr(result, "rowcount", 0) or 0
-        if rc < 0:
-            rc = 0
-        return int(rc)
+        return max(_rowcount(result), 0)
 
     async def delete_chat(self, chat_id: uuid.UUID) -> None:
         """

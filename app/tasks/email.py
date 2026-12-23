@@ -135,9 +135,7 @@ def prepare_auth_email_payload(
                 }
             )
             protected_link = (
-                _auth_email_cipher(secret)
-                .encrypt(legacy.encode("utf-8"))
-                .decode("ascii")
+                _auth_email_cipher(secret).encrypt(legacy.encode()).decode()
             )
             if len(safe_args) >= 2:
                 safe_args[1] = protected_link
@@ -327,7 +325,7 @@ async def send_auth_email(
     # is retained in the traceback that the broker reports to its sinks.
     if outcome == "cancelled":
         raise asyncio.CancelledError
-    if outcome == "failed":
+    if outcome != "sent":
         raise RuntimeError("Authentication email delivery failed") from None
 
 
@@ -374,5 +372,5 @@ async def send_lockout_alert(
         full_name = ""
         locale = None
     # Raise only after the helper returned, from a frame that holds no recipient.
-    if outcome == "failed":
+    if outcome != "sent":
         raise EmailDeliveryError

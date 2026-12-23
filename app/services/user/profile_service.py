@@ -67,11 +67,8 @@ _SELF_PROFILE_UPDATE_FIELDS: frozenset[str] = frozenset(
 
 def _is_email_uniqueness_violation(exc: IntegrityError) -> bool:
     orig_text = str(exc.orig).lower() if exc.orig else str(exc).lower()
-    return (
-        "email" in orig_text
-        or "users_email_key" in orig_text
-        or "ux_users_lower_email" in orig_text
-    )
+    # Every email constraint and column name contains this word.
+    return "email" in orig_text
 
 
 class UserProfileService:
