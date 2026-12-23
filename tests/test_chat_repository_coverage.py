@@ -8,12 +8,8 @@ that the SQLite harness cannot run:
 * PostgreSQL message reads and deletes require an explicit RLS ``user_id``.
   SQLite skips the PostgreSQL-only GUC write, so the same tests run on both
   dialects while retaining the production identity requirement.
-* ``get_unread_count`` uses ``SET LOCAL app.current_user_id`` (PG GUC; SQLite
-  rejects it). The group unread branch is exercised via ``get_chats_for_user``
-  in ``test_chat_repository_groups.py``.
-* ``add_reaction`` — ``pg_insert(...).on_conflict_do_nothing`` is PG-only, so
-  reactions are seeded here with a plain ``MessageReaction(...)`` insert to test
-  ``remove_reaction`` / ``get_reactors``.
+* Where a test needs the PostgreSQL identity rules, a session stand-in names the
+  dialect and receives the identity, and every other statement runs for real.
 
 GOTCHA (server-default lazy-load): every Message is created with an explicit
 ``created_at`` so a first attribute access never triggers an async DB-default
@@ -24,8 +20,10 @@ in an existing partition on the CI PostgreSQL integration tier.
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
-from datetime import UTC, datetime, timedelta
-from uuid import UUID
+from datetime import UTC, datetime, timedelta, timezone
+from types import SimpleNamespace
+from typing import Any
+from uuid import UUID, uuid4
 
 import pytest
 from sqlalchemy import func, select
@@ -33,12 +31,14 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.core.events import register_event_listeners
 from app.models.chat import (
+    Chat,
+    ChatReadReceipt,
     Message,
     MessageReaction,
 )
 from app.models.domain_events import StoredEvent
 from app.models.users import User
-from app.repositories.chat_repository import ChatRepository
+from app.repositories.chat_repository import ChatRepository, _receipt_utc
 from app.schemas.dtos.chat import ChatDTO
 
 _NOW = datetime.now(UTC)
@@ -412,7 +412,7 @@ async def test_message_mutation_rollback_discards_outbox_event(
 
 
 # --------------------------------------------------------------------------- #
-# reactions — seed with a plain insert (pg_insert is PG-only), then remove     #
+# reactions — seed with a plain insert, then remove                            #
 # --------------------------------------------------------------------------- #
 
 
@@ -776,3 +776,217 @@ async def test_find_existing_dm_ignores_two_member_group(db_session, user_factor
     await repo.create_group(creator, "study pair", [member])
 
     assert await repo.find_existing_dm(creator.id, member.id) is None
+
+
+# --------------------------------------------------------------------------- #
+# identity rules of PostgreSQL                                                 #
+# --------------------------------------------------------------------------- #
+
+
+class _PostgresSession:
+    """A real session that names itself PostgreSQL and takes the identity."""
+
+    def __init__(self, session: AsyncSession) -> None:
+        self._session = session
+        self.identities: list[str] = []
+
+    def get_bind(self) -> SimpleNamespace:
+        return SimpleNamespace(dialect=SimpleNamespace(name="postgresql"))
+
+    def in_transaction(self) -> bool:
+        return self._session.in_transaction()
+
+    async def begin(self) -> None:
+        await self._session.begin()
+
+    async def execute(self, statement: Any, params: Any = None) -> Any:
+        if params is not None:
+            self.identities.append(params["uid"])
+            return None
+        return await self._session.execute(statement)
+
+
+@pytest.mark.asyncio
+async def test_message_reads_on_postgres_need_the_caller(db_session):
+    repo = ChatRepository(_PostgresSession(db_session))
+
+    with pytest.raises(ValueError) as raised:
+        await repo.get_unread_count(uuid4(), None)
+
+    assert str(raised.value) == ("user_id is required for PostgreSQL message access")
+
+
+@pytest.mark.asyncio
+async def test_message_deletion_on_postgres_needs_the_chat(db_session):
+    repo = ChatRepository(_PostgresSession(db_session))
+
+    with pytest.raises(ValueError) as raised:
+        await repo.delete_messages([uuid4()], user_id=uuid4())
+
+    assert str(raised.value) == ("chat_id is required for PostgreSQL message deletion")
+
+
+@pytest.mark.asyncio
+async def test_unread_count_is_read_under_the_identity_of_the_reader(
+    db_session, user_factory
+):
+    repo, chat, u1, u2 = await _make_dm(db_session, user_factory)
+    await _add_message(repo, chat.id, u1.id)
+    session = _PostgresSession(db_session)
+
+    assert await ChatRepository(session).get_unread_count(chat.id, u2.id) == 1
+    assert session.identities == [str(u2.id)]
+
+
+# --------------------------------------------------------------------------- #
+# unread count of a group                                                      #
+# --------------------------------------------------------------------------- #
+
+
+@pytest.mark.asyncio
+async def test_group_unread_counts_only_others_messages_of_this_chat_after_the_mark(
+    db_session, user_factory
+):
+    creator, reader = await user_factory(), await user_factory()
+    repo = ChatRepository(db_session)
+    group = await repo.create_group(creator, "Seminar", [reader])
+    other = await repo.create_group(creator, "Lab", [reader])
+    await _add_message(repo, group.id, creator.id, "first", offset_seconds=-30)
+    await _add_message(repo, group.id, creator.id, "second", offset_seconds=-10)
+    await _add_message(repo, group.id, reader.id, "mine", offset_seconds=-5)
+    await _add_message(repo, other.id, creator.id, "elsewhere")
+
+    assert await repo.get_unread_count(group.id, reader.id, "group") == 2
+
+    await repo.seed_read_receipt(group.id, reader.id, _NOW - timedelta(seconds=20))
+
+    assert await repo.get_unread_count(group.id, reader.id, "group") == 1
+
+
+# --------------------------------------------------------------------------- #
+# first read mark                                                              #
+# --------------------------------------------------------------------------- #
+
+
+@pytest.mark.asyncio
+async def test_a_second_first_read_mark_keeps_the_earlier_one(db_session, user_factory):
+    repo, chat, u1, u2 = await _make_dm(db_session, user_factory)
+    first = datetime(2026, 3, 1, 9, 0, tzinfo=UTC)
+
+    await repo.seed_read_receipt(chat.id, u1.id, first)
+    await repo.seed_read_receipt(chat.id, u2.id, first)
+    await repo.seed_read_receipt(chat.id, u1.id, first + timedelta(days=1))
+
+    rows = (
+        await db_session.execute(
+            select(ChatReadReceipt.user_id, ChatReadReceipt.last_read_at)
+        )
+    ).all()
+    assert {row.user_id for row in rows} == {u1.id, u2.id}
+    assert {row.last_read_at.replace(tzinfo=UTC) for row in rows} == {first}
+
+
+# --------------------------------------------------------------------------- #
+# adding reactions                                                             #
+# --------------------------------------------------------------------------- #
+
+
+async def _reactions(db_session) -> list[tuple[UUID, UUID, str]]:
+    rows = await db_session.execute(
+        select(
+            MessageReaction.message_id,
+            MessageReaction.user_id,
+            MessageReaction.emoji,
+        )
+    )
+    return sorted(tuple(row) for row in rows)
+
+
+@pytest.mark.asyncio
+async def test_add_reaction_reports_only_a_new_row(db_session, user_factory):
+    repo, chat, u1, u2 = await _make_dm(db_session, user_factory)
+    msg = await _add_message(repo, chat.id, u1.id)
+
+    assert await repo.add_reaction(msg.id, u1.id, "👍") is True
+    assert await repo.add_reaction(msg.id, u1.id, "👍") is False
+    assert await repo.add_reaction(msg.id, u2.id, "👍") is True
+    assert await repo.add_reaction(msg.id, u1.id, "🎉") is True
+
+    assert await _reactions(db_session) == sorted(
+        [(msg.id, u1.id, "👍"), (msg.id, u2.id, "👍"), (msg.id, u1.id, "🎉")]
+    )
+
+
+@pytest.mark.asyncio
+async def test_reactors_are_those_of_this_message_and_emoji(db_session, user_factory):
+    repo, chat, u1, u2 = await _make_dm(db_session, user_factory)
+    msg = await _add_message(repo, chat.id, u1.id)
+    other = await _add_message(repo, chat.id, u1.id, "later", offset_seconds=1)
+    await repo.add_reaction(msg.id, u2.id, "👍")
+    await repo.add_reaction(msg.id, u1.id, "🎉")
+    await repo.add_reaction(other.id, u1.id, "👍")
+
+    reactors = await repo.get_reactors(msg.id, "👍", user_id=u1.id)
+
+    assert [user.id for user in reactors] == [u2.id]
+
+
+# --------------------------------------------------------------------------- #
+# direct chats and timestamps                                                  #
+# --------------------------------------------------------------------------- #
+
+
+@pytest.mark.asyncio
+async def test_a_direct_chat_is_found_only_for_its_own_two_members(
+    db_session, user_factory
+):
+    repo, chat, u1, u2 = await _make_dm(db_session, user_factory)
+    stranger = await user_factory()
+
+    found = await repo.find_existing_dm(u2.id, u1.id)
+
+    assert found is not None
+    assert found.id == chat.id
+    assert await repo.find_existing_dm(stranger.id, u2.id) is None
+    assert await repo.find_existing_dm(u1.id, stranger.id) is None
+
+
+@pytest.mark.asyncio
+async def test_update_timestamp_touches_only_the_named_chat(db_session, user_factory):
+    repo, chat, u1, _u2 = await _make_dm(db_session, user_factory)
+    third = await user_factory()
+    other = await repo.create_chat([u1, third])
+    stamp = datetime(2030, 1, 2, 3, 4, 5, tzinfo=UTC)
+
+    await repo.update_timestamp_by_id(chat.id, stamp)
+
+    rows = await db_session.execute(select(Chat.id, Chat.updated_at))
+    updated = {row.id: row.updated_at.replace(tzinfo=UTC) for row in rows}
+    assert updated[chat.id] == stamp
+    assert updated[other.id] != stamp
+
+
+# --------------------------------------------------------------------------- #
+# small conversions                                                            #
+# --------------------------------------------------------------------------- #
+
+
+def test_a_receipt_time_keeps_its_instant():
+    naive = datetime(2026, 5, 4, 12, 0)
+    aware = datetime(2026, 5, 4, 12, 0, tzinfo=timezone(timedelta(hours=3)))
+
+    assert _receipt_utc(naive) == datetime(2026, 5, 4, 12, 0, tzinfo=UTC)
+    assert _receipt_utc(aware) == datetime(2026, 5, 4, 9, 0, tzinfo=UTC)
+
+
+async def _async_get_bind() -> None:
+    return None
+
+
+@pytest.mark.parametrize(
+    "session",
+    [SimpleNamespace(), SimpleNamespace(get_bind=_async_get_bind)],
+    ids=["no-bind", "async-bind"],
+)
+def test_a_session_without_a_usable_bind_has_no_dialect(session):
+    assert ChatRepository(session)._dialect_name() is None

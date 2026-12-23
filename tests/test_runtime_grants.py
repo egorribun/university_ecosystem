@@ -9,7 +9,9 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
+from sqlalchemy.ext.asyncio import create_async_engine
 
 from app.services import partition_manager, runtime_grants
 
@@ -57,6 +59,57 @@ async def test_a_database_without_the_runtime_roles_is_left_alone() -> None:
     assert await runtime_grants.narrow_runtime_grants(conn) is False
 
     conn.exec_driver_sql.assert_not_awaited()
+    conn.commit.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("roles", "narrowed"),
+    [
+        (["ue_app", "ue_worker"], True),
+        (["ue_app"], True),
+        (["ue_worker"], True),
+        (["postgres"], False),
+    ],
+)
+async def test_the_role_catalog_decides_whether_there_is_work(
+    roles: list[str], narrowed: bool
+) -> None:
+    engine = create_async_engine("sqlite+aiosqlite://")
+    try:
+        async with engine.connect() as database:
+            await database.execute(text("ATTACH ':memory:' AS pg_catalog"))
+            await database.execute(
+                text("CREATE TABLE pg_catalog.pg_roles (rolname TEXT)")
+            )
+            for role in roles:
+                await database.execute(
+                    text("INSERT INTO pg_catalog.pg_roles VALUES (:name)"),
+                    {"name": role},
+                )
+            conn = AsyncMock()
+            conn.scalar.side_effect = database.scalar
+
+            assert await runtime_grants.narrow_runtime_grants(conn) is narrowed
+    finally:
+        await engine.dispose()
+
+    assert conn.commit.await_count == int(narrowed)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("original", [None, Exception("no SQLSTATE here")])
+async def test_an_error_without_a_sqlstate_is_passed_on(
+    original: Exception | None,
+) -> None:
+    conn = _connection(2)
+    failure = DBAPIError("DO ...", None, original)
+    conn.exec_driver_sql.side_effect = failure
+
+    with pytest.raises(DBAPIError) as raised:
+        await runtime_grants.narrow_runtime_grants(conn)
+
+    assert raised.value is failure
     conn.commit.assert_not_awaited()
 
 

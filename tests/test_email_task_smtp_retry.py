@@ -207,6 +207,58 @@ async def test_successful_delivery_still_returns_normally(
     assert client.send_message.await_count == 2
 
 
+def _sent_message(client: SimpleNamespace) -> Any:
+    return client.send_message.await_args.args[0]
+
+
+@_TASKS
+@pytest.mark.asyncio
+async def test_the_delivered_message_has_standard_headers_and_an_html_part(
+    monkeypatch: pytest.MonkeyPatch,
+    smtp_settings: SimpleNamespace,
+    send: Callable[[], Awaitable[None]],
+) -> None:
+    client = _client()
+    monkeypatch.setattr(email_tasks.aiosmtplib, "SMTP", MagicMock(return_value=client))
+
+    await send()
+
+    message = _sent_message(client)
+    assert [name for name in message.keys()][:3] == ["Subject", "From", "To"]
+    assert message["From"] == "sender@example.test"
+    assert message["To"] == _ADDRESS
+    plain, html = message.iter_parts()
+    assert str(plain["Content-Type"]).startswith("text/plain")
+    assert str(html["Content-Type"]) == 'text/html; charset="utf-8"'
+    assert "Student" in html.get_content()
+
+
+@_TASKS
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("overrides", "development"),
+    [
+        ({"smtp_security": "none", "smtp_user": "mailer"}, False),
+        ({"smtp_host": ""}, False),
+    ],
+    ids=["insecure", "unconfigured"],
+)
+async def test_a_refused_delivery_is_reported_through_the_real_log_call(
+    monkeypatch: pytest.MonkeyPatch,
+    smtp_settings: SimpleNamespace,
+    send: Callable[[], Awaitable[None]],
+    overrides: dict[str, str],
+    development: bool,
+) -> None:
+    for name, value in overrides.items():
+        monkeypatch.setattr(smtp_settings, name, value)
+    monkeypatch.setattr(smtp_settings, "is_development", development)
+    monkeypatch.setattr(email_tasks.aiosmtplib, "SMTP", MagicMock())
+
+    with pytest.raises(RuntimeError, match=r"(?i)email delivery failed$"):
+        await send()
+
+
 @pytest.mark.asyncio
 async def test_failed_lockout_alert_is_nacked_then_dead_lettered(
     monkeypatch: pytest.MonkeyPatch, smtp_settings: SimpleNamespace
