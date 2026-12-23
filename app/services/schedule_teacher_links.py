@@ -15,6 +15,7 @@ from sqlalchemy import func, select, update
 from app import models
 from app.core.protocols import AsyncDatabaseSession
 from app.models.enums import UserRole
+from app.services.schedule_snapshot import record_link_changes
 
 # One university's teachers, and the names its lessons carry.
 _MAX_ACCOUNTS = 1000
@@ -101,10 +102,11 @@ async def link_teacher_name(
     teacher_id: uuid.UUID,
     *,
     tenant_id: uuid.UUID | None,
+    actor_id: uuid.UUID | None = None,
 ) -> int:
     """Link every unlinked lesson carrying exactly ``teacher``; return how many.
 
-    The caller commits.
+    Each linked lesson gets the event a single edit records. The caller commits.
     """
     await require_teacher_account(session, teacher_id, tenant_id=tenant_id)
     result = await session.execute(
@@ -114,9 +116,13 @@ async def link_teacher_name(
             models.Schedule.teacher_id.is_(None),
         )
         .values(teacher_id=teacher_id)
-        .returning(models.Schedule.id)
+        .returning(*models.Schedule.__table__.columns)
     )
-    return len(result.scalars().all())
+    lessons = result.all()
+    await record_link_changes(
+        session, lessons, previous_teacher_id=None, actor_id=actor_id
+    )
+    return len(lessons)
 
 
 async def list_own_lessons(

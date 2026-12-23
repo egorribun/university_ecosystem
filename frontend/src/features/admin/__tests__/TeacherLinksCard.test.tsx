@@ -1,5 +1,5 @@
 import type { ContextType } from "react"
-import { render, screen, waitFor } from "@testing-library/react"
+import { act, render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { QueryClientProvider } from "@tanstack/react-query"
 import { I18nextProvider } from "react-i18next"
@@ -30,13 +30,19 @@ let unlinked: typeof NAMES
 
 function renderCard(user: { id: string } | null = { id: "admin-1" }) {
   const client = createTestQueryClient()
-  return render(
-    <I18nextProvider
-      i18n={createLazyI18n(
-        { admin: enAdmin, common: enCommon, schedule: enSchedule },
-        { loading: "microtask" }
-      )}
-    >
+  const i18n = createLazyI18n(
+    { admin: enAdmin, common: enCommon, schedule: enSchedule },
+    { loading: "microtask" }
+  )
+  /** Every namespace of the card has arrived and reached the component. */
+  const translated = () =>
+    waitFor(() => {
+      for (const namespace of ["admin", "schedule", "common"]) {
+        expect(i18n.hasResourceBundle("en", namespace)).toBe(true)
+      }
+    })
+  const view = render(
+    <I18nextProvider i18n={i18n}>
       <QueryClientProvider client={client}>
         <AuthContext value={{ user } as ContextType<typeof AuthContext>}>
           <TeacherLinksCard />
@@ -44,6 +50,7 @@ function renderCard(user: { id: string } | null = { id: "admin-1" }) {
       </QueryClientProvider>
     </I18nextProvider>
   )
+  return { ...view, translated }
 }
 
 beforeEach(() => {
@@ -86,6 +93,36 @@ describe("TeacherLinksCard", () => {
     await waitFor(() => expect(screen.queryByRole("listitem")).not.toBeInTheDocument())
   })
 
+  it("keeps its place when the last name leaves before the accounts answer", async () => {
+    let linked = false
+    let answerAccounts = () => {}
+    vi.mocked(api.get).mockImplementation(async (url: string) => {
+      if (url === "/schedule/unlinked-teachers") return { data: unlinked }
+      if (linked) await new Promise<void>((resolve) => (answerAccounts = resolve))
+      return { data: ACCOUNTS }
+    })
+    vi.mocked(api.post).mockImplementation(async () => {
+      linked = true
+      unlinked = []
+      return { data: { linked: 2 } }
+    })
+    const user = userEvent.setup()
+    renderCard()
+
+    await screen.findByRole("option", { name: "Ada Lovelace (ada@example.com)" })
+    const status = screen.getByRole("status")
+    await user.selectOptions(screen.getByRole("combobox"), "t-1")
+    await user.click(screen.getByRole("button", { name: "Link “A. Lovelace”" }))
+
+    await waitFor(() => expect(screen.queryByRole("listitem")).not.toBeInTheDocument())
+    expect(screen.getByRole("heading")).toHaveFocus()
+    expect(status).toBeInTheDocument()
+    expect(status).toBeEmptyDOMElement()
+    await act(async () => answerAccounts())
+
+    await waitFor(() => expect(status).toHaveTextContent("2 lessons linked"))
+  })
+
   it("says that linking failed", async () => {
     vi.mocked(api.post).mockRejectedValue(new Error("refused"))
     const user = userEvent.setup()
@@ -114,6 +151,8 @@ describe("TeacherLinksCard", () => {
     expect(alert).toHaveTextContent("Could not load teacher accounts.")
     fail = false
     await user.click(screen.getByRole("button", { name: "Try again" }))
+    // The button leaves with its alert; the focus stays in the card.
+    expect(screen.getByRole("heading")).toHaveFocus()
 
     expect(
       await screen.findByRole("option", { name: "Ada Lovelace (ada@example.com)" })
@@ -130,14 +169,15 @@ describe("TeacherLinksCard", () => {
 
   it("adds nothing to the page when every name has an account", async () => {
     unlinked = []
-    const { container } = renderCard()
+    const { container, translated } = renderCard()
 
+    await translated()
     await waitFor(() => expect(api.get).toHaveBeenCalledOnce())
     expect(container).toBeEmptyDOMElement()
   })
 
-  it("asks for nothing without an account", () => {
-    renderCard(null)
+  it("asks for nothing without an account", async () => {
+    await renderCard(null).translated()
 
     expect(api.get).not.toHaveBeenCalled()
   })

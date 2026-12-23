@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 from app import models
 from app.core.db.listeners import register_tenant_listeners
 from app.core.tenant import tenant_id_ctx
+from app.models.domain_events import StoredEvent
 from app.services.schedule_teacher_links import (
     InvalidTeacherAccountError,
     link_teacher_name,
@@ -175,6 +176,10 @@ def test_a_teacher_of_another_tenant_is_neither_listed_nor_linked(
                     session, "Shared Name", teacher, tenant_id=ours
                 )
                 await session.commit()
+                events = await session.scalars(
+                    sa.select(StoredEvent).where(StoredEvent.aggregate_id == str(own))
+                )
+                assert [event.sequence_number for event in events] == [1]
                 account = await session.get(models.User, teacher)
                 assert account is not None
                 lessons = await list_own_lessons(session, account)

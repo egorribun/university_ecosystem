@@ -7,7 +7,7 @@ import uuid
 from datetime import UTC, datetime, time
 
 from app.schemas.dtos.schedule import ScheduleDTO
-from app.services.schedule_service import schedule_state
+from app.services.schedule_snapshot import schedule_state
 
 
 def test_snapshot_lists_every_recorded_field_in_json_form() -> None:

@@ -42,8 +42,9 @@ export function TeacherLinksCard() {
   })
 
   if (names.isError) return <Alert severity="error">{t("teacherLinks.loadError")}</Alert>
-  // Nothing to map and nothing just mapped: the page stays as it was.
-  if (rows.length === 0 && !link.data) return null
+  // Nothing to map and no linking under way or done: the page stays as it was.
+  // The outcome arrives after the refetch, so the card outlives the last row.
+  if (rows.length === 0 && link.isIdle) return null
 
   return (
     <SectionCard className="mt-6 gap-3">
@@ -65,7 +66,11 @@ export function TeacherLinksCard() {
               size="sm"
               type="button"
               disabled={accounts.isFetching}
-              onClick={() => void accounts.refetch()}
+              onClick={() => {
+                // The alert leaves while the accounts are asked for again.
+                headingRef.current?.focus()
+                void accounts.refetch()
+              }}
             >
               {t("common:statuses.tryAgain")}
             </Button>

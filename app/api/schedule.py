@@ -224,7 +224,11 @@ async def add_teacher_link(
     actor_id, tenant_id = user.id, user.tenant_id
     try:
         linked = await link_teacher_name(
-            db, data.teacher, data.teacher_id, tenant_id=tenant_id
+            db,
+            data.teacher,
+            data.teacher_id,
+            tenant_id=tenant_id,
+            actor_id=actor_id,
         )
     except InvalidTeacherAccountError:
         _reject_teacher_account(locale)

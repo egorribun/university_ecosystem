@@ -5,7 +5,7 @@ from __future__ import annotations
 import uuid
 from collections.abc import Awaitable, Callable
 from typing import Any
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 import pytest_asyncio
@@ -20,6 +20,7 @@ from app.cqrs.commands.schedule import (
 )
 from app.models.domain_events import StoredEvent
 from app.schemas import schemas
+from app.services.audit_service import get_secure_audit_service
 from tests.fixtures.auth.auth_fixtures import create_access_token
 
 pytestmark = pytest.mark.asyncio
@@ -95,6 +96,33 @@ async def stored_link(actors: Actors, lesson_id: str) -> str | None:
         .execution_options(populate_existing=True)
     )
     return None if found is None else str(found)
+
+
+async def recorded_links(
+    actors: Actors, lesson_id: str
+) -> list[tuple[str | None, str | None, str | None]]:
+    """``(account before, account after, actor)`` of the lesson's update events."""
+    rows = await actors.db.execute(
+        select(StoredEvent.payload, StoredEvent.metadata_)
+        .where(StoredEvent.aggregate_id == lesson_id)
+        .where(StoredEvent.event_type == "SCHEDULE_UPDATED")
+        .order_by(StoredEvent.sequence_number)
+    )
+    return [
+        (
+            payload["previous_state"]["teacher_id"],
+            payload["current_state"]["teacher_id"],
+            metadata["actor_id"],
+        )
+        for payload, metadata in rows.all()
+    ]
+
+
+async def assert_chains_hold(actors: Actors) -> None:
+    valid, _, error = await get_secure_audit_service().verify_chain_integrity(
+        actors.db, aggregate_type="schedule"
+    )
+    assert valid, error
 
 
 async def test_admin_links_and_the_linked_teacher_finds_the_lesson(
@@ -289,6 +317,13 @@ async def test_an_admin_maps_a_name_once_and_linked_lessons_stay(
     }
     assert await stored_link(actors, kept["id"]) == actors.id("author")
     assert await stored_link(actors, similar["id"]) is None
+    # The history of every linked lesson says so, chained after its creation.
+    for row in (first, also):
+        assert await recorded_links(actors, row["id"]) == [
+            (None, actors.id("linked"), actors.id("admin"))
+        ]
+    assert await recorded_links(actors, kept["id"]) == []
+    await assert_chains_hold(actors)
 
 
 async def test_the_mapping_is_for_administrators(
@@ -346,6 +381,11 @@ async def test_deleting_the_account_unlinks_its_lessons(
         )
     assert response.status_code == 200, response.text
     assert await stored_link(actors, created["id"]) is None
+    # The repository is not told who asked; the data access log records that.
+    assert await recorded_links(actors, created["id"]) == [
+        (actors.id("linked"), None, None)
+    ]
+    await assert_chains_hold(actors)
 
 
 async def test_a_command_without_a_role_links_only_its_own_actor() -> None:
@@ -379,21 +419,39 @@ async def test_lesson_events_record_who_linked_and_unlinked_the_account(
         )
         assert response.status_code == 200, response.text
 
-    rows = await actors.db.execute(
-        select(StoredEvent.payload, StoredEvent.metadata_)
-        .where(StoredEvent.aggregate_id == created["id"])
-        .where(StoredEvent.event_type == "SCHEDULE_UPDATED")
-        .order_by(StoredEvent.sequence_number)
-    )
-    recorded = [
-        (
-            payload["previous_state"]["teacher_id"],
-            payload["current_state"]["teacher_id"],
-            metadata["actor_id"],
-        )
-        for payload, metadata in rows.all()
-    ]
-    assert recorded == [
+    assert await recorded_links(actors, created["id"]) == [
         (None, actors.id("linked"), actors.id("admin")),
         (actors.id("linked"), None, actors.id("admin")),
     ]
+
+
+async def test_a_set_of_events_locks_every_chain_before_it_reads_the_heads() -> None:
+    lessons = [uuid.uuid4(), uuid.uuid4()]
+    db = AsyncMock()
+    db.add_all = MagicMock()
+    db.get_bind = MagicMock()
+    db.get_bind.return_value.dialect.name = "postgresql"
+    db.execute.return_value = MagicMock()
+
+    async def record() -> None:
+        await get_secure_audit_service().record_domain_events(
+            db,
+            event_type="SCHEDULE_UPDATED",
+            aggregate_type="schedule",
+            events=[(lesson_id, {}) for lesson_id in lessons],
+        )
+
+    db.scalar.return_value = "serializable"
+    with pytest.raises(ValueError, match="READ COMMITTED"):
+        await record()
+    db.execute.assert_not_awaited()
+
+    db.scalar.return_value = "read committed"
+    await record()
+    locks, _heads = db.execute.await_args_list
+    assert "pg_advisory_xact_lock" in str(locks.args[0])
+    assert locks.args[1]["keys"] == sorted(locks.args[1]["keys"])
+    assert len(locks.args[1]["keys"]) == len(lessons)
+    (chained,) = db.add_all.call_args.args
+    assert [event.sequence_number for event in chained] == [1, 1]
+    db.flush.assert_awaited_once()

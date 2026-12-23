@@ -1,7 +1,6 @@
 import uuid
 from collections.abc import Sequence
-from datetime import UTC, date, datetime, time
-from typing import Any
+from datetime import UTC, datetime
 
 from app.core.exceptions.domain import EntityNotFound
 from app.core.localization import translate
@@ -12,6 +11,7 @@ from app.services.schedule_optimizer import (
     ScheduleItemInternal,
     ScheduleOptimizerService,
 )
+from app.services.schedule_snapshot import schedule_state
 from app.services.schedule_teacher_links import require_teacher_account
 
 
@@ -24,29 +24,6 @@ def _ensure_utc(value: datetime) -> datetime:
     if value.tzinfo is None:
         return value.replace(tzinfo=UTC)
     return value.astimezone(UTC)
-
-
-def _json_value(value: Any) -> Any:
-    """Serialize temporal values: outbox payloads are hashed with plain JSON."""
-    if isinstance(value, date | time):
-        return value.isoformat()
-    return value
-
-
-def schedule_state(schedule: ScheduleDTO) -> dict[str, Any]:
-    """JSON-safe snapshot of the schedule fields recorded in domain events."""
-    return {
-        "group_id": str(schedule.group_id),
-        "subject": schedule.subject,
-        "teacher": schedule.teacher,
-        "teacher_id": str(schedule.teacher_id) if schedule.teacher_id else None,
-        "room": schedule.room,
-        "weekday": _json_value(schedule.weekday),
-        "start_time": _json_value(schedule.start_time),
-        "end_time": _json_value(schedule.end_time),
-        "parity": schedule.parity,
-        "lesson_type": schedule.lesson_type,
-    }
 
 
 class ScheduleService:
