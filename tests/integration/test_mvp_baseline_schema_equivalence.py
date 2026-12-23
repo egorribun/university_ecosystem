@@ -662,7 +662,11 @@ def _baseline_code(source: bytes) -> str:
 
 
 def _extract_baseline_tree(target: Path) -> None:
-    """Use the reviewed baseline's model tree and keep its revision isolated."""
+    """Use the reviewed baseline's model tree and keep its revision isolated.
+
+    The column types in ``app/core/db/encryption.py`` come from the same commit:
+    the reviewed models import ``EncryptedString``, which today's tree no longer has.
+    """
     git = shutil.which("git")
     if git is None:
         raise RuntimeError("Git is required for the baseline model snapshot")
@@ -710,7 +714,13 @@ def _extract_baseline_tree(target: Path) -> None:
         (PROJECT_ROOT / baseline_path).read_bytes()
     ):
         raise RuntimeError("baseline source does not match the reviewed Git object")
-    models = git_output("archive", "--format=tar", revision_text, "app/models")
+    reviewed = git_output(
+        "archive",
+        "--format=tar",
+        revision_text,
+        "app/models",
+        "app/core/db/encryption.py",
+    )
 
     def ignore(directory: str, names: list[str]) -> set[str]:
         return {
@@ -722,7 +732,7 @@ def _extract_baseline_tree(target: Path) -> None:
 
     shutil.copytree(PROJECT_ROOT / "alembic", target / "alembic", ignore=ignore)
     shutil.copytree(PROJECT_ROOT / "app", target / "app", ignore=ignore)
-    with tarfile.open(fileobj=io.BytesIO(models)) as tar:
+    with tarfile.open(fileobj=io.BytesIO(reviewed)) as tar:
         tar.extractall(target, filter="data")
     shutil.copy(PROJECT_ROOT / "alembic.ini", target / "alembic.ini")
     versions = target / "alembic" / "versions"

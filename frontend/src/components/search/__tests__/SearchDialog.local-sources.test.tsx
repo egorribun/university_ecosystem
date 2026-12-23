@@ -16,6 +16,7 @@ import "@/components/search/campusEntries"
 import { SearchDialog } from "@/components/search/SearchDialog"
 import i18n from "@/i18n/config"
 import { checkA11y } from "@/tests/axeTest"
+import { searchSettled } from "@/tests/helpers/searchSettled"
 import { useAuthStore } from "@/stores/useAuthStore"
 import type { UserState } from "@/types/Auth"
 
@@ -105,6 +106,12 @@ function renderDialog() {
 
 const type = (input: HTMLElement, value: string) => fireEvent.change(input, { target: { value } })
 
+/** Types a query and waits for every source to answer it or give up. */
+async function search(input: HTMLElement, value: string) {
+  type(input, value)
+  await searchSettled()
+}
+
 function press(input: HTMLElement, key: string) {
   const event = createEvent.keyDown(input, { key, cancelable: true })
   fireEvent(input, event)
@@ -159,7 +166,7 @@ afterEach(() => {
 describe("search dialog: pages and settings", () => {
   it("finds a setting and opens its tab", async () => {
     const { input } = renderDialog()
-    type(input, "password")
+    await search(input, "password")
 
     const sections = await group("Pages and settings")
     const row = within(sections).getByRole("button", { name: /^Password/u })
@@ -185,7 +192,7 @@ describe("search dialog: pages and settings", () => {
     ["campus map", "Campus map", "/map"],
   ])("opens the destination found by %s", async (query, title, url) => {
     const { input } = renderDialog()
-    type(input, query)
+    await search(input, query)
 
     const sections = await group("Pages and settings")
     expect(rows(sections)[0]).toBe(title)
@@ -198,7 +205,7 @@ describe("search dialog: pages and settings", () => {
   it("speaks the language of the interface", async () => {
     await i18n.changeLanguage("ru")
     const { input } = renderDialog()
-    type(input, "пароль")
+    await search(input, "пароль")
 
     const sections = await group("Разделы и настройки")
     expect(rows(sections)).toEqual(["Пароль"])
@@ -206,14 +213,14 @@ describe("search dialog: pages and settings", () => {
 
   it("offers the admin pages to an admin only", async () => {
     const student = renderDialog()
-    type(student.input, "feature flags")
+    await search(student.input, "feature flags")
     await screen.findByText("No matching results")
     expect(screen.queryByRole("group")).not.toBeInTheDocument()
     student.unmount()
 
     signIn({ role: "admin", group_id: undefined })
     const admin = renderDialog()
-    type(admin.input, "feature flags")
+    await search(admin.input, "feature flags")
 
     fireEvent.click(within(await group("Pages and settings")).getByRole("button"))
     expect(openedUrl()).toBe("/admin/feature-flags")
@@ -222,7 +229,7 @@ describe("search dialog: pages and settings", () => {
   it("lets the arrow keys move the caret when a failed search lists nothing", async () => {
     answerSearch = () => Promise.reject(new Error("boom"))
     const { input } = renderDialog()
-    type(input, "zzzz")
+    await search(input, "zzzz")
     await screen.findByRole("alert")
 
     // `fireEvent` answers false when the default action was prevented.
@@ -232,7 +239,7 @@ describe("search dialog: pages and settings", () => {
 
   it("lists the browser's rows from the second character on", async () => {
     const { input } = renderDialog()
-    type(input, "se")
+    await search(input, "se")
 
     expect(rows(await group("Pages and settings"))[0]).toBe("Settings")
   })
@@ -243,7 +250,7 @@ describe("search dialog: pages and settings", () => {
   ])("offers no %s before the account is confirmed", async (_what, query) => {
     signIn({ id: "ssr-stub", role: query === "algebra" ? "student" : "admin" })
     const { input } = renderDialog()
-    type(input, query)
+    await search(input, query)
 
     await screen.findByText("No matching results")
     expect(screen.queryByRole("group")).not.toBeInTheDocument()
@@ -263,7 +270,7 @@ describe("search dialog: pages and settings", () => {
 describe("search dialog: own schedule", () => {
   it("lists the student's lessons in the order of the week with their details", async () => {
     const { input } = renderDialog()
-    type(input, "algebra")
+    await search(input, "algebra")
 
     const schedule = await group("My schedule")
     expect(rows(schedule)).toEqual(["Algebra basics", "Algebra workshop", "Linear algebra"])
@@ -285,7 +292,7 @@ describe("search dialog: own schedule", () => {
     ["odd week", "Linear algebra"],
   ])("finds a lesson by %s", async (query, subject) => {
     const { input } = renderDialog()
-    type(input, query)
+    await search(input, query)
 
     expect(rows(await group("My schedule"))).toEqual([subject])
   })
@@ -297,7 +304,7 @@ describe("search dialog: own schedule", () => {
   ])("asks for no schedule for a %s", async (_who, user) => {
     signIn(user)
     const { input } = renderDialog()
-    type(input, "algebra")
+    await search(input, "algebra")
 
     await screen.findByText("No matching results")
     expect(screen.queryByRole("group", { name: "My schedule" })).not.toBeInTheDocument()
@@ -308,7 +315,7 @@ describe("search dialog: own schedule", () => {
     onlineManager.setOnline(false)
     const { input, client } = renderDialog()
     client.setQueryData(["schedule", "group", "group-1"], LESSONS)
-    type(input, "linear")
+    await search(input, "linear")
 
     expect(rows(await group("My schedule"))).toEqual(["Linear algebra"])
     const note = "No connection: news, events and chats were not searched."
@@ -323,7 +330,7 @@ describe("search dialog: own schedule", () => {
 describe("search dialog: campus", () => {
   it("finds a room by its number and opens it on the map", async () => {
     const { input } = renderDialog()
-    type(input, "гук-101")
+    await search(input, "гук-101")
 
     const campus = await group("Campus")
     expect(rows(campus)).toEqual(["ГУК-101 · Main Lecture Hall"])
@@ -334,7 +341,7 @@ describe("search dialog: campus", () => {
 
   it("puts a building before its rooms when its letters are typed", async () => {
     const { input } = renderDialog()
-    type(input, "гук")
+    await search(input, "гук")
 
     const campus = await group("Campus")
     const found = rows(campus)
@@ -347,7 +354,7 @@ describe("search dialog: campus", () => {
 
   it("finds a place around the campus", async () => {
     const { input } = renderDialog()
-    type(input, "vykhino metro")
+    await search(input, "vykhino metro")
 
     const campus = await group("Campus")
     const row = within(campus).getByRole("button", { name: /^Vykhino Metro Station/u })
@@ -364,7 +371,7 @@ describe("search dialog: own chats", () => {
       chats: [chat("c1", "Algebra club"), chat("c2", "", "Ann Algebraist")],
     }
     const { input } = renderDialog()
-    type(input, "algebra")
+    await search(input, "algebra")
 
     const chats = await group("Chats")
     expect(rows(chats)).toEqual(["Algebra club", "Group chat"])
@@ -378,7 +385,7 @@ describe("search dialog: own chats", () => {
   it("shows five chats at most", async () => {
     serverResults = { chats: [1, 2, 3, 4, 5, 6, 7].map((n) => chat(`c${n}`, `Room ${n}`)) }
     const { input } = renderDialog()
-    type(input, "room")
+    await search(input, "room")
 
     expect(rows(await group("Chats"))).toEqual(["Room 1", "Room 2", "Room 3", "Room 4", "Room 5"])
   })
@@ -386,14 +393,14 @@ describe("search dialog: own chats", () => {
   it("never shows another account the chats found for the previous one", async () => {
     serverResults = { chats: [chat("c1", "Secret club")] }
     const { input, client } = renderDialog()
-    type(input, "club")
+    await search(input, "club")
     await group("Chats")
 
     serverResults = {}
     act(() => signIn({ id: "user-2", group_id: undefined }))
     expect(screen.queryByText("Secret club")).not.toBeInTheDocument()
     // The new account starts with an empty field and searches for itself.
-    type(input, "club")
+    await search(input, "club")
     await screen.findByText("No matching results")
     expect(screen.queryByText("Secret club")).not.toBeInTheDocument()
 
@@ -407,7 +414,7 @@ describe("search dialog: cached answers offline", () => {
   const offlineNote = "No connection: news, events and chats were not searched."
 
   /** An answer the dialog already holds, old enough to be asked for again. */
-  function searchOfflineWithCached(results: ServerResults) {
+  async function searchOfflineWithCached(results: ServerResults) {
     onlineManager.setOnline(false)
     const view = renderDialog()
     view.client.setQueryData(
@@ -415,12 +422,12 @@ describe("search dialog: cached answers offline", () => {
       { query: "zzzz", results },
       { updatedAt: 1 }
     )
-    type(view.input, "zzzz")
+    await search(view.input, "zzzz")
     return view
   }
 
   it("shows the cached rows without calling them unsearched", async () => {
-    searchOfflineWithCached({ chats: [chat("c1", "Zzzz club")] })
+    await searchOfflineWithCached({ chats: [chat("c1", "Zzzz club")] })
 
     expect(rows(await group("Chats"))).toEqual(["Zzzz club"])
     expect(screen.queryByText(offlineNote)).not.toBeInTheDocument()
@@ -430,7 +437,7 @@ describe("search dialog: cached answers offline", () => {
 
   it("says that a cached empty answer matched nothing", async () => {
     signIn({ group_id: undefined })
-    searchOfflineWithCached({})
+    await searchOfflineWithCached({})
 
     expect(await screen.findByText("No matching results")).toBeInTheDocument()
     expect(screen.queryByText(offlineNote)).not.toBeInTheDocument()
@@ -456,7 +463,7 @@ describe("search dialog: groups together", () => {
     const { input } = renderDialog()
     const icon = (name: string | RegExp) =>
       screen.getByRole("button", { name }).querySelector("svg")?.getAttribute("class")
-    type(input, "algebra")
+    await search(input, "algebra")
     await group("Chats")
 
     expect(icon(/^Algebra basics/u)).toContain("lucide-calendar-clock")
@@ -464,16 +471,16 @@ describe("search dialog: groups together", () => {
     expect(icon("Algebra olympiad")).toContain("lucide-file-text")
     expect(icon("Algebra night")).toContain("lucide-calendar ")
 
-    type(input, "password")
+    await search(input, "password")
     await group("Pages and settings")
     expect(icon(/^Password/u)).toContain("lucide-compass")
 
-    type(input, "гук")
+    await search(input, "гук")
     await group("Campus")
     expect(icon(/^Main Building/u)).toContain("lucide-building")
     expect(icon(/^ГУК-101/u)).toContain("lucide-door-open")
 
-    type(input, "vykhino")
+    await search(input, "vykhino")
     await waitFor(() => expect(icon(/^Vykhino/u)).toContain("lucide-map-pin"))
   })
 
@@ -493,6 +500,7 @@ describe("search dialog: groups together", () => {
     press(input, "ArrowDown")
     expect(screen.getByRole("status")).toHaveTextContent("Selected result: Algebra basics")
     act(() => answer())
+    await searchSettled()
     await group("Chats")
 
     expect(headings()).toEqual(["My schedule", "Chats", "News and events"])
@@ -512,7 +520,7 @@ describe("search dialog: groups together", () => {
   it("counts the rows of every group for a screen reader", async () => {
     serverResults = { news: [news], chats: [chat("c1", "Algebra club")] }
     const { input } = renderDialog()
-    type(input, "algebra")
+    await search(input, "algebra")
 
     await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("Results found: 5"))
     expect(screen.getAllByRole("button", { name: /algebra/iu })).toHaveLength(5)
@@ -521,7 +529,7 @@ describe("search dialog: groups together", () => {
   it("keeps the browser's results usable when the server fails", async () => {
     answerSearch = () => Promise.reject(new Error("503"))
     const { input } = renderDialog()
-    type(input, "password")
+    await search(input, "password")
 
     expect(await screen.findByRole("alert")).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument()
@@ -535,7 +543,7 @@ describe("search dialog: groups together", () => {
 
   it("says that nothing matched when no source has a row", async () => {
     const { input } = renderDialog()
-    type(input, "zzzz")
+    await search(input, "zzzz")
 
     expect(await screen.findByText("No matching results")).toBeInTheDocument()
     expect(screen.queryByRole("group")).not.toBeInTheDocument()
@@ -545,7 +553,7 @@ describe("search dialog: groups together", () => {
   it("has no accessibility violations with several groups", async () => {
     serverResults = { news: [news], chats: [chat("c1", "Algebra club")] }
     const { input } = renderDialog()
-    type(input, "algebra")
+    await search(input, "algebra")
     await group("Chats")
 
     await checkA11y(screen.getByRole("dialog"))
@@ -586,6 +594,7 @@ describe("search dialog: the selected row", () => {
     press(input, "ArrowDown")
 
     await releaseSchedule()
+    await searchSettled()
     await group("My schedule")
     expect(announced()).toContain("Selected result: Algebra club")
 
@@ -603,6 +612,7 @@ describe("search dialog: the selected row", () => {
     await group("Chats")
     press(input, "ArrowDown")
     await releaseSchedule()
+    await searchSettled()
     await group("My schedule")
 
     press(input, "Enter")
@@ -618,7 +628,7 @@ describe("search dialog: the selected row", () => {
       serverResults = { chats }
       await act(() => client.invalidateQueries({ queryKey: ["search"] }))
     }
-    type(input, "zzzz")
+    await search(input, "zzzz")
     await group("Chats")
     press(input, "ArrowDown")
     press(input, "ArrowDown")
@@ -636,10 +646,16 @@ describe("search dialog: the selected row", () => {
   })
 
   it.each([
-    ["is still waiting for the server", () => new Promise<never>(() => {})],
-    ["has failed on the server", () => Promise.reject(new Error("503"))],
-  ])("announces the selection while the search %s", async (_state, answer) => {
-    answerSearch = answer
+    ["is still waiting for the server", false],
+    ["has failed on the server", true],
+  ])("announces the selection while the search %s", async (_state, failed) => {
+    let answer = () => {}
+    answerSearch = failed
+      ? () => Promise.reject(new Error("503"))
+      : () =>
+          new Promise((resolve) => {
+            answer = () => resolve({ data: { query: "password", results: {} } })
+          })
     const { input } = renderDialog()
     type(input, "password")
     await group("Pages and settings")
@@ -647,6 +663,8 @@ describe("search dialog: the selected row", () => {
     press(input, "ArrowDown")
 
     await waitFor(() => expect(announced()).toContain("Selected result: Password"))
+    await act(async () => answer())
+    await searchSettled()
   })
 
   it("announces each of two lessons with the same title", async () => {
@@ -656,7 +674,7 @@ describe("search dialog: the selected row", () => {
         : Promise.resolve({ data: LESSONS.map((l) => ({ ...l, subject: "Mathematics" })) })
     )
     const { input } = renderDialog()
-    type(input, "mathem")
+    await search(input, "mathem")
     const summaries = within(await group("My schedule"))
       .getAllByRole("button")
       .map((row) => row.querySelectorAll("p")[1]!.textContent)
@@ -681,7 +699,7 @@ describe("search dialog: the selected row", () => {
       ],
     }
     const { input } = renderDialog()
-    type(input, "zzzz")
+    await search(input, "zzzz")
     await group("News and events")
 
     press(input, "ArrowDown")
@@ -696,7 +714,7 @@ describe("search dialog: the typed text belongs to its account", () => {
     ["the user signs out", () => useAuthStore.setState({ user: null, loading: false })],
   ])("forgets the text, and does not send it again, when %s", async (_change, change) => {
     const { input } = renderDialog()
-    type(input, "secret plan")
+    await search(input, "secret plan")
     await waitFor(() => expect(searchedTexts()).toEqual(["secret plan"]))
     apiGet.mockClear()
 
@@ -711,7 +729,7 @@ describe("search dialog: the typed text belongs to its account", () => {
 
   it("keeps the text, and sends nothing, while the account is verified again", async () => {
     const { input } = renderDialog()
-    type(input, "zzzz")
+    await search(input, "zzzz")
     await screen.findByText("No matching results")
     apiGet.mockClear()
 
@@ -793,17 +811,19 @@ describe("search dialog: sources that have not answered", () => {
 
     expect(rows(await group("My schedule"))).toContain("Algebra basics")
     expect(screen.queryByRole("alert")).not.toBeInTheDocument()
+    await searchSettled()
   })
 
   it("says offline that a schedule never loaded was not searched", async () => {
     onlineManager.setOnline(false)
     const { input, client } = renderDialog()
     client.setQueryData(["search", "zzzz", "user-1"], { query: "zzzz", results: {} })
-    type(input, "zzzz")
+    await search(input, "zzzz")
 
+    // Shown in the list and announced.
     expect(
-      await screen.findByText("No connection: news, events and chats were not searched.")
-    ).toBeInTheDocument()
+      screen.getAllByText("No connection: news, events and chats were not searched.")
+    ).toHaveLength(2)
     expect(nothing()).not.toBeInTheDocument()
   })
 })

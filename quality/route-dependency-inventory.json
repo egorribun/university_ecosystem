@@ -1235,6 +1235,7 @@
       ],
       "dishka_signals": [
         "FromDishka[ChatQueryService]",
+        "FromDishka[SearchListingService]",
         "FromDishka[SearchService]",
         "inject"
       ],

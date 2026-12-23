@@ -585,8 +585,9 @@ reconciliation proof, and an explicit rollout applies the new values.
   `$request` and `$http_referer` fields): to keep it out, set your own
   `log-format-upstream` in the controller ConfigMap with `$request_method $uri`
   in place of `$request` and without `$http_referer`.
-- `GET /api/v1/search` reads the Elasticsearch indices `news` and `events`. The
-  workers create them with the Russian and English analyzer mappings (and the
+- `GET /api/v1/search` reads news and events from the Elasticsearch indices
+  `news` and `events`, and the caller's own chats from PostgreSQL. The workers
+  create the indices with the Russian and English analyzer mappings (and the
   `title.suggest` field) when they first index a document, so a fresh deployment
   needs no manual step.
 - Content that exists before its first indexing, such as a restored database, and

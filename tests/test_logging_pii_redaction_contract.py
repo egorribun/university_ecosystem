@@ -298,9 +298,6 @@ def test_account_recovery_and_csrf_values_never_reach_log_renderers(
         "internal_hmac_secret",
         "audit_log_secret",
         "jwt_signing_active_secret",
-        "spotify_client_secret",
-        "spotify_token_secret",
-        "spotify_oauth_state_secret",
         "ws_hub_internal_secret",
         "idempotency_hmac_secret",
         "cwv_rum_signing_secret",
@@ -573,9 +570,6 @@ _SENSITIVE_FILE_CONFIGURATION_FIELDS = frozenset(
         "secret_key",
         "smtp_password",
         "spicedb_preshared_key",
-        "spotify_client_secret",
-        "spotify_oauth_state_secret",
-        "spotify_token_secret",
         "storage_s3_secret_access_key",
         "token_hmac_secret",
         "vapid_private_key",
@@ -613,7 +607,7 @@ def test_file_configuration_fields_have_an_explicit_redaction_disposition() -> N
     assert isinstance(declaration.args[0], ast.Set)
     inventory = ast.literal_eval(declaration.args[0])
 
-    assert len(_SENSITIVE_FILE_CONFIGURATION_FIELDS) == 28
+    assert len(_SENSITIVE_FILE_CONFIGURATION_FIELDS) == 25
     assert len(_NON_SECRET_FILE_CONFIGURATION_IDENTIFIERS) == 4
     assert _SENSITIVE_FILE_CONFIGURATION_FIELDS.isdisjoint(
         _NON_SECRET_FILE_CONFIGURATION_IDENTIFIERS
