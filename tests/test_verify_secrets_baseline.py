@@ -67028,6 +67028,8 @@ def _sentryquiet_reversals(path: str) -> tuple[tuple[bytes, bytes], ...]:
 def _sentryquiet_source_predecessor(path: str, actual: bytes) -> bytes:
     # The newer span privacy layer restores its exact predecessor first.
     actual = _spanscrub_source_if_current(path, actual)
+    # The newer renderer layer restores its exact predecessor first.
+    actual = _autocommitsql_source_if_current(path, actual)
     pins = _SENTRYQUIET_PINS.get(path)
     if isinstance(actual, _ProjectedDigest) or pins is None:
         return actual
@@ -67049,6 +67051,8 @@ def _sentryquiet_source_predecessor(path: str, actual: bytes) -> bytes:
 def _sentryquiet_source_if_current(path: str, actual: bytes) -> bytes:
     # The newer span privacy layer restores its exact predecessor first.
     actual = _spanscrub_source_if_current(path, actual)
+    # The newer renderer layer restores its exact predecessor first.
+    actual = _autocommitsql_source_if_current(path, actual)
     if (
         not isinstance(actual, _ProjectedDigest)
         and path in _SENTRYQUIET_PINS
@@ -67211,6 +67215,175 @@ def test_sentryquiet_structural_checks_decide_for_a_pinned_edit(
     )
     with pytest.raises(AssertionError, match="SHA-256 changed"):
         _sentryquiet_source_predecessor(path, changed)
+
+
+# The live renderer wrote BEGIN and COMMIT for transaction events that SQLAlchemy
+# also reports in driver autocommit mode, so Squawk saw a concurrent index inside a
+# transaction. The renderer now reads the driver state (2026-12-23). The cleanup
+# layer pins the renderer, so this newest restore-only layer gives every older
+# layer the exact previous bytes. No policy record or identity changes.
+_AUTOCOMMITSQL_SOURCE = "scripts/quality/render_live_alembic_sql.py"
+# (exact predecessor digest, exact current digest)
+_AUTOCOMMITSQL_PINS = {
+    _AUTOCOMMITSQL_SOURCE: (
+        bytes.fromhex(
+            "93 73 f1 ad 6a 69 da de f3 5e 45 0e 31 df 70 5a"
+            " 73 d7 77 48 7c 7b 09 b3 88 29 4a 19 2b 23 7f 70"
+        ),
+        bytes.fromhex(
+            "68 be 8e 7d 87 16 44 bf dd ce 66 38 9c d1 d9 9d"
+            " 7b e7 d0 13 10 69 d5 39 eb b2 5a a9 d8 ce c6 82"
+        ),
+    )
+}
+_AUTOCOMMITSQL_CURRENT = (
+    b"    @staticmethod\n"
+    b"    def _in_driver_autocommit(connection: sa.Connection) -> bool:\n"
+    b'        """Read the autocommit state of the driver connection, without SQL.\n'
+    b"\n"
+    b"        SQLAlchemy reports begin, commit and rollback in AUTOCOMMIT mode too,\n"
+    b"        where the database has no transaction. An unreadable state counts as a\n"
+    b"        transaction, which is the stricter reading for the linter.\n"
+    b'        """\n'
+    b"        try:\n"
+    b"            return connection.dialect.detect_autocommit_setting(\n"
+    b"                connection.connection.dbapi_connection\n"
+    b"            )\n"
+    b"        except (AttributeError, NotImplementedError, sa.exc.SQLAlchemyError):\n"
+    b"            return False\n"
+    b"\n"
+    b"    def _record_transaction_event(\n"
+    b"        self, connection: sa.Connection, name: str, sql: str\n"
+    b"    ) -> None:\n"
+    b"        if not self.active:\n"
+    b"            return\n"
+    b"        if self._in_driver_autocommit(connection):\n"
+    b"            self.statements.append(\n"
+    b'                f"-- observed SQLAlchemy {name} event in driver autocommit mode; "\n'
+    b'                "no database transaction, so no transaction statement"\n'
+    b"            )\n"
+    b"            return\n"
+    b"        self.statements.append(\n"
+    b'            "-- observed SQLAlchemy "\n'
+    b'            f"{name} event; transaction-event representation, not cursor text\\n"\n'
+    b'            f"{sql}"\n'
+    b"        )\n"
+    b"\n"
+    b"    def _on_begin(self, connection: sa.Connection) -> None:\n"
+    b'        self._record_transaction_event(connection, "begin", "BEGIN")\n'
+    b"\n"
+    b"    def _on_commit(self, connection: sa.Connection) -> None:\n"
+    b'        self._record_transaction_event(connection, "commit", "COMMIT")\n'
+    b"\n"
+    b"    def _on_rollback(self, connection: sa.Connection) -> None:\n"
+    b'        self._record_transaction_event(connection, "rollback", "ROLLBACK")\n'
+    b"\n"
+)
+_AUTOCOMMITSQL_PREDECESSOR = (
+    b"    def _record_transaction_event(self, name: str, sql: str) -> None:\n"
+    b"        if self.active:\n"
+    b"            self.statements.append(\n"
+    b'                "-- observed SQLAlchemy "\n'
+    b'                f"{name} event; transaction-event representation, not cursor text\\n"\n'
+    b'                f"{sql}"\n'
+    b"            )\n"
+    b"\n"
+    b"    def _on_begin(self, _connection: object) -> None:\n"
+    b'        self._record_transaction_event("begin", "BEGIN")\n'
+    b"\n"
+    b"    def _on_commit(self, _connection: object) -> None:\n"
+    b'        self._record_transaction_event("commit", "COMMIT")\n'
+    b"\n"
+    b"    def _on_rollback(self, _connection: object) -> None:\n"
+    b'        self._record_transaction_event("rollback", "ROLLBACK")\n'
+    b"\n"
+)
+
+
+def _autocommitsql_source_predecessor(path: str, actual: bytes) -> bytes:
+    pins = _AUTOCOMMITSQL_PINS.get(path)
+    if isinstance(actual, _ProjectedDigest) or pins is None:
+        return actual
+    previous, current = pins
+    digest = hashlib.sha256(actual).digest()
+    if digest == previous:
+        return actual
+    message = f"conditional disposition source file SHA-256 changed: {path}"
+    assert digest == current, message
+    assert actual.count(_AUTOCOMMITSQL_CURRENT) == 1, message
+    assert actual.count(_AUTOCOMMITSQL_PREDECESSOR) == 0, message
+    restored = actual.replace(_AUTOCOMMITSQL_CURRENT, _AUTOCOMMITSQL_PREDECESSOR, 1)
+    assert hashlib.sha256(restored).digest() == previous, message
+    return restored
+
+
+def _autocommitsql_source_if_current(path: str, actual: bytes) -> bytes:
+    if (
+        not isinstance(actual, _ProjectedDigest)
+        and path in _AUTOCOMMITSQL_PINS
+        and hashlib.sha256(actual).digest() == _AUTOCOMMITSQL_PINS[path][1]
+    ):
+        return _autocommitsql_source_predecessor(path, actual)
+    return actual
+
+
+def _autocommitsql_live_bytes() -> bytes:
+    return (_CLEANUP1212_ROOT / _AUTOCOMMITSQL_SOURCE).read_bytes()
+
+
+def test_autocommitsql_restores_the_exact_predecessor() -> None:
+    previous, current = _AUTOCOMMITSQL_PINS[_AUTOCOMMITSQL_SOURCE]
+    live = _autocommitsql_live_bytes()
+    assert hashlib.sha256(live).digest() == current
+    restored = _autocommitsql_source_predecessor(_AUTOCOMMITSQL_SOURCE, live)
+    assert hashlib.sha256(restored).digest() == previous
+    for layer in (_autocommitsql_source_predecessor, _autocommitsql_source_if_current):
+        assert layer(_AUTOCOMMITSQL_SOURCE, restored) == restored
+        assert layer("unrelated", b"same") == b"same"
+    assert _autocommitsql_source_if_current(_AUTOCOMMITSQL_SOURCE, live) == restored
+    # An unknown generation passes through to the older layers unchanged.
+    changed = live + b"\n"
+    assert _autocommitsql_source_if_current(_AUTOCOMMITSQL_SOURCE, changed) == changed
+
+
+def test_autocommitsql_layer_heads_the_source_chain() -> None:
+    # Every older layer sees the previous generation whatever path reaches it.
+    live = _autocommitsql_live_bytes()
+    restored = _autocommitsql_source_predecessor(_AUTOCOMMITSQL_SOURCE, live)
+    for layer in (
+        _sentryquiet_source_if_current,
+        _sentryquiet_source_predecessor,
+        _hostfix_source_if_current,
+        _cleanup1212_source_if_current,
+    ):
+        assert layer(_AUTOCOMMITSQL_SOURCE, live) == layer(
+            _AUTOCOMMITSQL_SOURCE, restored
+        )
+    assert Path(_CLEANUP1212_ROOT / _AUTOCOMMITSQL_SOURCE).read_bytes() == (
+        _cleanup1212_source_if_current(_AUTOCOMMITSQL_SOURCE, live)
+    )
+
+
+@pytest.mark.parametrize("mutation", ["duplicate", "missing", "reintroduced"])
+def test_autocommitsql_structural_checks_decide_for_a_pinned_edit(
+    mutation: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    actual = _autocommitsql_live_bytes()
+    if mutation == "duplicate":
+        changed = actual.replace(_AUTOCOMMITSQL_CURRENT, _AUTOCOMMITSQL_CURRENT * 2, 1)
+    elif mutation == "missing":
+        changed = actual.replace(_AUTOCOMMITSQL_CURRENT, b"", 1)
+    else:
+        changed = actual + _AUTOCOMMITSQL_PREDECESSOR
+    previous, _current = _AUTOCOMMITSQL_PINS[_AUTOCOMMITSQL_SOURCE]
+    # Pin the edited bytes as current so only the text checks decide.
+    monkeypatch.setitem(
+        _AUTOCOMMITSQL_PINS,
+        _AUTOCOMMITSQL_SOURCE,
+        (previous, hashlib.sha256(changed).digest()),
+    )
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _autocommitsql_source_predecessor(_AUTOCOMMITSQL_SOURCE, changed)
 
 
 # Exported spans no longer carry database values: app/core/observability.py wraps

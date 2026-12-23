@@ -215,22 +215,46 @@ class _DdlRecorder:
             match = _SQL_OPERATION.match(remaining)
             return match.group(1).upper() if match else None
 
-    def _record_transaction_event(self, name: str, sql: str) -> None:
-        if self.active:
-            self.statements.append(
-                "-- observed SQLAlchemy "
-                f"{name} event; transaction-event representation, not cursor text\n"
-                f"{sql}"
+    @staticmethod
+    def _in_driver_autocommit(connection: sa.Connection) -> bool:
+        """Read the autocommit state of the driver connection, without SQL.
+
+        SQLAlchemy reports begin, commit and rollback in AUTOCOMMIT mode too,
+        where the database has no transaction. An unreadable state counts as a
+        transaction, which is the stricter reading for the linter.
+        """
+        try:
+            return connection.dialect.detect_autocommit_setting(
+                connection.connection.dbapi_connection
             )
+        except (AttributeError, NotImplementedError, sa.exc.SQLAlchemyError):
+            return False
 
-    def _on_begin(self, _connection: object) -> None:
-        self._record_transaction_event("begin", "BEGIN")
+    def _record_transaction_event(
+        self, connection: sa.Connection, name: str, sql: str
+    ) -> None:
+        if not self.active:
+            return
+        if self._in_driver_autocommit(connection):
+            self.statements.append(
+                f"-- observed SQLAlchemy {name} event in driver autocommit mode; "
+                "no database transaction, so no transaction statement"
+            )
+            return
+        self.statements.append(
+            "-- observed SQLAlchemy "
+            f"{name} event; transaction-event representation, not cursor text\n"
+            f"{sql}"
+        )
 
-    def _on_commit(self, _connection: object) -> None:
-        self._record_transaction_event("commit", "COMMIT")
+    def _on_begin(self, connection: sa.Connection) -> None:
+        self._record_transaction_event(connection, "begin", "BEGIN")
 
-    def _on_rollback(self, _connection: object) -> None:
-        self._record_transaction_event("rollback", "ROLLBACK")
+    def _on_commit(self, connection: sa.Connection) -> None:
+        self._record_transaction_event(connection, "commit", "COMMIT")
+
+    def _on_rollback(self, connection: sa.Connection) -> None:
+        self._record_transaction_event(connection, "rollback", "ROLLBACK")
 
     def event_listeners(self) -> tuple[tuple[str, Callable[..., object]], ...]:
         """Return stable listener pairs for registration and cleanup."""

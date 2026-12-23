@@ -27,6 +27,8 @@ is the same document) and escape it again when an article is next saved.
 
 from __future__ import annotations
 
+import logging
+
 from alembic import op
 
 revision: str = "202612220005"
@@ -111,3 +113,6 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     """Nothing to reverse: the stored documents are unchanged in meaning."""
+    logging.getLogger("alembic.runtime.migration").info(
+        "202612220005 downgrade: news bodies stay unescaped; no data changes."
+    )
