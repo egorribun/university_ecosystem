@@ -58,6 +58,7 @@ def _cleanup1212_key(path: pathlib.Path) -> str | None:
         **(globals().get("_MUTBATCH_PINS") or {}),
         **(globals().get("_SENTRYQUIET_PINS") or {}),
         **(globals().get("_SPANSCRUB_PINS") or {}),
+        **(globals().get("_AMMONIA427_PINS") or {}),
     }
     if key in sources or key in _CLEANUP1212_RENAMES or key in newer:
         return key
@@ -62095,7 +62096,9 @@ def _renewal_current_view(records: list[dict[str, Any]]) -> list[dict[str, Any]]
     for row in holders:
         row["identity"]["hashed_secret_bytes"] = _renewal_identity(_RENEWAL_IGNORE, 1)
     # The newer Sentry and span privacy rebinds are projected forward with it.
-    return _spanscrub_current_view(_sentryquiet_current_view(rebound))
+    return _ammonia427_current_view(
+        _spanscrub_current_view(_sentryquiet_current_view(rebound))
+    )
 
 
 def _renewal_source_predecessor(path: str, actual: bytes) -> bytes:
@@ -67475,6 +67478,8 @@ def _spanscrub_reversals(path: str) -> tuple[tuple[bytes, bytes], ...]:
 
 
 def _spanscrub_source_predecessor(path: str, actual: bytes) -> bytes:
+    # The newer ammonia 4.2.7 layer restores its exact predecessor first.
+    actual = _ammonia427_source_if_current(path, actual)
     pins = _SPANSCRUB_PINS.get(path)
     if isinstance(actual, _ProjectedDigest) or pins is None:
         return actual
@@ -67494,6 +67499,8 @@ def _spanscrub_source_predecessor(path: str, actual: bytes) -> bytes:
 
 
 def _spanscrub_source_if_current(path: str, actual: bytes) -> bytes:
+    # The newer ammonia 4.2.7 layer restores its exact predecessor first.
+    actual = _ammonia427_source_if_current(path, actual)
     if (
         not isinstance(actual, _ProjectedDigest)
         and path in _SPANSCRUB_PINS
@@ -67525,7 +67532,8 @@ def _spanscrub_current_view(records: list[dict[str, Any]]) -> list[dict[str, Any
 
 
 def _spanscrub_live_bytes(path: str) -> bytes:
-    return (_CLEANUP1212_ROOT / path).read_bytes()
+    # The newer ammonia 4.2.7 layer restores its predecessor first.
+    return _ammonia427_source_if_current(path, (_CLEANUP1212_ROOT / path).read_bytes())
 
 
 def test_spanscrub_rebind_restores_exact_predecessors() -> None:
@@ -67654,3 +67662,262 @@ def test_spanscrub_structural_checks_decide_for_a_pinned_edit(
     )
     with pytest.raises(AssertionError, match="SHA-256 changed"):
         _spanscrub_source_predecessor(path, changed)
+
+
+# ammonia 4.2.7 (RUSTSEC-2026-0716, owner approved 2026-12-23) changes the
+# sanitizer manifest and lockfile. Both are Semgrep companions, so their digests
+# in the ledger and the identities of their policy records are rebound one to
+# one. This newest layer heads the source chain and gives every older layer the
+# exact previous bytes. No identity is added.
+_AMMONIA427_TOML = "frontend/wasm-sanitizer/Cargo.toml"
+_AMMONIA427_LOCK = "frontend/wasm-sanitizer/Cargo.lock"
+_AMMONIA427_LEDGER = "quality/semgrep-dispositions.json"
+_AMMONIA427_POLICY = "quality/security-false-positive-dispositions.json"
+# path -> (exact predecessor digest, exact current digest)
+_AMMONIA427_PINS = {
+    _AMMONIA427_TOML: (
+        bytes.fromhex(
+            "ee 8e 6d 0f 0f d5 53 b4 40 4d f9 1f 58 82 70 3e"
+            " 64 9e bb fd d4 00 3b 20 7a 03 25 23 4a 61 78 32"
+        ),
+        bytes.fromhex(
+            "5a b6 e6 19 e8 20 27 c9 aa 8f 9e c1 79 3b d5 17"
+            " 98 c5 91 4a 90 4e e5 c1 3e 43 b3 62 cd 40 01 91"
+        ),
+    ),
+    _AMMONIA427_LOCK: (
+        bytes.fromhex(
+            "ec 24 24 6b c6 6b f8 e8 40 ec fb 9b 04 66 d5 90"
+            " a4 c0 1b f6 46 b0 f0 00 b3 34 77 c9 0e 83 3a bf"
+        ),
+        bytes.fromhex(
+            "06 39 46 11 c9 5c bf e0 27 74 f6 5a 87 17 10 8b"
+            " 94 42 4d 20 14 69 5c b9 7c 51 c6 ca 64 47 29 63"
+        ),
+    ),
+    _AMMONIA427_LEDGER: (
+        bytes.fromhex(
+            "df fa c7 09 a2 c7 cb bd eb 6b 42 b9 c5 11 0a b6"
+            " 4f 9a e0 35 53 37 ad 4b 89 3e 3e 41 28 d0 de 09"
+        ),
+        bytes.fromhex(
+            "74 26 eb 4e 20 d7 79 f6 62 a3 4e 04 0b 0c e4 76"
+            " 8e 64 31 e8 27 ce f6 32 a6 74 de 77 a3 8d b5 00"
+        ),
+    ),
+    _AMMONIA427_POLICY: (
+        bytes.fromhex(
+            "5d d2 06 ef c3 dd 1c e9 a8 80 28 14 41 89 4c 24"
+            " 7b aa b9 45 50 b4 00 3c 88 d4 f1 7f 47 57 40 a8"
+        ),
+        bytes.fromhex(
+            "7a db 86 d9 6a 94 a5 59 4f 55 42 0d 82 aa 66 c4"
+            " a2 8e e6 79 e2 31 1b 13 b7 4b ec 02 c9 52 0a af"
+        ),
+    ),
+}
+# policy record -> rebound companion
+_AMMONIA427_RECORDS = {
+    446: _AMMONIA427_TOML,
+    447: _AMMONIA427_LOCK,
+}
+# registry checksum of the locked crate (4.2.5, 4.2.7)
+_AMMONIA427_CHECKSUMS = (
+    bytes.fromhex(
+        "b3 4c a4 9e 40 7c 06 da ac 53 f0 c4 de be 8f f5"
+        " df 9c c2 a4 e9 36 9d 16 4a 5d 86 ef 8c 21 93 19"
+    ),
+    bytes.fromhex(
+        "46 e8 e8 6c 55 54 73 2f 3a df 61 fa 85 d9 e5 ac"
+        " d6 28 c3 39 9f ce 72 11 14 7b 32 a7 24 53 21 56"
+    ),
+)
+
+
+def _ammonia427_literals(path: str) -> tuple[str, str]:
+    previous, current = _AMMONIA427_PINS[path]
+    return previous.hex(), current.hex()
+
+
+def _ammonia427_identity_block(literal: str) -> bytes:
+    values = ",\n".join(f"          {value}" for value in _nov15_identity(literal))
+    return f'"hashed_secret_bytes": [\n{values}\n        ]'.encode("ascii")
+
+
+def _ammonia427_lock_record(version: bytes, generation: int) -> bytes:
+    return (
+        b'name = "ammonia"\nversion = "'
+        + version
+        + b'"\nsource = "registry+https://github.com/rust-lang/crates.io-index"\n'
+        + b'checksum = "'
+        + _AMMONIA427_CHECKSUMS[generation].hex().encode("ascii")
+        + b'"\n'
+    )
+
+
+def _ammonia427_reversals(path: str) -> tuple[tuple[bytes, bytes], ...]:
+    """Return ((current fragment, predecessor fragment), ...) for one file."""
+
+    if path == _AMMONIA427_TOML:
+        return ((b'ammonia = "4.2.7"\n', b'ammonia = "4.2.5"\n'),)
+    if path == _AMMONIA427_LOCK:
+        return (
+            (
+                _ammonia427_lock_record(b"4.2.7", 1),
+                _ammonia427_lock_record(b"4.2.5", 0),
+            ),
+        )
+    if path == _AMMONIA427_POLICY:
+        return tuple(
+            (
+                _ammonia427_identity_block(_ammonia427_literals(companion)[1]),
+                _ammonia427_identity_block(_ammonia427_literals(companion)[0]),
+            )
+            for companion in _AMMONIA427_RECORDS.values()
+        )
+    assert path == _AMMONIA427_LEDGER, path
+    return tuple(
+        (current.encode("ascii"), previous.encode("ascii"))
+        for previous, current in map(_ammonia427_literals, _AMMONIA427_RECORDS.values())
+    )
+
+
+def _ammonia427_source_predecessor(path: str, actual: bytes) -> bytes:
+    pins = _AMMONIA427_PINS.get(path)
+    if isinstance(actual, _ProjectedDigest) or pins is None:
+        return actual
+    previous, current = pins
+    digest = hashlib.sha256(actual).digest()
+    if digest == previous:
+        return actual
+    message = f"conditional disposition source file SHA-256 changed: {path}"
+    assert digest == current, message
+    restored = actual
+    for current_fragment, predecessor_fragment in _ammonia427_reversals(path):
+        assert restored.count(current_fragment) == 1, message
+        assert restored.count(predecessor_fragment) == 0, message
+        restored = restored.replace(current_fragment, predecessor_fragment, 1)
+    assert hashlib.sha256(restored).digest() == previous, message
+    return restored
+
+
+def _ammonia427_source_if_current(path: str, actual: bytes) -> bytes:
+    if (
+        not isinstance(actual, _ProjectedDigest)
+        and path in _AMMONIA427_PINS
+        and hashlib.sha256(actual).digest() == _AMMONIA427_PINS[path][1]
+    ):
+        return _ammonia427_source_predecessor(path, actual)
+    return actual
+
+
+def _ammonia427_current_view(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Forward-project the previous companion identities to the live ones."""
+
+    rebound = copy.deepcopy(records)
+    for companion in _AMMONIA427_RECORDS.values():
+        previous, current = _ammonia427_literals(companion)
+        holders = [
+            row
+            for row in rebound
+            if isinstance(row, dict)
+            and row.get("identity", {}).get("path") == _AMMONIA427_LEDGER
+            and row["identity"].get("hashed_secret_bytes") == _nov15_identity(previous)
+        ]
+        assert len(holders) <= 1, "predecessor companion digest must appear once"
+        for row in holders:
+            row["identity"]["hashed_secret_bytes"] = _nov15_identity(current)
+    return rebound
+
+
+def _ammonia427_live_bytes(path: str) -> bytes:
+    return (_CLEANUP1212_ROOT / path).read_bytes()
+
+
+def test_ammonia427_rebind_restores_exact_predecessors() -> None:
+    for path, (previous, current) in _AMMONIA427_PINS.items():
+        live = _ammonia427_live_bytes(path)
+        assert hashlib.sha256(live).digest() == current
+        restored = _ammonia427_source_predecessor(path, live)
+        assert hashlib.sha256(restored).digest() == previous
+        assert _ammonia427_source_if_current(path, live) == restored
+        assert _ammonia427_source_predecessor(path, restored) == restored
+        assert _ammonia427_source_if_current(path, restored) == restored
+        # An unknown generation passes through to the older layers unchanged.
+        assert _ammonia427_source_if_current(path, live + b"\n") == live + b"\n"
+    assert _ammonia427_source_predecessor("unrelated", b"same") == b"same"
+    assert _ammonia427_source_if_current("unrelated", b"same") == b"same"
+
+
+def test_ammonia427_layer_heads_the_source_chain() -> None:
+    # Every older layer sees the generation below this one whatever path reaches it.
+    for path in _AMMONIA427_PINS:
+        live = _ammonia427_live_bytes(path)
+        restored = _ammonia427_source_predecessor(path, live)
+        for layer in (
+            _spanscrub_source_if_current,
+            _sentryquiet_source_if_current,
+            _hostfix_source_if_current,
+            _spotify_source_if_current,
+            _cleanup1212_source_if_current,
+        ):
+            assert layer(path, live) == layer(path, restored)
+
+
+def test_ammonia427_rebind_changes_only_companion_identities() -> None:
+    live = _ammonia427_live_bytes(_AMMONIA427_POLICY)
+    after = json.loads(live)["records"]
+    before = json.loads(_ammonia427_source_predecessor(_AMMONIA427_POLICY, live))[
+        "records"
+    ]
+    changed = [
+        index
+        for index, (new, old) in enumerate(zip(after, before, strict=True))
+        if new != old
+    ]
+    assert changed == sorted(_AMMONIA427_RECORDS)
+    for index in changed:
+        assert {k for k in after[index] if after[index][k] != before[index][k]} == {
+            "identity"
+        }
+    assert _ammonia427_current_view(before) == after
+    assert _ammonia427_current_view(after) == after
+    with pytest.raises(AssertionError, match="must appear once"):
+        _ammonia427_current_view([*before, before[changed[0]]])
+    ledger = _ammonia427_live_bytes(_AMMONIA427_LEDGER)
+    for companion in _AMMONIA427_RECORDS.values():
+        previous, current = _ammonia427_literals(companion)
+        assert ledger.count(current.encode("ascii")) == 1
+        assert previous.encode("ascii") not in ledger
+    assert len(after) == 524
+    assert len(json.loads(ledger)["dispositions"]) == 15
+
+
+@pytest.mark.parametrize("path", sorted(_AMMONIA427_PINS))
+def test_ammonia427_projection_rejects_unrecognized_source(path: str) -> None:
+    changed = _ammonia427_live_bytes(path) + b"\n"
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _ammonia427_source_predecessor(path, changed)
+
+
+@pytest.mark.parametrize("path", sorted(_AMMONIA427_PINS))
+@pytest.mark.parametrize("mutation", ["duplicate", "missing", "moved"])
+def test_ammonia427_structural_checks_decide_for_a_pinned_edit(
+    path: str, mutation: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    actual = _ammonia427_live_bytes(path)
+    current_fragment, predecessor_fragment = _ammonia427_reversals(path)[0]
+    if mutation == "duplicate":
+        changed = actual.replace(current_fragment, current_fragment * 2, 1)
+    elif mutation == "missing":
+        changed = actual.replace(current_fragment, b"", 1)
+    else:
+        changed = actual.replace(current_fragment, predecessor_fragment, 1)
+        changed += current_fragment
+    previous, _ = _AMMONIA427_PINS[path]
+    # Pin the edited bytes as current so only the fragment checks decide.
+    monkeypatch.setitem(
+        _AMMONIA427_PINS, path, (previous, hashlib.sha256(changed).digest())
+    )
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _ammonia427_source_predecessor(path, changed)

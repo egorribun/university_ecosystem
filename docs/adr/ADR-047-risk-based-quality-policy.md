@@ -4411,3 +4411,19 @@ non-Tier 0 lines is not introduced: changed lines keep the 100 % that CI enforce
 today. The no-decrease rule for component totals is met by the 100 % floors in
 force on every measured metric. A separate ratchet is needed only if the owner
 ever lowers a floor.
+
+## Decisions recorded on 2026-12-23
+
+### ammonia 4.2.7 early adoption and companion rebind (owner approved 2026-12-23)
+
+RUSTSEC-2026-0716 affects `ammonia` 4.2.5 in `frontend/wasm-sanitizer`. The owner
+approved adopting exactly 4.2.7 before its cooldown ends
+([runbook](../DEPENDENCY_COOLDOWN_EMERGENCY.md#exact-ammonia-security-exception-2026-12-23)).
+`frontend/wasm-sanitizer/Cargo.toml` and `Cargo.lock` are companions of the
+SafeHtml Semgrep row, so their digests and the identities of their two policy
+records are rebound one to one under the 2026-12-22 approval for v1.1; reason,
+category, approval date and expiry are unchanged. The newest layer in
+`tests/test_verify_secrets_baseline.py` restores the exact predecessor bytes of
+the two files and of both ledgers. The inventory remains 242 baseline identities,
+524 dispositions, 27 Gitleaks fingerprints and 15 Semgrep rows. This record adds
+no identity and is not scanner, hosted-check or release evidence.

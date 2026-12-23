@@ -1290,3 +1290,41 @@ Alpine's signing keys when they are published and again at install, and
 `--allow-untrusted` is never used. No advisory suppression, scanner bypass,
 merge or deployment is authorized by this entry. The Dockerfiles switch to the
 published image in a later change, after the first publication.
+
+## Exact ammonia security exception, 2026-12-23
+
+[RUSTSEC-2026-0716](https://rustsec.org/advisories/RUSTSEC-2026-0716.html)
+(GHSA-ghm4-992v-x4fj, dated 2026-12-23) affects `ammonia` 4.2.5; 4.2.7 fixes it.
+From its publication the required advisory checks of `frontend/wasm-sanitizer`
+fail for the locked version, which blocks PR
+[#1889](https://github.com/egorribun/university_ecosystem/pull/1889). On
+2026-12-23 owner egorribun approved in chat the download of `ammonia 4.2.7`
+(70 550 bytes) from crates.io and its adoption before the cooldown ends. The
+owner is the approving security reviewer. The
+[registry index](https://index.crates.io/am/mo/ammonia) gives the publication
+time `2026-12-23T04:16:41Z`, so the exception expires at
+`2026-12-30T04:16:41Z`.
+
+The exception covers only the version/checksum records of `ammonia` in
+`frontend/wasm-sanitizer/Cargo.lock` and
+`frontend/wasm-sanitizer/fuzz/Cargo.lock`, the version floor in
+`frontend/wasm-sanitizer/Cargo.toml` and the package rebuilt from them. The
+sources are updated first. The tracked package and
+`frontend/WASM_SOURCE_PROVENANCE.json` follow from the hosted canonical build
+(`reusable-e2e-wasm-build.yml`) in the next commit of the same pull request;
+until then their byte checks fail. The
+checksum of the downloaded file equals the checksum in the registry index and in
+both lock records:
+`46e8e86c5554732f3adf61fa85d9e5acd628c3399fce7211147b32a724532156`. The
+dependency list of 4.2.7 equals that of 4.2.5, so no other package moves.
+
+The application was not exposed to the advisory: it needs the `math` and `set`
+elements and `href` on `set` to be allowed, and none of the three sanitizer
+modes allows them. No regression test is added for that reason. Release 4.2.6,
+part of this update, also removes quadratic parsing time for tables with many
+misplaced children; parsing precedes the allow list, so that fix does apply here.
+Its new URL checks (`srcset`, `cite`, CSS functions) concern elements and
+attributes that are not allowed.
+
+This decision does not change routine cooldown rules, Cargo Deny configuration,
+vulnerability gates or the ordinary PR flow.
