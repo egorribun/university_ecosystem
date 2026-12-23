@@ -1669,6 +1669,9 @@ jobs:
       - name: Test bundle analyzer
         run: node --test scripts/check-bundle-budget.test.mjs scripts/maplibre-build-metadata.test.mjs
 
+      - name: Test MapLibre graph binding
+        run: node --test scripts/maplibre-graph-binding.test.mjs
+
       - name: Test SSR route boundaries
         run: node --test scripts/static-ssr-route-boundaries.test.mjs
 

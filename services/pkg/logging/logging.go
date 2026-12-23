@@ -197,9 +197,12 @@ func normalizeKey(key string) string {
 
 // encodedSearchParameter finds a search parameter of an address encoded into
 // another one, as a sign-in redirect carries the page it returns to. The value
-// ends at that address's own separator, "%26" or "%23".
+// ends at that address's own separator, "%26" or "%23". An address may be
+// encoded again on its way (up to four times here); the value then runs to a
+// separator encoded once or not at all, so that nothing typed is left over. The
+// "=" after the name may have stayed as it is.
 var encodedSearchParameter = regexp.MustCompile(
-	`(?i)((?:%3F|%26)(?:` + strings.Join(searchTextParameters, "|") + `)%3D)(?:[^&#%\s"]|%[^2&#\s"]|%2[^36&#\s"])*`,
+	`(?i)(%(?:25){0,3}(?:3F|26)(?:` + strings.Join(searchTextParameters, "|") + `)(?:%(?:25){0,3}3D|=))(?:[^&#%\s"]|%[^2&#\s"]|%2[^36&#\s"])*`,
 )
 
 // HideEncodedSearchText hides the typed words of an address encoded into another.

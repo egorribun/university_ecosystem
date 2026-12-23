@@ -133,6 +133,7 @@ def test_bundle_analysis_tests_and_analyzes_only_after_install_and_artifact_down
     download_index, download = _step(analysis, "Download production bundle")
     test_index, test = _step(analysis, "Test bundle analyzer")
     ssr_index, ssr_test = _step(analysis, "Test SSR route boundaries")
+    graph_index, graph_test = _step(analysis, "Test MapLibre graph binding")
     analyze_index, analyze = _step(analysis, "Analyze bundle size")
     upload_index, _ = _step(analysis, "Upload bundle report")
 
@@ -148,13 +149,15 @@ def test_bundle_analysis_tests_and_analyzes_only_after_install_and_artifact_down
     assert not download.get("continue-on-error", False)
     assert install_index < test_index < ssr_index < analyze_index < upload_index
     assert download_index < test_index
+    assert download_index < graph_index < upload_index
+    assert graph_test["run"] == "node --test scripts/maplibre-graph-binding.test.mjs"
     assert test["run"] == (
         "node --test scripts/check-bundle-budget.test.mjs "
         "scripts/maplibre-build-metadata.test.mjs"
     )
     assert ssr_test["run"] == "node --test scripts/static-ssr-route-boundaries.test.mjs"
     assert analyze["run"] == "node scripts/check-bundle-budget.mjs"
-    for step in (test, ssr_test, analyze):
+    for step in (test, graph_test, ssr_test, analyze):
         assert "if" not in step
         assert not step.get("continue-on-error", False)
     assert not analysis.get("continue-on-error", False)
@@ -182,6 +185,31 @@ def test_bundle_analysis_contract_rejects_bypassed_ssr_tests(
         analysis["steps"].remove(ssr_test)
         analyze_index, _ = _step(analysis, "Analyze bundle size")
         analysis["steps"].insert(analyze_index + 1, ssr_test)
+    mutated_workflow = tmp_path / "frontend-tests.yml"
+    mutated_workflow.write_text(yaml.safe_dump(workflow), encoding="utf-8")
+    monkeypatch.setattr(f"{__name__}.WORKFLOW", mutated_workflow)
+
+    with pytest.raises(AssertionError):
+        test_bundle_analysis_tests_and_analyzes_only_after_install_and_artifact_download()
+
+
+@pytest.mark.parametrize(
+    "defect", ["missing-step", "other-file", "conditional", "nonblocking"]
+)
+def test_bundle_analysis_contract_rejects_bypassed_graph_binding_tests(
+    defect: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    workflow = _workflow()
+    analysis = workflow["jobs"]["bundle-analysis"]
+    _, graph_test = _step(analysis, "Test MapLibre graph binding")
+    if defect == "missing-step":
+        analysis["steps"].remove(graph_test)
+    elif defect == "other-file":
+        graph_test["run"] = "node --test"
+    elif defect == "conditional":
+        graph_test["if"] = False
+    else:
+        graph_test["continue-on-error"] = True
     mutated_workflow = tmp_path / "frontend-tests.yml"
     mutated_workflow.write_text(yaml.safe_dump(workflow), encoding="utf-8")
     monkeypatch.setattr(f"{__name__}.WORKFLOW", mutated_workflow)
