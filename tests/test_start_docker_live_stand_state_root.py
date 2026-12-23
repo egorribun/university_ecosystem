@@ -73,7 +73,9 @@ def _fixture_project(tmp_path: Path) -> tuple[Path, Path]:
         "services/temporal/config.yaml",
         "services/temporal/entrypoint.sh",
         "infrastructure/observability/prometheus.yml",
+        "infrastructure/observability/alerts/backup.yaml",
         "infrastructure/observability/alerts/gateway.yaml",
+        "infrastructure/observability/alerts/ws-hub.yaml",
         "infrastructure/observability/tempo.yaml",
         "infrastructure/observability/loki.yaml",
         "infrastructure/observability/alloy/config.alloy",
@@ -87,6 +89,15 @@ def _fixture_project(tmp_path: Path) -> tuple[Path, Path]:
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(source, target)
     return project, tmp_path / "temp" / "ue-live-acceptance" / "run-36854541120"
+
+
+def test_config_revision_covers_every_prometheus_rule_file() -> None:
+    # A file outside the list changes without the running Prometheus being recreated.
+    launcher = (ROOT / "start-docker.ps1").read_text(encoding="utf-8")
+    rules = sorted((ROOT / "infrastructure/observability/alerts").glob("*.yaml"))
+    assert rules
+    for rule_file in rules:
+        assert f'"{rule_file.relative_to(ROOT).as_posix()}",' in launcher
 
 
 def _committed_bootstrap_source(project: Path) -> str:

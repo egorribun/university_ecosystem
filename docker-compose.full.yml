@@ -912,6 +912,9 @@ services:
       - "127.0.0.1:8083:8081"
     environment:
       WS_HUB_PORT: "8081"
+      # Scrape-only Prometheus listener. The name is an alias on the internal
+      # network only, so no other network reaches it; never publish this port.
+      WS_HUB_METRICS_ADDR: "ws-hub-metrics:9108"
       NATS_URL: "nats://${NATS_USER}:${NATS_PASSWORD:?NATS_PASSWORD is required - run start-docker.ps1}@nats:4222"
       JWT_SECRET: ${SECRET_KEY:?SECRET_KEY is required - run start-docker.ps1}
       # required — ws-hub fails to start if empty
@@ -952,9 +955,11 @@ services:
       revocation-redis:
         condition: service_healthy
     networks:
-      - internal
-      - public
-      - revocation_net
+      internal:
+        aliases:
+          - ws-hub-metrics
+      public:
+      revocation_net:
     deploy:
       resources:
         limits:
