@@ -1,0 +1,415 @@
+"""Database error texts lose their values at every exit (ADR-012)."""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import copy
+import io
+import json
+import logging
+import logging.config
+import sqlite3
+import uuid
+from collections.abc import AsyncIterator, Iterator
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, MagicMock
+
+import asyncpg
+import psycopg
+import pytest
+from opentelemetry.sdk.trace import TracerProvider
+from opentelemetry.sdk.trace.export import SimpleSpanProcessor
+from opentelemetry.sdk.trace.export.in_memory_span_exporter import (
+    InMemorySpanExporter,
+)
+from sentry_sdk._types import AnnotatedValue
+from sentry_sdk.scope import global_event_processors
+from sqlalchemy.exc import IntegrityError, OperationalError
+from sqlalchemy.ext.asyncio import AsyncSession
+from uvicorn.config import LOGGING_CONFIG
+
+from app.core import database_error_privacy as privacy
+from app.core import logging as app_logging
+from app.core.event_dlq import DeadLetterQueue as EventDeadLetterQueue
+from app.core.nats_broker import NatsTaskBroker
+from app.core.otel_span_privacy import ScrubbingSpanExporter
+from app.models.domain_events import StoredEvent
+from app.workers.dead_letter_queue import DeadLetterQueue
+from app.workers.outbox import OutboxWorker
+
+_VALUE = "ivanov"
+_DETAIL = f"DETAIL:  Key (login)=({_VALUE}) already exists."
+_UNIQUE = 'duplicate key value violates unique constraint "uq_users_login"'
+_PSYCOPG = "(psycopg.errors.InvalidTextRepresentation) "
+_ASYNCPG = (
+    "(sqlalchemy.dialects.postgresql.asyncpg.IntegrityError) "
+    "<class 'asyncpg.exceptions.UniqueViolationError'>: "
+)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        f"NumericValueOutOfRange('value \"{_VALUE}\" is out of range for type integer')",
+        f"{_UNIQUE}\nПОДРОБНОСТИ:  Ключ (login)=({_VALUE}) уже существует.",
+        f"{_UNIQUE}\nDÉTAIL :  La clé « (login)=({_VALUE}) » existe déjà.",
+        f"\\nПОДРОБНОСТИ:  Ключ (login)=({_VALUE}) уже существует.",
+        f'{_PSYCOPG}time zone "{_VALUE}" not recognized\n[SQL: SELECT 1]',
+        f'{_PSYCOPG}неверный синтаксис для типа integer: "{_VALUE}"',
+        f"{_PSYCOPG}role '{_VALUE}' is not permitted",
+        f"{_PSYCOPG}ungültige Eingabe: «{_VALUE}»",
+        f'psycopg.errors.UndefinedObject: type "{_VALUE}" does not exist',
+        repr(ValueError(f'{_PSYCOPG}наименование "{_VALUE}" не найдено')),
+        repr(ValueError(f"{_ASYNCPG}{_UNIQUE}\n{_DETAIL}")),
+        f'{_ASYNCPG}{_UNIQUE}: "{_VALUE}"',
+        f'{_PSYCOPG}constraint "{_VALUE}',
+        f"{_PSYCOPG}DataError('no role \"{_VALUE}\"')",
+    ],
+)
+def test_quoted_values_are_cut(text: str) -> None:
+    hidden = privacy.hide_database_values(text)
+    assert _VALUE not in hidden
+    assert "[REDACTED]" in hidden
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        'user "bob" said "hi"',
+        f"{_ASYNCPG}{_UNIQUE}",
+        f'{_PSYCOPG}null value in column "n" of relation "t" can\'t be stored',
+        f"{_PSYCOPG}{_UNIQUE}\n[SQL: SELECT '1' AS \"one\"]",
+        repr(ValueError(f"{_PSYCOPG}connection refused\n[SQL: SELECT 'x']"))[:-2],
+    ],
+)
+def test_texts_without_values_stay(text: str) -> None:
+    assert privacy.hide_database_values(text) == text
+
+
+def test_names_and_statement_stay_readable() -> None:
+    hidden = privacy.hide_database_values(
+        f"{_ASYNCPG}{_UNIQUE}\n{_DETAIL}\n[SQL: INSERT INTO users]"
+    )
+    assert '"uq_users_login"' in hidden
+    assert hidden.endswith("DETAIL:  [REDACTED]\n[SQL: INSERT INTO users]")
+
+
+def test_a_whole_database_message_needs_no_marker() -> None:
+    text = f'неверный синтаксис для типа integer: "{_VALUE}"'
+    assert privacy.hide_database_values(text) == text
+    assert _VALUE not in privacy.hide_database_values(text, from_database=True)
+
+
+def _violation() -> IntegrityError:
+    driver = asyncpg.exceptions.UniqueViolationError(f"{_UNIQUE} {_DETAIL}")
+    driver.__dict__.update(constraint_name="uq_users_login", table_name="users")
+    return IntegrityError("INSERT", {}, driver)
+
+
+def test_database_errors_are_described_by_their_fields() -> None:
+    expected = (
+        "UniqueViolationError: SQLSTATE 23505, constraint uq_users_login, table users"
+    )
+    assert privacy.database_error_text(_violation()) == expected
+    assert privacy.safe_error_text(_violation()) == expected
+
+    adapter = psycopg.errors.NotNullViolation(_DETAIL)
+    assert privacy.database_error_text(adapter) == "NotNullViolation: SQLSTATE 23502"
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        OperationalError(
+            "SELECT 1", {}, sqlite3.OperationalError(f"DETAIL:  {_VALUE}")
+        ),
+        sqlite3.OperationalError(f'near "{_VALUE}": syntax error'),
+        asyncpg.InterfaceError(f"invalid input for query argument $1: '{_VALUE}'"),
+    ],
+)
+def test_an_error_without_sqlstate_keeps_its_scrubbed_message(
+    error: Exception,
+) -> None:
+    described = privacy.database_error_text(error)
+    assert described is not None
+    assert _VALUE not in described
+    assert "[REDACTED]" in described
+
+
+def test_other_errors_keep_their_message() -> None:
+    error = ValueError('task "demo" failed')
+    assert privacy.database_error_text(error) is None
+    assert privacy.safe_error_text(error) == 'task "demo" failed'
+
+
+def test_log_exception_of_a_database_error_holds_fields_only() -> None:
+    attributes = app_logging._safe_exception_attributes(_violation())
+    assert attributes["exception.message"].endswith(
+        "SQLSTATE 23505, constraint uq_users_login, table users"
+    )
+    assert _VALUE not in attributes["exception.stacktrace"]
+
+
+def test_sentry_event_cuts_the_whole_message_of_a_driver_exception() -> None:
+    message = f'неверный синтаксис для типа integer: "{_VALUE}"'
+    event = {
+        "exception": {
+            "values": [
+                {"module": "psycopg.errors", "value": message},
+                {"module": "app.core", "value": 'task "demo"'},
+                {"module": "psycopg.errors", "value": None},
+            ]
+        }
+    }
+    hidden = privacy.hide_database_values_in_event(event, {})
+    values = [item["value"] for item in hidden["exception"]["values"]]
+    assert _VALUE not in values[0]
+    assert values[1:] == ['task "demo"', None]
+
+
+def test_exported_spans_hold_no_database_values() -> None:
+    exported = InMemorySpanExporter()
+    exporter = ScrubbingSpanExporter(exported)
+    provider = TracerProvider()
+    provider.add_span_processor(SimpleSpanProcessor(exporter))
+    tracer = provider.get_tracer(__name__)
+    bare = f'неверный синтаксис для типа integer: "{_VALUE}"'
+
+    from opentelemetry.trace import Status, StatusCode
+
+    # The SQLAlchemy instrumentation: the status is the driver's bare message.
+    with tracer.start_as_current_span("select") as span:
+        span.set_attribute("db.system", "postgresql")
+        span.set_attribute("db.statement", "SELECT $1")
+        span.set_attribute("db.lines", [_DETAIL, "kept"])
+        span.set_attribute("db.rows", 2)
+        span.set_status(Status(StatusCode.ERROR, bare))
+    # start_as_current_span records the exception as an event.
+    with pytest.raises(psycopg.errors.InvalidTextRepresentation):
+        with tracer.start_as_current_span("dispatch"):
+            raise psycopg.errors.InvalidTextRepresentation(bare)
+    with tracer.start_as_current_span("plain") as span:
+        span.add_event("note")
+        span.set_status(Status(StatusCode.ERROR, 'task "demo"'))
+    with tracer.start_as_current_span("fine"):
+        pass
+
+    select, dispatch, plain, fine = exported.get_finished_spans()
+    for item in (select, dispatch):
+        assert _VALUE not in item.to_json()
+        assert "[REDACTED]" in (item.status.description or "")
+    assert select.attributes is not None
+    assert select.attributes["db.statement"] == "SELECT $1"
+    assert select.attributes["db.lines"] == ("DETAIL:  [REDACTED]", "kept")
+    assert select.attributes["db.rows"] == 2
+    (event,) = dispatch.events
+    assert event.attributes is not None
+    assert event.attributes["exception.type"] == (
+        "psycopg.errors.InvalidTextRepresentation"
+    )
+    assert plain.status.description == 'task "demo"'
+    assert [item.name for item in plain.events] == ["note"]
+    assert fine.status.description is None
+    assert exporter.force_flush() is True
+    exporter.shutdown()
+
+
+_SERVER_LOGGERS = ("uvicorn", "uvicorn.error", "uvicorn.access", "gunicorn.error")
+
+
+@pytest.fixture
+def server_logging(monkeypatch: pytest.MonkeyPatch) -> Iterator[io.StringIO]:
+    """Give the server loggers and the configuration a private, empty state."""
+    stream = io.StringIO()
+    monkeypatch.setattr(app_logging, "_configured", False)
+    monkeypatch.setattr(app_logging.structlog, "configure", MagicMock())
+    loggers = [logging.getLogger(name) for name in (None, *_SERVER_LOGGERS)]
+    saved = [
+        (item.handlers[:], item.filters[:], item.propagate, item.level)
+        for item in loggers
+    ]
+    formatters = [(h, h.formatter) for h in loggers[0].handlers]
+    for item in loggers:
+        item.handlers, item.filters, item.propagate = [], [], True
+    loggers[0].handlers = [logging.StreamHandler(stream)]
+    try:
+        yield stream
+    finally:
+        for item, (handlers, filters, propagate, level) in zip(
+            loggers, saved, strict=True
+        ):
+            item.handlers, item.filters, item.propagate = handlers, filters, propagate
+            item.setLevel(level)
+        for handler, formatter in formatters:
+            handler.setFormatter(formatter)
+
+
+@pytest.mark.parametrize("uvicorn_configured", ["before", "after"])
+def test_server_loggers_write_each_line_once_and_redacted(
+    server_logging: io.StringIO, uvicorn_configured: str
+) -> None:
+    config = copy.deepcopy(LOGGING_CONFIG)
+    for handler in config["handlers"].values():
+        handler["stream"] = server_logging
+    if uvicorn_configured == "before":
+        logging.config.dictConfig(config)
+        app_logging.configure_logging()
+    else:
+        app_logging.configure_logging()
+        logging.config.dictConfig(config)
+    # gunicorn's own handler, which its worker shares with uvicorn.error.
+    gunicorn = logging.getLogger("gunicorn.error")
+    gunicorn.addHandler(logging.StreamHandler(server_logging))
+    gunicorn.addHandler(logging.NullHandler())
+    gunicorn.propagate = False
+
+    try:
+        raise _violation()
+    except IntegrityError:
+        logging.getLogger("uvicorn.error").error("unhandled", exc_info=True)
+    logging.getLogger("uvicorn.access").info(
+        '%s - "%s %s HTTP/%s" %d', "127.0.0.1:1", "GET", "/x", "1.1", 200
+    )
+    logging.getLogger("uvicorn").warning("uvicorn %s", _DETAIL)
+    gunicorn.error("gunicorn %s", _DETAIL)
+
+    lines = [json.loads(line) for line in server_logging.getvalue().splitlines()]
+    assert [line["message"] for line in lines] == [
+        "unhandled",
+        '127.0.0.1:1 - "GET /x HTTP/1.1" 200',
+        "uvicorn DETAIL:  [REDACTED]",
+        "gunicorn DETAIL:  [REDACTED]",
+    ]
+    assert _VALUE not in server_logging.getvalue()
+    assert privacy.hide_database_values_in_event in global_event_processors
+
+
+def test_in_memory_event_queue_stores_the_description() -> None:
+    queue = EventDeadLetterQueue()
+    event = SimpleNamespace(event_type="user.created")
+    asyncio.run(queue.add(event, _violation()))
+    (stored,) = asyncio.run(queue.get_all())
+    assert stored.error.startswith("UniqueViolationError: SQLSTATE 23505")
+
+
+async def test_dead_letter_row_stores_no_database_value() -> None:
+    session = AsyncMock()
+    session.add = MagicMock()
+    session.execute.return_value = MagicMock(
+        scalar_one_or_none=MagicMock(return_value=None)
+    )
+    job = await DeadLetterQueue(session).add_failed_job(
+        "sync_record", {"record_id": 1}, f"{_ASYNCPG}{_UNIQUE}\n{_DETAIL}"
+    )
+    assert job is not None
+    assert job.error_message is not None
+    assert _VALUE not in job.error_message
+    assert "uq_users_login" in job.error_message
+
+
+async def test_dead_letter_replay_stores_the_description() -> None:
+    session = AsyncMock()
+    queue = DeadLetterQueue(session)
+    job = SimpleNamespace(
+        id=7,
+        job_type="sync_record",
+        job_hash="hash-value",
+        payload="{}",
+        retry_count=0,
+        max_retries=3,
+    )
+    queue.get_jobs_ready_for_retry = AsyncMock(side_effect=[[job], []])
+
+    async def handler(*_args: object) -> None:
+        raise _violation()
+
+    assert await queue.auto_replay_jobs(handler=handler, rate_limit_delay=0) == (0, 1)
+    assert job.error_message.startswith("UniqueViolationError: SQLSTATE 23505")
+
+
+async def test_task_worker_hands_the_description_to_the_dead_letter_path() -> None:
+    broker = NatsTaskBroker()
+    message = AsyncMock()
+    message.data = json.dumps(
+        {"id": "1", "name": "privacy.failure", "args": [], "kwargs": {}}
+    ).encode()
+    subscription = AsyncMock()
+    subscription.fetch.side_effect = [[message], asyncio.CancelledError()]
+    broker._js = AsyncMock()
+    broker._js.pull_subscribe.return_value = subscription
+    broker._retry_or_dead_letter = AsyncMock()
+
+    @broker.task(name="privacy.failure")
+    async def failing_handler() -> None:
+        raise _violation()
+
+    with pytest.raises(asyncio.CancelledError):
+        await broker.run_worker()
+
+    assert broker._retry_or_dead_letter.await_args.args[2].startswith(
+        "UniqueViolationError: SQLSTATE 23505"
+    )
+
+
+@pytest.mark.parametrize(
+    ("error", "kept"),
+    [
+        (_violation(), "UniqueViolationError: SQLSTATE 23505"),
+        (RuntimeError(f"{_ASYNCPG}{_UNIQUE}\n{_DETAIL}"), "uq_users_login"),
+    ],
+)
+async def test_outbox_row_stores_no_database_value(
+    db_session, monkeypatch: pytest.MonkeyPatch, error: Exception, kept: str
+) -> None:
+    worker = OutboxWorker()
+    event_id = uuid.uuid4()
+    db_session.add(
+        StoredEvent(
+            id=event_id,
+            event_type="fail_event",
+            aggregate_type="test_agg",
+            aggregate_id="1",
+            payload={},
+            error_count=0,
+        )
+    )
+    await db_session.flush()
+
+    async def fail(*_args: object) -> None:
+        raise error
+
+    monkeypatch.setattr(worker, "_dispatch_event", fail)
+
+    @contextlib.asynccontextmanager
+    async def test_session() -> AsyncIterator[AsyncSession]:
+        yield db_session
+
+    # The worker and the check below both read the test's transaction.
+    monkeypatch.setattr("app.workers.outbox.async_session", test_session)
+    assert await worker.process_batch() == 1
+
+    row = await db_session.get(StoredEvent, event_id)
+    assert row is not None
+    assert row.last_error is not None
+    assert kept in row.last_error
+    assert _VALUE not in row.last_error
+
+
+def test_sentry_event_copy_handles_every_kind_of_value() -> None:
+    error = RuntimeError(_DETAIL)
+    harmless = object()
+    cycle: list[object] = [_DETAIL]
+    cycle.append(cycle)
+    event = {"error": error, "other": harmless, "cycle": cycle}
+    event["cut"] = AnnotatedValue(_DETAIL, {"len": 1})
+
+    hidden = privacy.hide_database_values_in_event(event, {})
+
+    assert _VALUE not in hidden["error"]
+    assert hidden["other"] is harmless
+    assert hidden["cycle"][0] == "DETAIL:  [REDACTED]"
+    assert hidden["cycle"][1] is hidden["cycle"]
+    assert hidden["cut"].value == "DETAIL:  [REDACTED]"
+    assert hidden["cut"].metadata == {"len": 1}
+    assert event["error"] is error

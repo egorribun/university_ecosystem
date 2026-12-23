@@ -89,6 +89,7 @@ except (
 from app.core.config import settings
 from app.core.middleware.request_id import request_id_ctx
 from app.core.otel_logging import RedactingLoggingHandler as LoggingHandler
+from app.core.otel_span_privacy import ScrubbingSpanExporter
 
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncEngine
@@ -305,7 +306,9 @@ def _configure_otel(engine: AsyncEngine) -> TracerProvider | None:
                 span_exporter_kwargs["endpoint"] = settings.otel_exporter_otlp_endpoint
             if otlp_headers:
                 span_exporter_kwargs["headers"] = otlp_headers
-            span_exporter = OTLPSpanExporter(**span_exporter_kwargs)
+            span_exporter = ScrubbingSpanExporter(
+                OTLPSpanExporter(**span_exporter_kwargs)
+            )
             tracer_provider.add_span_processor(BatchSpanProcessor(span_exporter))
             trace.set_tracer_provider(tracer_provider)
 

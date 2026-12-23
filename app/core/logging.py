@@ -398,7 +398,10 @@ def _safe_exception_snapshot(
     seen.add(marker)
     try:
         args = BaseException.__dict__["args"].__get__(exception)
-        details["args"] = _redact_nested(args, seen=set())
+        described = database_error_privacy.database_error_text(exception)
+        details["args"] = _redact_nested(
+            args if described is None else (described,), seen=set()
+        )
         frames = []
         while traceback is not None:
             code = traceback.tb_frame.f_code
@@ -651,6 +654,33 @@ class _RedactingProcessorFormatter(structlog.stdlib.ProcessorFormatter):
         return super().format(safe_record)
 
 
+# uvicorn and gunicorn give these loggers their own handlers.
+_SERVER_LOGGERS = ("uvicorn", "uvicorn.error", "uvicorn.access", "gunicorn.error")
+
+
+class _ServerLogFormatting(logging.Filter):
+    """Give a server logger's handlers the application's redacting formatter.
+
+    The formatter is set as each record arrives, so it also covers handlers that
+    the server installs after :func:`configure_logging`. A filter of a logger
+    stays when ``dictConfig`` replaces its handlers.
+    """
+
+    formatter: logging.Formatter
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        logger: logging.Logger | None = logging.getLogger(record.name)
+        while logger is not None:
+            for handler in logger.handlers:
+                if isinstance(handler, logging.StreamHandler):
+                    handler.setFormatter(self.formatter)
+            logger = logger.parent if logger.propagate else None
+        return True
+
+
+_server_log_formatting = _ServerLogFormatting()
+
+
 def configure_logging(
     *,
     level: int = logging.INFO,
@@ -770,6 +800,10 @@ def configure_logging(
     for handler in logging.getLogger().handlers:
         if isinstance(handler, logging.StreamHandler):
             handler.setFormatter(processor_formatter)
+    _server_log_formatting.formatter = processor_formatter
+    for name in _SERVER_LOGGERS:
+        logging.getLogger(name).addFilter(_server_log_formatting)
+    database_error_privacy.register_sentry_processor()
 
     # OpenTelemetry logger ownership lives in ``app.core.observability``.
     # Keeping provider creation out of this low-level structlog setup prevents

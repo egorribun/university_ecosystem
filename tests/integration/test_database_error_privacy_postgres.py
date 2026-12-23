@@ -5,6 +5,7 @@ from __future__ import annotations
 import io
 import json
 import logging
+import re
 import signal
 from collections.abc import AsyncIterator, Iterator
 from typing import Any
@@ -13,15 +14,23 @@ from uuid import uuid4
 import pytest
 import sentry_sdk
 import structlog
+from opentelemetry.instrumentation.sqlalchemy import SQLAlchemyInstrumentor
+from opentelemetry.sdk.trace import TracerProvider
+from opentelemetry.sdk.trace.export import SimpleSpanProcessor
+from opentelemetry.sdk.trace.export.in_memory_span_exporter import (
+    InMemorySpanExporter,
+)
+from opentelemetry.trace import StatusCode
 from sentry_sdk._types import AnnotatedValue
 from sentry_sdk.transport import Transport
 from sqlalchemy import text
 from sqlalchemy.engine import URL
 from sqlalchemy.exc import DBAPIError
 
-from app.core import database, observability
+from app.core import database, database_error_privacy, observability
 from app.core import logging as app_logging
 from app.core.config import settings
+from app.core.otel_span_privacy import ScrubbingSpanExporter
 from app.services import webpush
 from tests.fixtures import owned_baseline_postgres as owned
 
@@ -148,11 +157,61 @@ def test_web_push_engine_hides_parameters(
     session_factory = webpush._ensure_sync_sessionmaker()
     try:
         with session_factory() as session, pytest.raises(DBAPIError) as raised:
-            session.execute(text("SELECT CAST(:value AS integer)"), {"value": _VALUE})
+            session.execute(text("SELECT CAST(:value AS integer)"), {"value": _DIGEST})
     finally:
         webpush.cleanup()
     assert "hide_parameters=True" in str(raised.value)
-    assert _VALUE not in _log_line(raised.value)
+    assert _DIGEST not in _log_line(raised.value)
+    # psycopg's own message, without the class that SQLAlchemy puts before it.
+    assert _DIGEST not in database_error_privacy.safe_error_text(raised.value)
+    assert _DIGEST not in str(
+        database_error_privacy.database_error_text(raised.value.orig)
+    )
+
+
+@pytest.mark.parametrize(
+    ("name", "fields"),
+    [
+        ("unique", "SQLSTATE 23505, constraint {table}_value_key, table {table}"),
+        ("check", "SQLSTATE 23514, constraint {table}_n_check, table {table}"),
+        ("not_null", "SQLSTATE 23502, table {table}, column n"),
+        ("conversion", "SQLSTATE 22P02"),
+    ],
+)
+async def test_a_stored_description_names_the_schema_only(
+    engines: list[Any], name: str, fields: str
+) -> None:
+    error = await _failure(engines[0], name, _DIGEST)
+    described = database_error_privacy.safe_error_text(error)
+    table = re.search(r"privacy_[0-9a-f]{32}", str(error))
+    # The failed statement of a conversion names no table.
+    assert described.endswith(fields.format(table=table and table.group()))
+    assert _DIGEST not in described
+
+
+async def test_exported_sqlalchemy_spans_have_no_database_values(
+    engines: list[Any],
+) -> None:
+    exported = InMemorySpanExporter()
+    provider = TracerProvider()
+    provider.add_span_processor(SimpleSpanProcessor(ScrubbingSpanExporter(exported)))
+    instrumentor = SQLAlchemyInstrumentor()
+    instrumentor.instrument(engine=engines[0].sync_engine, tracer_provider=provider)
+    try:
+        for name in _FAILURES:
+            await _failure(engines[0], name, _DIGEST)
+    finally:
+        instrumentor.uninstrument()
+
+    failed = [
+        span
+        for span in exported.get_finished_spans()
+        if span.status.status_code is StatusCode.ERROR
+    ]
+    assert len(failed) == len(_FAILURES)
+    for span in failed:
+        assert _DIGEST not in span.to_json()
+        assert span.status.description
 
 
 class _Captured(Transport):
@@ -180,6 +239,8 @@ def sentry_events(monkeypatch: pytest.MonkeyPatch) -> Iterator[list[dict[str, An
 
     monkeypatch.setattr(observability, "sentry_init", init)
     monkeypatch.setattr(settings, "sentry_dsn", "https://public@sentry.invalid/1")
+    # As the application does: logging first, then the Sentry client.
+    observability._configure_logging()
     observability._configure_sentry(None)
     try:
         yield transport.events

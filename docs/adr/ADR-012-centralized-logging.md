@@ -40,7 +40,18 @@ No log sampling — all logs forwarded. Volume is manageable (~50 GB/day uncompr
 
 ### Database error text
 
-Both SQLAlchemy engines of the application and the Web Push engine set `hide_parameters=True`. PostgreSQL and asyncpg also quote values in their own messages (`DETAIL:  Key (...)=(...)`, a value that cannot be converted), so `app/core/database_error_privacy.py` cuts that part from every log text and Sentry event. The exception itself is unchanged, and OpenTelemetry spans are not covered by this cut.
+Both SQLAlchemy engines of the application and the Web Push engine set `hide_parameters=True`. PostgreSQL and asyncpg also quote values in their own messages (`DETAIL:  Key (...)=(...)`, a value that cannot be converted). `app/core/database_error_privacy.py` removes them where error text leaves the process or is stored; the exception itself is unchanged.
+
+Where the exception object is at hand (exception fields of log records, stored error texts), a database error with an SQLSTATE is described by its class, SQLSTATE, constraint, table and column, without its message. Text is cut at the `DETAIL:`/`CONTEXT:` heading or a localized heading, at the known value prefixes, and, inside an SQLAlchemy, psycopg or asyncpg error, at the first quoted text that does not name a constraint, relation, table or column.
+
+The exits are:
+
+- log records of the root handlers and of the handlers that uvicorn and gunicorn install for `uvicorn`, `uvicorn.error`, `uvicorn.access` and `gunicorn.error`, also when installed after `configure_logging()`;
+- OpenTelemetry log records, and exported spans (status description, event and span attributes) through `app/core/otel_span_privacy.py`;
+- Sentry events and transactions;
+- the error text stored in outbox rows, both dead letter tables and the in-memory event dead letter queue.
+
+Limits: a bare driver message handed to a log call as a string, without the class that SQLAlchemy puts before it, is cut only at the headings and value prefixes. A value written unquoted and without such a heading, for example by a `RAISE` of a database function, stays in text that is cut as text. Rows stored before this rule keep their text.
 
 ## Consequences
 - Operators can query logs via Grafana LogQL alongside metrics and traces
