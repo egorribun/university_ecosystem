@@ -18,6 +18,7 @@ import { mapSearchSchema } from "@/features/map/schema"
 import { scheduleSearchSchema } from "@/features/schedule/schema"
 import { settingsSearchSchema } from "@/features/settings/searchSchema"
 import { useAuthStore } from "@/stores/useAuthStore"
+import { searchSettled } from "@/tests/helpers/searchSettled"
 import type { UserState } from "@/types/Auth"
 
 // The rows carry their target as one string with a query. What the pages receive
@@ -117,6 +118,7 @@ describe("search dialog deep links", () => {
     fireEvent.keyDown(document, { key: "k", ctrlKey: true })
     fireEvent.change(screen.getByRole("textbox"), { target: { value: query } })
 
+    await searchSettled()
     const found = await screen.findByRole("group", { name: group })
     fireEvent.click(within(found).getAllByRole("button")[0]!)
 

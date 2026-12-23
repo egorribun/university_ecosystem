@@ -116,6 +116,8 @@ describe("useLocalSearch", () => {
   it("answers nothing again when the query shrinks or the search closes", async () => {
     const view = renderSearch(true, "al")
     await waitFor(() => expect(rowsOf(view.result.current).schedule).toEqual(["Linear algebra"]))
+    // The campus data was asked for too: let it arrive before the query shrinks.
+    await waitFor(() => expect(view.result.current.isPending).toBe(false))
 
     view.rerender({ open: true, query: "a" })
     expect(view.result.current.groups).toEqual([])
