@@ -426,7 +426,8 @@ async def test_lesson_events_record_who_linked_and_unlinked_the_account(
 
 
 async def test_a_set_of_events_locks_every_chain_before_it_reads_the_heads() -> None:
-    lessons = [uuid.uuid4(), uuid.uuid4()]
+    # Fixed so that their locks arrive in the wrong order: without sorting, this fails.
+    lessons = [uuid.UUID(int=2), uuid.UUID(int=1)]
     db = AsyncMock()
     db.add_all = MagicMock()
     db.get_bind = MagicMock()
