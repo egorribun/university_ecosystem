@@ -357,3 +357,216 @@ async def test_record_login_history_bg_persists_bounded_metadata() -> None:
         is_suspicious=True,
     )
     db.commit.assert_awaited_once()
+
+
+_SIGNED_IN_AT = datetime(2030, 1, 1, 12, tzinfo=UTC)
+
+
+def _browser_request():
+    from starlette.requests import Request
+
+    return Request(
+        {
+            "type": "http",
+            "method": "POST",
+            "path": "/auth/login",
+            "query_string": b"",
+            "headers": [(b"user-agent", b"agent/1"), (b"accept-language", b"ru")],
+            "client": ("192.0.2.7", 40000),
+        }
+    )
+
+
+@pytest.fixture
+def signing_in(monkeypatch):
+    """A manager with recording collaborators, a fixed clock and cookie policy."""
+    from app.core.config import settings
+    from app.services.auth import login_session_manager as module
+
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return datetime(2030, 1, 1, 12, tzinfo=UTC)
+
+    monkeypatch.setattr(module, "datetime", Clock)
+    monkeypatch.setattr(module, "metrics", MagicMock())
+    rotation = MagicMock()
+    monkeypatch.setattr("app.core.csrf.signal_csrf_rotation", rotation)
+    for name, value in (("cookie_secure", True), ("cookie_samesite", "strict")):
+        monkeypatch.setattr(type(settings), name, property(lambda _, v=value: v))
+    monkeypatch.setattr(settings.security, "access_token_expire_minutes", 15)
+
+    session = SimpleNamespace(id=uuid4(), jti=uuid4(), mfa_verified_at=None)
+    sessions = AsyncMock()
+    sessions.create_access_token.return_value = ("signed-token", session)
+    manager = module.LoginSessionManager(
+        sessions, AsyncMock(), MagicMock(), MagicMock()
+    )
+    manager.build_token_response = AsyncMock()
+    return SimpleNamespace(
+        manager=manager,
+        sessions=sessions,
+        session=session,
+        rotation=rotation,
+        metrics=module.metrics,
+        user=SimpleNamespace(
+            id=uuid4(),
+            is_active=True,
+            role=SimpleNamespace(value="teacher"),
+            mfa_epoch=4,
+        ),
+    )
+
+
+@pytest.mark.parametrize("mfa_completed", [False, True], ids=["password", "mfa"])
+async def test_a_login_opens_a_session_bound_to_the_request_and_reports_it(
+    signing_in, mfa_completed
+) -> None:
+    from fastapi import Response
+
+    from app.auth.fingerprint import SessionFingerprint, extract_fingerprint
+
+    request, response = _browser_request(), Response()
+    background, db = MagicMock(), MagicMock()
+    manager, user, session = signing_in.manager, signing_in.user, signing_in.session
+    seen = extract_fingerprint(request)
+
+    result = await manager.finalize_login(
+        user,
+        request,
+        response,
+        background,
+        db,
+        mfa_completed=mfa_completed,
+        method="totp",
+    )
+
+    assert result is manager.build_token_response.return_value
+    metadata = {
+        "ip_address": "192.0.2.7",
+        "user_agent": "agent/1",
+        "accept_language": seen.accept_language,
+        "fingerprint_hash": seen.fingerprint_hash,
+        "mfa_method": "totp" if mfa_completed else None,
+        "mfa_epoch": 4,
+    }
+    if mfa_completed:
+        metadata["mfa_completed_at"] = _SIGNED_IN_AT
+        metadata["mfa_verified_at"] = _SIGNED_IN_AT
+        assert user.mfa_last_verified_at == _SIGNED_IN_AT
+    signing_in.sessions.create_access_token.assert_awaited_once_with(
+        sub=user.id,
+        metadata=metadata,
+        bg_tasks=background,
+        extra_claims={"is_active": True, "role": "teacher", "mfa_epoch": 4},
+    )
+    assert set(response.headers["set-cookie"].split("; ")) == {
+        "access_token_v2=signed-token",
+        "expires=Tue, 01 Jan 2030 12:15:00 GMT",
+        "HttpOnly",
+        "Max-Age=900",
+        "Path=/",
+        "SameSite=strict",
+        "Secure",
+    }
+    background.add_task.assert_called_once_with(
+        manager.record_login_history_bg, user.id, "192.0.2.7", "agent/1", "success"
+    )
+    manager.redis_session.create_session.assert_awaited_once_with(
+        jti=str(session.jti),
+        user_id=user.id,
+        fingerprint=SessionFingerprint(
+            user_agent="agent/1",
+            ip_address="192.0.2.7",
+            accept_language=seen.accept_language,
+            fingerprint_hash=seen.fingerprint_hash,
+        ),
+        mfa_verified_at=None,
+        mfa_epoch=4,
+        session_id=session.id,
+    )
+    manager.audit.log.assert_called_once_with(
+        "auth.login.success", request, user_id=user.id, reason="authenticated"
+    )
+    signing_in.metrics.record_login_success.assert_called_once_with(method="totp")
+    manager.build_token_response.assert_awaited_once_with(
+        user, "signed-token", session, db, include_token=False
+    )
+    signing_in.rotation.assert_called_once_with(request, session_id=str(session.jti))
+
+
+async def test_a_completed_step_up_refreshes_the_cached_session(signing_in) -> None:
+    from app.auth.fingerprint import SessionFingerprint, extract_fingerprint
+
+    request = _browser_request()
+    manager, user, session = signing_in.manager, signing_in.user, signing_in.session
+    session.mfa_verified_at = _SIGNED_IN_AT
+    seen = extract_fingerprint(request)
+
+    await manager.publish_completed_step_up(user=user, session=session, request=request)
+
+    manager.redis_session.create_session.assert_awaited_once_with(
+        jti=str(session.jti),
+        user_id=user.id,
+        fingerprint=SessionFingerprint(
+            user_agent="agent/1",
+            ip_address="192.0.2.7",
+            accept_language=seen.accept_language,
+            fingerprint_hash=seen.fingerprint_hash,
+        ),
+        mfa_verified_at=_SIGNED_IN_AT,
+        mfa_epoch=4,
+        session_id=session.id,
+    )
+    signing_in.rotation.assert_called_once_with(request)
+
+
+async def test_a_step_up_elevates_the_current_session(signing_in, monkeypatch) -> None:
+    record = AsyncMock()
+    monkeypatch.setattr("app.auth.mfa.record_mfa_success", record)
+    manager, user, session = signing_in.manager, signing_in.user, signing_in.session
+    user.mfa_epoch, db = 9, MagicMock()
+
+    result = await manager.complete_step_up(
+        user=user,
+        session=session,
+        request=_browser_request(),
+        db_session=db,
+        method="totp",
+    )
+
+    assert result is manager.build_token_response.return_value
+    record.assert_awaited_once_with(db, user=user, session=session, method="totp")
+    assert session.mfa_epoch == 9
+    manager.build_token_response.assert_awaited_once_with(
+        user, "", session, db, include_token=False
+    )
+
+
+async def test_login_history_without_client_details_is_recorded_as_unknown(
+    db_session, user_factory, monkeypatch
+) -> None:
+    from sqlalchemy import select
+
+    from app.models import LoginHistory
+    from app.services.auth.login_session_manager import LoginSessionManager
+
+    user = await user_factory()
+    geolocation = MagicMock()
+    geolocation.resolve.return_value = SimpleNamespace(
+        country=None, city=None, latitude=None, longitude=None
+    )
+    manager = LoginSessionManager(MagicMock(), MagicMock(), geolocation, MagicMock())
+
+    await manager.record_login_history_bg(user.id, None, None, "failure")
+
+    geolocation.resolve.assert_called_once_with("")
+    entry = await db_session.scalar(
+        select(LoginHistory).where(LoginHistory.user_id == user.id)
+    )
+    assert (entry.ip_address, entry.user_agent, entry.status, entry.is_suspicious) == (
+        "unknown",
+        None,
+        "failure",
+        False,
+    )

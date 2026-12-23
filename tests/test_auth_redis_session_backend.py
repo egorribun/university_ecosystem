@@ -218,8 +218,13 @@ async def test_get_session_backend_redis_unavailable_in_prod_raises(monkeypatch)
     monkeypatch.setattr(rs, "get_cache", lambda: MagicMock())  # NOT a RedisCache
     monkeypatch.setattr(rs.settings, "environment", "production")
 
-    with pytest.raises(RuntimeError, match="refusing to start"):
+    with pytest.raises(RuntimeError) as refused:
         await rs.get_session_backend()
+    assert str(refused.value) == (
+        "Session storage backend is 'redis' but Redis cache is unavailable. "
+        "NullSessionBackend would bypass session revocation — refusing to start. "
+        "Check REDIS_URL configuration."
+    )
 
 
 @pytest.mark.asyncio
@@ -294,3 +299,44 @@ async def test_service_cache_invalidation_discards_only_the_requested_session() 
         assert retained["user_id"] == str(user_id)
     finally:
         set_rate_limit_client_factory(None)
+
+
+@pytest.mark.asyncio
+async def test_disabled_session_cache_is_reported_once_per_process(monkeypatch):
+    log = MagicMock()
+    monkeypatch.setattr(rs, "logger", log)
+    monkeypatch.setattr(rs.NullSessionBackend, "_warned", False)
+    monkeypatch.setattr(rs.settings, "session_storage_backend", "memory")
+
+    for jti in ("first", "second"):
+        backend = await rs.get_session_backend()
+        assert await backend.is_session_valid(jti) is True
+
+    log.warning.assert_called_once_with(
+        "Session caching disabled; validating durable Redis revocations. "
+        "Database session validation remains required."
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("lifetime", "cached"), [(0.5, False), (1.5, True)])
+async def test_register_session_caches_only_a_session_with_a_whole_second_left(
+    lifetime, cached
+):
+    client = FakeRedis(decode_responses=True)
+    expires_at = datetime.now(UTC) + timedelta(seconds=lifetime)
+
+    await rs.RedisSessionBackend(client).register_session(
+        "user-1", "jti-ttl", expires_at, {"ip": "192.0.2.1"}
+    )
+
+    stored = await client.get("session:jti-ttl")
+    if not cached:
+        assert stored is None
+        return
+    assert json.loads(stored) == {
+        "user_id": "user-1",
+        "expires_at": expires_at.isoformat(),
+        "ip": "192.0.2.1",
+    }
+    assert await client.ttl("session:jti-ttl") == 1

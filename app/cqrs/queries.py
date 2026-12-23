@@ -57,6 +57,7 @@ class GetScheduleHandler(QueryHandler[GetScheduleQuery, QueryResult]):
             data = dict(item)
             if not include_creator_id:
                 data["creator_id"] = None
+                data["teacher_id"] = None
             raw_type = data.get("lesson_type")
             display = translate_lesson_type(raw_type, locale=locale)
             data["lesson_type_display"] = display

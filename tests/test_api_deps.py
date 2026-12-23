@@ -11,7 +11,9 @@ from app.api.deps import (
     get_current_user_optional,
     get_locale,
 )
+from app.core.localization import translate
 from app.models import ActiveSession, User
+from app.services.auth.token_service import AuthTokenService
 from tests.conftest import call_injected
 
 
@@ -672,3 +674,36 @@ async def test_get_current_admin_user_spicedb_unavailable(mock_request):
     with pytest.raises(HTTPException) as exc:
         await get_current_admin_user(mock_request, user, mock_checker)
     assert exc.value.status_code == status.HTTP_503_SERVICE_UNAVAILABLE
+
+
+def _assert_refused_in_russian(error: HTTPException) -> None:
+    assert error.status_code == 401
+    assert error.detail == translate("errors.auth.credentials_invalid", locale="ru")
+    assert error.headers == {"WWW-Authenticate": "Bearer"}
+
+
+@pytest.mark.parametrize("token", [None, "not-a-token"], ids=["none", "undecodable"])
+def test_a_request_without_a_usable_token_is_refused_in_its_language(token) -> None:
+    request = MagicMock()
+    request.cookies = {}
+
+    with pytest.raises(HTTPException) as caught:
+        AuthTokenService.extract_and_decode_token(request, token, "ru")
+
+    _assert_refused_in_russian(caught.value)
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {"sub": "00000000-0000-4000-8000-000000000001"},
+        {"jti": "some-jti"},
+        {"sub": "not-a-user-id", "jti": "some-jti"},
+    ],
+    ids=["no-jti", "no-sub", "bad-sub"],
+)
+def test_a_token_that_names_no_session_is_refused(payload) -> None:
+    with pytest.raises(HTTPException) as caught:
+        AuthTokenService.validate_payload(payload, "ru")
+
+    _assert_refused_in_russian(caught.value)

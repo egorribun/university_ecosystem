@@ -681,11 +681,16 @@ describe("useScheduleData — parity, role selection, scope, and offline persist
     const { result } = renderHook(() => useScheduleData(), { wrapper: clientWrapper(client) })
     await waitFor(() => expect(result.current.isOwnScheduleSettled).toBe(true))
 
+    // The lessons search shows a teacher are read again as well.
+    const ownLessons = ["schedule", "own-lessons", "teacher-1", "en"]
+    client.setQueryData(ownLessons, [])
+
     const response = deferred<{ data: unknown }>()
     hoisted.apiGet.mockReturnValue(response.promise)
     act(() => {
       result.current.refresh()
     })
+    expect(client.getQueryState(ownLessons)?.isInvalidated).toBe(true)
     await waitFor(() => expect(result.current.isOwnScheduleSettled).toBe(false))
     await act(async () => {
       response.resolve({ data: [] })

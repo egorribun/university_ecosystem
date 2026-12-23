@@ -1304,6 +1304,213 @@ export const handlers = [
         : body;
     return respondWithGeneratedStatus(responseJson, init);
   }),
+  http.get(`${baseURL}/api/v1/schedule/mine`, async ({ request }) => {
+    const shouldEchoRequestBody = false;
+    let requestJson = null;
+    if (shouldEchoRequestBody && ["post", "put", "patch"].includes("get")) {
+      try {
+        requestJson = await request.clone().json();
+      } catch (e) {
+        requestJson = null;
+      }
+    }
+
+    const resultArray = [
+      [await getGetMyLessonsApiV1ScheduleMineGet200Response(), { status: 200 }],
+      [undefined, { status: 401 }],
+    ] as [any, { status: number }][];
+
+    const [body, init] =
+      resultArray[next(`get /api/v1/schedule/mine`) % resultArray.length];
+    const responseJson =
+      requestJson && body && typeof body === "object" && !Array.isArray(body)
+        ? { ...body, ...requestJson }
+        : body;
+    return respondWithGeneratedStatus(responseJson, init);
+  }),
+  http.get(
+    `${baseURL}/api/v1/schedule/teacher-accounts`,
+    async ({ request }) => {
+      const shouldEchoRequestBody = false;
+      let requestJson = null;
+      if (shouldEchoRequestBody && ["post", "put", "patch"].includes("get")) {
+        try {
+          requestJson = await request.clone().json();
+        } catch (e) {
+          requestJson = null;
+        }
+      }
+
+      const resultArray = [
+        [
+          await getGetTeacherAccountsApiV1ScheduleTeacherAccountsGet200Response(),
+          { status: 200 },
+        ],
+        [undefined, { status: 401 }],
+        [undefined, { status: 403 }],
+      ] as [any, { status: number }][];
+
+      const [body, init] =
+        resultArray[
+          next(`get /api/v1/schedule/teacher-accounts`) % resultArray.length
+        ];
+      const responseJson =
+        requestJson && body && typeof body === "object" && !Array.isArray(body)
+          ? { ...body, ...requestJson }
+          : body;
+      return respondWithGeneratedStatus(responseJson, init);
+    },
+  ),
+  http.get(
+    `${baseURL}/api/v1/schedule/unlinked-teachers`,
+    async ({ request }) => {
+      const shouldEchoRequestBody = false;
+      let requestJson = null;
+      if (shouldEchoRequestBody && ["post", "put", "patch"].includes("get")) {
+        try {
+          requestJson = await request.clone().json();
+        } catch (e) {
+          requestJson = null;
+        }
+      }
+
+      const resultArray = [
+        [
+          await getGetUnlinkedTeachersApiV1ScheduleUnlinkedTeachersGet200Response(),
+          { status: 200 },
+        ],
+        [undefined, { status: 401 }],
+        [undefined, { status: 403 }],
+      ] as [any, { status: number }][];
+
+      const [body, init] =
+        resultArray[
+          next(`get /api/v1/schedule/unlinked-teachers`) % resultArray.length
+        ];
+      const responseJson =
+        requestJson && body && typeof body === "object" && !Array.isArray(body)
+          ? { ...body, ...requestJson }
+          : body;
+      return respondWithGeneratedStatus(responseJson, init);
+    },
+  ),
+  http.get(`${baseURL}/api/v1/spotify/auth-url`, async ({ request }) => {
+    const shouldEchoRequestBody = false;
+    let requestJson = null;
+    if (shouldEchoRequestBody && ["post", "put", "patch"].includes("get")) {
+      try {
+        requestJson = await request.clone().json();
+      } catch (e) {
+        requestJson = null;
+      }
+    }
+
+    const resultArray = [
+      [
+        await getSpotifyAuthUrlApiV1SpotifyAuthUrlGet200Response(),
+        { status: 200 },
+      ],
+      [undefined, { status: 401 }],
+    ] as [any, { status: number }][];
+
+    const [body, init] =
+      resultArray[next(`get /api/v1/spotify/auth-url`) % resultArray.length];
+    const responseJson =
+      requestJson && body && typeof body === "object" && !Array.isArray(body)
+        ? { ...body, ...requestJson }
+        : body;
+    return respondWithGeneratedStatus(responseJson, init);
+  }),
+  http.get(`${baseURL}/api/v1/spotify/callback`, async ({ request }) => {
+    const shouldEchoRequestBody = false;
+    let requestJson = null;
+    if (shouldEchoRequestBody && ["post", "put", "patch"].includes("get")) {
+      try {
+        requestJson = await request.clone().json();
+      } catch (e) {
+        requestJson = null;
+      }
+    }
+
+    const resultArray = [
+      [
+        await getSpotifyCallbackApiV1SpotifyCallbackGet200Response(),
+        { status: 200 },
+      ],
+      [undefined, { status: 400 }],
+      [
+        await getSpotifyCallbackApiV1SpotifyCallbackGet422Response(),
+        { status: 422 },
+      ],
+      [undefined, { status: 503 }],
+    ] as [any, { status: number }][];
+
+    const [body, init] =
+      resultArray[next(`get /api/v1/spotify/callback`) % resultArray.length];
+    const responseJson =
+      requestJson && body && typeof body === "object" && !Array.isArray(body)
+        ? { ...body, ...requestJson }
+        : body;
+    return respondWithGeneratedStatus(responseJson, init);
+  }),
+  http.get(`${baseURL}/api/v1/spotify/now-playing`, async ({ request }) => {
+    const shouldEchoRequestBody = false;
+    let requestJson = null;
+    if (shouldEchoRequestBody && ["post", "put", "patch"].includes("get")) {
+      try {
+        requestJson = await request.clone().json();
+      } catch (e) {
+        requestJson = null;
+      }
+    }
+
+    const resultArray = [
+      [
+        await getNowPlayingApiV1SpotifyNowPlayingGet200Response(),
+        { status: 200 },
+      ],
+      [undefined, { status: 401 }],
+      [undefined, { status: 429 }],
+      [undefined, { status: 503 }],
+    ] as [any, { status: number }][];
+
+    const [body, init] =
+      resultArray[next(`get /api/v1/spotify/now-playing`) % resultArray.length];
+    const responseJson =
+      requestJson && body && typeof body === "object" && !Array.isArray(body)
+        ? { ...body, ...requestJson }
+        : body;
+    return respondWithGeneratedStatus(responseJson, init);
+  }),
+  http.get(`${baseURL}/api/v1/spotify/playlists`, async ({ request }) => {
+    const shouldEchoRequestBody = false;
+    let requestJson = null;
+    if (shouldEchoRequestBody && ["post", "put", "patch"].includes("get")) {
+      try {
+        requestJson = await request.clone().json();
+      } catch (e) {
+        requestJson = null;
+      }
+    }
+
+    const resultArray = [
+      [
+        await getListPlaylistsApiV1SpotifyPlaylistsGet200Response(),
+        { status: 200 },
+      ],
+      [undefined, { status: 401 }],
+      [undefined, { status: 429 }],
+      [undefined, { status: 503 }],
+    ] as [any, { status: number }][];
+
+    const [body, init] =
+      resultArray[next(`get /api/v1/spotify/playlists`) % resultArray.length];
+    const responseJson =
+      requestJson && body && typeof body === "object" && !Array.isArray(body)
+        ? { ...body, ...requestJson }
+        : body;
+    return respondWithGeneratedStatus(responseJson, init);
+  }),
   http.get(`${baseURL}/api/v1/stats/attendance`, async ({ request }) => {
     const shouldEchoRequestBody = false;
     let requestJson = null;
@@ -1901,6 +2108,69 @@ export const handlers = [
 
     const [body, init] =
       resultArray[next(`post /api/v1/push/unsubscribe`) % resultArray.length];
+    const responseJson =
+      requestJson && body && typeof body === "object" && !Array.isArray(body)
+        ? { ...body, ...requestJson }
+        : body;
+    return respondWithGeneratedStatus(responseJson, init);
+  }),
+  http.post(`${baseURL}/api/v1/schedule/teacher-links`, async ({ request }) => {
+    const shouldEchoRequestBody = false;
+    let requestJson = null;
+    if (shouldEchoRequestBody && ["post", "put", "patch"].includes("post")) {
+      try {
+        requestJson = await request.clone().json();
+      } catch (e) {
+        requestJson = null;
+      }
+    }
+
+    const resultArray = [
+      [
+        await getAddTeacherLinkApiV1ScheduleTeacherLinksPost200Response(),
+        { status: 200 },
+      ],
+      [undefined, { status: 401 }],
+      [undefined, { status: 403 }],
+      [
+        await getAddTeacherLinkApiV1ScheduleTeacherLinksPost422Response(),
+        { status: 422 },
+      ],
+      [undefined, { status: 429 }],
+    ] as [any, { status: number }][];
+
+    const [body, init] =
+      resultArray[
+        next(`post /api/v1/schedule/teacher-links`) % resultArray.length
+      ];
+    const responseJson =
+      requestJson && body && typeof body === "object" && !Array.isArray(body)
+        ? { ...body, ...requestJson }
+        : body;
+    return respondWithGeneratedStatus(responseJson, init);
+  }),
+  http.post(`${baseURL}/api/v1/spotify/disconnect`, async ({ request }) => {
+    const shouldEchoRequestBody = false;
+    let requestJson = null;
+    if (shouldEchoRequestBody && ["post", "put", "patch"].includes("post")) {
+      try {
+        requestJson = await request.clone().json();
+      } catch (e) {
+        requestJson = null;
+      }
+    }
+
+    const resultArray = [
+      [
+        await getDisconnectApiV1SpotifyDisconnectPost200Response(),
+        { status: 200 },
+      ],
+      [undefined, { status: 401 }],
+      [undefined, { status: 403 }],
+    ] as [any, { status: number }][];
+
+    const [body, init] =
+      resultArray[next(`post /api/v1/spotify/disconnect`) % resultArray.length];
     const responseJson =
       requestJson && body && typeof body === "object" && !Array.isArray(body)
         ? { ...body, ...requestJson }
@@ -10300,6 +10570,7 @@ export function getAddScheduleApiV1SchedulePost200Response() {
     start_time: faker.date.anytime().toISOString(),
     subject: faker.lorem.words(),
     teacher: faker.helpers.arrayElement([faker.lorem.words(), null]),
+    teacher_id: faker.helpers.arrayElement([faker.string.uuid(), null]),
     weekday: faker.lorem.words(),
   };
 }
@@ -10370,6 +10641,117 @@ export function getDownloadScheduleIcsApiV1ScheduleIcsGet422Response() {
   };
 }
 
+export function getGetMyLessonsApiV1ScheduleMineGet200Response() {
+  return (() => {
+    const arrayMin = 1;
+    const arrayMax = MAX_ARRAY_LENGTH;
+    const safeMin = Math.min(arrayMin, arrayMax);
+    return [
+      ...new Array(faker.number.int({ min: safeMin, max: arrayMax })).keys(),
+    ].map((_) => ({
+      created_at: faker.helpers.arrayElement([
+        faker.date.anytime().toISOString(),
+        null,
+      ]),
+      creator_id: faker.helpers.arrayElement([faker.string.uuid(), null]),
+      end_time: faker.date.anytime().toISOString(),
+      group_id: faker.string.uuid(),
+      group_name: faker.person.fullName(),
+      id: faker.string.uuid(),
+      lesson_type: faker.helpers.arrayElement([faker.lorem.words(), null]),
+      lesson_type_display: faker.helpers.arrayElement([
+        faker.lorem.words(),
+        null,
+      ]),
+      parity: faker.helpers.arrayElement([faker.lorem.words(), null]),
+      room: faker.helpers.arrayElement([faker.lorem.words(), null]),
+      start_time: faker.date.anytime().toISOString(),
+      subject: faker.lorem.words(),
+      teacher: faker.helpers.arrayElement([faker.lorem.words(), null]),
+      teacher_id: faker.helpers.arrayElement([faker.string.uuid(), null]),
+      weekday: faker.lorem.words(),
+    }));
+  })();
+}
+
+export function getGetTeacherAccountsApiV1ScheduleTeacherAccountsGet200Response() {
+  return (() => {
+    const arrayMin = 1;
+    const arrayMax = MAX_ARRAY_LENGTH;
+    const safeMin = Math.min(arrayMin, arrayMax);
+    return [
+      ...new Array(faker.number.int({ min: safeMin, max: arrayMax })).keys(),
+    ].map((_) => ({
+      email: faker.internet.email(),
+      full_name: faker.person.fullName(),
+      id: faker.string.uuid(),
+    }));
+  })();
+}
+
+export function getAddTeacherLinkApiV1ScheduleTeacherLinksPost200Response() {
+  return {
+    linked: faker.number.int(),
+  };
+}
+
+export function getAddTeacherLinkApiV1ScheduleTeacherLinksPost422Response() {
+  return {
+    detail: (() => {
+      const arrayMin = 1;
+      const arrayMax = MAX_ARRAY_LENGTH;
+      const safeMin = Math.min(arrayMin, arrayMax);
+      return [
+        ...new Array(faker.number.int({ min: safeMin, max: arrayMax })).keys(),
+      ].map((_) => ({
+        ctx: {},
+        input: null,
+        loc: (() => {
+          const arrayMin = 1;
+          const arrayMax = MAX_ARRAY_LENGTH;
+          const safeMin = Math.min(arrayMin, arrayMax);
+          return [
+            ...new Array(
+              faker.number.int({ min: safeMin, max: arrayMax }),
+            ).keys(),
+          ].map((_) =>
+            faker.helpers.arrayElement([
+              faker.lorem.words(),
+              faker.number.int(),
+            ]),
+          );
+        })(),
+        msg: faker.lorem.words(),
+        type: faker.lorem.words(),
+      }));
+    })(),
+  };
+}
+
+export function getGetUnlinkedTeachersApiV1ScheduleUnlinkedTeachersGet200Response() {
+  return (() => {
+    const arrayMin = 1;
+    const arrayMax = MAX_ARRAY_LENGTH;
+    const safeMin = Math.min(arrayMin, arrayMax);
+    return [
+      ...new Array(faker.number.int({ min: safeMin, max: arrayMax })).keys(),
+    ].map((_) => ({
+      groups: (() => {
+        const arrayMin = 1;
+        const arrayMax = MAX_ARRAY_LENGTH;
+        const safeMin = Math.min(arrayMin, arrayMax);
+        return [
+          ...new Array(
+            faker.number.int({ min: safeMin, max: arrayMax }),
+          ).keys(),
+        ].map((_) => faker.lorem.words());
+      })(),
+      lessons: faker.number.int(),
+      teacher: faker.lorem.words(),
+    }));
+  })();
+}
+
 export function getDeleteScheduleApiV1ScheduleIdDelete200Response() {
   return {};
 }
@@ -10433,6 +10815,7 @@ export function getGetScheduleApiV1ScheduleIdGet200Response() {
       start_time: faker.date.anytime().toISOString(),
       subject: faker.lorem.words(),
       teacher: faker.helpers.arrayElement([faker.lorem.words(), null]),
+      teacher_id: faker.helpers.arrayElement([faker.string.uuid(), null]),
       weekday: faker.lorem.words(),
     }));
   })();
@@ -10491,6 +10874,7 @@ export function getUpdateScheduleApiV1ScheduleIdPatch200Response() {
     start_time: faker.date.anytime().toISOString(),
     subject: faker.lorem.words(),
     teacher: faker.helpers.arrayElement([faker.lorem.words(), null]),
+    teacher_id: faker.helpers.arrayElement([faker.string.uuid(), null]),
     weekday: faker.lorem.words(),
   };
 }

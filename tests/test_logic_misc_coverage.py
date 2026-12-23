@@ -629,6 +629,7 @@ async def test_schedule_service_create_with_conflict():
     data = MagicMock()
     data.group_id = uuid.uuid4()
     data.teacher = "Dr. Test"
+    data.teacher_id = None
     data.weekday = "Monday"
     data.start_time = datetime(2026, 1, 1, 9, 0, tzinfo=UTC)
     data.end_time = datetime(2026, 1, 1, 10, 0, tzinfo=UTC)
@@ -659,6 +660,7 @@ async def test_schedule_service_create_no_teacher():
     data = MagicMock()
     data.group_id = uuid.uuid4()
     data.teacher = None  # no teacher
+    data.teacher_id = None
     data.weekday = "Monday"
     data.start_time = datetime(2026, 1, 1, 9, 0, tzinfo=UTC)
     data.end_time = datetime(2026, 1, 1, 10, 0, tzinfo=UTC)

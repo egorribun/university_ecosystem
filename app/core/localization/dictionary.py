@@ -699,6 +699,10 @@ TRANSLATIONS: Mapping[str, Mapping[str, str]] = {
         "ru": "Время окончания должно быть позже времени начала",
         "en": "End time must be after start time",
     },
+    "errors.schedule.teacher_account": {
+        "ru": "Этот аккаунт нельзя указать преподавателем занятия",
+        "en": "This account cannot be set as the lesson's teacher",
+    },
     "errors.schedule.conflict": {
         "ru": "Запись расписания конфликтует с существующим событием",
         "en": "Schedule entry conflicts with an existing event",

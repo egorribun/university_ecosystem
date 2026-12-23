@@ -435,6 +435,37 @@ class TrustedDevice(Base, UUID7PrimaryKeyMixin, UserFK):
     user = relationship("User", back_populates="trusted_devices", lazy="noload")
 
 
+class KnownLoginDevice(Base, UUID7PrimaryKeyMixin, UserFK):
+    """A device that has signed in to an account (ADR-063).
+
+    ``token_hash`` is the SHA-256 of the account, its tenant and the random token
+    in the device's cookie; the token itself is never stored.
+    """
+
+    __tablename__ = "known_login_devices"
+    __table_args__ = (max_length_check("known_login_devices", "token_hash", 64),)
+
+    token_hash: Mapped[str] = mapped_column(
+        String(), nullable=False, unique=True, index=True
+    )
+    # The account's security epoch at issue; a later one retires the mark.
+    mfa_epoch: Mapped[int] = mapped_column(
+        BigInteger, nullable=False, default=0, server_default="0"
+    )
+    failed_attempts: Mapped[int] = mapped_column(
+        BigInteger, nullable=False, default=0, server_default="0"
+    )
+    expires_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, index=True
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(UTC),
+        server_default=func.now(),
+        nullable=False,
+    )
+
+
 class MfaEmailDelivery(Base, UUID7PrimaryKeyMixin):
     """Encrypted, PII-free-at-rest envelope for transactional MFA email."""
 

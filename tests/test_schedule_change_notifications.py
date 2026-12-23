@@ -49,6 +49,9 @@ async def _notifications(db_session) -> list[models.Notification]:
 def test_significance_rules() -> None:
     group_id = uuid.uuid4()
     assert is_significant_change(_state(group_id), _state(group_id)) is False
+    # Linking the teacher's account alone is not a change a student sees.
+    linked = {**_state(group_id), "teacher_id": str(uuid.uuid4())}
+    assert is_significant_change(_state(group_id), linked) is False
     assert is_significant_change(_state(group_id), _state(group_id, room="202"))
     assert is_significant_change(_state(group_id), None) is True
     assert is_significant_change({}, None) is False

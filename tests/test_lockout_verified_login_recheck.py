@@ -18,6 +18,7 @@ from app.repositories.unit_of_work import uow_from_session
 from app.repositories.user_repository import UserRepository
 from app.services.auth import credential_validator, lockout
 from app.services.auth.credential_validator import CredentialValidator
+from app.services.auth.known_devices import DeviceClaim
 from app.services.auth.lockout import LockoutService
 from tests.helpers.synthetic_credentials import make_test_password
 
@@ -112,10 +113,10 @@ async def test_concurrent_failures_lock_out_a_verified_password(
         await asyncio.wait_for(failures_recorded.wait(), _GATE_TIMEOUT_SECONDS)
         return True
 
-    async def counting_register(self, attempt_email, user_id, client_ip):
+    async def counting_register(self, attempt_email, user_id, client_ip, device):
         nonlocal recorded
         try:
-            return await real_register(self, attempt_email, user_id, client_ip)
+            return await real_register(self, attempt_email, user_id, client_ip, device)
         finally:
             recorded += 1
             if recorded == 2:
@@ -169,7 +170,12 @@ async def test_verified_login_recheck_reuses_uniform_lockout_response() -> None:
     lockout_service.clear_failed_attempts = AsyncMock(return_value=4)
     lockout_service.get_lockout_message.return_value = ("locked", 30)
     lockout_service.format_duration.return_value = "30 seconds"
-    user = SimpleNamespace(id="user-id", hashed_password=make_test_password())
+    user = SimpleNamespace(
+        id="user-id",
+        hashed_password=make_test_password(),
+        tenant_id=None,
+        mfa_epoch=0,
+    )
     profiles = SimpleNamespace(get_auth_user_by_email=AsyncMock(return_value=user))
     audit = MagicMock()
     uow = MagicMock()
@@ -198,7 +204,9 @@ async def test_verified_login_recheck_reuses_uniform_lockout_response() -> None:
     assert rejected.value.headers == {"Retry-After": "30"}
     assert lockout_service.get_active_lockout.await_count == 2
     lockout_service.get_active_lockout.assert_awaited_with(
-        "user@example.test", "192.0.2.10"
+        "user@example.test",
+        "192.0.2.10",
+        DeviceClaim("", "user-id", None, 0),
     )
     lockout_service.clear_failed_attempts.assert_not_awaited()
     audit.log.assert_called_once()

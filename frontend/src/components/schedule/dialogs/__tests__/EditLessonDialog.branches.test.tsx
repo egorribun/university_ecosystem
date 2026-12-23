@@ -24,6 +24,25 @@ vi.mock("@/app/logger", () => ({ logError: vi.fn() }))
 vi.mock("framer-motion", async () =>
   (await import("@/tests/helpers/framerMotionMock")).framerMotionMock()
 )
+vi.mock("@/components/schedule/dialogs/TeacherAccountField", () => ({
+  TeacherAccountField: ({
+    value,
+    onChange,
+  }: {
+    value: string | null | undefined
+    onChange: (accountId: string | null, fullName?: string) => void
+  }) => (
+    <>
+      <output data-testid="teacher-account">{value ?? ""}</output>
+      <button type="button" onClick={() => onChange("t-1", "Ada Lovelace")}>
+        choose-account
+      </button>
+      <button type="button" onClick={() => onChange(null)}>
+        remove-account
+      </button>
+    </>
+  ),
+}))
 vi.mock("react-i18next", () => ({
   useTranslation: translationMocks.useTranslation,
 }))
@@ -36,6 +55,7 @@ import {
   createLessonTimeUpdater,
   createOptimisticLessonUpdater,
   createRollbackUpdater,
+  createTeacherAccountUpdater,
   EditLessonDialog,
   getLessonDatePart,
   getLessonTimeZoneSuffix,
@@ -311,6 +331,45 @@ describe("EditLessonDialog — branches", () => {
       room: null,
       lesson_type: "practice",
     })
+  })
+
+  it("changes the teacher's account only of a lesson that is being edited", () => {
+    expect(createTeacherAccountUpdater("t-1", "Ada Lovelace")(null)).toBeNull()
+    expect(createTeacherAccountUpdater(null)(SAMPLE)).toEqual({ ...SAMPLE, teacher_id: null })
+  })
+
+  it("sends the teacher's account only when it was changed", () => {
+    const linked = { ...RESPONSE_ROW, teacher_id: "t-1" }
+    expect(buildLessonUpdatePayload(linked, "lecture", linked)).toEqual(RESPONSE_ROW_UPDATE)
+    expect(buildLessonUpdatePayload(linked, "lecture", RESPONSE_ROW)).toEqual({
+      ...RESPONSE_ROW_UPDATE,
+      teacher_id: "t-1",
+    })
+    // Unlinking sends an explicit null.
+    expect(buildLessonUpdatePayload(RESPONSE_ROW, "lecture", linked)).toEqual({
+      ...RESPONSE_ROW_UPDATE,
+      teacher_id: null,
+    })
+  })
+
+  it("saves a chosen account with its name, and a removal as null", async () => {
+    const user = userEvent.setup()
+    renderDialog(makeBaseProps(), { ...RESPONSE_ROW, teacher_id: "t-0" })
+
+    await user.click(screen.getByText("choose-account"))
+    expect(screen.getByTestId("teacher-account")).toHaveTextContent("t-1")
+    expect(screen.getByLabelText("schedule:form.teacher")).toHaveValue("Ada Lovelace")
+    await user.click(screen.getByText("remove-account"))
+    expect(screen.getByLabelText("schedule:form.teacher")).toHaveValue("Ada Lovelace")
+    await user.click(screen.getByRole("button", { name: "common:buttons.save" }))
+
+    await waitFor(() =>
+      expect(apiMocks.patch).toHaveBeenCalledWith("/schedule/l2", {
+        ...RESPONSE_ROW_UPDATE,
+        teacher: "Ada Lovelace",
+        teacher_id: null,
+      })
+    )
   })
 
   it("never sends the row id, created_at or lesson_type_display of the selected lesson", async () => {

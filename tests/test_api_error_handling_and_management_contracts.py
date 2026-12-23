@@ -148,7 +148,7 @@ async def test_be_api_005_schedule_add_conflict_does_not_leak_raw_message(
     bus = SimpleNamespace(
         execute=AsyncMock(side_effect=BusinessRuleViolation("raw {unsafe} detail"))
     )
-    user = SimpleNamespace(id=uuid.uuid4(), role=UserRole.TEACHER)
+    user = SimpleNamespace(id=uuid.uuid4(), role=UserRole.TEACHER, tenant_id=None)
     with pytest.raises(HTTPException) as exc:
         await handler(
             data,

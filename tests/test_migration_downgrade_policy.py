@@ -442,8 +442,11 @@ def test_repository_migrations_have_a_valid_fail_closed_downgrade_plan() -> None
         "202612140001_add_chat_participants_joined_at.py",
         "202612220001_erase_spotify_integration_data.py",
         "202612220002_drop_spotify_integration.py",
+        "202612220003_add_known_login_devices.py",
+        "202612220004_add_schedule_teacher_account.py",
+        "202612220005_store_news_bodies_unescaped.py",
     ]
-    assert plan.head_revision == "202612220002"
+    assert plan.head_revision == "202612220005"
     assert plan.safe_target == "202611020000"
     assert plan.boundary_revision == "202611020000"
     assert plan.boundary_parent == "base"
@@ -607,7 +610,7 @@ def test_baseline_adr_matches_current_plan_without_rewriting_historical_scope() 
     assert "There is no upgrade path from a pre-squash database." in normalized
     assert "a downgrade to base is refused." in normalized
     assert plan.safe_target == plan.boundary_revision == "202611020000"
-    assert plan.head_revision == "202612220002"
+    assert plan.head_revision == "202612220005"
     assert plan.boundary_parent == "base"
     assert plan.boundary_reason == BASELINE_BOUNDARY_REASON
     assert (
@@ -695,8 +698,13 @@ def test_baseline_is_the_only_rollback_barrier_in_the_current_graph() -> None:
         "202612140001",
         "202612220001",
         "202612220002",
+        "202612220003",
+        "202612220004",
+        "202612220005",
     ]
-    baseline, successor, bounds, join_time, erase, head = metadata
+    baseline, successor, bounds, join_time, erase, drop, devices, teacher, head = (
+        metadata
+    )
     assert baseline.parents == ()
     assert baseline.irreversible_reason == BASELINE_BOUNDARY_REASON
     assert successor.parents == (baseline.revision,)
@@ -707,7 +715,10 @@ def test_baseline_is_the_only_rollback_barrier_in_the_current_graph() -> None:
     assert join_time.irreversible_reason is None
     assert erase.parents == (join_time.revision,)
     assert erase.irreversible_reason is None
-    assert head.parents == (erase.revision,)
+    assert drop.parents == (erase.revision,)
+    assert devices.parents == (drop.revision,)
+    assert teacher.parents == (devices.revision,)
+    assert head.parents == (teacher.revision,)
     assert head.irreversible_reason is None
     assert plan.head_revision == head.revision
     assert plan.safe_target == plan.boundary_revision == baseline.revision

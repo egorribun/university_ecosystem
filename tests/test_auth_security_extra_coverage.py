@@ -1,9 +1,13 @@
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import io
 import os
+import threading
+import uuid
 from collections.abc import Generator
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, PropertyMock, mock_open, patch
@@ -400,3 +404,223 @@ async def test_validate_password_hibp_real_flow_and_errors() -> None:
         pytest.raises(ValueError, match="unavailable"),
     ):
         await validate_password_hibp(candidate)
+
+
+@pytest.fixture(scope="module")
+def rsa_private_pem() -> str:
+    key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    return key.private_bytes(
+        encoding=serialization.Encoding.PEM,
+        format=serialization.PrivateFormat.PKCS8,
+        encryption_algorithm=serialization.NoEncryption(),
+    ).decode("utf-8")
+
+
+def _claims() -> dict[str, Any]:
+    now = datetime.now(UTC)
+    return {
+        "sub": "user-123",
+        "aud": settings.jwt_audience,
+        "iss": settings.jwt_issuer,
+        "iat": now,
+        "exp": now + timedelta(minutes=10),
+        "jti": "some-jti",
+    }
+
+
+_HS_KEY = "signing-key-for-claim-checks-32-chars"
+
+
+@pytest.fixture
+def hs_registry(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(settings, "algorithm", "HS256")
+    monkeypatch.setattr(settings, "jwt_signing_keys", [f"hskey:{_HS_KEY}"])
+
+
+@pytest.mark.parametrize("claim", ["exp", "iat", "sub", "jti", "aud", "iss"])
+def test_a_signed_token_without_a_required_claim_is_refused(
+    hs_registry: None, claim: str
+) -> None:
+    claims = _claims()
+    headers = {"kid": "hskey"}
+    assert decode_token(jwt.encode(claims, _HS_KEY, headers=headers)) is not None
+
+    del claims[claim]
+
+    assert decode_token(jwt.encode(claims, _HS_KEY, headers=headers)) is None
+
+
+@pytest.mark.parametrize(
+    ("headers", "fields"),
+    [
+        (None, {"reason": "missing kid header"}),
+        ({"kid": "retired"}, {"reason": "unknown kid", "kid": "retired"}),
+    ],
+    ids=["no-kid", "unknown-kid"],
+)
+def test_a_token_rejected_for_its_key_id_is_logged(
+    hs_registry: None,
+    monkeypatch: pytest.MonkeyPatch,
+    headers: dict[str, str] | None,
+    fields: dict[str, str],
+) -> None:
+    log = MagicMock()
+    monkeypatch.setattr(sec, "_logger", log)
+
+    assert decode_token(jwt.encode(_claims(), _HS_KEY, headers=headers)) is None
+
+    log.warning.assert_called_once_with("JWT rejected", **fields)
+
+
+def test_an_unusable_private_key_refuses_the_token_and_is_logged(
+    monkeypatch: pytest.MonkeyPatch, rsa_private_pem: str
+) -> None:
+    broken = rsa_private_pem[:120]  # the PEM header with a truncated body
+    monkeypatch.setattr(settings, "algorithm", "RS256")
+    monkeypatch.setattr(settings, "jwt_signing_keys", [f"rskey:{broken}"])
+    log = MagicMock()
+    monkeypatch.setattr(sec, "_logger", log)
+    token = jwt.encode(_claims(), _HS_KEY, headers={"kid": "rskey"})
+
+    assert decode_token(token) is None
+
+    log.error.assert_called_once()
+    message, error = log.error.call_args.args
+    assert message == (
+        "Failed to extract public key from PEM for RS256 verification: %s"
+    )
+    assert isinstance(error, ValueError)
+
+
+def test_a_key_derived_at_startup_is_not_derived_again_to_verify(
+    monkeypatch: pytest.MonkeyPatch, rsa_private_pem: str
+) -> None:
+    monkeypatch.setattr(settings, "algorithm", "RS256")
+    monkeypatch.setattr(settings, "jwt_signing_keys", [f"rskey:{rsa_private_pem}"])
+    token = jwt.encode(
+        _claims(), rsa_private_pem, algorithm="RS256", headers={"kid": "rskey"}
+    )
+    monkeypatch.setattr(sec, "_public_key_cache", {})
+    _get_cached_public_key_pem("rskey", settings.jwt_signing_key_registry["rskey"])
+    monkeypatch.setattr(
+        sec.serialization,
+        "load_pem_private_key",
+        MagicMock(side_effect=AssertionError("derived again")),
+    )
+
+    decoded = decode_token(token)
+
+    assert decoded is not None
+    assert decoded["sub"] == "user-123"
+
+
+def test_the_public_key_cache_holds_at_most_32_keys_dropping_the_oldest(
+    monkeypatch: pytest.MonkeyPatch, rsa_private_pem: str
+) -> None:
+    monkeypatch.setattr(sec, "_public_key_cache", {f"k{i}": "pem" for i in range(32)})
+
+    _get_cached_public_key_pem("new-kid", rsa_private_pem)
+
+    assert len(sec._public_key_cache) == 32
+    assert "k0" not in sec._public_key_cache
+    assert "k1" in sec._public_key_cache
+
+
+class _UnreadableHashHasher:
+    def verify(self, hashed_password: str, password: str) -> bool:
+        raise RuntimeError("corrupt parameters")
+
+
+@pytest.mark.parametrize(
+    ("check", "refusal", "logged"),
+    [
+        (
+            verify_password_sync,
+            False,
+            "argon2 verify raised unexpected error for $argon2id$ hash — "
+            "returning False (no bcrypt fallback): %s",
+        ),
+        (
+            verify_and_update_password_sync,
+            (False, None),
+            "argon2 verify-and-update failed closed: %s",
+        ),
+    ],
+    ids=["verify", "verify-and-update"],
+)
+def test_an_unreadable_argon2_hash_is_refused_and_logged_by_error_type(
+    monkeypatch: pytest.MonkeyPatch,
+    check: Any,
+    refusal: object,
+    logged: str,
+) -> None:
+    log = MagicMock()
+    monkeypatch.setattr(sec, "_logger", log)
+    monkeypatch.setattr(sec, "argon2_hasher", _UnreadableHashHasher())
+
+    assert check("secret", "$argon2id$corrupt") == refusal
+
+    log.warning.assert_called_once_with(logged, "RuntimeError")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "operation",
+    [
+        lambda: sec.verify_password("secret", "$argon2id$stored"),
+        lambda: sec.verify_and_update_password("secret", "$argon2id$stored"),
+        lambda: sec.get_password_hash("secret", validate_policy=False),
+    ],
+    ids=["verify", "verify-and-update", "hash"],
+)
+async def test_password_work_runs_on_the_dedicated_auth_threads(
+    monkeypatch: pytest.MonkeyPatch, operation: Any
+) -> None:
+    threads: list[str] = []
+
+    class Hasher:
+        def verify(self, hashed_password: str, password: str) -> bool:
+            threads.append(threading.current_thread().name)
+            return True
+
+        def check_needs_rehash(self, hashed_password: str) -> bool:
+            return False
+
+        def hash(self, password: str) -> str:
+            threads.append(threading.current_thread().name)
+            return "$argon2id$new"
+
+    monkeypatch.setattr(sec, "argon2_hasher", Hasher())
+    with ThreadPoolExecutor(max_workers=1, thread_name_prefix="auth-probe") as pool:
+        monkeypatch.setattr(sec, "_auth_executor", pool)
+        await operation()
+
+    assert threads == ["auth-probe_0"]
+
+
+def test_bare_tokens_get_their_own_unique_identifier() -> None:
+    first, second = (
+        jwt.decode(sec._mint_pure_jwt("user-123"), options={"verify_signature": False})
+        for _ in range(2)
+    )
+
+    assert first["jti"] != second["jti"]
+    assert str(uuid.UUID(first["jti"])) == first["jti"]
+
+
+@pytest.mark.parametrize(
+    "primitive", ["_get_argon2_semaphore", "_get_hibp_client_lock"]
+)
+def test_auth_primitives_are_not_shared_between_event_loops(primitive: str) -> None:
+    async def read() -> tuple[object, object]:
+        return getattr(sec, primitive)(), getattr(sec, primitive)()
+
+    loops = [asyncio.new_event_loop(), asyncio.new_event_loop()]
+    try:
+        first, second = [loop.run_until_complete(read()) for loop in loops]
+    finally:
+        for loop in loops:
+            loop.close()
+
+    assert first[0] is first[1]
+    assert first[0] is not second[0]

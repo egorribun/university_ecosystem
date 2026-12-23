@@ -12,6 +12,7 @@ export const SCHEDULE_UPDATE_FIELDS = Object.freeze([
   "group_id",
   "subject",
   "teacher",
+  "teacher_id",
   "room",
   "weekday",
   "start_time",

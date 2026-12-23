@@ -73,7 +73,7 @@ async def test_revoke_with_tombstone_uses_atomic_lua_path() -> None:
 
 @pytest.mark.asyncio
 async def test_revoke_with_tombstone_requires_a_security_client() -> None:
-    with pytest.raises(RuntimeError, match="revocation Redis client is unavailable"):
+    with pytest.raises(RuntimeError, match=r"^revocation Redis client is unavailable$"):
         await revoke_with_tombstone(
             None,
             session_key="session:missing-client",
@@ -140,10 +140,13 @@ async def test_revoke_with_tombstone_fallback_covers_missing_or_unbounded_key(
 
 
 @pytest.mark.asyncio
-async def test_revoke_with_tombstone_fallback_preserves_positive_redis_ttl() -> None:
+@pytest.mark.parametrize("remaining", [1, 47])
+async def test_revoke_with_tombstone_fallback_preserves_positive_redis_ttl(
+    remaining,
+) -> None:
     client = AsyncMock()
     client.eval.side_effect = ResponseError("EVAL unavailable")
-    client.ttl.return_value = 47
+    client.ttl.return_value = remaining
 
     ttl = await revoke_with_tombstone(
         client,
@@ -152,8 +155,8 @@ async def test_revoke_with_tombstone_fallback_preserves_positive_redis_ttl() -> 
         expires_at=None,
     )
 
-    assert ttl == 47
-    client.set.assert_awaited_once_with("revoked:jti:jti-3", "1", ex=47)
+    assert ttl == remaining
+    client.set.assert_awaited_once_with("revoked:jti:jti-3", "1", ex=remaining)
     client.delete.assert_awaited_once_with("session:jti-3")
 
 
