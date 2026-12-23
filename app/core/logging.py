@@ -663,14 +663,16 @@ class _ServerLogFormatting(logging.Filter):
 
     The formatter is set as each record arrives, so it also covers handlers that
     the server installs after :func:`configure_logging`. A filter of a logger
-    stays when ``dictConfig`` replaces its handlers.
+    stays when ``dictConfig`` replaces its handlers. The root logger's handlers
+    are left alone: they serve every logger, and :func:`configure_logging` has
+    already formatted them.
     """
 
     formatter: logging.Formatter
 
     def filter(self, record: logging.LogRecord) -> bool:
         logger: logging.Logger | None = logging.getLogger(record.name)
-        while logger is not None:
+        while logger is not None and logger.parent is not None:
             for handler in logger.handlers:
                 if isinstance(handler, logging.StreamHandler):
                     handler.setFormatter(self.formatter)

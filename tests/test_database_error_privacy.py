@@ -306,6 +306,21 @@ def test_server_loggers_write_each_line_once_and_redacted(
     assert privacy.hide_database_values_in_event in global_event_processors
 
 
+def test_server_record_leaves_other_root_handlers_as_they_are(
+    server_logging: io.StringIO,
+) -> None:
+    app_logging.configure_logging()
+    written = io.StringIO()
+    other = logging.StreamHandler(written)
+    other.setFormatter(logging.Formatter("own format: %(message)s"))
+    logging.getLogger().addHandler(other)
+
+    logging.getLogger("uvicorn.error").warning("stopping")
+
+    assert written.getvalue() == "own format: stopping\n"
+    assert json.loads(server_logging.getvalue())["message"] == "stopping"
+
+
 def test_in_memory_event_queue_stores_the_description() -> None:
     queue = EventDeadLetterQueue()
     event = SimpleNamespace(event_type="user.created")
