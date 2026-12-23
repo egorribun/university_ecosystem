@@ -30,7 +30,6 @@ from app.auth.mfa.email_otp import (
     _parse_challenge_id,
 )
 from app.core.config import settings
-from app.core.localization import DEFAULT_LOCALE
 from app.core.logging import get_logger
 from app.core.ratelimit import (
     RateLimitExceeded,
@@ -127,7 +126,7 @@ async def _enforce_totp_attempt_budget(
             raise_http_error(
                 status.HTTP_429_TOO_MANY_REQUESTS,
                 "errors.rate_limit.generic",
-                locale or DEFAULT_LOCALE,
+                locale or "en",
                 headers={"Retry-After": str(retry_after)},
             )
 
@@ -156,7 +155,7 @@ async def _enforce_challenge_rate_limit(
         raise_http_error(
             status.HTTP_429_TOO_MANY_REQUESTS,
             "errors.rate_limit.generic",
-            locale or DEFAULT_LOCALE,
+            locale or "en",
             headers={"Retry-After": str(retry_after)},
         )
 
@@ -222,7 +221,7 @@ def validate_challenge_binding(
     client_fingerprint: str | None,
     login_session_identifier: str | None,
     active_session_identifier: str | None,
-    locale: str = DEFAULT_LOCALE,
+    locale: str = "en",
 ) -> None:
     expected_session_identifier = (
         active_session_identifier
@@ -268,7 +267,7 @@ async def _lock_challenge(
     raise_http_error(
         status_code,
         "errors.auth.mfa_challenge_locked",
-        locale or DEFAULT_LOCALE,
+        locale or "en",
     )
 
 
@@ -362,7 +361,7 @@ async def _register_failed_attempt(
         raise_http_error(
             status_code,
             "errors.auth.mfa_challenge_locked",
-            locale or DEFAULT_LOCALE,
+            locale or "en",
         )
 
 
@@ -470,7 +469,7 @@ async def get_challenge(
     user_id: UUID | None = None,
     session_id: UUID | None = None,
     consume: bool = False,
-    locale: str = DEFAULT_LOCALE,
+    locale: str = "en",
     for_update: bool = False,  # Only acquire row lock when actually needed
 ) -> MfaChallenge:
     # Apply with_for_update only when consume=True (or explicitly
@@ -564,7 +563,7 @@ async def consume_challenge(
     client_fingerprint: str | None = None,
     login_session_identifier: str | None = None,
     active_session_identifier: str | None = None,
-    locale: str = DEFAULT_LOCALE,
+    locale: str = "en",
 ) -> tuple[MfaChallenge, ActiveSession | None]:
     from app.auth.mfa.recovery import (
         verify_recovery_code,  # avoid circular at module level

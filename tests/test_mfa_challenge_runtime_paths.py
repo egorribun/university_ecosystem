@@ -58,7 +58,7 @@ from app.auth.mfa.challenge import (
     validate_challenge_binding,
 )
 from app.core.ratelimit import RateLimitExceeded, RateLimitInfo
-from app.models import ActiveSession, MfaChallenge
+from app.models import ActiveSession, MfaChallenge, User
 from app.models.auth import ChallengeState, MfaTotpEnrollment
 
 
@@ -1143,3 +1143,132 @@ async def test_purge_without_a_grace_period_uses_the_given_instant(
 
     remaining = await db_session.scalars(select(MfaChallenge.id))
     assert remaining.all() == [live.id]
+
+
+@pytest.mark.parametrize(
+    ("locale", "detail"), [(None, _INVALID_EN), ("ru", _INVALID_RU)]
+)
+@pytest.mark.parametrize("fault", ["malformed", "forged", "expired", "consumed"])
+async def test_get_challenge_rejects_an_unusable_token_in_the_request_locale(
+    db_session, user_factory, fault: str, locale: str | None, detail: str
+) -> None:
+    user = await user_factory()
+    issued = await _issue(db_session, user)
+    token = issued.challenge_token
+    if fault == "malformed":
+        token = "not-a-challenge"
+    elif fault == "forged":
+        token = token[:-1] + ("A" if token[-1] != "A" else "B")
+    elif fault == "expired":
+        issued.challenge.expires_at = datetime.now(UTC) - timedelta(seconds=1)
+    else:
+        issued.challenge.consumed_at = datetime.now(UTC)
+
+    with pytest.raises(HTTPException) as exc_info:
+        await get_challenge(
+            db_session,
+            token=token,
+            challenge_type=CHALLENGE_TYPE_TOTP_AUTH,
+            **({} if locale is None else {"locale": locale}),
+        )
+
+    _assert_http(exc_info, 400, detail)
+
+
+@pytest.mark.parametrize(("locale", "detail"), [(None, _LOCKED_EN), ("ru", _LOCKED_RU)])
+async def test_get_challenge_reports_a_locked_challenge_in_the_request_locale(
+    db_session, user_factory, locale: str | None, detail: str
+) -> None:
+    user = await user_factory()
+    issued = await _issue(db_session, user)
+    issued.challenge.locked_at = datetime.now(UTC)
+
+    with pytest.raises(HTTPException) as exc_info:
+        await get_challenge(
+            db_session,
+            token=issued.challenge_token,
+            challenge_type=CHALLENGE_TYPE_TOTP_AUTH,
+            **({} if locale is None else {"locale": locale}),
+        )
+
+    _assert_http(exc_info, 429, detail)
+
+
+@pytest.mark.parametrize("narrowing", ["user_id", "session_id"])
+async def test_consume_refuses_a_challenge_of_another_account_or_session(
+    db_session, user_factory, narrowing: str
+) -> None:
+    user = await user_factory()
+    issued = await _issue(db_session, user)
+
+    with pytest.raises(HTTPException) as exc_info:
+        await _consume(db_session, issued, **{narrowing: uuid.uuid4()})
+
+    _assert_http(exc_info, 400, _INVALID_EN)
+    await db_session.refresh(issued.challenge)
+    assert issued.challenge.state == ChallengeState.PENDING
+
+
+@pytest.mark.parametrize("narrowing", ["user_id", "session_id"])
+async def test_consume_hides_the_lock_from_another_account_or_session(
+    db_session, user_factory, narrowing: str
+) -> None:
+    user = await user_factory()
+    issued = await _issue(db_session, user)
+    issued.challenge.locked_at = datetime.now(UTC)
+
+    with pytest.raises(HTTPException) as exc_info:
+        await _consume(db_session, issued, **{narrowing: uuid.uuid4()})
+
+    _assert_http(exc_info, 400, _INVALID_EN)
+
+
+async def test_consume_rejects_an_expired_challenge_in_the_request_locale(
+    db_session, user_factory
+) -> None:
+    user = await user_factory()
+    issued = await _issue(db_session, user)
+    issued.challenge.expires_at = datetime.now(UTC) - timedelta(seconds=1)
+
+    with pytest.raises(HTTPException) as exc_info:
+        await _consume(db_session, issued, locale="ru")
+
+    _assert_http(exc_info, 400, _INVALID_RU)
+
+
+@pytest.mark.parametrize(
+    ("fault", "detail"),
+    [
+        ("fingerprint", _INVALID_RU),
+        ("stale_epoch", _INVALID_RU),
+        ("unsupported_method", _INVALID_RU),
+        ("no_enrollment", "Настройка многофакторной аутентификации не найдена"),
+        ("account_gone", _INVALID_RU),
+    ],
+)
+async def test_consume_refusals_use_the_request_locale(
+    db_session, user_factory, monkeypatch: pytest.MonkeyPatch, fault: str, detail: str
+) -> None:
+    user = await user_factory()
+    issued = await _issue(db_session, user)
+    overrides: dict[str, Any] = {"locale": "ru", "provided_code": "000000"}
+    if fault == "fingerprint":
+        overrides["client_fingerprint"] = "b" * 64
+    elif fault == "stale_epoch":
+        issued.challenge.payload = {"mfa_epoch": "not-a-number"}
+    elif fault == "unsupported_method":
+        overrides["provided_method"] = "email_otp"
+    elif fault == "account_gone":
+        execute = db_session.execute
+
+        async def account_deleted_before_the_lock(statement, *args, **kwargs):
+            if statement.column_descriptions[0]["entity"] is User:
+                statement = statement.where(User.id.is_(None))
+            return await execute(statement, *args, **kwargs)
+
+        monkeypatch.setattr(db_session, "execute", account_deleted_before_the_lock)
+
+    with pytest.raises(HTTPException) as exc_info:
+        await _consume(db_session, issued, **overrides)
+
+    _assert_http(exc_info, 400, detail)
