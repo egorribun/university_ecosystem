@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import hmac
 import time
 from collections.abc import MutableMapping
@@ -34,7 +35,7 @@ from app.auth.mfa.lifecycle import (
     collect_mfa_session_revocations,
 )
 from app.core.config import settings
-from app.core.localization import DEFAULT_LOCALE
+from app.core.localization import normalize_locale
 from app.core.logging import get_logger
 from app.models import (
     ActiveSession,
@@ -158,7 +159,7 @@ async def start_totp_enrollment(
     user: User,
     label: str | None = None,
     reuse_existing: bool = False,
-    locale: str = DEFAULT_LOCALE,
+    locale: str = "en",
 ) -> tuple[MfaTotpEnrollment, str, str]:
     # P1-W5-06: Lock the User row to serialize all enrollment operations for this
     # user. SELECT FOR UPDATE on pending enrollments doesn't help when no pending
@@ -194,8 +195,8 @@ async def start_totp_enrollment(
         .where(MfaTotpEnrollment.revoked_at.is_(None))
         .where(MfaTotpEnrollment.confirmed_at.is_not(None))
     )
-    active_count = await db.scalar(count_stmt)
-    if active_count and active_count >= _MAX_ACTIVE_TOTP_ENROLLMENTS:
+    active_count = await db.scalar(count_stmt) or 0
+    if active_count >= _MAX_ACTIVE_TOTP_ENROLLMENTS:
         raise_http_error(
             status.HTTP_400_BAD_REQUEST,
             "errors.mfa.totp_limit_reached",
@@ -207,7 +208,6 @@ async def start_totp_enrollment(
         user_id=user.id,
         secret=secret,
         label=label or user.email,
-        is_active=False,
     )
     db.add(enrollment)
     await db.flush()
@@ -221,7 +221,7 @@ async def complete_totp_enrollment(
     *,
     enrollment: MfaTotpEnrollment,
     code: str,
-    locale: str = DEFAULT_LOCALE,
+    locale: str = "en",
 ) -> MfaTotpEnrollment:
     with _tracer.start_as_current_span("mfa.totp.enroll.complete") as span:
         span.set_attribute("mfa.method", "totp")
@@ -229,7 +229,7 @@ async def complete_totp_enrollment(
             await db.execute(
                 select(User)
                 .where(User.id == enrollment.user_id)
-                .with_for_update(nowait=False)
+                .with_for_update()
                 .execution_options(populate_existing=True)
             )
         ).scalar_one()
@@ -238,21 +238,19 @@ async def complete_totp_enrollment(
                 await db.execute(
                     select(MfaTotpEnrollment)
                     .where(MfaTotpEnrollment.id == enrollment.id)
-                    .with_for_update(nowait=False)
+                    .with_for_update()
                     .execution_options(populate_existing=True)
                 )
             )
             .scalars()
             .first()
         )
-        if locked_enrollment is None:
-            raise_validation_error("errors.mfa.no_enrollment", locale)
-        if locked_enrollment.revoked_at is not None:
-            # Confirmation may only complete an enrollment that is still valid;
-            # never clear a durable revocation and reactivate its old secret.
+        # Confirmation may only complete an enrollment that is still valid;
+        # never clear a durable revocation and reactivate its old secret.
+        if locked_enrollment is None or locked_enrollment.revoked_at is not None:
             raise_validation_error("errors.mfa.no_enrollment", locale)
 
-        if getattr(locked_enrollment, "secret", None) is None:
+        if not locked_enrollment.secret:
             logger.warning(
                 "Cannot complete TOTP enrollment: decryption failed",
                 extra={
@@ -285,7 +283,7 @@ async def complete_totp_enrollment(
             .where(MfaTotpEnrollment.revoked_at.is_(None))
             .where(MfaTotpEnrollment.confirmed_at.is_not(None))
         )
-        if active_count and active_count >= _MAX_ACTIVE_TOTP_ENROLLMENTS:
+        if (active_count or 0) >= _MAX_ACTIVE_TOTP_ENROLLMENTS:
             raise_http_error(
                 status.HTTP_400_BAD_REQUEST,
                 "errors.mfa.totp_limit_reached",
@@ -312,9 +310,7 @@ async def disable_totp(
     enrollment_id: UUID | None = None,
 ) -> tuple[int, list[MfaSessionRevocation]]:
     locked_user = (
-        await db.execute(
-            select(User).where(User.id == user.id).with_for_update(nowait=False)
-        )
+        await db.execute(select(User).where(User.id == user.id).with_for_update())
     ).scalar_one()
     stmt = select(MfaTotpEnrollment).where(MfaTotpEnrollment.user_id == user.id)
     if enrollment_id is not None:
@@ -392,7 +388,7 @@ async def verify_totp_for_user(
         span.set_attribute("mfa.method", "totp")
         # No error handler here: the span context itself records a raised error
         # and marks the span failed.
-        locale = locale or DEFAULT_LOCALE
+        locale = normalize_locale(locale)
         # Serialize every MFA state transition for one account before
         # touching enrollment or challenge rows.  This preserves the
         # repository-wide User -> enrollment/challenge lock order.
@@ -482,7 +478,7 @@ async def verify_totp_for_user(
         # which enrollment position held a valid code.
         match: tuple[MfaTotpEnrollment, int] | None = None
         for enrollment in enrollments:
-            if getattr(enrollment, "secret", None) is None:
+            if not enrollment.secret:
                 logger.warning(
                     "Skipping TOTP enrollment: decryption failed",
                     extra={
@@ -499,12 +495,12 @@ async def verify_totp_for_user(
         if match is not None:
             matched_enrollment, matched_timecode = match
             code_hash = hmac.new(
-                settings.secret_key.encode("utf-8"),
+                settings.secret_key.encode(),
                 (
                     f"mfa-totp-replay-v1\x1f{user.id}\x1f"
                     f"{matched_enrollment.id}\x1f{code}"
                 ).encode(),
-                "sha256",
+                hashlib.sha256,
             ).hexdigest()
             # One conditional UPDATE is the replay decision.  It remains
             # correct even when an ORM identity-map object was loaded before

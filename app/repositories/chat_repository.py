@@ -5,7 +5,7 @@ import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from typing import Any, cast
+from typing import Any
 
 from opentelemetry import trace
 from sqlalchemy import (
@@ -1319,14 +1319,14 @@ class ChatRepository(BaseRepository[Chat, ChatDTO, dict[str, Any], dict[str, Any
         stmt = (
             select(User)
             .join(MessageReaction)
-            .join(Message, Message.id == MessageReaction.message_id)
+            .join(Message)
             .where(
                 and_(
                     Message.id == message_id,
                     MessageReaction.emoji == emoji,
                 )
             )
-            .options(selectinload(cast(Any, User.profile)))
+            .options(selectinload(User.profile))
             .order_by(MessageReaction.created_at.asc())
         )
         result = await self.db.execute(stmt)
