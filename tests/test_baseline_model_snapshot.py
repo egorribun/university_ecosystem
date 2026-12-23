@@ -40,6 +40,9 @@ def baseline_repository(tmp_path: Path) -> Path:
     models.mkdir(parents=True)
     (models / "first.py").write_text("baseline first\n", encoding="utf-8")
     (models / "second.py").write_text("baseline second\n", encoding="utf-8")
+    types = root / "app" / "core" / "db" / "encryption.py"
+    types.parent.mkdir(parents=True)
+    types.write_text("baseline types\n", encoding="utf-8")
     _git(root, "add", "alembic", "app")
     _git(root, "commit", "-qm", "baseline")
 
@@ -47,6 +50,7 @@ def baseline_repository(tmp_path: Path) -> Path:
     (models / "first.py").write_text("current first\n", encoding="utf-8")
     (models / "second.py").write_text("current second\n", encoding="utf-8")
     (models / "current_only.py").write_text("new model\n", encoding="utf-8")
+    types.write_text("current types\n", encoding="utf-8")
     _git(root, "add", "alembic", "app")
     _git(root, "commit", "-qm", "successor")
     return root
@@ -65,6 +69,10 @@ def test_baseline_snapshot_uses_one_historical_model_tree(
         encoding="utf-8"
     ) == "baseline second\n"
     assert not (target / "app/models/current_only.py").exists()
+    # The reviewed models import column types that today's module may have dropped.
+    assert (target / "app/core/db/encryption.py").read_text(
+        encoding="utf-8"
+    ) == "baseline types\n"
     assert sorted(path.name for path in (target / "alembic/versions").glob("*.py")) == [
         proof.BASELINE_FILE
     ]

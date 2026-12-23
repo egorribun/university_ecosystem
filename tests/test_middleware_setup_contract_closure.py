@@ -252,6 +252,7 @@ def test_configure_middleware_orchestrates_optional_layers_and_size_guard():
         call(setup.TrustedHostMiddleware, allowed_hosts=["example.test"]),
         call(ResponseHardeningMiddleware),
         call(SecurityHeadersMiddleware, settings=settings),
+        call(setup.SearchTextPrivacyMiddleware),
         call(RequestIDMiddleware),
         call(setup.ProxyHeadersMiddleware, trusted_hosts=["10.0.0.0/8"]),
     ]
@@ -285,6 +286,7 @@ def test_configure_middleware_skips_optional_layers_when_disabled_or_empty():
         ContentSizeLimitMiddleware,
         ResponseHardeningMiddleware,
         SecurityHeadersMiddleware,
+        setup.SearchTextPrivacyMiddleware,
         RequestIDMiddleware,
     ]
 

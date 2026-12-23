@@ -428,6 +428,9 @@ func assertNotContains(t *testing.T, value string, needles ...string) {
 
 func TestSearchTextParametersCannotBeChangedByACaller(t *testing.T) {
 	names := SearchTextParameters()
+	if len(names) == 0 {
+		t.Fatal("SearchTextParameters() names no parameter")
+	}
 	names[0] = "changed"
 	if got := SearchTextParameters(); !slices.Equal(got, []string{"q", "search", "query", "full_name", "location", "loc"}) {
 		t.Errorf("SearchTextParameters() = %v", got)

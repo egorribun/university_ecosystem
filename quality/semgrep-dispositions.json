@@ -322,7 +322,7 @@
         },
         {
           "path": "tests/test_logging_pii_redaction_contract.py",
-          "sha256": "e2642a1cec692d0be071f285e440760978a1db8e96f83581ed5d10765274ad9f"
+          "sha256": "5b1d6010eb48f3d85bdad90d609a28b128e54dba6157328a188532941785cfd2"
         },
         {
           "path": "tests/test_otel_logging_bridge.py",

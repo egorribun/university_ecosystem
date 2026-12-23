@@ -28,13 +28,20 @@ def test_revision_follows_the_join_time_revision() -> None:
     assert not hasattr(migration, "downgrade_policy")
 
 
-def test_upgrade_only_deletes_the_rows() -> None:
+def test_upgrade_deletes_the_rows_and_records_it_on_the_table() -> None:
     assert _statements(_migration().upgrade) == [
         "SET LOCAL lock_timeout = '10s'",
         "SET LOCAL statement_timeout = '60s'",
         "DELETE FROM public.spotify_integrations",
+        "COMMENT ON TABLE public.spotify_integrations IS "
+        "'The data of the removed Spotify integration was erased; "
+        "a later revision drops this table.'",
     ]
 
 
-def test_downgrade_changes_nothing() -> None:
-    assert _statements(_migration().downgrade) == []
+def test_downgrade_only_removes_the_table_comment() -> None:
+    assert _statements(_migration().downgrade) == [
+        "SET LOCAL lock_timeout = '10s'",
+        "SET LOCAL statement_timeout = '60s'",
+        "COMMENT ON TABLE public.spotify_integrations IS NULL",
+    ]

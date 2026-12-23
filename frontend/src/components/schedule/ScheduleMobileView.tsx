@@ -90,7 +90,9 @@ export function ScheduleMobileView({
       weekdayBackend.map((_, index) => index).filter((index) => !hiddenWeekdays.includes(index)),
     [weekdayBackend, hiddenWeekdays]
   )
-  const [selectedDayIdx, setActiveDayIdx] = useState(() => (hasToday ? todayIdx : 0))
+  const [selectedDayIdx, setActiveDayIdx] = useState(() =>
+    hasToday && todayIdx >= 0 ? todayIdx : 0
+  )
   const activeDayIdx = visibleDayIndices.includes(selectedDayIdx)
     ? selectedDayIdx
     : (visibleDayIndices[0] ?? -1)
