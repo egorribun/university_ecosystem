@@ -269,3 +269,50 @@ async def test_upload_avatar_preserves_committed_file_when_uow_exit_fails():
     uow.rollback.assert_not_awaited()
     update.assert_called_once_with(user, {"avatar_url": "new-avatar"})
     delete.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_old_avatar_is_kept_when_its_references_cannot_be_checked(
+    tmp_path, monkeypatch
+):
+    owner_id = uuid4()
+    relative_path = f"avatars/user_{owner_id}_avatar_{'a' * 32}.png"
+    asset_path = tmp_path / relative_path
+    asset_path.parent.mkdir(parents=True)
+    asset_path.write_bytes(b"profile media")
+    backend = StaticFSStorage(tmp_path, base_url="/static")
+    monkeypatch.setattr(file_utils, "_get_storage_backend", lambda: backend)
+    user = SimpleNamespace(
+        id=owner_id, profile=SimpleNamespace(avatar_url=f"/static/{relative_path}")
+    )
+    uow = _uow(user)
+    uow.users.db.execute.side_effect = RuntimeError("database unavailable")
+
+    with patch("app.services.user.media_service.update_user_attributes"):
+        result = await UserMediaService(uow).delete_avatar(user.id)
+
+    assert result.id == owner_id
+    assert asset_path.exists()
+
+
+@pytest.mark.asyncio
+async def test_anonymization_removes_both_profile_files(tmp_path, monkeypatch):
+    owner_id = uuid4()
+    paths = {
+        kind: tmp_path / f"{kind}s" / f"user_{owner_id}_{kind}_{'a' * 32}.png"
+        for kind in ("avatar", "cover")
+    }
+    for path in paths.values():
+        path.parent.mkdir(parents=True)
+        path.write_bytes(b"profile media")
+    backend = StaticFSStorage(tmp_path, base_url="/static")
+    monkeypatch.setattr(file_utils, "_get_storage_backend", lambda: backend)
+
+    await UserMediaService(_uow(None)).cleanup_anonymized_profile_media(
+        owner_id,
+        avatar_url=f"/static/avatars/{paths['avatar'].name}",
+        cover_url=f"/static/covers/{paths['cover'].name}",
+    )
+
+    assert not paths["avatar"].exists()
+    assert not paths["cover"].exists()

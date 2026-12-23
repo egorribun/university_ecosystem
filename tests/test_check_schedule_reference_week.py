@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import datetime as dt
 import uuid
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
@@ -14,6 +15,8 @@ from sqlalchemy import select
 from app.auth.security import get_password_hash
 from app.core.config import settings
 from app.models import Group, Notification, Schedule
+from app.services.notifications import delivery as notification_delivery
+from app.services.notifications import schedule_reminders
 from app.services.notifications.schedule_reminders import (
     schedule_occurrences_in_window,
     schedule_window_weekdays,
@@ -79,7 +82,7 @@ def test_occurrences_match_the_wall_time_in_the_campus_zone_and_sort() -> None:
 
 @pytest.mark.parametrize(
     ("parity", "matches"),
-    [("even", True), ("odd", False), ("both", True), (None, True)],
+    [("even", True), ("odd", False), ("both", True), (None, True), ("  ", True)],
 )
 def test_parity_is_checked_against_the_iso_week(
     parity: str | None, matches: bool
@@ -155,3 +158,94 @@ async def test_route_reminds_only_for_lessons_inside_the_window(
         .all()
     )
     assert bool(stored) is expected
+
+
+def test_numbered_weekday_matches_up_to_the_last_instant_of_the_window() -> None:
+    lesson = _lesson("0", 9, 40)
+
+    found = schedule_occurrences_in_window(
+        [lesson],
+        now_utc=MONDAY_0920,
+        window_end_utc=MONDAY_0920 + timedelta(minutes=20),
+        campus_timezone=MOSCOW,
+    )
+
+    assert [(item, start) for item, start in found] == [
+        (lesson, datetime(2030, 1, 7, 9, 40, tzinfo=MOSCOW))
+    ]
+
+
+def _freeze_reminder_clock(monkeypatch: pytest.MonkeyPatch, instant: datetime) -> None:
+    class _Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return instant.astimezone(tz) if tz else instant.replace(tzinfo=None)
+
+    clock = SimpleNamespace(**vars(dt))
+    clock.datetime = _Clock
+    monkeypatch.setattr(schedule_reminders, "dt", clock)
+    monkeypatch.setattr(notification_delivery, "dt", clock)
+    monkeypatch.setattr(notification_delivery, "_is_push_configured", lambda: False)
+    monkeypatch.setattr(settings, "campus_timezone", "UTC")
+
+
+async def _monday_lesson(db_session, user_factory, minute: int, second: int = 0):
+    group = Group(name=f"Reminder group {minute}")
+    db_session.add(group)
+    await db_session.flush()
+    user = await user_factory(is_active=True, group_id=group.id)
+    lesson = Schedule(
+        group_id=group.id,
+        subject="Algebra",
+        weekday="monday",
+        parity="both",
+        start_time=datetime(1970, 1, 5, 10, minute, second, tzinfo=UTC),
+        end_time=datetime(1970, 1, 5, 11, 30, tzinfo=UTC),
+    )
+    db_session.add(lesson)
+    await db_session.commit()
+    return user, lesson
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("minute", "expected"), [(5, 1), (6, 0)])
+async def test_default_reminder_window_is_six_minutes(
+    db_session, user_factory, monkeypatch, minute: int, expected: int
+) -> None:
+    _freeze_reminder_clock(monkeypatch, datetime(2026, 1, 5, 10, tzinfo=UTC))
+    await _monday_lesson(db_session, user_factory, minute, second=30)
+
+    created = await schedule_reminders.generate_schedule_reminders(db_session)
+
+    assert created == expected
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("minutes_ago", "url", "expected"),
+    [(30, "/schedule", 0), (31, "/schedule", 1), (1, "/news", 1)],
+    ids=["within-half-an-hour", "older", "another-page"],
+)
+async def test_reminder_is_not_repeated_within_half_an_hour(
+    db_session, user_factory, monkeypatch, minutes_ago: int, url: str, expected: int
+) -> None:
+    now = datetime(2026, 1, 5, 10, tzinfo=UTC)
+    _freeze_reminder_clock(monkeypatch, now)
+    user, lesson = await _monday_lesson(db_session, user_factory, 2)
+    db_session.add(
+        Notification(
+            user_id=user.id,
+            title="Earlier",
+            body="body",
+            type="schedule.reminder",
+            url=url,
+            dedupe_key=f"schedule-reminder:{lesson.id}",
+            created_at=now - timedelta(minutes=minutes_ago),
+            read=False,
+        )
+    )
+    await db_session.commit()
+
+    created = await schedule_reminders.generate_schedule_reminders(db_session)
+
+    assert created == expected

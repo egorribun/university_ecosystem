@@ -278,6 +278,10 @@ async def test_delete_comment_permissions(news_service, mock_uow, mock_repo):
     mock_repo.get_comment.return_value = MagicMock(user_id=uuid4())
     with pytest.raises(PermissionError):
         await news_service.delete_comment(uuid4(), uuid4(), is_admin=False)
+    # A caller that says nothing about the role is not treated as an admin.
+    with pytest.raises(PermissionError):
+        await news_service.delete_comment(uuid4(), uuid4())
+    mock_repo.delete_comment.assert_not_awaited()
 
     # Admin override deletes even when not the author.
     mock_repo.get_comment.return_value = MagicMock(user_id=uuid4())
@@ -291,3 +295,93 @@ async def test_get_interactions_passthrough(news_service, mock_repo):
     mock_repo.get_interactions.return_value = sentinel
     out = await news_service.get_interactions(uuid4(), uuid4())
     assert out is sentinel
+
+
+@pytest.mark.asyncio
+async def test_list_news_holds_twenty_items_unless_told_otherwise(
+    news_service, mock_repo
+):
+    stored = [
+        NewsListingDTO(
+            news=NewsDTO(
+                id=uuid4(),
+                title=f"News {number}",
+                content="Content",
+                created_at=datetime(2026, 5, 1, tzinfo=UTC),
+                author_id=uuid4(),
+                title_en=None,
+                content_en=None,
+                image_url=None,
+            ),
+            likes_count=0,
+            comments_count=0,
+            is_liked=False,
+        )
+        for number in range(25)
+    ]
+    mock_repo.list_news.side_effect = lambda **query: stored[: query["limit"]]
+
+    page = await news_service.list_news()
+
+    assert [item.title for item in page.items] == [f"News {n}" for n in range(20)]
+    assert page.has_more is True
+
+
+@pytest.mark.asyncio
+async def test_get_news_shows_the_like_state_of_the_viewer(news_service, mock_repo):
+    news_id, viewer_id = uuid4(), uuid4()
+    mock_repo.get_with_interactions.side_effect = lambda asked_news, asked_user: (
+        (9, True) if (asked_news, asked_user) == (news_id, viewer_id) else (9, False)
+    )
+    mock_repo.get.return_value = MagicMock()
+
+    result = await news_service.get_news(news_id, viewer_id)
+
+    assert (result.likes_count, result.is_liked) == (9, True)
+
+
+@pytest.mark.asyncio
+async def test_deleted_news_leaves_the_search_index(
+    news_service, mock_repo, monkeypatch
+):
+    from app.services import search_indexer
+
+    news_id, other_id = uuid4(), uuid4()
+    indexed = {
+        (search_indexer.NEWS_INDEX, news_id),
+        (search_indexer.NEWS_INDEX, other_id),
+    }
+
+    async def remove_document(index_name, document_id):
+        indexed.discard((index_name, document_id))
+
+    monkeypatch.setattr(search_indexer, "remove_document", remove_document)
+
+    assert await news_service.delete_news(news_id) is True
+    assert indexed == {(search_indexer.NEWS_INDEX, other_id)}
+
+
+def test_serialize_news_keeps_counts_and_picks_the_requested_language(news_service):
+    record = schemas.NewsOut(
+        id=uuid4(),
+        title="Заголовок",
+        content="Текст",
+        title_en="Title",
+        content_en="Body",
+        image_url=None,
+        created_at=datetime(2026, 5, 1, tzinfo=UTC),
+        likes_count=6,
+        comments_count=7,
+        is_liked=True,
+    )
+
+    english = news_service.serialize_news(record, "en")
+    russian = news_service.serialize_news(record, "ru")
+
+    assert (english.title, english.content) == ("Title", "Body")
+    assert (russian.title, russian.content) == ("Заголовок", "Текст")
+    assert (english.likes_count, english.comments_count, english.is_liked) == (
+        6,
+        7,
+        True,
+    )

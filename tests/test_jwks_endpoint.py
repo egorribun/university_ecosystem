@@ -4,10 +4,13 @@ from __future__ import annotations
 
 import base64
 import json
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec, rsa
+
+from app.api import well_known
 
 
 def generate_rsa_pem() -> str:
@@ -214,3 +217,30 @@ class TestGetJwks:
         assert response.status_code == 200
         assert response.json() == {"keys": []}
         mock_logger.warning.assert_called_once()
+
+
+async def test_exponent_with_its_top_bit_set_has_no_leading_zero_octet() -> None:
+    """RFC 7518 wants the shortest octet string for the exponent: 251 is one byte."""
+    modulus = (
+        rsa.generate_private_key(public_exponent=65537, key_size=2048)
+        .public_key()
+        .public_numbers()
+        .n
+    )
+    public_pem = (
+        rsa.RSAPublicNumbers(e=251, n=modulus)
+        .public_key()
+        .public_bytes(
+            serialization.Encoding.PEM,
+            serialization.PublicFormat.SubjectPublicKeyInfo,
+        )
+        .decode("ascii")
+    )
+
+    published = await well_known.get_jwks(
+        SimpleNamespace(
+            algorithm="RS256", jwt_signing_key_registry={"small-exponent": public_pem}
+        )
+    )
+
+    assert [(key.kid, key.e) for key in published.keys] == [("small-exponent", "-w")]
