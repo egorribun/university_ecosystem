@@ -600,6 +600,23 @@ reconciliation proof, and an explicit rollout applies the new values.
   every later change to the mappings need one rebuild in a maintenance window with
   content writes paused: `python -m app.cli search reindex` (it requires
   `MVP_TENANT_ID`).
+- Revision `202612220005` rewrites stored news bodies (see below) with plain SQL,
+  which the indices do not see. Run the same rebuild once after that upgrade, or
+  search summaries keep showing `&amp;` for older articles.
+
+### News bodies
+
+- `news.content` and `news.content_en` hold the Markdown as typed. The sanitizer
+  still removes every tag and attribute outside its allow-list, but no longer
+  stores `&`, `>` or a harmless `<` as character references. The value is
+  therefore not HTML: a consumer that builds HTML from it must sanitize or escape
+  it itself (the web renderer builds React nodes through its own allow-list).
+- Upgrade: revision `202612220005` repairs existing rows once, in batches, without
+  changing their meaning. It needs a role that row-level security does not filter
+  (`ue_migrator`) and stops otherwise. Instances of an earlier release that save
+  an article during a rolling update store the old form again; saving that article
+  once more repairs it. Cached news lists keep the old text until they expire.
+  Downgrading changes no data.
 
 ### Background task metrics
 

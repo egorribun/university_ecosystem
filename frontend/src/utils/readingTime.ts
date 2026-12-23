@@ -5,7 +5,8 @@
  */
 export function estimateReadingTime(content: string): number | null {
   const text = content
-    .replace(/<[^>]+>/g, " ")
+    // Only what can open a tag: in "a < b" the sign is part of the text.
+    .replace(/<[A-Za-z!/?][^>]*>/g, " ")
     .replace(/\s+/g, " ")
     .trim()
   if (!text) return null
