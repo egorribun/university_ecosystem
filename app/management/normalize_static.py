@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import errno
 import os
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
@@ -100,11 +101,15 @@ def _rollback_renames(completed: list[tuple[Path, Path]]) -> None:
         try:
             os.replace(target, source)
         except OSError as exc:  # RZ-22-01: best-effort filesystem rollback
+            # The log redactor masks exception objects, and their text holds
+            # absolute paths. Log the folder, the names and the error codes.
             logger.error(
-                "Failed to roll back rename %s -> %s: %s",
+                "Failed to roll back rename %s/%s -> %s: %s (%s)",
+                target.parent.name,
                 target.name,
                 source.name,
-                exc,
+                type(exc).__name__,
+                errno.errorcode.get(exc.errno or 0, "unknown"),
             )
 
 
