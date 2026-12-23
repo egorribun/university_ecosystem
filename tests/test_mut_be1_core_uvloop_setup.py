@@ -1,4 +1,4 @@
-"""Behaviour tests for surviving mutants in ``app.core.uvloop_setup``."""
+"""Behaviour of ``app.core.uvloop_setup``."""
 
 from __future__ import annotations
 

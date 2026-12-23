@@ -1,4 +1,4 @@
-"""Mutation tests for app.data.emoji.generate."""
+"""Behaviour of app.data.emoji.generate."""
 
 from __future__ import annotations
 

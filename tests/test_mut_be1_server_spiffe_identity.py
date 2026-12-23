@@ -1,4 +1,4 @@
-"""Mutant-killing behaviour tests for app/server/spiffe_identity.py."""
+"""Behaviour of app/server/spiffe_identity.py."""
 
 from __future__ import annotations
 

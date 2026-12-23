@@ -1,4 +1,4 @@
-"""Behaviour tests for surviving mutants in ``app.services.file_scanner``."""
+"""Behaviour of ``app.services.file_scanner``."""
 
 from __future__ import annotations
 
@@ -91,7 +91,7 @@ class _MemoryWriter:
 
 def _fresh_breaker(*, failure_threshold: int = 3) -> CircuitBreaker:
     return CircuitBreaker(
-        "clamav-mut-test",
+        "clamav-test",
         config=CircuitBreakerConfig(
             failure_threshold=failure_threshold,
             recovery_timeout_seconds=60.0,

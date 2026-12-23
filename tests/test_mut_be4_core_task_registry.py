@@ -1,4 +1,4 @@
-"""Mutation tests for app.core.task_registry."""
+"""Behaviour of app.core.task_registry."""
 
 from __future__ import annotations
 

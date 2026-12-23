@@ -1,4 +1,4 @@
-"""Targeted mutation-testing assertions for ``app.services.grade_service``."""
+"""Behaviour of ``app.services.grade_service``."""
 
 from __future__ import annotations
 

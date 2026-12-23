@@ -1,4 +1,4 @@
-"""Mutant-killing behaviour tests for app/services/private_attachments.py."""
+"""Behaviour of app/services/private_attachments.py."""
 
 from __future__ import annotations
 

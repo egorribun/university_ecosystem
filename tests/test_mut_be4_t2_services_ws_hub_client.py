@@ -1,4 +1,4 @@
-"""Observable-behaviour mutation tests for ``app.services.ws_hub_client``."""
+"""Behaviour of ``app.services.ws_hub_client``."""
 
 from __future__ import annotations
 

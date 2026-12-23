@@ -1,4 +1,4 @@
-"""Mutation-closure tests for chat attachment URL ownership matching."""
+"""Behaviour of chat attachment URL ownership matching."""
 
 from __future__ import annotations
 

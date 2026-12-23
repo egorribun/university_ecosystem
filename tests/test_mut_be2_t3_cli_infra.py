@@ -106,6 +106,7 @@ async def test_check_infra_all_online_minio_renders_full_table_and_timeouts(
     await check_infra()
 
     assert executed_sql == ["SELECT 1"]
+    fake_redis_client.ping.assert_awaited_once_with()
     assert seen_settings == [fake_settings]
     fake_backend.exists.assert_awaited_once_with("__infra_health_probe__")
     assert recorded_timeouts == [5.0, 5.0]
@@ -163,6 +164,33 @@ async def test_check_infra_reports_component_errors(
         ("NATS", "[red]OFFLINE[/]", "nats down"),
         ("S3 Storage", "[red]OFFLINE[/]", "s3 down"),
     ]
+
+
+@pytest.mark.asyncio
+async def test_check_infra_reports_redis_offline_when_the_ping_fails(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    console = _RecordingConsole()
+    monkeypatch.setattr(infra, "console", console)
+    _install_ok_engine(monkeypatch)
+    client = SimpleNamespace(ping=AsyncMock(side_effect=ConnectionError("no pong")))
+    redis_cache = MagicMock(spec=RedisCache)
+    redis_cache.get_client = AsyncMock(return_value=client)
+    monkeypatch.setattr(infra, "get_cache", lambda: redis_cache)
+    monkeypatch.setattr(
+        infra,
+        "get_nats_service",
+        lambda: SimpleNamespace(connect=AsyncMock(), close=AsyncMock()),
+    )
+    monkeypatch.setattr(infra, "settings", SimpleNamespace(storage_backend="local"))
+
+    await check_infra()
+
+    assert _table_rows(console.tables[0])[1] == (
+        "Redis (Cache)",
+        "[red]OFFLINE[/]",
+        "no pong",
+    )
 
 
 @pytest.mark.asyncio

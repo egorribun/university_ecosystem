@@ -1,4 +1,4 @@
-"""Mutation tests for app.cqrs.commands.schedule."""
+"""Behaviour of app.cqrs.commands.schedule."""
 
 from __future__ import annotations
 

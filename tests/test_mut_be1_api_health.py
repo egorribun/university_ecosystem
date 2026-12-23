@@ -1,4 +1,4 @@
-"""Behaviour tests for surviving mutants in ``app.api.health``."""
+"""Behaviour of ``app.api.health``."""
 
 from __future__ import annotations
 

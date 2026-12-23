@@ -1,4 +1,4 @@
-"""Behaviour tests for surviving mutants in ``app.services.ical``."""
+"""Behaviour of ``app.services.ical``."""
 
 from __future__ import annotations
 

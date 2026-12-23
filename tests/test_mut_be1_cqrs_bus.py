@@ -1,4 +1,4 @@
-"""Mutant-killing behaviour tests for app/cqrs/bus.py."""
+"""Behaviour of app/cqrs/bus.py."""
 
 from __future__ import annotations
 

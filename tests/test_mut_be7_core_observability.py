@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import socket
+from dataclasses import fields
 from types import SimpleNamespace
 
 import pytest
@@ -183,7 +184,7 @@ def test_worker_metrics_default_success_and_failure_keep_notifications_zero() ->
 def test_periodic_task_run_observe_deleted_accepts_one() -> None:
     registry = CollectorRegistry()
     metrics = observability.get_periodic_task_metrics(
-        "mut_observe_one", registry=registry
+        "single_delete", registry=registry
     )
     run = observability.PeriodicTaskRun(metrics=metrics)
     run.observe_deleted(1)
@@ -290,35 +291,53 @@ async def test_start_worker_monitoring_server_polls_started_flag(
     assert created[0].should_exit is True
 
 
+def _exported(source: object) -> dict[tuple[str, tuple[tuple[str, str], ...]], float]:
+    """Exported values of a metric or a registry, without creation timestamps."""
+    return {
+        (sample.name, tuple(sorted(sample.labels.items()))): sample.value
+        for family in source.collect()  # type: ignore[attr-defined]
+        for sample in family.samples
+        if not sample.name.endswith("_created")
+    }
+
+
+def _raise_metric(metric: object) -> None:
+    labels = metric._labelnames  # type: ignore[attr-defined]
+    child = metric.labels(*["email"] * len(labels)) if labels else metric  # type: ignore[attr-defined]
+    if isinstance(metric, observability.Counter):
+        child.inc()
+    elif isinstance(metric, observability.Gauge):
+        child.set(2)
+    else:
+        assert isinstance(metric, observability.Histogram)
+        child.observe(3.0)
+
+
 def test_notification_queue_metrics_reset_zeroes_every_metric() -> None:
     registry = CollectorRegistry()
     bundle = observability.create_notification_queue_metrics(registry=registry)
+    untouched_registry = CollectorRegistry()
+    untouched = observability.create_notification_queue_metrics(
+        registry=untouched_registry
+    )
+    names = [field.name for field in fields(bundle) if field.name != "registry"]
+    for name in names:
+        _raise_metric(getattr(bundle, name))
+        assert _exported(getattr(bundle, name)) != _exported(getattr(untouched, name))
     # A metric somebody already removed must not stop the reset.
     registry.unregister(bundle.queue_size)
-    bundle.retry_delay_seconds.labels(kind="email").observe(1.0)
-    bundle.processed_jobs_total.labels(kind="email").inc()
 
     bundle.reset()
 
-    assert registry.get_sample_value("notification_queue_size") == 0.0
-    for name in (
-        "notification_queue_retry_delay_seconds_count",
-        "notification_queue_processed_jobs_total",
-    ):
-        assert registry.get_sample_value(name, {"kind": "email"}) is None
-    for attribute in (
-        "dropped_jobs_total",
-        "failed_jobs_total",
-        "enqueue_failures_total",
-        "processed_jobs_total",
-        "queue_wait_time_seconds",
-        "retry_delay_seconds",
-    ):
-        getattr(bundle, attribute).labels(kind="push")
-    bundle.processing_latency_seconds.observe(0.1)
-    bundle.dead_lettered_jobs.set(2)
-    bundle.oldest_dead_letter_age_seconds.observe(3.0)
-    assert registry.get_sample_value("notification_queue_dead_lettered_jobs") == 2.0
+    for name in names:
+        assert _exported(getattr(bundle, name)) == _exported(
+            getattr(untouched, name)
+        ), name
+    assert _exported(registry) == _exported(untouched_registry)
+    # What the bundle holds after the reset is what the registry exports.
+    for name in names:
+        _raise_metric(getattr(bundle, name))
+        assert _exported(getattr(bundle, name)).items() <= _exported(registry).items()
 
 
 @pytest.mark.parametrize(
@@ -437,29 +456,31 @@ def test_get_periodic_task_metrics_error_metadata_docs_and_buckets(
             )
 
     registry = CollectorRegistry()
-    bundle = observability.get_periodic_task_metrics("mut-task-meta", registry=registry)
+    bundle = observability.get_periodic_task_metrics(
+        "nightly-cleanup", registry=registry
+    )
 
-    assert bundle.name == "mut-task-meta"
-    assert bundle.metric_prefix == "periodic_task_mut_task_meta"
+    assert bundle.name == "nightly-cleanup"
+    assert bundle.metric_prefix == "periodic_task_nightly_cleanup"
 
     families = {family.name: family for family in registry.collect()}
     docs = {name: family.documentation for name, family in families.items()}
     assert docs == {
-        "periodic_task_mut_task_meta_runs": (
+        "periodic_task_nightly_cleanup_runs": (
             "Total successful executions of the periodic task"
         ),
-        "periodic_task_mut_task_meta_errors": (
+        "periodic_task_nightly_cleanup_errors": (
             "Total exceptions raised by the periodic task"
         ),
-        "periodic_task_mut_task_meta_deleted": (
+        "periodic_task_nightly_cleanup_deleted": (
             "Total database rows deleted by the periodic task"
         ),
-        "periodic_task_mut_task_meta_duration_seconds": (
+        "periodic_task_nightly_cleanup_duration_seconds": (
             "Runtime of the periodic task execution in seconds"
         ),
     }
 
-    duration_family = families["periodic_task_mut_task_meta_duration_seconds"]
+    duration_family = families["periodic_task_nightly_cleanup_duration_seconds"]
     buckets = [
         sample.labels["le"]
         for sample in duration_family.samples

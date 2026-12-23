@@ -1,4 +1,4 @@
-"""Behaviour tests for surviving mutants in ``app.services.storage``."""
+"""Behaviour of ``app.services.storage``."""
 
 from __future__ import annotations
 

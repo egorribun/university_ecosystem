@@ -1,4 +1,4 @@
-"""Mutation tests for app.services.schedule_service."""
+"""Behaviour of app.services.schedule_service."""
 
 from __future__ import annotations
 

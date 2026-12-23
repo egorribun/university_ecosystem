@@ -1,4 +1,4 @@
-"""Mutation tests for app.api.internal.csp_report."""
+"""Behaviour of app.api.internal.csp_report."""
 
 from __future__ import annotations
 

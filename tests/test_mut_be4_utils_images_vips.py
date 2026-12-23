@@ -1,4 +1,4 @@
-"""Mutation tests for app.utils.images_vips."""
+"""Behaviour of app.utils.images_vips."""
 
 from __future__ import annotations
 

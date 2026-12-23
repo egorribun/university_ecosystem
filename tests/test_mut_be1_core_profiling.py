@@ -1,4 +1,4 @@
-"""Behaviour tests for surviving mutants in ``app.core.profiling``."""
+"""Behaviour of ``app.core.profiling``."""
 
 from __future__ import annotations
 
