@@ -35,7 +35,7 @@ SOURCE_SHA256 = {
         "8f099d2ac946feaa06ce6692b9b9b034487602afe3f8460c5e3598a4722fb84b"
     ),
     "tests/integration/test_mvp_baseline_schema_equivalence.py": (
-        "84dfd4870199b096ef6dcb5225e79c6e27f61b949ad7bbe30f3e86c85607ca41"
+        "ebf5f6a19dcc739217a5bafbc1c6046a0dbe32c439c166bdcb7ac59965ecb6ca"
     ),
 }
 

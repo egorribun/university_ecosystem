@@ -55825,8 +55825,8 @@ def test_baseline_ast_audit_edit_changes_only_the_proof_digest() -> None:
     assert actual.replace(current.hex().encode("ascii"), b"", 1) == restored.replace(
         previous.hex().encode("ascii"), b"", 1
     )
-    # The digest the audit binds is the digest of the live proof.
-    proof = (_CLEANUP1212_ROOT / _BASELINE_AST_PROOF).read_bytes()
+    # The digest the audit binds is the digest of this generation of the proof.
+    proof = _baseline_ast_live_bytes(_BASELINE_AST_PROOF)
     assert hashlib.sha256(proof).digest() == current
 
 
@@ -66220,6 +66220,8 @@ _SPANPRIVACY_REVERSAL = (_spanprivacy_block(64, 68), _spanprivacy_block(62, 66))
 
 
 def _spanprivacy_source_predecessor(path: str, actual: bytes) -> bytes:
+    # The newer hosted-run layer restores its exact predecessor first.
+    actual = _hostfix_source_if_current(path, actual)
     pins = _SPANPRIVACY_PINS.get(path)
     if isinstance(actual, _ProjectedDigest) or pins is None:
         return actual
@@ -66238,6 +66240,8 @@ def _spanprivacy_source_predecessor(path: str, actual: bytes) -> bytes:
 
 
 def _spanprivacy_source_if_current(path: str, actual: bytes) -> bytes:
+    # The newer hosted-run layer restores its exact predecessor first.
+    actual = _hostfix_source_if_current(path, actual)
     if (
         not isinstance(actual, _ProjectedDigest)
         and path in _SPANPRIVACY_PINS
@@ -66248,7 +66252,9 @@ def _spanprivacy_source_if_current(path: str, actual: bytes) -> bytes:
 
 
 def _spanprivacy_live_bytes() -> bytes:
-    return (_CLEANUP1212_ROOT / _SPANPRIVACY_LEDGER).read_bytes()
+    live = (_CLEANUP1212_ROOT / _SPANPRIVACY_LEDGER).read_bytes()
+    # The newer hosted-run layer restores its predecessor first.
+    return _hostfix_source_if_current(_SPANPRIVACY_LEDGER, live)
 
 
 def test_spanprivacy_rebind_restores_exact_predecessors() -> None:
@@ -66365,5 +66371,375 @@ def test_spanprivacy_rebind_adds_no_identity() -> None:
     assert len(policy["records"]) == 524
     ledger = json.loads((root / _SPANPRIVACY_LEDGER).read_bytes())
     assert len(ledger["dispositions"]) == 15
+    baseline = json.loads((root / ".secrets.baseline").read_bytes())
+    assert sum(len(findings) for findings in baseline["results"].values()) == 242
+
+
+# Fixes for the first hosted run of the Spotify removal (2026-12-23). Two bound
+# sources change: the baseline proof now takes app/core/db/encryption.py from the
+# commit of its reviewed models, which import a column type the working tree no
+# longer has, and the logging redaction contract drops the three removed Spotify
+# settings. Their digests are rebound one-to-one: the proof's in the notifications
+# audit (SOURCE_SHA256, record 483) and the contract's companion digest in the
+# semgrep ledger (record 417). The owner approved such rebinds for all of v1.1 on
+# 2026-12-22. This newest layer restores the exact predecessor bytes of the five
+# files before any older layer judges its own generation. No identity is added:
+# 524/242/27/15.
+_HOSTFIX_PROOF = "tests/integration/test_mvp_baseline_schema_equivalence.py"
+# The chain keys the audit by the path it had before the cleanup renamed it.
+_HOSTFIX_AUDIT = "tests/integration/test_aud433_notifications_baseline_partition.py"
+_HOSTFIX_POLICY = "quality/security-false-positive-dispositions.json"
+_HOSTFIX_LOGGING = "tests/test_logging_pii_redaction_contract.py"
+_HOSTFIX_LEDGER = "quality/semgrep-dispositions.json"
+# path -> (exact predecessor digest, exact current digest)
+_HOSTFIX_PINS = {
+    _HOSTFIX_PROOF: (
+        bytes.fromhex(
+            "84 df d4 87 01 99 b0 96 ef 6d cb 52 25 e7 9c 6e"
+            " 27 f6 1b 94 9a d7 bb e3 0f 3e 86 c8 56 07 ca 41"
+        ),
+        bytes.fromhex(
+            "eb f5 f6 a1 9d cc 73 92 17 a5 ba fb c1 c6 04 6a"
+            " 0d be 32 c4 39 c1 66 bd cb 7a c5 99 65 ec b6 ca"
+        ),
+    ),
+    _HOSTFIX_AUDIT: (
+        bytes.fromhex(
+            "25 84 51 87 21 b5 84 b4 a0 b4 3f e0 8b 9d 2b c3"
+            " 3d b5 4e 5e 35 9f b1 0e 05 45 1a 0d 96 f1 db 55"
+        ),
+        bytes.fromhex(
+            "68 0f d8 40 6d 5d 11 07 46 52 f8 c7 f7 5d 0b 86"
+            " b5 b3 b1 a6 de 19 0c e6 94 44 cf c3 cc 07 27 88"
+        ),
+    ),
+    _HOSTFIX_POLICY: (
+        bytes.fromhex(
+            "8d 55 b6 a7 4c d3 3e 09 1a 54 ef b2 0c b3 fd c9"
+            " 40 74 71 3c 58 5f 1e 41 61 74 d3 18 50 b2 33 27"
+        ),
+        bytes.fromhex(
+            "d0 80 4c 4f ab 99 e1 75 84 6f 41 a1 ea 04 b2 bb"
+            " f9 2b ed 02 97 ea dc 50 27 18 a1 a8 d6 e6 1d 46"
+        ),
+    ),
+    _HOSTFIX_LOGGING: (
+        bytes.fromhex(
+            "e2 64 2a 1c ec 69 2d 0b e0 71 f2 85 e4 40 76 09"
+            " 78 a1 db 8e 96 f8 35 81 ed 5d 10 76 52 74 ad 9f"
+        ),
+        bytes.fromhex(
+            "5b 1d 60 10 eb 48 f3 d8 5b da d9 0d 60 9a 28 b1"
+            " 28 e5 4d ba 61 57 32 8a 18 85 32 94 17 85 cf d2"
+        ),
+    ),
+    _HOSTFIX_LEDGER: (
+        bytes.fromhex(
+            "cd 8c d5 03 11 d7 16 89 62 e4 30 c4 9e ca 9c 5c"
+            " 25 21 d7 a6 08 c0 0b dc 0a c5 92 a3 b7 f4 18 b2"
+        ),
+        bytes.fromhex(
+            "19 2f 83 ee 16 6c b5 f3 ba 42 c2 fa b5 b2 2b ef"
+            " 09 bc aa 3b 63 60 e7 39 03 c2 be 58 c3 e4 c5 4b"
+        ),
+    ),
+}
+# rebound policy record -> the changed source whose new digest it now names
+_HOSTFIX_ROWS = {483: _HOSTFIX_PROOF, 417: _HOSTFIX_LOGGING}
+# record -> canonical SHA-256 of the row (before, after)
+_HOSTFIX_ROW_DIGESTS = {
+    483: (
+        bytes.fromhex(
+            "64 14 51 63 06 bb 89 eb 00 0a bb 8d bf 12 1b 37"
+            " a0 b0 7c 0e 22 8c 27 b2 d2 04 e5 32 00 a1 55 ef"
+        ),
+        bytes.fromhex(
+            "41 ff 20 29 f8 25 06 cc 29 82 83 15 cf 32 01 b3"
+            " 95 5d 02 fb d9 ad 82 29 f0 4a 7f a4 a4 0e 84 2c"
+        ),
+    ),
+    417: (
+        bytes.fromhex(
+            "97 ae f4 cf 45 c5 17 80 36 02 bf f4 70 1f 37 2e"
+            " 05 6f 68 8c 42 36 fd 67 c8 6f 92 2b 2b ae a1 b7"
+        ),
+        bytes.fromhex(
+            "0b 22 87 60 b8 45 4b 03 af 8b e9 84 2e 68 2d f0"
+            " 1b d0 10 21 0d de f5 c7 15 6d fe f2 cd 0a 59 d8"
+        ),
+    ),
+}
+_HOSTFIX_NOTES = {
+    483: (
+        " Rebound one-to-one on 2026-12-23 for the reviewed column types of the "
+        "baseline snapshot under the owner approval of 2026-12-22 for v1.1."
+    ),
+    417: (
+        " Rebound one-to-one on 2026-12-23 for the reviewed logging redaction "
+        "contract under the owner approval of 2026-12-22 for v1.1."
+    ),
+}
+# path -> ((current fragment, predecessor fragment), ...)
+_HOSTFIX_REVERSALS = {
+    _HOSTFIX_PROOF: (
+        (
+            b'''    """Use the reviewed baseline's model tree and keep its revision isolated.
+
+    The column types in ``app/core/db/encryption.py`` come from the same commit:
+    the reviewed models import ``EncryptedString``, which today's tree no longer has.
+    """
+''',
+            b'''    """Use the reviewed baseline's model tree and keep its revision isolated."""
+''',
+        ),
+        (
+            b"""    reviewed = git_output(
+        "archive",
+        "--format=tar",
+        revision_text,
+        "app/models",
+        "app/core/db/encryption.py",
+    )
+""",
+            b"""    models = git_output("archive", "--format=tar", revision_text, "app/models")
+""",
+        ),
+        (
+            b"    with tarfile.open(fileobj=io.BytesIO(reviewed)) as tar:\n",
+            b"    with tarfile.open(fileobj=io.BytesIO(models)) as tar:\n",
+        ),
+    ),
+    _HOSTFIX_LOGGING: (
+        (
+            b'        "jwt_signing_active_secret",\n'
+            b'        "ws_hub_internal_secret",\n',
+            b'        "jwt_signing_active_secret",\n'
+            b'        "spotify_client_secret",\n'
+            b'        "spotify_token_secret",\n'
+            b'        "spotify_oauth_state_secret",\n'
+            b'        "ws_hub_internal_secret",\n',
+        ),
+        (
+            b'        "spicedb_preshared_key",\n'
+            b'        "storage_s3_secret_access_key",\n',
+            b'        "spicedb_preshared_key",\n'
+            b'        "spotify_client_secret",\n'
+            b'        "spotify_oauth_state_secret",\n'
+            b'        "spotify_token_secret",\n'
+            b'        "storage_s3_secret_access_key",\n',
+        ),
+        (
+            b"assert len(_SENSITIVE_FILE_CONFIGURATION_FIELDS) == 25\n",
+            b"assert len(_SENSITIVE_FILE_CONFIGURATION_FIELDS) == 28\n",
+        ),
+    ),
+}
+# The ledger or audit that names a changed source, and that source.
+_HOSTFIX_DIGEST_HOLDERS = {
+    _HOSTFIX_AUDIT: _HOSTFIX_PROOF,
+    _HOSTFIX_LEDGER: _HOSTFIX_LOGGING,
+}
+
+
+def _hostfix_restore_rows(policy: dict[str, Any]) -> dict[str, Any]:
+    records = policy["records"]
+    if any(
+        len(records) <= index
+        or records[index]["identity"]["hashed_secret_bytes"]
+        != _nov15_identity(_HOSTFIX_PINS[source][1].hex())
+        for index, source in _HOSTFIX_ROWS.items()
+    ):
+        # Historical layers validate any earlier or unrecognized identity.
+        return policy
+    assert len(records) == 524, "hosted-run disposition count changed"
+    for index, source in _HOSTFIX_ROWS.items():
+        before, after = _HOSTFIX_ROW_DIGESTS[index]
+        row = records[index]
+        assert _mvp_rebind_row_digest(row) == after, (
+            "hosted-run disposition approval metadata changed"
+        )
+        row["identity"]["hashed_secret_bytes"] = _nov15_identity(
+            _HOSTFIX_PINS[source][0].hex()
+        )
+        row["evidence"] = row["evidence"].removesuffix(_HOSTFIX_NOTES[index])
+        assert _mvp_rebind_row_digest(row) == before, (
+            "hosted-run predecessor approval metadata changed"
+        )
+    return policy
+
+
+def _hostfix_source_predecessor(path: str, actual: bytes) -> bytes:
+    key = _cleanup1212_previous_path(path)
+    pins = _HOSTFIX_PINS.get(key)
+    if isinstance(actual, _ProjectedDigest) or pins is None:
+        return actual
+    previous, current = pins
+    digest = hashlib.sha256(actual).digest()
+    if digest == previous:
+        return actual
+    message = f"conditional disposition source file SHA-256 changed: {key}"
+    assert digest == current, message
+    if key == _HOSTFIX_POLICY:
+        restored = _email_change_mail_policy_text(
+            _hostfix_restore_rows(json.loads(actual))
+        )
+    elif key in _HOSTFIX_REVERSALS:
+        restored = actual
+        for current_fragment, predecessor_fragment in _HOSTFIX_REVERSALS[key]:
+            assert restored.count(current_fragment) == 1, message
+            assert restored.count(predecessor_fragment) == 0, message
+            restored = restored.replace(current_fragment, predecessor_fragment, 1)
+    else:
+        old_source, new_source = _HOSTFIX_PINS[_HOSTFIX_DIGEST_HOLDERS[key]]
+        current_literal = new_source.hex().encode("ascii")
+        assert actual.count(current_literal) == 1, message
+        restored = actual.replace(current_literal, old_source.hex().encode("ascii"), 1)
+    assert hashlib.sha256(restored).digest() == previous, message
+    return restored
+
+
+def _hostfix_source_if_current(path: str, actual: bytes) -> bytes:
+    pins = _HOSTFIX_PINS.get(_cleanup1212_previous_path(path))
+    if (
+        not isinstance(actual, _ProjectedDigest)
+        and pins is not None
+        and hashlib.sha256(actual).digest() == pins[1]
+    ):
+        return _hostfix_source_predecessor(path, actual)
+    return actual
+
+
+def _hostfix_live_bytes(path: str) -> bytes:
+    live = (_CLEANUP1212_ROOT / _cleanup1212_live_path(path)).read_bytes()
+    if path == _HOSTFIX_POLICY:
+        # The frozen-RC layer strips its appended record first.
+        return _frozen_rc_strip_policy_bytes(live)
+    return live
+
+
+def test_hostfix_rebind_restores_exact_predecessors() -> None:
+    for path, (previous, current) in _HOSTFIX_PINS.items():
+        live = _hostfix_live_bytes(path)
+        assert hashlib.sha256(live).digest() == current
+        restored = _hostfix_source_predecessor(path, live)
+        assert hashlib.sha256(restored).digest() == previous
+        assert _hostfix_source_predecessor(path, restored) == restored
+        assert _hostfix_source_if_current(path, live) == restored
+        assert _hostfix_source_if_current(path, restored) == restored
+        # An unknown generation passes through to the older layers unchanged.
+        assert _hostfix_source_if_current(path, live + b"\n") == live + b"\n"
+    assert _hostfix_source_predecessor("unrelated", b"same") == b"same"
+    assert _hostfix_source_if_current("unrelated", b"same") == b"same"
+
+
+def test_hostfix_layer_heads_the_source_chain() -> None:
+    # Every older layer sees the generation below this one whatever path reaches it.
+    for path in _HOSTFIX_PINS:
+        live = _hostfix_live_bytes(path)
+        restored = _hostfix_source_predecessor(path, live)
+        for layer in (
+            _spanprivacy_source_if_current,
+            _spanprivacy_source_predecessor,
+            _baseline_ast_source_if_current,
+            _cleanup1212_source_if_current,
+        ):
+            assert layer(path, live) == layer(path, restored)
+
+
+def test_hostfix_bound_source_reader_maps_the_pinned_files() -> None:
+    for path in _HOSTFIX_PINS:
+        live = _hostfix_live_bytes(path)
+        # The bound-source reader hands the older layers the oldest generation.
+        assert Path(_CLEANUP1212_ROOT / path).read_bytes() == (
+            _cleanup1212_source_if_current(path, live)
+        )
+
+
+def test_hostfix_source_edits_are_the_two_reviewed_ones() -> None:
+    proof = _hostfix_live_bytes(_HOSTFIX_PROOF)
+    assert b'"app/core/db/encryption.py",\n' in proof
+    assert b"app/core/db/encryption.py" not in _hostfix_source_predecessor(
+        _HOSTFIX_PROOF, proof
+    )
+    contract = _hostfix_live_bytes(_HOSTFIX_LOGGING)
+    assert b"spotify" not in contract.lower()
+    previous = _hostfix_source_predecessor(_HOSTFIX_LOGGING, contract)
+    assert previous.count(b"spotify_") == 6
+
+
+def test_hostfix_ledger_rebind_moves_only_one_companion_digest() -> None:
+    live = _hostfix_live_bytes(_HOSTFIX_LEDGER)
+    restored = _hostfix_source_predecessor(_HOSTFIX_LEDGER, live)
+    before = json.loads(restored)["dispositions"]
+    after = json.loads(live)["dispositions"]
+    assert len(before) == len(after) == 15
+    ((old, new),) = [
+        (old, new) for old, new in zip(before, after, strict=True) if old != new
+    ]
+    moved = [
+        (first, second)
+        for first, second in zip(old["companions"], new["companions"], strict=True)
+        if first != second
+    ]
+    previous, current = _HOSTFIX_PINS[_HOSTFIX_LOGGING]
+    assert moved == [
+        (
+            {"path": _HOSTFIX_LOGGING, "sha256": previous.hex()},
+            {"path": _HOSTFIX_LOGGING, "sha256": current.hex()},
+        )
+    ]
+    assert {**old, "companions": new["companions"]} == new
+
+
+@pytest.mark.parametrize("index", [483, 417])
+@pytest.mark.parametrize(
+    "field",
+    ["category", "owner", "expires_on", "evidence", "approval_status", "reviewed_on"],
+)
+def test_hostfix_policy_rebind_rejects_approval_drift(field: str, index: int) -> None:
+    policy = json.loads(_hostfix_live_bytes(_HOSTFIX_POLICY))
+    policy["records"][index][field] = "drifted"
+    with pytest.raises(AssertionError, match="approval metadata changed"):
+        _hostfix_restore_rows(policy)
+
+
+@pytest.mark.parametrize(
+    ("path", "fragment_index"),
+    [
+        (path, index)
+        for path, pairs in _HOSTFIX_REVERSALS.items()
+        for index in range(len(pairs))
+    ],
+)
+@pytest.mark.parametrize("mutation", ["duplicate", "missing", "reintroduced"])
+def test_hostfix_structural_checks_decide_for_a_pinned_edit(
+    path: str, fragment_index: int, mutation: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    actual = _hostfix_live_bytes(path)
+    current_fragment, predecessor_fragment = _HOSTFIX_REVERSALS[path][fragment_index]
+    assert actual.count(current_fragment) == 1
+    if mutation == "duplicate":
+        changed = actual.replace(current_fragment, current_fragment * 2, 1)
+    elif mutation == "missing":
+        changed = actual.replace(current_fragment, b"", 1)
+    else:
+        # A second, predecessor-shaped copy elsewhere must not pass.
+        changed = actual + predecessor_fragment
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _hostfix_source_predecessor(path, changed)
+    # Pin the edited bytes as current so only the text checks decide.
+    monkeypatch.setitem(
+        _HOSTFIX_PINS,
+        path,
+        (_HOSTFIX_PINS[path][0], hashlib.sha256(changed).digest()),
+    )
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _hostfix_source_predecessor(path, changed)
+
+
+def test_hostfix_rebind_adds_no_identity() -> None:
+    root = Path(__file__).resolve().parents[1]
+    policy = json.loads(_cleanup1212_read_policy(root))
+    assert len(policy["records"]) == 524
     baseline = json.loads((root / ".secrets.baseline").read_bytes())
     assert sum(len(findings) for findings in baseline["results"].values()) == 242

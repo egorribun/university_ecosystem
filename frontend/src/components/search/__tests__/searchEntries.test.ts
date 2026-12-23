@@ -156,6 +156,28 @@ describe("getScheduleEntries", () => {
     ])
     expect(lessons[0]!.id).toBe("tue")
   })
+
+  const orderOf = (lessons: Lesson[]) =>
+    getScheduleEntries(lessons, labels).map((found) => found.key)
+
+  it("orders two lessons of one day by their start", () => {
+    const late = lesson({ id: "late", start_time: "12:00:00" })
+    const early = lesson({ id: "early", start_time: "09:00:00" })
+
+    expect(orderOf([late, early])).toEqual(["lesson:early", "lesson:late"])
+  })
+
+  it("puts a start it cannot read before the timed lessons of that day, however given", () => {
+    const unread = lesson({ id: "unread", start_time: "soon" })
+    const timed = lesson({ id: "timed", start_time: "09:00:00" })
+
+    for (const given of [
+      [unread, timed],
+      [timed, unread],
+    ]) {
+      expect(orderOf(given)).toEqual(["lesson:unread", "lesson:timed"])
+    }
+  })
 })
 
 describe("getCampusEntries", () => {

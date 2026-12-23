@@ -27,8 +27,8 @@ The integration is removed completely.
   "now playing" card and their browser code are deleted.
 - Revision `202612220001` deletes every row of `spotify_integrations`: access and
   refresh tokens, account ids, profile names and last played tracks. It leaves the
-  empty table. Its downgrade changes nothing; erased rows come back only from a
-  database backup.
+  empty table with a comment that records the erasure. Its downgrade only removes
+  that comment; erased rows come back only from a database backup.
 - Revision `202612220002` drops the empty table. Its downgrade recreates it, so
   that an earlier release starts again. Until this revision, account deletion
   removed the account's row from the table with a plain statement; that statement
