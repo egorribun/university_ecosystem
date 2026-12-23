@@ -23,6 +23,7 @@ import {
   AdminSmokeCheckError,
   loadAdminSmokeExpectations,
   parseAdminVisualCaptureMatrix,
+  smokeAdminRoute,
   verifyNormalUserGetsNoAdminData,
   writeViolations,
 } from "./admin-visual-smoke.mjs"
@@ -1204,4 +1205,76 @@ test("the access check fails when a student gets anything meant for admins", asy
   assert.deepEqual(await studentViolations({ finalPath: "/admin/users" }), [
     "admin_page_not_denied",
   ])
+})
+
+async function smokeUnreadyPage(screenshot) {
+  const directory = await mkdtemp(path.join(os.tmpdir(), "admin-unready-"))
+  const { guard } = guardedContext()
+  const neverVisible = {
+    waitFor: async () => {
+      throw new Error("main never became visible")
+    },
+    first: () => neverVisible,
+    locator: () => neverVisible,
+    getAttribute: async () => "en",
+  }
+  const screenshots = []
+  const page = Object.assign(new EventEmitter(), {
+    context: () => ({ addCookies: async () => {} }),
+    emulateMedia: async () => {},
+    evaluate: async () => {},
+    url: () => "http://localhost/admin/audit",
+    locator: () => neverVisible,
+    screenshot: async (options) => {
+      screenshots.push(options)
+      await screenshot()
+    },
+  })
+  try {
+    const capture = await smokeAdminRoute(
+      page,
+      "/admin/audit",
+      "en",
+      "light",
+      directory,
+      { documentPath: "/dashboard", documentStatus: 200, adminRoleConfirmed: true },
+      guard,
+      { api: "/api/v1/x", markers: { en: [] } }
+    )
+    return { capture, directory, screenshots, violations: guard.violations }
+  } finally {
+    await rm(directory, { recursive: true, force: true })
+  }
+}
+
+test("an unready admin page leaves a full-page failed screenshot and stays red", async () => {
+  const { capture, directory, screenshots, violations } = await smokeUnreadyPage(async () => {})
+
+  assert.deepEqual(screenshots, [
+    {
+      path: path.join(directory, "failed-admin_audit_en_light.png"),
+      fullPage: true,
+      timeout: 10_000,
+    },
+  ])
+  assert.equal(capture.screenshotPath, null)
+  assert.equal(isAdminCaptureSuccessful(capture), false)
+  assert.deepEqual(
+    violations.map((violation) => violation.kind),
+    ["page_not_ready"]
+  )
+})
+
+test("a failing failed-page screenshot keeps the original violation", async () => {
+  const { capture, screenshots, violations } = await smokeUnreadyPage(async () => {
+    throw new Error("page is closed")
+  })
+
+  assert.equal(screenshots.length, 1)
+  assert.equal(capture.navigationError, "navigation_failed")
+  assert.equal(isAdminCaptureSuccessful(capture), false)
+  assert.deepEqual(
+    violations.map((violation) => violation.kind),
+    ["page_not_ready"]
+  )
 })

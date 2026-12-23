@@ -711,7 +711,7 @@ class RS256Error extends Error {
  * because the app uses Tailwind v4's class-based dark mode (per
  * frontend/src/styles/tokens/admin.css:120 `.dark .admin-theme` selector).
  */
-async function smokeAdminRoute(
+export async function smokeAdminRoute(
   page,
   routePath,
   locale,
@@ -850,7 +850,20 @@ async function smokeAdminRoute(
     hasSeededData,
     ready: pageReadiness.ready && viewportMatches && themeMatches && hasSeededData,
   }
-  if (!verifiedPageReadiness.ready) guard.record("page_not_ready", { path: routePath })
+  if (!verifiedPageReadiness.ready) {
+    guard.record("page_not_ready", { path: routePath })
+    // Evidence for the artifact only: `screenshotPath` stays null, so the run stays red.
+    try {
+      const basename = buildAdminCaptureBasename(routePath, locale, theme, captureConfig)
+      await page.screenshot({
+        path: path.join(outDir, `failed-${basename}.png`),
+        fullPage: true,
+        timeout: 10_000,
+      })
+    } catch {
+      console.warn(`   failed-page screenshot failed for ${routePath}/${locale}/${theme}`)
+    }
+  }
   const finalPath = safeAdminPathname(finalUrl) ?? "unrecognized"
   const redirectedToLogin = finalPath === "/login"
 
