@@ -17,6 +17,7 @@ import { useScheduleURLSync } from "@/hooks/useScheduleURLSync"
 import { getConfirmedUserId } from "@/stores/authIdentity"
 import { acceptBrowserSessionGeneration } from "@/stores/sessionEpoch"
 import type { UserState } from "@/types/Auth"
+import type { LessonParity } from "@/components/schedule/scheduleUtils"
 
 const {
   apiMocks,
@@ -35,7 +36,7 @@ const {
   const lesson = {
     id: "lesson-42",
     weekday: "Monday",
-    parity: "odd" as const,
+    parity: "odd" as LessonParity,
     start_time: "08:00",
     end_time: "09:30",
     subject: "Linear Algebra",
@@ -158,6 +159,14 @@ vi.mock("@/hooks/useMediaQuery", () => ({
 vi.mock("@/hooks/useURLState", () => ({
   useURLState: () => ({ params: urlState.params, setParam: urlState.setParam }),
 }))
+
+// The real hook runs; the spy only shows what the page hands to it.
+vi.mock("@/hooks/useScheduleURLSync", async () => {
+  const actual = await vi.importActual<typeof import("@/hooks/useScheduleURLSync")>(
+    "@/hooks/useScheduleURLSync"
+  )
+  return { useScheduleURLSync: vi.fn(actual.useScheduleURLSync) }
+})
 
 vi.mock("@/hooks/useLessonNotes", () => ({
   useLessonNotesMap: () => new Map<string, boolean>(),
