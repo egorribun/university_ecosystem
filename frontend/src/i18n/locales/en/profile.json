@@ -1,12 +1,5 @@
 {
   "pageTitle": "My Profile",
-  "nowPlaying": {
-    "openSpotifyWithTrack": "Open in Spotify: {{track}}",
-    "openSpotify": "Open Spotify",
-    "albumFallback": "Album cover",
-    "paused": "Paused",
-    "progress": "Track progress"
-  },
   "aria": {
     "page": "Profile",
     "copyEmail": "Copy email",
@@ -40,14 +33,11 @@
     "organizer": "Organizer"
   },
   "snackbar": {
-    "spotifyConnected": "Spotify connected",
-    "spotifyError": "Spotify connection failed",
     "copied": "Copied",
     "profileUpdated": "Profile updated",
     "error": "Error"
   },
   "sections": {
-    "nowPlaying": "Now playing",
     "achievements": "Achievements"
   },
   "form": {

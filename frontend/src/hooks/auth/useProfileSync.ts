@@ -152,7 +152,7 @@ export const resolveAuthLoading = (initializing: boolean, authOperation: boolean
 // See: OWASP WSTG-SESS-09 — sensitive data in localStorage.
 export type CachedUserSnapshot = Pick<
   User,
-  "id" | "full_name" | "group_id" | "avatar_url" | "cover_url" | "is_active" | "spotify_connected"
+  "id" | "full_name" | "group_id" | "avatar_url" | "cover_url" | "is_active"
 > &
   Partial<
     Pick<User, "mfa_required" | "mfa_default_method" | "mfa_last_verified_at" | "totp_enrollments">
@@ -338,7 +338,6 @@ export const createOptimisticUser = (snapshot: CachedUserSnapshot): User => {
     group_id: snapshot.group_id ?? null,
     avatar_url: snapshot.avatar_url ?? null,
     cover_url: snapshot.cover_url ?? null,
-    spotify_connected: snapshot.spotify_connected ?? false,
     // Profile_detail and education_path are not cached (contain PII).
     profile_detail: undefined,
     education_path: undefined,
@@ -745,7 +744,6 @@ export const persistUserToCacheAsync = async (
         group_id: value.group_id,
         avatar_url: value.avatar_url,
         cover_url: value.cover_url,
-        spotify_connected: value.spotify_connected,
         preferences: value.preferences,
         is_active: value.is_active,
         mfa_required: value.mfa_required,
@@ -935,7 +933,6 @@ export const buildSsrStubUser = (role: string): User => ({
   group_id: null,
   avatar_url: null,
   cover_url: null,
-  spotify_connected: false,
   profile_detail: undefined,
   education_path: undefined,
   preferences: undefined,
@@ -963,7 +960,6 @@ export const buildLhciMockUser = (): User => ({
   group_id: null,
   avatar_url: null,
   cover_url: null,
-  spotify_connected: false,
   profile_detail: undefined,
   education_path: undefined,
   preferences: null,
@@ -1055,7 +1051,6 @@ const resolveInitialUserStateWithoutLhci = ({
     group_id: null,
     avatar_url: null,
     cover_url: null,
-    spotify_connected: false,
     profile_detail: undefined,
     education_path: undefined,
     preferences: undefined,

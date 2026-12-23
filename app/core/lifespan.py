@@ -96,25 +96,6 @@ async def _startup_database_and_di(app: FastAPI) -> None:
     # Bind FastAPI app so NATS task workers can resolve Dishka DI.
     nats_broker.set_app(app)
 
-    # Fail fast in production when SPOTIFY_TOKEN_SECRET
-    # is not independently configured. Using SECRET_KEY as fallback couples Spotify
-    # token encryption to JWT signing — a routine SECRET_KEY rotation silently
-    # invalidates all stored Spotify OAuth tokens with no error surfaced to users.
-    if not settings.spotify_token_secret:
-        if not _is_development_environment():
-            raise RuntimeError(
-                "SPOTIFY_TOKEN_SECRET must be set to an independent Fernet key. "
-                "Falling back to SECRET_KEY couples Spotify token encryption to JWT "
-                "signing — rotating SECRET_KEY will silently invalidate all stored "
-                "Spotify OAuth tokens. Set SPOTIFY_TOKEN_SECRET in your .env file."
-            )
-        _logger.warning(
-            "SPOTIFY_TOKEN_SECRET is not set — Spotify token encryption falls back to "
-            "a key derived from SECRET_KEY. Rotating SECRET_KEY will invalidate all "
-            "stored Spotify OAuth tokens. Set SPOTIFY_TOKEN_SECRET to an independent "
-            "Fernet key to decouple the two secrets. (dev/local/testing mode only)"
-        )
-
 
 async def _startup_websocket_and_flags(app: FastAPI) -> None:
     """Stage 2: WebSocket management and feature flag recovery."""

@@ -1,12 +1,5 @@
 {
   "pageTitle": "Мой профиль",
-  "nowPlaying": {
-    "openSpotifyWithTrack": "Открыть в Spotify: {{track}}",
-    "openSpotify": "Открыть Spotify",
-    "albumFallback": "Обложка альбома",
-    "paused": "Пауза",
-    "progress": "Прогресс трека"
-  },
   "aria": {
     "page": "Профиль",
     "copyEmail": "Скопировать email",
@@ -40,14 +33,11 @@
     "organizer": "Организатор"
   },
   "snackbar": {
-    "spotifyConnected": "Spotify подключён",
-    "spotifyError": "Ошибка подключения Spotify",
     "copied": "Скопировано",
     "profileUpdated": "Профиль обновлён",
     "error": "Ошибка"
   },
   "sections": {
-    "nowPlaying": "Сейчас играет",
     "achievements": "Достижения"
   },
   "form": {

@@ -29,14 +29,9 @@ from app.core.ratelimit.strategies.redis import RedisSlidingWindowStrategy
 def _valid_production_settings() -> dict[str, object]:
     """Build a fully valid synthetic production config except ES password."""
     secret_key = secrets.token_urlsafe(48)
-    spotify_key = Fernet.generate_key().decode("ascii")
-    spotify_material = base64.urlsafe_b64decode(spotify_key.encode("ascii"))
     fallback_material = hashlib.sha256(secret_key.encode("utf-8")).digest()
     totp_key = Fernet.generate_key().decode("ascii")
-    while base64.urlsafe_b64decode(totp_key.encode("ascii")) in {
-        spotify_material,
-        fallback_material,
-    }:
+    while base64.urlsafe_b64decode(totp_key.encode("ascii")) == fallback_material:
         totp_key = Fernet.generate_key().decode("ascii")
 
     database_password = secrets.token_urlsafe(24)
@@ -47,7 +42,6 @@ def _valid_production_settings() -> dict[str, object]:
             f"{database_password}@pgbouncer:5432/aud467_settings_contract"
         ),
         "secret_key": secret_key,
-        "spotify_token_secret": spotify_key,
         "nats_auth_token": secrets.token_urlsafe(32),
         "mfa_totp_encryption_keys": f"active:{totp_key}",
         "mfa_totp_active_encryption_key_id": "active",
@@ -149,9 +143,6 @@ def _clear_secret_file_inputs(monkeypatch: pytest.MonkeyPatch) -> None:
         "SMTP_USER",
         "SMTP_PASSWORD",
         "SPICEDB_PRESHARED_KEY_FILE",
-        "SPOTIFY_CLIENT_SECRET_FILE",
-        "SPOTIFY_OAUTH_STATE_SECRET_FILE",
-        "SPOTIFY_TOKEN_SECRET_FILE",
         "STORAGE_S3_ACCESS_KEY_ID_FILE",
         "STORAGE_S3_SECRET_ACCESS_KEY_FILE",
         "TOKEN_HMAC_SECRET_FILE",

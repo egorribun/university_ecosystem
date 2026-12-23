@@ -2,9 +2,10 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 
 import { withExpectedConsole } from "@/tests/strictConsole"
 import { getDatabase, resetDatabaseForTesting } from "../index"
-import { OFFLINE_DATABASE_NAME, pendingOfflineDatabasePurge, purgeOfflineDatabase } from "../purge"
+import { pendingOfflineDatabasePurge, purgeOfflineDatabase } from "../purge"
 
-const STORAGE_PREFIX = `rxdb-dexie-${OFFLINE_DATABASE_NAME}--`
+// Spelled out: browsers already hold data under this name.
+const STORAGE_PREFIX = "rxdb-dexie-university_ecosystem_rxdb--"
 const PRIVATE_TEXT = "purge-probe-7f3a9c private chat text"
 
 const openRaw = (name: string): Promise<IDBDatabase> =>

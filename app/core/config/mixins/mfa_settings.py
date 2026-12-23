@@ -168,28 +168,20 @@ class MfaSettingsMixin:
                 "MFA_TOTP_ACTIVE_ENCRYPTION_KEY_ID must identify a configured "
                 "MFA_TOTP_ENCRYPTION_KEYS entry"
             )
-        spotify_keys = {
-            key.strip()
-            for key in str(getattr(self, "spotify_token_secret", "") or "").split(",")
-            if key.strip()
-        }
-        # The historical fallback remains an encryption key even when an
-        # explicit Spotify key ring is configured, so keep it in the separation
-        # check for every TOTP active key.
+        # Earlier releases could encrypt TOTP enrollments with a key derived from
+        # SECRET_KEY, so that key is never the active one (ADR-062).
         secret_key = str(getattr(self, "secret_key", "") or "").strip()
         if secret_key:
-            spotify_keys.add(
-                base64.urlsafe_b64encode(
-                    hashlib.sha256(secret_key.encode("utf-8")).digest()
-                ).decode("ascii")
-            )
-        spotify_key_materials = {_decode_totp_fernet_key(key) for key in spotify_keys}
-        active_key_material = _decode_totp_fernet_key(keys[active_id])
-        if active_key_material in spotify_key_materials:
-            raise ValueError(
-                "The active MFA_TOTP encryption key must be independent of "
-                "SPOTIFY_TOKEN_SECRET"
-            )
+            derived_key = base64.urlsafe_b64encode(
+                hashlib.sha256(secret_key.encode("utf-8")).digest()
+            ).decode("ascii")
+            if _decode_totp_fernet_key(keys[active_id]) == _decode_totp_fernet_key(
+                derived_key
+            ):
+                raise ValueError(
+                    "The active MFA_TOTP encryption key must not be derived from "
+                    "SECRET_KEY"
+                )
         return self
 
     @field_validator("mfa_totp_issuer")

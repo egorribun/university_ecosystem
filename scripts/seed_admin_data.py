@@ -218,16 +218,6 @@ DEAD_LETTER_JOBS = [
         "retry_count": 1,
         "status": JobStatus.PENDING.value,
     },
-    {
-        "job_type": "spotify_sync",
-        "payload": {
-            "user_id": "01234567-89ab-cdef-0123-456789abcdef",
-            "operation": "refresh_currently_playing",
-        },
-        "error_message": "401 Unauthorized: refresh token expired",
-        "retry_count": 3,
-        "status": JobStatus.FAILED.value,
-    },
 ]
 
 

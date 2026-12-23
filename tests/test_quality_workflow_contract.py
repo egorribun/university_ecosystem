@@ -140,7 +140,7 @@ UPLOAD_ARTIFACT_ACTION_PIN = (
     "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9"
 )
 CODEQL_UPLOAD_SARIF_ACTION_PIN = (
-    "github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3"
+    "github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c"
 )
 CAPTURE_ALLOWED_CONDITIONAL_ORS = (
     'if [[ "$BASE_SHA" == "$ZERO_SHA" || "$CANDIDATE_SHA" == "$ZERO_SHA" ]]; then',

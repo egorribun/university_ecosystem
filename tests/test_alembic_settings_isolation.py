@@ -53,9 +53,7 @@ def _configure_runtime_environment(*, include_idempotency):
     from cryptography.hazmat.primitives import serialization
     from cryptography.hazmat.primitives.asymmetric import rsa
 
-    spotify_key = Fernet.generate_key().decode("ascii")
     totp_key = Fernet.generate_key().decode("ascii")
-    assert spotify_key != totp_key
     private_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
     private_pem = private_key.private_bytes(
         encoding=serialization.Encoding.PEM,
@@ -79,7 +77,6 @@ def _configure_runtime_environment(*, include_idempotency):
     }
     generated.update(
         {
-            "SPOTIFY_TOKEN_SECRET": spotify_key,
             "MFA_TOTP_ENCRYPTION_KEYS": f"isolated:{totp_key}",
             "MFA_TOTP_ACTIVE_ENCRYPTION_KEY_ID": "isolated",
             "CACHE_REDIS_URL": "redis://cache.alembic-isolation.invalid:6379/0",

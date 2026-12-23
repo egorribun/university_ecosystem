@@ -3,7 +3,7 @@ import { createHash } from "node:crypto"
 import { describe, expect, it } from "vitest"
 import { CAMPUS_STRUCTURE_ACADEMIC } from "@/data/campusBuildingsStructureAcademic"
 import { CAMPUS_STRUCTURE_ADMINISTRATIVE } from "@/data/campusBuildingsStructureAdministrative"
-import { CAMPUS_STRUCTURE_RESIDENTIAL } from "@/data/campusBuildingsStructureResidential"
+import { createResidentialStructure } from "@/data/campusBuildingsStructureResidential"
 import {
   BUILDING_IDS,
   MAP_CATEGORIES,
@@ -46,7 +46,7 @@ const toStructuralShape = (building: {
 describe("campus building data helpers", () => {
   it("keeps the canonical residential campus dataset byte-for-byte stable", () => {
     const digest = createHash("sha256")
-      .update(JSON.stringify(CAMPUS_STRUCTURE_RESIDENTIAL))
+      .update(JSON.stringify(createResidentialStructure()))
       .digest("hex")
 
     // Keep the deterministic test vector readable while avoiding a false
@@ -106,7 +106,7 @@ describe("campus building data helpers", () => {
     const structuralData = [
       ...CAMPUS_STRUCTURE_ACADEMIC,
       ...CAMPUS_STRUCTURE_ADMINISTRATIVE,
-      ...CAMPUS_STRUCTURE_RESIDENTIAL,
+      ...createResidentialStructure(),
     ]
 
     expect(structuralData.map((building) => building.letter)).toEqual(BUILDING_IDS)

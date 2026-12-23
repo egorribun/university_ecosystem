@@ -67,7 +67,6 @@ describe("useProfileSync — signPayload (HMAC-SHA256 base64)", () => {
     avatar_url: null,
     cover_url: null,
     is_active: true,
-    spotify_connected: false,
   } as unknown as CachedUserSnapshot
 
   const VALID_SNAPSHOT = {
@@ -114,7 +113,6 @@ describe("useProfileSync — encryptData (AES-GCM)", () => {
     avatar_url: null,
     cover_url: null,
     is_active: true,
-    spotify_connected: false,
   } as unknown as CachedUserSnapshot
 
   it("returns a string formatted as 'saltHex:ivHex:base64'", async () => {

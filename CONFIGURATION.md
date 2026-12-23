@@ -30,6 +30,12 @@ corresponding plaintext variable.
 | `NOTIFICATIONS_DATABASE_URL` | Compose stacks only: `ue_worker` login for the notifications worker. Membership in `ue_rls_bypass` lets its schedule-reminder scan read every tenant. The application does not read this name. | Required by `docker-compose.yml` |
 | `MIGRATION_DATABASE_URL` | Compose stacks only: `ue_migrator` login for the `migrations` service (`alembic upgrade head`). It owns the schema and is the only superuser login outside bootstrap. The application does not read this name. | Required by `docker-compose.yml` |
 | `UE_APP_DB_PASSWORD`, `UE_WORKER_DB_PASSWORD`, `UE_MIGRATOR_DB_PASSWORD`, `UE_SPICEDB_DB_PASSWORD`, `UE_TEMPORAL_DB_PASSWORD` | Compose and bootstrap inputs: passwords for the `ue_app`, `ue_worker`, `ue_migrator`, `ue_spicedb`, and `ue_temporal` logins. `start-docker.ps1` generates them as alphanumeric values; `postgres-roles-init` applies them on every start. | Generated |
+| `UE_BACKUP_DB_PASSWORD_SOURCE_FILE` | Production Compose only, required: the secret file with the password of the read-only `ue_backup` login. `postgres-roles-init` applies it on every start. The application does not read this name. | Required by `docker-compose.prod.yml` |
+| `DB_BACKUP_TIMES` | Production Compose only: local times (`HH:MM`, space separated) at which the databases and the uploaded files are backed up. The application does not read this name. See [the backup runbook](docs/runbooks/database-backup-restore.md#compose-database-backup-sidecar). | `02:00 14:00` |
+| `DB_BACKUP_TIMEZONE` | Production Compose only: time zone of `DB_BACKUP_TIMES`; the zone must exist in the image's tzdata. Production runs on Moscow time, which has no daylight saving time. | `Europe/Moscow` |
+| `DB_BACKUP_KEEP` | Production Compose only: number of newest dumps per database, and of files manifests, kept on the server (14 is 7 days at two a day); older ones are deleted only after a new backup succeeded. | `14` |
+| `BACKUP_ALERT_EMAIL`, `BACKUP_ALERT_REPEAT_INTERVAL` | Optional e-mail for failed or overdue Compose backups, on only with `docker-compose.backup-alerts.yml`: the recipient (empty sends nothing) and how often a lasting problem is mailed again; see [the backup runbook](docs/runbooks/database-backup-restore.md#e-mail-alerts). | Off, `12h` |
+| `BACKUP_OFFHOST_ENDPOINT_URL`, `BACKUP_OFFHOST_BUCKET`, `BACKUP_OFFHOST_ACCESS_KEY_ID_SOURCE_FILE`, `BACKUP_OFFHOST_SECRET_ACCESS_KEY_SOURCE_FILE` | Optional off-host copy of the Compose backups, on only with `docker-compose.backup-offhost.yml`; see [the backup runbook](docs/runbooks/database-backup-restore.md#compose-database-backup-sidecar) for these and the optional `BACKUP_OFFHOST_*` settings. | Off |
 | `DATABASE_POOL_SIZE` | Base SQLAlchemy pool size; defaults to `2 * cgroup-aware CPU count + 1` (CPU quota capped at 32) | Formula |
 | `DATABASE_MAX_OVERFLOW` | Additional connections above the base pool; defaults to `4 * cgroup-aware CPU count` | Formula |
 | `DATABASE_POOL_TIMEOUT` | Connection timeout (seconds) | `30.0` |
@@ -40,9 +46,9 @@ corresponding plaintext variable.
 | `SLOW_QUERY_THRESHOLD_MS` | Threshold for slow query alerts | `500.0` |
 | `SLOW_QUERY_EXPLAIN_ENABLED` | Include `EXPLAIN` details for slow queries | `false` |
 
-**Database login roles.** `infrastructure/postgres-roles/bootstrap-app-roles.sql` and `infrastructure/postgres-roles/bootstrap-service-roles.sql` provision the Compose roles inside `postgres-roles-init` on every start, before migrations. The narrower grants of the audit, event-store, tenant and migration-ledger tables (`bootstrap-narrow-grants.sql`) are applied there and again after `alembic upgrade head` by partition maintenance, in the Compose `migrations` service and in the Helm migration Job, so the tables a first migration creates are narrowed without a second start. The file narrows whichever of `ue_app` and `ue_worker` exist (a hand-provisioned database without the notifications worker starts) and fails, naming the grants, when a runtime login would keep one or runs the migrations itself. `ue_app` (backend, outbox worker) and `ue_worker` (notifications worker) are `NOSUPERUSER NOBYPASSRLS` with DML grants only. `ue_migrator` owns the application schema and runs Alembic only; it is a superuser because the baseline creates the non-trusted pgvector extension and comments on it. `ue_spicedb` (`NOSUPERUSER NOBYPASSRLS`) owns only the `spicedb` database and runs both `spicedb-migrate` and `spicedb`; `ue_temporal` (`NOSUPERUSER NOBYPASSRLS`) owns only the `temporal` and `temporal_visibility` databases and runs both `temporal-admin-tools` and `temporal`. Neither service role has `CONNECT` on the application database.
+**Database login roles.** `infrastructure/postgres-roles/bootstrap-app-roles.sql` and `infrastructure/postgres-roles/bootstrap-service-roles.sql` provision the Compose roles inside `postgres-roles-init` on every start, before migrations. The narrower grants of the audit, event-store, tenant and migration-ledger tables (`bootstrap-narrow-grants.sql`) are applied there and again after `alembic upgrade head` by partition maintenance, in the Compose `migrations` service and in the Helm migration Job, so the tables a first migration creates are narrowed without a second start. The file narrows whichever of `ue_app` and `ue_worker` exist (a hand-provisioned database without the notifications worker starts) and fails, naming the grants, when a runtime login would keep one or runs the migrations itself. `ue_app` (backend, outbox worker) and `ue_worker` (notifications worker) are `NOSUPERUSER NOBYPASSRLS` with DML grants only. `ue_migrator` owns the application schema and runs Alembic only; it is a superuser because the baseline creates the non-trusted pgvector extension and comments on it. `ue_spicedb` (`NOSUPERUSER NOBYPASSRLS`) owns only the `spicedb` database and runs both `spicedb-migrate` and `spicedb`; `ue_temporal` (`NOSUPERUSER NOBYPASSRLS`) owns only the `temporal` and `temporal_visibility` databases and runs both `temporal-admin-tools` and `temporal`. Neither service role has `CONNECT` on the application database. In the production Compose stack `bootstrap-backup-role.sql` also provisions `ue_backup` for the `db-backup` sidecar: `NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION BYPASSRLS`, read access to the four databases and nothing else; it exists only where its password is configured.
 
-**Runtime credential scope.** Compose gives each container only the credentials it needs, enforced by `tests/test_compose_runtime_credential_isolation.py`. The backend and migrations take the names-only `docker-compose.runtime-app.allowlist`, and the notifications and outbox workers take `docker-compose.runtime-worker.allowlist` (full stack: the launcher-redacted `.env.docker.workers`). An allowlisted name is injected only when the interpolation file (`.env` or `.env.docker`) defines it. The superuser password, the role passwords and the URLs that embed them are never listed. The backend and outbox worker receive only `DATABASE_URL` (`ue_app`), the notifications worker only its own `ue_worker` URL, migrations only `ue_migrator`, SpiceDB and `spicedb-migrate` only `ue_spicedb`, and Temporal and `temporal-admin-tools` only `ue_temporal`. Only the bootstrap one-shots (`postgres-roles-init`, `postgres-databases-init`) and the `postgres` server may see the superuser password, and `postgres-roles-init` the role passwords. Membership in `ue_rls_bypass` is the only grant that lifts the tenant policies for query access, and a session GUC never lifts them. Maintenance jobs need different authority: `pg_dump` runs with `row_security=off`, so a dump login needs the `BYPASSRLS` attribute, because membership does not satisfy it. Provision a SELECT-only `BYPASSRLS` login for `backup-database-url`. The `migrate_passwords` inventory fails closed unless its login is a `ue_rls_bypass` member.
+**Runtime credential scope.** Compose gives each container only the credentials it needs, enforced by `tests/test_compose_runtime_credential_isolation.py`. The backend and migrations take the names-only `docker-compose.runtime-app.allowlist`, and the notifications and outbox workers take `docker-compose.runtime-worker.allowlist` (full stack: the launcher-redacted `.env.docker.workers`). An allowlisted name is injected only when the interpolation file (`.env` or `.env.docker`) defines it. The superuser password, the role passwords and the URLs that embed them are never listed. The backend and outbox worker receive only `DATABASE_URL` (`ue_app`), the notifications worker only its own `ue_worker` URL, migrations only `ue_migrator`, SpiceDB and `spicedb-migrate` only `ue_spicedb`, and Temporal and `temporal-admin-tools` only `ue_temporal`. Only the bootstrap one-shots (`postgres-roles-init`, `postgres-databases-init`) and the `postgres` server may see the superuser password, and `postgres-roles-init` the role passwords. The production `db-backup` sidecar holds one password of its own, from the `ue_backup_db_password` secret file. Membership in `ue_rls_bypass` is the only grant that lifts the tenant policies for query access, and a session GUC never lifts them. Maintenance jobs need different authority: `pg_dump` runs with `row_security=off`, so a dump login needs the `BYPASSRLS` attribute, because membership does not satisfy it. Provision a SELECT-only `BYPASSRLS` login for `backup-database-url`. The `migrate_passwords` inventory fails closed unless its login is a `ue_rls_bypass` member.
 
 ---
 
@@ -163,9 +169,6 @@ local-key operations and S3 behavior are unchanged.
 
 | Variable | Description | Default |
 |----------|-------------|---------|
-| `SPOTIFY_CLIENT_ID` | Spotify Client ID | Empty |
-| `SPOTIFY_CLIENT_SECRET` | Spotify Secret (`_FILE` supported) | Empty |
-| `SPOTIFY_OAUTH_STATE_SECRET`| Secret for OAuth2 state JWTs | Empty |
 | `SPICEDB_ENDPOINT` | SpiceDB gRPC endpoint | `spicedb:50051` |
 | `SPICEDB_PRESHARED_KEY` | SpiceDB auth key (`_FILE` supported); the development sentinel is rejected outside development | `development-preshared-key` (development only) |
 | `ELASTICSEARCH_URL` | Search engine endpoint; production/staging requires `https://` | `http://localhost:9200` (local only) |
@@ -233,14 +236,14 @@ local-key operations and S3 behavior are unchanged.
 > through the environment and does not support `_FILE`. Other settings do not
 > automatically accept a `_FILE` suffix.
 
-The active TOTP key must be independent of every configured Spotify key and of
-Spotify's `SECRET_KEY`-derived fallback. During migration, a non-active TOTP ring
-entry may retain the previous Spotify key so existing enrollment ciphertext
-remains readable. New writes always use the active TOTP key. Local development
-with an empty ring derives a domain-separated key from `SECRET_KEY`; this fallback
-is rejected outside development/testing. The explicit non-auth `outbox-worker` and
-`notifications-worker` roles may start without the ring; TOTP crypto calls in those
-roles fail closed.
+The active TOTP key must be independent of the legacy `SECRET_KEY`-derived key
+that releases with the Spotify integration could use. A non-active TOTP ring
+entry may retain that derived key, or the former Spotify token key, so existing
+enrollment ciphertext remains readable. New writes always use the active TOTP
+key. Local development with an empty ring derives a domain-separated key from
+`SECRET_KEY`; this fallback is rejected outside development/testing. The explicit
+non-auth `outbox-worker` and `notifications-worker` roles may start without the
+ring; TOTP crypto calls in those roles fail closed.
 
 ---
 
@@ -331,9 +334,6 @@ and are not part of this inventory.
 | `ELASTICSEARCH_USER` | Elasticsearch user. Defined in `app/core/config/integrations.py`. | `elastic` |
 | `FLAGD_HOST` | Flagd host. Defined in `app/core/config/integrations.py`. | `localhost` |
 | `FLAGD_PORT` | Flagd port. Defined in `app/core/config/integrations.py`. | `8013` |
-| `SPOTIFY_REDIRECT_URI` | Spotify redirect URI. Defined in `app/core/config/integrations.py`. | `http://localhost:8000/spotify/callback` |
-| `SPOTIFY_SCOPES` | Spotify scopes. Defined in `app/core/config/integrations.py`. | `user-read-currently-playing user-read-playback-state` |
-| `SPOTIFY_TOKEN_SECRET` | Spotify token secret. Defined in `app/core/config/integrations.py`. | Empty |
 
 ### `app/core/config/mixins/cors_settings.py`
 
@@ -362,7 +362,7 @@ and are not part of this inventory.
 | `ENABLE_COOP` | Enable coop. Defined in `app/core/config/mixins/csp_settings.py`. | `true` |
 | `ENABLE_CORP` | Enable corp. Defined in `app/core/config/mixins/csp_settings.py`. | `true` |
 | `ENABLE_STRICT_SECURITY_HEADERS` | Enable strict security headers. Defined in `app/core/config/mixins/csp_settings.py`. | Unset |
-| `SECURITY_CONNECT_SRC_EXTRA` | Security connect src extra. Defined in `app/core/config/mixins/csp_settings.py`. | `https://api.open-meteo.com,https://api.spotify.com,https://fcm.googleapis.com,https://fcmregistrations.googleapis.com,https://tiles.openfreemap.org,https://*.push.services.mozilla.com,https://updates.push.services.mozilla.com,https://*.push.apple.com` |
+| `SECURITY_CONNECT_SRC_EXTRA` | Security connect src extra. Defined in `app/core/config/mixins/csp_settings.py`. | `https://api.open-meteo.com,https://fcm.googleapis.com,https://fcmregistrations.googleapis.com,https://tiles.openfreemap.org,https://*.push.services.mozilla.com,https://updates.push.services.mozilla.com,https://*.push.apple.com` |
 | `SECURITY_COOKIE_SAMESITE_OVERRIDE` | Security cookie samesite override. Defined in `app/core/config/mixins/csp_settings.py`. | Empty |
 | `SECURITY_CSP_REPORT_ONLY` | Security CSP report only. Defined in `app/core/config/mixins/csp_settings.py`. | Unset |
 | `SECURITY_CSP_REPORT_URI` | Security CSP report URI. Defined in `app/core/config/mixins/csp_settings.py`. | Empty |

@@ -83,7 +83,6 @@ async def create_admin_user(
         exclude={
             "invite_code",
             "password",
-            "spotify_connected",
             "avatar_url",
             "cover_url",
         }

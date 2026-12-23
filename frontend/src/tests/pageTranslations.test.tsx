@@ -91,9 +91,6 @@ const {
       dnd_end: null,
       timezone: null,
     },
-    spotify_connected: false,
-    spotify_display_name: null,
-    spotify_is_connected: false,
     is_active: true,
     mfa_required: false,
     mfa_default_method: null,
@@ -257,10 +254,6 @@ const {
     if (url === "/groups") return Promise.resolve({ data: scheduleGroups })
     if (url.startsWith("/schedule/")) return Promise.resolve({ data: scheduleLessons })
     if (url === "/users") return Promise.resolve({ data: adminUsers })
-    if (url === "/spotify/auth-url")
-      return Promise.resolve({
-        data: { url: "https://accounts.spotify.com/authorize?client_id=1" },
-      })
     return Promise.resolve({ data: [] })
   })
 
@@ -378,16 +371,6 @@ vi.mock("@/contexts/AuthContext", () => ({
 
 vi.mock("@/hooks/useScheduleData", () => ({
   useScheduleData: () => scheduleDataMock,
-}))
-
-vi.mock("@/hooks/useNowPlaying", () => ({
-  useNowPlaying: () => ({
-    data: null,
-    isFetching: false,
-    status: "success",
-    refetch: vi.fn(),
-  }),
-  nowPlayingQueryKey: ["now-playing"],
 }))
 
 vi.mock("@/hooks/useWeather", () => ({

@@ -1,12 +1,14 @@
 """Contract for the database backup cadence: every 12 hours (owner decision 2026-12-17).
 
-The Helm backup CronJob is the only scheduled backup. Its default schedule must run
-twice a day, 12 hours apart. The Job history limits and the 24-hour Job TTL are not
-part of the decision and stay as they were: the TTL bounds how long finished Jobs stay
-visible, and the long-term history lives in the Job logs and the bucket objects.
-Compose has no scheduled backup, so its 12-hour cadence is an operator duty that the
-runbooks state. These tests pin the chart, the restore drill's default interval and
-the places that document the cadence.
+Two scheduled backups exist and they must agree. The Helm backup CronJob's default
+schedule runs twice a day, 12 hours apart. The production Compose stack runs the
+``db-backup`` pg_dump sidecar (owner decision 2026-12-20) at the same two slots, 02:00
+and 14:00, and keeps 14 dumps, which is 7 days; since owner decision 2026-12-22 the
+``backup-agent`` service adds the uploaded files on the same slots. The Job history limits and the
+24-hour Job TTL are not part of the decision and stay as they were: the TTL bounds how
+long finished Jobs stay visible, and the long-term history lives in the Job logs and
+the bucket objects. These tests pin the chart, the sidecar's slots against the chart,
+the restore drill's default interval and the places that document the cadence.
 """
 
 from __future__ import annotations
@@ -29,6 +31,9 @@ CADENCE_HOURS = 12
 HISTORY_LIMIT = 3
 SECONDS_PER_DAY = 24 * 60 * 60
 DECISION = "2026-12-17"
+COMPOSE_DECISION = "2026-12-20"
+COMPOSE_KEEP = 14
+COMPOSE_FILE = ROOT / "docker-compose.prod.yml"
 RUNBOOKS = ROOT / "docs" / "runbooks"
 BACKUP_RUNBOOK = RUNBOOKS / "database-backup-restore.md"
 DRILL_RUNBOOK = RUNBOOKS / "restore-drill.md"
@@ -138,21 +143,70 @@ def test_schedule_stays_overridable_through_values() -> None:
     assert cronjob["spec"]["schedule"] == "30 6 * * *"
 
 
-def test_compose_files_define_no_scheduled_backup() -> None:
+def _compose_services(compose_file: Path) -> dict[str, Any]:
+    # Compose's `!reset` and `!override` tags only mark merge behaviour.
+    source = compose_file.read_text(encoding="utf-8")
+    document = yaml.safe_load(source.replace("!override", "").replace("!reset", ""))
+    return document.get("services") or {}
+
+
+def _compose_default(value: str) -> str:
+    """The default of a ``${NAME:-default}`` interpolation."""
+    match = re.fullmatch(r"\$\{[A-Z_]+:-([^}]*)\}", value)
+    assert match is not None, value
+    return match.group(1)
+
+
+def _compose_slots(times: str) -> list[tuple[int, int]]:
+    return sorted(
+        (int(hour), int(minute))
+        for hour, minute in (item.split(":") for item in times.split())
+    )
+
+
+def test_only_the_production_compose_file_defines_a_backup_service() -> None:
     compose_files = sorted(ROOT.glob("docker-compose*.yml"))
-    assert compose_files
+    assert COMPOSE_FILE in compose_files
     for compose_file in compose_files:
-        # Compose's `!reset` and `!override` tags only mark merge behaviour.
-        source = compose_file.read_text(encoding="utf-8")
-        document = yaml.safe_load(source.replace("!override", "").replace("!reset", ""))
-        services = document.get("services") or {}
-        for name, service in services.items():
-            assert "backup" not in name, f"{compose_file.name}: {name}"
+        for name, service in _compose_services(compose_file).items():
             launch = " ".join(
-                str(service.get(key, "")) for key in ("command", "entrypoint", "image")
+                str(service.get(key, "")) for key in ("command", "entrypoint")
             )
+            if compose_file == COMPOSE_FILE and name in {
+                "db-backup",
+                "db-backup-init",
+                "backup-agent",
+            }:
+                continue
+            # Overlays only add settings to the agent: its TLS trust in the
+            # production TLS stack, and the off-host store.
+            if name == "backup-agent" and compose_file.name in {
+                "docker-compose.prod-tls.yml",
+                "docker-compose.backup-offhost.yml",
+            }:
+                assert "image" not in service and not launch.strip(), launch
+                continue
+            assert "backup" not in name, f"{compose_file.name}: {name}"
             assert "pg_dump" not in launch, f"{compose_file.name}: {name}"
-            assert "backup_db" not in launch, f"{compose_file.name}: {name}"
+            assert "backup.sh" not in launch, f"{compose_file.name}: {name}"
+
+
+def test_compose_sidecar_runs_at_the_helm_slots_and_keeps_seven_days(
+    backup_values: dict[str, Any],
+) -> None:
+    helm_hours = _daily_run_hours(backup_values["schedule"])
+    environment = _compose_services(COMPOSE_FILE)["db-backup"]["environment"]
+    slots = _compose_slots(_compose_default(environment["DB_BACKUP_TIMES"]))
+    # The same two slots on the clock, at the top of the hour.
+    assert slots == [(hour, 0) for hour in helm_hours]
+    assert _gaps_between_runs([hour for hour, _ in slots]) == [CADENCE_HOURS] * 2
+    keep = int(_compose_default(environment["DB_BACKUP_KEEP"]))
+    assert keep == COMPOSE_KEEP
+    assert keep == 7 * len(slots)
+    # Moscow time has no daylight saving, so the slots stay 12 hours apart.
+    assert _compose_default(environment["DB_BACKUP_TIMEZONE"]) == "Europe/Moscow"
+    # The two sidecar slots are inside the 24-hour RPO target with the 12-hour cadence.
+    assert CADENCE_HOURS * 2 <= restore_drill.checks.RPO_TARGET_SECONDS / 3600
 
 
 def test_backup_runbook_states_the_cadence_for_helm_and_compose() -> None:
@@ -168,16 +222,70 @@ def test_backup_runbook_states_the_cadence_for_helm_and_compose() -> None:
     assert "long-term history lives in the collected Job logs" in cadence
     assert "same three days" not in cadence
     assert "sets no `timeZone`" in cadence
-    assert "no scheduler and no scheduled backup service" in cadence
-    assert "at least every 12 hours" in cadence
+    # Compose: the sidecar of the 2026-12-20 decision, no longer an operator duty.
+    assert "runs the `db-backup` and `backup-agent`" in cadence
+    assert f"(owner decisions {COMPOSE_DECISION} and 2026-12-22" in cadence
+    assert "02:00 and 14:00 Moscow time" in cadence
+    assert f"newest {COMPOSE_KEEP} rounds (7 days)" in cadence
+    assert "#compose-database-backup-sidecar" in cadence
+    assert "no scheduler and no scheduled backup service" not in cadence
+    assert "at least every 12 hours" not in cadence
+    assert "back up the application, SpiceDB and Temporal databases" in cadence
+    assert "and the uploaded files" in cadence
+
+
+def test_backup_runbook_documents_the_sidecar_restore_retention_and_off_host_copy() -> (
+    None
+):
+    sidecar = _section(
+        BACKUP_RUNBOOK.read_text(encoding="utf-8"), "Compose database backup sidecar"
+    )
+    assert f"Owner decision ({COMPOSE_DECISION})" in sidecar
+    for name in ("DB_BACKUP_TIMES", "DB_BACKUP_TIMEZONE", "DB_BACKUP_KEEP"):
+        assert f"`{name}`" in sidecar
+    assert "`02:00 14:00`" in sidecar and "`Europe/Moscow`" in sidecar
+    assert "| `DB_BACKUP_KEEP` | `14` |" in sidecar
+    assert "Change the retention" in sidecar
+    assert "Copy the dumps off the host" in sidecar and "docker compose" in sidecar
+    assert "sha256sum -c" in sidecar
+    assert "restore_drill restore-dump" in sidecar
+    assert "Restore into the production stack" in sidecar
+    assert "has not been rehearsed on the production" in sidecar
+    assert "`ue_backup_db_password`" in sidecar
+    assert "never from the environment" in sidecar
+    # What the 2026-12-22 decision added, and what an operator must not assume.
+    assert "`docker-compose.observability.yml`" not in sidecar
+    assert "-f docker-compose.observability.yml" in sidecar
+    # The metric is the completion time, and a refused backup has a way out.
+    assert "When the newest successful backup completed" in sidecar
+    assert "backup.sh accept university" in sidecar
+    assert "scripts.backup_agent accept-files" in sidecar
+    assert "`BackupFailed`" in sidecar
+    assert "docker-compose.backup-offhost.yml" in sidecar
+    assert "What can be inconsistent" in sidecar
+    assert "datastore repair" in sidecar and "transaction-ids" in sidecar
+    # The one-shot is idempotent, and a failed slot is retried until it succeeds.
+    assert "every later `up` finds that done" in sidecar
+    assert "no dump for the latest slot yet; trying again in N s" in sidecar
+    assert "at most one hour" in sidecar
+    # The restore runs as the migration role; the RPO is not counted twice.
+    assert "--role=ue_migrator" in sidecar
+    assert "needs no new variable" not in sidecar
+    assert "plus the 12-hour interval" not in sidecar
 
 
 @pytest.mark.parametrize("guide", DEPLOY_GUIDES, ids=lambda path: path.name)
-def test_deployment_guides_state_the_schedule_and_the_compose_duty(guide: Path) -> None:
+def test_deployment_guides_state_the_schedule_and_the_compose_sidecar(
+    guide: Path,
+) -> None:
     text = guide.read_text(encoding="utf-8")
     assert f'backup.schedule: "{SCHEDULE}"' in text
     assert DECISION in text
+    assert COMPOSE_DECISION in text
     assert "runbooks/database-backup-restore.md#backup-cadence" in text
+    assert "runbooks/database-backup-restore.md#compose-database-backup-sidecar" in text
+    assert "`db-backup`" in text and "DB_BACKUP_KEEP" in text
+    assert "Compose has no backup scheduler" not in text
 
 
 def test_restore_drill_runbook_records_the_cadence_as_decided() -> None:
@@ -186,6 +294,9 @@ def test_restore_drill_runbook_records_the_cadence_as_decided() -> None:
     assert f"Cadence (owner decision, {DECISION})" in decisions
     assert "every 12 hours" in decisions
     assert f"`{SCHEDULE}`" in decisions
+    assert f"Compose backups (owner decision, {COMPOSE_DECISION})" in decisions
+    assert "`db-backup`" in decisions and "restore-dump" in decisions
+    assert "Compose has no scheduled backup job" not in decisions
     proposals = _section(text, "Proposals awaiting an owner decision")
     assert "**Cadence.**" not in proposals
     assert "Reference dataset" in proposals

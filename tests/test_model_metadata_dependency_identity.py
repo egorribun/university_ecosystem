@@ -14,7 +14,7 @@ from app.core.chat_constants import (
 )
 from app.core.config import storage
 from app.core.db.base import Base
-from app.core.db.encryption import EncryptedString, TotpEncryptedString
+from app.core.db.encryption import TotpEncryptedString
 from app.utils import encryption
 
 _MODEL_MODULES = (
@@ -32,7 +32,6 @@ _MODEL_MODULES = (
     "notifications",
     "quarantine",
     "schedule",
-    "spotify",
     "stories",
     "tenant",
     "users",
@@ -50,11 +49,7 @@ def test_runtime_and_all_model_modules_share_the_same_declarative_base() -> None
 
 
 def test_runtime_encryption_names_reexport_the_same_sqlalchemy_types() -> None:
-    assert encryption.EncryptedString is EncryptedString
     assert encryption.TotpEncryptedString is TotpEncryptedString
-    assert isinstance(
-        models.SpotifyIntegration.__table__.c.access_token.type, EncryptedString
-    )
     assert isinstance(
         models.MfaTotpEnrollment.__table__.c.secret.type, TotpEncryptedString
     )

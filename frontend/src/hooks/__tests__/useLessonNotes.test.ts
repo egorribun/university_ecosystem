@@ -135,6 +135,21 @@ describe("useLessonNotes", () => {
     }
   )
 
+  it("reads the indicators again when the listed lessons change", async () => {
+    idb.store.set(KEY("first"), { text: "one", updatedAt: 1 })
+    idb.store.set(KEY("second"), { text: "two", updatedAt: 2 })
+    const { result, rerender } = renderHook(({ ids }) => useLessonNotesMap(ids), {
+      initialProps: { ids: ["first"] },
+    })
+    await act(async () => {})
+    expect([...result.current.keys()]).toEqual(["first"])
+
+    rerender({ ids: ["second"] })
+    await act(async () => {})
+
+    expect([...result.current.keys()]).toEqual(["second"])
+  })
+
   it("loads only the new owner's note and indicator for the same lesson", async () => {
     idb.store.set(KEY("shared"), { text: "private A", updatedAt: 1 })
     idb.store.set(KEY("shared", "user-b"), { text: "private B", updatedAt: 2 })

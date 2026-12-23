@@ -2510,66 +2510,6 @@ export type SessionSigningKeyOut = {
 }
 
 /**
- * SpotifyAuthURL
- */
-export type SpotifyAuthUrl = {
-  /**
-   * Url
-   */
-  url: string
-}
-
-/**
- * SpotifyNowPlayingOut
- */
-export type SpotifyNowPlayingOut = {
-  /**
-   * Album Image Url
-   */
-  album_image_url?: string | null
-  /**
-   * Album Name
-   */
-  album_name?: string | null
-  /**
-   * Artists
-   */
-  artists?: Array<string>
-  /**
-   * Duration Ms
-   */
-  duration_ms?: number | null
-  /**
-   * Fetched At
-   */
-  fetched_at: string
-  /**
-   * Is Playing
-   */
-  is_playing: boolean
-  /**
-   * Preview Url
-   */
-  preview_url?: string | null
-  /**
-   * Progress Ms
-   */
-  progress_ms?: number | null
-  /**
-   * Track Id
-   */
-  track_id?: string | null
-  /**
-   * Track Name
-   */
-  track_name?: string | null
-  /**
-   * Track Url
-   */
-  track_url?: string | null
-}
-
-/**
  * StoryCreate
  */
 export type StoryCreate = {
@@ -2919,14 +2859,6 @@ export type UserCreate = {
   record_book_number?: string | null
   role?: UserRole
   /**
-   * Spotify Connected
-   */
-  spotify_connected?: boolean
-  /**
-   * Spotify Display Name
-   */
-  spotify_display_name?: string | null
-  /**
    * Telegram
    */
   telegram?: string | null
@@ -3122,18 +3054,6 @@ export type UserOut = {
    */
   recovery_codes_left?: number
   role?: UserRole
-  /**
-   * Spotify Connected
-   */
-  spotify_connected?: boolean
-  /**
-   * Spotify Display Name
-   */
-  spotify_display_name?: string | null
-  /**
-   * Spotify Is Connected
-   */
-  spotify_is_connected?: boolean | null
   /**
    * Telegram
    */
@@ -7387,7 +7307,7 @@ export type UnifiedSearchApiV1SearchGetData = {
     /**
      * Type
      *
-     * Search type: news, events, or all
+     * Search type: news, events, chats, or all
      */
     type?: string
     /**
@@ -7423,166 +7343,6 @@ export type UnifiedSearchApiV1SearchGetResponses = {
 
 export type UnifiedSearchApiV1SearchGetResponse =
   UnifiedSearchApiV1SearchGetResponses[keyof UnifiedSearchApiV1SearchGetResponses]
-
-export type SpotifyAuthUrlApiV1SpotifyAuthUrlGetData = {
-  body?: never
-  path?: never
-  query?: never
-  url: "/api/v1/spotify/auth-url"
-}
-
-export type SpotifyAuthUrlApiV1SpotifyAuthUrlGetErrors = {
-  /**
-   * Not authenticated, or the session is invalid or expired
-   */
-  401: unknown
-}
-
-export type SpotifyAuthUrlApiV1SpotifyAuthUrlGetResponses = {
-  /**
-   * Successful Response
-   */
-  200: SpotifyAuthUrl
-}
-
-export type SpotifyAuthUrlApiV1SpotifyAuthUrlGetResponse =
-  SpotifyAuthUrlApiV1SpotifyAuthUrlGetResponses[keyof SpotifyAuthUrlApiV1SpotifyAuthUrlGetResponses]
-
-export type SpotifyCallbackApiV1SpotifyCallbackGetData = {
-  body?: never
-  path?: never
-  query: {
-    /**
-     * Code
-     */
-    code: string
-    /**
-     * State
-     */
-    state: string
-  }
-  url: "/api/v1/spotify/callback"
-}
-
-export type SpotifyCallbackApiV1SpotifyCallbackGetErrors = {
-  /**
-   * Bad Request
-   */
-  400: unknown
-  /**
-   * Validation Error
-   */
-  422: HttpValidationError
-  /**
-   * Service Unavailable
-   */
-  503: unknown
-}
-
-export type SpotifyCallbackApiV1SpotifyCallbackGetError =
-  SpotifyCallbackApiV1SpotifyCallbackGetErrors[keyof SpotifyCallbackApiV1SpotifyCallbackGetErrors]
-
-export type SpotifyCallbackApiV1SpotifyCallbackGetResponses = {
-  /**
-   * Successful Response
-   */
-  200: unknown
-}
-
-export type DisconnectApiV1SpotifyDisconnectPostData = {
-  body?: never
-  path?: never
-  query?: never
-  url: "/api/v1/spotify/disconnect"
-}
-
-export type DisconnectApiV1SpotifyDisconnectPostErrors = {
-  /**
-   * Not authenticated, or the session is invalid or expired
-   */
-  401: unknown
-  /**
-   * The CSRF token is missing or does not match the cookie
-   */
-  403: unknown
-}
-
-export type DisconnectApiV1SpotifyDisconnectPostResponses = {
-  /**
-   * Response Disconnect Api V1 Spotify Disconnect Post
-   *
-   * Successful Response
-   */
-  200: {
-    [key: string]: boolean
-  }
-}
-
-export type DisconnectApiV1SpotifyDisconnectPostResponse =
-  DisconnectApiV1SpotifyDisconnectPostResponses[keyof DisconnectApiV1SpotifyDisconnectPostResponses]
-
-export type NowPlayingApiV1SpotifyNowPlayingGetData = {
-  body?: never
-  path?: never
-  query?: never
-  url: "/api/v1/spotify/now-playing"
-}
-
-export type NowPlayingApiV1SpotifyNowPlayingGetErrors = {
-  /**
-   * Not authenticated, or the session is invalid or expired
-   */
-  401: unknown
-  /**
-   * Spotify rate-limited the token refresh; retry after the Retry-After interval
-   */
-  429: unknown
-  /**
-   * Spotify could not refresh the access token
-   */
-  503: unknown
-}
-
-export type NowPlayingApiV1SpotifyNowPlayingGetResponses = {
-  /**
-   * Successful Response
-   */
-  200: SpotifyNowPlayingOut
-}
-
-export type NowPlayingApiV1SpotifyNowPlayingGetResponse =
-  NowPlayingApiV1SpotifyNowPlayingGetResponses[keyof NowPlayingApiV1SpotifyNowPlayingGetResponses]
-
-export type ListPlaylistsApiV1SpotifyPlaylistsGetData = {
-  body?: never
-  path?: never
-  query?: never
-  url: "/api/v1/spotify/playlists"
-}
-
-export type ListPlaylistsApiV1SpotifyPlaylistsGetErrors = {
-  /**
-   * Not authenticated, or the session is invalid or expired
-   */
-  401: unknown
-  /**
-   * Spotify rate-limited the token refresh; retry after the Retry-After interval
-   */
-  429: unknown
-  /**
-   * Spotify could not refresh the access token
-   */
-  503: unknown
-}
-
-export type ListPlaylistsApiV1SpotifyPlaylistsGetResponses = {
-  /**
-   * Response List Playlists Api V1 Spotify Playlists Get
-   *
-   * Successful Response
-   */
-  200: unknown
-}
 
 export type AttendanceSummaryApiV1StatsAttendanceGetData = {
   body?: never

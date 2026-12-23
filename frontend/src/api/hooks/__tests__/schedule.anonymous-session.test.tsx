@@ -98,6 +98,19 @@ describe("anonymous schedule-by-group reads", () => {
     expect(new Headers(call[1]?.headers).has("Authorization")).toBe(false)
   })
 
+  it("asks for Russian content when no language is chosen", async () => {
+    const client = makeClient()
+
+    await client.fetchQuery({ ...scheduleGroupsQueryOptions(true), retry: false })
+    await client.fetchQuery({ ...pageScheduleQueryOptions(groupId, true), retry: false })
+
+    const calls = vi.mocked(fetch).mock.calls
+    expect(calls).toHaveLength(2)
+    for (const call of calls) {
+      expect(new Headers(call[1]?.headers).get("Accept-Language")).toBe("ru")
+    }
+  })
+
   it("does not show account A groups or send a successor cookie from a stale tab", async () => {
     const accountAGroup = { id: "00000000-0000-0000-0000-000000000010", name: "Account A" }
     const publicGroup = { id: groupId, name: "Public Group" }

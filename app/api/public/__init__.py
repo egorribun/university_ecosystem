@@ -15,7 +15,6 @@ from app.api.public_config import router as campus_config_router
 from app.api.schedule import router as schedule_api_router
 from app.api.search import router as search_router
 from app.api.sessions import router as sessions_router
-from app.api.spotify import router as spotify_router
 from app.api.stats import router as stats_router
 from app.api.stories import router as stories_router
 from app.api.users import router as users_router
@@ -31,7 +30,6 @@ router.include_router(
 router.include_router(
     mfa_router, prefix="/auth", responses={401: {"description": "Unauthorized"}}
 )
-router.include_router(spotify_router)
 router.include_router(sessions_router)
 router.include_router(notifications_router)
 router.include_router(notification_dead_letters_router)

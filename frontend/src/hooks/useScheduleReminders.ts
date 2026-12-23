@@ -173,14 +173,12 @@ export function useScheduleReminders(todayLessons: Lesson[]) {
       prefs.minutesBefore > 0 || Object.values(prefs.overrides).some((minutes) => minutes > 0)
     if (!hasAnyActiveReminder) return
     if (permission !== "granted") {
-      if (hasAnyActiveReminder && todayLessons.length > 0) {
+      if (todayLessons.length > 0) {
         if (import.meta.env.DEV)
           logError("[schedule:reminders] Reminders enabled but notification permission denied")
       }
       return
     }
-    if (todayLessons.length === 0) return
-
     const scheduledIds = new Set<string>()
 
     for (const lesson of todayLessons) {

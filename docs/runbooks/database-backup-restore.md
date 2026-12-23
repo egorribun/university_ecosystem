@@ -219,13 +219,521 @@ preserved (see the [restore drill](restore-drill.md)).
   are never exceeded; long-term history lives in the collected Job logs and in the
   dump objects in the bucket. The chart never deletes uploaded dumps; how long they stay
   in the bucket is a storage lifecycle decision outside the chart.
-- **Compose.** The stack has no scheduler and no scheduled backup service. The
-  cadence is an operator duty: run the production-stack steps above (quiesce,
-  `snapshot`, start) at least every 12 hours and record each manifest key with its
-  time; a gap longer than 12 hours is a missed backup. Each run stops the
-  application writers, so this means two short outages a day. A non-quiesced
-  snapshot mode that would avoid them is still an open proposal in the restore
-  drill runbook.
+- **Compose.** The production stack runs the `db-backup` and `backup-agent`
+  services (owner decisions 2026-12-20 and 2026-12-22,
+  [below](#compose-database-backup-sidecar)): at 02:00 and 14:00 Moscow time they
+  back up the application, SpiceDB and Temporal databases and the uploaded files and
+  keep the newest 14 rounds (7 days) on the server, with no operator action and an
+  optional copy off the host. The paired `snapshot` of the production-stack steps
+  above remains the only way to capture the database and the objects at one point,
+  because it stops the application writers: run it before a release, a migration or
+  a storage change. A non-quiesced snapshot mode that would allow it twice a day is
+  still an open proposal in the restore drill runbook.
+
+## Compose database backup sidecar
+
+Owner decision (2026-12-20): the production Compose stack takes a backup every 12
+hours and keeps 14 of them (7 days) on the server. Owner decision (2026-12-22): it
+covers all three databases and the uploaded files, logs in with its own read-only
+database login, exposes metrics and an alert rule, and can copy the backups to a
+second place. The Helm CronJob keeps its own schedule; both run at 02:00 and 14:00.
+
+| Service | What it backs up | Volume |
+| --- | --- | --- |
+| `db-backup` | the application, SpiceDB, Temporal and Temporal visibility databases | `db-backups` |
+| `backup-agent` | the uploaded files in `minio` (bucket `uploads`), the optional off-host copy, the metrics | `file-backups` |
+
+Both are defined in `docker-compose.prod.yml`. They need one new secret file, the
+password of the backup login (`UE_BACKUP_DB_PASSWORD_SOURCE_FILE`; see the
+[deployment guide](../DEPLOY.md)), and no new image or package. `DB_BACKUP_TIMES`,
+`DB_BACKUP_TIMEZONE` and `DB_BACKUP_KEEP` are optional and have defaults.
+
+In the commands below, `compose` stands for the production command:
+
+```bash
+FILES="-f docker-compose.yml -f docker-compose.go.yml -f docker-compose.prod.yml -f docker-compose.prod-tls.yml"
+compose() { docker compose --profile prod $FILES "$@"; }
+```
+
+### What runs
+
+- `db-backup-init` is a one-shot without a network. It hands `db-backups` to UID 999
+  and `file-backups` to UID 10001, both with group 999 and mode 0750, and exits;
+  every later `up` finds that done, changes nothing and exits 0. (Its only capability is
+  `CHOWN`, which cannot change the mode of a directory another user owns, so it
+  must not repeat the hand-over.)
+- `db-backup` runs the same pinned `pgvector/pgvector:pg17` image as `postgres`, so
+  `pg_dump` is the server's own major version, and starts once `postgres` is
+  healthy and `postgres-roles-init` has finished. It runs as UID 999 with a
+  read-only root filesystem, no capabilities and `no-new-privileges`, with limits of
+  0.5 CPU and 256 MiB, on the internal `db_net` only, and publishes no port.
+  [`infrastructure/postgres-backup/backup.sh`](../../infrastructure/postgres-backup/backup.sh)
+  is its whole scheduler: a POSIX shell loop that sleeps until the next time in
+  `DB_BACKUP_TIMES`, dumps and prunes. There is no cron daemon and nothing is
+  installed when the container starts.
+- `backup-agent` runs [`scripts/backup_agent.py`](../../scripts/backup_agent.py) in
+  the backend image as UID 10001 with group 999, which lets it read the dumps and
+  nothing else of PostgreSQL: it has no database login. Read-only root filesystem,
+  no capabilities, limits of 0.5 CPU and 512 MiB, no published port. It joins
+  `service_net` (to reach `minio`) and `public` (for the off-host copy and so that
+  Prometheus can scrape it).
+
+### The backup login
+
+`db-backup` logs in as `ue_backup`, not as the bootstrap superuser.
+`postgres-roles-init` creates and converges it on every start
+([`bootstrap-backup-role.sql`](../../infrastructure/postgres-roles/bootstrap-backup-role.sql)):
+`LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION BYPASSRLS`, a member of no
+role, owner of nothing, read-only transactions by default. It may connect to the
+four databases only and read their schemas, tables and sequences, including ones
+created later; it has no `CREATE`, no `TEMPORARY` and no write privilege.
+`BYPASSRLS` is what makes a dump hold every row. `pg_read_all_data` is not used,
+because it can also read `pg_authid`, which holds the password verifiers of every
+role. The same script takes `TEMPORARY` on these databases away from `PUBLIC`
+(`ue_app` and `ue_worker` keep it on the application database). Its password comes
+only from the secret file `ue_backup_db_password`, never from the environment of a
+long-running service or an argument.
+
+### What a dump is
+
+`<database>-<UTC timestamp>Z.dump` is
+`pg_dump --format=custom --no-owner --no-privileges` of one database: `university`
+(the default of `POSTGRES_DB`), `spicedb`, `temporal` and `temporal_visibility`.
+It is written under a temporary name, read back with `pg_restore --list`, given a
+`.sha256` file in `sha256sum` format, and then renamed into place. A killed run
+leaves no half-written dump behind, and the next start removes its temporary files.
+
+A new dump is also compared with the last accepted one, by the number of rows it
+holds. It is **refused** when it has no rows although there were some, or fewer than
+half of at least 10: a database that was emptied or recreated must not rotate the
+good dumps out. Temporal deletes finished workflow history all the time, so for
+`temporal` and `temporal_visibility` the half rule applies only when the database was
+recreated (another cluster or database identity). SpiceDB's transaction log
+(`relation_tuple_transaction`) is not counted, because SpiceDB garbage collects it.
+A large clean-up job can still trip the check: the old dumps stay, and you confirm it.
+See [A refused backup](#a-refused-backup).
+
+If `SPICEDB_ENDPOINT` points at a separately managed SpiceDB, its data is not in
+these backups: the sidecar dumps the `spicedb` database of the bundled `postgres`
+only. Back that service up with its own procedure.
+
+### Uploaded files
+
+After each new application dump (and otherwise half an hour after a slot)
+`backup-agent` records the bucket: each distinct content once under
+`blobs/<aa>/<sha256>`, and `manifests/files-<stamp>.json` with every key, its size,
+SHA-256 and HTTP headers, and the names of the newest dumps at that time
+(`database_dumps`). An object whose key, size and `ETag` did not change is not
+downloaded again. It keeps the newest `DB_BACKUP_KEEP` manifests and the blobs
+they name, so plan for one full copy of the uploads plus what changes in 7 days. A
+bucket with more than 100 000 objects fails the backup, which raises the alert.
+
+A snapshot is **refused** when every object of the last accepted one is gone from the
+bucket, or more than half of them when it held at least 10; new uploads do not hide
+what is gone. See [A refused backup](#a-refused-backup).
+
+Every run also reads every stored blob and compares it with its name. A damaged blob
+whose content the bucket still has is downloaded again. One that only an older
+manifest names fails the run and is named in the log: copy it back from the off-host
+copy (`fetch-offhost`), or delete the manifests that name it, which gives up those
+snapshots. A damaged blob or dump is never uploaded, and never causes the deletion of
+an off-host object.
+
+### Schedule, retention and failures
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `DB_BACKUP_TIMES` | `02:00 14:00` | Times of day to back up, `HH:MM`, separated by spaces, in `DB_BACKUP_TIMEZONE`. |
+| `DB_BACKUP_TIMEZONE` | `Europe/Moscow` | Time zone name. Production runs on Moscow time, which has no daylight saving time, so the slots are 12 hours apart all year. |
+| `DB_BACKUP_KEEP` | `14` | Number of newest dumps per database, and of files manifests, to keep: 14 is 7 days at two a day. |
+
+Set them in the environment or the `.env` file that `docker compose` reads, then
+run the usual `up -d` command; they are not secrets.
+
+- A failed dump is retried up to 3 times, 5 minutes apart, and does not stop the
+  dumps of the other databases. Every failure is an `ERROR:` line in
+  `compose logs db-backup`. A slot is not given up: the loop waits (5 minutes, then
+  10, 15 and so on, at most one hour), logs
+  `no dump for the latest slot yet; trying again in N s` and tries the missing
+  databases again.
+- Old dumps of a database are deleted only after a new dump of it succeeded, so a
+  database that cannot be dumped, or whose dump is refused, never erodes its
+  history. Only files named like the sidecar's own dumps are pruned.
+- One run at a time: a `once` beside the running service waits for it (`db-backup`,
+  up to an hour) or is refused (`backup-agent`, exit 1).
+- When a status file cannot be written (a full disk), the older result is removed,
+  so the part reads as failed rather than as the last success.
+- A success dated more than 5 minutes in the future (the clock was wrong and has
+  been corrected) is not trusted: the container is `unhealthy` and a new backup is
+  taken at once. See [A wrong clock](#a-wrong-clock) for the copies it left.
+- A container turns `unhealthy` when the newest successful backup of any of its
+  parts is older than the longest gap between slots plus one hour (13 hours by
+  default). `compose ps` shows it.
+- After a restart, a host reboot or an outage a backup that the latest slot still
+  lacks is taken at once (files after half an hour at the latest).
+
+```bash
+compose ps db-backup backup-agent
+compose logs --tail 20 db-backup backup-agent
+compose exec db-backup ls -l /backups
+compose exec backup-agent ls /file-backups/manifests
+compose exec backup-agent python -m scripts.backup_agent healthcheck   # says what is stale
+```
+
+### A wrong clock
+
+- A dump whose name is dated more than 5 minutes ahead of the clock is neither
+  counted nor removed by retention, here or off-host, and the last successful dump
+  is always kept. `db-backup` logs `dated ahead of the server clock`.
+  Check the server clock first: if it is behind, this is a good dump.
+  Only when `date -u` is right and a later backup is good does such a dump come
+  from a clock that ran ahead; then remove it and its `.sha256` by hand.
+- Files manifests carry a sequence number that only grows. The one taken last stays
+  the newest whatever date its name carries, and it rotates like any other.
+
+### A refused backup
+
+`compose logs db-backup backup-agent` says what was refused and why. Nothing was
+published or deleted, the result of the part is failed (alert `BackupFailed`), and
+the backup is tried again until the data is back or the deletion is confirmed.
+
+1. Find out why the data is gone. After a loss, stop `db-backup` and `backup-agent`
+   and [restore](#restore-into-the-production-stack); the kept backups are the ones
+   taken before it.
+2. After a deliberate deletion (a purge, a reset, a new database) confirm it once:
+
+   ```bash
+   compose exec db-backup sh /backup-scripts/backup.sh accept university   # one or more databases
+   compose exec backup-agent python -m scripts.backup_agent accept-files   # the uploaded files
+   ```
+
+   The next rounds compare with this new state. From then on the backups from before
+   the deletion rotate out as usual, so copy any that you still need first.
+
+The check only catches a collapse. A smaller loss, or one spread over several rounds
+in steps below the limits, is backed up as a normal change and leaves only the last
+`DB_BACKUP_KEEP` rounds to go back to.
+
+### Metrics and alerts
+
+`backup-agent` serves Prometheus metrics on port 9103 inside the Compose networks.
+The label `part` is `app`, `spicedb`, `temporal`, `temporal_visibility`, `files`
+or, once configured, `offhost`.
+
+| Metric | Meaning |
+| --- | --- |
+| `ue_backup_last_success_timestamp_seconds` | When the newest successful backup completed; 0 before the first one. |
+| `ue_backup_last_success_age_seconds` | Its age. Before the first success: the time since the agent first watched. |
+| `ue_backup_last_result` | 1 when the latest attempt succeeded, 0 when it failed; absent before the first attempt. |
+| `ue_backup_max_age_seconds` | The healthcheck limit: the longest gap between slots plus one hour. |
+
+The Prometheus of this repository scrapes it (job `backup-agent`) and evaluates
+[`alerts/backup.yaml`](../../infrastructure/observability/alerts/backup.yaml):
+`BackupStale` when a part is older than the limit, `BackupFailed` when the latest
+attempt of a part has been failed for 15 minutes, and `BackupMetricsMissing` when the
+metrics disappear for 30 minutes. The last one stays until the metrics are back, also
+after you remove the backup services on purpose; then remove the rule file or the
+Prometheus data. A stack that never ran them is not alerted.
+
+**The production command above does not start Prometheus.** Add
+`-f docker-compose.observability.yml` to it (the overlay needs
+`METRICS_BASIC_AUTH_PASSWORD`), or nothing evaluates the rules. A firing alert is
+visible in Prometheus (`http://127.0.0.1:9090/alerts`) and Grafana; it reaches a
+person by e-mail only with the overlay below.
+
+### E-mail alerts
+
+Add [`docker-compose.backup-alerts.yml`](../../docker-compose.backup-alerts.yml)
+after the observability file and set:
+
+| Variable | Meaning |
+| --- | --- |
+| `BACKUP_ALERT_EMAIL` | Recipient; several are separated by `;` or `,`, without spaces. Empty, the default, sends nothing. |
+| `BACKUP_ALERT_REPEAT_INTERVAL` | How often a problem that lasts is mailed again: a duration such as `30m`, `12h` or `1d`. Default `12h`; Grafana does not start with any other form. |
+
+The mail leaves through the mail server of the application: `SMTP_HOST`,
+`SMTP_PORT`, `SMTP_SECURITY`, `SMTP_USER`, `MAIL_FROM` and the secret file
+`smtp_password`. Grafana reads that file itself, so the password is in no
+environment variable, rendered configuration or log. Grafana runs as UID 472 and
+must be able to read the source file, for example
+`setfacl -m u:472:r "$SMTP_PASSWORD_SOURCE_FILE"`. `starttls` requires STARTTLS;
+`ssl` works only on port 465. When a setting cannot work, Grafana does not start
+and logs a `backup alerts:` line. After a change run the same `up -d` command.
+
+**Send a test mail** after installation: in Grafana (`http://127.0.0.1:3000`) open
+Alerting, Notification configuration, Contact points; on `backup-alert-mail` choose
+View, then Test, Send test notification. The dialog says whether the mail server
+accepted it.
+
+One mail covers one incident, whichever parts it touches. It is sent when
+Prometheus has a firing backup alert (stale, failed, metrics gone), has had no
+`backup-agent` metrics for 30 minutes (never started, or gone) or cannot be
+queried. It is repeated after `BACKUP_ALERT_REPEAT_INTERVAL`, and one `RESOLVED`
+mail follows about 45 minutes after the last alert ends. A part that fails while
+the incident is open sends no mail of its own: Grafana and Prometheus show which
+parts are affected, the logs of `db-backup` and `backup-agent` why. While the mail
+server is down or refuses the address, the alert stays firing in Grafana
+(Alerting), Grafana logs `Notify for alerts failed` and tries again every five
+minutes.
+
+To switch the mail off, empty `BACKUP_ALERT_EMAIL` and run `up -d` with the
+overlay still listed: that removes the rule and the contact point, which would
+otherwise stay in the Grafana volume.
+
+### Off-host copy
+
+The volumes live on the same host as the data. `docker compose down -v`, a lost disk
+or a lost host removes the backups together with the originals. `backup-agent` can
+copy them to an S3-compatible store elsewhere. This is **off** until the operator
+adds the overlay
+[`docker-compose.backup-offhost.yml`](../../docker-compose.backup-offhost.yml) to
+the production command and sets:
+
+| Variable | Meaning |
+| --- | --- |
+| `BACKUP_OFFHOST_ENDPOINT_URL` | `https` URL of the store; plain HTTP is refused. |
+| `BACKUP_OFFHOST_BUCKET` | An existing private bucket. |
+| `BACKUP_OFFHOST_ACCESS_KEY_ID_SOURCE_FILE`, `BACKUP_OFFHOST_SECRET_ACCESS_KEY_SOURCE_FILE` | Secret files with a key limited to that bucket, readable by UID 10001. |
+| `BACKUP_OFFHOST_PREFIX`, `BACKUP_OFFHOST_REGION` | Optional; `university-backup`, `us-east-1`. |
+| `BACKUP_OFFHOST_KEEP` | Newest dumps per database and files manifests kept in the store; default `DB_BACKUP_KEEP`. `0` deletes nothing. |
+| `BACKUP_OFFHOST_CA_FILE` | Optional: path inside the container of a mounted CA certificate for a private store. |
+
+After each backup it uploads the new dumps with their checksum files, the new file
+blobs and then the manifest, only creating objects (`If-None-Match: *`, which the
+store must support) and reading each one back to compare its SHA-256. A failure sets
+`ue_backup_last_result{part="offhost"}` to 0, turns the container `unhealthy` once
+the copy is older than the limit, and raises `BackupStale`.
+
+The copy holds every row and every upload, personal data included: choose a store
+you may keep that data in, keep the bucket private and encrypted at rest. The key
+on the server can delete what it wrote (that is how retention works). To survive a
+compromised server, enable versioning or Object Lock on the bucket, or set
+`BACKUP_OFFHOST_KEEP=0` with a key that cannot delete and let a lifecycle rule
+expire old objects.
+
+Retention deletes only objects that this installation uploaded or read back itself
+(recorded in `file-backups`), so a rebuilt server does not push out the backups of
+the one it replaces. Remove those by hand once you no longer need them.
+
+### Change the retention
+
+Set `DB_BACKUP_KEEP`, for example `28` for 14 days, and run
+`compose up -d db-backup backup-agent`. Raising it keeps more from the next backup
+on. Lowering it removes the surplus after the next successful backup. Plan the disk
+for `DB_BACKUP_KEEP` dumps of each database plus the one being written, and for the
+file blobs.
+
+### Copy the dumps off the host
+
+Without the off-host copy above, copy the newest backup to another machine on a
+schedule you control:
+
+```bash
+compose cp db-backup:/backups ./university-backup/databases
+compose cp backup-agent:/file-backups ./university-backup/files
+(cd university-backup/databases && sha256sum -c ./*-<stamp>.dump.sha256)
+```
+
+A backup holds every row of the databases, personal data included, so move and store
+it the way the database itself is protected: encrypted in transit and at rest, with
+access limited to the operators who can already read the database. The backups hold
+no secret files: keep the secrets (database passwords, encryption key rings,
+certificates) somewhere safe of their own, or the restored data cannot be read.
+
+### Prove that a dump restores
+
+The [restore drill](restore-drill.md) restores an application dump into a disposable
+PostgreSQL container, never into the production stack. Keep the `.sha256` file
+beside the dump:
+
+```bash
+uv run python -m scripts.restore_drill restore-dump --dump ./university-<stamp>.dump
+```
+
+It checks the file against its checksum, restores it with the options of
+`scripts/backup_db.py restore` (as the migration role `ue_migrator`, so the restored
+objects are owned by it, as in production), checks that the Alembic revision
+belongs to this repository and that tables and rows came back, and measures the
+time to a usable database against the 30-minute RTO target. It cannot measure RPO:
+what a failure loses is the age of the newest backup at that moment, up to 12 hours
+while backups succeed. A local run on 2026-12-20 restored a dump with 1234 rows in
+about 17 seconds; that is a sample, not a measurement of production data. The
+command does not check SpiceDB or Temporal dumps, which have no Alembic revision.
+
+### Restore into the production stack
+
+Restore in this order. It works on an empty server and on a damaged one, and it
+drops nothing: each database is restored beside the live one and then takes its
+name.
+
+1. **Collect the backup.** Pick one round: the four dumps with the newest common
+   date, and copy them to `./restore`. If dates lie ahead of the server clock,
+   check the clock before you pass them over ([a wrong clock](#a-wrong-clock)).
+   On the same server:
+
+   ```bash
+   mkdir -p restore
+   compose cp db-backup:/backups/university-<stamp>.dump restore/    # and the other three
+   ```
+
+   On a new server, fetch the off-host copy (the overlay must be in `FILES`, and
+   the folder must be writable by UID 10001). The fetched files are a full copy of
+   the data that every local account can read, so work inside a directory that only
+   you can open:
+
+   ```bash
+   mkdir -p restore && sudo chown 10001:999 restore
+   compose run --rm -v "$PWD/restore:/restore" backup-agent \
+     python -m scripts.backup_agent fetch-offhost --destination /restore
+   ```
+
+2. **Stop everything that writes, then start only the stores.** `up` creates the
+   databases, roles and the empty bucket on a new server; neither SpiceDB nor the
+   application starts.
+
+   ```bash
+   compose stop
+   compose up -d postgres postgres-roles-init minio-init
+   compose wait postgres-roles-init   # the roles must exist before a restore
+   ```
+
+3. **Uploaded files.** `restore-files` verifies every blob first and refuses a
+   bucket that holds objects; if the object store survived, skip this step. To
+   replace a damaged store, keep a copy of its volume for investigation first.
+
+   ```bash
+   # from the file-backups volume of this server
+   compose run --rm backup-agent python -m scripts.backup_agent restore-files
+   # on a new server, from the fetched off-host copy
+   compose run --rm -v "$PWD/restore:/restore:ro" backup-agent \
+     python -m scripts.backup_agent restore-files --source /restore/files
+   ```
+
+   The manifest taken last is used, whatever date its name carries; the command
+   logs which one and why. If a damaged manifest is or may be the last one,
+   nothing is restored: choose one yourself with `--manifest`. When you restore an
+   older application dump, pass `--manifest files-<stamp>.json` of the oldest
+   manifest whose `database_dumps` names that dump.
+
+4. **Databases: application, SpiceDB, then Temporal.** `university` is the default
+   of `POSTGRES_USER` and `POSTGRES_DB`; use your values. Each new database gets
+   the owner of the live one, and `--role` makes the restored objects belong to the
+   service that uses them: for the application that is `--role=ue_migrator`, which
+   owns the live schema.
+
+   ```bash
+   mark() {  # database, the mark or NULL
+     compose exec -T postgres psql -U university -d postgres -v ON_ERROR_STOP=1 \
+       -c "COMMENT ON DATABASE ${1}_restored IS $2" < /dev/null
+   }
+   restore() {  # database, its owner, owner of the restored objects, dump file
+     mark "$1" NULL 2> /dev/null || :  # a leftover of an earlier try is not complete
+     compose exec -T postgres createdb -U university -O "$2" "${1}_restored" < /dev/null &&
+     compose exec -T postgres pg_restore -U university --no-owner --no-privileges \
+       --exit-on-error --role="$3" --dbname "${1}_restored" < "$4" &&
+     mark "$1" "'restore complete'"
+   }
+   D=restore             # on a new server: D=restore/databases
+   restore university university ue_migrator $D/university-<stamp>.dump
+   restore spicedb ue_spicedb ue_spicedb $D/spicedb-<stamp>.dump
+   restore temporal ue_temporal ue_temporal $D/temporal-<stamp>.dump
+   restore temporal_visibility ue_temporal ue_temporal $D/temporal_visibility-<stamp>.dump
+   ```
+
+   On the same server compare `SELECT count(*)` of a few large tables and
+   `alembic_version` before swapping.
+
+5. **Swap the names.** All eight renames run in one transaction: either all four
+   databases are swapped, or nothing is renamed and you can run the step again.
+
+   ```bash
+   ready=$(compose exec -T postgres psql -U university -d postgres -XAtq \
+     -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM pg_database
+       WHERE datname IN ('university_restored', 'spicedb_restored',
+           'temporal_restored', 'temporal_visibility_restored')
+         AND shobj_description(oid, 'pg_database') = 'restore complete'" < /dev/null)
+   if [ "$ready" = 4 ]; then
+     compose exec -T postgres psql -U university -d postgres -v ON_ERROR_STOP=1 \
+       --single-transaction -f - <<'SQL'
+   ALTER DATABASE university RENAME TO university_before_restore;
+   ALTER DATABASE university_restored RENAME TO university;
+   ALTER DATABASE spicedb RENAME TO spicedb_before_restore;
+   ALTER DATABASE spicedb_restored RENAME TO spicedb;
+   ALTER DATABASE temporal RENAME TO temporal_before_restore;
+   ALTER DATABASE temporal_restored RENAME TO temporal;
+   ALTER DATABASE temporal_visibility RENAME TO temporal_visibility_before_restore;
+   ALTER DATABASE temporal_visibility_restored RENAME TO temporal_visibility;
+   SQL
+   else
+     echo "nothing renamed: $ready of 4 restored databases are complete" >&2
+   fi
+   ```
+
+   A rename fails while a session is connected to that database (`compose stop` the
+   service that holds it) or while a `*_before_restore` database of an earlier
+   restore still exists (drop or rename it); then run the step again. After a
+   successful swap, running it again renames nothing and reports `0 of 4`.
+
+6. **Repair SpiceDB.** SpiceDB derives its revisions from PostgreSQL transaction
+   ids, which a dump carries over but the server it is restored on does not. Run
+   the repair before SpiceDB starts:
+
+   ```bash
+   compose run --rm --no-deps spicedb datastore repair --datastore-engine postgres \
+     --datastore-conn-uri "postgres://ue_spicedb@postgres:5432/spicedb?sslmode=disable" \
+     --skip-release-check=true transaction-ids
+   ```
+
+7. **Start the stack** with `compose up -d`. `postgres-roles-init` converges owners
+   and grants (the backup login included), `migrations` upgrades the application
+   schema when the dump is older than the code, and the Temporal schema job upgrades
+   its own.
+
+8. **Verify** before opening the site: sign in, check that a person still has the
+   access they should have (for example, an event organiser can edit their event),
+   and open an uploaded file. If something is wrong, stop `db-backup` and
+   `backup-agent` first: their new backups push the oldest good ones out after 14
+   rounds. A restored state much smaller than the one before is refused until you
+   confirm it ([A refused backup](#a-refused-backup)). When everything is right, drop the `*_before_restore` databases by hand
+   and delete `./restore` (with `sudo` after a fetch); the next backup round covers
+   the restored data.
+
+The new-server path (steps 1 to 7) was rehearsed on 2026-12-22 on Docker Desktop:
+the off-host copy of one disposable Compose project was restored into a second,
+empty one. The row counts of all four databases matched, SpiceDB answered the
+permission checks and accepted a new relationship, and two uploaded files came back
+with the same checksums and headers. The repair of step 6 ran but had nothing to
+move, because the new server was already past the old transaction ids. A second run
+of steps 2, 4, 5 and 7 on the application database showed that the restore drops
+every grant and the `up` of step 7 brings them back. The data were a small sample,
+and neither the application nor the Temporal server was started. The whole sequence
+has not been rehearsed on the production stack: rehearse it on a copy before relying
+on it.
+
+### What can be inconsistent
+
+The databases and the files are not saved in one transaction. A round runs in this
+order: application, SpiceDB, Temporal, Temporal visibility, files, off-host copy,
+minutes apart. After a restore:
+
+- **Permissions.** SpiceDB is the same age as the application database or a little
+  newer. It can name objects the application no longer has (harmless: ids are not
+  reused) and can already reflect a permission change that the restored
+  application does not show. If the dumps come from different rounds (one failed),
+  an older SpiceDB lacks newer grants: run
+  `compose run --rm backend python -m scripts.backfill_event_relationships` and
+  `... backfill_group_participants`, which add missing relationships and do not
+  remove stale ones.
+- **Temporal.** A workflow can refer to rows that the restored application does not
+  have, and activities that had finished after the dump can run again (for example
+  a message is sent twice).
+- **Files.** The bucket is read after the application dump: it can hold uploads the
+  database does not know, and a file deleted in between is missing, which shows as
+  a broken link.
+- **Not backed up:** Valkey (cache, rate limits, the revocation list), NATS
+  JetStream and the secret files. A session or token revoked shortly before the
+  failure can be accepted again until it expires; rotate the signing keys when that
+  matters. Events still in the application's outbox table are published again.
 
 ## Restore a paired snapshot into isolated targets
 
@@ -340,7 +848,10 @@ Quiescence is attested by the operator and cannot be independently established
 by the CLI.
 
 The Helm CronJob still has its separate direct pg_dump/rclone implementation
-and is not yet wired to this manifest/restore CLI. Mocked S3 integration checks
+and is not yet wired to this manifest/restore CLI. The Compose services write
+their own format (plain dump files with checksum files, and file manifests of the
+agent); restore them with the steps of the
+[Compose section](#restore-into-the-production-stack). Mocked S3 integration checks
 and a local ephemeral PostgreSQL schema/remap/rollback proof have run. During a
 paired database/S3 restore on the local Core Compose stand on 2026-11-30 at
 `371a44162bc2e06e4bf367259975cd9e163ad2bf`, the source database and bucket remained

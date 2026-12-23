@@ -169,11 +169,11 @@ def _marker(label: str) -> str:
     return f"{label}-{secrets.token_hex(12)}"
 
 
-def _spotify_shaped(label: str) -> str:
-    # Spotify authorization codes are long URL-safe base64 strings with an "AQ"
-    # prefix. The probe uses that shape so the negative receipt matches the
-    # production credential class, not only a generic marker.
-    return f"AQ{label}{secrets.token_urlsafe(96)}"
+def _oauth_code_shaped(label: str) -> str:
+    # OAuth authorization codes are long URL-safe base64 strings. The probe uses
+    # that shape so the negative receipt matches the credential class, not only a
+    # generic marker.
+    return f"{label}{secrets.token_urlsafe(96)}"
 
 
 def _probe_edge(
@@ -189,8 +189,8 @@ def _probe_edge(
     reset_token = _marker("AUDRESET")
     bearer = _marker("AUDBEARER")
     cookie = _marker("AUDCOOKIE")
-    spotify_code = _spotify_shaped("AUDSPOTIFY")
-    spotify_state = _marker("AUDSPOTIFYSTATE")
+    oauth_code = _oauth_code_shaped("AUDOAUTH")
+    oauth_state = _marker("AUDOAUTHSTATE")
     secrets_seen = (
         code,
         state,
@@ -200,8 +200,8 @@ def _probe_edge(
         reset_token,
         bearer,
         cookie,
-        spotify_code,
-        spotify_state,
+        oauth_code,
+        oauth_state,
     )
 
     _request(
@@ -218,12 +218,12 @@ def _probe_edge(
     _request(scheme, port, f"/reset-password/{reset_token}")
     _request(scheme, port, f"/ws/ticket?ticket={ticket}")
     _request(scheme, port, f"/ws/chat?ticket={ticket}")
-    # The Spotify OAuth callback is the production path that carries the code.
+    # An OAuth callback is the request shape that carries an authorization code.
     _request(
         scheme,
         port,
-        "/api/v1/spotify/callback"
-        f"?code={spotify_code}&state={spotify_state}&scope=user-read-email",
+        "/api/v1/oauth/callback"
+        f"?code={oauth_code}&state={oauth_state}&scope=user-read-email",
     )
 
     logs = _container_logs(container)
@@ -232,8 +232,8 @@ def _probe_edge(
     for marker in _REDACTION_MARKERS:
         assert marker in logs, f"the edge log is missing the {marker!r} marker"
     assert "/login?" in logs, "the probe request was not logged at all"
-    assert "/api/v1/spotify/callback?code=REDACTED&state=REDACTED" in logs, (
-        "the Spotify callback row was not logged with its redacted URI"
+    assert "/api/v1/oauth/callback?code=REDACTED&state=REDACTED" in logs, (
+        "the OAuth callback row was not logged with its redacted URI"
     )
     return logs
 

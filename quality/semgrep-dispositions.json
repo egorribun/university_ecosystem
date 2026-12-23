@@ -22,9 +22,9 @@
         }
       ],
       "context": {
-        "end_line": 66,
+        "end_line": 68,
         "sha256": "1370cc57056d623999ac8a9cdda6d77e20cdc1e6383ef5cef2e552e3d7f26ad9",
-        "start_line": 62
+        "start_line": 64
       },
       "expires": "2027-03-15",
       "line_sha256": "5431da802588763aac696b377b47955cc12d9d4bb519803a1fa1825e1762208b",
@@ -378,7 +378,7 @@
         },
         {
           "path": "tests/test_quality_workflow_contract.py",
-          "sha256": "a7d1f4a8a4925b790b24322e18e2d48321f7d36458365a08b5b8734271b215ec"
+          "sha256": "d404b9ff40d4e58b68e7a5c2c286090c5270c3b8ba3c8861ceb36c7e9903dbbf"
         }
       ],
       "expires": "2027-03-15",
@@ -402,11 +402,11 @@
         },
         {
           "path": "app/core/config/mixins/mfa_settings.py",
-          "sha256": "1ff4a3a9760d1a77864a86eabaabc3256d44cd2e3a2ee1b115283c561c6e2582"
+          "sha256": "8eab050af0eb6c7011df2aad55318bdcc2afce448781c962685846964581ef51"
         },
         {
           "path": "app/schemas/users.py",
-          "sha256": "9ca72e401337cb17aeabc67ad1934db4221883e3aa4b2ae73df5e7c981cd79bd"
+          "sha256": "67cfedd06515ffbf6811d0c9c211d3b22b5add7df840cc8eb5305e406a6a2eab"
         },
         {
           "path": "app/schemas/identity.py",
@@ -446,7 +446,7 @@
         },
         {
           "path": "frontend/scripts/server-csp.mjs",
-          "sha256": "31e84e127c5cdc7412e5bac1453e66c4cd254b4d3db121bcf852de000fe6b2da"
+          "sha256": "0b4a22535be44a97c9b34ca75b7e152b3401983bbd307c7513412ff04ab0418e"
         },
         {
           "path": "frontend/WASM_SOURCE_PROVENANCE.json",

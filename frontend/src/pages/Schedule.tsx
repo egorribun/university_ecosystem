@@ -38,6 +38,7 @@ import {
   buildTable,
   parseMinutes,
   resolveLessonTypeLabel,
+  type Lesson,
   type LessonTypeLabelResolver,
 } from "@/components/schedule/scheduleUtils"
 import { useCampusTimezone } from "@/contexts/CampusTimezoneContext"
@@ -60,9 +61,6 @@ function ScheduleContent({ settingsReady }: { settingsReady: boolean }) {
   const isOnline = useOnlineStatus()
   const timeZone = useCampusTimezone()
   const isMobile = useMediaQuery(`(max-width: ${breakpoints.desktop})`)
-  // Keep URL `?w=` in sync with Zustand `weekOffset` so
-  // refresh/share both preserve the selected week (mirror of Events/News).
-  useScheduleURLSync()
   const weekOffset = useWeekOffset()
   const { showPastLessons } = useScheduleDisplayPreferences()
   const { resetPreferences } = useScheduleUIActions()
@@ -132,6 +130,18 @@ function ScheduleContent({ settingsReady }: { settingsReady: boolean }) {
     selectedLesson,
     activeDialog,
   } = useSchedulePage()
+
+  // Keep URL `?w=` in sync with Zustand `weekOffset` so
+  // refresh/share both preserve the selected week (mirror of Events/News), and
+  // open a `?lesson=` from the search dialog. Every parity week is passed: the
+  // requested lesson need not be in the shown one.
+  const openLessonDetails = (lesson: Lesson) => openDialog("details", lesson)
+  const reportMissingLesson = () => showSnackbar(t("schedule:snackbar.lessonMissing"), "error")
+  useScheduleURLSync(
+    scheduleData.rawSchedule,
+    openLessonDetails,
+    scheduleData.isOwnScheduleSettled ? reportMissingLesson : undefined
+  )
 
   /* ── Confirm dialog + export state ─────────────────────── */
   const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null)
@@ -220,9 +230,9 @@ function ScheduleContent({ settingsReady }: { settingsReady: boolean }) {
     () => buildTable(displaySchedule, visibleWeekdayBackend),
     [displaySchedule, visibleWeekdayBackend]
   )
-  const todayVisibleColIdx = hasToday
-    ? visibleWeekdayBackend.indexOf(weekdayBackend[todayIdx] ?? "")
-    : -1
+  const todayBackendDay = weekdayBackend[todayIdx]
+  const todayVisibleColIdx =
+    hasToday && todayBackendDay !== undefined ? visibleWeekdayBackend.indexOf(todayBackendDay) : -1
 
   const keyboardTargetLesson = focusedCell
     ? (keyboardRows[focusedCell.row]?.[focusedCell.col] ?? null)
@@ -505,11 +515,11 @@ function ScheduleContent({ settingsReady }: { settingsReady: boolean }) {
 
         {/* ── Week/parity announcement (a11y) ── */}
         <div className="sr-only" role="status" aria-live="polite">
-          {weekOffset === 0
-            ? t("schedule:toolbar.thisWeek")
-            : t("schedule:toolbar.weekOffset", {
-                offset: weekOffset > 0 ? `+${weekOffset}` : String(weekOffset),
-              })}
+          {weekOffset > 0
+            ? t("schedule:toolbar.weekOffset", { offset: `+${weekOffset}` })
+            : weekOffset < 0
+              ? t("schedule:toolbar.weekOffset", { offset: String(weekOffset) })
+              : t("schedule:toolbar.thisWeek")}
           .{" "}
           {scheduleData.currentParity === null
             ? t("schedule:parity.all")

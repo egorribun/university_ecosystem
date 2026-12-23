@@ -68,7 +68,7 @@ test("rejects accessors and prototype poisoning without invoking getters", () =>
 test("actual CJS and ESM consumers retain the scoped clone contract", async () => {
   const lock = JSON.parse(readFileSync(new URL("../package-lock.json", import.meta.url), "utf8"))
   const packages = lock.packages
-  assert.equal(packages["node_modules/@rollup/plugin-node-resolve"].version, "16.0.3")
+  assert.equal(packages["node_modules/@rollup/plugin-node-resolve"].version, "16.1.0")
   const consumerPath = "node_modules/@rollup/plugin-node-resolve"
   assert.deepEqual(
     Object.keys(packages).filter(
@@ -87,10 +87,10 @@ test("actual CJS and ESM consumers retain the scoped clone contract", async () =
     [consumerPath]
   )
   const manifest = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"))
-  assert.equal(manifest.devDependencies["@rollup/plugin-node-resolve"], "16.0.3")
-  assert.equal(packages[""].devDependencies["@rollup/plugin-node-resolve"], "16.0.3")
+  assert.equal(manifest.devDependencies["@rollup/plugin-node-resolve"], "16.1.0")
+  assert.equal(packages[""].devDependencies["@rollup/plugin-node-resolve"], "16.1.0")
   assert.equal(manifest.overrides.deepmerge, undefined)
-  assert.deepEqual(manifest.overrides["@rollup/plugin-node-resolve@16.0.3"], {
+  assert.deepEqual(manifest.overrides["@rollup/plugin-node-resolve@16.1.0"], {
     deepmerge: "file:./scripts/node-resolve-defaults-clone-compat",
   })
   const target = "scripts/node-resolve-defaults-clone-compat"

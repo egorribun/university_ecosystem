@@ -39,7 +39,7 @@ dependencies = [
   "maxminddb>=3.1.1,<4",                               # GeoLite2 reader used directly by app/services/geolocation.py
   "grpcio>=1.81.0,<1.85",  # 1.82.0 was yanked
   "gunicorn>=26.2.0,<27",                              # SEC-09: cap WSGI server major upgrades
-  "httpx[http2]>=0.28.1,<1.0",                          # TD-W9-06: upper bound — httpx 1.0 has breaking transport API changes
+  "httpx>=0.28.1,<1.0",                                 # TD-W9-06: upper bound — httpx 1.0 has breaking transport API changes
   "minio>=7.2.20,<8",                                  # SEC-09: cap object-storage client major upgrades
   "nats-py>=2.14.0,<3",                                  # MOD-W10-01: upper bound; nats-py 3.0 has breaking JetStream API changes
   "nh3>=0.3.4,<1",                                    # SEC-09: cap sanitizer API major upgrades
@@ -674,6 +674,8 @@ also_copy = [
     "docker-compose.observability.yml",
     "docker-compose.prod.yml",
     "docker-compose.prod-tls.yml",
+    "docker-compose.backup-offhost.yml",
+    "docker-compose.backup-alerts.yml",
     "docker-compose.sandbox.yml",
     "docker-compose.test.yml",
     "docker-compose.live.yml",

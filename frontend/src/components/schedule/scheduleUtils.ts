@@ -185,6 +185,16 @@ export function minutesDiff(a?: string | null, b?: string | null): number {
   return mb - ma
 }
 
+/** The day numbers of a month, from the 1st to its last day (`monthIndex` is 0-based). */
+export function monthDayNumbers(year: number, monthIndex: number): number[] {
+  const longestMonth = [
+    1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26,
+    27, 28, 29, 30, 31,
+  ]
+  // Day 0 of the next month is the last day of this one.
+  return longestMonth.slice(0, new Date(year, monthIndex + 1, 0).getDate())
+}
+
 // Moved to utils/date.ts or used directly
 
 export function getTodayIdx(): number {

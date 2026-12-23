@@ -96,6 +96,8 @@ def test_baseline_revision_remains_the_graph_root(
         "202611200001_push_binding_version.py",
         "202612130001_bound_text_columns_and_add_checks.py",
         "202612140001_add_chat_participants_joined_at.py",
+        "202612220001_erase_spotify_integration_data.py",
+        "202612220002_drop_spotify_integration.py",
     ]
 
 

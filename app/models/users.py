@@ -20,7 +20,6 @@ from sqlalchemy import (
 from sqlalchemy import (
     Enum as SqlEnum,
 )
-from sqlalchemy import inspect as sa_inspect
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -29,7 +28,6 @@ from app.core.events import EventEmitterMixin
 from app.models.constraints import max_length_check
 from app.models.enums import UserRole
 from app.models.mixins import UUID7PrimaryKeyMixin
-from app.models.spotify import SpotifyIntegration
 
 
 class User(Base, EventEmitterMixin, UUID7PrimaryKeyMixin):
@@ -141,16 +139,6 @@ class User(Base, EventEmitterMixin, UUID7PrimaryKeyMixin):
         cascade="all, delete-orphan",
         passive_deletes=True,
         # Replaced selectin with noload to fix N+1 during bulk loads
-        lazy="noload",
-    )
-
-    # Integrations & other relationships
-    spotify = relationship(
-        "SpotifyIntegration",
-        back_populates="user",
-        uselist=False,
-        cascade="all, delete-orphan",
-        passive_deletes=True,
         lazy="noload",
     )
 
@@ -306,34 +294,6 @@ class User(Base, EventEmitterMixin, UUID7PrimaryKeyMixin):
             profile=profile,
             education_path=education_path,
         )
-
-    def _ensure_spotify_for_write(self) -> SpotifyIntegration:
-        if self.spotify is None:
-            if sa_inspect(self).has_identity:
-                raise RuntimeError(
-                    "Cannot implicitly create SpotifyIntegration on a persisted User "
-                    "when 'spotify' is None (relationship uses lazy='noload'); "
-                    "load or upsert SpotifyIntegration explicitly."
-                )
-            # Pass user_id so the new SpotifyIntegration is not an orphan
-            self.spotify = SpotifyIntegration(user_id=self.id)
-        return self.spotify
-
-    @property
-    def spotify_is_connected(self) -> bool:
-        return bool(self.spotify and self.spotify.is_connected)
-
-    @spotify_is_connected.setter
-    def spotify_is_connected(self, value: bool) -> None:
-        self._ensure_spotify_for_write().is_connected = value
-
-    @property
-    def spotify_display_name(self) -> str | None:
-        return self.spotify.display_name if self.spotify else None
-
-    @spotify_display_name.setter
-    def spotify_display_name(self, value: str | None) -> None:
-        self._ensure_spotify_for_write().display_name = value
 
     def __repr__(self) -> str:
         # Email is PII — omit from repr to prevent leakage into logs and tracebacks.

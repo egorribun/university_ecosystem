@@ -23,6 +23,12 @@ load_secret UE_APP_DB_PASSWORD
 load_secret UE_WORKER_DB_PASSWORD
 load_secret UE_SPICEDB_DB_PASSWORD
 load_secret UE_TEMPORAL_DB_PASSWORD
+# The backup login exists only where a password for it is supplied (production).
+if [ -n "${UE_BACKUP_DB_PASSWORD-}${UE_BACKUP_DB_PASSWORD_FILE-}" ]; then
+    load_secret UE_BACKUP_DB_PASSWORD
+else
+    unset UE_BACKUP_DB_PASSWORD
+fi
 : "${POSTGRES_DB:?Missing database name}"
 export POSTGRES_DB
 # Establish logging controls at session startup, before transaction sampling.

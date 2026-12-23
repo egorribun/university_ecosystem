@@ -57,7 +57,6 @@ vi.mock("@/push/subscribe", () => ({
 
 vi.mock("@/app/logger", () => ({ logWarning: mocks.logWarning }))
 
-vi.mock("@/hooks/useNowPlaying", () => ({ SPOTIFY_REAUTH_EVENT: "spotify:reauth" }))
 vi.mock("@/hooks/useDashboardEvents", () => ({ prefetchDashboardEvents: vi.fn() }))
 vi.mock("@/hooks/useDashboardStories", () => ({ prefetchDashboardStories: vi.fn() }))
 vi.mock("@/api/hooks/events", () => ({

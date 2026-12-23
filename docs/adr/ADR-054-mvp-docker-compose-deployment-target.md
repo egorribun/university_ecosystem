@@ -68,6 +68,10 @@ public dependencies (HIBP password checks, Spotify OAuth, and object storage) an
 for the backup job's object-storage upload. A FQDN or proxy allow-list cannot be
 enforced by a standard NetworkPolicy, so the destination set stays broad.
 
+Note 2026-12-22: the Spotify integration has since been removed
+([ADR-062](ADR-062-remove-spotify-integration.md)). The exception stays for the
+other destinations.
+
 Evidence: the kind runtime proof (`scripts/k8s/networkpolicy_runtime_proof.sh`)
 must show that backend reaches a public TCP/443 control, and that every other
 probed workload is denied the same destination. The exception does not count as

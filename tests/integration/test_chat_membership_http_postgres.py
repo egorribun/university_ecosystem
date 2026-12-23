@@ -33,10 +33,12 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from alembic import command
 from app.api.chat import router as chat_router
+from app.api.search import router as search_router
 from app.core.config import settings
 from app.core.db.listeners import register_tenant_listeners
 from app.core.di.chat import ChatProvider
 from app.core.di.infrastructure import InfrastructureProvider
+from app.core.di.search import SearchProvider
 from app.core.localization.dictionary import TRANSLATIONS
 from app.core.middleware.tenant import TenantContextMiddleware
 from app.core.protocols import AsyncDatabaseSession
@@ -46,6 +48,9 @@ from app.repositories.unit_of_work import UnitOfWork, uow_from_session
 from app.services.auth.redis_session import RedisSessionService
 from app.services.chat.attachment_service import ChatAttachmentService
 from app.services.chat.command_service import ChatMaintenanceService
+from app.services.chat.query_service import ChatQueryService
+from app.services.search import SearchService
+from app.services.search_listing import SearchListingService
 from tests.fixtures import owned_baseline_postgres as owned
 from tests.fixtures.rls_runtime_role import (
     RUNTIME_ROLE_FLAGS_QUERY,
@@ -326,6 +331,20 @@ class _ChatHTTPProvider(Provider):
         return RedisSessionService(redis_url="redis://membership-test.invalid/0")
 
 
+class _ChatSearchProvider(Provider):
+    @provide(scope=Scope.APP)
+    def search(self) -> SearchService:
+        return AsyncMock(spec=SearchService)
+
+    @provide(scope=Scope.REQUEST)
+    def chat_queries(self, uow: UnitOfWork) -> ChatQueryService:
+        return ChatProvider().chat_query_service(uow)
+
+    @provide(scope=Scope.REQUEST)
+    def listing(self, db: AsyncDatabaseSession) -> SearchListingService:
+        return SearchProvider().search_listing_service(db)
+
+
 async def _operation(
     client: httpx.AsyncClient,
     kind: str,
@@ -420,10 +439,12 @@ async def _http_stack(
                 "app.services.ws_hub_client.invalidate_ws_hub_cache", AsyncMock()
             )
             container = make_async_container(
-                _ChatHTTPProvider(sessions, state.role, state.tenant, evidence)
+                _ChatHTTPProvider(sessions, state.role, state.tenant, evidence),
+                _ChatSearchProvider(),
             )
             app = FastAPI()
             app.include_router(chat_router, prefix="/api/v1")
+            app.include_router(search_router, prefix="/api/v1")
             setup_dishka(container, app)
             app.add_middleware(
                 TenantContextMiddleware,
@@ -544,3 +565,109 @@ async def test_group_and_dm_http_using_non_bypass_request_role(
             assert response.status_code == 200
             expected_members.remove(actors[target].user_id)
             assert _snapshot(state, state.group) == ("Member title", expected_members)
+
+
+@pytest.mark.asyncio
+async def test_chat_search_is_limited_to_my_chats_and_tenant(owned_chat: _OwnedChat):
+    state = owned_chat
+    actors = state.actors
+    foreign_tenant, foreign_user, hidden, foreign_chat = (
+        uuid4(),
+        uuid4(),
+        uuid4(),
+        uuid4(),
+    )
+    names = {
+        "owner": "Анна Ковалёва",
+        "member": "Борис Петров",
+        "other": "Вера Смирнова",
+        "outsider": "Глеб Чужой",
+    }
+    with state.admin.begin() as connection:
+        connection.execute(
+            sa.text("INSERT INTO tenants(id, name, slug) VALUES (:id, :name, :slug)"),
+            {
+                "id": foreign_tenant,
+                "name": "Foreign",
+                "slug": f"foreign-{foreign_tenant.hex}",
+            },
+        )
+        connection.execute(
+            sa.text(
+                "INSERT INTO users (id, email, hashed_password, is_active, role, "
+                "mfa_required, mfa_epoch, tenant_id) VALUES "
+                "(:id, :email, 'unused', true, 'student', false, 0, :tenant)"
+            ),
+            {
+                "id": foreign_user,
+                "email": f"foreign-{foreign_user.hex}@example.invalid",
+                "tenant": foreign_tenant,
+            },
+        )
+        connection.execute(
+            sa.text(
+                "INSERT INTO user_profiles (user_id, full_name) VALUES (:id, :name)"
+            ),
+            [
+                {"id": actors[label].user_id, "name": name}
+                for label, name in names.items()
+            ]
+            + [{"id": foreign_user, "name": "Дмитрий Посторонний"}],
+        )
+        connection.execute(
+            sa.text("UPDATE chats SET name = 'Математика 101' WHERE id = :id"),
+            {"id": state.group},
+        )
+        connection.execute(
+            sa.text(
+                "INSERT INTO chats (id, chat_type, name, tenant_id) VALUES "
+                "(:hidden, 'group', 'Математика скрытая', :tenant), "
+                "(:foreign, 'group', 'Математика чужая', :foreign_tenant)"
+            ),
+            {
+                "hidden": hidden,
+                "foreign": foreign_chat,
+                "tenant": state.tenant,
+                "foreign_tenant": foreign_tenant,
+            },
+        )
+        connection.execute(
+            sa.text(
+                "INSERT INTO chat_participants (chat_id, user_id) "
+                "VALUES (:chat_id, :user_id)"
+            ),
+            # The association table has no tenant policy, so the cross-tenant
+            # rows below are exactly what a corrupted write could leave behind.
+            [
+                {"chat_id": hidden, "user_id": actors["outsider"].user_id},
+                {"chat_id": foreign_chat, "user_id": actors["member"].user_id},
+                {"chat_id": foreign_chat, "user_id": foreign_user},
+                {"chat_id": state.group, "user_id": foreign_user},
+            ],
+        )
+
+    async with _http_stack(state) as (client, _evidence, secret):
+        headers = _headers(actors["member"], state.tenant, secret)
+
+        async def found(query: str) -> list[tuple[str, str, str]]:
+            response = await client.get(
+                "/search", params={"q": query, "type": "chats"}, headers=headers
+            )
+            assert response.status_code == 200, response.text
+            return [
+                (hit["id"], hit["title"], hit["summary"])
+                for hit in response.json()["results"]["chats"]
+            ]
+
+        assert await found("МАТЕМАТИКА") == [(str(state.group), "Математика 101", "")]
+        assert sorted(await found("ковалева")) == sorted(
+            [
+                (str(state.group), "Математика 101", "Анна Ковалёва"),
+                (str(state.dm), "Анна Ковалёва", ""),
+            ]
+        )
+        # Own name, a chat without me, and everything of the other tenant.
+        assert await found("петров") == []
+        assert await found("чужой") == []
+        assert await found("чужая") == []
+        assert await found("посторонний") == []

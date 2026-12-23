@@ -9,11 +9,6 @@ from app.models.enums import UserRole
 from app.schemas.dtos.base import DTOModel
 
 
-class UserSpotifyDTO(DTOModel):
-    is_connected: bool = False
-    display_name: str | None = None
-
-
 class UserTotpEnrollmentDTO(DTOModel):
     id: uuid.UUID
     user_id: uuid.UUID
@@ -54,12 +49,7 @@ class UserDTO(DTOModel):
     profile: UserProfileDTO | None = None
     preferences: UserPreferencesDTO | None = None
     education_path: UserEducationDTO | None = None
-    spotify: UserSpotifyDTO | None = None
     totp_enrollments: list[UserTotpEnrollmentDTO] = Field(default_factory=list)
-
-    @property
-    def spotify_is_connected(self) -> bool:
-        return bool(self.spotify and self.spotify.is_connected)
 
 
 class UserAuthDTO(UserDTO):

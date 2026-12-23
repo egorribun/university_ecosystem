@@ -36,7 +36,6 @@ describe("settingsSearchSchema — tab field", () => {
     [2, SETTINGS_TAB.SECURITY],
     [3, SETTINGS_TAB.NOTIFICATIONS],
     [4, SETTINGS_TAB.SESSIONS],
-    [5, SETTINGS_TAB.INTEGRATIONS],
   ])("maps the legacy numeric index %s to its original tab", (index, expected) => {
     expect(parse({ tab: index }).tab).toBe(expected)
     expect(parse({ tab: String(index) }).tab).toBe(expected)
@@ -109,22 +108,16 @@ describe("settingsSearchSchema — edit field", () => {
   })
 })
 
-describe("settingsSearchSchema — spotify field", () => {
-  it("preserves spotify=connected (Spotify OAuth callback success)", () => {
-    expect(parse({ spotify: "connected" }).spotify).toBe("connected")
+describe("settingsSearchSchema — removed Integrations tab", () => {
+  it.each(["integrations", 5, "5"])("opens the Account tab for the old address %s", (tab) => {
+    expect(parse({ tab }).tab).toBe(SETTINGS_TAB.ACCOUNT)
   })
 
-  it("preserves spotify=error (Spotify OAuth callback failure)", () => {
-    expect(parse({ spotify: "error" }).spotify).toBe("error")
-  })
-
-  it("returns undefined when spotify is missing", () => {
-    expect(parse({}).spotify).toBeUndefined()
-  })
-
-  it("does not interact with the other fields (orthogonal params)", () => {
-    const result = parse({ tab: "security", edit: "1", spotify: "connected" })
-    expect(result).toEqual({ tab: "security", edit: 1, spotify: "connected" })
+  it("drops the old OAuth callback marker", () => {
+    expect(parse({ tab: "security", edit: "1", spotify: "connected" })).toEqual({
+      tab: "security",
+      edit: 1,
+    })
   })
 })
 
@@ -135,14 +128,7 @@ describe("SETTINGS_TAB constants", () => {
   })
 
   it("keeps the documented display order", () => {
-    expect(SETTINGS_TABS).toEqual([
-      "account",
-      "general",
-      "security",
-      "notifications",
-      "sessions",
-      "integrations",
-    ])
+    expect(SETTINGS_TABS).toEqual(["account", "general", "security", "notifications", "sessions"])
   })
 
   it("constants are unique (no aliasing)", () => {

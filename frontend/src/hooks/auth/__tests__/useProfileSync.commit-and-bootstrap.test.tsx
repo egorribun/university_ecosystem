@@ -58,7 +58,6 @@ const makeSnapshot = (user: User): CachedUserSnapshot => ({
   avatar_url: user.avatar_url,
   cover_url: user.cover_url,
   is_active: user.is_active,
-  spotify_connected: user.spotify_connected,
 })
 
 const seedPlaintextCache = async (

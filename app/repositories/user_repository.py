@@ -152,7 +152,6 @@ class UserRepository(BaseRepository[User, UserDTO, schemas.UserCreate, dict[str,
                 selectinload(User.profile),
                 selectinload(User.preferences),
                 selectinload(User.education_path),
-                selectinload(User.spotify),
                 selectinload(User.totp_enrollments),
             )
             .with_for_update()
@@ -170,7 +169,6 @@ class UserRepository(BaseRepository[User, UserDTO, schemas.UserCreate, dict[str,
                 selectinload(User.profile),
                 selectinload(User.preferences),
                 selectinload(User.education_path),
-                selectinload(User.spotify),
             )
             .execution_options(populate_existing=True)
             .with_for_update(of=User)

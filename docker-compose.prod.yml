@@ -16,12 +16,10 @@
 #   UE_MIGRATOR_DB_PASSWORD_SOURCE_FILE=/etc/university/secrets/ue_migrator_db_password
 #   UE_SPICEDB_DB_PASSWORD_SOURCE_FILE=/etc/university/secrets/ue_spicedb_db_password
 #   UE_TEMPORAL_DB_PASSWORD_SOURCE_FILE=/etc/university/secrets/ue_temporal_db_password
+#   UE_BACKUP_DB_PASSWORD_SOURCE_FILE=/etc/university/secrets/ue_backup_db_password
 #   POSTGRES_PASSWORD_SOURCE_FILE=/etc/university/secrets/postgres_password
 #   MFA_TOTP_ENCRYPTION_KEYS_SOURCE_FILE=/etc/university/secrets/mfa_totp_encryption_keys
 #   VAPID_PRIVATE_KEY_SOURCE_FILE=/etc/university/secrets/vapid_private_key
-#   SPOTIFY_CLIENT_SECRET_SOURCE_FILE=/etc/university/secrets/spotify_client_secret
-#   SPOTIFY_OAUTH_STATE_SECRET_SOURCE_FILE=/etc/university/secrets/spotify_oauth_state_secret
-#   SPOTIFY_TOKEN_SECRET_SOURCE_FILE=/etc/university/secrets/spotify_token_secret
 #   AUDIT_LOG_SECRET_SOURCE_FILE=/etc/university/secrets/audit_log_secret
 #   ELASTICSEARCH_PASSWORD_SOURCE_FILE=/etc/university/secrets/elasticsearch_password
 #   INTERNAL_AUTH_TOKEN_SOURCE_FILE=/etc/university/secrets/internal_auth_token
@@ -49,11 +47,9 @@
 #     the public subnet UE_PUBLIC_NET_SUBNET (default 10.210.12.0/24); the gateway
 #     takes the client address from Caddy's forwarded headers only for these peers>
 #   WS_HUB_TRUSTED_PROXIES=<the same Caddy address for the ws-hub upgrade limiter>
-# Every path above is required. Only VAPID private, Spotify client, and Spotify
-# OAuth-state sources may be empty regular files, and only while their respective
-# integrations are disabled. Spotify requires a client ID, client secret, and
-# OAuth-state secret together. The token-encryption secret is always non-empty
-# for every production Python service. Never generate placeholder credentials.
+# Every path above is required. Only the VAPID private source may be an empty
+# regular file, and only while Web Push is disabled. Never generate placeholder
+# credentials.
 # The operator also supplies ELASTICSEARCH_URL (HTTPS), a TLS-capable
 # SPICEDB_ENDPOINT, and EVENT_FILE_SCANNER_HOST; Compose fails rendering when any
 # is absent. The bundled SpiceDB service is configured without TLS, so production
@@ -89,8 +85,10 @@
 # grant a read ACL to that mapped UID (and traverse ACLs on parent directories).
 # PgBouncer's pinned image runs as Alpine postgres UID:GID 70:70; pgvector uses
 # Debian postgres UID:GID 999:999. The pooler reads only app/worker
-# password files; roles-init reads all three role passwords and the bootstrap
-# password as UID 999. Grant role-file read ACLs to the required mapped identities.
+# password files; roles-init reads all role passwords and the bootstrap password
+# as UID 999, and db-backup reads ue_backup_db_password as UID 999. The
+# backup-agent reads the two STORAGE_S3_* files as UID 10001. Grant role-file
+# read ACLs to the required mapped identities.
 # A service-specific
 # Compose override can use separate source files if distinct ACLs are required. With
 # rootless Docker or user namespace remapping, grant access to the corresponding
@@ -146,18 +144,15 @@ secrets:
     file: ${UE_SPICEDB_DB_PASSWORD_SOURCE_FILE:?Set UE_SPICEDB_DB_PASSWORD_SOURCE_FILE for production}
   ue_temporal_db_password:
     file: ${UE_TEMPORAL_DB_PASSWORD_SOURCE_FILE:?Set UE_TEMPORAL_DB_PASSWORD_SOURCE_FILE for production}
+  # The read-only login of the database backups (ue_backup).
+  ue_backup_db_password:
+    file: ${UE_BACKUP_DB_PASSWORD_SOURCE_FILE:?Set UE_BACKUP_DB_PASSWORD_SOURCE_FILE for production}
   postgres_password:
     file: ${POSTGRES_PASSWORD_SOURCE_FILE:?Set POSTGRES_PASSWORD_SOURCE_FILE for production}
   mfa_totp_encryption_keys:
     file: ${MFA_TOTP_ENCRYPTION_KEYS_SOURCE_FILE:?Set MFA_TOTP_ENCRYPTION_KEYS_SOURCE_FILE for production}
   vapid_private_key:
     file: ${VAPID_PRIVATE_KEY_SOURCE_FILE:?Set VAPID_PRIVATE_KEY_SOURCE_FILE for production}
-  spotify_client_secret:
-    file: ${SPOTIFY_CLIENT_SECRET_SOURCE_FILE:?Set SPOTIFY_CLIENT_SECRET_SOURCE_FILE for production}
-  spotify_oauth_state_secret:
-    file: ${SPOTIFY_OAUTH_STATE_SECRET_SOURCE_FILE:?Set SPOTIFY_OAUTH_STATE_SECRET_SOURCE_FILE for production}
-  spotify_token_secret:
-    file: ${SPOTIFY_TOKEN_SECRET_SOURCE_FILE:?Set SPOTIFY_TOKEN_SECRET_SOURCE_FILE for production}
   audit_log_secret:
     file: ${AUDIT_LOG_SECRET_SOURCE_FILE:?Set AUDIT_LOG_SECRET_SOURCE_FILE for production}
   elasticsearch_password:
@@ -213,9 +208,6 @@ services:
       - revocation_redis_url
       - mfa_totp_encryption_keys
       - vapid_private_key
-      - spotify_client_secret
-      - spotify_oauth_state_secret
-      - spotify_token_secret
       - audit_log_secret
       - elasticsearch_password
       - internal_auth_token
@@ -250,9 +242,6 @@ services:
       DATABASE_URL_FILE: /run/secrets/database_url
       NATS_AUTH_TOKEN_FILE: /run/secrets/nats_auth_token
       VAPID_PRIVATE_KEY_FILE: /run/secrets/vapid_private_key
-      SPOTIFY_CLIENT_SECRET_FILE: /run/secrets/spotify_client_secret
-      SPOTIFY_OAUTH_STATE_SECRET_FILE: /run/secrets/spotify_oauth_state_secret
-      SPOTIFY_TOKEN_SECRET_FILE: /run/secrets/spotify_token_secret
       # the API keys rate limits on the forwarded client address only for
       # peers listed here. Name the Caddy and gateway CIDRs; the API refuses to start
       # with an empty list in production.
@@ -280,9 +269,6 @@ services:
       EMBEDDED_OUTBOX_WORKER_ENABLED: "false"
       VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY:-}
       VAPID_SUBJECT: ${VAPID_SUBJECT:-}
-      SPOTIFY_CLIENT_ID: ${SPOTIFY_CLIENT_ID:-}
-      SPOTIFY_REDIRECT_URI: ${SPOTIFY_REDIRECT_URI:-}
-      SPOTIFY_SCOPES: ${SPOTIFY_SCOPES:-}
       OTEL_EXPORTER_OTLP_ENDPOINT: http://tempo:4317
       # Tempo's OTLP receiver takes traces only; logs and metrics sent to it fail
       # with "unknown service ...collector.logs" and fill the log. Traces stay on.
@@ -371,7 +357,6 @@ services:
       - cache_redis_url
       - rate_limit_storage_uri
       - vapid_private_key
-      - spotify_token_secret
       - audit_log_secret
       - elasticsearch_password
       - internal_auth_token
@@ -403,10 +388,7 @@ services:
       DATABASE_URL: !reset null
       SECRET_KEY: !reset null
       NATS_AUTH_TOKEN: !reset null
-      SPOTIFY_TOKEN_SECRET: !reset null
-      SPOTIFY_CLIENT_ID: !reset null
       VAPID_PRIVATE_KEY: !reset null
-      SPOTIFY_CLIENT_SECRET: !reset null
       MFA_TOTP_ENCRYPTION_KEYS: !reset null
       MFA_TOTP_ENCRYPTION_KEYS_FILE: !reset null
       MFA_TOTP_ACTIVE_ENCRYPTION_KEY_ID: !reset null
@@ -416,7 +398,6 @@ services:
       DATABASE_URL_FILE: /run/secrets/notifications_database_url
       NATS_AUTH_TOKEN_FILE: /run/secrets/nats_auth_token
       VAPID_PRIVATE_KEY_FILE: /run/secrets/vapid_private_key
-      SPOTIFY_TOKEN_SECRET_FILE: /run/secrets/spotify_token_secret
       MINIO_SECURE: "true"
       ELASTICSEARCH_URL: ${ELASTICSEARCH_URL:?Set HTTPS ELASTICSEARCH_URL for production}
       SPICEDB_ENDPOINT: ${SPICEDB_ENDPOINT:?Set TLS SPICEDB_ENDPOINT for production}
@@ -430,7 +411,6 @@ services:
       SPICEDB_PRESHARED_KEY: !reset null
       TOKEN_HMAC_SECRET: !reset null
       INTERNAL_AUTH_TOKEN: !reset null
-      SPOTIFY_OAUTH_STATE_SECRET: !reset null
       RATE_LIMIT_STORAGE_URI: !reset null
       AUDIT_LOG_SECRET: !reset null
       ELASTICSEARCH_PASSWORD: !reset null
@@ -445,8 +425,6 @@ services:
       IDEMPOTENCY_HMAC_SECRET_FILE: /run/secrets/idempotency_hmac_secret
       WS_HUB_INTERNAL_SECRET_FILE: /run/secrets/ws_hub_internal_secret
       REVOCATION_REDIS_URL_FILE: !reset null
-      SPOTIFY_CLIENT_SECRET_FILE: !reset null
-      SPOTIFY_OAUTH_STATE_SECRET_FILE: !reset null
     depends_on:
       pgbouncer:
         condition: service_healthy
@@ -483,7 +461,6 @@ services:
       - vapid_private_key
       - storage_s3_access_key_id
       - storage_s3_secret_access_key
-      - spotify_token_secret
       - audit_log_secret
       - elasticsearch_password
       - internal_auth_token
@@ -504,7 +481,6 @@ services:
       DATABASE_URL: !reset null
       SECRET_KEY: !reset null
       NATS_AUTH_TOKEN: !reset null
-      SPOTIFY_TOKEN_SECRET: !reset null
       MFA_TOTP_ENCRYPTION_KEYS: !reset null
       MFA_TOTP_ENCRYPTION_KEYS_FILE: !reset null
       MFA_TOTP_ACTIVE_ENCRYPTION_KEY_ID: !reset null
@@ -512,7 +488,6 @@ services:
       SECRET_KEY_FILE: /run/secrets/secret_key
       DATABASE_URL_FILE: /run/secrets/database_url
       NATS_AUTH_TOKEN_FILE: /run/secrets/nats_auth_token
-      SPOTIFY_TOKEN_SECRET_FILE: /run/secrets/spotify_token_secret
       MINIO_SECURE: "true"
       ELASTICSEARCH_URL: ${ELASTICSEARCH_URL:?Set HTTPS ELASTICSEARCH_URL for production}
       SPICEDB_ENDPOINT: ${SPICEDB_ENDPOINT:?Set TLS SPICEDB_ENDPOINT for production}
@@ -522,13 +497,11 @@ services:
       REVOCATION_REDIS_URL: !reset null
       VAPID_PRIVATE_KEY: !reset null
       INTERNAL_HMAC_SECRET: !reset null
-      SPOTIFY_CLIENT_SECRET: !reset null
       WS_HUB_INTERNAL_SECRET: !reset null
       CACHE_REDIS_URL: !reset null
       SPICEDB_PRESHARED_KEY: !reset null
       TOKEN_HMAC_SECRET: !reset null
       INTERNAL_AUTH_TOKEN: !reset null
-      SPOTIFY_OAUTH_STATE_SECRET: !reset null
       RATE_LIMIT_STORAGE_URI: !reset null
       AUDIT_LOG_SECRET: !reset null
       ELASTICSEARCH_PASSWORD: !reset null
@@ -569,9 +542,6 @@ services:
       STORAGE_S3_ACCESS_KEY_ID_FILE: /run/secrets/storage_s3_access_key_id
       STORAGE_S3_SECRET_ACCESS_KEY_FILE: /run/secrets/storage_s3_secret_access_key
       REVOCATION_REDIS_URL_FILE: !reset null
-      SPOTIFY_CLIENT_SECRET_FILE: !reset null
-      SPOTIFY_OAUTH_STATE_SECRET_FILE: !reset null
-      SPOTIFY_CLIENT_ID: !reset null
     depends_on:
       pgbouncer:
         condition: service_healthy
@@ -615,7 +585,6 @@ services:
       - rate_limit_storage_uri
       - revocation_redis_url
       - mfa_totp_encryption_keys
-      - spotify_token_secret
       - audit_log_secret
       - elasticsearch_password
       - internal_auth_token
@@ -639,14 +608,12 @@ services:
       MVP_TENANT_SLUG: ${MVP_TENANT_SLUG:?Set MVP_TENANT_SLUG to the slug of the production organization}
       DATABASE_URL: !reset null
       SECRET_KEY: !reset null
-      SPOTIFY_TOKEN_SECRET: !reset null
       MFA_TOTP_ENCRYPTION_KEYS: !reset null
       MFA_TOTP_ACTIVE_ENCRYPTION_KEY_ID: ${MFA_TOTP_ACTIVE_ENCRYPTION_KEY_ID:?Set MFA_TOTP_ACTIVE_ENCRYPTION_KEY_ID for production}
       MFA_TOTP_ENCRYPTION_KEYS_FILE: /run/secrets/mfa_totp_encryption_keys
       MFA_TOTP_ACTIVE_ENCRYPTION_KEY_ID_FILE: !reset null
       SECRET_KEY_FILE: /run/secrets/secret_key
       DATABASE_URL_FILE: /run/secrets/migration_database_url
-      SPOTIFY_TOKEN_SECRET_FILE: /run/secrets/spotify_token_secret
       MINIO_SECURE: "true"
       ELASTICSEARCH_URL: ${ELASTICSEARCH_URL:?Set HTTPS ELASTICSEARCH_URL for production}
       SPICEDB_ENDPOINT: ${SPICEDB_ENDPOINT:?Set TLS SPICEDB_ENDPOINT for production}
@@ -656,13 +623,11 @@ services:
       REVOCATION_REDIS_URL: !reset null
       VAPID_PRIVATE_KEY: !reset null
       INTERNAL_HMAC_SECRET: !reset null
-      SPOTIFY_CLIENT_SECRET: !reset null
       WS_HUB_INTERNAL_SECRET: !reset null
       CACHE_REDIS_URL: !reset null
       SPICEDB_PRESHARED_KEY: !reset null
       TOKEN_HMAC_SECRET: !reset null
       INTERNAL_AUTH_TOKEN: !reset null
-      SPOTIFY_OAUTH_STATE_SECRET: !reset null
       NATS_AUTH_TOKEN: !reset null
       RATE_LIMIT_STORAGE_URI: !reset null
       AUDIT_LOG_SECRET: !reset null
@@ -679,9 +644,6 @@ services:
       IDEMPOTENCY_HMAC_SECRET_FILE: /run/secrets/idempotency_hmac_secret
       WS_HUB_INTERNAL_SECRET_FILE: /run/secrets/ws_hub_internal_secret
       VAPID_PRIVATE_KEY_FILE: !reset null
-      SPOTIFY_CLIENT_SECRET_FILE: !reset null
-      SPOTIFY_OAUTH_STATE_SECRET_FILE: !reset null
-      SPOTIFY_CLIENT_ID: !reset null
     depends_on:
       postgres:
         condition: service_healthy
@@ -764,6 +726,7 @@ services:
       UE_SPICEDB_DB_PASSWORD_FILE: /run/secrets/ue_spicedb_db_password
       UE_TEMPORAL_DB_PASSWORD: !reset null
       UE_TEMPORAL_DB_PASSWORD_FILE: /run/secrets/ue_temporal_db_password
+      UE_BACKUP_DB_PASSWORD_FILE: /run/secrets/ue_backup_db_password
     secrets:
       - postgres_password
       - ue_migrator_db_password
@@ -771,6 +734,189 @@ services:
       - ue_worker_db_password
       - ue_spicedb_db_password
       - ue_temporal_db_password
+      - ue_backup_db_password
+
+  # Backups every 12 hours (owner decisions 2026-12-20 and 2026-12-22): at 02:00
+  # and 14:00 Moscow time (DB_BACKUP_TIMEZONE), like the Helm CronJob. Two services:
+  #   db-backup     pg_dump from the same pinned image as `postgres`, so the client
+  #                 matches the server major: the application, spicedb, temporal
+  #                 and temporal_visibility databases, custom-format dumps with a
+  #                 SHA-256 file each in `db-backups`, the newest 14 per database.
+  #                 No cron daemon: infrastructure/postgres-backup/backup.sh sleeps
+  #                 until the next slot and catches up after an outage.
+  #   backup-agent  scripts/backup_agent.py from the backend image: the uploads of
+  #                 the object store into `file-backups`, the optional off-host
+  #                 copy (docker-compose.backup-offhost.yml) and the Prometheus
+  #                 metrics of every part (port 9103, never published).
+  # The database login is ue_backup: read-only, not a superuser, provisioned by
+  # postgres-roles-init; its password comes only from the ue_backup_db_password
+  # secret file. A failed part is logged as ERROR and retried, and the container
+  # turns unhealthy once its newest success is older than a slot plus an hour.
+  # Restore and copy-off-host steps: docs/runbooks/database-backup-restore.md.
+  db-backup-init:
+    image: pgvector/pgvector:pg17@sha256:ac08538c6f8b9904c33c8224c5e5706dbe760aca29db1d096972b4052c22a75d
+    profiles: ["prod"]
+    # A new named volume belongs to root; hand each to the non-root user that writes
+    # it, readable by group 999 (the agent reads the dumps). CHOWN is the only
+    # capability this one-shot keeps, and it has no network. Without FOWNER, root can
+    # change the mode only while root owns the directory, so the hand-over runs only
+    # when a volume is not already as wanted (every later `up` finds it done and
+    # changes nothing), and it takes a half-done or hand-edited volume back to root,
+    # sets the mode and gives it away last.
+    user: "0:0"
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |-
+        [ "$$(stat -c %u:%g:%a /backups)" = 999:999:750 ] ||
+        { chown 0:0 /backups && chmod 0750 /backups && chown 999:999 /backups; }
+        [ "$$(stat -c %u:%g:%a /file-backups)" = 10001:999:750 ] ||
+        { chown 0:0 /file-backups && chmod 0750 /file-backups && chown 10001:999 /file-backups; }
+    volumes:
+      - db-backups:/backups
+      - file-backups:/file-backups
+    network_mode: none
+    read_only: true
+    tmpfs:
+      # pgvector declares this image VOLUME; keep the data directory disposable.
+      - /var/lib/postgresql/data
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+    restart: "no"
+    deploy:
+      resources:
+        limits:
+          cpus: '0.10'
+          memory: 32M
+  db-backup:
+    image: pgvector/pgvector:pg17@sha256:ac08538c6f8b9904c33c8224c5e5706dbe760aca29db1d096972b4052c22a75d
+    profiles: ["prod"]
+    user: "999:999"
+    entrypoint: ["/bin/sh", "/backup-scripts/backup.sh"]
+    command: ["loop"]
+    restart: unless-stopped
+    environment:
+      PGHOST: postgres
+      PGPORT: "5432"
+      PGUSER: ue_backup
+      PGDATABASE: ${POSTGRES_DB:-university}
+      PGPASSWORD_FILE: /run/secrets/ue_backup_db_password
+      DB_BACKUP_DIR: /backups
+      # Local times of the slots (HH:MM, space separated) in the time zone below.
+      # Production runs on Moscow time, which has no daylight saving.
+      DB_BACKUP_TIMES: ${DB_BACKUP_TIMES:-02:00 14:00}
+      DB_BACKUP_TIMEZONE: ${DB_BACKUP_TIMEZONE:-Europe/Moscow}
+      # Number of dumps kept per database: 14 is 7 days at two dumps a day.
+      DB_BACKUP_KEEP: ${DB_BACKUP_KEEP:-14}
+    secrets:
+      - ue_backup_db_password
+    volumes:
+      - db-backups:/backups
+      - ./infrastructure/postgres-backup:/backup-scripts:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+      postgres-roles-init:
+        condition: service_completed_successfully
+      db-backup-init:
+        condition: service_completed_successfully
+    networks:
+      - db_net
+    read_only: true
+    tmpfs:
+      - /tmp:uid=999,gid=999,mode=0700
+      # pgvector declares this image VOLUME; keep the data directory disposable.
+      - /var/lib/postgresql/data:uid=999,gid=999,mode=0700
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    healthcheck:
+      test: ["CMD", "/bin/sh", "/backup-scripts/backup.sh", "healthcheck"]
+      interval: 5m
+      timeout: 10s
+      retries: 1
+      # The first start takes a catch-up dump (with retries) before any dump exists.
+      start_period: 15m
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+    deploy:
+      resources:
+        limits:
+          # pg_dump streams and compresses; this bounds a dump of a large database.
+          cpus: '0.50'
+          memory: 256M
+  backup-agent:
+    profiles: ["prod"]
+    build:
+      context: .
+      dockerfile: backend.Dockerfile
+      target: runtime
+    command: ["python", "-m", "scripts.backup_agent", "run"]
+    # Group 999 reads the dumps of db-backup, mounted read-only.
+    user: "10001:999"
+    restart: unless-stopped
+    environment:
+      PGDATABASE: ${POSTGRES_DB:-university}
+      DB_BACKUP_DIR: /backups
+      FILE_BACKUP_DIR: /file-backups
+      DB_BACKUP_TIMES: ${DB_BACKUP_TIMES:-02:00 14:00}
+      DB_BACKUP_TIMEZONE: ${DB_BACKUP_TIMEZONE:-Europe/Moscow}
+      DB_BACKUP_KEEP: ${DB_BACKUP_KEEP:-14}
+      STORAGE_S3_ENDPOINT_URL: http://minio:9000
+      STORAGE_S3_BUCKET: uploads
+      STORAGE_S3_REGION: us-east-1
+      STORAGE_S3_ACCESS_KEY_ID_FILE: /run/secrets/storage_s3_access_key_id
+      STORAGE_S3_SECRET_ACCESS_KEY_FILE: /run/secrets/storage_s3_secret_access_key
+      BACKUP_METRICS_HOST: 0.0.0.0
+      BACKUP_METRICS_PORT: "9103"
+    secrets:
+      - storage_s3_access_key_id
+      - storage_s3_secret_access_key
+    volumes:
+      - db-backups:/backups:ro
+      - file-backups:/file-backups
+      - ./scripts:/app/scripts:ro
+    depends_on:
+      minio-init:
+        condition: service_completed_successfully
+      db-backup-init:
+        condition: service_completed_successfully
+    networks:
+      # service_net reaches the object store; public reaches the off-host store and
+      # lets Prometheus scrape the metrics.
+      - service_net
+      - public
+    read_only: true
+    tmpfs:
+      - /tmp:uid=10001,gid=999,mode=0700
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    healthcheck:
+      test: ["CMD", "python", "-m", "scripts.backup_agent", "healthcheck"]
+      interval: 5m
+      timeout: 60s
+      retries: 1
+      # The first files backup follows the first database dump, or after 30 minutes.
+      start_period: 45m
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+    deploy:
+      resources:
+        limits:
+          cpus: '0.50'
+          memory: 512M
 
   # A host reboot, a Docker daemon restart or an out-of-memory kill must not leave
   # the stack half down: the base file gives these long-running services no restart
@@ -862,3 +1008,9 @@ services:
       timeout: 5s
       retries: 5
 
+volumes:
+  # Dumps of `db-backup` and the files backups of `backup-agent`. `docker compose
+  # down -v` removes them together with the data, so copy them off the host
+  # (docker-compose.backup-offhost.yml or the runbook).
+  db-backups:
+  file-backups:

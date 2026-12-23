@@ -31,8 +31,6 @@ def _orm_user() -> SimpleNamespace:
         profile=None,
         education_path=None,
         preferences=None,
-        spotify=None,
-        spotify_is_connected=False,
         totp_enrollments=[],
         mfa_challenges=[],
         pending_email=None,
@@ -73,7 +71,6 @@ def test_user_out_flattens_dict_and_orm_inputs() -> None:
     from_orm = schemas.UserOut.model_validate(_orm_user())
     assert from_orm.id == USER_ID
     assert from_orm.email == "user@example.com"
-    assert from_orm.spotify_is_connected is False
 
 
 def test_user_out_preserves_email_verification_timestamp_from_orm() -> None:

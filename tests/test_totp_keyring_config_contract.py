@@ -13,7 +13,6 @@ class _MfaSettingsProbe(MfaSettingsMixin, BaseModel):
     environment: str = "production"
     app_process_role: str = "api"
     secret_key: str = ""
-    spotify_token_secret: str = ""
 
 
 def _fernet_key() -> str:

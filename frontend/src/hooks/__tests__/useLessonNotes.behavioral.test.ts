@@ -264,6 +264,38 @@ describe("useLessonNotes persistence, queue cleanup, and RxDB contract", () => {
     }
   })
 
+  it("starts a later write of the same note only after the earlier write has finished", async () => {
+    const firstRelease = deferred<{ remove: () => Promise<void> }>()
+    const upsert = vi
+      .fn()
+      .mockImplementationOnce(() => firstRelease.promise)
+      .mockResolvedValue({ remove: async () => undefined })
+    const findOne = vi.fn(() => ({ exec: vi.fn(async () => null) }))
+    database.open.mockResolvedValue({ notes: { findOne, upsert } })
+
+    const first = renderHook(() => useLessonNotes("serialized-writes"))
+    await flushMicrotasks()
+    act(() => first.result.current.setNote("v1"))
+    first.unmount()
+    await flushMicrotasks()
+    expect(upsert).toHaveBeenCalledTimes(1)
+
+    const second = renderHook(() => useLessonNotes("serialized-writes"))
+    act(() => second.result.current.setNote("v2"))
+    second.unmount()
+    await flushMicrotasks()
+    expect(upsert).toHaveBeenCalledTimes(1)
+
+    await act(async () => {
+      firstRelease.resolve({ remove: async () => undefined })
+      await firstRelease.promise
+    })
+    await flushMicrotasks()
+
+    expect(upsert).toHaveBeenCalledTimes(2)
+    expect(upsert).toHaveBeenLastCalledWith(expect.objectContaining({ text: "v2" }))
+  })
+
   it("discards a pending edit when the owner switches away even if the original owner returns immediately", async () => {
     const { result } = renderHook(() => useLessonNotes("owner-bounce"))
     await flushMicrotasks()
@@ -330,6 +362,79 @@ describe("useLessonNotes load lifecycle, staleness guards, and unmount cancellat
     await flushMicrotasks()
 
     expect(database.open).not.toHaveBeenCalled()
+  })
+
+  it("keeps the new account's note when the wait for the previous account's write ends after the switch", async () => {
+    const upsertRelease = deferred<{ remove: () => Promise<void> }>()
+    const upsert = vi.fn(() => upsertRelease.promise)
+    const findOne = vi.fn(() => ({ exec: vi.fn(async () => null) }))
+    database.open.mockResolvedValue({ notes: { findOne, upsert } })
+    idb.store.set(storageKey("switch-while-waiting", "user-b"), { text: "b's note", updatedAt: 9 })
+
+    const writer = renderHook(() => useLessonNotes("switch-while-waiting"))
+    await flushMicrotasks()
+    act(() => writer.result.current.setNote("a's draft"))
+    writer.unmount()
+    await flushMicrotasks()
+    expect(upsert).toHaveBeenCalledTimes(1)
+
+    // The reopened editor waits for that write, takes a newer edit, then loses its session.
+    const reader = renderHook(() => useLessonNotes("switch-while-waiting"))
+    act(() => reader.result.current.setNote("a's newer draft"))
+    act(() => invalidateSessionEpoch())
+    act(() => signIn("user-b"))
+    await flushMicrotasks()
+    expect(reader.result.current.note?.text).toBe("b's note")
+
+    await act(async () => {
+      upsertRelease.resolve({ remove: async () => undefined })
+      await upsertRelease.promise
+    })
+    await flushMicrotasks()
+
+    expect(reader.result.current.note?.text).toBe("b's note")
+  })
+
+  it("drops an invalidated draft once the write it waited on settles, even while a later write is queued", async () => {
+    const firstRelease = deferred<{ remove: () => Promise<void> }>()
+    const secondRelease = deferred<{ remove: () => Promise<void> }>()
+    const upsert = vi
+      .fn()
+      .mockImplementationOnce(() => firstRelease.promise)
+      .mockImplementationOnce(() => secondRelease.promise)
+    const findOne = vi.fn(() => ({ exec: vi.fn(async () => null) }))
+    database.open.mockResolvedValue({ notes: { findOne, upsert } })
+
+    const first = renderHook(() => useLessonNotes("stale-draft"))
+    await flushMicrotasks()
+    act(() => first.result.current.setNote("v1"))
+    first.unmount()
+    await flushMicrotasks()
+
+    // The reopened editor waits for that write and takes a draft its session then loses.
+    const reader = renderHook(() => useLessonNotes("stale-draft"))
+    act(() => reader.result.current.setNote("stale draft"))
+    expect(reader.result.current.note?.text).toBe("stale draft")
+    act(() => invalidateSessionEpoch())
+
+    const second = renderHook(() => useLessonNotes("stale-draft"))
+    act(() => second.result.current.setNote("v2"))
+    second.unmount()
+    await flushMicrotasks()
+
+    await act(async () => {
+      firstRelease.resolve({ remove: async () => undefined })
+      await firstRelease.promise
+    })
+    await flushMicrotasks()
+
+    expect(upsert).toHaveBeenCalledTimes(2)
+    expect(reader.result.current.note).toBeNull()
+
+    await act(async () => {
+      secondRelease.resolve({ remove: async () => undefined })
+      await secondRelease.promise
+    })
   })
 
   it("does not query RxDB when unmounted while opening the database", async () => {
@@ -769,6 +874,7 @@ describe("useLessonNotesMap scoping, RxDB queries, and staleness guards", () => 
   it("does not open storage when lessonIds is empty", async () => {
     const emptyHook = renderHook(() => useLessonNotesMap([]))
     try {
+      await flushMicrotasks()
       expect(database.open).not.toHaveBeenCalled()
       expect(idb.get).not.toHaveBeenCalled()
       expect(emptyHook.result.current.size).toBe(0)
@@ -783,6 +889,7 @@ describe("useLessonNotesMap scoping, RxDB queries, and staleness guards", () => 
     signOut()
     const anonHook = renderHook(() => useLessonNotesMap(["m1"]))
     try {
+      await flushMicrotasks()
       expect(database.open).not.toHaveBeenCalled()
       expect(idb.get).not.toHaveBeenCalled()
       expect(anonHook.result.current.size).toBe(0)

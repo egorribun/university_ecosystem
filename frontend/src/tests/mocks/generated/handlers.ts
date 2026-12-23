@@ -1304,123 +1304,6 @@ export const handlers = [
         : body;
     return respondWithGeneratedStatus(responseJson, init);
   }),
-  http.get(`${baseURL}/api/v1/spotify/auth-url`, async ({ request }) => {
-    const shouldEchoRequestBody = false;
-    let requestJson = null;
-    if (shouldEchoRequestBody && ["post", "put", "patch"].includes("get")) {
-      try {
-        requestJson = await request.clone().json();
-      } catch (e) {
-        requestJson = null;
-      }
-    }
-
-    const resultArray = [
-      [
-        await getSpotifyAuthUrlApiV1SpotifyAuthUrlGet200Response(),
-        { status: 200 },
-      ],
-      [undefined, { status: 401 }],
-    ] as [any, { status: number }][];
-
-    const [body, init] =
-      resultArray[next(`get /api/v1/spotify/auth-url`) % resultArray.length];
-    const responseJson =
-      requestJson && body && typeof body === "object" && !Array.isArray(body)
-        ? { ...body, ...requestJson }
-        : body;
-    return respondWithGeneratedStatus(responseJson, init);
-  }),
-  http.get(`${baseURL}/api/v1/spotify/callback`, async ({ request }) => {
-    const shouldEchoRequestBody = false;
-    let requestJson = null;
-    if (shouldEchoRequestBody && ["post", "put", "patch"].includes("get")) {
-      try {
-        requestJson = await request.clone().json();
-      } catch (e) {
-        requestJson = null;
-      }
-    }
-
-    const resultArray = [
-      [
-        await getSpotifyCallbackApiV1SpotifyCallbackGet200Response(),
-        { status: 200 },
-      ],
-      [undefined, { status: 400 }],
-      [
-        await getSpotifyCallbackApiV1SpotifyCallbackGet422Response(),
-        { status: 422 },
-      ],
-      [undefined, { status: 503 }],
-    ] as [any, { status: number }][];
-
-    const [body, init] =
-      resultArray[next(`get /api/v1/spotify/callback`) % resultArray.length];
-    const responseJson =
-      requestJson && body && typeof body === "object" && !Array.isArray(body)
-        ? { ...body, ...requestJson }
-        : body;
-    return respondWithGeneratedStatus(responseJson, init);
-  }),
-  http.get(`${baseURL}/api/v1/spotify/now-playing`, async ({ request }) => {
-    const shouldEchoRequestBody = false;
-    let requestJson = null;
-    if (shouldEchoRequestBody && ["post", "put", "patch"].includes("get")) {
-      try {
-        requestJson = await request.clone().json();
-      } catch (e) {
-        requestJson = null;
-      }
-    }
-
-    const resultArray = [
-      [
-        await getNowPlayingApiV1SpotifyNowPlayingGet200Response(),
-        { status: 200 },
-      ],
-      [undefined, { status: 401 }],
-      [undefined, { status: 429 }],
-      [undefined, { status: 503 }],
-    ] as [any, { status: number }][];
-
-    const [body, init] =
-      resultArray[next(`get /api/v1/spotify/now-playing`) % resultArray.length];
-    const responseJson =
-      requestJson && body && typeof body === "object" && !Array.isArray(body)
-        ? { ...body, ...requestJson }
-        : body;
-    return respondWithGeneratedStatus(responseJson, init);
-  }),
-  http.get(`${baseURL}/api/v1/spotify/playlists`, async ({ request }) => {
-    const shouldEchoRequestBody = false;
-    let requestJson = null;
-    if (shouldEchoRequestBody && ["post", "put", "patch"].includes("get")) {
-      try {
-        requestJson = await request.clone().json();
-      } catch (e) {
-        requestJson = null;
-      }
-    }
-
-    const resultArray = [
-      [
-        await getListPlaylistsApiV1SpotifyPlaylistsGet200Response(),
-        { status: 200 },
-      ],
-      [undefined, { status: 401 }],
-      [undefined, { status: 429 }],
-      [undefined, { status: 503 }],
-    ] as [any, { status: number }][];
-
-    const [body, init] =
-      resultArray[next(`get /api/v1/spotify/playlists`) % resultArray.length];
-    const responseJson =
-      requestJson && body && typeof body === "object" && !Array.isArray(body)
-        ? { ...body, ...requestJson }
-        : body;
-    return respondWithGeneratedStatus(responseJson, init);
-  }),
   http.get(`${baseURL}/api/v1/stats/attendance`, async ({ request }) => {
     const shouldEchoRequestBody = false;
     let requestJson = null;
@@ -2018,34 +1901,6 @@ export const handlers = [
 
     const [body, init] =
       resultArray[next(`post /api/v1/push/unsubscribe`) % resultArray.length];
-    const responseJson =
-      requestJson && body && typeof body === "object" && !Array.isArray(body)
-        ? { ...body, ...requestJson }
-        : body;
-    return respondWithGeneratedStatus(responseJson, init);
-  }),
-  http.post(`${baseURL}/api/v1/spotify/disconnect`, async ({ request }) => {
-    const shouldEchoRequestBody = false;
-    let requestJson = null;
-    if (shouldEchoRequestBody && ["post", "put", "patch"].includes("post")) {
-      try {
-        requestJson = await request.clone().json();
-      } catch (e) {
-        requestJson = null;
-      }
-    }
-
-    const resultArray = [
-      [
-        await getDisconnectApiV1SpotifyDisconnectPost200Response(),
-        { status: 200 },
-      ],
-      [undefined, { status: 401 }],
-      [undefined, { status: 403 }],
-    ] as [any, { status: number }][];
-
-    const [body, init] =
-      resultArray[next(`post /api/v1/spotify/disconnect`) % resultArray.length];
     const responseJson =
       requestJson && body && typeof body === "object" && !Array.isArray(body)
         ? { ...body, ...requestJson }
@@ -4815,15 +4670,6 @@ export function getLoginApiV1AuthLoginPost200Response() {
           "superuser",
           "anonymous",
         ]),
-        spotify_connected: faker.datatype.boolean(),
-        spotify_display_name: faker.helpers.arrayElement([
-          faker.lorem.words(),
-          null,
-        ]),
-        spotify_is_connected: faker.helpers.arrayElement([
-          faker.datatype.boolean(),
-          null,
-        ]),
         telegram: faker.helpers.arrayElement([faker.lorem.words(), null]),
         timezone: faker.helpers.arrayElement([faker.lorem.words(), null]),
         totp_enrollments: (() => {
@@ -5097,15 +4943,6 @@ export function getLoginJsonApiV1AuthLoginJsonPost200Response() {
           "admin",
           "superuser",
           "anonymous",
-        ]),
-        spotify_connected: faker.datatype.boolean(),
-        spotify_display_name: faker.helpers.arrayElement([
-          faker.lorem.words(),
-          null,
-        ]),
-        spotify_is_connected: faker.helpers.arrayElement([
-          faker.datatype.boolean(),
-          null,
         ]),
         telegram: faker.helpers.arrayElement([faker.lorem.words(), null]),
         timezone: faker.helpers.arrayElement([faker.lorem.words(), null]),
@@ -5732,15 +5569,6 @@ export function getVerifyMfaChallengeApiV1AuthMfaVerifyPost200Response() {
         "admin",
         "superuser",
         "anonymous",
-      ]),
-      spotify_connected: faker.datatype.boolean(),
-      spotify_display_name: faker.helpers.arrayElement([
-        faker.lorem.words(),
-        null,
-      ]),
-      spotify_is_connected: faker.helpers.arrayElement([
-        faker.datatype.boolean(),
-        null,
       ]),
       telegram: faker.helpers.arrayElement([faker.lorem.words(), null]),
       timezone: faker.helpers.arrayElement([faker.lorem.words(), null]),
@@ -10741,82 +10569,6 @@ export function getUnifiedSearchApiV1SearchGet422Response() {
   };
 }
 
-export function getSpotifyAuthUrlApiV1SpotifyAuthUrlGet200Response() {
-  return {
-    url: faker.internet.url(),
-  };
-}
-
-export function getSpotifyCallbackApiV1SpotifyCallbackGet200Response() {
-  return null;
-}
-
-export function getSpotifyCallbackApiV1SpotifyCallbackGet422Response() {
-  return {
-    detail: (() => {
-      const arrayMin = 1;
-      const arrayMax = MAX_ARRAY_LENGTH;
-      const safeMin = Math.min(arrayMin, arrayMax);
-      return [
-        ...new Array(faker.number.int({ min: safeMin, max: arrayMax })).keys(),
-      ].map((_) => ({
-        ctx: {},
-        input: null,
-        loc: (() => {
-          const arrayMin = 1;
-          const arrayMax = MAX_ARRAY_LENGTH;
-          const safeMin = Math.min(arrayMin, arrayMax);
-          return [
-            ...new Array(
-              faker.number.int({ min: safeMin, max: arrayMax }),
-            ).keys(),
-          ].map((_) =>
-            faker.helpers.arrayElement([
-              faker.lorem.words(),
-              faker.number.int(),
-            ]),
-          );
-        })(),
-        msg: faker.lorem.words(),
-        type: faker.lorem.words(),
-      }));
-    })(),
-  };
-}
-
-export function getDisconnectApiV1SpotifyDisconnectPost200Response() {
-  return [...new Array(5).keys()]
-    .map((_) => ({ [faker.lorem.word()]: faker.datatype.boolean() }))
-    .reduce((acc, next) => Object.assign(acc, next), {});
-}
-
-export function getNowPlayingApiV1SpotifyNowPlayingGet200Response() {
-  return {
-    album_image_url: faker.helpers.arrayElement([faker.lorem.words(), null]),
-    album_name: faker.helpers.arrayElement([faker.lorem.words(), null]),
-    artists: (() => {
-      const arrayMin = 1;
-      const arrayMax = MAX_ARRAY_LENGTH;
-      const safeMin = Math.min(arrayMin, arrayMax);
-      return [
-        ...new Array(faker.number.int({ min: safeMin, max: arrayMax })).keys(),
-      ].map((_) => faker.lorem.words());
-    })(),
-    duration_ms: faker.helpers.arrayElement([faker.number.int(), null]),
-    fetched_at: faker.date.anytime().toISOString(),
-    is_playing: faker.datatype.boolean(),
-    preview_url: faker.helpers.arrayElement([faker.lorem.words(), null]),
-    progress_ms: faker.helpers.arrayElement([faker.number.int(), null]),
-    track_id: faker.helpers.arrayElement([faker.lorem.words(), null]),
-    track_name: faker.helpers.arrayElement([faker.lorem.words(), null]),
-    track_url: faker.helpers.arrayElement([faker.lorem.words(), null]),
-  };
-}
-
-export function getListPlaylistsApiV1SpotifyPlaylistsGet200Response() {
-  return null;
-}
-
 export function getAttendanceSummaryApiV1StatsAttendanceGet200Response() {
   return null;
 }
@@ -11476,15 +11228,6 @@ export function getGetUsersApiV1UsersGet200Response() {
             "superuser",
             "anonymous",
           ]),
-          spotify_connected: faker.datatype.boolean(),
-          spotify_display_name: faker.helpers.arrayElement([
-            faker.lorem.words(),
-            null,
-          ]),
-          spotify_is_connected: faker.helpers.arrayElement([
-            faker.datatype.boolean(),
-            null,
-          ]),
           telegram: faker.helpers.arrayElement([faker.lorem.words(), null]),
           timezone: faker.helpers.arrayElement([faker.lorem.words(), null]),
           totp_enrollments: (() => {
@@ -11699,15 +11442,6 @@ export function getCreateUserApiV1UsersPost200Response() {
       "admin",
       "superuser",
       "anonymous",
-    ]),
-    spotify_connected: faker.datatype.boolean(),
-    spotify_display_name: faker.helpers.arrayElement([
-      faker.lorem.words(),
-      null,
-    ]),
-    spotify_is_connected: faker.helpers.arrayElement([
-      faker.datatype.boolean(),
-      null,
     ]),
     telegram: faker.helpers.arrayElement([faker.lorem.words(), null]),
     timezone: faker.helpers.arrayElement([faker.lorem.words(), null]),
@@ -11956,15 +11690,6 @@ export function getMeApiV1UsersMeGet200Response() {
       "superuser",
       "anonymous",
     ]),
-    spotify_connected: faker.datatype.boolean(),
-    spotify_display_name: faker.helpers.arrayElement([
-      faker.lorem.words(),
-      null,
-    ]),
-    spotify_is_connected: faker.helpers.arrayElement([
-      faker.datatype.boolean(),
-      null,
-    ]),
     telegram: faker.helpers.arrayElement([faker.lorem.words(), null]),
     timezone: faker.helpers.arrayElement([faker.lorem.words(), null]),
     totp_enrollments: (() => {
@@ -12141,15 +11866,6 @@ export function getUpdateMeApiV1UsersMePut200Response() {
       "admin",
       "superuser",
       "anonymous",
-    ]),
-    spotify_connected: faker.datatype.boolean(),
-    spotify_display_name: faker.helpers.arrayElement([
-      faker.lorem.words(),
-      null,
-    ]),
-    spotify_is_connected: faker.helpers.arrayElement([
-      faker.datatype.boolean(),
-      null,
     ]),
     telegram: faker.helpers.arrayElement([faker.lorem.words(), null]),
     timezone: faker.helpers.arrayElement([faker.lorem.words(), null]),
@@ -12361,15 +12077,6 @@ export function getDeleteAvatarApiV1UsersMeAvatarDelete200Response() {
       "superuser",
       "anonymous",
     ]),
-    spotify_connected: faker.datatype.boolean(),
-    spotify_display_name: faker.helpers.arrayElement([
-      faker.lorem.words(),
-      null,
-    ]),
-    spotify_is_connected: faker.helpers.arrayElement([
-      faker.datatype.boolean(),
-      null,
-    ]),
     telegram: faker.helpers.arrayElement([faker.lorem.words(), null]),
     timezone: faker.helpers.arrayElement([faker.lorem.words(), null]),
     totp_enrollments: (() => {
@@ -12546,15 +12253,6 @@ export function getUploadAvatarApiV1UsersMeAvatarPost200Response() {
       "admin",
       "superuser",
       "anonymous",
-    ]),
-    spotify_connected: faker.datatype.boolean(),
-    spotify_display_name: faker.helpers.arrayElement([
-      faker.lorem.words(),
-      null,
-    ]),
-    spotify_is_connected: faker.helpers.arrayElement([
-      faker.datatype.boolean(),
-      null,
     ]),
     telegram: faker.helpers.arrayElement([faker.lorem.words(), null]),
     timezone: faker.helpers.arrayElement([faker.lorem.words(), null]),
@@ -12766,15 +12464,6 @@ export function getDeleteCoverApiV1UsersMeCoverDelete200Response() {
       "superuser",
       "anonymous",
     ]),
-    spotify_connected: faker.datatype.boolean(),
-    spotify_display_name: faker.helpers.arrayElement([
-      faker.lorem.words(),
-      null,
-    ]),
-    spotify_is_connected: faker.helpers.arrayElement([
-      faker.datatype.boolean(),
-      null,
-    ]),
     telegram: faker.helpers.arrayElement([faker.lorem.words(), null]),
     timezone: faker.helpers.arrayElement([faker.lorem.words(), null]),
     totp_enrollments: (() => {
@@ -12951,15 +12640,6 @@ export function getUploadCoverApiV1UsersMeCoverPost200Response() {
       "admin",
       "superuser",
       "anonymous",
-    ]),
-    spotify_connected: faker.datatype.boolean(),
-    spotify_display_name: faker.helpers.arrayElement([
-      faker.lorem.words(),
-      null,
-    ]),
-    spotify_is_connected: faker.helpers.arrayElement([
-      faker.datatype.boolean(),
-      null,
     ]),
     telegram: faker.helpers.arrayElement([faker.lorem.words(), null]),
     timezone: faker.helpers.arrayElement([faker.lorem.words(), null]),
@@ -13211,15 +12891,6 @@ export function getChangeEmailApiV1UsersMeEmailPost200Response() {
       "superuser",
       "anonymous",
     ]),
-    spotify_connected: faker.datatype.boolean(),
-    spotify_display_name: faker.helpers.arrayElement([
-      faker.lorem.words(),
-      null,
-    ]),
-    spotify_is_connected: faker.helpers.arrayElement([
-      faker.datatype.boolean(),
-      null,
-    ]),
     telegram: faker.helpers.arrayElement([faker.lorem.words(), null]),
     timezone: faker.helpers.arrayElement([faker.lorem.words(), null]),
     totp_enrollments: (() => {
@@ -13429,15 +13100,6 @@ export function getVerifyEmailChangeApiV1UsersMeEmailConfirmPost200Response() {
       "admin",
       "superuser",
       "anonymous",
-    ]),
-    spotify_connected: faker.datatype.boolean(),
-    spotify_display_name: faker.helpers.arrayElement([
-      faker.lorem.words(),
-      null,
-    ]),
-    spotify_is_connected: faker.helpers.arrayElement([
-      faker.datatype.boolean(),
-      null,
     ]),
     telegram: faker.helpers.arrayElement([faker.lorem.words(), null]),
     timezone: faker.helpers.arrayElement([faker.lorem.words(), null]),
@@ -13764,15 +13426,6 @@ export function getUpdateUserAdminApiV1UsersUserIdPatch200Response() {
       "admin",
       "superuser",
       "anonymous",
-    ]),
-    spotify_connected: faker.datatype.boolean(),
-    spotify_display_name: faker.helpers.arrayElement([
-      faker.lorem.words(),
-      null,
-    ]),
-    spotify_is_connected: faker.helpers.arrayElement([
-      faker.datatype.boolean(),
-      null,
     ]),
     telegram: faker.helpers.arrayElement([faker.lorem.words(), null]),
     timezone: faker.helpers.arrayElement([faker.lorem.words(), null]),
