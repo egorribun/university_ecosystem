@@ -13,6 +13,7 @@ import {
 } from "@/stores/sessionEpoch"
 import { cryptoWorker } from "@/utils/cryptoWorker"
 import { collectWindowErrors } from "@/tests/helpers/windowErrors"
+import { settledValue } from "@/tests/helpers/settledValue"
 
 const snapshot = (storage: Storage): Record<string, string> => {
   const entries: Array<[string, string]> = []
@@ -52,6 +53,11 @@ const owned = <T,>(promise: Promise<T>) => {
   operations.push(promise)
   return promise
 }
+/** A hook command inside act. One that never settles fails here by name. */
+const run = <T,>(command: () => Promise<T>) =>
+  act(async () => {
+    expect(await settledValue(owned(command()))).not.toBe("pending")
+  })
 const deferred = <T,>(fallback: T) => {
   let resolve!: (value: T) => void
   const promise = new Promise<T>((finish) => {
@@ -75,8 +81,9 @@ const dispose = () => {
     } finally {
       releases.forEach((release) => attempt(release))
       try {
-        const outcomes = await Promise.allSettled(operations)
-        for (const outcome of outcomes) {
+        const outcomes = await settledValue(Promise.allSettled(operations))
+        if (outcomes === "pending") failures.push(new Error("a session operation never settled"))
+        for (const outcome of outcomes === "pending" ? [] : outcomes) {
           if (outcome.status === "rejected") failures.push(outcome.reason)
         }
       } finally {
@@ -142,7 +149,7 @@ afterEach(dispose)
 describe("session crypto browser lifecycle", () => {
   it("waits for an already-running same-session key fetch before answering readiness", async () => {
     const previous = renderHook(useSessionCrypto)
-    await act(() => owned(previous.result.current.updateSessionSigningKey("fetched-key")))
+    await run(() => previous.result.current.updateSessionSigningKey("fetched-key"))
     const generation = getBrowserSessionGeneration()
     previous.unmount()
     const response = deferred({ data: { signing_key: "fetched-key" } })
@@ -156,7 +163,7 @@ describe("session crypto browser lifecycle", () => {
     expect(reply).not.toHaveBeenCalled()
     await act(async () => {
       response.resolve({ data: { signing_key: "fetched-key" } })
-      expect(await pending).toBe("fetched-key")
+      expect(await settledValue(pending)).toBe("fetched-key")
     })
     expect(getBrowserSessionGeneration()).toBe(generation)
     await waitFor(() =>
@@ -169,7 +176,7 @@ describe("session crypto browser lifecycle", () => {
 
   it("waits when the server key is already installed but hashing is still running", async () => {
     const previous = renderHook(useSessionCrypto)
-    await act(() => owned(previous.result.current.updateSessionSigningKey("fetched-key")))
+    await run(() => previous.result.current.updateSessionSigningKey("fetched-key"))
     const generation = getBrowserSessionGeneration()
     previous.unmount()
     const hashing = deferred("hash-fetched-key")
@@ -185,7 +192,7 @@ describe("session crypto browser lifecycle", () => {
     expect(reply).not.toHaveBeenCalled()
     await act(async () => {
       hashing.resolve("hash-fetched-key")
-      expect(await pending).toBe("fetched-key")
+      expect(await settledValue(pending)).toBe("fetched-key")
     })
     await waitFor(() =>
       expect(reply).toHaveBeenCalledExactlyOnceWith({
@@ -197,7 +204,7 @@ describe("session crypto browser lifecycle", () => {
 
   it("reports not ready when logout overtakes the in-flight hash", async () => {
     const previous = renderHook(useSessionCrypto)
-    await act(() => owned(previous.result.current.updateSessionSigningKey("fetched-key")))
+    await run(() => previous.result.current.updateSessionSigningKey("fetched-key"))
     previous.unmount()
     const hashing = deferred("hash-fetched-key")
     vi.mocked(cryptoWorker.pbkdf2).mockReturnValue(hashing.promise)
@@ -209,17 +216,17 @@ describe("session crypto browser lifecycle", () => {
     })
     const reply = requestScope(container.controller!)
     expect(reply).not.toHaveBeenCalled()
-    await act(() => owned(page.result.current.updateSessionSigningKey(null)))
+    await run(() => page.result.current.updateSessionSigningKey(null))
     await act(async () => {
       hashing.resolve("hash-fetched-key")
-      expect(await pending).toBeNull()
+      expect(await settledValue(pending)).toBeNull()
     })
     expect(reply).toHaveBeenCalledExactlyOnceWith({ sessionHash: null, sessionScope: null })
   })
 
   it("shares the acknowledgement with another query while SET is awaiting delivery", async () => {
     const previous = renderHook(useSessionCrypto)
-    await act(() => owned(previous.result.current.updateSessionSigningKey("fetched-key")))
+    await run(() => previous.result.current.updateSessionSigningKey("fetched-key"))
     previous.unmount()
     let ackPort: MessagePort | undefined
     container.controller!.postMessage.mockImplementation((_message, ports) => {
@@ -242,7 +249,7 @@ describe("session crypto browser lifecycle", () => {
     expect(second).not.toHaveBeenCalled()
     await act(async () => {
       ackPort!.postMessage(true)
-      await pending
+      expect(await settledValue(pending)).not.toBe("pending")
     })
     const expected = {
       sessionHash: "hash-fetched-key",
@@ -256,11 +263,11 @@ describe("session crypto browser lifecycle", () => {
 
   it("requests SET acknowledgement even without a waiting worker query", async () => {
     const previous = renderHook(useSessionCrypto)
-    await act(() => owned(previous.result.current.updateSessionSigningKey("fetched-key")))
+    await run(() => previous.result.current.updateSessionSigningKey("fetched-key"))
     previous.unmount()
     const page = renderHook(useSessionCrypto)
     container.controller!.postMessage.mockClear()
-    await act(() => owned(page.result.current.ensureSessionSigningKey()))
+    await run(() => page.result.current.ensureSessionSigningKey())
     expect(container.controller!.postMessage.mock.calls.map((call) => call.length)).toEqual([1, 2])
   })
 
@@ -268,7 +275,7 @@ describe("session crypto browser lifecycle", () => {
     "does not authorize readiness on malformed acknowledgement %s",
     async (ack) => {
       const previous = renderHook(useSessionCrypto)
-      await act(() => owned(previous.result.current.updateSessionSigningKey("fetched-key")))
+      await run(() => previous.result.current.updateSessionSigningKey("fetched-key"))
       previous.unmount()
       container.controller!.postMessage.mockImplementation((_message, ports) =>
         ports?.[0]?.postMessage(ack)
@@ -283,7 +290,7 @@ describe("session crypto browser lifecycle", () => {
       const reply = requestScope(container.controller!)
       await act(async () => {
         response.resolve({ data: { signing_key: "fetched-key" } })
-        await pending
+        expect(await settledValue(pending)).not.toBe("pending")
       })
       await waitFor(() =>
         expect(reply).toHaveBeenCalledExactlyOnceWith({ sessionHash: null, sessionScope: null })
@@ -295,7 +302,7 @@ describe("session crypto browser lifecycle", () => {
     vi.useFakeTimers()
     try {
       const previous = renderHook(useSessionCrypto)
-      await act(() => owned(previous.result.current.updateSessionSigningKey("fetched-key")))
+      await run(() => previous.result.current.updateSessionSigningKey("fetched-key"))
       previous.unmount()
       container.controller!.postMessage.mockImplementation(() => undefined)
       const response = deferred({ data: { signing_key: "fetched-key" } })
@@ -312,7 +319,7 @@ describe("session crypto browser lifecycle", () => {
       expect(reply).not.toHaveBeenCalled()
       await act(async () => {
         await vi.advanceTimersByTimeAsync(1000)
-        await pending
+        expect(await settledValue(pending)).not.toBe("pending")
       })
       expect(reply).toHaveBeenCalledExactlyOnceWith({ sessionHash: null, sessionScope: null })
     } finally {
@@ -324,7 +331,7 @@ describe("session crypto browser lifecycle", () => {
     "rejects a delayed acknowledgement after %s",
     async (transition) => {
       const previous = renderHook(useSessionCrypto)
-      await act(() => owned(previous.result.current.updateSessionSigningKey("fetched-key")))
+      await run(() => previous.result.current.updateSessionSigningKey("fetched-key"))
       previous.unmount()
       let ackPort: MessagePort | undefined
       container.controller!.postMessage.mockImplementation((_message, ports) => {
@@ -345,13 +352,15 @@ describe("session crypto browser lifecycle", () => {
       expect(ackPort).toBeDefined()
       expect(reply).not.toHaveBeenCalled()
       if (transition === "logout")
-        await act(() => owned(page.result.current.updateSessionSigningKey(null)))
+        await run(() => page.result.current.updateSessionSigningKey(null))
       if (transition === "new generation") act(rotateBrowserSession)
       if (transition === "controller change") container.controller = controller()
       if (transition === "unmount") page.unmount()
       await act(async () => {
         ackPort!.postMessage(true)
-        expect(await pending).toBe(transition === "controller change" ? "fetched-key" : null)
+        expect(await settledValue(pending)).toBe(
+          transition === "controller change" ? "fetched-key" : null
+        )
       })
       await waitFor(() =>
         expect(reply).toHaveBeenCalledExactlyOnceWith({ sessionHash: null, sessionScope: null })
@@ -361,7 +370,7 @@ describe("session crypto browser lifecycle", () => {
 
   it("ignores a closed worker reply port without an unhandled rejection", async () => {
     const previous = renderHook(useSessionCrypto)
-    await act(() => owned(previous.result.current.updateSessionSigningKey("fetched-key")))
+    await run(() => previous.result.current.updateSessionSigningKey("fetched-key"))
     previous.unmount()
     const response = deferred({ data: { signing_key: "fetched-key" } })
     vi.mocked(api.get).mockReturnValue(response.promise)
@@ -378,14 +387,14 @@ describe("session crypto browser lifecycle", () => {
     ])
     await act(async () => {
       response.resolve({ data: { signing_key: "fetched-key" } })
-      await pending
+      expect(await settledValue(pending)).not.toBe("pending")
     })
     await waitFor(() => expect(reply).toHaveBeenCalledOnce())
   })
 
   it("reports not ready if the acknowledgement channel cannot be created", async () => {
     const previous = renderHook(useSessionCrypto)
-    await act(() => owned(previous.result.current.updateSessionSigningKey("fetched-key")))
+    await run(() => previous.result.current.updateSessionSigningKey("fetched-key"))
     previous.unmount()
     const response = deferred({ data: { signing_key: "fetched-key" } })
     vi.mocked(api.get).mockReturnValue(response.promise)
@@ -412,13 +421,13 @@ describe("session crypto browser lifecycle", () => {
     }
     await act(async () => {
       response.resolve({ data: { signing_key: "fetched-key" } })
-      await pending
+      expect(await settledValue(pending)).not.toBe("pending")
     })
   })
 
   it("settles readiness even if closing transferred ports throws", async () => {
     const previous = renderHook(useSessionCrypto)
-    await act(() => owned(previous.result.current.updateSessionSigningKey("fetched-key")))
+    await run(() => previous.result.current.updateSessionSigningKey("fetched-key"))
     previous.unmount()
     const originalClose = MessagePort.prototype.close
     vi.spyOn(MessagePort.prototype, "close").mockImplementation(function (this: MessagePort) {
@@ -435,7 +444,7 @@ describe("session crypto browser lifecycle", () => {
     const reply = requestScope(container.controller!)
     await act(async () => {
       response.resolve({ data: { signing_key: "fetched-key" } })
-      await pending
+      expect(await settledValue(pending)).not.toBe("pending")
     })
     await waitFor(() =>
       expect(reply).toHaveBeenCalledExactlyOnceWith({
@@ -449,7 +458,7 @@ describe("session crypto browser lifecycle", () => {
     vi.stubEnv("DEV", false)
     try {
       const previous = renderHook(useSessionCrypto)
-      await act(() => owned(previous.result.current.updateSessionSigningKey("fetched-key")))
+      await run(() => previous.result.current.updateSessionSigningKey("fetched-key"))
       previous.unmount()
       container.controller!.postMessage.mockImplementation((_message, ports) => {
         if (ports) throw new DOMException("closed", "InvalidStateError")
@@ -464,7 +473,7 @@ describe("session crypto browser lifecycle", () => {
       const reply = requestScope(container.controller!)
       await act(async () => {
         response.resolve({ data: { signing_key: "fetched-key" } })
-        await pending
+        expect(await settledValue(pending)).not.toBe("pending")
       })
       await waitFor(() =>
         expect(reply).toHaveBeenCalledExactlyOnceWith({ sessionHash: null, sessionScope: null })
@@ -496,13 +505,13 @@ describe("session crypto browser lifecycle", () => {
     })
     await act(async () => {
       response.resolve({ data: { signing_key: "fetched-key" } })
-      await pending
+      expect(await settledValue(pending)).not.toBe("pending")
     })
   })
 
   it("does not wait when the browser binding was already replaced", async () => {
     const previous = renderHook(useSessionCrypto)
-    await act(() => owned(previous.result.current.updateSessionSigningKey("fetched-key")))
+    await run(() => previous.result.current.updateSessionSigningKey("fetched-key"))
     previous.unmount()
     localStorage.setItem(
       "ecosystem.session.generation.v1",
@@ -521,13 +530,13 @@ describe("session crypto browser lifecycle", () => {
     })
     await act(async () => {
       response.resolve({ data: { signing_key: "fetched-key" } })
-      await pending
+      expect(await settledValue(pending)).not.toBe("pending")
     })
   })
 
   it("does not adopt a different server key into a prior generation", async () => {
     const previous = renderHook(useSessionCrypto)
-    await act(() => owned(previous.result.current.updateSessionSigningKey("fetched-key")))
+    await run(() => previous.result.current.updateSessionSigningKey("fetched-key"))
     previous.unmount()
     const response = deferred({ data: { signing_key: "another-key" } })
     vi.mocked(api.get).mockReturnValue(response.promise)
@@ -540,14 +549,14 @@ describe("session crypto browser lifecycle", () => {
     expect(reply).not.toHaveBeenCalled()
     await act(async () => {
       response.resolve({ data: { signing_key: "another-key" } })
-      await pending
+      expect(await settledValue(pending)).not.toBe("pending")
     })
     expect(reply).toHaveBeenCalledExactlyOnceWith({ sessionHash: null, sessionScope: null })
   })
 
   it("reports not ready if the in-flight initialization itself rejects", async () => {
     const previous = renderHook(useSessionCrypto)
-    await act(() => owned(previous.result.current.updateSessionSigningKey("fetched-key")))
+    await run(() => previous.result.current.updateSessionSigningKey("fetched-key"))
     previous.unmount()
     vi.mocked(api.get).mockRejectedValue(new Error("key fetch failed"))
     const page = renderHook(useSessionCrypto)
@@ -589,7 +598,7 @@ describe("session crypto browser lifecycle", () => {
         deliverAck()
         await Promise.resolve()
         response.resolve({ data: { signing_key: "unused" } })
-        expect(await pending).toBeNull()
+        expect(await settledValue(pending)).toBeNull()
       })
       expect(reply).toHaveBeenCalledExactlyOnceWith({ sessionHash: null, sessionScope: null })
     } finally {
@@ -599,7 +608,7 @@ describe("session crypto browser lifecycle", () => {
 
   it("reports not ready when the pending server-key fetch fails", async () => {
     const previous = renderHook(useSessionCrypto)
-    await act(() => owned(previous.result.current.updateSessionSigningKey("fetched-key")))
+    await run(() => previous.result.current.updateSessionSigningKey("fetched-key"))
     previous.unmount()
     vi.mocked(api.get).mockRejectedValueOnce(new Error("key fetch failed"))
     const page = renderHook(useSessionCrypto)
@@ -610,7 +619,7 @@ describe("session crypto browser lifecycle", () => {
     const reply = requestScope(container.controller!)
     expect(reply).not.toHaveBeenCalled()
     await act(async () => {
-      expect(await pending).toBeNull()
+      expect(await settledValue(pending)).toBeNull()
     })
     expect(reply).toHaveBeenCalledExactlyOnceWith({ sessionHash: null, sessionScope: null })
   })
@@ -629,7 +638,7 @@ describe("session crypto browser lifecycle", () => {
 
   it("resends the installed namespace when the controlling worker changes", async () => {
     const view = renderHook(useSessionCrypto)
-    await act(() => owned(view.result.current.updateSessionSigningKey("installed")))
+    await run(() => view.result.current.updateSessionSigningKey("installed"))
     const replacement = controller()
     container.controller = replacement
     await act(async () => {
@@ -642,7 +651,7 @@ describe("session crypto browser lifecycle", () => {
     let mode: "visible" | "hidden" = "visible"
     const wrapper = ({ children }: PropsWithChildren) => <Activity mode={mode}>{children}</Activity>
     const view = renderHook(useSessionCrypto, { wrapper })
-    await act(() => owned(view.result.current.updateSessionSigningKey("retained")))
+    await run(() => view.result.current.updateSessionSigningKey("retained"))
     mode = "hidden"
     view.rerender()
     const replacement = controller()
@@ -657,7 +666,7 @@ describe("session crypto browser lifecycle", () => {
 
   it("removes worker event handlers on unmount", async () => {
     const view = renderHook(useSessionCrypto)
-    await act(() => owned(view.result.current.updateSessionSigningKey("removed")))
+    await run(() => view.result.current.updateSessionSigningKey("removed"))
     const target = container.controller!
     target.postMessage.mockClear()
     view.unmount()
@@ -675,8 +684,8 @@ describe("session crypto browser lifecycle", () => {
     container.controller = null
     container.ready = ready.promise
     const view = renderHook(useSessionCrypto)
-    await act(() => owned(view.result.current.updateSessionSigningKey("old")))
-    await act(() => owned(view.result.current.updateSessionSigningKey("current")))
+    await run(() => view.result.current.updateSessionSigningKey("old"))
+    await run(() => view.result.current.updateSessionSigningKey("current"))
     await act(async () => {
       ready.resolve({ active: target } as unknown as ServiceWorkerRegistration)
     })
@@ -717,7 +726,7 @@ describe("session crypto browser lifecycle", () => {
     act(() => {
       ensure = owned(view.result.current.ensureSessionSigningKey())
     })
-    await act(() => owned(view.result.current.updateSessionSigningKey(null)))
+    await run(() => view.result.current.updateSessionSigningKey(null))
     view.unmount()
     container.controller!.postMessage.mockClear()
     await act(async () => {
@@ -730,7 +739,7 @@ describe("session crypto browser lifecycle", () => {
 
   it("does not treat a cache-only namespace as an installed signing session", async () => {
     const view = renderHook(useSessionCrypto)
-    await act(() => owned(view.result.current.sendSessionCacheUpdate("cache-only")))
+    await run(() => view.result.current.sendSessionCacheUpdate("cache-only"))
     expect(container.controller!.postMessage).toHaveBeenCalledWith(expectedScope("cache-only"))
     expect(view.result.current.isCurrentSigningSession()).toBe(false)
     expect(requestScope(container.controller!)).toHaveBeenCalledExactlyOnceWith({
@@ -741,16 +750,16 @@ describe("session crypto browser lifecycle", () => {
 
   it("rejects a forced differing hash when the current namespace is already bound", async () => {
     const view = renderHook(useSessionCrypto)
-    await act(() => owned(view.result.current.updateSessionSigningKey("installed")))
+    await run(() => view.result.current.updateSessionSigningKey("installed"))
     container.controller!.postMessage.mockClear()
-    await act(() => owned(view.result.current.sendSessionCacheUpdate("different", { force: true })))
+    await run(() => view.result.current.sendSessionCacheUpdate("different", { force: true }))
     expect(container.controller!.postMessage).not.toHaveBeenCalled()
     expect(view.result.current.isCurrentSigningSession()).toBe(true)
   })
 
   it("answers with an empty scope after browser generation rotation", async () => {
     const view = renderHook(useSessionCrypto)
-    await act(() => owned(view.result.current.updateSessionSigningKey("old-generation")))
+    await run(() => view.result.current.updateSessionSigningKey("old-generation"))
     rotateBrowserSession()
     expect(requestScope(container.controller!)).toHaveBeenCalledExactlyOnceWith({
       sessionHash: null,
@@ -762,7 +771,7 @@ describe("session crypto browser lifecycle", () => {
     "ignores %s and handles the next valid request",
     async (malformed) => {
       const view = renderHook(useSessionCrypto)
-      await act(() => owned(view.result.current.updateSessionSigningKey("valid")))
+      await run(() => view.result.current.updateSessionSigningKey("valid"))
       let reply: ReturnType<typeof requestScope>
       const errors = collectWindowErrors(() => {
         if (malformed === "null data") requestScope(container.controller!, null)
@@ -787,7 +796,7 @@ describe("session crypto browser lifecycle", () => {
     "failed rotation",
   ])("reports not ready if %s overtakes an in-flight key fetch", async (transition) => {
     const previous = renderHook(useSessionCrypto)
-    await act(() => owned(previous.result.current.updateSessionSigningKey("fetched-key")))
+    await run(() => previous.result.current.updateSessionSigningKey("fetched-key"))
     previous.unmount()
     const response = deferred({ data: { signing_key: "fetched-key" } })
     vi.mocked(api.get).mockReturnValue(response.promise)
@@ -798,8 +807,7 @@ describe("session crypto browser lifecycle", () => {
     })
     const reply = requestScope(container.controller!)
     expect(reply).not.toHaveBeenCalled()
-    if (transition === "logout")
-      await act(() => owned(page.result.current.updateSessionSigningKey(null)))
+    if (transition === "logout") await run(() => page.result.current.updateSessionSigningKey(null))
     if (transition === "new generation") act(rotateBrowserSession)
     if (transition === "failed rotation") {
       const write = vi.spyOn(Storage.prototype, "setItem").mockImplementationOnce(() => {
@@ -810,12 +818,12 @@ describe("session crypto browser lifecycle", () => {
     }
     if (transition === "epoch change") act(invalidateSessionEpoch)
     if (transition === "key replacement")
-      await act(() => owned(page.result.current.updateSessionSigningKey("other")))
+      await run(() => page.result.current.updateSessionSigningKey("other"))
     if (transition === "controller change") container.controller = controller()
     if (transition === "unmount") page.unmount()
     await act(async () => {
       response.resolve({ data: { signing_key: "fetched-key" } })
-      await pending
+      expect(await settledValue(pending)).not.toBe("pending")
     })
     expect(reply).toHaveBeenCalledExactlyOnceWith({ sessionHash: null, sessionScope: null })
   })

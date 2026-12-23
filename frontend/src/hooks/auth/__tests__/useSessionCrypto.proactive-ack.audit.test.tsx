@@ -9,6 +9,7 @@ import {
   rotateBrowserSession,
 } from "@/stores/sessionEpoch"
 import { cryptoWorker } from "@/utils/cryptoWorker"
+import { settledValue } from "@/tests/helpers/settledValue"
 
 let resolveKey!: (value: { data: { signing_key: string } }) => void
 let originalWorker: PropertyDescriptor | undefined
@@ -76,8 +77,8 @@ describe("proactive SET completion for authenticated bootstrap", () => {
     expect(secondSettled).toBe(false)
     await act(async () => {
       port!.postMessage(true)
-      expect(await first).toBe("fetched-key")
-      expect(await second).toBe("fetched-key")
+      expect(await settledValue(first)).toBe("fetched-key")
+      expect(await settledValue(second)).toBe("fetched-key")
     })
     expect(api.get).toHaveBeenCalledOnce()
   })
@@ -129,7 +130,7 @@ describe("proactive SET completion for authenticated bootstrap", () => {
     await act(() => vi.advanceTimersByTimeAsync(999))
     expect(settled).toBe(false)
     await act(() => vi.advanceTimersByTimeAsync(1))
-    expect(await pending).toBe("fetched-key")
+    expect(await settledValue(pending)).toBe("fetched-key")
   })
 
   it("replaces a timed-out readiness reply with a fresh bounded SET acknowledgment", async () => {
@@ -172,7 +173,7 @@ describe("proactive SET completion for authenticated bootstrap", () => {
     expect(settled).toBe(false)
     await act(async () => {
       port!.postMessage(true)
-      expect(await pending).toBe("fetched-key")
+      expect(await settledValue(pending)).toBe("fetched-key")
     })
   })
 
@@ -219,7 +220,7 @@ describe("proactive SET completion for authenticated bootstrap", () => {
     })
     await act(async () => {
       finishInitial("hash-fetched-key")
-      expect(await pending).toBe("fetched-key")
+      expect(await settledValue(pending)).toBe("fetched-key")
     })
     const secondReply = vi.fn()
     act(() =>
@@ -246,7 +247,7 @@ describe("proactive SET completion for authenticated bootstrap", () => {
     container.controller = null
     await act(async () => {
       listeners.get("controllerchange")!(new MessageEvent("controllerchange"))
-      expect(await pending).toBe("fetched-key")
+      expect(await settledValue(pending)).toBe("fetched-key")
     })
   })
 
@@ -265,7 +266,7 @@ describe("proactive SET completion for authenticated bootstrap", () => {
     act(rotateBrowserSession)
     await act(async () => {
       port!.postMessage(true)
-      expect(await pending).toBeNull()
+      expect(await settledValue(pending)).toBeNull()
     })
   })
 })
