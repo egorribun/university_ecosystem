@@ -88,7 +88,7 @@ test("post-build writes the 404 document with the build's Onest, logo and nonce 
     // Both controlled scripts, and only they, carry the per-request nonce marker.
     assert.deepEqual(notFound.match(/<script\b[^>]*>/giu), [
       '<script nonce="__CSP_NONCE__" src="/theme-init.js">',
-      '<script nonce="__CSP_NONCE__" type="module" src="/not-found-i18n.js" defer>',
+      '<script nonce="__CSP_NONCE__" type="module" src="/not-found-i18n.js" defer blocking="render">',
     ])
   } finally {
     await rm(temporaryRoot, { recursive: true, force: true })

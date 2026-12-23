@@ -123,6 +123,7 @@ async def test_create_session_factory_uses_pool_settings_for_production(monkeypa
     assert engine_kwargs == {
         "pool_pre_ping": True,
         "echo": False,
+        "hide_parameters": True,
         "pool_size": 8,
         "max_overflow": 4,
         "pool_timeout": 45.0,

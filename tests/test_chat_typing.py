@@ -174,3 +174,18 @@ class TestBroadcastTyping:
         assert error.value.status_code == 403
         uow.chats.check_participant.assert_awaited_once_with(chat_id, user.id)
         broadcast.assert_not_awaited()
+
+    @pytest.mark.asyncio
+    async def test_principal_without_a_profile_attribute_gets_the_neutral_name(
+        self,
+    ) -> None:
+        uow = _mock_uow(is_participant=True)
+        user = SimpleNamespace(id=uuid.uuid4())
+
+        with patch(
+            "app.services.chat.command_service.ws_manager.broadcast_to_chat",
+            new_callable=AsyncMock,
+        ) as broadcast:
+            await _maintenance(uow).broadcast_typing(uuid.uuid4(), user, locale="en")
+
+        assert broadcast.await_args.args[1]["user_name"] == "Unknown User"

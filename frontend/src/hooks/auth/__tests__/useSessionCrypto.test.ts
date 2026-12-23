@@ -12,6 +12,7 @@ import {
 } from "@/stores/sessionEpoch"
 import { cryptoWorker } from "@/utils/cryptoWorker"
 import { deferred } from "@/tests/helpers/testHarness"
+import { settledValue } from "@/tests/helpers/settledValue"
 
 const GENERATION_KEY = "ecosystem.session.generation.v1"
 const OriginalMessageChannel = globalThis.MessageChannel
@@ -178,14 +179,14 @@ describe("useSessionCrypto service worker readiness and cache synchronization", 
     let firstFetch!: Promise<string | null>
     await act(async () => {
       firstFetch = result.current.ensureSessionSigningKey()
-      await setPosted.promise
+      await settledValue(setPosted.promise)
     })
 
     expect(ackPort).toBeDefined()
 
     await act(async () => {
       ackPort!.postMessage(true)
-      expect(await firstFetch).toBe("fetched-key")
+      expect(await settledValue(firstFetch)).toBe("fetched-key")
     })
 
     await act(() => result.current.updateSessionSigningKey(null))
@@ -207,7 +208,7 @@ describe("useSessionCrypto service worker readiness and cache synchronization", 
 
     await act(async () => {
       stalledFetch.resolve({ data: { signing_key: "late-key" } })
-      expect(await secondFetch).toBeNull()
+      expect(await settledValue(secondFetch)).toBeNull()
     })
   })
 
@@ -224,7 +225,7 @@ describe("useSessionCrypto service worker readiness and cache synchronization", 
     let pending!: Promise<string | null>
     await act(async () => {
       pending = result.current.ensureSessionSigningKey()
-      await hashStarted.promise
+      await settledValue(hashStarted.promise)
     })
 
     const reply = requestScope(container, ctrl1.worker)
@@ -232,7 +233,7 @@ describe("useSessionCrypto service worker readiness and cache synchronization", 
 
     await act(async () => {
       hashDeferred.resolve("hash-fetched-key")
-      expect(await pending).toBe("fetched-key")
+      expect(await settledValue(pending)).toBe("fetched-key")
     })
 
     expect(reply.spy).toHaveBeenCalledExactlyOnceWith({ sessionHash: null, sessionScope: null })
@@ -264,7 +265,7 @@ describe("useSessionCrypto service worker readiness and cache synchronization", 
     let pending!: Promise<string | null>
     await act(async () => {
       pending = result.current.ensureSessionSigningKey()
-      await hashStarted.promise
+      await settledValue(hashStarted.promise)
     })
 
     const reply = requestScope(container, ctrl1.worker)
@@ -272,13 +273,13 @@ describe("useSessionCrypto service worker readiness and cache synchronization", 
 
     await act(async () => {
       hashDeferred.resolve("hash-fetched-key")
-      await readyAccessed.promise
+      await settledValue(readyAccessed.promise)
     })
 
     container.controller = ctrl1.worker
     await act(async () => {
       readyDeferred.resolve({ active: null })
-      expect(await pending).toBe("fetched-key")
+      expect(await settledValue(pending)).toBe("fetched-key")
     })
 
     expect(reply.spy).toHaveBeenCalledExactlyOnceWith({ sessionHash: null, sessionScope: null })
@@ -313,7 +314,7 @@ describe("useSessionCrypto service worker readiness and cache synchronization", 
     let pending!: Promise<string | null>
     await act(async () => {
       pending = result.current.ensureSessionSigningKey()
-      await hashStarted.promise
+      await settledValue(hashStarted.promise)
     })
 
     const reply = requestScope(container, ctrl1.worker)
@@ -321,13 +322,13 @@ describe("useSessionCrypto service worker readiness and cache synchronization", 
 
     await act(async () => {
       hashDeferred.resolve("hash-fetched-key")
-      await readyAccessed.promise
+      await settledValue(readyAccessed.promise)
     })
 
     container.controller = ctrl1.worker
     await act(async () => {
       readyDeferred.resolve({ active: otherWorker.worker })
-      expect(await pending).toBe("fetched-key")
+      expect(await settledValue(pending)).toBe("fetched-key")
     })
 
     expect(otherWorker.setCalls()).toHaveLength(1)
@@ -368,7 +369,7 @@ describe("useSessionCrypto service worker readiness and cache synchronization", 
     let pending!: Promise<string | null>
     await act(async () => {
       pending = result.current.ensureSessionSigningKey()
-      await hashStarted.promise
+      await settledValue(hashStarted.promise)
     })
 
     const reply = requestScope(container, ctrl1.worker)
@@ -376,17 +377,17 @@ describe("useSessionCrypto service worker readiness and cache synchronization", 
 
     await act(async () => {
       hashDeferred.resolve("hash-fetched-key")
-      await readyAccessed.promise
+      await settledValue(readyAccessed.promise)
     })
 
     await act(async () => {
       readyDeferred.resolve({ active: ctrl1.worker })
-      await setPosted.promise
+      await settledValue(setPosted.promise)
     })
 
     expect(ctrl1.setCalls()).toHaveLength(1)
     expect(ctrl1.setCalls()[0]?.transfer).toBeUndefined()
-    expect(await pending).toBe("fetched-key")
+    expect(await settledValue(pending)).toBe("fetched-key")
     expect(reply.spy).toHaveBeenCalledExactlyOnceWith({ sessionHash: null, sessionScope: null })
   })
 
@@ -417,7 +418,7 @@ describe("useSessionCrypto service worker readiness and cache synchronization", 
     let pending!: Promise<string | null>
     await act(async () => {
       pending = result.current.ensureSessionSigningKey()
-      await hashStarted.promise
+      await settledValue(hashStarted.promise)
     })
 
     const reply = requestScope(container, ctrl1.worker)
@@ -425,13 +426,13 @@ describe("useSessionCrypto service worker readiness and cache synchronization", 
 
     await act(async () => {
       hashDeferred.resolve("hash-fetched-key")
-      await readyAccessed.promise
+      await settledValue(readyAccessed.promise)
     })
 
     container.controller = ctrl1.worker
     await act(async () => {
       readyDeferred.reject(new Error("registration unavailable"))
-      expect(await pending).toBe("fetched-key")
+      expect(await settledValue(pending)).toBe("fetched-key")
     })
 
     expect(reply.spy).toHaveBeenCalledExactlyOnceWith({ sessionHash: null, sessionScope: null })
@@ -451,7 +452,7 @@ describe("useSessionCrypto service worker readiness and cache synchronization", 
     let pending!: Promise<string | null>
     await act(async () => {
       pending = result.current.ensureSessionSigningKey()
-      await hashStarted.promise
+      await settledValue(hashStarted.promise)
     })
 
     const reply = requestScope(container, ctrl1.worker)
@@ -468,11 +469,11 @@ describe("useSessionCrypto service worker readiness and cache synchronization", 
 
     await act(async () => {
       hashDeferred.resolve("hash-fetched-key")
-      await fallbackSettled.promise
+      await settledValue(fallbackSettled.promise)
     })
 
     expect(reply.spy).toHaveBeenCalledExactlyOnceWith({ sessionHash: null, sessionScope: null })
-    expect(await pending).toBe("fetched-key")
+    expect(await settledValue(pending)).toBe("fetched-key")
   })
 
   it("does not notify session identity subscribers when a hash derivation is superseded by browser session rotation", async () => {
@@ -487,7 +488,7 @@ describe("useSessionCrypto service worker readiness and cache synchronization", 
     let update!: Promise<void>
     await act(async () => {
       update = result.current.updateSessionSigningKey("first-key")
-      await hashStarted.promise
+      await settledValue(hashStarted.promise)
     })
 
     const listener = vi.fn()
@@ -532,7 +533,7 @@ describe("useSessionCrypto service worker readiness and cache synchronization", 
     let pending!: Promise<string | null>
     await act(async () => {
       pending = result.current.ensureSessionSigningKey()
-      await hashStarted.promise
+      await settledValue(hashStarted.promise)
     })
 
     const reply1 = requestScope(container, ctrl1.worker)
@@ -540,7 +541,7 @@ describe("useSessionCrypto service worker readiness and cache synchronization", 
 
     await act(async () => {
       hashDeferred.resolve("hash-fetched-key")
-      await ctrl2SetPosted.promise
+      await settledValue(ctrl2SetPosted.promise)
     })
 
     expect(ctrl2.setCalls()).toHaveLength(1)
@@ -550,7 +551,7 @@ describe("useSessionCrypto service worker readiness and cache synchronization", 
     container.controller = ctrl1.worker
     await act(async () => {
       ack2Port!.postMessage(true)
-      expect(await pending).toBe("fetched-key")
+      expect(await settledValue(pending)).toBe("fetched-key")
     })
 
     expect(reply1.spy).toHaveBeenCalledExactlyOnceWith({ sessionHash: null, sessionScope: null })
@@ -582,7 +583,7 @@ describe("useSessionCrypto service worker readiness and cache synchronization", 
     let pending!: Promise<string | null>
     await act(async () => {
       pending = result.current.ensureSessionSigningKey()
-      await hashStarted.promise
+      await settledValue(hashStarted.promise)
     })
 
     const reply1 = requestScope(container, ctrl1.worker)
@@ -598,7 +599,7 @@ describe("useSessionCrypto service worker readiness and cache synchronization", 
 
     await act(async () => {
       hashDeferred.resolve("hash-fetched-key")
-      expect(await pending).toBe("fetched-key")
+      expect(await settledValue(pending)).toBe("fetched-key")
     })
 
     expect(ctrl2.setCalls()).toHaveLength(1)
@@ -746,7 +747,7 @@ describe("useSessionCrypto service worker readiness and cache synchronization", 
     let firstUpdate!: Promise<void>
     await act(async () => {
       firstUpdate = result.current.updateSessionSigningKey("first-key")
-      await hashStarted.promise
+      await settledValue(hashStarted.promise)
     })
 
     await act(() => result.current.updateSessionSigningKey(null, { purgeWorkerCache: false }))
@@ -785,7 +786,10 @@ describe("useSessionCrypto service worker readiness and cache synchronization", 
       p1 = result.current.ensureSessionSigningKey()
     })
 
-    await act(() => result.current.updateSessionSigningKey(null))
+    await act(async () => {
+      const cleared = result.current.updateSessionSigningKey(null)
+      expect(await settledValue(cleared)).not.toBe("pending")
+    })
 
     let p2!: Promise<string | null>
     let activePromise: Promise<string | null> | null = null
@@ -847,7 +851,7 @@ describe("useSessionCrypto service worker readiness and cache synchronization", 
 
       await act(async () => {
         fetchDeferred.resolve({ data: { signing_key: "fetched-key" } })
-        expect(await pending).toBeNull()
+        expect(await settledValue(pending)).toBeNull()
       })
 
       expect(reply.spy).toHaveBeenCalledExactlyOnceWith({ sessionHash: null, sessionScope: null })
@@ -866,14 +870,14 @@ describe("useSessionCrypto service worker readiness and cache synchronization", 
       let pending!: Promise<string | null>
       await act(async () => {
         pending = result.current.ensureSessionSigningKey()
-        await hashStarted.promise
+        await settledValue(hashStarted.promise)
       })
 
       rotateBrowserSession()
 
       await act(async () => {
         hashDeferred.resolve("hash-fetched-key")
-        expect(await pending).toBeNull()
+        expect(await settledValue(pending)).toBeNull()
       })
     })
   })
@@ -937,7 +941,7 @@ describe("useSessionCrypto service worker readiness and cache synchronization", 
     let pending!: Promise<string | null>
     await act(async () => {
       pending = result.current.ensureSessionSigningKey()
-      await setPosted.promise
+      await settledValue(setPosted.promise)
     })
 
     const storageWrite = vi.spyOn(Storage.prototype, "setItem").mockImplementationOnce(() => {
@@ -954,7 +958,7 @@ describe("useSessionCrypto service worker readiness and cache synchronization", 
 
     await act(async () => {
       ackPort!.postMessage(true)
-      expect(await pending).toBeNull()
+      expect(await settledValue(pending)).toBeNull()
     })
   })
 
@@ -1006,7 +1010,7 @@ describe("useSessionCrypto service worker readiness and cache synchronization", 
     vi.unstubAllGlobals()
     await act(async () => {
       initialHash.resolve("hash-fetched-key")
-      expect(await pending).toBe("fetched-key")
+      expect(await settledValue(pending)).toBe("fetched-key")
     })
   })
 
@@ -1106,7 +1110,7 @@ describe("useSessionCrypto service worker readiness and cache synchronization", 
 
       await act(async () => {
         initialHash.resolve("hash-fetched-key")
-        expect(await pending).toBe("fetched-key")
+        expect(await settledValue(pending)).toBe("fetched-key")
       })
 
       expect(reply.spy).toHaveBeenCalledExactlyOnceWith({ sessionHash: null, sessionScope: null })
@@ -1168,7 +1172,7 @@ describe("useSessionCrypto service worker readiness and cache synchronization", 
 
       await act(async () => {
         initialHash.resolve("hash-fetched-key")
-        expect(await pending).toBe("fetched-key")
+        expect(await settledValue(pending)).toBe("fetched-key")
       })
 
       expect(reply.spy).toHaveBeenCalledExactlyOnceWith({ sessionHash: null, sessionScope: null })
@@ -1220,7 +1224,6 @@ describe("useSessionCrypto service worker readiness and cache synchronization", 
       await act(async () => {
         thirdFetch.reject(new Error("failure-3"))
         await observation
-        await reply.answered
       })
 
       await outerOutcome
@@ -1258,7 +1261,7 @@ describe("useSessionCrypto service worker readiness and cache synchronization", 
       await act(() => result.current.updateSessionSigningKey(null))
       await act(async () => {
         stalledFetch.resolve({ data: { signing_key: "late-key" } })
-        expect(await pending).toBeNull()
+        expect(await settledValue(pending)).toBeNull()
       })
     })
 
@@ -1294,12 +1297,12 @@ describe("useSessionCrypto service worker readiness and cache synchronization", 
 
       await act(async () => {
         fetchDeferred.resolve({ data: { signing_key: "fetched-key" } })
-        await setPosted.promise
+        await settledValue(setPosted.promise)
       })
 
       await act(async () => {
         ackPort!.postMessage(true)
-        expect(await pending).toBe("fetched-key")
+        expect(await settledValue(pending)).toBe("fetched-key")
       })
 
       expect(reply.spy).toHaveBeenCalledExactlyOnceWith({ sessionHash: null, sessionScope: null })

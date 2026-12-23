@@ -300,7 +300,9 @@ def _initialize_sync_resources() -> None:
         return
     # _get_sync_url resolves the URL lazily so that no engine is
     # created at module import time (avoids side-effects during test collection).
-    engine = create_engine(str(_get_sync_url()), pool_pre_ping=True, future=True)
+    engine = create_engine(
+        str(_get_sync_url()), pool_pre_ping=True, future=True, hide_parameters=True
+    )
     _sync_engine = engine
     _Session = sessionmaker(bind=engine, autocommit=False, autoflush=False)
 

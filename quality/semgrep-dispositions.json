@@ -306,7 +306,7 @@
       "companions": [
         {
           "path": "app/core/observability.py",
-          "sha256": "dbea54ccc3abbe25fb9a45ab35fb01fc65a5bb57f6961a7bc7f2e0d45d017084"
+          "sha256": "a3a4315cb83af116d7295f286e121179aadcb35d60602af3a637d0d2441f5cae"
         },
         {
           "path": "app/core/otel_logging.py",

@@ -523,7 +523,10 @@ describe("api/client — abort-aware 429 handling", () => {
     })
     abortApi.defaults.adapter = adapter
 
-    const result = await abortApi.get("/news").catch((error: unknown) => error)
+    let result: unknown = "pending"
+    void abortApi.get("/news").catch((error: unknown) => (result = error))
+    // Rejected at once: a retry would sit in the pause until the test times out.
+    await vi.advanceTimersByTimeAsync(0)
 
     expect(result).toBeInstanceOf(DOMException)
     expect((result as DOMException).name).toBe("AbortError")

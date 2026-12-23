@@ -192,6 +192,8 @@ def _build_engine_kwargs(current_settings: Settings) -> dict[str, object]:
     kwargs: dict[str, object] = {
         "pool_pre_ping": True,
         "echo": False,
+        # Error texts would otherwise list the bound values, personal data included.
+        "hide_parameters": True,
     }
     if current_settings.database_url.startswith("sqlite"):
         kwargs["poolclass"] = NullPool
