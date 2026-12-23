@@ -65223,6 +65223,8 @@ def _spotify_source_predecessor(path: str, actual: bytes) -> bytes:
 
 
 def _spotify_source_if_current(path: str, actual: bytes) -> bytes:
+    # The newest confirmation box layer restores its exact predecessor first.
+    actual = _confbox_source_if_current(path, actual)
     # The newer dependency-update layer restores its exact predecessor first.
     actual = _deps4_source_if_current(path, actual)
     bound = _cleanup1212_live_path(path)
@@ -67654,3 +67656,115 @@ def test_spanscrub_structural_checks_decide_for_a_pinned_edit(
     )
     with pytest.raises(AssertionError, match="SHA-256 changed"):
         _spanscrub_source_predecessor(path, changed)
+
+
+# Longer full-map confirmation box (v1.1, owner decision of 2026-12-23): every
+# finished shard of the nightly backend mutation run left survivors without a
+# verdict in 1500 s, so the box is 2400 s and the one budget ceiling of a shard
+# gives that time back. The reviewed contract of the full backend run carries
+# both in its reverse hunks. This newest layer restores its exact predecessor
+# bytes before any older layer judges its own generation. The file is bound by
+# digest pins only, so no ledger or policy record moves and no identity is added.
+_CONFBOX_PINS = {
+    "tests/test_full_backend_reusable_contract.py": (
+        bytes.fromhex(
+            "35 d1 c7 03 c0 d1 e2 f3 5b 63 3a 89 18 bc 41 33"
+            " 83 0e 61 7e 8b 39 94 c2 cc db e5 43 f2 ea 59 00"
+        ),
+        bytes.fromhex(
+            "2b 46 6b 23 3b e8 9b f7 0c 1b 80 e5 7c 9a 3d ee"
+            " 62 20 a0 fa 14 63 d9 19 67 48 70 b1 d2 f1 f2 75"
+        ),
+    ),
+}
+# (current fragment, predecessor fragment)
+_CONFBOX_REVERSALS = (
+    (
+        b"600 s for the evidence upload, 3,030 s for the survivor\n",
+        b"600 s for the evidence upload, 2,130 s for the survivor\n",
+    ),
+    (
+        b'MUTMUT_SHARD_CEILING_SECONDS: "17040"\n',
+        b'MUTMUT_SHARD_CEILING_SECONDS: "17940"\n',
+    ),
+    (b"FULL_MAP_BOX_SECONDS=2400\n", b"FULL_MAP_BOX_SECONDS=1500\n"),
+)
+
+
+def _confbox_source_predecessor(path: str, actual: bytes) -> bytes:
+    pins = _CONFBOX_PINS.get(path)
+    if isinstance(actual, _ProjectedDigest) or pins is None:
+        return actual
+    previous, current = pins
+    digest = hashlib.sha256(actual).digest()
+    if digest == previous:
+        return actual
+    message = f"conditional disposition source file SHA-256 changed: {path}"
+    assert digest == current, message
+    restored = actual
+    for current_fragment, predecessor_fragment in _CONFBOX_REVERSALS:
+        assert restored.count(current_fragment) == 1, message
+        assert restored.count(predecessor_fragment) == 0, message
+        restored = restored.replace(current_fragment, predecessor_fragment, 1)
+    assert hashlib.sha256(restored).digest() == previous, message
+    return restored
+
+
+def _confbox_source_if_current(path: str, actual: bytes) -> bytes:
+    if (
+        not isinstance(actual, _ProjectedDigest)
+        and path in _CONFBOX_PINS
+        and hashlib.sha256(actual).digest() == _CONFBOX_PINS[path][1]
+    ):
+        return _confbox_source_predecessor(path, actual)
+    return actual
+
+
+def test_confbox_restores_the_exact_predecessor() -> None:
+    for path, (previous, current) in _CONFBOX_PINS.items():
+        live = (_CLEANUP1212_ROOT / path).read_bytes()
+        assert hashlib.sha256(live).digest() == current
+        restored = _confbox_source_predecessor(path, live)
+        assert hashlib.sha256(restored).digest() == previous
+        assert _confbox_source_predecessor(path, restored) == restored
+        assert _confbox_source_if_current(path, live) == restored
+        assert _confbox_source_if_current(path, restored) == restored
+        # The layers below see the generation they pinned.
+        assert _spotify_source_if_current(path, live) == restored
+    assert _confbox_source_predecessor("unrelated", b"same") == b"same"
+    assert _confbox_source_if_current("unrelated", b"same") == b"same"
+
+
+@pytest.mark.parametrize("path", sorted(_CONFBOX_PINS))
+@pytest.mark.parametrize("mutation", ["append", "truncate"])
+def test_confbox_rejects_unrecognized_source(path: str, mutation: str) -> None:
+    live = (_CLEANUP1212_ROOT / path).read_bytes()
+    changed = live + b"\n" if mutation == "append" else live[:-1]
+    assert _confbox_source_if_current(path, changed) == changed
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _confbox_source_predecessor(path, changed)
+
+
+@pytest.mark.parametrize("index", range(len(_CONFBOX_REVERSALS)))
+@pytest.mark.parametrize("mutation", ["duplicate", "missing", "moved"])
+def test_confbox_structural_checks_decide_for_a_pinned_edit(
+    index: int, mutation: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = "tests/test_full_backend_reusable_contract.py"
+    actual = (_CLEANUP1212_ROOT / path).read_bytes()
+    current_fragment, predecessor_fragment = _CONFBOX_REVERSALS[index]
+    assert actual.count(current_fragment) == 1
+    if mutation == "duplicate":
+        changed = actual.replace(current_fragment, current_fragment * 2, 1)
+    elif mutation == "missing":
+        changed = actual.replace(current_fragment, b"", 1)
+    else:
+        changed = actual.replace(current_fragment, predecessor_fragment, 1)
+        changed += current_fragment
+    previous, _current = _CONFBOX_PINS[path]
+    # Pin the edited bytes as current so only the fragment checks decide.
+    monkeypatch.setitem(
+        _CONFBOX_PINS, path, (previous, hashlib.sha256(changed).digest())
+    )
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _confbox_source_predecessor(path, changed)

@@ -173,7 +173,7 @@ def test_nightly_full_mutation_uses_audited_monotonic_test_reduction() -> None:
     )
     assert '--box-seconds "$FULL_MAP_BOX_SECONDS"' in full_map_run
     # The primary pass leaves the confirmation's box and start-up free.
-    assert "FULL_MAP_BOX_SECONDS=1500" in run_script[:full_map_start]
+    assert "FULL_MAP_BOX_SECONDS=2400" in run_script[:full_map_start]
     assert (
         "- MUTMUT_CONFIRMATION_RESERVE_SECONDS - "
         in run_script[: run_script.index(primary_run)]
