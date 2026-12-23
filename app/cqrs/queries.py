@@ -90,7 +90,7 @@ class GetScheduleHandler(QueryHandler[GetScheduleQuery, QueryResult]):
                 ensure_ascii=False,
                 separators=(",", ":"),
                 sort_keys=True,
-            ).encode("utf-8")
+            ).encode()
         ).hexdigest()
         etag = format_etag(digest)
         if etag_matches(digest, query.if_none_match):
@@ -358,5 +358,5 @@ class GetStatsHandler(QueryHandler[GetStatsQuery, QueryResult]):
             separators=(",", ":"),
             sort_keys=True,
             default=str,
-        ).encode("utf-8")
+        ).encode()
         return hashlib.sha256(serialized).hexdigest()

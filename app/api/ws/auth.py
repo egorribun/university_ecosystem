@@ -27,6 +27,8 @@ from app.services.auth.session_policy import session_is_usable
 
 logger = get_logger(__name__)
 
+_TICKET_ENCODING = "ascii"
+
 if TYPE_CHECKING:
     import asyncio
 
@@ -149,7 +151,7 @@ async def get_user_from_ticket(ticket: str) -> tuple[User | None, str | None]:
             return None, None
 
         if isinstance(raw, bytes):
-            raw = raw.decode("ascii")
+            raw = raw.decode(_TICKET_ENCODING)
         # Reject legacy two-field tickets and any alternate expiry encoding.
         # Match Go's positive signed-int64 decimal contract without accepting
         # whitespace, a sign, Unicode digits, fractions, or leading zeroes.
@@ -158,7 +160,7 @@ async def get_user_from_ticket(ticket: str) -> tuple[User | None, str | None]:
             len(parts) != 3
             or not parts[0]
             or not parts[1]
-            or not 1 <= len(parts[2]) <= 19
+            or not parts[2]
             or parts[2][0] not in "123456789"
             or any(char not in "0123456789" for char in parts[2])
         ):

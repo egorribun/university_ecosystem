@@ -106,18 +106,18 @@ def _decode_events_cursor(
         return None
     try:
         if not cursor.startswith("e2:") or len(cursor) > 1024:
-            raise ValueError("Wrong cursor version")
+            raise ValueError
         encoded = cursor[3:]
         alphabet = string.ascii_letters + string.digits + "-_"
         if not encoded or any(char not in alphabet for char in encoded):
-            raise ValueError("Invalid base64url cursor")
+            raise ValueError
         raw = base64.urlsafe_b64decode(encoded + "=" * (-len(encoded) % 4))
         if base64.urlsafe_b64encode(raw).decode().rstrip("=") != encoded:
-            raise ValueError("Noncanonical base64url cursor")
+            raise ValueError
         payload = json.loads(raw)
         canonical = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()
         if raw != canonical:
-            raise ValueError("Noncanonical cursor JSON")
+            raise ValueError
         if (
             not isinstance(payload, dict)
             or set(payload) != {"v", "order", "filter", "key"}
@@ -126,23 +126,23 @@ def _decode_events_cursor(
             or payload["order"] != order
             or payload["filter"] != binding
         ):
-            raise ValueError("Cursor query binding mismatch")
+            raise ValueError
         key = payload["key"]
         if not isinstance(key, dict) or set(key) != {"starts_at", "id"}:
-            raise ValueError("Invalid cursor key")
+            raise ValueError
         timestamp_text = key["starts_at"]
         event_id_text = key["id"]
         if not isinstance(timestamp_text, str) or not isinstance(event_id_text, str):
-            raise ValueError("Invalid cursor key types")
+            raise ValueError
         timestamp = datetime.fromisoformat(timestamp_text)
         if timestamp.tzinfo is None or timestamp.utcoffset() is None:
-            raise ValueError("Cursor timestamp must be timezone-aware")
+            raise ValueError
         timestamp = timestamp.astimezone(UTC)
         if _event_cursor_timestamp(timestamp) != timestamp_text:
-            raise ValueError("Noncanonical cursor timestamp")
+            raise ValueError
         event_id = uuid.UUID(event_id_text)
         if str(event_id) != event_id_text:
-            raise ValueError("Noncanonical cursor UUID")
+            raise ValueError
         return timestamp, event_id
     except (ValueError, TypeError, OverflowError, RecursionError) as exc:
         raise InvalidEventsCursor("Invalid events cursor") from exc
@@ -415,7 +415,7 @@ class EventService:
             | tuple[datetime, str, float | None]
             | None
         )
-        cursor_binding = ""
+        cursor_binding: str
         if order is None:
             if cursor is not None and cursor.startswith("e2:"):
                 raise InvalidEventsCursor("Explicit-order cursor requires its order")
