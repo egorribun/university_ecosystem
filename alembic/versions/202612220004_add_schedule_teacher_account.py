@@ -1,7 +1,7 @@
 """Link a lesson to the account of the person who teaches it.
 
 Revision ID: 202612220004
-Revises: 202612220002
+Revises: 202612220003
 
 ``schedule.teacher`` is free text, so a teacher's own lessons could not be found.
 This revision adds the optional ``schedule.teacher_id``, a reference to
@@ -23,7 +23,7 @@ from __future__ import annotations
 from alembic import op
 
 revision: str = "202612220004"
-down_revision: str = "202612220002"
+down_revision: str = "202612220003"
 branch_labels = None
 depends_on = None
 

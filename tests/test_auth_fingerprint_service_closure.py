@@ -32,6 +32,7 @@ def _context(fingerprint_hash: str):
     )
     db = MagicMock()
     db.commit = AsyncMock()
+    db.execute = AsyncMock()
     return AuthFingerprintService(request, "en"), user, session, db
 
 
@@ -213,6 +214,9 @@ async def test_validate_fingerprint_revokes_in_production_without_redis():
         await service.validate_fingerprint(user, session, db)
 
     assert session.revoked_at is not None
+    # A revoked session retires every known device of the account (ADR-063).
+    forgotten = db.execute.await_args.args[0]
+    assert forgotten.table.name == "known_login_devices"
     db.commit.assert_awaited_once()
     forbidden.assert_called_once()
 

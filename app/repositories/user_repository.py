@@ -755,6 +755,11 @@ class UserRepository(BaseRepository[User, UserDTO, schemas.UserCreate, dict[str,
             delete(models.TrustedDevice).where(models.TrustedDevice.user_id == user_id)
         )
         await self.db.execute(
+            delete(models.KnownLoginDevice).where(
+                models.KnownLoginDevice.user_id == user_id
+            )
+        )
+        await self.db.execute(
             delete(models.PushSubscription).where(
                 models.PushSubscription.user_id == user_id
             )

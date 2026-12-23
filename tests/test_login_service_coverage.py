@@ -380,11 +380,14 @@ async def test_finalize_login_success(
             assert result.user.id == user.id
 
             # Verify cookie set
-            response.set_cookie.assert_called()
-            args, kwargs = response.set_cookie.call_args
-            assert args[0] == "access_token_v2"
+            cookies = {
+                call.args[0]: call for call in response.set_cookie.call_args_list
+            }
+            args, kwargs = cookies["access_token_v2"]
             assert args[1] == "token_string"
             assert kwargs["httponly"] is True
+            # The completed sign-in also makes the device known (ADR-063).
+            assert cookies["known_device"].kwargs["httponly"] is True
 
 
 async def test_collect_mfa_challenges_totp_flow(login_service):

@@ -320,6 +320,36 @@ async def test_account_delay_starts_exactly_at_its_threshold(db_session, lockout
     assert await _lock_of(db_session, email, OWNER_IP) is not None
 
 
+@pytest.mark.parametrize(
+    ("pair_rules", "account_rules", "failures", "delay"),
+    [
+        ("10:60", "4:600", {ATTACKER_IP: 5}, None),
+        ("10:60", "4:600", {ATTACKER_IP: 5, "192.0.2.1": 1}, 600),
+        ("2:60", "10:600", {ATTACKER_IP: 9, "192.0.2.1": 1}, None),
+        ("10:60", "1:60,2:600", {ATTACKER_IP: 5}, 60),
+        ("", "4:600", {ATTACKER_IP: 2, "192.0.2.1": 2}, 600),
+    ],
+    ids=[
+        "below-the-first-account-threshold",
+        "a-second-source-reaches-it",
+        "no-more-than-locks-the-source",
+        "a-first-threshold-of-one",
+        "account-rules-without-pair-rules",
+    ],
+)
+async def test_each_source_adds_a_capped_share_to_the_account_delay(
+    db_session, lockout_clock, monkeypatch, pair_rules, account_rules, failures, delay
+):
+    monkeypatch.setattr(settings, "auth_lockout_thresholds", pair_rules)
+    monkeypatch.setattr(settings, "auth_lockout_account_thresholds", account_rules)
+    email = _email()
+    for source, count in failures.items():
+        await _seed(db_session, email, source, lockout_clock.current, count=count)
+
+    expected = delay and lockout_clock.current + timedelta(seconds=delay)
+    assert await _lock_of(db_session, email, OWNER_IP) == expected
+
+
 @pytest.mark.parametrize("pair_rules", [PAIR_DEFAULT, "200:30", ""])
 async def test_one_address_alone_never_delays_the_account(
     db_session, lockout_clock, monkeypatch, pair_rules
@@ -343,11 +373,16 @@ async def test_empty_account_rules_disable_only_the_account_delay(
     assert await _lock_of(db_session, email, "192.0.2.1") is not None
 
 
+@pytest.mark.parametrize(
+    ("history_minutes", "age"),
+    [(1_440, timedelta(hours=25)), (1, timedelta(minutes=2))],
+)
 async def test_failures_older_than_the_history_window_are_forgotten(
-    db_session, lockout_clock
+    db_session, lockout_clock, monkeypatch, history_minutes, age
 ):
+    monkeypatch.setattr(settings, "auth_lockout_history_minutes", history_minutes)
     email = _email()
-    expired = lockout_clock.current - timedelta(hours=25)
+    expired = lockout_clock.current - age
     for source in _sources(16):
         await _seed(db_session, email, source, expired, count=5)
 
@@ -457,6 +492,36 @@ async def test_address_behind_a_trusted_proxy_is_the_source(
     assert await _stored_sources(db_session, email) == [ATTACKER_IP]
 
 
+async def test_a_counted_failure_is_stored_for_its_account_and_source(
+    db_session, user_factory, lockout_clock, monkeypatch
+):
+    monkeypatch.setattr(auth_models, "datetime", lockout_clock)
+    monkeypatch.setattr(settings, "auth_lockout_thresholds", "1:30")
+    user = await user_factory()
+    for age in (timedelta(hours=25), timedelta(seconds=31)):
+        await _seed(
+            db_session,
+            user.email,
+            ATTACKER_IP,
+            lockout_clock.current - age,
+            user_id=user.id,
+        )
+
+    outcome = await LockoutService(db_session).register_failed_attempt(
+        user.email, user.id, ATTACKER_IP
+    )
+
+    # The count stops at what locks the source; the expired row is gone.
+    assert outcome == (lockout_clock.current + timedelta(seconds=30), True, 1)
+    rows = await db_session.execute(
+        select(FailedLoginAttempt.user_id, FailedLoginAttempt.ip_address).where(
+            FailedLoginAttempt.email == user.email
+        )
+    )
+    assert rows.all() == [(user.id, ATTACKER_IP), (user.id, ATTACKER_IP)]
+    await db_session.commit()
+
+
 async def test_one_address_can_send_the_owner_one_email_a_day(
     db_session, user_factory, lockout_clock, monkeypatch
 ):
@@ -495,6 +560,14 @@ async def test_the_email_cooldown_is_shared_by_all_addresses_and_instances(
         second = LockoutService(second_instance)
 
         assert await first.claim_owner_alert(user.email, user.id) is True
+        marker = await db_session.scalars(
+            select(FailedLoginAttempt.user_id).where(
+                FailedLoginAttempt.ip_address == lockout.OWNER_ALERT_MARKER,
+                FailedLoginAttempt.email == user.email,
+            )
+        )
+        assert marker.all() == [user.id]
+        await db_session.commit()
         assert await second.claim_owner_alert(user.email, user.id) is False
         # Another account's first notice is not held back.
         assert await second.claim_owner_alert(other.email, other.id) is True
@@ -879,8 +952,11 @@ async def test_only_an_accepted_login_upgrades_an_outdated_hash(
     assert await _stored_sources(db_session, user.email) == []
 
 
-async def test_guesses_during_a_broker_outage_do_not_show_which_accounts_exist(
-    db_session, user_factory, lockout_clock, monkeypatch
+@pytest.mark.parametrize(
+    "broker_error", [None, TimeoutError()], ids=["slow", "slow-then-down"]
+)
+async def test_a_slow_or_failing_broker_does_not_show_which_accounts_exist(
+    db_session, user_factory, lockout_clock, monkeypatch, broker_error
 ):
     monkeypatch.setattr(auth_models, "datetime", lockout_clock)
     password = make_test_password()
@@ -900,16 +976,24 @@ async def test_guesses_during_a_broker_outage_do_not_show_which_accounts_exist(
             answers.append((error.status_code, error.detail, error.headers))
         return answers
 
-    outage = AsyncMock(side_effect=TimeoutError())
-    with patch("app.tasks.email.send_lockout_alert.kick", new=outage):
+    async def take_five_seconds(*_args: object) -> None:
+        lockout_clock.advance(5)
+        if broker_error is not None:
+            raise broker_error
+
+    broker = AsyncMock(side_effect=take_five_seconds)
+    with patch("app.tasks.email.send_lockout_alert.kick", new=broker):
         known = await five_guesses(user.email)
         unknown = await five_guesses(_email())
 
+    # Retry-After included: the time the e-mail takes is not subtracted from it.
     assert known == unknown
     assert [answer[0] for answer in known] == [401, 401, 401, 401, 423]
-    outage.assert_awaited_once()
-    # No marker is left behind: the next lock sends the notice.
-    assert await _stored_sources(db_session, user.email) == [ATTACKER_IP] * 5
+    assert known[-1][2] == {"Retry-After": "30"}
+    broker.assert_awaited_once()
+    # A notice that was not queued leaves no marker: the next lock sends it.
+    marker = [] if broker_error else ["owner-alert"]
+    assert await _stored_sources(db_session, user.email) == [ATTACKER_IP] * 5 + marker
 
 
 async def test_unreadable_lockout_history_stops_login_before_the_password_check(

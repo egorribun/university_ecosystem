@@ -91,6 +91,7 @@ from app.core.middleware.request_id import request_id_ctx
 from app.core.otel_logging import RedactingLoggingHandler as LoggingHandler
 
 if TYPE_CHECKING:
+    from sentry_sdk._types import Event, Hint
     from sqlalchemy.ext.asyncio import AsyncEngine
 
 _otel_configured = False
@@ -182,6 +183,38 @@ def _configure_logging() -> None:
     )
 
 
+# Request headers that cannot carry a token, a cookie or a client address.
+_SENTRY_REQUEST_HEADERS = frozenset(
+    {
+        "accept",
+        "accept-encoding",
+        "accept-language",
+        "content-length",
+        "content-type",
+        "host",
+        "user-agent",
+        "x-request-id",
+    }
+)
+
+
+def _without_request_secrets(event: Event, _hint: Hint) -> Event:
+    """Drop from an outgoing event what a request may carry a secret in."""
+    request = event.get("request")
+    if request:
+        request.pop("cookies", None)
+        request.pop("data", None)
+        request.pop("query_string", None)
+        headers = request.get("headers")
+        if isinstance(headers, dict):
+            request["headers"] = {
+                name: value
+                for name, value in headers.items()
+                if name.lower() in _SENTRY_REQUEST_HEADERS
+            }
+    return event
+
+
 def _configure_sentry(tracer_provider: TracerProvider | None) -> None:
     if (
         not settings.sentry_dsn
@@ -190,6 +223,8 @@ def _configure_sentry(tracer_provider: TracerProvider | None) -> None:
         or FastApiIntegration is None
     ):
         return
+
+    from sentry_sdk.integrations.redis import RedisIntegration
 
     sentry_logging = LoggingIntegration(level=logging.INFO, event_level=logging.ERROR)
     release = (settings.service_version or "").strip() or None
@@ -200,6 +235,13 @@ def _configure_sentry(tracer_provider: TracerProvider | None) -> None:
         profiles_sample_rate=settings.sentry_profiles_sample_rate,
         integrations=[FastApiIntegration(), sentry_logging],
         send_default_pii=False,
+        # Frame locals and request bodies hold passwords and tokens.
+        include_local_variables=False,
+        max_request_body_size="never",
+        before_send=_without_request_secrets,
+        before_send_transaction=_without_request_secrets,
+        # Its spans and breadcrumbs name Redis keys; a WebSocket ticket is in one.
+        disabled_integrations=[RedisIntegration],
         release=release,
     )
 

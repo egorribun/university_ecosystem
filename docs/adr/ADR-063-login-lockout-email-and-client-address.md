@@ -84,6 +84,48 @@ Deleting everything would hand someone who is guessing from elsewhere a fresh
 set of attempts each time the owner signed in. Failures of other sources stay,
 count towards the account delay and expire with the history window.
 
+### Known devices
+
+A device that has signed in to an account does not wait for the account delay.
+The source lock applies to it as to any other, and the password is checked as
+always. The mark does not skip MFA; the trusted-device cookie is separate.
+
+- **Mark.** The cookie `known_device` holds 32 random bytes. It is `HttpOnly`,
+  `Secure` and `SameSite` like the other cookies, and lasts 90 days. It is issued
+  only after a complete sign-in, after the second factor when one is required,
+  and replaced at every sign-in, so an earlier copy is worth nothing. No new key
+  is needed.
+- **What is stored.** `known_login_devices` holds, per mark, the SHA-256 of the
+  tenant, account and token, the account's security epoch, the wrong passwords
+  presented with it, and its issue and expiry times. No token, address or user
+  agent. Expired marks are deleted by the daily privacy cleanup; all marks of an
+  account go when it is anonymised or deleted. The personal-data export does not
+  list them, as it does not list trusted devices.
+- **Stolen mark.** A mark presented with ten wrong passwords is deleted. Its
+  thief gets, while the account is delayed, at most ten guesses that do not wait,
+  each still under the source lock, and needs the password to sign in.
+- **End of a mark.** The account's security epoch advancing (password change or
+  reset, e-mail change, MFA change, anonymisation), a session revoked from the
+  session list or by the fingerprint check, and the account's deletion retire
+  every mark. Signing out keeps the mark, as it keeps the trusted device.
+- **Limit.** An account keeps five marks; a sixth drops the oldest. Sign-ins of
+  one account take turns on its row lock, so parallel ones cannot exceed it.
+- **One browser, one mark.** On a shared computer the second account's sign-in
+  replaces the first account's mark; the first owner then waits there as from a
+  new device. When that first owner signs in again, the browser presents the
+  other account's mark, so the sign-in adds a mark instead of replacing one;
+  five such sign-ins push out the owner's other devices, which then wait during
+  an attack. Accounts never share one secret.
+- **Two tabs.** Requests sent with the old mark before the new one arrives both
+  sign in. During an attack a request that still carries a replaced mark waits;
+  sending it again, now with the new mark, does not.
+- **No oracle.** A mark of another account, or an expired, deleted, altered or
+  oversized one, is answered exactly as no mark: every attempt, for known and
+  unknown emails, runs the same one query. A failed sign-in neither sets nor
+  clears the cookie, and no response says that the delay was skipped.
+- **Dependencies.** The check uses PostgreSQL only. If a new mark cannot be
+  stored, the sign-in succeeds without one.
+
 ### E-mail to the owner
 
 A verified address is told when a failure starts a lock or a delay, at most once
@@ -101,7 +143,8 @@ because the marker is pruned with the history.
 
 The history stays in PostgreSQL (`failed_login_attempts`), serialized per email
 by an advisory transaction lock. The existing `ip_address` column now holds the
-source; no migration is needed. The lockout does not use Redis, and no global
+source; the history needs no migration. Revision `202612220003` adds the table
+of known devices. The lockout does not use Redis, and no global
 Redis rate limit is added. If the history cannot be read, login fails before the
 password is verified.
 
@@ -127,7 +170,8 @@ source; together they add at most five failures to the account total. A lock set
 by an old instance is therefore not enforced by a new one, which gives each
 source one fresh set of attempts, once. Old instances still key on the email and
 count the rows of both versions, the e-mail marker included, so they keep the old
-behaviour until replaced.
+behaviour until replaced. They issue and read no mark, and a session they revoke
+leaves the marks in place until they are replaced.
 
 ## Consequences and residual risk
 
@@ -138,14 +182,14 @@ behaviour until replaced.
   whether or not one is sent, and every lock start is written to the audit log
   (`auth.login.locked`). Without the limit, anyone could flood the owner's inbox,
   which also buries the warning.
-- **The owner can still be slowed down by a distributed attacker.** Someone
-  guessing from four or more sources can restart the delay each time it ends.
-  The owner, from any address, then receives 423 and may repeatedly lose the race
-  for the next attempt while the attack lasts. Compared with ADR-056 this needs
+- **The owner can still be slowed down on a new device.** Someone guessing from
+  four or more sources can restart the delay each time it ends. The owner, on a
+  device without a live mark (a new browser, cleared cookies, another account's
+  sign-in in between), then receives 423 and may repeatedly lose the race for
+  the next attempt while the attack lasts. Compared with ADR-056 this needs
   sustained traffic from several sources, and one delay ends at most 60 seconds
   after the last failure. Several sources are not hard to obtain (a single IPv6
-  `/56` holds 256 `/64` networks). A trusted-device or known-address exemption
-  would remove this; neither is part of this decision.
+  `/56` holds 256 `/64` networks).
 - **People behind one address share a source.** Someone on the same campus NAT
   or `/64` as the owner can lock that owner on that network for up to an hour.
   Another network still works.
@@ -164,6 +208,8 @@ behaviour until replaced.
 ## References
 
 - [Lockout service](../../app/services/auth/lockout.py)
+- [Known devices](../../app/services/auth/known_devices.py) and their
+  [tests](../../tests/test_known_login_devices.py)
 - [Credential validation](../../app/services/auth/credential_validator.py)
 - [Settings and validation](../../app/core/config/mixins/rate_limit_settings.py)
 - [Contract tests](../../tests/test_login_lockout_contract.py)

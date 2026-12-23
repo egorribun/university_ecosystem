@@ -15,6 +15,7 @@ from app.core.protocols import AsyncDatabaseSession as AsyncSession
 from app.models import (
     ActiveSession,
     FailedLoginAttempt,
+    KnownLoginDevice,
     MfaChallenge,
     MfaTotpEnrollment,
     TrustedDevice,
@@ -72,6 +73,13 @@ async def _cleanup_trusted_devices(db: AsyncSession, retention_days: int) -> int
     return int(getattr(result, "rowcount", 0) or 0)
 
 
+async def _cleanup_known_devices(db: AsyncSession) -> int:
+    """Delete the marks of known devices that have expired (ADR-063)."""
+    stmt = delete(KnownLoginDevice).where(KnownLoginDevice.expires_at < _now())
+    result = await db.execute(stmt.execution_options(synchronize_session=False))
+    return int(getattr(result, "rowcount", 0) or 0)
+
+
 async def _cleanup_failed_logins(db: AsyncSession, retention_days: int) -> int:
     expired = FailedLoginAttempt.attempted_at < _cutoff(retention_days)
     window_minutes = settings.auth_lockout_history_minutes
@@ -124,6 +132,7 @@ async def cleanup_privacy_artifacts(
         counts["trusted_devices"] = await _cleanup_trusted_devices(
             db, config.mfa_retention_days
         )
+        counts["known_devices"] = await _cleanup_known_devices(db)
         counts["failed_logins"] = await _cleanup_failed_logins(
             db, config.failed_login_retention_days
         )

@@ -32,7 +32,11 @@ chooses a trusted device; that cookie outlives `POST /api/v1/auth/logout`
 (logout answers `Clear-Site-Data: "cache", "storage"`, deletes `access_token_v2`
 and rotates the CSRF cookie, but does not clear every cookie), and the server
 revokes trusted devices when MFA is reset, disabled or changed and when the
-account email changes. A logout whose
+account email changes. A completed sign-in also sets `known_device` (HttpOnly,
+90 days, replaced at every sign-in), which lets that browser skip the
+account-wide sign-in delay and nothing else
+([ADR-063](../adr/ADR-063-login-lockout-email-and-client-address.md)); logout
+keeps it. A logout whose
 session revocation fails answers 503, deletes `access_token_v2` and omits
 `Clear-Site-Data`. `GET /api/v1/auth/csrf-cookie` establishes the
 browser-readable CSRF cookie used by state-changing cookie-authenticated

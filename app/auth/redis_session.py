@@ -106,6 +106,36 @@ class RedisSessionBackend(SessionBackend):
             )
 
 
+class NullSessionBackend(SessionBackend):
+    # Tracks whether the first-use warning has been emitted
+    # so we don't flood logs on every is_session_valid call.
+    _warned: bool = False
+
+    async def register_session(self, *args: Any, **kwargs: Any) -> None:
+        pass
+
+    async def is_session_valid(self, jti: str) -> bool:
+        # With session caching disabled, this answers only the revocation
+        # question; callers must still validate the authoritative DB session.
+        if not NullSessionBackend._warned:
+            NullSessionBackend._warned = True
+            logger.warning(
+                "Session caching disabled; validating durable Redis revocations. "
+                "Database session validation remains required."
+            )
+        client = await get_revocation_redis_client()
+        return not bool(await client.exists(f"revoked:jti:{jti}"))
+
+    async def revoke_session(
+        self, jti: str, expires_at: datetime | None = None
+    ) -> None:
+        # Optional caching must never disable mandatory cross-service
+        # revocation for logout, password reset, or account deletion.
+        from app.services.auth.redis_session import RedisSessionService
+
+        await RedisSessionService().revoke_session(jti, expires_at=expires_at)
+
+
 async def get_session_backend() -> SessionBackend:
     if settings.session_storage_backend == "redis":
         cache = get_cache()
@@ -121,41 +151,11 @@ async def get_session_backend() -> SessionBackend:
         # Fail-closed in production — NullSessionBackend bypasses revocation.
         from app.core.config.base import _DEVELOPMENT_ENVIRONMENTS
 
-        _env = getattr(settings, "environment", "production").lower()
-        if _env not in _DEVELOPMENT_ENVIRONMENTS:
+        if settings.environment.lower() not in _DEVELOPMENT_ENVIRONMENTS:
             raise RuntimeError(
                 "Session storage backend is 'redis' but Redis cache is unavailable. "
                 "NullSessionBackend would bypass session revocation — refusing to start. "
                 "Check REDIS_URL configuration."
             )
-
-    class NullSessionBackend(SessionBackend):
-        # Tracks whether the first-use warning has been emitted
-        # so we don't flood logs on every is_session_valid call.
-        _warned: bool = False
-
-        async def register_session(self, *args: Any, **kwargs: Any) -> None:
-            pass
-
-        async def is_session_valid(self, jti: str) -> bool:
-            # With session caching disabled, this answers only the revocation
-            # question; callers must still validate the authoritative DB session.
-            if not NullSessionBackend._warned:
-                NullSessionBackend._warned = True
-                logger.warning(
-                    "Session caching disabled; validating durable Redis revocations. "
-                    "Database session validation remains required."
-                )
-            client = await get_revocation_redis_client()
-            return not bool(await client.exists(f"revoked:jti:{jti}"))
-
-        async def revoke_session(
-            self, jti: str, expires_at: datetime | None = None
-        ) -> None:
-            # Optional caching must never disable mandatory cross-service
-            # revocation for logout, password reset, or account deletion.
-            from app.services.auth.redis_session import RedisSessionService
-
-            await RedisSessionService().revoke_session(jti, expires_at=expires_at)
 
     return NullSessionBackend()

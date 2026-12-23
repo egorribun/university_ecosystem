@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import hashlib
 import secrets
+from collections.abc import AsyncIterator
 
 import httpx
 import pytest
@@ -158,3 +160,65 @@ async def test_valid_positive_record_wins_over_malformed_response(
         await _check_response(
             monkeypatch, candidate, "\n".join(records), fail_open=fail_open
         )
+
+
+async def test_lookup_hash_works_where_sha1_is_barred_for_security_use(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    real_sha1 = hashlib.sha1
+
+    def fips_sha1(data: bytes = b"", *, usedforsecurity: bool = True):
+        if usedforsecurity:
+            raise ValueError("SHA-1 is disabled for security use")
+        return real_sha1(data, usedforsecurity=False)
+
+    monkeypatch.setattr(security.hashlib, "sha1", fips_sha1)
+
+    digest = security._calculate_lookup_hash("password")
+
+    # The word "password" falls into the public breach range 5BAA6.
+    assert (digest[:5], len(digest)) == ("5BAA6", 40)
+
+
+@pytest.fixture
+async def fresh_hibp_client(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[None]:
+    monkeypatch.setattr(security, "_hibp_client", None)
+    yield
+    await security.close_hibp_client()
+
+
+async def test_lookup_sends_only_the_hash_prefix_to_the_configured_range_api(
+    monkeypatch: pytest.MonkeyPatch, fresh_hibp_client: None
+) -> None:
+    seen: list[httpx.Request] = []
+    client_options: dict[str, object] = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return httpx.Response(200, text=f"{'0' * 35}:0\n")
+
+    real_client = httpx.AsyncClient
+
+    def client_over_mock_wire(**options: object) -> httpx.AsyncClient:
+        client_options.update(options)
+        return real_client(transport=httpx.MockTransport(handler), **options)
+
+    monkeypatch.setattr(security.httpx, "AsyncClient", client_over_mock_wire)
+    monkeypatch.setattr(
+        settings, "password_hibp_api_url", "https://hibp.example.test/rangeX/"
+    )
+    monkeypatch.setattr(settings, "password_hibp_timeout_seconds", 7)
+
+    await security.validate_password_hibp("password")
+
+    (request,) = seen
+    assert str(request.url) == "https://hibp.example.test/rangeX/5BAA6"
+    assert request.headers["user-agent"] == "UniversityEcosystem/1.0"
+    assert request.headers["add-padding"] == "true"
+    assert request.extensions["timeout"] == dict.fromkeys(
+        ("connect", "read", "write", "pool"), 7
+    )
+    # A login burst must not open an unbounded number of sockets to the API.
+    assert client_options["limits"] == httpx.Limits(
+        max_connections=20, max_keepalive_connections=10, keepalive_expiry=30.0
+    )

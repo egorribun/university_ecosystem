@@ -137,6 +137,7 @@ def test_baseline_revision_remains_the_graph_root(
         "202612140001_add_chat_participants_joined_at.py",
         "202612220001_erase_spotify_integration_data.py",
         "202612220002_drop_spotify_integration.py",
+        "202612220003_add_known_login_devices.py",
         "202612220004_add_schedule_teacher_account.py",
     ]
 
