@@ -67689,6 +67689,8 @@ def test_spanscrub_structural_checks_decide_for_a_pinned_edit(
 # finding (two redacted key names shorter) changed, so their ledger digests and the
 # identities of records 417, 418, 431 and 495 are rebound one to one. This newest
 # layer gives every older layer the exact previous bytes. No identity is added.
+# It also restores the full-backend contract, which now accepts the nightly
+# workflow with or without the owner-reviewed removal of the unused variables.
 # path -> (exact predecessor digest, exact current digest)
 _IMGPROXY_PINS = {
     ".github/workflows/ci.yml": (
@@ -67769,6 +67771,16 @@ _IMGPROXY_PINS = {
         bytes.fromhex(
             "32 37 2f 30 d0 d0 dc 65 a9 fc 55 23 70 9e e9 e2"
             " 9e 9f 89 3c 12 93 34 77 bb 7c 62 4b 5b ef c4 c0"
+        ),
+    ),
+    "tests/test_full_backend_reusable_contract.py": (
+        bytes.fromhex(
+            "35 d1 c7 03 c0 d1 e2 f3 5b 63 3a 89 18 bc 41 33"
+            " 83 0e 61 7e 8b 39 94 c2 cc db e5 43 f2 ea 59 00"
+        ),
+        bytes.fromhex(
+            "da a1 56 00 f1 fc ca 4e d9 e9 e3 29 5c 2c cd f3"
+            " 20 27 2a 0f 3d a4 2f cd d4 f3 2e ea 07 4c a4 c0"
         ),
     ),
 }
@@ -68259,6 +68271,388 @@ _IMGPROXY_REVERSALS = {
             b'          "sha256": "1c441fede4ace7a46a6b807789cedd54'
             b'367569e3df917d3523082f303c086a7b"\n'
             b"        },\n",
+        ),
+    ),
+    "tests/test_full_backend_reusable_contract.py": (
+        (
+            b"\n"
+            b"# The owner-reviewed removal of six unused job variables from the protected\n"
+            b"# nightly workflow (imgproxy and Spotify, permitted 2026-12-23) is applied by the\n"
+            b"# owner. Until then the fixture binds the present bytes; these two digests bind\n"
+            b"# exactly the state after the removal. No third state is accepted.\n"
+            b"_REVIEWED_NIGHTLY_ENV_REMOVAL_SOURCE = bytes.fromhex(\n"
+            b'    "b1 e1 fd 4f 3c f8 f2 12 9c 3b 82 3f cd f0 2c 59"\n'
+            b'    " f6 90 73 a9 3b 9c 97 2c 0a 2a 33 9e 18 8d 9c e6"\n'
+            b").hex()\n"
+            b"_REVIEWED_NIGHTLY_ENV_REMOVAL_JOB = bytes.fromhex(\n"
+            b'    "bf 5d ab 27 e9 2d 73 fc 62 c6 6a 0c a7 fd c4 0d"\n'
+            b'    " eb d5 ac f5 18 f9 b3 be c6 5e 2e 4a b3 38 e6 ef"\n'
+            b").hex()\n"
+            b"\n"
+            b"\n"
+            b"def _reviewed_workflow_bytes(path: Path) -> bytes:\n"
+            b"    source = path.read_bytes()\n"
+            b"    # Synthetic diagnostic inputs remain raw; only the three immutable\n"
+            b"    # repository workflow identities receive the finite reviewed transformation.\n"
+            b"    if path in {WORKFLOWS / name for name in _REVIEWED_WORKFLOW_PIN_COUNTS}:\n"
+            b"        return _normalize_reviewed_workflow_pins(path.name, source)\n"
+            b"    return source\n"
+            b"\n"
+            b"\n"
+            b"def _baseline() -> dict[str, object]:\n"
+            b'    value = yaml.safe_load(BASELINE.read_text(encoding="utf-8"))\n'
+            b"    expected_source_keys = {\n"
+            b'        "nightly",\n'
+            b'        "manual",\n'
+            b'        "reusable_full_backend_mutation",\n'
+            b"    }\n"
+            b"    expected_origin_source_files = {\n"
+            b'        "nightly": "dfdf66bbb99e0f48b9e58e64da7674ae'
+            b'13b9a82a64524b46d73bf7351ea30666",\n'
+            b'        "manual": "63a8c260372e99e4fb674d4f50261006'
+            b'6fccc96bb4a04ea0913c2af04d3bb834",\n'
+            b'        "reusable_full_backend_mutation": "dda3b12833f6f0a1e2cd9766c8e04f56'
+            b'bb6cc7a04f4192af56c2c8732b65d053",\n'
+            b"    }\n"
+            b"    assert set(value) == {\n"
+            b'        "schema",\n'
+            b'        "origin_commit",\n'
+            b'        "origin_source_files",\n'
+            b'        "source_files",\n'
+            b'        "nightly_trigger_sha256",\n'
+            b'        "manual_trigger_sha256",\n'
+            b'        "nightly_preserved_jobs",\n'
+            b'        "manual_preserved_jobs",\n'
+            b'        "full_mutation_steps",\n'
+            b"    }\n"
+            b'    assert value["schema"] == "full-backend-reusable-baseline-v4"\n'
+            b'    assert value["origin_commit"] == "cd8daacbf9aa40a7da73'
+            b'98750bcf0d95571edf38"\n'
+            b'    assert set(value["origin_source_files"]) == set(expected_origin_source_files)\n'
+            b'    assert value["origin_source_files"] == expected_origin_source_files\n'
+            b'    assert set(value["source_files"]) == expected_source_keys\n'
+            b"    assert all(\n"
+            b'        re.fullmatch(r"[0-9a-f]{64}", digest)\n'
+            b'        for digest in value["source_files"].values()\n'
+            b"    )\n"
+            b"    actual_source_files = {\n"
+            b'        "nightly": hashlib.sha256(_reviewed_workflow_bytes(NIGHTLY)).hexdigest(),\n'
+            b'        "manual": hashlib.sha256(_reviewed_workflow_bytes(MANUAL)).hexdigest(),\n'
+            b'        "reusable_full_backend_mutation": hashlib.sha256(\n'
+            b"            _reviewed_workflow_bytes(FULL_BACKEND)\n"
+            b"        ).hexdigest(),\n"
+            b"    }\n"
+            b'    expected_source_files = dict(value["source_files"])\n'
+            b'    if actual_source_files["nightly"] == _REVIEWED_NIGHTLY_ENV_REMOVAL_SOURCE:\n'
+            b'        expected_source_files["nightly"] = _REVIEWED_NIGHTLY_ENV_REMOVAL_SOURCE\n'
+            b"    try:\n"
+            b"        assert actual_source_files == expected_source_files\n"
+            b"    except AssertionError:\n"
+            b"        _emit_binding_diagnostic()\n"
+            b"        raise\n"
+            b"    return value\n"
+            b"\n"
+            b"\n"
+            b"def _digest(value: object) -> str:\n"
+            b"    rendered = json.dumps(\n"
+            b'        value, sort_keys=True, separators=(",", ":"), ensure_ascii=False\n'
+            b"    )\n"
+            b'    return __import__("hashlib").sha256(rendered.encode("utf-8")).hexdigest()\n'
+            b"\n"
+            b"\n"
+            b"def _load(path: Path) -> dict[str, object]:\n"
+            b'    value = yaml.safe_load(_reviewed_workflow_bytes(path).decode("utf-8"))\n'
+            b"    assert isinstance(value, dict)\n"
+            b"    return value\n"
+            b"\n"
+            b"\n"
+            b"def _load_current(path: Path) -> dict[str, object]:\n"
+            b'    value = yaml.safe_load(path.read_text(encoding="utf-8"))\n'
+            b"    assert isinstance(value, dict)\n"
+            b"    return value\n"
+            b"\n",
+            b"\n"
+            b"def _reviewed_workflow_bytes(path: Path) -> bytes:\n"
+            b"    source = path.read_bytes()\n"
+            b"    # Synthetic diagnostic inputs remain raw; only the three immutable\n"
+            b"    # repository workflow identities receive the finite reviewed transformation.\n"
+            b"    if path in {WORKFLOWS / name for name in _REVIEWED_WORKFLOW_PIN_COUNTS}:\n"
+            b"        return _normalize_reviewed_workflow_pins(path.name, source)\n"
+            b"    return source\n"
+            b"\n"
+            b"\n"
+            b"def _baseline() -> dict[str, object]:\n"
+            b'    value = yaml.safe_load(BASELINE.read_text(encoding="utf-8"))\n'
+            b"    expected_source_keys = {\n"
+            b'        "nightly",\n'
+            b'        "manual",\n'
+            b'        "reusable_full_backend_mutation",\n'
+            b"    }\n"
+            b"    expected_origin_source_files = {\n"
+            b'        "nightly": "dfdf66bbb99e0f48b9e58e64da7674ae'
+            b'13b9a82a64524b46d73bf7351ea30666",\n'
+            b'        "manual": "63a8c260372e99e4fb674d4f50261006'
+            b'6fccc96bb4a04ea0913c2af04d3bb834",\n'
+            b'        "reusable_full_backend_mutation": "dda3b12833f6f0a1e2cd9766c8e04f56'
+            b'bb6cc7a04f4192af56c2c8732b65d053",\n'
+            b"    }\n"
+            b"    assert set(value) == {\n"
+            b'        "schema",\n'
+            b'        "origin_commit",\n'
+            b'        "origin_source_files",\n'
+            b'        "source_files",\n'
+            b'        "nightly_trigger_sha256",\n'
+            b'        "manual_trigger_sha256",\n'
+            b'        "nightly_preserved_jobs",\n'
+            b'        "manual_preserved_jobs",\n'
+            b'        "full_mutation_steps",\n'
+            b"    }\n"
+            b'    assert value["schema"] == "full-backend-reusable-baseline-v4"\n'
+            b'    assert value["origin_commit"] == "cd8daacbf9aa40a7da73'
+            b'98750bcf0d95571edf38"\n'
+            b'    assert set(value["origin_source_files"]) == set(expected_origin_source_files)\n'
+            b'    assert value["origin_source_files"] == expected_origin_source_files\n'
+            b'    assert set(value["source_files"]) == expected_source_keys\n'
+            b"    assert all(\n"
+            b'        re.fullmatch(r"[0-9a-f]{64}", digest)\n'
+            b'        for digest in value["source_files"].values()\n'
+            b"    )\n"
+            b"    actual_source_files = {\n"
+            b'        "nightly": hashlib.sha256(_reviewed_workflow_bytes(NIGHTLY)).hexdigest(),\n'
+            b'        "manual": hashlib.sha256(_reviewed_workflow_bytes(MANUAL)).hexdigest(),\n'
+            b'        "reusable_full_backend_mutation": hashlib.sha256(\n'
+            b"            _reviewed_workflow_bytes(FULL_BACKEND)\n"
+            b"        ).hexdigest(),\n"
+            b"    }\n"
+            b"    try:\n"
+            b'        assert actual_source_files == value["source_files"]\n'
+            b"    except AssertionError:\n"
+            b"        _emit_binding_diagnostic()\n"
+            b"        raise\n"
+            b"    return value\n"
+            b"\n"
+            b"\n"
+            b"def _digest(value: object) -> str:\n"
+            b"    rendered = json.dumps(\n"
+            b'        value, sort_keys=True, separators=(",", ":"), ensure_ascii=False\n'
+            b"    )\n"
+            b'    return __import__("hashlib").sha256(rendered.encode("utf-8")).hexdigest()\n'
+            b"\n"
+            b"\n"
+            b"def _load(path: Path) -> dict[str, object]:\n"
+            b'    value = yaml.safe_load(_reviewed_workflow_bytes(path).decode("utf-8"))\n'
+            b"    assert isinstance(value, dict)\n"
+            b"    return value\n"
+            b"\n"
+            b"\n"
+            b"def _load_current(path: Path) -> dict[str, object]:\n"
+            b'    value = yaml.safe_load(path.read_text(encoding="utf-8"))\n'
+            b"    assert isinstance(value, dict)\n"
+            b"    return value\n"
+            b"\n",
+        ),
+        (
+            b"    if sys.stderr is None:\n"
+            b"        return\n"
+            b"    try:\n"
+            b'        encoded = json.dumps(payload, sort_keys=True, separators=(",", ":"))\n'
+            b'        sys.stderr.write(encoded + "\\n")\n'
+            b"        sys.stderr.flush()\n"
+            b"    except (OSError, ValueError):\n"
+            b"        return\n"
+            b"\n"
+            b"\n"
+            b"def _assert_preserved_job_digest(\n"
+            b"    job: dict[str, object],\n"
+            b"    expected_digest: str,\n"
+            b"    *,\n"
+            b"    workflow_id: str,\n"
+            b"    job_id: str,\n"
+            b") -> None:\n"
+            b"    key = (workflow_id, job_id)\n"
+            b"    if key in _APPROVED_ACTION_PIN_REFRESHES:\n"
+            b"        normalized_job = _normalize_approved_action_pin_updates(\n"
+            b"            job, workflow_id=workflow_id, job_id=job_id\n"
+            b"        )\n"
+            b"    else:\n"
+            b"        normalized_job = job\n"
+            b"    accepted = {expected_digest}\n"
+            b'    if key == ("nightly", "load-and-chaos"):\n'
+            b"        accepted.add(_REVIEWED_NIGHTLY_ENV_REMOVAL_JOB)\n"
+            b"    assert _digest(normalized_job) in accepted\n"
+            b"\n"
+            b"\n"
+            b"def _assert_frontend_typecheck_is_only_job_delta(\n"
+            b"    job: dict[str, object],\n"
+            b"    expected_digest: str,\n"
+            b"    *,\n"
+            b"    workflow_id: str,\n"
+            b"    job_id: str,\n"
+            b") -> None:\n"
+            b"    assert (workflow_id, job_id) in _APPROVED_ACTION_PIN_REFRESHES\n"
+            b"    steps = _steps(job)\n"
+            b"    typecheck_steps = [\n"
+            b"        step\n"
+            b"        for step in steps\n"
+            b'        if step.get("name") == "Type-check frontend before mutation evidence"\n'
+            b"    ]\n"
+            b"    assert typecheck_steps == [\n"
+            b"        {\n"
+            b'            "name": "Type-check frontend before mutation evidence",\n'
+            b'            "working-directory": "frontend",\n'
+            b'            "run": "npm run typecheck",\n'
+            b"        }\n"
+            b"    ]\n"
+            b"\n",
+            b"    if sys.stderr is None:\n"
+            b"        return\n"
+            b"    try:\n"
+            b'        encoded = json.dumps(payload, sort_keys=True, separators=(",", ":"))\n'
+            b'        sys.stderr.write(encoded + "\\n")\n'
+            b"        sys.stderr.flush()\n"
+            b"    except (OSError, ValueError):\n"
+            b"        return\n"
+            b"\n"
+            b"\n"
+            b"def _assert_preserved_job_digest(\n"
+            b"    job: dict[str, object],\n"
+            b"    expected_digest: str,\n"
+            b"    *,\n"
+            b"    workflow_id: str,\n"
+            b"    job_id: str,\n"
+            b") -> None:\n"
+            b"    key = (workflow_id, job_id)\n"
+            b"    if key in _APPROVED_ACTION_PIN_REFRESHES:\n"
+            b"        normalized_job = _normalize_approved_action_pin_updates(\n"
+            b"            job, workflow_id=workflow_id, job_id=job_id\n"
+            b"        )\n"
+            b"    else:\n"
+            b"        normalized_job = job\n"
+            b"    assert _digest(normalized_job) == expected_digest\n"
+            b"\n"
+            b"\n"
+            b"def _assert_frontend_typecheck_is_only_job_delta(\n"
+            b"    job: dict[str, object],\n"
+            b"    expected_digest: str,\n"
+            b"    *,\n"
+            b"    workflow_id: str,\n"
+            b"    job_id: str,\n"
+            b") -> None:\n"
+            b"    assert (workflow_id, job_id) in _APPROVED_ACTION_PIN_REFRESHES\n"
+            b"    steps = _steps(job)\n"
+            b"    typecheck_steps = [\n"
+            b"        step\n"
+            b"        for step in steps\n"
+            b'        if step.get("name") == "Type-check frontend before mutation evidence"\n'
+            b"    ]\n"
+            b"    assert typecheck_steps == [\n"
+            b"        {\n"
+            b'            "name": "Type-check frontend before mutation evidence",\n'
+            b'            "working-directory": "frontend",\n'
+            b'            "run": "npm run typecheck",\n'
+            b"        }\n"
+            b"    ]\n"
+            b"\n",
+        ),
+        (
+            b"    assert canary not in str(caught.value)\n"
+            b"\n"
+            b"\n"
+            b'if __name__ == "__main__":\n'
+            b"    import pytest\n"
+            b"\n"
+            b'    raise SystemExit(pytest.main([__file__, "-q"]))\n'
+            b"\n"
+            b"\n"
+            b"@pytest.mark.parametrize(\n"
+            b'    "name, identity",\n'
+            b"    [\n"
+            b'        ("nightly-full-gate.yml", "nightly"),\n'
+            b'        ("manual-mutation-evidence.yml", "manual"),\n'
+            b'        ("reusable-full-backend-mutation.yml", "reusable_full_backend_mutation"),\n'
+            b"    ],\n"
+            b")\n"
+            b"@pytest.mark.parametrize(\n"
+            b'    "mutation", ["missing", "duplicate", "unapproved", "frozen", "unrelated", "comment"]\n'
+            b")\n"
+            b"def test_reviewed_action_pin_refresh_accepts_no_other_source_change(\n"
+            b"    name: str, identity: str, mutation: str\n"
+            b") -> None:\n"
+            b"    source = (WORKFLOWS / name).read_bytes()\n"
+            b"    expected = {\n"
+            b'        yaml.safe_load(BASELINE.read_text(encoding="utf-8"))["source_files"][identity]\n'
+            b"    }\n"
+            b'    if identity == "nightly":\n'
+            b"        expected.add(_REVIEWED_NIGHTLY_ENV_REMOVAL_SOURCE)\n"
+            b"    assert (\n"
+            b"        hashlib.sha256(_normalize_reviewed_workflow_pins(name, source)).hexdigest()\n"
+            b"        in expected\n"
+            b"    )\n"
+            b"    current, frozen = _REVIEWED_WORKFLOW_PIN_REPLACEMENTS[0]\n"
+            b'    if mutation == "missing":\n'
+            b'        changed = source.replace(current, b"", 1)\n'
+            b'    elif mutation == "duplicate":\n'
+            b'        changed = source + b"\\n# " + current + b"\\n"\n'
+            b'    elif mutation == "unapproved":\n'
+            b'        changed = source.replace(current, current.replace(b"@6", b"@7", 1), 1)\n'
+            b'    elif mutation == "frozen":\n'
+            b"        changed = source.replace(current, frozen, 1)\n"
+            b'    elif mutation == "comment":\n'
+            b'        changed = source.replace(current, current.replace(b"v7.1.0", b"v7.1.1"), 1)\n'
+            b"    else:\n"
+            b'        changed = source + b"\\npermissions: write-all\\n"\n'
+            b"    with pytest.raises(AssertionError):\n"
+            b"        normalized = _normalize_reviewed_workflow_pins(name, changed)\n"
+            b"        assert hashlib.sha256(normalized).hexdigest() in expected\n"
+            b"\n",
+            b"    assert canary not in str(caught.value)\n"
+            b"\n"
+            b"\n"
+            b'if __name__ == "__main__":\n'
+            b"    import pytest\n"
+            b"\n"
+            b'    raise SystemExit(pytest.main([__file__, "-q"]))\n'
+            b"\n"
+            b"\n"
+            b"@pytest.mark.parametrize(\n"
+            b'    "name, identity",\n'
+            b"    [\n"
+            b'        ("nightly-full-gate.yml", "nightly"),\n'
+            b'        ("manual-mutation-evidence.yml", "manual"),\n'
+            b'        ("reusable-full-backend-mutation.yml", "reusable_full_backend_mutation"),\n'
+            b"    ],\n"
+            b")\n"
+            b"@pytest.mark.parametrize(\n"
+            b'    "mutation", ["missing", "duplicate", "unapproved", "frozen", "unrelated", "comment"]\n'
+            b")\n"
+            b"def test_reviewed_action_pin_refresh_accepts_no_other_source_change(\n"
+            b"    name: str, identity: str, mutation: str\n"
+            b") -> None:\n"
+            b"    source = (WORKFLOWS / name).read_bytes()\n"
+            b'    expected = yaml.safe_load(BASELINE.read_text(encoding="utf-8"))["source_files"][\n'
+            b"        identity\n"
+            b"    ]\n"
+            b"    assert (\n"
+            b"        hashlib.sha256(_normalize_reviewed_workflow_pins(name, source)).hexdigest()\n"
+            b"        == expected\n"
+            b"    )\n"
+            b"    current, frozen = _REVIEWED_WORKFLOW_PIN_REPLACEMENTS[0]\n"
+            b'    if mutation == "missing":\n'
+            b'        changed = source.replace(current, b"", 1)\n'
+            b'    elif mutation == "duplicate":\n'
+            b'        changed = source + b"\\n# " + current + b"\\n"\n'
+            b'    elif mutation == "unapproved":\n'
+            b'        changed = source.replace(current, current.replace(b"@6", b"@7", 1), 1)\n'
+            b'    elif mutation == "frozen":\n'
+            b"        changed = source.replace(current, frozen, 1)\n"
+            b'    elif mutation == "comment":\n'
+            b'        changed = source.replace(current, current.replace(b"v7.1.0", b"v7.1.1"), 1)\n'
+            b"    else:\n"
+            b'        changed = source + b"\\npermissions: write-all\\n"\n'
+            b"    with pytest.raises(AssertionError):\n"
+            b"        normalized = _normalize_reviewed_workflow_pins(name, changed)\n"
+            b"        assert hashlib.sha256(normalized).hexdigest() == expected\n"
+            b"\n",
         ),
     ),
 }

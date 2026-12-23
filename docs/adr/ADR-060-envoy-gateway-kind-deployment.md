@@ -67,7 +67,6 @@ database, an object store, a SpiceDB, a Temporal, a certificate or a route.
 | Object storage | None | SeaweedFS as in ADR-042. |
 | SpiceDB | None | Needs a Deployment, a migration step and `SPICEDB_INSECURE` on its clients. |
 | Temporal | None | See "Temporal" below. |
-| imgproxy | None | No application code reads the imgproxy settings. |
 | ClamAV, Elasticsearch | None | Both are off when unset in development; staging requires them. |
 | flagd | `k8s/flagd/` (outside the chart) | Applied through `deploy/kind/flagd/`, which drops the ServiceMonitor: its CRD (Prometheus Operator) is not installed here. |
 | Observability | `PrometheusRule` only | No collector, Prometheus, Tempo or Loki. |
@@ -110,7 +109,6 @@ connections per client, 50m bodies) and that is an owner decision (question 1).
 | `/storage/*`, GET and HEAD of five public prefixes, else 404 | One rule per prefix with GET and HEAD matches, a prefix rewrite, and a deny rule | Equal to the Caddyfile list; a test compares the two. |
 | `/sw.js` with `Service-Worker-Allowed` and no-store | `Exact /sw.js` with a response-header filter | |
 | default to `frontend:3000` | `PathPrefix /` | |
-| `/imgproxy/*` to imgproxy | none | See "Caddy behaviour without an equivalent". |
 
 The edge-to-pod hop needs NetworkPolicies the chart does not render
 (`deploy/kind/edge/50-network-policies.yaml`): Envoy to gateway, ws-hub, frontend and
@@ -186,7 +184,6 @@ redaction, and it keeps WebSocket tickets and reset tokens out of the log.
 | `/reset-password?token=` and `/reset-password/<token>` redirected to a URL fragment | None. Gateway API redirects cannot build a fragment | The access log drops the query, so Envoy never records the token. The legacy reset link is otherwise served as is; the options are a Lua `EnvoyExtensionPolicy` (needs a runtime proof) or handling it in the SSR server, which is a product change (question 5). |
 | Remove the `Server` header, drop `Via` | `Via` is never added. Envoy always sets `server: envoy`, and a late response header cannot remove it | Accepted fingerprint. Removing it needs `EnvoyPatchPolicy`, which is disabled by default. |
 | HTTP/3 and the `Alt-Svc` header | `ClientTrafficPolicy.http3` exists | Not enabled: it needs a UDP Service and a UDP host mapping. No `Alt-Svc` is sent. |
-| `/imgproxy/*` to imgproxy | None needed | No application code reads the imgproxy settings (`app/core/config/security.py` defines them; nothing signs a URL). imgproxy is not deployed and the prefix falls through to the frontend. Question 6. |
 | Edge log filter that redacts `token`, `ticket`, `code`, `password`, `state` | Replaced, not equal | Whole query dropped (section 7). |
 | Gzip and Zstandard compression | `BackendTrafficPolicy.compression` | Equal. Envoy Gateway v1.10 renames the field `compressor`. |
 | `caddy:8443` internal JWKS listener for Temporal (`tls internal`, public root copied by `temporal-jwks-ca`) | None built in | See "Temporal". |
