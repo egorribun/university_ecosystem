@@ -893,3 +893,242 @@ async def test_existing_attendance_commit_failure_does_not_sync(
         await event_service.register_attendance(data, user_id)
 
     sync.assert_not_awaited()
+
+
+@pytest.fixture
+def side_effects():
+    with (
+        patch("app.services.event_service.sync_event_attendee") as attendee,
+        patch("app.services.event_service.stats_cache") as stats,
+        patch("app.services.event_service.events_cache_version") as version,
+        patch("app.services.event_service.attendance_tokens.issue_token") as token,
+    ):
+        attendee.side_effect = None
+        stats.invalidate_user_stats_cache = AsyncMock()
+        version.increment = AsyncMock()
+        token.return_value = "tok"
+        yield MagicMock(attendee=attendee, stats=stats)
+
+
+def _attendance(event_id, user_id, registered_at=None):
+    return EventAttendanceDTO(
+        id=uuid4(), event_id=event_id, user_id=user_id, registered_at=registered_at
+    )
+
+
+@pytest.mark.asyncio
+async def test_new_registration_is_stored_announced_and_drops_cached_stats(
+    event_service, mock_repo, side_effects
+):
+    data = schemas.EventAttendanceCreate(event_id=uuid4())
+    user_id = uuid4()
+    mock_repo.get_for_registration.return_value = _registration_event()
+    mock_repo.get_attendance.return_value = None
+    mock_repo.create_attendance.return_value = _attendance(data.event_id, user_id)
+
+    result = await event_service.register_attendance(data, user_id)
+
+    assert result.qr_token == "tok"
+    stored = mock_repo.create_attendance.await_args.kwargs
+    assert stored["registered_at"].tzinfo is UTC
+    side_effects.attendee.assert_awaited_once_with(
+        data.event_id, user_id, attending=True
+    )
+    side_effects.stats.invalidate_user_stats_cache.assert_awaited_once_with(
+        user_ids=user_id, kinds=("attendance", "participation")
+    )
+
+
+@pytest.mark.asyncio
+async def test_existing_registration_without_a_time_gets_one(
+    event_service, mock_repo, side_effects
+):
+    data = schemas.EventAttendanceCreate(event_id=uuid4())
+    user_id = uuid4()
+    existing = _attendance(data.event_id, user_id)
+    mock_repo.get_for_registration.return_value = _registration_event()
+    mock_repo.get_attendance.return_value = existing
+    mock_repo.update_attendance.return_value = existing
+
+    await event_service.register_attendance(data, user_id)
+
+    event_id, attendee_id, updates = mock_repo.update_attendance.await_args.args
+    assert (event_id, attendee_id) == (data.event_id, user_id)
+    assert list(updates) == ["registered_at"]
+    assert updates["registered_at"].tzinfo is UTC
+
+
+@pytest.mark.asyncio
+async def test_concurrent_registration_drops_cached_stats(
+    event_service, mock_uow, mock_repo, side_effects
+):
+    data = schemas.EventAttendanceCreate(event_id=uuid4())
+    user_id = uuid4()
+    raced = _attendance(data.event_id, user_id, datetime.now(UTC))
+    mock_repo.get_for_registration.return_value = _registration_event()
+    mock_repo.get_attendance.side_effect = [None, raced]
+    mock_repo.create_attendance.side_effect = IntegrityError("dup", {}, Exception())
+
+    await event_service.register_attendance(data, user_id)
+
+    side_effects.attendee.assert_awaited_once_with(
+        data.event_id, user_id, attending=True
+    )
+    side_effects.stats.invalidate_user_stats_cache.assert_awaited_once_with(
+        user_ids=user_id, kinds=("attendance", "participation")
+    )
+
+
+@pytest.mark.asyncio
+async def test_registration_conflict_for_a_deleted_event_names_that_event(
+    event_service, mock_repo, side_effects
+):
+    from app.core.exceptions.domain import EntityNotFound
+
+    data = schemas.EventAttendanceCreate(event_id=uuid4())
+    mock_repo.get_for_registration.return_value = _registration_event()
+    mock_repo.get_attendance.return_value = None
+    mock_repo.create_attendance.side_effect = IntegrityError("fk", {}, Exception())
+    mock_repo.get.return_value = None
+
+    with pytest.raises(EntityNotFound) as exc_info:
+        await event_service.register_attendance(data, uuid4())
+
+    assert exc_info.value.details == {"entity": "Event", "identifier": data.event_id}
+    mock_repo.get.assert_awaited_once_with(data.event_id)
+
+
+@pytest.mark.asyncio
+async def test_registration_for_a_missing_event_names_that_event(
+    event_service, mock_repo
+):
+    from app.core.exceptions.domain import EntityNotFound
+
+    data = schemas.EventAttendanceCreate(event_id=uuid4())
+    mock_repo.get_for_registration.return_value = None
+
+    with pytest.raises(EntityNotFound) as exc_info:
+        await event_service.register_attendance(data, uuid4())
+
+    assert exc_info.value.details == {"entity": "Event", "identifier": data.event_id}
+
+
+@pytest.mark.asyncio
+async def test_registration_closes_exactly_when_the_event_ends(
+    event_service, mock_repo
+):
+    ends_at = datetime(2027, 3, 1, 12, 0, tzinfo=UTC)
+
+    class FrozenDateTime(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return ends_at
+
+    ending = MagicMock(is_active=True, ends_at=ends_at)
+    mock_repo.get_for_registration.return_value = ending
+
+    with (
+        patch("app.services.event_service.datetime", FrozenDateTime),
+        pytest.raises(ValueError, match=r"^registration_closed$"),
+    ):
+        await event_service.register_attendance(
+            schemas.EventAttendanceCreate(event_id=uuid4()), uuid4()
+        )
+
+    mock_repo.get_attendance.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_unrepairable_attendance_secret_names_the_registration(
+    event_service, mock_uow, mock_repo
+):
+    from app.core.exceptions.domain import EntityNotFound
+
+    attendance = _attendance(uuid4(), uuid4())
+    mock_repo.update_attendance.return_value = None
+
+    with pytest.raises(EntityNotFound) as exc_info:
+        await event_service._with_secret_material(attendance.event_id, attendance)
+
+    assert exc_info.value.details == {
+        "entity": "EventAttendance",
+        "identifier": attendance.id,
+    }
+    mock_uow.commit.assert_not_awaited()
+
+
+def test_serialize_event_keeps_the_english_type_beside_the_localized_one(
+    event_service,
+):
+    result = event_service.serialize_event(create_mock_event(), "ru")
+
+    assert result.event_type == "Type RU"
+    assert result.event_type_en == "Type EN"
+
+
+def _scheduled(mock_repo, starts_at, ends_at):
+    event = create_mock_event()
+    event.starts_at = starts_at
+    event.ends_at = ends_at
+    mock_repo.get.return_value = event
+    mock_repo.update.return_value = event
+    return event
+
+
+@pytest.mark.asyncio
+async def test_update_of_other_fields_does_not_revalidate_stored_dates(
+    event_service, mock_repo
+):
+    start = datetime(2027, 3, 1, 12, 0, tzinfo=UTC)
+    event = _scheduled(mock_repo, start, start - timedelta(hours=1))
+
+    await event_service.update_event(event.id, schemas.EventUpdate(title="New"))
+
+    mock_repo.update.assert_awaited_once_with(event.id, {"title": "New"})
+
+
+@pytest.mark.asyncio
+async def test_update_refuses_an_event_that_would_end_as_it_starts(
+    event_service, mock_repo
+):
+    start = datetime(2027, 3, 1, 12, 0, tzinfo=UTC)
+    event = _scheduled(mock_repo, start, start + timedelta(hours=2))
+    update = schemas.EventUpdate.model_construct(starts_at=start, ends_at=start)
+
+    with pytest.raises(ValueError):
+        await event_service.update_event(event.id, update)
+
+    mock_repo.update.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("offset", "accepted"), [(1, True), (-1, False)])
+async def test_internal_update_of_the_end_is_checked_against_the_stored_start(
+    event_service, mock_repo, offset, accepted
+):
+    start = datetime(2027, 3, 1, 12, 0, tzinfo=UTC)
+    event = _scheduled(mock_repo, start, start + timedelta(hours=2))
+    update = schemas.EventUpdate.model_construct(
+        _fields_set={"ends_at"}, ends_at=start + timedelta(hours=offset)
+    )
+
+    if accepted:
+        await event_service.update_event(event.id, update)
+        mock_repo.update.assert_awaited_once()
+    else:
+        with pytest.raises(ValueError):
+            await event_service.update_event(event.id, update)
+        mock_repo.update.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_update_of_a_missing_event_names_it(event_service, mock_repo):
+    from app.core.exceptions.domain import EntityNotFound
+
+    event_id = uuid4()
+    mock_repo.get.return_value = None
+
+    with pytest.raises(EntityNotFound) as exc_info:
+        await event_service.update_event(event_id, schemas.EventUpdate(title="New"))
+
+    assert exc_info.value.details == {"entity": "Event", "identifier": event_id}

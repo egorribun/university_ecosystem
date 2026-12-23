@@ -121,3 +121,48 @@ async def test_profile_cache_invalid_signature_localized(
     assert response.json()["detail"] == translate(
         "errors.profile_cache.invalid_signature", locale=locale
     )
+
+
+@pytest.mark.parametrize(
+    ("envelope", "detail"),
+    [
+        pytest.param("[1]", "Некорректный конверт кэша профиля", id="not-an-object"),
+        pytest.param(
+            '{"version":1,"expiresAt":0,"data":{},"signature":5}',
+            "Некорректная подпись конверта профиля",
+            id="signature-not-text",
+        ),
+        pytest.param(
+            '{"version":1,"expiresAt":0,"data":{},"signature":""}',
+            "Некорректная подпись конверта профиля",
+            id="empty-signature",
+        ),
+        pytest.param(
+            '{"version":1,"expiresAt":0,"signature":"stub"}',
+            "Некорректный конверт кэша профиля",
+            id="missing-data",
+        ),
+    ],
+)
+def test_profile_cache_rejections_follow_the_request_locale(
+    envelope: str, detail: str
+) -> None:
+    from types import SimpleNamespace
+
+    from fastapi import HTTPException
+
+    from app.api.users import _enforce_profile_cache_integrity
+
+    request = SimpleNamespace(
+        headers={"x-profile-cache-envelope": envelope, "Accept-Language": "ru"},
+        query_params={},
+        state=SimpleNamespace(
+            active_session=SimpleNamespace(signing_key="envelope-test-key")
+        ),
+    )
+
+    with pytest.raises(HTTPException) as exc_info:
+        _enforce_profile_cache_integrity(request)
+
+    assert exc_info.value.status_code == 400
+    assert exc_info.value.detail == detail

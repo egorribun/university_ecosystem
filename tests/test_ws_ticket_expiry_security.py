@@ -165,3 +165,34 @@ async def test_issuer_rejects_session_whose_floored_cutoff_has_elapsed():
         await ticket.issue_ws_upgrade_ticket(request, user)
     assert error.value.status_code == 401
     cache.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("ticket_value", ["X" * 64, "A" * 64, "a" * 63 + "g"])
+async def test_ticket_outside_the_hex_alphabet_is_not_consumed(ticket_value):
+    cache = SimpleNamespace(getdel=AsyncMock(return_value=None))
+
+    with patch(
+        "app.api.ws.auth.get_revocation_redis_client", AsyncMock(return_value=cache)
+    ):
+        assert await auth.get_user_from_ticket(ticket_value) == (None, None)
+
+    cache.getdel.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_ticket_consumer_accepts_the_largest_signed_expiry():
+    user_id = str(uuid4())
+    user = object()
+    cache = SimpleNamespace(
+        getdel=AsyncMock(return_value=f"{user_id}:session-jti:9223372036854775807")
+    )
+    resolve = AsyncMock(return_value=(user, "session-jti"))
+
+    with (
+        patch(
+            "app.api.ws.auth.get_revocation_redis_client", AsyncMock(return_value=cache)
+        ),
+        patch.object(auth, "_resolve_user_from_ids", resolve),
+    ):
+        assert await auth.get_user_from_ticket("a" * 64) == (user, "session-jti")
