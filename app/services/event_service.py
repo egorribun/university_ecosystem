@@ -778,8 +778,6 @@ class EventService:
             self.serialize_event(
                 event,
                 normalized_locale,
-                participant_count=0,
-                files=[],
                 is_registered=True,
                 my_qr_token=attendance_tokens.issue_token(user_attendance),
             )

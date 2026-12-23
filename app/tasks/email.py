@@ -57,12 +57,12 @@ def _read_auth_email_link(
     envelope: str, secret: str
 ) -> tuple[str, datetime | None, bool | None]:
     """Authenticate the format without imposing delivery-time expiry at storage."""
-    data = json.loads(_auth_email_cipher(secret).decrypt(envelope.encode("ascii")))
+    data = json.loads(_auth_email_cipher(secret).decrypt(envelope.encode()))
     if not isinstance(data, dict):
         raise ValueError("Invalid auth email envelope")
     link = data.get("link")
     if not isinstance(link, str):
-        raise ValueError("Invalid auth email link")
+        raise ValueError
     if data.get("kind") == _AUTH_EMAIL_LEGACY_KIND:
         if set(data) != {"kind", "link", "encrypted_link_present"}:
             raise ValueError("Invalid legacy auth email envelope")
@@ -72,10 +72,10 @@ def _read_auth_email_link(
         return link, None, flag_present
     raw_expiry = data.get("expires_at")
     if not isinstance(raw_expiry, str):
-        raise ValueError("Invalid auth email expiry")
+        raise ValueError
     expires_at = datetime.fromisoformat(raw_expiry)
     if expires_at.tzinfo is None:
-        raise ValueError("Invalid auth email expiry")
+        raise ValueError
     return link, expires_at, None
 
 
@@ -95,7 +95,7 @@ def prepare_auth_email_payload(
         from app.services.auth_service import _token_hmac_secret
 
         if set(payload) != {"args", "kwargs"}:
-            raise ValueError("Invalid auth email task payload")
+            raise ValueError
         args = payload["args"]
         kwargs = payload["kwargs"]
         if not isinstance(args, list) or not isinstance(kwargs, dict):
@@ -272,7 +272,7 @@ async def _deliver_auth_email(
             build_content = email_utils.build_email_change_email_content
             events = "auth.email_change_email"
         else:
-            raise ValueError("Unknown auth email template")
+            raise ValueError
         if encrypted_link:
             # Import lazily: AuthService itself imports this task.
             from app.services.auth_service import _token_hmac_secret
