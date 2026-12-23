@@ -2447,6 +2447,147 @@
         "title": "MfaVerifyIn",
         "type": "object"
       },
+      "MyScheduleOut": {
+        "additionalProperties": false,
+        "description": "A lesson of the signed-in teacher, named by its group.",
+        "properties": {
+          "created_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created At"
+          },
+          "creator_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Creator Id"
+          },
+          "end_time": {
+            "format": "date-time",
+            "title": "End Time",
+            "type": "string"
+          },
+          "group_id": {
+            "format": "uuid",
+            "title": "Group Id",
+            "type": "string"
+          },
+          "group_name": {
+            "title": "Group Name",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "lesson_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lesson Type"
+          },
+          "lesson_type_display": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lesson Type Display"
+          },
+          "parity": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": "both",
+            "title": "Parity"
+          },
+          "room": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Room"
+          },
+          "start_time": {
+            "format": "date-time",
+            "title": "Start Time",
+            "type": "string"
+          },
+          "subject": {
+            "title": "Subject",
+            "type": "string"
+          },
+          "teacher": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Teacher"
+          },
+          "teacher_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Teacher Id"
+          },
+          "weekday": {
+            "title": "Weekday",
+            "type": "string"
+          }
+        },
+        "required": [
+          "group_id",
+          "subject",
+          "weekday",
+          "start_time",
+          "end_time",
+          "id",
+          "group_name"
+        ],
+        "title": "MyScheduleOut",
+        "type": "object"
+      },
       "NewsCommentOut": {
         "additionalProperties": false,
         "properties": {
@@ -4043,6 +4184,18 @@
             ],
             "title": "Teacher"
           },
+          "teacher_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Teacher Id"
+          },
           "weekday": {
             "title": "Weekday",
             "type": "string"
@@ -4159,6 +4312,18 @@
             ],
             "title": "Teacher"
           },
+          "teacher_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Teacher Id"
+          },
           "weekday": {
             "title": "Weekday",
             "type": "string"
@@ -4261,6 +4426,18 @@
               }
             ],
             "title": "Teacher"
+          },
+          "teacher_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Teacher Id"
           },
           "weekday": {
             "anyOf": [
@@ -4648,6 +4825,57 @@
         "title": "StoryUpdate",
         "type": "object"
       },
+      "TeacherAccountOut": {
+        "additionalProperties": false,
+        "properties": {
+          "email": {
+            "title": "Email",
+            "type": "string",
+            "x-pii": true
+          },
+          "full_name": {
+            "title": "Full Name",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          }
+        },
+        "required": ["id", "full_name", "email"],
+        "title": "TeacherAccountOut",
+        "type": "object"
+      },
+      "TeacherLinkCreate": {
+        "additionalProperties": false,
+        "properties": {
+          "teacher": {
+            "title": "Teacher",
+            "type": "string"
+          },
+          "teacher_id": {
+            "format": "uuid",
+            "title": "Teacher Id",
+            "type": "string"
+          }
+        },
+        "required": ["teacher", "teacher_id"],
+        "title": "TeacherLinkCreate",
+        "type": "object"
+      },
+      "TeacherLinkOut": {
+        "additionalProperties": false,
+        "properties": {
+          "linked": {
+            "title": "Linked",
+            "type": "integer"
+          }
+        },
+        "required": ["linked"],
+        "title": "TeacherLinkOut",
+        "type": "object"
+      },
       "TimeTravelResponse": {
         "additionalProperties": false,
         "properties": {
@@ -4817,6 +5045,30 @@
         },
         "required": ["enrollment", "secret", "otpauth_url"],
         "title": "TotpEnrollmentStartOut",
+        "type": "object"
+      },
+      "UnlinkedTeacherOut": {
+        "additionalProperties": false,
+        "description": "A teacher name that lessons without an account carry.",
+        "properties": {
+          "groups": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Groups",
+            "type": "array"
+          },
+          "lessons": {
+            "title": "Lessons",
+            "type": "integer"
+          },
+          "teacher": {
+            "title": "Teacher",
+            "type": "string"
+          }
+        },
+        "required": ["teacher", "lessons", "groups"],
+        "title": "UnlinkedTeacherOut",
         "type": "object"
       },
       "UserAdminUpdate": {
@@ -12374,6 +12626,162 @@
           }
         },
         "summary": "Download Schedule Ics",
+        "tags": ["schedule"]
+      }
+    },
+    "/api/v1/schedule/mine": {
+      "get": {
+        "description": "The lessons linked to the signed-in teacher; empty for anyone else.",
+        "operationId": "get_my_lessons_api_v1_schedule_mine_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/MyScheduleOut"
+                  },
+                  "title": "Response Get My Lessons Api V1 Schedule Mine Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Not authenticated, or the session is invalid or expired"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Get My Lessons",
+        "tags": ["schedule"]
+      }
+    },
+    "/api/v1/schedule/teacher-accounts": {
+      "get": {
+        "description": "The accounts the caller may set on a lesson.\n\nAn administrator gets every active teacher, a teacher only themselves.",
+        "operationId": "get_teacher_accounts_api_v1_schedule_teacher_accounts_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/TeacherAccountOut"
+                  },
+                  "title": "Response Get Teacher Accounts Api V1 Schedule Teacher Accounts Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Not authenticated, or the session is invalid or expired"
+          },
+          "403": {
+            "description": "The authenticated user lacks the global admin permission"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Get Teacher Accounts",
+        "tags": ["schedule"]
+      }
+    },
+    "/api/v1/schedule/teacher-links": {
+      "post": {
+        "description": "Link every unlinked lesson that carries a teacher name to one account.",
+        "operationId": "add_teacher_link_api_v1_schedule_teacher_links_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TeacherLinkCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TeacherLinkOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Not authenticated, or the session is invalid or expired"
+          },
+          "403": {
+            "description": "The authenticated user lacks the global admin permission; or The CSRF token is missing or does not match the cookie"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "description": "Rate limit exceeded; retry after the Retry-After interval"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Add Teacher Link",
+        "tags": ["schedule"]
+      }
+    },
+    "/api/v1/schedule/unlinked-teachers": {
+      "get": {
+        "description": "Teacher names of lessons that no account is linked to.",
+        "operationId": "get_unlinked_teachers_api_v1_schedule_unlinked_teachers_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/UnlinkedTeacherOut"
+                  },
+                  "title": "Response Get Unlinked Teachers Api V1 Schedule Unlinked Teachers Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Not authenticated, or the session is invalid or expired"
+          },
+          "403": {
+            "description": "The authenticated user lacks the global admin permission"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Get Unlinked Teachers",
         "tags": ["schedule"]
       }
     },

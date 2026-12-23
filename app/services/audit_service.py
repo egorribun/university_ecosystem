@@ -20,7 +20,7 @@ from enum import StrEnum
 from hashlib import sha256
 from typing import TYPE_CHECKING, Any, TypeVar, cast
 
-from sqlalchemy import and_, func, or_, select
+from sqlalchemy import and_, func, or_, select, text
 
 from app.core.config import settings
 from app.core.exceptions.domain import PermissionDenied
@@ -862,70 +862,33 @@ class SecureAuditService:
         signing_key = key or self._primary_key
         return hmac.new(signing_key, data.encode("utf-8"), sha256).hexdigest()
 
-    async def record_domain_event(
+    @staticmethod
+    def _chain_lock_id(aggregate_type: str, aggregate_id: str) -> int:
+        """The advisory lock that serialises appends to one aggregate's chain."""
+        lock_identity = json.dumps(
+            ["audit-domain-event-chain", aggregate_type, aggregate_id],
+            separators=(",", ":"),
+        ).encode("utf-8")
+        return int.from_bytes(
+            sha256(lock_identity).digest()[:8], byteorder="big", signed=True
+        )
+
+    def _chained_event(
         self,
-        db: AsyncDatabaseSession,
+        prev_hash: str,
+        next_seq: int,
         *,
         event_type: str,
         aggregate_type: str,
         aggregate_id: str | uuid.UUID,
         payload: dict[str, Any],
-        actor_id: uuid.UUID | str | None = None,
+        actor_id: uuid.UUID | str | None,
         subject: str | None = None,
         version: int = 1,
         created_at: datetime | None = None,
-    ) -> Any:
-        """Record a domain event with cryptographic HMAC hash chaining.
-
-        PostgreSQL requires a caller-owned transaction with READ COMMITTED
-        semantics (including READ UNCOMMITTED). Snapshot isolation is rejected
-        without committing, rolling back or changing the isolation level.
-        """
+    ) -> StoredEvent:
+        """Build the signed event that follows ``prev_hash`` in its aggregate."""
         agg_id_str = str(aggregate_id)
-
-        if db.get_bind().dialect.name == "postgresql":
-            isolation = await db.scalar(
-                select(func.pg_catalog.current_setting("transaction_isolation"))
-            )
-            if isolation not in ("read committed", "read uncommitted"):
-                raise ValueError("Domain event writes require READ COMMITTED semantics")
-            # PostgreSQL READ UNCOMMITTED has READ COMMITTED semantics.
-            # Reject snapshot isolation rather than changing caller-owned state.
-            # A fresh head snapshot must follow the aggregate lock acquisition.
-            # The caller owns commit/rollback and therefore the lock lifetime.
-            lock_identity = json.dumps(
-                ["audit-domain-event-chain", aggregate_type, agg_id_str],
-                separators=(",", ":"),
-            ).encode("utf-8")
-            lock_id = int.from_bytes(
-                sha256(lock_identity).digest()[:8], byteorder="big", signed=True
-            )
-            await db.execute(select(func.pg_catalog.pg_advisory_xact_lock(lock_id)))
-
-        # 1. Fetch latest event hash for sequence continuity and per-aggregate hash chaining with row lock
-        stmt = (
-            select(StoredEvent)
-            .where(
-                StoredEvent.aggregate_type == aggregate_type,
-                StoredEvent.aggregate_id == agg_id_str,
-            )
-            .order_by(
-                StoredEvent.sequence_number.desc(),
-                StoredEvent.created_at.desc(),
-                StoredEvent.id.desc(),
-            )
-            .with_for_update()
-            .limit(1)
-        )
-        result = await db.execute(stmt)
-        last_event = result.scalars().first()
-
-        prev_hash = last_event.hash if (last_event and last_event.hash) else "0" * 64
-        next_seq = (
-            (last_event.sequence_number + 1)
-            if (last_event and last_event.sequence_number)
-            else 1
-        )
 
         now = created_at or datetime.now(UTC)
         if now.tzinfo is None:
@@ -979,9 +942,161 @@ class SecureAuditService:
             status="pending",
             subject=subject,
         )
+        return event
+
+    async def record_domain_event(
+        self,
+        db: AsyncDatabaseSession,
+        *,
+        event_type: str,
+        aggregate_type: str,
+        aggregate_id: str | uuid.UUID,
+        payload: dict[str, Any],
+        actor_id: uuid.UUID | str | None = None,
+        subject: str | None = None,
+        version: int = 1,
+        created_at: datetime | None = None,
+    ) -> Any:
+        """Record a domain event with cryptographic HMAC hash chaining.
+
+        PostgreSQL requires a caller-owned transaction with READ COMMITTED
+        semantics (including READ UNCOMMITTED). Snapshot isolation is rejected
+        without committing, rolling back or changing the isolation level.
+        """
+        agg_id_str = str(aggregate_id)
+
+        if db.get_bind().dialect.name == "postgresql":
+            isolation = await db.scalar(
+                select(func.pg_catalog.current_setting("transaction_isolation"))
+            )
+            if isolation not in ("read committed", "read uncommitted"):
+                raise ValueError("Domain event writes require READ COMMITTED semantics")
+            # PostgreSQL READ UNCOMMITTED has READ COMMITTED semantics.
+            # Reject snapshot isolation rather than changing caller-owned state.
+            # A fresh head snapshot must follow the aggregate lock acquisition.
+            # The caller owns commit/rollback and therefore the lock lifetime.
+            lock_id = self._chain_lock_id(aggregate_type, agg_id_str)
+            await db.execute(select(func.pg_catalog.pg_advisory_xact_lock(lock_id)))
+
+        # 1. Fetch latest event hash for sequence continuity and per-aggregate hash chaining with row lock
+        stmt = (
+            select(StoredEvent)
+            .where(
+                StoredEvent.aggregate_type == aggregate_type,
+                StoredEvent.aggregate_id == agg_id_str,
+            )
+            .order_by(
+                StoredEvent.sequence_number.desc(),
+                StoredEvent.created_at.desc(),
+                StoredEvent.id.desc(),
+            )
+            .with_for_update()
+            .limit(1)
+        )
+        result = await db.execute(stmt)
+        last_event = result.scalars().first()
+
+        prev_hash = last_event.hash if (last_event and last_event.hash) else "0" * 64
+        next_seq = (
+            (last_event.sequence_number + 1)
+            if (last_event and last_event.sequence_number)
+            else 1
+        )
+
+        event = self._chained_event(
+            prev_hash,
+            next_seq,
+            event_type=event_type,
+            aggregate_type=aggregate_type,
+            aggregate_id=aggregate_id,
+            payload=payload,
+            actor_id=actor_id,
+            subject=subject,
+            version=version,
+            created_at=created_at,
+        )
         db.add(event)
         await db.flush()
         return event
+
+    async def record_domain_events(
+        self,
+        db: AsyncDatabaseSession,
+        *,
+        event_type: str,
+        aggregate_type: str,
+        events: Sequence[tuple[uuid.UUID, dict[str, Any]]],
+        actor_id: uuid.UUID | str | None = None,
+    ) -> None:
+        """Record one event per aggregate as ``record_domain_event`` does, in a set.
+
+        ``events`` holds ``(aggregate id, payload)`` with distinct ids. The
+        locks, the chain heads and the insert take one statement each, however
+        many aggregates there are.
+        """
+        if not events:
+            return
+        ids = [str(aggregate_id) for aggregate_id, _ in events]
+
+        if db.get_bind().dialect.name == "postgresql":
+            isolation = await db.scalar(
+                select(func.pg_catalog.current_setting("transaction_isolation"))
+            )
+            if isolation not in ("read committed", "read uncommitted"):
+                raise ValueError("Domain event writes require READ COMMITTED semantics")
+            # One order for every writer, so two sets cannot deadlock.
+            lock_ids = sorted(self._chain_lock_id(aggregate_type, i) for i in ids)
+            await db.execute(
+                text(
+                    "SELECT pg_advisory_xact_lock(k) "
+                    "FROM unnest(CAST(:keys AS bigint[])) AS k"
+                ),
+                {"keys": lock_ids},
+            )
+
+        newest_first = (
+            select(
+                StoredEvent.aggregate_id,
+                StoredEvent.hash,
+                StoredEvent.sequence_number,
+                func.row_number()
+                .over(
+                    partition_by=StoredEvent.aggregate_id,
+                    order_by=(
+                        StoredEvent.sequence_number.desc(),
+                        StoredEvent.created_at.desc(),
+                        StoredEvent.id.desc(),
+                    ),
+                )
+                .label("position"),
+            )
+            .where(
+                StoredEvent.aggregate_type == aggregate_type,
+                StoredEvent.aggregate_id.in_(ids),
+            )
+            .subquery()
+        )
+        rows = await db.execute(
+            select(newest_first).where(newest_first.c.position == 1)
+        )
+        heads = {row.aggregate_id: row for row in rows.all()}
+
+        chained = []
+        for aggregate_id, payload in events:
+            head = heads.get(str(aggregate_id))
+            chained.append(
+                self._chained_event(
+                    head.hash if head and head.hash else "0" * 64,
+                    head.sequence_number + 1 if head and head.sequence_number else 1,
+                    event_type=event_type,
+                    aggregate_type=aggregate_type,
+                    aggregate_id=aggregate_id,
+                    payload=payload,
+                    actor_id=actor_id,
+                )
+            )
+        db.add_all(chained)
+        await db.flush()
 
     def _verify_events_batch(
         self,

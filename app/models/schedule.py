@@ -64,6 +64,14 @@ class Schedule(Base, UUID7PrimaryKeyMixin):
         nullable=True,
         index=True,
     )
+    # The account of the person who teaches the lesson, for finding one's own
+    # lessons. It grants no right: ownership stays with creator_id.
+    teacher_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id", name="fk_schedule_teacher_id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
     subject: Mapped[str] = mapped_column(String(), nullable=False)
     teacher: Mapped[str | None] = mapped_column(String())
     room: Mapped[str | None] = mapped_column(String())

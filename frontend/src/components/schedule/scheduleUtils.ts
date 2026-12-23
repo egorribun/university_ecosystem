@@ -23,6 +23,8 @@ export type Lesson = {
   end_time: string | null
   subject?: string | null
   teacher?: string | null
+  /** The teacher's account; the API sends it only to staff. */
+  teacher_id?: string | null
   room?: string | null
   lesson_type?: string | null
   /** The server's localized name for lesson_type (GET /schedule). */
@@ -30,11 +32,14 @@ export type Lesson = {
   group_id?: string | null
   /** Who created the lesson; the API sends it only to staff and may send null. */
   creator_id?: string | null
+  /** Sent with the signed-in teacher's own lessons, which span groups. */
+  group_name?: string
 }
 
 export type AddLessonFields = {
   subject: string
   teacher: string
+  teacherId?: string | null
   room: string
   lessonType: string
   startTime: string

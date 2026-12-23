@@ -7,6 +7,7 @@ import { useEffect, useMemo, useState } from "react"
 import { useQuery } from "@tanstack/react-query"
 import { useTranslation } from "react-i18next"
 import { pageScheduleQueryOptions } from "@/api/hooks/schedule"
+import { ownLessonsQueryOptions } from "@/api/hooks/teacherSchedule"
 import { logError } from "@/app/logger"
 import { resolveLessonTypeLabel } from "@/components/schedule/scheduleUtils"
 import { useScheduleConfig } from "@/hooks/useScheduleConfig"
@@ -35,6 +36,10 @@ export function useLocalSearch(open: boolean, query: string): LocalSearch {
 
   // Only a confirmed account has a role and an own schedule.
   const role = useAuthStore((state) => (getConfirmedUserId(state) ? state.user?.role : undefined))
+  // A teacher's own lessons are the ones linked to their account.
+  const teacherId = useAuthStore((state) =>
+    state.user?.role === "teacher" ? getConfirmedUserId(state) : null
+  )
   // As on the schedule page, only a student has a group of their own.
   const groupId = useAuthStore((state) =>
     getConfirmedUserId(state) && state.user?.role === "student"
@@ -47,7 +52,13 @@ export function useLocalSearch(open: boolean, query: string): LocalSearch {
     // Without a group the answer is an empty list and no request is made.
     enabled: active,
   })
-  const lessons = schedule.data
+  const taught = useQuery({
+    ...ownLessonsQueryOptions(teacherId, language),
+    enabled: active && teacherId !== null,
+  })
+  // A teacher has no group and a student no linked lessons.
+  const own = teacherId !== null ? taught : schedule
+  const lessons = own.data
   const { normalizeLessons, getDayLabel, weekdayBackend, lessonTypeLabels } = useScheduleConfig()
 
   const [campus, setCampus] = useState<typeof import("./campusEntries") | null>(null)
@@ -95,16 +106,16 @@ export function useLocalSearch(open: boolean, query: string): LocalSearch {
     { id: "schedule", items: rankEntries(scheduleEntries, query) },
     { id: "campus", items: rankEntries(campusEntries, query) },
   ]
-  // Without a group there is no schedule to wait for.
-  const ownSchedule = active && groupId !== null
+  // Without a group or an account to teach with there is no schedule to wait for.
+  const ownSchedule = active && (groupId !== null || teacherId !== null)
   return {
     groups: groups.filter((group) => group.items.length > 0),
-    isPending: (ownSchedule && schedule.isLoading) || (active && !campus && !campusFailed),
-    isPaused: ownSchedule && schedule.isPaused && !lessons,
-    isError: (ownSchedule && schedule.isLoadingError) || (active && campusFailed),
+    isPending: (ownSchedule && own.isLoading) || (active && !campus && !campusFailed),
+    isPaused: ownSchedule && own.isPaused && !lessons,
+    isError: (ownSchedule && own.isLoadingError) || (active && campusFailed),
     retry: () => {
       setFailedQuery(null)
-      if (schedule.isLoadingError) void schedule.refetch()
+      if (own.isLoadingError) void own.refetch()
     },
   }
 }

@@ -290,8 +290,21 @@ describe("search dialog: own schedule", () => {
     expect(rows(await group("My schedule"))).toEqual([subject])
   })
 
+  it("asks a teacher's linked lessons instead of a group's", async () => {
+    signIn({ role: "teacher" })
+    apiGet.mockImplementation((url: string) => {
+      if (url === "/search") return answerSearch()
+      if (url === "/schedule/mine") return Promise.resolve({ data: LESSONS })
+      return Promise.reject(new Error(`unexpected request ${url}`))
+    })
+    const { input } = renderDialog()
+    type(input, "linear")
+
+    expect(rows(await group("My schedule"))).toEqual(["Linear algebra"])
+    expect(requestedUrls()).not.toContain("/schedule/group-1")
+  })
+
   it.each<[string, Partial<UserState>]>([
-    ["teacher", { role: "teacher" }],
     ["admin", { role: "admin" }],
     ["student without a group", { group_id: undefined }],
   ])("asks for no schedule for a %s", async (_who, user) => {
