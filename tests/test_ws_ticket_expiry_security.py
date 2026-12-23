@@ -3,7 +3,7 @@
 from datetime import UTC, datetime, timedelta, tzinfo
 from types import SimpleNamespace
 from typing import Self
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, call, patch
 from uuid import uuid4
 
 import pytest
@@ -196,3 +196,30 @@ async def test_ticket_consumer_accepts_the_largest_signed_expiry():
         patch.object(auth, "_resolve_user_from_ids", resolve),
     ):
         assert await auth.get_user_from_ticket("a" * 64) == (user, "session-jti")
+
+
+@pytest.mark.parametrize(
+    "expiry",
+    ["", "0", "01", "-1", "1.5", " 1", "9223372036854775808", "1" * 20, "1" * 5000],
+)
+async def test_every_malformed_expiry_is_refused_with_the_same_warning(expiry):
+    payload = f"{uuid4()}:session-jti:{expiry}"
+    revocation_cache = AsyncMock()
+    revocation_cache.getdel.return_value = payload
+
+    with (
+        patch(
+            "app.api.ws.auth.get_revocation_redis_client",
+            return_value=revocation_cache,
+        ),
+        patch("app.api.ws.auth.logger") as log,
+    ):
+        assert await auth.get_user_from_ticket("a" * 64) == (None, None)
+
+    assert log.method_calls == [
+        call.warning(
+            "WS ticket has malformed payload",
+            field_count=3,
+            payload_length=len(payload),
+        )
+    ]

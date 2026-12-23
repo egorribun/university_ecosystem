@@ -521,7 +521,10 @@ async def test_get_challenge_unreachable_value_error(db_session: AsyncSession):
     with patch("app.auth.mfa.challenge.raise_http_error"):
         with pytest.raises(ValueError) as exc:
             await get_challenge(
-                db_session, token="nonexistent-token", challenge_type="totp"
+                db_session,
+                token="nonexistent-token",
+                challenge_type="totp",
+                locale="en",
             )
         assert "Invalid challenge" in str(exc.value)
 
@@ -607,7 +610,7 @@ def test_describe_challenge_attempts_no_limit():
     c.attempt_count = 3
     c.payload = None
     # No limit configured -> returns (attempts, None, None) (line 105->107 false branch covered)
-    attempts, limit, remaining = describe_challenge_attempts(c, default_limit=None)
+    attempts, limit, remaining = describe_challenge_attempts(c)
     assert attempts == 3
     assert limit is None
     assert remaining is None

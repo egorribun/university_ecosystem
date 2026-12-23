@@ -246,6 +246,7 @@ async def test_get_challenge_accepts_list_of_challenge_types(
         token=issued.challenge_token,
         challenge_type=[CHALLENGE_TYPE_TOTP_AUTH, CHALLENGE_TYPE_RECOVERY_CODE],
         user_id=user.id,
+        locale="en",
     )
 
     assert found.id == issued.challenge.id
@@ -263,7 +264,10 @@ async def test_get_challenge_normalizes_naive_expires_at(
     monkeypatch.setattr(challenge_module.hmac, "compare_digest", lambda *_: True)
 
     found = await get_challenge(
-        db, token=challenge.token, challenge_type=CHALLENGE_TYPE_TOTP_AUTH
+        db,
+        token=challenge.token,
+        challenge_type=CHALLENGE_TYPE_TOTP_AUTH,
+        locale="en",
     )
 
     assert found is challenge
@@ -282,7 +286,10 @@ async def test_get_challenge_rejects_naive_consumed_at(
 
     with pytest.raises(HTTPException) as exc_info:
         await get_challenge(
-            db, token=challenge.token, challenge_type=CHALLENGE_TYPE_TOTP_AUTH
+            db,
+            token=challenge.token,
+            challenge_type=CHALLENGE_TYPE_TOTP_AUTH,
+            locale="en",
         )
 
     assert exc_info.value.status_code == 400
@@ -558,6 +565,7 @@ async def test_get_challenge_rejects_locked_and_non_pending_without_consuming(
             challenge_type=CHALLENGE_TYPE_TOTP_AUTH,
             user_id=user.id,
             consume=True,
+            locale="en",
         )
 
     assert exc_info.value.status_code == 429
@@ -574,6 +582,7 @@ async def test_get_challenge_rejects_locked_and_non_pending_without_consuming(
             token=issued.challenge_token,
             challenge_type=CHALLENGE_TYPE_TOTP_AUTH,
             user_id=user.id,
+            locale="en",
         )
     assert state_locked_exc.value.status_code == 429
 
@@ -586,6 +595,7 @@ async def test_get_challenge_rejects_locked_and_non_pending_without_consuming(
             token=issued.challenge_token,
             challenge_type=CHALLENGE_TYPE_TOTP_AUTH,
             user_id=user.id,
+            locale="en",
         )
     assert expired_state_exc.value.status_code == 400
 
@@ -832,6 +842,7 @@ def test_binding_compares_the_session_that_belongs_to_the_flow(
         challenge,
         client_fingerprint=challenge.client_fingerprint,
         **identifiers,
+        locale="en",
     )
 
 
@@ -840,17 +851,17 @@ def test_binding_compares_the_session_that_belongs_to_the_flow(
     [
         pytest.param("b" * 64, "bound-login-session", id="other-fingerprint"),
         pytest.param("f" * 64, "other-session", id="other-session"),
-        pytest.param(None, "bound-login-session", id="no-fingerprint"),
+        pytest.param("en", "bound-login-session", id="no-fingerprint"),
         pytest.param("f" * 64, None, id="no-session"),
     ],
 )
 @pytest.mark.parametrize(
-    ("locale", "detail"), [(None, _INVALID_EN), ("ru", _INVALID_RU)]
+    ("locale", "detail"), [("en", _INVALID_EN), ("ru", _INVALID_RU)]
 )
 def test_binding_rejects_any_single_mismatch(
     fingerprint: str | None,
     identifier: str | None,
-    locale: str | None,
+    locale: str,
     detail: str,
 ) -> None:
     with pytest.raises(HTTPException) as exc_info:
@@ -859,17 +870,17 @@ def test_binding_rejects_any_single_mismatch(
             client_fingerprint=fingerprint,
             login_session_identifier=identifier,
             active_session_identifier=None,
-            **({} if locale is None else {"locale": locale}),
+            locale=locale,
         )
 
     _assert_http(exc_info, 400, detail)
 
 
 @pytest.mark.parametrize(
-    ("locale", "detail"), [(None, _INVALID_EN), ("ru", _INVALID_RU)]
+    ("locale", "detail"), [("en", _INVALID_EN), ("ru", _INVALID_RU)]
 )
 async def test_get_challenge_rejects_a_token_without_a_stored_row(
-    db_session, user_factory, locale: str | None, detail: str
+    db_session, user_factory, locale: str, detail: str
 ) -> None:
     user = await user_factory()
     issued = await _issue(db_session, user)
@@ -881,7 +892,7 @@ async def test_get_challenge_rejects_a_token_without_a_stored_row(
             db_session,
             token=issued.challenge_token,
             challenge_type=CHALLENGE_TYPE_TOTP_AUTH,
-            **({} if locale is None else {"locale": locale}),
+            locale=locale,
         )
 
     _assert_http(exc_info, 400, detail)
@@ -895,6 +906,7 @@ async def test_only_a_locking_read_reloads_a_row_the_session_already_holds(
     lookup = {
         "token": issued.challenge_token,
         "challenge_type": CHALLENGE_TYPE_TOTP_AUTH,
+        "locale": "en",
     }
     await db_session.refresh(issued.challenge)
     # Another writer consumes the challenge behind the back of this session.
@@ -924,6 +936,7 @@ async def test_get_challenge_keeps_the_instant_of_an_offset_expiry(
         db_session,
         token=issued.challenge_token,
         challenge_type=CHALLENGE_TYPE_TOTP_AUTH,
+        locale="en",
     )
 
     assert found is issued.challenge
@@ -939,6 +952,7 @@ async def test_get_challenge_expires_exactly_at_the_deadline(
     lookup = {
         "token": issued.challenge_token,
         "challenge_type": CHALLENGE_TYPE_TOTP_AUTH,
+        "locale": "en",
     }
 
     issued.challenge.expires_at = now + timedelta(microseconds=1)
@@ -1146,11 +1160,11 @@ async def test_purge_without_a_grace_period_uses_the_given_instant(
 
 
 @pytest.mark.parametrize(
-    ("locale", "detail"), [(None, _INVALID_EN), ("ru", _INVALID_RU)]
+    ("locale", "detail"), [("en", _INVALID_EN), ("ru", _INVALID_RU)]
 )
 @pytest.mark.parametrize("fault", ["malformed", "forged", "expired", "consumed"])
 async def test_get_challenge_rejects_an_unusable_token_in_the_request_locale(
-    db_session, user_factory, fault: str, locale: str | None, detail: str
+    db_session, user_factory, fault: str, locale: str, detail: str
 ) -> None:
     user = await user_factory()
     issued = await _issue(db_session, user)
@@ -1169,15 +1183,15 @@ async def test_get_challenge_rejects_an_unusable_token_in_the_request_locale(
             db_session,
             token=token,
             challenge_type=CHALLENGE_TYPE_TOTP_AUTH,
-            **({} if locale is None else {"locale": locale}),
+            locale=locale,
         )
 
     _assert_http(exc_info, 400, detail)
 
 
-@pytest.mark.parametrize(("locale", "detail"), [(None, _LOCKED_EN), ("ru", _LOCKED_RU)])
+@pytest.mark.parametrize(("locale", "detail"), [("en", _LOCKED_EN), ("ru", _LOCKED_RU)])
 async def test_get_challenge_reports_a_locked_challenge_in_the_request_locale(
-    db_session, user_factory, locale: str | None, detail: str
+    db_session, user_factory, locale: str, detail: str
 ) -> None:
     user = await user_factory()
     issued = await _issue(db_session, user)
@@ -1188,7 +1202,7 @@ async def test_get_challenge_reports_a_locked_challenge_in_the_request_locale(
             db_session,
             token=issued.challenge_token,
             challenge_type=CHALLENGE_TYPE_TOTP_AUTH,
-            **({} if locale is None else {"locale": locale}),
+            locale=locale,
         )
 
     _assert_http(exc_info, 429, detail)

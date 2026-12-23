@@ -204,11 +204,9 @@ def _challenge_epoch_matches_user(challenge: MfaChallenge, user: User) -> bool:
 
 def describe_challenge_attempts(
     challenge: MfaChallenge,
-    *,
-    default_limit: int | None = None,
 ) -> tuple[int, int | None, int | None]:
     attempts = int(getattr(challenge, "attempt_count", 0) or 0)
-    limit = _extract_attempt_limit(challenge, default_limit)
+    limit = _extract_attempt_limit(challenge)
     remaining: int | None = None
     if limit is not None:
         remaining = max(limit - attempts, 0)
@@ -221,7 +219,7 @@ def validate_challenge_binding(
     client_fingerprint: str | None,
     login_session_identifier: str | None,
     active_session_identifier: str | None,
-    locale: str = "en",
+    locale: str,
 ) -> None:
     expected_session_identifier = (
         active_session_identifier
@@ -267,7 +265,7 @@ async def _lock_challenge(
     raise_http_error(
         status_code,
         "errors.auth.mfa_challenge_locked",
-        locale or "en",
+        locale,
     )
 
 
@@ -361,7 +359,7 @@ async def _register_failed_attempt(
         raise_http_error(
             status_code,
             "errors.auth.mfa_challenge_locked",
-            locale or "en",
+            locale,
         )
 
 
@@ -469,7 +467,7 @@ async def get_challenge(
     user_id: UUID | None = None,
     session_id: UUID | None = None,
     consume: bool = False,
-    locale: str = "en",
+    locale: str,
     for_update: bool = False,  # Only acquire row lock when actually needed
 ) -> MfaChallenge:
     # Apply with_for_update only when consume=True (or explicitly
