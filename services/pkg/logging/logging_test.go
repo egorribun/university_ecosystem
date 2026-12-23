@@ -486,3 +486,15 @@ func TestJSONLoggerHidesSearchTextInsideAReturnAddress(t *testing.T) {
 		"redirect=%2Fnews%3Fq%3D[REDACTED]%26page%3D2",
 		"return to %2fnews%3fq%3d[REDACTED]")
 }
+
+func TestHideEncodedSearchTextReadsAnEqualsSignAsSent(t *testing.T) {
+	for sent, want := range map[string]string{
+		"/login?redirect=%2Fnews%3Fq=zzanna%26page%3D2": "/login?redirect=%2Fnews%3Fq=[REDACTED]%26page%3D2",
+		"%253Floc=zzanna":    "%253Floc=[REDACTED]",
+		"%3Ffaq=anna&x=%3Dq": "%3Ffaq=anna&x=%3Dq",
+	} {
+		if got := HideEncodedSearchText(sent); got != want {
+			t.Errorf("HideEncodedSearchText(%q) = %q, want %q", sent, got, want)
+		}
+	}
+}

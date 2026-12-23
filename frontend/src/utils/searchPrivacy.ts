@@ -6,12 +6,19 @@
 // An apostrophe does not end a value: encodeURIComponent and axios send it as it is.
 const PARAMETER = /((?:^|[?&])(?:q|search|query|full_name|location|loc)=)[^&#\s"]*/gi
 // A sign-in redirect carries the address it returns to, percent-encoded, at
-// times more than once (up to four times here).
+// times more than once (up to four times here). The "=" may have stayed as it is.
 const ENCODED_PARAMETER =
-  /(%(?:25){0,3}(?:3F|26)(?:q|search|query|full_name|location|loc)%(?:25){0,3}3D)(?:(?!%26|%23)[^&#\s"])*/gi
+  /(%(?:25){0,3}(?:3F|26)(?:q|search|query|full_name|location|loc)(?:%(?:25){0,3}3D|=))(?:(?!%26|%23)[^&#\s"])*/gi
+// The engine keeps a stack entry for every character of an encoded value and
+// throws on a few million, so a longer text is cut: the rest is not reported.
+const LIMIT = 64 * 1024
 
 export function hideSearchText(value: string): string {
-  return value.replace(PARAMETER, "$1REDACTED").replace(ENCODED_PARAMETER, "$1REDACTED")
+  const hidden = value
+    .slice(0, LIMIT)
+    .replace(PARAMETER, "$1REDACTED")
+    .replace(ENCODED_PARAMETER, "$1REDACTED")
+  return value.length > LIMIT ? `${hidden}[TRUNCATED]` : hidden
 }
 
 /**

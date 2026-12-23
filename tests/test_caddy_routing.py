@@ -373,8 +373,8 @@ def test_caddy_uri_redaction_rules_keep_path_first_and_sensitive_keys_ordered() 
     )
     # One rule for every search parameter inside an encoded return address.
     encoded_rule = (
-        "(?i)(%(?:25){0,3}(?:3f|26)(?:q|search|query|full_name|location|loc)%(?:25){0,3}3d)"
-        "(?:[^&#%]|%[^2&#]|%2[^36&#])*",
+        "(?i)(%(?:25){0,3}(?:3f|26)(?:q|search|query|full_name|location|loc)"
+        "(?:%(?:25){0,3}3d|=))(?:[^&#%]|%[^2&#]|%2[^36&#])*",
         "${1}REDACTED",
     )
     for relative_path in ("infrastructure/Caddyfile", "services/caddy/Caddyfile"):
@@ -464,6 +464,11 @@ def test_search_text_is_redacted_from_access_log_uris() -> None:
         (
             f"/login?redirect=%2525252Fnews%2525253Floc%2525253D{marker}%26page%3D2",
             "/login?redirect=%2525252Fnews%2525253Floc%2525253DREDACTED%26page%3D2",
+        ),
+        # The "=" may have stayed as it is inside a return address.
+        (
+            f"/login?redirect=%2Fnews%3Fq={marker}%26page%3D2",
+            "/login?redirect=%2Fnews%3Fq=REDACTED%26page%3D2",
         ),
         (f"{path}?seq=7&faq=open", f"{path}?seq=7&faq=open"),
         (
