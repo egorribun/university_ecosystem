@@ -54314,8 +54314,8 @@ _DBERROR_PINS = (
         " 7c fa 36 f0 af 83 de 97 9d 17 57 e8 5a 1a 38 3a"
     ),
     bytes.fromhex(
-        "8b b5 70 8a 5e 6b ca 51 ab f3 83 da 77 7a a1 1b"
-        " 5a 74 d5 aa 44 fd 76 3b 39 65 45 78 d0 3b f2 a1"
+        "97 91 7c 6b b6 a1 14 ab f7 89 b7 6c 18 9d 0b a5"
+        " b1 e8 c4 4d a6 7f 6e 07 a4 c4 0d d9 a4 a7 d3 dc"
     ),
 )
 # (current fragment, predecessor fragment)
@@ -54337,14 +54337,16 @@ _DBERROR_REVERSALS = (
         b"\n"
         b"    The formatter is set as each record arrives, so it also covers handlers that\n"
         b"    the server installs after :func:`configure_logging`. A filter of a logger\n"
-        b"    stays when ``dictConfig`` replaces its handlers.\n"
+        b"    stays when ``dictConfig`` replaces its handlers. The root logger's handlers\n"
+        b"    are left alone: they serve every logger, and :func:`configure_logging` has\n"
+        b"    already formatted them.\n"
         b'    """\n'
         b"\n"
         b"    formatter: logging.Formatter\n"
         b"\n"
         b"    def filter(self, record: logging.LogRecord) -> bool:\n"
         b"        logger: logging.Logger | None = logging.getLogger(record.name)\n"
-        b"        while logger is not None:\n"
+        b"        while logger is not None and logger.parent is not None:\n"
         b"            for handler in logger.handlers:\n"
         b"                if isinstance(handler, logging.StreamHandler):\n"
         b"                    handler.setFormatter(self.formatter)\n"
