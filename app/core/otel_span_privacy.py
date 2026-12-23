@@ -17,6 +17,9 @@ from opentelemetry.trace import Status
 from app.core.database_error_privacy import hide_database_values, is_database_type
 
 _DATABASE_SPAN_ATTRIBUTES = ("db.system", "db.system.name")
+# What the SQLAlchemy instrumentation puts there for our drivers. Other spans with
+# the attribute, Redis for one, keep their status for diagnosis.
+_RELATIONAL_SYSTEMS = ("postgresql", "sqlite")
 
 
 def _clean(value: Any) -> Any:
@@ -48,7 +51,8 @@ def _clean_span(span: ReadableSpan) -> ReadableSpan:
     description = status.description
     if description is not None:
         from_database = any(
-            name in attributes for name in _DATABASE_SPAN_ATTRIBUTES
+            attributes.get(name) in _RELATIONAL_SYSTEMS
+            for name in _DATABASE_SPAN_ATTRIBUTES
         ) or any(
             is_database_type(str((event.attributes or {}).get("exception.type")))
             for event in span.events

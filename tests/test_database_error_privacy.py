@@ -23,6 +23,7 @@ from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import (
     InMemorySpanExporter,
 )
+from opentelemetry.trace import Status, StatusCode
 from sentry_sdk._types import AnnotatedValue
 from sentry_sdk.scope import global_event_processors
 from sqlalchemy.exc import IntegrityError, OperationalError
@@ -176,8 +177,6 @@ def test_exported_spans_hold_no_database_values() -> None:
     tracer = provider.get_tracer(__name__)
     bare = f'неверный синтаксис для типа integer: "{_VALUE}"'
 
-    from opentelemetry.trace import Status, StatusCode
-
     # The SQLAlchemy instrumentation: the status is the driver's bare message.
     with tracer.start_as_current_span("select") as span:
         span.set_attribute("db.system", "postgresql")
@@ -213,6 +212,28 @@ def test_exported_spans_hold_no_database_values() -> None:
     assert fine.status.description is None
     assert exporter.force_flush() is True
     exporter.shutdown()
+
+
+@pytest.mark.parametrize("attribute", ["db.system", "db.system.name"])
+@pytest.mark.parametrize(
+    ("system", "kept"),
+    [("redis", True), ("postgresql", False), ("sqlite", False)],
+)
+def test_only_a_relational_database_span_status_is_a_database_message(
+    attribute: str, system: str, kept: bool
+) -> None:
+    exported = InMemorySpanExporter()
+    provider = TracerProvider()
+    provider.add_span_processor(SimpleSpanProcessor(ScrubbingSpanExporter(exported)))
+    message = "Error connecting to 'redis:6379'. Connection refused."
+
+    with provider.get_tracer(__name__).start_as_current_span("call") as span:
+        span.set_attribute(attribute, system)
+        span.set_status(Status(StatusCode.ERROR, message))
+
+    (finished,) = exported.get_finished_spans()
+    expected = message if kept else "Error connecting to '[REDACTED]"
+    assert finished.status.description == expected
 
 
 _SERVER_LOGGERS = ("uvicorn", "uvicorn.error", "uvicorn.access", "gunicorn.error")

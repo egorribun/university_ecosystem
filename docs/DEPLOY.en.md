@@ -753,6 +753,38 @@ The integration is removed ([ADR-062](adr/ADR-062-remove-spotify-integration.md)
    no TOTP enrollment depends on it (see the section on TOTP key migration above),
    then delete it and revoke the application in the Spotify developer dashboard.
 
+### Upgrading: clear old stored error texts
+
+Earlier releases stored the raw text of an error in `stored_events.last_error`,
+`failed_outbox_events.error_message` and `dead_letter_jobs.error_message`. Such a
+text can hold values from the database, and the admin API shows it
+([ADR-012](adr/ADR-012-centralized-logging.md#database-error-text)). The new
+release cleans only what it stores itself, and no migration rewrites old rows.
+Run this clean-up once:
+
+1. Who: the database administrator, with the `ue_migrator` login. These three
+   tables have no row level security, so the statements reach every row of every
+   tenant.
+2. When: after every instance of the old release (API, outbox and task workers)
+   has stopped, and before the new release starts. Later it would also replace the
+   texts that the new release wrote.
+3. Run:
+
+   ```sql
+   BEGIN;
+   UPDATE stored_events SET last_error = 'Removed at the upgrade: the old text could hold database values'
+    WHERE last_error IS NOT NULL;
+   UPDATE failed_outbox_events SET error_message = 'Removed at the upgrade: the old text could hold database values';
+   UPDATE dead_letter_jobs SET error_message = 'Removed at the upgrade: the old text could hold database values'
+    WHERE error_message IS NOT NULL;
+   COMMIT;
+   ```
+
+4. What is lost: the old error text, so you can no longer see from it why an
+   event or a job failed. Rows, their status, retry and error counters, payloads
+   and times stay, so failed work can still be replayed. Copy what you still need
+   for a diagnosis first. Backups taken before still hold the old texts.
+
 ### Audit log signing
 
 - `AUDIT_LOG_SECRET` signs audit log entries (HMAC-SHA256) and should be distinct from `SECRET_KEY`.

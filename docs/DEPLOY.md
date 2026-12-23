@@ -764,6 +764,38 @@ production уже были перешифрованы.
    выше), после этого удалите его и отзовите приложение в панели разработчика
    Spotify.
 
+### Обновление: очистка старых текстов ошибок в базе
+
+Прежние релизы сохраняли исходный текст ошибки в `stored_events.last_error`,
+`failed_outbox_events.error_message` и `dead_letter_jobs.error_message`. В таком
+тексте могут быть значения из базы, а admin API его показывает
+([ADR-012](adr/ADR-012-centralized-logging.md#database-error-text)). Новый релиз
+очищает только то, что сохраняет сам; миграция старые строки не переписывает.
+Выполните очистку один раз:
+
+1. Кто: администратор базы под логином `ue_migrator`. У этих трёх таблиц нет
+   row level security, поэтому запросы затрагивают все строки всех tenant.
+2. Когда: после остановки всех экземпляров старого релиза (API, outbox- и
+   task-воркеры) и до запуска нового. Позже будут заменены и тексты, записанные
+   новым релизом.
+3. Выполните:
+
+   ```sql
+   BEGIN;
+   UPDATE stored_events SET last_error = 'Removed at the upgrade: the old text could hold database values'
+    WHERE last_error IS NOT NULL;
+   UPDATE failed_outbox_events SET error_message = 'Removed at the upgrade: the old text could hold database values';
+   UPDATE dead_letter_jobs SET error_message = 'Removed at the upgrade: the old text could hold database values'
+    WHERE error_message IS NOT NULL;
+   COMMIT;
+   ```
+
+4. Что теряется: старый текст ошибки, то есть по нему уже не узнать, почему
+   событие или задача не выполнились. Строки, их статус, счётчики повторов и
+   ошибок, payload и время остаются, так что повторный запуск по-прежнему
+   возможен. Нужное для диагностики скопируйте заранее. Резервные копии, снятые
+   раньше, всё ещё содержат старые тексты.
+
 ### Подпись аудит-логов
 
 - `AUDIT_LOG_SECRET` используется для подписи записей журнала аудита (HMAC-SHA256) и должен отличаться от `SECRET_KEY`.

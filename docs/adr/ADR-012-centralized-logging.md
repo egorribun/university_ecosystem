@@ -47,11 +47,11 @@ Where the exception object is at hand (exception fields of log records, stored e
 The exits are:
 
 - log records of the root handlers and of the handlers that uvicorn and gunicorn install for `uvicorn`, `uvicorn.error`, `uvicorn.access` and `gunicorn.error`, also when installed after `configure_logging()`;
-- OpenTelemetry log records, and exported spans (status description, event and span attributes) through `app/core/otel_span_privacy.py`;
+- OpenTelemetry log records, and exported spans (status description, event and span attributes) through `app/core/otel_span_privacy.py`, which takes the whole status of a PostgreSQL or SQLite span as a database message;
 - Sentry events and transactions;
 - the error text stored in outbox rows, both dead letter tables and the in-memory event dead letter queue.
 
-Limits: a bare driver message handed to a log call as a string, without the class that SQLAlchemy puts before it, is cut only at the headings and value prefixes. A value written unquoted and without such a heading, for example by a `RAISE` of a database function, stays in text that is cut as text. Rows stored before this rule keep their text.
+Limits: a bare driver message handed to a log call as a string, without the class that SQLAlchemy puts before it, is cut only at the headings and value prefixes. A value written unquoted and without such a heading, for example by a `RAISE` of a database function, stays in text that is cut as text. Rows stored before this rule keep their text; [DEPLOY.en.md](../DEPLOY.en.md#upgrading-clear-old-stored-error-texts) describes the one-off clean-up.
 
 ## Consequences
 - Operators can query logs via Grafana LogQL alongside metrics and traces
