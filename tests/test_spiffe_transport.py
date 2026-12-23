@@ -153,12 +153,17 @@ def _empty_verified_chain(tls: Mock) -> None:
     tls.get_verified_chain.return_value = []
 
 
+def _peer_not_verified(tls: Mock) -> None:
+    tls.context.verify_mode = ssl.CERT_NONE
+
+
 @pytest.mark.parametrize(
     ("mutate", "detail"),
     [
         (_without_peer_certificate, "peer certificate is missing"),
         (_session_reused, "fresh current-generation TLS is required"),
         (_empty_verified_chain, "verified chain does not contain the peer leaf"),
+        (_peer_not_verified, "mutual TLS verification is required"),
     ],
 )
 def test_rejection_logs_reason_without_certificate_data(
@@ -506,6 +511,8 @@ async def test_http_application_rechecks_receive_and_send(
         send.assert_awaited_once_with(response)
         assert not transport.aborted
         guard.reject.assert_not_called()
+        # Authority is always rechecked for this connection's own transport.
+        assert all(item == call(transport) for item in guard.valid.call_args_list)
     else:
         assert transport.aborted
         assert protocol.cycle.disconnected
@@ -797,3 +804,104 @@ def test_connection_lost_without_transport_skips_guard_remove() -> None:
         loop.close()
 
     guard.remove.assert_not_called()
+
+
+@pytest.mark.parametrize("check", ["valid", "refresh"])
+def test_authority_ends_exactly_at_the_expiry_time(
+    setup_guard: tuple[TransportGuard, Mock, Mock, Transport], check: str
+) -> None:
+    guard, source, _loop, transport = setup_guard
+    assert guard.admit(transport)
+    transport_module.datetime.now.return_value = source.current.return_value.expires_at
+    if check == "valid":
+        assert not guard.valid(transport)
+    else:
+        guard.refresh()
+    assert transport.aborted
+    assert not guard.connections
+
+
+def test_expiry_under_a_second_away_is_not_rounded_up(
+    setup_guard: tuple[TransportGuard, Mock, Mock, Transport],
+) -> None:
+    guard, source, loop, transport = setup_guard
+    source.current.return_value = TLSGeneration(
+        transport.tls.context, b"brief", NOW + timedelta(milliseconds=200)
+    )
+    assert guard.admit(transport)
+    assert loop.call_later.call_args.args[0] == pytest.approx(0.2)
+
+
+def test_readmission_cancels_the_previous_expiry_timer(
+    setup_guard: tuple[TransportGuard, Mock, Mock, Transport],
+) -> None:
+    guard, _source, loop, transport = setup_guard
+    first, second = Mock(), Mock()
+    loop.call_later.side_effect = [first, second]
+    assert guard.admit(transport)
+    assert guard.admit(transport)
+    first.cancel.assert_called_once_with()
+    second.cancel.assert_not_called()
+
+
+def test_start_schedules_the_first_health_check_a_quarter_second_ahead(
+    setup_guard: tuple[TransportGuard, Mock, Mock, Transport],
+) -> None:
+    guard, _source, loop, _transport = setup_guard
+    guard.start()
+    loop.call_later.assert_called_once_with(0.25, guard._health_check)
+
+
+@pytest.mark.parametrize("kind", ["http", "ws"])
+def test_protocol_ignores_bytes_before_admission(
+    monkeypatch: pytest.MonkeyPatch, kind: str
+) -> None:
+    guard = Mock(spec=TransportGuard)
+    guard.valid.return_value = True
+    protocol_class = guarded_protocols(guard)[0 if kind == "http" else 1]
+    delivered: list[bytes] = []
+    monkeypatch.setattr(
+        protocol_class.__base__,
+        "data_received",
+        lambda _self, data: delivered.append(data),
+    )
+    protocol = object.__new__(protocol_class)
+    protocol.transport = Transport(None)
+
+    protocol.data_received(b"GET / HTTP/1.1\r\n\r\n")
+
+    assert delivered == []
+
+
+@pytest.mark.parametrize("kind", ["http", "ws"])
+def test_admitted_protocol_passes_the_loss_reason_on(
+    monkeypatch: pytest.MonkeyPatch, kind: str
+) -> None:
+    guard = Mock(spec=TransportGuard)
+    protocol_class = guarded_protocols(guard)[0 if kind == "http" else 1]
+    reasons: list[Exception | None] = []
+    monkeypatch.setattr(
+        protocol_class.__base__,
+        "connection_lost",
+        lambda _self, exc: reasons.append(exc),
+    )
+    protocol = object.__new__(protocol_class)
+    protocol.admitted = True
+    protocol.transport = Transport(None)
+    lost = ConnectionResetError("peer reset")
+
+    protocol.connection_lost(lost)
+
+    assert reasons == [lost]
+    guard.remove.assert_called_once_with(protocol.transport)
+
+
+def test_handshake_without_a_client_hello_is_not_recorded(monkeypatch):
+    observer = transport_module.HandshakeDiagnostics()
+    logger = Mock()
+    monkeypatch.setattr(transport_module, "logger", logger)
+
+    observer.record(_diagnostic_connection(observer), _missing_certificate())
+
+    logger.warning.assert_not_called()
+    assert observer.remaining == 64
