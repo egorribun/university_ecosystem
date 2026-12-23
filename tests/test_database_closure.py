@@ -104,6 +104,7 @@ def test_build_engine_kwargs_contracts_sqlite_and_postgres_defaults():
     assert sqlite_kwargs == {
         "pool_pre_ping": True,
         "echo": False,
+        "hide_parameters": True,
         "poolclass": database_module.NullPool,
         "connect_args": {"timeout": 30.0},
     }
@@ -121,6 +122,7 @@ def test_build_engine_kwargs_contracts_sqlite_and_postgres_defaults():
     assert postgres_kwargs == {
         "pool_pre_ping": True,
         "echo": False,
+        "hide_parameters": True,
         "pool_size": 8,
         "max_overflow": 4,
         "pool_timeout": 30.0,
@@ -329,6 +331,7 @@ def test_create_session_factory_configures_primary_and_read_replica(monkeypatch)
     assert create_engine.call_args_list[0].kwargs == {
         "pool_pre_ping": True,
         "echo": False,
+        "hide_parameters": True,
         "poolclass": database_module.NullPool,
         "connect_args": {"timeout": 30.0},
     }

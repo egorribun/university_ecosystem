@@ -25,7 +25,7 @@ from uuid import UUID
 
 import structlog
 
-from app.core import json_codec
+from app.core import database_error_privacy, json_codec
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -250,14 +250,14 @@ def _mask_phone_numbers(text: str) -> str:
 
 
 def _redact_free_text(value: str) -> str:
-    """Redact emails and phone numbers while preserving canonical UUIDs.
+    """Redact database values, emails and phone numbers; keep canonical UUIDs.
 
     Canonical UUID spans are copied verbatim and phone matching runs only between
     them, so a phone pattern can never be taken from inside a UUID and a phone
     number placed next to a UUID is still redacted.
     """
 
-    redacted = _redact_emails(value)
+    redacted = _redact_emails(database_error_privacy.hide_database_values(value))
     parts: list[str] = []
     cursor = 0
     for uuid_match in _UUID_RE.finditer(redacted):

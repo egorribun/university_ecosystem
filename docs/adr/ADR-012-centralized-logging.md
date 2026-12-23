@@ -38,6 +38,10 @@ All services already emit JSON. Fluent Bit uses the `kubernetes` filter to enric
 ### Sampling
 No log sampling — all logs forwarded. Volume is manageable (~50 GB/day uncompressed at production scale). Loki's label-based indexing handles this without full-text indexing overhead.
 
+### Database error text
+
+Both SQLAlchemy engines of the application and the Web Push engine set `hide_parameters=True`. PostgreSQL and asyncpg also quote values in their own messages (`DETAIL:  Key (...)=(...)`, a value that cannot be converted), so `app/core/database_error_privacy.py` cuts that part from every log text and Sentry event. The exception itself is unchanged, and OpenTelemetry spans are not covered by this cut.
+
 ## Consequences
 - Operators can query logs via Grafana LogQL alongside metrics and traces
 - Cross-service request tracing via `request_id` field (already present in structured logs)

@@ -54299,6 +54299,95 @@ _CLEANUP1212_ROWS = {
 }
 
 
+# Log texts no longer carry the values a database quotes in its errors: the
+# redaction in app/core/logging.py first cuts them. The file is a Semgrep
+# regex-DoS source; its reviewed span keeps its lines, so no ledger digest and no
+# identity changes. This restore-only layer gives older layers the exact previous
+# bytes.
+_DBERROR_SOURCE = "app/core/logging.py"
+_DBERROR_PINS = (
+    bytes.fromhex(
+        "ac 26 c6 5e 88 d5 72 7c d6 79 ca 26 c5 d1 dd 67"
+        " 7c fa 36 f0 af 83 de 97 9d 17 57 e8 5a 1a 38 3a"
+    ),
+    bytes.fromhex(
+        "dd 81 15 b1 95 af f6 c8 ce 05 9d f5 c1 ad 00 84"
+        " 56 01 b8 8a 90 3e 97 37 11 80 ee 53 56 ab bc d1"
+    ),
+)
+# (current fragment, predecessor fragment)
+_DBERROR_REVERSALS = (
+    (
+        b"from app.core import database_error_privacy, json_codec\n",
+        b"from app.core import json_codec\n",
+    ),
+    (
+        b'    """Redact database values, emails and phone numbers; keep canonical UUIDs.\n',
+        b'    """Redact emails and phone numbers while preserving canonical UUIDs.\n',
+    ),
+    (
+        b"    redacted = _redact_emails(database_error_privacy.hide_database_values(value))\n",
+        b"    redacted = _redact_emails(value)\n",
+    ),
+)
+
+
+def _dberror_source_predecessor(path: str, actual: bytes) -> bytes:
+    if isinstance(actual, _ProjectedDigest) or path != _DBERROR_SOURCE:
+        return actual
+    previous, current = _DBERROR_PINS
+    digest = hashlib.sha256(actual).digest()
+    if digest == previous:
+        return actual
+    message = f"conditional disposition source file SHA-256 changed: {path}"
+    assert digest == current, message
+    restored = actual
+    for current_fragment, predecessor_fragment in _DBERROR_REVERSALS:
+        assert restored.count(current_fragment) == 1, message
+        restored = restored.replace(current_fragment, predecessor_fragment, 1)
+    assert hashlib.sha256(restored).digest() == previous, message
+    return restored
+
+
+def _dberror_source_if_current(path: str, actual: bytes) -> bytes:
+    if (
+        not isinstance(actual, _ProjectedDigest)
+        and path == _DBERROR_SOURCE
+        and hashlib.sha256(actual).digest() == _DBERROR_PINS[1]
+    ):
+        return _dberror_source_predecessor(path, actual)
+    return actual
+
+
+def test_dberror_rebind_restores_the_exact_predecessor() -> None:
+    previous, current = _DBERROR_PINS
+    live = (_CLEANUP1212_ROOT / _DBERROR_SOURCE).read_bytes()
+    assert hashlib.sha256(live).digest() == current
+    restored = _dberror_source_predecessor(_DBERROR_SOURCE, live)
+    assert hashlib.sha256(restored).digest() == previous
+    assert _dberror_source_predecessor(_DBERROR_SOURCE, restored) == restored
+    assert _dberror_source_if_current(_DBERROR_SOURCE, live) == restored
+    assert _dberror_source_if_current(_DBERROR_SOURCE, restored) == restored
+    # An unknown generation passes through to the older layers unchanged.
+    changed = live + b"\n"
+    assert _dberror_source_if_current(_DBERROR_SOURCE, changed) == changed
+    assert _dberror_source_predecessor("unrelated", b"same") == b"same"
+    assert _cleanup1212_logging_span(live) == _cleanup1212_logging_span(restored)
+
+
+@pytest.mark.parametrize("mutation", ["append", "duplicate", "missing"])
+def test_dberror_projection_rejects_spoofed_source(mutation: str) -> None:
+    actual = (_CLEANUP1212_ROOT / _DBERROR_SOURCE).read_bytes()
+    fragment = _DBERROR_REVERSALS[0][0]
+    changed = {
+        "append": actual + b"\n",
+        "duplicate": actual.replace(fragment, fragment * 2, 1),
+        "missing": actual.replace(fragment, b"", 1),
+    }[mutation]
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _dberror_source_predecessor(_DBERROR_SOURCE, changed)
+
+
 def _cleanup1212_live_path(path: str) -> str:
     """Return the live path of a bound source; unrenamed paths are unchanged."""
 
@@ -65056,6 +65145,7 @@ def _spotify_rebound_predecessor(path: str, actual: bytes, message: str) -> byte
 
 
 def _spotify_source_predecessor(path: str, actual: bytes) -> bytes:
+    actual = _dberror_source_if_current(path, actual)
     # The newer dependency-update layer restores its exact predecessor first.
     actual = _deps4_source_if_current(path, actual)
     # The cleanup layer asks for a renamed source by its path before the rename.
@@ -65085,6 +65175,8 @@ def _spotify_source_if_current(path: str, actual: bytes) -> bytes:
     # The newer dependency-update layer restores its exact predecessor first.
     actual = _deps4_source_if_current(path, actual)
     bound = _cleanup1212_live_path(path)
+    # The newer database-error layer restores its predecessor first.
+    actual = _dberror_source_if_current(path, actual)
     if (
         not isinstance(actual, _ProjectedDigest)
         and bound in _SPOTIFY_PINS
