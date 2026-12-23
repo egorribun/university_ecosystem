@@ -16,6 +16,10 @@ import enCommon from "@/i18n/locales/en/common.json"
 import enSchedule from "@/i18n/locales/en/schedule.json"
 import { createLazyI18n } from "@/tests/helpers/lazyI18n"
 
+// The account field has its own tests and needs a query client and a session.
+vi.mock("@/components/schedule/dialogs/TeacherAccountField", () => ({
+  TeacherAccountField: () => null,
+}))
 vi.mock("framer-motion", async () =>
   (await import("@/tests/helpers/framerMotionMock")).framerMotionMock()
 )

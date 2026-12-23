@@ -1185,6 +1185,12 @@ export async function useMockApi(page: Page, options: MockApiOptions = {}) {
       return
     }
 
+    // The teacher-account lists are not lessons; none of the mocked users has any.
+    if (/api\/schedule\/(mine|teacher-accounts|unlinked-teachers)/.test(normPath)) {
+      await route.fulfill({ status: 200, body: JSON.stringify([]) })
+      return
+    }
+
     // --- Schedule ---
     if (normPath.includes("api/schedule")) {
       await route.fulfill({ status: 200, body: JSON.stringify(mockSchedule) })

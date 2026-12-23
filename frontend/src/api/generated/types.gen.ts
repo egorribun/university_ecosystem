@@ -1409,6 +1409,74 @@ export type MfaVerifyIn = {
 }
 
 /**
+ * MyScheduleOut
+ *
+ * A lesson of the signed-in teacher, named by its group.
+ */
+export type MyScheduleOut = {
+  /**
+   * Created At
+   */
+  created_at?: string | null
+  /**
+   * Creator Id
+   */
+  creator_id?: string | null
+  /**
+   * End Time
+   */
+  end_time: string
+  /**
+   * Group Id
+   */
+  group_id: string
+  /**
+   * Group Name
+   */
+  group_name: string
+  /**
+   * Id
+   */
+  id: string
+  /**
+   * Lesson Type
+   */
+  lesson_type?: string | null
+  /**
+   * Lesson Type Display
+   */
+  lesson_type_display?: string | null
+  /**
+   * Parity
+   */
+  parity?: string | null
+  /**
+   * Room
+   */
+  room?: string | null
+  /**
+   * Start Time
+   */
+  start_time: string
+  /**
+   * Subject
+   */
+  subject: string
+  /**
+   * Teacher
+   */
+  teacher?: string | null
+  /**
+   * Teacher Id
+   */
+  teacher_id?: string | null
+  /**
+   * Weekday
+   */
+  weekday: string
+}
+
+/**
  * NewsCommentOut
  */
 export type NewsCommentOut = {
@@ -1493,7 +1561,7 @@ export type NewsInteractionsOut = {
   /**
    * Next Cursor
    *
-   * Present only for cursor paging. A full final page may require one additional empty request before this becomes null.
+   * Present only for cursor paging; null when no comment follows this page.
    */
   next_cursor?: string | null
 }
@@ -2358,6 +2426,10 @@ export type ScheduleCreate = {
    */
   teacher?: string | null
   /**
+   * Teacher Id
+   */
+  teacher_id?: string | null
+  /**
    * Weekday
    */
   weekday: string
@@ -2416,6 +2488,10 @@ export type ScheduleOut = {
    */
   teacher?: string | null
   /**
+   * Teacher Id
+   */
+  teacher_id?: string | null
+  /**
    * Weekday
    */
   weekday: string
@@ -2457,6 +2533,10 @@ export type ScheduleUpdate = {
    * Teacher
    */
   teacher?: string | null
+  /**
+   * Teacher Id
+   */
+  teacher_id?: string | null
   /**
    * Weekday
    */
@@ -2652,6 +2732,48 @@ export type StoryUpdate = {
 }
 
 /**
+ * TeacherAccountOut
+ */
+export type TeacherAccountOut = {
+  /**
+   * Email
+   */
+  email: string
+  /**
+   * Full Name
+   */
+  full_name: string
+  /**
+   * Id
+   */
+  id: string
+}
+
+/**
+ * TeacherLinkCreate
+ */
+export type TeacherLinkCreate = {
+  /**
+   * Teacher
+   */
+  teacher: string
+  /**
+   * Teacher Id
+   */
+  teacher_id: string
+}
+
+/**
+ * TeacherLinkOut
+ */
+export type TeacherLinkOut = {
+  /**
+   * Linked
+   */
+  linked: number
+}
+
+/**
  * TimeTravelResponse
  */
 export type TimeTravelResponse = {
@@ -2748,6 +2870,26 @@ export type TotpEnrollmentStartOut = {
    * Secret
    */
   secret: string
+}
+
+/**
+ * UnlinkedTeacherOut
+ *
+ * A teacher name that lessons without an account carry.
+ */
+export type UnlinkedTeacherOut = {
+  /**
+   * Groups
+   */
+  groups: Array<string>
+  /**
+   * Lessons
+   */
+  lessons: number
+  /**
+   * Teacher
+   */
+  teacher: string
 }
 
 /**
@@ -7174,6 +7316,131 @@ export type DownloadScheduleIcsApiV1ScheduleIcsGetResponses = {
    */
   200: unknown
 }
+
+export type GetMyLessonsApiV1ScheduleMineGetData = {
+  body?: never
+  path?: never
+  query?: never
+  url: "/api/v1/schedule/mine"
+}
+
+export type GetMyLessonsApiV1ScheduleMineGetErrors = {
+  /**
+   * Not authenticated, or the session is invalid or expired
+   */
+  401: unknown
+}
+
+export type GetMyLessonsApiV1ScheduleMineGetResponses = {
+  /**
+   * Response Get My Lessons Api V1 Schedule Mine Get
+   *
+   * Successful Response
+   */
+  200: Array<MyScheduleOut>
+}
+
+export type GetMyLessonsApiV1ScheduleMineGetResponse =
+  GetMyLessonsApiV1ScheduleMineGetResponses[keyof GetMyLessonsApiV1ScheduleMineGetResponses]
+
+export type GetTeacherAccountsApiV1ScheduleTeacherAccountsGetData = {
+  body?: never
+  path?: never
+  query?: never
+  url: "/api/v1/schedule/teacher-accounts"
+}
+
+export type GetTeacherAccountsApiV1ScheduleTeacherAccountsGetErrors = {
+  /**
+   * Not authenticated, or the session is invalid or expired
+   */
+  401: unknown
+  /**
+   * The authenticated user lacks the global admin permission
+   */
+  403: unknown
+}
+
+export type GetTeacherAccountsApiV1ScheduleTeacherAccountsGetResponses = {
+  /**
+   * Response Get Teacher Accounts Api V1 Schedule Teacher Accounts Get
+   *
+   * Successful Response
+   */
+  200: Array<TeacherAccountOut>
+}
+
+export type GetTeacherAccountsApiV1ScheduleTeacherAccountsGetResponse =
+  GetTeacherAccountsApiV1ScheduleTeacherAccountsGetResponses[keyof GetTeacherAccountsApiV1ScheduleTeacherAccountsGetResponses]
+
+export type AddTeacherLinkApiV1ScheduleTeacherLinksPostData = {
+  body: TeacherLinkCreate
+  path?: never
+  query?: never
+  url: "/api/v1/schedule/teacher-links"
+}
+
+export type AddTeacherLinkApiV1ScheduleTeacherLinksPostErrors = {
+  /**
+   * Not authenticated, or the session is invalid or expired
+   */
+  401: unknown
+  /**
+   * The authenticated user lacks the global admin permission; or The CSRF token is missing or does not match the cookie
+   */
+  403: unknown
+  /**
+   * Validation Error
+   */
+  422: HttpValidationError
+  /**
+   * Rate limit exceeded; retry after the Retry-After interval
+   */
+  429: unknown
+}
+
+export type AddTeacherLinkApiV1ScheduleTeacherLinksPostError =
+  AddTeacherLinkApiV1ScheduleTeacherLinksPostErrors[keyof AddTeacherLinkApiV1ScheduleTeacherLinksPostErrors]
+
+export type AddTeacherLinkApiV1ScheduleTeacherLinksPostResponses = {
+  /**
+   * Successful Response
+   */
+  200: TeacherLinkOut
+}
+
+export type AddTeacherLinkApiV1ScheduleTeacherLinksPostResponse =
+  AddTeacherLinkApiV1ScheduleTeacherLinksPostResponses[keyof AddTeacherLinkApiV1ScheduleTeacherLinksPostResponses]
+
+export type GetUnlinkedTeachersApiV1ScheduleUnlinkedTeachersGetData = {
+  body?: never
+  path?: never
+  query?: never
+  url: "/api/v1/schedule/unlinked-teachers"
+}
+
+export type GetUnlinkedTeachersApiV1ScheduleUnlinkedTeachersGetErrors = {
+  /**
+   * Not authenticated, or the session is invalid or expired
+   */
+  401: unknown
+  /**
+   * The authenticated user lacks the global admin permission
+   */
+  403: unknown
+}
+
+export type GetUnlinkedTeachersApiV1ScheduleUnlinkedTeachersGetResponses = {
+  /**
+   * Response Get Unlinked Teachers Api V1 Schedule Unlinked Teachers Get
+   *
+   * Successful Response
+   */
+  200: Array<UnlinkedTeacherOut>
+}
+
+export type GetUnlinkedTeachersApiV1ScheduleUnlinkedTeachersGetResponse =
+  GetUnlinkedTeachersApiV1ScheduleUnlinkedTeachersGetResponses[keyof GetUnlinkedTeachersApiV1ScheduleUnlinkedTeachersGetResponses]
 
 export type DeleteScheduleApiV1ScheduleIdDeleteData = {
   body?: never

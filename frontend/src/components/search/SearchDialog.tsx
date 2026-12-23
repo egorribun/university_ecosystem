@@ -504,6 +504,7 @@ export function SearchDialog({ subscribeOpenRequest }: SearchDialogProps = {}) {
               {/* Loading */}
               {loading && showResults && (
                 <div
+                  role="progressbar"
                   aria-busy="true"
                   aria-label={t("common:search.searching")}
                   className="flex items-center justify-center py-8"

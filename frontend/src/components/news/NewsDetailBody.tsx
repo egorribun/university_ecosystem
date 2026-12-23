@@ -147,7 +147,8 @@ function renderPlainText(content: string): ReactNode[] {
     if (!text) continue
 
     if (text.startsWith(">")) {
-      const quote = text.slice(1).trimStart()
+      // Every line of a quote may carry its own marker.
+      const quote = text.replace(/^[ \t]*>[ \t]*/gm, "").trimStart()
       parts.push(
         <blockquote key={index} className="news-pullquote">
           {normalizeLegacyText(quote)}

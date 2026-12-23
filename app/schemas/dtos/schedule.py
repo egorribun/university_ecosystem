@@ -21,6 +21,7 @@ class ScheduleDTO(DTOModel):
     end_time: datetime | time
     subject: str
     teacher: str | None
+    teacher_id: uuid.UUID | None = None
     room: str | None
     parity: str = "both"
     lesson_type: str | None = None

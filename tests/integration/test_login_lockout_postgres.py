@@ -21,13 +21,15 @@ from sqlalchemy.pool import NullPool
 
 from app.core.config import settings
 from app.core.localization import translate
-from app.models import FailedLoginAttempt
+from app.models import FailedLoginAttempt, KnownLoginDevice
 from app.models import auth as auth_models
 from app.repositories.unit_of_work import uow_from_session
-from app.services.auth import credential_validator, lockout
+from app.services.auth import credential_validator, known_devices, lockout
 from app.services.auth.credential_validator import CredentialValidator
+from app.services.auth.known_devices import DeviceClaim, KnownDevices
 from app.services.auth.lockout import OWNER_ALERT_MARKER, LockoutService
 from tests.fixtures import owned_baseline_postgres as owned
+from tests.helpers.owned_migrations import upgrade_to_head
 from tests.helpers.synthetic_credentials import make_test_password
 
 initialize_database_for_tests = owned.initialize_database_for_tests
@@ -64,7 +66,7 @@ class _FrozenClock(datetime):
 
 @pytest.fixture(autouse=True)
 def lockout_policy(monkeypatch: pytest.MonkeyPatch) -> None:
-    for module in (lockout, auth_models, credential_validator):
+    for module in (lockout, auth_models, credential_validator, known_devices):
         monkeypatch.setattr(module, "datetime", _FrozenClock)
     monkeypatch.setattr(settings, "auth_lockout_thresholds", "5:30,8:300,10:3600")
     monkeypatch.setattr(
@@ -79,6 +81,8 @@ def lockout_policy(monkeypatch: pytest.MonkeyPatch) -> None:
 async def _database(request: pytest.FixtureRequest) -> AsyncIterator[SimpleNamespace]:
     server = request.getfixturevalue("owned_baseline_server")
     with owned.committed_baseline(server) as baseline:
+        # The known devices need the table that a later revision adds.
+        await asyncio.to_thread(upgrade_to_head, baseline)
         tenant, user_id = uuid4(), uuid4()
         email = f"lockout-{uuid4().hex}@example.test"
         admin = create_engine(
@@ -127,6 +131,7 @@ async def _database(request: pytest.FixtureRequest) -> AsyncIterator[SimpleNames
                 sessions=async_sessionmaker(engine, expire_on_commit=False),
                 email=email,
                 user_id=user_id,
+                tenant_id=tenant,
             )
         finally:
             await engine.dispose()
@@ -181,6 +186,8 @@ async def _guess(db, address: str, password: str) -> Any:
         hashed_password=f"!{uuid4()}",
         email_verified_at=_NOW,
         full_name="Owner",
+        tenant_id=db.tenant_id,
+        mfa_epoch=0,
     )
     session_manager = MagicMock()
     session_manager.extract_client_info.return_value = (address, "pytest")
@@ -361,3 +368,117 @@ async def test_lockout_reads_of_one_email_use_an_index(
                 assert scans, root
                 assert all(node["Node Type"] != "Seq Scan" for node in scans), root
                 assert any("Index Name" in node for node in _nodes(root)), root
+
+
+_ROW_LOCK_WAITERS_SQL = text(
+    "SELECT count(*) FROM pg_stat_activity "
+    "WHERE datname = current_database() AND wait_event_type = 'Lock'"
+)
+
+
+async def _marks(db) -> dict[str, int]:
+    """Stored hash of each mark of the account, with its failures."""
+    async with db.sessions() as session:
+        rows = await session.execute(
+            select(KnownLoginDevice.token_hash, KnownLoginDevice.failed_attempts).where(
+                KnownLoginDevice.user_id == db.user_id
+            )
+        )
+        return dict(rows.tuples().all())
+
+
+async def _remember(db, claim: DeviceClaim) -> str:
+    """Sign a device in and return the token its cookie received."""
+    response = MagicMock()
+    async with db.sessions() as session:
+        await KnownDevices(session).remember(claim, response)
+    return response.set_cookie.call_args.args[1]
+
+
+@pytest.mark.asyncio
+async def test_two_parallel_sign_ins_keep_five_marks_and_drop_the_oldest(
+    request: pytest.FixtureRequest,
+) -> None:
+    async with _database(request) as db:
+        claim = DeviceClaim("", db.user_id, db.tenant_id, 0)
+        async with db.sessions() as session:
+            session.add_all(
+                [
+                    KnownLoginDevice(
+                        user_id=db.user_id,
+                        token_hash=f"old-{age}",
+                        expires_at=_NOW + timedelta(days=1),
+                        created_at=_NOW - timedelta(days=age),
+                    )
+                    for age in range(1, 6)
+                ]
+            )
+            await session.commit()
+
+        async with asyncio.timeout(120), asyncio.TaskGroup() as group:
+            async with db.engine.connect() as blocker, blocker.begin():
+                await blocker.execute(
+                    text("SELECT id FROM users WHERE id = :id FOR UPDATE"),
+                    {"id": db.user_id},
+                )
+                sign_ins = [group.create_task(_remember(db, claim)) for _ in range(2)]
+                while await blocker.scalar(_ROW_LOCK_WAITERS_SQL) != 2:
+                    await blocker.execute(text("SELECT pg_stat_clear_snapshot()"))
+                    await asyncio.sleep(0.05)
+        marks = await _marks(db)
+
+    assert len(marks) == 5
+    assert {name for name in marks if name.startswith("old-")} == {
+        "old-1",
+        "old-2",
+        "old-3",
+    }
+    assert sign_ins[0].result() != sign_ins[1].result()
+
+
+@pytest.mark.asyncio
+async def test_a_known_device_skips_the_account_delay_until_its_tenth_failure(
+    request: pytest.FixtureRequest,
+) -> None:
+    async with _database(request) as db:
+        claim = DeviceClaim("", db.user_id, db.tenant_id, 0)
+        device = claim._replace(token=await _remember(db, claim))
+        for index in range(1, 5):
+            await _seed(db, f"192.0.2.{index}", _NOW, 5)
+
+        async with db.sessions() as session:
+            service = LockoutService(session)
+            assert await service.get_active_lockout(db.email, _ATTACKER_IP, None)
+            assert not await service.get_active_lockout(db.email, _ATTACKER_IP, device)
+            await session.commit()
+
+        answers = []
+        for index in range(1, 12):
+            async with db.sessions() as session:
+                lock_until, _, _ = await LockoutService(
+                    session
+                ).register_failed_attempt(
+                    db.email, db.user_id, f"203.0.113.{index}", device
+                )
+            answers.append(lock_until is not None)
+        marks = await _marks(db)
+
+    assert answers == [False] * 10 + [True]
+    assert marks == {}
+
+
+@pytest.mark.asyncio
+async def test_deleting_the_account_row_removes_its_marks(
+    request: pytest.FixtureRequest,
+) -> None:
+    async with _database(request) as db:
+        await _remember(db, DeviceClaim("", db.user_id, db.tenant_id, 0))
+        assert len(await _marks(db)) == 1
+
+        async with db.sessions() as session:
+            await session.execute(
+                text("DELETE FROM users WHERE id = :id"), {"id": db.user_id}
+            )
+            await session.commit()
+
+        assert await _marks(db) == {}

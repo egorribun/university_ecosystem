@@ -1,0 +1,458 @@
+"""A lesson's teacher account: finding one's own lessons, and nothing more."""
+
+from __future__ import annotations
+
+import uuid
+from collections.abc import Awaitable, Callable
+from typing import Any
+from unittest.mock import AsyncMock, MagicMock
+
+import pytest
+import pytest_asyncio
+from httpx import AsyncClient
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app import models
+from app.cqrs.commands.schedule import (
+    CreateScheduleCommand,
+    CreateScheduleHandler,
+)
+from app.models.domain_events import StoredEvent
+from app.schemas import schemas
+from app.services.audit_service import get_secure_audit_service
+from tests.fixtures.auth.auth_fixtures import create_access_token
+
+pytestmark = pytest.mark.asyncio
+
+UserFactory = Callable[..., Awaitable[models.User]]
+
+
+class Actors:
+    def __init__(self, db: AsyncSession) -> None:
+        self.db = db
+        self.users: dict[str, models.User] = {}
+        self.headers: dict[str, dict[str, str]] = {}
+        self.group_id = uuid.uuid4()
+
+    def id(self, name: str) -> str:
+        return str(self.users[name].id)
+
+
+@pytest_asyncio.fixture
+async def actors(db_session: AsyncSession, user_factory: UserFactory) -> Actors:
+    found = Actors(db_session)
+    db_session.add(models.Group(id=found.group_id, name="CS-101"))
+    await db_session.commit()
+    people: dict[str, dict[str, Any]] = {
+        "admin": {"role": "admin", "full_name": "Root"},
+        "author": {"role": "teacher", "full_name": "Author"},
+        "linked": {"role": "teacher", "full_name": "Linked"},
+        "student": {"role": "student", "group_id": found.group_id},
+        "retired": {"role": "teacher", "is_active": False},
+    }
+    for name, fields in people.items():
+        found.users[name] = await user_factory(**fields)
+    for name, user in found.users.items():
+        if user.is_active:
+            token, _ = await create_access_token(str(user.id), db_session)
+            found.headers[name] = {"Authorization": f"Bearer {token}"}
+    return found
+
+
+def lesson(actors: Actors, *, hour: int = 9, **fields: Any) -> dict[str, Any]:
+    return {
+        "group_id": str(actors.group_id),
+        "subject": "Algebra",
+        "teacher": "A. Lovelace",
+        "weekday": "monday",
+        "start_time": f"1970-01-05T{hour:02d}:00:00",
+        "end_time": f"1970-01-05T{hour:02d}:45:00",
+        **fields,
+    }
+
+
+async def add(
+    client: AsyncClient, actors: Actors, who: str, **fields: Any
+) -> dict[str, Any]:
+    response = await client.post(
+        "/schedule", json=lesson(actors, **fields), headers=actors.headers[who]
+    )
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+async def mine(client: AsyncClient, actors: Actors, who: str) -> list[dict[str, Any]]:
+    response = await client.get("/schedule/mine", headers=actors.headers[who])
+    assert response.status_code == 200, response.text
+    assert response.headers["cache-control"] == "private, no-store"
+    return response.json()
+
+
+async def stored_link(actors: Actors, lesson_id: str) -> str | None:
+    found = await actors.db.scalar(
+        select(models.Schedule.teacher_id)
+        .where(models.Schedule.id == uuid.UUID(lesson_id))
+        .execution_options(populate_existing=True)
+    )
+    return None if found is None else str(found)
+
+
+async def recorded_links(
+    actors: Actors, lesson_id: str
+) -> list[tuple[str | None, str | None, str | None]]:
+    """``(account before, account after, actor)`` of the lesson's update events."""
+    rows = await actors.db.execute(
+        select(StoredEvent.payload, StoredEvent.metadata_)
+        .where(StoredEvent.aggregate_id == lesson_id)
+        .where(StoredEvent.event_type == "SCHEDULE_UPDATED")
+        .order_by(StoredEvent.sequence_number)
+    )
+    return [
+        (
+            payload["previous_state"]["teacher_id"],
+            payload["current_state"]["teacher_id"],
+            metadata["actor_id"],
+        )
+        for payload, metadata in rows.all()
+    ]
+
+
+async def assert_chains_hold(actors: Actors) -> None:
+    valid, _, error = await get_secure_audit_service().verify_chain_integrity(
+        actors.db, aggregate_type="schedule"
+    )
+    assert valid, error
+
+
+async def test_admin_links_and_the_linked_teacher_finds_the_lesson(
+    async_client: AsyncClient, actors: Actors
+) -> None:
+    created = await add(
+        async_client,
+        actors,
+        "admin",
+        teacher_id=actors.id("linked"),
+        lesson_type="lecture",
+    )
+    assert created["teacher_id"] == actors.id("linked")
+    await add(async_client, actors, "admin", hour=11)
+
+    (found,) = await mine(async_client, actors, "linked")
+    assert found["id"] == created["id"]
+    assert found["group_name"] == "CS-101"
+    assert found["lesson_type_display"]
+    for other in ("author", "student", "admin"):
+        assert await mine(async_client, actors, other) == []
+
+
+async def test_the_account_id_is_hidden_from_students_and_guests(
+    async_client: AsyncClient, actors: Actors
+) -> None:
+    await add(async_client, actors, "admin", teacher_id=actors.id("linked"))
+    url = f"/schedule/{actors.group_id}"
+
+    for headers in (actors.headers["student"], {}):
+        (seen,) = (await async_client.get(url, headers=headers)).json()
+        assert seen["teacher_id"] is None
+        assert seen["teacher"] == "A. Lovelace"
+    (staff,) = (await async_client.get(url, headers=actors.headers["author"])).json()
+    assert staff["teacher_id"] == actors.id("linked")
+
+
+async def test_the_link_gives_no_right_over_the_lesson(
+    async_client: AsyncClient, actors: Actors
+) -> None:
+    created = await add(async_client, actors, "author")
+    other = await add(async_client, actors, "author", hour=11)
+    url = f"/schedule/{created['id']}"
+    assert (
+        await async_client.patch(
+            url,
+            json={"teacher_id": actors.id("linked")},
+            headers=actors.headers["admin"],
+        )
+    ).status_code == 200
+
+    for target in (url, f"/schedule/{other['id']}"):
+        changed = await async_client.patch(
+            target, json={"room": "7"}, headers=actors.headers["linked"]
+        )
+        removed = await async_client.delete(target, headers=actors.headers["linked"])
+        assert (changed.status_code, removed.status_code) == (403, 403)
+    assert await stored_link(actors, created["id"]) == actors.id("linked")
+
+
+async def test_a_teacher_links_only_themselves_but_keeps_or_removes_a_link(
+    async_client: AsyncClient, actors: Actors
+) -> None:
+    headers = actors.headers["author"]
+    refused = await async_client.post(
+        "/schedule",
+        json=lesson(actors, teacher_id=actors.id("linked")),
+        headers=headers,
+    )
+    assert refused.status_code == 403
+    created = await add(async_client, actors, "author", teacher_id=actors.id("author"))
+    url = f"/schedule/{created['id']}"
+
+    refused = await async_client.patch(
+        url, json={"teacher_id": actors.id("linked")}, headers=headers
+    )
+    assert refused.status_code == 403
+    await async_client.patch(
+        url, json={"teacher_id": actors.id("linked")}, headers=actors.headers["admin"]
+    )
+    # Unchanged, or left out: the author still edits the lesson and the link stays.
+    for body in ({"teacher_id": actors.id("linked")}, {"room": "3"}):
+        assert (
+            await async_client.patch(url, json=body, headers=headers)
+        ).status_code == 200
+        assert await stored_link(actors, created["id"]) == actors.id("linked")
+    assert (
+        await async_client.patch(url, json={"teacher_id": None}, headers=headers)
+    ).status_code == 200
+    assert await stored_link(actors, created["id"]) is None
+
+
+@pytest.mark.parametrize("target", ["student", "admin", "retired", "nobody"])
+async def test_only_an_active_teacher_can_be_linked(
+    async_client: AsyncClient, actors: Actors, target: str
+) -> None:
+    teacher_id = actors.id(target) if target in actors.users else str(uuid.uuid4())
+    headers = actors.headers["admin"]
+    created = await add(async_client, actors, "admin")
+    responses = [
+        await async_client.post(
+            "/schedule",
+            json=lesson(actors, hour=11, teacher_id=teacher_id),
+            headers=headers,
+        ),
+        await async_client.patch(
+            f"/schedule/{created['id']}",
+            json={"teacher_id": teacher_id},
+            headers=headers,
+        ),
+        await async_client.post(
+            "/schedule/teacher-links",
+            json={"teacher": "A. Lovelace", "teacher_id": teacher_id},
+            headers=headers,
+        ),
+    ]
+    assert [response.status_code for response in responses] == [422, 422, 422]
+    assert await stored_link(actors, created["id"]) is None
+
+
+async def test_a_teacher_of_another_tenant_cannot_be_linked(
+    async_client: AsyncClient, actors: Actors
+) -> None:
+    tenant = models.Tenant(id=uuid.uuid4(), name="Other", slug="other")
+    actors.db.add(tenant)
+    await actors.db.commit()
+    stranger = actors.users["linked"]
+    stranger.tenant_id = tenant.id
+    actors.db.add(stranger)
+    await actors.db.commit()
+
+    refused = await async_client.post(
+        "/schedule",
+        json=lesson(actors, teacher_id=str(stranger.id)),
+        headers=actors.headers["admin"],
+    )
+    assert refused.status_code == 422
+    accounts = await async_client.get(
+        "/schedule/teacher-accounts", headers=actors.headers["admin"]
+    )
+    assert [account["full_name"] for account in accounts.json()] == ["Author"]
+
+
+async def test_the_picker_lists_teachers_for_an_admin_and_oneself_for_a_teacher(
+    async_client: AsyncClient, actors: Actors
+) -> None:
+    url = "/schedule/teacher-accounts"
+    listed = await async_client.get(url, headers=actors.headers["admin"])
+    assert [account["full_name"] for account in listed.json()] == ["Author", "Linked"]
+    own = await async_client.get(url, headers=actors.headers["author"])
+    assert own.json() == [
+        {
+            "id": actors.id("author"),
+            "full_name": "Author",
+            "email": actors.users["author"].email,
+        }
+    ]
+    refused = await async_client.get(url, headers=actors.headers["student"])
+    assert refused.status_code == 403
+
+
+async def test_an_admin_maps_a_name_once_and_linked_lessons_stay(
+    async_client: AsyncClient, actors: Actors
+) -> None:
+    second = uuid.uuid4()
+    actors.db.add(models.Group(id=second, name="CS-102"))
+    await actors.db.commit()
+    first = await add(async_client, actors, "admin")
+    also = await add(async_client, actors, "admin", hour=11, group_id=str(second))
+    kept = await add(
+        async_client, actors, "admin", hour=13, teacher_id=actors.id("author")
+    )
+    similar = await add(async_client, actors, "admin", hour=15, teacher="a. lovelace")
+    await add(async_client, actors, "admin", hour=17, teacher="")
+    admin = actors.headers["admin"]
+
+    unlinked = await async_client.get("/schedule/unlinked-teachers", headers=admin)
+    assert sorted(unlinked.json(), key=lambda row: row["teacher"]) == [
+        {"teacher": "A. Lovelace", "lessons": 2, "groups": ["CS-101", "CS-102"]},
+        {"teacher": "a. lovelace", "lessons": 1, "groups": ["CS-101"]},
+    ]
+    body = {"teacher": "A. Lovelace", "teacher_id": actors.id("linked")}
+    linked = await async_client.post(
+        "/schedule/teacher-links", json=body, headers=admin
+    )
+    assert linked.json() == {"linked": 2}
+    again = await async_client.post("/schedule/teacher-links", json=body, headers=admin)
+    assert again.json() == {"linked": 0}
+    assert {row["id"] for row in await mine(async_client, actors, "linked")} == {
+        first["id"],
+        also["id"],
+    }
+    assert await stored_link(actors, kept["id"]) == actors.id("author")
+    assert await stored_link(actors, similar["id"]) is None
+    # The history of every linked lesson says so, chained after its creation.
+    for row in (first, also):
+        assert await recorded_links(actors, row["id"]) == [
+            (None, actors.id("linked"), actors.id("admin"))
+        ]
+    assert await recorded_links(actors, kept["id"]) == []
+    await assert_chains_hold(actors)
+
+
+async def test_the_mapping_is_for_administrators(
+    async_client: AsyncClient, actors: Actors
+) -> None:
+    body = {"teacher": "A. Lovelace", "teacher_id": actors.id("author")}
+    for who in ("author", "student"):
+        headers = actors.headers[who]
+        listed = await async_client.get("/schedule/unlinked-teachers", headers=headers)
+        written = await async_client.post(
+            "/schedule/teacher-links", json=body, headers=headers
+        )
+        assert (listed.status_code, written.status_code) == (403, 403)
+    blank = await async_client.post(
+        "/schedule/teacher-links",
+        json={**body, "teacher": ""},
+        headers=actors.headers["admin"],
+    )
+    assert blank.status_code == 422
+
+
+async def test_a_role_change_leaves_the_link_but_ignores_it(
+    async_client: AsyncClient, actors: Actors
+) -> None:
+    created = await add(async_client, actors, "admin", teacher_id=actors.id("linked"))
+    teacher = actors.users["linked"]
+    teacher.role = models.UserRole.STUDENT
+    actors.db.add(teacher)
+    await actors.db.commit()
+
+    assert await mine(async_client, actors, "linked") == []
+    # The lesson stays editable as it was, the old link included.
+    changed = await async_client.patch(
+        f"/schedule/{created['id']}",
+        json={"teacher_id": actors.id("linked"), "room": "9"},
+        headers=actors.headers["admin"],
+    )
+    assert changed.status_code == 200
+
+
+@pytest.mark.parametrize("by_admin", [True, False])
+async def test_deleting_the_account_unlinks_its_lessons(
+    async_client: AsyncClient, actors: Actors, by_admin: bool
+) -> None:
+    created = await add(async_client, actors, "admin", teacher_id=actors.id("linked"))
+    if by_admin:
+        response = await async_client.delete(
+            f"/users/{actors.id('linked')}", headers=actors.headers["admin"]
+        )
+    else:
+        response = await async_client.post(
+            "/users/me/delete",
+            json={"confirm": True},
+            headers=actors.headers["linked"],
+        )
+    assert response.status_code == 200, response.text
+    assert await stored_link(actors, created["id"]) is None
+    # The repository is not told who asked; the data access log records that.
+    assert await recorded_links(actors, created["id"]) == [
+        (actors.id("linked"), None, None)
+    ]
+    await assert_chains_hold(actors)
+
+
+async def test_a_command_without_a_role_links_only_its_own_actor() -> None:
+    data = schemas.ScheduleCreate.model_validate(
+        {
+            "group_id": str(uuid.uuid4()),
+            "subject": "Algebra",
+            "teacher_id": str(uuid.uuid4()),
+            "weekday": "monday",
+            "start_time": "1970-01-05T09:00:00",
+            "end_time": "1970-01-05T10:00:00",
+        }
+    )
+    service = AsyncMock()
+    with pytest.raises(PermissionError):
+        await CreateScheduleHandler(service).handle(
+            CreateScheduleCommand(data=data, locale="en")
+        )
+    service.create_schedule.assert_not_awaited()
+
+
+async def test_lesson_events_record_who_linked_and_unlinked_the_account(
+    async_client: AsyncClient, actors: Actors
+) -> None:
+    created = await add(async_client, actors, "admin")
+    url = f"/schedule/{created['id']}"
+    headers = actors.headers["admin"]
+    for account in (actors.id("linked"), None):
+        response = await async_client.patch(
+            url, json={"teacher_id": account}, headers=headers
+        )
+        assert response.status_code == 200, response.text
+
+    assert await recorded_links(actors, created["id"]) == [
+        (None, actors.id("linked"), actors.id("admin")),
+        (actors.id("linked"), None, actors.id("admin")),
+    ]
+
+
+async def test_a_set_of_events_locks_every_chain_before_it_reads_the_heads() -> None:
+    # Fixed so that their locks arrive in the wrong order: without sorting, this fails.
+    lessons = [uuid.UUID(int=2), uuid.UUID(int=1)]
+    db = AsyncMock()
+    db.add_all = MagicMock()
+    db.get_bind = MagicMock()
+    db.get_bind.return_value.dialect.name = "postgresql"
+    db.execute.return_value = MagicMock()
+
+    async def record() -> None:
+        await get_secure_audit_service().record_domain_events(
+            db,
+            event_type="SCHEDULE_UPDATED",
+            aggregate_type="schedule",
+            events=[(lesson_id, {}) for lesson_id in lessons],
+        )
+
+    db.scalar.return_value = "serializable"
+    with pytest.raises(ValueError, match="READ COMMITTED"):
+        await record()
+    db.execute.assert_not_awaited()
+
+    db.scalar.return_value = "read committed"
+    await record()
+    locks, _heads = db.execute.await_args_list
+    assert "pg_advisory_xact_lock" in str(locks.args[0])
+    assert locks.args[1]["keys"] == sorted(locks.args[1]["keys"])
+    assert len(locks.args[1]["keys"]) == len(lessons)
+    (chained,) = db.add_all.call_args.args
+    assert [event.sequence_number for event in chained] == [1, 1]
+    db.flush.assert_awaited_once()

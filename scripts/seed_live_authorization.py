@@ -1,7 +1,7 @@
-"""Initialize authorization only for the verified, disposable live stand.
+"""Initialize authorization only for a verified, disposable seed target.
 
-Run last through ``python -m scripts.live_stand seed --demo``. The SQL admin
-seed must have committed first. This is not a production provisioning command
+Run last, through ``python -m scripts.live_stand seed --demo`` or by the admin
+smoke workflow. The SQL admin seed must have committed first. This is not a production provisioning command
 and does not grant access to arbitrary users with a local admin role.
 """
 
@@ -44,16 +44,18 @@ RPC_TIMEOUT_SECONDS = 30
 
 def _require_authorization_target() -> str:
     project = require_owned_live_stand_target()
-    if project == ADMIN_SMOKE_PROJECT:
-        raise RuntimeError("authorization seed requires an owned live stand")
     # The SQL seed guard alone cannot attest the authorization service target.
-    # Only the existing plaintext Compose service is supported by this command.
+    # Only the plaintext SpiceDB of that target is supported: the Compose service
+    # of an owned stand, or the admin smoke job's loopback container.
+    expected_endpoint = (
+        "127.0.0.1:50051" if project == ADMIN_SMOKE_PROJECT else "spicedb:50051"
+    )
     if (
-        settings.spicedb_endpoint != "spicedb:50051"
+        settings.spicedb_endpoint != expected_endpoint
         or os.environ.get("SPICEDB_INSECURE", "").lower() != "true"
     ):
         raise RuntimeError(
-            "authorization seed requires the spicedb service in the owned live stand"
+            "authorization seed requires the SpiceDB service of its seed target"
         )
     if not settings.spicedb_preshared_key.strip():
         raise RuntimeError("authorization seed requires the configured SpiceDB key")
@@ -124,7 +126,7 @@ async def main() -> None:
 
     # The management SDK is synchronous; keep its channel lifetime off the loop.
     await asyncio.to_thread(_write_authorization, admin_id, schema)
-    print("Owned live stand authorization initialized and admin grant verified.")
+    print("Seed target authorization initialized and admin grant verified.")
 
 
 if __name__ == "__main__":

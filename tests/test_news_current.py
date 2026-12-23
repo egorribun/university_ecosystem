@@ -165,13 +165,47 @@ async def test_cursor_survives_deleted_anchor_and_orders_timestamp_ties(
         str(ids[3]),
         str(uuid.UUID(int=prefix + 1)),
     ]
-    fourth = await async_client.get(
-        f"/news/{news.id}/interactions",
-        params={"limit": 2, "cursor": third.json()["next_cursor"]},
-    )
-    assert fourth.status_code == 200
-    assert fourth.json()["comments"] == []
-    assert fourth.json()["next_cursor"] is None
+    assert third.json()["next_cursor"] is None
+
+
+@pytest.mark.parametrize(
+    ("stored", "page_sizes"),
+    [(1, [1]), (2, [2]), (3, [2, 1]), (4, [2, 2]), (5, [2, 2, 1])],
+    ids=["part", "one-full", "one-and-part", "two-full", "two-and-part"],
+)
+@pytest.mark.asyncio
+async def test_cursor_is_returned_only_when_another_page_exists(
+    async_client: AsyncClient,
+    db_session: AsyncSession,
+    user_factory: Any,
+    stored: int,
+    page_sizes: list[int],
+) -> None:
+    news, author = await _news_with_author(db_session, user_factory)
+    start = datetime(2026, 3, 3, tzinfo=UTC)
+    prefix = _uuid_prefix()
+    rows = [
+        (uuid.UUID(int=prefix + i + 1), start + timedelta(seconds=i))
+        for i in range(stored)
+    ]
+    await _insert_comments(db_session, news.id, author.id, rows)
+
+    pages: list[list[str]] = []
+    cursor: str | None = "start"
+    while cursor is not None and len(pages) < len(page_sizes):
+        response = await async_client.get(
+            f"/news/{news.id}/interactions", params={"limit": 2, "cursor": cursor}
+        )
+        assert response.status_code == 200
+        body = response.json()
+        assert body["comments_count"] == stored
+        pages.append([item["id"] for item in body["comments"]])
+        cursor = body["next_cursor"]
+
+    assert cursor is None
+    assert [len(page) for page in pages] == page_sizes
+    seen = [comment_id for page in pages for comment_id in page]
+    assert seen == [str(comment_id) for comment_id, _ in rows]
 
 
 @pytest.mark.parametrize(

@@ -15,7 +15,10 @@ export interface LessonLabels {
   parity: (parity: LessonParity) => string
 }
 
-/** The lessons of the user's own group, in the order of the week. */
+/**
+ * The user's own lessons in the order of the week: a student's group timetable,
+ * or the lessons linked to a teacher, which span groups and name theirs.
+ */
 export function getScheduleEntries(
   lessons: readonly Lesson[],
   labels: LessonLabels
@@ -28,9 +31,15 @@ export function getScheduleEntries(
     )
     .map((lesson): SearchEntry => {
       const type = labels.type(lesson.lesson_type, lesson.lesson_type_display)
+      // A lesson outside one's own group is reached through its timetable.
+      const group =
+        lesson.group_name === undefined
+          ? ""
+          : `group=${encodeURIComponent(String(lesson.group_id))}&`
       const summary = [
         labels.day(lesson.weekday),
         [getTimeStr(lesson), getEndTimeStr(lesson)].filter(Boolean).join("–"),
+        lesson.group_name,
         lesson.room,
         lesson.teacher,
         type,
@@ -43,7 +52,7 @@ export function getScheduleEntries(
         kind: "lesson",
         title: lesson.subject || type,
         summary,
-        url: `/schedule?lesson=${encodeURIComponent(lesson.id)}`,
+        url: `/schedule?${group}lesson=${encodeURIComponent(lesson.id)}`,
         keywords: summary,
       }
     })

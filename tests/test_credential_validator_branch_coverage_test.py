@@ -1,12 +1,16 @@
+import logging
 from datetime import UTC, datetime, timedelta
-from unittest.mock import AsyncMock, MagicMock, patch
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, MagicMock, call, patch
 
 import pytest
 from argon2 import PasswordHasher
 from fastapi import BackgroundTasks, HTTPException, Request
 
 from app.auth.security import argon2_hasher, verify_password
+from app.core.localization import translate
 from app.services.auth.credential_validator import CredentialValidator
+from app.services.auth.known_devices import device_claim
 from tests.helpers.synthetic_credentials import make_test_password
 
 
@@ -85,7 +89,10 @@ async def test_validate_credentials_invalid_user_locks_out_without_alert(
 
         assert exc.value.status_code == 423
         mocks["lockout_service"].register_failed_attempt.assert_awaited_once_with(
-            "test@example.com", None, "192.0.2.1"
+            "test@example.com",
+            None,
+            "192.0.2.1",
+            device_claim(None, mocks["request"]),
         )
         mock_kick.assert_not_awaited()
 
@@ -389,3 +396,264 @@ async def test_lookup_transaction_is_released_before_any_password_hashing(
                 )
 
     assert events[:2] == ["commit", "hash"]
+
+
+_LOCK_UNTIL = datetime(2030, 1, 1, 12, tzinfo=UTC)
+_STORED_DIGEST = "not-an-argon2-digest"
+
+
+def _russian_request() -> Request:
+    return Request(
+        {
+            "type": "http",
+            "headers": [(b"accept-language", b"ru")],
+            "query_string": b"",
+            "path": "/auth/login",
+            "method": "POST",
+        }
+    )
+
+
+def _lockout_answer(mocks, *, registered=None, active=(None,)) -> None:
+    lockout = mocks["lockout_service"]
+    lockout.get_active_lockout.side_effect = list(active)
+    lockout.register_failed_attempt.return_value = registered
+    lockout.get_lockout_message.return_value = ("unused", 300)
+    lockout.clear_failed_attempts.return_value = 0
+
+
+def _account(*, locale: str | None = None) -> SimpleNamespace:
+    return SimpleNamespace(
+        id="user-7",
+        hashed_password=_STORED_DIGEST,
+        full_name="Known User",
+        email_verified_at=None,
+        preferred_locale=locale,
+        tenant_id=None,
+        mfa_epoch=0,
+    )
+
+
+async def _rejection(validator, request, background) -> HTTPException:
+    with pytest.raises(HTTPException) as caught:
+        await validator.validate_credentials(
+            " Known@Example.Test ", "guess", request, "ru", background
+        )
+    return caught.value
+
+
+def _locked_response(error: HTTPException, locale: str = "ru") -> None:
+    assert error.status_code == 423
+    assert error.detail == translate("errors.auth.account_locked", locale=locale)
+    assert error.headers == {"Retry-After": "300"}
+
+
+def _locked_refusal(request, user_id) -> object:
+    return call(
+        "auth.login.failure",
+        request,
+        level=logging.WARNING,
+        user_id=user_id,
+        reason="locked",
+        extra={"lock_until": _LOCK_UNTIL.isoformat()},
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("user", [None, _account()], ids=["unknown", "known"])
+async def test_an_active_lock_is_answered_and_audited_before_the_password(
+    validator, mocks, user
+):
+    request = _russian_request()
+    mocks["profile_service"].get_auth_user_by_email.return_value = user
+    _lockout_answer(mocks, active=(_LOCK_UNTIL,))
+
+    error = await _rejection(validator, request, mocks["bg_tasks"])
+
+    _locked_response(error)
+    lockout = mocks["lockout_service"]
+    lockout.get_active_lockout.assert_awaited_once_with(
+        "known@example.test", "192.0.2.1", device_claim(user, request)
+    )
+    lockout.get_lockout_message.assert_called_once_with("ru", _LOCK_UNTIL)
+    assert mocks["audit"].log.call_args_list == [
+        _locked_refusal(request, user.id if user else None)
+    ]
+
+
+@pytest.mark.asyncio
+async def test_a_lock_started_while_the_password_was_hashed_refuses_the_login(
+    validator, mocks
+):
+    request = _russian_request()
+    user = _account()
+    mocks["profile_service"].get_auth_user_by_email.return_value = user
+    _lockout_answer(mocks, active=(None, _LOCK_UNTIL))
+
+    with patch(
+        "app.services.auth.credential_validator.verify_password",
+        AsyncMock(return_value=True),
+    ):
+        error = await _rejection(validator, request, mocks["bg_tasks"])
+
+    _locked_response(error)
+    assert mocks["audit"].log.call_args_list == [_locked_refusal(request, user.id)]
+    mocks["lockout_service"].clear_failed_attempts.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("starts_lock", [False, True], ids=["counted", "locking"])
+async def test_a_wrong_password_for_an_unknown_email_is_audited_and_answered(
+    validator, mocks, starts_lock
+):
+    request = _russian_request()
+    mocks["profile_service"].get_auth_user_by_email.return_value = None
+    lock_until = _LOCK_UNTIL if starts_lock else None
+    _lockout_answer(mocks, registered=(lock_until, starts_lock, 1))
+
+    with patch(
+        "app.services.auth.credential_validator.metrics.record_login_failure"
+    ) as counted:
+        error = await _rejection(validator, request, mocks["bg_tasks"])
+
+    counted.assert_called_once_with(reason="invalid_credentials")
+    failure = call(
+        "auth.login.failure",
+        request,
+        level=logging.WARNING,
+        reason="invalid_credentials",
+    )
+    locked = call(
+        "auth.login.locked",
+        request,
+        level=logging.WARNING,
+        reason="lockout",
+        until=_LOCK_UNTIL.isoformat(),
+    )
+    if starts_lock:
+        _locked_response(error)
+        assert mocks["audit"].log.call_args_list == [failure, locked]
+    else:
+        assert error.status_code == 401
+        assert error.detail == translate("errors.auth.credentials_invalid", locale="ru")
+        assert error.headers == {"WWW-Authenticate": "Bearer"}
+        assert mocks["audit"].log.call_args_list == [failure]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("starts_lock", [False, True], ids=["counted", "locking"])
+async def test_a_wrong_password_for_an_account_is_audited_in_its_language(
+    validator, mocks, starts_lock
+):
+    request = _russian_request()
+    user = _account(locale="en")
+    mocks["profile_service"].get_auth_user_by_email.return_value = user
+    lock_until = _LOCK_UNTIL if starts_lock else None
+    _lockout_answer(mocks, registered=(lock_until, starts_lock, 1))
+    background = mocks["bg_tasks"]
+
+    with patch(
+        "app.services.auth.credential_validator.verify_password",
+        AsyncMock(return_value=False),
+    ):
+        error = await _rejection(validator, request, background)
+
+    background.add_task.assert_called_once_with(
+        mocks["session_manager"].record_login_history_bg,
+        user.id,
+        "192.0.2.1",
+        "UA",
+        "failure",
+    )
+    failure = call(
+        "auth.login.failure",
+        request,
+        level=logging.WARNING,
+        user_id=user.id,
+        reason="invalid_credentials",
+    )
+    locked = call(
+        "auth.login.locked",
+        request,
+        level=logging.WARNING,
+        user_id=user.id,
+        reason="lockout",
+        until=_LOCK_UNTIL.isoformat(),
+    )
+    # The account's own language wins over the request's for its errors.
+    if starts_lock:
+        _locked_response(error, locale="en")
+        assert mocks["audit"].log.call_args_list == [failure, locked]
+    else:
+        assert error.status_code == 401
+        assert error.detail == translate("errors.auth.credentials_invalid", locale="en")
+        assert mocks["audit"].log.call_args_list == [failure]
+
+
+@pytest.mark.asyncio
+async def test_a_guess_found_under_a_lock_answers_like_the_correct_password(
+    validator, mocks
+):
+    request = _russian_request()
+    user = _account(locale="en")
+    mocks["profile_service"].get_auth_user_by_email.return_value = user
+    _lockout_answer(mocks, registered=(_LOCK_UNTIL, False, 5))
+
+    with patch(
+        "app.services.auth.credential_validator.verify_password",
+        AsyncMock(return_value=False),
+    ):
+        error = await _rejection(validator, request, mocks["bg_tasks"])
+
+    # A lock is always answered in the request's language (ADR-063).
+    _locked_response(error)
+    assert mocks["audit"].log.call_args_list == [_locked_refusal(request, user.id)]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("cleared", "unlocked"), [(0, False), (1, True)])
+async def test_a_success_that_clears_failures_is_audited_as_an_unlock(
+    validator, mocks, cleared, unlocked
+):
+    request = _russian_request()
+    user = _account()
+    mocks["profile_service"].get_auth_user_by_email.return_value = user
+    _lockout_answer(mocks, active=(None, None))
+    mocks["lockout_service"].clear_failed_attempts.return_value = cleared
+
+    with patch(
+        "app.services.auth.credential_validator.verify_password",
+        AsyncMock(return_value=True),
+    ):
+        accepted = await validator.validate_credentials(
+            "known@example.test", "secret", request, "ru", mocks["bg_tasks"]
+        )
+
+    assert accepted is user
+    expected = [
+        call(
+            "auth.login.unlocked",
+            request,
+            user_id=user.id,
+            reason="successful_login",
+        )
+    ]
+    assert mocks["audit"].log.call_args_list == (expected if unlocked else [])
+
+
+@pytest.mark.asyncio
+async def test_a_legacy_password_below_the_current_policy_is_still_rehashed(
+    validator, mocks
+):
+    weak = "password"
+    outdated = PasswordHasher(time_cost=1, memory_cost=8, parallelism=1).hash(weak)
+    user = _account()
+    user.hashed_password = outdated
+    mocks["user_repo"].rehash_password_if_current.return_value = True
+
+    await validator._upgrade_password_hash(user, weak, "en")
+
+    call_args = mocks["user_repo"].rehash_password_if_current.await_args
+    assert call_args.kwargs["expected_hash"] == outdated
+    assert argon2_hasher.verify(call_args.kwargs["new_hash"], weak)
+    mocks["uow"].commit.assert_awaited_once_with()

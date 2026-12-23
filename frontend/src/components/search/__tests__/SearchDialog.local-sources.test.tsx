@@ -297,8 +297,21 @@ describe("search dialog: own schedule", () => {
     expect(rows(await group("My schedule"))).toEqual([subject])
   })
 
+  it("asks a teacher's linked lessons instead of a group's", async () => {
+    signIn({ role: "teacher" })
+    apiGet.mockImplementation((url: string) => {
+      if (url === "/search") return answerSearch()
+      if (url === "/schedule/mine") return Promise.resolve({ data: LESSONS })
+      return Promise.reject(new Error(`unexpected request ${url}`))
+    })
+    const { input } = renderDialog()
+    type(input, "linear")
+
+    expect(rows(await group("My schedule"))).toEqual(["Linear algebra"])
+    expect(requestedUrls()).not.toContain("/schedule/group-1")
+  })
+
   it.each<[string, Partial<UserState>]>([
-    ["teacher", { role: "teacher" }],
     ["admin", { role: "admin" }],
     ["student without a group", { group_id: undefined }],
   ])("asks for no schedule for a %s", async (_who, user) => {
@@ -788,6 +801,21 @@ describe("search dialog: sources that have not answered", () => {
 
     await releaseSchedule()
     await waitFor(() => expect(nothing()).toBeInTheDocument())
+  })
+
+  it("has no accessibility violations while a source is still searching", async () => {
+    const releaseSchedule = holdSchedule()
+    serverResults = { chats: [chat("c1", "ГУК club")] }
+    const { input } = renderDialog()
+    type(input, "гук")
+    // The other sources have answered, so nothing arrives while axe reads the page.
+    await group("Campus")
+    await group("Chats")
+    expect(screen.getByRole("progressbar", { name: "Searching…" })).toBeInTheDocument()
+
+    await checkA11y(screen.getByRole("dialog"))
+    await releaseSchedule()
+    await searchSettled()
   })
 
   it("says that a schedule that failed to load was not searched, and retries it", async () => {

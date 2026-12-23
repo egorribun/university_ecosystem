@@ -80,6 +80,8 @@ class ScheduleBase(BaseModel):
     group_id: uuid.UUID
     subject: str
     teacher: str | None = None
+    # The teacher's account, if the lesson is linked to one. Grants no right.
+    teacher_id: uuid.UUID | None = None
     room: str | None = None
     weekday: str
     start_time: datetime
@@ -124,6 +126,8 @@ class ScheduleUpdate(BaseModel):
     group_id: uuid.UUID | None = None
     subject: str | None = None
     teacher: str | None = None
+    # Left out: unchanged. Explicit null: unlink.
+    teacher_id: uuid.UUID | None = None
     room: str | None = None
     weekday: str | None = None
     start_time: datetime | None = None
@@ -184,5 +188,40 @@ class ScheduleOut(OrmModel, ScheduleBase):
     id: uuid.UUID
     lesson_type_display: str | None = None
     # Who created the lesson. A non-admin may change only their own lessons.
-    # Reads redact it for viewers who cannot change lessons.
+    # Reads redact it, and teacher_id, for viewers who cannot change lessons.
     creator_id: uuid.UUID | None = None
+
+
+class MyScheduleOut(ScheduleOut):
+    """A lesson of the signed-in teacher, named by its group."""
+
+    group_name: str
+
+
+class TeacherAccountOut(BaseModel):
+    id: uuid.UUID
+    full_name: str
+    email: str
+
+
+class UnlinkedTeacherOut(BaseModel):
+    """A teacher name that lessons without an account carry."""
+
+    teacher: str
+    lessons: int
+    groups: list[str]
+
+
+class TeacherLinkCreate(BaseModel):
+    teacher: str
+    teacher_id: uuid.UUID
+
+    @field_validator("teacher")
+    @classmethod
+    def _validate_teacher(cls, value: str) -> str:
+        _check_text_length(value, field_name="teacher", require_non_empty=True)
+        return value
+
+
+class TeacherLinkOut(BaseModel):
+    linked: int
