@@ -4403,6 +4403,12 @@ longer term.
   dated note. A restore-only `_upsarif` layer returns the contract, both
   ledgers and the two bound workflows to their previous bytes. The inventory
   stays 524/242/27/15.
+- **imgproxy removal (2026-12-23).** No application code used imgproxy, so the
+  service and its wiring are removed. Three Semgrep companions and the reported
+  span of the logging regex finding changed: their ledger digests and the
+  identities of policy records 417, 418, 431 and 495 are rebound. A restore-only `_imgproxy` layer returns the bound sources and both
+  ledgers to their previous bytes. The record of the removed public image digest
+  stays as a stale historical record, so the inventory stays 524/242/27/15.
 
 ### Changed-line coverage stays at 100 % (owner decision 2026-12-22)
 

@@ -1409,40 +1409,6 @@ services:
           cpus: '0.10'
           memory: 128M
 
-  imgproxy:
-    image: darthsim/imgproxy:v4.0.17@sha256:db0b4b9cd690c8b3590203dea300fb759a18c4ec2af7b37424f0bdef23ce317d
-    ports:
-      - "127.0.0.1:8082:8080"
-    environment:
-      IMGPROXY_KEY: ${IMGPROXY_KEY:?IMGPROXY_KEY is required - run start-docker.ps1}
-      IMGPROXY_SALT: ${IMGPROXY_SALT:?IMGPROXY_SALT is required - run start-docker.ps1}
-      # P1-09 (): Restrict to known sources only — open allowlist
-      # enables SSRF to AWS IMDS (169.254.169.254) or any internal host.
-      IMGPROXY_ALLOWED_SOURCES: "http://backend:8000/static/"
-      # SECURITY: NEVER enable in production — leaks internal paths and stacktraces
-      IMGPROXY_DEVELOPMENT_ERRORS_MODE: "false"
-      # Preserve v3.28 conditional-header defaults; v4 enables them by default.
-      IMGPROXY_USE_ETAG: "false"
-      IMGPROXY_USE_LAST_MODIFIED: "false"
-    networks:
-      - internal
-      - public
-    # imgproxy ships its own `imgproxy health` CLI subcommand
-    # (v3.18+). The container is distroless except for the imgproxy binary,
-    # so this is the only viable healthcheck path.
-    healthcheck:
-      test: ["CMD", "imgproxy", "health"]
-      interval: 30s
-      timeout: 5s
-      retries: 3
-      start_period: 10s
-    deploy:
-      resources:
-        limits:
-          cpus: '0.50'
-          memory: 512M
-    restart: unless-stopped
-
   grafana:
     image: grafana/grafana:13.2.3@sha256:b28bae15e219c998fb0e0424ed724930cc61b1f61fb404d47c862f9a23f9e572
     labels:
@@ -1749,8 +1715,6 @@ services:
         condition: service_started
       frontend:
         condition: service_started
-      imgproxy:
-        condition: service_healthy
     networks:
       - public
       - frontend_net

@@ -280,6 +280,8 @@ Gateway API bundle (v1.6.1) stays paired with Envoy Gateway 1.9.x.
    Envoy namespace?
 5. Legacy reset links: Lua policy at the edge, SSR handling, or retire them?
 6. Is imgproxy still used? If not, remove it from the Caddyfile and the Compose files.
+   Answered on 2026-12-22: it was unused, and the service, its Caddy routes and its
+   settings have been removed.
 7. A chart workload for notifications-worker, an `ALLOWED_HOSTS` value, a tenant
    bootstrap step in the Helm migration Job and in-cluster S3 egress in the chart's
    NetworkPolicies would remove most supplementary files. Which of these are v1.1?

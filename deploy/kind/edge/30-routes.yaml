@@ -174,10 +174,6 @@ spec:
           kind: Service
           name: ue-university-ecosystem-backend
           port: 8000
-    # Caddy also forwards /imgproxy/* to imgproxy. No application code reads the
-    # imgproxy settings (app/core/config/security.py defines them, nothing signs a
-    # URL), so this profile does not deploy imgproxy and leaves the prefix to the
-    # frontend, which answers it with its not-found page. ADR-060 asks the owner.
     # Service worker: same origin, never cached, broad scope.
     - matches:
         - path:

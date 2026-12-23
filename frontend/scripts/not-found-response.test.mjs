@@ -46,7 +46,6 @@ test("non-document requests keep their original API or asset 404 response", () =
   for (const urlPath of [
     "/static/missing",
     "/storage/missing",
-    "/imgproxy/missing",
     "/metrics",
     "/health/ready",
     "/.well-known/missing",

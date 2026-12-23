@@ -119,16 +119,13 @@ corresponding plaintext variable.
 
 ---
 
-## 🛡️ Security Headers & Image Proxy
+## 🛡️ Security Headers
 
 | Variable | Description | Default |
 |----------|-------------|---------|
 | `SECURITY_CSP` | Custom Content Security Policy | Built-in |
 | `SECURITY_HSTS_ENABLED` | Enable HSTS | `true` |
 | `SECURITY_X_FRAME_OPTIONS` | X-Frame-Options (`DENY`, `SAMEORIGIN`) | `DENY` |
-| `IMGPROXY_KEY` | Hex key for imgproxy signing | Empty |
-| `IMGPROXY_SALT` | Hex salt for imgproxy signing | Empty |
-| `IMGPROXY_BASE_URL` | Public imgproxy route (Caddy strips the prefix) | `http://localhost/imgproxy` |
 
 ---
 

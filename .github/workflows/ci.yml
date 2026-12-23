@@ -505,10 +505,6 @@ jobs:
         shell: pwsh
         run: |
           Copy-Item .env.example .env
-          # imgproxy signing is mandatory in Compose; deterministic low-entropy
-          # values are sufficient for config rendering and are never deployed.
-          $env:IMGPROXY_KEY = [string]::new('0', 64)
-          $env:IMGPROXY_SALT = [string]::new('1', 64)
           docker compose -f docker-compose.yml config
           # Also validate the merged load-and-chaos stack (base + infra + go +
           # CI override). WS_HUB_INTERNAL_SECRET is referenced by the fragment.

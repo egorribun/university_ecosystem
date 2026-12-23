@@ -58,6 +58,7 @@ def _cleanup1212_key(path: pathlib.Path) -> str | None:
         **(globals().get("_MUTBATCH_PINS") or {}),
         **(globals().get("_SENTRYQUIET_PINS") or {}),
         **(globals().get("_SPANSCRUB_PINS") or {}),
+        **(globals().get("_IMGPROXY_PINS") or {}),
     }
     if key in sources or key in _CLEANUP1212_RENAMES or key in newer:
         return key
@@ -54383,6 +54384,8 @@ _DBERROR_REVERSALS = (
 
 
 def _dberror_source_predecessor(path: str, actual: bytes) -> bytes:
+    # The newer imgproxy removal layer restores its exact predecessor first.
+    actual = _imgproxy_source_if_current(path, actual)
     if isinstance(actual, _ProjectedDigest) or path != _DBERROR_SOURCE:
         return actual
     previous, current = _DBERROR_PINS
@@ -54400,6 +54403,8 @@ def _dberror_source_predecessor(path: str, actual: bytes) -> bytes:
 
 
 def _dberror_source_if_current(path: str, actual: bytes) -> bytes:
+    # The newer imgproxy removal layer restores its exact predecessor first.
+    actual = _imgproxy_source_if_current(path, actual)
     if (
         not isinstance(actual, _ProjectedDigest)
         and path == _DBERROR_SOURCE
@@ -54411,7 +54416,10 @@ def _dberror_source_if_current(path: str, actual: bytes) -> bytes:
 
 def test_dberror_rebind_restores_the_exact_predecessor() -> None:
     previous, current = _DBERROR_PINS
-    live = (_CLEANUP1212_ROOT / _DBERROR_SOURCE).read_bytes()
+    # The newer imgproxy removal layer restores its predecessor first.
+    live = _imgproxy_source_if_current(
+        _DBERROR_SOURCE, (_CLEANUP1212_ROOT / _DBERROR_SOURCE).read_bytes()
+    )
     assert hashlib.sha256(live).digest() == current
     restored = _dberror_source_predecessor(_DBERROR_SOURCE, live)
     assert hashlib.sha256(restored).digest() == previous
@@ -54801,8 +54809,12 @@ def test_cleanup1212_sources_bind_the_rebound_identities() -> None:
                 )
             )
         elif path == _CLEANUP1212_SPAN_KEY:
+            # The newer imgproxy removal layer restores its predecessor first.
             assert current == _cleanup1212_logging_span(
-                (root / "app/core/logging.py").read_bytes()
+                _imgproxy_source_if_current(
+                    "app/core/logging.py",
+                    (root / "app/core/logging.py").read_bytes(),
+                )
             )
         else:
             live = (root / _cleanup1212_live_path(path)).read_bytes()
@@ -54917,7 +54929,10 @@ def test_cleanup1212_ledger_companions_follow_the_rebound_digests() -> None:
             assert (
                 live_row["span_sha256"]
                 == _cleanup1212_logging_span(
-                    (root / live_row["path"]).read_bytes()
+                    # The newer imgproxy removal layer restores its predecessor first.
+                    _imgproxy_source_if_current(
+                        live_row["path"], (root / live_row["path"]).read_bytes()
+                    )
                 ).hex()
             )
             assert (
@@ -57119,7 +57134,11 @@ def test_caddy_mount_order_ledger_edit_changes_only_the_companion_digest() -> No
         previous.hex().encode("ascii"), b"", 1
     )
     # The digest the ledger binds is the digest of the live stand source.
-    source = (_CLEANUP1212_ROOT / _CADDY_MOUNT_ORDER_SOURCE).read_bytes()
+    # The newer imgproxy removal layer restores its predecessor first.
+    source = _imgproxy_source_if_current(
+        _CADDY_MOUNT_ORDER_SOURCE,
+        (_CLEANUP1212_ROOT / _CADDY_MOUNT_ORDER_SOURCE).read_bytes(),
+    )
     assert hashlib.sha256(source).digest() == current
 
 
@@ -62095,7 +62114,9 @@ def _renewal_current_view(records: list[dict[str, Any]]) -> list[dict[str, Any]]
     for row in holders:
         row["identity"]["hashed_secret_bytes"] = _renewal_identity(_RENEWAL_IGNORE, 1)
     # The newer Sentry and span privacy rebinds are projected forward with it.
-    return _spanscrub_current_view(_sentryquiet_current_view(rebound))
+    return _imgproxy_current_view(
+        _spanscrub_current_view(_sentryquiet_current_view(rebound))
+    )
 
 
 def _renewal_source_predecessor(path: str, actual: bytes) -> bytes:
@@ -67475,6 +67496,8 @@ def _spanscrub_reversals(path: str) -> tuple[tuple[bytes, bytes], ...]:
 
 
 def _spanscrub_source_predecessor(path: str, actual: bytes) -> bytes:
+    # The newer imgproxy removal layer restores its exact predecessor first.
+    actual = _imgproxy_source_if_current(path, actual)
     pins = _SPANSCRUB_PINS.get(path)
     if isinstance(actual, _ProjectedDigest) or pins is None:
         return actual
@@ -67494,6 +67517,8 @@ def _spanscrub_source_predecessor(path: str, actual: bytes) -> bytes:
 
 
 def _spanscrub_source_if_current(path: str, actual: bytes) -> bytes:
+    # The newer imgproxy removal layer restores its exact predecessor first.
+    actual = _imgproxy_source_if_current(path, actual)
     if (
         not isinstance(actual, _ProjectedDigest)
         and path in _SPANSCRUB_PINS
@@ -67525,7 +67550,8 @@ def _spanscrub_current_view(records: list[dict[str, Any]]) -> list[dict[str, Any
 
 
 def _spanscrub_live_bytes(path: str) -> bytes:
-    return (_CLEANUP1212_ROOT / path).read_bytes()
+    # The newer imgproxy removal layer restores its predecessor first.
+    return _imgproxy_source_if_current(path, (_CLEANUP1212_ROOT / path).read_bytes())
 
 
 def test_spanscrub_rebind_restores_exact_predecessors() -> None:
@@ -67654,3 +67680,795 @@ def test_spanscrub_structural_checks_decide_for_a_pinned_edit(
     )
     with pytest.raises(AssertionError, match="SHA-256 changed"):
         _spanscrub_source_predecessor(path, changed)
+
+
+# imgproxy was removed: no application code used it (owner decision, 2026-12-22).
+# The bound sources lost its service, settings, secrets and contract text, and
+# compliance_service.py lost the leftover Spotify field name (one-off permission,
+# 2026-12-23). Three Semgrep companions and the reported span of the logging regex
+# finding (two redacted key names shorter) changed, so their ledger digests and the
+# identities of records 417, 418, 431 and 495 are rebound one to one. This newest
+# layer gives every older layer the exact previous bytes. No identity is added.
+# path -> (exact predecessor digest, exact current digest)
+_IMGPROXY_PINS = {
+    ".github/workflows/ci.yml": (
+        bytes.fromhex(
+            "29 de f0 62 c6 44 21 35 97 34 66 2c 8f 0c 7a ac"
+            " 64 03 fb d9 a9 58 39 f0 58 94 40 b0 bd 10 fa 36"
+        ),
+        bytes.fromhex(
+            "a7 80 17 ab f0 33 e4 19 f1 d1 b0 3c b1 df 48 e9"
+            " 72 8d 37 db 8e 2c fc df 29 3f c9 55 30 ee fd 80"
+        ),
+    ),
+    "app/core/logging.py": (
+        bytes.fromhex(
+            "97 91 7c 6b b6 a1 14 ab f7 89 b7 6c 18 9d 0b a5"
+            " b1 e8 c4 4d a6 7f 6e 07 a4 c4 0d d9 a4 a7 d3 dc"
+        ),
+        bytes.fromhex(
+            "02 03 c3 ca 1b 76 44 c9 a0 94 b9 64 01 13 9d 67"
+            " bd 4a 87 eb 3c e6 ac 85 dd fd a1 43 6a 10 af 47"
+        ),
+    ),
+    "app/services/user/compliance_service.py": (
+        bytes.fromhex(
+            "1c 44 1f ed e4 ac e7 a4 6a 6b 80 77 89 ce dd 54"
+            " 36 75 69 e3 df 91 7d 35 23 08 2f 30 3c 08 6a 7b"
+        ),
+        bytes.fromhex(
+            "fa fa 7d ff 54 53 dd 63 77 f2 36 c9 49 2a b5 ee"
+            " c0 e0 8d 7c af 5e e1 ed ba 89 20 8b de eb 76 bb"
+        ),
+    ),
+    "scripts/live_stand.py": (
+        bytes.fromhex(
+            "36 56 9c b6 4b 34 f3 af af 6f 65 e9 ba fe 4b 82"
+            " e0 b0 ab 00 06 ea 48 42 5e e1 67 44 d6 42 67 a6"
+        ),
+        bytes.fromhex(
+            "47 64 19 80 75 7f 1b c6 88 f8 78 d9 43 98 44 da"
+            " d2 ed 28 e8 9f e5 4b f2 b9 1e fb 87 cd eb 30 f2"
+        ),
+    ),
+    "tests/test_docker_startup_contracts.py": (
+        bytes.fromhex(
+            "7a ca db f6 5f fb 7b dc ce a0 30 75 42 1e 7b 55"
+            " 4a 10 4b 1e 4b c8 f5 f6 a3 cd 2a 00 66 81 cb 1d"
+        ),
+        bytes.fromhex(
+            "a2 fe f0 79 32 d1 9c 30 a2 39 1c d0 dc 9c 87 29"
+            " d1 b0 0f 95 d2 1a 69 bb 3a 26 cf c6 7a c2 9d 99"
+        ),
+    ),
+    "tests/test_logging_pii_redaction_contract.py": (
+        bytes.fromhex(
+            "5b 1d 60 10 eb 48 f3 d8 5b da d9 0d 60 9a 28 b1"
+            " 28 e5 4d ba 61 57 32 8a 18 85 32 94 17 85 cf d2"
+        ),
+        bytes.fromhex(
+            "9e 53 55 dd 77 cd 2a 80 fd 2e 54 aa 02 d1 96 ba"
+            " eb 4c 26 39 11 f2 14 42 01 3b ec 7f 52 d5 7b 61"
+        ),
+    ),
+    "quality/security-false-positive-dispositions.json": (
+        bytes.fromhex(
+            "5d d2 06 ef c3 dd 1c e9 a8 80 28 14 41 89 4c 24"
+            " 7b aa b9 45 50 b4 00 3c 88 d4 f1 7f 47 57 40 a8"
+        ),
+        bytes.fromhex(
+            "64 d0 e9 a7 4c 18 12 71 a4 15 41 9f 13 78 07 a1"
+            " 91 d1 ed 87 c9 ad d0 40 36 3b 3d c2 6c d3 7b 4d"
+        ),
+    ),
+    "quality/semgrep-dispositions.json": (
+        bytes.fromhex(
+            "df fa c7 09 a2 c7 cb bd eb 6b 42 b9 c5 11 0a b6"
+            " 4f 9a e0 35 53 37 ad 4b 89 3e 3e 41 28 d0 de 09"
+        ),
+        bytes.fromhex(
+            "32 37 2f 30 d0 d0 dc 65 a9 fc 55 23 70 9e e9 e2"
+            " 9e 9f 89 3c 12 93 34 77 bb 7c 62 4b 5b ef c4 c0"
+        ),
+    ),
+}
+_IMGPROXY_LEDGER = "quality/semgrep-dispositions.json"
+_IMGPROXY_POLICY = "quality/security-false-positive-dispositions.json"
+_IMGPROXY_SPAN_RECORD = 418
+# (exact predecessor digest, exact current digest) of the reported span
+_IMGPROXY_SPAN = (
+    bytes.fromhex(
+        "23 2b a8 84 5b a5 5c 47 31 a6 f8 b4 16 0d b1 dd"
+        " ec d7 eb a7 3e 3b d0 60 f8 38 28 ce c0 5a fd 0d"
+    ),
+    bytes.fromhex(
+        "1a 46 5a c7 9e 98 b2 d6 7a d5 1d 5a a0 4d 5f c4"
+        " 73 a2 04 3b b4 43 a3 24 a2 fb 45 0b 83 81 ff 7b"
+    ),
+)
+_IMGPROXY_COMPANIONS = {
+    # policy record index -> Semgrep companion whose ledger digest it approves
+    417: "tests/test_logging_pii_redaction_contract.py",
+    431: "app/services/user/compliance_service.py",
+    495: "scripts/live_stand.py",
+}
+# Source edits per path, current text first, applied in order. Each current
+# fragment occurs once in its source. Image digests stay split: joined, the
+# scanner reads a credential.
+_IMGPROXY_REVERSALS = {
+    ".github/workflows/ci.yml": (
+        (
+            b"          Copy-Item .env.example .env\n"
+            b"          docker compose -f docker-compose.yml config\n",
+            b"          Copy-Item .env.example .env\n"
+            b"          # imgproxy signing is mandatory in Compose; deterministic low-entropy\n"
+            b"          # values are sufficient for config rendering and are never deployed.\n"
+            b"          $env:IMGPROXY_KEY = [string]::new('0', 64)\n"
+            b"          $env:IMGPROXY_SALT = [string]::new('1', 64)\n"
+            b"          docker compose -f docker-compose.yml config\n",
+        ),
+    ),
+    "app/core/logging.py": (
+        (
+            b'        "mfa_trusted_device_hmac_keys",\n        "database_url",\n',
+            b'        "mfa_trusted_device_hmac_keys",\n'
+            b'        "imgproxy_key",\n'
+            b'        "imgproxy_salt",\n'
+            b'        "database_url",\n',
+        ),
+    ),
+    "app/services/user/compliance_service.py": (
+        (
+            b'                "password",\n                "avatar_url",\n',
+            b'                "password",\n'
+            b'                "spotify_connected",\n'
+            b'                "avatar_url",\n',
+        ),
+    ),
+    "scripts/live_stand.py": (
+        (
+            b'    ("TEMPORAL_WEB", "temporal", 7243),\n'
+            b'    ("GRAFANA", "grafana", 3000),\n',
+            b'    ("TEMPORAL_WEB", "temporal", 7243),\n'
+            b'    ("IMGPROXY", "imgproxy", 8080),\n'
+            b'    ("GRAFANA", "grafana", 3000),\n',
+        ),
+        (
+            b'    "TEMPORAL_WEB",\n    "GRAFANA",\n',
+            b'    "TEMPORAL_WEB",\n    "IMGPROXY",\n    "GRAFANA",\n',
+        ),
+        (
+            b'    "TEMPORAL_WEB": 7243,\n    "GRAFANA": 3000,\n',
+            b'    "TEMPORAL_WEB": 7243,\n    "IMGPROXY": 8082,\n    "GRAFANA": 3000,\n',
+        ),
+        (
+            b'    "gateway",\n    "mailpit",\n',
+            b'    "gateway",\n    "imgproxy",\n    "mailpit",\n',
+        ),
+    ),
+    "tests/test_docker_startup_contracts.py": (
+        (
+            b"\n"
+            b"\n"
+            b"def test_prepare_only_requires_live_stand_inputs_and_validates_vapid_shape() -> None:\n",
+            b"\n"
+            b"    imgproxy_function = _powershell_function(\n"
+            b'        script, "Ensure-ImgproxyEnvironment", "Ensure-MetricsEnvironment"\n'
+            b"    )\n"
+            b'    assert "(?:[0-9a-fA-F]{2}){$($spec.Bytes),}" in imgproxy_function\n'
+            b'    assert "HexLength" not in imgproxy_function\n'
+            b"\n"
+            b"\n"
+            b"def test_prepare_only_requires_live_stand_inputs_and_validates_vapid_shape() -> None:\n",
+        ),
+        (
+            b'        "TEMPORAL_GRPC",\n'
+            b'        "TEMPORAL_WEB",\n'
+            b'        "GRAFANA",\n'
+            b'        "PROMETHEUS",\n',
+            b'        "TEMPORAL_GRPC",\n'
+            b'        "TEMPORAL_WEB",\n'
+            b'        "IMGPROXY",\n'
+            b'        "GRAFANA",\n'
+            b'        "PROMETHEUS",\n',
+        ),
+        (
+            b"    fresh_setup = script[\n"
+            b'        script.index("if ($needsEnvDocker -and $needsEnvCompose)") : script.index(\n'
+            b'            "# Enable authenticated Prometheus scraping"\n'
+            b"        )\n"
+            b"    ]\n",
+            b"    fresh_setup = script[\n"
+            b'        script.index("if ($needsEnvDocker -and $needsEnvCompose)") : script.index(\n'
+            b'            "# Enable signed imgproxy URLs"\n'
+            b"        )\n"
+            b"    ]\n",
+        ),
+        (
+            b'        "INTERNAL_HMAC_SECRET",\n'
+            b'        "METRICS_BASIC_AUTH_PASSWORD",\n'
+            b"    }\n"
+            b"\n",
+            b'        "INTERNAL_HMAC_SECRET",\n'
+            b'        "METRICS_BASIC_AUTH_PASSWORD",\n'
+            b'        "IMGPROXY_KEY",\n'
+            b'        "IMGPROXY_SALT",\n'
+            b"    }\n"
+            b"\n",
+        ),
+        (
+            b'    assert "openssl dgst -sha256 -sign .secrets/jwt_rs256.pem" in workflow\n'
+            b'    assert "nightly-temporal-token" not in workflow\n'
+            b"\n"
+            b"\n",
+            b'    assert "openssl dgst -sha256 -sign .secrets/jwt_rs256.pem" in workflow\n'
+            b'    assert "nightly-temporal-token" not in workflow\n'
+            b'    for name in ("IMGPROXY_KEY", "IMGPROXY_SALT"):\n'
+            b'        assert re.search(rf"{name}: [\'\\"]?[0-9a-f]{{64}}[\'\\"]?", workflow)\n'
+            b"\n"
+            b"\n",
+        ),
+        (
+            b'        "GRAFANA_ADMIN_USER",\n'
+            b'        "GRAFANA_ADMIN_PASSWORD",\n'
+            b'        "ENABLE_METRICS_ENDPOINT",\n'
+            b'        "METRICS_BASIC_AUTH_USERNAME",\n',
+            b'        "GRAFANA_ADMIN_USER",\n'
+            b'        "GRAFANA_ADMIN_PASSWORD",\n'
+            b'        "IMGPROXY_KEY",\n'
+            b'        "IMGPROXY_SALT",\n'
+            b'        "IMGPROXY_BASE_URL",\n'
+            b'        "ENABLE_METRICS_ENDPOINT",\n'
+            b'        "METRICS_BASIC_AUTH_USERNAME",\n',
+        ),
+        (
+            b'    assert values["ALGORITHM"] == "RS256"\n'
+            b'    assert values["JWT_PRIVATE_KEY_PATH"] == ".secrets/jwt_rs256.pem"\n'
+            b'    assert values["ENABLE_METRICS_ENDPOINT"].lower() == "true"\n'
+            b'    assert values["METRICS_BASIC_AUTH_USERNAME"] == "metrics_scraper"\n'
+            b"\n"
+            b"\n",
+            b'    assert values["ALGORITHM"] == "RS256"\n'
+            b'    assert values["JWT_PRIVATE_KEY_PATH"] == ".secrets/jwt_rs256.pem"\n'
+            b'    assert values["IMGPROXY_BASE_URL"] == "http://localhost/imgproxy"\n'
+            b'    assert values["ENABLE_METRICS_ENDPOINT"].lower() == "true"\n'
+            b'    assert values["METRICS_BASIC_AUTH_USERNAME"] == "metrics_scraper"\n'
+            b"\n"
+            b"\n"
+            b"def test_imgproxy_signing_is_wired_end_to_end() -> None:\n"
+            b'    launcher = _read("start-docker.ps1")\n'
+            b"\n"
+            b'    assert "$imgproxyKey" in launcher\n'
+            b'    assert "$imgproxySalt" in launcher\n'
+            b'    assert "Ensure-ImgproxyEnvironment" in launcher\n'
+            b"    expected_image = (\n"
+            b'        "darthsim/imgproxy:v4.0.17@sha256:"\n'
+            b'        "db0b4b9cd690c8b3590203dea300fb75'
+            b'9a18c4ec2af7b37424f0bdef23ce317d"\n'
+            b"    )\n"
+            b'    for relative_path in ("docker-compose.yml", "docker-compose.full.yml"):\n'
+            b"        compose = _compose(relative_path)\n"
+            b'        service = compose["services"]["imgproxy"]\n'
+            b'        image_proxy = service["environment"]\n'
+            b'        assert service["image"] == expected_image\n'
+            b'        assert "is required" in image_proxy["IMGPROXY_KEY"]\n'
+            b'        assert "is required" in image_proxy["IMGPROXY_SALT"]\n'
+            b'        assert image_proxy["IMGPROXY_ALLOWED_SOURCES"] == "http://backend:8000/static/"\n'
+            b'        assert image_proxy["IMGPROXY_DEVELOPMENT_ERRORS_MODE"] == "false"\n'
+            b'        assert image_proxy["IMGPROXY_USE_LAST_MODIFIED"] == "false"\n'
+            b'        assert service["healthcheck"]["test"] == ["CMD", "imgproxy", "health"]\n'
+            b'        if relative_path == "docker-compose.yml":\n'
+            b'            assert image_proxy["IMGPROXY_USE_ETAG"] == "true"\n'
+            b'            assert service["networks"] == ["service_net"]\n'
+            b'            assert "ports" not in service\n'
+            b"        else:\n"
+            b'            assert image_proxy["IMGPROXY_USE_ETAG"] == "false"\n'
+            b'            assert service["networks"] == ["internal", "public"]\n'
+            b'            assert service["ports"] == ["127.0.0.1:8082:8080"]\n'
+            b"\n"
+            b'    for relative_path in ("services/caddy/Caddyfile", "infrastructure/Caddyfile"):\n'
+            b"        caddyfile = _read(relative_path)\n"
+            b'        assert "handle_path /imgproxy/*" in caddyfile\n'
+            b'        assert "reverse_proxy imgproxy:8080" in caddyfile\n'
+            b"\n"
+            b"\n",
+        ),
+        (
+            b'        "prometheus",\n'
+            b'        "frontend",\n'
+            b'        "nats",\n'
+            b'        "outbox-worker",\n',
+            b'        "prometheus",\n'
+            b'        "frontend",\n'
+            b'        "imgproxy",\n'
+            b'        "nats",\n'
+            b'        "outbox-worker",\n',
+        ),
+        (
+            b'        "gateway",\n        "ws-hub",\n        "caddy",\n    }\n',
+            b'        "gateway",\n'
+            b'        "ws-hub",\n'
+            b'        "imgproxy",\n'
+            b'        "caddy",\n'
+            b"    }\n",
+        ),
+        (
+            b"\n"
+            b"\n"
+            b"def test_primary_ci_validates_the_merged_load_test_compose_stack() -> None:\n"
+            b'    workflow = _read(".github/workflows/ci.yml")\n'
+            b"    block = workflow[\n",
+            b"\n"
+            b"\n"
+            b"def test_primary_ci_validates_compose_with_required_imgproxy_secrets() -> None:\n"
+            b'    workflow = _read(".github/workflows/ci.yml")\n'
+            b"    block = workflow[\n",
+        ),
+        (
+            b"    ]\n"
+            b"\n"
+            b'    assert "docker compose -f docker-compose.yml config" in block\n'
+            b"    assert (\n",
+            b"    ]\n"
+            b"\n"
+            b'    first_config = block.index("docker compose -f docker-compose.yml config")\n'
+            b'    assert block.index("$env:IMGPROXY_KEY") < first_config\n'
+            b'    assert block.index("$env:IMGPROXY_SALT") < first_config\n'
+            b"    assert (\n",
+        ),
+    ),
+    "tests/test_logging_pii_redaction_contract.py": (
+        (
+            b'        ("otpauthUrl", "synthetic-value"),\n    ],\n',
+            b'        ("otpauthUrl", "synthetic-value"),\n'
+            b'        ("imgproxy_key", "synthetic-value"),\n'
+            b'        ("imgproxy_salt", "synthetic-value"),\n'
+            b"    ],\n",
+        ),
+        (
+            b'        "otpauthUrl",\n    ],\n',
+            b'        "otpauthUrl",\n'
+            b'        "imgproxy_key",\n'
+            b'        "imgproxy_salt",\n'
+            b"    ],\n",
+        ),
+    ),
+    "quality/security-false-positive-dispositions.json": (
+        (
+            b'        "hashed_secret_bytes": [\n'
+            b"          100,\n"
+            b"          177,\n"
+            b"          39,\n"
+            b"          186,\n"
+            b"          163,\n"
+            b"          105,\n"
+            b"          254,\n"
+            b"          71,\n"
+            b"          115,\n"
+            b"          120,\n"
+            b"          231,\n"
+            b"          58,\n"
+            b"          89,\n"
+            b"          8,\n"
+            b"          116,\n"
+            b"          171,\n"
+            b"          12,\n"
+            b"          208,\n"
+            b"          50,\n"
+            b"          227\n"
+            b"        ],\n",
+            b'        "hashed_secret_bytes": [\n'
+            b"          163,\n"
+            b"          156,\n"
+            b"          34,\n"
+            b"          191,\n"
+            b"          45,\n"
+            b"          145,\n"
+            b"          246,\n"
+            b"          14,\n"
+            b"          120,\n"
+            b"          80,\n"
+            b"          166,\n"
+            b"          98,\n"
+            b"          171,\n"
+            b"          132,\n"
+            b"          118,\n"
+            b"          191,\n"
+            b"          74,\n"
+            b"          254,\n"
+            b"          246,\n"
+            b"          36\n"
+            b"        ],\n",
+        ),
+        (
+            b'        "hashed_secret_bytes": [\n'
+            b"          101,\n"
+            b"          219,\n"
+            b"          124,\n"
+            b"          75,\n"
+            b"          18,\n"
+            b"          161,\n"
+            b"          242,\n"
+            b"          124,\n"
+            b"          129,\n"
+            b"          18,\n"
+            b"          133,\n"
+            b"          231,\n"
+            b"          161,\n"
+            b"          243,\n"
+            b"          152,\n"
+            b"          237,\n"
+            b"          155,\n"
+            b"          63,\n"
+            b"          243,\n"
+            b"          249\n"
+            b"        ],\n",
+            b'        "hashed_secret_bytes": [\n'
+            b"          12,\n"
+            b"          216,\n"
+            b"          124,\n"
+            b"          237,\n"
+            b"          98,\n"
+            b"          145,\n"
+            b"          28,\n"
+            b"          24,\n"
+            b"          37,\n"
+            b"          74,\n"
+            b"          128,\n"
+            b"          57,\n"
+            b"          212,\n"
+            b"          104,\n"
+            b"          226,\n"
+            b"          20,\n"
+            b"          227,\n"
+            b"          239,\n"
+            b"          39,\n"
+            b"          103\n"
+            b"        ],\n",
+        ),
+        (
+            b'        "hashed_secret_bytes": [\n'
+            b"          2,\n"
+            b"          87,\n"
+            b"          62,\n"
+            b"          84,\n"
+            b"          88,\n"
+            b"          220,\n"
+            b"          52,\n"
+            b"          138,\n"
+            b"          65,\n"
+            b"          7,\n"
+            b"          158,\n"
+            b"          92,\n"
+            b"          64,\n"
+            b"          146,\n"
+            b"          9,\n"
+            b"          182,\n"
+            b"          208,\n"
+            b"          83,\n"
+            b"          97,\n"
+            b"          101\n"
+            b"        ],\n",
+            b'        "hashed_secret_bytes": [\n'
+            b"          140,\n"
+            b"          8,\n"
+            b"          78,\n"
+            b"          65,\n"
+            b"          218,\n"
+            b"          60,\n"
+            b"          19,\n"
+            b"          47,\n"
+            b"          98,\n"
+            b"          251,\n"
+            b"          211,\n"
+            b"          104,\n"
+            b"          22,\n"
+            b"          139,\n"
+            b"          31,\n"
+            b"          200,\n"
+            b"          192,\n"
+            b"          182,\n"
+            b"          212,\n"
+            b"          170\n"
+            b"        ],\n",
+        ),
+        (
+            b'        "hashed_secret_bytes": [\n'
+            b"          49,\n"
+            b"          252,\n"
+            b"          224,\n"
+            b"          154,\n"
+            b"          213,\n"
+            b"          223,\n"
+            b"          174,\n"
+            b"          198,\n"
+            b"          184,\n"
+            b"          249,\n"
+            b"          124,\n"
+            b"          110,\n"
+            b"          237,\n"
+            b"          142,\n"
+            b"          175,\n"
+            b"          169,\n"
+            b"          97,\n"
+            b"          48,\n"
+            b"          93,\n"
+            b"          96\n"
+            b"        ],\n",
+            b'        "hashed_secret_bytes": [\n'
+            b"          70,\n"
+            b"          73,\n"
+            b"          250,\n"
+            b"          72,\n"
+            b"          223,\n"
+            b"          38,\n"
+            b"          38,\n"
+            b"          160,\n"
+            b"          29,\n"
+            b"          40,\n"
+            b"          243,\n"
+            b"          85,\n"
+            b"          99,\n"
+            b"          88,\n"
+            b"          175,\n"
+            b"          133,\n"
+            b"          250,\n"
+            b"          66,\n"
+            b"          90,\n"
+            b"          22\n"
+            b"        ],\n",
+        ),
+    ),
+    "quality/semgrep-dispositions.json": (
+        (
+            b'          "path": "scripts/live_stand.py",\n'
+            b'          "sha256": "47641980757f1bc688f878d9439844da'
+            b'd2ed28e89fe54bf2b91efb87cdeb30f2"\n'
+            b"        },\n",
+            b'          "path": "scripts/live_stand.py",\n'
+            b'          "sha256": "36569cb64b34f3afaf6f65e9bafe4b82'
+            b'e0b0ab0006ea48425ee16744d64267a6"\n'
+            b"        },\n",
+        ),
+        (
+            b'          "path": "tests/test_logging_pii_redaction_contract.py",\n'
+            b'          "sha256": "9e5355dd77cd2a80fd2e54aa02d196ba'
+            b'eb4c263911f21442013bec7f52d57b61"\n'
+            b"        },\n",
+            b'          "path": "tests/test_logging_pii_redaction_contract.py",\n'
+            b'          "sha256": "5b1d6010eb48f3d85bdad90d609a28b1'
+            b'28e54dba6157328a188532941785cfd2"\n'
+            b"        },\n",
+        ),
+        (
+            b'      "reason": "Candidate false positive for catastrophic regex backtracking only. The email matcher bounds its first label and separates repeated letter-only labels with literal dots; phone quantifiers are fixed-width, UUID matching is fixed-width, and local scanning is monotonic. Current OTel logging reuses the central redactors with a fixed number of additional passes. Inputs are not length-capped, so this does not claim bounded cost for arbitrarily large log strings.",\n'
+            b'      "span_sha256": "1a465ac79e98b2d67ad51d5aa04d5fc4'
+            b'73a2043bb443a324a2fb450b8381ff7b"\n'
+            b"    },\n",
+            b'      "reason": "Candidate false positive for catastrophic regex backtracking only. The email matcher bounds its first label and separates repeated letter-only labels with literal dots; phone quantifiers are fixed-width, UUID matching is fixed-width, and local scanning is monotonic. Current OTel logging reuses the central redactors with a fixed number of additional passes. Inputs are not length-capped, so this does not claim bounded cost for arbitrarily large log strings.",\n'
+            b'      "span_sha256": "232ba8845ba55c4731a6f8b4160db1dd'
+            b'ecd7eba73e3bd060f83828cec05afd0d"\n'
+            b"    },\n",
+        ),
+        (
+            b'          "path": "app/services/user/compliance_service.py",\n'
+            b'          "sha256": "fafa7dff5453dd6377f236c9492ab5ee'
+            b'c0e08d7caf5ee1edba89208bdeeb76bb"\n'
+            b"        },\n",
+            b'          "path": "app/services/user/compliance_service.py",\n'
+            b'          "sha256": "1c441fede4ace7a46a6b807789cedd54'
+            b'367569e3df917d3523082f303c086a7b"\n'
+            b"        },\n",
+        ),
+    ),
+}
+
+
+def _imgproxy_source_predecessor(path: str, actual: bytes) -> bytes:
+    pins = _IMGPROXY_PINS.get(path)
+    if isinstance(actual, _ProjectedDigest) or pins is None:
+        return actual
+    previous, current = pins
+    digest = hashlib.sha256(actual).digest()
+    if digest == previous:
+        return actual
+    message = f"conditional disposition source file SHA-256 changed: {path}"
+    assert digest == current, message
+    restored = actual
+    for current_fragment, predecessor_fragment in _IMGPROXY_REVERSALS[path]:
+        assert restored.count(current_fragment) == 1, message
+        assert restored.count(predecessor_fragment) == 0, message
+        restored = restored.replace(current_fragment, predecessor_fragment, 1)
+    assert hashlib.sha256(restored).digest() == previous, message
+    return restored
+
+
+def _imgproxy_source_if_current(path: str, actual: bytes) -> bytes:
+    if (
+        not isinstance(actual, _ProjectedDigest)
+        and path in _IMGPROXY_PINS
+        and hashlib.sha256(actual).digest() == _IMGPROXY_PINS[path][1]
+    ):
+        return _imgproxy_source_predecessor(path, actual)
+    return actual
+
+
+def _imgproxy_literal(index: int, generation: int) -> str:
+    if index == _IMGPROXY_SPAN_RECORD:
+        return _IMGPROXY_SPAN[generation].hex()
+    return _IMGPROXY_PINS[_IMGPROXY_COMPANIONS[index]][generation].hex()
+
+
+def _imgproxy_identity(index: int, generation: int) -> list[int]:
+    return _nov15_identity(_imgproxy_literal(index, generation))
+
+
+def _imgproxy_records() -> list[int]:
+    return sorted([*_IMGPROXY_COMPANIONS, _IMGPROXY_SPAN_RECORD])
+
+
+def _imgproxy_current_view(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Forward-project the previous companion identities to the live ones.
+
+    The live verifier matches the live ledger literals; a slice without a
+    predecessor is returned unchanged.
+    """
+
+    rebound = copy.deepcopy(records)
+    for index in _imgproxy_records():
+        holders = [
+            row
+            for row in rebound
+            if isinstance(row, dict)
+            and row.get("identity", {}).get("path") == _IMGPROXY_LEDGER
+            and row["identity"].get("hashed_secret_bytes")
+            == _imgproxy_identity(index, 0)
+        ]
+        assert len(holders) <= 1, (
+            "predecessor companion digest must appear at most once"
+        )
+        for row in holders:
+            row["identity"]["hashed_secret_bytes"] = _imgproxy_identity(index, 1)
+    return rebound
+
+
+def _imgproxy_live_bytes(path: str) -> bytes:
+    return (_CLEANUP1212_ROOT / path).read_bytes()
+
+
+def test_imgproxy_removal_restores_exact_predecessors() -> None:
+    for path, (previous, current) in _IMGPROXY_PINS.items():
+        live = _imgproxy_live_bytes(path)
+        assert hashlib.sha256(live).digest() == current
+        restored = _imgproxy_source_predecessor(path, live)
+        assert hashlib.sha256(restored).digest() == previous
+        assert _imgproxy_source_predecessor(path, restored) == restored
+        assert _imgproxy_source_if_current(path, live) == restored
+        assert _imgproxy_source_if_current(path, restored) == restored
+        # An unknown generation passes through to the older layers unchanged.
+        assert _imgproxy_source_if_current(path, live + b"\n") == live + b"\n"
+    assert _imgproxy_source_predecessor("unrelated", b"same") == b"same"
+    assert _imgproxy_source_if_current("unrelated", b"same") == b"same"
+
+
+def test_imgproxy_removal_layer_heads_the_source_chain() -> None:
+    # Every older layer sees the generation below this one whatever path reaches it.
+    for path, (previous, _current) in _IMGPROXY_PINS.items():
+        live = _imgproxy_live_bytes(path)
+        restored = _imgproxy_source_predecessor(path, live)
+        assert hashlib.sha256(restored).digest() == previous
+        for layer in (
+            _spanscrub_source_if_current,
+            _sentryquiet_source_if_current,
+            _hostfix_source_if_current,
+            _spanprivacy_source_if_current,
+            _upsarif_source_if_current,
+            _onest532_source_if_current,
+            _spotify_source_if_current,
+            _renewal_source_if_current,
+            _sarifretire_source_if_current,
+            _shard_rerun_source_if_current,
+            _cleanup1212_source_if_current,
+        ):
+            assert layer(path, live) == layer(path, restored)
+        assert Path(_CLEANUP1212_ROOT / path).read_bytes() == (
+            _cleanup1212_source_if_current(path, live)
+        )
+
+
+def test_imgproxy_removal_rebinds_four_literals_and_identities() -> None:
+    ledger_live = _imgproxy_live_bytes(_IMGPROXY_LEDGER)
+    for path in _IMGPROXY_COMPANIONS.values():
+        previous_digest, current_digest = _IMGPROXY_PINS[path]
+        assert ledger_live.count(current_digest.hex().encode("ascii")) == 1
+        assert previous_digest.hex().encode("ascii") not in ledger_live
+        assert hashlib.sha256(_imgproxy_live_bytes(path)).digest() == current_digest
+    lines = _imgproxy_live_bytes("app/core/logging.py").decode().split("\n")
+    # The reviewed span ends two lines earlier: the two key names are gone.
+    assert (
+        hashlib.sha256("\n".join(lines[49:215]).encode()).digest()
+        == (_IMGPROXY_SPAN[1])
+    )
+    assert ledger_live.count(_IMGPROXY_SPAN[1].hex().encode("ascii")) == 1
+    assert _IMGPROXY_SPAN[0].hex().encode("ascii") not in ledger_live
+    live = _imgproxy_live_bytes(_IMGPROXY_POLICY)
+    records = json.loads(live)["records"]
+    previous = json.loads(_imgproxy_source_predecessor(_IMGPROXY_POLICY, live))[
+        "records"
+    ]
+    changed = [
+        index
+        for index, (row, prior) in enumerate(zip(records, previous, strict=True))
+        if row != prior
+    ]
+    assert changed == _imgproxy_records()
+    for index in changed:
+        keys = {
+            key for key in records[index] if records[index][key] != previous[index][key]
+        }
+        assert keys == {"identity"}
+    assert _imgproxy_current_view(previous) == records
+    assert _imgproxy_current_view(records) == records
+    with pytest.raises(AssertionError, match="must appear at most once"):
+        _imgproxy_current_view([*previous, previous[changed[0]]])
+
+
+def test_imgproxy_removal_adds_no_identity() -> None:
+    root = Path(__file__).resolve().parents[1]
+    policy = json.loads(_cleanup1212_read_policy(root))
+    assert len(policy["records"]) == 524
+    ledger = json.loads((root / "quality/semgrep-dispositions.json").read_bytes())
+    assert len(ledger["dispositions"]) == 15
+    baseline = json.loads((root / ".secrets.baseline").read_bytes())
+    assert sum(len(findings) for findings in baseline["results"].values()) == 242
+
+
+@pytest.mark.parametrize("path", sorted(_IMGPROXY_PINS))
+@pytest.mark.parametrize("mutation", ["append", "duplicate", "missing", "moved"])
+def test_imgproxy_removal_projection_rejects_spoofed_source(
+    path: str, mutation: str
+) -> None:
+    actual = _imgproxy_live_bytes(path)
+    current_fragment, predecessor_fragment = _IMGPROXY_REVERSALS[path][0]
+    if mutation == "append":
+        changed = actual + b"\n"
+    elif mutation == "duplicate":
+        changed = actual.replace(current_fragment, current_fragment * 2, 1)
+    elif mutation == "missing":
+        changed = actual.replace(current_fragment, b"", 1)
+    else:
+        changed = actual.replace(current_fragment, predecessor_fragment, 1)
+        changed += current_fragment
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _imgproxy_source_predecessor(path, changed)
+
+
+@pytest.mark.parametrize(
+    ("path", "index"),
+    [
+        (path, index)
+        for path in sorted(_IMGPROXY_PINS)
+        for index in range(len(_IMGPROXY_REVERSALS[path]))
+    ],
+)
+@pytest.mark.parametrize("mutation", ["duplicate", "missing", "moved"])
+def test_imgproxy_removal_structural_checks_decide_for_a_pinned_edit(
+    path: str, index: int, mutation: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    actual = _imgproxy_live_bytes(path)
+    current_fragment, predecessor_fragment = _IMGPROXY_REVERSALS[path][index]
+    assert actual.count(current_fragment) == 1
+    if mutation == "duplicate":
+        changed = actual.replace(current_fragment, current_fragment * 2, 1)
+    elif mutation == "missing":
+        changed = actual.replace(current_fragment, b"", 1)
+    else:
+        changed = actual.replace(current_fragment, predecessor_fragment, 1)
+        changed += current_fragment
+    previous, _ = _IMGPROXY_PINS[path]
+    # Pin the edited bytes as current so only the fragment checks decide.
+    monkeypatch.setitem(
+        _IMGPROXY_PINS, path, (previous, hashlib.sha256(changed).digest())
+    )
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _imgproxy_source_predecessor(path, changed)

@@ -79,7 +79,7 @@ Compose не отрендерит конфигурацию, пока не зад
 
 | Вход | Что это | Должен совпадать с |
 | --- | --- | --- |
-| `.env` (корень репозитория) | Источник интерполяции Compose; базовый файл требует 17 ключей, даже если production-файл сбрасывает их для Python-сервисов: `DATABASE_URL`, `MIGRATION_DATABASE_URL`, `NOTIFICATIONS_DATABASE_URL`, `SECRET_KEY`, `REDIS_PASSWORD`, `REVOCATION_REDIS_PASSWORD`, `NATS_PASSWORD`, `POSTGRES_PASSWORD`, `UE_SPICEDB_DB_PASSWORD`, `UE_TEMPORAL_DB_PASSWORD`, `SPICEDB_PRESHARED_KEY`, `MINIO_ROOT_USER`, `MINIO_ROOT_PASSWORD`, `IMGPROXY_KEY`, `IMGPROXY_SALT`, `INTERNAL_HMAC_SECRET`, `WS_HUB_INTERNAL_SECRET` | см. ниже |
+| `.env` (корень репозитория) | Источник интерполяции Compose; базовый файл требует 15 ключей, даже если production-файл сбрасывает их для Python-сервисов: `DATABASE_URL`, `MIGRATION_DATABASE_URL`, `NOTIFICATIONS_DATABASE_URL`, `SECRET_KEY`, `REDIS_PASSWORD`, `REVOCATION_REDIS_PASSWORD`, `NATS_PASSWORD`, `POSTGRES_PASSWORD`, `UE_SPICEDB_DB_PASSWORD`, `UE_TEMPORAL_DB_PASSWORD`, `SPICEDB_PRESHARED_KEY`, `MINIO_ROOT_USER`, `MINIO_ROOT_PASSWORD`, `INTERNAL_HMAC_SECRET`, `WS_HUB_INTERNAL_SECRET` | см. ниже |
 | Файлы секретов `*_SOURCE_FILE` | По файлу на каждую запись блока `secrets:` в `docker-compose.prod.yml`; хранятся вне репозитория | см. ниже |
 | `.secrets/jwt_rs256.pem` | Приватный ключ RS256, монтируется в backend; должен читаться под UID 10001 | публичный ключ ниже |
 | `.secrets/jwt_rs256.pub.pem` | Соответствующий публичный ключ, монтируется в file-processor | PEM выше |
@@ -220,8 +220,6 @@ UE_SPICEDB_DB_PASSWORD=$UE_SPICEDB_DB_PASSWORD
 UE_TEMPORAL_DB_PASSWORD=$UE_TEMPORAL_DB_PASSWORD
 MINIO_ROOT_USER=$MINIO_ROOT_USER
 MINIO_ROOT_PASSWORD=$MINIO_ROOT_PASSWORD
-IMGPROXY_KEY=$(openssl rand -hex 32)
-IMGPROXY_SALT=$(openssl rand -hex 32)
 DATABASE_URL=$(cat "$S/database_url")
 NOTIFICATIONS_DATABASE_URL=$(cat "$S/notifications_database_url")
 MIGRATION_DATABASE_URL=$(cat "$S/migration_database_url")
@@ -400,7 +398,7 @@ Docker Desktop используйте явный opt-in режим:
 
 Core-режим использует тот же проверенный Compose-файл, но запускает только
 приложение и необходимые зависимости: PostgreSQL, Valkey, NATS, объектное
-хранилище SeaweedFS, SpiceDB, flagd, backend, frontend, gateway, ws-hub, workers, imgproxy и Caddy.
+хранилище SeaweedFS, SpiceDB, flagd, backend, frontend, gateway, ws-hub, workers и Caddy.
 Обработка файлов и зависящие от Temporal сценарии вложений намеренно недоступны:
 `file-processor` исключён из core-топологии. Он останавливает уже работающие контейнеры поиска, Temporal и observability
 (`redis-exporter`, Elasticsearch, Grafana, Prometheus, Tempo, Loki, Alloy,
@@ -742,6 +740,12 @@ Provisioning production-ключей, dry run и применение на по�
 постротационная проверка и удаление legacy-ключа требуют действий оператора и
 пока остаются незавершёнными. Изменение исходного кода не означает, что данные
 production уже были перешифрованы.
+
+### Обновление с релиза, где был imgproxy
+
+Неиспользуемый сервис imgproxy удалён: уберите `IMGPROXY_KEY`, `IMGPROXY_SALT` и
+`IMGPROXY_BASE_URL` из `.env` и `.env.docker` (оставшиеся значения игнорируются)
+и удалите старый контейнер: само обновление его не останавливает.
 
 ### Обновление с релиза, где была интеграция Spotify
 
