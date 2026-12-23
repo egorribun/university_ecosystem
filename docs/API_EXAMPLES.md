@@ -54,6 +54,9 @@ endpoint is `POST /api/v1/auth/login` with form fields `username`, `password`,
 and optional `trust_device`. For an authenticated step-up challenge, retain
 the `access_token_v2` cookie instead of the pending-login cookie.
 
+If the session of such a challenge has been revoked or has expired, the answer is
+`401` and the client must sign in again. A wrong code stays `400`.
+
 ### CSRF bootstrap
 
 ```http

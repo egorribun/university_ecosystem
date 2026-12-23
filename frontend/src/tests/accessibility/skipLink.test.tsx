@@ -67,6 +67,7 @@ const baseAuthValue: AuthContextValue = {
   refresh: vi.fn(),
   submitMfaChallenge: vi.fn(),
   requireMfa: vi.fn(),
+  endExpiredSession: vi.fn(),
   resetEtagCache: vi.fn(),
   authOperation: false,
 }

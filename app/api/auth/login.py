@@ -30,6 +30,7 @@ from app.auth.mfa.email_otp import (
     MfaOtpRejected,
     MfaSecurityUnavailable,
 )
+from app.auth.mfa.session_end import SESSION_BOUND_FLOWS, challenge_session_ended
 from app.auth.relationships import sync_group_participant
 from app.auth.schemas import (
     EmailOtpResendIn,
@@ -100,6 +101,16 @@ async def _load_optional_active_session(
     )
     await get_current_user_optional(request, bearer_token, db)
     return getattr(request.state, "active_session", None)
+
+
+def _session_ended_error(request: Request) -> HTTPException:
+    """The answer to a code typed after its session ended: sign in again."""
+
+    return HTTPException(
+        status.HTTP_401_UNAUTHORIZED,
+        translate("errors.auth.session_ended", locale=resolve_locale(request=request)),
+        headers={"WWW-Authenticate": "Bearer"},
+    )
 
 
 @router.post(
@@ -238,6 +249,15 @@ async def verify_mfa_challenge(
 
     client_ip = resolve_client_ip(request) or "unknown"
 
+    if active_session is None and await challenge_session_ended(
+        db,
+        login_service.get_email_otp_service(),
+        challenge_token=payload.challenge_token,
+        client_fingerprint=client_fingerprint,
+    ):
+        await db.rollback()
+        raise _session_ended_error(request)
+
     challenge_type: str | list[str] = constants.CHALLENGE_TYPE_TOTP_VERIFY
     if payload.method == constants.MFA_METHOD_TOTP:
         challenge_type = constants.CHALLENGE_TYPE_TOTP_VERIFY
@@ -359,11 +379,11 @@ async def verify_mfa_challenge(
             path="/",
         )
 
-    if challenge.flow in {"email_verification", "step_up", "email_mfa_enablement"}:
+    if challenge.flow in SESSION_BOUND_FLOWS:
         # Each authenticated-session flow fails closed at the same boundary.
         if active_session is None:
             await db.rollback()
-            raise HTTPException(status.HTTP_400_BAD_REQUEST, "MFA verification failed")
+            raise _session_ended_error(request)
         if challenge.flow == "email_verification":
             # Mailbox ownership is not an enrolled authentication factor. Preserve
             # the existing MFA freshness and never mint a login session.

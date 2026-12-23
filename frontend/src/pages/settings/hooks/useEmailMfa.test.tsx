@@ -15,10 +15,15 @@ const mocks = vi.hoisted(() => ({
   resendEmailMfaChallenge: vi.fn(),
   verifyMfaChallenge: vi.fn(),
   disableEmailMfa: vi.fn(),
+  endExpiredSession: vi.fn(),
 }))
 
 vi.mock("@/contexts/AuthContext", () => ({
-  useAuth: () => ({ user: mocks.user, setUser: mocks.setUser }),
+  useAuth: () => ({
+    user: mocks.user,
+    setUser: mocks.setUser,
+    endExpiredSession: mocks.endExpiredSession,
+  }),
 }))
 
 vi.mock("@tanstack/react-query", () => ({
@@ -558,5 +563,38 @@ describe("useEmailMfa", () => {
     }
 
     expect(result.current.emailMfaBusy).toBe(false)
+  })
+})
+
+describe("useEmailMfa - a session that ended while the code was typed", () => {
+  it.each([
+    ["email verification", null, mocks.startEmailVerification],
+    ["turning on email codes", "2026-08-01T00:00:00Z", mocks.startEmailMfaEnablement],
+  ])("signs out instead of calling the code wrong during %s", async (_flow, verifiedAt, start) => {
+    mocks.user.email_verified_at = verifiedAt
+    mocks.verifyMfaChallenge.mockRejectedValue(axiosError(401, "Your session has ended."))
+    const setSnackbar = vi.fn()
+    const { result } = renderHook(() => useEmailMfa({ setSnackbar, openStepUpFor: vi.fn() }))
+
+    await act(() => result.current.handleStartEmailMfa())
+    await act(() => result.current.handleConfirmEmailMfa("123456"))
+
+    expect(start).toHaveBeenCalledOnce()
+    expect(mocks.endExpiredSession).toHaveBeenCalledOnce()
+    expect(result.current.emailMfaError).toBeNull()
+    expect(setSnackbar).not.toHaveBeenCalled()
+  })
+
+  it("keeps a wrong code on screen", async () => {
+    mocks.verifyMfaChallenge.mockRejectedValue(axiosError(400, "MFA verification failed"))
+    const { result } = renderHook(() =>
+      useEmailMfa({ setSnackbar: vi.fn(), openStepUpFor: vi.fn() })
+    )
+
+    await act(() => result.current.handleStartEmailMfa())
+    await act(() => result.current.handleConfirmEmailMfa("123456"))
+
+    expect(mocks.endExpiredSession).not.toHaveBeenCalled()
+    expect(result.current.emailMfaError).toBe("MFA verification failed")
   })
 })

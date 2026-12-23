@@ -10,6 +10,7 @@ import {
   startEmailVerification,
   verifyMfaChallenge,
 } from "@/api/mfa"
+import { isAlreadySignedOutResponse } from "@/api/signedOutResponse"
 import { useAuth } from "@/contexts/AuthContext"
 import type { MfaMethodChallenge } from "@/types/Mfa"
 import { extractApiError } from "@/utils/error"
@@ -24,7 +25,7 @@ type EmailMfaMode = "verification" | "enablement"
 
 export function useEmailMfa({ setSnackbar, openStepUpFor }: UseEmailMfaOptions) {
   const { t } = useTranslation(["settings", "common"])
-  const { user } = useAuth()
+  const { user, endExpiredSession } = useAuth()
   const captureOperation = useProfileSessionGuard()
   const refreshUser = useSessionProfileRefresh()
   const [emailChallenge, setEmailChallenge] = useState<MfaMethodChallenge | null>(null)
@@ -119,6 +120,10 @@ export function useEmailMfa({ setSnackbar, openStepUpFor }: UseEmailMfaOptions) 
         })
       } catch (error) {
         if (!isCurrent()) return
+        if (isAlreadySignedOutResponse(error)) {
+          endExpiredSession()
+          return
+        }
         setEmailMfaError(resolveMessage(error, "settings:security.snackbar.emailMfaConfirmFailed"))
       } finally {
         if (isCurrent()) setEmailMfaBusy(false)
@@ -129,6 +134,7 @@ export function useEmailMfa({ setSnackbar, openStepUpFor }: UseEmailMfaOptions) 
       emailChallenge,
       emailMfaBusy,
       emailMode,
+      endExpiredSession,
       refreshUser,
       resolveMessage,
       setSnackbar,

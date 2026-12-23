@@ -50,6 +50,7 @@ interface AuthContextActions {
   refresh: AuthContextType["refresh"]
   submitMfaChallenge: AuthContextType["submitMfaChallenge"]
   requireMfa: AuthContextType["requireMfa"]
+  endExpiredSession: AuthContextType["endExpiredSession"]
   resetEtagCache: typeof resetEtagCache
   authOperation: boolean
 }
@@ -65,6 +66,7 @@ export const AuthContext = createContext<AuthContextActions>({
   refresh: async () => {},
   submitMfaChallenge: async () => false,
   requireMfa: async () => null,
+  endExpiredSession: () => {},
   resetEtagCache,
   authOperation: false,
 } as AuthContextActions)
@@ -163,7 +165,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
     }
   }, [bootstrapPending])
 
-  const { login, logout, submitMfaChallenge, requireMfa, refresh } = useAuthApi(
+  const { login, logout, submitMfaChallenge, requireMfa, refresh, endExpiredSession } = useAuthApi(
     user,
     setUser,
     updatePendingMfa,
@@ -183,8 +185,9 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
       refresh,
       submitMfaChallenge,
       requireMfa,
+      endExpiredSession,
     }),
-    [login, logout, setUser, refresh, submitMfaChallenge, requireMfa]
+    [login, logout, setUser, refresh, submitMfaChallenge, requireMfa, endExpiredSession]
   )
 
   const value = useMemo(

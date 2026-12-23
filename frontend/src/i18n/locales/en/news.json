@@ -103,6 +103,7 @@
   "notifications": {
     "interactionError": "The action could not be confirmed. Reconnect and check its result before trying again.",
     "updated": "News updated",
+    "textProcessingFailed": "The text could not be processed. Remove unusual formatting and try again.",
     "savedError": "Failed to save the news",
     "deleted": "News deleted",
     "deleteError": "Failed to delete the news",

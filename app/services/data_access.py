@@ -157,9 +157,12 @@ async def export_access_logs_stream(
     repo = AuditRepository(db)
 
     def _sanitize_csv(val: Any) -> Any:
-        # DataAccessLogDTO strips leading tabs and line breaks before this check.
-        if isinstance(val, str) and val.startswith(("=", "+", "-", "@")):
-            return f"\t{val}"
+        # OWASP CSV injection: an apostrophe makes a spreadsheet read the cell
+        # as text. The writer quotes cells that hold separators or line breaks.
+        if isinstance(val, str) and val.startswith(
+            ("=", "+", "-", "@", "\t", "\r", "\n")
+        ):
+            return f"'{val}"
         return val
 
     # Keyset-paginated batches avoid PgBouncer-incompatible
