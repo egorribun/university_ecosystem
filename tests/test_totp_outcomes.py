@@ -5,6 +5,7 @@ Errors in the language of the caller, rows, the account lock and the trace span.
 
 from __future__ import annotations
 
+from collections import defaultdict
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -21,10 +22,13 @@ from opentelemetry.sdk.trace.export.in_memory_span_exporter import (
 )
 from opentelemetry.trace import StatusCode
 from sqlalchemy import String, event, literal, select, update
+from sqlalchemy.orm.attributes import set_committed_value
 
+from app.auth.mfa import challenge as challenge_module
 from app.auth.mfa import totp
 from app.core.config import settings
 from app.core.localization import translate
+from app.core.ratelimit.strategies.memory import MemorySlidingWindowStrategy
 from app.models import MfaChallenge, MfaTotpEnrollment, TrustedDevice, User
 from app.models.auth import ChallengeState
 
@@ -49,20 +53,17 @@ def spans(monkeypatch: pytest.MonkeyPatch) -> Iterator[InMemorySpanExporter]:
 
 
 @pytest.fixture
-def locked_users(db_session) -> Iterator[list[list[Any]]]:
-    """The accounts that every locking read of users returned."""
-    seen: list[list[Any]] = []
+def locked(db_session) -> Iterator[defaultdict[type, list[list[Any]]]]:
+    """Per model, the rows that every locking read returned."""
+    seen: defaultdict[type, list[list[Any]]] = defaultdict(list)
 
     def record(state: Any) -> Any:
         statement = state.statement
-        if not (
-            state.is_select
-            and statement._for_update_arg is not None
-            and statement.column_descriptions[0]["entity"] is User
-        ):
+        if not (state.is_select and statement._for_update_arg is not None):
             return None
         frozen = state.invoke_statement().freeze()
-        seen.append([row[0].id for row in frozen().all()])
+        entity = statement.column_descriptions[0]["entity"]
+        seen[entity].append([row[0].id for row in frozen().all()])
         return frozen()
 
     event.listen(db_session.sync_session, "do_orm_execute", record)
@@ -93,6 +94,17 @@ async def _enrollment(
     db_session.add(row)
     await db_session.flush()
     return row
+
+
+async def _blank_secret(db_session, row: MfaTotpEnrollment) -> None:
+    """An empty legacy ciphertext: the column is filled but cannot be read."""
+    await db_session.execute(
+        update(MfaTotpEnrollment)
+        .where(MfaTotpEnrollment.id == row.id)
+        .values(secret=literal("", type_=String()))
+        .execution_options(synchronize_session=False)
+    )
+    await db_session.refresh(row)
 
 
 async def _challenge(db_session, user: User) -> str:
@@ -132,7 +144,7 @@ def _outcome(user: User, result: str) -> dict[str, str]:
 
 @pytest.mark.asyncio
 async def test_a_right_code_consumes_the_challenge_and_marks_the_code_used(
-    db_session, user_factory, spans, locked_users
+    db_session, user_factory, spans, locked
 ) -> None:
     user = await user_factory()
     enrollment = await _enrollment(db_session, user)
@@ -145,9 +157,11 @@ async def test_a_right_code_consumes_the_challenge_and_marks_the_code_used(
     assert accepted.last_used_timecode == _NOW // 30
     assert len(accepted.last_used_code_hash) == 64
     assert code not in accepted.last_used_code_hash
+    assert accepted.last_used_at is not None
     assert challenge.state == ChallengeState.CONSUMED
     assert (await _row(db_session, user)).consumed_at is not None
-    assert locked_users == [[user.id]]
+    assert locked[User] == [[user.id]]
+    assert locked[MfaChallenge] == [[challenge.id]]
     span = _span(spans, "mfa.totp.verify")
     assert dict(span.attributes) == _outcome(user, "success")
     assert span.status.status_code is StatusCode.OK
@@ -336,6 +350,15 @@ async def test_a_spent_account_budget_is_answered_in_the_callers_language(
 
     assert blocked.value.status_code == 429
     assert blocked.value.detail == translate("errors.rate_limit.generic", locale="ru")
+    other = await user_factory()
+    theirs = await _enrollment(db_session, other)
+    accepted, _used = await _verify(
+        db_session,
+        other,
+        pyotp.TOTP(theirs.secret).at(_NOW),
+        await _challenge(db_session, other),
+    )
+    assert accepted.id == theirs.id
 
 
 @pytest.mark.asyncio
@@ -373,7 +396,7 @@ async def _device(db_session, user: User) -> None:
 @pytest.mark.asyncio
 @pytest.mark.parametrize("epoch", [0, 4])
 async def test_confirming_advances_the_epoch_and_forgets_only_own_devices(
-    db_session, user_factory, spans, locked_users, epoch: int
+    db_session, user_factory, spans, locked, epoch: int
 ) -> None:
     user = await user_factory()
     other = await user_factory()
@@ -393,7 +416,7 @@ async def test_confirming_advances_the_epoch_and_forgets_only_own_devices(
     assert user.mfa_epoch == epoch + 1
     owners = (await db_session.scalars(select(TrustedDevice.user_id))).all()
     assert list(owners) == [other.id]
-    assert locked_users == [[user.id]]
+    assert locked[User] == [[user.id]]
     span = _span(spans, "mfa.totp.enroll.complete")
     assert dict(span.attributes) == {"mfa.method": "totp", "mfa.result": "success"}
     assert span.status.status_code is StatusCode.OK
@@ -432,12 +455,7 @@ async def test_an_unreadable_secret_cannot_be_confirmed(
 ) -> None:
     user = await user_factory()
     enrollment = await _enrollment(db_session, user, confirmed=False)
-    await db_session.execute(
-        update(MfaTotpEnrollment)
-        .where(MfaTotpEnrollment.id == enrollment.id)
-        .values(secret=literal("", type_=String()))
-        .execution_options(synchronize_session=False)
-    )
+    await _blank_secret(db_session, enrollment)
 
     with pytest.raises(HTTPException) as rejected:
         await totp.complete_totp_enrollment(
@@ -486,13 +504,13 @@ async def test_a_second_factor_cannot_be_confirmed(db_session, user_factory) -> 
 
 @pytest.mark.asyncio
 async def test_starting_creates_one_pending_factor_under_the_account_lock(
-    db_session, user_factory, locked_users
+    db_session, user_factory, locked
 ) -> None:
     user = await user_factory()
 
     enrollment, secret, url = await totp.start_totp_enrollment(db_session, user=user)
 
-    assert locked_users == [[user.id]]
+    assert locked[User] == [[user.id]]
     assert enrollment.user_id == user.id
     assert enrollment.label == user.email
     assert enrollment.is_active is False
@@ -502,17 +520,20 @@ async def test_starting_creates_one_pending_factor_under_the_account_lock(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("locale", [None, "ru"])
 async def test_a_pending_factor_is_not_replaced_unless_asked(
-    db_session, user_factory
+    db_session, user_factory, locale: str | None
 ) -> None:
     user = await user_factory()
     await _enrollment(db_session, user, confirmed=False)
 
     with pytest.raises(HTTPException) as rejected:
-        await totp.start_totp_enrollment(db_session, user=user)
+        await totp.start_totp_enrollment(
+            db_session, user=user, **({"locale": locale} if locale else {})
+        )
 
     assert rejected.value.detail == translate(
-        "errors.mfa.totp_enrollment_pending", locale="en"
+        "errors.mfa.totp_enrollment_pending", locale=locale or "en"
     )
 
 
@@ -545,6 +566,24 @@ async def test_a_pending_factor_is_reused_with_its_secret(
     assert secret == pending.secret
     assert reused.label == kept
     assert f":{shown or user.email}?" in unquote(url)
+    assert f"secret={pending.secret}" in url
+
+
+@pytest.mark.asyncio
+async def test_the_newest_pending_factor_is_the_one_reused(
+    db_session, user_factory
+) -> None:
+    user = await user_factory()
+    rows = [await _enrollment(db_session, user, confirmed=False) for _ in range(3)]
+    for row, day in zip(rows, (2, 3, 1), strict=True):
+        row.created_at = datetime(2026, 1, day, tzinfo=UTC)
+    await db_session.flush()
+
+    reused, _secret, _url = await totp.start_totp_enrollment(
+        db_session, user=user, reuse_existing=True
+    )
+
+    assert reused.id == rows[1].id
 
 
 @pytest.mark.asyncio
@@ -555,6 +594,298 @@ async def test_a_confirmed_factor_blocks_a_new_one(db_session, user_factory) -> 
     with pytest.raises(HTTPException) as rejected:
         await totp.start_totp_enrollment(db_session, user=user, locale="ru")
 
+    assert rejected.value.status_code == 400
     assert rejected.value.detail == translate(
         "errors.mfa.totp_limit_reached", locale="ru"
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("token", [None, "not-a-challenge"])
+async def test_a_challenge_given_by_the_caller_is_the_one_checked(
+    db_session, user_factory, token: str | None
+) -> None:
+    user = await user_factory()
+    enrollment = await _enrollment(db_session, user)
+    await _challenge(db_session, user)
+    challenge = await _row(db_session, user)
+
+    _accepted, used = await totp.verify_totp_for_user(
+        db_session,
+        user=user,
+        code=pyotp.TOTP(enrollment.secret).at(_NOW),
+        challenge_token=token,
+        challenge=challenge,
+        client_fingerprint=_FINGERPRINT,
+        login_session_identifier=_FLOW,
+    )
+
+    assert used is challenge
+    assert challenge.state == ChallengeState.CONSUMED
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("case", ["unknown", "another account", "another session"])
+async def test_a_token_that_finds_no_challenge_of_the_caller_loads_nothing(
+    db_session, user_factory, spans, case: str
+) -> None:
+    user = await user_factory()
+    enrollment = await _enrollment(db_session, user)
+    token = await _challenge(db_session, user)
+    if case == "unknown":
+        token = "not-a-challenge"
+    if case == "another account":
+        other = await user_factory()
+        token = await _challenge(db_session, other)
+
+    with pytest.raises(HTTPException) as rejected:
+        await _verify(
+            db_session,
+            user,
+            pyotp.TOTP(enrollment.secret).at(_NOW),
+            token,
+            session_id=uuid4() if case == "another session" else None,
+            locale="ru",
+        )
+
+    assert rejected.value.detail == translate(
+        "errors.mfa.invalid_challenge", locale="ru"
+    )
+    span = _span(spans, "mfa.totp.verify")
+    assert dict(span.attributes) == {"user.id": str(user.id), "mfa.method": "totp"}
+
+
+@pytest.mark.asyncio
+async def test_a_step_up_challenge_is_bound_to_the_active_session(
+    db_session, user_factory
+) -> None:
+    user = await user_factory()
+    enrollment = await _enrollment(db_session, user)
+    issued = await totp.start_totp_verification(
+        db_session,
+        user=user,
+        flow="step_up",
+        session_identifier=_FLOW,
+        client_fingerprint=_FINGERPRINT,
+    )
+
+    accepted, _used = await totp.verify_totp_for_user(
+        db_session,
+        user=user,
+        code=pyotp.TOTP(enrollment.secret).at(_NOW),
+        challenge_token=issued.challenge_token,
+        client_fingerprint=_FINGERPRINT,
+        active_session_identifier=_FLOW,
+    )
+
+    assert accepted.id == enrollment.id
+
+
+@pytest.mark.asyncio
+async def test_a_challenge_of_another_client_is_refused(
+    db_session, user_factory
+) -> None:
+    user = await user_factory()
+    enrollment = await _enrollment(db_session, user)
+    token = await _challenge(db_session, user)
+
+    with pytest.raises(HTTPException) as rejected:
+        await totp.verify_totp_for_user(
+            db_session,
+            user=user,
+            code=pyotp.TOTP(enrollment.secret).at(_NOW),
+            challenge_token=token,
+            client_fingerprint="e" * 64,
+            login_session_identifier=_FLOW,
+            locale="ru",
+        )
+
+    assert rejected.value.detail == translate(
+        "errors.mfa.invalid_challenge", locale="ru"
+    )
+
+
+@pytest.mark.asyncio
+async def test_the_accepted_factor_is_read_again_from_the_database(
+    db_session, user_factory
+) -> None:
+    user = await user_factory()
+    enrollment = await _enrollment(db_session, user, label="Phone")
+    token = await _challenge(db_session, user)
+    set_committed_value(enrollment, "label", "stale")
+
+    accepted, _used = await _verify(
+        db_session, user, pyotp.TOTP(enrollment.secret).at(_NOW), token
+    )
+
+    assert accepted.label == "Phone"
+
+
+@pytest.mark.asyncio
+async def test_a_challenge_of_a_session_is_accepted_for_that_session(
+    db_session, user_factory
+) -> None:
+    user = await user_factory()
+    enrollment = await _enrollment(db_session, user)
+    code = pyotp.TOTP(enrollment.secret).at(_NOW)
+    await _challenge(db_session, user)
+    challenge = await _row(db_session, user)
+    session_id = uuid4()
+    set_committed_value(challenge, "session_id", session_id)
+
+    accepted, _used = await totp.verify_totp_for_user(
+        db_session,
+        user=user,
+        code=code,
+        challenge=challenge,
+        session_id=session_id,
+        client_fingerprint=_FINGERPRINT,
+        login_session_identifier=_FLOW,
+    )
+
+    assert accepted.id == enrollment.id
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("own_limit", [1, None], ids=["own", "default"])
+async def test_the_attempt_limit_of_the_challenge_decides_the_lock(
+    db_session, user_factory, own_limit: int | None
+) -> None:
+    user = await user_factory()
+    enrollment = await _enrollment(db_session, user)
+    token = await _challenge(db_session, user)
+    challenge = await _row(db_session, user)
+    payload = dict(challenge.payload or {})
+    payload.pop("attempt_limit", None)
+    if own_limit:
+        payload["attempt_limit"] = own_limit
+    challenge.payload = payload
+    challenge.attempt_count = own_limit or settings.mfa_totp_attempt_limit
+    await db_session.flush()
+
+    with pytest.raises(HTTPException) as rejected:
+        await _verify(db_session, user, pyotp.TOTP(enrollment.secret).at(_NOW), token)
+
+    assert rejected.value.status_code == 429
+
+
+@pytest.mark.asyncio
+async def test_an_unreadable_factor_does_not_hide_the_next_one(
+    db_session, user_factory
+) -> None:
+    user = await user_factory()
+    broken = await _enrollment(db_session, user)
+    readable = await _enrollment(db_session, user)
+    code = pyotp.TOTP(readable.secret).at(_NOW)
+    token = await _challenge(db_session, user)
+    await _blank_secret(db_session, broken)
+
+    accepted, _used = await _verify(db_session, user, code, token)
+
+    assert accepted.id == readable.id
+
+
+@pytest.mark.asyncio
+async def test_a_revoked_enrollment_cannot_be_confirmed_from_a_stale_copy(
+    db_session, user_factory
+) -> None:
+    user = await user_factory()
+    enrollment = await _enrollment(db_session, user, confirmed=False)
+    code = pyotp.TOTP(enrollment.secret).at(_NOW)
+    enrollment.revoked_at = datetime.now(UTC)
+    await db_session.flush()
+    set_committed_value(enrollment, "revoked_at", None)
+
+    with pytest.raises(HTTPException) as rejected:
+        await totp.complete_totp_enrollment(
+            db_session, enrollment=enrollment, code=code, locale="ru"
+        )
+
+    assert rejected.value.detail == translate("errors.mfa.no_enrollment", locale="ru")
+
+
+@pytest.mark.asyncio
+async def test_confirming_advances_the_epoch_stored_now(
+    db_session, user_factory
+) -> None:
+    user = await user_factory()
+    enrollment = await _enrollment(db_session, user, confirmed=False)
+    await db_session.execute(
+        update(User)
+        .where(User.id == user.id)
+        .values(mfa_epoch=7)
+        .execution_options(synchronize_session=False)
+    )
+
+    await totp.complete_totp_enrollment(
+        db_session,
+        enrollment=enrollment,
+        code=pyotp.TOTP(enrollment.secret).at(_NOW),
+    )
+
+    assert user.mfa_epoch == 8
+
+
+class _RecordingStrategy(MemorySlidingWindowStrategy):
+    def __init__(self, keys: list[str]) -> None:
+        super().__init__("mfa")
+        self.keys = keys
+
+    async def check(self, key: str, limit: int, window_seconds: int) -> Any:
+        self.keys.append(key)
+        return await super().check(key, limit, window_seconds)
+
+
+@pytest.mark.asyncio
+async def test_confirmation_guesses_have_a_budget_of_their_own(
+    db_session, user_factory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    keys: list[str] = []
+    monkeypatch.setattr(settings, "rate_limit_enabled", True)
+    monkeypatch.setattr(settings, "mfa_totp_attempt_limit", 1)
+    monkeypatch.setattr(
+        challenge_module,
+        "get_default_strategy",
+        lambda _namespace: _RecordingStrategy(keys),
+    )
+    user = await user_factory()
+    enrollment = await _enrollment(db_session, user, confirmed=False)
+    wrong = _wrong_code(enrollment.secret)
+    with pytest.raises(HTTPException):
+        await totp.complete_totp_enrollment(
+            db_session, enrollment=enrollment, code=wrong
+        )
+
+    with pytest.raises(HTTPException) as blocked:
+        await totp.complete_totp_enrollment(
+            db_session, enrollment=enrollment, code=wrong, locale="ru"
+        )
+
+    assert blocked.value.status_code == 429
+    assert blocked.value.detail == translate("errors.rate_limit.generic", locale="ru")
+    assert set(keys) == {
+        f"mfa:totp-enroll-attempts:{user.id}",
+        f"mfa:totp-enroll-attempts-hourly:{user.id}",
+    }
+
+
+@pytest.mark.asyncio
+async def test_the_wrong_code_that_reaches_the_limit_locks_the_challenge(
+    db_session, user_factory
+) -> None:
+    user = await user_factory()
+    enrollment = await _enrollment(db_session, user)
+    token = await _challenge(db_session, user)
+    challenge = await _row(db_session, user)
+    challenge.attempt_count = settings.mfa_totp_attempt_limit - 1
+    await db_session.flush()
+
+    with pytest.raises(HTTPException) as rejected:
+        await _verify(
+            db_session, user, _wrong_code(enrollment.secret), token, locale="ru"
+        )
+
+    assert rejected.value.status_code == 429
+    assert rejected.value.detail == translate(
+        "errors.auth.mfa_challenge_locked", locale="ru"
     )

@@ -23,6 +23,7 @@ from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta, timezone
 from types import SimpleNamespace
 from typing import Any
+from unittest.mock import AsyncMock
 from uuid import UUID, uuid4
 
 import pytest
@@ -979,14 +980,25 @@ def test_a_receipt_time_keeps_its_instant():
     assert _receipt_utc(aware) == datetime(2026, 5, 4, 9, 0, tzinfo=UTC)
 
 
-async def _async_get_bind() -> None:
-    return None
+def test_a_session_without_a_bind_accessor_has_no_dialect():
+    assert ChatRepository(SimpleNamespace())._dialect_name() is None
 
 
-@pytest.mark.parametrize(
-    "session",
-    [SimpleNamespace(), SimpleNamespace(get_bind=_async_get_bind)],
-    ids=["no-bind", "async-bind"],
-)
-def test_a_session_without_a_usable_bind_has_no_dialect(session):
-    assert ChatRepository(session)._dialect_name() is None
+def test_an_asynchronous_bind_accessor_is_not_called():
+    get_bind = AsyncMock()
+
+    assert ChatRepository(SimpleNamespace(get_bind=get_bind))._dialect_name() is None
+    get_bind.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_the_receipt_clock_is_the_clock_of_the_database(db_session):
+    repo = ChatRepository(db_session)
+    # SQLite reports whole seconds.
+    before = datetime.now(UTC).replace(microsecond=0)
+
+    now = await repo._send_receipt_now()
+
+    assert now.tzinfo is not None
+    assert before <= now <= datetime.now(UTC) + timedelta(seconds=1)
+    assert repo._dialect_name() == db_session.get_bind().dialect.name
