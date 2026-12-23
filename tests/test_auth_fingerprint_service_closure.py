@@ -14,6 +14,7 @@ from app.auth.fingerprint import (
     _compute_fingerprint_hash,
     extract_fingerprint,
 )
+from app.core.localization import translate
 from app.services.auth.fingerprint_service import AuthFingerprintService
 
 
@@ -342,3 +343,132 @@ async def test_validate_fingerprint_handles_non_ascii_header_bytes(
         events = detector.get_recent_events()
         assert len(events) == 1
         assert "user_agent" in events[0].details["mismatched_fields"]
+
+
+def _request(headers: dict[str, str]) -> Request:
+    return Request(
+        {
+            "type": "http",
+            "headers": [(k.encode(), v.encode()) for k, v in headers.items()],
+            "client": ("127.0.0.1", 1234),
+        }
+    )
+
+
+def _changed_agent_context(monkeypatch, *, headers, locale="en"):
+    """A session bound to agent "UA" and a request from another agent."""
+    service, user, session, db = _context("stored")
+    service = AuthFingerprintService(_request(headers), locale)
+    detector = SuspiciousActivityDetector()
+    monkeypatch.setattr(
+        "app.services.auth.fingerprint_service.get_suspicious_activity_detector",
+        lambda: detector,
+    )
+    redis = SimpleNamespace(revoke_session=AsyncMock())
+    return service, user, session, db, redis, detector
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("stored_language", "headers", "mismatched"),
+    [
+        ("en", {"user-agent": "UA2", "accept-language": "en"}, ["user_agent"]),
+        (None, {"user-agent": "UA2"}, ["user_agent"]),
+        (
+            "en",
+            {"user-agent": "UA2", "accept-language": "ru"},
+            ["user_agent", "accept_language"],
+        ),
+    ],
+)
+async def test_mismatch_event_names_only_the_changed_characteristics(
+    stored_language, headers, mismatched, monkeypatch
+):
+    service, user, session, db, redis, detector = _changed_agent_context(
+        monkeypatch, headers=headers
+    )
+    session.accept_language = stored_language
+    monkeypatch.setenv("ENVIRONMENT", "development")
+
+    await service.validate_fingerprint(user, session, db, redis)
+
+    [event] = detector.get_recent_events()
+    assert (event.user_id, event.session_id) == ("user-id", "session-id")
+    assert event.details["mismatched_fields"] == mismatched
+
+
+@pytest.mark.asyncio
+async def test_session_without_stored_user_agent_is_judged_by_its_hash(
+    monkeypatch,
+):
+    service, user, session, db, redis, detector = _changed_agent_context(
+        monkeypatch, headers={"accept-language": "ru"}
+    )
+    session.user_agent = None
+    monkeypatch.setenv("ENVIRONMENT", "production")
+
+    with pytest.raises(HTTPException):
+        await service.validate_fingerprint(user, session, db, redis)
+
+    [event] = detector.get_recent_events()
+    assert event.details["mismatched_fields"] == ["accept_language"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("variable", "configured", "revoked"),
+    [
+        ("production", {"environment": "development"}, True),
+        ("testing", {"environment": "production"}, False),
+        (None, {"environment": "production", "ENVIRONMENT": "development"}, True),
+        (None, {"environment": "development", "ENVIRONMENT": "production"}, False),
+        (None, {"environment": None, "ENVIRONMENT": "testing"}, False),
+        (None, {"ENVIRONMENT": "development"}, False),
+        (None, {"environment": None, "ENVIRONMENT": "production"}, True),
+        (None, {}, True),
+    ],
+)
+async def test_only_testing_and_development_deployments_keep_the_session(
+    variable, configured, revoked, monkeypatch
+):
+    service, user, session, db, redis, _ = _changed_agent_context(
+        monkeypatch, headers={"user-agent": "UA2"}
+    )
+    if variable is None:
+        monkeypatch.delenv("ENVIRONMENT", raising=False)
+    else:
+        monkeypatch.setenv("ENVIRONMENT", variable)
+    monkeypatch.setattr(
+        "app.services.auth.fingerprint_service.settings",
+        SimpleNamespace(**configured),
+    )
+
+    if revoked:
+        with pytest.raises(HTTPException):
+            await service.validate_fingerprint(user, session, db, redis)
+    else:
+        await service.validate_fingerprint(user, session, db, redis)
+
+    assert (session.revoked_at is not None) is revoked
+    assert redis.revoke_session.await_count == int(revoked)
+
+
+@pytest.mark.asyncio
+async def test_compromised_session_is_refused_in_the_language_of_the_request(
+    monkeypatch,
+):
+    service, user, session, db, redis, _ = _changed_agent_context(
+        monkeypatch, headers={"user-agent": "UA2"}, locale="ru"
+    )
+    monkeypatch.setenv("ENVIRONMENT", "production")
+
+    with pytest.raises(HTTPException) as caught:
+        await service.validate_fingerprint(user, session, db, redis)
+
+    assert caught.value.status_code == 403
+    assert caught.value.detail == translate(
+        "errors.auth.session_compromised", locale="ru"
+    )
+    assert caught.value.detail != translate(
+        "errors.auth.session_compromised", locale="en"
+    )

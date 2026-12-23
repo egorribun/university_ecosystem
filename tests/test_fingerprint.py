@@ -4,6 +4,9 @@ import uuid
 from datetime import UTC, datetime
 from unittest.mock import MagicMock
 
+import pytest
+from structlog.testing import capture_logs
+
 from app.auth.fingerprint import (
     SessionFingerprint,
     SuspiciousActivityDetector,
@@ -410,3 +413,49 @@ def test_get_client_ip_resolves_forwarded_client_only_through_trusted_proxy(
     # Without a configured proxy the forwarded header stays untrusted.
     monkeypatch.setattr(settings, "trusted_proxies_list", [])
     assert _get_client_ip(request) == "10.0.0.5"
+
+
+def _fingerprint(
+    value: str, *, agent: str = "UA", language: str = "en", ip: str = "10.0.0.1"
+) -> SessionFingerprint:
+    return SessionFingerprint(
+        user_agent=agent,
+        accept_language=language,
+        ip_address=ip,
+        fingerprint_hash=value,
+    )
+
+
+@pytest.mark.parametrize(
+    ("changes", "severity", "level"),
+    [
+        ({"agent": "other"}, "high", "warning"),
+        ({"language": "ru", "ip": "10.0.0.2"}, "medium", "info"),
+        ({"ip": "10.0.0.2"}, "low", "debug"),
+    ],
+)
+def test_mismatch_is_logged_at_the_level_of_its_severity(changes, severity, level):
+    detector = SuspiciousActivityDetector()
+
+    with capture_logs() as logs:
+        event = detector.check_fingerprint_mismatch(
+            uuid.uuid4(), uuid.uuid4(), _fingerprint("a"), _fingerprint("b", **changes)
+        )
+
+    assert event is not None
+    assert event.severity == severity
+    assert [entry["log_level"] for entry in logs] == [level]
+
+
+def test_oldest_event_leaves_the_history_when_it_is_full(monkeypatch):
+    monkeypatch.setattr(SuspiciousActivityDetector, "_MAX_EVENTS", 2)
+    detector = SuspiciousActivityDetector()
+    users = [uuid.uuid4() for _ in range(3)]
+
+    for user_id in users:
+        detector.check_fingerprint_mismatch(
+            user_id, uuid.uuid4(), _fingerprint("a"), _fingerprint("b", agent="x")
+        )
+
+    assert [event.user_id for event in detector.get_recent_events()] == users[1:]
+    assert detector.get_recent_events(users[0]) == []
