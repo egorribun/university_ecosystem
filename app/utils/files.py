@@ -98,9 +98,6 @@ ALLOWED_IMAGE_TYPES: Final[set[str]] = {
 }
 MAX_IMAGE_SIZE: Final[int] = 5 * 1024 * 1024
 _PRIVATE_ATTACHMENT_PREFIXES: Final[frozenset[str]] = frozenset(PRIVATE_STATIC_PREFIXES)
-_JPEG_SIGNATURE: Final[bytes] = b"\xff\xd8\xff"
-# libmagic reports MIME types in plain ASCII.
-_MIME_ENCODING: Final[str] = "ascii"
 
 _PREFIX_CLEAN_RE = re.compile(r"[^A-Za-z0-9._-]+")
 _PREFERRED_EXTENSIONS: Final[dict[str, str]] = {
@@ -135,7 +132,7 @@ def _ext_from_mime(mime: str) -> str:
 
 
 def _detect_image_mime(data: bytes) -> str | None:
-    if data.startswith(_JPEG_SIGNATURE):
+    if data.startswith(b"\xff\xd8\xff"):
         return "image/jpeg"
     if len(data) >= 8 and data[:8] == b"\x89PNG\r\n\x1a\n":
         return "image/png"
@@ -197,7 +194,7 @@ def detect_mime_type(data: bytes) -> str | None:
             logger.warning("libmagic failed to detect MIME type", exc_info=True)
             result = None
         if isinstance(result, bytes):
-            detected = result.decode(_MIME_ENCODING, "ignore")
+            detected = result.decode("ascii", "ignore")
         elif isinstance(result, str):
             detected = result
         else:
