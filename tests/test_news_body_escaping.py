@@ -215,7 +215,7 @@ def test_revision_follows_the_spotify_table_drop() -> None:
     assert migration.down_revision == "202612220004"
 
 
-def test_upgrade_repairs_outside_a_transaction_and_drops_its_function() -> None:
+def test_upgrade_repairs_outside_a_transaction_with_a_temporary_function() -> None:
     migration = _migration()
     statements = _statements(migration.upgrade)
 
@@ -225,11 +225,12 @@ def test_upgrade_repairs_outside_a_transaction_and_drops_its_function() -> None:
         "SET statement_timeout = '15min'",
         " ".join(migration._CREATE_REPAIR.split()),
         " ".join(migration._REPAIR_ROWS.split()),
-        "DROP FUNCTION pg_temp.ue_repair_news_text(text)",
         "SET lock_timeout = DEFAULT",
         "SET statement_timeout = DEFAULT",
         "BEGIN",
     ]
+    # PostgreSQL removes it with the connection of the migration.
+    assert "FUNCTION pg_temp.ue_repair_news_text(" in migration._CREATE_REPAIR
     rows = " ".join(migration._REPAIR_ROWS.split())
     assert "LIMIT 500" in rows and "COMMIT; END LOOP;" in rows
     assert "row_security_active('public.news')" in rows

@@ -104,8 +104,8 @@ def upgrade() -> None:
         op.execute("SET statement_timeout = '15min'")
         try:
             op.execute(_CREATE_REPAIR)
+            # The function is temporary: it goes with the migration's connection.
             op.execute(_REPAIR_ROWS)
-            op.execute("DROP FUNCTION pg_temp.ue_repair_news_text(text)")
         finally:
             op.execute("SET lock_timeout = DEFAULT")
             op.execute("SET statement_timeout = DEFAULT")
