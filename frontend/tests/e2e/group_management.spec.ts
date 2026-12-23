@@ -173,7 +173,9 @@ test.describe("Group Chat Management", () => {
       }
     })
 
+    const createGroupPayloads: unknown[] = []
     await page.route(GROUP_CREATE_MATCH, async (route) => {
+      createGroupPayloads.push(route.request().postDataJSON())
       groupCreated = true
       await route.fulfill({
         status: 200,
@@ -324,6 +326,10 @@ test.describe("Group Chat Management", () => {
     // 10. Create the group. Button text = t("messenger:createGroup") = "Создать группу".
     await page.getByRole("button", { name: "Создать группу" }).click()
 
+    await expect
+      .poll(() => createGroupPayloads)
+      .toEqual([{ name: "Супер Группа", participant_ids: [MEMBER_ONE.id, MEMBER_TWO_ID] }])
+
     // 11. The app should navigate to the new group chat URL.
     await expect(page).toHaveURL(new RegExp(`messenger/${GROUP_CHAT_ID}`), { timeout: 10_000 })
 
@@ -361,9 +367,7 @@ test.describe("Group Chat Management", () => {
 
     // Save (aria-label = common:buttons.save = "Сохранить").
     await page.getByLabel("Сохранить").click()
-    await expect
-      .poll(() => renamePayloads.map((payload) => payload.name))
-      .toContain("Супер Группа v2")
+    await expect.poll(() => renamePayloads).toEqual([{ name: "Супер Группа v2" }])
     await expect(infoPanel.getByRole("heading", { name: "Супер Группа v2" })).toBeVisible({
       timeout: 5_000,
     })
@@ -380,14 +384,7 @@ test.describe("Group Chat Management", () => {
     // Wait for search result and click.
     await page.getByRole("button", { name: "Member Three" }).click()
     expect(userSearchQueries).toContain("Three")
-    await expect
-      .poll(() =>
-        addedParticipantPayloads.some(
-          (payload) =>
-            payload.user_id === MEMBER_THREE.id || payload.user_ids?.includes(MEMBER_THREE.id)
-        )
-      )
-      .toBe(true)
+    await expect.poll(() => addedParticipantPayloads).toEqual([{ user_id: MEMBER_THREE.id }])
     await expect(infoPanel.getByText("Member Three")).toBeVisible({ timeout: 5_000 })
 
     // 17. Kick Member Two.

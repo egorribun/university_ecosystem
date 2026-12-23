@@ -142,7 +142,7 @@ test.describe("Messenger Chat Workflow", () => {
     })
 
     const reactionRequests: Array<{ url: string; emoji?: string }> = []
-    const forwardRequests: Array<{ message_ids?: string[]; target_chat_ids?: string[] }> = []
+    const forwardRequests: Array<{ source_chat_id?: string; message_ids?: string[] }> = []
     const sentPayloads: Array<{ content?: string; reply_to_id?: string | null }> = []
     let sentCounter = 0
 
@@ -228,8 +228,8 @@ test.describe("Messenger Chat Workflow", () => {
 
     await page.route(chatForwardMatch, async (route) => {
       const parsed = JSON.parse(route.request().postData() ?? "{}") as {
+        source_chat_id?: string
         message_ids?: string[]
-        target_chat_ids?: string[]
       }
       forwardRequests.push(parsed)
       await route.fulfill({
@@ -341,6 +341,7 @@ test.describe("Messenger Chat Workflow", () => {
 
     // The sent message should appear (optimistic or from API response).
     await expect(chatLog.getByText("Привет от Ивана!")).toBeVisible({ timeout: 10_000 })
+    expect(sentPayloads).toEqual([{ content: "Привет от Ивана!", reply_to_id: null }])
 
     // 10. Simulate an inbound WebSocket frame (new message from Other User).
     await page.evaluate(
@@ -392,7 +393,13 @@ test.describe("Messenger Chat Workflow", () => {
     const thumbsUpOption = page.getByLabel("Отреагировать 👍")
     await expect(thumbsUpOption).toBeVisible({ timeout: 5_000 })
     await thumbsUpOption.click()
-    await expect.poll(() => reactionRequests.length).toBeGreaterThan(0)
+    await expect
+      .poll(() =>
+        reactionRequests.map(({ url, emoji }) => ({ path: new URL(url).pathname, emoji }))
+      )
+      .toEqual([
+        { path: `/api/v1/chats/${CHAT_ID}/messages/${INITIAL_MESSAGE.id}/reactions`, emoji: "👍" },
+      ])
     await expect(page.getByRole("button", { name: "Переключить реакцию 👍, 1" })).toBeVisible({
       timeout: 8_000,
     })
@@ -408,7 +415,8 @@ test.describe("Messenger Chat Workflow", () => {
       .poll(() =>
         sentPayloads.some(
           (payload) =>
-            payload.content === "Ответ Ивана на приветствие" && Boolean(payload.reply_to_id)
+            payload.content === "Ответ Ивана на приветствие" &&
+            payload.reply_to_id === INITIAL_MESSAGE.id
         )
       )
       .toBe(true)
@@ -422,7 +430,9 @@ test.describe("Messenger Chat Workflow", () => {
     const forwardDialog = page.getByRole("dialog", { name: "Переслать в…" })
     await expect(forwardDialog).toBeVisible({ timeout: 8_000 })
     await forwardDialog.getByRole("button", { name: /Other User/ }).click()
-    await expect.poll(() => forwardRequests.length).toBeGreaterThan(0)
+    await expect
+      .poll(() => forwardRequests)
+      .toEqual([{ source_chat_id: CHAT_ID, message_ids: [INITIAL_MESSAGE.id] }])
     await expect(forwardDialog).not.toBeVisible({ timeout: 8_000 })
 
     // 14. Read-receipt WebSocket frame — verify sent checkmark upgrades to read checkmark.
@@ -511,7 +521,9 @@ test.describe("Messenger basic mocked smoke", () => {
         return
       }
       if (route.request().method() !== "POST") return route.fallback()
-      sentBodyMatched = (route.request().postData() ?? "").includes(sentText)
+      sentBodyMatched = (route.request().postData() ?? "").includes(
+        `name="content"\r\n\r\n${sentText}\r\n`
+      )
       await route.fulfill({
         status: 200,
         contentType: "application/json",

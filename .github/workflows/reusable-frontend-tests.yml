@@ -1545,6 +1545,11 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
+      # Reads dist/ of the default build above; the Lighthouse build below
+      # replaces it and does carry the synthetic user.
+      - name: Check the default bundle for the test-only sign-in
+        run: node scripts/check-default-bundle-identity.mjs
+
       - name: Upload production bundle
         id: upload-production-bundle
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

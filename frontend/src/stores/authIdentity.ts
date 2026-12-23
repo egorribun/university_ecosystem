@@ -62,6 +62,7 @@ export function waitForConfirmedUserId({
     // account can ever be confirmed; waiting would only hold back every query
     // until the timeout. Ordinary and Lighthouse builds do not set the flag.
     if (
+      import.meta.env.VITE_LHCI === "true" &&
       import.meta.env.VITE_LHCI_SIGNED_IN_AUTH_PAGES === "true" &&
       String(state.user?.id).startsWith(LHCI_USER_ID_PREFIX)
     ) {

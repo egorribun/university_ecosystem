@@ -41,6 +41,7 @@ describe("authIdentity", () => {
     })
 
     it("answers at once for the synthetic user, which can never be confirmed", async () => {
+      vi.stubEnv("VITE_LHCI", "true")
       vi.stubEnv("VITE_LHCI_SIGNED_IN_AUTH_PAGES", "true")
       vi.useFakeTimers()
       const resolved = vi.fn()
@@ -53,6 +54,7 @@ describe("authIdentity", () => {
     })
 
     it("still waits for a real account", async () => {
+      vi.stubEnv("VITE_LHCI", "true")
       vi.stubEnv("VITE_LHCI_SIGNED_IN_AUTH_PAGES", "true")
       const pending = waitForConfirmedUserId()
 
@@ -62,6 +64,7 @@ describe("authIdentity", () => {
     })
 
     it("leaves the Lighthouse build waiting until the timeout", async () => {
+      vi.stubEnv("VITE_LHCI", "true")
       vi.stubEnv("VITE_LHCI_SIGNED_IN_AUTH_PAGES", "")
       vi.useFakeTimers()
       const resolved = vi.fn()
