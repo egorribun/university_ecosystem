@@ -20,10 +20,7 @@ vi.mock("react-i18next", () => ({
 
 import api from "@/api/client"
 import * as logger from "@/app/logger"
-import {
-  createRollbackUpdater,
-  EditLessonDialog,
-} from "@/components/schedule/dialogs/EditLessonDialog"
+import { EditLessonDialog } from "@/components/schedule/dialogs/EditLessonDialog"
 import { LessonDetailsDialog } from "@/components/schedule/dialogs/LessonDetailsDialog"
 import { SchedulePageProvider, useSchedulePage } from "@/contexts/SchedulePageContext"
 import type { Lesson } from "@/components/schedule/scheduleUtils"
@@ -150,14 +147,6 @@ describe("EditLessonDialog", () => {
     renderDialog()
 
     expect(screen.getByRole("dialog", { name: "schedule:dialog.editTitle" })).toBeInTheDocument()
-  })
-
-  it("leaves the schedule unchanged when no previous lesson was captured", () => {
-    const optimisticLesson = { ...SAMPLE, subject: "Updated algebra" }
-    const currentSchedule = [optimisticLesson]
-    const rollback = createRollbackUpdater(optimisticLesson, undefined)
-
-    expect(rollback(currentSchedule)).toBe(currentSchedule)
   })
 
   it("reports a failed save without an optimistic cache result", async () => {

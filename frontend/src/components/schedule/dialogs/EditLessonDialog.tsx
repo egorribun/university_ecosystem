@@ -173,10 +173,9 @@ export function createOptimisticLessonUpdater(
 
 export function createRollbackUpdater(
   optimisticLesson: Lesson,
-  previousLesson: Lesson | undefined
+  previousLesson: Lesson
 ): (lessons: Lesson[]) => Lesson[] {
   return function rollback(lessons: Lesson[]): Lesson[] {
-    if (!previousLesson) return lessons
     const optimisticIndex = lessons.indexOf(optimisticLesson)
     if (optimisticIndex < 0) return lessons
 

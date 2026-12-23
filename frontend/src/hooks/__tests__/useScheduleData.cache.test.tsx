@@ -926,7 +926,7 @@ describe("useScheduleData (factory integration)", () => {
     const receiptLesson = optimisticReceipt?.schedule.find((row) => row.id === lesson.id)
     expect(receiptLesson).toBe(structurallySharedLesson)
     await act(async () => {
-      result.current.applyScheduleUpdate(createRollbackUpdater(receiptLesson!, previous))
+      result.current.applyScheduleUpdate(createRollbackUpdater(receiptLesson!, previous!))
     })
 
     expect(client.getQueryData<Lesson[]>(scheduleKey)?.find((row) => row.id === lesson.id)).toEqual(
@@ -989,7 +989,7 @@ describe("useScheduleData (factory integration)", () => {
     })
     const receiptLesson = optimisticReceipt?.schedule.find((row) => row.id === target.id)
     await act(async () => {
-      result.current.applyScheduleUpdate(createRollbackUpdater(receiptLesson!, previous))
+      result.current.applyScheduleUpdate(createRollbackUpdater(receiptLesson!, previous!))
     })
 
     const rows = client.getQueryData<Lesson[]>(scheduleKey)!
@@ -1043,7 +1043,7 @@ describe("useScheduleData (factory integration)", () => {
 
     await act(async () => {
       const receiptLesson = optimisticReceipt?.schedule.find((row) => row.id === original.id)
-      result.current.applyScheduleUpdate(createRollbackUpdater(receiptLesson!, previous))
+      result.current.applyScheduleUpdate(createRollbackUpdater(receiptLesson!, previous!))
     })
 
     expect(client.getQueryData<Lesson[]>(scheduleKey)?.[0]).toEqual(authoritative)
@@ -1112,7 +1112,7 @@ describe("useScheduleData (factory integration)", () => {
     const invalidateQueries = vi.spyOn(client, "invalidateQueries")
     await act(async () => {
       if (receipt?.isCurrent()) {
-        result.current.applyScheduleUpdate(createRollbackUpdater(receiptLesson, previous))
+        result.current.applyScheduleUpdate(createRollbackUpdater(receiptLesson!, previous!))
       } else if (receipt) {
         await receipt.invalidate()
       }
@@ -1256,7 +1256,7 @@ describe("useScheduleData (factory integration)", () => {
 
     await act(async () => {
       const receiptLesson = optimisticReceipt?.schedule.find((row) => row.id === original.id)
-      result.current.applyScheduleUpdate(createRollbackUpdater(receiptLesson!, previous))
+      result.current.applyScheduleUpdate(createRollbackUpdater(receiptLesson!, previous!))
     })
 
     expect(client.getQueryData<Lesson[]>(scheduleKey)).toEqual([])
