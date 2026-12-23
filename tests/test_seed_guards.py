@@ -435,6 +435,7 @@ async def test_main_rolls_back_its_seed_transaction_after_signing_failure(
     from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
     from app.models.logs import DataAccessLog
+    from app.models.notifications import NotificationQueueJob
 
     monkeypatch.delenv("AUDIT_LOG_SECRET_FILE", raising=False)
     monkeypatch.setenv("AUDIT_LOG_SECRET", secrets.token_hex(32))
@@ -454,6 +455,15 @@ async def test_main_rolls_back_its_seed_transaction_after_signing_failure(
     async def users(_db, _groups):
         return []
 
+    queued_before_failure = []
+    seed_queue = seed_admin_data.seed_live_notification_queue_fixture
+
+    async def queue_and_count(db):
+        await seed_queue(db)
+        queued_before_failure.append(
+            await db.scalar(select(func.count()).select_from(NotificationQueueJob))
+        )
+
     try:
         async with engine.begin() as connection:
             await connection.exec_driver_sql(
@@ -464,6 +474,7 @@ async def test_main_rolls_back_its_seed_transaction_after_signing_failure(
             )
             await connection.run_sync(Tenant.__table__.create)
             await connection.run_sync(DataAccessLog.__table__.create)
+            await connection.run_sync(NotificationQueueJob.__table__.create)
             await connection.exec_driver_sql(
                 "CREATE TABLE seed_markers (id INTEGER PRIMARY KEY)"
             )
@@ -484,6 +495,9 @@ async def test_main_rolls_back_its_seed_transaction_after_signing_failure(
         monkeypatch.setattr(seed_admin_data, "seed_extra_groups", groups)
         monkeypatch.setattr(seed_admin_data, "seed_extra_users", users)
         monkeypatch.setattr(
+            seed_admin_data, "seed_live_notification_queue_fixture", queue_and_count
+        )
+        monkeypatch.setattr(
             audit_service.SecureAuditService, "_compute_signature", fail_sign
         )
 
@@ -495,12 +509,19 @@ async def test_main_rolls_back_its_seed_transaction_after_signing_failure(
                 select(func.count()).select_from(DataAccessLog)
             )
             tenant_count = await db.scalar(select(func.count()).select_from(Tenant))
+            queue_count = await db.scalar(
+                select(func.count()).select_from(NotificationQueueJob)
+            )
             markers = (
                 (await db.execute(text("SELECT id FROM seed_markers ORDER BY id")))
                 .scalars()
                 .all()
             )
 
+        assert queued_before_failure == [
+            len(seed_admin_data.LIVE_NOTIFICATION_QUEUE_RECORD_IDS)
+        ]
+        assert queue_count == 0
         assert tenant_count == 0
         assert audit_count == 0
         assert markers == [1]
@@ -511,6 +532,8 @@ async def test_main_rolls_back_its_seed_transaction_after_signing_failure(
 async def test_main_does_not_claim_skipped_audit_logs_were_signed(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
+    from app.models.notifications import NotificationQueueJob
+
     monkeypatch.delenv("AUDIT_LOG_SECRET", raising=False)
     monkeypatch.delenv("AUDIT_LOG_SECRET_FILE", raising=False)
     monkeypatch.setattr(
@@ -534,6 +557,8 @@ async def test_main_does_not_claim_skipped_audit_logs_were_signed(
         is_active=True,
     )
     tenant_queries = []
+    pending = []
+    committed = []
 
     class Session:
         async def scalar(self, query):
@@ -547,8 +572,18 @@ async def test_main_does_not_claim_skipped_audit_logs_were_signed(
         async def __aexit__(self, *_args):
             return None
 
-        async def commit(self):
+        async def scalars(self, query):
+            assert query.column_descriptions[0]["entity"] is NotificationQueueJob
+            return SimpleNamespace(all=lambda: [])
+
+        def add(self, row):
+            pending.append(row)
+
+        async def flush(self):
             pass
+
+        async def commit(self):
+            committed.extend(pending)
 
     async def admin(_db, **_kwargs):
         return SimpleNamespace(id=uuid4())
@@ -571,6 +606,11 @@ async def test_main_does_not_claim_skipped_audit_logs_were_signed(
     await seed_admin_data.main()
 
     assert len(tenant_queries) == 1
+    # The queue rows are written and committed even though the audit logs are not.
+    assert [row.record_id for row in committed] == list(
+        seed_admin_data.LIVE_NOTIFICATION_QUEUE_RECORD_IDS
+    )
+    assert all(isinstance(row, NotificationQueueJob) for row in committed)
     output = capsys.readouterr().out
     assert "skipping audit log seed" in output
     assert "signed logs" not in output
