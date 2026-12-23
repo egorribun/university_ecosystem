@@ -803,6 +803,21 @@ describe("search dialog: sources that have not answered", () => {
     await waitFor(() => expect(nothing()).toBeInTheDocument())
   })
 
+  it("has no accessibility violations while a source is still searching", async () => {
+    const releaseSchedule = holdSchedule()
+    serverResults = { chats: [chat("c1", "ГУК club")] }
+    const { input } = renderDialog()
+    type(input, "гук")
+    // The other sources have answered, so nothing arrives while axe reads the page.
+    await group("Campus")
+    await group("Chats")
+    expect(screen.getByRole("progressbar", { name: "Searching…" })).toBeInTheDocument()
+
+    await checkA11y(screen.getByRole("dialog"))
+    await releaseSchedule()
+    await searchSettled()
+  })
+
   it("says that a schedule that failed to load was not searched, and retries it", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     let broken = true
