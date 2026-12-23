@@ -42,7 +42,8 @@ async def test_borrowed_postgres_reads_require_read_committed(
     if allowed:
         await auth.require_fresh_ws_reads(session)
     else:
-        with pytest.raises(RuntimeError, match="READ COMMITTED"):
+        expected = "^WebSocket authorization requires READ COMMITTED$"
+        with pytest.raises(RuntimeError, match=expected):
             await auth.require_fresh_ws_reads(session)
     if dialect == "sqlite":
         connection.get_isolation_level.assert_not_awaited()
@@ -59,6 +60,7 @@ async def test_borrowed_postgres_reads_require_read_committed(
         "revoked-session",
         "expired-session",
         "mfa-epoch",
+        "current-epoch",
         "tombstone",
         "revocation-unavailable",
         "database-unavailable",
@@ -77,7 +79,8 @@ async def test_borrowed_session_uses_current_scalar_auth_state_without_flushing(
     if case == "expired-session":
         expires = datetime.now(UTC) - timedelta(hours=1)
     revoked = datetime.now(UTC) if case == "revoked-session" else None
-    user_epoch = 1 if case == "mfa-epoch" else 0
+    user_epoch = 1 if case in {"mfa-epoch", "current-epoch"} else 0
+    session_epoch = 1 if case == "current-epoch" else 0
     is_active = case != "inactive-user"
     redis = SimpleNamespace(exists=AsyncMock(return_value=case == "tombstone"))
     if case == "revocation-unavailable":
@@ -106,13 +109,14 @@ async def test_borrowed_session_uses_current_scalar_auth_state_without_flushing(
             )
             await connection.execute(
                 text(
-                    "INSERT INTO active_sessions (user_id, jti, expires_at, revoked_at, mfa_epoch) VALUES (:id, :jti, :expires, :revoked, 0)"
+                    "INSERT INTO active_sessions (user_id, jti, expires_at, revoked_at, mfa_epoch) VALUES (:id, :jti, :expires, :revoked, :epoch)"
                 ),
                 {
                     "id": session_owner.hex,
                     "jti": "session",
                     "expires": expires.isoformat(),
                     "revoked": revoked.isoformat() if revoked else None,
+                    "epoch": session_epoch,
                 },
             )
 
@@ -147,6 +151,7 @@ async def test_borrowed_session_uses_current_scalar_auth_state_without_flushing(
                 patch.object(session, "commit", wraps=session.commit) as commit,
                 patch.object(session, "rollback", wraps=session.rollback) as rollback,
                 patch.object(session, "close", wraps=session.close) as close,
+                patch.object(auth, "logger") as log,
             ):
                 usable = await validator(
                     user_id,
@@ -158,7 +163,12 @@ async def test_borrowed_session_uses_current_scalar_auth_state_without_flushing(
                 rollback.assert_not_awaited()
                 close.assert_not_awaited()
 
-            assert usable is (case == "valid")
+            assert usable is (case in {"valid", "current-epoch"})
+            assert [call.args for call in log.warning.call_args_list] == (
+                [("WebSocket borrowed-session verification unavailable",)]
+                if case.endswith("-unavailable")
+                else []
+            )
             assert session.in_transaction()
             assert pending in session.new
             assert cached.is_active is True

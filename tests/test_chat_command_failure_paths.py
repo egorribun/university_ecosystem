@@ -33,7 +33,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from io import BytesIO
 from pathlib import Path
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import fakeredis.aioredis
 import pytest
@@ -45,6 +45,7 @@ import app.deps.cache as cache_module
 import app.services.chat.attachment_service as attachment_module
 import app.services.chat.command_service as cs_module
 import app.utils.files as files_module
+from app.models.chat import Attachment, Message
 from app.repositories.unit_of_work import uow_from_session
 from app.services.chat.command_service import (
     ChatMaintenanceService,
@@ -2283,3 +2284,48 @@ async def test_real_chat_upload_cancel_after_ready_is_queued_drains_worker(
             storage_root.rmdir()
         executor.shutdown(wait=True, cancel_futures=True)
     assert worker_threads and all(not worker.is_alive() for worker in worker_threads)
+
+
+@pytest.mark.asyncio
+async def test_cleanup_keeps_only_the_urls_an_attachment_row_owns(
+    db_session: AsyncSession, user_factory
+) -> None:
+    owner, member = await user_factory(), await user_factory()
+    uow = uow_from_session(db_session)
+    chat = await uow.chats.create_chat([owner, member])
+    message = Message(chat_id=chat.id, sender_id=owner.id, content="file")
+    db_session.add(message)
+    owned = "https://files.example.test/owned.pdf"
+    orphan = "https://files.example.test/orphan.pdf"
+    db_session.add(
+        Attachment(
+            message=message,
+            url=owned,
+            file_type="file",
+            filename="owned.pdf",
+            size=1,
+        )
+    )
+    await db_session.commit()
+    attachment_service = _mock_attachment_service()
+    dispatcher = ChatMessageDispatcher(uow, attachment_service, MagicMock())
+
+    await dispatcher._cleanup_unreferenced_uploaded_files([owned, orphan, "", orphan])
+
+    attachment_service.cleanup_files.assert_awaited_once_with([orphan])
+
+
+@pytest.mark.asyncio
+async def test_cleanup_retains_files_when_ownership_cannot_be_checked() -> None:
+    uow = _mock_uow()
+    uow.session.execute = AsyncMock(side_effect=OSError("primary unreachable"))
+    attachment_service = _mock_attachment_service()
+    dispatcher = ChatMessageDispatcher(uow, attachment_service, MagicMock())
+
+    with patch.object(cs_module, "logger") as log:
+        await dispatcher._cleanup_unreferenced_uploaded_files(
+            ["https://files.example.test/unknown.pdf"]
+        )
+
+    log.warning.assert_called_once_with("chat_attachment_reference_check_failed")
+    attachment_service.cleanup_files.assert_not_awaited()

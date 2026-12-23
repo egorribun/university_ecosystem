@@ -22,6 +22,7 @@ from pydantic import BaseModel, ValidationError, field_validator
 
 from app.core import json_codec
 from app.core.config import settings
+from app.core.database_error_privacy import safe_error_text
 from app.core.logging import get_logger
 
 if TYPE_CHECKING:
@@ -907,7 +908,9 @@ class NatsTaskBroker:
                         await self._erase_auth_email_message(msg)
                     except Exception as exc:  # RZ-22-01-JUSTIFIED: handler-nak — NAKs message for JetStream retry
                         _log_worker_task_failure(task_name, exc)
-                        await self._retry_or_dead_letter(msg, payload, str(exc))
+                        await self._retry_or_dead_letter(
+                            msg, payload, safe_error_text(exc)
+                        )
             except nats.errors.TimeoutError:
                 continue
             except Exception as exc:  # RZ-22-01-JUSTIFIED: handler-nak — worker loop must survive any error

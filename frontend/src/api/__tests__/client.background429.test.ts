@@ -146,7 +146,10 @@ describe("API client — a 429 on a background request", () => {
     await vi.advanceTimersByTimeAsync(0)
 
     // The only slot is free again, so another GET is not queued behind the wait.
-    await expect(api.get("/news")).resolves.toMatchObject({ status: 200 })
+    const other = api.get("/news")
+    await vi.advanceTimersByTimeAsync(0)
+    expect(adapter.sent("/news")).toBe(1)
+    await expect(other).resolves.toMatchObject({ status: 200 })
 
     await vi.advanceTimersByTimeAsync(30_000)
     await expect(pending).resolves.toMatchObject({ status: 200 })
@@ -280,8 +283,9 @@ describe("API client — a 429 on a background request", () => {
       expect(adapter.sent("/background")).toBe(expectedMs === 0 ? 2 : 1)
 
       await vi.advanceTimersByTimeAsync(1)
-      await expect(pending).resolves.toMatchObject({ status: 200 })
+      // Asserted before awaiting: a longer delay never lets the request settle.
       expect(adapter.times("/background")).toEqual([0, expectedMs])
+      await expect(pending).resolves.toMatchObject({ status: 200 })
     })
 
     it("uses the default delay when the 429 carries no headers at all", async () => {
@@ -322,9 +326,10 @@ describe("API client — a 429 on a background request", () => {
       expect(isRateLimited()).toBe(false)
     }
 
-    await expect(settled).resolves.toMatchObject({ response: { status: 429 } })
+    // Asserted before awaiting: a client that keeps retrying never settles.
     expect(adapter.times("/background")).toEqual([0, 4_000, 8_000])
     expect(adapter.sent("/background")).toBe(RATE_LIMIT_MAX_RETRY + 1)
+    await expect(settled).resolves.toMatchObject({ response: { status: 429 } })
     // After the last 429 nothing is left behind for later requests to wait on.
     await expect(api.get("/news")).resolves.toMatchObject({ status: 200 })
     expect(adapter.times("/news")).toEqual([12_000])
@@ -339,10 +344,14 @@ describe("API client — a 429 on a background request", () => {
     })
     const options: ApiRequestConfig = { ...background, backgroundRetry: "never" }
 
-    const settled = api.post("/typing", undefined, options).catch((error: unknown) => error)
+    let outcome: unknown = "pending"
+    const settled = api
+      .post("/typing", undefined, options)
+      .catch((error: unknown) => (outcome = error))
     await vi.advanceTimersByTimeAsync(0)
 
     // Settled without advancing time: nothing waits and nothing is scheduled.
+    expect(outcome).not.toBe("pending")
     await expect(settled).resolves.toMatchObject({
       response: { status: 429, headers: expect.any(AxiosHeaders) },
     })
@@ -467,8 +476,13 @@ describe("API client — a 429 on a background request", () => {
     await expect(retried).resolves.toMatchObject({ status: 200 })
     expect(keys).toEqual(["background-operation", "background-operation"])
 
-    const exhausted = api.post("/exhausted", {}, options).catch((error: unknown) => error)
+    let refusal: unknown = "pending"
+    const exhausted = api
+      .post("/exhausted", {}, options)
+      .catch((error: unknown) => (refusal = error))
     await vi.advanceTimersByTimeAsync(2_000)
+    // Asserted before awaiting: a client that keeps retrying never settles.
+    expect(refusal).not.toBe("pending")
     await expect(exhausted).resolves.toMatchObject({ response: { status: 429 } })
     expect(adapter.sent("/exhausted")).toBe(3)
 

@@ -13,6 +13,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
+from app.core.database_error_privacy import safe_error_text
 from app.core.logging import get_logger
 
 if TYPE_CHECKING:
@@ -324,7 +325,7 @@ class DeadLetterQueue:
 
         failed = FailedEvent(
             event=event,
-            error=str(error),
+            error=safe_error_text(error),
             error_type=type(error).__name__,
             handler_name=handler_name,
             retry_count=retry_count,

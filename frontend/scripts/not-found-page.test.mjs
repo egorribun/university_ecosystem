@@ -44,6 +44,28 @@ test("the not-found renderer supports English without shipping the application s
   assert.doesNotMatch(html, /static-spa/u)
 })
 
+test("the translator runs before the first paint, so an English browser sees no reflow", () => {
+  const html = renderNotFoundPage()
+
+  // The server copy is Russian. A translation applied after the first paint
+  // rewraps the vertically centred text and moves the whole page (CLS), so the
+  // module sits in <head>, where `blocking="render"` holds the paint for it.
+  const head = html.match(/<head>([\s\S]*?)<\/head>/u)[1]
+  assert.match(
+    head,
+    /<script [^>]*src="\/not-found-i18n\.js"[^>]* blocking="render"[^>]*><\/script>/u
+  )
+})
+
+test("the font swap does not rewrap the copy: a width-matched fallback precedes the UI stack", () => {
+  const style = styleOf(renderNotFoundPage("ru", BUILD_ASSETS))
+
+  assert.match(style, /font-family: "Onest Variable", "Onest Fallback", system-ui/u)
+  assert.equal(style.match(/font-family: "Onest Fallback";[^}]*size-adjust: 104%;/gu)?.length, 2)
+  // `ch` follows the font in use; `em` keeps the measure the same before the swap.
+  assert.doesNotMatch(style, /\dch\b/u)
+})
+
 test("language normalization fails closed to Russian", () => {
   assert.equal(normalizeNotFoundLanguage("en-US"), "en")
   assert.equal(normalizeNotFoundLanguage("ru-RU"), "ru")
@@ -84,8 +106,10 @@ test("the page is set in the build's Onest subsets", () => {
   const html = renderNotFoundPage("ru", BUILD_ASSETS)
   const style = styleOf(html)
 
-  assert.match(style, /font-family: "Onest Variable", system-ui,/u)
-  const faces = [...style.matchAll(/@font-face \{([\s\S]*?)\}/gu)].map((match) => match[1])
+  assert.match(style, /font-family: "Onest Variable", "Onest Fallback", system-ui,/u)
+  const faces = [...style.matchAll(/@font-face \{([\s\S]*?)\}/gu)]
+    .map((match) => match[1])
+    .filter((face) => !face.includes('"Onest Fallback"'))
   assert.equal(faces.length, 2)
   assert.match(faces[0], /src: url\("\/assets\/onest-cyrillic-wght-normal-Bx1_2c\.woff2"\)/u)
   assert.match(faces[0], /unicode-range: U\+0301,U\+0400-045F,/u)
@@ -124,16 +148,16 @@ test("only fontsource-shaped Onest files reach the stylesheet, one per subset", 
 
   const html = renderNotFoundPage()
   assert.doesNotMatch(html, /@font-face|rel="preload"/u)
-  assert.match(styleOf(html), /font-family: "Onest Variable", system-ui,/u)
+  assert.match(styleOf(html), /font-family: "Onest Variable", "Onest Fallback", system-ui,/u)
 })
 
 test("the card is flat and the type uses the 400/500/600 weights only", () => {
   const style = styleOf(renderNotFoundPage("ru", BUILD_ASSETS))
 
   assert.doesNotMatch(style, /box-shadow|text-shadow|gradient|blur|backdrop-filter|transform/u)
-  // "100 900" is the variable font's declared axis range, not a weight in use.
+  // The ranges are what the @font-face rules cover, not weights in use.
   const weights = [...style.matchAll(/font-weight: ([^;]+);/gu)].map((match) => match[1])
-  assert.deepEqual([...new Set(weights)].sort(), ["100 900", "500", "600"])
+  assert.deepEqual([...new Set(weights)].sort(), ["100 500", "100 900", "500", "600", "600 900"])
   assert.match(
     style,
     /\.not-found-card \{\s*padding: 40px;\s*border: 1px solid var\(--nf-border\);/u
@@ -178,7 +202,7 @@ test("the page runs only the two controlled static scripts and no inline script"
   assert.deepEqual(scripts, [...NOT_FOUND_SCRIPT_TAGS])
   assert.deepEqual(NOT_FOUND_SCRIPT_TAGS, [
     '<script src="/theme-init.js"></script>',
-    '<script type="module" src="/not-found-i18n.js" defer></script>',
+    '<script type="module" src="/not-found-i18n.js" defer blocking="render"></script>',
   ])
   assert.doesNotMatch(html, /\son[a-z]+=/iu)
 })

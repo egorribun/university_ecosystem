@@ -63,6 +63,22 @@ async def test_lazy_semaphores_reuse_and_cleanup_stale_rooms() -> None:
 
 
 @pytest.mark.asyncio
+async def test_stale_room_semaphores_are_counted_in_the_log() -> None:
+    from app.api.ws import connection_manager as module
+
+    module._room_semaphores.clear()
+    module._room_semaphores.update(dict.fromkeys(("kept", "old", "older"), object()))
+
+    with patch.object(module, "logger") as log:
+        await module.cleanup_room_semaphores({"kept"})
+        await module.cleanup_room_semaphores({"kept"})
+
+    assert set(module._room_semaphores) == {"kept"}
+    log.debug.assert_called_once_with("Cleaned up %d stale room semaphores", 2)
+    module._room_semaphores.clear()
+
+
+@pytest.mark.asyncio
 async def test_connect_subprotocol_and_per_user_limit() -> None:
     from app.api.ws import connection_manager as module
 

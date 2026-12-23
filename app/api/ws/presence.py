@@ -275,7 +275,7 @@ async def _handle_presence_pubsub(payload: dict[str, Any]) -> None:
     if not manager.is_online(user_id):
         return
 
-    active = bool(payload.get("active", False))
+    active = bool(payload.get("active"))
     last_seen_raw = payload.get("last_seen")
     try:
         last_seen = datetime.fromisoformat(last_seen_raw) if last_seen_raw else None

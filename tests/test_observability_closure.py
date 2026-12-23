@@ -274,6 +274,7 @@ def test_configure_otel_existing_provider_marks_lifecycle_configured() -> None:
 
 def test_configure_otel_uses_clamped_sampler_ratio_and_exact_span_processor() -> None:
     from app.core import observability
+    from app.core.otel_span_privacy import ScrubbingSpanExporter
 
     settings = _otel_settings(metrics=False, logs=False)
     settings.otel_trace_sampler_ratio = 1.5
@@ -315,7 +316,11 @@ def test_configure_otel_uses_clamped_sampler_ratio_and_exact_span_processor() ->
     # binds metrics to the configured service name/environment instead of
     # silently falling back to the SDK's default resource.
     meter_provider_factory.assert_called_once_with(resource=resource, metric_readers=[])
-    batch.assert_called_once_with(span_exporter)
+    # The exporter is wrapped so that no span leaves with a database value.
+    (wrapped,) = batch.call_args.args
+    assert isinstance(wrapped, ScrubbingSpanExporter)
+    wrapped.shutdown()
+    span_exporter.shutdown.assert_called_once_with()
     tracer_provider.add_span_processor.assert_called_once_with(batch_processor)
     redis_instrumentor.return_value.instrument.assert_called_once_with(
         tracer_provider=tracer_provider

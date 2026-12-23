@@ -324,3 +324,153 @@ async def test_initialize_falls_back_for_redis_specific_errors(
     from_url.assert_called_once_with(
         "redis://presence", decode_responses=True, max_connections=3
     )
+
+
+class _ScriptedPubSub:
+    def __init__(self, frames: list[dict[str, object]]) -> None:
+        self.frames = frames
+        self.subscribe = AsyncMock()
+
+    async def listen(self):
+        for frame in self.frames:
+            yield frame
+
+
+@pytest.mark.asyncio
+async def test_published_envelope_is_complete_and_ignored_by_its_own_listener() -> None:
+    from app.api.ws import presence
+
+    user_id = uuid.uuid4()
+    redis = MagicMock()
+    redis.publish = AsyncMock()
+    bridge = presence.PresencePubSub()
+    bridge._redis = redis
+    settings = SimpleNamespace(
+        presence_pubsub_enabled=True, presence_pubsub_channel="presence-test"
+    )
+    handler = AsyncMock()
+
+    with (
+        patch.object(presence, "settings", settings),
+        patch.object(presence, "_handle_presence_pubsub", handler),
+    ):
+        await bridge.publish({"user_id": user_id, "active": True})
+        channel, raw = redis.publish.await_args.args
+        redis.pubsub = MagicMock(
+            return_value=_ScriptedPubSub([{"type": "message", "data": raw}])
+        )
+        await bridge._listen_for_updates()
+
+    assert channel == "presence-test"
+    assert json.loads(raw) == {
+        "user_id": str(user_id),
+        "active": True,
+        "instance_id": presence._PRESENCE_INSTANCE_ID,
+    }
+    handler.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_publish_failure_is_reported_by_error_type_only() -> None:
+    from app.api.ws import presence
+
+    bridge = presence.PresencePubSub()
+    bridge._redis = MagicMock()
+    bridge._redis.publish = AsyncMock(side_effect=RedisConnectionError("secret host"))
+    settings = SimpleNamespace(
+        presence_pubsub_enabled=True, presence_pubsub_channel="presence-test"
+    )
+
+    with (
+        patch.object(presence, "settings", settings),
+        patch.object(presence, "logger") as log,
+    ):
+        await bridge.publish({"active": True})
+
+    log.warning.assert_called_once_with(
+        "Presence pub/sub publish failed: %s", "ConnectionError"
+    )
+
+
+@pytest.mark.asyncio
+async def test_listener_handles_blank_frames_and_reports_only_bad_payloads() -> None:
+    from app.api.ws import presence
+
+    valid = {"user_id": str(uuid.uuid4()), "instance_id": "other-pod"}
+    pubsub = _ScriptedPubSub(
+        [
+            {"type": "subscribe", "data": 1},
+            {"type": "message", "data": None},
+            {"type": "message", "data": ""},
+            {"type": "message", "data": "not json"},
+            {"type": "message", "data": "[1]"},
+            {"type": "message", "data": json.dumps(valid)},
+        ]
+    )
+    bridge = presence.PresencePubSub()
+    bridge._redis = MagicMock()
+    bridge._redis.pubsub = MagicMock(return_value=pubsub)
+    settings = SimpleNamespace(presence_pubsub_channel="presence-test")
+    handler = AsyncMock()
+
+    with (
+        patch.object(presence, "settings", settings),
+        patch.object(presence, "_handle_presence_pubsub", handler),
+        patch.object(presence, "logger") as log,
+    ):
+        await bridge._listen_for_updates()
+
+    pubsub.subscribe.assert_awaited_once_with("presence-test")
+    assert [call.args[0] for call in handler.await_args_list] == [{}, {}, valid]
+    assert [call.args for call in log.warning.call_args_list] == [
+        ("Invalid presence payload received from pubsub",),
+        ("Invalid presence payload received from pubsub",),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("fields", "active", "last_seen"),
+    [
+        ({}, False, None),
+        ({"active": True}, True, None),
+        (
+            {"active": False, "last_seen": "2026-03-04T05:06:07+00:00"},
+            False,
+            datetime(2026, 3, 4, 5, 6, 7, tzinfo=UTC),
+        ),
+        ({"active": True, "last_seen": "yesterday"}, True, None),
+    ],
+)
+@pytest.mark.asyncio
+async def test_remote_presence_is_relayed_only_to_the_connected_user(
+    fields: dict[str, object], active: bool, last_seen: datetime | None
+) -> None:
+    from app.api.ws import connection_manager, presence
+
+    user_id = uuid.uuid4()
+    manager = MagicMock()
+    manager.is_online = MagicMock(side_effect=lambda candidate: candidate == user_id)
+    manager.broadcast_presence = AsyncMock()
+
+    with patch.object(connection_manager, "manager", manager):
+        await presence._handle_presence_pubsub({"user_id": str(user_id), **fields})
+        await presence._handle_presence_pubsub({"user_id": str(uuid.uuid4())})
+
+    manager.broadcast_presence.assert_awaited_once_with(
+        user_id,
+        active,
+        last_seen,
+        source=presence.PRESENCE_SOURCE_PUBSUB,
+        force=True,
+        publish=False,
+    )
+
+
+@pytest.mark.asyncio
+async def test_remote_presence_with_a_malformed_user_is_reported() -> None:
+    from app.api.ws import presence
+
+    with patch.object(presence, "logger") as log:
+        await presence._handle_presence_pubsub({"user_id": "not-a-uuid"})
+
+    log.warning.assert_called_once_with("presence pubsub: invalid user_id in payload")

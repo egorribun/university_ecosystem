@@ -305,3 +305,112 @@ async def test_nonreceipt_unique_violation_propagates_after_rollback_and_release
     uow.commit.assert_not_awaited()
     uow.rollback.assert_awaited_once()
     assert await redis.get(cache_key) is None
+
+
+_RECEIPT_CONSTRAINT = "uq_chat_send_receipts_chat_user_key"
+
+
+def _driver_error(**attributes: object) -> RuntimeError:
+    error = RuntimeError("driver error")
+    for name, value in attributes.items():
+        setattr(error, name, value)
+    return error
+
+
+def _named(**overrides: object) -> RuntimeError:
+    return _driver_error(
+        **{"sqlstate": "23505", "constraint_name": _RECEIPT_CONSTRAINT, **overrides}
+    )
+
+
+def _caused_by(cause: BaseException) -> RuntimeError:
+    wrapper = _driver_error()
+    wrapper.__cause__ = cause
+    return wrapper
+
+
+@pytest.mark.parametrize(
+    ("original", "expected_schema", "recovered"),
+    [
+        pytest.param(_named(), "public", True, id="asyncpg-shape"),
+        pytest.param(
+            _driver_error(
+                pgcode="23505",
+                diag=SimpleNamespace(
+                    constraint_name=_RECEIPT_CONSTRAINT,
+                    table_name="chat_send_receipts",
+                    schema_name="public",
+                ),
+            ),
+            "public",
+            True,
+            id="psycopg-shape",
+        ),
+        pytest.param(
+            _driver_error(diag=SimpleNamespace(constraint_name=_RECEIPT_CONSTRAINT)),
+            None,
+            False,
+            id="no-sqlstate",
+        ),
+        pytest.param(_named(sqlstate="23503"), None, False, id="foreign-key"),
+        pytest.param(
+            _named(constraint_name="messages_pkey"), None, False, id="other-constraint"
+        ),
+        pytest.param(
+            _driver_error(sqlstate="23505"), None, False, id="unnamed-constraint"
+        ),
+        pytest.param(_named(table_name="messages"), "public", False, id="other-table"),
+        pytest.param(
+            _named(table_name="chat_send_receipts", schema_name="other"),
+            "public",
+            False,
+            id="other-schema",
+        ),
+        pytest.param(_named(schema_name="other"), None, True, id="schema-not-required"),
+        pytest.param(_named(), "public", True, id="schema-not-reported"),
+        pytest.param(_caused_by(_named()), "public", True, id="wrapped-cause"),
+        pytest.param(
+            _caused_by(_named(table_name="messages")),
+            None,
+            False,
+            id="wrapped-other-table",
+        ),
+        pytest.param(_driver_error(), None, False, id="unrelated"),
+    ],
+)
+def test_only_the_receipt_constraint_is_recoverable(
+    original: BaseException, expected_schema: str | None, recovered: bool
+) -> None:
+    error = IntegrityError("INSERT", {}, original)
+
+    assert (
+        command_service._is_send_receipt_conflict(
+            error, expected_schema=expected_schema
+        )
+        is recovered
+    )
+
+
+class _CyclicError(RuntimeError):
+    """Cause chain that loops; a search that revisits links fails instead of hanging."""
+
+    def __init__(self) -> None:
+        super().__init__("cyclic")
+        self.peer: _CyclicError = self
+        self.reads = 0
+
+    @property
+    def __cause__(self) -> BaseException:
+        self.reads += 1
+        assert self.reads <= 2, "the cause chain was walked again"
+        return self.peer
+
+
+def test_a_cyclic_driver_cause_chain_ends_the_search() -> None:
+    first, second = _CyclicError(), _CyclicError()
+    first.peer, second.peer = second, first
+
+    error = IntegrityError("INSERT", {}, first)
+
+    assert command_service._is_send_receipt_conflict(error) is False
+    assert (first.reads, second.reads) == (1, 1)

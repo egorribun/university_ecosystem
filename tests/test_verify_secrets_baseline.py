@@ -57,6 +57,7 @@ def _cleanup1212_key(path: pathlib.Path) -> str | None:
         **(globals().get("_MUTRERUN_PINS") or {}),
         **(globals().get("_MUTBATCH_PINS") or {}),
         **(globals().get("_SENTRYQUIET_PINS") or {}),
+        **(globals().get("_SPANSCRUB_PINS") or {}),
     }
     if key in sources or key in _CLEANUP1212_RENAMES or key in newer:
         return key
@@ -54300,6 +54301,141 @@ _CLEANUP1212_ROWS = {
 }
 
 
+# Log texts no longer carry the values a database quotes in its errors: the
+# redaction in app/core/logging.py first cuts them, describes a database
+# exception by its fields, formats the handlers of the server loggers and
+# registers the Sentry processor. The file is a Semgrep regex-DoS source; its
+# reviewed span keeps its lines, so no ledger digest and no identity changes. This
+# restore-only layer gives older layers the exact previous bytes.
+_DBERROR_SOURCE = "app/core/logging.py"
+_DBERROR_PINS = (
+    bytes.fromhex(
+        "ac 26 c6 5e 88 d5 72 7c d6 79 ca 26 c5 d1 dd 67"
+        " 7c fa 36 f0 af 83 de 97 9d 17 57 e8 5a 1a 38 3a"
+    ),
+    bytes.fromhex(
+        "8b b5 70 8a 5e 6b ca 51 ab f3 83 da 77 7a a1 1b"
+        " 5a 74 d5 aa 44 fd 76 3b 39 65 45 78 d0 3b f2 a1"
+    ),
+)
+# (current fragment, predecessor fragment)
+_DBERROR_REVERSALS = (
+    (
+        b"        described = database_error_privacy.database_error_text(exception)\n"
+        b'        details["args"] = _redact_nested(\n'
+        b"            args if described is None else (described,), seen=set()\n"
+        b"        )\n",
+        b'        details["args"] = _redact_nested(args, seen=set())\n',
+    ),
+    (
+        b"# uvicorn and gunicorn give these loggers their own handlers.\n"
+        b'_SERVER_LOGGERS = ("uvicorn", "uvicorn.error", "uvicorn.access", "gunicorn.error")\n'
+        b"\n"
+        b"\n"
+        b"class _ServerLogFormatting(logging.Filter):\n"
+        b'    """Give a server logger\'s handlers the application\'s redacting formatter.\n'
+        b"\n"
+        b"    The formatter is set as each record arrives, so it also covers handlers that\n"
+        b"    the server installs after :func:`configure_logging`. A filter of a logger\n"
+        b"    stays when ``dictConfig`` replaces its handlers.\n"
+        b'    """\n'
+        b"\n"
+        b"    formatter: logging.Formatter\n"
+        b"\n"
+        b"    def filter(self, record: logging.LogRecord) -> bool:\n"
+        b"        logger: logging.Logger | None = logging.getLogger(record.name)\n"
+        b"        while logger is not None:\n"
+        b"            for handler in logger.handlers:\n"
+        b"                if isinstance(handler, logging.StreamHandler):\n"
+        b"                    handler.setFormatter(self.formatter)\n"
+        b"            logger = logger.parent if logger.propagate else None\n"
+        b"        return True\n"
+        b"\n"
+        b"\n"
+        b"_server_log_formatting = _ServerLogFormatting()\n"
+        b"\n"
+        b"\n",
+        b"",
+    ),
+    (
+        b"    _server_log_formatting.formatter = processor_formatter\n"
+        b"    for name in _SERVER_LOGGERS:\n"
+        b"        logging.getLogger(name).addFilter(_server_log_formatting)\n"
+        b"    database_error_privacy.register_sentry_processor()\n"
+        b"\n",
+        b"\n",
+    ),
+    (
+        b"from app.core import database_error_privacy, json_codec\n",
+        b"from app.core import json_codec\n",
+    ),
+    (
+        b'    """Redact database values, emails and phone numbers; keep canonical UUIDs.\n',
+        b'    """Redact emails and phone numbers while preserving canonical UUIDs.\n',
+    ),
+    (
+        b"    redacted = _redact_emails(database_error_privacy.hide_database_values(value))\n",
+        b"    redacted = _redact_emails(value)\n",
+    ),
+)
+
+
+def _dberror_source_predecessor(path: str, actual: bytes) -> bytes:
+    if isinstance(actual, _ProjectedDigest) or path != _DBERROR_SOURCE:
+        return actual
+    previous, current = _DBERROR_PINS
+    digest = hashlib.sha256(actual).digest()
+    if digest == previous:
+        return actual
+    message = f"conditional disposition source file SHA-256 changed: {path}"
+    assert digest == current, message
+    restored = actual
+    for current_fragment, predecessor_fragment in _DBERROR_REVERSALS:
+        assert restored.count(current_fragment) == 1, message
+        restored = restored.replace(current_fragment, predecessor_fragment, 1)
+    assert hashlib.sha256(restored).digest() == previous, message
+    return restored
+
+
+def _dberror_source_if_current(path: str, actual: bytes) -> bytes:
+    if (
+        not isinstance(actual, _ProjectedDigest)
+        and path == _DBERROR_SOURCE
+        and hashlib.sha256(actual).digest() == _DBERROR_PINS[1]
+    ):
+        return _dberror_source_predecessor(path, actual)
+    return actual
+
+
+def test_dberror_rebind_restores_the_exact_predecessor() -> None:
+    previous, current = _DBERROR_PINS
+    live = (_CLEANUP1212_ROOT / _DBERROR_SOURCE).read_bytes()
+    assert hashlib.sha256(live).digest() == current
+    restored = _dberror_source_predecessor(_DBERROR_SOURCE, live)
+    assert hashlib.sha256(restored).digest() == previous
+    assert _dberror_source_predecessor(_DBERROR_SOURCE, restored) == restored
+    assert _dberror_source_if_current(_DBERROR_SOURCE, live) == restored
+    assert _dberror_source_if_current(_DBERROR_SOURCE, restored) == restored
+    # An unknown generation passes through to the older layers unchanged.
+    changed = live + b"\n"
+    assert _dberror_source_if_current(_DBERROR_SOURCE, changed) == changed
+    assert _dberror_source_predecessor("unrelated", b"same") == b"same"
+    assert _cleanup1212_logging_span(live) == _cleanup1212_logging_span(restored)
+
+
+@pytest.mark.parametrize("mutation", ["append", "duplicate", "missing"])
+def test_dberror_projection_rejects_spoofed_source(mutation: str) -> None:
+    actual = (_CLEANUP1212_ROOT / _DBERROR_SOURCE).read_bytes()
+    fragment = _DBERROR_REVERSALS[0][0]
+    changed = {
+        "append": actual + b"\n",
+        "duplicate": actual.replace(fragment, fragment * 2, 1),
+        "missing": actual.replace(fragment, b"", 1),
+    }[mutation]
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _dberror_source_predecessor(_DBERROR_SOURCE, changed)
+
+
 def _cleanup1212_live_path(path: str) -> str:
     """Return the live path of a bound source; unrenamed paths are unchanged."""
 
@@ -61956,8 +62092,8 @@ def _renewal_current_view(records: list[dict[str, Any]]) -> list[dict[str, Any]]
     )
     for row in holders:
         row["identity"]["hashed_secret_bytes"] = _renewal_identity(_RENEWAL_IGNORE, 1)
-    # The newer Sentry privacy rebind is projected forward with it.
-    return _sentryquiet_current_view(rebound)
+    # The newer Sentry and span privacy rebinds are projected forward with it.
+    return _spanscrub_current_view(_sentryquiet_current_view(rebound))
 
 
 def _renewal_source_predecessor(path: str, actual: bytes) -> bytes:
@@ -65058,6 +65194,7 @@ def _spotify_rebound_predecessor(path: str, actual: bytes, message: str) -> byte
 
 
 def _spotify_source_predecessor(path: str, actual: bytes) -> bytes:
+    actual = _dberror_source_if_current(path, actual)
     # The newer dependency-update layer restores its exact predecessor first.
     actual = _deps4_source_if_current(path, actual)
     # The cleanup layer asks for a renamed source by its path before the rename.
@@ -65087,6 +65224,8 @@ def _spotify_source_if_current(path: str, actual: bytes) -> bytes:
     # The newer dependency-update layer restores its exact predecessor first.
     actual = _deps4_source_if_current(path, actual)
     bound = _cleanup1212_live_path(path)
+    # The newer database-error layer restores its predecessor first.
+    actual = _dberror_source_if_current(path, actual)
     if (
         not isinstance(actual, _ProjectedDigest)
         and bound in _SPOTIFY_PINS
@@ -66887,6 +67026,8 @@ def _sentryquiet_reversals(path: str) -> tuple[tuple[bytes, bytes], ...]:
 
 
 def _sentryquiet_source_predecessor(path: str, actual: bytes) -> bytes:
+    # The newer span privacy layer restores its exact predecessor first.
+    actual = _spanscrub_source_if_current(path, actual)
     # The newer renderer layer restores its exact predecessor first.
     actual = _autocommitsql_source_if_current(path, actual)
     pins = _SENTRYQUIET_PINS.get(path)
@@ -66908,6 +67049,8 @@ def _sentryquiet_source_predecessor(path: str, actual: bytes) -> bytes:
 
 
 def _sentryquiet_source_if_current(path: str, actual: bytes) -> bytes:
+    # The newer span privacy layer restores its exact predecessor first.
+    actual = _spanscrub_source_if_current(path, actual)
     # The newer renderer layer restores its exact predecessor first.
     actual = _autocommitsql_source_if_current(path, actual)
     if (
@@ -66941,7 +67084,8 @@ def _sentryquiet_current_view(records: list[dict[str, Any]]) -> list[dict[str, A
 
 
 def _sentryquiet_live_bytes(path: str) -> bytes:
-    return (_CLEANUP1212_ROOT / path).read_bytes()
+    # The newer span privacy layer restores its predecessor first.
+    return _spanscrub_source_if_current(path, (_CLEANUP1212_ROOT / path).read_bytes())
 
 
 def test_sentryquiet_rebind_restores_exact_predecessors() -> None:
@@ -67240,3 +67384,271 @@ def test_autocommitsql_structural_checks_decide_for_a_pinned_edit(
     )
     with pytest.raises(AssertionError, match="SHA-256 changed"):
         _autocommitsql_source_predecessor(_AUTOCOMMITSQL_SOURCE, changed)
+
+
+# Exported spans no longer carry database values: app/core/observability.py wraps
+# the OTLP span exporter. The file is a Semgrep companion, so its digest in the
+# ledger and the identity of record 475 are rebound one-to-one. This newest layer
+# heads the source chain and gives every older layer the exact previous bytes. No
+# identity is added: the inventory stays 524/242/27/15.
+_SPANSCRUB_SOURCE = "app/core/observability.py"
+_SPANSCRUB_LEDGER = "quality/semgrep-dispositions.json"
+_SPANSCRUB_POLICY = "quality/security-false-positive-dispositions.json"
+_SPANSCRUB_RECORD = 475
+_SPANSCRUB_PINS = {
+    # path -> (exact predecessor digest, exact current digest)
+    _SPANSCRUB_SOURCE: (
+        bytes.fromhex(
+            "db ea 54 cc c3 ab be 25 fb 9a 45 ab 35 fb 01 fc"
+            " 65 a5 bb 57 f6 96 1a 7b c7 f2 e0 d4 5d 01 70 84"
+        ),
+        bytes.fromhex(
+            "a3 a4 31 5c b8 3a f1 16 d7 29 5f 28 6e 12 11 79"
+            " aa dc b3 5d 60 60 2a f3 a6 37 d0 d2 44 1f 5c ae"
+        ),
+    ),
+    _SPANSCRUB_LEDGER: (
+        bytes.fromhex(
+            "d6 7c 8c 82 76 7c e1 18 86 c0 e2 b1 58 5c ad 5b"
+            " 9f 27 a0 7d a2 a9 79 1d 13 85 e3 4e dc ff 8a aa"
+        ),
+        bytes.fromhex(
+            "df fa c7 09 a2 c7 cb bd eb 6b 42 b9 c5 11 0a b6"
+            " 4f 9a e0 35 53 37 ad 4b 89 3e 3e 41 28 d0 de 09"
+        ),
+    ),
+    _SPANSCRUB_POLICY: (
+        bytes.fromhex(
+            "f8 ea c9 af ba 93 4c f0 25 62 ef ce fc 28 5e 12"
+            " 3b c8 fd 7c d5 36 8a a8 62 b5 1c 33 fa f1 b0 fa"
+        ),
+        bytes.fromhex(
+            "5d d2 06 ef c3 dd 1c e9 a8 80 28 14 41 89 4c 24"
+            " 7b aa b9 45 50 b4 00 3c 88 d4 f1 7f 47 57 40 a8"
+        ),
+    ),
+}
+
+
+def _spanscrub_literal(generation: int) -> str:
+    return _SPANSCRUB_PINS[_SPANSCRUB_SOURCE][generation].hex()
+
+
+def _spanscrub_identity(generation: int) -> list[int]:
+    return _nov15_identity(_spanscrub_literal(generation))
+
+
+def _spanscrub_identity_block(generation: int) -> bytes:
+    values = ",\n".join(
+        f"          {value}" for value in _spanscrub_identity(generation)
+    )
+    return f'"hashed_secret_bytes": [\n{values}\n        ]'.encode("ascii")
+
+
+def _spanscrub_reversals(path: str) -> tuple[tuple[bytes, bytes], ...]:
+    """Return ((current fragment, predecessor fragment), ...) for one file."""
+
+    if path == _SPANSCRUB_LEDGER:
+        return (
+            (
+                _spanscrub_literal(1).encode("ascii"),
+                _spanscrub_literal(0).encode("ascii"),
+            ),
+        )
+    if path == _SPANSCRUB_POLICY:
+        return ((_spanscrub_identity_block(1), _spanscrub_identity_block(0)),)
+    return (
+        (
+            b"LoggingHandler\n"
+            b"from app.core.otel_span_privacy import ScrubbingSpanExporter\n\n",
+            b"LoggingHandler\n\n",
+        ),
+        (
+            b"            span_exporter = ScrubbingSpanExporter(\n"
+            b"                OTLPSpanExporter(**span_exporter_kwargs)\n"
+            b"            )\n",
+            b"            span_exporter = OTLPSpanExporter(**span_exporter_kwargs)\n",
+        ),
+    )
+
+
+def _spanscrub_source_predecessor(path: str, actual: bytes) -> bytes:
+    pins = _SPANSCRUB_PINS.get(path)
+    if isinstance(actual, _ProjectedDigest) or pins is None:
+        return actual
+    previous, current = pins
+    digest = hashlib.sha256(actual).digest()
+    if digest == previous:
+        return actual
+    message = f"conditional disposition source file SHA-256 changed: {path}"
+    assert digest == current, message
+    restored = actual
+    for current_fragment, predecessor_fragment in _spanscrub_reversals(path):
+        assert restored.count(current_fragment) == 1, message
+        assert restored.count(predecessor_fragment) == 0, message
+        restored = restored.replace(current_fragment, predecessor_fragment, 1)
+    assert hashlib.sha256(restored).digest() == previous, message
+    return restored
+
+
+def _spanscrub_source_if_current(path: str, actual: bytes) -> bytes:
+    if (
+        not isinstance(actual, _ProjectedDigest)
+        and path in _SPANSCRUB_PINS
+        and hashlib.sha256(actual).digest() == _SPANSCRUB_PINS[path][1]
+    ):
+        return _spanscrub_source_predecessor(path, actual)
+    return actual
+
+
+def _spanscrub_current_view(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Forward-project the previous companion identity to the live one.
+
+    The live verifier matches the live ledger literal; a slice without the
+    predecessor is returned unchanged.
+    """
+
+    rebound = copy.deepcopy(records)
+    holders = [
+        row
+        for row in rebound
+        if isinstance(row, dict)
+        and row.get("identity", {}).get("path") == _SPANSCRUB_LEDGER
+        and row["identity"].get("hashed_secret_bytes") == _spanscrub_identity(0)
+    ]
+    assert len(holders) <= 1, "predecessor companion digest must appear at most once"
+    for row in holders:
+        row["identity"]["hashed_secret_bytes"] = _spanscrub_identity(1)
+    return rebound
+
+
+def _spanscrub_live_bytes(path: str) -> bytes:
+    return (_CLEANUP1212_ROOT / path).read_bytes()
+
+
+def test_spanscrub_rebind_restores_exact_predecessors() -> None:
+    for path, (previous, current) in _SPANSCRUB_PINS.items():
+        live = _spanscrub_live_bytes(path)
+        assert hashlib.sha256(live).digest() == current
+        restored = _spanscrub_source_predecessor(path, live)
+        assert hashlib.sha256(restored).digest() == previous
+        assert _spanscrub_source_predecessor(path, restored) == restored
+        assert _spanscrub_source_if_current(path, live) == restored
+        assert _spanscrub_source_if_current(path, restored) == restored
+        # An unknown generation passes through to the older layers unchanged.
+        assert _spanscrub_source_if_current(path, live + b"\n") == live + b"\n"
+    assert _spanscrub_source_predecessor("unrelated", b"same") == b"same"
+    assert _spanscrub_source_if_current("unrelated", b"same") == b"same"
+
+
+def test_spanscrub_layer_heads_the_source_chain() -> None:
+    # Every older layer sees the generation below this one whatever path reaches it.
+    for path, (previous, _current) in _SPANSCRUB_PINS.items():
+        live = _spanscrub_live_bytes(path)
+        restored = _spanscrub_source_predecessor(path, live)
+        assert hashlib.sha256(restored).digest() == previous
+        for layer in (
+            _sentryquiet_source_if_current,
+            _hostfix_source_if_current,
+            _spanprivacy_source_if_current,
+            _upsarif_source_if_current,
+            _onest532_source_if_current,
+            _spotify_source_if_current,
+            _renewal_source_if_current,
+            _sarifretire_source_if_current,
+            _shard_rerun_source_if_current,
+            _cleanup1212_source_if_current,
+        ):
+            assert layer(path, live) == layer(path, restored)
+        assert Path(_CLEANUP1212_ROOT / path).read_bytes() == (
+            _cleanup1212_source_if_current(path, live)
+        )
+
+
+def test_spanscrub_rebinds_one_literal_and_one_identity() -> None:
+    ledger_live = _spanscrub_live_bytes(_SPANSCRUB_LEDGER)
+    assert ledger_live.count(_spanscrub_literal(1).encode("ascii")) == 1
+    assert _spanscrub_literal(0).encode("ascii") not in ledger_live
+    assert hashlib.sha256(
+        _spanscrub_live_bytes(_SPANSCRUB_SOURCE)
+    ).hexdigest() == _spanscrub_literal(1)
+    policy = json.loads(_spanscrub_live_bytes(_SPANSCRUB_POLICY))
+    previous = json.loads(
+        _spanscrub_source_predecessor(
+            _SPANSCRUB_POLICY, _spanscrub_live_bytes(_SPANSCRUB_POLICY)
+        )
+    )
+    changed = [
+        index
+        for index, (row, prior) in enumerate(
+            zip(policy["records"], previous["records"], strict=True)
+        )
+        if row != prior
+    ]
+    assert changed == [_SPANSCRUB_RECORD]
+    row = policy["records"][_SPANSCRUB_RECORD]
+    prior = previous["records"][_SPANSCRUB_RECORD]
+    assert {key for key in row if row[key] != prior[key]} == {"identity"}
+    assert _spanscrub_current_view(previous["records"]) == policy["records"]
+    assert _spanscrub_current_view(policy["records"]) == policy["records"]
+    with pytest.raises(AssertionError, match="must appear at most once"):
+        _spanscrub_current_view([*previous["records"], prior])
+
+
+def test_spanscrub_rebind_adds_no_identity() -> None:
+    root = Path(__file__).resolve().parents[1]
+    policy = json.loads(_cleanup1212_read_policy(root))
+    assert len(policy["records"]) == 524
+    ledger = json.loads((root / "quality/semgrep-dispositions.json").read_bytes())
+    assert len(ledger["dispositions"]) == 15
+    baseline = json.loads((root / ".secrets.baseline").read_bytes())
+    assert sum(len(findings) for findings in baseline["results"].values()) == 242
+
+
+@pytest.mark.parametrize("path", sorted(_SPANSCRUB_PINS))
+@pytest.mark.parametrize("mutation", ["append", "duplicate", "missing", "moved"])
+def test_spanscrub_projection_rejects_spoofed_source(path: str, mutation: str) -> None:
+    actual = _spanscrub_live_bytes(path)
+    current_fragment, predecessor_fragment = _spanscrub_reversals(path)[0]
+    if mutation == "append":
+        changed = actual + b"\n"
+    elif mutation == "duplicate":
+        changed = actual.replace(current_fragment, current_fragment * 2, 1)
+    elif mutation == "missing":
+        changed = actual.replace(current_fragment, b"", 1)
+    else:
+        changed = actual.replace(current_fragment, predecessor_fragment, 1)
+        changed += current_fragment
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _spanscrub_source_predecessor(path, changed)
+
+
+@pytest.mark.parametrize(
+    ("path", "index"),
+    [
+        (path, index)
+        for path in sorted(_SPANSCRUB_PINS)
+        for index in range(len(_spanscrub_reversals(path)))
+    ],
+)
+@pytest.mark.parametrize("mutation", ["duplicate", "missing", "moved"])
+def test_spanscrub_structural_checks_decide_for_a_pinned_edit(
+    path: str, index: int, mutation: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    actual = _spanscrub_live_bytes(path)
+    current_fragment, predecessor_fragment = _spanscrub_reversals(path)[index]
+    assert actual.count(current_fragment) == 1
+    if mutation == "duplicate":
+        changed = actual.replace(current_fragment, current_fragment * 2, 1)
+    elif mutation == "missing":
+        changed = actual.replace(current_fragment, b"", 1)
+    else:
+        changed = actual.replace(current_fragment, predecessor_fragment, 1)
+        changed += current_fragment
+    previous, _ = _SPANSCRUB_PINS[path]
+    # Pin the edited bytes as current so only the fragment checks decide.
+    monkeypatch.setitem(
+        _SPANSCRUB_PINS, path, (previous, hashlib.sha256(changed).digest())
+    )
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _spanscrub_source_predecessor(path, changed)
