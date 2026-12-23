@@ -176,64 +176,88 @@ function row(content: string) {
 
 describe("NewsComments pending actions", () => {
   for (const role of ["student", "admin"] as const) {
-    it.each(["posting", "refetching"] as const)(
-      `keeps the ${role}'s temporary comment read-only while %s`,
-      async (phase) => {
-        const fixture = renderComments(role)
-        try {
-          await fixture.submit()
-          if (phase === "refetching") {
-            await fixture.finishPost()
-            // The composer is usable again even though GET has not supplied
-            // the persisted comment ID. A global isCommenting guard is insufficient.
-            await fixture.user.type(
-              screen.getByRole("textbox", { name: "news:form.commentAriaLabel" }),
-              "Next comment"
-            )
-            await waitFor(() =>
-              expect(screen.getByRole("button", { name: "news:actions.postComment" })).toBeEnabled()
-            )
-          }
+    it(`keeps the ${role}'s temporary comment read-only while posting`, async () => {
+      const fixture = renderComments(role)
+      try {
+        await fixture.submit()
 
-          const pendingRow = row(CONTENT)
-          const edit = pendingRow.getByRole("button", { name: "news:actions.editComment" })
-          const remove = pendingRow.getByRole("button", { name: "news:actions.deleteComment" })
-          await fixture.user.click(edit)
-          await fixture.user.click(remove)
-          expect(
-            screen.queryByRole("textbox", { name: "news:form.editCommentAriaLabel" })
-          ).not.toBeInTheDocument()
-          expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument()
-          expect(edit).toBeDisabled()
-          expect(remove).toBeDisabled()
-          expect(pendingRow.getByText("Comment Author")).toBeVisible()
-          expect(fixture.actions).toEqual([])
+        const pendingRow = row(CONTENT)
+        const edit = pendingRow.getByRole("button", { name: "news:actions.editComment" })
+        const remove = pendingRow.getByRole("button", { name: "news:actions.deleteComment" })
+        await fixture.user.click(edit)
+        await fixture.user.click(remove)
+        expect(
+          screen.queryByRole("textbox", { name: "news:form.editCommentAriaLabel" })
+        ).not.toBeInTheDocument()
+        expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument()
+        expect(edit).toBeDisabled()
+        expect(remove).toBeDisabled()
+        expect(pendingRow.getByText("Comment Author")).toBeVisible()
+        expect(fixture.actions).toEqual([])
 
-          // A pending new comment must not freeze previously persisted rows.
-          const existing = row(PERSISTED.content)
-          expect(existing.getByRole("button", { name: "news:actions.editComment" })).toBeEnabled()
-          expect(existing.getByRole("button", { name: "news:actions.deleteComment" })).toBeEnabled()
-          await fixture.user.click(
-            existing.getByRole("button", { name: "news:actions.editComment" })
-          )
-          expect(
-            screen.getByRole("textbox", { name: "news:form.editCommentAriaLabel" })
-          ).toHaveValue(PERSISTED.content)
-          await fixture.user.click(screen.getByRole("button", { name: "common:buttons.cancel" }))
-          await fixture.user.click(
-            row(PERSISTED.content).getByRole("button", { name: "news:actions.deleteComment" })
-          )
-          await fixture.user.click(
-            within(screen.getByRole("alertdialog")).getByRole("button", {
-              name: "common:buttons.cancel",
-            })
-          )
-          expect(fixture.actions).toEqual([])
-        } finally {
-          await fixture.dispose()
-        }
+        // A pending new comment must not freeze previously persisted rows.
+        const existing = row(PERSISTED.content)
+        expect(existing.getByRole("button", { name: "news:actions.editComment" })).toBeEnabled()
+        expect(existing.getByRole("button", { name: "news:actions.deleteComment" })).toBeEnabled()
+        await fixture.user.click(existing.getByRole("button", { name: "news:actions.editComment" }))
+        expect(screen.getByRole("textbox", { name: "news:form.editCommentAriaLabel" })).toHaveValue(
+          PERSISTED.content
+        )
+        await fixture.user.click(screen.getByRole("button", { name: "common:buttons.cancel" }))
+        await fixture.user.click(
+          row(PERSISTED.content).getByRole("button", { name: "news:actions.deleteComment" })
+        )
+        await fixture.user.click(
+          within(screen.getByRole("alertdialog")).getByRole("button", {
+            name: "common:buttons.cancel",
+          })
+        )
+        expect(fixture.actions).toEqual([])
+      } finally {
+        await fixture.dispose()
       }
-    )
+    })
+
+    // The POST reply carries the persisted ID: nothing has to wait for the GET,
+    // which may fail or be paused.
+    it(`lets the ${role} edit and delete a confirmed comment before the refetch lands`, async () => {
+      const fixture = renderComments(role)
+      try {
+        await fixture.submit()
+        await fixture.finishPost()
+        await fixture.user.click(
+          row(CONTENT).getByRole("button", { name: "news:actions.editComment" })
+        )
+        const editor = screen.getByRole("textbox", { name: "news:form.editCommentAriaLabel" })
+        await fixture.user.clear(editor)
+        await fixture.user.type(editor, "Updated research comment")
+        await fixture.user.click(screen.getByRole("button", { name: "common:buttons.save" }))
+        await waitFor(() => expect(fixture.client.isMutating()).toBe(0))
+        await fixture.user.click(
+          row("Updated research comment").getByRole("button", {
+            name: "news:actions.deleteComment",
+          })
+        )
+        await fixture.user.click(
+          within(screen.getByRole("alertdialog")).getByRole("button", {
+            name: "common:buttons.delete",
+          })
+        )
+        await waitFor(() =>
+          expect(screen.queryByText("Updated research comment")).not.toBeInTheDocument()
+        )
+        expect(fixture.actions).toEqual([
+          {
+            method: "PATCH",
+            path: `/news/comments/${CREATED.id}`,
+            body: { content: "Updated research comment" },
+          },
+          { method: "DELETE", path: `/news/comments/${CREATED.id}` },
+        ])
+      } finally {
+        await fixture.dispose()
+      }
+    })
   }
 
   it("enables edit and delete after reconciliation and sends the persisted ID", async () => {

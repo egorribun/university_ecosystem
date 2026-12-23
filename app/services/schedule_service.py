@@ -1,7 +1,6 @@
 import uuid
 from collections.abc import Sequence
-from datetime import UTC, date, datetime, time
-from typing import Any
+from datetime import UTC, datetime
 
 from app.core.exceptions.domain import EntityNotFound
 from app.core.localization import translate
@@ -12,6 +11,8 @@ from app.services.schedule_optimizer import (
     ScheduleItemInternal,
     ScheduleOptimizerService,
 )
+from app.services.schedule_snapshot import schedule_state
+from app.services.schedule_teacher_links import require_teacher_account
 
 
 class InvalidScheduleTimeRangeError(Exception):
@@ -23,28 +24,6 @@ def _ensure_utc(value: datetime) -> datetime:
     if value.tzinfo is None:
         return value.replace(tzinfo=UTC)
     return value.astimezone(UTC)
-
-
-def _json_value(value: Any) -> Any:
-    """Serialize temporal values: outbox payloads are hashed with plain JSON."""
-    if isinstance(value, date | time):
-        return value.isoformat()
-    return value
-
-
-def schedule_state(schedule: ScheduleDTO) -> dict[str, Any]:
-    """JSON-safe snapshot of the schedule fields recorded in domain events."""
-    return {
-        "group_id": str(schedule.group_id),
-        "subject": schedule.subject,
-        "teacher": schedule.teacher,
-        "room": schedule.room,
-        "weekday": _json_value(schedule.weekday),
-        "start_time": _json_value(schedule.start_time),
-        "end_time": _json_value(schedule.end_time),
-        "parity": schedule.parity,
-        "lesson_type": schedule.lesson_type,
-    }
 
 
 class ScheduleService:
@@ -63,6 +42,7 @@ class ScheduleService:
         data: schemas.ScheduleCreate,
         locale: str = "en",
         creator_id: uuid.UUID | None = None,
+        tenant_id: uuid.UUID | None = None,
     ) -> ScheduleDTO:
         # Serialize the conflict read and write in one transaction. The
         # conflict query bypasses the 500-row display limit.
@@ -71,6 +51,10 @@ class ScheduleService:
         # RLS hides foreign and unowned groups from the ordinary application role.
         if not await self.group_repo.get(data.group_id, with_for_update=True):
             raise EntityNotFound("Group", str(data.group_id))
+        if data.teacher_id is not None:
+            await require_teacher_account(
+                self.uow.session, data.teacher_id, tenant_id=tenant_id
+            )
         all_existing = await self.repo.get_conflict_candidates(
             data.group_id, data.teacher
         )
@@ -128,6 +112,7 @@ class ScheduleService:
         schedule_id: uuid.UUID | str,
         data: schemas.ScheduleUpdate,
         actor_id: uuid.UUID | None = None,
+        tenant_id: uuid.UUID | None = None,
     ) -> ScheduleDTO:
         # Acquire before loading the current row so this update uses state that
         # reflects any competing schedule mutation that committed while waiting.
@@ -178,6 +163,13 @@ class ScheduleService:
         group_id = update_values.get("group_id", sched.group_id)
         if not await self.group_repo.get(group_id, with_for_update=True):
             raise EntityNotFound("Group", str(group_id))
+        # Only a new link is checked: a lesson keeps an account that has since
+        # changed its role, and reads ignore it.
+        teacher_id = update_values.get("teacher_id")
+        if teacher_id is not None and teacher_id != sched.teacher_id:
+            await require_teacher_account(
+                self.uow.session, teacher_id, tenant_id=tenant_id
+            )
         teacher = update_values.get("teacher", sched.teacher)
         all_existing = [
             item

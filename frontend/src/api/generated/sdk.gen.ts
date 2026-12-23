@@ -20,6 +20,9 @@ import type {
   AddScheduleApiV1SchedulePostData,
   AddScheduleApiV1SchedulePostErrors,
   AddScheduleApiV1SchedulePostResponses,
+  AddTeacherLinkApiV1ScheduleTeacherLinksPostData,
+  AddTeacherLinkApiV1ScheduleTeacherLinksPostErrors,
+  AddTeacherLinkApiV1ScheduleTeacherLinksPostResponses,
   AdminGetUserTopicsApiV1PushAdminTopicsUserIdGetData,
   AdminGetUserTopicsApiV1PushAdminTopicsUserIdGetErrors,
   AdminGetUserTopicsApiV1PushAdminTopicsUserIdGetResponses,
@@ -191,6 +194,9 @@ import type {
   GetMyEventTicketApiV1EventsEventIdTicketGetData,
   GetMyEventTicketApiV1EventsEventIdTicketGetErrors,
   GetMyEventTicketApiV1EventsEventIdTicketGetResponses,
+  GetMyLessonsApiV1ScheduleMineGetData,
+  GetMyLessonsApiV1ScheduleMineGetErrors,
+  GetMyLessonsApiV1ScheduleMineGetResponses,
   GetNewsApiV1NewsIdGetData,
   GetNewsApiV1NewsIdGetErrors,
   GetNewsApiV1NewsIdGetResponses,
@@ -212,12 +218,18 @@ import type {
   GetSessionSigningKeyApiV1AuthSessionSigningKeyGetData,
   GetSessionSigningKeyApiV1AuthSessionSigningKeyGetErrors,
   GetSessionSigningKeyApiV1AuthSessionSigningKeyGetResponses,
+  GetTeacherAccountsApiV1ScheduleTeacherAccountsGetData,
+  GetTeacherAccountsApiV1ScheduleTeacherAccountsGetErrors,
+  GetTeacherAccountsApiV1ScheduleTeacherAccountsGetResponses,
   GetTimeTravelStateAdminAuditTimeTravelGetData,
   GetTimeTravelStateAdminAuditTimeTravelGetErrors,
   GetTimeTravelStateAdminAuditTimeTravelGetResponses,
   GetTimeTravelStateApiV1AdminAuditTimeTravelGetData,
   GetTimeTravelStateApiV1AdminAuditTimeTravelGetErrors,
   GetTimeTravelStateApiV1AdminAuditTimeTravelGetResponses,
+  GetUnlinkedTeachersApiV1ScheduleUnlinkedTeachersGetData,
+  GetUnlinkedTeachersApiV1ScheduleUnlinkedTeachersGetErrors,
+  GetUnlinkedTeachersApiV1ScheduleUnlinkedTeachersGetResponses,
   GetUsersApiV1UsersGetData,
   GetUsersApiV1UsersGetErrors,
   GetUsersApiV1UsersGetResponses,
@@ -3168,6 +3180,108 @@ export const downloadScheduleIcsApiV1ScheduleIcsGet = <ThrowOnError extends bool
     DownloadScheduleIcsApiV1ScheduleIcsGetErrors,
     ThrowOnError
   >({ url: "/api/v1/schedule/ics", ...options })
+
+/**
+ * Get My Lessons
+ *
+ * The lessons linked to the signed-in teacher; empty for anyone else.
+ */
+export const getMyLessonsApiV1ScheduleMineGet = <ThrowOnError extends boolean = false>(
+  options?: Options<GetMyLessonsApiV1ScheduleMineGetData, ThrowOnError>
+): RequestResult<
+  GetMyLessonsApiV1ScheduleMineGetResponses,
+  GetMyLessonsApiV1ScheduleMineGetErrors,
+  ThrowOnError
+> =>
+  (options?.client ?? client).get<
+    GetMyLessonsApiV1ScheduleMineGetResponses,
+    GetMyLessonsApiV1ScheduleMineGetErrors,
+    ThrowOnError
+  >({
+    responseType: "json",
+    security: [{ scheme: "bearer", type: "http" }],
+    url: "/api/v1/schedule/mine",
+    ...options,
+  })
+
+/**
+ * Get Teacher Accounts
+ *
+ * The accounts the caller may set on a lesson.
+ *
+ * An administrator gets every active teacher, a teacher only themselves.
+ */
+export const getTeacherAccountsApiV1ScheduleTeacherAccountsGet = <
+  ThrowOnError extends boolean = false,
+>(
+  options?: Options<GetTeacherAccountsApiV1ScheduleTeacherAccountsGetData, ThrowOnError>
+): RequestResult<
+  GetTeacherAccountsApiV1ScheduleTeacherAccountsGetResponses,
+  GetTeacherAccountsApiV1ScheduleTeacherAccountsGetErrors,
+  ThrowOnError
+> =>
+  (options?.client ?? client).get<
+    GetTeacherAccountsApiV1ScheduleTeacherAccountsGetResponses,
+    GetTeacherAccountsApiV1ScheduleTeacherAccountsGetErrors,
+    ThrowOnError
+  >({
+    responseType: "json",
+    security: [{ scheme: "bearer", type: "http" }],
+    url: "/api/v1/schedule/teacher-accounts",
+    ...options,
+  })
+
+/**
+ * Add Teacher Link
+ *
+ * Link every unlinked lesson that carries a teacher name to one account.
+ */
+export const addTeacherLinkApiV1ScheduleTeacherLinksPost = <ThrowOnError extends boolean = false>(
+  options: Options<AddTeacherLinkApiV1ScheduleTeacherLinksPostData, ThrowOnError>
+): RequestResult<
+  AddTeacherLinkApiV1ScheduleTeacherLinksPostResponses,
+  AddTeacherLinkApiV1ScheduleTeacherLinksPostErrors,
+  ThrowOnError
+> =>
+  (options.client ?? client).post<
+    AddTeacherLinkApiV1ScheduleTeacherLinksPostResponses,
+    AddTeacherLinkApiV1ScheduleTeacherLinksPostErrors,
+    ThrowOnError
+  >({
+    responseType: "json",
+    security: [{ scheme: "bearer", type: "http" }],
+    url: "/api/v1/schedule/teacher-links",
+    ...options,
+    headers: {
+      "Content-Type": "application/json",
+      ...options.headers,
+    },
+  })
+
+/**
+ * Get Unlinked Teachers
+ *
+ * Teacher names of lessons that no account is linked to.
+ */
+export const getUnlinkedTeachersApiV1ScheduleUnlinkedTeachersGet = <
+  ThrowOnError extends boolean = false,
+>(
+  options?: Options<GetUnlinkedTeachersApiV1ScheduleUnlinkedTeachersGetData, ThrowOnError>
+): RequestResult<
+  GetUnlinkedTeachersApiV1ScheduleUnlinkedTeachersGetResponses,
+  GetUnlinkedTeachersApiV1ScheduleUnlinkedTeachersGetErrors,
+  ThrowOnError
+> =>
+  (options?.client ?? client).get<
+    GetUnlinkedTeachersApiV1ScheduleUnlinkedTeachersGetResponses,
+    GetUnlinkedTeachersApiV1ScheduleUnlinkedTeachersGetErrors,
+    ThrowOnError
+  >({
+    responseType: "json",
+    security: [{ scheme: "bearer", type: "http" }],
+    url: "/api/v1/schedule/unlinked-teachers",
+    ...options,
+  })
 
 /**
  * Delete Schedule

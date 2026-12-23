@@ -12,6 +12,7 @@ import {
   type AddLessonFields,
   type LessonTypeConfig,
 } from "@/components/schedule/scheduleUtils"
+import { TeacherAccountField } from "@/components/schedule/dialogs/TeacherAccountField"
 import { useSchedulePage } from "@/contexts/SchedulePageContext"
 
 interface AddLessonDialogProps {
@@ -111,7 +112,7 @@ export function createAddLessonChoiceUpdater(
 }
 
 export function resetAddLessonTextFields(fields: AddLessonFields): AddLessonFields {
-  return { ...fields, subject: "", teacher: "", room: "" }
+  return { ...fields, subject: "", teacher: "", teacherId: null, room: "" }
 }
 
 function createEmptyAddFields(lessonType: string): AddLessonFields {
@@ -193,6 +194,7 @@ export function AddLessonDialog({
     const payload: ScheduleCreate = {
       subject: addFields.subject,
       teacher: addFields.teacher,
+      ...(addFields.teacherId ? { teacher_id: addFields.teacherId } : {}),
       room: addFields.room,
       lesson_type: backendType,
       start_time: recurringLessonDateTime(weekday, addFields.startTime),
@@ -234,6 +236,10 @@ export function AddLessonDialog({
 
   function handleTeacherChange(event: ChangeEvent<HTMLInputElement>) {
     setAddFields(createAddLessonFieldUpdater("teacher", event.target.value))
+  }
+
+  function handleTeacherAccountChange(teacherId: string | null, fullName?: string) {
+    setAddFields((fields) => ({ ...fields, teacherId, teacher: fullName || fields.teacher }))
   }
 
   function handleRoomChange(event: ChangeEvent<HTMLInputElement>) {
@@ -300,6 +306,12 @@ export function AddLessonDialog({
                 fullWidth
               />
             </div>
+            <TeacherAccountField
+              id="add-lesson-teacher-account"
+              active={isOpen}
+              value={addFields.teacherId}
+              onChange={handleTeacherAccountChange}
+            />
             <div>
               <label
                 htmlFor="add-lesson-room"

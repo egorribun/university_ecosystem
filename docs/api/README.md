@@ -32,7 +32,11 @@ chooses a trusted device; that cookie outlives `POST /api/v1/auth/logout`
 (logout answers `Clear-Site-Data: "cache", "storage"`, deletes `access_token_v2`
 and rotates the CSRF cookie, but does not clear every cookie), and the server
 revokes trusted devices when MFA is reset, disabled or changed and when the
-account email changes. A logout whose
+account email changes. A completed sign-in also sets `known_device` (HttpOnly,
+90 days, replaced at every sign-in), which lets that browser skip the
+account-wide sign-in delay and nothing else
+([ADR-063](../adr/ADR-063-login-lockout-email-and-client-address.md)); logout
+keeps it. A logout whose
 session revocation fails answers 503, deletes `access_token_v2` and omits
 `Clear-Site-Data`. `GET /api/v1/auth/csrf-cookie` establishes the
 browser-readable CSRF cookie used by state-changing cookie-authenticated
@@ -55,7 +59,7 @@ models.
 | Events | `/api/v1/events`, `/api/v1/events/{event_id}`, `/api/v1/events/my`, `/api/v1/events/my/page`, `/api/v1/events/search/semantic`, `/api/v1/events/attendance`, the attendee's own check-in ticket at `/api/v1/events/{event_id}/ticket`, and event file/image operations |
 | News | `/api/v1/news`, `/api/v1/news/{id}`, comments, likes, interactions, semantic search, and image upload operations |
 | Stories | `/api/v1/stories`, `/api/v1/stories/{story_id}`, and cover upload |
-| Schedule | `/api/v1/schedule`, `/api/v1/schedule/{id}`, and `/api/v1/schedule/ics` |
+| Schedule | `/api/v1/schedule`, `/api/v1/schedule/{id}`, `/api/v1/schedule/ics`, `/api/v1/schedule/mine`, `/api/v1/schedule/teacher-accounts`, `/api/v1/schedule/unlinked-teachers`, and `POST /api/v1/schedule/teacher-links` |
 | Chats | `/api/v1/chats`, `/api/v1/chats/{chat_id}`, messages, attachments, participants, reactions, read/typing, clear, forward, and group-chat operations |
 | Notifications | `/api/v1/notifications`, read/delete operations, `/api/v1/notifications/read-all`, `POST /api/v1/notifications/check-schedule`, and notification dead-letter operations |
 | Push | `/api/v1/push/subscribe`, `/api/v1/push/unsubscribe`, `/api/v1/push/topics`, VAPID key, broadcast/test, and admin topic operations |
@@ -65,6 +69,25 @@ models.
 | Admin read routes (both prefixes) | `GET /admin/audit`, `GET /admin/audit/time-travel`, `GET /admin/feature-flags`, `GET /api/v1/admin/audit`, `GET /api/v1/admin/audit/time-travel`, and `GET /api/v1/admin/feature-flags` |
 
 The three listed admin GET/read routes appear under both the unversioned root and `/api/v1`. The feature-flags PATCH route at `/admin/feature-flags/{name}` (also `/api/v1/admin/feature-flags/{name}`) is intentionally excluded with `include_in_schema=False`, so it is not listed in the public OpenAPI route index. Internal routes are also excluded with `include_in_schema=False`. The backend GraphQL endpoint is not mounted in the MVP; see [ADR-046](../adr/ADR-046-codebase-consolidation-audit.md).
+
+## Teacher accounts on lessons
+
+A lesson may name its teacher's account (`teacher_id`, optional). The link only
+lets the teacher find the lesson (`GET /schedule/mine`, used by search): it gives
+no right to create, edit, delete or read anything else.
+
+- An administrator may link any active teacher of the same tenant; a teacher may
+  link only themselves. `teacher_id: null` in a `PATCH` removes the link.
+- Students receive `teacher_id` as `null`.
+- Lessons created before the field are linked by name:
+  `GET /schedule/unlinked-teachers` lists the names, and
+  `POST /schedule/teacher-links` sets one account on every unlinked lesson with
+  exactly that name. Nothing is matched automatically.
+- Lessons of namesakes share one name and are linked together. The list shows
+  the number of lessons and their groups before linking; check them first,
+  because there is no bulk undo (each lesson is then edited on its own).
+- Deleting or anonymising an account clears its links. An account that is no
+  longer an active teacher gets no lessons from `GET /schedule/mine`.
 
 ## Request examples
 

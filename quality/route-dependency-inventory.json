@@ -1195,6 +1195,19 @@
     },
     {
       "dishka_dependencies": [
+        "app.api.deps.auth.get_current_admin_user_from_dishka"
+      ],
+      "dishka_signals": [
+        "FromDishka[AsyncDatabaseSession]",
+        "FromDishka[AuditService]",
+        "inject"
+      ],
+      "id": "app.api.schedule:add_teacher_link:POST:/teacher-links",
+      "legacy_dependencies": [],
+      "ownership": "canonical_dishka"
+    },
+    {
+      "dishka_dependencies": [
         "app.api.deps.auth.get_current_user_from_dishka"
       ],
       "dishka_signals": [
@@ -1207,6 +1220,18 @@
     },
     {
       "dishka_dependencies": [
+        "app.api.deps.auth.get_current_user_from_dishka"
+      ],
+      "dishka_signals": [
+        "FromDishka[AsyncDatabaseSession]",
+        "inject"
+      ],
+      "id": "app.api.schedule:get_my_lessons:GET:/mine",
+      "legacy_dependencies": [],
+      "ownership": "canonical_dishka"
+    },
+    {
+      "dishka_dependencies": [
         "app.api.deps.auth.get_current_user_optional_from_dishka"
       ],
       "dishka_signals": [
@@ -1214,6 +1239,30 @@
         "inject"
       ],
       "id": "app.api.schedule:get_schedule:GET:/{id}",
+      "legacy_dependencies": [],
+      "ownership": "canonical_dishka"
+    },
+    {
+      "dishka_dependencies": [
+        "app.api.deps.auth.get_current_user_from_dishka"
+      ],
+      "dishka_signals": [
+        "FromDishka[AsyncDatabaseSession]",
+        "inject"
+      ],
+      "id": "app.api.schedule:get_teacher_accounts:GET:/teacher-accounts",
+      "legacy_dependencies": [],
+      "ownership": "canonical_dishka"
+    },
+    {
+      "dishka_dependencies": [
+        "app.api.deps.auth.get_current_admin_user_from_dishka"
+      ],
+      "dishka_signals": [
+        "FromDishka[AsyncDatabaseSession]",
+        "inject"
+      ],
+      "id": "app.api.schedule:get_unlinked_teachers:GET:/unlinked-teachers",
       "legacy_dependencies": [],
       "ownership": "canonical_dishka"
     },
@@ -1808,7 +1857,7 @@
   ],
   "schema_version": 1,
   "summary": {
-    "canonical_dishka": 139,
+    "canonical_dishka": 143,
     "public_no_db": 10,
     "websocket_session": 1,
     "worker_internal": 2

@@ -19,7 +19,8 @@ _DEFAULT_BADGE = _DEFAULT_ICON
 _SYSTEM_ICON = "/guu_logo.png"
 
 
-_TAG_RE = re.compile(r"<[^>]+>")
+# Only what can open a tag: "a < b" and "<3" are words.
+_TAG_RE = re.compile(r"<[A-Za-z!/?][^>]*>")
 _SPACE_RE = re.compile(r"\s+")
 
 

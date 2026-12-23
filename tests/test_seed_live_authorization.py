@@ -274,7 +274,7 @@ async def test_authorization_failure_aborts_seed(
         "unowned",
         "project-mismatch",
         "external-database",
-        "admin-smoke",
+        "admin-smoke-remote-spicedb",
         "external-spicedb",
         "wrong-port",
         "tls-required",
@@ -294,7 +294,7 @@ async def test_unverified_targets_fail_before_database_or_spicedb_access(
             "_configured_database_url",
             lambda: "postgresql+asyncpg://stand@external.example/stand",
         )
-    elif invalid_target == "admin-smoke":
+    elif invalid_target == "admin-smoke-remote-spicedb":
         monkeypatch.setattr(
             seed_module,
             "require_owned_live_stand_target",

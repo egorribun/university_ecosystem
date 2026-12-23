@@ -43,13 +43,14 @@ async def test_create_invokes_service_with_actor_and_locale():
     service.create_schedule.return_value = result
     handler = CreateScheduleHandler(service)
     data = MagicMock()
+    data.teacher_id = None
     command = CreateScheduleCommand(data=data, locale="ru", actor_id=actor_id)
 
     returned = await handler.handle(command)
 
     assert returned is result
     service.create_schedule.assert_awaited_once_with(
-        data, locale="ru", creator_id=actor_id
+        data, locale="ru", creator_id=actor_id, tenant_id=None
     )
 
 
@@ -131,7 +132,7 @@ async def test_update_owner_delegates_group_change_to_service():
     assert updated is result
     service.get_by_id.assert_awaited_once_with(command.schedule_id)
     service.update_schedule.assert_awaited_once_with(
-        command.schedule_id, command.data, actor_id=command.actor_id
+        command.schedule_id, command.data, actor_id=command.actor_id, tenant_id=None
     )
 
 
@@ -156,7 +157,7 @@ async def test_update_admin_bypasses_ownership_check():
     assert updated.group_id == new_group
     service.get_by_id.assert_awaited_once_with(command.schedule_id)
     service.update_schedule.assert_awaited_once_with(
-        command.schedule_id, command.data, actor_id=command.actor_id
+        command.schedule_id, command.data, actor_id=command.actor_id, tenant_id=None
     )
 
 

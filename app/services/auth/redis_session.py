@@ -1,6 +1,5 @@
-from collections.abc import Awaitable
 from datetime import UTC, datetime
-from typing import Any, TypedDict, cast
+from typing import TypedDict
 from uuid import UUID
 
 from redis.exceptions import RedisError
@@ -57,7 +56,7 @@ class RedisSessionService:
         key = f"{self.KEY_PREFIX}{jti}"
         now = datetime.now(UTC)
 
-        data = {
+        data: dict[str | bytes, bytes | float | int | str] = {
             "user_id": str(user_id),
             # Keep the session ID as cache metadata, not as authorization.
             "session_id": str(session_id) if session_id else "",
@@ -70,12 +69,9 @@ class RedisSessionService:
         }
 
         try:
-            client = await cast("Awaitable[Any]", _get_shared_client(self.redis_url))
-            # Use HSET (Redis 4.0+)
-            await cast(
-                "Awaitable[Any]", client.hset(key, mapping=cast("dict[Any, Any]", data))
-            )
-            await cast("Awaitable[Any]", client.expire(key, self.ttl_seconds))
+            client = await _get_shared_client(self.redis_url)
+            await client.hset(key, mapping=data)
+            await client.expire(key, self.ttl_seconds)
         except (RedisError, OSError) as exc:
             logger.warning(
                 "Failed to cache session metadata in Redis",
@@ -94,8 +90,8 @@ class RedisSessionService:
 
         key = f"{self.KEY_PREFIX}{jti}"
         try:
-            client = await cast("Awaitable[Any]", _get_shared_client(self.redis_url))
-            raw = await cast("Awaitable[Any]", client.hgetall(key))
+            client = await _get_shared_client(self.redis_url)
+            raw = await client.hgetall(key)
         except (RedisError, OSError):
             return None
 
@@ -148,15 +144,12 @@ class RedisSessionService:
         key = f"{self.KEY_PREFIX}{jti}"
         now_str = datetime.now(UTC).isoformat()
         try:
-            client = await cast("Awaitable[Any]", _get_shared_client(self.redis_url))
+            client = await _get_shared_client(self.redis_url)
             eval_fn = getattr(client, "eval", None)
             if callable(eval_fn):
-                await cast(
-                    "Awaitable[Any]",
-                    eval_fn(self._UPDATE_LAST_SEEN_LUA, 1, key, now_str),
-                )
-            elif await cast("Awaitable[Any]", client.exists(key)):
-                await cast("Awaitable[Any]", client.hset(key, "last_seen_at", now_str))
+                await eval_fn(self._UPDATE_LAST_SEEN_LUA, 1, key, now_str)
+            elif await client.exists(key):
+                await client.hset(key, "last_seen_at", now_str)
         except (RedisError, OSError):
             pass
 
@@ -165,8 +158,8 @@ class RedisSessionService:
         if not self.redis_url:
             return
         try:
-            client = await cast("Awaitable[Any]", _get_shared_client(self.redis_url))
-            await cast("Awaitable[Any]", client.delete(f"{self.KEY_PREFIX}{jti}"))
+            client = await _get_shared_client(self.redis_url)
+            await client.delete(f"{self.KEY_PREFIX}{jti}")
         except (RedisError, OSError) as exc:
             # Cache state is optional; every auth transport checks the DB epoch.
             logger.warning(
@@ -182,9 +175,7 @@ class RedisSessionService:
         try:
             client = None
             if self.redis_url:
-                client = await cast(
-                    "Awaitable[Any]", _get_shared_client(self.redis_url)
-                )
+                client = await _get_shared_client(self.redis_url)
             revocation_client = await get_revocation_redis_client()
             await revoke_with_tombstone(
                 client,
@@ -194,10 +185,7 @@ class RedisSessionService:
                 revocation_redis_client=revocation_client,
             )
             try:
-                await cast(
-                    "Awaitable[Any]",
-                    revocation_client.publish("session:revocations", jti),
-                )
+                await revocation_client.publish("session:revocations", jti)
             except (RedisError, OSError) as exc:
                 logger.warning(
                     "Failed to publish session revocation",

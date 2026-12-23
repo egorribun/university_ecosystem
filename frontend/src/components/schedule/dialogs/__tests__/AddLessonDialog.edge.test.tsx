@@ -11,6 +11,10 @@ const apiMocks = vi.hoisted(() => ({
   post: vi.fn(() => Promise.resolve({ data: {} })),
 }))
 
+// The account field has its own tests and needs a query client and a session.
+vi.mock("@/components/schedule/dialogs/TeacherAccountField", () => ({
+  TeacherAccountField: () => null,
+}))
 vi.mock("@/api/client", async (importOriginal) => {
   const actual = await importOriginal<Record<string, unknown>>()
   return {

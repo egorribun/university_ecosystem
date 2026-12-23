@@ -783,7 +783,7 @@ describe("useNewsInteraction — addComment", () => {
       expect(await commentResult).toEqual({ status: "fulfilled", value: confirmed })
       await waitFor(() => expect(result.current.isCommenting).toBe(false))
       expect(qc.isFetching()).toBe(1)
-      expect(result.current.interactions?.comments).toEqual([...initial.comments, pending])
+      expect(result.current.interactions?.comments).toEqual([...initial.comments, confirmed])
 
       refetch.resolve(authoritative)
       await waitFor(() => expect(result.current.interactions).toEqual(authoritative))

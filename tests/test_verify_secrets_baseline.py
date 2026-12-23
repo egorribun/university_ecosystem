@@ -56,6 +56,7 @@ def _cleanup1212_key(path: pathlib.Path) -> str | None:
         **(globals().get("_UPSARIF_PINS") or {}),
         **(globals().get("_MUTRERUN_PINS") or {}),
         **(globals().get("_MUTBATCH_PINS") or {}),
+        **(globals().get("_SENTRYQUIET_PINS") or {}),
         **(globals().get("_SPANSCRUB_PINS") or {}),
     }
     if key in sources or key in _CLEANUP1212_RENAMES or key in newer:
@@ -62091,8 +62092,8 @@ def _renewal_current_view(records: list[dict[str, Any]]) -> list[dict[str, Any]]
     )
     for row in holders:
         row["identity"]["hashed_secret_bytes"] = _renewal_identity(_RENEWAL_IGNORE, 1)
-    # The newer span privacy rebind is projected forward with it.
-    return _spanscrub_current_view(rebound)
+    # The newer Sentry and span privacy rebinds are projected forward with it.
+    return _spanscrub_current_view(_sentryquiet_current_view(rebound))
 
 
 def _renewal_source_predecessor(path: str, actual: bytes) -> bytes:
@@ -66709,8 +66710,8 @@ def _hostfix_restore_rows(policy: dict[str, Any]) -> dict[str, Any]:
 
 
 def _hostfix_source_predecessor(path: str, actual: bytes) -> bytes:
-    # The newer span privacy layer restores its exact predecessor first.
-    actual = _spanscrub_source_if_current(path, actual)
+    # The newer Sentry privacy layer restores its exact predecessor first.
+    actual = _sentryquiet_source_if_current(path, actual)
     key = _cleanup1212_previous_path(path)
     pins = _HOSTFIX_PINS.get(key)
     if isinstance(actual, _ProjectedDigest) or pins is None:
@@ -66741,8 +66742,8 @@ def _hostfix_source_predecessor(path: str, actual: bytes) -> bytes:
 
 
 def _hostfix_source_if_current(path: str, actual: bytes) -> bytes:
-    # The newer span privacy layer restores its exact predecessor first.
-    actual = _spanscrub_source_if_current(path, actual)
+    # The newer Sentry privacy layer restores its exact predecessor first.
+    actual = _sentryquiet_source_if_current(path, actual)
     pins = _HOSTFIX_PINS.get(_cleanup1212_previous_path(path))
     if (
         not isinstance(actual, _ProjectedDigest)
@@ -66758,8 +66759,8 @@ def _hostfix_live_bytes(path: str) -> bytes:
     if path == _HOSTFIX_POLICY:
         # The frozen-RC layer strips its appended record first.
         live = _frozen_rc_strip_policy_bytes(live)
-    # The newer span privacy layer restores its predecessor first.
-    return _spanscrub_source_if_current(path, live)
+    # The newer Sentry privacy layer restores its predecessor first.
+    return _sentryquiet_source_if_current(path, live)
 
 
 def test_hostfix_rebind_restores_exact_predecessors() -> None:
@@ -66890,6 +66891,328 @@ def test_hostfix_rebind_adds_no_identity() -> None:
     assert sum(len(findings) for findings in baseline["results"].values()) == 242
 
 
+# Sentry events no longer carry frame locals, request bodies, cookies, query
+# strings, secret headers or Redis keys. app/core/observability.py is a Semgrep companion, so
+# its digest in the ledger and the identity of record 475 are rebound one-to-one.
+# This newest layer heads the source chain and gives every older layer the exact
+# previous bytes. No identity is added: the inventory stays 524/242/27/15.
+_SENTRYQUIET_SOURCE = "app/core/observability.py"
+_SENTRYQUIET_LEDGER = "quality/semgrep-dispositions.json"
+_SENTRYQUIET_POLICY = "quality/security-false-positive-dispositions.json"
+_SENTRYQUIET_RECORD = 475
+# path -> (exact predecessor digest, exact current digest)
+_SENTRYQUIET_PINS = {
+    _SENTRYQUIET_SOURCE: (
+        bytes.fromhex(
+            "43 7f 62 b4 57 d1 b3 f6 8b 3b d2 15 b7 4f 2b 8c"
+            " ad 1c 69 c3 e9 f7 66 03 bc ed ea 88 7c e0 e7 8b"
+        ),
+        bytes.fromhex(
+            "db ea 54 cc c3 ab be 25 fb 9a 45 ab 35 fb 01 fc"
+            " 65 a5 bb 57 f6 96 1a 7b c7 f2 e0 d4 5d 01 70 84"
+        ),
+    ),
+    _SENTRYQUIET_LEDGER: (
+        bytes.fromhex(
+            "19 2f 83 ee 16 6c b5 f3 ba 42 c2 fa b5 b2 2b ef"
+            " 09 bc aa 3b 63 60 e7 39 03 c2 be 58 c3 e4 c5 4b"
+        ),
+        bytes.fromhex(
+            "d6 7c 8c 82 76 7c e1 18 86 c0 e2 b1 58 5c ad 5b"
+            " 9f 27 a0 7d a2 a9 79 1d 13 85 e3 4e dc ff 8a aa"
+        ),
+    ),
+    _SENTRYQUIET_POLICY: (
+        bytes.fromhex(
+            "d0 80 4c 4f ab 99 e1 75 84 6f 41 a1 ea 04 b2 bb"
+            " f9 2b ed 02 97 ea dc 50 27 18 a1 a8 d6 e6 1d 46"
+        ),
+        bytes.fromhex(
+            "f8 ea c9 af ba 93 4c f0 25 62 ef ce fc 28 5e 12"
+            " 3b c8 fd 7c d5 36 8a a8 62 b5 1c 33 fa f1 b0 fa"
+        ),
+    ),
+}
+
+
+def _sentryquiet_literal(generation: int) -> str:
+    return _SENTRYQUIET_PINS[_SENTRYQUIET_SOURCE][generation].hex()
+
+
+def _sentryquiet_identity(generation: int) -> list[int]:
+    return _nov15_identity(_sentryquiet_literal(generation))
+
+
+def _sentryquiet_identity_block(generation: int) -> bytes:
+    values = ",\n".join(
+        f"          {value}" for value in _sentryquiet_identity(generation)
+    )
+    return f'"hashed_secret_bytes": [\n{values}\n        ]'.encode("ascii")
+
+
+def _sentryquiet_reversals(path: str) -> tuple[tuple[bytes, bytes], ...]:
+    """Return ((current fragment, predecessor fragment), ...) for one file."""
+
+    if path == _SENTRYQUIET_LEDGER:
+        return (
+            (
+                _sentryquiet_literal(1).encode("ascii"),
+                _sentryquiet_literal(0).encode("ascii"),
+            ),
+        )
+    if path == _SENTRYQUIET_POLICY:
+        return ((_sentryquiet_identity_block(1), _sentryquiet_identity_block(0)),)
+    return (
+        (
+            b"if TYPE_CHECKING:\n    from sentry_sdk._types import Event, Hint\n"
+            b"    from sqlalchemy",
+            b"if TYPE_CHECKING:\n    from sqlalchemy",
+        ),
+        (
+            b"    )\n\n\n"
+            b"# Request headers that cannot carry a token, a cookie or a client"
+            b" address.\n"
+            b"_SENTRY_REQUEST_HEADERS = frozenset(\n"
+            b"    {\n"
+            b'        "accept",\n'
+            b'        "accept-encoding",\n'
+            b'        "accept-language",\n'
+            b'        "content-length",\n'
+            b'        "content-type",\n'
+            b'        "host",\n'
+            b'        "user-agent",\n'
+            b'        "x-request-id",\n'
+            b"    }\n"
+            b")\n\n\n"
+            b"def _without_request_secrets(event: Event, _hint: Hint) -> Event:\n"
+            b'    """Drop from an outgoing event what a request may carry a secret'
+            b' in."""\n'
+            b'    request = event.get("request")\n'
+            b"    if request:\n"
+            b'        request.pop("cookies", None)\n'
+            b'        request.pop("data", None)\n'
+            b'        request.pop("query_string", None)\n'
+            b'        headers = request.get("headers")\n'
+            b"        if isinstance(headers, dict):\n"
+            b'            request["headers"] = {\n'
+            b"                name: value\n"
+            b"                for name, value in headers.items()\n"
+            b"                if name.lower() in _SENTRY_REQUEST_HEADERS\n"
+            b"            }\n"
+            b"    return event\n\n\n"
+            b"def _configure_sentry(",
+            b"    )\n\n\ndef _configure_sentry(",
+        ),
+        (
+            b"        return\n\n"
+            b"    from sentry_sdk.integrations.redis import RedisIntegration\n\n"
+            b"    sentry_logging",
+            b"        return\n\n    sentry_logging",
+        ),
+        (
+            b"        send_default_pii=False,\n"
+            b"        # Frame locals and request bodies hold passwords and tokens.\n"
+            b"        include_local_variables=False,\n"
+            b'        max_request_body_size="never",\n'
+            b"        before_send=_without_request_secrets,\n"
+            b"        before_send_transaction=_without_request_secrets,\n"
+            b"        # Its spans and breadcrumbs name Redis keys; a WebSocket ticket"
+            b" is in one.\n"
+            b"        disabled_integrations=[RedisIntegration],\n"
+            b"        release=release,",
+            b"        send_default_pii=False,\n        release=release,",
+        ),
+    )
+
+
+def _sentryquiet_source_predecessor(path: str, actual: bytes) -> bytes:
+    # The newer span privacy layer restores its exact predecessor first.
+    actual = _spanscrub_source_if_current(path, actual)
+    pins = _SENTRYQUIET_PINS.get(path)
+    if isinstance(actual, _ProjectedDigest) or pins is None:
+        return actual
+    previous, current = pins
+    digest = hashlib.sha256(actual).digest()
+    if digest == previous:
+        return actual
+    message = f"conditional disposition source file SHA-256 changed: {path}"
+    assert digest == current, message
+    restored = actual
+    for current_fragment, predecessor_fragment in _sentryquiet_reversals(path):
+        assert restored.count(current_fragment) == 1, message
+        assert restored.count(predecessor_fragment) == 0, message
+        restored = restored.replace(current_fragment, predecessor_fragment, 1)
+    assert hashlib.sha256(restored).digest() == previous, message
+    return restored
+
+
+def _sentryquiet_source_if_current(path: str, actual: bytes) -> bytes:
+    # The newer span privacy layer restores its exact predecessor first.
+    actual = _spanscrub_source_if_current(path, actual)
+    if (
+        not isinstance(actual, _ProjectedDigest)
+        and path in _SENTRYQUIET_PINS
+        and hashlib.sha256(actual).digest() == _SENTRYQUIET_PINS[path][1]
+    ):
+        return _sentryquiet_source_predecessor(path, actual)
+    return actual
+
+
+def _sentryquiet_current_view(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Forward-project the previous companion identity to the live one.
+
+    The live verifier matches the live ledger literal; a slice without the
+    predecessor is returned unchanged.
+    """
+
+    rebound = copy.deepcopy(records)
+    holders = [
+        row
+        for row in rebound
+        if isinstance(row, dict)
+        and row.get("identity", {}).get("path") == _SENTRYQUIET_LEDGER
+        and row["identity"].get("hashed_secret_bytes") == _sentryquiet_identity(0)
+    ]
+    assert len(holders) <= 1, "predecessor companion digest must appear at most once"
+    for row in holders:
+        row["identity"]["hashed_secret_bytes"] = _sentryquiet_identity(1)
+    return rebound
+
+
+def _sentryquiet_live_bytes(path: str) -> bytes:
+    # The newer span privacy layer restores its predecessor first.
+    return _spanscrub_source_if_current(path, (_CLEANUP1212_ROOT / path).read_bytes())
+
+
+def test_sentryquiet_rebind_restores_exact_predecessors() -> None:
+    for path, (previous, current) in _SENTRYQUIET_PINS.items():
+        live = _sentryquiet_live_bytes(path)
+        assert hashlib.sha256(live).digest() == current
+        restored = _sentryquiet_source_predecessor(path, live)
+        assert hashlib.sha256(restored).digest() == previous
+        assert _sentryquiet_source_predecessor(path, restored) == restored
+        assert _sentryquiet_source_if_current(path, live) == restored
+        assert _sentryquiet_source_if_current(path, restored) == restored
+        # An unknown generation passes through to the older layers unchanged.
+        assert _sentryquiet_source_if_current(path, live + b"\n") == live + b"\n"
+    assert _sentryquiet_source_predecessor("unrelated", b"same") == b"same"
+    assert _sentryquiet_source_if_current("unrelated", b"same") == b"same"
+
+
+def test_sentryquiet_layer_heads_the_source_chain() -> None:
+    # Every older layer sees the generation below this one whatever path reaches it.
+    for path, (previous, _current) in _SENTRYQUIET_PINS.items():
+        live = _sentryquiet_live_bytes(path)
+        restored = _sentryquiet_source_predecessor(path, live)
+        assert hashlib.sha256(restored).digest() == previous
+        for layer in (
+            _hostfix_source_if_current,
+            _spanprivacy_source_if_current,
+            _upsarif_source_if_current,
+            _onest532_source_if_current,
+            _spotify_source_if_current,
+            _renewal_source_if_current,
+            _sarifretire_source_if_current,
+            _shard_rerun_source_if_current,
+            _cleanup1212_source_if_current,
+        ):
+            assert layer(path, live) == layer(path, restored)
+        assert Path(_CLEANUP1212_ROOT / path).read_bytes() == (
+            _cleanup1212_source_if_current(path, live)
+        )
+
+
+def test_sentryquiet_rebinds_one_literal_and_one_identity() -> None:
+    ledger_live = _sentryquiet_live_bytes(_SENTRYQUIET_LEDGER)
+    assert ledger_live.count(_sentryquiet_literal(1).encode("ascii")) == 1
+    assert _sentryquiet_literal(0).encode("ascii") not in ledger_live
+    assert hashlib.sha256(
+        _sentryquiet_live_bytes(_SENTRYQUIET_SOURCE)
+    ).hexdigest() == _sentryquiet_literal(1)
+    policy = json.loads(_sentryquiet_live_bytes(_SENTRYQUIET_POLICY))
+    previous = json.loads(
+        _sentryquiet_source_predecessor(
+            _SENTRYQUIET_POLICY, _sentryquiet_live_bytes(_SENTRYQUIET_POLICY)
+        )
+    )
+    changed = [
+        index
+        for index, (row, prior) in enumerate(
+            zip(policy["records"], previous["records"], strict=True)
+        )
+        if row != prior
+    ]
+    assert changed == [_SENTRYQUIET_RECORD]
+    row = policy["records"][_SENTRYQUIET_RECORD]
+    prior = previous["records"][_SENTRYQUIET_RECORD]
+    assert {key for key in row if row[key] != prior[key]} == {"identity"}
+    assert _sentryquiet_current_view(previous["records"]) == policy["records"]
+    assert _sentryquiet_current_view(policy["records"]) == policy["records"]
+    with pytest.raises(AssertionError, match="must appear at most once"):
+        _sentryquiet_current_view([*previous["records"], prior])
+
+
+def test_sentryquiet_rebind_adds_no_identity() -> None:
+    root = Path(__file__).resolve().parents[1]
+    policy = json.loads(_cleanup1212_read_policy(root))
+    assert len(policy["records"]) == 524
+    ledger = json.loads((root / "quality/semgrep-dispositions.json").read_bytes())
+    assert len(ledger["dispositions"]) == 15
+    baseline = json.loads((root / ".secrets.baseline").read_bytes())
+    assert sum(len(findings) for findings in baseline["results"].values()) == 242
+
+
+@pytest.mark.parametrize("path", sorted(_SENTRYQUIET_PINS))
+@pytest.mark.parametrize("mutation", ["append", "duplicate", "missing", "moved"])
+def test_sentryquiet_projection_rejects_spoofed_source(
+    path: str, mutation: str
+) -> None:
+    actual = _sentryquiet_live_bytes(path)
+    current_fragment, predecessor_fragment = _sentryquiet_reversals(path)[0]
+    if mutation == "append":
+        changed = actual + b"\n"
+    elif mutation == "duplicate":
+        changed = actual.replace(current_fragment, current_fragment * 2, 1)
+    elif mutation == "missing":
+        changed = actual.replace(current_fragment, b"", 1)
+    else:
+        changed = actual.replace(current_fragment, predecessor_fragment, 1)
+        changed += current_fragment
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _sentryquiet_source_predecessor(path, changed)
+
+
+@pytest.mark.parametrize(
+    ("path", "index"),
+    [
+        (path, index)
+        for path in sorted(_SENTRYQUIET_PINS)
+        for index in range(len(_sentryquiet_reversals(path)))
+    ],
+)
+@pytest.mark.parametrize("mutation", ["duplicate", "missing", "moved"])
+def test_sentryquiet_structural_checks_decide_for_a_pinned_edit(
+    path: str, index: int, mutation: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    actual = _sentryquiet_live_bytes(path)
+    current_fragment, predecessor_fragment = _sentryquiet_reversals(path)[index]
+    assert actual.count(current_fragment) == 1
+    if mutation == "duplicate":
+        changed = actual.replace(current_fragment, current_fragment * 2, 1)
+    elif mutation == "missing":
+        changed = actual.replace(current_fragment, b"", 1)
+    else:
+        changed = actual.replace(current_fragment, predecessor_fragment, 1)
+        changed += current_fragment
+    previous, _ = _SENTRYQUIET_PINS[path]
+    # Pin the edited bytes as current so only the fragment checks decide.
+    monkeypatch.setitem(
+        _SENTRYQUIET_PINS, path, (previous, hashlib.sha256(changed).digest())
+    )
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _sentryquiet_source_predecessor(path, changed)
+
+
 # Exported spans no longer carry database values: app/core/observability.py wraps
 # the OTLP span exporter. The file is a Semgrep companion, so its digest in the
 # ledger and the identity of record 475 are rebound one-to-one. This newest layer
@@ -66899,36 +67222,36 @@ _SPANSCRUB_SOURCE = "app/core/observability.py"
 _SPANSCRUB_LEDGER = "quality/semgrep-dispositions.json"
 _SPANSCRUB_POLICY = "quality/security-false-positive-dispositions.json"
 _SPANSCRUB_RECORD = 475
-# path -> (exact predecessor digest, exact current digest)
 _SPANSCRUB_PINS = {
+    # path -> (exact predecessor digest, exact current digest)
     _SPANSCRUB_SOURCE: (
         bytes.fromhex(
-            "43 7f 62 b4 57 d1 b3 f6 8b 3b d2 15 b7 4f 2b 8c"
-            " ad 1c 69 c3 e9 f7 66 03 bc ed ea 88 7c e0 e7 8b"
+            "db ea 54 cc c3 ab be 25 fb 9a 45 ab 35 fb 01 fc"
+            " 65 a5 bb 57 f6 96 1a 7b c7 f2 e0 d4 5d 01 70 84"
         ),
         bytes.fromhex(
-            "a1 8d 40 3d 55 b9 85 61 53 ea ad b8 83 0d 34 1c"
-            " c8 13 1e 80 43 97 c6 e4 6f 51 2c d2 cd be 68 db"
+            "a3 a4 31 5c b8 3a f1 16 d7 29 5f 28 6e 12 11 79"
+            " aa dc b3 5d 60 60 2a f3 a6 37 d0 d2 44 1f 5c ae"
         ),
     ),
     _SPANSCRUB_LEDGER: (
         bytes.fromhex(
-            "19 2f 83 ee 16 6c b5 f3 ba 42 c2 fa b5 b2 2b ef"
-            " 09 bc aa 3b 63 60 e7 39 03 c2 be 58 c3 e4 c5 4b"
+            "d6 7c 8c 82 76 7c e1 18 86 c0 e2 b1 58 5c ad 5b"
+            " 9f 27 a0 7d a2 a9 79 1d 13 85 e3 4e dc ff 8a aa"
         ),
         bytes.fromhex(
-            "e9 45 a7 3c 21 7d 27 46 68 6a 76 79 05 aa 64 0e"
-            " 95 3c c1 47 da 4d 29 c0 00 87 9c e5 85 1a 21 8f"
+            "df fa c7 09 a2 c7 cb bd eb 6b 42 b9 c5 11 0a b6"
+            " 4f 9a e0 35 53 37 ad 4b 89 3e 3e 41 28 d0 de 09"
         ),
     ),
     _SPANSCRUB_POLICY: (
         bytes.fromhex(
-            "d0 80 4c 4f ab 99 e1 75 84 6f 41 a1 ea 04 b2 bb"
-            " f9 2b ed 02 97 ea dc 50 27 18 a1 a8 d6 e6 1d 46"
+            "f8 ea c9 af ba 93 4c f0 25 62 ef ce fc 28 5e 12"
+            " 3b c8 fd 7c d5 36 8a a8 62 b5 1c 33 fa f1 b0 fa"
         ),
         bytes.fromhex(
-            "b4 5e bf c2 c8 9f b6 47 5e 95 ea 82 94 99 37 bf"
-            " e8 d3 34 9b 34 c1 a8 1a 9d aa 76 fd 8a 23 ac d5"
+            "5d d2 06 ef c3 dd 1c e9 a8 80 28 14 41 89 4c 24"
+            " 7b aa b9 45 50 b4 00 3c 88 d4 f1 7f 47 57 40 a8"
         ),
     ),
 }
@@ -67052,6 +67375,7 @@ def test_spanscrub_layer_heads_the_source_chain() -> None:
         restored = _spanscrub_source_predecessor(path, live)
         assert hashlib.sha256(restored).digest() == previous
         for layer in (
+            _sentryquiet_source_if_current,
             _hostfix_source_if_current,
             _spanprivacy_source_if_current,
             _upsarif_source_if_current,

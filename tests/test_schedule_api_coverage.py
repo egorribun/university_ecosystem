@@ -25,6 +25,7 @@ def mock_user():
     user = MagicMock(spec=models.User)
     user.id = uuid.uuid4()
     user.role = "admin"
+    user.tenant_id = None
     return user
 
 
@@ -40,6 +41,7 @@ def mock_db():
     mock_sched.start_time = datetime(2026, 1, 1, 9, 0, tzinfo=UTC)
     mock_sched.end_time = datetime(2026, 1, 1, 10, 30, tzinfo=UTC)
     mock_sched.teacher = "Test Teacher"
+    mock_sched.teacher_id = None
     mock_sched.room = "101"
     mock_sched.parity = "both"
     mock_sched.lesson_type = "lecture"
@@ -84,6 +86,7 @@ def mock_schedule_service():
     mock_created.start_time = datetime(2026, 1, 1, 9, 0, tzinfo=UTC)
     mock_created.end_time = datetime(2026, 1, 1, 10, 30, tzinfo=UTC)
     mock_created.teacher = "Test Teacher"
+    mock_created.teacher_id = None
     mock_created.room = "101"
     mock_created.parity = "both"
     mock_created.lesson_type = "lecture"
@@ -100,6 +103,7 @@ def mock_schedule_service():
     mock_updated.start_time = datetime(2026, 1, 1, 9, 0, tzinfo=UTC)
     mock_updated.end_time = datetime(2026, 1, 1, 10, 30, tzinfo=UTC)
     mock_updated.teacher = "New Teacher"
+    mock_updated.teacher_id = None
     mock_updated.room = "101"
     mock_updated.parity = "both"
     mock_updated.lesson_type = "lecture"

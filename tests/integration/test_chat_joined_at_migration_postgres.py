@@ -94,9 +94,8 @@ def server() -> Iterator[owned.OwnedPostgres]:
         yield lease
 
 
-@pytest.fixture
-def scratch(server: owned.OwnedPostgres) -> Iterator[Scratch]:
-    """A fresh database at the revision before the join-time revision."""
+def scratch_at(server: owned.OwnedPostgres, revision: str) -> Iterator[Scratch]:
+    """A fresh database migrated to ``revision``."""
     with _owned_scratch_database(
         server.url.render_as_string(hide_password=False)
     ) as url:
@@ -116,10 +115,16 @@ def scratch(server: owned.OwnedPostgres) -> Iterator[Scratch]:
             with pytest.MonkeyPatch.context() as patch:
                 patch.setenv("DATABASE_URL", asyncpg_url)
                 database = Scratch(engine, config)
-                database.upgrade(PREVIOUS)
+                database.upgrade(revision)
                 yield database
         finally:
             engine.dispose()
+
+
+@pytest.fixture
+def scratch(server: owned.OwnedPostgres) -> Iterator[Scratch]:
+    """A fresh database at the revision before the join-time revision."""
+    yield from scratch_at(server, PREVIOUS)
 
 
 def _user(database: Scratch) -> UUID:

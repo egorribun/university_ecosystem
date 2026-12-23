@@ -37,6 +37,7 @@ def _schedule(group_id: uuid.UUID) -> SimpleNamespace:
         group_id=group_id,
         subject="Mathematics",
         teacher="Dr. Test",
+        teacher_id=None,
         room="101",
         weekday="Monday",
         start_time=datetime(2026, 1, 1, 9, 0, tzinfo=UTC),
@@ -58,6 +59,7 @@ async def test_create_schedule_uses_teacher_and_default_parity():
     data = SimpleNamespace(
         group_id=group_id,
         teacher="Dr. Test",
+        teacher_id=None,
         weekday="Monday",
         start_time=created.start_time,
         end_time=created.end_time,
