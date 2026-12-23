@@ -133,6 +133,7 @@ def test_bundle_analysis_tests_and_analyzes_only_after_install_and_artifact_down
     download_index, download = _step(analysis, "Download production bundle")
     test_index, test = _step(analysis, "Test bundle analyzer")
     ssr_index, ssr_test = _step(analysis, "Test SSR route boundaries")
+    lab_index, lab_test = _step(analysis, "Test browser lab recorders")
     analyze_index, analyze = _step(analysis, "Analyze bundle size")
     upload_index, _ = _step(analysis, "Upload bundle report")
 
@@ -153,8 +154,13 @@ def test_bundle_analysis_tests_and_analyzes_only_after_install_and_artifact_down
         "scripts/maplibre-build-metadata.test.mjs"
     )
     assert ssr_test["run"] == "node --test scripts/static-ssr-route-boundaries.test.mjs"
+    assert install_index < lab_index < analyze_index
+    assert lab_test["run"] == (
+        "node --test scripts/lab-inp-measure.test.mjs "
+        "scripts/lab-navbar-map-measure.test.mjs"
+    )
     assert analyze["run"] == "node scripts/check-bundle-budget.mjs"
-    for step in (test, ssr_test, analyze):
+    for step in (test, ssr_test, lab_test, analyze):
         assert "if" not in step
         assert not step.get("continue-on-error", False)
     assert not analysis.get("continue-on-error", False)

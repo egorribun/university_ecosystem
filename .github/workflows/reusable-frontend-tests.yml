@@ -1672,6 +1672,9 @@ jobs:
       - name: Test SSR route boundaries
         run: node --test scripts/static-ssr-route-boundaries.test.mjs
 
+      - name: Test browser lab recorders
+        run: node --test scripts/lab-inp-measure.test.mjs scripts/lab-navbar-map-measure.test.mjs
+
       - name: Analyze bundle size
         env:
           NODE_OPTIONS: "--max-old-space-size=512 --max-semi-space-size=16"
