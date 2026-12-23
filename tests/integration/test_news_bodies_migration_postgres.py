@@ -118,8 +118,10 @@ def test_upgrade_repairs_every_tenant_exactly_as_the_write_path_reads_it(
     assert after[untouched] == before[untouched]
     assert scratch.scalar("SELECT count(*) FROM news WHERE content = 'a & b'") == 1100
 
-    # Running the revision again changes no value.
+    # Going back writes no row; running the revision again changes no value.
     scratch.downgrade(PREVIOUS)
+    assert scratch.revision() == PREVIOUS
+    assert _bodies(scratch) == after
     scratch.upgrade(HEAD)
     assert {key: value[:3] for key, value in _bodies(scratch).items()} == {
         key: value[:3] for key, value in after.items()
