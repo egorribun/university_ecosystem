@@ -1,6 +1,6 @@
 """Command line for the load tooling: ``python -m scripts.loadtest <command>``.
 
-Commands: list, plan, stack, seed, probe, report, compare. Exit codes: 0 pass,
+Commands: list, plan, stack, seed, probe, report, compare, summarize, preflight, compare-browser. Exit codes: 0 pass,
 1 fail or regression, 2 invalid input or evidence, 3 incomplete or inconclusive.
 Process control (k6, the hub restart, teardown) stays in ``run_scenario.sh``.
 """
@@ -18,7 +18,16 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
-from scripts.loadtest import compare, probe, profiles, report, seed
+from scripts.loadtest import (
+    browser_compare,
+    compare,
+    preflight,
+    probe,
+    profiles,
+    report,
+    seed,
+    summarize,
+)
 
 EXIT_OK = 0
 EXIT_FAIL = 1
@@ -46,7 +55,7 @@ def _emit(payload: Any) -> None:
 def _read_json(path: Path) -> Any:
     try:
         return json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError) as exc:
+    except (OSError, UnicodeError, json.JSONDecodeError) as exc:
         raise profiles.ProfileError(f"cannot read {path.name}: {exc}") from exc
 
 
@@ -195,6 +204,8 @@ def _cmd_report(args: argparse.Namespace) -> int:
 
 
 def _load_reports(directory: Path) -> list[dict[str, Any]]:
+    if not directory.exists() or not directory.is_dir():
+        raise compare.ComparisonError(f"report directory not found: {directory}")
     paths = sorted(directory.glob("**/report.json"))
     if not paths:
         raise compare.ComparisonError(f"no report.json under {directory.name}")
@@ -208,6 +219,113 @@ def _cmd_compare(args: argparse.Namespace) -> int:
         _load_reports(args.candidate),
         settings,
         min_pairs=args.min_pairs,
+    )
+    report.write_json_atomic(args.out, result)
+    sys.stdout.write(f"decision={result['decision']} pairs={result['pairs']}\n")
+    return {"pass": EXIT_OK, "regression": EXIT_FAIL}.get(
+        result["decision"], EXIT_INCOMPLETE
+    )
+
+
+def _discover_reports(paths: Sequence[Path]) -> list[dict[str, Any]]:
+    discovered: set[Path] = set()
+    for path in paths:
+        if not path.exists():
+            raise summarize.SummarizeError(f"path not found: {path}")
+        if path.is_file():
+            if path.name != "report.json":
+                raise summarize.SummarizeError(
+                    f"expected report.json or directory, got: {path}"
+                )
+            discovered.add(path.resolve())
+        elif path.is_dir():
+            direct = path / "report.json"
+            if direct.is_file():
+                discovered.add(direct.resolve())
+            else:
+                matches = [
+                    candidate
+                    for candidate in sorted(path.glob("**/report.json"))
+                    if candidate.is_file()
+                ]
+                if not matches:
+                    raise summarize.SummarizeError(f"no report.json found under {path}")
+                for candidate in matches:
+                    discovered.add(candidate.resolve())
+        else:
+            raise summarize.SummarizeError(f"unsupported path: {path}")
+    if not discovered:
+        raise summarize.SummarizeError("no report.json found in the given path(s)")
+    return [_read_json(candidate) for candidate in sorted(discovered)]
+
+
+def _cmd_summarize(args: argparse.Namespace) -> int:
+    result = summarize.summarize_reports(_discover_reports(args.run_dirs))
+    if result.get("status") != "ok":
+        sys.stderr.write(
+            f"error: insufficient passing complete runs "
+            f"({result['runs']} of {result['min_runs']} required, "
+            f"{len(result['excluded_runs'])} excluded); no proposal emitted\n"
+        )
+        return EXIT_INCOMPLETE
+    if args.markdown:
+        args.markdown.parent.mkdir(parents=True, exist_ok=True)
+        args.markdown.write_text(
+            summarize.render_markdown(result), encoding="utf-8", newline="\n"
+        )
+    if args.out:
+        report.write_json_atomic(args.out, result)
+        sys.stdout.write(
+            f"summary written: runs={result['runs']} scenario={result['scenario']} "
+            f"profile={result['profile']} ({result['notice']})\n"
+        )
+    else:
+        _emit(result)
+    return EXIT_OK
+
+
+def _cmd_preflight(args: argparse.Namespace) -> int:
+    result = preflight.run_preflight(
+        scenario=args.scenario,
+        profile=args.profile,
+        project=args.project,
+        source_ips=args.source_ips,
+        stack=parse_stack(args.stack),
+        api_port=args.api_port,
+        metrics_port=args.metrics_port,
+    )
+    if args.prepare_dir is not None and result["ok"]:
+        result["prepared"] = preflight.prepare_lab_files(
+            args.prepare_dir,
+            project=args.project,
+            scenario=args.scenario,
+            profile=args.profile,
+        )
+    if args.out is not None:
+        report.write_json_atomic(args.out, result)
+        sys.stdout.write(
+            f"preflight ok={result['ok']} project={result['project']} "
+            f"scenario={result['scenario']} profile={result['profile']}\n"
+        )
+    else:
+        _emit(result)
+    return EXIT_OK if result["ok"] else EXIT_FAIL
+
+
+def _cmd_compare_browser(args: argparse.Namespace) -> int:
+    base_obs = browser_compare.load_side(
+        args.base, expected_runs=args.runs_per_observation
+    )
+    cand_obs = browser_compare.load_side(
+        args.candidate, expected_runs=args.runs_per_observation
+    )
+    min_pairs = (
+        args.min_pairs
+        if args.min_pairs is not None
+        else browser_compare.DEFAULT_MIN_PAIRS
+    )
+    result = browser_compare.compare_observations(
+        base_obs, cand_obs, min_pairs=min_pairs
     )
     report.write_json_atomic(args.out, result)
     sys.stdout.write(f"decision={result['decision']} pairs={result['pairs']}\n")
@@ -280,6 +398,45 @@ def build_parser() -> argparse.ArgumentParser:
     compare_cmd.add_argument("--min-pairs", type=int)
     compare_cmd.add_argument("--out", type=Path, required=True)
     compare_cmd.set_defaults(handler=_cmd_compare)
+
+    summarize_cmd = commands.add_parser(
+        "summarize", help="summarize repeated runs into a baseline proposal"
+    )
+    summarize_cmd.add_argument("run_dirs", nargs="+", type=Path)
+    summarize_cmd.add_argument("--out", type=Path)
+    summarize_cmd.add_argument("--markdown", type=Path)
+    summarize_cmd.set_defaults(handler=_cmd_summarize)
+
+    preflight_cmd = commands.add_parser(
+        "preflight", help="run non-destructive host and lab checks"
+    )
+    preflight_cmd.add_argument("--scenario", required=True)
+    preflight_cmd.add_argument("--profile", default="smoke")
+    preflight_cmd.add_argument("--project", required=True)
+    preflight_cmd.add_argument("--source-ips", default=None)
+    preflight_cmd.add_argument(
+        "--stack", action="append", default=[], metavar="KEY=VALUE"
+    )
+    preflight_cmd.add_argument("--api-port", type=int, default=18000)
+    preflight_cmd.add_argument("--metrics-port", type=int, default=19108)
+    preflight_cmd.add_argument("--prepare-dir", type=Path)
+    preflight_cmd.add_argument("--out", type=Path)
+    preflight_cmd.set_defaults(handler=_cmd_preflight)
+
+    compare_browser_cmd = commands.add_parser(
+        "compare-browser",
+        help="compare paired Lighthouse observations across two commits",
+    )
+    compare_browser_cmd.add_argument("--base", type=Path, required=True)
+    compare_browser_cmd.add_argument("--candidate", type=Path, required=True)
+    compare_browser_cmd.add_argument("--min-pairs", type=int)
+    compare_browser_cmd.add_argument(
+        "--runs-per-observation",
+        type=int,
+        default=browser_compare.DEFAULT_RUNS_PER_OBSERVATION,
+    )
+    compare_browser_cmd.add_argument("--out", type=Path, required=True)
+    compare_browser_cmd.set_defaults(handler=_cmd_compare_browser)
     return parser
 
 
@@ -296,6 +453,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         probe.ProbeError,
         report.ReportError,
         compare.ComparisonError,
+        summarize.SummarizeError,
+        preflight.PreflightError,
         OSError,
     ) as exc:
         sys.stderr.write(f"error: {exc}\n")

@@ -101,6 +101,7 @@ def report_for(
         "meta": {
             "commit": commit,
             "sequence": sequence,
+            "tree_clean": True,
             "stack": {"WS_LOAD_SEND_BUFFER_SIZE": "256"},
             "host": {"platform": host, "cpu_count": 8},
         },
