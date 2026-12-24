@@ -1291,6 +1291,8 @@ async def test_listed_events_are_filtered_at_the_current_time(event_service, moc
     await event_service.get_events()
 
     assert before <= mock_repo.search_events.await_args.kwargs["now"]
+    # One row more than the default page shows whether another page follows.
+    assert mock_repo.search_events.await_args.kwargs["limit"] == 21
 
 
 @pytest.mark.asyncio
@@ -1332,3 +1334,42 @@ async def test_a_listing_survives_a_failed_attendance_proof_and_reports_it(
         "log_level": "debug",
         "error_type": "KeyError",
     } in events
+
+
+@pytest.mark.asyncio
+async def test_my_events_are_listed_in_the_requested_language(event_service, mock_repo):
+    user_id = uuid4()
+    attendance = MagicMock(spec=models.EventAttendance)
+    mock_repo.list_user_attended_events.return_value = [
+        (create_mock_event(), attendance, 0)
+    ]
+
+    with patch(
+        "app.services.event_service.attendance_tokens.issue_token",
+        return_value="proof",
+    ):
+        listed = await event_service.get_my_events(user_id, locale="en")
+
+    assert [item.title for item in listed] == ["EN Title"]
+
+
+def test_a_cursor_of_another_format_is_refused():
+    from app.services.event_service import (
+        InvalidEventsCursor,
+        _decode_events_cursor,
+        _encode_events_cursor,
+    )
+
+    start, event_id = datetime(2030, 1, 1, tzinfo=UTC), uuid4()
+    cursor = _encode_events_cursor(
+        order="starts_at_asc", binding="binding", starts_at=start, event_id=event_id
+    )
+
+    assert _decode_events_cursor(cursor, order="starts_at_asc", binding="binding") == (
+        start,
+        event_id,
+    )
+    with pytest.raises(InvalidEventsCursor):
+        _decode_events_cursor(
+            "e1:" + cursor[3:], order="starts_at_asc", binding="binding"
+        )
