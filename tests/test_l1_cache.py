@@ -1,10 +1,11 @@
 """Tests for L1/L2 cache layer."""
 
 import time
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, call
 
 import pytest
 
+from app.core import cache as cache_module
 from app.core import json_codec
 from app.core.cache import (
     CacheEntry,
@@ -14,6 +15,7 @@ from app.core.cache import (
     news_cache,
     user_cache,
 )
+from tests.helpers.log_events import captured_log_events
 
 
 class TestCacheEntry:
@@ -251,3 +253,107 @@ class TestGlobalCaches:
         """Test config_cache singleton."""
         assert config_cache is not None
         assert isinstance(config_cache, LRUCache)
+
+
+class TestLifetimesAndLimits:
+    """Exact expiry boundaries and documented defaults, on a frozen clock."""
+
+    @staticmethod
+    def _freeze(monkeypatch: pytest.MonkeyPatch) -> list[float]:
+        now = [1000.0]
+        monkeypatch.setattr("app.core.cache.time.time", lambda: now[0])
+        return now
+
+    def test_entry_is_still_valid_at_its_expiry_instant(self, monkeypatch):
+        now = self._freeze(monkeypatch)
+        entry = CacheEntry(value="test", expires_at=1000.0)
+
+        assert entry.is_expired() is False
+        now[0] = 1000.001
+        assert entry.is_expired() is True
+
+    @pytest.mark.parametrize(
+        "build",
+        [lambda: LRUCache[int](), lambda: MultiLayerCache().l1],
+        ids=["lru", "multilayer"],
+    )
+    def test_default_l1_keeps_1000_entries_for_30_seconds(self, monkeypatch, build):
+        now = self._freeze(monkeypatch)
+        cache = build()
+
+        for number in range(1001):
+            cache.set(f"key{number}", number)
+
+        assert cache.size == 1000
+        assert cache.get("key0") is None
+        now[0] = 1030.0
+        assert cache.get("key1") == 1
+        now[0] = 1030.5
+        assert cache.get("key2") is None
+
+    def test_multilayer_l1_size_is_configurable(self):
+        assert MultiLayerCache(l1_max_size=2).stats()["l1"]["max_size"] == 2
+
+    @pytest.mark.asyncio
+    async def test_multilayer_set_applies_the_requested_l1_lifetime(self, monkeypatch):
+        now = self._freeze(monkeypatch)
+        cache = MultiLayerCache(l1_ttl=30.0)
+
+        await cache.set("key", "value", l1_ttl=5.0)
+
+        now[0] = 1005.0
+        assert await cache.get("key") == "value"
+        now[0] = 1005.5
+        assert await cache.get("key") is None
+
+
+class TestL2Outages:
+    """Redis failures are reported to operators and never break the caller."""
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("command", "operation", "event"),
+        [
+            ("get", lambda cache: cache.get("key"), "L2 cache get failed (%s)"),
+            (
+                "delete",
+                lambda cache: cache.delete("key"),
+                "L2 cache delete failed (%s)",
+            ),
+            (
+                "scan",
+                lambda cache: cache.invalidate_prefix("key"),
+                "L2 cache prefix invalidation failed (%s)",
+            ),
+        ],
+    )
+    async def test_outage_logs_one_warning_naming_the_error(
+        self, command, operation, event
+    ):
+        redis = AsyncMock()
+        getattr(redis, command).side_effect = ConnectionError("down")
+        cache = MultiLayerCache(redis_client=redis)
+
+        with captured_log_events(cache_module) as events:
+            await operation(cache)
+
+        assert events == [
+            {
+                "event": event,
+                "log_level": "warning",
+                "positional_args": ("ConnectionError",),
+            }
+        ]
+
+    @pytest.mark.asyncio
+    async def test_prefix_scan_follows_the_cursor_in_batches_of_100(self):
+        redis = AsyncMock()
+        redis.scan.side_effect = [(7, [b"news:1"]), (0, [b"news:2"])]
+        cache = MultiLayerCache(redis_client=redis)
+
+        assert await cache.invalidate_prefix("news:") == 2
+
+        assert redis.scan.await_args_list == [
+            call(cursor=0, match="news:*", count=100),
+            call(cursor=7, match="news:*", count=100),
+        ]

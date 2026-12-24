@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import logging
+import os
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import pytest
 from pydantic import ValidationError
@@ -12,6 +13,10 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 import app.core.config.base as base
 from app.core.logging import _redact_free_text
+from app.core.settings_sources import (
+    resolve_env_file,
+    should_allow_development_defaults,
+)
 
 
 def _missing_error(*locations: tuple[object, ...]) -> ValidationError:
@@ -355,3 +360,56 @@ def test_development_defaults_generic_secret_check(
     monkeypatch.setenv("SECRET_KEY", "configured")
     with patch.object(base, "_ENV_FILE", None):
         assert base._should_allow_development_defaults() is False
+
+
+@pytest.mark.parametrize("explicit", [True, False], ids=["override", "default"])
+def test_resolve_env_file_reports_both_paths_of_an_example_copy(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, explicit: bool
+) -> None:
+    example = tmp_path / ".env.example"
+    candidate = tmp_path / ".env"
+    example.write_bytes(b"example")
+    candidate.write_bytes(b"example")
+    monkeypatch.delenv("ENV_EXAMPLE_PATH", raising=False)
+    monkeypatch.delenv("ENV_FILE_PATH", raising=False)
+    if explicit:
+        monkeypatch.setenv("ENV_FILE_PATH", str(candidate))
+    logger = MagicMock()
+
+    assert resolve_env_file(tmp_path, logger=logger) == candidate
+
+    logger.warning.assert_called_once_with(
+        "%s is identical to %s; update it with real secrets before deploying.",
+        str(candidate),
+        str(example),
+    )
+
+
+def test_resolve_env_file_leaves_the_secrets_file_closed_without_an_example(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    candidate = tmp_path / "candidate.env"
+    candidate.write_bytes(b"real-value")
+    monkeypatch.setenv("ENV_EXAMPLE_PATH", str(tmp_path / "missing.example"))
+    monkeypatch.setenv("ENV_FILE_PATH", str(candidate))
+    original_read_bytes = Path.read_bytes
+    read: list[Path] = []
+
+    def read_bytes(path: Path) -> bytes:
+        read.append(path)
+        return original_read_bytes(path)
+
+    monkeypatch.setattr(Path, "read_bytes", read_bytes)
+
+    assert resolve_env_file(tmp_path, logger=MagicMock()) == candidate
+    assert candidate not in read
+
+
+@pytest.mark.parametrize("flag", ["CI", "GITHUB_ACTIONS"])
+def test_either_ci_flag_allows_development_defaults_beside_an_env_file(
+    monkeypatch: pytest.MonkeyPatch, flag: str
+) -> None:
+    # A plain mapping keeps the names case-sensitive on every platform.
+    monkeypatch.setattr(os, "environ", {flag: "true"})
+
+    assert should_allow_development_defaults(env_file=Path(".env")) is True
