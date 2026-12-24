@@ -3,6 +3,7 @@ import { Camera as PhotoCamera } from "lucide-react"
 import { useTranslation } from "react-i18next"
 import { useForm, Controller } from "react-hook-form"
 import { valibotResolver } from "@hookform/resolvers/valibot"
+import { textProcessingError } from "@/features/news/textProcessingError"
 import api from "@/api/client"
 import { logError } from "@/app/logger"
 import {
@@ -72,7 +73,7 @@ export const NewsCardEditDialog: FC<NewsCardEditDialogProps> = ({
   const [imagePreview, setImagePreview] = useState<string | null>(null)
   const [imageLoading, setImageLoading] = useState(false)
   const imageInputRef = useRef<HTMLInputElement>(null)
-  const [submissionError, setSubmissionError] = useState<"upload" | "save" | null>(null)
+  const [submissionError, setSubmissionError] = useState<"upload" | "save" | "text" | null>(null)
   const [discardConfirmationOpen, setDiscardConfirmationOpen] = useState(false)
   const [dialogTrapVersion, setDialogTrapVersion] = useState(0)
 
@@ -192,7 +193,7 @@ export const NewsCardEditDialog: FC<NewsCardEditDialogProps> = ({
       try {
         await telemetryContext.run(() => api.patch(`/news/${id}`, payload))
       } catch (error) {
-        setSubmissionError("save")
+        setSubmissionError(textProcessingError(error, t) ? "text" : "save")
         logError(error)
         return
       }
@@ -270,7 +271,9 @@ export const NewsCardEditDialog: FC<NewsCardEditDialogProps> = ({
             <p role="alert" className={errorClass}>
               {submissionError === "upload"
                 ? t("news:form.errors.uploadFailed")
-                : t("news:notifications.savedError")}
+                : submissionError === "text"
+                  ? t("news:notifications.textProcessingFailed")
+                  : t("news:notifications.savedError")}
             </p>
           ) : null}
           <Field

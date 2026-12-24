@@ -89,7 +89,7 @@ services:
     #     round-trip that's fragile under/after the k6 DB load (one pool blip ->
     #     503), so the backend stayed UNHEALTHY (round-13).
     #   - round-14 uses "/" (root): rate-limit-EXEMPT (ratelimit/middleware.py:223)
-    #     and touches NO DB / NO subsystem -- proven 200 100% (load_test.js). It
+    #     and touches NO DB / NO subsystem -- a load run proved 200 100%. It
     #     verifies exactly what the chaos dependency needs (backend HTTP is up).
     # healthcheck is a map -> the override merges per-key on compose v2.x (verified
     # via `docker compose config`). CI fragment only; prod healthcheck untouched.

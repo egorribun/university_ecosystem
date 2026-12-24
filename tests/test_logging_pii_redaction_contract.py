@@ -350,8 +350,6 @@ def test_terminal_credential_families_are_redacted_at_every_depth(
         ("spicedb_preshared_key", "synthetic-value"),
         ("otpauth_url", "synthetic-value"),
         ("otpauthUrl", "synthetic-value"),
-        ("imgproxy_key", "synthetic-value"),
-        ("imgproxy_salt", "synthetic-value"),
     ],
     ids=[
         "secret_key",
@@ -373,8 +371,6 @@ def test_terminal_credential_families_are_redacted_at_every_depth(
         "spicedb_preshared_key",
         "otpauth_url",
         "otpauthUrl",
-        "imgproxy_key",
-        "imgproxy_salt",
     ],
 )
 def test_known_key_material_and_keyrings_are_redacted_as_complete_values(

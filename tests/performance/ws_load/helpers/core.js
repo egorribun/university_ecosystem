@@ -9,6 +9,23 @@ const RUN_ID_PATTERN = /^[A-Za-z0-9_-]{1,32}$/;
 const HEX_32 = /^[0-9a-f]{32}$/;
 const RESUME_TOKEN_PATTERN = /"resume_token"\s*:\s*"([^"]+)"/;
 
+// The rule of scripts/loadtest/targets.py: only the local stand is ever loaded.
+const OCTET = "(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])";
+const LOCAL_URL = new RegExp(
+  `^([a-z]+)://(?:localhost|127(?:\\.${OCTET}){3}|\\[::1\\])(?::([0-9]{1,5}))?(?:[/?][^\\s@\\\\#]*)?$`,
+);
+
+export function assertLocalUrl(url, schemes, name) {
+  const match = LOCAL_URL.exec(String(url));
+  const port = Number((match && match[2]) || 80);
+  if (!match || !schemes.includes(match[1]) || port < 1 || port > 65535) {
+    throw new Error(
+      `${name} must be a ${schemes.join("/")} URL of the local stand (localhost, 127.0.0.0/8 or [::1], without user info)`,
+    );
+  }
+  return url;
+}
+
 export function assertRunId(runId) {
   if (typeof runId !== "string" || !RUN_ID_PATTERN.test(runId)) {
     throw new Error(
@@ -193,6 +210,8 @@ export function buildOptions(config) {
     // Excluding url keeps ticket-bearing WebSocket URLs out of metric tags.
     systemTags: ["status", "method", "name", "group", "check", "scenario"],
     summaryTrendStats: ["min", "med", "p(90)", "p(95)", "p(99)", "max", "avg"],
+    // A redirect could lead the run away from the local stand.
+    maxRedirects: 0,
     scenarios: {
       [config.scenario]: {
         executor: "per-vu-iterations",

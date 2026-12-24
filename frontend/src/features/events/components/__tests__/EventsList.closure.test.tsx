@@ -230,7 +230,10 @@ describe("EventsList closure", () => {
 
     expect(screen.getByText("one")).toBeInTheDocument()
     expect(screen.getByText("two").parentElement).toHaveClass("ring-2")
-    expect(screen.getByRole("tabpanel")).toContainHTML("animate-pulse")
+    // The bar must not take height, or the cards move when a refresh starts and ends.
+    expect(screen.getByRole("tabpanel").querySelector(".animate-pulse")?.parentElement).toHaveClass(
+      "h-0"
+    )
     expect(registerCardRef).toHaveBeenCalledWith(0, expect.anything())
     expect(registerCardRef).toHaveBeenCalledWith(1, expect.anything())
     fireEvent.click(screen.getByTestId("event-one"))

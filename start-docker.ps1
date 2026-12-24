@@ -80,7 +80,6 @@ $script:LiveAcceptanceCoreClosure = [string[]]@(
     "flagd-healthprobe",
     "frontend",
     "gateway",
-    "imgproxy",
     "mailpit",
     "migrations",
     "minio",
@@ -594,7 +593,7 @@ function Test-CanonicalLivePublishedPorts {
     if ($Value -isnot [System.Collections.IDictionary]) { return $false }
     $expectedNames = [string[]]@(
         "BACKEND", "FRONTEND", "POSTGRES", "GATEWAY", "WS_HUB",
-        "TEMPORAL_GRPC", "TEMPORAL_WEB", "IMGPROXY", "GRAFANA",
+        "TEMPORAL_GRPC", "TEMPORAL_WEB", "GRAFANA",
         "PROMETHEUS", "ALLOY", "PYROSCOPE", "CADDY_HTTP", "CADDY_HTTPS",
         "MAILPIT"
     )
@@ -1180,7 +1179,6 @@ $CoreRuntimeServices = [string[]]@(
     "outbox-worker",
     "gateway",
     "ws-hub",
-    "imgproxy",
     "caddy"
 )
 $CoreComposeServices = [string[]]@(
@@ -1302,7 +1300,7 @@ function Assert-PrepareOnlyLiveInputs {
     }
     $portNames = @(
         "BACKEND", "FRONTEND", "POSTGRES", "GATEWAY", "WS_HUB",
-        "TEMPORAL_GRPC", "TEMPORAL_WEB", "IMGPROXY", "GRAFANA",
+        "TEMPORAL_GRPC", "TEMPORAL_WEB", "GRAFANA",
         "PROMETHEUS", "ALLOY", "PYROSCOPE", "CADDY_HTTP", "CADDY_HTTPS"
     )
     if ($owner.version -in @(10, 11)) { $portNames += "MINIO" }
@@ -1632,42 +1630,6 @@ function Resolve-TrustedProxyRefreshServices {
     }
     if ($Stage -ceq "edge") { return ,([string[]]@("gateway", "ws-hub")) }
     return ,([string[]]@("backend"))
-}
-
-function Ensure-ImgproxyEnvironment {
-    # .env.docker is canonical because both the backend signer and imgproxy read
-    # it. Keep .env synchronized for Compose interpolation and migrate the old
-    # frontend URL, which could never serve signed image paths.
-    $specs = @(
-        @{ Key = "IMGPROXY_KEY"; Bytes = 32 },
-        @{ Key = "IMGPROXY_SALT"; Bytes = 32 }
-    )
-
-    foreach ($spec in $specs) {
-        $value = Get-EnvEntry -Path $EnvFile -Key $spec.Key
-        # Accept any even-length hex value of at least 32 bytes. This matches
-        # the backend validator and preserves deliberately longer user keys.
-        $pattern = "^(?:[0-9a-fA-F]{2}){$($spec.Bytes),}$"
-        if (-not $value -or $value -notmatch $pattern) {
-            $value = New-HexSecret -Length $spec.Bytes
-            Set-EnvEntry -Path $EnvFile -Key $spec.Key -Value $value
-            Write-Ok "Generated $($spec.Key) for signed image URLs"
-        }
-
-        if ((Get-EnvEntry -Path $EnvCompose -Key $spec.Key) -ne $value) {
-            Set-EnvEntry -Path $EnvCompose -Key $spec.Key -Value $value
-        }
-    }
-
-    $baseUrl = Get-EnvEntry -Path $EnvFile -Key "IMGPROXY_BASE_URL"
-    if (-not $baseUrl -or $baseUrl -eq "http://localhost:8081") {
-        $baseUrl = "http://localhost/imgproxy"
-        Set-EnvEntry -Path $EnvFile -Key "IMGPROXY_BASE_URL" -Value $baseUrl
-        Write-Ok "Configured IMGPROXY_BASE_URL through Caddy"
-    }
-    if ((Get-EnvEntry -Path $EnvCompose -Key "IMGPROXY_BASE_URL") -ne $baseUrl) {
-        Set-EnvEntry -Path $EnvCompose -Key "IMGPROXY_BASE_URL" -Value $baseUrl
-    }
 }
 
 function Ensure-MetricsEnvironment {
@@ -2094,7 +2056,9 @@ function Ensure-DockerConfigRevision {
         "services/temporal/config.yaml",
         "services/temporal/entrypoint.sh",
         "infrastructure/observability/prometheus.yml",
+        "infrastructure/observability/alerts/backup.yaml",
         "infrastructure/observability/alerts/gateway.yaml",
+        "infrastructure/observability/alerts/ws-hub.yaml",
         "infrastructure/observability/tempo.yaml",
         "infrastructure/observability/loki.yaml",
         "infrastructure/observability/alloy/config.alloy",
@@ -2510,8 +2474,7 @@ function Assert-PreparedLiveStandConfiguration {
         "SPICEDB_PRESHARED_KEY", "WS_HUB_INTERNAL_SECRET",
         "GRAFANA_ADMIN_PASSWORD", "REDIS_PASSWORD",
         "REVOCATION_REDIS_PASSWORD", "SECRET_KEY", "INTERNAL_HMAC_SECRET",
-        "METRICS_BASIC_AUTH_PASSWORD", "IMGPROXY_KEY", "IMGPROXY_SALT",
-        "VAPID_SUBJECT"
+        "METRICS_BASIC_AUTH_PASSWORD", "VAPID_SUBJECT"
     )
     $invalidKeys = @()
     foreach ($key in $requiredKeys) {
@@ -3206,8 +3169,6 @@ if ($needsEnvDocker -and $needsEnvCompose) {
     $wsHubSecret       = New-Secret -Length 32
     $grafanaPassword   = New-Secret -Length 32
     $metricsPassword   = New-Secret -Length 48
-    $imgproxyKey       = New-HexSecret -Length 32
-    $imgproxySalt      = New-HexSecret -Length 32
     $csrfHmacSecret    = New-Secret -Length 48
     $internalHmacSecret = New-Secret -Length 48
     $idempotencyHmacSecret = New-Secret -Length 48
@@ -3253,9 +3214,6 @@ TOKEN_HMAC_SECRET=$tokenHmacSecret
 ENABLE_METRICS_ENDPOINT=true
 METRICS_BASIC_AUTH_USERNAME=metrics_scraper
 METRICS_BASIC_AUTH_PASSWORD=$metricsPassword
-IMGPROXY_KEY=$imgproxyKey
-IMGPROXY_SALT=$imgproxySalt
-IMGPROXY_BASE_URL=http://localhost/imgproxy
 VAPID_SUBJECT=mailto:admin@example.com
 ENVIRONMENT=development
 CSRF_HMAC_SECRET=$csrfHmacSecret
@@ -3296,9 +3254,6 @@ TOKEN_HMAC_SECRET=$tokenHmacSecret
 ENABLE_METRICS_ENDPOINT=true
 METRICS_BASIC_AUTH_USERNAME=metrics_scraper
 METRICS_BASIC_AUTH_PASSWORD=$metricsPassword
-IMGPROXY_KEY=$imgproxyKey
-IMGPROXY_SALT=$imgproxySalt
-IMGPROXY_BASE_URL=http://localhost/imgproxy
 ENVIRONMENT=development
 VAPID_SUBJECT=mailto:admin@example.com
 CSRF_HMAC_SECRET=$csrfHmacSecret
@@ -3322,9 +3277,6 @@ IDEMPOTENCY_HMAC_SECRET=$idempotencyHmacSecret
     Write-Ok "Created $EnvCompose from $EnvFile"
     $generated = $true
 }
-
-# Enable signed imgproxy URLs for both fresh and pre-existing local setups.
-Ensure-ImgproxyEnvironment
 
 # Enable authenticated Prometheus scraping for fresh and existing setups.
 Ensure-MetricsEnvironment
@@ -3373,8 +3325,6 @@ if (-not $generated) {
         "SECRET_KEY",
         "INTERNAL_HMAC_SECRET",
         "METRICS_BASIC_AUTH_PASSWORD",
-        "IMGPROXY_KEY",
-        "IMGPROXY_SALT",
         "UE_MIGRATOR_DB_PASSWORD",
         "UE_APP_DB_PASSWORD",
         "UE_WORKER_DB_PASSWORD",
@@ -3506,7 +3456,6 @@ function Get-LiveAcceptanceCoreReadinessInventory {
         flagdHealth = @{ type = "docker"; service = "flagd-healthprobe"; ready = $false }
         frontend = @{ type = "docker"; service = "frontend"; requireHealth = $true; ready = $false }
         gateway = @{ type = "http"; service = "gateway"; url = (Get-LocalServiceUrl -Name GATEWAY -DefaultPort 8080 -Path "/health" -ForReadiness); ready = $false }
-        imgproxy = @{ type = "docker"; service = "imgproxy"; ready = $false }
         mailpit = @{ type = "http"; service = "mailpit"; url = (Get-LocalServiceUrl -Name MAILPIT -DefaultPort 8025 -Path "/api/v1/info" -ForReadiness); ready = $false }
         migrations = @{ type = "job"; service = "migrations"; ready = $false }
         minio = @{ type = "docker"; service = "minio"; ready = $false }
@@ -3724,8 +3673,7 @@ if ($script:LiveAcceptanceCore) {
         "frontend",
         "notifications-worker",
         "outbox-worker",
-        "ws-hub",
-        "imgproxy"
+        "ws-hub"
     )
     docker compose @ComposeArgs --env-file $EnvFile up -d $coreApplicationServices
     if ($LASTEXITCODE -ne 0) {
@@ -3782,7 +3730,6 @@ $fullReadiness = [ordered]@{
     # Docker health verifies the frontend through its local /healthz endpoint.
     # The site check verifies rendered /login through the Caddy host entry.
     frontend      = @{ type = "docker"; service = "frontend"; requireHealth = $true; ready = $false }
-    imgproxy      = @{ type = "docker"; service = "imgproxy"; ready = $false }
     nats          = @{ type = "docker"; service = "nats"; ready = $false }
     outbox        = @{ type = "docker"; service = "outbox-worker"; ready = $false }
     spicedb       = @{ type = "docker"; service = "spicedb"; ready = $false }
