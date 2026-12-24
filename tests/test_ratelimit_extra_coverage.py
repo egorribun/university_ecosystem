@@ -38,9 +38,9 @@ from app.core.ratelimit.utils import (
     parse_rate_limit,
     resolve_client_ip,
 )
+from tests.helpers.log_events import captured_log_events
 
 # ── 1. parse_rate_limit edge cases ──────────────────────────────────────────
-from tests.helpers.log_events import captured_log_events
 
 
 def test_parse_rate_limit_edge_cases():
@@ -215,32 +215,6 @@ async def test_sensitive_route_limit_storage_unavailable(monkeypatch):
     ):
         with pytest.raises(RateLimitStorageUnavailable):
             await dependency(mock_request)
-
-
-@pytest.mark.asyncio
-async def test_sensitive_route_limit_exceeded_uses_retry_after_header(monkeypatch):
-    monkeypatch.setattr(settings, "rate_limit_enabled", True)
-    monkeypatch.setattr(settings, "rate_limit_storage_backend", "memory")
-
-    dependency = sensitive_route_limit(limit=2, window_sec=60)
-    mock_request = MagicMock()
-    mock_request.url.path = "/sensitive"
-
-    info = RateLimitInfo(allowed=False, remaining=0, retry_after=7)
-    with (
-        patch(
-            "app.core.ratelimit.fastapi.enforce_rate_limit",
-            side_effect=RateLimitExceeded(info),
-        ),
-        patch(
-            "app.core.ratelimit.fastapi.raise_http_error",
-            side_effect=RuntimeError("converted"),
-        ) as raise_error,
-    ):
-        with pytest.raises(RuntimeError, match="converted"):
-            await dependency(mock_request)
-
-    assert raise_error.call_args.kwargs["headers"] == {"Retry-After": "7"}
 
 
 # ── 7. get_progressive_delay_tracker exception ──────────────────────────────

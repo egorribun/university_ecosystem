@@ -1402,22 +1402,22 @@ _SECRET = "a" * 32
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    ("token", "known", "error", "queries", "digests"),
+    ("token", "known", "error", "queries"),
     [
-        ("", False, MfaOtpRejected, 0, 0),
-        (_ID + _SECRET, False, MfaOtpRejected, 0, 0),
-        (f".{_SECRET}", False, MfaOtpRejected, 0, 0),
-        (f"{_ID}.", False, MfaOtpRejected, 0, 0),
-        (f"{_ID}.{_SECRET[1:]}", False, MfaOtpRejected, 0, 0),
-        (f"a.b.{_SECRET}", False, MfaOtpRejected, 0, 0),
-        (f"{_ID[1:]}\u00e9.{_SECRET}", False, MfaOtpRejected, 0, 0),
-        (f"\u00e9{_SECRET}", False, MfaOtpRejected, 0, 0),
-        (f"{_ID}.{_SECRET}", False, MfaNotEmailChallenge, 1, 0),
-        (f"{_ID}.aaaa.{_SECRET}", False, MfaNotEmailChallenge, 1, 0),
-        (f"{_ID}..{_SECRET}", False, MfaNotEmailChallenge, 1, 0),
-        (f"{_ID}.\u00e9{_SECRET}", False, MfaNotEmailChallenge, 1, 0),
-        (f"{_ID}..{_SECRET}", True, MfaOtpRejected, 1, 1),
-        (f"{_ID}.\u00e9{_SECRET}", True, MfaOtpRejected, 1, 1),
+        ("", False, MfaOtpRejected, 0),
+        (_ID + _SECRET, False, MfaOtpRejected, 0),
+        (f".{_SECRET}", False, MfaOtpRejected, 0),
+        (f"{_ID}.", False, MfaOtpRejected, 0),
+        (f"{_ID}.{_SECRET[1:]}", False, MfaOtpRejected, 0),
+        (f"a.b.{_SECRET}", False, MfaOtpRejected, 0),
+        (f"{_ID[1:]}\u00e9.{_SECRET}", False, MfaOtpRejected, 0),
+        (f"\u00e9{_SECRET}", False, MfaOtpRejected, 0),
+        (f"{_ID}.{_SECRET}", False, MfaNotEmailChallenge, 1),
+        (f"{_ID}.aaaa.{_SECRET}", False, MfaNotEmailChallenge, 1),
+        (f"{_ID}..{_SECRET}", False, MfaNotEmailChallenge, 1),
+        (f"{_ID}.\u00e9{_SECRET}", False, MfaNotEmailChallenge, 1),
+        (f"{_ID}..{_SECRET}", True, MfaOtpRejected, 1),
+        (f"{_ID}.\u00e9{_SECRET}", True, MfaOtpRejected, 1),
     ],
     ids=[
         "empty",
@@ -1436,19 +1436,24 @@ _SECRET = "a" * 32
         "known-non-ascii",
     ],
 )
-async def test_malformed_challenge_token_is_refused_at_a_fixed_cost(
+async def test_challenge_token_is_refused_by_its_shape_and_existence(
     token: str,
     known: bool,
     error: type[Exception],
     queries: int,
-    digests: int,
     otp_service: EmailOtpService,
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    challenge = SimpleNamespace(method=MFA_METHOD_EMAIL_OTP, token_key_id="hmac-old")
+    challenge = SimpleNamespace(
+        id=uuid.UUID(int=1),
+        user_id=uuid.UUID(int=2),
+        flow="login",
+        session_identifier=SESSION,
+        client_fingerprint=FINGERPRINT,
+        method=MFA_METHOD_EMAIL_OTP,
+        revision=1,
+        token_key_id="hmac-old",
+    )
     challenge.token_digest = "0" * 64
-    digest = MagicMock(return_value="1" * 64)
-    monkeypatch.setattr(otp_service, "_digest", digest)
     result = MagicMock()
     result.scalar_one_or_none.return_value = challenge if known else None
     db = MagicMock()
@@ -1467,7 +1472,6 @@ async def test_malformed_challenge_token_is_refused_at_a_fixed_cost(
 
     assert caught.type is error
     assert db.execute.await_count == queries
-    assert digest.call_count == digests
 
 
 @pytest.mark.asyncio

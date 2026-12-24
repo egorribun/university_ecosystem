@@ -428,19 +428,29 @@ def _fingerprint(
 
 
 @pytest.mark.parametrize(
-    ("changes", "severity", "level"),
+    ("changes", "severity", "level", "mismatched"),
     [
-        ({"agent": "other"}, "high", "warning"),
-        ({"language": "ru", "ip": "10.0.0.2"}, "medium", "info"),
-        ({"ip": "10.0.0.2"}, "low", "debug"),
+        ({"agent": "other"}, "high", "warning", ["user_agent"]),
+        (
+            {"language": "ru", "ip": "10.0.0.2"},
+            "medium",
+            "info",
+            ["accept_language", "ip_address"],
+        ),
+        ({"ip": "10.0.0.2"}, "low", "debug", ["ip_address"]),
     ],
 )
-def test_mismatch_is_logged_at_the_level_of_its_severity(changes, severity, level):
+def test_mismatch_is_logged_at_the_level_of_its_severity(
+    changes, severity, level, mismatched
+):
     detector = SuspiciousActivityDetector()
 
     with captured_log_events(fingerprint_module) as events:
         event = detector.check_fingerprint_mismatch(
-            uuid.uuid4(), uuid.uuid4(), _fingerprint("a"), _fingerprint("b", **changes)
+            uuid.UUID(int=7),
+            uuid.uuid4(),
+            _fingerprint("a"),
+            _fingerprint("b", **changes),
         )
 
     assert event is not None
@@ -449,11 +459,18 @@ def test_mismatch_is_logged_at_the_level_of_its_severity(changes, severity, leve
         {
             "event": "Suspicious activity detected",
             "log_level": level,
-            "extra": event.to_log_record(),
+            "extra": {
+                "event": "suspicious_activity",
+                "user_id": uuid.UUID(int=7),
+                "event_type": "fingerprint_mismatch",
+                "severity": severity,
+                "timestamp": event.timestamp.isoformat(),
+                "mismatched_fields": mismatched,
+            },
         }
     ]
     assert event.details == {
-        "mismatched_fields": event.details["mismatched_fields"],
+        "mismatched_fields": mismatched,
         "stored_hash": "a",
         "current_hash": "b",
         "current_ip": changes.get("ip", "10.0.0.1"),
