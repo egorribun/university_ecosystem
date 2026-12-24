@@ -1,11 +1,14 @@
 from __future__ import annotations
 
+import builtins
 import secrets
 import warnings
+from pathlib import Path
 
 import pytest
 from cryptography.fernet import Fernet
 
+import app.core.config.mixins.jwt_settings as jwt_settings_module
 from app.core.config.mixins.jwt_settings import JwtSettingsMixin
 from app.core.config.security import SecuritySettings
 
@@ -399,3 +402,160 @@ def test_placeholder_csrf_signing_material_is_accepted_in_development(
     monkeypatch.setenv("ENVIRONMENT", environment)
     monkeypatch.setenv("CSRF_HMAC_SECRET", value)
     assert SecuritySettings().csrf_hmac_secret == value
+
+
+@pytest.mark.parametrize(
+    ("entries", "expected_message"),
+    [
+        (
+            "missing-separator",
+            "JWT_SIGNING_KEYS entries must be in '<kid>:<secret>' format",
+        ),
+        (
+            ":value-only",
+            "JWT_SIGNING_KEYS entries must specify a non-empty kid value",
+        ),
+        (
+            "kid-only:",
+            "JWT_SIGNING_KEYS entries must specify a non-empty secret value",
+        ),
+        (
+            ["dup:first-value", "dup:second-value"],
+            "JWT_SIGNING_KEYS entries must use unique kid values",
+        ),
+    ],
+)
+def test_signing_registry_reports_exact_malformed_entry_messages(
+    entries: str | list[str],
+    expected_message: str,
+) -> None:
+    settings = _mixin(
+        jwt_signing_keys=entries,
+        jwt_active_kid=None,
+        algorithm="HS256",
+        jwt_private_key_path="",
+        secret_key=secrets.token_urlsafe(32),
+        environment="development",
+    )
+
+    with pytest.raises(RuntimeError) as exc_info:
+        _ = settings.jwt_signing_key_registry
+
+    assert str(exc_info.value) == expected_message
+
+
+def test_signing_registry_preserves_colons_inside_value() -> None:
+    value = f"part-a:{secrets.token_hex(4)}:part-b"
+    settings = _mixin(
+        jwt_signing_keys=[f" first : {value} "],
+        jwt_active_kid=None,
+        algorithm="HS256",
+        jwt_private_key_path="",
+        secret_key=secrets.token_urlsafe(32),
+        environment="development",
+    )
+
+    assert settings.jwt_signing_key_registry == {"first": value}
+
+
+@pytest.mark.parametrize(
+    ("configured_kid", "expected_kid"),
+    [
+        (" custom-kid ", "custom-kid"),
+        ("   ", "primary"),
+    ],
+)
+def test_signing_registry_fallback_normalizes_active_kid(
+    configured_kid: str,
+    expected_kid: str,
+) -> None:
+    fallback_value = secrets.token_urlsafe(32)
+    settings = _mixin(
+        jwt_signing_keys="",
+        jwt_active_kid=configured_kid,
+        algorithm="HS256",
+        jwt_private_key_path="",
+        secret_key=fallback_value,
+        environment="development",
+    )
+
+    assert settings.jwt_signing_key_registry == {expected_kid: fallback_value}
+
+
+def test_signing_registry_ignores_key_file_when_algorithm_is_not_rs256(
+    tmp_path: Path,
+) -> None:
+    key_file = tmp_path / "unused-key.pem"
+    key_file.write_text("file-content-ignored", encoding="utf-8")
+    fallback_value = secrets.token_urlsafe(32)
+    settings = _mixin(
+        jwt_signing_keys="",
+        jwt_active_kid=None,
+        algorithm="HS256",
+        jwt_private_key_path=str(key_file),
+        secret_key=fallback_value,
+        environment="development",
+    )
+
+    assert settings.jwt_signing_key_registry == {"primary": fallback_value}
+
+
+def test_signing_registry_loads_rs256_key_file_as_utf8(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    key_file = tmp_path / "utf8-key.pem"
+    content = f"label-\u00e9-\u2603-{secrets.token_hex(4)}"
+    key_file.write_text(content, encoding="utf-8")
+    real_open = builtins.open
+
+    def _open_with_ascii_default(file, *args, **kwargs):
+        if file == str(key_file) and len(args) < 3 and kwargs.get("encoding") is None:
+            kwargs["encoding"] = "ascii"
+        return real_open(file, *args, **kwargs)
+
+    monkeypatch.setattr(builtins, "open", _open_with_ascii_default)
+    settings = _mixin(
+        jwt_signing_keys="",
+        jwt_active_kid=None,
+        algorithm="RS256",
+        jwt_private_key_path=str(key_file),
+        secret_key=secrets.token_urlsafe(32),
+        environment="production",
+    )
+
+    assert settings.jwt_signing_key_registry == {"primary": content}
+
+
+def test_signing_registry_development_fallback_logs_warning_message(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    missing_path = str(tmp_path / "missing-signing-key.pem")
+    fallback_value = secrets.token_urlsafe(32)
+    logged_warnings: list[str] = []
+
+    class _WarningRecorder:
+        def warning(self, message: str, *args: object) -> None:
+            logged_warnings.append(message % args)
+
+    monkeypatch.setattr(jwt_settings_module, "_logger", _WarningRecorder())
+    settings = _mixin(
+        jwt_signing_keys="",
+        jwt_active_kid=None,
+        algorithm="RS256",
+        jwt_private_key_path=missing_path,
+        secret_key=fallback_value,
+        environment="development",
+    )
+
+    registry = settings.jwt_signing_key_registry
+
+    assert registry == {"primary": fallback_value}
+    assert len(logged_warnings) == 1
+    assert logged_warnings[0].startswith(
+        f"Failed to load RS256 private key from {missing_path}: "
+    )
+    assert logged_warnings[0].endswith(
+        ". Falling back to HMAC signing with SECRET_KEY for local development."
+    )

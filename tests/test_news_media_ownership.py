@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from pathlib import Path
 from unittest.mock import AsyncMock
 from uuid import uuid4
@@ -11,6 +12,7 @@ import app.models as models
 import app.services.news_media as news_media
 from app.repositories.unit_of_work import uow_from_session
 from app.schemas import schemas
+from app.services.news_media import canonical_news_image_key, canonical_upload_key
 from app.services.news_service import NewsImageOwnershipError, NewsService
 from app.services.storage import S3Storage, StaticFSStorage
 from app.utils.files import _get_storage_backend
@@ -313,3 +315,35 @@ async def test_deleted_uploader_cannot_claim_or_transfer_asset(
         )
         is None
     )
+
+
+_TEST_PATTERN = re.compile(r"news_images/news_[0-9a-f]{32}\.jpg", flags=re.ASCII)
+
+
+def test_canonical_upload_key_rejects_truthy_non_string(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    backend = StaticFSStorage(base_dir=tmp_path, base_url="/static")
+    monkeypatch.setattr(news_media, "_get_storage_backend", lambda: backend)
+
+    assert canonical_upload_key(123, _TEST_PATTERN) is None
+
+
+def test_canonical_upload_key_preserves_static_prefix_ending_in_x(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    backend = StaticFSStorage(base_dir=tmp_path, base_url="/staticX")
+    monkeypatch.setattr(news_media, "_get_storage_backend", lambda: backend)
+    key = f"news_images/news_{'a' * 32}.jpg"
+
+    assert canonical_news_image_key(f"/staticX/{key}") == key
+
+
+def test_canonical_upload_key_preserves_relative_s3_prefix(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    backend = S3Storage(bucket="news-media-bucket", base_url="/cdnX")
+    monkeypatch.setattr(news_media, "_get_storage_backend", lambda: backend)
+    key = f"news_images/news_{'b' * 32}.jpg"
+
+    assert canonical_news_image_key(f"/cdnX/{key}") == key

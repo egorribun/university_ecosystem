@@ -1,10 +1,17 @@
 import uuid
+from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta
 
 import pytest
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.sql import Executable
 
 import app.models as models
-from app.repositories.user_stats_repository import UserStatsRepository
+from app.repositories.user_stats_repository import (
+    UserStatsRepository,
+    _as_utc,
+    _attendance_statement,
+)
 from app.schemas.dtos import UserDTO
 from app.services import attendance_tokens
 
@@ -85,3 +92,130 @@ async def test_attendance_rows_name_only_current_registrations(
         starts["missed"]: (False, None, None),
         starts["attended"]: (True, "attended", registered_at),
     }
+
+
+NOW = datetime(2026, 9, 30, 12, 0, tzinfo=UTC)
+
+
+WINDOW_START = NOW - timedelta(days=30)
+
+
+PREVIOUS_START = NOW - timedelta(days=60)
+
+
+class _EmptyMappingsResult:
+    def mappings(self) -> list[dict[str, object]]:
+        return []
+
+
+class _CaptureSession:
+    def __init__(self) -> None:
+        self.statements: list[Executable] = []
+
+    async def execute(self, statement: Executable) -> _EmptyMappingsResult:
+        self.statements.append(statement)
+        return _EmptyMappingsResult()
+
+
+@pytest.mark.asyncio
+async def test_attendance_statement_masks_previous_registered_and_current_unregistered(
+    db_session: AsyncSession,
+    user_factory: Callable[[], Awaitable[models.User]],
+) -> None:
+    user = await user_factory()
+    previous_registered_start = PREVIOUS_START + timedelta(days=10)
+    current_unregistered_start = WINDOW_START + timedelta(days=10)
+    current_registered_start = WINDOW_START + timedelta(days=20)
+    registered_at = NOW - timedelta(days=5)
+
+    previous_event = models.Event(
+        title="Previous Registered Event",
+        starts_at=previous_registered_start,
+        ends_at=previous_registered_start + timedelta(hours=1),
+        event_type="workshop",
+        is_active=True,
+        created_by=user.id,
+        created_at=PREVIOUS_START - timedelta(days=10),
+    )
+    unregistered_event = models.Event(
+        title="Current Unregistered Event",
+        starts_at=current_unregistered_start,
+        ends_at=current_unregistered_start + timedelta(hours=1),
+        event_type="workshop",
+        is_active=True,
+        created_by=user.id,
+        created_at=PREVIOUS_START - timedelta(days=10),
+    )
+    registered_event = models.Event(
+        title="Current Registered Event",
+        starts_at=current_registered_start,
+        ends_at=current_registered_start + timedelta(hours=1),
+        event_type="workshop",
+        is_active=True,
+        created_by=user.id,
+        created_at=PREVIOUS_START - timedelta(days=10),
+    )
+    db_session.add_all([previous_event, unregistered_event, registered_event])
+    await db_session.flush()
+
+    db_session.add_all(
+        [
+            models.EventAttendance(
+                event_id=previous_event.id,
+                user_id=user.id,
+                registered_at=registered_at,
+                qr_secret=str(uuid.uuid4()),
+                qr_hmac=str(uuid.uuid4()),
+            ),
+            models.EventAttendance(
+                event_id=registered_event.id,
+                user_id=user.id,
+                registered_at=registered_at,
+                qr_secret=str(uuid.uuid4()),
+                qr_hmac=str(uuid.uuid4()),
+            ),
+        ]
+    )
+    await db_session.flush()
+
+    rows = (
+        await db_session.execute(
+            _attendance_statement(user.id, WINDOW_START, PREVIOUS_START, NOW)
+        )
+    ).all()
+    by_start = {_as_utc(row.starts_at): row for row in rows}
+
+    # Registered event in [previous_start, window_start) masks title/registered_at.
+    prev_row = by_start[previous_registered_start]
+    assert prev_row.is_registered is True
+    assert prev_row.title is None
+    assert prev_row.registered_at is None
+
+    # Unregistered event in [window_start, now) masks title/registered_at.
+    unreg_row = by_start[current_unregistered_start]
+    assert unreg_row.is_registered is False
+    assert unreg_row.title is None
+    assert unreg_row.registered_at is None
+
+    # Registered event in [window_start, now) preserves title/registered_at.
+    reg_row = by_start[current_registered_start]
+    assert reg_row.is_registered is True
+    assert reg_row.title == "Current Registered Event"
+    assert _as_utc(reg_row.registered_at) == registered_at
+
+
+@pytest.mark.asyncio
+async def test_get_summary_rows_rejects_unknown_kinds_with_sorted_names() -> None:
+    repo = UserStatsRepository(_CaptureSession())
+
+    with pytest.raises(
+        ValueError,
+        match=r"^Unknown summary kinds: \['alpha', 'bogus'\]$",
+    ):
+        await repo.get_summary_rows(
+            uuid.uuid4(),
+            WINDOW_START,
+            PREVIOUS_START,
+            NOW,
+            kinds=["bogus", "alpha"],
+        )
