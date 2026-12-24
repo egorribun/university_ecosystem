@@ -10,9 +10,9 @@ import json
 from unittest.mock import patch
 
 import pytest
-from fastapi import HTTPException, status
-from starlette.requests import Request
+from fastapi import HTTPException, Request, status
 
+from app.core import exceptions as core_exceptions
 from app.core.exceptions import AppException, app_exception_handler
 from app.core.exceptions.domain import (
     BusinessRuleViolation,
@@ -496,3 +496,47 @@ async def test_problem_response_omits_empty_code_without_losing_public_message(
     assert body["detail"] == "Please reload"
     assert body["retry"] is True
     assert "code" not in body
+
+
+def _api_request(path: str = "/api/test") -> Request:
+    scope = {
+        "type": "http",
+        "method": "GET",
+        "path": path,
+        "query_string": b"",
+        "headers": [],
+        "root_path": "",
+        "server": ("localhost", 8000),
+    }
+    return Request(scope)
+
+
+def test_app_exception_uses_default_status_code_and_error_code() -> None:
+    error = AppException("Bad input")
+
+    assert error.message == "Bad input"
+    assert str(error) == "Bad input"
+    assert error.status_code == 400
+    assert error.code == "error"
+    assert error.payload is None
+
+
+@pytest.mark.asyncio
+async def test_app_exception_handler_serializes_default_app_exception(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def _trace_id() -> str:
+        return "trace-default"
+
+    monkeypatch.setattr(core_exceptions, "get_trace_id", _trace_id)
+
+    error = AppException("Bad input")
+    response = await app_exception_handler(_api_request(), error)
+
+    assert response.status_code == 400
+    assert json.loads(bytes(response.body)) == {
+        "detail": "Bad input",
+        "code": "error",
+        "payload": None,
+        "trace_id": "trace-default",
+    }

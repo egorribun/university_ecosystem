@@ -7,7 +7,7 @@ presence enrichment, pagination, and edge cases.
 from __future__ import annotations
 
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -353,13 +353,14 @@ class TestGetMessages:
             "app.services.chat.query_service.build_presence_map",
             new_callable=AsyncMock,
             return_value={user.id: PresenceStatus(active=True)},
-        ):
+        ) as presence_mock:
             result = await svc.get_messages(chat.id, user, None, 20, "en")
 
         assert len(result.items) == 1
         assert result.has_more is False
         repo.get_messages.assert_awaited_once_with(chat.id, None, 20, user_id=user.id)
         repo.get_message_sender_profiles.assert_awaited_once_with([user.id])
+        presence_mock.assert_awaited_once_with({user.id}, db=session)
         assert result.items[0].sender is not None
         assert result.items[0].sender.model_dump() == {
             "id": user.id,
@@ -612,3 +613,45 @@ async def test_outsiders_are_refused_in_their_language(operation: str) -> None:
         403,
         translate("errors.chat.not_participant", locale="ru"),
     )
+
+
+@pytest.mark.asyncio
+async def test_get_messages_reads_uncommitted_presence_from_request_session(
+    db_session, user_factory
+) -> None:
+    from app.models.auth import ActiveSession
+    from app.models.chat import Chat, Message
+    from app.repositories.chat_repository import ChatRepository
+
+    sender = await user_factory(full_name="Sender User")
+    chat = Chat(chat_type="dm", participants=[sender])
+    db_session.add(chat)
+    await db_session.flush()
+    msg = Message(chat_id=chat.id, sender_id=sender.id, content="Hello")
+    db_session.add(msg)
+    await db_session.commit()
+
+    seen_at = datetime(2030, 3, 15, 10, 45, tzinfo=UTC)
+    db_session.add(
+        ActiveSession(
+            user_id=sender.id,
+            jti=str(uuid.uuid4()),
+            expires_at=seen_at + timedelta(hours=1),
+            last_seen_at=seen_at,
+        )
+    )
+    await db_session.flush()
+
+    service = ChatQueryService(db_session, ChatRepository(db_session))
+    result = await service.get_messages(chat.id, sender, None, 10, "en")
+
+    assert len(result.items) == 1
+    presence = result.items[0].sender_presence
+    assert presence is not None
+    assert presence.last_seen_at is not None
+    observed = (
+        presence.last_seen_at.replace(tzinfo=UTC)
+        if presence.last_seen_at.tzinfo is None
+        else presence.last_seen_at
+    )
+    assert observed == seen_at

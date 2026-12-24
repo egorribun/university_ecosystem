@@ -355,3 +355,145 @@ def test_development_defaults_generic_secret_check(
     monkeypatch.setenv("SECRET_KEY", "configured")
     with patch.object(base, "_ENV_FILE", None):
         assert base._should_allow_development_defaults() is False
+
+
+class _WarningRecorder:
+    def __init__(self) -> None:
+        self.warnings: list[tuple[tuple[object, ...], dict[str, object]]] = []
+
+    def warning(self, *args: object, **kwargs: object) -> None:
+        self.warnings.append((args, kwargs))
+
+
+def test_resolve_env_file_does_not_warn_when_env_local_matches_example(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from app.core.settings_sources import resolve_env_file
+
+    monkeypatch.delenv("ENV_FILE_PATH", raising=False)
+    monkeypatch.delenv("ENV_EXAMPLE_PATH", raising=False)
+    content = b"SECRET_KEY=example\n"
+    (tmp_path / ".env.example").write_bytes(content)
+    env_local = tmp_path / ".env.local"
+    env_local.write_bytes(content)
+    recorder = _WarningRecorder()
+
+    resolved = resolve_env_file(tmp_path, logger=recorder)
+
+    assert resolved == env_local
+    assert recorder.warnings == []
+
+
+def test_resolve_env_file_precedence_and_non_file_override(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from app.core.settings_sources import resolve_env_file
+
+    monkeypatch.delenv("ENV_EXAMPLE_PATH", raising=False)
+    monkeypatch.setenv("ENV_FILE_PATH", str(tmp_path))
+    recorder = _WarningRecorder()
+    assert resolve_env_file(tmp_path, logger=recorder) is None
+
+    monkeypatch.delenv("ENV_FILE_PATH", raising=False)
+    env_file = tmp_path / ".env"
+    env_local = tmp_path / ".env.local"
+    env_file.write_text("DATABASE_URL=sqlite\n", encoding="utf-8")
+    env_local.write_text("DATABASE_URL=other\n", encoding="utf-8")
+
+    assert resolve_env_file(tmp_path, logger=recorder) == env_file
+    assert recorder.warnings == []
+
+
+_PRESENT_ENV_VALUE = "configured"
+
+
+@pytest.mark.parametrize(
+    ("env_vars", "env_file_present", "missing", "expected"),
+    [
+        ({}, False, None, False),
+        ({"ENVIRONMENT": ""}, False, None, False),
+        ({"ENVIRONMENT": "staging"}, False, None, False),
+        ({"ENVIRONMENT": "PRODUCTION"}, False, None, False),
+        (
+            {"ENVIRONMENT": "PRODUCTION", "CI": "true", "GITHUB_ACTIONS": "true"},
+            False,
+            None,
+            False,
+        ),
+        ({"ENVIRONMENT": "staging", "GITHUB_ACTIONS": "true"}, False, None, True),
+        ({"GITHUB_ACTIONS": "true"}, False, None, True),
+        ({"ENVIRONMENT": "staging", "GITHUB_ACTIONS": "TRUE"}, False, None, False),
+        ({"ENVIRONMENT": "staging", "GITHUB_ACTIONS": "false"}, False, None, False),
+        ({"ENVIRONMENT": "staging", "CI": "true"}, False, None, True),
+        ({"ENVIRONMENT": "staging", "CI": "TRUE"}, False, None, False),
+        ({"ENVIRONMENT": "development"}, True, None, False),
+        ({"ENVIRONMENT": "development", "CI": "true"}, True, None, True),
+        ({"ENVIRONMENT": "development", "GITHUB_ACTIONS": "true"}, True, None, True),
+        (
+            {"ENVIRONMENT": "development", "DATABASE_URL": "sqlite:///a.db"},
+            False,
+            None,
+            False,
+        ),
+        (
+            {"ENVIRONMENT": "development", "SECRET_KEY": _PRESENT_ENV_VALUE},
+            False,
+            None,
+            False,
+        ),
+        ({"ENVIRONMENT": "development"}, False, ["DATABASE_URL"], True),
+        ({"ENVIRONMENT": "development"}, False, ["SECRET_KEY"], True),
+        (
+            {"ENVIRONMENT": "development"},
+            False,
+            ["DATABASE_URL", "SECRET_KEY"],
+            True,
+        ),
+        ({"ENVIRONMENT": "development"}, False, ["DATABASE_URL", "OTHER"], False),
+        ({"ENVIRONMENT": "development"}, False, [], True),
+    ],
+)
+def test_should_allow_development_defaults_matrix(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    env_vars: dict[str, str],
+    env_file_present: bool,
+    missing: list[str] | None,
+    expected: bool,
+) -> None:
+    from app.core.settings_sources import should_allow_development_defaults
+
+    for name in ("ENVIRONMENT", "CI", "GITHUB_ACTIONS", "DATABASE_URL", "SECRET_KEY"):
+        monkeypatch.delenv(name, raising=False)
+    for name, value in env_vars.items():
+        monkeypatch.setenv(name, value)
+    env_file = tmp_path / ".env" if env_file_present else None
+
+    assert should_allow_development_defaults(missing, env_file=env_file) is expected
+
+
+@pytest.mark.parametrize(
+    ("env_map", "expected"),
+    [
+        ({"ENVIRONMENT": "development"}, True),
+        ({"CI": "true"}, True),
+        ({"GITHUB_ACTIONS": "true"}, True),
+        ({"ENVIRONMENT": "development", "DATABASE_URL": "sqlite:///a.db"}, False),
+        (
+            {"ENVIRONMENT": "development", "SECRET_KEY": _PRESENT_ENV_VALUE},
+            False,
+        ),
+    ],
+)
+def test_should_allow_development_defaults_uses_exact_uppercase_env_names(
+    monkeypatch: pytest.MonkeyPatch,
+    env_map: dict[str, str],
+    expected: bool,
+) -> None:
+    import os
+
+    from app.core.settings_sources import should_allow_development_defaults
+
+    monkeypatch.setattr(os, "environ", dict(env_map))
+
+    assert should_allow_development_defaults(None, env_file=None) is expected

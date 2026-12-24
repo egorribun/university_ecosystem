@@ -563,3 +563,87 @@ def test_file_loader_rejects_fifo_raced_after_regular_file_precheck(
 def test_base_model_validator_rejects_non_mapping_input() -> None:
     with pytest.raises(ValidationError):
         BaseAppSettings.model_validate(None)
+
+
+@pytest.mark.parametrize(
+    ("case", "expected_message"),
+    [
+        ("blank", "TEST_SECRET_FILE must name a non-empty file path"),
+        ("missing", "unable to read configured secret file for TEST_SECRET_FILE"),
+        (
+            "invalid-utf8",
+            "configured secret file for TEST_SECRET_FILE must contain valid UTF-8",
+        ),
+        (
+            "empty",
+            "configured secret file for TEST_SECRET_FILE must not be empty",
+        ),
+        (
+            "oversized",
+            "configured secret file for TEST_SECRET_FILE exceeds the size limit",
+        ),
+    ],
+)
+def test_load_file_secret_reports_exact_validation_messages(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    case: str,
+    expected_message: str,
+) -> None:
+    if case == "blank":
+        monkeypatch.setenv("TEST_SECRET_FILE", "   ")
+    else:
+        path = tmp_path / f"secret-{case}"
+        if case == "invalid-utf8":
+            path.write_bytes(b"\xff")
+        elif case == "empty":
+            path.write_bytes(b"  \n\t")
+        elif case == "oversized":
+            path.write_bytes(b"x" * (_MAX_SECRET_FILE_SIZE_BYTES + 1))
+        monkeypatch.setenv("TEST_SECRET_FILE", str(path))
+
+    with pytest.raises(ValueError) as captured:
+        _load_file_secret("TEST_SECRET_FILE", "fallback-value")
+    assert str(captured.value) == expected_message
+
+
+def test_load_file_secret_accepts_exact_size_limit_and_optional_empty_vapid(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    exact_path = tmp_path / "exact-limit"
+    payload = "a" * _MAX_SECRET_FILE_SIZE_BYTES
+    exact_path.write_bytes(payload.encode("utf-8"))
+    monkeypatch.setenv("TEST_SECRET_FILE", str(exact_path))
+    assert _load_file_secret("TEST_SECRET_FILE", None) == payload
+
+    empty_path = tmp_path / "empty-vapid"
+    empty_path.write_bytes(b" \r\n\t")
+    monkeypatch.setenv("VAPID_PRIVATE_KEY_FILE", str(empty_path))
+    assert _load_file_secret("VAPID_PRIVATE_KEY_FILE", "plain-value") == ""
+
+
+def test_load_file_secret_open_flags_include_nonblock_when_available(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    secret_path = _write_secret(tmp_path, "flags-secret", "flag-checked-value")
+    monkeypatch.setenv("TEST_SECRET_FILE", str(secret_path))
+
+    orig_nonblock = getattr(os, "O_NONBLOCK", 0)
+    nonblock_bit = 0x200000
+    original_open = os.open
+    observed_flags: list[int] = []
+
+    def record_open(
+        opened_path: str | os.PathLike[str], flags: int, *args: object
+    ) -> int:
+        if os.fspath(opened_path) == str(secret_path):
+            observed_flags.append(flags)
+            real_flags = (flags & ~nonblock_bit) | orig_nonblock
+            return original_open(opened_path, real_flags, *args)
+        return original_open(opened_path, flags, *args)
+
+    monkeypatch.setattr(os, "O_NONBLOCK", nonblock_bit, raising=False)
+    monkeypatch.setattr(os, "open", record_open)
+
+    assert _load_file_secret("TEST_SECRET_FILE", None) == "flag-checked-value"
+    assert [flags & nonblock_bit for flags in observed_flags] == [nonblock_bit]

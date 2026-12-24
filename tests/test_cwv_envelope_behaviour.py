@@ -3,9 +3,12 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime
+from types import SimpleNamespace
 
 import pytest
+from fastapi import HTTPException, Request, status
 
+from app.api.cwv import _verified_session_id
 from app.services.cwv import (
     CwvEnvelopeError,
     CwvRumBinding,
@@ -96,3 +99,27 @@ def test_build_observation_preserves_release_sha_and_image_digest() -> None:
     assert observation.frontend_image_digest == _IMAGE_DIGEST
     assert observation.metric == "LCP"
     assert observation.value == 1234.5
+
+
+@pytest.mark.parametrize(
+    "active_session",
+    [
+        None,
+        SimpleNamespace(jti="   "),
+        SimpleNamespace(jti=123),
+    ],
+)
+def test_verified_session_id_rejects_missing_or_blank_jti_with_stable_detail(
+    active_session: object | None,
+) -> None:
+    request = Request(
+        {"type": "http", "method": "POST", "path": "/cwv/envelope", "headers": []}
+    )
+    if active_session is not None:
+        request.state.active_session = active_session
+
+    with pytest.raises(HTTPException) as caught:
+        _verified_session_id(request)
+
+    assert caught.value.status_code == status.HTTP_401_UNAUTHORIZED
+    assert caught.value.detail == "Authenticated session required"

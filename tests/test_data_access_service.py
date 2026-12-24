@@ -16,17 +16,23 @@ from __future__ import annotations
 
 import csv
 import io
+import json
 import uuid
-from datetime import UTC, datetime, timedelta
+from collections.abc import Awaitable, Callable
+from datetime import UTC, datetime, timedelta, tzinfo
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+from fastapi import Request
 from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.logs import DataAccessLog
+from app.models import DataAccessLog, User
 from app.schemas.dtos.audit import DataAccessLogDTO
+from app.services import data_access
 from app.services.data_access import (
+    _audit_client_ip,
     _normalize_time,
     batch_log_data_access,
     cleanup_access_logs,
@@ -549,3 +555,346 @@ async def test_access_writers_stamp_utc_and_an_empty_context(
     assert single.created_at.replace(tzinfo=UTC) == stamp
     assert batched.created_at.replace(tzinfo=UTC) == stamp
     assert batched.context == {}
+
+
+_FIXED_UTC_NOW = datetime(2026, 6, 1, 12, 0, 0, tzinfo=UTC)
+
+
+_NAIVE_FALLBACK_NOW = datetime(2020, 1, 1, 0, 0, 0)
+
+
+class _ClockStub:
+    @staticmethod
+    def now(tz: tzinfo | None = None) -> datetime:
+        if tz is UTC:
+            return _FIXED_UTC_NOW
+        return _NAIVE_FALLBACK_NOW
+
+
+class _EmptyScalars:
+    def all(self) -> list[DataAccessLog]:
+        return []
+
+
+class _EmptyResult:
+    def scalars(self) -> _EmptyScalars:
+        return _EmptyScalars()
+
+
+def _http_request(*, client_host: str | None = "198.51.100.7") -> Request:
+    client = (client_host, 12345) if client_host is not None else None
+    return Request(
+        {
+            "type": "http",
+            "method": "GET",
+            "path": "/",
+            "headers": [(b"user-agent", b"mut-agent")],
+            "client": client,
+        }
+    )
+
+
+def _parse_csv_rows(chunks: list[str]) -> list[list[str]]:
+    return list(csv.reader(io.StringIO("".join(chunks))))
+
+
+def test_normalize_time_converts_non_utc_offset_and_naive_to_utc() -> None:
+    naive = datetime(2026, 1, 2, 3, 4, 5)
+    assert _normalize_time(naive) == datetime(2026, 1, 2, 3, 4, 5, tzinfo=UTC)
+
+    offset_two = datetime.fromisoformat("2026-01-02T05:04:05+02:00")
+    assert _normalize_time(offset_two) == datetime(2026, 1, 2, 3, 4, 5, tzinfo=UTC)
+
+
+def test_audit_client_ip_returns_unknown_when_client_missing() -> None:
+    assert _audit_client_ip(_http_request(client_host=None)) == "unknown"
+
+
+@pytest.mark.asyncio
+async def test_log_data_access_uses_utc_clock_timestamp(
+    db_session: AsyncSession,
+    user_factory: Callable[..., Awaitable[User]],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(data_access, "datetime", _ClockStub)
+    actor = await user_factory()
+
+    dto = await log_data_access(
+        db_session,
+        actor_user_id=actor.id,
+        subject_user_id=None,
+        resource_type="profile",
+        action="view",
+        request=_http_request(),
+        commit=False,
+    )
+
+    assert dto.created_at.replace(tzinfo=UTC) == _FIXED_UTC_NOW
+
+
+@pytest.mark.asyncio
+async def test_batch_log_data_access_uses_utc_clock_and_defaults_context_to_empty_dict(
+    db_session: AsyncSession,
+    user_factory: Callable[..., Awaitable[User]],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(data_access, "datetime", _ClockStub)
+    actor = await user_factory()
+    resource_id = f"batch-{uuid.uuid4()}"
+
+    await batch_log_data_access(
+        db_session,
+        entries=[
+            {
+                "actor_user_id": actor.id,
+                "resource_type": "profile",
+                "resource_id": resource_id,
+                "action": "read",
+            }
+        ],
+        request=_http_request(),
+        commit=False,
+    )
+
+    stored = await db_session.scalar(
+        select(DataAccessLog).where(DataAccessLog.resource_id == resource_id)
+    )
+    assert stored is not None
+    assert stored.created_at.replace(tzinfo=UTC) == _FIXED_UTC_NOW
+    assert stored.context == {}
+
+
+@pytest.mark.asyncio
+async def test_cleanup_access_logs_default_retention_prunes_at_180_days(
+    db_session: AsyncSession,
+    user_factory: Callable[..., Awaitable[User]],
+) -> None:
+    actor = await user_factory()
+    now = datetime.now(UTC)
+    expired = DataAccessLog(
+        actor_user_id=actor.id,
+        resource_type="user",
+        resource_id=f"expired-{uuid.uuid4()}",
+        action="read",
+        created_at=now - timedelta(days=180, hours=12),
+    )
+    retained = DataAccessLog(
+        actor_user_id=actor.id,
+        resource_type="user",
+        resource_id=f"retained-{uuid.uuid4()}",
+        action="read",
+        created_at=now - timedelta(days=179, hours=12),
+    )
+    db_session.add_all([expired, retained])
+    await db_session.flush()
+
+    pruned = await cleanup_access_logs(db=db_session)
+
+    assert pruned == 1
+    remaining_ids = set(
+        (
+            await db_session.execute(
+                select(DataAccessLog.resource_id).where(
+                    DataAccessLog.actor_user_id == actor.id
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    assert remaining_ids == {retained.resource_id}
+
+
+@pytest.mark.asyncio
+async def test_export_access_logs_stream_filters_by_actor_and_subject(
+    db_session: AsyncSession,
+    user_factory: Callable[..., Awaitable[User]],
+) -> None:
+    actor_a = await user_factory()
+    actor_b = await user_factory()
+    subject_a = await user_factory()
+    subject_b = await user_factory()
+    now = datetime(2026, 6, 1, 12, 0, 0, tzinfo=UTC)
+    db_session.add_all(
+        [
+            DataAccessLog(
+                actor_user_id=actor_a.id,
+                subject_user_id=subject_a.id,
+                resource_type="user",
+                resource_id="match-both",
+                action="read",
+                created_at=now,
+            ),
+            DataAccessLog(
+                actor_user_id=actor_a.id,
+                subject_user_id=None,
+                resource_type="user",
+                resource_id="actor-a-no-subject",
+                action="read",
+                created_at=now - timedelta(minutes=1),
+            ),
+            DataAccessLog(
+                actor_user_id=actor_b.id,
+                subject_user_id=subject_b.id,
+                resource_type="user",
+                resource_id="other-both",
+                action="read",
+                created_at=now - timedelta(minutes=2),
+            ),
+        ]
+    )
+    await db_session.flush()
+
+    actor_rows = _parse_csv_rows(
+        [
+            chunk
+            async for chunk in export_access_logs_stream(
+                db_session,
+                actor_user_id=actor_a.id,
+            )
+        ]
+    )
+    assert {row[4] for row in actor_rows[1:]} == {"match-both", "actor-a-no-subject"}
+
+    subject_rows = _parse_csv_rows(
+        [
+            chunk
+            async for chunk in export_access_logs_stream(
+                db_session,
+                subject_user_id=subject_a.id,
+            )
+        ]
+    )
+    assert [row[4] for row in subject_rows[1:]] == ["match-both"]
+
+
+@pytest.mark.asyncio
+async def test_export_access_logs_stream_sanitizes_plus_minus_and_context(
+    db_session: AsyncSession,
+    user_factory: Callable[..., Awaitable[User]],
+) -> None:
+    actor = await user_factory()
+    t_new = datetime(2026, 6, 1, 12, 0, 0, tzinfo=UTC)
+    t_old = datetime(2026, 6, 1, 11, 0, 0, tzinfo=UTC)
+    db_session.add_all(
+        [
+            DataAccessLog(
+                actor_user_id=actor.id,
+                resource_type="+plus",
+                resource_id="-minus",
+                action="view_action",
+                user_agent="agent-ok",
+                context={"k": "v"},
+                created_at=t_new,
+            ),
+            DataAccessLog(
+                actor_user_id=actor.id,
+                resource_type="plain",
+                resource_id="empty-ctx",
+                action="list_action",
+                user_agent="agent-two",
+                context={},
+                created_at=t_old,
+            ),
+        ]
+    )
+    await db_session.flush()
+
+    rows = _parse_csv_rows(
+        [
+            chunk
+            async for chunk in export_access_logs_stream(
+                db_session,
+                start_at=t_old - timedelta(minutes=1),
+                end_at=t_new + timedelta(minutes=1),
+            )
+        ]
+    )
+    assert len(rows) == 3
+    first, second = rows[1], rows[2]
+    assert first[0].startswith("2026-06-01T12:00:00")
+    assert first[3] == "\t+plus"
+    assert first[4] == "\t-minus"
+    assert first[5] == "view_action"
+    assert json.loads(first[8]) == {"k": "v"}
+    assert second[4] == "empty-ctx"
+    assert second[8] == ""
+
+
+@pytest.mark.asyncio
+async def test_export_access_logs_stream_keyset_pagination_ties_and_max_rows(
+    db_session: AsyncSession,
+    user_factory: Callable[..., Awaitable[User]],
+) -> None:
+    actor = await user_factory()
+    t1 = datetime(2026, 6, 1, 10, 0, 0, tzinfo=UTC)
+    t2 = datetime(2026, 6, 1, 11, 0, 0, tzinfo=UTC)
+    t3 = datetime(2026, 6, 1, 12, 0, 0, tzinfo=UTC)
+    u1, u2, u3, u4, u5, u6 = (uuid.UUID(int=i) for i in range(1, 7))
+    db_session.add_all(
+        [
+            DataAccessLog(
+                id=u1,
+                actor_user_id=actor.id,
+                resource_type="user",
+                resource_id="r1",
+                action="read",
+                created_at=t3,
+            ),
+            DataAccessLog(
+                id=u5,
+                actor_user_id=actor.id,
+                resource_type="user",
+                resource_id="r2",
+                action="read",
+                created_at=t2,
+            ),
+            DataAccessLog(
+                id=u4,
+                actor_user_id=actor.id,
+                resource_type="user",
+                resource_id="r3",
+                action="read",
+                created_at=t2,
+            ),
+            DataAccessLog(
+                id=u2,
+                actor_user_id=actor.id,
+                resource_type="user",
+                resource_id="r4",
+                action="read",
+                created_at=t2,
+            ),
+            DataAccessLog(
+                id=u6,
+                actor_user_id=actor.id,
+                resource_type="user",
+                resource_id="r5",
+                action="read",
+                created_at=t1,
+            ),
+            DataAccessLog(
+                id=u3,
+                actor_user_id=actor.id,
+                resource_type="user",
+                resource_id="r6",
+                action="read",
+                created_at=t1,
+            ),
+        ]
+    )
+    await db_session.flush()
+
+    rows = _parse_csv_rows(
+        [
+            chunk
+            async for chunk in export_access_logs_stream(
+                db_session,
+                start_at=t1 - timedelta(minutes=1),
+                end_at=t3 + timedelta(minutes=1),
+                batch_size=2,
+                max_rows=5,
+            )
+        ]
+    )
+    assert [row[4] for row in rows[1:]] == ["r1", "r2", "r3", "r4", "r5"]
