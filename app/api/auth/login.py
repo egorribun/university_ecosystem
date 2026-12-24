@@ -456,6 +456,14 @@ async def resend_email_mfa_challenge(
     from app.core.ratelimit import resolve_client_ip
 
     active_session = await _load_optional_active_session(request, db)
+    if active_session is None and await challenge_session_ended(
+        db,
+        login_service.get_email_otp_service(),
+        challenge_token=payload.challenge_token,
+        client_fingerprint=extract_request_fingerprint(request),
+    ):
+        await db.rollback()
+        raise _session_ended_error(request)
     try:
         issued = await login_service.get_email_otp_service().resend_opaque(
             db,

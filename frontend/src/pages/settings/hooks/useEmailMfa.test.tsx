@@ -597,4 +597,18 @@ describe("useEmailMfa - a session that ended while the code was typed", () => {
     expect(mocks.endExpiredSession).not.toHaveBeenCalled()
     expect(result.current.emailMfaError).toBe("MFA verification failed")
   })
+
+  it("signs out instead of reporting a failed resend", async () => {
+    mocks.user.email_verified_at = null
+    mocks.resendEmailMfaChallenge.mockRejectedValue(axiosError(401, "Your session has ended."))
+    const setSnackbar = vi.fn()
+    const { result } = renderHook(() => useEmailMfa({ setSnackbar, openStepUpFor: vi.fn() }))
+
+    await act(() => result.current.handleStartEmailMfa())
+    await act(() => result.current.handleResendEmailMfa())
+
+    expect(mocks.endExpiredSession).toHaveBeenCalledOnce()
+    expect(result.current.emailMfaError).toBeNull()
+    expect(setSnackbar).not.toHaveBeenCalled()
+  })
 })

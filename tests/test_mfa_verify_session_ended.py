@@ -13,7 +13,7 @@ from starlette.requests import Request
 from app.api.auth import login as login_api
 from app.auth import constants, mfa
 from app.auth.mfa.email_otp import EmailOtpService
-from app.auth.schemas import MfaVerifyIn
+from app.auth.schemas import EmailOtpResendIn, MfaVerifyIn
 from app.core.fingerprint import extract_request_fingerprint
 from app.core.localization import translate
 from app.models import ActiveSession, MfaChallenge
@@ -215,3 +215,108 @@ async def test_authenticator_step_up_after_the_session_ended(
 
     assert caught.value.status_code == (401 if ended else 400)
     assert await _challenge_state(db_session) == before
+
+
+async def _resend(db_session, login_service, token: str):
+    with pytest.raises(HTTPException) as caught:
+        await login_api.resend_email_mfa_challenge.__dishka_orig_func__(
+            EmailOtpResendIn(challenge_token=token),
+            _request(),
+            login_service,
+            db_session,
+        )
+    return caught.value
+
+
+@pytest.mark.parametrize("flow", _AUTHENTICATED_FLOWS)
+@pytest.mark.asyncio
+async def test_new_email_code_after_the_session_ended_asks_to_sign_in_again(
+    db_session, user_factory, monkeypatch, flow
+) -> None:
+    token, login_service = await _email_challenge(
+        db_session,
+        user_factory,
+        monkeypatch,
+        flow=flow,
+        revoked_at=datetime.now(UTC),
+    )
+    resend = AsyncMock()
+    monkeypatch.setattr(login_service.get_email_otp_service(), "resend_opaque", resend)
+    before = await _challenge_state(db_session)
+
+    error = await _resend(db_session, login_service, token)
+
+    assert error.status_code == 401
+    assert error.detail == translate("errors.auth.session_ended", locale="en")
+    # Nothing is counted, consumed or mailed.
+    resend.assert_not_awaited()
+    assert await _challenge_state(db_session) == before
+
+
+@pytest.mark.parametrize("case", ["live_session", "forged_token", "foreign_token"])
+@pytest.mark.asyncio
+async def test_new_email_code_tells_nothing_to_anyone_else(
+    db_session, user_factory, monkeypatch, case
+) -> None:
+    state = {} if case == "live_session" else {"revoked_at": datetime.now(UTC)}
+    token, login_service = await _email_challenge(
+        db_session, user_factory, monkeypatch, flow="step_up", **state
+    )
+    if case == "forged_token":
+        token = token.split(".")[0] + "." + "x" * 43
+    elif case == "foreign_token":
+        token = "A" * 22 + "." + "x" * 43
+
+    error = await _resend(db_session, login_service, token)
+
+    assert (error.status_code, error.detail) == (400, "MFA request rejected")
+
+
+@pytest.mark.parametrize(
+    ("ended", "forged", "expected"),
+    [(True, False, 401), (False, False, 400), (True, True, 400)],
+)
+@pytest.mark.asyncio
+async def test_expired_authenticator_challenge(
+    db_session, user_factory, ended, forged, expected
+) -> None:
+    user = await user_factory(
+        email=f"expired-totp-{ended}-{forged}@example.com", mfa_epoch=1
+    )
+    session = ActiveSession(
+        user_id=user.id,
+        jti=f"expired-totp-{ended}-{forged}",
+        mfa_epoch=1,
+        expires_at=datetime.now(UTC) + timedelta(hours=1),
+        revoked_at=datetime.now(UTC) if ended else None,
+    )
+    db_session.add(session)
+    await db_session.commit()
+    issued = await mfa.issue_challenge(
+        db_session,
+        user_id=user.id,
+        challenge_type=constants.CHALLENGE_TYPE_TOTP_VERIFY,
+        session_id=session.id,
+        flow="step_up",
+        client_fingerprint=extract_request_fingerprint(_request()),
+        session_identifier=str(session.id),
+    )
+    issued.challenge.expires_at = datetime.now(UTC) - timedelta(seconds=1)
+    await db_session.commit()
+    login_service = LoginService(MagicMock(), MagicMock(), MagicMock(), db_session)
+    login_service.get_email_otp_service = _otp_service
+    token = issued.challenge_token
+    if forged:
+        token = token.split(".")[0] + "." + "x" * 43
+
+    with pytest.raises(HTTPException) as caught:
+        await login_api.verify_mfa_challenge.__dishka_orig_func__(
+            MfaVerifyIn(method="totp", challenge_token=token, code="000000"),
+            Response(),
+            _request(),
+            BackgroundTasks(),
+            login_service,
+            db_session,
+        )
+
+    assert caught.value.status_code == expected

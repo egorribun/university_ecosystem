@@ -10,7 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.constants import MFA_METHOD_EMAIL_OTP
-from app.auth.mfa.challenge import get_challenge, validate_challenge_binding
+from app.auth.mfa.challenge import challenge_token_matches, validate_challenge_binding
 from app.auth.mfa.email_otp import (
     EmailOtpService,
     MfaOtpRejected,
@@ -69,12 +69,12 @@ async def challenge_session_ended(
                 active_session_identifier=bound_to,
             )
         else:
+            # Token and binding only, as for e-mail codes: a challenge that has
+            # also expired must still name the ended session.
+            if not challenge_token_matches(challenge, challenge_token):
+                return False
             validate_challenge_binding(
-                await get_challenge(
-                    db,
-                    token=challenge_token,
-                    challenge_type=challenge.challenge_type,
-                ),
+                challenge,
                 client_fingerprint=client_fingerprint,
                 login_session_identifier=None,
                 active_session_identifier=bound_to,

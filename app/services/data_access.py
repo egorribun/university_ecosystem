@@ -159,9 +159,10 @@ async def export_access_logs_stream(
     def _sanitize_csv(val: Any) -> Any:
         # OWASP CSV injection: an apostrophe makes a spreadsheet read the cell
         # as text. The writer quotes cells that hold separators or line breaks.
-        if isinstance(val, str) and val.startswith(
-            ("=", "+", "-", "@", "\t", "\r", "\n")
-        ):
+        risky: tuple[str, ...] = ("=", "+", "-", "@", "\t", "\r", "\n")
+        # The full-width forms of = + - @.
+        risky += ("\uff1d", "\uff0b", "\uff0d", "\uff20")
+        if isinstance(val, str) and val.startswith(risky):
             return f"'{val}"
         return val
 

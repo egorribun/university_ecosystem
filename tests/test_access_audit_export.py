@@ -227,7 +227,10 @@ async def test_unauthenticated_export_still_requires_admin(db_session):
     audit.log.assert_not_called()
 
 
-@pytest.mark.parametrize("first", ["=", "+", "-", "@", "\t", "\r", "\n"])
+@pytest.mark.parametrize(
+    "first",
+    ["=", "+", "-", "@", "\t", "\r", "\n", "\uff1d", "\uff0b", "\uff0d", "\uff20"],
+)
 @pytest.mark.asyncio
 async def test_risky_cells_start_with_an_apostrophe(
     first, audit_client, db_session, monkeypatch

@@ -154,13 +154,25 @@ export function useEmailMfa({ setSnackbar, openStepUpFor }: UseEmailMfaOptions) 
       setSnackbar({ text: t("settings:security.snackbar.emailMfaResent"), severity: "success" })
     } catch (error) {
       if (!isCurrent()) return
+      if (isAlreadySignedOutResponse(error)) {
+        endExpiredSession()
+        return
+      }
       const message = resolveMessage(error, "settings:security.snackbar.emailMfaResendFailed")
       setEmailMfaError(message)
       setSnackbar({ text: message, severity: "error" })
     } finally {
       if (isCurrent()) setEmailMfaBusy(false)
     }
-  }, [captureOperation, emailChallenge, emailMfaBusy, resolveMessage, setSnackbar, t])
+  }, [
+    captureOperation,
+    emailChallenge,
+    emailMfaBusy,
+    endExpiredSession,
+    resolveMessage,
+    setSnackbar,
+    t,
+  ])
 
   const handleCancelEmailMfa = useCallback(() => {
     setEmailChallenge(null)
