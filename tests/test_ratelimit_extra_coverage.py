@@ -4,17 +4,20 @@ from __future__ import annotations
 
 import asyncio
 import threading
+import uuid
 from concurrent.futures import ThreadPoolExecutor
 from types import SimpleNamespace
 from unittest.mock import ANY, AsyncMock, MagicMock, patch
 
 import pytest
 from fastapi import Request
+from redis.exceptions import ConnectionError as RedisConnectionError
 from structlog.testing import capture_logs
 
 from app.core.config import settings
 from app.core.logging import get_logger
 from app.core.ratelimit import logic as rate_limit_logic
+from app.core.ratelimit.circuit_breaker import RedisCircuitBreaker
 from app.core.ratelimit.exceptions import RateLimitExceeded, RateLimitStorageUnavailable
 from app.core.ratelimit.fastapi import (
     get_progressive_delay_tracker,
@@ -35,6 +38,7 @@ from app.core.ratelimit.utils import (
     parse_rate_limit,
     resolve_client_ip,
 )
+from tests.helpers.log_events import captured_log_events
 
 # ── 1. parse_rate_limit edge cases ──────────────────────────────────────────
 
@@ -268,7 +272,7 @@ async def test_check_rate_limit_redis_success(monkeypatch):
 
     with patch(
         "app.core.ratelimit.logic._get_redis_strategy", return_value=mock_strategy
-    ):
+    ) as strategy_for:
         with patch(
             "app.core.ratelimit.logic.get_circuit_breaker", return_value=mock_cb
         ):
@@ -282,6 +286,9 @@ async def test_check_rate_limit_redis_success(monkeypatch):
             mock_cb.record_success.assert_called_once_with(admission)
             mock_cb.abandon_request.assert_called_once_with(admission)
             assert res.allowed is True
+
+    strategy_for.assert_called_once_with("redis://localhost")
+    mock_strategy.check.assert_awaited_once_with("user_123", 5, 60)
 
 
 @pytest.mark.asyncio
@@ -430,7 +437,8 @@ async def test_enforce_rate_limit_success_records_circuit_success(monkeypatch):
             strategy=strategy,
         )
 
-    assert result.allowed is True
+    assert result == RateLimitInfo(allowed=True, remaining=4, retry_after=0)
+    strategy.check.assert_awaited_once_with(key="user", limit=5, window_seconds=60)
     circuit.record_success.assert_called_once_with(admission)
     circuit.abandon_request.assert_called_once_with(admission)
 
@@ -503,7 +511,7 @@ async def test_enforce_rate_limit_disabled(monkeypatch):
     info = await enforce_rate_limit(
         identifier="user_123", limit=5, window_seconds=60, strategy=MagicMock()
     )
-    assert info.allowed is True
+    assert info == RateLimitInfo(allowed=True, remaining=5, retry_after=0)
 
 
 @pytest.mark.asyncio
@@ -523,6 +531,114 @@ async def test_enforce_rate_limit_circuit_open(monkeypatch):
         mock_cb.record_success.assert_not_called()
         mock_cb.record_failure.assert_not_called()
         mock_cb.abandon_request.assert_not_called()
+
+
+class _SharedRedis:
+    """Stands in for the Redis strategy: records requests, fails on demand."""
+
+    def __init__(self, error: Exception | None = None) -> None:
+        self.error = error
+        self.requests: list[tuple[str, str, int, int]] = []
+
+    def install(self, monkeypatch) -> None:
+        async def check(strategy, key, limit, window_seconds):
+            self.requests.append((strategy.redis_url, key, limit, window_seconds))
+            if self.error is not None:
+                raise self.error
+            return RateLimitInfo(allowed=True, remaining=41, retry_after=0)
+
+        monkeypatch.setattr(RedisSlidingWindowStrategy, "check", check)
+
+
+def _outage(monkeypatch, *, circuit_open: bool) -> RedisCircuitBreaker:
+    """Enable the limiter with a fresh breaker, optionally already open."""
+    monkeypatch.setattr(settings, "rate_limit_enabled", True)
+    breaker = RedisCircuitBreaker(
+        failure_threshold=1 if circuit_open else 1000, recovery_timeout=3600
+    )
+    if circuit_open:
+        breaker.record_failure(breaker.admit_request())
+    monkeypatch.setattr(rate_limit_logic, "get_circuit_breaker", lambda: breaker)
+    return breaker
+
+
+async def _refused(identifier: str, limit: int) -> RateLimitInfo | None:
+    """One enforced request against Redis; the refusal, if there is one."""
+    try:
+        await enforce_rate_limit(
+            identifier=identifier,
+            limit=limit,
+            window_seconds=60,
+            strategy=RedisSlidingWindowStrategy("redis://limits.test/0"),
+        )
+    except RateLimitExceeded as exc:
+        return exc.info
+    return None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("circuit_open", [False, True], ids=["failing", "open"])
+@pytest.mark.parametrize(("limit", "local"), [(1, 1), (5, 2), (10, 5)])
+async def test_enforced_limit_is_halved_locally_while_redis_is_away(
+    circuit_open, limit, local, monkeypatch
+):
+    _outage(monkeypatch, circuit_open=circuit_open)
+    redis = _SharedRedis(RedisConnectionError("down"))
+    redis.install(monkeypatch)
+    identifier, neighbour = f"a-{uuid.uuid4()}", f"b-{uuid.uuid4()}"
+
+    answers = [await _refused(identifier, limit) for _ in range(local + 1)]
+    other = await _refused(neighbour, limit)
+
+    assert answers[:-1] == [None] * local
+    assert answers[-1] is not None
+    assert 0 < answers[-1].retry_after <= 60
+    assert other is None
+    assert bool(redis.requests) is not circuit_open
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("circuit_open", [False, True], ids=["failing", "open"])
+async def test_both_limit_checks_share_one_local_window_during_an_outage(
+    circuit_open, monkeypatch
+):
+    _outage(monkeypatch, circuit_open=circuit_open)
+    _SharedRedis(RedisConnectionError("down")).install(monkeypatch)
+    identifier = f"shared-{uuid.uuid4()}"
+
+    first = await check_rate_limit(
+        identifier=identifier,
+        limit=2,
+        window_seconds=60,
+        redis_url="redis://limits.test/0",
+    )
+    second = await _refused(identifier, 2)
+
+    assert first.allowed
+    assert second is not None
+
+
+@pytest.mark.asyncio
+async def test_memory_mode_counts_an_unnamed_and_an_empty_namespace_together(
+    monkeypatch,
+):
+    monkeypatch.setattr(settings, "rate_limit_enabled", True)
+    monkeypatch.setattr(settings, "rate_limit_storage_backend", "memory")
+    identifier = f"memory-{uuid.uuid4()}"
+
+    with captured_log_events(rate_limit_logic, "_log") as events:
+        first = await check_rate_limit(identifier=identifier, limit=1, window_seconds=1)
+    second = await get_default_strategy().check(identifier, 1, 60)
+
+    assert first.allowed
+    assert not second.allowed
+    assert events == [
+        {
+            "event": "rate_limit_memory_mode",
+            "log_level": "warning",
+            "extra": {"reason": "no redis_url configured"},
+        }
+    ]
 
 
 # ── 9. RateLimitMiddleware ──────────────────────────────────────────────────
