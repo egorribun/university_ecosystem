@@ -631,11 +631,11 @@ export const useSessionCrypto = () => {
       void sendSessionCacheUpdate(sessionSigningKeyRef.current, { force: true })
     }
     sync()
-    // Without a container there is no worker to hear from.
-    if (!container) return
     const onMessage = (event: MessageEvent) => {
+      // Only a container ever dispatches to this listener.
+      const workers = container!
       if (
-        event.source !== container.controller ||
+        event.source !== workers.controller ||
         event.data?.type !== SERVICE_WORKER_MESSAGE_TYPES.REQUEST_API_SESSION_CACHE_KEY
       )
         return
@@ -666,7 +666,7 @@ export const useSessionCrypto = () => {
         return
       }
       const generation = getBrowserSessionGeneration()
-      if (!generation || !isCurrentBrowserSession() || !container.controller) {
+      if (!generation || !isCurrentBrowserSession() || !workers.controller) {
         reply(false)
         return
       }
@@ -677,7 +677,7 @@ export const useSessionCrypto = () => {
       let acknowledgement = previousAcknowledgement
       if (!acknowledgement || acknowledgement.pending !== pending) {
         try {
-          acknowledgement = createSessionCacheAcknowledgement(pending, container.controller)
+          acknowledgement = createSessionCacheAcknowledgement(pending, workers.controller)
         } catch {
           reply(false)
           return
@@ -701,7 +701,7 @@ export const useSessionCrypto = () => {
             getSessionEpoch() === epoch + install &&
             getBrowserSessionGeneration() === generation &&
             isCurrentBrowserSession() &&
-            event.source === container.controller
+            event.source === workers.controller
         )
       })
     }
