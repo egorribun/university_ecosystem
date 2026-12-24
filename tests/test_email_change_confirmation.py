@@ -239,7 +239,9 @@ async def test_a_missing_account_is_reported_by_its_identifier(db_session) -> No
         ("ru", "en", _INVALID_EN),
     ],
 )
-@pytest.mark.parametrize("link", ["unknown", "of another account", "expired"])
+@pytest.mark.parametrize(
+    "link", ["unknown", "of another account", "expired", "already used"]
+)
 async def test_an_unusable_link_is_refused_in_the_callers_language(
     db_session,
     test_user,
@@ -258,6 +260,8 @@ async def test_an_unusable_link_is_refused_in_the_callers_language(
             test_user.id,
             expires_at=datetime.now(UTC) - timedelta(minutes=1),
         )
+    elif link == "already used":
+        token = await _link(db_session, test_user.id, used=True)
     else:
         token = await _link(db_session, other.id)
     caller = SimpleNamespace(id=test_user.id)
@@ -273,6 +277,27 @@ async def test_an_unusable_link_is_refused_in_the_callers_language(
     assert (raised.value.status_code, raised.value.detail) == (400, detail)
     await db_session.refresh(test_user)
     assert test_user.email == old_email
+
+
+@pytest.mark.asyncio
+async def test_the_same_link_confirms_only_once(
+    db_session, test_user, mock_global_redis
+) -> None:
+    token = await _link(db_session, test_user.id)
+    service = _service(db_session)
+    first = await email_change.confirm_email_change_locked(
+        service, test_user, token, _request()
+    )
+    changed_to, epoch = first.email, first.mfa_epoch
+
+    with pytest.raises(HTTPException) as again:
+        await email_change.confirm_email_change_locked(
+            service, test_user, token, _request()
+        )
+
+    assert (again.value.status_code, again.value.detail) == (400, _INVALID_EN)
+    await db_session.refresh(test_user)
+    assert (test_user.email, test_user.mfa_epoch) == (changed_to, epoch)
 
 
 @pytest.mark.asyncio
