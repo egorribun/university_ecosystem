@@ -291,6 +291,14 @@ class TestLifetimesAndLimits:
         now[0] = 1030.5
         assert cache.get("key2") is None
 
+    def test_every_lookup_of_a_missing_key_counts_as_a_miss(self):
+        cache = LRUCache[str]()
+
+        assert cache.get("first") is None
+        assert cache.get("second") is None
+
+        assert cache.stats()["misses"] == 2
+
     def test_multilayer_l1_size_is_configurable(self):
         assert MultiLayerCache(l1_max_size=2).stats()["l1"]["max_size"] == 2
 

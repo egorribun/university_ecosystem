@@ -26,12 +26,14 @@ from starlette.datastructures import Headers
 from app.auth.security import _mint_pure_jwt
 from app.core.config import settings
 from app.core.ratelimit import RateLimitMiddleware, clear_memory_state
+from app.core.ratelimit import fastapi as rate_limit_module
 from app.core.ratelimit.exceptions import RateLimitExceeded
 from app.core.ratelimit.fastapi import sensitive_route_limit
 from app.core.ratelimit.models import RateLimitInfo
 from app.core.ratelimit.policy import uses_ip_bucket
 from app.core.ratelimit.strategies.memory import MemorySlidingWindowStrategy
 from app.core.ratelimit.utils import extract_user_id_for_ratelimit
+from tests.helpers.log_events import captured_log_events
 
 PROTECTED_PATH = "/api/v1/news"
 AUTH_PATH = "/api/v1/auth/login"
@@ -604,3 +606,57 @@ async def test_refusal_without_a_wait_sends_no_retry_header(monkeypatch):
 
     assert refused.value.status_code == 429
     assert refused.value.headers is None
+
+
+@pytest.mark.parametrize(
+    ("limit_value", "expected"), [(None, (7, 3600)), ("2/minute", (2, 60))]
+)
+async def test_the_route_budget_prefers_its_own_value_to_the_setting(
+    monkeypatch, limit_value, expected
+):
+    monkeypatch.setattr(settings, "rate_limit_sensitive_value", "7/hour")
+    enforce = AsyncMock()
+    monkeypatch.setattr("app.core.ratelimit.fastapi.enforce_rate_limit", enforce)
+
+    await sensitive_route_limit(limit_value=limit_value)(_login_request())
+
+    sent = enforce.await_args.kwargs
+    assert (sent["limit"], sent["window_seconds"]) == expected
+
+
+async def test_a_refused_signed_in_caller_is_logged_as_a_user(monkeypatch):
+    refusal = RateLimitExceeded(
+        RateLimitInfo(allowed=False, remaining=0, retry_after=1)
+    )
+    monkeypatch.setattr(
+        "app.core.ratelimit.fastapi.enforce_rate_limit",
+        AsyncMock(side_effect=refusal),
+    )
+    monkeypatch.setattr(
+        "app.core.ratelimit.fastapi.extract_user_id_for_ratelimit",
+        lambda _request: "user-7",
+    )
+    request = Request(
+        {
+            "type": "http",
+            "method": "POST",
+            "path": PROTECTED_PATH,
+            "query_string": b"",
+            "headers": [],
+            "client": (UNTRUSTED_PEER, 5000),
+        }
+    )
+
+    with (
+        captured_log_events(rate_limit_module) as events,
+        pytest.raises(HTTPException),
+    ):
+        await sensitive_route_limit(limit=1, window_sec=60)(request)
+
+    assert events == [
+        {
+            "event": "Sensitive route rate limit exceeded: %s=%s, path=%s, limit=%d",
+            "log_level": "warning",
+            "positional_args": ("user", "user-7", PROTECTED_PATH, 1),
+        }
+    ]
