@@ -4425,6 +4425,7 @@ companions of the SafeHtml Semgrep row, so their digests and the identities of
 their four policy records are rebound one to one under the 2026-12-22 approval for v1.1; reason,
 category, approval date and expiry are unchanged. The newest layer in
 `tests/test_verify_secrets_baseline.py` restores the exact predecessor bytes of
-the four files and of both ledgers. The inventory remains 242 baseline identities,
+the three text files and of both ledgers; the WASM binary is projected by its
+verified digest and size. The inventory remains 242 baseline identities,
 524 dispositions, 27 Gitleaks fingerprints and 15 Semgrep rows. This record adds
 no identity and is not scanner, hosted-check or release evidence.

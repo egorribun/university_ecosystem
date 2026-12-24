@@ -203,7 +203,7 @@ failed during setup and mutmut counted the mutant as killed. The rules now are, 
   `suspicious`. This is an automatic rule on observed evidence, not the manual
   reclassification that decision 4 of ADR-047 forbids.
 - A survivor of the first pass, which uses the reduced test map, counts only after a
-  second run against the full map. One run per shard does that inside a 25-minute
+  second run against the full map. One run per shard does that inside a 40-minute
   box, cheapest test sets first. A survivor that does not fit stays without a
   verdict, so the shard is incomplete and the run has no score; `confirmation.json`
   lists the estimated test time of every survivor.

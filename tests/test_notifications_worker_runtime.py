@@ -7,6 +7,7 @@ and run_worker.
 from __future__ import annotations
 
 import asyncio
+import signal
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -477,6 +478,8 @@ async def test_run_worker_with_metrics_server(mock_run_forever, mock_wait_db):
         await run_worker()
         mock_run_forever.assert_called_once()
         mock_monitor_stop.assert_awaited_once()
+        listening = workers_mod.start_worker_monitoring_server.call_args.kwargs
+        assert listening == {"host": "localhost", "port": 8000}
 
 
 @pytest.mark.asyncio
@@ -505,3 +508,135 @@ async def test_run_forever_success_no_metrics(scheduler: NotificationsScheduler)
     with patch("asyncio.sleep", new_callable=AsyncMock):
         with pytest.raises(asyncio.CancelledError):
             await scheduler.run_forever()
+
+
+@pytest.mark.asyncio
+async def test_retries_back_off_exponentially_and_reset_after_a_success() -> None:
+    scheduler = NotificationsScheduler(
+        poll_seconds=2, window_minutes=5, max_backoff_seconds=200
+    )
+    failure = RuntimeError("database unavailable")
+    scheduler.run_once = AsyncMock(
+        side_effect=[*[failure] * 6, 3, failure, asyncio.CancelledError()]
+    )
+
+    with patch("asyncio.sleep", new_callable=AsyncMock) as sleep:
+        with pytest.raises(asyncio.CancelledError):
+            await scheduler.run_forever()
+
+    # The doubling stops after five failures, well below the configured ceiling.
+    delays = [call.args[0] for call in sleep.await_args_list]
+    assert delays == [4, 8, 16, 32, 64, 64, 2, 4]
+
+
+@pytest.mark.asyncio
+async def test_started_scheduler_prefers_the_given_values_over_settings() -> None:
+    windows: list[int] = []
+    delays: list[float] = []
+    second_delay = asyncio.Event()
+    real_sleep = asyncio.sleep
+
+    async def failing_generate(_db, *, window_minutes: int) -> int:
+        windows.append(window_minutes)
+        raise RuntimeError("database unavailable")
+
+    async def record_sleep(delay: float) -> None:
+        delays.append(delay)
+        if len(delays) == 2:
+            second_delay.set()
+            await asyncio.Event().wait()
+        await real_sleep(0)
+
+    workers_mod._scheduler_task = None
+    with (
+        patch.object(workers_mod, "async_session", MagicMock()),
+        patch.object(workers_mod, "generate_schedule_reminders", failing_generate),
+        patch("asyncio.sleep", record_sleep),
+    ):
+        stop = await start_notifications_scheduler(
+            poll_seconds=3, window_minutes=11, max_backoff_seconds=10
+        )
+        try:
+            await asyncio.wait_for(second_delay.wait(), timeout=5)
+        finally:
+            await stop()
+
+    assert windows == [11, 11]
+    assert delays == [6, 10]
+
+
+@pytest.mark.asyncio
+async def test_stopping_a_scheduler_that_already_crashed_does_not_raise() -> None:
+    workers_mod._scheduler_task = None
+    crash = AsyncMock(side_effect=RuntimeError("scheduler crashed"))
+    with patch.object(NotificationsScheduler, "run_forever", crash):
+        stop = await start_notifications_scheduler(
+            poll_seconds=1, window_minutes=5, max_backoff_seconds=10
+        )
+        task = workers_mod._scheduler_task
+        await asyncio.wait([task])
+
+        await stop()
+
+    assert workers_mod._scheduler_task is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("native_handlers", [True, False], ids=["loop", "fallback"])
+async def test_termination_signals_stop_the_worker(native_handlers: bool) -> None:
+    handlers: dict[signal.Signals, object] = {}
+
+    class _Loop:
+        def add_signal_handler(self, sig, handler, *args) -> None:
+            if not native_handlers:
+                raise NotImplementedError
+            handlers[sig] = lambda: handler(*args)
+
+    def register(sig, handler) -> None:
+        handlers[sig] = lambda: handler(sig, None)
+
+    stop_events = {sig: asyncio.Event() for sig in (signal.SIGINT, signal.SIGTERM)}
+    for sig, stop_event in stop_events.items():
+        handlers.clear()
+        with (
+            patch("asyncio.get_running_loop", return_value=_Loop()),
+            patch("signal.signal", register),
+        ):
+            waiter = asyncio.ensure_future(workers_mod._wait_for_signals(stop_event))
+            await asyncio.sleep(0)
+            handlers[sig]()
+        await asyncio.wait_for(waiter, timeout=5)
+
+        assert stop_event.is_set()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("port", [0, -1, None])
+async def test_run_worker_serves_no_metrics_without_a_positive_port(port) -> None:
+    async def stop_at_once(stop_event) -> None:
+        stop_event.set()
+
+    with (
+        patch.object(workers_mod, "wait_db", new_callable=AsyncMock),
+        patch.object(NotificationsScheduler, "run_forever", new_callable=AsyncMock),
+        patch.object(workers_mod, "_wait_for_signals", stop_at_once),
+        patch.object(
+            workers_mod,
+            "settings",
+            MagicMock(
+                notifications_worker_metrics_port=port,
+                notifications_scheduler_poll_seconds=1,
+                notifications_scheduler_window_minutes=5,
+                notifications_scheduler_max_backoff_seconds=10,
+            ),
+        ),
+        patch.object(workers_mod, "configure_worker_observability"),
+        patch.object(workers_mod, "create_worker_metrics"),
+        patch.object(
+            workers_mod, "start_worker_monitoring_server", new_callable=AsyncMock
+        ) as server,
+        patch.object(workers_mod, "webpush"),
+    ):
+        await workers_mod.run_worker()
+
+    server.assert_not_awaited()

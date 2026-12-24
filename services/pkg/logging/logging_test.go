@@ -450,6 +450,9 @@ func TestRedactQueryHidesSearchTextAndSecrets(t *testing.T) {
 		"faq=a&research=b&name=c&q":              "faq=a&research=b&name=c&q",
 		"redirect=%2Fnews%3Fq%3Danna%26page%3D2": "redirect=%2Fnews%3Fq%3D[REDACTED]%26page%3D2",
 		"":                                       "",
+		// A return address encoded twice and four times over.
+		"redirect=%252Fnews%253Fq%253Danna%252526b%2526page%253D2": "redirect=%252Fnews%253Fq%253D[REDACTED]",
+		"redirect=%2525252Fnews%2525253Fq%2525253Danna%26page%3D2": "redirect=%2525252Fnews%2525253Fq%2525253D[REDACTED]%26page%3D2",
 	} {
 		if got := RedactQuery(raw); got != want {
 			t.Errorf("RedactQuery(%q) = %q, want %q", raw, got, want)
@@ -482,4 +485,16 @@ func TestJSONLoggerHidesSearchTextInsideAReturnAddress(t *testing.T) {
 	assertContains(t, output.String(),
 		"redirect=%2Fnews%3Fq%3D[REDACTED]%26page%3D2",
 		"return to %2fnews%3fq%3d[REDACTED]")
+}
+
+func TestHideEncodedSearchTextReadsAnEqualsSignAsSent(t *testing.T) {
+	for sent, want := range map[string]string{
+		"/login?redirect=%2Fnews%3Fq=zzanna%26page%3D2": "/login?redirect=%2Fnews%3Fq=[REDACTED]%26page%3D2",
+		"%253Floc=zzanna":    "%253Floc=[REDACTED]",
+		"%3Ffaq=anna&x=%3Dq": "%3Ffaq=anna&x=%3Dq",
+	} {
+		if got := HideEncodedSearchText(sent); got != want {
+			t.Errorf("HideEncodedSearchText(%q) = %q, want %q", sent, got, want)
+		}
+	}
 }

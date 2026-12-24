@@ -68,8 +68,8 @@ async def cleanup_stale_email_change_tokens(
     )
     await db.commit()
 
-    updated_count = int(getattr(marked, "rowcount", 0) or 0)
-    removed_count = int(getattr(removed, "rowcount", 0) or 0)
+    updated_count = int(getattr(marked, "rowcount", None) or 0)
+    removed_count = int(getattr(removed, "rowcount", None) or 0)
     total = updated_count + removed_count
     if total:
         logger.info(

@@ -109,8 +109,8 @@ def map_user_orm_to_public_dict(user: Any) -> dict[str, Any]:
     This logic corresponds to the internal _flatten_public_data in UserPublicOut.
     """
 
-    def get_attr(obj: Any, attr: str, default: Any = None) -> Any:
-        return getattr(obj, attr, default)
+    def get_attr(obj: Any, attr: str) -> Any:
+        return getattr(obj, attr, None)
 
     out = {
         "id": user.id,

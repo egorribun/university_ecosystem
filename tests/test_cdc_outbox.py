@@ -5,7 +5,7 @@ import json
 import struct
 import uuid
 from typing import Any
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
@@ -767,3 +767,83 @@ async def test_cdc_outbox_worker_unmapped_insert_record_dispatch_failure_does_no
         assert len(events) == 0
         # LSN must NOT advance when dispatch returns None
         assert worker._last_acknowledged_lsn == 0
+
+
+def test_status_packet_clock_counts_microseconds_since_2000(monkeypatch) -> None:
+    # 946684800 is 2000-01-01 UTC, the PostgreSQL replication epoch.
+    monkeypatch.setattr("app.workers.cdc_outbox.time.time", lambda: 946684802.5)
+
+    packet = format_standby_status_update(1 << 63)
+
+    assert struct.unpack_from(">QQQQ", packet, 1) == (
+        1 << 63,
+        1 << 63,
+        1 << 63,
+        2_500_000,
+    )
+
+
+def test_relation_identifiers_above_the_signed_range_stay_unsigned() -> None:
+    relation_id = 1 << 31
+    decoder = PgOutputDecoder()
+    decoder.decode(_wrap_xlogdata(_build_relation_msg(rel_id=relation_id)))
+
+    record = decoder.decode(
+        _wrap_xlogdata(
+            _build_insert_msg(rel_id=relation_id, values=["id-1", "UserCreated"])
+        )
+    )
+
+    assert isinstance(record, CDCInsertRecord)
+    assert (record.relation_id, record.relation_name) == (relation_id, "stored_events")
+
+
+@pytest.mark.asyncio
+async def test_stored_payload_cannot_replace_the_event_identity() -> None:
+    broker = AsyncMock()
+    worker = CdcOutboxWorker(nats_broker=broker)
+    payload = {
+        "event_id": "from-payload",
+        "occurred_at": "from-payload",
+        "metadata": "from-payload",
+        "email": "safe@example.test",
+        "unknown_field": "ignored",
+    }
+
+    event = await worker.dispatch_insert_record(
+        CDCInsertRecord(
+            1,
+            "stored_events",
+            {
+                "id": "stored-1",
+                "event_type": "UserCreated",
+                "payload": payload,
+                "metadata_": {"user_id": "not-a-uuid", "correlation_id": "corr-1"},
+            },
+            20,
+        )
+    )
+
+    assert event is not None
+    published = broker.publish.await_args.kwargs["payload"]
+    assert published["event_id"] != "from-payload"
+    assert published["occurred_at"] != "from-payload"
+    assert published["payload"] == payload
+    assert published["metadata"] == {"correlation_id": "corr-1", "user_id": None}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("acknowledged", "lag"), [(40, 60), (150, 0)])
+async def test_keepalive_publishes_the_unconfirmed_wal_bytes(
+    monkeypatch, acknowledged: int, lag: int
+) -> None:
+    gauge = MagicMock()
+    monkeypatch.setattr(
+        "app.workers.cdc_outbox.OUTBOX_CDC_REPLICATION_LAG_BYTES", gauge
+    )
+    worker = CdcOutboxWorker(nats_broker=AsyncMock())
+    worker.send_status_update(acknowledged)
+
+    await worker.process_wal_message(b"k" + struct.pack(">QqB", 100, 0, 0))
+
+    gauge.labels.return_value.set.assert_called_once_with(lag)

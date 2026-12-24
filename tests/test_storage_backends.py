@@ -1,8 +1,10 @@
+import asyncio
 import types
 from unittest.mock import AsyncMock
 
 import pytest
 
+from app.services import storage
 from app.services.storage import S3Storage, StaticFSStorage
 
 
@@ -123,3 +125,21 @@ async def test_s3_uppercase_keys_do_not_bypass_invalid_path_rejection(
         await storage.save_file(key, b"payload")
 
     client.put_object.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_probe_bucket_is_bounded_by_the_read_timeout(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(storage, "_S3_READ_TIMEOUT", 0)
+
+    class _YieldingS3Client:
+        async def head_bucket(self, *, Bucket: str) -> None:
+            assert Bucket == "uploads"
+            # One yield: an expired deadline cancels the call here.
+            await asyncio.sleep(0)
+
+    backend = storage.S3Storage(bucket="uploads", client=_YieldingS3Client())
+
+    with pytest.raises(TimeoutError):
+        await backend.probe_bucket()

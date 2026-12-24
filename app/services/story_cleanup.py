@@ -51,7 +51,7 @@ async def cleanup_expired_stories(
     stmt = delete(Story).where(Story.expires_at <= now)
     result = await db.execute(stmt.execution_options(synchronize_session=False))
     await db.commit()
-    deleted = int(getattr(result, "rowcount", 0) or 0)
+    deleted = int(getattr(result, "rowcount", None) or 0)
     if deleted:
         logger.info("Removed %s expired stories", deleted)
     return deleted

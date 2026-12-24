@@ -426,8 +426,14 @@ async def test_lesson_events_record_who_linked_and_unlinked_the_account(
 
 
 async def test_a_set_of_events_locks_every_chain_before_it_reads_the_heads() -> None:
-    # Fixed so that their locks arrive in the wrong order: without sorting, this fails.
-    lessons = [uuid.UUID(int=2), uuid.UUID(int=1)]
+    # Given in the reverse order of their locks: without sorting, this fails.
+    lessons = sorted(
+        (uuid.UUID(int=1), uuid.UUID(int=2)),
+        key=lambda lesson: get_secure_audit_service()._chain_lock_id(
+            "schedule", str(lesson)
+        ),
+        reverse=True,
+    )
     db = AsyncMock()
     db.add_all = MagicMock()
     db.get_bind = MagicMock()
