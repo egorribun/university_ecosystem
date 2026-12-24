@@ -584,7 +584,11 @@ def test_migration_owned_hot_index_rejects_competing_runtime_name(
     table = runtime.tables[table_name]
     sa.Index(index_name, next(iter(table.c)), unique=True)
     before = _hot_metadata_snapshot(runtime)
-    with pytest.raises(ValueError, match="competing runtime ownership"):
+    message = (
+        "^Migration-owned hot index has competing runtime ownership: "
+        rf"\['{index_name}'\]$"
+    )
+    with pytest.raises(ValueError, match=message):
         build_migration_metadata(runtime, dialect_name="postgresql")
     assert _hot_metadata_snapshot(runtime) == before
 
@@ -606,7 +610,11 @@ def test_migration_owned_hot_index_rejects_missing_required_column(
     runtime = _hot_index_runtime(omit_column=(table_name, column_name))
     assert column_name not in runtime.tables[table_name].c
     before = _hot_metadata_snapshot(runtime)
-    with pytest.raises(ValueError, match="missing required column"):
+    message = (
+        "^Migration-owned hot index is missing required column: "
+        rf"{table_name}\.\['{column_name}'\]$"
+    )
+    with pytest.raises(ValueError, match=message):
         build_migration_metadata(runtime, dialect_name="postgresql")
     assert _hot_metadata_snapshot(runtime) == before
 
@@ -918,6 +926,9 @@ def test_runtime_users_tenant_ownership_is_exact_and_not_mutated(dialect: str) -
         "index_columns",
         "index_options",
         "extra_index",
+        "reused_index_name",
+        "computed",
+        "identity",
     ],
 )
 def test_runtime_users_tenant_shape_drift_is_rejected(drift: str) -> None:
@@ -958,7 +969,14 @@ def test_runtime_users_tenant_shape_drift_is_rejected(drift: str) -> None:
         index.dialect_kwargs["postgresql_where"] = column.is_not(None)
     elif drift == "extra_index":
         sa.Index("extra_tenant", column)
-    with pytest.raises(ValueError, match="Runtime users tenant schema"):
+    elif drift == "reused_index_name":
+        sa.Index("ix_users_tenant_id", table.c.id)
+    elif drift == "computed":
+        column.computed = sa.Computed("id")
+    elif drift == "identity":
+        column.identity = sa.Identity()
+    message = "^Runtime users tenant schema differs from the MVP baseline$"
+    with pytest.raises(ValueError, match=message):
         build_migration_metadata(runtime, dialect_name="postgresql")
 
 
@@ -980,3 +998,91 @@ def test_runtime_users_missing_tenant_column_is_rejected_without_mutation(
     assert tuple(users.c.keys()) == ("id",)
     assert users.c.id is original_id
     assert not users.indexes
+
+
+@pytest.mark.parametrize("dialect", ["postgresql", "sqlite"])
+def test_only_the_covering_message_index_declares_included_columns(
+    dialect: str,
+) -> None:
+    from app.core.db.retained_table_metadata import build_migration_metadata
+
+    target = build_migration_metadata(_hot_index_runtime(), dialect_name=dialect)
+
+    included = {
+        index.name: index.dialect_options["postgresql"]["include"]
+        for table_name in _HOT_TABLE_COLUMNS
+        for index in target.tables[table_name].indexes
+    }
+    covering = included.pop("idx_messages_chat_pagination_covering", None)
+    assert covering == (
+        ("sender_id", "read_status") if dialect == "postgresql" else None
+    )
+    assert included
+    assert set(included.values()) == {None}
+
+
+def test_migration_owned_tenant_schema_does_not_follow_the_runtime_declarations() -> (
+    None
+):
+    """The baseline fixed the column type and index name, not the runtime models."""
+    from app.core.db.retained_table_metadata import build_migration_metadata
+
+    runtime = sa.MetaData(naming_convention={"ix": "renamed_%(table_name)s"})
+    sa.Table("tenants", runtime, sa.Column("id", sa.Integer(), primary_key=True))
+    sa.Table("groups", runtime, sa.Column("id", sa.UUID(), primary_key=True))
+
+    groups = build_migration_metadata(runtime, dialect_name="postgresql").tables[
+        "groups"
+    ]
+
+    assert type(groups.c.tenant_id.type) is sa.UUID
+    assert [index.name for index in groups.indexes] == ["ix_groups_tenant_id"]
+
+
+_RETAINED_NULLABILITY = {
+    "user_stats": {
+        "user_id": False,
+        "attendance_percent": False,
+        "attendance_present": False,
+        "attendance_total": False,
+        "attendance_trend": False,
+        "grades_average": False,
+        "grades_trend": False,
+        "participation_events": False,
+        "participation_hours": False,
+        "participation_groups": False,
+        "participation_trend": False,
+        "last_computed_at": False,
+    },
+    "vector_chunks": {
+        "tenant_id": False,
+        "course_id": True,
+        "document_id": False,
+        "chunk_index": False,
+        "content": False,
+        "embedding": True,
+        "payload": True,
+        "is_active": False,
+        "created_at": False,
+        "updated_at": True,
+        "id": False,
+    },
+}
+
+
+@pytest.mark.parametrize("table_name", tuple(_RETAINED_NULLABILITY))
+def test_retained_columns_declare_nullability_and_uuid_values_explicitly(
+    table_name: str,
+) -> None:
+    from app.core.db.retained_table_metadata import build_migration_metadata
+
+    table = build_migration_metadata(
+        _runtime_metadata(), dialect_name="postgresql"
+    ).tables[table_name]
+
+    nullability = {column.name: column.nullable for column in table.c}
+    assert nullability == _RETAINED_NULLABILITY[table_name]
+    assert all(type(value) is bool for value in nullability.values())
+    uuid_columns = [column for column in table.c if isinstance(column.type, sa.UUID)]
+    assert uuid_columns
+    assert all(column.type.as_uuid is True for column in uuid_columns)
