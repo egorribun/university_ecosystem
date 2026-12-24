@@ -10,7 +10,6 @@ in memory and are never written or printed.
 from __future__ import annotations
 
 import http.client
-import ipaddress
 import json
 import os
 import secrets
@@ -22,6 +21,8 @@ from http.cookies import SimpleCookie
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
+
+from scripts.loadtest import targets
 
 DEFAULT_TIMEOUT_S = 30.0
 RETRYABLE_STATUSES = frozenset({429, 502, 503, 504})
@@ -50,31 +51,19 @@ Transport = Callable[
 ]
 
 
-def _require_lab_host_or_https(scheme: str, host: str) -> None:
-    """Passwords and tokens cross this transport: plain http only stays on a lab host."""
-    if scheme == "https" or host == "localhost":
-        return
-    try:
-        address = ipaddress.ip_address(host)
-    except ValueError:
-        address = None
-    if address is None or address.is_unspecified or not address.is_private:
-        raise SeedError(
-            "plain http is allowed only for localhost or a loopback or private "
-            "IP address; use https for any other host"
-        )
-
-
 class HttpTransport:
     """Plain http.client transport bound to one base URL."""
 
     def __init__(self, base_url: str, timeout_s: float = DEFAULT_TIMEOUT_S) -> None:
+        try:
+            targets.require_local_url(
+                base_url, targets.TARGET_SCHEMES["API_BASE_URL"], "API base URL"
+            )
+        except targets.TargetError as exc:
+            raise SeedError(str(exc)) from exc
         parts = urlsplit(base_url)
-        if parts.scheme not in {"http", "https"} or not parts.hostname:
-            raise SeedError("API base URL must be http(s)://host[:port]")
-        _require_lab_host_or_https(parts.scheme, parts.hostname)
         self._scheme = parts.scheme
-        self._host = parts.hostname
+        self._host = str(parts.hostname)
         self._port = parts.port
         self._prefix = parts.path.rstrip("/")
         self._timeout = timeout_s

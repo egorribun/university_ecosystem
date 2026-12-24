@@ -195,18 +195,29 @@ class DocsSourceAlignmentTests(unittest.TestCase):
         readme_ru = read(ROOT / "README.ru.md")
         rust_bench = read(ROOT / "native/rust_ext/benches/conflict_bench.rs")
         rust_source = read(ROOT / "native/rust_ext/src/lib.rs")
-        websocket_profile = read(ROOT / "tests/performance/ws_hub_10k_test.js")
+        websocket_profile = read(ROOT / "tests/performance/ws_hub_mvp_load_test.js")
         bundle_source = read(ROOT / "frontend/scripts/check-bundle-budget.mjs")
 
         self.assertRegex(rust_bench, r"for size in \[10, 50, 100, 500\]")
         self.assertRegex(rust_bench, r"n\s*<=\s*576")
         self.assertRegex(rust_source, r"MAX_CONFLICT_ITEMS:\s*usize\s*=\s*2500")
-        self.assertIn("{ duration: '90s', target: 10000 }", websocket_profile)
-        self.assertIn("errors: ['rate<0.01']", websocket_profile)
-        self.assertIn("p(95)<2000", websocket_profile)
-        self.assertIn("count>50000", websocket_profile)
-        self.assertIn("count>=100", websocket_profile)
-        self.assertIn("most VUs will get a 429", websocket_profile)
+        for setting in (
+            "connectionCount: 1000,",
+            "pairCount: 500,",
+            "targetMessagesPerSecond: 100,",
+            'duration: "30m",',
+            "deliveryP95Ms: 500,",
+            "minimumMessagesDelivered: 175000,",
+            'ws_mvp_duplicate_deliveries: ["count==0"]',
+            'ws_mvp_send_failures: ["count==0"]',
+        ):
+            self.assertIn(setting, websocket_profile)
+        for document, figures in (
+            (readme, ("1,000 connections in 500 pairs", "175,000")),
+            (readme_ru, ("1 000 соединений в 500 парах", "175 000")),
+        ):
+            for figure in figures:
+                self.assertIn(figure, document)
 
         source_budgets = {
             name: int(re.search(rf"{name}:\s*(\d+)", bundle_source).group(1))

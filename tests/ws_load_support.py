@@ -78,6 +78,7 @@ def passing_probe() -> dict[str, float | None]:
         "probe.rss_peak_bytes": 200_000_000.0,
         "probe.goroutines_per_connection": 3.0,
         "probe.scrape_errors": 0.0,
+        "probe.restart_s": 2.0,
     }
 
 
@@ -101,6 +102,7 @@ def report_for(
         "meta": {
             "commit": commit,
             "sequence": sequence,
+            "tree_clean": True,
             "stack": {"WS_LOAD_SEND_BUFFER_SIZE": "256"},
             "host": {"platform": host, "cpu_count": 8},
         },

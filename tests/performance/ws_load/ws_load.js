@@ -27,6 +27,9 @@ import * as core from "./helpers/core.js";
 //   WS_LOAD_SOURCE_IPS                     comma-separated, matching --local-ips, when the
 //                                          profile needs more than one source IP
 //
+// Both URLs must name the local stand (core.assertLocalUrl) and no redirect is
+// followed. k6 takes a proxy from its environment but never for a loopback host.
+//
 // Safety: the script never deletes data, never prints tokens, ticket URLs or
 // response bodies, and only runs against a disposable Compose project. Messages
 // it creates disappear with that project. The only non-metric log line is the
@@ -100,6 +103,8 @@ export function setup() {
   if (!__ENV.API_BASE_URL || !__ENV.WS_URL) {
     fail("API_BASE_URL and WS_URL must point at the isolated test stack");
   }
+  core.assertLocalUrl(__ENV.API_BASE_URL, ["http", "https"], "API_BASE_URL");
+  core.assertLocalUrl(__ENV.WS_URL, ["ws", "wss"], "WS_URL");
   if (
     !/^ue-wsload-[a-z0-9_-]{1,32}$/.test(__ENV.WS_LOAD_COMPOSE_PROJECT || "")
   ) {

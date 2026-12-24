@@ -69429,6 +69429,8 @@ _IMGPROXY_REVERSALS = {
 
 
 def _imgproxy_source_predecessor(path: str, actual: bytes) -> bytes:
+    # The newer load profile layer restores its exact predecessor first.
+    actual = _profiledrop_source_if_current(path, actual)
     pins = _IMGPROXY_PINS.get(path)
     if isinstance(actual, _ProjectedDigest) or pins is None:
         return actual
@@ -69448,6 +69450,8 @@ def _imgproxy_source_predecessor(path: str, actual: bytes) -> bytes:
 
 
 def _imgproxy_source_if_current(path: str, actual: bytes) -> bytes:
+    # The newer load profile layer restores its exact predecessor first.
+    actual = _profiledrop_source_if_current(path, actual)
     if (
         not isinstance(actual, _ProjectedDigest)
         and path in _IMGPROXY_PINS
@@ -69497,7 +69501,8 @@ def _imgproxy_current_view(records: list[dict[str, Any]]) -> list[dict[str, Any]
 
 
 def _imgproxy_live_bytes(path: str) -> bytes:
-    return (_CLEANUP1212_ROOT / path).read_bytes()
+    # The newer load profile layer restores its predecessor first.
+    return _profiledrop_source_if_current(path, (_CLEANUP1212_ROOT / path).read_bytes())
 
 
 def test_imgproxy_removal_restores_exact_predecessors() -> None:
@@ -69636,3 +69641,167 @@ def test_imgproxy_removal_structural_checks_decide_for_a_pinned_edit(
     )
     with pytest.raises(AssertionError, match="SHA-256 changed"):
         _imgproxy_source_predecessor(path, changed)
+
+
+# The unguarded 10,000-user k6 script is gone: the hub rejected its frames. The CI
+# job no longer inspects it and is named for what it still does, and the README row
+# describes the load profile that remains. ci.yml and README.md are bound sources, so this newest restore-only
+# layer gives every older layer the exact previous bytes. No policy record or
+# identity changes.
+# path -> (exact predecessor digest, exact current digest)
+_PROFILEDROP_PINS = {
+    ".github/workflows/ci.yml": (
+        bytes.fromhex(
+            "a7 80 17 ab f0 33 e4 19 f1 d1 b0 3c b1 df 48 e9"
+            " 72 8d 37 db 8e 2c fc df 29 3f c9 55 30 ee fd 80"
+        ),
+        bytes.fromhex(
+            "26 44 1e 9a 4f 8b 13 15 28 71 3a 4b be d3 45 46"
+            " 3c b7 3c cc 1e 67 52 f3 19 38 df 79 44 fa c4 ba"
+        ),
+    ),
+    "README.md": (
+        bytes.fromhex(
+            "1a c7 fa fb b8 be 57 49 01 e8 2f ca cb 35 2d f7"
+            " 47 37 00 a0 e4 22 1c c1 dd 84 dd 94 66 d6 1d d7"
+        ),
+        bytes.fromhex(
+            "08 79 3f e4 38 3a 6b be 84 5c 48 14 80 7b 4c e4"
+            " a8 41 ed 09 96 3d 2c 17 44 3c dc b2 00 ce 90 11"
+        ),
+    ),
+}
+# ((current fragment, predecessor fragment), ...) per path
+_PROFILEDROP_REVERSALS = {
+    ".github/workflows/ci.yml": (
+        (
+            (
+                b"  ws-stress-test:\n"
+                b"    name: WebSocket Load Script Validation (advisory)\n"
+            ),
+            (
+                b"  ws-stress-test:\n"
+                b"    name: WebSocket 10k Scenario Validation (advisory)\n"
+            ),
+        ),
+        (
+            (
+                b"\n"
+                b"  # Advisory-only validation of the WebSocket load scenario definition. Running\n"
+                b"  # that scenario requires a separately provisioned, rate-limit-adjusted stack;\n"
+            ),
+            (
+                b"\n"
+                b"  # Advisory-only validation of the 10k WebSocket scenario definition. Running\n"
+                b"  # that scenario requires a separately provisioned, rate-limit-adjusted stack;\n"
+            ),
+        ),
+        (
+            (
+                b"        run: |\n"
+                b"          k6 inspect tests/performance/ws_hub_mvp_load_test.js\n"
+            ),
+            (
+                b"        run: |\n"
+                b"          k6 inspect tests/performance/ws_hub_10k_test.js\n"
+                b"          k6 inspect tests/performance/ws_hub_mvp_load_test.js\n"
+            ),
+        ),
+    ),
+    "README.md": (
+        (
+            (
+                b"| **Schedule conflict solver** | Native batch input is capped at 2,500 items. Criterion fixtures cover 10, 50, 100 and 500 items; the benchmark fixture rejects values above 576. | Input and benchmark-profile limits, not comparative latency. |\n"
+                b"| **WebSocket load profile (ws-hub)** | 1,000 connections in 500 pairs sending 100 messages per second for 30 minutes. Thresholds are delivery p95 at most 500 ms, no duplicate deliveries, no send failures and at least 175,000 delivered messages. | Load-profile checks, not a measured result. |\n"
+                b"| **Gateway L1 revocation cache** | Positive revocation tombstones only; probabilistic XFetch early refresh requests a live Redis recheck before TTL expiry. | Reduces synchronized recheck risk; it does not guarantee zero cache stampedes. |\n"
+            ),
+            (
+                b"| **Schedule conflict solver** | Native batch input is capped at 2,500 items. Criterion fixtures cover 10, 50, 100 and 500 items; the benchmark fixture rejects values above 576. | Input and benchmark-profile limits, not comparative latency. |\n"
+                b"| **WebSocket stress profile (ws-hub)** | 10,000 virtual users. With a relaxed upgrade limiter, thresholds are auth errors <1%, p95 connection setup under 2 seconds, more than 50,000 received messages and at least 100 successful upgrades. A default single-IP run expects 429 responses. | Stress-profile checks, not requests-per-second throughput. |\n"
+                b"| **Gateway L1 revocation cache** | Positive revocation tombstones only; probabilistic XFetch early refresh requests a live Redis recheck before TTL expiry. | Reduces synchronized recheck risk; it does not guarantee zero cache stampedes. |\n"
+            ),
+        ),
+    ),
+}
+
+
+def _profiledrop_source_predecessor(path: str, actual: bytes) -> bytes:
+    pins = _PROFILEDROP_PINS.get(path)
+    if isinstance(actual, _ProjectedDigest) or pins is None:
+        return actual
+    previous, current = pins
+    digest = hashlib.sha256(actual).digest()
+    if digest == previous:
+        return actual
+    message = f"conditional disposition source file SHA-256 changed: {path}"
+    assert digest == current, message
+    restored = actual
+    for current_fragment, predecessor_fragment in _PROFILEDROP_REVERSALS[path]:
+        assert restored.count(current_fragment) == 1, message
+        assert restored.count(predecessor_fragment) == 0, message
+        restored = restored.replace(current_fragment, predecessor_fragment, 1)
+    assert hashlib.sha256(restored).digest() == previous, message
+    return restored
+
+
+def _profiledrop_source_if_current(path: str, actual: bytes) -> bytes:
+    if (
+        not isinstance(actual, _ProjectedDigest)
+        and path in _PROFILEDROP_PINS
+        and hashlib.sha256(actual).digest() == _PROFILEDROP_PINS[path][1]
+    ):
+        return _profiledrop_source_predecessor(path, actual)
+    return actual
+
+
+def _profiledrop_live_bytes(path: str) -> bytes:
+    return (_CLEANUP1212_ROOT / path).read_bytes()
+
+
+def test_profiledrop_restores_the_exact_predecessors() -> None:
+    for path, (previous, current) in _PROFILEDROP_PINS.items():
+        live = _profiledrop_live_bytes(path)
+        assert hashlib.sha256(live).digest() == current
+        restored = _profiledrop_source_predecessor(path, live)
+        assert hashlib.sha256(restored).digest() == previous
+        assert _profiledrop_source_predecessor(path, restored) == restored
+        assert _profiledrop_source_if_current(path, live) == restored
+        assert _profiledrop_source_if_current(path, restored) == restored
+        # An unknown generation passes through to the older layers unchanged.
+        assert _profiledrop_source_if_current(path, live + b"\n") == live + b"\n"
+    assert _profiledrop_source_predecessor("unrelated", b"same") == b"same"
+    assert _profiledrop_source_if_current("unrelated", b"same") == b"same"
+
+
+def test_profiledrop_layer_heads_the_source_chain() -> None:
+    # Every older layer sees the previous generation whatever path reaches it.
+    for path in _PROFILEDROP_PINS:
+        live = _profiledrop_live_bytes(path)
+        restored = _profiledrop_source_predecessor(path, live)
+        assert restored != live
+        for layer in (
+            _spanscrub_source_if_current,
+            _spanscrub_source_predecessor,
+            _sentryquiet_source_if_current,
+        ):
+            assert layer(path, live) == layer(path, restored)
+
+
+@pytest.mark.parametrize("path", sorted(_PROFILEDROP_PINS))
+@pytest.mark.parametrize("mutation", ["missing", "reintroduced"])
+def test_profiledrop_structural_checks_decide_for_a_pinned_edit(
+    path: str, mutation: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    actual = _profiledrop_live_bytes(path)
+    current_fragment, predecessor_fragment = _PROFILEDROP_REVERSALS[path][0]
+    if mutation == "missing":
+        changed = actual.replace(current_fragment, b"", 1)
+    else:
+        changed = actual + predecessor_fragment
+    previous, _current = _PROFILEDROP_PINS[path]
+    # Pin the edited bytes as current so only the text checks decide.
+    monkeypatch.setitem(
+        _PROFILEDROP_PINS, path, (previous, hashlib.sha256(changed).digest())
+    )
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _profiledrop_source_predecessor(path, changed)
