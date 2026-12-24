@@ -389,14 +389,14 @@ class _TenantSettingDatabase:
         restore_fails: bool = False,
         scan_error: Exception | None = None,
     ) -> None:
-        self.settings_written: list[tuple[str, str]] = []
+        self.settings_written: list[tuple[str, str, int]] = []
         self._scan_error = scan_error
         self._engine = create_engine("sqlite://")
 
-        def set_config(name: str, value: str, _local: int) -> None:
+        def set_config(name: str, value: str, local: int) -> None:
             if restore_fails:
                 raise ValueError("restore refused")
-            self.settings_written.append((name, value))
+            self.settings_written.append((name, value, local))
 
         @listens_for(self._engine, "connect")
         def _provide_functions(dbapi_connection, _record) -> None:
@@ -441,7 +441,8 @@ async def test_generate_schedule_reminders_restores_the_tenant_setting(
 
     assert await _run_as_postgresql(monkeypatch, database) == 0
 
-    assert database.settings_written == [("app.current_tenant", restored)]
+    # The last argument keeps the setting inside the transaction.
+    assert database.settings_written == [("app.current_tenant", restored, 1)]
 
 
 @pytest.mark.asyncio
@@ -502,8 +503,8 @@ async def test_generate_reminders_tenant_scoped_locks_and_same_tenant_dedupe(
         ) -> _FakeResult:
             self.statements.append((statement, params))
             sql = str(statement)
-            if "current_setting" in sql:
-                return _FakeResult(value=None)
+            if "current_setting" in sql or "set_config" in sql:
+                return await tenant_settings.execute(statement, params)
             if "pg_advisory_xact_lock" in sql:
                 return _FakeResult()
             if "FROM schedule" in sql:
@@ -520,10 +521,9 @@ async def test_generate_reminders_tenant_scoped_locks_and_same_tenant_dedupe(
                 )
             if "FROM notifications" in sql:
                 return _FakeResult(rows=[(user_a, dedupe_a, tenant_a)])
-            if "set_config" in sql:
-                return _FakeResult()
             raise AssertionError(f"Unexpected query: {sql}")
 
+    tenant_settings = _TenantSettingDatabase(current=None)
     session = _PgSession()
     created_calls: list[tuple[str, list[uuid.UUID]]] = []
 
@@ -555,10 +555,10 @@ async def test_generate_reminders_tenant_scoped_locks_and_same_tenant_dedupe(
     ]
     assert lock_keys == sorted([dedupe_a, dedupe_b])
 
-    tenant_contexts = [
-        params for stmt, params in session.statements if "set_config" in str(stmt)
+    assert tenant_settings.settings_written == [
+        ("app.current_tenant", str(tenant_b), 1),
+        ("app.current_tenant", "", 1),
     ]
-    assert tenant_contexts == [{"tenant_id": str(tenant_b)}, {"tenant_id": ""}]
 
 
 @pytest.mark.asyncio

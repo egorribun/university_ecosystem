@@ -281,7 +281,14 @@ def test_configure_middleware_skips_optional_layers_when_disabled_or_empty():
     assert setup.BrotliMiddleware not in registered
     assert setup.ProxyHeadersMiddleware not in registered
     assert setup.TrustedHostMiddleware not in registered
-    assert RequestIDMiddleware in registered
+    assert registered == [
+        setup.NulCharacterGuardMiddleware,
+        ContentSizeLimitMiddleware,
+        ResponseHardeningMiddleware,
+        SecurityHeadersMiddleware,
+        setup.SearchTextPrivacyMiddleware,
+        RequestIDMiddleware,
+    ]
 
 
 def test_promote_prometheus_middleware_handles_missing_and_present_entries():
@@ -406,11 +413,5 @@ def test_configure_middleware_skips_proxy_headers_when_unavailable():
         setup.configure_middleware(app, settings)
 
     registered = [entry.args[0] for entry in app.add_middleware.call_args_list]
-    assert registered == [
-        setup.NulCharacterGuardMiddleware,
-        ContentSizeLimitMiddleware,
-        ResponseHardeningMiddleware,
-        SecurityHeadersMiddleware,
-        setup.SearchTextPrivacyMiddleware,
-        RequestIDMiddleware,
-    ]
+    assert None not in registered
+    assert RequestIDMiddleware in registered
