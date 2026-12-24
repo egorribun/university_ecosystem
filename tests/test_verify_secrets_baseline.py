@@ -67663,15 +67663,17 @@ def test_spanscrub_structural_checks_decide_for_a_pinned_edit(
 
 # The kind edge profile: the frontend gets its own SPIFFE identity for the
 # ssr-proxy sidecar, the gateway takes optional Pod annotations (its address pool),
-# and the hosted proof sets the identity the chart now requires. This newest layer
-# heads the source chain and gives every older layer the exact previous bytes. No
-# identity is added: the inventory stays 524/242/27/15.
+# and the hosted proof and the MFA render contract set the identity the chart now
+# requires. This newest layer heads the source chain and gives every older layer
+# the exact previous bytes. No identity is added: the inventory stays
+# 524/242/27/15.
 _KINDEDGE_VALUES = "charts/university-ecosystem/values.yaml"
 _KINDEDGE_SCHEMA = "charts/university-ecosystem/values.schema.json"
 _KINDEDGE_STAGING = "charts/university-ecosystem/values-staging.yaml"
 _KINDEDGE_BACKEND = "charts/university-ecosystem/templates/backend-deployment.yaml"
 _KINDEDGE_GATEWAY = "charts/university-ecosystem/templates/gateway-deployment.yaml"
 _KINDEDGE_PROOF = "scripts/kind/internal_mtls_proof.sh"
+_KINDEDGE_MFA = "tests/test_mfa_helm_contract.py"
 # path -> (exact predecessor digest, exact current digest)
 _KINDEDGE_PINS = {
     _KINDEDGE_VALUES: (
@@ -67732,6 +67734,16 @@ _KINDEDGE_PINS = {
         bytes.fromhex(
             "8b 80 9f 99 77 42 c8 bd 0a a6 41 92 7c df 62 ca"
             " 7a 1c cb 49 7d d7 00 77 5e a2 57 6d fe 2c 1d 0d"
+        ),
+    ),
+    _KINDEDGE_MFA: (
+        bytes.fromhex(
+            "51 ad 4d 25 0b c5 6e c7 a2 92 7a fb 18 27 3f ee"
+            " 0b 37 7e 73 b7 7e b2 77 0a 19 12 8e 4c c3 e8 2e"
+        ),
+        bytes.fromhex(
+            "ca c1 a7 fd fa 31 6a be d3 ed 37 d3 8e 1d 2f cf"
+            " bc 2b 58 b2 d1 85 9d 65 8f 53 25 36 db ca 18 8c"
         ),
     ),
 }
@@ -67932,6 +67944,24 @@ _KINDEDGE_REVERSALS = {
             (
                 b"    --set fileProcessor.enabled=true \\\n"
                 b'    --set-file "backend.config.jwtPrivateKeyPEM=${WORK_DIR}/jwt-private.pem" \\\n'
+            ),
+        ),
+    ),
+    _KINDEDGE_MFA: (
+        (
+            (
+                b'    "internalHttpMTLS.gatewaySpiffeID=spiffe://university.ecosystem/ns/university-ecosystem/sa/gateway",\n'
+                b'    "--set-string",\n'
+                b'    "internalHttpMTLS.frontendSpiffeID=spiffe://university.ecosystem/ns/university-ecosystem/sa/frontend",\n'
+                b'    "--set-string",\n'
+                b'    "internalHttpMTLS.wsHubSpiffeID=spiffe://university.ecosystem/ns/university-ecosystem/sa/ws-hub",\n'
+                b'    "--set-string",\n'
+            ),
+            (
+                b'    "internalHttpMTLS.gatewaySpiffeID=spiffe://university.ecosystem/ns/university-ecosystem/sa/gateway",\n'
+                b'    "--set-string",\n'
+                b'    "internalHttpMTLS.wsHubSpiffeID=spiffe://university.ecosystem/ns/university-ecosystem/sa/ws-hub",\n'
+                b'    "--set-string",\n'
             ),
         ),
     ),
