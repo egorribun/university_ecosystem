@@ -182,6 +182,7 @@ async def test_connection_lifecycle_is_logged_and_rate_limited() -> None:
 
     with (
         patch.object(module, "settings", _limits(ws_max_connections_per_user=1)),
+        patch.object(module, "_room_semaphores", {}),
         captured_log_events(module) as events,
     ):
         assert await manager.connect(first, user_id, session_jti="one") is True
