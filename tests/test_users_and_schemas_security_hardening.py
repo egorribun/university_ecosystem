@@ -557,8 +557,6 @@ async def test_be_svc_007_confirm_email_change_locked_all_branches(monkeypatch) 
     auth_service.uow.__aexit__ = AsyncMock(return_value=None)
     auth_service.auth_repo = MagicMock()
     auth_service.auth_repo.db = AsyncMock()
-    auth_service.auth_repo.mark_email_change_token_used = AsyncMock()
-    auth_service.auth_repo.invalidate_other_email_change_tokens = AsyncMock()
     auth_service.user_repo = MagicMock()
     auth_service.user_repo.check_email_exists = AsyncMock(return_value=False)
 
