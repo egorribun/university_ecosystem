@@ -2,7 +2,7 @@ import { create } from "zustand"
 
 import { useAuthStore } from "@/stores/useAuthStore"
 
-type LogoutNotice = "server-unconfirmed"
+type LogoutNotice = "server-unconfirmed" | "session-ended"
 
 type LogoutNoticeState = {
   notice: LogoutNotice | null
@@ -19,6 +19,7 @@ type LogoutNoticeState = {
   /** The last sign-out chosen from the account menu failed, timed out or kept the account. */
   failed: boolean
   markUnconfirmed: () => void
+  markSessionEnded: () => void
   clear: () => void
   markOfflineChangesDiscarded: () => void
   clearOfflineChangesDiscarded: () => void
@@ -41,6 +42,7 @@ export const useLogoutNoticeStore = create<LogoutNoticeState>((set) => ({
   pending: false,
   failed: false,
   markUnconfirmed: () => set({ notice: "server-unconfirmed" }),
+  markSessionEnded: () => set({ notice: "session-ended" }),
   // A confirmed sign-in or sign-out ends the uncertainty, a previous sign-out
   // and the account menu's report of one that did not finish.
   clear: () => set({ notice: null, signedOut: false, failed: false }),
@@ -53,6 +55,8 @@ export const useLogoutNoticeStore = create<LogoutNoticeState>((set) => ({
 }))
 
 export const markLogoutUnconfirmed = () => useLogoutNoticeStore.getState().markUnconfirmed()
+
+export const markSessionEnded = () => useLogoutNoticeStore.getState().markSessionEnded()
 
 export const clearLogoutNotice = () => useLogoutNoticeStore.getState().clear()
 
