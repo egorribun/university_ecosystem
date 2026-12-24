@@ -586,3 +586,22 @@ async def test_own_lessons_are_ordered_by_day_and_time_up_to_the_limit(
     assert await slots() == ordered
     monkeypatch.setattr(teacher_links, "_MAX_OWN_LESSONS", 2)
     assert await slots() == ordered[:2]
+
+
+async def test_a_bulk_link_records_each_lesson_in_the_schedule_history(
+    db_session: AsyncSession, user_factory: UserFactory
+) -> None:
+    teacher = await user_factory(role="teacher")
+    group = models.Group(id=uuid.uuid4(), name="CS-301")
+    lesson_row = row_of(group, "Own")
+    db_session.add_all([group, lesson_row])
+    await db_session.commit()
+
+    await teacher_links.link_teacher_name(db_session, "Own", teacher.id, tenant_id=None)
+
+    (event,) = (await db_session.scalars(select(StoredEvent))).all()
+    assert (event.aggregate_type, event.aggregate_id) == (
+        "schedule",
+        str(lesson_row.id),
+    )
+    assert event.payload["schedule_id"] == str(lesson_row.id)
