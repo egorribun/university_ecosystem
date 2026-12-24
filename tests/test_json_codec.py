@@ -218,3 +218,35 @@ async def test_task_enqueue_uuid_roundtrip_uses_codec() -> None:
     with pytest.raises(TypeError, match="not JSON serializable"):
         await task_broker.enqueue("notifications.uuid", object())
     assert jetstream.publish.await_count == 1
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        (math.inf, "[null]"),
+        (-math.inf, "[null]"),
+        (math.nan, "[null]"),
+        ("Infinity NaN", '["Infinity NaN"]'),
+    ],
+)
+def test_dumps_str_nulls_a_lone_non_finite_float(value: Any, expected: str) -> None:
+    assert json_codec.dumps_str([value]) == expected
+
+
+@pytest.mark.parametrize(
+    ("data", "message"),
+    [
+        ('"\ud800"', "Surrogates are not valid UTF-8"),
+        (b'"\\ud800"', "Lone surrogate escape"),
+        ("[" * 200_000 + "]" * 200_000, "Maximum nesting depth exceeded"),
+    ],
+    ids=["raw-surrogate", "lone-escape", "too-deep"],
+)
+def test_loads_reports_why_a_whole_document_was_refused(
+    data: Any, message: str
+) -> None:
+    with pytest.raises(json_codec.JSONDecodeError) as caught:
+        json_codec.loads(data)
+
+    assert caught.value.msg == message
+    assert caught.value.pos == 0
