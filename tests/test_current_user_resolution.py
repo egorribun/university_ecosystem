@@ -105,11 +105,11 @@ def world(monkeypatch, db_session, user_factory):
         tokens[bearer] = {"sub": str(user.id), "jti": session.jti, **(claims or {})}
         return user, session
 
-    async def resolve(headers=None, *, bearer="bearer-token", cookie=None):
+    def request_with(headers=None, cookie=None) -> Request:
         sent = {"accept-language": "ru", "user-agent": BROWSER, **(headers or {})}
         if cookie:
             sent["cookie"] = f"access_token_v2={cookie}"
-        request = Request(
+        return Request(
             {
                 "type": "http",
                 "method": "GET",
@@ -122,7 +122,10 @@ def world(monkeypatch, db_session, user_factory):
                 ],
             }
         )
-        user = await auth._resolve_current_user(request, bearer, db_session, cache)
+
+    async def resolve(headers=None, *, bearer="bearer-token", cookie=None):
+        request = request_with(headers, cookie)
+        user = await auth.get_current_user(request, bearer, db_session, cache)
         return user, request
 
     return SimpleNamespace(
@@ -134,6 +137,7 @@ def world(monkeypatch, db_session, user_factory):
         db=db_session,
         signed_in=signed_in,
         resolve=resolve,
+        request=request_with,
     )
 
 
@@ -657,41 +661,53 @@ async def test_non_admin_is_forbidden_in_the_request_locale():
     assert error.detail == FORBIDDEN
 
 
-@pytest.mark.parametrize("code", [401, 403, 503])
-async def test_optional_user_hides_only_missing_authentication(monkeypatch, code):
-    async def resolve(*_args):
-        raise HTTPException(status_code=code)
+def _optional_calls(world, monkeypatch, bearer):
+    """Both optional adapters for one request, not yet awaited."""
+    monkeypatch.setattr(auth, "get_redis_session_service", lambda: world.cache)
+    yield auth.get_current_user_optional(world.request(), bearer, world.db)
+    yield call_injected(
+        auth.get_current_user_optional_from_dishka,
+        request=world.request(),
+        token=bearer,
+        provides={"AsyncDatabaseSession": world.db, "RedisSessionService": world.cache},
+    )
 
-    monkeypatch.setattr(auth, "_resolve_current_user", resolve)
-    calls = [
-        auth.get_current_user_optional(_guarded_request(None), None, object()),
-        call_injected(
-            auth.get_current_user_optional_from_dishka,
-            request=_guarded_request(None),
-            token=None,
-            provides={
-                "AsyncDatabaseSession": object(),
-                "RedisSessionService": object(),
-            },
-        ),
-    ]
 
-    for call in calls:
-        if code == 401:
-            assert await call is None
-        else:
-            await _refusal(call, code)
+async def test_optional_user_is_nobody_without_authentication(world, monkeypatch):
+    for call in _optional_calls(world, monkeypatch, "unknown-token"):
+        assert await call is None
+
+
+async def test_optional_user_keeps_the_refusal_of_a_taken_over_session(
+    world, monkeypatch
+):
+    for adapter in (0, 1):
+        # The first refusal revokes its session, so each adapter gets its own.
+        bearer = f"token-{adapter}"
+        await world.signed_in(
+            bearer=bearer, user_agent="Stored/1.0", fingerprint_hash="stored"
+        )
+        calls = list(_optional_calls(world, monkeypatch, bearer))
+        calls.pop(1 - adapter).close()
+
+        await _refusal(calls[0], status.HTTP_403_FORBIDDEN)
+
+
+async def test_optional_user_keeps_a_verification_outage_visible(world, monkeypatch):
+    await world.signed_in()
+    world.revocations.failure = OSError("down")
+
+    for call in _optional_calls(world, monkeypatch, "bearer-token"):
+        await _refusal(call, status.HTTP_503_SERVICE_UNAVAILABLE)
 
 
 # --- what operators are told --------------------------------------------------
 
 
 @pytest.fixture
-def auth_events(monkeypatch):
+def auth_events():
     """The log events of the authentication dependency."""
-    stand_in = SimpleNamespace(logger=None)
-    with captured_log_events(stand_in) as events:
-        monkeypatch.setattr(auth, "_logger", stand_in.logger)
+    with captured_log_events(auth) as events:
         yield events
 
 

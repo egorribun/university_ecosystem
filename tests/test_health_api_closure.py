@@ -2,12 +2,13 @@ from __future__ import annotations
 
 import asyncio
 import json
+import sqlite3
+from contextlib import closing
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from fastapi import HTTPException, status
-from sqlalchemy import create_engine
 
 from app.api import health
 from app.api.health import _lightweight_storage_probe
@@ -872,9 +873,10 @@ class _Clock:
     def __init__(self, monkeypatch) -> None:
         self.now = 100.0
         loop = asyncio.get_running_loop()
-        real_time = loop.time
-        self.skipped = 0.0
-        monkeypatch.setattr(loop, "time", lambda: real_time() + self.skipped)
+        # The loop time stands still: only probes move it, so no real time counts.
+        started = loop.time()
+        self.advanced = 0.0
+        monkeypatch.setattr(loop, "time", lambda: started + self.advanced)
         monkeypatch.setattr(
             health,
             "time",
@@ -883,7 +885,7 @@ class _Clock:
 
     async def take(self, seconds: float) -> None:
         self.now += seconds
-        self.skipped += seconds
+        self.advanced += seconds
         # Give an expired deadline the loop turns it needs to cancel the probe.
         for _ in range(3):
             await asyncio.sleep(0)
@@ -922,14 +924,11 @@ def _timed_stack(monkeypatch, seconds: dict[str, float]):
 
         return probe
 
-    database = create_engine("sqlite://")
-    with database.begin() as setup:
-        setup.exec_driver_sql("CREATE TABLE notification_queue_jobs (id INTEGER)")
-
     async def execute(statement):
         # A real database refuses anything that is not a valid statement.
-        with database.connect() as real:
-            real.execute(statement)
+        with closing(sqlite3.connect(":memory:")) as real:
+            real.execute("CREATE TABLE notification_queue_jobs (id INTEGER)")
+            real.execute(str(statement))
         name = "queue" if "notification_queue" in str(statement) else "db"
         await takes(name)()
 

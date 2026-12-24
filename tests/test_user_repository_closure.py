@@ -484,13 +484,16 @@ async def test_search_by_name_pages_twenty_active_matches_with_their_factors(
     db_session.expunge_all()
     repo = UserRepository(db_session)
     # PostgreSQL compares LIKE with case; make the SQLite database do the same.
-    await db_session.execute(text("PRAGMA case_sensitive_like = ON"))
+    sqlite = db_session.get_bind().dialect.name == "sqlite"
+    if sqlite:
+        await db_session.execute(text("PRAGMA case_sensitive_like = ON"))
     try:
         first_page = await repo.search_by_name("  SEARCHABLE person ")
         rest = await repo.search_by_name("searchable person", skip=20)
         two = await repo.search_by_name("searchable person", limit=2)
     finally:
-        await db_session.execute(text("PRAGMA case_sensitive_like = OFF"))
+        if sqlite:
+            await db_session.execute(text("PRAGMA case_sensitive_like = OFF"))
 
     assert len(first_page) == 20
     assert len(rest) == 2
