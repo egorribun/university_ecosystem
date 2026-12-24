@@ -59,7 +59,8 @@ def storage_scope_identifier(
         root = os.path.normcase(str(backend.base_dir.resolve()))
         material = f"filesystem\0{root}"
     elif isinstance(backend, S3Storage):
-        endpoint = (backend._endpoint_url or "aws").rstrip("/").casefold()
+        url = backend._endpoint_url
+        endpoint = url.rstrip("/").casefold() if url else "aws"
         material = f"s3\0{endpoint}\0{backend.bucket}"
     else:
         raise TypeError("Unsupported quarantine storage backend")

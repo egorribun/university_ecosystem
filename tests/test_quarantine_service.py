@@ -567,7 +567,9 @@ async def test_unsupported_database_dialect_fails_before_inventory(
         StaticFSStorage(tmp_path), session_factory=_EmptySessionFactory("mysql")
     )
 
-    with pytest.raises(RuntimeError, match="require PostgreSQL or SQLite"):
+    with pytest.raises(
+        RuntimeError, match=r"^Quarantine reservations require PostgreSQL or SQLite$"
+    ):
         await service.ensure_inventory_complete()
 
 
@@ -781,7 +783,9 @@ async def test_inventory_refuses_dialect_change_before_import_commit(
         explicit_scope_id="dialect-change-test",
     )
 
-    with pytest.raises(RuntimeError, match="require PostgreSQL or SQLite"):
+    with pytest.raises(
+        RuntimeError, match=r"^Quarantine reservations require PostgreSQL or SQLite$"
+    ):
         await service.ensure_inventory_complete()
 
     async with ledger_factory() as session:
@@ -1299,3 +1303,22 @@ async def test_state_changes_touch_only_the_named_reservation(
         "second": "stored",
         "third": "deleting",
     }
+
+
+async def test_one_sweep_releases_at_most_a_hundred_reservations_by_default(
+    tmp_path: Path,
+    ledger_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    service = _service(StaticFSStorage(tmp_path), ledger_factory)
+    for number in range(101):
+        await service.store(f"quarantine/expired-{number}.bin", b"x")
+    async with ledger_factory() as session:
+        await session.execute(
+            update(QuarantineReservation).values(
+                expires_at=datetime.now(UTC) - timedelta(seconds=1)
+            )
+        )
+        await session.commit()
+
+    assert await service.sweep_once() == 100
+    assert await service.sweep_once() == 1

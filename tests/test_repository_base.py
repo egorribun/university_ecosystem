@@ -618,6 +618,18 @@ async def test_get_locks_the_row_only_on_request(mock_db, wants_lock) -> None:
     assert compiled.endswith("FOR UPDATE") is wants_lock
 
 
+async def test_update_reads_the_row_without_locking_it(mock_db) -> None:
+    result = MagicMock()
+    result.scalars.return_value.first.return_value = None
+    mock_db.execute.return_value = result
+
+    assert await BookRepository(mock_db).update(_book_id(1), {"title": "z"}) is None
+
+    statement = mock_db.execute.await_args.args[0]
+    compiled = str(statement.compile(dialect=postgresql.dialect()))
+    assert not compiled.endswith("FOR UPDATE")
+
+
 def test_cursor_and_id_errors_name_the_problem() -> None:
     repo = BookRepository(MagicMock())
 
