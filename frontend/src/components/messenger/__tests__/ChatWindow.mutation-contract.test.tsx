@@ -1500,4 +1500,19 @@ describe("ChatWindow motion and layout mutation contract", () => {
     const pill = screen.getByTestId("reaction-👍")
     expect(() => fireEvent.click(pill)).not.toThrow()
   })
+
+  it("watches the reader's scrolling without holding the browser's scroll back", () => {
+    const listen = vi.spyOn(HTMLElement.prototype, "addEventListener")
+    const messages = [
+      { id: "1", text: "Hello", sender: "contact" as const, time: "10:00" },
+    ] as unknown as Parameters<typeof ChatWindow>[0]["messages"]
+
+    render(<ChatWindow messages={messages} />)
+
+    for (const type of ["wheel", "touchmove"]) {
+      const options = listen.mock.calls.filter(([event]) => event === type).map((call) => call[2])
+      expect(options).toContainEqual({ passive: true })
+    }
+    listen.mockRestore()
+  })
 })

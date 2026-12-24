@@ -234,108 +234,42 @@ export const sanitizeBuffer = (buffer: unknown): ActiveToast[] => {
   return buffer.map(toActiveToast).filter((item): item is ActiveToast => item !== null)
 }
 
-let memoryBuffer: ActiveToast[] = []
-let memoryBufferUserId: string | null = null
-let memoryBufferRevision: number | null = null
-
-function clearMemoryBuffer(): void {
-  memoryBuffer = []
-  memoryBufferUserId = null
-  memoryBufferRevision = null
-}
-
-const getCurrentBufferUserId = getCurrentPushUserId
-
 /** @internal Legacy data has no trustworthy owner and is discarded without reading. */
 function clearLegacyBuffer(): void {
-  const storage = getToastStorage()
-  if (storage === null) return
   try {
-    const removeItem = storage.removeItem
-    if (typeof removeItem === "function") removeItem.call(storage, LEGACY_BUFFER_STORAGE_KEY)
+    // A runtime without storage throws here, like a blocked one.
+    getToastStorage()!.removeItem(LEGACY_BUFFER_STORAGE_KEY)
   } catch {
     // Ignore unavailable storage.
   }
 }
 
-/** @internal Clear only in-memory data; the message bus removes persisted data. */
-function clearMemoryBufferForUser(userId: string): void {
-  if (memoryBufferUserId !== userId) return
-  memoryBuffer = []
-  memoryBufferUserId = null
-  memoryBufferRevision = null
-}
-
 /** @internal Storage read is deliberately fail-closed. */
 export const readBuffer = (): ActiveToast[] => {
-  const storage = getToastStorage()
-  if (storage === null) {
-    clearMemoryBuffer()
-    return memoryBuffer
-  }
-
-  const identity = getCurrentPushIdentitySnapshot()
-  const userId = identity.userId
-  if (userId === null) {
-    clearMemoryBuffer()
-    return memoryBuffer
-  }
-  if (memoryBufferUserId !== userId || memoryBufferRevision !== identity.revision) {
-    memoryBuffer = []
-    memoryBufferUserId = userId
-    memoryBufferRevision = identity.revision
-  }
-
-  const getItem = storage.getItem
-  if (typeof getItem !== "function") {
-    clearMemoryBuffer()
-    return memoryBuffer
-  }
+  const userId = getCurrentPushUserId()
+  if (userId === null) return []
   try {
-    const raw = getItem.call(storage, getBufferStorageKey(userId))
-    if (!raw) {
-      memoryBuffer = []
-      return memoryBuffer
-    }
-    const parsed = JSON.parse(raw) as unknown
-    memoryBuffer = sanitizeBuffer(parsed)
-    return memoryBuffer
+    // Unavailable storage, an absent key and a damaged value all read as empty.
+    const raw = getToastStorage()!.getItem(getBufferStorageKey(userId))
+    return raw ? sanitizeBuffer(JSON.parse(raw)) : []
   } catch {
-    clearMemoryBuffer()
-    return memoryBuffer
+    return []
   }
 }
 /** @internal Storage write is best-effort and never breaks notification delivery. */
 export const writeBuffer = (buffer: ActiveToast[]) => {
-  const storage = getToastStorage()
-  if (storage === null) {
-    clearMemoryBuffer()
-    return
-  }
-
-  const identity = getCurrentPushIdentitySnapshot()
-  const userId = identity.userId
-  if (userId === null) {
-    clearMemoryBuffer()
-    return
-  }
-
-  memoryBuffer = buffer.slice(-MAX_BUFFER_SIZE)
-  memoryBufferUserId = userId
-  memoryBufferRevision = identity.revision
-  const setItem = storage.setItem
-  if (typeof setItem !== "function") {
-    clearMemoryBuffer()
-    return
-  }
+  const userId = getCurrentPushUserId()
+  if (userId === null) return
   try {
-    setItem.call(storage, getBufferStorageKey(userId), JSON.stringify(memoryBuffer))
+    getToastStorage()!.setItem(
+      getBufferStorageKey(userId),
+      JSON.stringify(buffer.slice(-MAX_BUFFER_SIZE))
+    )
   } catch (_e) {
-    clearMemoryBuffer()
+    // Without storage the message is simply not kept for later.
   }
 }
 export const bufferToast = (toast: ActiveToast) => {
-  if (getCurrentBufferUserId() === null) return
   const existing = readBuffer()
   const deduped = existing.filter((item) => item.id !== toast.id)
   deduped.push(toast)
@@ -420,17 +354,17 @@ export default function LivePushToasts() {
     clearLegacyBuffer()
     const previousIdentity = activeIdentityRef.current
     if (previousIdentity.revision === identitySnapshot.revision) {
+      // While this render still shows a signed-out identity, an account that has
+      // signed in since is flushed by the pass below, after the queue is emptied.
       if (confirmedUserId !== null && shouldFlushBufferedToasts(document.visibilityState)) {
         flushBufferedToasts()
       }
       return
     }
 
-    if (previousIdentity.userId !== null) clearMemoryBufferForUser(previousIdentity.userId)
     activeIdentityRef.current = identitySnapshot
     setQueue([])
     setCurrent(null)
-    setOpen(false)
     seenToastIdsRef.current.clear()
     clearCloseTimer(closeTimerRef.current)
     closeTimerRef.current = null
@@ -476,17 +410,13 @@ export default function LivePushToasts() {
 
   const [subscribeVisibility] = useState<(onStoreChange: () => void) => () => void>(
     () => (onStoreChange: () => void) => {
-      const flushWhenVisible = () => {
-        if (!shouldFlushBufferedToasts(document.visibilityState)) return
-        flushBufferedToasts()
-      }
+      // Mounting while visible is covered by the account effect above.
       const handleVisibilityChange = () => {
-        flushWhenVisible()
+        if (shouldFlushBufferedToasts(document.visibilityState)) flushBufferedToasts()
         onStoreChange()
       }
 
       document.addEventListener("visibilitychange", handleVisibilityChange)
-      flushWhenVisible()
 
       return () => document.removeEventListener("visibilitychange", handleVisibilityChange)
     }
@@ -496,14 +426,13 @@ export default function LivePushToasts() {
   useEffect(() => {
     if (current || queue.length === 0) return
     const next = queue[0]!
-    if (next.ownerId !== confirmedUserId || next.ownerRevision !== identitySnapshot.revision) {
-      setQueue((prev) => prev.slice(1))
-      return
-    }
+    // Queued for an account that is gone: the account effect above has already
+    // emptied the queue in this same commit.
+    if (next.ownerRevision !== identitySnapshot.revision) return
     setCurrent(next)
     setQueue((prev) => prev.slice(1))
     setOpen(true)
-  }, [confirmedUserId, current, identitySnapshot.revision, queue])
+  }, [current, identitySnapshot.revision, queue])
 
   const [handleClose] = useState<() => void>(() => () => {
     setOpen(false)
@@ -525,16 +454,11 @@ export default function LivePushToasts() {
   }, [currentToast, handleClose])
 
   useEffect(() => {
-    if (
-      open &&
-      currentToast &&
-      current?.ownerId === confirmedUserId &&
-      current?.ownerRevision === identitySnapshot.revision
-    ) {
-      const timer = setTimeout(handleClose, TIMEOUTS.TOAST_LONG)
-      return () => clearTimeout(timer)
-    }
-  }, [confirmedUserId, current, currentToast, identitySnapshot.revision, open, handleClose])
+    if (!open) return
+    const timer = setTimeout(handleClose, TIMEOUTS.TOAST_LONG)
+    return () => clearTimeout(timer)
+    // `current` restarts the time for every new toast.
+  }, [current, open, handleClose])
 
   const severity = resolveSeverity(currentToast)
   const { title, body } = resolveToastContent(currentToast, t)
@@ -570,9 +494,8 @@ export default function LivePushToasts() {
     >
       <AnimatePresence>
         {shouldRenderToast(
-          open === true &&
-            current?.ownerId === confirmedUserId &&
-            current?.ownerRevision === identitySnapshot.revision,
+          // The revision changes with the account, so it alone names the owner.
+          open === true && current?.ownerRevision === identitySnapshot.revision,
           currentToast
         ) && (
           <m.div
@@ -611,7 +534,7 @@ export default function LivePushToasts() {
                 {body}
               </p>
 
-              {currentToast?.url && (
+              {currentToast!.url && (
                 <button
                   onClick={handleAction}
                   className={cn(
