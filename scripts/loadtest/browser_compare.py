@@ -34,6 +34,8 @@ DEFAULT_NOISE_CV_LIMIT: dict[str, float] = {
 }
 # Total blocking time this far above the base, in milliseconds, is run noise.
 TBT_NOISE_FLOOR_MS = 50.0
+# Above this blocking time no rise counts as noise (the LHCI lab limit).
+TBT_NOISE_CEILING_MS = 200.0
 METRIC_SPECS: tuple[tuple[str, str, str, str, bool, bool], ...] = (
     ("lcp", "audits", "largest-contentful-paint", "latency", False, False),
     ("tbt", "audits", "total-blocking-time", "latency", False, True),
@@ -426,6 +428,7 @@ def compare_observations(
                     higher_is_better=higher_is_better,
                     zero_baseline=zero_baseline,
                     noise_floor=TBT_NOISE_FLOOR_MS if metric_name == "tbt" else 0.0,
+                    noise_ceiling=TBT_NOISE_CEILING_MS,
                 )
                 metrics.append(
                     {

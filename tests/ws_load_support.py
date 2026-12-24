@@ -78,6 +78,7 @@ def passing_probe() -> dict[str, float | None]:
         "probe.rss_peak_bytes": 200_000_000.0,
         "probe.goroutines_per_connection": 3.0,
         "probe.scrape_errors": 0.0,
+        "probe.restart_s": 2.0,
     }
 
 

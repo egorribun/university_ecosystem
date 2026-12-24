@@ -3700,7 +3700,7 @@ jobs:
       - name: Run migration integrity tests
         run: uv run --frozen --no-sync pytest tests/test_migrations_integrity.py -v --tb=short
 
-  # Advisory-only validation of the 10k WebSocket scenario definition. Running
+  # Advisory-only validation of the WebSocket load scenario definition. Running
   # that scenario requires a separately provisioned, rate-limit-adjusted stack;
   # CI must not pretend to execute a network smoke against an absent target.
   ws-stress-test:
@@ -3726,7 +3726,6 @@ jobs:
           sudo mv "/tmp/k6-v${k6_version}-linux-amd64/k6" /usr/local/bin/
       - name: Validate k6 script syntax
         run: |
-          k6 inspect tests/performance/ws_hub_10k_test.js
           k6 inspect tests/performance/ws_hub_mvp_load_test.js
 
   coverage-policy-gate:

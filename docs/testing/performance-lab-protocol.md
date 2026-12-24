@@ -18,7 +18,7 @@ owner. It is not policy until the owner accepts it.
 | WS load profile                                 | 1000 connections, 500 pairs, 100 messages per second, 30 minutes                                                                                                                      | plan section 12                                                                               |
 | Delivery latency                                | p95 at most 500 ms                                                                                                                                                                    | plan section 12                                                                               |
 | Lost deliveries, duplicated deliveries          | none                                                                                                                                                                                  | duplicates: `ws_hub_mvp_load_test.js`; lost: proposal (the script tolerates 175000 of 180000) |
-| Connect latency                                 | p95 at most 2000 ms                                                                                                                                                                   | `ws_hub_10k_test.js`, as an existing figure                                                   |
+| Connect latency                                 | p95 at most 2000 ms                                                                                                                                                                   | proposal                                                                                      |
 | Navbar CLS, map long tasks, lab INP, Lighthouse | below 0.1, below 50 ms, at most 200 ms at CPU 4x and Slow 4G, at least 0.95                                                                                                           | plan section 6.3                                                                              |
 | LHCI lab gate                                   | performance, accessibility and best-practices scores at least 0.95 (SEO at least 0.9 on public routes); LCP at most 2500 ms, TBT at most 200 ms, CLS at most 0.05 (medians of 3 runs) | `.lighthouserc.js`, `frontend/scripts/run-lhci.mjs`                                           |
 | Field Web Vitals                                | LCP 2500 ms, INP 200 ms, CLS 0.1 at p75                                                                                                                                               | `quality/cwv-field-policy.json`; outside the MVP and outside this protocol                    |
@@ -27,7 +27,7 @@ Every other threshold in `tests/performance/ws_load/profiles.json` is a proposal
 carries a `source` of `plan`, `existing` or `proposal`, and the report prints it beside the verdict.
 The proposals are: p99 delivery at most 1000 ms, heartbeat round trip p95 at most 250 ms, memory
 growth over the steady window at most 10 percent, goroutines back to baseline within 10 after the
-stop, reconnect p95 at most 30 s (the frontend backoff cap), revoked socket closed within 2 s at
+stop, connect latency p95 at most 2000 ms, reconnect p95 at most 30 s (the frontend backoff cap), revoked socket closed within 2 s at
 p95 and 5 s at the maximum, no frame to a revoked socket after 2 s, connect success at least 99
 percent, and every slow consumer evicted. The comparison settings below are proposals too.
 
@@ -37,10 +37,7 @@ percent, and every slow consumer evicted. The comparison settings below are prop
   on the scripts; no job executes a load run.
 - `tests/performance/ws_hub_mvp_load_test.js` is the plan profile for one scenario (steady
   fan-out of 500 pairs). It needs a fixture of 500 pairs prepared outside the repository, nine
-  or more source IPs and a disposable Compose project. `ws_hub_10k_test.js` registers users during
-  the run and sends `message` frames, which the hub rejects, so this protocol does not use it. It
-  stays because the `ws-stress-test` job inspects it and its connect-latency threshold is the
-  source of a figure in section 1.
+  or more source IPs and a disposable Compose project.
 - `tests/chaos/test_resilience.py` stops and starts ws-hub and checks the gateway answer. It does not
   measure clients.
 - ws-hub exposes `ws_hub_active_connections`, `ws_hub_active_goroutines`,
@@ -233,8 +230,9 @@ A run that lost a probe sample (`probe.scrape_errors` above 0, also before the f
 last client) is not valid: its verdict is `incomplete`, never `pass`, so it cannot enter a passing
 comparison or summary. A rule that fails on top of that still makes the verdict `fail`. In
 `reconnect_after_restart` the samples lost while the runner restarts the hub, and for 10 s after,
-are expected and not counted; a slower restart makes the run not valid. The profiles themselves are
-unchanged.
+are expected and not counted; a hub that answers again later than that makes the run not valid. The
+restart itself may take at most 60 s (`probe.restart_s`); a longer one makes the run not valid too.
+The profiles themselves are unchanged.
 
 What is not noise: a lost or duplicated message, a failed send, a closed healthy socket, a leak
 after the stop, or a revoked socket that stays open. Any of these fails the run on its own.
@@ -285,7 +283,7 @@ base/obs-02/...                      cand/obs-02/...
 
 It takes the median of the runs of an observation (`--runs-per-observation`, at least 3), requires 5
 pairs by default (`--min-pairs`, at least 3), applies the section 6 paired ratio, one-sided 95 percent
-bootstrap, noise limit and zero-baseline rules (for both CLS and TBT), treats a TBT rise below 50 ms in every pair as noise (proposal), and exits `0` (pass), `1`
+bootstrap, noise limit and zero-baseline rules (for both CLS and TBT), treats a TBT rise below 50 ms in every pair as noise while no candidate value is above 200 ms (proposal), and exits `0` (pass), `1`
 (regression), `2` (invalid evidence) or `3` (inconclusive). Metadata comes from
 `lhci-run-evidence.json` (written by `frontend/scripts/lhci-run-evidence.mjs` with the measured
 `checkout_sha`, `tracked_files_clean`, `runtime.host` and `runtime.node_version`) plus the LHR files

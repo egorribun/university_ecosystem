@@ -387,6 +387,25 @@ def test_only_the_planned_hub_restart_may_lose_samples(
     assert (lost == 0) is (expected == cli.EXIT_OK)
 
 
+@pytest.mark.parametrize(
+    ("restart_s", "status", "expected"),
+    [(60, "pass", cli.EXIT_OK), (61, "invalid", cli.EXIT_INCOMPLETE)],
+)
+def test_a_hub_restart_over_the_limit_makes_the_run_not_valid(
+    tmp_path: Path, restart_s: int, status: str, expected: int
+) -> None:
+    args = _write_run(tmp_path, "reconnect_after_restart")
+    run_path = Path(args[args.index("--run") + 1])
+    run = json.loads(run_path.read_text(encoding="utf-8"))
+    run.update(hub_restart_started_at=1050, hub_restarted_at=1050 + restart_s)
+    run_path.write_text(json.dumps(run), encoding="utf-8")
+
+    assert cli.main(args) == expected
+
+    built = json.loads((tmp_path / "out" / "report.json").read_text(encoding="utf-8"))
+    assert _status(built, "probe.restart_s") == status
+
+
 def test_report_command_rejects_a_short_commit(tmp_path: Path) -> None:
     args = _write_run(tmp_path)
     args[args.index("--commit") + 1] = "abc123"

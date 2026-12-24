@@ -210,7 +210,12 @@ def summarize(
     run = _ok(during)
     steady = _ok(s for s in during if steady_start_at <= s["t"] <= steady_end_at)
 
-    result: dict[str, float | None] = {"probe.scrape_errors": float(scrape_errors)}
+    result: dict[str, float | None] = {
+        "probe.scrape_errors": float(scrape_errors),
+        "probe.restart_s": planned_outage[1] - planned_outage[0]
+        if planned_outage
+        else None,
+    }
     rss = _series(run, "process_resident_memory_bytes")
     result["probe.rss_peak_bytes"] = max(rss) if rss else None
     edges = _edge_medians(_series(steady, "process_resident_memory_bytes"))

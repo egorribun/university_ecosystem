@@ -183,8 +183,7 @@
           "stat": "p(95)",
           "op": "<=",
           "value": 2000,
-          "source": "existing",
-          "ref": "tests/performance/ws_hub_10k_test.js ws_connection_duration p(95)<2000"
+          "source": "proposal"
         },
         {
           "metric": "ws_load_ticket_errors",
@@ -487,11 +486,21 @@
         "derived.lost_deliveries",
         "derived.duplicate_ratio",
         "probe.scrape_errors",
+        "probe.restart_s",
         "probe.rss_peak_bytes",
         "probe.goroutines_after_stop_delta"
       ],
       "exclude_common": ["ws_load_duplicate_deliveries"],
       "rules": [
+        {
+          "metric": "probe.restart_s",
+          "stat": "value",
+          "op": "<=",
+          "value": 60,
+          "source": "proposal",
+          "validity": true,
+          "note": "a longer hub restart would excuse too many lost probe samples; the run is invalid"
+        },
         {
           "metric": "ws_load_reconnect_gave_up",
           "stat": "count",

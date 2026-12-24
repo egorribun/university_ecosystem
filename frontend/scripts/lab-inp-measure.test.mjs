@@ -553,6 +553,13 @@ test("no step clicks a tab or a chip that is already selected, on any weekday", 
   }
 })
 
+test("a step whose control is already in the target state fails the run", async () => {
+  await assert.rejects(
+    () => measure({ menusOpen: true }),
+    /step navbar-account-menu could not be performed: the control is already in the target state/u
+  )
+})
+
 test("a run whose session check fails signs the session out again", async () => {
   const failure = await measure({ usersMeStatus: 500 }).catch((error) => error)
   assert.match(failure.message, /sign-in failed.*500/u)

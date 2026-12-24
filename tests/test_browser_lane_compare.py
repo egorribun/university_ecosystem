@@ -552,6 +552,9 @@ def test_tbt_zero_baseline_is_valid_pass_and_detects_regression(
         (1.0, 40.0, "pass"),
         (0.0, 50.0, "regression"),
         (100.0, 160.0, "regression"),
+        (151.0, 200.0, "pass"),
+        (152.0, 201.0, "regression"),
+        (180.0, 229.0, "regression"),
     ],
 )
 def test_blocking_time_below_the_noise_floor_is_not_a_regression(

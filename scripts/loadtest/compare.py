@@ -186,6 +186,7 @@ def decide_paired_metric(
     higher_is_better: bool = False,
     zero_baseline: bool = False,
     noise_floor: float = 0.0,
+    noise_ceiling: float = float("inf"),
 ) -> dict[str, Any]:
     """Apply the paired ratio, bootstrap lower bound, and noise gates to one metric."""
     entry: dict[str, Any] = {
@@ -198,10 +199,11 @@ def decide_paired_metric(
         "one_sided_95_lower_bound": None,
         "noise": {"base_cv": None, "candidate_cv": None, "limit": None},
     }
-    # A lower-is-better difference below the floor in every pair is measurement noise.
+    # A lower-is-better difference below the floor in every pair is measurement noise,
+    # as long as no candidate value is above the ceiling.
     worse = any(after > before for before, after in zip(base, candidate, strict=True))
     if worse and all(
-        after - before < noise_floor
+        after - before < noise_floor and after <= noise_ceiling
         for before, after in zip(base, candidate, strict=True)
     ):
         entry["mode"] = "within_noise_floor"

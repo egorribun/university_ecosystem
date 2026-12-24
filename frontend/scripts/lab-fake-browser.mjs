@@ -99,7 +99,7 @@ export function withFakeTimeline(supportedEntryTypes, run) {
 }
 
 /** The controls the INP plan clicks, as the app renders them right after a load. */
-function makeControls(selectedTab) {
+function makeControls(selectedTab, menusOpen) {
   const tabs = Array.from({ length: 7 }, (_, day) => ({
     "aria-selected": String(day === selectedTab),
   }))
@@ -108,8 +108,8 @@ function makeControls(selectedTab) {
     ['input[type="password"]', [{ value: "" }]],
     [".news-category-bar button", [{ "aria-current": "page" }, {}, {}]],
     ['[role="tab"]', tabs],
-    ["#navbar-account-btn", [{ "aria-expanded": "false" }]],
-    ['aria-controls="mobile-drawer"', [{ "aria-expanded": "false" }]],
+    ["#navbar-account-btn", [{ "aria-expanded": String(menusOpen) }]],
+    ['aria-controls="mobile-drawer"', [{ "aria-expanded": String(menusOpen) }]],
   ]
 }
 
@@ -348,7 +348,7 @@ export function createFakeLab(options = {}) {
         if (options.gotoError) throw options.gotoError
         state.url = options.redirects?.[asked.pathname] ?? asked.href
         state.hydrated = false
-        state.controls = makeControls(options.selectedTab ?? 1)
+        state.controls = makeControls(options.selectedTab ?? 1, Boolean(options.menusOpen))
         state.settled = false
         state.longTasks = null
         // The page load leaves a slow entry and a small shift behind.
