@@ -9,13 +9,17 @@ the email-MFA boundary.
 from __future__ import annotations
 
 import base64
+import hashlib
+import hmac
 import uuid
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, timedelta, timezone
 from types import SimpleNamespace
-from typing import ClassVar
+from typing import Any, ClassVar
 from unittest.mock import AsyncMock, MagicMock, Mock, patch
 
 import pytest
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 import app.auth.mfa.email_otp as email_otp_module
 from app.auth.constants import MFA_METHOD_EMAIL_OTP
@@ -30,7 +34,13 @@ from app.auth.mfa.email_otp import (
 )
 from app.core.config import settings
 from app.core.events import DurableEventDeferred
-from app.models import ChallengeState, StoredEvent
+from app.models import (
+    ChallengeState,
+    MfaChallenge,
+    MfaEmailDelivery,
+    StoredEvent,
+    User,
+)
 
 NOW = datetime(2026, 8, 25, 9, 0, tzinfo=UTC)
 FINGERPRINT = "f" * 64
@@ -581,6 +591,14 @@ async def test_resend_opaque_preserves_the_bound_session_identifier(
     )
 
     assert result is expected
+    (loaded_from,) = service._load_opaque_challenge.await_args.args
+    assert loaded_from is service.resend.await_args.args[0]
+    assert service._load_opaque_challenge.await_args.kwargs == {
+        "challenge_token": "opaque-token",
+        "client_fingerprint": FINGERPRINT,
+        "login_session_identifier": None,
+        "active_session_identifier": SESSION,
+    }
     forwarded = service.resend.await_args.kwargs
     assert forwarded == {
         "challenge_token": "opaque-token",
@@ -1632,3 +1650,279 @@ async def test_recovery_code_verification_uses_waiting_row_lock() -> None:
     lock = statement._for_update_arg
     assert lock is not None
     assert lock.nowait is False
+
+
+def test_stored_times_are_read_as_utc_and_aware_times_keep_their_instant() -> None:
+    naive = datetime(2030, 1, 1, 12, 0)
+    aware = datetime(2030, 1, 1, 12, 0, tzinfo=timezone(timedelta(hours=3)))
+
+    assert email_otp_module._aware(naive) == datetime(2030, 1, 1, 12, 0, tzinfo=UTC)
+    assert email_otp_module._aware(aware).utcoffset() == timedelta(hours=3)
+
+
+def test_unpadded_base64_round_trips_at_every_length() -> None:
+    for length in range(41):
+        raw = bytes(range(length))
+        encoded = email_otp_module._b64encode(raw)
+        assert "=" not in encoded
+        assert email_otp_module._b64decode(encoded) == raw
+
+
+def test_digest_message_is_the_versioned_separated_field_list() -> None:
+    typed_word = "c\u00f3digo"
+    message = email_otp_module._digest_message(
+        purpose="email-otp",
+        user_id=uuid.UUID(int=1),
+        challenge_id=uuid.UUID(int=2),
+        flow="login",
+        session_identifier="session",
+        client_fingerprint="print",
+        method="email_otp",
+        revision=7,
+        secret_value=typed_word,
+    )
+
+    assert message == (
+        b"mfa-v1\x1femail-otp\x1f"
+        b"00000000-0000-0000-0000-000000000001\x1f"
+        b"00000000-0000-0000-0000-000000000002\x1f"
+        b"login\x1fsession\x1fprint\x1femail_otp\x1f7\x1fc\xc3\xb3digo"
+    )
+
+
+def test_recipient_digest_is_a_domain_separated_hmac_of_the_address(
+    service: EmailOtpService,
+) -> None:
+    expected = hmac.new(
+        b"h" * 32,
+        b"mfa-recipient-v1\x1fstudent@example.edu",
+        hashlib.sha256,
+    ).hexdigest()
+
+    digest = service._recipient_digest(key_id="active", email=" Student@Example.EDU ")
+
+    assert digest == expected
+
+
+def test_one_time_code_is_drawn_from_every_six_digit_value() -> None:
+    with patch.object(
+        email_otp_module.secrets, "randbelow", side_effect=lambda bound: bound - 1
+    ):
+        assert email_otp_module._generate_otp() == "999999"
+    with patch.object(email_otp_module.secrets, "randbelow", return_value=7):
+        assert email_otp_module._generate_otp() == "000007"
+
+
+def test_key_ring_accepts_a_key_of_one_base64_block() -> None:
+    assert email_otp_module._parse_key_ring("a:YWJj") == {"a": b"abc"}
+
+
+@pytest.mark.asyncio
+async def test_delivery_worker_refuses_to_act_for_a_user(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    encoded = base64.urlsafe_b64encode(b"k" * 32).decode().rstrip("=")
+    monkeypatch.setattr(settings, "mfa_email_delivery_keks", f"active:{encoded}")
+    worker = build_configured_email_delivery_service()
+
+    with pytest.raises(MfaSecurityUnavailable) as refused:
+        await worker._rate_limit(action="issue", user_id=uuid.uuid4(), client_ip=IP)
+
+    # The inert limiter refuses on purpose; a missing limiter would only crash.
+    assert isinstance(refused.value.__cause__, MfaSecurityUnavailable)
+
+
+@pytest.mark.asyncio
+async def test_challenge_without_a_stored_epoch_is_rejected() -> None:
+    with pytest.raises(MfaOtpRejected):
+        EmailOtpService._validate_challenge_epoch(
+            SimpleNamespace(), SimpleNamespace(mfa_epoch=0)
+        )
+
+
+async def _issued_challenge(
+    service: EmailOtpService, db: AsyncSession, user: User
+) -> tuple[Any, MfaChallenge, MfaEmailDelivery]:
+    user.email_verified_at = NOW - timedelta(days=1)
+    user.email_mfa_enabled_at = NOW - timedelta(hours=1)
+    await db.flush()
+    issued = await service.issue(
+        db,
+        user_id=user.id,
+        expected_mfa_epoch=int(user.mfa_epoch or 0),
+        flow="login",
+        session_identifier=SESSION,
+        client_fingerprint=FINGERPRINT,
+        client_ip=IP,
+        locale="en",
+        now=NOW,
+    )
+    challenge = await db.get(MfaChallenge, issued.challenge_id)
+    delivery = (
+        await db.execute(
+            select(MfaEmailDelivery).where(
+                MfaEmailDelivery.challenge_id == issued.challenge_id
+            )
+        )
+    ).scalar_one()
+    return issued, challenge, delivery
+
+
+class _Outbox:
+    def __init__(self) -> None:
+        self.sent: list[dict[str, str]] = []
+
+    async def send(self, **message: str) -> None:
+        self.sent.append(message)
+
+
+@pytest.mark.asyncio
+async def test_token_resolves_to_its_owner(
+    service: EmailOtpService, db_session: AsyncSession, test_user: User
+) -> None:
+    issued, _, _ = await _issued_challenge(service, db_session, test_user)
+
+    owner = await service._user_id_from_token(db_session, issued.challenge_token)
+
+    assert owner == test_user.id
+
+
+@pytest.mark.asyncio
+async def test_resend_stores_the_new_expiry_and_mails_the_current_address(
+    service: EmailOtpService, db_session: AsyncSession, test_user: User
+) -> None:
+    issued, challenge, _ = await _issued_challenge(service, db_session, test_user)
+    later = NOW + timedelta(seconds=90)
+
+    resent = await service.resend(
+        db_session,
+        challenge_token=issued.challenge_token,
+        user_id=test_user.id,
+        flow="login",
+        session_identifier=SESSION,
+        client_fingerprint=FINGERPRINT,
+        client_ip=IP,
+        locale="en",
+        display_name="Dana Field",
+        now=later,
+    )
+    await db_session.refresh(challenge)
+    delivery = (
+        await db_session.execute(
+            select(MfaEmailDelivery).where(
+                MfaEmailDelivery.challenge_id == issued.challenge_id,
+                MfaEmailDelivery.revision == resent.revision,
+            )
+        )
+    ).scalar_one()
+    outbox = _Outbox()
+    await service.deliver(db_session, delivery_id=delivery.id, sender=outbox, now=later)
+
+    assert email_otp_module._aware(challenge.expires_at) == later + timedelta(
+        seconds=600
+    )
+    (message,) = outbox.sent
+    assert message["to_email"] == test_user.email
+    assert "Dana Field" in message["plain"]
+    assert resent.otp in message["plain"]
+
+
+@pytest.mark.asyncio
+async def test_delivery_of_a_closed_challenge_is_cancelled_alone(
+    service: EmailOtpService, db_session: AsyncSession, test_user: User
+) -> None:
+    _, challenge, delivery = await _issued_challenge(service, db_session, test_user)
+    _, _, bystander = await _issued_challenge(service, db_session, test_user)
+    bystander.status = "sending"
+    bystander.lease_token = "shared-lease"
+    bystander.lease_expires_at = NOW + timedelta(seconds=120)
+    challenge.state = ChallengeState.CONSUMED
+    await db_session.commit()
+    outbox = _Outbox()
+
+    with patch.object(
+        email_otp_module.secrets, "token_urlsafe", return_value="shared-lease"
+    ):
+        await service.deliver(
+            db_session, delivery_id=delivery.id, sender=outbox, now=NOW
+        )
+
+    await db_session.refresh(delivery)
+    await db_session.refresh(bystander)
+    assert outbox.sent == []
+    assert (delivery.status, delivery.envelope_ciphertext) == ("cancelled", None)
+    assert bystander.status == "sending"
+
+
+@pytest.mark.asyncio
+async def test_unreadable_envelope_releases_only_its_own_claim(
+    service: EmailOtpService, db_session: AsyncSession, test_user: User
+) -> None:
+    _, _, delivery = await _issued_challenge(service, db_session, test_user)
+    _, _, bystander = await _issued_challenge(service, db_session, test_user)
+    bystander.status = "sending"
+    bystander.lease_token = "shared-lease"
+    bystander.lease_expires_at = NOW + timedelta(seconds=120)
+    delivery.envelope_ciphertext = b"tampered" * 4
+    await db_session.commit()
+
+    with (
+        patch.object(
+            email_otp_module.secrets, "token_urlsafe", return_value="shared-lease"
+        ),
+        pytest.raises(MfaDeliveryError),
+    ):
+        await service.deliver(
+            db_session, delivery_id=delivery.id, sender=_Outbox(), now=NOW
+        )
+
+    await db_session.refresh(delivery)
+    await db_session.refresh(bystander)
+    assert (delivery.status, delivery.lease_token) == ("pending", None)
+    assert (bystander.status, bystander.lease_token) == ("sending", "shared-lease")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("flaw", ["no_recipient", "other_recipient", "consumed"])
+async def test_recovery_code_needs_an_open_challenge_for_the_current_address(
+    service: EmailOtpService, monkeypatch: pytest.MonkeyPatch, flaw: str
+) -> None:
+    user = SimpleNamespace(id=uuid.uuid4(), email="u@example.edu")
+    challenge = _challenge(user_id=user.id, flow="login")
+    challenge.recipient_digest = service._recipient_digest(
+        key_id="active",
+        email="old@example.edu" if flaw == "other_recipient" else user.email,
+    )
+    if flaw == "no_recipient":
+        challenge.recipient_digest = None
+    if flaw == "consumed":
+        challenge.state = ChallengeState.CONSUMED
+    monkeypatch.setattr(
+        service, "_load_opaque_challenge", AsyncMock(return_value=challenge)
+    )
+    monkeypatch.setattr(
+        service, "_resolve_recipient", AsyncMock(return_value=(user, user.email))
+    )
+    monkeypatch.setattr(
+        service, "_load_bound_challenge", AsyncMock(return_value=challenge)
+    )
+
+    with (
+        patch(
+            "app.auth.mfa.recovery.verify_recovery_code",
+            new_callable=AsyncMock,
+            return_value=True,
+        ) as verify_recovery,
+        pytest.raises(MfaOtpRejected),
+    ):
+        await service.consume_recovery_opaque(
+            MagicMock(),
+            challenge_token="opaque-token",
+            code="RECOVERY-CODE",
+            client_fingerprint=FINGERPRINT,
+            client_ip=IP,
+            login_session_identifier=SESSION,
+            active_session_identifier=None,
+            now=NOW,
+        )
+    verify_recovery.assert_not_awaited()
