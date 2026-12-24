@@ -244,7 +244,8 @@ class CSRFMiddleware:
     ----------
     exempt_prefixes:
         URL path prefixes that bypass CSRF validation entirely (e.g.
-        `["/internal", "/api/v1/csp-report"]`).
+        `["/internal", "/api/v1/csp-report"]`).  An empty prefix or `/` would
+        exempt every path and raises `ValueError`.
     cookie_secure:
         Whether to set the `Secure` flag on the CSRF cookie.  Should
         be `True` in production (HTTPS-only).
@@ -268,9 +269,13 @@ class CSRFMiddleware:
         csrf_hmac_secret: str = "",
     ) -> None:
         self._app = app
-        self._exempt: tuple[str, ...] = tuple(
-            "/" if p == "/" else p.rstrip("/") for p in exempt_prefixes if p
-        )
+        for prefix in exempt_prefixes:
+            if not prefix.rstrip("/"):
+                raise ValueError(
+                    f"CSRF exempt prefix {prefix!r} would disable the protection "
+                    "for every path."
+                )
+        self._exempt: tuple[str, ...] = tuple(p.rstrip("/") for p in exempt_prefixes)
         self._cookie_secure = cookie_secure
         self._cookie_samesite = cookie_samesite
         # Explicit Max-Age prevents the CSRF token
@@ -346,9 +351,8 @@ class CSRFMiddleware:
             return
 
         # Configurable exemptions (internal routes, OAuth callbacks, etc.).
-        if self._exempt and any(
-            prefix == "/" or path == prefix or path.startswith(f"{prefix}/")
-            for prefix in self._exempt
+        if any(
+            path == prefix or path.startswith(f"{prefix}/") for prefix in self._exempt
         ):
             await self._app(scope, receive, send)
             return
