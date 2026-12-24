@@ -5,6 +5,7 @@ import contextvars
 import hashlib
 import hmac
 import json
+import re
 import secrets
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -473,6 +474,19 @@ async def test_rotation_keeps_the_session_that_authorised_the_request(
     (token_cookie,) = _cookies(sent)
     token = _token(token_cookie)
     assert token == _signed("jti-1", nonce=token.split(".")[0])
+
+
+@pytest.mark.asyncio
+async def test_a_malformed_anonymous_cookie_is_replaced_and_not_bound() -> None:
+    scope = _scope("GET", cookies={"_csrf_anon_nonce": "chosen-by-someone"})
+
+    sent = await _run(_middleware(_App()), scope)
+
+    token_cookie, nonce_cookie = _cookies(sent)
+    nonce = nonce_cookie.split(";")[0].removeprefix("_csrf_anon_nonce=")
+    assert re.fullmatch("[0-9a-f]{32}", nonce)
+    token = _token(token_cookie)
+    assert token == _signed(f"anon:{nonce}", nonce=token.split(".")[0])
 
 
 # Configuration

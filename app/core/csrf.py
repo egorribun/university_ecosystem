@@ -126,7 +126,7 @@ def _compute_csrf_hmac(nonce: str, session_id: str, secret: bytes) -> str:
     a subdomain adversary can set the nonce but cannot compute a valid MAC
     for a victim's session_id without knowing the server secret.
     """
-    message = (nonce + session_id).encode("utf-8")
+    message = (nonce + session_id).encode()
     return hmac.new(secret, message, hashlib.sha256).hexdigest()
 
 
@@ -156,12 +156,9 @@ def _verify_signed_token(token: str, session_id: str, secret: bytes) -> bool:
     given session_id. Always O(1) regardless of early-exit conditions to
     prevent timing oracles.
     """
-    # Split into exactly two parts — reject malformed tokens.
-    parts = token.split(_TOKEN_SEPARATOR, maxsplit=1)
-    if len(parts) != 2:
-        return False
-    nonce, received_mac = parts
-    if len(nonce) != _TOKEN_NONCE_LEN or not received_mac:
+    # A token without a separator or MAC fails the MAC comparison below.
+    nonce, _, received_mac = token.partition(_TOKEN_SEPARATOR)
+    if len(nonce) != _TOKEN_NONCE_LEN:
         return False
     expected_mac = _compute_csrf_hmac(nonce, session_id, secret)
     # secrets.compare_digest is constant-time on equal-length strings.
@@ -174,19 +171,16 @@ def _verify_signed_token(token: str, session_id: str, secret: bytes) -> bool:
 def _extract_session_id(
     request: Request,
     *,
-    for_response: bool = False,
     current_session_id: str | None = None,
 ) -> str:
     """Return the session identifier to bind into the CSRF HMAC.
 
     A new login or logout may specify the response binding after the request
-    has already passed validation. Otherwise use only the JTI from the same
+    has already passed validation (see ``signal_csrf_rotation``). Otherwise use only the JTI from the same
     verified access JWT used by authentication, falling back to the anonymous
     nonce when the cookie is absent or invalid.
     """
-    session_id = (
-        getattr(request.state, _NEXT_CSRF_SESSION_KEY, None) if for_response else None
-    )
+    session_id = getattr(request.state, _NEXT_CSRF_SESSION_KEY, None)
     if session_id is None:
         session_id = current_session_id
     if session_id is None:
@@ -198,7 +192,7 @@ def _extract_session_id(
             session_id = payload.get("jti") if payload else None
     if not (isinstance(session_id, str) and session_id):
         # Keep anonymous clients independent even when sharing an IP address.
-        anon_nonce = request.cookies.get(_ANON_NONCE_COOKIE_NAME, "")
+        anon_nonce = request.cookies.get(_ANON_NONCE_COOKIE_NAME)
         # Always call token_hex regardless of whether the existing cookie is valid.
         fresh_nonce = secrets.token_hex(16)
         if not (anon_nonce and _ANON_NONCE_RE.fullmatch(anon_nonce)):
@@ -286,7 +280,7 @@ class CSRFMiddleware:
         # Derive bytes key at construction.
         # Validate byte length, not char length.
         if csrf_hmac_secret:
-            secret_bytes = csrf_hmac_secret.encode("utf-8")
+            secret_bytes = csrf_hmac_secret.encode()
             if len(secret_bytes) < 32:  # HMAC-SHA256 requires >=32 bytes of entropy
                 raise ValueError(
                     f"CSRF_HMAC_SECRET is too short ({len(secret_bytes)} bytes after "
@@ -330,7 +324,7 @@ class CSRFMiddleware:
             await self._app(scope, receive, send)
             return
 
-        request = Request(scope, receive)
+        request = Request(scope)
         method = request.method.upper()
 
         # ── Fast-path exemptions ──────────────────────────────────────────────
@@ -375,8 +369,8 @@ class CSRFMiddleware:
             return
 
         # ── Core CSRF validation ──────────────────────────────────────────────
-        cookie_token = request.cookies.get(CSRF_COOKIE_NAME, "")
-        header_token = request.headers.get(CSRF_HEADER_NAME, "")
+        cookie_token = request.cookies.get(CSRF_COOKIE_NAME)
+        header_token = request.headers.get(CSRF_HEADER_NAME)
         session_id: str | None = None
 
         if method in _MUTATION_METHODS:
@@ -439,7 +433,6 @@ class CSRFMiddleware:
                     if self._signed:
                         response_session_id = _extract_session_id(
                             request,
-                            for_response=True,
                             current_session_id=response_session_id,
                         )
                         new_token = _build_signed_token(
@@ -483,8 +476,8 @@ class CSRFMiddleware:
                         # Refresh the existing anonymous binding without changing
                         # its value, so the rotated CSRF token remains bound to the
                         # same principal for the same effective cookie lifetime.
-                        anon_nonce = request.cookies.get(_ANON_NONCE_COOKIE_NAME, "")
-                        if _ANON_NONCE_RE.fullmatch(anon_nonce):
+                        anon_nonce = request.cookies.get(_ANON_NONCE_COOKIE_NAME)
+                        if anon_nonce and _ANON_NONCE_RE.fullmatch(anon_nonce):
                             headers.append(
                                 (
                                     b"set-cookie",
