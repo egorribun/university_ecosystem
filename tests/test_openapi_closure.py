@@ -238,6 +238,23 @@ def test_harden_openapi_schema_injects_all_known_response_links():
     )
 
 
+def test_install_custom_openapi_publishes_the_application_metadata():
+    app = FastAPI(
+        title="Closure API",
+        version="1.0.0",
+        summary="Short summary",
+        description="Long description",
+    )
+    app.openapi_version = "3.0.3"
+    install_custom_openapi(app)
+
+    schema = app.openapi()
+
+    assert schema["openapi"] == "3.0.3"
+    assert schema["info"]["summary"] == "Short summary"
+    assert schema["info"]["description"] == "Long description"
+
+
 def test_install_custom_openapi_builds_once_and_reuses_schema():
     app = FastAPI(title="Closure API", version="1.0.0")
 
