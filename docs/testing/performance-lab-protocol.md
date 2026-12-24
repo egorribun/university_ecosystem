@@ -102,10 +102,21 @@ Full sizes declare the source IPs they need (`--local-ips`), and the resolver re
 exceeds a documented limit (upgrade budget, chat write limit, group size of 100, message size).
 The hub keys its upgrade bucket on the peer address it sees. Through a Docker-published port every
 client can arrive from the bridge gateway address, so `--local-ips` helps only if the hub sees the
-distinct addresses. Before a full profile, run k6 where the hub sees them (for example inside the
-project's network), or raise the budget on the disposable stack with `WS_LOAD_UPGRADE_RATE_PER_MINUTE`
-and record it with `--stack`. Otherwise all clients share one 120 per minute bucket and the run
-measures the limiter, not the hub.
+distinct addresses. Otherwise all clients share one 120 per minute bucket and the run measures the
+limiter, not the hub. The load scripts accept loopback targets only, so k6 cannot run inside the
+project's network.
+
+A setup for the MVP profile and the full sizes that keeps the addresses apart is a Linux host with
+ws-hub on the host network (`network_mode: host` in an override for the disposable project, which
+also drops its `ports` and `networks` and points it at its dependencies through addresses published
+on loopback). The hub then listens on `WS_HUB_PORT` (8081) and k6 connects to
+`ws://127.0.0.1:8081` with `--local-ips=127.0.0.2-127.0.0.10` (or a longer range for more source
+IPs); Linux answers on all of `127.0.0.0/8` without further configuration. The MVP script also takes
+the same addresses as a comma-separated list in `WS_MVP_SOURCE_IPS`; the lab runner takes
+`WS_LOAD_SOURCE_IPS`. The backend behind a published port still sees one address, which the overlay's
+raised limits have to absorb. This path has not been run yet, and the repository holds no override
+file for it. Without it, raise the budget on the disposable stack with
+`WS_LOAD_UPGRADE_RATE_PER_MINUTE` and record it with `--stack`.
 
 Measurements, per scenario (the report lists each):
 

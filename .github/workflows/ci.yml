@@ -3704,7 +3704,7 @@ jobs:
   # that scenario requires a separately provisioned, rate-limit-adjusted stack;
   # CI must not pretend to execute a network smoke against an absent target.
   ws-stress-test:
-    name: WebSocket 10k Scenario Validation (advisory)
+    name: WebSocket Load Script Validation (advisory)
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'

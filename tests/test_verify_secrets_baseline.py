@@ -67661,8 +67661,8 @@ def test_spanscrub_structural_checks_decide_for_a_pinned_edit(
 
 
 # The unguarded 10,000-user k6 script is gone: the hub rejected its frames. The CI
-# job no longer inspects it and the README row describes the load profile that
-# remains. ci.yml and README.md are bound sources, so this newest restore-only
+# job no longer inspects it and is named for what it still does, and the README row
+# describes the load profile that remains. ci.yml and README.md are bound sources, so this newest restore-only
 # layer gives every older layer the exact previous bytes. No policy record or
 # identity changes.
 # path -> (exact predecessor digest, exact current digest)
@@ -67673,8 +67673,8 @@ _PROFILEDROP_PINS = {
             " 64 03 fb d9 a9 58 39 f0 58 94 40 b0 bd 10 fa 36"
         ),
         bytes.fromhex(
-            "5e e5 44 d6 ab 59 8e f9 65 03 0d 99 64 6b 67 79"
-            " 33 33 f9 e6 f8 2e 15 da b7 ac 39 bf 9b 89 69 d0"
+            "6f 64 82 49 78 39 63 6b 28 4d 09 ea 5d 2d 85 f3"
+            " 1c da 90 25 ea d5 6b af 8d e8 02 1b 52 ef 4c 95"
         ),
     ),
     "README.md": (
@@ -67691,6 +67691,16 @@ _PROFILEDROP_PINS = {
 # ((current fragment, predecessor fragment), ...) per path
 _PROFILEDROP_REVERSALS = {
     ".github/workflows/ci.yml": (
+        (
+            (
+                b"  ws-stress-test:\n"
+                b"    name: WebSocket Load Script Validation (advisory)\n"
+            ),
+            (
+                b"  ws-stress-test:\n"
+                b"    name: WebSocket 10k Scenario Validation (advisory)\n"
+            ),
+        ),
         (
             (
                 b"\n"
