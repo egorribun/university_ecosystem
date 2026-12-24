@@ -1159,19 +1159,22 @@ async def test_a_lost_registration_race_completes_the_winning_record(
     )
 
 
-def _local_zone_ahead_of_utc(monkeypatch) -> None:
+@pytest.fixture
+def local_zone_ahead_of_utc(monkeypatch):
     """Make a naive time read as local differ from the same time read as UTC."""
     import time
 
     if hasattr(time, "tzset"):
         monkeypatch.setenv("TZ", "Etc/GMT-3")
         time.tzset()
+    yield
+    if hasattr(time, "tzset"):
+        monkeypatch.undo()
+        time.tzset()
 
 
-def test_cursor_times_are_written_in_utc(monkeypatch):
+def test_cursor_times_are_written_in_utc(local_zone_ahead_of_utc):
     from app.services.event_service import _event_cursor_timestamp
-
-    _local_zone_ahead_of_utc(monkeypatch)
 
     assert _event_cursor_timestamp(datetime(2030, 1, 1, 12)) == (
         "2030-01-01T12:00:00+00:00"

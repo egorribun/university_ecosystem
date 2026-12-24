@@ -851,7 +851,7 @@ def test_binding_compares_the_session_that_belongs_to_the_flow(
     [
         pytest.param("b" * 64, "bound-login-session", id="other-fingerprint"),
         pytest.param("f" * 64, "other-session", id="other-session"),
-        pytest.param("en", "bound-login-session", id="no-fingerprint"),
+        pytest.param(None, "bound-login-session", id="no-fingerprint"),
         pytest.param("f" * 64, None, id="no-session"),
     ],
 )

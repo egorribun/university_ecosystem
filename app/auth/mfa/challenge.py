@@ -219,7 +219,7 @@ def validate_challenge_binding(
     client_fingerprint: str | None,
     login_session_identifier: str | None,
     active_session_identifier: str | None,
-    locale: str,
+    locale: str | None,
 ) -> None:
     expected_session_identifier = (
         active_session_identifier
@@ -467,7 +467,7 @@ async def get_challenge(
     user_id: UUID | None = None,
     session_id: UUID | None = None,
     consume: bool = False,
-    locale: str,
+    locale: str | None = None,
     for_update: bool = False,  # Only acquire row lock when actually needed
 ) -> MfaChallenge:
     # Apply with_for_update only when consume=True (or explicitly
@@ -561,7 +561,7 @@ async def consume_challenge(
     client_fingerprint: str | None = None,
     login_session_identifier: str | None = None,
     active_session_identifier: str | None = None,
-    locale: str = "en",
+    locale: str | None = None,
 ) -> tuple[MfaChallenge, ActiveSession | None]:
     from app.auth.mfa.recovery import (
         verify_recovery_code,  # avoid circular at module level

@@ -57,7 +57,7 @@ def _read_auth_email_link(
     envelope: str, secret: str
 ) -> tuple[str, datetime | None, bool | None]:
     """Authenticate the format without imposing delivery-time expiry at storage."""
-    data = json.loads(_auth_email_cipher(secret).decrypt(envelope.encode()))
+    data = json.loads(_auth_email_cipher(secret).decrypt(envelope.encode("ascii")))
     if not isinstance(data, dict):
         raise ValueError("Invalid auth email envelope")
     link = data.get("link")

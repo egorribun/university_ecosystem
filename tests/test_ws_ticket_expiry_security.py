@@ -3,13 +3,14 @@
 from datetime import UTC, datetime, timedelta, tzinfo
 from types import SimpleNamespace
 from typing import Self
-from unittest.mock import AsyncMock, call, patch
+from unittest.mock import AsyncMock, patch
 from uuid import uuid4
 
 import pytest
 from fastapi import Request
 
 from app.api.ws import auth, ticket
+from tests.helpers.log_events import captured_log_events
 
 
 @pytest.mark.asyncio
@@ -212,14 +213,15 @@ async def test_every_malformed_expiry_is_refused_with_the_same_warning(expiry):
             "app.api.ws.auth.get_revocation_redis_client",
             return_value=revocation_cache,
         ),
-        patch("app.api.ws.auth.logger") as log,
+        captured_log_events(auth) as events,
     ):
         assert await auth.get_user_from_ticket("a" * 64) == (None, None)
 
-    assert log.method_calls == [
-        call.warning(
-            "WS ticket has malformed payload",
-            field_count=3,
-            payload_length=len(payload),
-        )
+    assert events == [
+        {
+            "event": "WS ticket has malformed payload",
+            "log_level": "warning",
+            "field_count": 3,
+            "payload_length": len(payload),
+        }
     ]

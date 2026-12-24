@@ -474,6 +474,7 @@ async def test_a_send_survives_an_unreachable_cache(monkeypatch, broken, stop, e
     dispatcher.repository.create_message = AsyncMock(
         side_effect=LookupError("write stopped")
     )
+    dispatcher.session.execute = AsyncMock(return_value=MagicMock())
     expected = {
         "upload": HTTPException,
         "write": LookupError,
@@ -522,7 +523,9 @@ async def test_a_send_survives_an_unreachable_cache(monkeypatch, broken, stop, e
 async def test_a_send_cancelled_during_its_reservation_stays_cancelled(
     monkeypatch, answer, event
 ):
-    monkeypatch.setattr(cs_module, "_CANCELLED_UPLOAD_CLEANUP_TIMEOUT_SECONDS", 0.01)
+    # Only the unanswered cases are meant to run out of the cleanup budget.
+    budget = 30 if answer == "error" else 0.01
+    monkeypatch.setattr(cs_module, "_CANCELLED_UPLOAD_CLEANUP_TIMEOUT_SECONDS", budget)
     cache = await _patch_cache(monkeypatch)
     reserving = asyncio.Event()
     respond = asyncio.Event()

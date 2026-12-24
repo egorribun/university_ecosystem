@@ -148,7 +148,6 @@ async def test_issue_and_get_challenge(db_session, test_user):
         token=challenge.challenge_token,
         challenge_type=CHALLENGE_TYPE_TOTP_VERIFY,
         user_id=test_user.id,
-        locale="en",
     )
     assert retrieved.id == challenge.id
 
@@ -161,7 +160,6 @@ async def test_issue_and_get_challenge(db_session, test_user):
             db_session,
             token=challenge.challenge_token,
             challenge_type=CHALLENGE_TYPE_TOTP_VERIFY,
-            locale="en",
         )
     assert exc.value.status_code == 400
 
@@ -169,6 +167,7 @@ async def test_issue_and_get_challenge(db_session, test_user):
 async def test_totp_enrollment_flow(db_session, user_factory):
     user = await user_factory()
 
+    # Start enrollment
     enrollment, secret, uri = await mfa.start_totp_enrollment(db_session, user=user)
     assert secret is not None
     assert "otpauth://" in uri
@@ -192,6 +191,7 @@ async def test_totp_enrollment_flow(db_session, user_factory):
         )
     assert exc.value.status_code == 400
 
+    # Complete with right code
     import pyotp
 
     totp = pyotp.TOTP(secret)
