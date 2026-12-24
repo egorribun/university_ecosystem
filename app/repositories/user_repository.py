@@ -255,7 +255,7 @@ class UserRepository(BaseRepository[User, UserDTO, schemas.UserCreate, dict[str,
     async def count_active(self) -> int:
         """Count active users."""
         result = await self.db.execute(
-            select(func.count(User.id)).where(User.is_active.is_(True))
+            select(func.count()).where(User.is_active.is_(True))
         )
         return result.scalar() or 0
 

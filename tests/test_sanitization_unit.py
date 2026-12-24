@@ -217,11 +217,20 @@ def test_filename_is_made_safe_and_cut_before_its_extension(name, max_length, ex
     assert sanitize_filename(name, max_length=max_length) == expected
 
 
-@pytest.mark.parametrize("scheme", ["javascript:", "data:", "vbscript:", "file:"])
-@pytest.mark.parametrize("upper", [False, True], ids=["lower", "upper"])
-def test_url_carrying_a_script_scheme_anywhere_is_refused(scheme, upper):
-    carried = scheme.upper() if upper else scheme
-
+@pytest.mark.parametrize(
+    "carried",
+    [
+        "javascript:",
+        "JAVASCRIPT:",
+        "data:",
+        "DATA:",
+        "vbscript:",
+        "VBSCRIPT:",
+        "file:",
+        "FILE:",
+    ],
+)
+def test_url_carrying_a_script_scheme_anywhere_is_refused(carried):
     assert sanitize_url(f"https://example.com/go?next={carried}x") is None
 
 
