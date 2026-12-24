@@ -330,49 +330,42 @@ class TestInitializeSyncResources:
 class TestCleanup:
     """Reset, disposal, lock ordering, and error logging during cleanup."""
 
-    def test_noop_when_engine_and_sessionmaker_are_absent(self) -> None:
-        original_engine = webpush._sync_engine
-        original_session = webpush._Session
-        webpush._sync_engine = None
-        webpush._Session = None
-        try:
-            webpush.cleanup()
+    def test_noop_when_engine_and_sessionmaker_are_absent(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(webpush, "_sync_engine", None)
+        monkeypatch.setattr(webpush, "_Session", None)
 
-            assert webpush._sync_engine is None
-            assert webpush._Session is None
-        finally:
-            webpush._sync_engine = original_engine
-            webpush._Session = original_session
+        webpush.cleanup()
 
-    def test_resets_sessionmaker_when_only_sessionmaker_is_present(self) -> None:
-        original_engine = webpush._sync_engine
-        original_session = webpush._Session
-        webpush._sync_engine = None
-        webpush._Session = cast("sessionmaker[Session]", MagicMock())
-        try:
-            webpush.cleanup()
+        assert webpush._sync_engine is None
+        assert webpush._Session is None
 
-            assert webpush._sync_engine is None
-            assert webpush._Session is None
-        finally:
-            webpush._sync_engine = original_engine
-            webpush._Session = original_session
+    def test_resets_sessionmaker_when_only_sessionmaker_is_present(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(webpush, "_sync_engine", None)
+        monkeypatch.setattr(
+            webpush, "_Session", cast("sessionmaker[Session]", MagicMock())
+        )
 
-    def test_disposes_engine_and_resets_when_only_engine_is_present(self) -> None:
-        original_engine = webpush._sync_engine
-        original_session = webpush._Session
+        webpush.cleanup()
+
+        assert webpush._sync_engine is None
+        assert webpush._Session is None
+
+    def test_disposes_engine_and_resets_when_only_engine_is_present(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         mock_engine = MagicMock()
-        webpush._sync_engine = cast("Engine", mock_engine)
-        webpush._Session = None
-        try:
-            webpush.cleanup()
+        monkeypatch.setattr(webpush, "_sync_engine", cast("Engine", mock_engine))
+        monkeypatch.setattr(webpush, "_Session", None)
 
-            assert webpush._sync_engine is None
-            assert webpush._Session is None
-            mock_engine.dispose.assert_called_once_with()
-        finally:
-            webpush._sync_engine = original_engine
-            webpush._Session = original_session
+        webpush.cleanup()
+
+        assert webpush._sync_engine is None
+        assert webpush._Session is None
+        mock_engine.dispose.assert_called_once_with()
 
     @pytest.mark.parametrize(
         "error",
@@ -382,24 +375,21 @@ class TestCleanup:
         ],
     )
     def test_logs_error_and_keeps_state_cleared_when_dispose_fails(
-        self, error: OSError
+        self, monkeypatch: pytest.MonkeyPatch, error: OSError
     ) -> None:
-        original_engine = webpush._sync_engine
-        original_session = webpush._Session
         mock_engine = MagicMock()
         mock_engine.dispose.side_effect = error
-        webpush._sync_engine = cast("Engine", mock_engine)
-        webpush._Session = cast("sessionmaker[Session]", MagicMock())
-        try:
-            with captured_log_events(webpush) as events:
-                webpush.cleanup()
+        monkeypatch.setattr(webpush, "_sync_engine", cast("Engine", mock_engine))
+        monkeypatch.setattr(
+            webpush, "_Session", cast("sessionmaker[Session]", MagicMock())
+        )
 
-            assert webpush._sync_engine is None
-            assert webpush._Session is None
-            mock_engine.dispose.assert_called_once_with()
-            assert [(e["event"], e["log_level"]) for e in events] == [
-                ("Failed to dispose webpush engine", "error")
-            ]
-        finally:
-            webpush._sync_engine = original_engine
-            webpush._Session = original_session
+        with captured_log_events(webpush) as events:
+            webpush.cleanup()
+
+        assert webpush._sync_engine is None
+        assert webpush._Session is None
+        mock_engine.dispose.assert_called_once_with()
+        assert [(e["event"], e["log_level"]) for e in events] == [
+            ("Failed to dispose webpush engine", "error")
+        ]

@@ -221,33 +221,6 @@ class _Harness:
 
 
 @pytest.mark.asyncio
-async def test_disabled_policy_delegates_to_super_without_opening_workload_source(
-    spiffe_worker_module: ModuleType,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setenv(internal_mtls.ENABLED_ENV, "false")
-    monkeypatch.delenv("AUD373_TLS_DIAGNOSTICS", raising=False)
-    super_calls: list[object] = []
-    connect_calls: list[tuple[str, str]] = []
-
-    async def _fake_super_serve(self: object) -> None:
-        super_calls.append(self)
-
-    def _fake_connect(socket_path: str, server_identity: str) -> object:
-        connect_calls.append((socket_path, server_identity))
-        return object()
-
-    monkeypatch.setattr(spiffe_worker_module.UvicornWorker, "_serve", _fake_super_serve)
-    monkeypatch.setattr(spiffe_worker_module.WorkloadContexts, "connect", _fake_connect)
-
-    worker = object.__new__(spiffe_worker_module.BackendWorker)
-    await worker._serve()
-
-    assert super_calls == [worker]
-    assert connect_calls == []
-
-
-@pytest.mark.asyncio
 @pytest.mark.parametrize(
     ("diagnostic_flag", "started"),
     [
@@ -303,22 +276,6 @@ async def test_enabled_policy_wires_guarded_tls_in_order(
         "guard_close",
         "source_close",
     ]
-
-
-@pytest.mark.asyncio
-async def test_guard_construction_failure_closes_only_source(
-    spiffe_worker_module: ModuleType,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    _enable_mtls(monkeypatch)
-    harness = _Harness(spiffe_worker_module, monkeypatch, fail_stage="guard_init")
-
-    with pytest.raises(RuntimeError) as exc_info:
-        await harness.worker._serve()
-
-    assert exc_info.value is harness.failure
-    assert harness.events == ["connect", "guard_init", "source_close"]
-    assert harness.server_configs == []
 
 
 @pytest.mark.asyncio

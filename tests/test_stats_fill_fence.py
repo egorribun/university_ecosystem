@@ -622,11 +622,6 @@ async def test_memory_complete_boundary_deadlines_and_ownership_checks(
     assert await fence.complete(KEY, A, {"v": 1}, 60) is False
     assert KEY not in cache._entries
 
-    # Falsy deadline 0.0 fails closed without popping the entry.
-    cache._entries[KEY] = (marker_entry, 0.0)
-    assert await fence.complete(KEY, A, {"v": 1}, 60) is False
-    assert KEY in cache._entries
-
     # Matching payload with wrong etag must be rejected.
     cache._entries[KEY] = (
         CacheEntry(

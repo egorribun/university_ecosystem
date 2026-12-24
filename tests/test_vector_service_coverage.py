@@ -1,4 +1,5 @@
 import math
+from collections.abc import Callable
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import httpx
@@ -11,6 +12,17 @@ from sqlalchemy.orm import registry
 from app.core.config import settings
 from app.services.vector_service import SemanticSearchUnavailableError, VectorService
 from tests.helpers.log_events import captured_log_events
+
+
+def _use_provider(
+    monkeypatch: pytest.MonkeyPatch,
+    provider: Callable[[httpx.Request], httpx.Response],
+) -> None:
+    real_client = httpx.AsyncClient
+    monkeypatch.setattr(
+        "app.services.vector_service.httpx.AsyncClient",
+        lambda **kwargs: real_client(transport=httpx.MockTransport(provider), **kwargs),
+    )
 
 
 @pytest.fixture
@@ -327,19 +339,14 @@ async def test_get_embedding_rejects_wrong_dimension(vector_service):
 
 @pytest.mark.asyncio
 async def test_get_embedding_rejects_provider_integer_overflow(monkeypatch):
-    real_client = httpx.AsyncClient
-
     def provider(request):
         return httpx.Response(200, json={"data": [{"embedding": [10**400, 0.25]}]})
-
-    def client_factory(**kwargs):
-        return real_client(transport=httpx.MockTransport(provider), **kwargs)
 
     monkeypatch.setattr(settings, "embedding_api_base", "https://93.184.216.34")
     monkeypatch.setattr(settings, "embedding_api_key", "test-provider-key")
     monkeypatch.setattr(settings, "embedding_dimensions", 2)
     monkeypatch.setattr(settings, "semantic_search_enabled", True)
-    monkeypatch.setattr("app.services.vector_service.httpx.AsyncClient", client_factory)
+    _use_provider(monkeypatch, provider)
     async with VectorService(AsyncMock()) as service:
         with pytest.raises(
             SemanticSearchUnavailableError,
@@ -351,20 +358,16 @@ async def test_get_embedding_rejects_provider_integer_overflow(monkeypatch):
 @pytest.mark.asyncio
 async def test_embedding_request_passes_finite_deadlines_to_http_transport(monkeypatch):
     requests = []
-    real_client = httpx.AsyncClient
 
     def provider(request):
         requests.append(request)
         return httpx.Response(200, json={"data": [{"embedding": [0.25, 0.75]}]})
 
-    def client_factory(**kwargs):
-        return real_client(transport=httpx.MockTransport(provider), **kwargs)
-
     monkeypatch.setattr(settings, "embedding_api_base", "https://93.184.216.34")
     monkeypatch.setattr(settings, "embedding_api_key", "test-provider-key")
     monkeypatch.setattr(settings, "embedding_dimensions", 2)
     monkeypatch.setattr(settings, "semantic_search_enabled", True)
-    monkeypatch.setattr("app.services.vector_service.httpx.AsyncClient", client_factory)
+    _use_provider(monkeypatch, provider)
     async with VectorService(AsyncMock()) as service:
         assert await service.get_embedding("research seminar") == [0.25, 0.75]
 
@@ -478,29 +481,15 @@ async def test_embedding_client_sends_bearer_header_and_ten_second_timeout(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     captured: list[httpx.Request] = []
-    real_client = httpx.AsyncClient
 
     def provider(request: httpx.Request) -> httpx.Response:
         captured.append(request)
         return httpx.Response(200, json={"data": [{"embedding": [0.25, 0.75]}]})
 
-    def client_factory(
-        *,
-        base_url: str = "",
-        headers: dict[str, str] | None = None,
-        timeout: float = 5.0,
-    ) -> httpx.AsyncClient:
-        return real_client(
-            base_url=base_url,
-            headers=headers,
-            timeout=timeout,
-            transport=httpx.MockTransport(provider),
-        )
-
     monkeypatch.setattr(settings, "embedding_api_base", "https://93.184.216.34")
     monkeypatch.setattr(settings, "embedding_dimensions", 2)
     monkeypatch.setattr(settings, "semantic_search_enabled", True)
-    monkeypatch.setattr("app.services.vector_service.httpx.AsyncClient", client_factory)
+    _use_provider(monkeypatch, provider)
 
     monkeypatch.setattr(settings, "embedding_api_key", "sample-header-value")
     async with VectorService(AsyncMock()) as service:
@@ -526,31 +515,17 @@ async def test_embedding_request_posts_model_and_input_to_embeddings_path(
     import json
 
     captured: list[httpx.Request] = []
-    real_client = httpx.AsyncClient
 
     def provider(request: httpx.Request) -> httpx.Response:
         captured.append(request)
         return httpx.Response(200, json={"data": [{"embedding": [0.25, 0.75]}]})
-
-    def client_factory(
-        *,
-        base_url: str = "",
-        headers: dict[str, str] | None = None,
-        timeout: float = 5.0,
-    ) -> httpx.AsyncClient:
-        return real_client(
-            base_url=base_url,
-            headers=headers,
-            timeout=timeout,
-            transport=httpx.MockTransport(provider),
-        )
 
     monkeypatch.setattr(settings, "embedding_api_base", "https://93.184.216.34")
     monkeypatch.setattr(settings, "embedding_api_key", "sample-header-value")
     monkeypatch.setattr(settings, "embedding_model", "text-embedding-sample")
     monkeypatch.setattr(settings, "embedding_dimensions", 2)
     monkeypatch.setattr(settings, "semantic_search_enabled", True)
-    monkeypatch.setattr("app.services.vector_service.httpx.AsyncClient", client_factory)
+    _use_provider(monkeypatch, provider)
 
     async with VectorService(AsyncMock()) as service:
         assert await service.get_embedding("research seminar") == [0.25, 0.75]
@@ -591,30 +566,15 @@ async def test_get_embedding_provider_failure_logs_error_type(
 ) -> None:
     from app.services import vector_service as vector_service_module
 
-    real_client = httpx.AsyncClient
-
     def provider(request: httpx.Request) -> httpx.Response:
         return httpx.Response(503, json={"detail": "down"})
-
-    def client_factory(
-        *,
-        base_url: str = "",
-        headers: dict[str, str] | None = None,
-        timeout: float = 5.0,
-    ) -> httpx.AsyncClient:
-        return real_client(
-            base_url=base_url,
-            headers=headers,
-            timeout=timeout,
-            transport=httpx.MockTransport(provider),
-        )
 
     previous_count = vector_service_module._embedding_failure_count
     monkeypatch.setattr(settings, "embedding_api_base", "https://93.184.216.34")
     monkeypatch.setattr(settings, "embedding_api_key", "sample-header-value")
     monkeypatch.setattr(settings, "embedding_dimensions", 2)
     monkeypatch.setattr(settings, "semantic_search_enabled", True)
-    monkeypatch.setattr("app.services.vector_service.httpx.AsyncClient", client_factory)
+    _use_provider(monkeypatch, provider)
     try:
         with captured_log_events(vector_service_module) as events:
             async with VectorService(AsyncMock()) as service:
