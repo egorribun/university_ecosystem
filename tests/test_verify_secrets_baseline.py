@@ -67864,6 +67864,8 @@ def _ammonia427_reversals(path: str) -> tuple[tuple[bytes, bytes], ...]:
 
 
 def _ammonia427_source_predecessor(path: str, actual: bytes) -> bytes:
+    # The newer cleanup test layer restores its exact predecessor first.
+    actual = _expiryfake_source_if_current(path, actual)
     pins = _AMMONIA427_PINS.get(path)
     if isinstance(actual, _ProjectedDigest) or pins is None:
         return actual
@@ -67889,6 +67891,8 @@ def _ammonia427_source_predecessor(path: str, actual: bytes) -> bytes:
 
 
 def _ammonia427_source_if_current(path: str, actual: bytes) -> bytes:
+    # The newer cleanup test layer restores its exact predecessor first.
+    actual = _expiryfake_source_if_current(path, actual)
     if (
         not isinstance(actual, _ProjectedDigest)
         and path in _AMMONIA427_PINS
@@ -68039,3 +68043,258 @@ def test_ammonia427_structural_checks_decide_for_a_pinned_edit(
     )
     with pytest.raises(AssertionError, match="SHA-256 changed"):
         _ammonia427_source_predecessor(path, changed)
+
+
+# The cleanup test no longer depends on real time: a fake `timeout` records each
+# limit and the hanging commands return 124 at once (2026-12-24). The contract
+# file is pinned whole, so this newest restore-only layer gives every older layer
+# the exact previous bytes. No line that a policy record binds moves, and no
+# record or identity changes.
+_EXPIRYFAKE_SOURCE = "tests/test_internal_mtls_kind_contract.py"
+# (exact predecessor digest, exact current digest)
+_EXPIRYFAKE_PINS = {
+    _EXPIRYFAKE_SOURCE: (
+        bytes.fromhex(
+            "93 88 bc b6 6d 67 0d 4e 73 fc a0 d2 84 a2 3a f0"
+            " 80 0e 64 5f c6 b4 ac 9f 02 1d e6 e2 2b 05 76 49"
+        ),
+        bytes.fromhex(
+            "36 cf f3 7c 89 7b b4 80 39 aa 0d e0 d1 d5 15 84"
+            " 28 69 24 50 60 f0 c1 88 23 62 b1 be 55 71 3a bb"
+        ),
+    )
+}
+# (current fragment, predecessor fragment)
+_EXPIRYFAKE_REVERSALS = (
+    (
+        b"def _fake_expiring_commands() -> str:\n"
+        b"    # No command waits for real time, so a slow process start changes nothing.\n"
+        b"    # The fake `timeout` hands its options and limit to the command it runs, and\n"
+        b"    # that command records them with its own call. A fake that stands for a\n"
+        b"    # hanging command then returns 124, as an expired `timeout` does. Listing the\n"
+        b"    # backend pod and removing the registry container succeed.\n"
+        b'    return r"""cat >"$WORK_DIR/bin/timeout" <<\'FAKE_TIMEOUT\'\n'
+        b"#!/usr/bin/env bash\n"
+        b"LIMIT=\n"
+        b'while [[ "$1" == --* ]]; do LIMIT+="$1 "; shift; done\n'
+        b'LIMIT+="$1"\n'
+        b"export LIMIT\n"
+        b"shift\n"
+        b'exec "$@"\n'
+        b"FAKE_TIMEOUT\n"
+        b"cat >\"$WORK_DIR/bin/kubectl\" <<'FAKE_COMMAND'\n"
+        b"#!/usr/bin/env bash\n"
+        b'printf \'%s | %s %s\\n\' "${LIMIT:-unbounded}" "${0##*/}" "$*" >>"$TRACE"\n'
+        b'case "${0##*/} $*" in\n'
+        b"  'kubectl '*'get pods -o name') echo pod/ue-university-ecosystem-backend-abc ;;\n"
+        b"  'docker rm '*) ;;\n"
+        b"  *) exit 124 ;;\n"
+        b"esac\n"
+        b"FAKE_COMMAND\n"
+        b'for name in docker kind hostname; do cp "$WORK_DIR/bin/kubectl" "$WORK_DIR/bin/$name"; done\n'
+        b'chmod 0700 "$WORK_DIR"/bin/*"""\n'
+        b"\n"
+        b"\n"
+        b"def test_cleanup_continues_after_diagnostic_and_cluster_delete_timeouts() -> None:\n"
+        b'    functions = "\\n".join(\n'
+        b"        _shell_function(name)\n"
+        b"        for name in (\n"
+        b'            "collect_backend_probe_diagnostics",\n'
+        b'            "collect_diagnostics",\n'
+        b'            "cleanup",\n'
+        b"        )\n",
+        b"def test_cleanup_continues_after_diagnostic_and_cluster_delete_timeouts() -> None:\n"
+        b'    backend_diagnostics = _shell_function("collect_backend_probe_diagnostics")\n'
+        b'    diagnostics = _shell_function("collect_diagnostics")\n'
+        b'    cleanup = _shell_function("cleanup")\n'
+        b'    assert "timeout 30 kubectl" in backend_diagnostics\n'
+        b'    assert "timeout 30 docker info" in diagnostics\n'
+        b'    assert "timeout 120 kind delete" in cleanup\n'
+        b'    assert "timeout 60 docker rm" in cleanup\n'
+        b'    functions = "\\n".join(\n'
+        b"        source.replace(\n"
+        b'            "timeout --kill-after=5s 20s ", "timeout --kill-after=0.1s 0.1s "\n'
+        b"        )\n"
+        b'        .replace("timeout 30 ", "timeout 0.1 ")\n'
+        b'        .replace("timeout 60 ", "timeout 0.1 ")\n'
+        b'        .replace("timeout 120 ", "timeout 0.1 ")\n'
+        b"        for source in (backend_diagnostics, diagnostics, cleanup)\n",
+    ),
+    (
+        b'  sed "s|$WORK_DIR|WORK_DIR|g" "$TRACE"\n',
+        b'  cat "$TRACE"\n',
+    ),
+    (
+        b"{_fake_expiring_commands()}\n",
+        b"cat >\"$WORK_DIR/bin/kubectl\" <<'FAKE_KUBECTL'\n"
+        b"#!/usr/bin/env bash\n"
+        b'printf \'kubectl %s\\\\n\' "$*" >>"$TRACE"\n'
+        b"exec sleep 5\n"
+        b"FAKE_KUBECTL\n"
+        b"cat >\"$WORK_DIR/bin/docker\" <<'FAKE_DOCKER'\n"
+        b"#!/usr/bin/env bash\n"
+        b'printf \'docker %s\\\\n\' "$*" >>"$TRACE"\n'
+        b'if [[ "$1" == "rm" ]]; then exit 0; fi\n'
+        b"exec sleep 5\n"
+        b"FAKE_DOCKER\n"
+        b"cat >\"$WORK_DIR/bin/kind\" <<'FAKE_KIND'\n"
+        b"#!/usr/bin/env bash\n"
+        b'printf \'kind %s\\\\n\' "$*" >>"$TRACE"\n'
+        b"exec sleep 5\n"
+        b"FAKE_KIND\n"
+        b'chmod 0700 "$WORK_DIR/bin/kubectl" "$WORK_DIR/bin/docker" "$WORK_DIR/bin/kind"\n',
+    ),
+    (
+        b"    output = result.stdout.decode().splitlines()\n"
+        b'    assert output[:2] == ["RESULT=FAIL cleanup=1", "TRACE_START"]\n'
+        b'    assert output[2:] == [*_expected_bounded_cleanup_calls(), "WORK_DIR_REMOVED"]\n',
+        b"    trace = result.stdout.decode()\n"
+        b'    assert "RESULT=FAIL cleanup=1" in trace\n'
+        b'    assert "docker info --format" in trace\n'
+        b'    assert "kubectl -n university-ecosystem get all,serviceaccounts -o wide" in trace\n'
+        b'    assert "kind delete cluster --name owned-cluster" in trace\n'
+        b'    assert "docker rm --force --volumes" in trace\n'
+        b'    assert "WORK_DIR_REMOVED" in trace\n',
+    ),
+)
+# The expected calls are appended at the end of the file.
+_EXPIRYFAKE_APPENDED = (
+    b"\n"
+    b"\n"
+    b"def _expected_bounded_cleanup_calls() -> list[str]:\n"
+    b'    capacity = "--kill-after=5s 20s"\n'
+    b'    registry = "a" * 64\n'
+    b'    pod = "ue-university-ecosystem-backend-abc"\n'
+    b'    agent = "--as=system:serviceaccount:spire:spire-agent"\n'
+    b"    calls = [\n"
+    b'        "30 | docker info --format {{.Name}}",\n'
+    b"        capacity\n"
+    b'        + \' | docker info --format {"cpus":{{.NCPU}},"memoryBytes":{{.MemTotal}}}\',\n'
+    b'        "5 | hostname ",\n'
+    b"    ]\n"
+    b'    for namespace in ("university-ecosystem", "spire"):\n'
+    b'        kubectl = f"30 | kubectl -n {namespace}"\n'
+    b"        calls += [\n"
+    b'            f"{kubectl} get all,serviceaccounts -o wide",\n'
+    b'            f"{kubectl} describe pods",\n'
+    b'            f"{kubectl} get events --sort-by=.lastTimestamp",\n'
+    b'            f"{kubectl} get pods -o name",\n'
+    b'            f"{kubectl} logs {pod} --all-containers --prefix --tail=400",\n'
+    b"        ]\n"
+    b"    calls += [\n"
+    b'        "30 | kubectl -n university-ecosystem get pods -o name",\n'
+    b'        f"60 | kubectl -n university-ecosystem exec {pod} -c backend -- "\n'
+    b'        "python -m app.server.internal_mtls probe /health/ready --port 8000",\n'
+    b'        "30 | kubectl get nodes -o wide",\n'
+    b'        capacity + " | kubectl --request-timeout=15s get nodes -o jsonpath="\n'
+    b'        r\'{range .items[*]}{.metadata.name}{"\\t"}{.status.capacity}{"\\t"}\'\n'
+    b"        r'{.status.allocatable}{\"\\n\"}{end}',\n"
+    b'        capacity + " | kubectl --request-timeout=15s describe nodes",\n'
+    b'        f"30 | docker logs {registry}",\n'
+    b'        f"30 | docker inspect --type container --format {{{{json .State}}}} {registry}",\n'
+    b'        "30 | docker inspect --type container --format "\n'
+    b'        f"{{{{json .NetworkSettings}}}} {registry}",\n'
+    b'        f"30 | kubectl auth can-i get nodes --subresource=proxy {agent}",\n'
+    b"    ]\n"
+    b'    for verb in ("list", "watch"):\n'
+    b"        calls += [\n"
+    b'            f"30 | kubectl auth can-i {verb} pods --all-namespaces {agent}",\n'
+    b'            f"30 | kubectl auth can-i {verb} nodes {agent}",\n'
+    b"        ]\n"
+    b"    return [\n"
+    b"        *calls,\n"
+    b'        "120 | kind delete cluster --name owned-cluster "\n'
+    b'        "--kubeconfig WORK_DIR/kubeconfig",\n'
+    b'        f"60 | docker rm --force --volumes {registry}",\n'
+    b"    ]\n"
+)
+
+
+def _expiryfake_source_predecessor(path: str, actual: bytes) -> bytes:
+    pins = _EXPIRYFAKE_PINS.get(path)
+    if isinstance(actual, _ProjectedDigest) or pins is None:
+        return actual
+    previous, current = pins
+    digest = hashlib.sha256(actual).digest()
+    if digest == previous:
+        return actual
+    message = f"conditional disposition source file SHA-256 changed: {path}"
+    assert digest == current, message
+    assert actual.count(_EXPIRYFAKE_APPENDED) == 1, message
+    assert actual.endswith(_EXPIRYFAKE_APPENDED), message
+    restored = actual.removesuffix(_EXPIRYFAKE_APPENDED)
+    for current_fragment, predecessor_fragment in _EXPIRYFAKE_REVERSALS:
+        assert restored.count(current_fragment) == 1, message
+        assert restored.count(predecessor_fragment) == 0, message
+        restored = restored.replace(current_fragment, predecessor_fragment, 1)
+    assert hashlib.sha256(restored).digest() == previous, message
+    return restored
+
+
+def _expiryfake_source_if_current(path: str, actual: bytes) -> bytes:
+    if (
+        not isinstance(actual, _ProjectedDigest)
+        and path in _EXPIRYFAKE_PINS
+        and hashlib.sha256(actual).digest() == _EXPIRYFAKE_PINS[path][1]
+    ):
+        return _expiryfake_source_predecessor(path, actual)
+    return actual
+
+
+def _expiryfake_live_bytes() -> bytes:
+    return (_CLEANUP1212_ROOT / _EXPIRYFAKE_SOURCE).read_bytes()
+
+
+def test_expiryfake_restores_the_exact_predecessor() -> None:
+    previous, current = _EXPIRYFAKE_PINS[_EXPIRYFAKE_SOURCE]
+    live = _expiryfake_live_bytes()
+    assert hashlib.sha256(live).digest() == current
+    restored = _expiryfake_source_predecessor(_EXPIRYFAKE_SOURCE, live)
+    assert hashlib.sha256(restored).digest() == previous
+    for layer in (_expiryfake_source_predecessor, _expiryfake_source_if_current):
+        assert layer(_EXPIRYFAKE_SOURCE, restored) == restored
+        assert layer("unrelated", b"same") == b"same"
+    assert _expiryfake_source_if_current(_EXPIRYFAKE_SOURCE, live) == restored
+    # An unknown generation passes through to the older layers unchanged.
+    changed = live + b"\n"
+    assert _expiryfake_source_if_current(_EXPIRYFAKE_SOURCE, changed) == changed
+
+
+def test_expiryfake_layer_heads_the_source_chain() -> None:
+    # Every older layer sees the previous generation whatever path reaches it.
+    live = _expiryfake_live_bytes()
+    restored = _expiryfake_source_predecessor(_EXPIRYFAKE_SOURCE, live)
+    for layer in (
+        _ammonia427_source_if_current,
+        _spanscrub_source_if_current,
+        _sentryquiet_source_predecessor,
+        _cleanup1212_source_if_current,
+    ):
+        assert layer(_EXPIRYFAKE_SOURCE, live) == layer(_EXPIRYFAKE_SOURCE, restored)
+
+
+@pytest.mark.parametrize(
+    "mutation", ["duplicate", "missing", "reintroduced", "moved-tail"]
+)
+def test_expiryfake_structural_checks_decide_for_a_pinned_edit(
+    mutation: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    actual = _expiryfake_live_bytes()
+    current_fragment, predecessor_fragment = _EXPIRYFAKE_REVERSALS[0]
+    if mutation == "duplicate":
+        changed = actual.replace(current_fragment, current_fragment * 2, 1)
+    elif mutation == "missing":
+        changed = actual.replace(current_fragment, b"", 1)
+    elif mutation == "reintroduced":
+        changed = predecessor_fragment + actual
+    else:
+        changed = actual + b"\n"
+    previous, _current = _EXPIRYFAKE_PINS[_EXPIRYFAKE_SOURCE]
+    # Pin the edited bytes as current so only the text checks decide.
+    monkeypatch.setitem(
+        _EXPIRYFAKE_PINS,
+        _EXPIRYFAKE_SOURCE,
+        (previous, hashlib.sha256(changed).digest()),
+    )
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _expiryfake_source_predecessor(_EXPIRYFAKE_SOURCE, changed)
