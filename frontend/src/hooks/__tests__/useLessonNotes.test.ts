@@ -42,10 +42,15 @@ vi.mock("@/app/logger", async (orig) => ({
   ...(await orig<_MockedModuleType1>()),
   logError: vi.fn(),
 }))
-vi.mock("@/db/lazy", () => ({
-  getDatabaseLazily: dbState.getDatabase,
-  resetDatabaseForTesting: vi.fn(async () => {}),
-}))
+vi.mock("@/db/lazy", () => {
+  // Bounded: a load that restarts without end stops at an open that never settles.
+  let opens = 0
+  return {
+    getDatabaseLazily: (): unknown =>
+      ++opens > 1000 ? new Promise(() => {}) : dbState.getDatabase(),
+    resetDatabaseForTesting: vi.fn(async () => {}),
+  }
+})
 
 const KEY = (id: string, owner = "user-a") => `schedule:notes:v2:${JSON.stringify([owner, id])}`
 
@@ -100,13 +105,7 @@ beforeEach(() => {
   idb.set.mockReset()
   idb.del.mockReset()
   dbState.getDatabase.mockReset()
-  let opens = 0
-  dbState.getDatabase.mockImplementation(async () => {
-    opens += 1
-    // Bounded: a load that restarts without end stops at an open that never settles.
-    if (opens > 20) return new Promise<never>(() => {})
-    throw new Error("RxDB disabled in unit test")
-  })
+  dbState.getDatabase.mockRejectedValue(new Error("RxDB disabled in unit test"))
   vi.mocked(logError).mockClear()
 })
 

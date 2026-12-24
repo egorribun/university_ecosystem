@@ -1509,10 +1509,14 @@ describe("ChatWindow motion and layout mutation contract", () => {
 
     render(<ChatWindow messages={messages} />)
 
-    for (const type of ["wheel", "touchmove"]) {
-      const options = listen.mock.calls.filter(([event]) => event === type).map((call) => call[2])
-      expect(options).toContainEqual({ passive: true })
-    }
+    // The list hands wheel and touch to one handler; React's own listeners differ per type.
+    const callsOf = (type: string) => listen.mock.calls.filter(([event]) => event === type)
+    const wheel = callsOf("wheel").find(([, handler]) =>
+      callsOf("touchmove").some(([, other]) => other === handler)
+    )!
+    const touch = callsOf("touchmove").find(([, handler]) => handler === wheel[1])!
+    expect(wheel[2]).toEqual({ passive: true })
+    expect(touch[2]).toEqual({ passive: true })
     listen.mockRestore()
   })
 })

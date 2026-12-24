@@ -42,12 +42,11 @@ function persistReplayCheckpoints(userId: string, registry: Map<string, ReplayCh
       Math.max(0, entries.length - 1) +
       entries.reduce((total, entry) => total + entry.bytes, 0)
     const protectedRoom = protectedRooms.get(registry)
-    let remaining = entries.length
     // Drop the oldest rooms until the snapshot fits, but never the protected one.
     const kept = entries.filter((entry) => {
       if (bytes <= REPLAY_CHECKPOINT_STORAGE_LIMIT || entry.chatId === protectedRoom) return true
-      remaining -= 1
-      bytes -= entry.bytes + Number(remaining > 0)
+      // The entry and the comma beside it; a snapshot left empty is never measured again.
+      bytes -= entry.bytes + 1
       return false
     })
     const json = `${prefix}${kept.map((entry) => entry.json).join(",")}${suffix}`

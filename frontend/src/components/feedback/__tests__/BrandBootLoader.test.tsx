@@ -293,7 +293,7 @@ describe("BrandBootLoader", () => {
   })
 
   it("reads a regional language hint with stray spaces and capitals as English", () => {
-    window.__UE_SELECTED_LANG__ = " EN-us "
+    Object.assign(window, { __UE_SELECTED_LANG__: " EN-us " })
     render(<BrandBootLoader />)
     expect(screen.getByRole("status", { name: "Loading" })).toBeInTheDocument()
   })

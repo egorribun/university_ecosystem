@@ -11,7 +11,13 @@ import { lessonNoteId, lessonNoteKey } from "@/utils/accountLocalData"
 import { useLessonNotes, useLessonNotesMap } from "../useLessonNotes"
 
 const database = vi.hoisted(() => ({ open: vi.fn() }))
-vi.mock("@/db/lazy", () => ({ getDatabaseLazily: database.open }))
+vi.mock("@/db/lazy", () => {
+  // Bounded: a load that restarts without end stops at an open that never settles.
+  let opens = 0
+  return {
+    getDatabaseLazily: (): unknown => (++opens > 1000 ? new Promise(() => {}) : database.open()),
+  }
+})
 
 type AuthUser = NonNullable<ReturnType<typeof useAuthStore.getState>["user"]>
 const signIn = (id: string) => useAuthStore.setState({ user: { id } as AuthUser, loading: false })
@@ -24,12 +30,7 @@ beforeEach(async () => {
   acceptBrowserSessionGeneration()
   await clear()
   previousAuthState = useAuthStore.getState()
-  let opens = 0
-  // Bounded: a load that restarts without end stops at an open that never settles.
-  database.open.mockReset().mockImplementation(() => {
-    opens += 1
-    return opens > 20 ? new Promise<never>(() => {}) : Promise.reject(new Error("RxDB unavailable"))
-  })
+  database.open.mockReset().mockRejectedValue(new Error("RxDB unavailable"))
   act(() => signIn("user-a"))
 })
 

@@ -18,7 +18,13 @@ import { useAuthStore } from "@/stores/useAuthStore"
 import { useLessonNotes, useLessonNotesMap, type LessonNote } from "../useLessonNotes"
 
 const database = vi.hoisted(() => ({ open: vi.fn() }))
-vi.mock("@/db/lazy", () => ({ getDatabaseLazily: database.open }))
+vi.mock("@/db/lazy", () => {
+  // Bounded: a load that restarts without end stops at an open that never settles.
+  let opens = 0
+  return {
+    getDatabaseLazily: (): unknown => (++opens > 1000 ? new Promise(() => {}) : database.open()),
+  }
+})
 
 const storageKey = (lesson: string, owner = "user-a") =>
   `schedule:notes:v2:${JSON.stringify([owner, lesson])}`
@@ -90,12 +96,7 @@ beforeEach(async () => {
     loading: false,
   })
   database.open.mockReset()
-  let opens = 0
-  // Bounded: a load that restarts without end stops at an open that never settles.
-  database.open.mockImplementation(() => {
-    opens += 1
-    return opens > 20 ? new Promise<never>(() => {}) : Promise.reject(new Error("RxDB unavailable"))
-  })
+  database.open.mockRejectedValue(new Error("RxDB unavailable"))
 })
 
 afterEach(() => {

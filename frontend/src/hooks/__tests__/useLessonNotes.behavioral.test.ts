@@ -39,9 +39,13 @@ vi.mock("idb-keyval", () => ({
   del: idb.del,
 }))
 
-vi.mock("@/db/lazy", () => ({
-  getDatabaseLazily: database.open,
-}))
+vi.mock("@/db/lazy", () => {
+  // Bounded: a load that restarts without end stops at an open that never settles.
+  let opens = 0
+  return {
+    getDatabaseLazily: (): unknown => (++opens > 1000 ? new Promise(() => {}) : database.open()),
+  }
+})
 
 vi.mock("@/app/logger", () => ({
   logError: logger.logError,
@@ -82,14 +86,6 @@ async function flushMicrotasks(turns = 8) {
 
 // RxDB is unavailable. A load that restarts without end then stops at an open
 // that never settles, so it fails its assertions instead of spinning.
-function boundedUnavailableDatabase() {
-  let opens = 0
-  return () => {
-    opens += 1
-    return opens > 20 ? new Promise<never>(() => {}) : Promise.reject(new Error("RxDB unavailable"))
-  }
-}
-
 let previousAuthState: ReturnType<typeof useAuthStore.getState>
 
 beforeEach(() => {
@@ -105,7 +101,7 @@ beforeEach(() => {
   idb.del.mockReset().mockImplementation(async (key: string) => {
     idb.store.delete(key)
   })
-  database.open.mockReset().mockImplementation(boundedUnavailableDatabase())
+  database.open.mockReset().mockRejectedValue(new Error("RxDB unavailable"))
   logger.logError.mockClear()
 })
 

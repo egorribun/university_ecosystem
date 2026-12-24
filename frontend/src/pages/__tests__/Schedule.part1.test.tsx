@@ -271,8 +271,10 @@ vi.mock("@/hooks/useScrollToElement", () => ({
   useScrollToElement: vi.fn(),
 }))
 
-vi.mock("@/db/lazy", () => ({
-  getDatabaseLazily: async () => ({
+vi.mock("@/db/lazy", () => {
+  // Bounded: a load that restarts without end stops at an open that never settles.
+  let opens = 0
+  const open = async () => ({
     schedule: { bulkUpsert: async () => undefined },
     notes: {
       find: (query?: { selector?: { id?: { $in?: string[] } } }) => ({
@@ -282,8 +284,11 @@ vi.mock("@/db/lazy", () => ({
         },
       }),
     },
-  }),
-}))
+  })
+  return {
+    getDatabaseLazily: (): unknown => (++opens > 1000 ? new Promise(() => {}) : open()),
+  }
+})
 
 vi.mock("@/components/layout/PageLayout", () => ({
   PageLayout: ({ children }: { children: ReactNode }) => <main>{children}</main>,

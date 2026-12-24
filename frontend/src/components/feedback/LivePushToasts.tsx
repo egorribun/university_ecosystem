@@ -331,9 +331,9 @@ export default function LivePushToasts() {
       createToastEnqueueCallback(seenToastIdsRef, (entry) => {
         setQueue((prev) => {
           const next = [...prev, entry]
-          return next.length > MAX_TOAST_QUEUE
-            ? [next[0]!, ...next.slice(-(MAX_TOAST_QUEUE - 1))]
-            : next
+          // Past the cap, the oldest messages still waiting behind the shown one go.
+          next.splice(1, next.length - MAX_TOAST_QUEUE)
+          return next
         })
       })(toast, ownerId, ownerRevision)
     }

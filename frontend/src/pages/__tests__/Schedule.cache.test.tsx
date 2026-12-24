@@ -96,12 +96,17 @@ vi.mock("@/api/client", () => ({
   },
 }))
 
-vi.mock("@/db/lazy", () => ({
-  getDatabaseLazily: async () => ({
+vi.mock("@/db/lazy", () => {
+  // Bounded: a load that restarts without end stops at an open that never settles.
+  let opens = 0
+  const open = async () => ({
     schedule: { bulkUpsert: async () => {} },
     notes: { find: () => ({ exec: async () => [] }) },
-  }),
-}))
+  })
+  return {
+    getDatabaseLazily: (): unknown => (++opens > 1000 ? new Promise(() => {}) : open()),
+  }
+})
 
 vi.mock("@/components/motion/PageFadeIn", () => ({
   default: ({ children }: { children: ReactNode }) => <>{children}</>,
