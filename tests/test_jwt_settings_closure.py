@@ -1,9 +1,11 @@
 from __future__ import annotations
 
 import builtins
+import io
 import secrets
 import warnings
 from pathlib import Path
+from unittest.mock import MagicMock
 
 import pytest
 from cryptography.fernet import Fernet
@@ -507,14 +509,18 @@ def test_signing_registry_loads_rs256_key_file_as_utf8(
     key_file = tmp_path / "utf8-key.pem"
     content = f"label-\u00e9-\u2603-{secrets.token_hex(4)}"
     key_file.write_text(content, encoding="utf-8")
-    real_open = builtins.open
+    real_open = io.open
 
-    def _open_with_ascii_default(file, *args, **kwargs):
-        if file == str(key_file) and len(args) < 3 and kwargs.get("encoding") is None:
-            kwargs["encoding"] = "ascii"
-        return real_open(file, *args, **kwargs)
+    def _open_with_ascii_locale(
+        file, mode="r", buffering=-1, encoding=None, *args, **kwargs
+    ):
+        if str(file) == str(key_file) and "b" not in mode:
+            encoding = "ascii" if encoding in (None, "locale") else encoding
+        return real_open(file, mode, buffering, encoding, *args, **kwargs)
 
-    monkeypatch.setattr(builtins, "open", _open_with_ascii_default)
+    # Stands in for a host whose locale cannot decode the key file.
+    monkeypatch.setattr(builtins, "open", _open_with_ascii_locale)
+    monkeypatch.setattr(io, "open", _open_with_ascii_locale)
     settings = _mixin(
         jwt_signing_keys="",
         jwt_active_kid=None,
@@ -533,13 +539,8 @@ def test_signing_registry_development_fallback_logs_warning_message(
 ) -> None:
     missing_path = str(tmp_path / "missing-signing-key.pem")
     fallback_value = secrets.token_urlsafe(32)
-    logged_warnings: list[str] = []
-
-    class _WarningRecorder:
-        def warning(self, message: str, *args: object) -> None:
-            logged_warnings.append(message % args)
-
-    monkeypatch.setattr(jwt_settings_module, "_logger", _WarningRecorder())
+    recorder = MagicMock()
+    monkeypatch.setattr(jwt_settings_module, "_logger", recorder)
     settings = _mixin(
         jwt_signing_keys="",
         jwt_active_kid=None,
@@ -552,5 +553,5 @@ def test_signing_registry_development_fallback_logs_warning_message(
     registry = settings.jwt_signing_key_registry
 
     assert registry == {"primary": fallback_value}
-    assert len(logged_warnings) == 1
-    assert missing_path in logged_warnings[0]
+    recorder.warning.assert_called_once()
+    assert missing_path in recorder.warning.call_args.args[1:]

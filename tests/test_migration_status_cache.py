@@ -26,31 +26,12 @@ def _clean_migration_cache() -> Iterator[None]:
 
 
 @pytest.mark.asyncio
-async def test_migrations_are_current_refreshes_an_expired_entry(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setattr(migrations.time, "monotonic", lambda: 100.0)
-    monkeypatch.setattr(
-        migrations,
-        "get_alembic_script",
-        lambda: SimpleNamespace(get_heads=lambda: ["rev_head"]),
-    )
-    migrations._migration_cache["expires_at"] = 100.0
-    migrations._migration_cache["result"] = (False, {"stale"}, {"old"})
-
-    connection = _RecordingConnection([("rev_head",)])
-    result = await migrations.migrations_are_current(conn=connection)
-
-    assert result == (True, {"rev_head"}, {"rev_head"})
-    assert len(connection.statements) == 1
-
-
-@pytest.mark.asyncio
 async def test_migrations_are_current_cache_expires_after_sixty_seconds(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     clock = [100.0]
-    monkeypatch.setattr(migrations.time, "monotonic", lambda: clock[0])
+    # A stand-in module: patching time.monotonic itself would stop the event loop clock.
+    monkeypatch.setattr(migrations, "time", SimpleNamespace(monotonic=lambda: clock[0]))
     monkeypatch.setattr(
         migrations,
         "get_alembic_script",

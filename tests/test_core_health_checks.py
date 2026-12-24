@@ -7,6 +7,7 @@ from collections.abc import Coroutine
 from types import SimpleNamespace
 
 import pytest
+from sqlalchemy import create_engine
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.sql.elements import TextClause
 
@@ -19,17 +20,35 @@ from app.core.health import (
     check_database_health,
     check_spicedb_health,
 )
+from tests.helpers.log_events import captured_log_events
 
 
 class _RecordingDb:
+    """Runs each statement on an in-memory database and keeps what it returned."""
+
     def __init__(self, error: Exception | None = None) -> None:
-        self.statements: list[object] = []
+        self.answers: list[object] = []
         self._error = error
 
-    async def execute(self, statement: object) -> None:
-        self.statements.append(statement)
+    async def execute(self, statement: TextClause) -> None:
         if self._error is not None:
             raise self._error
+        engine = create_engine("sqlite://")
+        with engine.connect() as connection:
+            self.answers.append(connection.execute(statement).scalar_one())
+        engine.dispose()
+
+
+class _SilentDb:
+    async def execute(self, statement: object) -> None:
+        await asyncio.Event().wait()
+
+
+def _logged(events) -> list[tuple[str, str, tuple[object, ...]]]:
+    return [
+        (item["log_level"], item["event"], item.get("positional_args", ()))
+        for item in events
+    ]
 
 
 class _ReadyChannel:
@@ -95,9 +114,7 @@ async def test_check_database_health_query_missing_pool_and_healthy_boundary(
 
     result = await check_database_health(db)
 
-    assert len(db.statements) == 1
-    assert isinstance(db.statements[0], TextClause)
-    assert db.statements[0].text == "SELECT 1"
+    assert db.answers == [1]
     assert result.status is HealthStatus.HEALTHY
     assert result.latency_ms == 50.0
     assert result.message == "Database responding normally"
@@ -136,11 +153,15 @@ async def test_check_database_health_logs_pool_stats_failure(
     monkeypatch.setattr(database_module, "get_read_engine", _raise_pool_error)
     monkeypatch.setattr(health.time, "perf_counter", _make_counter([0.0, 0.01]))
 
-    result = await check_database_health(db)
+    with captured_log_events(health) as events:
+        result = await check_database_health(db)
 
     assert result.status is HealthStatus.HEALTHY
     assert result.pool_size is None
     assert result.pool_checked_out is None
+    assert _logged(events) == [
+        ("debug", "Failed to fetch pool stats: %s", (pool_error,))
+    ]
 
 
 @pytest.mark.asyncio
@@ -151,8 +172,12 @@ async def test_check_database_health_sqlalchemy_error_latency_and_log(
     db = _RecordingDb(error=db_error)
     monkeypatch.setattr(health.time, "perf_counter", _make_counter([10.0, 10.125]))
 
-    result = await check_database_health(db)
+    with captured_log_events(health) as events:
+        result = await check_database_health(db)
 
+    assert _logged(events) == [
+        ("error", "Database health check failed: %s", (db_error,))
+    ]
     assert result.status is HealthStatus.UNHEALTHY
     assert result.latency_ms == 125.0
     assert result.message == "Database connection failed"
@@ -180,37 +205,30 @@ async def test_check_database_connectivity_default_timeout_and_query(
     assert await check_database_connectivity(db) is True
     assert await check_database_connectivity(db, timeout_ms=250) is True
     assert observed_timeouts == [5.0, 0.25]
-    assert len(db.statements) == 2
-    for stmt in db.statements:
-        assert isinstance(stmt, TextClause)
-        assert stmt.text == "SELECT 1"
+    assert db.answers == [1, 1]
 
 
 @pytest.mark.asyncio
-async def test_check_database_connectivity_timeout_logs_warning(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    db = _RecordingDb()
+async def test_check_database_connectivity_timeout_logs_warning() -> None:
+    with captured_log_events(health) as events:
+        assert await check_database_connectivity(_SilentDb(), timeout_ms=1) is False
 
-    async def _timeout_wait_for(
-        coro: Coroutine[object, object, object], *, timeout: float | None = None
-    ) -> object:
-        coro.close()
-        raise TimeoutError()
-
-    monkeypatch.setattr(health.asyncio, "wait_for", _timeout_wait_for)
-
-    assert await check_database_connectivity(db, timeout_ms=75) is False
+    assert _logged(events) == [
+        ("warning", "Database connectivity check timed out after %.0fms", (1,))
+    ]
 
 
 @pytest.mark.asyncio
-async def test_check_database_connectivity_error_logs_warning(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+async def test_check_database_connectivity_error_logs_warning() -> None:
     conn_error = RuntimeError("conn lost")
     db = _RecordingDb(error=conn_error)
 
-    assert await check_database_connectivity(db, timeout_ms=100) is False
+    with captured_log_events(health) as events:
+        assert await check_database_connectivity(db, timeout_ms=100) is False
+
+    assert _logged(events) == [
+        ("warning", "Database connectivity check failed: %s", (conn_error,))
+    ]
 
 
 @pytest.mark.asyncio

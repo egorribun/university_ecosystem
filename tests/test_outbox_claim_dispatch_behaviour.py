@@ -232,14 +232,13 @@ class _CheckedMetaEvent:
         return self.EVENT_TYPE
 
 
-class _CapturingSessionContext:
-    def __init__(
-        self, session: AsyncSession, captured: list[Select[tuple[object, ...]]]
-    ) -> None:
-        self._session = session
-        self._captured = captured
+class _SharedSessionContext:
+    """Hand the test's own session to the worker and keep it open."""
 
-    async def __aenter__(self) -> _CapturingSessionContext:
+    def __init__(self, session: AsyncSession) -> None:
+        self._session = session
+
+    async def __aenter__(self) -> _SharedSessionContext:
         return self
 
     async def __aexit__(self, *exc_info: object) -> None:
@@ -248,7 +247,6 @@ class _CapturingSessionContext:
     async def execute(
         self, stmt: Select[tuple[object, ...]]
     ) -> Result[tuple[object, ...]]:
-        self._captured.append(stmt)
         return await self._session.execute(stmt)
 
     async def commit(self) -> None:
@@ -324,7 +322,6 @@ async def _run_fetch(
     *,
     in_flight: set[uuid.UUID] | None = None,
 ) -> list[outbox._ClaimedEvent]:
-    captured: list[Select[tuple[object, ...]]] = []
     db_session.add_all(rows)
     await db_session.flush()
     prev_in_flight = set(outbox._IN_FLIGHT_EVENT_IDS)
@@ -334,7 +331,7 @@ async def _run_fetch(
     monkeypatch.setattr(
         outbox,
         "async_session",
-        lambda: _CapturingSessionContext(db_session, captured),
+        lambda: _SharedSessionContext(db_session),
     )
     try:
         claimed, _ = await worker._fetch_batch()
@@ -1534,7 +1531,7 @@ async def test_fetch_batch_backlog_count_refresh_and_caching(
     )
     monkeypatch.setattr(outbox, "OUTBOX_PENDING_EVENTS", gauge)
     monkeypatch.setattr(
-        outbox, "async_session", lambda: _CapturingSessionContext(db_session, [])
+        outbox, "async_session", lambda: _SharedSessionContext(db_session)
     )
 
     worker = outbox.OutboxWorker(batch_size=5, backlog_count_interval=10.0)

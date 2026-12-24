@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import tempfile
 from unittest.mock import AsyncMock, patch
 
 import pytest
@@ -443,20 +444,27 @@ async def test_dispatch_selects_limit_by_media_type(
         assert sent[0]["status"] == 413
 
 
+def _record_spooled_files(monkeypatch):
+    """Return the spooled files the middleware opens and those it moves to disk."""
+    created: list[tempfile.SpooledTemporaryFile[bytes]] = []
+    rolled: list[tempfile.SpooledTemporaryFile[bytes]] = []
+
+    class RecordingFile(tempfile.SpooledTemporaryFile):
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            created.append(self)
+
+        def rollover(self):
+            rolled.append(self)
+            super().rollover()
+
+    monkeypatch.setattr(tempfile, "SpooledTemporaryFile", RecordingFile)
+    return created, rolled
+
+
 @pytest.mark.asyncio
-async def test_read_and_replay_keeps_exact_threshold_body_in_ram(tmp_path, monkeypatch):
-    import tempfile
-
-    real_spooled = tempfile.SpooledTemporaryFile
-    spooled_calls = 0
-
-    def tracking_spooled(*args, **kwargs):
-        nonlocal spooled_calls
-        spooled_calls += 1
-        return real_spooled(*args, **kwargs)
-
-    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
-    monkeypatch.setattr(tempfile, "SpooledTemporaryFile", tracking_spooled)
+async def test_read_and_replay_keeps_exact_threshold_body_in_ram(monkeypatch):
+    created, _rolled = _record_spooled_files(monkeypatch)
     monkeypatch.setattr(ContentSizeLimitMiddleware, "_MEM_BUFFER_THRESHOLD", 10)
     middleware = ContentSizeLimitMiddleware(AsyncMock(), max_bytes=20)
     chunks = iter(
@@ -476,20 +484,17 @@ async def test_read_and_replay_keeps_exact_threshold_body_in_ram(tmp_path, monke
     assert rejected is False
     assert replay is not None
     assert await replay.body() == b"1234567890"
-    assert spooled_calls == 0
-    assert list(tmp_path.iterdir()) == []
+    assert created == []
 
 
 @pytest.mark.asyncio
-async def test_read_and_replay_rolls_over_to_disk_above_threshold_and_cleans_up(
-    tmp_path, monkeypatch
+async def test_read_and_replay_rolls_over_to_disk_above_threshold_and_closes_it(
+    monkeypatch,
 ):
-    import tempfile
-
-    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
+    created, rolled = _record_spooled_files(monkeypatch)
     monkeypatch.setattr(ContentSizeLimitMiddleware, "_MEM_BUFFER_THRESHOLD", 10)
     middleware = ContentSizeLimitMiddleware(AsyncMock(), max_bytes=30)
-    mid_stream_files: list[str] = []
+    on_disk_mid_stream: list[bool] = []
     messages = [
         {"type": "http.request", "body": b"a" * 8, "more_body": True},
         {"type": "http.request", "body": b"b" * 5, "more_body": True},
@@ -500,7 +505,7 @@ async def test_read_and_replay_rolls_over_to_disk_above_threshold_and_cleans_up(
     async def receive():
         nonlocal index
         if index == 2:
-            mid_stream_files.extend(p.name for p in tmp_path.iterdir())
+            on_disk_mid_stream.append(bool(rolled) and not rolled[0].closed)
         message = messages[index]
         index += 1
         return message
@@ -509,20 +514,17 @@ async def test_read_and_replay_rolls_over_to_disk_above_threshold_and_cleans_up(
         Request(_request().scope, receive=receive), AsyncMock()
     )
 
-    assert len(mid_stream_files) == 1
+    assert on_disk_mid_stream == [True]
     assert rejected is False
     assert replay is not None
     assert await replay.body() == b"a" * 8 + b"b" * 5 + b"c" * 4
-    assert list(tmp_path.iterdir()) == []
+    assert rolled == created
+    assert created[0].closed
 
 
 @pytest.mark.asyncio
-async def test_read_and_replay_cleans_up_spilled_tempfile_on_overflow(
-    tmp_path, monkeypatch
-):
-    import tempfile
-
-    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
+async def test_read_and_replay_closes_the_spilled_file_on_overflow(monkeypatch):
+    created, rolled = _record_spooled_files(monkeypatch)
     monkeypatch.setattr(ContentSizeLimitMiddleware, "_MEM_BUFFER_THRESHOLD", 10)
     middleware = ContentSizeLimitMiddleware(AsyncMock(), max_bytes=15)
     chunks = iter(
@@ -547,4 +549,6 @@ async def test_read_and_replay_cleans_up_spilled_tempfile_on_overflow(
     assert rejected is True
     assert replay is None
     assert sent[0]["status"] == 413
-    assert list(tmp_path.iterdir()) == []
+    assert len(created) == 1
+    assert rolled == created
+    assert created[0].closed

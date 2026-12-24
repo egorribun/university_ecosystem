@@ -10,6 +10,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from prometheus_client import REGISTRY
 from starlette.requests import Request
 
 
@@ -1375,35 +1376,36 @@ async def test_cache_metrics_probe_the_actual_redis_layer(tiered, available):
         record_command.assert_called_once_with("ping", 0.0, success=False)
 
 
+def _clock(ticks: list[float]) -> SimpleNamespace:
+    """A stand-in for the time module, so the event loop keeps the real clock."""
+    readings = iter(ticks)
+    return SimpleNamespace(perf_counter=lambda: next(readings))
+
+
+def _sample(name: str, **labels: str) -> float:
+    return REGISTRY.get_sample_value(name, labels) or 0.0
+
+
 def test_default_label_recorders_use_canonical_defaults() -> None:
     from app.core import metrics
 
-    cache_misses = MagicMock()
-    cache_hits = MagicMock()
-    login_success = MagicMock()
-    login_failure = MagicMock()
-    active_users = MagicMock()
-    with (
-        patch.object(metrics, "_CACHE_MISSES", cache_misses),
-        patch.object(metrics, "_CACHE_HITS", cache_hits),
-        patch.object(metrics, "_LOGIN_SUCCESS", login_success),
-        patch.object(metrics, "_LOGIN_FAILURE", login_failure),
-        patch.object(metrics, "_ACTIVE_USERS", active_users),
-    ):
-        metrics.record_cache_miss()
-        metrics.record_cache_hit()
-        metrics.record_login_success()
-        metrics.record_login_failure()
-        metrics.set_active_users(9)
+    counters = {
+        "cache_misses_total": {"backend": "redis"},
+        "cache_hits_total": {"backend": "redis"},
+        "auth_login_success_total": {"method": "password"},
+        "auth_login_failure_total": {"reason": "invalid_credentials"},
+    }
+    before = {name: _sample(name, **labels) for name, labels in counters.items()}
 
-    cache_misses.labels.assert_called_once_with(backend="redis")
-    cache_misses.labels.return_value.inc.assert_called_once_with()
-    cache_hits.labels.assert_called_once_with(backend="redis")
-    cache_hits.labels.return_value.inc.assert_called_once_with()
-    login_success.labels.assert_called_once_with(method="password")
-    login_failure.labels.assert_called_once_with(reason="invalid_credentials")
-    active_users.labels.assert_called_once_with(period="daily")
-    active_users.labels.return_value.set.assert_called_once_with(9.0)
+    metrics.record_cache_miss()
+    metrics.record_cache_hit()
+    metrics.record_login_success()
+    metrics.record_login_failure()
+    metrics.set_active_users(9)
+
+    for name, labels in counters.items():
+        assert _sample(name, **labels) - before[name] == 1.0, name
+    assert _sample("active_users_count", period="daily") == 9.0
 
 
 @pytest.mark.parametrize(
@@ -1421,12 +1423,9 @@ def test_record_circuit_breaker_state_maps_known_and_unknown_values(
 ) -> None:
     from app.core import metrics
 
-    collector = MagicMock()
-    with patch.object(metrics, "_CIRCUIT_BREAKER_STATE", collector):
-        metrics.record_circuit_breaker_state("redis", state)
+    metrics.record_circuit_breaker_state("probe-breaker", state)
 
-    collector.labels.assert_called_once_with(service="redis")
-    collector.labels.return_value.set.assert_called_once_with(expected)
+    assert _sample("circuit_breaker_state", service="probe-breaker") == expected
 
 
 def test_metrics_authorization_validates_strict_base64_scheme_and_colons(
@@ -1494,47 +1493,28 @@ def test_metrics_authorization_validates_strict_base64_scheme_and_colons(
 def test_command_and_probe_recorders_clamp_duration_and_gate_error_counters() -> None:
     from app.core import metrics
 
-    redis_dur = MagicMock()
-    redis_err = MagicMock()
-    db_dur = MagicMock()
-    db_err = MagicMock()
-    health_dur = MagicMock()
-    health_status = MagicMock()
-    with (
-        patch.object(metrics, "_REDIS_COMMAND_DURATION", redis_dur),
-        patch.object(metrics, "_REDIS_COMMAND_ERRORS", redis_err),
-        patch.object(metrics, "_DB_OPERATION_DURATION", db_dur),
-        patch.object(metrics, "_DB_OPERATION_ERRORS", db_err),
-        patch.object(metrics, "_HEALTH_CHECK_DURATION", health_dur),
-        patch.object(metrics, "_HEALTH_CHECK_STATUS", health_status),
+    command = {"command": "probe-command"}
+    operation = {"operation": "probe-operation"}
+    component = {"component": "probe-component"}
+
+    for record, prefix, labels in (
+        (metrics.record_redis_command, "redis_command", command),
+        (metrics.record_db_operation, "db_operation", operation),
     ):
-        metrics.record_redis_command("PING", 0.15, success=True)
-        redis_dur.labels.assert_called_with(command="PING")
-        redis_dur.labels.return_value.observe.assert_called_with(0.15)
-        redis_err.labels.assert_not_called()
+        label = next(iter(labels.values()))
+        record(label, 0.25, success=True)
+        assert _sample(f"{prefix}_errors_total", **labels) == 0.0
+        record(label, -0.5, success=False)
+        assert _sample(f"{prefix}_errors_total", **labels) == 1.0
+        assert _sample(f"{prefix}_duration_seconds_count", **labels) == 2.0
+        assert _sample(f"{prefix}_duration_seconds_sum", **labels) == 0.25
 
-        metrics.record_redis_command("PING", -0.5, success=False)
-        redis_dur.labels.return_value.observe.assert_called_with(0.0)
-        redis_err.labels.assert_called_once_with(command="PING")
-        redis_err.labels.return_value.inc.assert_called_once_with()
-
-        metrics.record_db_operation("select", 0.25, success=True)
-        db_dur.labels.assert_called_with(operation="select")
-        db_dur.labels.return_value.observe.assert_called_with(0.25)
-        db_err.labels.assert_not_called()
-
-        metrics.record_db_operation("select", -0.25, success=False)
-        db_dur.labels.return_value.observe.assert_called_with(0.0)
-        db_err.labels.assert_called_once_with(operation="select")
-        db_err.labels.return_value.inc.assert_called_once_with()
-
-        metrics.record_health_probe("db", "ok", 0.35)
-        health_dur.labels.return_value.observe.assert_called_with(0.35)
-        health_status.labels.assert_called_with(component="db", status="ok")
-
-        metrics.record_health_probe("db", "fail", -0.1)
-        health_dur.labels.return_value.observe.assert_called_with(0.0)
-        health_status.labels.assert_called_with(component="db", status="fail")
+    metrics.record_health_probe("probe-component", "ok", 0.35)
+    metrics.record_health_probe("probe-component", "fail", -0.1)
+    assert _sample("healthcheck_duration_seconds_count", **component) == 2.0
+    assert _sample("healthcheck_duration_seconds_sum", **component) == 0.35
+    for status in ("ok", "fail"):
+        assert _sample("healthcheck_status_total", status=status, **component) == 1.0
 
 
 @pytest.mark.asyncio
@@ -1564,33 +1544,25 @@ async def test_record_cache_metrics_records_ping_elapsed_and_pong_status(
     client.info.return_value = {"used_memory": 12}
     client.dbsize.return_value = 4
 
-    duration = MagicMock()
-    errors = MagicMock()
-    entries = MagicMock()
-    memory = MagicMock()
-    health = MagicMock()
+    ping = {"command": "ping"}
+    count = _sample("redis_command_duration_seconds_count", **ping)
+    total = _sample("redis_command_duration_seconds_sum", **ping)
+    errors = _sample("redis_command_errors_total", **ping)
     with (
         patch.object(cache_module, "get_cache", return_value=redis_backend),
         patch.object(redis_backend, "_get_client", new=AsyncMock(return_value=client)),
-        patch.object(metrics, "_REDIS_COMMAND_DURATION", duration),
-        patch.object(metrics, "_REDIS_COMMAND_ERRORS", errors),
-        patch.object(metrics, "_CACHE_ENTRIES", entries),
-        patch.object(metrics, "_CACHE_MEMORY_BYTES", memory),
-        patch.object(metrics, "_REDIS_HEALTH", health),
-        patch.object(metrics.time, "perf_counter", side_effect=ticks),
+        patch.object(metrics, "time", _clock(ticks)),
     ):
         await metrics._record_cache_metrics()
 
-    duration.labels.assert_called_once_with(command="ping")
-    duration.labels.return_value.observe.assert_called_once_with(
+    assert _sample("redis_command_duration_seconds_count", **ping) - count == 1.0
+    assert _sample("redis_command_duration_seconds_sum", **ping) - total == (
         pytest.approx(expected_elapsed)
     )
-    health.set.assert_called_once_with(1)
-    if expect_error:
-        errors.labels.assert_called_once_with(command="ping")
-        errors.labels.return_value.inc.assert_called_once_with()
-    else:
-        errors.labels.assert_not_called()
+    assert _sample("redis_command_errors_total", **ping) - errors == expect_error
+    assert _sample("redis_health") == 1.0
+    assert _sample("cache_entries") == 4.0
+    assert _sample("cache_memory_bytes") == 12.0
 
 
 @pytest.mark.asyncio
@@ -1627,16 +1599,14 @@ async def test_record_db_metrics_records_duration_and_handles_cancellation(
             if outcome == "cancel":
                 raise asyncio.CancelledError()
 
-    duration = MagicMock()
-    errors = MagicMock()
-    health = MagicMock()
+    check = {"operation": "healthcheck"}
+    count = _sample("db_operation_duration_seconds_count", **check)
+    total = _sample("db_operation_duration_seconds_sum", **check)
+    errors = _sample("db_operation_errors_total", **check)
     with (
-        patch.object(metrics, "_DB_HEALTH", health),
-        patch.object(metrics, "_DB_OPERATION_DURATION", duration),
-        patch.object(metrics, "_DB_OPERATION_ERRORS", errors),
         patch.object(metrics, "_record_pool_metrics"),
         patch.object(metrics, "engine", SimpleNamespace(connect=lambda: _Conn())),
-        patch.object(metrics.time, "perf_counter", side_effect=ticks),
+        patch.object(metrics, "time", _clock(ticks)),
     ):
         if outcome == "cancel":
             with pytest.raises(asyncio.CancelledError):
@@ -1644,16 +1614,12 @@ async def test_record_db_metrics_records_duration_and_handles_cancellation(
         else:
             await metrics._record_db_metrics()
 
-    duration.labels.assert_called_once_with(operation="healthcheck")
-    duration.labels.return_value.observe.assert_called_once_with(
+    assert _sample("db_operation_duration_seconds_count", **check) - count == 1.0
+    assert _sample("db_operation_duration_seconds_sum", **check) - total == (
         pytest.approx(expected_elapsed)
     )
-    health.set.assert_called_once_with(expected_health)
-    if expect_error:
-        errors.labels.assert_called_once_with(operation="healthcheck")
-        errors.labels.return_value.inc.assert_called_once_with()
-    else:
-        errors.labels.assert_not_called()
+    assert _sample("db_operation_errors_total", **check) - errors == expect_error
+    assert _sample("db_health") == expected_health
 
 
 @pytest.mark.asyncio
@@ -1692,37 +1658,33 @@ async def test_request_metrics_middleware_forwards_receive_and_router_labels(
         ),
     }
 
-    request_count = MagicMock()
-    request_duration = MagicMock()
-    router_duration = MagicMock()
-    router_errors = MagicMock()
-    with (
-        patch.object(metrics, "_REQUEST_COUNT", request_count),
-        patch.object(metrics, "_REQUEST_DURATION", request_duration),
-        patch.object(metrics, "_ROUTER_DURATION", router_duration),
-        patch.object(metrics, "_ROUTER_ERRORS", router_errors),
-        patch.object(metrics.time, "perf_counter", side_effect=[1.0, 1.3]),
-    ):
+    route = {"method": "POST", "path": "/items/{id}"}
+    router = {"router": "/api/v1/items", **route}
+    status = str(status_code)
+    samples = {
+        "count": ("http_requests_total", {**route, "status": status}),
+        "seconds": ("http_request_duration_seconds_sum", route),
+        "router_seconds": ("router_request_duration_seconds_sum", router),
+        "errors": ("router_request_errors_total", {**router, "status": status}),
+    }
+
+    def read() -> dict[str, float]:
+        return {key: _sample(name, **labels) for key, (name, labels) in samples.items()}
+
+    before = read()
+    with patch.object(metrics, "time", _clock([1.0, 1.3])):
         await metrics.PrometheusRequestMetricsMiddleware(_app)(scope, _receive, _send)
 
     assert received == [{"type": "http.request", "body": b"ping", "more_body": False}]
-    request_count.labels.assert_called_once_with(
-        method="POST", path="/items/{id}", status=str(status_code)
+    after = read()
+    assert {key: after[key] - before[key] for key in after} == pytest.approx(
+        {
+            "count": 1.0,
+            "seconds": 0.3,
+            "router_seconds": 0.3,
+            "errors": 1.0 if status_code >= 500 else 0.0,
+        }
     )
-    request_duration.labels.assert_called_once_with(method="POST", path="/items/{id}")
-    router_duration.labels.assert_called_once_with(
-        router="/api/v1/items", method="POST", path="/items/{id}"
-    )
-    if status_code >= 500:
-        router_errors.labels.assert_called_once_with(
-            router="/api/v1/items",
-            method="POST",
-            path="/items/{id}",
-            status=str(status_code),
-        )
-        router_errors.labels.return_value.inc.assert_called_once_with()
-    else:
-        router_errors.labels.assert_not_called()
 
 
 def test_configure_metrics_wires_real_otel_provider_handles_missing_exporter_and_idempotency(

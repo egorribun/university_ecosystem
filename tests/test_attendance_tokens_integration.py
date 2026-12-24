@@ -120,12 +120,12 @@ def test_verify_token_invalid_structure(sample_attendance, fixed_now):
     ensure_secret_material(sample_attendance)
 
     # No dots
-    with pytest.raises(AttendanceTokenInvalid, match="Token structure is invalid"):
+    with pytest.raises(AttendanceTokenInvalid, match=r"^Token structure is invalid$"):
         verify_token("nodotsintoken", sample_attendance, now=fixed_now)
 
     # Too many dots - raises non-canonical signature because of multiple dots in signature_b64
     with pytest.raises(
-        AttendanceTokenInvalid, match="Token signature encoding is non-canonical"
+        AttendanceTokenInvalid, match=r"^Token signature encoding is non-canonical$"
     ):
         verify_token("too.many.dots.here", sample_attendance, now=fixed_now)
 
@@ -134,7 +134,7 @@ def test_verify_token_invalid_payload_encoding(sample_attendance, fixed_now):
     ensure_secret_material(sample_attendance)
     # Bad base64 alphabet characters will fail canonical check
     with pytest.raises(
-        AttendanceTokenInvalid, match="Token payload encoding is non-canonical"
+        AttendanceTokenInvalid, match=r"^Token payload encoding is non-canonical$"
     ):
         verify_token("invalid_b64***.signature", sample_attendance, now=fixed_now)
 
@@ -145,7 +145,7 @@ def test_verify_token_non_canonical_payload(sample_attendance, fixed_now):
     # Non-canonical base64: standard b64 instead of urlsafe, or trailing padding characters left in place
     non_canonical_payload = base64.b64encode(payload_bytes).decode("ascii")
     with pytest.raises(
-        AttendanceTokenInvalid, match="Token payload encoding is non-canonical"
+        AttendanceTokenInvalid, match=r"^Token payload encoding is non-canonical$"
     ):
         verify_token(
             f"{non_canonical_payload}.signature", sample_attendance, now=fixed_now
@@ -174,7 +174,7 @@ def test_verify_token_non_canonical_signature(sample_attendance, fixed_now):
     # Append padding to the signature to make it non-canonical
     non_canonical_sig = signature_b64 + "="
     with pytest.raises(
-        AttendanceTokenInvalid, match="Token signature encoding is non-canonical"
+        AttendanceTokenInvalid, match=r"^Token signature encoding is non-canonical$"
     ):
         verify_token(
             f"{payload_b64}.{non_canonical_sig}", sample_attendance, now=fixed_now
@@ -302,7 +302,7 @@ def test_verify_token_expired(sample_attendance, fixed_now):
     # So it expires at timestamp >= 1767269400.
     # Let's verify at timestamp 1767269400.
     expired_time = datetime.datetime.fromtimestamp(1767269400, datetime.UTC)
-    with pytest.raises(AttendanceTokenExpired, match="Token has expired"):
+    with pytest.raises(AttendanceTokenExpired, match=r"^Token has expired$"):
         verify_token(token, sample_attendance, now=expired_time)
 
     # Within grace window should pass (timestamp 1767269399)
@@ -345,37 +345,3 @@ def test_payload_encode_outputs_sorted_compact_json_bytes() -> None:
         b'"sub":"event_attendance",'
         b'"uid":"53596bea-03c9-4dc0-a92d-a3960744b14d"}'
     )
-
-
-def test_verify_token_exact_error_messages(
-    sample_attendance: DummyAttendance, fixed_now: datetime.datetime
-) -> None:
-    ensure_secret_material(sample_attendance)
-    valid_token = issue_token(sample_attendance, now=fixed_now, ttl_seconds=300)
-    payload_b64, signature_b64 = valid_token.split(".", 1)
-
-    with pytest.raises(AttendanceTokenInvalid) as exc_struct:
-        verify_token("nodots", sample_attendance, now=fixed_now)
-    assert str(exc_struct.value) == "Token structure is invalid"
-
-    non_canonical_payload = base64.b64encode(b'{"sub":"event_attendance"}').decode(
-        "ascii"
-    )
-    with pytest.raises(AttendanceTokenInvalid) as exc_payload:
-        verify_token(
-            f"{non_canonical_payload}.{signature_b64}",
-            sample_attendance,
-            now=fixed_now,
-        )
-    assert str(exc_payload.value) == "Token payload encoding is non-canonical"
-
-    with pytest.raises(AttendanceTokenInvalid) as exc_sig:
-        verify_token(
-            f"{payload_b64}.{signature_b64}=", sample_attendance, now=fixed_now
-        )
-    assert str(exc_sig.value) == "Token signature encoding is non-canonical"
-
-    expired_time = datetime.datetime.fromtimestamp(1767269400, datetime.UTC)
-    with pytest.raises(AttendanceTokenExpired) as exc_exp:
-        verify_token(valid_token, sample_attendance, now=expired_time)
-    assert str(exc_exp.value) == "Token has expired"

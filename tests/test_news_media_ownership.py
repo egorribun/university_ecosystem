@@ -329,7 +329,7 @@ def test_canonical_upload_key_rejects_truthy_non_string(
     assert canonical_upload_key(123, _TEST_PATTERN) is None
 
 
-def test_canonical_upload_key_preserves_static_prefix_ending_in_x(
+def test_canonical_upload_key_strips_the_whole_static_prefix(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     backend = StaticFSStorage(base_dir=tmp_path, base_url="/staticX")
@@ -339,7 +339,7 @@ def test_canonical_upload_key_preserves_static_prefix_ending_in_x(
     assert canonical_news_image_key(f"/staticX/{key}") == key
 
 
-def test_canonical_upload_key_preserves_relative_s3_prefix(
+def test_canonical_upload_key_strips_the_whole_relative_s3_prefix(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     backend = S3Storage(bucket="news-media-bucket", base_url="/cdnX")

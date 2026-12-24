@@ -6,8 +6,8 @@ import uuid
 from collections.abc import Mapping, Sequence
 
 import pytest
+from sqlalchemy import create_engine
 from sqlalchemy.sql import ClauseElement
-from sqlalchemy.sql.dml import Delete
 
 import app.services.notifications.delivery as delivery
 from app.models import PushSubscription
@@ -36,22 +36,31 @@ class _CapturingSession:
         self.executed.append(statement)
 
 
-def _extract_deleted_claims(
-    statement: ClauseElement,
-) -> list[tuple[uuid.UUID, uuid.UUID, str]]:
-    assert isinstance(statement, Delete)
-    compiled = statement.compile()
-    assert compiled.params is not None
-    (raw_values,) = compiled.params.values()
-    assert isinstance(raw_values, list | tuple)
-    return [
-        (
-            uuid.UUID(str(notification_id)),
-            uuid.UUID(str(subscription_id)),
-            str(channel),
+class _LedgerSession:
+    """Run the release statements on an in-memory claim ledger."""
+
+    def __init__(self, pairs: Sequence[tuple[uuid.UUID, uuid.UUID]]) -> None:
+        self.connection = create_engine("sqlite://").connect()
+        self.connection.exec_driver_sql(
+            "CREATE TABLE notification_delivery_once (notification_id, subscription_id, channel)"
         )
-        for notification_id, subscription_id, channel in raw_values
-    ]
+        rows = [(*pair, delivery.WEB_PUSH_CHANNEL) for pair in pairs]
+        rows.append((*pairs[0], "email"))
+        for notification_id, subscription_id, channel in rows:
+            self.connection.exec_driver_sql(
+                "INSERT INTO notification_delivery_once VALUES (?, ?, ?)",
+                (notification_id.hex, subscription_id.hex, channel),
+            )
+        self.removed_per_statement: list[int] = []
+
+    async def execute(self, statement: ClauseElement) -> None:
+        self.removed_per_statement.append(self.connection.execute(statement).rowcount)
+
+    def remaining_channels(self) -> list[str]:
+        rows = self.connection.exec_driver_sql(
+            "SELECT channel FROM notification_delivery_once"
+        )
+        return [channel for (channel,) in rows]
 
 
 @pytest.mark.asyncio
@@ -95,42 +104,18 @@ async def test_claim_web_push_deliveries_rejects_unsupported_dialect() -> None:
 
 
 @pytest.mark.asyncio
-async def test_release_web_push_claims_batches_at_least_one_pair_when_cap_is_tiny(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    pairs = [(uuid.uuid4(), uuid.uuid4()) for _ in range(2)]
-    db = _CapturingSession()
-    monkeypatch.setattr(delivery, "_MAX_BIND_PARAMETERS", 1)
-
-    await delivery._release_web_push_claims(db, pairs)
-
-    batches = [_extract_deleted_claims(statement) for statement in db.executed]
-    assert [len(batch) for batch in batches] == [1, 1]
-    assert batches == [
-        [(notification_id, subscription_id, delivery.WEB_PUSH_CHANNEL)]
-        for notification_id, subscription_id in pairs
-    ]
-
-
-@pytest.mark.asyncio
-async def test_release_web_push_claims_uses_three_bind_parameters_per_pair(
-    monkeypatch: pytest.MonkeyPatch,
+@pytest.mark.parametrize(
+    ("cap", "removed_per_statement"), [(1, [1, 1, 1, 1, 1]), (12, [4, 1])]
+)
+async def test_release_web_push_claims_removes_only_web_push_rows_in_batches(
+    monkeypatch: pytest.MonkeyPatch, cap: int, removed_per_statement: list[int]
 ) -> None:
     pairs = [(uuid.uuid4(), uuid.uuid4()) for _ in range(5)]
-    db = _CapturingSession()
-    monkeypatch.setattr(delivery, "_MAX_BIND_PARAMETERS", 12)
+    db = _LedgerSession(pairs)
+    # Each pair spends three bind parameters; at least one pair goes per statement.
+    monkeypatch.setattr(delivery, "_MAX_BIND_PARAMETERS", cap)
 
     await delivery._release_web_push_claims(db, pairs)
 
-    batches = [_extract_deleted_claims(statement) for statement in db.executed]
-    assert [len(batch) for batch in batches] == [4, 1]
-    assert batches == [
-        [
-            (notification_id, subscription_id, delivery.WEB_PUSH_CHANNEL)
-            for notification_id, subscription_id in pairs[:4]
-        ],
-        [
-            (notification_id, subscription_id, delivery.WEB_PUSH_CHANNEL)
-            for notification_id, subscription_id in pairs[4:]
-        ],
-    ]
+    assert db.removed_per_statement == removed_per_statement
+    assert db.remaining_channels() == ["email"]

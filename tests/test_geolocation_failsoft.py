@@ -167,20 +167,17 @@ async def test_empty_database_path_disables_later_initialization() -> None:
     assert service.reader is None
 
 
-async def test_valid_database_initializes_once_even_if_file_is_removed(
-    tmp_path: Path,
-) -> None:
-    database = tmp_path / "ephemeral.mmdb"
+async def test_second_initialization_keeps_the_open_reader(tmp_path: Path) -> None:
+    database = tmp_path / "geo.mmdb"
     database.write_bytes(_VALID_DATABASE.read_bytes())
     service = geo.GeolocationService(db_path=str(database))
 
     await service.initialize()
+    first = service.reader
     try:
-        assert service.reader is not None
-        assert service.reader.get("1.1.1.1") == {"ip": "1.1.1.1"}
-        database.unlink()
+        assert first is not None
+        assert first.get("1.1.1.1") == {"ip": "1.1.1.1"}
         await service.initialize()
-        assert service.reader is not None
-        assert service.reader.get("1.1.1.1") == {"ip": "1.1.1.1"}
+        assert service.reader is first
     finally:
         service.close()

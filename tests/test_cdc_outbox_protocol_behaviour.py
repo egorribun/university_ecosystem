@@ -51,7 +51,7 @@ class _RecordingConn:
         fetchval_results: list[object] | None = None,
         put_error: Exception | None = None,
         copy_error: Exception | None = None,
-        copy_action: Callable[[], None] | None = None,
+        copy_action: Callable[[], Awaitable[None]] | None = None,
     ) -> None:
         self._fetchval_results = list(fetchval_results or [])
         self.fetchval_calls: list[tuple[str, tuple[object, ...]]] = []
@@ -84,7 +84,7 @@ class _RecordingConn:
     ) -> None:
         del statement, writer, timeout
         if self._copy_action is not None:
-            self._copy_action()
+            await self._copy_action()
         if self._copy_error is not None:
             raise self._copy_error
 
@@ -203,32 +203,15 @@ class _RecordingBroker:
             raise self._publish_error
 
 
-class _FakeDecoder(cdc.PgOutputDecoder):
-    def __init__(
-        self,
-        result: cdc.CDCInsertRecord | cdc.KeepaliveMessage | None = None,
-        error: Exception | None = None,
-    ) -> None:
-        super().__init__()
-        self._result = result
-        self._error = error
-        self.received_lsns: list[int | None] = []
-
-    def decode(
-        self, data: bytes, default_lsn: int | None = -1
-    ) -> cdc.CDCInsertRecord | cdc.KeepaliveMessage | None:
-        del data
-        self.received_lsns.append(default_lsn)
-        if self._error is not None:
-            raise self._error
-        return self._result
-
-
 class _FakeOutboxWorker:
     started: ClassVar[list[bool]] = []
+    stopped: ClassVar[list[bool]] = []
 
     async def run_forever(self) -> None:
         self.started.append(True)
+
+    async def stop(self) -> None:
+        self.stopped.append(True)
 
 
 @dataclass(frozen=True)
@@ -256,6 +239,29 @@ class _NullOccurredAtEvent(DomainEvent):
 
 def _direct_insert_bytes(rel_id: int = 42) -> bytes:
     return b"I" + struct.pack(">I", rel_id) + b"N" + struct.pack(">H", 0)
+
+
+def _relation_bytes(rel_id: int, name: str) -> bytes:
+    return (
+        b"R"
+        + struct.pack(">I", rel_id)
+        + b"public\x00"
+        + name.encode()
+        + b"\x00d"
+        + struct.pack(">H", 0)
+    )
+
+
+def _xlog_insert_bytes(lsn: int, rel_id: int = 42) -> bytes:
+    return b"w" + struct.pack(">QQq", lsn, 0, 0) + _direct_insert_bytes(rel_id)
+
+
+def _keepalive_bytes(wal_end_lsn: int, server_clock: int, reply: bool) -> bytes:
+    return b"k" + struct.pack(">QqB", wal_end_lsn, server_clock, reply)
+
+
+def _acknowledged_lsns(conn: _RecordingConn) -> list[int]:
+    return [struct.unpack_from(">Q", packet, 1)[0] for packet in conn.sent]
 
 
 def _make_worker(
@@ -302,7 +308,6 @@ def test_format_standby_status_update_exact_clock_and_unsigned_lsn(
 
 def test_decoder_xlogdata_and_keepalive_boundaries_and_logs(
     module_events: list[EventDict],
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     decoder = cdc.PgOutputDecoder()
 
@@ -345,7 +350,6 @@ def test_decoder_xlogdata_and_keepalive_boundaries_and_logs(
 
 def test_decode_relation_boundaries_unsigned_ids_utf8_and_schema_fields(
     module_events: list[EventDict],
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     decoder = cdc.PgOutputDecoder()
 
@@ -431,7 +435,6 @@ def test_decode_relation_boundaries_unsigned_ids_utf8_and_schema_fields(
 
 def test_decode_insert_boundaries_types_columns_and_error_log(
     module_events: list[EventDict],
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     decoder = cdc.PgOutputDecoder()
 
@@ -520,7 +523,20 @@ def test_decode_insert_boundaries_types_columns_and_error_log(
     )
     assert decoder.decode(huge_len) is None
 
-    # Inner exception logs exact format, exception instance, and exc_info=True.
+    # A frame that raises inside the decoder is dropped and reported once.
+    assert _records(module_events, "error") == []
+    decoder.relations[30] = cdc.RelationSchema(
+        relation_id=30,
+        namespace="public",
+        relation_name="broken",
+        columns=cast(list[cdc.ColumnSchema], None),
+    )
+    broken = b"I" + struct.pack(">I", 30) + b"N\x00\x01n"
+    assert decoder.decode(broken) is None
+    [((template, error), fields)] = _records(module_events, "error")
+    assert template == "Failed to decode pgoutput payload: %s"
+    assert isinstance(error, TypeError)
+    assert fields == {"exc_info": True}
 
 
 def test_cdc_worker_init_uses_settings_database_url_when_dsn_omitted(
@@ -888,14 +904,24 @@ def test_send_status_update_defaults_reply_requested_to_false() -> None:
 
 
 @pytest.mark.asyncio
-async def test_process_wal_message_default_lsn_and_passthrough() -> None:
+async def test_process_wal_message_acknowledges_the_callers_lsn_for_bare_frames() -> (
+    None
+):
     worker = _make_worker()
-    decoder = _FakeDecoder(result=None)
-    worker._decoder = decoder
+    conn = _RecordingConn()
+    await worker.process_wal_message(
+        _relation_bytes(42, "audit_log"), conn=cast(asyncpg.Connection, conn)
+    )
 
-    assert await worker.process_wal_message(b"a") == []
-    assert await worker.process_wal_message(b"b", lsn=42) == []
-    assert decoder.received_lsns == [0, 42]
+    await worker.process_wal_message(
+        _direct_insert_bytes(), conn=cast(asyncpg.Connection, conn)
+    )
+    assert conn.sent == []
+
+    await worker.process_wal_message(
+        _direct_insert_bytes(), lsn=42, conn=cast(asyncpg.Connection, conn)
+    )
+    assert _acknowledged_lsns(conn) == [42]
 
 
 @pytest.mark.asyncio
@@ -903,9 +929,13 @@ async def test_process_wal_message_logs_decode_error_with_exc_info(
     module_events: list[EventDict],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    worker = _make_worker()
     decode_exc = ValueError("bad frame")
-    worker._decoder = _FakeDecoder(error=decode_exc)
+
+    def fail_decode(*args: object, **kwargs: object) -> None:
+        raise decode_exc
+
+    monkeypatch.setattr(cdc.PgOutputDecoder, "decode", fail_decode)
+    worker = _make_worker()
 
     assert await worker.process_wal_message(b"bad") == []
     assert len(_records(module_events, "error")) == 1
@@ -919,8 +949,20 @@ async def test_process_wal_message_logs_decode_error_with_exc_info(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("relation_name", "lsn", "dispatched", "acknowledged"),
+    [
+        ("public.stored_events", 1, True, [1]),
+        ("STORED_EVENTS", 1, False, [1]),
+        ("stored_events", 0, True, []),
+    ],
+)
 async def test_process_wal_message_relation_matching_and_lsn_boundaries(
     monkeypatch: pytest.MonkeyPatch,
+    relation_name: str,
+    lsn: int,
+    dispatched: bool,
+    acknowledged: list[int],
 ) -> None:
     evt = _StubDomainEvent()
     dispatched_records: list[cdc.CDCInsertRecord] = []
@@ -929,43 +971,20 @@ async def test_process_wal_message_relation_matching_and_lsn_boundaries(
         dispatched_records.append(record)
         return evt
 
-    w1 = _make_worker()
-    c1 = _RecordingConn()
-    rec1 = cdc.CDCInsertRecord(1, "public.stored_events", {}, lsn=1)
-    w1._decoder = _FakeDecoder(result=rec1)
-    monkeypatch.setattr(w1, "dispatch_insert_record", fake_dispatch)
-    assert await w1.process_wal_message(b"x", conn=cast(asyncpg.Connection, c1)) == [
-        evt
-    ]
-    assert dispatched_records == [rec1]
-    assert w1._last_acknowledged_lsn == 1
-    assert len(c1.sent) == 1
-    assert struct.unpack_from(">Q", c1.sent[0], 1)[0] == 1
+    worker = _make_worker()
+    monkeypatch.setattr(worker, "dispatch_insert_record", fake_dispatch)
+    conn = _RecordingConn()
+    await worker.process_wal_message(_relation_bytes(42, relation_name))
 
-    dispatched_records.clear()
-    w2 = _make_worker()
-    c2 = _RecordingConn()
-    rec2 = cdc.CDCInsertRecord(2, "STORED_EVENTS", {}, lsn=1)
-    w2._decoder = _FakeDecoder(result=rec2)
-    monkeypatch.setattr(w2, "dispatch_insert_record", fake_dispatch)
-    assert await w2.process_wal_message(b"x", conn=cast(asyncpg.Connection, c2)) == []
-    assert dispatched_records == []
-    assert w2._last_acknowledged_lsn == 1
-    assert len(c2.sent) == 1
-    assert struct.unpack_from(">Q", c2.sent[0], 1)[0] == 1
+    result = await worker.process_wal_message(
+        _xlog_insert_bytes(lsn), conn=cast(asyncpg.Connection, conn)
+    )
 
-    dispatched_records.clear()
-    w3 = _make_worker()
-    c3 = _RecordingConn()
-    rec3 = cdc.CDCInsertRecord(3, "stored_events", {}, lsn=0)
-    w3._decoder = _FakeDecoder(result=rec3)
-    monkeypatch.setattr(w3, "dispatch_insert_record", fake_dispatch)
-    assert await w3.process_wal_message(b"x", conn=cast(asyncpg.Connection, c3)) == [
-        evt
-    ]
-    assert dispatched_records == [rec3]
-    assert w3._last_acknowledged_lsn == 0
-    assert c3.sent == []
+    assert result == ([evt] if dispatched else [])
+    assert [record.relation_name for record in dispatched_records] == (
+        [relation_name] if dispatched else []
+    )
+    assert _acknowledged_lsns(conn) == acknowledged
 
 
 @pytest.mark.asyncio
@@ -975,27 +994,27 @@ async def test_process_wal_message_keepalive_zero_and_one_boundaries(
     outbox_lag_bytes, cdc_lag_bytes, outbox_lag_seconds = _install_gauges(monkeypatch)
     monkeypatch.setattr(cdc.time, "time", lambda: 946684902.5)
 
-    w1 = _make_worker()
     c1 = _RecordingConn()
-    w1._decoder = _FakeDecoder(
-        result=cdc.KeepaliveMessage(
-            wal_end_lsn=0, server_clock=100_000_000, reply_requested=True
+    empty = _keepalive_bytes(0, 100_000_000, True)
+    assert (
+        await _make_worker().process_wal_message(
+            empty, conn=cast(asyncpg.Connection, c1)
         )
+        == []
     )
-    assert await w1.process_wal_message(b"k", conn=cast(asyncpg.Connection, c1)) == []
     assert outbox_lag_bytes.calls == []
     assert cdc_lag_bytes.calls == []
     assert outbox_lag_seconds.calls == []
     assert c1.sent == []
 
-    w2 = _make_worker()
     c2 = _RecordingConn()
-    w2._decoder = _FakeDecoder(
-        result=cdc.KeepaliveMessage(
-            wal_end_lsn=1, server_clock=0, reply_requested=False
+    first = _keepalive_bytes(1, 0, False)
+    assert (
+        await _make_worker().process_wal_message(
+            first, conn=cast(asyncpg.Connection, c2)
         )
+        == []
     )
-    assert await w2.process_wal_message(b"k", conn=cast(asyncpg.Connection, c2)) == []
     assert outbox_lag_bytes.calls == [("test_slot", 1)]
     assert cdc_lag_bytes.calls == [("test_slot", 1)]
     assert outbox_lag_seconds.calls == []
@@ -1010,51 +1029,32 @@ async def test_process_wal_message_keepalive_lag_values_and_clamping(
 
     monkeypatch.setattr(cdc.time, "time", lambda: 946684902.5)
     w1 = _make_worker()
-    w1._last_acknowledged_lsn = 40
+    w1.send_status_update(40)
     c1 = _RecordingConn()
-    w1._decoder = _FakeDecoder(
-        result=cdc.KeepaliveMessage(
-            wal_end_lsn=100, server_clock=100_000_000, reply_requested=True
-        )
+    await w1.process_wal_message(
+        _keepalive_bytes(100, 100_000_000, True), conn=cast(asyncpg.Connection, c1)
     )
-    await w1.process_wal_message(b"k", conn=cast(asyncpg.Connection, c1))
     assert outbox_lag_bytes.calls == [("test_slot", 60)]
     assert cdc_lag_bytes.calls == [("test_slot", 60)]
-    assert len(outbox_lag_seconds.calls) == 1
-    slot_name, lag_s = outbox_lag_seconds.calls[0]
-    assert slot_name == "test_slot"
-    assert isinstance(lag_s, float)
-    assert abs(lag_s - 2.5) < 1e-6
-    assert len(c1.sent) == 1
-    assert struct.unpack_from(">Q", c1.sent[0], 1)[0] == 40
+    assert outbox_lag_seconds.calls == [("test_slot", pytest.approx(2.5, abs=1e-6))]
+    assert _acknowledged_lsns(c1) == [40]
     assert c1.sent[0][33] == 1
 
     monkeypatch.setattr(cdc.time, "time", lambda: 946684900.0)
     w2 = _make_worker()
-    w2._last_acknowledged_lsn = 150
-    w2._decoder = _FakeDecoder(
-        result=cdc.KeepaliveMessage(
-            wal_end_lsn=100, server_clock=100_000_000, reply_requested=False
-        )
-    )
-    await w2.process_wal_message(b"k", conn=cast(asyncpg.Connection, _RecordingConn()))
+    w2.send_status_update(150)
+    await w2.process_wal_message(_keepalive_bytes(100, 100_000_000, False))
     assert outbox_lag_bytes.calls[-1] == ("test_slot", 0)
     assert cdc_lag_bytes.calls[-1] == ("test_slot", 0)
     assert outbox_lag_seconds.calls[-1] == ("test_slot", 0.0)
 
     monkeypatch.setattr(cdc.time, "time", lambda: 946684802.0)
-    w3 = _make_worker()
-    w3._decoder = _FakeDecoder(
-        result=cdc.KeepaliveMessage(
-            wal_end_lsn=100, server_clock=1, reply_requested=False
-        )
-    )
-    await w3.process_wal_message(b"k", conn=cast(asyncpg.Connection, _RecordingConn()))
+    await _make_worker().process_wal_message(_keepalive_bytes(100, 1, False))
     assert len(outbox_lag_seconds.calls) == 3
-    small_slot, small_lag = outbox_lag_seconds.calls[-1]
-    assert small_slot == "test_slot"
-    assert isinstance(small_lag, float)
-    assert abs(small_lag - 1.999999) < 1e-6
+    assert outbox_lag_seconds.calls[-1] == (
+        "test_slot",
+        pytest.approx(1.999999, abs=1e-6),
+    )
 
 
 @pytest.mark.asyncio
@@ -1067,15 +1067,12 @@ async def test_process_wal_message_suppresses_status_update_errors(
 ) -> None:
     _install_gauges(monkeypatch)
     worker = _make_worker()
-    worker._decoder = _FakeDecoder(
-        result=cdc.KeepaliveMessage(
-            wal_end_lsn=10, server_clock=0, reply_requested=False
-        )
-    )
     conn = _RecordingConn(put_error=error)
 
     assert (
-        await worker.process_wal_message(b"k", conn=cast(asyncpg.Connection, conn))
+        await worker.process_wal_message(
+            _keepalive_bytes(10, 0, False), conn=cast(asyncpg.Connection, conn)
+        )
         == []
     )
     assert conn.put_calls == 1
@@ -1100,12 +1097,13 @@ async def test_run_forever_connects_suppresses_broker_error_and_retries(
         provision_calls += 1
 
     async def fake_connect(*args: str | None, **kwargs: str | None) -> _RecordingConn:
+        assert connect_calls == [], "the loop reconnected after stop()"
         connect_calls.append((args, kwargs))
         return conn
 
     async def fake_sleep(seconds: float) -> None:
         sleep_calls.append(seconds)
-        worker._is_running = False
+        await worker.stop()
 
     monkeypatch.setattr(cdc, "require_supported_cdc_transport", lambda: None)
     monkeypatch.setattr(worker, "provision_replication_resources", fake_provision)
@@ -1154,37 +1152,33 @@ async def test_run_forever_logs_provisioning_failure_and_falls_back(
 ) -> None:
     worker = _make_worker(broker=cast(NatsTaskBroker, _RecordingBroker()))
     prov_exc = asyncpg.PostgresError("no slot")
-    fallback_calls: list[bool] = []
+    _FakeOutboxWorker.started = []
+    _FakeOutboxWorker.stopped = []
 
     async def fake_provision(conn_arg: asyncpg.Connection | None = None) -> None:
         del conn_arg
         raise prov_exc
 
-    async def fake_fallback() -> None:
-        fallback_calls.append(True)
-
     monkeypatch.setattr(cdc, "require_supported_cdc_transport", lambda: None)
     monkeypatch.setattr(worker, "provision_replication_resources", fake_provision)
-    monkeypatch.setattr(worker, "_run_fallback_worker", fake_fallback)
+    monkeypatch.setattr(outbox_mod, "OutboxWorker", _FakeOutboxWorker)
 
     await worker.run_forever()
+    await worker.stop()
 
-    assert fallback_calls == [True]
-    warning_record = (
-        (
-            "CdcOutboxWorker: logical replication provisioning failed (%s). "
-            "Falling back to OutboxWorker.",
-            prov_exc,
-        ),
-        {},
-    )
-    assert warning_record in _records(module_events, "warning")
+    assert _FakeOutboxWorker.started == [True]
+    assert _FakeOutboxWorker.stopped == [], "the finished fallback was not released"
     assert (
-        _records(module_events, "warning")[
-            _records(module_events, "warning").index(warning_record)
-        ][0][1]
-        is prov_exc
+        ("CdcOutboxWorker: launching fallback OutboxWorker",),
+        {},
+    ) in _records(module_events, "info")
+    [((template, error), fields)] = _records(module_events, "warning")
+    assert template == (
+        "CdcOutboxWorker: logical replication provisioning failed (%s). "
+        "Falling back to OutboxWorker."
     )
+    assert error is prov_exc
+    assert fields == {}
 
 
 @pytest.mark.asyncio
@@ -1195,8 +1189,8 @@ async def test_run_forever_breaks_and_logs_exit_when_stopped_during_copy_out(
     worker = _make_worker(broker=cast(NatsTaskBroker, _RecordingBroker()))
     sleep_calls: list[float] = []
 
-    def stop_worker() -> None:
-        worker._is_running = False
+    async def stop_worker() -> None:
+        await worker.stop()
 
     conn = _RecordingConn(
         copy_error=asyncpg.PostgresError("stopped"),
@@ -1206,9 +1200,12 @@ async def test_run_forever_breaks_and_logs_exit_when_stopped_during_copy_out(
     async def fake_provision(conn_arg: asyncpg.Connection | None = None) -> None:
         del conn_arg
 
+    connections: list[_RecordingConn] = [conn]
+
     async def fake_connect(*args: str | None, **kwargs: str | None) -> _RecordingConn:
         del args, kwargs
-        return conn
+        assert connections, "the loop reconnected after stop()"
+        return connections.pop()
 
     async def fake_sleep(seconds: float) -> None:
         sleep_calls.append(seconds)
@@ -1228,31 +1225,7 @@ async def test_run_forever_breaks_and_logs_exit_when_stopped_during_copy_out(
 
 
 @pytest.mark.asyncio
-async def test_run_fallback_worker_logs_and_clears_reference(
-    module_events: list[EventDict],
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    _FakeOutboxWorker.started = []
-    monkeypatch.setattr(outbox_mod, "OutboxWorker", _FakeOutboxWorker)
-    worker = _make_worker()
+async def test_stop_logs_stopped_message(module_events: list[EventDict]) -> None:
+    await _make_worker().stop()
 
-    await worker._run_fallback_worker()
-
-    assert _FakeOutboxWorker.started == [True]
-    assert worker._fallback_worker is None
-    assert _records(module_events, "info") == [
-        (("CdcOutboxWorker: launching fallback OutboxWorker",), {})
-    ]
-
-
-@pytest.mark.asyncio
-async def test_stop_logs_stopped_message(
-    module_events: list[EventDict], monkeypatch: pytest.MonkeyPatch
-) -> None:
-    worker = _make_worker()
-    worker._is_running = True
-
-    await worker.stop()
-
-    assert worker._is_running is False
     assert _records(module_events, "info") == [(("CdcOutboxWorker stopped",), {})]

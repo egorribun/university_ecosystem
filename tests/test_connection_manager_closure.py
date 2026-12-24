@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import uuid
-from contextlib import asynccontextmanager, contextmanager
+from contextlib import asynccontextmanager, contextmanager, nullcontext
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -492,63 +492,36 @@ class _YieldOnce:
         yield
 
 
-def test_loop_bound_helpers_require_running_loop_and_rebind_per_loop() -> None:
+async def _contend(primitive) -> int:
+    """Exhaust a lock or semaphore, queue one waiter and give everything back."""
+    permits = 0
+    while not primitive.locked():
+        await primitive.acquire()
+        permits += 1
+    waiter = asyncio.ensure_future(primitive.acquire())
+    await _YieldOnce()
+    primitive.release()
+    await waiter
+    for _ in range(permits):
+        primitive.release()
+    return permits
+
+
+def test_lazy_locks_stay_usable_under_contention_in_a_later_event_loop() -> None:
     from app.api.ws import connection_manager as module
 
-    saved_presence = module._PRESENCE_SEMAPHORE
-    saved_presence_loop = module._PRESENCE_SEMAPHORE_LOOP
-    saved_room_lock = module._room_semaphores_lock
-    saved_room_lock_loop = module._room_semaphores_lock_loop
-    saved_rooms = dict(module._room_semaphores)
-    try:
-        module._PRESENCE_SEMAPHORE = None
-        module._PRESENCE_SEMAPHORE_LOOP = None
-        module._room_semaphores_lock = None
-        module._room_semaphores_lock_loop = None
-        module._room_semaphores.clear()
+    manager = module.ConnectionManager()
 
-        with pytest.raises(RuntimeError):
-            module._get_room_semaphores_lock()
-        with pytest.raises(RuntimeError):
-            module._get_presence_semaphore()
+    async def contend_all() -> list[int]:
+        return [
+            await _contend(module._get_room_semaphores_lock()),
+            await _contend(module._get_presence_semaphore()),
+            await _contend(manager._get_lock()),
+        ]
 
-        async def _capture_helpers() -> tuple[object, object, object, object]:
-            return (
-                module._get_room_semaphores_lock(),
-                module._get_room_semaphores_lock(),
-                module._get_presence_semaphore(),
-                module._get_presence_semaphore(),
-            )
-
-        lock_a1, lock_a2, sem_a1, sem_a2 = asyncio.run(_capture_helpers())
-        assert lock_a1 is lock_a2
-        assert sem_a1 is sem_a2
-
-        lock_b1, lock_b2, sem_b1, sem_b2 = asyncio.run(_capture_helpers())
-        assert lock_b1 is lock_b2
-        assert sem_b1 is sem_b2
-        assert lock_b1 is not lock_a1
-        assert sem_b1 is not sem_a1
-
-        manager = module.ConnectionManager()
-        sync_lock_1 = manager._get_lock()
-        sync_lock_2 = manager._get_lock()
-        assert sync_lock_1 is sync_lock_2
-
-        async def _capture_manager_lock() -> object:
-            return manager._get_lock()
-
-        loop_lock_a = asyncio.run(_capture_manager_lock())
-        loop_lock_b = asyncio.run(_capture_manager_lock())
-        assert loop_lock_a is not sync_lock_1
-        assert loop_lock_b is not loop_lock_a
-    finally:
-        module._PRESENCE_SEMAPHORE = saved_presence
-        module._PRESENCE_SEMAPHORE_LOOP = saved_presence_loop
-        module._room_semaphores_lock = saved_room_lock
-        module._room_semaphores_lock_loop = saved_room_lock_loop
-        module._room_semaphores.clear()
-        module._room_semaphores.update(saved_rooms)
+    # A primitive kept from an earlier loop raises as soon as a waiter queues.
+    assert asyncio.run(contend_all()) == [1, 20, 1]
+    assert asyncio.run(contend_all()) == [1, 20, 1]
 
 
 @pytest.mark.asyncio
@@ -573,11 +546,7 @@ async def test_room_semaphore_evicts_oldest_entry_at_capacity(
         assert first is not third
         assert set(module._room_semaphores) == {"room-2", "room-3"}
         assert module._room_semaphores["room-2"] is second
-        for _ in range(5):
-            await third.acquire()
-        assert third.locked() is True
-        for _ in range(5):
-            third.release()
+        assert await _contend(third) == 5
     finally:
         module._room_semaphores_lock = saved_lock
         module._room_semaphores_lock_loop = saved_lock_loop
@@ -696,48 +665,26 @@ async def test_broadcast_to_chat_with_borrowed_session_serializes_and_delivers()
     user_b = uuid.uuid4()
     socket_a = AsyncMock(spec=WebSocket)
     socket_b = AsyncMock(spec=WebSocket)
-    future_expiry = datetime(2099, 1, 1, tzinfo=UTC)
     in_flight = 0
     max_in_flight = 0
     saved_rooms = dict(module._room_semaphores)
     saved_lock = module._room_semaphores_lock
     saved_lock_loop = module._room_semaphores_lock_loop
 
-    class _RowResult:
-        def __init__(self, row: tuple[object, ...]) -> None:
-            self._row = row
+    borrowed = SimpleNamespace(no_autoflush=nullcontext())
 
-        def one_or_none(self) -> tuple[object, ...]:
-            return self._row
-
-    class _BorrowedSession:
-        @property
-        def no_autoflush(self):
-            @contextmanager
-            def _ctx():
-                yield self
-
-            return _ctx()
-
-        async def connection(self) -> SimpleNamespace:
-            return SimpleNamespace(dialect=SimpleNamespace(name="sqlite"))
-
-        async def execute(self, statement: object) -> _RowResult:
-            nonlocal in_flight, max_in_flight
+    async def validate(
+        user_id: uuid.UUID, jti: str, session: object, db_lock: asyncio.Lock
+    ) -> bool:
+        nonlocal in_flight, max_in_flight
+        assert session is borrowed
+        async with db_lock:
             in_flight += 1
             max_in_flight = max(max_in_flight, in_flight)
-            try:
-                await _YieldOnce()
-                params = statement.compile().params
-                target_user = user_a if user_a in params.values() else user_b
-                return _RowResult(
-                    (target_user, True, 0, target_user, None, future_expiry, 0)
-                )
-            finally:
-                in_flight -= 1
+            await _YieldOnce()
+            in_flight -= 1
+        return True
 
-    borrowed = _BorrowedSession()
-    fake_redis = SimpleNamespace(exists=AsyncMock(return_value=0))
     broker = SimpleNamespace(publish_core=AsyncMock())
     cfg = SimpleNamespace(
         ws_max_connections_per_user=2,
@@ -759,10 +706,8 @@ async def test_broadcast_to_chat_with_borrowed_session_serializes_and_delivers()
 
         with (
             patch.object(module, "ChatRepository", return_value=repo),
-            patch(
-                "app.api.ws.auth.get_revocation_redis_client",
-                new=AsyncMock(return_value=fake_redis),
-            ),
+            patch.object(module, "validate_borrowed_ws_session", validate),
+            patch.object(module, "require_fresh_ws_reads", AsyncMock()),
             patch("app.core.nats_broker.broker", broker),
         ):
             sent = await manager.broadcast_to_chat(

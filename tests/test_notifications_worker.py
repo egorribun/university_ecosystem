@@ -194,21 +194,19 @@ async def test_run_forever_backoff_progression_cap_reset_and_logs(
     assert metrics.record_failure.call_count == 7
     assert metrics.record_success.call_args_list == [call(3)]
 
-    error_messages = [
-        item["event"] % item.get("positional_args", ())
+    logged = [
+        (item["log_level"], item["event"], item.get("positional_args", ()))
         for item in events
-        if item["log_level"] == "error"
     ]
-    info_messages = [
-        item["event"] % item.get("positional_args", ())
-        for item in events
-        if item["log_level"] == "info"
+    failure = ("error", "Failed to generate schedule reminders", ())
+    assert [entry for entry in logged if entry[0] == "error"] == [failure] * 7
+    assert [entry for entry in logged if entry[0] == "info"] == [
+        ("info", "Generated %s schedule reminder notifications", (3,)),
+        ("info", "Notifications scheduler loop cancelled", ()),
     ]
-    assert error_messages == ["Failed to generate schedule reminders"] * 7
-    assert info_messages == [
-        "Generated 3 schedule reminder notifications",
-        "Notifications scheduler loop cancelled",
-    ]
+    assert {
+        item["extra"]["error_type"] for item in events if item["log_level"] == "error"
+    } == {"RuntimeError"}
 
 
 @pytest.mark.asyncio
@@ -452,13 +450,13 @@ async def test_run_worker_wiring_metrics_port_one_and_logs(
     assert monitor_stopped == [True]
     assert cleanup_calls == [True]
 
-    info_messages = [
-        item["event"] % item.get("positional_args", ())
+    logged = [
+        (item["event"], item.get("positional_args", ()))
         for item in events
         if item["log_level"] == "info"
     ]
-    assert "Notifications worker starting (poll=7s, window=9min)" in info_messages
-    assert "Notifications worker stopped" in info_messages
+    assert ("Notifications worker starting (poll=%ss, window=%smin)", (7, 9)) in logged
+    assert ("Notifications worker stopped", ()) in logged
 
 
 @pytest.mark.asyncio

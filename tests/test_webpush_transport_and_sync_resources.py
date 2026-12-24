@@ -24,7 +24,7 @@ _TEST_HOST = "push.example.test"
 _TEST_ENDPOINT = f"https://{_TEST_HOST}/subscription"
 _TEST_PORTED_ENDPOINT = f"https://{_TEST_HOST}:8443/subscription"
 _PUBLIC_IP = "93.184.216.34"
-_COLON_USERINFO_ENDPOINT = "https://" + ":" + "sample" + f"@{_TEST_HOST}/subscription"
+_EMPTY_USERINFO_ENDPOINT = f"https://:@{_TEST_HOST}/subscription"
 _NO_HOSTNAME_ENDPOINT = "https:///push"
 
 
@@ -52,7 +52,7 @@ class TestPinnedHTTPSAdapterPoolKey:
             pytest.param(
                 f"https://alice@{_TEST_HOST}/subscription", id="username_only"
             ),
-            pytest.param(_COLON_USERINFO_ENDPOINT, id="userinfo_with_colon"),
+            pytest.param(_EMPTY_USERINFO_ENDPOINT, id="empty_userinfo"),
         ],
     )
     def test_rejects_mismatched_origin_with_exact_message(self, target: str) -> None:

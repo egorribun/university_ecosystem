@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
-import logging
 from datetime import UTC, datetime
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
+from sqlalchemy import create_engine
+from sqlalchemy.event import listens_for
 from sqlalchemy.sql import ClauseElement
 
 from app import models
@@ -19,7 +20,6 @@ from app.core.events import (
     ChatDeleted,
     ChatParticipantCacheInvalidation,
     ChatParticipantRemoved,
-    EventBus,
     EventCreated,
     MessageDeleted,
     MessageEdited,
@@ -28,6 +28,7 @@ from app.core.events import (
     NewsCreated,
 )
 from app.models import Message, News, User
+from app.models.chat import chat_participants
 from app.repositories import chat_repository
 from app.services import event_handlers, ws_hub_client
 from app.services.chat import notification_service as chat_notification_service
@@ -160,8 +161,12 @@ def test_every_event_type_is_subscribed_to_its_handlers(
     bus = events.EventBus()
     monkeypatch.setattr(event_handlers, "event_bus", bus)
 
-    event_handlers.configure_event_handlers()
+    with captured_log_events(event_handlers) as captured:
+        event_handlers.configure_event_handlers()
 
+    assert [(item["event"], item["log_level"]) for item in captured] == [
+        ("Domain event handlers configured", "info")
+    ]
     handlers = event_handlers
     embed_event = [handlers.generate_event_embedding, handlers.index_event_for_search]
     embed_news = [handlers.generate_news_embedding, handlers.index_news_for_search]
@@ -223,11 +228,6 @@ class _FakeSessionContext:
 
 def _session_factory(db: AsyncMock) -> _FakeSessionContext:
     return _FakeSessionContext(db)
-
-
-def _record_payload(record: logging.LogRecord) -> dict[str, object]:
-    assert isinstance(record.msg, dict)
-    return record.msg
 
 
 def _compiled_sql_and_params(statement: ClauseElement) -> tuple[str, dict[str, object]]:
@@ -351,35 +351,45 @@ async def test_generate_event_embedding_skips_none_or_unusable_vector_independen
 
 
 @pytest.mark.asyncio
-async def test_set_message_rls_identity_orders_by_user_id_deterministically() -> None:
+async def test_set_message_rls_identity_picks_the_lowest_member_of_the_chat() -> None:
+    engine = create_engine("sqlite://")
+    identities: list[tuple[str, str, int]] = []
+
+    @listens_for(engine, "connect")
+    def _provide_set_config(dbapi_connection, _record) -> None:
+        dbapi_connection.create_function(
+            "set_config", 3, lambda *args: identities.append(args)
+        )
+
     chat_id = uuid4()
-    member_id = uuid4()
-    statements: list[tuple[str, dict[str, object]]] = []
-    db = AsyncMock()
-    db.get_bind = MagicMock(
-        return_value=SimpleNamespace(dialect=SimpleNamespace(name="postgresql"))
-    )
+    lower, higher = sorted([uuid4(), uuid4()])
+    with engine.connect() as connection:
+        connection.exec_driver_sql(
+            "CREATE TABLE chat_participants (chat_id, user_id, joined_at)"
+        )
+        connection.execute(
+            chat_participants.insert(),
+            [
+                {"chat_id": chat_id, "user_id": higher},
+                {"chat_id": chat_id, "user_id": lower},
+                {"chat_id": uuid4(), "user_id": UUID(int=1)},
+            ],
+        )
 
-    async def execute(
-        statement: ClauseElement, parameters: dict[str, object] | None = None
-    ) -> object:
-        sql, params = _compiled_sql_and_params(statement)
-        statements.append((sql, params if parameters is None else parameters))
-        if "chat_participants" in sql:
-            return SimpleNamespace(scalar_one_or_none=lambda: member_id)
-        return SimpleNamespace()
+        async def execute(statement, parameters=None):
+            return connection.execute(statement, parameters or {})
 
-    db.execute = AsyncMock(side_effect=execute)
+        db = SimpleNamespace(
+            execute=execute,
+            get_bind=lambda: SimpleNamespace(
+                dialect=SimpleNamespace(name="postgresql")
+            ),
+        )
+        selected = await event_handlers._set_message_rls_identity(db, chat_id)
+    engine.dispose()
 
-    selected = await event_handlers._set_message_rls_identity(db, chat_id)
-
-    assert selected == member_id
-    assert len(statements) == 2
-    membership_sql, membership_params = statements[0]
-    assert "ORDER BY chat_participants.user_id" in membership_sql
-    assert chat_id in membership_params.values()
-    assert "set_config('app.current_user_id', :uid, true)" in statements[1][0]
-    assert statements[1][1] == {"uid": str(member_id)}
+    assert selected == lower
+    assert identities == [("app.current_user_id", str(lower), 1)]
 
 
 @pytest.mark.asyncio
@@ -391,7 +401,8 @@ async def test_handle_message_sent_logs_exact_error_when_identifiers_missing() -
 
     assert result is None
     assert len(events) == 1
-    assert events[0]["event"] == ("Message sent event is missing its identifiers")
+    assert events[0]["event"] == "Message sent event is missing its identifiers"
+    assert events[0]["log_level"] == "error"
 
 
 @pytest.mark.asyncio
@@ -467,6 +478,7 @@ async def test_handle_message_sent_logs_exact_failure_event_and_reason(
     assert len(events) == 1
     payload = events[0]
     assert payload.get("event") == "chat_message_notify_failed"
+    assert payload.get("log_level") == "error"
     assert payload.get("reason") == expected_reason
     notify_cls.return_value.notify_new_message.assert_not_awaited()
     db.commit.assert_not_awaited()
@@ -487,8 +499,6 @@ async def test_handle_message_edited_validates_ids_boundary_and_row_state(
         )
     assert str(missing_exc.value) == "message edit event is missing its identifiers"
 
-    seen_get_args: list[tuple[object, ...]] = []
-    seen_chat_params: list[object] = []
     current_message: dict[str, object] = {}
 
     def _build_db() -> AsyncMock:
@@ -502,9 +512,6 @@ async def test_handle_message_edited_validates_ids_boundary_and_row_state(
         ) -> object:
             sql, params = _compiled_sql_and_params(statement)
             if "chat_participants" in sql:
-                seen_chat_params.extend(
-                    value for key, value in params.items() if "chat_id" in key
-                )
                 if chat_id not in params.values():
                     return SimpleNamespace(scalar_one_or_none=lambda: None)
                 return SimpleNamespace(scalar_one_or_none=lambda: member_id)
@@ -512,7 +519,6 @@ async def test_handle_message_edited_validates_ids_boundary_and_row_state(
             return SimpleNamespace()
 
         async def get(*args: object) -> object:
-            seen_get_args.append(args)
             if args == (Message, message_id):
                 return current_message.get("row")
             return None
@@ -570,12 +576,6 @@ async def test_handle_message_edited_validates_ids_boundary_and_row_state(
         MessageEdited(message_id=message_id, chat_id=chat_id)
     )
 
-    assert seen_chat_params == [chat_id, chat_id, chat_id]
-    assert seen_get_args == [
-        (Message, message_id),
-        (Message, message_id),
-        (Message, message_id),
-    ]
     broadcast.assert_awaited_once_with(
         chat_id,
         {
@@ -604,8 +604,6 @@ async def test_handle_message_deleted_validates_ids_boundary_and_row_state(
         )
     assert str(missing_exc.value) == "message delete event is missing its identifiers"
 
-    seen_get_args: list[tuple[object, ...]] = []
-    seen_chat_params: list[object] = []
     current_message: dict[str, object] = {}
 
     def _build_db() -> AsyncMock:
@@ -619,9 +617,6 @@ async def test_handle_message_deleted_validates_ids_boundary_and_row_state(
         ) -> object:
             sql, params = _compiled_sql_and_params(statement)
             if "chat_participants" in sql:
-                seen_chat_params.extend(
-                    value for key, value in params.items() if "chat_id" in key
-                )
                 if chat_id not in params.values():
                     return SimpleNamespace(scalar_one_or_none=lambda: None)
                 return SimpleNamespace(scalar_one_or_none=lambda: member_id)
@@ -629,7 +624,6 @@ async def test_handle_message_deleted_validates_ids_boundary_and_row_state(
             return SimpleNamespace()
 
         async def get(*args: object) -> object:
-            seen_get_args.append(args)
             if args == (Message, message_id):
                 return current_message.get("row")
             return None
@@ -681,12 +675,6 @@ async def test_handle_message_deleted_validates_ids_boundary_and_row_state(
         MessageDeleted(message_id=message_id, chat_id=chat_id)
     )
 
-    assert seen_chat_params == [chat_id, chat_id, chat_id]
-    assert seen_get_args == [
-        (Message, message_id),
-        (Message, message_id),
-        (Message, message_id),
-    ]
     broadcast.assert_awaited_once_with(
         chat_id,
         {
@@ -714,10 +702,15 @@ async def test_handle_chat_deleted_rejects_missing_ids_and_invalidates_hub(
     invalidate = AsyncMock()
     monkeypatch.setattr(ws_hub_client, "invalidate_ws_hub_cache", invalidate)
 
-    await event_handlers.handle_chat_deleted(
-        ChatDeleted(chat_id=chat_id, participant_id=participant_id)
+    event = ChatDeleted(chat_id=chat_id, participant_id=participant_id)
+    await event_handlers.handle_chat_deleted(event)
+    invalidate.assert_awaited_once_with(
+        str(participant_id),
+        str(chat_id),
+        evict_room=True,
+        event_id=event.event_id,
+        raise_on_failure=True,
     )
-    invalidate.assert_awaited_once()
 
 
 @pytest.mark.asyncio
@@ -737,10 +730,15 @@ async def test_handle_chat_participant_removed_rejects_missing_ids_and_invalidat
     invalidate = AsyncMock()
     monkeypatch.setattr(ws_hub_client, "invalidate_ws_hub_cache", invalidate)
 
-    await event_handlers.handle_chat_participant_removed(
-        ChatParticipantRemoved(chat_id=chat_id, user_id=user_id)
+    event = ChatParticipantRemoved(chat_id=chat_id, user_id=user_id)
+    await event_handlers.handle_chat_participant_removed(event)
+    invalidate.assert_awaited_once_with(
+        str(user_id),
+        str(chat_id),
+        evict_room=True,
+        event_id=event.event_id,
+        raise_on_failure=True,
     )
-    invalidate.assert_awaited_once()
 
 
 @pytest.mark.asyncio
@@ -775,73 +773,7 @@ async def test_handle_chat_participant_cache_invalidation_logs_only_non_shared_s
         assert len(events) == 1
         payload = events[0]
         assert payload.get("event") == "chat_cache_invalidation_local_scope"
+        assert payload.get("log_level") == "info"
         assert payload.get("scope") == scope
     else:
         assert events == []
-
-
-def test_configure_event_handlers_registers_every_event_type(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    isolated_bus = EventBus()
-    monkeypatch.setattr(event_handlers, "event_bus", isolated_bus)
-
-    with captured_log_events(event_handlers) as events:
-        event_handlers.configure_event_handlers()
-
-    assert isolated_bus._all_handlers == [event_handlers.log_all_events]
-    assert dict(isolated_bus._handlers) == {
-        "user.created": [event_handlers.handle_user_created],
-        "auth.login": [event_handlers.handle_user_logged_in],
-        "auth.mfa_enabled": [event_handlers.handle_mfa_enabled],
-        "auth.mfa_email.requested": [
-            event_handlers.handle_mfa_email_delivery_requested
-        ],
-        "event.created": [
-            event_handlers.handle_event_created,
-            event_handlers.handle_event_created_notification,
-            event_handlers.generate_event_embedding,
-            event_handlers.index_event_for_search,
-        ],
-        "event.updated": [
-            event_handlers.generate_event_embedding,
-            event_handlers.index_event_for_search,
-        ],
-        "news.created": [
-            event_handlers.handle_news_created_notification,
-            event_handlers.generate_news_embedding,
-            event_handlers.index_news_for_search,
-        ],
-        "news.updated": [
-            event_handlers.generate_news_embedding,
-            event_handlers.index_news_for_search,
-        ],
-        "news.comment_created": [
-            event_handlers.handle_news_comment_created_notification
-        ],
-        "event.registration": [event_handlers.handle_event_registration],
-        "notification.sent": [event_handlers.handle_notification_sent],
-        "chat.message_sent": [event_handlers.handle_message_sent],
-        "chat.message_edited": [event_handlers.handle_message_edited],
-        "chat.message_deleted": [event_handlers.handle_message_deleted],
-        "SCHEDULE_UPDATED": [event_handlers.handle_schedule_changed],
-        "SCHEDULE_DELETED": [event_handlers.handle_schedule_changed],
-        "SCHEDULE_CREATED": [event_handlers.acknowledge_audit_only_event],
-        "GRADE_ASSIGNED": [event_handlers.acknowledge_audit_only_event],
-        "GRADE_MODIFIED": [event_handlers.acknowledge_audit_only_event],
-        "NOTIFICATION_DEAD_LETTER_RETRY": [event_handlers.acknowledge_audit_only_event],
-        "NOTIFICATION_DEAD_LETTER_PURGE": [event_handlers.acknowledge_audit_only_event],
-        "chat.deleted": [event_handlers.handle_chat_deleted],
-        "chat.participant_removed": [event_handlers.handle_chat_participant_removed],
-        "chat.participant_cache_invalidation": [
-            event_handlers.handle_chat_participant_cache_invalidation
-        ],
-        "chat.attachment_cleanup_requested": [
-            event_handlers.handle_attachment_cleanup_requested
-        ],
-        "notification.delivery_requested": [
-            event_handlers.handle_notifications_requested
-        ],
-    }
-    assert len(events) == 1
-    assert events[0]["event"] == "Domain event handlers configured"

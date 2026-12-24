@@ -9,8 +9,10 @@ import pytest
 from fastapi.testclient import TestClient
 from starlette.datastructures import Headers
 
-from app.api.internal.csp_report import _read_body_with_limit, _truncate
+from app.api.internal import csp_report
+from app.api.internal.csp_report import _read_body_with_limit
 from app.main import app
+from tests.helpers.log_events import captured_log_events
 
 
 @pytest.fixture
@@ -99,11 +101,24 @@ def _streaming_request(
     return SimpleNamespace(headers=Headers(headers or {}), stream=stream)
 
 
-def test_truncate_handles_none_non_string_and_limit() -> None:
-    assert _truncate(None) is None
-    assert _truncate(12345) == "12345"
-    assert _truncate("abcdef", limit=3) == "abc"
-    assert _truncate("a" * 205) == "a" * 200
+def test_logged_report_fields_are_stringified_and_capped(client) -> None:
+    report = {
+        "violated-directive": "a" * 205,
+        "effective-directive": 12345,
+        "script-sample": "b" * 105,
+    }
+
+    with captured_log_events(csp_report) as events:
+        response = client.post("/api/v1/csp-report", json={"csp-report": report})
+
+    assert response.status_code == 204
+    [violation] = [e for e in events if e["event"] == "CSP violation detected"]
+    fields = violation["extra"]
+    assert violation["log_level"] == "warning"
+    assert fields["violated_directive"] == "a" * 200
+    assert fields["effective_directive"] == "12345"
+    assert fields["script_sample"] == "b" * 100
+    assert fields["document_uri"] is None
 
 
 @pytest.mark.asyncio

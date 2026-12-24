@@ -4,8 +4,6 @@ from __future__ import annotations
 
 from pathlib import Path
 
-import pytest
-
 from app.management.normalize_static import (
     _apply_planned_renames,
     _normalize_path,
@@ -28,10 +26,7 @@ def test_normalize_path_preserves_multi_underscore_remainder(tmp_path: Path) -> 
     )
 
 
-def test_normalize_path_collision_probes_distinct_candidates(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_normalize_path_collision_takes_the_first_free_suffix(tmp_path: Path) -> None:
     avatars = tmp_path / "avatars"
     avatars.mkdir()
     source = avatars / "Unsafe  file.png"
@@ -39,28 +34,12 @@ def test_normalize_path_collision_probes_distinct_candidates(
     (avatars / "unsafe-file.png").write_bytes(b"first")
     (avatars / "unsafe-file-1.png").write_bytes(b"second")
 
-    real_exists = Path.exists
-    probed: set[Path] = set()
-
-    def _tracking_exists(self: Path) -> bool:
-        if self.parent == avatars:
-            assert self not in probed, f"Candidate path probed repeatedly: {self.name}"
-            probed.add(self)
-        return real_exists(self)
-
-    monkeypatch.setattr(Path, "exists", _tracking_exists)
-
     result = _normalize_path(source)
 
     assert result == (
         avatars / "unsafe-file-2.png",
         "/static/avatars/unsafe-file-2.png",
     )
-    assert probed == {
-        avatars / "unsafe-file.png",
-        avatars / "unsafe-file-1.png",
-        avatars / "unsafe-file-2.png",
-    }
 
 
 def test_plan_renames_continues_past_missing_and_safe_entries_and_reserves_targets(

@@ -806,7 +806,7 @@ def test_serialize_news_localizes_fields_fallbacks_and_counts() -> None:
     assert reserialized.is_liked is True
 
 
-def test_serialize_news_listing_preserves_whitespace_and_empty_fallbacks() -> None:
+def test_serialize_news_listing_turns_blank_text_into_empty_fields() -> None:
     service, _uow, _repo = _make_service()
 
     whitespace_listing = NewsListingDTO(

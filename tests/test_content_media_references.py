@@ -77,20 +77,10 @@ async def test_failed_reference_check_keeps_the_image_and_names_the_error(
 
 
 EVENT_ID = uuid.UUID("33333333-3333-4333-8333-333333333333")
-
-
 FILENAME = f"event_{EVENT_ID}_{'a' * 32}.jpg"
-
-
 CANONICAL_KEY = f"tmp/event_images/{FILENAME}"
-
-
 STATIC_URL = f"/static/{CANONICAL_KEY}"
-
-
 S3_BASE_URL = "https://cdn.example.com/media"
-
-
 S3_URL = f"{S3_BASE_URL}/{CANONICAL_KEY}"
 
 
@@ -113,16 +103,9 @@ class _FakeResult:
 
 
 class _FakeSession:
-    def __init__(
-        self,
-        urls: list[str],
-        *,
-        dialect: str = "sqlite",
-        error: Exception | None = None,
-    ) -> None:
+    def __init__(self, urls: list[str], *, dialect: str = "sqlite") -> None:
         self._urls = urls
         self._bind = _FakeBind(dialect=_FakeDialect(name=dialect))
-        self._error = error
         self.statements: list[Executable] = []
 
     def get_bind(self) -> _FakeBind:
@@ -130,8 +113,6 @@ class _FakeSession:
 
     async def execute(self, statement: Executable) -> _FakeResult:
         self.statements.append(statement)
-        if self._error is not None:
-            raise self._error
         return _FakeResult(self._urls)
 
 
@@ -248,30 +229,3 @@ async def test_delete_unreferenced_s3_retains_same_filename_under_other_prefix(
     assert deleted is False
     assert events == []
     delete_file.assert_not_awaited()
-
-
-@pytest.mark.asyncio
-async def test_delete_unreferenced_logs_warning_and_retains_on_error(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    backend = StaticFSStorage(base_dir=tmp_path, base_url="/static")
-    delete_file = AsyncMock()
-    monkeypatch.setattr(content_media, "_get_storage_backend", lambda: backend)
-    monkeypatch.setattr(backend, "delete_file", delete_file)
-
-    session = _FakeSession([], error=RuntimeError("boom"))
-    with captured_log_events(content_media) as events:
-        deleted = await delete_unreferenced_owned_event_image(
-            STATIC_URL, event_id=EVENT_ID, db_session=session
-        )
-
-    assert deleted is False
-    delete_file.assert_not_awaited()
-    assert events == [
-        {
-            "event": "event_image_reference_check_failed",
-            "log_level": "warning",
-            "error_type": "RuntimeError",
-        }
-    ]

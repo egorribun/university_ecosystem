@@ -126,7 +126,7 @@ def test_resolver_threads_filters_live_threads_cancels_timer_and_handles_missing
         timer_provider = SimpleNamespace(resolver=SimpleNamespace(timer=pending_timer))
         threads = feature_flags._resolver_threads(timer_provider)
         assert pending_timer.finished.is_set() is True
-        assert all(isinstance(t, threading.Thread) for t in threads)
+        assert threads == []
     finally:
         pending_timer.cancel()
         stop.set()

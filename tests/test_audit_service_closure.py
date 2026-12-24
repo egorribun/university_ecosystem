@@ -1216,15 +1216,24 @@ async def test_create_logs_rejects_invalid_uuid_before_adding_any_rows(field, in
         ("other.event", "app.audit"),
     ],
 )
-def test_audit_service_select_logger_routes_all_prefixes_and_fallbacks(
-    event_name: str, expected_logger: str
+def test_audit_service_log_routes_all_prefixes_and_fallbacks(
+    event_name: str, expected_logger: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    assert (
-        audit_module.AuditService()._select_logger(event_name).name == expected_logger
+    requested: list[str] = []
+    monkeypatch.setattr(
+        audit_module,
+        "get_stdlib_logger",
+        lambda name: requested.append(name) or MagicMock(),
     )
+
+    audit_module.AuditService().log(event_name)
+
+    assert requested[-1] == expected_logger
 
 
 def test_chain_lock_id_is_deterministic_signed_and_delimiter_safe() -> None:
+    # The literal ids are a contract: old and new replicas must take the same
+    # advisory lock during a rolling deployment.
     assert (
         SecureAuditService._chain_lock_id("grade", "aud340-unit") == 4157649041181095682
     )

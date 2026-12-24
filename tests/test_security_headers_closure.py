@@ -43,7 +43,7 @@ async def test_event_stream_marker_in_non_api_path_skips_html_buffering():
             }
         )
         await send(
-            {"type": "http.response.body", "body": b"stream", "more_body": False}
+            {"type": "http.response.body", "body": b"__CSP_NONCE__", "more_body": False}
         )
 
     middleware = SecurityHeadersMiddleware(app, settings=_settings())
@@ -60,57 +60,8 @@ async def test_event_stream_marker_in_non_api_path_skips_html_buffering():
 
     await middleware(scope, _receive, send)
 
-    assert [message["type"] for message in sent] == [
-        "http.response.start",
-        "http.response.body",
-    ]
-
-
-@pytest.mark.asyncio
-async def test_html_overflow_after_fallback_sends_later_chunks_directly():
-    sent = []
-    chunks = [
-        b"<html>" + b"a" * (30 * 1024 - 6),
-        b"b" * (30 * 1024),
-        b"c" * (30 * 1024),
-        b"tail",
-    ]
-
-    async def app(scope, receive, send):
-        await send(
-            {
-                "type": "http.response.start",
-                "status": 200,
-                "headers": [(b"content-type", b"text/html")],
-            }
-        )
-        for index, chunk in enumerate(chunks):
-            await send(
-                {
-                    "type": "http.response.body",
-                    "body": chunk,
-                    "more_body": index < len(chunks) - 1,
-                }
-            )
-
-    middleware = SecurityHeadersMiddleware(app, settings=_settings())
-    scope = {
-        "type": "http",
-        "method": "GET",
-        "path": "/large",
-        "query_string": b"",
-        "headers": [],
-    }
-
-    async def send(message):
-        sent.append(message)
-
-    await middleware(scope, _receive, send)
-
-    body_messages = [
-        message for message in sent if message["type"] == "http.response.body"
-    ]
-    assert body_messages[-1]["body"] == b"tail"
+    # A buffered HTML body would have had the placeholder replaced.
+    assert sent[1]["body"] == b"__CSP_NONCE__"
 
 
 @pytest.mark.asyncio
@@ -154,19 +105,20 @@ async def test_static_headers_emit_exact_wire_tuples_and_trimmed_values():
 
     await middleware(scope, _receive, send)
 
-    assert sent[0]["headers"] == [
-        (b"Content-Security-Policy-Report-Only", b"default-src 'self'"),
+    # Header names are compared without case: ASGI asks for lowercase names.
+    assert [(name.lower(), value) for name, value in sent[0]["headers"]] == [
+        (b"content-security-policy-report-only", b"default-src 'self'"),
         (
-            b"Strict-Transport-Security",
+            b"strict-transport-security",
             b"max-age=31536000; includeSubDomains; preload",
         ),
-        (b"Cross-Origin-Opener-Policy", b"same-origin"),
-        (b"Cross-Origin-Embedder-Policy", b"require-corp"),
-        (b"Cross-Origin-Resource-Policy", b"same-site"),
-        (b"X-Frame-Options", b"DENY"),
-        (b"Permissions-Policy", b"camera=()"),
-        (b"X-Content-Type-Options", b"nosniff"),
-        (b"Referrer-Policy", b"no-referrer"),
+        (b"cross-origin-opener-policy", b"same-origin"),
+        (b"cross-origin-embedder-policy", b"require-corp"),
+        (b"cross-origin-resource-policy", b"same-site"),
+        (b"x-frame-options", b"DENY"),
+        (b"permissions-policy", b"camera=()"),
+        (b"x-content-type-options", b"nosniff"),
+        (b"referrer-policy", b"no-referrer"),
     ]
 
 

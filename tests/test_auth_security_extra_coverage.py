@@ -676,7 +676,7 @@ def test_mint_pure_jwt_uses_utc_clock_and_sets_claims(
     assert default_decoded["is_active"] is False
 
 
-def test_validate_password_policy_length_boundaries_and_locales(
+def test_password_policy_length_boundaries_and_locales(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(settings, "password_min_length", 12)
@@ -688,22 +688,22 @@ def test_validate_password_policy_length_boundaries_and_locales(
     monkeypatch.setattr(settings, "password_min_character_classes", 0)
     monkeypatch.setattr(settings, "password_zxcvbn_min_score", 0)
 
-    sec._validate_password_policy("a" * 12, locale="en")
-    sec._validate_password_policy("a" * 200, locale="en")
+    sec.get_password_hash_sync("a" * 12, locale="en")
+    sec.get_password_hash_sync("a" * 200, locale="en")
 
     for candidate, code in (
         ("a" * 11, "password_too_short"),
         ("a" * 201, "password_too_long"),
     ):
         with pytest.raises(sec.PasswordPolicyError) as exc_en:
-            sec._validate_password_policy(candidate, locale="en")
+            sec.get_password_hash_sync(candidate, locale="en")
         assert exc_en.value.code == code
         assert (
             str(exc_en.value) == "Password must be between 12 and 200 characters long."
         )
 
         with pytest.raises(sec.PasswordPolicyError) as exc_ru:
-            sec._validate_password_policy(candidate, locale="ru")
+            sec.get_password_hash_sync(candidate, locale="ru")
         assert exc_ru.value.code == code
         assert str(exc_ru.value) == "Пароль должен содержать от 12 до 200 символов."
 
@@ -741,7 +741,7 @@ def test_validate_password_policy_length_boundaries_and_locales(
         ),
     ],
 )
-def test_validate_password_policy_required_classes_each_rule_and_locale(
+def test_password_policy_required_classes_each_rule_and_locale(
     monkeypatch: pytest.MonkeyPatch,
     setting_name: str,
     missing_candidate: str,
@@ -759,20 +759,20 @@ def test_validate_password_policy_required_classes_each_rule_and_locale(
     monkeypatch.setattr(settings, "password_min_character_classes", 0)
     monkeypatch.setattr(settings, "password_zxcvbn_min_score", 0)
 
-    sec._validate_password_policy(passing_candidate, locale="en")
+    sec.get_password_hash_sync(passing_candidate, locale="en")
 
     with pytest.raises(sec.PasswordPolicyError) as exc_en:
-        sec._validate_password_policy(missing_candidate, locale="en")
+        sec.get_password_hash_sync(missing_candidate, locale="en")
     assert exc_en.value.code == "password_missing_classes"
     assert str(exc_en.value) == f"Password must include: {en_label}."
 
     with pytest.raises(sec.PasswordPolicyError) as exc_ru:
-        sec._validate_password_policy(missing_candidate, locale="ru")
+        sec.get_password_hash_sync(missing_candidate, locale="ru")
     assert exc_ru.value.code == "password_missing_classes"
     assert str(exc_ru.value) == f"Пароль должен содержать: {ru_label}."
 
 
-def test_validate_password_policy_min_classes_boundaries_and_locales(
+def test_password_policy_min_classes_boundaries_and_locales(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(settings, "password_require_uppercase", False)
@@ -783,7 +783,7 @@ def test_validate_password_policy_min_classes_boundaries_and_locales(
 
     monkeypatch.setattr(settings, "password_min_character_classes", 1)
     with pytest.raises(sec.PasswordPolicyError) as exc_one:
-        sec._validate_password_policy("中" * 12, locale="en")
+        sec.get_password_hash_sync("中" * 12, locale="en")
     assert exc_one.value.code == "password_missing_classes"
     assert str(exc_one.value) == (
         "Password must include at least 1 of the following categories: "
@@ -792,7 +792,7 @@ def test_validate_password_policy_min_classes_boundaries_and_locales(
 
     monkeypatch.setattr(settings, "password_min_character_classes", 3)
     with pytest.raises(sec.PasswordPolicyError) as exc_en:
-        sec._validate_password_policy("qv9nt2hkm8r3", locale="en")
+        sec.get_password_hash_sync("qv9nt2hkm8r3", locale="en")
     assert exc_en.value.code == "password_missing_classes"
     assert str(exc_en.value) == (
         "Password must include at least 3 of the following categories: "
@@ -800,7 +800,7 @@ def test_validate_password_policy_min_classes_boundaries_and_locales(
     )
 
     with pytest.raises(sec.PasswordPolicyError) as exc_ru:
-        sec._validate_password_policy("qv9nt2hkm8r3", locale="ru")
+        sec.get_password_hash_sync("qv9nt2hkm8r3", locale="ru")
     assert exc_ru.value.code == "password_missing_classes"
     assert str(exc_ru.value) == (
         "Пароль должен содержать минимум 3 из следующих категорий: "
@@ -808,10 +808,10 @@ def test_validate_password_policy_min_classes_boundaries_and_locales(
     )
 
     monkeypatch.setattr(settings, "password_min_character_classes", 2)
-    sec._validate_password_policy("qv9nt2hkm8r3", locale="en")
+    sec.get_password_hash_sync("qv9nt2hkm8r3", locale="en")
 
 
-def test_validate_password_policy_zxcvbn_truncation_and_strength_locales(
+def test_password_policy_zxcvbn_truncation_and_strength_locales(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(settings, "password_require_uppercase", False)
@@ -822,16 +822,16 @@ def test_validate_password_policy_zxcvbn_truncation_and_strength_locales(
     monkeypatch.setattr(settings, "password_zxcvbn_min_score", 2)
 
     strong = ("Tr0ub4dor&3!Xy7Mn-Qp" * 4)[:73]
-    sec._validate_password_policy(strong, locale="en")
+    sec.get_password_hash_sync(strong, locale="en")
 
     weak = "a" * 73
     with pytest.raises(sec.PasswordPolicyError) as exc_en:
-        sec._validate_password_policy(weak, locale="en")
+        sec.get_password_hash_sync(weak, locale="en")
     assert exc_en.value.code == "password_too_weak"
     assert str(exc_en.value) == "Password is too weak. Use a stronger password."
 
     with pytest.raises(sec.PasswordPolicyError) as exc_ru:
-        sec._validate_password_policy(weak, locale="ru")
+        sec.get_password_hash_sync(weak, locale="ru")
     assert exc_ru.value.code == "password_too_weak"
     assert (
         str(exc_ru.value) == "Пароль слишком простой. Используйте более сложный пароль."

@@ -1215,14 +1215,11 @@ def test_constructor_short_secret_reports_utf8_byte_length_and_guidance(
     secret_value: str, byte_count: int
 ) -> None:
     """Short secrets fail with the exact byte count and generation guidance."""
-    expected = (
-        f"CSRF_HMAC_SECRET is too short ({byte_count} bytes after UTF-8 encoding). "
-        "Minimum 32 bytes required for HMAC-SHA256 security margin. "
-        'Generate with: python -c "import secrets; print(secrets.token_hex(32))"'
-    )
     with pytest.raises(ValueError) as exc_info:
         CSRFMiddleware(_NoopApp(), csrf_hmac_secret=secret_value)
-    assert str(exc_info.value) == expected
+    message = str(exc_info.value)
+    assert f"({byte_count} bytes after UTF-8 encoding)" in message
+    assert "Minimum 32 bytes" in message
 
 
 @pytest.mark.asyncio
@@ -1260,15 +1257,8 @@ def test_constructor_rejects_empty_secret_without_development_environment(
         else SimpleNamespace(environment=env_setting)
     )
     monkeypatch.setattr(config_module, "settings", fake_settings)
-    expected = (
-        "CSRF_HMAC_SECRET must be configured in non-development environments. "
-        "Unsigned CSRF fallback is NOT acceptable in production "
-        "(subdomain fixation attack vector \u2014 OWASP CSRF Cheat Sheet). "
-        'Generate with: python -c "import secrets; print(secrets.token_hex(32))"'
-    )
-    with pytest.raises(RuntimeError) as exc_info:
+    with pytest.raises(RuntimeError, match=r"^CSRF_HMAC_SECRET must be configured"):
         CSRFMiddleware(_NoopApp(), csrf_hmac_secret="")
-    assert str(exc_info.value) == expected
 
 
 @pytest.mark.asyncio

@@ -1258,19 +1258,6 @@ def test_event_attachment_storage_key_checks_filename_segment_match() -> None:
     )
 
 
-def test_validate_id_type_returns_localized_russian_error_for_int() -> None:
-    request = SimpleNamespace(query_params={"lang": "ru"}, headers={})
-
-    with pytest.raises(HTTPException) as exc:
-        api._validate_id_type(42, request)
-
-    assert exc.value.status_code == 422
-    assert (
-        exc.value.detail
-        == "Целочисленные идентификаторы событий не поддерживаются; используйте UUID"
-    )
-
-
 def test_to_utc_converts_aware_offset_datetime_to_utc() -> None:
     from datetime import timezone
 
@@ -1283,65 +1270,46 @@ def test_to_utc_converts_aware_offset_datetime_to_utc() -> None:
 
 
 @pytest.mark.asyncio
-async def test_require_event_permission_localizes_forbidden_detail() -> None:
-    checker = SimpleNamespace(check_permission=AsyncMock(return_value=False))
-
-    with pytest.raises(HTTPException) as exc:
-        await api._require_event_permission(
-            checker,
-            event_id=uuid.uuid4(),
-            permission="edit",
-            user_id=uuid.uuid4(),
-            locale="ru",
-        )
-
-    assert exc.value.status_code == 403
-    assert exc.value.detail == "Доступ запрещён"
-
-
-@pytest.mark.asyncio
-async def test_get_visible_event_localizes_not_found_detail() -> None:
-    event_id = uuid.uuid4()
-    db = AsyncMock()
-
-    for record in (None, _event(active=False)):
-        db.get.return_value = record
-        with pytest.raises(HTTPException) as exc:
-            await api._get_visible_event(db, event_id, "ru")
-
-        assert exc.value.status_code == 404
-        assert exc.value.detail == "Событие не найдено"
-
-
-@pytest.mark.asyncio
-async def test_require_event_file_view_returns_forbidden_and_unavailable_detail() -> (
-    None
-):
+async def test_event_file_routes_report_refusals_in_the_request_locale() -> None:
     from app.auth.rbac import SpiceDBUnavailableError
 
-    event_id = uuid.uuid4()
-    user_id = uuid.uuid4()
+    event = _event()
+    user = _user(role="teacher")
+    checker = SimpleNamespace(check_permission=AsyncMock(return_value=False))
+    db = MagicMock()
+    db.get = AsyncMock(return_value=event)
     repo = SimpleNamespace(has_current_attendance=AsyncMock(return_value=True))
-    unavailable_checker = SimpleNamespace(
-        check_permission=AsyncMock(side_effect=SpiceDBUnavailableError("down"))
-    )
 
-    with pytest.raises(HTTPException) as exc:
-        await api._require_event_file_view(
-            repo, unavailable_checker, event_id, user_id, "ru"
+    async def refusal(endpoint, *args) -> tuple[int, object]:
+        with pytest.raises(HTTPException) as exc:
+            await call_injected(
+                endpoint,
+                *args,
+                request=_request(),
+                user=user,
+                checker=checker,
+                provides={"AsyncDatabaseSession": db},
+            )
+        return exc.value.status_code, exc.value.detail
+
+    with (
+        patch.object(api, "resolve_locale", return_value="ru"),
+        patch.object(api, "EventRepository", return_value=repo),
+    ):
+        assert await refusal(api.get_event_files, event.id) == (403, "Доступ запрещён")
+
+        checker.check_permission.side_effect = SpiceDBUnavailableError("down")
+        assert await refusal(api.get_event_files, event.id) == (
+            503,
+            {
+                "error": "authz_unavailable",
+                "message": "Authorization service temporarily unavailable",
+            },
         )
 
-    assert exc.value.status_code == 503
-    assert exc.value.detail == {
-        "error": "authz_unavailable",
-        "message": "Authorization service temporarily unavailable",
-    }
-
-    denied_checker = SimpleNamespace(check_permission=AsyncMock(return_value=False))
-    with pytest.raises(HTTPException) as exc:
-        await api._require_event_file_view(
-            repo, denied_checker, event_id, user_id, "ru"
-        )
-
-    assert exc.value.status_code == 403
-    assert exc.value.detail == "Доступ запрещён"
+        for hidden in (None, _event(active=False)):
+            db.get.return_value = hidden
+            assert await refusal(api.get_event_files, event.id) == (
+                404,
+                "Событие не найдено",
+            )

@@ -1,6 +1,8 @@
-"""Mutation-killing behavioral tests for app.api.well_known."""
+"""Base64url encoding of the published public keys."""
 
 from __future__ import annotations
+
+from types import SimpleNamespace
 
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
@@ -8,12 +10,9 @@ from cryptography.hazmat.primitives.asymmetric import rsa
 from app.api import well_known
 
 
-def test_to_base64url_preserves_trailing_x_and_strips_padding() -> None:
-    assert well_known._to_base64url(b"\x00\x00\x17") == "AAAX"
-    assert well_known._to_base64url(b"\x00") == "AA"
-
-
-def test_get_jwk_from_pem_encodes_eight_bit_exponent_without_leading_zero() -> None:
+async def test_jwks_encodes_an_eight_bit_exponent_without_leading_zero_or_padding() -> (
+    None
+):
     base_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
     modulus = base_key.public_key().public_numbers().n
     public_key = rsa.RSAPublicNumbers(e=251, n=modulus).public_key()
@@ -21,10 +20,12 @@ def test_get_jwk_from_pem_encodes_eight_bit_exponent_without_leading_zero() -> N
         serialization.Encoding.PEM,
         serialization.PublicFormat.SubjectPublicKeyInfo,
     ).decode("ascii")
+    settings = SimpleNamespace(
+        algorithm="RS256", jwt_signing_key_registry={"kid-exp-251": pem_text}
+    )
 
-    jwk = well_known._get_jwk_from_pem("kid-exp-251", pem_text, "RS256")
+    jwks = await well_known.get_jwks(s=settings)
 
-    assert jwk is not None
-    assert jwk.kid == "kid-exp-251"
-    assert jwk.alg == "RS256"
-    assert jwk.e == "-w"
+    assert [(key.kid, key.alg, key.e) for key in jwks.keys] == [
+        ("kid-exp-251", "RS256", "-w")
+    ]

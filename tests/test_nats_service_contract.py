@@ -95,6 +95,9 @@ async def test_nats_service_publish_errors(
     client.publish.assert_not_awaited()
 
     await service.publish("orders.created", b"payload", msg_id="msg-1")
+    client.publish.assert_awaited_once_with(
+        "orders.created", b"payload", headers={"Nats-Msg-Id": "msg-1"}
+    )
 
 
 @pytest.mark.asyncio

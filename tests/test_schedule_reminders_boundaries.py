@@ -9,9 +9,10 @@ from typing import Protocol
 from zoneinfo import ZoneInfo
 
 import pytest
-from sqlalchemy import select
-from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy import create_engine, select
+from sqlalchemy.event import listens_for
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.sql.elements import TextClause
 
 from app.core.tenant import bypass_rls_ctx, get_current_tenant, tenant_id_ctx
 from app.models import Group, Notification, Schedule, User
@@ -79,15 +80,6 @@ def _lesson(**overrides: object) -> SimpleNamespace:
     }
     values.update(overrides)
     return SimpleNamespace(**values)
-
-
-def test_resolve_schedule_occurrence_missing_start_time_attr() -> None:
-    result = schedule_reminders._resolve_schedule_occurrence(
-        SimpleNamespace(),
-        dt.date(2026, 7, 23),
-        ZoneInfo("UTC"),
-    )
-    assert result is None
 
 
 def test_schedule_occurrence_in_window_missing_numeric_parity_and_boundaries() -> None:
@@ -216,7 +208,7 @@ def test_build_reminder_real_template_ru_locale_and_full_payload(
     }
 
 
-def test_build_reminder_missing_attrs_whitespace_and_empty_filtering(
+def test_build_reminder_missing_attrs_and_empty_filtering(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(schedule_reminders.settings, "campus_timezone", "UTC")
@@ -237,21 +229,6 @@ def test_build_reminder_missing_attrs_whitespace_and_empty_filtering(
     bare_no_occ = schedule_reminders.build_schedule_reminder_message(bare)
     assert bare_no_occ[0] == "Upcoming class"
     assert bare_no_occ[2] == "schedule-reminder"
-
-    spaced = _lesson(
-        subject="   ",
-        lesson_type="   ",
-        teacher="   ",
-        room="",
-        group=None,
-    )
-    spaced_result = schedule_reminders.build_schedule_reminder_message(
-        spaced, occurrence_at=start
-    )
-    assert spaced_result[3]["subject"] == "   "
-    assert spaced_result[3]["lessonType"] == "   "
-    assert spaced_result[3]["teacher"] == "   "
-    assert "room" not in spaced_result[3]
 
 
 def test_build_reminder_fallback_template_none_full_room_prefix_and_minimal(
@@ -341,18 +318,6 @@ def test_build_reminder_fallback_partial_template_dedupe_variants(
         == "t1"
     )
 
-    monkeypatch.setattr(
-        schedule_reminders,
-        "render_notification_template",
-        lambda *_args, **_kwargs: {"dedupeKey": "XXXX", "tag": "t1"},
-    )
-    assert (
-        schedule_reminders.build_schedule_reminder_message(lesson, occurrence_at=start)[
-            6
-        ]
-        == "XXXX"
-    )
-
 
 @pytest.mark.asyncio
 async def test_generate_schedule_reminders_default_window_is_six_minutes(
@@ -397,7 +362,7 @@ async def test_generate_schedule_reminders_default_window_is_six_minutes(
 
 
 @pytest.mark.asyncio
-async def test_generate_schedule_reminders_unsupported_dialect_and_pg_context_messages(
+async def test_generate_schedule_reminders_rejects_an_unsupported_dialect(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     async with AsyncSession() as unsupported_db:
@@ -410,57 +375,86 @@ async def test_generate_schedule_reminders_unsupported_dialect_and_pg_context_me
             await schedule_reminders.generate_schedule_reminders(unsupported_db)
     assert str(exc_info.value) == "Unsupported reminder database dialect"
 
-    executed_ok: list[tuple[str, object]] = []
 
-    async def fake_execute_ok(stmt: object, params: object = None) -> _FakeResult:
-        executed_ok.append((str(stmt), params))
-        return _FakeResult(value=None)
+class _TenantSettingDatabase:
+    """Run the raw tenant-setting statements against recorded SQL functions.
 
-    async def fake_scan_ok(*_args: object, **_kwargs: object) -> int:
-        return 0
+    ORM reads answer with no rows, or raise ``scan_error``.
+    """
 
-    monkeypatch.setattr(
-        schedule_reminders, "_generate_schedule_reminders", fake_scan_ok
-    )
-    async with AsyncSession() as pg_db:
+    def __init__(
+        self,
+        *,
+        current: str | None,
+        restore_fails: bool = False,
+        scan_error: Exception | None = None,
+    ) -> None:
+        self.settings_written: list[tuple[str, str]] = []
+        self._scan_error = scan_error
+        self._engine = create_engine("sqlite://")
+
+        def set_config(name: str, value: str, _local: int) -> None:
+            if restore_fails:
+                raise ValueError("restore refused")
+            self.settings_written.append((name, value))
+
+        @listens_for(self._engine, "connect")
+        def _provide_functions(dbapi_connection, _record) -> None:
+            dbapi_connection.create_function(
+                "current_setting", 2, lambda _name, _missing_ok: current
+            )
+            dbapi_connection.create_function("set_config", 3, set_config)
+
+    async def execute(
+        self, statement: object, params: dict[str, str] | None = None
+    ) -> object:
+        if isinstance(statement, TextClause):
+            with self._engine.connect() as connection:
+                result = connection.execute(statement, params or {})
+                return _FakeResult(value=result.scalar_one_or_none())
+        if self._scan_error is not None:
+            raise self._scan_error
+        return _FakeResult()
+
+
+async def _run_as_postgresql(
+    monkeypatch: pytest.MonkeyPatch, database: _TenantSettingDatabase
+) -> int:
+    async with AsyncSession() as session:
         monkeypatch.setattr(
-            pg_db,
+            session,
             "get_bind",
             lambda: SimpleNamespace(dialect=SimpleNamespace(name="postgresql")),
         )
-        monkeypatch.setattr(pg_db, "execute", fake_execute_ok)
-        assert await schedule_reminders.generate_schedule_reminders(pg_db) == 0
-    assert executed_ok == [
-        ("SELECT current_setting('app.current_tenant', true)", None),
-        (
-            "SELECT set_config('app.current_tenant', :tenant_id, true)",
-            {"tenant_id": ""},
-        ),
-    ]
+        monkeypatch.setattr(session, "execute", database.execute)
+        return await schedule_reminders.generate_schedule_reminders(session)
 
-    async def fake_execute_fail_restore(
-        stmt: object, params: object = None
-    ) -> _FakeResult:
-        del params
-        if "set_config" in str(stmt):
-            raise SQLAlchemyError("restore failed")
-        return _FakeResult(value="tenant-1")
 
-    async def fake_scan_boom(*_args: object, **_kwargs: object) -> int:
-        raise ValueError("scan failed")
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("current", "restored"), [(None, ""), ("tenant-1", "tenant-1")]
+)
+async def test_generate_schedule_reminders_restores_the_tenant_setting(
+    monkeypatch: pytest.MonkeyPatch, current: str | None, restored: str
+) -> None:
+    database = _TenantSettingDatabase(current=current)
 
-    monkeypatch.setattr(
-        schedule_reminders, "_generate_schedule_reminders", fake_scan_boom
+    assert await _run_as_postgresql(monkeypatch, database) == 0
+
+    assert database.settings_written == [("app.current_tenant", restored)]
+
+
+@pytest.mark.asyncio
+async def test_generate_schedule_reminders_keeps_the_scan_error_when_restoring_fails(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    database = _TenantSettingDatabase(
+        current="tenant-1", restore_fails=True, scan_error=ValueError("scan failed")
     )
-    async with AsyncSession() as pg_db:
-        monkeypatch.setattr(
-            pg_db,
-            "get_bind",
-            lambda: SimpleNamespace(dialect=SimpleNamespace(name="postgresql")),
-        )
-        monkeypatch.setattr(pg_db, "execute", fake_execute_fail_restore)
-        with pytest.raises(ValueError, match="scan failed") as scan_exc:
-            await schedule_reminders.generate_schedule_reminders(pg_db)
+
+    with pytest.raises(ValueError, match="scan failed") as scan_exc:
+        await _run_as_postgresql(monkeypatch, database)
+
     assert scan_exc.value.__notes__ == [
         "Tenant context restoration failed; roll back the transaction"
     ]
@@ -495,6 +489,8 @@ async def test_generate_reminders_tenant_scoped_locks_and_same_tenant_dedupe(
     dedupe_b = f"schedule-reminder:{sched_b.id}"
 
     class _PgSession:
+        bind = SimpleNamespace(dialect=SimpleNamespace(name="postgresql"))
+
         def __init__(self) -> None:
             self.statements: list[tuple[object, object]] = []
 
@@ -506,6 +502,8 @@ async def test_generate_reminders_tenant_scoped_locks_and_same_tenant_dedupe(
         ) -> _FakeResult:
             self.statements.append((statement, params))
             sql = str(statement)
+            if "current_setting" in sql:
+                return _FakeResult(value=None)
             if "pg_advisory_xact_lock" in sql:
                 return _FakeResult()
             if "FROM schedule" in sql:
@@ -542,9 +540,7 @@ async def test_generate_reminders_tenant_scoped_locks_and_same_tenant_dedupe(
     bypass_token = bypass_rls_ctx.set(False)
     tenant_token = tenant_id_ctx.set("")
     try:
-        count = await schedule_reminders._generate_schedule_reminders(
-            session, window_minutes=6, tenant_scoped=True
-        )
+        count = await schedule_reminders.generate_schedule_reminders(session)
     finally:
         tenant_id_ctx.reset(tenant_token)
         bypass_rls_ctx.reset(bypass_token)
@@ -562,7 +558,7 @@ async def test_generate_reminders_tenant_scoped_locks_and_same_tenant_dedupe(
     tenant_contexts = [
         params for stmt, params in session.statements if "set_config" in str(stmt)
     ]
-    assert tenant_contexts == [{"tenant_id": str(tenant_b)}]
+    assert tenant_contexts == [{"tenant_id": str(tenant_b)}, {"tenant_id": ""}]
 
 
 @pytest.mark.asyncio

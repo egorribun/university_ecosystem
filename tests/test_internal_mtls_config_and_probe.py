@@ -111,9 +111,11 @@ def test_load_config_missing_server_id_defaults_to_empty_string() -> None:
         mtls.load_internal_http_mtls(env)
 
     assert str(caught.value) == "invalid SPIFFE identity configuration"
-    assert caught.value.__cause__ is not None
-    assert caught.value.__cause__.__cause__ is not None
-    assert "cannot be empty" in str(caught.value.__cause__.__cause__)
+    causes, cause = [], caught.value.__cause__
+    while cause is not None:
+        causes.append(str(cause))
+        cause = cause.__cause__
+    assert any("cannot be empty" in text for text in causes)
 
 
 def test_load_config_missing_client_ids_reports_nonempty_error() -> None:
@@ -256,7 +258,9 @@ def test_secure_probe_records_connection_context_binary_cert_utc_clock_and_reque
         ("connect", (), {}),
         ("request", ("GET", "/health/live"), {}),
     ]
-    assert tls_sock.peercert_calls == [((), {"binary_form": True})]
+    assert [(*args, *kwargs.values()) for args, kwargs in tls_sock.peercert_calls] == [
+        (True,)
+    ]
     assert len(clock.tz_args) == 1
     assert clock.tz_args[0] is UTC
     assert conn.closed is True

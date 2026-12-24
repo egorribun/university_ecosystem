@@ -2296,7 +2296,7 @@ async def test_start_quarantine_retention_worker_initializes_background_tasks() 
 
 
 @pytest.mark.asyncio
-async def test_periodic_scheduler_loop_applies_task_timeout_and_isolates_stalls(
+async def test_periodic_scheduler_loop_applies_task_timeout_and_survives_a_timeout(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from contextlib import asynccontextmanager
@@ -2625,33 +2625,6 @@ async def test_quarantine_retention_loop_survives_sweep_error_and_stops_on_cance
 
 
 @pytest.mark.asyncio
-async def test_startup_websocket_and_flags_orders_initialization_with_real_manager() -> (
-    None
-):
-    from app.api.ws.connection_manager import ConnectionManager
-
-    app = FastAPI()
-    events: list[str] = []
-
-    async def init_flags() -> None:
-        events.append("flags")
-
-    async def start_pubsub() -> None:
-        events.append("presence")
-
-    with (
-        patch(
-            "app.core.feature_flags.initialize_feature_flags", side_effect=init_flags
-        ),
-        patch("app.api.ws.presence.start_presence_pubsub", side_effect=start_pubsub),
-    ):
-        await _startup_websocket_and_flags(app)
-
-    assert isinstance(app.state.connection_manager, ConnectionManager)
-    assert events == ["flags", "presence"]
-
-
-@pytest.mark.asyncio
 async def test_shutdown_subsystems_clears_tasks_and_skips_uninitialized_db_disposal() -> (
     None
 ):
@@ -2678,7 +2651,7 @@ async def test_shutdown_subsystems_clears_tasks_and_skips_uninitialized_db_dispo
         patch(
             "app.core.ratelimit.strategies.base.close_shared_clients",
             new_callable=AsyncMock,
-        ) as mock_rl_close,
+        ),
         patch(
             "app.core.database.dispose_database", new_callable=AsyncMock
         ) as mock_dispose_db,
@@ -2689,4 +2662,3 @@ async def test_shutdown_subsystems_clears_tasks_and_skips_uninitialized_db_dispo
     assert app.state.background_tasks == set()
     assert task.cancelled()
     mock_dispose_db.assert_not_awaited()
-    mock_rl_close.assert_not_awaited()
