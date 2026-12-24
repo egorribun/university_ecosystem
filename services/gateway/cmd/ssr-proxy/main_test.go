@@ -89,10 +89,7 @@ func TestProxyConfig(t *testing.T) {
 		require.Equal(t, "unix:///run/spire/agent.sock", cfg.socket)
 		require.Equal(t, spiffeid.RequireFromString("spiffe://university.ecosystem/frontend"), cfg.self)
 		require.Equal(t, spiffeid.RequireFromString("spiffe://university.ecosystem/backend"), cfg.peer)
-		require.True(t, cfg.spiffeCfg.Enabled)
-		require.Equal(t, "unix:///run/spire/agent.sock", cfg.spiffeCfg.SocketPath)
-		require.Equal(t, "university.ecosystem", cfg.spiffeCfg.TrustDomain)
-		require.Equal(t, "spiffe://university.ecosystem/frontend", cfg.spiffeCfg.MySpiffeID)
+		require.Equal(t, frontendDrainWindow, cfg.drain)
 	})
 
 	for _, addr := range []string{"127.0.0.1:18081", "[::1]:18081"} {
@@ -303,7 +300,7 @@ func TestProxyServeLifecycle(t *testing.T) {
 
 		errCh := make(chan error, 1)
 		go func() {
-			errCh <- serve(ctx, ln, handler)
+			errCh <- serve(ctx, ln, handler, 0, time.Second)
 		}()
 
 		deadline := time.Now().Add(2 * time.Second)
@@ -339,7 +336,7 @@ func TestProxyServeLifecycle(t *testing.T) {
 
 		serveErr := serve(t.Context(), ln, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 			w.WriteHeader(http.StatusOK)
-		}))
+		}), time.Minute, time.Second)
 		require.Error(t, serveErr)
 		require.NotContains(t, serveErr.Error(), "not implemented")
 	})
@@ -396,6 +393,9 @@ func TestProxyRunWithMockWorkloadClientAndStops(t *testing.T) {
 	}
 
 	t.Run("starts and stops cleanly", func(t *testing.T) {
+		original := frontendDrainWindow
+		frontendDrainWindow = 0
+		t.Cleanup(func() { frontendDrainWindow = original })
 		listenAddr := reserveFreeLoopbackAddr(t)
 		env := proxyEnvironment()
 		env["SSR_PROXY_LISTEN_ADDR"] = listenAddr
@@ -491,7 +491,11 @@ func TestProxyRunWithMockWorkloadClientAndStops(t *testing.T) {
 		require.ErrorIs(t, runErr, openErr)
 	})
 
-	t.Run("rejects invalid snapshot from workloadClient", func(t *testing.T) {
+	// Not ready would take the static pages down until SPIRE registers the Pod.
+	t.Run("serves without a valid identity and fails backend requests", func(t *testing.T) {
+		original := frontendDrainWindow
+		frontendDrainWindow = 0
+		t.Cleanup(func() { frontendDrainWindow = original })
 		expired := tlsFixtureSVID(t, ca, "spiffe://university.ecosystem/frontend", now.Add(-2*time.Hour), now.Add(-time.Hour))
 		expiredCtx := tlsFixtureContext(expired, ca.bundle())
 		client := &fakeWorkloadClient{
@@ -503,10 +507,25 @@ func TestProxyRunWithMockWorkloadClientAndStops(t *testing.T) {
 			return client, nil
 		})
 
-		cfg := testProxyConfig(t, "https://backend:8000", reserveFreeLoopbackAddr(t))
-		runErr := run(t.Context(), cfg)
-		require.Error(t, runErr)
-		require.NotContains(t, runErr.Error(), "not implemented")
+		address := reserveFreeLoopbackAddr(t)
+		cfg := testProxyConfig(t, "https://backend:8000", address)
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		served := make(chan error, 1)
+		go func() { served <- run(ctx, cfg) }()
+		require.Eventually(t, func() bool {
+			return probe(t.Context(), "http://"+address+"/_ssr_proxy/live") == nil
+		}, 3*time.Second, 15*time.Millisecond)
+
+		request, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "http://"+address+"/api/v1/news", nil)
+		require.NoError(t, err)
+		response, err := http.DefaultClient.Do(request)
+		require.NoError(t, err)
+		require.NoError(t, response.Body.Close())
+		require.Equal(t, http.StatusBadGateway, response.StatusCode)
+
+		cancel()
+		require.NoError(t, <-served)
 		require.True(t, client.closed.Load())
 	})
 }
@@ -601,4 +620,66 @@ func TestProxyMainFailure(t *testing.T) {
 	main()
 
 	require.Equal(t, []int{1}, exitCodes)
+}
+
+func TestServeShutdownKeepsRunningRequests(t *testing.T) {
+	for name, tc := range map[string]struct {
+		grace   time.Duration
+		release bool
+		want    error
+	}{
+		"request finishes":  {grace: 5 * time.Second, release: true},
+		"request overstays": {grace: 50 * time.Millisecond, want: context.DeadlineExceeded},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ln, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
+			require.NoError(t, err)
+			started, release := make(chan struct{}), make(chan struct{})
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			served := make(chan error, 1)
+			go func() {
+				served <- serve(ctx, ln, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+					close(started)
+					<-release
+					w.WriteHeader(http.StatusNoContent)
+				}), 100*time.Millisecond, tc.grace)
+			}()
+			answered := make(chan int, 1)
+			go func() {
+				request, _ := http.NewRequestWithContext(t.Context(), http.MethodGet, "http://"+ln.Addr().String(), nil)
+				response, requestErr := http.DefaultClient.Do(request)
+				if requestErr != nil {
+					answered <- 0
+					return
+				}
+				_ = response.Body.Close()
+				answered <- response.StatusCode
+			}()
+			<-started
+			cancel()
+			if tc.release {
+				time.Sleep(200 * time.Millisecond)
+				close(release)
+				require.NoError(t, <-served)
+				require.Equal(t, http.StatusNoContent, <-answered)
+				return
+			}
+			require.ErrorIs(t, <-served, tc.want)
+			require.Zero(t, <-answered)
+			close(release)
+		})
+	}
+}
+
+func TestServeStopsDrainingWhenTheListenerCloses(t *testing.T) {
+	ln, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	served := make(chan error, 1)
+	go func() { served <- serve(ctx, ln, http.NotFoundHandler(), time.Minute, time.Second) }()
+	time.Sleep(100 * time.Millisecond)
+	require.NoError(t, ln.Close())
+	require.Error(t, <-served)
 }

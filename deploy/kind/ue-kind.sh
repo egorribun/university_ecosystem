@@ -362,7 +362,11 @@ fetch_calico() {
 }
 
 install_calico() {
-  if kc -n kube-system get daemonset calico-node >/dev/null 2>&1; then return 0; fi
+  if kc -n kube-system get daemonset calico-node >/dev/null 2>&1; then
+    # A cluster made before the pools existed must get them too.
+    apply_checked "${SCRIPT_DIR}/edge/00-ippool.yaml"
+    return 0
+  fi
   local manifest crds_file
   manifest="$(fetch_calico)"
   # Apply Calico's CRDs first so default-ipv4-ippool and the annotated
@@ -712,12 +716,12 @@ cmd_verify() {
   expect_header x-content-type-options nosniff
   expect_header x-frame-options DENY
   expect_header referrer-policy no-referrer
-  # The WebSocket probe above must appear in the Envoy access log, by the path it
-  # has after the /ws/chat to /ws rewrite, and its ticket must not. Envoy flushes
+  # The WebSocket probe above must appear in the Envoy access log, without its
+  # path or ticket. Envoy flushes
   # its access log every ten seconds, so the line is awaited for up to thirty. The
   # log is captured before it is matched, so an empty or unreadable log is a FAIL
   # rather than a vacuous pass.
-  local access_log="" line="" probe_line='"GET /ws HTTP/1.1" 401 '
+  local access_log="" line="" probe_line='"GET HTTP/1.1" "'
   for _ in {1..15}; do
     access_log="$(kc -n envoy-gateway-system logs -l 'app.kubernetes.io/managed-by=envoy-gateway,gateway.envoyproxy.io/owning-gateway-name=ue' --all-containers --tail=500 2>/dev/null)" || access_log=""
     line="$(grep -F -- "$probe_agent" <<<"$access_log")" || line=""
@@ -727,11 +731,11 @@ cmd_verify() {
   if [[ "$line" != *"$probe_line"* ]]; then
     printf 'FAIL access log has no line for the WebSocket probe\n'
     FAILURES=$((FAILURES + 1))
-  elif [[ "$access_log" == *'ue-kind-probe-ticket'* ]]; then
-    printf 'FAIL access log contains a query value\n'
+  elif [[ "$line" != *'" 401 '* || "$access_log" == *'ue-kind-probe-ticket'* ]]; then
+    printf 'FAIL access log contains a request path or query value, or not the refusal\n'
     FAILURES=$((FAILURES + 1))
   else
-    printf 'PASS access log records the probe path and omits the query string\n'
+    printf 'PASS access log records the probe without its path or query\n'
   fi
   [[ "$FAILURES" -eq 0 ]] || die "${FAILURES} check(s) failed"
 }
@@ -808,6 +812,10 @@ cmd_drill() {
 
   cmd_verify
 
+  local frontend="deployment/${RELEASE}-university-ecosystem-frontend" noted_image restored_image
+  noted_image="$(kc -n "$NAMESPACE" get "${frontend%/*}" "${frontend#*/}" -o 'jsonpath={.spec.template.spec.containers[0].image}')"
+  [[ -n "$noted_image" ]] || die "no image found for ${frontend}"
+
   # The frontend image, because the migration hook runs the backend image: a bad
   # backend digest fails in the hook and no Deployment ever changes.
   DRILL_ROLLBACK_REV="$noted_rev"
@@ -816,6 +824,8 @@ cmd_drill() {
   fi
   expect_stalled_frontend
   drill_rollback || die "rollback to revision ${noted_rev} failed"
+  restored_image="$(kc -n "$NAMESPACE" get "${frontend%/*}" "${frontend#*/}" -o 'jsonpath={.spec.template.spec.containers[0].image}')"
+  [[ "$restored_image" == "$noted_image" ]] || die "rollback left ${frontend} on ${restored_image}, not ${noted_image}"
 
   cmd_verify
 }

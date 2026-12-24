@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto"
 import assert from "node:assert/strict"
 import test from "node:test"
 
-import { sanitizeRequestTarget } from "./server-request-log.mjs"
+import { requestUrl, sanitizeRequestTarget } from "./server-request-log.mjs"
 
 test("access-log target strips query and fragment credentials", () => {
   const raw = "/oauth/callback?code=oauth-secret&state=csrf-secret#fragment-secret"
@@ -92,4 +92,16 @@ test("access-log redaction sees through repeated percent encoding", () => {
   }
   assert.equal(sanitizeRequestTarget("/search/100%25"), "/search/100%25")
   assert.equal(sanitizeRequestTarget("/reset-password-help"), "/reset-password-help")
+})
+
+test("a target with repeated leading slashes stays a path", () => {
+  for (const target of [
+    "//reset-password/canary",
+    "///Reset-Password/canary",
+    "/\\reset-password/canary",
+  ]) {
+    assert.match(requestUrl(target).pathname, /^\/reset-password\/canary$/iu)
+    assert.equal(sanitizeRequestTarget(target), "/reset-password/[REDACTED]")
+  }
+  assert.equal(requestUrl(undefined).pathname, "/")
 })

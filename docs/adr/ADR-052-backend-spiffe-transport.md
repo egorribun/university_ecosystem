@@ -114,15 +114,19 @@ The frontend pod gets a pod-local, loopback-only Go `ssr-proxy` binary,
 (`services/gateway/Dockerfile`), to carry frontend SSR requests over SPIFFE mTLS
 to the backend:
 
-- Reuses `services/pkg/spiffe` configuration types.
 - Enforces loopback-only listen (`SSR_PROXY_LISTEN_ADDR`, default
   `127.0.0.1:18000`).
 - Enforces TLS 1.3 only, disables TLS session tickets and HTTP keep-alives, and
   verifies the exact backend SPIFFE ID.
 - Reads per-request coherent `FetchX509Context` snapshots, cancels active
   generations on replacement, and enforces peer expiry timers.
-- Strips untrusted forwarding and internal headers, and fails closed at startup
-  with no plaintext fallback.
+- Strips untrusted forwarding and internal headers and has no plaintext fallback.
+  Invalid configuration, a Workload API client that cannot be created or an
+  address it cannot bind end the process. A missing or unusable SVID does not: the
+  proxy logs a warning and listens, `/_ssr_proxy/live` (all three probes) answers
+  200, and every backend request gets 502 until SPIRE issues the identity.
+- Known limit, to be measured on a cluster: every request opens its own Workload
+  API stream and TLS handshake, so SPIRE agent load and latency grow with traffic.
 
 The chart wires it in as a sidecar of the frontend when `internalHttpMTLS.enabled`
 is true and requires `internalHttpMTLS.frontendSpiffeID`; the SPIRE registration

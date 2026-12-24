@@ -128,7 +128,7 @@ checks passed in the first run, and again on three repeats.
 - A WebSocket upgrade with a bogus ticket on `/ws/chat?ticket=...` answers 401 from
   ws-hub, which proves the route, the `/ws/chat` to `/ws` rewrite and the upgrade.
 - HSTS, `X-Content-Type-Options`, `X-Frame-Options` and `Referrer-Policy` are present.
-- The Envoy access log has a line for this run's probe, found by its user agent (`GET /ws`, 401, the path after the rewrite), and no query string in it, so the probe ticket does not appear.
+- The Envoy access log has a line for this run's probe, found by its user agent. The line shows the method, protocol, route name and status (401) and no path or query string, so the probe ticket does not appear.
 
 ### What `drill` does (not yet run against a cluster)
 

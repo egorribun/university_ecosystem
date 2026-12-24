@@ -173,7 +173,8 @@ the annotation of any pod, so `deploy/kind/edge/05-address-pools.yaml`, a
 `ValidatingAdmissionPolicy`, refuses address annotations on every pod and namespace
 except those two requests. It recognises the two workloads by namespace and labels:
 whoever may create pods with those labels in those namespaces can still take such an
-address, and `verify` then fails only if the pod exists when it runs. Pool
+address. `verify` fails for any other pod that holds a pool address while it runs,
+but it counts a pod with the Envoy or gateway labels as the real one. Pool
 assignment, the policy and the rejection of a forged header need a real cluster run.
 
 The API must trust the gateway pool: without it every `/api` client looks like the
@@ -199,9 +200,11 @@ limit is the first Caddy behaviour that has no equivalent here.
 Caddyfile (HSTS, `X-Content-Type-Options`, `X-Frame-Options`, `X-XSS-Protection`,
 `Referrer-Policy`) with the same values, replacing what an upstream also sends.
 The TLS floor is 1.3, stricter than Caddy's 1.2 and equal to the retired Ingress
-contract. The access log omits the query string through `REQ_WITHOUT_QUERY` and does
-not log `Referer` or `Location`; that is stricter than Caddy's per-parameter
-redaction, and it keeps WebSocket tickets and reset tokens out of the log.
+contract. The access log records the route name and no request path, query string,
+`Referer` or `Location`: a legacy reset link carries its token in the path, and no
+match expression could be trusted to catch every spelling of it. This keeps
+WebSocket tickets and reset tokens out of the log at the price of per-path
+diagnostics at the edge.
 
 ### Caddy behaviour without an equivalent
 

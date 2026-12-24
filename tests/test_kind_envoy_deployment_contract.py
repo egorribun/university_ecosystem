@@ -649,6 +649,7 @@ class FakeCluster:
     other_ips: str = "192.168.0.30"
     available_replicas: int = 1
     stale_access_log: bool = False
+    rollback_keeps_image: bool = False
 
 
 def _fake_cluster_env(
@@ -745,7 +746,7 @@ def _fake_cluster_env(
         "  *' logs '*)\n"
         '    agent="$(< "$FAKE_STATE/agent")"\n'
         + ('    agent="an-earlier-probe"\n' if cluster.stale_access_log else "")
-        + '    printf \'"GET /ws HTTP/1.1" 401 "%s"\\n\' "$agent" ;;\n'
+        + '    printf \'"GET HTTP/1.1" "httproute/ws" 401 "%s"\\n\' "$agent" ;;\n'
         "esac",
     )
     history = "".join(
@@ -762,7 +763,8 @@ def _fake_cluster_env(
         "  *' upgrade '*)\n"
         f'    : > "$FAKE_STATE/upgraded"; {interrupt}exit {cluster.upgrade_exit} ;;\n'
         "  *' rollback '*)\n"
-        f'    rm -f "$FAKE_STATE/upgraded"; exit {cluster.rollback_exit} ;;\n'
+        + ("" if cluster.rollback_keeps_image else '    rm -f "$FAKE_STATE/upgraded"\n')
+        + f"    exit {cluster.rollback_exit} ;;\n"
         "esac",
     )
 
@@ -924,6 +926,18 @@ def test_drill_stops_without_a_deployed_revision(tmp_path: Path) -> None:
 
     assert returncode != 0
     assert not _mutations(calls)
+
+
+def test_drill_fails_when_the_rollback_leaves_the_frontend_image(
+    tmp_path: Path,
+) -> None:
+    returncode, output, calls = _run_script(
+        tmp_path, "drill", rollback_keeps_image=True
+    )
+
+    assert returncode != 0, output
+    assert "rollback left" in output
+    assert _rollbacks(calls)
 
 
 def test_drill_fails_when_helm_rollback_fails(tmp_path: Path) -> None:
@@ -1288,7 +1302,7 @@ def test_script_has_no_pipeline_that_can_fail_through_sigpipe() -> None:
     assert 'access_log="$(kc' in verify
     assert "ue-kind-probe-ticket" in verify
     # An empty or unreadable log must fail instead of passing without evidence.
-    assert '"GET /ws HTTP/1.1" 401' in verify
+    assert '"GET HTTP/1.1" "' in verify
     assert verify.index('if [[ "$line" != ') < verify.index("ue-kind-probe-ticket'")
 
 
@@ -1682,13 +1696,14 @@ def test_unsupported_methods_are_rejected_where_gateway_api_can_express_it() -> 
     assert "TRACK" in _read(ADR)
 
 
-def test_access_log_drops_the_query_string_and_the_caddy_redacted_headers() -> None:
+def test_access_log_has_no_request_path_query_or_redacted_headers() -> None:
     proxy = next(doc for doc in _kind_manifests("edge") if doc["kind"] == "EnvoyProxy")
     setting = proxy["spec"]["telemetry"]["accessLog"]["settings"][0]
     text = setting["format"]["text"]
-    assert "%REQ_WITHOUT_QUERY(X-ENVOY-ORIGINAL-PATH?:PATH)%" in text
-    assert "%REQ(:PATH)%" not in text
-    assert "%REQ(X-ENVOY-ORIGINAL-PATH?:PATH)%" not in text
+    # A legacy reset link carries its token in the path, so no operator may
+    # print the path in any spelling.
+    assert "PATH" not in text.upper()
+    assert "%ROUTE_NAME%" in text
     for header in ("REFERER", "LOCATION", "X-FORWARDED-FOR"):
         assert header not in text.upper()
     assert setting["sinks"][0]["file"]["path"] == "/dev/stdout"

@@ -69,8 +69,7 @@ spec:
               value: {{ .Values.frontend.service.port | quote }}
             {{- if not .Values.internalHttpMTLS.enabled }}
             # Node SSR requests and JWKS discovery use the in-cluster backend when
-            # plaintext is enabled; with internalHttpMTLS active, route through the
-            # gateway which terminates SPIFFE mTLS to the backend.
+            # plaintext is enabled.
             {{- else }}
             # Node SSR requests and JWKS discovery go through the loopback
             # ssr-proxy sidecar, which reaches the backend over SPIFFE mTLS.

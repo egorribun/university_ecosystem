@@ -31,7 +31,6 @@ import (
 	"github.com/spiffe/go-spiffe/v2/svid/x509svid"
 	"github.com/spiffe/go-spiffe/v2/workloadapi"
 	"github.com/university-ecosystem/services/pkg/logging"
-	"github.com/university-ecosystem/services/pkg/spiffe"
 )
 
 const (
@@ -79,8 +78,16 @@ type proxyConfig struct {
 	socket     string
 	self       spiffeid.ID
 	peer       spiffeid.ID
-	spiffeCfg  spiffe.Config
+	drain      time.Duration
 }
+
+// The frontend has a 10 s preStop and then drains for up to 30 s; the pod's
+// termination grace period is 45 s.
+// Variables, so that tests do not wait that long.
+var (
+	frontendDrainWindow = 40 * time.Second
+	shutdownGrace       = 3 * time.Second
+)
 
 // errNoResponse covers a nil response without an error, which net/http does not return.
 var errNoResponse = errors.New("no response")
@@ -253,13 +260,7 @@ func readConfig(getenv func(string) string) (proxyConfig, error) {
 		socket:     socket,
 		self:       self,
 		peer:       peer,
-		spiffeCfg: spiffe.Config{
-			Enabled:        true,
-			SocketPath:     socket,
-			TrustDomain:    td.String(),
-			MySpiffeID:     self.String(),
-			ConnectTimeout: defaultConnectTimeout,
-		},
+		drain:      frontendDrainWindow,
 	}, nil
 }
 
@@ -561,7 +562,9 @@ func newProxy(cfg proxyConfig, fetch fetchContext) http.Handler {
 	})
 }
 
-func serve(ctx context.Context, listener net.Listener, handler http.Handler) error {
+// serve answers until ctx ends, then stays for drain, because the frontend keeps
+// rendering while it shuts down, and finally gives running requests grace to end.
+func serve(ctx context.Context, listener net.Listener, handler http.Handler, drain, grace time.Duration) error {
 	server := &http.Server{
 		Handler:           handler,
 		ReadHeaderTimeout: defaultReadHeaderTime,
@@ -578,8 +581,18 @@ func serve(ctx context.Context, listener net.Listener, handler http.Handler) err
 		defer closeDone.Done()
 		select {
 		case <-ctx.Done():
-			closeErr = server.Close()
 		case <-serveDone:
+			return
+		}
+		select {
+		case <-time.After(drain):
+		case <-serveDone:
+			return
+		}
+		graceCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), grace)
+		defer cancel()
+		if err := server.Shutdown(graceCtx); err != nil {
+			closeErr = errors.Join(err, server.Close())
 		}
 	}()
 	err := server.Serve(listener)
@@ -612,8 +625,10 @@ func run(ctx context.Context, cfg proxyConfig) (runErr error) {
 	defer func() {
 		runErr = errors.Join(runErr, client.Close())
 	}()
+	// Every request fetches the identity itself. Exiting here would make the Pod
+	// unready, static pages included, until SPIRE has registered it.
 	if _, _, _, err := snapshot(initCtx, cfg, client.FetchX509Context); err != nil {
-		return err
+		slog.Warn("no usable workload identity yet; backend requests fail until there is one", "error", err)
 	}
 	cancel()
 	network := "tcp4"
@@ -624,7 +639,7 @@ func run(ctx context.Context, cfg proxyConfig) (runErr error) {
 	if err != nil {
 		return err
 	}
-	return serve(ctx, listener, newProxy(cfg, client.FetchX509Context))
+	return serve(ctx, listener, newProxy(cfg, client.FetchX509Context), cfg.drain, shutdownGrace)
 }
 
 func probe(ctx context.Context, endpoint string) (probeErr error) {

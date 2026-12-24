@@ -14,4 +14,4 @@ spec:
     deletionPolicy: Retain
   dataFrom:
     - extract:
-        key: university/backend
+        key: university/helm-release

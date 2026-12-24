@@ -658,8 +658,7 @@ def test_flag_off_frontend_render_carries_nothing_of_the_ssr_proxy() -> None:
     assert (
         "            {{- if not .Values.internalHttpMTLS.enabled }}\n"
         "            # Node SSR requests and JWKS discovery use the in-cluster backend when\n"
-        "            # plaintext is enabled; with internalHttpMTLS active, route through the\n"
-        "            # gateway which terminates SPIFFE mTLS to the backend.\n"
+        "            # plaintext is enabled.\n"
     ) in frontend_template
 
 
