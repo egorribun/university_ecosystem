@@ -1030,7 +1030,7 @@ async def test_step_up_challenge_requires_active_session_at_completion() -> None
             db,
         )
 
-    assert exc_info.value.status_code == 400
+    assert exc_info.value.status_code == 401
     db.rollback.assert_awaited_once()
 
 

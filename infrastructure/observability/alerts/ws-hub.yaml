@@ -1,0 +1,35 @@
+# WebSocket Hub Prometheus alert rules.
+# Mounted into Compose Prometheus via rule_files in prometheus.yml.
+# Factual alerts only (target availability and broadcast drops). Proposed
+# limits for response time, heap/RSS usage and goroutines live in
+# docs/testing/performance-lab-protocol.md, not in alert expressions.
+
+groups:
+  - name: ws-hub.rules
+    rules:
+      - alert: WsHubDown
+        expr: up{job="ws-hub"} == 0
+        for: 1m
+        labels:
+          severity: critical
+          service: ws-hub
+        annotations:
+          summary: "ws-hub metrics scrape target is down"
+          description: >
+            Prometheus has been unable to scrape the ws-hub target
+            ({{ $labels.instance }}) for more than 1 minute.
+          runbook_url: "https://github.com/egorribun/university_ecosystem/blob/main/CONFIGURATION.md"
+
+      - alert: WsHubBroadcastDrops
+        expr: increase(ws_hub_broadcast_drops_total[5m]) > 0
+        for: 1m
+        labels:
+          severity: warning
+          service: ws-hub
+        annotations:
+          summary: "ws-hub is dropping broadcast messages"
+          description: >
+            ws-hub recorded {{ $value | humanize }} dropped broadcast
+            message(s) in the last 5 minutes due to a full broadcast worker
+            channel or pool.
+          runbook_url: "https://github.com/egorribun/university_ecosystem/blob/main/CONFIGURATION.md"

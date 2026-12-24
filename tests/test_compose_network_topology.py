@@ -414,7 +414,6 @@ def test_default_and_layered_stacks_isolate_frontend_and_keep_local_access(
     for client_name, provider_name in (
         ("caddy", "backend"),
         ("caddy", "minio"),
-        ("caddy", "imgproxy"),
         ("backend", "minio"),
     ):
         assert "service_net" in _effective_network_names(services, client_name)
@@ -568,9 +567,7 @@ def test_base_compose_declares_every_upstream_referenced_by_mounted_caddyfile(
             )
         }
     )
-    assert {"backend", "frontend", "gateway", "imgproxy", "minio", "ws-hub"} <= set(
-        upstreams
-    )
+    assert {"backend", "frontend", "gateway", "minio", "ws-hub"} <= set(upstreams)
     for upstream in upstreams:
         assert upstream in services, (
             f"Caddyfile upstream {upstream!r} missing from base compose"

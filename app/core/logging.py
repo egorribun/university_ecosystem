@@ -126,8 +126,6 @@ _PII_FIELD_NAMES = frozenset(
         "mfa_email_otp_hmac_keys",
         "mfa_email_delivery_keks",
         "mfa_trusted_device_hmac_keys",
-        "imgproxy_key",
-        "imgproxy_salt",
         "database_url",
         "database_read_replica_url",
         "cache_redis_url",

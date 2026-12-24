@@ -36,6 +36,7 @@ const actionSet = () => ({
   refresh: vi.fn(async () => undefined),
   submitMfaChallenge: vi.fn(async () => true),
   requireMfa: vi.fn(async () => null),
+  endExpiredSession: vi.fn(),
   resetEtagCache: vi.fn(),
   authOperation: false,
 })

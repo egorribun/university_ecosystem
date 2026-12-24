@@ -98,6 +98,7 @@
     "cached": "Cached"
   },
   "errors": {
+    "sessionEnded": "Your session has ended. Please sign in again.",
     "generic": "An error occurred",
     "featureUnavailable": "{{feature}} unavailable",
     "pdfFontTimeout": "{{label}} PDF font load timed out",

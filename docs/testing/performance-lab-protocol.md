@@ -18,7 +18,7 @@ owner. It is not policy until the owner accepts it.
 | WS load profile                                 | 1000 connections, 500 pairs, 100 messages per second, 30 minutes                                                                                                                      | plan section 12                                                                               |
 | Delivery latency                                | p95 at most 500 ms                                                                                                                                                                    | plan section 12                                                                               |
 | Lost deliveries, duplicated deliveries          | none                                                                                                                                                                                  | duplicates: `ws_hub_mvp_load_test.js`; lost: proposal (the script tolerates 175000 of 180000) |
-| Connect latency                                 | p95 at most 2000 ms                                                                                                                                                                   | `ws_hub_10k_test.js`, as an existing figure                                                   |
+| Connect latency                                 | p95 at most 2000 ms                                                                                                                                                                   | proposal                                                                                      |
 | Navbar CLS, map long tasks, lab INP, Lighthouse | below 0.1, below 50 ms, at most 200 ms at CPU 4x and Slow 4G, at least 0.95                                                                                                           | plan section 6.3                                                                              |
 | LHCI lab gate                                   | performance, accessibility and best-practices scores at least 0.95 (SEO at least 0.9 on public routes); LCP at most 2500 ms, TBT at most 200 ms, CLS at most 0.05 (medians of 3 runs) | `.lighthouserc.js`, `frontend/scripts/run-lhci.mjs`                                           |
 | Field Web Vitals                                | LCP 2500 ms, INP 200 ms, CLS 0.1 at p75                                                                                                                                               | `quality/cwv-field-policy.json`; outside the MVP and outside this protocol                    |
@@ -27,7 +27,7 @@ Every other threshold in `tests/performance/ws_load/profiles.json` is a proposal
 carries a `source` of `plan`, `existing` or `proposal`, and the report prints it beside the verdict.
 The proposals are: p99 delivery at most 1000 ms, heartbeat round trip p95 at most 250 ms, memory
 growth over the steady window at most 10 percent, goroutines back to baseline within 10 after the
-stop, reconnect p95 at most 30 s (the frontend backoff cap), revoked socket closed within 2 s at
+stop, connect latency p95 at most 2000 ms, reconnect p95 at most 30 s (the frontend backoff cap), revoked socket closed within 2 s at
 p95 and 5 s at the maximum, no frame to a revoked socket after 2 s, connect success at least 99
 percent, and every slow consumer evicted. The comparison settings below are proposals too.
 
@@ -37,18 +37,27 @@ percent, and every slow consumer evicted. The comparison settings below are prop
   on the scripts; no job executes a load run.
 - `tests/performance/ws_hub_mvp_load_test.js` is the plan profile for one scenario (steady
   fan-out of 500 pairs). It needs a fixture of 500 pairs prepared outside the repository, nine
-  or more source IPs and a disposable Compose project. `ws_hub_10k_test.js` and
-  `ws_hub_load_test.js` register users during the run and send `message` frames, which the hub
-  rejects; `load_test.js` only requests `/`. This protocol does not use them.
+  or more source IPs and a disposable Compose project.
 - `tests/chaos/test_resilience.py` stops and starts ws-hub and checks the gateway answer. It does not
   measure clients.
 - ws-hub exposes `ws_hub_active_connections`, `ws_hub_active_goroutines`,
   `ws_hub_broadcast_queue_depth`, `ws_hub_broadcast_drops_total`,
   `ws_hub_messages_delivered_total`, `ws_hub_sessions_revoked_total` and the Go and process
   collectors (`process_resident_memory_bytes`, `go_goroutines`) on a scrape-only listener,
-  `WS_HUB_METRICS_ADDR`, bound to loopback inside the container by default. The shipped Compose
-  Prometheus has no ws-hub scrape job, dashboard or alert. The ws-hub image has no shell, so the
-  figures are only reachable if the listener is published.
+  `WS_HUB_METRICS_ADDR`, bound to loopback inside the container by default. The Compose Prometheus
+  (`infrastructure/observability/prometheus.yml`) scrapes `ws-hub-metrics:9108`:
+  `docker-compose.full.yml` and `docker-compose.observability.yml` bind that name, which is a
+  network alias of ws-hub on the `internal` network only, so `public`, `revocation_net` and the
+  host cannot reach the unauthenticated endpoint. A repository test pins this wiring; no scrape of
+  a running stack has been recorded yet. Factual alerts live in
+  `infrastructure/observability/alerts/ws-hub.yaml` (loaded by Compose Prometheus via
+  `alerts/*.yaml` and validated by `scripts/quality/check_prometheus_alert_rules.py`): `WsHubDown`
+  and `WsHubBroadcastDrops` only; proposed limits for latency, memory/RSS and goroutines remain
+  proposals in this protocol rather than alert expressions. The portable reference dashboard is
+  `docs/observability/ws-hub-dashboard.json` (matching the `grafana-dashboard.json` schema; Compose
+  Grafana does not provision dashboards from `docs/observability/`). The ws-hub image has no shell,
+  so host-side probing via `probe.py` uses `compose.metrics.yml` to publish `127.0.0.1:19108` on
+  the disposable load stack.
 - Hub limits that shape a run: 120 upgrades per minute per source IP (token bucket),
   `WS_SEND_BUFFER_SIZE` 256 per client, 60 KiB frame and 64 KiB read limits, 30 s ping with a
   60 s read deadline, a 10 s write deadline, slow clients evicted with close code 1013, revoked
@@ -62,7 +71,8 @@ percent, and every slow consumer evicted. The comparison settings below are prop
   throttling, 3 runs per URL), `frontend/scripts/lhci-windows-fallback.mjs` (`npm run lhci:windows`,
   diagnostics only), the `lhci-linux.yml` workflow, `navbar-layout-stability.live.spec.ts`,
   `map-zoom-longtask.live.spec.ts` (50 ms threshold) and the web-vitals collector in
-  `frontend/src/app/webVitals.ts`. Lab INP at CPU 4x and Slow 4G has no measurer yet.
+  `frontend/src/app/webVitals.ts`. Two lab recorders (section 9) add lab INP, navbar CLS and map
+  long tasks as records that no gate reads.
 
 `ws_hub_mvp_load_test.js` used to post messages with a JSON body, but
 `POST /api/v1/chats/{id}/messages` reads `content` as a form field (the generated OpenAPI document
@@ -92,10 +102,21 @@ Full sizes declare the source IPs they need (`--local-ips`), and the resolver re
 exceeds a documented limit (upgrade budget, chat write limit, group size of 100, message size).
 The hub keys its upgrade bucket on the peer address it sees. Through a Docker-published port every
 client can arrive from the bridge gateway address, so `--local-ips` helps only if the hub sees the
-distinct addresses. Before a full profile, run k6 where the hub sees them (for example inside the
-project's network), or raise the budget on the disposable stack with `WS_LOAD_UPGRADE_RATE_PER_MINUTE`
-and record it with `--stack`. Otherwise all clients share one 120 per minute bucket and the run
-measures the limiter, not the hub.
+distinct addresses. Otherwise all clients share one 120 per minute bucket and the run measures the
+limiter, not the hub. The load scripts accept loopback targets only, so k6 cannot run inside the
+project's network.
+
+A setup for the MVP profile and the full sizes that keeps the addresses apart is a Linux host with
+ws-hub on the host network (`network_mode: host` in an override for the disposable project, which
+also drops its `ports` and `networks` and points it at its dependencies through addresses published
+on loopback). The hub then listens on `WS_HUB_PORT` (8081) and k6 connects to
+`ws://127.0.0.1:8081` with `--local-ips=127.0.0.2-127.0.0.10` (or a longer range for more source
+IPs); Linux answers on all of `127.0.0.0/8` without further configuration. The MVP script also takes
+the same addresses as a comma-separated list in `WS_MVP_SOURCE_IPS`; the lab runner takes
+`WS_LOAD_SOURCE_IPS`. The backend behind a published port still sees one address, which the overlay's
+raised limits have to absorb. This path has not been run yet, and the repository holds no override
+file for it. Without it, raise the budget on the disposable stack with
+`WS_LOAD_UPGRADE_RATE_PER_MINUTE` and record it with `--stack`.
 
 Measurements, per scenario (the report lists each):
 
@@ -134,9 +155,21 @@ marker and run-scoped idempotency keys.
    `tests/performance/ws_load/compose.metrics.yml`, which publishes the hub metrics listener and
    the backend on loopback and keeps every hub default. Prepare `.env` and `.secrets` exactly as
    the steps "Prepare full chaos compose environment" and "Start the chaos dependency closure" of
-   `.github/workflows/nightly-full-gate.yml` do, with random throwaway secrets. That layering raises
-   the default, sensitive, login, registration and WebSocket rate limits that seeding and the
-   ticket calls would otherwise hit. Never use a shared or persistent stand.
+   `.github/workflows/nightly-full-gate.yml` do, with random throwaway secrets;
+   `python -m scripts.loadtest preflight --prepare-dir <dir>` accepts either the clean detached
+   worktree root (where Compose reads `./.env` and `./.secrets/`, allowed when the four target
+   files are git-ignored) or a git-ignored directory (if staging elsewhere before copying them to
+   the worktree root), and renders matching throwaway `.env` and `.secrets/` files without starting
+   containers or printing secret values. It uses exclusive file creation, refuses symlinks and
+   refuses to overwrite any existing file (naming the file and exiting `2`), never changes the
+   permissions of directories it did not create, and on abort removes only the files and empty
+   directories it created. File modes match `.github/workflows/nightly-full-gate.yml` ("Prepare full
+   chaos compose environment"): `.env` is `0600` (host-only, read by Compose), newly created
+   `.secrets/` is `0755`, and `.secrets/jwt_rs256.pem`, `.secrets/jwt_rs256.pub.pem` and
+   `.secrets/temporal_api_key` are `0644` so non-root containers (UIDs `10001` and `65532`) can read
+   the read-only bind mounts on Linux. That layering raises the default,
+   sensitive, login, registration and WebSocket rate limits that seeding and the ticket calls would
+   otherwise hit. Never use a shared or persistent stand.
 4. Hub settings that a scenario changes (`WS_LOAD_SEND_BUFFER_SIZE=16` for slow consumers) are
    exported before `docker compose up`, because the overlay maps them to the hub, and passed to the
    run with `--stack KEY=VALUE`, so the report and the comparison see them. Secrets cannot be
@@ -154,8 +187,12 @@ marker and run-scoped idempotency keys.
 
 ## 5. Procedure
 
-1. Preflight: `python -m scripts.loadtest plan ...` and `run_scenario.sh --dry-run` print the plan
-   and start nothing.
+1. Preflight: `python -m scripts.loadtest plan ...`, `run_scenario.sh --dry-run` and
+   `python -m scripts.loadtest preflight --scenario ... --profile ... --project ue-wsload-...`
+   (with optional `--prepare-dir DIR` and `--out FILE`) start no containers. Preflight exits `0`
+   when all blocking checks pass (including memory/disk warnings), `1` on a blocking failure and
+   `2` on invalid input; memory warnings are never gates. A set `API_BASE_URL`, `WS_URL` or
+   `WS_LOAD_METRICS_URL` that does not point at the local stand is a blocking failure.
 2. Warm-up. Start the project and run the scenario once with `--sequence 0` and an `--out-root`
    outside the two side directories; discard it. This warms images, connection pools and caches.
    Inside every run the first `warmup_s` seconds of sends do not enter the latency percentiles.
@@ -169,6 +206,13 @@ marker and run-scoped idempotency keys.
    for 30 s after the last client closes, evaluate. A k6 exit code of 99 (a k6 threshold) is not a
    failure of the script; the report decides.
 6. Comparison: `python -m scripts.loadtest compare --base DIR --candidate DIR --out FILE`.
+7. Multi-run summary (before adopting any proposed threshold):
+   `python -m scripts.loadtest summarize <run dirs...> --out FILE --markdown FILE.md` prints per-metric
+   median, min, max, coefficient of variation, current rule, and a suggested threshold with its
+   formula clearly labelled **proposal, not a gate**. It refuses mixed scenario, profile, host,
+   commit, topology, traffic or stack settings. It uses only passing complete runs (at least 3 by
+   default), excludes failed, incomplete and dirty-tree runs, prints no proposal and exits `3` when too few
+   qualify, and exits `2` on mistyped, missing or empty paths.
 
 ## 6. Comparing two commits
 
@@ -180,14 +224,26 @@ number. On top of that:
 - the comparison is invalid unless both sides have the same scenario, profile, topology, stack
   settings and host, one commit each, a full 40-hex commit, and the same sequence numbers;
 - fewer than 5 pairs are refused unless `--min-pairs` lowers the minimum, and the result is then
-  marked indicative;
+  marked indicative; `--min-pairs` below 3 is an error;
+- a run whose verdict is not `pass`, or that was made from a dirty or unrecorded tree, makes the
+  comparison `inconclusive` with the run named in `reasons` (a measured regression stays one);
 - an event count (lost, duplicated, failed, unexpected closes, gave up) with a zero baseline in
   every pair regresses when the candidate has any;
+- where only some base values are zero there is no ratio: the metric passes if no pair got worse
+  and is inconclusive otherwise;
 - a metric that passes the rule but whose coefficient of variation across repeats exceeds the noise
   limit is inconclusive, not a pass. Proposed limits: 20 percent for latency percentiles, 5 percent
   for memory, 10 percent for goroutines per connection;
 - the overall decision is `regression` if any metric regresses, otherwise `inconclusive` if any is
   inconclusive, otherwise `pass`. Exit codes are 0, 1 and 3, and 2 for invalid evidence.
+
+A run that lost a probe sample (`probe.scrape_errors` above 0, also before the first or after the
+last client) is not valid: its verdict is `incomplete`, never `pass`, so it cannot enter a passing
+comparison or summary. A rule that fails on top of that still makes the verdict `fail`. In
+`reconnect_after_restart` the samples lost while the runner restarts the hub, and for 10 s after,
+are expected and not counted; a hub that answers again later than that makes the run not valid. The
+restart itself may take at most 60 s (`probe.restart_s`); a longer one makes the run not valid too.
+The profiles themselves are unchanged.
 
 What is not noise: a lost or duplicated message, a failed send, a closed healthy socket, a leak
 after the stop, or a revoked socket that stays open. Any of these fails the run on its own.
@@ -208,10 +264,13 @@ Each run writes to `<out root>/<run id>/`; the default out root is `artifacts/pe
 which Git ignores. Use one out root per commit (`--out-root`) so that `compare` can read a side:
 
 - `plan.json` (the resolved scenario), `summary.json` (k6 metrics), `probe.jsonl` (hub samples),
-  `run.json` (start and end times, k6 exit code), `report.json` and `report.md` (verdict, every
-  rule with its source), `k6.log`, and `hub_restarted_at` for the restart scenario;
+  `run.json` (start and end times, k6 exit code, hub restart times), `report.json` and `report.md`
+  (verdict, every rule with its source), `k6.log`, and `hub_restarted_at` for the restart scenario;
 - the report meta holds the commit, tree state, sequence, k6 version, stack settings, host facts
   and times. A comparison is written where `--out` says; keep it beside the two report sets.
+
+Raw run files stay outside the repository (owner decision of 2026-12-23). The documentation keeps
+only a short table of numbers with the conditions they were measured under (section 11).
 
 The fixture, tokens, tickets, response bodies and e-mail addresses are never written to the run
 directory. Results are evidence for a specific commit and host; a pass does not certify a later
@@ -222,19 +281,57 @@ commit. Copying a run into release evidence is a decision for the owner.
 The unit of observation is the per-URL median of one `npm run lhci` collect (3 runs, as
 configured). Proposal: a commit comparison takes 5 such observations per commit, interleaved, on
 the Linux runner, and applies the rule of section 6 to LCP, TBT, CLS and the category scores; CLS is
-often zero, so the zero rule applies to it. The comparison code added with this protocol reads
-WebSocket reports only, so for this lane the rule is applied by hand until a tool exists. The gate
-thresholds in `.lighthouserc.js` and `run-lhci.mjs` are not changed by this protocol. The v1.1 items without a measurer yet are lab INP at CPU 4x and Slow 4G,
-and a navbar CLS and map long-task run that records numbers rather than passing or failing a
-spec. The existing live specs already assert 0.1 and 50 ms.
+often zero, so the zero rule applies to it.
+`python -m scripts.loadtest compare-browser --base DIR --candidate DIR --out FILE` compares the
+browser lane. Each side is a directory with one subdirectory per observation, whose trailing digits
+are the sequence number that pairs base with candidate:
+
+```text
+base/obs-01/lhci-run-evidence.json   cand/obs-01/lhci-run-evidence.json
+base/obs-01/lhr-<...>.json (3 runs)  cand/obs-01/lhr-<...>.json (3 runs)
+base/obs-02/...                      cand/obs-02/...
+```
+
+It takes the median of the runs of an observation (`--runs-per-observation`, at least 3), requires 5
+pairs by default (`--min-pairs`, at least 3), applies the section 6 paired ratio, one-sided 95 percent
+bootstrap, noise limit and zero-baseline rules (for both CLS and TBT), treats a TBT rise below 50 ms in every pair as noise while no candidate value is above 200 ms (proposal), and exits `0` (pass), `1`
+(regression), `2` (invalid evidence) or `3` (inconclusive). Metadata comes from
+`lhci-run-evidence.json` (written by `frontend/scripts/lhci-run-evidence.mjs` with the measured
+`checkout_sha`, `tracked_files_clean`, `runtime.host` and `runtime.node_version`) plus the LHR files
+(Chrome version, Lighthouse version and URL host); `github_event_matches_checkout: false` is exit
+`2`. Missing or mismatched host, URL host, Node version, Chrome version, a dirty or unknown git tree,
+or no metrics on both sides give `inconclusive` with recorded `reasons`. The URL port is not compared, because a
+static LHCI collect serves on a random one. The gate thresholds in `.lighthouserc.js` and `run-lhci.mjs` are not changed by this protocol.
+
+Two recorders write JSON marked "record only, not a gate". No gate reads it, and a high INP, CLS or
+long task is recorded without failing; the live specs already assert 0.1 and 50 ms.
+
+- `frontend/scripts/lab-inp-measure.mjs`: interaction latencies and p98 INP on a 412 px touch
+  viewport at CPU 4x and Slow 4G. With `LAB_USER_EMAIL` and `LAB_USER_PASSWORD` it measures
+  `/news`, `/dashboard` (account menu, navigation drawer), `/events` and `/schedule`; without them
+  only the two fields of `/login`, which a signed-in user cannot open.
+- `frontend/scripts/lab-navbar-map-measure.mjs`: navbar CLS by the session-window definition over
+  the page load and the whole scripted scroll at 1440 px and 390 px, and the long tasks of button,
+  wheel and pinch zoom on `/map` with a pinned map style and empty tiles. Both pages need the two
+  variables.
+
+Both accept a loopback `--base-url` only, sign in through the API (the password never enters a page
+and no request follows a redirect), block the service worker, and open a page only after the app
+reports hydration (`window.__APP_HYDRATED`). A run that cannot measure exits non-zero and writes no
+record: failed sign-in, a redirect, no hydration, a missing or unsupported observer, an interaction
+nobody observed, a click or typed text with no visible effect, a news page without a news item, a
+page that did not scroll, a map that did not load or settle, or a camera that did not zoom. Neither
+replaces an existing record: pass a new `--out` for every run.
 
 ## 10. Commands
 
 Without a stand:
 
 ```bash
-uv run --frozen --no-sync python -m pytest -q -p no:cacheprovider tests/test_ws_load_profiles.py tests/test_ws_load_probe.py tests/test_ws_load_seed.py tests/test_ws_load_report.py tests/test_ws_load_compare.py tests/test_ws_load_contract.py
+uv run --frozen --no-sync python -m pytest -q -p no:cacheprovider tests/test_ws_load_profiles.py tests/test_ws_load_probe.py tests/test_ws_load_seed.py tests/test_ws_load_report.py tests/test_ws_load_compare.py tests/test_ws_load_preflight.py tests/test_browser_lane_compare.py tests/test_ws_load_contract.py tests/test_ws_load_targets.py
+uv run --frozen --no-sync python -m scripts.loadtest preflight --scenario steady_fanout --profile smoke --project ue-wsload-smoke
 node --test "tests/performance/ws_load/helpers/*.test.mjs"
+node --test frontend/scripts/lab-inp-measure.test.mjs frontend/scripts/lab-navbar-map-measure.test.mjs
 k6 inspect tests/performance/ws_load/ws_load.js
 bash scripts/loadtest/run_scenario.sh --scenario steady_fanout --profile smoke --run-id dry --dry-run
 ```
@@ -242,6 +339,23 @@ bash scripts/loadtest/run_scenario.sh --scenario steady_fanout --profile smoke -
 The Node tests run the pure helpers and `ws_load.js` itself against stand-ins for the k6 modules.
 They check the script's own logic (counting, warm-up, reconnect, revocation); they model k6 and do
 not replace `k6 inspect` or a smoke run.
+
+Browser lane comparison runs offline over collected LHCI observation directories:
+
+```bash
+uv run --frozen --no-sync python -m scripts.loadtest compare-browser \
+  --base artifacts/performance/browser-lab/base \
+  --candidate artifacts/performance/browser-lab/cand \
+  --out artifacts/performance/browser-lab/compare.json
+```
+
+Lab INP and navbar/map recording require a live stand (both are record-only, not wired into CI
+gates); `--base-url` must be a loopback host (`127.0.0.1`, `localhost` or `[::1]`):
+
+```bash
+node frontend/scripts/lab-inp-measure.mjs --base-url http://127.0.0.1:4173 --out artifacts/performance/browser-lab/inp.json
+node frontend/scripts/lab-navbar-map-measure.mjs --base-url http://127.0.0.1:4173 --out artifacts/performance/browser-lab/navbar-map.json
+```
 
 With the stack up (smoke; `k6` and Git Bash on `PATH`):
 
@@ -256,11 +370,36 @@ bash scripts/loadtest/run_scenario.sh --scenario steady_fanout --profile smoke \
   --run-id cand-1 --project ue-wsload-cand --sequence 1 --out-root $OUT/cand
 uv run --frozen --no-sync python -m scripts.loadtest compare \
   --base $OUT/base --candidate $OUT/cand --out $OUT/compare-steady_fanout.json
+uv run --frozen --no-sync python -m scripts.loadtest summarize $OUT/base \
+  --out $OUT/summary-base.json --markdown $OUT/summary-base.md
 bash scripts/loadtest/run_scenario.sh --project ue-wsload-base --teardown-only
 bash scripts/loadtest/run_scenario.sh --project ue-wsload-cand --teardown-only
 ```
 
 The base Compose file already publishes the backend on `127.0.0.1:8000`; the overlay adds the lab
 port 18000. Neither goes through the gateway, so the gateway rate limiter does not apply. The
-seeder sends passwords and tokens, so it refuses plain http to anything but `localhost` or a
-loopback or private IP address; any other host needs https.
+Only the local stand is ever loaded. The preflight, the seeder, the probe, `ws_load.js` and
+`run_scenario.sh` each accept `localhost`, 127.0.0.0/8 and `[::1]` only, written out in full and
+without user info, follow no redirect and use no proxy. There is no switch that turns this off.
+
+## 11. Recorded results
+
+One run of the navbar and map recorder on 2026-12-23, with the application source and the script of
+commit `e401bd502`: a production build served by `vite preview` on loopback, a mock backend with a
+synthetic student and 24 news items, headless Chromium 1255 (the lockfile asks for 1259), Windows 11
+on a shared development machine. No CPU or network throttling. Navbar viewports 1440 x 900 and
+390 x 844; map button zoom at 1440 x 900, wheel and pinch zoom at both. These are not figures of a
+deployed stack, and no gate reads them.
+
+The INP record of that day is not listed: its script did not check that every click changed
+something. INP will be measured again with the current script (CPU 4x, Slow 4G, 412 x 823).
+
+| Record                                             | Value                       |
+| -------------------------------------------------- | --------------------------- |
+| Navbar CLS, 1440 px, whole scripted scroll         | 0.099                       |
+| Navbar CLS, 390 px, whole scripted scroll          | 0.193 (above the 0.1 limit) |
+| Longest frame gap while scrolling, 1440 and 390 px | 67 ms and 83 ms             |
+| Long tasks at button, wheel and pinch zoom on map  | none of 50 ms or more       |
+
+The 390 px shift is one record with mock data; it has not been reproduced on a real stack. No
+WebSocket load run and no browser comparison between two commits has been recorded.
