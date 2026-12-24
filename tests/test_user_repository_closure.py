@@ -7,6 +7,8 @@ from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
 import pytest
+from pydantic import BaseModel
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import models
@@ -21,7 +23,10 @@ from app.models import (
     UserProfile,
 )
 from app.models.enums import UserRole
-from app.repositories.user_repository import UserRepository
+from app.repositories.user_repository import UserRepository, get_user_repository
+from app.schemas import schemas
+
+_DIGEST = secrets.token_hex(16)
 
 
 def _repository_test_uuid(value: int) -> uuid.UUID:
@@ -458,3 +463,415 @@ async def test_mfa_export_summary_orders_by_created_at_before_id(
         "older-larger-id",
         "newer-smaller-id",
     ]
+
+
+def test_factory_binds_the_repository_to_the_given_session():
+    session = _DB()
+
+    assert get_user_repository(session).db is session
+
+
+@pytest.mark.asyncio
+async def test_lookups_by_identifier_accept_text_and_miss_unknown_accounts(
+    db_session, user_factory
+):
+    user = await user_factory()
+    repo = UserRepository(db_session)
+
+    assert (await repo.get(str(user.id))).id == user.id
+    assert (await repo.get_auth_by_id(str(user.id))).id == user.id
+    assert await repo.get(uuid4()) is None
+    assert await repo.get_auth_by_id(uuid4()) is None
+    assert await repo.get_by_email("nobody@example.com") is None
+    assert await repo.get_auth_by_email("nobody@example.com") is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("with_invite", [False, True], ids=["plain", "invited"])
+async def test_new_account_stores_each_field_in_its_own_record(db_session, with_invite):
+    repo = UserRepository(db_session)
+    data = {
+        "email": "aggregate@example.com",
+        "hashed_password": _DIGEST,
+        "role": UserRole.STUDENT,
+        "full_name": "Aggregate Person",
+        "timezone": "Europe/Samara",
+        "institute": "Institute of Management",
+    }
+
+    if with_invite:
+        created = await repo.create_with_invite(data, None)
+    else:
+        created = await repo.create(data)
+    await db_session.commit()
+    db_session.expunge_all()
+
+    stored = await repo.get_orm_for_update_with_relations(created.id)
+    assert stored.email == "aggregate@example.com"
+    assert stored.profile.full_name == "Aggregate Person"
+    assert stored.preferences.timezone == "Europe/Samara"
+    assert stored.education_path.institute == "Institute of Management"
+
+
+@pytest.mark.asyncio
+async def test_account_without_details_still_gets_every_record(db_session):
+    repo = UserRepository(db_session)
+
+    created = await repo.create(
+        {"email": "bare@example.com", "hashed_password": _DIGEST}
+    )
+    await db_session.commit()
+    db_session.expunge_all()
+
+    stored = await repo.get_orm_for_update_with_relations(created.id)
+    assert stored.profile is not None
+    assert stored.preferences is not None
+    assert stored.education_path is not None
+
+
+@pytest.mark.asyncio
+async def test_locked_fetch_loads_education_and_factors(db_session, user_factory):
+    user = await user_factory()
+    user_id = user.id
+    db_session.add_all(
+        [
+            EducationPath(user_id=user_id, program="Public administration"),
+            models.MfaTotpEnrollment(
+                user_id=user_id, secret=secrets.token_urlsafe(24), label="phone"
+            ),
+        ]
+    )
+    await db_session.commit()
+    db_session.expunge_all()
+
+    stored = await UserRepository(db_session).get_orm_for_update_with_relations(
+        str(user_id)
+    )
+
+    assert stored.education_path.program == "Public administration"
+    assert [factor.label for factor in stored.totp_enrollments] == ["phone"]
+
+
+@pytest.mark.asyncio
+async def test_password_change_needs_the_verified_hash_and_advances_the_epoch(
+    db_session, user_factory
+):
+    first, second, unrelated = (secrets.token_hex(16) for _ in range(3))
+    user = await user_factory(hashed_password=first, mfa_epoch=4)
+    repo = UserRepository(db_session)
+
+    assert (
+        await repo.change_password_if_current(
+            user.id, expected_hash=unrelated, new_hash=second
+        )
+        is None
+    )
+    assert (
+        await repo.change_password_if_current(
+            user.id, expected_hash=first, new_hash=second
+        )
+        == 5
+    )
+    await db_session.commit()
+    db_session.expunge_all()
+
+    stored = await repo.get_auth_by_id(user.id)
+    assert stored.hashed_password == second
+    assert stored.mfa_epoch == 5
+
+
+class _ProfileChange(BaseModel):
+    full_name: str | None = None
+    about: str | None = None
+    timezone: str | None = None
+
+
+@pytest.mark.asyncio
+async def test_update_from_a_model_keeps_the_fields_the_caller_left_out(
+    db_session, user_factory
+):
+    user = await user_factory(full_name="Before", about="Kept", timezone="UTC")
+    user_id = user.id
+    repo = UserRepository(db_session)
+    db_session.expunge_all()
+
+    await repo.update(user_id, _ProfileChange(full_name="After"))
+    await db_session.commit()
+    db_session.expunge_all()
+
+    stored = await repo.get_orm_for_update_with_relations(user_id)
+    assert stored.profile.full_name == "After"
+    assert stored.profile.about == "Kept"
+    assert stored.preferences.timezone == "UTC"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("name", ["50%_done", "back\\slash"])
+async def test_name_filter_matches_wildcard_characters_literally(
+    db_session, user_factory, name
+):
+    wanted = await user_factory(full_name=f"Person {name}")
+    await user_factory(full_name="Person 50 percent done backslash")
+
+    found = await UserRepository(db_session).list_users(
+        schemas.UserSearchFilter(full_name=name)
+    )
+
+    assert [user.id for user in found] == [wanted.id]
+
+
+@pytest.mark.asyncio
+async def test_listing_is_ordered_by_identifier_and_capped_at_two_hundred(db_session):
+    # Inserted from the highest identifier down, so storage order is not the answer.
+    ids = [_repository_test_uuid(number) for number in range(201, 0, -1)]
+    db_session.add_all(
+        [
+            User(
+                id=user_id,
+                email=f"cap-{user_id.hex}@example.com",
+                hashed_password=_DIGEST,
+                is_active=True,
+                role=UserRole.STUDENT,
+            )
+            for user_id in ids
+        ]
+    )
+    await db_session.commit()
+    repo = UserRepository(db_session)
+    unchecked = schemas.UserSearchFilter.model_construct(limit=1000)
+
+    listed = await repo.list_users(unchecked)
+
+    assert [user.id for user in listed] == sorted(ids)[:200]
+    assert await repo.count_active() == 201
+
+
+@pytest.mark.asyncio
+async def test_name_search_returns_the_matched_profile(db_session, user_factory):
+    wanted = await user_factory(full_name="Searchable Person")
+    await user_factory(full_name="Searchable Sleeper", is_active=False)
+    db_session.expunge_all()
+
+    found = await UserRepository(db_session).search_by_name("  SEARCHABLE ")
+
+    assert [user.id for user in found] == [wanted.id]
+    assert found[0].profile.full_name == "Searchable Person"
+
+
+@pytest.mark.asyncio
+async def test_sessions_return_fifty_by_default_with_ties_broken_by_identifier(
+    db_session, user_factory
+):
+    owner = await user_factory()
+    moment = datetime(2026, 3, 1, 9, 0, tzinfo=UTC)
+    db_session.add_all(
+        [
+            ActiveSession(
+                id=_repository_test_uuid(number),
+                user_id=owner.id,
+                jti=f"tied-session-{number}",
+                created_at=moment,
+                expires_at=moment + timedelta(days=1),
+            )
+            for number in range(1, 52)
+        ]
+    )
+    await db_session.commit()
+
+    page = await UserRepository(db_session).get_user_sessions(owner.id)
+
+    assert [row.id for row in page] == [
+        _repository_test_uuid(number) for number in range(51, 1, -1)
+    ]
+
+
+@pytest.mark.asyncio
+async def test_access_logs_cover_both_roles_newest_first_with_keyset_pages(
+    db_session, user_factory
+):
+    person = await user_factory()
+    other = await user_factory()
+    moment = datetime.now(UTC).replace(microsecond=0)
+
+    def entry(number, created_at, *, actor=None, subject=None):
+        return DataAccessLog(
+            id=_repository_test_uuid(number),
+            actor_user_id=actor,
+            subject_user_id=subject,
+            resource_type="user",
+            action="view",
+            created_at=created_at,
+        )
+
+    earlier = moment - timedelta(minutes=1)
+    db_session.add_all(
+        [
+            entry(1, moment - timedelta(minutes=2), actor=person.id),
+            entry(3, earlier, subject=person.id),
+            entry(2, earlier, actor=person.id),
+            entry(4, moment, actor=other.id, subject=person.id),
+            entry(6, moment, actor=person.id),
+            entry(5, moment, subject=person.id),
+            entry(7, moment + timedelta(minutes=1), subject=person.id),
+            entry(8, moment, actor=other.id, subject=other.id),
+        ]
+    )
+    await db_session.commit()
+    repo = UserRepository(db_session)
+
+    async def page(**kwargs):
+        rows = await repo.get_user_access_logs(person.id, **kwargs)
+        return [row.id for row in rows]
+
+    def ids(*numbers):
+        return [_repository_test_uuid(number) for number in numbers]
+
+    assert await page() == ids(7, 6, 5, 4, 3, 2, 1)
+    assert await page(limit=2) == ids(7, 6)
+    assert await page(before_dt=moment) == ids(3, 2, 1)
+    assert await page(before_dt=moment, after_id=ids(5)[0]) == ids(4, 3, 2, 1)
+    assert await page(after_id=ids(5)[0]) == ids(7, 6, 5, 4, 3, 2, 1)
+
+
+@pytest.mark.asyncio
+async def test_access_logs_never_exceed_two_hundred(db_session, user_factory):
+    person = await user_factory()
+    db_session.add_all(
+        [
+            DataAccessLog(actor_user_id=person.id, resource_type="user", action="view")
+            for _ in range(201)
+        ]
+    )
+    await db_session.commit()
+    repo = UserRepository(db_session)
+
+    assert len(await repo.get_user_access_logs(person.id)) == 200
+    assert len(await repo.get_user_access_logs(person.id, limit=1000)) == 200
+
+
+def _private_records(owner_id, tag):
+    """One of every record an account deletion erases."""
+    moment = datetime.now(UTC)
+    later = moment + timedelta(days=1)
+    return [
+        ActiveSession(user_id=owner_id, jti=f"erase-{tag}", expires_at=later),
+        models.MfaChallenge(
+            user_id=owner_id,
+            challenge_type="totp",
+            flow="login",
+            session_identifier=f"binding-{tag}",
+            client_fingerprint="fingerprint",
+            method="totp",
+            token_digest=f"challenge-{tag}",
+            token_key_id="key",
+            expires_at=later,
+        ),
+        models.MfaTotpEnrollment(user_id=owner_id, secret=secrets.token_urlsafe(24)),
+        Notification(user_id=owner_id, title=f"Notice {tag}"),
+        DataAccessLog(actor_user_id=owner_id, resource_type="user", action="view"),
+        DataAccessLog(subject_user_id=owner_id, resource_type="user", action="view"),
+        models.EmailChangeToken(
+            user_id=owner_id,
+            new_email=f"new-{tag}@example.com",
+            token_hash=f"email-{tag}",
+            expires_at=later,
+        ),
+        models.LoginHistory(user_id=owner_id, ip_address="127.0.0.1", status="success"),
+        models.TrustedDevice(
+            user_id=owner_id,
+            token_hash=f"trusted-{tag}",
+            token_key_id="key",
+            binding_digest="binding",
+            expires_at=later,
+        ),
+        models.KnownLoginDevice(
+            user_id=owner_id, token_hash=f"known-{tag}", expires_at=later
+        ),
+        models.PushSubscription(
+            user_id=owner_id,
+            endpoint=f"https://push.example.com/{tag}",
+            p256dh="public-part",
+            auth="auth-part",
+        ),
+        models.UserPushTopic(user_id=owner_id, topics=["news"]),
+        models.PasswordResetToken(
+            user_id=owner_id, token_hash=f"reset-{tag}", expires_at=later
+        ),
+        models.RecoveryCode(user_id=owner_id, code_hash=f"recovery-{tag}"),
+    ]
+
+
+_ERASED_MODELS = (
+    ActiveSession,
+    models.MfaChallenge,
+    models.MfaTotpEnrollment,
+    Notification,
+    models.EmailChangeToken,
+    models.LoginHistory,
+    models.TrustedDevice,
+    models.KnownLoginDevice,
+    models.PushSubscription,
+    models.UserPushTopic,
+    models.PasswordResetToken,
+    models.RecoveryCode,
+)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("original_email", "erased_attempts"),
+    [
+        (None, {"by-account"}),
+        ("", {"by-account"}),
+        ("   ", {"by-account"}),
+        ("  Leaver@Example.COM ", {"by-account", "by-address"}),
+    ],
+    ids=["no-address", "empty", "blank", "with-address"],
+)
+async def test_account_erasure_removes_only_that_persons_records(
+    db_session, user_factory, original_email, erased_attempts
+):
+    leaver = await user_factory()
+    other = await user_factory()
+    attempts = [
+        models.FailedLoginAttempt(user_id=leaver.id, email="alias@example.com"),
+        models.FailedLoginAttempt(user_id=None, email="LEAVER@example.com"),
+        models.FailedLoginAttempt(user_id=None, email=""),
+        models.FailedLoginAttempt(user_id=other.id, email="other@example.com"),
+    ]
+    db_session.add_all(
+        [
+            *_private_records(leaver.id, "leaver"),
+            *_private_records(other.id, "other"),
+            *attempts,
+        ]
+    )
+    await db_session.commit()
+
+    await UserRepository(db_session).delete_sensitive_data(
+        str(leaver.id), original_email=original_email
+    )
+    await db_session.commit()
+
+    for model in _ERASED_MODELS:
+        owners = (await db_session.execute(select(model.user_id))).scalars().all()
+        assert owners == [other.id], model.__name__
+    logs = (
+        await db_session.execute(
+            select(DataAccessLog.actor_user_id, DataAccessLog.subject_user_id)
+        )
+    ).all()
+    assert len(logs) == 2
+    assert {tuple(row) for row in logs} == {(other.id, None), (None, other.id)}
+    names = {
+        "alias@example.com": "by-account",
+        "LEAVER@example.com": "by-address",
+        "": "blank-address",
+        "other@example.com": "someone-else",
+    }
+    left = (
+        (await db_session.execute(select(models.FailedLoginAttempt.email)))
+        .scalars()
+        .all()
+    )
+    assert {names[email] for email in left} == set(names.values()) - erased_attempts

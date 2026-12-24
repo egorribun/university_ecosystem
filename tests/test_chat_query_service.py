@@ -612,3 +612,127 @@ async def test_outsiders_are_refused_in_their_language(operation: str) -> None:
         403,
         translate("errors.chat.not_participant", locale="ru"),
     )
+
+
+@pytest.mark.parametrize(
+    ("operation", "key"),
+    [
+        ("details", "errors.chat.not_found"),
+        ("messages", "errors.chat.not_found"),
+        ("reactors", "errors.chat.not_found"),
+        ("reactors-of-a-foreign-message", "errors.message.not_found"),
+    ],
+)
+async def test_missing_records_are_reported_in_the_callers_language(
+    operation: str, key: str
+) -> None:
+    viewer = _mock_user()
+    chat = _mock_chat(viewer.id)
+    repository = MagicMock()
+    repository.get_by_id = AsyncMock(
+        return_value=chat if operation.endswith("message") else None
+    )
+    repository.message_exists_in_chat = AsyncMock(return_value=False)
+    service = ChatQueryService(AsyncMock(), repository)
+    call = {
+        "details": lambda: service.get_chat_details(chat.id, viewer, "en"),
+        "messages": lambda: service.get_messages(chat.id, viewer, None, 5, "en"),
+    }.get(
+        operation,
+        lambda: service.get_reactors(chat.id, uuid.uuid4(), "👍", viewer, "en"),
+    )
+
+    with pytest.raises(HTTPException) as missing:
+        await call()
+
+    assert (missing.value.status_code, missing.value.detail) == (
+        404,
+        translate(key, locale="en"),
+    )
+    assert missing.value.detail != key
+
+
+@pytest.mark.parametrize("operation", ["list", "details", "messages"])
+async def test_presence_of_the_right_people_is_read_through_the_request_session(
+    operation: str,
+) -> None:
+    viewer = _mock_user()
+    partner = uuid.uuid4()
+    chat = _mock_chat(viewer.id, partner)
+    message = _mock_message(chat.id, partner)
+    attachment = {
+        "id": uuid.uuid4(),
+        "url": "/static/report.pdf",
+        "file_type": "application/pdf",
+        "filename": "report.pdf",
+        "size": 12,
+    }
+    message.attachments = [attachment]
+    message.deleted_at = None
+    message.edited_at = None
+    repository = MagicMock()
+    repository.get_by_id = AsyncMock(return_value=chat)
+    repository.get_messages = AsyncMock(return_value=([message], False, None))
+    repository.get_message_sender_profiles = AsyncMock(return_value={})
+    repository.get_unread_count = AsyncMock(return_value=0)
+    repository.get_last_message = AsyncMock(return_value=None)
+    repository.get_chats_for_user = AsyncMock(
+        return_value=([(chat, 0, None)], False, None)
+    )
+    repository.get_last_messages = AsyncMock(return_value={})
+    repository.get_user_display_names = AsyncMock(return_value={})
+    session = AsyncMock()
+    service = ChatQueryService(session, repository)
+    seen = PresenceStatus(active=True)
+
+    with patch(
+        "app.services.chat.query_service.build_presence_map",
+        new_callable=AsyncMock,
+        return_value={partner: seen},
+    ) as presence:
+        if operation == "messages":
+            (item,) = (await service.get_messages(chat.id, viewer, None, 5, "en")).items
+            assert item.sender_presence == seen
+            assert [a.filename for a in item.attachments] == ["report.pdf"]
+        else:
+            if operation == "details":
+                found = await service.get_chat_details(chat.id, viewer, "en")
+            else:
+                (found,) = (await service.get_chats(viewer, None, 20)).items
+            assert found.presence == {viewer.id: PresenceStatus(), partner: seen}
+
+    expected = {partner} if operation == "messages" else {viewer.id, partner}
+    assert set(presence.await_args.args[0]) == expected
+    assert presence.await_args.kwargs == {"db": session}
+
+
+@pytest.mark.parametrize(
+    ("query", "words"),
+    [
+        ("  Ёлка ЖДЁТ ", ["елка", "ждет"]),
+        ("a b c d e f g h i j", ["a", "b", "c", "d", "e", "f", "g", "h"]),
+    ],
+)
+async def test_chat_search_folds_case_and_yo_and_bounds_the_words(
+    query: str, words: list[str]
+) -> None:
+    repository = MagicMock()
+    repository.search_chats = AsyncMock(return_value=[])
+    owner = uuid.uuid4()
+
+    assert (
+        await ChatQueryService(AsyncMock(), repository).search_chats(owner, query, 5)
+        == []
+    )
+
+    repository.search_chats.assert_awaited_once_with(owner, words, 5)
+
+
+async def test_blank_chat_search_asks_nothing() -> None:
+    repository = MagicMock()
+    repository.search_chats = AsyncMock()
+
+    service = ChatQueryService(AsyncMock(), repository)
+
+    assert await service.search_chats(uuid.uuid4(), "   ", 5) == []
+    repository.search_chats.assert_not_awaited()

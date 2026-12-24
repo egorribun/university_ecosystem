@@ -1,5 +1,11 @@
 from pathlib import Path
 
+import pytest
+import structlog
+from fastapi import HTTPException
+from structlog.testing import LogCapture, ReturnLogger
+
+from app.utils import sanitization
 from app.utils.sanitization import (
     sanitize_email,
     sanitize_filename,
@@ -134,3 +140,133 @@ def test_sanitize_url_edge_cases():
     # Empty netloc branches
     assert sanitize_url("https:///path") is None
     assert sanitize_url("https:") is None
+
+
+def test_rich_text_links_keep_their_allowed_attributes_and_schemes():
+    link = (
+        '<a href="https://example.com/a" title="Docs" target="_blank" hreflang="ru">'
+        "go</a>"
+    )
+
+    assert sanitize_rich_text(link) == (
+        '<a href="https://example.com/a" title="Docs" target="_blank"'
+        ' rel="noopener noreferrer">go</a>'
+    )
+    assert sanitize_rich_text('<a href="mailto:a@example.com">m</a>') == (
+        '<a rel="noopener noreferrer">m</a>'
+    )
+    assert sanitize_rich_text('<ol start="3"><li>y</li></ol>') == (
+        "<ol><li>y</li></ol>"
+    )
+
+
+def test_inline_formatting_is_stripped_unless_it_is_asked_for():
+    assert sanitize_html("<b>bold</b> <img src=x>text") == "bold text"
+
+
+def test_rich_text_failure_is_refused_and_logged(monkeypatch):
+    capture = LogCapture()
+
+    def named_logger(name):
+        return structlog.wrap_logger(
+            ReturnLogger(),
+            processors=[capture],
+            wrapper_class=structlog.stdlib.BoundLogger,
+            context_class=dict,
+            cache_logger_on_first_use=False,
+        ).bind(logger=name)
+
+    def broken(*args, **kwargs):
+        raise ValueError("parser broke")
+
+    monkeypatch.setattr(structlog, "get_logger", named_logger)
+    monkeypatch.setattr(sanitization.nh3, "clean", broken)
+
+    with pytest.raises(HTTPException) as refused:
+        sanitize_rich_text("<p>text</p>")
+
+    assert (refused.value.status_code, refused.value.detail) == (
+        400,
+        "Invalid payload signature",
+    )
+    assert capture.entries == [
+        {
+            "logger": "app.utils.sanitization",
+            "event": "sanitization_failed",
+            "log_level": "error",
+            "error": "parser broke",
+            "exc_info": True,
+        }
+    ]
+
+
+@pytest.mark.parametrize(
+    ("name", "max_length", "expected"),
+    [
+        ("Xerox X.txt", 255, "Xerox X.txt"),
+        ("...hidden", 255, "hidden"),
+        ("a..b...c", 255, "a.b.c"),
+        ("abc.def.txt", 9, "abc.d.txt"),
+        ("abcdefgh.txt", 8, "abcd.txt"),
+        ("abc.txt", 5, "a.txt"),
+        ("abc.txt", 4, "abc."),
+        ("abcdefgh", 3, "abc"),
+    ],
+)
+def test_filename_is_made_safe_and_cut_before_its_extension(name, max_length, expected):
+    assert sanitize_filename(name, max_length=max_length) == expected
+
+
+@pytest.mark.parametrize("scheme", ["javascript:", "data:", "vbscript:", "file:"])
+@pytest.mark.parametrize("upper", [False, True], ids=["lower", "upper"])
+def test_url_carrying_a_script_scheme_anywhere_is_refused(scheme, upper):
+    carried = scheme.upper() if upper else scheme
+
+    assert sanitize_url(f"https://example.com/go?next={carried}x") is None
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://[4000::1]/reserved",
+        "https://10.0.0.1",
+        "https://169.254.1.1",
+        "https://224.0.0.1",
+        "https://0.0.0.0",
+        "https://localhost:8443",
+        "ftp://example.com",
+        "https:///path",
+        "https://пример.рф",
+    ],
+)
+def test_url_to_an_unsafe_or_unusable_target_is_refused(url):
+    assert sanitize_url(url) is None
+
+
+def test_public_addresses_are_accepted():
+    for url in ("https://8.8.8.8/x", "http://[2001:4860:4860::8888]/"):
+        assert sanitize_url(f"  {url} ") == url
+
+
+class _Printed:
+    def __init__(self, text):
+        self.text = text
+
+    def __str__(self):
+        return self.text
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        (_Printed("shown"), "shown"),
+        (_Printed("   "), None),
+        (bytearray(b"raw"), "raw"),
+        (b"ok\xff", "ok"),
+        (b"  ", None),
+        (" kept ", " kept "),
+    ],
+    ids=["object", "blank-object", "bytearray", "broken-bytes", "blank-bytes", "text"],
+)
+def test_optional_text_is_text_or_nothing(value, expected):
+    assert sanitize_optional_text(value) == expected
