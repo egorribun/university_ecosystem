@@ -17,11 +17,16 @@ import uuid
 from datetime import UTC, datetime, timedelta
 from unittest.mock import AsyncMock
 
+import jwt
 import pytest
 from fastapi import HTTPException
+from redis.exceptions import ConnectionError as RedisConnectionError
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models import ActiveSession
+from app.auth.security import decode_token
+from app.core.tenant import invalidate_mvp_tenant_cache, tenant_id_ctx
+from app.models import ActiveSession, KnownLoginDevice, Tenant
 from app.services import session_service as session_service_module
 from app.services.session_service import SessionService, register_session_bg
 
@@ -369,3 +374,498 @@ async def test_revoke_other_sessions_without_current_revokes_all(
     revoked = await svc.revoke_other_sessions(user.id, None)
     assert revoked == 2
     assert await svc.get_active_sessions_for_user(user.id) == []
+
+
+async def _add_known_device(
+    db: AsyncSession, user_id: uuid.UUID, token_hash: str
+) -> KnownLoginDevice:
+    now = datetime.now(UTC)
+    device = KnownLoginDevice(
+        user_id=user_id,
+        token_hash=token_hash,
+        mfa_epoch=0,
+        expires_at=now + timedelta(days=30),
+        created_at=now,
+    )
+    db.add(device)
+    await db.flush()
+    return device
+
+
+def _utc(value: datetime | None) -> datetime | None:
+    if value is None:
+        return None
+    if value.tzinfo is None:
+        return value.replace(tzinfo=UTC)
+    return value.astimezone(UTC)
+
+
+@pytest.mark.asyncio
+async def test_create_access_token_persists_all_metadata_and_signs_expected_claims(
+    db_session: AsyncSession, user_factory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    captured: list[tuple[object, ...]] = []
+
+    async def _capture_register(*args: object) -> None:
+        captured.append(args)
+
+    monkeypatch.setattr(
+        session_service_module, "register_session_bg", _capture_register
+    )
+    user = await user_factory(is_active=True)
+    svc = _make_session_service(db_session)
+    completed_at = datetime(2026, 6, 1, 10, 0, tzinfo=UTC)
+    verified_at = datetime(2026, 6, 1, 10, 5, tzinfo=UTC)
+    long_agent = "Browser/" + ("x" * 520)
+    expected_agent = "Browser/" + ("x" * 504)
+    fingerprint = "a" * 64
+
+    token, session_dto = await svc.create_access_token(
+        str(user.id),
+        expires_delta_minutes=45,
+        metadata={
+            "ip_address": "198.51.100.7",
+            "user_agent": long_agent,
+            "accept_language": "en-US,en;q=0.9",
+            "fingerprint_hash": fingerprint,
+            "mfa_method": "totp",
+            "mfa_required": True,
+            "mfa_completed_at": completed_at,
+            "mfa_verified_at": verified_at,
+        },
+        extra_claims={"role": "student", "scope": "read"},
+    )
+
+    assert session_dto.user_id == user.id
+    assert uuid.UUID(session_dto.jti).version == 4
+    assert session_dto.expires_at - session_dto.created_at == timedelta(minutes=45)
+    assert session_dto.last_seen_at == session_dto.created_at
+    assert (
+        isinstance(session_dto.signing_key, str) and len(session_dto.signing_key) >= 32
+    )
+    assert session_dto.ip_address == "198.51.100.7"
+    assert session_dto.user_agent == expected_agent
+    assert session_dto.accept_language == "en-US,en;q=0.9"
+    assert session_dto.fingerprint_hash == fingerprint
+    assert session_dto.mfa_method == "totp"
+    assert session_dto.mfa_required is True
+    assert _utc(session_dto.mfa_completed_at) == completed_at
+    assert _utc(session_dto.mfa_verified_at) == verified_at
+    assert session_dto.mfa_epoch == 0
+
+    row = await db_session.get(ActiveSession, session_dto.id)
+    assert row is not None
+    assert row.ip_address == "198.51.100.7"
+    assert row.user_agent == expected_agent
+    assert row.accept_language == "en-US,en;q=0.9"
+    assert row.fingerprint_hash == fingerprint
+    assert row.mfa_method == "totp"
+    assert row.mfa_required is True
+    assert _utc(row.mfa_completed_at) == completed_at
+    assert _utc(row.mfa_verified_at) == verified_at
+    assert row.mfa_epoch == 0
+
+    header = jwt.get_unverified_header(token)
+    assert header["alg"] == session_service_module.settings.algorithm
+    assert header["kid"] == session_service_module.settings.jwt_signing_active_kid
+    payload = decode_token(token)
+    assert payload is not None
+    assert payload["sub"] == str(user.id)
+    assert payload["aud"] == session_service_module.settings.jwt_audience
+    assert payload["iss"] == session_service_module.settings.jwt_issuer
+    assert payload["is_active"] is True
+    assert payload["jti"] == session_dto.jti
+    assert payload["iat"] == payload["nbf"]
+    assert payload["exp"] - payload["iat"] == 2700
+    assert payload["role"] == "student"
+    assert payload["scope"] == "read"
+
+    assert captured == [
+        (
+            user.id,
+            session_dto.jti,
+            session_dto.expires_at,
+            "198.51.100.7",
+            expected_agent,
+        )
+    ]
+
+
+@pytest.mark.asyncio
+async def test_create_access_token_defaults_expiry_and_omits_blank_metadata(
+    db_session: AsyncSession, user_factory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(session_service_module, "register_session_bg", AsyncMock())
+    monkeypatch.setattr(
+        session_service_module.settings, "access_token_expire_minutes", 19
+    )
+    user = await user_factory(is_active=True)
+    svc = _make_session_service(db_session)
+
+    token_blank, dto_blank = await svc.create_access_token(
+        user.id,
+        expires_delta_minutes=None,
+        metadata={
+            "ip_address": "",
+            "user_agent": "",
+            "accept_language": None,
+            "fingerprint_hash": "",
+            "mfa_method": "",
+        },
+        extra_claims=None,
+    )
+    _, dto_none = await svc.create_access_token(
+        user.id,
+        expires_delta_minutes=None,
+        metadata=None,
+        extra_claims=None,
+    )
+
+    assert dto_blank.expires_at - dto_blank.created_at == timedelta(minutes=19)
+    assert dto_blank.ip_address is None
+    assert dto_blank.user_agent is None
+    assert dto_blank.accept_language is None
+    assert dto_blank.fingerprint_hash is None
+    assert dto_blank.mfa_method is None
+    assert dto_blank.mfa_required is False
+    assert dto_blank.mfa_completed_at is None
+    assert dto_blank.mfa_verified_at is None
+    assert dto_none.signing_key != dto_blank.signing_key
+
+    payload = decode_token(token_blank)
+    assert payload is not None
+    assert payload["is_active"] is True
+    assert payload["exp"] - payload["iat"] == 1140
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("scenario", ["unknown", "inactive"])
+async def test_create_access_token_rejects_unknown_and_inactive_users(
+    db_session: AsyncSession,
+    user_factory,
+    monkeypatch: pytest.MonkeyPatch,
+    scenario: str,
+) -> None:
+    register = AsyncMock()
+    monkeypatch.setattr(session_service_module, "register_session_bg", register)
+    subject = uuid.uuid4()
+    if scenario == "inactive":
+        user = await user_factory(is_active=False)
+        subject = user.id
+    svc = _make_session_service(db_session)
+
+    with pytest.raises(HTTPException) as exc_info:
+        await svc.create_access_token(subject)
+
+    assert exc_info.value.status_code == 401
+    assert exc_info.value.detail == "credentials_invalid"
+    rows = (
+        (
+            await db_session.execute(
+                select(ActiveSession).where(ActiveSession.user_id == subject)
+            )
+        )
+        .scalars()
+        .all()
+    )
+    assert rows == []
+    register.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("user_epoch", "requested_epoch", "allowed"),
+    [
+        (2, "2", True),
+        (2, 2, True),
+        (2, None, True),
+        (0, 0, True),
+        (2, 0, False),
+        (2, 1, False),
+        (2, "bad", False),
+        (2, [], False),
+    ],
+)
+async def test_create_access_token_validates_mfa_epoch_against_locked_user(
+    db_session: AsyncSession,
+    user_factory,
+    monkeypatch: pytest.MonkeyPatch,
+    user_epoch: int,
+    requested_epoch: object,
+    allowed: bool,
+) -> None:
+    register = AsyncMock()
+    monkeypatch.setattr(session_service_module, "register_session_bg", register)
+    user = await user_factory(is_active=True, mfa_epoch=user_epoch)
+    svc = _make_session_service(db_session)
+
+    if allowed:
+        _, dto = await svc.create_access_token(
+            user.id, metadata={"mfa_epoch": requested_epoch}
+        )
+        assert dto.mfa_epoch == user_epoch
+        register.assert_awaited_once()
+        return
+
+    with pytest.raises(HTTPException) as exc_info:
+        await svc.create_access_token(user.id, metadata={"mfa_epoch": requested_epoch})
+
+    assert exc_info.value.status_code == 401
+    assert exc_info.value.detail == "credentials_invalid"
+    rows = (
+        (
+            await db_session.execute(
+                select(ActiveSession).where(ActiveSession.user_id == user.id)
+            )
+        )
+        .scalars()
+        .all()
+    )
+    assert rows == []
+    register.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_create_access_token_binds_mvp_tenant_claim_and_rejects_mismatch(
+    db_session: AsyncSession, user_factory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    register = AsyncMock()
+    monkeypatch.setattr(session_service_module, "register_session_bg", register)
+    primary_tenant = Tenant(
+        name="Primary University",
+        slug=f"primary-{uuid.uuid4().hex[:8]}",
+        is_active=True,
+    )
+    other_tenant = Tenant(
+        name="Other University",
+        slug=f"other-{uuid.uuid4().hex[:8]}",
+        is_active=True,
+    )
+    db_session.add_all([primary_tenant, other_tenant])
+    await db_session.commit()
+
+    matching_user = await user_factory(is_active=True, tenant_id=primary_tenant.id)
+    foreign_user = await user_factory(is_active=True, tenant_id=other_tenant.id)
+    monkeypatch.setattr(
+        session_service_module.settings, "mvp_tenant_id", primary_tenant.id
+    )
+    token = tenant_id_ctx.set(str(primary_tenant.id))
+    svc = _make_session_service(db_session)
+    try:
+        jwt_token, _ = await svc.create_access_token(
+            matching_user.id,
+            extra_claims={"tenant_id": str(other_tenant.id), "role": "student"},
+        )
+        payload = decode_token(jwt_token)
+        assert payload is not None
+        assert payload["tenant_id"] == str(primary_tenant.id)
+        assert payload["role"] == "student"
+
+        with pytest.raises(HTTPException) as exc_info:
+            await svc.create_access_token(foreign_user.id)
+        assert exc_info.value.status_code == 401
+        assert exc_info.value.detail == "credentials_invalid"
+        foreign_rows = (
+            (
+                await db_session.execute(
+                    select(ActiveSession).where(
+                        ActiveSession.user_id == foreign_user.id
+                    )
+                )
+            )
+            .scalars()
+            .all()
+        )
+        assert foreign_rows == []
+    finally:
+        tenant_id_ctx.reset(token)
+        invalidate_mvp_tenant_cache(primary_tenant.id)
+
+
+@pytest.mark.asyncio
+async def test_enforce_limit_uses_configured_cap_and_ignores_expired_or_revoked(
+    db_session: AsyncSession, user_factory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(session_service_module, "register_session_bg", AsyncMock())
+    monkeypatch.setenv("ENVIRONMENT", "production")
+    monkeypatch.setattr(session_service_module.settings, "max_sessions_per_user", 1)
+    user = await user_factory(is_active=True)
+    now = datetime.now(UTC)
+    expired = ActiveSession(
+        user_id=user.id,
+        jti=str(uuid.uuid4()),
+        created_at=now - timedelta(hours=2),
+        expires_at=now - timedelta(hours=1),
+        last_seen_at=now - timedelta(hours=2),
+    )
+    db_session.add(expired)
+    await db_session.flush()
+    await _add_session(db_session, user.id, revoked=True)
+    await _add_session(db_session, user.id)
+    svc = _make_session_service(db_session)
+
+    with pytest.raises(HTTPException) as exc_info:
+        await svc.create_access_token(user.id)
+    assert exc_info.value.status_code == 403
+    assert exc_info.value.detail == "too_many_sessions"
+
+    monkeypatch.setattr(session_service_module.settings, "max_sessions_per_user", 2)
+    _, created = await svc.create_access_token(user.id)
+    assert created.user_id == user.id
+
+
+@pytest.mark.asyncio
+async def test_get_active_sessions_isolates_users(
+    db_session: AsyncSession, user_factory
+) -> None:
+    owner = await user_factory()
+    other = await user_factory()
+    owned = await _add_session(db_session, owner.id)
+    await _add_session(db_session, other.id)
+    svc = _make_session_service(db_session)
+
+    sessions = await svc.get_active_sessions_for_user(owner.id)
+    assert [s.jti for s in sessions] == [owned.jti]
+
+
+@pytest.mark.asyncio
+async def test_revoke_session_preserves_original_revoked_at_and_forgets_owner_devices(
+    db_session: AsyncSession, user_factory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    class _Backend:
+        async def revoke_session(
+            self, _jti: str, expires_at: datetime | None = None
+        ) -> None:
+            assert expires_at is not None
+
+    monkeypatch.setattr(
+        "app.auth.redis_session.get_session_backend",
+        AsyncMock(return_value=_Backend()),
+    )
+    owner = await user_factory()
+    other = await user_factory()
+    original_revoked_at = datetime(2026, 1, 1, 12, 0, tzinfo=UTC)
+    row = ActiveSession(
+        user_id=owner.id,
+        jti=str(uuid.uuid4()),
+        created_at=original_revoked_at - timedelta(hours=1),
+        expires_at=original_revoked_at + timedelta(hours=1),
+        revoked_at=original_revoked_at,
+        last_seen_at=original_revoked_at,
+    )
+    db_session.add(row)
+    await db_session.flush()
+    old_key = row.signing_key
+    await _add_known_device(db_session, owner.id, "1" * 64)
+    other_device = await _add_known_device(db_session, other.id, "2" * 64)
+    svc = _make_session_service(db_session)
+
+    dto = await svc.revoke_session_by_id(row.id)
+    assert dto is not None
+    assert _utc(dto.revoked_at) == original_revoked_at
+    assert dto.signing_key != old_key
+    owner_devices = (
+        (
+            await db_session.execute(
+                select(KnownLoginDevice).where(KnownLoginDevice.user_id == owner.id)
+            )
+        )
+        .scalars()
+        .all()
+    )
+    other_devices = (
+        (
+            await db_session.execute(
+                select(KnownLoginDevice).where(KnownLoginDevice.user_id == other.id)
+            )
+        )
+        .scalars()
+        .all()
+    )
+    assert owner_devices == []
+    assert [d.id for d in other_devices] == [other_device.id]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "error",
+    [RedisConnectionError("redis down"), OSError("socket down")],
+)
+async def test_revoke_session_rolls_back_state_and_devices_on_transport_error(
+    db_session: AsyncSession,
+    user_factory,
+    monkeypatch: pytest.MonkeyPatch,
+    error: Exception,
+) -> None:
+    class _FailingBackend:
+        async def revoke_session(
+            self, _jti: str, expires_at: datetime | None = None
+        ) -> None:
+            raise error
+
+    monkeypatch.setattr(
+        "app.auth.redis_session.get_session_backend",
+        AsyncMock(return_value=_FailingBackend()),
+    )
+    owner = await user_factory()
+    row = await _add_session(db_session, owner.id)
+    device = await _add_known_device(db_session, owner.id, "3" * 64)
+    await db_session.commit()
+    row_id = row.id
+    device_id = device.id
+    old_key = row.signing_key
+    svc = _make_session_service(db_session)
+
+    with pytest.raises(type(error)):
+        await svc.revoke_session_by_id(row_id)
+
+    assert not db_session.in_transaction()
+    persisted = await db_session.get(ActiveSession, row_id)
+    assert persisted is not None
+    assert persisted.revoked_at is None
+    assert persisted.signing_key == old_key
+    persisted_device = await db_session.get(KnownLoginDevice, device_id)
+    assert persisted_device is not None
+
+
+@pytest.mark.asyncio
+async def test_revoke_other_sessions_isolates_user_and_forgets_devices(
+    db_session: AsyncSession, user_factory
+) -> None:
+    owner = await user_factory()
+    other = await user_factory()
+    current = await _add_session(db_session, owner.id, jti="keep-current-jti")
+    await _add_session(db_session, owner.id, jti="drop-sibling-jti")
+    other_session = await _add_session(db_session, other.id, jti="other-user-jti")
+    await _add_known_device(db_session, owner.id, "4" * 64)
+    other_device = await _add_known_device(db_session, other.id, "5" * 64)
+    svc = _make_session_service(db_session)
+
+    revoked = await svc.revoke_other_sessions(owner.id, "keep-current-jti")
+    assert revoked == 1
+    assert [s.jti for s in await svc.get_active_sessions_for_user(owner.id)] == [
+        current.jti
+    ]
+    assert [s.jti for s in await svc.get_active_sessions_for_user(other.id)] == [
+        other_session.jti
+    ]
+    owner_devices = (
+        (
+            await db_session.execute(
+                select(KnownLoginDevice).where(KnownLoginDevice.user_id == owner.id)
+            )
+        )
+        .scalars()
+        .all()
+    )
+    other_devices = (
+        (
+            await db_session.execute(
+                select(KnownLoginDevice).where(KnownLoginDevice.user_id == other.id)
+            )
+        )
+        .scalars()
+        .all()
+    )
+    assert owner_devices == []
+    assert [d.id for d in other_devices] == [other_device.id]

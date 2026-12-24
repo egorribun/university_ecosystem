@@ -105,6 +105,18 @@ async def test_increment_uses_incr_and_falls_back_to_get_set():
     fallback.get.assert_awaited_once_with("events:list:version")
     fallback.set.assert_awaited_once_with("events:list:version", "5")
 
+    missing_fallback = _GetSetClient()
+    missing_fallback.get = AsyncMock(return_value=None)
+    with patch(
+        "app.core.cache_versioning.get_cache_client",
+        new_callable=AsyncMock,
+        return_value=missing_fallback,
+    ):
+        await manager.increment(_redis_cache())
+
+    missing_fallback.get.assert_awaited_once_with("events:list:version")
+    missing_fallback.set.assert_awaited_once_with("events:list:version", "1")
+
 
 @pytest.mark.asyncio
 async def test_reset_swallows_redis_errors():

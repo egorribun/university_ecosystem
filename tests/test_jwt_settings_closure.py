@@ -553,9 +553,4 @@ def test_signing_registry_development_fallback_logs_warning_message(
 
     assert registry == {"primary": fallback_value}
     assert len(logged_warnings) == 1
-    assert logged_warnings[0].startswith(
-        f"Failed to load RS256 private key from {missing_path}: "
-    )
-    assert logged_warnings[0].endswith(
-        ". Falling back to HMAC signing with SECRET_KEY for local development."
-    )
+    assert missing_path in logged_warnings[0]

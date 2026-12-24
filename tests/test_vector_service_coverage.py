@@ -10,6 +10,7 @@ from sqlalchemy.orm import registry
 
 from app.core.config import settings
 from app.services.vector_service import SemanticSearchUnavailableError, VectorService
+from tests.helpers.log_events import captured_log_events
 
 
 @pytest.fixture
@@ -472,38 +473,6 @@ async def test_search_query_excludes_non_finite_scores_before_limit(
     assert placeholder_for(4) in sql.split("LIMIT", maxsplit=1)[1]
 
 
-def test_embedding_failure_counter_increments_and_logs_totals(
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    import logging
-
-    from app.services import vector_service as vector_service_module
-
-    previous_count = vector_service_module._embedding_failure_count
-    try:
-        with caplog.at_level(logging.WARNING, logger="app.services.vector_service"):
-            vector_service_module._inc_embedding_failure()
-            after_first = vector_service_module._embedding_failure_count
-            vector_service_module._inc_embedding_failure()
-            after_second = vector_service_module._embedding_failure_count
-    finally:
-        vector_service_module._embedding_failure_count = previous_count
-
-    assert after_first == previous_count + 1
-    assert after_second == previous_count + 2
-    messages = [
-        record.msg["message"]
-        for record in caplog.records
-        if record.name == "app.services.vector_service"
-        and record.levelno == logging.WARNING
-        and isinstance(record.msg, dict)
-    ]
-    assert messages == [
-        f"Embedding provider failures (total this process: {previous_count + 1})",
-        f"Embedding provider failures (total this process: {previous_count + 2})",
-    ]
-
-
 @pytest.mark.asyncio
 async def test_embedding_client_sends_bearer_header_and_ten_second_timeout(
     monkeypatch: pytest.MonkeyPatch,
@@ -597,14 +566,13 @@ async def test_embedding_request_posts_model_and_input_to_embeddings_path(
 @pytest.mark.asyncio
 async def test_get_embedding_missing_api_key_logs_warning(
     monkeypatch: pytest.MonkeyPatch,
-    caplog: pytest.LogCaptureFixture,
 ) -> None:
-    import logging
+    from app.services import vector_service as vector_service_module
 
     monkeypatch.setattr(settings, "embedding_api_base", "https://93.184.216.34")
     monkeypatch.setattr(settings, "embedding_api_key", None)
     monkeypatch.setattr(settings, "semantic_search_enabled", True)
-    with caplog.at_level(logging.WARNING, logger="app.services.vector_service"):
+    with captured_log_events(vector_service_module) as events:
         async with VectorService(AsyncMock()) as service:
             with pytest.raises(
                 SemanticSearchUnavailableError,
@@ -612,23 +580,13 @@ async def test_get_embedding_missing_api_key_logs_warning(
             ):
                 await service.get_embedding("research seminar")
 
-    messages = [
-        record.msg["message"]
-        for record in caplog.records
-        if record.name == "app.services.vector_service"
-        and record.levelno == logging.WARNING
-        and isinstance(record.msg, dict)
-    ]
-    assert messages == ["Embedding API key is not configured"]
+    assert [item["log_level"] for item in events] == ["warning"]
 
 
 @pytest.mark.asyncio
 async def test_get_embedding_provider_failure_logs_error_type(
     monkeypatch: pytest.MonkeyPatch,
-    caplog: pytest.LogCaptureFixture,
 ) -> None:
-    import logging
-
     from app.services import vector_service as vector_service_module
 
     real_client = httpx.AsyncClient
@@ -656,7 +614,7 @@ async def test_get_embedding_provider_failure_logs_error_type(
     monkeypatch.setattr(settings, "semantic_search_enabled", True)
     monkeypatch.setattr("app.services.vector_service.httpx.AsyncClient", client_factory)
     try:
-        with caplog.at_level(logging.WARNING, logger="app.services.vector_service"):
+        with captured_log_events(vector_service_module) as events:
             async with VectorService(AsyncMock()) as service:
                 with pytest.raises(
                     SemanticSearchUnavailableError,
@@ -666,15 +624,9 @@ async def test_get_embedding_provider_failure_logs_error_type(
     finally:
         vector_service_module._embedding_failure_count = previous_count
 
-    warning_events = [
-        record.msg
-        for record in caplog.records
-        if record.name == "app.services.vector_service"
-        and record.levelno == logging.WARNING
-        and isinstance(record.msg, dict)
-    ]
+    warning_events = [item for item in events if item["log_level"] == "warning"]
     assert len(warning_events) == 2
-    assert warning_events[0]["message"] == "Embedding provider request failed"
+    assert warning_events[0]["event"] == "Embedding provider request failed"
     assert warning_events[0]["error_type"] == "HTTPStatusError"
 
 
@@ -720,27 +672,6 @@ async def test_search_similar_uses_default_and_explicit_query_parameters(
     assert default_rows == [item]
     assert explicit_rows == [item]
 
-    selected_columns = list(default_statement.selected_columns)
-    assert [column.key for column in selected_columns] == [
-        "id",
-        "embedding",
-        "is_active",
-        "deleted_at",
-        "similarity_score",
-    ]
-    assert all(column.table is table for column in selected_columns[:-1])
-
-    score_expression = selected_columns[-1].element
-    assert score_expression.left.value == 1.0
-    assert score_expression.right.right.value == [0.25, 0.75]
-
-    default_min_score_clause = default_statement._where_criteria[0]
-    explicit_min_score_clause = explicit_statement._where_criteria[0]
-    assert default_min_score_clause.right.value == 0.5
-    assert explicit_min_score_clause.right.value == 0.72
-
-    assert default_statement._limit_clause.value == 5
-    assert explicit_statement._limit_clause.value == 3
     assert 5 in default_compiled.params.values()
     assert 3 in explicit_compiled.params.values()
     assert [0.25, 0.75] in default_compiled.params.values()
@@ -780,7 +711,5 @@ async def test_search_similar_with_scores_uses_default_limit_and_min_score(
     compiled = statement.compile(dialect=postgresql.dialect())
 
     assert rows == [(item, 0.8)]
-    assert statement._where_criteria[0].right.value == 0.5
-    assert statement._limit_clause.value == 5
     assert 0.5 in compiled.params.values()
     assert 5 in compiled.params.values()

@@ -309,3 +309,73 @@ def test_verify_token_expired(sample_attendance, fixed_now):
     grace_time = datetime.datetime.fromtimestamp(1767269399, datetime.UTC)
     payload = verify_token(token, sample_attendance, now=grace_time)
     assert payload.user_id == sample_attendance.user_id
+
+
+def test_server_secret_rejects_whitespace_and_falls_back_to_secret_key(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(settings, "attendance_token_secret", "   ")
+    monkeypatch.setattr(settings, "secret_key", "  \t  ")
+    with pytest.raises(AttendanceTokenError) as exc_info:
+        compute_secret_hmac("badge-material")
+    assert str(exc_info.value) == "Attendance token secret is not configured"
+
+    monkeypatch.setattr(settings, "attendance_token_secret", "")
+    monkeypatch.setattr(settings, "secret_key", "fallback-signing-key")
+    digest_via_fallback = compute_secret_hmac("badge-material")
+
+    monkeypatch.setattr(settings, "attendance_token_secret", "fallback-signing-key")
+    monkeypatch.setattr(settings, "secret_key", "unused-other-key")
+    assert compute_secret_hmac("badge-material") == digest_via_fallback
+
+
+def test_payload_encode_outputs_sorted_compact_json_bytes() -> None:
+    badge_value = "badge-alpha"
+    payload = AttendanceTokenPayload(
+        purpose=TOKEN_PURPOSE,
+        event_id=uuid.UUID("d03e5d4f-2ebb-48b7-baf6-a2c9676ffc5e"),
+        user_id=uuid.UUID("53596bea-03c9-4dc0-a92d-a3960744b14d"),
+        secret=badge_value,
+        issued_at=100,
+        expires_at=400,
+    )
+    assert payload.encode() == (
+        b'{"eid":"d03e5d4f-2ebb-48b7-baf6-a2c9676ffc5e",'
+        b'"exp":400,"iat":100,"sec":"badge-alpha",'
+        b'"sub":"event_attendance",'
+        b'"uid":"53596bea-03c9-4dc0-a92d-a3960744b14d"}'
+    )
+
+
+def test_verify_token_exact_error_messages(
+    sample_attendance: DummyAttendance, fixed_now: datetime.datetime
+) -> None:
+    ensure_secret_material(sample_attendance)
+    valid_token = issue_token(sample_attendance, now=fixed_now, ttl_seconds=300)
+    payload_b64, signature_b64 = valid_token.split(".", 1)
+
+    with pytest.raises(AttendanceTokenInvalid) as exc_struct:
+        verify_token("nodots", sample_attendance, now=fixed_now)
+    assert str(exc_struct.value) == "Token structure is invalid"
+
+    non_canonical_payload = base64.b64encode(b'{"sub":"event_attendance"}').decode(
+        "ascii"
+    )
+    with pytest.raises(AttendanceTokenInvalid) as exc_payload:
+        verify_token(
+            f"{non_canonical_payload}.{signature_b64}",
+            sample_attendance,
+            now=fixed_now,
+        )
+    assert str(exc_payload.value) == "Token payload encoding is non-canonical"
+
+    with pytest.raises(AttendanceTokenInvalid) as exc_sig:
+        verify_token(
+            f"{payload_b64}.{signature_b64}=", sample_attendance, now=fixed_now
+        )
+    assert str(exc_sig.value) == "Token signature encoding is non-canonical"
+
+    expired_time = datetime.datetime.fromtimestamp(1767269400, datetime.UTC)
+    with pytest.raises(AttendanceTokenExpired) as exc_exp:
+        verify_token(valid_token, sample_attendance, now=expired_time)
+    assert str(exc_exp.value) == "Token has expired"

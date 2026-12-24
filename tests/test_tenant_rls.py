@@ -11,15 +11,18 @@ import pytest
 from authzed.api.v1 import CheckPermissionResponse
 from fastapi import FastAPI, Request
 from fastapi.testclient import TestClient
+from structlog.contextvars import clear_contextvars, get_contextvars
 
 from app.auth.rbac import PermissionChecker
 from app.core.db.listeners import set_pg_tenant_context
 from app.core.middleware.tenant import TenantContextMiddleware
 from app.core.tenant import (
+    bypass_rls_ctx,
     get_bypass_rls,
     get_current_tenant,
     set_bypass_rls,
     set_current_tenant,
+    tenant_id_ctx,
 )
 from app.models.tenant import Tenant
 
@@ -286,3 +289,311 @@ async def test_spicedb_permission_checker_tenant_campus() -> None:
             campus_id, "edit", user_id
         )
         assert has_campus_perm_denied is False
+
+
+@pytest.mark.asyncio
+async def test_tenant_middleware_passes_non_http_scope_through_unchanged() -> None:
+    seen: list[tuple[dict[str, object], object, object]] = []
+
+    async def inner(scope, receive, send) -> None:
+        seen.append((scope, receive, send))
+
+    async def receive() -> dict[str, object]:
+        return {"type": "lifespan.startup"}
+
+    async def send(_message: dict[str, object]) -> None:
+        return None
+
+    middleware = TenantContextMiddleware(inner, mvp_tenant_id=uuid.uuid4())
+    scope: dict[str, object] = {"type": "lifespan"}
+    t_token = tenant_id_ctx.set("outer-tenant")
+    b_token = bypass_rls_ctx.set(True)
+    try:
+        await middleware(scope, receive, send)
+        assert seen == [(scope, receive, send)]
+        assert "state" not in scope
+        assert tenant_id_ctx.get() == "outer-tenant"
+        assert bypass_rls_ctx.get() is True
+    finally:
+        bypass_rls_ctx.reset(b_token)
+        tenant_id_ctx.reset(t_token)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("use_mvp", [False, True])
+@pytest.mark.parametrize("include_headers_key", [True, False])
+@pytest.mark.parametrize("fail_downstream", [False, True])
+async def test_tenant_middleware_forwards_receive_sets_response_header_and_restores_context(
+    use_mvp: bool,
+    include_headers_key: bool,
+    fail_downstream: bool,
+) -> None:
+    signing_key = uuid.uuid4().hex
+    tenant_id = str(uuid.uuid4())
+    user_id = str(uuid.uuid4())
+    session_id = str(uuid.uuid4())
+    signature = hmac.new(
+        signing_key.encode(),
+        f"{user_id}:{session_id}:{tenant_id}".encode(),
+        hashlib.sha256,
+    ).hexdigest()
+
+    sent: list[dict[str, object]] = []
+    received: list[dict[str, object]] = []
+    observed_inside: dict[str, object] = {}
+
+    async def inner(scope, receive, send) -> None:
+        received.append(await receive())
+        observed_inside["state_tenant"] = scope["state"]["tenant_id"]
+        observed_inside["ctx_tenant"] = get_current_tenant()
+        observed_inside["ctx_bypass"] = get_bypass_rls()
+        observed_inside["log_tenant"] = get_contextvars().get("tenant_id")
+        start_msg: dict[str, object] = {
+            "type": "http.response.start",
+            "status": 200,
+        }
+        if include_headers_key:
+            start_msg["headers"] = [(b"x-keep", b"1")]
+        await send(start_msg)
+        await send(
+            {
+                "type": "http.response.body",
+                "body": b"ok",
+                "more_body": False,
+            }
+        )
+        if fail_downstream:
+            raise RuntimeError("downstream failure")
+
+    async def receive() -> dict[str, object]:
+        return {"type": "http.request", "body": b"payload", "more_body": False}
+
+    async def send(message: dict[str, object]) -> None:
+        sent.append(message)
+
+    middleware = TenantContextMiddleware(
+        inner,
+        internal_hmac_secret=signing_key,
+        mvp_tenant_id=uuid.UUID(tenant_id) if use_mvp else None,
+    )
+    scope = {
+        "type": "http",
+        "method": "POST",
+        "path": "/probe",
+        "query_string": b"",
+        "headers": [
+            (b"x-user-id", user_id.encode("ascii")),
+            (b"x-session-id", session_id.encode("ascii")),
+            (b"x-tenant-id", tenant_id.encode("ascii")),
+            (b"x-internal-signature", signature.encode("ascii")),
+        ],
+    }
+
+    clear_contextvars()
+    t_token = tenant_id_ctx.set("previous-tenant")
+    b_token = bypass_rls_ctx.set(True)
+    try:
+        if fail_downstream:
+            with pytest.raises(RuntimeError, match="downstream failure"):
+                await middleware(scope, receive, send)
+        else:
+            await middleware(scope, receive, send)
+
+        assert received == [
+            {"type": "http.request", "body": b"payload", "more_body": False}
+        ]
+        assert observed_inside == {
+            "state_tenant": tenant_id,
+            "ctx_tenant": tenant_id,
+            "ctx_bypass": False,
+            "log_tenant": tenant_id,
+        }
+        expected_headers = [(b"x-tenant-id", tenant_id.encode("ascii"))]
+        if include_headers_key:
+            expected_headers = [
+                (b"x-keep", b"1"),
+                (b"x-tenant-id", tenant_id.encode("ascii")),
+            ]
+        assert sent == [
+            {
+                "type": "http.response.start",
+                "status": 200,
+                "headers": expected_headers,
+            },
+            {
+                "type": "http.response.body",
+                "body": b"ok",
+                "more_body": False,
+            },
+        ]
+        assert tenant_id_ctx.get() == "previous-tenant"
+        assert bypass_rls_ctx.get() is True
+        assert "tenant_id" not in get_contextvars()
+    finally:
+        bypass_rls_ctx.reset(b_token)
+        tenant_id_ctx.reset(t_token)
+        clear_contextvars()
+
+
+@pytest.mark.asyncio
+async def test_tenant_middleware_rejects_malformed_identity_and_signature_boundaries() -> (
+    None
+):
+    signing_key = uuid.uuid4().hex
+    tenant_id = str(uuid.uuid4())
+    user_id = str(uuid.uuid4())
+    session_id = str(uuid.uuid4())
+
+    def sign(u: str, s: str, t: str) -> str:
+        return hmac.new(
+            signing_key.encode(), f"{u}:{s}:{t}".encode(), hashlib.sha256
+        ).hexdigest()
+
+    cases: list[tuple[str, list[tuple[bytes, bytes]], str]] = [
+        (
+            "missing-user-id",
+            [
+                (b"x-session-id", session_id.encode("ascii")),
+                (b"x-tenant-id", tenant_id.encode("ascii")),
+                (
+                    b"x-internal-signature",
+                    sign("", session_id, tenant_id).encode("ascii"),
+                ),
+            ],
+            "",
+        ),
+        (
+            "missing-session-id",
+            [
+                (b"x-user-id", user_id.encode("ascii")),
+                (b"x-tenant-id", tenant_id.encode("ascii")),
+                (b"x-internal-signature", sign(user_id, "", tenant_id).encode("ascii")),
+            ],
+            "",
+        ),
+        (
+            "colon-in-user-id",
+            [
+                (b"x-user-id", b"user:extra"),
+                (b"x-session-id", session_id.encode("ascii")),
+                (b"x-tenant-id", tenant_id.encode("ascii")),
+                (
+                    b"x-internal-signature",
+                    sign("user:extra", session_id, tenant_id).encode("ascii"),
+                ),
+            ],
+            "",
+        ),
+        (
+            "colon-in-session-id",
+            [
+                (b"x-user-id", user_id.encode("ascii")),
+                (b"x-session-id", b"sess:extra"),
+                (b"x-tenant-id", tenant_id.encode("ascii")),
+                (
+                    b"x-internal-signature",
+                    sign(user_id, "sess:extra", tenant_id).encode("ascii"),
+                ),
+            ],
+            "",
+        ),
+        (
+            "sig-len-63",
+            [
+                (b"x-user-id", user_id.encode("ascii")),
+                (b"x-session-id", session_id.encode("ascii")),
+                (b"x-tenant-id", tenant_id.encode("ascii")),
+                (
+                    b"x-internal-signature",
+                    sign(user_id, session_id, tenant_id)[:63].encode("ascii"),
+                ),
+            ],
+            "",
+        ),
+        (
+            "sig-len-65",
+            [
+                (b"x-user-id", user_id.encode("ascii")),
+                (b"x-session-id", session_id.encode("ascii")),
+                (b"x-tenant-id", tenant_id.encode("ascii")),
+                (
+                    b"x-internal-signature",
+                    (sign(user_id, session_id, tenant_id) + "0").encode("ascii"),
+                ),
+            ],
+            "",
+        ),
+        (
+            "sig-non-ascii-64",
+            [
+                (b"x-user-id", user_id.encode("ascii")),
+                (b"x-session-id", session_id.encode("ascii")),
+                (b"x-tenant-id", tenant_id.encode("ascii")),
+                (b"x-internal-signature", b"\xe9" * 64),
+            ],
+            "",
+        ),
+        (
+            "tenant-truncated-over-64",
+            [
+                (b"x-user-id", user_id.encode("ascii")),
+                (b"x-session-id", session_id.encode("ascii")),
+                (b"x-tenant-id", (tenant_id + ("a" * 40)).encode("ascii")),
+                (
+                    b"x-internal-signature",
+                    sign(user_id, session_id, tenant_id).encode("ascii"),
+                ),
+            ],
+            "",
+        ),
+        (
+            "tenant-strips-unsafe-chars",
+            [
+                (b"x-user-id", user_id.encode("ascii")),
+                (b"x-session-id", session_id.encode("ascii")),
+                (b"x-tenant-id", f"!{tenant_id}$".encode("ascii")),
+                (
+                    b"x-internal-signature",
+                    sign(user_id, session_id, tenant_id).encode("ascii"),
+                ),
+            ],
+            tenant_id,
+        ),
+        (
+            "empty-tenant-header",
+            [
+                (b"x-user-id", user_id.encode("ascii")),
+                (b"x-session-id", session_id.encode("ascii")),
+                (
+                    b"x-internal-signature",
+                    sign(user_id, session_id, "").encode("ascii"),
+                ),
+            ],
+            "",
+        ),
+    ]
+
+    observed: dict[str, str] = {}
+
+    async def inner(scope, _receive, _send) -> None:
+        observed["state"] = scope["state"]["tenant_id"]
+        observed["ctx"] = get_current_tenant()
+
+    async def receive() -> dict[str, object]:
+        return {"type": "http.request", "body": b"", "more_body": False}
+
+    async def send(_message: dict[str, object]) -> None:
+        return None
+
+    middleware = TenantContextMiddleware(inner, internal_hmac_secret=signing_key)
+    for label, headers, expected in cases:
+        observed.clear()
+        scope = {
+            "type": "http",
+            "method": "GET",
+            "path": "/probe",
+            "query_string": b"",
+            "headers": headers,
+        }
+        await middleware(scope, receive, send)
+        assert observed == {"state": expected, "ctx": expected}, label

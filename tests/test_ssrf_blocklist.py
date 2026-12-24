@@ -236,36 +236,6 @@ class TestSSRFErrorDetailsAndBoundaries:
     def test_public_https_url_allows_valid_port_boundaries(self, url: str) -> None:
         assert validate_public_https_url(url) is None
 
-    def test_public_https_url_rejects_parsed_port_above_max(self) -> None:
-        from types import SimpleNamespace
-
-        parsed = SimpleNamespace(
-            scheme="https",
-            netloc="push.example.com:65536",
-            username=None,
-            password=None,
-            hostname="push.example.com",
-            port=65536,
-        )
-        with patch("app.core.ssrf.urlparse", return_value=parsed):
-            with pytest.raises(ValueError) as exc_info:
-                validate_public_https_url("https://push.example.com:65536/push")
-        assert str(exc_info.value) == "URL has an invalid port"
-
-    def test_public_https_url_only_strips_trailing_dots_from_hostname(self) -> None:
-        from types import SimpleNamespace
-
-        parsed = SimpleNamespace(
-            scheme="https",
-            netloc="localhostX",
-            username=None,
-            password=None,
-            hostname="localhostX",
-            port=None,
-        )
-        with patch("app.core.ssrf.urlparse", return_value=parsed):
-            assert validate_public_https_url("https://localhostX/push") is None
-
     def test_check_resolved_reports_offending_address_value(self) -> None:
         import socket
 

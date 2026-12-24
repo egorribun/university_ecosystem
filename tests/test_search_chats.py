@@ -321,3 +321,21 @@ async def test_chat_database_failure_degrades_without_logging_the_search_text(
     assert logged == [
         (("unified_search_chats_unavailable",), {"error_type": "OperationalError"})
     ]
+
+
+@pytest.mark.asyncio
+async def test_search_folds_cyrillic_yo_and_e_in_titles_and_member_names(
+    user_factory, make_chat, search
+):
+    me = await user_factory(full_name="Maria Orlova")
+    peer = await user_factory(full_name="петр семенов")
+    forest = await make_chat(me, name="зеленая поляна")
+    hedgehog = await make_chat(me, name="ежик")
+    direct = await make_chat(me, peer, kind="dm", minutes=1)
+
+    assert [row[0] for row in await search(me, "зелёная")] == [forest.id]
+    assert [row[0] for row in await search(me, "ЗЕЛЁНАЯ")] == [forest.id]
+    assert [row[0] for row in await search(me, "ёжик")] == [hedgehog.id]
+    assert [row[0] for row in await search(me, "Ёжик")] == [hedgehog.id]
+    assert [row[0] for row in await search(me, "сёменов")] == [direct.id]
+    assert [row[0] for row in await search(me, "Сёменов")] == [direct.id]

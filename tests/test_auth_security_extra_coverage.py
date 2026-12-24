@@ -8,7 +8,7 @@ import threading
 import uuid
 from collections.abc import Generator
 from concurrent.futures import ThreadPoolExecutor
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, timedelta, tzinfo
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, PropertyMock, mock_open, patch
 
@@ -624,3 +624,239 @@ def test_auth_primitives_are_not_shared_between_event_loops(primitive: str) -> N
 
     assert first[0] is first[1]
     assert first[0] is not second[0]
+
+
+def test_mint_pure_jwt_uses_utc_clock_and_sets_claims(
+    hs_registry: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    class _OffsetClock(datetime):
+        @classmethod
+        def now(cls, tz: tzinfo | None = None) -> datetime:
+            if tz is None:
+                return datetime(2026, 6, 15, 15, 0, 0)
+            return datetime(2026, 6, 15, 12, 0, 0, tzinfo=UTC).astimezone(tz)
+
+    monkeypatch.setattr(sec, "datetime", _OffsetClock)
+    monkeypatch.setattr(settings, "jwt_active_kid", "hskey")
+
+    token = sec._mint_pure_jwt(
+        "user-42", expires_minutes=15, extra_claims={"role": "admin"}
+    )
+    header = jwt.get_unverified_header(token)
+    decoded = jwt.decode(
+        token,
+        _HS_KEY,
+        algorithms=["HS256"],
+        audience=settings.jwt_audience,
+        issuer=settings.jwt_issuer,
+        options={"verify_exp": False, "verify_nbf": False},
+    )
+    assert header["kid"] == "hskey"
+    assert decoded["sub"] == "user-42"
+    assert decoded["aud"] == settings.jwt_audience
+    assert decoded["iss"] == settings.jwt_issuer
+    assert decoded["iat"] == 1781524800
+    assert decoded["nbf"] == 1781524800
+    assert decoded["exp"] == 1781525700
+    assert decoded["is_active"] is True
+    assert decoded["role"] == "admin"
+
+    default_token = sec._mint_pure_jwt("user-42", extra_claims={"is_active": False})
+    default_decoded = jwt.decode(
+        default_token,
+        _HS_KEY,
+        algorithms=["HS256"],
+        audience=settings.jwt_audience,
+        issuer=settings.jwt_issuer,
+        options={"verify_exp": False, "verify_nbf": False},
+    )
+    assert (
+        default_decoded["exp"] == 1781524800 + settings.access_token_expire_minutes * 60
+    )
+    assert default_decoded["is_active"] is False
+
+
+def test_validate_password_policy_length_boundaries_and_locales(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(settings, "password_min_length", 12)
+    monkeypatch.setattr(settings, "password_max_length", 200)
+    monkeypatch.setattr(settings, "password_require_uppercase", False)
+    monkeypatch.setattr(settings, "password_require_lowercase", False)
+    monkeypatch.setattr(settings, "password_require_digit", False)
+    monkeypatch.setattr(settings, "password_require_special", False)
+    monkeypatch.setattr(settings, "password_min_character_classes", 0)
+    monkeypatch.setattr(settings, "password_zxcvbn_min_score", 0)
+
+    sec._validate_password_policy("a" * 12, locale="en")
+    sec._validate_password_policy("a" * 200, locale="en")
+
+    for candidate, code in (
+        ("a" * 11, "password_too_short"),
+        ("a" * 201, "password_too_long"),
+    ):
+        with pytest.raises(sec.PasswordPolicyError) as exc_en:
+            sec._validate_password_policy(candidate, locale="en")
+        assert exc_en.value.code == code
+        assert (
+            str(exc_en.value) == "Password must be between 12 and 200 characters long."
+        )
+
+        with pytest.raises(sec.PasswordPolicyError) as exc_ru:
+            sec._validate_password_policy(candidate, locale="ru")
+        assert exc_ru.value.code == code
+        assert str(exc_ru.value) == "Пароль должен содержать от 12 до 200 символов."
+
+
+@pytest.mark.parametrize(
+    ("setting_name", "missing_candidate", "passing_candidate", "en_label", "ru_label"),
+    [
+        (
+            "password_require_uppercase",
+            "abcdefgh12!@",
+            "Abcdefgh12!@",
+            "uppercase letters",
+            "заглавные буквы",
+        ),
+        (
+            "password_require_lowercase",
+            "ABCDEFGH12!@",
+            "aBCDEFGH12!@",
+            "lowercase letters",
+            "строчные буквы",
+        ),
+        (
+            "password_require_digit",
+            "ABCDEFGHab!@",
+            "ABCDEFGHab1@",
+            "digits",
+            "цифры",
+        ),
+        (
+            "password_require_special",
+            "ABCDEFGHab12",
+            "ABCDEFGHab1!",
+            "symbols",
+            "специальные символы",
+        ),
+    ],
+)
+def test_validate_password_policy_required_classes_each_rule_and_locale(
+    monkeypatch: pytest.MonkeyPatch,
+    setting_name: str,
+    missing_candidate: str,
+    passing_candidate: str,
+    en_label: str,
+    ru_label: str,
+) -> None:
+    for name in (
+        "password_require_uppercase",
+        "password_require_lowercase",
+        "password_require_digit",
+        "password_require_special",
+    ):
+        monkeypatch.setattr(settings, name, name == setting_name)
+    monkeypatch.setattr(settings, "password_min_character_classes", 0)
+    monkeypatch.setattr(settings, "password_zxcvbn_min_score", 0)
+
+    sec._validate_password_policy(passing_candidate, locale="en")
+
+    with pytest.raises(sec.PasswordPolicyError) as exc_en:
+        sec._validate_password_policy(missing_candidate, locale="en")
+    assert exc_en.value.code == "password_missing_classes"
+    assert str(exc_en.value) == f"Password must include: {en_label}."
+
+    with pytest.raises(sec.PasswordPolicyError) as exc_ru:
+        sec._validate_password_policy(missing_candidate, locale="ru")
+    assert exc_ru.value.code == "password_missing_classes"
+    assert str(exc_ru.value) == f"Пароль должен содержать: {ru_label}."
+
+
+def test_validate_password_policy_min_classes_boundaries_and_locales(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(settings, "password_require_uppercase", False)
+    monkeypatch.setattr(settings, "password_require_lowercase", False)
+    monkeypatch.setattr(settings, "password_require_digit", False)
+    monkeypatch.setattr(settings, "password_require_special", False)
+    monkeypatch.setattr(settings, "password_zxcvbn_min_score", 0)
+
+    monkeypatch.setattr(settings, "password_min_character_classes", 1)
+    with pytest.raises(sec.PasswordPolicyError) as exc_one:
+        sec._validate_password_policy("中" * 12, locale="en")
+    assert exc_one.value.code == "password_missing_classes"
+    assert str(exc_one.value) == (
+        "Password must include at least 1 of the following categories: "
+        "uppercase letters, lowercase letters, digits, symbols."
+    )
+
+    monkeypatch.setattr(settings, "password_min_character_classes", 3)
+    with pytest.raises(sec.PasswordPolicyError) as exc_en:
+        sec._validate_password_policy("qv9nt2hkm8r3", locale="en")
+    assert exc_en.value.code == "password_missing_classes"
+    assert str(exc_en.value) == (
+        "Password must include at least 3 of the following categories: "
+        "uppercase letters, lowercase letters, digits, symbols."
+    )
+
+    with pytest.raises(sec.PasswordPolicyError) as exc_ru:
+        sec._validate_password_policy("qv9nt2hkm8r3", locale="ru")
+    assert exc_ru.value.code == "password_missing_classes"
+    assert str(exc_ru.value) == (
+        "Пароль должен содержать минимум 3 из следующих категорий: "
+        "заглавные буквы, строчные буквы, цифры, специальные символы."
+    )
+
+    monkeypatch.setattr(settings, "password_min_character_classes", 2)
+    sec._validate_password_policy("qv9nt2hkm8r3", locale="en")
+
+
+def test_validate_password_policy_zxcvbn_truncation_and_strength_locales(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(settings, "password_require_uppercase", False)
+    monkeypatch.setattr(settings, "password_require_lowercase", False)
+    monkeypatch.setattr(settings, "password_require_digit", False)
+    monkeypatch.setattr(settings, "password_require_special", False)
+    monkeypatch.setattr(settings, "password_min_character_classes", 0)
+    monkeypatch.setattr(settings, "password_zxcvbn_min_score", 2)
+
+    strong = ("Tr0ub4dor&3!Xy7Mn-Qp" * 4)[:73]
+    sec._validate_password_policy(strong, locale="en")
+
+    weak = "a" * 73
+    with pytest.raises(sec.PasswordPolicyError) as exc_en:
+        sec._validate_password_policy(weak, locale="en")
+    assert exc_en.value.code == "password_too_weak"
+    assert str(exc_en.value) == "Password is too weak. Use a stronger password."
+
+    with pytest.raises(sec.PasswordPolicyError) as exc_ru:
+        sec._validate_password_policy(weak, locale="ru")
+    assert exc_ru.value.code == "password_too_weak"
+    assert (
+        str(exc_ru.value) == "Пароль слишком простой. Используйте более сложный пароль."
+    )
+
+
+def test_decode_token_rejects_mismatched_issuer_and_audience(
+    hs_registry: None,
+) -> None:
+    headers = {"kid": "hskey"}
+    wrong_iss = {**_claims(), "iss": "https://wrong-issuer.invalid"}
+    wrong_aud = {**_claims(), "aud": "wrong-audience"}
+
+    assert decode_token(jwt.encode(wrong_iss, _HS_KEY, headers=headers)) is None
+    assert decode_token(jwt.encode(wrong_aud, _HS_KEY, headers=headers)) is None
+
+
+@pytest.mark.asyncio
+async def test_get_password_hash_forwards_arguments_to_sync_hasher() -> None:
+    with pytest.raises(sec.PasswordPolicyError) as exc:
+        await sec.get_password_hash("short", locale="ru", validate_policy=True)
+    assert exc.value.code == "password_too_short"
+    assert str(exc.value) == "Пароль должен содержать от 12 до 200 символов."
+
+    hashed = await sec.get_password_hash("short", validate_policy=False)
+    assert hashed.startswith("$argon2id$")
+    assert await sec.verify_password("short", hashed) is True
+    assert await sec.verify_password("other", hashed) is False
