@@ -2,7 +2,7 @@
 
 Only the outer boundaries are replaced: the revocation store, the Redis session
 cache, the session repository and the database session. The requests ask for
-English so that an answer in the default language would be noticed.
+Russian so that an answer in the default language would be noticed.
 """
 
 from __future__ import annotations
@@ -28,7 +28,7 @@ _KEY = "gateway-signing-value-for-tests"
 _USER_ID = UUID("11111111-1111-4111-8111-111111111111")
 _TENANT = UUID("22222222-2222-4222-8222-222222222222")
 _SESSION_ID = "session-one"
-_REFUSED = translate("errors.auth.credentials_invalid", locale="en")
+_REFUSED = translate("errors.auth.credentials_invalid", locale="ru")
 
 
 def _signature(*parts: object) -> str:
@@ -38,7 +38,7 @@ def _signature(*parts: object) -> str:
 
 def _request(headers: dict[str, str] | None = None) -> SimpleNamespace:
     return SimpleNamespace(
-        headers={"Accept-Language": "en", **(headers or {})},
+        headers={"Accept-Language": "ru", **(headers or {})},
         state=SimpleNamespace(),
     )
 
@@ -166,8 +166,11 @@ async def test_gateway_identity_with_a_wrong_signature_is_refused(stores, header
     with patch.object(module, "_logger") as log:
         await _assert_refused(stores, _gateway_request(**headers))
 
-    log.warning.assert_called_once()
-    assert log.warning.call_args.args[1:] == (str(_USER_ID),)
+    log.warning.assert_called_once_with(
+        "X-Internal-Signature verification failed for X-User-ID=%s — "
+        "possible gateway bypass or missing INTERNAL_HMAC_SECRET on gateway",
+        str(_USER_ID),
+    )
     assert stores.queries == []
 
 
@@ -256,8 +259,8 @@ async def test_without_a_full_gateway_identity_the_token_decides(stores, headers
             request, "the-token", stores.db, stores.cache
         )
 
-    decode.assert_called_once_with(request, "the-token", "en")
-    validate.assert_called_once_with({"tenant_id": str(_TENANT)}, "en")
+    decode.assert_called_once_with(request, "the-token", "ru")
+    validate.assert_called_once_with({"tenant_id": str(_TENANT)}, "ru")
     assert stores.queries[0][1:3] == (_USER_ID, "token-session")
 
 
@@ -530,7 +533,7 @@ def test_missing_step_up_asks_for_it_and_names_the_session(monkeypatch, verified
     assert caught.value.status_code == 428
     assert caught.value.detail == {
         "error": "mfa_step_up_required",
-        "message": translate("errors.auth.mfa_step_up_required", locale="en"),
+        "message": translate("errors.auth.mfa_step_up_required", locale="ru"),
         "session_id": str(request.state.active_session.id),
     }
 
@@ -567,4 +570,4 @@ def test_step_up_without_a_session_is_forbidden(state):
         module._enforce_fresh_mfa(request)
 
     assert caught.value.status_code == 403
-    assert caught.value.detail == translate("errors.forbidden", locale="en")
+    assert caught.value.detail == translate("errors.forbidden", locale="ru")
