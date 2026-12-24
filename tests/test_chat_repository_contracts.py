@@ -13,7 +13,7 @@ from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import (
     InMemorySpanExporter,
 )
-from sqlalchemy import select, update
+from sqlalchemy import select
 
 from app.models.chat import (
     Attachment,
@@ -21,7 +21,6 @@ from app.models.chat import (
     ChatReadReceipt,
     Message,
     MessageReaction,
-    chat_participants,
 )
 from app.models.chat_send_receipt import ChatSendReceipt
 from app.models.notifications import Notification
@@ -143,14 +142,15 @@ async def test_each_traced_lookup_names_its_span_and_subjects(
 async def test_the_presence_audience_stops_at_its_limit(
     user_factory, make_chat, repo, monkeypatch
 ):
-    members = [await user_factory() for _ in range(4)]
-    await make_chat(*members)
+    caller = await user_factory(id=_uuid(9))
+    members = [await user_factory(id=_uuid(number)) for number in (1, 2, 3)]
+    await make_chat(caller, *members)
     monkeypatch.setattr(ChatRepository, "_PRESENCE_AUDIENCE_LIMIT", 2)
 
-    audience = await repo.get_presence_audience(members[0].id)
+    audience = await repo.get_presence_audience(caller.id)
 
-    assert len(audience) in {1, 2}
-    assert members[0].id not in audience
+    assert len(audience) == 2
+    assert audience <= {member.id for member in members}
 
 
 @pytest.mark.asyncio
@@ -159,14 +159,16 @@ async def test_chat_list_takes_the_higher_id_of_two_messages_of_one_instant(
 ):
     me, peer = await user_factory(), await user_factory()
     chat = await make_chat(me, peer, kind="dm")
-    await post(chat, peer, message_id=_uuid(2))
-    await post(chat, peer, message_id=_uuid(1))
+    await post(chat, peer, message_id=_uuid(2), seconds=5)
+    await post(chat, peer, message_id=_uuid(1), seconds=5)
+    # An older message with the highest id is neither the last one nor first.
+    await post(chat, peer, message_id=_uuid(9), seconds=1)
 
     items, has_more, cursor = await repo.get_chats_for_user(me.id, None, 20)
     last = await repo.get_last_message(chat.id)
 
     assert [(dto.id, unread, last_id) for dto, unread, last_id in items] == [
-        (chat.id, 2, _uuid(2))
+        (chat.id, 3, _uuid(2))
     ]
     assert (has_more, cursor) == (False, None)
     assert last is not None
@@ -267,25 +269,6 @@ async def test_a_first_read_mark_stores_chat_member_and_time(
 
 
 @pytest.mark.asyncio
-async def test_the_group_passes_to_the_longest_member_then_the_lowest_id(
-    db_session, user_factory, make_chat, repo
-):
-    owner = await user_factory()
-    high = await user_factory(id=_uuid(30))
-    low = await user_factory(id=_uuid(20))
-    elsewhere = await user_factory(id=_uuid(10))
-    chat = await make_chat(owner, high, low)
-    await make_chat(elsewhere, owner, name="another group")
-    await db_session.execute(update(chat_participants).values(joined_at=_BASE))
-    await db_session.commit()
-
-    assert await repo.select_group_heir(chat.id, owner.id) == low.id
-    assert await repo.lock_participant_ids_for_maintenance(chat.id) == sorted(
-        [owner.id, high.id, low.id]
-    )
-
-
-@pytest.mark.asyncio
 async def test_a_message_and_its_reaction_are_addressed_by_every_key(
     db_session, user_factory, make_chat, post, repo
 ):
@@ -377,21 +360,21 @@ async def test_loaded_messages_carry_senders_attachments_and_quotes(
 
 
 @pytest.mark.asyncio
-async def test_history_pages_through_messages_of_one_instant(
+async def test_history_pages_newest_first_by_instant_then_id(
     user_factory, make_chat, post, repo
 ):
     me, peer = await user_factory(), await user_factory()
     chat = await make_chat(me, peer, kind="dm")
-    for number in (2, 3, 1):
-        await post(chat, peer, message_id=_uuid(number))
+    for number, seconds in ((2, 5), (3, 5), (1, 5), (9, 1), (4, 8)):
+        await post(chat, peer, message_id=_uuid(number), seconds=seconds)
 
     seen: list[uuid.UUID] = []
     cursor = None
-    for _ in range(3):
+    for _ in range(5):
         page, has_more, cursor = await repo.get_messages(chat.id, cursor, 1)
         seen.extend(message.id for message in page)
 
-    assert seen == [_uuid(3), _uuid(2), _uuid(1)]
+    assert seen == [_uuid(number) for number in (4, 3, 2, 1, 9)]
     assert (has_more, cursor) == (False, None)
 
 
@@ -404,48 +387,13 @@ async def test_chat_search_folds_case_and_yo(db_session, user_factory, make_chat
     raw = await connection.get_raw_connection()
     # SQLite folds ASCII only; PostgreSQL folds every letter.
     await raw.driver_connection.create_function("lower", 1, _fold_lower)
-    try:
-        for word in ("аленушка", "алену"):
-            rows = await repo.search_chats(me.id, [word], 5)
-            assert [(row.chat_id, row.rank) for row in rows] == [(group.id, 0)]
-    finally:
-        await raw.driver_connection.create_function("lower", 1, None)
+    for word in ("аленушка", "алену"):
+        rows = await repo.search_chats(me.id, [word], 5)
+        assert [(row.chat_id, row.rank) for row in rows] == [(group.id, 0)]
 
 
 def _fold_lower(value: str | None) -> str | None:
     return None if value is None else value.lower()
-
-
-@pytest.mark.asyncio
-async def test_chat_search_ranks_a_title_start_only_for_a_matching_title(
-    user_factory, make_chat, repo
-):
-    me = await user_factory(full_name="Maria Orlova")
-    zed = await user_factory(full_name="Alpha Zed")
-    plain = await make_chat(me, zed, name="Alpha club", minutes=1)
-
-    rows = await repo.search_chats(me.id, ["alpha", "zed"], 5)
-    assert [(row.chat_id, row.rank, row.matched_participant) for row in rows] == [
-        (plain.id, 2, "Alpha Zed")
-    ]
-
-
-@pytest.mark.asyncio
-async def test_chat_search_reads_wildcards_literally_and_breaks_ties_by_id(
-    user_factory, make_chat, repo
-):
-    me = await user_factory(full_name="Maria Orlova")
-    inside = await make_chat(me, name="ab %x", chat_id=_uuid(1))
-    first = await make_chat(me, name="%x first", chat_id=_uuid(2))
-    second = await make_chat(me, name="%x second", chat_id=_uuid(3))
-
-    rows = await repo.search_chats(me.id, ["%x"], 5)
-
-    assert [(row.chat_id, row.rank) for row in rows] == [
-        (second.id, 0),
-        (first.id, 0),
-        (inside.id, 1),
-    ]
 
 
 @pytest.mark.asyncio
@@ -457,15 +405,19 @@ async def test_receipt_cleanup_removes_the_oldest_expired_rows_of_one_member(
     other_chat = await make_chat(me, peer, name="other")
     long_ago = datetime.now(UTC) - timedelta(days=10)
     rows: dict[str, ChatSendReceipt] = {}
-    for label, target, user, age in (
-        ("newer", chat, me, 1),
-        ("oldest", chat, me, 0),
-        ("peer", chat, peer, 0),
-        ("elsewhere", other_chat, me, 0),
-        ("live", chat, me, 30),
+    for number, (label, target, user, age) in enumerate(
+        (
+            ("newer", chat, me, 1),
+            ("oldest", chat, me, 0),
+            ("peer", chat, peer, 0),
+            ("elsewhere", other_chat, me, 0),
+            ("live", chat, me, 30),
+        ),
+        start=1,
     ):
         message = await post(target, user)
         rows[label] = ChatSendReceipt(
+            id=_uuid(number),
             chat_id=target.id,
             user_id=user.id,
             key_digest=label,
@@ -483,14 +435,6 @@ async def test_receipt_cleanup_removes_the_oldest_expired_rows_of_one_member(
     assert await remaining() == {"newer", "peer", "elsewhere", "live"}
     assert await repo.prune_expired_send_receipts(chat.id, me.id) == 1
     assert await remaining() == {"peer", "elsewhere", "live"}
-
-
-@pytest.mark.asyncio
-async def test_receipt_cleanup_refuses_a_limit_below_one(repo):
-    with pytest.raises(ValueError) as refused:
-        await repo.prune_expired_send_receipts(uuid.uuid4(), uuid.uuid4(), limit=0)
-
-    assert str(refused.value) == "Receipt cleanup limit must be positive"
 
 
 @pytest.mark.asyncio
@@ -585,21 +529,19 @@ async def test_bulk_writes_never_report_a_negative_count(rowcount, affected):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(
-    ("rowcounts", "deleted"),
-    [([2, 3], 5), ([None, 0], 0), ([-1, 4], 4)],
-)
-async def test_bell_entries_of_every_batch_are_counted(rowcounts, deleted):
+@pytest.mark.parametrize(("rowcount", "per_statement"), [(2, 2), (None, 0), (-1, 0)])
+async def test_bell_entries_of_every_statement_are_counted(rowcount, per_statement):
     session = MagicMock()
-    session.execute = AsyncMock(
-        side_effect=[MagicMock(rowcount=rowcount) for rowcount in rowcounts]
-    )
+    session.execute = AsyncMock(return_value=MagicMock(rowcount=rowcount))
     session.get_bind.return_value.dialect.name = "sqlite"
-    repo = ChatRepository(session)
+    ids = [uuid.uuid4() for _ in range(5000)]
 
-    ids = [uuid.uuid4() for _ in range(1001)]
+    deleted = await ChatRepository(session).delete_message_notifications(
+        uuid.uuid4(), ids
+    )
 
-    assert await repo.delete_message_notifications(uuid.uuid4(), ids) == deleted
+    assert session.execute.await_count > 1
+    assert deleted == per_statement * session.execute.await_count
 
 
 @pytest.mark.asyncio

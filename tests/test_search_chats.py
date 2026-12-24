@@ -321,3 +321,50 @@ async def test_chat_database_failure_degrades_without_logging_the_search_text(
     assert logged == [
         (("unified_search_chats_unavailable",), {"error_type": "OperationalError"})
     ]
+
+
+@pytest.mark.asyncio
+async def test_a_title_start_counts_only_when_the_title_matches(
+    user_factory, make_chat, search
+):
+    me = await user_factory(full_name="Maria Orlova")
+    zed = await user_factory(full_name="Alpha Zed")
+    by_member = await make_chat(me, zed, name="Alpha club", minutes=9)
+    by_title = await make_chat(me, name="Zed and alpha", minutes=1)
+
+    assert [row[0] for row in await search(me, "alpha zed")] == [
+        by_title.id,
+        by_member.id,
+    ]
+
+
+@pytest.mark.asyncio
+async def test_a_wildcard_word_ranks_first_only_at_the_start_of_a_title(
+    user_factory, make_chat, search
+):
+    me = await user_factory(full_name="Maria Orlova")
+    inside = await make_chat(me, name="ab %x", minutes=9)
+    start = await make_chat(me, name="%x start", minutes=1)
+
+    assert [row[0] for row in await search(me, "%x")] == [start.id, inside.id]
+
+
+@pytest.mark.asyncio
+async def test_chats_changed_at_one_instant_are_listed_by_id(
+    db_session, user_factory, search
+):
+    me = await user_factory(full_name="Maria Orlova")
+    for number in (1, 3, 2):
+        db_session.add(
+            Chat(
+                id=uuid.UUID(int=number),
+                chat_type="group",
+                name="Twin",
+                participants=[me],
+                created_at=_BASE,
+                updated_at=_BASE,
+            )
+        )
+    await db_session.commit()
+
+    assert [row[0].int for row in await search(me, "twin")] == [3, 2, 1]
