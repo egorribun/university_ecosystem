@@ -784,3 +784,16 @@ async def test_the_admin_decision_is_asked_about_that_account() -> None:
     assert await api._is_spicedb_admin(checker, user) is True
 
     checker.check_admin.assert_awaited_once_with(str(user.id), user=user)
+
+
+def test_profile_cache_needs_a_session_that_carries_a_signing_key() -> None:
+    request = _request({api.PROFILE_CACHE_HEADER: "{}", "Accept-Language": "ru"})
+    request.state.active_session = SimpleNamespace()
+
+    with pytest.raises(HTTPException) as refused:
+        api._enforce_profile_cache_integrity(request)
+
+    assert refused.value.status_code == 400
+    assert refused.value.detail == translate(
+        "errors.sessions.signing_key_missing", locale="ru"
+    )
