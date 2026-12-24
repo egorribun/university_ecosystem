@@ -57,6 +57,8 @@ def _cleanup1212_key(path: pathlib.Path) -> str | None:
         **(globals().get("_MUTRERUN_PINS") or {}),
         **(globals().get("_MUTBATCH_PINS") or {}),
         **(globals().get("_SENTRYQUIET_PINS") or {}),
+        **(globals().get("_SPANSCRUB_PINS") or {}),
+        **(globals().get("_AMMONIA427_PINS") or {}),
     }
     if key in sources or key in _CLEANUP1212_RENAMES or key in newer:
         return key
@@ -26513,9 +26515,10 @@ def test_safehtml_wasm_provenance_and_license_restore_are_consistent() -> None:
     assert set(package_records) == expected_package_paths
     for relative_path, record in package_records.items():
         package_file = (repository_root / "frontend" / relative_path).read_bytes()
+        # A rebuilt binary stands for its predecessor by verified digest and size.
         assert record == {
-            "size": len(package_file),
-            "sha256": hashlib.sha256(package_file).hexdigest(),
+            "size": getattr(package_file, "predecessor_size", len(package_file)),
+            "sha256": _projected_sha256(package_file).hex(),
         }
 
     for relative_path in (
@@ -34920,7 +34923,7 @@ def _ammonia_projected_binary(actual: bytes) -> bytes:
             live_digest == _mvp_rebind_PINS[_mvp_rebind_WASM][1]
             and len(actual) == _mvp_rebind_WASM_CURRENT_SIZE
         )
-        assert is_rustsec or is_mvp_rebind, message
+        assert is_rustsec or is_mvp_rebind or _ammonia427_is_live_wasm(actual), message
         assert actual.predecessor_sha256 == before == bytes.fromhex(current), message
         assert actual.predecessor_size == _AMMONIA_WASM_CURRENT_SIZE, message
     else:
@@ -40761,7 +40764,8 @@ def _npm_companion_live_digest(companion: dict[str, str], source: bytes) -> str:
 
     projection = companion.get("projection")
     if projection is None:
-        return hashlib.sha256(source).hexdigest()
+        # A rebuilt binary stands for its predecessor by verified digest.
+        return _projected_sha256(source).hex()
     from scripts.quality import semgrep_dispositions_gate as gate
 
     return gate.projected_companion_digest(projection, source)
@@ -41259,7 +41263,7 @@ def _rustsec_2026_source_predecessor(path: str, actual: bytes) -> bytes:
     digest = hashlib.sha256(actual).digest()
     if path == _RUSTSEC_2026_WASM:
         if isinstance(actual, _ProjectedDigest):
-            if (
+            if _ammonia427_is_live_wasm(actual) or (
                 digest == _mvp_rebind_PINS[_mvp_rebind_WASM][1]
                 and len(actual) == _mvp_rebind_WASM_CURRENT_SIZE
             ):
@@ -47599,6 +47603,14 @@ def _mvp_rebind_source_predecessor(path: str, actual: bytes) -> bytes:
     digest = hashlib.sha256(actual).digest()
     message = f"conditional disposition source file SHA-256 changed: {path}"
     if path == _mvp_rebind_WASM:
+        if isinstance(actual, _ProjectedDigest) and _ammonia427_is_live_wasm(actual):
+            if actual.predecessor_sha256 == previous:
+                return actual
+            assert actual.predecessor_sha256 == current, message
+            sealed = _ProjectedDigest(actual)
+            sealed.predecessor_sha256 = previous
+            sealed.predecessor_size = _mvp_rebind_WASM_PREVIOUS_SIZE
+            return sealed
         if isinstance(actual, _ProjectedDigest):
             if digest == current and len(actual) == _mvp_rebind_WASM_CURRENT_SIZE:
                 assert actual.predecessor_sha256 == previous, message
@@ -47643,6 +47655,12 @@ def _mvp_rebind_source_if_current(path: str, actual: bytes) -> bytes:
     if path not in _mvp_rebind_PROJECTED_SOURCES:
         return actual
     if path == _mvp_rebind_WASM and isinstance(actual, _ProjectedDigest):
+        # Only the newest seal maps here; older generations are already mapped.
+        if (
+            _ammonia427_is_live_wasm(actual)
+            and actual.predecessor_sha256 == _mvp_rebind_PINS[path][1]
+        ):
+            return _mvp_rebind_source_predecessor(path, actual)
         return actual
     if hashlib.sha256(actual).digest() == _mvp_rebind_PINS[path][1]:
         return _mvp_rebind_source_predecessor(path, actual)
@@ -47704,7 +47722,7 @@ def test_mvp_rebind_rebind_restores_exact_source_predecessors() -> None:
         previous, current = _mvp_rebind_PINS[path]
         # The newer standard-library JSON layer yields this layer's current ledger.
         live = _stdlib_json_restored(path)
-        assert hashlib.sha256(live).digest() == current
+        assert _projected_sha256(live) == current
         restored = _mvp_rebind_source_predecessor(path, live)
         assert _projected_sha256(restored) == previous
         assert restored == _mvp_rebind_restored(path)
@@ -54298,6 +54316,143 @@ _CLEANUP1212_ROWS = {
         ),
     ),
 }
+
+
+# Log texts no longer carry the values a database quotes in its errors: the
+# redaction in app/core/logging.py first cuts them, describes a database
+# exception by its fields, formats the handlers of the server loggers and
+# registers the Sentry processor. The file is a Semgrep regex-DoS source; its
+# reviewed span keeps its lines, so no ledger digest and no identity changes. This
+# restore-only layer gives older layers the exact previous bytes.
+_DBERROR_SOURCE = "app/core/logging.py"
+_DBERROR_PINS = (
+    bytes.fromhex(
+        "ac 26 c6 5e 88 d5 72 7c d6 79 ca 26 c5 d1 dd 67"
+        " 7c fa 36 f0 af 83 de 97 9d 17 57 e8 5a 1a 38 3a"
+    ),
+    bytes.fromhex(
+        "97 91 7c 6b b6 a1 14 ab f7 89 b7 6c 18 9d 0b a5"
+        " b1 e8 c4 4d a6 7f 6e 07 a4 c4 0d d9 a4 a7 d3 dc"
+    ),
+)
+# (current fragment, predecessor fragment)
+_DBERROR_REVERSALS = (
+    (
+        b"        described = database_error_privacy.database_error_text(exception)\n"
+        b'        details["args"] = _redact_nested(\n'
+        b"            args if described is None else (described,), seen=set()\n"
+        b"        )\n",
+        b'        details["args"] = _redact_nested(args, seen=set())\n',
+    ),
+    (
+        b"# uvicorn and gunicorn give these loggers their own handlers.\n"
+        b'_SERVER_LOGGERS = ("uvicorn", "uvicorn.error", "uvicorn.access", "gunicorn.error")\n'
+        b"\n"
+        b"\n"
+        b"class _ServerLogFormatting(logging.Filter):\n"
+        b'    """Give a server logger\'s handlers the application\'s redacting formatter.\n'
+        b"\n"
+        b"    The formatter is set as each record arrives, so it also covers handlers that\n"
+        b"    the server installs after :func:`configure_logging`. A filter of a logger\n"
+        b"    stays when ``dictConfig`` replaces its handlers. The root logger's handlers\n"
+        b"    are left alone: they serve every logger, and :func:`configure_logging` has\n"
+        b"    already formatted them.\n"
+        b'    """\n'
+        b"\n"
+        b"    formatter: logging.Formatter\n"
+        b"\n"
+        b"    def filter(self, record: logging.LogRecord) -> bool:\n"
+        b"        logger: logging.Logger | None = logging.getLogger(record.name)\n"
+        b"        while logger is not None and logger.parent is not None:\n"
+        b"            for handler in logger.handlers:\n"
+        b"                if isinstance(handler, logging.StreamHandler):\n"
+        b"                    handler.setFormatter(self.formatter)\n"
+        b"            logger = logger.parent if logger.propagate else None\n"
+        b"        return True\n"
+        b"\n"
+        b"\n"
+        b"_server_log_formatting = _ServerLogFormatting()\n"
+        b"\n"
+        b"\n",
+        b"",
+    ),
+    (
+        b"    _server_log_formatting.formatter = processor_formatter\n"
+        b"    for name in _SERVER_LOGGERS:\n"
+        b"        logging.getLogger(name).addFilter(_server_log_formatting)\n"
+        b"    database_error_privacy.register_sentry_processor()\n"
+        b"\n",
+        b"\n",
+    ),
+    (
+        b"from app.core import database_error_privacy, json_codec\n",
+        b"from app.core import json_codec\n",
+    ),
+    (
+        b'    """Redact database values, emails and phone numbers; keep canonical UUIDs.\n',
+        b'    """Redact emails and phone numbers while preserving canonical UUIDs.\n',
+    ),
+    (
+        b"    redacted = _redact_emails(database_error_privacy.hide_database_values(value))\n",
+        b"    redacted = _redact_emails(value)\n",
+    ),
+)
+
+
+def _dberror_source_predecessor(path: str, actual: bytes) -> bytes:
+    if isinstance(actual, _ProjectedDigest) or path != _DBERROR_SOURCE:
+        return actual
+    previous, current = _DBERROR_PINS
+    digest = hashlib.sha256(actual).digest()
+    if digest == previous:
+        return actual
+    message = f"conditional disposition source file SHA-256 changed: {path}"
+    assert digest == current, message
+    restored = actual
+    for current_fragment, predecessor_fragment in _DBERROR_REVERSALS:
+        assert restored.count(current_fragment) == 1, message
+        restored = restored.replace(current_fragment, predecessor_fragment, 1)
+    assert hashlib.sha256(restored).digest() == previous, message
+    return restored
+
+
+def _dberror_source_if_current(path: str, actual: bytes) -> bytes:
+    if (
+        not isinstance(actual, _ProjectedDigest)
+        and path == _DBERROR_SOURCE
+        and hashlib.sha256(actual).digest() == _DBERROR_PINS[1]
+    ):
+        return _dberror_source_predecessor(path, actual)
+    return actual
+
+
+def test_dberror_rebind_restores_the_exact_predecessor() -> None:
+    previous, current = _DBERROR_PINS
+    live = (_CLEANUP1212_ROOT / _DBERROR_SOURCE).read_bytes()
+    assert hashlib.sha256(live).digest() == current
+    restored = _dberror_source_predecessor(_DBERROR_SOURCE, live)
+    assert hashlib.sha256(restored).digest() == previous
+    assert _dberror_source_predecessor(_DBERROR_SOURCE, restored) == restored
+    assert _dberror_source_if_current(_DBERROR_SOURCE, live) == restored
+    assert _dberror_source_if_current(_DBERROR_SOURCE, restored) == restored
+    # An unknown generation passes through to the older layers unchanged.
+    changed = live + b"\n"
+    assert _dberror_source_if_current(_DBERROR_SOURCE, changed) == changed
+    assert _dberror_source_predecessor("unrelated", b"same") == b"same"
+    assert _cleanup1212_logging_span(live) == _cleanup1212_logging_span(restored)
+
+
+@pytest.mark.parametrize("mutation", ["append", "duplicate", "missing"])
+def test_dberror_projection_rejects_spoofed_source(mutation: str) -> None:
+    actual = (_CLEANUP1212_ROOT / _DBERROR_SOURCE).read_bytes()
+    fragment = _DBERROR_REVERSALS[0][0]
+    changed = {
+        "append": actual + b"\n",
+        "duplicate": actual.replace(fragment, fragment * 2, 1),
+        "missing": actual.replace(fragment, b"", 1),
+    }[mutation]
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _dberror_source_predecessor(_DBERROR_SOURCE, changed)
 
 
 def _cleanup1212_live_path(path: str) -> str:
@@ -61956,8 +62111,10 @@ def _renewal_current_view(records: list[dict[str, Any]]) -> list[dict[str, Any]]
     )
     for row in holders:
         row["identity"]["hashed_secret_bytes"] = _renewal_identity(_RENEWAL_IGNORE, 1)
-    # The newer Sentry privacy rebind is projected forward with it.
-    return _sentryquiet_current_view(rebound)
+    # The newer Sentry and span privacy rebinds are projected forward with it.
+    return _ammonia427_current_view(
+        _spanscrub_current_view(_sentryquiet_current_view(rebound))
+    )
 
 
 def _renewal_source_predecessor(path: str, actual: bytes) -> bytes:
@@ -65058,6 +65215,7 @@ def _spotify_rebound_predecessor(path: str, actual: bytes, message: str) -> byte
 
 
 def _spotify_source_predecessor(path: str, actual: bytes) -> bytes:
+    actual = _dberror_source_if_current(path, actual)
     # The newer dependency-update layer restores its exact predecessor first.
     actual = _deps4_source_if_current(path, actual)
     # The cleanup layer asks for a renamed source by its path before the rename.
@@ -65087,6 +65245,8 @@ def _spotify_source_if_current(path: str, actual: bytes) -> bytes:
     # The newer dependency-update layer restores its exact predecessor first.
     actual = _deps4_source_if_current(path, actual)
     bound = _cleanup1212_live_path(path)
+    # The newer database-error layer restores its predecessor first.
+    actual = _dberror_source_if_current(path, actual)
     if (
         not isinstance(actual, _ProjectedDigest)
         and bound in _SPOTIFY_PINS
@@ -66887,6 +67047,8 @@ def _sentryquiet_reversals(path: str) -> tuple[tuple[bytes, bytes], ...]:
 
 
 def _sentryquiet_source_predecessor(path: str, actual: bytes) -> bytes:
+    # The newer span privacy layer restores its exact predecessor first.
+    actual = _spanscrub_source_if_current(path, actual)
     # The newer renderer layer restores its exact predecessor first.
     actual = _autocommitsql_source_if_current(path, actual)
     pins = _SENTRYQUIET_PINS.get(path)
@@ -66908,6 +67070,8 @@ def _sentryquiet_source_predecessor(path: str, actual: bytes) -> bytes:
 
 
 def _sentryquiet_source_if_current(path: str, actual: bytes) -> bytes:
+    # The newer span privacy layer restores its exact predecessor first.
+    actual = _spanscrub_source_if_current(path, actual)
     # The newer renderer layer restores its exact predecessor first.
     actual = _autocommitsql_source_if_current(path, actual)
     if (
@@ -66941,7 +67105,8 @@ def _sentryquiet_current_view(records: list[dict[str, Any]]) -> list[dict[str, A
 
 
 def _sentryquiet_live_bytes(path: str) -> bytes:
-    return (_CLEANUP1212_ROOT / path).read_bytes()
+    # The newer span privacy layer restores its predecessor first.
+    return _spanscrub_source_if_current(path, (_CLEANUP1212_ROOT / path).read_bytes())
 
 
 def test_sentryquiet_rebind_restores_exact_predecessors() -> None:
@@ -67240,3 +67405,896 @@ def test_autocommitsql_structural_checks_decide_for_a_pinned_edit(
     )
     with pytest.raises(AssertionError, match="SHA-256 changed"):
         _autocommitsql_source_predecessor(_AUTOCOMMITSQL_SOURCE, changed)
+
+
+# Exported spans no longer carry database values: app/core/observability.py wraps
+# the OTLP span exporter. The file is a Semgrep companion, so its digest in the
+# ledger and the identity of record 475 are rebound one-to-one. This newest layer
+# heads the source chain and gives every older layer the exact previous bytes. No
+# identity is added: the inventory stays 524/242/27/15.
+_SPANSCRUB_SOURCE = "app/core/observability.py"
+_SPANSCRUB_LEDGER = "quality/semgrep-dispositions.json"
+_SPANSCRUB_POLICY = "quality/security-false-positive-dispositions.json"
+_SPANSCRUB_RECORD = 475
+_SPANSCRUB_PINS = {
+    # path -> (exact predecessor digest, exact current digest)
+    _SPANSCRUB_SOURCE: (
+        bytes.fromhex(
+            "db ea 54 cc c3 ab be 25 fb 9a 45 ab 35 fb 01 fc"
+            " 65 a5 bb 57 f6 96 1a 7b c7 f2 e0 d4 5d 01 70 84"
+        ),
+        bytes.fromhex(
+            "a3 a4 31 5c b8 3a f1 16 d7 29 5f 28 6e 12 11 79"
+            " aa dc b3 5d 60 60 2a f3 a6 37 d0 d2 44 1f 5c ae"
+        ),
+    ),
+    _SPANSCRUB_LEDGER: (
+        bytes.fromhex(
+            "d6 7c 8c 82 76 7c e1 18 86 c0 e2 b1 58 5c ad 5b"
+            " 9f 27 a0 7d a2 a9 79 1d 13 85 e3 4e dc ff 8a aa"
+        ),
+        bytes.fromhex(
+            "df fa c7 09 a2 c7 cb bd eb 6b 42 b9 c5 11 0a b6"
+            " 4f 9a e0 35 53 37 ad 4b 89 3e 3e 41 28 d0 de 09"
+        ),
+    ),
+    _SPANSCRUB_POLICY: (
+        bytes.fromhex(
+            "f8 ea c9 af ba 93 4c f0 25 62 ef ce fc 28 5e 12"
+            " 3b c8 fd 7c d5 36 8a a8 62 b5 1c 33 fa f1 b0 fa"
+        ),
+        bytes.fromhex(
+            "5d d2 06 ef c3 dd 1c e9 a8 80 28 14 41 89 4c 24"
+            " 7b aa b9 45 50 b4 00 3c 88 d4 f1 7f 47 57 40 a8"
+        ),
+    ),
+}
+
+
+def _spanscrub_literal(generation: int) -> str:
+    return _SPANSCRUB_PINS[_SPANSCRUB_SOURCE][generation].hex()
+
+
+def _spanscrub_identity(generation: int) -> list[int]:
+    return _nov15_identity(_spanscrub_literal(generation))
+
+
+def _spanscrub_identity_block(generation: int) -> bytes:
+    values = ",\n".join(
+        f"          {value}" for value in _spanscrub_identity(generation)
+    )
+    return f'"hashed_secret_bytes": [\n{values}\n        ]'.encode("ascii")
+
+
+def _spanscrub_reversals(path: str) -> tuple[tuple[bytes, bytes], ...]:
+    """Return ((current fragment, predecessor fragment), ...) for one file."""
+
+    if path == _SPANSCRUB_LEDGER:
+        return (
+            (
+                _spanscrub_literal(1).encode("ascii"),
+                _spanscrub_literal(0).encode("ascii"),
+            ),
+        )
+    if path == _SPANSCRUB_POLICY:
+        return ((_spanscrub_identity_block(1), _spanscrub_identity_block(0)),)
+    return (
+        (
+            b"LoggingHandler\n"
+            b"from app.core.otel_span_privacy import ScrubbingSpanExporter\n\n",
+            b"LoggingHandler\n\n",
+        ),
+        (
+            b"            span_exporter = ScrubbingSpanExporter(\n"
+            b"                OTLPSpanExporter(**span_exporter_kwargs)\n"
+            b"            )\n",
+            b"            span_exporter = OTLPSpanExporter(**span_exporter_kwargs)\n",
+        ),
+    )
+
+
+def _spanscrub_source_predecessor(path: str, actual: bytes) -> bytes:
+    # The newer ammonia 4.2.7 layer restores its exact predecessor first.
+    actual = _ammonia427_source_if_current(path, actual)
+    pins = _SPANSCRUB_PINS.get(path)
+    if isinstance(actual, _ProjectedDigest) or pins is None:
+        return actual
+    previous, current = pins
+    digest = hashlib.sha256(actual).digest()
+    if digest == previous:
+        return actual
+    message = f"conditional disposition source file SHA-256 changed: {path}"
+    assert digest == current, message
+    restored = actual
+    for current_fragment, predecessor_fragment in _spanscrub_reversals(path):
+        assert restored.count(current_fragment) == 1, message
+        assert restored.count(predecessor_fragment) == 0, message
+        restored = restored.replace(current_fragment, predecessor_fragment, 1)
+    assert hashlib.sha256(restored).digest() == previous, message
+    return restored
+
+
+def _spanscrub_source_if_current(path: str, actual: bytes) -> bytes:
+    # The newer ammonia 4.2.7 layer restores its exact predecessor first.
+    actual = _ammonia427_source_if_current(path, actual)
+    if (
+        not isinstance(actual, _ProjectedDigest)
+        and path in _SPANSCRUB_PINS
+        and hashlib.sha256(actual).digest() == _SPANSCRUB_PINS[path][1]
+    ):
+        return _spanscrub_source_predecessor(path, actual)
+    return actual
+
+
+def _spanscrub_current_view(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Forward-project the previous companion identity to the live one.
+
+    The live verifier matches the live ledger literal; a slice without the
+    predecessor is returned unchanged.
+    """
+
+    rebound = copy.deepcopy(records)
+    holders = [
+        row
+        for row in rebound
+        if isinstance(row, dict)
+        and row.get("identity", {}).get("path") == _SPANSCRUB_LEDGER
+        and row["identity"].get("hashed_secret_bytes") == _spanscrub_identity(0)
+    ]
+    assert len(holders) <= 1, "predecessor companion digest must appear at most once"
+    for row in holders:
+        row["identity"]["hashed_secret_bytes"] = _spanscrub_identity(1)
+    return rebound
+
+
+def _spanscrub_live_bytes(path: str) -> bytes:
+    # The newer ammonia 4.2.7 layer restores its predecessor first.
+    return _ammonia427_source_if_current(path, (_CLEANUP1212_ROOT / path).read_bytes())
+
+
+def test_spanscrub_rebind_restores_exact_predecessors() -> None:
+    for path, (previous, current) in _SPANSCRUB_PINS.items():
+        live = _spanscrub_live_bytes(path)
+        assert hashlib.sha256(live).digest() == current
+        restored = _spanscrub_source_predecessor(path, live)
+        assert hashlib.sha256(restored).digest() == previous
+        assert _spanscrub_source_predecessor(path, restored) == restored
+        assert _spanscrub_source_if_current(path, live) == restored
+        assert _spanscrub_source_if_current(path, restored) == restored
+        # An unknown generation passes through to the older layers unchanged.
+        assert _spanscrub_source_if_current(path, live + b"\n") == live + b"\n"
+    assert _spanscrub_source_predecessor("unrelated", b"same") == b"same"
+    assert _spanscrub_source_if_current("unrelated", b"same") == b"same"
+
+
+def test_spanscrub_layer_heads_the_source_chain() -> None:
+    # Every older layer sees the generation below this one whatever path reaches it.
+    for path, (previous, _current) in _SPANSCRUB_PINS.items():
+        live = _spanscrub_live_bytes(path)
+        restored = _spanscrub_source_predecessor(path, live)
+        assert hashlib.sha256(restored).digest() == previous
+        for layer in (
+            _sentryquiet_source_if_current,
+            _hostfix_source_if_current,
+            _spanprivacy_source_if_current,
+            _upsarif_source_if_current,
+            _onest532_source_if_current,
+            _spotify_source_if_current,
+            _renewal_source_if_current,
+            _sarifretire_source_if_current,
+            _shard_rerun_source_if_current,
+            _cleanup1212_source_if_current,
+        ):
+            assert layer(path, live) == layer(path, restored)
+        assert Path(_CLEANUP1212_ROOT / path).read_bytes() == (
+            _cleanup1212_source_if_current(path, live)
+        )
+
+
+def test_spanscrub_rebinds_one_literal_and_one_identity() -> None:
+    ledger_live = _spanscrub_live_bytes(_SPANSCRUB_LEDGER)
+    assert ledger_live.count(_spanscrub_literal(1).encode("ascii")) == 1
+    assert _spanscrub_literal(0).encode("ascii") not in ledger_live
+    assert hashlib.sha256(
+        _spanscrub_live_bytes(_SPANSCRUB_SOURCE)
+    ).hexdigest() == _spanscrub_literal(1)
+    policy = json.loads(_spanscrub_live_bytes(_SPANSCRUB_POLICY))
+    previous = json.loads(
+        _spanscrub_source_predecessor(
+            _SPANSCRUB_POLICY, _spanscrub_live_bytes(_SPANSCRUB_POLICY)
+        )
+    )
+    changed = [
+        index
+        for index, (row, prior) in enumerate(
+            zip(policy["records"], previous["records"], strict=True)
+        )
+        if row != prior
+    ]
+    assert changed == [_SPANSCRUB_RECORD]
+    row = policy["records"][_SPANSCRUB_RECORD]
+    prior = previous["records"][_SPANSCRUB_RECORD]
+    assert {key for key in row if row[key] != prior[key]} == {"identity"}
+    assert _spanscrub_current_view(previous["records"]) == policy["records"]
+    assert _spanscrub_current_view(policy["records"]) == policy["records"]
+    with pytest.raises(AssertionError, match="must appear at most once"):
+        _spanscrub_current_view([*previous["records"], prior])
+
+
+def test_spanscrub_rebind_adds_no_identity() -> None:
+    root = Path(__file__).resolve().parents[1]
+    policy = json.loads(_cleanup1212_read_policy(root))
+    assert len(policy["records"]) == 524
+    ledger = json.loads((root / "quality/semgrep-dispositions.json").read_bytes())
+    assert len(ledger["dispositions"]) == 15
+    baseline = json.loads((root / ".secrets.baseline").read_bytes())
+    assert sum(len(findings) for findings in baseline["results"].values()) == 242
+
+
+@pytest.mark.parametrize("path", sorted(_SPANSCRUB_PINS))
+@pytest.mark.parametrize("mutation", ["append", "duplicate", "missing", "moved"])
+def test_spanscrub_projection_rejects_spoofed_source(path: str, mutation: str) -> None:
+    actual = _spanscrub_live_bytes(path)
+    current_fragment, predecessor_fragment = _spanscrub_reversals(path)[0]
+    if mutation == "append":
+        changed = actual + b"\n"
+    elif mutation == "duplicate":
+        changed = actual.replace(current_fragment, current_fragment * 2, 1)
+    elif mutation == "missing":
+        changed = actual.replace(current_fragment, b"", 1)
+    else:
+        changed = actual.replace(current_fragment, predecessor_fragment, 1)
+        changed += current_fragment
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _spanscrub_source_predecessor(path, changed)
+
+
+@pytest.mark.parametrize(
+    ("path", "index"),
+    [
+        (path, index)
+        for path in sorted(_SPANSCRUB_PINS)
+        for index in range(len(_spanscrub_reversals(path)))
+    ],
+)
+@pytest.mark.parametrize("mutation", ["duplicate", "missing", "moved"])
+def test_spanscrub_structural_checks_decide_for_a_pinned_edit(
+    path: str, index: int, mutation: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    actual = _spanscrub_live_bytes(path)
+    current_fragment, predecessor_fragment = _spanscrub_reversals(path)[index]
+    assert actual.count(current_fragment) == 1
+    if mutation == "duplicate":
+        changed = actual.replace(current_fragment, current_fragment * 2, 1)
+    elif mutation == "missing":
+        changed = actual.replace(current_fragment, b"", 1)
+    else:
+        changed = actual.replace(current_fragment, predecessor_fragment, 1)
+        changed += current_fragment
+    previous, _ = _SPANSCRUB_PINS[path]
+    # Pin the edited bytes as current so only the fragment checks decide.
+    monkeypatch.setitem(
+        _SPANSCRUB_PINS, path, (previous, hashlib.sha256(changed).digest())
+    )
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _spanscrub_source_predecessor(path, changed)
+
+
+# ammonia 4.2.7 (RUSTSEC-2026-0716, owner approved 2026-12-23) changes the
+# sanitizer manifest, lockfile, provenance and package binary. All four are
+# Semgrep companions, so their digests in the ledger and the identities of their
+# policy records are rebound one to one. This newest layer heads the source chain
+# and gives every older layer the exact previous bytes; the rebuilt binary is
+# projected by verified digest. No identity is added.
+_AMMONIA427_TOML = "frontend/wasm-sanitizer/Cargo.toml"
+_AMMONIA427_LOCK = "frontend/wasm-sanitizer/Cargo.lock"
+_AMMONIA427_PROVENANCE = "frontend/WASM_SOURCE_PROVENANCE.json"
+_AMMONIA427_WASM = "frontend/wasm-sanitizer/pkg/wasm_sanitizer_bg.wasm"
+_AMMONIA427_LEDGER = "quality/semgrep-dispositions.json"
+_AMMONIA427_POLICY = "quality/security-false-positive-dispositions.json"
+_AMMONIA427_WASM_PREVIOUS_SIZE = 791957
+_AMMONIA427_WASM_CURRENT_SIZE = 828782
+# path -> (exact predecessor digest, exact current digest)
+_AMMONIA427_PINS = {
+    _AMMONIA427_TOML: (
+        bytes.fromhex(
+            "ee 8e 6d 0f 0f d5 53 b4 40 4d f9 1f 58 82 70 3e"
+            " 64 9e bb fd d4 00 3b 20 7a 03 25 23 4a 61 78 32"
+        ),
+        bytes.fromhex(
+            "5a b6 e6 19 e8 20 27 c9 aa 8f 9e c1 79 3b d5 17"
+            " 98 c5 91 4a 90 4e e5 c1 3e 43 b3 62 cd 40 01 91"
+        ),
+    ),
+    _AMMONIA427_LOCK: (
+        bytes.fromhex(
+            "ec 24 24 6b c6 6b f8 e8 40 ec fb 9b 04 66 d5 90"
+            " a4 c0 1b f6 46 b0 f0 00 b3 34 77 c9 0e 83 3a bf"
+        ),
+        bytes.fromhex(
+            "06 39 46 11 c9 5c bf e0 27 74 f6 5a 87 17 10 8b"
+            " 94 42 4d 20 14 69 5c b9 7c 51 c6 ca 64 47 29 63"
+        ),
+    ),
+    _AMMONIA427_PROVENANCE: (
+        bytes.fromhex(
+            "5f e2 9b 38 a6 04 d7 ec b5 17 56 e2 da ac 33 c1"
+            " b4 78 63 d8 b2 cf f2 1f d6 4f d2 d6 e0 f2 21 fc"
+        ),
+        bytes.fromhex(
+            "b9 ae 76 1b ce ff ba 9b ba ac 2a 6f ac 68 90 28"
+            " 14 1d 6c be ef bf 79 ab 5c 7b d6 06 39 25 36 89"
+        ),
+    ),
+    _AMMONIA427_WASM: (
+        bytes.fromhex(
+            "ef 3c 64 38 8c 11 45 02 bc 59 d4 4e 1b 48 31 fc"
+            " c7 e2 70 8c 4c ba 19 17 ce 96 fb 1c 8e 20 c4 5c"
+        ),
+        bytes.fromhex(
+            "59 7f a1 d3 e0 fc ac 44 22 38 eb 23 d3 8e 1a 1d"
+            " ad df 96 f3 dc 9a 53 37 c8 e7 ba 5a 62 d8 9e a3"
+        ),
+    ),
+    _AMMONIA427_LEDGER: (
+        bytes.fromhex(
+            "df fa c7 09 a2 c7 cb bd eb 6b 42 b9 c5 11 0a b6"
+            " 4f 9a e0 35 53 37 ad 4b 89 3e 3e 41 28 d0 de 09"
+        ),
+        bytes.fromhex(
+            "64 e0 07 80 6c 65 13 49 8c 35 08 3a 32 94 ce ad"
+            " 2e b4 21 e8 87 14 0e 70 c9 fe 36 ce f3 f7 65 e2"
+        ),
+    ),
+    _AMMONIA427_POLICY: (
+        bytes.fromhex(
+            "5d d2 06 ef c3 dd 1c e9 a8 80 28 14 41 89 4c 24"
+            " 7b aa b9 45 50 b4 00 3c 88 d4 f1 7f 47 57 40 a8"
+        ),
+        bytes.fromhex(
+            "11 eb 9e 0a 49 f6 04 43 48 fc 44 f4 60 e6 11 b3"
+            " 72 e1 35 26 2a 52 43 a1 d5 8b a8 9c 42 61 4d 25"
+        ),
+    ),
+}
+# policy record -> rebound companion
+_AMMONIA427_RECORDS = {
+    450: _AMMONIA427_WASM,
+    444: _AMMONIA427_PROVENANCE,
+    446: _AMMONIA427_TOML,
+    447: _AMMONIA427_LOCK,
+}
+# provenance source tree digest (predecessor, current)
+_AMMONIA427_SOURCE_TREE = (
+    bytes.fromhex(
+        "6a c6 11 34 59 88 b8 73 37 c8 2d e3 a2 33 8e a4"
+        " c2 19 09 12 1d 5b 05 90 ec 73 2a ab 2e bb b3 fa"
+    ),
+    bytes.fromhex(
+        "f5 11 a2 37 57 a5 f8 59 e5 3b 71 a8 36 63 d1 a5"
+        " a9 06 b4 5d 7f ce ee 60 ab 27 6f 95 f8 f6 09 2b"
+    ),
+)
+# registry checksum of the locked crate (4.2.5, 4.2.7)
+_AMMONIA427_CHECKSUMS = (
+    bytes.fromhex(
+        "b3 4c a4 9e 40 7c 06 da ac 53 f0 c4 de be 8f f5"
+        " df 9c c2 a4 e9 36 9d 16 4a 5d 86 ef 8c 21 93 19"
+    ),
+    bytes.fromhex(
+        "46 e8 e8 6c 55 54 73 2f 3a df 61 fa 85 d9 e5 ac"
+        " d6 28 c3 39 9f ce 72 11 14 7b 32 a7 24 53 21 56"
+    ),
+)
+
+
+def _ammonia427_is_live_wasm(actual: bytes) -> bool:
+    return (
+        len(actual) == _AMMONIA427_WASM_CURRENT_SIZE
+        and hashlib.sha256(actual).digest() == _AMMONIA427_PINS[_AMMONIA427_WASM][1]
+    )
+
+
+def _ammonia427_literals(path: str) -> tuple[str, str]:
+    previous, current = _AMMONIA427_PINS[path]
+    return previous.hex(), current.hex()
+
+
+def _ammonia427_identity_block(literal: str) -> bytes:
+    values = ",\n".join(f"          {value}" for value in _nov15_identity(literal))
+    return f'"hashed_secret_bytes": [\n{values}\n        ]'.encode("ascii")
+
+
+def _ammonia427_lock_record(version: bytes, generation: int) -> bytes:
+    return (
+        b'name = "ammonia"\nversion = "'
+        + version
+        + b'"\nsource = "registry+https://github.com/rust-lang/crates.io-index"\n'
+        + b'checksum = "'
+        + _AMMONIA427_CHECKSUMS[generation].hex().encode("ascii")
+        + b'"\n'
+    )
+
+
+def _ammonia427_reversals(path: str) -> tuple[tuple[bytes, bytes], ...]:
+    """Return ((current fragment, predecessor fragment), ...) for one file."""
+
+    if path == _AMMONIA427_TOML:
+        return ((b'ammonia = "4.2.7"\n', b'ammonia = "4.2.5"\n'),)
+    if path == _AMMONIA427_LOCK:
+        return (
+            (
+                _ammonia427_lock_record(b"4.2.7", 1),
+                _ammonia427_lock_record(b"4.2.5", 0),
+            ),
+        )
+    if path == _AMMONIA427_POLICY:
+        return tuple(
+            (
+                _ammonia427_identity_block(_ammonia427_literals(companion)[1]),
+                _ammonia427_identity_block(_ammonia427_literals(companion)[0]),
+            )
+            for companion in _AMMONIA427_RECORDS.values()
+        )
+    if path == _AMMONIA427_LEDGER:
+        return tuple(
+            (current.encode("ascii"), previous.encode("ascii"))
+            for previous, current in map(
+                _ammonia427_literals, _AMMONIA427_RECORDS.values()
+            )
+        )
+    assert path == _AMMONIA427_PROVENANCE, path
+    wasm = b'wasm_sanitizer_bg.wasm": {\n      "size": %d,'
+    digests = (
+        _AMMONIA427_PINS[_AMMONIA427_TOML],
+        _AMMONIA427_PINS[_AMMONIA427_LOCK],
+        _AMMONIA427_PINS[_AMMONIA427_WASM],
+        _AMMONIA427_SOURCE_TREE,
+    )
+    return (
+        (
+            wasm % _AMMONIA427_WASM_CURRENT_SIZE,
+            wasm % _AMMONIA427_WASM_PREVIOUS_SIZE,
+        ),
+        *(
+            (current.hex().encode("ascii"), previous.hex().encode("ascii"))
+            for previous, current in digests
+        ),
+    )
+
+
+def _ammonia427_source_predecessor(path: str, actual: bytes) -> bytes:
+    # The newer cleanup test layer restores its exact predecessor first.
+    actual = _expiryfake_source_if_current(path, actual)
+    pins = _AMMONIA427_PINS.get(path)
+    if isinstance(actual, _ProjectedDigest) or pins is None:
+        return actual
+    previous, current = pins
+    digest = hashlib.sha256(actual).digest()
+    if digest == previous:
+        return actual
+    message = f"conditional disposition source file SHA-256 changed: {path}"
+    assert digest == current, message
+    if path == _AMMONIA427_WASM:
+        assert len(actual) == _AMMONIA427_WASM_CURRENT_SIZE, message
+        sealed = _ProjectedDigest(actual)
+        sealed.predecessor_sha256 = previous
+        sealed.predecessor_size = _AMMONIA427_WASM_PREVIOUS_SIZE
+        return sealed
+    restored = actual
+    for current_fragment, predecessor_fragment in _ammonia427_reversals(path):
+        assert restored.count(current_fragment) == 1, message
+        assert restored.count(predecessor_fragment) == 0, message
+        restored = restored.replace(current_fragment, predecessor_fragment, 1)
+    assert hashlib.sha256(restored).digest() == previous, message
+    return restored
+
+
+def _ammonia427_source_if_current(path: str, actual: bytes) -> bytes:
+    # The newer cleanup test layer restores its exact predecessor first.
+    actual = _expiryfake_source_if_current(path, actual)
+    if (
+        not isinstance(actual, _ProjectedDigest)
+        and path in _AMMONIA427_PINS
+        and hashlib.sha256(actual).digest() == _AMMONIA427_PINS[path][1]
+    ):
+        return _ammonia427_source_predecessor(path, actual)
+    return actual
+
+
+def _ammonia427_current_view(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Forward-project the previous companion identities to the live ones."""
+
+    rebound = copy.deepcopy(records)
+    for companion in _AMMONIA427_RECORDS.values():
+        previous, current = _ammonia427_literals(companion)
+        holders = [
+            row
+            for row in rebound
+            if isinstance(row, dict)
+            and row.get("identity", {}).get("path") == _AMMONIA427_LEDGER
+            and row["identity"].get("hashed_secret_bytes") == _nov15_identity(previous)
+        ]
+        assert len(holders) <= 1, "predecessor companion digest must appear once"
+        for row in holders:
+            row["identity"]["hashed_secret_bytes"] = _nov15_identity(current)
+    return rebound
+
+
+def _ammonia427_live_bytes(path: str) -> bytes:
+    return (_CLEANUP1212_ROOT / path).read_bytes()
+
+
+def test_ammonia427_rebind_restores_exact_predecessors() -> None:
+    for path, (previous, current) in _AMMONIA427_PINS.items():
+        live = _ammonia427_live_bytes(path)
+        assert hashlib.sha256(live).digest() == current
+        restored = _ammonia427_source_predecessor(path, live)
+        assert _projected_sha256(restored) == previous
+        assert _projected_sha256(_ammonia427_source_if_current(path, live)) == (
+            previous
+        )
+        assert _ammonia427_source_predecessor(path, restored) == restored
+        assert _ammonia427_source_if_current(path, restored) == restored
+        # An unknown generation passes through to the older layers unchanged.
+        assert _ammonia427_source_if_current(path, live + b"\n") == live + b"\n"
+    assert _ammonia427_source_predecessor("unrelated", b"same") == b"same"
+    assert _ammonia427_source_if_current("unrelated", b"same") == b"same"
+
+
+def test_ammonia427_layer_heads_the_source_chain() -> None:
+    # Every older layer sees the generation below this one whatever path reaches it.
+    for path in _AMMONIA427_PINS:
+        live = _ammonia427_live_bytes(path)
+        restored = _ammonia427_source_predecessor(path, live)
+        for layer in (
+            _spanscrub_source_if_current,
+            _sentryquiet_source_if_current,
+            _hostfix_source_if_current,
+            _spotify_source_if_current,
+            _cleanup1212_source_if_current,
+        ):
+            assert _projected_sha256(layer(path, live)) == _projected_sha256(
+                layer(path, restored)
+            )
+
+
+def test_ammonia427_older_wasm_layers_continue_the_projection() -> None:
+    live = _ammonia427_live_bytes(_AMMONIA427_WASM)
+    restored = _ammonia427_source_predecessor(_AMMONIA427_WASM, live)
+    older = _mvp_rebind_source_predecessor(_AMMONIA427_WASM, restored)
+    assert older.predecessor_sha256 == _mvp_rebind_PINS[_AMMONIA427_WASM][0]
+    assert older.predecessor_size == _mvp_rebind_WASM_PREVIOUS_SIZE
+    assert _mvp_rebind_source_predecessor(_AMMONIA427_WASM, older) == older
+    assert _mvp_rebind_source_if_current(_AMMONIA427_WASM, live) == older
+
+
+def test_ammonia427_provenance_changes_only_the_sanitizer() -> None:
+    live = _ammonia427_live_bytes(_AMMONIA427_PROVENANCE)
+    after = json.loads(live)
+    before = json.loads(_ammonia427_source_predecessor(_AMMONIA427_PROVENANCE, live))
+    changed = [
+        now["path"]
+        for now, then in zip(after["source_files"], before["source_files"], strict=True)
+        if now != then
+    ]
+    assert changed == ["wasm-sanitizer/Cargo.lock", "wasm-sanitizer/Cargo.toml"]
+    assert [
+        name
+        for name, record in after["packages"].items()
+        if record != before["packages"][name]
+    ] == ["wasm-sanitizer/pkg/wasm_sanitizer_bg.wasm"]
+
+
+def test_ammonia427_rebind_changes_only_companion_identities() -> None:
+    live = _ammonia427_live_bytes(_AMMONIA427_POLICY)
+    after = json.loads(live)["records"]
+    before = json.loads(_ammonia427_source_predecessor(_AMMONIA427_POLICY, live))[
+        "records"
+    ]
+    changed = [
+        index
+        for index, (new, old) in enumerate(zip(after, before, strict=True))
+        if new != old
+    ]
+    assert changed == sorted(_AMMONIA427_RECORDS)
+    for index in changed:
+        assert {k for k in after[index] if after[index][k] != before[index][k]} == {
+            "identity"
+        }
+    assert _ammonia427_current_view(before) == after
+    assert _ammonia427_current_view(after) == after
+    with pytest.raises(AssertionError, match="must appear once"):
+        _ammonia427_current_view([*before, before[changed[0]]])
+    ledger = _ammonia427_live_bytes(_AMMONIA427_LEDGER)
+    for companion in _AMMONIA427_RECORDS.values():
+        previous, current = _ammonia427_literals(companion)
+        assert ledger.count(current.encode("ascii")) == 1
+        assert previous.encode("ascii") not in ledger
+    assert len(after) == 524
+    assert len(json.loads(ledger)["dispositions"]) == 15
+
+
+@pytest.mark.parametrize("path", sorted(_AMMONIA427_PINS))
+def test_ammonia427_projection_rejects_unrecognized_source(path: str) -> None:
+    changed = _ammonia427_live_bytes(path) + b"\n"
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _ammonia427_source_predecessor(path, changed)
+
+
+@pytest.mark.parametrize("path", sorted(set(_AMMONIA427_PINS) - {_AMMONIA427_WASM}))
+@pytest.mark.parametrize("mutation", ["duplicate", "missing", "moved"])
+def test_ammonia427_structural_checks_decide_for_a_pinned_edit(
+    path: str, mutation: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    actual = _ammonia427_live_bytes(path)
+    current_fragment, predecessor_fragment = _ammonia427_reversals(path)[0]
+    if mutation == "duplicate":
+        changed = actual.replace(current_fragment, current_fragment * 2, 1)
+    elif mutation == "missing":
+        changed = actual.replace(current_fragment, b"", 1)
+    else:
+        changed = actual.replace(current_fragment, predecessor_fragment, 1)
+        changed += current_fragment
+    previous, _ = _AMMONIA427_PINS[path]
+    # Pin the edited bytes as current so only the fragment checks decide.
+    monkeypatch.setitem(
+        _AMMONIA427_PINS, path, (previous, hashlib.sha256(changed).digest())
+    )
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _ammonia427_source_predecessor(path, changed)
+
+
+# The cleanup test no longer depends on real time: a fake `timeout` records each
+# limit and the hanging commands return 124 at once (2026-12-24). The contract
+# file is pinned whole, so this newest restore-only layer gives every older layer
+# the exact previous bytes. No line that a policy record binds moves, and no
+# record or identity changes.
+_EXPIRYFAKE_SOURCE = "tests/test_internal_mtls_kind_contract.py"
+# (exact predecessor digest, exact current digest)
+_EXPIRYFAKE_PINS = {
+    _EXPIRYFAKE_SOURCE: (
+        bytes.fromhex(
+            "93 88 bc b6 6d 67 0d 4e 73 fc a0 d2 84 a2 3a f0"
+            " 80 0e 64 5f c6 b4 ac 9f 02 1d e6 e2 2b 05 76 49"
+        ),
+        bytes.fromhex(
+            "36 cf f3 7c 89 7b b4 80 39 aa 0d e0 d1 d5 15 84"
+            " 28 69 24 50 60 f0 c1 88 23 62 b1 be 55 71 3a bb"
+        ),
+    )
+}
+# (current fragment, predecessor fragment)
+_EXPIRYFAKE_REVERSALS = (
+    (
+        b"def _fake_expiring_commands() -> str:\n"
+        b"    # No command waits for real time, so a slow process start changes nothing.\n"
+        b"    # The fake `timeout` hands its options and limit to the command it runs, and\n"
+        b"    # that command records them with its own call. A fake that stands for a\n"
+        b"    # hanging command then returns 124, as an expired `timeout` does. Listing the\n"
+        b"    # backend pod and removing the registry container succeed.\n"
+        b'    return r"""cat >"$WORK_DIR/bin/timeout" <<\'FAKE_TIMEOUT\'\n'
+        b"#!/usr/bin/env bash\n"
+        b"LIMIT=\n"
+        b'while [[ "$1" == --* ]]; do LIMIT+="$1 "; shift; done\n'
+        b'LIMIT+="$1"\n'
+        b"export LIMIT\n"
+        b"shift\n"
+        b'exec "$@"\n'
+        b"FAKE_TIMEOUT\n"
+        b"cat >\"$WORK_DIR/bin/kubectl\" <<'FAKE_COMMAND'\n"
+        b"#!/usr/bin/env bash\n"
+        b'printf \'%s | %s %s\\n\' "${LIMIT:-unbounded}" "${0##*/}" "$*" >>"$TRACE"\n'
+        b'case "${0##*/} $*" in\n'
+        b"  'kubectl '*'get pods -o name') echo pod/ue-university-ecosystem-backend-abc ;;\n"
+        b"  'docker rm '*) ;;\n"
+        b"  *) exit 124 ;;\n"
+        b"esac\n"
+        b"FAKE_COMMAND\n"
+        b'for name in docker kind hostname; do cp "$WORK_DIR/bin/kubectl" "$WORK_DIR/bin/$name"; done\n'
+        b'chmod 0700 "$WORK_DIR"/bin/*"""\n'
+        b"\n"
+        b"\n"
+        b"def test_cleanup_continues_after_diagnostic_and_cluster_delete_timeouts() -> None:\n"
+        b'    functions = "\\n".join(\n'
+        b"        _shell_function(name)\n"
+        b"        for name in (\n"
+        b'            "collect_backend_probe_diagnostics",\n'
+        b'            "collect_diagnostics",\n'
+        b'            "cleanup",\n'
+        b"        )\n",
+        b"def test_cleanup_continues_after_diagnostic_and_cluster_delete_timeouts() -> None:\n"
+        b'    backend_diagnostics = _shell_function("collect_backend_probe_diagnostics")\n'
+        b'    diagnostics = _shell_function("collect_diagnostics")\n'
+        b'    cleanup = _shell_function("cleanup")\n'
+        b'    assert "timeout 30 kubectl" in backend_diagnostics\n'
+        b'    assert "timeout 30 docker info" in diagnostics\n'
+        b'    assert "timeout 120 kind delete" in cleanup\n'
+        b'    assert "timeout 60 docker rm" in cleanup\n'
+        b'    functions = "\\n".join(\n'
+        b"        source.replace(\n"
+        b'            "timeout --kill-after=5s 20s ", "timeout --kill-after=0.1s 0.1s "\n'
+        b"        )\n"
+        b'        .replace("timeout 30 ", "timeout 0.1 ")\n'
+        b'        .replace("timeout 60 ", "timeout 0.1 ")\n'
+        b'        .replace("timeout 120 ", "timeout 0.1 ")\n'
+        b"        for source in (backend_diagnostics, diagnostics, cleanup)\n",
+    ),
+    (
+        b'  sed "s|$WORK_DIR|WORK_DIR|g" "$TRACE"\n',
+        b'  cat "$TRACE"\n',
+    ),
+    (
+        b"{_fake_expiring_commands()}\n",
+        b"cat >\"$WORK_DIR/bin/kubectl\" <<'FAKE_KUBECTL'\n"
+        b"#!/usr/bin/env bash\n"
+        b'printf \'kubectl %s\\\\n\' "$*" >>"$TRACE"\n'
+        b"exec sleep 5\n"
+        b"FAKE_KUBECTL\n"
+        b"cat >\"$WORK_DIR/bin/docker\" <<'FAKE_DOCKER'\n"
+        b"#!/usr/bin/env bash\n"
+        b'printf \'docker %s\\\\n\' "$*" >>"$TRACE"\n'
+        b'if [[ "$1" == "rm" ]]; then exit 0; fi\n'
+        b"exec sleep 5\n"
+        b"FAKE_DOCKER\n"
+        b"cat >\"$WORK_DIR/bin/kind\" <<'FAKE_KIND'\n"
+        b"#!/usr/bin/env bash\n"
+        b'printf \'kind %s\\\\n\' "$*" >>"$TRACE"\n'
+        b"exec sleep 5\n"
+        b"FAKE_KIND\n"
+        b'chmod 0700 "$WORK_DIR/bin/kubectl" "$WORK_DIR/bin/docker" "$WORK_DIR/bin/kind"\n',
+    ),
+    (
+        b"    output = result.stdout.decode().splitlines()\n"
+        b'    assert output[:2] == ["RESULT=FAIL cleanup=1", "TRACE_START"]\n'
+        b'    assert output[2:] == [*_expected_bounded_cleanup_calls(), "WORK_DIR_REMOVED"]\n',
+        b"    trace = result.stdout.decode()\n"
+        b'    assert "RESULT=FAIL cleanup=1" in trace\n'
+        b'    assert "docker info --format" in trace\n'
+        b'    assert "kubectl -n university-ecosystem get all,serviceaccounts -o wide" in trace\n'
+        b'    assert "kind delete cluster --name owned-cluster" in trace\n'
+        b'    assert "docker rm --force --volumes" in trace\n'
+        b'    assert "WORK_DIR_REMOVED" in trace\n',
+    ),
+)
+# The expected calls are appended at the end of the file.
+_EXPIRYFAKE_APPENDED = (
+    b"\n"
+    b"\n"
+    b"def _expected_bounded_cleanup_calls() -> list[str]:\n"
+    b'    capacity = "--kill-after=5s 20s"\n'
+    b'    registry = "a" * 64\n'
+    b'    pod = "ue-university-ecosystem-backend-abc"\n'
+    b'    agent = "--as=system:serviceaccount:spire:spire-agent"\n'
+    b"    calls = [\n"
+    b'        "30 | docker info --format {{.Name}}",\n'
+    b"        capacity\n"
+    b'        + \' | docker info --format {"cpus":{{.NCPU}},"memoryBytes":{{.MemTotal}}}\',\n'
+    b'        "5 | hostname ",\n'
+    b"    ]\n"
+    b'    for namespace in ("university-ecosystem", "spire"):\n'
+    b'        kubectl = f"30 | kubectl -n {namespace}"\n'
+    b"        calls += [\n"
+    b'            f"{kubectl} get all,serviceaccounts -o wide",\n'
+    b'            f"{kubectl} describe pods",\n'
+    b'            f"{kubectl} get events --sort-by=.lastTimestamp",\n'
+    b'            f"{kubectl} get pods -o name",\n'
+    b'            f"{kubectl} logs {pod} --all-containers --prefix --tail=400",\n'
+    b"        ]\n"
+    b"    calls += [\n"
+    b'        "30 | kubectl -n university-ecosystem get pods -o name",\n'
+    b'        f"60 | kubectl -n university-ecosystem exec {pod} -c backend -- "\n'
+    b'        "python -m app.server.internal_mtls probe /health/ready --port 8000",\n'
+    b'        "30 | kubectl get nodes -o wide",\n'
+    b'        capacity + " | kubectl --request-timeout=15s get nodes -o jsonpath="\n'
+    b'        r\'{range .items[*]}{.metadata.name}{"\\t"}{.status.capacity}{"\\t"}\'\n'
+    b"        r'{.status.allocatable}{\"\\n\"}{end}',\n"
+    b'        capacity + " | kubectl --request-timeout=15s describe nodes",\n'
+    b'        f"30 | docker logs {registry}",\n'
+    b'        f"30 | docker inspect --type container --format {{{{json .State}}}} {registry}",\n'
+    b'        "30 | docker inspect --type container --format "\n'
+    b'        f"{{{{json .NetworkSettings}}}} {registry}",\n'
+    b'        f"30 | kubectl auth can-i get nodes --subresource=proxy {agent}",\n'
+    b"    ]\n"
+    b'    for verb in ("list", "watch"):\n'
+    b"        calls += [\n"
+    b'            f"30 | kubectl auth can-i {verb} pods --all-namespaces {agent}",\n'
+    b'            f"30 | kubectl auth can-i {verb} nodes {agent}",\n'
+    b"        ]\n"
+    b"    return [\n"
+    b"        *calls,\n"
+    b'        "120 | kind delete cluster --name owned-cluster "\n'
+    b'        "--kubeconfig WORK_DIR/kubeconfig",\n'
+    b'        f"60 | docker rm --force --volumes {registry}",\n'
+    b"    ]\n"
+)
+
+
+def _expiryfake_source_predecessor(path: str, actual: bytes) -> bytes:
+    pins = _EXPIRYFAKE_PINS.get(path)
+    if isinstance(actual, _ProjectedDigest) or pins is None:
+        return actual
+    previous, current = pins
+    digest = hashlib.sha256(actual).digest()
+    if digest == previous:
+        return actual
+    message = f"conditional disposition source file SHA-256 changed: {path}"
+    assert digest == current, message
+    assert actual.count(_EXPIRYFAKE_APPENDED) == 1, message
+    assert actual.endswith(_EXPIRYFAKE_APPENDED), message
+    restored = actual.removesuffix(_EXPIRYFAKE_APPENDED)
+    for current_fragment, predecessor_fragment in _EXPIRYFAKE_REVERSALS:
+        assert restored.count(current_fragment) == 1, message
+        assert restored.count(predecessor_fragment) == 0, message
+        restored = restored.replace(current_fragment, predecessor_fragment, 1)
+    assert hashlib.sha256(restored).digest() == previous, message
+    return restored
+
+
+def _expiryfake_source_if_current(path: str, actual: bytes) -> bytes:
+    if (
+        not isinstance(actual, _ProjectedDigest)
+        and path in _EXPIRYFAKE_PINS
+        and hashlib.sha256(actual).digest() == _EXPIRYFAKE_PINS[path][1]
+    ):
+        return _expiryfake_source_predecessor(path, actual)
+    return actual
+
+
+def _expiryfake_live_bytes() -> bytes:
+    return (_CLEANUP1212_ROOT / _EXPIRYFAKE_SOURCE).read_bytes()
+
+
+def test_expiryfake_restores_the_exact_predecessor() -> None:
+    previous, current = _EXPIRYFAKE_PINS[_EXPIRYFAKE_SOURCE]
+    live = _expiryfake_live_bytes()
+    assert hashlib.sha256(live).digest() == current
+    restored = _expiryfake_source_predecessor(_EXPIRYFAKE_SOURCE, live)
+    assert hashlib.sha256(restored).digest() == previous
+    for layer in (_expiryfake_source_predecessor, _expiryfake_source_if_current):
+        assert layer(_EXPIRYFAKE_SOURCE, restored) == restored
+        assert layer("unrelated", b"same") == b"same"
+    assert _expiryfake_source_if_current(_EXPIRYFAKE_SOURCE, live) == restored
+    # An unknown generation passes through to the older layers unchanged.
+    changed = live + b"\n"
+    assert _expiryfake_source_if_current(_EXPIRYFAKE_SOURCE, changed) == changed
+
+
+def test_expiryfake_layer_heads_the_source_chain() -> None:
+    # Every older layer sees the previous generation whatever path reaches it.
+    live = _expiryfake_live_bytes()
+    restored = _expiryfake_source_predecessor(_EXPIRYFAKE_SOURCE, live)
+    for layer in (
+        _ammonia427_source_if_current,
+        _spanscrub_source_if_current,
+        _sentryquiet_source_predecessor,
+        _cleanup1212_source_if_current,
+    ):
+        assert layer(_EXPIRYFAKE_SOURCE, live) == layer(_EXPIRYFAKE_SOURCE, restored)
+
+
+@pytest.mark.parametrize(
+    "mutation", ["duplicate", "missing", "reintroduced", "moved-tail"]
+)
+def test_expiryfake_structural_checks_decide_for_a_pinned_edit(
+    mutation: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    actual = _expiryfake_live_bytes()
+    current_fragment, predecessor_fragment = _EXPIRYFAKE_REVERSALS[0]
+    if mutation == "duplicate":
+        changed = actual.replace(current_fragment, current_fragment * 2, 1)
+    elif mutation == "missing":
+        changed = actual.replace(current_fragment, b"", 1)
+    elif mutation == "reintroduced":
+        changed = predecessor_fragment + actual
+    else:
+        changed = actual + b"\n"
+    previous, _current = _EXPIRYFAKE_PINS[_EXPIRYFAKE_SOURCE]
+    # Pin the edited bytes as current so only the text checks decide.
+    monkeypatch.setitem(
+        _EXPIRYFAKE_PINS,
+        _EXPIRYFAKE_SOURCE,
+        (previous, hashlib.sha256(changed).digest()),
+    )
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _expiryfake_source_predecessor(_EXPIRYFAKE_SOURCE, changed)

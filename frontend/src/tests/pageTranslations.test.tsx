@@ -434,7 +434,6 @@ vi.mock("@/api/client", () => ({
     put: apiPutMock,
     interceptors: { response: { use: vi.fn() }, request: { use: vi.fn() } },
   },
-  API_UNAUTHORIZED_EVENT: "auth:unauthorized",
   SKIP_UNAUTHORIZED_HEADER: "X-Client-Skip-Unauthorized",
 }))
 

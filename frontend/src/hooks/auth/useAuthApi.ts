@@ -9,7 +9,7 @@ import { useTranslation } from "react-i18next"
 import { isAxiosError } from "axios"
 import type { TFunction } from "i18next"
 import { useQueryClient } from "@tanstack/react-query"
-import api, { API_UNAUTHORIZED_EVENT, type ApiRequestConfig } from "@/api/client"
+import api, { type ApiRequestConfig } from "@/api/client"
 import { prefetchDashboardEvents } from "@/hooks/useDashboardEvents"
 import { prefetchDashboardStories } from "@/hooks/useDashboardStories"
 import type { PendingMfaResponse, MfaVerifyPayload } from "@/types/Mfa"
@@ -555,7 +555,7 @@ export const useAuthApi = (
       if (!ownsSession()) return null
       if (isAxiosError(error)) {
         if (error.response?.status === 401) {
-          window.dispatchEvent(new Event(API_UNAUTHORIZED_EVENT))
+          handleUnauthorized()
           return null
         }
         if (error.response?.status === 409) {
@@ -565,7 +565,7 @@ export const useAuthApi = (
       }
       throw error
     }
-  }, [updatePendingMfa])
+  }, [handleUnauthorized, updatePendingMfa])
 
   const refresh = useCallback(async () => {
     const currentSession = captureSessionEpoch()

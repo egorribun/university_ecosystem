@@ -125,8 +125,9 @@ describe("API client rate limit queue", () => {
       expect(adapter).not.toHaveBeenCalled()
 
       await vi.advanceTimersByTimeAsync(1_000)
-      await expect(nextRequest).resolves.toMatchObject({ status: 200, data: { ok: true } })
+      // Asserted before awaiting: with the slot still taken it is never sent.
       expect(adapter).toHaveBeenCalledOnce()
+      await expect(nextRequest).resolves.toMatchObject({ status: 200, data: { ok: true } })
     } finally {
       removeAbortListener.mockRestore()
     }

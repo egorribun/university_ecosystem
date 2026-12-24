@@ -20,7 +20,6 @@ vi.mock("react-i18next", () => ({
   useTranslation: () => ({ t: (key: string) => key }),
 }))
 vi.mock("@/api/client", () => ({
-  API_UNAUTHORIZED_EVENT: "auth:unauthorized",
   default: { post: network.post },
 }))
 vi.mock("@/api/interceptors/etagCache", () => ({ incrementSessionEpoch: vi.fn() }))

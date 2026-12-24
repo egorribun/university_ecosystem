@@ -17,7 +17,6 @@ import {
   isCurrentBrowserSession,
   rotateBrowserSession,
 } from "@/stores/sessionEpoch"
-import { API_UNAUTHORIZED_EVENT } from "@/api/client"
 import { useLogoutNoticeStore } from "@/stores/logoutNoticeStore"
 import { deferred } from "@/tests/helpers/testHarness"
 
@@ -57,7 +56,6 @@ vi.mock("@/api/offlineMutationQueue", () => ({
 }))
 
 vi.mock("@/api/client", () => ({
-  API_UNAUTHORIZED_EVENT: "auth:unauthorized",
   default: { post: mocks.apiPost, get: mocks.apiGet },
 }))
 
@@ -2152,9 +2150,8 @@ describe("requireMfa", () => {
     expect(out).toBeNull()
   })
 
-  it("dispatches unauthorized event + returns null on 401 (lines 319-322)", async () => {
+  it("ends the session through handleUnauthorized and returns null on 401", async () => {
     const w = makeWires()
-    const dispatch = vi.spyOn(window, "dispatchEvent")
     const err = new AxiosError("unauth")
     err.response = { status: 401, headers: {}, data: {}, statusText: "", config: {} as never }
     mocks.apiPost.mockRejectedValue(err)
@@ -2164,8 +2161,7 @@ describe("requireMfa", () => {
       out = await result.current.requireMfa()
     })
     expect(out).toBeNull()
-    expect(dispatch).toHaveBeenCalledWith(expect.objectContaining({ type: API_UNAUTHORIZED_EVENT }))
-    dispatch.mockRestore()
+    expect(w.handleUnauthorized).toHaveBeenCalledExactlyOnceWith()
   })
 
   it("returns null on 409 'already fresh' (lines 323-326)", async () => {
@@ -2181,29 +2177,22 @@ describe("requireMfa", () => {
     expect(out).toBeNull()
   })
 
-  it("rethrows a non-Axios response-shaped 401 without dispatching unauthorized", async () => {
+  it("rethrows a non-Axios response-shaped 401 without ending the session", async () => {
     const w = makeWires()
     const error = Object.assign(new Error("application-level failure"), {
       response: { status: 401 },
     })
-    const dispatch = vi.spyOn(window, "dispatchEvent")
     mocks.apiPost.mockRejectedValueOnce(error)
     const { result } = renderApi(w)
 
-    try {
-      await expect(
-        act(async () => {
-          await result.current.requireMfa()
-        })
-      ).rejects.toBe(error)
-      expect(
-        dispatch.mock.calls.filter(([event]) => event.type === API_UNAUTHORIZED_EVENT)
-      ).toHaveLength(0)
-      expect(w.updatePendingMfa).not.toHaveBeenCalled()
-      expect(w.setUser).not.toHaveBeenCalled()
-    } finally {
-      dispatch.mockRestore()
-    }
+    await expect(
+      act(async () => {
+        await result.current.requireMfa()
+      })
+    ).rejects.toBe(error)
+    expect(w.handleUnauthorized).not.toHaveBeenCalled()
+    expect(w.updatePendingMfa).not.toHaveBeenCalled()
+    expect(w.setUser).not.toHaveBeenCalled()
   })
 
   it("rethrows an Axios error without a response from step-up", async () => {

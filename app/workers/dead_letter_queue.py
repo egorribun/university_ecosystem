@@ -32,6 +32,7 @@ from sqlalchemy import (
     update,
 )
 
+from app.core.database_error_privacy import hide_database_values, safe_error_text
 from app.core.logging import get_logger
 
 if TYPE_CHECKING:
@@ -205,7 +206,10 @@ def _auth_link_tokens(job_type: str, stored_payload: str) -> tuple[str | None, .
 
 
 def _scrub_error_text(error: str, tokens: tuple[str | None, ...] = ()) -> str:
-    """Return the error text unless it echoes a token link or a known token."""
+    """Return the error text unless it echoes a token link or a known token.
+
+    Values that a database quoted in the text are cut.
+    """
     normalized_error = _decode_token_link_text(error)
     if normalized_error is None or _PLAINTEXT_TOKEN_LINK.search(normalized_error):
         return _QUARANTINED_AUTH_PAYLOAD
@@ -217,7 +221,7 @@ def _scrub_error_text(error: str, tokens: tuple[str | None, ...] = ()) -> str:
             return _QUARANTINED_AUTH_PAYLOAD
         if normalized_token and normalized_token in normalized_error:
             return _QUARANTINED_AUTH_PAYLOAD
-    return error
+    return hide_database_values(error)
 
 
 # Errors that mean a stored auth envelope or link cannot be read or decrypted.
@@ -777,7 +781,7 @@ class DeadLetterQueue:
                                 # A handler error can echo a retained link; store and log
                                 # only the scrubbed text.
                                 error_msg = _scrub_error_text(
-                                    str(exc),
+                                    safe_error_text(exc),
                                     _auth_link_tokens(job.job_type, job.payload),
                                 )
                                 if isinstance(exc, DeadLetterQuarantineContentionError):

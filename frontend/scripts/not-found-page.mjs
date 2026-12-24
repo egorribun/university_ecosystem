@@ -33,7 +33,7 @@ const NOT_FOUND_STRINGS = Object.freeze({
 /** The static scripts post-build marks with the CSP nonce, each exactly once. */
 const NOT_FOUND_SCRIPT_TAGS = Object.freeze([
   '<script src="/theme-init.js"></script>',
-  '<script type="module" src="/not-found-i18n.js" defer></script>',
+  '<script type="module" src="/not-found-i18n.js" defer blocking="render"></script>',
 ])
 
 /** Public GUU mark, used when the build's hashed logo is not supplied. */
@@ -49,6 +49,23 @@ const ONEST_SUBSETS = Object.freeze({
 })
 const ONEST_FILE_PATTERN = /^onest-(cyrillic|latin)-wght-normal-[A-Za-z0-9_-]+\.woff2$/u
 const LOGO_FILE_PATTERN = /^guu_logo-[A-Za-z0-9_-]+\.png$/u
+
+// Shown until Onest arrives: Arial metrics scaled to the Onest advance widths of
+// this page's copy, so the swap does not rewrap lines and move the content.
+const FALLBACK_FACES = [
+  { weight: "100 500", names: ["Arial", "Liberation Sans", "Arimo"] },
+  { weight: "600 900", names: ["Arial Bold", "Liberation Sans Bold", "Arimo Bold"] },
+]
+  .map(
+    ({ weight, names }) => `
+      @font-face {
+        font-family: "Onest Fallback";
+        font-weight: ${weight};
+        size-adjust: 104%;
+        src: ${names.map((name) => `local("${name}")`).join(", ")};
+      }`
+  )
+  .join("")
 
 // The app palette (src/styles/tokens): warm stone with the blue-600 accent in
 // light, warm graphite with the cobalt accent in dark. Every text pair keeps
@@ -166,11 +183,13 @@ export function renderNotFoundPage(language = "ru", { fontFiles = [], logoFile }
     <title>${escapeHtml(strings.pageTitle)}</title>${fontPreloads}
     <!-- Applies the stored theme (or the system one) before the first paint, as in the app. -->
     ${NOT_FOUND_SCRIPT_TAGS[0]}
-    <style>${fontFaces}
+    <!-- Translates before the first paint: a later swap of the Russian copy moves the page. -->
+    ${NOT_FOUND_SCRIPT_TAGS[1]}
+    <style>${fontFaces}${fonts.length ? FALLBACK_FACES : ""}
       :root {
         color-scheme: light;
         ${paletteDeclarations(LIGHT_PALETTE)}
-        font-family: "Onest Variable", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+        font-family: "Onest Variable", "Onest Fallback", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
         background: var(--nf-page);
         color: var(--nf-text);
       }
@@ -254,7 +273,8 @@ export function renderNotFoundPage(language = "ru", { fontFiles = [], logoFile }
         line-height: 1.25;
       }
       .not-found-description {
-        max-width: 40ch;
+        /* Forty Onest zeros, in em: the ch unit would follow the fallback font before the swap. */
+        max-width: 26.6em;
         margin: 12px auto 0;
         color: var(--nf-text-secondary);
         font-size: 1rem;
@@ -330,7 +350,6 @@ export function renderNotFoundPage(language = "ru", { fontFiles = [], logoFile }
         </nav>
       </section>
     </main>
-    ${NOT_FOUND_SCRIPT_TAGS[1]}
   </body>
 </html>
 `

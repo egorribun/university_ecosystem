@@ -116,8 +116,13 @@ async def test_rejects_invalid_declared_sizes_in_the_callers_locale(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "url",
+    ["https://evil.example/a.png", "/static//chat/a b.png"],
+    ids=("foreign-host", "unsafe-key"),
+)
 async def test_rejects_a_url_the_storage_backend_does_not_manage(
-    static_backend,
+    static_backend, url: str
 ) -> None:
     backend, _ = static_backend
     with (
@@ -125,7 +130,7 @@ async def test_rejects_a_url_the_storage_backend_does_not_manage(
         pytest.raises(AttachmentCopyError) as error,
     ):
         await ChatAttachmentService().copy_for_forward(
-            _attachment(url="https://evil.example/a.png"), uuid.uuid4(), locale="en"
+            _attachment(url=url), uuid.uuid4(), locale="en"
         )
 
     assert str(error.value) == "Attachment copy failed"

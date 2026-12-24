@@ -36,7 +36,6 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("@/api/client", () => ({
   default: { post: mocks.apiPost },
-  API_UNAUTHORIZED_EVENT: "auth:unauthorized",
   resetEtagCache: vi.fn(),
 }))
 
