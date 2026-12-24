@@ -173,7 +173,7 @@ def _load_file_secret(env_file_var: str, value: str | None) -> str | None:
             f"configured secret file for {env_file_var} exceeds the size limit"
         )
     try:
-        secret = contents.decode("utf-8", errors="strict").strip()
+        secret = contents.decode().strip()
     except UnicodeDecodeError:
         raise ValueError(
             f"configured secret file for {env_file_var} must contain valid UTF-8"
