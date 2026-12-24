@@ -735,3 +735,91 @@ async def test_attendee_backfill_requires_tenant_visible_event_and_user(
             assert update.relationship.subject.object.object_id == str(visible_user)
     finally:
         engine.dispose()
+
+
+@pytest.fixture
+def shared_channel(monkeypatch):
+    """The shared channel and a stub that records what is sent through it."""
+    channel = MagicMock(name="shared-channel")
+    write = AsyncMock(return_value=None)
+    opened_on: list[object] = []
+
+    def stub_on(used):
+        opened_on.append(used)
+        return _stub_with(write)
+
+    monkeypatch.setattr(
+        relationships,
+        "acquire_shared_spicedb_channel",
+        AsyncMock(return_value=channel),
+    )
+    monkeypatch.setattr(relationships, "PermissionsServiceStub", stub_on)
+    return SimpleNamespace(channel=channel, write=write, opened_on=opened_on)
+
+
+def _sent(write_mock: AsyncMock) -> list[tuple[int, str, str, str]]:
+    return [
+        (
+            update.operation,
+            update.relationship.resource.object_id,
+            update.relationship.relation,
+            update.relationship.subject.object.object_id,
+        )
+        for update in _written_updates(write_mock)
+    ]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("attending", "operation"),
+    [
+        (True, RelationshipUpdate.OPERATION_TOUCH),
+        (False, RelationshipUpdate.OPERATION_DELETE),
+    ],
+)
+async def test_sync_event_attendee_writes_through_the_shared_channel(
+    attending, operation, shared_channel
+):
+    event_id, user_id = uuid4(), uuid4()
+
+    await sync_event_attendee(event_id, user_id, attending=attending)
+
+    assert shared_channel.opened_on == [shared_channel.channel]
+    assert _sent(shared_channel.write) == [
+        (operation, str(event_id), ATTENDEE_RELATION, str(user_id))
+    ]
+
+
+@pytest.mark.asyncio
+async def test_sync_event_creator_sends_the_same_grant_on_its_last_attempt(
+    shared_channel, monkeypatch
+):
+    monkeypatch.setattr(relationships, "RETRY_DELAYS_SECONDS", (0, 0))
+    monkeypatch.setattr(relationships, "CREATOR_RETRY_DELAY_SECONDS", 0)
+    down = _rpc_error(grpc.StatusCode.UNAVAILABLE)
+    shared_channel.write.side_effect = [down, down, down, None]
+    event_id, user_id = uuid4(), uuid4()
+
+    await sync_event_creator(event_id, user_id)
+
+    grant = (
+        RelationshipUpdate.OPERATION_TOUCH,
+        str(event_id),
+        CREATOR_RELATION,
+        str(user_id),
+    )
+    assert _sent(shared_channel.write) == [grant] * 4
+    assert set(shared_channel.opened_on) == {shared_channel.channel}
+
+
+@pytest.mark.asyncio
+async def test_unconfirmed_write_says_so_and_keeps_its_cause(shared_channel):
+    refused = _rpc_error(grpc.StatusCode.PERMISSION_DENIED)
+    shared_channel.write.side_effect = refused
+
+    with pytest.raises(RelationshipWriteError) as caught:
+        await EventRelationshipWriter(shared_channel.channel).touch_creator(1, 2)
+
+    assert str(caught.value) == "SpiceDB relationship write was not confirmed"
+    assert caught.value.__cause__ is refused
+    assert shared_channel.opened_on == [shared_channel.channel]
