@@ -23,9 +23,13 @@ const CHROMIUM_EXECUTABLE_PATH = process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH
 const BUILD_COMMAND = E2E_COVERAGE_MODE
   ? "npx cross-env FRONTEND_BUILD_UNMINIFIED=true npm run build"
   : "npm run build"
+// The redirect specs need the mock user on the public auth pages as well; the
+// Lighthouse build keeps those pages signed out (src/utils/lhciAuth.ts).
+const URL_STATE_BUILD_ENV =
+  "VITE_LHCI=true VITE_LHCI_ENABLE_MESSENGER=true VITE_LHCI_SIGNED_IN_AUTH_PAGES=true"
 const URL_STATE_BUILD_COMMAND = E2E_COVERAGE_MODE
-  ? "npx cross-env VITE_LHCI=true VITE_LHCI_ENABLE_MESSENGER=true FRONTEND_BUILD_UNMINIFIED=true npm run build"
-  : "npx cross-env VITE_LHCI=true VITE_LHCI_ENABLE_MESSENGER=true npm run build"
+  ? `npx cross-env ${URL_STATE_BUILD_ENV} FRONTEND_BUILD_UNMINIFIED=true npm run build`
+  : `npx cross-env ${URL_STATE_BUILD_ENV} npm run build`
 
 export default defineConfig({
   testDir: "./tests/e2e",

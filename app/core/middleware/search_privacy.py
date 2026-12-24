@@ -32,12 +32,22 @@ if TYPE_CHECKING:
 SEARCH_TEXT_PARAMETERS = ("q", "search", "query", "full_name", "location", "loc")
 _NAMES = "|".join(SEARCH_TEXT_PARAMETERS)
 _HIDDEN = r"\1REDACTED"
+# Longer than any address the servers accept. The expressions below keep memory
+# for every character of a value, so a longer text is cut first: what is past the
+# cut is not reported at all.
+_LIMIT = 64 * 1024
+_CUT = "[TRUNCATED]"
 # An address as a browser sends it: the value ends at the next separator.
 _ADDRESS_PARAMETER = re.compile(rf"([?&](?:{_NAMES})=)[^&#\"\s]*", re.IGNORECASE)
 # The same inside a percent-encoded return address: the value ends at that
-# address's own separator, which is encoded too.
+# address's own separator, which is encoded too. An address may be encoded
+# again on its way (up to four times here); the value then runs to a separator
+# encoded once or not at all, so that nothing typed is left over. The "=" after
+# the name may have stayed as it is.
 _ENCODED_PARAMETER = re.compile(
-    rf"((?:%3F|%26)(?:{_NAMES})%3D)(?:(?!%26|%23)[^&#\"\s])*", re.IGNORECASE
+    rf"(%(?:25){{0,3}}(?:3F|26)(?:{_NAMES})(?:%(?:25){{0,3}}3D|=))"
+    r"(?:(?!%26|%23)[^&#\"\s])*",
+    re.IGNORECASE,
 )
 # A breadcrumb holds the text already decoded, so where it ends is unknown.
 _DECODED_PARAMETER = re.compile(
@@ -47,19 +57,24 @@ _URL_ATTRIBUTES = ("http.url", "http.target", "url.full")
 _QUERY_ATTRIBUTE = "url.query"
 
 
+def _mark_cut(hidden: str, text: str) -> str:
+    return hidden + _CUT if len(text) > _LIMIT else hidden
+
+
 def redact_query(query: str) -> str:
     """Hide the value of every search parameter in an encoded query string."""
-    pairs = query.split("&")
+    pairs = query[:_LIMIT].split("&")
     for index, pair in enumerate(pairs):
         name, separator, _ = pair.partition("=")
         if separator and unquote_plus(name).lower() in SEARCH_TEXT_PARAMETERS:
             pairs[index] = f"{name}=REDACTED"
-    return _ENCODED_PARAMETER.sub(_HIDDEN, "&".join(pairs))
+    return _mark_cut(_ENCODED_PARAMETER.sub(_HIDDEN, "&".join(pairs)), query)
 
 
 def _hide_addresses(text: str) -> str:
     """Hide the text in plain addresses and in ones encoded into another."""
-    return _ENCODED_PARAMETER.sub(_HIDDEN, _ADDRESS_PARAMETER.sub(_HIDDEN, text))
+    plain = _ADDRESS_PARAMETER.sub(_HIDDEN, text[:_LIMIT])
+    return _mark_cut(_ENCODED_PARAMETER.sub(_HIDDEN, plain), text)
 
 
 def _carries_text(scope: Scope) -> tuple[str | None, bool]:

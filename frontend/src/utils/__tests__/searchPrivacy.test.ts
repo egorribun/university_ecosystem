@@ -30,6 +30,20 @@ describe("hideSearchText", () => {
       `/login?redirect=%2Fnews%3fpage%3d2%26q%3d${TYPED}%23a`,
       "/login?redirect=%2Fnews%3fpage%3d2%26q%3dREDACTED%23a",
     ],
+    // A return address encoded twice and four times over.
+    [
+      `/login?redirect=%252Fnews%253Fq%253D${TYPED}%252526b%2526page%253D2`,
+      "/login?redirect=%252Fnews%253Fq%253DREDACTED",
+    ],
+    [
+      `/login?redirect=%2525252Fnews%2525253Fq%2525253D${TYPED}%26page%3D2`,
+      "/login?redirect=%2525252Fnews%2525253Fq%2525253DREDACTED%26page%3D2",
+    ],
+    // The "=" may have stayed as it is inside a return address.
+    [
+      `/login?redirect=%2Fnews%3Fq=${TYPED}%26page%3D2`,
+      "/login?redirect=%2Fnews%3Fq=REDACTED%26page%3D2",
+    ],
   ])("hides only the searched words in %s", (address, hidden) => {
     expect(hideSearchText(address)).toBe(hidden)
   })
@@ -59,6 +73,36 @@ describe("hideSearchText with punctuation the clients send as it is", () => {
     expect(hideSearchText(address)).toBe(
       "/login?redirect=%2Fapi%2Fv1%2Fsearch%3Fq%3DREDACTED%26type%3Dall"
     )
+  })
+})
+
+describe("hideSearchText with an over-long text", () => {
+  const limit = 64 * 1024
+
+  it.each(["a", "%25"])("cuts a value of millions of characters made of %s", (unit) => {
+    const hidden = hideSearchText(`x=%3Fq%3D${unit.repeat((8 * 1024 * 1024) / unit.length)}`)
+
+    expect(hidden).toBe("x=%3Fq%3DREDACTED[TRUNCATED]")
+  })
+
+  it.each(["&q=", "&full_name=", "%26q%3D", "%253Floc%253D", "%3Fq="])(
+    "lets no typed character past a cut around %s",
+    (parameter) => {
+      const tail = `?page=1${parameter}${TYPED}`
+      const leaked: number[] = []
+      for (let before = limit - tail.length - 1; before <= limit + 1; before += 1) {
+        const hidden = hideSearchText(`${"a".repeat(before)}${tail}${"a".repeat(100)}`)
+        if (hidden.replace("[TRUNCATED]", "").includes(TYPED.charAt(0))) leaked.push(before)
+      }
+
+      expect(leaked).toEqual([])
+    }
+  )
+
+  it("keeps a text of the limit whole", () => {
+    const text = "a".repeat(limit)
+
+    expect(hideSearchText(text)).toBe(text)
   })
 })
 

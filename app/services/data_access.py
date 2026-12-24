@@ -157,6 +157,7 @@ async def export_access_logs_stream(
     repo = AuditRepository(db)
 
     def _sanitize_csv(val: Any) -> Any:
+        # DataAccessLogDTO strips leading tabs and line breaks before this check.
         if isinstance(val, str) and val.startswith(("=", "+", "-", "@")):
             return f"\t{val}"
         return val
@@ -200,7 +201,7 @@ async def export_access_logs_stream(
                     _sanitize_csv(dto.resource_type),
                     _sanitize_csv(dto.resource_id),
                     _sanitize_csv(dto.action),
-                    dto.ip_address,
+                    _sanitize_csv(dto.ip_address),
                     _sanitize_csv(dto.user_agent),
                     _sanitize_csv(json.dumps(dto.context) if dto.context else ""),
                 ]

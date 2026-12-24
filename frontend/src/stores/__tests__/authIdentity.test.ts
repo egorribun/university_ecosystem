@@ -35,6 +35,50 @@ describe("authIdentity", () => {
     })
   })
 
+  describe("the URL-state E2E build", () => {
+    afterEach(() => {
+      vi.unstubAllEnvs()
+    })
+
+    it("answers at once for the synthetic user, which can never be confirmed", async () => {
+      vi.stubEnv("VITE_LHCI", "true")
+      vi.stubEnv("VITE_LHCI_SIGNED_IN_AUTH_PAGES", "true")
+      vi.useFakeTimers()
+      const resolved = vi.fn()
+      setAuth(asUser("lhci-mock-user"), false)
+
+      void waitForConfirmedUserId().then(resolved)
+      await vi.advanceTimersByTimeAsync(0)
+
+      expect(resolved).toHaveBeenCalledWith(null)
+    })
+
+    it("still waits for a real account", async () => {
+      vi.stubEnv("VITE_LHCI", "true")
+      vi.stubEnv("VITE_LHCI_SIGNED_IN_AUTH_PAGES", "true")
+      const pending = waitForConfirmedUserId()
+
+      setAuth(asUser("user-a"), false)
+
+      await expect(pending).resolves.toBe("user-a")
+    })
+
+    it("leaves the Lighthouse build waiting until the timeout", async () => {
+      vi.stubEnv("VITE_LHCI", "true")
+      vi.stubEnv("VITE_LHCI_SIGNED_IN_AUTH_PAGES", "")
+      vi.useFakeTimers()
+      const resolved = vi.fn()
+      setAuth(asUser("lhci-mock-user"), false)
+
+      void waitForConfirmedUserId({ timeoutMs: 1_000 }).then(resolved)
+      await vi.advanceTimersByTimeAsync(999)
+      expect(resolved).not.toHaveBeenCalled()
+
+      await vi.advanceTimersByTimeAsync(1)
+      expect(resolved).toHaveBeenCalledWith(null)
+    })
+  })
+
   describe("getConfirmedUserId", () => {
     it("is null while auth is still loading, even with a real id", () => {
       expect(getConfirmedUserId({ user: asUser("user-a"), loading: true })).toBeNull()

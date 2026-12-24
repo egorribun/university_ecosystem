@@ -14,6 +14,8 @@ use a *recent* timestamp.
 
 from __future__ import annotations
 
+import csv
+import io
 import uuid
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
@@ -322,8 +324,8 @@ async def test_export_access_logs_stream_sanitizes_csv_injection(
         DataAccessLog(
             actor_user_id=actor.id,
             resource_type="=danger",  # formula-injection prefix
-            resource_id="1",
-            action="read",
+            resource_id="+1",
+            action="-read",
             context={"k": "v"},
             ip_address="1.1.1.1",
             user_agent="@evil",
@@ -337,6 +339,7 @@ async def test_export_access_logs_stream_sanitizes_csv_injection(
     assert full.startswith("created_at,actor_user_id")  # header row
     assert "\t=danger" in full  # resource_type neutralized
     assert "\t@evil" in full  # user_agent neutralized
+    assert ",\t+1,\t-read," in full
 
 
 @pytest.mark.asyncio
@@ -396,3 +399,153 @@ async def test_log_data_access_records_forwarded_client_behind_trusted_gateway(
         )
 
     assert service.create_log.call_args.kwargs["ip_address"] == "203.0.113.8"
+
+
+async def _exported_resource_ids(db_session, **options) -> list[str]:
+    chunks = [chunk async for chunk in export_access_logs_stream(db_session, **options)]
+    return [row["resource_id"] for row in csv.DictReader(io.StringIO("".join(chunks)))]
+
+
+@pytest.mark.asyncio
+async def test_export_pages_through_tied_timestamps_up_to_the_row_cap(
+    db_session, user_factory
+):
+    actor = await user_factory()
+    newest = datetime(2026, 6, 1, 12, tzinfo=UTC)
+    # (resource, identifier, hours before the newest): ties are ordered by id.
+    seeded = [
+        ("r1", 1, 0),
+        ("r2", 5, 1),
+        ("r3", 4, 1),
+        ("r4", 2, 1),
+        ("r5", 6, 2),
+        ("r6", 3, 2),
+    ]
+    db_session.add_all(
+        DataAccessLog(
+            id=uuid.UUID(int=number),
+            actor_user_id=actor.id,
+            resource_type="user",
+            resource_id=resource,
+            action="read",
+            created_at=newest - timedelta(hours=age),
+        )
+        for resource, number, age in seeded
+    )
+    await db_session.flush()
+
+    exported = await _exported_resource_ids(
+        db_session, actor_user_id=actor.id, batch_size=2, max_rows=5
+    )
+
+    assert exported == ["r1", "r2", "r3", "r4", "r5"]
+
+
+@pytest.mark.asyncio
+async def test_export_filters_leave_out_other_people_and_other_times(
+    db_session, user_factory
+):
+    actor, other, subject = [await user_factory() for _ in range(3)]
+    moment = datetime(2026, 6, 1, 12, tzinfo=UTC)
+    db_session.add_all(
+        DataAccessLog(
+            actor_user_id=who,
+            subject_user_id=about,
+            resource_type="user",
+            resource_id=resource,
+            action="read",
+            created_at=when,
+        )
+        for resource, who, about, when in (
+            ("about subject", actor.id, subject.id, moment),
+            ("about nobody", actor.id, None, moment - timedelta(minutes=1)),
+            ("other actor", other.id, subject.id, moment - timedelta(minutes=2)),
+            ("long before", actor.id, subject.id, moment - timedelta(hours=2)),
+            ("long after", actor.id, subject.id, moment + timedelta(hours=2)),
+        )
+    )
+    await db_session.flush()
+    window = {
+        "start_at": moment - timedelta(hours=1),
+        "end_at": moment + timedelta(hours=1),
+    }
+
+    by_actor = await _exported_resource_ids(
+        db_session, actor_user_id=actor.id, **window
+    )
+    by_subject = await _exported_resource_ids(
+        db_session, subject_user_id=subject.id, **window
+    )
+
+    assert by_actor == ["about subject", "about nobody"]
+    assert by_subject == ["about subject", "other actor"]
+
+
+@pytest.mark.asyncio
+async def test_cleanup_keeps_access_logs_for_180_days_by_default(
+    db_session, user_factory
+):
+    actor = await user_factory()
+    now = datetime.now(UTC)
+    db_session.add_all(
+        DataAccessLog(
+            actor_user_id=actor.id,
+            resource_type="user",
+            resource_id=resource,
+            action="read",
+            created_at=now - age,
+        )
+        for resource, age in (
+            ("expired", timedelta(days=180, hours=12)),
+            ("retained", timedelta(days=179, hours=12)),
+        )
+    )
+    await db_session.flush()
+
+    assert await cleanup_access_logs(db=db_session) == 1
+    assert await _exported_resource_ids(db_session, actor_user_id=actor.id) == [
+        "retained"
+    ]
+
+
+@pytest.mark.asyncio
+async def test_access_writers_stamp_utc_and_an_empty_context(
+    db_session, user_factory, monkeypatch
+):
+    stamp = datetime(2026, 6, 1, 12, tzinfo=UTC)
+
+    class _Clock:
+        @staticmethod
+        def now(tz=None):
+            # A writer that asks for local time gets an unmistakably wrong value.
+            return stamp if tz is UTC else datetime(2020, 1, 1)
+
+    monkeypatch.setattr("app.services.data_access.datetime", _Clock)
+    actor = await user_factory()
+    single = await log_data_access(
+        db_session,
+        actor_user_id=actor.id,
+        subject_user_id=None,
+        resource_type="profile",
+        action="view",
+        request=_request(),
+        commit=False,
+    )
+    await batch_log_data_access(
+        db_session,
+        entries=[
+            {"actor_user_id": actor.id, "resource_type": "profile", "action": "list"}
+        ],
+        request=_request(),
+        commit=False,
+    )
+
+    batched = await db_session.scalar(
+        select(DataAccessLog).where(
+            DataAccessLog.actor_user_id == actor.id, DataAccessLog.action == "list"
+        )
+    )
+
+    assert single.created_at.replace(tzinfo=UTC) == stamp
+    assert batched.created_at.replace(tzinfo=UTC) == stamp
+    assert batched.context == {}

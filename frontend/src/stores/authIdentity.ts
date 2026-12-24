@@ -58,6 +58,16 @@ export function waitForConfirmedUserId({
     if (confirmed !== null) {
       return expectedUserId === undefined || confirmed === expectedUserId ? confirmed : null
     }
+    // The URL-state E2E build keeps its synthetic user for the whole run, so no
+    // account can ever be confirmed; waiting would only hold back every query
+    // until the timeout. Ordinary and Lighthouse builds do not set the flag.
+    if (
+      import.meta.env.VITE_LHCI === "true" &&
+      import.meta.env.VITE_LHCI_SIGNED_IN_AUTH_PAGES === "true" &&
+      String(state.user?.id).startsWith(LHCI_USER_ID_PREFIX)
+    ) {
+      return null
+    }
     return !state.loading && state.user === null ? null : undefined
   }
 

@@ -352,9 +352,16 @@ test.describe("@a11y messenger route axe scan", () => {
         await page.emulateMedia({ colorScheme: theme.scheme, reducedMotion: "reduce" })
         await page.context().addCookies([{ name: "ue-mode", value: theme.name, url: baseURL }])
         await page.addInitScript((mode) => localStorage.setItem("ue-mode", mode), theme.name)
+        // The Lighthouse build answers API calls itself; this flag sends the chat
+        // requests to the network, where the routes below answer them.
+        await page.addInitScript(() => {
+          ;(window as Window & { __E2E_NETWORK_API_MOCKS__?: boolean }).__E2E_NETWORK_API_MOCKS__ =
+            true
+        })
         const mock = await useMockApi(page, { authenticated: true, language: "ru" })
         const current = {
-          id: mock.state.profile.id,
+          // The build signs in its own synthetic account.
+          id: "lhci-mock-user",
           email: mock.state.profile.email,
           full_name: mock.state.profile.full_name,
           avatar_url: mock.state.profile.avatar_url ?? null,

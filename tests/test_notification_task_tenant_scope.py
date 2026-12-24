@@ -226,3 +226,25 @@ async def test_notification_task_rejects_non_string_tenant_without_side_effects(
     finally:
         bypass_rls_ctx.reset(ambient_bypass)
         tenant_id_ctx.reset(ambient_tenant)
+
+
+@pytest.mark.parametrize(
+    ("tenant_id", "error", "message"),
+    [
+        (None, RuntimeError, "Notification task requires a tenant identity"),
+        ("not-a-uuid", ValueError, "Invalid notification task tenant identity"),
+    ],
+    ids=["missing", "malformed"],
+)
+def test_unusable_tenant_identity_is_rejected_with_its_reason(
+    monkeypatch: pytest.MonkeyPatch,
+    tenant_id: str | None,
+    error: type[Exception],
+    message: str,
+) -> None:
+    monkeypatch.setattr(notifications.settings, "mvp_tenant_id", None)
+
+    with pytest.raises(error) as raised:
+        notifications._resolve_notification_tenant(tenant_id)
+
+    assert str(raised.value) == message
