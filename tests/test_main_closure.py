@@ -1,5 +1,7 @@
 """Focused coverage for app-level handlers and root endpoint."""
 
+import json
+
 import pytest
 from fastapi import HTTPException, Request
 
@@ -76,3 +78,36 @@ async def test_root_returns_ok():
 
     assert response.status_code == 200
     assert response.body == b'{"status":"ok"}'
+
+
+@pytest.mark.asyncio
+async def test_storage_outage_body_says_the_service_is_unavailable():
+    response = await _rate_limit_storage_unavailable_handler(object(), Exception())
+
+    assert json.loads(response.body) == {
+        "detail": "Rate limit service temporarily unavailable"
+    }
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("language", "detail"),
+    [("en", "Too many requests"), ("ru", "Слишком много запросов")],
+)
+async def test_rate_limit_refusal_speaks_the_language_of_the_request(language, detail):
+    request = Request(
+        {
+            "type": "http",
+            "method": "GET",
+            "path": "/",
+            "query_string": b"",
+            "headers": [(b"accept-language", language.encode())],
+        }
+    )
+
+    response = await _rate_limit_exceeded_handler(
+        request, RateLimitExceeded(RateLimitInfo(False, 0, 1))
+    )
+
+    assert json.loads(response.body) == {"detail": detail}
+    assert response.headers["retry-after"] == "1"

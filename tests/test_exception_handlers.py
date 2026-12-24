@@ -11,6 +11,7 @@ from unittest.mock import patch
 
 import pytest
 from fastapi import HTTPException, status
+from fastapi.exceptions import RequestValidationError
 from starlette.requests import Request
 
 from app.core.exceptions import AppException, app_exception_handler
@@ -20,12 +21,14 @@ from app.core.exceptions.domain import (
     EntityAlreadyExists,
     EntityNotFound,
     PermissionDenied,
+    PolicyViolation,
 )
 from app.core.exceptions.handlers import (
     _loc_to_pointer,
     asgi_json_problem,
     domain_exception_handler,
     http_exception_handler,
+    safe_request_validation_exception_handler,
 )
 
 # ---------------------------------------------------------------------------
@@ -496,3 +499,203 @@ async def test_problem_response_omits_empty_code_without_losing_public_message(
     assert body["detail"] == "Please reload"
     assert body["retry"] is True
     assert "code" not in body
+
+
+def _localized_request(language: str, path: str = "/api/v1/things") -> Request:
+    return Request(
+        {
+            "type": "http",
+            "method": "GET",
+            "path": path,
+            "query_string": b"",
+            "headers": [(b"accept-language", language.encode())],
+        }
+    )
+
+
+_PROBS = "https://api.university.edu/probs/"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("error", "status_code", "kind", "title", "detail"),
+    [
+        (
+            EntityNotFound("News", 7),
+            404,
+            f"{_PROBS}not-found",
+            "Ресурс не найден",
+            "Не найдено",
+        ),
+        (
+            EntityAlreadyExists("News", 7),
+            409,
+            f"{_PROBS}conflict",
+            "Конфликт ресурсов",
+            "Запись уже существует: 7",
+        ),
+        (
+            PermissionDenied(),
+            403,
+            f"{_PROBS}forbidden",
+            "Доступ запрещён",
+            "Доступ запрещён",
+        ),
+        (
+            PolicyViolation("errors.rate_limit.generic"),
+            403,
+            f"{_PROBS}policy-violation",
+            "Доступ запрещён",
+            "Слишком много запросов",
+        ),
+        (
+            BusinessRuleViolation("errors.rate_limit.generic"),
+            400,
+            f"{_PROBS}business-rule",
+            "Некорректный запрос",
+            "Слишком много запросов",
+        ),
+        (
+            DomainException("Plain failure"),
+            400,
+            "about:blank",
+            "Некорректный запрос",
+            "Plain failure",
+        ),
+    ],
+)
+async def test_domain_problem_is_complete_and_localized(
+    error, status_code, kind, title, detail
+):
+    with patch("app.core.exceptions.handlers.get_trace_id", return_value="trace-d"):
+        response = await domain_exception_handler(_localized_request("ru"), error)
+
+    assert response.status_code == status_code
+    assert json.loads(response.body) == {
+        "type": kind,
+        "title": title,
+        "status": status_code,
+        "detail": detail,
+        "instance": "/api/v1/things",
+        "trace_id": "trace-d",
+    }
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("status_code", "title"),
+    [
+        (400, "Некорректный запрос"),
+        (401, "Не авторизован"),
+        (403, "Доступ запрещён"),
+        (404, "Ресурс не найден"),
+        (405, "Метод не поддерживается"),
+        (409, "Конфликт ресурсов"),
+        (422, "Ошибка валидации"),
+        (429, "Лимит запросов исчерпан"),
+        (500, "Внутренняя ошибка сервера"),
+        (418, "Ошибка протокола HTTP"),
+    ],
+)
+async def test_http_problem_is_complete_and_localized(status_code, title):
+    with patch("app.core.exceptions.handlers.get_trace_id", return_value="trace-h"):
+        response = await http_exception_handler(
+            _localized_request("ru"), HTTPException(status_code, detail="Reason")
+        )
+
+    assert json.loads(response.body) == {
+        "type": "about:blank",
+        "title": title,
+        "status": status_code,
+        "detail": "Reason",
+        "instance": "/api/v1/things",
+        "trace_id": "trace-h",
+    }
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("raw", "detail", "extensions"),
+    [
+        (["a", "b"], "Resource Conflict", {}),
+        ({"error": ""}, "Resource Conflict", {}),
+        ({"error": 7}, "Resource Conflict", {}),
+        ({"error": "busy"}, "busy", {"code": "busy"}),
+        ({"message": "Wait"}, "Wait", {}),
+        (
+            {"error": "busy", "message": "Wait", "title": "x", "after": 3},
+            "Wait",
+            {"code": "busy", "after": 3},
+        ),
+    ],
+)
+async def test_structured_http_detail_becomes_text_and_extension_members(
+    raw, detail, extensions
+):
+    with patch("app.core.exceptions.handlers.get_trace_id", return_value="trace-s"):
+        response = await http_exception_handler(
+            _localized_request("en"), HTTPException(409, detail=raw)
+        )
+
+    assert json.loads(response.body) == {
+        **extensions,
+        "type": "about:blank",
+        "title": "Resource Conflict",
+        "status": 409,
+        "detail": detail,
+        "instance": "/api/v1/things",
+        "trace_id": "trace-s",
+    }
+
+
+async def _sent_problem(**arguments) -> bytes:
+    messages = []
+
+    async def send(message):
+        messages.append(message)
+
+    await asgi_json_problem(send, status_code=404, **arguments)
+    return messages[1]["body"]
+
+
+@pytest.mark.asyncio
+async def test_asgi_problem_defaults_to_english_without_an_instance():
+    problem = json.loads(await _sent_problem(title_key="titles.not_found"))
+
+    assert problem["title"] == problem["detail"] == "Resource Not Found"
+    assert problem["instance"] == ""
+
+
+@pytest.mark.asyncio
+async def test_asgi_problem_keeps_the_given_text_and_sends_utf8():
+    body = await _sent_problem(
+        title_key="titles.not_found",
+        detail_key="errors.not_found",
+        detail_text="Нет такой записи",
+        locale="ru",
+    )
+
+    assert "Ресурс не найден".encode() in body
+    assert json.loads(body)["detail"] == "Нет такой записи"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("path", "members"),
+    [
+        ("/api/v1/password/reset/", {"loc", "msg", "type"}),
+        ("/api/v1/password/resetX", {"loc", "msg", "type", "ctx"}),
+    ],
+)
+async def test_validation_report_of_the_reset_flow_ignores_only_a_trailing_slash(
+    path, members
+):
+    error = RequestValidationError(
+        [{"type": "t", "loc": ("body",), "msg": "m", "ctx": {"a": 1}}]
+    )
+
+    response = await safe_request_validation_exception_handler(
+        _localized_request("en", path), error
+    )
+
+    assert set(json.loads(response.body)["detail"][0]) == members
