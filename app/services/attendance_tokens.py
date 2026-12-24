@@ -41,7 +41,7 @@ def _server_secret() -> bytes:
     normalized = secret.strip()
     if not normalized:
         raise AttendanceTokenError("Attendance token secret is not configured")
-    return normalized.encode("utf-8")
+    return normalized.encode()
 
 
 def _now() -> datetime:
@@ -49,7 +49,7 @@ def _now() -> datetime:
 
 
 def _b64encode(data: bytes) -> str:
-    return base64.urlsafe_b64encode(data).rstrip(b"=").decode("ascii")
+    return base64.urlsafe_b64encode(data).rstrip(b"=").decode()
 
 
 def _b64decode(value: str) -> bytes:
@@ -62,7 +62,7 @@ def generate_secret() -> str:
 
 
 def compute_secret_hmac(secret: str) -> str:
-    digest = hmac.new(_server_secret(), secret.encode("utf-8"), hashlib.sha256).digest()
+    digest = hmac.new(_server_secret(), secret.encode(), hashlib.sha256).digest()
     return _b64encode(digest)
 
 
@@ -104,13 +104,11 @@ class AttendanceTokenPayload:
             "iat": self.issued_at,
             "exp": self.expires_at,
         }
-        return json.dumps(payload, separators=(",", ":"), sort_keys=True).encode(
-            "utf-8"
-        )
+        return json.dumps(payload, separators=(",", ":"), sort_keys=True).encode()
 
     @classmethod
     def decode(cls, data: bytes) -> AttendanceTokenPayload:
-        payload = json.loads(data.decode("utf-8"))
+        payload = json.loads(data.decode())
         return cls(
             purpose=payload["sub"],
             event_id=uuid.UUID(payload["eid"]),
@@ -172,7 +170,7 @@ def issue_short_code(attendance: Any) -> str:
             str(attendance.user_id),
             secret,
         )
-    ).encode("utf-8")
+    ).encode()
     digest = hmac.new(_server_secret(), message, hashlib.sha256).digest()
     bits = SHORT_CODE_LENGTH * 5
     value = int.from_bytes(digest[:8], "big") >> (64 - bits)
