@@ -934,7 +934,9 @@ async def test_add_reaction_passes_over_the_repeat_only(db_session, user_factory
         assert await repo.add_reaction(msg.id, u1.id, "👍") is True
         assert await repo.add_reaction(msg.id, u1.id, "👍") is False
         with pytest.raises(IntegrityError):
-            await repo.add_reaction(msg.id, u1.id, "🎉")
+            # A savepoint: PostgreSQL would otherwise abort the whole transaction.
+            async with db_session.begin_nested():
+                await repo.add_reaction(msg.id, u1.id, "🎉")
     finally:
         await db_session.execute(text("DROP INDEX one_reaction_each"))
 
