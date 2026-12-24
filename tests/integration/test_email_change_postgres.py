@@ -216,5 +216,6 @@ async def test_a_taken_address_is_refused_while_another_link_is_locked(
         translate("errors.users.email_confirmation_conflict", locale="en"),
     )
     assert email == db.owner_email
-    # The locked link is left to the transaction that holds it, not waited for.
+    # The holder stands for a concurrent new e-mail change request or the cleanup
+    # job: its link is left to it, not waited for.
     assert links == {link: True, held: False}

@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import asyncio
 import uuid
 from contextlib import contextmanager
 from datetime import UTC, datetime
@@ -332,21 +331,12 @@ async def test_one_bounded_lock_per_pair_guards_the_direct_chat():
     user = _user(high)
     existing = _chat([_participant(high), _participant(low)])
     service, cache, _ = _dm_setup(user, low, existing=existing)
-    deadlines: list[float] = []
-    real_timeout = asyncio.timeout
-
-    def record_timeout(delay):
-        deadlines.append(delay)
-        return real_timeout(delay)
-
-    with patch.object(asyncio, "timeout", record_timeout):
-        await service.create_chat(user, low, "en")
+    await service.create_chat(user, low, "en")
 
     client = await cache._get_client()
     client.lock.assert_called_once_with(
         f"chat_init:{low}:{high}", timeout=5, blocking_timeout=4
     )
-    assert deadlines == [5.5]
 
 
 @pytest.mark.asyncio

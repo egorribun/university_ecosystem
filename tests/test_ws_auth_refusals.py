@@ -13,6 +13,8 @@ import pytest
 from app.api.ws import auth
 from app.core.config import settings
 from app.models import ActiveSession
+from app.models.tenant import Tenant
+from app.models.users import User
 from tests.helpers.log_events import captured_log_events
 
 
@@ -31,10 +33,69 @@ def _claims(monkeypatch, **claims) -> None:
     monkeypatch.setattr("app.auth.security.decode_token", lambda _token: claims)
 
 
+@pytest.fixture
+def signed_in(db_session, user_factory):
+    """A user and session that both credential checks accept when nothing is wrong."""
+
+    async def _signed_in() -> tuple[str, str]:
+        user = await user_factory()
+        jti = uuid.uuid4().hex
+        db_session.add(
+            ActiveSession(
+                user_id=user.id,
+                jti=jti,
+                expires_at=datetime.now(UTC) + timedelta(hours=1),
+                mfa_epoch=user.mfa_epoch,
+            )
+        )
+        await db_session.commit()
+        return str(user.id), jti
+
+    return _signed_in
+
+
+async def _authenticate(redis, credential: str, user_id: str, jti: str):
+    if credential == "token":
+        return await auth.get_user_from_token("token")
+    redis.getdel.return_value = (
+        f"{user_id}:{jti}:{int(datetime.now(UTC).timestamp()) + 60}"
+    )
+    return await auth.get_user_from_ticket("a" * 64)
+
+
 @pytest.mark.asyncio
-async def test_a_token_of_another_tenant_is_refused(monkeypatch) -> None:
-    monkeypatch.setattr(settings, "mvp_tenant_id", uuid.uuid4())
-    _claims(monkeypatch, sub=str(uuid.uuid4()), jti="j", tenant_id="other")
+@pytest.mark.parametrize("credential", ["token", "ticket"])
+async def test_a_session_in_good_standing_is_accepted(
+    monkeypatch, signed_in, credential
+) -> None:
+    redis = _revocation_store(monkeypatch)
+    monkeypatch.setattr(settings, "mvp_tenant_id", None)
+    user_id, jti = await signed_in()
+    _claims(monkeypatch, sub=user_id, jti=jti)
+
+    user, session = await _authenticate(redis, credential, user_id, jti)
+
+    assert user is not None
+    assert (str(user.id), session) == (user_id, jti)
+
+
+@pytest.mark.asyncio
+async def test_a_token_of_another_tenant_is_refused(
+    monkeypatch, db_session, signed_in
+) -> None:
+    _revocation_store(monkeypatch)
+    user_id, jti = await signed_in()
+    user = await db_session.get(User, uuid.UUID(user_id))
+    tenant = Tenant(id=uuid.uuid4(), name="Home", slug=uuid.uuid4().hex)
+    db_session.add(tenant)
+    await db_session.commit()
+    user.tenant_id = tenant.id
+    await db_session.commit()
+    monkeypatch.setattr(settings, "mvp_tenant_id", user.tenant_id)
+    _claims(monkeypatch, sub=user_id, jti=jti, tenant_id=str(user.tenant_id))
+    accepted, _ = await auth.get_user_from_token("token")
+    assert accepted is not None
+    _claims(monkeypatch, sub=user_id, jti=jti, tenant_id="other")
 
     with captured_log_events(auth) as events:
         assert await auth.get_user_from_token("token") == (None, None)
@@ -82,24 +143,18 @@ async def test_a_token_of_another_tenant_is_refused(monkeypatch) -> None:
     ],
 )
 async def test_a_tombstoned_or_unverifiable_session_is_refused(
-    monkeypatch, credential, revoked, error, event, level
+    monkeypatch, signed_in, credential, revoked, error, event, level
 ) -> None:
     redis = _revocation_store(monkeypatch, revoked=revoked, error=error)
     monkeypatch.setattr(settings, "mvp_tenant_id", None)
-    user_id = str(uuid.uuid4())
-    _claims(monkeypatch, sub=user_id, jti="session")
+    user_id, jti = await signed_in()
+    _claims(monkeypatch, sub=user_id, jti=jti)
 
     with captured_log_events(auth) as events:
-        if credential == "token":
-            outcome = await auth.get_user_from_token("token")
-        else:
-            redis.getdel.return_value = (
-                f"{user_id}:session:{int(datetime.now(UTC).timestamp()) + 60}"
-            )
-            outcome = await auth.get_user_from_ticket("a" * 64)
+        outcome = await _authenticate(redis, credential, user_id, jti)
 
     assert outcome == (None, None)
-    redis.exists.assert_awaited_once_with("revoked:jti:session")
+    redis.exists.assert_awaited_once_with(f"revoked:jti:{jti}")
     assert events == [{"event": event, "log_level": level}]
 
 
