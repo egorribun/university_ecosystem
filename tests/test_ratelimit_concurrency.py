@@ -609,3 +609,28 @@ def test_late_forced_open_admission_cannot_resolve_half_open_probe() -> None:
     assert breaker.state is CircuitState.HALF_OPEN
     breaker.record_success(probe_admission)
     assert breaker.state is CircuitState.CLOSED
+
+
+@pytest.mark.asyncio
+async def test_the_local_fallback_allows_half_of_an_odd_limit_rounded_down(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(settings, "rate_limit_enabled", True)
+    breaker = RedisCircuitBreaker(failure_threshold=1)
+    breaker.record_failure()
+    monkeypatch.setattr(logic, "get_circuit_breaker", lambda: breaker)
+
+    allowed = [
+        (
+            await rate_limit.check_rate_limit(
+                identifier="odd",
+                namespace="fallbackodd",
+                limit=5,
+                window_seconds=60,
+                redis_url="redis://localhost",
+            )
+        ).allowed
+        for _ in range(3)
+    ]
+
+    assert allowed == [True, True, False]
