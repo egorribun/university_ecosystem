@@ -306,3 +306,12 @@ def test_secret_with_a_missing_or_stale_signature_is_signed_again(
         "qr_secret": _MATERIAL,
         "qr_hmac": attendance_tokens.compute_secret_hmac(_MATERIAL),
     }
+
+
+def test_blank_server_secret_is_reported_as_missing_configuration(monkeypatch) -> None:
+    monkeypatch.setattr(attendance_tokens.settings, "attendance_token_secret", "   ")
+
+    with pytest.raises(attendance_tokens.AttendanceTokenError) as caught:
+        attendance_tokens.compute_secret_hmac(_MATERIAL)
+
+    assert str(caught.value) == "Attendance token secret is not configured"
