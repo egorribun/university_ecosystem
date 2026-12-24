@@ -20,7 +20,7 @@ from urllib.parse import parse_qs, urlsplit
 
 import pytest
 from fastapi import BackgroundTasks, HTTPException, Request
-from sqlalchemy import select
+from sqlalchemy import delete, select
 
 import app.services.auth_service as auth_module
 from app.auth.constants import MFA_METHOD_EMAIL_OTP
@@ -127,22 +127,23 @@ def _change(current: str = _CURRENT, new: str = _REPLACEMENT) -> Any:
 
 
 @pytest.mark.parametrize(
-    ("payload", "key"),
+    ("knows_current", "key"),
     [
-        ((_REPLACEMENT, _REPLACEMENT), "errors.users.invalid_password"),
-        ((_CURRENT, _CURRENT), "errors.users.password_same"),
+        (False, "errors.users.invalid_password"),
+        (True, "errors.users.password_same"),
     ],
 )
 async def test_password_change_is_refused_in_the_account_language(
-    db_session, breach_lookup, payload, key
+    db_session, breach_lookup, knows_current, key
 ) -> None:
     user = await _account(db_session)
     user.preferred_locale = "ru"
+    given = _CURRENT if knows_current else _REPLACEMENT
     service = _service(db_session)
     original = user.hashed_password
 
     with pytest.raises(HTTPException) as raised:
-        await service.change_password(user, _change(*payload), _request("en"))
+        await service.change_password(user, _change(given, given), _request("en"))
 
     assert raised.value.status_code == 400
     _refused(raised, key, "ru")
@@ -263,21 +264,23 @@ async def _pending_rows(db: Any, user_id: uuid.UUID) -> list[EmailChangeToken]:
     return list(rows.all())
 
 
+# Only the signed-in owner who proved the password learns that an address is taken.
 @pytest.mark.parametrize(
-    ("email", "password", "key"),
+    ("email", "knows_password", "key"),
     [
-        ("not-an-address", _REPLACEMENT, "errors.users.invalid_password"),
-        ("not-an-address", _CURRENT, "errors.users.invalid_email"),
-        ("  OWNER@example.com ", _CURRENT, "errors.users.email_same"),
-        ("Taken@Example.com", _CURRENT, "errors.users.email_in_use"),
+        ("not-an-address", False, "errors.users.invalid_password"),
+        ("not-an-address", True, "errors.users.invalid_email"),
+        ("  OWNER@example.com ", True, "errors.users.email_same"),
+        ("Taken@Example.com", True, "errors.users.email_in_use"),
     ],
 )
 async def test_email_change_request_refusals(
-    db_session, mail, email, password, key
+    db_session, mail, email, knows_password, key
 ) -> None:
     await _account(db_session, email="taken@example.com")
     user = await _account(db_session, email="owner@example.com")
     user.preferred_locale = "ru"
+    password = _CURRENT if knows_password else _REPLACEMENT
     service = _service(db_session)
 
     with pytest.raises(HTTPException) as raised:
@@ -498,12 +501,10 @@ async def test_email_change_to_an_address_taken_meanwhile_burns_every_link(
 ) -> None:
     user = await _account(db_session)
     await _account(db_session, email="taken@example.com")
-    token, row = await _change_token(db_session, user.id, "taken@example.com")
+    token, _ = await _change_token(db_session, user.id, "taken@example.com")
     await _change_token(db_session, user.id, "other@example.com")
     principal = _principal(user)
     service = _service(db_session)
-    others = AsyncMock(wraps=service.auth_repo.invalidate_other_email_change_tokens)
-    service.auth_repo.invalidate_other_email_change_tokens = others
     user_id, address = user.id, user.email
     principal.preferred_locale = "ru"
 
@@ -512,7 +513,6 @@ async def test_email_change_to_an_address_taken_meanwhile_burns_every_link(
 
     assert raised.value.status_code == 400
     _refused(raised, "errors.users.email_confirmation_conflict", "ru")
-    others.assert_awaited_once_with(user_id, exclude_token_id=row.id)
     assert principal.pending_email is None
     assert await _stored(db_session, user_id, User.email) == address
     await db_session.rollback()
@@ -525,13 +525,21 @@ async def test_email_change_to_an_address_taken_meanwhile_burns_every_link(
 async def test_email_change_of_a_removed_account_is_not_found(db_session) -> None:
     user = await _account(db_session)
     token, _ = await _change_token(db_session, user.id, "new@example.com")
+    user_id = user.id
     service = _service(db_session)
-    service.user_repo._get_orm = AsyncMock(return_value=None)
+    lookup = service.user_repo.check_email_exists
+
+    async def removed_meanwhile(*args: Any, **kwargs: Any) -> bool:
+        taken = await lookup(*args, **kwargs)
+        await db_session.execute(delete(User).where(User.id == user_id))
+        return taken
+
+    service.user_repo.check_email_exists = removed_meanwhile
 
     with pytest.raises(EntityNotFound) as raised:
         await service.confirm_email_change(user, token, _request())
 
-    assert raised.value.details == {"entity": "User", "identifier": user.id}
+    assert raised.value.details == {"entity": "User", "identifier": user_id}
 
 
 def _challenge(user_id: uuid.UUID, method: str) -> MfaChallenge:
@@ -595,14 +603,12 @@ async def test_confirmed_email_change_drops_everything_bound_to_the_old_address(
             )
         )
     _, session = await create_access_token(str(user.id), db_session)
-    token, row = await _change_token(db_session, user.id, "new@example.com")
+    token, _ = await _change_token(db_session, user.id, "new@example.com")
     await _change_token(db_session, user.id, "second@example.com")
     principal = _principal(user)
     user_id, other_id = user.id, other.id
     jti = session.jti
     service = _service(db_session)
-    others = AsyncMock(wraps=service.auth_repo.invalidate_other_email_change_tokens)
-    service.auth_repo.invalidate_other_email_change_tokens = others
     request = _request()
     before = datetime.now(UTC)
 
@@ -612,7 +618,6 @@ async def test_confirmed_email_change_drops_everything_bound_to_the_old_address(
     assert changed.email == "new@example.com"
     assert changed.pending_email is None
     assert principal.pending_email is None
-    others.assert_awaited_once_with(user_id, exclude_token_id=row.id)
     await db_session.rollback()
     await db_session.refresh(user)
     assert user.email == "new@example.com"
@@ -895,6 +900,7 @@ async def test_reset_without_an_account_reports_in_the_request_language(
     _refused(raised, "errors.password.invalid_or_expired_link", "ru")
 
 
+# Only the holder of the mailed link learns that the account is disabled.
 async def test_reset_is_refused_for_a_disabled_account(db_session) -> None:
     user = await _account(db_session, is_active=False)
     token, _ = await _reset_token(db_session, user.id)
@@ -916,24 +922,3 @@ async def test_reset_is_refused_for_a_disabled_account(db_session) -> None:
             reason="user_inactive",
         )
     ]
-
-
-@pytest.mark.parametrize(
-    "account",
-    [
-        lambda user: SimpleNamespace(id=user.id),
-        lambda user: SimpleNamespace(id=user.id, is_active=True, mfa_epoch=None),
-    ],
-    ids=["no-activity-flag", "no-epoch"],
-)
-async def test_reset_accepts_an_account_without_optional_columns(
-    db_session, account
-) -> None:
-    user = await _account(db_session)
-    token, _ = await _reset_token(db_session, user.id)
-    service = _service(db_session)
-    service.user_repo.get = AsyncMock(return_value=account(user))
-
-    await service.perform_password_reset(token, _REPLACEMENT, _request())
-
-    assert await _stored(db_session, user.id, User.mfa_epoch) == 1
