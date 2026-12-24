@@ -228,6 +228,7 @@ async def test_issue_uses_exact_otp_contract_and_stores_no_plaintext(
         )
     ).scalar_one()
     assert delivery.kek_id == "kek-2026-08"
+    assert delivery.created_at.replace(tzinfo=UTC) == NOW
     assert issued.otp not in repr(delivery.__dict__)
     assert test_user.email not in repr(delivery.__dict__)
 

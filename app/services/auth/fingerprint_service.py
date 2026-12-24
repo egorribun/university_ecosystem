@@ -43,7 +43,7 @@ class AuthFingerprintService:
             user_agent=str(session.user_agent or ""),
             accept_language=str(session.accept_language or ""),
             ip_address=str(session.ip_address or ""),
-            fingerprint_hash=str(session.fingerprint_hash or ""),
+            fingerprint_hash=str(session.fingerprint_hash),
         )
 
         # Accept-Language is controlled by the application's locale selector

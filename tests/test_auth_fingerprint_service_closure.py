@@ -218,6 +218,8 @@ async def test_validate_fingerprint_revokes_in_production_without_redis():
     # A revoked session retires every known device of the account (ADR-063).
     forgotten = db.execute.await_args.args[0]
     assert forgotten.table.name == "known_login_devices"
+    assert list(forgotten.compile().params.values()) == ["user-id"]
+    assert session.revoked_at.utcoffset() == timedelta(0)
     db.commit.assert_awaited_once()
     forbidden.assert_called_once()
 
@@ -412,6 +414,21 @@ async def test_session_without_stored_user_agent_is_judged_by_its_hash(
 
     [event] = detector.get_recent_events()
     assert event.details["mismatched_fields"] == ["accept_language"]
+
+
+@pytest.mark.asyncio
+async def test_missing_stored_and_peer_addresses_are_not_a_mismatch(monkeypatch):
+    service, user, session, db, redis, detector = _changed_agent_context(
+        monkeypatch, headers={"user-agent": "UA2", "accept-language": "en"}
+    )
+    service.request.scope["client"] = ("", 0)
+    session.ip_address = None
+    monkeypatch.setenv("ENVIRONMENT", "development")
+
+    await service.validate_fingerprint(user, session, db, redis)
+
+    [event] = detector.get_recent_events()
+    assert event.details["mismatched_fields"] == ["user_agent"]
 
 
 @pytest.mark.asyncio

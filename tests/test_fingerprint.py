@@ -1,7 +1,7 @@
 """Unit tests for session fingerprinting module."""
 
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from unittest.mock import MagicMock
 
 import pytest
@@ -445,9 +445,20 @@ def test_mismatch_is_logged_at_the_level_of_its_severity(changes, severity, leve
 
     assert event is not None
     assert event.severity == severity
-    assert [(entry["event"], entry["log_level"]) for entry in events] == [
-        ("Suspicious activity detected", level)
+    assert events == [
+        {
+            "event": "Suspicious activity detected",
+            "log_level": level,
+            "extra": event.to_log_record(),
+        }
     ]
+    assert event.details == {
+        "mismatched_fields": event.details["mismatched_fields"],
+        "stored_hash": "a",
+        "current_hash": "b",
+        "current_ip": changes.get("ip", "10.0.0.1"),
+    }
+    assert event.timestamp.utcoffset() == timedelta(0)
 
 
 def test_oldest_event_leaves_the_history_when_it_is_full(monkeypatch):

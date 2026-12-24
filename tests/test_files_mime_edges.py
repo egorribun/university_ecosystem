@@ -95,6 +95,25 @@ def test_signatures_identify_the_type_without_libmagic(data, mime, monkeypatch):
     assert files.detect_mime_type(data) == mime
 
 
+@pytest.mark.parametrize(
+    ("data", "mime"),
+    [
+        (b"\x89PNG\r\n\x1a\n", "image/png"),
+        (b"RIFF\x00\x00\x00\x00WEBP", "image/webp"),
+        (b"RIFF\x00\x00\x00\x00WAVE", None),
+        (b"FORM\x00\x00\x00\x00WEBP", None),
+        (b"GIF87a", "image/gif"),
+        (b"GIF89a", "image/gif"),
+        (b'<?xml version="1.0"?><SVG></SVG>', "image/svg+xml"),
+        (b" " * 2000 + b"<svg></svg>", "image/svg+xml"),
+        (b"x" * 1020 + b"<svg", "image/svg+xml"),
+        (b"x" * 1021 + b"<svg", None),
+    ],
+)
+def test_image_signature_is_recognised_at_its_exact_boundaries(data, mime):
+    assert files._detect_image_mime(data) == mime
+
+
 def test_stray_bytes_in_a_libmagic_answer_are_dropped(monkeypatch):
     detector = SimpleNamespace(from_buffer=lambda _data: b"image/png\xff")
     monkeypatch.setattr(files, "_magic_mime_detector", detector)
