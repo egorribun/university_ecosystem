@@ -229,3 +229,35 @@ async def test_initialize_reports_an_invalid_database(tmp_path: Path) -> None:
             "log_level": "warning",
         }
     ]
+
+
+def test_closing_or_shutting_down_without_a_database_does_nothing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    service = GeolocationService(db_path="")
+    monkeypatch.setattr(geolocation, "_geolocation_service_instance", None)
+
+    service.close()
+    shutdown_geolocation_service()
+
+    assert service.reader is None
+
+
+async def test_the_service_built_while_waiting_for_the_lock_is_kept(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    other = GeolocationService(db_path="")
+
+    class _LockTakenAfterAnotherBuilder:
+        def __enter__(self) -> None:
+            geolocation._geolocation_service_instance = other
+
+        def __exit__(self, *exc: object) -> None:
+            return None
+
+    monkeypatch.setattr(geolocation, "_geolocation_service_instance", None)
+    monkeypatch.setattr(
+        geolocation, "_geolocation_service_lock", _LockTakenAfterAnotherBuilder()
+    )
+
+    assert await get_geolocation_service_instance() is other
