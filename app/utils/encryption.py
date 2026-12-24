@@ -14,7 +14,7 @@ from app.core.config import settings
 from app.core.db.encryption import TotpEncryptedString as TotpEncryptedString
 from app.core.logging import get_logger
 
-_logger = get_logger(__name__)
+logger = get_logger(__name__)
 
 
 class TotpEncryptionError(RuntimeError):
@@ -27,8 +27,8 @@ def _derive_spotify_fallback_key(secret_key: str) -> str:
     Old TOTP enrollments may still be encrypted with it, so an operator can list it
     as a non-active key-ring entry (ADR-013, ADR-062). It must never be active.
     """
-    digest = hashlib.sha256(secret_key.encode("utf-8")).digest()
-    return base64.urlsafe_b64encode(digest).decode("ascii")
+    digest = hashlib.sha256(secret_key.encode()).digest()
+    return base64.urlsafe_b64encode(digest).decode()
 
 
 def _derive_totp_default_key() -> str:
@@ -37,11 +37,11 @@ def _derive_totp_default_key() -> str:
     if not primary:
         raise TotpEncryptionError("MFA_TOTP_ENCRYPTION_KEYS is not configured")
     digest = hmac.digest(
-        primary.encode("utf-8"),
+        primary.encode(),
         b"university-ecosystem:mfa-totp-encryption:v1",
         "sha256",
     )
-    return base64.urlsafe_b64encode(digest).decode("ascii")
+    return base64.urlsafe_b64encode(digest).decode()
 
 
 def _validated_totp_fernet_key(value: str) -> tuple[bytes, Fernet]:
@@ -67,7 +67,7 @@ def _ensure_totp_active_key_independent(raw_keyring: str, active_key_id: str) ->
         raise TotpEncryptionError("Invalid MFA TOTP encryption configuration")
 
     active_key_material, _ = _validated_totp_fernet_key(active_key)
-    secret_key = str(getattr(settings, "secret_key", "") or "").strip()
+    secret_key = settings.secret_key.strip()
     if not secret_key:
         return
     legacy_material, _ = _validated_totp_fernet_key(
@@ -120,9 +120,8 @@ def _get_totp_cipher() -> tuple[Fernet, MultiFernet]:
     raw_keyring = settings.mfa_totp_encryption_keys.strip()
     active_key_id = settings.mfa_totp_active_encryption_key_id.strip()
     if not raw_keyring:
-        environment = str(
-            getattr(settings, "environment", "development") or "development"
-        ).lower()
+        configured = settings.environment
+        environment = str(configured).lower() if configured else "development"
         if environment not in {"dev", "development", "local", "test", "testing"}:
             raise TotpEncryptionError(
                 "MFA_TOTP_ENCRYPTION_KEYS and "
@@ -145,12 +144,12 @@ def _totp_token_bytes(value: str | bytes | None) -> bytes | None:
         return None
     if isinstance(value, bytes):
         return value or None
-    return value.encode("utf-8") if value else None
+    return value.encode() if value else None
 
 
 def _decode_totp_plaintext(value: bytes) -> str:
     try:
-        return value.decode("utf-8")
+        return value.decode()
     except UnicodeDecodeError:
         raise TotpEncryptionError("TOTP secret is not valid UTF-8 plaintext") from None
 
@@ -158,14 +157,14 @@ def _decode_totp_plaintext(value: bytes) -> str:
 def encrypt_totp_string(value: str | bytes | None) -> str | None:
     """Encrypt TOTP secrets with their dedicated active key."""
     if isinstance(value, str):
-        plaintext = value.encode("utf-8") if value else b""
+        plaintext = value.encode()
     else:
         plaintext = value or b""
     if not plaintext:
         return None
     _decode_totp_plaintext(plaintext)
     active_cipher, _ = _get_totp_cipher()
-    return active_cipher.encrypt(plaintext).decode("ascii")
+    return active_cipher.encrypt(plaintext).decode()
 
 
 def decrypt_totp_string(value: str | bytes | None) -> str | None:
@@ -177,9 +176,7 @@ def decrypt_totp_string(value: str | bytes | None) -> str | None:
     try:
         plaintext = read_cipher.decrypt(token)
     except InvalidToken:
-        _logger.warning(
-            "Failed to decrypt stored TOTP secret with configured key ring."
-        )
+        logger.warning("Failed to decrypt stored TOTP secret with configured key ring.")
         raise TotpEncryptionError(
             "Stored TOTP secret cannot be decrypted with the configured key ring"
         ) from None
@@ -202,9 +199,9 @@ def rotate_totp_encrypted_string(value: str | bytes | None) -> str | None:
                 "Stored TOTP secret cannot be decrypted with the configured key ring"
             ) from None
         _decode_totp_plaintext(plaintext)
-        return active_cipher.encrypt(plaintext).decode("ascii")
+        return active_cipher.encrypt(plaintext).decode()
     _decode_totp_plaintext(plaintext)
-    return token.decode("ascii")
+    return token.decode()
 
 
 def reset_cached_cipher() -> None:
