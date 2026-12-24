@@ -1367,6 +1367,9 @@ def _normalize_reviewed_workflow_pins(name: str, source: bytes) -> bytes:
 # nightly workflow (imgproxy and Spotify, permitted 2026-12-23) is applied by the
 # owner. Until then the fixture binds the present bytes; these two digests bind
 # exactly the state after the removal. No third state is accepted.
+# Once that patch is in main: renew the fixture's `nightly` pin and job digest,
+# then delete both constants and their uses in _baseline,
+# _assert_preserved_job_digest and the pin refresh test.
 _REVIEWED_NIGHTLY_ENV_REMOVAL_SOURCE = bytes.fromhex(
     "b1 e1 fd 4f 3c f8 f2 12 9c 3b 82 3f cd f0 2c 59"
     " f6 90 73 a9 3b 9c 97 2c 0a 2a 33 9e 18 8d 9c e6"

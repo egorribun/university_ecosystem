@@ -67779,8 +67779,8 @@ _IMGPROXY_PINS = {
             " 83 0e 61 7e 8b 39 94 c2 cc db e5 43 f2 ea 59 00"
         ),
         bytes.fromhex(
-            "da a1 56 00 f1 fc ca 4e d9 e9 e3 29 5c 2c cd f3"
-            " 20 27 2a 0f 3d a4 2f cd d4 f3 2e ea 07 4c a4 c0"
+            "5c 2f 59 df 26 4c 59 2d 30 c5 a8 a1 59 8d 49 ad"
+            " a2 f2 f0 8e 2d 57 57 09 82 4a b4 58 28 bd 00 69"
         ),
     ),
 }
@@ -68280,6 +68280,9 @@ _IMGPROXY_REVERSALS = {
             b"# nightly workflow (imgproxy and Spotify, permitted 2026-12-23) is applied by the\n"
             b"# owner. Until then the fixture binds the present bytes; these two digests bind\n"
             b"# exactly the state after the removal. No third state is accepted.\n"
+            b"# Once that patch is in main: renew the fixture's `nightly` pin and job digest,\n"
+            b"# then delete both constants and their uses in _baseline,\n"
+            b"# _assert_preserved_job_digest and the pin refresh test.\n"
             b"_REVIEWED_NIGHTLY_ENV_REMOVAL_SOURCE = bytes.fromhex(\n"
             b'    "b1 e1 fd 4f 3c f8 f2 12 9c 3b 82 3f cd f0 2c 59"\n'
             b'    " f6 90 73 a9 3b 9c 97 2c 0a 2a 33 9e 18 8d 9c e6"\n'
