@@ -70,6 +70,9 @@ async def test_nats_service_connect_and_close(
     await service.connect()
     await service.close()
 
+    client.drain.assert_awaited_once_with()
+    assert service.is_connected is False
+
 
 @pytest.mark.asyncio
 async def test_nats_service_publish_errors(
