@@ -430,6 +430,15 @@ async def test_opaque_loader_accepts_step_up_bound_to_active_session() -> None:
 
     assert loaded is challenge
 
+    with pytest.raises(MfaOtpRejected):
+        await service._load_opaque_challenge(
+            db,
+            challenge_token=token,
+            client_fingerprint=FINGERPRINT,
+            login_session_identifier=None,
+            active_session_identifier=f"{SESSION}\u00e9",
+        )
+
 
 @pytest.mark.asyncio
 async def test_verify_is_one_time_bound_and_counts_cumulative_failures(

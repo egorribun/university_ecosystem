@@ -361,8 +361,16 @@ async def test_gateway_signature_covers_the_tenant_when_one_is_named(stores):
         {"X-Internal-Signature": _signature(_USER_ID, "another-session")},
         {"X-Tenant-ID": str(_TENANT)},
         {"X-Internal-Signature": _signature(_USER_ID, _SESSION_ID, _TENANT)},
+        {"X-Internal-Signature": "sign\u00e9"},
     ],
-    ids=["empty", "wrong", "other-session", "unsigned-tenant", "dropped-tenant"],
+    ids=[
+        "empty",
+        "wrong",
+        "other-session",
+        "unsigned-tenant",
+        "dropped-tenant",
+        "outside-ascii",
+    ],
 )
 @pytest.mark.asyncio
 async def test_gateway_identity_with_a_wrong_signature_is_refused(stores, headers):

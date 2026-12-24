@@ -232,7 +232,8 @@ def validate_challenge_binding(
         or expected_session_identifier is None
         or not hmac.compare_digest(client_fingerprint, challenge.client_fingerprint)
         or not hmac.compare_digest(
-            expected_session_identifier, challenge.session_identifier
+            expected_session_identifier.encode(),
+            challenge.session_identifier.encode(),
         )
     ):
         raise_http_error(

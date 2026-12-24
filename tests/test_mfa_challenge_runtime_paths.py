@@ -50,6 +50,7 @@ from app.auth.mfa.challenge import (
     get_challenge,
     issue_challenge,
     issue_dummy_challenge,
+    validate_challenge_binding,
 )
 from app.models.auth import ChallengeState
 
@@ -652,3 +653,17 @@ async def test_verify_totp_for_user_accepts_totp_auth_challenge_type(
     assert matched_b.id == enrollment.id
     assert consumed_b is not None
     assert consumed_b.state == ChallengeState.CONSUMED
+
+
+def test_session_identifier_outside_ascii_does_not_match_the_challenge() -> None:
+    challenge = _fake_challenge()
+
+    with pytest.raises(HTTPException) as caught:
+        validate_challenge_binding(
+            challenge,
+            client_fingerprint=challenge.client_fingerprint,
+            login_session_identifier="bound-login-session\u00e9",
+            active_session_identifier=None,
+        )
+
+    assert caught.value.status_code == 400

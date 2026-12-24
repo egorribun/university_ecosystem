@@ -740,7 +740,7 @@ class EmailOtpService:
             else login_session_identifier
         )
         if expected_session is None or not hmac.compare_digest(
-            expected_session, challenge.session_identifier
+            expected_session.encode(), challenge.session_identifier.encode()
         ):
             raise MfaOtpRejected()
         return challenge
