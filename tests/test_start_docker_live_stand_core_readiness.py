@@ -27,7 +27,6 @@ CORE_SERVICES = (
     "flagd-healthprobe",
     "frontend",
     "gateway",
-    "imgproxy",
     "mailpit",
     "migrations",
     "minio",
@@ -57,7 +56,6 @@ FULL_READINESS_KEYS = (
     "frontend",
     "gateway",
     "grafana",
-    "imgproxy",
     "loki",
     "minio",
     "nats",
@@ -86,7 +84,6 @@ FULL_READINESS_SERVICES = (
     "frontend",
     "gateway",
     "grafana",
-    "imgproxy",
     "loki-healthprobe",
     "minio",
     "nats",
@@ -109,7 +106,6 @@ LEGACY_CORE_KEYS = (
     "flagd",
     "frontend",
     "gateway",
-    "imgproxy",
     "minio",
     "nats",
     "notifications",
@@ -128,7 +124,6 @@ LEGACY_CORE_SERVICES = (
     "flagd-healthprobe",
     "frontend",
     "gateway",
-    "imgproxy",
     "minio",
     "nats",
     "notifications-worker",
@@ -630,7 +625,7 @@ def test_live_readiness_loop_uses_core_and_preserves_full_inventories(
     core = result["core"]
     assert isinstance(core, dict)
     assert sorted(set(core["services"])) == list(CORE_SERVICES)
-    assert core["probeCount"] == 25
+    assert core["probeCount"] == 24
     assert core["services"].count("caddy") == 2
     assert sorted(core["jobs"]) == [
         "migrations",

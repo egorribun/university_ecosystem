@@ -969,15 +969,8 @@ def test_every_caddy_route_has_a_gateway_api_route_or_a_recorded_gap() -> None:
         for rule in route["spec"]["rules"]
         for match in rule.get("matches", [])
     }
-    recorded_gaps = {"/imgproxy"}
     for prefix in prefixes:
-        if prefix in recorded_gaps:
-            assert prefix not in paths
-        else:
-            assert prefix in paths, prefix
-    adr = _read(ADR)
-    for gap in recorded_gaps:
-        assert gap.lstrip("/") in adr
+        assert prefix in paths, prefix
 
 
 def test_public_media_allowlist_equals_the_caddyfile() -> None:
