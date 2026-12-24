@@ -335,9 +335,10 @@ async def test_get_user_sessions_before_dt_boundaries_and_keyset_order(
         session(2, cutoff - timedelta(minutes=1)),
         session(3, cutoff - timedelta(minutes=1)),
         session(4, cutoff - timedelta(minutes=1), revoked_at=cutoff),
-        session(10, cutoff),
+        # Rows of one instant are inserted out of id order, so only the id sorts them.
         session(20, cutoff),
         session(30, cutoff),
+        session(10, cutoff),
         session(40, cutoff + timedelta(minutes=1)),
         session(50, cutoff - timedelta(minutes=1), user_id=other.id),
     ]
@@ -387,9 +388,10 @@ async def test_get_user_notifications_before_dt_boundaries_and_keyset_order(
         notification(101, cutoff - timedelta(minutes=2)),
         notification(102, cutoff - timedelta(minutes=1)),
         notification(103, cutoff - timedelta(minutes=1)),
-        notification(110, cutoff),
+        # Rows of one instant are inserted out of id order, so only the id sorts them.
         notification(120, cutoff),
         notification(130, cutoff),
+        notification(110, cutoff),
         notification(140, cutoff + timedelta(minutes=1)),
         notification(150, cutoff - timedelta(minutes=1), user_id=other.id),
     ]
@@ -875,3 +877,42 @@ async def test_account_erasure_removes_only_that_persons_records(
         .all()
     )
     assert {names[email] for email in left} == set(names.values()) - erased_attempts
+
+
+async def test_access_logs_are_paged_newest_first_with_the_id_breaking_ties(
+    db_session, user_factory
+):
+    owner = await user_factory()
+    cutoff = datetime(2026, 10, 17, 12, 0, tzinfo=UTC)
+
+    def entry(entry_id, created_at):
+        return DataAccessLog(
+            id=_repository_test_uuid(entry_id),
+            actor_user_id=owner.id,
+            resource_type="user",
+            action="read",
+            created_at=created_at,
+        )
+
+    def ids(*values):
+        return [_repository_test_uuid(value) for value in values]
+
+    db_session.add_all(
+        [
+            entry(220, cutoff),
+            entry(230, cutoff),
+            entry(210, cutoff),
+            entry(205, cutoff + timedelta(minutes=1)),
+            entry(240, cutoff - timedelta(minutes=1)),
+        ]
+    )
+    await db_session.flush()
+    repo = UserRepository(db_session)
+
+    everything = await repo.get_user_access_logs(owner.id)
+    after_the_newest_tie = await repo.get_user_access_logs(
+        owner.id, before_dt=cutoff, after_id=_repository_test_uuid(230)
+    )
+
+    assert [row.id for row in everything] == ids(205, 230, 220, 210, 240)
+    assert [row.id for row in after_the_newest_tie] == ids(220, 210, 240)

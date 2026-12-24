@@ -635,11 +635,11 @@ async def test_missing_records_are_reported_in_the_callers_language(
     repository.message_exists_in_chat = AsyncMock(return_value=False)
     service = ChatQueryService(AsyncMock(), repository)
     call = {
-        "details": lambda: service.get_chat_details(chat.id, viewer, "en"),
-        "messages": lambda: service.get_messages(chat.id, viewer, None, 5, "en"),
+        "details": lambda: service.get_chat_details(chat.id, viewer, "ru"),
+        "messages": lambda: service.get_messages(chat.id, viewer, None, 5, "ru"),
     }.get(
         operation,
-        lambda: service.get_reactors(chat.id, uuid.uuid4(), "👍", viewer, "en"),
+        lambda: service.get_reactors(chat.id, uuid.uuid4(), "👍", viewer, "ru"),
     )
 
     with pytest.raises(HTTPException) as missing:
@@ -647,7 +647,7 @@ async def test_missing_records_are_reported_in_the_callers_language(
 
     assert (missing.value.status_code, missing.value.detail) == (
         404,
-        translate(key, locale="en"),
+        translate(key, locale="ru"),
     )
     assert missing.value.detail != key
 
