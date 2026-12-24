@@ -2,7 +2,6 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 from enum import StrEnum
-from typing import Any
 
 from sqlalchemy import (
     DateTime,
@@ -73,7 +72,3 @@ class DeadLetterJob(Base):
 
     def __repr__(self) -> str:
         return f"<DeadLetterJob(id={self.id}, job_type='{self.job_type}', status='{self.status}')>"
-
-    def __init__(self, **kwargs: Any) -> None:
-        kwargs.pop("_allow_system_managed_assignment", False)
-        super().__init__(**kwargs)
