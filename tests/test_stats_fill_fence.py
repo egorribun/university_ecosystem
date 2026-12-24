@@ -575,15 +575,6 @@ async def test_redis_disconnect_callback_after_commit_preserves_unknown():
         await offline_client.aclose()
 
 
-KEY = "stats:grades:7:90d"
-
-
-TOKEN_A = "a" * 32
-
-
-TOKEN_B = "b" * 32
-
-
 EXPECTED_KEY_FINGERPRINT = hashlib.sha256(KEY.encode("utf-8")).hexdigest()[:16]
 
 
@@ -606,12 +597,12 @@ async def test_memory_reserve_treats_exact_deadline_as_expired(
 ) -> None:
     monkeypatch.setattr(stats_fill_fence.time, "time", lambda: 100.0)
     cache = MemoryCache(default_ttl=120)
-    old_marker, _ = _entry("~stats-fill-v1:" + TOKEN_A, 10)
+    old_marker, _ = _entry("~stats-fill-v1:" + A, 10)
     cache._entries[KEY] = (old_marker, 100.0)
 
-    assert await StatsFillFence(cache).reserve(KEY, TOKEN_B, 10) is True
+    assert await StatsFillFence(cache).reserve(KEY, B, 10) is True
     entry, deadline = cache._entries[KEY]
-    assert entry.payload == "~stats-fill-v1:" + TOKEN_B
+    assert entry.payload == "~stats-fill-v1:" + B
     assert entry.stored_at == 100.0
     assert entry.ttl_seconds == 10.0
     assert deadline == 110.0
@@ -624,29 +615,29 @@ async def test_memory_complete_boundary_deadlines_and_ownership_checks(
     monkeypatch.setattr(stats_fill_fence.time, "time", lambda: 100.0)
     cache = MemoryCache(default_ttl=120)
     fence = StatsFillFence(cache)
-    marker_entry, _ = _entry("~stats-fill-v1:" + TOKEN_A, 10)
+    marker_entry, _ = _entry("~stats-fill-v1:" + A, 10)
 
     # Exact deadline == now is expired and must be removed.
     cache._entries[KEY] = (marker_entry, 100.0)
-    assert await fence.complete(KEY, TOKEN_A, {"v": 1}, 60) is False
+    assert await fence.complete(KEY, A, {"v": 1}, 60) is False
     assert KEY not in cache._entries
 
     # Falsy deadline 0.0 fails closed without popping the entry.
     cache._entries[KEY] = (marker_entry, 0.0)
-    assert await fence.complete(KEY, TOKEN_A, {"v": 1}, 60) is False
+    assert await fence.complete(KEY, A, {"v": 1}, 60) is False
     assert KEY in cache._entries
 
     # Matching payload with wrong etag must be rejected.
     cache._entries[KEY] = (
         CacheEntry(
             etag="0" * 32,
-            payload="~stats-fill-v1:" + TOKEN_A,
+            payload="~stats-fill-v1:" + A,
             stored_at=100.0,
             ttl_seconds=10.0,
         ),
         110.0,
     )
-    assert await fence.complete(KEY, TOKEN_A, {"v": 1}, 60) is False
+    assert await fence.complete(KEY, A, {"v": 1}, 60) is False
     assert KEY in cache._entries
 
     # Matching etag with wrong payload must be rejected.
@@ -659,13 +650,13 @@ async def test_memory_complete_boundary_deadlines_and_ownership_checks(
         ),
         110.0,
     )
-    assert await fence.complete(KEY, TOKEN_A, {"v": 1}, 60) is False
+    assert await fence.complete(KEY, A, {"v": 1}, 60) is False
     assert KEY in cache._entries
 
     # Valid completion stores the payload with deadline now + ttl.
     cache._entries.pop(KEY, None)
-    assert await fence.reserve(KEY, TOKEN_A, 10) is True
-    assert await fence.complete(KEY, TOKEN_A, {"v": 2}, 60) is True
+    assert await fence.reserve(KEY, A, 10) is True
+    assert await fence.complete(KEY, A, {"v": 2}, 60) is True
     stored_entry, stored_deadline = cache._entries[KEY]
     assert stored_entry.payload == {"v": 2}
     assert stored_deadline == 160.0
@@ -699,7 +690,7 @@ async def test_redis_reserve_records_metrics_and_logs_warning_on_error(
             patch.object(client, "set", side_effect=timed_set),
             captured_log_events(stats_fill_fence) as events,
         ):
-            assert await fence.reserve(KEY, TOKEN_A, 10) is True
+            assert await fence.reserve(KEY, A, 10) is True
             assert recorded == [("set", 0.5, True)]
             assert events == []
 
@@ -714,7 +705,7 @@ async def test_redis_reserve_records_metrics_and_logs_warning_on_error(
             patch.object(client, "set", side_effect=failing_set),
             captured_log_events(stats_fill_fence) as events,
         ):
-            assert await fence.reserve(KEY, TOKEN_B, 10) is None
+            assert await fence.reserve(KEY, B, 10) is None
             assert recorded == [("set", 0.25, False)]
             assert events == [
                 {
@@ -756,14 +747,14 @@ async def test_redis_complete_validates_marker_pttl_and_transaction_ttl(
 
         with patch.object(client, "pipeline", side_effect=spy_pipeline):
             # Missing key returns False and still records success=True.
-            assert await fence.complete(KEY, TOKEN_A, {"v": 1}, 120) is False
+            assert await fence.complete(KEY, A, {"v": 1}, 120) is False
             assert recorded_tx == [True]
             assert recorded == [("set", 0.5, True)]
 
             # Corrupt JSON payload returns False and records success=True.
             recorded.clear()
             await client.set(KEY, "{not-json", ex=10)
-            assert await fence.complete(KEY, TOKEN_A, {"v": 1}, 120) is False
+            assert await fence.complete(KEY, A, {"v": 1}, 120) is False
             assert recorded == [("set", 0.5, True)]
 
             # Matching payload with wrong etag returns False and records success=True.
@@ -773,19 +764,19 @@ async def test_redis_complete_validates_marker_pttl_and_transaction_ttl(
                 json.dumps(
                     {
                         "etag": "0" * 32,
-                        "payload": "~stats-fill-v1:" + TOKEN_A,
+                        "payload": "~stats-fill-v1:" + A,
                         "stored_at": 1.0,
                         "ttl_seconds": 1.0,
                     }
                 ),
                 ex=10,
             )
-            assert await fence.complete(KEY, TOKEN_A, {"v": 1}, 120) is False
+            assert await fence.complete(KEY, A, {"v": 1}, 120) is False
             assert recorded == [("set", 0.5, True)]
 
         # pttl == 0 must fail closed and record success=True.
         await client.delete(KEY)
-        assert await fence.reserve(KEY, TOKEN_A, 10) is True
+        assert await fence.reserve(KEY, A, 10) is True
         for pttl_value, expected in ((0, False), (1, True)):
             recorded.clear()
             recorded_tx.clear()
@@ -803,7 +794,7 @@ async def test_redis_complete_validates_marker_pttl_and_transaction_ttl(
                 patch.object(pipe, "pttl", side_effect=fixed_pttl),
                 patch.object(client, "pipeline", side_effect=single_pipeline),
             ):
-                assert await fence.complete(KEY, TOKEN_A, {"v": 9}, 120) is expected
+                assert await fence.complete(KEY, A, {"v": 9}, 120) is expected
             assert recorded_tx == [True]
             assert recorded == [("set", 0.5, True)]
 
@@ -843,7 +834,7 @@ async def test_redis_complete_logs_warning_and_records_failure_metrics(
             patch.object(client, "pipeline", side_effect=watch_transport_failure),
             captured_log_events(stats_fill_fence) as events,
         ):
-            assert await fence.complete(KEY, TOKEN_A, {"v": 1}, 120) is None
+            assert await fence.complete(KEY, A, {"v": 1}, 120) is None
             assert recorded == [("set", 0.25, False)]
             assert events == [
                 {
@@ -864,7 +855,7 @@ async def test_redis_complete_logs_warning_and_records_failure_metrics(
             patch.object(client, "pipeline", side_effect=connection_failure),
             captured_log_events(stats_fill_fence) as events,
         ):
-            assert await fence.complete(KEY, TOKEN_A, {"v": 1}, 120) is None
+            assert await fence.complete(KEY, A, {"v": 1}, 120) is None
             assert recorded == [("set", 0.25, False)]
             assert events == [
                 {

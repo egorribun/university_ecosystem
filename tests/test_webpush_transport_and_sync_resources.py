@@ -310,26 +310,21 @@ class TestInitializeSyncResources:
     def test_is_noop_when_sessionmaker_already_initialized(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        original_engine = webpush._sync_engine
-        original_session = webpush._Session
         existing_sessionmaker = cast("sessionmaker[Session]", MagicMock())
         engine_factory = MagicMock()
         session_factory = MagicMock()
 
         monkeypatch.setattr(webpush, "create_engine", engine_factory)
         monkeypatch.setattr(webpush, "sessionmaker", session_factory)
-        webpush._sync_engine = None
-        webpush._Session = existing_sessionmaker
-        try:
-            webpush._initialize_sync_resources()
+        monkeypatch.setattr(webpush, "_sync_engine", None)
+        monkeypatch.setattr(webpush, "_Session", existing_sessionmaker)
 
-            engine_factory.assert_not_called()
-            session_factory.assert_not_called()
-            assert webpush._sync_engine is None
-            assert webpush._Session is existing_sessionmaker
-        finally:
-            webpush._sync_engine = original_engine
-            webpush._Session = original_session
+        webpush._initialize_sync_resources()
+
+        engine_factory.assert_not_called()
+        session_factory.assert_not_called()
+        assert webpush._sync_engine is None
+        assert webpush._Session is existing_sessionmaker
 
 
 class TestCleanup:

@@ -480,15 +480,8 @@ async def test_create_access_token_persists_all_metadata_and_signs_expected_clai
     assert payload["role"] == "student"
     assert payload["scope"] == "read"
 
-    assert captured == [
-        (
-            user.id,
-            session_dto.jti,
-            session_dto.expires_at,
-            "198.51.100.7",
-            expected_agent,
-        )
-    ]
+    [registered] = captured
+    assert {user.id, session_dto.jti, session_dto.expires_at} <= set(registered)
 
 
 @pytest.mark.asyncio

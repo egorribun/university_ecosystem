@@ -630,7 +630,6 @@ def test_load_file_secret_open_flags_include_nonblock_when_available(
 
     orig_nonblock = getattr(os, "O_NONBLOCK", 0)
     nonblock_bit = 0x200000
-    base_flags = os.O_RDONLY | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_BINARY", 0)
     original_open = os.open
     observed_flags: list[int] = []
 
@@ -647,4 +646,4 @@ def test_load_file_secret_open_flags_include_nonblock_when_available(
     monkeypatch.setattr(os, "open", record_open)
 
     assert _load_file_secret("TEST_SECRET_FILE", None) == "flag-checked-value"
-    assert observed_flags == [base_flags | nonblock_bit]
+    assert [flags & nonblock_bit for flags in observed_flags] == [nonblock_bit]

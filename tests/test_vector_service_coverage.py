@@ -580,7 +580,9 @@ async def test_get_embedding_missing_api_key_logs_warning(
             ):
                 await service.get_embedding("research seminar")
 
-    assert [item["log_level"] for item in events] == ["warning"]
+    assert [(item["event"], item["log_level"]) for item in events] == [
+        ("Embedding API key is not configured", "warning")
+    ]
 
 
 @pytest.mark.asyncio

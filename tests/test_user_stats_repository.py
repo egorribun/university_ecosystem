@@ -109,11 +109,8 @@ class _EmptyMappingsResult:
 
 
 class _CaptureSession:
-    def __init__(self) -> None:
-        self.statements: list[Executable] = []
-
     async def execute(self, statement: Executable) -> _EmptyMappingsResult:
-        self.statements.append(statement)
+        del statement
         return _EmptyMappingsResult()
 
 

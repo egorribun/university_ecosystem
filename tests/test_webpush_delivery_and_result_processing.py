@@ -32,6 +32,7 @@ if TYPE_CHECKING:
 _DEFAULT_USER_ID = object()
 
 _TEST_ENDPOINT = "https://push.example/device-one"
+_MASKED_ENDPOINT = "https://push.example/…#d05ea53118"
 _TEST_P256DH = "a" * 87
 _TEST_AUTH = "b" * 22
 _TEST_VAPID_KEY = "test-vapid-key"
@@ -277,7 +278,7 @@ class TestSendWebPushDelivery:
                 "webpush.send",
                 {
                     "event": "send",
-                    "endpoint": webpush._mask_endpoint(_TEST_ENDPOINT),
+                    "endpoint": _MASKED_ENDPOINT,
                     "status": "sent",
                     "status_code": 201,
                 },
@@ -313,7 +314,7 @@ class TestSendWebPushDelivery:
         expected_extra: dict[str, object] = {
             "event": "send",
             "user_id": user_id,
-            "endpoint": webpush._mask_endpoint(_TEST_ENDPOINT),
+            "endpoint": _MASKED_ENDPOINT,
             "status": "sent",
         }
         if expected_code is not None:
@@ -350,7 +351,7 @@ class TestSendWebPushDelivery:
         assert result.status_code == 200
         expected_extra: dict[str, object] = {
             "event": "send",
-            "endpoint": webpush._mask_endpoint(_TEST_ENDPOINT),
+            "endpoint": _MASKED_ENDPOINT,
             "status": "sent",
             "status_code": 200,
         }
@@ -451,7 +452,7 @@ class TestSendWebPushDelivery:
         assert result._binding_version == 6
         expected_extra: dict[str, object] = {
             "event": "send",
-            "endpoint": webpush._mask_endpoint(_TEST_ENDPOINT),
+            "endpoint": _MASKED_ENDPOINT,
             "status": "error",
             "status_code": 503,
             "error_stage": "webpush_request",
@@ -485,7 +486,7 @@ class TestSendWebPushDelivery:
                 {
                     "event": "send",
                     "user_id": user_id,
-                    "endpoint": webpush._mask_endpoint(_TEST_ENDPOINT),
+                    "endpoint": _MASKED_ENDPOINT,
                     "status": "error",
                     "error_stage": "webpush_request",
                 },
@@ -570,7 +571,7 @@ class TestSendWebPushDelivery:
                 "webpush_request",
                 _TEST_ENDPOINT,
                 "ConnectionError",
-                f"socket reset at {webpush._mask_endpoint(_TEST_ENDPOINT)}",
+                f"socket reset at {_MASKED_ENDPOINT}",
             ),
         ],
     )
@@ -680,7 +681,7 @@ class TestSendWebPushDelivery:
             )
         else:
             sub = _build_subscription(user_id=None, binding_version=12)
-        masked_endpoint = webpush._mask_endpoint(_TEST_ENDPOINT)
+        masked_endpoint = _MASKED_ENDPOINT
 
         with captured_log_events(webpush) as events:
             result = webpush.send_web_push(_as_subscription(sub), {"title": "Alert"})

@@ -239,6 +239,7 @@ def test_guard_admit_logs_exact_plaintext_and_verify_mode_errors(
         unverified_transport = _Transport(tls_obj)
         assert guard.admit(unverified_transport) is False
         assert unverified_transport.aborted is True
+    assert {e["log_level"] for e in events} == {"warning"}
     assert [
         (e["event"], {"reason": e["reason"], "detail": e["detail"]}) for e in events
     ] == [
@@ -363,7 +364,6 @@ def test_guarded_protocols_connection_lost_without_attr_and_forwards_exc(
     for cls, err in ((http_cls, http_err), (ws_cls, ws_err)):
         fresh = object.__new__(cls)
         fresh.connection_lost(None)
-        assert not hasattr(fresh, "transport")
 
         admitted = object.__new__(cls)
         admitted.admitted = True

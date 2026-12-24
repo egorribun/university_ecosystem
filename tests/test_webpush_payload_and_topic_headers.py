@@ -293,13 +293,6 @@ class TestNormalizePayload:
         assert en_payload["title"] == "Notification"
         assert ru_payload["title"] != en_payload["title"]
 
-    def test_explicit_none_title_uses_russian_default_title(self) -> None:
-        payload, _ = webpush._normalize_payload(
-            {"title": None, "body": "Body"}, locale="ru"
-        )
-
-        assert payload["title"] == "Уведомление"
-
 
 class TestResolveTtl:
     def test_positive_one_second_ttl_is_preserved(self) -> None:

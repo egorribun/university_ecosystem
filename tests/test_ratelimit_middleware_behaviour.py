@@ -9,6 +9,7 @@ from uuid import uuid4
 import httpx
 import jwt
 import pytest
+from prometheus_client import REGISTRY
 from starlette.types import Message, Receive, Scope, Send
 
 from app.core.config import settings
@@ -16,7 +17,6 @@ from app.core.ratelimit import middleware as middleware_module
 from app.core.ratelimit.circuit_breaker import CircuitState, RedisCircuitBreaker
 from app.core.ratelimit.middleware import (
     RateLimitMiddleware,
-    _rate_limit_fallback_total,
 )
 from app.core.ratelimit.models import EndpointRateLimit, RateLimitInfo
 from app.core.ratelimit.strategies import memory as memory_strategy
@@ -103,7 +103,8 @@ async def _call_middleware(
 
 
 def _fallback_count(reason: str) -> float:
-    return _rate_limit_fallback_total.labels(reason=reason)._value.get()
+    value = REGISTRY.get_sample_value("rate_limit_fallback_total", {"reason": reason})
+    return value or 0.0
 
 
 def _signed_access_token(sub: str) -> str:

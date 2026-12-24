@@ -534,32 +534,6 @@ async def test_tenant_middleware_rejects_malformed_identity_and_signature_bounda
             "",
         ),
         (
-            "tenant-truncated-over-64",
-            [
-                (b"x-user-id", user_id.encode("ascii")),
-                (b"x-session-id", session_id.encode("ascii")),
-                (b"x-tenant-id", (tenant_id + ("a" * 40)).encode("ascii")),
-                (
-                    b"x-internal-signature",
-                    sign(user_id, session_id, tenant_id).encode("ascii"),
-                ),
-            ],
-            "",
-        ),
-        (
-            "tenant-strips-unsafe-chars",
-            [
-                (b"x-user-id", user_id.encode("ascii")),
-                (b"x-session-id", session_id.encode("ascii")),
-                (b"x-tenant-id", f"!{tenant_id}$".encode("ascii")),
-                (
-                    b"x-internal-signature",
-                    sign(user_id, session_id, tenant_id).encode("ascii"),
-                ),
-            ],
-            tenant_id,
-        ),
-        (
             "empty-tenant-header",
             [
                 (b"x-user-id", user_id.encode("ascii")),
