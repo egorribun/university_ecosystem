@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import Awaitable, Callable
+from datetime import UTC, datetime
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock
 
@@ -20,6 +21,7 @@ from app.cqrs.commands.schedule import (
 )
 from app.models.domain_events import StoredEvent
 from app.schemas import schemas
+from app.services import schedule_teacher_links as teacher_links
 from app.services.audit_service import get_secure_audit_service
 from tests.fixtures.auth.auth_fixtures import create_access_token
 
@@ -462,3 +464,125 @@ async def test_a_set_of_events_locks_every_chain_before_it_reads_the_heads() -> 
     (chained,) = db.add_all.call_args.args
     assert [event.sequence_number for event in chained] == [1, 1]
     db.flush.assert_awaited_once()
+
+
+async def tenant_teacher(
+    db: AsyncSession, factory: UserFactory, tenant_id: uuid.UUID | None, **fields: Any
+) -> models.User:
+    if tenant_id is not None and await db.get(models.Tenant, tenant_id) is None:
+        db.add(models.Tenant(id=tenant_id, name="Campus", slug=str(tenant_id)[:8]))
+        await db.commit()
+    return await factory(role="teacher", tenant_id=tenant_id, **fields)
+
+
+async def test_the_teachers_of_a_tenant_are_listed_and_linked_within_it(
+    db_session: AsyncSession, user_factory: UserFactory
+) -> None:
+    campus = uuid.uuid4()
+    own = await tenant_teacher(db_session, user_factory, campus, full_name="Own")
+    await tenant_teacher(db_session, user_factory, None, full_name="Outside")
+    group = models.Group(id=uuid.uuid4(), name="CS-201")
+    db_session.add_all([group, row_of(group, "Own")])
+    await db_session.commit()
+
+    listed = await teacher_links.list_teacher_accounts(db_session, tenant_id=campus)
+    await teacher_links.require_teacher_account(db_session, own.id, tenant_id=campus)
+    linked = await teacher_links.link_teacher_name(
+        db_session, "Own", own.id, tenant_id=campus
+    )
+
+    assert listed == [(own.id, "Own", own.email)]
+    assert linked == 1
+
+
+async def test_accounts_are_listed_by_name_then_address_up_to_the_limit(
+    db_session: AsyncSession,
+    user_factory: UserFactory,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    for email, name in (
+        ("z@campus.example", "Same"),
+        ("a@campus.example", "Same"),
+        ("b@campus.example", None),
+    ):
+        await user_factory(role="teacher", email=email, full_name=name)
+
+    listed = await teacher_links.list_teacher_accounts(db_session, tenant_id=None)
+    assert [(name, email) for _, name, email in listed] == [
+        ("", "b@campus.example"),
+        ("Same", "a@campus.example"),
+        ("Same", "z@campus.example"),
+    ]
+    monkeypatch.setattr(teacher_links, "_MAX_ACCOUNTS", 2)
+    assert (
+        await teacher_links.list_teacher_accounts(db_session, tenant_id=None)
+        == listed[:2]
+    )
+
+
+def row_of(
+    group: models.Group,
+    teacher: str,
+    *,
+    weekday: str = "monday",
+    hour: int = 9,
+    teacher_id: uuid.UUID | None = None,
+) -> models.Schedule:
+    return models.Schedule(
+        group_id=group.id,
+        subject="Algebra",
+        teacher=teacher,
+        teacher_id=teacher_id,
+        weekday=weekday,
+        start_time=datetime(1970, 1, 5, hour, tzinfo=UTC),
+        end_time=datetime(1970, 1, 5, hour, 45, tzinfo=UTC),
+    )
+
+
+async def test_unlinked_names_are_listed_by_name_with_one_entry_per_group(
+    db_session: AsyncSession,
+) -> None:
+    first = models.Group(id=uuid.uuid4(), name="A-1")
+    last = models.Group(id=uuid.uuid4(), name="Z-1")
+    namesakes = [models.Group(id=uuid.uuid4(), name="Z-1")]
+    unnamed = models.Group(id=uuid.uuid4(), name=None)
+    db_session.add_all([first, last, unnamed, *namesakes])
+    db_session.add_all(
+        [
+            row_of(first, "Zeta"),
+            row_of(last, "Alpha"),
+            row_of(namesakes[0], "Alpha"),
+            row_of(unnamed, "Omega"),
+        ]
+    )
+    await db_session.commit()
+
+    assert await teacher_links.list_unlinked_teachers(db_session) == [
+        ("Alpha", 2, ["Z-1", "Z-1"]),
+        ("Omega", 1, [""]),
+        ("Zeta", 1, ["A-1"]),
+    ]
+
+
+async def test_own_lessons_are_ordered_by_day_and_time_up_to_the_limit(
+    db_session: AsyncSession,
+    user_factory: UserFactory,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    teacher = await user_factory(role="teacher")
+    group = models.Group(id=uuid.uuid4(), name=None)
+    db_session.add(group)
+    db_session.add_all(
+        row_of(group, "Own", weekday=weekday, hour=hour, teacher_id=teacher.id)
+        for weekday, hour in (("monday", 11), ("tuesday", 8), ("monday", 9))
+    )
+    await db_session.commit()
+
+    async def slots() -> list[tuple[str, int, str]]:
+        found = await teacher_links.list_own_lessons(db_session, teacher)
+        return [(row.weekday, row.start_time.hour, name) for row, name in found]
+
+    ordered = [("monday", 9, ""), ("monday", 11, ""), ("tuesday", 8, "")]
+    assert await slots() == ordered
+    monkeypatch.setattr(teacher_links, "_MAX_OWN_LESSONS", 2)
+    assert await slots() == ordered[:2]

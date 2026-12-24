@@ -1,11 +1,14 @@
 """Stats validators describe the localized representation on every cache path."""
 
+import hashlib
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 from uuid import uuid4
 
 import pytest
+from fastapi import HTTPException
 from starlette.responses import JSONResponse, Response
 
 from app.api.deps import get_current_user_from_dishka
@@ -39,6 +42,14 @@ def _handler(cache):
         ),
     )
     return GetStatsHandler(None, cache, analytics), analytics.stats_repo
+
+
+def _grade_analytics(payload):
+    return SimpleNamespace(
+        get_attendance_stats=AsyncMock(),
+        get_grade_stats=AsyncMock(return_value=payload),
+        get_participation_stats=AsyncMock(),
+    )
 
 
 def _query(user_id, kind="participation", *, locale="en", etag=None, skip=False):
@@ -194,6 +205,73 @@ async def test_stats_cached_data_change_invalidates_old_representation_tag():
     )
     assert after.payload == changed
     assert "period_label" not in after.payload
+
+
+async def test_stats_are_read_from_the_cache_of_the_handler_for_that_user_and_period():
+    cache = MemoryCache(default_ttl=300)
+    handler, repo = _handler(cache)
+    user_id = uuid4()
+    await cache.set(
+        stats_cache.make_stats_cache_key("participation", user_id, "month"),
+        {"events": 41, "period_key": "month"},
+    )
+
+    result = await handler.handle(replace(_query(user_id), period_key="month"))
+
+    assert result.payload["events"] == 41
+    repo.get_participation_stats_raw.assert_not_awaited()
+
+
+async def test_stats_are_computed_for_the_requested_period():
+    analytics = _grade_analytics({"average": 4.0})
+    cache = NullCache()
+    handler = GetStatsHandler(None, cache, analytics)
+    user_id = uuid4()
+
+    result = await handler.handle(
+        replace(_query(user_id, "grades"), period_key="term", period_days=120)
+    )
+
+    assert result.payload["period_key"] == "term"
+    analytics.get_grade_stats.assert_awaited_once_with(
+        user_id=user_id,
+        period_days=120,
+        period_key="term",
+        cache=cache,
+        skip_cache=False,
+    )
+
+
+async def test_an_unknown_stats_kind_is_a_client_error():
+    handler, _ = _handler(NullCache())
+
+    with pytest.raises(HTTPException) as refused:
+        await handler.handle(_query(uuid4(), "unknown"))
+
+    assert refused.value.status_code == 400
+    assert refused.value.detail == "Unknown stats kind: unknown"
+
+
+async def test_a_period_without_a_translation_is_labelled_with_its_key():
+    handler, _ = _handler(NullCache())
+
+    result = await handler.handle(replace(_query(uuid4()), period_key="term"))
+
+    assert result.payload["period_label"] == "term"
+
+
+async def test_stats_etag_is_the_digest_of_the_canonical_representation():
+    analytics = _grade_analytics({"b": [1, 2], "a": "Оценка"})
+    handler = GetStatsHandler(None, NullCache(), analytics)
+
+    result = await handler.handle(_query(uuid4(), "grades", locale="ru"))
+
+    # Keys sorted, no spaces, non-ASCII text kept: clients compare this validator.
+    canonical = (
+        '{"a":"Оценка","b":[1,2],"period_key":"30d",'
+        '"period_label":"За последние 30 дней"}'
+    )
+    assert result.etag == f'"{hashlib.sha256(canonical.encode()).hexdigest()}"'
 
 
 def test_stats_vary_keeps_existing_dimensions():
