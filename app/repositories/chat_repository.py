@@ -1273,7 +1273,13 @@ class ChatRepository(BaseRepository[Chat, ChatDTO, dict[str, Any], dict[str, Any
         stmt = (
             pg_insert(MessageReaction)
             .values(message_id=message_id, user_id=user_id, emoji=emoji)
-            .on_conflict_do_nothing()
+            .on_conflict_do_nothing(
+                index_elements=[
+                    MessageReaction.user_id,
+                    MessageReaction.message_id,
+                    MessageReaction.emoji,
+                ]
+            )
         )
         result = await self.db.execute(stmt)
         return _rowcount(result) > 0

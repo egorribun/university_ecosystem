@@ -31,6 +31,8 @@ from app.core.localization import translate
 from app.core.ratelimit.strategies.memory import MemorySlidingWindowStrategy
 from app.models import MfaChallenge, MfaTotpEnrollment, TrustedDevice, User
 from app.models.auth import ChallengeState
+from app.utils import encryption
+from tests.helpers.log_events import captured_log_events
 
 _FINGERPRINT = "c" * 64
 _FLOW = "totp-outcomes"
@@ -350,6 +352,16 @@ async def test_a_spent_account_budget_is_answered_in_the_callers_language(
 
     assert blocked.value.status_code == 429
     assert blocked.value.detail == translate("errors.rate_limit.generic", locale="ru")
+    with pytest.raises(HTTPException) as still_blocked:
+        await _verify(db_session, user, pyotp.TOTP(enrollment.secret).at(_NOW), token)
+
+    assert still_blocked.value.status_code == 429
+    await db_session.refresh(enrollment)
+    assert enrollment.last_used_timecode is None
+    consumed = await db_session.scalars(
+        select(MfaChallenge.consumed_at).where(MfaChallenge.user_id == user.id)
+    )
+    assert list(consumed) == [None, None]
     other = await user_factory()
     theirs = await _enrollment(db_session, other)
     accepted, _used = await _verify(
@@ -376,8 +388,8 @@ async def test_the_first_of_two_matching_factors_is_the_one_used(
 
     await db_session.refresh(first)
     await db_session.refresh(second)
-    used = [row.last_used_timecode for row in (first, second)]
-    assert used.count(None) == 1
+    assert first.last_used_timecode == _NOW // 30
+    assert second.last_used_timecode is None
 
 
 async def _device(db_session, user: User) -> None:
@@ -417,6 +429,7 @@ async def test_confirming_advances_the_epoch_and_forgets_only_own_devices(
     owners = (await db_session.scalars(select(TrustedDevice.user_id))).all()
     assert list(owners) == [other.id]
     assert locked[User] == [[user.id]]
+    assert locked[MfaTotpEnrollment] == [[enrollment.id]]
     span = _span(spans, "mfa.totp.enroll.complete")
     assert dict(span.attributes) == {"mfa.method": "totp", "mfa.result": "success"}
     assert span.status.status_code is StatusCode.OK
@@ -449,22 +462,80 @@ async def test_a_wrong_confirmation_code_changes_nothing(
     assert span.status.status_code is StatusCode.ERROR
 
 
+async def _unusable_secret(
+    db_session,
+    monkeypatch: pytest.MonkeyPatch,
+    row: MfaTotpEnrollment,
+    kind: str,
+) -> str:
+    """Make the stored secret unusable and return the code an empty key gives."""
+    empty_key_code = pyotp.TOTP("").at(_NOW)
+    if kind == "unreadable":
+        await _blank_secret(db_session, row)
+        assert row.secret is None
+    else:
+        monkeypatch.setattr(encryption, "decrypt_totp_string", lambda _value: "")
+        await db_session.refresh(row)
+        assert row.secret == ""
+    return empty_key_code
+
+
+_UNUSABLE = pytest.mark.parametrize("kind", ["unreadable", "empty"])
+
+
+@_UNUSABLE
 @pytest.mark.asyncio
-async def test_an_unreadable_secret_cannot_be_confirmed(
-    db_session, user_factory, spans
+async def test_an_unusable_secret_cannot_be_confirmed(
+    db_session, user_factory, spans, monkeypatch: pytest.MonkeyPatch, kind: str
 ) -> None:
     user = await user_factory()
     enrollment = await _enrollment(db_session, user, confirmed=False)
-    await _blank_secret(db_session, enrollment)
+    code = await _unusable_secret(db_session, monkeypatch, enrollment, kind)
 
-    with pytest.raises(HTTPException) as rejected:
+    with captured_log_events(totp) as events, pytest.raises(HTTPException) as rejected:
         await totp.complete_totp_enrollment(
-            db_session, enrollment=enrollment, code="000000", locale="ru"
+            db_session, enrollment=enrollment, code=code, locale="ru"
         )
 
     assert rejected.value.detail == translate("errors.mfa.invalid_code", locale="ru")
+    assert enrollment.is_active is False
     span = _span(spans, "mfa.totp.enroll.complete")
     assert span.attributes["mfa.result"] == "invalid_code"
+    assert events == [
+        {
+            "event": "Cannot complete TOTP enrollment: decryption failed",
+            "log_level": "warning",
+            "extra": {
+                "event": "mfa.totp.enroll_failed",
+                "reason": "decryption_failed",
+            },
+        }
+    ]
+
+
+@_UNUSABLE
+@pytest.mark.asyncio
+async def test_an_unusable_secret_accepts_no_code_at_sign_in(
+    db_session, user_factory, spans, monkeypatch: pytest.MonkeyPatch, kind: str
+) -> None:
+    user = await user_factory()
+    enrollment = await _enrollment(db_session, user)
+    token = await _challenge(db_session, user)
+    code = await _unusable_secret(db_session, monkeypatch, enrollment, kind)
+
+    with captured_log_events(totp) as events, pytest.raises(HTTPException) as rejected:
+        await _verify(db_session, user, code, token, locale="ru")
+
+    assert rejected.value.detail == translate("errors.mfa.invalid_code", locale="ru")
+    assert _span(spans, "mfa.totp.verify").attributes["mfa.result"] == "invalid_code"
+    assert {
+        "event": "Skipping TOTP enrollment: decryption failed",
+        "log_level": "warning",
+        "extra": {
+            "event": "mfa.totp.enrollment_skipped",
+            "reason": "decryption_failed",
+        },
+    } in events
 
 
 @pytest.mark.asyncio

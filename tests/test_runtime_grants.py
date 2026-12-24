@@ -14,6 +14,7 @@ from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import create_async_engine
 
 from app.services import partition_manager, runtime_grants
+from tests.helpers.log_events import captured_log_events
 
 
 class _AdapterError(Exception):
@@ -46,7 +47,10 @@ async def test_the_bootstrap_file_is_applied_under_its_lock_and_committed() -> N
 async def test_one_runtime_role_alone_is_still_narrowed() -> None:
     conn = _connection(1)
 
-    assert await runtime_grants.narrow_runtime_grants(conn) is True
+    with captured_log_events(runtime_grants) as events:
+        assert await runtime_grants.narrow_runtime_grants(conn) is True
+
+    assert events == [{"event": "Runtime grants narrowed", "log_level": "info"}]
 
     conn.exec_driver_sql.assert_awaited_once()
     conn.commit.assert_awaited_once()
@@ -56,7 +60,15 @@ async def test_one_runtime_role_alone_is_still_narrowed() -> None:
 async def test_a_database_without_the_runtime_roles_is_left_alone() -> None:
     conn = _connection(0)
 
-    assert await runtime_grants.narrow_runtime_grants(conn) is False
+    with captured_log_events(runtime_grants) as events:
+        assert await runtime_grants.narrow_runtime_grants(conn) is False
+
+    assert events == [
+        {
+            "event": "Runtime grants not narrowed: no ue_app or ue_worker role",
+            "log_level": "warning",
+        }
+    ]
 
     conn.exec_driver_sql.assert_not_awaited()
     conn.commit.assert_not_awaited()

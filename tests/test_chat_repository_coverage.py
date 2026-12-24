@@ -27,7 +27,8 @@ from unittest.mock import AsyncMock
 from uuid import UUID, uuid4
 
 import pytest
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.core.events import register_event_listeners
@@ -916,6 +917,26 @@ async def test_add_reaction_reports_only_a_new_row(db_session, user_factory):
     assert await _reactions(db_session) == sorted(
         [(msg.id, u1.id, "👍"), (msg.id, u2.id, "👍"), (msg.id, u1.id, "🎉")]
     )
+
+
+@pytest.mark.asyncio
+async def test_add_reaction_passes_over_the_repeat_only(db_session, user_factory):
+    repo, chat, u1, _u2 = await _make_dm(db_session, user_factory)
+    msg = await _add_message(repo, chat.id, u1.id)
+    # A further rule, as a later migration could add it: one reaction per person.
+    await db_session.execute(
+        text(
+            "CREATE UNIQUE INDEX one_reaction_each "
+            "ON message_reactions (user_id, message_id)"
+        )
+    )
+    try:
+        assert await repo.add_reaction(msg.id, u1.id, "👍") is True
+        assert await repo.add_reaction(msg.id, u1.id, "👍") is False
+        with pytest.raises(IntegrityError):
+            await repo.add_reaction(msg.id, u1.id, "🎉")
+    finally:
+        await db_session.execute(text("DROP INDEX one_reaction_each"))
 
 
 @pytest.mark.asyncio
