@@ -92,11 +92,11 @@ async def _load_optional_active_session(
     request: Request, db: AsyncDatabaseSession
 ) -> Any:
     """Populate and return the session bound to an optional bearer/cookie JWT."""
-    authorization = request.headers.get("authorization", "")
+    # A missing header reads as "None", which carries no bearer prefix.
+    authorization = str(request.headers.get("authorization"))
     bearer_token = (
         authorization[7:].strip()
-        if isinstance(authorization, str)
-        and authorization.lower().startswith("bearer ")
+        if authorization.lower().startswith("bearer ")
         else None
     )
     await get_current_user_optional(request, bearer_token, db)
