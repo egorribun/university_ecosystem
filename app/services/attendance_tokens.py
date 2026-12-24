@@ -7,6 +7,7 @@ import hmac
 import json
 import secrets
 import string
+import time
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -44,10 +45,6 @@ def _server_secret() -> bytes:
     return normalized.encode()
 
 
-def _now() -> datetime:
-    return datetime.now(UTC)
-
-
 def _b64encode(data: bytes) -> str:
     return base64.urlsafe_b64encode(data).rstrip(b"=").decode()
 
@@ -58,7 +55,7 @@ def _b64decode(value: str) -> bytes:
 
 
 def generate_secret() -> str:
-    return secrets.token_urlsafe(32)
+    return secrets.token_urlsafe()
 
 
 def compute_secret_hmac(secret: str) -> str:
@@ -123,7 +120,11 @@ def issue_token(
     attendance: Any, *, now: datetime | None = None, ttl_seconds: int | None = None
 ) -> str:
     secret = _attendance_secret(attendance)
-    issued_at, expires_at = _token_window(now or _now(), ttl_seconds)
+    issued_at, expires_at = _token_window(now, ttl_seconds)
+    return _signed_token(attendance, secret, issued_at, expires_at)
+
+
+def _signed_token(attendance: Any, secret: str, issued_at: int, expires_at: int) -> str:
     payload = AttendanceTokenPayload(
         purpose=TOKEN_PURPOSE,
         event_id=attendance.event_id,
@@ -144,12 +145,12 @@ def _attendance_secret(attendance: Any) -> str:
     return secret
 
 
-def _token_window(moment: datetime, ttl_seconds: int | None) -> tuple[int, int]:
-    """Return the quantised ``(issued_at, expires_at)`` window that holds ``moment``."""
+def _token_window(now: datetime | None, ttl_seconds: int | None) -> tuple[int, int]:
+    """Return the quantised ``(issued_at, expires_at)`` window of ``now``."""
     ttl = ttl_seconds or settings.attendance_token_ttl_seconds
     if ttl <= 0:
         raise AttendanceTokenError("Attendance token TTL must be positive")
-    moment_seconds = int(moment.timestamp())
+    moment_seconds = int(now.timestamp() if now else time.time())
     issued_at = moment_seconds - (moment_seconds % ttl)
     return issued_at, issued_at + ttl
 
@@ -195,11 +196,10 @@ def issue_ticket(
     attendance: Any, *, now: datetime | None = None, ttl_seconds: int | None = None
 ) -> AttendanceTicket:
     """Issue the current QR token with the moment the next one replaces it."""
-    moment = now or _now()
-    token = issue_token(attendance, now=moment, ttl_seconds=ttl_seconds)
-    _, expires_at = _token_window(moment, ttl_seconds)
+    secret = _attendance_secret(attendance)
+    issued_at, expires_at = _token_window(now, ttl_seconds)
     return AttendanceTicket(
-        token=token,
+        token=_signed_token(attendance, secret, issued_at, expires_at),
         short_code=issue_short_code(attendance),
         refresh_at=datetime.fromtimestamp(expires_at, UTC),
     )
@@ -261,8 +261,8 @@ def verify_token(
     # revisiting the QR-refresh rate on the client side.
     ttl_window = max(1, payload.expires_at - payload.issued_at)
     valid_until = payload.expires_at + ttl_window
-    moment = now or _now()
-    if moment.timestamp() >= valid_until:
+    seconds = now.timestamp() if now else time.time()
+    if seconds >= valid_until:
         raise AttendanceTokenExpired("Token has expired")
     return payload
 

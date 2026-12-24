@@ -227,6 +227,8 @@ def _without(row: SimpleNamespace, name: str) -> SimpleNamespace:
             _row,
             "Token signature mismatch",
         ),
+        # "X" is a legal digit of the encoding and must not be stripped as padding.
+        (lambda good: "AAAX.AAAX", _row, "Token signature mismatch"),
         (lambda good: _signed(b"{}"), _row, "Token payload is invalid"),
         (
             lambda good: _signed(_payload_bytes(sub="password_reset")),

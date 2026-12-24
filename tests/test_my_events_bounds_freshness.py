@@ -24,6 +24,7 @@ from app.services import attendance_tokens
 from app.services.event_service import EventService
 from app.services.vector_service import VectorService
 from tests.conftest import dishka_overrides
+from tests.helpers.token_clock import set_token_clock
 
 
 def test_my_events_openapi_documents_locale_sort_and_overflow(app) -> None:
@@ -180,7 +181,7 @@ async def test_old_etag_cannot_replay_expired_qr_from_server_payload_cache(
     start = datetime(2026, 10, 28, 10, 0, 59, tzinfo=UTC)
     clock = [start]
     monkeypatch.setattr(settings, "attendance_token_ttl_seconds", 60)
-    monkeypatch.setattr(attendance_tokens, "_now", lambda: clock[0])
+    set_token_clock(monkeypatch, lambda: clock[0])
     url = (
         f"/events/{event.id}?lang=en"
         if route == "detail"
@@ -223,7 +224,7 @@ async def test_detail_never_loads_unexposed_attachments_on_200_or_304(
     event = (await _create_events(db_session, owner, 1))[0]
     headers = await _login(async_client, owner, password)
     now = datetime(2026, 10, 28, 10, 0, 0, tzinfo=UTC)
-    monkeypatch.setattr(attendance_tokens, "_now", lambda: now)
+    set_token_clock(monkeypatch, lambda: now)
     url = f"/events/{event.id}?lang=en"
 
     before = await async_client.get(url, headers=headers)
