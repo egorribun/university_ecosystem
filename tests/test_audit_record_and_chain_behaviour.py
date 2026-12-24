@@ -8,7 +8,7 @@ import sys
 from contextlib import contextmanager
 from datetime import UTC, date, datetime, timedelta, timezone
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 from uuid import UUID
 
 import pytest
@@ -1049,6 +1049,10 @@ async def test_replay_takes_this_aggregate_up_to_the_moment_in_chain_order(
 async def test_an_empty_set_of_events_touches_no_database(
     signer: SecureAuditService,
 ) -> None:
+    database = MagicMock()
+
     await signer.record_domain_events(
-        SimpleNamespace(), event_type="ADDED", aggregate_type="grade", events=[]
+        database, event_type="ADDED", aggregate_type="grade", events=[]
     )
+
+    assert database.mock_calls == []
