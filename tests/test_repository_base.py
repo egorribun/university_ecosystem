@@ -9,6 +9,7 @@ Uses actual SQLAlchemy models (User) for realistic testing.
 """
 
 import uuid
+from datetime import UTC, datetime, timedelta, timezone
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
@@ -628,6 +629,25 @@ async def test_update_reads_the_row_without_locking_it(mock_db) -> None:
     statement = mock_db.execute.await_args.args[0]
     compiled = str(statement.compile(dialect=postgresql.dialect()))
     assert not compiled.endswith("FOR UPDATE")
+
+
+def test_add_stages_the_object_in_the_session() -> None:
+    session = MagicMock()
+    book = object()
+
+    BookRepository(session).add(book)
+
+    session.add.assert_called_once_with(book)
+
+
+def test_naive_times_are_read_as_utc_and_aware_ones_converted() -> None:
+    repo = BookRepository(MagicMock())
+    noon = datetime(2026, 5, 1, 12, 0, tzinfo=UTC)
+
+    assert repo._ensure_utc(datetime(2026, 5, 1, 12, 0)) == noon
+    moscow = noon.astimezone(timezone(timedelta(hours=3)))
+    assert repo._ensure_utc(moscow).utcoffset() == timedelta(0)
+    assert repo._ensure_utc(moscow) == noon
 
 
 def test_cursor_and_id_errors_name_the_problem() -> None:

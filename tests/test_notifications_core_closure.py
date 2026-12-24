@@ -3,7 +3,7 @@
 import datetime as dt
 import uuid
 from types import SimpleNamespace
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 
 import pytest
 
@@ -69,16 +69,15 @@ class _Database:
 async def test_fetch_active_user_ids_applies_exclusion_and_safety_warning(monkeypatch):
     ids = [uuid.uuid4(), uuid.uuid4()]
     monkeypatch.setattr(core, "_MAX_BROADCAST_RECIPIENTS", 2)
-    logger = MagicMock()
 
-    with patch("app.core.logging.get_logger", return_value=logger):
+    with patch.object(core, "logger") as logger:
         result = await core._fetch_active_user_ids(
             _Database(ids),
             exclude=[ids[0], None],
         )
 
     assert result == ids
-    logger.warning.assert_called_once()
+    logger.warning.assert_called_once_with("broadcast_recipient_limit_reached", limit=2)
 
 
 @pytest.mark.asyncio
