@@ -90,7 +90,12 @@ beforeEach(async () => {
     loading: false,
   })
   database.open.mockReset()
-  database.open.mockRejectedValue(new Error("RxDB unavailable"))
+  let opens = 0
+  // Bounded: a load that restarts without end stops at an open that never settles.
+  database.open.mockImplementation(() => {
+    opens += 1
+    return opens > 20 ? new Promise<never>(() => {}) : Promise.reject(new Error("RxDB unavailable"))
+  })
 })
 
 afterEach(() => {

@@ -98,7 +98,8 @@ export function EventCreateDialog({ open, onClose, onCreated, language }: EventC
   const [isCreating, setIsCreating] = useState(false)
   const [creationFailed, setCreationFailed] = useState(false)
   const [discardConfirmationOpen, setDiscardConfirmationOpen] = useState(false)
-  const [dialogTrapVersion, setDialogTrapVersion] = useState(0)
+  // Flipping it remounts the dialog, which arms its focus trap again.
+  const [dialogTrapReset, setDialogTrapReset] = useState<boolean>()
   const submitGenerationRef = useRef(0)
   const createButtonRef = useRef<HTMLButtonElement>(null)
 
@@ -150,7 +151,6 @@ export function EventCreateDialog({ open, onClose, onCreated, language }: EventC
     invalidateUploadGeneration(submitGenerationRef)
     setDraft(INITIAL_DRAFT)
     setSelectedImage(null)
-    setPreview(null)
     setCreatedEventId(null)
     setImageUploadFailed(false)
     setCreationFailed(false)
@@ -162,7 +162,7 @@ export function EventCreateDialog({ open, onClose, onCreated, language }: EventC
     if (isCreating) {
       // Escape deactivates the focus trap. Remounting the visible dialog restores
       // keyboard containment without changing the draft or pending request.
-      setDialogTrapVersion((current) => current + 1)
+      setDialogTrapReset((current) => !current)
       return
     }
     if (
@@ -221,7 +221,6 @@ export function EventCreateDialog({ open, onClose, onCreated, language }: EventC
         await onCreated(payload)
       }
       if (submitGeneration !== submitGenerationRef.current) return
-      setIsCreating(false)
       handleClose()
     } catch (error) {
       if (submitGeneration !== submitGenerationRef.current) return
@@ -237,7 +236,7 @@ export function EventCreateDialog({ open, onClose, onCreated, language }: EventC
 
   return (
     <Dialog
-      key={`${discardConfirmationOpen ? "discard-confirmation" : "event-create"}-${dialogTrapVersion}`}
+      key={`${discardConfirmationOpen}-${dialogTrapReset}`}
       open={open}
       onClose={discardConfirmationOpen ? keepEditing : requestClose}
       maxWidth="lg"

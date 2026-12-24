@@ -24,7 +24,12 @@ beforeEach(async () => {
   acceptBrowserSessionGeneration()
   await clear()
   previousAuthState = useAuthStore.getState()
-  database.open.mockReset().mockRejectedValue(new Error("RxDB unavailable"))
+  let opens = 0
+  // Bounded: a load that restarts without end stops at an open that never settles.
+  database.open.mockReset().mockImplementation(() => {
+    opens += 1
+    return opens > 20 ? new Promise<never>(() => {}) : Promise.reject(new Error("RxDB unavailable"))
+  })
   act(() => signIn("user-a"))
 })
 

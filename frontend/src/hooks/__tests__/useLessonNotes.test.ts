@@ -100,7 +100,11 @@ beforeEach(() => {
   idb.set.mockReset()
   idb.del.mockReset()
   dbState.getDatabase.mockReset()
+  let opens = 0
   dbState.getDatabase.mockImplementation(async () => {
+    opens += 1
+    // Bounded: a load that restarts without end stops at an open that never settles.
+    if (opens > 20) return new Promise<never>(() => {})
     throw new Error("RxDB disabled in unit test")
   })
   vi.mocked(logError).mockClear()

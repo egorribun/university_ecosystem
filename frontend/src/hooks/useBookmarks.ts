@@ -259,11 +259,10 @@ function applyOperation(operation: BookmarkOperation) {
       { bookmarked: operation.bookmarked, clock: operation.clock, actor: operation.actor },
     ],
   ])
-  const changed = replaceRecords(
-    mergeRecords(bookmarkRecords, loadFromStorage(activeScope), incoming)
-  )
-  const persistedChange = persistMergedState()
-  if (changed || persistedChange) emitChange()
+  replaceRecords(mergeRecords(bookmarkRecords, loadFromStorage(activeScope), incoming))
+  persistMergedState()
+  // Readers compare the set they hold, so an unchanged one renders nothing.
+  emitChange()
 }
 
 function ensureChannel() {
