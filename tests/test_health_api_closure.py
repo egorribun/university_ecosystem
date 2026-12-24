@@ -7,6 +7,7 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from fastapi import HTTPException, status
+from sqlalchemy import create_engine
 
 from app.api import health
 from app.api.health import _lightweight_storage_probe
@@ -863,3 +864,338 @@ async def test_lightweight_storage_probe_checks_root_path_on_generic_backend() -
 
     assert result == "ok"
     assert backend.checked_paths == ["/"]
+
+
+class _Clock:
+    """The time of one health check; a probe moves it by the time it takes."""
+
+    def __init__(self, monkeypatch) -> None:
+        self.now = 100.0
+        loop = asyncio.get_running_loop()
+        real_time = loop.time
+        self.skipped = 0.0
+        monkeypatch.setattr(loop, "time", lambda: real_time() + self.skipped)
+        monkeypatch.setattr(
+            health,
+            "time",
+            SimpleNamespace(monotonic=lambda: self.now, perf_counter=lambda: self.now),
+        )
+
+    async def take(self, seconds: float) -> None:
+        self.now += seconds
+        self.skipped += seconds
+        # Give an expired deadline the loop turns it needs to cancel the probe.
+        for _ in range(3):
+            await asyncio.sleep(0)
+
+
+class _TimedCache:
+    enabled = True
+
+    def __init__(self, take) -> None:
+        self.take = take
+        self.stored: dict[str, object] = {}
+        self.lifetimes: list[int | None] = []
+
+    async def set(self, key: str, payload: object, ttl: int | None = None) -> None:
+        await self.take()
+        self.stored[key] = payload
+        self.lifetimes.append(ttl)
+
+    async def get(self, key: str):
+        payload = self.stored.get(key)
+        return None if payload is None else SimpleNamespace(payload=payload)
+
+    async def invalidate(self, key: str) -> None:
+        self.stored.pop(key, None)
+
+
+def _timed_stack(monkeypatch, seconds: dict[str, float]):
+    """A production instance whose every dependency answers after some time."""
+    _patch_common(monkeypatch, environment="production")
+    monkeypatch.setattr(health.settings, "event_file_scanner_enabled", True)
+    clock = _Clock(monkeypatch)
+
+    def takes(name: str):
+        async def probe(*_args, **_kwargs):
+            await clock.take(seconds.get(name, 0.0))
+
+        return probe
+
+    database = create_engine("sqlite://")
+    with database.begin() as setup:
+        setup.exec_driver_sql("CREATE TABLE notification_queue_jobs (id INTEGER)")
+
+    async def execute(statement):
+        # A real database refuses anything that is not a valid statement.
+        with database.connect() as real:
+            real.execute(statement)
+        name = "queue" if "notification_queue" in str(statement) else "db"
+        await takes(name)()
+
+    async def migrations(*, conn):
+        assert conn is connection
+        return True, {"head"}, {"head"}
+
+    async def lightweight(_backend):
+        await takes("storage")()
+        return "ok"
+
+    async def spicedb():
+        await takes("spicedb")()
+        return "ok", 1.5
+
+    connection = SimpleNamespace(execute=execute)
+    cache = _TimedCache(takes("cache"))
+    monkeypatch.setattr(health, "engine", _Engine(_ConnectionContext(connection)))
+    monkeypatch.setattr(health, "migrations_are_current", migrations)
+    monkeypatch.setattr(health, "get_cache", lambda: cache)
+    monkeypatch.setattr(health, "_get_storage_backend", object)
+    monkeypatch.setattr(health, "_lightweight_storage_probe", lightweight)
+    monkeypatch.setattr(health, "check_file_scanner_health", takes("file_scanner"))
+    monkeypatch.setattr(core_health, "check_spicedb_health", spicedb)
+    return clock, cache
+
+
+@pytest.mark.asyncio
+async def test_health_report_times_every_probe_in_milliseconds(monkeypatch):
+    _clock, cache = _timed_stack(
+        monkeypatch,
+        {
+            "db": 0.25,
+            "queue": 0.5,
+            "cache": 1 / 1024,
+            "storage": 2.0,
+            "file_scanner": 3.0,
+        },
+    )
+
+    response = await health.healthz()
+
+    assert response.status_code == 200
+    assert json.loads(response.body) == {
+        "status": "ok",
+        "db_migrations": "ok",
+        "notification_queue": "ok",
+        "db": "ok",
+        "cache": "ok",
+        "storage": "ok",
+        "file_scanner": "ok",
+        "spicedb": "ok",
+        "notification_queue_latency_ms": 500.0,
+        "db_latency_ms": 750.0,
+        "cache_latency_ms": 0.9765625,
+        "storage_latency_ms": 2000.0,
+        "file_scanner_latency_ms": 3000.0,
+        "spicedb_latency_ms": 1.5,
+        "pool": {"size": 3},
+    }
+    assert _recorded_probes() == [
+        ("notification_queue", "ok", 0.5),
+        ("db", "ok", 0.75),
+        ("cache", "ok", 1 / 1024),
+        ("storage", "ok", 2.0),
+        ("file_scanner", "ok", 3.0),
+        ("spicedb", "ok", 0.0015),
+    ]
+    # The probe entry is short lived and does not outlast the check.
+    assert cache.lifetimes == [5]
+    assert cache.stored == {}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("name", ["db", "cache", "storage", "file_scanner", "spicedb"])
+@pytest.mark.parametrize(("seconds", "expected"), [(4.9, "ok"), (5.1, "error")])
+async def test_each_health_probe_is_given_five_seconds(
+    monkeypatch, name, seconds, expected
+):
+    _timed_stack(monkeypatch, {name: seconds})
+
+    response = await health.healthz()
+
+    body = json.loads(response.body)
+    assert body[name] == expected
+    assert response.status_code == (200 if expected == "ok" else 503)
+    if expected == "error":
+        waited = 5000.0 if name == "spicedb" else 5100.0
+        assert body[f"{name}_latency_ms"] == pytest.approx(waited)
+
+
+@pytest.mark.asyncio
+async def test_unreachable_database_also_fails_the_migration_status(monkeypatch):
+    _timed_stack(monkeypatch, {})
+    monkeypatch.setattr(
+        health,
+        "engine",
+        _Engine(_ConnectionContext(_Connection(), error=OSError("refused"))),
+    )
+
+    response = await health.healthz()
+
+    body = json.loads(response.body)
+    assert response.status_code == 503
+    assert body["status"] == "error"
+    assert body["db"] == "error"
+    assert body["db_migrations"] == "error"
+
+
+@pytest.mark.asyncio
+async def test_switched_off_dependencies_are_reported_as_disabled(monkeypatch):
+    _timed_stack(monkeypatch, {})
+    monkeypatch.setattr(health.settings, "event_file_scanner_enabled", False)
+    monkeypatch.setattr(health, "get_cache", lambda: SimpleNamespace(enabled=False))
+
+    response = await health.healthz()
+
+    body = json.loads(response.body)
+    assert response.status_code == 200
+    assert body["cache"] == "disabled"
+    assert body["file_scanner"] == "disabled"
+
+
+@pytest.mark.asyncio
+async def test_health_report_is_reused_for_five_seconds(monkeypatch):
+    clock, cache = _timed_stack(monkeypatch, {})
+
+    await health.healthz()
+    clock.now += 4.9
+    await health.healthz()
+    assert len(cache.lifetimes) == 1
+
+    clock.now += 0.1
+    await health.healthz()
+    assert len(cache.lifetimes) == 2
+
+
+@pytest.mark.asyncio
+async def test_storage_write_probe_uses_a_disposable_empty_text_file():
+    saved: list[tuple[str, bytes, str | None]] = []
+
+    class _Recording(_Storage):
+        async def save_file(self, relative_path, data, *, content_type=None):
+            saved.append((relative_path, data, content_type))
+            return await super().save_file(
+                relative_path, data, content_type=content_type
+            )
+
+    assert await health._write_delete_storage_probe(_Recording()) == "ok"
+
+    [(path, data, content_type)] = saved
+    assert path.startswith("healthz/")
+    assert path.endswith(".txt")
+    assert data == b""
+    assert content_type == "text/plain"
+
+
+@pytest.mark.asyncio
+async def test_shutdown_request_keeps_a_test_instance_ready(monkeypatch):
+    _patch_common(monkeypatch, environment="testing")
+    monkeypatch.setattr(health, "wait_db", AsyncMock())
+
+    health.set_shutdown_flag()
+
+    assert await health.ready() == {"status": "ready"}
+
+
+def _recorded_probes() -> list[tuple[str, str, float]]:
+    """What went to the metrics, one entry per probe."""
+    return [call.args for call in health.record_health_probe.call_args_list]
+
+
+@pytest.mark.asyncio
+async def test_latencies_below_a_millisecond_are_reported_as_measured(monkeypatch):
+    short = 1 / 4096
+    _timed_stack(
+        monkeypatch,
+        dict.fromkeys(("queue", "cache", "storage", "file_scanner"), short),
+    )
+
+    response = await health.healthz()
+
+    body = json.loads(response.body)
+    assert {name: value for name, value in body.items() if "latency" in name} == {
+        "notification_queue_latency_ms": short * 1000,
+        "db_latency_ms": short * 1000,
+        "cache_latency_ms": short * 1000,
+        "storage_latency_ms": short * 1000,
+        "file_scanner_latency_ms": short * 1000,
+        "spicedb_latency_ms": 1.5,
+    }
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("environment", ["testing", "test"])
+async def test_migrations_are_not_checked_in_a_test_environment(
+    monkeypatch, environment
+):
+    _timed_stack(monkeypatch, {})
+    monkeypatch.setattr(health.settings, "environment", environment)
+
+    response = await health.healthz()
+
+    assert json.loads(response.body)["db_migrations"] == "skipped"
+
+
+@pytest.mark.asyncio
+async def test_pending_migrations_are_listed_and_fail_the_database(monkeypatch):
+    _timed_stack(monkeypatch, {})
+
+    async def behind(*, conn):
+        return False, {"b", "a"}, {"d", "c"}
+
+    monkeypatch.setattr(health, "migrations_are_current", behind)
+
+    response = await health.healthz()
+
+    body = json.loads(response.body)
+    assert response.status_code == 503
+    assert body["db"] == "error"
+    assert body["db_migrations"] == "error"
+    assert body["db_migrations_current"] == ["a", "b"]
+    assert body["db_migrations_expected"] == ["c", "d"]
+
+
+@pytest.mark.asyncio
+async def test_failed_migration_check_fails_the_database(monkeypatch):
+    _timed_stack(monkeypatch, {})
+
+    async def broken(*, conn):
+        raise RuntimeError("no version table")
+
+    monkeypatch.setattr(health, "migrations_are_current", broken)
+
+    response = await health.healthz()
+
+    body = json.loads(response.body)
+    assert response.status_code == 503
+    assert body["db"] == "error"
+    assert body["db_migrations"] == "error"
+
+
+@pytest.mark.asyncio
+async def test_failing_file_scanner_is_reported(monkeypatch):
+    _timed_stack(monkeypatch, {})
+
+    async def down():
+        raise OSError("scanner unreachable")
+
+    monkeypatch.setattr(health, "check_file_scanner_health", down)
+
+    response = await health.healthz()
+
+    assert response.status_code == 503
+    assert json.loads(response.body)["file_scanner"] == "error"
+
+
+@pytest.mark.asyncio
+async def test_a_dependency_without_an_off_switch_value_stays_off(monkeypatch):
+    _timed_stack(monkeypatch, {})
+    monkeypatch.delattr(health.settings, "event_file_scanner_enabled")
+    monkeypatch.setattr(health, "get_cache", object)
+
+    response = await health.healthz()
+
+    body = json.loads(response.body)
+    assert response.status_code == 200
+    assert body["cache"] == "disabled"
+    assert body["file_scanner"] == "disabled"

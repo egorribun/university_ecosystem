@@ -980,3 +980,53 @@ def test_runtime_users_missing_tenant_column_is_rejected_without_mutation(
     assert tuple(users.c.keys()) == ("id",)
     assert users.c.id is original_id
     assert not users.indexes
+
+
+def test_retained_columns_declare_native_uuids_and_explicit_nullability() -> None:
+    from sqlalchemy.dialects import postgresql
+
+    from app.core.db.retained_table_metadata import (
+        RETAINED_TABLES,
+        build_migration_metadata,
+    )
+
+    metadata = build_migration_metadata(_runtime_metadata(), dialect_name="postgresql")
+    columns = [
+        column for name in RETAINED_TABLES for column in metadata.tables[name].columns
+    ]
+
+    uuids = [column for column in columns if isinstance(column.type, postgresql.UUID)]
+    assert uuids
+    assert all(column.type.as_uuid is True for column in uuids)
+    user_id = metadata.tables["user_stats"].c.user_id
+    assert isinstance(user_id.type, postgresql.UUID)
+    assert all(type(column.nullable) is bool for column in columns)
+
+
+@pytest.mark.parametrize(
+    ("columns", "keys", "message"),
+    [
+        (("id",), ("id",), "Audit-log metadata is missing a primary-key column"),
+        (
+            ("id", "created_at", "other"),
+            ("other",),
+            "Audit-log metadata has an unrecognized primary key",
+        ),
+    ],
+)
+def test_malformed_audit_log_declaration_is_named(
+    columns: tuple[str, ...], keys: tuple[str, ...], message: str
+) -> None:
+    from app.core.db.retained_table_metadata import build_migration_metadata
+
+    runtime = _runtime_metadata()
+    sa.Table(
+        "data_access_logs",
+        runtime,
+        *(sa.Column(name, sa.Integer(), primary_key=name in keys) for name in columns),
+    )
+
+    with pytest.raises(ValueError) as error:
+        build_migration_metadata(runtime, dialect_name="postgresql")
+
+    assert str(error.value) == message
