@@ -1,5 +1,5 @@
 /** A teacher's own lessons: the ones linked to their account, across groups. */
-import { renderHook, waitFor } from "@testing-library/react"
+import { act, renderHook, waitFor } from "@testing-library/react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import type { ReactNode } from "react"
 import { I18nextProvider } from "react-i18next"
@@ -94,7 +94,7 @@ describe("useLocalSearch for a teacher", () => {
     const view = renderSearch()
 
     await waitFor(() => expect(view.result.current.isError).toBe(true))
-    view.result.current.retry()
+    act(() => view.result.current.retry())
 
     await waitFor(() => expect(scheduleRows(view.result.current)).toHaveLength(1))
     expect(view.result.current.isError).toBe(false)
