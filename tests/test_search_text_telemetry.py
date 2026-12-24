@@ -558,3 +558,66 @@ async def test_a_failed_chat_search_span_holds_no_search_text(
     assert span.name == "chat_repository.search_chats"
     assert TYPED not in span.to_json()
     provider.shutdown()
+
+
+async def _process(event: dict[str, Any]) -> Any:
+    """Run one report of a request with search text through its processor."""
+    reports: list[Any] = []
+
+    async def inner(scope: Any, receive: Any, send: Any) -> None:
+        processor = sentry_sdk.get_isolation_scope()._event_processors[-1]
+        reports.append(processor(event, {}))
+
+    scope = {"type": "http", "query_string": f"q={TYPED}".encode(), "headers": []}
+    sentry_sdk.init(
+        dsn="https://public@localhost/1",
+        transport=_Capture(),
+        default_integrations=False,
+        auto_enabling_integrations=False,
+    )
+    try:
+        with sentry_sdk.isolation_scope():
+            await SearchTextPrivacyMiddleware(inner)(scope, AsyncMock(), AsyncMock())
+    finally:
+        sentry_sdk.get_client().close(timeout=0)
+        sentry_sdk.get_global_scope().set_client(None)
+
+    (report,) = reports
+    return report
+
+
+@pytest.mark.parametrize("section", ["exception", "threads"])
+async def test_no_stack_of_a_report_keeps_local_variables(section: str) -> None:
+    frames = [{"function": "search", "vars": {"words": TYPED}}, {"function": "other"}]
+
+    report = await _process({section: {"values": [{"stacktrace": {"frames": frames}}]}})
+
+    assert report[section]["values"][0]["stacktrace"]["frames"] == [
+        {"function": "search"},
+        {"function": "other"},
+    ]
+
+
+async def test_a_truncation_note_survives_the_redaction() -> None:
+    note = {"len": 4000}
+
+    report = await _process(
+        {"extra": {"seen": AnnotatedValue(f"/news?q={TYPED}", note)}}
+    )
+
+    assert report["extra"]["seen"].value == "/news?q=REDACTED"
+    assert report["extra"]["seen"].metadata == note
+
+
+async def test_an_object_that_holds_itself_stays_whole_in_the_copy() -> None:
+    held: dict[str, Any] = {"address": f"/news?q={TYPED}"}
+    held["self"] = held
+    listed: list[Any] = [f"/news?q={TYPED}"]
+    listed.append(listed)
+
+    report = await _process({"extra": {"map": held, "list": listed}})
+
+    copied = report["extra"]["map"]
+    assert copied["address"] == "/news?q=REDACTED"
+    assert copied["self"] is copied
+    assert report["extra"]["list"][1] is report["extra"]["list"]

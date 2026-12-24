@@ -48,6 +48,18 @@ def _permission_container(
     return make_async_container(_PermissionCheckerProvider(checker, lifecycle))
 
 
+def _assert_refusal_audited(audit: MagicMock, user: object, reason: str) -> None:
+    """One ACCESS_DENIED record naming the user, the reason and the socket."""
+    audit.log.assert_called_once_with(
+        SecurityEvent.ACCESS_DENIED,
+        user_id=user.id,
+        reason=reason,
+        action="presence.get_online",
+        ws_path="/ws",
+        ws_client="127.0.0.1",
+    )
+
+
 # ---------------------------------------------------------------------------
 # ping handler
 # ---------------------------------------------------------------------------
@@ -83,10 +95,9 @@ class TestDispatchPing:
                 mock_websocket, mock_user, "test-jti", {"type": "ping"}
             )
 
-        mock_conn_manager.broadcast_presence.assert_called_once()
-        call_args = mock_conn_manager.broadcast_presence.call_args
-        assert call_args[0][0] == mock_user.id  # user_id
-        assert call_args[0][1] is True  # active
+        mock_conn_manager.broadcast_presence.assert_called_once_with(
+            mock_user.id, True, now, source="ping"
+        )
 
     @pytest.mark.asyncio
     async def test_ping_updates_last_seen(
@@ -333,7 +344,7 @@ class TestDispatchGetOnline:
                 dispatcher, "_get_online_users_for_user", new_callable=AsyncMock
             ) as mock_get_online:
                 mock_get_online.return_value = online_ids
-                with patch("app.api.ws.dispatcher.audit_service"):
+                with patch("app.api.ws.dispatcher.audit_service") as mock_audit:
                     await dispatcher.dispatch(
                         mock_websocket,
                         admin_mock_user,
@@ -348,6 +359,15 @@ class TestDispatchGetOnline:
         assert msg["type"] == "online_list"
         # UUIDs are now serialized to strings before send_json
         assert msg["users"] == [str(u) for u in online_ids]
+        mock_audit.log.assert_called_once_with(
+            "presence.online_list",
+            user_id=admin_mock_user.id,
+            action="presence.get_online",
+            result_count=2,
+            scope="chat_participants",
+            ws_path="/ws",
+            ws_client="127.0.0.1",
+        )
         checker.check_admin.assert_awaited_once_with(
             str(admin_mock_user.id), user=admin_mock_user
         )
@@ -378,8 +398,7 @@ class TestDispatchGetOnline:
         assert lifecycle == {"opened": 0, "closed": 0}
         checker.check_admin.assert_not_awaited()
 
-        # Verify audit log
-        mock_audit.log.assert_called()
+        _assert_refusal_audited(mock_audit, mock_user, "admin_required")
 
     @pytest.mark.asyncio
     async def test_stale_admin_role_is_denied_by_spicedb(
@@ -414,7 +433,7 @@ class TestDispatchGetOnline:
             str(admin_mock_user.id), user=admin_mock_user
         )
         assert lifecycle == {"opened": 1, "closed": 1}
-        assert mock_audit.log.call_args.kwargs["reason"] == "admin_required"
+        _assert_refusal_audited(mock_audit, admin_mock_user, "admin_required")
 
     @pytest.mark.asyncio
     async def test_spicedb_unavailable_fails_closed_without_online_list(
@@ -448,7 +467,7 @@ class TestDispatchGetOnline:
         )
         mock_get_online.assert_not_awaited()
         assert lifecycle == {"opened": 1, "closed": 1}
-        assert mock_audit.log.call_args.kwargs["reason"] == "spicedb_unavailable"
+        _assert_refusal_audited(mock_audit, admin_mock_user, "spicedb_unavailable")
 
     @pytest.mark.asyncio
     async def test_missing_app_container_fails_closed(
@@ -472,7 +491,9 @@ class TestDispatchGetOnline:
             {"type": "error", "message": "Authorization service unavailable"}
         )
         mock_get_online.assert_not_awaited()
-        assert mock_audit.log.call_args.kwargs["reason"] == "authorization_unavailable"
+        _assert_refusal_audited(
+            mock_audit, admin_mock_user, "authorization_unavailable"
+        )
 
     @pytest.mark.asyncio
     async def test_ping_and_read_do_not_resolve_permission_checker(
@@ -522,7 +543,7 @@ class TestDispatchUnknown:
         mock_websocket.send_json.assert_called_once()
         msg = mock_websocket.send_json.call_args[0][0]
         assert msg["type"] == "error"
-        assert "Unknown message type" in msg["message"]
+        assert msg["message"] == "Unknown message type"
 
     @pytest.mark.asyncio
     async def test_none_type(

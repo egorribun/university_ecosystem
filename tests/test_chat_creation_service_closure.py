@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import uuid
 from contextlib import contextmanager
 from datetime import UTC, datetime
@@ -438,3 +439,113 @@ async def test_a_refused_group_says_why_in_the_callers_language(
 
     assert (refused.value.status_code, refused.value.detail) == (status, detail)
     uow.chats.create_group.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_a_lock_that_was_never_taken_is_not_released():
+    user = _user()
+    participant_id = uuid.uuid4()
+    uow = _uow()
+    uow.chats.get_user = AsyncMock(return_value=_participant(participant_id))
+    cache = _cache(lock=AsyncMock(side_effect=TimeoutError))
+
+    with pytest.raises(HTTPException) as timed_out:
+        await ChatCreationService(uow, AsyncMock(), cache).create_chat(
+            user, participant_id, "en"
+        )
+
+    assert timed_out.value.detail == (
+        "The chat is being created by another request, please retry"
+    )
+    cache._test_lock.release.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_a_stuck_lookup_is_given_up_and_the_lock_released(monkeypatch):
+    """The work under the lock is bounded, so the lock cannot be held for ever."""
+    user = _user()
+    participant_id = uuid.uuid4()
+    uow = _uow()
+    uow.chats.get_user = AsyncMock(return_value=_participant(participant_id))
+    cache = _cache(lock=AsyncMock(return_value=True))
+    loop = asyncio.get_running_loop()
+    real_time = loop.time
+    skipped = [0.0]
+    monkeypatch.setattr(loop, "time", lambda: real_time() + skipped[0])
+
+    async def stuck(*_args):
+        skipped[0] += 6.0
+        for _ in range(3):
+            await asyncio.sleep(0)
+        return None
+
+    uow.chats.find_existing_dm = stuck
+
+    with pytest.raises(HTTPException) as timed_out:
+        await ChatCreationService(uow, AsyncMock(), cache).create_chat(
+            user, participant_id, "en"
+        )
+
+    assert timed_out.value.status_code == 400
+    uow.chats.create_chat.assert_not_called()
+    cache._test_lock.release.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_a_user_without_an_identifier_cannot_open_a_chat():
+    participant_id = uuid.uuid4()
+    uow = _uow()
+    uow.chats.get_user = AsyncMock(return_value=_participant(participant_id))
+    service = ChatCreationService(
+        uow, AsyncMock(), _cache(lock=AsyncMock(return_value=True))
+    )
+
+    with pytest.raises(BusinessRuleViolation) as refused:
+        await service.create_chat(SimpleNamespace(id=None), participant_id, "en")
+
+    assert refused.value.message == "errors.chat.invalid_participants"
+
+
+@pytest.mark.asyncio
+async def test_a_new_chat_is_answered_as_it_was_stored():
+    user = _user()
+    participant_id = uuid.uuid4()
+    people = [_participant(user.id), _participant(participant_id)]
+    created = _chat(people)
+    created.name = "Stored name"
+    created.created_by = user.id
+    uow = _uow()
+    uow.chats.get_user = AsyncMock(return_value=people[1])
+    uow.chats.find_existing_dm = AsyncMock(return_value=None)
+    uow.chats.create_chat = AsyncMock(return_value=created)
+
+    with (
+        patch(
+            "app.services.chat.creation_service.invalidate_chat_participants_cache",
+            new_callable=AsyncMock,
+        ),
+        patch(
+            "app.services.chat.creation_service.invalidate_presence_audience_cache",
+            new_callable=AsyncMock,
+        ),
+        patch(
+            "app.services.chat.creation_service.build_presence_map",
+            new_callable=AsyncMock,
+            return_value={},
+        ),
+    ):
+        result = await ChatCreationService(
+            uow, "db", _cache(lock=AsyncMock(return_value=True))
+        ).create_chat(user, participant_id, "en")
+
+    assert (result.id, result.chat_type, result.name, result.created_by) == (
+        created.id,
+        "dm",
+        "Stored name",
+        user.id,
+    )
+    assert (result.created_at, result.updated_at) == (
+        created.created_at,
+        created.updated_at,
+    )
+    assert [person.id for person in result.participants] == [user.id, participant_id]
