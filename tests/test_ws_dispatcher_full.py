@@ -15,11 +15,14 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from dishka import AsyncContainer, Provider, Scope, make_async_container, provide
+from sqlalchemy import select
 from starlette.websockets import WebSocketDisconnect
 
 from app.api.ws.dispatcher import MessageDispatcher
 from app.auth.rbac import PermissionChecker, SpiceDBUnavailableError
+from app.models.chat import Chat, ChatReadReceipt, Message
 from app.models.enums import UserRole
+from app.services.audit_service import SecurityEvent
 
 
 class _PermissionCheckerProvider(Provider):
@@ -648,3 +651,158 @@ async def test_websocket_route_uses_app_container_per_get_online_frame() -> None
     }
     assert online_frames == [expected_frame, expected_frame]
     manager.disconnect.assert_awaited_once_with(websocket)
+
+
+# ---------------------------------------------------------------------------
+# What the audit trail and the database keep
+# ---------------------------------------------------------------------------
+
+
+_DENIED_REPLY = {"type": "error", "message": "Access denied"}
+_UNAVAILABLE_REPLY = {"type": "error", "message": "Authorization service unavailable"}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("case", "reason", "reply"),
+    [
+        ("role", "admin_required", _DENIED_REPLY),
+        ("no container", "authorization_unavailable", _UNAVAILABLE_REPLY),
+        ("outage", "spicedb_unavailable", _UNAVAILABLE_REPLY),
+        ("refused", "admin_required", _DENIED_REPLY),
+    ],
+)
+async def test_a_refused_online_list_is_audited_with_its_reason(
+    mock_conn_manager, mock_websocket, mock_user, case, reason, reply
+):
+    checker = AsyncMock(spec=PermissionChecker)
+    checker.check_admin.return_value = False
+    if case == "outage":
+        checker.check_admin.side_effect = SpiceDBUnavailableError("down")
+    mock_user.role = UserRole.STUDENT if case == "role" else UserRole.ADMIN
+    container = (
+        None
+        if case == "no container"
+        else _permission_container(checker, {"opened": 0, "closed": 0})
+    )
+    dispatcher = MessageDispatcher(mock_conn_manager, container)
+
+    with patch("app.api.ws.dispatcher.audit_service") as audit:
+        await dispatcher.dispatch(
+            mock_websocket, mock_user, "jti", {"type": "get_online"}
+        )
+
+    audit.log.assert_called_once_with(
+        SecurityEvent.ACCESS_DENIED,
+        user_id=mock_user.id,
+        reason=reason,
+        action="presence.get_online",
+        ws_path="/ws",
+        ws_client="127.0.0.1",
+    )
+    mock_websocket.send_json.assert_awaited_once_with(reply)
+
+
+@pytest.mark.asyncio
+async def test_the_online_list_holds_the_callers_online_contacts_and_is_audited(
+    mock_conn_manager, mock_websocket, mock_user
+):
+    online, offline = uuid.uuid4(), uuid.uuid4()
+    mock_user.role = UserRole.ADMIN
+    mock_websocket.client = None
+    mock_conn_manager.is_online.side_effect = lambda target: target == online
+    checker = AsyncMock(spec=PermissionChecker)
+    checker.check_admin.return_value = True
+    dispatcher = MessageDispatcher(
+        mock_conn_manager,
+        _permission_container(checker, {"opened": 0, "closed": 0}),
+    )
+
+    async def audience(user_id):
+        return [online, offline] if user_id == mock_user.id else []
+
+    with (
+        patch("app.api.ws.presence._get_presence_audience", audience),
+        patch("app.api.ws.dispatcher.audit_service") as audit,
+    ):
+        await dispatcher.dispatch(
+            mock_websocket, mock_user, "jti", {"type": "get_online"}
+        )
+
+    mock_websocket.send_json.assert_awaited_once_with(
+        {"type": "online_list", "users": [str(online)]}
+    )
+    audit.log.assert_called_once_with(
+        "presence.online_list",
+        user_id=mock_user.id,
+        action="presence.get_online",
+        result_count=1,
+        scope="chat_participants",
+        ws_path="/ws",
+        ws_client=None,
+    )
+
+
+@pytest.mark.asyncio
+async def test_ping_announces_the_new_last_seen_as_a_ping(
+    ws_dispatcher, mock_websocket, mock_user, mock_conn_manager
+):
+    seen = datetime(2026, 1, 2, 3, 4, tzinfo=UTC)
+    with patch(
+        "app.api.ws.dispatcher.update_last_seen",
+        new_callable=AsyncMock,
+        return_value=seen,
+    ):
+        await ws_dispatcher.dispatch(mock_websocket, mock_user, "jti", {"type": "ping"})
+
+    mock_conn_manager.broadcast_presence.assert_awaited_once_with(
+        mock_user.id, True, seen, source="ping"
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("chat_type", ["dm", "group"])
+async def test_reading_a_chat_is_stored_by_its_kind_and_announced_once(
+    db_session, user_factory, mock_conn_manager, mock_websocket, chat_type
+):
+    reader = await user_factory()
+    writer = await user_factory()
+    chat = Chat(chat_type=chat_type, participants=[reader, writer])
+    db_session.add(chat)
+    await db_session.commit()
+    message = Message(chat_id=chat.id, sender_id=writer.id, content="hello")
+    db_session.add(message)
+    await db_session.commit()
+    chat_id, reader_id = chat.id, reader.id
+    dispatcher = MessageDispatcher(mock_conn_manager)
+    frame = {"type": "read", "chat_id": str(chat_id)}
+
+    @asynccontextmanager
+    async def use_test_session():
+        yield db_session
+
+    with patch("app.api.ws.dispatcher.async_session", use_test_session):
+        await dispatcher.dispatch(mock_websocket, reader, "jti", frame)
+        await dispatcher.dispatch(mock_websocket, reader, "jti", frame)
+
+    receipts = list(
+        await db_session.scalars(
+            select(ChatReadReceipt.last_read_at).where(
+                ChatReadReceipt.chat_id == chat_id,
+                ChatReadReceipt.user_id == reader_id,
+            )
+        )
+    )
+    await db_session.refresh(message)
+    # A direct chat marks its messages; a group keeps one mark per reader.
+    assert message.read_status is (chat_type == "dm")
+    assert len(receipts) == (1 if chat_type == "group" else 0)
+    mock_conn_manager.broadcast_to_chat.assert_awaited_once()
+    (target, event), options = mock_conn_manager.broadcast_to_chat.await_args
+    assert (target, options) == (chat_id, {"exclude_user_id": reader_id})
+    assert datetime.fromisoformat(event.pop("read_at"))
+    assert event == {
+        "type": "read",
+        "chat_id": str(chat_id),
+        "user_id": str(reader_id),
+    }
