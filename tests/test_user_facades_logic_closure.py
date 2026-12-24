@@ -169,6 +169,7 @@ def test_update_user_attributes_reuses_existing_nested_relations():
 async def test_anonymize_user_data_clears_relations_without_storage_io():
     user_id = uuid4()
     user = SimpleNamespace(
+        mfa_epoch=0,
         id=user_id,
         email="user@example.com",
         hashed_password="hash",  # pragma: allowlist secret
@@ -211,6 +212,7 @@ async def test_anonymize_user_data_clears_relations_without_storage_io():
 @pytest.mark.asyncio
 async def test_anonymize_user_data_creates_profile_when_missing():
     user = SimpleNamespace(
+        mfa_epoch=0,
         id=uuid4(),
         profile=None,
         education_path=None,
@@ -230,6 +232,7 @@ async def test_anonymize_user_data_skips_falsy_placeholder_profile():
             return False
 
     user = SimpleNamespace(
+        mfa_epoch=0,
         id=uuid4(),
         profile=None,
         education_path=None,
@@ -249,6 +252,7 @@ async def test_anonymize_user_data_skips_falsy_placeholder_profile():
 @pytest.mark.asyncio
 async def test_anonymize_user_data_handles_profile_without_media_urls():
     user = SimpleNamespace(
+        mfa_epoch=0,
         id=uuid4(),
         email="user@example.com",
         hashed_password="hash",  # pragma: allowlist secret
@@ -270,3 +274,100 @@ async def test_anonymize_user_data_handles_profile_without_media_urls():
         await anonymize_user_data(user)
 
     delete.assert_not_awaited()
+
+
+PROFILE_FIELDS = (
+    "full_name",
+    "avatar_url",
+    "cover_url",
+    "about",
+    "telegram",
+    "status",
+    "achievements",
+    "position",
+    "department",
+)
+PROFILE_DETAIL_FIELDS = (
+    "about",
+    "telegram",
+    "status",
+    "achievements",
+    "department",
+    "position",
+)
+
+
+def _bare_user() -> SimpleNamespace:
+    return SimpleNamespace(
+        id=uuid4(), preferences=None, profile=None, education_path=None
+    )
+
+
+@pytest.mark.parametrize(
+    ("field", "data"),
+    [(name, {name: "value"}) for name in PROFILE_FIELDS]
+    + [(name, {"profile": {name: "value"}}) for name in PROFILE_FIELDS]
+    + [(name, {"profile_detail": {name: "value"}}) for name in PROFILE_DETAIL_FIELDS],
+)
+def test_every_profile_field_reaches_the_profile_of_the_user(field, data):
+    user = _bare_user()
+
+    update_user_attributes(user, data)
+
+    assert getattr(user.profile, field) == "value"
+    assert user.profile.user_id == user.id
+
+
+@pytest.mark.parametrize(
+    ("relation", "data"),
+    [
+        ("preferences", {"timezone": "UTC"}),
+        ("preferences", {"preferences": {"timezone": "UTC"}}),
+        ("education_path", {"institute": "Management"}),
+        ("education_path", {"education_path": {"institute": "Management"}}),
+    ],
+)
+def test_a_created_relation_belongs_to_the_user(relation, data):
+    user = _bare_user()
+
+    update_user_attributes(user, data)
+
+    assert getattr(user, relation).user_id == user.id
+
+
+@pytest.mark.asyncio
+async def test_anonymizing_empties_every_personal_field():
+    from app.models import UserProfile
+
+    user = SimpleNamespace(
+        id=uuid4(),
+        mfa_epoch=4,
+        profile=UserProfile(**{name: "1" for name in PROFILE_FIELDS}),
+        education_path=SimpleNamespace(institute="Management"),
+        preferences=None,
+    )
+
+    await anonymize_user_data(user)
+
+    assert user.profile.full_name == "Deleted User"
+    assert user.profile.status == "deleted"
+    for name in PROFILE_FIELDS:
+        if name not in ("full_name", "status"):
+            assert getattr(user.profile, name) is None, name
+    # The education record is an orphan now and is deleted with the flush.
+    assert user.education_path is None
+    assert user.mfa_epoch == 5
+
+
+@pytest.mark.asyncio
+async def test_anonymizing_an_account_without_a_profile_leaves_a_placeholder():
+    user = SimpleNamespace(
+        id=uuid4(), mfa_epoch=None, profile=None, education_path=None, preferences=None
+    )
+
+    await anonymize_user_data(user)
+
+    assert user.profile.user_id == user.id
+    assert user.profile.full_name == "Deleted User"
+    assert user.profile.status == "deleted"
+    assert user.mfa_epoch == 1
