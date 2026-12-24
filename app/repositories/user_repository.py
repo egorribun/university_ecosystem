@@ -171,7 +171,7 @@ class UserRepository(BaseRepository[User, UserDTO, schemas.UserCreate, dict[str,
                 selectinload(User.education_path),
             )
             .execution_options(populate_existing=True)
-            .with_for_update(of=User)
+            .with_for_update()
         )
         result = await self.db.execute(stmt)
         return result.scalars().first()
@@ -239,8 +239,9 @@ class UserRepository(BaseRepository[User, UserDTO, schemas.UserCreate, dict[str,
 
         # Keyset pagination on the primary key avoids O(N) sequential scans;
         # ``offset`` only skips rows after the cursor, so page deep with after_id.
-        after_id_val = filters.after_id or uuid.UUID(int=0)
-        stmt = stmt.where(User.id > after_id_val).order_by(User.id)
+        if filters.after_id:
+            stmt = stmt.where(User.id > filters.after_id)
+        stmt = stmt.order_by(User.id)
         if filters.offset:
             stmt = stmt.offset(filters.offset)
         stmt = stmt.limit(capped_limit)
@@ -367,7 +368,7 @@ class UserRepository(BaseRepository[User, UserDTO, schemas.UserCreate, dict[str,
     async def get_user_notifications(
         self,
         user_id: uuid.UUID | str,
-        limit: int = 100,
+        limit: int = _NOTIFICATIONS_MAX_LIMIT,
         before_dt: datetime | None = None,
         after_id: uuid.UUID | None = None,
     ) -> list[models.Notification]:
@@ -533,17 +534,9 @@ class UserRepository(BaseRepository[User, UserDTO, schemas.UserCreate, dict[str,
         ``user.profile`` without a None-guard.
         """
         user = models.User(**core_data)
-        user.profile = (
-            models.UserProfile(**profile_data) if profile_data else models.UserProfile()
-        )
-        user.preferences = (
-            models.UserPreferences(**pref_data)
-            if pref_data
-            else models.UserPreferences()
-        )
-        user.education_path = (
-            models.EducationPath(**edu_data) if edu_data else models.EducationPath()
-        )
+        user.profile = models.UserProfile(**profile_data)
+        user.preferences = models.UserPreferences(**pref_data)
+        user.education_path = models.EducationPath(**edu_data)
         return user
 
     async def create(self, obj_in: schemas.UserCreate | dict[str, Any]) -> UserDTO:
@@ -588,7 +581,7 @@ class UserRepository(BaseRepository[User, UserDTO, schemas.UserCreate, dict[str,
             .where(User.id == user_id, User.hashed_password == expected_hash)
             .values(
                 hashed_password=new_hash,
-                mfa_epoch=func.coalesce(User.mfa_epoch, 0) + 1,
+                mfa_epoch=User.mfa_epoch + 1,
             )
             .returning(User.mfa_epoch)
         )
@@ -740,16 +733,13 @@ class UserRepository(BaseRepository[User, UserDTO, schemas.UserCreate, dict[str,
         await self.db.execute(
             delete(models.LoginHistory).where(models.LoginHistory.user_id == user_id)
         )
-        normalized_email = original_email.strip().lower() if original_email else ""
-        if normalized_email:
-            failed_login_filter: Any = or_(
-                models.FailedLoginAttempt.user_id == user_id,
-                func.lower(models.FailedLoginAttempt.email) == normalized_email,
+        failed_logins = [models.FailedLoginAttempt.user_id == user_id]
+        if original_email and (normalized_email := original_email.strip().lower()):
+            failed_logins.append(
+                func.lower(models.FailedLoginAttempt.email) == normalized_email
             )
-        else:
-            failed_login_filter = models.FailedLoginAttempt.user_id == user_id
         await self.db.execute(
-            delete(models.FailedLoginAttempt).where(failed_login_filter)
+            delete(models.FailedLoginAttempt).where(or_(*failed_logins))
         )
         await self.db.execute(
             delete(models.TrustedDevice).where(models.TrustedDevice.user_id == user_id)
@@ -783,7 +773,7 @@ class UserRepository(BaseRepository[User, UserDTO, schemas.UserCreate, dict[str,
     async def get_user_access_logs(
         self,
         user_id: uuid.UUID | str,
-        limit: int = 200,
+        limit: int = _ACCESS_LOGS_MAX_LIMIT,
         before_dt: datetime | None = None,
         after_id: uuid.UUID | None = None,
     ) -> list[models.DataAccessLog]:
