@@ -1,6 +1,7 @@
 """Canonical explicit-order main-feed cursors, independent of database I/O."""
 
 import base64
+import hashlib
 import json
 import uuid
 from datetime import UTC, datetime, timedelta, timezone
@@ -206,3 +207,85 @@ async def test_invalid_explicit_cursor_is_rejected_before_embedding_or_database(
     vector.get_embedding.assert_not_awaited()
     repository.search_events.assert_not_awaited()
     repository.count_search_events.assert_not_awaited()
+
+
+def _unsorted(payload):
+    return json.dumps(
+        dict(reversed(list(payload.items()))), separators=(",", ":")
+    ).encode()
+
+
+def _with_key(**changes):
+    payload = _payload()
+    payload["key"] = {**payload["key"], **changes}
+    return _token(_canonical(payload))
+
+
+@pytest.mark.parametrize(
+    ("cursor", "reason"),
+    [
+        ("legacy-cursor", "Wrong cursor version"),
+        ("e2:", "Invalid base64url cursor"),
+        ("e2:bad!base64", "Invalid base64url cursor"),
+        ("e2:Zh", "Noncanonical base64url cursor"),
+        (_token(json.dumps(_payload()).encode()), "Noncanonical cursor JSON"),
+        (_token(_unsorted(_payload())), "Noncanonical cursor JSON"),
+        (_token(_canonical({**_payload(), "v": 3})), "Cursor query binding mismatch"),
+        (_with_key(id=12), "Invalid cursor key types"),
+        (
+            _with_key(starts_at="2027-01-02T03:04:05"),
+            "Cursor timestamp must be timezone-aware",
+        ),
+        (_with_key(starts_at="2027-01-02T03:04:05Z"), "Noncanonical cursor timestamp"),
+    ],
+)
+def test_rejected_event_cursor_keeps_the_reason_for_operators(cursor, reason):
+    with pytest.raises(service.InvalidEventsCursor) as caught:
+        service._decode_events_cursor(cursor, order=_ORDER, binding=_context())
+
+    assert str(caught.value) == "Invalid events cursor"
+    assert str(caught.value.__cause__) == reason
+
+
+def test_event_cursor_longer_than_the_limit_is_refused_even_when_well_formed():
+    payload = {**_payload(), "filter": ""}
+    binding = "f" * (766 - len(_canonical(payload)))
+    cursor = _token(_canonical({**payload, "filter": binding}))
+    assert len(cursor) == 1025
+
+    with pytest.raises(service.InvalidEventsCursor) as caught:
+        service._decode_events_cursor(cursor, order=_ORDER, binding=binding)
+
+    assert str(caught.value.__cause__) == "Wrong cursor version"
+
+
+def test_event_cursor_at_the_length_limit_is_still_decoded():
+    with pytest.raises(service.InvalidEventsCursor) as caught:
+        service._decode_events_cursor(
+            "e2:" + "A" * 1021, order=_ORDER, binding=_context()
+        )
+
+    assert str(caught.value.__cause__) != "Wrong cursor version"
+
+
+@pytest.mark.parametrize(
+    ("user_id", "user"),
+    [(None, b"null"), (_USER_ID, b'"00000000-0000-0000-0000-000000000123"')],
+)
+def test_event_cursor_binding_is_the_digest_of_the_canonical_query(user_id, user):
+    canonical = (
+        b'{"is_active":true,"limit":20,"locale":"ru","location":"",'
+        b'"order":"starts_at_asc","search":"","type":"","user":' + user + b"}"
+    )
+
+    assert _context(user_id=user_id) == hashlib.sha256(canonical).hexdigest()
+
+
+@pytest.mark.asyncio
+async def test_cursor_without_its_order_is_refused_by_name():
+    events = service.EventService(SimpleNamespace(events=None), None)
+
+    with pytest.raises(service.InvalidEventsCursor) as caught:
+        await events.get_events(cursor="e2:AA")
+
+    assert str(caught.value) == "Explicit-order cursor requires its order"

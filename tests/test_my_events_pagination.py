@@ -3,6 +3,7 @@ from __future__ import annotations
 import base64
 import json
 import secrets
+import time as time_module
 import uuid
 from datetime import UTC, date, datetime, time, timedelta, timezone, tzinfo
 from types import SimpleNamespace
@@ -25,6 +26,7 @@ from app.services.event_service import (
     InvalidMyEventsCursor,
     InvalidMyEventsQuery,
     _decode_my_events_cursor,
+    _encode_my_events_cursor,
     _my_events_cursor_binding,
 )
 from app.services.vector_service import VectorService
@@ -828,3 +830,208 @@ async def test_my_events_repository_rejects_invalid_inputs_without_querying(
         )
 
     session.execute.assert_not_awaited()
+
+
+def _raw_cursor(payload: dict[str, Any]) -> str:
+    raw = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()
+    return base64.urlsafe_b64encode(raw).decode().rstrip("=")
+
+
+def _popular_payload(value: Any = 1, binding: str = "b", **changes: Any):
+    key = {"id": "00000000-0000-0000-0000-0000000001f5", "value": value}
+    return {"v": 1, "sort": "popular", "filter": binding, "key": key, **changes}
+
+
+@pytest.mark.parametrize("value", [0, 126, 2**63 - 1])
+def test_popular_cursor_accepts_every_representable_count(value: int) -> None:
+    decoded = _decode_my_events_cursor(
+        _raw_cursor(_popular_payload(value)), sort="popular", binding="b"
+    )
+
+    assert decoded == (value, uuid.UUID(int=501))
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        _popular_payload(-1),
+        _popular_payload(2**63),
+        _popular_payload(v=2),
+        _popular_payload(v=1.0),
+        _popular_payload(extra="field"),
+        _popular_payload(sort="newest"),
+        _popular_payload(filter="other"),
+    ],
+)
+def test_popular_cursor_refuses_a_payload_of_another_shape(payload) -> None:
+    with pytest.raises(InvalidMyEventsCursor):
+        _decode_my_events_cursor(_raw_cursor(payload), sort="popular", binding="b")
+
+
+@pytest.mark.parametrize(("size", "accepted"), [(768, True), (769, False)])
+def test_my_events_cursor_is_limited_to_1024_characters(
+    size: int, accepted: bool
+) -> None:
+    bare = json.dumps(
+        _popular_payload(binding=""), sort_keys=True, separators=(",", ":")
+    )
+    binding = "f" * (size - len(bare))
+    cursor = _raw_cursor(_popular_payload(binding=binding))
+
+    if accepted:
+        assert len(cursor) == 1024
+        assert _decode_my_events_cursor(cursor, sort="popular", binding=binding)
+    else:
+        with pytest.raises(InvalidMyEventsCursor):
+            _decode_my_events_cursor(cursor, sort="popular", binding=binding)
+
+
+def test_oversized_my_events_cursor_is_refused_before_it_is_decoded() -> None:
+    with pytest.raises(InvalidMyEventsCursor) as caught:
+        _decode_my_events_cursor("A" * 1025, sort="popular", binding="b")
+
+    assert type(caught.value.__cause__) is ValueError
+
+
+@pytest.fixture
+def _far_from_utc(monkeypatch: pytest.MonkeyPatch):
+    if hasattr(time_module, "tzset"):
+        monkeypatch.setenv("TZ", "Asia/Tokyo")
+        time_module.tzset()
+    yield
+    monkeypatch.undo()
+    if hasattr(time_module, "tzset"):
+        time_module.tzset()
+
+
+@pytest.mark.parametrize(
+    ("sort", "starts_at", "value"),
+    [
+        ("popular", datetime(2026, 10, 18, 12), b"3"),
+        ("newest", datetime(2026, 10, 18, 12), b'"2026-10-18T12:00:00+00:00"'),
+        (
+            "upcoming",
+            datetime(2026, 10, 18, 15, tzinfo=timezone(timedelta(hours=3))),
+            b'"2026-10-18T12:00:00+00:00"',
+        ),
+    ],
+)
+def test_my_events_cursor_is_canonical_and_in_utc(
+    sort: str, starts_at: datetime, value: bytes, _far_from_utc: None
+) -> None:
+    row = SimpleNamespace(id=uuid.UUID(int=501), starts_at=starts_at)
+    canonical = (
+        b'{"filter":"b","key":{"id":"00000000-0000-0000-0000-0000000001f5",'
+        b'"value":' + value + b'},"sort":"' + sort.encode() + b'","v":1}'
+    )
+
+    cursor = _encode_my_events_cursor(
+        sort=sort, binding="b", event=cast(Any, row), participant_count=3
+    )
+
+    assert cursor == base64.urlsafe_b64encode(canonical).decode().replace("=", "")
+
+
+class _UnknownOffset(tzinfo):
+    def utcoffset(self, _moment):
+        return None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("arguments", "error", "message"),
+    [
+        ({"sort": "name"}, ValueError, "Unsupported event sort"),
+        (
+            {"sort": "upcoming", "upcoming_after": datetime(2026, 10, 18)},
+            InvalidMyEventsQuery,
+            "upcoming_after must be timezone-aware",
+        ),
+        (
+            {
+                "sort": "upcoming",
+                "upcoming_after": datetime(2026, 10, 18, tzinfo=_UnknownOffset()),
+            },
+            InvalidMyEventsQuery,
+            "upcoming_after is outside supported bounds",
+        ),
+        (
+            {
+                "sort": "upcoming",
+                "upcoming_after": datetime.min.replace(
+                    tzinfo=timezone(timedelta(hours=14))
+                ),
+            },
+            InvalidMyEventsQuery,
+            "upcoming_after is outside supported bounds",
+        ),
+        ({"sort": "upcoming"}, ValueError, "upcoming sort requires a time cutoff"),
+        (
+            {"upcoming_after": datetime(2026, 10, 18, tzinfo=UTC)},
+            ValueError,
+            "upcoming_after only applies to upcoming sort",
+        ),
+    ],
+)
+async def test_my_events_query_refusal_says_what_is_wrong(
+    arguments: dict[str, Any], error: type[Exception], message: str
+) -> None:
+    service, repository = _empty_my_events_service()
+
+    with pytest.raises(error) as caught:
+        await service.get_my_events_page(uuid.uuid4(), **arguments)
+
+    assert str(caught.value) == message
+    repository.list_user_attended_events.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_my_events_cursor_belongs_to_one_date_window() -> None:
+    service, repository = _empty_my_events_service()
+    moment = datetime(2026, 10, 14, 9, tzinfo=UTC)
+    rows = [
+        (
+            Event(
+                id=uuid.UUID(int=number),
+                title="Название",
+                title_en="Title",
+                description="d",
+                location="Room",
+                event_type="lecture",
+                starts_at=moment,
+                ends_at=moment + timedelta(hours=1),
+                created_by=uuid.UUID(int=9),
+                created_at=moment,
+                is_active=True,
+            ),
+            SimpleNamespace(),
+            1,
+        )
+        for number in (1, 2)
+    ]
+    repository.list_user_attended_events.return_value = rows
+    user_id = uuid.uuid4()
+    window = {"date_range": "week", "date_anchor": date(2026, 10, 14)}
+
+    with patch(
+        "app.services.event_service.attendance_tokens.issue_token",
+        return_value="proof",
+    ):
+        first = await service.get_my_events_page(user_id, limit=1, **window)
+        assert first.next_cursor is not None
+        second = await service.get_my_events_page(
+            user_id, limit=1, cursor=first.next_cursor, **window
+        )
+        unbounded = await service.get_my_events_page(user_id)
+        for other in (
+            {"date_range": "month", "date_anchor": date(2026, 10, 14)},
+            {"date_range": "week", "date_anchor": date(2026, 10, 21)},
+        ):
+            with pytest.raises(InvalidMyEventsCursor):
+                await service.get_my_events_page(
+                    user_id, limit=1, cursor=first.next_cursor, **other
+                )
+
+    assert (second.cursor, second.total) == (first.next_cursor, None)
+    assert unbounded.limit == 20
+    assert repository.list_user_attended_events.await_args.kwargs["limit"] == 21

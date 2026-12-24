@@ -19,6 +19,7 @@ from app.repositories.event_repository import EventRepository
 from app.services.event_service import (
     EventService,
     InvalidMyEventsCursor,
+    InvalidMyEventsQuery,
     _my_events_date_bounds,
 )
 from app.services.vector_service import VectorService
@@ -494,3 +495,66 @@ async def test_my_events_etag_matches_the_exact_cursor_page(
 
     assert second_not_modified.status_code == 304
     assert second_not_modified.headers["ETag"] == second_etag
+
+
+def test_december_window_ends_at_the_first_midnight_of_the_next_year(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(settings, "campus_timezone", "America/New_York")
+
+    assert _my_events_date_bounds("month", date(2026, 12, 15)) == (
+        datetime(2026, 12, 1, 5, tzinfo=UTC),
+        datetime(2027, 1, 1, 5, tzinfo=UTC),
+    )
+
+
+@pytest.mark.parametrize(
+    ("date_range", "anchor", "zone", "error", "message"),
+    [
+        (
+            None,
+            date(2026, 3, 8),
+            "UTC",
+            ValueError,
+            "A date anchor requires a date range",
+        ),
+        (
+            "today",
+            None,
+            "UTC",
+            ValueError,
+            "A date range requires its campus-local anchor date",
+        ),
+        ("year", date(2026, 3, 8), "UTC", ValueError, "Unsupported date range"),
+        (
+            "today",
+            date.max,
+            "UTC",
+            InvalidMyEventsQuery,
+            "Date range is outside supported bounds",
+        ),
+        (
+            "today",
+            date.min,
+            "Etc/GMT-14",
+            InvalidMyEventsQuery,
+            "Date range is outside supported bounds",
+        ),
+        (
+            "today",
+            date(2026, 3, 8),
+            "Nowhere/Town",
+            RuntimeError,
+            "Configured campus timezone is unavailable",
+        ),
+    ],
+)
+def test_date_window_refusal_says_what_is_wrong(
+    date_range, anchor, zone, error, message, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(settings, "campus_timezone", zone)
+
+    with pytest.raises(error) as caught:
+        _my_events_date_bounds(date_range, anchor)
+
+    assert str(caught.value) == message
