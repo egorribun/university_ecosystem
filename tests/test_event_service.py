@@ -1,4 +1,4 @@
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta, timezone
 from unittest.mock import AsyncMock, MagicMock, patch
 from uuid import uuid4
 
@@ -1132,3 +1132,203 @@ async def test_update_of_a_missing_event_names_it(event_service, mock_repo):
         await event_service.update_event(event_id, schemas.EventUpdate(title="New"))
 
     assert exc_info.value.details == {"entity": "Event", "identifier": event_id}
+
+
+@pytest.mark.asyncio
+async def test_a_lost_registration_race_completes_the_winning_record(
+    event_service, mock_repo, side_effects
+):
+    data = schemas.EventAttendanceCreate(event_id=uuid4())
+    user_id = uuid4()
+    raced = _attendance(data.event_id, user_id)
+    mock_repo.get_for_registration.return_value = _registration_event()
+    mock_repo.get_attendance.side_effect = [None, raced]
+    mock_repo.create_attendance.side_effect = IntegrityError("dup", {}, Exception())
+    mock_repo.update_attendance.return_value = raced
+
+    await event_service.register_attendance(data, user_id)
+
+    event_id, attendee_id, updates = mock_repo.update_attendance.await_args.args
+    assert (event_id, attendee_id) == (data.event_id, user_id)
+    assert updates["registered_at"].tzinfo is UTC
+    side_effects.attendee.assert_awaited_once_with(
+        data.event_id, user_id, attending=True
+    )
+    side_effects.stats.invalidate_user_stats_cache.assert_awaited_once_with(
+        user_ids=user_id, kinds=("attendance", "participation")
+    )
+
+
+def _local_zone_ahead_of_utc(monkeypatch) -> None:
+    """Make a naive time read as local differ from the same time read as UTC."""
+    import time
+
+    if hasattr(time, "tzset"):
+        monkeypatch.setenv("TZ", "Etc/GMT-3")
+        time.tzset()
+
+
+def test_cursor_times_are_written_in_utc(monkeypatch):
+    from app.services.event_service import _event_cursor_timestamp
+
+    _local_zone_ahead_of_utc(monkeypatch)
+
+    assert _event_cursor_timestamp(datetime(2030, 1, 1, 12)) == (
+        "2030-01-01T12:00:00+00:00"
+    )
+    assert _event_cursor_timestamp(
+        datetime(2030, 1, 1, 12, tzinfo=timezone(timedelta(hours=3)))
+    ) == ("2030-01-01T09:00:00+00:00")
+
+
+def test_a_my_events_cursor_keeps_the_instant_of_a_zoned_start():
+    from app.services.event_service import (
+        _decode_my_events_cursor,
+        _encode_my_events_cursor,
+    )
+
+    start = datetime(2030, 1, 1, 12, tzinfo=timezone(timedelta(hours=3)))
+    event = MagicMock(starts_at=start, id=uuid4())
+
+    cursor = _encode_my_events_cursor(
+        sort="newest", binding="binding", event=event, participant_count=0
+    )
+
+    assert _decode_my_events_cursor(cursor, sort="newest", binding="binding") == (
+        start,
+        event.id,
+    )
+
+
+@pytest.mark.parametrize("value", [True, 1.5])
+def test_a_popularity_cursor_needs_a_whole_number(value):
+    import base64
+    import json
+
+    from app.services.event_service import (
+        InvalidMyEventsCursor,
+        _decode_my_events_cursor,
+    )
+
+    payload = {
+        "v": 1,
+        "sort": "popular",
+        "filter": "binding",
+        "key": {"value": value, "id": str(uuid4())},
+    }
+    cursor = base64.urlsafe_b64encode(json.dumps(payload).encode()).decode()
+
+    with pytest.raises(InvalidMyEventsCursor):
+        _decode_my_events_cursor(cursor.rstrip("="), sort="popular", binding="binding")
+
+
+def test_a_damaged_events_cursor_says_so():
+    from app.services.event_service import InvalidEventsCursor, _decode_events_cursor
+
+    with pytest.raises(InvalidEventsCursor, match=r"^Invalid events cursor$"):
+        _decode_events_cursor("e2:?", order="starts_at_asc", binding="binding")
+
+
+@pytest.mark.parametrize(
+    ("date_range", "anchor"),
+    [("month", date(9999, 12, 15)), ("today", date(1, 1, 1))],
+    ids=["after-the-last-day", "before-the-first-instant"],
+)
+def test_a_date_range_past_the_calendar_says_so(monkeypatch, date_range, anchor):
+    from app.services import event_service as event_service_module
+
+    # A campus east of Greenwich has no UTC instant for the very first midnight.
+    monkeypatch.setattr(
+        event_service_module.settings, "campus_timezone", "Europe/Moscow"
+    )
+    from app.services.event_service import (
+        InvalidMyEventsQuery,
+        _my_events_date_bounds,
+    )
+
+    with pytest.raises(
+        InvalidMyEventsQuery, match=r"^Date range is outside supported bounds$"
+    ):
+        _my_events_date_bounds(date_range, anchor)
+
+
+def test_the_events_cursor_is_bound_to_each_named_filter():
+    import hashlib
+
+    from app.services.event_service import _events_cursor_binding
+
+    binding = _events_cursor_binding(
+        user_id=None,
+        locale="en",
+        limit=10,
+        search="",
+        event_type="lecture",
+        location="",
+        is_active=None,
+        order="starts_at_asc",
+    )
+
+    assert (
+        binding
+        == hashlib.sha256(
+            b'{"is_active":null,"limit":10,"locale":"en","location":"",'
+            b'"order":"starts_at_asc","search":"","type":"lecture","user":null}'
+        ).hexdigest()
+    )
+
+
+def test_a_serialized_event_keeps_its_english_type(event_service):
+    assert event_service.serialize_event(create_mock_event(), "ru").event_type_en == (
+        "Type EN"
+    )
+
+
+@pytest.mark.asyncio
+async def test_listed_events_are_filtered_at_the_current_time(event_service, mock_repo):
+    mock_repo.search_events.return_value = []
+    before = datetime.now(UTC)
+
+    await event_service.get_events()
+
+    assert before <= mock_repo.search_events.await_args.kwargs["now"]
+
+
+@pytest.mark.asyncio
+async def test_a_listing_survives_a_failed_attendance_proof_and_reports_it(
+    event_service, mock_repo
+):
+    from app.services import event_service as event_service_module
+    from tests.helpers.log_events import captured_log_events
+
+    user_id = uuid4()
+    listed = create_mock_event()
+    attendance = EventAttendanceDTO(
+        id=uuid4(),
+        user_id=user_id,
+        event_id=listed.id,
+        registered_at=datetime.now(UTC),
+    )
+    mock_repo.search_events.return_value = [
+        EventSearchResultDTO(
+            event=EventDTO.model_validate(listed),
+            participant_count=1,
+            user_attendance=attendance,
+        )
+    ]
+    mock_repo.count_search_events.return_value = 1
+
+    with (
+        patch(
+            "app.services.event_service.attendance_tokens.issue_token",
+            side_effect=KeyError("no proof"),
+        ),
+        captured_log_events(event_service_module) as events,
+    ):
+        page = await event_service.get_events(user_id=user_id)
+
+    assert [item.my_qr_token for item in page.items] == [None]
+    assert {
+        "event": "event.attendance_proof_generation_failed",
+        "log_level": "debug",
+        "error_type": "KeyError",
+    } in events

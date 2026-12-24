@@ -7,6 +7,7 @@ import pytest
 
 from app.models import ActiveSession, User
 from app.services.auth.graphql_token_validator import GraphQLTokenValidator
+from tests.helpers.log_events import captured_log_events
 
 
 @pytest.fixture
@@ -237,3 +238,48 @@ async def test_check_fingerprint_accepts_matching_fingerprint(
         validator._session,
         mock_redis_service.return_value,
     )
+
+
+@pytest.mark.asyncio
+async def test_only_the_live_session_of_that_jti_is_loaded(db_session, user_factory):
+    user = await user_factory()
+    now = datetime.now(UTC)
+    revoked, live, other = (
+        ActiveSession(
+            user_id=user.id,
+            jti=str(uuid.uuid4()),
+            expires_at=now + timedelta(hours=1),
+            revoked_at=revoked_at,
+        )
+        for revoked_at in (now, None, None)
+    )
+    db_session.add_all([revoked, live, other])
+    await db_session.flush()
+    validator = GraphQLTokenValidator(MagicMock(), db_session)
+
+    assert await validator._load_db_session(live.jti) is live
+    assert await validator._load_db_session(revoked.jti) is None
+    assert await validator._load_db_session(str(uuid.uuid4())) is None
+
+
+@pytest.mark.asyncio
+async def test_a_session_of_another_account_is_refused_and_reported(validator):
+    from app.services.auth import graphql_token_validator as validator_module
+
+    user = MagicMock(id=uuid.uuid4(), is_active=True)
+    foreign = MagicMock(
+        user_id=uuid.uuid4(),
+        expires_at=datetime.now(UTC) + timedelta(minutes=5),
+        fingerprint_hash=None,
+    )
+    validator._redis_jti_check = AsyncMock(return_value=True)
+    validator._load_db_session = AsyncMock(return_value=foreign)
+    validator._load_user = AsyncMock(return_value=user)
+
+    with captured_log_events(validator_module) as events:
+        assert await validator.validate(str(user.id), "foreign-jti") is None
+
+    assert {
+        "event": "GraphQL: active session user_id mismatch; denying request",
+        "log_level": "warning",
+    } in events

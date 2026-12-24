@@ -154,6 +154,9 @@ async def test_missing_smtp_is_a_hard_error_outside_development(
     smtp_factory.assert_not_called()
     assert _ADDRESS not in f"{raised.value} {raised.value!r}"
     assert log_event.call_args.args[0] == logging.ERROR
+    assert log_event.call_args.kwargs == {
+        "extra": {"email": _ADDRESS, "error_type": "SmtpNotConfigured"}
+    }
     assert "abc123" not in repr(log_event.call_args)
 
 
@@ -186,12 +189,21 @@ async def test_insecure_authenticated_transport_is_a_hard_error(
     monkeypatch.setattr(smtp_settings, "smtp_user", "mailer")
     smtp_factory = MagicMock()
     monkeypatch.setattr(email_tasks.aiosmtplib, "SMTP", smtp_factory)
-    monkeypatch.setattr(email_tasks.email_utils, "_log_event", MagicMock())
+    log_event = MagicMock()
+    monkeypatch.setattr(email_tasks.email_utils, "_log_event", log_event)
 
     with pytest.raises(RuntimeError):
         await send()
 
     smtp_factory.assert_not_called()
+    assert log_event.call_args.args[0] == logging.ERROR
+    assert log_event.call_args.kwargs == {
+        "extra": {
+            "email": _ADDRESS,
+            "smtp_security": "none",
+            "environment": smtp_settings.environment,
+        }
+    }
 
 
 @pytest.mark.asyncio

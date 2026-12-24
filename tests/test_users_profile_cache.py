@@ -138,6 +138,11 @@ async def test_profile_cache_invalid_signature_localized(
             id="empty-signature",
         ),
         pytest.param(
+            '{"version":1,"expiresAt":0,"data":{},"signature":"stub"}',
+            "Некорректная подпись конверта профиля",
+            id="wrong-signature",
+        ),
+        pytest.param(
             '{"version":1,"expiresAt":0,"signature":"stub"}',
             "Некорректный конверт кэша профиля",
             id="missing-data",
@@ -166,3 +171,38 @@ def test_profile_cache_rejections_follow_the_request_locale(
 
     assert exc_info.value.status_code == 400
     assert exc_info.value.detail == detail
+
+
+@pytest.mark.parametrize(
+    "expires_at", ["true", "1e999", '"not-a-date"'], ids=["bool", "infinite", "text"]
+)
+def test_a_signed_envelope_with_a_bad_expiry_is_refused_in_the_request_locale(
+    expires_at: str,
+) -> None:
+    import base64
+    import hashlib
+    import hmac
+    from types import SimpleNamespace
+
+    from fastapi import HTTPException
+
+    from app.api.users import _enforce_profile_cache_integrity
+
+    signed = '{"version":1,"expiresAt":%s,"data":{}}' % (
+        "Infinity" if expires_at == "1e999" else expires_at
+    )
+    digest = hmac.new(b"envelope-test-key", signed.encode(), hashlib.sha256).digest()
+    envelope = f'{signed[:-1]},"signature":"{base64.b64encode(digest).decode()}"}}'
+    request = SimpleNamespace(
+        headers={"x-profile-cache-envelope": envelope, "Accept-Language": "ru"},
+        query_params={},
+        state=SimpleNamespace(
+            active_session=SimpleNamespace(signing_key="envelope-test-key")
+        ),
+    )
+
+    with pytest.raises(HTTPException) as exc_info:
+        _enforce_profile_cache_integrity(request)
+
+    assert exc_info.value.status_code == 400
+    assert exc_info.value.detail == "Некорректный срок действия кэша профиля"

@@ -697,3 +697,25 @@ async def test_consume_challenge_valid_active_session(
     assert chal.consumed_at is not None
     assert mfa_sess is not None
     assert mfa_sess.id == sess.id
+
+
+def test_an_empty_entry_does_not_end_the_trusted_device_keyring(monkeypatch):
+    import base64
+
+    from app.auth.mfa import trusted_device
+    from app.core.config import settings
+
+    first, second = b"1" * 32, b"2" * 32
+    entries = [
+        f"{name}:{base64.urlsafe_b64encode(key).decode().rstrip('=')}"
+        for name, key in (("first", first), ("second", second))
+    ]
+    monkeypatch.setattr(
+        settings, "mfa_trusted_device_hmac_keys", f"{entries[0]}, ,{entries[1]}"
+    )
+    monkeypatch.setattr(settings, "mfa_trusted_device_active_hmac_key_id", "second")
+
+    assert trusted_device._configured_keyring() == (
+        {"first": first, "second": second},
+        "second",
+    )
