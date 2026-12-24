@@ -2,6 +2,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"crypto/tls"
@@ -80,6 +81,9 @@ type proxyConfig struct {
 	peer       spiffeid.ID
 	spiffeCfg  spiffe.Config
 }
+
+// errNoResponse covers a nil response without an error, which net/http does not return.
+var errNoResponse = errors.New("no response")
 
 type checkedIdentity struct {
 	source x509svid.Source
@@ -484,7 +488,8 @@ func (t liveTransport) RoundTrip(request *http.Request) (*http.Response, error) 
 	}
 
 	response, err := transport.RoundTrip(request.Clone(watchCtx))
-	if err != nil {
+	if err != nil || response == nil {
+		err = cmp.Or(err, errNoResponse)
 		// Say why the watcher ended the request: "context canceled" does not.
 		if cause := context.Cause(watchCtx); cause != nil && !errors.Is(cause, context.Canceled) {
 			err = fmt.Errorf("%w: %w", cause, err)
@@ -637,8 +642,8 @@ func probe(ctx context.Context, endpoint string) (probeErr error) {
 		return err
 	}
 	response, err := client.Do(request)
-	if err != nil {
-		return err
+	if err != nil || response == nil {
+		return cmp.Or(err, errNoResponse)
 	}
 	defer func() {
 		probeErr = errors.Join(probeErr, response.Body.Close())
