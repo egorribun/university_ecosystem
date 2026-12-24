@@ -534,9 +534,6 @@ export const useSessionCrypto = () => {
       if (sessionSigningKeyPromiseRef.current === promise)
         sessionSigningKeyPromiseRef.current = null
       if (sessionKeyReadinessRef.current === promise) sessionKeyReadinessRef.current = null
-      const acknowledgement = sessionCacheAckRef.current
-      if (acknowledgement?.pending === promise && !acknowledgement.active)
-        sessionCacheAckRef.current = null
     }
     const promise = (async (): Promise<string | null> => {
       let failureRevision = revision
@@ -629,14 +626,16 @@ export const useSessionCrypto = () => {
     const container = globalThis.navigator?.serviceWorker
     const sync = () => {
       const acknowledgement = sessionCacheAckRef.current
-      if (acknowledgement && acknowledgement.controller !== container?.controller)
+      if (acknowledgement && acknowledgement.controller !== container!.controller)
         acknowledgement.finish(false)
       void sendSessionCacheUpdate(sessionSigningKeyRef.current, { force: true })
     }
     sync()
+    // Without a container there is no worker to hear from.
+    if (!container) return
     const onMessage = (event: MessageEvent) => {
       if (
-        event.source !== container?.controller ||
+        event.source !== container.controller ||
         event.data?.type !== SERVICE_WORKER_MESSAGE_TYPES.REQUEST_API_SESSION_CACHE_KEY
       )
         return
@@ -667,7 +666,7 @@ export const useSessionCrypto = () => {
         return
       }
       const generation = getBrowserSessionGeneration()
-      if (!generation || !isCurrentBrowserSession() || !container?.controller) {
+      if (!generation || !isCurrentBrowserSession() || !container.controller) {
         reply(false)
         return
       }
@@ -678,7 +677,7 @@ export const useSessionCrypto = () => {
       let acknowledgement = previousAcknowledgement
       if (!acknowledgement || acknowledgement.pending !== pending) {
         try {
-          acknowledgement = createSessionCacheAcknowledgement(pending, container!.controller!)
+          acknowledgement = createSessionCacheAcknowledgement(pending, container.controller)
         } catch {
           reply(false)
           return
@@ -692,13 +691,9 @@ export const useSessionCrypto = () => {
           },
           () => created.finish(false)
         )
-        void created.result.then(() => {
-          if (sessionKeyReadinessRef.current !== pending && sessionCacheAckRef.current === created)
-            sessionCacheAckRef.current = null
-        })
       }
       void acknowledgement.result.then(async (applied) => {
-        const key = applied ? await pending.catch(() => null) : null
+        const key = applied ? await pending.catch(() => undefined) : undefined
         reply(
           !!key &&
             sessionSigningKeyRef.current === key &&
@@ -706,7 +701,7 @@ export const useSessionCrypto = () => {
             getSessionEpoch() === epoch + install &&
             getBrowserSessionGeneration() === generation &&
             isCurrentBrowserSession() &&
-            event.source === container?.controller
+            event.source === container.controller
         )
       })
     }

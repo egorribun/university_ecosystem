@@ -163,7 +163,6 @@ export const useAuthApi = (
   const { t } = useTranslation("auth")
   const queryClient = useQueryClient()
   const mounted = useRef(true)
-  const authTransitionAttemptRef = useRef(0)
   const authOpIdRef = useRef(0)
   const logoutFlightRef = useRef<LogoutFlight | null>(null)
   // The account on screen now: a logout that loses its browser session to
@@ -181,15 +180,13 @@ export const useAuthApi = (
 
   const beginAuthTransition = useCallback(
     (operation: BrowserSessionTransitionOperation, options?: { signedOut?: boolean }) => {
-      const localAttempt = ++authTransitionAttemptRef.current
+      // The transition itself retires once any later one begins.
       const transition = beginBrowserSessionTransition(operation, options)
-      const isLatestLocalAttempt = () =>
-        mounted.current && authTransitionAttemptRef.current === localAttempt
       return {
         status: transition.status,
-        isCurrent: () => isLatestLocalAttempt() && transition.isCurrent(),
-        isCleared: () => isLatestLocalAttempt() && transition.isCleared(),
-        confirmSignIn: () => isLatestLocalAttempt() && transition.confirmSignIn(),
+        isCurrent: () => mounted.current && transition.isCurrent(),
+        isCleared: () => mounted.current && transition.isCleared(),
+        confirmSignIn: () => mounted.current && transition.confirmSignIn(),
       }
     },
     []
@@ -206,8 +203,7 @@ export const useAuthApi = (
       if (import.meta.env.VITE_LHCI === "true") return
 
       try {
-        const activeLanguage = i18n.resolvedLanguage ?? i18n.language ?? "ru"
-        const language = activeLanguage === "en" ? "en" : "ru"
+        const language = (i18n.resolvedLanguage ?? i18n.language) === "en" ? "en" : "ru"
 
         const { prefetchDashboardNews } = await import("@/hooks/useDashboardNews")
 
@@ -515,7 +511,7 @@ export const useAuthApi = (
           const message = duration
             ? `${t("login.locked")} ${t("login.lockedRetry", { duration })}`
             : t("login.locked")
-          throw new ChallengeLockedError(message, { refreshable: false })
+          throw new ChallengeLockedError(message)
         }
         throw error
       } finally {

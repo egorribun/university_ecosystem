@@ -194,7 +194,8 @@ export const hasFailedBrowserSessionRotation = () => failedRotationGeneration !=
 export const acceptBrowserSessionGeneration = () => {
   try {
     const snapshot = readGenerationSnapshot()
-    if (failedRotationGeneration !== undefined || failedRotationWasStale) {
+    // A stale latch always has a generation, so this one check covers both.
+    if (failedRotationGeneration !== undefined) {
       isStaleBrowserSessionBindingAt(snapshot)
       boundGeneration = null
       return
