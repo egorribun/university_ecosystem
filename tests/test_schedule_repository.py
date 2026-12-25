@@ -3,7 +3,7 @@ from datetime import UTC, datetime
 from types import SimpleNamespace
 
 import pytest
-from sqlalchemy import update
+from sqlalchemy import text, update
 
 import app.models as models
 from app.repositories.schedule_repository import GroupRepository, ScheduleRepository
@@ -234,7 +234,23 @@ async def test_locked_reads_see_the_row_as_another_writer_left_it(
 
 
 async def test_schedule_lock_is_one_key_that_the_server_can_run(db_session):
-    """The statement runs here with stand-ins for the two PostgreSQL functions."""
+    """PostgreSQL takes the lock; on SQLite stand-ins run the same statement."""
+    namespace, operation = "university_ecosystem.schedule", "mutation"
+    if db_session.get_bind().dialect.name == "postgresql":
+        await ScheduleRepository(db_session).lock_schedule_mutations()
+
+        held = await db_session.execute(
+            text(
+                "SELECT objsubid FROM pg_locks WHERE locktype = 'advisory' "
+                "AND pid = pg_backend_pid() AND granted "
+                "AND classid = hashtext(:namespace)::oid "
+                "AND objid = hashtext(:operation)::oid"
+            ),
+            {"namespace": namespace, "operation": operation},
+        )
+        # Two-part keys are marked by 2.
+        assert held.scalars().all() == [2]
+        return
     locks: list[tuple[str, str]] = []
     connection = await db_session.connection()
 
@@ -253,4 +269,4 @@ async def test_schedule_lock_is_one_key_that_the_server_can_run(db_session):
 
     await ScheduleRepository(server).lock_schedule_mutations()
 
-    assert locks == [("university_ecosystem.schedule", "mutation")]
+    assert locks == [(namespace, operation)]

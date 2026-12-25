@@ -507,8 +507,12 @@ async def test_only_an_active_unrevoked_authenticator_counts_as_mfa(
     assert await repo.has_active_mfa(user.id) is expected
 
 
-# Naive times: the bulk delete also compares them with loaded rows in Python.
-_SEEN = datetime(2026, 10, 17, 12)
+_SEEN = datetime(2026, 10, 17, 12, tzinfo=UTC)
+
+
+def _utc(value: datetime) -> datetime:
+    """SQLite answers without a zone; the stored times are UTC."""
+    return value if value.tzinfo else value.replace(tzinfo=UTC)
 
 
 async def _fail(repo: AuthRepository, email: str, source: str, minutes: int) -> None:
@@ -526,7 +530,9 @@ async def test_recent_failures_are_bounded_and_filtered_by_email_and_source(repo
 
     async def ages(**options) -> list[int]:
         rows = await repo.get_failed_attempts("one@example.com", **options)
-        return [int((_SEEN - row.attempted_at).total_seconds() // 60) for row in rows]
+        return [
+            int((_SEEN - _utc(row.attempted_at)).total_seconds() // 60) for row in rows
+        ]
 
     assert await ages(limit=2) == [1, 2]
     assert await ages(limit=10, source="a") == [2, 3, 4]
@@ -547,7 +553,11 @@ async def test_failure_summary_caps_each_source_and_skips_the_ignored_one(
         "one@example.com", source_cap=cap, ignored_source="ignored"
     )
 
-    assert summary == (counted, _SEEN - timedelta(minutes=3))
+    assert summary.newest_at is not None
+    assert (summary[0], _utc(summary.newest_at)) == (
+        counted,
+        _SEEN - timedelta(minutes=3),
+    )
     assert await repo.summarize_failed_attempts(
         "nobody@example.com", source_cap=cap, ignored_source="ignored"
     ) == (0, None)
