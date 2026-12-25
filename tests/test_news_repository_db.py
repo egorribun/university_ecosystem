@@ -11,6 +11,8 @@ via create_all. Real users come from ``user_factory``.
 
 from __future__ import annotations
 
+import uuid
+from datetime import UTC, datetime
 from unittest.mock import AsyncMock
 
 import pytest
@@ -23,6 +25,7 @@ from app.core.events import register_event_listeners
 from app.models.domain_events import StoredEvent
 from app.repositories.news_repository import NewsRepository
 from app.repositories.unit_of_work import uow_from_session
+from app.schemas.dtos import NewsDTO
 from app.services.news_service import NewsService
 
 
@@ -306,3 +309,32 @@ async def test_anonymous_reader_gets_the_like_count(
 
     assert await news_repo_db.get_with_interactions(news.id) == (1, False)
     assert await news_repo_db.get_with_interactions(news.id, user.id) == (1, True)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("listing", ["published", "search"])
+async def test_pages_of_news_from_one_instant_are_ordered_by_id(
+    news_repo_db, db_session, listing
+):
+    """Rows of one instant need a tie-break, or pages repeat and skip them."""
+    instant = datetime(2030, 1, 1, tzinfo=UTC)
+    # Neither insertion order nor its reverse is the expected one.
+    for number in (3, 1, 5, 2, 4):
+        db_session.add(
+            models.News(
+                id=uuid.UUID(int=number),
+                title=f"Same instant {number}",
+                content="Body",
+                created_at=instant,
+            )
+        )
+    await db_session.flush()
+
+    async def page(skip: int) -> list[NewsDTO]:
+        if listing == "search":
+            return await news_repo_db.search("same instant", skip=skip, limit=2)
+        return await news_repo_db.get_published(skip=skip, limit=2)
+
+    listed = [item.id.int for skip in (0, 2, 4) for item in await page(skip)]
+
+    assert listed == [5, 4, 3, 2, 1]

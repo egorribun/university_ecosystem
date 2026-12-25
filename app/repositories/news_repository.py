@@ -170,7 +170,7 @@ class NewsRepository(BaseRepository[News, NewsDTO, dict[str, Any], dict[str, Any
         result = await self.db.execute(
             select(News)
             .options(selectinload(News.author))
-            .order_by(News.created_at.desc())
+            .order_by(News.created_at.desc(), News.id.desc())
             .offset(skip)
             .limit(limit)
         )
@@ -189,7 +189,7 @@ class NewsRepository(BaseRepository[News, NewsDTO, dict[str, Any], dict[str, Any
             select(News)
             .options(selectinload(News.author))
             .where(func.lower(News.title).like(pattern, escape="\\"))
-            .order_by(News.created_at.desc())
+            .order_by(News.created_at.desc(), News.id.desc())
             .offset(skip)
             .limit(limit)
         )
