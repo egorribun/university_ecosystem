@@ -157,3 +157,8 @@ def test_install_custom_openapi_builds_once_and_reuses_schema():
     assert first is second
     assert first["servers"][0]["url"] == "/"
     assert first["paths"]["/health"]["get"]["description"]
+
+
+def test_derive_tag_from_the_bare_api_prefix():
+    assert _derive_tag_from_path("/api/v1") == "api"
+    assert _derive_tag_from_path("api/v1/news/") == "news"
