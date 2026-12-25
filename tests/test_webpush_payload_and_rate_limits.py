@@ -20,7 +20,7 @@ import asyncio
 import uuid
 from types import SimpleNamespace
 from typing import Any
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
@@ -562,3 +562,181 @@ class TestSendWebPushHeaders:
 
         assert endpoint_path not in result
         assert "push.example.test" in result
+
+
+# Exact normalisation of a push payload.
+
+
+def _normalize(raw: object) -> tuple[dict, dict]:
+    with patch.object(
+        webpush_module, "translate", lambda key, *, locale: f"{key}|{locale}"
+    ):
+        return webpush_module._normalize_payload(raw, locale="ru")
+
+
+@pytest.mark.parametrize("raw", [None, "text", {}, {"title": ""}])
+def test_an_empty_payload_gets_the_translated_title_and_an_empty_body(
+    raw: object,
+) -> None:
+    assert _normalize(raw) == (
+        {
+            "title": "notifications.default_title|ru",
+            "options": {"body": ""},
+            "data": {},
+        },
+        {},
+    )
+
+
+def test_flat_fields_become_options_data_and_delivery_settings() -> None:
+    payload, meta = _normalize(
+        {
+            "title": 5,
+            "body": 7,
+            "badge": 1,
+            "icon": 2,
+            "image": 3,
+            "tag": 4,
+            "dir": 5,
+            "lang": 6,
+            "renotify": 1,
+            "requireInteraction": 0,
+            "silent": "yes",
+            "timestamp": "12",
+            "vibrate": [1.5, "x", 2],
+            "actions": [
+                {"action": " open ", "title": " Open ", "url": " /a ", "icon": " i "},
+                {"action": "", "title": "skipped"},
+                "junk",
+            ],
+            "url": " /news ",
+            "type": 9,
+            "ttl": "30",
+            "topic": "news",
+            "urgency": "high",
+            "unknown": True,
+        }
+    )
+
+    assert payload == {
+        "title": "5",
+        "options": {
+            "body": "7",
+            "badge": "1",
+            "icon": "2",
+            "image": "3",
+            "tag": "4",
+            "dir": "5",
+            "lang": "6",
+            "renotify": True,
+            "requireInteraction": False,
+            "silent": True,
+            "timestamp": 12,
+            "vibrate": [1, 2],
+            "actions": [{"action": "open", "title": "Open", "icon": "i"}],
+        },
+        "data": {
+            "actionUrls": {"open": "/a"},
+            "url": "/news",
+            "type": "9",
+            "topic": "news",
+        },
+    }
+    assert meta == {"ttl": 30, "topic": "news", "urgency": "high"}
+
+
+def test_nested_options_are_cleaned_and_move_delivery_settings_out() -> None:
+    source = {
+        "title": "Heading",
+        "options": {
+            "body": None,
+            "actions": [{"action": "go", "title": "Go", "url": "/go"}],
+            "vibrate": [10],
+            "ttl": "45",
+            "topic": "events",
+            "urgency": "low",
+            "unknown": 1,
+        },
+        "data": {"url": "/kept", "extra": [1]},
+        "url": "/ignored",
+    }
+
+    payload, meta = _normalize(source)
+
+    assert payload == {
+        "title": "Heading",
+        "options": {
+            "actions": [{"action": "go", "title": "Go"}],
+            "vibrate": [10],
+            "body": "",
+        },
+        "data": {
+            "url": "/kept",
+            "extra": [1],
+            "actionUrls": {"go": "/go"},
+            "topic": "events",
+        },
+    }
+    assert meta == {"ttl": 45, "topic": "events", "urgency": "low"}
+    assert payload["data"]["extra"] is not source["data"]["extra"]
+
+
+@pytest.mark.parametrize(
+    ("options", "expected"),
+    [
+        ({"body": 0}, {"body": ""}),
+        ({"body": 3}, {"body": "3"}),
+        ({"actions": [], "body": "b"}, {"body": "b"}),
+        ({"vibrate": [], "body": "b"}, {"body": "b"}),
+        ({"vibrate": "no", "body": "b"}, {"body": "b"}),
+        ({"timestamp": "soon", "body": "b"}, {"body": "b"}),
+        ({"renotify": 0}, {"renotify": False, "body": ""}),
+    ],
+)
+def test_nested_option_values_are_coerced_or_dropped(
+    options: dict, expected: dict
+) -> None:
+    assert _normalize({"title": "t", "options": options})[0]["options"] == expected
+
+
+def test_explicit_meta_wins_and_bad_lifetimes_are_ignored() -> None:
+    assert _normalize(
+        {"_meta": {"ttl": 9, "topic": "a"}, "ttl": 1, "options": {"ttl": 2}}
+    )[1] == {"ttl": 9, "topic": "a"}
+    assert _normalize({"_meta": {"ttl": "soon"}, "urgency": "low"})[1] == {
+        "urgency": "low"
+    }
+    assert (
+        _normalize({"title": "t", "options": {"ttl": "soon", "topic": None}})[1] == {}
+    )
+    assert _normalize({"_meta": "junk", "options": {"ttl": "soon"}})[1] == {}
+
+
+def test_absent_and_empty_flat_values_are_not_copied() -> None:
+    payload, meta = _normalize(
+        {"icon": None, "url": "  ", "type": None, "topic": 5, "vibrate": []}
+    )
+
+    assert payload["options"] == {"body": ""}
+    assert payload["data"] == {}
+    assert meta == {"topic": 5}
+
+
+def test_actions_without_links_add_no_link_map() -> None:
+    flat = _normalize({"actions": [{"action": "a", "title": "A"}]})[0]
+    nested = _normalize({"options": {"actions": [{"action": "a", "title": "A"}]}})[0]
+
+    assert flat["data"] == nested["data"] == {}
+
+
+def test_supplied_link_data_is_not_replaced() -> None:
+    payload = _normalize(
+        {
+            "data": {"actionUrls": {"a": "/mine"}, "type": "x", "topic": "y"},
+            "actions": [{"action": "a", "title": "A", "url": "/other"}],
+            "type": "z",
+            "topic": "w",
+        }
+    )[0]
+
+    assert payload["data"] == {"actionUrls": {"a": "/mine"}, "type": "x", "topic": "y"}
