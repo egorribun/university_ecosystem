@@ -62205,7 +62205,9 @@ def _renewal_live_bytes(path: str) -> bytes:
 
 
 def _renewal_live_policy() -> dict[str, Any]:
-    return json.loads(_renewal_live_bytes(_RENEWAL_POLICY))
+    document = json.loads(_renewal_live_bytes(_RENEWAL_POLICY))
+    # The live verifier binds the digests that the nightly variables layer rebound.
+    return {**document, "records": _nightlyenv_current_view(document["records"])}
 
 
 def test_renewal_restores_exact_predecessors() -> None:
