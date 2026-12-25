@@ -350,7 +350,7 @@ async def test_save_image_strips_empty_subdir_and_sends_s3_headers(
 
     _, fake_s3 = _configure_s3_backend(monkeypatch)
     s3_upload, _ = _make_upload(raw, filename="avatar.png", content_type="image/png")
-    s3_url = await files.save_image(s3_upload, "avatars", "Avatar")
+    s3_url = await files.save_image(s3_upload, " /avatars/ ", "Avatar")
 
     assert re.fullmatch(
         r"https://cdn\.example\.test/avatars/avatar_[0-9a-f]{32}\.webp", s3_url
@@ -361,6 +361,14 @@ async def test_save_image_strips_empty_subdir_and_sends_s3_headers(
     assert call["CacheControl"] == "public, max-age=31536000, immutable"
     assert isinstance(call["Body"], bytes)
     assert call["Body"].startswith(b"RIFF")
+
+    s3_root_upload, _ = _make_upload(
+        raw, filename="avatar.png", content_type="image/png"
+    )
+    s3_root_url = await files.save_image(s3_root_upload, " / ", "Avatar")
+    assert re.fullmatch(
+        r"https://cdn\.example\.test/avatar_[0-9a-f]{32}\.webp", s3_root_url
+    )
 
 
 @pytest.mark.asyncio
@@ -376,7 +384,9 @@ async def test_save_image_prefers_known_extension_and_falls_back_to_mimetypes(
     for idx, (optimized_mime, guessed_exts, expected_ext) in enumerate(cases):
         _configure_static_backend(monkeypatch, tmp_path / f"case_{idx}")
         monkeypatch.setattr(
-            mimetypes, "guess_all_extensions", lambda _mime, e=guessed_exts: list(e)
+            mimetypes,
+            "guess_all_extensions",
+            lambda mime, m=optimized_mime, e=guessed_exts: list(e) if mime == m else [],
         )
         monkeypatch.setitem(
             sys.modules,
@@ -1153,7 +1163,7 @@ async def test_save_attachment_metadata_canonical_s3_and_delete(
     s3_upload, _ = _make_upload(pdf_bytes, filename="doc.pdf", content_type=None)
     s3_url = await files.save_attachment(
         s3_upload,
-        "chat_uploads",
+        " /chat_uploads/ ",
         "Msg",
         allowed_mime_types={"application/pdf"},
         allowed_extensions={"pdf"},
