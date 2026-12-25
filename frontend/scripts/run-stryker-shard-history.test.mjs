@@ -323,6 +323,7 @@ test("offline cross-run replan consumes immutable baseline without rerunning ins
         sourceSha256: sha256Text(source),
         mutants: [
           { fileName: file, mutatorName: "BooleanLiteral", replacement: "false", location },
+          { fileName: file, mutatorName: "StringLiteral", replacement: '""', location },
         ],
       },
     ],
@@ -357,6 +358,23 @@ test("offline cross-run replan consumes immutable baseline without rerunning ins
   )
   assert.equal(replanned.artifact.payload.historicalCostModel.costs[0].estimatedDurationMs, 1234.5)
   assert.equal(replanned.preflightDigest, baseline.payload.preflight.digest)
+
+  // A split file's receipt carries its shard count, so its bigger cost is accepted.
+  const splitCostMs = 2 * 16_200_000
+  const splitText = replanPreflightWithHistoricalCosts({
+    artifactText,
+    receiptText: JSON.stringify({
+      ...JSON.parse(receiptText),
+      costs: { [file]: splitCostMs },
+      shard_counts: { [file]: 2 },
+    }),
+    sourceFiles,
+    sourceByFile,
+    artifactMetadata,
+  })
+  const [splitCost] = JSON.parse(splitText).payload.historicalCostModel.costs
+  assert.equal(splitCost.shardCount, 2)
+  assert.equal(splitCost.estimatedDurationMs, splitCostMs)
 
   for (const malformedReceipt of [
     "not json",
@@ -749,6 +767,45 @@ test("a split source may cost more than one shard while each part stays capped",
   for (const shardCount of [1, 0, 2.5, "4", null, 9]) {
     assert.throws(() => parse(forged(0, { shardCount })), /shard count is invalid/u)
   }
+})
+
+test("a split source is never claimed for more than 256 shards", async () => {
+  const { buildEvidenceIdentity, buildHistoricalCostArtifactFromShardTimings } = await import(
+    runnerUrl
+  )
+  const file = "src/heavy.ts"
+  const source = "\n".repeat(300)
+  const sourceRevision = buildEvidenceIdentity({
+    headSha: "a".repeat(40),
+    dirtyPaths: [],
+    inputHashes: { "frontend/stryker.config.mjs": "1".repeat(64) },
+  })
+  const config = {
+    path: "frontend/stryker.config.mjs",
+    sha256: "1".repeat(64),
+    instrumenterOptions: canonicalInstrumenterConfig,
+  }
+  const build = (shards) => {
+    const mutants = Array.from({ length: shards }, (_, line) => ({
+      fileName: file,
+      mutatorName: "BooleanLiteral",
+      replacement: "true",
+      location: { start: { line, column: 0 }, end: { line, column: 4 } },
+    }))
+    return buildHistoricalCostArtifactFromShardTimings({
+      sourceRevision,
+      config,
+      preflightByFile: new Map([[file, { sourceSha256: sha256Text(source), mutants }]]),
+      shardResults: mutants.map((_, line) => ({
+        files: [`${file}:${line + 1}-${line + 1}`],
+        mutantCount: 1,
+        durationMs: 1000,
+      })),
+    })
+  }
+
+  assert.equal(build(256).payload.costs[0].shardCount, 256)
+  assert.throws(() => build(257), /shard count is invalid/u)
 })
 
 function sha256Text(value) {
