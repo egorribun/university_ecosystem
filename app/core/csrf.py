@@ -126,7 +126,7 @@ def _compute_csrf_hmac(nonce: str, session_id: str, secret: bytes) -> str:
     a subdomain adversary can set the nonce but cannot compute a valid MAC
     for a victim's session_id without knowing the server secret.
     """
-    message = (nonce + session_id).encode("utf-8")
+    message = (nonce + session_id).encode()
     return hmac.new(secret, message, hashlib.sha256).hexdigest()
 
 
@@ -156,12 +156,9 @@ def _verify_signed_token(token: str, session_id: str, secret: bytes) -> bool:
     given session_id. Always O(1) regardless of early-exit conditions to
     prevent timing oracles.
     """
-    # Split into exactly two parts — reject malformed tokens.
-    parts = token.split(_TOKEN_SEPARATOR, maxsplit=1)
-    if len(parts) != 2:
-        return False
-    nonce, received_mac = parts
-    if len(nonce) != _TOKEN_NONCE_LEN or not received_mac:
+    # A token without a separator or MAC fails the MAC comparison below.
+    nonce, _, received_mac = token.partition(_TOKEN_SEPARATOR)
+    if len(nonce) != _TOKEN_NONCE_LEN:
         return False
     expected_mac = _compute_csrf_hmac(nonce, session_id, secret)
     # secrets.compare_digest is constant-time on equal-length strings.
@@ -180,8 +177,8 @@ def _extract_session_id(
     """Return the session identifier to bind into the CSRF HMAC.
 
     A new login or logout may specify the response binding after the request
-    has already passed validation. Otherwise use only the JTI from the same
-    verified access JWT used by authentication, falling back to the anonymous
+    has already passed validation (see ``signal_csrf_rotation``). Otherwise use
+    only the JTI from the same verified access JWT used by authentication, falling back to the anonymous
     nonce when the cookie is absent or invalid.
     """
     session_id = (
@@ -198,7 +195,7 @@ def _extract_session_id(
             session_id = payload.get("jti") if payload else None
     if not (isinstance(session_id, str) and session_id):
         # Keep anonymous clients independent even when sharing an IP address.
-        anon_nonce = request.cookies.get(_ANON_NONCE_COOKIE_NAME, "")
+        anon_nonce = request.cookies.get(_ANON_NONCE_COOKIE_NAME)
         # Always call token_hex regardless of whether the existing cookie is valid.
         fresh_nonce = secrets.token_hex(16)
         if not (anon_nonce and _ANON_NONCE_RE.fullmatch(anon_nonce)):
@@ -217,7 +214,7 @@ async def _reject_csrf(scope: Scope, receive: Receive, send: Send) -> None:
         title_key="titles.forbidden",
         detail_key="errors.csrf.mismatch",
         locale=locale,
-        instance=str(scope.get("path", "")),
+        instance=str(scope["path"]),
         headers={"X-CSRF-Rejected": "1", "Cache-Control": "private, no-store"},
     )
 
@@ -244,7 +241,8 @@ class CSRFMiddleware:
     ----------
     exempt_prefixes:
         URL path prefixes that bypass CSRF validation entirely (e.g.
-        `["/internal", "/api/v1/csp-report"]`).
+        `["/internal", "/api/v1/csp-report"]`).  An empty prefix or `/` would
+        exempt every path and raises `ValueError`.
     cookie_secure:
         Whether to set the `Secure` flag on the CSRF cookie.  Should
         be `True` in production (HTTPS-only).
@@ -268,9 +266,13 @@ class CSRFMiddleware:
         csrf_hmac_secret: str = "",
     ) -> None:
         self._app = app
-        self._exempt: tuple[str, ...] = tuple(
-            "/" if p == "/" else p.rstrip("/") for p in exempt_prefixes if p
-        )
+        for prefix in exempt_prefixes:
+            if not prefix.rstrip("/"):
+                raise ValueError(
+                    f"CSRF exempt prefix {prefix!r} would disable the protection "
+                    "for every path."
+                )
+        self._exempt: tuple[str, ...] = tuple(p.rstrip("/") for p in exempt_prefixes)
         self._cookie_secure = cookie_secure
         self._cookie_samesite = cookie_samesite
         # Explicit Max-Age prevents the CSRF token
@@ -281,7 +283,7 @@ class CSRFMiddleware:
         # Derive bytes key at construction.
         # Validate byte length, not char length.
         if csrf_hmac_secret:
-            secret_bytes = csrf_hmac_secret.encode("utf-8")
+            secret_bytes = csrf_hmac_secret.encode()
             if len(secret_bytes) < 32:  # HMAC-SHA256 requires >=32 bytes of entropy
                 raise ValueError(
                     f"CSRF_HMAC_SECRET is too short ({len(secret_bytes)} bytes after "
@@ -325,7 +327,7 @@ class CSRFMiddleware:
             await self._app(scope, receive, send)
             return
 
-        request = Request(scope, receive)
+        request = Request(scope)
         method = request.method.upper()
 
         # ── Fast-path exemptions ──────────────────────────────────────────────
@@ -346,9 +348,8 @@ class CSRFMiddleware:
             return
 
         # Configurable exemptions (internal routes, OAuth callbacks, etc.).
-        if self._exempt and any(
-            prefix == "/" or path == prefix or path.startswith(f"{prefix}/")
-            for prefix in self._exempt
+        if any(
+            path == prefix or path.startswith(f"{prefix}/") for prefix in self._exempt
         ):
             await self._app(scope, receive, send)
             return
@@ -371,8 +372,8 @@ class CSRFMiddleware:
             return
 
         # ── Core CSRF validation ──────────────────────────────────────────────
-        cookie_token = request.cookies.get(CSRF_COOKIE_NAME, "")
-        header_token = request.headers.get(CSRF_HEADER_NAME, "")
+        cookie_token = request.cookies.get(CSRF_COOKIE_NAME)
+        header_token = request.headers.get(CSRF_HEADER_NAME)
         session_id: str | None = None
 
         if method in _MUTATION_METHODS:
@@ -479,8 +480,8 @@ class CSRFMiddleware:
                         # Refresh the existing anonymous binding without changing
                         # its value, so the rotated CSRF token remains bound to the
                         # same principal for the same effective cookie lifetime.
-                        anon_nonce = request.cookies.get(_ANON_NONCE_COOKIE_NAME, "")
-                        if _ANON_NONCE_RE.fullmatch(anon_nonce):
+                        anon_nonce = request.cookies.get(_ANON_NONCE_COOKIE_NAME)
+                        if anon_nonce and _ANON_NONCE_RE.fullmatch(anon_nonce):
                             headers.append(
                                 (
                                     b"set-cookie",

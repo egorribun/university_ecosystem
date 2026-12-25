@@ -88,8 +88,22 @@ def _login_auth_error_for_request_locale(
     )
 
 
-def _mfa_text(request: Request, key: str) -> str:
-    return translate(key, locale=resolve_locale(request=request))
+def _mfa_rejected_text(request: Request) -> str:
+    return translate(
+        "errors.mfa.request_rejected", locale=resolve_locale(request=request)
+    )
+
+
+def _mfa_unavailable_text(request: Request) -> str:
+    return translate(
+        "errors.mfa.service_unavailable", locale=resolve_locale(request=request)
+    )
+
+
+def _mfa_failed_text(request: Request) -> str:
+    return translate(
+        "errors.mfa.verification_failed", locale=resolve_locale(request=request)
+    )
 
 
 async def _load_optional_active_session(
@@ -99,8 +113,7 @@ async def _load_optional_active_session(
     authorization = request.headers.get("authorization", "")
     bearer_token = (
         authorization[7:].strip()
-        if isinstance(authorization, str)
-        and authorization.lower().startswith("bearer ")
+        if authorization.lower().startswith("bearer ")
         else None
     )
     await get_current_user_optional(request, bearer_token, db)
@@ -156,14 +169,12 @@ async def login(
         ) from exc
     except RateLimitExceeded as exc:
         await db.rollback()
-        raise _mfa_rate_limit_error(
-            exc, detail=_mfa_text(request, "errors.mfa.request_rejected")
-        ) from exc
+        raise _mfa_rate_limit_error(exc, detail=_mfa_rejected_text(request)) from exc
     except MfaSecurityUnavailable as exc:
         await db.rollback()
         raise HTTPException(
             status.HTTP_503_SERVICE_UNAVAILABLE,
-            _mfa_text(request, "errors.mfa.service_unavailable"),
+            _mfa_unavailable_text(request),
         ) from exc
     except HTTPException as exc:
         request_locale_error = _login_auth_error_for_request_locale(exc, request)
@@ -213,14 +224,12 @@ async def login_json(
         ) from exc
     except RateLimitExceeded as exc:
         await db.rollback()
-        raise _mfa_rate_limit_error(
-            exc, detail=_mfa_text(request, "errors.mfa.request_rejected")
-        ) from exc
+        raise _mfa_rate_limit_error(exc, detail=_mfa_rejected_text(request)) from exc
     except MfaSecurityUnavailable as exc:
         await db.rollback()
         raise HTTPException(
             status.HTTP_503_SERVICE_UNAVAILABLE,
-            _mfa_text(request, "errors.mfa.service_unavailable"),
+            _mfa_unavailable_text(request),
         ) from exc
     except HTTPException as exc:
         request_locale_error = _login_auth_error_for_request_locale(exc, request)
@@ -340,14 +349,12 @@ async def verify_mfa_challenge(
             )
     except RateLimitExceeded as exc:
         await db.rollback()
-        raise _mfa_rate_limit_error(
-            exc, detail=_mfa_text(request, "errors.mfa.verification_failed")
-        ) from exc
+        raise _mfa_rate_limit_error(exc, detail=_mfa_failed_text(request)) from exc
     except MfaSecurityUnavailable as exc:
         await db.rollback()
         raise HTTPException(
             status.HTTP_503_SERVICE_UNAVAILABLE,
-            _mfa_text(request, "errors.mfa.service_unavailable"),
+            _mfa_unavailable_text(request),
         ) from exc
     except HTTPException as exc:
         # Failed-attempt CAS mutations must survive FastAPI's exception rollback.
@@ -359,20 +366,20 @@ async def verify_mfa_challenge(
             raise
         raise HTTPException(
             status.HTTP_400_BAD_REQUEST,
-            _mfa_text(request, "errors.mfa.verification_failed"),
+            _mfa_failed_text(request),
         ) from exc
     except MfaOtpRejected as exc:
         await db.commit()
         raise HTTPException(
             status.HTTP_400_BAD_REQUEST,
-            _mfa_text(request, "errors.mfa.verification_failed"),
+            _mfa_failed_text(request),
         ) from exc
 
     user = await db.get(User, challenge.user_id)
     if not user:
         raise HTTPException(
             status.HTTP_400_BAD_REQUEST,
-            _mfa_text(request, "errors.mfa.verification_failed"),
+            _mfa_failed_text(request),
         )
 
     if challenge.trust_device_requested:
@@ -387,7 +394,7 @@ async def verify_mfa_challenge(
             await db.rollback()
             raise HTTPException(
                 status.HTTP_503_SERVICE_UNAVAILABLE,
-                _mfa_text(request, "errors.mfa.service_unavailable"),
+                _mfa_unavailable_text(request),
             ) from exc
         response.set_cookie(
             settings.trusted_device_cookie_name,
@@ -502,26 +509,24 @@ async def resend_email_mfa_challenge(
         await db.commit()
     except RateLimitExceeded as exc:
         await db.rollback()
-        raise _mfa_rate_limit_error(
-            exc, detail=_mfa_text(request, "errors.mfa.request_rejected")
-        ) from exc
+        raise _mfa_rate_limit_error(exc, detail=_mfa_rejected_text(request)) from exc
     except MfaOtpCooldown as exc:
         await db.rollback()
         raise HTTPException(
             status.HTTP_429_TOO_MANY_REQUESTS,
-            _mfa_text(request, "errors.mfa.request_rejected"),
+            _mfa_rejected_text(request),
         ) from exc
     except MfaSecurityUnavailable as exc:
         await db.rollback()
         raise HTTPException(
             status.HTTP_503_SERVICE_UNAVAILABLE,
-            _mfa_text(request, "errors.mfa.service_unavailable"),
+            _mfa_unavailable_text(request),
         ) from exc
     except MfaOtpRejected as exc:
         await db.rollback()
         raise HTTPException(
             status.HTTP_400_BAD_REQUEST,
-            _mfa_text(request, "errors.mfa.request_rejected"),
+            _mfa_rejected_text(request),
         ) from exc
     return MfaMethodChallengeOut(
         method=constants.MFA_METHOD_EMAIL_OTP,

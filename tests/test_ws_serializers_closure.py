@@ -4,9 +4,11 @@ from datetime import UTC, datetime
 from types import SimpleNamespace
 from uuid import uuid4
 
+import pytest
+
 from app.api.ws.serializers import serialize_message
 from app.models import User, UserProfile
-from app.schemas.chat import ReplyPreview
+from app.schemas.chat import PresenceStatus, ReplyPreview
 from app.schemas.dtos.chat import ChatParticipantDTO
 
 
@@ -90,3 +92,50 @@ def test_serialize_message_user_without_a_loaded_profile_has_no_display_name():
 
 def test_serialize_message_without_sender_emits_null_sender():
     assert serialize_message(_frame_message())["sender"] is None
+
+
+def test_live_frame_lists_each_attachment_behind_its_private_address():
+    message = _frame_message()
+    message.created_at = None
+    message.attachments = [
+        SimpleNamespace(
+            id=uuid4(),
+            url="/static/chat_uploads/chat_1/report.pdf",
+            file_type="application/pdf",
+            filename="report.pdf",
+            size=2048,
+        )
+    ]
+    del message.sender
+
+    frame = serialize_message(message)
+
+    attachment = frame["attachments"][0]
+    assert set(attachment) == {"id", "url", "file_type", "filename", "size"}
+    assert attachment["id"] == message.attachments[0].id
+    assert attachment["file_type"] == "application/pdf"
+    assert attachment["filename"] == "report.pdf"
+    assert attachment["size"] == 2048
+    assert attachment["url"] == (
+        f"/api/v1/chats/{message.chat_id}/attachments/report.pdf"
+    )
+    assert frame["created_at"] is None
+    assert frame["sender"] is None
+    assert frame["sender_presence"] is None
+
+
+@pytest.mark.parametrize(
+    ("last_seen", "expected"),
+    [
+        (None, None),
+        (datetime(2026, 3, 4, 5, 6, tzinfo=UTC), "2026-03-04T05:06:00+00:00"),
+    ],
+    ids=["never-seen", "seen"],
+)
+def test_live_frame_reports_when_the_sender_was_last_seen(last_seen, expected):
+    message = _frame_message()
+    presence = {message.sender_id: PresenceStatus(active=True, last_seen_at=last_seen)}
+
+    frame = serialize_message(message, presence)
+
+    assert frame["sender_presence"] == {"active": True, "last_seen_at": expected}
