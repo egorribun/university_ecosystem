@@ -1,5 +1,7 @@
+import json
 import math
 from collections.abc import Callable
+from datetime import UTC, datetime
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import httpx
@@ -7,9 +9,13 @@ import pytest
 from pgvector.sqlalchemy import Vector
 from sqlalchemy import Boolean, Column, DateTime, Integer, MetaData, Table
 from sqlalchemy.dialects import postgresql
-from sqlalchemy.orm import registry
+from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
+from sqlalchemy.ext.compiler import compiles, deregister
+from sqlalchemy.orm import DeclarativeBase, registry
+from sqlalchemy.sql.elements import BinaryExpression
 
 from app.core.config import settings
+from app.services import vector_service as vector_service_module
 from app.services.vector_service import SemanticSearchUnavailableError, VectorService
 from tests.helpers.log_events import captured_log_events
 
@@ -675,3 +681,184 @@ async def test_search_similar_with_scores_uses_default_limit_and_min_score(
     assert rows == [(item, 0.8)]
     assert 0.5 in compiled.params.values()
     assert 5 in compiled.params.values()
+
+
+def _enable_provider(monkeypatch: pytest.MonkeyPatch, provider) -> None:
+    monkeypatch.setattr(settings, "embedding_api_base", "https://93.184.216.34")
+    monkeypatch.setattr(settings, "embedding_api_key", "test-provider-key")
+    monkeypatch.setattr(settings, "embedding_model", "campus-model")
+    monkeypatch.setattr(settings, "embedding_dimensions", 2)
+    monkeypatch.setattr(settings, "semantic_search_enabled", True)
+    _use_provider(monkeypatch, provider)
+
+
+async def test_embedding_request_carries_key_model_and_text_to_the_provider(
+    monkeypatch,
+):
+    requests: list[httpx.Request] = []
+
+    def provider(request):
+        requests.append(request)
+        return httpx.Response(200, json={"data": [{"embedding": [1, 0.5]}]})
+
+    _enable_provider(monkeypatch, provider)
+
+    async with VectorService(AsyncMock()) as service:
+        assert await service.get_embedding("open day") == [1.0, 0.5]
+
+    (request,) = requests
+    assert (request.method, str(request.url)) == (
+        "POST",
+        "https://93.184.216.34/embeddings",
+    )
+    assert request.headers["Authorization"] == "Bearer test-provider-key"
+    assert json.loads(request.content) == {
+        "input": "open day",
+        "model": "campus-model",
+    }
+    assert set(request.extensions["timeout"].values()) == {10.0}
+
+
+async def test_missing_provider_key_is_reported_to_operators(monkeypatch):
+    monkeypatch.setattr(settings, "semantic_search_enabled", True)
+    monkeypatch.setattr(settings, "embedding_api_key", None)
+
+    async with VectorService(AsyncMock()) as service:
+        with captured_log_events(vector_service_module) as events:
+            with pytest.raises(SemanticSearchUnavailableError):
+                await service.get_embedding("open day")
+
+    assert events == [
+        {"event": "Embedding API key is not configured", "log_level": "warning"}
+    ]
+
+
+async def test_each_provider_failure_is_counted_and_named(monkeypatch):
+    _enable_provider(monkeypatch, lambda _request: httpx.Response(503))
+    monkeypatch.setattr(vector_service_module, "_embedding_failure_count", 5)
+
+    async with VectorService(AsyncMock()) as service:
+        with captured_log_events(vector_service_module) as events:
+            for _ in range(2):
+                with pytest.raises(SemanticSearchUnavailableError):
+                    await service.get_embedding("open day")
+
+    failed = {
+        "event": "Embedding provider request failed",
+        "log_level": "warning",
+        "error_type": "HTTPStatusError",
+    }
+    total = "Embedding provider failures (total this process: %d)"
+    assert events == [
+        failed,
+        {"event": total, "log_level": "warning", "positional_args": (6,)},
+        failed,
+        {"event": total, "log_level": "warning", "positional_args": (7,)},
+    ]
+
+
+class _Base(DeclarativeBase):
+    pass
+
+
+class _Document(_Base):
+    __tablename__ = "vector_search_documents"
+    id = Column(Integer, primary_key=True)
+    embedding = Column(Vector(2))
+    is_active = Column(Boolean, nullable=False, default=True)
+    deleted_at = Column(DateTime)
+
+
+def _cosine_distance(stored, query):
+    if stored is None or query is None:
+        return None
+    left, right = json.loads(stored), json.loads(query)
+    dot = sum(a * b for a, b in zip(left, right, strict=True))
+    return 1.0 - dot / (math.hypot(*left) * math.hypot(*right))
+
+
+@pytest.fixture
+async def documents(monkeypatch):
+    """A real table and query; only the pgvector distance operator is stood in."""
+
+    def compile_binary(element, compiler, **kwargs):
+        if getattr(element.operator, "opstring", None) != "<=>":
+            return compiler.visit_binary(element, **kwargs)
+        left = compiler.process(element.left, **kwargs)
+        right = compiler.process(element.right, **kwargs)
+        return f"vector_distance({left}, {right})"
+
+    monkeypatch.setattr(settings, "semantic_search_enabled", True)
+    engine = create_async_engine("sqlite+aiosqlite://")
+    compiles(BinaryExpression, "sqlite")(compile_binary)
+    try:
+        async with engine.connect() as connection:
+            await connection.run_sync(_Base.metadata.create_all)
+            await connection.run_sync(
+                lambda conn: conn.connection.dbapi_connection.create_function(
+                    "vector_distance", 2, _cosine_distance
+                )
+            )
+            async with AsyncSession(bind=connection) as session:
+                yield session
+    finally:
+        deregister(BinaryExpression)
+        await engine.dispose()
+
+
+def _at(number: int, similarity: float, **fields) -> _Document:
+    """A document whose cosine similarity to the query [1, 0] is ``similarity``."""
+    vector = [similarity, math.sqrt(1 - similarity**2)]
+    return _Document(id=number, embedding=vector, **fields)
+
+
+async def test_similarity_search_returns_the_best_live_documents_first(documents):
+    documents.add_all(
+        [
+            _at(1, 0.6),
+            _at(2, 0.99),
+            _at(3, 0.45),
+            _at(4, 0.8),
+            _at(5, 0.9),
+            _at(6, 0.7),
+            _at(7, 0.55),
+            _at(8, 1.0, is_active=False),
+            _at(9, 1.0, deleted_at=datetime(2026, 10, 1, tzinfo=UTC)),
+        ]
+    )
+    await documents.flush()
+    service = VectorService(documents)
+    try:
+        scored = await service.search_similar_with_scores(_Document, [1.0, 0.0])
+        found = await service.search_similar(_Document, [1.0, 0.0])
+        closest = await service.search_similar(
+            _Document, [1.0, 0.0], limit=2, min_score=0.85
+        )
+        everything = await service.search_similar(
+            _Document, [1.0, 0.0], limit=20, min_score=0.4
+        )
+        strict = await service.search_similar(
+            _Document, [1.0, 0.0], limit=20, min_score=0.75
+        )
+    finally:
+        await service.close()
+
+    # Five rows and a similarity of one half are the defaults.
+    assert [row.id for row, _ in scored] == [2, 5, 4, 6, 1]
+    assert [score for _, score in scored] == pytest.approx([0.99, 0.9, 0.8, 0.7, 0.6])
+    assert [row.id for row in found] == [2, 5, 4, 6, 1]
+    assert [row.id for row in closest] == [2, 5]
+    assert [row.id for row in everything] == [2, 5, 4, 6, 1, 7, 3]
+    assert [row.id for row in strict] == [2, 5, 4]
+
+
+async def test_similarity_search_without_a_threshold_stops_at_one_half(documents):
+    documents.add_all([_at(1, 0.51), _at(2, 0.49)])
+    await documents.flush()
+    service = VectorService(documents)
+    try:
+        found = await service.search_similar(_Document, [1.0, 0.0])
+    finally:
+        await service.close()
+
+    assert [row.id for row in found] == [1]
