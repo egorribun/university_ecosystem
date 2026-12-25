@@ -7,6 +7,7 @@ for correct Content-Type, Content-Disposition, locale handling, and 404 paths.
 from __future__ import annotations
 
 import uuid
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -98,6 +99,18 @@ class TestBuildFilename:
         group.name = name
         result = _build_filename(group)
         assert expected_contains in result
+
+    def test_group_without_a_name_attribute_uses_group_id(self):
+        """An object that carries only an id is still downloadable."""
+        group = SimpleNamespace(id=7)
+
+        assert _build_filename(group) == "schedule-group-7.ics"
+
+    def test_edge_letters_survive_the_hyphen_trimming(self):
+        """Only hyphens are trimmed from the ends of a name."""
+        group = SimpleNamespace(id=7, name="(Xeno-lab X)")
+
+        assert _build_filename(group) == "schedule-xeno-lab-x.ics"
 
 
 # ---------------------------------------------------------------------------
