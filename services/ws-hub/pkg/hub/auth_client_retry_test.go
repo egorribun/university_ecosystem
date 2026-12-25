@@ -1,15 +1,20 @@
 package hub
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
+	"github.com/prometheus/client_golang/prometheus/testutil"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -373,4 +378,104 @@ func TestHealthyDenialDuringJoinDoesNotCloseTheSocket(t *testing.T) {
 
 	require.False(t, client.isInRoom(rdRoom))
 	require.EqualValues(t, 1, calls.Load(), "a denial is final and is asked once")
+}
+
+// Only 403 and 404 answer "is this user in the room?". A limiter, a refused
+// token or a proxy must not turn into a cached "not a participant".
+func TestCheckRoomJoinTreatsEveryOtherStatusAsNoAnswer(t *testing.T) {
+	for _, status := range []int{
+		http.StatusUnauthorized, http.StatusTooManyRequests, http.StatusBadRequest,
+		http.StatusTeapot, http.StatusBadGateway,
+	} {
+		t.Run(http.StatusText(status), func(t *testing.T) {
+			mr, rc := newMiniredisClient(t)
+			var refuse atomic.Bool
+			refuse.Store(true)
+			var requests atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				requests.Add(1)
+				if refuse.Load() {
+					w.WriteHeader(status)
+					return
+				}
+				w.WriteHeader(http.StatusOK)
+			}))
+			t.Cleanup(server.Close)
+			c := mustNewTestAuthClient(t, server.URL, "", rc)
+			waits := recordedRetryWaits(c)
+
+			allowed, unavailable := c.CheckRoomJoin(context.Background(), rdUser, rdRoom)
+
+			assert.False(t, allowed)
+			assert.True(t, unavailable)
+			assert.Equal(t, authLookupAttempts(c), requests.Load())
+			assert.Equal(t, defaultAuthBackendRetryDelays, *waits)
+			assertRoomAuthorizationNotCached(t, mr, c, rdUser, rdRoom)
+
+			refuse.Store(false)
+			allowed, unavailable = c.CheckRoomJoin(context.Background(), rdUser, rdRoom)
+
+			assert.True(t, allowed, "the next lookup must ask again and be believed")
+			assert.False(t, unavailable)
+		})
+	}
+}
+
+func TestCheckRoomJoinCachesANotFoundAnswerAsADenial(t *testing.T) {
+	var requests atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		requests.Add(1)
+		w.WriteHeader(http.StatusNotFound)
+	}))
+	t.Cleanup(server.Close)
+	c := mustNewTestAuthClient(t, server.URL, "", nil)
+
+	for range 2 {
+		allowed, unavailable := c.CheckRoomJoin(context.Background(), rdUser, rdRoom)
+		assert.False(t, allowed)
+		assert.False(t, unavailable)
+	}
+
+	assert.EqualValues(t, 1, requests.Load())
+}
+
+// A wrong internal token refuses every join. It has to show in the log and in a
+// metric instead of looking like a user with no rooms.
+func TestARefusedInternalTokenIsCountedAndLogged(t *testing.T) {
+	var logs bytes.Buffer
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewJSONHandler(&logs, nil)))
+	t.Cleanup(func() { slog.SetDefault(previous) })
+	token := uuid.NewString()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusUnauthorized)
+	}))
+	t.Cleanup(server.Close)
+	c := mustNewTestAuthClient(t, server.URL, token, nil)
+	c.retryWait = noAuthRetryWait
+	refusals := AuthFailuresTotal.WithLabelValues("backend_token_rejected")
+	before := testutil.ToFloat64(refusals)
+
+	c.CanJoinRoom(context.Background(), rdUser, rdRoom)
+
+	assert.InDelta(t, before+float64(authLookupAttempts(c)), testutil.ToFloat64(refusals), 0)
+	output := logs.String()
+	assert.Equal(t, int(authLookupAttempts(c)), strings.Count(output, "INTERNAL_AUTH_TOKEN"))
+	assert.Contains(t, output, `"level":"ERROR"`)
+	assert.NotContains(t, output, token)
+}
+
+// Lookups that failed together must not all come back at the same instant.
+func TestAuthRetryWaitIsSpreadOverTheUpperHalfOfItsStep(t *testing.T) {
+	const step = 100 * time.Millisecond
+	seen := make(map[time.Duration]bool)
+	for range 200 {
+		wait := jitteredAuthRetryDelay(step)
+		require.GreaterOrEqual(t, wait, step/2)
+		require.LessOrEqual(t, wait, step)
+		seen[wait] = true
+	}
+
+	assert.Greater(t, len(seen), 1)
+	assert.Zero(t, jitteredAuthRetryDelay(0))
 }

@@ -10,6 +10,7 @@ import httpx
 import jwt
 import pytest
 from prometheus_client import REGISTRY
+from starlette.requests import Request
 from starlette.types import Message, Receive, Scope, Send
 
 from app.core.config import settings
@@ -610,3 +611,47 @@ async def test_downstream_response_without_headers_key_gets_rate_limit_headers()
         b"x-ratelimit-limit": b"5",
         b"x-ratelimit-remaining": b"4",
     }
+
+
+def _is_lookup(request: Request) -> bool:
+    return request.url.path == "/lookup"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("failure_threshold", "reason"),
+    [(1, "circuit_open"), (1000, "redis_unavailable")],
+)
+async def test_fallback_limiter_holds_uncounted_requests_without_counting_them(
+    monkeypatch: pytest.MonkeyPatch, failure_threshold: int, reason: str
+) -> None:
+    breaker = RedisCircuitBreaker(
+        failure_threshold=failure_threshold, recovery_timeout=60.0
+    )
+    if reason == "circuit_open":
+        breaker.record_failure()
+    monkeypatch.setattr(middleware_module, "get_circuit_breaker", lambda: breaker)
+    middleware = RateLimitMiddleware(
+        _ok_app,
+        storage_backend="redis",
+        limit=4,
+        window_seconds=60,
+        endpoint_limits=(EndpointRateLimit("/", 4, 60),),
+        uncounted=_is_lookup,
+    )
+    middleware._strategy = _FailingStrategy(OSError("redis unavailable"))
+    lookup = _http_scope(path="/lookup")
+    before = _fallback_count(reason)
+
+    looked_up = [(await _call_middleware(middleware, lookup))[0] for _ in range(6)]
+    # The fallback allows half the limit, and no lookup has taken from it.
+    counted = [
+        (await _call_middleware(middleware, _http_scope(path="/other")))[0]
+        for _ in range(3)
+    ]
+    after_budget = (await _call_middleware(middleware, lookup))[0]
+
+    assert looked_up == [200] * 6
+    assert counted == [200, 200, 429]
+    assert after_budget == 429
+    assert _fallback_count(reason) == before + 10

@@ -9,9 +9,14 @@ from app.core.internal_access import InternalAccessMiddleware
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("path", INTERNAL_ROUTE_PREFIXES)
+@pytest.mark.parametrize(
+    ("path", "refusal"),
+    [(INTERNAL_ROUTE_PREFIXES[0], 403), (INTERNAL_ROUTE_PREFIXES[1], 401)],
+)
 @pytest.mark.parametrize("provided", [b"wrong", b"\x80", b"\xff", b"secret\xe9"])
-async def test_non_ascii_or_wrong_internal_token_is_forbidden(path, provided, caplog):
+async def test_non_ascii_or_wrong_internal_token_is_refused(
+    path, refusal, provided, caplog
+):
     app = AsyncMock()
     send = AsyncMock()
     middleware = InternalAccessMiddleware(
@@ -34,7 +39,7 @@ async def test_non_ascii_or_wrong_internal_token_is_forbidden(path, provided, ca
 
     app.assert_not_awaited()
     messages = [call.args[0] for call in send.await_args_list]
-    assert messages[0]["status"] == 403
+    assert messages[0]["status"] == refusal
     assert messages[1]["body"] == b'{"detail":"Internal API access denied"}'
     assert "secret" not in caplog.text
     assert provided.decode("latin-1") not in caplog.text

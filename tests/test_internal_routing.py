@@ -55,5 +55,6 @@ async def test_chat_participant_endpoint_denies_external_client(
             },
         )
 
-    assert response.status_code == 403
+    # Not 403: the hub reads that as "this user is not a participant".
+    assert response.status_code == 401
     assert response.json()["detail"] == "Internal API access denied"

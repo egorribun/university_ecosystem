@@ -18,7 +18,7 @@ var (
 
 	// AuthFailuresTotal counts authentication/authorisation rejections.
 	// reason label values: invalid_token | jwks_error | origin_rejected |
-	//                      max_clients | room_denied
+	//                      max_clients | room_join_denied | backend_token_rejected
 	AuthFailuresTotal = promauto.NewCounterVec(prometheus.CounterOpts{
 		Name: "ws_hub_auth_failures_total",
 		Help: "Total number of authentication or authorisation failures, partitioned by reason.",
