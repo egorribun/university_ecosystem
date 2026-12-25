@@ -66,8 +66,14 @@ describe("TeacherAccountField", () => {
     expect(vi.mocked(api.get).mock.calls[0]?.[0]).toBe("/schedule/teacher-accounts")
     expect(await screen.findByText(/gives no rights over the lesson/u)).toBeInTheDocument()
     expect(trigger()).toHaveTextContent("No account")
+    expect(trigger()).toHaveAccessibleDescription(enSchedule.form.teacherAccountHint)
+    const labelledBy = document.getElementById(trigger().getAttribute("aria-labelledby")!)
+    expect(labelledBy).toHaveTextContent("Teacher account")
+    await user.click(screen.getByText("Teacher account"))
+    expect(trigger()).toHaveFocus()
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument()
 
-    await user.click(trigger())
+    // The click on the label also opened the list.
     expect(screen.getByRole("option", { name: "noname@example.com" })).toBeInTheDocument()
     await user.click(screen.getByRole("option", { name: "Ada Lovelace (ada@example.com)" }))
     expect(onChange).toHaveBeenLastCalledWith("t-1", "Ada Lovelace")
