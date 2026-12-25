@@ -122,7 +122,7 @@ to the backend:
   takes a coherent snapshot of its newest answer, active generations are
   cancelled on replacement, and peer expiry timers are enforced. A broken stream
   drops the identity, so new requests get 502, and is reopened with a delay that
-  doubles from 100 ms up to 1 s. An agent that stops answering without closing
+  doubles from 100 ms up to 1 s; so does the delay between connection attempts. An agent that stops answering without closing
   the stream leaves the last identity in use until its certificates expire.
 - Strips untrusted forwarding and internal headers and has no plaintext fallback.
   Invalid configuration, a Workload API client that cannot be created or an

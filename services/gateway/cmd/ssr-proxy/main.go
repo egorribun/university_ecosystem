@@ -65,7 +65,8 @@ type workloadClient interface {
 }
 
 var openWorkloadClient = func(ctx context.Context, socket string) (workloadClient, error) {
-	client, err := workloadapi.New(ctx, workloadapi.WithAddr(socket), workloadapi.WithBackoffStrategy(watchRetry{}))
+	client, err := workloadapi.New(ctx, workloadapi.WithAddr(socket), workloadapi.WithBackoffStrategy(watchRetry{}),
+		workloadapi.WithDialOptions(reconnect()))
 	if err != nil {
 		return nil, err
 	}

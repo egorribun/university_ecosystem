@@ -171,6 +171,16 @@ func TestProxyKeepsOneWorkloadStream(t *testing.T) {
 		return proxyStatus(t, cfg) == http.StatusOK
 	}, 10*time.Second, 20*time.Millisecond)
 
+	// go-spiffe gives a watch up on this code; the proxy starts a new one.
+	agent.publish(nil, status.Error(codes.Canceled, "stream reset"))
+	require.Eventually(t, func() bool {
+		return proxyStatus(t, cfg) == http.StatusBadGateway
+	}, 10*time.Second, 20*time.Millisecond)
+	agent.publish(agentAnswer(t, rotated, ca), nil)
+	require.Eventually(t, func() bool {
+		return proxyStatus(t, cfg) == http.StatusOK
+	}, 10*time.Second, 20*time.Millisecond)
+
 	stop()
 	require.Eventually(t, func() bool { return agent.active.Load() == 0 }, 10*time.Second, 10*time.Millisecond)
 }
@@ -237,4 +247,33 @@ func TestWatchRetryIsBounded(t *testing.T) {
 	}, delays)
 	backoff.Reset()
 	assert.Equal(t, firstWatchRetry, backoff.Next())
+}
+
+// gRPC's own delay between connection attempts grows to two minutes, which would
+// decide how long the proxy stays without an identity after an agent outage.
+func TestProxyKeepsDiallingAnAbsentWorkloadAPI(t *testing.T) {
+	listener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = listener.Close() })
+	var attempts atomic.Int32
+	go func() {
+		for {
+			connection, err := listener.Accept()
+			if err != nil {
+				return
+			}
+			attempts.Add(1)
+			_ = connection.Close()
+		}
+	}()
+	client, err := openWorkloadClient(t.Context(), "tcp://"+listener.Addr().String())
+	require.NoError(t, err)
+	source := watchIdentity(t.Context(), client)
+	t.Cleanup(func() {
+		source.close()
+		assert.NoError(t, client.Close())
+	})
+
+	// The default delays reach this count only after several minutes.
+	require.Eventually(t, func() bool { return attempts.Load() >= 12 }, 30*time.Second, 50*time.Millisecond)
 }
