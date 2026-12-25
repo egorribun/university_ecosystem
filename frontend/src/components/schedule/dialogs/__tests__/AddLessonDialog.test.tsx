@@ -691,6 +691,13 @@ describe("AddLessonDialog", () => {
 
     // Cancel and reopen -> stale draft fields must be cleared.
     await user.click(screen.getByRole("button", { name: "common:buttons.cancel" }))
+    expect(
+      screen.getByRole("alertdialog", { name: "common:dialogs.unsavedChanges.title" })
+    ).toBeInTheDocument()
+    await user.click(screen.getByRole("button", { name: "common:buttons.discardChanges" }))
+    expect(
+      screen.queryByRole("dialog", { name: "schedule:dialog.addTitle" })
+    ).not.toBeInTheDocument()
     await user.click(screen.getByRole("button", { name: "open-new-add-session" }))
     expect(screen.getByLabelText("schedule:form.subject")).toHaveValue("")
     expect(screen.getByLabelText("schedule:form.startTime")).toHaveValue("")

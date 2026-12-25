@@ -469,6 +469,9 @@ describe("EditLessonDialog edge behaviors", () => {
     expect(await screen.findByText("Schedule conflict")).toBeInTheDocument()
 
     fireEvent.keyDown(document, { key: "Escape" })
+    const confirmation = screen.getByRole("alertdialog", { name: "Discard your changes?" })
+    expect(confirmation).toBeInTheDocument()
+    await user.click(within(confirmation).getByRole("button", { name: "Discard changes" }))
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
   })
 })
