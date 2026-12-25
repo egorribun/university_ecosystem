@@ -537,3 +537,19 @@
     {{- fail "redis.metrics.passwordFileInitImage.pullPolicy=Always is required" -}}
   {{- end -}}
 {{- end -}}
+{{- if .Values.temporal.server.enabled -}}
+  {{- $temporal := .Values.temporal.server -}}
+  {{- if not $temporal.database.host -}}
+    {{- fail "temporal.server.database.host must be set when temporal.server.enabled" -}}
+  {{- end -}}
+  {{- if not (regexMatch "^https://[A-Za-z0-9.-]+(:[0-9]{1,5})?/[A-Za-z0-9._~/-]*$" $temporal.jwks.url) -}}
+    {{- fail "temporal.server.jwks.url must be an https URL without credentials or a query" -}}
+  {{- end -}}
+  {{- if not $temporal.jwks.egressCIDRs -}}
+    {{- fail "temporal.server.jwks.egressCIDRs must name the JWKS endpoint when temporal.server.enabled" -}}
+  {{- end -}}
+  {{- include "university-ecosystem.validateEgressCIDRs" (dict "path" "temporal.server.jwks.egressCIDRs" "cidrs" $temporal.jwks.egressCIDRs) -}}
+  {{- if and .Values.fileProcessor.enabled (or (ne .Values.fileProcessor.config.temporalHost "temporal:7233") .Values.fileProcessor.config.temporalTLSDisabled) -}}
+    {{- fail "temporal.server.enabled requires fileProcessor.config.temporalHost=temporal:7233 and temporalTLSDisabled=false" -}}
+  {{- end -}}
+{{- end -}}

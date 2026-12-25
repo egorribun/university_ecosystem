@@ -196,6 +196,8 @@ def test_every_pod_bearing_chart_template_sets_the_field() -> None:
         "university-ecosystem/migration-job.yaml",
         "university-ecosystem/outbox-worker-deployment.yaml",
         "university-ecosystem/partition-maintenance-cronjob.yaml",
+        "university-ecosystem/temporal-schema-job.yaml",
+        "university-ecosystem/temporal-server.yaml",
         "university-ecosystem/ws-hub-deployment.yaml",
     ]
 

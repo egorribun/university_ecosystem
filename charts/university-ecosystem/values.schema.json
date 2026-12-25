@@ -2660,6 +2660,99 @@
       "properties": {
         "enabled": {
           "type": "boolean"
+        },
+        "server": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "image": {
+              "type": "string",
+              "pattern": "^temporalio/server:[^@]+@sha256:[0-9a-f]{64}$"
+            },
+            "adminToolsImage": {
+              "type": "string",
+              "pattern": "^temporalio/admin-tools:[^@]+@sha256:[0-9a-f]{64}$"
+            },
+            "database": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "host": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9.-]*$"
+                },
+                "port": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 65535
+                }
+              }
+            },
+            "numHistoryShards": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 16384
+            },
+            "jwks": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "url": {
+                  "type": "string"
+                },
+                "egressCIDRs": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              }
+            },
+            "existingSecret": {
+              "type": "string",
+              "minLength": 0
+            },
+            "resources": {
+              "type": "object",
+              "required": [
+                "requests",
+                "limits"
+              ]
+            },
+            "schema": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "resources": {
+                  "type": "object",
+                  "required": [
+                    "requests",
+                    "limits"
+                  ]
+                }
+              }
+            },
+            "namespaceInit": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "adminProfileSecret": {
+                  "type": "string",
+                  "minLength": 0
+                },
+                "resources": {
+                  "type": "object",
+                  "required": [
+                    "requests",
+                    "limits"
+                  ]
+                }
+              }
+            }
+          }
         }
       }
     },

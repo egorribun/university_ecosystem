@@ -70120,6 +70120,8 @@ _KINDEDGE_REVERSALS = {
 
 
 def _kindedge_source_predecessor(path: str, actual: bytes) -> bytes:
+    # The newer Temporal chart layer restores its exact predecessor first.
+    actual = _temporalchart_source_if_current(path, actual)
     # Older layers name the renamed proof script by its previous path.
     bound = _cleanup1212_live_path(path)
     pins = _KINDEDGE_PINS.get(bound)
@@ -70141,6 +70143,7 @@ def _kindedge_source_predecessor(path: str, actual: bytes) -> bytes:
 
 
 def _kindedge_source_if_current(path: str, actual: bytes) -> bytes:
+    actual = _temporalchart_source_if_current(path, actual)
     bound = _cleanup1212_live_path(path)
     if (
         not isinstance(actual, _ProjectedDigest)
@@ -70152,7 +70155,10 @@ def _kindedge_source_if_current(path: str, actual: bytes) -> bytes:
 
 
 def _kindedge_live_bytes(path: str) -> bytes:
-    return (_CLEANUP1212_ROOT / path).read_bytes()
+    # The newer Temporal chart layer restores its predecessor first.
+    return _temporalchart_source_if_current(
+        path, (_CLEANUP1212_ROOT / path).read_bytes()
+    )
 
 
 def test_kindedge_rebind_restores_exact_predecessors() -> None:
@@ -70231,3 +70237,361 @@ def test_kindedge_structural_checks_decide_for_a_pinned_edit(
     )
     with pytest.raises(AssertionError, match="SHA-256 changed"):
         _kindedge_source_predecessor(path, changed)
+
+
+# The in-chart Temporal server (off by default) adds its values and their schema
+# and lets the file processor trust the server certificate. No line that carries
+# an identity moves. This newest layer heads the source chain and gives every
+# older layer the exact previous bytes. No identity is added: the inventory stays
+# 524/242/27/15.
+_TEMPORALCHART_VALUES = "charts/university-ecosystem/values.yaml"
+_TEMPORALCHART_SCHEMA = "charts/university-ecosystem/values.schema.json"
+_TEMPORALCHART_PROCESSOR = (
+    "charts/university-ecosystem/templates/file-processor-deployment.yaml"
+)
+# path -> (exact predecessor digest, exact current digest)
+_TEMPORALCHART_PINS = {
+    _TEMPORALCHART_VALUES: (
+        bytes.fromhex(
+            "11 04 67 42 15 0a e7 07 db c5 d2 59 92 ec 3c d8"
+            " bb 49 72 2b 3a 56 84 76 cf 2c 3a 54 6e 61 31 32"
+        ),
+        bytes.fromhex(
+            "27 fd 82 72 ec 5a e4 8c 3f d6 0f 56 5d ad 89 3a"
+            " d7 9d 75 d2 c9 e6 48 76 91 85 c3 81 c7 3a 50 2b"
+        ),
+    ),
+    _TEMPORALCHART_SCHEMA: (
+        bytes.fromhex(
+            "10 49 76 5e 64 eb 20 25 94 14 b1 60 6b ce 83 77"
+            " cb 56 2b 74 e7 77 7b 45 f8 dd 4e 06 87 04 55 4a"
+        ),
+        bytes.fromhex(
+            "81 24 38 a3 ef ef 11 f7 5a 38 6e 85 de 46 3a 72"
+            " 06 77 0f 16 21 61 50 0a 21 c1 05 93 15 3c b6 6b"
+        ),
+    ),
+    _TEMPORALCHART_PROCESSOR: (
+        bytes.fromhex(
+            "0a 81 13 74 ce 71 88 06 36 66 04 9b 58 50 27 03"
+            " a0 6b 36 32 39 5d 19 83 eb 5b 88 72 33 12 95 1c"
+        ),
+        bytes.fromhex(
+            "f1 bb 3b ad 03 7f c2 65 ee e5 cc 91 a3 47 e5 c8"
+            " 15 92 92 49 84 85 5d 5c a2 92 4b b0 44 aa 63 5d"
+        ),
+    ),
+}
+# path -> (current fragment, predecessor fragment) pairs, applied in order.
+_TEMPORALCHART_REVERSALS = {
+    _TEMPORALCHART_VALUES: (
+        (
+            (
+                b"  enabled: true  # External \xe2\x80\x94 managed separately\n"
+                b"  # The PostgreSQL-backed, JWT-authorized Temporal server of the Compose stack.\n"
+                b"  # Off by default. Enabling it needs fileProcessor.config.temporalHost\n"
+                b'  # "temporal:7233" and temporalTLSDisabled false (see the chart README).\n'
+                b"  server:\n"
+                b"    enabled: false\n"
+                b"    # The images and digests of docker-compose.yml.\n"
+                b'    image: "temporalio/server:1.30.7@sha256:dc8dc6fffa29de3bad7f5c39cb406db3104053fbb0c2494e7c76016211bc99b0"\n'
+                b'    adminToolsImage: "temporalio/admin-tools:1.30.7@sha256:bbdf5fe91b288c17442efbbfb42daa3668d09cfa8ebeb078d6fd475a97f66b81"\n'
+                b"    # External PostgreSQL with the databases temporal and temporal_visibility\n"
+                b"    # owned by the role ue_temporal (infrastructure/postgres-roles/).\n"
+                b"    database:\n"
+                b'      host: ""\n'
+                b"      port: 5432\n"
+                b"    # Fixed at the first start of a cluster; Temporal cannot change it later.\n"
+                b"    numHistoryShards: 4\n"
+                b"    # JWKS that verifies the callers' tokens. The URL must use https and the\n"
+                b"    # NetworkPolicy admits only the listed CIDRs on its port.\n"
+                b"    jwks:\n"
+                b'      url: ""\n'
+                b"      egressCIDRs: []\n"
+                b"    # Required when enabled. Keys: db-password, tls.crt, tls.key, ca.crt,\n"
+                b"    # jwks-ca.crt (the staging name is university-temporal-server).\n"
+                b'    existingSecret: ""\n'
+                b"    resources:\n"
+                b"      requests:\n"
+                b"        cpu: 100m\n"
+                b"        memory: 256Mi\n"
+                b"      limits:\n"
+                b"        cpu: 500m\n"
+                b"        memory: 1Gi\n"
+                b"    schema:\n"
+                b"      resources:\n"
+                b"        requests:\n"
+                b"          cpu: 50m\n"
+                b"          memory: 64Mi\n"
+                b"        limits:\n"
+                b"          cpu: 250m\n"
+                b"          memory: 512Mi\n"
+                b"    namespaceInit:\n"
+                b"      # Key profile.toml with a five-minute admin token; needed only while the\n"
+                b"      # namespace does not exist yet. Required when enabled (the staging name is\n"
+                b"      # university-temporal-admin); the pod mounts it as optional.\n"
+                b'      adminProfileSecret: ""\n'
+                b"      resources:\n"
+                b"        requests:\n"
+                b"          cpu: 10m\n"
+                b"          memory: 32Mi\n"
+                b"        limits:\n"
+                b"          cpu: 100m\n"
+                b"          memory: 128Mi\n"
+                b"\n"
+            ),
+            (b"  enabled: true  # External \xe2\x80\x94 managed separately\n\n"),
+        ),
+    ),
+    _TEMPORALCHART_SCHEMA: (
+        (
+            (
+                b'      "additionalProperties": false,\n'
+                b'      "properties": {\n'
+                b'        "enabled": {\n'
+                b'          "type": "boolean"\n'
+                b"        },\n"
+                b'        "server": {\n'
+                b'          "type": "object",\n'
+                b'          "additionalProperties": false,\n'
+                b'          "properties": {\n'
+                b'            "enabled": {\n'
+                b'              "type": "boolean"\n'
+                b"            },\n"
+                b'            "image": {\n'
+                b'              "type": "string",\n'
+                b'              "pattern": "^temporalio/server:[^@]+@sha256:[0-9a-f]{64}$"\n'
+                b"            },\n"
+                b'            "adminToolsImage": {\n'
+                b'              "type": "string",\n'
+                b'              "pattern": "^temporalio/admin-tools:[^@]+@sha256:[0-9a-f]{64}$"\n'
+                b"            },\n"
+                b'            "database": {\n'
+                b'              "type": "object",\n'
+                b'              "additionalProperties": false,\n'
+                b'              "properties": {\n'
+                b'                "host": {\n'
+                b'                  "type": "string",\n'
+                b'                  "pattern": "^[A-Za-z0-9.-]*$"\n'
+                b"                },\n"
+                b'                "port": {\n'
+                b'                  "type": "integer",\n'
+                b'                  "minimum": 1,\n'
+                b'                  "maximum": 65535\n'
+                b"                }\n"
+                b"              }\n"
+                b"            },\n"
+                b'            "numHistoryShards": {\n'
+                b'              "type": "integer",\n'
+                b'              "minimum": 1,\n'
+                b'              "maximum": 16384\n'
+                b"            },\n"
+                b'            "jwks": {\n'
+                b'              "type": "object",\n'
+                b'              "additionalProperties": false,\n'
+                b'              "properties": {\n'
+                b'                "url": {\n'
+                b'                  "type": "string"\n'
+                b"                },\n"
+                b'                "egressCIDRs": {\n'
+                b'                  "type": "array",\n'
+                b'                  "items": {\n'
+                b'                    "type": "string"\n'
+                b"                  }\n"
+                b"                }\n"
+                b"              }\n"
+                b"            },\n"
+                b'            "existingSecret": {\n'
+                b'              "type": "string",\n'
+                b'              "minLength": 0\n'
+                b"            },\n"
+                b'            "resources": {\n'
+                b'              "type": "object",\n'
+                b'              "required": [\n'
+                b'                "requests",\n'
+                b'                "limits"\n'
+                b"              ]\n"
+                b"            },\n"
+                b'            "schema": {\n'
+                b'              "type": "object",\n'
+                b'              "additionalProperties": false,\n'
+                b'              "properties": {\n'
+                b'                "resources": {\n'
+                b'                  "type": "object",\n'
+                b'                  "required": [\n'
+                b'                    "requests",\n'
+                b'                    "limits"\n'
+                b"                  ]\n"
+                b"                }\n"
+                b"              }\n"
+                b"            },\n"
+                b'            "namespaceInit": {\n'
+                b'              "type": "object",\n'
+                b'              "additionalProperties": false,\n'
+                b'              "properties": {\n'
+                b'                "adminProfileSecret": {\n'
+                b'                  "type": "string",\n'
+                b'                  "minLength": 0\n'
+                b"                },\n"
+                b'                "resources": {\n'
+                b'                  "type": "object",\n'
+                b'                  "required": [\n'
+                b'                    "requests",\n'
+                b'                    "limits"\n'
+                b"                  ]\n"
+                b"                }\n"
+                b"              }\n"
+                b"            }\n"
+                b"          }\n"
+                b"        }\n"
+                b"      }\n"
+                b"    },\n"
+                b'    "keda": {\n'
+            ),
+            (
+                b'      "additionalProperties": false,\n'
+                b'      "properties": {\n'
+                b'        "enabled": {\n'
+                b'          "type": "boolean"\n'
+                b"        }\n"
+                b"      }\n"
+                b"    },\n"
+                b'    "keda": {\n'
+            ),
+        ),
+    ),
+    _TEMPORALCHART_PROCESSOR: (
+        (
+            (
+                b"            - name: FP_TEMPORAL_TLS_DISABLED\n"
+                b'              value: {{ .Values.fileProcessor.config.temporalTLSDisabled | quote }}{{- include "university-ecosystem.temporalTrustEnv" . | nindent 12 }}\n'
+                b"            - name: FP_MINIO_SECURE\n"
+            ),
+            (
+                b"            - name: FP_TEMPORAL_TLS_DISABLED\n"
+                b"              value: {{ .Values.fileProcessor.config.temporalTLSDisabled | quote }}\n"
+                b"            - name: FP_MINIO_SECURE\n"
+            ),
+        ),
+        (
+            (
+                b"            {{- end }}\n"
+                b'            {{- include "university-ecosystem.secretVolumeMounts" (dict "secrets" (concat $fileProcessorSecrets (fromJsonArray (include "university-ecosystem.temporalTrustMounts" .)))) | nindent 12 }}\n'
+                b"            {{- if .Values.internalGrpcMTLS.enabled }}\n"
+            ),
+            (
+                b"            {{- end }}\n"
+                b'            {{- include "university-ecosystem.secretVolumeMounts" (dict "secrets" $fileProcessorSecrets) | nindent 12 }}\n'
+                b"            {{- if .Values.internalGrpcMTLS.enabled }}\n"
+            ),
+        ),
+        (
+            (
+                b"        {{- end }}\n"
+                b'        {{- include "university-ecosystem.secretVolumes" (dict "secrets" (concat $fileProcessorSecrets (fromJsonArray (include "university-ecosystem.temporalTrustMounts" .)))) | nindent 8 }}\n'
+                b"        {{- if .Values.internalGrpcMTLS.enabled }}\n"
+            ),
+            (
+                b"        {{- end }}\n"
+                b'        {{- include "university-ecosystem.secretVolumes" (dict "secrets" $fileProcessorSecrets) | nindent 8 }}\n'
+                b"        {{- if .Values.internalGrpcMTLS.enabled }}\n"
+            ),
+        ),
+    ),
+}
+
+
+def _temporalchart_source_predecessor(path: str, actual: bytes) -> bytes:
+    pins = _TEMPORALCHART_PINS.get(path)
+    if isinstance(actual, _ProjectedDigest) or pins is None:
+        return actual
+    previous, current = pins
+    digest = hashlib.sha256(actual).digest()
+    if digest == previous:
+        return actual
+    message = f"conditional disposition source file SHA-256 changed: {path}"
+    assert digest == current, message
+    restored = actual
+    for current_fragment, predecessor_fragment in _TEMPORALCHART_REVERSALS[path]:
+        assert restored.count(current_fragment) == 1, message
+        assert restored.count(predecessor_fragment) == 0, message
+        restored = restored.replace(current_fragment, predecessor_fragment, 1)
+    assert hashlib.sha256(restored).digest() == previous, message
+    return restored
+
+
+def _temporalchart_source_if_current(path: str, actual: bytes) -> bytes:
+    if (
+        not isinstance(actual, _ProjectedDigest)
+        and path in _TEMPORALCHART_PINS
+        and hashlib.sha256(actual).digest() == _TEMPORALCHART_PINS[path][1]
+    ):
+        return _temporalchart_source_predecessor(path, actual)
+    return actual
+
+
+def _temporalchart_live_bytes(path: str) -> bytes:
+    return (_CLEANUP1212_ROOT / path).read_bytes()
+
+
+def test_temporalchart_restores_the_exact_predecessors() -> None:
+    for path, (previous, current) in _TEMPORALCHART_PINS.items():
+        live = _temporalchart_live_bytes(path)
+        assert hashlib.sha256(live).digest() == current
+        restored = _temporalchart_source_predecessor(path, live)
+        assert hashlib.sha256(restored).digest() == previous
+        assert _temporalchart_source_predecessor(path, restored) == restored
+        assert _temporalchart_source_if_current(path, live) == restored
+        assert _temporalchart_source_if_current(path, restored) == restored
+        # An unknown generation passes through to the older layers unchanged.
+        assert _temporalchart_source_if_current(path, live + b"\n") == live + b"\n"
+    assert _temporalchart_source_predecessor("unrelated", b"same") == b"same"
+    assert _temporalchart_source_if_current("unrelated", b"same") == b"same"
+
+
+def test_temporalchart_layer_heads_the_source_chain() -> None:
+    # Every older layer sees the previous generation whatever path reaches it.
+    for path in _TEMPORALCHART_PINS:
+        live = _temporalchart_live_bytes(path)
+        restored = _temporalchart_source_predecessor(path, live)
+        assert restored != live
+        for layer in (
+            _kindedge_source_if_current,
+            _kindedge_source_predecessor,
+            _profiledrop_source_if_current,
+            _profiledrop_source_predecessor,
+        ):
+            assert layer(path, live) == layer(path, restored)
+
+
+@pytest.mark.parametrize(
+    ("path", "index"),
+    [
+        (path, index)
+        for path in sorted(_TEMPORALCHART_REVERSALS)
+        for index in range(len(_TEMPORALCHART_REVERSALS[path]))
+    ],
+)
+@pytest.mark.parametrize("mutation", ["duplicate", "missing", "moved"])
+def test_temporalchart_structural_checks_decide_for_a_pinned_edit(
+    path: str, index: int, mutation: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    actual = _temporalchart_live_bytes(path)
+    current_fragment, predecessor_fragment = _TEMPORALCHART_REVERSALS[path][index]
+    assert actual.count(current_fragment) == 1
+    if mutation == "duplicate":
+        changed = actual.replace(current_fragment, current_fragment * 2, 1)
+    elif mutation == "missing":
+        changed = actual.replace(current_fragment, b"", 1)
+    else:
+        changed = actual.replace(current_fragment, predecessor_fragment, 1)
+        changed += current_fragment
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _temporalchart_source_predecessor(path, changed)
+    previous, _ = _TEMPORALCHART_PINS[path]
+    # Pin the edited bytes as current so only the fragment checks decide.
+    monkeypatch.setitem(
+        _TEMPORALCHART_PINS, path, (previous, hashlib.sha256(changed).digest())
+    )
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _temporalchart_source_predecessor(path, changed)

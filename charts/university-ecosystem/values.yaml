@@ -886,6 +886,56 @@ minio:
   enabled: true  # External — managed separately
 temporal:
   enabled: true  # External — managed separately
+  # The PostgreSQL-backed, JWT-authorized Temporal server of the Compose stack.
+  # Off by default. Enabling it needs fileProcessor.config.temporalHost
+  # "temporal:7233" and temporalTLSDisabled false (see the chart README).
+  server:
+    enabled: false
+    # The images and digests of docker-compose.yml.
+    image: "temporalio/server:1.30.7@sha256:dc8dc6fffa29de3bad7f5c39cb406db3104053fbb0c2494e7c76016211bc99b0"
+    adminToolsImage: "temporalio/admin-tools:1.30.7@sha256:bbdf5fe91b288c17442efbbfb42daa3668d09cfa8ebeb078d6fd475a97f66b81"
+    # External PostgreSQL with the databases temporal and temporal_visibility
+    # owned by the role ue_temporal (infrastructure/postgres-roles/).
+    database:
+      host: ""
+      port: 5432
+    # Fixed at the first start of a cluster; Temporal cannot change it later.
+    numHistoryShards: 4
+    # JWKS that verifies the callers' tokens. The URL must use https and the
+    # NetworkPolicy admits only the listed CIDRs on its port.
+    jwks:
+      url: ""
+      egressCIDRs: []
+    # Required when enabled. Keys: db-password, tls.crt, tls.key, ca.crt,
+    # jwks-ca.crt (the staging name is university-temporal-server).
+    existingSecret: ""
+    resources:
+      requests:
+        cpu: 100m
+        memory: 256Mi
+      limits:
+        cpu: 500m
+        memory: 1Gi
+    schema:
+      resources:
+        requests:
+          cpu: 50m
+          memory: 64Mi
+        limits:
+          cpu: 250m
+          memory: 512Mi
+    namespaceInit:
+      # Key profile.toml with a five-minute admin token; needed only while the
+      # namespace does not exist yet. Required when enabled (the staging name is
+      # university-temporal-admin); the pod mounts it as optional.
+      adminProfileSecret: ""
+      resources:
+        requests:
+          cpu: 10m
+          memory: 32Mi
+        limits:
+          cpu: 100m
+          memory: 128Mi
 
 # KEDA Auto-Scaling Configuration (Vector 17 FinOps)
 keda:

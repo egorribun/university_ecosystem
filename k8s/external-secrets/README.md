@@ -1,6 +1,6 @@
 # ExternalSecrets for Staging Helm Releases
 
-This directory declares `external-secrets.io/v1` `ExternalSecret` manifests covering the application `Secret` objects and keys read by the default rendered staging templates of `charts/university-ecosystem` (`values-staging.yaml`) and `charts/revocation-store` (`values-staging.yaml`).
+This directory declares `external-secrets.io/v1` `ExternalSecret` manifests covering the application `Secret` objects and keys read by the default rendered staging templates of `charts/university-ecosystem` (`values-staging.yaml`) and `charts/revocation-store` (`values-staging.yaml`), plus the two Secrets of the in-chart Temporal server (`temporal.server.enabled`, off by default; drop their two lines from `kustomization.yaml` while it is off).
 
 - **API version**: `external-secrets.io/v1` (replaces `v1beta1`, which External Secrets Operator 3.0 removed).
 - **Secret store**: `ClusterSecretStore/vault-store` with `refreshInterval: 1m`.
@@ -74,6 +74,20 @@ This directory declares `external-secrets.io/v1` `ExternalSecret` manifests cove
 - ca.crt
 - tls.crt
 - tls.key
+
+### `university-temporal-server` from `university/temporal/server`
+
+- ca.crt
+- db-password
+- jwks-ca.crt
+- tls.crt
+- tls.key
+
+### `university-temporal-admin` from `university/temporal/admin`
+
+- profile.toml
+
+The admin token inside `profile.toml` expires after five minutes, so write it to the path just before the first install and leave the property expired afterwards. The pod mounts this Secret as optional.
 
 ## Extra properties in a path
 

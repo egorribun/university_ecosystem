@@ -396,6 +396,49 @@ Helm rollback cannot undo a database migration. For an incompatible schema,
 drain traffic, restore the verified database snapshot, and only then roll back
 the application. Do not use uninstall or PVC deletion as a rollback mechanism.
 
+## In-chart Temporal server
+
+`temporal.server.enabled` is off by default; with it off, Temporal stays external
+and `fileProcessor.config.temporalHost` names it. When on, the chart runs the
+Temporal server of the Compose stack, with the same images, digests,
+`config.yaml`, entrypoint and namespace script (`files/temporal/` holds byte
+copies; a contract test keeps them equal):
+
+- a `pre-install,pre-upgrade` hook Job that creates and updates both schemas;
+- one server pod with all Temporal services (JWT authorizer, frontend TLS), and
+  its `namespace-init` sidecar; the pod is Ready once namespace `default` is
+  verified. It stays at one replica without a PodDisruptionBudget, because the
+  services advertise loopback membership, so an upgrade or drain interrupts it;
+- the Service `temporal:7233`, reachable only by the file processor, and metrics
+  on 8000 for Prometheus. Temporal UI is not deployed.
+
+Before enabling it:
+
+1. Create the role `ue_temporal` and the databases `temporal` and
+   `temporal_visibility` on an external PostgreSQL
+   (`infrastructure/postgres-roles/`), and set `temporal.server.database.host`.
+   The connection uses no TLS, as in Compose.
+2. Name a Secret in `temporal.server.existingSecret` with `db-password`,
+   `tls.crt` and `tls.key` (certificate for the DNS name `temporal`), `ca.crt`
+   (its CA, which the file processor trusts) and `jwks-ca.crt` (CA of the JWKS
+   endpoint). `db-password` may not contain spaces, quotes or `[ ] | & \`.
+3. Set `temporal.server.jwks.url` to an https URL that serves the backend's
+   `/.well-known/jwks.json`, and `jwks.egressCIDRs` to its addresses. The chart
+   has no TLS listener for it.
+4. For the first install, provide `profile.toml` in the Secret
+   `temporal.server.namespaceInit.adminProfileSecret` (required even later, when the Secret
+   itself may be absent): a `[profile.default]`
+   table with `address = '127.0.0.1:7233'`, `namespace = 'default'` and an
+   `api_key` with `default:admin` that lives five minutes. Later starts verify
+   the namespace with the worker token `temporal-api-key` alone.
+5. Set `fileProcessor.config.temporalHost=temporal:7233` and
+   `temporalTLSDisabled=false`. Callers present no client certificate: the JWT
+   authorizer identifies them, as in `docker-compose.prod-tls.yml`.
+
+`numHistoryShards` (default 4) cannot change after the first start.
+`k8s/external-secrets/` holds the two `ExternalSecret` manifests. No live
+cluster has run this server.
+
 ## Frontend SSR over SPIFFE mTLS
 
 With `internalHttpMTLS.enabled` the frontend pod runs `/ssr-proxy` from the gateway

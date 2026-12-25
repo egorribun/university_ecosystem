@@ -31,7 +31,26 @@ EXPECTED_STAGING_TARGET_NAMES = frozenset(
         "university-nats-config",
         "university-internal-grpc-gateway-client",
         "university-internal-grpc-file-processor-server",
+        "university-temporal-server",
+        "university-temporal-admin",
     }
+)
+# The in-chart Temporal server is off by default; its Secrets count when it is on.
+TEMPORAL_SERVER_ARGS = (
+    "--set",
+    "temporal.server.enabled=true",
+    "--set",
+    "temporal.server.existingSecret=university-temporal-server",
+    "--set",
+    "temporal.server.namespaceInit.adminProfileSecret=university-temporal-admin",
+    "--set",
+    "temporal.server.database.host=postgres.staging.internal",
+    "--set",
+    "temporal.server.jwks.url=https://university.staging.example.org/.well-known/jwks.json",
+    "--set",
+    "temporal.server.jwks.egressCIDRs[0]=192.0.2.0/24",
+    "--set-string",
+    "fileProcessor.config.temporalHost=temporal:7233",
 )
 
 
@@ -274,7 +293,9 @@ def test_external_secrets_parity_comparator_catches_missing_and_extra_keys() -> 
 
 
 def test_external_secrets_cover_every_staging_chart_secret_and_key() -> None:
-    app_docs = _render_staging("--set", "deploymentContract.enabled=true")
+    app_docs = _render_staging(
+        "--set", "deploymentContract.enabled=true", *TEMPORAL_SERVER_ARGS
+    )
     store_docs = _render_revocation_store()
     expected = _extract_chart_secret_keys([*app_docs, *store_docs])
     assert EXPECTED_STAGING_TARGET_NAMES.issubset(expected)

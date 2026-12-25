@@ -9,3 +9,5 @@ resources:
   - university-nats-config.yaml
   - university-internal-grpc-gateway-client.yaml
   - university-internal-grpc-file-processor-server.yaml
+  - university-temporal-server.yaml
+  - university-temporal-admin.yaml
