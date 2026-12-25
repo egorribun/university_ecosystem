@@ -229,6 +229,13 @@ def _without(row: SimpleNamespace, name: str) -> SimpleNamespace:
         ),
         # "X" is a legal digit of the encoding and must not be stripped as padding.
         (lambda good: "AAAX.AAAX", _row, "Token signature mismatch"),
+        # "AB" and "AA" decode to the same byte; only "AA" is the canonical form.
+        (lambda good: "AB.AA", _row, "Token payload encoding is non-canonical"),
+        (
+            lambda good: good.split(".")[0] + ".AB",
+            _row,
+            "Token signature encoding is non-canonical",
+        ),
         (lambda good: _signed(b"{}"), _row, "Token payload is invalid"),
         (
             lambda good: _signed(_payload_bytes(sub="password_reset")),
