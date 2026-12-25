@@ -64,6 +64,7 @@ def _cleanup1212_key(path: pathlib.Path) -> str | None:
         **(globals().get("_NIGHTLYENV_PINS") or {}),
         **(globals().get("_SHARDCTL_PINS") or {}),
         **(globals().get("_MUTROUNDS_PINS") or {}),
+        **(globals().get("_DEPSWEEK_PINS") or {}),
     }
     if key in sources or key in _CLEANUP1212_RENAMES or key in newer:
         return key
@@ -69778,7 +69779,8 @@ def _profiledrop_source_if_current(path: str, actual: bytes) -> bytes:
 
 
 def _profiledrop_live_bytes(path: str) -> bytes:
-    return (_CLEANUP1212_ROOT / path).read_bytes()
+    live = (_CLEANUP1212_ROOT / path).read_bytes()
+    return _depsweek_source_if_current(path, live)
 
 
 def test_profiledrop_restores_the_exact_predecessors() -> None:
@@ -70178,7 +70180,8 @@ def _kindedge_source_if_current(path: str, actual: bytes) -> bytes:
 
 
 def _kindedge_live_bytes(path: str) -> bytes:
-    return (_CLEANUP1212_ROOT / path).read_bytes()
+    live = (_CLEANUP1212_ROOT / path).read_bytes()
+    return _depsweek_source_if_current(path, live)
 
 
 def test_kindedge_rebind_restores_exact_predecessors() -> None:
@@ -71312,6 +71315,8 @@ _MUTROUNDS_REVERSALS = (
 
 
 def _mutrounds_source_predecessor(path: str, actual: bytes) -> bytes:
+    # The newer dependency batch layer restores its exact predecessor first.
+    actual = _depsweek_source_if_current(path, actual)
     pins = _MUTROUNDS_PINS.get(path)
     if isinstance(actual, _ProjectedDigest) or pins is None:
         return actual
@@ -71331,6 +71336,8 @@ def _mutrounds_source_predecessor(path: str, actual: bytes) -> bytes:
 
 
 def _mutrounds_source_if_current(path: str, actual: bytes) -> bytes:
+    # The newer dependency batch layer restores its exact predecessor first.
+    actual = _depsweek_source_if_current(path, actual)
     if (
         not isinstance(actual, _ProjectedDigest)
         and path in _MUTROUNDS_PINS
@@ -71385,3 +71392,207 @@ def test_mutrounds_structural_checks_decide_for_a_pinned_edit(
     )
     with pytest.raises(AssertionError, match="SHA-256 changed"):
         _mutrounds_source_predecessor(path, changed)
+
+
+# The dependency batch of 2026-12-25 moves action pins and npm ranges. This newest
+# layer restores the exact predecessor bytes; each fragment has its exact count.
+def _depsweek_sha(spaced: str) -> bytes:
+    return bytes.fromhex(spaced).hex().encode("ascii")
+
+
+def _depsweek_identity(spaced: str) -> bytes:
+    values = bytes.fromhex(spaced)
+    return b",\n          ".join(str(value).encode("ascii") for value in values)
+
+
+_DEPSWEEK_ROOT = Path(__file__).resolve().parents[1]
+_DEPSWEEK_PINS = {
+    ".github/workflows/ci.yml": (
+        bytes.fromhex(
+            "26 44 1e 9a 4f 8b 13 15 28 71 3a 4b be d3 45 46 3c b7 3c cc 1e 67 52 f3 19 38 df 79 44 fa c4 ba"
+        ),
+        bytes.fromhex(
+            "c5 f3 0f cc 58 b0 f6 b7 0b 89 82 63 5d 30 b3 4f f4 52 ba c4 eb 9f db f0 04 73 eb b4 13 c4 b7 a1"
+        ),
+    ),
+    ".github/workflows/deploy.yml": (
+        bytes.fromhex(
+            "d4 d0 55 87 fe 69 1b e4 a0 0d 15 11 c1 46 7e 3b cc a1 cb b0 c0 ac 3f 24 9d 92 a5 6c aa 60 9b ea"
+        ),
+        bytes.fromhex(
+            "bb 0f 8e 5c cd 4a fa d1 a5 d6 dc 57 07 fc 9f fe 1c ed 7b 6c f9 74 6a bf 43 12 bf ad d5 27 5c d3"
+        ),
+    ),
+    "frontend/package.json": (
+        bytes.fromhex(
+            "25 af a1 a4 50 fc 7c 28 5e 56 8b df 74 ee 04 5b 6a c1 45 20 cf b4 2d d5 90 82 e3 4f 0b a6 d5 a0"
+        ),
+        bytes.fromhex(
+            "5c 56 0c c0 f6 20 0a 3f f7 fb 3e 4e b0 76 35 da 70 13 58 cc db b1 a0 d1 2a 82 09 17 88 72 99 04"
+        ),
+    ),
+    "quality/semgrep-dispositions.json": (
+        bytes.fromhex(
+            "77 da 2e a2 ae 03 f6 35 d1 37 6d e1 ce 04 cd a5 ee 32 84 59 9e 72 23 39 c1 7d f8 16 93 0a 0a 4f"
+        ),
+        bytes.fromhex(
+            "c5 64 89 71 8d ce c6 a5 70 cd 2b 8a 7f 93 14 18 66 39 48 c4 9c d6 47 fa 43 d7 e5 5a 43 23 48 58"
+        ),
+    ),
+    "quality/security-false-positive-dispositions.json": (
+        bytes.fromhex(
+            "78 51 1d 7e 25 1a 35 d4 94 e7 12 2c db 0f a4 13 d6 c0 6c 4d 90 e8 5d 21 19 08 6f 87 0b f3 62 a6"
+        ),
+        bytes.fromhex(
+            "85 6b 8d aa 4e cb 41 ac 1b b6 2b d6 8e a8 3b 3f 8b fb b2 ff 5d ec ae 7a 1c ac 2f 95 cc 77 d9 0b"
+        ),
+    ),
+}
+_DEPSWEEK_REVERSALS = {
+    ".github/workflows/ci.yml": (
+        (
+            b"      - name: Install cargo-llvm-cov\n        uses: taiki-e/install-action@796b71f44efba433c90f3fb578eeb2fc2e0c364c # v2.91.2\n        with:\n",
+            b"      - name: Install cargo-llvm-cov\n        uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1\n        with:\n",
+            1,
+        ),
+        (
+            b"      - name: Install wasm-pack\n        uses: taiki-e/install-action@796b71f44efba433c90f3fb578eeb2fc2e0c364c # v2.91.2\n        with:\n",
+            b"      - name: Install wasm-pack\n        uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1\n        with:\n",
+            1,
+        ),
+    ),
+    ".github/workflows/deploy.yml": (
+        (
+            b"        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3\n",
+            b"        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2\n",
+            1,
+        ),
+    ),
+    "frontend/package.json": (
+        (
+            b'    "@hookform/resolvers": "^7.0.20",\n',
+            b'    "@hookform/resolvers": "^7.0.16",\n',
+            1,
+        ),
+        (
+            b'    "@tanstack/react-virtual": "^3.15.0",\n',
+            b'    "@tanstack/react-virtual": "^3.14.29",\n',
+            1,
+        ),
+        (
+            b'    "i18next": "^27.2.13",\n',
+            b'    "i18next": "^27.2.10",\n',
+            1,
+        ),
+        (
+            b'    "lucide-react": "^1.92.0",\n',
+            b'    "lucide-react": "^1.84.0",\n',
+            1,
+        ),
+        (
+            b'    "marked": "^18.4.2",\n',
+            b'    "marked": "^18.3.0",\n',
+            1,
+        ),
+        (
+            b'    "rxdb": "^17.7.2",\n',
+            b'    "rxdb": "^17.6.0",\n',
+            1,
+        ),
+        (
+            b'    "@babel/core": "^8.1.8",\n    "@babel/parser": "^8.1.8",\n',
+            b'    "@babel/core": "^8.1.7",\n    "@babel/parser": "^8.1.7",\n',
+            1,
+        ),
+        (
+            b'    "@types/react": "^19.3.4",\n',
+            b'    "@types/react": "^19.3.3",\n',
+            1,
+        ),
+        (
+            b'    "msw": "^3.0.11",\n',
+            b'    "msw": "^3.0.8",\n',
+            1,
+        ),
+        (
+            b'    "typescript-eslint": "^8.76.0",\n',
+            b'    "typescript-eslint": "^8.74.0",\n',
+            1,
+        ),
+    ),
+    "quality/semgrep-dispositions.json": (
+        (
+            bytes.fromhex(
+                "bb 0f 8e 5c cd 4a fa d1 a5 d6 dc 57 07 fc 9f fe 1c ed 7b 6c f9 74 6a bf 43 12 bf ad d5 27 5c d3"
+            )
+            .hex()
+            .encode("ascii"),
+            bytes.fromhex(
+                "d4 d0 55 87 fe 69 1b e4 a0 0d 15 11 c1 46 7e 3b cc a1 cb b0 c0 ac 3f 24 9d 92 a5 6c aa 60 9b ea"
+            )
+            .hex()
+            .encode("ascii"),
+            3,
+        ),
+    ),
+    "quality/security-false-positive-dispositions.json": (
+        (
+            _depsweek_identity(
+                "01 12 ae 94 9f 63 f0 2c 2b 15 5b 97 05 7b 65 36 0f 83 0f 37"
+            ),
+            _depsweek_identity(
+                "72 f7 87 3b f9 22 08 f8 fb ae 44 e9 22 93 c2 56 e2 68 33 6e"
+            ),
+            1,
+        ),
+        (
+            b"Public SHA-256 source-integrity companion pin at quality/semgrep-dispositions.json:225 for .github/workflows/deploy.yml, declared by Semgrep disposition(s) for .github/scripts/validate_mfa_smoke_path.py (python.lang.security.audit.dangerous-subprocess-use-tainted-env-args.dangerous-subprocess-use-tainted-env-args). The exact literal matches the current main source bytes and is public integrity metadata, not credential material; literal omitted. Rebound 2026-12-25 to the dependency batch that moves the workflow's pinned actions.\"",
+            b'Public SHA-256 source-integrity companion pin at quality/semgrep-dispositions.json:225 for .github/workflows/deploy.yml, declared by Semgrep disposition(s) for .github/scripts/validate_mfa_smoke_path.py (python.lang.security.audit.dangerous-subprocess-use-tainted-env-args.dangerous-subprocess-use-tainted-env-args). The exact literal matches the current main source bytes and is public integrity metadata, not credential material; literal omitted."',
+            1,
+        ),
+    ),
+}
+
+
+def _depsweek_source_predecessor(path: str, actual: bytes) -> bytes:
+    pins = _DEPSWEEK_PINS.get(path)
+    if isinstance(actual, _ProjectedDigest) or pins is None:
+        return actual
+    previous, current = pins
+    digest = hashlib.sha256(actual).digest()
+    if digest == previous:
+        return actual
+    message = f"conditional disposition source file SHA-256 changed: {path}"
+    assert digest == current, message
+    restored = actual
+    for current_fragment, predecessor_fragment, count in _DEPSWEEK_REVERSALS[path]:
+        assert restored.count(current_fragment) == count, message
+        assert restored.count(predecessor_fragment) == 0, message
+        restored = restored.replace(current_fragment, predecessor_fragment)
+    assert hashlib.sha256(restored).digest() == previous, message
+    return restored
+
+
+def _depsweek_source_if_current(path: str, actual: bytes) -> bytes:
+    if (
+        not isinstance(actual, _ProjectedDigest)
+        and path in _DEPSWEEK_PINS
+        and hashlib.sha256(actual).digest() == _DEPSWEEK_PINS[path][1]
+    ):
+        return _depsweek_source_predecessor(path, actual)
+    return actual
+
+
+def test_depsweek_layer_restores_exact_predecessors() -> None:
+    for path, (previous, current) in _DEPSWEEK_PINS.items():
+        live = pathlib.Path.read_bytes(_DEPSWEEK_ROOT / path)
+        assert hashlib.sha256(live).digest() == current
+        restored = _depsweek_source_predecessor(path, live)
+        assert hashlib.sha256(restored).digest() == previous
+        assert _depsweek_source_predecessor(path, restored) == restored
+        assert _depsweek_source_if_current(path, live) == restored
+        assert _depsweek_source_if_current(path, live + b"\n") == live + b"\n"
+        with pytest.raises(AssertionError, match="SHA-256 changed"):
+            _depsweek_source_predecessor(path, live + b"\n")
+    assert _depsweek_source_predecessor("unrelated", b"same") == b"same"
+    assert _depsweek_source_if_current("unrelated", b"same") == b"same"
