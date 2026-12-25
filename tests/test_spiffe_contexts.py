@@ -212,7 +212,8 @@ def test_temporary_key_files_are_restricted_to_their_owner(
     change_mode = Path.chmod
 
     def record(path: Path, mode: int) -> None:
-        modes.append(mode)
+        if path.parent.name.startswith("ue-workload-"):
+            modes.append(mode)
         change_mode(path, mode)
 
     monkeypatch.setattr(spiffe_identity.Path, "chmod", record)

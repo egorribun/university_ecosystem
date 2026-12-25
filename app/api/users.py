@@ -145,7 +145,10 @@ def _enforce_profile_cache_integrity(request: Request) -> None:
     ).digest()
     expected_signature = base64.b64encode(digest).decode("ascii")
 
-    if not hmac.compare_digest(signature, expected_signature):
+    # A JSON string may hold any code point, lone surrogates included.
+    if not hmac.compare_digest(
+        signature.encode(errors="surrogatepass"), expected_signature.encode()
+    ):
         raise_validation_error("errors.profile_cache.invalid_signature", locale)
 
     # Validate temporal bounds after HMAC so forged cache hints still fail
