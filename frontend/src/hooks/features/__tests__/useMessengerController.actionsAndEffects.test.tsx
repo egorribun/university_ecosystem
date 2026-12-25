@@ -1272,7 +1272,8 @@ describe("useMessengerController — profile scoping, edit generations, reaction
     expect(controllerBox.current?.getOtherParticipant(dmChat)?.id).toBe("user-1")
   })
 
-  it("keeps the editor closed when an edit fails while the screen is back on its loading fallback", async () => {
+  // Nothing below the route boundary suspends today; this keeps the typed text if something ever does.
+  it("gives the typed text back when an edit fails while the screen is on its loading fallback", async () => {
     mocks.paramsRef.current = { chatId: "chat-1" }
     mocks.chatApi.getChats.mockResolvedValue({
       items: [makeChat("chat-1")],
@@ -1333,8 +1334,8 @@ describe("useMessengerController — profile scoping, edit generations, reaction
       resume()
     })
 
-    expect(result.current.editingMessageId).toBeNull()
-    expect(result.current.editingMessageContent).toBe("")
+    expect(result.current.editingMessageId).toBe("m-1")
+    expect(result.current.editingMessageContent).toBe("first updated")
   })
 
   it("ignores whitespace-only edits and prevents a stale failed edit from overwriting after a newer edit save", async () => {
