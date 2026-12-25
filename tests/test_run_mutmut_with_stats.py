@@ -1013,7 +1013,7 @@ def test_a_mutmut_without_the_control_hooks_is_refused(tmp_path, monkeypatch) ->
     assert cli.seen.ran == []
 
 
-def test_a_confirmation_runs_the_affordable_survivors_in_the_box(
+def test_a_confirmation_runs_what_fits_the_box_and_records_the_rest(
     tmp_path, monkeypatch
 ) -> None:
     mutants = tmp_path / "mutants"
@@ -1049,13 +1049,22 @@ def test_a_confirmation_runs_the_affordable_survivors_in_the_box(
     )
 
     assert cli.seen.ran == [("app.alpha__mutmut_1",)]
-    assert cli.seen.verdicts == {"app.alpha__mutmut_1": 0}
+    assert cli.seen.verdicts == dict.fromkeys(survivors, 0)
     assert cli.seen.pools[0]._deadline is not None
     # Both first verdicts are gone, including the one that cannot fit.
     assert meta.exit_code_by_key == dict.fromkeys(survivors)
-    assert json.loads(report.read_text(encoding="utf-8"))["survivors"] == {
+    written = json.loads(report.read_text(encoding="utf-8"))
+    assert written["survivors"] == {
         "app.alpha__mutmut_1": 2.0,
         "app.beta__mutmut_1": 900.0,
+    }
+    assert written["cut"] == {
+        "app.beta__mutmut_1": {
+            "mapped_tests": 1,
+            "mapped_seconds": 900.0,
+            "run_tests": 0,
+            "run_seconds": 0.0,
+        }
     }
 
 

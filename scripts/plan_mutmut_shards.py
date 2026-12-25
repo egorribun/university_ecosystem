@@ -28,7 +28,7 @@ from typing import Any
 
 if not __package__:  # pragma: no cover - direct CI script entry point
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from scripts.mutmut_controlled_runner import ConfirmationSelection
+from scripts.mutmut_controlled_runner import estimated_seconds
 from scripts.mutmut_shard_budget import (
     CONTROL_CYCLE_RESERVE_SECONDS,
     METADATA_AND_STARTUP_RESERVE_SECONDS,
@@ -855,14 +855,14 @@ def _repack_budget_frontier(
 
 
 # Start-up of one worker run, on top of the measured seconds of its tests.
-_CONFIRMATION_RUN_OVERHEAD_SECONDS = 2.0
+_CONFIRMATION_RUN_OVERHEAD_SECONDS = 4.0
 
 
 class _ConfirmationLoads:
     """The confirmation time of every shard if all its mutants survive.
 
-    Each mutant runs its bounded tests once, and every function needs one more
-    run of the same tests on unmutated code in each shard that holds it.
+    Each mutant runs its whole map once, and every function needs one more run of
+    the same tests on unmutated code in each shard that holds it.
     """
 
     def __init__(self, costs: Mapping[str, float], num_shards: int) -> None:
@@ -887,20 +887,19 @@ class _ConfirmationLoads:
                 self.add(index, name)
 
 
-def confirmation_costs(
-    mutant_names: Iterable[str],
-    tests_by_mangled_function_name: Mapping[str, Sequence[str]],
-    duration_by_test: Mapping[str, float],
+def _confirmation_seconds(
+    mutant_names: Sequence[str], stats_path: Path
 ) -> dict[str, float]:
-    """Return the test seconds the confirmation may spend on each mutant."""
+    """Return the seconds of each mutant's whole map in the complete stats."""
 
-    selection = ConfirmationSelection(
+    tests_by_function, durations = _load_stats(stats_path)
+    return estimated_seconds(
+        mutant_names,
         {
-            "tests_by_mangled_function_name": tests_by_mangled_function_name,
-            "duration_by_test": duration_by_test,
-        }
+            "tests_by_mangled_function_name": tests_by_function,
+            "duration_by_test": durations,
+        },
     )
-    return {name: selection.seconds(name) for name in mutant_names}
 
 
 def plan_mutant_shards_with_budget(
@@ -1257,7 +1256,7 @@ def _parse_args() -> argparse.Namespace:
         type=Path,
         help=(
             "complete test map of the survivor confirmation; balances the shards "
-            "by its bounded cost and needs --max-timeout-seconds"
+            "by its cost and needs --max-timeout-seconds"
         ),
     )
     parser.add_argument(
@@ -1560,9 +1559,9 @@ def main() -> None:
             confirmation_seconds=(
                 None
                 if args.confirmation_stats is None
-                else confirmation_costs(
+                else _confirmation_seconds(
                     [estimate.name for estimate in estimates],
-                    *_load_stats(args.confirmation_stats),
+                    args.confirmation_stats,
                 )
             ),
         )

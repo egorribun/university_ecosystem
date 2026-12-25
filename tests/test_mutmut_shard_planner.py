@@ -837,17 +837,6 @@ def test_budget_planner_never_walks_a_shard_to_evaluate_a_candidate(
     assert walks() >= len(estimates) - 8
 
 
-def test_the_confirmation_cost_of_a_mutant_is_its_bounded_test_time() -> None:
-    tests_by_function = {"app.m.x_hub": ["t1", "t2"], "app.m.x_leaf": ["t3"]}
-    durations = {"t1": 25.0, "t2": 20.0, "t3": 1.0}
-
-    assert planner.confirmation_costs(
-        ["app.m.x_hub__mutmut_1", "app.m.x_leaf__mutmut_1"],
-        tests_by_function,
-        durations,
-    ) == {"app.m.x_hub__mutmut_1": 20.0, "app.m.x_leaf__mutmut_1": 1.0}
-
-
 def test_the_planner_spreads_the_confirmation_cost_over_the_shards() -> None:
     # Two expensive functions that the first pass sees as cheap as the rest.
     functions = ["slow_a", "slow_b", "quick_a", "quick_b"]

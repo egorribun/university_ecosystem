@@ -46,6 +46,7 @@ from scripts.mutmut_controlled_runner import (
     ControlledRunner,
     FixtureErrors,
     prepare_confirmation,
+    record_cut_maps,
     run_judged_tests,
 )
 from scripts.mutmut_universe import (
@@ -716,6 +717,11 @@ def run_mutmut_from_stats(
     if get_runner is not None and not pools:
         raise RuntimeError(
             "mutmut finished without the controlled worker pool; refusing its results"
+        )
+    if confirmation_report is not None and pools:
+        record_cut_maps(
+            confirmation_report,
+            {name: cut for pool in pools for name, cut in pool.cuts.items()},
         )
     for pool in pools:
         print(
