@@ -138,12 +138,15 @@ async def test_engines_hide_parameters_and_logs_hide_the_database_message(
         line = _log_line(error)
         assert _DIGEST not in line
         assert "[REDACTED]" in line
-        assert "[SQL: " in json.loads(line)["message"]
+        # The class of the error stays; nothing follows the first value.
+        logged = json.loads(line)["message"]
+        assert logged.startswith(message.split(")", 1)[0])
+        assert "[SQL: " not in logged
 
 
 async def test_constraint_name_stays_readable(engines: list[Any]) -> None:
     line = _log_line(await _failure(engines[0], "unique"))
-    assert "violates unique constraint" in line
+    assert 'violates unique constraint "' in json.loads(line)["message"]
     assert "Key (value)" not in line
 
 

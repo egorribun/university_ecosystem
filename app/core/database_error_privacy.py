@@ -16,7 +16,6 @@ and offline tools such as Alembic import the logging module.
 from __future__ import annotations
 
 import re
-from datetime import datetime
 from typing import Any
 
 from sqlalchemy.exc import StatementError
@@ -48,12 +47,13 @@ _VALUE_FOLLOWS = re.compile(
     r"|malformed [a-z]{1,20} literal: "
     r"""|(?:^|(?<=[:)] )|(?<=\(['"]))value (?=")"""
 )
-# The statement SQLAlchemy appends, also inside a representation.
+# Where the statement that SQLAlchemy appends may begin, also inside a
+# representation. A stored value can hold the same characters.
 _STATEMENT = re.compile(r"(?:\n|\\n)\[SQL:")
 
 
-def _quoted_value_start(text: str, position: int, end: int) -> int:
-    """Where the first quoted value between the two positions begins, else end."""
+def _quoted_value_start(text: str, position: int, end: int) -> int | None:
+    """Where the first quoted value between the two positions begins, if any."""
     while (quote := _QUOTE.search(text, position, end)) is not None:
         before = text[max(0, quote.start() - 16) : quote.start()]
         position = quote.end()
@@ -64,29 +64,33 @@ def _quoted_value_start(text: str, position: int, end: int) -> int:
             position = closing + len(quote.group())
         elif not _REPR_OPENING.search(before):
             return position
-    return end
+    return None
 
 
 def hide_database_values(text: str, *, from_database: bool = False) -> str:
     """Cut a database error text where its values begin.
 
-    A value may hold line breaks and anything else, so only the statement that
-    SQLAlchemy appends, the last ``[SQL:`` block, is kept after the cut.
-    ``from_database`` says that the whole text is a database message.
+    Nothing after the cut is kept, the appended statement included: a stored
+    value may hold line breaks and anything else, so no later part of the text
+    is surely not a value. ``from_database`` says that the whole text is a
+    database message.
     """
     error = _DATABASE_ERROR.search(text)
-    statements = [match.start() for match in _STATEMENT.finditer(text)]
-    end = statements[-1] if statements else len(text)
+    statement = _STATEMENT.search(text)
+    end = len(text) if statement is None else statement.start()
     start = 0 if from_database else None if error is None else error.end()
-    cut = end if start is None else _quoted_value_start(text, start, end)
+    cut = None
+    if start is not None:
+        # The message before the statement first, so that an unclosed name in it
+        # does not end at a quote of the statement. A chained or forged text can
+        # quote a value after the marker, so the rest is searched too.
+        cut = _quoted_value_start(text, start, end)
+        if cut is None:
+            cut = _quoted_value_start(text, end, len(text))
     heading = _VALUE_FOLLOWS.search(text)
-    if heading is not None and heading.end() <= cut:
+    if heading is not None and (cut is None or heading.end() <= cut):
         cut = heading.end()
-        # The last statement block after this point is SQLAlchemy's own.
-        end = statements[-1] if statements and statements[-1] >= cut else len(text)
-    elif cut == end:
-        return text
-    return f"{text[:cut]}[REDACTED]{text[end:]}"
+    return text if cut is None else f"{text[:cut]}[REDACTED]"
 
 
 def is_database_type(name: str) -> bool:
@@ -140,8 +144,6 @@ def _copy_without_values(value: Any, copies: dict[int, Any]) -> Any:
 
     if isinstance(value, str):
         return hide_database_values(value)
-    if value is None or isinstance(value, bool | int | float | datetime):
-        return value
     if isinstance(value, AnnotatedValue):
         return AnnotatedValue(_copy_without_values(value.value, copies), value.metadata)
     if id(value) in copies:

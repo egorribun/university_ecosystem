@@ -25,6 +25,7 @@ from app.repositories.auth_repository import AuthRepository
 from app.repositories.unit_of_work import uow_from_session
 from app.repositories.user_repository import UserRepository
 from app.schemas.schemas import UserAdminUpdate, UserPasswordChangeIn
+from app.services.auth.email_change import confirm_email_change_locked
 from app.services.auth_service import AuthService, _hash_token
 from app.services.user.profile_service import UserProfileService
 from tests.helpers.synthetic_credentials import make_test_password
@@ -126,8 +127,11 @@ async def test_confirmed_email_change_invalidates_prior_reset_link(
     )
     await db_session.commit()
 
-    await _auth_service(db_session).confirm_email_change(
-        test_user, confirmation, _request("/auth/email/confirm")
+    await confirm_email_change_locked(
+        _auth_service(db_session),
+        test_user,
+        confirmation,
+        _request("/auth/email/confirm"),
     )
 
     await _assert_link_rejected(db_session, user_id, link_token)

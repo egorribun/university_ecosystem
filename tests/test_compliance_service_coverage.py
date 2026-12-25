@@ -9,7 +9,10 @@ targeting the previously-uncovered branches: register_user invite validation
 
 from __future__ import annotations
 
+import sqlite3
 import uuid
+from datetime import UTC, datetime
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
@@ -25,6 +28,7 @@ from app.models.enums import UserRole
 from app.schemas import schemas
 from app.services.user import compliance_service as compliance_module
 from app.services.user.compliance_service import UserComplianceService
+from tests.helpers.log_events import captured_log_events
 
 
 class _FakeUoW:
@@ -356,6 +360,160 @@ async def test_register_user_persists_resolved_mvp_tenant_id(
     assert result is created
     user_data = repo.create_with_invite.await_args.args[0]
     assert user_data["tenant_id"] == tenant_id
+
+
+# ---------------------------------------------------------------------------
+# refusals, audit records and helpers
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "actor",
+    [SimpleNamespace(role="student", id=uuid.uuid4()), SimpleNamespace(role="student")],
+    ids=["known", "without-id"],
+)
+async def test_a_refused_admin_creation_is_audited(svc, actor):
+    request = _request()
+
+    with pytest.raises(PermissionDenied):
+        await svc.create_user(_user_create(), request=request, current_user=actor)
+
+    svc.audit.log.assert_called_once_with(
+        "access.denied",
+        request=request,
+        user_id=getattr(actor, "id", None),
+        reason="permission_denied",
+        action="admin.user.create",
+    )
+
+
+@pytest.mark.asyncio
+async def test_an_admin_creation_is_audited_with_its_request(svc, repo, fast_hash):
+    request = _request()
+
+    await svc.create_user(_user_create(), request=request, current_user=_admin())
+
+    assert svc.audit.log.call_args.args[:2] == ("admin.user.create", request)
+
+
+@pytest.mark.asyncio
+async def test_registration_resolves_the_tenant_on_its_own_session(
+    svc, repo, fast_hash, monkeypatch: pytest.MonkeyPatch
+):
+    tenant = AsyncMock(return_value=None)
+    monkeypatch.setattr("app.core.tenant.require_mvp_tenant", tenant)
+    repo.check_email_exists.return_value = False
+
+    await svc.register_user(_user_create())
+
+    tenant.assert_awaited_once_with(svc.uow.session)
+    user_data, invite = repo.create_with_invite.await_args.args
+    assert user_data["role"] == "student"
+    assert invite is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "overrides",
+    [{"role": UserRole.SUPERUSER}, {"group_id": uuid.uuid4()}],
+    ids=["role", "unknown-group"],
+)
+async def test_registration_refuses_what_cannot_be_self_registered(
+    svc, repo, fast_hash, overrides
+):
+    repo.registration_group_exists.return_value = False
+    repo.check_email_exists.return_value = False
+
+    with pytest.raises(BusinessRuleViolation) as refused:
+        await svc.register_user(_user_create(**overrides))
+
+    assert refused.value.message == "errors.users.create_failed"
+    repo.create_with_invite.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "failure",
+    [IntegrityError("INSERT", {}, Exception("other constraint")), RuntimeError("x")],
+    ids=["constraint", "unexpected"],
+)
+async def test_a_failed_registration_is_reported_by_its_failure_type(
+    svc, repo, fast_hash, failure
+):
+    repo.check_email_exists.return_value = False
+    repo.create_with_invite.side_effect = failure
+
+    with captured_log_events(compliance_module) as events:
+        with pytest.raises(BusinessRuleViolation) as refused:
+            await svc.register_user(_user_create())
+
+    assert refused.value.message == "errors.users.create_failed"
+    assert events == [
+        {
+            "event": "user_registration_failed",
+            "log_level": "error",
+            "exception_type": type(failure).__name__,
+        }
+    ]
+
+
+def _driver_error(**attributes: object) -> Exception:
+    error = Exception("duplicate")
+    for name, value in attributes.items():
+        setattr(error, name, value)
+    return error
+
+
+@pytest.mark.parametrize(
+    "original",
+    [
+        _driver_error(sqlstate="23505"),
+        sqlite3.IntegrityError("UNIQUE constraint failed: users.email"),
+    ],
+    ids=["no-constraint-name", "no-error-code"],
+)
+def test_an_error_without_driver_details_is_no_email_conflict(original):
+    error = IntegrityError("INSERT", {}, original)
+
+    assert compliance_module._is_registration_email_conflict(error) is False
+
+
+def test_a_cycle_of_causes_is_walked_once():
+    conflict = _driver_error(
+        sqlstate="23505", constraint_name="users_email_key", table_name="users"
+    )
+    visits = []
+
+    class Looping(Exception):
+        @property
+        def __cause__(self):
+            visits.append(self)
+            # A walk that does not notice the cycle reaches the conflict here.
+            return self if len(visits) < 3 else conflict
+
+    error = IntegrityError("INSERT", {}, Looping())
+
+    assert compliance_module._is_registration_email_conflict(error) is False
+
+
+@pytest.mark.asyncio
+async def test_export_pages_continue_after_the_last_row_of_the_page():
+    rows = [
+        SimpleNamespace(
+            id=uuid.UUID(int=n), created_at=datetime(2026, 1, n, tzinfo=UTC)
+        )
+        for n in (3, 2, 1)
+    ]
+    fetch = AsyncMock(side_effect=[rows[:2], rows[2:]])
+
+    collected = await compliance_module._collect_export_pages(fetch, 2)
+
+    assert collected == rows
+    assert [call.args for call in fetch.await_args_list] == [
+        (None, None),
+        (rows[1].created_at, rows[1].id),
+    ]
 
 
 @pytest.mark.asyncio

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import secrets
 import uuid
+from datetime import UTC, datetime
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
@@ -24,6 +25,7 @@ from app.schemas.notifications import (
     PushSubscriptionTopicsUpdate,
 )
 from tests.conftest import call_injected
+from tests.helpers.log_events import captured_log_events
 
 
 @pytest.fixture(autouse=True)
@@ -693,3 +695,96 @@ def test_invalidated_connection_is_not_retried_as_a_deadlock() -> None:
     error = _database_error("40P01")
     error.connection_invalidated = True
     assert notifications._is_postgres_deadlock(error) is False
+
+
+@pytest.mark.asyncio
+async def test_the_locked_binding_row_replaces_a_stale_loaded_copy(
+    db_session, user_factory, push_subscription_factory
+) -> None:
+    user = await user_factory()
+    sub = await push_subscription_factory(user=user)
+    await db_session.execute(
+        update(PushSubscription)
+        .where(PushSubscription.id == sub.id)
+        .values(p256dh="rotated-elsewhere")
+        .execution_options(synchronize_session=False)
+    )
+    assert sub.p256dh != "rotated-elsewhere"
+
+    locked = await notifications._locked_subscription_for_binding(
+        db_session, endpoint=sub.endpoint, user_id=user.id
+    )
+
+    assert locked is sub
+    assert locked.p256dh == "rotated-elsewhere"
+
+
+@pytest.mark.asyncio
+async def test_saved_topic_preferences_are_reread_over_a_loaded_copy(
+    db_session, user_factory
+) -> None:
+    user = await user_factory()
+    record = UserPushTopic(user_id=user.id, topics=["news"])
+    db_session.add(record)
+    await db_session.flush()
+    await db_session.execute(
+        update(UserPushTopic)
+        .where(UserPushTopic.user_id == user.id)
+        .values(topics=["events"])
+        .execution_options(synchronize_session=False)
+    )
+    assert record.topics == ["news"]
+
+    loaded = await notifications._load_topic_preferences(db_session, user.id)
+
+    assert loaded is record
+    assert loaded.topics == ["events"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("previous_owner", ["another", "caller"])
+async def test_only_a_change_of_owner_is_logged_without_the_endpoint(
+    monkeypatch: pytest.MonkeyPatch, previous_owner: str
+) -> None:
+    caller = uuid.uuid4()
+    subscription = SimpleNamespace(
+        id=uuid.uuid4(),
+        user_id=caller if previous_owner == "caller" else uuid.uuid4(),
+        endpoint="https://push.example.test/moved",
+        binding_version=None,
+    )
+    monkeypatch.setattr(
+        notifications,
+        "resolve_subscription_topics_for_user",
+        AsyncMock(return_value=("news",)),
+    )
+
+    with captured_log_events(notifications) as entries:
+        await notifications._bind_subscription_to_user(
+            AsyncMock(),
+            subscription,
+            user_id=caller,
+            p256dh="synthetic-p256dh",
+            auth="synthetic-auth",
+            user_agent="",
+            now=datetime(2026, 1, 1, tzinfo=UTC),
+            requested_topics=None,
+        )
+
+    expected = [
+        {
+            "event": "push.subscribe.owner_changed",
+            "log_level": "info",
+            "subscription_id": subscription.id,
+            "endpoint_fingerprint": "8917c851015d",
+        }
+    ]
+    logged = [
+        {key: value for key, value in entry.items() if key != "extra"}
+        | entry.get("extra", {})
+        for entry in entries
+    ]
+    assert logged == (expected if previous_owner == "another" else [])
+    assert subscription.binding_version is None
+    assert subscription.user_agent is None
+    assert subscription.topics == ["news"]

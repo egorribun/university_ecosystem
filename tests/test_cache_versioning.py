@@ -9,14 +9,18 @@ Redis client and stay out of this hermetic slice (fakeredis has no Lua, §3.16).
 
 from __future__ import annotations
 
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, MagicMock
+
 import pytest
 
+import app.core.cache_versioning as cache_versioning
 from app.core.cache_versioning import (
     CacheVersionManager,
     events_cache_version,
     news_cache_version,
 )
-from app.deps.cache import MemoryCache, NullCache, set_cache_backend
+from app.deps.cache import MemoryCache, NullCache, TieredCache, set_cache_backend
 
 
 @pytest.fixture(autouse=True)
@@ -174,3 +178,30 @@ async def test_stories_version_resolver_age_boundaries_and_format(
     await cache.set(STORIES_GENERATION_KEY, "not-hex", ttl=300)
     rotated_malformed = await resolver.get_version(cache)
     assert rotated_malformed != "not-hex"
+
+
+@pytest.mark.parametrize("replaced", [True, False], ids=["replaced", "default"])
+async def test_version_cache_client_source(
+    monkeypatch: pytest.MonkeyPatch, replaced
+) -> None:
+    cache = SimpleNamespace(get_client=AsyncMock(return_value="own"))
+    if replaced:
+        monkeypatch.setattr(
+            cache_versioning, "get_cache_client", AsyncMock(return_value="shared")
+        )
+
+    result = await cache_versioning._resolve_redis_client(cache)
+
+    assert result == ("shared" if replaced else "own")
+
+
+@pytest.mark.parametrize("enabled", [True, False], ids=["shared-on", "shared-off"])
+def test_versions_live_in_the_shared_cache_level_when_it_is_on(enabled) -> None:
+    local = SimpleNamespace(enabled=True)
+    shared = SimpleNamespace(enabled=enabled)
+    tiered = MagicMock(spec=TieredCache)
+    tiered.l1, tiered.l2 = local, shared
+
+    assert cache_versioning._shared_version_cache(tiered) is (
+        shared if enabled else local
+    )

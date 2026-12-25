@@ -1,5 +1,6 @@
 """Worker assembly contracts; no Gunicorn process or SPIRE agent is started."""
 
+import asyncio
 from unittest.mock import AsyncMock, Mock
 
 import pytest
@@ -51,6 +52,21 @@ async def test_worker_binds_guarded_protocols_after_config_load(
     assert spiffe_worker.TransportGuard.call_args.kwargs["handshake_diagnostics"] is (
         diagnostic_flag == "1"
     )
+    policy = spiffe_worker.load_internal_http_mtls(environment())
+    spiffe_worker.WorkloadContexts.connect.assert_called_once_with(
+        policy.socket_path, policy.server_identity
+    )
+    assert spiffe_worker.TransportGuard.call_args.args == (
+        source,
+        policy.allowed_clients,
+        asyncio.get_running_loop(),
+    )
+    spiffe_worker.guarded_protocols.assert_called_once_with(guard)
+    spiffe_worker.Server.assert_called_once_with(config=worker.config)
+    assert worker.config.app is worker.wsgi
+    assert worker.config.ws is ws_protocol
+    assert worker.config.ssl_keyfile is None
+    assert worker.config.ssl_certfile is None
     assert worker.config.http is http_protocol
     assert worker.config.ws is ws_protocol
     assert worker.config.ssl is guard.start.return_value

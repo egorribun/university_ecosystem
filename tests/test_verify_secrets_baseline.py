@@ -62132,11 +62132,12 @@ def _renewal_current_view(records: list[dict[str, Any]]) -> list[dict[str, Any]]
     for row in holders:
         row["identity"]["hashed_secret_bytes"] = _renewal_identity(_RENEWAL_IGNORE, 1)
     # The newer Sentry and span privacy rebinds are projected forward with it.
-    return _imgproxy_current_view(
+    rebound = _imgproxy_current_view(
         _ammonia427_current_view(
             _spanscrub_current_view(_sentryquiet_current_view(rebound))
         )
     )
+    return _pushledger_current_view(rebound)
 
 
 def _renewal_source_predecessor(path: str, actual: bytes) -> bytes:
@@ -70120,6 +70121,8 @@ _KINDEDGE_REVERSALS = {
 
 
 def _kindedge_source_predecessor(path: str, actual: bytes) -> bytes:
+    # The newer push ledger layer restores its exact predecessor first.
+    actual = _pushledger_source_if_current(path, actual)
     # Older layers name the renamed proof script by its previous path.
     bound = _cleanup1212_live_path(path)
     pins = _KINDEDGE_PINS.get(bound)
@@ -70141,6 +70144,8 @@ def _kindedge_source_predecessor(path: str, actual: bytes) -> bytes:
 
 
 def _kindedge_source_if_current(path: str, actual: bytes) -> bytes:
+    # The newer push ledger layer restores its exact predecessor first.
+    actual = _pushledger_source_if_current(path, actual)
     bound = _cleanup1212_live_path(path)
     if (
         not isinstance(actual, _ProjectedDigest)
@@ -70231,3 +70236,366 @@ def test_kindedge_structural_checks_decide_for_a_pinned_edit(
     )
     with pytest.raises(AssertionError, match="SHA-256 changed"):
         _kindedge_source_predecessor(path, changed)
+
+
+# A native push that does not appear now reports what the stand's database
+# recorded for it, and the live stand relays that closed line. live_stand.py is a
+# Semgrep companion, so its ledger digest and the identity of record 495 are
+# rebound one to one. This newest layer gives every older layer the exact previous
+# bytes. No identity is added.
+_PUSHLEDGER_LIVE = "scripts/live_stand.py"
+_PUSHLEDGER_LEDGER = "quality/semgrep-dispositions.json"
+_PUSHLEDGER_POLICY = "quality/security-false-positive-dispositions.json"
+_PUSHLEDGER_RECORD = 495
+# path -> (exact predecessor digest, exact current digest)
+_PUSHLEDGER_PINS = {
+    _PUSHLEDGER_LIVE: (
+        bytes.fromhex(
+            "47 64 19 80 75 7f 1b c6 88 f8 78 d9 43 98 44 da"
+            " d2 ed 28 e8 9f e5 4b f2 b9 1e fb 87 cd eb 30 f2"
+        ),
+        bytes.fromhex(
+            "95 62 69 6e 66 41 c1 d1 af e8 cf 1f a9 2e dd 85"
+            " ab e4 0e eb 23 9b 42 e6 68 17 aa 50 23 77 b7 33"
+        ),
+    ),
+    _PUSHLEDGER_LEDGER: (
+        bytes.fromhex(
+            "69 64 b8 a5 04 be b1 ea d8 fd ed f4 0c 47 5b 50"
+            " 0e c6 59 65 44 20 41 9e 8a 65 b0 21 d9 81 21 c7"
+        ),
+        bytes.fromhex(
+            "77 da 2e a2 ae 03 f6 35 d1 37 6d e1 ce 04 cd a5"
+            " ee 32 84 59 9e 72 23 39 c1 7d f8 16 93 0a 0a 4f"
+        ),
+    ),
+    _PUSHLEDGER_POLICY: (
+        bytes.fromhex(
+            "f7 1f b0 31 50 00 b5 0f 9c 53 ef 21 ee ed f8 f5"
+            " cf 80 7d db d1 76 67 45 fc a6 8f 05 57 51 03 75"
+        ),
+        bytes.fromhex(
+            "ee f8 4a fd ac 04 9b 52 86 f9 76 98 4f 71 f2 8b"
+            " ee 51 e0 96 6e d4 5f 38 d3 d8 22 39 62 28 ec a8"
+        ),
+    ),
+}
+# ((current fragment, predecessor fragment), ...) per source; the ledger's one
+# literal is derived from the live stand pins.
+_PUSHLEDGER_REVERSALS = {
+    _PUSHLEDGER_LIVE: (
+        (
+            (
+                b"    _live_playwright_profile_save_diagnostics as _live_playwright_profile_save_diagnostics,\n"
+                b")\n"
+                b"from scripts.live_stand_playwright_evidence import (\n"
+                b"    _live_playwright_push_cleanup_observations as _live_playwright_push_cleanup_observations,\n"
+                b")\n"
+                b"from scripts.live_stand_playwright_evidence import (\n"
+                b"    _live_playwright_push_ledger_observations as _live_playwright_push_ledger_observations,\n"
+                b")\n"
+                b"from scripts.live_stand_playwright_evidence import (\n"
+                b"    _live_playwright_push_observations as _live_playwright_push_observations,\n"
+                b")\n"
+            ),
+            (
+                b"    _live_playwright_profile_save_diagnostics as _live_playwright_profile_save_diagnostics,\n"
+                b")\n"
+                b"from scripts.live_stand_playwright_evidence import (\n"
+                b"    _live_playwright_push_cleanup_observations as _live_playwright_push_cleanup_observations,\n"
+                b")\n"
+                b"from scripts.live_stand_playwright_evidence import (\n"
+                b"    _live_playwright_push_observations as _live_playwright_push_observations,\n"
+                b")\n"
+            ),
+        ),
+        (
+            (
+                b"    push_observations = _live_playwright_push_observations(stdout)\n"
+                b"    push_probe_observations = _live_playwright_push_probe_observations(stdout)\n"
+                b"    push_cleanup_observations = _live_playwright_push_cleanup_observations(stdout)\n"
+                b"    push_recipient_observations = _live_playwright_push_recipient_observations(stdout)\n"
+                b"    push_ledger_observations = _live_playwright_push_ledger_observations(stdout)\n"
+                b"    push_rotation_observations = _live_playwright_push_rotation_observations(stdout)\n"
+                b"    story_memory_records = _live_playwright_story_memory_records(stdout)\n"
+                b"    story_memory_cycle_trace_diagnostics = (\n"
+                b"        _live_playwright_story_memory_cycle_trace_diagnostics(stdout)\n"
+            ),
+            (
+                b"    push_observations = _live_playwright_push_observations(stdout)\n"
+                b"    push_probe_observations = _live_playwright_push_probe_observations(stdout)\n"
+                b"    push_cleanup_observations = _live_playwright_push_cleanup_observations(stdout)\n"
+                b"    push_recipient_observations = _live_playwright_push_recipient_observations(stdout)\n"
+                b"    push_rotation_observations = _live_playwright_push_rotation_observations(stdout)\n"
+                b"    story_memory_records = _live_playwright_story_memory_records(stdout)\n"
+                b"    story_memory_cycle_trace_diagnostics = (\n"
+                b"        _live_playwright_story_memory_cycle_trace_diagnostics(stdout)\n"
+            ),
+        ),
+        (
+            (
+                b"    for project, retry, scenario, check, subscription in push_recipient_observations:\n"
+                b"        print(\n"
+                b'            f"live E2E push recipient project={project} retry={retry} "\n'
+                b'            f"scenario={scenario} check={check} subscription={subscription}",\n'
+                b"            flush=True,\n"
+                b"        )\n"
+                b"    for project, retry, scenario, record in push_ledger_observations:\n"
+                b"        print(\n"
+                b'            f"live E2E push ledger project={project} retry={retry} "\n'
+                b'            f"scenario={scenario} {record}",\n'
+                b"            flush=True,\n"
+                b"        )\n"
+                b"    for project, retry, scenario, phase, ordinal, prefix in push_rotation_observations:\n"
+                b"        print(\n"
+            ),
+            (
+                b"    for project, retry, scenario, check, subscription in push_recipient_observations:\n"
+                b"        print(\n"
+                b'            f"live E2E push recipient project={project} retry={retry} "\n'
+                b'            f"scenario={scenario} check={check} subscription={subscription}",\n'
+                b"            flush=True,\n"
+                b"        )\n"
+                b"    for project, retry, scenario, phase, ordinal, prefix in push_rotation_observations:\n"
+                b"        print(\n"
+            ),
+        ),
+        (
+            (
+                b'                    "LIVE_BASE_URL": _stand_base_url(ports),\n'
+                b'                    "LIVE_MAILPIT_URL": f"http://127.0.0.1:{ports[\'MAILPIT\']}",\n'
+                b"                    LIVE_PRIMARY_REPOSITORY_ROOT_ENV: primary_repository_root,\n"
+                b'                    "TEST_PASSWORD": admin_password,\n'
+                b"                    # A missing push is looked up in this project's database.\n"
+                b'                    "LIVE_STAND_PROJECT": owner.project_name,\n'
+                b"                }\n"
+                b"            )\n"
+                b"            if IN_PLACE_MODE:\n"
+                b'                playwright_environment["LIVE_STAND_STATE_ROOT"] = str(\n'
+            ),
+            (
+                b'                    "LIVE_BASE_URL": _stand_base_url(ports),\n'
+                b'                    "LIVE_MAILPIT_URL": f"http://127.0.0.1:{ports[\'MAILPIT\']}",\n'
+                b"                    LIVE_PRIMARY_REPOSITORY_ROOT_ENV: primary_repository_root,\n"
+                b'                    "TEST_PASSWORD": admin_password,\n'
+                b"                }\n"
+                b"            )\n"
+                b"            if IN_PLACE_MODE:\n"
+                b'                playwright_environment["LIVE_STAND_STATE_ROOT"] = str(\n'
+            ),
+        ),
+        (
+            (
+                b"            probe_ids.clear()\n"
+                b"            reset_probe_markers.clear()\n"
+                b"            container_pin = None\n"
+                b'            playwright_environment.pop("TEST_PASSWORD", None)\n'
+                b'            playwright_environment.pop("LIVE_STAND_PROJECT", None)\n'
+                b'            playwright_environment.pop("LIVE_BASE_URL", None)\n'
+                b'            playwright_environment.pop("LIVE_MAILPIT_URL", None)\n'
+                b"            playwright_environment.pop(LIVE_PRIMARY_REPOSITORY_ROOT_ENV, None)\n"
+                b'            playwright_environment.pop("LIVE_STAND_STATE_ROOT", None)\n'
+            ),
+            (
+                b"            probe_ids.clear()\n"
+                b"            reset_probe_markers.clear()\n"
+                b"            container_pin = None\n"
+                b'            playwright_environment.pop("TEST_PASSWORD", None)\n'
+                b'            playwright_environment.pop("LIVE_BASE_URL", None)\n'
+                b'            playwright_environment.pop("LIVE_MAILPIT_URL", None)\n'
+                b"            playwright_environment.pop(LIVE_PRIMARY_REPOSITORY_ROOT_ENV, None)\n"
+                b'            playwright_environment.pop("LIVE_STAND_STATE_ROOT", None)\n'
+            ),
+        ),
+    ),
+    _PUSHLEDGER_LEDGER: (
+        (
+            _PUSHLEDGER_PINS[_PUSHLEDGER_LIVE][1].hex().encode("ascii"),
+            _PUSHLEDGER_PINS[_PUSHLEDGER_LIVE][0].hex().encode("ascii"),
+        ),
+    ),
+    _PUSHLEDGER_POLICY: (
+        (
+            (
+                b"          8,\n"
+                b"          220,\n"
+                b"          186,\n"
+                b"          169,\n"
+                b"          169,\n"
+                b"          72,\n"
+                b"          157,\n"
+                b"          232,\n"
+                b"          146,\n"
+                b"          102,\n"
+                b"          234,\n"
+                b"          158,\n"
+                b"          32,\n"
+                b"          53,\n"
+                b"          89,\n"
+                b"          119,\n"
+                b"          42,\n"
+                b"          155,\n"
+                b"          25,\n"
+                b"          190"
+            ),
+            (
+                b"          49,\n"
+                b"          252,\n"
+                b"          224,\n"
+                b"          154,\n"
+                b"          213,\n"
+                b"          223,\n"
+                b"          174,\n"
+                b"          198,\n"
+                b"          184,\n"
+                b"          249,\n"
+                b"          124,\n"
+                b"          110,\n"
+                b"          237,\n"
+                b"          142,\n"
+                b"          175,\n"
+                b"          169,\n"
+                b"          97,\n"
+                b"          48,\n"
+                b"          93,\n"
+                b"          96"
+            ),
+        ),
+    ),
+}
+
+
+def _pushledger_source_predecessor(path: str, actual: bytes) -> bytes:
+    pins = _PUSHLEDGER_PINS.get(path)
+    if isinstance(actual, _ProjectedDigest) or pins is None:
+        return actual
+    previous, current = pins
+    digest = hashlib.sha256(actual).digest()
+    if digest == previous:
+        return actual
+    message = f"conditional disposition source file SHA-256 changed: {path}"
+    assert digest == current, message
+    restored = actual
+    for current_fragment, predecessor_fragment in _PUSHLEDGER_REVERSALS[path]:
+        assert restored.count(current_fragment) == 1, message
+        assert restored.count(predecessor_fragment) == 0, message
+        restored = restored.replace(current_fragment, predecessor_fragment, 1)
+    assert hashlib.sha256(restored).digest() == previous, message
+    return restored
+
+
+def _pushledger_source_if_current(path: str, actual: bytes) -> bytes:
+    if (
+        not isinstance(actual, _ProjectedDigest)
+        and path in _PUSHLEDGER_PINS
+        and hashlib.sha256(actual).digest() == _PUSHLEDGER_PINS[path][1]
+    ):
+        return _pushledger_source_predecessor(path, actual)
+    return actual
+
+
+def _pushledger_identity(generation: int) -> list[int]:
+    return _nov15_identity(_PUSHLEDGER_PINS[_PUSHLEDGER_LIVE][generation].hex())
+
+
+def _pushledger_current_view(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Forward-project the previous live stand identity to the live one."""
+    rebound = copy.deepcopy(records)
+    holders = [
+        row
+        for row in rebound
+        if isinstance(row, dict)
+        and row.get("identity", {}).get("path") == _PUSHLEDGER_LEDGER
+        and row["identity"].get("hashed_secret_bytes") == _pushledger_identity(0)
+    ]
+    assert len(holders) <= 1, "predecessor companion digest must appear at most once"
+    for row in holders:
+        row["identity"]["hashed_secret_bytes"] = _pushledger_identity(1)
+    return rebound
+
+
+def _pushledger_live_bytes(path: str) -> bytes:
+    return (_CLEANUP1212_ROOT / path).read_bytes()
+
+
+def test_pushledger_rebind_restores_exact_predecessors() -> None:
+    for path, (previous, current) in _PUSHLEDGER_PINS.items():
+        live = _pushledger_live_bytes(path)
+        assert hashlib.sha256(live).digest() == current
+        restored = _pushledger_source_predecessor(path, live)
+        assert hashlib.sha256(restored).digest() == previous
+        assert _pushledger_source_predecessor(path, restored) == restored
+        assert _pushledger_source_if_current(path, live) == restored
+        assert _pushledger_source_if_current(path, restored) == restored
+        # An unknown generation passes through to the older layers unchanged.
+        assert _pushledger_source_if_current(path, live + b"\n") == live + b"\n"
+        # Every older layer sees the generation below this one.
+        assert _kindedge_source_if_current(path, live) == _kindedge_source_if_current(
+            path, restored
+        )
+    assert _pushledger_source_predecessor("unrelated", b"same") == b"same"
+    assert _pushledger_source_if_current("unrelated", b"same") == b"same"
+
+
+def test_pushledger_rebind_changes_one_identity_and_adds_none() -> None:
+    ledger_live = _pushledger_live_bytes(_PUSHLEDGER_LEDGER)
+    previous_digest, current_digest = _PUSHLEDGER_PINS[_PUSHLEDGER_LIVE]
+    assert ledger_live.count(current_digest.hex().encode("ascii")) == 1
+    assert previous_digest.hex().encode("ascii") not in ledger_live
+    live = _pushledger_live_bytes(_PUSHLEDGER_POLICY)
+    records = json.loads(live)["records"]
+    previous = json.loads(_pushledger_source_predecessor(_PUSHLEDGER_POLICY, live))[
+        "records"
+    ]
+    assert len(records) == len(previous) == 524
+    changed = [
+        index
+        for index, (row, prior) in enumerate(zip(records, previous, strict=True))
+        if row != prior
+    ]
+    assert changed == [_PUSHLEDGER_RECORD]
+    row, prior = records[_PUSHLEDGER_RECORD], previous[_PUSHLEDGER_RECORD]
+    assert {key for key in row if row[key] != prior[key]} == {"identity"}
+    assert _pushledger_current_view(previous) == records
+    assert _pushledger_current_view(records) == records
+    with pytest.raises(AssertionError, match="must appear at most once"):
+        _pushledger_current_view([*previous, prior])
+    root = Path(__file__).resolve().parents[1]
+    assert (
+        len(json.loads((root / _PUSHLEDGER_LEDGER).read_bytes())["dispositions"]) == 15
+    )
+    baseline = json.loads((root / ".secrets.baseline").read_bytes())
+    assert sum(len(findings) for findings in baseline["results"].values()) == 242
+
+
+@pytest.mark.parametrize(
+    ("path", "index"),
+    [
+        (path, index)
+        for path in sorted(_PUSHLEDGER_REVERSALS)
+        for index in range(len(_PUSHLEDGER_REVERSALS[path]))
+    ],
+)
+@pytest.mark.parametrize("mutation", ["duplicate", "missing", "moved"])
+def test_pushledger_structural_checks_decide_for_a_pinned_edit(
+    path: str, index: int, mutation: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    actual = _pushledger_live_bytes(path)
+    current_fragment, predecessor_fragment = _PUSHLEDGER_REVERSALS[path][index]
+    assert actual.count(current_fragment) == 1
+    if mutation == "duplicate":
+        changed = actual.replace(current_fragment, current_fragment * 2, 1)
+    elif mutation == "missing":
+        changed = actual.replace(current_fragment, b"", 1)
+    else:
+        changed = actual.replace(current_fragment, predecessor_fragment, 1)
+        changed += current_fragment
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _pushledger_source_predecessor(path, changed)
+    previous, _ = _PUSHLEDGER_PINS[path]
+    # Pin the edited bytes as current so only the fragment checks decide.
+    monkeypatch.setitem(
+        _PUSHLEDGER_PINS, path, (previous, hashlib.sha256(changed).digest())
+    )
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _pushledger_source_predecessor(path, changed)

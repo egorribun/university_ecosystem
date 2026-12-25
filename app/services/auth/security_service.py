@@ -26,7 +26,7 @@ class AuthSecurityService:
             self._fail()
 
     async def handle_mfa_ttl(self, session: ActiveSession) -> bool:
-        ttl = max(0, getattr(settings, "mfa_step_up_ttl_seconds", 0))
+        ttl = max(0, settings.mfa_step_up_ttl_seconds)
         if ttl > 0 and session.mfa_verified_at is not None:
             now = datetime.now(UTC)
             verified_at = session.mfa_verified_at

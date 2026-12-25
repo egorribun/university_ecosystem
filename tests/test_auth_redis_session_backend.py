@@ -367,3 +367,14 @@ async def test_service_revocation_removes_the_cached_session(monkeypatch) -> Non
         set_rate_limit_client_factory(None)
         await cache.aclose()
         await revocation.aclose()
+
+
+@pytest.mark.asyncio
+async def test_the_null_backend_revokes_with_the_expiry_of_the_session(monkeypatch):
+    revoke = AsyncMock()
+    monkeypatch.setattr(service_rs.RedisSessionService, "revoke_session", revoke)
+    expires_at = datetime(2030, 1, 2, 3, 4, tzinfo=UTC)
+
+    await rs.NullSessionBackend().revoke_session("session-jti", expires_at=expires_at)
+
+    revoke.assert_awaited_once_with("session-jti", expires_at=expires_at)

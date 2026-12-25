@@ -288,6 +288,22 @@ describe("SmartImage defensive and responsive branches", () => {
     expect(onError).toHaveBeenCalledTimes(2)
   })
 
+  it("does not request a failed address again after an image without one also failed", () => {
+    const picture = (srcRaw: string | undefined) => (
+      <SmartImage srcRaw={srcRaw} fallback="/fallback.png" alt="remembered" />
+    )
+    const view = render(picture("/media/broken.png"))
+    const image = screen.getByRole("img", { name: "remembered" })
+    fireEvent.error(image)
+
+    view.rerender(picture(undefined))
+    fireEvent.error(image)
+    view.rerender(picture("/media/broken.png"))
+
+    expect(image).toHaveAttribute("src", "http://localhost:3000/fallback.png")
+    expect(image).not.toHaveAttribute("srcset")
+  })
+
   it("retries the primary image immediately when srcRaw changes after failure", () => {
     const { rerender } = render(
       <SmartImage

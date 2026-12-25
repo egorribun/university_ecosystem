@@ -484,3 +484,9 @@ def test_private_attachment_response_forces_attachment_for_svg() -> None:
         response.headers["content-disposition"] == 'attachment; filename="vector.svg"'
     )
     assert response.headers["x-content-type-options"] == "nosniff"
+
+
+def test_an_encoded_leading_slash_does_not_hide_a_private_folder() -> None:
+    assert is_private_static_path("%2Fchat_uploads/chat_x/file.txt")
+    # A space is part of the folder name: this is another, public folder.
+    assert not is_private_static_path(" chat_uploads/chat_x/file.txt")

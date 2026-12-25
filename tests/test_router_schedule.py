@@ -7,6 +7,7 @@ for correct Content-Type, Content-Disposition, locale handling, and 404 paths.
 from __future__ import annotations
 
 import uuid
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -319,3 +320,11 @@ class TestDownloadScheduleIcs:
 
         assert response.status_code == 200
         assert "content-language" not in response.headers
+
+
+def test_a_group_without_a_name_attribute_is_filed_under_its_id() -> None:
+    group_id = uuid.uuid4()
+
+    assert _build_filename(SimpleNamespace(id=group_id)) == (
+        f"schedule-group-{group_id}.ics"
+    )

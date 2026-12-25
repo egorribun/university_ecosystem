@@ -89,7 +89,7 @@ class Notification(Base, UUID7PrimaryKeyMixin, UserFK):
     )
 
     def __init__(self, **kwargs: Any) -> None:
-        kwargs.pop("_allow_system_managed_assignment", False)
+        kwargs.pop("_allow_system_managed_assignment", None)
         super().__init__(**kwargs)
 
     def __repr__(self) -> str:
@@ -153,7 +153,7 @@ class NotificationQueueJob(Base, UUID7PrimaryKeyMixin):
         return f"<NotificationQueueJob(kind='{self.kind}', record_id={self.record_id})>"
 
     def __init__(self, **kwargs: Any) -> None:
-        kwargs.pop("_allow_system_managed_assignment", False)
+        kwargs.pop("_allow_system_managed_assignment", None)
         super().__init__(**kwargs)
 
 
@@ -235,7 +235,7 @@ class NotificationDelivery(Base, UUID7PrimaryKeyMixin):
         )
 
     def __init__(self, **kwargs: Any) -> None:
-        kwargs.pop("_allow_system_managed_assignment", False)
+        kwargs.pop("_allow_system_managed_assignment", None)
         super().__init__(**kwargs)
 
 
@@ -337,7 +337,7 @@ class PushSubscription(Base, UUID7PrimaryKeyMixin, UserFK):
         )
 
     def __init__(self, **kwargs: Any) -> None:
-        kwargs.pop("_allow_system_managed_assignment", False)
+        kwargs.pop("_allow_system_managed_assignment", None)
         super().__init__(**kwargs)
 
 

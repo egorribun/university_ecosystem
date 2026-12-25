@@ -10,6 +10,7 @@ with an ``AsyncMock`` returning canned result vectors; the NoScriptError / Redis
 
 from __future__ import annotations
 
+import asyncio
 from unittest.mock import AsyncMock
 
 import pytest
@@ -17,6 +18,7 @@ import redis.exceptions as rexc
 from redis.exceptions import NoScriptError, ResponseError
 
 from app.core.ratelimit.exceptions import RateLimitStorageUnavailable
+from app.core.ratelimit.models import RateLimitInfo
 from app.core.ratelimit.strategies import base
 from app.core.ratelimit.strategies import redis as redis_strat
 from app.core.ratelimit.strategies.base import set_rate_limit_client_factory
@@ -152,8 +154,6 @@ def test_lua_script_uses_argv4_nonce_instead_of_deterministic_math_random():
 async def test_concurrent_same_ms_calls_pass_distinct_argv4_nonces(
     monkeypatch: pytest.MonkeyPatch,
 ):
-    import asyncio
-
     monkeypatch.setattr(redis_strat.time, "time", lambda: 1700000000.123)
     seen_nonces: list[str] = []
 
@@ -196,3 +196,119 @@ async def test_noscript_eval_fallback_also_passes_argv4_nonce():
     nonce = eval_args[6]
     assert isinstance(nonce, str) and len(nonce) == 16
     assert eval_args[6] == fake.evalsha.await_args.args[6]
+
+
+@pytest.mark.parametrize(
+    ("limit", "window", "allowance"), [(0, 60, 0), (-3, 60, 0), (7, 0, 7), (7, -1, 7)]
+)
+@pytest.mark.asyncio
+async def test_a_switched_off_limit_allows_without_asking_redis(
+    limit, window, allowance
+):
+    fake = AsyncMock()
+    _install(fake)
+
+    info = await _strategy().check("k", limit, window)
+
+    assert info == RateLimitInfo(True, allowance, 0)
+    assert fake.mock_calls == []
+
+
+@pytest.mark.asyncio
+async def test_one_request_per_second_is_still_counted():
+    fake = AsyncMock()
+    fake.script_load.return_value = "sha-abc"
+    fake.evalsha.return_value = [1, 0, 0]
+    _install(fake)
+
+    await _strategy().check("k", 1, 1)
+
+    fake.evalsha.assert_awaited_once()
+
+
+@pytest.mark.parametrize("flushed", [False, True], ids=["evalsha", "eval"])
+@pytest.mark.asyncio
+async def test_redis_receives_the_window_of_this_request(flushed, monkeypatch):
+    monkeypatch.setattr(redis_strat.time, "time", lambda: 1_800_000_000.25)
+    monkeypatch.setattr(redis_strat.secrets, "token_hex", lambda size: "n" * size)
+    urls = []
+    fake = AsyncMock()
+    fake.script_load.return_value = "sha-abc"
+    if flushed:
+        fake.evalsha.side_effect = NoScriptError("gone")
+    fake.evalsha.return_value = [1, 4, 0]
+    fake.eval.return_value = [1, 4, 0]
+    set_rate_limit_client_factory(lambda url: urls.append(url) or fake)
+
+    await _strategy().check("user:1", 10, 60)
+
+    window = (1, "rate-limit:user:1", "10", "1800000000250", "60000", "n" * 8)
+    assert urls == [URL]
+    fake.script_load.assert_awaited_once_with(redis_strat._RATE_LIMIT_SCRIPT)
+    fake.evalsha.assert_awaited_once_with("sha-abc", *window)
+    if flushed:
+        fake.eval.assert_awaited_once_with(redis_strat._RATE_LIMIT_SCRIPT, *window)
+
+
+@pytest.mark.asyncio
+async def test_concurrent_first_requests_load_the_script_once():
+    fake = AsyncMock()
+
+    async def load(script):
+        # One turn of the loop: the other requests arrive while this one loads.
+        await asyncio.sleep(0)
+        return "sha-abc"
+
+    fake.script_load.side_effect = load
+    fake.evalsha.return_value = [1, 4, 0]
+    _install(fake)
+
+    await asyncio.gather(*[_strategy().check("k", 10, 60) for _ in range(3)])
+    await _strategy().check("k", 10, 60)
+
+    assert fake.script_load.await_count == 1
+    assert [call.args[0] for call in fake.evalsha.await_args_list] == ["sha-abc"] * 4
+
+
+@pytest.mark.parametrize(
+    ("answer", "expected"),
+    [
+        ([1, 0, 0], RateLimitInfo(True, 0, 0)),
+        ([0, 1, 0], RateLimitInfo(False, 1, 0)),
+        ([0, -1, 1001], RateLimitInfo(False, 0, 2)),
+    ],
+)
+@pytest.mark.asyncio
+async def test_the_answer_of_redis_is_reported_in_whole_seconds(answer, expected):
+    fake = AsyncMock()
+    fake.script_load.return_value = "sha-abc"
+    fake.evalsha.return_value = answer
+    _install(fake)
+
+    assert await _strategy().check("k", 10, 60) == expected
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        "unknown command 'EVALSHA'",
+        "NOSCRIPT No matching script",
+        "ERR scripting is disabled",
+    ],
+)
+@pytest.mark.asyncio
+async def test_a_server_without_scripting_says_why_the_limit_moved(answer):
+    refusal = ResponseError(answer)
+    fake = AsyncMock()
+    fake.script_load.return_value = "sha-abc"
+    fake.evalsha.side_effect = refusal
+    _install(fake)
+
+    with pytest.raises(RateLimitStorageUnavailable) as raised:
+        await _strategy().check("k", 10, 60)
+
+    assert str(raised.value) == (
+        "Redis Cluster does not support Lua scripting (EVAL/EVALSHA); "
+        "falling back to in-process sliding-window strategy."
+    )
+    assert raised.value.__cause__ is refusal

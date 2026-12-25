@@ -152,6 +152,14 @@ describe("the profile broadcast reaches other tabs only", () => {
     )
   })
 
+  it("closes the channel it opened only to tell the other tabs", () => {
+    const close = vi.spyOn(NativeBroadcastChannel.prototype, "close")
+
+    broadcastProfileEvent({ type: "mfa-cleared" })
+
+    expect(close).toHaveBeenCalledOnce()
+  })
+
   it("keeps one working subscription through StrictMode's replayed effects", async () => {
     const tab = renderTab(useProfileSync, { reactStrictMode: true })
     const other = openOtherTab()

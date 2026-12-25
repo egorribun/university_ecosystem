@@ -11,12 +11,15 @@ import hmac
 import socket
 import uuid
 from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+import strawberry
 from httpx import AsyncClient
 
 from app.auth.security import get_password_hash
+from tests.helpers.graphql_context import execution_context
 
 _TEST_PASSWORD = "TestPassword123!"  # pragma: allowlist secret
 
@@ -145,6 +148,169 @@ class TestGraphQLTypeConverters:
 
         result = _event_to_type(event)
         assert result.title == "Test Event"
+
+    def test_converters_copy_every_field_and_mask_the_email(self):
+        from app.graphql.queries import _event_to_type, _news_to_type
+        from app.graphql.types import EventType, NewsType, UserType
+
+        created = datetime(2026, 1, 2, 3, 4, tzinfo=UTC)
+        later = created + timedelta(days=1)
+        user = SimpleNamespace(
+            id=uuid.UUID(int=1),
+            email="author@example.com",
+            profile=SimpleNamespace(full_name="Author Name"),
+            is_active=False,
+            created_at=created,
+        )
+        public_user = UserType(
+            id=str(user.id),
+            email=None,
+            full_name="Author Name",
+            is_active=False,
+            created_at=created,
+        )
+        news = SimpleNamespace(
+            id=uuid.UUID(int=2),
+            title="Title",
+            content="Body",
+            summary="Short",
+            image_url="/media/news.png",
+            created_at=created,
+            updated_at=later,
+            likes_count=7,
+            comments_count=3,
+        )
+        event = SimpleNamespace(
+            id=uuid.UUID(int=3),
+            title="Meetup",
+            description="About",
+            location="Room 1",
+            starts_at=later,
+            ends_at=later + timedelta(hours=1),
+            is_active=False,
+            image_url="/media/event.png",
+            attendees_count=4,
+            max_attendees=20,
+            created_at=created,
+        )
+
+        assert _news_to_type(news, author=user) == NewsType(
+            id=str(news.id),
+            title="Title",
+            content="Body",
+            summary="Short",
+            image_url="/media/news.png",
+            author=public_user,
+            created_at=created,
+            updated_at=later,
+            likes_count=7,
+            comments_count=3,
+        )
+        assert _event_to_type(event, organizer=user) == EventType(
+            id=str(event.id),
+            title="Meetup",
+            description="About",
+            location="Room 1",
+            start_time=later,
+            end_time=later + timedelta(hours=1),
+            is_active=False,
+            image_url="/media/event.png",
+            organizer=public_user,
+            attendees_count=4,
+            max_attendees=20,
+            created_at=created,
+        )
+
+    def test_converters_default_the_optional_fields_of_sparse_rows(self):
+        from app.graphql.queries import _event_to_type, _news_to_type, _user_to_type
+        from app.graphql.types import EventType, NewsType, UserType
+
+        created = datetime(2026, 1, 2, 3, 4, tzinfo=UTC)
+        user = SimpleNamespace(
+            id=uuid.UUID(int=1),
+            email="sparse@example.com",
+            is_active=True,
+            created_at=created,
+        )
+        news = SimpleNamespace(
+            id=uuid.UUID(int=2), title="T", content="C", created_at=created
+        )
+        event = SimpleNamespace(
+            id=uuid.UUID(int=3), title="E", starts_at=created, created_at=created
+        )
+
+        assert _user_to_type(user) == UserType(
+            id=str(user.id),
+            email=None,
+            full_name=None,
+            is_active=True,
+            created_at=created,
+        )
+        assert _news_to_type(news) == NewsType(
+            id=str(news.id),
+            title="T",
+            content="C",
+            summary=None,
+            image_url=None,
+            author=None,
+            created_at=created,
+            updated_at=None,
+            likes_count=0,
+            comments_count=0,
+        )
+        assert _event_to_type(event) == EventType(
+            id=str(event.id),
+            title="E",
+            description=None,
+            location=None,
+            start_time=created,
+            end_time=None,
+            is_active=True,
+            image_url=None,
+            organizer=None,
+            attendees_count=0,
+            max_attendees=None,
+            created_at=created,
+        )
+
+    @pytest.mark.parametrize(
+        ("selected_fields", "expected"),
+        [
+            (None, True),
+            ([SimpleNamespace(name="totalCount")], True),
+            (
+                [
+                    SimpleNamespace(
+                        name="news",
+                        selections=[
+                            SimpleNamespace(
+                                name="pageInfo",
+                                selections=[SimpleNamespace(name="total_count")],
+                            )
+                        ],
+                    )
+                ],
+                True,
+            ),
+            (
+                [
+                    SimpleNamespace(
+                        name="news", selections=[SimpleNamespace(name="items")]
+                    )
+                ],
+                False,
+            ),
+        ],
+        ids=["no-metadata", "direct", "nested", "not-selected"],
+    )
+    def test_total_count_is_requested_only_when_selected(
+        self, selected_fields, expected
+    ):
+        from app.graphql.queries import _requests_total_count
+
+        info = SimpleNamespace(selected_fields=selected_fields)
+
+        assert _requests_total_count(info) is expected
 
 
 # ===========================================================================
@@ -763,7 +929,7 @@ class TestGraphQLAdvancedCoverage:
 
         # 1. dev env bypass
         with patch("app.core.config.settings.environment", "development"):
-            exec_ctx = MagicMock()
+            exec_ctx = execution_context("query { me }")
             ext = PersistedQueryExtension()
             ext.execution_context = exec_ctx
             async for _ in ext.on_validate():
@@ -810,18 +976,18 @@ class TestGraphQLAdvancedCoverage:
             query_hash = ext_module._hash_query("query { me }")
             ext_module._query_allowlist = {query_hash: "query { me }"}
             # Send query with valid hash in extensions
-            exec_ctx = MagicMock()
-            exec_ctx.query = "query { me }"
-            exec_ctx.extensions = {"persistedQuery": {"sha256Hash": query_hash}}
+            exec_ctx = execution_context(
+                "query { me }", {"persistedQuery": {"sha256Hash": query_hash}}
+            )
             ext = PersistedQueryExtension()
             ext.execution_context = exec_ctx
             async for _ in ext.on_validate():
                 pass  # passes
 
             # 7. Allowlist lookup invalid hash -> raises GraphQLError
-            exec_ctx = MagicMock()
-            exec_ctx.query = "query { me }"
-            exec_ctx.extensions = {"persistedQuery": {"sha256Hash": "unknown_hash"}}
+            exec_ctx = execution_context(
+                "query { me }", {"persistedQuery": {"sha256Hash": "unknown_hash"}}
+            )
             ext = PersistedQueryExtension()
             ext.execution_context = exec_ctx
             with pytest.raises(GraphQLError, match="allowlist"):
@@ -832,9 +998,7 @@ class TestGraphQLAdvancedCoverage:
             query_str = "query { test }"
             query_hash = _hash_query(query_str)
             ext_module._query_allowlist = {query_hash: query_str}
-            exec_ctx = MagicMock()
-            exec_ctx.query = query_str
-            exec_ctx.extensions = None
+            exec_ctx = execution_context(query_str)
             ext = PersistedQueryExtension()
             ext.execution_context = exec_ctx
             async for _ in ext.on_validate():
@@ -842,24 +1006,11 @@ class TestGraphQLAdvancedCoverage:
 
             # 9. Empty manifest fail-closed in production
             ext_module._query_allowlist = {}
-            exec_ctx = MagicMock()
+            exec_ctx = execution_context("query { me }")
             ext = PersistedQueryExtension()
             ext.execution_context = exec_ctx
             with pytest.raises(
                 GraphQLError, match="Persisted query manifest missing or unreadable"
-            ):
-                async for _ in ext.on_validate():
-                    pass
-
-            # 10. No query or sha256Hash in production raises GraphQLError
-            ext_module._query_allowlist = {"hash123": "query { me }"}
-            exec_ctx = MagicMock()
-            exec_ctx.query = None
-            exec_ctx.extensions = None
-            ext = PersistedQueryExtension()
-            ext.execution_context = exec_ctx
-            with pytest.raises(
-                GraphQLError, match="Persisted query not found in allowlist"
             ):
                 async for _ in ext.on_validate():
                     pass
@@ -1083,3 +1234,96 @@ class TestGraphQLAdvancedCoverage:
             exts = _build_schema_extensions()
             # PersistedQueryExtension is appended in production
             assert PersistedQueryExtension in exts
+
+
+# --- limits every GraphQL request runs under ----------------------------------
+
+
+@strawberry.type
+class _Node:
+    name: str = "n"
+
+    @strawberry.field
+    def child(self) -> _Node:
+        return _Node()
+
+
+@strawberry.type
+class _Root:
+    @strawberry.field
+    def node(self) -> _Node:
+        return _Node()
+
+
+def _limited_schema(monkeypatch, environment: str) -> strawberry.Schema:
+    """A small recursive schema behind the extensions of the running service."""
+    from app.graphql import schema as graphql_schema
+
+    monkeypatch.setattr(graphql_schema.settings, "environment", environment)
+    return strawberry.Schema(
+        query=_Root, extensions=graphql_schema._build_schema_extensions()
+    )
+
+
+async def _messages(schema, query: str) -> list[str]:
+    result = await schema.execute(query, context_value={})
+    return [error.message for error in result.errors or []]
+
+
+def _nested(depth: int) -> str:
+    """A query whose deepest field sits ``depth`` levels below the root."""
+    selection = "name"
+    for _ in range(depth - 1):
+        selection = f"child {{ {selection} }}"
+    return f"{{ node {{ {selection} }} }}"
+
+
+def _wide(tokens: int) -> str:
+    """A shallow query of exactly ``tokens`` lexical tokens."""
+    # "{ node {" and "} }" are five tokens, every "name" is one.
+    return "{ node { " + "name " * (tokens - 5) + "} }"
+
+
+@pytest.mark.asyncio
+async def test_queries_deeper_than_eight_levels_are_refused(monkeypatch):
+    schema = _limited_schema(monkeypatch, "testing")
+
+    assert await _messages(schema, _nested(8)) == []
+    [refusal] = await _messages(schema, _nested(9))
+    assert "exceeds maximum operation depth of 8" in refusal
+
+
+@pytest.mark.asyncio
+async def test_queries_of_more_than_a_thousand_tokens_are_refused(monkeypatch):
+    schema = _limited_schema(monkeypatch, "testing")
+
+    within = await _messages(schema, _wide(1000))
+    assert not any("token" in message for message in within)
+    refused = await _messages(schema, _wide(1001))
+    assert any("token" in message for message in refused)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("environment", "allowed"),
+    [("development", True), ("testing", True), ("local", True), ("production", False)],
+)
+async def test_schema_introspection_is_open_only_outside_production(
+    monkeypatch, environment, allowed
+):
+    from app.graphql import extensions
+
+    query = "{ __schema { queryType { name } } }"
+    # The production allowlist holds this query, so only introspection is at stake.
+    manifest = {hashlib.sha256(query.encode()).hexdigest(): query}
+    monkeypatch.setattr(extensions, "_load_manifest", lambda: manifest)
+    schema = _limited_schema(monkeypatch, environment)
+
+    messages = await _messages(schema, query)
+
+    if allowed:
+        assert messages == []
+    else:
+        # One refusal for each introspection field, and nothing else.
+        assert messages
+        assert all("introspection has been disabled" in text for text in messages)

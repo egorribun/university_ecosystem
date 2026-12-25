@@ -744,3 +744,15 @@ async def test_validation_report_of_the_reset_flow_ignores_only_a_trailing_slash
     )
 
     assert set(json.loads(response.body)["detail"][0]) == members
+
+
+@pytest.mark.parametrize(
+    ("location", "pointer"),
+    [
+        ((), ""),
+        (("body", "items", 0), "/body/items/0"),
+        (("a/b", "c~d"), "/a~1b/c~0d"),
+    ],
+)
+def test_validation_location_becomes_a_json_pointer(location, pointer) -> None:
+    assert _loc_to_pointer(location) == pointer

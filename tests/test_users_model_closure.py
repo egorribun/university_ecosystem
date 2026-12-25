@@ -2,7 +2,15 @@ from __future__ import annotations
 
 import uuid
 
+import pytest
+
 from app.models.enums import UserRole
+from app.models.notifications import (
+    Notification,
+    NotificationDelivery,
+    NotificationQueueJob,
+    PushSubscription,
+)
 from app.models.users import (
     EducationPath,
     InviteCode,
@@ -10,6 +18,8 @@ from app.models.users import (
     UserPreferences,
     UserProfile,
 )
+
+STORED_HASH = "hash"
 
 
 def test_user_constructor_materializes_nested_dicts_and_aliases():
@@ -82,3 +92,53 @@ def test_system_managed_pop_argument_is_removed_from_other_models():
         code="CODE", role="student", _allow_system_managed_assignment=True
     )
     assert invite.code == "CODE"
+
+
+@pytest.mark.parametrize("flag", [{}, {"_allow_system_managed_assignment": True}])
+@pytest.mark.parametrize(
+    "model",
+    [
+        User,
+        InviteCode,
+        Notification,
+        PushSubscription,
+        NotificationQueueJob,
+        NotificationDelivery,
+    ],
+)
+def test_constructors_consume_the_system_managed_marker(model, flag):
+    instance = model(id=uuid.UUID(int=1), **flag)
+
+    assert instance.id == uuid.UUID(int=1)
+    assert not hasattr(instance, "_allow_system_managed_assignment")
+
+
+@pytest.mark.parametrize("alias", ["profile", "profile_detail"])
+def test_user_takes_the_profile_under_either_name(alias):
+    profile = UserProfile(full_name="Either")
+
+    assert User(**{alias: profile}).profile is profile
+
+
+def test_user_factory_passes_every_value_through():
+    profile = UserProfile(full_name="Factory")
+    education = EducationPath(program="Chemistry")
+
+    user = User.create(
+        email="new@example.com",
+        hashed_password=STORED_HASH,
+        profile=profile,
+        education_path=education,
+    )
+
+    assert user.email == "new@example.com"
+    assert user.is_active is True
+    assert user.profile is profile
+    assert user.education_path is education
+
+
+def test_push_subscription_repr_shows_only_the_start_of_the_endpoint():
+    subscription = PushSubscription(endpoint="abcdefghij" * 3)
+
+    assert "abcdefghijabcdefghij...'" in repr(subscription)
+    assert "abcdefghijabcdefghija" not in repr(subscription)

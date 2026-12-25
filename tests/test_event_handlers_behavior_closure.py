@@ -356,7 +356,9 @@ async def test_message_handler_successfully_notifies_with_reply(monkeypatch):
     monkeypatch.setattr(event_handlers, "async_session", lambda: _session(db))
 
     with (
-        patch("app.repositories.chat_repository.ChatRepository", return_value=repo),
+        patch(
+            "app.repositories.chat_repository.ChatRepository", return_value=repo
+        ) as repo_class,
         patch(
             "app.services.chat.notification_service.ChatNotificationService"
         ) as service_class,
@@ -366,6 +368,8 @@ async def test_message_handler_successfully_notifies_with_reply(monkeypatch):
             MessageSent(message_id=message_id, chat_id=chat_id)
         )
 
+    repo_class.assert_called_once_with(db)
+    service_class.assert_called_once_with(db)
     assert message.sender is sender
     repo.get_message_by_id.assert_awaited_once_with(
         reply_id, user_id=sender_id, chat_id=chat_id

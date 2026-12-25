@@ -255,7 +255,6 @@ const Register = () => {
                       { value: "admin", label: t("auth:register.role.admin") },
                     ]}
                     disabled={controlsDisabled}
-                    placeholder={t("auth:fields.role")}
                     // Same control radius as the inputs: not a pill among rectangles.
                     triggerClassName={authInputClassName}
                   />

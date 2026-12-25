@@ -11,6 +11,7 @@ import pytest
 import app.models as models
 from app.services import business_gauges
 from app.tasks import cleanups
+from tests.helpers.log_events import captured_log_events
 
 
 async def _session(db, user, *, seen: timedelta, revoked: bool = False, jti: str):
@@ -72,3 +73,71 @@ async def test_scheduler_task_delegates_to_refresh():
     with patch.object(cleanups, "refresh_business_gauges") as refresh:
         await cleanups.refresh_business_gauges_task()
     refresh.assert_awaited_once_with()
+
+
+_NOW = datetime(2026, 5, 20, 12, 0, tzinfo=UTC)
+
+
+class _HostClock(datetime):
+    """A host five hours ahead of UTC."""
+
+    @classmethod
+    def now(cls, tz=None):
+        return _NOW if tz else (_NOW + timedelta(hours=5)).replace(tzinfo=None)
+
+
+async def _seen_at(db, user, moment: datetime, jti: str) -> None:
+    db.add(
+        models.ActiveSession(
+            user_id=user.id,
+            jti=jti,
+            expires_at=_NOW + timedelta(days=1),
+            last_seen_at=moment,
+        )
+    )
+    await db.flush()
+
+
+@pytest.mark.asyncio
+async def test_empty_database_reports_zero_and_logs_the_values(db_session):
+    with captured_log_events(business_gauges) as events:
+        values = await business_gauges.refresh_business_gauges(db=db_session)
+
+    assert values == {"daily": 0, "weekly": 0, "mfa": 0}
+    assert events == [
+        {
+            "event": "business_gauges_refreshed",
+            "log_level": "debug",
+            "extra": values,
+        }
+    ]
+
+
+@pytest.mark.asyncio
+async def test_activity_windows_end_at_the_given_moment(db_session, user_factory):
+    edge = await user_factory(mfa_default_method="totp")
+    older = await user_factory()
+    await _seen_at(db_session, edge, _NOW - timedelta(days=1), "edge")
+    await _seen_at(db_session, older, _NOW - timedelta(days=1, seconds=1), "older")
+
+    @asynccontextmanager
+    async def factory():
+        yield db_session
+
+    with patch.object(business_gauges, "async_session", factory):
+        values = await business_gauges.refresh_business_gauges(now=_NOW)
+
+    assert values == {"daily": 1, "weekly": 2, "mfa": 1}
+
+
+@pytest.mark.asyncio
+async def test_the_current_moment_is_taken_in_utc(
+    db_session, user_factory, monkeypatch
+):
+    user = await user_factory()
+    await _seen_at(db_session, user, _NOW - timedelta(hours=23), "recent")
+    monkeypatch.setattr(business_gauges, "datetime", _HostClock)
+
+    values = await business_gauges.refresh_business_gauges(db=db_session)
+
+    assert values["daily"] == 1

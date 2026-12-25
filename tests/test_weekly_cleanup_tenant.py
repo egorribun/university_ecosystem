@@ -85,7 +85,10 @@ async def test_missing_or_drifted_postgres_fk_fails_before_any_cleanup(
     monkeypatch.setattr(cleanup, "async_session", lambda: db)
     stale = AsyncMock()
     monkeypatch.setattr(cleanup, "_delete_stale_subscriptions", stale)
-    with pytest.raises(RuntimeError, match="foreign key"):
+    with pytest.raises(
+        RuntimeError,
+        match=r"^Canonical subscription foreign key could not be verified$",
+    ):
         await cleanup.run_weekly_cleanup()
     stale.assert_not_awaited()
     db.commit.assert_not_awaited()
@@ -111,7 +114,9 @@ async def test_postgres_catalog_error_does_not_fall_back_to_delete(monkeypatch):
 @pytest.mark.asyncio
 async def test_unsupported_dialect_fails_before_sql():
     db = session(dialect="unknown")
-    with pytest.raises(RuntimeError, match="dialect"):
+    with pytest.raises(
+        RuntimeError, match=r"^Unsupported subscription cleanup dialect$"
+    ):
         await cleanup._delete_orphaned_subscriptions(db)
     db.execute.assert_not_awaited()
     db.commit.assert_not_awaited()

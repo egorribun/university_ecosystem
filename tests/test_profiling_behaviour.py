@@ -69,3 +69,51 @@ def test_pyroscope_configure_logs_exact_warning_when_package_is_missing(
             "Profiling will be disabled.",
         )
     ]
+
+
+@pytest.mark.parametrize(("value", "enabled"), [("TRUE", True), ("no", False)])
+def test_profiler_follows_the_environment(
+    monkeypatch: pytest.MonkeyPatch, value, enabled
+) -> None:
+    monkeypatch.setenv("ENABLE_PROFILING", value)
+
+    result = profiling.get_profiler()
+
+    assert isinstance(result, profiling.PyroscopeProfiler) is enabled
+
+
+@pytest.mark.parametrize(
+    ("configured", "address"),
+    [(None, "http://pyroscope:4040"), ("http://other:1", "http://other:1")],
+)
+def test_profiler_address_and_name(
+    monkeypatch: pytest.MonkeyPatch, configured, address
+) -> None:
+    monkeypatch.delenv("PYROSCOPE_SERVER_ADDRESS", raising=False)
+    if configured:
+        monkeypatch.setenv("PYROSCOPE_SERVER_ADDRESS", configured)
+
+    profiler = profiling.PyroscopeProfiler()
+
+    assert profiler.application_name == "university-backend"
+    assert profiler.server_address == address
+
+
+def test_failed_profiler_start_is_reported_and_not_fatal(
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    def refuse(**_kwargs: object) -> None:
+        raise RuntimeError("no server")
+
+    monkeypatch.setitem(sys.modules, "pyroscope", SimpleNamespace(configure=refuse))
+
+    logger = logging.getLogger("test.profiling.failed")
+    monkeypatch.setattr(profiling, "_logger", logger)
+
+    with caplog.at_level(logging.DEBUG, logger=logger.name):
+        PyroscopeProfiler().configure()
+
+    assert _logged(caplog, logger.name) == [
+        (logging.ERROR, "Failed to initialize Pyroscope: no server")
+    ]
