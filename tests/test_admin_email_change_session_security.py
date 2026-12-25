@@ -11,6 +11,7 @@ from uuid import uuid4
 import pytest
 from fastapi import HTTPException, Request, status
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 
 from app.api.deps.auth import _resolve_current_user
 from app.core.localization import resolve_locale, translate
@@ -20,6 +21,7 @@ from app.repositories.auth_repository import AuthRepository
 from app.repositories.unit_of_work import uow_from_session
 from app.repositories.user_repository import UserRepository
 from app.schemas.schemas import UserAdminUpdate
+from app.services.auth.email_change import confirm_email_change_locked
 from app.services.auth_service import AuthService, _hash_token
 from app.services.user.profile_service import UserProfileService
 from tests.fixtures.auth.auth_fixtures import create_access_token
@@ -176,3 +178,48 @@ async def test_admin_update_without_new_address_keeps_sessions(
         assert await mock_global_redis.exists(f"revoked:jti:{jti}") == 0
     assert await _unused(db_session, EmailChangeToken, user_id) == 1
     assert await _unused(db_session, PasswordResetToken, user_id) == 1
+
+
+@pytest.mark.parametrize("outcome", ["applied", "address-taken", "clash-on-save"])
+async def test_confirming_a_new_address(
+    db_session, test_user, mock_global_redis, monkeypatch, outcome: str
+) -> None:
+    user_id = test_user.id
+    target = await _seed_target(db_session, test_user)
+    auth_service = AuthService(
+        audit=MagicMock(),
+        auth_repo=AuthRepository(db_session),
+        user_repo=UserRepository(db_session),
+        session_repo=ActiveSessionRepository(db_session),
+        uow=uow_from_session(db_session),
+    )
+    request = _request("POST", "/auth/email/confirm")
+    request.scope["query_string"] = b"lang=ru"
+    if outcome == "address-taken":
+        monkeypatch.setattr(
+            auth_service.user_repo,
+            "check_email_exists",
+            AsyncMock(return_value=True),
+        )
+    if outcome == "clash-on-save":
+        monkeypatch.setattr(
+            auth_service.uow,
+            "flush",
+            AsyncMock(side_effect=IntegrityError("UPDATE", {}, Exception())),
+        )
+    if outcome != "applied":
+        with pytest.raises(HTTPException) as refused:
+            await confirm_email_change_locked(
+                auth_service, test_user, target.confirmation, request
+            )
+        assert refused.value.detail == "Этот email уже используется другим аккаунтом"
+    else:
+        await confirm_email_change_locked(
+            auth_service, test_user, target.confirmation, request
+        )
+        assert (
+            await db_session.scalar(
+                select(User.email_verified_at).where(User.id == user_id)
+            )
+            is not None
+        )

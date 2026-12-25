@@ -6,7 +6,11 @@ import sys
 from types import ModuleType, SimpleNamespace
 from unittest.mock import MagicMock, patch
 
+import pytest
+from openfeature import api as feature_api
+
 from app.core import feature_flags
+from tests.helpers.log_events import captured_log_events
 
 
 def test_ensure_provider_initializes_flagd_provider_successfully():
@@ -218,3 +222,59 @@ async def test_shutdown_feature_flags_allows_reinitialization_after_failure(
 
     flagd_module.FlagdProvider.assert_called_once()
     start_provider.assert_called_once_with(provider)
+
+
+def _provider(
+    monkeypatch: pytest.MonkeyPatch, *, default: bool, client: object
+) -> None:
+    monkeypatch.setattr(feature_flags, "_ensure_provider", lambda: None)
+    monkeypatch.setattr(
+        feature_api,
+        "get_provider_metadata",
+        lambda: SimpleNamespace(is_default_provider=default, name="gitops-provider"),
+    )
+    monkeypatch.setattr(feature_api, "get_client", lambda: client)
+    definition = SimpleNamespace(
+        name="sample-flag", default=True, description="A flag", config_path="flags"
+    )
+    monkeypatch.setattr(feature_flags, "_FLAG_DEFINITIONS", (definition,))
+
+
+def test_missing_flag_provider_is_reported(monkeypatch: pytest.MonkeyPatch) -> None:
+    _provider(monkeypatch, default=True, client=None)
+
+    with captured_log_events(feature_flags) as events:
+        snapshots = feature_flags.list_feature_flags()
+
+    assert snapshots
+    assert events == [
+        {
+            "event": "Feature flag diagnostics are using the OpenFeature no-op provider",
+            "log_level": "warning",
+        }
+    ]
+
+
+def test_flag_that_cannot_be_read_keeps_its_default(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    client = SimpleNamespace(
+        get_boolean_details=MagicMock(side_effect=LookupError("broken"))
+    )
+    _provider(monkeypatch, default=False, client=client)
+
+    with captured_log_events(feature_flags) as events:
+        snapshots = feature_flags.list_feature_flags()
+
+    assert [item["evaluation_reason"] for item in snapshots] == ["ERROR"] * len(
+        snapshots
+    )
+    assert {item["provider"] for item in snapshots} == {"gitops-provider"}
+    assert [item["enabled"] for item in snapshots] == [
+        item["default"] for item in snapshots
+    ]
+    first = events[0]
+    assert first["event"] == "Feature flag diagnostics failed for %s: %s"
+    assert first["log_level"] == "debug"
+    assert first["positional_args"][0] == snapshots[0]["name"]
+    assert str(first["positional_args"][1]) == "broken"

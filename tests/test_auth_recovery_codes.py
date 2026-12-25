@@ -48,8 +48,10 @@ async def unit_user_mfa(db_session: AsyncSession) -> User:
     await db_session.refresh(user)
 
     # Enroll TOTP
-    enrollment, _, _ = await mfa.start_totp_enrollment(db_session, user=user)
-    enrollment.confirmed_at = mfa._utcnow()
+    enrollment, _, _ = await mfa.start_totp_enrollment(
+        db_session, user=user, locale="en"
+    )
+    enrollment.confirmed_at = datetime.now(UTC)
     enrollment.is_active = True
     user.mfa_required = True
     user.mfa_default_method = mfa.MFA_METHOD_TOTP

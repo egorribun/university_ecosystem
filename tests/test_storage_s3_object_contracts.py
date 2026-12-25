@@ -332,6 +332,19 @@ async def test_foreign_address_does_not_exist() -> None:
     assert await _backend(_Store()).exists("https://other.example.com/a.bin") is False
 
 
+class _EveryKey(_Store):
+    """A store that holds whatever it is asked for and notes the requests."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.asked: list[tuple[str, str]] = []
+
+    async def head_object(self, *, Bucket: str, Key: str) -> None:
+        await asyncio.sleep(0)
+        self.asked.append((Bucket, Key))
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize(
     ("base_url", "address", "key"),
     [
@@ -343,12 +356,16 @@ async def test_foreign_address_does_not_exist() -> None:
         ("/media", "XA/b.png", "XA/b.png"),
     ],
 )
-def test_own_addresses_map_to_the_exact_key(
+async def test_own_addresses_reach_the_exact_key(
     base_url: str | None, address: str, key: str
 ) -> None:
-    assert S3Storage(bucket="media", base_url=base_url)._extract_key(address) == key
+    store = _EveryKey()
+
+    assert await _backend(store, base_url=base_url).exists(address) is True
+    assert store.asked == [("media", key)]
 
 
+@pytest.mark.asyncio
 @pytest.mark.parametrize(
     "address",
     [
@@ -367,8 +384,11 @@ def test_own_addresses_map_to_the_exact_key(
         "a\x1fb.png",
     ],
 )
-def test_foreign_or_ambiguous_addresses_have_no_key(address: str) -> None:
-    assert S3Storage(bucket="media")._extract_key(address) is None
+async def test_foreign_or_ambiguous_addresses_reach_no_object(address: str) -> None:
+    store = _EveryKey()
+
+    assert await _backend(store).exists(address) is False
+    assert store.asked == []
 
 
 @pytest.mark.parametrize(

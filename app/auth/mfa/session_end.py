@@ -78,6 +78,8 @@ async def challenge_session_ended(
                 client_fingerprint=client_fingerprint,
                 login_session_identifier=None,
                 active_session_identifier=bound_to,
+                # The answer is a boolean; a refusal text is never shown.
+                locale=None,
             )
     except (MfaOtpRejected, HTTPException):
         return False
