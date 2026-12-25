@@ -270,6 +270,7 @@ async def test_get_challenge_consumption_persists_state(
         challenge_type="totp-verify",
         user_id=user.id,
         consume=True,
+        locale="en",
     )
     assert consumed.consumed_at is not None
     assert consumed.state == ChallengeState.CONSUMED

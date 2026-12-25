@@ -6,6 +6,7 @@ Single responsibility: authenticate WebSocket upgrade requests.
 
 from __future__ import annotations
 
+import re
 import uuid
 from datetime import UTC, datetime
 from types import SimpleNamespace
@@ -158,9 +159,8 @@ async def get_user_from_ticket(ticket: str) -> tuple[User | None, str | None]:
             len(parts) != 3
             or not parts[0]
             or not parts[1]
-            or not 1 <= len(parts[2]) <= 19
-            or parts[2][0] not in "123456789"
-            or any(char not in "0123456789" for char in parts[2])
+            or not re.fullmatch("[1-9][0-9]{0,18}", parts[2])
+            or int(parts[2]) > 2**63 - 1
         ):
             logger.warning(
                 "WS ticket has malformed payload",
@@ -171,10 +171,7 @@ async def get_user_from_ticket(ticket: str) -> tuple[User | None, str | None]:
 
         user_id_str, jti, expiry_text = parts
         expires_at_seconds = int(expiry_text)
-        if (
-            expires_at_seconds > 2**63 - 1
-            or expires_at_seconds <= datetime.now(UTC).timestamp()
-        ):
+        if expires_at_seconds <= datetime.now(UTC).timestamp():
             return None, None
 
     except Exception as exc:  # RZ-22-01-JUSTIFIED: fail-closed auth — ticket validation failure returns None
