@@ -13,6 +13,7 @@ from uuid import UUID
 
 import pytest
 from sqlalchemy import select
+from sqlalchemy.dialects import postgresql
 from starlette.requests import Request
 
 from app.models.domain_events import StoredEvent
@@ -725,15 +726,31 @@ async def _seed_heads(db_session) -> None:
 _HEADS = {"a": (2, 4), "b": (5, 2), "c": (9, 2), "d": (None, 1)}
 
 
+class _Recording:
+    """The real session, remembering the statements it was given."""
+
+    def __init__(self, session) -> None:
+        self._session = session
+        self.statements: list = []
+
+    def __getattr__(self, name: str):
+        return getattr(self._session, name)
+
+    async def execute(self, statement):
+        self.statements.append(statement)
+        return await self._session.execute(statement)
+
+
 @pytest.mark.parametrize("aggregate_id", sorted(_HEADS))
 async def test_an_event_follows_the_newest_event_of_its_own_aggregate(
     db_session, signer: SecureAuditService, aggregate_id: str
 ) -> None:
     await _seed_heads(db_session)
     head, sequence = _HEADS[aggregate_id]
+    database = _Recording(db_session)
 
     event = await signer.record_domain_event(
-        db_session,
+        database,
         event_type="ADDED",
         aggregate_type="head",
         aggregate_id=aggregate_id,
@@ -744,6 +761,27 @@ async def test_an_event_follows_the_newest_event_of_its_own_aggregate(
     assert event.sequence_number == sequence
     assert event.prev_hash == ("0" * 64 if head is None else f"{head:064d}")
     assert (event.version, event.subject) == (1, "events.added")
+    # The head query locks the rows it returns: the head and nothing more.
+    (head_query,) = database.statements
+    await db_session.delete(event)
+    await db_session.flush()
+    locked = (await db_session.execute(head_query)).all()
+    assert len(locked) == (0 if head is None else 1)
+
+
+async def test_an_event_keeps_the_version_it_was_recorded_with(
+    db_session, signer: SecureAuditService
+) -> None:
+    event = await signer.record_domain_event(
+        db_session,
+        event_type="ADDED",
+        aggregate_type="head",
+        aggregate_id="versioned",
+        payload={},
+        version=3,
+    )
+
+    assert event.version == 3
 
 
 async def test_a_set_of_events_follows_the_same_heads(
@@ -787,6 +825,8 @@ class _Postgres:
 
     async def execute(self, statement, parameters=None):
         if parameters is not None:
+            # The driver refuses a statement that asks for a value nobody gave.
+            statement.compile(dialect=postgresql.dialect()).construct_params(parameters)
             self.locks.extend(parameters["keys"])
         return SimpleNamespace(all=list)
 
