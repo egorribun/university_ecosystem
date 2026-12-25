@@ -195,3 +195,17 @@ async def test_a_report_endpoint_with_two_targets_is_kept_alone() -> None:
         (b"Content-Security-Policy", b"report-uri /first /second"),
         (b"Content-Security-Policy-Report-Only", b"report-uri /first /second"),
     ]
+
+
+@pytest.mark.asyncio
+async def test_hsts_names_every_enabled_option() -> None:
+    settings = _Settings()
+    settings.security_hsts_include_subdomains = True
+    settings.security_hsts_preload = True
+
+    sent, _ = await _run(_app([], {"body": b"ok"}), settings=settings)
+
+    assert (
+        b"Strict-Transport-Security",
+        b"max-age=600; includeSubDomains; preload",
+    ) in sent[0]["headers"]
