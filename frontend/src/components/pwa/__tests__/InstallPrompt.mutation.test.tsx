@@ -1,4 +1,4 @@
-import { act, render as rtlRender, screen, waitFor } from "@testing-library/react"
+import { act, fireEvent, render as rtlRender, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import type { ReactNode } from "react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
@@ -435,40 +435,62 @@ describe("InstallPrompt mutation contracts", () => {
     await user.click(installButton)
     expect(installButton).toBeDisabled()
 
-    resolvePrompt()
-    await waitFor(() => {
-      expect(screen.queryByText("system:installPrompt.installTitle")).not.toBeInTheDocument()
+    await act(async () => {
+      resolvePrompt()
+      await Promise.resolve()
+      await Promise.resolve()
+      await Promise.resolve()
     })
+    expect(
+      screen.queryByRole("button", { name: "system:installPrompt.install" })
+    ).not.toBeInTheDocument()
+    expect(screen.queryByText(/system:installPrompt\.installTitle/)).not.toBeInTheDocument()
 
     await firePrompt()
     expect(screen.getByRole("button", { name: "system:installPrompt.install" })).not.toBeDisabled()
   })
 
   it("suppresses an immediate second install event after dismissal", async () => {
-    const user = userEvent.setup()
     render(<InstallPrompt />)
     await firePrompt("dismissed")
-    await user.click(screen.getByRole("button", { name: "system:installPrompt.install" }))
-    await waitFor(() => {
-      expect(screen.queryByText("system:installPrompt.installTitle")).not.toBeInTheDocument()
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "system:installPrompt.install" }))
+      await Promise.resolve()
+      await Promise.resolve()
+      await Promise.resolve()
     })
+    expect(
+      screen.queryByRole("button", { name: "system:installPrompt.install" })
+    ).not.toBeInTheDocument()
+    expect(screen.queryByText(/system:installPrompt\.installTitle/)).not.toBeInTheDocument()
 
     await firePrompt()
-    expect(screen.queryByText("system:installPrompt.installTitle")).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole("button", { name: "system:installPrompt.install" })
+    ).not.toBeInTheDocument()
+    expect(screen.queryByText(/system:installPrompt\.installTitle/)).not.toBeInTheDocument()
   })
 
   it("suppresses an immediate second install event after prompt failure", async () => {
-    const user = userEvent.setup()
     const rejectedPrompt = vi.fn(() => Promise.reject(new Error("prompt unavailable")))
     render(<InstallPrompt />)
     await firePrompt("accepted", rejectedPrompt)
-    await user.click(screen.getByRole("button", { name: "system:installPrompt.install" }))
-    await waitFor(() => {
-      expect(screen.queryByText("system:installPrompt.installTitle")).not.toBeInTheDocument()
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "system:installPrompt.install" }))
+      await Promise.resolve()
+      await Promise.resolve()
+      await Promise.resolve()
     })
+    expect(
+      screen.queryByRole("button", { name: "system:installPrompt.install" })
+    ).not.toBeInTheDocument()
+    expect(screen.queryByText(/system:installPrompt\.installTitle/)).not.toBeInTheDocument()
 
     await firePrompt()
-    expect(screen.queryByText("system:installPrompt.installTitle")).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole("button", { name: "system:installPrompt.install" })
+    ).not.toBeInTheDocument()
+    expect(screen.queryByText(/system:installPrompt\.installTitle/)).not.toBeInTheDocument()
   })
 
   it("shows push education exactly at the dismissal boundary", () => {
@@ -610,9 +632,10 @@ describe("InstallPrompt mutation contracts", () => {
     const installClose = screen.getByRole("button", { name: "system:installPrompt.closeOffer" })
     expect(installClose).toHaveClass("min-h-11", "min-w-11", "rounded-xl")
     await user.click(installClose)
-    await waitFor(() => {
-      expect(screen.queryByText("system:installPrompt.installTitle")).not.toBeInTheDocument()
-    })
+    expect(
+      screen.queryByRole("button", { name: "system:installPrompt.install" })
+    ).not.toBeInTheDocument()
+    expect(screen.queryByText(/system:installPrompt\.installTitle/)).not.toBeInTheDocument()
   })
 
   it("loads the namespace of the push education texts", () => {
@@ -651,5 +674,37 @@ describe("InstallPrompt mutation contracts", () => {
 
     expect(findPromptRoot().style.width).toBe("")
     Reflect.deleteProperty(window, "visualViewport")
+  })
+
+  it("repositions the panel when the visual viewport is narrower than the layout width even at offset zero", async () => {
+    const originalClientWidth = Object.getOwnPropertyDescriptor(
+      document.documentElement,
+      "clientWidth"
+    )
+    const viewport = Object.assign(new EventTarget(), {
+      width: 300,
+      offsetLeft: 0,
+    })
+    Object.defineProperty(window, "visualViewport", { configurable: true, value: viewport })
+    Object.defineProperty(document.documentElement, "clientWidth", {
+      configurable: true,
+      value: 400,
+    })
+    try {
+      render(<InstallPrompt />)
+      await firePrompt()
+
+      const root = findPromptRoot()
+      expect(root.style.left).toBe("16px")
+      expect(root.style.right).toBe("auto")
+      expect(root.style.width).toBe("268px")
+    } finally {
+      Reflect.deleteProperty(window, "visualViewport")
+      if (originalClientWidth) {
+        Object.defineProperty(document.documentElement, "clientWidth", originalClientWidth)
+      } else {
+        Reflect.deleteProperty(document.documentElement, "clientWidth")
+      }
+    }
   })
 })

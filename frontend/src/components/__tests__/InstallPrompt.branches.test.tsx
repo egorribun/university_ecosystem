@@ -222,12 +222,16 @@ describe("InstallPrompt — branches", () => {
     const user = userEvent.setup()
     await user.click(screen.getByRole("button", { name: "system:installPrompt.install" }))
 
-    await waitFor(() => {
-      expect(event.prompt).toHaveBeenCalledOnce()
-      expect(
-        screen.queryByText("system:installPrompt.installTitle navigation:brandName")
-      ).not.toBeInTheDocument()
+    await act(async () => {
+      await Promise.resolve()
+      await Promise.resolve()
+      await Promise.resolve()
     })
+
+    expect(event.prompt).toHaveBeenCalledOnce()
+    expect(
+      screen.queryByText("system:installPrompt.installTitle navigation:brandName")
+    ).not.toBeInTheDocument()
     expect(localStorage.getItem("ecosystem.pwa.install.dismissedAt")).toBeNull()
   })
 
@@ -244,12 +248,16 @@ describe("InstallPrompt — branches", () => {
     const user = userEvent.setup()
     await user.click(screen.getByRole("button", { name: "system:installPrompt.install" }))
 
-    await waitFor(() => {
-      expect(event.prompt).toHaveBeenCalledOnce()
-      expect(
-        screen.queryByText("system:installPrompt.installTitle navigation:brandName")
-      ).not.toBeInTheDocument()
+    await act(async () => {
+      await Promise.resolve()
+      await Promise.resolve()
+      await Promise.resolve()
     })
+
+    expect(event.prompt).toHaveBeenCalledOnce()
+    expect(
+      screen.queryByText("system:installPrompt.installTitle navigation:brandName")
+    ).not.toBeInTheDocument()
     expect(localStorage.getItem("ecosystem.pwa.install.dismissedAt")).not.toBeNull()
   })
 
@@ -267,11 +275,15 @@ describe("InstallPrompt — branches", () => {
     const user = userEvent.setup()
     await user.click(screen.getByRole("button", { name: "system:installPrompt.install" }))
 
-    await waitFor(() => {
-      expect(
-        screen.queryByText("system:installPrompt.installTitle navigation:brandName")
-      ).not.toBeInTheDocument()
+    await act(async () => {
+      await Promise.resolve()
+      await Promise.resolve()
+      await Promise.resolve()
     })
+
+    expect(
+      screen.queryByText("system:installPrompt.installTitle navigation:brandName")
+    ).not.toBeInTheDocument()
     expect(localStorage.getItem("ecosystem.pwa.install.dismissedAt")).not.toBeNull()
   })
 
@@ -395,6 +407,9 @@ describe("InstallPrompt — branches", () => {
       const user = userEvent.setup()
       await user.click(screen.getByRole("button", { name: "system:installPrompt.closeOffer" }))
       expect(event.prompt).not.toHaveBeenCalled()
+      expect(
+        screen.queryByText("system:installPrompt.installTitle navigation:brandName")
+      ).not.toBeInTheDocument()
     } finally {
       setItemSpy.mockRestore()
     }
