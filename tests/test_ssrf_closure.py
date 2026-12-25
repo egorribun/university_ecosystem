@@ -8,6 +8,7 @@ import pytest
 from app.core.ssrf import (
     _check_resolved,
     validate_and_resolve,
+    validate_public_https_url,
     validate_url_not_internal,
     validate_url_not_internal_async,
 )
@@ -70,3 +71,64 @@ def test_validate_and_resolve_returns_all_safe_addresses():
             ("93.184.216.34", 443),
             ("93.184.216.35", 444),
         ]
+
+
+_REFUSED_ADDRESSES = {
+    "private": "10.1.2.3",
+    "loopback": "127.0.0.2",
+    "link-local": "169.254.169.254",
+    "ipv6-link-local": "fe80::1",
+    "ipv6-mapped": "::ffff:10.1.2.3",
+    "6to4-private": "2002:0a01:0203::1",
+}
+
+
+@pytest.mark.parametrize("address", _REFUSED_ADDRESSES.values(), ids=_REFUSED_ADDRESSES)
+@pytest.mark.asyncio
+async def test_every_entry_point_refuses_the_address_written_or_resolved(address):
+    literal = f"[{address}]" if ":" in address else address
+    loop = AsyncMock()
+    loop.getaddrinfo.return_value = _resolved(address)
+
+    with patch("app.core.ssrf.socket.getaddrinfo") as resolver:
+        with pytest.raises(ValueError, match=r"private/reserved"):
+            validate_public_https_url(f"https://{literal}/push")
+        with pytest.raises(ValueError, match=r"^SSRF blocked"):
+            validate_url_not_internal(f"https://{literal}/")
+        with pytest.raises(ValueError, match=r"^SSRF blocked"):
+            validate_and_resolve(f"https://{literal}/")
+        with pytest.raises(ValueError, match=r"^SSRF blocked"):
+            await validate_url_not_internal_async(f"https://{literal}/")
+    resolver.assert_not_called()
+
+    with patch("app.core.ssrf.socket.getaddrinfo", return_value=_resolved(address)):
+        with pytest.raises(ValueError, match=r"resolves to internal IP"):
+            validate_url_not_internal("https://example.test/")
+        with pytest.raises(ValueError, match=r"resolves to internal IP"):
+            validate_and_resolve("https://example.test/")
+    with patch("app.core.ssrf.asyncio.get_running_loop", return_value=loop):
+        with pytest.raises(ValueError, match=r"resolves to internal IP"):
+            await validate_url_not_internal_async("https://example.test/")
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "http://example.test/push",
+        "ftp://example.test/push",
+        "file:///etc/hosts",
+        "gopher://example.test/",
+        "//example.test/push",
+    ],
+)
+def test_a_push_endpoint_of_another_scheme_is_refused(url):
+    with pytest.raises(ValueError, match=r"^URL must use https scheme$"):
+        validate_public_https_url(url)
+
+
+def test_one_private_answer_among_public_ones_refuses_the_host():
+    answers = _resolved("93.184.216.34") + _resolved("10.1.2.3")
+
+    with patch("app.core.ssrf.socket.getaddrinfo", return_value=answers):
+        with pytest.raises(ValueError, match=r"internal IP 10\.1\.2\.3$"):
+            validate_and_resolve("https://example.test/")
