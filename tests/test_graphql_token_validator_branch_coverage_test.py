@@ -271,29 +271,6 @@ async def test_only_the_live_session_of_that_jti_is_loaded(db_session, user_fact
 
 
 @pytest.mark.asyncio
-async def test_a_session_of_another_account_is_refused_and_reported(validator):
-    from app.services.auth import graphql_token_validator as validator_module
-
-    user = MagicMock(id=uuid.uuid4(), is_active=True)
-    foreign = MagicMock(
-        user_id=uuid.uuid4(),
-        expires_at=datetime.now(UTC) + timedelta(minutes=5),
-        fingerprint_hash=None,
-    )
-    validator._redis_jti_check = AsyncMock(return_value=True)
-    validator._load_db_session = AsyncMock(return_value=foreign)
-    validator._load_user = AsyncMock(return_value=user)
-
-    with captured_log_events(validator_module) as events:
-        assert await validator.validate(str(user.id), "foreign-jti") is None
-
-    assert {
-        "event": "GraphQL: active session user_id mismatch; denying request",
-        "log_level": "warning",
-    } in events
-
-
-@pytest.mark.asyncio
 async def test_validate_refuses_and_reports_a_session_of_another_user(validator):
     user = MagicMock(id=uuid.uuid4(), is_active=True)
     validator._redis_jti_check = AsyncMock(return_value=True)

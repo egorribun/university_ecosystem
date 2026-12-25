@@ -32,7 +32,9 @@ async def test_disable_totp_logic_coverage(db_session: AsyncSession, user_factor
     assert pending == []
 
     # Start enrollment
-    enrollment, _, _ = await mfa.start_totp_enrollment(db_session, user=user)
+    enrollment, _, _ = await mfa.start_totp_enrollment(
+        db_session, user=user, locale="en"
+    )
     enrollment.confirmed_at = mfa._utcnow()
     enrollment.is_active = True
     await db_session.commit()

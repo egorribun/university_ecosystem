@@ -154,10 +154,10 @@ def test_ct_verify_totp_length():
 async def test_totp_enrollment_update_label(db_session: AsyncSession, user_factory):
     user = await user_factory()
     e1, _secret, _ = await mfa.start_totp_enrollment(
-        db_session, user=user, label="InitialLabel"
+        db_session, user=user, label="InitialLabel", locale="en"
     )
     e2, _, _ = await mfa.start_totp_enrollment(
-        db_session, user=user, label="UpdatedLabel", reuse_existing=True
+        db_session, user=user, label="UpdatedLabel", reuse_existing=True, locale="en"
     )
     assert e2.id == e1.id
     assert e2.label == "UpdatedLabel"
@@ -178,7 +178,7 @@ async def test_verify_totp_skip_enrollment_when_secret_none(
     db_session: AsyncSession, user_factory
 ):
     user = await user_factory()
-    e1, _secret, _ = await mfa.start_totp_enrollment(db_session, user=user)
+    e1, _secret, _ = await mfa.start_totp_enrollment(db_session, user=user, locale="en")
     e1.confirmed_at = datetime.now(UTC)
     e1.is_active = True
     await db_session.commit()
@@ -202,7 +202,7 @@ async def test_verify_totp_locked_enrollment_none(
     db_session: AsyncSession, user_factory
 ):
     user = await user_factory()
-    e1, secret, _ = await mfa.start_totp_enrollment(db_session, user=user)
+    e1, secret, _ = await mfa.start_totp_enrollment(db_session, user=user, locale="en")
     e1.confirmed_at = datetime.now(UTC)
     e1.is_active = True
     await db_session.commit()
@@ -235,7 +235,7 @@ async def test_verify_totp_locked_enrollment_none(
 @pytest.mark.asyncio
 async def test_verify_totp_replay_check(db_session: AsyncSession, user_factory):
     user = await user_factory()
-    e1, secret, _ = await mfa.start_totp_enrollment(db_session, user=user)
+    e1, secret, _ = await mfa.start_totp_enrollment(db_session, user=user, locale="en")
     e1.confirmed_at = datetime.now(UTC)
     e1.is_active = True
     await db_session.commit()
@@ -264,7 +264,7 @@ async def test_verify_totp_success_without_challenge(
     db_session: AsyncSession, user_factory
 ):
     user = await user_factory()
-    e1, secret, _ = await mfa.start_totp_enrollment(db_session, user=user)
+    e1, secret, _ = await mfa.start_totp_enrollment(db_session, user=user, locale="en")
     e1.confirmed_at = datetime.now(UTC)
     e1.is_active = True
     await db_session.commit()
@@ -395,7 +395,7 @@ async def test_verify_totp_no_enrollment(db_session: AsyncSession, user_factory)
 @pytest.mark.asyncio
 async def test_verify_totp_challenge_mock_none(db_session: AsyncSession, user_factory):
     user = await user_factory()
-    e1, secret, _ = await mfa.start_totp_enrollment(db_session, user=user)
+    e1, secret, _ = await mfa.start_totp_enrollment(db_session, user=user, locale="en")
     e1.confirmed_at = datetime.now(UTC)
     e1.is_active = True
     await db_session.commit()
@@ -423,7 +423,7 @@ async def test_verify_totp_challenge_type_mismatch(
     db_session: AsyncSession, user_factory
 ):
     user = await user_factory()
-    e1, secret, _ = await mfa.start_totp_enrollment(db_session, user=user)
+    e1, secret, _ = await mfa.start_totp_enrollment(db_session, user=user, locale="en")
     e1.confirmed_at = datetime.now(UTC)
     e1.is_active = True
     await db_session.commit()
@@ -452,7 +452,7 @@ async def test_verify_totp_challenge_user_mismatch(
 ):
     user = await user_factory()
     other_user = await user_factory()
-    e1, secret, _ = await mfa.start_totp_enrollment(db_session, user=user)
+    e1, secret, _ = await mfa.start_totp_enrollment(db_session, user=user, locale="en")
     e1.confirmed_at = datetime.now(UTC)
     e1.is_active = True
     await db_session.commit()
@@ -478,7 +478,7 @@ async def test_verify_totp_challenge_session_mismatch(
     db_session: AsyncSession, user_factory
 ):
     user = await user_factory()
-    e1, secret, _ = await mfa.start_totp_enrollment(db_session, user=user)
+    e1, secret, _ = await mfa.start_totp_enrollment(db_session, user=user, locale="en")
     e1.confirmed_at = datetime.now(UTC)
     e1.is_active = True
     await db_session.commit()
@@ -663,7 +663,7 @@ async def test_consume_challenge_valid_active_session(
     db_session: AsyncSession, user_factory
 ):
     user = await user_factory()
-    e1, secret, _ = await mfa.start_totp_enrollment(db_session, user=user)
+    e1, secret, _ = await mfa.start_totp_enrollment(db_session, user=user, locale="en")
     e1.confirmed_at = datetime.now(UTC)
     e1.is_active = True
     await db_session.commit()
