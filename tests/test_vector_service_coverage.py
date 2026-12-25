@@ -862,3 +862,26 @@ async def test_similarity_search_without_a_threshold_stops_at_one_half(documents
         await service.close()
 
     assert [row.id for row in found] == [1]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("unsized", [5, True], ids=["number", "flag"])
+async def test_an_answer_without_a_vector_is_reported_as_unusable(
+    monkeypatch: pytest.MonkeyPatch, unsized: object
+) -> None:
+    def provider(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={"data": [{"embedding": unsized}]})
+
+    monkeypatch.setattr(vector_service_module, "_embedding_failure_count", 0)
+    monkeypatch.setattr(settings, "embedding_api_base", "https://93.184.216.34")
+    monkeypatch.setattr(settings, "embedding_api_key", "sample-header-value")
+    monkeypatch.setattr(settings, "semantic_search_enabled", True)
+    _use_provider(monkeypatch, provider)
+
+    with captured_log_events(vector_service_module) as events:
+        async with VectorService(AsyncMock()) as service:
+            with pytest.raises(SemanticSearchUnavailableError):
+                await service.get_embedding("research seminar")
+
+    assert events[0]["event"] == "Embedding provider request failed"
+    assert events[0]["error_type"] == "ValueError"
