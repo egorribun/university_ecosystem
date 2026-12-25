@@ -609,51 +609,6 @@ jobs:
           test -x "$shellcheck_bin"
           find scripts/ -type f -name "*.sh" -exec "$shellcheck_bin" -e SC2086 -e SC2001 -e SC2030 -e SC2031 {} +
 
-  graphql-drift-check:
-    name: GraphQL Schema Drift Check
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    needs: pre-commit-check
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Set up Python
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: "3.14"
-
-      - name: Install uv
-        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
-        with:
-          enable-cache: true
-          cache-dependency-glob: "uv.lock"
-      - name: Install dependencies
-        run: uv sync --frozen
-      - name: Generate current GraphQL Schema
-        env:
-          DATABASE_URL: "sqlite+aiosqlite:///:memory:"
-          SECRET_KEY: "dummy-key-for-graphql-generation"  # pragma: allowlist secret
-          ENVIRONMENT: testing
-        run: |
-          uv run python -c "
-          from app.graphql.schema import schema
-          import pathlib
-          pathlib.Path('schema.graphql').write_text(str(schema))
-          "
-      - name: Check drift against main branch
-        run: |
-          git fetch origin main
-          git show origin/main:schema.graphql > /tmp/schema_main.graphql || touch /tmp/schema_main.graphql
-          if [ -s /tmp/schema_main.graphql ]; then
-            diff -u /tmp/schema_main.graphql schema.graphql || {
-              echo "::error::GraphQL schema has changed! If this is intended, update schema.graphql on main or add the schema.graphql changes to this PR."
-              exit 1
-            }
-          else
-            echo "No schema.graphql found on main to compare against."
-          fi
-
   quality:
     name: Code Spell & Markdown Lint
     runs-on: ubuntu-24.04
@@ -4833,7 +4788,6 @@ jobs:
       - actionlint
       - dockerfile-lint
       - shellcheck
-      - graphql-drift-check
       - quality
       - rust-lint
       - coverage-policy-gate
@@ -4895,7 +4849,6 @@ jobs:
             'actionlint|${{ needs.actionlint.result }}'
             'dockerfile-lint|${{ needs.dockerfile-lint.result }}'
             'shellcheck|${{ needs.shellcheck.result }}'
-            'graphql-drift-check|${{ needs.graphql-drift-check.result }}'
             'quality|${{ needs.quality.result }}'
             'rust-lint|${{ needs.rust-lint.result }}'
             # The aggregate gate is skipped when one of its five producers is

@@ -7,7 +7,7 @@ This document defines the architectural invariants, framework constraints, secur
 ## 1. Runtime & Environment Standards
 
 - **Python Runtime**: Development and canonical CI are standardized on **Python 3.14** (`target-version = "py314"`). Package metadata and the lock currently advertise `requires-python = ">=3.12,<3.15"`; do not confuse this compatibility range with interpreter selection or claim all supported versions verified without their own evidence.
-- **Type Checking**: Strict `mypy` enforcement (`python_version = "3.14"`, `strict = true`) with plugins for `pydantic.mypy` and `strawberry.ext.mypy_plugin`. SQLAlchemy 2.0 uses its inline `Mapped` typing; the legacy `sqlalchemy.ext.mypy.plugin` is not configured. Code must also be compatible with `pyright` standard mode.
+- **Type Checking**: Strict `mypy` enforcement (`python_version = "3.14"`, `strict = true`) with the `pydantic.mypy` plugin. SQLAlchemy 2.0 uses its inline `Mapped` typing; the legacy `sqlalchemy.ext.mypy.plugin` is not configured. Code must also be compatible with `pyright` standard mode.
 - **Linting & Formatting**:
   - `python -m ruff check app/`
   - `python -m ruff format app/`
@@ -213,11 +213,11 @@ The FastAPI backend does not mount or serve `/graphql` in the MVP. This owner
 decision supersedes the historical public-surface choice in
 [ADR-046](../docs/adr/ADR-046-codebase-consolidation-audit.md) and is recorded
 in the [October audit](../docs/audits/AUDIT-2026-10.md). AUD-353, AUD-367, and
-AUD-448 close for this release by endpoint removal. The `app/graphql`
-implementation and its Python dependencies remain pending a separate source
-inventory; they do not define a supported HTTP contract. The Go file-processor
-GraphQL runtime (AUD-368) is separate and remains governed by
-[`services/AGENTS.md`](../services/AGENTS.md).
+AUD-448 close for this release by endpoint removal. The backend
+implementation and its Python dependency have since been removed; a request to
+`/graphql` on FastAPI must keep answering 404
+(`tests/test_graphql.py`). The Go file-processor GraphQL runtime (AUD-368) is
+separate and remains governed by [`services/AGENTS.md`](../services/AGENTS.md).
 
 ---
 

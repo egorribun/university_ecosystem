@@ -125,7 +125,7 @@ async def test_create_access_token_without_extra_claims_includes_is_active(
     """Bare access tokens still satisfy the zero-trust claim contract.
 
     The file processor validates the activity claim before accepting either
-    HTTP GraphQL or gRPC work.  A token minted without caller-supplied
+    HTTP or gRPC work.  A token minted without caller-supplied
     ``extra_claims`` therefore gets the same active-user value as the login
     path instead of relying on a Go decoder default.
     """

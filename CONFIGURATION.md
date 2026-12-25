@@ -408,7 +408,7 @@ and are not part of this inventory.
 | `RATE_LIMIT_CHAT_TYPING` | Per-user limit of the chat typing ping (`POST /chats/{id}/typing`), applied by the global limiter in its own bucket and again on the route. Typing pings therefore never use up the `RATE_LIMIT_CHAT` budget that message sends share. Defined in `app/core/config/mixins/rate_limit_settings.py`. | `180/minute` |
 | `RATE_LIMIT_EVENTS` | Rate limit events. Defined in `app/core/config/mixins/rate_limit_settings.py`. | `120/minute` |
 | `RATE_LIMIT_GRADES` | Per-user limit of the teacher grade routes (`POST /api/v1/grades`, `PATCH /api/v1/grades/{grade_id}`), so marking a whole group does not hit the auth-tier budget. Defined in `app/core/config/mixins/rate_limit_settings.py`. | `60/minute` |
-| `RATE_LIMIT_GRAPHQL` | Rate limit graphql. Defined in `app/core/config/mixins/rate_limit_settings.py`. | `30/minute` |
+| `RATE_LIMIT_GRAPHQL` | Rate limit of the semantic search of news and events (the name is historical). Defined in `app/core/config/mixins/rate_limit_settings.py`. | `30/minute` |
 | `RATE_LIMIT_HEADERS_ENABLED` | Rate limit headers enabled. Defined in `app/core/config/mixins/rate_limit_settings.py`. | `true` |
 | `RATE_LIMIT_INTERACTIONS` | Rate limit interactions. Defined in `app/core/config/mixins/rate_limit_settings.py`. | `200/minute` |
 | `RATE_LIMIT_MFA_EMAIL_OTP_CLIENT_IP` | Email OTP issue, verify or resend actions per client IP within one OTP lifetime; the per-user budget stays 5. Defined in `app/core/config/mixins/rate_limit_settings.py`. | `5` |

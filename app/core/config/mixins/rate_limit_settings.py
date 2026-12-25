@@ -57,6 +57,7 @@ class RateLimitSettingsMixin:
     rate_limit_upload: str = "10/minute"
     rate_limit_websocket: str = "60/minute"
     rate_limit_static: str = "300/minute"
+    # Despite the historical name, this limits the semantic search of news and events.
     rate_limit_graphql: str = "30/minute"
     rate_limit_storage_backend: str = "memory"
     rate_limit_storage_uri: str = "memory://"

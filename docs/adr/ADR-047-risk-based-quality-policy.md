@@ -89,7 +89,7 @@ the gate competes directly with product work.
    record per mutant, with an approver, a fingerprint of the mutated code and a
    cap of 1000 records, and every gate that reports survivors reads it.
 5. **Pull-request CI gets a time budget.** The blocking pull-request lane
-   (lint, types, unit, contract, OpenAPI and GraphQL drift, Tier 0 coverage)
+   (lint, types, unit, contract, OpenAPI drift, Tier 0 coverage)
    targets 15 minutes of wall-clock time. Mutation, Schemathesis, DAST, chaos,
    cross-browser end-to-end and kind runs move to scheduled or manual lanes.
    Duplicate scanners are reduced to one tool per concern in the blocking

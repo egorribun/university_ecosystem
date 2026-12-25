@@ -2163,7 +2163,6 @@ def test_mvp_blocking_ci_excludes_mutation_and_deferred_heavy_graphs() -> None:
         "coverage-policy-gate",
         "provenance-check",
         "openapi-verify",
-        "graphql-drift-check",
     }.issubset(aggregate["needs"])
 
     frontend = jobs["frontend-tests"]

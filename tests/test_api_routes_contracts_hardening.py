@@ -826,7 +826,7 @@ def test_api_035_user_dto_preserves_totp_enrollments() -> None:
 
 # ---------------------------------------------------------------------------
 #  Vary on /schedule/ics, async get_locale, RFC 7807 message,
-# static WS unknown msg_type, shared DTOModel, GraphQL dead types removed
+# static WS unknown msg_type, shared DTOModel
 # ---------------------------------------------------------------------------
 
 
@@ -879,8 +879,7 @@ async def test_api_044_ws_dispatcher_does_not_reflect_untrusted_msg_type() -> No
     )
 
 
-def test_api_046_and_arch_023_shared_dto_model_and_dead_graphql_types() -> None:
-    from app.graphql import types as gql_types
+def test_api_046_shared_dto_model() -> None:
     from app.schemas.dtos.base import DTOModel
     from app.schemas.dtos.event import EventDTO
     from app.schemas.dtos.news import NewsDTO
@@ -890,9 +889,6 @@ def test_api_046_and_arch_023_shared_dto_model_and_dead_graphql_types() -> None:
 
     for cls in (EventDTO, NewsDTO, ScheduleDTO, StoryDTO, UserDTO):
         assert issubclass(cls, DTOModel)
-
-    assert not hasattr(gql_types, "MessageType")
-    assert not hasattr(gql_types, "ChatType")
 
 
 # ---------------------------------------------------------------------------
