@@ -340,3 +340,13 @@ async def test_register_session_caches_only_a_session_with_a_whole_second_left(
         "ip": "192.0.2.1",
     }
     assert await client.ttl("session:jti-ttl") == 1
+
+
+async def test_the_null_backend_revokes_with_the_expiry_of_the_session(monkeypatch):
+    revoke = AsyncMock()
+    monkeypatch.setattr(service_rs.RedisSessionService, "revoke_session", revoke)
+    expires_at = datetime(2030, 1, 2, 3, 4, tzinfo=UTC)
+
+    await rs.NullSessionBackend().revoke_session("session-jti", expires_at=expires_at)
+
+    revoke.assert_awaited_once_with("session-jti", expires_at=expires_at)
