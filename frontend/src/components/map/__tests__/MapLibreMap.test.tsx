@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
-import { describe, it, expect, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest"
 import { StrictMode, createElement, type ReactNode } from "react"
 import type { MapRef } from "react-map-gl/maplibre"
 import {
@@ -275,10 +275,10 @@ function captureReadinessFrames() {
   }
 }
 
-/** Scoped spy + mockRestore: restoreAllMocks would wipe the global setupTests
- *  matchMedia vi.fn() implementation for later tests. */
+/** A reader who asked for less motion, for one test: the spy is restored when
+ *  the test finishes, also when it fails. */
 function preferReducedMotion() {
-  return vi.spyOn(window, "matchMedia").mockImplementation(
+  const spy = vi.spyOn(window, "matchMedia").mockImplementation(
     (query) =>
       ({
         matches: query === "(prefers-reduced-motion: reduce)",
@@ -291,6 +291,7 @@ function preferReducedMotion() {
         dispatchEvent: vi.fn(),
       }) as unknown as MediaQueryList
   )
+  onTestFinished(() => spy.mockRestore())
 }
 
 const CAMPUS_INTRO_FLIGHT = {
@@ -310,6 +311,39 @@ const baseProps = {
   onSelectBuilding: vi.fn(),
   onDeselectBuilding: vi.fn(),
 }
+
+// Both suites below mount the component, so loading it and restoring what a test
+// changed belong to the file: either suite must pass when it runs first or alone.
+let originalMatchMedia: any
+
+beforeEach(async () => {
+  originalMatchMedia = window.matchMedia
+  deviceState.lowPower = false
+  renderedMapProps.current = {}
+  renderedLayerProps.current = {}
+  renderedMarkerProps.buildings = []
+  renderedMarkerProps.pois = []
+  renderedMarkerProps.events = []
+  renderedOverlayProps.controls = []
+  renderedOverlayProps.weather = []
+  mapContext.current = null
+  translationState.language = "en"
+  translationState.namespaces = []
+  vi.resetModules()
+  ;({
+    MapLibreMapComponent,
+    getMapPixelRatio,
+    shouldPlayCampusIntro,
+    MAX_MAP_PIXEL_RATIO,
+    CAMPUS_INTRO_DURATION_MS,
+  } = await import("@/components/map/MapLibreMap"))
+})
+
+afterEach(() => {
+  window.matchMedia = originalMatchMedia
+  translationState.language = "en"
+  translationState.resolvedLanguage = "en"
+})
 
 describe("MapLibreMap", () => {
   it("starts the intro above the campus, zoomed out as far as the map goes", () => {
@@ -389,37 +423,6 @@ describe("MapLibreMap", () => {
       expect(lon).toBeLessThan(east)
     }
   })
-  let originalMatchMedia: any
-
-  beforeEach(async () => {
-    originalMatchMedia = window.matchMedia
-    deviceState.lowPower = false
-    renderedMapProps.current = {}
-    renderedLayerProps.current = {}
-    renderedMarkerProps.buildings = []
-    renderedMarkerProps.pois = []
-    renderedMarkerProps.events = []
-    renderedOverlayProps.controls = []
-    renderedOverlayProps.weather = []
-    mapContext.current = null
-    translationState.language = "en"
-    translationState.namespaces = []
-    vi.resetModules()
-    ;({
-      MapLibreMapComponent,
-      getMapPixelRatio,
-      shouldPlayCampusIntro,
-      MAX_MAP_PIXEL_RATIO,
-      CAMPUS_INTRO_DURATION_MS,
-    } = await import("@/components/map/MapLibreMap"))
-  })
-
-  afterEach(() => {
-    window.matchMedia = originalMatchMedia
-    translationState.language = "en"
-    translationState.resolvedLanguage = "en"
-  })
-
   it.each([
     [2.625, 2],
     [2, 2],
@@ -662,16 +665,14 @@ describe("MapLibreMap", () => {
 
   it("starts at the campus view without animation when the user prefers reduced motion", async () => {
     const map = makeMap()
-    const mm = preferReducedMotion()
-    try {
-      render(<MapLibreMapComponent {...baseProps} mapRef={makeRef(map)} />)
-      expect(renderedMapProps.current.initialViewState).toEqual(CAMPUS_VIEW)
-      await waitFor(() => expect(map.resize).toHaveBeenCalled())
-      expect(map.flyTo).not.toHaveBeenCalled()
-      expect(map.jumpTo).not.toHaveBeenCalled()
-    } finally {
-      mm.mockRestore()
-    }
+    preferReducedMotion()
+
+    render(<MapLibreMapComponent {...baseProps} mapRef={makeRef(map)} />)
+
+    expect(renderedMapProps.current.initialViewState).toEqual(CAMPUS_VIEW)
+    await waitFor(() => expect(map.resize).toHaveBeenCalled())
+    expect(map.flyTo).not.toHaveBeenCalled()
+    expect(map.jumpTo).not.toHaveBeenCalled()
   })
 
   it("starts at the campus view without animation on an explicitly constrained device", async () => {
@@ -692,14 +693,10 @@ describe("MapLibreMap", () => {
     map.loaded.mockReturnValue(false)
     try {
       render(<MapLibreMapComponent {...baseProps} mapRef={makeRef(map)} />)
-      const mm = preferReducedMotion()
-      try {
-        map.loaded.mockReturnValue(true)
-        frames.runFrame()
-        expect(map.flyTo).toHaveBeenCalledExactlyOnceWith(CAMPUS_INTRO_FLIGHT)
-      } finally {
-        mm.mockRestore()
-      }
+      preferReducedMotion()
+      map.loaded.mockReturnValue(true)
+      frames.runFrame()
+      expect(map.flyTo).toHaveBeenCalledExactlyOnceWith(CAMPUS_INTRO_FLIGHT)
     } finally {
       frames.restore()
     }
@@ -725,19 +722,17 @@ describe("MapLibreMap", () => {
     const map = makeMap()
     const ref = makeRef(map)
     const easeTo = (ref.current as unknown as { easeTo: ReturnType<typeof vi.fn> }).easeTo
-    const mm = preferReducedMotion()
-    try {
-      const { rerender } = render(<MapLibreMapComponent {...baseProps} mapRef={ref} />)
-      rerender(<MapLibreMapComponent {...baseProps} mapRef={ref} selectedBuilding="ГУК" />)
-      await waitFor(() =>
-        expect(easeTo).toHaveBeenCalledWith({
-          center: [37.81165, 55.71405],
-          duration: 0,
-        })
-      )
-    } finally {
-      mm.mockRestore()
-    }
+    preferReducedMotion()
+
+    const { rerender } = render(<MapLibreMapComponent {...baseProps} mapRef={ref} />)
+    rerender(<MapLibreMapComponent {...baseProps} mapRef={ref} selectedBuilding="ГУК" />)
+
+    await waitFor(() =>
+      expect(easeTo).toHaveBeenCalledWith({
+        center: [37.81165, 55.71405],
+        duration: 0,
+      })
+    )
   })
 
   it("falls back to non-reduced motion when matchMedia is unavailable", async () => {
@@ -1717,7 +1712,7 @@ describe("MapLibreMap requested place", () => {
   })
 
   it("jumps to the requested place for a reader who asked for less motion", () => {
-    const matchMedia = preferReducedMotion()
+    preferReducedMotion()
     const ref = makeRef(makeMap())
     const { rerender } = render(<MapLibreMapComponent {...baseProps} mapRef={ref} />)
 
@@ -1727,7 +1722,6 @@ describe("MapLibreMap requested place", () => {
       center: [poi.coords[1], poi.coords[0]],
       duration: 0,
     })
-    matchMedia.mockRestore()
   })
 
   it("pans with the map it currently holds", () => {

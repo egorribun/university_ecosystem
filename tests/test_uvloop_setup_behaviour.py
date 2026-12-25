@@ -11,6 +11,7 @@ from types import SimpleNamespace
 import pytest
 
 from app.core import uvloop_setup
+from app.core.uvloop_setup import get_loop_implementation
 
 
 def _logged(caplog: pytest.LogCaptureFixture, name: str) -> list[tuple[int, str]]:
@@ -75,3 +76,22 @@ def test_configure_uvloop_logs_exact_debug_message_when_missing(
     assert _logged(caplog, logger.name) == [
         (logging.DEBUG, "uvloop not installed, using default asyncio loop")
     ]
+
+
+def test_get_loop_implementation_ignores_only_deprecation_warning(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def policy_with_warnings() -> SimpleNamespace:
+        warnings.warn("deprecated policy lookup", DeprecationWarning, stacklevel=1)
+        warnings.warn("non-deprecation diagnostic", UserWarning, stacklevel=1)
+        return SimpleNamespace()
+
+    monkeypatch.setattr(asyncio, "get_event_loop_policy", policy_with_warnings)
+
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        impl = get_loop_implementation()
+
+    assert impl == "SimpleNamespace"
+    assert [w.category for w in caught] == [UserWarning]
+    assert [str(w.message) for w in caught] == ["non-deprecation diagnostic"]

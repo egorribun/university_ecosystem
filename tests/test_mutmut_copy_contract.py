@@ -280,6 +280,10 @@ def test_mutmut_also_copy_directories_precede_the_files_they_contain() -> None:
 # only through git, which sees nothing inside the isolated copy.
 NOT_COPIED_BY_DESIGN = {
     ".agents/skills": "test_quality_configuration skips when the skill catalog is absent",
+    ".env.docker": (
+        "git-ignored local file with the developer's secrets; test_ci_scripts_hardening "
+        "runs its Compose teardown check only where the file exists"
+    ),
     "cspell.json": "test_cspell_gate_contract skips when the spelling gate assets are absent",
 }
 

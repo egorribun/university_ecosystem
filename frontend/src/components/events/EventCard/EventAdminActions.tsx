@@ -89,7 +89,7 @@ export function EventAdminActions({
     const items = Array.from(
       menu.querySelectorAll<HTMLButtonElement>("[role='menuitem']:not(:disabled)")
     )
-    if (items.length === 0) return
+    // Without an enabled item every index below resolves to no item: nothing moves.
     const currentIndex = items.indexOf(document.activeElement as HTMLButtonElement)
     const nextIndex =
       event.key === "ArrowDown"
