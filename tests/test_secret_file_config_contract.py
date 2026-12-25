@@ -647,3 +647,72 @@ def test_load_file_secret_open_flags_include_nonblock_when_available(
 
     assert _load_file_secret("TEST_SECRET_FILE", None) == "flag-checked-value"
     assert [flags & nonblock_bit for flags in observed_flags] == [nonblock_bit]
+
+
+_OPEN_FLAG_NAMES = ("O_CLOEXEC", "O_NONBLOCK", "O_BINARY")
+
+
+@pytest.mark.parametrize("available", [True, False], ids=["all-flags", "none"])
+def test_file_loader_opens_read_only_with_every_flag_the_platform_has(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, available: bool
+) -> None:
+    path = _write_secret(tmp_path, "flagged-secret", "synthetic-flag-content")
+    monkeypatch.setenv("TEST_SECRET_FILE", str(path))
+    real_flags = os.O_RDONLY | getattr(os, "O_BINARY", 0)
+    for bit, name in zip((28, 29, 30), _OPEN_FLAG_NAMES, strict=True):
+        if available:
+            monkeypatch.setattr(os, name, 1 << bit, raising=False)
+        else:
+            monkeypatch.delattr(os, name, raising=False)
+    original_open = os.open
+    seen: list[int] = []
+
+    def open_recording(opened_path: Path, flags: int) -> int:
+        seen.append(flags)
+        return original_open(opened_path, real_flags)
+
+    monkeypatch.setattr(os, "open", open_recording)
+
+    assert _load_file_secret("TEST_SECRET_FILE", None) == "synthetic-flag-content"
+    assert seen == [0x70000000 if available else 0]
+
+
+def test_file_loader_returns_a_file_of_exactly_the_size_limit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "largest-secret"
+    path.write_bytes(b"x" * 1_048_576)
+    monkeypatch.setenv("TEST_SECRET_FILE", str(path))
+
+    assert _load_file_secret("TEST_SECRET_FILE", None) == "x" * 1_048_576
+
+
+@pytest.mark.parametrize(
+    ("file_bytes", "message"),
+    [
+        (None, "TEST_SECRET_FILE must name a non-empty file path"),
+        (
+            b"\xff",
+            "configured secret file for TEST_SECRET_FILE must contain valid UTF-8",
+        ),
+        (b" \n", "configured secret file for TEST_SECRET_FILE must not be empty"),
+    ],
+    ids=["blank-path", "not-utf8", "empty"],
+)
+def test_file_loader_names_the_broken_variable(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    file_bytes: bytes | None,
+    message: str,
+) -> None:
+    if file_bytes is None:
+        monkeypatch.setenv("TEST_SECRET_FILE", " ")
+    else:
+        path = tmp_path / "broken-secret"
+        path.write_bytes(file_bytes)
+        monkeypatch.setenv("TEST_SECRET_FILE", str(path))
+
+    with pytest.raises(ValueError) as rejected:
+        _load_file_secret("TEST_SECRET_FILE", None)
+
+    assert str(rejected.value) == message
