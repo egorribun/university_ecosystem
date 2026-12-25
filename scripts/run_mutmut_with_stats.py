@@ -9,8 +9,9 @@ created a complete, same-revision stats map in a separate process, so reuse
 its test IDs for that discovery check and leave the clean baseline as this
 process's first pytest invocation. For an exact shard, the forced-fail check
 is scoped to the same mapped test union mutmut uses for its clean baseline and
-mutation children, and runs in a child process so that no test ever runs in the
-process that forks them. Mutants run through ``scripts.mutmut_controlled_runner``: an
+mutation children. The clean baseline and the forced-fail check run in child
+processes: no test runs in the process that forks the mutants, which only
+collects the selected tests. Mutants run through ``scripts.mutmut_controlled_runner``: an
 unmutated control per test subset, and a kill only for a test that failed.
 ``--reuse-generated-universe`` additionally validates the
 planner's content-addressed source/metadata snapshot and skips only mutmut's
@@ -81,7 +82,7 @@ _MUTATION_CACHE_PREFIX = "mutmut-cache-"
 _CONFIRMATION_BOX_SECONDS = 2400
 _MUTATION_CACHE_DIR_BY_PID: dict[int, Path] = {}
 _MUTATION_OWNED_CACHE_DIR_BY_PID: dict[int, tuple[Path, Path]] = {}
-_FORCED_FAIL_ERROR_EXIT_CODE = 70
+_UNFINISHED_CHILD_EXIT_CODE = 70
 
 
 def _callback_weak_references(callback: Any) -> tuple[weakref.ReferenceType[Any], ...]:
@@ -432,12 +433,13 @@ def _load_mutmut_cli() -> Any:
     return mutmut_cli
 
 
-def _run_forced_fail_in_child(run_tests: Callable[[], int]) -> int:
-    """Return the exit code of mutmut's forced-fail tests, run in a child.
+def _run_tests_in_child(run_tests: Callable[[], int]) -> int:
+    """Return the pytest exit code of a test run that happens in a child.
 
-    Every mutant is forked from the calling process. Tests that ran in it would
-    leave their logging handlers and gRPC threads to all of them: a fork with
-    busy gRPC threads aborts in the child.
+    mutmut runs the clean tests and the forced-fail check in the process that
+    then forks every mutant. Tests run there leave their threads and logging
+    handlers to all of them, and a fork beside busy gRPC threads can abort in
+    the child.
     """
 
     from mutmut.core import MutmutProgrammaticFailException
@@ -446,23 +448,25 @@ def _run_forced_fail_in_child(run_tests: Callable[[], int]) -> int:
         stream.flush()
     pid = os.fork()
     if pid == 0:
-        code = _FORCED_FAIL_ERROR_EXIT_CODE
+        code = _UNFINISHED_CHILD_EXIT_CODE
         try:
+            # mutmut captures the parent's output in memory, which the child
+            # cannot reach: write to the log itself.
+            sys.stdout, sys.stderr = sys.__stdout__, sys.__stderr__
             code = run_tests()
         except MutmutProgrammaticFailException:
             # A mutated function ran while pytest imported it: the forced failure.
             code = 1
         except BaseException:
-            traceback.print_exc(file=sys.__stderr__)
+            traceback.print_exc()
         finally:
             # ``os._exit`` drops buffered output.
-            for stream in (sys.__stdout__, sys.__stderr__):
-                if stream is not None:
-                    stream.flush()
+            for stream in (sys.stdout, sys.stderr):
+                stream.flush()
             os._exit(code)
     code = os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1])
-    if code < 0 or code == _FORCED_FAIL_ERROR_EXIT_CODE:
-        raise RuntimeError(f"the forced-fail check did not finish (exit code {code})")
+    if code < 0 or code == _UNFINISHED_CHILD_EXIT_CODE:
+        raise RuntimeError(f"the tests in a child did not finish (exit code {code})")
     return code
 
 
@@ -567,32 +571,45 @@ def run_mutmut_from_stats(
         _prepare_runner_process(_runner)
         return ListAllTestsResult(ids=set(cli.collected_test_names()))
 
+    def _runs_in_a_child(runner: Any) -> bool:
+        # Lightweight fakes of contract tests run no pytest and need no child.
+        return hasattr(runner, "execute_pytest") and hasattr(os, "fork")
+
     def _run_selected_forced_fail(runner: Any) -> Any:
         tests = cli.tests_for_mutant_names(selected_mutants)
-        # Lightweight fakes of contract tests run no pytest and need no child.
-        if not hasattr(runner, "execute_pytest") or not hasattr(os, "fork"):
-            return runner.run_tests(mutant_name=None, tests=tests)
-
-        def run_tests() -> int:
-            database_dir = _prepare_runner_process(runner)
-            try:
-                return int(original_run_tests(runner, mutant_name=None, tests=tests))
-            finally:
-                _cleanup_mutation_child_resources(database_dir)
-
-        exit_code = _run_forced_fail_in_child(run_tests)
-        _prepare_runner_process(runner)
+        exit_code = runner.run_tests(mutant_name=None, tests=tests)
+        if not _runs_in_a_child(runner):
+            return exit_code
+        # Only a failed test or the programmatic failure proves the check; an
+        # interrupted, broken or empty session does not.
+        if exit_code not in (0, 1):
+            raise RuntimeError(f"the forced-fail check broke (exit code {exit_code})")
+        # The clean tests and this check ran in children. Import once here.
         _import_selected_tests(runner, tests)
         return exit_code
 
     def _run_process_isolated_tests(
         runner: Any, *, mutant_name: str | None, tests: Sequence[str]
     ) -> int:
+        if original_run_tests is None:
+            raise RuntimeError("mutmut PytestRunner does not implement run_tests")
+        if os.getpid() == parent_pid and _runs_in_a_child(runner):
+
+            def run_tests() -> int:
+                database_dir = _prepare_runner_process(runner)
+                try:
+                    return int(
+                        original_run_tests(runner, mutant_name=mutant_name, tests=tests)
+                    )
+                finally:
+                    _cleanup_mutation_child_resources(database_dir)
+
+            exit_code = _run_tests_in_child(run_tests)
+            _prepare_runner_process(runner)
+            return exit_code
         database_dir: Path | None = None
         try:
             database_dir = _prepare_runner_process(runner)
-            if original_run_tests is None:
-                raise RuntimeError("mutmut PytestRunner does not implement run_tests")
             if os.getpid() != parent_pid and hasattr(runner, "execute_pytest"):
                 result = run_judged_tests(
                     original_run_tests,
