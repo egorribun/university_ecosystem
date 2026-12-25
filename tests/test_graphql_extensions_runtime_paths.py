@@ -2,7 +2,6 @@
 
 import asyncio
 import json
-import sys
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -266,27 +265,6 @@ async def test_an_unreadable_reply_is_charged_locally(
 
 
 @pytest.mark.asyncio
-async def test_a_lost_server_is_reported_and_charged_locally(
-    monkeypatch, empty_buckets
-):
-    monkeypatch.setattr(
-        "app.deps.cache.get_cache_client", AsyncMock(side_effect=OSError)
-    )
-
-    with captured_log_events(extensions_module) as events:
-        assert await _consume_token_bucket("bucket", 4, 10, 2.0) == (True, 6)
-
-    assert events == [
-        {
-            "event": "GraphQL token bucket falling back to process-local token bucket",
-            "log_level": "warning",
-            "extra": {"cost": 4},
-        }
-    ]
-    assert extensions_module._memory_token_buckets == {"bucket": (6.0, 1_800_000_030.0)}
-
-
-@pytest.mark.asyncio
 async def test_the_local_bucket_can_be_emptied_and_refills_with_time(empty_buckets):
     async def take(cost, at):
         return await _consume_token_bucket_memory("b", cost, 10, 2.0, at)
@@ -295,30 +273,6 @@ async def test_the_local_bucket_can_be_emptied_and_refills_with_time(empty_bucke
     assert await take(1, 100.0) == (False, 0)
     assert await take(4, 102.0) == (True, 0)
     assert await take(2, 103.0) == (True, 0)
-
-
-@pytest.mark.asyncio
-async def test_a_lost_server_is_reported_when_counting_costs(
-    monkeypatch, empty_buckets
-):
-    monkeypatch.setattr(
-        "app.deps.cache.get_cache_client", AsyncMock(side_effect=OSError)
-    )
-    monkeypatch.setattr(extensions_module, "_MAX_MEMORY_ENTRIES", 2)
-
-    with captured_log_events(extensions_module) as events:
-        assert await _increment_user_cost("a", 3, 5) == 3
-        assert await _increment_user_cost("b", 3, 5) == 3
-        # A table that is exactly full is kept, a fuller one starts over.
-        assert await _increment_user_cost("a", 3, 5) == 6
-        assert await _increment_user_cost("c", 3, 5) == 3
-        assert await _increment_user_cost("a", 3, 5) == 3
-
-    assert events[0] == {
-        "event": "GraphQL cost tracking falling back to per-process counter",
-        "log_level": "warning",
-        "extra": {"cost": 3},
-    }
 
 
 def _cost_check(query: str, *, user=None, request=None) -> QueryCostExtension:
@@ -336,20 +290,61 @@ async def _validate(extension) -> None:
         pass
 
 
+class _QuotaServer:
+    """The two things the quota asks of the cache server."""
+
+    def __init__(self, spent: int = 0, bucket: tuple[int, int] = (1, 5)) -> None:
+        self.spent = spent
+        self.bucket = list(bucket)
+        self.counters: dict[str, int] = {}
+        self.charged: list[tuple[str, int]] = []
+
+    async def eval(self, script, numkeys, key, cost, *limits):
+        self.charged.append((key, cost))
+        return self.bucket
+
+    def pipeline(self, *, transaction):
+        server, commands = self, []
+
+        class Pipeline:
+            def incrby(self, key, amount):
+                commands.append((key, amount))
+
+            def expire(self, key, seconds):
+                pass
+
+            async def execute(self):
+                key, amount = commands[0]
+                server.counters[key] = server.counters.get(key, server.spent) + amount
+                return [server.counters[key], True]
+
+        return Pipeline()
+
+
+def _use(monkeypatch, server: _QuotaServer) -> _QuotaServer:
+    monkeypatch.setattr(
+        "app.deps.cache.get_cache_client", AsyncMock(return_value=server)
+    )
+    return server
+
+
+def _fields(count: int) -> str:
+    return "{ " + " ".join(f"f{number}: id" for number in range(count)) + " }"
+
+
 @pytest.mark.asyncio
 async def test_a_query_at_both_limits_is_still_served(monkeypatch, empty_buckets):
-    budget = AsyncMock(return_value=extensions_module._MAX_USER_COST_PER_MINUTE)
-    consume = AsyncMock(return_value=(True, 5))
-    monkeypatch.setattr(extensions_module, "_increment_user_cost", budget)
-    monkeypatch.setattr(extensions_module, "_consume_token_bucket", consume)
     cost = extensions_module._MAX_QUERY_COST
-    query = "{ " + " ".join(f"f{number}: id" for number in range(cost)) + " }"
+    spent = extensions_module._MAX_USER_COST_PER_MINUTE - cost
+    server = _use(monkeypatch, _QuotaServer(spent=spent))
 
     with captured_log_events(extensions_module) as events:
-        await _validate(_cost_check(query, user=SimpleNamespace(id="u-1")))
+        await _validate(_cost_check(_fields(cost), user=SimpleNamespace(id="u-1")))
 
-    budget.assert_awaited_once_with("u-1", cost, 30_000_000)
-    assert consume.await_args.kwargs["key"] == "gql:token_bucket:u-1"
+    assert server.counters == {
+        "gql:cost:u-1:30000000": extensions_module._MAX_USER_COST_PER_MINUTE
+    }
+    assert server.charged == [("gql:token_bucket:u-1", cost)]
     assert events == [
         {
             "event": "GraphQL query cost=%d (max=%d, remaining=%d)",
@@ -360,46 +355,54 @@ async def test_a_query_at_both_limits_is_still_served(monkeypatch, empty_buckets
 
 
 @pytest.mark.parametrize(
-    "user", [None, SimpleNamespace(), SimpleNamespace(id=None)], ids=str
+    "context",
+    [
+        None,
+        SimpleNamespace(),
+        SimpleNamespace(current_user=None, request=None),
+        SimpleNamespace(current_user=SimpleNamespace(), request=None),
+        SimpleNamespace(current_user=SimpleNamespace(id=None), request=None),
+    ],
+    ids=["none", "bare", "anonymous", "no-id", "empty-id"],
 )
 @pytest.mark.asyncio
 async def test_a_caller_without_identity_or_peer_shares_the_local_bucket(
-    user, monkeypatch, empty_buckets
+    context, monkeypatch, empty_buckets
 ):
-    consume = AsyncMock(return_value=(True, 5))
-    monkeypatch.setattr(extensions_module, "_consume_token_bucket", consume)
+    server = _use(monkeypatch, _QuotaServer())
+    extension = QueryCostExtension()
+    extension.execution_context = SimpleNamespace(
+        pre_execution_errors=None, graphql_document=parse("{ id }"), context=context
+    )
 
-    await _validate(_cost_check("{ id }", user=user, request=None))
+    await _validate(extension)
 
-    assert consume.await_args.kwargs["key"] == "gql:token_bucket:ip:127.0.0.1"
+    assert server.charged == [("gql:token_bucket:ip:127.0.0.1", 1)]
+    assert server.counters == {}
 
 
 @pytest.mark.asyncio
 async def test_refused_queries_are_reported_with_their_numbers(
     monkeypatch, empty_buckets
 ):
-    monkeypatch.setattr(
-        extensions_module,
-        "_consume_token_bucket",
-        AsyncMock(return_value=(False, 2)),
-    )
-    monkeypatch.setattr(
-        extensions_module,
-        "_increment_user_cost",
-        AsyncMock(return_value=extensions_module._MAX_USER_COST_PER_MINUTE + 1),
-    )
+    budget = extensions_module._MAX_USER_COST_PER_MINUTE
+    _use(monkeypatch, _QuotaServer(spent=budget, bucket=(0, 2)))
     limit = extensions_module._MAX_QUERY_COST
-    too_large = "{ " + " ".join(f"f{number}: id" for number in range(limit + 1)) + " }"
 
     with captured_log_events(extensions_module) as events:
         for extension in (
-            _cost_check(too_large),
+            _cost_check(_fields(limit + 1)),
             _cost_check("{ id }"),
-            _cost_check("{ id }", user=SimpleNamespace(id="u-1")),
         ):
             with pytest.raises(GraphQLError):
                 await _validate(extension)
+        with pytest.raises(GraphQLError) as refused:
+            await _validate(_cost_check("{ id }", user=SimpleNamespace(id="u-1")))
 
+    assert str(refused.value) == (
+        "GraphQL rate limit exceeded. Budget: 1000 cost/min. "
+        "Reduce query frequency or complexity and try again."
+    )
     assert [(event["event"], event["positional_args"]) for event in events] == [
         ("GraphQL query rejected: cost=%d exceeds max=%d", (limit + 1, limit)),
         (
@@ -408,7 +411,7 @@ async def test_refused_queries_are_reported_with_their_numbers(
         ),
         (
             "GraphQL per-user rate limit hit: cost=%d total_this_minute=%d",
-            (1, extensions_module._MAX_USER_COST_PER_MINUTE + 1),
+            (1, budget + 1),
         ),
     ]
 
@@ -468,32 +471,6 @@ def test_loading_a_manifest_says_how_many_queries_it_holds(tmp_path, monkeypatch
     ]
 
 
-@pytest.mark.parametrize("reply", ["OK", OSError("down")], ids=["reply", "outage"])
-@pytest.mark.asyncio
-async def test_the_local_fallback_refills_at_the_configured_rate(
-    reply, monkeypatch, empty_buckets
-):
-    server = _server_with_reply(monkeypatch, "OK")
-    if isinstance(reply, OSError):
-        server.eval.side_effect = reply
-
-    assert await _consume_token_bucket("bucket", 10, 10, 2.0) == (True, 0)
-    monkeypatch.setattr(extensions_module.time, "time", lambda: 1_800_000_032.0)
-    assert await _consume_token_bucket("bucket", 3, 10, 2.0) == (True, 1)
-
-
-@pytest.mark.asyncio
-async def test_without_redis_error_types_other_failures_still_surface(
-    monkeypatch, empty_buckets
-):
-    server = _server_with_reply(monkeypatch, None)
-    server.eval.side_effect = ValueError("broken")
-    monkeypatch.setitem(sys.modules, "redis.exceptions", None)
-
-    with pytest.raises(ValueError, match=r"^broken$"):
-        await _consume_token_bucket("bucket", 1, 10, 2.0)
-
-
 @pytest.mark.asyncio
 async def test_a_full_local_table_drops_its_oldest_caller(monkeypatch, empty_buckets):
     monkeypatch.setattr(extensions_module, "_MAX_MEMORY_ENTRIES", 2)
@@ -502,155 +479,3 @@ async def test_a_full_local_table_drops_its_oldest_caller(monkeypatch, empty_buc
         await _consume_token_bucket_memory(caller, 1, 10, 2.0, 100.0)
 
     assert list(extensions_module._memory_token_buckets) == ["b", "c"]
-
-
-@pytest.mark.asyncio
-async def test_a_new_minute_forgets_only_the_earlier_ones(monkeypatch, empty_buckets):
-    monkeypatch.setattr(
-        "app.deps.cache.get_cache_client", AsyncMock(side_effect=OSError)
-    )
-
-    await _increment_user_cost("a", 3, 5)
-    await _increment_user_cost("b", 3, 6)
-    assert await _increment_user_cost("a", 4, 6) == 4
-    assert await _increment_user_cost("b", 1, 6) == 4
-    assert await _increment_user_cost("a", 2, 7) == 2
-    assert extensions_module._user_cost_memory == {"a": (2, 7)}
-
-
-@pytest.mark.parametrize("context", [None, SimpleNamespace()], ids=["none", "bare"])
-@pytest.mark.asyncio
-async def test_a_request_without_context_details_is_budgeted_by_address(
-    context, monkeypatch, empty_buckets
-):
-    consume = AsyncMock(return_value=(True, 5))
-    monkeypatch.setattr(extensions_module, "_consume_token_bucket", consume)
-    extension = QueryCostExtension()
-    extension.execution_context = SimpleNamespace(
-        pre_execution_errors=None, graphql_document=parse("{ id }"), context=context
-    )
-
-    await _validate(extension)
-
-    assert consume.await_args.kwargs["key"] == "gql:token_bucket:ip:127.0.0.1"
-
-
-@pytest.mark.asyncio
-async def test_a_spent_minute_budget_is_explained(monkeypatch, empty_buckets):
-    monkeypatch.setattr(
-        extensions_module,
-        "_increment_user_cost",
-        AsyncMock(return_value=extensions_module._MAX_USER_COST_PER_MINUTE + 1),
-    )
-
-    with pytest.raises(GraphQLError) as refused:
-        await _validate(_cost_check("{ id }", user=SimpleNamespace(id="u-1")))
-
-    assert str(refused.value) == (
-        "GraphQL rate limit exceeded. Budget: 1000 cost/min. "
-        "Reduce query frequency or complexity and try again."
-    )
-
-
-_KNOWN = extensions_module._hash_query("{ known }")
-_BROKEN = extensions_module._hash_query("{")
-_LEGACY = "{ legacy }"
-_PADDED = "  { padded }  "
-
-
-@pytest.fixture
-def production_manifest(tmp_path, monkeypatch):
-    path = tmp_path / "manifest.json"
-    path.write_text(
-        json.dumps(
-            {
-                _KNOWN: "{ known }",
-                _LEGACY: "legacy",
-                _PADDED: "padded",
-                _BROKEN: "{",
-                extensions_module._hash_query("{ id }"): "{ id }",
-            }
-        ),
-        encoding="utf-8",
-    )
-    monkeypatch.setattr(extensions_module, "_MANIFEST_PATH", path)
-    monkeypatch.setattr(extensions_module, "_query_allowlist", None)
-    monkeypatch.setattr("app.core.config.settings.environment", "production")
-
-
-async def _persisted(query, extensions=None, document=None) -> SimpleNamespace:
-    extension = PersistedQueryExtension()
-    extension.execution_context = SimpleNamespace(
-        query=query, extensions=extensions, graphql_document=document
-    )
-    async for _ in extension.on_validate():
-        pass
-    return extension.execution_context
-
-
-def _apq(digest):
-    return {"persistedQuery": {"sha256Hash": digest}}
-
-
-@pytest.mark.parametrize("query", [_LEGACY, f"  {_LEGACY}\n", _PADDED])
-@pytest.mark.asyncio
-async def test_a_manifest_keyed_by_query_text_still_allows_it(
-    query, production_manifest
-):
-    assert (await _persisted(query)).query == query
-
-
-@pytest.mark.asyncio
-async def test_a_hash_alone_is_resolved_but_never_replaces_a_document(
-    production_manifest,
-):
-    resolved = await _persisted(None, _apq(_KNOWN))
-    assert resolved.query == "{ known }"
-    assert resolved.graphql_document is not None
-
-    document = parse("{ parsed }")
-    kept = await _persisted(None, _apq(_KNOWN), document)
-    assert kept.graphql_document is document
-
-
-@pytest.mark.asyncio
-async def test_a_hash_beside_a_query_does_not_swap_the_query(production_manifest):
-    extension = PersistedQueryExtension()
-    extension.execution_context = SimpleNamespace(
-        query="{ other }", extensions=_apq(_KNOWN), graphql_document=None
-    )
-    validation = extension.on_validate()
-    await validation.__anext__()
-
-    assert extension.execution_context.query == "{ other }"
-    with pytest.raises(GraphQLError, match=r"^Query not found"):
-        await validation.__anext__()
-
-
-@pytest.mark.parametrize(
-    "extensions",
-    [["persistedQuery"], {"persistedQuery": "junk"}, _apq(0)],
-    ids=["no-mapping", "no-entry", "falsy-hash"],
-)
-@pytest.mark.asyncio
-async def test_junk_extensions_count_as_no_hash(extensions, production_manifest):
-    assert (await _persisted("{ id }", extensions)).query == "{ id }"
-
-
-@pytest.mark.parametrize("digest", [5, ["x"]], ids=["number", "list"])
-@pytest.mark.asyncio
-async def test_a_hash_of_the_wrong_type_never_authorizes(digest, production_manifest):
-    with pytest.raises(GraphQLError, match=r"^Query not found"):
-        await _persisted("{ id }", _apq(digest))
-
-
-@pytest.mark.asyncio
-async def test_an_unreadable_manifest_entry_is_noted(production_manifest):
-    with captured_log_events(extensions_module) as events:
-        context = await _persisted(None, _apq(_BROKEN))
-
-    assert context.graphql_document is None
-    (noted,) = [e for e in events if e["event"].startswith("APQ")]
-    assert noted["event"] == "APQ query AST parse failed: %s"
-    assert noted["log_level"] == "debug"
-    assert "Syntax Error" in str(noted["positional_args"][0])

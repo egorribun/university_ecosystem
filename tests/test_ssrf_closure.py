@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import socket
+from ipaddress import IPv4Address
 from unittest.mock import AsyncMock, patch
 
 import pytest
@@ -80,6 +81,13 @@ _REFUSED_ADDRESSES = {
     "ipv6-link-local": "fe80::1",
     "ipv6-mapped": "::ffff:10.1.2.3",
     "6to4-private": "2002:0a01:0203::1",
+    "unique-local-fd": "fd00::1",
+    "unique-local-fc": "fc00::1",
+    "carrier-grade-nat": "100.64.0.1",
+    "multicast": "224.0.0.1",
+    "ipv6-multicast": "ff02::1",
+    "unspecified": str(IPv4Address(0)),
+    "ipv6-unspecified": "::",
 }
 
 
