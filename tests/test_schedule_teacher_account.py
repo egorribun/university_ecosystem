@@ -245,6 +245,25 @@ async def test_only_an_active_teacher_can_be_linked(
     assert await stored_link(actors, created["id"]) is None
 
 
+@pytest.mark.parametrize(
+    ("language", "message"),
+    [
+        ("ru", "Этот аккаунт нельзя указать преподавателем занятия"),
+        ("en", "This account cannot be set as the lesson's teacher"),
+    ],
+)
+async def test_a_refused_account_is_explained_in_the_callers_language(
+    async_client: AsyncClient, actors: Actors, language: str, message: str
+) -> None:
+    refused = await async_client.post(
+        "/schedule",
+        json=lesson(actors, teacher_id=actors.id("student")),
+        headers={**actors.headers["admin"], "Accept-Language": language},
+    )
+
+    assert (refused.status_code, refused.json()["detail"]) == (422, message)
+
+
 async def test_a_teacher_of_another_tenant_cannot_be_linked(
     async_client: AsyncClient, actors: Actors
 ) -> None:

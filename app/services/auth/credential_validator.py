@@ -279,7 +279,7 @@ class CredentialValidator:
             retry_after = self._retry_after(locale, lock_until)
             # Do not send a security notification to an address the account has
             # not proven it controls.
-            if getattr(user, "email_verified_at", None) is not None:
+            if user.email_verified_at is not None:
                 await self._alert_owner_once(user, email, locale)
             self._raise_lockout_response(locale, retry_after)
 
