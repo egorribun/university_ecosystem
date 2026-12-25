@@ -1,7 +1,7 @@
 # Envoy Gateway policies for the "ue" Gateway: the security headers Caddy sets,
 # client-IP handling, TLS floor, compression and the /api body limit.
 #
-# Field names follow Envoy Gateway v1.9.2. ue-kind.sh runs a server-side dry run
+# Field names follow Envoy Gateway v1.9.5. ue-kind.sh runs a server-side dry run
 # of this file before applying it, so a field the pinned CRDs do not know stops
 # the run instead of being dropped.
 apiVersion: gateway.envoyproxy.io/v1alpha1

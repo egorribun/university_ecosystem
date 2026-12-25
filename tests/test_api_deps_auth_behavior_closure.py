@@ -374,7 +374,7 @@ async def test_gateway_signature_covers_the_tenant_when_one_is_named(stores):
 )
 @pytest.mark.asyncio
 async def test_gateway_identity_with_a_wrong_signature_is_refused(stores, headers):
-    with captured_log_events(module, "_logger") as events:
+    with captured_log_events(module) as events:
         await _assert_refused(stores, _gateway_request(**headers))
 
     assert events == [
@@ -420,7 +420,7 @@ async def test_unsigned_gateway_is_refused_outside_development(stores, configure
     del stores.settings.environment
     vars(stores.settings).update(configured, internal_hmac_secret="")
 
-    with captured_log_events(module, "_logger") as events:
+    with captured_log_events(module) as events:
         await _assert_refused(stores, _gateway_request())
 
     assert events == [
@@ -438,7 +438,7 @@ async def test_unsigned_gateway_is_trusted_in_development_only(stores, environme
     stores.settings.internal_hmac_secret = ""
     stores.settings.environment = environment
 
-    with captured_log_events(module, "_logger") as events:
+    with captured_log_events(module) as events:
         assert await stores.sign_in(_gateway_request()) is stores.user
 
     assert events == [
@@ -523,7 +523,7 @@ async def test_unknown_revocation_state_answers_service_unavailable(stores, erro
     stores.revocations.exists.side_effect = error("store is down")
 
     with (
-        captured_log_events(module, "_logger") as events,
+        captured_log_events(module) as events,
         pytest.raises(HTTPException) as caught,
     ):
         await stores.sign_in(_gateway_request())
@@ -540,6 +540,7 @@ async def test_unknown_revocation_state_answers_service_unavailable(stores, erro
             "log_level": "warning",
         }
     ]
+    stores.cache.get_session.assert_not_awaited()
     assert stores.queries == []
 
 
@@ -687,7 +688,7 @@ async def test_optional_user_is_anonymous_only_for_a_refused_identity(
         None,
         provides=stores.services(),
     )
-    with patch.object(module, "_logger"):
+    with patch.object(module, "logger"):
         if status_code == 401:
             assert await injected is None
         else:

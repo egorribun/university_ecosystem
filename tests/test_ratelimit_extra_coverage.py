@@ -10,12 +10,14 @@ from types import SimpleNamespace
 from unittest.mock import ANY, AsyncMock, MagicMock, patch
 
 import pytest
-from fastapi import Request
+from fastapi import HTTPException, Request
 from redis.exceptions import ConnectionError as RedisConnectionError
 from structlog.testing import capture_logs
 
 from app.core.config import settings
+from app.core.localization import translate
 from app.core.logging import get_logger
+from app.core.ratelimit import fastapi as fastapi_module
 from app.core.ratelimit import logic as rate_limit_logic
 from app.core.ratelimit.circuit_breaker import RedisCircuitBreaker
 from app.core.ratelimit.exceptions import RateLimitExceeded, RateLimitStorageUnavailable
@@ -217,32 +219,6 @@ async def test_sensitive_route_limit_storage_unavailable(monkeypatch):
             await dependency(mock_request)
 
 
-@pytest.mark.asyncio
-async def test_sensitive_route_limit_exceeded_uses_retry_after_header(monkeypatch):
-    monkeypatch.setattr(settings, "rate_limit_enabled", True)
-    monkeypatch.setattr(settings, "rate_limit_storage_backend", "memory")
-
-    dependency = sensitive_route_limit(limit=2, window_sec=60)
-    mock_request = MagicMock()
-    mock_request.url.path = "/sensitive"
-
-    info = RateLimitInfo(allowed=False, remaining=0, retry_after=7)
-    with (
-        patch(
-            "app.core.ratelimit.fastapi.enforce_rate_limit",
-            side_effect=RateLimitExceeded(info),
-        ),
-        patch(
-            "app.core.ratelimit.fastapi.raise_http_error",
-            side_effect=RuntimeError("converted"),
-        ) as raise_error,
-    ):
-        with pytest.raises(RuntimeError, match="converted"):
-            await dependency(mock_request)
-
-    assert raise_error.call_args.kwargs["headers"] == {"Retry-After": "7"}
-
-
 # ── 7. get_progressive_delay_tracker exception ──────────────────────────────
 
 
@@ -278,6 +254,7 @@ async def test_check_rate_limit_redis_success(monkeypatch):
         ):
             res = await check_rate_limit(
                 identifier="user_123",
+                namespace="login",
                 limit=5,
                 window_seconds=60,
                 redis_url="redis://localhost",
@@ -288,7 +265,7 @@ async def test_check_rate_limit_redis_success(monkeypatch):
             assert res.allowed is True
 
     strategy_for.assert_called_once_with("redis://localhost")
-    mock_strategy.check.assert_awaited_once_with("user_123", 5, 60)
+    mock_strategy.check.assert_awaited_once_with("login:user_123", 5, 60)
 
 
 @pytest.mark.asyncio
@@ -880,3 +857,102 @@ def test_get_shared_client_concurrent():
         mock_factory.assert_called_once_with(url)
     finally:
         set_rate_limit_client_factory(None)
+
+
+def _route_request(*, language: str = "en") -> Request:
+    return Request(
+        {
+            "type": "http",
+            "method": "POST",
+            "path": "/sensitive",
+            "query_string": b"",
+            "headers": [(b"accept-language", language.encode())],
+            "client": ("192.0.2.7", 4000),
+        }
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("arguments", "expected"),
+    [
+        ({}, (5, 60)),
+        ({"window_sec": 7}, (5, 7)),
+        ({"limit": 2}, (2, 60)),
+    ],
+)
+async def test_sensitive_route_limit_fills_missing_values_with_the_fallback(
+    arguments, expected, monkeypatch
+):
+    monkeypatch.setattr(settings, "rate_limit_enabled", True)
+    monkeypatch.setattr(settings, "rate_limit_storage_backend", "memory")
+    monkeypatch.setattr(settings, "rate_limit_sensitive_value", "unreadable")
+
+    with patch(
+        "app.core.ratelimit.fastapi.enforce_rate_limit", new_callable=AsyncMock
+    ) as enforce:
+        await sensitive_route_limit(**arguments)(_route_request())
+
+    sent = enforce.await_args.kwargs
+    assert (sent["limit"], sent["window_seconds"]) == expected
+    assert sent["identifier"] == "sensitive:ip:192.0.2.7:/sensitive"
+
+
+@pytest.mark.asyncio
+async def test_sensitive_route_refusal_is_localized_and_names_the_caller(
+    monkeypatch,
+):
+    monkeypatch.setattr(settings, "rate_limit_enabled", True)
+    monkeypatch.setattr(settings, "rate_limit_storage_backend", "memory")
+    refusal = RateLimitExceeded(
+        RateLimitInfo(allowed=False, remaining=0, retry_after=7)
+    )
+
+    with (
+        patch("app.core.ratelimit.fastapi.enforce_rate_limit", side_effect=refusal),
+        captured_log_events(fastapi_module) as events,
+        pytest.raises(HTTPException) as caught,
+    ):
+        await sensitive_route_limit(limit=3, window_sec=60)(
+            _route_request(language="ru")
+        )
+
+    assert caught.value.status_code == 429
+    assert caught.value.headers == {"Retry-After": "7"}
+    assert caught.value.detail == translate("errors.rate_limit.generic", locale="ru")
+    assert caught.value.detail != translate("errors.rate_limit.generic", locale="en")
+    assert events == [
+        {
+            "event": "Sensitive route rate limit exceeded: %s=%s, path=%s, limit=%d",
+            "log_level": "warning",
+            "positional_args": ("ip", "192.0.2.7", "/sensitive", 3),
+        }
+    ]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("backend", "contacted"),
+    [("redis", ["redis://delays.test/1"]), ("memory", [])],
+)
+async def test_progressive_delay_is_shared_only_through_the_redis_backend(
+    backend, contacted, monkeypatch
+):
+    monkeypatch.setattr(settings, "rate_limit_storage_backend", backend)
+    monkeypatch.setattr(settings, "rate_limit_storage_uri", "redis://delays.test/1")
+    pipeline = MagicMock()
+    pipeline.execute = AsyncMock(return_value=[1, True])
+    client = MagicMock()
+    client.pipeline.return_value = pipeline
+    urls: list[str] = []
+
+    async def shared_client(url: str):
+        urls.append(url)
+        return client
+
+    monkeypatch.setattr("app.core.ratelimit.delay.get_shared_client", shared_client)
+
+    info = await get_progressive_delay_tracker().record_failure(f"delay-{uuid.uuid4()}")
+
+    assert urls == contacted
+    assert info.failures == 1

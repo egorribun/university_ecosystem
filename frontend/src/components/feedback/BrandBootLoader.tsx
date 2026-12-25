@@ -65,8 +65,8 @@ function resolveBootLoadingLabel(): string {
     typeof window !== "undefined"
       ? (window as Window & { __UE_SELECTED_LANG__?: string }).__UE_SELECTED_LANG__
       : undefined
-  const normalized = (ssrLang ?? browserLang ?? "").trim().toLowerCase()
-  return normalized.startsWith("en") ? "Loading" : "Загрузка"
+  const normalized = (ssrLang ?? browserLang)?.trim().toLowerCase()
+  return normalized?.startsWith("en") ? "Loading" : "Загрузка"
 }
 
 export function BrandBootLoader() {
@@ -76,9 +76,9 @@ export function BrandBootLoader() {
   // State initializers provide stable subscriptions without reading refs or
   // recreating global listeners during render. `useSyncExternalStore` also
   // gives SSR deterministic snapshots while preserving cleanup on unmount.
-  const [subscribeHydration] = useState<StoreSubscribe>(() => (onStoreChange: () => void) => {
+  // The store snapshot never changes, so React is not told: the phase state renders.
+  const [subscribeHydration] = useState<StoreSubscribe>(() => () => {
     const beginExit = () => {
-      onStoreChange()
       setPhase((current) => resolveHydrationPhase(current))
     }
     window.addEventListener(APP_HYDRATED_EVENT, beginExit)

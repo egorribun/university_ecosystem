@@ -37,7 +37,7 @@ from app.services.auth.security_service import AuthSecurityService
 from app.services.auth.session_policy import session_epoch_is_current
 from app.services.auth.token_service import AuthTokenService
 
-_logger = get_logger(__name__)
+logger = get_logger(__name__)
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/auth/login", auto_error=False)
 
 
@@ -90,7 +90,7 @@ async def _resolve_current_user(
             ).hexdigest()
             expected_sig = expected_sig_3 if x_tenant_id else expected_sig_2
             if not secrets.compare_digest(expected_sig.encode(), sig_header.encode()):
-                _logger.warning(
+                logger.warning(
                     "X-Internal-Signature verification failed for X-User-ID=%s — "
                     "possible gateway bypass or missing INTERNAL_HMAC_SECRET on gateway",
                     x_user_id,
@@ -100,12 +100,12 @@ async def _resolve_current_user(
             # Fail-closed in non-development environments when HMAC secret is missing
             env = str(getattr(settings, "environment", "production")).strip().lower()
             if env not in _DEVELOPMENT_ENVIRONMENTS:
-                _logger.critical(
+                logger.critical(
                     "INTERNAL_HMAC_SECRET not set in non-development runtime — "
                     "rejecting gateway-trusted request"
                 )
                 raise_unauthorized(locale, "errors.auth.credentials_invalid")
-            _logger.warning(
+            logger.warning(
                 "INTERNAL_HMAC_SECRET not configured — skipping gateway signature verification "
                 "(acceptable in development only)"
             )
@@ -141,7 +141,7 @@ async def _resolve_current_user(
         # A DB-active row may be stale when revocation committed only to the
         # durable tombstone. Do not trust cache or DB state when that mandatory
         # cross-service check is unavailable, and never expose provider details.
-        _logger.warning("Durable session revocation check unavailable")
+        logger.warning("Durable session revocation check unavailable")
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail={

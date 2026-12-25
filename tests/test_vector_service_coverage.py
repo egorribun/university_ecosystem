@@ -1,4 +1,5 @@
 import math
+from collections.abc import Callable
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import httpx
@@ -10,6 +11,18 @@ from sqlalchemy.orm import registry
 
 from app.core.config import settings
 from app.services.vector_service import SemanticSearchUnavailableError, VectorService
+from tests.helpers.log_events import captured_log_events
+
+
+def _use_provider(
+    monkeypatch: pytest.MonkeyPatch,
+    provider: Callable[[httpx.Request], httpx.Response],
+) -> None:
+    real_client = httpx.AsyncClient
+    monkeypatch.setattr(
+        "app.services.vector_service.httpx.AsyncClient",
+        lambda **kwargs: real_client(transport=httpx.MockTransport(provider), **kwargs),
+    )
 
 
 @pytest.fixture
@@ -326,19 +339,14 @@ async def test_get_embedding_rejects_wrong_dimension(vector_service):
 
 @pytest.mark.asyncio
 async def test_get_embedding_rejects_provider_integer_overflow(monkeypatch):
-    real_client = httpx.AsyncClient
-
     def provider(request):
         return httpx.Response(200, json={"data": [{"embedding": [10**400, 0.25]}]})
-
-    def client_factory(**kwargs):
-        return real_client(transport=httpx.MockTransport(provider), **kwargs)
 
     monkeypatch.setattr(settings, "embedding_api_base", "https://93.184.216.34")
     monkeypatch.setattr(settings, "embedding_api_key", "test-provider-key")
     monkeypatch.setattr(settings, "embedding_dimensions", 2)
     monkeypatch.setattr(settings, "semantic_search_enabled", True)
-    monkeypatch.setattr("app.services.vector_service.httpx.AsyncClient", client_factory)
+    _use_provider(monkeypatch, provider)
     async with VectorService(AsyncMock()) as service:
         with pytest.raises(
             SemanticSearchUnavailableError,
@@ -350,20 +358,16 @@ async def test_get_embedding_rejects_provider_integer_overflow(monkeypatch):
 @pytest.mark.asyncio
 async def test_embedding_request_passes_finite_deadlines_to_http_transport(monkeypatch):
     requests = []
-    real_client = httpx.AsyncClient
 
     def provider(request):
         requests.append(request)
         return httpx.Response(200, json={"data": [{"embedding": [0.25, 0.75]}]})
 
-    def client_factory(**kwargs):
-        return real_client(transport=httpx.MockTransport(provider), **kwargs)
-
     monkeypatch.setattr(settings, "embedding_api_base", "https://93.184.216.34")
     monkeypatch.setattr(settings, "embedding_api_key", "test-provider-key")
     monkeypatch.setattr(settings, "embedding_dimensions", 2)
     monkeypatch.setattr(settings, "semantic_search_enabled", True)
-    monkeypatch.setattr("app.services.vector_service.httpx.AsyncClient", client_factory)
+    _use_provider(monkeypatch, provider)
     async with VectorService(AsyncMock()) as service:
         assert await service.get_embedding("research seminar") == [0.25, 0.75]
 
@@ -470,3 +474,204 @@ async def test_search_query_excludes_non_finite_scores_before_limit(
     assert f"> {placeholder_for(-math.inf)}" in where_clause
     assert f"< {placeholder_for(math.inf)}" in where_clause
     assert placeholder_for(4) in sql.split("LIMIT", maxsplit=1)[1]
+
+
+@pytest.mark.asyncio
+async def test_embedding_client_sends_bearer_header_and_ten_second_timeout(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    captured: list[httpx.Request] = []
+
+    def provider(request: httpx.Request) -> httpx.Response:
+        captured.append(request)
+        return httpx.Response(200, json={"data": [{"embedding": [0.25, 0.75]}]})
+
+    monkeypatch.setattr(settings, "embedding_api_base", "https://93.184.216.34")
+    monkeypatch.setattr(settings, "embedding_dimensions", 2)
+    monkeypatch.setattr(settings, "semantic_search_enabled", True)
+    _use_provider(monkeypatch, provider)
+
+    monkeypatch.setattr(settings, "embedding_api_key", "sample-header-value")
+    async with VectorService(AsyncMock()) as service:
+        assert await service.get_embedding("campus map") == [0.25, 0.75]
+
+    monkeypatch.setattr(settings, "embedding_api_key", None)
+    async with VectorService(AsyncMock()) as unauthenticated_service:
+        monkeypatch.setattr(settings, "embedding_api_key", "sample-header-value")
+        assert await unauthenticated_service.get_embedding("campus map") == [0.25, 0.75]
+
+    assert len(captured) == 2
+    assert captured[0].headers.get("Authorization") == "Bearer sample-header-value"
+    assert "authorization" not in captured[1].headers
+    deadlines = captured[0].extensions["timeout"]
+    for operation in ("connect", "read", "write", "pool"):
+        assert deadlines[operation] == 10.0
+
+
+@pytest.mark.asyncio
+async def test_embedding_request_posts_model_and_input_to_embeddings_path(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import json
+
+    captured: list[httpx.Request] = []
+
+    def provider(request: httpx.Request) -> httpx.Response:
+        captured.append(request)
+        return httpx.Response(200, json={"data": [{"embedding": [0.25, 0.75]}]})
+
+    monkeypatch.setattr(settings, "embedding_api_base", "https://93.184.216.34")
+    monkeypatch.setattr(settings, "embedding_api_key", "sample-header-value")
+    monkeypatch.setattr(settings, "embedding_model", "text-embedding-sample")
+    monkeypatch.setattr(settings, "embedding_dimensions", 2)
+    monkeypatch.setattr(settings, "semantic_search_enabled", True)
+    _use_provider(monkeypatch, provider)
+
+    async with VectorService(AsyncMock()) as service:
+        assert await service.get_embedding("research seminar") == [0.25, 0.75]
+
+    assert len(captured) == 1
+    assert captured[0].url.path == "/embeddings"
+    assert json.loads(captured[0].content) == {
+        "input": "research seminar",
+        "model": "text-embedding-sample",
+    }
+
+
+@pytest.mark.asyncio
+async def test_get_embedding_missing_api_key_logs_warning(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.services import vector_service as vector_service_module
+
+    monkeypatch.setattr(settings, "embedding_api_base", "https://93.184.216.34")
+    monkeypatch.setattr(settings, "embedding_api_key", None)
+    monkeypatch.setattr(settings, "semantic_search_enabled", True)
+    with captured_log_events(vector_service_module) as events:
+        async with VectorService(AsyncMock()) as service:
+            with pytest.raises(
+                SemanticSearchUnavailableError,
+                match="Semantic search is currently unavailable",
+            ):
+                await service.get_embedding("research seminar")
+
+    assert [(item["event"], item["log_level"]) for item in events] == [
+        ("Embedding API key is not configured", "warning")
+    ]
+
+
+@pytest.mark.asyncio
+async def test_get_embedding_provider_failure_logs_error_type(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.services import vector_service as vector_service_module
+
+    def provider(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(503, json={"detail": "down"})
+
+    previous_count = vector_service_module._embedding_failure_count
+    monkeypatch.setattr(settings, "embedding_api_base", "https://93.184.216.34")
+    monkeypatch.setattr(settings, "embedding_api_key", "sample-header-value")
+    monkeypatch.setattr(settings, "embedding_dimensions", 2)
+    monkeypatch.setattr(settings, "semantic_search_enabled", True)
+    _use_provider(monkeypatch, provider)
+    try:
+        with captured_log_events(vector_service_module) as events:
+            async with VectorService(AsyncMock()) as service:
+                with pytest.raises(
+                    SemanticSearchUnavailableError,
+                    match="Semantic search is currently unavailable",
+                ):
+                    await service.get_embedding("research seminar")
+    finally:
+        vector_service_module._embedding_failure_count = previous_count
+
+    warning_events = [item for item in events if item["log_level"] == "warning"]
+    assert len(warning_events) == 2
+    assert warning_events[0]["event"] == "Embedding provider request failed"
+    assert warning_events[0]["error_type"] == "HTTPStatusError"
+
+
+@pytest.mark.asyncio
+async def test_search_similar_uses_default_and_explicit_query_parameters(
+    vector_service: VectorService,
+    mock_db: AsyncMock,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    table = Table(
+        "vector_search_items",
+        MetaData(),
+        Column("id", Integer, primary_key=True),
+        Column("embedding", Vector(2)),
+        Column("is_active", Boolean, nullable=False),
+        Column("deleted_at", DateTime(timezone=True)),
+    )
+    class_registry = registry()
+
+    class VectorSearchItem:
+        pass
+
+    class_registry.map_imperatively(VectorSearchItem, table)
+    item = VectorSearchItem()
+    result = MagicMock()
+    result.all.return_value = [(item, 0.8)]
+    mock_db.execute.return_value = result
+    monkeypatch.setattr(settings, "semantic_search_enabled", True)
+
+    default_rows = await vector_service.search_similar(VectorSearchItem, [0.25, 0.75])
+    default_statement = mock_db.execute.await_args.args[0]
+    default_compiled = default_statement.compile(dialect=postgresql.dialect())
+
+    explicit_rows = await vector_service.search_similar(
+        VectorSearchItem,
+        [0.25, 0.75],
+        limit=3,
+        min_score=0.72,
+    )
+    explicit_statement = mock_db.execute.await_args.args[0]
+    explicit_compiled = explicit_statement.compile(dialect=postgresql.dialect())
+
+    assert default_rows == [item]
+    assert explicit_rows == [item]
+
+    assert 5 in default_compiled.params.values()
+    assert 3 in explicit_compiled.params.values()
+    assert [0.25, 0.75] in default_compiled.params.values()
+    assert 1.0 in default_compiled.params.values()
+    assert 0.5 in default_compiled.params.values()
+    assert 0.72 in explicit_compiled.params.values()
+
+
+@pytest.mark.asyncio
+async def test_search_similar_with_scores_uses_default_limit_and_min_score(
+    vector_service: VectorService,
+    mock_db: AsyncMock,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    table = Table(
+        "vector_scored_items",
+        MetaData(),
+        Column("id", Integer, primary_key=True),
+        Column("embedding", Vector(2)),
+    )
+    class_registry = registry()
+
+    class VectorScoredItem:
+        pass
+
+    class_registry.map_imperatively(VectorScoredItem, table)
+    item = VectorScoredItem()
+    result = MagicMock()
+    result.all.return_value = [(item, 0.8)]
+    mock_db.execute.return_value = result
+    monkeypatch.setattr(settings, "semantic_search_enabled", True)
+
+    rows = await vector_service.search_similar_with_scores(
+        VectorScoredItem, [0.25, 0.75]
+    )
+    statement = mock_db.execute.await_args.args[0]
+    compiled = statement.compile(dialect=postgresql.dialect())
+
+    assert rows == [(item, 0.8)]
+    assert 0.5 in compiled.params.values()
+    assert 5 in compiled.params.values()

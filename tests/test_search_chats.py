@@ -21,6 +21,7 @@ from app.repositories.chat_repository import ChatRepository
 from app.services.chat.query_service import ChatQueryService
 from app.services.search import SearchService
 from app.services.search_listing import SearchListingService
+from tests.helpers.log_events import captured_log_events
 
 _BASE = datetime(2026, 12, 1, 9, 0, tzinfo=UTC)
 
@@ -296,7 +297,7 @@ async def test_endpoint_passes_the_limit_and_only_the_callers_id(search_http):
 
 @pytest.mark.asyncio
 async def test_chat_database_failure_degrades_without_logging_the_search_text(
-    monkeypatch, search_http
+    search_http,
 ):
     class _User:
         id = uuid.uuid4()
@@ -307,17 +308,33 @@ async def test_chat_database_failure_degrades_without_logging_the_search_text(
     service.search_chats.side_effect = OperationalError(
         "SELECT 1", {"word": typed_words}, Exception(typed_words)
     )
-    logged: list[tuple[tuple[Any, ...], dict[str, Any]]] = []
-    monkeypatch.setattr(
-        search_api.logger,
-        "warning",
-        lambda *args, **kwargs: logged.append((args, kwargs)),
-    )
-
-    response = await search_http(_User(), service, q=typed_words, type="chats")
+    with captured_log_events(search_api) as events:
+        response = await search_http(_User(), service, q=typed_words, type="chats")
 
     assert response.status_code == 200
     assert response.json()["results"] == {"chats": []}
-    assert logged == [
-        (("unified_search_chats_unavailable",), {"error_type": "OperationalError"})
+    assert events == [
+        {
+            "event": "unified_search_chats_unavailable",
+            "log_level": "warning",
+            "error_type": "OperationalError",
+        }
     ]
+
+
+@pytest.mark.asyncio
+async def test_search_folds_cyrillic_yo_and_e_in_titles_and_member_names(
+    user_factory, make_chat, search
+):
+    me = await user_factory(full_name="Maria Orlova")
+    peer = await user_factory(full_name="петр семенов")
+    forest = await make_chat(me, name="зеленая поляна")
+    hedgehog = await make_chat(me, name="ежик")
+    direct = await make_chat(me, peer, kind="dm", minutes=1)
+
+    assert [row[0] for row in await search(me, "зелёная")] == [forest.id]
+    assert [row[0] for row in await search(me, "ЗЕЛЁНАЯ")] == [forest.id]
+    assert [row[0] for row in await search(me, "ёжик")] == [hedgehog.id]
+    assert [row[0] for row in await search(me, "Ёжик")] == [hedgehog.id]
+    assert [row[0] for row in await search(me, "сёменов")] == [direct.id]
+    assert [row[0] for row in await search(me, "Сёменов")] == [direct.id]

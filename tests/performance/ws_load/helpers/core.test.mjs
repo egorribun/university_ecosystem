@@ -177,3 +177,38 @@ test("buildOptions makes one single-iteration scenario per virtual user", () => 
   assert.equal(scenario.maxDuration, "180s");
   assert.equal(options.systemTags.includes("url"), false);
 });
+
+const targets = JSON.parse(
+  readFileSync(new URL("./target_cases.json", import.meta.url), "utf8"),
+);
+
+test("assertLocalUrl accepts the local stand and nothing else", () => {
+  for (const authority of targets.local) {
+    for (const scheme of ["http", "ws"]) {
+      const url = `${scheme}://${authority}`;
+      assert.equal(core.assertLocalUrl(url, [scheme], "URL"), url);
+    }
+  }
+  for (const authority of targets.refused) {
+    assert.throws(
+      () => core.assertLocalUrl(`http://${authority}`, ["http"], "URL"),
+      /local stand/u,
+      JSON.stringify(authority),
+    );
+  }
+  assert.throws(
+    () => core.assertLocalUrl("ftp://localhost", ["http"], "URL"),
+    /local stand/u,
+  );
+});
+
+test("k6 follows no redirect", () => {
+  const options = core.buildOptions({
+    scenario: "steady_fanout",
+    timeline_ms: { end_ms: 1000 },
+    k6_graceful_stop_s: 1,
+    topology: { connections: 1 },
+    rules: [],
+  });
+  assert.equal(options.maxRedirects, 0);
+});

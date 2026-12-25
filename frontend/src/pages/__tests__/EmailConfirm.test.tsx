@@ -5,7 +5,9 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
 const mocks = vi.hoisted(() => ({
-  searchStr: "?token=mailed-token",
+  hash: "",
+  searchStr: "",
+  auth: { user: { id: "user-1" } as { id: string } | null, loading: false },
   post: vi.fn(),
   navigate: vi.fn(),
   refreshUser: vi.fn(),
@@ -30,8 +32,9 @@ vi.mock("@tanstack/react-router", () => ({
   ),
   useNavigate: () => mocks.navigate,
   useRouterState: ({ select }: { select: (state: unknown) => unknown }) =>
-    select({ location: { searchStr: mocks.searchStr } }),
+    select({ location: { hash: mocks.hash, searchStr: mocks.searchStr } }),
 }))
+vi.mock("@/contexts/AuthContext", () => ({ useAuth: () => mocks.auth }))
 vi.mock("@/api/client", () => ({ default: { post: mocks.post } }))
 vi.mock("@/components/layout/PageLayout", () => ({
   PageLayout: ({ children }: { children: ReactNode }) => <main>{children}</main>,
@@ -55,7 +58,9 @@ const rejection = (status: number, detail?: string) => {
 }
 
 beforeEach(() => {
-  mocks.searchStr = "?token=mailed-token"
+  mocks.hash = "token=mailed-token"
+  mocks.searchStr = ""
+  mocks.auth = { user: { id: "user-1" }, loading: false }
   mocks.post.mockReset().mockResolvedValue({ data: { email: "new@example.test" } })
   mocks.navigate.mockReset()
   mocks.refreshUser.mockReset().mockResolvedValue({ id: "user-1" })
@@ -89,6 +94,7 @@ describe("EmailConfirm", () => {
     expect(mocks.navigate).toHaveBeenCalledExactlyOnceWith({
       to: ".",
       search: {},
+      hash: "",
       replace: true,
       viewTransition: false,
     })
@@ -108,11 +114,74 @@ describe("EmailConfirm", () => {
   })
 
   it("reads the token exactly as mailed, including URL-safe characters", async () => {
-    mocks.searchStr = "?token=a-b_C9"
+    mocks.hash = "token=a-b_C9"
     render(<EmailConfirm />)
 
     await screen.findByText("settings:emailConfirm.success.title")
     expect(mocks.post).toHaveBeenCalledWith("/users/me/email/confirm", { token: "a-b_C9" })
+  })
+
+  it("still accepts the query form of a link mailed earlier", async () => {
+    mocks.hash = ""
+    mocks.searchStr = "?token=earlier-mail"
+    render(<EmailConfirm />)
+
+    await screen.findByText("settings:emailConfirm.success.title")
+    expect(mocks.post).toHaveBeenCalledExactlyOnceWith("/users/me/email/confirm", {
+      token: "earlier-mail",
+    })
+  })
+
+  it("waits for the session before it spends the token", async () => {
+    mocks.auth = { user: null, loading: true }
+    const view = render(<EmailConfirm />)
+
+    expect(mocks.post).not.toHaveBeenCalled()
+    expect(mocks.navigate).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ to: ".", hash: "" })
+    )
+
+    mocks.hash = ""
+    mocks.auth = { user: { id: "user-1" }, loading: false }
+    view.rerender(<EmailConfirm />)
+
+    await screen.findByText("settings:emailConfirm.success.title")
+    expect(mocks.post).toHaveBeenCalledExactlyOnceWith("/users/me/email/confirm", {
+      token: "mailed-token",
+    })
+  })
+
+  it("carries the token through sign-in in memory, never in an address", async () => {
+    mocks.auth = { user: null, loading: false }
+    const signedOut = render(<EmailConfirm />)
+
+    expect(mocks.navigate).toHaveBeenLastCalledWith({
+      to: "/login",
+      search: { redirect: "/settings/email-confirm" },
+      replace: true,
+    })
+    expect(JSON.stringify(mocks.navigate.mock.calls)).not.toContain("mailed-token")
+    expect(mocks.post).not.toHaveBeenCalled()
+    signedOut.unmount()
+
+    // Sign-in returns to the bare address.
+    mocks.hash = ""
+    mocks.auth = { user: { id: "user-1" }, loading: false }
+    const signedIn = render(<EmailConfirm />)
+
+    await screen.findByText("settings:emailConfirm.success.title")
+    expect(mocks.post).toHaveBeenCalledExactlyOnceWith("/users/me/email/confirm", {
+      token: "mailed-token",
+    })
+    signedIn.unmount()
+
+    // The spent token is gone, and a later sign-out starts afresh.
+    render(<EmailConfirm />)
+    expect(screen.getByRole("alert")).toHaveTextContent("settings:emailConfirm.rejected.missing")
+    mocks.auth = { user: null, loading: false }
+    render(<EmailConfirm />)
+    expect(mocks.navigate).toHaveBeenLastCalledWith({ to: "/login", search: {}, replace: true })
+    expect(mocks.post).toHaveBeenCalledTimes(1)
   })
 
   it("confirms without naming an address when the response carries none", async () => {
@@ -135,6 +204,7 @@ describe("EmailConfirm", () => {
   it.each(["", "?", "?token=", "?token=%20%20", "?other=1"])(
     "reports a link without a token (%j) and sends nothing",
     async (searchStr) => {
+      mocks.hash = ""
       mocks.searchStr = searchStr
       render(<EmailConfirm />)
 

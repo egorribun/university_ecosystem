@@ -468,6 +468,26 @@ async def issue_dummy_challenge(db: AsyncSession) -> None:
     await db.flush()
 
 
+def challenge_token_matches(challenge: MfaChallenge, token: str) -> bool:
+    """Whether ``token`` is the one issued for this challenge row."""
+    expected_digest = hmac.new(
+        settings.secret_key.encode("utf-8"),
+        _digest_message(
+            purpose="challenge-token",
+            user_id=challenge.user_id,
+            challenge_id=challenge.id,
+            flow=challenge.flow,
+            session_identifier=challenge.session_identifier,
+            client_fingerprint=challenge.client_fingerprint,
+            method=challenge.method,
+            revision=challenge.revision,
+            secret_value=token,
+        ),
+        hashlib.sha256,
+    ).hexdigest()
+    return hmac.compare_digest(expected_digest, challenge.token_digest)
+
+
 async def get_challenge(
     db: AsyncSession,
     *,
@@ -510,22 +530,7 @@ async def get_challenge(
         raise_http_error(
             status.HTTP_400_BAD_REQUEST, "errors.mfa.invalid_challenge", locale
         )
-    expected_digest = hmac.new(
-        settings.secret_key.encode("utf-8"),
-        _digest_message(
-            purpose="challenge-token",
-            user_id=challenge.user_id,
-            challenge_id=challenge.id,
-            flow=challenge.flow,
-            session_identifier=challenge.session_identifier,
-            client_fingerprint=challenge.client_fingerprint,
-            method=challenge.method,
-            revision=challenge.revision,
-            secret_value=token,
-        ),
-        hashlib.sha256,
-    ).hexdigest()
-    if not hmac.compare_digest(expected_digest, challenge.token_digest):
+    if not challenge_token_matches(challenge, token):
         raise_http_error(
             status.HTTP_400_BAD_REQUEST, "errors.mfa.invalid_challenge", locale
         )

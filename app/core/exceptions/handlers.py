@@ -61,10 +61,10 @@ async def asgi_json_problem(
         "instance": instance,
         "trace_id": get_trace_id(),
     }
-    body = json.dumps(problem, ensure_ascii=False).encode("utf-8")
+    body = json.dumps(problem, ensure_ascii=False).encode()
     response_headers = [
         (b"content-type", b"application/problem+json"),
-        (b"content-length", str(len(body)).encode("ascii")),
+        (b"content-length", str(len(body)).encode()),
     ]
     if headers:
         for k, v in headers.items():
@@ -94,7 +94,7 @@ async def domain_exception_handler(request: Request, exc: Exception) -> JSONResp
     if isinstance(exc, EntityNotFound):
         status_code = status.HTTP_404_NOT_FOUND
         title_key = "titles.not_found"
-        detail = translate("errors.not_found", locale=locale, **exc.details)
+        detail = translate("errors.not_found", locale=locale)
         error_type = "https://api.university.edu/probs/not-found"
     elif isinstance(exc, EntityAlreadyExists):
         status_code = status.HTTP_409_CONFLICT
