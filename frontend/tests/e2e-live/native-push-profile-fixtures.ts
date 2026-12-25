@@ -29,7 +29,8 @@ const PROFILE_CLEANUP_TIMEOUT_MS = 30_000
 
 export function livePushObservationBudgetMs(
   testInfo: TestInfo,
-  cleanupReserveMs = PROFILE_CLEANUP_TIMEOUT_MS
+  cleanupReserveMs = PROFILE_CLEANUP_TIMEOUT_MS,
+  limitMs = 1_200
 ): number {
   if (!Number.isFinite(cleanupReserveMs) || cleanupReserveMs < 0) return 0
   // The topic delivery scenario uses a 360-second slot, supported by this
@@ -41,7 +42,13 @@ export function livePushObservationBudgetMs(
     return 0
   }
   if (deadlineAtMs === null) return 0
-  return liveDeadlineBoundedTimeoutMs(deadlineAtMs - cleanupReserveMs, 1_200) ?? 0
+  return liveDeadlineBoundedTimeoutMs(deadlineAtMs - cleanupReserveMs, limitMs) ?? 0
+}
+
+// The delivery record is read through two Docker commands, so it may take longer
+// than an in-browser observation. It still ends before the cleanup reserve.
+export function livePushLedgerBudgetMs(testInfo: TestInfo): number {
+  return livePushObservationBudgetMs(testInfo, PROFILE_CLEANUP_TIMEOUT_MS, 5_000)
 }
 
 /**
