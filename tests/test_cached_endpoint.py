@@ -18,7 +18,12 @@ import pytest
 from fastapi import Request, Response
 from pydantic import BaseModel
 
-from app.api.deps.etag import _ensure_vary_headers, cached_endpoint, generate_cache_key
+from app.api.deps.etag import (
+    _ensure_vary_headers,
+    _response_cache_control,
+    cached_endpoint,
+    generate_cache_key,
+)
 from app.core import json_codec
 from app.core.tenant import get_current_tenant, set_current_tenant, tenant_id_ctx
 from app.deps.cache import MemoryCache, NullCache, set_cache_backend
@@ -675,3 +680,17 @@ def test_vary_merge_adds_a_repeated_new_field_once() -> None:
     _ensure_vary_headers(response, "Cookie", "cookie")
 
     assert response.headers["Vary"] == "Cookie"
+
+
+@pytest.mark.parametrize(
+    ("user", "tenant", "expected"),
+    [
+        (None, "", "private, max-age=180"),
+        (object(), "", "private, no-store"),
+        (None, "tenant-a", "private, no-store"),
+    ],
+)
+def test_a_response_bound_to_a_caller_is_never_stored_by_http_caches(
+    user: object, tenant: str, expected: str
+) -> None:
+    assert _response_cache_control("private, max-age=180", user, tenant) == expected
