@@ -426,7 +426,9 @@ async def test_an_unloaded_preference_is_not_loaded_while_filtering(
     db_session.expire(user, ["push_topic_preferences"])
     subscription = SimpleNamespace(user=user, topics=None)
 
-    assert subscription_supports_topic(subscription, "news") is True
+    topic = get_allowed_topics()[0]
+
+    assert subscription_supports_topic(subscription, topic) is True
     assert "push_topic_preferences" in inspect(user).unloaded
 
 
@@ -523,3 +525,18 @@ async def test_an_asynchronous_bind_accessor_is_not_called():
 
     database.get_bind.assert_not_called()
     assert database.add.call_args.args[0].topics == ["news"]
+
+
+async def test_the_first_preference_of_a_user_is_stored_with_its_time(
+    db_session, user_factory
+):
+    owner = (await user_factory()).id
+
+    await upsert_user_topics(
+        db_session, user_id=owner, topics=["events"], allowed_topics=ALLOWED
+    )
+    await db_session.commit()
+
+    stored = await db_session.get(models.UserPushTopic, owner)
+    assert stored.topics == ["events"]
+    assert stored.updated_at is not None

@@ -696,3 +696,9 @@ async def test_no_administrator_means_no_comment_notification(
 
     assert await news_events.notify_about_comment(None, *_comment_parts()) == 0
     outbox.create.assert_not_awaited()
+
+
+async def test_a_comment_names_the_article_in_the_requested_language(outbox) -> None:
+    await news_events.notify_about_comment(None, *_comment_parts(), locale="ru")
+
+    assert outbox.templates[0][1]["news_title"] == "Заголовок"
