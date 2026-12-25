@@ -251,3 +251,107 @@ def test_notification_retention_batch_size_validator() -> None:
     assert NotificationSettings._validate_notifications_retention_batch_size(2) == 2
     with pytest.raises(ValueError, match="greater than zero"):
         NotificationSettings._validate_notifications_retention_batch_size(0)
+
+
+@pytest.mark.parametrize(
+    "subject, message",
+    [
+        ("", "WEBPUSH_SUBJECT must not be empty"),
+        ("   ", "WEBPUSH_SUBJECT must not be empty"),
+        ("mailto:", "WEBPUSH_SUBJECT mailto: value must contain a valid email"),
+        (
+            "mailto:not-an-email",
+            "WEBPUSH_SUBJECT mailto: value must contain a valid email",
+        ),
+        ("ftp://example.test", "WEBPUSH_SUBJECT URL must use https or http scheme"),
+        ("https://", "WEBPUSH_SUBJECT URL must include a host"),
+        ("http://", "WEBPUSH_SUBJECT URL must include a host"),
+        (
+            "http://example.test",
+            "Insecure http scheme is only allowed for localhost testing",
+        ),
+    ],
+)
+def test_webpush_subject_error_messages_are_exact(subject: str, message: str) -> None:
+    from app.core.config.notifications import _validate_webpush_subject
+
+    with pytest.raises(ValueError) as exc:
+        _validate_webpush_subject(subject)
+    assert str(exc.value) == message
+
+
+@pytest.mark.parametrize(
+    "subject, expected",
+    [
+        ("  MAILTO:Display <User@Example.COM>  ", "mailto:user@example.com"),
+        ("  HTTPS://push.example.test/app  ", "HTTPS://push.example.test/app"),
+        ("http://127.0.0.1:8000", "http://127.0.0.1:8000"),
+        ("HTTP://LOCALHOST:8000", "HTTP://LOCALHOST:8000"),
+    ],
+)
+def test_webpush_subject_normalizes_valid_values(subject: str, expected: str) -> None:
+    from app.core.config.notifications import _validate_webpush_subject
+
+    assert _validate_webpush_subject(subject) == expected
+
+
+@pytest.mark.parametrize(
+    "environment",
+    [" Development ", "TESTING", "local", "dev", "test"],
+)
+def test_validate_api_smtp_configuration_skips_development_environments(
+    environment: str,
+) -> None:
+    from app.core.config.notifications import validate_api_smtp_configuration
+
+    assert (
+        validate_api_smtp_configuration(
+            environment=environment, smtp_host="", smtp_port=0
+        )
+        is None
+    )
+
+
+@pytest.mark.parametrize("environment", ["production", "staging"])
+@pytest.mark.parametrize("smtp_host", ["", "   "])
+def test_validate_api_smtp_configuration_requires_host_outside_development(
+    environment: str, smtp_host: str
+) -> None:
+    from app.core.config.notifications import validate_api_smtp_configuration
+
+    with pytest.raises(ValueError) as exc:
+        validate_api_smtp_configuration(
+            environment=environment, smtp_host=smtp_host, smtp_port=587
+        )
+    assert (
+        str(exc.value)
+        == "SMTP_HOST is required for non-development API password-reset delivery"
+    )
+
+
+@pytest.mark.parametrize("smtp_port", [0, -1, 65536])
+def test_validate_api_smtp_configuration_rejects_out_of_range_port(
+    smtp_port: int,
+) -> None:
+    from app.core.config.notifications import validate_api_smtp_configuration
+
+    with pytest.raises(ValueError) as exc:
+        validate_api_smtp_configuration(
+            environment="production", smtp_host="relay.invalid", smtp_port=smtp_port
+        )
+    assert (
+        str(exc.value)
+        == "SMTP_PORT must be between 1 and 65535 for non-development API delivery"
+    )
+
+
+@pytest.mark.parametrize("smtp_port", [1, 587, 65535])
+def test_validate_api_smtp_configuration_accepts_valid_ports(smtp_port: int) -> None:
+    from app.core.config.notifications import validate_api_smtp_configuration
+
+    assert (
+        validate_api_smtp_configuration(
+            environment="production", smtp_host="relay.invalid", smtp_port=smtp_port
+        )
+        is None
+    )

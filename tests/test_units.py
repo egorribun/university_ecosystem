@@ -54,14 +54,25 @@ def test_assert_semver_valid() -> None:
 def test_assert_semver_invalid() -> None:
     from app.core.versioning import assert_semver
 
-    with pytest.raises(ValueError, match="semantic versioning"):
-        assert_semver("1.0")
-    with pytest.raises(ValueError, match="semantic versioning"):
-        assert_semver("v1.0.0")
-    with pytest.raises(ValueError, match="semantic versioning"):
-        assert_semver("not_a_version")
-    with pytest.raises(ValueError, match="semantic versioning"):
-        assert_semver("")
+    expected = (
+        "API version must follow semantic versioning "
+        "(MAJOR.MINOR.PATCH, optional pre-release/build)."
+    )
+    for invalid in (
+        "1.0",
+        "v1.0.0",
+        "01.0.0",
+        "1.02.0",
+        "1.0.03",
+        "1.2.3.4",
+        "1.0.0-",
+        "1.0.0+",
+        "not_a_version",
+        "",
+    ):
+        with pytest.raises(ValueError) as exc_info:
+            assert_semver(invalid)
+        assert str(exc_info.value) == expected
 
 
 def test_api_version_constants() -> None:

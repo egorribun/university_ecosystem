@@ -1123,3 +1123,387 @@ async def test_csrf_bootstrap_is_private_without_cookie_rotation(
         assert subsequent.headers.get_list("set-cookie") == []
         assert subsequent.headers.get_list("cache-control") == ["private, no-store"]
         assert "x-csrf-rejected" not in subsequent.headers
+
+
+# ── 6. Defaults, secret validation, exempt paths, and raw ASGI framing ──────
+
+
+def _parse_set_cookie(raw: bytes) -> tuple[str, str, dict[str, str | None]]:
+    text = raw.decode("latin-1")
+    name_value, *rest = text.split(";")
+    name, _, value = name_value.partition("=")
+    attrs: dict[str, str | None] = {}
+    for item in rest:
+        key, sep, attr_val = item.strip().partition("=")
+        attrs[key.lower()] = attr_val if sep else None
+    return name, value, attrs
+
+
+@pytest.mark.asyncio
+async def test_constructor_defaults_issue_strict_secure_day_long_cookies() -> None:
+    """Default middleware settings emit Strict, Secure, 86400s cookies."""
+    sent: list[dict[str, Any]] = []
+
+    async def receive() -> dict[str, Any]:
+        return {"type": "http.request", "body": b"", "more_body": False}
+
+    async def send(message: dict[str, Any]) -> None:
+        sent.append(message)
+
+    scope = {
+        "type": "http",
+        "asgi": {"version": "3.0", "spec_version": "2.3"},
+        "http_version": "1.1",
+        "method": "GET",
+        "scheme": "https",
+        "path": "/safe",
+        "raw_path": b"/safe",
+        "query_string": b"",
+        "root_path": "",
+        "headers": [(b"host", b"testserver")],
+        "client": ("127.0.0.1", 1234),
+        "server": ("testserver", 443),
+    }
+
+    middleware = CSRFMiddleware(_NoopApp(), csrf_hmac_secret="x" * 32)
+    await middleware(scope, receive, send)
+
+    start = next(m for m in sent if m["type"] == "http.response.start")
+    assert start["status"] == 200
+    headers: list[tuple[bytes, bytes]] = start["headers"]
+    assert (b"cache-control", b"private, no-store") in headers
+    set_cookie_tuples = [item for item in headers if item[0] == b"set-cookie"]
+    assert len(set_cookie_tuples) == 2
+
+    parsed = {
+        _parse_set_cookie(val)[0]: _parse_set_cookie(val)
+        for _, val in set_cookie_tuples
+    }
+    assert set(parsed) == {CSRF_COOKIE_NAME, _ANON_NONCE_COOKIE_NAME}
+
+    csrf_name, csrf_value, csrf_attrs = parsed[CSRF_COOKIE_NAME]
+    nonce_name, nonce_value, nonce_attrs = parsed[_ANON_NONCE_COOKIE_NAME]
+    assert csrf_name == CSRF_COOKIE_NAME
+    assert nonce_name == _ANON_NONCE_COOKIE_NAME
+    assert csrf_attrs == {
+        "path": "/",
+        "max-age": "86400",
+        "samesite": "strict",
+        "secure": None,
+    }
+    assert nonce_attrs == {
+        "path": "/",
+        "max-age": "86400",
+        "samesite": "strict",
+        "httponly": None,
+        "secure": None,
+    }
+    assert _ANON_NONCE_RE.fullmatch(nonce_value)
+    assert _verify_signed_token(csrf_value, f"anon:{nonce_value}", b"x" * 32) is True
+
+
+@pytest.mark.parametrize(
+    ("secret_value", "byte_count"),
+    [
+        ("short", 5),
+        ("a" * 31, 31),
+        ("\u00e9" * 15 + "a", 31),
+    ],
+    ids=["short-ascii", "31-ascii-bytes", "31-utf8-bytes"],
+)
+def test_constructor_short_secret_reports_utf8_byte_length_and_guidance(
+    secret_value: str, byte_count: int
+) -> None:
+    """Short secrets fail with the exact byte count and generation guidance."""
+    with pytest.raises(ValueError) as exc_info:
+        CSRFMiddleware(_NoopApp(), csrf_hmac_secret=secret_value)
+    message = str(exc_info.value)
+    assert f"({byte_count} bytes after UTF-8 encoding)" in message
+    assert "Minimum 32 bytes" in message
+
+
+@pytest.mark.asyncio
+async def test_constructor_accepts_32_utf8_bytes_of_multibyte_characters() -> None:
+    """A 16-character string encoded as 32 UTF-8 bytes satisfies the minimum."""
+    secret_value = "\u00e9" * 16
+    app = _make_app()
+    app.add_middleware(
+        CSRFMiddleware, csrf_hmac_secret=secret_value, cookie_secure=False
+    )
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(
+        transport=transport, base_url="http://testserver"
+    ) as client:
+        response = await client.get("/safe")
+    assert response.status_code == 200
+    token = response.cookies.get(CSRF_COOKIE_NAME)
+    nonce = response.cookies.get(_ANON_NONCE_COOKIE_NAME)
+    assert token is not None and nonce is not None
+    assert _verify_signed_token(token, f"anon:{nonce}", secret_value.encode("utf-8"))
+
+
+@pytest.mark.parametrize("env_setting", ["missing", "staging"])
+def test_constructor_rejects_empty_secret_without_development_environment(
+    monkeypatch: pytest.MonkeyPatch, env_setting: str
+) -> None:
+    """Missing environment attribute or staging env defaults to failing closed."""
+    from types import SimpleNamespace
+
+    import app.core.config as config_module
+
+    fake_settings = (
+        SimpleNamespace()
+        if env_setting == "missing"
+        else SimpleNamespace(environment=env_setting)
+    )
+    monkeypatch.setattr(config_module, "settings", fake_settings)
+    with pytest.raises(RuntimeError, match=r"^CSRF_HMAC_SECRET must be configured"):
+        CSRFMiddleware(_NoopApp(), csrf_hmac_secret="")
+
+
+@pytest.mark.asyncio
+async def test_constructor_allows_uppercase_development_environment(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Environment comparison is case-insensitive for unsigned local fallback."""
+    from app.core.config import settings
+
+    monkeypatch.setattr(settings, "environment", "DEVELOPMENT")
+    app = _make_app()
+    app.add_middleware(CSRFMiddleware, csrf_hmac_secret="", cookie_secure=False)
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(
+        transport=transport, base_url="http://testserver"
+    ) as client:
+        response = await client.get("/safe")
+    assert response.status_code == 200
+    token = response.cookies.get(CSRF_COOKIE_NAME)
+    assert token is not None
+    assert "." not in token
+
+
+@pytest.mark.asyncio
+async def test_root_exempt_prefix_allows_unprotected_mutations() -> None:
+    """Configuring '/' (ignoring empty entries) exempts every path."""
+    app = _wrap(_make_app(), exempt_prefixes=["", "/"])
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(
+        transport=transport, base_url="http://testserver"
+    ) as client:
+        response = await client.post("/mut")
+    assert response.status_code == 200
+
+
+@pytest.mark.asyncio
+async def test_exempt_prefix_strips_trailing_slash_and_checks_segment_boundary() -> (
+    None
+):
+    """Exempt prefixes match exact paths and subpaths without over-matching siblings."""
+    app = _make_app()
+
+    @app.post("/internal")
+    async def _internal_root() -> dict[str, str]:
+        return {"ok": "root"}
+
+    @app.post("/internal-other")
+    async def _internal_sibling() -> dict[str, str]:
+        return {"ok": "sibling"}
+
+    _wrap(app, exempt_prefixes=["/internal/"])
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(
+        transport=transport, base_url="http://testserver"
+    ) as client:
+        exact = await client.post("/internal")
+        nested = await client.post("/internal/health")
+        sibling = await client.post("/internal-other")
+
+    assert exact.status_code == 200
+    assert nested.status_code == 200
+    assert sibling.status_code == 403
+
+
+@pytest.mark.asyncio
+async def test_options_passthrough_preserves_receive_callable_and_skips_cookie() -> (
+    None
+):
+    """OPTIONS preflight forwards the original receive callable without issuing cookies."""
+    received_bodies: list[bytes] = []
+    sent: list[dict[str, Any]] = []
+
+    async def inner(scope: Any, receive: Any, send: Any) -> None:
+        chunk = await receive()
+        received_bodies.append(chunk["body"])
+        await send({"type": "http.response.start", "status": 200, "headers": []})
+        await send({"type": "http.response.body", "body": b"preflight"})
+
+    async def receive() -> dict[str, Any]:
+        return {"type": "http.request", "body": b"probe", "more_body": False}
+
+    async def send(message: dict[str, Any]) -> None:
+        sent.append(message)
+
+    scope = {
+        "type": "http",
+        "asgi": {"version": "3.0", "spec_version": "2.3"},
+        "http_version": "1.1",
+        "method": "OPTIONS",
+        "scheme": "http",
+        "path": "/mut",
+        "raw_path": b"/mut",
+        "query_string": b"",
+        "root_path": "",
+        "headers": [(b"host", b"testserver")],
+        "client": ("127.0.0.1", 1234),
+        "server": ("testserver", 80),
+    }
+
+    middleware = CSRFMiddleware(inner, csrf_hmac_secret="x" * 32, cookie_secure=False)
+    await middleware(scope, receive, send)
+
+    assert received_bodies == [b"probe"]
+    start = next(m for m in sent if m["type"] == "http.response.start")
+    assert start["status"] == 200
+    assert all(name.lower() != b"set-cookie" for name, _ in start["headers"])
+
+
+@pytest.mark.asyncio
+async def test_safe_request_reissues_cookie_when_existing_token_is_invalid() -> None:
+    """A safe request replaces a forged CSRF cookie with a valid signed token."""
+    sent: list[dict[str, Any]] = []
+    nonce = "1" * 32
+
+    async def receive() -> dict[str, Any]:
+        return {"type": "http.request", "body": b"", "more_body": False}
+
+    async def send(message: dict[str, Any]) -> None:
+        sent.append(message)
+
+    scope = {
+        "type": "http",
+        "asgi": {"version": "3.0", "spec_version": "2.3"},
+        "http_version": "1.1",
+        "method": "GET",
+        "scheme": "http",
+        "path": "/safe",
+        "raw_path": b"/safe",
+        "query_string": b"",
+        "root_path": "",
+        "headers": [
+            (b"host", b"testserver"),
+            (
+                b"cookie",
+                f"{CSRF_COOKIE_NAME}=forged.{'0' * 64}; {_ANON_NONCE_COOKIE_NAME}={nonce}".encode(
+                    "ascii"
+                ),
+            ),
+        ],
+        "client": ("127.0.0.1", 1234),
+        "server": ("testserver", 80),
+    }
+
+    middleware = CSRFMiddleware(
+        _NoopApp(), csrf_hmac_secret="x" * 32, cookie_secure=False
+    )
+    await middleware(scope, receive, send)
+
+    start = next(m for m in sent if m["type"] == "http.response.start")
+    cookie_headers = [val for name, val in start["headers"] if name == b"set-cookie"]
+    assert len(cookie_headers) == 1
+    name, value, _ = _parse_set_cookie(cookie_headers[0])
+    assert name == CSRF_COOKIE_NAME
+    assert _verify_signed_token(value, f"anon:{nonce}", b"x" * 32) is True
+
+
+@pytest.mark.asyncio
+async def test_rejection_problem_body_uses_exact_fields_and_empty_path_fallback() -> (
+    None
+):
+    """Rejection responses emit exact RFC 7807 fields across locales and missing path."""
+    import json
+
+    app = _wrap(_make_app())
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(
+        transport=transport, base_url="http://testserver"
+    ) as client:
+        en_resp = await client.post("/mut", headers={"Accept-Language": "en"})
+        ru_resp = await client.post("/mut", headers={"Accept-Language": "ru"})
+
+    en_body = en_resp.json()
+    assert en_resp.status_code == 403
+    assert en_body["type"] == "about:blank"
+    assert en_body["status"] == 403
+    assert en_body["title"] == "Access Denied"
+    assert en_body["detail"] == "CSRF token mismatch"
+    assert en_body["instance"] == "/mut"
+
+    ru_body = ru_resp.json()
+    assert ru_resp.status_code == 403
+    assert (
+        ru_body["title"]
+        == "\u0414\u043e\u0441\u0442\u0443\u043f \u0437\u0430\u043f\u0440\u0435\u0449\u0451\u043d"
+    )
+    assert (
+        ru_body["detail"]
+        == "\u041d\u0435\u0441\u043e\u043e\u0442\u0432\u0435\u0442\u0441\u0442\u0432\u0438\u0435 CSRF-\u0442\u043e\u043a\u0435\u043d\u0430"
+    )
+    assert ru_body["instance"] == "/mut"
+
+    from app.core.csrf import _reject_csrf
+
+    sent: list[dict[str, Any]] = []
+
+    async def receive() -> dict[str, Any]:
+        return {"type": "http.request", "body": b"", "more_body": False}
+
+    async def send(message: dict[str, Any]) -> None:
+        sent.append(message)
+
+    scope = {
+        "type": "http",
+        "asgi": {"version": "3.0", "spec_version": "2.3"},
+        "http_version": "1.1",
+        "method": "POST",
+        "scheme": "http",
+        "query_string": b"",
+        "root_path": "",
+        "headers": [(b"accept-language", b"en")],
+    }
+    await _reject_csrf(scope, receive, send)
+    body_msg = next(m for m in sent if m["type"] == "http.response.body")
+    problem = json.loads(body_msg["body"].decode("utf-8"))
+    assert problem["instance"] == ""
+    assert problem["status"] == 403
+    assert problem["detail"] == "CSRF token mismatch"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("method", ["POST", "PUT", "PATCH", "DELETE"])
+async def test_all_mutation_methods_enforce_csrf_and_safe_methods_do_not(
+    method: str,
+) -> None:
+    """Every mutating HTTP method requires proof; GET and HEAD do not."""
+    app = FastAPI()
+
+    @app.api_route(
+        "/resource", methods=["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"]
+    )
+    async def _resource() -> dict[str, str]:
+        return {"ok": "yes"}
+
+    _wrap(app)
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(
+        transport=transport, base_url="http://testserver"
+    ) as client:
+        assert (await client.request(method, "/resource")).status_code == 403
+        get_resp = await client.get("/resource")
+        assert get_resp.status_code == 200
+        assert (await client.head("/resource")).status_code == 200
+        token = client.cookies.get(CSRF_COOKIE_NAME)
+        assert token is not None
+        ok_resp = await client.request(
+            method, "/resource", headers={CSRF_HEADER_NAME: token}
+        )
+        assert ok_resp.status_code == 200

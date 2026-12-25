@@ -94,8 +94,8 @@ const PICKER_ACCEPT = {
 const BYTES_PER_MB = 1024 * 1024
 
 const hasAllowedExtension = (fileName: string): boolean => {
-  const dot = fileName.lastIndexOf(".")
-  const extension = dot < 0 ? "" : fileName.slice(dot).toLowerCase()
+  // A name without a dot yields its last character, which no dotted extension equals.
+  const extension = fileName.slice(fileName.lastIndexOf(".")).toLowerCase()
   return CHAT_ATTACHMENT_ALLOWED_EXTENSIONS.some((allowed) => allowed === extension)
 }
 

@@ -243,6 +243,29 @@ describe("room checkpoints", () => {
     expect(reloaded.peekReplayCheckpoint(USER, "room-2")).toBeUndefined()
   })
 
+  it("keeps every room that still fits after dropping the oldest", () => {
+    const token = "t".repeat(4096)
+    const entry = (index: number, resumeToken: string) => [`room-${index}`, 1, resumeToken]
+    const size = (entries: unknown[]) => JSON.stringify({ entries }).length
+    // Sixteen newest rooms serialize to exactly the storage limit.
+    const newest = Array.from({ length: 16 }, (_, index) => entry(index + 1, token))
+    newest[0] = entry(1, "t".repeat(4096 - (size(newest) - 65_536)))
+    expect(size(newest)).toBe(65_536)
+
+    store.writeReplayCheckpoint(USER, "room-0", 1, token, null)
+    for (const [room, sequence, resumeToken] of newest) {
+      store.writeReplayCheckpoint(
+        USER,
+        room as string,
+        sequence as number,
+        resumeToken as string,
+        null
+      )
+    }
+
+    expect(storedEntries()).toStrictEqual(newest)
+  })
+
   it("bounds the UTF-8 bytes of persisted Unicode checkpoints", () => {
     const token = "\u20ac".repeat(4096)
     for (let index = 0; index < 6; index += 1) {

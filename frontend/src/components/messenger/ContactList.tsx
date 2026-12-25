@@ -378,11 +378,10 @@ export const ContactList = memo(function ContactList({
                     const targetElement = document.getElementById(`messenger-contact-${target.id}`)
                     if (targetElement) {
                       targetElement.focus()
-                    } else if (isVirtualized) {
+                    } else {
+                      // Only a virtualized list leaves a contact unrendered.
                       pendingFocusIdRef.current = target.id
                       virtualizer.scrollToIndex(targetIndex, { align: "auto" })
-                    } else {
-                      event.currentTarget.focus()
                     }
                   }
                 }}

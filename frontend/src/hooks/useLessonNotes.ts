@@ -86,7 +86,6 @@ export function useLessonNotes(lessonId: string | null | undefined) {
   const [state, setState] = useState<ScopedNote>({ key: null, note: null })
   const [loadingKey, setLoadingKey] = useState<string | null>(null)
   const debounced = useDebounced(state, "default")
-  const lastSavedRef = useRef<ScopedNote | null>(null)
   const pendingWriteRef = useRef<PendingNoteWrite | null>(null)
   const editRevisionRef = useRef(0)
   const editSessionRef = useRef<(() => boolean) | null>(null)
@@ -96,22 +95,19 @@ export function useLessonNotes(lessonId: string | null | undefined) {
     let active = true
     const ownsAccount = () => active && selectOwner(useAuthStore.getState()) === owner
     const pending = pendingWriteRef.current
+    // A note's key names both its owner and its lesson (`noteId`), so a matching
+    // key is a write of this account for this lesson.
     if (
-      pending &&
-      pending.key === key &&
-      pending.lessonId === lessonId &&
-      pending.owner === owner &&
+      pending?.key === key &&
       pending.sessionIsCurrent() &&
       selectOwner(useAuthStore.getState()) === owner
     ) {
       // A layout-effect edit precedes this passive load; keep the newer edit.
       setState(pending.snapshot)
-      lastSavedRef.current = null
       setLoadingKey(null)
       return
     }
     setState({ key, note: null })
-    lastSavedRef.current = null
     setLoadingKey(key)
     if (!key) return
     async function load() {
@@ -153,9 +149,7 @@ export function useLessonNotes(lessonId: string | null | undefined) {
         setLoadingKey(null)
         return
       }
-      const next = { key, note: loaded }
-      lastSavedRef.current = next
-      setState(next)
+      setState({ key, note: loaded })
       setLoadingKey(null)
     }
     void load()
@@ -164,23 +158,16 @@ export function useLessonNotes(lessonId: string | null | undefined) {
     }
   }, [key, lessonId, owner])
 
-  useEffect(() => {
-    const effectKey = key
-    const effectLessonId = lessonId
-    const effectOwner = owner
-    return () => {
+  useEffect(
+    () => () => {
       const pending = pendingWriteRef.current
-      if (
-        !pending ||
-        pending.key !== effectKey ||
-        pending.lessonId !== effectLessonId ||
-        pending.owner !== effectOwner
-      )
-        return
+      // Leaving a note's key: flush the edit that belongs to it, and no other.
+      if (pending?.key !== key) return
       pendingWriteRef.current = null
       persistPendingNote(pending)
-    }
-  }, [key, lessonId, owner])
+    },
+    [key]
+  )
 
   useEffect(() => {
     const pending = pendingWriteRef.current
@@ -192,11 +179,9 @@ export function useLessonNotes(lessonId: string | null | undefined) {
       // A slow load can make the empty loading state the debounced value.
       // Persist only if that value still describes the current state.
       debounced !== state ||
-      debounced === lastSavedRef.current ||
       pending?.snapshot !== debounced
     )
       return
-    lastSavedRef.current = debounced
     pendingWriteRef.current = null
     persistPendingNote(pending)
   }, [debounced, state, key, loadingKey])
@@ -231,9 +216,7 @@ export function useLessonNotes(lessonId: string | null | undefined) {
     editRevisionRef.current += 1
     editSessionRef.current = captureSessionEpoch()
     if (pendingWriteRef.current?.key === key) pendingWriteRef.current = null
-    const next = { key, note: null }
-    lastSavedRef.current = next
-    setState(next)
+    setState({ key, note: null })
     persistNote(key, lessonId, null, () => selectOwner(useAuthStore.getState()) === owner)
   }, [key, lessonId, owner])
 
@@ -258,10 +241,12 @@ export function useLessonNotesMap(lessonIds: string[]) {
     const ownsAccount = () => active && selectOwner(useAuthStore.getState()) === owner
     async function load() {
       const sessionIsCurrent = captureSessionEpoch()
-      const owns = () => ownsAccount() && sessionIsCurrent()
+      // True when this pass must stop: its effect is gone or its account changed,
+      // or the session was renewed and a new pass has taken over.
       const restartIfStale = () => {
-        if (owns()) return false
-        if (ownsAccount()) void load()
+        if (!ownsAccount()) return true
+        if (sessionIsCurrent()) return false
+        void load()
         return true
       }
       const map = new Map<string, boolean>()

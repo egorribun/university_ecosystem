@@ -149,4 +149,26 @@ describe("useScheduleURLSync ?group=", () => {
     expect(open).not.toHaveBeenCalled()
     expect(ownMissing).not.toHaveBeenCalled()
   })
+
+  it("drops both parameters of a link that arrived after the schedule was open", () => {
+    const view = render({ selected: "linked" })
+
+    urlState.params = { group: "linked", lesson: "taught" }
+    view.rerender({ current: selection({ selected: "linked" }), rows: lessons })
+
+    expect(urlState.setParams).toHaveBeenCalledExactlyOnceWith({
+      lesson: undefined,
+      group: undefined,
+    })
+  })
+
+  it("drops a group-only link once its group is shown", () => {
+    urlState.params = { group: "linked" }
+    const view = render()
+    expect(urlState.setParam).not.toHaveBeenCalled()
+
+    view.rerender({ current: selection({ selected: "linked" }), rows: lessons })
+
+    expect(urlState.setParam).toHaveBeenCalledExactlyOnceWith("group", undefined)
+  })
 })

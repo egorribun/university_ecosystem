@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import uuid
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 from uuid import uuid4
@@ -465,3 +466,47 @@ def test_group_backfill_main_prints_count(monkeypatch, capsys):
     monkeypatch.setattr("sys.argv", ["backfill_group_participants"])
     group_backfill.main()
     assert "group participant relations: 6" in capsys.readouterr().out
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("joining", "leaving"),
+    [(True, False), (False, True), (True, True)],
+    ids=["join", "leave", "move"],
+)
+async def test_sync_group_participant_passes_shared_channel_to_stub(
+    joining: bool, leaving: bool
+) -> None:
+    user_id = uuid4()
+    old_group = uuid4() if leaving else None
+    new_group = uuid4() if joining else None
+    channel = object()
+    seen_channels: list[object] = []
+    write = AsyncMock(return_value=None)
+
+    def make_stub(passed_channel: object) -> MagicMock:
+        seen_channels.append(passed_channel)
+        return _stub_with(write)
+
+    with (
+        patch.object(
+            relationships,
+            "acquire_shared_spicedb_channel",
+            AsyncMock(return_value=channel),
+        ),
+        patch.object(relationships, "PermissionsServiceStub", side_effect=make_stub),
+    ):
+        await sync_group_participant(user_id, old_group, new_group)
+
+    assert seen_channels == [channel]
+    expected_count = int(leaving) + int(joining)
+    assert len(_written_updates(write)) == expected_count
+
+
+def test_event_relationship_update_names_the_user() -> None:
+    event_id, user_id = uuid.uuid4(), uuid.uuid4()
+
+    update = relationships._update("touch", "creator", event_id, user_id)
+
+    assert update.relationship.subject.object.object_id == str(user_id)
+    assert update.relationship.resource.object_id == str(event_id)

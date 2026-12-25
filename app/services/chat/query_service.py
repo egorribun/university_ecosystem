@@ -13,13 +13,12 @@ It does NOT mutate state; that belongs to ``ChatCommandService``
 from __future__ import annotations
 
 import uuid
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from app.core.protocols import AsyncDatabaseSession
     from app.models import User
     from app.schemas.chat import (
-        AttachmentResponse,
         ChatParticipant,
         ChatResponse,
         ChatsListOut,
@@ -158,7 +157,7 @@ class ChatQueryService:
                         )
                         for participant in chat.participants
                     ],
-                    last_message=cast("MessageResponse | None", last_message),
+                    last_message=last_message,
                     unread_count=data["unread_count"],
                     created_at=chat.created_at,
                     updated_at=chat.updated_at,
@@ -189,9 +188,8 @@ class ChatQueryService:
                     # projection (no reaction selectinload); pills render only in the
                     # message list (two-site rule — explicit empty here).
                     reactions=[],
-                    # Same lightweight projection: the chat-list quote
-                    # preview is omitted (explicit None per the two-site rule).
-                    reply_to=None,
+                    # The quote preview is omitted the same way and keeps
+                    # its empty default.
                 )
 
             participant_status: dict[uuid.UUID, PresenceStatus] = {}
@@ -287,7 +285,7 @@ class ChatQueryService:
                 )
                 for participant in chat.participants
             ],
-            last_message=cast("MessageResponse | None", last_message),
+            last_message=last_message,
             unread_count=unread_count,
             created_at=chat.created_at,
             updated_at=chat.updated_at,
@@ -351,7 +349,7 @@ class ChatQueryService:
                     full_name=sender_profiles.get(msg.sender_id, (None, None))[0],
                     avatar_url=sender_profiles.get(msg.sender_id, (None, None))[1],
                 ),
-                attachments=cast("list[AttachmentResponse]", msg.attachments),
+                attachments=msg.attachments,
                 sender_presence=presence_map.get(msg.sender_id),
                 # Aggregate the selectinload'd reaction rows; reacted_by_me
                 # is computed for the requesting user (two-site rule).

@@ -187,12 +187,9 @@ function writeBookmarkRecords(): void {
   }
 }
 
-function persistMergedState(): boolean {
-  const changed = replaceRecords(
-    pruneTombstones(mergeRecords(bookmarkRecords, loadFromStorage(activeScope)))
-  )
+function persistMergedState(): void {
+  replaceRecords(pruneTombstones(mergeRecords(bookmarkRecords, loadFromStorage(activeScope))))
   writeBookmarkRecords()
-  return changed
 }
 
 function resetForScope(nextScope: string | null) {
@@ -259,11 +256,10 @@ function applyOperation(operation: BookmarkOperation) {
       { bookmarked: operation.bookmarked, clock: operation.clock, actor: operation.actor },
     ],
   ])
-  const changed = replaceRecords(
-    mergeRecords(bookmarkRecords, loadFromStorage(activeScope), incoming)
-  )
-  const persistedChange = persistMergedState()
-  if (changed || persistedChange) emitChange()
+  replaceRecords(mergeRecords(bookmarkRecords, loadFromStorage(activeScope), incoming))
+  persistMergedState()
+  // Readers compare the set they hold, so an unchanged one renders nothing.
+  emitChange()
 }
 
 function ensureChannel() {

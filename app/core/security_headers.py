@@ -60,7 +60,7 @@ class SecurityHeadersMiddleware:
             await self._app(scope, receive, send)
             return
 
-        request = Request(scope, receive)
+        request = Request(scope)
         nonce: str | None = None
         # Only generate a CSP nonce for paths that can return HTML.
         # Generating a nonce unconditionally (including for /api/*, /metrics,
@@ -151,20 +151,20 @@ class SecurityHeadersMiddleware:
                 # to prevent OOM. If response exceeds _HTML_BUFFER_LIMIT, we fallback
                 # to streaming without nonce injection.
                 body_chunk = message.get("body", b"")
-                nonlocal _accumulated_html_bytes, html_body
+                nonlocal _accumulated_html_bytes
 
                 _accumulated_html_bytes += len(body_chunk)
                 if _accumulated_html_bytes <= _HTML_BUFFER_LIMIT:
                     html_body.append(body_chunk)
-                    if not message.get("more_body", False):
+                    if not message.get("more_body"):
                         # End of stream — perform replacement
                         full_body = b"".join(html_body)
                         try:
-                            html_text = full_body.decode("utf-8")
+                            html_text = full_body.decode()
                             if "__CSP_NONCE__" in html_text and nonce is not None:
                                 html_text = html_text.replace("__CSP_NONCE__", nonce)
-                                full_body = html_text.encode("utf-8")
-                        except (LookupError, UnicodeDecodeError):
+                                full_body = html_text.encode()
+                        except UnicodeDecodeError:
                             pass
 
                         # Adjust content-length
@@ -214,7 +214,7 @@ class SecurityHeadersMiddleware:
                                     "more_body": True,
                                 }
                             )
-                        html_body = []  # Clear memory
+                        html_body.clear()  # Clear memory
 
                     await send(message)
                 return
@@ -258,7 +258,7 @@ class SecurityHeadersMiddleware:
         # Keep configured report endpoints; use the application endpoint only
         # as a fallback.
         has_report_uri = any(
-            directive.split(maxsplit=1)[0].casefold() == "report-uri"
+            directive.split()[0].casefold() == "report-uri"
             for directive in shadow_directives
         )
         if not has_report_uri:

@@ -1,5 +1,6 @@
 """Branch closure tests for PermissionChecker convenience proxies."""
 
+import asyncio
 import importlib.util
 import os
 import sys
@@ -138,8 +139,32 @@ async def test_check_permission_import_error_fails_closed():
     checker = PermissionChecker(MagicMock())
     rbac._permission_cache.clear()
     with patch.dict(sys.modules, {"grpc": None}):
-        with pytest.raises(SpiceDBUnavailableError, match="not installed"):
+        with pytest.raises(SpiceDBUnavailableError) as failure:
             await checker.check_permission("doc", "1", "read", "u")
+
+    assert str(failure.value) == "grpc is not installed"
+
+
+@pytest.mark.asyncio
+async def test_a_silent_spicedb_call_is_abandoned_at_the_deadline():
+    from authzed.api import v1
+
+    async def never_answers(*_args, **_kwargs):
+        await asyncio.Event().wait()
+
+    stub = MagicMock(CheckPermission=never_answers)
+    rbac._permission_cache.clear()
+    with (
+        patch.object(v1, "PermissionsServiceStub", return_value=stub),
+        patch.object(rbac, "_spicedb_breaker", _AsyncBreaker()),
+        patch.object(rbac, "_SPICEDB_CALL_TIMEOUT_SECONDS", 0.01),
+    ):
+        checker = PermissionChecker(MagicMock())
+        with pytest.raises(SpiceDBUnavailableError):
+            # The outer bound only keeps a missing deadline from hanging the run.
+            await asyncio.wait_for(
+                checker.check_permission("doc", "1", "read", "u"), timeout=5
+            )
 
 
 def test_cache_reset_and_at_fork_registration_path():

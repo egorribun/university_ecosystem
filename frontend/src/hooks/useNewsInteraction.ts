@@ -109,7 +109,7 @@ function flattenInteractions(data: InteractionPages): NewsInteractions {
   const sent = data.sent ?? []
   // A read may list a comment before its post is answered: each such copy stands
   // for one comment being sent.
-  const taken = new Set(sent.filter((entry) => !entry.before).map((entry) => entry.comment.id))
+  const taken = new Set(sent.map((entry) => entry.comment.id))
   const isListed = ({ comment, before }: SentComment) => {
     if (!before) return byId.has(comment.id)
     const copy = [...byId.values()].find(
@@ -155,11 +155,11 @@ function nextCommentsPage(
 
 function mapPages(
   data: InteractionPages,
-  update: (page: InteractionPage, isLastPage: boolean) => InteractionPage
+  update: (page: InteractionPage) => InteractionPage
 ): InteractionPages {
   return {
     ...data,
-    pages: data.pages.map((page, index) => update(page, index === data.pages.length - 1)),
+    pages: data.pages.map(update),
   }
 }
 

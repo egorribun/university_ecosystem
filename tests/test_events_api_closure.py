@@ -1220,3 +1220,96 @@ async def test_event_mutation_endpoints_return_503_when_spicedb_unavailable() ->
                 "error": "authz_unavailable",
                 "message": "Authorization service temporarily unavailable",
             }
+
+
+def test_event_attachment_storage_key_checks_filename_segment_match() -> None:
+    event_id = uuid.uuid4()
+    flat_name = f"event_{event_id}_wanted.pdf"
+
+    assert api._event_attachment_url_matches_resource(
+        f"/static/event_files/{flat_name}",
+        event_id,
+        flat_name,
+    )
+    assert not api._event_attachment_url_matches_resource(
+        f"/static/event_files/event_{event_id}_other.pdf",
+        event_id,
+        flat_name,
+    )
+    assert not api._event_attachment_url_matches_resource(
+        f"/static/event_files/{flat_name}/extra",
+        event_id,
+        flat_name,
+    )
+    assert api._event_attachment_url_matches_resource(
+        f"/static/event_files/event_{event_id}/agenda.pdf",
+        event_id,
+        "agenda.pdf",
+    )
+    assert not api._event_attachment_url_matches_resource(
+        f"/static/event_files/event_{event_id}/other.pdf",
+        event_id,
+        "agenda.pdf",
+    )
+    assert not api._event_attachment_url_matches_resource(
+        f"/static/event_files/event_{event_id}/agenda.pdf/extra",
+        event_id,
+        "agenda.pdf",
+    )
+
+
+def test_to_utc_converts_aware_offset_datetime_to_utc() -> None:
+    from datetime import timezone
+
+    source = datetime(2026, 6, 1, 15, 0, tzinfo=timezone(timedelta(hours=3)))
+    result = api._to_utc(source)
+
+    assert result == datetime(2026, 6, 1, 12, 0, tzinfo=UTC)
+    assert result.utcoffset() == timedelta(0)
+    assert result.tzinfo is UTC
+
+
+@pytest.mark.asyncio
+async def test_event_file_routes_report_refusals_in_the_request_locale() -> None:
+    from app.auth.rbac import SpiceDBUnavailableError
+
+    event = _event()
+    user = _user(role="teacher")
+    checker = SimpleNamespace(check_permission=AsyncMock(return_value=False))
+    db = MagicMock()
+    db.get = AsyncMock(return_value=event)
+    repo = SimpleNamespace(has_current_attendance=AsyncMock(return_value=True))
+
+    async def refusal(endpoint, *args) -> tuple[int, object]:
+        with pytest.raises(HTTPException) as exc:
+            await call_injected(
+                endpoint,
+                *args,
+                request=_request(),
+                user=user,
+                checker=checker,
+                provides={"AsyncDatabaseSession": db},
+            )
+        return exc.value.status_code, exc.value.detail
+
+    with (
+        patch.object(api, "resolve_locale", return_value="ru"),
+        patch.object(api, "EventRepository", return_value=repo),
+    ):
+        assert await refusal(api.get_event_files, event.id) == (403, "Доступ запрещён")
+
+        checker.check_permission.side_effect = SpiceDBUnavailableError("down")
+        assert await refusal(api.get_event_files, event.id) == (
+            503,
+            {
+                "error": "authz_unavailable",
+                "message": "Authorization service temporarily unavailable",
+            },
+        )
+
+        for hidden in (None, _event(active=False)):
+            db.get.return_value = hidden
+            assert await refusal(api.get_event_files, event.id) == (
+                404,
+                "Событие не найдено",
+            )

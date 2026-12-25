@@ -1,28 +1,9 @@
-type _MockedModuleType1 = typeof import("react")
 import { act, render, screen } from "@testing-library/react"
 import type { HTMLAttributes, ReactNode } from "react"
 import { hydrateRoot } from "react-dom/client"
 import { renderToString } from "react-dom/server"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-
-const reactSubscriptions = vi.hoisted(() => ({
-  callbacks: [] as Array<(onStoreChange: () => void) => () => void>,
-}))
-
-vi.mock("react", async (importOriginal) => {
-  const actual = await importOriginal<_MockedModuleType1>()
-  return {
-    ...actual,
-    useSyncExternalStore: <Snapshot,>(
-      subscribe: (onStoreChange: () => void) => () => void,
-      getSnapshot: () => Snapshot,
-      getServerSnapshot?: () => Snapshot
-    ): Snapshot => {
-      reactSubscriptions.callbacks.push(subscribe)
-      return actual.useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot)
-    },
-  }
-})
+import { APP_HYDRATED_EVENT } from "@/app/hydration"
 
 const state = vi.hoisted(() => ({ online: true }))
 // `resolvedLocation` is undefined until the router has resolved the first
@@ -100,7 +81,6 @@ describe("Layout", () => {
     state.online = true
     routerState.router = routerAt("/dashboard")
     media.reducedMotion = false
-    reactSubscriptions.callbacks.length = 0
     delete window.__APP_HYDRATED
     translation.useTranslation.mockClear()
   })
@@ -123,34 +103,33 @@ describe("Layout", () => {
     expect(translation.useTranslation).toHaveBeenCalledWith("system")
   })
 
-  it("returns a no-op hydration unsubscriber when window is unavailable", () => {
-    const { unmount } = render(<Layout>SSR-safe page</Layout>)
-    const subscribe = reactSubscriptions.callbacks.at(-1)
-    if (!subscribe) throw new Error("Layout did not register its hydration subscription")
+  it("enables the route entrance once the app reports that it hydrated", () => {
+    routerState.router = routerAt("/news", "/dashboard")
+    const added = vi.spyOn(window, "addEventListener")
+    const removed = vi.spyOn(window, "removeEventListener")
+    const { container, unmount } = render(<Layout>News</Layout>)
+    expect(container.firstElementChild).toHaveAttribute("data-motion-initial", "false")
 
-    const onStoreChange = vi.fn()
-    const addEventListener = vi.spyOn(window, "addEventListener")
-    const removeEventListener = vi.spyOn(window, "removeEventListener")
-    addEventListener.mockClear()
-    removeEventListener.mockClear()
+    act(() => {
+      window.__APP_HYDRATED = true
+      window.dispatchEvent(new Event(APP_HYDRATED_EVENT))
+    })
 
-    try {
-      // Invoke the captured store subscription without window while ReactDOM
-      // remains mounted in jsdom, so only the SSR-safe subscription path runs.
-      vi.stubGlobal("window", undefined)
-      const unsubscribe = subscribe(onStoreChange)
+    expect(container.firstElementChild).toHaveAttribute("data-motion-initial", "hidden")
+    unmount()
+    const listeners = (calls: unknown[][]) =>
+      calls.filter(([type]) => type === APP_HYDRATED_EVENT).map(([, listener]) => listener)
+    expect(listeners(added.mock.calls)).not.toHaveLength(0)
+    expect(listeners(removed.mock.calls)).toEqual(listeners(added.mock.calls))
+    added.mockRestore()
+    removed.mockRestore()
+  })
 
-      expect(unsubscribe).toBeTypeOf("function")
-      unsubscribe()
-      expect(onStoreChange).not.toHaveBeenCalled()
-      expect(addEventListener).not.toHaveBeenCalled()
-      expect(removeEventListener).not.toHaveBeenCalled()
-    } finally {
-      vi.unstubAllGlobals()
-      addEventListener.mockRestore()
-      removeEventListener.mockRestore()
-      unmount()
-    }
+  it("renders on the server without an entrance, whatever the browser sentinel says", () => {
+    window.__APP_HYDRATED = true
+    routerState.router = routerAt("/news", "/dashboard")
+
+    expect(renderToString(<Layout>News</Layout>)).toContain('data-motion-initial="false"')
   })
 
   it("announces an offline connection", () => {

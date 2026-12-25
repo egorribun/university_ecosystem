@@ -108,4 +108,20 @@ describe("ContactList virtualization and focus preservation", () => {
     expect(screen.getByRole("button", { name: /Archive/ })).toBeInTheDocument()
     expect(trigger).toHaveFocus()
   })
+
+  it("reserves the height of the whole list around the rendered rows", () => {
+    render(
+      <I18nextProvider i18n={createI18nInstance("en")}>
+        <ContactList contacts={buildContacts(60)} selectedId={null} onSelect={vi.fn()} />
+      </I18nextProvider>
+    )
+
+    const rows = screen.getAllByRole("listitem")
+    const spacer = rows[0]!.parentElement!
+    // The second row starts one estimated row height down.
+    const rowHeight = Number(/(\d+)px/.exec(rows[1]!.style.transform)![1])
+    // Sixty rows of that height, though only ten of them are in the page.
+    expect(spacer.style.height).toBe(`${60 * rowHeight}px`)
+    expect(spacer.style.position).toBe("relative")
+  })
 })

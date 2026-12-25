@@ -20,15 +20,13 @@ type LayoutProps = {
   className?: string
 }
 
+// React subscribes and reads the client snapshot only in a browser.
 const subscribeToAppHydration = (onStoreChange: () => void) => {
-  if (typeof window === "undefined") return () => undefined
-
   window.addEventListener(APP_HYDRATED_EVENT, onStoreChange)
   return () => window.removeEventListener(APP_HYDRATED_EVENT, onStoreChange)
 }
 
-const getAppHydrationSnapshot = () =>
-  typeof window !== "undefined" && window.__APP_HYDRATED === true
+const getAppHydrationSnapshot = () => window.__APP_HYDRATED === true
 const getServerAppHydrationSnapshot = () => false
 
 const Layout = ({ children, className }: LayoutProps) => {

@@ -3,7 +3,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import uuid
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, timedelta, timezone
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -14,6 +14,7 @@ import app.auth.mfa.challenge as challenge_module
 import app.auth.mfa.email_otp as email_otp_module
 import app.auth.mfa.lifecycle as lifecycle_module
 import app.auth.mfa.recovery as recovery_module
+import app.auth.mfa.session_end as session_end
 import app.auth.mfa.trusted_device as trusted_device_module
 import app.services.auth.mfa_coordinator as mfa_coordinator_module
 from app.api.auth import login as login_api
@@ -2991,3 +2992,32 @@ def test_delivery_service_rejects_empty_decryption_keyring() -> None:
         pytest.raises(MfaSecurityUnavailable),
     ):
         email_otp_module.build_configured_email_delivery_service()
+
+
+NOW = datetime(2030, 1, 1, 12, tzinfo=UTC)
+
+
+@pytest.mark.parametrize(
+    ("expires_at", "over"),
+    [
+        (NOW - timedelta(seconds=1), True),
+        (NOW, True),
+        (NOW + timedelta(seconds=1), False),
+        ((NOW + timedelta(seconds=1)).replace(tzinfo=None), False),
+        ((NOW - timedelta(seconds=1)).replace(tzinfo=None), True),
+        (NOW.astimezone(timezone(timedelta(hours=3))) - timedelta(seconds=1), True),
+    ],
+    ids=["past", "instant", "future", "naive-future", "naive-past", "other-zone"],
+)
+def test_session_is_over_from_its_expiry_instant(
+    monkeypatch: pytest.MonkeyPatch, expires_at, over
+) -> None:
+    class _Frozen(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return NOW
+
+    monkeypatch.setattr(session_end, "datetime", _Frozen)
+    session = SimpleNamespace(revoked_at=None, expires_at=expires_at)
+
+    assert session_end._session_is_over(session) is over

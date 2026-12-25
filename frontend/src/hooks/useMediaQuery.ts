@@ -47,10 +47,6 @@ class SharedMediaQueryStore {
 
   readonly getSnapshot = (): boolean => this.current
 
-  hasSubscribers(): boolean {
-    return this.listeners.size > 0
-  }
-
   subscribe(listener: () => void): () => void {
     const isFirst = this.listeners.size === 0
     this.listeners.add(listener)
@@ -67,11 +63,9 @@ class SharedMediaQueryStore {
     // useSyncExternalStore checks the snapshot again after subscribe returns.
     // Refresh the shadow snapshot here so a change between render and listener
     // registration is visible even though no listener could observe that event.
-    const currentMatches = this.mediaQueryList.matches
-    if (currentMatches !== this.current) {
-      this.current = currentMatches
-      for (const sub of this.listeners) sub()
-    }
+    // Readers compare the snapshot, so an unchanged one renders nothing.
+    this.current = this.mediaQueryList.matches
+    for (const sub of this.listeners) sub()
 
     return () => {
       this.listeners.delete(listener)
@@ -103,7 +97,8 @@ function getSharedMediaQueryStore(query: string): SharedMediaQueryStore | null {
     sharedStoreRegistry.set(matchMediaFn, byQuery)
   }
   const existing = byQuery.get(query)
-  if (existing && existing.hasSubscribers()) return existing
+  // Only a subscribed store is registered; the last one to leave removes it.
+  if (existing) return existing
 
   const mql = toMediaQueryList(query)
   if (!mql) return null

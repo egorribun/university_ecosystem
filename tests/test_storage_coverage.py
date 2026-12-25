@@ -14,6 +14,8 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
+from app.core.storage_urls import validate_static_storage_origin
+
 # ===========================================================================
 # Storage — StaticFSStorage
 # ===========================================================================
@@ -819,3 +821,48 @@ class TestStaticFSStorageSymlinkDetection:
         # The symlink is within base_dir, so it should be detected at line 92
         with pytest.raises(ValueError, match="Symlink detected"):
             storage._resolve_validated_path(Path("link.txt"))
+
+
+_ORIGIN_REFUSED = "STORAGE_STATIC_ORIGIN must be an HTTP(S) origin without a path"
+
+
+@pytest.mark.parametrize(
+    "origin",
+    [
+        "http://localhost:8000",
+        "https://media.example.test:443",
+        "http://[::1]:8123",
+        "https://X.example.test",
+    ],
+)
+def test_a_plain_origin_is_accepted_unchanged(origin):
+    assert validate_static_storage_origin(origin) == origin
+
+
+@pytest.mark.parametrize(
+    "origin",
+    [
+        5,
+        None,
+        b"http://localhost:8000",
+        "",
+        "http://media.example.test\x01",
+        "http://media.example.test\t",
+        "http://media.example.test\x7f",
+        "http://media.example.test#part",
+        "http://media.example.test?query",
+        "http://reader@media.example.test",
+        "http://media.example.test:",
+        "http://media.example.test:0",
+        "http://media.example.test/path",
+        "http://[::1",
+        "http://999.999.999.999",
+        "HTTP://media.example.test",
+        "ftp://media.example.test",
+    ],
+)
+def test_anything_but_a_plain_origin_is_refused_with_one_message(origin):
+    with pytest.raises(ValueError) as refused:
+        validate_static_storage_origin(origin)
+
+    assert str(refused.value) == _ORIGIN_REFUSED
