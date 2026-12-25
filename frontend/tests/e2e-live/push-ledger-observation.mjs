@@ -120,7 +120,7 @@ export function createPushLedgerObservation(
       let reason = "input"
       let result
       try {
-        const name = env.COMPOSE_PROJECT_NAME
+        const name = env.LIVE_STAND_PROJECT
         if (
           uuid.test(notificationId) &&
           typeof expectedEndpoint === "string" &&

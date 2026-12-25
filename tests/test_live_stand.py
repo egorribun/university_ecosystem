@@ -5408,7 +5408,11 @@ def test_live_e2e_probe_admission_is_bounded_and_keeps_nonprobe_defaults(
     monkeypatch.setattr(
         live_stand,
         "_live_e2e_environment",
+        # The runner's real allowlist: it drops a caller's project values.
         lambda *, output_directory, npm_config_directory: {
+            **live_stand._live_e2e_runtime_environment(
+                {**os.environ, "LIVE_STAND_PROJECT": "foreign"}
+            ),
             "LIVE_E2E_OUTPUT_DIR": output_directory,
             "PLAYWRIGHT_TEST_OUTPUT_DIR": output_directory,
         },
@@ -5621,6 +5625,8 @@ def test_live_e2e_probe_admission_is_bounded_and_keeps_nonprobe_defaults(
     assert len(playwright_calls) == 1
     mode_seen, playwright_environment = playwright_calls[0]
     assert mode_seen == mode
+    assert playwright_environment["LIVE_STAND_PROJECT"] == owner.project_name
+    _assert_push_ledger_reads_with(playwright_environment, owner.project_name)
     assert playwright_environment["LIVE_CADDY_LOG_PROBE"] == nonce
     assert (
         json.loads(playwright_environment["LIVE_CADDY_PROBE_IDS"])
@@ -5633,6 +5639,41 @@ def test_live_e2e_probe_admission_is_bounded_and_keeps_nonprobe_defaults(
     assert verification["container_pin"] == container_pin
     assert verification["docker_context"] is docker_context
     assert verification["started_at_ms"] <= verification["finished_at_ms"]
+
+
+def _assert_push_ledger_reads_with(
+    environment: Mapping[str, str], project_name: str
+) -> None:
+    """Run the observer the live specs use in exactly the runner's environment."""
+    node = shutil.which("node")
+    assert node is not None, "Node.js is required for the push ledger observer"
+    module = (
+        Path(__file__).resolve().parents[1]
+        / "frontend/tests/e2e-live/push-ledger-observation.mjs"
+    )
+    # Only Docker is replaced; it answers when asked for this project's database.
+    harness = f"""
+import {{ createPushLedgerObservation }} from {json.dumps(module.as_uri())}
+const record = {{ notification: true, rows: 0, delivery: null, outbox: null }}
+const run = async (args) => {{
+  if (args[0] !== "ps") return JSON.stringify(record)
+  return args.includes("label=com.docker.compose.project={project_name}")
+    ? "a".repeat(64)
+    : ""
+}}
+const identity = "33333333-3333-4333-8333-333333333333"
+const observer = createPushLedgerObservation("desktop", 0, {{ run }})
+await observer.report("reply", identity, "https://push.example.invalid/x", 5000)
+"""
+    result = subprocess.run(  # noqa: S603  # fixed Node interpreter, fixed script
+        [node, "--input-type=module", "--eval", harness],
+        check=True,
+        capture_output=True,
+        text=True,
+        env=dict(environment),
+        timeout=60,
+    )
+    assert "scenario=reply row=none rows=0 " in result.stdout, result.stdout
 
 
 def test_e2e_cli_forwards_explicit_mode_without_starting_a_stand(

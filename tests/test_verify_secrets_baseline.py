@@ -70255,8 +70255,8 @@ _PUSHLEDGER_PINS = {
             " d2 ed 28 e8 9f e5 4b f2 b9 1e fb 87 cd eb 30 f2"
         ),
         bytes.fromhex(
-            "de 24 e6 2e 24 09 e0 20 45 38 c8 6f eb 49 57 cb"
-            " 70 c2 8b 6a 16 64 97 f1 8f 0b 01 01 e5 af f8 0d"
+            "95 62 69 6e 66 41 c1 d1 af e8 cf 1f a9 2e dd 85"
+            " ab e4 0e eb 23 9b 42 e6 68 17 aa 50 23 77 b7 33"
         ),
     ),
     _PUSHLEDGER_LEDGER: (
@@ -70265,8 +70265,8 @@ _PUSHLEDGER_PINS = {
             " 0e c6 59 65 44 20 41 9e 8a 65 b0 21 d9 81 21 c7"
         ),
         bytes.fromhex(
-            "4f 21 af cf 4d 0e ee aa 67 ff 3e aa 23 a4 ff 5a"
-            " e9 17 26 6b 2d 0e 97 a4 89 5b 55 7f 8d 6d 55 5d"
+            "77 da 2e a2 ae 03 f6 35 d1 37 6d e1 ce 04 cd a5"
+            " ee 32 84 59 9e 72 23 39 c1 7d f8 16 93 0a 0a 4f"
         ),
     ),
     _PUSHLEDGER_POLICY: (
@@ -70275,8 +70275,8 @@ _PUSHLEDGER_PINS = {
             " cf 80 7d db d1 76 67 45 fc a6 8f 05 57 51 03 75"
         ),
         bytes.fromhex(
-            "3a e8 de f0 ab c9 c3 b6 e5 84 9a 73 24 4b 2a ba"
-            " 7c ab f5 db 99 f6 8d 7e 54 c1 b3 bd 2b 95 93 ca"
+            "ee f8 4a fd ac 04 9b 52 86 f9 76 98 4f 71 f2 8b"
+            " ee 51 e0 96 6e d4 5f 38 d3 d8 22 39 62 28 ec a8"
         ),
     ),
 }
@@ -70360,6 +70360,53 @@ _PUSHLEDGER_REVERSALS = {
                 b"        print(\n"
             ),
         ),
+        (
+            (
+                b'                    "LIVE_BASE_URL": _stand_base_url(ports),\n'
+                b'                    "LIVE_MAILPIT_URL": f"http://127.0.0.1:{ports[\'MAILPIT\']}",\n'
+                b"                    LIVE_PRIMARY_REPOSITORY_ROOT_ENV: primary_repository_root,\n"
+                b'                    "TEST_PASSWORD": admin_password,\n'
+                b"                    # A missing push is looked up in this project's database.\n"
+                b'                    "LIVE_STAND_PROJECT": owner.project_name,\n'
+                b"                }\n"
+                b"            )\n"
+                b"            if IN_PLACE_MODE:\n"
+                b'                playwright_environment["LIVE_STAND_STATE_ROOT"] = str(\n'
+            ),
+            (
+                b'                    "LIVE_BASE_URL": _stand_base_url(ports),\n'
+                b'                    "LIVE_MAILPIT_URL": f"http://127.0.0.1:{ports[\'MAILPIT\']}",\n'
+                b"                    LIVE_PRIMARY_REPOSITORY_ROOT_ENV: primary_repository_root,\n"
+                b'                    "TEST_PASSWORD": admin_password,\n'
+                b"                }\n"
+                b"            )\n"
+                b"            if IN_PLACE_MODE:\n"
+                b'                playwright_environment["LIVE_STAND_STATE_ROOT"] = str(\n'
+            ),
+        ),
+        (
+            (
+                b"            probe_ids.clear()\n"
+                b"            reset_probe_markers.clear()\n"
+                b"            container_pin = None\n"
+                b'            playwright_environment.pop("TEST_PASSWORD", None)\n'
+                b'            playwright_environment.pop("LIVE_STAND_PROJECT", None)\n'
+                b'            playwright_environment.pop("LIVE_BASE_URL", None)\n'
+                b'            playwright_environment.pop("LIVE_MAILPIT_URL", None)\n'
+                b"            playwright_environment.pop(LIVE_PRIMARY_REPOSITORY_ROOT_ENV, None)\n"
+                b'            playwright_environment.pop("LIVE_STAND_STATE_ROOT", None)\n'
+            ),
+            (
+                b"            probe_ids.clear()\n"
+                b"            reset_probe_markers.clear()\n"
+                b"            container_pin = None\n"
+                b'            playwright_environment.pop("TEST_PASSWORD", None)\n'
+                b'            playwright_environment.pop("LIVE_BASE_URL", None)\n'
+                b'            playwright_environment.pop("LIVE_MAILPIT_URL", None)\n'
+                b"            playwright_environment.pop(LIVE_PRIMARY_REPOSITORY_ROOT_ENV, None)\n"
+                b'            playwright_environment.pop("LIVE_STAND_STATE_ROOT", None)\n'
+            ),
+        ),
     ),
     _PUSHLEDGER_LEDGER: (
         (
@@ -70370,26 +70417,26 @@ _PUSHLEDGER_REVERSALS = {
     _PUSHLEDGER_POLICY: (
         (
             (
-                b"          110,\n"
-                b"          78,\n"
-                b"          213,\n"
-                b"          147,\n"
-                b"          61,\n"
-                b"          66,\n"
-                b"          176,\n"
-                b"          59,\n"
-                b"          244,\n"
-                b"          144,\n"
+                b"          8,\n"
+                b"          220,\n"
+                b"          186,\n"
                 b"          169,\n"
+                b"          169,\n"
+                b"          72,\n"
+                b"          157,\n"
+                b"          232,\n"
+                b"          146,\n"
+                b"          102,\n"
+                b"          234,\n"
                 b"          158,\n"
+                b"          32,\n"
                 b"          53,\n"
-                b"          81,\n"
-                b"          153,\n"
-                b"          39,\n"
-                b"          63,\n"
-                b"          235,\n"
-                b"          127,\n"
-                b"          172"
+                b"          89,\n"
+                b"          119,\n"
+                b"          42,\n"
+                b"          155,\n"
+                b"          25,\n"
+                b"          190"
             ),
             (
                 b"          49,\n"

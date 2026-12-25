@@ -8283,6 +8283,8 @@ def _e2e_locked(
                     "LIVE_MAILPIT_URL": f"http://127.0.0.1:{ports['MAILPIT']}",
                     LIVE_PRIMARY_REPOSITORY_ROOT_ENV: primary_repository_root,
                     "TEST_PASSWORD": admin_password,
+                    # A missing push is looked up in this project's database.
+                    "LIVE_STAND_PROJECT": owner.project_name,
                 }
             )
             if IN_PLACE_MODE:
@@ -8376,6 +8378,7 @@ def _e2e_locked(
             reset_probe_markers.clear()
             container_pin = None
             playwright_environment.pop("TEST_PASSWORD", None)
+            playwright_environment.pop("LIVE_STAND_PROJECT", None)
             playwright_environment.pop("LIVE_BASE_URL", None)
             playwright_environment.pop("LIVE_MAILPIT_URL", None)
             playwright_environment.pop(LIVE_PRIMARY_REPOSITORY_ROOT_ENV, None)

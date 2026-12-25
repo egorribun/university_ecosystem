@@ -1577,7 +1577,7 @@ test("chat delivery observes the bound endpoint without changing native acceptan
 const ledgerNotification = "33333333-3333-4333-8333-333333333333"
 const ledgerContainer = "a".repeat(64)
 
-async function ledger({ record, fail, env = { COMPOSE_PROJECT_NAME: "ue-live-1" } } = {}) {
+async function ledger({ record, fail, env = { LIVE_STAND_PROJECT: "ue-live-1" } } = {}) {
   const { createPushLedgerObservation } = await import("./push-ledger-observation.mjs")
   const calls = []
   const output = []
