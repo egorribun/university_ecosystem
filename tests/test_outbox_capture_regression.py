@@ -285,6 +285,38 @@ def test_only_an_unusable_aggregate_id_is_replaced_and_reported(
 
 
 @pytest.mark.asyncio
+async def test_repeated_registration_adds_each_listener_once(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    hooks = {
+        "after_flush": "capture_domain_events",
+        "after_flush_postexec": "_persist_captured_events",
+        "before_commit": "capture_on_commit",
+    }
+
+    def inert():
+        return lambda *_args: None
+
+    listeners = {hook: inert() for hook in hooks}
+    for hook, name in hooks.items():
+        monkeypatch.setattr(events, name, listeners[hook])
+    added: dict[str, int] = {}
+    try:
+        await register_event_listeners()
+        await register_event_listeners()
+        dispatch = Session().dispatch
+        added = {
+            hook: list(getattr(dispatch, hook)).count(listener)
+            for hook, listener in listeners.items()
+        }
+    finally:
+        for hook, listener in listeners.items():
+            if sa_event.contains(Session, hook, listener):
+                sa_event.remove(Session, hook, listener)
+
+    assert added == dict.fromkeys(hooks, 1)
+
+
 async def test_listener_registration_is_reported_and_stays_single(
     db_session,
 ) -> None:

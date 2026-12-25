@@ -785,14 +785,16 @@ async def register_event_listeners() -> None:
     from sqlalchemy import event as sa_event
     from sqlalchemy.orm import Session
 
-    # SQLAlchemy ignores a second listen() of the same function on the same
-    # target, so calling this again never doubles a listener.
-    sa_event.listen(Session, "after_flush", capture_domain_events)
+    # A second listen() on a class adds the listener again: ask first.
+    if not sa_event.contains(Session, "after_flush", capture_domain_events):
+        sa_event.listen(Session, "after_flush", capture_domain_events)
     # Persist collected events only after the flush is fully complete.
-    sa_event.listen(Session, "after_flush_postexec", _persist_captured_events)
+    if not sa_event.contains(Session, "after_flush_postexec", _persist_captured_events):
+        sa_event.listen(Session, "after_flush_postexec", _persist_captured_events)
     # before_commit catch-all for events recorded after their last flush
     # (no subsequent flush fires → after_flush never sees them). See capture_on_commit.
-    sa_event.listen(Session, "before_commit", capture_on_commit)
+    if not sa_event.contains(Session, "before_commit", capture_on_commit):
+        sa_event.listen(Session, "before_commit", capture_on_commit)
     logger.info("Domain event persistence listeners registered.")
 
 
