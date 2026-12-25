@@ -44,7 +44,12 @@ from app.repositories.auth_repository import AuthRepository
 from app.repositories.unit_of_work import uow_from_session
 from app.repositories.user_repository import UserRepository
 from app.schemas import schemas
-from app.services.auth_service import AuthService, _hash_token
+from app.services.auth_service import (
+    AuthService,
+    _hash_token,
+    attach_pending_email,
+    attach_pending_email_sync,
+)
 from app.tasks import email as email_tasks
 from tests.fixtures.auth.auth_fixtures import create_access_token
 from tests.helpers.synthetic_credentials import (
@@ -425,6 +430,76 @@ async def test_email_change_request_updates_the_signed_in_instance(
     )
 
     assert principal.pending_email == "new@example.com"
+
+
+async def test_email_change_request_refreshes_an_account_given_as_a_row(
+    db_session, mail
+) -> None:
+    user = await _account(db_session)
+    service = _service(db_session)
+    service.user_repo.get = AsyncMock(return_value=user)
+
+    result = await service.initiate_email_change(
+        user, _email_change("new@example.com"), _request(), BackgroundTasks()
+    )
+
+    assert result is user
+    assert user.pending_email == "new@example.com"
+
+
+# The pending address of an account
+
+
+def _pending(user: User, address: str, expires_at: datetime) -> EmailChangeToken:
+    return EmailChangeToken(
+        user_id=user.id,
+        new_email=address,
+        token_hash=uuid.uuid4().hex,
+        expires_at=expires_at,
+        used=False,
+        created_at=datetime.now(UTC),
+    )
+
+
+async def test_loaded_links_answer_without_a_query() -> None:
+    user = User(id=uuid.uuid4(), email="owner@example.com")
+    later = datetime.now(UTC) + timedelta(hours=1)
+    user.email_change_tokens = [_pending(user, "new@example.com", later)]
+
+    result = await attach_pending_email(None, user)
+
+    assert result is user
+    assert result.pending_email == "new@example.com"
+
+
+def test_link_that_expires_at_this_instant_is_no_longer_pending(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    instant = datetime(2030, 1, 1, tzinfo=UTC)
+
+    class _Frozen(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return instant
+
+    monkeypatch.setattr(auth_module, "datetime", _Frozen)
+    user = User(id=uuid.uuid4(), email="owner@example.com")
+    user.email_change_tokens = [_pending(user, "new@example.com", instant)]
+
+    assert attach_pending_email_sync(user, None).pending_email is None
+
+
+async def test_unreadable_account_state_is_reported_with_the_account(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    user = User(id=uuid.uuid4(), email="owner@example.com")
+    cause = LookupError("broken state")
+    monkeypatch.setattr(auth_module, "inspect", MagicMock(side_effect=cause))
+
+    with pytest.raises(RuntimeError, match=str(user.id)) as raised:
+        await attach_pending_email(None, user)
+
+    assert raised.value.__cause__ is cause
 
 
 # Email change confirmation
