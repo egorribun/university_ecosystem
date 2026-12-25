@@ -3,7 +3,6 @@
 import base64
 import binascii
 import contextvars
-import hashlib
 import io
 import json
 import threading
@@ -14,6 +13,11 @@ from PIL import Image
 
 from app.services import image_proxy
 from app.services.storage import StorageBackend
+
+# The stored entry of avatars/a.png rendered as WebP at width 2.
+_STORED_KEY = (
+    "image_proxy:4215d58e0050cfe85154bf2918e1fd44b4360ce5db537ed21315d023e97cea84"
+)
 
 
 class _DictCache:
@@ -40,11 +44,6 @@ def _png() -> bytes:
     return buffer.getvalue()
 
 
-def _cache_key(path: str, width: int, format_preference: str) -> str:
-    source = f"{path}:{width}:{format_preference}"
-    return "image_proxy:" + hashlib.sha256(source.encode()).hexdigest()
-
-
 def _storage(data: bytes) -> AsyncMock:
     backend = AsyncMock(spec=StorageBackend)
     backend.exists.return_value = True
@@ -55,7 +54,6 @@ def _storage(data: bytes) -> AsyncMock:
 async def test_a_rendered_image_is_stored_for_a_day_and_served_from_the_store():
     cache = _DictCache()
     backend = _storage(_png())
-    key = _cache_key("avatars/a.png", 2, "webp")
 
     with patch("app.deps.cache.get_cache_client", return_value=cache):
         rendered = await image_proxy.get_transformed_image(
@@ -67,15 +65,14 @@ async def test_a_rendered_image_is_stored_for_a_day_and_served_from_the_store():
 
     assert rendered[1] == "image/webp"
     assert repeated == rendered
-    assert cache.lifetimes == {key: 86400}
+    assert cache.lifetimes == {_STORED_KEY: 86400}
     backend.read_file.assert_awaited_once()
 
 
 async def test_a_stored_entry_with_stray_characters_is_replaced_by_a_fresh_one():
     encoded = base64.b64encode(_png()).decode()
-    key = _cache_key("avatars/a.png", 2, "webp")
     cache = _DictCache()
-    cache.entries[key] = json.dumps(
+    cache.entries[_STORED_KEY] = json.dumps(
         {"d": f"{encoded[:8]}!{encoded[8:]}", "m": "image/png"}
     ).encode()
     deleted: list[str] = []
@@ -94,7 +91,7 @@ async def test_a_stored_entry_with_stray_characters_is_replaced_by_a_fresh_one()
         )
 
     assert result[1] == "image/webp"
-    assert deleted == [key]
+    assert deleted == [_STORED_KEY]
     backend.read_file.assert_awaited_once()
 
 
@@ -149,3 +146,28 @@ async def test_an_image_is_encoded_on_a_named_thread_in_the_callers_context():
     [(thread_name, context_value)] = seen
     assert thread_name.startswith("image_transform_")
     assert context_value == "request"
+
+
+@pytest.mark.parametrize(
+    ("path", "message"),
+    [
+        ("%" + "25" * 9 + "41", "Path URL encoding depth exceeded"),
+        ("a\x00b", "Null byte in path not allowed"),
+        ("a/../b", "Path traversal detected: '..' not allowed"),
+        ("C:/b", "Windows absolute path not allowed"),
+        ("a\\b", "Backslash in path not allowed"),
+    ],
+    ids=["depth", "null-byte", "traversal", "drive", "backslash"],
+)
+def test_a_refused_path_names_the_reason(path, message):
+    with pytest.raises(ValueError) as refused:
+        image_proxy._sanitize_path_input(path)
+
+    assert str(refused.value) == message
+
+
+def test_a_stored_entry_that_is_no_object_is_refused_by_that_reason():
+    with pytest.raises(ValueError) as refused:
+        image_proxy._cache_decode(b"[1]")
+
+    assert str(refused.value) == "Invalid cached image payload"
