@@ -12,6 +12,7 @@ import logging.config
 import sqlite3
 import uuid
 from collections.abc import AsyncIterator, Iterator
+from datetime import UTC, datetime
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
@@ -83,20 +84,45 @@ def test_quoted_values_are_cut(text: str) -> None:
         'user "bob" said "hi"',
         f"{_ASYNCPG}{_UNIQUE}",
         f'{_PSYCOPG}null value in column "n" of relation "t" can\'t be stored',
-        f"{_PSYCOPG}{_UNIQUE}\n[SQL: SELECT '1' AS \"one\"]",
-        repr(ValueError(f"{_PSYCOPG}connection refused\n[SQL: SELECT 'x']"))[:-2],
+        f"{_PSYCOPG}{_UNIQUE}\n[SQL: SELECT 1]",
     ],
 )
 def test_texts_without_values_stay(text: str) -> None:
     assert privacy.hide_database_values(text) == text
 
 
-def test_names_and_statement_stay_readable() -> None:
+_CHAINED = (
+    f"{_PSYCOPG}could not serialize access\n[SQL: UPDATE t]\n"
+    "During handling of the above exception, another exception occurred:\n"
+    "asyncpg.exceptions.InvalidParameterValueError: "
+    f'time zone "{_VALUE}" not recognized'
+)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        _CHAINED,
+        f"{_CHAINED}\n{_DETAIL}",
+        repr(ValueError(f"{_PSYCOPG}refused\n[SQL: x]\nrole '{_VALUE}'")),
+        # A quote right before the marker: the text after it is a value too.
+        f'{_PSYCOPG}no role "\n[SQL: {_VALUE} "x"]',
+    ],
+    ids=["chained", "chained with detail", "representation", "quote at marker"],
+)
+def test_a_value_quoted_after_a_statement_is_removed(text: str) -> None:
+    hidden = privacy.hide_database_values(text)
+
+    assert _VALUE not in hidden
+    assert hidden.endswith("[REDACTED]")
+
+
+def test_names_stay_readable_and_nothing_follows_the_cut() -> None:
     hidden = privacy.hide_database_values(
         f"{_ASYNCPG}{_UNIQUE}\n{_DETAIL}\n[SQL: INSERT INTO users]"
     )
     assert '"uq_users_login"' in hidden
-    assert hidden.endswith("DETAIL:  [REDACTED]\n[SQL: INSERT INTO users]")
+    assert hidden.endswith("DETAIL:  [REDACTED]")
 
 
 def test_a_whole_database_message_needs_no_marker() -> None:
@@ -510,3 +536,143 @@ def test_flush_waits_thirty_seconds_unless_told_otherwise() -> None:
 
     assert exporter.force_flush() is inner.force_flush.return_value
     inner.force_flush.assert_called_once_with(30000)
+
+
+_QUOTED = f'{_PSYCOPG}no role "{_VALUE}"'
+_SQL = "\n[SQL: SELECT 1]"
+
+
+@pytest.mark.parametrize(
+    ("text", "hidden"),
+    [
+        (f"{_QUOTED}{_SQL}", f'{_PSYCOPG}no role "[REDACTED]'),
+        (f"{_DETAIL}{_SQL}", "DETAIL:  [REDACTED]"),
+        # A heading whose value is empty, with and without a statement.
+        ("CONTEXT:  ", "CONTEXT:  [REDACTED]"),
+        (f"DETAIL:  {_SQL}", "DETAIL:  [REDACTED]"),
+        # An unclosed name does not end in the statement.
+        (
+            f'{_PSYCOPG}column "{_VALUE}\n[SQL: SELECT "n"]',
+            f'{_PSYCOPG}column "[REDACTED]',
+        ),
+    ],
+)
+def test_the_cut_removes_the_rest_of_the_text(text: str, hidden: str) -> None:
+    assert privacy.hide_database_values(text) == hidden
+
+
+# What a user can store to look like a part of the error text.
+_LOOKALIKES = [
+    "a\n[SQL: {secret}]",
+    "a\n[SQL: SELECT 1]\n(Background on this error at: {secret})",
+    "a) already exists.\n[SQL: {secret}",
+    "a\nDETAIL:  {secret}",
+    "a DETAIL:  Key (login)=({secret}",
+    "a) Key ({secret}",
+    "a\r\n{secret}",
+    'a"\n[SQL: {secret}',
+    "a'\n[SQL: '{secret}",
+]
+_SHAPES = [
+    # A commit has no statement, so SQLAlchemy appends none.
+    f"(psycopg.errors.UniqueViolation) {_UNIQUE}\nDETAIL:  Key (login)=({{value}})",
+    f"(psycopg.errors.UniqueViolation) {_UNIQUE}\nDETAIL:  Key (login)=({{value}})"
+    f"{_SQL}\n(Background on this error at: https://sqlalche.me/e/20/gkpj)",
+    f'{_PSYCOPG}invalid input syntax for type integer: "{{value}}"{_SQL}',
+    f'{_PSYCOPG}no role "{{value}}"',
+]
+
+
+@pytest.mark.parametrize("lookalike", _LOOKALIKES)
+@pytest.mark.parametrize("shape", _SHAPES)
+def test_a_value_that_looks_like_the_error_text_is_removed(
+    shape: str, lookalike: str
+) -> None:
+    text = shape.format(value=lookalike.format(secret=_VALUE))
+
+    for written in (text, repr(ValueError(text))):
+        assert _VALUE not in privacy.hide_database_values(written)
+    assert _VALUE not in privacy.hide_database_values(text, from_database=True)
+
+
+def test_a_heading_after_a_statement_marker_is_not_left_as_it_is() -> None:
+    text = f"note\n[SQL: x\nDETAIL:  Key (login)=({_VALUE})"
+
+    assert privacy.hide_database_values(text) == "note\n[SQL: x\nDETAIL:  [REDACTED]"
+
+
+@pytest.mark.parametrize(
+    ("text", "hidden"),
+    [
+        (f'"{_VALUE}" is not valid', '"[REDACTED]'),
+        ('table "users" is full', 'table "users" is full'),
+    ],
+)
+def test_a_database_message_is_read_from_its_first_character(
+    text: str, hidden: str
+) -> None:
+    assert privacy.hide_database_values(text, from_database=True) == hidden
+
+
+def _driver_error(sqlstate: str, **names: object) -> IntegrityError:
+    driver = Exception(_DETAIL)
+    driver.__dict__.update(sqlstate=sqlstate, diag=SimpleNamespace(**names))
+    return IntegrityError("INSERT", {}, driver)
+
+
+def test_the_schema_names_are_read_from_the_diagnostics() -> None:
+    error = _driver_error(
+        "23502",
+        constraint_name="ck_users_login",
+        table_name="users",
+        column_name="login",
+    )
+
+    assert privacy.database_error_text(error) == (
+        "Exception: SQLSTATE 23502, constraint ck_users_login, table users, "
+        "column login"
+    )
+
+
+@pytest.mark.parametrize("unusable", ["", 7, None])
+def test_only_a_filled_text_counts_as_a_schema_name(unusable: object) -> None:
+    error = _driver_error("23505", table_name="users")
+    error.orig.__dict__.update(table_name=unusable)
+
+    assert privacy.database_error_text(error) == (
+        "Exception: SQLSTATE 23505, table users"
+    )
+
+
+def test_sentry_event_copy_follows_wrapped_and_recursive_values() -> None:
+    mapping: dict[str, object] = {"detail": _DETAIL}
+    mapping["self"] = mapping
+    event = {
+        "wrapped": AnnotatedValue([_DETAIL], {"len": 1}),
+        "first": mapping,
+        "second": mapping,
+    }
+
+    hidden = privacy.hide_database_values_in_event(event, {})
+
+    assert hidden["wrapped"].value == ["DETAIL:  [REDACTED]"]
+    assert hidden["first"]["detail"] == "DETAIL:  [REDACTED]"
+    assert hidden["first"]["self"] is hidden["first"]
+    assert hidden["second"] is hidden["first"]
+    assert mapping["detail"] == _DETAIL
+
+
+def test_sentry_event_copy_keeps_plain_values_and_cleans_a_quoting_one() -> None:
+    class _Status(int):
+        def __repr__(self) -> str:
+            return _DETAIL
+
+    moment = datetime(2026, 1, 2, 3, 4, tzinfo=UTC)
+    plain = {"none": None, "flag": True, "count": 7, "ratio": 0.5, "at": moment}
+    event = {**plain, "status": _Status(1)}
+
+    hidden = privacy.hide_database_values_in_event(event, {})
+
+    assert {name: hidden[name] for name in plain} == plain
+    assert hidden["at"] is moment
+    assert hidden["status"] == "DETAIL:  [REDACTED]"
