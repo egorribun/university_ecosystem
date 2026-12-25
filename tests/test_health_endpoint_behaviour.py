@@ -114,9 +114,11 @@ class _DuckEnabledCache:
         self.fail_invalidate = fail_invalidate
         self.stored: dict[str, object] = {}
         self.invalidated: list[str] = []
+        self.ttls: list[int | None] = []
 
     async def set(self, key: str, payload: object, ttl: int | None = None) -> None:
         self.stored[key] = payload
+        self.ttls.append(ttl)
 
     async def get(self, key: str) -> SimpleNamespace | None:
         if key not in self.stored:
@@ -251,7 +253,7 @@ def _metric_sample(name: str, labels: dict[str, str]) -> float:
 
 def _snapshot_probe_metrics(
     components: tuple[str, ...],
-) -> dict[str, tuple[float, float, float, float]]:
+) -> dict[str, tuple[float, float, float, float, float]]:
     return {
         component: (
             _metric_sample(
@@ -266,6 +268,9 @@ def _snapshot_probe_metrics(
             ),
             _metric_sample(
                 "healthcheck_duration_seconds_sum", {"component": component}
+            ),
+            _metric_sample(
+                "healthcheck_duration_seconds_count", {"component": component}
             ),
         )
         for component in components
@@ -421,13 +426,25 @@ async def test_healthz_full_brief_public_and_cache_expiry(
     assert engine.connect_calls == 1
 
     assert after["notification_queue"][0] - before["notification_queue"][0] == 1.0
+    assert after["notification_queue"][3] - before["notification_queue"][
+        3
+    ] == pytest.approx(0.0005)
+    assert after["notification_queue"][4] - before["notification_queue"][4] == 1.0
     assert after["db"][0] - before["db"][0] == 1.0
+    assert after["db"][3] - before["db"][3] == pytest.approx(0.0015)
+    assert after["db"][4] - before["db"][4] == 1.0
     assert after["cache"][0] - before["cache"][0] == 1.0
+    assert after["cache"][3] - before["cache"][3] == pytest.approx(0.0005)
+    assert after["cache"][4] - before["cache"][4] == 1.0
     assert after["storage"][0] - before["storage"][0] == 1.0
+    assert after["storage"][3] - before["storage"][3] == pytest.approx(0.0005)
+    assert after["storage"][4] - before["storage"][4] == 1.0
     assert after["file_scanner"][2] - before["file_scanner"][2] == 1.0
+    assert after["file_scanner"][3] - before["file_scanner"][3] == pytest.approx(0.0005)
+    assert after["file_scanner"][4] - before["file_scanner"][4] == 1.0
     assert after["spicedb"][0] - before["spicedb"][0] == 1.0
     assert after["spicedb"][3] - before["spicedb"][3] == pytest.approx(0.0125)
-    assert after["db"][3] - before["db"][3] == pytest.approx(0.0015)
+    assert after["spicedb"][4] - before["spicedb"][4] == 1.0
 
     clock.now = 104.999
     cached_full = await health.healthz(brief=False)
@@ -509,7 +526,27 @@ async def test_healthz_migrations_environments_db_and_queue_errors(
     assert drift_body["db_migrations"] == "error"
     assert drift_body["db_migrations_current"] == ["a", "b"]
     assert drift_body["db_migrations_expected"] == ["a", "c"]
+    assert set(drift_body.keys()) == {
+        "status",
+        "db",
+        "db_migrations",
+        "db_migrations_current",
+        "db_migrations_expected",
+        "notification_queue",
+        "cache",
+        "storage",
+        "file_scanner",
+        "spicedb",
+        "db_latency_ms",
+        "notification_queue_latency_ms",
+        "cache_latency_ms",
+        "storage_latency_ms",
+        "file_scanner_latency_ms",
+        "spicedb_latency_ms",
+        "pool",
+    }
 
+    health.reset_health_cache()
     drift_brief = await health.healthz(brief=True)
     drift_brief_body = json.loads(drift_brief.body)
     assert drift_brief.status_code == 503
@@ -525,6 +562,37 @@ async def test_healthz_migrations_environments_db_and_queue_errors(
     mig_err = json.loads((await health.healthz()).body)
     assert mig_err["db"] == "error"
     assert mig_err["db_migrations"] == "error"
+    assert set(mig_err.keys()) == {
+        "status",
+        "db",
+        "db_migrations",
+        "notification_queue",
+        "cache",
+        "storage",
+        "file_scanner",
+        "spicedb",
+        "db_latency_ms",
+        "notification_queue_latency_ms",
+        "cache_latency_ms",
+        "storage_latency_ms",
+        "file_scanner_latency_ms",
+        "spicedb_latency_ms",
+        "pool",
+    }
+
+    from app.core.database import engine as real_engine
+
+    health.reset_health_cache()
+    monkeypatch.setattr(settings, "environment", "testing")
+    monkeypatch.setattr(health, "engine", real_engine)
+    monkeypatch.setattr(health, "get_cache", lambda: MemoryCache())
+    monkeypatch.setattr(
+        health, "_get_storage_backend", lambda: StaticFSStorage(tmp_path)
+    )
+    monkeypatch.setattr(settings, "notifications_queue_in_memory_only", True)
+    real_db_resp = await health.healthz()
+    assert real_db_resp.status_code == 200
+    assert json.loads(real_db_resp.body)["db"] == "ok"
 
     health.reset_health_cache()
     _configure_healthy_dependencies(
@@ -592,6 +660,23 @@ class _MissingReadbackCache(BaseCache):
         return "shared"
 
 
+class _NonePayloadCache(BaseCache):
+    """BaseCache subclass returning a None payload on readback."""
+
+    enabled = True
+
+    async def set(
+        self, key: str, payload: object, ttl: int | None = None
+    ) -> CacheEntry:
+        return CacheEntry(etag="e", payload=payload, stored_at=0.0, ttl_seconds=5.0)
+
+    async def get(self, key: str) -> CacheEntry | None:
+        return CacheEntry(etag="e", payload=None, stored_at=0.0, ttl_seconds=5.0)
+
+    async def invalidate_strict(self, *keys: str) -> str:
+        return "shared"
+
+
 @pytest.mark.asyncio
 async def test_healthz_cache_variants_and_timeouts(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -609,6 +694,7 @@ async def test_healthz_cache_variants_and_timeouts(
     duck_ok = _DuckEnabledCache(fail_invalidate=False)
     _configure_healthy_dependencies(monkeypatch, tmp_path, cache=duck_ok)
     assert json.loads((await health.healthz()).body)["cache"] == "ok"
+    assert duck_ok.ttls == [5]
     assert len(duck_ok.invalidated) == 1 and duck_ok.invalidated[0].startswith(
         "healthz:"
     )
@@ -627,6 +713,10 @@ async def test_healthz_cache_variants_and_timeouts(
     assert json.loads((await health.healthz()).body)["cache"] == "error"
 
     health.reset_health_cache()
+    _configure_healthy_dependencies(monkeypatch, tmp_path, cache=_NonePayloadCache())
+    assert json.loads((await health.healthz()).body)["cache"] == "error"
+
+    health.reset_health_cache()
     _configure_healthy_dependencies(
         monkeypatch, tmp_path, cache=_MissingReadbackCache()
     )
@@ -637,12 +727,33 @@ async def test_healthz_cache_variants_and_timeouts(
     assert json.loads((await health.healthz()).body)["cache"] == "error"
 
     health.reset_health_cache()
+    _configure_healthy_dependencies(monkeypatch, tmp_path)
+    monkeypatch.setattr(
+        health,
+        "get_cache",
+        lambda: (_ for _ in ()).throw(RuntimeError("cache factory offline")),
+    )
+    get_cache_fail = await health.healthz()
+    assert get_cache_fail.status_code == 503
+    assert json.loads(get_cache_fail.body)["cache"] == "error"
+
+    health.reset_health_cache()
     _configure_healthy_dependencies(
         monkeypatch,
         tmp_path,
         cache=TieredCache(MemoryCache(), _StrictFailCache()),
     )
     assert json.loads((await health.healthz()).body)["cache"] == "error"
+
+    health.reset_health_cache()
+    _configure_healthy_dependencies(
+        monkeypatch,
+        tmp_path,
+        cache=TieredCache(_SetFailCache(), MemoryCache()),
+    )
+    tiered_ok = await health.healthz()
+    assert tiered_ok.status_code == 200
+    assert json.loads(tiered_ok.body)["cache"] == "ok"
 
     health.reset_health_cache()
     clock = _Clock(now=200.0, step=0.002)
@@ -860,7 +971,7 @@ async def test_healthz_storage_probe_coalesces_concurrent_calls_and_resets(
     class _GateStorage(_ReadOnlyStorage):
         async def exists(self, file_url_or_path: str) -> bool:
             probe_count[0] += 1
-            if probe_count[0] in (2, 3):
+            if probe_count[0] in (2, 4):
                 started.set()
                 await release.wait()
             return True
@@ -872,26 +983,26 @@ async def test_healthz_storage_probe_coalesces_concurrent_calls_and_resets(
     assert probe_count[0] == 1
 
     health.reset_health_cache()
-    task_a = asyncio.create_task(health.healthz())
-    await started.wait()
-    task_b = asyncio.create_task(health.healthz())
-    await _yield_loop_turns()
-    release.set()
-    res_a, res_b = await asyncio.gather(task_a, task_b)
-    assert res_a.status_code == 200 and res_b.status_code == 200
-    assert probe_count[0] == 2
-
-    started.clear()
-    release.clear()
-    health.reset_health_cache()
     task_c = asyncio.create_task(health.healthz())
     await started.wait()
     task_d = asyncio.create_task(health.healthz())
-    await _yield_loop_turns()
+    await _yield_loop_turns(20)
     health.reset_storage_probe_cache()
     release.set()
     res_c, res_d = await asyncio.gather(task_c, task_d)
     assert res_c.status_code == 200 and res_d.status_code == 200
+    assert probe_count[0] == 3
+
+    started.clear()
+    release.clear()
+    health.reset_health_cache()
+    task_a = asyncio.create_task(health.healthz())
+    await started.wait()
+    task_b = asyncio.create_task(health.healthz())
+    await _yield_loop_turns(20)
+    release.set()
+    res_a, res_b = await asyncio.gather(task_a, task_b)
+    assert res_a.status_code == 200 and res_b.status_code == 200
     assert probe_count[0] == 4
 
 
