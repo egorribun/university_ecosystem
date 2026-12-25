@@ -7,11 +7,14 @@ import runpy
 from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
+from typing import ClassVar
 from unittest.mock import AsyncMock, MagicMock, patch
+from uuid import UUID
 
 import pytest
-from sqlalchemy import select
-from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+import pytest_asyncio
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 from app.scripts import backfill_uuids
@@ -382,3 +385,150 @@ async def test_a_failed_run_logs_the_cause():
         assert await backfill_uuids.main() == 1
 
     assert _events(entries) == [("error", "Backfill failed: %s", (failure,))]
+
+
+class _LegacyAccount(_Base):
+    __tablename__ = "accounts"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    uuid_id: Mapped[UUID | None]
+
+
+class _Post(_Base):
+    __tablename__ = "posts"
+
+    position: Mapped[int] = mapped_column(primary_key=True)
+    id: Mapped[int] = mapped_column()
+    uuid_id: Mapped[UUID | None]
+    user_id: Mapped[int | None]
+    shadow_user_id: Mapped[UUID | None]
+    created_at: Mapped[datetime | None]
+
+    # Rows are identified by "id", stored in another order than they are numbered.
+    __mapper_args__: ClassVar = {"primary_key": [id]}
+
+
+_PAGE = 1000
+
+
+_OWNER = UUID("01890000-0000-7000-8000-000000000001")
+
+
+_OTHER = UUID("01890000-0000-7000-8000-000000000002")
+
+
+@pytest_asyncio.fixture
+async def legacy(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """One row more than a batch holds, in a database of its own."""
+    engine = create_async_engine(f"sqlite+aiosqlite:///{tmp_path / 'legacy.db'}")
+    async with engine.begin() as connection:
+        await connection.run_sync(_Base.metadata.create_all)
+    monkeypatch.setattr(backfill_uuids, "User", _LegacyAccount)
+    monkeypatch.setattr(backfill_uuids, "TABLES_OWN_ID", [(_Post, "created_at")])
+    monkeypatch.setattr(
+        backfill_uuids, "TABLES_USER_FK", [(_Post, "user_id", "shadow_user_id")]
+    )
+    async with AsyncSession(engine, expire_on_commit=False) as session:
+        session.add_all(
+            [_LegacyAccount(id=1, uuid_id=_OWNER), _LegacyAccount(id=2, uuid_id=None)]
+        )
+        rows = _PAGE + 1
+        session.add_all(
+            _Post(position=position, id=rows - position, user_id=2)
+            for position in range(rows)
+        )
+        await session.commit()
+        yield session
+    await engine.dispose()
+
+
+def _info(event: str, *arguments: object) -> dict[str, object]:
+    line = {"event": event, "log_level": "info"}
+    if arguments:
+        line["positional_args"] = arguments
+    return line
+
+
+@pytest.mark.asyncio
+async def test_the_user_map_streams_only_accounts_that_have_a_uuid(
+    legacy: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    batches: list[object] = []
+    stream = legacy.stream
+
+    async def watched(statement):
+        batches.append(statement.get_execution_options().get("yield_per"))
+        return await stream(statement)
+
+    monkeypatch.setattr(legacy, "stream", watched)
+
+    with captured_log_events(backfill_uuids) as events:
+        assert await backfill_uuids.get_user_id_map(legacy) == {1: _OWNER}
+
+    assert batches == [_PAGE]
+    assert events == [_info("Building User ID map...")]
+
+
+@pytest.mark.asyncio
+async def test_every_row_gets_its_own_uuid_one_batch_at_a_time(
+    legacy: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    commits = AsyncMock(side_effect=legacy.commit)
+    monkeypatch.setattr(legacy, "commit", commits)
+
+    with captured_log_events(backfill_uuids) as events:
+        await backfill_uuids.backfill_own_uuids(legacy)
+
+    missing = select(func.count()).select_from(_Post).where(_Post.uuid_id.is_(None))
+    assert await legacy.scalar(missing) == 0
+    assert commits.await_count == 2
+    assert events == [
+        _info("Backfilling own UUIDs for %s...", "posts"),
+        _info("  Processed %s records for %s", _PAGE + 1, "posts"),
+    ]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("user_map", "linked", "skipped"),
+    [({}, 0, _PAGE + 1), ({2: _OTHER}, _PAGE + 1, 0)],
+    ids=["unknown-owners", "known-owners"],
+)
+async def test_each_candidate_is_visited_once_and_counted(
+    legacy: AsyncSession, user_map: dict, linked: int, skipped: int
+) -> None:
+    with captured_log_events(backfill_uuids) as events:
+        await backfill_uuids.backfill_foreign_uuids(legacy, user_map)
+
+    owned = select(func.count()).where(_Post.shadow_user_id == _OTHER)
+    assert await legacy.scalar(owned) == linked
+    assert events == [
+        _info("Backfilling FKs for %s.%s...", "posts", "shadow_user_id"),
+        _info("  Linked %s records (%s skipped) for %s", linked, skipped, "posts"),
+    ]
+
+
+@pytest.mark.asyncio
+async def test_a_failed_backfill_is_reported_with_its_cause(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    failure = RuntimeError("broken migration")
+    context = MagicMock()
+    context.__aenter__ = AsyncMock(return_value=AsyncMock())
+    context.__aexit__ = AsyncMock(return_value=False)
+    monkeypatch.setattr(backfill_uuids, "async_session", lambda: context)
+    monkeypatch.setattr(backfill_uuids, "configure_logging", lambda: None)
+    monkeypatch.setattr(
+        backfill_uuids, "backfill_own_uuids", AsyncMock(side_effect=failure)
+    )
+
+    with captured_log_events(backfill_uuids) as events:
+        assert await backfill_uuids.main() == 1
+
+    assert events == [
+        {
+            "event": "Backfill failed: %s",
+            "log_level": "error",
+            "positional_args": (failure,),
+        }
+    ]
