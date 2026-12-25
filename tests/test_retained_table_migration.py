@@ -980,3 +980,64 @@ def test_runtime_users_missing_tenant_column_is_rejected_without_mutation(
     assert tuple(users.c.keys()) == ("id",)
     assert users.c.id is original_id
     assert not users.indexes
+
+
+@pytest.mark.parametrize(
+    "drift", [{"initially": "DEFERRED"}, {"match": "FULL"}, {"use_alter": True}]
+)
+def test_a_drifted_users_tenant_key_is_refused(drift: dict[str, object]) -> None:
+    from app.core.db.retained_table_metadata import build_migration_metadata
+
+    metadata = sa.MetaData()
+    sa.Table("tenants", metadata, sa.Column("id", sa.UUID(), primary_key=True))
+    users = sa.Table(
+        "users",
+        metadata,
+        sa.Column("id", sa.UUID(), primary_key=True),
+        sa.Column(
+            "tenant_id",
+            sa.UUID(),
+            sa.ForeignKey(
+                "tenants.id", ondelete="CASCADE", name="fk_users_tenant", **drift
+            ),
+            nullable=True,
+        ),
+    )
+    sa.Index("ix_users_tenant_id", users.c.tenant_id)
+
+    with pytest.raises(ValueError, match="Runtime users tenant schema differs"):
+        build_migration_metadata(metadata, dialect_name="postgresql")
+
+
+def test_retained_and_tenant_columns_keep_their_declared_shape() -> None:
+    from app.core.db.retained_table_metadata import build_migration_metadata
+
+    built = build_migration_metadata(
+        _runtime_metadata_with_tenant_tables(), dialect_name="postgresql"
+    )
+
+    assert isinstance(built.tables["user_stats"].c.user_id.type, sa.UUID)
+    assert built.tables["groups"].c.tenant_id.nullable is True
+
+
+def test_a_hot_index_without_its_column_is_named() -> None:
+    from app.core.db.retained_table_metadata import build_migration_metadata
+
+    runtime = _runtime_metadata()
+    sa.Table("messages", runtime, sa.Column("id", sa.UUID(), primary_key=True))
+
+    with pytest.raises(
+        ValueError,
+        match=r"^Migration-owned hot index is missing required column: messages",
+    ):
+        build_migration_metadata(runtime, dialect_name="postgresql")
+
+
+def test_a_second_index_under_the_tenant_index_name_is_refused() -> None:
+    from app.core.db.retained_table_metadata import build_migration_metadata
+
+    runtime = _runtime_metadata_with_tenant_tables()
+    sa.Index("ix_users_tenant_id", runtime.tables["users"].c.id)
+
+    with pytest.raises(ValueError, match="Runtime users tenant schema differs"):
+        build_migration_metadata(runtime, dialect_name="postgresql")

@@ -583,13 +583,23 @@ async def test_get_challenge_rejects_missing_row_and_digest_mismatch(
     db.execute.return_value = result
 
     with pytest.raises(HTTPException):
-        await get_challenge(db, token=token, challenge_type=CHALLENGE_TYPE_TOTP_AUTH)
+        await get_challenge(
+            db,
+            token=token,
+            challenge_type=CHALLENGE_TYPE_TOTP_AUTH,
+            locale="en",
+        )
 
     challenge = _email_challenge(challenge_type=CHALLENGE_TYPE_TOTP_AUTH)
     result.scalars.return_value.first.return_value = challenge
     monkeypatch.setattr(challenge_module.hmac, "compare_digest", lambda *_: False)
     with pytest.raises(HTTPException):
-        await get_challenge(db, token=token, challenge_type=CHALLENGE_TYPE_TOTP_AUTH)
+        await get_challenge(
+            db,
+            token=token,
+            challenge_type=CHALLENGE_TYPE_TOTP_AUTH,
+            locale="en",
+        )
 
 
 @pytest.mark.asyncio
