@@ -166,6 +166,9 @@ from scripts.live_stand_playwright_evidence import (
     _live_playwright_push_cleanup_observations as _live_playwright_push_cleanup_observations,
 )
 from scripts.live_stand_playwright_evidence import (
+    _live_playwright_push_ledger_observations as _live_playwright_push_ledger_observations,
+)
+from scripts.live_stand_playwright_evidence import (
     _live_playwright_push_observations as _live_playwright_push_observations,
 )
 from scripts.live_stand_playwright_evidence import (
@@ -5848,6 +5851,7 @@ def _run_live_playwright(
     push_probe_observations = _live_playwright_push_probe_observations(stdout)
     push_cleanup_observations = _live_playwright_push_cleanup_observations(stdout)
     push_recipient_observations = _live_playwright_push_recipient_observations(stdout)
+    push_ledger_observations = _live_playwright_push_ledger_observations(stdout)
     push_rotation_observations = _live_playwright_push_rotation_observations(stdout)
     story_memory_records = _live_playwright_story_memory_records(stdout)
     story_memory_cycle_trace_diagnostics = (
@@ -6056,6 +6060,12 @@ def _run_live_playwright(
         print(
             f"live E2E push recipient project={project} retry={retry} "
             f"scenario={scenario} check={check} subscription={subscription}",
+            flush=True,
+        )
+    for project, retry, scenario, record in push_ledger_observations:
+        print(
+            f"live E2E push ledger project={project} retry={retry} "
+            f"scenario={scenario} {record}",
             flush=True,
         )
     for project, retry, scenario, phase, ordinal, prefix in push_rotation_observations:
@@ -8273,6 +8283,8 @@ def _e2e_locked(
                     "LIVE_MAILPIT_URL": f"http://127.0.0.1:{ports['MAILPIT']}",
                     LIVE_PRIMARY_REPOSITORY_ROOT_ENV: primary_repository_root,
                     "TEST_PASSWORD": admin_password,
+                    # A missing push is looked up in this project's database.
+                    "LIVE_STAND_PROJECT": owner.project_name,
                 }
             )
             if IN_PLACE_MODE:
@@ -8366,6 +8378,7 @@ def _e2e_locked(
             reset_probe_markers.clear()
             container_pin = None
             playwright_environment.pop("TEST_PASSWORD", None)
+            playwright_environment.pop("LIVE_STAND_PROJECT", None)
             playwright_environment.pop("LIVE_BASE_URL", None)
             playwright_environment.pop("LIVE_MAILPIT_URL", None)
             playwright_environment.pop(LIVE_PRIMARY_REPOSITORY_ROOT_ENV, None)
