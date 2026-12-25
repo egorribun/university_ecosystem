@@ -1,5 +1,6 @@
 """Closure tests for protocol defaults and user identifier normalization."""
 
+import inspect
 import uuid
 from typing import Any
 
@@ -48,3 +49,14 @@ async def test_user_analytics_protocol_stub_methods_are_awaitable():
     assert await service.get_attendance_stats(**kwargs) is None
     assert await service.get_grade_stats(**kwargs) is None
     assert await service.get_participation_stats(**kwargs) is None
+
+
+@pytest.mark.parametrize(
+    "name", ["get_attendance_stats", "get_grade_stats", "get_participation_stats"]
+)
+def test_user_analytics_reads_the_cache_unless_told_otherwise(name: str) -> None:
+    parameters = inspect.signature(
+        getattr(UserAnalyticsServiceProtocol, name)
+    ).parameters
+
+    assert parameters["skip_cache"].default is False
