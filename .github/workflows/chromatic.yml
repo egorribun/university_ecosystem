@@ -110,7 +110,7 @@ jobs:
         run: npm ci --no-audit --no-fund
 
       - name: Install wasm-pack
-        uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
+        uses: taiki-e/install-action@796b71f44efba433c90f3fb578eeb2fc2e0c364c # v2.91.2
         with:
           tool: wasm-pack@0.15.0
 
@@ -136,7 +136,7 @@ jobs:
           exit 1
 
       - name: Publish to Chromatic
-        uses: chromaui/action@eebcb78905f6b78acdca530daa021bce5502cb90 # v18.19.1
+        uses: chromaui/action@0d3e4f43ea1ef503ce91c195428961bf55e57300 # v19.0.0
         with:
           projectToken: ${{ secrets.CHROMATIC_PROJECT_TOKEN }}
           workingDir: frontend
