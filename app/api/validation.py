@@ -10,9 +10,9 @@ from __future__ import annotations
 import uuid
 from typing import TYPE_CHECKING, Any, NoReturn, TypeVar
 
-from fastapi import HTTPException, status
+from fastapi import HTTPException, Request, status
 
-from app.core.localization import translate
+from app.core.localization import resolve_locale, translate
 from app.models.enums import UserRole
 
 if TYPE_CHECKING:
@@ -40,6 +40,11 @@ def raise_http_error(
     """
     detail = translate(message_key, locale=locale, **kwargs)
     raise HTTPException(status_code=status_code, detail=detail, headers=headers)
+
+
+def mfa_text(request: Request, key: str, user: User | None = None) -> str:
+    """Return an MFA answer in the reader's language."""
+    return translate(key, locale=resolve_locale(request=request, user=user))
 
 
 def raise_not_found(

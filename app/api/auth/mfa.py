@@ -17,7 +17,7 @@ from app.api.deps import (
     get_current_user_from_dishka,
     require_fresh_mfa,
 )
-from app.api.validation import raise_http_error
+from app.api.validation import mfa_text, raise_http_error
 from app.auth import mfa
 from app.auth import schemas as auth_schemas
 from app.auth.schemas import (
@@ -61,11 +61,11 @@ async def _commit_and_publish_mfa_revocations(
         raise
 
 
-def _mfa_rate_limit_error(exc: RateLimitExceeded) -> HTTPException:
+def _mfa_rate_limit_error(exc: RateLimitExceeded, *, detail: str) -> HTTPException:
     retry_after = max(0, int(exc.info.retry_after))
     return HTTPException(
         status.HTTP_429_TOO_MANY_REQUESTS,
-        "MFA request rejected",
+        detail,
         headers={"Retry-After": str(retry_after)},
     )
 
@@ -83,7 +83,10 @@ async def _issue_email_challenge_for_session(
 
     session = getattr(request.state, "active_session", None)
     if session is None:
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, "MFA request rejected")
+        raise HTTPException(
+            status.HTTP_400_BAD_REQUEST,
+            mfa_text(request, "errors.mfa.request_rejected", user),
+        )
     try:
         issued = await login_service.get_email_otp_service().issue(
             db,
@@ -98,16 +101,20 @@ async def _issue_email_challenge_for_session(
         await db.commit()
     except RateLimitExceeded as exc:
         await db.rollback()
-        raise _mfa_rate_limit_error(exc) from exc
+        raise _mfa_rate_limit_error(
+            exc, detail=mfa_text(request, "errors.mfa.request_rejected", user)
+        ) from exc
     except MfaSecurityUnavailable as exc:
         await db.rollback()
         raise HTTPException(
-            status.HTTP_503_SERVICE_UNAVAILABLE, "MFA service unavailable"
+            status.HTTP_503_SERVICE_UNAVAILABLE,
+            mfa_text(request, "errors.mfa.service_unavailable", user),
         ) from exc
     except MfaOtpRejected as exc:
         await db.rollback()
         raise HTTPException(
-            status.HTTP_400_BAD_REQUEST, "MFA request rejected"
+            status.HTTP_400_BAD_REQUEST,
+            mfa_text(request, "errors.mfa.request_rejected", user),
         ) from exc
     return auth_schemas.MfaMethodChallengeOut(
         method=mfa.MFA_METHOD_EMAIL_OTP,
@@ -250,7 +257,10 @@ async def confirm_totp_enrollment(
     # complete_totp_enrollment owns the User -> enrollment lock order.
     enrollment = await db.get(MfaTotpEnrollment, payload.enrollment_id)
     if not enrollment or enrollment.user_id != user.id:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Enrollment not found")
+        raise HTTPException(
+            status.HTTP_404_NOT_FOUND,
+            mfa_text(request, "errors.mfa.enrollment_not_found", user),
+        )
 
     try:
         updated = await mfa.complete_totp_enrollment(
@@ -273,7 +283,10 @@ async def confirm_totp_enrollment(
     session: ActiveSession | None = getattr(request.state, "active_session", None)
     if session is None:
         await db.rollback()
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, "MFA verification failed")
+        raise HTTPException(
+            status.HTTP_400_BAD_REQUEST,
+            mfa_text(request, "errors.mfa.verification_failed", user),
+        )
     try:
         pending_revocations = await mfa.revoke_sibling_sessions_for_factor_change(
             db,
@@ -342,9 +355,15 @@ async def delete_pending_totp_enrollment(
 ) -> None:
     enrollment = await db.get(MfaTotpEnrollment, enrollment_id, with_for_update=True)
     if not enrollment or enrollment.user_id != user.id:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Enrollment not found")
+        raise HTTPException(
+            status.HTTP_404_NOT_FOUND,
+            mfa_text(request, "errors.mfa.enrollment_not_found", user),
+        )
     if enrollment.confirmed_at is not None or enrollment.revoked_at is not None:
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Enrollment is not pending")
+        raise HTTPException(
+            status.HTTP_400_BAD_REQUEST,
+            mfa_text(request, "errors.mfa.enrollment_not_pending", user),
+        )
 
     await db.delete(enrollment)
     await db.commit()
@@ -483,16 +502,20 @@ async def request_step_up(
         )
     except RateLimitExceeded as exc:
         await db.rollback()
-        raise _mfa_rate_limit_error(exc) from exc
+        raise _mfa_rate_limit_error(
+            exc, detail=mfa_text(request, "errors.mfa.request_rejected", user)
+        ) from exc
     except MfaSecurityUnavailable as exc:
         await db.rollback()
         raise HTTPException(
-            status.HTTP_503_SERVICE_UNAVAILABLE, "MFA service unavailable"
+            status.HTTP_503_SERVICE_UNAVAILABLE,
+            mfa_text(request, "errors.mfa.service_unavailable", user),
         ) from exc
     except MfaOtpRejected as exc:
         await db.rollback()
         raise HTTPException(
-            status.HTTP_400_BAD_REQUEST, "MFA request rejected"
+            status.HTTP_400_BAD_REQUEST,
+            mfa_text(request, "errors.mfa.request_rejected", user),
         ) from exc
     preferred = str(user.mfa_default_method or "")
     default_method = (
