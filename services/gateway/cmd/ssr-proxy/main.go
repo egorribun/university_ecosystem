@@ -49,8 +49,8 @@ const (
 	defaultIdleTimeout     = 30 * time.Second
 	defaultMaxHeaderBytes  = 32 << 10
 	defaultProbeTimeout    = 3 * time.Second
-	// maxRefreshFailures consecutive failed reads of the Workload API end the
-	// requests in flight: one slow answer says nothing about the identity.
+	// maxRefreshFailures consecutive failed reads of the identity end the requests
+	// in flight: a short break of the Workload API stream says nothing about it.
 	maxRefreshFailures = 3
 	livePath           = "/_ssr_proxy/live"
 )
@@ -60,12 +60,12 @@ var errWorkloadFetch = errors.New("workload API fetch failed")
 var exitProcess = os.Exit
 
 type workloadClient interface {
-	FetchX509Context(context.Context) (*workloadapi.X509Context, error)
+	WatchX509Context(context.Context, workloadapi.X509ContextWatcher) error
 	Close() error
 }
 
 var openWorkloadClient = func(ctx context.Context, socket string) (workloadClient, error) {
-	client, err := workloadapi.New(ctx, workloadapi.WithAddr(socket))
+	client, err := workloadapi.New(ctx, workloadapi.WithAddr(socket), workloadapi.WithBackoffStrategy(watchRetry{}))
 	if err != nil {
 		return nil, err
 	}
@@ -625,9 +625,11 @@ func run(ctx context.Context, cfg proxyConfig) (runErr error) {
 	defer func() {
 		runErr = errors.Join(runErr, client.Close())
 	}()
-	// Every request fetches the identity itself. Exiting here would make the Pod
+	source := watchIdentity(ctx, client)
+	defer source.close()
+	// Every request reads the source itself. Exiting here would make the Pod
 	// unready, static pages included, until SPIRE has registered it.
-	if _, _, _, err := snapshot(initCtx, cfg, client.FetchX509Context); err != nil {
+	if _, _, _, err := snapshot(initCtx, cfg, source.fetch); err != nil {
 		slog.Warn("no usable workload identity yet; backend requests fail until there is one", "error", err)
 	}
 	cancel()
@@ -639,7 +641,7 @@ func run(ctx context.Context, cfg proxyConfig) (runErr error) {
 	if err != nil {
 		return err
 	}
-	return serve(ctx, listener, newProxy(cfg, client.FetchX509Context), cfg.drain, shutdownGrace)
+	return serve(ctx, listener, newProxy(cfg, source.fetch), cfg.drain, shutdownGrace)
 }
 
 func probe(ctx context.Context, endpoint string) (probeErr error) {

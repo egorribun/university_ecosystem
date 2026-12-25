@@ -118,15 +118,19 @@ to the backend:
   `127.0.0.1:18000`).
 - Enforces TLS 1.3 only, disables TLS session tickets and HTTP keep-alives, and
   verifies the exact backend SPIFFE ID.
-- Reads per-request coherent `FetchX509Context` snapshots, cancels active
-  generations on replacement, and enforces peer expiry timers.
+- Keeps one Workload API X.509 stream for the life of the process. Each request
+  takes a coherent snapshot of its newest answer, active generations are
+  cancelled on replacement, and peer expiry timers are enforced. A broken stream
+  drops the identity, so new requests get 502, and is reopened with a delay that
+  doubles from 100 ms up to 1 s. An agent that stops answering without closing
+  the stream leaves the last identity in use until its certificates expire.
 - Strips untrusted forwarding and internal headers and has no plaintext fallback.
   Invalid configuration, a Workload API client that cannot be created or an
   address it cannot bind end the process. A missing or unusable SVID does not: the
   proxy logs a warning and listens, `/_ssr_proxy/live` (all three probes) answers
   200, and every backend request gets 502 until SPIRE issues the identity.
-- Known limit, to be measured on a cluster: every request opens its own Workload
-  API stream and TLS handshake, so SPIRE agent load and latency grow with traffic.
+- Known limit, to be measured on a cluster: every request makes its own TLS
+  handshake, so latency grows with traffic.
 
 The chart wires it in as a sidecar of the frontend when `internalHttpMTLS.enabled`
 is true and requires `internalHttpMTLS.frontendSpiffeID`; the SPIRE registration
