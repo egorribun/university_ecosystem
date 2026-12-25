@@ -65,7 +65,7 @@ async def list_teacher_accounts(
     name = func.coalesce(models.UserProfile.full_name, "")
     statement = (
         select(models.User.id, name, models.User.email)
-        .outerjoin(models.UserProfile, models.UserProfile.user_id == models.User.id)
+        .outerjoin(models.UserProfile)
         .where(*_teacher_accounts(tenant_id))
         .order_by(name, models.User.email)
         .limit(_MAX_ACCOUNTS)

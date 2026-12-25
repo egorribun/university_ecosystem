@@ -79,3 +79,39 @@ def test_totp_keyring_requires_an_existing_active_key_id(active_key_id: str) -> 
     assert "MFA_TOTP_ACTIVE_ENCRYPTION_KEY_ID must identify a configured" in str(
         error.value
     )
+
+
+def _keyring_errors(keyring: str) -> list[str]:
+    with pytest.raises(ValidationError) as error:
+        _MfaSettingsProbe(
+            mfa_totp_encryption_keys=keyring,
+            mfa_totp_active_encryption_key_id="active",
+        )
+    return [item["msg"] for item in error.value.errors()]
+
+
+@pytest.mark.parametrize(
+    "key",
+    ("too-short", "\u00e9" + "A" * 43 + "=", "A" * 42 + "==="),
+    ids=("short", "non-ascii", "bad-padding"),
+)
+def test_totp_keyring_reports_a_value_that_is_no_fernet_key(key: str) -> None:
+    assert _keyring_errors(f"active:{key}") == [
+        "Value error, MFA_TOTP_ENCRYPTION_KEYS entries must contain valid Fernet keys"
+    ]
+
+
+def test_totp_keyring_refuses_the_same_key_under_two_ids() -> None:
+    key = _fernet_key()
+
+    assert _keyring_errors(f"active:{key},legacy:{key}") == [
+        "Value error, MFA_TOTP_ENCRYPTION_KEYS must contain unique keys"
+    ]
+
+
+def test_totp_keyring_refuses_a_non_ascii_character_inside_a_valid_key() -> None:
+    key = _fernet_key()
+
+    assert _keyring_errors(f"active:{key[:5]}\u00e9{key[5:]}") == [
+        "Value error, MFA_TOTP_ENCRYPTION_KEYS entries must contain valid Fernet keys"
+    ]

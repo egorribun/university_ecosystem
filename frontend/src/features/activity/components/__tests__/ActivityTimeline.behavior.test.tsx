@@ -212,3 +212,19 @@ describe("ActivityTimeline today and yesterday", () => {
     expect(headings()).toEqual(["Today", "Yesterday", "on 2026-03-03"])
   })
 })
+
+describe("ActivityTimeline rows", () => {
+  it("plays the entry animation again when only the course of an attendance entry changes", () => {
+    const row = (course: string) => ({
+      attendance: attendanceStats([{ date: "2026-02-10", status: "present", course }]),
+    })
+    const { rerenderTimeline } = renderTimeline(row("Algebra"))
+    const before = screen.getByRole("article")
+
+    rerenderTimeline(row("Physics"))
+
+    // The entry animation is a CSS animation of the row, so only a new row element plays it.
+    expect(screen.getByRole("article")).not.toBe(before)
+    expect(titles()).toEqual(["Physics — registered"])
+  })
+})

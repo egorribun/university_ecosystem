@@ -18,6 +18,8 @@ from sqlalchemy.sql.elements import BinaryExpression
 
 from app.core.config import settings
 from app.models import Event, News
+from app.repositories.event_repository import EventRepository
+from app.repositories.news_repository import NewsRepository
 from app.repositories.unit_of_work import uow_from_session
 from app.services.event_service import EventService
 from app.services.news_service import NewsService
@@ -451,3 +453,209 @@ async def test_ranked_news_cursor_uses_same_order_for_tied_scores(
         cursor = page.next_cursor
 
     assert ids == [newer.id, older.id]
+
+
+_RANK_NOW = datetime(2026, 10, 17, 12, tzinfo=UTC)
+
+
+def _rank_uid(number):
+    return UUID(int=(0xF << 124) + number)
+
+
+@pytest.fixture
+async def strict_ranked_database(ranked_database):
+    """Stand-ins that depend on the query, unlike the permissive ones above.
+
+    A document is "<words> <text score>"; an embedding is its cosine distance.
+    """
+
+    def tsquery(language, query):
+        # PostgreSQL reads configuration names without case.
+        return query if language and language.lower() == "simple" else None
+
+    def match(document, query):
+        if document is None or query is None:
+            return None
+        return int(query in document.split())
+
+    def text_rank(document, query):
+        if document is None or query is None:
+            return None
+        return float(document.split()[-1]) if query in document.split() else 0.0
+
+    def distance(embedding, query):
+        if embedding is None or query is None:
+            return None
+        return float(embedding)
+
+    def install(driver, _record=None):
+        driver.create_function("plainto_tsquery", 2, tsquery)
+        driver.create_function("fts_match", 2, match)
+        driver.create_function("ts_rank", 2, text_rank)
+        driver.create_function("vector_distance", 2, distance)
+
+    connection = await ranked_database.connection()
+    await connection.run_sync(lambda conn: install(conn.connection.dbapi_connection))
+    engine = ranked_database.bind.sync_engine
+    event.listen(engine, "connect", install)
+    try:
+        yield ranked_database
+    finally:
+        event.remove(engine, "connect", install)
+
+
+async def _add_ranked(db, user, rows):
+    for number, hours, document, embedding in rows:
+        starts_at = _RANK_NOW + timedelta(hours=hours)
+        db.add(
+            Event(
+                id=_rank_uid(number),
+                title=f"Ranked {number}",
+                search_vector=document,
+                embedding=embedding,
+                starts_at=starts_at,
+                ends_at=starts_at + timedelta(hours=1),
+                created_by=user.id,
+            )
+        )
+        await db.flush()
+
+
+# (id, start hour, document, embedding distance)
+_HYBRID_ROWS = [
+    (1, 1, "rust 0.5", None),
+    (2, 4, "go 0.9", "0.2"),
+    (3, 2, None, "0.3"),
+    (4, 5, "go 1", "0.4"),  # similarity exactly 0.6 is not enough
+    (5, 6, "go 1", None),
+    (6, 3, "rust 2", "0.9"),
+]
+_TEXT_ONLY = [(6, 2.0), (1, 0.5)]
+_HYBRID = [(6, 2.2), (2, 1.6), (3, 1.4), (1, 0.5)]
+
+
+@pytest.mark.parametrize(
+    ("semantic", "embedding", "expected"),
+    [
+        (True, [1.0, 0.0], _HYBRID),
+        (True, None, _TEXT_ONLY),
+        (True, [1e-9, 0.0], _TEXT_ONLY),
+        (False, [1.0, 0.0], _TEXT_ONLY),
+    ],
+    ids=["hybrid", "no-embedding", "zero-embedding", "semantic-off"],
+)
+async def test_event_search_ranks_and_counts_the_same_matches(
+    strict_ranked_database,
+    user_factory,
+    monkeypatch,
+    semantic,
+    embedding,
+    expected,
+):
+    user = await user_factory()
+    await _add_ranked(strict_ranked_database, user, _HYBRID_ROWS)
+    monkeypatch.setattr(settings, "semantic_search_enabled", semantic)
+    repo = EventRepository(strict_ranked_database)
+
+    rows = await repo.search_events(
+        search_query="rust", query_embedding=embedding, now=_RANK_NOW
+    )
+
+    assert [row.event.id for row in rows] == [_rank_uid(n) for n, _ in expected]
+    assert [row.rank for row in rows] == pytest.approx([r for _, r in expected])
+    assert await repo.count_search_events(
+        search_query="rust", query_embedding=embedding, now=_RANK_NOW
+    ) == len(expected)
+
+
+@pytest.mark.parametrize(
+    ("order", "expected"),
+    [("starts_at_asc", [1, 3, 6, 2]), ("starts_at_desc", [2, 6, 3, 1])],
+)
+async def test_requested_time_order_replaces_relevance_order(
+    strict_ranked_database, user_factory, monkeypatch, order, expected
+):
+    user = await user_factory()
+    await _add_ranked(strict_ranked_database, user, _HYBRID_ROWS)
+    monkeypatch.setattr(settings, "semantic_search_enabled", True)
+
+    rows = await EventRepository(strict_ranked_database).search_events(
+        search_query="rust", query_embedding=[1.0, 0.0], order=order, now=_RANK_NOW
+    )
+
+    assert [row.event.id for row in rows] == [_rank_uid(n) for n in expected]
+
+
+async def test_equal_relevance_is_ordered_by_start_then_id(
+    strict_ranked_database, user_factory, monkeypatch
+):
+    user = await user_factory()
+    await _add_ranked(
+        strict_ranked_database,
+        user,
+        [(20, 2, "rust 1", None), (30, 1, "rust 1", None), (10, 2, "rust 1", None)],
+    )
+    monkeypatch.setattr(settings, "semantic_search_enabled", False)
+
+    rows = await EventRepository(strict_ranked_database).search_events(
+        search_query="rust", now=_RANK_NOW
+    )
+
+    assert [row.event.id for row in rows] == [_rank_uid(n) for n in (30, 10, 20)]
+
+
+# (id, publication hour, embedding distance)
+_NEWS_ROWS = [
+    (1, 1, "0.3"),
+    (2, 5, "0.2"),
+    (3, 4, "0.5"),
+    (4, 2, None),
+    (5, 3, None),
+    (6, 6, "0.3"),
+]
+_BY_DISTANCE = [(2, 0.2), (6, 0.3), (1, 0.3), (3, 0.5), (5, None), (4, None)]
+
+
+async def _add_ranked_news(db):
+    for number, hours, embedding in _NEWS_ROWS:
+        db.add(
+            News(
+                id=_rank_uid(number),
+                title="rust",
+                content="Body",
+                created_at=_RANK_NOW + timedelta(hours=hours),
+                embedding=embedding,
+            )
+        )
+        await db.flush()
+
+
+@pytest.mark.parametrize("page_size", [1, 2, 6])
+@pytest.mark.parametrize("carry_distance", [True, False])
+async def test_news_relevance_pages_cover_every_item_once(
+    strict_ranked_database, monkeypatch, page_size, carry_distance
+):
+    await _add_ranked_news(strict_ranked_database)
+    monkeypatch.setattr(settings, "semantic_search_enabled", True)
+    repo = NewsRepository(strict_ranked_database)
+
+    seen = []
+    cursor = None
+    for _ in range(len(_BY_DISTANCE) + 1):
+        page = await repo.list_news(
+            search_query="rust",
+            query_embedding=[1.0, 0.0],
+            limit=page_size,
+            cursor=cursor,
+        )
+        if not page:
+            break
+        assert all(row.ranked for row in page)
+        seen.extend((row.news.id, row.distance) for row in page)
+        last = page[-1]
+        hours = next(h for n, h, _ in _NEWS_ROWS if _rank_uid(n) == last.news.id)
+        cursor = (_RANK_NOW + timedelta(hours=hours), str(last.news.id))
+        if carry_distance:
+            cursor = (*cursor, last.distance)
+
+    assert seen == [(_rank_uid(n), distance) for n, distance in _BY_DISTANCE]

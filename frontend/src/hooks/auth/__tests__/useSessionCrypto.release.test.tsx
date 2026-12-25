@@ -115,6 +115,10 @@ describe("useSessionCrypto release", () => {
 
     expect(closed).toEqual(["port1", "port2"])
     expect(vi.getTimerCount()).toBe(0)
+
+    // Signing out later finds the exchange already finished.
+    await act(() => page.result.current.updateSessionSigningKey(null))
+    expect(closed).toEqual(["port1", "port2"])
   })
 
   it("does not ask for a second key while one is still in flight after unmount", async () => {

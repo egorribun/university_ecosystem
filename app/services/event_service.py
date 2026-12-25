@@ -1,7 +1,7 @@
 import base64
 import hashlib
 import json
-import string
+import re
 import uuid
 from collections.abc import Sequence
 from datetime import UTC, date, datetime, time, timedelta
@@ -92,7 +92,7 @@ def _encode_events_cursor(
         },
     }
     raw = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()
-    encoded = base64.urlsafe_b64encode(raw).decode().rstrip("=")
+    encoded = base64.urlsafe_b64encode(raw).decode().replace("=", "")
     return f"e2:{encoded}"
 
 
@@ -108,11 +108,10 @@ def _decode_events_cursor(
         if not cursor.startswith("e2:") or len(cursor) > 1024:
             raise ValueError("Wrong cursor version")
         encoded = cursor[3:]
-        alphabet = string.ascii_letters + string.digits + "-_"
-        if not encoded or any(char not in alphabet for char in encoded):
+        if not re.fullmatch(r"[A-Za-z0-9_-]+", encoded):
             raise ValueError("Invalid base64url cursor")
-        raw = base64.urlsafe_b64decode(encoded + "=" * (-len(encoded) % 4))
-        if base64.urlsafe_b64encode(raw).decode().rstrip("=") != encoded:
+        raw = base64.urlsafe_b64decode(encoded + "==")
+        if base64.urlsafe_b64encode(raw).decode().replace("=", "") != encoded:
             raise ValueError("Noncanonical base64url cursor")
         payload = json.loads(raw)
         canonical = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()
@@ -135,7 +134,7 @@ def _decode_events_cursor(
         if not isinstance(timestamp_text, str) or not isinstance(event_id_text, str):
             raise ValueError("Invalid cursor key types")
         timestamp = datetime.fromisoformat(timestamp_text)
-        if timestamp.tzinfo is None or timestamp.utcoffset() is None:
+        if timestamp.tzinfo is None:
             raise ValueError("Cursor timestamp must be timezone-aware")
         timestamp = timestamp.astimezone(UTC)
         if _event_cursor_timestamp(timestamp) != timestamp_text:
@@ -199,7 +198,7 @@ def _encode_my_events_cursor(
         key = {"value": participant_count, "id": str(event.id)}
     payload = {"v": 1, "sort": sort, "filter": binding, "key": key}
     raw = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()
-    return base64.urlsafe_b64encode(raw).decode().rstrip("=")
+    return base64.urlsafe_b64encode(raw).decode().replace("=", "")
 
 
 def _decode_my_events_cursor(
@@ -210,8 +209,8 @@ def _decode_my_events_cursor(
     try:
         if not cursor or len(cursor) > 1024:
             raise ValueError
-        raw = base64.urlsafe_b64decode(cursor + "=" * (-len(cursor) % 4))
-        if base64.urlsafe_b64encode(raw).decode().rstrip("=") != cursor:
+        raw = base64.urlsafe_b64decode(cursor + "==")
+        if base64.urlsafe_b64encode(raw).decode().replace("=", "") != cursor:
             raise ValueError
         payload = json.loads(raw)
         if (
@@ -244,7 +243,7 @@ def _decode_my_events_cursor(
         if not isinstance(value, str):
             raise ValueError
         timestamp = datetime.fromisoformat(value)
-        if timestamp.tzinfo is None or timestamp.utcoffset() is None:
+        if timestamp.tzinfo is None:
             raise ValueError
         return timestamp.astimezone(UTC), event_id
     except (
@@ -306,12 +305,9 @@ def _localized_event_field(
     locale: str | None,
     ru_value: str | None,
     en_value: str | None,
-    *,
-    required: bool = False,
 ) -> str | None:
     """Select the appropriate language field based on locale."""
-    target = locale or "ru"
-    if target == "ru":
+    if locale == "ru":
         return ru_value or en_value
     return en_value or ru_value
 
@@ -355,7 +351,6 @@ class EventService:
                 normalized_locale,
                 record.title,
                 record.title_en,
-                required=True,
             ),
             "description": _localized_event_field(
                 normalized_locale,
@@ -415,7 +410,7 @@ class EventService:
             | tuple[datetime, str, float | None]
             | None
         )
-        cursor_binding = ""
+        cursor_binding: str
         if order is None:
             if cursor is not None and cursor.startswith("e2:"):
                 raise InvalidEventsCursor("Explicit-order cursor requires its order")
@@ -508,7 +503,6 @@ class EventService:
                     event,
                     locale,
                     participant_count=p_count,
-                    files=[],  # We should probably handle files in EventDTO if needed
                     is_registered=is_registered,
                     my_qr_token=my_qr_token,
                 )
@@ -779,7 +773,6 @@ class EventService:
                 event,
                 normalized_locale,
                 participant_count=0,
-                files=[],
                 is_registered=True,
                 my_qr_token=attendance_tokens.issue_token(user_attendance),
             )
@@ -808,7 +801,7 @@ class EventService:
                 raise InvalidMyEventsQuery("upcoming_after must be timezone-aware")
             try:
                 if upcoming_after.utcoffset() is None:
-                    raise InvalidMyEventsQuery("upcoming_after must be timezone-aware")
+                    raise ValueError  # reported like any other unusable cutoff
                 upcoming_after = upcoming_after.astimezone(UTC)
             except (OverflowError, TypeError, ValueError) as exc:
                 raise InvalidMyEventsQuery(
@@ -854,7 +847,6 @@ class EventService:
                     event,
                     normalized_locale,
                     participant_count=participant_count,
-                    files=[],
                     is_registered=True,
                     my_qr_token=qr_token,
                 )
@@ -871,7 +863,6 @@ class EventService:
             )
         return schemas.PaginatedEvents(
             items=result,
-            total=None,
             limit=limit,
             cursor=cursor,
             next_cursor=next_cursor,
@@ -899,7 +890,6 @@ class EventService:
             event_record,
             locale,
             participant_count=p_count,
-            files=[],  # Handle files later if needed
             is_registered=attendance is not None,
             my_qr_token=qr_token,
         )

@@ -1,7 +1,8 @@
 from __future__ import annotations
 
+import base64
 import uuid
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, timedelta, timezone
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, Mock, patch
 
@@ -559,3 +560,139 @@ async def test_complete_step_up_builds_a_session_response_without_access_token()
         db_session,
         include_token=False,
     )
+
+
+BOUND = {"request_ip": "203.0.113.8", "request_ua": "test"}
+
+
+async def _issued_device(
+    db_session: AsyncSession, user: User
+) -> tuple[str, TrustedDevice]:
+    token, _ = await create_trusted_device_token(
+        db_session, user=user, ip_address="203.0.113.8", user_agent="test"
+    )
+    device = (
+        await db_session.scalars(
+            select(TrustedDevice).where(TrustedDevice.user_id == user.id)
+        )
+    ).one()
+    return token, device
+
+
+@pytest.mark.asyncio
+async def test_a_request_without_an_address_leaves_the_device_trusted(
+    db_session: AsyncSession, test_user: User
+) -> None:
+    token, _ = await _issued_device(db_session, test_user)
+
+    assert not await verify_trusted_device_token(
+        db_session,
+        user=test_user,
+        token=token,
+        request_ip=None,
+        request_ua="test",
+    )
+    assert await verify_trusted_device_token(
+        db_session, user=test_user, token=token, **BOUND
+    )
+
+
+@pytest.mark.asyncio
+async def test_a_device_expiring_this_instant_is_no_longer_trusted(
+    db_session: AsyncSession, test_user: User
+) -> None:
+    token, device = await _issued_device(db_session, test_user)
+    instant = datetime(2026, 1, 1, 12, 0, tzinfo=UTC)
+    device.expires_at = instant
+    await db_session.flush()
+
+    with patch.object(trusted_device_module, "_utcnow", return_value=instant):
+        assert not await verify_trusted_device_token(
+            db_session, user=test_user, token=token, **BOUND
+        )
+
+
+@pytest.mark.asyncio
+async def test_rotation_issues_a_usable_token_and_records_the_use(
+    db_session: AsyncSession, test_user: User
+) -> None:
+    token, device = await _issued_device(db_session, test_user)
+    assert len(token) == 64
+    used_at = datetime.now(UTC) + timedelta(hours=1)
+
+    with patch.object(trusted_device_module, "_utcnow", return_value=used_at):
+        rotated = await verify_and_rotate_trusted_device_token(
+            db_session, user=test_user, token=token, **BOUND
+        )
+
+    assert rotated is not None
+    assert device.last_used_at.replace(tzinfo=UTC) == used_at
+    assert await verify_trusted_device_token(
+        db_session, user=test_user, token=rotated, **BOUND
+    )
+
+
+@pytest.mark.asyncio
+async def test_a_long_device_description_is_cut_to_the_column_size(
+    db_session: AsyncSession, test_user: User
+) -> None:
+    await create_trusted_device_token(
+        db_session, user=test_user, ip_address="1" * 100, user_agent="a" * 600
+    )
+
+    device = (
+        await db_session.scalars(
+            select(TrustedDevice).where(TrustedDevice.user_id == test_user.id)
+        )
+    ).one()
+    assert (device.user_agent, device.ip_address) == ("a" * 512, "1" * 64)
+
+
+@pytest.mark.asyncio
+async def test_an_expiry_with_a_zone_is_compared_as_that_instant() -> None:
+    key = b"k" * 32
+    user = SimpleNamespace(id=uuid.uuid4(), mfa_epoch=3)
+    east = timezone(timedelta(hours=5))
+    device = SimpleNamespace(
+        id=uuid.uuid4(),
+        user_id=user.id,
+        token_key_id="active",
+        binding_digest=trusted_device_module._binding_digest(
+            key, "203.0.113.8", "test"
+        ),
+        mfa_epoch=3,
+        expires_at=(datetime.now(UTC) - timedelta(hours=1)).astimezone(east),
+    )
+    locked_result = MagicMock()
+    locked_result.scalar_one_or_none.return_value = user
+    device_result = MagicMock()
+    device_result.scalars.return_value.first.return_value = device
+    db = MagicMock()
+    db.execute = AsyncMock(side_effect=[locked_result, device_result])
+    db.delete = AsyncMock()
+    db.flush = AsyncMock()
+
+    with patch.object(
+        trusted_device_module,
+        "_configured_keyring",
+        return_value=({"active": key}, "active"),
+    ):
+        assert not await verify_trusted_device_token(
+            db, user=user, token="presented-token", **BOUND
+        )
+
+    db.delete.assert_awaited_once_with(device)
+
+
+def test_keys_written_without_padding_are_read_whole(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    keys = {f"k{size}": bytes(range(size)) for size in (32, 33, 34, 35, 37)}
+    configured = ",".join(
+        f"{name}:{base64.urlsafe_b64encode(key).decode().rstrip('=')}"
+        for name, key in keys.items()
+    )
+    monkeypatch.setattr(settings, "mfa_trusted_device_hmac_keys", configured)
+    monkeypatch.setattr(settings, "mfa_trusted_device_active_hmac_key_id", "k37")
+
+    assert trusted_device_module._configured_keyring() == (keys, "k37")
