@@ -6,10 +6,11 @@ import asyncio
 import hashlib
 import json
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import fakeredis.aioredis
 import pytest
+from nats.js.errors import KeyNotFoundError
 from redis.exceptions import RedisError
 
 from app.deps import cache as module
@@ -983,6 +984,148 @@ async def test_a_failed_nats_read_is_a_miss_reported_by_digest():
             "error_type": "OSError",
         }
     ]
+
+
+@pytest.mark.asyncio
+async def test_a_nats_write_stores_what_the_reader_gets_back(clock):
+    kv = AsyncMock()
+    cache = _nats(kv)
+
+    written = await cache.set("news:1", {"name": "value"}, ttl=30)
+    kv.get.return_value = SimpleNamespace(value=kv.put.await_args.args[1])
+
+    assert await cache.get("news:1") == written
+    assert (written.stored_at, written.ttl_seconds) == (NOW, 30.0)
+    assert kv.put.await_args.args[0] == "news=3a1"
+
+
+@pytest.mark.asyncio
+async def test_a_failed_nats_write_still_answers_and_is_reported_by_digest(clock):
+    kv = AsyncMock()
+    kv.put.side_effect = OSError("down")
+
+    with captured_log_events(module) as events:
+        written = await _nats(kv).set("news:1", [1])
+
+    assert written.payload == [1]
+    assert events == [
+        {
+            "event": "NATS KV set failed",
+            "log_level": "warning",
+            "cache_key_fingerprint": _short_digest(b"news:1"),
+            "error_type": "OSError",
+        }
+    ]
+
+
+@pytest.mark.asyncio
+async def test_a_strict_nats_invalidation_deletes_every_key_or_says_why():
+    kv = AsyncMock()
+    kv.delete.side_effect = [KeyNotFoundError(), None]
+
+    assert await _nats(kv).invalidate_strict("news:1", "news:2") == "shared"
+    assert [call.args for call in kv.delete.await_args_list] == [
+        ("news=3a1",),
+        ("news=3a2",),
+    ]
+
+    failure = OSError("down")
+    kv.delete.side_effect = failure
+    with pytest.raises(
+        StrictCacheInvalidationError, match=r"^NATS KV invalidation failed$"
+    ) as refused:
+        await _nats(kv).invalidate_strict("news:1")
+    assert refused.value.__cause__ is failure
+
+
+@pytest.mark.asyncio
+async def test_the_nats_bucket_is_opened_once_after_connecting():
+    bucket = AsyncMock()
+    broker = SimpleNamespace(
+        is_connected=False,
+        connect=AsyncMock(),
+        js=SimpleNamespace(key_value=AsyncMock(return_value=bucket)),
+    )
+    cache = NatsKVCache(bucket="ue_cache", default_ttl=60)
+
+    with patch("app.core.nats_broker.broker", broker):
+        first, second = await asyncio.gather(cache._get_kv(), cache._get_kv())
+
+    assert first is second is bucket
+    broker.connect.assert_awaited_once_with()
+    broker.js.key_value.assert_awaited_once_with(bucket="ue_cache")
+
+
+@pytest.mark.asyncio
+async def test_a_broker_without_jetstream_is_an_unavailable_cache():
+    broker = SimpleNamespace(is_connected=True, connect=AsyncMock(), js=None)
+
+    with (
+        patch("app.core.nats_broker.broker", broker),
+        pytest.raises(
+            module.CacheBackendUnavailable,
+            match=r"^NATS JetStream not initialized$",
+        ),
+    ):
+        await NatsKVCache(bucket="ue_cache", default_ttl=60)._get_kv()
+
+    broker.connect.assert_not_awaited()
+
+
+# -- retention bounds ----------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("bucket_ttl", "bounded"),
+    [(1, True), (60, True), (61, False), (0, False), (None, False), (True, False)],
+)
+@pytest.mark.asyncio
+async def test_a_nats_bucket_must_expire_entries_within_the_bound(bucket_ttl, bounded):
+    kv = AsyncMock()
+    kv.status.return_value = SimpleNamespace(ttl=bucket_ttl)
+
+    assert await module.supports_bounded_retention(_nats(kv), 60) is bounded
+
+
+@pytest.mark.asyncio
+async def test_retention_of_tiers_needs_both_of_them():
+    kv = AsyncMock()
+    kv.status.side_effect = OSError("down")
+    memory = MemoryCache(default_ttl=60, max_size=8)
+
+    assert await module.supports_bounded_retention(memory, 60) is True
+    assert await module.supports_bounded_retention(TieredCache(memory, memory), 60)
+    assert not await module.supports_bounded_retention(_nats(kv), 60)
+    assert not await module.supports_bounded_retention(
+        TieredCache(memory, _nats(kv)), 60
+    )
+    assert not await module.supports_bounded_retention(
+        TieredCache(_nats(kv), memory), 60
+    )
+    assert not await module.supports_bounded_retention(BaseCache(), 60)
+
+
+@pytest.mark.parametrize(
+    ("bound", "default", "near", "tiered", "expected"),
+    [
+        (100, 50, 10, False, 50),
+        (40, 50, 10, False, 40),
+        (100, 50, 10, True, 10),
+        (100, 0, 0, True, 100),
+        (100, 1, 0, False, 1),
+    ],
+)
+def test_the_shortest_configured_lifetime_wins_within_the_bound(
+    bound, default, near, tiered, expected
+):
+    memory = MemoryCache(default_ttl=60, max_size=8)
+    cache = TieredCache(memory, memory) if tiered else memory
+    config = SimpleNamespace(
+        cache_default_ttl_seconds=default, cache_l1_ttl_seconds=near
+    )
+
+    with patch.object(module, "settings", config):
+        assert module.bounded_cache_ttl(cache, bound) == expected
 
 
 # -- choosing and sharing the backend ------------------------------------------
