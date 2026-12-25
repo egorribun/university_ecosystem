@@ -429,3 +429,15 @@ async def test_the_locked_device_is_the_stored_one_not_the_remembered_one(
 
     assert locked is device
     assert locked.user_agent == "new"
+
+
+@pytest.mark.asyncio
+async def test_binding_a_device_again_leaves_the_initial_generation(
+    db_session, user_factory
+) -> None:
+    caller = await user_factory()
+    device = await _device(db_session, caller.id)
+
+    await _bind(db_session, device, caller.id, is_existing=True)
+
+    assert device.binding_version == 1
