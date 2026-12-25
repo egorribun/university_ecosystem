@@ -56,6 +56,20 @@ describe("AuthLayout login redirect", () => {
     expect(screen.queryByTestId("outlet")).not.toBeInTheDocument()
   })
 
+  it("lets the email confirmation page send the visitor to sign-in itself", () => {
+    router.href = "/settings/email-confirm#token=mailed"
+    useAuthStore.setState({ user: null, loading: false })
+    const { rerender } = render(<AuthLayout />)
+
+    expect(screen.getByTestId("outlet")).toBeInTheDocument()
+
+    // The page's own trip to sign-in is not overridden while it is pending.
+    router.href = "/login?redirect=%2Fsettings%2Femail-confirm"
+    rerender(<AuthLayout />)
+
+    expect(router.navigate).not.toHaveBeenCalled()
+  })
+
   it("starts the next sign-in afresh after a sign-out chosen by the visitor", () => {
     useLogoutNoticeStore.getState().markSignedOut()
     useAuthStore.setState({ user: null, loading: false })

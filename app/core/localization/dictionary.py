@@ -354,6 +354,18 @@ TRANSLATIONS: Mapping[str, Mapping[str, str]] = {
         "ru": "Неверный код подтверждения.",
         "en": "Invalid confirmation code.",
     },
+    "errors.mfa.verification_failed": {
+        "ru": "Не удалось пройти проверку MFA",
+        "en": "MFA verification failed",
+    },
+    "errors.mfa.request_rejected": {
+        "ru": "Запрос MFA отклонён",
+        "en": "MFA request rejected",
+    },
+    "errors.mfa.service_unavailable": {
+        "ru": "Служба MFA временно недоступна",
+        "en": "MFA service unavailable",
+    },
     "errors.mfa.totp_limit_reached": {
         "ru": "У вас уже подключено приложение-аутентификатор.",
         "en": (

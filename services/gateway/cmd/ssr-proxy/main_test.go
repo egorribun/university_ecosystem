@@ -365,16 +365,6 @@ func TestProxyExecuteRejectsInvalidInvocation(t *testing.T) {
 		require.NotContains(t, err.Error(), "not implemented")
 	})
 
-	t.Run("unreachable unix socket with canceled context in run", func(t *testing.T) {
-		cfg := testProxyConfig(t, "https://backend:8000", reserveFreeLoopbackAddr(t))
-		cfg.socket = "unix:///nonexistent/ssr-test.sock"
-		ctx, cancel := context.WithCancel(t.Context())
-		cancel()
-
-		err := run(ctx, cfg)
-		require.Error(t, err)
-		require.NotContains(t, err.Error(), "not implemented")
-	})
 }
 
 func TestProxyRunWithMockWorkloadClientAndStops(t *testing.T) {
@@ -489,6 +479,33 @@ func TestProxyRunWithMockWorkloadClientAndStops(t *testing.T) {
 		runErr := run(t.Context(), cfg)
 		require.Error(t, runErr)
 		require.ErrorIs(t, runErr, openErr)
+	})
+
+	// SIGTERM before SPIRE answers is a clean stop, not a failure to report.
+	t.Run("stops cleanly when cancelled before an identity arrives", func(t *testing.T) {
+		var fetched, fetchCancelled atomic.Bool
+		client := &fakeWorkloadClient{
+			fetch: func(ctx context.Context) (*workloadapi.X509Context, error) {
+				fetched.Store(true)
+				fetchCancelled.Store(errors.Is(ctx.Err(), context.Canceled))
+				return nil, ctx.Err()
+			},
+		}
+		swapWorkloadClient(t, func(context.Context, string) (workloadClient, error) {
+			return client, nil
+		})
+
+		address := reserveFreeLoopbackAddr(t)
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+
+		require.NoError(t, run(ctx, testProxyConfig(t, "https://backend:8000", address)))
+		require.True(t, fetched.Load())
+		require.True(t, fetchCancelled.Load())
+		require.True(t, client.closed.Load())
+		released, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", address)
+		require.NoError(t, err)
+		require.NoError(t, released.Close())
 	})
 
 	// Not ready would take the static pages down until SPIRE registers the Pod.

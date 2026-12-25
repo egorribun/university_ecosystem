@@ -11,13 +11,14 @@ partition tier entirely.
 
 from __future__ import annotations
 
+import hashlib
 from typing import Any
 
 import pytest
 from fastapi import Request, Response
 from pydantic import BaseModel
 
-from app.api.deps.etag import cached_endpoint, generate_cache_key
+from app.api.deps.etag import _ensure_vary_headers, cached_endpoint, generate_cache_key
 from app.core import json_codec
 from app.core.tenant import get_current_tenant, set_current_tenant, tenant_id_ctx
 from app.deps.cache import MemoryCache, NullCache, set_cache_backend
@@ -624,3 +625,53 @@ async def test_idless_principal_stays_private_on_memory_cache_hit() -> None:
     assert hit_response.headers["Cache-Control"] == "private, no-store"
     _assert_identity_vary(hit_response)
     assert calls["n"] == 1
+
+
+@pytest.mark.asyncio
+async def test_default_cache_policy_is_private_for_three_minutes() -> None:
+    set_cache_backend(NullCache())
+
+    @cached_endpoint(version_resolver=_StubVersionResolver(), cache_prefix="default")
+    async def endpoint(**_kwargs: Any) -> dict[str, int]:
+        return {"a": 1}
+
+    out = await endpoint(request=_build_request(), response=Response())
+
+    assert out.headers["Cache-Control"] == "private, max-age=180"
+
+
+def test_maximum_cache_ttl_must_be_positive_and_one_second_is_allowed() -> None:
+    with pytest.raises(ValueError) as rejected:
+        cached_endpoint(
+            version_resolver=_StubVersionResolver(),
+            cache_prefix="ttl",
+            max_cache_ttl_seconds=0,
+        )
+    assert str(rejected.value) == "Maximum cache TTL must be positive"
+
+    assert callable(
+        cached_endpoint(
+            version_resolver=_StubVersionResolver(),
+            cache_prefix="ttl",
+            max_cache_ttl_seconds=1,
+        )
+    )
+
+
+def test_generate_cache_key_digests_compact_sorted_utf8_json() -> None:
+    key = generate_cache_key("p", "1", "en", {"q": "é", "a": [1, 2]})
+
+    canonical = '{"a":[1,2],"q":"é"}'.encode()
+    assert key == f"p:1:en:{hashlib.sha256(canonical).hexdigest()}"
+
+
+def test_generate_cache_key_treats_a_whitespace_version_as_zero() -> None:
+    assert generate_cache_key("p", "   ", "en", {}).split(":")[1] == "0"
+
+
+def test_vary_merge_adds_a_repeated_new_field_once() -> None:
+    response = Response()
+
+    _ensure_vary_headers(response, "Cookie", "cookie")
+
+    assert response.headers["Vary"] == "Cookie"
