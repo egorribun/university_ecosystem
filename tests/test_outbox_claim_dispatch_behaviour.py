@@ -508,7 +508,8 @@ async def test_listen_loop_normalizes_dsn_logs_channel_and_classifies_close(
 
     async def fake_sleep(seconds: float) -> None:
         sleep_calls.append(seconds)
-        if seconds == 5:
+        # Any pause other than the 30 s keepalive is the reconnect pause.
+        if seconds != 30:
             worker._is_running = False
 
     monkeypatch.setattr(
