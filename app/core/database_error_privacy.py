@@ -47,7 +47,8 @@ _VALUE_FOLLOWS = re.compile(
     r"|malformed [a-z]{1,20} literal: "
     r"""|(?:^|(?<=[:)] )|(?<=\(['"]))value (?=")"""
 )
-# The statement SQLAlchemy appends, also inside a representation.
+# Where the statement that SQLAlchemy appends may begin, also inside a
+# representation. A stored value can hold the same characters.
 _STATEMENT = re.compile(r"(?:\n|\\n)\[SQL:")
 
 
@@ -69,21 +70,24 @@ def _quoted_value_start(text: str, position: int, end: int) -> int:
 def hide_database_values(text: str, *, from_database: bool = False) -> str:
     """Cut a database error text where its values begin.
 
-    A value may hold line breaks and anything else, so only the statement that
-    SQLAlchemy appends, the last ``[SQL:`` block, is kept after the cut.
-    ``from_database`` says that the whole text is a database message.
+    Nothing after the cut is kept, the appended statement included: a stored
+    value may hold line breaks and anything else, so no later part of the text
+    is surely not a value. ``from_database`` says that the whole text is a
+    database message.
     """
     error = _DATABASE_ERROR.search(text)
-    statements = [match.start() for match in _STATEMENT.finditer(text)]
-    end = statements[-1] if statements else len(text)
+    statement = _STATEMENT.search(text)
+    # A quote in the statement itself opens no value of the message.
+    end = len(text) if statement is None else statement.start()
     start = 0 if from_database else None if error is None else error.end()
     cut = end if start is None else _quoted_value_start(text, start, end)
     heading = _VALUE_FOLLOWS.search(text)
-    if heading is not None and heading.end() <= cut:
+    # ``cut == end``: no quote, so a heading anywhere in the text decides.
+    if heading is not None and (cut == end or heading.end() <= cut):
         cut = heading.end()
     elif cut == end:
         return text
-    return f"{text[:cut]}[REDACTED]{text[end:]}"
+    return f"{text[:cut]}[REDACTED]"
 
 
 def is_database_type(name: str) -> bool:

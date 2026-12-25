@@ -89,12 +89,12 @@ def test_texts_without_values_stay(text: str) -> None:
     assert privacy.hide_database_values(text) == text
 
 
-def test_names_and_statement_stay_readable() -> None:
+def test_names_stay_readable_and_nothing_follows_the_cut() -> None:
     hidden = privacy.hide_database_values(
         f"{_ASYNCPG}{_UNIQUE}\n{_DETAIL}\n[SQL: INSERT INTO users]"
     )
     assert '"uq_users_login"' in hidden
-    assert hidden.endswith("DETAIL:  [REDACTED]\n[SQL: INSERT INTO users]")
+    assert hidden.endswith("DETAIL:  [REDACTED]")
 
 
 def test_a_whole_database_message_needs_no_marker() -> None:
@@ -459,28 +459,60 @@ _SQL = "\n[SQL: SELECT 1]"
 @pytest.mark.parametrize(
     ("text", "hidden"),
     [
-        # Only the last statement block is the one that SQLAlchemy appended.
-        (f"{_QUOTED}{_SQL}", f'{_PSYCOPG}no role "[REDACTED]{_SQL}'),
-        (
-            f"{_QUOTED}\n[SQL: {_VALUE}]{_SQL}",
-            f'{_PSYCOPG}no role "[REDACTED]{_SQL}',
-        ),
-        (
-            f"{_DETAIL}\n[SQL: {_VALUE}]{_SQL}",
-            f"DETAIL:  [REDACTED]{_SQL}",
-        ),
+        (f"{_QUOTED}{_SQL}", f'{_PSYCOPG}no role "[REDACTED]'),
+        (f"{_DETAIL}{_SQL}", "DETAIL:  [REDACTED]"),
         # A heading whose value is empty, with and without a statement.
         ("CONTEXT:  ", "CONTEXT:  [REDACTED]"),
-        (f"DETAIL:  {_SQL}", f"DETAIL:  [REDACTED]{_SQL}"),
+        (f"DETAIL:  {_SQL}", "DETAIL:  [REDACTED]"),
         # An unclosed name does not end in the statement.
         (
             f'{_PSYCOPG}column "{_VALUE}\n[SQL: SELECT "n"]',
-            f'{_PSYCOPG}column "[REDACTED]\n[SQL: SELECT "n"]',
+            f'{_PSYCOPG}column "[REDACTED]',
         ),
     ],
 )
-def test_the_cut_keeps_exactly_the_appended_statement(text: str, hidden: str) -> None:
+def test_the_cut_removes_the_rest_of_the_text(text: str, hidden: str) -> None:
     assert privacy.hide_database_values(text) == hidden
+
+
+# What a user can store to look like a part of the error text.
+_LOOKALIKES = [
+    "a\n[SQL: {secret}]",
+    "a\n[SQL: SELECT 1]\n(Background on this error at: {secret})",
+    "a) already exists.\n[SQL: {secret}",
+    "a\nDETAIL:  {secret}",
+    "a DETAIL:  Key (login)=({secret}",
+    "a) Key ({secret}",
+    "a\r\n{secret}",
+    'a"\n[SQL: {secret}',
+    "a'\n[SQL: '{secret}",
+]
+_SHAPES = [
+    # A commit has no statement, so SQLAlchemy appends none.
+    f"(psycopg.errors.UniqueViolation) {_UNIQUE}\nDETAIL:  Key (login)=({{value}})",
+    f"(psycopg.errors.UniqueViolation) {_UNIQUE}\nDETAIL:  Key (login)=({{value}})"
+    f"{_SQL}\n(Background on this error at: https://sqlalche.me/e/20/gkpj)",
+    f'{_PSYCOPG}invalid input syntax for type integer: "{{value}}"{_SQL}',
+    f'{_PSYCOPG}no role "{{value}}"',
+]
+
+
+@pytest.mark.parametrize("lookalike", _LOOKALIKES)
+@pytest.mark.parametrize("shape", _SHAPES)
+def test_a_value_that_looks_like_the_error_text_is_removed(
+    shape: str, lookalike: str
+) -> None:
+    text = shape.format(value=lookalike.format(secret=_VALUE))
+
+    for written in (text, repr(ValueError(text))):
+        assert _VALUE not in privacy.hide_database_values(written)
+    assert _VALUE not in privacy.hide_database_values(text, from_database=True)
+
+
+def test_a_heading_after_a_statement_marker_is_not_left_as_it_is() -> None:
+    text = f"note\n[SQL: x\nDETAIL:  Key (login)=({_VALUE})"
+
+    assert privacy.hide_database_values(text) == "note\n[SQL: x\nDETAIL:  [REDACTED]"
 
 
 @pytest.mark.parametrize(
