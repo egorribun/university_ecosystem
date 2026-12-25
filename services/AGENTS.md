@@ -177,7 +177,6 @@ routing tables in lockstep.
 - WS Ticket Issuance: `/ws/ticket` -> `gateway:8080`.
 - WebSocket Tunnel: `/ws/chat*` -> `ws-hub:8081` (rewriting path to `/ws`).
 - Static Assets & JWKS: `/static/*` and `/.well-known/*` -> `backend:8000`.
-- Signed images: `/imgproxy/*` -> `imgproxy:8080` (prefix stripped).
 - Public media: `/storage/*` -> S3 object storage, `GET`/`HEAD` only for the reviewed public prefixes of the `uploads` bucket; everything else returns `404`.
 - SSR & Web App: `/sw.js` and default route `/` -> `frontend:3000`.
 

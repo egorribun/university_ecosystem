@@ -464,6 +464,25 @@ describe("ChatArea motion and delegation contract", () => {
     expect(closedMenuToggle).not.toHaveClass("bg-surface-hover")
   })
 
+  it("colours the group details action like the profile action", () => {
+    const groupChat = chat({ group: true })
+    const { container } = render(
+      <ChatArea
+        {...base}
+        activeChat={groupChat}
+        activeChatDisplay={{
+          isGroup: true,
+          name: "Study group",
+          avatar: "",
+          memberCount: groupChat.participants.length,
+        }}
+        showChatMenu
+      />
+    )
+
+    expect(container.querySelector("#chat-action-group-info svg")).toHaveClass("text-brand")
+  })
+
   it("preserves direct-message avatar and name fallbacks for all participant shapes", () => {
     const { container, rerender } = render(<ChatArea {...base} />)
     // The header avatar is decorative: the peer's name is the visible text beside it.

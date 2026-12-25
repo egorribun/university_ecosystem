@@ -401,6 +401,23 @@ describe("NewsCardEditDialog", () => {
     expect(screen.getByText("news:form.changePhoto")).toBeInTheDocument()
   })
 
+  it("says that the text could not be processed", async () => {
+    const user = userEvent.setup()
+    apiMocks.patch.mockRejectedValueOnce(
+      Object.assign(new Error("rejected"), {
+        isAxiosError: true,
+        response: { status: 400, data: { code: "text_processing_failed" } },
+      })
+    )
+    render(<NewsCardEditDialog {...baseProps} />)
+
+    await user.click(screen.getByRole("button", { name: "common:buttons.save" }))
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "news:notifications.textProcessingFailed"
+    )
+  })
+
   it("logs patch failures without calling success or close callbacks", async () => {
     const user = userEvent.setup()
     const patchError = new Error("patch failed")

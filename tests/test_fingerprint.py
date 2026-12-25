@@ -1,9 +1,12 @@
 """Unit tests for session fingerprinting module."""
 
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from unittest.mock import MagicMock
 
+import pytest
+
+from app.auth import fingerprint as fingerprint_module
 from app.auth.fingerprint import (
     SessionFingerprint,
     SuspiciousActivityDetector,
@@ -13,6 +16,7 @@ from app.auth.fingerprint import (
     extract_fingerprint,
     get_suspicious_activity_detector,
 )
+from tests.helpers.log_events import captured_log_events
 
 
 class TestSessionFingerprint:
@@ -410,3 +414,79 @@ def test_get_client_ip_resolves_forwarded_client_only_through_trusted_proxy(
     # Without a configured proxy the forwarded header stays untrusted.
     monkeypatch.setattr(settings, "trusted_proxies_list", [])
     assert _get_client_ip(request) == "10.0.0.5"
+
+
+def _fingerprint(
+    value: str, *, agent: str = "UA", language: str = "en", ip: str = "10.0.0.1"
+) -> SessionFingerprint:
+    return SessionFingerprint(
+        user_agent=agent,
+        accept_language=language,
+        ip_address=ip,
+        fingerprint_hash=value,
+    )
+
+
+@pytest.mark.parametrize(
+    ("changes", "severity", "level", "mismatched"),
+    [
+        ({"agent": "other"}, "high", "warning", ["user_agent"]),
+        (
+            {"language": "ru", "ip": "10.0.0.2"},
+            "medium",
+            "info",
+            ["accept_language", "ip_address"],
+        ),
+        ({"ip": "10.0.0.2"}, "low", "debug", ["ip_address"]),
+    ],
+)
+def test_mismatch_is_logged_at_the_level_of_its_severity(
+    changes, severity, level, mismatched
+):
+    detector = SuspiciousActivityDetector()
+
+    with captured_log_events(fingerprint_module) as events:
+        event = detector.check_fingerprint_mismatch(
+            uuid.UUID(int=7),
+            uuid.uuid4(),
+            _fingerprint("a"),
+            _fingerprint("b", **changes),
+        )
+
+    assert event is not None
+    assert event.severity == severity
+    assert events == [
+        {
+            "event": "Suspicious activity detected",
+            "log_level": level,
+            "extra": {
+                "event": "suspicious_activity",
+                "user_id": uuid.UUID(int=7),
+                "event_type": "fingerprint_mismatch",
+                "severity": severity,
+                "timestamp": event.timestamp.isoformat(),
+                "mismatched_fields": mismatched,
+            },
+        }
+    ]
+    assert event.details == {
+        "mismatched_fields": mismatched,
+        "stored_hash": "a",
+        "current_hash": "b",
+        "current_ip": changes.get("ip", "10.0.0.1"),
+    }
+    assert event.timestamp.utcoffset() == timedelta(0)
+
+
+def test_oldest_event_leaves_the_history_when_it_is_full(monkeypatch):
+    monkeypatch.setattr(SuspiciousActivityDetector, "_MAX_EVENTS", 2)
+    detector = SuspiciousActivityDetector()
+    users = [uuid.uuid4() for _ in range(3)]
+
+    for user_id in users:
+        detector.check_fingerprint_mismatch(
+            user_id, uuid.uuid4(), _fingerprint("a"), _fingerprint("b", agent="x")
+        )
+
+    assert [event.user_id for event in detector.get_recent_events()] == users[1:]
+    assert detector.get_recent_events(users[0]) == []

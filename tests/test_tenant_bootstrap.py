@@ -23,6 +23,7 @@ from app.services.tenant_bootstrap import (
     ensure_mvp_tenant,
     run_bootstrap,
 )
+from tests.helpers.log_events import captured_log_events
 
 TENANT_ID = UUID("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa")
 OTHER_ID = UUID("bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb")
@@ -109,6 +110,16 @@ async def test_invalid_identity_is_rejected_before_any_database_access(
 
 
 @pytest.mark.asyncio
+async def test_a_name_of_exactly_256_characters_is_accepted(
+    configured: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(bootstrap.settings, "mvp_tenant_name", "x" * 256)
+    factory = _session()
+    with patch.object(bootstrap, "async_session", factory):
+        assert await ensure_mvp_tenant() is True
+
+
+@pytest.mark.asyncio
 async def test_missing_row_is_created_active(configured: None) -> None:
     factory = _session()
     with patch.object(bootstrap, "async_session", factory):
@@ -158,6 +169,7 @@ async def test_concurrent_insert_of_the_same_row_counts_as_provisioned(
     with patch.object(bootstrap, "async_session", factory):
         assert await ensure_mvp_tenant() is False
     factory.db.rollback.assert_awaited_once()
+    assert factory.db.get.await_count == 2
 
 
 @pytest.mark.asyncio
@@ -225,13 +237,13 @@ async def test_run_bootstrap_fails_closed_without_leaking_driver_text(
     with (
         patch.object(bootstrap, "engine", engine),
         patch.object(bootstrap, "ensure_mvp_tenant", AsyncMock(side_effect=failure)),
-        patch.object(bootstrap, "logger") as logger,
+        captured_log_events(bootstrap) as events,
     ):
         assert await run_bootstrap() == 1
-    logged = str(logger.error.call_args)
-    assert type(failure).__name__ in logged
-    assert "hunter2" not in logged
-    assert ("inactive" in logged) is isinstance(failure, TenantBootstrapError)
+    reason = str(failure) if isinstance(failure, TenantBootstrapError) else ""
+    assert [
+        (e["event"], e["log_level"], e["error_type"], e["reason"]) for e in events
+    ] == [("Tenant bootstrap failed", "error", type(failure).__name__, reason)]
     engine.dispose.assert_awaited_once()
 
 

@@ -14,6 +14,7 @@ from httpx import ASGITransport, AsyncClient
 from app.api.deps import get_current_admin_user_from_dishka
 from app.api.users import users_router
 from app.models.logs import DataAccessLog
+from app.repositories.audit_repository import AuditRepository
 from tests.conftest import build_dishka_app
 
 
@@ -224,3 +225,32 @@ async def test_unauthenticated_export_still_requires_admin(db_session):
 
     assert response.status_code == 401
     audit.log.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "first",
+    ["=", "+", "-", "@", "\t", "\r", "\n", "\uff1d", "\uff0b", "\uff0d", "\uff20"],
+)
+@pytest.mark.asyncio
+async def test_risky_cells_start_with_an_apostrophe(
+    first, audit_client, db_session, monkeypatch
+):
+    client, _ = audit_client
+    value = f'{first}HYPERLINK("http://example.test","x"),2\nsecond line'
+    await _add_rows(db_session, [("row", datetime.now(UTC))])
+    convert = AuditRepository._to_dto
+
+    def with_value(self, log):
+        # The DTO trims leading tabs and line breaks; the export must not rely on it.
+        return convert(self, log).model_copy(update={"user_agent": value})
+
+    monkeypatch.setattr(AuditRepository, "_to_dto", with_value)
+
+    response = await client.get("/users/audit/export")
+
+    assert response.status_code == 200
+    header, row = csv.reader(io.StringIO(response.content.decode(), newline=""))
+    cells = dict(zip(header, row, strict=True))
+    assert cells["user_agent"] == f"'{value}"
+    assert cells["resource_id"] == "row"
+    assert response.content.endswith(b"\r\n")

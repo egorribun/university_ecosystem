@@ -154,7 +154,7 @@ def _format_chat(row: ChatSearchRow) -> dict[str, Any]:
 
 
 def _format_hits(
-    raw: dict[str, Any], result_type: str, *, locale: str = "ru"
+    raw: dict[str, Any], result_type: str, *, locale: str
 ) -> list[dict[str, Any]]:
     """Format Elasticsearch hits into a clean frontend-friendly structure."""
     hits = raw.get("hits", [])
@@ -199,10 +199,10 @@ def _get_highlight_or_field(
     field: str,
 ) -> str:
     """Return highlighted snippet if available, else first 200 chars of field."""
-    fragments = highlight.get(field, [])
+    fragments = highlight.get(field)
     if fragments:
         return str(fragments[0])[:200]
-    value = source.get(field, "")
+    value = source.get(field)
     if isinstance(value, str):
         return value[:200]
     return ""

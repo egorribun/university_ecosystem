@@ -700,9 +700,6 @@ def test_env_example_matches_the_key_names_compose_mounts() -> None:
     assert "jwt_rs256_pub.pem" not in example
     for name in ("WS_HUB_INTERNAL_SECRET", "MVP_TENANT_ID", "MVP_TENANT_SLUG"):
         assert re.search(rf"^{name}=", example, re.MULTILINE), name
-    # Compose refuses to render with an empty value, so the template must not
-    # present the two keys as optional.
-    assert "IMAGE PROXY (REQUIRED" in example
 
 
 def test_missing_production_edge_inputs_fail_the_render(tmp_path: Path) -> None:
