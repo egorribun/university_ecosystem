@@ -322,9 +322,16 @@ class TestDownloadScheduleIcs:
         assert "content-language" not in response.headers
 
 
-def test_a_group_without_a_name_attribute_is_filed_under_its_id() -> None:
+@pytest.mark.parametrize("name", [None, ""])
+def test_a_group_with_no_name_is_filed_under_its_id(name: str | None) -> None:
     group_id = uuid.uuid4()
 
-    assert _build_filename(SimpleNamespace(id=group_id)) == (
+    assert _build_filename(SimpleNamespace(id=group_id, name=name)) == (
         f"schedule-group-{group_id}.ics"
     )
+
+
+def test_only_separators_are_trimmed_from_the_ends_of_a_file_name() -> None:
+    group = SimpleNamespace(id=uuid.uuid4(), name=" X-ray X ")
+
+    assert _build_filename(group) == "schedule-x-ray-x.ics"

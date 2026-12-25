@@ -244,8 +244,7 @@ async def _validate_subscription_payload(
                 await _validate_public_endpoint_dns(endpoint)
             except ValueError as exc:
                 if not (
-                    getattr(settings, "is_development", False)
-                    and "DNS resolution failed" in str(exc)
+                    settings.is_development and "DNS resolution failed" in str(exc)
                 ):
                     raise
         except ValueError:

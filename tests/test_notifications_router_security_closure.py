@@ -325,11 +325,10 @@ def test_a_record_without_any_time_is_stamped_with_an_aware_now(
     clock = MagicMock()
     clock.now.return_value = datetime(2026, 2, 1, tzinfo=UTC)
     monkeypatch.setattr(notifications, "datetime", clock)
-    monkeypatch.setattr(notifications.PushSubscriptionOut, "model_validate", dict)
 
-    data = notifications._serialize_subscription(_device_record(last_seen_at=None))
+    result = notifications._serialize_subscription(_device_record(last_seen_at=None))
 
-    assert data["created_at"] == datetime(2026, 2, 1, tzinfo=UTC)
+    assert result.created_at == datetime(2026, 2, 1, tzinfo=UTC)
     clock.now.assert_called_once_with(UTC)
 
 
