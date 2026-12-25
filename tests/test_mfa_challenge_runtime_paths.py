@@ -1286,3 +1286,18 @@ async def test_consume_refusals_use_the_request_locale(
         await _consume(db_session, issued, **overrides)
 
     _assert_http(exc_info, 400, detail)
+
+
+def test_session_identifier_outside_ascii_does_not_match_the_challenge() -> None:
+    challenge = _fake_challenge()
+
+    with pytest.raises(HTTPException) as caught:
+        validate_challenge_binding(
+            challenge,
+            client_fingerprint=challenge.client_fingerprint,
+            login_session_identifier="bound-login-session\u00e9",
+            active_session_identifier=None,
+            locale="en",
+        )
+
+    assert caught.value.status_code == 400

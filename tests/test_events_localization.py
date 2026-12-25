@@ -202,8 +202,8 @@ async def test_events_etag_and_not_modified(
     student = await user_factory(hashed_password=hashed, is_active=True)
 
     now = datetime.now(UTC)
-    # Keep the signed QR token stable across the conditional requests in this test.
-    monkeypatch.setattr(attendance_tokens, "_now", lambda: now)
+    lifetime = "attendance_token_ttl_seconds"  # one window keeps the QR token stable
+    monkeypatch.setattr(attendance_tokens.settings, lifetime, 10**9)
     event = models.Event(
         title="Test event",
         description="Primary description",
