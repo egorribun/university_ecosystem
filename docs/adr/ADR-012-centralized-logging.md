@@ -51,7 +51,7 @@ The exits are:
 - Sentry events and transactions;
 - the error text stored in outbox rows, both dead letter tables and the in-memory event dead letter queue.
 
-A log call that passes only the text of an error shows its class, so every line written while a database error is handled also gets a `database_error` field with those fields, and so does its log record. A failed statement names them on its span as `db.error` and as the status description.
+A log call that passes only the text of an error shows its class, so a `database_error` field with those fields is added to every line of a structlog or standard logger that is written while a database error is being handled, and to its log record, which the OpenTelemetry log export sends. A caller's own `database_error` stays. The pool invalidation, pool checkout and outbox failure lines carry the field outside such a handler too. The lines with a fixed schema (request failure, deferred outbox event and handshake diagnostics) never carry it. Spans carry it as `db.error`, and as their status description, only when OpenTelemetry export is configured and only on the statement span of an instrumented SQLAlchemy engine.
 
 Limits: a bare driver message handed to a log call as a string, without the class that SQLAlchemy puts before it, is cut only at the headings and value prefixes, so a value that a `RAISE` of a database function writes there stays. Rows stored before this rule keep their text; [DEPLOY.en.md](../DEPLOY.en.md#upgrading-clear-old-stored-error-texts) describes the one-off clean-up.
 
