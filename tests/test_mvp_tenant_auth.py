@@ -233,6 +233,7 @@ async def test_token_uses_locked_stored_tenant_not_extra_claim(
             with pytest.raises(HTTPException) as exc:
                 await service.create_access_token(user)
             assert exc.value.status_code == 401
+            assert exc.value.detail == "credentials_invalid"
             repo.create.assert_not_awaited()
             mint.assert_not_called()
     finally:

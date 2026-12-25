@@ -121,7 +121,7 @@ class SessionService:
                         value = value[:512]
                     session_data[key] = value
 
-            session_data["mfa_required"] = bool(metadata.get("mfa_required", False))
+            session_data["mfa_required"] = bool(metadata.get("mfa_required"))
             if val := metadata.get("mfa_completed_at"):
                 session_data["mfa_completed_at"] = val
             if val := metadata.get("mfa_verified_at"):
@@ -191,7 +191,7 @@ class SessionService:
 
         # 1. Enforce limit BEFORE creating the new session.
         # Strict concurrent session limiting.
-        await self._enforce_concurrent_limit(user_id, jti, now)
+        await self._enforce_concurrent_limit(user_id, now)
 
         # 2. Build and persist session record (DB-1: Under lock)
         session = await self.repo.create(session_data)
@@ -201,7 +201,7 @@ class SessionService:
         token = self._mint_jwt(user_id, jti, now, expires_at, token_claims)
 
         # 5. Best-effort cache registration outside the database lock
-        await self._sync_to_redis(session, user_id, jti, expires_at, bg_tasks)
+        await self._sync_to_redis(session, user_id, jti, expires_at)
 
         return token, session
 
@@ -215,9 +215,7 @@ class SessionService:
                 "Subject (sub) must be a valid UUID for session persistence"
             ) from exc
 
-    async def _enforce_concurrent_limit(
-        self, user_id: UUID, current_jti: str, now: datetime
-    ) -> None:
+    async def _enforce_concurrent_limit(self, user_id: UUID, now: datetime) -> None:
         import os
 
         is_testing = os.environ.get("ENVIRONMENT") == "testing"
@@ -279,7 +277,6 @@ class SessionService:
         user_id: UUID,
         jti: str,
         expires_at: datetime,
-        bg_tasks: BackgroundTasks | None,  # kept for API compat; no longer used
     ) -> None:
         # Await the cache attempt before returning the JWT. The DB record is
         # already committed; cache transport failures must not strand it without
