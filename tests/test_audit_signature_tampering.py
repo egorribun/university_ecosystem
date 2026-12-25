@@ -1,7 +1,10 @@
 """A forged or changed audit record is refused on every verification path.
 
-Keys are generated for each run. Every case runs once with the native verifier
-and once with the Python fallback that is used when the extension is missing.
+Keys are generated for each run. The cases that take the ``verifier`` fixture run
+once with the native extension and once with the Python fallback that is used
+when the extension is missing. The native single-record cases also ask the native
+verifier directly, so a native verifier that accepts everything fails them. The
+final-refusal test uses a stand-in that always refuses.
 """
 
 from __future__ import annotations
@@ -13,6 +16,7 @@ from datetime import UTC, datetime
 from types import SimpleNamespace
 
 import pytest
+import rust_ext
 
 from app.models.logs import DataAccessLog
 from app.services.audit_service import SecureAuditService
@@ -24,8 +28,6 @@ _CREATED_AT = datetime(2026, 1, 2, 3, 4, 5, tzinfo=UTC)
 def verifier(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> str:
     if request.param == "python":
         monkeypatch.setitem(sys.modules, "rust_ext", None)
-    else:
-        pytest.importorskip("rust_ext")
     return str(request.param)
 
 
@@ -55,6 +57,22 @@ def _signed(service: SecureAuditService, scheme: str) -> DataAccessLog:
     else:
         row.signature = service._compute_legacy_signature(row)
     return row
+
+
+def _expect_native(
+    verifier: str, service: SecureAuditService, row: DataAccessLog, expected: bool
+) -> None:
+    """Check the native answer itself; the final one also depends on Python."""
+    if verifier != "native":
+        return
+    signature = str(row.signature)
+    if signature.startswith("v2:"):
+        data = service._signature_payload_v2(row)
+    else:
+        data = service._legacy_signature_payload(row)
+    keys = [key.decode("ascii") for key in service._signing_keys]
+    digest = signature.removeprefix("v2:")
+    assert rust_ext.verify_audit_signature(keys, data, digest) is expected
 
 
 _SCHEMES = ["canonical_v2", "legacy_pipe_v1"]
@@ -97,8 +115,11 @@ def test_damaged_signature_is_refused(verifier, scheme, damage) -> None:
     row = _signed(service, scheme)
     assert service.verify_integrity(row) is True
 
+    _expect_native(verifier, service, row, True)
+
     row.signature = damage(row.signature)
 
+    _expect_native(verifier, service, row, False)
     assert service.verify_integrity(row) is False
 
 
@@ -108,8 +129,13 @@ def test_other_and_retired_keys_are_refused(verifier, scheme) -> None:
     row = _signed(SecureAuditService(signing_keys=[old]), scheme)
 
     # Rotation keeps the old key in the ring; retiring removes it.
-    assert SecureAuditService(signing_keys=[new, old]).verify_integrity(row) is True
-    assert SecureAuditService(signing_keys=[new]).verify_integrity(row) is False
+    rotated = SecureAuditService(signing_keys=[new, old])
+    retired = SecureAuditService(signing_keys=[new])
+
+    _expect_native(verifier, rotated, row, True)
+    _expect_native(verifier, retired, row, False)
+    assert rotated.verify_integrity(row) is True
+    assert retired.verify_integrity(row) is False
 
 
 _CHANGES = {
@@ -138,8 +164,11 @@ def test_changed_record_is_refused(verifier, scheme, field, value) -> None:
     row = _signed(service, scheme)
     assert service.verify_integrity(row) is True
 
+    _expect_native(verifier, service, row, True)
+
     setattr(row, field, value)
 
+    _expect_native(verifier, service, row, False)
     status = service.signature_status(row)
     assert status.is_valid is False
     assert status.signature_scheme == "invalid"
