@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Awaitable
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 from uuid import uuid4
@@ -12,6 +13,7 @@ from fastapi import HTTPException
 from app.api.auth import mfa as mfa_api
 from app.auth.mfa.email_otp import MfaOtpRejected, MfaSecurityUnavailable
 from app.core.ratelimit import RateLimitExceeded
+from app.core.ratelimit.models import RateLimitInfo
 
 LANGUAGES = ("ru", "en")
 REJECTED = {"ru": "Запрос MFA отклонён", "en": "MFA request rejected"}
@@ -46,7 +48,7 @@ def _user() -> SimpleNamespace:
 
 
 def _rate_limited() -> RateLimitExceeded:
-    return RateLimitExceeded(SimpleNamespace(retry_after=7))  # type: ignore[arg-type]
+    return RateLimitExceeded(RateLimitInfo(allowed=False, remaining=0, retry_after=7))
 
 
 FAILURES = (
@@ -56,9 +58,9 @@ FAILURES = (
 )
 
 
-async def _refusal(call: object) -> HTTPException:
+async def _refusal(call: Awaitable[object]) -> HTTPException:
     with pytest.raises(HTTPException) as caught:
-        await call  # type: ignore[misc]
+        await call
     return caught.value
 
 
