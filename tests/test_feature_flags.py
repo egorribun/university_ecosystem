@@ -23,6 +23,7 @@ from app.core.feature_flags import (
     list_feature_flags,
     shutdown_feature_flags,
 )
+from tests.helpers.log_events import captured_log_events
 
 FLAG_ALPHA = "test-alpha"
 FLAG_BETA = "test-beta"
@@ -515,3 +516,31 @@ async def test_admin_feature_flag_handlers_delegate_and_reject_legacy_writes():
     assert caught.value.status_code == 405
     assert caught.value.headers == {"Allow": "GET"}
     assert "k8s/flagd/flags.json" in str(caught.value.detail)
+
+
+def test_the_synchronous_check_passes_the_targeting_attributes():
+    with patch("openfeature.api.get_client") as get_client:
+        client = get_client.return_value
+        client.get_boolean_value.return_value = True
+
+        assert is_enabled_sync(FLAG_GAMMA, context={"user_id": "42"}) is True
+
+    name, default, context = client.get_boolean_value.call_args.args
+    assert (name, default) == (FLAG_GAMMA, False)
+    assert context.attributes == {"user_id": "42"}
+
+
+def test_a_failed_synchronous_check_keeps_the_default_and_names_the_flag():
+    failure = RuntimeError("provider is down")
+
+    with (
+        patch("openfeature.api.get_client", side_effect=failure),
+        captured_log_events(feature_flags_module) as events,
+    ):
+        assert is_enabled_sync(FLAG_GAMMA, default=True) is True
+
+    assert {
+        "event": "Feature flag evaluation failed for %s: %s",
+        "log_level": "debug",
+        "positional_args": (FLAG_GAMMA, failure),
+    } in events
