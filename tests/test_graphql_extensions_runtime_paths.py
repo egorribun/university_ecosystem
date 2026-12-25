@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import sys
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -465,3 +466,191 @@ def test_loading_a_manifest_says_how_many_queries_it_holds(tmp_path, monkeypatch
             "log_level": "warning",
         },
     ]
+
+
+@pytest.mark.parametrize("reply", ["OK", OSError("down")], ids=["reply", "outage"])
+@pytest.mark.asyncio
+async def test_the_local_fallback_refills_at_the_configured_rate(
+    reply, monkeypatch, empty_buckets
+):
+    server = _server_with_reply(monkeypatch, "OK")
+    if isinstance(reply, OSError):
+        server.eval.side_effect = reply
+
+    assert await _consume_token_bucket("bucket", 10, 10, 2.0) == (True, 0)
+    monkeypatch.setattr(extensions_module.time, "time", lambda: 1_800_000_032.0)
+    assert await _consume_token_bucket("bucket", 3, 10, 2.0) == (True, 1)
+
+
+@pytest.mark.asyncio
+async def test_without_redis_error_types_other_failures_still_surface(
+    monkeypatch, empty_buckets
+):
+    server = _server_with_reply(monkeypatch, None)
+    server.eval.side_effect = ValueError("broken")
+    monkeypatch.setitem(sys.modules, "redis.exceptions", None)
+
+    with pytest.raises(ValueError, match=r"^broken$"):
+        await _consume_token_bucket("bucket", 1, 10, 2.0)
+
+
+@pytest.mark.asyncio
+async def test_a_full_local_table_drops_its_oldest_caller(monkeypatch, empty_buckets):
+    monkeypatch.setattr(extensions_module, "_MAX_MEMORY_ENTRIES", 2)
+
+    for caller in ("a", "b", "c"):
+        await _consume_token_bucket_memory(caller, 1, 10, 2.0, 100.0)
+
+    assert list(extensions_module._memory_token_buckets) == ["b", "c"]
+
+
+@pytest.mark.asyncio
+async def test_a_new_minute_forgets_only_the_earlier_ones(monkeypatch, empty_buckets):
+    monkeypatch.setattr(
+        "app.deps.cache.get_cache_client", AsyncMock(side_effect=OSError)
+    )
+
+    await _increment_user_cost("a", 3, 5)
+    await _increment_user_cost("b", 3, 6)
+    assert await _increment_user_cost("a", 4, 6) == 4
+    assert await _increment_user_cost("b", 1, 6) == 4
+    assert await _increment_user_cost("a", 2, 7) == 2
+    assert extensions_module._user_cost_memory == {"a": (2, 7)}
+
+
+@pytest.mark.parametrize("context", [None, SimpleNamespace()], ids=["none", "bare"])
+@pytest.mark.asyncio
+async def test_a_request_without_context_details_is_budgeted_by_address(
+    context, monkeypatch, empty_buckets
+):
+    consume = AsyncMock(return_value=(True, 5))
+    monkeypatch.setattr(extensions_module, "_consume_token_bucket", consume)
+    extension = QueryCostExtension()
+    extension.execution_context = SimpleNamespace(
+        pre_execution_errors=None, graphql_document=parse("{ id }"), context=context
+    )
+
+    await _validate(extension)
+
+    assert consume.await_args.kwargs["key"] == "gql:token_bucket:ip:127.0.0.1"
+
+
+@pytest.mark.asyncio
+async def test_a_spent_minute_budget_is_explained(monkeypatch, empty_buckets):
+    monkeypatch.setattr(
+        extensions_module,
+        "_increment_user_cost",
+        AsyncMock(return_value=extensions_module._MAX_USER_COST_PER_MINUTE + 1),
+    )
+
+    with pytest.raises(GraphQLError) as refused:
+        await _validate(_cost_check("{ id }", user=SimpleNamespace(id="u-1")))
+
+    assert str(refused.value) == (
+        "GraphQL rate limit exceeded. Budget: 1000 cost/min. "
+        "Reduce query frequency or complexity and try again."
+    )
+
+
+_KNOWN = extensions_module._hash_query("{ known }")
+_BROKEN = extensions_module._hash_query("{")
+_LEGACY = "{ legacy }"
+_PADDED = "  { padded }  "
+
+
+@pytest.fixture
+def production_manifest(tmp_path, monkeypatch):
+    path = tmp_path / "manifest.json"
+    path.write_text(
+        json.dumps(
+            {
+                _KNOWN: "{ known }",
+                _LEGACY: "legacy",
+                _PADDED: "padded",
+                _BROKEN: "{",
+                extensions_module._hash_query("{ id }"): "{ id }",
+            }
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(extensions_module, "_MANIFEST_PATH", path)
+    monkeypatch.setattr(extensions_module, "_query_allowlist", None)
+    monkeypatch.setattr("app.core.config.settings.environment", "production")
+
+
+async def _persisted(query, extensions=None, document=None) -> SimpleNamespace:
+    extension = PersistedQueryExtension()
+    extension.execution_context = SimpleNamespace(
+        query=query, extensions=extensions, graphql_document=document
+    )
+    async for _ in extension.on_validate():
+        pass
+    return extension.execution_context
+
+
+def _apq(digest):
+    return {"persistedQuery": {"sha256Hash": digest}}
+
+
+@pytest.mark.parametrize("query", [_LEGACY, f"  {_LEGACY}\n", _PADDED])
+@pytest.mark.asyncio
+async def test_a_manifest_keyed_by_query_text_still_allows_it(
+    query, production_manifest
+):
+    assert (await _persisted(query)).query == query
+
+
+@pytest.mark.asyncio
+async def test_a_hash_alone_is_resolved_but_never_replaces_a_document(
+    production_manifest,
+):
+    resolved = await _persisted(None, _apq(_KNOWN))
+    assert resolved.query == "{ known }"
+    assert resolved.graphql_document is not None
+
+    document = parse("{ parsed }")
+    kept = await _persisted(None, _apq(_KNOWN), document)
+    assert kept.graphql_document is document
+
+
+@pytest.mark.asyncio
+async def test_a_hash_beside_a_query_does_not_swap_the_query(production_manifest):
+    extension = PersistedQueryExtension()
+    extension.execution_context = SimpleNamespace(
+        query="{ other }", extensions=_apq(_KNOWN), graphql_document=None
+    )
+    validation = extension.on_validate()
+    await validation.__anext__()
+
+    assert extension.execution_context.query == "{ other }"
+    with pytest.raises(GraphQLError, match=r"^Query not found"):
+        await validation.__anext__()
+
+
+@pytest.mark.parametrize(
+    "extensions",
+    [["persistedQuery"], {"persistedQuery": "junk"}, _apq(0)],
+    ids=["no-mapping", "no-entry", "falsy-hash"],
+)
+@pytest.mark.asyncio
+async def test_junk_extensions_count_as_no_hash(extensions, production_manifest):
+    assert (await _persisted("{ id }", extensions)).query == "{ id }"
+
+
+@pytest.mark.parametrize("digest", [5, ["x"]], ids=["number", "list"])
+@pytest.mark.asyncio
+async def test_a_hash_of_the_wrong_type_never_authorizes(digest, production_manifest):
+    with pytest.raises(GraphQLError, match=r"^Query not found"):
+        await _persisted("{ id }", _apq(digest))
+
+
+@pytest.mark.asyncio
+async def test_an_unreadable_manifest_entry_is_noted(production_manifest):
+    with captured_log_events(extensions_module) as events:
+        context = await _persisted(None, _apq(_BROKEN))
+
+    assert context.graphql_document is None
+    (noted,) = [e for e in events if e["event"].startswith("APQ")]
+    assert noted["event"] == "APQ query AST parse failed: %s"
+    assert noted["log_level"] == "debug"
+    assert "Syntax Error" in str(noted["positional_args"][0])
