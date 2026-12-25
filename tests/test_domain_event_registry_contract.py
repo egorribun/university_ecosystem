@@ -14,6 +14,7 @@ import os
 import re
 import uuid
 from copy import deepcopy
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -269,3 +270,98 @@ def record__mutmut_2(audit):
     active: dict[str, list[str]] = {}
     _RecorderScan("m.py", active).visit(tree)
     assert set(active) == {"REAL", "OTHER"}
+
+
+def test_a_registered_class_is_found_by_its_name_and_its_event_type() -> None:
+    from app.core import events
+
+    with patch.dict(events._EVENT_REGISTRY):
+
+        class Probe(events.DomainEvent):
+            EVENT_TYPE = "test.probe"
+
+        assert events.register_domain_event(Probe) is Probe
+        assert events.get_registered_events()["Probe"] is Probe
+        assert events.get_registered_events()["test.probe"] is Probe
+
+
+@pytest.mark.parametrize("include_schema", [False, True])
+def test_stored_payload_never_replaces_the_envelope(include_schema: bool) -> None:
+    from app.core.events import EventMetadata, UserDeleted
+
+    forged_time = datetime(2000, 1, 1, tzinfo=UTC)
+    payload: dict[str, Any] = {
+        "event_id": "forged",
+        "occurred_at": forged_time,
+        "metadata": EventMetadata(source="forged"),
+        "user_id": "u-1",
+    }
+    if include_schema:
+        payload["_schema_version"] = 2
+
+    event = UserDeleted.from_dict(payload)
+
+    assert event.user_id == "u-1"
+    assert event.event_id != "forged"
+    assert event.occurred_at != forged_time
+    assert event.metadata.source == "app"
+    assert "_schema_version" not in payload
+
+
+@pytest.mark.parametrize("include_schema", [False, True])
+@pytest.mark.parametrize("form", ["absent", "none", "text", "uuid"])
+def test_news_comment_events_rebuild_their_comment_id(
+    form: str, include_schema: bool
+) -> None:
+    from app.core.events import EventMetadata, NewsCommentCreated
+
+    comment_id = uuid.uuid4()
+    payload: dict[str, Any] = {
+        "locale": "en",
+        "event_id": "forged",
+        "occurred_at": datetime(2000, 1, 1, tzinfo=UTC),
+        "metadata": EventMetadata(source="forged"),
+        "unexpected": 1,
+    }
+    if form != "absent":
+        payload["comment_id"] = {
+            "none": None,
+            "text": str(comment_id),
+            "uuid": comment_id,
+        }[form]
+    if include_schema:
+        payload["_schema_version"] = 2
+
+    event = NewsCommentCreated.from_dict(payload)
+
+    assert event.comment_id == (None if form in {"absent", "none"} else comment_id)
+    assert event.locale == "en"
+    assert event.event_id != "forged"
+    assert event.occurred_at.year != 2000
+    assert event.metadata.source == "app"
+    assert "_schema_version" not in payload
+
+
+def test_a_news_comment_id_of_another_type_is_refused() -> None:
+    from app.core.events import NewsCommentCreated
+
+    with pytest.raises(TypeError) as error:
+        NewsCommentCreated.from_dict({"comment_id": 7})
+
+    assert str(error.value) == "comment_id must be a UUID, UUID string, or None"
+
+
+@pytest.mark.parametrize("event_name", ["MessageEdited", "MessageDeleted"])
+def test_message_events_normalize_only_textual_identifiers(event_name: str) -> None:
+    from app.core import events
+
+    event_class = getattr(events, event_name)
+    message_id, chat_id = uuid.uuid4(), uuid.uuid4()
+
+    parsed = event_class(message_id=str(message_id), chat_id=str(chat_id))
+    kept = event_class(message_id=message_id, chat_id=chat_id)
+    empty = event_class()
+
+    assert (parsed.message_id, parsed.chat_id) == (message_id, chat_id)
+    assert kept.message_id is message_id and kept.chat_id is chat_id
+    assert (empty.message_id, empty.chat_id) == (None, None)

@@ -42,7 +42,7 @@ No log sampling — all logs forwarded. Volume is manageable (~50 GB/day uncompr
 
 Both SQLAlchemy engines of the application and the Web Push engine set `hide_parameters=True`. PostgreSQL and asyncpg also quote values in their own messages (`DETAIL:  Key (...)=(...)`, a value that cannot be converted). `app/core/database_error_privacy.py` removes them where error text leaves the process or is stored; the exception itself is unchanged.
 
-Where the exception object is at hand (exception fields of log records, stored error texts), a database error with an SQLSTATE is described by its class, SQLSTATE, constraint, table and column, without its message. Text is cut at the `DETAIL:`/`CONTEXT:` heading or a localized heading, at the known value prefixes, and, inside an SQLAlchemy, psycopg or asyncpg error, at the first quoted text that does not name a constraint, relation, table or column.
+Where the exception object is at hand (exception fields of log records, stored error texts), a database error with an SQLSTATE is described by its class, SQLSTATE, constraint, table and column, without its message. Text is cut at the `DETAIL:`/`CONTEXT:` heading or a localized heading, at the known value prefixes, and, inside an SQLAlchemy, psycopg or asyncpg error, at the first quoted text that does not name a constraint, relation, table or column. Nothing after the cut is written, the SQL statement that SQLAlchemy appends included, because a stored value can look like any later part of the text.
 
 The exits are:
 
