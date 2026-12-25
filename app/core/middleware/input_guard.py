@@ -25,7 +25,7 @@ def _is_urlencoded_form(scope: Scope) -> bool:
         return False
     for name, value in scope["headers"]:
         if name == b"content-type":
-            media_type: bytes = value.split(b";", 1)[0].strip().lower()
+            media_type: bytes = value.partition(b";")[0].strip().lower()
             return media_type == _FORM_CONTENT_TYPE
     return False
 
@@ -51,13 +51,13 @@ class NulCharacterGuardMiddleware:
             return
 
         if contains_nul(scope.get("query_string", b"")):
-            await self._reject(scope, receive, send)
+            await self._reject(scope, send)
             return
 
         if _is_urlencoded_form(scope):
             messages, body = await self._read_body(receive)
             if contains_nul(body):
-                await self._reject(scope, receive, send)
+                await self._reject(scope, send)
                 return
             receive = self._replay(messages, receive)
 
@@ -88,8 +88,8 @@ class NulCharacterGuardMiddleware:
         return replay
 
     @staticmethod
-    async def _reject(scope: Scope, receive: Receive, send: Send) -> None:
-        request = Request(scope, receive)
+    async def _reject(scope: Scope, send: Send) -> None:
+        request = Request(scope)
         await asgi_json_problem(
             send,
             status_code=HTTP_422_UNPROCESSABLE_CONTENT,

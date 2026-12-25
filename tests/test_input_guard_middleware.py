@@ -12,6 +12,7 @@ from httpx import AsyncClient
 
 import app.models as models
 from app.api.deps import get_current_user
+from app.core.localization import translate
 from app.core.middleware.input_guard import NulCharacterGuardMiddleware, contains_nul
 from app.main import app
 from app.schemas.validators import NulFreeStr
@@ -171,6 +172,73 @@ async def test_disconnect_before_the_urlencoded_body_is_passed_on() -> None:
 
     assert outcome.reached is True
     assert outcome.sent == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "content_type",
+    [
+        b"Application/X-WWW-Form-Urlencoded",
+        b" application/x-www-form-urlencoded ; charset=UTF-8",
+        b"application/x-www-form-urlencoded; charset=UTF-8; boundary=none",
+    ],
+    ids=["any-case", "parameter", "two-parameters"],
+)
+async def test_a_form_is_recognised_by_its_media_type(content_type: bytes) -> None:
+    headers = [(b"content-type", content_type)]
+
+    outcome = await _run(_http_scope(method="POST", headers=headers), [_body(b"a=%00")])
+
+    assert outcome.reached is False
+    assert outcome.sent[0]["status"] == 422
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "end",
+    [{"type": "http.request"}, {"type": "http.disconnect"}],
+    ids=["last-chunk", "disconnect"],
+)
+async def test_an_escape_split_around_a_bodyless_message_is_refused(
+    end: dict[str, Any],
+) -> None:
+    messages = [
+        _body(b"a=%0", more=True),
+        {"type": "http.request", "more_body": True},
+        _body(b"0", more=True),
+        end,
+    ]
+
+    outcome = await _run(_http_scope(method="POST", headers=[_FORM]), messages)
+
+    assert outcome.reached is False
+    assert outcome.sent[0]["status"] == 422
+
+
+@pytest.mark.asyncio
+async def test_a_message_without_more_body_ends_the_form() -> None:
+    last = {"type": "http.request", "body": b"a=1"}
+
+    outcome = await _run(
+        _http_scope(method="POST", headers=[_FORM]), [last, _body(b"b=%00")]
+    )
+
+    assert outcome.reached is True
+    assert outcome.sent == []
+
+
+@pytest.mark.asyncio
+async def test_the_refusal_names_the_url_in_the_language_of_the_request() -> None:
+    headers = [(b"accept-language", b"ru")]
+
+    outcome = await _run(_http_scope(b"q=%00", headers=headers))
+
+    problem = json.loads(outcome.sent[1]["body"])
+    assert problem["instance"] == "http://testserver/api/v1/events?q=%00"
+    assert problem["title"] == translate("titles.validation_error", locale="ru")
+    assert problem["detail"] == translate(
+        "errors.common.invalid_characters", locale="ru"
+    )
 
 
 @pytest.mark.asyncio
