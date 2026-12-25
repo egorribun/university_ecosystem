@@ -72,13 +72,13 @@ func assertClientConnectedInRoom(t *testing.T, h *Hub, room string, client *Clie
 func assertClientDisconnectedFromRoom(t *testing.T, h *Hub, room string, client *Client) {
 	t.Helper()
 	assert.Error(t, client.ctx.Err())
-	assert.True(t, client.sessionRevoked.Load())
-	h.mu.RLock()
-	_, inClients := h.Clients[client.ID]
-	_, inRoom := h.Rooms[room][client]
-	h.mu.RUnlock()
-	assert.False(t, inClients)
-	assert.False(t, inRoom)
+	require.Eventually(t, func() bool {
+		h.mu.RLock()
+		_, inClients := h.Clients[client.ID]
+		_, inRoom := h.Rooms[room][client]
+		h.mu.RUnlock()
+		return client.sessionRevoked.Load() && !inClients && !inRoom
+	}, time.Second, time.Millisecond, "client must be revoked and removed from room")
 }
 
 func TestEnqueueChatDelivery_OversizedSequencedMessageSendsCheckpointWithoutDisconnect(t *testing.T) {

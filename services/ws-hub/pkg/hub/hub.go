@@ -1037,7 +1037,7 @@ func (h *Hub) dispatchBroadcast(ctx context.Context, msg *Message, broadcastCh c
 	default:
 		BroadcastDropsTotal.Inc()
 		if msg.replaySequence() > 0 {
-			h.failRoomClients(msg.Room)
+			h.scheduleFailRoomClients(msg.Room)
 		}
 		h.Logger.WarnContext(ctx, "Broadcast worker pool full, dropping message",
 			"type", msg.Type,
@@ -1149,33 +1149,68 @@ func (h *Hub) Run(ctx context.Context) {
 	}
 }
 
-// failRoomClients is called from both Hub.Run and NATS delivery when an
-// ordered message is dropped. Run must clean up directly: it is the only
-// receiver for the unbuffered Unregister channel and would block itself.
-func (h *Hub) failRoomClients(room string) {
+func (h *Hub) snapshotRoomClients(room string) []*Client {
 	if room == "" {
-		return
+		return nil
 	}
 	h.mu.RLock()
+	defer h.mu.RUnlock()
 	clients := make([]*Client, 0, len(h.Rooms[room]))
 	for client := range h.Rooms[room] {
 		clients = append(clients, client)
 	}
-	h.mu.RUnlock()
-	for _, client := range clients {
-		// Fence every authorized action before any transport close can wait on a
-		// socket write, so later room members cannot keep acting during teardown.
+	return clients
+}
+
+func (h *Hub) failRoomClientsList(clients []*Client) {
+	closeClientTransportsInParallel(clients, func(client *Client) {
+		// Fence every authorized action before closing the transport so a member
+		// cannot keep acting during teardown, while running per client so one
+		// blocked sessionGate or writeMu cannot hold up healthy room peers.
 		client.sessionGate.Lock()
 		client.sessionRevoked.Store(true)
 		client.sessionGate.Unlock()
-	}
-	cancelClientWork(clients)
-	closeClientTransportsInParallel(clients, func(client *Client) {
+		client.cancelConnection()
+		client.cancelAllRoomReplays()
 		client.closeTransport("Failed to close replay session")
-	})
-	for _, client := range clients {
 		h.unregisterAfterRegistration(client.ctx, client)
+	})
+}
+
+// failRoomClients synchronously fences, closes, and unregisters every client
+// in room. Production callers use scheduleFailRoomClients so a stalled write
+// cannot block Hub.Run or NATS delivery.
+func (h *Hub) failRoomClients(room string) {
+	h.failRoomClientsList(h.snapshotRoomClients(room))
+}
+
+// scheduleFailRoomClients cancels room clients immediately and runs their
+// blocking teardown asynchronously so a stalled socket cannot block the caller.
+func (h *Hub) scheduleFailRoomClients(room string) {
+	clients := h.snapshotRoomClients(room)
+	if len(clients) == 0 {
+		return
 	}
+	h.lifecycleMu.Lock()
+	if h.stopped.Load() {
+		runCtx := h.ctx
+		h.lifecycleMu.Unlock()
+		if runCtx != nil {
+			for _, client := range clients {
+				client.reserveControlFrameClose(websocket.CloseGoingAway, "server shutting down")
+			}
+			cancelClientWork(clients)
+			return
+		}
+		h.failRoomClientsList(clients)
+		return
+	}
+	h.clientEvictionWG.Add(1)
+	h.lifecycleMu.Unlock()
+	cancelClientWork(clients)
+	startTrackedGoroutine(func() {
+		h.failRoomClientsList(clients)
+	}, h.clientEvictionWG.Done)
 }
 
 func rejectRegistration(client *Client, logMessage string) {
@@ -1307,13 +1342,12 @@ func (h *Hub) handleUnregister(ctx context.Context, client *Client) {
 			}
 		}
 		client.mu.Unlock()
-		h.mu.Unlock()
-
 		// Only admitted clients own a gauge increment. The atomic transition
 		// keeps concurrent fallback/Run/Stop cleanup to one decrement.
 		if client.registrationAdmitted.Swap(false) {
 			ActiveConnections.Dec()
 		}
+		h.mu.Unlock()
 	})
 	if h.Logger != nil && h.Logger.Enabled(ctx, slog.LevelInfo) {
 		h.Logger.InfoContext(ctx, "Client disconnected", "id", client.ID)
@@ -1505,7 +1539,7 @@ func (h *Hub) deliverBroadcastRecipient(ctx context.Context, msg *Message, data 
 	}
 	if enqueueResult == roomEnqueueReplayFatal ||
 		(msg.replaySequence() > 0 && enqueueResult == roomEnqueueBackpressured) {
-		recipient.client.failReplayConnection()
+		h.scheduleClientEviction(recipient.client)
 		return
 	}
 	if !recipient.evictOnFull {
@@ -1524,6 +1558,9 @@ func (h *Hub) isRoomMember(room string, client *Client) bool {
 }
 
 func (h *Hub) scheduleClientEviction(client *Client) {
+	if !client.evictionScheduled.CompareAndSwap(false, true) {
+		return
+	}
 	h.lifecycleMu.Lock()
 	if h.stopped.Load() {
 		runCtx := h.ctx
@@ -1543,6 +1580,9 @@ func (h *Hub) scheduleClientEviction(client *Client) {
 		return
 	}
 	h.clientEvictionWG.Add(1)
+	client.reserveControlFrameClose(websocket.CloseTryAgainLater, "slow client evicted")
+	client.cancelConnection()
+	client.cancelAllRoomReplays()
 	h.lifecycleMu.Unlock()
 
 	startTrackedGoroutine(func() {
@@ -2199,7 +2239,7 @@ func (h *Hub) rejectUndeliverableSequencedChat(ctx context.Context, msg *nats.Ms
 	BroadcastDropsTotal.Inc()
 	h.Logger.WarnContext(ctx, "ws-hub: sequenced chat message cannot be broadcast; resynchronizing room",
 		"sequence", wsMsg.replaySequence(), "reason", reason)
-	h.failRoomClients(wsMsg.Room)
+	h.scheduleFailRoomClients(wsMsg.Room)
 	h.terminateChatMessage(ctx, msg, reason)
 }
 
@@ -2232,7 +2272,7 @@ func (h *Hub) enqueueChatDelivery(
 	default:
 		BroadcastDropsTotal.Inc()
 		if requireSequence && wsMsg.replaySequence() > 0 {
-			h.failRoomClients(wsMsg.Room)
+			h.scheduleFailRoomClients(wsMsg.Room)
 		}
 		h.Logger.WarnContext(ctx, "Broadcast channel full, dropping NATS chat message",
 			"queue_capacity", cap(h.Broadcast))

@@ -46,7 +46,9 @@ type Client struct {
 	// sessionGate serializes a revocation with an in-flight authorized action.
 	// It is never acquired while Hub.mu is held: DisconnectSession snapshots
 	// clients first, releases Hub.mu, and only then calls RevokeSession.
-	sessionGate           sync.RWMutex
+	sessionGate sync.RWMutex
+	// evictionScheduled ensures asynchronous eviction runs at most once per client.
+	evictionScheduled     atomic.Bool
 	sessionRevoked        atomic.Bool
 	sessionCheckMu        sync.Mutex
 	sessionCheckedUntil   time.Time
