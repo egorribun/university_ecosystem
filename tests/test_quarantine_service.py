@@ -1341,3 +1341,26 @@ async def test_inventory_never_drops_a_charge_over_a_repeated_reservation_id(
         await _service(backend, ledger_factory).ensure_inventory_complete()
 
     assert await _reservations(ledger_factory) == []
+
+
+async def test_the_postgresql_insert_also_refuses_a_repeated_reservation_id(
+    tmp_path: Path,
+    ledger_factory: async_sessionmaker[AsyncSession],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr("app.services.quarantine.postgresql_insert", sqlite_insert)
+    backend = StaticFSStorage(tmp_path)
+    for key in ("quarantine/first.bin", "quarantine/second.bin"):
+        await backend.save_file(key, b"data")
+    repeated = uuid4()
+    monkeypatch.setattr("app.services.quarantine.generate_uuid7", lambda: repeated)
+    service = QuarantineService(
+        backend,
+        session_factory=_DialectProxyFactory(ledger_factory, "postgresql"),
+        explicit_scope_id="postgres-repeated-id",
+    )
+
+    with pytest.raises(IntegrityError):
+        await service.ensure_inventory_complete()
+
+    assert await _reservations(ledger_factory) == []
