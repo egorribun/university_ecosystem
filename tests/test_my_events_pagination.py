@@ -1315,3 +1315,28 @@ def test_my_events_date_range_outside_the_calendar_is_refused(
         InvalidMyEventsQuery, match=r"^Date range is outside supported bounds$"
     ):
         _my_events_date_bounds(date_range, anchor)
+
+
+async def test_popular_page_without_counts_still_follows_its_cursor(
+    db_session: AsyncSession, user_factory
+) -> None:
+    """With counting switched off every event counts as zero, not as unknown."""
+    owner = await user_factory()
+    events = [_paged_event(number, owner.id) for number in (10, 20, 30, 40)]
+    db_session.add_all(events)
+    await db_session.flush()
+    await _register(db_session, owner.id, events)
+
+    page = await EventRepository(db_session).list_user_attended_events(
+        owner.id,
+        limit=10,
+        locale="en",
+        sort="popular",
+        cursor_key=(0, uuid.UUID(int=30)),
+        include_participant_count=False,
+    )
+
+    assert [(item.id.int, count) for item, _attendance, count in page] == [
+        (20, 0),
+        (10, 0),
+    ]
