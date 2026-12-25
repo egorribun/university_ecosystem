@@ -20,6 +20,7 @@ from app.server.spiffe_identity import (
     WorkloadIdentityError,
 )
 from app.server.spiffe_transport import TransportGuard, guarded_protocols
+from tests.helpers.log_events import captured_log_events
 from tests.test_spiffe_identity import IDENTITY, NOW, leaf
 
 
@@ -905,3 +906,22 @@ def test_handshake_without_a_client_hello_is_not_recorded(monkeypatch):
 
     logger.warning.assert_not_called()
     assert observer.remaining == 64
+
+
+def test_a_connection_without_tls_is_rejected_by_name(
+    setup_guard: tuple[TransportGuard, Mock, Mock, Transport],
+) -> None:
+    guard, _source, _loop, transport = setup_guard
+    transport.tls = None
+
+    with captured_log_events(transport_module) as events:
+        assert not guard.admit(transport)
+
+    assert events == [
+        {
+            "event": "internal_mtls_peer_rejected",
+            "log_level": "warning",
+            "reason": "WorkloadIdentityError",
+            "detail": "a TLS transport is required",
+        }
+    ]
