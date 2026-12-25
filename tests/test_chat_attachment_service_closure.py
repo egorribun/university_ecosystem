@@ -142,7 +142,6 @@ async def test_best_effort_cleanup_deletes_every_file_of_a_large_history():
     assert [call.args for call in delete.await_args_list] == [(url,) for url in urls]
 
 
-@pytest.mark.asyncio
 async def _processed(meta: object, filename: str | None, locale: str | None):
     upload = SimpleNamespace(size=1, filename=filename)
     with (
