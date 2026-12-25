@@ -1187,11 +1187,21 @@ def test_no_test_runs_in_the_process_that_forks_mutants(
     """A test run there would leave threads and handlers to every forked mutant."""
 
     from mutmut.core import MutmutProgrammaticFailException
+    from mutmut.mutation import trampoline
 
     _write_complete_stats(tmp_path)
     monkeypatch.chdir(tmp_path)
     monkeypatch.delenv(run_module._DATABASE_MODE_ENV, raising=False)
     monkeypatch.setenv("MUTANT_UNDER_TEST", "")
+    # The harness sets mutmut's process-local mutant; give it back afterwards.
+    monkeypatch.setattr(trampoline, "_mutant_under_test", trampoline._mutant_under_test)
+
+    def cleanup(database_dir) -> None:
+        # The real cleanup imports the application, which raises under "fail".
+        if os.environ["MUTANT_UNDER_TEST"] == "fail":
+            raise MutmutProgrammaticFailException
+
+    monkeypatch.setattr(run_module, "_cleanup_mutation_child_resources", cleanup)
     log = tmp_path / "ran"
     collected: list[list[str]] = []
     observed: list[int] = []

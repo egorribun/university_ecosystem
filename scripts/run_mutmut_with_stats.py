@@ -24,6 +24,7 @@ implementation.
 from __future__ import annotations
 
 import argparse
+import importlib
 import json
 import os
 import shutil
@@ -471,7 +472,10 @@ def _run_tests_in_child(run_tests: Callable[[], int]) -> int:
 
 
 def _import_selected_tests(runner: Any, tests: Sequence[str]) -> None:
-    """Import the tests and the application once, so that every mutant inherits them."""
+    """Import the tests and the application once, so that every mutant inherits them.
+
+    Collection alone does not import ``app.main``: the tests reach it in a fixture.
+    """
 
     from mutmut.mutation.trampoline import set_mutant_under_test
     from mutmut.utils.file_utils import change_cwd
@@ -482,8 +486,11 @@ def _import_selected_tests(runner: Any, tests: Sequence[str]) -> None:
         exit_code = runner.execute_pytest(
             [*runner._pytest_args_regular_run(tests), "--collect-only"]
         )
-    if exit_code != 0:
-        raise RuntimeError(f"cannot collect the selected tests (exit code {exit_code})")
+        if exit_code != 0:
+            raise RuntimeError(
+                f"cannot collect the selected tests (exit code {exit_code})"
+            )
+        importlib.import_module("app.main")
 
 
 def run_mutmut_from_stats(
@@ -602,6 +609,12 @@ def run_mutmut_from_stats(
                         original_run_tests(runner, mutant_name=mutant_name, tests=tests)
                     )
                 finally:
+                    # The forced-fail check leaves the mutant at "fail", and the
+                    # cleanup imports the application: without this it raises and
+                    # the child counts as unfinished.
+                    from mutmut.mutation.trampoline import set_mutant_under_test
+
+                    set_mutant_under_test("")
                     _cleanup_mutation_child_resources(database_dir)
 
             exit_code = _run_tests_in_child(run_tests)
