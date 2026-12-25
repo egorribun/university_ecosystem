@@ -5,6 +5,7 @@ import importlib
 import json
 import multiprocessing
 import os
+import signal
 import subprocess
 import sys
 import weakref
@@ -1012,7 +1013,7 @@ def test_a_mutmut_without_the_control_hooks_is_refused(tmp_path, monkeypatch) ->
     assert cli.seen.ran == []
 
 
-def test_a_confirmation_runs_the_affordable_survivors_in_the_box(
+def test_a_confirmation_runs_what_fits_the_box_and_records_the_rest(
     tmp_path, monkeypatch
 ) -> None:
     mutants = tmp_path / "mutants"
@@ -1047,14 +1048,27 @@ def test_a_confirmation_runs_the_affordable_survivors_in_the_box(
         box_seconds=600,
     )
 
-    assert cli.seen.ran == [("app.alpha__mutmut_1",)]
-    assert cli.seen.verdicts == {"app.alpha__mutmut_1": 0}
+    # Both are handed to the rounds; only the first one's tests fit the box.
+    assert cli.seen.ran == [survivors]
+    assert cli.seen.verdicts == {
+        "app.alpha__mutmut_1": 0,
+        "app.beta__mutmut_1": None,
+    }
     assert cli.seen.pools[0]._deadline is not None
     # Both first verdicts are gone, including the one that cannot fit.
     assert meta.exit_code_by_key == dict.fromkeys(survivors)
-    assert json.loads(report.read_text(encoding="utf-8"))["survivors"] == {
+    written = json.loads(report.read_text(encoding="utf-8"))
+    assert written["survivors"] == {
         "app.alpha__mutmut_1": 2.0,
         "app.beta__mutmut_1": 900.0,
+    }
+    assert written["rounds"] == {
+        "app.alpha__mutmut_1": {
+            "mapped_tests": 1,
+            "mapped_seconds": 2.0,
+            "run_tests": 1,
+            "run_seconds": 2.0,
+        }
     }
 
 
@@ -1074,7 +1088,9 @@ def test_a_confirmation_that_cannot_fit_anything_starts_nothing(
         box_seconds=1,
     )
 
-    assert cli.seen.ran == []
+    # No test of it ran, so it has no verdict.
+    assert cli.seen.verdicts == {"app.alpha__mutmut_1": None}
+    assert cli.seen.pools[0].rounds == {}
     assert meta.exit_code_by_key == {"app.alpha__mutmut_1": None}
 
 
@@ -1161,3 +1177,128 @@ def test_an_exception_in_a_real_worker_is_not_a_kill(
 
     expected = UNJUDGED_EXIT_CODE if fails or cleanup_fails else 0
     assert results == [expected]
+
+
+@pytest.mark.skipif(not hasattr(os, "fork"), reason="mutmut forks its workers")
+@pytest.mark.parametrize(
+    ("clean", "forced", "refusal"),
+    [
+        (0, 1, None),
+        (0, "programmatic", None),
+        (0, 0, None),
+        (1, 1, "clean tests failed: 1"),
+        ("killed", 1, r"did not finish \(exit code -9\)"),
+        ("error", 1, r"did not finish \(exit code 70\)"),
+        (0, "killed", r"did not finish \(exit code -9\)"),
+        (0, 2, r"check broke \(exit code 2\)"),
+        (0, 3, r"check broke \(exit code 3\)"),
+        (0, 4, r"check broke \(exit code 4\)"),
+        (0, 5, r"check broke \(exit code 5\)"),
+    ],
+)
+def test_no_test_runs_in_the_process_that_forks_mutants(
+    tmp_path, monkeypatch, clean, forced, refusal
+) -> None:
+    """A test run there would leave threads and handlers to every forked mutant."""
+
+    from mutmut.core import MutmutProgrammaticFailException
+    from mutmut.mutation import trampoline
+
+    _write_complete_stats(tmp_path)
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv(run_module._DATABASE_MODE_ENV, raising=False)
+    monkeypatch.setenv("MUTANT_UNDER_TEST", "")
+    # The harness sets mutmut's process-local mutant; give it back afterwards.
+    monkeypatch.setattr(trampoline, "_mutant_under_test", trampoline._mutant_under_test)
+
+    def cleanup(database_dir) -> None:
+        # The real cleanup imports the application, which raises under "fail".
+        if os.environ["MUTANT_UNDER_TEST"] == "fail":
+            raise MutmutProgrammaticFailException
+
+    monkeypatch.setattr(run_module, "_cleanup_mutation_child_resources", cleanup)
+    log = tmp_path / "ran"
+    collected: list[list[str]] = []
+    observed: list[int] = []
+
+    class Runner:
+        def __init__(self) -> None:
+            self._pytest_add_cli_args: list[str] = []
+
+        def list_all_tests(self) -> None:
+            return None
+
+        def run_forced_fail(self) -> int:
+            return 1
+
+        def execute_pytest(self, params) -> int:
+            # A handler configured now must not hold a stream that gets closed.
+            assert sys.stdout is sys.__stdout__ and sys.stderr is sys.__stderr__
+            collected.append(params)
+            return 0
+
+        def _pytest_args_regular_run(self, tests) -> list[str]:
+            return [*tests]
+
+        def run_tests(self, *, mutant_name, tests) -> int:
+            forcing = os.environ["MUTANT_UNDER_TEST"] == "fail"
+            with log.open("a", encoding="utf-8") as ran:
+                ran.write(f"{os.getpid()}\n")
+            outcome = forced if forcing else clean
+            if outcome == "programmatic":
+                raise MutmutProgrammaticFailException
+            if outcome == "error":
+                raise RuntimeError("the run could not start")
+            if outcome == "killed":
+                os.kill(os.getpid(), signal.SIGKILL)
+            return outcome
+
+    class ForkRunner:
+        """mutmut's fork runner: both checks call the pytest runner directly."""
+
+        max_workers = 1
+        test_runner = Runner()
+
+        def run_clean_tests(self, tests) -> int:
+            return self.test_runner.run_tests(mutant_name=None, tests=tests)
+
+        def run_forced_fail(self) -> int:
+            return self.test_runner.run_forced_fail()
+
+    def execute(names, max_children) -> None:
+        # The order of mutmut's ``_run``: clean tests, then the forced failure.
+        runner = cli.get_mutant_runner(max_children)
+        code = runner.run_clean_tests(tests=["tests/test_fn.py::test_fn"])
+        if code != 0:
+            raise RuntimeError(f"clean tests failed: {code}")
+        os.environ["MUTANT_UNDER_TEST"] = "fail"
+        observed.append(runner.run_forced_fail())
+
+    cli = SimpleNamespace(
+        config=lambda: SimpleNamespace(
+            process_isolation="fork", timeout_constant=6.0, timeout_multiplier=15.0
+        ),
+        PytestRunner=Runner,
+        get_mutant_runner=lambda max_workers: ForkRunner(),
+        tests_for_mutant_names=lambda names: ["tests/test_fn.py::test_fn"],
+        _run=execute,
+    )
+
+    def run() -> None:
+        run_mutmut_from_stats(
+            mutant_names=("app.fn__mutmut_1",), max_children=1, mutmut_cli=cli
+        )
+
+    if refusal is None:
+        run()
+        assert observed == [0 if forced == 0 else 1]
+        assert collected == [
+            ["tests/test_fn.py::test_fn", "--collect-only", "--capture=no"]
+        ]
+    else:
+        with pytest.raises(RuntimeError, match=refusal):
+            run()
+        assert collected == []
+    pids = log.read_text(encoding="utf-8").split()
+    assert len(pids) == (2 if clean == 0 else 1)
+    assert str(os.getpid()) not in pids

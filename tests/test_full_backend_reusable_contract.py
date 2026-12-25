@@ -358,6 +358,7 @@ jobs:
         (
             r"""            --metadata-startup-reserve-seconds 120 \
             --max-timeout-seconds "$MUTMUT_SHARD_CEILING_SECONDS" \
+            --confirmation-stats mutants/mutmut-stats-full.json \
             --output-directory mutants/mutmut-full-plan
 """,
             r"""            --metadata-startup-reserve-seconds 120 \
@@ -463,7 +464,7 @@ jobs:
               fi
             fi
 
-            MUTMUT_FAILURE_REASON="verifying final exact execution; survivors outside the confirmation box stay unconfirmed (confirmation.json)"
+            MUTMUT_FAILURE_REASON="verifying final exact execution; survivors the box never ran stay unconfirmed (confirmation.json)"
             uv run python scripts/export_mutmut_shard_stats.py \
 """,
             r"""              cp mutants/mutmut-stats-full.json mutants/mutmut-stats.json

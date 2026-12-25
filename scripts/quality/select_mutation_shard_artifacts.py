@@ -115,6 +115,12 @@ class Family:
     members: tuple[str, ...]
     shards: range | None
     destination: str
+    # Files that a producer has only in some runs; bound whenever present.
+    optional_members: tuple[str, ...] = ()
+
+    def present_members(self, directory: Path) -> tuple[str, ...]:
+        optional = (m for m in self.optional_members if (directory / m).is_file())
+        return (*self.members, *optional)
 
     def canonical_path(self, artifact: str, member: str) -> str:
         # The plan is unpacked into the mutmut tree, shards stay side by side.
@@ -158,6 +164,8 @@ FULL_EXECUTION = Family(
     members=_EXECUTION_MEMBERS,
     shards=range(1, EXECUTION_SHARDS + 1),
     destination="mutmut-shards",
+    # Only a shard with first-pass survivors confirms them.
+    optional_members=("mutmut-exact-evidence/confirmation.json",),
 )
 FAMILIES = {
     family.key: family
@@ -239,10 +247,12 @@ def _prefix(family: Family, namespace: str, run_id: str) -> str:
     return f"{namespace}-{family.stem}-{run_id}-"
 
 
-def _expected_reports(family: Family, artifact: str) -> list[tuple[str, str, str]]:
+def _expected_reports(
+    family: Family, artifact: str, members: Sequence[str]
+) -> list[tuple[str, str, str]]:
     return [
         (REPORT_COMPONENT, family.key, family.canonical_path(artifact, member))
-        for member in family.members
+        for member in members
     ]
 
 
@@ -267,13 +277,14 @@ def write_sidecar(
             f"artifact name does not belong to this {family.key} job attempt: "
             f"{artifact}"
         )
+    members = family.present_members(repository_root / SOURCE_ROOT)
     write_metadata(
         repository_root=repository_root,
         output_path=Path(SOURCE_ROOT) / family.sidecar,
         reports=[
             (component, report_format, f"{SOURCE_ROOT}/{member}", canonical)
             for member, (component, report_format, canonical) in zip(
-                family.members, _expected_reports(family, artifact), strict=True
+                members, _expected_reports(family, artifact, members), strict=True
             )
         ],
         tool_versions={
@@ -374,7 +385,8 @@ def _materialize(
     if family.shards is not None:
         target_root /= selection.artifact
     field = f"{family.key} artifact {selection.artifact}"
-    for member in (family.sidecar, *family.members):
+    members = family.present_members(selection.source)
+    for member in (family.sidecar, *members):
         parts = PurePosixPath(member).parts
         source, _ = repository_path(root, selection.source.joinpath(*parts), field)
         require_regular_file(source, member, field)
@@ -389,7 +401,7 @@ def _materialize(
         attempt=selection.attempt,
         job=family.job,
         artifact=selection.artifact,
-        expected_reports=_expected_reports(family, selection.artifact),
+        expected_reports=_expected_reports(family, selection.artifact, members),
         label=field,
         content=f"the {family.key} files",
     )
