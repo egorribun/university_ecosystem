@@ -59,4 +59,17 @@ describe("estimateReadingTime", () => {
     const text = Array.from({ length: 165 }, () => "left<br/>right").join(" ")
     expect(estimateReadingTime(text)).toBe(2)
   })
+
+  it("counts words surrounded by unknown angle text", () => {
+    expect(estimateReadingTime(`a <y ${"word ".repeat(660)} > b`)).toBe(3)
+  })
+
+  it("counts words after a multiline unclosed formatting tag", () => {
+    expect(estimateReadingTime(`x <b\n${"word ".repeat(440)} > y`)).toBe(2)
+  })
+
+  it("still strips real single-line and multiline HTML tags before counting", () => {
+    expect(estimateReadingTime(`<p>${"word ".repeat(220)}</p>`)).toBe(1)
+    expect(estimateReadingTime(`<a\nhref="https://e.edu">${"word ".repeat(220)}</a>`)).toBe(1)
+  })
 })
