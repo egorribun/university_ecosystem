@@ -14,6 +14,8 @@ import app.core.config.mixins.jwt_settings as jwt_settings_module
 from app.core.config.mixins.jwt_settings import JwtSettingsMixin
 from app.core.config.security import SecuritySettings
 
+SINGLE_KEY = "s" * 48
+
 
 def _development_env(monkeypatch):
     monkeypatch.setenv("ENVIRONMENT", "development")
@@ -594,7 +596,7 @@ def test_the_single_key_is_named_after_the_active_kid(active, kid):
         jwt_signing_keys="",
         jwt_active_kid=active,
         algorithm="HS256",
-        secret_key="s" * 48,  # pragma: allowlist secret
+        secret_key=SINGLE_KEY,
     )
 
     assert configured._build_jwt_signing_key_entries() == [(kid, "s" * 48)]
@@ -614,7 +616,7 @@ def test_the_key_file_is_used_only_for_rs256_with_a_path(
         jwt_active_kid="current",
         algorithm=algorithm,
         jwt_private_key_path=str(stored) if has_path else "",
-        secret_key="s" * 48,  # pragma: allowlist secret
+        secret_key=SINGLE_KEY,
     )
 
     expected = "contents of the key file" if from_file else "s" * 48
