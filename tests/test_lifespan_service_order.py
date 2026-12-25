@@ -912,3 +912,31 @@ async def test_a_development_start_names_the_services_it_cannot_resolve(
             "log_level": "warning",
         }
     ]
+
+
+@pytest.mark.parametrize(
+    ("markers", "expected"),
+    [
+        ({"_lifespan_db_initialized": True}, DATABASE_STOP),
+        ({}, []),
+    ],
+    ids=["opened", "never-opened"],
+)
+async def test_a_bare_application_stops_and_closes_only_what_was_opened(
+    operator: Operator, markers: dict[str, bool], expected: list[str]
+) -> None:
+    app = FastAPI()
+    for name, value in markers.items():
+        setattr(app.state, name, value)
+
+    await lifespan_module._shutdown_subsystems(app)
+
+    assert (
+        operator.events
+        == [
+            event
+            for event in STOP
+            if event not in {"di container closed", "partition scheduler stopped"}
+        ]
+        + expected
+    )
