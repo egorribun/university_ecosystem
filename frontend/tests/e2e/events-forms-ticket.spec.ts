@@ -12,6 +12,8 @@ import { useMockApi } from "./utils/mockApi"
  *      order, required marks, legend and footer.
  *   3. A registered attendee opens a ticket with a QR code and a short code
  *      for manual entry.
+ *   4. A drag inside a text field selects text; a drag on the page itself opens
+ *      the neighbouring event.
  */
 
 const daysFromNow = (days: number, hours = 0) =>
@@ -212,6 +214,40 @@ test("create and edit dialogs share one layout with marked required fields", asy
   await expect(edit.getByText("Время окончания должно быть позже начала")).toBeVisible()
   await expect(end).toHaveAttribute("aria-invalid", "true")
   await expect(edit.getByRole("button", { name: "Сохранить" })).toBeDisabled()
+})
+
+test("selecting text in the description editor keeps the draft on screen", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 })
+  const api = await useMockApi(page)
+  api.state.profile.role = "admin"
+  await routeEvents(page)
+  // The neighbours of an event come from the loaded list.
+  await page.goto("/events")
+  await page.getByRole("heading", { name: FIRST_PAGE[1]!.title }).click()
+  await expect(page).toHaveURL(/\/events\/evt-2$/)
+
+  const dragAcross = async (target: Locator, from: number, to: number) => {
+    await target.scrollIntoViewIfNeeded()
+    const box = (await target.boundingBox())!
+    await page.mouse.move(box.x + from, box.y + 12)
+    await page.mouse.down()
+    await page.mouse.move(box.x + to, box.y + 12, { steps: 4 })
+    await page.mouse.up()
+  }
+
+  await page.getByRole("button", { name: "Редактировать описание" }).click()
+  const field = page.getByRole("textbox", { name: "Описание мероприятия" })
+  const draft = "Черновик описания, который ещё не сохранён"
+  await field.fill(draft)
+  await dragAcross(field, 20, 220)
+  await field.click({ position: { x: 240, y: 40 } })
+  await dragAcross(field, 220, 20)
+
+  await expect(page).toHaveURL(/\/events\/evt-2$/)
+  await expect(field).toHaveValue(draft)
+  // The page around the field still moves to the next event.
+  await dragAcross(page.getByRole("heading", { level: 1 }), 220, 20)
+  await expect(page).toHaveURL(/\/events\/evt-3$/)
 })
 
 test("a registered attendee opens a ticket with a QR code and a manual code", async ({ page }) => {
