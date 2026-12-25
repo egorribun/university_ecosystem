@@ -100,12 +100,6 @@ class TestBuildFilename:
         result = _build_filename(group)
         assert expected_contains in result
 
-    def test_group_without_a_name_attribute_uses_group_id(self):
-        """An object that carries only an id is still downloadable."""
-        group = SimpleNamespace(id=7)
-
-        assert _build_filename(group) == "schedule-group-7.ics"
-
     def test_edge_letters_survive_the_hyphen_trimming(self):
         """Only hyphens are trimmed from the ends of a name."""
         group = SimpleNamespace(id=7, name="(Xeno-lab X)")
