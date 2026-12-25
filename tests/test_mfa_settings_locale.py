@@ -30,10 +30,10 @@ NOT_PENDING = {
 FAILED = {"ru": "Не удалось пройти проверку MFA", "en": "MFA verification failed"}
 
 
-def _request(session: object | None = None) -> SimpleNamespace:
+def _request(language: str, session: object | None = None) -> SimpleNamespace:
     return SimpleNamespace(
         state=SimpleNamespace(active_session=session),
-        headers={},
+        headers={"Accept-Language": language},
         query_params={},
         cookies={},
         client=SimpleNamespace(host="127.0.0.1"),
@@ -41,10 +41,8 @@ def _request(session: object | None = None) -> SimpleNamespace:
     )
 
 
-def _user(language: str) -> SimpleNamespace:
-    return SimpleNamespace(
-        id=uuid4(), mfa_epoch=0, language=language, mfa_default_method=None
-    )
+def _user() -> SimpleNamespace:
+    return SimpleNamespace(id=uuid4(), mfa_epoch=0, mfa_default_method=None)
 
 
 def _rate_limited() -> RateLimitExceeded:
@@ -73,12 +71,12 @@ async def test_email_challenge_refusals(language, failure, status_code, text) ->
         error = await _refusal(
             mfa_api._issue_email_challenge_for_session(
                 flow="email_verification",
-                request=_request(SimpleNamespace(id=uuid4())),
+                request=_request(language, SimpleNamespace(id=uuid4())),
                 db=AsyncMock(),
                 login_service=MagicMock(
                     get_email_otp_service=MagicMock(return_value=service)
                 ),
-                user=_user(language),
+                user=_user(),
             )
         )
 
@@ -91,10 +89,10 @@ async def test_email_challenge_without_a_session(language) -> None:
     error = await _refusal(
         mfa_api._issue_email_challenge_for_session(
             flow="email_verification",
-            request=_request(),
+            request=_request(language),
             db=AsyncMock(),
             login_service=MagicMock(),
-            user=_user(language),
+            user=_user(),
         )
     )
 
@@ -111,11 +109,11 @@ async def test_step_up_refusals(language, failure, status_code, text) -> None:
     )
     error = await _refusal(
         mfa_api.request_step_up.__dishka_orig_func__(
-            request=_request(),
+            request=_request(language),
             db=AsyncMock(),
             audit=MagicMock(),
             login_service=login_service,
-            user=_user(language),
+            user=_user(),
         )
     )
 
@@ -125,7 +123,7 @@ async def test_step_up_refusals(language, failure, status_code, text) -> None:
 @pytest.mark.asyncio
 @pytest.mark.parametrize("language", LANGUAGES)
 async def test_confirming_and_cancelling_refusals(language) -> None:
-    user = _user(language)
+    user = _user()
     missing = AsyncMock()
     missing.get.return_value = None
     payload = SimpleNamespace(enrollment_id=uuid4(), code="123456")
@@ -133,11 +131,11 @@ async def test_confirming_and_cancelling_refusals(language) -> None:
     cancel = mfa_api.delete_pending_totp_enrollment.__dishka_orig_func__
 
     error = await _refusal(
-        confirm(payload, _request(), db=missing, audit=MagicMock(), user=user)
+        confirm(payload, _request(language), db=missing, audit=MagicMock(), user=user)
     )
     assert (error.status_code, error.detail) == (404, NOT_FOUND[language])
     error = await _refusal(
-        cancel(uuid4(), _request(), db=missing, audit=MagicMock(), user=user)
+        cancel(uuid4(), _request(language), db=missing, audit=MagicMock(), user=user)
     )
     assert (error.status_code, error.detail) == (404, NOT_FOUND[language])
 
@@ -146,7 +144,7 @@ async def test_confirming_and_cancelling_refusals(language) -> None:
         user_id=user.id, confirmed_at=object(), revoked_at=None
     )
     error = await _refusal(
-        cancel(uuid4(), _request(), db=done, audit=MagicMock(), user=user)
+        cancel(uuid4(), _request(language), db=done, audit=MagicMock(), user=user)
     )
     assert (error.status_code, error.detail) == (400, NOT_PENDING[language])
 
@@ -156,6 +154,6 @@ async def test_confirming_and_cancelling_refusals(language) -> None:
     ):
         done.get.return_value = SimpleNamespace(user_id=user.id)
         error = await _refusal(
-            confirm(payload, _request(), db=done, audit=MagicMock(), user=user)
+            confirm(payload, _request(language), db=done, audit=MagicMock(), user=user)
         )
     assert (error.status_code, error.detail) == (400, FAILED[language])

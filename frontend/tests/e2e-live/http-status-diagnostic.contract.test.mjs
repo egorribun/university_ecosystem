@@ -998,3 +998,26 @@ test("Stage A helper access boundary excludes browser, network and private data 
     assert.equal(violatesBoundary(source + "\n" + added), true)
   assert.equal(violatesBoundary(source + '\nconst safe = "response request process.env"'), false)
 })
+
+test("MFA observation knows the refusals of a Russian reader", async () => {
+  const { observeEmailMfaOperation } = await import(
+    new URL("./email-mfa-operation-observer.ts", import.meta.url).href
+  )
+  const cases = [
+    ["email-mfa-verification-start", "Запрос MFA отклонён"],
+    ["email-mfa-enable-start", "Запрос MFA отклонён"],
+    ["email-mfa-login-accept", "Не удалось пройти проверку MFA"],
+  ]
+  for (const [kind, detail] of cases) {
+    const signature = await new Promise((resolve) => {
+      observeEmailMfaOperation(
+        { finish: (_status, _a, _b, _elapsed, extra) => resolve(extra.limiterSignature) },
+        { status: () => 429, headers: () => ({}), json: async () => ({ detail }) },
+        1,
+        kind,
+        () => null
+      )
+    })
+    assert.equal(signature, "domain-signature", kind)
+  }
+})
