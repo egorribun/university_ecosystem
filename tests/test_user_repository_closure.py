@@ -332,13 +332,13 @@ async def test_get_user_sessions_before_dt_boundaries_and_keyset_order(
 
     rows = [
         session(1, cutoff - timedelta(minutes=2)),
-        session(2, cutoff - timedelta(minutes=1)),
-        session(3, cutoff - timedelta(minutes=1)),
-        session(4, cutoff - timedelta(minutes=1), revoked_at=cutoff),
         # Rows of one instant are inserted out of id order, so only the id sorts them.
+        session(3, cutoff - timedelta(minutes=1)),
+        session(2, cutoff - timedelta(minutes=1)),
+        session(4, cutoff - timedelta(minutes=1), revoked_at=cutoff),
+        session(10, cutoff),
         session(20, cutoff),
         session(30, cutoff),
-        session(10, cutoff),
         session(40, cutoff + timedelta(minutes=1)),
         session(50, cutoff - timedelta(minutes=1), user_id=other.id),
     ]
@@ -386,12 +386,12 @@ async def test_get_user_notifications_before_dt_boundaries_and_keyset_order(
 
     rows = [
         notification(101, cutoff - timedelta(minutes=2)),
-        notification(102, cutoff - timedelta(minutes=1)),
-        notification(103, cutoff - timedelta(minutes=1)),
         # Rows of one instant are inserted out of id order, so only the id sorts them.
+        notification(103, cutoff - timedelta(minutes=1)),
+        notification(102, cutoff - timedelta(minutes=1)),
+        notification(110, cutoff),
         notification(120, cutoff),
         notification(130, cutoff),
-        notification(110, cutoff),
         notification(140, cutoff + timedelta(minutes=1)),
         notification(150, cutoff - timedelta(minutes=1), user_id=other.id),
     ]
