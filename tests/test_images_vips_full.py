@@ -277,5 +277,7 @@ class TestImportErrorFallback:
                 sys.modules.pop("pyvips", None)
             if saved_module is not None:
                 sys.modules["app.utils.images_vips"] = saved_module
+                # The import above also rebound the attribute of the package.
+                vars(sys.modules["app.utils"])["images_vips"] = saved_module
             else:
                 sys.modules.pop("app.utils.images_vips", None)
