@@ -258,9 +258,6 @@ export const useMessengerController = () => {
   useIsomorphicLayoutEffect(() => {
     // Scope transitions, including A-to-B-to-A, retire pending draft recovery.
     editAttemptGenerationRef.current += 1
-    return () => {
-      editAttemptGenerationRef.current += 1
-    }
   }, [accountId, selectedChatId])
 
   useIsomorphicLayoutEffect(() => {
