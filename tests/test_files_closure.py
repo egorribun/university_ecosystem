@@ -13,6 +13,7 @@ from fastapi import HTTPException, UploadFile
 import app.utils.files as files_module
 from app.core.localization import translate
 from app.utils.files import detect_mime_type, save_attachment, save_image
+from tests.helpers.log_events import captured_log_events
 
 
 def test_storage_backend_fast_path_returns_existing_backend(monkeypatch):
@@ -412,6 +413,8 @@ async def test_save_attachment_rejects_polyglot_and_returns_metadata_on_success(
 
     assert result["url"] == "/static/document"
     assert result["detected_type"] == "application/pdf"
+    # No extension is known for it, so the stored name gets no trailing dot.
+    assert not backend.save_file.await_args.args[0].endswith(".")
     assert backend.save_file.await_args.kwargs["cache_control"] == (
         "public, max-age=31536000, immutable"
     )
@@ -574,3 +577,91 @@ async def test_delete_static_file_delegates_to_current_backend():
         await files_module.delete_static_file("/static/file.pdf")
 
     backend.delete_file.assert_awaited_once_with("/static/file.pdf")
+
+
+@pytest.mark.asyncio
+async def test_an_oversized_upload_is_refused_in_the_request_locale():
+    upload = UploadFile(filename="big.bin", file=io.BytesIO(b"12345"))
+
+    with pytest.raises(HTTPException) as refused:
+        await files_module._read_limited(upload, 4, locale="ru")
+
+    assert refused.value.status_code == 413
+    assert refused.value.detail == translate("errors.files.too_large", locale="ru")
+
+
+def test_a_type_name_with_stray_bytes_is_still_read(monkeypatch):
+    detector = MagicMock()
+    detector.from_buffer.return_value = b"text/plain\xff"
+    monkeypatch.setattr(files_module, "_magic_mime_detector", detector)
+
+    assert detect_mime_type(b"payload") == "text/plain"
+
+
+@pytest.mark.parametrize(
+    ("data", "detected"),
+    [
+        pytest.param(b"x" * 2043 + b"<SVG>", "image/svg+xml", id="inside-the-window"),
+        pytest.param(b"x" * 2045 + b"<svg>", None, id="past-the-window"),
+    ],
+)
+def test_the_start_of_a_file_is_searched_for_svg_markup(monkeypatch, data, detected):
+    monkeypatch.setattr(files_module, "_magic_mime_detector", None)
+
+    assert detect_mime_type(data) == detected
+
+
+@pytest.mark.parametrize("header", [b"GIF87a", b"GIF89a"])
+def test_a_gif_header_is_recognised(header):
+    assert files_module._detect_image_mime(header) == "image/gif"
+
+
+def test_an_extension_without_a_dot_gets_one():
+    assert files_module._gen_name("doc", "png").endswith(".png")
+
+
+def test_a_detector_that_fails_is_reported_with_its_traceback(monkeypatch):
+    detector = MagicMock()
+    detector.from_buffer.side_effect = RuntimeError("broken database")
+    monkeypatch.setattr(files_module, "_magic_mime_detector", detector)
+
+    with captured_log_events(files_module) as events:
+        assert detect_mime_type(b"%PDF-1.7") == "application/pdf"
+
+    assert {
+        "event": "libmagic failed to detect MIME type",
+        "log_level": "warning",
+        "exc_info": True,
+    } in events
+
+
+def test_a_missing_detector_library_is_reported(monkeypatch):
+    monkeypatch.setitem(sys.modules, "magic", None)
+    monkeypatch.setattr(
+        files_module, "_magic_mime_detector", files_module._MAGIC_NOT_INITIALIZED
+    )
+
+    with captured_log_events(files_module) as events:
+        assert detect_mime_type(b"%PDF-1.7") == "application/pdf"
+
+    assert {
+        "event": "Failed to initialize libmagic MIME detector",
+        "log_level": "warning",
+        "exc_info": True,
+    } in events
+
+
+@pytest.mark.asyncio
+async def test_a_file_of_unknown_type_is_quarantined_under_its_reason(monkeypatch):
+    quarantine = MagicMock()
+    quarantine.return_value.store = AsyncMock()
+    monkeypatch.setattr(files_module, "QuarantineService", quarantine)
+    monkeypatch.setattr(files_module, "_get_storage_backend", MagicMock())
+    monkeypatch.setattr(files_module, "detect_mime_type", lambda _data: None)
+    upload = UploadFile(filename="note.bin", file=io.BytesIO(b"payload"))
+
+    with pytest.raises(HTTPException):
+        await save_attachment(upload, "documents", "doc")
+
+    key = quarantine.return_value.store.await_args.args[0]
+    assert key.startswith("quarantine/documents/doc_unknown-mime_")

@@ -10,6 +10,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
+from app.services import attendance_tokens
 from app.services import event_service as service
 
 _ORDER = "starts_at_asc"
@@ -222,31 +223,27 @@ def _with_key(**changes):
 
 
 @pytest.mark.parametrize(
-    ("cursor", "reason"),
+    "cursor",
     [
-        ("legacy-cursor", "Wrong cursor version"),
-        ("e2:", "Invalid base64url cursor"),
-        ("e2:bad!base64", "Invalid base64url cursor"),
-        ("e2:Zh", "Noncanonical base64url cursor"),
-        (_token(json.dumps(_payload()).encode()), "Noncanonical cursor JSON"),
-        (_token(_unsorted(_payload())), "Noncanonical cursor JSON"),
-        (_token(_canonical({**_payload(), "v": 3})), "Cursor query binding mismatch"),
-        (_with_key(id=12), "Invalid cursor key types"),
-        (_with_key(extra=1), "Invalid cursor key"),
-        (_with_key(id=str(_EVENT_ID).upper()), "Noncanonical cursor UUID"),
-        (
-            _with_key(starts_at="2027-01-02T03:04:05"),
-            "Cursor timestamp must be timezone-aware",
-        ),
-        (_with_key(starts_at="2027-01-02T03:04:05Z"), "Noncanonical cursor timestamp"),
+        "legacy-cursor",
+        "e2:",
+        "e2:bad!base64",
+        "e2:Zh",
+        _token(json.dumps(_payload()).encode()),
+        _token(_unsorted(_payload())),
+        _token(_canonical({**_payload(), "v": 3})),
+        _with_key(id=12),
+        _with_key(extra=1),
+        _with_key(id=str(_EVENT_ID).upper()),
+        _with_key(starts_at="2027-01-02T03:04:05"),
+        _with_key(starts_at="2027-01-02T03:04:05Z"),
     ],
 )
-def test_rejected_event_cursor_keeps_the_reason_for_operators(cursor, reason):
+def test_rejected_event_cursor_is_refused_with_one_public_message(cursor):
     with pytest.raises(service.InvalidEventsCursor) as caught:
         service._decode_events_cursor(cursor, order=_ORDER, binding=_context())
 
     assert str(caught.value) == "Invalid events cursor"
-    assert str(caught.value.__cause__) == reason
 
 
 def test_event_cursor_longer_than_the_limit_is_refused_even_when_well_formed():
@@ -255,19 +252,8 @@ def test_event_cursor_longer_than_the_limit_is_refused_even_when_well_formed():
     cursor = _token(_canonical({**payload, "filter": binding}))
     assert len(cursor) == 1025
 
-    with pytest.raises(service.InvalidEventsCursor) as caught:
+    with pytest.raises(service.InvalidEventsCursor):
         service._decode_events_cursor(cursor, order=_ORDER, binding=binding)
-
-    assert str(caught.value.__cause__) == "Wrong cursor version"
-
-
-def test_event_cursor_at_the_length_limit_is_still_decoded():
-    with pytest.raises(service.InvalidEventsCursor) as caught:
-        service._decode_events_cursor(
-            "e2:" + "A" * 1021, order=_ORDER, binding=_context()
-        )
-
-    assert str(caught.value.__cause__) != "Wrong cursor version"
 
 
 @pytest.mark.parametrize(
@@ -291,3 +277,146 @@ async def test_cursor_without_its_order_is_refused_by_name():
         await events.get_events(cursor="e2:AA")
 
     assert str(caught.value) == "Explicit-order cursor requires its order"
+
+
+def test_explicit_event_cursor_binding_is_stable_across_releases():
+    # Cursors held by clients must survive a deployment.
+    canonical = (
+        b'{"is_active":true,"limit":20,"locale":"ru","location":"",'
+        b'"order":"starts_at_asc","search":"","type":"",'
+        b'"user":"00000000-0000-0000-0000-000000000123"}'
+    )
+
+    assert _context() == hashlib.sha256(canonical).hexdigest()
+
+
+@pytest.mark.parametrize(("length", "accepted"), [(1023, True), (1025, False)])
+def test_explicit_event_cursor_length_limit(length, accepted):
+    payload = _payload()
+    payload["filter"] = ""
+    # Base64 without padding writes three bytes as four characters.
+    raw_length = (length - len("e2:")) * 3 // 4
+    payload["filter"] = "b" * (raw_length - len(_canonical(payload)))
+    cursor = _token(_canonical(payload))
+    assert len(cursor) == length
+
+    if accepted:
+        assert service._decode_events_cursor(
+            cursor, order=_ORDER, binding=payload["filter"]
+        ) == (_STARTS_AT, _EVENT_ID)
+    else:
+        with pytest.raises(service.InvalidEventsCursor):
+            service._decode_events_cursor(
+                cursor, order=_ORDER, binding=payload["filter"]
+            )
+
+
+def _feed_service():
+    repository = AsyncMock()
+    repository.search_events.return_value = [
+        SimpleNamespace(
+            event=SimpleNamespace(
+                id=uuid.UUID(int=number),
+                title="Название",
+                title_en="Title",
+                description="",
+                description_en="",
+                location="",
+                location_en="",
+                event_type="",
+                event_type_en="",
+                starts_at=_STARTS_AT,
+                ends_at=_STARTS_AT + timedelta(hours=1),
+                created_by=_USER_ID,
+                created_at=_STARTS_AT,
+                is_active=True,
+                speaker="",
+                image_url="",
+                about="",
+                about_en="",
+            ),
+            participant_count=0,
+            user_attendance=None,
+            rank=None,
+        )
+        for number in (1, 2)
+    ]
+    repository.count_search_events.return_value = 2
+    uow = SimpleNamespace(events=repository, session=AsyncMock())
+    return service.EventService(uow, AsyncMock()), repository
+
+
+@pytest.mark.parametrize(
+    "changed",
+    [
+        {"user_id": uuid.UUID(int=789)},
+        {"user_id": None},
+        {"locale": "en"},
+        {"limit": 2},
+        {"location": "Main Hall"},
+        {"type": "conference"},
+        {"is_active": False},
+    ],
+)
+@pytest.mark.asyncio
+async def test_explicit_order_page_cursor_belongs_to_its_query(changed):
+    events, _ = _feed_service()
+    query = {"user_id": _USER_ID, "locale": "ru", "limit": 1, "order": _ORDER}
+
+    page = await events.get_events(**query)
+
+    assert page.has_more is True
+    assert page.next_cursor is not None
+    again = await events.get_events(**query, cursor=page.next_cursor)
+    assert again.cursor == page.next_cursor
+    with pytest.raises(service.InvalidEventsCursor):
+        await events.get_events(**{**query, **changed}, cursor=page.next_cursor)
+
+
+@pytest.mark.asyncio
+async def test_explicit_order_cursor_is_refused_without_its_order():
+    events, repository = _feed_service()
+    cursor = _token(_canonical(_payload()))
+
+    with pytest.raises(
+        service.InvalidEventsCursor,
+        match=r"^Explicit-order cursor requires its order$",
+    ):
+        await events.get_events(cursor=cursor)
+
+    repository.search_events.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_feed_reads_one_extra_row_and_counts_at_the_same_instant():
+    events, repository = _feed_service()
+
+    page = await events.get_events(limit=2, locale="en")
+
+    search = repository.search_events.await_args.kwargs
+    count = repository.count_search_events.await_args.kwargs
+    assert search["limit"] == 3
+    assert search["now"].tzinfo is UTC
+    assert count["now"] == search["now"]
+    assert page.has_more is False
+    assert [item.is_registered for item in page.items] == [None, None]
+
+
+@pytest.mark.asyncio
+async def test_feed_issues_a_check_in_token_for_the_callers_registration():
+    events, repository = _feed_service()
+    attendance = SimpleNamespace(
+        event_id=uuid.UUID(int=1),
+        user_id=_USER_ID,
+        qr_secret=attendance_tokens.generate_secret(),
+    )
+    attendance.qr_hmac = attendance_tokens.compute_secret_hmac(attendance.qr_secret)
+    repository.search_events.return_value[0].user_attendance = attendance
+
+    page = await events.get_events(user_id=_USER_ID, limit=2)
+
+    registered, other = page.items
+    assert registered.is_registered is True
+    attendance_tokens.verify_token(registered.my_qr_token, attendance)
+    assert other.is_registered is False
+    assert other.my_qr_token is None

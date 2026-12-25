@@ -649,7 +649,10 @@ async def test_listing_filters_take_wildcard_characters_literally(
 
 @pytest.fixture
 async def case_sensitive_like(db_session: AsyncSession):
-    """Compare LIKE patterns with case, as PostgreSQL does."""
+    """Make SQLite compare LIKE patterns with case, as PostgreSQL always does."""
+    if db_session.get_bind().dialect.name != "sqlite":
+        yield
+        return
     await db_session.execute(text("PRAGMA case_sensitive_like = ON"))
     try:
         yield

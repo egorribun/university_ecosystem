@@ -33,6 +33,7 @@ from app.services.event_service import (
     _decode_my_events_cursor,
     _encode_my_events_cursor,
     _my_events_cursor_binding,
+    _my_events_date_bounds,
 )
 from app.services.vector_service import VectorService
 from tests.conftest import call_injected
@@ -1226,3 +1227,116 @@ async def test_my_events_cursor_belongs_to_one_date_window() -> None:
     assert (second.cursor, second.total) == (first.next_cursor, None)
     assert unbounded.limit == 20
     assert repository.list_user_attended_events.await_args.kwargs["limit"] == 21
+
+
+@pytest.mark.parametrize(("length", "accepted"), [(1024, True), (1028, False)])
+def test_my_events_cursor_length_limit(length: int, accepted: bool) -> None:
+    payload = {
+        "v": 1,
+        "sort": "popular",
+        "filter": "",
+        "key": {"value": 3, "id": str(uuid.UUID(int=501))},
+    }
+    # Base64 without padding writes three bytes as four characters.
+    raw_length = length * 3 // 4
+    payload["filter"] = "b" * (raw_length - len(json.dumps(payload).encode()))
+    cursor = base64.urlsafe_b64encode(json.dumps(payload).encode()).decode()
+    cursor = cursor.rstrip("=")
+    assert len(cursor) == length
+
+    if accepted:
+        assert _decode_my_events_cursor(
+            cursor, sort="popular", binding=str(payload["filter"])
+        ) == (3, uuid.UUID(int=501))
+    else:
+        with pytest.raises(InvalidMyEventsCursor):
+            _decode_my_events_cursor(
+                cursor, sort="popular", binding=str(payload["filter"])
+            )
+
+
+@pytest.mark.parametrize("value", [-1, 1.5, 2**63, True, "3"])
+def test_my_events_popular_cursor_takes_only_a_participant_count(value) -> None:
+    payload = {
+        "v": 1,
+        "sort": "popular",
+        "filter": "binding",
+        "key": {"value": value, "id": str(uuid.UUID(int=501))},
+    }
+    cursor = base64.urlsafe_b64encode(json.dumps(payload).encode()).decode()
+
+    with pytest.raises(InvalidMyEventsCursor, match=r"^Invalid My-events cursor$"):
+        _decode_my_events_cursor(cursor.rstrip("="), sort="popular", binding="binding")
+
+
+def test_my_events_date_cursor_is_returned_in_utc() -> None:
+    payload = {
+        "v": 1,
+        "sort": "newest",
+        "filter": "binding",
+        "key": {"value": "2026-10-18T14:00:00+02:00", "id": str(uuid.UUID(int=501))},
+    }
+    cursor = base64.urlsafe_b64encode(json.dumps(payload).encode()).decode()
+
+    decoded = _decode_my_events_cursor(
+        cursor.rstrip("="), sort="newest", binding="binding"
+    )
+
+    assert decoded is not None
+    assert decoded[0] == datetime(2026, 10, 18, 12, tzinfo=UTC)
+    assert decoded[0].tzinfo is UTC
+
+
+def test_my_events_cursor_is_written_as_canonical_json() -> None:
+    cursor = _encode_my_events_cursor(
+        sort="popular",
+        binding="binding",
+        event=SimpleNamespace(id=uuid.UUID(int=501)),
+        participant_count=3,
+    )
+
+    assert base64.urlsafe_b64decode(cursor + "=" * (-len(cursor) % 4)) == (
+        b'{"filter":"binding","key":{"id":"00000000-0000-0000-0000-0000000001f5",'
+        b'"value":3},"sort":"popular","v":1}'
+    )
+
+
+@pytest.mark.parametrize(
+    ("date_range", "anchor"),
+    [("today", date.max), ("today", date.min)],
+    ids=["no-following-day", "before-utc-range"],
+)
+def test_my_events_date_range_outside_the_calendar_is_refused(
+    date_range: str, anchor: date, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(settings, "campus_timezone", "Europe/Moscow")
+
+    with pytest.raises(
+        InvalidMyEventsQuery, match=r"^Date range is outside supported bounds$"
+    ):
+        _my_events_date_bounds(date_range, anchor)
+
+
+async def test_popular_page_without_counts_still_follows_its_cursor(
+    db_session: AsyncSession, user_factory
+) -> None:
+    """With counting switched off every event counts as zero, not as unknown."""
+    owner = await user_factory()
+    events = [_paged_event(number, owner.id) for number in (10, 20, 30, 40)]
+    db_session.add_all(events)
+    await db_session.flush()
+    await _register(db_session, owner.id, events)
+
+    page = await EventRepository(db_session).list_user_attended_events(
+        owner.id,
+        limit=10,
+        locale="en",
+        sort="popular",
+        cursor_key=(0, uuid.UUID(int=30)),
+        include_participant_count=False,
+    )
+
+    assert [(item.id.int, count) for item, _attendance, count in page] == [
+        (20, 0),
+        (10, 0),
+    ]

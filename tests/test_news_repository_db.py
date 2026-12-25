@@ -379,6 +379,11 @@ def _item(number: int, *, hours: int = 0, **fields: Any) -> models.News:
     )
 
 
+def _on_sqlite(db: AsyncSession) -> bool:
+    """SQLite lacks a few PostgreSQL functions; fixtures stand in for them there."""
+    return db.get_bind().dialect.name == "sqlite"
+
+
 async def _store(db: AsyncSession, *rows: Any) -> None:
     for row in rows:
         db.add(row)
@@ -436,10 +441,10 @@ async def test_news_listing_counts_each_item_and_only_the_readers_likes(
 
 @pytest.fixture
 async def search_operators(db_session: AsyncSession):
-    """Stand in for the PostgreSQL search operators of the news query.
+    """Stand in on SQLite for the PostgreSQL search operators of the news query.
 
     ``%`` (pg_trgm) is a substring of the column; an embedding is stored as its
-    cosine distance from the query.
+    cosine distance from the query. PostgreSQL uses its own operators.
     """
     functions = {"%": "trigram_match", "<=>": "vector_distance"}
 
@@ -468,6 +473,8 @@ async def search_operators(db_session: AsyncSession):
 
     async def enable() -> None:
         """Call after the last commit: the settings belong to this transaction."""
+        if not _on_sqlite(db_session):
+            return
         connection = await db_session.connection()
         await connection.execution_options(compiled_cache=None)
         await connection.run_sync(install)
@@ -497,13 +504,18 @@ async def test_news_text_search_reads_both_languages_of_title_and_body(
     assert [row.news.id for row in rows] == [_uid(n) for n in (4, 3, 2, 1)]
 
 
+def _query_vector(first: float) -> list[float]:
+    """A query embedding of the column's 1536 dimensions."""
+    return [first, *[0.0] * 1535]
+
+
 @pytest.mark.parametrize(
     ("semantic", "embedding", "expected"),
     [
-        (True, [1.0, 0.0], [3, 2, 1]),
-        (True, [1e-9, 0.0], [2, 1]),
+        (True, _query_vector(1.0), [3, 2, 1]),
+        (True, _query_vector(1e-9), [2, 1]),
         (True, None, [2, 1]),
-        (False, [1.0, 0.0], [2, 1]),
+        (False, _query_vector(1.0), [2, 1]),
     ],
     ids=["semantic", "zero-embedding", "no-embedding", "semantic-off"],
 )
@@ -517,11 +529,19 @@ async def test_news_search_ranks_by_meaning_only_with_a_usable_embedding(
     expected,
 ):
     """By meaning the nearest item leads, whatever its words are."""
+
+    def at_distance(distance: float) -> Any:
+        """A stored embedding that far from ``_query_vector(1.0)`` by cosine."""
+        if _on_sqlite(db_session):
+            return str(distance)
+        near = 1.0 - distance
+        return [near, (1.0 - near**2) ** 0.5, *[0.0] * 1534]
+
     await _store(
         db_session,
-        _item(1, hours=1, title="rust", embedding="0.5"),
-        _item(2, hours=2, title="rust", embedding="0.3"),
-        _item(3, hours=3, title="go", embedding="0.1"),
+        _item(1, hours=1, title="rust", embedding=at_distance(0.5)),
+        _item(2, hours=2, title="rust", embedding=at_distance(0.3)),
+        _item(3, hours=3, title="go", embedding=at_distance(0.1)),
     )
     await search_operators()
     monkeypatch.setattr(settings, "semantic_search_enabled", semantic)
@@ -554,7 +574,10 @@ async def test_title_search_pages_newest_first(news_repo_db, db_session):
 
 @pytest.fixture
 async def case_sensitive_like(db_session: AsyncSession):
-    """Compare LIKE patterns with case, as PostgreSQL does."""
+    """Make SQLite compare LIKE patterns with case, as PostgreSQL always does."""
+    if not _on_sqlite(db_session):
+        yield
+        return
     await db_session.execute(text("PRAGMA case_sensitive_like = ON"))
     try:
         yield
@@ -724,7 +747,7 @@ async def test_like_statement_can_be_built_for_the_server_dialect():
 
 @pytest.fixture
 async def day_truncation(db_session: AsyncSession):
-    """Stand in for PostgreSQL ``date_trunc``, which reads units without case."""
+    """Stand in on SQLite for ``date_trunc``, which reads units without case."""
 
     def date_trunc(unit, value):
         if unit is None or value is None:
@@ -734,6 +757,8 @@ async def day_truncation(db_session: AsyncSession):
         return value[:10]
 
     async def enable() -> None:
+        if not _on_sqlite(db_session):
+            return
         connection = await db_session.connection()
         await connection.run_sync(
             lambda conn: conn.connection.dbapi_connection.create_function(
@@ -781,7 +806,18 @@ async def test_analytics_report_counts_each_item_within_inclusive_dates(
         "comments_count",
         "date",
     ]
-    report = {row[0]: tuple(row[1:]) for row in rows}
+    # SQLite answers without a zone and with the day as text; PostgreSQL keeps
+    # the zone and truncates to midnight.
+    report = {
+        row[0]: (
+            row[1],
+            row[2].replace(tzinfo=None),
+            row[3],
+            row[4],
+            str(row[5])[:10],
+        )
+        for row in rows
+    }
     counts = {1: (0, 1), 2: (2, 3), 3: (1, 0), 4: (0, 0)}
     assert len(rows) == len(expected)
     assert report == {
