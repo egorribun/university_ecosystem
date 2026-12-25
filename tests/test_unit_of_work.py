@@ -120,6 +120,9 @@ async def test_uow_session_property():
     async with uow:
         assert uow.session == mock_session
 
+    with pytest.raises(RuntimeError, match="UnitOfWork not initialized"):
+        _ = uow.session
+
 
 @pytest.mark.asyncio
 async def test_get_unit_of_work():
