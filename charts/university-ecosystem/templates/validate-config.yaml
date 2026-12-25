@@ -13,10 +13,13 @@
 {{- /* The backend listener requires client certificates, so every backend client must present an SVID.
        A public ingress path that still targets the backend Service would reach it without one and fail. */ -}}
 {{- if .Values.internalHttpMTLS.enabled -}}
+  {{- if eq (int .Values.frontend.service.port) 18000 -}}
+    {{- fail "frontend.service.port must differ from the loopback SSR proxy port 18000" -}}
+  {{- end -}}
   {{- if not .Values.internalHttpMTLS.trustDomain -}}
     {{- fail "internalHttpMTLS.trustDomain is required when internalHttpMTLS.enabled=true" -}}
   {{- end -}}
-  {{- $workloadIdentities := dict "backendSpiffeID" .Values.internalHttpMTLS.backendSpiffeID "gatewaySpiffeID" .Values.internalHttpMTLS.gatewaySpiffeID -}}
+  {{- $workloadIdentities := dict "backendSpiffeID" .Values.internalHttpMTLS.backendSpiffeID "gatewaySpiffeID" .Values.internalHttpMTLS.gatewaySpiffeID "frontendSpiffeID" .Values.internalHttpMTLS.frontendSpiffeID -}}
   {{- if .Values.wsHub.enabled -}}
     {{- $_ := set $workloadIdentities "wsHubSpiffeID" .Values.internalHttpMTLS.wsHubSpiffeID -}}
   {{- end -}}
@@ -166,7 +169,7 @@
       {{- $_ := include "university-ecosystem.requireIngressProxyPeers" (dict "fieldPath" "wsHub.config.trustedProxies" "proxies" .Values.wsHub.config.trustedProxies) -}}
     {{- end -}}
   {{- end -}}
-  {{- fail "gatewayApi.enabled is blocked: the retained ingress contract of 50 requests/second with 5x per-client burst is not preserved by the local sourceCIDR Distinct rule rendered here. Envoy Gateway v1.9.2 keeps local counters per Envoy proxy and per route and RateLimitValue has no burst field, so the partial 50 requests/second per-IP limit does not preserve the burst across proxy/route boundaries. A global source-CIDR limit requires separately configured Envoy rate-limit service and datastore. The retained 20 concurrent connections per client contract cannot be represented by ClientTrafficPolicy.connection.connectionLimit, which is per Gateway/listener and proxy; setting it to 20 would cap the whole listener and conflict with WebSocket capacity. requestBuffer is attached only to the isolated /api/v1 HTTPRoute, fully buffers each request, can increase Envoy memory use, and is incompatible with streaming/WebSocket; the chart has no accepted concurrent-buffer memory budget and does not prove the ingress-wide 50 MiB limit on other paths." -}}
+  {{- fail "gatewayApi.enabled is blocked: the retained ingress contract of 50 requests/second with 5x per-client burst is not preserved by the local sourceCIDR Distinct rule rendered here. Envoy Gateway v1.9.5 keeps local counters per Envoy proxy and per route and RateLimitValue has no burst field, so the partial 50 requests/second per-IP limit does not preserve the burst across proxy/route boundaries. A global source-CIDR limit requires separately configured Envoy rate-limit service and datastore. The retained 20 concurrent connections per client contract cannot be represented by ClientTrafficPolicy.connection.connectionLimit, which is per Gateway/listener and proxy; setting it to 20 would cap the whole listener and conflict with WebSocket capacity. requestBuffer is attached only to the isolated /api/v1 HTTPRoute, fully buffers each request, can increase Envoy memory use, and is incompatible with streaming/WebSocket; the chart has no accepted concurrent-buffer memory budget and does not prove the ingress-wide 50 MiB limit on other paths." -}}
 {{- end -}}
 {{- $mfaSecretKeys := list .Values.applicationSecrets.keys.mfaTotpEncryptionKeys .Values.applicationSecrets.keys.mfaEmailOtpHMACKeys .Values.applicationSecrets.keys.mfaEmailOtpActiveHMACKeyId .Values.applicationSecrets.keys.mfaEmailDeliveryKEKs .Values.applicationSecrets.keys.mfaEmailDeliveryActiveKEKId .Values.applicationSecrets.keys.mfaTrustedDeviceHMACKeys .Values.applicationSecrets.keys.mfaTrustedDeviceActiveHMACKeyId -}}
 {{- if not .Values.applicationSecrets.keys.cwvManualTesterUserIds -}}

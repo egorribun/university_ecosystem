@@ -86,6 +86,7 @@ const renderSettings = async () => {
           refresh: vi.fn(),
           submitMfaChallenge: vi.fn().mockResolvedValue(undefined),
           requireMfa: vi.fn().mockResolvedValue(null),
+          endExpiredSession: vi.fn(),
           resetEtagCache: vi.fn(),
           authOperation: false,
         }}

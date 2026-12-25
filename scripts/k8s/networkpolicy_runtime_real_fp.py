@@ -302,11 +302,127 @@ def materialize_processor_secrets(
     )
 
 
+# The limit of the former single `rollout status` call.
+READY_TIMEOUT_SECONDS = 180
+READY_POLL_SECONDS = 1
+# Fixed texts of this module's own errors, and fixed kubectl words. Nothing else
+# from an exception may reach a receipt.
+FAILURE_CONDITIONS = frozenset(
+    {
+        "JWKS publication failed",
+        "JetStream not ready",
+        "SPIFFE fixture required by rendered profile",
+        "ambiguous rendered client identity",
+        "fixture token is not valid for this proof",
+        "new-key token expiry margin exhausted",
+        "publish failed",
+        "rendered JWKS transport requires a different fixture",
+        "replica count mismatch",
+        "replica not ready",
+        "replica restarted during proof",
+        "required fixture credential missing",
+        "unmapped rendered Secret item",
+    }
+)
+KUBECTL_VERBS = frozenset({"apply", "delete", "exec", "get", "rollout", "wait"})
+KUBECTL_TARGETS = frozenset(
+    {
+        "deployment",
+        "job",
+        "netpol-grpc-client",
+        "netpol-nats",
+        "pod",
+        "pod/netpol-grpc-client",
+        "pod/netpol-nats",
+        "pods",
+    }
+)
+
+
+class ReplicaWaitError(ValueError):
+    """The replicas did not settle in time; holds only the last fixed cause."""
+
+
+def failure_cause(error: BaseException) -> dict[str, Any]:
+    """Name the error type and the fixed command or condition, never its payload."""
+    if isinstance(error, ReplicaWaitError):
+        return {"error": "ReplicaWaitError", "last": error.args[0]}
+    cause: dict[str, Any] = {"error": type(error).__name__}
+    message = error.args[0] if error.args else None
+    if isinstance(message, str) and message in FAILURE_CONDITIONS:
+        cause["condition"] = message
+    if isinstance(error, subprocess.CalledProcessError | subprocess.TimeoutExpired):
+        words = iter(error.cmd if isinstance(error.cmd, list) else [])
+        verb = next((word for word in words if word in KUBECTL_VERBS), None)
+        if verb:
+            target = next((word for word in words if word in KUBECTL_TARGETS), None)
+            cause["command"] = " ".join(filter(None, ("kubectl", verb, target)))
+    if isinstance(error, subprocess.CalledProcessError):
+        cause["exit_code"] = error.returncode
+    return cause
+
+
+def deployment_pending(deployment: dict[str, Any], expected: int) -> str | None:
+    """Which part of the rollout is not settled yet; None when all of it is."""
+    status = deployment.get("status", {})
+    if status.get("observedGeneration", 0) < deployment["metadata"]["generation"]:
+        return "generation-not-observed"
+    for field in ("replicas", "updatedReplicas", "availableReplicas"):
+        if status.get(field, 0) != expected:
+            return field + "-not-expected"
+    return None
+
+
+def wait_for_replicas(
+    namespace: str, deployment_name: str, labels: dict[str, str], expected: int
+) -> list[dict[str, Any]]:
+    """Wait until exactly the expected replicas are ready and no old one is left.
+
+    A failed read only means "not observed yet" and is read again until the limit.
+    """
+    deadline = time.monotonic() + READY_TIMEOUT_SECONDS
+    while True:
+        last: dict[str, Any]
+        try:
+            pending = deployment_pending(
+                kubectl_json(
+                    "-n",
+                    namespace,
+                    "--request-timeout=10s",
+                    "get",
+                    "deployment",
+                    deployment_name,
+                    "-o",
+                    "json",
+                ),
+                expected,
+            )
+            if pending is None:
+                replicas = replica_state(namespace, labels)
+                if len(replicas) == expected:
+                    return replicas
+                raise ValueError("replica count mismatch")
+            last = {"condition": pending}
+        except (OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
+            last = failure_cause(error)
+        if time.monotonic() >= deadline:
+            raise ReplicaWaitError(last)
+        time.sleep(READY_POLL_SECONDS)
+
+
 def replica_state(namespace: str, labels: dict[str, str]) -> list[dict[str, Any]]:
     selector = ",".join(f"{k}={v}" for k, v in sorted(labels.items()))
-    pods = kubectl_json("-n", namespace, "get", "pods", "-l", selector, "-o", "json")[
-        "items"
-    ]
+    pods = kubectl_json(
+        "-n",
+        namespace,
+        "--request-timeout=10s",
+        "get",
+        "pods",
+        "-l",
+        selector,
+        "-o",
+        "json",
+    )["items"]
     result = []
     for pod in pods:
         status = next(
@@ -403,7 +519,11 @@ class ProcessorFixture:
 
 
 class ProcessorSetupError(ValueError):
-    """Only a fixed setup substage, never an underlying exception or payload."""
+    """A fixed setup substage and its cause, never an exception text or payload."""
+
+    def __init__(self, stage: str, cause: dict[str, Any] | None = None) -> None:
+        super().__init__(stage)
+        self.cause = cause
 
 
 def prepare_processor_fixture(
@@ -539,8 +659,8 @@ def prepare_processor_fixture(
         yaml.YAMLError,
         InvalidSignature,
         subprocess.SubprocessError,
-    ):
-        raise ProcessorSetupError(progress) from None
+    ) as error:
+        raise ProcessorSetupError(progress, failure_cause(error)) from None
 
 
 def check_processor_network(
@@ -1006,8 +1126,8 @@ def verify_processor_authentication(
         yaml.YAMLError,
         InvalidSignature,
         subprocess.SubprocessError,
-    ):
-        raise ProcessorSetupError(stage) from None
+    ) as error:
+        raise ProcessorSetupError(stage, failure_cause(error)) from None
 
 
 def actual_processor_phase(
@@ -1026,8 +1146,9 @@ def actual_processor_phase(
     Test both replicas of probe-a, preserving the rendered original
     labels, policies, transport flags, refresh interval and replica count. Real
     probe-b is not claimed; both namespaces stay covered by the original matrix.
-    Setup-error receipts allow fixed stage markers and allowlisted prerequisite
-    container status facts, never raw messages, logs, environment or Secrets.
+    Setup-error receipts allow fixed stage markers, the fixed cause of a failure
+    and allowlisted prerequisite container status facts, never raw messages,
+    logs, environment or Secrets.
     """
     checks = []
     rotations = []
@@ -1072,23 +1193,18 @@ def actual_processor_phase(
             kubectl(
                 "-n",
                 release,
-                "rollout",
-                "status",
-                "deployment/" + deployment["metadata"]["name"],
-                "--timeout=180s",
-            )
-            kubectl(
-                "-n",
-                release,
                 "wait",
                 "--for=condition=Ready",
                 "pod/netpol-grpc-client",
                 "--timeout=60s",
             )
             labels = deployment["spec"]["selector"]["matchLabels"]
-            before = replica_state(release, labels)
-            if len(before) != deployment["spec"].get("replicas", 1):
-                raise ValueError("replica count mismatch")
+            before = wait_for_replicas(
+                release,
+                deployment["metadata"]["name"],
+                labels,
+                deployment["spec"].get("replicas", 1),
+            )
             try:
                 topology_before = capture_topology(
                     release, fixture, pods, before, command_runner=run_command
@@ -1157,11 +1273,14 @@ def actual_processor_phase(
                 "--timeout=60s",
             )
     except ProcessorSetupError as error:
-        return {
+        failure: dict[str, Any] = {
             "verdict": "inconclusive",
             "stage": f"probe-a:{error.args[0]}",
             "checks": checks,
         }
+        if error.cause:
+            failure["cause"] = error.cause
+        return failure
     except (
         OSError,
         ValueError,
@@ -1172,8 +1291,13 @@ def actual_processor_phase(
         yaml.YAMLError,
         InvalidSignature,
         subprocess.SubprocessError,
-    ):
-        failure = {"verdict": "inconclusive", "stage": stage, "checks": checks}
+    ) as error:
+        failure = {
+            "verdict": "inconclusive",
+            "stage": stage,
+            "checks": checks,
+            "cause": failure_cause(error),
+        }
         if stage == "probe-a:processor-ready":
             failure["diagnostics"] = processor_startup_diagnostics()
         return failure

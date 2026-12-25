@@ -1199,3 +1199,155 @@ async def test_create_logs_rejects_invalid_uuid_before_adding_any_rows(field, in
     db.add_all.assert_not_called()
     db.flush.assert_not_awaited()
     db.commit.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("event_name", "expected_logger"),
+    [
+        ("auth.login", "app.auth"),
+        ("password.change", "app.users.audit"),
+        ("users.delete", "app.users.audit"),
+        ("mfa.verify", "app.mfa"),
+        ("admin.role", "app.admin"),
+        ("access.denied", "app.access"),
+        ("auth", "app.audit"),
+        ("AUTH.login", "app.audit"),
+        ("x.auth.login", "app.audit"),
+        ("other.event", "app.audit"),
+    ],
+)
+def test_audit_service_log_routes_all_prefixes_and_fallbacks(
+    event_name: str, expected_logger: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    requested: list[str] = []
+    monkeypatch.setattr(
+        audit_module,
+        "get_stdlib_logger",
+        lambda name: requested.append(name) or MagicMock(),
+    )
+
+    audit_module.AuditService().log(event_name)
+
+    assert requested[-1] == expected_logger
+
+
+def test_chain_lock_id_is_deterministic_signed_and_delimiter_safe() -> None:
+    # The literal ids are a contract: old and new replicas must take the same
+    # advisory lock during a rolling deployment.
+    assert (
+        SecureAuditService._chain_lock_id("grade", "aud340-unit") == 4157649041181095682
+    )
+    assert SecureAuditService._chain_lock_id("grade", "item-1") == -716160915287714064
+    assert SecureAuditService._chain_lock_id("a,b", "c") != (
+        SecureAuditService._chain_lock_id("a", "b,c")
+    )
+
+
+def test_event_signature_metadata_validates_shape_and_version() -> None:
+    assert SecureAuditService._event_signature_metadata(None) is None
+    assert SecureAuditService._event_signature_metadata({"actor_id": "a"}) is None
+    valid = {"_audit_signature_version": 2, "actor_id": "a"}
+    assert SecureAuditService._event_signature_metadata(valid) == valid
+
+    for bad_metadata in (["actor"], "actor", 42):
+        with pytest.raises(ValueError) as exc:
+            SecureAuditService._event_signature_metadata(bad_metadata)
+        assert str(exc.value) == "event signature metadata must be an object"
+
+    for bad_version in (1, 3, "2", True, None):
+        with pytest.raises(ValueError) as exc:
+            SecureAuditService._event_signature_metadata(
+                {"_audit_signature_version": bad_version}
+            )
+        assert str(exc.value) == "unsupported event signature version"
+
+
+@pytest.mark.parametrize(
+    "signature",
+    [
+        "v2:" + "a" * 63,
+        "v2:" + "a" * 65,
+        "v2:" + "g" * 64,
+        "v2:" + "A" * 64,
+    ],
+)
+def test_find_valid_signature_rejects_malformed_v2_digests_before_rust_ffi(
+    signature: str,
+) -> None:
+    service = SecureAuditService(signing_key=b"test-key")
+    log = _audit_log_stub(signature=signature)
+    rust = MagicMock()
+
+    with patch.dict(sys.modules, {"rust_ext": rust}):
+        assert service._find_valid_signature(log) == (None, None)
+
+    rust.verify_audit_signature.assert_not_called()
+
+
+def test_verify_events_batch_reports_exact_root_discontinuity_and_sequence_errors() -> (
+    None
+):
+    service = SecureAuditService(signing_key=b"key")
+    created_at = datetime(2026, 1, 1, 12, 0, tzinfo=UTC)
+
+    bad_root = _event("CUSTOM", {"value": 1}, created_at=created_at, sequence_number=1)
+    bad_root.prev_hash = "f" * 64
+    bad_root.hash = "h1"
+    with patch.dict(sys.modules, {"rust_ext": SimpleNamespace()}):
+        assert service._verify_events_batch([bad_root], {}) == (
+            False,
+            str(bad_root.id),
+            "Invalid chain root: first event must reference the zero hash",
+        )
+
+    first = _event("CUSTOM", {"value": 1}, created_at=created_at, sequence_number=1)
+    _sign_event(service, first, "0" * 64)
+    discontinuous = _event(
+        "CUSTOM", {"value": 2}, created_at=created_at, sequence_number=2
+    )
+    discontinuous.prev_hash = "broken"
+    discontinuous.hash = "h2"
+    with patch.dict(sys.modules, {"rust_ext": SimpleNamespace()}):
+        assert service._verify_events_batch([first, discontinuous], {}) == (
+            False,
+            str(discontinuous.id),
+            f"Chain discontinuity at index 1: expected prev_hash {first.hash}, got broken",
+        )
+
+    bad_seq = _event("CUSTOM", {"value": 1}, created_at=created_at, sequence_number=3)
+    bad_seq.hash = "h1"
+    with patch.dict(sys.modules, {"rust_ext": SimpleNamespace()}):
+        assert service._verify_events_batch([bad_seq], {}) == (
+            False,
+            str(bad_seq.id),
+            "Invalid chain sequence at index 0: expected 1",
+        )
+
+    empty_hash = _event(
+        "CUSTOM", {"value": 1}, created_at=created_at, sequence_number=1
+    )
+    empty_hash.hash = ""
+    with patch.dict(sys.modules, {"rust_ext": SimpleNamespace()}):
+        assert service._verify_events_batch([empty_hash], {}) == (
+            False,
+            str(empty_hash.id),
+            "Invalid chain hash at index 0",
+        )
+
+    rust = MagicMock()
+    rust.verify_event_chain.return_value = (False, -1, "rust error")
+    with patch.dict(sys.modules, {"rust_ext": rust}):
+        assert service._verify_events_batch([first], {}) == (
+            False,
+            None,
+            "rust error",
+        )
+
+    second = _event("CUSTOM", {"value": 2}, created_at=created_at, sequence_number=2)
+    _sign_event(service, second, first.hash)
+    agg_state: dict[tuple[str, str], tuple[int, str]] = {}
+    with patch.dict(sys.modules, {"rust_ext": SimpleNamespace()}):
+        assert service._verify_events_batch([first], agg_state) == (True, None, None)
+        assert agg_state == {("aggregate", "aggregate-1"): (2, first.hash)}
+        assert service._verify_events_batch([second], agg_state) == (True, None, None)
+        assert agg_state == {("aggregate", "aggregate-1"): (3, second.hash)}

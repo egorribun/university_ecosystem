@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { mkdtemp, rm, writeFile } from "node:fs/promises"
-import { tmpdir } from "node:os"
+import { cpus, tmpdir } from "node:os"
 import path from "node:path"
 import test from "node:test"
 
@@ -466,6 +466,14 @@ test("Lighthouse evidence safely identifies the checkout and actual configuratio
       checkout_sha: sha,
       tracked_files_clean: true,
       github_event_matches_checkout: true,
+    })
+    assert.deepEqual(evidence.runtime, {
+      host: {
+        platform: process.platform,
+        arch: process.arch,
+        cpu_count: cpus().length,
+      },
+      node_version: process.version,
     })
     assert.equal(evidence.preview_mode, "remote")
     assert.deepEqual(evidence.routes, ["/profile", "/settings", "[redacted]"])

@@ -748,50 +748,46 @@ function waitForQuietChatsAfterClear(
 
 async function reconcileChatsAfterClear(
   client: QueryClient,
-  operation: Extract<Operation, { kind: "clear" }>
-) {
+  operation: Extract<Operation, { kind: "clear" }>,
+  collisions = 0
+): Promise<void> {
   // A response cannot replace a WebSocket update received while it was in
   // flight. After three immediate collisions, coalesce external data changes
   // into one quiet-period attempt instead of dropping the pending correction.
-  let collisions = 0
-  while (ownsChats(client, operation)) {
-    if (collisions >= 3) await waitForQuietChatsAfterClear(client, operation)
-    if (!ownsChats(client, operation)) return
-    const before = client.getQueryData<ChatsListResponse>(["chats"])
-    if (!before) return
-    const query = operation.chatsQuery!
-    const recovery = getStore(client).failedChatRefreshes.get(query)
-    const updateCount = query.state.dataUpdateCount
-    const fetched = await operation.refreshChats()
-    if (!ownsChats(client, operation)) return
-    if (client.getQueryData<ChatsListResponse>(["chats"]) !== before) {
-      collisions += 1
-      continue
-    }
-    const merged: ChatsListResponse = {
-      ...fetched,
-      items: fetched.items.map((chat) => {
-        const live = before.items.find((item) => item.id === chat.id)
-        return live
-          ? {
-              ...chat,
-              presence: live.presence ?? chat.presence,
-              read_receipts: live.read_receipts ?? chat.read_receipts,
-            }
-          : chat
-      }),
-    }
-    if (
-      recovery &&
-      getStore(client).failedChatRefreshes.get(query) === recovery &&
-      query.state.dataUpdateCount === updateCount &&
-      query.state.fetchStatus === "idle"
-    ) {
-      getStore(client).failedChatRefreshes.delete(query)
-    }
-    client.setQueryData<ChatsListResponse>(["chats"], merged)
-    return
+  if (collisions >= 3) await waitForQuietChatsAfterClear(client, operation)
+  if (!ownsChats(client, operation)) return
+  const before = client.getQueryData<ChatsListResponse>(["chats"])
+  if (!before) return
+  const query = operation.chatsQuery!
+  const recovery = getStore(client).failedChatRefreshes.get(query)
+  const updateCount = query.state.dataUpdateCount
+  const fetched = await operation.refreshChats()
+  if (!ownsChats(client, operation)) return
+  if (client.getQueryData<ChatsListResponse>(["chats"]) !== before) {
+    return reconcileChatsAfterClear(client, operation, collisions + 1)
   }
+  const merged: ChatsListResponse = {
+    ...fetched,
+    items: fetched.items.map((chat) => {
+      const live = before.items.find((item) => item.id === chat.id)
+      return live
+        ? {
+            ...chat,
+            presence: live.presence ?? chat.presence,
+            read_receipts: live.read_receipts ?? chat.read_receipts,
+          }
+        : chat
+    }),
+  }
+  if (
+    recovery &&
+    getStore(client).failedChatRefreshes.get(query) === recovery &&
+    query.state.dataUpdateCount === updateCount &&
+    query.state.fetchStatus === "idle"
+  ) {
+    getStore(client).failedChatRefreshes.delete(query)
+  }
+  client.setQueryData<ChatsListResponse>(["chats"], merged)
 }
 
 function commitOperation(client: QueryClient, operation: Operation) {
@@ -932,7 +928,7 @@ export function finishMessengerOperation(
   token: object | undefined,
   succeeded: boolean
 ) {
-  if (!token) return false
+  // An absent token names no operation.
   const store = getStore(client)
   const operation = store.entries.find((item) => item.token === token)
   if (!operation) return false

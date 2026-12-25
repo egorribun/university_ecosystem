@@ -25,6 +25,7 @@ const mocks = vi.hoisted(() => ({
     submitMfaChallenge: vi.fn(),
     requireMfa: vi.fn(),
     refresh: vi.fn(),
+    endExpiredSession: vi.fn(),
   },
 }))
 
@@ -88,6 +89,7 @@ afterEach(() => {
     submitMfaChallenge: vi.fn(),
     requireMfa: vi.fn(),
     refresh: vi.fn(),
+    endExpiredSession: vi.fn(),
   }
   mocks.profileSync.setUser = vi.fn()
 })
@@ -133,6 +135,7 @@ describe("AuthProvider signing-key accessor", () => {
       "refresh",
       "submitMfaChallenge",
       "requireMfa",
+      "endExpiredSession",
     ] as const
 
     for (const actionName of actionNames) {

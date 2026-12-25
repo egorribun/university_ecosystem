@@ -108,19 +108,3 @@ def test_retired_repository_audit_keys_are_rejected_in_production(
             audit_log_secret=retired_key.upper(),
             internal_hmac_secret="6d4b4a4a-fd2f-4a74-a63a-746cc0f244f1/qX8!",  # pragma: allowlist secret
         )
-
-
-@pytest.mark.parametrize("value", ["not-hex", "ab" * 31, "abc", "ab " * 32])
-def test_imgproxy_secrets_reject_invalid_or_short_hex(value):
-    with pytest.raises(ValueError, match="IMGPROXY_KEY must be at least 32 bytes"):
-        SecuritySettings(imgproxy_key=value)
-
-
-def test_imgproxy_secrets_accept_32_byte_hex_values():
-    settings = SecuritySettings(
-        imgproxy_key="ab" * 32,
-        imgproxy_salt="cd" * 32,
-    )
-
-    assert settings.imgproxy_key == "ab" * 32
-    assert settings.imgproxy_salt == "cd" * 32

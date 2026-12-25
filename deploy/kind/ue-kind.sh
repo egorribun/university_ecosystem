@@ -11,13 +11,18 @@
 #     the state directory and the context of that cluster.
 #   * `up` refuses to touch a cluster of that name unless a local owner record and
 #     the owner ConfigMap inside the cluster carry the same run id.
+#   * `drill` runs assert_owned first and notes the deployed Helm revision. It
+#     deletes one `backend` pod and one `ws-hub` pod via `kc`, verifies recovery
+#     through the edge, upgrades the frontend to an unpullable image, proves that
+#     the pull is what failed and that the old pods still serve, and rolls back to
+#     the noted revision, also when it fails or is interrupted on the way.
 #   * `down` runs assert_owned first and then deletes that cluster by name. It
 #     deletes nothing else and runs no `kubectl delete`.
 #   * Secrets are generated at bring-up into a private temporary directory, are
 #     loaded with --from-file, never appear in arguments or in output, and the
 #     directory is removed on exit.
 #
-# Usage: ue-kind.sh {preflight|render|up|status|verify|cert-export|create-admin|down}
+# Usage: ue-kind.sh {preflight|render|up|status|verify|drill|cert-export|create-admin|down}
 #   up needs UE_KIND_BACKEND_DIGEST, UE_KIND_FRONTEND_DIGEST, UE_KIND_GATEWAY_DIGEST,
 #   UE_KIND_WS_HUB_DIGEST and UE_KIND_FILE_PROCESSOR_DIGEST: the sha256:<64 hex>
 #   digests of the published images of the release under test.
@@ -49,6 +54,9 @@ readonly STORE_RELEASE="ue-revocation-store"
 readonly PUBLIC_HOST="ue.localhost"
 readonly HTTPS_PORT="8443"
 readonly HTTP_PORT="8080"
+readonly ENVOY_IPPOOL_CIDR="192.168.128.0/24"
+readonly GATEWAY_IPPOOL_CIDR="192.168.129.0/24"
+readonly DRILL_UNPULLABLE_DIGEST="sha256:0000000000000000000000000000000000000000000000000000000000000000"
 readonly CHART="${ROOT_DIR}/charts/university-ecosystem"
 readonly STORE_CHART="${ROOT_DIR}/charts/revocation-store"
 readonly IMAGE_REPOSITORY_PREFIX="ghcr.io/egorribun/university_ecosystem"
@@ -59,6 +67,8 @@ readonly KUBECONFIG_FILE="${STATE_DIR}/kubeconfig"
 readonly OWNER_FILE="${STATE_DIR}/owner.env"
 readonly OWNER_CONFIGMAP="ue-kind-owner"
 WORK_DIR=""
+# The revision to return to while a drill release may need undoing.
+DRILL_ROLLBACK_REV=""
 
 log() { printf '%s\n' "$*" >&2; }
 die() { log "ue-kind: $*"; exit 1; }
@@ -66,6 +76,11 @@ die() { log "ue-kind: $*"; exit 1; }
 cleanup() {
   local status=$?
   trap - EXIT
+  if [[ -n "$DRILL_ROLLBACK_REV" ]]; then
+    # A second Ctrl-C must not stop the rollback half way.
+    trap '' INT TERM
+    drill_rollback || { log "ue-kind: ROLLBACK FAILED; run '$0 drill' again or roll back by hand"; status=1; }
+  fi
   if [[ -n "$WORK_DIR" && -d "$WORK_DIR" ]]; then
     rm -rf -- "$WORK_DIR"
   fi
@@ -347,9 +362,41 @@ fetch_calico() {
 }
 
 install_calico() {
-  if kc -n kube-system get daemonset calico-node >/dev/null 2>&1; then return 0; fi
-  local manifest
+  if kc -n kube-system get daemonset calico-node >/dev/null 2>&1; then
+    # A cluster made before the pools existed must get them too.
+    apply_checked "${SCRIPT_DIR}/edge/00-ippool.yaml"
+    return 0
+  fi
+  local manifest crds_file
   manifest="$(fetch_calico)"
+  # Apply Calico's CRDs first so default-ipv4-ippool and the annotated
+  # envoy-gateway-system namespace exist before calico-node or Envoy Gateway start.
+  WORK_DIR="$(mktemp -d "${STATE_DIR}/calico-crds.XXXXXX")"
+  crds_file="${WORK_DIR}/crds.yaml"
+  awk '
+    BEGIN { doc = ""; is_crd = 0 }
+    function flush() {
+      if (is_crd) {
+        printf "---\n%s", doc
+      }
+      doc = ""
+      is_crd = 0
+    }
+    /^---$/ { flush(); next }
+    {
+      doc = doc $0 "\n"
+      if ($0 ~ /^kind:[[:space:]]*CustomResourceDefinition[[:space:]]*$/) {
+        is_crd = 1
+      }
+    }
+    END { flush() }
+  ' "$manifest" > "$crds_file"
+  [[ -s "$crds_file" ]] || die "Calico manifest contains no CustomResourceDefinition"
+  kc apply --server-side --force-conflicts -f "$crds_file"
+  rm -rf -- "$WORK_DIR"
+  WORK_DIR=""
+  kc wait --for=condition=Established --timeout=120s crd/ippools.crd.projectcalico.org
+  apply_checked "${SCRIPT_DIR}/edge/00-ippool.yaml"
   kc apply --server-side --force-conflicts -f "$manifest"
   kc -n kube-system rollout status daemonset/calico-node --timeout=300s
   kc -n kube-system rollout status deployment/calico-kube-controllers --timeout=300s
@@ -415,6 +462,8 @@ apply_checked() {
 }
 
 apply_edge_platform() {
+  # Before any proxy Pod exists: who may ask for a trusted address pool.
+  apply_checked "${SCRIPT_DIR}/edge/05-address-pools.yaml"
   apply_checked "${SCRIPT_DIR}/edge/10-issuer.yaml"
   apply_checked "${SCRIPT_DIR}/edge/00-gateway-class.yaml"
   kc wait --for=condition=Accepted gatewayclass/ue-kind --timeout=120s
@@ -459,13 +508,18 @@ install_releases() {
     "${app_args[@]}" --timeout 15m
   kc -n "$NAMESPACE" rollout status "statefulset/${RELEASE}-redis-master" --timeout=600s
   kc -n "$NAMESPACE" rollout restart "deployment/${RELEASE}-university-ecosystem-ws-hub"
+  wait_for_release_workloads
+}
+
+# Returns non-zero instead of dying: the drill also calls it while cleaning up.
+wait_for_release_workloads() {
   local -a workloads=()
   local workload
   mapfile -t workloads < <(kc -n "$NAMESPACE" get deployments,statefulsets \
     -l "app.kubernetes.io/instance=${RELEASE}" -o name)
-  [[ "${#workloads[@]}" -gt 0 ]] || die "release ${RELEASE} created no Deployment or StatefulSet"
+  [[ "${#workloads[@]}" -gt 0 ]] || { log "ue-kind: release ${RELEASE} created no Deployment or StatefulSet"; return 1; }
   for workload in "${workloads[@]}"; do
-    kc -n "$NAMESPACE" rollout status "$workload" --timeout=600s
+    kc -n "$NAMESPACE" rollout status "$workload" --timeout=600s || return 1
   done
 }
 
@@ -563,6 +617,60 @@ expect_header() {
   fi
 }
 
+ip_in_cidr() {
+  local ip="${1:-}" cidr="${2:-}"
+  local net prefix o1 o2 o3 o4 n1 n2 n3 n4
+  [[ "$cidr" == */* ]] || return 1
+  net="${cidr%/*}"
+  prefix="${cidr#*/}"
+  [[ "$prefix" =~ ^(0|[1-9][0-9]?)$ ]] && [[ "$prefix" -ge 0 && "$prefix" -le 32 ]] || return 1
+  IFS=. read -r o1 o2 o3 o4 <<< "$ip" || return 1
+  IFS=. read -r n1 n2 n3 n4 <<< "$net" || return 1
+  local part
+  for part in "${o1:-}" "${o2:-}" "${o3:-}" "${o4:-}" "${n1:-}" "${n2:-}" "${n3:-}" "${n4:-}"; do
+    [[ "$part" =~ ^(0|[1-9][0-9]{0,2})$ ]] && [[ "$part" -ge 0 && "$part" -le 255 ]] || return 1
+  done
+  # Ensure exactly 4 dot-separated octets (no trailing dot or extra field).
+  [[ "$ip" == "${o1}.${o2}.${o3}.${o4}" && "$net" == "${n1}.${n2}.${n3}.${n4}" ]] || return 1
+  local ip_int=0 net_int=0 bit=0 rem=0 divisor=1
+  ip_int=$(( o1 * 16777216 + o2 * 65536 + o3 * 256 + o4 ))
+  net_int=$(( n1 * 16777216 + n2 * 65536 + n3 * 256 + n4 ))
+  rem=$(( 32 - prefix ))
+  while [[ "$bit" -lt "$rem" ]]; do
+    divisor=$(( divisor * 2 ))
+    bit=$(( bit + 1 ))
+  done
+  [[ "$(( ip_int / divisor ))" -eq "$(( net_int / divisor ))" ]]
+}
+
+# Every Pod of a proxy workload holds an address of its pool and no other Pod
+# does: the next hop believes X-Forwarded-For from the whole range.
+expect_pool() {
+  local label="$1" cidr="$2" own="$3" all="$4" ip count=0 ok=1
+  for ip in $own; do
+    count=$((count + 1))
+    if ! ip_in_cidr "$ip" "$cidr"; then
+      printf 'FAIL %s pod address %s is outside %s\n' "$label" "$ip" "$cidr"
+      ok=0
+    fi
+  done
+  for ip in $all; do
+    if ip_in_cidr "$ip" "$cidr" && [[ " ${own} " != *" ${ip} "* ]]; then
+      printf 'FAIL pod address %s of another workload lies in %s\n' "$ip" "$cidr"
+      ok=0
+    fi
+  done
+  if [[ "$count" -eq 0 ]]; then
+    printf 'FAIL no %s pod address found for %s check\n' "$label" "$cidr"
+    ok=0
+  fi
+  if [[ "$ok" -eq 1 ]]; then
+    printf 'PASS %s pod address(es) lie in %s, no other pod does\n' "$label" "$cidr"
+  else
+    FAILURES=$((FAILURES + 1))
+  fi
+}
+
 # Expected results are what the routing table and policies are meant to produce;
 # a FAIL is information about the profile, not necessarily a defect in the stack.
 cmd_verify() {
@@ -577,18 +685,30 @@ cmd_verify() {
     printf 'FAIL NetworkPolicy selector matches no Envoy pod\n'
     FAILURES=$((FAILURES + 1))
   fi
+  local envoy_ips gateway_ips all_ips
+  envoy_ips="$(kc -n envoy-gateway-system get pods -l 'app.kubernetes.io/managed-by=envoy-gateway,gateway.envoyproxy.io/owning-gateway-name=ue' -o 'jsonpath={.items[*].status.podIP}')" || envoy_ips=""
+  gateway_ips="$(kc -n "$NAMESPACE" get pods -l "app.kubernetes.io/instance=${RELEASE},app.kubernetes.io/component=gateway" -o 'jsonpath={.items[*].status.podIP}')" || gateway_ips=""
+  all_ips="$(kc get pods --all-namespaces -o 'jsonpath={.items[*].status.podIP}')" || die "cannot list the Pod addresses"
+  expect_pool Envoy "$ENVOY_IPPOOL_CIDR" "$envoy_ips" "$all_ips"
+  expect_pool gateway "$GATEWAY_IPPOOL_CIDR" "$gateway_ips" "$all_ips"
   expect_status 200 "edge liveness" "${base}/healthz"
   # The SSR index route redirects "/" to /dashboard (307), so a page that renders is
   # the evidence that the default route reaches the frontend.
   expect_status 200 "frontend through the edge" "${base}/login"
   expect_status 200 "JWKS reaches the backend" "${base}/.well-known/jwks.json"
+  # A public read: Envoy to the gateway to the backend.
+  expect_status 200 "API through the gateway" "${base}/api/v1/push/vapid-public-key"
   expect_status 308 "HTTP redirects to HTTPS" --noproxy '*' --resolve "${PUBLIC_HOST}:${HTTP_PORT}:127.0.0.1" "http://${PUBLIC_HOST}:${HTTP_PORT}/"
   expect_status 404 "storage write denied" -X POST "${base}/storage/uploads/avatars/x"
   expect_status 404 "storage private prefix denied" "${base}/storage/uploads/chat_attachments/x"
   expect_status 405 "TRACE rejected" -X TRACE "${base}/"
   # A WebSocket upgrade without a valid ticket must be refused by ws-hub itself
   # (401), which proves the route, the /ws/chat to /ws rewrite and the upgrade.
+  # The user agent is in the access log and names this run's probe.
+  local probe_agent
+  probe_agent="ue-kind-verify-$(rand_hex 6)"
   expect_status 401 "WebSocket upgrade reaches ws-hub" \
+    -H "User-Agent: ${probe_agent}" \
     -H 'Connection: Upgrade' -H 'Upgrade: websocket' -H 'Sec-WebSocket-Version: 13' \
     -H "Sec-WebSocket-Key: $(openssl rand -base64 16)" -H "Origin: ${base}" \
     "${base}/ws/chat?ticket=ue-kind-probe-ticket"
@@ -596,27 +716,118 @@ cmd_verify() {
   expect_header x-content-type-options nosniff
   expect_header x-frame-options DENY
   expect_header referrer-policy no-referrer
-  # The WebSocket probe above must appear in the Envoy access log, by the path it
-  # has after the /ws/chat to /ws rewrite, and its ticket must not. Envoy flushes
+  # The WebSocket probe above must appear in the Envoy access log, without its
+  # path or ticket. Envoy flushes
   # its access log every ten seconds, so the line is awaited for up to thirty. The
   # log is captured before it is matched, so an empty or unreadable log is a FAIL
   # rather than a vacuous pass.
-  local access_log=""
+  local access_log="" line="" probe_line='"GET HTTP/1.1" "'
   for _ in {1..15}; do
     access_log="$(kc -n envoy-gateway-system logs -l 'app.kubernetes.io/managed-by=envoy-gateway,gateway.envoyproxy.io/owning-gateway-name=ue' --all-containers --tail=500 2>/dev/null)" || access_log=""
-    [[ "$access_log" != *'"GET /ws HTTP/1.1" 401'* ]] || break
+    line="$(grep -F -- "$probe_agent" <<<"$access_log")" || line=""
+    [[ "$line" != *"$probe_line"* ]] || break
     sleep 2
   done
-  if [[ "$access_log" != *'"GET /ws HTTP/1.1" 401'* ]]; then
+  if [[ "$line" != *"$probe_line"* ]]; then
     printf 'FAIL access log has no line for the WebSocket probe\n'
     FAILURES=$((FAILURES + 1))
-  elif [[ "$access_log" == *'ue-kind-probe-ticket'* ]]; then
-    printf 'FAIL access log contains a query value\n'
+  elif [[ "$line" != *'" 401 '* || "$access_log" == *'ue-kind-probe-ticket'* ]]; then
+    printf 'FAIL access log contains a request path or query value, or not the refusal\n'
     FAILURES=$((FAILURES + 1))
   else
-    printf 'PASS access log records the probe path and omits the query string\n'
+    printf 'PASS access log records the probe without its path or query\n'
   fi
   [[ "$FAILURES" -eq 0 ]] || die "${FAILURES} check(s) failed"
+}
+
+# Prints "<newest deployed revision> <status of the newest revision>".
+release_revisions() {
+  hm history "$RELEASE" --namespace "$NAMESPACE" | awk -F'\t' '
+    NR > 1 {
+      revision = $1; status = $3
+      gsub(/ /, "", revision); gsub(/ /, "", status)
+      if (status == "deployed") good = revision
+      last = status
+    }
+    END { print (good == "" ? "none" : good), last }'
+}
+
+drill_rollback() {
+  local revision="$DRILL_ROLLBACK_REV"
+  DRILL_ROLLBACK_REV=""
+  log "ue-kind: rolling back to revision ${revision}"
+  hm rollback "$RELEASE" "$revision" --namespace "$NAMESPACE" --wait --timeout 15m || return 1
+  wait_for_release_workloads
+}
+
+# What the drill must see while the bad release is in place: the Deployment did
+# change, the image pull is what failed, and the old Pods still answer.
+expect_stalled_frontend() {
+  local deployment="${RELEASE}-university-ecosystem-frontend" image pods available line pulled=0
+  image="$(kc -n "$NAMESPACE" get deployment "$deployment" -o 'jsonpath={.spec.template.spec.containers[0].image}')"
+  [[ "$image" == *"@${DRILL_UNPULLABLE_DIGEST}" ]] || die "deployment ${deployment} was not changed to the unpullable image"
+  pods="$(kc -n "$NAMESPACE" get pods \
+    -l "app.kubernetes.io/instance=${RELEASE},app.kubernetes.io/component=frontend" \
+    -o 'jsonpath={range .items[*]}{.spec.containers[0].image}{" "}{.status.containerStatuses[0].state.waiting.reason}{"\n"}{end}')"
+  while IFS= read -r line; do
+    case "$line" in
+      *"@${DRILL_UNPULLABLE_DIGEST} ErrImagePull" | *"@${DRILL_UNPULLABLE_DIGEST} ImagePullBackOff") pulled=1 ;;
+    esac
+  done <<<"$pods"
+  [[ "$pulled" -eq 1 ]] || die "the upgrade failed for another reason than the image pull: ${pods}"
+  available="$(kc -n "$NAMESPACE" get deployment "$deployment" -o 'jsonpath={.status.availableReplicas}')"
+  [[ "$available" =~ ^[1-9][0-9]*$ ]] || die "no frontend Pod is available during the failed release"
+  FAILURES=0
+  expect_status 200 "old pods keep serving" "https://${PUBLIC_HOST}:${HTTPS_PORT}/login"
+  [[ "$FAILURES" -eq 0 ]] || die "the edge stopped serving during the failed release"
+}
+
+cmd_drill() {
+  assert_owned
+  require_digests
+  local tenant_id component pod noted_rev last_status
+  tenant_id="$(owner_value TENANT_ID)"
+  local -a app_args=()
+  mapfile -t app_args < <(app_chart_args "$tenant_id")
+
+  # Noted before anything changes: this is where the drill returns to.
+  read -r noted_rev last_status <<<"$(release_revisions)"
+  [[ "$noted_rev" =~ ^[1-9][0-9]*$ ]] || die "release ${RELEASE} has no deployed Helm revision"
+  if [[ "$last_status" != "deployed" ]]; then
+    log "ue-kind: the last operation left the release ${last_status}"
+    DRILL_ROLLBACK_REV="$noted_rev"
+    drill_rollback || die "could not restore revision ${noted_rev}"
+    read -r noted_rev last_status <<<"$(release_revisions)"
+    [[ "$noted_rev" =~ ^[1-9][0-9]*$ ]] || die "release ${RELEASE} has no deployed Helm revision"
+  fi
+
+  for component in backend ws-hub; do
+    pod="$(kc -n "$NAMESPACE" get pods \
+      -l "app.kubernetes.io/instance=${RELEASE},app.kubernetes.io/component=${component}" \
+      -o 'jsonpath={.items[0].metadata.name}')"
+    [[ -n "$pod" ]] || die "no ${component} pod found for release ${RELEASE}"
+    kc -n "$NAMESPACE" delete pod "$pod"
+    kc -n "$NAMESPACE" rollout status "deployment/${RELEASE}-university-ecosystem-${component}" --timeout=600s
+  done
+
+  cmd_verify
+
+  local frontend="deployment/${RELEASE}-university-ecosystem-frontend" noted_image restored_image
+  noted_image="$(kc -n "$NAMESPACE" get "${frontend%/*}" "${frontend#*/}" -o 'jsonpath={.spec.template.spec.containers[0].image}')"
+  [[ -n "$noted_image" ]] || die "no image found for ${frontend}"
+
+  # The frontend image, because the migration hook runs the backend image: a bad
+  # backend digest fails in the hook and no Deployment ever changes.
+  DRILL_ROLLBACK_REV="$noted_rev"
+  if hm upgrade "$RELEASE" "$CHART" --namespace "$NAMESPACE" "${app_args[@]}" --set-string "frontend.image.digest=${DRILL_UNPULLABLE_DIGEST}" --wait --timeout 5m; then
+    die "the upgrade with an unpullable image unexpectedly succeeded"
+  fi
+  expect_stalled_frontend
+  drill_rollback || die "rollback to revision ${noted_rev} failed"
+  restored_image="$(kc -n "$NAMESPACE" get "${frontend%/*}" "${frontend#*/}" -o 'jsonpath={.spec.template.spec.containers[0].image}')"
+  [[ "$restored_image" == "$noted_image" ]] || die "rollback left ${frontend} on ${restored_image}, not ${noted_image}"
+
+  cmd_verify
 }
 
 # The password is read without echo and handed to the process on stdin, never as
@@ -645,8 +856,9 @@ case "${1:-}" in
   up) cmd_up ;;
   status) cmd_status ;;
   verify) cmd_verify ;;
+  drill) cmd_drill ;;
   cert-export) cmd_cert_export ;;
   create-admin) shift; cmd_create_admin "$@" ;;
   down) cmd_down ;;
-  *) die "usage: $0 {preflight|render|up|status|verify|cert-export|create-admin|down}" ;;
+  *) die "usage: $0 {preflight|render|up|status|verify|drill|cert-export|create-admin|down}" ;;
 esac

@@ -8,6 +8,7 @@ from uuid import uuid4
 
 import pytest
 
+from app import models
 from app.services.user.logic import (
     anonymize_user_data,
     update_user_attributes,
@@ -276,7 +277,7 @@ async def test_anonymize_user_data_handles_profile_without_media_urls():
     delete.assert_not_awaited()
 
 
-PROFILE_FIELDS = (
+_PROFILE_FIELDS = (
     "full_name",
     "avatar_url",
     "cover_url",
@@ -287,7 +288,7 @@ PROFILE_FIELDS = (
     "position",
     "department",
 )
-PROFILE_DETAIL_FIELDS = (
+_DETAIL_FIELDS = (
     "about",
     "telegram",
     "status",
@@ -305,9 +306,9 @@ def _bare_user() -> SimpleNamespace:
 
 @pytest.mark.parametrize(
     ("field", "data"),
-    [(name, {name: "value"}) for name in PROFILE_FIELDS]
-    + [(name, {"profile": {name: "value"}}) for name in PROFILE_FIELDS]
-    + [(name, {"profile_detail": {name: "value"}}) for name in PROFILE_DETAIL_FIELDS],
+    [(name, {name: "value"}) for name in _PROFILE_FIELDS]
+    + [(name, {"profile": {name: "value"}}) for name in _PROFILE_FIELDS]
+    + [(name, {"profile_detail": {name: "value"}}) for name in _DETAIL_FIELDS],
 )
 def test_every_profile_field_reaches_the_profile_of_the_user(field, data):
     user = _bare_user()
@@ -342,7 +343,7 @@ async def test_anonymizing_empties_every_personal_field():
     user = SimpleNamespace(
         id=uuid4(),
         mfa_epoch=4,
-        profile=UserProfile(**{name: "1" for name in PROFILE_FIELDS}),
+        profile=UserProfile(**{name: "1" for name in _PROFILE_FIELDS}),
         education_path=SimpleNamespace(institute="Management"),
         preferences=None,
     )
@@ -351,7 +352,7 @@ async def test_anonymizing_empties_every_personal_field():
 
     assert user.profile.full_name == "Deleted User"
     assert user.profile.status == "deleted"
-    for name in PROFILE_FIELDS:
+    for name in _PROFILE_FIELDS:
         if name not in ("full_name", "status"):
             assert getattr(user.profile, name) is None, name
     # The education record is an orphan now and is deleted with the flush.
@@ -371,3 +372,124 @@ async def test_anonymizing_an_account_without_a_profile_leaves_a_placeholder():
     assert user.profile.full_name == "Deleted User"
     assert user.profile.status == "deleted"
     assert user.mfa_epoch == 1
+
+
+_PREFERENCE_FIELDS = {
+    "dnd_enabled": True,
+    "dnd_start": "22:00",
+    "dnd_end": "07:00",
+    "timezone": "Europe/Moscow",
+}
+_EDUCATION_FIELDS = (
+    "institute",
+    "course",
+    "education_level",
+    "track",
+    "program",
+    "record_book_number",
+)
+
+
+def _blank_user() -> models.User:
+    return models.User(id=uuid4(), email="someone@example.com")
+
+
+@pytest.mark.parametrize("field", _PROFILE_FIELDS)
+def test_a_profile_field_creates_the_profile_of_that_user(field: str) -> None:
+    for data in ({field: "new"}, {"profile": {field: "new"}}):
+        user = _blank_user()
+
+        update_user_attributes(user, data)
+
+        assert user.profile.user_id == user.id
+        assert getattr(user.profile, field) == "new"
+
+
+@pytest.mark.parametrize("field", _DETAIL_FIELDS)
+def test_profile_detail_sets_its_fields(field: str) -> None:
+    user = _blank_user()
+
+    update_user_attributes(user, {"profile_detail": {field: "new"}})
+
+    assert user.profile.user_id == user.id
+    assert getattr(user.profile, field) == "new"
+
+
+def test_profile_detail_leaves_other_profile_fields_alone() -> None:
+    user = _blank_user()
+
+    update_user_attributes(user, {"profile_detail": {"full_name": "Intruder"}})
+
+    assert user.profile.full_name is None
+
+
+@pytest.mark.parametrize(("field", "value"), list(_PREFERENCE_FIELDS.items()))
+def test_a_preference_creates_the_preferences_of_that_user(
+    field: str, value: object
+) -> None:
+    for data in ({field: value}, {"preferences": {field: value}}):
+        user = _blank_user()
+
+        update_user_attributes(user, data)
+
+        assert user.preferences.user_id == user.id
+        assert getattr(user.preferences, field) == value
+
+
+@pytest.mark.parametrize("field", _EDUCATION_FIELDS)
+def test_an_education_field_creates_the_path_of_that_user(field: str) -> None:
+    for data in ({field: "2"}, {"education_path": {field: "2"}}):
+        user = _blank_user()
+
+        update_user_attributes(user, data)
+
+        assert user.education_path.user_id == user.id
+        assert getattr(user.education_path, field) == "2"
+
+
+def test_an_empty_education_path_removes_the_stored_one() -> None:
+    user = _blank_user()
+    update_user_attributes(user, {"course": "2"})
+
+    update_user_attributes(user, {"education_path": None})
+
+    assert user.education_path is None
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("email", "other@example.com"),
+        ("role", "teacher"),
+        ("group_id", uuid4()),
+        ("is_active", False),
+    ],
+)
+def test_the_listed_account_fields_are_written(field: str, value: object) -> None:
+    user = _blank_user()
+
+    update_user_attributes(user, {field: value})
+
+    assert getattr(user, field) == value
+
+
+def test_unlisted_input_changes_nothing() -> None:
+    user = _blank_user()
+
+    update_user_attributes(
+        user,
+        {
+            "hashed_password": uuid4().hex,
+            "mfa_epoch": 9,
+            "preferences": {"unknown": 1},
+            "profile": {"unknown": 1},
+            "profile_detail": "text",
+            "education_path": {"unknown": 1},
+        },
+    )
+
+    assert user.hashed_password is None
+    assert user.mfa_epoch is None
+    assert not hasattr(user.preferences, "unknown")
+    assert not hasattr(user.profile, "unknown")
+    assert not hasattr(user.education_path, "unknown")

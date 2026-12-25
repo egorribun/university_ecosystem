@@ -10,7 +10,8 @@
 # environment: API_BASE_URL, WS_URL, WS_LOAD_METRICS_URL and
 # WS_LOAD_DISPOSABLE_TARGET_CONFIRMATION=I_UNDERSTAND_SYNTHETIC_DATA.
 # WS_LOAD_SOURCE_IPS (comma-separated, also given to k6 --local-ips) is needed
-# only by profiles that declare more than one source IP.
+# only by profiles that declare more than one source IP. The three URLs must name
+# the local stand (localhost, 127.0.0.0/8 or [::1]); proxy variables are dropped.
 #
 # What this script starts, it stops: k6 and the metrics sampler are ended by
 # process id, the fixture directory (access tokens) is deleted, and with
@@ -113,6 +114,10 @@ fi
 : "${API_BASE_URL:?API_BASE_URL is required}"
 : "${WS_URL:?WS_URL is required}"
 : "${WS_LOAD_METRICS_URL:?WS_LOAD_METRICS_URL is required}"
+# Only the local stand is ever loaded, and never through a proxy.
+unset HTTP_PROXY HTTPS_PROXY ALL_PROXY http_proxy https_proxy all_proxy
+"${PY[@]}" targets --api-base-url "$API_BASE_URL" --ws-url "$WS_URL" \
+  --metrics-url "$WS_LOAD_METRICS_URL"
 [ "${WS_LOAD_DISPOSABLE_TARGET_CONFIRMATION:-}" = "I_UNDERSTAND_SYNTHETIC_DATA" ] ||
   die "set WS_LOAD_DISPOSABLE_TARGET_CONFIRMATION=I_UNDERSTAND_SYNTHETIC_DATA for a disposable project"
 if [ "$PLAN_SOURCE_IPS" -gt 1 ] && [ -z "${WS_LOAD_SOURCE_IPS:-}" ]; then
@@ -175,7 +180,7 @@ trap 'exit 143' TERM
 PROBE_PID=$!
 sleep "$PLAN_PRE_PROBE_S"
 
-K6_ARGS=(run --include-system-env-vars=false --no-usage-report
+K6_ARGS=(run --include-system-env-vars=false --no-usage-report --max-redirects 0
   -e "API_BASE_URL=$API_BASE_URL" -e "WS_URL=$WS_URL"
   -e "WS_LOAD_CONFIG=$(to_native "$RUN_DIR/plan.json")"
   -e "WS_LOAD_FIXTURE=$(to_native "$FIXTURE")"
@@ -207,13 +212,17 @@ restart_hub() {
     --filter "label=com.docker.compose.project=$PROJECT" \
     --filter "label=com.docker.compose.service=ws-hub")"
   [ -n "$hub" ] || die "no ws-hub container in project $PROJECT"
+  HUB_RESTART_STARTED_AT="$(date +%s)"
   docker restart "$hub" > /dev/null
-  date +%s > "$RUN_DIR/hub_restarted_at"
+  HUB_RESTARTED_AT="$(date +%s)"
+  printf '%s\n' "$HUB_RESTARTED_AT" > "$RUN_DIR/hub_restarted_at"
 }
 
 # One loop owns the run: the optional hub restart and the hard time limit.
 LOOP_STARTED=$SECONDS
 RESTARTED=0
+HUB_RESTART_STARTED_AT=0
+HUB_RESTARTED_AT=0
 while kill -0 "$K6_PID" 2> /dev/null; do
   ELAPSED=$((SECONDS - LOOP_STARTED))
   if [ "$PLAN_RESTART_AT_MS" -gt 0 ] && [ "$RESTARTED" -eq 0 ] &&
@@ -238,8 +247,9 @@ sleep "$PLAN_POST_PROBE_S"
 wait "$PROBE_PID" || true
 PROBE_PID=""
 
-printf '{"scenario_started_at":%s,"k6_ended_at":%s,"k6_exit_code":%s}\n' \
-  "$SCENARIO_STARTED_AT" "$K6_ENDED_AT" "$K6_RC" > "$RUN_DIR/run.json"
+printf '{"scenario_started_at":%s,"k6_ended_at":%s,"k6_exit_code":%s,"hub_restart_started_at":%s,"hub_restarted_at":%s}\n' \
+  "$SCENARIO_STARTED_AT" "$K6_ENDED_AT" "$K6_RC" \
+  "$HUB_RESTART_STARTED_AT" "$HUB_RESTARTED_AT" > "$RUN_DIR/run.json"
 # Exit 99 means a k6 threshold failed; the report applies the same rules itself.
 if [ "$K6_RC" -ne 0 ] && [ "$K6_RC" -ne 99 ]; then
   die "k6 exited with $K6_RC; see $RUN_DIR/k6.log"

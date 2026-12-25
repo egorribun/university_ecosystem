@@ -150,7 +150,6 @@ export function EventCreateDialog({ open, onClose, onCreated, language }: EventC
     invalidateUploadGeneration(submitGenerationRef)
     setDraft(INITIAL_DRAFT)
     setSelectedImage(null)
-    setPreview(null)
     setCreatedEventId(null)
     setImageUploadFailed(false)
     setCreationFailed(false)
@@ -221,7 +220,6 @@ export function EventCreateDialog({ open, onClose, onCreated, language }: EventC
         await onCreated(payload)
       }
       if (submitGeneration !== submitGenerationRef.current) return
-      setIsCreating(false)
       handleClose()
     } catch (error) {
       if (submitGeneration !== submitGenerationRef.current) return

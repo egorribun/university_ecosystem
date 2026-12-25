@@ -21,6 +21,16 @@ from scripts.run_mutmut_with_stats import run_mutmut_from_stats
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 
 
+@pytest.fixture(autouse=True)
+def _empty_cache_registry(monkeypatch) -> None:
+    """The runner keeps one pytest cache folder per process id for good.
+
+    A test that asks for one would otherwise get the folder of an earlier test.
+    """
+    monkeypatch.setattr(run_module, "_MUTATION_CACHE_DIR_BY_PID", {})
+    monkeypatch.setattr(run_module, "_MUTATION_OWNED_CACHE_DIR_BY_PID", {})
+
+
 @pytest.mark.parametrize("isolation", ["forkserver", "unknown", None])
 def test_execution_rejects_unsupported_isolation_before_hooks(
     tmp_path, monkeypatch, isolation
@@ -394,8 +404,6 @@ def test_runner_cleans_late_child_database_and_fallback_cache(
     monkeypatch.delenv(run_module._AUTO_DATABASE_DIR_ENV, raising=False)
     monkeypatch.delenv(run_module._DATABASE_MODE_ENV, raising=False)
     monkeypatch.delitem(sys.modules, "tests.conftest", raising=False)
-    monkeypatch.setattr(run_module, "_MUTATION_CACHE_DIR_BY_PID", {})
-    monkeypatch.setattr(run_module, "_MUTATION_OWNED_CACHE_DIR_BY_PID", {})
     cache_root = tmp_path / "cache-root"
     cache_root.mkdir()
     monkeypatch.setattr(run_module.tempfile, "tempdir", str(cache_root))

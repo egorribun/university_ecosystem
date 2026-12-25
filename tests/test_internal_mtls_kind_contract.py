@@ -1220,29 +1220,49 @@ def test_backend_probe_diagnostics_record_stdout_stderr_and_status() -> None:
     ]
 
 
+def _fake_expiring_commands() -> str:
+    # No command waits for real time, so a slow process start changes nothing.
+    # The fake `timeout` hands its options and limit to the command it runs, and
+    # that command records them with its own call. A fake that stands for a
+    # hanging command then returns 124, as an expired `timeout` does. Listing the
+    # backend pod and removing the registry container succeed.
+    return r"""cat >"$WORK_DIR/bin/timeout" <<'FAKE_TIMEOUT'
+#!/usr/bin/env bash
+LIMIT=
+while [[ "$1" == --* ]]; do LIMIT+="$1 "; shift; done
+LIMIT+="$1"
+export LIMIT
+shift
+exec "$@"
+FAKE_TIMEOUT
+cat >"$WORK_DIR/bin/kubectl" <<'FAKE_COMMAND'
+#!/usr/bin/env bash
+printf '%s | %s %s\n' "${LIMIT:-unbounded}" "${0##*/}" "$*" >>"$TRACE"
+case "${0##*/} $*" in
+  'kubectl '*'get pods -o name') echo pod/ue-university-ecosystem-backend-abc ;;
+  'docker rm '*) ;;
+  *) exit 124 ;;
+esac
+FAKE_COMMAND
+for name in docker kind hostname; do cp "$WORK_DIR/bin/kubectl" "$WORK_DIR/bin/$name"; done
+chmod 0700 "$WORK_DIR"/bin/*"""
+
+
 def test_cleanup_continues_after_diagnostic_and_cluster_delete_timeouts() -> None:
-    backend_diagnostics = _shell_function("collect_backend_probe_diagnostics")
-    diagnostics = _shell_function("collect_diagnostics")
-    cleanup = _shell_function("cleanup")
-    assert "timeout 30 kubectl" in backend_diagnostics
-    assert "timeout 30 docker info" in diagnostics
-    assert "timeout 120 kind delete" in cleanup
-    assert "timeout 60 docker rm" in cleanup
     functions = "\n".join(
-        source.replace(
-            "timeout --kill-after=5s 20s ", "timeout --kill-after=0.1s 0.1s "
+        _shell_function(name)
+        for name in (
+            "collect_backend_probe_diagnostics",
+            "collect_diagnostics",
+            "cleanup",
         )
-        .replace("timeout 30 ", "timeout 0.1 ")
-        .replace("timeout 60 ", "timeout 0.1 ")
-        .replace("timeout 120 ", "timeout 0.1 ")
-        for source in (backend_diagnostics, diagnostics, cleanup)
     )
     command = f"""set -euo pipefail
 {functions}
 root="$(mktemp -d)"
 on_exit() {{
   printf 'TRACE_START\\n'
-  cat "$TRACE"
+  sed "s|$WORK_DIR|WORK_DIR|g" "$TRACE"
   if [[ ! -e "$WORK_DIR" ]]; then printf 'WORK_DIR_REMOVED\\n'; fi
   rm -rf "$root"
 }}
@@ -1254,23 +1274,7 @@ printf 'config\\n' >"$KUBECONFIG"
 DIAG_DIR="$WORK_DIR/diagnostics"
 TRACE="$root/trace"
 export TRACE
-cat >"$WORK_DIR/bin/kubectl" <<'FAKE_KUBECTL'
-#!/usr/bin/env bash
-printf 'kubectl %s\\n' "$*" >>"$TRACE"
-exec sleep 5
-FAKE_KUBECTL
-cat >"$WORK_DIR/bin/docker" <<'FAKE_DOCKER'
-#!/usr/bin/env bash
-printf 'docker %s\\n' "$*" >>"$TRACE"
-if [[ "$1" == "rm" ]]; then exit 0; fi
-exec sleep 5
-FAKE_DOCKER
-cat >"$WORK_DIR/bin/kind" <<'FAKE_KIND'
-#!/usr/bin/env bash
-printf 'kind %s\\n' "$*" >>"$TRACE"
-exec sleep 5
-FAKE_KIND
-chmod 0700 "$WORK_DIR/bin/kubectl" "$WORK_DIR/bin/docker" "$WORK_DIR/bin/kind"
+{_fake_expiring_commands()}
 PATH="$WORK_DIR/bin:$PATH"
 export PATH
 DOCKER_DAEMON_ENDPOINT=unix:///var/run/docker.sock
@@ -1300,13 +1304,9 @@ cleanup
         pytest.fail("bounded diagnostics and cleanup did not complete")
     assert result.returncode == 1, result.stderr.decode()
     assert result.stderr.decode().splitlines() == ["cleanup failed: owned kind cluster"]
-    trace = result.stdout.decode()
-    assert "RESULT=FAIL cleanup=1" in trace
-    assert "docker info --format" in trace
-    assert "kubectl -n university-ecosystem get all,serviceaccounts -o wide" in trace
-    assert "kind delete cluster --name owned-cluster" in trace
-    assert "docker rm --force --volumes" in trace
-    assert "WORK_DIR_REMOVED" in trace
+    output = result.stdout.decode().splitlines()
+    assert output[:2] == ["RESULT=FAIL cleanup=1", "TRACE_START"]
+    assert output[2:] == [*_expected_bounded_cleanup_calls(), "WORK_DIR_REMOVED"]
 
 
 def test_script_proves_spire_installation_and_registration_from_repo_manifests() -> (
@@ -3420,3 +3420,51 @@ run_proofs
     result = _bash_command(command)
     assert result.returncode == 0, result.stderr
     assert "FAIL a-gateway-to-backend-mtls-hop\n" in result.stdout.decode()
+
+
+def _expected_bounded_cleanup_calls() -> list[str]:
+    capacity = "--kill-after=5s 20s"
+    registry = "a" * 64
+    pod = "ue-university-ecosystem-backend-abc"
+    agent = "--as=system:serviceaccount:spire:spire-agent"
+    calls = [
+        "30 | docker info --format {{.Name}}",
+        capacity
+        + ' | docker info --format {"cpus":{{.NCPU}},"memoryBytes":{{.MemTotal}}}',
+        "5 | hostname ",
+    ]
+    for namespace in ("university-ecosystem", "spire"):
+        kubectl = f"30 | kubectl -n {namespace}"
+        calls += [
+            f"{kubectl} get all,serviceaccounts -o wide",
+            f"{kubectl} describe pods",
+            f"{kubectl} get events --sort-by=.lastTimestamp",
+            f"{kubectl} get pods -o name",
+            f"{kubectl} logs {pod} --all-containers --prefix --tail=400",
+        ]
+    calls += [
+        "30 | kubectl -n university-ecosystem get pods -o name",
+        f"60 | kubectl -n university-ecosystem exec {pod} -c backend -- "
+        "python -m app.server.internal_mtls probe /health/ready --port 8000",
+        "30 | kubectl get nodes -o wide",
+        capacity + " | kubectl --request-timeout=15s get nodes -o jsonpath="
+        r'{range .items[*]}{.metadata.name}{"\t"}{.status.capacity}{"\t"}'
+        r'{.status.allocatable}{"\n"}{end}',
+        capacity + " | kubectl --request-timeout=15s describe nodes",
+        f"30 | docker logs {registry}",
+        f"30 | docker inspect --type container --format {{{{json .State}}}} {registry}",
+        "30 | docker inspect --type container --format "
+        f"{{{{json .NetworkSettings}}}} {registry}",
+        f"30 | kubectl auth can-i get nodes --subresource=proxy {agent}",
+    ]
+    for verb in ("list", "watch"):
+        calls += [
+            f"30 | kubectl auth can-i {verb} pods --all-namespaces {agent}",
+            f"30 | kubectl auth can-i {verb} nodes {agent}",
+        ]
+    return [
+        *calls,
+        "120 | kind delete cluster --name owned-cluster "
+        "--kubeconfig WORK_DIR/kubeconfig",
+        f"60 | docker rm --force --volumes {registry}",
+    ]

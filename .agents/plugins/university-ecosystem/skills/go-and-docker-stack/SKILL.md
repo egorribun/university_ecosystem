@@ -34,6 +34,6 @@ Always use `bash -c` (not a login shell) so the container's Go `PATH` is preserv
 - Required health checks:
   - Backend: `/health/ready`
   - File processor: `grpc_health_probe -addr=:50051`
-  - Prometheus: `/-/healthy` | Grafana: `/api/health` | imgproxy: `imgproxy health`
+  - Prometheus: `/-/healthy` | Grafana: `/api/health`
   - Temporal: `BIND_ON_IP=0.0.0.0` on Compose bridge network.
 - Never commit raw `docker compose -f docker-compose.full.yml` invocations in scripts/hooks (blocked by `.husky/pre-commit`); use `bash scripts/dc.sh <args>` / `pwsh scripts/dc.ps1 <args>` for safe cwd-independent Compose commands (preserving the ADR-042 legacy MinIO volume guard) and `start-docker.ps1` for the full local stand.

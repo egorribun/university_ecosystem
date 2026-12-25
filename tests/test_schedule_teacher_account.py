@@ -23,6 +23,7 @@ from app.models.domain_events import StoredEvent
 from app.schemas import schemas
 from app.services import schedule_teacher_links as teacher_links
 from app.services.audit_service import get_secure_audit_service
+from app.services.schedule_teacher_links import list_unlinked_teachers
 from tests.fixtures.auth.auth_fixtures import create_access_token
 
 pytestmark = pytest.mark.asyncio
@@ -605,3 +606,42 @@ async def test_a_bulk_link_records_each_lesson_in_the_schedule_history(
         str(lesson_row.id),
     )
     assert event.payload["schedule_id"] == str(lesson_row.id)
+
+
+async def test_unlinked_names_and_their_groups_are_listed_in_order(
+    db_session: AsyncSession,
+) -> None:
+    # Created in the opposite order of their names; two groups share a name.
+    later, earlier, namesake, unnamed = (
+        models.Group(name=name) for name in ("B-2", "A-1", "B-2", None)
+    )
+    for group in (later, earlier, namesake, unnamed):
+        db_session.add(group)
+        await db_session.flush()
+    for teacher, group in (
+        ("Zed", later),
+        ("Zed", earlier),
+        ("Zed", earlier),
+        ("Ada", later),
+        ("Ada", namesake),
+        ("Mia", unnamed),
+    ):
+        db_session.add(
+            models.Schedule(
+                group_id=group.id,
+                subject="Algebra",
+                teacher=teacher,
+                weekday="monday",
+                start_time=datetime(1970, 1, 5, 9, 0),
+                end_time=datetime(1970, 1, 5, 9, 45),
+            )
+        )
+    await db_session.commit()
+
+    found = await list_unlinked_teachers(db_session)
+
+    assert found == [
+        ("Ada", 2, ["B-2", "B-2"]),
+        ("Mia", 1, [""]),
+        ("Zed", 3, ["A-1", "B-2"]),
+    ]

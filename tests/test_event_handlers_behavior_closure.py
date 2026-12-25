@@ -1030,13 +1030,31 @@ async def test_comment_notification_skips_deleted_comment_before_loading_sources
     monkeypatch.setattr(event_handlers, "async_session", lambda: _session(db))
     monkeypatch.setattr(event_handlers, "notify_about_comment", notify)
 
-    await event_handlers.handle_news_comment_created_notification(
-        NewsCommentCreated(comment_id=comment_id, locale="en")
-    )
+    # A known tenant: the comment is really gone, so the event is finished.
+    event = NewsCommentCreated(comment_id=comment_id, locale="en")
+    vars(event.metadata)["tenant_id"] = str(uuid4())
+    await event_handlers.handle_news_comment_created_notification(event)
 
     db.get.assert_awaited_once_with(event_handlers.models.NewsComment, comment_id)
     notify.assert_not_awaited()
     db.commit.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_comment_notification_keeps_retry_evidence_without_tenant_scope(
+    monkeypatch,
+):
+    from app.core.events import NewsCommentCreated
+
+    db = AsyncMock()
+    db.get.return_value = None
+    monkeypatch.setattr(event_handlers, "async_session", lambda: _session(db))
+
+    # A hidden row looks like a deleted one: the event must not be acknowledged.
+    with pytest.raises(RuntimeError, match="unavailable without tenant scope"):
+        await event_handlers.handle_news_comment_created_notification(
+            NewsCommentCreated(comment_id=uuid4(), locale="en")
+        )
 
 
 @pytest.mark.asyncio

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react"
 import { Camera as PhotoCamera } from "lucide-react"
+import { textProcessingError } from "@/features/news/textProcessingError"
 import { Dialog, DialogActions, DialogContent, DialogTitle } from "@/components/settings"
 import SmartImage from "@/components/media/SmartImage"
 import { Button } from "@/components/ui/Button"
@@ -192,8 +193,8 @@ export function NewsDetailEditDialog({
       )
       onSuccess(t("news:notifications.updated"))
       handleClose()
-    } catch {
-      onError(t("news:notifications.savedError"))
+    } catch (error) {
+      onError(textProcessingError(error, t) ?? t("news:notifications.savedError"))
     } finally {
       setSaving(false)
     }
