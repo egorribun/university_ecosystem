@@ -1,9 +1,4 @@
 import * as Sentry from "@sentry/react"
-import { hideSearchTextInEvent } from "@/utils/searchPrivacy"
-
-// Registered here, in the module the app always loads before the deferred
-// Sentry.init, so that no report can be sent without it.
-Sentry.addEventProcessor(hideSearchTextInEvent)
 
 const sentryCaptureException = Sentry.captureException
 const sentryCaptureMessage = Sentry.captureMessage

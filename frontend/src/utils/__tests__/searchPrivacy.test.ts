@@ -2,7 +2,7 @@ import * as Sentry from "@sentry/react"
 import axios from "axios"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 
-import "@/app/logger"
+import "@/utils/searchPrivacySpans"
 import { hideSearchText, hideSearchTextInEvent } from "@/utils/searchPrivacy"
 
 const TYPED = "zzanna"
@@ -71,6 +71,9 @@ describe("hideSearchText with the secrets of mailed links", () => {
     // The query or fragment alone, as a span attribute holds it.
     [`token=${mailed}`, "token=REDACTED"],
     [`#token=${mailed}`, "#token=REDACTED"],
+    // A request body kept as text.
+    [`{"token":"${mailed}","lang":"ru"}`, '{"token":"REDACTED","lang":"ru"}'],
+    [`body: { "legacy-Token" : "${mailed}" }`, 'body: { "legacy-Token" : "REDACTED" }'],
     // A link sent long ago carries it as a part of the path.
     [`/reset-password/${mailed}`, "/reset-password/REDACTED"],
     [

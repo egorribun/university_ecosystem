@@ -5,16 +5,15 @@
  * secret of a mailed password reset or e-mail change link.
  */
 // An apostrophe does not end a value: encodeURIComponent and axios send it as it is.
-const PARAMETER = /((?:^|[?&])(?:q|search|query|full_name|location|loc)=)[^&#\s"]*/gi
+// The token of a mailed link travels in the fragment, in the query of a link sent
+// earlier, or in a request body kept as text.
+const PARAMETER =
+  /((?:^|[?&#])(?:q|search|query|full_name|location|loc|(?:legacy-)?token)=|"(?:legacy-)?token"\s*:\s*")[^&#\s"]*/gi
 // A sign-in redirect carries the address it returns to, percent-encoded, at
 // times more than once (up to four times here). The "=" may have stayed as it is.
 const ENCODED_PARAMETER =
-  /(%(?:25){0,3}(?:3F|26)(?:q|search|query|full_name|location|loc)(?:%(?:25){0,3}3D|=))(?:(?!%26|%23)[^&#\s"])*/gi
-// The secret travels in the fragment. A link sent earlier has it in the query,
-// and the oldest reset links have it as a part of the path.
-const LINK_TOKEN = /((?:^|[?&#])(?:legacy-)?token=)[^&#\s"]*/gi
-const ENCODED_LINK_TOKEN =
-  /(%(?:25){0,3}(?:3F|26|23)(?:legacy-)?token(?:%(?:25){0,3}3D|=))(?:(?!%26|%23)[^&#\s"])*/gi
+  /(%(?:25){0,3}(?:3F|26|23)(?:q|search|query|full_name|location|loc|(?:legacy-)?token)(?:%(?:25){0,3}3D|=))(?:(?!%26|%23)[^&#\s"])*/gi
+// The oldest reset links carry the token as a part of the path.
 const PATH_TOKEN = /(reset-password(?:\/|%(?:25){0,3}2F))[^/?#&%\s"']+/gi
 // The engine keeps a stack entry for every character of an encoded value and
 // throws on a few million, so a longer text is cut: the rest is not reported.
@@ -25,8 +24,6 @@ export function hideSearchText(value: string): string {
     .slice(0, LIMIT)
     .replace(PARAMETER, "$1REDACTED")
     .replace(ENCODED_PARAMETER, "$1REDACTED")
-    .replace(LINK_TOKEN, "$1REDACTED")
-    .replace(ENCODED_LINK_TOKEN, "$1REDACTED")
     .replace(PATH_TOKEN, "$1REDACTED")
   return value.length > LIMIT ? `${hidden}[TRUNCATED]` : hidden
 }
