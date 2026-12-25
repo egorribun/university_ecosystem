@@ -19,6 +19,7 @@ from app.auth.fingerprint import (
     _compute_fingerprint_hash,
     get_suspicious_activity_detector,
 )
+from tests.helpers.log_events import captured_log_events
 
 
 def _fp(user_agent: str, accept_language: str, ip: str) -> SessionFingerprint:
@@ -251,3 +252,29 @@ def test_fingerprint_mismatch_eviction_complex_branches() -> None:
     d2.check_fingerprint_mismatch(uid2, sid, stored, current)
     assert uid1 in d2._user_index
     assert len(d2._user_index[uid1]) == 1
+
+
+def test_an_account_without_events_has_an_empty_history() -> None:
+    from uuid import uuid4
+
+    from app.auth.fingerprint import SuspiciousActivityDetector
+
+    assert SuspiciousActivityDetector().get_recent_events(user_id=uuid4()) == []
+
+
+def test_a_changed_language_alone_is_a_low_severity_record() -> None:
+    from app.auth import fingerprint as fingerprint_module
+
+    with captured_log_events(fingerprint_module) as events:
+        event = SuspiciousActivityDetector().check_fingerprint_mismatch(
+            uuid.uuid4(),
+            uuid.uuid4(),
+            _fp("agent", "en", "192.0.2.1"),
+            _fp("agent", "ru", "192.0.2.1"),
+        )
+
+    assert event is not None
+    assert event.severity == "low"
+    assert [(entry["event"], entry["log_level"]) for entry in events] == [
+        ("Suspicious activity detected", "debug")
+    ]

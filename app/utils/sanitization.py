@@ -386,8 +386,7 @@ def truncate(text: str, max_length: int, suffix: str = "...") -> str:
     Returns:
         Truncated text
     """
-    if max_length <= 0:
-        return ""
+    max_length = max(max_length, 0)
     if not text or len(text) <= max_length:
         return text
     if max_length <= len(suffix):

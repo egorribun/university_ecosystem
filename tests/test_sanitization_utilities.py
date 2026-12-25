@@ -6,6 +6,10 @@ sanitize_email, sanitize_url, strip_control_chars, truncate, sanitize_optional_t
 
 from __future__ import annotations
 
+from pathlib import Path
+
+import pytest
+
 from app.utils.sanitization import (
     sanitize_email,
     sanitize_filename,
@@ -380,3 +384,22 @@ def test_sanitize_optional_text_bytes_with_invalid_utf8():
     # \xff\xfe is invalid UTF-8 and yields empty string after ignore-decoding -> None
     result = sanitize_optional_text(b"\xff\xfe")
     assert result is None
+
+
+def test_sanitize_path_refuses_a_nul_byte_before_resolving(tmp_path, monkeypatch):
+    # Some resolvers accept a NUL byte, so the refusal must not depend on them.
+    monkeypatch.setattr(Path, "resolve", lambda self, strict=False: self)
+
+    assert sanitize_path("a\x00b", tmp_path) is None
+
+
+def test_sanitize_filename_cuts_a_name_that_ends_in_a_dot():
+    assert sanitize_filename("abcdefgh.", max_length=5) == "abcde"
+
+
+@pytest.mark.parametrize(
+    ("max_length", "expected"),
+    [(-1, ""), (0, ""), (1, "."), (2, "..")],
+)
+def test_truncate_below_the_suffix_length(max_length, expected):
+    assert truncate("Hello World", max_length) == expected
