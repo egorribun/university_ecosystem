@@ -394,6 +394,11 @@ def _arrange_pass(
         data.exit_code_by_key[_UNREACHED_NAME] = None
         if run_error is not None:
             raise run_error
+        survivor = {"mapped_tests": 1, "run_tests": 1}
+        survivor |= {"mapped_seconds": 2.0, "run_seconds": 2.0}
+        (tmp_path / "confirmation.json").write_text(
+            json.dumps({"rounds": {_SURVIVOR_NAME: survivor}}), encoding="utf-8"
+        )
 
     monkeypatch.setattr(pg, "server", _Server)
     monkeypatch.setattr(pg, "prepare_databases", lambda _url: {"A": "b"})
@@ -441,6 +446,12 @@ def test_the_pass_keeps_its_kills_and_leaves_the_rest_as_survivors(
         "killed": [_KILLED_NAME],
         "survived": [_SURVIVOR_NAME],
         "no_verdict": [_UNREACHED_NAME],
+        "unrun": {
+            _UNREACHED_NAME: {
+                "tests": 1,
+                "seconds": sum(pg.POSTGRES_TESTS[_COVERED].values()),
+            }
+        },
     }
 
 
@@ -464,3 +475,49 @@ def test_a_pass_that_cannot_run_fails_the_shard(
 
     assert pg._STATS_PATH.read_bytes() == b"full map"
     assert not report.with_name("postgres-pass.json").exists()
+
+
+def test_a_survivor_of_a_cut_postgres_round_is_unrun(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(pg, "POSTGRES_TESTS", {_COVERED: {"a": 1.0, "b": 3.0}})
+    cut = {"mapped_tests": 2, "run_tests": 1}
+    cut |= {"mapped_seconds": 4.0, "run_seconds": 1.0}
+    outcomes = {"survived": [_SURVIVOR_NAME], "no_verdict": []}
+
+    assert pg._unrun(outcomes, {_SURVIVOR_NAME: cut}) == {
+        _SURVIVOR_NAME: {"tests": 1, "seconds": 3.0}
+    }
+
+
+def test_an_unrun_survivor_becomes_a_survivor_of_a_cut_map(tmp_path: Path) -> None:
+    """The gate and the summary read ``run_tests < mapped_tests`` as a cut."""
+    report = tmp_path / "confirmation.json"
+    whole = {"mapped_tests": 5, "run_tests": 5}
+    whole |= {"mapped_seconds": 9.0, "run_seconds": 9.0}
+    report.write_text(
+        json.dumps({"rounds": {_SURVIVOR_NAME: whole}, "survivors": {}}),
+        encoding="utf-8",
+    )
+    missing = {"tests": 2, "seconds": 4.0}
+    report.with_name("postgres-pass.json").write_text(
+        json.dumps({"unrun": {_SURVIVOR_NAME: missing, _UNREACHED_NAME: missing}}),
+        encoding="utf-8",
+    )
+
+    pg.mark_unrun(report)
+
+    assert json.loads(report.read_text(encoding="utf-8"))["rounds"] == {
+        _SURVIVOR_NAME: {
+            "mapped_tests": 7,
+            "run_tests": 5,
+            "mapped_seconds": 13.0,
+            "run_seconds": 9.0,
+        }
+    }
+
+
+def test_nothing_is_marked_without_a_postgres_pass(tmp_path: Path) -> None:
+    pg.mark_unrun(tmp_path / "confirmation.json")
+
+    assert not (tmp_path / "confirmation.json").exists()

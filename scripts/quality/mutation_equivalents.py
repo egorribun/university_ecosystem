@@ -746,6 +746,11 @@ def _backend_record_errors(
     return []
 
 
+# The status of a survivor whose confirmation ran only a part of its test map.
+# It is no equivalent: a test that did not run may kill it.
+CUT_SURVIVOR_STATUS = "survived, map cut"
+
+
 def accept_backend_equivalents(
     registry: Mapping[str, Any],
     statuses: Mapping[str, str],
@@ -775,6 +780,8 @@ def accept_backend_equivalents(
     for record in backend_records(registry):
         status = statuses.get(record["mutant"])
         if status is None and partial:
+            continue
+        if status == CUT_SURVIVOR_STATUS:
             continue
         record_errors = _backend_record_errors(
             record,

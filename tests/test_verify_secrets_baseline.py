@@ -61,6 +61,8 @@ def _cleanup1212_key(path: pathlib.Path) -> str | None:
         **(globals().get("_AMMONIA427_PINS") or {}),
         **(globals().get("_IMGPROXY_PINS") or {}),
         **(globals().get("_KINDEDGE_PINS") or {}),
+        **(globals().get("_SHARDCTL_PINS") or {}),
+        **(globals().get("_MUTROUNDS_PINS") or {}),
     }
     if key in sources or key in _CLEANUP1212_RENAMES or key in newer:
         return key
@@ -70120,6 +70122,8 @@ _KINDEDGE_REVERSALS = {
 
 
 def _kindedge_source_predecessor(path: str, actual: bytes) -> bytes:
+    # The newer server logger layer restores its exact predecessor first.
+    actual = _shardctl_source_if_current(path, actual)
     # Older layers name the renamed proof script by its previous path.
     bound = _cleanup1212_live_path(path)
     pins = _KINDEDGE_PINS.get(bound)
@@ -70141,6 +70145,8 @@ def _kindedge_source_predecessor(path: str, actual: bytes) -> bytes:
 
 
 def _kindedge_source_if_current(path: str, actual: bytes) -> bytes:
+    # The newer server logger layer restores its exact predecessor first.
+    actual = _shardctl_source_if_current(path, actual)
     bound = _cleanup1212_live_path(path)
     if (
         not isinstance(actual, _ProjectedDigest)
@@ -70231,3 +70237,241 @@ def test_kindedge_structural_checks_decide_for_a_pinned_edit(
     )
     with pytest.raises(AssertionError, match="SHA-256 changed"):
         _kindedge_source_predecessor(path, changed)
+
+
+# The access-log proof starts the server loggers without handlers (2026-12-25).
+# gunicorn leaves its access logger non-propagating, so in a process that already
+# built a gunicorn Logger pytest attaches its capture handlers there and the
+# proof failed on unchanged code. The contract file is pinned whole, so this
+# newest restore-only layer gives every older layer the exact previous bytes. No
+# line that a policy record binds changes, and no record or identity changes.
+_SHARDCTL_CONTRACT = "tests/test_docker_startup_contracts.py"
+# path -> (exact predecessor digest, exact current digest)
+_SHARDCTL_PINS = {
+    _SHARDCTL_CONTRACT: (
+        bytes.fromhex(
+            "a2 fe f0 79 32 d1 9c 30 a2 39 1c d0 dc 9c 87 29"
+            " d1 b0 0f 95 d2 1a 69 bb 3a 26 cf c6 7a c2 9d 99"
+        ),
+        bytes.fromhex(
+            "7c 0d 03 a7 3e f2 a1 2f 3a 7d 96 41 49 2e 92 f9"
+            " dc 38 bc 4d eb 5a ae 5e e3 87 ad a4 57 cd a3 3d"
+        ),
+    ),
+}
+# (current fragment, predecessor fragment)
+_SHARDCTL_REVERSAL = (
+    (
+        b'    access = logging.getLogger("uvicorn.access")\n'
+        b"    # gunicorn's Logger and the worker change these loggers and leave gunicorn's\n"
+        b"    # non-propagating, where pytest then attaches its capture handlers. Start\n"
+        b"    # without handlers, as the server process does, and restore them afterwards.\n"
+        b"    for name in (\n"
+        b'        "gunicorn.access",\n'
+        b'        "gunicorn.error",\n'
+        b'        "uvicorn.access",\n'
+        b'        "uvicorn.error",\n'
+        b"    ):\n"
+        b"        logger = logging.getLogger(name)\n"
+        b'        monkeypatch.setattr(logger, "handlers", [])\n'
+        b'        monkeypatch.setattr(logger, "propagate", logger.propagate)\n'
+    ),
+    (
+        b'    access = logging.getLogger("uvicorn.access")\n'
+        b'    error = logging.getLogger("uvicorn.error")\n'
+        b"    for logger in (access, error):\n"
+        b'        monkeypatch.setattr(logger, "handlers", list(logger.handlers))\n'
+        b'        monkeypatch.setattr(logger, "propagate", logger.propagate)\n'
+    ),
+)
+
+
+def _shardctl_source_predecessor(path: str, actual: bytes) -> bytes:
+    pins = _SHARDCTL_PINS.get(path)
+    if isinstance(actual, _ProjectedDigest) or pins is None:
+        return actual
+    previous, current = pins
+    digest = hashlib.sha256(actual).digest()
+    if digest == previous:
+        return actual
+    message = f"conditional disposition source file SHA-256 changed: {path}"
+    assert digest == current, message
+    current_fragment, predecessor_fragment = _SHARDCTL_REVERSAL
+    assert actual.count(current_fragment) == 1, message
+    assert actual.count(predecessor_fragment) == 0, message
+    restored = actual.replace(current_fragment, predecessor_fragment, 1)
+    assert hashlib.sha256(restored).digest() == previous, message
+    return restored
+
+
+def _shardctl_source_if_current(path: str, actual: bytes) -> bytes:
+    # The newer confirmation rounds layer restores its exact predecessor first.
+    actual = _mutrounds_source_if_current(path, actual)
+    if (
+        not isinstance(actual, _ProjectedDigest)
+        and path in _SHARDCTL_PINS
+        and hashlib.sha256(actual).digest() == _SHARDCTL_PINS[path][1]
+    ):
+        return _shardctl_source_predecessor(path, actual)
+    return actual
+
+
+def _shardctl_live_bytes() -> bytes:
+    return (_CLEANUP1212_ROOT / _SHARDCTL_CONTRACT).read_bytes()
+
+
+def test_shardctl_restores_the_exact_predecessor() -> None:
+    path = _SHARDCTL_CONTRACT
+    previous, current = _SHARDCTL_PINS[path]
+    live = _shardctl_live_bytes()
+    assert hashlib.sha256(live).digest() == current
+    restored = _shardctl_source_predecessor(path, live)
+    assert hashlib.sha256(restored).digest() == previous
+    assert _shardctl_source_predecessor(path, restored) == restored
+    assert _shardctl_source_if_current(path, live) == restored
+    assert _shardctl_source_if_current(path, restored) == restored
+    # An unknown generation passes through to the older layers unchanged.
+    assert _shardctl_source_if_current(path, live + b"\n") == live + b"\n"
+    assert _shardctl_source_predecessor("unrelated", b"same") == b"same"
+    assert _shardctl_source_if_current("unrelated", b"same") == b"same"
+    # The layers below see the generation they pinned.
+    assert _kindedge_source_if_current(path, live) == restored
+    assert _imgproxy_source_if_current(path, live) == _imgproxy_source_if_current(
+        path, restored
+    )
+
+
+@pytest.mark.parametrize("mutation", ["duplicate", "missing", "moved"])
+def test_shardctl_structural_checks_decide_for_a_pinned_edit(
+    mutation: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = _SHARDCTL_CONTRACT
+    actual = _shardctl_live_bytes()
+    current_fragment, predecessor_fragment = _SHARDCTL_REVERSAL
+    if mutation == "duplicate":
+        changed = actual.replace(current_fragment, current_fragment * 2, 1)
+    elif mutation == "missing":
+        changed = actual.replace(current_fragment, b"", 1)
+    else:
+        changed = actual.replace(current_fragment, predecessor_fragment, 1)
+        changed += current_fragment
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _shardctl_source_predecessor(path, changed)
+    previous, _current = _SHARDCTL_PINS[path]
+    # Pin the edited bytes as current so only the fragment checks decide.
+    monkeypatch.setitem(
+        _SHARDCTL_PINS, path, (previous, hashlib.sha256(changed).digest())
+    )
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _shardctl_source_predecessor(path, changed)
+
+
+# The survivor confirmation runs in rounds and the shard planner balances by its
+# cost (2026-12-25). The reviewed contract of the full backend run carries the
+# planner's new argument and the new wording of one failure reason in its reverse
+# hunks. This newest restore-only layer gives every older layer the exact previous
+# bytes. The file is bound by digest pins only, so no record or identity changes.
+_MUTROUNDS_CONTRACT = "tests/test_full_backend_reusable_contract.py"
+# path -> (exact predecessor digest, exact current digest)
+_MUTROUNDS_PINS = {
+    _MUTROUNDS_CONTRACT: (
+        bytes.fromhex(
+            "88 64 75 75 b3 63 ca 08 c4 b9 e7 68 4f ff c6 93"
+            " 29 ad f8 ac 22 36 94 01 f9 8e a6 4a 10 de 91 3a"
+        ),
+        bytes.fromhex(
+            "65 2a 4d b0 d1 36 d2 56 7c 40 92 07 8a ab 1b d2"
+            " ad f4 a0 d5 13 df 33 9f 74 71 88 43 db f3 15 1a"
+        ),
+    ),
+}
+# (current fragment, predecessor fragment)
+_MUTROUNDS_REVERSALS = (
+    (
+        b'            --max-timeout-seconds "$MUTMUT_SHARD_CEILING_SECONDS" \\\n'
+        b"            --confirmation-stats mutants/mutmut-stats-full.json \\\n"
+        b"            --output-directory",
+        b'            --max-timeout-seconds "$MUTMUT_SHARD_CEILING_SECONDS" \\\n'
+        b"            --output-directory",
+    ),
+    (
+        b"survivors the box never ran stay unconfirmed",
+        b"survivors outside the confirmation box stay unconfirmed",
+    ),
+)
+
+
+def _mutrounds_source_predecessor(path: str, actual: bytes) -> bytes:
+    pins = _MUTROUNDS_PINS.get(path)
+    if isinstance(actual, _ProjectedDigest) or pins is None:
+        return actual
+    previous, current = pins
+    digest = hashlib.sha256(actual).digest()
+    if digest == previous:
+        return actual
+    message = f"conditional disposition source file SHA-256 changed: {path}"
+    assert digest == current, message
+    restored = actual
+    for current_fragment, predecessor_fragment in _MUTROUNDS_REVERSALS:
+        assert restored.count(current_fragment) == 1, message
+        assert restored.count(predecessor_fragment) == 0, message
+        restored = restored.replace(current_fragment, predecessor_fragment, 1)
+    assert hashlib.sha256(restored).digest() == previous, message
+    return restored
+
+
+def _mutrounds_source_if_current(path: str, actual: bytes) -> bytes:
+    if (
+        not isinstance(actual, _ProjectedDigest)
+        and path in _MUTROUNDS_PINS
+        and hashlib.sha256(actual).digest() == _MUTROUNDS_PINS[path][1]
+    ):
+        return _mutrounds_source_predecessor(path, actual)
+    return actual
+
+
+def _mutrounds_live_bytes() -> bytes:
+    return (_CLEANUP1212_ROOT / _MUTROUNDS_CONTRACT).read_bytes()
+
+
+def test_mutrounds_restores_the_exact_predecessor() -> None:
+    path = _MUTROUNDS_CONTRACT
+    previous, current = _MUTROUNDS_PINS[path]
+    live = _mutrounds_live_bytes()
+    assert hashlib.sha256(live).digest() == current
+    restored = _mutrounds_source_predecessor(path, live)
+    assert hashlib.sha256(restored).digest() == previous
+    assert _mutrounds_source_predecessor(path, restored) == restored
+    assert _mutrounds_source_if_current(path, live) == restored
+    assert _mutrounds_source_if_current(path, restored) == restored
+    # An unknown generation passes through to the older layers unchanged.
+    assert _mutrounds_source_if_current(path, live + b"\n") == live + b"\n"
+    assert _mutrounds_source_predecessor("unrelated", b"same") == b"same"
+    assert _mutrounds_source_if_current("unrelated", b"same") == b"same"
+    # The layers below see the generation they pinned.
+    assert _shardctl_source_if_current(path, live) == restored
+
+
+@pytest.mark.parametrize("mutation", ["duplicate", "missing", "moved"])
+def test_mutrounds_structural_checks_decide_for_a_pinned_edit(
+    mutation: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = _MUTROUNDS_CONTRACT
+    actual = _mutrounds_live_bytes()
+    current_fragment, predecessor_fragment = _MUTROUNDS_REVERSALS[0]
+    if mutation == "duplicate":
+        changed = actual.replace(current_fragment, current_fragment * 2, 1)
+    elif mutation == "missing":
+        changed = actual.replace(current_fragment, b"", 1)
+    else:
+        changed = actual.replace(current_fragment, predecessor_fragment, 1)
+        changed += current_fragment
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _mutrounds_source_predecessor(path, changed)
+    previous, _current = _MUTROUNDS_PINS[path]
+    # Pin the edited bytes as current so only the fragment checks decide.
+    monkeypatch.setitem(
+        _MUTROUNDS_PINS, path, (previous, hashlib.sha256(changed).digest())
+    )
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _mutrounds_source_predecessor(path, changed)

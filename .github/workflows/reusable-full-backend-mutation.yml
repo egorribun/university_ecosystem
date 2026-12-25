@@ -767,6 +767,7 @@ jobs:
             --control-cycle-reserve-seconds 1 \
             --metadata-startup-reserve-seconds 120 \
             --max-timeout-seconds "$MUTMUT_SHARD_CEILING_SECONDS" \
+            --confirmation-stats mutants/mutmut-stats-full.json \
             --output-directory mutants/mutmut-full-plan
           for shard in $(seq 1 128); do
             printf -v shard_file 'shard-%02d.txt' "$shard"
@@ -1259,7 +1260,7 @@ jobs:
               fi
             fi
 
-            MUTMUT_FAILURE_REASON="verifying final exact execution; survivors outside the confirmation box stay unconfirmed (confirmation.json)"
+            MUTMUT_FAILURE_REASON="verifying final exact execution; survivors the box never ran stay unconfirmed (confirmation.json)"
             uv run python scripts/export_mutmut_shard_stats.py \
               --selected-file /tmp/mutmut-shard.txt \
               --verify-exact-execution "$MUTMUT_EVIDENCE_DIR/execution-plan.json" \
