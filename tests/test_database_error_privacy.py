@@ -751,6 +751,19 @@ def test_only_the_span_of_a_statement_is_named(
     )
 
 
+def test_another_error_of_a_statement_is_not_written_on_its_span() -> None:
+    statement = TracerProvider().get_tracer(__name__).start_span("SELECT")
+    context = SimpleNamespace(
+        sqlalchemy_exception=None,
+        original_exception=ValueError("plain"),
+        execution_context=SimpleNamespace(_otel_span=statement),
+    )
+
+    span_privacy._name_database_error(context)
+
+    assert "db.error" not in (statement.attributes or {})
+
+
 def test_an_engine_without_instrumentation_names_no_span() -> None:
     exported = InMemorySpanExporter()
     provider = TracerProvider()
