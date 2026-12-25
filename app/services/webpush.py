@@ -665,28 +665,38 @@ def _webpush_topic_header(topic: str) -> str:
 
 
 _TOPIC_KEY_PURPOSE: Final = b"ue-webpush-topic-v1"
+# Payload data field naming one administrator announcement, which has no
+# stored notification of its own.
+ANNOUNCEMENT_KEY: Final = "announcementKey"
 
 
-def _webpush_replacement_header(topic: str, data: Mapping[str, Any]) -> str:
+def _webpush_replacement_header(
+    topic: str, data: Mapping[str, Any], recipient: object
+) -> str:
     """Name what an undelivered message may be replaced by (RFC 8030, 5.4).
 
     A stored notification replaces only itself, so a retry does not pile up;
-    ordinary messages of one chat also replace each other. The value is keyed
+    ordinary messages of one chat also replace each other. An announcement is
+    replaced only by a resend of the same announcement. The value is keyed
     per recipient: the push service can neither guess a chat from it nor link
     two recipients of the same chat.
     """
     notification_id = data.get("notificationId")
-    if not notification_id:
+    announcement = data.get(ANNOUNCEMENT_KEY)
+    if notification_id:
+        notification_type = data.get("type")
+        subject = (
+            data.get("url")
+            if notification_type == CHAT_MESSAGE_NOTIFICATION_TYPE
+            else notification_id
+        )
+        material = json.dumps(
+            [topic, data.get("recipientUserId"), notification_type, subject]
+        )
+    elif announcement:
+        material = json.dumps([topic, str(recipient), "announcement", announcement])
+    else:
         return _webpush_topic_header(topic)
-    notification_type = data.get("type")
-    subject = (
-        data.get("url")
-        if notification_type == CHAT_MESSAGE_NOTIFICATION_TYPE
-        else notification_id
-    )
-    material = json.dumps(
-        [topic, data.get("recipientUserId"), notification_type, subject]
-    )
     # The symmetric secret_key, which every worker has. settings.SECRET_KEY
     # is the JWT signing key, whose file only the API process mounts.
     key = hmac.digest(settings.secret_key.encode(), _TOPIC_KEY_PURPOSE, "sha256")
@@ -706,7 +716,7 @@ def send_web_push(sub: PushSubscription, data: dict[str, Any]) -> WebPushResult:
     topic = meta.get("topic")
     if topic:
         headers["Topic"] = _webpush_replacement_header(
-            str(topic), normalized_payload["data"]
+            str(topic), normalized_payload["data"], getattr(sub, "user_id", None)
         )
     stored_endpoint = str(sub.endpoint)
     endpoint = stored_endpoint.strip()
