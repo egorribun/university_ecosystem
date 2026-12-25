@@ -14,7 +14,9 @@ unmutated control per test subset, and a kill only for a test that failed.
 ``--reuse-generated-universe`` additionally validates the
 planner's content-addressed source/metadata snapshot and skips only mutmut's
 duplicate source-generation phase. ``--confirm-survivors`` is the second pass
-over the first pass's survivors under the full map, inside a time box. Watchdogs,
+over the first pass's survivors under the full map, inside a time box; before
+it, ``scripts.mutmut_postgres_pass`` asks the PostgreSQL tests about the
+survivors of the modules they cover, out of the same box. Watchdogs,
 exact selection, and result persistence remain mutmut's own dependency-pinned
 implementation.
 """
@@ -37,6 +39,7 @@ from typing import Any
 
 if not __package__:  # pragma: no cover - direct CI script entry point
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from scripts import mutmut_postgres_pass
 from scripts.mutmut_controlled_runner import (
     UNJUDGED_EXIT_CODE,
     ControlledRunner,
@@ -245,14 +248,35 @@ def _dispose_inherited_database() -> None:
     database._read_session_factory = None
 
 
+def _rebind_child_database(database_url: str) -> None:
+    """Point the environment, the settings and the engine of a worker at one file."""
+
+    from app.core.config import settings
+
+    settings.database_url = database_url
+    # The harness authorizes a database reset only while the environment, the
+    # settings and the engine name one database. A worker that rebinds only the
+    # settings fails every test during setup, which mutmut records as a kill.
+    os.environ["DATABASE_URL"] = database_url
+    # A worker database never has a read replica.  Clearing this prevents an
+    # inherited replica engine from reintroducing a shared path.
+    settings.database_read_replica_url = None
+
+
 def _isolate_mutation_child_database() -> Path | None:
     """Allocate a fresh harness SQLite file for a forked mutmut worker.
 
     Returns the owned directory so the caller can remove it before mutmut's
-    child uses ``os._exit`` (which does not run atexit handlers).  Explicit
-    databases and PostgreSQL mutation runs are intentionally untouched.
+    child uses ``os._exit`` (which does not run atexit handlers).  A worker of
+    the PostgreSQL pass gets its own copy of the migrated database instead;
+    other explicit databases are intentionally untouched.
     """
 
+    postgres_url = mutmut_postgres_pass.worker_database_url()
+    if postgres_url is not None:
+        _dispose_inherited_database()
+        _rebind_child_database(postgres_url)
+        return None
     if os.environ.get(_DATABASE_MODE_ENV) != "harness-sqlite":
         return None
     if not os.environ.get(_AUTO_DATABASE_URL_ENV):
@@ -264,16 +288,7 @@ def _isolate_mutation_child_database() -> Path | None:
     worker_id = os.environ.get("PYTEST_XDIST_WORKER")
     database_url = test_bootstrap._create_automatic_sqlite_database_url(worker_id)
 
-    from app.core.config import settings
-
-    settings.database_url = database_url
-    # The harness authorizes a database reset only while the environment, the
-    # settings and the engine name one database. A worker that rebinds only the
-    # settings fails every test during setup, which mutmut records as a kill.
-    os.environ["DATABASE_URL"] = database_url
-    # An automatic harness database never has a read replica.  Clearing this
-    # prevents an inherited replica engine from reintroducing a shared path.
-    settings.database_read_replica_url = None
+    _rebind_child_database(database_url)
     return Path(os.environ[_AUTO_DATABASE_DIR_ENV]).resolve()
 
 
@@ -325,6 +340,10 @@ def _cleanup_mutation_child_resources(database_dir: Path | None) -> None:
             _cleanup_mutation_child_database(owned_dir)
         except BaseException as exc:
             failures.append(exc)
+    try:
+        mutmut_postgres_pass.drop_worker_database()
+    except BaseException as exc:
+        failures.append(exc)
     process_id = os.getpid()
     owned_cache = _MUTATION_OWNED_CACHE_DIR_BY_PID.pop(process_id, None)
     _MUTATION_CACHE_DIR_BY_PID.pop(process_id, None)
@@ -624,17 +643,45 @@ def run_mutmut_from_stats(
         )
 
 
+def _ask_postgres_tests(args: argparse.Namespace) -> tuple[Sequence[str], int]:
+    """Return the survivors and the rest of the box after the PostgreSQL pass."""
+
+    if not mutmut_postgres_pass.candidates(args.mutant_names):
+        return args.mutant_names, args.box_seconds
+    started = time.monotonic()
+
+    def confirm(mutant_names: list[str], seconds: int) -> None:
+        run_mutmut_from_stats(
+            mutant_names=mutant_names,
+            max_children=args.max_children,
+            confirmation_report=args.confirm_survivors,
+            box_seconds=seconds,
+        )
+
+    survivors = mutmut_postgres_pass.run_postgres_pass(
+        args.mutant_names,
+        cli=_load_mutmut_cli(),
+        confirm=confirm,
+        box_seconds=args.box_seconds,
+        report_path=args.confirm_survivors,
+    )
+    return survivors, max(1, args.box_seconds - int(time.monotonic() - started))
+
+
 def main() -> None:
     args = _parse_args()
     # Install before mutmut imports/collects the application so forked test
     # workers inherit the narrow OTel lifecycle guard.
     install_mutation_atfork_guard()
+    mutant_names, box_seconds = args.mutant_names, args.box_seconds
+    if args.confirm_survivors is not None:
+        mutant_names, box_seconds = _ask_postgres_tests(args)
     run_mutmut_from_stats(
-        mutant_names=args.mutant_names,
+        mutant_names=mutant_names,
         max_children=args.max_children,
         reuse_generated_universe=args.reuse_generated_universe,
         confirmation_report=args.confirm_survivors,
-        box_seconds=args.box_seconds,
+        box_seconds=box_seconds,
     )
 
 

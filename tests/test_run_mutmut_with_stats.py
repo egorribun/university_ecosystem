@@ -10,6 +10,7 @@ import sys
 import weakref
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 
@@ -1161,3 +1162,107 @@ def test_an_exception_in_a_real_worker_is_not_a_kill(
 
     expected = UNJUDGED_EXIT_CODE if fails or cleanup_fails else 0
     assert results == [expected]
+
+
+def test_a_confirmation_asks_the_postgres_tests_first(monkeypatch) -> None:
+    """The survivors those tests kill leave the box, and so does the time spent."""
+
+    args = SimpleNamespace(
+        mutant_names=("app.a.fn__mutmut_1", "app.a.fn__mutmut_2"),
+        max_children=4,
+        reuse_generated_universe=False,
+        confirm_survivors=Path("confirmation.json"),
+        box_seconds=2400,
+    )
+    runs: list[dict[str, Any]] = []
+    clock = iter([100.0, 400.0])
+    pg = run_module.mutmut_postgres_pass
+
+    def ask(names, *, confirm, **options):
+        assert options == {
+            "cli": "cli",
+            "box_seconds": 2400,
+            "report_path": Path("confirmation.json"),
+        }
+        confirm(list(names), 600)
+        return [names[1]]
+
+    monkeypatch.setattr(run_module, "_parse_args", lambda: args)
+    monkeypatch.setattr(run_module, "install_mutation_atfork_guard", lambda: None)
+    monkeypatch.setattr(run_module, "_load_mutmut_cli", lambda: "cli")
+    monkeypatch.setattr(pg, "candidates", list)
+    monkeypatch.setattr(pg, "run_postgres_pass", ask)
+    monkeypatch.setattr(run_module.time, "monotonic", lambda: next(clock))
+    monkeypatch.setattr(
+        run_module, "run_mutmut_from_stats", lambda **options: runs.append(options)
+    )
+
+    run_module.main()
+
+    assert runs[0] == {
+        "mutant_names": list(args.mutant_names),
+        "max_children": 4,
+        "confirmation_report": Path("confirmation.json"),
+        "box_seconds": 600,
+    }
+    assert runs[1]["mutant_names"] == ["app.a.fn__mutmut_2"]
+    assert runs[1]["box_seconds"] == 2100
+
+
+def test_a_confirmation_without_covered_modules_loads_nothing(monkeypatch) -> None:
+    args = SimpleNamespace(mutant_names=("app.a.fn__mutmut_1",), box_seconds=2400)
+    monkeypatch.setattr(
+        run_module.mutmut_postgres_pass, "candidates", lambda _names: []
+    )
+    monkeypatch.setattr(
+        run_module, "_load_mutmut_cli", lambda: pytest.fail("mutmut not needed")
+    )
+
+    assert run_module._ask_postgres_tests(args) == (args.mutant_names, 2400)
+
+
+def test_a_postgres_worker_is_rebound_to_its_copy_and_drops_it(monkeypatch) -> None:
+    pg = run_module.mutmut_postgres_pass
+    events: list[str] = []
+    url = "postgresql+asyncpg://test@127.0.0.1:1/test_copy"
+    monkeypatch.setenv(run_module._DATABASE_MODE_ENV, "explicit")
+    monkeypatch.setattr(pg, "worker_database_url", lambda: url)
+    monkeypatch.setattr(pg, "drop_worker_database", lambda: events.append("drop"))
+    monkeypatch.setattr(
+        run_module, "_dispose_inherited_database", lambda: events.append("dispose")
+    )
+    monkeypatch.setattr(
+        run_module, "_rebind_child_database", lambda new: events.append(new)
+    )
+
+    assert run_module._isolate_mutation_child_database() is None
+    run_module._cleanup_mutation_child_resources(None)
+
+    assert events == ["dispose", url, "drop"]
+
+
+def test_a_copy_that_cannot_be_dropped_fails_the_worker(monkeypatch) -> None:
+    def drop() -> None:
+        raise OSError("server gone")
+
+    monkeypatch.setenv(run_module._DATABASE_MODE_ENV, "explicit")
+    monkeypatch.setattr(run_module.mutmut_postgres_pass, "drop_worker_database", drop)
+
+    with pytest.raises(BaseExceptionGroup, match="cleanup failed"):
+        run_module._cleanup_mutation_child_resources(None)
+
+
+def test_rebinding_a_worker_names_one_database_and_no_replica(monkeypatch) -> None:
+    from app.core.config import settings
+
+    url = "postgresql+asyncpg://test@127.0.0.1:1/test_copy"
+    monkeypatch.setenv("DATABASE_URL", "sqlite+aiosqlite:///before.db")
+    monkeypatch.setattr(settings, "database_url", "sqlite+aiosqlite:///before.db")
+    monkeypatch.setattr(
+        settings, "database_read_replica_url", "sqlite+aiosqlite:///replica.db"
+    )
+
+    run_module._rebind_child_database(url)
+
+    assert (os.environ["DATABASE_URL"], settings.database_url) == (url, url)
+    assert settings.database_read_replica_url is None
