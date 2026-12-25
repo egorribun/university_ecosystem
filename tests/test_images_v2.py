@@ -1030,8 +1030,6 @@ def test_an_animated_png_keeps_the_timing_of_its_animation_frames(
     }
     if default_image:
         expected["default_image"] = True
-    elif "default_image" in saved:
-        expected["default_image"] = False
     assert saved == expected
 
 
