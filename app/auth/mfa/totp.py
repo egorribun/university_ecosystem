@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import hmac
 import time
 from collections.abc import MutableMapping
@@ -34,6 +35,7 @@ from app.auth.mfa.lifecycle import (
     collect_mfa_session_revocations,
 )
 from app.core.config import settings
+from app.core.localization import normalize_locale
 from app.core.logging import get_logger
 from app.models import (
     ActiveSession,
@@ -193,8 +195,8 @@ async def start_totp_enrollment(
         .where(MfaTotpEnrollment.revoked_at.is_(None))
         .where(MfaTotpEnrollment.confirmed_at.is_not(None))
     )
-    active_count = await db.scalar(count_stmt)
-    if active_count and active_count >= _MAX_ACTIVE_TOTP_ENROLLMENTS:
+    active_count = await db.scalar(count_stmt) or 0
+    if active_count >= _MAX_ACTIVE_TOTP_ENROLLMENTS:
         raise_http_error(
             status.HTTP_400_BAD_REQUEST,
             "errors.mfa.totp_limit_reached",
@@ -206,7 +208,6 @@ async def start_totp_enrollment(
         user_id=user.id,
         secret=secret,
         label=label or user.email,
-        is_active=False,
     )
     db.add(enrollment)
     await db.flush()
@@ -228,7 +229,7 @@ async def complete_totp_enrollment(
             await db.execute(
                 select(User)
                 .where(User.id == enrollment.user_id)
-                .with_for_update(nowait=False)
+                .with_for_update()
                 .execution_options(populate_existing=True)
             )
         ).scalar_one()
@@ -237,21 +238,19 @@ async def complete_totp_enrollment(
                 await db.execute(
                     select(MfaTotpEnrollment)
                     .where(MfaTotpEnrollment.id == enrollment.id)
-                    .with_for_update(nowait=False)
+                    .with_for_update()
                     .execution_options(populate_existing=True)
                 )
             )
             .scalars()
             .first()
         )
-        if locked_enrollment is None:
-            raise_validation_error("errors.mfa.no_enrollment", locale)
-        if locked_enrollment.revoked_at is not None:
-            # Confirmation may only complete an enrollment that is still valid;
-            # never clear a durable revocation and reactivate its old secret.
+        # Confirmation may only complete an enrollment that is still valid;
+        # never clear a durable revocation and reactivate its old secret.
+        if locked_enrollment is None or locked_enrollment.revoked_at is not None:
             raise_validation_error("errors.mfa.no_enrollment", locale)
 
-        if getattr(locked_enrollment, "secret", None) is None:
+        if not locked_enrollment.secret:
             logger.warning(
                 "Cannot complete TOTP enrollment: decryption failed",
                 extra={
@@ -260,7 +259,6 @@ async def complete_totp_enrollment(
                 },
             )
             span.set_attribute("mfa.result", "invalid_code")
-            span.set_status(Status(StatusCode.ERROR))
             raise_validation_error("errors.mfa.invalid_code", locale)
         # SEC-007: enforce dedicated enrollment confirmation budget before
         # testing the code so brute-force confirmation guesses are bounded
@@ -272,7 +270,6 @@ async def complete_totp_enrollment(
         matched_timecode = _ct_match_totp_timecode(str(locked_enrollment.secret), code)
         if matched_timecode is None:
             span.set_attribute("mfa.result", "invalid_code")
-            span.set_status(Status(StatusCode.ERROR))
             raise_validation_error("errors.mfa.invalid_code", locale)
 
         # The User row is locked above before counting. This serializes two
@@ -286,7 +283,7 @@ async def complete_totp_enrollment(
             .where(MfaTotpEnrollment.revoked_at.is_(None))
             .where(MfaTotpEnrollment.confirmed_at.is_not(None))
         )
-        if active_count and active_count >= _MAX_ACTIVE_TOTP_ENROLLMENTS:
+        if (active_count or 0) >= _MAX_ACTIVE_TOTP_ENROLLMENTS:
             raise_http_error(
                 status.HTTP_400_BAD_REQUEST,
                 "errors.mfa.totp_limit_reached",
@@ -313,9 +310,7 @@ async def disable_totp(
     enrollment_id: UUID | None = None,
 ) -> tuple[int, list[MfaSessionRevocation]]:
     locked_user = (
-        await db.execute(
-            select(User).where(User.id == user.id).with_for_update(nowait=False)
-        )
+        await db.execute(select(User).where(User.id == user.id).with_for_update())
     ).scalar_one()
     stmt = select(MfaTotpEnrollment).where(MfaTotpEnrollment.user_id == user.id)
     if enrollment_id is not None:
@@ -391,184 +386,164 @@ async def verify_totp_for_user(
     with _tracer.start_as_current_span("mfa.totp.verify") as span:
         span.set_attribute("user.id", str(user.id))
         span.set_attribute("mfa.method", "totp")
-        try:
-            # Serialize every MFA state transition for one account before
-            # touching enrollment or challenge rows.  This preserves the
-            # repository-wide User -> enrollment/challenge lock order.
-            await db.execute(select(User).where(User.id == user.id).with_for_update())
-            # Require a challenge to enable per-code invalidation via
-            # consume_challenge(). Without a challenge the same TOTP code can be
-            # replayed for the full ±30s window (up to 90 seconds total) because
-            # there is no mechanism to mark the code as "already used".
-            if not challenge_token and challenge is None:
-                raise ValueError(
-                    "challenge_token is required for TOTP verification "
-                    "(prevents replay attacks within the 90-second TOTP window). "
-                    "Call issue_challenge() first and pass the resulting token."
-                )
-            stmt = (
-                select(MfaTotpEnrollment)
-                .where(MfaTotpEnrollment.user_id == user.id)
-                .where(MfaTotpEnrollment.is_active.is_(True))
-                .where(MfaTotpEnrollment.revoked_at.is_(None))
-                .where(MfaTotpEnrollment.confirmed_at.is_not(None))
+        # No error handler here: the span context itself records a raised error
+        # and marks the span failed.
+        locale = normalize_locale(locale)
+        # Serialize every MFA state transition for one account before
+        # touching enrollment or challenge rows.  This preserves the
+        # repository-wide User -> enrollment/challenge lock order.
+        await db.execute(select(User).where(User.id == user.id).with_for_update())
+        # Require a challenge to enable per-code invalidation via
+        # consume_challenge(). Without a challenge the same TOTP code can be
+        # replayed for the full ±30s window (up to 90 seconds total) because
+        # there is no mechanism to mark the code as "already used".
+        if not challenge_token and challenge is None:
+            raise ValueError(
+                "challenge_token is required for TOTP verification "
+                "(prevents replay attacks within the 90-second TOTP window). "
+                "Call issue_challenge() first and pass the resulting token."
             )
-            result = await db.execute(stmt)
-            enrollments = list(result.scalars())
-            # Removed legacy fallback to unconfirmed enrollments.
-            # Only confirmed enrollments (confirmed_at IS NOT NULL) are valid
-            # for authentication.  Allowing unconfirmed enrollments was a
-            # security regression: a partially-set-up authenticator could be
-            # used to authenticate before the user verified ownership of the
-            # secret, potentially enabling account takeover if the setup flow
-            # was intercepted.
-            if not enrollments:
-                span.set_attribute("mfa.result", "no_enrollment")
-                span.set_status(Status(StatusCode.ERROR))
-                raise_validation_error("errors.mfa.no_enrollment", locale or "en")
-            loaded_challenge = challenge
-            if challenge_token and loaded_challenge is None:
-                loaded_challenge = await get_challenge(
-                    db,
-                    token=challenge_token,
-                    challenge_type=[
-                        CHALLENGE_TYPE_TOTP_VERIFY,
-                        CHALLENGE_TYPE_TOTP_AUTH,
-                    ],
-                    user_id=user.id,
-                    session_id=session_id,
-                    locale=locale or "en",
-                    for_update=True,
-                )
-            if loaded_challenge is not None:
-                from app.auth.mfa.challenge import validate_challenge_binding
-
-                validate_challenge_binding(
-                    loaded_challenge,
-                    client_fingerprint=client_fingerprint,
-                    login_session_identifier=login_session_identifier,
-                    active_session_identifier=active_session_identifier,
-                    locale=locale or "en",
-                )
-                if loaded_challenge.challenge_type not in {
+        stmt = (
+            select(MfaTotpEnrollment)
+            .where(MfaTotpEnrollment.user_id == user.id)
+            .where(MfaTotpEnrollment.is_active.is_(True))
+            .where(MfaTotpEnrollment.revoked_at.is_(None))
+            .where(MfaTotpEnrollment.confirmed_at.is_not(None))
+        )
+        result = await db.execute(stmt)
+        enrollments = list(result.scalars())
+        # Removed legacy fallback to unconfirmed enrollments.
+        # Only confirmed enrollments (confirmed_at IS NOT NULL) are valid
+        # for authentication.  Allowing unconfirmed enrollments was a
+        # security regression: a partially-set-up authenticator could be
+        # used to authenticate before the user verified ownership of the
+        # secret, potentially enabling account takeover if the setup flow
+        # was intercepted.
+        if not enrollments:
+            span.set_attribute("mfa.result", "no_enrollment")
+            raise_validation_error("errors.mfa.no_enrollment", locale)
+        loaded_challenge = challenge
+        if challenge_token and loaded_challenge is None:
+            loaded_challenge = await get_challenge(
+                db,
+                token=challenge_token,
+                challenge_type=[
                     CHALLENGE_TYPE_TOTP_VERIFY,
                     CHALLENGE_TYPE_TOTP_AUTH,
-                }:
-                    span.set_attribute("mfa.result", "invalid_code")
-                    span.set_status(Status(StatusCode.ERROR))
-                    raise_validation_error(
-                        "errors.mfa.invalid_challenge", locale or "en"
-                    )
-                if loaded_challenge.user_id != user.id:
-                    span.set_attribute("mfa.result", "invalid_code")
-                    span.set_status(Status(StatusCode.ERROR))
-                    raise_validation_error(
-                        "errors.mfa.invalid_challenge", locale or "en"
-                    )
-                if session_id is not None and loaded_challenge.session_id != session_id:
-                    span.set_attribute("mfa.result", "invalid_code")
-                    span.set_status(Status(StatusCode.ERROR))
-                    raise_validation_error(
-                        "errors.mfa.invalid_challenge", locale or "en"
-                    )
-            limit = _extract_attempt_limit(
-                loaded_challenge, settings.mfa_totp_attempt_limit
+                ],
+                user_id=user.id,
+                session_id=session_id,
+                locale=locale,
+                for_update=True,
             )
-            await _ensure_challenge_not_locked(
-                db,
+        if loaded_challenge is not None:
+            from app.auth.mfa.challenge import validate_challenge_binding
+
+            validate_challenge_binding(
                 loaded_challenge,
-                method=MFA_METHOD_TOTP,
-                limit=limit,
+                client_fingerprint=client_fingerprint,
+                login_session_identifier=login_session_identifier,
+                active_session_identifier=active_session_identifier,
                 locale=locale,
             )
+            if loaded_challenge.challenge_type not in {
+                CHALLENGE_TYPE_TOTP_VERIFY,
+                CHALLENGE_TYPE_TOTP_AUTH,
+            }:
+                span.set_attribute("mfa.result", "invalid_code")
+                raise_validation_error("errors.mfa.invalid_challenge", locale)
+            if loaded_challenge.user_id != user.id:
+                span.set_attribute("mfa.result", "invalid_code")
+                raise_validation_error("errors.mfa.invalid_challenge", locale)
+            if session_id is not None and loaded_challenge.session_id != session_id:
+                span.set_attribute("mfa.result", "invalid_code")
+                raise_validation_error("errors.mfa.invalid_challenge", locale)
+        limit = _extract_attempt_limit(
+            loaded_challenge, settings.mfa_totp_attempt_limit
+        )
+        await _ensure_challenge_not_locked(
+            db,
+            loaded_challenge,
+            method=MFA_METHOD_TOTP,
+            limit=limit,
+            locale=locale,
+        )
+        if loaded_challenge is not None:
+            # Charge before testing the supplied code so successes and failures
+            # both consume one slot; challenge rotation cannot reset the budget.
+            await _enforce_totp_attempt_budget(user_id=user.id, locale=locale)
+
+        # P0-W5-02: Iterate ALL enrollments unconditionally — no early return on match.
+        # This eliminates the timing oracle where returning on the first match leaks
+        # which enrollment position held a valid code.
+        match: tuple[MfaTotpEnrollment, int] | None = None
+        for enrollment in enrollments:
+            if not enrollment.secret:
+                logger.warning(
+                    "Skipping TOTP enrollment: decryption failed",
+                    extra={
+                        "event": "mfa.totp.enrollment_skipped",
+                        "reason": "decryption_failed",
+                    },
+                )
+                continue
+            # Use constant-time comparison — record match but keep iterating
+            enrollment_timecode = _ct_match_totp_timecode(str(enrollment.secret), code)
+            if enrollment_timecode is not None and match is None:
+                match = (enrollment, enrollment_timecode)
+
+        if match is not None:
+            matched_enrollment, matched_timecode = match
+            code_hash = hmac.new(
+                settings.secret_key.encode(),
+                (
+                    f"mfa-totp-replay-v1\x1f{user.id}\x1f"
+                    f"{matched_enrollment.id}\x1f{code}"
+                ).encode(),
+                hashlib.sha256,
+            ).hexdigest()
+            # One conditional UPDATE is the replay decision.  It remains
+            # correct even when an ORM identity-map object was loaded before
+            # a concurrent transaction committed, and it provides the same
+            # compare-and-set guarantee on PostgreSQL and SQLite.
+            accepted = await db.execute(
+                update(MfaTotpEnrollment)
+                .where(MfaTotpEnrollment.id == matched_enrollment.id)
+                .where(
+                    (MfaTotpEnrollment.last_used_timecode.is_(None))
+                    | (MfaTotpEnrollment.last_used_timecode < matched_timecode)
+                )
+                .values(
+                    last_used_timecode=matched_timecode,
+                    last_used_code_hash=code_hash,
+                    last_used_at=_utcnow(),
+                )
+                .returning(MfaTotpEnrollment)
+                .execution_options(populate_existing=True)
+            )
+            locked_enrollment = accepted.scalars().first()
+            if locked_enrollment is None:
+                span.set_attribute("mfa.result", "code_already_used")
+                raise_validation_error("errors.mfa.code_already_used", locale)
+
+            matched_enrollment = (
+                locked_enrollment  # use the locked row for consume_challenge
+            )
+
             if loaded_challenge is not None:
-                # Charge before testing the supplied code so successes and failures
-                # both consume one slot; challenge rotation cannot reset the budget.
-                await _enforce_totp_attempt_budget(user_id=user.id, locale=locale)
+                loaded_challenge.consumed_at = _utcnow()
+                loaded_challenge.state = ChallengeState.CONSUMED
+                await db.flush()
+            span.set_attribute("mfa.result", "success")
+            span.set_status(Status(StatusCode.OK))
+            return matched_enrollment, loaded_challenge
 
-            # P0-W5-02: Iterate ALL enrollments unconditionally — no early return on match.
-            # This eliminates the timing oracle where returning on the first match leaks
-            # which enrollment position held a valid code.
-            matched_enrollment: MfaTotpEnrollment | None = None
-            matched_timecode: int | None = None
-            for enrollment in enrollments:
-                if getattr(enrollment, "secret", None) is None:
-                    logger.warning(
-                        "Skipping TOTP enrollment: decryption failed",
-                        extra={
-                            "event": "mfa.totp.enrollment_skipped",
-                            "reason": "decryption_failed",
-                        },
-                    )
-                    continue
-                # Use constant-time comparison — record match but keep iterating
-                enrollment_timecode = _ct_match_totp_timecode(
-                    str(enrollment.secret), code
-                )
-                if enrollment_timecode is not None and matched_enrollment is None:
-                    matched_enrollment = enrollment
-                    matched_timecode = enrollment_timecode
-
-            if matched_enrollment is not None and matched_timecode is not None:
-                code_hash = hmac.new(
-                    settings.secret_key.encode("utf-8"),
-                    (
-                        f"mfa-totp-replay-v1\x1f{user.id}\x1f"
-                        f"{matched_enrollment.id}\x1f{code}"
-                    ).encode(),
-                    "sha256",
-                ).hexdigest()
-                # One conditional UPDATE is the replay decision.  It remains
-                # correct even when an ORM identity-map object was loaded before
-                # a concurrent transaction committed, and it provides the same
-                # compare-and-set guarantee on PostgreSQL and SQLite.
-                accepted = await db.execute(
-                    update(MfaTotpEnrollment)
-                    .where(MfaTotpEnrollment.id == matched_enrollment.id)
-                    .where(
-                        (MfaTotpEnrollment.last_used_timecode.is_(None))
-                        | (MfaTotpEnrollment.last_used_timecode < matched_timecode)
-                    )
-                    .values(
-                        last_used_timecode=matched_timecode,
-                        last_used_code_hash=code_hash,
-                        last_used_at=_utcnow(),
-                    )
-                    .returning(MfaTotpEnrollment)
-                    .execution_options(populate_existing=True)
-                )
-                locked_enrollment = accepted.scalars().first()
-                if locked_enrollment is None:
-                    span.set_attribute("mfa.result", "code_already_used")
-                    span.set_status(Status(StatusCode.ERROR))
-                    raise_validation_error(
-                        "errors.mfa.code_already_used", locale or "en"
-                    )
-
-                matched_enrollment = (
-                    locked_enrollment  # use the locked row for consume_challenge
-                )
-
-                if loaded_challenge is not None:
-                    loaded_challenge.consumed_at = _utcnow()
-                    loaded_challenge.state = ChallengeState.CONSUMED
-                    await db.flush()
-                span.set_attribute("mfa.result", "success")
-                span.set_status(Status(StatusCode.OK))
-                return matched_enrollment, loaded_challenge
-
-            await _register_failed_attempt(
-                db,
-                loaded_challenge,
-                method=MFA_METHOD_TOTP,
-                limit=limit,
-                locale=locale,
-            )
-            span.set_attribute("mfa.result", "invalid_code")
-            span.set_status(Status(StatusCode.ERROR))
-            raise_validation_error("errors.mfa.invalid_code", locale or "en")
-        except Exception:  # RZ-22-01-JUSTIFIED: re-raise-after-cleanup — sets OTEL error status then re-raises
-            # Ensure ERROR status is set for any unexpected exception that wasn't
-            # already handled above (e.g. DB errors, unexpected library exceptions).
-            span.set_status(Status(StatusCode.ERROR))
-            raise
+        await _register_failed_attempt(
+            db,
+            loaded_challenge,
+            method=MFA_METHOD_TOTP,
+            limit=limit,
+            locale=locale,
+        )
+        span.set_attribute("mfa.result", "invalid_code")
+        raise_validation_error("errors.mfa.invalid_code", locale)

@@ -43,7 +43,7 @@ def _configured_keyring() -> tuple[dict[str, bytes], str]:
         try:
             parts = entry.split(":")
             if len(parts) != 2:
-                raise ValueError("trusted-device key entry must contain one delimiter")
+                raise ValueError
             key_id, encoded = parts
             keys[key_id.strip()] = _base64url_decode(encoded.strip())
         except (ValueError, TypeError):

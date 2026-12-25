@@ -33,12 +33,8 @@ if TYPE_CHECKING:
 
 
 def _is_email_conflict(exc: IntegrityError) -> bool:
-    error_str = str(exc.orig).lower() if exc.orig else str(exc).lower()
-    return (
-        "email" in error_str
-        or "users_email_key" in error_str
-        or "ux_users_lower_email" in error_str
-    )
+    # Covers the column and both unique index names on it.
+    return "email" in str(exc.orig or exc).lower()
 
 
 async def create_admin_user(

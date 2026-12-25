@@ -21,9 +21,12 @@ from typing import Any
 
 import pytest
 from redis.exceptions import RedisError
+from structlog.testing import capture_logs
 
 import app.core.ratelimit as rate_limit
 from app.core.config import settings
+from app.core.logging import get_logger
+from app.core.ratelimit import logic
 from app.core.ratelimit.circuit_breaker import (
     CircuitState,
     RedisCircuitBreaker,
@@ -177,15 +180,27 @@ async def test_check_rate_limit_disabled_short_circuits(monkeypatch) -> None:
 
 
 @pytest.mark.asyncio
-async def test_check_rate_limit_memory_mode_when_no_redis() -> None:
+async def test_check_rate_limit_memory_mode_when_no_redis(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """A blank ``redis_url`` falls through to the memory strategy."""
-    info = await rate_limit.check_rate_limit(
-        identifier="alice",
-        namespace="memmode",
-        limit=2,
-        window_seconds=60,
-        redis_url=None,
-    )
+    # A logger of this moment: capture_logs cannot reach one cached earlier.
+    monkeypatch.setattr(logic, "_log", get_logger(logic.__name__))
+    with capture_logs() as events:
+        info = await rate_limit.check_rate_limit(
+            identifier="alice",
+            namespace="memmode",
+            limit=2,
+            window_seconds=60,
+            redis_url=None,
+        )
+    assert events == [
+        {
+            "event": "rate_limit_memory_mode",
+            "log_level": "warning",
+            "extra": {"reason": "no redis_url configured"},
+        }
+    ]
     assert info.allowed
     info2 = await rate_limit.check_rate_limit(
         identifier="alice",
@@ -594,3 +609,28 @@ def test_late_forced_open_admission_cannot_resolve_half_open_probe() -> None:
     assert breaker.state is CircuitState.HALF_OPEN
     breaker.record_success(probe_admission)
     assert breaker.state is CircuitState.CLOSED
+
+
+@pytest.mark.asyncio
+async def test_the_local_fallback_allows_half_of_an_odd_limit_rounded_down(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(settings, "rate_limit_enabled", True)
+    breaker = RedisCircuitBreaker(failure_threshold=1)
+    breaker.record_failure()
+    monkeypatch.setattr(logic, "get_circuit_breaker", lambda: breaker)
+
+    allowed = [
+        (
+            await rate_limit.check_rate_limit(
+                identifier="odd",
+                namespace="fallbackodd",
+                limit=5,
+                window_seconds=60,
+                redis_url="redis://localhost",
+            )
+        ).allowed
+        for _ in range(3)
+    ]
+
+    assert allowed == [True, True, False]
