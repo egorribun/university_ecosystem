@@ -226,7 +226,13 @@ describe("Service Worker push handler edge cases", () => {
         new URL("/api/v1/users/me", self.location.origin),
         expect.objectContaining({ method: "GET" })
       )
-      expect(mockRegistration.showNotification).not.toHaveBeenCalled()
+      expect(mockRegistration.showNotification).toHaveBeenCalledExactlyOnceWith(
+        expect.not.stringContaining("Direct notice"),
+        expect.objectContaining({
+          body: expect.not.stringContaining("Account-scoped body"),
+          data: { url: "/dashboard" },
+        })
+      )
     })
   })
 
