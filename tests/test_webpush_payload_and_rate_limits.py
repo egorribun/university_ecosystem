@@ -116,7 +116,9 @@ class TestEndpointValidationEdges:
     def test_reject_non_global_addresses_rejects_malformed_answers(
         self, resolver_answer: object
     ) -> None:
-        with pytest.raises(ValueError, match="invalid address"):
+        with pytest.raises(
+            ValueError, match=r"^DNS resolver returned an invalid address$"
+        ):
             webpush_module._reject_non_global_resolved_addresses(
                 [resolver_answer]  # type: ignore[list-item]
             )
@@ -136,6 +138,11 @@ class TestEndpointValidationEdges:
         await webpush_module._validate_public_endpoint_dns("https://8.8.8.8/send")
 
         lookup.assert_not_awaited()
+
+    @pytest.mark.asyncio
+    async def test_private_ip_literal_is_refused(self) -> None:
+        with pytest.raises(ValueError, match="globally routable"):
+            await webpush_module._validate_public_endpoint_dns("https://10.0.0.1/send")
 
     @pytest.mark.asyncio
     async def test_empty_dns_answer_fails_closed(
@@ -740,3 +747,15 @@ def test_supplied_link_data_is_not_replaced() -> None:
     )[0]
 
     assert payload["data"] == {"actionUrls": {"a": "/mine"}, "type": "x", "topic": "y"}
+
+
+def test_an_incomplete_action_does_not_drop_the_actions_after_it() -> None:
+    actions, links = webpush_module._prepare_actions(
+        [
+            {"action": "", "title": "Untitled"},
+            {"action": "go", "title": "Go", "url": "/go"},
+        ]
+    )
+
+    assert actions == [{"action": "go", "title": "Go"}]
+    assert links == {"go": "/go"}
