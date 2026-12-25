@@ -95,8 +95,15 @@ def _plan_renames(base_dir: Path) -> list[_PlannedRename]:
     return plans
 
 
-def _rollback_renames(completed: list[tuple[Path, Path]]) -> None:
-    """Best-effort reverse atomic os.replace for already-renamed files."""
+def _error_code(exc: BaseException) -> str:
+    return errno.errorcode.get(getattr(exc, "errno", None) or 0, "unknown")
+
+
+def _rollback_renames(completed: list[tuple[Path, Path]], cause: BaseException) -> None:
+    """Best-effort reverse atomic os.replace for already-renamed files.
+
+    The caller re-raises ``cause``; a failed step is logged next to it.
+    """
     for source, target in reversed(completed):
         try:
             os.replace(target, source)
@@ -104,12 +111,15 @@ def _rollback_renames(completed: list[tuple[Path, Path]]) -> None:
             # The log redactor masks exception objects, and their text holds
             # absolute paths. Log the folder, the names and the error codes.
             logger.error(
-                "Failed to roll back rename %s/%s -> %s: %s (%s)",
+                "Failed to roll back rename %s/%s -> %s: %s (%s); "
+                "the rollback followed %s (%s)",
                 target.parent.name,
                 target.name,
                 source.name,
                 type(exc).__name__,
-                errno.errorcode.get(exc.errno or 0, "unknown"),
+                _error_code(exc),
+                type(cause).__name__,
+                _error_code(cause),
             )
 
 
@@ -129,8 +139,8 @@ def _apply_planned_renames(
             else:
                 cover_mapping[plan.old_url] = plan.new_url
             logger.info("Renamed %s -> %s", plan.source.name, plan.target.name)
-    except OSError:
-        _rollback_renames(completed)
+    except OSError as exc:
+        _rollback_renames(completed, exc)
         raise
     return avatar_mapping, cover_mapping, completed
 
@@ -171,8 +181,8 @@ async def main() -> None:
             await _update_column(session, cover_mapping, "cover_url")
             await session.flush()
             _, _, completed = _apply_planned_renames(plans)
-    except Exception:  # RZ-22-01-JUSTIFIED: compensating disk rollback on DB/commit failure before re-raising
-        _rollback_renames(completed)
+    except Exception as exc:  # RZ-22-01-JUSTIFIED: compensating disk rollback on DB/commit failure before re-raising
+        _rollback_renames(completed, exc)
         raise
 
     logger.info(

@@ -8,8 +8,10 @@ import { PageLayout } from "@/components/layout/PageLayout"
 import { EmptyState } from "@/components/ui/EmptyState"
 import { PageHeader } from "@/components/ui/PageHeader"
 import { Spinner } from "@/components/ui/Spinner"
+import { useAuth } from "@/contexts/AuthContext"
 import { useProfileSessionGuard } from "@/hooks/useProfileSessionGuard"
 import { useSessionProfileRefresh } from "@/pages/settings/hooks/useSessionProfileRefresh"
+import { EMAIL_CONFIRM_PATH } from "@/routes/guards"
 import type { User } from "@/types/User"
 import { cn } from "@/utils/cn"
 import { extractApiError } from "@/utils/error"
@@ -25,22 +27,30 @@ type ConfirmState =
   | { status: "rejected"; message: string | null }
   | { status: "failed" }
 
-/** The mailed link carries the one-time token as `?token=`. */
-const readToken = (searchStr: string): string =>
-  new URLSearchParams(searchStr).get("token")?.trim() ?? ""
+/** The mailed link carries the token as `#token=`; earlier mails used `?token=`. */
+const readToken = (hash: string, searchStr: string): string =>
+  (new URLSearchParams(hash).get("token") ?? new URLSearchParams(searchStr).get("token"))?.trim() ??
+  ""
+
+// Memory only: keeps the token for the trip through sign-in, out of every URL.
+let heldToken = ""
 
 export default function EmailConfirm() {
   const { t } = useTranslation(["settings", "common"])
   const navigate = useNavigate()
   const captureOperation = useProfileSessionGuard()
   const refreshUser = useSessionProfileRefresh()
+  const { user, loading } = useAuth()
+  const signedOut = !loading && !user
   const searchStr = useRouterState({ select: (state) => state.location.searchStr })
+  const hash = useRouterState({ select: (state) => state.location.hash })
   // The token is captured once and removed from the address bar below, so it
   // does not stay in the history, a bookmark or a screenshot.
-  const [token] = useState(() => readToken(searchStr))
+  const [token] = useState(() => readToken(hash, searchStr) || heldToken)
   const [state, setState] = useState<ConfirmState>(
     token ? { status: "confirming" } : { status: "rejected", message: null }
   )
+  const strippedRef = useRef(false)
   // The token is single-use: a repeated effect run must not spend it twice.
   const submittedRef = useRef(false)
 
@@ -67,11 +77,25 @@ export default function EmailConfirm() {
   }, [captureOperation, refreshUser, token])
 
   useEffect(() => {
-    if (submittedRef.current) return
+    if (strippedRef.current) return
+    strippedRef.current = true
+    heldToken = token
+    void navigate({ to: ".", search: {}, hash: "", replace: true, viewTransition: false })
+  }, [navigate, token])
+
+  useEffect(() => {
+    if (!signedOut) return
+    // After a confirmation nothing is held, and the next sign-in starts afresh.
+    const search = heldToken ? { redirect: EMAIL_CONFIRM_PATH } : {}
+    void navigate({ to: "/login", search, replace: true })
+  }, [navigate, signedOut])
+
+  useEffect(() => {
+    if (loading || !user || submittedRef.current) return
     submittedRef.current = true
-    void navigate({ to: ".", search: {}, replace: true, viewTransition: false })
+    heldToken = ""
     if (token) void confirm()
-  }, [confirm, navigate, token])
+  }, [confirm, loading, token, user])
 
   const settingsLink = (
     <Link to="/settings" search={{ tab: "security" }} className={linkClassName}>

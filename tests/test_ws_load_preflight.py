@@ -921,3 +921,34 @@ def test_prepare_lab_files_refuses_junctions(
         )
     assert not (target / ".env").exists()
     assert list((target / ".secrets").iterdir()) == []
+
+
+# The layered files of the lab stack (docs/testing/performance-lab-protocol.md).
+_LAB_COMPOSE_FILES = (
+    "docker-compose.yml",
+    "docker-compose.infra.yml",
+    "docker-compose.go.yml",
+    "docker-compose.ci-loadtest.yml",
+    "tests/performance/ws_load/compose.metrics.yml",
+)
+# Compose reads its project name from .env itself; no file has to name it.
+_READ_BY_COMPOSE_ITSELF = frozenset({"COMPOSE_PROJECT_NAME"})
+
+
+def test_every_generated_environment_name_is_read_by_the_compose_files() -> None:
+    interpolated: set[str] = set()
+    for relative_path in _LAB_COMPOSE_FILES:
+        for line in (ROOT / relative_path).read_text(encoding="utf-8").splitlines():
+            if not line.lstrip().startswith("#"):
+                interpolated.update(re.findall(r"(?<!\$)\$\{([A-Z0-9_]+)", line))
+    # A bare name in an env_file allowlist is resolved from the same .env.
+    for allowlist in ROOT.glob("docker-compose.runtime-*.allowlist"):
+        interpolated.update(
+            line.strip()
+            for line in allowlist.read_text(encoding="utf-8").splitlines()
+            if line.strip() and not line.startswith("#")
+        )
+
+    generated = preflight._build_env_values("ue-wsload-names", 60, 3600)
+
+    assert set(generated) - interpolated - _READ_BY_COMPOSE_ITSELF == set()
