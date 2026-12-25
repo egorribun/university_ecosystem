@@ -33,7 +33,7 @@ if TYPE_CHECKING:
 
 
 def _is_email_conflict(exc: IntegrityError) -> bool:
-    # Every unique constraint on the address carries "email" in its name.
+    # Covers the column and both unique index names on it.
     return "email" in str(exc.orig or exc).lower()
 
 

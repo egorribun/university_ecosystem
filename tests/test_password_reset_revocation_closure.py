@@ -220,6 +220,7 @@ async def test_password_reset_rotates_epoch_and_revokes_db_redis_mfa_state(
             db_session,
             enrollment=stale_pending,
             code=pyotp.TOTP(pending_secret).now(),
+            locale="en",
         )
     assert stale_confirmation.value.status_code == 400
     assert stale_confirmation.value.detail == "No multi-factor enrollment found"
@@ -233,7 +234,7 @@ async def test_password_reset_rotates_epoch_and_revokes_db_redis_mfa_state(
     await db_session.flush()
 
     fresh_pending, fresh_secret, _ = await start_totp_enrollment(
-        db_session, user=refreshed_user, reuse_existing=True
+        db_session, user=refreshed_user, reuse_existing=True, locale="en"
     )
     assert fresh_pending.id != pending_enrollment_id
     assert fresh_secret != pending_secret
@@ -241,6 +242,7 @@ async def test_password_reset_rotates_epoch_and_revokes_db_redis_mfa_state(
         db_session,
         enrollment=fresh_pending,
         code=pyotp.TOTP(fresh_secret).now(),
+        locale="en",
     )
     assert completed_fresh.id == fresh_pending.id
     assert completed_fresh.is_active is True
