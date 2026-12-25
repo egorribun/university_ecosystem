@@ -10,7 +10,7 @@ from uuid import uuid4
 
 import pytest
 from fastapi import Request
-from sqlalchemy import event
+from sqlalchemy import event, select
 
 from app import models
 from app.core.exceptions.domain import (
@@ -22,6 +22,7 @@ from app.repositories.unit_of_work import uow_from_session
 from app.schemas import schemas
 from app.services.audit_service import AuditService
 from app.services.user.compliance_service import UserComplianceService
+from tests.fixtures.auth.auth_fixtures import create_access_token
 from tests.helpers.synthetic_credentials import make_test_totp_secret
 
 
@@ -837,3 +838,74 @@ async def test_export_user_data_includes_all_owner_access_logs_over_page_limit(
     assert len(exported_resource_ids) == 2001
     assert len(set(exported_resource_ids)) == 2001
     assert not any(item.startswith("unrelated-") for item in exported_resource_ids)
+
+
+@pytest.mark.asyncio
+async def test_export_leaves_out_what_identifies_other_people(
+    async_client, user_factory, db_session
+):
+    """Being looked up is the person's data; who looked, and from where, is not."""
+    viewer = await user_factory(full_name="Export Viewer")
+    person = await user_factory(full_name="Quillon Exportee")
+    person_id = person.id
+    viewer_token, _ = await create_access_token(str(viewer.id), db_session)
+    person_token, _ = await create_access_token(str(person_id), db_session)
+
+    def signed_in(token: str, browser: str) -> dict[str, str]:
+        return {"Authorization": f"Bearer {token}", "User-Agent": browser}
+
+    looked_up = await async_client.get(
+        "/users",
+        params={"full_name": "Quillon"},
+        headers=signed_in(viewer_token, "ViewerBrowser/7.7"),
+    )
+    assert looked_up.status_code == 200, looked_up.text
+    assert [item["id"] for item in looked_up.json()] == [str(person_id)]
+    own = await async_client.get(
+        "/users/me", headers=signed_in(person_token, "OwnBrowser/1.0")
+    )
+    assert own.status_code == 200, own.text
+    # A row whose actor account is gone, and one that carries context.
+    db_session.add(
+        models.DataAccessLog(
+            actor_user_id=None,
+            subject_user_id=person_id,
+            resource_type="profile",
+            resource_id=str(person_id),
+            action="export",
+            ip_address="198.51.100.77",
+            user_agent="GoneBrowser/1.0",
+            context={"operator": "removed account"},
+        )
+    )
+    await db_session.commit()
+
+    exported = await async_client.post(
+        "/users/me/export", headers=signed_in(person_token, "OwnBrowser/1.0")
+    )
+    # The export writes its own event after reading, so a second one lists it.
+    exported = await async_client.post(
+        "/users/me/export", headers=signed_in(person_token, "OwnBrowser/1.0")
+    )
+
+    assert exported.status_code == 200, exported.text
+    rows = exported.json()["access_logs"]
+    own_rows = [row for row in rows if row["user_agent"] is not None]
+    other_rows = [row for row in rows if row["user_agent"] is None]
+    assert {row["user_agent"] for row in own_rows} == {"OwnBrowser/1.0"}
+    assert {row["action"] for row in own_rows} == {"read", "export"}
+    assert all(row["ip_address"] for row in own_rows)
+    assert sorted(row["action"] for row in other_rows) == ["export", "read"]
+    for row in other_rows:
+        assert row["ip_address"] is None
+        assert row["context"] is None
+        assert row["resource_type"] == "profile"
+        assert row["resource_id"] == str(person_id)
+        assert row["created_at"]
+    # Only the answer is trimmed; the audit rows keep what they recorded.
+    stored = await db_session.scalars(
+        select(models.DataAccessLog.user_agent).where(
+            models.DataAccessLog.subject_user_id == person_id
+        )
+    )
+    assert {"ViewerBrowser/7.7", "GoneBrowser/1.0"} <= set(stored.all())

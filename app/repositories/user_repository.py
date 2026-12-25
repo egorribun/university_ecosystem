@@ -35,6 +35,22 @@ class _MfaEnrollmentExport(TypedDict):
     created_at: datetime
 
 
+def _without_actor_traces(log: models.DataAccessLog) -> models.DataAccessLog:
+    """Copy an event without what identifies the person who caused it.
+
+    A detached copy, so that nothing is written back to the audit row.
+    """
+    return models.DataAccessLog(
+        id=log.id,
+        created_at=log.created_at,
+        actor_user_id=log.actor_user_id,
+        subject_user_id=log.subject_user_id,
+        resource_type=log.resource_type,
+        resource_id=log.resource_id,
+        action=log.action,
+    )
+
+
 class UserRepository(BaseRepository[User, UserDTO, schemas.UserCreate, dict[str, Any]]):
     """Repository for User model operations."""
 
@@ -777,7 +793,12 @@ class UserRepository(BaseRepository[User, UserDTO, schemas.UserCreate, dict[str,
         before_dt: datetime | None = None,
         after_id: uuid.UUID | None = None,
     ) -> list[models.DataAccessLog]:
-        """Get access logs where user is actor or subject."""
+        """Get access logs where user is actor or subject.
+
+        This feeds the person's own data export. Where somebody else acted, the
+        address, browser string and context describe that other person, so the
+        returned event leaves them out.
+        """
         if isinstance(user_id, str):
             try:
                 user_id = uuid.UUID(user_id)
@@ -810,7 +831,10 @@ class UserRepository(BaseRepository[User, UserDTO, schemas.UserCreate, dict[str,
             .limit(capped)
         )
         result = await self.db.execute(stmt)
-        return list(result.scalars().all())
+        return [
+            log if log.actor_user_id == user_id else _without_actor_traces(log)
+            for log in result.scalars().all()
+        ]
 
     async def get_users_by_ids(self, user_ids: list[uuid.UUID]) -> list[User]:
         """Fetch multiple User ORM entities by IDs in a single query."""
