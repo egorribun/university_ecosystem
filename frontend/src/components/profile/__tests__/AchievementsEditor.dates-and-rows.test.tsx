@@ -205,7 +205,16 @@ describe("AchievementsEditor dates and rows", () => {
   it("gives every date control of every record its own id", () => {
     renderHarness("First | Faculty | 2024-01\nSecond | Faculty | 2025-02")
 
-    const ids = records().flatMap((record) => [monthOf(record).id, yearOf(record).id])
+    const rowRecords = records()
+    const ids = rowRecords.flatMap((record) => [monthOf(record).id, yearOf(record).id])
     expect(new Set(ids).size).toBe(4)
+
+    for (const record of rowRecords) {
+      const titleId = within(record).getByRole("textbox", { name: "Title" }).id
+      expect(titleId.endsWith("-name")).toBe(true)
+      const prefix = titleId.slice(0, -"name".length)
+      expect(monthOf(record).id).toBe(`${prefix}month`)
+      expect(yearOf(record).id).toBe(`${prefix}year`)
+    }
   })
 })
