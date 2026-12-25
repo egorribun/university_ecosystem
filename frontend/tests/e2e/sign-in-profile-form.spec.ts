@@ -3,7 +3,7 @@ import { expect, test } from "@playwright/test"
 import { useMockApi } from "./utils/mockApi"
 
 // Nothing asks for the profile again after a password sign-in: the profile form
-// is filled from the sign-in answer and saves it back, blanks included.
+// is filled from the sign-in answer, and what it holds is what gets saved.
 test("the profile form saves back what the password sign-in answered", async ({ page }) => {
   await useMockApi(page, { authenticated: false, language: "en" })
   const profile = {
