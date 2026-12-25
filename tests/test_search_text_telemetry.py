@@ -28,6 +28,8 @@ from sentry_sdk.integrations.starlette import StarletteIntegration
 from sentry_sdk.transport import Transport
 from sqlalchemy.exc import OperationalError
 
+import app.core.middleware.search_privacy as search_privacy
+import app.core.observability as observability
 from app.core.config import settings
 from app.core.middleware.search_privacy import (
     SEARCH_TEXT_PARAMETERS,
@@ -621,3 +623,61 @@ async def test_an_object_that_holds_itself_stays_whole_in_the_copy() -> None:
     assert copied["address"] == "/news?q=REDACTED"
     assert copied["self"] is copied
     assert report["extra"]["list"][1] is report["extra"]["list"]
+
+
+@pytest.mark.parametrize(
+    ("length", "marked"), [(64 * 1024, False), (64 * 1024 + 1, True)]
+)
+def test_only_text_over_the_limit_is_marked_as_cut(length, marked) -> None:
+    result = search_privacy._mark_cut("kept", "x" * length)
+
+    assert result == ("kept[TRUNCATED]" if marked else "kept")
+
+
+def test_event_of_a_search_request_loses_the_searched_text() -> None:
+    event = {
+        "request": {"query_string": "q=ivanov"},
+        "breadcrumbs": {
+            "values": [{"message": "q=ivanov", "data": {"query": "search=petrov"}}]
+        },
+        "exception": {
+            "values": [{"stacktrace": {"frames": [{"vars": {"text": "ivanov"}}]}}]
+        },
+    }
+
+    result = search_privacy._event_processor("q=REDACTED")(event, {})
+
+    assert result["request"]["query_string"] == "q=REDACTED"
+    assert result["breadcrumbs"]["values"] == [
+        {"message": "q=REDACTED", "data": {"query": "search=REDACTED"}}
+    ]
+    assert result["exception"]["values"][0]["stacktrace"]["frames"] == [{}]
+    assert event["request"]["query_string"] == "q=ivanov"
+
+
+def test_event_of_another_request_keeps_its_breadcrumbs() -> None:
+    event = {"breadcrumbs": {"values": [{"message": "q=ivanov"}]}}
+
+    assert search_privacy._event_processor(None)(event, {}) == event
+    assert search_privacy._event_processor("q=REDACTED")({"level": "error"}, {}) == {
+        "level": "error"
+    }
+
+
+def test_error_report_keeps_no_request_secrets() -> None:
+    event = {
+        "request": {
+            "cookies": "a",
+            "data": "b",
+            "query_string": "c",
+            "url": "kept",
+            "headers": {"Content-Type": "text/plain", "Authorization": "secret"},
+        }
+    }
+
+    result = observability._without_request_secrets(event, {})
+
+    assert result["request"] == {
+        "url": "kept",
+        "headers": {"Content-Type": "text/plain"},
+    }

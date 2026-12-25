@@ -13,7 +13,7 @@ if TYPE_CHECKING:
 
     from starlette.types import Receive, Scope, Send
 
-_logger = get_logger(__name__)
+logger = get_logger(__name__)
 
 
 # Converted from BaseHTTPMiddleware to a raw ASGI middleware class to
@@ -80,7 +80,7 @@ class InternalAccessMiddleware:
         # development compatibility fallback.  Production/staging callers must
         # prove possession of the shared header token.
         if self.allow_ip_fallback and self._is_allowed_ip_from_scope(client_host):
-            _logger.warning(
+            logger.warning(
                 "Internal API accessed via IP-only allowlist (no token). "
                 "Migrate caller to header-token authentication. "
                 "ip=%s path=%s method=%s",
@@ -92,7 +92,7 @@ class InternalAccessMiddleware:
             return
 
         # 3. Deny if neither matches
-        _logger.warning(
+        logger.warning(
             "Internal API access denied for %s at %s. No valid token provided.",
             client_host,
             path,

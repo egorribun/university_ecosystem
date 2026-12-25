@@ -5408,7 +5408,11 @@ def test_live_e2e_probe_admission_is_bounded_and_keeps_nonprobe_defaults(
     monkeypatch.setattr(
         live_stand,
         "_live_e2e_environment",
+        # The runner's real allowlist: it drops a caller's project values.
         lambda *, output_directory, npm_config_directory: {
+            **live_stand._live_e2e_runtime_environment(
+                {**os.environ, "LIVE_STAND_PROJECT": "foreign"}
+            ),
             "LIVE_E2E_OUTPUT_DIR": output_directory,
             "PLAYWRIGHT_TEST_OUTPUT_DIR": output_directory,
         },
@@ -5621,6 +5625,7 @@ def test_live_e2e_probe_admission_is_bounded_and_keeps_nonprobe_defaults(
     assert len(playwright_calls) == 1
     mode_seen, playwright_environment = playwright_calls[0]
     assert mode_seen == mode
+    assert playwright_environment["LIVE_STAND_PROJECT"] == owner.project_name
     assert playwright_environment["LIVE_CADDY_LOG_PROBE"] == nonce
     assert (
         json.loads(playwright_environment["LIVE_CADDY_PROBE_IDS"])

@@ -53,7 +53,7 @@ class LoginSessionManager:
     ) -> schemas.TokenWithProfile:
         client_ip, user_agent = self.extract_client_info(request)
         fingerprint = extract_fingerprint(request)
-        mfa_epoch = int(getattr(user, "mfa_epoch", 0) or 0)
+        mfa_epoch = int(getattr(user, "mfa_epoch", None) or 0)
 
         metadata: dict[str, Any] = {
             "ip_address": client_ip,
@@ -116,8 +116,8 @@ class LoginSessionManager:
         fp = SessionFingerprint(
             user_agent=user_agent or "",
             ip_address=client_ip or "",
-            accept_language=metadata["accept_language"] or "",
-            fingerprint_hash=metadata["fingerprint_hash"] or "",
+            accept_language=fingerprint.accept_language,
+            fingerprint_hash=fingerprint.fingerprint_hash,
         )
         await self.redis_session.create_session(
             jti=str(session.jti),
@@ -163,16 +163,14 @@ class LoginSessionManager:
         from app.schemas.schemas import SessionSigningKeyOut, UserOut
 
         session_payload: SessionSigningKeyOut | None = None
-        signing_key = getattr(session, "signing_key", None) if session else None
+        signing_key = getattr(session, "signing_key", None)
         if isinstance(signing_key, str) and signing_key:
             session_payload = SessionSigningKeyOut(signing_key=signing_key)
 
         public_user_input: Any = user
-        if hasattr(user, "model_dump"):
-            public_user_input = cast(Any, user).model_dump(
-                include=set(UserOut.model_fields),
-                mode="python",
-            )
+        model_dump = getattr(user, "model_dump", None)
+        if model_dump is not None:
+            public_user_input = model_dump(include=set(UserOut.model_fields))
 
         # Recovery codes are never loaded for a response; one COUNT reports the
         # unused ones. A code consumed by this MFA verification is already flushed.
@@ -180,7 +178,7 @@ class LoginSessionManager:
         from app.auth.mfa import count_remaining_recovery_codes
 
         recovery_codes_left = await count_remaining_recovery_codes(
-            db_session, user=cast("User", user)
+            db_session, user=user
         )
 
         return schemas.TokenWithProfile(

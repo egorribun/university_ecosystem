@@ -472,3 +472,17 @@ def test_container_cpu_count_cgroups_v1_capped():
 
             # 100 // 2 = 50, capped at 32
             assert sec._AUTH_EXECUTOR_WORKERS <= 32
+
+
+async def test_password_check_answers_for_the_given_password() -> None:
+    from app.auth import security
+    from tests.helpers.synthetic_credentials import make_test_password
+
+    password = make_test_password()
+    stored = await security.get_password_hash(password)
+
+    accepted, _ = await security.verify_and_update_password(password, stored)
+    refused = await security.verify_and_update_password(password + "x", stored)
+
+    assert accepted is True
+    assert refused == (False, None)

@@ -2,7 +2,7 @@ import * as Sentry from "@sentry/react"
 import axios from "axios"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 
-import "@/app/logger"
+import "@/utils/searchPrivacySpans"
 import { hideSearchText, hideSearchTextInEvent } from "@/utils/searchPrivacy"
 
 const TYPED = "zzanna"
@@ -54,6 +54,57 @@ describe("hideSearchText", () => {
       expect(hideSearchText(address)).toBe(address)
     }
   )
+})
+
+describe("hideSearchText with the secrets of mailed links", () => {
+  const mailed = "zzsecret-token_1.x~y"
+
+  it.each([
+    [`/reset-password#token=${mailed}`, "/reset-password#token=REDACTED"],
+    [`/settings/email-confirm#token=${mailed}&a=1`, "/settings/email-confirm#token=REDACTED&a=1"],
+    [
+      `https://host.test/settings/email-confirm?token=${mailed}`,
+      "https://host.test/settings/email-confirm?token=REDACTED",
+    ],
+    [`/reset-password?lang=ru&Token=${mailed}#top`, "/reset-password?lang=ru&Token=REDACTED#top"],
+    [`/reset-password#legacy-token=${mailed}`, "/reset-password#legacy-token=REDACTED"],
+    // The query or fragment alone, as a span attribute holds it.
+    [`token=${mailed}`, "token=REDACTED"],
+    [`#token=${mailed}`, "#token=REDACTED"],
+    // A request body kept as text.
+    [`{"token":"${mailed}","lang":"ru"}`, '{"token":"REDACTED","lang":"ru"}'],
+    [`body: { "legacy-Token" : "${mailed}" }`, 'body: { "legacy-Token" : "REDACTED" }'],
+    // A link sent long ago carries it as a part of the path.
+    [`/reset-password/${mailed}`, "/reset-password/REDACTED"],
+    [
+      `GET https://host.test/reset-password/${mailed}?lang=en`,
+      "GET https://host.test/reset-password/REDACTED?lang=en",
+    ],
+    // Inside a return address, once and twice encoded.
+    [
+      `/login?redirect=%2Fsettings%2Femail-confirm%3Ftoken%3D${mailed}%26a%3D1`,
+      "/login?redirect=%2Fsettings%2Femail-confirm%3Ftoken%3DREDACTED%26a%3D1",
+    ],
+    [
+      `/login?redirect=%2Freset-password%23token%3D${mailed}`,
+      "/login?redirect=%2Freset-password%23token%3DREDACTED",
+    ],
+    [
+      `/login?redirect=%252Freset-password%252F${mailed}`,
+      "/login?redirect=%252Freset-password%252FREDACTED",
+    ],
+  ])("hides only the secret in %s", (address, hidden) => {
+    expect(hideSearchText(address)).toBe(hidden)
+  })
+
+  it.each([
+    "/reset-password",
+    "/_public/reset-password/",
+    "access_token_expired=1",
+    "/forgot-password#tokens",
+  ])("keeps %s", (address) => {
+    expect(hideSearchText(address)).toBe(address)
+  })
 })
 
 describe("hideSearchText with punctuation the clients send as it is", () => {
@@ -147,6 +198,46 @@ describe("reports the Sentry SDK sends", () => {
     await Sentry.close()
     Reflect.deleteProperty(document, "referrer")
     window.history.replaceState(null, "", "/")
+  })
+
+  it("hold no secret of a mailed link in the page, referrer, breadcrumbs, names or spans", async () => {
+    const mailed = "zzsecret"
+    const first = sent.length
+    window.history.pushState(null, "", `/settings/email-confirm?token=${mailed}1#token=${mailed}2`)
+    window.history.replaceState(null, "", "/settings/email-confirm")
+    window.history.pushState(null, "", `/reset-password#token=${mailed}3`)
+    const before = document.referrer
+    Object.defineProperty(document, "referrer", {
+      configurable: true,
+      value: `${window.location.origin}/reset-password/${mailed}4`,
+    })
+    Sentry.captureMessage("reset failed")
+    Sentry.captureEvent({
+      type: "transaction",
+      transaction: `/reset-password/${mailed}5`,
+      contexts: { trace: { trace_id: "0".repeat(32), span_id: "1".repeat(16) } },
+      spans: [
+        {
+          trace_id: "0".repeat(32),
+          span_id: "3".repeat(16),
+          start_timestamp: 1,
+          timestamp: 2,
+          status: "ok",
+          description: `navigation /settings/email-confirm#token=${mailed}6`,
+          data: { "url.fragment": `token=${mailed}7`, "url.path": `/reset-password/${mailed}8` },
+        },
+      ],
+    })
+    await Sentry.flush()
+    Object.defineProperty(document, "referrer", { configurable: true, value: before })
+
+    const reports = sent.slice(first).join("\n")
+    expect(reports).toContain("reset failed")
+    expect(reports).toContain("/reset-password#token=REDACTED")
+    expect(reports).toContain("/settings/email-confirm?token=REDACTED#token=REDACTED")
+    expect(reports).toContain("/reset-password/REDACTED")
+    expect(reports).toContain("token=REDACTED")
+    expect(reports).not.toContain(mailed)
   })
 
   it("hold no searched words in the page, referrer, breadcrumbs, names or spans", async () => {

@@ -52,20 +52,6 @@ export interface GuardState {
   signedOut?: boolean
 }
 
-/**
- * Used by `_auth.tsx beforeLoad` to gate all authenticated
- * routes. Throws redirect to `/login` with TanStack canonical `search.redirect`
- * preserving the user's intended destination (+
- * `useLoginFlow.ts` reads search.redirect post-auth).
- *
- *  - loading state → returns void (lets initial useProfileSync settle)
- *  - VITE_LHCI bypass → returns void (a11y/perf scoring needs authed render)
- *  - unauth user → throws redirect to /login + search.redirect=location.href
- *  - authed user → returns void (proceeds to route)
- *
- * @param state - GuardState from useAuthStore.getState()
- * @param location - ParsedLocation from beforeLoad {location} arg (TanStack Router)
- */
 /** The page that a mailed email-change link opens. */
 export const EMAIL_CONFIRM_PATH = "/settings/email-confirm"
 
@@ -79,6 +65,21 @@ export function signsInItself(href: string): boolean {
   return path.endsWith(EMAIL_CONFIRM_PATH) || path.endsWith(`${EMAIL_CONFIRM_PATH}/`)
 }
 
+/**
+ * Used by `_auth.tsx beforeLoad` to gate all authenticated
+ * routes. Throws redirect to `/login` with TanStack canonical `search.redirect`
+ * preserving the user's intended destination (+
+ * `useLoginFlow.ts` reads search.redirect post-auth).
+ *
+ *  - loading state → returns void (lets initial useProfileSync settle)
+ *  - VITE_LHCI bypass → returns void (a11y/perf scoring needs authed render)
+ *  - unauth user → throws redirect to /login + search.redirect=location.href
+ *  - unauth user on a page that signs in itself → returns void
+ *  - authed user → returns void (proceeds to route)
+ *
+ * @param state - GuardState from useAuthStore.getState()
+ * @param location - ParsedLocation from beforeLoad {location} arg (TanStack Router)
+ */
 export function evaluateAuthGuard(state: GuardState, location: ParsedLocation): void {
   if (state.loading) return
   if (import.meta.env.VITE_LHCI === "true") return
