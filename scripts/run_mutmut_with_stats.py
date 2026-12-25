@@ -24,7 +24,6 @@ implementation.
 from __future__ import annotations
 
 import argparse
-import importlib
 import json
 import os
 import shutil
@@ -472,25 +471,35 @@ def _run_tests_in_child(run_tests: Callable[[], int]) -> int:
 
 
 def _import_selected_tests(runner: Any, tests: Sequence[str]) -> None:
-    """Import the tests and the application once, so that every mutant inherits them.
+    """Import the selected tests once, so that every mutant inherits them.
 
-    Collection alone does not import ``app.main``: the tests reach it in a fixture.
+    A mutant that breaks an import is then still judged by the tests that call
+    the function, not by a session that cannot start. What an import configures
+    reaches every mutant too, so nothing may capture here: a log handler bound to
+    a capture stream fails in the children once that stream is closed.
     """
 
     from mutmut.mutation.trampoline import set_mutant_under_test
     from mutmut.utils.file_utils import change_cwd
 
     set_mutant_under_test("")
-    # Like ``PytestRunner.run_tests``: the test ids are those of the mutated copy.
-    with change_cwd("mutants"):
-        exit_code = runner.execute_pytest(
-            [*runner._pytest_args_regular_run(tests), "--collect-only"]
-        )
-        if exit_code != 0:
-            raise RuntimeError(
-                f"cannot collect the selected tests (exit code {exit_code})"
+    captured = sys.stdout, sys.stderr
+    # mutmut captures the parent's output too.
+    sys.stdout, sys.stderr = sys.__stdout__, sys.__stderr__
+    try:
+        # Like ``PytestRunner.run_tests``: the test ids are those of the copy.
+        with change_cwd("mutants"):
+            exit_code = runner.execute_pytest(
+                [
+                    *runner._pytest_args_regular_run(tests),
+                    "--collect-only",
+                    "--capture=no",
+                ]
             )
-        importlib.import_module("app.main")
+    finally:
+        sys.stdout, sys.stderr = captured
+    if exit_code != 0:
+        raise RuntimeError(f"cannot collect the selected tests (exit code {exit_code})")
 
 
 def run_mutmut_from_stats(

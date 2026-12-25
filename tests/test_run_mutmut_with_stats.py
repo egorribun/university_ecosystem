@@ -1217,6 +1217,8 @@ def test_no_test_runs_in_the_process_that_forks_mutants(
             return 1
 
         def execute_pytest(self, params) -> int:
+            # A handler configured now must not hold a stream that gets closed.
+            assert sys.stdout is sys.__stdout__ and sys.stderr is sys.__stderr__
             collected.append(params)
             return 0
 
@@ -1275,7 +1277,9 @@ def test_no_test_runs_in_the_process_that_forks_mutants(
     if refusal is None:
         run()
         assert observed == [0 if forced == 0 else 1]
-        assert collected == [["tests/test_fn.py::test_fn", "--collect-only"]]
+        assert collected == [
+            ["tests/test_fn.py::test_fn", "--collect-only", "--capture=no"]
+        ]
     else:
         with pytest.raises(RuntimeError, match=refusal):
             run()
