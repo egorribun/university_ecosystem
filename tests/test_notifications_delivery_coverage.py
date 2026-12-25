@@ -12,11 +12,12 @@ production code explicitly supports at delivery.py L264-277).
 
 from __future__ import annotations
 
+import asyncio
 import typing
 import uuid
 from datetime import UTC, datetime
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock, MagicMock, call
 
 import pytest
 from sqlalchemy import insert, select
@@ -32,6 +33,7 @@ from app.services.notifications import delivery as notifications_delivery
 from app.services.notifications.core import _build_delivery_row
 from app.services.notifications.delivery import create_notifications_for_users
 from app.services.webpush import WebPushResult
+from tests.helpers.log_events import captured_log_events
 
 
 def _reset_vapid_cache() -> None:
@@ -852,3 +854,390 @@ async def test_outbox_redelivery_treats_stale_subscription_as_terminal(
     assert outcome.terminal_failures == 1
     processed.assert_awaited_once()
     assert processed.await_args.args[0][0].status == "gone"
+
+
+# ---------------------------------------------------------------------------
+# The complete record of one direct broadcast
+# ---------------------------------------------------------------------------
+
+
+_BROADCAST_AT = datetime(2031, 3, 4, 5, 6, 7, tzinfo=UTC)
+
+
+@pytest.fixture
+def frozen_clock(monkeypatch: pytest.MonkeyPatch) -> datetime:
+    """Stop the delivery module's clock; a naive reading stays naive."""
+
+    class _Stopped(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return _BROADCAST_AT.replace(tzinfo=tz)
+
+    monkeypatch.setattr(
+        notifications_delivery, "dt", SimpleNamespace(datetime=_Stopped)
+    )
+    return _BROADCAST_AT
+
+
+def _spy_inserted_rows(
+    monkeypatch: pytest.MonkeyPatch,
+) -> dict[type, list[dict[str, typing.Any]]]:
+    """Keep the rows handed to the database, with their time zones intact."""
+
+    inserted: dict[type, list[dict[str, typing.Any]]] = {}
+    real_insert = notifications_delivery._insert_rows
+
+    async def _spy(db, model, rows):
+        inserted.setdefault(model, []).extend(dict(row) for row in rows)
+        await real_insert(db, model, rows)
+
+    monkeypatch.setattr(notifications_delivery, "_insert_rows", _spy)
+    return inserted
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("request_fields", "payload_fields", "metric_type"),
+    [
+        ({}, {"body": "", "url": "/", "type": None}, "unknown"),
+        (
+            {
+                "body": "Text",
+                "url": "/rich",
+                "type": "news",
+                "topic": " System.Release ",
+                "badge": "/badge.png",
+                "tag": "caller-tag",
+                "actions": [
+                    {"action": "no-title"},
+                    {"title": "No action"},
+                    {
+                        "action": "open",
+                        "title": "Open",
+                        "icon": "/i.png",
+                        "url": "/go",
+                        "junk": "drop",
+                    },
+                ],
+            },
+            {
+                "body": "Text",
+                "url": "/rich",
+                "type": "news",
+                "topic": "system.release",
+                "badge": "/badge.png",
+                "actions": [
+                    {"action": "open", "title": "Open", "icon": "/i.png", "url": "/go"}
+                ],
+            },
+            "news",
+        ),
+    ],
+    ids=["bare", "full"],
+)
+async def test_direct_broadcast_records_every_outcome(
+    db_session,
+    user_factory,
+    push_configured,
+    frozen_clock,
+    monkeypatch,
+    request_fields,
+    payload_fields,
+    metric_type,
+):
+    users = [await user_factory() for _ in range(3)]
+    sent_user, refused_user, broken_user = users
+    subs = {user.id: await _add_subscription(db_session, user.id) for user in users}
+    payloads: dict[uuid.UUID, dict[str, typing.Any]] = {}
+    processed: list[WebPushResult] = []
+
+    def _fake_send(sub, payload):
+        payloads[sub.user_id] = payload
+        if sub.user_id == broken_user.id:
+            raise RuntimeError("adapter failed")
+        refused = sub.user_id == refused_user.id
+        return WebPushResult(
+            subscription_id=sub.id,
+            endpoint=sub.endpoint,
+            user_id=sub.user_id,
+            status="error" if refused else "sent",
+            status_code=500 if refused else 201,
+            error="boom" if refused else None,
+        )
+
+    async def _keep_results(results):
+        processed.extend(results)
+
+    delivered_metric = MagicMock()
+    failed_metric = MagicMock()
+    monkeypatch.setattr(notifications_delivery, "send_web_push", _fake_send)
+    monkeypatch.setattr(webpush_module, "process_push_results", _keep_results)
+    monkeypatch.setattr(
+        notifications_delivery.metrics,
+        "record_notification_delivered",
+        delivered_metric,
+    )
+    monkeypatch.setattr(
+        notifications_delivery.metrics, "record_notification_failed", failed_metric
+    )
+    invalidate = AsyncMock()
+    monkeypatch.setattr(stats_cache, "invalidate_user_stats_cache", invalidate)
+    inserted = _spy_inserted_rows(monkeypatch)
+    dedupe_key = f"release:{uuid.uuid4().hex}"
+
+    created = await create_notifications_for_users(
+        db_session,
+        title="Release",
+        user_ids=[user.id for user in users],
+        dedupe_key=dedupe_key,
+        **request_fields,
+    )
+
+    assert created == 3
+    invalidate.assert_not_awaited()
+    notification_rows = {row["user_id"]: row for row in inserted[Notification]}
+    assert set(notification_rows) == {user.id for user in users}
+    for user in users:
+        row = notification_rows[user.id]
+        assert row == {
+            "id": row["id"],
+            "user_id": user.id,
+            "title": "Release",
+            "title_en": None,
+            "body": request_fields.get("body"),
+            "body_en": None,
+            "type": request_fields.get("type"),
+            "url": request_fields.get("url"),
+            "dedupe_key": dedupe_key,
+            "created_at": frozen_clock,
+            "read": False,
+        }
+
+    for user in (sent_user, refused_user, broken_user):
+        notification_id = str(notification_rows[user.id]["id"])
+        assert payloads[user.id] == {
+            "title": "Release",
+            "tag": notification_id,
+            "data": {
+                "notificationId": notification_id,
+                "recipientUserId": str(user.id),
+                "topic": payload_fields.get("topic"),
+                "type": payload_fields["type"],
+                "url": payload_fields["url"],
+            },
+            **payload_fields,
+        }
+
+    assert {result.user_id for result in processed} == {sent_user.id, refused_user.id}
+
+    deliveries = {row["subscription_id"]: row for row in inserted[NotificationDelivery]}
+    assert len(deliveries) == 3
+    for user, status, status_code, detail in (
+        (sent_user, "sent", 201, None),
+        (refused_user, "error", 500, "boom"),
+        (broken_user, "error", None, "exception:RuntimeError"),
+    ):
+        row = deliveries[subs[user.id].id]
+        assert row["notification_id"] == notification_rows[user.id]["id"]
+        assert row["notification_created_at"] == frozen_clock
+        assert (row["status"], row["status_code"], row["detail"]) == (
+            status,
+            status_code,
+            detail,
+        )
+        assert row["attempted_at"] == frozen_clock
+        assert row["delivered_at"] == (frozen_clock if status == "sent" else None)
+
+    delivered_metric.assert_called_once_with(notification_type=metric_type)
+    assert sorted(
+        failed_metric.call_args_list, key=lambda call: call.kwargs["reason"]
+    ) == [
+        call(notification_type=metric_type, reason="error"),
+        call(notification_type=metric_type, reason="exception"),
+    ]
+
+
+@pytest.mark.asyncio
+async def test_missing_subscription_row_is_stamped_with_the_attempt(
+    db_session, user_factory, push_configured, frozen_clock, monkeypatch
+):
+    user = await user_factory()
+    inserted = _spy_inserted_rows(monkeypatch)
+
+    await create_notifications_for_users(db_session, title="Quiet", user_ids=[user.id])
+
+    [notification] = inserted[Notification]
+    [delivery] = inserted[NotificationDelivery]
+    assert delivery["notification_id"] == notification["id"]
+    assert delivery["status"] == "skipped_no_subscription"
+    assert notification["created_at"] == frozen_clock
+    assert delivery["notification_created_at"] == frozen_clock
+    assert delivery["attempted_at"] == frozen_clock
+
+
+@pytest.mark.asyncio
+async def test_skipped_and_foreign_subscriptions_do_not_stop_the_others(monkeypatch):
+    user_id = uuid.uuid4()
+    foreign, muted, wanted = (
+        SimpleNamespace(
+            user_id=owner,
+            id=uuid.uuid4(),
+            endpoint=f"https://push.example.test/{uuid.uuid4().hex}",
+            user=None,
+        )
+        for owner in (uuid.uuid4(), user_id, user_id)
+    )
+    found = MagicMock()
+    found.scalars.return_value = [foreign, muted, wanted]
+    db = MagicMock()
+    db.execute = AsyncMock(side_effect=[MagicMock(), found, MagicMock()])
+    db.flush = AsyncMock()
+    topics: list[str | None] = []
+
+    def _supports(sub, topic):
+        topics.append(topic)
+        return sub.id != muted.id
+
+    send = AsyncMock(
+        return_value=WebPushResult(
+            subscription_id=wanted.id,
+            endpoint=wanted.endpoint,
+            user_id=user_id,
+            status="sent",
+        )
+    )
+    monkeypatch.setattr(notifications_delivery, "_is_push_configured", lambda: True)
+    monkeypatch.setattr(
+        notifications_delivery,
+        "filter_user_ids_by_topic",
+        AsyncMock(return_value=[user_id]),
+    )
+    monkeypatch.setattr(
+        notifications_delivery, "subscription_supports_topic", _supports
+    )
+    monkeypatch.setattr(webpush_module, "_send_push_async", send)
+    monkeypatch.setattr(webpush_module, "process_push_results", AsyncMock())
+    inserted = _spy_inserted_rows(monkeypatch)
+
+    await create_notifications_for_users(
+        db, title="Topic", user_ids=[user_id], topic="system.release"
+    )
+
+    assert topics == ["system.release", "system.release"]
+    send.assert_awaited_once()
+    assert send.await_args.args[0] is wanted
+    assert send.await_args.args[1]["title"] == "Topic"
+    assert [
+        (row["status"], row["subscription_id"])
+        for row in inserted[NotificationDelivery]
+    ] == [("skipped_topic", muted.id), ("sent", wanted.id)]
+
+
+@pytest.mark.asyncio
+async def test_send_timeout_keeps_the_owner_and_is_reported(
+    db_session, user_factory, push_configured, monkeypatch
+):
+    user = await user_factory()
+    subscription = await _add_subscription(db_session, user.id)
+    processed: list[WebPushResult] = []
+    deadlines: list[float | None] = []
+
+    def _timeout_send(_sub, _payload):
+        raise TimeoutError
+
+    async def _keep_results(results):
+        processed.extend(results)
+
+    def _record_deadline(delay):
+        deadlines.append(delay)
+        return asyncio.timeout(delay)
+
+    monkeypatch.setattr(notifications_delivery, "send_web_push", _timeout_send)
+    monkeypatch.setattr(webpush_module, "process_push_results", _keep_results)
+    monkeypatch.setattr(
+        notifications_delivery,
+        "asyncio",
+        SimpleNamespace(
+            Semaphore=asyncio.Semaphore,
+            gather=asyncio.gather,
+            to_thread=asyncio.to_thread,
+            timeout=_record_deadline,
+        ),
+    )
+
+    with captured_log_events(notifications_delivery) as events:
+        await create_notifications_for_users(
+            db_session, title="Slow", user_ids=[user.id]
+        )
+
+    assert deadlines == [15.0]
+    assert processed == [
+        WebPushResult(
+            subscription_id=subscription.id,
+            endpoint=subscription.endpoint,
+            user_id=user.id,
+            status="error",
+            error="push delivery timed out",
+        )
+    ]
+    [warning] = [entry for entry in events if entry["log_level"] == "warning"]
+    assert warning["event"] == "WebPush timeout (test path) for subscription %s"
+    assert warning["positional_args"] == (subscription.id,)
+
+
+@pytest.mark.asyncio
+async def test_default_sender_receives_at_most_fifty_sends_at_once(
+    db_session, user_factory, push_configured, monkeypatch
+):
+    user = await user_factory()
+    for _ in range(51):
+        await _add_subscription(db_session, user.id)
+    running = 0
+    peak = 0
+    titles: list[str] = []
+
+    async def _send(sub, payload):
+        nonlocal running, peak
+        running += 1
+        peak = max(peak, running)
+        titles.append(payload["title"])
+        await asyncio.sleep(0)
+        running -= 1
+        return WebPushResult(
+            subscription_id=sub.id,
+            endpoint=sub.endpoint,
+            user_id=user.id,
+            status="sent",
+        )
+
+    monkeypatch.setattr(webpush_module, "_send_push_async", _send)
+    monkeypatch.setattr(webpush_module, "process_push_results", AsyncMock())
+
+    await create_notifications_for_users(db_session, title="Many", user_ids=[user.id])
+
+    assert titles == ["Many"] * 51
+    assert peak == 50
+
+
+@pytest.mark.asyncio
+async def test_unconfigured_push_says_why_nothing_was_sent(
+    db_session, user_factory, push_disabled
+):
+    user = await user_factory()
+
+    with captured_log_events(notifications_delivery) as events:
+        assert (
+            await create_notifications_for_users(
+                db_session, title="In app", user_ids=[user.id]
+            )
+            == 1
+        )
+
+    assert [(entry["log_level"], entry["event"]) for entry in events] == [
+        (
+            "debug",
+            "Push delivery skipped: VAPID credentials not configured "
+            "(notifications created in DB for in-app display only)",
+        )
+    ]
+    assert await _delivery_rows_for_user(db_session, user.id) == []
