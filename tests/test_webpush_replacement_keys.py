@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import re
 import uuid
+from pathlib import Path
 from typing import Any
 from unittest.mock import MagicMock
 
@@ -148,7 +149,7 @@ def test_header_is_valid_and_hides_chat_and_recipient(
     first_recipient, device.user_id = device.user_id, uuid.uuid4()
     device.push("other recipient", CHAT_MESSAGE_NOTIFICATION_TYPE, url)
     device.user_id = first_recipient
-    monkeypatch.setattr(settings, "SECRET_KEY", uuid.uuid4().hex)
+    monkeypatch.setattr(settings, "secret_key", uuid.uuid4().hex)
     device.push("other server key", CHAT_MESSAGE_NOTIFICATION_TYPE, url)
 
     assert len(set(device.headers)) == 3
@@ -156,3 +157,20 @@ def test_header_is_valid_and_hides_chat_and_recipient(
         assert re.fullmatch(r"[A-Za-z0-9_-]{1,32}", header)
         for identifier in (chat_id, first_recipient):
             assert identifier.hex[:8] not in header
+
+
+def test_production_worker_without_the_jwt_key_file_still_sends(
+    device: OfflineDevice, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Only the API process mounts the JWT signing key; workers send the pushes."""
+    monkeypatch.setattr(settings, "environment", "production")
+    monkeypatch.setattr(settings, "algorithm", "RS256")
+    monkeypatch.setattr(settings, "jwt_signing_keys", None)
+    monkeypatch.setattr(settings, "jwt_private_key_path", str(tmp_path / "absent.pem"))
+    # Drop what an earlier test may have derived from a readable key.
+    monkeypatch.setitem(settings.__dict__, "_jwt_registry_cache", {})
+    monkeypatch.delitem(settings.__dict__, "SECRET_KEY", raising=False)
+
+    device.push("from a worker", "news.new", "/news/1")
+
+    assert device.reconnect() == ["from a worker"]

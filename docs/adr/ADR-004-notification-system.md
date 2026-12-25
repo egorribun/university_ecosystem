@@ -33,6 +33,8 @@ only a retry of the same notification replaces it. Ordinary chat messages use
 the chat link instead of the id, so those of one chat collapse, while replies
 and other chats are kept. A push without a stored notification (test or
 broadcast) is still replaced by the next one with the same topic.
+A stored push has a TTL of one hour: the push service drops it after that, so
+it reaches a device that was offline for at most that long.
 
 ### Repository Pattern
 `NotificationRepository` provides:

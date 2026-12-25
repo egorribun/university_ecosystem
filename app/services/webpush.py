@@ -18,6 +18,7 @@ from threading import Lock
 from typing import (
     TYPE_CHECKING,
     Any,
+    Final,
     Literal,
     cast,
 )
@@ -663,6 +664,9 @@ def _webpush_topic_header(topic: str) -> str:
     return "_" + urlsafe_b64encode(digest).decode("ascii")[:31]
 
 
+_TOPIC_KEY_PURPOSE: Final = b"ue-webpush-topic-v1"
+
+
 def _webpush_replacement_header(topic: str, data: Mapping[str, Any]) -> str:
     """Name what an undelivered message may be replaced by (RFC 8030, 5.4).
 
@@ -683,7 +687,10 @@ def _webpush_replacement_header(topic: str, data: Mapping[str, Any]) -> str:
     material = json.dumps(
         [topic, data.get("recipientUserId"), notification_type, subject]
     )
-    digest = hmac.digest(settings.SECRET_KEY.encode(), material.encode(), "sha256")
+    # The symmetric secret_key, which every worker has. settings.SECRET_KEY
+    # is the JWT signing key, whose file only the API process mounts.
+    key = hmac.digest(settings.secret_key.encode(), _TOPIC_KEY_PURPOSE, "sha256")
+    digest = hmac.digest(key, material.encode(), "sha256")
     return "_" + urlsafe_b64encode(digest).decode("ascii")[:31]
 
 
