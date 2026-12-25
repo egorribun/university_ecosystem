@@ -3,14 +3,19 @@
 from __future__ import annotations
 
 import ipaddress
+import json
+from collections.abc import Iterator
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
 import pytest
+from prometheus_client import REGISTRY
 from starlette.datastructures import Headers
 from starlette.requests import Request
 
 from app.core.config import settings
+from app.core.localization import translate
+from app.core.ratelimit import middleware as middleware_module
 from app.core.ratelimit import utils as ratelimit_utils
 from app.core.ratelimit.middleware import RateLimitMiddleware
 from app.core.ratelimit.models import EndpointRateLimit, RateLimitInfo
@@ -21,6 +26,7 @@ from app.core.ratelimit.utils import (
     parse_rate_limit,
     resolve_client_ip,
 )
+from tests.helpers.log_events import captured_log_events
 
 
 def _proxy_request(
@@ -376,3 +382,427 @@ def test_forwarded_node_host_strips_quotes_brackets_and_ports(raw, expected):
     from app.core.ratelimit.utils import _forwarded_node_host
 
     assert _forwarded_node_host(raw) == expected
+
+
+FALLBACK_EXCEEDED = "Rate limit exceeded (fallback-mode): identifier=%s, path=%s"
+EXCEEDED = "Rate limit exceeded: identifier=%s, path=%s, limit=%d"
+
+
+class _App:
+    """The application behind the middleware."""
+
+    def __init__(self, headers: list[tuple[bytes, bytes]] | None = None) -> None:
+        self.calls: list[tuple[object, object, object]] = []
+        self.headers = headers
+
+    async def __call__(self, scope, receive, send) -> None:
+        self.calls.append((scope, receive, send))
+        if scope["type"] != "http":
+            return
+        start = {"type": "http.response.start", "status": 204}
+        if self.headers is not None:
+            start["headers"] = self.headers
+        await send(start)
+        await send({"type": "http.response.body", "body": b""})
+
+
+class _Exchange:
+    """One request: its ASGI channels and what came back."""
+
+    def __init__(
+        self,
+        path: str = "/api/things",
+        method: str = "GET",
+        headers: list[tuple[bytes, bytes]] | None = None,
+    ) -> None:
+        self.scope = {
+            "type": "http",
+            "method": method,
+            "scheme": "http",
+            "server": ("testserver", 80),
+            "path": path,
+            "query_string": b"",
+            "headers": headers or [],
+            "client": ("203.0.113.7", 5000),
+        }
+        self.sent: list[dict] = []
+
+    async def receive(self) -> dict:
+        return {"type": "http.request", "body": b"", "more_body": False}
+
+    async def send(self, message: dict) -> None:
+        self.sent.append(message)
+
+    @property
+    def status(self) -> int:
+        return self.sent[0]["status"]
+
+    @property
+    def headers(self) -> dict[bytes, bytes]:
+        return dict(self.sent[0].get("headers", []))
+
+    @property
+    def body(self) -> dict:
+        return json.loads(self.sent[-1]["body"])
+
+
+async def _call(middleware: RateLimitMiddleware, **request) -> _Exchange:
+    exchange = _Exchange(**request)
+    await middleware(exchange.scope, exchange.receive, exchange.send)
+    return exchange
+
+
+class _Strategy:
+    """Stands for the shared store: admits, refuses or fails."""
+
+    def __init__(
+        self, info: RateLimitInfo | None = None, error: Exception | None = None
+    ) -> None:
+        self.info = info or RateLimitInfo(True, 4, 0)
+        self.error = error
+        self.urls: list[str] = []
+        self.checks: list[tuple[str, int, int]] = []
+
+    def __call__(self, url: str) -> _Strategy:
+        self.urls.append(url)
+        return self
+
+    async def check(self, identifier: str, limit: int, window: int) -> RateLimitInfo:
+        self.checks.append((identifier, limit, window))
+        if self.error is not None:
+            raise self.error
+        return self.info
+
+
+class _Breaker:
+    def __init__(self, *, allowed: bool = True) -> None:
+        self.admission = SimpleNamespace(allowed=allowed)
+        self.state = SimpleNamespace(name="OPEN")
+        self.log: list[tuple[str, object]] = []
+
+    def admit_request(self) -> object:
+        return self.admission
+
+    def record_success(self, admission: object) -> None:
+        self.log.append(("success", admission))
+
+    def record_failure(self, admission: object) -> None:
+        self.log.append(("failure", admission))
+
+    def abandon_request(self, admission: object) -> None:
+        self.log.append(("done", admission))
+
+
+@pytest.fixture
+def shared_store(monkeypatch: pytest.MonkeyPatch) -> Iterator[_Strategy]:
+    strategy = _Strategy()
+    monkeypatch.setattr(middleware_module, "RedisSlidingWindowStrategy", strategy)
+    yield strategy
+
+
+def _use_breaker(monkeypatch: pytest.MonkeyPatch, breaker: _Breaker) -> None:
+    monkeypatch.setattr(middleware_module, "get_circuit_breaker", lambda: breaker)
+
+
+def _fallbacks(reason: str) -> float:
+    value = REGISTRY.get_sample_value("rate_limit_fallback_total", {"reason": reason})
+    return value or 0.0
+
+
+def _memory(**options) -> RateLimitMiddleware:
+    return RateLimitMiddleware(_App(), storage_backend="memory", **options)
+
+
+@pytest.mark.asyncio
+async def test_default_budget_is_120_requests_per_minute_in_the_shared_store(
+    shared_store: _Strategy, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _use_breaker(monkeypatch, _Breaker())
+    middleware = RateLimitMiddleware(_App(), redis_url=" redis://store:6379/0 ")
+
+    exchange = await _call(middleware)
+
+    assert shared_store.urls == ["redis://store:6379/0"]
+    assert shared_store.checks == [("ip:203.0.113.7:default", 120, 60)]
+    assert exchange.headers[b"x-ratelimit-limit"] == b"120"
+    assert exchange.headers[b"x-ratelimit-remaining"] == b"4"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("backend", [None, "", " Redis "])
+async def test_unset_storage_choice_means_the_shared_store(
+    backend, shared_store: _Strategy
+) -> None:
+    RateLimitMiddleware(_App(), storage_backend=backend)
+
+    assert shared_store.urls == [""]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "options", [{"limit": 0}, {"window_seconds": 0}, {"enabled": False}]
+)
+async def test_switched_off_limiter_hands_the_channels_through(options) -> None:
+    middleware = _memory(**{"limit": 1, **options})
+
+    first = await _call(middleware)
+    second = await _call(middleware)
+
+    assert first.status == second.status == 204
+    assert first.headers == {}
+    assert middleware._app.calls[0] == (first.scope, first.receive, first.send)
+
+
+@pytest.mark.asyncio
+async def test_smallest_budget_is_enforced() -> None:
+    middleware = _memory(limit=1, window_seconds=1)
+
+    assert (await _call(middleware)).status == 204
+    assert (await _call(middleware)).status == 429
+
+
+@pytest.mark.asyncio
+async def test_each_limiter_counts_on_its_own() -> None:
+    assert (await _call(_memory(limit=1))).status == 204
+    assert (await _call(_memory(limit=1))).status == 204
+
+
+@pytest.mark.asyncio
+async def test_other_protocols_are_handed_through_untouched() -> None:
+    app = _App()
+    middleware = RateLimitMiddleware(app, storage_backend="memory", limit=1)
+    exchange = _Exchange()
+    scope = {"type": "websocket"}
+
+    await middleware(scope, exchange.receive, exchange.send)
+
+    assert app.calls == [(scope, exchange.receive, exchange.send)]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("method", "path"),
+    [
+        ("OPTIONS", "/api/things"),
+        ("GET", "/healthz"),
+        ("GET", "/static/a.css"),
+        ("HEAD", "/metrics"),
+    ],
+)
+async def test_exempt_requests_do_not_spend_the_budget(method, path) -> None:
+    middleware = _memory(limit=1)
+
+    first = await _call(middleware, method=method, path=path)
+    second = await _call(middleware, method=method, path=path)
+
+    assert first.status == second.status == 204
+    assert first.headers == {}
+    assert middleware._app.calls[0] == (first.scope, first.receive, first.send)
+
+
+@pytest.mark.asyncio
+async def test_static_looking_write_is_still_limited() -> None:
+    middleware = _memory(limit=1)
+
+    await _call(middleware, method="POST", path="/static/a.css")
+
+    refused = await _call(middleware, method="POST", path="/static/a.css")
+    assert refused.status == 429
+
+
+@pytest.mark.asyncio
+async def test_endpoint_budget_has_its_own_bucket(
+    shared_store: _Strategy, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _use_breaker(monkeypatch, _Breaker())
+    middleware = RateLimitMiddleware(
+        _App(), endpoint_limits=(EndpointRateLimit("/api/things", 7, 30),)
+    )
+
+    await _call(middleware)
+
+    bucket = EndpointRateLimit("/api/things", 7, 30).bucket
+    assert shared_store.checks == [(f"ip:203.0.113.7:{bucket}", 7, 30)]
+
+
+@pytest.mark.asyncio
+async def test_refusal_tells_the_caller_when_to_come_back(
+    shared_store: _Strategy, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _use_breaker(monkeypatch, _Breaker())
+    monkeypatch.setattr(middleware_module, "time", SimpleNamespace(time=lambda: 1000.5))
+    shared_store.info = RateLimitInfo(False, 0, 42)
+    app = _App()
+    middleware = RateLimitMiddleware(app, limit=5)
+
+    with captured_log_events(middleware_module) as events:
+        exchange = await _call(middleware, headers=[(b"accept-language", b"ru")])
+
+    assert app.calls == []
+    assert exchange.status == 429
+    assert exchange.headers[b"retry-after"] == b"42"
+    assert exchange.headers[b"x-ratelimit-limit"] == b"5"
+    assert exchange.headers[b"x-ratelimit-remaining"] == b"0"
+    assert exchange.headers[b"x-ratelimit-reset"] == b"1042"
+    assert exchange.body["title"] == translate(
+        "titles.rate_limit_exceeded", locale="ru"
+    )
+    assert exchange.body["detail"] == translate(
+        "errors.rate_limit.generic", locale="ru"
+    )
+    assert exchange.body["instance"] == "http://testserver/api/things"
+    assert events == [
+        {
+            "event": EXCEEDED,
+            "log_level": "warning",
+            "positional_args": ("ip:203.0.113.7:default", "/api/things", 5),
+        }
+    ]
+
+
+@pytest.mark.asyncio
+async def test_refusal_without_a_wait_and_without_limit_headers(
+    shared_store: _Strategy, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _use_breaker(monkeypatch, _Breaker())
+    shared_store.info = RateLimitInfo(False, 0, -3)
+
+    exchange = await _call(RateLimitMiddleware(_App(), headers_enabled=False))
+
+    assert exchange.headers[b"retry-after"] == b"0"
+    assert b"x-ratelimit-limit" not in exchange.headers
+
+
+@pytest.mark.asyncio
+async def test_admitted_request_without_response_headers_gets_the_budget() -> None:
+    exchange = await _call(_memory(limit=3))
+
+    assert exchange.headers == {
+        b"x-ratelimit-limit": b"3",
+        b"x-ratelimit-remaining": b"2",
+    }
+
+
+@pytest.mark.asyncio
+async def test_healthy_store_is_reported_to_the_breaker(
+    shared_store: _Strategy, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    breaker = _Breaker()
+    _use_breaker(monkeypatch, breaker)
+
+    await _call(RateLimitMiddleware(_App()))
+
+    assert breaker.log == [
+        ("success", breaker.admission),
+        ("done", breaker.admission),
+    ]
+
+
+async def _half_budget(middleware: RateLimitMiddleware) -> list[int]:
+    return [(await _call(middleware)).status for _ in range(3)]
+
+
+@pytest.mark.asyncio
+async def test_failing_store_falls_back_to_half_the_budget(
+    shared_store: _Strategy, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    breaker = _Breaker()
+    _use_breaker(monkeypatch, breaker)
+    shared_store.error = ConnectionError("down")
+    middleware = RateLimitMiddleware(_App(), limit=5)
+    before = _fallbacks("redis_unavailable")
+
+    with captured_log_events(middleware_module) as events:
+        statuses = await _half_budget(middleware)
+
+    assert statuses == [204, 204, 429]
+    assert _fallbacks("redis_unavailable") - before == 3
+    assert breaker.log[:2] == [
+        ("failure", breaker.admission),
+        ("done", breaker.admission),
+    ]
+    assert events[0] == {
+        "event": (
+            "Redis rate limiting unavailable, falling back to in-memory (fail-closed)"
+        ),
+        "log_level": "warning",
+    }
+    assert {
+        "event": FALLBACK_EXCEEDED,
+        "log_level": "error",
+        "positional_args": ("ip:203.0.113.7:default", "/api/things"),
+    } in events
+    assert [entry["log_level"] for entry in events].count("error") == 1
+
+
+@pytest.mark.asyncio
+async def test_open_circuit_uses_half_the_budget_without_the_store(
+    shared_store: _Strategy, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _use_breaker(monkeypatch, _Breaker(allowed=False))
+    middleware = RateLimitMiddleware(_App(), limit=5)
+    before = _fallbacks("circuit_open")
+
+    with captured_log_events(middleware_module) as events:
+        statuses = await _half_budget(middleware)
+
+    assert statuses == [204, 204, 429]
+    assert shared_store.checks == []
+    assert _fallbacks("circuit_open") - before == 3
+    assert events[0] == {
+        "event": "Rate limit circuit open, falling back to in-memory (fail-closed)",
+        "log_level": "debug",
+        "extra": {"state": "OPEN"},
+    }
+    assert {
+        "event": FALLBACK_EXCEEDED,
+        "log_level": "error",
+        "positional_args": ("ip:203.0.113.7:default", "/api/things"),
+    } in events
+    assert [entry["log_level"] for entry in events].count("error") == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("allowed", [True, False])
+async def test_fallback_always_admits_at_least_one_request(
+    allowed: bool, shared_store: _Strategy, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _use_breaker(monkeypatch, _Breaker(allowed=allowed))
+    shared_store.error = ConnectionError("down")
+    middleware = RateLimitMiddleware(_App(), limit=1)
+
+    assert (await _call(middleware)).status == 204
+    assert (await _call(middleware)).status == 429
+
+
+@pytest.mark.asyncio
+async def test_limiter_that_cannot_count_refuses_with_503(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    broken = _Strategy(error=RuntimeError("broken"))
+    monkeypatch.setattr(middleware_module, "MemorySlidingWindowStrategy", broken)
+    app = _App()
+    middleware = RateLimitMiddleware(app, storage_backend="memory")
+    before = _fallbacks("double_failure")
+
+    with captured_log_events(middleware_module) as events:
+        exchange = await _call(middleware)
+
+    assert app.calls == []
+    assert exchange.status == 503
+    assert exchange.headers[b"retry-after"] == b"30"
+    assert exchange.body == {"detail": "Service temporarily unavailable"}
+    assert _fallbacks("double_failure") - before == 1
+    assert events == [
+        {
+            "event": (
+                "Rate limiting fully unavailable (Redis + memory fallback failed) "
+                "— failing closed with 503"
+            ),
+            "log_level": "error",
+            "extra": {
+                "identifier": "ip:203.0.113.7:default",
+                "path": "/api/things",
+            },
+        }
+    ]
