@@ -40,4 +40,7 @@ def test_missing_private_key_fallback_warning_names_the_path_and_the_error(
     rendered = message % tuple(arguments)
     assert missing in rendered
     assert "missing-private-key.pem" in rendered
-    assert "No such file" in rendered or "cannot find" in rendered.lower()
+    assert rendered == (
+        f"Failed to load RS256 private key from {missing}: {arguments[1]}. "
+        "Falling back to HMAC signing with SECRET_KEY for local development."
+    )

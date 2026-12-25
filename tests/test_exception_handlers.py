@@ -744,3 +744,10 @@ async def test_validation_report_of_the_reset_flow_ignores_only_a_trailing_slash
     )
 
     assert set(json.loads(response.body)["detail"][0]) == members
+
+
+def test_an_application_error_defaults_to_a_plain_bad_request() -> None:
+    error = AppException("refused")
+
+    assert (error.status_code, error.code, error.payload) == (400, "error", None)
+    assert str(error) == error.message == "refused"

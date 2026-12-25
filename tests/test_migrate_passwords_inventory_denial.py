@@ -120,3 +120,19 @@ async def test_report_bcrypt_users_reports_denied_authority_and_query_failure(
         await _report_bcrypt_users(limit=5, show_ids=True)
     assert str(auth_error.value) == _DENIED_MESSAGE
     assert migrate_passwords.bypass_rls_ctx.get() is False
+
+
+@pytest.mark.asyncio
+async def test_report_bcrypt_users_lists_the_sampled_ids_of_an_authorized_role(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    result = MagicMock()
+    result.all.return_value = [(True, "first"), (True, "second"), (True, None)]
+    session = _postgres_session(execute=AsyncMock(return_value=result))
+    monkeypatch.setattr(
+        migrate_passwords, "async_session", lambda: _SessionContext(session)
+    )
+
+    sample = await _report_bcrypt_users(limit=5, show_ids=True)
+
+    assert sample == [{"id": "first"}, {"id": "second"}]
