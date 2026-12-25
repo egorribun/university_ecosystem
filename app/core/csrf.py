@@ -178,8 +178,8 @@ def _extract_session_id(
 
     A new login or logout may specify the response binding after the request
     has already passed validation (see ``signal_csrf_rotation``). Otherwise use
-    only the JTI from the same verified access JWT used by authentication, falling back to the anonymous
-    nonce when the cookie is absent or invalid.
+    only the JTI from the same verified access JWT used by authentication, falling
+    back to the anonymous nonce when the cookie is absent or invalid.
     """
     session_id = (
         getattr(request.state, _NEXT_CSRF_SESSION_KEY, None) if for_response else None
