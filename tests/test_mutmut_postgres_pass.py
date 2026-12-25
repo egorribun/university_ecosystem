@@ -1,0 +1,466 @@
+"""The PostgreSQL pass over mutation survivors, without Docker or a server."""
+
+from __future__ import annotations
+
+import ast
+import json
+import secrets
+import sys
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
+
+import pytest
+
+from scripts import mutmut_postgres_pass as pg
+
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+_PASSWORD = secrets.token_hex(8)
+_SERVER = f"postgresql://test:{_PASSWORD}@127.0.0.1:55432/postgres"
+_COVERED = "app.services.covered"
+_TEST = "tests/integration/test_covered_postgres.py::test_lock"
+_KILLED_NAME = f"{_COVERED}.x_take__mutmut_1"
+_SURVIVOR_NAME = f"{_COVERED}.x_take__mutmut_2"
+_UNREACHED_NAME = f"{_COVERED}.x_take__mutmut_3"
+_OTHER_NAME = "app.services.other.x_run__mutmut_1"
+
+
+class _Data:
+    def __init__(self, names: list[str]) -> None:
+        self.exit_code_by_key: dict[str, int | None] = dict.fromkeys(names, 0)
+        self.saved = 0
+
+    def save(self) -> None:
+        self.saved += 1
+
+
+class _Cli:
+    def __init__(self, data: _Data) -> None:
+        self.data = data
+
+    def collect_source_file_mutation_data(self, *, mutant_names: list[str]) -> Any:
+        rows = [
+            (self.data, name, code) for name, code in self.data.exit_code_by_key.items()
+        ]
+        return rows, {}
+
+
+@pytest.fixture(autouse=True)
+def _covered_module(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(pg, "POSTGRES_TESTS", {_COVERED: {_TEST: 1.5}})
+    monkeypatch.setattr(pg, "get_mutmut_config", lambda _cli: None)
+    monkeypatch.delenv(pg.SERVER_URL_ENV, raising=False)
+    monkeypatch.delenv(pg.TEMPLATE_ENV, raising=False)
+
+
+def test_every_listed_postgres_test_exists() -> None:
+    """A renamed test would leave its module without a PostgreSQL opinion."""
+    listed = [
+        (module, node) for module, tests in _LISTED_TESTS.items() for node in tests
+    ]
+
+    for module, node in listed:
+        relative = Path(*module.split("."))
+        assert (PROJECT_ROOT / relative).with_suffix(".py").is_file() or (
+            PROJECT_ROOT / relative / "__init__.py"
+        ).is_file(), module
+        file_name, _, test_name = node.partition("::")
+        source = (PROJECT_ROOT / file_name).read_text(encoding="utf-8")
+        defined = {
+            item.name
+            for item in ast.walk(ast.parse(source))
+            if isinstance(item, ast.FunctionDef | ast.AsyncFunctionDef)
+        }
+        assert test_name.partition("[")[0] in defined, node
+
+
+_LISTED_TESTS = dict(pg.POSTGRES_TESTS)
+
+
+@pytest.mark.parametrize(
+    ("name", "module", "key"),
+    [
+        ("app.core.x_func__mutmut_1", "app.core", "app.core.x_func"),
+        ("app.core.__init__.x_func__mutmut_2", "app.core", "app.core.x_func"),
+        (
+            "app.repositories.chat.xǁRepoǁread__mutmut_12",
+            "app.repositories.chat",
+            "app.repositories.chat.xǁRepoǁread",
+        ),
+    ],
+)
+def test_a_mutant_name_gives_its_module_and_its_map_key(
+    name: str, module: str, key: str
+) -> None:
+    assert pg.module_of(name) == module
+    assert pg.function_key(name) == key
+
+
+def test_only_mutants_of_covered_modules_are_asked() -> None:
+    assert pg.candidates([_OTHER_NAME, _KILLED_NAME]) == [_KILLED_NAME]
+
+
+def test_the_map_sends_each_mutant_to_the_tests_of_its_module() -> None:
+    assert pg.postgres_stats([_KILLED_NAME, _SURVIVOR_NAME]) == {
+        "tests_by_mangled_function_name": {f"{_COVERED}.x_take": [_TEST]},
+        "duration_by_test": {_TEST: 1.5},
+        "stats_time": 0.0,
+    }
+
+
+def test_database_urls_keep_the_credentials_of_the_server() -> None:
+    assert (
+        pg._database_url(_SERVER, "test_copy", driver="postgresql+asyncpg")
+        == f"postgresql+asyncpg://test:{_PASSWORD}@127.0.0.1:55432/test_copy"
+    )
+
+
+def test_statements_run_on_the_maintenance_database(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import psycopg
+
+    seen: list[Any] = []
+
+    class _Connection:
+        def __enter__(self) -> _Connection:
+            return self
+
+        def __exit__(self, *_error: object) -> None:
+            seen.append("closed")
+
+        def execute(self, statement: str) -> None:
+            seen.append(statement)
+
+    def connect(url: str, **options: Any) -> _Connection:
+        seen.append((url, options["autocommit"]))
+        return _Connection()
+
+    monkeypatch.setattr(psycopg, "connect", connect)
+
+    pg._execute(_SERVER.replace("/postgres", "/test"), "SELECT 1")
+
+    assert seen == [(_SERVER, True), "SELECT 1", "closed"]
+
+
+@pytest.mark.parametrize("failures", [0, 2])
+def test_the_server_is_awaited_until_it_answers(
+    monkeypatch: pytest.MonkeyPatch, failures: int
+) -> None:
+    attempts: list[str] = []
+
+    def execute(_url: str, statement: str) -> None:
+        attempts.append(statement)
+        if len(attempts) <= failures:
+            raise OSError("starting")
+
+    monkeypatch.setattr(pg, "_execute", execute)
+    monkeypatch.setattr(pg.time, "sleep", lambda _seconds: None)
+
+    pg._wait_for_server(_SERVER)
+
+    assert len(attempts) == failures + 1
+
+
+def test_a_server_that_never_answers_is_an_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def execute(_url: str, _statement: str) -> None:
+        raise OSError("down")
+
+    clock = iter([0.0, 1000.0])
+    monkeypatch.setattr(pg, "_execute", execute)
+    monkeypatch.setattr(pg.time, "monotonic", lambda: next(clock))
+
+    with pytest.raises(OSError, match="down"):
+        pg._wait_for_server(_SERVER)
+
+
+def test_an_operators_server_is_used_without_docker(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    waited: list[str] = []
+    monkeypatch.setenv(pg.SERVER_URL_ENV, _SERVER)
+    monkeypatch.setattr(pg, "_wait_for_server", waited.append)
+    monkeypatch.setitem(sys.modules, "docker", None)
+
+    with pg.server() as url:
+        assert url == _SERVER
+
+    assert waited == [_SERVER]
+
+
+@pytest.mark.parametrize("broken", [False, True])
+def test_the_throwaway_container_is_removed_in_every_outcome(
+    monkeypatch: pytest.MonkeyPatch, broken: bool
+) -> None:
+    events: list[Any] = []
+
+    class _Container:
+        def __init__(self) -> None:
+            binding = {"HostIp": "127.0.0.1", "HostPort": "49200"}
+            self.ports = {"5432/tcp": [binding]}
+
+        def reload(self) -> None:
+            events.append("reload")
+
+        def remove(self, **options: bool) -> None:
+            events.append(("remove", options))
+
+    def run(image: str, command: list[str], **options: Any) -> _Container:
+        events.append((image, command, options))
+        return _Container()
+
+    client = SimpleNamespace(
+        containers=SimpleNamespace(run=run), close=lambda: events.append("close")
+    )
+    monkeypatch.setitem(sys.modules, "docker", SimpleNamespace(from_env=lambda: client))
+
+    def wait(_url: str) -> None:
+        if broken:
+            raise OSError("no answer")
+
+    monkeypatch.setattr(pg, "_wait_for_server", wait)
+
+    if broken:
+        with pytest.raises(OSError, match="no answer"), pg.server():
+            pytest.fail("a server that does not answer is not yielded")
+    else:
+        with pg.server() as url:
+            password = events[0][2]["environment"]["POSTGRES_PASSWORD"]
+            assert url == f"postgresql://test:{password}@127.0.0.1:49200/postgres"
+
+    image, command, options = events[0]
+    assert image == pg.POSTGRES_IMAGE
+    assert options["ports"] == {"5432/tcp": ("127.0.0.1", None)}
+    assert options["environment"]["POSTGRES_PASSWORD"] not in command
+    assert events[1:] == [
+        "reload",
+        ("remove", {"force": True, "v": True}),
+        "close",
+    ]
+
+
+class _Exit(Exception):
+    """Stands for ``os._exit`` in a child that the test does not fork."""
+
+
+def _fake_fork(monkeypatch: pytest.MonkeyPatch, *, pid: int, status: int) -> list[int]:
+    exits: list[int] = []
+
+    def leave(code: int) -> None:
+        exits.append(code)
+        raise _Exit
+
+    monkeypatch.setattr(pg.os, "fork", lambda: pid, raising=False)
+    monkeypatch.setattr(pg.os, "_exit", leave)
+    monkeypatch.setattr(pg.os, "waitpid", lambda child, _: (child, status))
+    monkeypatch.setattr(pg.os, "waitstatus_to_exitcode", lambda code: code)
+    return exits
+
+
+@pytest.mark.parametrize("error", [None, SystemExit(1)])
+def test_a_child_runs_with_its_environment_and_reports_its_outcome(
+    monkeypatch: pytest.MonkeyPatch, error: BaseException | None
+) -> None:
+    exits = _fake_fork(monkeypatch, pid=0, status=0)
+    monkeypatch.setattr(pg.os, "environ", {})
+    seen: list[str] = []
+
+    def run() -> None:
+        seen.append(pg.os.environ["A"])
+        if error is not None:
+            raise error
+
+    with pytest.raises(_Exit):
+        pg._run_in_child(run, {"A": "b"})
+
+    assert seen == ["b"]
+    assert exits == [0 if error is None else 1]
+
+
+@pytest.mark.parametrize("status", [0, 1])
+def test_the_parent_refuses_a_child_that_failed(
+    monkeypatch: pytest.MonkeyPatch, status: int
+) -> None:
+    _fake_fork(monkeypatch, pid=42, status=status)
+
+    if status:
+        with pytest.raises(RuntimeError, match="exit code 1"):
+            pg._run_in_child(lambda: pytest.fail("parent"), {})
+    else:
+        pg._run_in_child(lambda: pytest.fail("parent"), {})
+
+
+def test_the_migration_upgrades_this_repository_to_head(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import alembic.config
+
+    calls: list[list[str]] = []
+    monkeypatch.setattr(alembic.config, "main", lambda argv: calls.append(argv))
+
+    pg._migrate()
+
+    assert calls == [["-c", str(PROJECT_ROOT / "alembic.ini"), "upgrade", "head"]]
+
+
+def test_the_template_is_migrated_and_the_run_gets_a_copy(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    statements: list[str] = []
+    migrations: list[tuple[Any, dict[str, str]]] = []
+    monkeypatch.setattr(pg, "_execute", lambda _url, sql: statements.append(sql))
+    monkeypatch.setattr(
+        pg, "_run_in_child", lambda run, env: migrations.append((run, env))
+    )
+
+    environment = pg.prepare_databases(_SERVER)
+
+    template = environment[pg.TEMPLATE_ENV]
+    parent = environment["DATABASE_URL"].rpartition("/")[2]
+    assert statements == [
+        f'CREATE DATABASE "{template}"',
+        f'CREATE DATABASE "{parent}" TEMPLATE "{template}"',
+    ]
+    run, migration_environment = migrations[0]
+    assert run is pg._migrate
+    assert migration_environment["DATABASE_URL"].endswith(f"/{template}")
+    assert environment["RUN_INTEGRATION_TESTS"] == "1"
+    assert environment["UNIVERSITY_ECOSYSTEM_PYTEST_ALLOW_DATABASE_RESET"] == "1"
+    assert environment[pg.SERVER_URL_ENV] == _SERVER
+
+
+def test_outside_a_postgres_run_a_worker_gets_no_database(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(pg, "_execute", lambda *_a: pytest.fail("no server"))
+
+    assert pg.worker_database_url() is None
+    pg.drop_worker_database()
+
+
+def test_a_worker_copies_the_template_and_drops_its_copy(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    statements: list[str] = []
+    monkeypatch.setenv(pg.SERVER_URL_ENV, _SERVER)
+    monkeypatch.setenv(pg.TEMPLATE_ENV, "test_template")
+    monkeypatch.setattr(pg, "_execute", lambda _url, sql: statements.append(sql))
+    monkeypatch.setattr(pg.os, "getpid", lambda: 77)
+
+    url = pg.worker_database_url()
+    pg.drop_worker_database()
+
+    assert (
+        url == f"postgresql+asyncpg://test:{_PASSWORD}@127.0.0.1:55432/test_template_77"
+    )
+    drop = 'DROP DATABASE IF EXISTS "test_template_77" WITH (FORCE)'
+    assert statements == [
+        drop,
+        'CREATE DATABASE "test_template_77" TEMPLATE "test_template"',
+        drop,
+    ]
+
+
+def _arrange_pass(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    data: _Data,
+    *,
+    run_error: Exception | None = None,
+) -> tuple[Any, list[Any]]:
+    """A pass whose run kills one mutant and never reaches another."""
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "mutants").mkdir()
+    (tmp_path / "mutants" / "mutmut-stats.json").write_bytes(b"full map")
+    runs: list[Any] = []
+
+    class _Server:
+        def __enter__(self) -> str:
+            return _SERVER
+
+        def __exit__(self, *_error: object) -> None:
+            return None
+
+    def run_in_child(run: Any, environment: dict[str, str]) -> None:
+        assert environment == {"A": "b"}
+        run()
+
+    def confirm(names: list[str], seconds: int) -> None:
+        stats = json.loads(pg._STATS_PATH.read_text(encoding="utf-8"))
+        runs.append((names, seconds, stats))
+        data.exit_code_by_key[_KILLED_NAME] = 1
+        data.exit_code_by_key[_UNREACHED_NAME] = None
+        if run_error is not None:
+            raise run_error
+
+    monkeypatch.setattr(pg, "server", _Server)
+    monkeypatch.setattr(pg, "prepare_databases", lambda _url: {"A": "b"})
+    monkeypatch.setattr(pg, "_run_in_child", run_in_child)
+    return confirm, runs
+
+
+def _outcomes(report: Path) -> dict[str, Any]:
+    return json.loads(
+        report.with_name("postgres-pass.json").read_text(encoding="utf-8")
+    )
+
+
+def test_the_pass_keeps_its_kills_and_leaves_the_rest_as_survivors(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    names = [_KILLED_NAME, _SURVIVOR_NAME, _UNREACHED_NAME]
+    data = _Data(names)
+    confirm, runs = _arrange_pass(monkeypatch, tmp_path, data)
+    report = tmp_path / "confirmation.json"
+
+    survivors = pg.run_postgres_pass(
+        [*names, _OTHER_NAME],
+        cli=_Cli(data),
+        confirm=confirm,
+        box_seconds=2400,
+        report_path=report,
+    )
+
+    assert survivors == [_SURVIVOR_NAME, _UNREACHED_NAME, _OTHER_NAME]
+    assert data.exit_code_by_key == {
+        _KILLED_NAME: 1,
+        _SURVIVOR_NAME: 0,
+        _UNREACHED_NAME: 0,
+    }
+    assert data.saved == 1
+    asked, seconds, stats = runs[0]
+    assert asked == names
+    assert 0 < seconds <= pg.BOX_SHARE_SECONDS
+    assert stats == pg.postgres_stats(names)
+    assert pg._STATS_PATH.read_bytes() == b"full map"
+    assert _outcomes(report) == {
+        "schema_version": 1,
+        "selected": names,
+        "killed": [_KILLED_NAME],
+        "survived": [_SURVIVOR_NAME],
+        "no_verdict": [_UNREACHED_NAME],
+    }
+
+
+@pytest.mark.parametrize("error", [RuntimeError("control"), OSError("server gone")])
+def test_a_pass_that_cannot_run_fails_the_shard(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, error: Exception
+) -> None:
+    """Neither a missing server nor a failed control may look like a verdict."""
+    data = _Data([_KILLED_NAME])
+    confirm, _ = _arrange_pass(monkeypatch, tmp_path, data, run_error=error)
+    report = tmp_path / "confirmation.json"
+
+    with pytest.raises(type(error)):
+        pg.run_postgres_pass(
+            [_KILLED_NAME],
+            cli=_Cli(data),
+            confirm=confirm,
+            box_seconds=600,
+            report_path=report,
+        )
+
+    assert pg._STATS_PATH.read_bytes() == b"full map"
+    assert not report.with_name("postgres-pass.json").exists()

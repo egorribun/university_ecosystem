@@ -1,0 +1,291 @@
+"""Ask the PostgreSQL tests about mutation survivors, before the full-map pass.
+
+The mutation run uses SQLite and deselects every ``integration`` test, so code
+that only PostgreSQL runs (row locks, row level security, advisory locks, server
+side SQL) survives although a test of the repository would fail on it. This pass
+takes the survivors of the modules listed in ``POSTGRES_TESTS`` and runs them
+again in an ordinary controlled mutmut run: the same unmutated control, the same
+kill rules and a share of the same time box, but with a migrated PostgreSQL
+database and those tests as the map. Every worker gets its own copy of the
+database. What the pass does not kill goes on to the full-map confirmation as
+before. A server that does not start fails the shard: its survivors would
+otherwise look measured.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import json
+import os
+import secrets
+import sys
+import time
+import traceback
+from collections.abc import Callable, Iterator, Sequence
+from pathlib import Path
+from typing import Any
+
+from scripts.mutmut_universe import get_mutmut_config
+
+POSTGRES_IMAGE = "pgvector/pgvector:pg17@sha256:ac08538c6f8b9904c33c8224c5e5706dbe760aca29db1d096972b4052c22a75d"
+# An operator's own server (a role that may create databases); without it the
+# pass starts a throwaway container.
+SERVER_URL_ENV = "MUTMUT_POSTGRES_SERVER_URL"
+# Set only for the PostgreSQL run: the migrated database every worker copies.
+TEMPLATE_ENV = "MUTMUT_POSTGRES_TEMPLATE_DATABASE"
+_ROOT = Path(__file__).resolve().parent.parent
+_STATS_PATH = Path("mutants/mutmut-stats.json")
+_READINESS_SECONDS = 90.0
+# The part of the confirmation box that the pass may use, the server included.
+BOX_SHARE_SECONDS = 600
+_KILLED = 1
+_SURVIVED = 0
+
+# Module of the mutated code -> {PostgreSQL test: its usual duration in seconds}.
+# A test belongs here when it executes the module's code on PostgreSQL;
+# tests/test_mutmut_postgres_pass.py keeps every entry pointing at a real test.
+POSTGRES_TESTS: dict[str, dict[str, float]] = {}
+
+
+def module_of(mutant_name: str) -> str:
+    """``app.core.x_func__mutmut_1`` -> ``app.core``."""
+    return (
+        mutant_name.partition("__mutmut_")[0]
+        .rpartition(".")[0]
+        .removesuffix(".__init__")
+    )
+
+
+def function_key(mutant_name: str) -> str:
+    """The key of mutmut's test map for one mutant."""
+    return mutant_name.replace("__init__.", "").partition("__mutmut_")[0]
+
+
+def candidates(mutant_names: Sequence[str]) -> list[str]:
+    return [name for name in mutant_names if module_of(name) in POSTGRES_TESTS]
+
+
+def postgres_stats(mutant_names: Sequence[str]) -> dict[str, Any]:
+    """A mutmut stats map that sends each mutant to its PostgreSQL tests."""
+    tests_by_function: dict[str, list[str]] = {}
+    durations: dict[str, float] = {}
+    for name in mutant_names:
+        tests = POSTGRES_TESTS[module_of(name)]
+        tests_by_function[function_key(name)] = sorted(tests)
+        durations.update(tests)
+    return {
+        "tests_by_mangled_function_name": tests_by_function,
+        "duration_by_test": durations,
+        "stats_time": 0.0,
+    }
+
+
+def _database_url(server_url: str, database: str, *, driver: str) -> str:
+    from sqlalchemy.engine import make_url
+
+    return (
+        make_url(server_url)
+        .set(drivername=driver, database=database)
+        .render_as_string(hide_password=False)
+    )
+
+
+def _execute(server_url: str, statement: str) -> None:
+    """Run one statement outside a transaction on the maintenance database."""
+    import psycopg
+
+    url = _database_url(server_url, "postgres", driver="postgresql")
+    with psycopg.connect(url, autocommit=True, connect_timeout=5) as connection:
+        connection.execute(statement)
+
+
+def _wait_for_server(server_url: str) -> None:
+    deadline = time.monotonic() + _READINESS_SECONDS
+    while True:
+        try:
+            _execute(server_url, "SELECT 1")
+            return
+        except Exception:
+            if time.monotonic() >= deadline:
+                raise
+            time.sleep(1)
+
+
+@contextlib.contextmanager
+def server() -> Iterator[str]:
+    """Yield the URL of a server the pass may create databases on."""
+    configured = os.environ.get(SERVER_URL_ENV)
+    if configured:
+        _wait_for_server(configured)
+        yield configured
+        return
+    import docker
+
+    client = docker.from_env()
+    password = secrets.token_hex(16)
+    try:
+        container = client.containers.run(
+            POSTGRES_IMAGE,
+            ["-c", "fsync=off", "-c", "max_connections=200"],
+            detach=True,
+            environment={"POSTGRES_USER": "test", "POSTGRES_PASSWORD": password},
+            ports={"5432/tcp": ("127.0.0.1", None)},
+            tmpfs={"/var/lib/postgresql/data": ""},
+        )
+        try:
+            container.reload()
+            port = container.ports["5432/tcp"][0]["HostPort"]
+            url = f"postgresql://test:{password}@127.0.0.1:{port}/postgres"
+            _wait_for_server(url)
+            yield url
+        finally:
+            container.remove(force=True, v=True)
+    finally:
+        client.close()
+
+
+def _run_in_child(run: Callable[[], object], environment: dict[str, str]) -> None:
+    """Run in a fork, so that the parent imports neither the app nor its settings."""
+    for stream in (sys.stdout, sys.stderr):
+        stream.flush()
+    pid = os.fork()
+    if pid == 0:
+        code = 1
+        try:
+            os.environ.update(environment)
+            run()
+            code = 0
+        except BaseException:
+            traceback.print_exc()
+        finally:
+            # ``os._exit`` drops buffered output.
+            for stream in (sys.stdout, sys.stderr):
+                stream.flush()
+            os._exit(code)
+    code = os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1])
+    if code != 0:
+        raise RuntimeError(f"the PostgreSQL pass failed in a child (exit code {code})")
+
+
+def _migrate() -> None:
+    from alembic.config import main
+
+    main(argv=["-c", str(_ROOT / "alembic.ini"), "upgrade", "head"])
+
+
+def prepare_databases(server_url: str) -> dict[str, str]:
+    """Migrate the template and return the environment of the PostgreSQL run."""
+    run_id = secrets.token_hex(6)
+    template = f"test_mutmut_{run_id}_template"
+    parent = f"test_mutmut_{run_id}_parent"
+    _execute(server_url, f'CREATE DATABASE "{template}"')
+    _run_in_child(
+        _migrate,
+        {
+            "DATABASE_URL": _database_url(
+                server_url, template, driver="postgresql+asyncpg"
+            ),
+            "ENVIRONMENT": "testing",
+            "SECRET_KEY": secrets.token_urlsafe(48),
+        },
+    )
+    _execute(server_url, f'CREATE DATABASE "{parent}" TEMPLATE "{template}"')
+    return {
+        SERVER_URL_ENV: server_url,
+        TEMPLATE_ENV: template,
+        "DATABASE_URL": _database_url(server_url, parent, driver="postgresql+asyncpg"),
+        "RUN_INTEGRATION_TESTS": "1",
+        "UNIVERSITY_ECOSYSTEM_PYTEST_ALLOW_DATABASE_RESET": "1",
+    }
+
+
+def worker_database_url() -> str | None:
+    """Copy the template for this worker; ``None`` outside a PostgreSQL run."""
+    template = os.environ.get(TEMPLATE_ENV)
+    if not template:
+        return None
+    server_url = os.environ[SERVER_URL_ENV]
+    database = _worker_database()
+    _execute(server_url, f'DROP DATABASE IF EXISTS "{database}" WITH (FORCE)')
+    _execute(server_url, f'CREATE DATABASE "{database}" TEMPLATE "{template}"')
+    return _database_url(server_url, database, driver="postgresql+asyncpg")
+
+
+def drop_worker_database() -> None:
+    if os.environ.get(TEMPLATE_ENV):
+        _execute(
+            os.environ[SERVER_URL_ENV],
+            f'DROP DATABASE IF EXISTS "{_worker_database()}" WITH (FORCE)',
+        )
+
+
+def _worker_database() -> str:
+    return f"{os.environ[TEMPLATE_ENV]}_{os.getpid()}"
+
+
+def _verdicts(cli: Any, mutant_names: Sequence[str]) -> list[tuple[Any, str, Any]]:
+    get_mutmut_config(cli)
+    found, _ = cli.collect_source_file_mutation_data(mutant_names=list(mutant_names))
+    wanted = set(mutant_names)
+    return [(data, name, code) for data, name, code in found if name in wanted]
+
+
+def _restore_survivors(cli: Any, mutant_names: Sequence[str]) -> dict[str, list[str]]:
+    """Sort the PostgreSQL run's outcomes; what it did not kill survives again."""
+    outcomes: dict[str, list[str]] = {"killed": [], "survived": [], "no_verdict": []}
+    changed = {}
+    for data, name, code in _verdicts(cli, mutant_names):
+        if code == _KILLED:
+            outcomes["killed"].append(name)
+            continue
+        outcomes["survived" if code == _SURVIVED else "no_verdict"].append(name)
+        data.exit_code_by_key[name] = _SURVIVED
+        changed[id(data)] = data
+    for data in changed.values():
+        data.save()
+    return {outcome: sorted(names) for outcome, names in outcomes.items()}
+
+
+def run_postgres_pass(
+    mutant_names: Sequence[str],
+    *,
+    cli: Any,
+    confirm: Callable[[list[str], int], object],
+    box_seconds: float,
+    report_path: Path,
+) -> list[str]:
+    """Return the survivors that the PostgreSQL tests did not kill.
+
+    ``confirm`` is the ordinary confirmation run of the given survivors within
+    the given seconds; here it runs in a child with the PostgreSQL environment.
+
+    The pass runs first, so the full-map confirmation cannot use up its time,
+    and everything it spends, the server included, comes out of ``box_seconds``
+    but never more than ``BOX_SHARE_SECONDS``. A server that does not start, or
+    a run whose unmutated control fails, fails the shard.
+    """
+    selected = candidates(mutant_names)
+    deadline = time.monotonic() + min(box_seconds, BOX_SHARE_SECONDS)
+    full_stats = _STATS_PATH.read_bytes()
+    with server() as server_url:
+        environment = prepare_databases(server_url)
+        remaining = max(1, int(deadline - time.monotonic()))
+        _STATS_PATH.write_text(json.dumps(postgres_stats(selected)), encoding="utf-8")
+        try:
+            _run_in_child(lambda: confirm(selected, remaining), environment)
+        finally:
+            _STATS_PATH.write_bytes(full_stats)
+        outcomes = _restore_survivors(cli, selected)
+    print(
+        f"    PostgreSQL tests: {len(selected)} survivors asked, "
+        f"{len(outcomes['killed'])} killed, {len(outcomes['survived'])} survived, "
+        f"{len(outcomes['no_verdict'])} without a verdict"
+    )
+    report_path.with_name("postgres-pass.json").write_text(
+        json.dumps(
+            {"schema_version": 1, "selected": selected, **outcomes}, sort_keys=True
+        ),
+        encoding="utf-8",
+    )
+    killed = set(outcomes["killed"])
+    return [name for name in mutant_names if name not in killed]
