@@ -657,3 +657,248 @@ async def test_a_legacy_password_below_the_current_policy_is_still_rehashed(
     assert call_args.kwargs["expected_hash"] == outdated
     assert argon2_hasher.verify(call_args.kwargs["new_hash"], weak)
     mocks["uow"].commit.assert_awaited_once_with()
+
+
+_EMAIL = "owner@example.test"
+_IP = "192.0.2.7"
+_AGENT = "browser"
+
+
+def _login_request() -> Request:
+    return Request(
+        {
+            "type": "http",
+            "method": "POST",
+            "path": "/auth/login",
+            "query_string": b"",
+            "headers": [(b"cookie", b"known_device=mark-of-this-browser")],
+        }
+    )
+
+
+class _Login:
+    """A validator whose collaborators answer only the arguments they should get."""
+
+    def __init__(self, *, hashed_password: str, full_name: str | None = "Owner"):
+        self.request = _login_request()
+        self.user = SimpleNamespace(
+            id=7,
+            tenant_id=None,
+            mfa_epoch=3,
+            preferred_locale="ru",
+            hashed_password=hashed_password,
+            full_name=full_name,
+            email_verified_at=datetime.now(UTC),
+        )
+        self.lock_until = datetime.now(UTC) + timedelta(minutes=5)
+        self.mocks = {
+            "uow": AsyncMock(),
+            "user_repo": AsyncMock(),
+            "profile_service": AsyncMock(),
+            "lockout_service": AsyncMock(),
+            "audit": MagicMock(),
+            "session_manager": MagicMock(),
+        }
+        self.lockout = self.mocks["lockout_service"]
+        self.audit = self.mocks["audit"]
+        self.mocks["session_manager"].extract_client_info.side_effect = (
+            lambda request: {id(self.request): (_IP, _AGENT)}[id(request)]
+        )
+        self.mocks["profile_service"].get_auth_user_by_email.side_effect = (
+            lambda email: {_EMAIL: self.user}.get(email)
+        )
+        self.lockout.get_active_lockout.return_value = None
+        self.lockout.register_failed_attempt.return_value = (None, False, 1)
+        self.lockout.clear_failed_attempts.return_value = 0
+        self.lockout.get_lockout_message = MagicMock(
+            side_effect=lambda locale, until: {
+                ("en", self.lock_until): ("locked", 300),
+                ("ru", self.lock_until): ("locked", 200),
+            }[(locale, until)]
+        )
+        self.validator = CredentialValidator(**self.mocks)
+        self.background = BackgroundTasks()
+
+    async def sign_in(self, password: str, email: str = f"  {_EMAIL.upper()} "):
+        return await self.validator.validate_credentials(
+            email, password, self.request, "en", self.background
+        )
+
+    async def refused(self, password: str, email: str = _EMAIL) -> HTTPException:
+        with pytest.raises(HTTPException) as caught:
+            await self.sign_in(password, email)
+        return caught.value
+
+    def claim(self):
+        return device_claim(self.user, self.request)
+
+
+def _outdated_hash(password: str) -> str:
+    return PasswordHasher(time_cost=1, memory_cost=8, parallelism=1).hash(password)
+
+
+async def test_an_accepted_login_unlocks_the_account_and_renews_its_hash():
+    password = make_test_password()
+    old_hash = _outdated_hash(password)
+    login = _Login(hashed_password=old_hash)
+    login.lockout.clear_failed_attempts.return_value = 1
+
+    assert await login.sign_in(password) is login.user
+
+    device = login.claim()
+    assert device.user_id == 7
+    assert login.lockout.get_active_lockout.await_args_list == [
+        call(_EMAIL, _IP, device),
+        call(_EMAIL, _IP, device),
+    ]
+    login.lockout.clear_failed_attempts.assert_awaited_once_with(_EMAIL, _IP)
+    login.audit.log.assert_called_once_with(
+        "auth.login.unlocked",
+        login.request,
+        user_id=7,
+        reason="successful_login",
+    )
+    renewal = login.mocks["user_repo"].rehash_password_if_current.await_args
+    assert renewal.args == (7,)
+    assert renewal.kwargs["expected_hash"] == old_hash
+    new_hash = renewal.kwargs["new_hash"]
+    assert new_hash != old_hash
+    assert not argon2_hasher.check_needs_rehash(new_hash)
+    assert await verify_password(password, new_hash)
+
+
+async def test_a_login_without_earlier_failures_reports_no_unlock():
+    password = make_test_password()
+    login = _Login(hashed_password=argon2_hasher.hash(password))
+
+    assert await login.sign_in(password) is login.user
+
+    login.audit.log.assert_not_called()
+    login.mocks["user_repo"].rehash_password_if_current.assert_not_awaited()
+
+
+async def test_a_renewal_that_lost_to_a_password_change_refuses_the_login():
+    password = make_test_password()
+    login = _Login(hashed_password=_outdated_hash(password))
+    login.mocks["user_repo"].rehash_password_if_current.return_value = False
+
+    refusal = await login.refused(password)
+
+    assert (refusal.status_code, refusal.detail) == (
+        401,
+        translate("errors.auth.credentials_invalid", locale="en"),
+    )
+
+
+async def test_a_wrong_password_is_recorded_for_the_account_and_the_device():
+    login = _Login(hashed_password=argon2_hasher.hash(make_test_password()))
+
+    refusal = await login.refused(make_test_password())
+
+    # The account's own language answers once the account is known.
+    assert (refusal.status_code, refusal.detail) == (
+        401,
+        translate("errors.auth.credentials_invalid", locale="ru"),
+    )
+    login.lockout.register_failed_attempt.assert_awaited_once_with(
+        _EMAIL, 7, _IP, login.claim()
+    )
+    login.audit.log.assert_called_once_with(
+        "auth.login.failure",
+        login.request,
+        level=logging.WARNING,
+        user_id=7,
+        reason="invalid_credentials",
+    )
+    (task,) = login.background.tasks
+    assert task.args == (7, _IP, _AGENT, "failure")
+
+
+@pytest.mark.parametrize(("full_name", "addressed"), [("Owner", "Owner"), (None, "")])
+async def test_the_failure_that_locks_the_account_writes_to_its_owner(
+    full_name, addressed
+):
+    login = _Login(
+        hashed_password=argon2_hasher.hash(make_test_password()), full_name=full_name
+    )
+    login.lockout.register_failed_attempt.return_value = (login.lock_until, True, 5)
+
+    with patch(
+        "app.tasks.email.send_lockout_alert.kick", new_callable=AsyncMock
+    ) as kick:
+        refusal = await login.refused(make_test_password())
+
+    assert (refusal.status_code, refusal.headers) == (423, {"Retry-After": "200"})
+    kick.assert_awaited_once_with(_EMAIL, addressed, "ru")
+
+
+async def test_an_account_locked_while_the_password_was_checked_stays_locked():
+    password = make_test_password()
+    login = _Login(hashed_password=argon2_hasher.hash(password))
+    login.lockout.get_active_lockout.side_effect = [None, login.lock_until]
+
+    refusal = await login.refused(password)
+
+    assert (refusal.status_code, refusal.headers) == (423, {"Retry-After": "300"})
+    assert refusal.detail == translate("errors.auth.account_locked", locale="en")
+    login.audit.log.assert_called_once_with(
+        "auth.login.failure",
+        login.request,
+        level=logging.WARNING,
+        user_id=7,
+        reason="locked",
+        extra={"lock_until": login.lock_until.isoformat()},
+    )
+    login.lockout.clear_failed_attempts.assert_not_awaited()
+
+
+async def test_a_lock_decided_by_a_parallel_failure_answers_like_an_active_one():
+    login = _Login(hashed_password=argon2_hasher.hash(make_test_password()))
+    login.lockout.register_failed_attempt.return_value = (login.lock_until, False, 6)
+
+    refusal = await login.refused(make_test_password())
+
+    # The request's language, as for a lock that was already active.
+    assert (refusal.status_code, refusal.headers) == (423, {"Retry-After": "300"})
+    assert login.audit.log.call_args.kwargs["user_id"] == 7
+
+
+async def test_an_unknown_address_costs_and_records_what_a_known_one_does():
+    login = _Login(hashed_password="")
+    password = make_test_password()
+    unknown = "nobody@example.test"
+
+    with patch(
+        "app.services.auth.credential_validator.verify_dummy_password",
+        new_callable=AsyncMock,
+    ) as dummy_check:
+        refusal = await login.refused(password, unknown)
+
+    assert (refusal.status_code, refusal.headers) == (
+        401,
+        {"WWW-Authenticate": "Bearer"},
+    )
+    dummy_check.assert_awaited_once_with(password)
+    login.lockout.register_failed_attempt.assert_awaited_once_with(
+        unknown, None, _IP, device_claim(None, login.request)
+    )
+
+
+@pytest.mark.parametrize("triggered", [False, True])
+async def test_a_locked_unknown_address_is_told_the_time_left(triggered):
+    login = _Login(hashed_password="")
+    login.lockout.register_failed_attempt.return_value = (
+        login.lock_until,
+        triggered,
+        5,
+    )
+
+    refusal = await login.refused(make_test_password(), "nobody@example.test")
+
+    assert (refusal.status_code, refusal.headers) == (423, {"Retry-After": "300"})
+    assert refusal.detail == translate("errors.auth.account_locked", locale="en")
+    reasons = [entry.kwargs["reason"] for entry in login.audit.log.call_args_list]
+    assert reasons == (["invalid_credentials", "lockout"] if triggered else ["locked"])
+    assert all(
+        entry.args[1] is login.request for entry in login.audit.log.call_args_list
+    )

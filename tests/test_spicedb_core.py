@@ -1,10 +1,12 @@
 import asyncio
 import os
 import secrets
+import uuid
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import grpc
+import grpc.aio
 import pytest
 from authzed.api.v1 import (
     CheckPermissionRequest,
@@ -23,6 +25,7 @@ from authzed.api.v1.watch_service_pb2_grpc import (
     add_WatchServiceServicer_to_server,
 )
 
+import app.core.spicedb as spicedb
 from app.core.spicedb import (
     SpiceDBClient,
     _parse_endpoint,
@@ -430,3 +433,49 @@ def test_format_target_preserves_host_boundaries(host, expected):
     from app.core.spicedb import _format_target
 
     assert _format_target(host, 1234) == expected
+
+
+@pytest.mark.parametrize("use_ssl", [True, False], ids=["tls", "plain"])
+def test_channel_carries_the_target_and_the_token(
+    monkeypatch: pytest.MonkeyPatch, use_ssl
+) -> None:
+    secure, insecure = MagicMock(), MagicMock()
+    monkeypatch.setattr(grpc.aio, "secure_channel", secure)
+    monkeypatch.setattr(grpc.aio, "insecure_channel", insecure)
+    monkeypatch.setattr(
+        "grpcutil.bearer_token_credentials", lambda token: ("credentials", token)
+    )
+    options = [("grpc.option", 1)]
+    token = uuid.uuid4().hex
+
+    spicedb.create_async_spicedb_channel(
+        "host:1", token, use_ssl=use_ssl, options=options
+    )
+
+    if use_ssl:
+        secure.assert_called_once_with(
+            "host:1", ("credentials", token), options=options
+        )
+        insecure.assert_not_called()
+        return
+    secure.assert_not_called()
+    assert insecure.call_args.args == ("host:1",)
+    assert insecure.call_args.kwargs["options"] == options
+    interceptors = insecure.call_args.kwargs["interceptors"]
+    assert len(interceptors) == 2
+    assert [item._token for item in interceptors] == [token, token]
+
+
+async def test_unary_call_is_sent_with_the_token() -> None:
+    token = uuid.uuid4().hex
+    interceptor = spicedb._UnaryBearerTokenInterceptor(token)
+    details = grpc.aio.ClientCallDetails("/m", None, None, None, None)
+    request = object()
+    continuation = AsyncMock(return_value="call")
+
+    result = await interceptor.intercept_unary_unary(continuation, details, request)
+
+    assert result == "call"
+    sent_details, sent_request = continuation.await_args.args
+    assert sent_request is request
+    assert list(sent_details.metadata) == [("authorization", f"Bearer {token}")]

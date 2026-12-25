@@ -1,5 +1,6 @@
 """Branch closure tests for OpenAPI hardening helpers."""
 
+import pytest
 from fastapi import FastAPI
 
 from app.openapi import (
@@ -95,6 +96,101 @@ def test_harden_openapi_schema_accepts_non_mapping_paths_and_tags():
     assert result["tags"] == []
 
 
+def test_harden_openapi_schema_describes_the_deployment_and_its_maintainers():
+    result = harden_openapi_schema({})
+
+    assert result == {
+        "servers": [{"url": "/", "description": "Current deployment"}],
+        "info": {
+            "contact": {
+                "name": "University Ecosystem maintainers",
+                "url": "https://github.com/egorribun/university_ecosystem",
+            }
+        },
+        "tags": [],
+    }
+
+
+def test_every_operation_gets_a_tag_and_keeps_what_it_already_says():
+    methods = ["get", "post", "put", "patch", "delete"]
+    paths = {f"/api/v1/{method}s": {method: {}} for method in methods}
+    paths["/api/v1/news"] = {
+        "get": {"tags": ["curated", "extra"], "description": "Written by hand."}
+    }
+    curated = {"name": "curated", "description": "Chosen text."}
+
+    result = harden_openapi_schema({"paths": paths, "tags": [curated]})
+
+    for method in methods:
+        operation = result["paths"][f"/api/v1/{method}s"][method]
+        assert operation["tags"] == [f"{method}s"]
+        assert operation["description"] == (
+            f"{method.upper()} /api/v1/{method}s for {method}s resources."
+        )
+    news = result["paths"]["/api/v1/news"]["get"]
+    assert news == {"tags": ["curated", "extra"], "description": "Written by hand."}
+    assert [tag["name"] for tag in result["tags"]] == [
+        "curated",
+        "deletes",
+        "extra",
+        "gets",
+        "patchs",
+        "posts",
+        "puts",
+    ]
+    assert result["tags"][0] == curated
+
+
+_LINKED_OPERATIONS = {
+    "login_api_v1_auth_login_post": {
+        "GetCurrentUser": {
+            "operationId": "get_me_api_v1_users_me_get",
+            "description": "Get current user profile after login",
+        }
+    },
+    "create_event_api_v1_events_post": {
+        "GetEventById": {
+            "operationId": "get_event_api_v1_events__event_id__get",
+            "parameters": {"event_id": "$response.body#/id"},
+            "description": "Retrieve the created event details",
+        }
+    },
+    "create_chat_api_v1_chats_post": {
+        "GetChatMessages": {
+            "operationId": "get_messages_api_v1_chats__chat_id__messages_get",
+            "parameters": {"chat_id": "$response.body#/id"},
+            "description": "Get messages for the created chat",
+        }
+    },
+}
+
+
+@pytest.mark.parametrize("operation_id", sorted(_LINKED_OPERATIONS))
+def test_successful_responses_link_to_the_follow_up_operation(operation_id):
+    operation = {
+        "operationId": operation_id,
+        "responses": {"200": {}, "201": {}, "422": {}},
+    }
+
+    harden_openapi_schema({"paths": {"/a": {"post": operation}}})
+
+    links = _LINKED_OPERATIONS[operation_id]
+    assert operation["responses"] == {
+        "200": {"links": links},
+        "201": {"links": links},
+        "422": {},
+    }
+
+
+@pytest.mark.parametrize("operation_id", sorted(_LINKED_OPERATIONS))
+def test_a_linked_operation_without_responses_is_accepted(operation_id):
+    operation = {"operationId": operation_id}
+
+    harden_openapi_schema({"paths": {"/a": {"post": operation}}})
+
+    assert operation["responses"] == {}
+
+
 def test_harden_openapi_schema_injects_all_known_response_links():
     schema = {
         "paths": {
@@ -140,6 +236,23 @@ def test_harden_openapi_schema_injects_all_known_response_links():
         ]["parameters"]["chat_id"]
         == "$response.body#/id"
     )
+
+
+def test_install_custom_openapi_publishes_the_application_metadata():
+    app = FastAPI(
+        title="Closure API",
+        version="1.0.0",
+        summary="Short summary",
+        description="Long description",
+    )
+    app.openapi_version = "3.0.3"
+    install_custom_openapi(app)
+
+    schema = app.openapi()
+
+    assert schema["openapi"] == "3.0.3"
+    assert schema["info"]["summary"] == "Short summary"
+    assert schema["info"]["description"] == "Long description"
 
 
 def test_install_custom_openapi_builds_once_and_reuses_schema():

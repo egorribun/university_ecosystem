@@ -36,6 +36,15 @@ def test_middleware_lazy_exports_and_unknown_attribute() -> None:
     with pytest.raises(AttributeError, match="missing"):
         middleware.__getattr__("missing")
 
+    from app.core.middleware import response_hardening
+
+    for name in (
+        "ResponseHardeningMiddleware",
+        "_ensure_vary_header",
+        "http_response_hardening",
+    ):
+        assert middleware.__getattr__(name) is getattr(response_hardening, name)
+
 
 def test_tenant_listener_registration_is_idempotent() -> None:
     with (
