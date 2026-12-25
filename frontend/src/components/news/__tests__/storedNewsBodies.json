@@ -73,5 +73,55 @@
     "name": "attribute breakout",
     "typed": "<a href=\"https://e.example/\" title=\"a&gt;&quot; onmouseover=&quot;alert(1)\">t</a> [u](https://e.example/ \"x&quot; onclick=&quot;y\")",
     "stored": "<a href=\"https://e.example/\" title=\"a>&quot; onmouseover=&quot;alert(1)\" rel=\"noopener noreferrer\">t</a> [u](https://e.example/ \"x\" onclick=\"y\")"
+  },
+  {
+    "name": "unclosed comparison",
+    "typed": "Если x <y, то запишитесь.\n\nСобрание в пятницу в 18:00.\n\nАдрес: корпус 3.",
+    "stored": "Если x <y, то запишитесь.\n\nСобрание в пятницу в 18:00.\n\nАдрес: корпус 3."
+  },
+  {
+    "name": "generic type",
+    "typed": "Use `List<String>` and List<String> here.",
+    "stored": "Use `List<String>` and List<String> here."
+  },
+  {
+    "name": "email autolink",
+    "typed": "Пишите: Иванов И.И. <ivanov@guu.ru>.",
+    "stored": "Пишите: Иванов И.И. <ivanov@guu.ru>."
+  },
+  {
+    "name": "url autolink",
+    "typed": "Расписание: <https://guu.ru/schedule>",
+    "stored": "Расписание: <https://guu.ru/schedule>"
+  },
+  {
+    "name": "block unknown tag",
+    "typed": "<String>\nnext **bold**",
+    "stored": "<String>\nnext **bold**"
+  },
+  {
+    "name": "multiline comparison",
+    "typed": "x <b\nthen> y",
+    "stored": "x <b\nthen> y"
+  },
+  {
+    "name": "multiline allowed link",
+    "typed": "<a\nhref=\"https://example.edu\">link</a>",
+    "stored": "<a href=\"https://example.edu\" rel=\"noopener noreferrer\">link</a>"
+  },
+  {
+    "name": "active unknown tag",
+    "typed": "<x-foo onclick=\"alert(1)\">kept</x-foo>",
+    "stored": "kept</x-foo>"
+  },
+  {
+    "name": "dangerous scheme angle",
+    "typed": "<data:text/html,x> <vbscript:msgbox(1)> <file:///etc/passwd> ok",
+    "stored": "   ok"
+  },
+  {
+    "name": "same line formatting comparison",
+    "typed": "x <b word> tail",
+    "stored": "x <b> tail</b>"
   }
 ]

@@ -6,6 +6,7 @@ import html
 import importlib.util
 import json
 import re
+from collections.abc import Callable
 from html.entities import html5
 from pathlib import Path
 from types import ModuleType
@@ -260,3 +261,174 @@ def test_cleaning_stops_after_a_bounded_number_of_passes(
     monkeypatch.setattr(sanitization, "_clean_rich_text", never_settles)
     assert sanitize_rich_text("x") == "x" + "." * sanitization._MAX_CLEAN_PASSES
     assert len(passes) == sanitization._MAX_CLEAN_PASSES
+
+
+def test_html_element_list_matches_frontend() -> None:
+    source = (ROOT / "frontend/src/utils/htmlTags.ts").read_text(encoding="utf-8")
+    match = re.search(
+        r"export const HTML_ELEMENTS: ReadonlySet<string> = new Set\(\s*"
+        r'\((.*?)\)\.split\(" "\)\s*\)',
+        source,
+        re.DOTALL,
+    )
+    assert match is not None
+    frontend_names = "".join(re.findall(r'"([^"]+)"', match.group(1))).split(" ")
+    assert len(frontend_names) == len(set(frontend_names))
+    assert set(frontend_names) == sanitization._HTML_ELEMENTS
+
+
+def test_create_and_update_preserve_text_angles_in_both_languages() -> None:
+    russian = (
+        "Если x <y, запишитесь.\n\n"
+        "Пишите: <ivanov@guu.ru>\n"
+        "Расписание: <https://guu.ru/schedule>\n"
+        "Тип: `List<String>`"
+    )
+    english = (
+        "If x <y, sign up.\n\n"
+        "Write to <ivanov@guu.ru>\n"
+        "Schedule: <https://guu.ru/schedule>\n"
+        "Type: `List<String>`"
+    )
+    created = NewsCreate(title="Notice", content=russian, content_en=english)
+    assert created.content == russian
+    assert created.content_en is not None
+    assert created.content_en == english
+    assert sanitize_rich_text(created.content) == russian
+    assert sanitize_rich_text(created.content_en) == english
+
+    updated = NewsUpdate(content=russian, content_en=english)
+    assert updated.content is not None
+    assert updated.content_en is not None
+    assert updated.content == russian
+    assert updated.content_en == english
+    assert sanitize_rich_text(updated.content) == russian
+    assert sanitize_rich_text(updated.content_en) == english
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "x <y",
+        "List<String>",
+        "<ivanov@guu.ru>",
+        "<https://guu.ru/schedule>",
+        "</unknown>",
+        "x <b\nthen> y",
+        "x <p и q",
+        "x <q and y",
+        "<<y",
+        "<x<y",
+        "<foo data-x=1>",
+        "<foo bare>",
+        "<foo onclick>",
+    ],
+)
+def test_text_angles_are_preserved_and_idempotent(text: str) -> None:
+    cleaned = sanitize_rich_text(text)
+    assert cleaned == text
+    assert sanitize_rich_text(cleaned) == text
+
+
+@pytest.mark.parametrize(
+    ("typed", "expected"),
+    [
+        ("<script\nalert(1)", ""),
+        ("<img\nsrc=x", ""),
+        ("<svg\n", ""),
+        ("<div\n", ""),
+        ("<scr<script>alert(1)</script>", "alert(1)"),
+        ("<javascript:alert(1)>", ""),
+        ("<JaVaScRiPt:x>", ""),
+        ("<data:text/html,x>", ""),
+        ("<vbscript:x>", ""),
+        ("<file:///etc/passwd>", ""),
+        ("</b", ""),
+        ("</p", ""),
+        ("x <b word> tail", "x <b> tail</b>"),
+        (
+            '<a\nhref="https://example.edu">link</a>',
+            '<a href="https://example.edu" rel="noopener noreferrer">link</a>',
+        ),
+        ("</foo onclick=1>", "</foo onclick=1>"),
+        ("<x-foo bare onclick=1>kept</x-foo>", "kept</x-foo>"),
+        ("<!x", ""),
+        ("<?x", ""),
+        ("<b <b a=1", ""),
+        ("<x <y onclick=1", ""),
+        ("<x <y data-a=1", "<x <y data-a=1"),
+        (
+            "<scr<script>ipt>alert(1)</scr</script>ipt>",
+            "ipt>alert(1)&lt;/script>",
+        ),
+        ("a\u0080b", "ab"),
+        ("<\u0080script>alert(1)</script>", ""),
+    ],
+)
+def test_rich_text_angle_rules(typed: str, expected: str) -> None:
+    cleaned = sanitize_rich_text(typed)
+    assert cleaned == expected
+    assert sanitize_rich_text(cleaned) == cleaned
+
+
+@pytest.mark.parametrize(
+    "attribute",
+    [
+        "onclick",
+        "ONFOCUS",
+        "style",
+        "class",
+        "id",
+        "href",
+        "xlink:href",
+        "src",
+        "srcdoc",
+        "action",
+        "formaction",
+    ],
+)
+def test_unknown_opening_tags_with_active_attributes_are_stripped(
+    attribute: str,
+) -> None:
+    typed = f'<x-foo {attribute}="1">kept</x-foo>'
+    cleaned = sanitize_rich_text(typed)
+    assert cleaned == "kept</x-foo>"
+    assert sanitize_rich_text(cleaned) == cleaned
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ("x <y", "x &lt;y"),
+        ("List<String>", "List&lt;String>"),
+        ("<ivanov@guu.ru>", "&lt;ivanov@guu.ru>"),
+        ("<https://guu.ru/schedule>", "&lt;https://guu.ru/schedule>"),
+        ("</unknown>", "&lt;/unknown>"),
+        ("</foo onclick=1>", "&lt;/foo onclick=1>"),
+        ("x <b\nthen> y", "x &lt;b\nthen> y"),
+        ("<!x <?x", "<!x <?x"),
+        ("<b>bold</b>", "<b>bold</b>"),
+        ("<script\nalert(1)", "<script\nalert(1)"),
+        ("<javascript:alert(1)>", "<javascript:alert(1)>"),
+        ('<x-foo onclick="1">ok</x-foo>', '<x-foo onclick="1">ok&lt;/x-foo>'),
+        ("<scr<script>alert(1)</script>", "<scr<script>alert(1)</script>"),
+        ("<b <b a=1", "<b <b a=1"),
+        ("<x <y onclick=1", "<x <y onclick=1"),
+        ("<x <y data-a=1", "&lt;x &lt;y data-a=1"),
+    ],
+)
+def test_escape_text_angles_marks_only_non_tag_angles(raw: str, expected: str) -> None:
+    assert sanitization.escape_text_angles(raw) == expected
+
+
+@pytest.mark.parametrize("clean", [core_plain_text, template_clean_text])
+def test_notification_summaries_keep_text_angles_and_drop_tags(
+    clean: Callable[[str], str | None],
+) -> None:
+    body = (
+        "<p>text</p> <script>bad</script> <x-foo onclick=1> "
+        "List<String> <ivanov@guu.ru> <https://guu.ru/schedule> x <y"
+    )
+    assert clean(body) == (
+        "text bad List<String> <ivanov@guu.ru> <https://guu.ru/schedule> x <y"
+    )

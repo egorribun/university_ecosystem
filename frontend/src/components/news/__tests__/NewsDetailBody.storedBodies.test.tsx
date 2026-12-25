@@ -87,4 +87,134 @@ describe("stored news bodies", () => {
     expect(estimateReadingTime(words)).toBe(3)
     expect(estimateReadingTime(`<p title="x">${"word ".repeat(220)}</p>`)).toBe(1)
   })
+
+  it("keeps paragraphs and unclosed comparisons in plain text, Markdown, and preview", async () => {
+    const body = stored("unclosed comparison")
+    const expected = [
+      "Если x <y, то запишитесь.",
+      "Собрание в пятницу в 18:00.",
+      "Адрес: корпус 3.",
+    ]
+
+    for (const content of [body, `## Title\n\n${body}`]) {
+      const { container, unmount } = render(<NewsDetailBody content={content} />)
+      const paragraphs = Array.from(container.querySelectorAll("p")).map((node) => node.textContent)
+      expect(paragraphs).toEqual(expected)
+      expect(container.textContent).toContain("x <y")
+      expectInert(container)
+      unmount()
+    }
+
+    const preview = markdownToPreviewText(await sanitizeNewsText(body))
+    expect(preview).toContain("x <y")
+    expect(preview).toContain("Собрание в пятницу в 18:00.")
+    expect(preview).toContain("Адрес: корпус 3.")
+  })
+
+  it("renders generic type syntax in inline code, paragraph text, and preview", async () => {
+    const body = stored("generic type")
+    const { container } = render(<NewsDetailBody content={`## Title\n\n${body}`} />)
+    expect(container.querySelector("code")?.textContent).toBe("List<String>")
+    expect(container.querySelector("p")?.textContent).toBe(
+      "Use List<String> and List<String> here."
+    )
+    expectInert(container)
+    expect(markdownToPreviewText(await sanitizeNewsText(body))).toBe(
+      "Use List<String> and List<String> here."
+    )
+  })
+
+  it("renders email autolinks as visible text without mailto links", async () => {
+    const body = stored("email autolink")
+    const markdown = render(<NewsDetailBody content={`## Title\n\n${body}`} />)
+    expect(markdown.container.querySelector("a[href^='mailto:']")).toBeNull()
+    expect(markdown.container.querySelector("p span")?.textContent).toBe("ivanov@guu.ru")
+    expect(markdown.container.textContent).toContain("ivanov@guu.ru")
+    expectInert(markdown.container)
+    markdown.unmount()
+
+    const plain = render(<NewsDetailBody content={body} />)
+    expect(plain.container.textContent).toContain("<ivanov@guu.ru>")
+    expectInert(plain.container)
+    plain.unmount()
+
+    expect(markdownToPreviewText(await sanitizeNewsText(body))).toContain("<ivanov@guu.ru>")
+  })
+
+  it("renders URL autolinks as links in Markdown and text in plain text and preview", async () => {
+    const body = stored("url autolink")
+    const markdown = render(<NewsDetailBody content={`## Title\n\n${body}`} />)
+    const link = markdown.container.querySelector("a")
+    expect(link?.getAttribute("href")).toBe("https://guu.ru/schedule")
+    expect(link?.textContent).toBe("https://guu.ru/schedule")
+    expectInert(markdown.container)
+    markdown.unmount()
+
+    const plain = render(<NewsDetailBody content={body} />)
+    expect(plain.container.textContent).toContain("<https://guu.ru/schedule>")
+    expectInert(plain.container)
+    plain.unmount()
+
+    expect(markdownToPreviewText(await sanitizeNewsText(body))).toContain(
+      "<https://guu.ru/schedule>"
+    )
+  })
+
+  it("keeps unknown block tags visible and parses following Markdown", () => {
+    for (const content of [stored("block unknown tag"), `   ${stored("block unknown tag")}`]) {
+      const { container, unmount } = render(<NewsDetailBody content={content} />)
+      expect(container.textContent).toContain("<String>")
+      expect(container.querySelector("strong")?.textContent).toBe("bold")
+      expectInert(container)
+      unmount()
+    }
+  })
+
+  it("keeps multiline comparisons as visible text without opening a bold tag", () => {
+    const { container } = render(
+      <NewsDetailBody content={`## Title\n\n${stored("multiline comparison")}`} />
+    )
+    expect(container.querySelector("b")).toBeNull()
+    expect(container.textContent).toContain("x <b")
+    expect(container.textContent).toContain("then> y")
+    expectInert(container)
+  })
+
+  it("upgrades allowed inline links with safe rel attributes", async () => {
+    const { container } = render(
+      <NewsDetailBody content={`## Title\n\n${stored("multiline allowed link")}`} />
+    )
+    await waitFor(() => {
+      const link = container.querySelector("a")
+      expect(link?.getAttribute("href")).toBe("https://example.edu")
+      expect(link?.getAttribute("rel")).toBe("noopener noreferrer")
+      expect(link?.textContent).toBe("link")
+    })
+    expectInert(container)
+  })
+
+  it("renders stored active unknown tags inertly while keeping visible text", async () => {
+    const { container } = render(
+      <NewsDetailBody content={`## Title\n\n${stored("active unknown tag")}`} />
+    )
+    await waitFor(() => expectInert(container))
+    expect(container.querySelector("x-foo")).toBeNull()
+    expect(container.querySelector("[onclick]")).toBeNull()
+    expect(container.textContent).toContain("kept")
+  })
+
+  it("renders same-line formatting tags inertly around their content", async () => {
+    const { container } = render(
+      <NewsDetailBody content={`## Title\n\n${stored("same line formatting comparison")}`} />
+    )
+    await waitFor(() => {
+      expect(container.querySelector("b")?.textContent).toBe(" tail")
+    })
+    expectInert(container)
+  })
+
+  it("counts all words in unclosed comparisons and after angle text", () => {
+    expect(estimateReadingTime(stored("unclosed comparison"))).toBe(1)
+    expect(estimateReadingTime(`x <y ${"word ".repeat(660)} > tail`)).toBe(3)
+  })
 })
