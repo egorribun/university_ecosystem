@@ -1637,10 +1637,10 @@ async def test_handler_runs_inside_its_own_request_scope(is_async: bool) -> None
 
     scope.__aenter__.side_effect = enter
     scope.__aexit__.side_effect = leave
-    injected: list[tuple[object, bool]] = []
+    injected: list[tuple[object, bool, bool]] = []
 
-    def inject(func, *, container_getter, remove_depends=True):
-        injected.append((container_getter(None, None), remove_depends))
+    def inject(func, *, container_getter, remove_depends=True, is_async=False):
+        injected.append((container_getter(None, None), remove_depends, is_async))
         return func
 
     message = _message(
@@ -1663,7 +1663,8 @@ async def test_handler_runs_inside_its_own_request_scope(is_async: bool) -> None
         set_app(None)
 
     assert order == ["enter", "run 3 True", "leave"]
-    assert injected == [(request_container, True)]
+    # Only a coroutine task may have its dependencies awaited by the wrapper.
+    assert injected == [(request_container, True, is_async)]
 
 
 async def test_dead_lettered_auth_task_without_subject_is_left_in_the_stream() -> None:
