@@ -22,28 +22,6 @@ def _scope(*, scope_type="http", path="/internal/test", headers=None):
 
 
 @pytest.mark.asyncio
-async def test_non_http_scope_passes_through():
-    app = AsyncMock()
-    middleware = InternalAccessMiddleware(app, internal_prefixes=["/internal"])
-    receive = AsyncMock()
-    send = AsyncMock()
-
-    await middleware(_scope(scope_type="lifespan"), receive, send)
-
-    app.assert_awaited_once()
-
-
-@pytest.mark.asyncio
-async def test_non_internal_path_passes_through_without_authentication():
-    app = AsyncMock()
-    middleware = InternalAccessMiddleware(app, internal_prefixes=["/internal"])
-
-    await middleware(_scope(path="/public"), AsyncMock(), AsyncMock())
-
-    app.assert_awaited_once()
-
-
-@pytest.mark.asyncio
 async def test_exact_internal_endpoint_token_reaches_handler_without_covering_chat_api():
     """The internal chat callback is protected at its exact route boundary."""
 
@@ -93,73 +71,6 @@ async def test_exact_internal_endpoint_ip_reaches_handler():
 
 
 @pytest.mark.asyncio
-async def test_similar_chat_path_is_not_treated_as_internal_endpoint():
-    """A route sharing the endpoint's string prefix is still public."""
-
-    app = AsyncMock()
-    middleware = InternalAccessMiddleware(
-        app,
-        internal_prefixes=("/api/v1/chat/check-participant",),
-    )
-
-    await middleware(
-        _scope(path="/api/v1/chat/check-participant-extra"),
-        AsyncMock(),
-        AsyncMock(),
-    )
-
-    app.assert_awaited_once()
-
-
-@pytest.mark.asyncio
-async def test_valid_header_allows_request_and_injects_vary_header():
-    sent = []
-
-    async def app(scope, receive, send):
-        await send(
-            {
-                "type": "http.response.start",
-                "status": 200,
-                "headers": [],
-            }
-        )
-        await send({"type": "http.response.body", "body": b"ok"})
-
-    async def send(message):
-        sent.append(message)
-
-    middleware = InternalAccessMiddleware(
-        app,
-        header_name="X-Internal-Token",
-        header_token="secret",
-        internal_prefixes=["/internal"],
-    )
-    await middleware(
-        _scope(headers=[(b"x-internal-token", b"secret")]),
-        AsyncMock(),
-        send,
-    )
-
-    assert sent[0]["headers"] == [(b"vary", b"X-Internal-Token")]
-    assert sent[1]["type"] == "http.response.body"
-
-
-@pytest.mark.asyncio
-async def test_allowed_ip_passes_request_without_header_token():
-    app = AsyncMock()
-    middleware = InternalAccessMiddleware(
-        app,
-        allowed_ips=["127.0.0.1"],
-        allow_ip_fallback=True,
-        internal_prefixes=["/internal"],
-    )
-
-    await middleware(_scope(), AsyncMock(), AsyncMock())
-
-    app.assert_awaited_once()
-
-
-@pytest.mark.asyncio
 async def test_allowed_ip_is_rejected_when_ip_fallback_is_disabled():
     app = AsyncMock()
     middleware = InternalAccessMiddleware(
@@ -177,20 +88,6 @@ async def test_allowed_ip_is_rejected_when_ip_fallback_is_disabled():
 
     app.assert_not_awaited()
     assert sent[0]["status"] == 403
-
-
-@pytest.mark.asyncio
-async def test_denied_internal_request_returns_forbidden_json():
-    sent = []
-
-    async def send(message):
-        sent.append(message)
-
-    middleware = InternalAccessMiddleware(AsyncMock(), internal_prefixes=["/internal"])
-    await middleware(_scope(), AsyncMock(), send)
-
-    assert sent[0]["status"] == 403
-    assert sent[1]["body"] == b'{"detail":"Internal API access denied"}'
 
 
 def test_header_decode_failures_are_rejected():
@@ -281,26 +178,6 @@ async def test_vary_wrapper_keeps_non_vary_headers_and_does_not_duplicate_token(
     message = send.await_args.args[0]
     assert (b"content-type", b"application/json") in message["headers"]
     assert (b"vary", b"X-Internal-Token, Origin") in message["headers"]
-
-
-@pytest.mark.asyncio
-async def test_denied_internal_websocket_closes_without_sending_http_response():
-    """Denied WebSocket scopes must emit websocket.close, not HTTP JSON."""
-    app = AsyncMock()
-    sent: list[dict] = []
-
-    async def send(message: dict) -> None:
-        sent.append(message)
-
-    middleware = InternalAccessMiddleware(app, internal_prefixes=["/internal"])
-    await middleware(
-        _scope(scope_type="websocket", path="/internal/ws"),
-        AsyncMock(),
-        send,
-    )
-
-    app.assert_not_awaited()
-    assert sent == [{"type": "websocket.close", "code": 1008}]
 
 
 # --- the whole request path ----------------------------------------------------

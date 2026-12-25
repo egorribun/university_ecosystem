@@ -1161,8 +1161,19 @@ async def test_queries_of_more_than_a_thousand_tokens_are_refused(monkeypatch):
 async def test_schema_introspection_is_open_only_outside_production(
     monkeypatch, environment, allowed
 ):
+    from app.graphql import extensions
+
+    query = "{ __schema { queryType { name } } }"
+    # The production allowlist holds this query, so only introspection is at stake.
+    manifest = {hashlib.sha256(query.encode()).hexdigest(): query}
+    monkeypatch.setattr(extensions, "_load_manifest", lambda: manifest)
     schema = _limited_schema(monkeypatch, environment)
 
-    refused = await _messages(schema, "{ __schema { queryType { name } } }")
+    messages = await _messages(schema, query)
 
-    assert (refused == []) is allowed
+    if allowed:
+        assert messages == []
+    else:
+        # One refusal for each introspection field, and nothing else.
+        assert messages
+        assert all("introspection has been disabled" in text for text in messages)
