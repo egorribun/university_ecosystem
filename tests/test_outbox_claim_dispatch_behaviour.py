@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import signal
+import sqlite3
 import uuid
 from collections.abc import Callable, Coroutine, Iterator
 from dataclasses import dataclass, field
@@ -15,6 +16,7 @@ from typing import ClassVar, Literal, cast
 import asyncpg
 import pytest
 from sqlalchemy.engine import Result
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql import Select
 from structlog.typing import EventDict
@@ -23,8 +25,10 @@ import app.core.events as events_module
 import app.workers.outbox as outbox
 from app.core.events import DomainEvent, EventMetadata
 from app.core.tenant import bypass_rls_ctx, tenant_id_ctx
+from app.models.auth import MfaChallenge, MfaEmailDelivery
 from app.models.domain_events import StoredEvent
 from app.models.failed_outbox_events import FailedOutboxEvent
+from app.models.users import User
 from tests.helpers.log_events import captured_log_events
 
 _BASE_TS = datetime(2026, 6, 1, 12, 0, tzinfo=UTC)
@@ -1567,3 +1571,269 @@ async def test_fetch_batch_backlog_count_refresh_and_caching(
     finally:
         outbox._IN_FLIGHT_EVENT_IDS.clear()
         outbox._IN_FLIGHT_EVENT_IDS.update(prev_in_flight)
+
+
+def test_new_metric_is_created_with_its_labels(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(outbox, "REGISTRY", None)
+
+    def constructor(name: str, documentation: str, **options: object) -> object:
+        return name, documentation, options
+
+    metric = outbox._get_or_create_metric(
+        constructor, "probe_total", "Probe", labelnames=["status"]
+    )
+
+    assert metric == ("probe_total", "Probe", {"labelnames": ["status"]})
+
+
+@pytest.mark.asyncio
+async def test_default_worker_records_a_heartbeat_every_five_seconds(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    worker = outbox.OutboxWorker(heartbeat_path=tmp_path / "worker.heartbeat")
+    worker._is_running = True
+    pauses: list[float] = []
+
+    async def stop_after_one_beat(seconds: float) -> None:
+        pauses.append(seconds)
+        worker._is_running = False
+
+    monkeypatch.setattr(outbox.asyncio, "sleep", stop_after_one_beat)
+
+    await worker._heartbeat_loop()
+
+    assert pauses == [5.0]
+
+
+@pytest.mark.asyncio
+async def test_default_worker_counts_the_backlog_again_after_thirty_seconds(
+    db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    gauge = _RecordingGauge()
+    monkeypatch.setattr(
+        outbox, "time", _FakeClock(monotonic_values=(100.0, 129.9, 130.0))
+    )
+    monkeypatch.setattr(outbox, "OUTBOX_PENDING_EVENTS", gauge)
+    monkeypatch.setattr(
+        outbox, "async_session", lambda: _SharedSessionContext(db_session)
+    )
+    worker = outbox.OutboxWorker()
+
+    for _ in range(3):
+        await worker._fetch_batch()
+
+    assert gauge.values == [0, 0]
+
+
+@pytest.mark.asyncio
+async def test_new_single_slot_worker_serves_fresh_work_before_a_membership_retry(
+    db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    retry = _event(1, event_type=_CRITICAL_REMOVED, error_count=1, created_offset_s=1)
+    fresh = _event(2, created_offset_s=2)
+
+    claimed = await _run_fetch(
+        db_session, monkeypatch, outbox.OutboxWorker(batch_size=1), [retry, fresh]
+    )
+
+    assert [event.id for event in claimed] == [fresh.id]
+
+
+@pytest.mark.asyncio
+async def test_unknown_event_type_tells_the_operator_which_stored_event(
+    module_events: list[EventDict],
+) -> None:
+    stored = _make_stored_event(event_type="NoSuchEvent")
+
+    with pytest.raises(outbox.PermanentOutboxError):
+        await outbox.OutboxWorker()._dispatch_event(stored)
+
+    assert _records(module_events, "error") == [
+        (
+            (
+                "OutboxWorker: unknown event_type %r in stored event %s"
+                " — failing closed",
+                "NoSuchEvent",
+                stored.id,
+            ),
+            {},
+        )
+    ]
+
+
+@pytest.mark.asyncio
+async def test_event_without_identity_metadata_keeps_the_id_from_its_payload(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    bus = _FakeBus()
+    monkeypatch.setattr(outbox, "event_bus", bus)
+    stored = _make_stored_event(
+        event_type="user.created", payload={"event_id": "evt-from-payload"}
+    )
+
+    await outbox.OutboxWorker()._dispatch_event(stored)
+
+    assert [event.event_id for event, _ in bus.published] == ["evt-from-payload"]
+
+
+class _SqliteListenConn(_FakeListenConn):
+    """A listener connection whose statements really run, on an in-memory SQLite."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.database = sqlite3.connect(":memory:")
+        self.rows: list[list[tuple[object, ...]]] = []
+
+    async def execute(self, query: str) -> None:
+        self.rows.append(self.database.execute(query).fetchall())
+
+    async def close(self) -> None:
+        self.database.close()
+        await super().close()
+
+
+@pytest.mark.asyncio
+async def test_listener_keepalive_is_a_statement_the_database_accepts(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    conn = _SqliteListenConn()
+    worker = outbox.OutboxWorker()
+    worker._is_running = True
+
+    async def connect(dsn: str) -> _SqliteListenConn:
+        del dsn
+        return conn
+
+    async def stop_after_first_pause(seconds: float) -> None:
+        del seconds
+        worker._is_running = False
+
+    monkeypatch.setattr(outbox.asyncpg, "connect", connect)
+    monkeypatch.setattr(outbox.asyncio, "sleep", stop_after_first_pause)
+
+    try:
+        await worker._listen_loop()
+    finally:
+        conn.database.close()
+
+    assert len(conn.rows) == 1
+    assert conn.close_calls == 1
+
+
+@pytest.mark.asyncio
+async def test_dead_lettered_mfa_mail_is_cancelled_and_shredded(
+    db_session: AsyncSession, test_user: User
+) -> None:
+    challenge = MfaChallenge(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        challenge_type="login",
+        flow="login",
+        session_identifier=f"session-{uuid.uuid4()}",
+        client_fingerprint="f" * 64,
+        method="email",
+        token_digest=uuid.uuid4().hex,
+        token_key_id="unit",
+        expires_at=_BASE_TS,
+    )
+    db_session.add(challenge)
+    await db_session.flush()
+    delivery = MfaEmailDelivery(
+        id=uuid.uuid4(),
+        challenge_id=challenge.id,
+        revision=1,
+        message_id=f"message-{uuid.uuid4()}",
+        template="login",
+        locale="en",
+        kek_id="unit",
+        envelope_nonce=b"n" * 12,
+        envelope_ciphertext=b"body",
+        wrap_nonce=b"w" * 12,
+        wrapped_dek=b"key",
+        status="pending",
+    )
+    db_session.add(delivery)
+    await db_session.flush()
+    stored = _make_stored_event(
+        event_type="auth.mfa_email.requested",
+        payload={"delivery_id": str(delivery.id)},
+        error_count=5,
+    )
+
+    await outbox.OutboxWorker()._move_to_dlq(db_session, stored, "mail failed")
+    await db_session.refresh(delivery)
+
+    assert delivery.status == "cancelled"
+    assert delivery.shredded_at is not None
+    assert stored.processed_at is not None
+    assert delivery.shredded_at.replace(tzinfo=UTC) == stored.processed_at
+    assert (
+        delivery.envelope_nonce,
+        delivery.envelope_ciphertext,
+        delivery.wrap_nonce,
+        delivery.wrapped_dek,
+    ) == (None, None, None, None)
+
+
+async def _stored_error_of(monkeypatch: pytest.MonkeyPatch, error: Exception) -> str:
+    """Let one claimed event fail with ``error`` and return the stored error text."""
+    row = _make_stored_event()
+    claimed = _make_claimed()
+    worker = outbox.OutboxWorker()
+
+    async def failing_dispatch(event: object) -> None:
+        del event
+        raise error
+
+    async def keep_row(db: object, stored: StoredEvent, **outcome: object) -> int:
+        del db
+        stored.last_error = cast(str, outcome["last_error"])
+        return 0
+
+    row.processed_at = None
+    row.error_count = 0
+    monkeypatch.setattr(outbox, "async_session", lambda: _FakeSession(row))
+    monkeypatch.setattr(worker, "_dispatch_event", failing_dispatch)
+    monkeypatch.setattr(worker, "_persist_event_outcome", keep_row)
+    await worker._process_claimed_event(claimed)
+    return cast(str, row.last_error)
+
+
+@pytest.mark.asyncio
+async def test_stored_error_of_a_failed_dispatch_shows_where_it_failed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    stored_error = await _stored_error_of(monkeypatch, ValueError("broker refused"))
+
+    lines = stored_error.splitlines()
+    assert lines[:2] == [
+        "ValueError: broker refused",
+        "Traceback (most recent call last):",
+    ]
+    assert lines[-1] == "ValueError: broker refused"
+    assert any(line.endswith("in failing_dispatch") for line in lines)
+
+
+@pytest.mark.asyncio
+async def test_stored_error_of_a_database_failure_keeps_frames_without_values(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    error = IntegrityError(
+        "INSERT INTO accounts",
+        {},
+        sqlite3.IntegrityError(
+            "duplicate key\nDETAIL:  Key (email)=(reader@example.test) already exists."
+        ),
+    )
+
+    stored_error = await _stored_error_of(monkeypatch, error)
+
+    lines = stored_error.splitlines()
+    assert lines[0].startswith("IntegrityError: ")
+    frames = [line for line in lines if 'File "' in line]
+    assert len(frames) >= 2
+    assert all(line.startswith('  File "') for line in frames)
+    assert frames[-1].endswith("in failing_dispatch")
+    assert "reader@example.test" not in stored_error
