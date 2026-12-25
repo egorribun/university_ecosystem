@@ -28,6 +28,7 @@ from app.services import attendance_tokens, event_service
 from app.services.event_service import EventService, MyEventsPaginationRequired
 from app.services.vector_service import VectorService
 from tests.helpers.log_events import captured_log_events
+from tests.helpers.token_clock import set_token_clock
 
 
 def _event(event_id=None, *, image_url=None) -> EventDTO:
@@ -321,7 +322,7 @@ async def test_get_attendance_ticket_repairs_attendance_row_for_target_event(
         signing_material,
     )
     frozen_moment = datetime(2026, 12, 7, 10, 2, 30, tzinfo=UTC)
-    monkeypatch.setattr(attendance_tokens, "_now", lambda: frozen_moment)
+    set_token_clock(monkeypatch, lambda: frozen_moment)
 
     admin = await user_factory(role="admin")
     student = await user_factory()

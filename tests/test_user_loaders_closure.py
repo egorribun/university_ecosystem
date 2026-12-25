@@ -17,7 +17,14 @@ from unittest.mock import AsyncMock, patch
 import pytest
 from sqlalchemy import event, select, update
 
-from app.models import EducationPath, MfaTotpEnrollment, User, user_loaders
+from app.auth.mfa import lifecycle
+from app.models import (
+    EducationPath,
+    MfaTotpEnrollment,
+    User,
+    UserProfile,
+    user_loaders,
+)
 from app.models.user_loaders import (
     USER_AUTH_LOAD_OPTIONS,
     USER_MFA_LOAD_OPTIONS,
@@ -269,3 +276,48 @@ async def test_mfa_loader_keeps_a_pending_change_on_the_user(db_session, user_fa
         await db_session.scalar(select(User.mfa_required).where(User.id == owner_id))
         is True
     )
+
+
+@pytest.mark.asyncio
+async def test_a_loaded_empty_factor_list_counts_as_no_factor(db_session, user_factory):
+    owner = await user_factory()
+    user = await _reload(db_session, owner.id)
+    with pytest.raises(RuntimeError, match="unloaded noload totp_enrollments"):
+        lifecycle.user_has_confirmed_interactive_factor(user)
+
+    await user_loaders.ensure_mfa_relationships_loaded(
+        db_session, user, USER_TOTP_RELATIONSHIP_NAMES
+    )
+
+    assert lifecycle.user_has_confirmed_interactive_factor(user) is False
+
+
+@pytest.mark.asyncio
+async def test_mfa_loader_refreshes_rows_the_session_already_holds(
+    db_session, user_factory, mfa_totp_enrollment_factory
+):
+    owner = await user_factory(full_name="Old Name")
+    enrollment, _ = await mfa_totp_enrollment_factory(owner)
+    user = await _reload(db_session, owner.id, *USER_MFA_LOAD_OPTIONS)
+    profile, factor = user.profile, user.totp_enrollments[0]
+    await db_session.execute(
+        update(UserProfile)
+        .where(UserProfile.user_id == owner.id)
+        .values(full_name="New Name")
+        .execution_options(synchronize_session=False)
+    )
+    await db_session.execute(
+        update(MfaTotpEnrollment)
+        .where(MfaTotpEnrollment.id == enrollment.id)
+        .values(revoked_at=datetime.now(UTC))
+        .execution_options(synchronize_session=False)
+    )
+
+    await user_loaders.ensure_mfa_relationships_loaded(
+        db_session, user, ("profile", "totp_enrollments")
+    )
+
+    assert user.profile is profile
+    assert profile.full_name == "New Name"
+    assert user.totp_enrollments == [factor]
+    assert factor.revoked_at is not None

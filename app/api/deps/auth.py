@@ -89,7 +89,7 @@ async def _resolve_current_user(
                 hashlib.sha256,
             ).hexdigest()
             expected_sig = expected_sig_3 if x_tenant_id else expected_sig_2
-            if not secrets.compare_digest(expected_sig, sig_header):
+            if not secrets.compare_digest(expected_sig.encode(), sig_header.encode()):
                 logger.warning(
                     "X-Internal-Signature verification failed for X-User-ID=%s — "
                     "possible gateway bypass or missing INTERNAL_HMAC_SECRET on gateway",
