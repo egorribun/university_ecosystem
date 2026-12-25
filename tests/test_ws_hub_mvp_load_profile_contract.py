@@ -172,6 +172,22 @@ def test_profile_fails_closed_on_fixture_target_and_source_ip_requirements() -> 
     assert "const DefaultWSUpgradeRatePerMinute = 120" in config_source
 
 
+def test_setup_refuses_a_target_outside_loopback() -> None:
+    source = SCRIPT_PATH.read_text(encoding="utf-8")
+    setup = source.split("export function setup()", maxsplit=1)[1].split(
+        "function requestTicket", maxsplit=1
+    )[0]
+
+    assert 'import { assertLocalUrl } from "./ws_load/helpers/core.js";' in source
+    assert (
+        'assertLocalUrl(__ENV.API_BASE_URL, ["http", "https"], "API_BASE_URL");'
+        in setup
+    )
+    assert 'assertLocalUrl(__ENV.WS_URL, ["ws", "wss"], "WS_URL");' in setup
+    # A redirect would lead the tokens away from the checked address.
+    assert re.search(r"(?m)^  maxRedirects: 0,$", source)
+
+
 def test_run_requires_a_compose_project_bound_to_its_synthetic_run_id() -> None:
     source = SCRIPT_PATH.read_text(encoding="utf-8")
     setup = source.split("export function setup()", maxsplit=1)[1].split(

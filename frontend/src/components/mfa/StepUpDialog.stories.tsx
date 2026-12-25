@@ -39,6 +39,7 @@ const authActions = {
   refresh: async () => {},
   submitMfaChallenge: async () => true,
   requireMfa: async () => PENDING_MFA,
+  endExpiredSession: vi.fn(),
   resetEtagCache: () => {},
   authOperation: false,
 }

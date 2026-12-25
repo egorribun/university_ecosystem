@@ -336,6 +336,76 @@ def test_report_command_without_probe_data_exits_incomplete(tmp_path: Path) -> N
     assert cli.main(_write_run(tmp_path, probe_rows=False)) == cli.EXIT_INCOMPLETE
 
 
+def _lose_samples(args: list[str], *indexes: int) -> None:
+    path = Path(args[args.index("--probe") + 1])
+    rows = path.read_text(encoding="utf-8").splitlines()
+    for index in indexes:
+        stamp = json.loads(rows[index])["t"]
+        rows[index] = json.dumps({"t": stamp, "ok": False, "error": "unreachable"})
+    path.write_text("\n".join(rows) + "\n", encoding="utf-8")
+
+
+@pytest.mark.parametrize("index", [0, 20, -1])
+def test_a_lost_probe_sample_makes_the_run_not_valid(
+    tmp_path: Path, index: int
+) -> None:
+    args = _write_run(tmp_path)
+    _lose_samples(args, index)
+
+    assert cli.main(args) == cli.EXIT_INCOMPLETE
+
+    built = json.loads((tmp_path / "out" / "report.json").read_text(encoding="utf-8"))
+    assert built["verdict"] == "incomplete"
+    assert [rule["metric"] for rule in built["rules"] if rule["status"] != "pass"] == [
+        "probe.scrape_errors"
+    ]
+
+
+@pytest.mark.parametrize(
+    ("scenario", "lost_at", "expected"),
+    [
+        ("reconnect_after_restart", 1050, cli.EXIT_OK),
+        ("reconnect_after_restart", 1060, cli.EXIT_OK),
+        ("reconnect_after_restart", 1090, cli.EXIT_INCOMPLETE),
+        ("steady_fanout", 1050, cli.EXIT_INCOMPLETE),
+    ],
+)
+def test_only_the_planned_hub_restart_may_lose_samples(
+    tmp_path: Path, scenario: str, lost_at: int, expected: int
+) -> None:
+    args = _write_run(tmp_path, scenario)
+    run_path = Path(args[args.index("--run") + 1])
+    run = json.loads(run_path.read_text(encoding="utf-8"))
+    run.update(hub_restart_started_at=1050, hub_restarted_at=1052)
+    run_path.write_text(json.dumps(run), encoding="utf-8")
+    _lose_samples(args, (lost_at - 980) // 5)
+
+    cli.main(args)
+
+    built = json.loads((tmp_path / "out" / "report.json").read_text(encoding="utf-8"))
+    lost = built["measurements"]["probe.scrape_errors"]
+    assert (lost == 0) is (expected == cli.EXIT_OK)
+
+
+@pytest.mark.parametrize(
+    ("restart_s", "status", "expected"),
+    [(60, "pass", cli.EXIT_OK), (61, "invalid", cli.EXIT_INCOMPLETE)],
+)
+def test_a_hub_restart_over_the_limit_makes_the_run_not_valid(
+    tmp_path: Path, restart_s: int, status: str, expected: int
+) -> None:
+    args = _write_run(tmp_path, "reconnect_after_restart")
+    run_path = Path(args[args.index("--run") + 1])
+    run = json.loads(run_path.read_text(encoding="utf-8"))
+    run.update(hub_restart_started_at=1050, hub_restarted_at=1050 + restart_s)
+    run_path.write_text(json.dumps(run), encoding="utf-8")
+
+    assert cli.main(args) == expected
+
+    built = json.loads((tmp_path / "out" / "report.json").read_text(encoding="utf-8"))
+    assert _status(built, "probe.restart_s") == status
+
+
 def test_report_command_rejects_a_short_commit(tmp_path: Path) -> None:
     args = _write_run(tmp_path)
     args[args.index("--commit") + 1] = "abc123"

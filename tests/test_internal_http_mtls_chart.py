@@ -235,6 +235,7 @@ def test_flag_on_wires_backend_listener_probes_and_spiffe_clients() -> None:
     ) == {
         staging["backendSpiffeID"],
         staging["gatewaySpiffeID"],
+        staging["frontendSpiffeID"],
         staging["wsHubSpiffeID"],
         staging["fileProcessorSpiffeID"],
     }
@@ -354,6 +355,7 @@ def test_public_jwks_override_does_not_receive_internal_workload_identity() -> N
     assert set(allowed) == {
         staging["backendSpiffeID"],
         staging["gatewaySpiffeID"],
+        staging["frontendSpiffeID"],
         staging["wsHubSpiffeID"],
     }
 
@@ -429,16 +431,17 @@ def test_disabled_optional_workloads_receive_no_backend_identity_authority() -> 
     assert set(allowed) == {
         staging["backendSpiffeID"],
         staging["gatewaySpiffeID"],
+        staging["frontendSpiffeID"],
     }
 
 
 @pytest.mark.parametrize(
     ("overrides", "components"),
     [
-        ((), {"backend", "gateway", "ws-hub", "file-processor"}),
+        ((), {"backend", "frontend", "gateway", "ws-hub", "file-processor"}),
         (
             _external_jwks_args("https://issuer.example/jwks"),
-            {"backend", "gateway", "ws-hub"},
+            {"backend", "frontend", "gateway", "ws-hub"},
         ),
         (
             (
@@ -449,7 +452,7 @@ def test_disabled_optional_workloads_receive_no_backend_identity_authority() -> 
                 "--set",
                 "fileProcessor.enabled=false",
             ),
-            {"backend", "gateway"},
+            {"backend", "frontend", "gateway"},
         ),
     ],
 )
@@ -574,10 +577,8 @@ def test_flag_off_allows_frontend_ssr_ingress_to_backend() -> None:
     assert ("frontend", 8000) in _peer_components(backend_policy["ingress"], "from")
 
 
-def test_flag_on_routes_frontend_ssr_through_gateway_with_symmetric_network_policies() -> (
-    None
-):
-    """INFRA-002: with internalHttpMTLS enabled, frontend SSR reaches backend via gateway."""
+def test_flag_on_wires_frontend_ssr_proxy_with_symmetric_network_policies() -> None:
+    """With internalHttpMTLS enabled, frontend SSR dials loopback ssr-proxy to backend."""
     resources = _render_staging(
         *_enabled_args(
             "--set-string",
@@ -590,14 +591,87 @@ def test_flag_on_routes_frontend_ssr_through_gateway_with_symmetric_network_poli
         release_name="university-ecosystem",
     )
 
-    frontend_env = _env(_main_container(_deployment(resources, "-frontend")))
-    assert frontend_env["BACKEND_ORIGIN"] == "http://university-ecosystem-gateway:8080"
+    frontend = _deployment(resources, "-frontend")
+    containers = {c["name"]: c for c in _pod_spec(frontend)["containers"]}
+    assert set(containers) == {"frontend", "ssr-proxy"}
+    assert _env(containers["frontend"])["BACKEND_ORIGIN"] == "http://127.0.0.1:18000"
+    proxy_env = _env(containers["ssr-proxy"])
+    assert proxy_env["SSR_MTLS_ENABLED"] == "true"
+    assert (
+        proxy_env["SSR_BACKEND_ORIGIN"] == "https://university-ecosystem-backend:8000"
+    )
+    assert proxy_env["SPIFFE_ENDPOINT_SOCKET"] == SPIFFE_SOCKET
 
     frontend_policy = _network_policy(resources, "-frontend-policy")["spec"]
     gateway_policy = _network_policy(resources, "-gateway-policy")["spec"]
     backend_policy = _network_policy(resources, "-backend-policy")["spec"]
 
-    assert ("gateway", 8080) in _peer_components(frontend_policy["egress"], "to")
-    assert ("backend", 8000) not in _peer_components(frontend_policy["egress"], "to")
-    assert ("frontend", 8080) in _peer_components(gateway_policy["ingress"], "from")
-    assert ("frontend", 8000) not in _peer_components(backend_policy["ingress"], "from")
+    assert ("backend", 8000) in _peer_components(frontend_policy["egress"], "to")
+    assert ("gateway", 8080) not in _peer_components(frontend_policy["egress"], "to")
+    assert ("frontend", 8000) in _peer_components(backend_policy["ingress"], "from")
+    assert ("frontend", 8080) not in _peer_components(gateway_policy["ingress"], "from")
+
+
+def test_ssr_proxy_probes_look_only_at_the_proxy_itself() -> None:
+    """A backend or database outage must not unready or restart frontend pods."""
+    resources = _render_staging(*_enabled_args(), release_name="university-ecosystem")
+    frontend = _deployment(resources, "-frontend")
+    proxy = next(
+        c for c in _pod_spec(frontend)["containers"] if c["name"] == "ssr-proxy"
+    )
+
+    for probe in ("startupProbe", "readinessProbe", "livenessProbe"):
+        assert proxy[probe]["exec"]["command"] == ["/ssr-proxy", "live"], probe
+
+
+def test_flag_off_frontend_render_carries_nothing_of_the_ssr_proxy() -> None:
+    plaintext = (
+        "--set",
+        "internalHttpMTLS.enabled=false",
+    )
+    resources = _render_staging(*plaintext, release_name="university-ecosystem")
+    changed = _render_staging(
+        *plaintext,
+        "--set-string",
+        "internalHttpMTLS.frontendSpiffeID=spiffe://university.ecosystem/unused",
+        "--set",
+        "frontend.ssrProxyResources.requests.cpu=999m",
+        release_name="university-ecosystem",
+    )
+
+    frontend = _deployment(resources, "-frontend")
+    assert frontend == _deployment(changed, "-frontend")
+    assert "namespace" not in frontend["metadata"]
+    assert [c["name"] for c in _pod_spec(frontend)["containers"]] == ["frontend"]
+    assert [v["name"] for v in _pod_spec(frontend)["volumes"]] == ["tmp"]
+    # The rendered comment is part of the unchanged plaintext output.
+    template = (CHART / "templates" / "network-policy.yaml").read_text(encoding="utf-8")
+    assert (
+        "    {{- if not .Values.internalHttpMTLS.enabled }}\n"
+        "    # Node SSR frontend reaches the backend directly when "
+        "internalHttpMTLS is disabled.\n"
+    ) in template
+    frontend_template = (CHART / "templates" / "frontend-deployment.yaml").read_text(
+        encoding="utf-8"
+    )
+    # Helm prints template comments, so the flag-off text is part of the render.
+    assert (
+        "            {{- if not .Values.internalHttpMTLS.enabled }}\n"
+        "            # Node SSR requests and JWKS discovery use the in-cluster backend when\n"
+        "            # plaintext is enabled.\n"
+    ) in frontend_template
+
+
+def test_gateway_pod_annotations_are_optional_and_rendered() -> None:
+    pool = "cni.projectcalico.org/ipv4pools"
+    plain = _deployment(_render_staging(), "-gateway")
+    annotated = _deployment(
+        _render_staging(
+            "--set-json", f'gateway.podAnnotations={{"{pool}": "[\\"a-pool\\"]"}}'
+        ),
+        "-gateway",
+    )
+
+    before = plain["spec"]["template"]["metadata"]["annotations"]
+    after = annotated["spec"]["template"]["metadata"]["annotations"]
+    assert after == {**before, pool: '["a-pool"]'}

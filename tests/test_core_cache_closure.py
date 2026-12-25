@@ -15,8 +15,11 @@ from redis.exceptions import (
 from redis.exceptions import ConnectionError as RedisConnectionError
 from redis.exceptions import TimeoutError as RedisTimeoutError
 
+from app.core import cache as cache_module
 from app.core import json_codec
-from app.core.cache import LRUCache, MultiLayerCache, cached
+from app.core.cache import LRUCache, MultiLayerCache, _init_caches, cached
+from app.core.config import settings
+from tests.helpers.log_events import captured_log_events
 
 
 def test_lru_update_and_prefix_invalidation_empty_result():
@@ -273,5 +276,93 @@ async def test_multilayer_get_drops_corrupted_json_without_crashing():
     redis.get.return_value = b"{not-valid-json"
     cache = MultiLayerCache(redis_client=redis)
 
-    assert await cache.get("corrupt:key") is None
+    with captured_log_events(cache_module) as events:
+        assert await cache.get("corrupt:key") is None
+
     assert cache.l1.get("corrupt:key") is None
+    assert events == [
+        {
+            "event": "Invalid L2 cache JSON payload, treating as miss",
+            "log_level": "debug",
+        }
+    ]
+
+
+def test_expired_entries_count_as_misses_one_by_one() -> None:
+    cache = LRUCache[str]()
+    cache.set("first", "value", ttl=-1)
+    cache.set("second", "value", ttl=-1)
+
+    assert cache.get("first") is None
+    assert cache.get("second") is None
+
+    assert cache.stats()["misses"] == 2
+
+
+def test_hit_rate_of_a_single_hit_is_one() -> None:
+    cache = LRUCache[str]()
+    cache.set("key", "value")
+    assert cache.get("key") == "value"
+
+    assert cache.stats()["hit_rate"] == 1.0
+
+
+@pytest.mark.asyncio
+async def test_l2_entry_without_a_lifetime_holds_the_serialized_value() -> None:
+    redis = AsyncMock()
+    cache = MultiLayerCache(l2_ttl=0, redis_client=redis)
+
+    await cache.set("key", {"value": 1})
+
+    redis.set.assert_awaited_once_with("key", b'{"value":1}')
+
+
+def test_global_caches_take_their_sizes_and_lifetimes_from_settings(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    configured = {
+        "cache_user_max_size": 2,
+        "cache_user_ttl_s": 11.0,
+        "cache_config_max_size": 3,
+        "cache_config_ttl_s": 22.0,
+        "cache_news_l1_max_size": 4,
+        "cache_news_l1_ttl_s": 33.0,
+        "cache_news_l2_ttl_s": 44.0,
+    }
+    for name, value in configured.items():
+        monkeypatch.setattr(settings, name, value)
+    now = [1000.0]
+    monkeypatch.setattr("app.core.cache.time.time", lambda: now[0])
+
+    users, configs, news = _init_caches()
+
+    assert users.stats()["max_size"] == 2
+    assert configs.stats()["max_size"] == 3
+    assert news.l1.stats()["max_size"] == 4
+    assert news.l2_ttl == 44.0
+    for cache, lifetime in ((users, 11.0), (configs, 22.0), (news.l1, 33.0)):
+        now[0] = 1000.0
+        cache.set("key", "value")
+        now[0] = 1000.0 + lifetime
+        assert cache.get("key") == "value"
+        now[0] += 1.0
+        assert cache.get("key") is None
+
+
+@pytest.mark.asyncio
+async def test_failed_l2_write_keeps_the_value_locally_and_names_the_error() -> None:
+    redis = AsyncMock()
+    redis.set.side_effect = RedisTimeoutError("slow")
+    cache = MultiLayerCache(redis_client=redis)
+
+    with captured_log_events(cache_module) as events:
+        await cache.set("key", "value")
+
+    assert cache.l1.get("key") == "value"
+    assert events == [
+        {
+            "event": "L2 cache set failed (%s)",
+            "log_level": "warning",
+            "positional_args": ("TimeoutError",),
+        }
+    ]

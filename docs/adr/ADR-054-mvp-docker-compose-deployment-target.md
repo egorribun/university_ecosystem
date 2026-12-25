@@ -34,10 +34,12 @@ that plaintext. In `docker-compose.full.yml`:
 
 - the gateway and the backend share the `internal` and `revocation_net` networks,
   which are `internal: true`, and also the `public` network, which is not;
-- `public` also holds Caddy, ws-hub, the image proxy, object storage and the
-  observability services;
+- `public` also holds Caddy, ws-hub, object storage and the observability
+  services;
 - only Caddy publishes ports on all host interfaces (80 and 443); the other published
   ports bind to 127.0.0.1.
+
+*Note 2026-12-23: the unused image proxy (imgproxy), listed on `public` until then, was removed.*
 
 Traffic is therefore not reachable from the internet except through Caddy. A
 compromised service on `public`, or anyone with access to the host, can call the

@@ -88,7 +88,6 @@ def _inspect_fixture():
         "flagd-healthprobe": (),
         "frontend": ("frontend_net",),
         "gateway": ("internal", "public", "revocation_net"),
-        "imgproxy": ("internal", "public"),
         "mailpit": ("internal", "public"),
         "migrations": ("internal", "revocation_net"),
         "minio": ("internal", "public"),

@@ -303,3 +303,24 @@ async def test_context_preserves_signature_unauthorized_response(
         async for _ in get_context(request):
             pass
     assert exc_info.value.status_code == 401
+
+
+@pytest.mark.parametrize(
+    "configuration",
+    [
+        {"internal_hmac_secret": ""},
+        {"internal_hmac_secret": "", "environment": None},
+        {"internal_hmac_secret": "", "environment": ""},
+    ],
+    ids=["absent", "none", "empty"],
+)
+def test_unsigned_identity_is_rejected_without_a_named_environment(
+    monkeypatch: pytest.MonkeyPatch, configuration: dict[str, str | None]
+) -> None:
+    from app.graphql import schema
+
+    monkeypatch.setattr(schema, "settings", SimpleNamespace(**configuration))
+
+    with pytest.raises(HTTPException) as exc_info:
+        schema._verify_gateway_identity_signature(_request({}), "user", "session", "")
+    assert exc_info.value.status_code == 401

@@ -82,10 +82,10 @@ async def list_unlinked_teachers(
     lesson = models.Schedule
     rows = (
         await session.execute(
-            select(lesson.teacher, models.Group.name, func.count(lesson.id))
-            .join(models.Group, models.Group.id == lesson.group_id)
+            select(lesson.teacher, models.Group.name, func.count())
+            .join(models.Group)
             .where(lesson.teacher_id.is_(None), lesson.teacher != "")
-            .group_by(lesson.teacher, models.Group.id, models.Group.name)
+            .group_by(lesson.teacher, models.Group.id)
             .order_by(lesson.teacher, models.Group.name)
         )
     ).all()
@@ -136,7 +136,7 @@ async def list_own_lessons(
         return []
     rows = await session.execute(
         select(models.Schedule, models.Group.name)
-        .join(models.Group, models.Group.id == models.Schedule.group_id)
+        .join(models.Group)
         .where(models.Schedule.teacher_id == user.id)
         .order_by(models.Schedule.weekday, models.Schedule.start_time)
         .limit(_MAX_OWN_LESSONS)

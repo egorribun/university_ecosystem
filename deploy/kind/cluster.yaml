@@ -11,8 +11,8 @@ networking:
   # which is what the chart's default-deny policies need to mean anything.
   disableDefaultCNI: true
   ipFamily: ipv4
-  # Calico's default IPv4 pool is 192.168.0.0/16; matching it keeps kube-proxy
-  # and Calico agreeing about what is a pod address.
+  # Covers all pools of edge/00-ippool.yaml (the default one and the two proxy
+  # pools) so kube-proxy treats them as pod addresses and does not SNAT.
   podSubnet: 192.168.0.0/16
   serviceSubnet: 10.96.0.0/16
   # Never expose the API server on a non-loopback address.

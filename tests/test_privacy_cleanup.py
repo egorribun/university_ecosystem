@@ -8,11 +8,21 @@ from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
 from unittest.mock import AsyncMock, MagicMock, patch
+from uuid import uuid4
 
 import pytest
 from sqlalchemy import select
 
-from app.models import TrustedDevice
+from app.core.config import settings
+from app.models import (
+    ActiveSession,
+    FailedLoginAttempt,
+    KnownLoginDevice,
+    MfaChallenge,
+    MfaTotpEnrollment,
+    TrustedDevice,
+)
+from app.services import privacy_cleanup
 from app.services.privacy_cleanup import (
     PrivacyCleanupConfig,
     _cutoff,
@@ -296,3 +306,175 @@ class TestTrustedDeviceRetention:
 # ---------------------------------------------------------------------------
 # start_privacy_cleanup_scheduler
 # ---------------------------------------------------------------------------
+
+
+# ---------------------------------------------------------------------------
+# Retention boundaries of every artifact
+# ---------------------------------------------------------------------------
+
+
+def _stop_the_clock(monkeypatch) -> datetime:
+    """Freeze the module clock, so that a row can sit exactly on a boundary."""
+    instant = datetime.now(UTC)
+
+    class _Stopped(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return instant
+
+    monkeypatch.setattr(privacy_cleanup, "datetime", _Stopped)
+    return instant
+
+
+class TestRetentionBoundaries:
+    """A row goes only once it is older than its own limit."""
+
+    @pytest.mark.asyncio
+    async def test_each_artifact_is_deleted_only_past_its_limit(
+        self, db_session, user_factory, monkeypatch
+    ):
+        user = await user_factory()
+        now = _stop_the_clock(monkeypatch)
+        monkeypatch.setattr(settings, "auth_lockout_history_minutes", 1)
+        cutoff = now - timedelta(days=30)
+        older = cutoff - timedelta(seconds=1)
+        window = now - timedelta(minutes=1)
+
+        def session(label, expires_at, revoked_at):
+            return ActiveSession(
+                user_id=user.id,
+                jti=label,
+                expires_at=expires_at,
+                revoked_at=revoked_at,
+            )
+
+        def challenge(label, expires_at):
+            return MfaChallenge(
+                user_id=user.id,
+                challenge_type="otp",
+                flow="login",
+                session_identifier=label,
+                client_fingerprint=label,
+                method="totp",
+                token_digest=label,
+                token_key_id="test",
+                expires_at=expires_at,
+            )
+
+        def enrollment(label, revoked_at):
+            return MfaTotpEnrollment(
+                user_id=user.id,
+                secret=uuid4().hex,
+                label=label,
+                revoked_at=revoked_at,
+            )
+
+        def device(label, expires_at):
+            return TrustedDevice(
+                user_id=user.id,
+                token_hash=label,
+                token_key_id="test",
+                binding_digest="0" * 64,
+                expires_at=expires_at,
+            )
+
+        def known(label, expires_at):
+            return KnownLoginDevice(
+                user_id=user.id,
+                token_hash=label,
+                mfa_epoch=0,
+                expires_at=expires_at,
+            )
+
+        def attempt(label, attempted_at, user_id):
+            return FailedLoginAttempt(
+                user_id=user_id,
+                email=f"{label}@example.net",
+                attempted_at=attempted_at,
+            )
+
+        db_session.add_all(
+            [
+                session("gone-unrevoked", older, None),
+                session("gone-revoked", older, older),
+                session("kept-just-revoked", older, cutoff),
+                session("kept-on-limit", cutoff, None),
+                challenge("gone", older),
+                challenge("kept", cutoff),
+                enrollment("gone", older),
+                enrollment("kept", cutoff),
+                enrollment("in-use", None),
+                device("gone", older),
+                device("kept", cutoff),
+                known("gone", now - timedelta(seconds=1)),
+                known("kept", now),
+                attempt("gone-account", older, user.id),
+                attempt("kept-account", cutoff, user.id),
+                attempt("gone-stranger", window - timedelta(seconds=1), None),
+                attempt("kept-stranger", window, None),
+            ]
+        )
+        await db_session.commit()
+        # Rows already read into this session must not disturb the deletion.
+        loaded = []
+        for model in (
+            ActiveSession,
+            MfaChallenge,
+            MfaTotpEnrollment,
+            TrustedDevice,
+            KnownLoginDevice,
+            FailedLoginAttempt,
+        ):
+            loaded += (
+                await db_session.scalars(
+                    select(model).execution_options(populate_existing=True)
+                )
+            ).all()
+
+        with patch.object(
+            privacy_cleanup, "cleanup_access_logs", AsyncMock(return_value=0)
+        ) as access_logs:
+            counts = await cleanup_privacy_artifacts(
+                db=db_session,
+                config=PrivacyCleanupConfig(
+                    session_retention_days=30,
+                    mfa_retention_days=30,
+                    failed_login_retention_days=30,
+                    audit_log_retention_days=7,
+                ),
+            )
+
+        access_logs.assert_awaited_once_with(db=db_session, retention_days=7)
+        assert counts == {
+            "sessions": 2,
+            "mfa_challenges": 1,
+            "mfa_enrollments": 1,
+            "trusted_devices": 1,
+            "known_devices": 1,
+            "failed_logins": 2,
+            "access_logs": 0,
+        }
+
+        async def left(column):
+            return sorted(await db_session.scalars(select(column)))
+
+        assert await left(ActiveSession.jti) == ["kept-just-revoked", "kept-on-limit"]
+        assert await left(MfaChallenge.session_identifier) == ["kept"]
+        assert await left(MfaTotpEnrollment.label) == ["in-use", "kept"]
+        assert await left(TrustedDevice.token_hash) == ["kept"]
+        assert await left(KnownLoginDevice.token_hash) == ["kept"]
+        assert await left(FailedLoginAttempt.email) == [
+            "kept-account@example.net",
+            "kept-stranger@example.net",
+        ]
+
+    @pytest.mark.asyncio
+    async def test_nothing_to_delete_is_counted_as_zero(self, db_session):
+        with patch.object(
+            privacy_cleanup, "cleanup_access_logs", AsyncMock(return_value=0)
+        ):
+            counts = await cleanup_privacy_artifacts(
+                db=db_session, config=PrivacyCleanupConfig()
+            )
+
+        assert set(counts.values()) == {0}

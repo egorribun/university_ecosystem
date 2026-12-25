@@ -1,0 +1,50 @@
+# Calico IPPools for the kind profile: the default pool, and one pool each for the
+# two proxies whose X-Forwarded-For the next hop believes (the Envoy data plane
+# and the Go gateway). Only Pods that ask for a proxy pool get an address from it,
+# and 05-address-pools.yaml decides who may ask.
+#
+# All pools stay inside podSubnet 192.168.0.0/16 (cluster.yaml) so kube-proxy
+# recognizes both ranges as pod addresses and never SNATs Envoy-to-ClusterIP
+# traffic, preserving the Envoy pod source IP for X-Forwarded-For trust checks.
+apiVersion: crd.projectcalico.org/v1
+kind: IPPool
+metadata:
+  name: default-ipv4-ippool
+spec:
+  cidr: 192.168.0.0/17
+  blockSize: 26
+  ipipMode: CrossSubnet
+  vxlanMode: Never
+  natOutgoing: true
+  disabled: false
+  nodeSelector: all()
+  allowedUses: ["Workload", "Tunnel"]
+---
+apiVersion: crd.projectcalico.org/v1
+kind: IPPool
+metadata:
+  name: ue-kind-envoy-pool
+spec:
+  cidr: 192.168.128.0/24
+  blockSize: 26
+  ipipMode: CrossSubnet
+  vxlanMode: Never
+  natOutgoing: true
+  disabled: false
+  # "!all()" keeps automatic allocation out of the trusted proxy range.
+  nodeSelector: "!all()"
+  allowedUses: ["Workload"]
+---
+apiVersion: crd.projectcalico.org/v1
+kind: IPPool
+metadata:
+  name: ue-kind-gateway-pool
+spec:
+  cidr: 192.168.129.0/24
+  blockSize: 26
+  ipipMode: CrossSubnet
+  vxlanMode: Never
+  natOutgoing: true
+  disabled: false
+  nodeSelector: "!all()"
+  allowedUses: ["Workload"]

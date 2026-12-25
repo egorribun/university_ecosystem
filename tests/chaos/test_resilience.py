@@ -62,9 +62,9 @@ def _run_docker_compose(cmd: str) -> str:
     quoted arguments.  The `cmd` parameter is always a test-internal literal
     (e.g. "stop nats"), never user-supplied input, so S603/S607 are safe here.
 
-    WHY the saved environment: tests/conftest.py blanks values such as
-    IMGPROXY_KEY for the in-process app, and Compose would read those blanks
-    when interpolating the stack's required variables, failing every command.
+    WHY the saved environment: tests/conftest.py overwrites values such as
+    DATABASE_URL for the in-process app, and Compose would interpolate those
+    test values into the stack's variables.
     """
     import shlex
 

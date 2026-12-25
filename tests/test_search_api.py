@@ -8,11 +8,13 @@ from elasticsearch import ApiError
 from httpx import AsyncClient
 
 import app.models as models
+from app.api import search as search_api
 from app.api.deps import get_current_user_from_dishka
 from app.main import app
 from app.services.chat.query_service import ChatQueryService
 from app.services.search import SearchService
 from app.services.search_listing import SearchListingService
+from tests.helpers.log_events import captured_log_events
 
 
 def _listing_of_everything() -> SearchListingService:
@@ -391,15 +393,166 @@ async def test_unified_search_sdk_failures_fall_back_to_empty_results(
     )
 
     try:
-        resp = await async_client.get(
-            "/search",
-            params={"q": "error", "type": "all"},
-        )
+        with captured_log_events(search_api) as events:
+            resp = await async_client.get(
+                "/search",
+                params={"q": "error", "type": "all"},
+            )
         assert resp.status_code == 200
         data = resp.json()
         assert data["results"]["news"] == []
         assert data["results"]["events"] == []
+        assert events == [
+            {
+                "event": "unified_search_es_unavailable",
+                "log_level": "warning",
+                "search_type": kind,
+                "error_type": type(sdk_error).__name__,
+            }
+            for kind in ("news", "events")
+        ]
     finally:
         if hasattr(app.state, "dishka_container"):
             await app.state.dishka_container.close()
         app.state.dishka_container = original_container
+
+
+@pytest.fixture
+async def search_documents(async_client: AsyncClient, mock_user, mock_search_service):
+    """GET /search over the given Elasticsearch answer."""
+    app.dependency_overrides[get_current_user_from_dishka] = lambda: mock_user
+
+    class TestProvider(Provider):
+        @provide(scope=Scope.APP)
+        def search_svc(self) -> SearchService:
+            return mock_search_service
+
+    original_container = getattr(app.state, "dishka_container", None)
+    container = make_async_container(TestProvider(), _NoChatsProvider())
+    app.state.dishka_container = container
+
+    async def _get(answer, *, kind="news", language="ru", **params):
+        mock_search_service.search.return_value = answer
+        response = await async_client.get(
+            "/search",
+            params={"q": "word", "type": kind, **params},
+            headers={"Accept-Language": language},
+        )
+        assert response.status_code == 200
+        return response.json()["results"][kind]
+
+    try:
+        yield _get
+    finally:
+        await container.close()
+        app.state.dishka_container = original_container
+
+
+_BOTH_LANGUAGES = {
+    "title": "Заголовок",
+    "title_en": "Title",
+    "content": "Текст",
+    "content_en": "Text",
+    "description": "Описание",
+    "description_en": "Description",
+}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("kind", "language", "source", "highlights", "title", "summary"),
+    [
+        ("news", "ru", _BOTH_LANGUAGES, {}, "Заголовок", "Текст"),
+        ("news", "en", _BOTH_LANGUAGES, {}, "Title", "Text"),
+        ("events", "ru", _BOTH_LANGUAGES, {}, "Заголовок", "Описание"),
+        ("events", "en", _BOTH_LANGUAGES, {}, "Title", "Description"),
+        # A missing English text falls back to the original one.
+        ("news", "en", {"title": "Только", "content": "Текст"}, {}, "Только", "Текст"),
+        ("news", "en", {}, {}, "", ""),
+        # An English fragment counts even when the stored field is absent.
+        ("news", "en", {"content": "Текст"}, {"content_en": ["Hit"]}, "", "Hit"),
+        ("news", "ru", {"content": "а" * 201}, {}, "", "а" * 200),
+        ("news", "ru", {}, {"content": ["б" * 201]}, "", "б" * 200),
+        ("news", "ru", {"content": "Текст"}, {"content": []}, "", "Текст"),
+    ],
+)
+async def test_a_hit_shows_title_and_summary_in_the_readers_language(
+    search_documents, kind, language, source, highlights, title, summary
+):
+    hit = {"id": "7", "score": 2.5, "source": source, "highlights": highlights}
+
+    found = await search_documents(
+        {"total": 1, "hits": [hit]}, kind=kind, language=language
+    )
+
+    assert found == [
+        {
+            "id": "7",
+            "type": kind,
+            "title": title,
+            "summary": summary,
+            "score": 2.5,
+            "url": f"/{kind}/7",
+        }
+    ]
+
+
+@pytest.mark.asyncio
+async def test_a_bare_hit_gets_empty_texts_and_no_score(search_documents):
+    found = await search_documents({"hits": [{}]})
+
+    assert found == [
+        {
+            "id": "",
+            "type": "news",
+            "title": "",
+            "summary": "",
+            "score": 0,
+            "url": "/news/",
+        }
+    ]
+
+
+@pytest.mark.asyncio
+async def test_an_answer_without_hits_is_an_empty_group(search_documents):
+    assert await search_documents({}) == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("kind", "fields"),
+    [
+        (
+            "news",
+            [
+                "title",
+                "title_en",
+                "content",
+                "content_en",
+                "summary",
+                "author_name",
+                "tags",
+            ],
+        ),
+        (
+            "events",
+            [
+                "title",
+                "title_en",
+                "description",
+                "description_en",
+                "location",
+                "organizer_name",
+                "category",
+            ],
+        ),
+    ],
+)
+async def test_the_index_is_asked_for_highlighted_hits_up_to_the_limit(
+    search_documents, mock_search_service, kind, fields
+):
+    await search_documents({"hits": []}, kind=kind, limit=7)
+
+    mock_search_service.search.assert_awaited_once_with(
+        index=kind, query="word", fields=fields, size=7, highlight=True
+    )

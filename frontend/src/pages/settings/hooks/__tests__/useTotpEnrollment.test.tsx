@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { act, renderHook, waitFor } from "@testing-library/react"
+import { AxiosError, AxiosHeaders } from "axios"
 import { StrictMode, type PropsWithChildren } from "react"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
@@ -17,6 +18,7 @@ const mocks = vi.hoisted(() => ({
     totp_enrollments: [] as MfaTotpEnrollment[],
   },
   setUser: vi.fn(),
+  endExpiredSession: vi.fn(),
   fetchQuery: vi.fn(async () => ({ id: "user-1" })),
   startTotpEnrollment: vi.fn(),
   confirmTotpEnrollment: vi.fn(),
@@ -38,7 +40,12 @@ const mocks = vi.hoisted(() => ({
 }))
 
 vi.mock("@/contexts/AuthContext", () => ({
-  useAuth: () => ({ user: mocks.user, setUser: mocks.setUser, loading: mocks.loading }),
+  useAuth: () => ({
+    user: mocks.user,
+    setUser: mocks.setUser,
+    loading: mocks.loading,
+    endExpiredSession: mocks.endExpiredSession,
+  }),
 }))
 
 vi.mock("@/hooks/auth/useProfileSync", () => ({
@@ -719,5 +726,32 @@ describe("useTotpEnrollment — cancel and disable", () => {
     }
 
     expect(result.current.totpBusy).toBe(false)
+  })
+})
+
+describe("useTotpEnrollment — a session that ended while the code was typed", () => {
+  const httpError = (status: number) =>
+    new AxiosError("failed", "ERR_BAD_REQUEST", undefined, null, {
+      status,
+      statusText: "",
+      headers: {},
+      config: { headers: new AxiosHeaders() },
+      data: {},
+    })
+
+  it.each([
+    ["signs out without an error", 401, 1, null],
+    ["keeps a wrong code on screen", 400, 0, "failed"],
+  ])("%s when the confirmation answers %i", async (_name, status, signOuts, message) => {
+    mocks.confirmTotpEnrollment.mockRejectedValue(httpError(status))
+    const { result, setSnackbar } = renderTotpHook()
+
+    await act(() => result.current.handleStartTotp())
+    await act(() => result.current.handleConfirmTotp("123456"))
+
+    expect(mocks.confirmTotpEnrollment).toHaveBeenCalledOnce()
+    expect(mocks.endExpiredSession).toHaveBeenCalledTimes(signOuts)
+    expect(result.current.totpError).toBe(message)
+    expect(setSnackbar).not.toHaveBeenCalled()
   })
 })

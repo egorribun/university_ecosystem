@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react"
+import { render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { describe, it, expect, vi } from "vitest"
@@ -17,6 +17,7 @@ vi.mock("@/api/news", () => ({
   uploadNewsImage: vi.fn(() => Promise.resolve("")),
 }))
 
+import { updateNews } from "@/api/news"
 import { NewsDetailEditDialog } from "@/components/news/NewsDetailEditDialog"
 
 const initialData = {
@@ -79,5 +80,25 @@ describe("NewsDetailEditDialog", () => {
     renderDialog()
 
     expect(screen.getByRole("dialog", { name: "news:dialogs.edit.title" })).toBeInTheDocument()
+  })
+})
+
+describe("NewsDetailEditDialog - a text the server could not process", () => {
+  it("says why the save failed", async () => {
+    const user = userEvent.setup()
+    const onError = vi.fn()
+    vi.mocked(updateNews).mockRejectedValueOnce(
+      Object.assign(new Error("rejected"), {
+        isAxiosError: true,
+        response: { status: 400, data: { code: "text_processing_failed" } },
+      })
+    )
+    renderDialog({ ...baseProps, onError })
+
+    await user.click(screen.getByRole("button", { name: "common:buttons.save" }))
+
+    await waitFor(() =>
+      expect(onError).toHaveBeenCalledWith("news:notifications.textProcessingFailed")
+    )
   })
 })

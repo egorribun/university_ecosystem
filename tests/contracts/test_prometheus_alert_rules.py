@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+import re
 import sys
 from pathlib import Path
 
@@ -16,6 +18,8 @@ ROOT = Path(__file__).resolve().parents[2]
 def test_prometheus_generator_preserves_actual_rule_groups() -> None:
     source = ROOT / "k8s/monitoring/prometheus-rules.yaml"
     manifest = yaml.safe_load(source.read_text(encoding="utf-8"))
+    ws_hub_source = ROOT / "infrastructure/observability/alerts/ws-hub.yaml"
+    ws_hub_rules = yaml.safe_load(ws_hub_source.read_text(encoding="utf-8"))
 
     backup = yaml.safe_load(
         (ROOT / "infrastructure/observability/alerts/backup.yaml").read_text(
@@ -23,7 +27,11 @@ def test_prometheus_generator_preserves_actual_rule_groups() -> None:
         )
     )
     assert alert_contract.rules() == {
-        "groups": [*manifest["spec"]["groups"], *backup["groups"]]
+        "groups": [
+            *manifest["spec"]["groups"],
+            *backup["groups"],
+            *ws_hub_rules["groups"],
+        ]
     }
 
 
@@ -83,36 +91,60 @@ def test_prometheus_generator_image_cli_rejects_unpinned_or_wrong_sources(
     assert capsys.readouterr().out == ""
 
 
-def test_prometheus_generator_has_six_actual_metric_boundary_cases() -> None:
+def test_prometheus_generator_has_ten_actual_metric_boundary_cases() -> None:
     generated = alert_contract.fixture()
     assert generated["rule_files"] == ["rules.json"]
     assert generated["evaluation_interval"] == "30s"
     tests = generated["tests"]
     assert isinstance(tests, list)
-    # The six Kubernetes cases come first, then the Compose backup cases.
-    assert tests[6:] == alert_contract.backup_cases()
-    tests = tests[:6]
+    # The ten Kubernetes and ws-hub cases come first, then the Compose backup cases.
+    assert tests[10:] == alert_contract.backup_cases()
+    tests = tests[:10]
     by_name = {case["name"]: case for case in tests}
-    assert len(by_name) == 6
+    assert len(by_name) == 10
 
     expected = {
         "OutboxStagnant": (
-            {"outbox_pending_events_total": 101},
-            {"outbox_pending_events_total": 100},
+            [{"series": "outbox_pending_events_total", "values": "101+0x12"}],
+            [{"series": "outbox_pending_events_total", "values": "100+0x12"}],
             "4m30s",
             "5m",
         ),
         "DatabasePoolSaturation": (
-            {"db_pool_checkedout": 9, "db_pool_size": 10},
-            {"db_pool_checkedout": 8, "db_pool_size": 10},
+            [
+                {"series": "db_pool_checkedout", "values": "9+0x12"},
+                {"series": "db_pool_size", "values": "10+0x12"},
+            ],
+            [
+                {"series": "db_pool_checkedout", "values": "8+0x12"},
+                {"series": "db_pool_size", "values": "10+0x12"},
+            ],
             "4m30s",
             "5m",
         ),
         "DatabasePoolExhausted": (
-            {"db_pool_checkedout": 10, "db_pool_size": 10},
-            {"db_pool_checkedout": 9, "db_pool_size": 10},
+            [
+                {"series": "db_pool_checkedout", "values": "10+0x12"},
+                {"series": "db_pool_size", "values": "10+0x12"},
+            ],
+            [
+                {"series": "db_pool_checkedout", "values": "9+0x12"},
+                {"series": "db_pool_size", "values": "10+0x12"},
+            ],
             "30s",
             "1m",
+        ),
+        "WsHubDown": (
+            [{"series": 'up{job="ws-hub"}', "values": "0+0x12"}],
+            [{"series": 'up{job="ws-hub"}', "values": "1+0x12"}],
+            "30s",
+            "1m",
+        ),
+        "WsHubBroadcastDrops": (
+            [{"series": "ws_hub_broadcast_drops_total", "values": "0+1x12"}],
+            [{"series": "ws_hub_broadcast_drops_total", "values": "5+0x12"}],
+            "1m",
+            "1m30s",
         ),
     }
     assert set(by_name) == {
@@ -120,13 +152,10 @@ def test_prometheus_generator_has_six_actual_metric_boundary_cases() -> None:
     }
 
     for alert, (high, low, pending_time, firing_time) in expected.items():
-        for level, series in (("high", high), ("low", low)):
+        for level, input_series in (("high", high), ("low", low)):
             case = by_name[f"{alert}-{level}"]
             assert case["interval"] == "30s"
-            assert case["input_series"] == [
-                {"series": name, "values": f"{value}+0x12"}
-                for name, value in series.items()
-            ]
+            assert case["input_series"] == input_series
             checks = case["promql_expr_test"]
             if level == "high":
                 expected_checks = [
@@ -229,3 +258,95 @@ def test_the_backup_cases_cover_every_alert_with_a_firing_and_a_quiet_run() -> N
             if 'alertstate="firing"' in check["expr"]
         ]
         assert firing[-1] == int(name.endswith("-high")), name
+
+
+_GO_METRIC_NAME_RE = re.compile(r'Name:\s*"(ws_hub_[a-z0-9_]+)"')
+_PROMQL_STRING_RE = re.compile(r'"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'')
+_PROMQL_LABELS_RE = re.compile(r"\{[^}]*\}")
+_PROMQL_METRIC_RE = re.compile(
+    r"\b(?:ws_hub_[a-z0-9_]+|go_[a-z0-9_]+|process_[a-z0-9_]+|up)\b"
+)
+_STANDARD_WS_HUB_METRICS = frozenset(
+    {"up", "go_goroutines", "process_resident_memory_bytes"}
+)
+
+
+def _declared_ws_hub_metrics() -> set[str]:
+    source = (ROOT / "services/ws-hub/pkg/hub/metrics.go").read_text(encoding="utf-8")
+    return set(_GO_METRIC_NAME_RE.findall(source))
+
+
+def _extract_promql_metrics(expr: str) -> set[str]:
+    without_strings = _PROMQL_STRING_RE.sub("", expr)
+    without_labels = _PROMQL_LABELS_RE.sub("", without_strings)
+    return set(_PROMQL_METRIC_RE.findall(without_labels))
+
+
+def _assert_ws_hub_metrics_declared(
+    expressions: list[str], allowed_metrics: frozenset[str]
+) -> None:
+    referenced: set[str] = set()
+    for expr in expressions:
+        referenced.update(_extract_promql_metrics(expr))
+    unknown = sorted(referenced - allowed_metrics)
+    assert not unknown, f"undeclared ws-hub metrics referenced: {unknown}"
+
+
+def test_ws_hub_alert_rules_are_factual_only() -> None:
+    source = ROOT / "infrastructure/observability/alerts/ws-hub.yaml"
+    manifest = yaml.safe_load(source.read_text(encoding="utf-8"))
+    rules = [rule for group in manifest["groups"] for rule in group["rules"]]
+
+    assert len(rules) == 2
+    assert {rule["alert"] for rule in rules} == {
+        "WsHubDown",
+        "WsHubBroadcastDrops",
+    }
+    forbidden = ("latency", "memory", "rss", "heap", "goroutine")
+    for rule in rules:
+        fields = f"{rule['alert']} {rule['expr']}".lower()
+        for term in forbidden:
+            assert term not in fields, f"{rule['alert']} unexpectedly mentions {term}"
+
+
+def test_ws_hub_alerts_and_dashboard_reference_only_declared_metrics() -> None:
+    declared = _declared_ws_hub_metrics()
+    assert declared
+    allowed = frozenset(declared | _STANDARD_WS_HUB_METRICS)
+
+    alert_manifest = yaml.safe_load(
+        (ROOT / "infrastructure/observability/alerts/ws-hub.yaml").read_text(
+            encoding="utf-8"
+        )
+    )
+    alert_exprs = [
+        rule["expr"] for group in alert_manifest["groups"] for rule in group["rules"]
+    ]
+    dashboard = json.loads(
+        (ROOT / "docs/observability/ws-hub-dashboard.json").read_text(encoding="utf-8")
+    )
+    dashboard_exprs = [
+        target["expr"] for panel in dashboard["panels"] for target in panel["targets"]
+    ]
+
+    _assert_ws_hub_metrics_declared(alert_exprs + dashboard_exprs, allowed)
+    with pytest.raises(AssertionError, match="ws_hub_nonexistent_total"):
+        _assert_ws_hub_metrics_declared(["ws_hub_nonexistent_total"], allowed)
+
+
+def test_ws_hub_dashboard_json_structure() -> None:
+    dashboard = json.loads(
+        (ROOT / "docs/observability/ws-hub-dashboard.json").read_text(encoding="utf-8")
+    )
+
+    assert isinstance(dashboard.get("title"), str) and dashboard["title"].strip()
+    assert dashboard.get("schemaVersion") == 39
+    assert dashboard.get("version") == 1
+    panels = dashboard.get("panels")
+    assert isinstance(panels, list) and panels
+    for panel in panels:
+        assert panel.get("datasource") == "Prometheus"
+        targets = panel.get("targets")
+        assert isinstance(targets, list) and targets
+        for target in targets:
+            assert isinstance(target.get("expr"), str) and target["expr"].strip()

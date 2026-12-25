@@ -737,6 +737,7 @@ describe("useAuth outside AuthProvider", () => {
       await result.current.refresh()
       await result.current.submitMfaChallenge({ code: "123456" })
       expect(await result.current.requireMfa()).toBeNull()
+      result.current.endExpiredSession()
     })
 
     expect(warningSpy).toHaveBeenCalledWith("AuthContext setUser called outside provider")

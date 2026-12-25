@@ -5,6 +5,7 @@ import EventCard from "@/components/events/EventCard/EventCard"
 import { EventCardSkeleton } from "@/components/events/EventCard/EventCardSkeleton"
 import { OfflineFallback } from "@/components/feedback/OfflineFallback"
 import { Button } from "@/components/ui/Button"
+import { RefetchBar } from "@/components/ui/RefetchBar"
 import { EmptyState } from "@/components/ui/EmptyState"
 import { FeatureErrorBoundary } from "@/components/error"
 import type { Event } from "@/types/Event"
@@ -200,12 +201,7 @@ export const EventsList = ({
       {!isInitialLoading && !showEmptyState && (
         <>
           {/* Refetch indicator */}
-          {showRefetchBar && (
-            <div
-              className="h-0.5 w-full rounded-full bg-brand/[calc(var(--opacity-medium)*100%)] mb-4 animate-pulse"
-              aria-hidden="true"
-            />
-          )}
+          {showRefetchBar && <RefetchBar />}
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4 sm:gap-5">
             {eventsList.map((event, index) => (

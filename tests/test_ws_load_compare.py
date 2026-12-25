@@ -249,3 +249,168 @@ def test_compare_command_writes_the_result_and_maps_exit_codes(
         cli.main([*args, "--candidate", str(tmp_path / "good"), "--min-pairs", "9"])
         == cli.EXIT_INVALID
     )
+
+
+def _assert_cli_invalid(argv: list[str], capsys: pytest.CaptureFixture[str]) -> None:
+    exit_code = cli.main(argv)
+    stderr = capsys.readouterr().err
+    assert exit_code == cli.EXIT_INVALID
+    lines = [line for line in stderr.splitlines() if line.strip()]
+    assert len(lines) == 1
+    assert lines[0].startswith("error:")
+    assert "Traceback" not in stderr
+
+
+def test_damaged_or_undecodable_report_returns_exit_2_without_traceback(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    base = _side(BASE_COMMIT, [100] * 5)
+    base_dir = tmp_path / "base"
+    _write_side(base_dir, base)
+    out = tmp_path / "result.json"
+
+    missing_measurements = _side(CANDIDATE_COMMIT, [100] * 5)
+    missing_measurements[0].pop("measurements")
+    with pytest.raises(compare.ComparisonError):
+        compare.compare_reports(base, missing_measurements, SETTINGS)
+    missing_dir = tmp_path / "missing_measurements"
+    _write_side(missing_dir, missing_measurements)
+    _assert_cli_invalid(
+        [
+            "compare",
+            "--base",
+            str(base_dir),
+            "--candidate",
+            str(missing_dir),
+            "--out",
+            str(out),
+        ],
+        capsys,
+    )
+
+    null_measurements = _side(CANDIDATE_COMMIT, [100] * 5)
+    null_measurements[0]["measurements"] = None
+    with pytest.raises(compare.ComparisonError):
+        compare.compare_reports(base, null_measurements, SETTINGS)
+    null_dir = tmp_path / "null_measurements"
+    _write_side(null_dir, null_measurements)
+    _assert_cli_invalid(
+        [
+            "compare",
+            "--base",
+            str(base_dir),
+            "--candidate",
+            str(null_dir),
+            "--out",
+            str(out),
+        ],
+        capsys,
+    )
+
+    bad_utf8_file = tmp_path / "bad_utf8" / "run-01" / "report.json"
+    bad_utf8_file.parent.mkdir(parents=True)
+    bad_utf8_file.write_bytes(b"\xff\xfe\x80")
+    _assert_cli_invalid(
+        [
+            "compare",
+            "--base",
+            str(base_dir),
+            "--candidate",
+            str(tmp_path / "bad_utf8"),
+            "--out",
+            str(out),
+        ],
+        capsys,
+    )
+
+    _assert_cli_invalid(
+        [
+            "compare",
+            "--base",
+            str(base_dir),
+            "--candidate",
+            str(tmp_path / "does_not_exist"),
+            "--out",
+            str(out),
+        ],
+        capsys,
+    )
+
+
+def test_delivery_ms_missing_on_both_sides_or_either_side_is_inconclusive() -> None:
+    for case in ("missing_both", "null_both", "missing_base", "missing_candidate"):
+        base = _side(BASE_COMMIT, [100] * 5)
+        candidate = _side(CANDIDATE_COMMIT, [100] * 5)
+        if case == "missing_both":
+            for item in base + candidate:
+                item["measurements"].pop("ws_load_delivery_ms")
+        elif case == "null_both":
+            for item in base + candidate:
+                item["measurements"]["ws_load_delivery_ms"] = None
+        elif case == "missing_base":
+            for item in base:
+                item["measurements"].pop("ws_load_delivery_ms")
+        else:
+            for item in candidate:
+                item["measurements"].pop("ws_load_delivery_ms")
+
+        result = compare.compare_reports(base, candidate, SETTINGS)
+        assert result["decision"] == "inconclusive", case
+        entries = [m for m in result["metrics"] if m["metric"] == "ws_load_delivery_ms"]
+        assert {m["stat"] for m in entries} == {"p(95)", "p(99)"}, case
+        assert all(
+            m["mode"] == "missing_values" and m["decision"] == "inconclusive"
+            for m in entries
+        ), case
+
+
+@pytest.mark.parametrize(
+    ("field", "value", "reason"),
+    [
+        ("verdict", "fail", "verdict fail"),
+        ("verdict", "incomplete", "verdict incomplete"),
+        ("tree_clean", False, "dirty or unknown tree"),
+        ("tree_clean", None, "dirty or unknown tree"),
+    ],
+)
+def test_a_failed_or_dirty_run_never_compares_as_a_pass(
+    field: str, value: object, reason: str
+) -> None:
+    base = _side(BASE_COMMIT, [100] * 5)
+    candidate = _side(CANDIDATE_COMMIT, [100] * 5)
+    damaged = candidate[2] if field == "verdict" else candidate[2]["meta"]
+    damaged[field] = value
+    result = compare.compare_reports(base, candidate, SETTINGS)
+    assert result["decision"] == "inconclusive"
+    assert result["reasons"] == [f"candidate sequence 3: {reason}"]
+
+
+def test_a_regression_stays_a_regression_beside_a_failed_run() -> None:
+    base = _side(BASE_COMMIT, [100] * 5)
+    candidate = _side(CANDIDATE_COMMIT, [150] * 5)
+    candidate[0]["verdict"] = "fail"
+    assert compare.compare_reports(base, candidate, SETTINGS)["decision"] == (
+        "regression"
+    )
+
+
+@pytest.mark.parametrize("min_pairs", [2, 1, 0, -1])
+def test_min_pairs_below_the_documented_minimum_is_an_error(min_pairs: int) -> None:
+    base = _side(BASE_COMMIT, [100] * 5)
+    candidate = _side(CANDIDATE_COMMIT, [100] * 5)
+    with pytest.raises(compare.ComparisonError, match="at least 3"):
+        compare.compare_reports(base, candidate, SETTINGS, min_pairs=min_pairs)
+
+
+def test_identical_sides_with_some_zeros_pass() -> None:
+    values = [0.0, 0.0, 0.02, 0.0, 0.05]
+    settings = {"bootstrap_confidence": 0.95, "noise_cv_limit": {"cls": 0.2}}
+    for candidate, decision in (
+        (values, "pass"),
+        ([0.0, 0.0, 0.01, 0.0, 0.05], "pass"),
+        ([0.0, 0.3, 0.02, 0.0, 0.05], "inconclusive"),
+    ):
+        entry = compare.decide_paired_metric(
+            "cls", None, "cls", values, candidate, settings, zero_baseline=True
+        )
+        assert entry["decision"] == decision, candidate

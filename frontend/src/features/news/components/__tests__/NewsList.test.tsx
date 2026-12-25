@@ -240,7 +240,8 @@ describe("NewsList", () => {
       />
     )
 
-    expect(container.querySelector(".animate-pulse")).toBeInTheDocument()
+    // The bar must not take height, or the cards move when a refresh starts and ends.
+    expect(container.querySelector(".animate-pulse")?.parentElement).toHaveClass("h-0")
     expect(registerCardRef).toHaveBeenCalledWith(0, expect.any(HTMLElement))
     expect(registerCardRef).toHaveBeenCalledWith(1, expect.any(HTMLElement))
     expect(container.querySelector(".ring-2")).toBeInTheDocument()

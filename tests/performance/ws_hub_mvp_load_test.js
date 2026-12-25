@@ -3,6 +3,7 @@ import ws from "k6/ws";
 import { check, sleep } from "k6";
 import { SharedArray } from "k6/data";
 import { Counter, Rate, Trend } from "k6/metrics";
+import { assertLocalUrl } from "./ws_load/helpers/core.js";
 
 /* global __ENV:readonly, __VU:readonly, open:readonly */
 
@@ -37,6 +38,7 @@ import { Counter, Rate, Trend } from "k6/metrics";
 // preserved, the owner must tear down only the isolated Compose project created
 // for this run; never point this harness at a persistent stand or delete shared
 // chat history as a cleanup shortcut.
+// API_BASE_URL and WS_URL must be loopback addresses; redirects are not followed.
 // The ws-hub's production 120-upgrades/IP/60s guard remains in force: provide at
 // least 9 dedicated local IPs and verify that the network path presents them
 // as distinct peers to both ws-hub and the backend (a proxy or host-published
@@ -88,6 +90,7 @@ export const options = {
   // Excluding `url` prevents ticket-bearing WebSocket URLs from becoming metric
   // tags in generated summaries or remote metric sinks.
   systemTags: ["status", "method", "name", "group", "check", "scenario"],
+  maxRedirects: 0,
   scenarios: {
     ws_mvp_acceptance: {
       executor: "constant-vus",
@@ -182,6 +185,8 @@ export function setup() {
   if (!__ENV.API_BASE_URL || !__ENV.WS_URL) {
     failSetup("API_BASE_URL and WS_URL must point at the isolated test stack");
   }
+  assertLocalUrl(__ENV.API_BASE_URL, ["http", "https"], "API_BASE_URL");
+  assertLocalUrl(__ENV.WS_URL, ["ws", "wss"], "WS_URL");
   if (!/^[A-Za-z0-9_-]{1,32}$/.test(__ENV.WS_MVP_RUN_ID || "")) {
     failSetup("WS_MVP_RUN_ID must be a non-secret, 1-32 character run label");
   }

@@ -498,6 +498,10 @@ TRANSLATIONS: Mapping[str, Mapping[str, str]] = {
         "ru": "Сессия скомпрометирована и была завершена. Войдите снова",
         "en": "The session was compromised and has been terminated. Please sign in again",
     },
+    "errors.auth.session_ended": {
+        "ru": "Сеанс завершён. Войдите снова.",
+        "en": "Your session has ended. Please sign in again.",
+    },
     "errors.auth.session_not_found": {
         "ru": "Сессия не найдена",
         "en": "Session not found",

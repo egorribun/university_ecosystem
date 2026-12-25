@@ -1194,7 +1194,7 @@ async def test_services_diff_coverage_edge_paths(
         )
     ]
     assert len(chunks) == 2
-    assert "\t=formula-ua" in chunks[1]
+    assert "'=formula-ua" in chunks[1]
 
     # 4. AuditService.verify_chain_integrity with sequence_number=None cursor page
     ev_none_seq = SimpleNamespace(

@@ -184,12 +184,6 @@
 		reverse_proxy backend:8000
 	}
 
-	# Signed image-processing URLs. handle_path strips /imgproxy before
-	# forwarding because the backend signs the path understood by imgproxy.
-	handle_path /imgproxy/* {
-		reverse_proxy imgproxy:8080
-	}
-
 	# Optional legacy same-origin GET/HEAD access to reviewed public uploads
 	# in the exact bucket. Never expose S3 writes or other buckets. Keep the
 	# deny inside an ordered route: a sibling respond is sorted after handle.

@@ -12,7 +12,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from fastapi import HTTPException
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 import app.auth.mfa.email_otp as email_otp_module
@@ -24,6 +24,7 @@ from app.auth.constants import (
 from app.auth.mfa.email_otp import (
     EmailOtpService,
     MfaDeliveryError,
+    MfaNotEmailChallenge,
     MfaOtpCooldown,
     MfaOtpRejected,
     MfaSecurityUnavailable,
@@ -227,6 +228,7 @@ async def test_issue_uses_exact_otp_contract_and_stores_no_plaintext(
         )
     ).scalar_one()
     assert delivery.kek_id == "kek-2026-08"
+    assert delivery.created_at.replace(tzinfo=UTC) == NOW
     assert issued.otp not in repr(delivery.__dict__)
     assert test_user.email not in repr(delivery.__dict__)
 
@@ -1382,3 +1384,213 @@ async def test_outbox_unknown_event_fails_closed_instead_of_marking_success() ->
             await OutboxWorker()._dispatch_event(event)
     assert str(event.id) in " ".join(str(value) for value in log_error.call_args.args)
     assert event.error_count is None
+
+
+async def _delivery_of(db: AsyncSession, issued: Any) -> MfaEmailDelivery:
+    return (
+        await db.execute(
+            select(MfaEmailDelivery).where(
+                MfaEmailDelivery.challenge_id == issued.challenge_id
+            )
+        )
+    ).scalar_one()
+
+
+_ID = "AAAAAAAAAAAAAAAAAAAAAA"
+_SECRET = "a" * 32
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("token", "known", "error", "queries"),
+    [
+        ("", False, MfaOtpRejected, 0),
+        (_ID + _SECRET, False, MfaOtpRejected, 0),
+        (f".{_SECRET}", False, MfaOtpRejected, 0),
+        (f"{_ID}.", False, MfaOtpRejected, 0),
+        (f"{_ID}.{_SECRET[1:]}", False, MfaOtpRejected, 0),
+        (f"a.b.{_SECRET}", False, MfaOtpRejected, 0),
+        (f"{_ID[1:]}\u00e9.{_SECRET}", False, MfaOtpRejected, 0),
+        (f"\u00e9{_SECRET}", False, MfaOtpRejected, 0),
+        (f"{_ID}.{_SECRET}", False, MfaNotEmailChallenge, 1),
+        (f"{_ID}.aaaa.{_SECRET}", False, MfaNotEmailChallenge, 1),
+        (f"{_ID}..{_SECRET}", False, MfaNotEmailChallenge, 1),
+        (f"{_ID}.\u00e9{_SECRET}", False, MfaNotEmailChallenge, 1),
+        (f"{_ID}..{_SECRET}", True, MfaOtpRejected, 1),
+        (f"{_ID}.\u00e9{_SECRET}", True, MfaOtpRejected, 1),
+    ],
+    ids=[
+        "empty",
+        "no-dot",
+        "empty-id",
+        "empty-secret",
+        "short-secret",
+        "dotted-bad-id",
+        "non-ascii-id",
+        "non-ascii-no-dot",
+        "unknown-shortest",
+        "unknown-dotted",
+        "unknown-twice-dotted",
+        "unknown-non-ascii",
+        "known-twice-dotted",
+        "known-non-ascii",
+    ],
+)
+async def test_challenge_token_is_refused_by_its_shape_and_existence(
+    token: str,
+    known: bool,
+    error: type[Exception],
+    queries: int,
+    otp_service: EmailOtpService,
+) -> None:
+    challenge = SimpleNamespace(
+        id=uuid.UUID(int=1),
+        user_id=uuid.UUID(int=2),
+        flow="login",
+        session_identifier=SESSION,
+        client_fingerprint=FINGERPRINT,
+        method=MFA_METHOD_EMAIL_OTP,
+        revision=1,
+        token_key_id="hmac-old",
+    )
+    challenge.token_digest = "0" * 64
+    result = MagicMock()
+    result.scalar_one_or_none.return_value = challenge if known else None
+    db = MagicMock()
+    db.execute = AsyncMock(return_value=result)
+
+    with pytest.raises(MfaOtpRejected) as caught:
+        await otp_service.verify_opaque(
+            db,
+            challenge_token=token,
+            code="000000",
+            client_fingerprint=FINGERPRINT,
+            client_ip=IP,
+            login_session_identifier=SESSION,
+            now=NOW,
+        )
+
+    assert caught.type is error
+    assert db.execute.await_count == queries
+
+
+@pytest.mark.asyncio
+async def test_delivery_counts_the_attempt_and_writes_in_the_requested_language(
+    db_session: AsyncSession, test_user: User, otp_service: EmailOtpService
+) -> None:
+    issued = await _issue(otp_service, db_session, test_user, locale="ru")
+    delivery = await _delivery_of(db_session, issued)
+    sender = RecordingSender()
+
+    await otp_service.deliver(
+        db_session, delivery_id=delivery.id, sender=sender, now=NOW
+    )
+    await db_session.refresh(delivery)
+
+    assert delivery.attempt_count == 1
+    assert "Код подтверждения" in sender.messages[0]["plain"]
+
+
+@pytest.mark.asyncio
+async def test_challenge_issued_without_a_name_greets_nobody_by_name(
+    db_session: AsyncSession, test_user: User, otp_service: EmailOtpService
+) -> None:
+    test_user.email_verified_at = NOW - timedelta(days=1)
+    test_user.email_mfa_enabled_at = NOW - timedelta(hours=1)
+    await db_session.flush()
+    issued = await otp_service.issue(
+        db_session,
+        user_id=test_user.id,
+        expected_mfa_epoch=int(test_user.mfa_epoch or 0),
+        flow="login",
+        session_identifier=SESSION,
+        client_fingerprint=FINGERPRINT,
+        client_ip=IP,
+        locale="en",
+        now=NOW,
+    )
+    delivery = await _delivery_of(db_session, issued)
+    sender = RecordingSender()
+
+    await otp_service.deliver(
+        db_session, delivery_id=delivery.id, sender=sender, now=NOW
+    )
+
+    assert sender.messages[0]["plain"].splitlines()[0] == "Hello!"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("failure", [OSError, MfaDeliveryError])
+async def test_failed_send_leaves_a_lease_taken_over_by_another_worker(
+    failure: type[Exception],
+    db_session: AsyncSession,
+    test_user: User,
+    otp_service: EmailOtpService,
+) -> None:
+    issued = await _issue(otp_service, db_session, test_user)
+    delivery = await _delivery_of(db_session, issued)
+    delivery_id = delivery.id
+
+    class TakenOverSender:
+        async def send(self, **_message: str) -> None:
+            await db_session.execute(
+                update(MfaEmailDelivery)
+                .where(MfaEmailDelivery.id == delivery_id)
+                .values(lease_token="other-worker")
+            )
+            raise failure()
+
+    with pytest.raises(MfaDeliveryError):
+        await otp_service.deliver(
+            db_session, delivery_id=delivery_id, sender=TakenOverSender(), now=NOW
+        )
+    await db_session.refresh(delivery)
+
+    assert delivery.status == "sending"
+    assert delivery.lease_token == "other-worker"
+
+
+@pytest.mark.asyncio
+async def test_no_challenge_is_stored_when_its_code_digest_cannot_be_made(
+    db_session: AsyncSession,
+    test_user: User,
+    otp_service: EmailOtpService,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    real_digest = otp_service._digest
+
+    def failing_for_the_code(**arguments: Any) -> str:
+        if arguments["purpose"] == "email-otp":
+            raise MfaSecurityUnavailable()
+        return real_digest(**arguments)
+
+    monkeypatch.setattr(otp_service, "_digest", failing_for_the_code)
+
+    with pytest.raises(MfaSecurityUnavailable):
+        await _issue(otp_service, db_session, test_user)
+    await db_session.flush()
+
+    assert (await db_session.execute(select(MfaChallenge))).scalars().all() == []
+
+
+@pytest.mark.asyncio
+async def test_stored_challenge_without_a_code_digest_accepts_no_code(
+    db_session: AsyncSession, test_user: User, otp_service: EmailOtpService
+) -> None:
+    issued = await _issue(otp_service, db_session, test_user)
+    challenge = await db_session.get(MfaChallenge, issued.challenge_id)
+    assert challenge is not None
+    assert len(challenge.otp_digest or "") == 64
+    challenge.otp_digest = None
+    await db_session.flush()
+
+    with pytest.raises(MfaOtpRejected):
+        await otp_service.verify_opaque(
+            db_session,
+            challenge_token=issued.challenge_token,
+            code=issued.otp,
+            client_fingerprint=FINGERPRINT,
+            client_ip=IP,
+            login_session_identifier=SESSION,
+            now=NOW,
+        )

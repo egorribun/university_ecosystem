@@ -44,7 +44,7 @@ from sqlalchemy.ext.compiler import compiles
 
 # The process environment before the test defaults below overwrite it. Tests that
 # drive an external Compose stack (tests/chaos) hand this to `docker compose`, so
-# blanked values such as IMGPROXY_KEY do not break its variable interpolation.
+# test values such as DATABASE_URL do not reach its variable interpolation.
 ENVIRONMENT_BEFORE_TEST_DEFAULTS: Mapping[str, str] = types.MappingProxyType(
     dict(os.environ)
 )
@@ -353,8 +353,6 @@ os.environ["RATE_LIMIT_ENABLED"] = "false"
 os.environ["RATE_LIMIT_NEWS"] = "5/minute"
 os.environ["RATE_LIMIT_AUTH_REGISTER"] = "4/minute"
 os.environ["RATE_LIMIT_AUTH_PASSWORD_RESET"] = "4/minute"
-os.environ["IMGPROXY_KEY"] = ""
-os.environ["IMGPROXY_SALT"] = ""
 os.environ.setdefault(
     "MFA_EMAIL_OTP_HMAC_KEYS",
     f"pytest-hmac:{base64.urlsafe_b64encode(b'h' * 32).decode('ascii').rstrip('=')}",

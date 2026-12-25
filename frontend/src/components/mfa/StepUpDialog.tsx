@@ -11,6 +11,7 @@ import {
 import { useTranslation } from "react-i18next"
 import { RotateCcw } from "lucide-react"
 import { resendEmailMfaChallenge } from "@/api/mfa"
+import { isAlreadySignedOutResponse } from "@/api/signedOutResponse"
 import { authInputClassName, authPrimaryButtonClassName } from "@/components/auth/AuthLayout"
 import { Button } from "@/components/ui/Button"
 import { Input } from "@/components/ui/Input"
@@ -54,7 +55,7 @@ export const StepUpDialog = ({
   onChallengeReset = NOOP_CALLBACK,
 }: StepUpDialogProps) => {
   const { t } = useTranslation(["auth", "common"])
-  const { requireMfa, submitMfaChallenge } = useAuth()
+  const { requireMfa, submitMfaChallenge, endExpiredSession } = useAuth()
   const [pending, setPending] = useState<PendingMfaState | null>(null)
   const [verifying, setVerifying] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -198,13 +199,16 @@ export const StepUpDialog = ({
       const rotated = await resendEmailMfaChallenge(emailChallenge.challenge_token)
       if (epoch === resendEpochRef.current) setResentEmail(rotated)
     } catch (err) {
-      if (epoch === resendEpochRef.current) {
-        setError(describeMfaError(err, t, t("mfa.errors.generic")))
+      if (epoch !== resendEpochRef.current) return
+      if (isAlreadySignedOutResponse(err)) {
+        endExpiredSession()
+        return
       }
+      setError(describeMfaError(err, t, t("mfa.errors.generic")))
     } finally {
       if (epoch === resendEpochRef.current) setResending(false)
     }
-  }, [challenge, t])
+  }, [challenge, endExpiredSession, t])
 
   const handleRecoverySubmit = async (event: FormEvent) => {
     event.preventDefault()

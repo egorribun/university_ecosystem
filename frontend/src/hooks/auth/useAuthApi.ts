@@ -22,6 +22,7 @@ import {
   type LogoutOptions,
   ChallengeLockedError,
 } from "@/types/Auth"
+import { isAlreadySignedOutResponse } from "@/api/signedOutResponse"
 import { fetchCurrentUser, type HandleUnauthorizedOptions } from "./useProfileSync"
 import i18n from "@/i18n/config"
 import {
@@ -36,6 +37,7 @@ import {
   clearLogoutStateForSignIn,
   markLogoutUnconfirmed,
   markOfflineChangesDiscarded,
+  markSessionEnded,
   markSignedOut,
 } from "@/stores/logoutNoticeStore"
 import { captureOfflineSession, discardOfflineSession } from "@/api/offlineMutationQueue"
@@ -127,27 +129,6 @@ const LOCAL_SIGN_OUT: HandleUnauthorizedOptions = {
 const EXPLICIT_SIGN_OUT: HandleUnauthorizedOptions = { signedOut: true }
 
 const UNCONFIRMED_SIGN_OUT: HandleUnauthorizedOptions = { signedOut: true, unconfirmed: true }
-
-/** The gateway's problem type for a session that is expired or revoked. */
-const SESSION_REVOKED_PROBLEM_TYPE = "https://api.university.edu/probs/session-revoked"
-
-/**
- * The logout request learned that the server holds no session for these
- * credentials: any 401, or a 403 whose problem type says the session is
- * revoked. Anything else, such as a CSRF rejection, a 5xx or a network error,
- * leaves the sign-out unconfirmed.
- */
-const isAlreadySignedOutResponse = (error: unknown): boolean => {
-  if (!isAxiosError(error) || !error.response) return false
-  const { status, data } = error.response
-  if (status === 401) return true
-  return (
-    status === 403 &&
-    typeof data === "object" &&
-    data !== null &&
-    (data as { type?: unknown }).type === SESSION_REVOKED_PROBLEM_TYPE
-  )
-}
 
 export const useAuthApi = (
   user: UserState,
@@ -458,6 +439,12 @@ export const useAuthApi = (
     [endSession, user]
   )
 
+  /** The server holds no session any more: leave and say why on the sign-in page. */
+  const endExpiredSession = useCallback(() => {
+    markSessionEnded()
+    handleUnauthorized()
+  }, [handleUnauthorized])
+
   const submitMfaChallenge = useCallback(
     async ({ method = "totp", code, challengeToken }: SubmitMfaChallengePayload) => {
       if (authOperation) return false
@@ -508,6 +495,10 @@ export const useAuthApi = (
         return false
       } catch (error) {
         if (!ownsSession()) return false
+        if (authenticatedStepUp && isAlreadySignedOutResponse(error)) {
+          endExpiredSession()
+          return false
+        }
         if (isAxiosError(error) && error.response?.status === 423) {
           const retryAfter = error.response.headers["retry-after"]
           const seconds = retryAfter ? parseInt(retryAfter, 10) : null
@@ -525,6 +516,7 @@ export const useAuthApi = (
     [
       authOperation,
       beginAuthTransition,
+      endExpiredSession,
       pendingMfa?.reason,
       user,
       prefetchDashboardData,
@@ -596,5 +588,6 @@ export const useAuthApi = (
     submitMfaChallenge,
     requireMfa,
     refresh,
+    endExpiredSession,
   }
 }

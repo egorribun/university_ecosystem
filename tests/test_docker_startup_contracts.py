@@ -93,12 +93,6 @@ def test_start_script_uses_cryptographic_randomness_for_secrets() -> None:
     assert "RandomNumberGenerator" in secret_functions
     assert "Get-Random" not in secret_functions
 
-    imgproxy_function = _powershell_function(
-        script, "Ensure-ImgproxyEnvironment", "Ensure-MetricsEnvironment"
-    )
-    assert "(?:[0-9a-fA-F]{2}){$($spec.Bytes),}" in imgproxy_function
-    assert "HexLength" not in imgproxy_function
-
 
 def test_prepare_only_requires_live_stand_inputs_and_validates_vapid_shape() -> None:
     script = _read("start-docker.ps1")
@@ -121,7 +115,6 @@ def test_prepare_only_requires_live_stand_inputs_and_validates_vapid_shape() -> 
         "WS_HUB",
         "TEMPORAL_GRPC",
         "TEMPORAL_WEB",
-        "IMGPROXY",
         "GRAFANA",
         "PROMETHEUS",
         "ALLOY",
@@ -387,7 +380,7 @@ def test_launcher_generates_documented_secret_lengths_and_syncs_rs256() -> None:
     script = _read("start-docker.ps1")
     fresh_setup = script[
         script.index("if ($needsEnvDocker -and $needsEnvCompose)") : script.index(
-            "# Enable signed imgproxy URLs"
+            "# Enable authenticated Prometheus scraping"
         )
     ]
 
@@ -431,8 +424,6 @@ def test_launcher_syncs_all_required_compose_variables_from_docker_env() -> None
         "SECRET_KEY",
         "INTERNAL_HMAC_SECRET",
         "METRICS_BASIC_AUTH_PASSWORD",
-        "IMGPROXY_KEY",
-        "IMGPROXY_SALT",
     }
 
     assert required_keys <= set(re.findall(r'"([A-Z][A-Z0-9_]+)"', sync_block))
@@ -649,8 +640,6 @@ def test_nightly_gate_mints_a_signed_temporal_service_jwt() -> None:
     assert '"aud":"temporal"' in workflow
     assert "openssl dgst -sha256 -sign .secrets/jwt_rs256.pem" in workflow
     assert "nightly-temporal-token" not in workflow
-    for name in ("IMGPROXY_KEY", "IMGPROXY_SALT"):
-        assert re.search(rf"{name}: ['\"]?[0-9a-f]{{64}}['\"]?", workflow)
 
 
 def test_docker_env_example_matches_full_stack_contract() -> None:
@@ -671,9 +660,6 @@ def test_docker_env_example_matches_full_stack_contract() -> None:
         "WS_HUB_INTERNAL_SECRET",
         "GRAFANA_ADMIN_USER",
         "GRAFANA_ADMIN_PASSWORD",
-        "IMGPROXY_KEY",
-        "IMGPROXY_SALT",
-        "IMGPROXY_BASE_URL",
         "ENABLE_METRICS_ENDPOINT",
         "METRICS_BASIC_AUTH_USERNAME",
         "METRICS_BASIC_AUTH_PASSWORD",
@@ -688,45 +674,8 @@ def test_docker_env_example_matches_full_stack_contract() -> None:
     )
     assert values["ALGORITHM"] == "RS256"
     assert values["JWT_PRIVATE_KEY_PATH"] == ".secrets/jwt_rs256.pem"
-    assert values["IMGPROXY_BASE_URL"] == "http://localhost/imgproxy"
     assert values["ENABLE_METRICS_ENDPOINT"].lower() == "true"
     assert values["METRICS_BASIC_AUTH_USERNAME"] == "metrics_scraper"
-
-
-def test_imgproxy_signing_is_wired_end_to_end() -> None:
-    launcher = _read("start-docker.ps1")
-
-    assert "$imgproxyKey" in launcher
-    assert "$imgproxySalt" in launcher
-    assert "Ensure-ImgproxyEnvironment" in launcher
-    expected_image = (
-        "darthsim/imgproxy:v4.0.17@sha256:"
-        "db0b4b9cd690c8b3590203dea300fb759a18c4ec2af7b37424f0bdef23ce317d"
-    )
-    for relative_path in ("docker-compose.yml", "docker-compose.full.yml"):
-        compose = _compose(relative_path)
-        service = compose["services"]["imgproxy"]
-        image_proxy = service["environment"]
-        assert service["image"] == expected_image
-        assert "is required" in image_proxy["IMGPROXY_KEY"]
-        assert "is required" in image_proxy["IMGPROXY_SALT"]
-        assert image_proxy["IMGPROXY_ALLOWED_SOURCES"] == "http://backend:8000/static/"
-        assert image_proxy["IMGPROXY_DEVELOPMENT_ERRORS_MODE"] == "false"
-        assert image_proxy["IMGPROXY_USE_LAST_MODIFIED"] == "false"
-        assert service["healthcheck"]["test"] == ["CMD", "imgproxy", "health"]
-        if relative_path == "docker-compose.yml":
-            assert image_proxy["IMGPROXY_USE_ETAG"] == "true"
-            assert service["networks"] == ["service_net"]
-            assert "ports" not in service
-        else:
-            assert image_proxy["IMGPROXY_USE_ETAG"] == "false"
-            assert service["networks"] == ["internal", "public"]
-            assert service["ports"] == ["127.0.0.1:8082:8080"]
-
-    for relative_path in ("services/caddy/Caddyfile", "infrastructure/Caddyfile"):
-        caddyfile = _read(relative_path)
-        assert "handle_path /imgproxy/*" in caddyfile
-        assert "reverse_proxy imgproxy:8080" in caddyfile
 
 
 def test_all_caddy_configs_expose_the_same_auth_and_websocket_routes() -> None:
@@ -882,7 +831,6 @@ def test_start_script_waits_for_the_full_stack_without_auto_removing_containers(
         "notifications-worker",
         "prometheus",
         "frontend",
-        "imgproxy",
         "nats",
         "outbox-worker",
         "spicedb",
@@ -1028,7 +976,6 @@ def test_launcher_exposes_an_explicit_bounded_core_mode() -> None:
         "outbox-worker",
         "gateway",
         "ws-hub",
-        "imgproxy",
         "caddy",
     }
     for service in required_core_services:
@@ -3464,7 +3411,7 @@ def test_nightly_compose_layers_base_before_its_overrides() -> None:
     )
 
 
-def test_primary_ci_validates_compose_with_required_imgproxy_secrets() -> None:
+def test_primary_ci_validates_the_merged_load_test_compose_stack() -> None:
     workflow = _read(".github/workflows/ci.yml")
     block = workflow[
         workflow.index(
@@ -3472,9 +3419,7 @@ def test_primary_ci_validates_compose_with_required_imgproxy_secrets() -> None:
         ) : workflow.index("  actionlint:")
     ]
 
-    first_config = block.index("docker compose -f docker-compose.yml config")
-    assert block.index("$env:IMGPROXY_KEY") < first_config
-    assert block.index("$env:IMGPROXY_SALT") < first_config
+    assert "docker compose -f docker-compose.yml config" in block
     assert (
         "docker compose -f docker-compose.yml -f docker-compose.infra.yml "
         "-f docker-compose.go.yml -f docker-compose.ci-loadtest.yml config"

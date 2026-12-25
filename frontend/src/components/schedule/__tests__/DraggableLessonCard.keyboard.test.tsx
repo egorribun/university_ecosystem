@@ -2,7 +2,7 @@ import { closestCenter, DndContext } from "@dnd-kit/core"
 import { SortableContext, verticalListSortingStrategy } from "@dnd-kit/sortable"
 import { render, screen } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
-import { describe, expect, it, vi } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
 
 import { DraggableLessonCard } from "../DraggableLessonCard"
 import type { Lesson } from "../scheduleUtils"
@@ -44,6 +44,10 @@ function renderLesson(dragEnabled: boolean) {
 }
 
 describe("DraggableLessonCard keyboard access", () => {
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
   it.each([
     ["Space", " "],
     ["Enter", "{Enter}"],
@@ -142,6 +146,9 @@ describe("DraggableLessonCard keyboard access", () => {
   ])(
     "still starts and ends a %s pointer drag",
     async (pointerType, pointerName, press, release) => {
+      // For 50 ms after a drag, dnd-kit's pointer sensor stops every click on
+      // the document. Own that timer, so that no later test runs into it.
+      vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ["setTimeout", "clearTimeout"] })
       const user = userEvent.setup()
       const { onDragStart, onDragEnd } = renderLesson(true)
       const handle = screen.getByRole("button", { name: "Drag lesson" })
@@ -163,6 +170,7 @@ describe("DraggableLessonCard keyboard access", () => {
       expect(onDragEnd).toHaveBeenCalledWith(
         expect.objectContaining({ delta: expect.objectContaining({ x: 10, y: 10 }) })
       )
+      vi.runOnlyPendingTimers()
     }
   )
 })

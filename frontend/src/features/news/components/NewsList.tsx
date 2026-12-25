@@ -3,6 +3,7 @@ import { Newspaper as ArticleIcon } from "lucide-react"
 import { useTranslation } from "react-i18next"
 import NewsCard from "@/components/news/NewsCard"
 import { NewsCardSkeleton } from "@/components/ui/NewsCardSkeleton"
+import { RefetchBar } from "@/components/ui/RefetchBar"
 import { OfflineFallback } from "@/components/feedback/OfflineFallback"
 import { Button } from "@/components/ui/Button"
 import { EmptyState } from "@/components/ui/EmptyState"
@@ -149,12 +150,7 @@ export const NewsList = ({
         </div>
       )}
       {/* Refetch indicator — thin bar during background refresh */}
-      {showRefetchBar && (
-        <div
-          className="h-0.5 w-full rounded-full bg-brand/[calc(var(--opacity-medium)*100%)] mb-4 animate-pulse"
-          aria-hidden="true"
-        />
-      )}
+      {showRefetchBar && <RefetchBar />}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4 sm:gap-5">
         {/* Mirrors Events pattern: plain <div>
             wrappers with css-stagger-item + --stagger-index CSS custom

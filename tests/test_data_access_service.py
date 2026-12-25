@@ -337,9 +337,9 @@ async def test_export_access_logs_stream_sanitizes_csv_injection(
     chunks = [chunk async for chunk in export_access_logs_stream(db_session)]
     full = "".join(chunks)
     assert full.startswith("created_at,actor_user_id")  # header row
-    assert "\t=danger" in full  # resource_type neutralized
-    assert "\t@evil" in full  # user_agent neutralized
-    assert ",\t+1,\t-read," in full
+    assert "'=danger" in full  # resource_type neutralized
+    assert "'@evil" in full  # user_agent neutralized
+    assert ",'+1,'-read," in full
 
 
 @pytest.mark.asyncio

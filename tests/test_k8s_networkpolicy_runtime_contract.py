@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import importlib
 import re
+import subprocess
 import sys
 from pathlib import Path
 from typing import Any
@@ -1539,6 +1540,18 @@ def sample_deployment():
     }
 
 
+def rollout_document(observed=1, total=2, updated=2, available=2):
+    return {
+        "metadata": {"generation": 1},
+        "status": {
+            "observedGeneration": observed,
+            "replicas": total,
+            "updatedReplicas": updated,
+            "availableReplicas": available,
+        },
+    }
+
+
 def run_phase(fault=""):
     import base64
     import json
@@ -1640,15 +1653,22 @@ def run_phase(fault=""):
     def kube(*args, **kwargs):
         if fault == "cleanup" and "delete" in args:
             raise subprocess.CalledProcessError(1, ["kubectl"])
-        if fault == "rollout" and "rollout" in args:
-            raise subprocess.CalledProcessError(1, ["kubectl"])
 
+    def deployment_read(*args):
+        assert "deployment" in args
+        if fault == "rollout":
+            raise subprocess.CalledProcessError(1, ["kubectl", *args], "private-output")
+        return rollout_document()
+
+    # The first value or pair belongs to the replica wait and its 180 s limit.
     monotonic = (
-        [0, 541]
+        [0, 0, 541]
         if fault == "revocation-expiry"
-        else [0, 1, 2, 543]
+        else [0, 0, 1, 2, 543]
         if fault == "new-expiry"
-        else [0, 1, 2, 3]
+        else [0, 181]
+        if fault in {"rollout", "replica-count"}
+        else [0, 0, 1, 2, 3]
     )
     worker_resource = m._object("Secret", "worker", "probe-a")
     with ExitStack() as stack:
@@ -1690,6 +1710,9 @@ def run_phase(fault=""):
         stack.enter_context(patch.object(m, "run_in_pod", side_effect=redis))
         stack.enter_context(patch.object(m, "run_command", side_effect=command))
         stack.enter_context(patch.object(m, "kubectl", side_effect=kube))
+        stack.enter_context(
+            patch.object(m, "kubectl_json", side_effect=deployment_read)
+        )
         stack.enter_context(patch.object(m.time, "monotonic", side_effect=monotonic))
         stack.enter_context(patch.object(m.time, "sleep"))
         result = m.actual_processor_phase(
@@ -2494,6 +2517,8 @@ def test_real_helm_processor_preparation_preserves_config_and_scopes_io_failure(
             assert str(error.value) == expected_stage
             assert error.value.__suppress_context__ is True
             assert "private-error-canary" not in str(error.value)
+            assert error.value.cause["error"]
+            assert "private-error-canary" not in str(error.value.cause)
             return
         prepared = m.prepare_processor_fixture(
             original, "probe-a", pods, setup, **arguments
@@ -2825,8 +2850,137 @@ def test_readiness_failure_attaches_diagnostic_without_changing_verdict():
         "verdict": "inconclusive",
         "stage": "probe-a:processor-ready",
         "checks": [],
+        "cause": {
+            "error": "ReplicaWaitError",
+            "last": {
+                "error": "CalledProcessError",
+                "command": "kubectl get deployment",
+                "exit_code": 1,
+            },
+        },
         "diagnostics": {"status": "unavailable"},
     }
+
+
+def settled_replicas(count):
+    return [{"name": f"fp-{index}"} for index in range(count)]
+
+
+@pytest.mark.parametrize(
+    "first",
+    [
+        rollout_document(observed=0),
+        rollout_document(total=3),
+        rollout_document(updated=1),
+        rollout_document(available=1),
+        {"metadata": {"generation": 1}},
+        subprocess.CalledProcessError(1, ["kubectl", "get", "deployment"]),
+        subprocess.TimeoutExpired(["kubectl"], 10),
+    ],
+)
+def test_replica_wait_waits_for_an_unsettled_or_unread_deployment(first):
+    from unittest.mock import patch
+
+    m = _real_runtime_module("networkpolicy_runtime_real_fp")
+    with (
+        patch.object(m, "kubectl_json", side_effect=[first, rollout_document()]),
+        patch.object(m, "replica_state", return_value=settled_replicas(2)) as state,
+        patch.object(m.time, "monotonic", side_effect=[0, 179]),
+        patch.object(m.time, "sleep") as sleep,
+    ):
+        assert m.wait_for_replicas("probe-a", "fp", {}, 2) == settled_replicas(2)
+    state.assert_called_once_with("probe-a", {})
+    sleep.assert_called_once_with(m.READY_POLL_SECONDS)
+
+
+@pytest.mark.parametrize(
+    "first", [ValueError("replica not ready"), settled_replicas(3), KeyError("podIP")]
+)
+def test_replica_wait_waits_until_every_listed_pod_is_a_ready_replica(first):
+    from unittest.mock import patch
+
+    m = _real_runtime_module("networkpolicy_runtime_real_fp")
+    with (
+        patch.object(m, "kubectl_json", return_value=rollout_document()),
+        patch.object(m, "replica_state", side_effect=[first, settled_replicas(2)]),
+        patch.object(m.time, "monotonic", side_effect=[0, 1]),
+        patch.object(m.time, "sleep"),
+    ):
+        assert m.wait_for_replicas("probe-a", "fp", {}, 2) == settled_replicas(2)
+
+
+@pytest.mark.parametrize(
+    ("replicas", "last"),
+    [
+        (
+            ValueError("replica not ready"),
+            {"error": "ValueError", "condition": "replica not ready"},
+        ),
+        (
+            settled_replicas(1),
+            {"error": "ValueError", "condition": "replica count mismatch"},
+        ),
+    ],
+)
+def test_replica_wait_fails_at_the_limit_and_names_the_condition(replicas, last):
+    from unittest.mock import patch
+
+    m = _real_runtime_module("networkpolicy_runtime_real_fp")
+    with (
+        patch.object(m, "kubectl_json", return_value=rollout_document()),
+        patch.object(m, "replica_state", side_effect=[replicas, replicas]),
+        patch.object(m.time, "monotonic", side_effect=[0, 179, 180]),
+        patch.object(m.time, "sleep"),
+        pytest.raises(m.ReplicaWaitError) as error,
+    ):
+        m.wait_for_replicas("probe-a", "fp", {}, 2)
+    assert m.failure_cause(error.value) == {"error": "ReplicaWaitError", "last": last}
+
+
+def test_replica_wait_never_ready_deployment_fails_at_the_limit():
+    from unittest.mock import patch
+
+    m = _real_runtime_module("networkpolicy_runtime_real_fp")
+    with (
+        patch.object(m, "kubectl_json", return_value=rollout_document(available=1)),
+        patch.object(m, "replica_state") as state,
+        patch.object(m.time, "monotonic", side_effect=[0, 180]),
+        pytest.raises(m.ReplicaWaitError) as error,
+    ):
+        m.wait_for_replicas("probe-a", "fp", {}, 2)
+    state.assert_not_called()
+    assert error.value.args == ({"condition": "availableReplicas-not-expected"},)
+
+
+@pytest.mark.parametrize(
+    ("error", "cause"),
+    [
+        (
+            subprocess.CalledProcessError(
+                1,
+                ["kubectl", "-n", "probe-a", "wait", "x", "pod/netpol-grpc-client"],
+                "private-output",
+                "private-output",
+            ),
+            {
+                "error": "CalledProcessError",
+                "command": "kubectl wait pod/netpol-grpc-client",
+                "exit_code": 1,
+            },
+        ),
+        (
+            subprocess.TimeoutExpired(["kubectl", "apply", "private-output"], 1),
+            {"error": "TimeoutExpired", "command": "kubectl apply"},
+        ),
+        (subprocess.TimeoutExpired("private-output", 1), {"error": "TimeoutExpired"}),
+        (ValueError("private-output"), {"error": "ValueError"}),
+        (KeyError(), {"error": "KeyError"}),
+        (SystemExit(1), {"error": "SystemExit"}),
+    ],
+)
+def test_failure_cause_holds_only_fixed_words(error, cause):
+    m = _real_runtime_module("networkpolicy_runtime_real_fp")
+    assert m.failure_cause(error) == cause
 
 
 @pytest.mark.parametrize("source", ["api", "api-recursion", "api-nonobject", "log"])

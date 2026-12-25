@@ -166,13 +166,13 @@ and disables CRD installation in the controller chart:
 
 ```bash
 helm template eg-crds oci://docker.io/envoyproxy/gateway-crds-helm \
-  --version v1.9.2 \
+  --version v1.9.5 \
   --set crds.gatewayAPI.enabled=true \
   --set crds.gatewayAPI.channel=standard \
   --set crds.envoyGateway.enabled=true \
   | kubectl apply --server-side -f -
 helm install eg oci://docker.io/envoyproxy/gateway-helm \
-  --version v1.9.2 \
+  --version v1.9.5 \
   --namespace envoy-gateway-system --create-namespace \
   --set crds.enabled=false
 ```
@@ -181,7 +181,7 @@ If a cluster provider already owns compatible Gateway API CRDs, do not install
 a second Gateway API bundle; follow the upstream provider-managed CRD flow and
 keep one owner for each cluster-scoped CRD. For the currently reviewed pair,
 the read-only preflight accepts Kubernetes 1.33–1.36, Gateway API Standard
-bundle v1.6.1, Envoy Gateway v1.9.2, and the served `ClientTrafficPolicy` and
+bundle v1.6.1, Envoy Gateway v1.9.5, and the served `ClientTrafficPolicy` and
 cert-manager `Certificate` versions required by the chart. The raw-manifest
 wrapper runs this preflight before creating the class:
 

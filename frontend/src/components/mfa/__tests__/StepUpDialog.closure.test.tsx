@@ -10,6 +10,7 @@ const auth = vi.hoisted(() => ({
   value: {
     requireMfa: vi.fn(),
     submitMfaChallenge: vi.fn(),
+    endExpiredSession: vi.fn(),
   },
 }))
 
@@ -158,6 +159,7 @@ const openStepUpDialogFromTrigger = async () => {
 beforeEach(() => {
   auth.value.requireMfa = vi.fn()
   auth.value.submitMfaChallenge.mockReset()
+  auth.value.endExpiredSession.mockReset()
   mfaApi.resendEmailMfaChallenge.mockReset()
   i18n.language = "en"
   i18n.namespaces.length = 0
@@ -936,6 +938,23 @@ describe("StepUpDialog factors", () => {
         challengeToken: "email-token-rotated",
       })
     )
+  })
+
+  it.each([
+    ["signs out without an error", 401, 1],
+    ["keeps a rejected request on screen", 400, 0],
+  ])("%s when a resend answers %i", async (_name, status, signOuts) => {
+    const user = userEvent.setup()
+    auth.value.requireMfa.mockResolvedValue(both("email_otp"))
+    mfaApi.resendEmailMfaChallenge.mockRejectedValue(httpError(status, {}))
+    renderDialog()
+
+    const resend = await screen.findByRole("button", { name: "mfa.email.resend" })
+    await user.click(resend)
+
+    await waitFor(() => expect(resend).toBeEnabled())
+    expect(auth.value.endExpiredSession).toHaveBeenCalledTimes(signOuts)
+    expect(screen.queryAllByText("mfa.errors.generic")).toHaveLength(1 - signOuts)
   })
 
   it("keeps the authenticator challenge when only the email code was resent", async () => {

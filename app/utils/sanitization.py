@@ -173,8 +173,19 @@ def sanitize_rich_text(html_content: str) -> str:
         from fastapi import HTTPException
 
         logger = structlog.get_logger(__name__)
-        logger.error("sanitization_failed", error=str(e), exc_info=True)
-        raise HTTPException(status_code=400, detail="Invalid payload signature") from e
+        # The error's message and traceback may quote the user's text.
+        logger.error("sanitization_failed", error_type=type(e).__name__)
+        # The client translates the code; the message is for other API callers.
+        raise HTTPException(
+            status_code=400,
+            detail={
+                "error": "text_processing_failed",
+                "message": (
+                    "The text could not be processed. "
+                    "Remove unusual formatting and try again."
+                ),
+            },
+        ) from e
 
 
 def sanitize_filename(filename: str, max_length: int = 255) -> str:

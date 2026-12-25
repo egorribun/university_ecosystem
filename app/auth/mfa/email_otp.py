@@ -241,7 +241,7 @@ def _generate_challenge_token(challenge_id: uuid.UUID) -> str:
 
 def _parse_challenge_id(token: str) -> uuid.UUID:
     try:
-        encoded_id, secret = token.split(".", 1)
+        encoded_id, _, secret = token.partition(".")
         if len(secret) < 32:
             raise ValueError
         return uuid.UUID(bytes=_b64decode(encoded_id))
@@ -504,7 +504,7 @@ class EmailOtpService:
         _user, recipient = await self._resolve_recipient(
             db, user_id=user_id, flow=flow, for_update=True
         )
-        current_epoch = int(getattr(_user, "mfa_epoch", 0) or 0)
+        current_epoch = int(_user.mfa_epoch or 0)
         if (
             type(expected_mfa_epoch) is not int
             or expected_mfa_epoch < 0
@@ -535,11 +535,9 @@ class EmailOtpService:
                 key_id=self._active_hmac_key_id,
                 email=recipient,
             ),
-            otp_digest=_PENDING_DIGEST,
             otp_key_id=self._active_hmac_key_id,
             expires_at=expires_at,
             resend_available_at=resend_available_at,
-            locked_at=None,
             created_at=issued_at,
             payload={"mfa_epoch": current_epoch},
             attempt_count=0,

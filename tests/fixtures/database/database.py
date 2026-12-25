@@ -10,6 +10,8 @@ import pytest_asyncio
 from sqlalchemy.engine import URL, make_url
 from sqlalchemy.exc import ArgumentError
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
+from sqlalchemy.ext.compiler import compiles
+from sqlalchemy.types import UUID
 
 import app.models  # noqa: F401
 from app.core import database
@@ -443,6 +445,249 @@ async def _clear_mapped_database_rows(
         await conn.exec_driver_sql("PRAGMA foreign_keys=ON")
 
 
+# SQLite reads a column declared UUID as numeric: hex such as "1234e567" turns
+# into a float. CHAR keeps the text.
+@compiles(UUID, "sqlite")
+def _compile_uuid_sqlite(_element: object, _compiler: object, **_kwargs: object) -> str:
+    return "CHAR(32)"
+
+
+async def create_sqlite_schema(engine: AsyncEngine) -> None:
+    """Create the tables of the SQLite test database."""
+    # Tables with composite PKs or PostgreSQL-specific features
+    # We exclude them from create_all and create them separately
+    # with SQLite-compatible schema
+    excluded_tables = {
+        "data_access_logs",
+        "notifications",
+        "notification_deliveries",
+        "events",
+        "event_attendance",
+        "event_files",
+        "stored_events",
+    }
+
+    async with engine.begin() as conn:
+        await conn.exec_driver_sql("PRAGMA busy_timeout=5000")
+        await conn.exec_driver_sql("PRAGMA journal_mode=WAL")
+
+        # Create non-excluded tables
+        def _create_non_excluded(connection):
+            for table in Base.metadata.sorted_tables:
+                if table.name not in excluded_tables:
+                    try:
+                        table.create(connection, checkfirst=True)
+                    except Exception as e:
+                        # Log and continue - some tables might have Postgres-only features
+                        # like Computed columns with to_tsvector
+                        warnings.warn(
+                            f"Table creation failed for {table.name}: {e}", stacklevel=1
+                        )
+
+        await conn.run_sync(_create_non_excluded)
+
+        # Create partitioned tables with modified schema for SQLite compatibility
+        # DataAccessLog
+        await conn.exec_driver_sql(
+            """
+            CREATE TABLE IF NOT EXISTS data_access_logs (
+                id VARCHAR(36) PRIMARY KEY,
+                actor_user_id VARCHAR(36) REFERENCES users(id) ON DELETE SET NULL,
+                subject_user_id VARCHAR(36) REFERENCES users(id) ON DELETE SET NULL,
+                resource_type VARCHAR(64) NOT NULL,
+                resource_id VARCHAR(128),
+                action VARCHAR(64) NOT NULL,
+                context JSON,
+                ip_address VARCHAR(64),
+                user_agent VARCHAR(512),
+                created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                signature VARCHAR(512)
+            )
+        """
+        )
+
+        # Notification
+        await conn.exec_driver_sql(
+            """
+            CREATE TABLE IF NOT EXISTS notifications (
+                id VARCHAR(36) NOT NULL,
+                user_id VARCHAR(36) NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                title VARCHAR NOT NULL,
+                title_en VARCHAR,
+                body TEXT,
+                body_en TEXT,
+                type VARCHAR,
+                url VARCHAR,
+                dedupe_key VARCHAR(255),
+                read BOOLEAN DEFAULT 0,
+                read_at DATETIME,
+                created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                PRIMARY KEY (id, created_at)
+            )
+        """
+        )
+        await conn.exec_driver_sql(
+            "CREATE INDEX IF NOT EXISTS ix_notifications_user_created ON "
+            "notifications(user_id, created_at)"
+        )
+        await conn.exec_driver_sql(
+            "CREATE INDEX IF NOT EXISTS ix_notifications_dupe_check ON "
+            "notifications(user_id, title, url, created_at)"
+        )
+        await conn.exec_driver_sql(
+            "CREATE INDEX IF NOT EXISTS ix_notifications_user_dedupe ON "
+            "notifications(user_id, dedupe_key)"
+        )
+
+        # NotificationDelivery
+        await conn.exec_driver_sql(
+            """
+            CREATE TABLE IF NOT EXISTS notification_deliveries (
+                id VARCHAR(36) NOT NULL,
+                notification_id VARCHAR(36) NOT NULL,
+                notification_created_at TIMESTAMP NOT NULL,
+                channel VARCHAR NOT NULL DEFAULT 'inapp',
+                subscription_id VARCHAR(36),
+                status VARCHAR NOT NULL DEFAULT 'delivered',
+                attempted_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                delivered_at DATETIME,
+                status_code INTEGER,
+                detail TEXT,
+                UNIQUE (notification_id, channel, subscription_id),
+                PRIMARY KEY (id, attempted_at),
+                FOREIGN KEY (notification_id, notification_created_at)
+                REFERENCES notifications(id, created_at) ON DELETE CASCADE
+            )
+        """
+        )
+        await conn.exec_driver_sql(
+            "CREATE INDEX IF NOT EXISTS ix_notification_deliveries_notif_channel ON "
+            "notification_deliveries(notification_id, channel)"
+        )
+
+        # Events table
+        await conn.exec_driver_sql(
+            """
+            CREATE TABLE IF NOT EXISTS events (
+                id VARCHAR(36) PRIMARY KEY,
+                title VARCHAR NOT NULL,
+                title_en VARCHAR,
+                description TEXT,
+                description_en TEXT,
+                location VARCHAR,
+                location_en VARCHAR,
+                event_type VARCHAR,
+                event_type_en VARCHAR,
+                starts_at DATETIME NOT NULL,
+                ends_at DATETIME NOT NULL,
+                created_by VARCHAR(36) REFERENCES users(id) ON DELETE SET NULL,
+                search_vector TEXT,
+                created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+                is_active BOOLEAN DEFAULT 1,
+                speaker VARCHAR,
+                image_url VARCHAR,
+                about TEXT,
+                about_en TEXT,
+                embedding TEXT,
+                CONSTRAINT ck_event_time_order CHECK (ends_at > starts_at)
+            )
+        """
+        )
+        for idx in ("starts_at", "ends_at", "event_type", "created_at", "is_active"):
+            await conn.exec_driver_sql(
+                f"CREATE INDEX IF NOT EXISTS ix_events_{idx} ON events({idx})"
+            )
+
+        # EventAttendance table
+        await conn.exec_driver_sql(
+            """
+            CREATE TABLE IF NOT EXISTS event_attendance (
+                id VARCHAR(36) PRIMARY KEY,
+                user_id VARCHAR(36) NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                event_id VARCHAR(36) NOT NULL REFERENCES events(id) ON DELETE CASCADE,
+                registered_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+                qr_secret VARCHAR NOT NULL,
+                qr_hmac VARCHAR NOT NULL,
+                UNIQUE (user_id, event_id)
+            )
+        """
+        )
+        for idx in ("user_id", "event_id", "registered_at"):
+            await conn.exec_driver_sql(
+                f"CREATE INDEX IF NOT EXISTS ix_event_attendance_{idx} ON "
+                f"event_attendance({idx})"
+            )
+        await conn.exec_driver_sql(
+            "CREATE INDEX IF NOT EXISTS ix_event_attendance_event_user ON "
+            "event_attendance(event_id, user_id)"
+        )
+
+        # EventFile table
+        await conn.exec_driver_sql(
+            """
+            CREATE TABLE IF NOT EXISTS event_files (
+                id VARCHAR(36) PRIMARY KEY,
+                event_id VARCHAR(36) NOT NULL REFERENCES events(id) ON DELETE CASCADE,
+                file_url VARCHAR NOT NULL,
+                description VARCHAR
+            )
+        """
+        )
+        # StoredEvent table
+        await conn.exec_driver_sql(
+            """
+            CREATE TABLE IF NOT EXISTS stored_events (
+                id VARCHAR(36) PRIMARY KEY,
+                event_type VARCHAR(100) NOT NULL,
+                aggregate_type VARCHAR(50) NOT NULL,
+                aggregate_id VARCHAR(100) NOT NULL,
+                payload JSON NOT NULL,
+                metadata JSON,
+                version INTEGER NOT NULL DEFAULT 1,
+                prev_hash VARCHAR(64),
+                hash VARCHAR(64),
+                subject VARCHAR(255),
+                status VARCHAR(20) NOT NULL DEFAULT 'pending',
+                trace_context JSON,
+                created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                processed_at DATETIME,
+                error_count INTEGER NOT NULL DEFAULT 0,
+                last_error VARCHAR,
+                aggregate_id_uuid CHAR(32),
+                sequence_number BIGINT
+            )
+        """
+        )
+        await conn.exec_driver_sql(
+            "CREATE INDEX IF NOT EXISTS ix_stored_events_event_type ON stored_events(event_type)"
+        )
+        await conn.exec_driver_sql(
+            "CREATE INDEX IF NOT EXISTS ix_stored_events_status ON stored_events(status)"
+        )
+        await conn.exec_driver_sql(
+            "CREATE INDEX IF NOT EXISTS ix_stored_events_pending ON stored_events(status, created_at)"
+        )
+
+        # dead_letter_jobs table
+        await conn.exec_driver_sql(
+            """
+            CREATE TABLE IF NOT EXISTS dead_letter_jobs (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                job_type VARCHAR(100) NOT NULL,
+                job_hash VARCHAR(64) NOT NULL UNIQUE,
+                payload TEXT NOT NULL,
+                error_message TEXT,
+                retry_count INTEGER NOT NULL DEFAULT 0,
+                max_retries INTEGER NOT NULL DEFAULT 3,
+                status VARCHAR(20) NOT NULL DEFAULT 'pending',
+                next_retry_at DATETIME,
+                created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+            )
+        """
+        )
+
+
 @pytest_asyncio.fixture(scope="session", autouse=True)
 async def prepare_database() -> AsyncIterator[tuple[URL, AsyncEngine]]:
     engine = _authorized_reset_engine()
@@ -679,238 +924,7 @@ async def prepare_database() -> AsyncIterator[tuple[URL, AsyncEngine]]:
             with contextlib.suppress(OSError):
                 path.unlink()
 
-    # Tables with composite PKs or PostgreSQL-specific features
-    # We exclude them from create_all and create them separately
-    # with SQLite-compatible schema
-    excluded_tables = {
-        "data_access_logs",
-        "notifications",
-        "notification_deliveries",
-        "events",
-        "event_attendance",
-        "event_files",
-        "stored_events",
-    }
-
-    async with engine.begin() as conn:
-        await conn.exec_driver_sql("PRAGMA busy_timeout=5000")
-        await conn.exec_driver_sql("PRAGMA journal_mode=WAL")
-
-        # Create non-excluded tables
-        def _create_non_excluded(connection):
-            for table in Base.metadata.sorted_tables:
-                if table.name not in excluded_tables:
-                    try:
-                        table.create(connection, checkfirst=True)
-                    except Exception as e:
-                        # Log and continue - some tables might have Postgres-only features
-                        # like Computed columns with to_tsvector
-                        warnings.warn(
-                            f"Table creation failed for {table.name}: {e}", stacklevel=1
-                        )
-
-        await conn.run_sync(_create_non_excluded)
-
-        # Create partitioned tables with modified schema for SQLite compatibility
-        # DataAccessLog
-        await conn.exec_driver_sql(
-            """
-            CREATE TABLE IF NOT EXISTS data_access_logs (
-                id VARCHAR(36) PRIMARY KEY,
-                actor_user_id VARCHAR(36) REFERENCES users(id) ON DELETE SET NULL,
-                subject_user_id VARCHAR(36) REFERENCES users(id) ON DELETE SET NULL,
-                resource_type VARCHAR(64) NOT NULL,
-                resource_id VARCHAR(128),
-                action VARCHAR(64) NOT NULL,
-                context JSON,
-                ip_address VARCHAR(64),
-                user_agent VARCHAR(512),
-                created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-                signature VARCHAR(512)
-            )
-        """
-        )
-
-        # Notification
-        await conn.exec_driver_sql(
-            """
-            CREATE TABLE IF NOT EXISTS notifications (
-                id VARCHAR(36) NOT NULL,
-                user_id VARCHAR(36) NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-                title VARCHAR NOT NULL,
-                title_en VARCHAR,
-                body TEXT,
-                body_en TEXT,
-                type VARCHAR,
-                url VARCHAR,
-                dedupe_key VARCHAR(255),
-                read BOOLEAN DEFAULT 0,
-                read_at DATETIME,
-                created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-                PRIMARY KEY (id, created_at)
-            )
-        """
-        )
-        await conn.exec_driver_sql(
-            "CREATE INDEX IF NOT EXISTS ix_notifications_user_created ON "
-            "notifications(user_id, created_at)"
-        )
-        await conn.exec_driver_sql(
-            "CREATE INDEX IF NOT EXISTS ix_notifications_dupe_check ON "
-            "notifications(user_id, title, url, created_at)"
-        )
-        await conn.exec_driver_sql(
-            "CREATE INDEX IF NOT EXISTS ix_notifications_user_dedupe ON "
-            "notifications(user_id, dedupe_key)"
-        )
-
-        # NotificationDelivery
-        await conn.exec_driver_sql(
-            """
-            CREATE TABLE IF NOT EXISTS notification_deliveries (
-                id VARCHAR(36) NOT NULL,
-                notification_id VARCHAR(36) NOT NULL,
-                notification_created_at TIMESTAMP NOT NULL,
-                channel VARCHAR NOT NULL DEFAULT 'inapp',
-                subscription_id VARCHAR(36),
-                status VARCHAR NOT NULL DEFAULT 'delivered',
-                attempted_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-                delivered_at DATETIME,
-                status_code INTEGER,
-                detail TEXT,
-                UNIQUE (notification_id, channel, subscription_id),
-                PRIMARY KEY (id, attempted_at),
-                FOREIGN KEY (notification_id, notification_created_at)
-                REFERENCES notifications(id, created_at) ON DELETE CASCADE
-            )
-        """
-        )
-        await conn.exec_driver_sql(
-            "CREATE INDEX IF NOT EXISTS ix_notification_deliveries_notif_channel ON "
-            "notification_deliveries(notification_id, channel)"
-        )
-
-        # Events table
-        await conn.exec_driver_sql(
-            """
-            CREATE TABLE IF NOT EXISTS events (
-                id VARCHAR(36) PRIMARY KEY,
-                title VARCHAR NOT NULL,
-                title_en VARCHAR,
-                description TEXT,
-                description_en TEXT,
-                location VARCHAR,
-                location_en VARCHAR,
-                event_type VARCHAR,
-                event_type_en VARCHAR,
-                starts_at DATETIME NOT NULL,
-                ends_at DATETIME NOT NULL,
-                created_by VARCHAR(36) REFERENCES users(id) ON DELETE SET NULL,
-                search_vector TEXT,
-                created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-                is_active BOOLEAN DEFAULT 1,
-                speaker VARCHAR,
-                image_url VARCHAR,
-                about TEXT,
-                about_en TEXT,
-                embedding TEXT,
-                CONSTRAINT ck_event_time_order CHECK (ends_at > starts_at)
-            )
-        """
-        )
-        for idx in ("starts_at", "ends_at", "event_type", "created_at", "is_active"):
-            await conn.exec_driver_sql(
-                f"CREATE INDEX IF NOT EXISTS ix_events_{idx} ON events({idx})"
-            )
-
-        # EventAttendance table
-        await conn.exec_driver_sql(
-            """
-            CREATE TABLE IF NOT EXISTS event_attendance (
-                id VARCHAR(36) PRIMARY KEY,
-                user_id VARCHAR(36) NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-                event_id VARCHAR(36) NOT NULL REFERENCES events(id) ON DELETE CASCADE,
-                registered_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-                qr_secret VARCHAR NOT NULL,
-                qr_hmac VARCHAR NOT NULL,
-                UNIQUE (user_id, event_id)
-            )
-        """
-        )
-        for idx in ("user_id", "event_id", "registered_at"):
-            await conn.exec_driver_sql(
-                f"CREATE INDEX IF NOT EXISTS ix_event_attendance_{idx} ON "
-                f"event_attendance({idx})"
-            )
-        await conn.exec_driver_sql(
-            "CREATE INDEX IF NOT EXISTS ix_event_attendance_event_user ON "
-            "event_attendance(event_id, user_id)"
-        )
-
-        # EventFile table
-        await conn.exec_driver_sql(
-            """
-            CREATE TABLE IF NOT EXISTS event_files (
-                id VARCHAR(36) PRIMARY KEY,
-                event_id VARCHAR(36) NOT NULL REFERENCES events(id) ON DELETE CASCADE,
-                file_url VARCHAR NOT NULL,
-                description VARCHAR
-            )
-        """
-        )
-        # StoredEvent table
-        await conn.exec_driver_sql(
-            """
-            CREATE TABLE IF NOT EXISTS stored_events (
-                id VARCHAR(36) PRIMARY KEY,
-                event_type VARCHAR(100) NOT NULL,
-                aggregate_type VARCHAR(50) NOT NULL,
-                aggregate_id VARCHAR(100) NOT NULL,
-                payload JSON NOT NULL,
-                metadata JSON,
-                version INTEGER NOT NULL DEFAULT 1,
-                prev_hash VARCHAR(64),
-                hash VARCHAR(64),
-                subject VARCHAR(255),
-                status VARCHAR(20) NOT NULL DEFAULT 'pending',
-                trace_context JSON,
-                created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-                processed_at DATETIME,
-                error_count INTEGER NOT NULL DEFAULT 0,
-                last_error VARCHAR,
-                aggregate_id_uuid UUID,
-                sequence_number BIGINT
-            )
-        """
-        )
-        await conn.exec_driver_sql(
-            "CREATE INDEX IF NOT EXISTS ix_stored_events_event_type ON stored_events(event_type)"
-        )
-        await conn.exec_driver_sql(
-            "CREATE INDEX IF NOT EXISTS ix_stored_events_status ON stored_events(status)"
-        )
-        await conn.exec_driver_sql(
-            "CREATE INDEX IF NOT EXISTS ix_stored_events_pending ON stored_events(status, created_at)"
-        )
-
-        # dead_letter_jobs table
-        await conn.exec_driver_sql(
-            """
-            CREATE TABLE IF NOT EXISTS dead_letter_jobs (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                job_type VARCHAR(100) NOT NULL,
-                job_hash VARCHAR(64) NOT NULL UNIQUE,
-                payload TEXT NOT NULL,
-                error_message TEXT,
-                retry_count INTEGER NOT NULL DEFAULT 0,
-                max_retries INTEGER NOT NULL DEFAULT 3,
-                status VARCHAR(20) NOT NULL DEFAULT 'pending',
-                next_retry_at DATETIME,
-                created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-                updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
-            )
-        """
-        )
+    await create_sqlite_schema(engine)
 
     if not is_harness_owned:
         await _clear_mapped_database_rows(

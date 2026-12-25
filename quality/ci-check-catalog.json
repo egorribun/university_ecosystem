@@ -1537,7 +1537,7 @@
         },
         "ws-stress-test": {
           "profile": "required-pr-main",
-          "check_name_template": "WebSocket 10k Scenario Validation (advisory)",
+          "check_name_template": "WebSocket Load Script Validation (advisory)",
           "expected_timeout_minutes": 20,
           "expected_duration_seconds": 1200,
           "guard": "github.event_name == 'push' && github.ref == 'refs/heads/main'",

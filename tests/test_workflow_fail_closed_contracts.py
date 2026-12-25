@@ -782,7 +782,7 @@ def test_k6_job_does_not_fake_connectivity_to_an_absent_target() -> None:
     job = _workflow(CI)["jobs"]["ws-stress-test"]
     scripts = "\n".join(step.get("run", "") for step in job["steps"])
 
-    assert job["name"] == "WebSocket 10k Scenario Validation (advisory)"
+    assert job["name"] == "WebSocket Load Script Validation (advisory)"
     assert "k6 inspect" in scripts
     assert "k6 run" not in scripts
     assert not any(step.get("continue-on-error") for step in job["steps"])

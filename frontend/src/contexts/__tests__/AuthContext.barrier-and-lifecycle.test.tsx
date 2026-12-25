@@ -126,6 +126,7 @@ describe("AuthContext barrier, fallback defaults, and lifecycle behavior", () =>
           refresh: async () => undefined,
           submitMfaChallenge: async () => false,
           requireMfa: async () => null,
+          endExpiredSession: vi.fn(),
           resetEtagCache,
           authOperation: false,
         }}

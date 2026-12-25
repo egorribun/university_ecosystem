@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process"
 import { mkdir, writeFile } from "node:fs/promises"
+import { cpus } from "node:os"
 import path from "node:path"
 
 import routePolicyConfig from "./lhci-route-policy-config.cjs"
@@ -100,6 +101,14 @@ export async function writeLhciRunEvidence({
     schema_version: 1,
     kind: "configuration-only",
     source: sourceIdentity(checkoutDir, githubSha),
+    runtime: {
+      host: {
+        platform: process.platform,
+        arch: process.arch,
+        cpu_count: cpus().length,
+      },
+      node_version: process.version,
+    },
     preview_mode: ["static", "ssr", "remote"].includes(previewKind) ? previewKind : "unknown",
     routes: collect.url.map(routeOnly),
     collect: {

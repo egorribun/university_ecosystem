@@ -3405,3 +3405,56 @@ describe("overlapping auth operations", () => {
     expect(w.setAuthOperation).toHaveBeenLastCalledWith(false)
   })
 })
+
+describe("useAuthApi - a session that ended while the code was typed", () => {
+  const rejected = (status: number, data: unknown = {}) => {
+    const error = new AxiosError("rejected")
+    error.response = { status, headers: {}, data, statusText: "", config: {} as never }
+    return error
+  }
+  const submit = async (w: Wires) => {
+    const { result } = renderApi(w)
+    let outcome: unknown
+    await act(async () => {
+      outcome = await result.current
+        .submitMfaChallenge({ method: "totp", code: "654321", challengeToken: "ct-1" })
+        .catch((error: unknown) => error)
+    })
+    return outcome
+  }
+
+  it.each([
+    ["the server's 401", rejected(401)],
+    [
+      "the gateway's revoked-session 403",
+      rejected(403, { type: "https://api.university.edu/probs/session-revoked" }),
+    ],
+  ])("signs the account out of a step-up after %s", async (_name, error) => {
+    const w = makeWires({
+      user: fullUser(),
+      pendingMfa: { status: "mfa_required", user_id: "u-1", methods: [], reason: "step-up" },
+    })
+    mocks.apiPost.mockRejectedValue(error)
+
+    await expect(submit(w)).resolves.toBe(false)
+
+    expect(w.handleUnauthorized).toHaveBeenCalledOnce()
+    expect(useLogoutNoticeStore.getState().notice).toBe("session-ended")
+  })
+
+  it.each([
+    ["a wrong code during a step-up", fullUser(), "step-up", rejected(400)],
+    ["a 401 during a sign-in", null, "login", rejected(401)],
+  ] as const)("leaves %s to the form", async (_name, user, reason, error) => {
+    const w = makeWires({
+      user,
+      pendingMfa: { status: "mfa_required", user_id: "u-1", methods: [], reason },
+    })
+    mocks.apiPost.mockRejectedValue(error)
+
+    await expect(submit(w)).resolves.toBe(error)
+
+    expect(w.handleUnauthorized).not.toHaveBeenCalled()
+    expect(useLogoutNoticeStore.getState().notice).toBeNull()
+  })
+})

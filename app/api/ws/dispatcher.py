@@ -87,7 +87,7 @@ class MessageDispatcher:
                     elif isinstance(chat_id, uuid.UUID):
                         chat_uuid = chat_id
                     else:
-                        raise ValueError("chat_id must be a UUID string")
+                        raise ValueError
                 except ValueError:
                     await websocket.send_json(
                         {"type": "error", "message": "Invalid chat_id format"}

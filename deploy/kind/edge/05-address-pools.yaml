@@ -1,0 +1,54 @@
+# Calico gives a Pod an address of a named pool to anyone who writes the
+# annotation, and X-Forwarded-For is trusted by address. This policy lets only the
+# Envoy data plane of the "ue" Gateway and the release's Go gateway ask, each for
+# its own pool. Its limit: the workloads are recognised by namespace and labels, so
+# it does not stop someone who may create Pods with those labels there.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: ue-kind-trusted-address-pools
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: ["v1"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["pods", "namespaces"]
+  variables:
+    - name: addressRequests
+      expression: >-
+        ['cni.projectcalico.org/ipv4pools', 'cni.projectcalico.org/ipv6pools',
+        'cni.projectcalico.org/ipAddrs', 'cni.projectcalico.org/ipAddrsNoIpam',
+        'cni.projectcalico.org/floatingIPs'].filter(key,
+        has(object.metadata.annotations) && key in object.metadata.annotations)
+    - name: ownPool
+      expression: >-
+        request.kind.kind != 'Pod' || !has(object.metadata.labels) ? '' :
+        request.namespace == 'envoy-gateway-system'
+        && 'gateway.envoyproxy.io/owning-gateway-name' in object.metadata.labels
+        && object.metadata.labels['gateway.envoyproxy.io/owning-gateway-name'] == 'ue'
+        ? '["ue-kind-envoy-pool"]' :
+        request.namespace == 'university-ecosystem'
+        && 'app.kubernetes.io/instance' in object.metadata.labels
+        && object.metadata.labels['app.kubernetes.io/instance'] == 'ue'
+        && 'app.kubernetes.io/component' in object.metadata.labels
+        && object.metadata.labels['app.kubernetes.io/component'] == 'gateway'
+        ? '["ue-kind-gateway-pool"]' : ''
+  validations:
+    - expression: >-
+        variables.addressRequests.size() == 0 ||
+        (variables.ownPool != ''
+        && variables.addressRequests.all(key, key == 'cni.projectcalico.org/ipv4pools')
+        && object.metadata.annotations['cni.projectcalico.org/ipv4pools'] == variables.ownPool)
+      message: >-
+        only the Envoy data plane and the Go gateway may request an address pool,
+        each its own (deploy/kind/edge/05-address-pools.yaml)
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: ue-kind-trusted-address-pools
+spec:
+  policyName: ue-kind-trusted-address-pools
+  validationActions: ["Deny"]

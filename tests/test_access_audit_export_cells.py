@@ -26,7 +26,7 @@ async def test_formula_first_character_is_neutralised(start, db_session):
 
     row = await _exported_row(db_session, resource_id=value)
 
-    assert row["resource_id"] == f"\t{value}"
+    assert row["resource_id"] == f"'{value}"
 
 
 @pytest.mark.parametrize("space", ["\t", "\r", "\n", " "])
@@ -34,14 +34,14 @@ async def test_formula_first_character_is_neutralised(start, db_session):
 async def test_formula_behind_leading_white_space_is_neutralised(space, db_session):
     row = await _exported_row(db_session, resource_id=f"{space}=cmd")
 
-    assert row["resource_id"] == "\t=cmd"
+    assert row["resource_id"] == "'=cmd"
 
 
 @pytest.mark.asyncio
 async def test_client_address_is_neutralised_like_other_text(db_session):
     row = await _exported_row(db_session, ip_address="=1+1")
 
-    assert row["ip_address"] == "\t=1+1"
+    assert row["ip_address"] == "'=1+1"
 
 
 @pytest.mark.asyncio

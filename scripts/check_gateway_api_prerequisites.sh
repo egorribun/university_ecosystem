@@ -60,7 +60,7 @@ if ! envoy_version="$(kubectl get deployment envoy-gateway -n envoy-gateway-syst
   2>/dev/null)"; then
   die "Envoy Gateway deployment is unavailable in envoy-gateway-system"
 fi
-[[ "$envoy_version" == "v1.9.2" ]] || \
-  die "Envoy Gateway version must be v1.9.2"
+[[ "$envoy_version" == "v1.9.5" ]] || \
+  die "Envoy Gateway version must be v1.9.5"
 
 echo "check_gateway_api_prerequisites: compatible Kubernetes, Gateway API, Envoy Gateway, and cert-manager APIs verified"

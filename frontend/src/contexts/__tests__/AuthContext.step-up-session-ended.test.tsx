@@ -74,6 +74,29 @@ describe("step-up after the session has ended", () => {
     close()
   })
 
+  it("says why when the session ends while the code is typed", { timeout: 20000 }, async () => {
+    const { result, close } = await signedIn()
+    server.use(
+      http.post("*/auth/mfa/verify", () => HttpResponse.json({ detail: "ended" }, { status: 401 }))
+    )
+
+    await act(async () => {
+      expect(
+        await result.current.submitMfaChallenge({
+          method: "totp",
+          code: "123456",
+          challengeToken: "c".repeat(32),
+        })
+      ).toBe(false)
+    })
+
+    await waitFor(() => expect(result.current.user).toBeNull())
+    expect(useLogoutNoticeStore.getState().notice).toBe("session-ended")
+    useLogoutNoticeStore.setState({ notice: null })
+
+    close()
+  })
+
   it(
     "keeps the account signed in when the request is only refused",
     { timeout: 20000 },

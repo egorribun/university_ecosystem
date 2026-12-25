@@ -5,6 +5,7 @@ import { isAxiosError } from "axios"
 import { Camera as PhotoCamera } from "lucide-react"
 import { useForm, Controller } from "react-hook-form"
 import { valibotResolver } from "@hookform/resolvers/valibot"
+import { textProcessingError } from "@/features/news/textProcessingError"
 import { Dialog, DialogActions, DialogContent, DialogTitle, Alert } from "@/components/settings"
 import { Button } from "@/components/ui/Button"
 import SmartImage from "@/components/media/SmartImage"
@@ -106,6 +107,9 @@ export const NewsFormDialog = ({ open, onClose, onSuccess }: NewsFormDialogProps
   const resolveCreateError = useCallback(
     (error: unknown) => {
       const fallback = t("news:notifications.savedError") ?? "Failed to save the news"
+
+      const unprocessable = textProcessingError(error, t)
+      if (unprocessable) return unprocessable
 
       if (isAxiosError(error)) {
         const response = error.response

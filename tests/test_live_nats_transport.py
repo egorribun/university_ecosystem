@@ -922,7 +922,6 @@ _COMPOSE_SERVICES = (
     "flagd-healthprobe",
     "frontend",
     "gateway",
-    "imgproxy",
     "mailpit",
     "migrations",
     "minio",
@@ -949,7 +948,6 @@ _COMPOSE_PORT_NAMES = (
     "WS_HUB",
     "TEMPORAL_GRPC",
     "TEMPORAL_WEB",
-    "IMGPROXY",
     "GRAFANA",
     "PROMETHEUS",
     "ALLOY",
@@ -1050,7 +1048,6 @@ def compose_case():
             "CADDY_HTTPS",
             "FRONTEND",
             "GATEWAY",
-            "IMGPROXY",
             "MAILPIT",
             "MINIO",
             "POSTGRES",
@@ -1223,7 +1220,7 @@ def test_compose_request_uses_exact_in_place_pins_and_private_environment(compos
     expected_env = {
         "LC_ALL": "C",
         "COMPOSE_PROJECT_NAME": owner.project_name,
-        "LIVE_BASE_URL": "http://localhost:20012",
+        "LIVE_BASE_URL": "http://localhost:20011",
         "LIVE_VAPID_PUBLIC_KEY": "live-stand-inspection-placeholder",
         "LIVE_VAPID_PRIVATE_KEY": "live-stand-inspection-placeholder",
         "TRUSTED_PROXIES": "",
@@ -1533,7 +1530,7 @@ def test_compose_prepare_snapshots_inputs_before_clock_callback(compose_case):
     assert request.env["COMPOSE_PROJECT_NAME"] == original_project
     assert request.env["LIVE_STAND_SOURCE_SHA"] == original_source
     assert request.env["LC_ALL"] == "C"
-    assert request.env["LIVE_HOST_PORT_CADDY_HTTP"] == "20012"
+    assert request.env["LIVE_HOST_PORT_CADDY_HTTP"] == "20011"
 
 
 @pytest.mark.parametrize("initially_matches", [True, False])

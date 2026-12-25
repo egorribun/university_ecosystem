@@ -362,7 +362,6 @@ class UserComplianceService:
             exclude={
                 "invite_code",
                 "password",
-                "spotify_connected",
                 "avatar_url",
                 "cover_url",
             }

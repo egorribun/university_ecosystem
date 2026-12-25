@@ -61,7 +61,7 @@ def _fake_kubectl_bin(tmp_path: Path) -> tuple[Path, Path]:
         "    else:\n"
         "        print(os.environ.get('GATEWAY_CRD_VERSIONS', 'v1'))\n"
         "elif args[:2] == ['get', 'deployment']:\n"
-        "    print(os.environ.get('ENVOY_GATEWAY_VERSION', 'v1.9.2'))\n"
+        "    print(os.environ.get('ENVOY_GATEWAY_VERSION', 'v1.9.5'))\n"
         "elif args[:2] == ['get', 'gatewayclass']:\n"
         "    if os.environ.get('GATEWAYCLASS_LOOKUP_ERROR') == '1':\n"
         "        raise SystemExit(1)\n"
@@ -223,7 +223,7 @@ def test_gateway_api_preflight_is_read_only_and_version_pinned() -> None:
 
     assert "1.33|1.34|1.35|1.36" in source
     assert '"v1.6.1|standard"' in source
-    assert '"v1.9.2"' in source
+    assert '"v1.9.5"' in source
     for crd in (
         "gatewayclasses.gateway.networking.k8s.io",
         "gateways.gateway.networking.k8s.io",
@@ -262,7 +262,7 @@ def test_gateway_api_raw_path_is_documented_as_single_resource_bootstrap() -> No
         in normalized
     )
     assert "gateway_class_name=eg" in normalized
-    assert "envoy gateway v1.9.2" in normalized
+    assert "envoy gateway v1.9.5" in normalized
     assert "gateway api standard bundle v1.6.1" in normalized
     assert "--set crds.gatewayapi.channel=standard" in normalized
     assert "--set crds.enabled=false" in normalized

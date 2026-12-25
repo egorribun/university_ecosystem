@@ -46,15 +46,15 @@ def _storage_backend_signature() -> tuple[object, ...]:
 
     return (
         settings.storage_backend,
-        getattr(settings, "static_dir_path", None),
-        getattr(settings, "storage_static_base_url", None),
+        settings.static_dir_path,
+        settings.storage_static_base_url,
         settings.storage.storage_static_origin,
-        getattr(settings, "storage_s3_bucket", None),
-        getattr(settings, "storage_s3_region", None),
-        getattr(settings, "storage_s3_access_key_id", None),
-        getattr(settings, "storage_s3_secret_access_key", None),
-        getattr(settings, "storage_s3_endpoint_url", None),
-        getattr(settings, "storage_s3_base_url", None),
+        settings.storage_s3_bucket,
+        settings.storage_s3_region,
+        settings.storage_s3_access_key_id,
+        settings.storage_s3_secret_access_key,
+        settings.storage_s3_endpoint_url,
+        settings.storage_s3_base_url,
     )
 
 
@@ -132,7 +132,7 @@ def _ext_from_mime(mime: str) -> str:
 
 
 def _detect_image_mime(data: bytes) -> str | None:
-    if len(data) >= 3 and data[:3] == b"\xff\xd8\xff":
+    if data.startswith(b"\xff\xd8\xff"):
         return "image/jpeg"
     if len(data) >= 8 and data[:8] == b"\x89PNG\r\n\x1a\n":
         return "image/png"
@@ -149,10 +149,7 @@ def _detect_image_mime(data: bytes) -> str | None:
 def _normalize_mime_type(value: str | None) -> str:
     if not value:
         return ""
-    normalized = value.strip().lower()
-    if ";" in normalized:
-        normalized = normalized.split(";", 1)[0].strip()
-    return normalized
+    return value.strip().lower().partition(";")[0].strip()
 
 
 def detect_mime_type(data: bytes) -> str | None:

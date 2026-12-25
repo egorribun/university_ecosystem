@@ -7,6 +7,7 @@ from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
 import pytest
+from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import models
@@ -457,4 +458,71 @@ async def test_mfa_export_summary_orders_by_created_at_before_id(
     assert [row["label"] for row in enrollments] == [
         "older-larger-id",
         "newer-smaller-id",
+    ]
+
+
+@pytest.mark.asyncio
+async def test_search_by_name_pages_twenty_active_matches_with_their_factors(
+    db_session, user_factory
+):
+    people = [
+        await user_factory(full_name=f"Searchable Person {number:02d}")
+        for number in range(22)
+    ]
+    await user_factory(full_name="Searchable Person gone", is_active=False)
+    await user_factory(full_name="Unrelated")
+    db_session.add_all(
+        models.MfaTotpEnrollment(
+            user_id=person.id,
+            secret=secrets.token_hex(16),
+            confirmed_at=datetime.now(UTC),
+            is_active=True,
+        )
+        for person in people
+    )
+    await db_session.commit()
+    db_session.expunge_all()
+    repo = UserRepository(db_session)
+    # PostgreSQL compares LIKE with case; make the SQLite database do the same.
+    sqlite = db_session.get_bind().dialect.name == "sqlite"
+    if sqlite:
+        await db_session.execute(text("PRAGMA case_sensitive_like = ON"))
+    try:
+        first_page = await repo.search_by_name("  SEARCHABLE person ")
+        rest = await repo.search_by_name("searchable person", skip=20)
+        two = await repo.search_by_name("searchable person", limit=2)
+    finally:
+        if sqlite:
+            await db_session.execute(text("PRAGMA case_sensitive_like = OFF"))
+
+    assert len(first_page) == 20
+    assert len(rest) == 2
+    assert len(two) == 2
+    assert {found.id for found in first_page + rest} == {person.id for person in people}
+    assert all(len(found.totp_enrollments) == 1 for found in first_page)
+
+
+@pytest.mark.asyncio
+async def test_notifications_of_one_moment_come_newest_identifier_first(
+    db_session, user_factory
+):
+    owner = await user_factory()
+    moment = datetime(2026, 10, 17, 12, 0, tzinfo=UTC)
+    for number in (202, 203, 201):
+        db_session.add(
+            Notification(
+                id=_repository_test_uuid(number),
+                user_id=owner.id,
+                title=f"Repository notice {number}",
+                created_at=moment,
+            )
+        )
+        await db_session.flush()
+
+    page = await UserRepository(db_session).get_user_notifications(owner.id)
+
+    assert [row.id for row in page] == [
+        _repository_test_uuid(203),
+        _repository_test_uuid(202),
+        _repository_test_uuid(201),
     ]

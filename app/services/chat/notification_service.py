@@ -71,7 +71,7 @@ class ChatNotificationService:
         chat_participants: Sequence[User | ChatParticipantDTO],
         sender: User,
         replied: Any = None,
-        chat_type: str = "dm",
+        chat_type: str | None = None,
         chat_name: str | None = None,
         *,
         propagate_nats_failure: bool = False,

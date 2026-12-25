@@ -113,6 +113,7 @@
     "cached": "В кэше"
   },
   "errors": {
+    "sessionEnded": "Сеанс завершён. Войдите снова.",
     "generic": "Произошла ошибка",
     "featureUnavailable": "{{feature}} недоступен",
     "pdfFontTimeout": "Истекло время загрузки шрифта PDF: {{label}}",

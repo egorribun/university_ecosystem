@@ -323,7 +323,6 @@ async def healthz(
     latencies["db_latency_ms"] = max(db_elapsed * 1000, 0.0)
     record_health_probe("db", db_status, db_elapsed)
 
-    cache_status = "disabled"
     cache_start = time.perf_counter()
     try:
         async with asyncio.timeout(_PROBE_TIMEOUT_SECONDS):
@@ -337,7 +336,7 @@ async def healthz(
                     cache_probe_backend = shared_layer
 
                 probe_key = f"healthz:{uuid.uuid4().hex}"
-                probe_payload = {"status": "ok", "nonce": uuid.uuid4().hex}
+                probe_payload = uuid.uuid4().hex
                 try:
                     await cache_probe_backend.set(probe_key, probe_payload, ttl=5)
                     readback = await cache_probe_backend.get(probe_key)

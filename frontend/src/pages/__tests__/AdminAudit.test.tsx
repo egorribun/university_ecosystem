@@ -78,6 +78,7 @@ const authValue = {
   pendingMfa: null,
   submitMfaChallenge: vi.fn(),
   requireMfa: vi.fn(),
+  endExpiredSession: vi.fn(),
   resetEtagCache: vi.fn(),
   authOperation: false,
 }

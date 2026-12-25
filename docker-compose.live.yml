@@ -42,10 +42,6 @@ services:
       - "127.0.0.1:${LIVE_HOST_PORT_TEMPORAL_GRPC:?set by scripts/live_stand.py}:7233"
       - "127.0.0.1:${LIVE_HOST_PORT_TEMPORAL_WEB:?set by scripts/live_stand.py}:7243"
 
-  imgproxy:
-    ports: !override
-      - "127.0.0.1:${LIVE_HOST_PORT_IMGPROXY:?set by scripts/live_stand.py}:8080"
-
   grafana:
     ports: !override
       - "127.0.0.1:${LIVE_HOST_PORT_GRAFANA:?set by scripts/live_stand.py}:3000"

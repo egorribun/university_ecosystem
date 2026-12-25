@@ -195,6 +195,24 @@ describe("Login page", () => {
     expect(captured).toEqual([{ username: "user@example.com", password: "secret123" }])
   }, 15000)
 
+  it.each([
+    ["ru", "Сеанс завершён. Войдите снова."],
+    ["en", "Your session has ended. Please sign in again."],
+  ])("tells in %s that the session ended", async (language, text) => {
+    const previous = i18n.language
+    useLogoutNoticeStore.setState({ notice: "session-ended" })
+    try {
+      await renderLogin()
+      await act(() => i18n.changeLanguage(language))
+      expect(await screen.findByRole("alert")).toHaveTextContent(text)
+    } finally {
+      act(() => {
+        useLogoutNoticeStore.setState({ notice: null })
+      })
+      await act(() => i18n.changeLanguage(previous))
+    }
+  })
+
   it("tells a signed-out visitor that unsent offline changes were discarded", async () => {
     useLogoutNoticeStore.setState({ offlineChangesDiscarded: true })
     try {

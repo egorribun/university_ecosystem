@@ -460,6 +460,8 @@ _PRODUCTION_INTERNAL_MTLS_ARGS = (
     "--set-string",
     "internalHttpMTLS.gatewaySpiffeID=spiffe://university.ecosystem/ns/university-ecosystem/sa/gateway",
     "--set-string",
+    "internalHttpMTLS.frontendSpiffeID=spiffe://university.ecosystem/ns/university-ecosystem/sa/frontend",
+    "--set-string",
     "internalHttpMTLS.wsHubSpiffeID=spiffe://university.ecosystem/ns/university-ecosystem/sa/ws-hub",
     "--set-string",
     "internalHttpMTLS.fileProcessorSpiffeID=spiffe://university.ecosystem/ns/university-ecosystem/sa/file-processor",

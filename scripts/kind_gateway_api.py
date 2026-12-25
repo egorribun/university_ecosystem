@@ -69,7 +69,7 @@ from yaml.nodes import MappingNode, ScalarNode
 
 GATEWAY_API_BUNDLE_VERSION = "v1.6.1"
 GATEWAY_API_CHANNEL = "standard"
-ENVOY_GATEWAY_VERSION = "v1.9.2"
+ENVOY_GATEWAY_VERSION = "v1.9.5"
 SUPPORTED_KUBERNETES_MINORS = frozenset({33, 34, 35, 36})
 
 OWNER_KEY = "university-ecosystem.dev/kind-run-id"

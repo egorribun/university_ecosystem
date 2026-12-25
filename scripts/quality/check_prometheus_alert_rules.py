@@ -1,4 +1,4 @@
-"""Generate behavioral fixtures for the shipped Kubernetes and backup alert rules."""
+"""Generate behavioral fixtures for the shipped Kubernetes, backup and ws-hub rules."""
 
 from __future__ import annotations
 
@@ -12,6 +12,8 @@ import yaml
 ROOT = Path(__file__).resolve().parents[2]
 # The alert rules of the Compose backups, loaded by the Compose Prometheus.
 BACKUP_RULES = "infrastructure/observability/alerts/backup.yaml"
+# The alert rules of the realtime hub, loaded by the same Prometheus.
+WS_HUB_RULES = "infrastructure/observability/alerts/ws-hub.yaml"
 
 
 def image() -> str:
@@ -51,13 +53,16 @@ def rules() -> dict[str, object]:
     manifest = yaml.safe_load(
         (ROOT / "k8s/monitoring/prometheus-rules.yaml").read_text(encoding="utf-8")
     )
-    groups = manifest["spec"]["groups"]
-    if not isinstance(groups, list) or not groups:
+    k8s_groups = manifest["spec"]["groups"]
+    if not isinstance(k8s_groups, list) or not k8s_groups:
         raise ValueError("Expected nonempty Kubernetes alert groups")
     backup = yaml.safe_load((ROOT / BACKUP_RULES).read_text(encoding="utf-8"))
     if not isinstance(backup["groups"], list) or not backup["groups"]:
         raise ValueError("Expected nonempty backup alert groups")
-    return {"groups": [*groups, *backup["groups"]]}
+    ws_hub = yaml.safe_load((ROOT / WS_HUB_RULES).read_text(encoding="utf-8"))
+    if not isinstance(ws_hub["groups"], list) or not ws_hub["groups"]:
+        raise ValueError("Expected nonempty ws-hub alert groups")
+    return {"groups": [*k8s_groups, *backup["groups"], *ws_hub["groups"]]}
 
 
 def state_check(alert: str, state: str, time: str, expected: int) -> dict[str, object]:
@@ -143,7 +148,7 @@ def backup_cases() -> list[dict[str, object]]:
 
 
 def fixture() -> dict[str, object]:
-    cases = [
+    cases: list[tuple[str, dict[str, int | str], dict[str, int | str], str, str]] = [
         (
             "OutboxStagnant",
             {"outbox_pending_events_total": 101},
@@ -164,6 +169,20 @@ def fixture() -> dict[str, object]:
             {"db_pool_checkedout": 9, "db_pool_size": 10},
             "30s",
             "1m",
+        ),
+        (
+            "WsHubDown",
+            {'up{job="ws-hub"}': "0+0x12"},
+            {'up{job="ws-hub"}': "1+0x12"},
+            "30s",
+            "1m",
+        ),
+        (
+            "WsHubBroadcastDrops",
+            {"ws_hub_broadcast_drops_total": "0+1x12"},
+            {"ws_hub_broadcast_drops_total": "5+0x12"},
+            "1m",
+            "1m30s",
         ),
     ]
     tests = []
@@ -188,14 +207,18 @@ def fixture() -> dict[str, object]:
                         state_check(alert, "firing", "6m", 0),
                     ]
                 )
+            input_series = [
+                {
+                    "series": name,
+                    "values": value if isinstance(value, str) else f"{value}+0x12",
+                }
+                for name, value in series.items()
+            ]
             tests.append(
                 {
                     "name": f"{alert}-{label}",
                     "interval": "30s",
-                    "input_series": [
-                        {"series": name, "values": f"{value}+0x12"}
-                        for name, value in series.items()
-                    ],
+                    "input_series": input_series,
                     "promql_expr_test": checks,
                 }
             )

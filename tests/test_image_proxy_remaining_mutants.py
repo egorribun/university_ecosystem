@@ -1,12 +1,16 @@
 """Cache invalidation contracts for the remaining image-proxy mutants."""
 
 import hashlib
+import io
 from unittest.mock import AsyncMock, patch
 
 import pytest
+from PIL import Image
 
+from app.services import image_proxy
 from app.services.image_proxy import _cache_encode, get_transformed_image
 from app.services.storage import StorageBackend
+from tests.helpers.log_events import captured_log_events
 
 
 @pytest.mark.asyncio
@@ -71,3 +75,43 @@ async def test_stale_cache_eviction_warning_retains_context_and_original_error(
 
     warning.assert_called_once_with("Redis stale image eviction failed: %s", error)
     backend.read_file.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("eviction_error", [None, ConnectionError("Redis unavailable")])
+async def test_corrupt_cached_image_is_reported_evicted_and_read_from_storage(
+    eviction_error,
+):
+    source = io.BytesIO()
+    Image.new("RGB", (2, 2)).save(source, format="PNG")
+    redis = AsyncMock()
+    redis.get.return_value = b"not a cached image"
+    redis.delete.side_effect = eviction_error
+    backend = AsyncMock(spec=StorageBackend)
+    backend.exists.return_value = True
+    backend.read_file.return_value = source.getvalue()
+
+    with (
+        patch("app.deps.cache.get_cache_client", return_value=redis),
+        captured_log_events(image_proxy) as events,
+    ):
+        result = await get_transformed_image(backend, "avatars/current.png")
+
+    assert result == (source.getvalue(), "image/png")
+    redis.delete.assert_awaited_once()
+    expected = [
+        {
+            "event": "Redis cached image payload corrupt (%s)",
+            "log_level": "warning",
+            "positional_args": ("JSONDecodeError",),
+        }
+    ]
+    if eviction_error is not None:
+        expected.append(
+            {
+                "event": "Redis corrupt image eviction failed: %s",
+                "log_level": "warning",
+                "positional_args": (eviction_error,),
+            }
+        )
+    assert events == expected

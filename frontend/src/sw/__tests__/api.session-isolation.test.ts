@@ -537,7 +537,7 @@ describe("private API session isolation", () => {
     expect(matches("https://app.test.evil/api/v1/img/static/story_covers/cover.webp")).toBe(true)
     expect(matches("https://app.test/api/v1/img")).toBe(true)
     expect(matches("https://app.test/api/v1/img-extra/cover.webp")).toBe(true)
-    expect(matches("https://app.test/imgproxy/signed-image")).toBe(false)
+    expect(matches("https://app.test/uploads/avatar.webp")).toBe(false)
     expect(matches("https://app.test/api/v1/chats/1/attachments/2")).toBe(true)
     expect(matches("https://app.test/api/v1/events/1/files/2")).toBe(true)
     expect(matches("https://app.test/api/v1/img/static/cover.webp", { method: "POST" })).toBe(false)

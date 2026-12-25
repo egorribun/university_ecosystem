@@ -53,7 +53,7 @@ import { CONTENT_TYPES } from "./contentTypes.mjs"
 import { createNotFoundResponse, shouldServeNotFoundDocument } from "./not-found-response.mjs"
 import { pipeResponseBody, serverErrorType } from "./server-response-stream.mjs"
 import { warmSsrRuntime } from "./server-readiness.mjs"
-import { sanitizeRequestTarget } from "./server-request-log.mjs"
+import { sanitizeRequestTarget, requestUrl } from "./server-request-log.mjs"
 import { resolveStaticFile } from "./server-static.mjs"
 import {
   acceptsGzip,
@@ -227,7 +227,7 @@ function buildWebRequest(req) {
     : req.headers["x-forwarded-proto"]
   const protocol = forwardedProto === "https" ? "https:" : "http:"
   const headerHost = Array.isArray(req.headers.host) ? req.headers.host[0] : req.headers.host
-  const url = new URL(req.url ?? "/", "http://localhost")
+  const url = requestUrl(req.url)
   url.protocol = protocol
   try {
     url.host = headerHost || DEFAULT_REQUEST_HOST

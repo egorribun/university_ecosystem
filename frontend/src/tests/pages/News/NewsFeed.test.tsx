@@ -50,6 +50,7 @@ const renderNewsPage = async (queryClient?: QueryClient) => {
     pendingMfa: null,
     submitMfaChallenge: vi.fn().mockResolvedValue(undefined),
     requireMfa: vi.fn().mockResolvedValue(null),
+    endExpiredSession: vi.fn(),
     resetEtagCache: vi.fn(),
     authOperation: false,
   }

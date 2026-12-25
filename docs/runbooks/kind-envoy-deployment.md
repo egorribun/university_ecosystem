@@ -11,27 +11,32 @@ of v1.0.x ([ADR-054](../adr/ADR-054-mvp-docker-compose-deployment-target.md)).
 ## What you get
 
 - One kind cluster named `ue-v11-kind` (one node, Calico enforcing NetworkPolicy).
-- Envoy Gateway v1.9.2 on Gateway API v1.6.1, and cert-manager issuing a
-  self-signed certificate for the edge that lives only in the cluster.
+- Envoy Gateway v1.9.5 (not yet run; the first run used v1.9.2) on Gateway API v1.6.1, and
+  cert-manager issuing a self-signed certificate for the edge that lives only in
+  the cluster.
 - The six first-party workloads from the published digests, the chart's cache
   Redis and NATS, the revocation store, and in-cluster PostgreSQL, SeaweedFS,
   SpiceDB, a Temporal development server and flagd.
 - One public origin, `https://ue.localhost:8443`, bound to loopback only. Plain HTTP
   on `http://ue.localhost:8080` redirects to it.
+- Legacy `/reset-password?token=...` and `/reset-password/<token>` links redirect
+  (`302`) to `/reset-password#legacy-token=...` in the SSR server (unit-tested;
+  live edge check awaits a real cluster run).
 
 The limits of this profile are listed in ADR-060: development-mode guards, a
 Temporal stand-in, no pgbouncer, clamd or Elasticsearch, no observability stack,
-and a broad trusted-proxy range for `X-Forwarded-For`.
+and `X-Forwarded-For` trust limited to the address pools of the two proxies (ADR-060,
+section 5; not yet run in a cluster).
 
 ## Files
 
 | Path | Role |
 | --- | --- |
-| `deploy/kind/ue-kind.sh` | `preflight`, `render`, `up`, `status`, `verify`, `cert-export`, `create-admin`, `down` |
+| `deploy/kind/ue-kind.sh` | `preflight`, `render`, `up`, `status`, `verify`, `drill`, `cert-export`, `create-admin`, `down` |
 | `deploy/kind/pins.env` | Exact tool, chart and image pins, checked by tests against their other sources |
 | `deploy/kind/cluster.yaml` | kind cluster: Calico-ready, loopback port mappings |
 | `deploy/kind/values-kind.yaml` | Helm overlay for `charts/university-ecosystem` (no secret) |
-| `deploy/kind/edge/` | Envoy settings, GatewayClass, CA, Gateway, routes, policies, extra NetworkPolicies |
+| `deploy/kind/edge/` | Calico address pools and their admission policy, Envoy settings, GatewayClass, CA, Gateway, routes, policies, extra NetworkPolicies |
 | `deploy/kind/deps/` | Namespace, PostgreSQL, SeaweedFS, SpiceDB, Temporal development server |
 | `deploy/kind/flagd/` | Kustomize overlay of `k8s/flagd/` without the ServiceMonitor |
 | `tests/test_kind_envoy_deployment_contract.py` | Static contract, no cluster needed |
@@ -47,7 +52,8 @@ touches `~/.kube/config` or the current context, and passes an explicit kubeconf
 and context to every `kubectl` and `helm` call. `up` refuses to use a cluster named
 `ue-v11-kind` that it did not create. `down` first checks that the owner record, the
 cluster and the owner ConfigMap inside it agree, then deletes that cluster by name
-and nothing else. Generated secrets are written to a private temporary directory,
+and nothing else. `drill` runs the same ownership check before it touches anything.
+Generated secrets are written to a private temporary directory,
 loaded with `--from-file`, and removed on exit; none is printed. The dependency pods
 read their credentials from mounted files, not from environment variables: PostgreSQL
 `POSTGRES_PASSWORD_FILE`, the SeaweedFS `-s3.config` identity file, and for SpiceDB a
@@ -83,6 +89,7 @@ bash deploy/kind/ue-kind.sh preflight      # tools match pins.env, Docker answer
 bash deploy/kind/ue-kind.sh render > /dev/null   # chart renders with the overlay
 bash deploy/kind/ue-kind.sh up             # creates the cluster and everything in it
 bash deploy/kind/ue-kind.sh verify         # PASS or FAIL per check; pins the edge certificate for curl only
+bash deploy/kind/ue-kind.sh drill          # deletes two pods, breaks the frontend image, rolls back, verifies
 bash deploy/kind/ue-kind.sh create-admin admin@example.org   # prompts for the password
 bash deploy/kind/ue-kind.sh status
 bash deploy/kind/ue-kind.sh cert-export    # prints the path of the public edge certificate
@@ -106,10 +113,14 @@ The volume claims request about 30 GiB, which kind's provisioner does not enforc
 
 ### What `verify` expects
 
-Each line is an expectation derived from the routing table. All of them passed in the
-first run, and again on three repeats.
+Each line is an expectation derived from the routing table. All of the first-run
+checks passed in the first run, and again on three repeats.
 
 - The NetworkPolicy selector for the Envoy pods matches at least one pod.
+- Every Envoy data-plane pod address lies inside `192.168.128.0/24`, every gateway
+  pod address inside `192.168.129.0/24`, and no other pod holds an address in either
+  (added after the first run, like the next line and the probe's user agent).
+- `/api/v1/push/vapid-public-key` answers 200 through Envoy and the Go gateway.
 - `/healthz` 200, `/login` 200 (`/` answers 307 to `/dashboard`: the SSR index route), `/.well-known/jwks.json` 200.
 - `http://ue.localhost:8080/` answers 308.
 - `POST /storage/uploads/avatars/x` and `GET /storage/uploads/chat_attachments/x` answer 404.
@@ -117,7 +128,27 @@ first run, and again on three repeats.
 - A WebSocket upgrade with a bogus ticket on `/ws/chat?ticket=...` answers 401 from
   ws-hub, which proves the route, the `/ws/chat` to `/ws` rewrite and the upgrade.
 - HSTS, `X-Content-Type-Options`, `X-Frame-Options` and `Referrer-Policy` are present.
-- The Envoy access log has a line for the probe (`GET /ws`, 401, the path after the rewrite) and no query string in it, so the probe ticket does not appear.
+- The Envoy access log has a line for this run's probe, found by its user agent. The line shows the method, protocol, route name and status (401) and no path or query string, so the probe ticket does not appear.
+
+### What `drill` does (not yet run against a cluster)
+
+1. Checks ownership and the digests, and notes the deployed Helm revision from
+   `helm history`. When the last operation did not end as `deployed` (an earlier
+   drill was killed), it first rolls back to that revision.
+2. Deletes one `backend` pod and one `ws-hub` pod, waits for the Deployments and runs
+   `verify`.
+3. Upgrades with a frontend image digest of zeros (`--wait --timeout 5m`). The
+   frontend, because the migration hook runs the backend image.
+4. Requires all of: the upgrade failed, the frontend Deployment names the bad image,
+   one of its pods waits in `ErrImagePull` or `ImagePullBackOff`, a frontend replica
+   is still available and `/login` answers 200.
+5. Rolls back to the noted revision, waits for all release workloads and runs
+   `verify`.
+
+It exits non-zero on anything else. Once the upgrade has started, the rollback also
+runs when a check fails or the drill is interrupted with Ctrl-C; if the rollback
+itself fails it says so. A killed shell cannot roll back, and step 1 of the next run
+does.
 
 ## Findings of the first run
 
@@ -156,6 +187,32 @@ precedence, the `/ws/chat` rewrite, the policy field names against the v1.9.2 CR
 header precedence, the 404 and 405 direct responses, SeaweedFS and SpiceDB as
 non-root with file-based credentials, and no Pod Security warning during `up`.
 Not exercised: per-client rate limits, WebTransport, and anything behind a login.
+
+## Frontend SSR SPIFFE proxy
+
+`ssr-proxy` (`services/gateway/cmd/ssr-proxy/`, `/ssr-proxy` in the gateway image)
+runs beside the frontend when `internalHttpMTLS` is enabled, listens on loopback and
+carries SSR requests to the API over SPIFFE mTLS. Its probes (`/ssr-proxy live`)
+look only at the proxy itself, so an API or database outage does not take the
+frontend pods out of service. This profile leaves mTLS off; the v1.0.1 gateway image
+does not contain the binary; issuance and rotation need a real SPIRE run.
+
+## ExternalSecrets
+
+`k8s/external-secrets/` holds `external-secrets.io/v1` manifests that read the
+Secrets of `charts/university-ecosystem` and `charts/revocation-store` from a
+`ClusterSecretStore`, one whole Vault path per Secret; its README lists the keys
+each path must hold. This profile does not use them and the operator is not
+installed.
+
+## HPA verification on kind
+
+`tests/test_helm_hpa_contract.py` checks the four chart HPAs offline. Live scaling has
+**not** been run: `metrics-server` is not installed by `ue-kind.sh`, because that
+needs an owner-approved pinned image. Once it is in an owned cluster, enable
+autoscaling with `helm upgrade --set`, load a workload from a pod and record
+`kubectl get hpa -w` while it scales up and down, always with the explicit
+`~/.local/state/ue-kind/kubeconfig` and the `kind-ue-v11-kind` context.
 
 ## Troubleshooting
 

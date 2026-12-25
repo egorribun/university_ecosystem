@@ -33,6 +33,7 @@ import {
   CSP_NONCE_PLACEHOLDER,
   shouldUpgradeInsecureRequests,
 } from "../scripts/server-csp.mjs"
+import { createLegacyResetRedirectResponse } from "./legacyResetRedirect"
 import { createI18nInstance } from "./i18n/config"
 import { extractAuthFromRequest, SSR_AUTH_UNAUTH, type SsrAuthState } from "./ssrAuth"
 import {
@@ -184,6 +185,11 @@ export default createServerEntry({
     const url = new URL(request.url)
     if (url.pathname === "/healthz") {
       return new Response(HEALTHZ_RESPONSE_BODY, HEALTHZ_RESPONSE_INIT)
+    }
+
+    const legacyResetRedirect = createLegacyResetRedirectResponse(url)
+    if (legacyResetRedirect) {
+      return legacyResetRedirect
     }
 
     // TanStack Start sets TSS_PRERENDERING while it renders the reusable SPA

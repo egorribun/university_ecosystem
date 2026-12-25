@@ -12,7 +12,6 @@ CORE_SERVICES = (
     "flagd-healthprobe",
     "frontend",
     "gateway",
-    "imgproxy",
     "mailpit",
     "migrations",
     "minio",

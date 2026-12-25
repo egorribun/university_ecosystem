@@ -186,12 +186,6 @@
 		reverse_proxy backend:8000
 	}
 
-	# Signed image-processing URLs. The public prefix is not part of the path
-	# signed for imgproxy, so handle_path must strip it before proxying.
-	handle_path /imgproxy/* {
-		reverse_proxy imgproxy:8080
-	}
-
 	# Private chat/event blobs must never be exposed through the optional direct
 	# MinIO proxy.  Keep the deny-first matcher in the compose-mounted edge
 	# config in lockstep with services/caddy/Caddyfile; authorization belongs to

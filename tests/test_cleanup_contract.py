@@ -374,8 +374,9 @@ timeout() {{
   fi
   printf 'timeout %s\\n' "$*" >> "$TRACE"
   if [[ '{observation_status}' == term-resistant ]]; then
-    # Exercise real TERM/KILL behavior with short test-only deadlines.
-    command timeout --kill-after=0.1s 0.1s bash -c 'trap "" TERM; while :; do sleep 0.1; done'
+    # Real expiry and KILL escalation. CONT ends no process, as TERM ends none
+    # that ignores it, so the status does not depend on how fast a process starts.
+    command timeout --signal=CONT --kill-after=0.1s 0.1s sleep infinity
     local status=$?
     printf 'terminated=%s\\n' "$status" >> "$TRACE"
     return "$status"

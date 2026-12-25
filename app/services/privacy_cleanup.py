@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from typing import Any
 
 from sqlalchemy import and_, delete, or_
 
@@ -35,6 +36,11 @@ def _cutoff(retention_days: int) -> datetime:
     return _now() - timedelta(days=max(0, int(retention_days)))
 
 
+def _deleted(result: Any) -> int:
+    """Rows a DELETE removed; a driver may report no count as ``None``."""
+    return int(result.rowcount or 0)
+
+
 async def _cleanup_sessions(db: AsyncSession, retention_days: int) -> int:
     cutoff = _cutoff(retention_days)
     stmt = delete(ActiveSession).where(
@@ -44,40 +50,36 @@ async def _cleanup_sessions(db: AsyncSession, retention_days: int) -> int:
         )
     )
     result = await db.execute(stmt.execution_options(synchronize_session=False))
-    return int(result.rowcount or 0)  # type: ignore[attr-defined]
+    return _deleted(result)
 
 
 async def _cleanup_mfa_challenges(db: AsyncSession, retention_days: int) -> int:
     cutoff = _cutoff(retention_days)
     stmt = delete(MfaChallenge).where(MfaChallenge.expires_at < cutoff)
     result = await db.execute(stmt.execution_options(synchronize_session=False))
-    return int(result.rowcount or 0)  # type: ignore[attr-defined]
+    return _deleted(result)
 
 
 async def _cleanup_mfa_enrollments(db: AsyncSession, retention_days: int) -> int:
     cutoff = _cutoff(retention_days)
-    stmt = delete(MfaTotpEnrollment).where(
-        and_(
-            MfaTotpEnrollment.revoked_at.is_not(None),
-            MfaTotpEnrollment.revoked_at < cutoff,
-        )
-    )
+    # A factor that is still in use has no revocation time and never matches.
+    stmt = delete(MfaTotpEnrollment).where(MfaTotpEnrollment.revoked_at < cutoff)
     result = await db.execute(stmt.execution_options(synchronize_session=False))
-    return int(result.rowcount or 0)  # type: ignore[attr-defined]
+    return _deleted(result)
 
 
 async def _cleanup_trusted_devices(db: AsyncSession, retention_days: int) -> int:
     cutoff = _cutoff(retention_days)
     stmt = delete(TrustedDevice).where(TrustedDevice.expires_at < cutoff)
     result = await db.execute(stmt.execution_options(synchronize_session=False))
-    return int(getattr(result, "rowcount", 0) or 0)
+    return _deleted(result)
 
 
 async def _cleanup_known_devices(db: AsyncSession) -> int:
     """Delete the marks of known devices that have expired (ADR-063)."""
     stmt = delete(KnownLoginDevice).where(KnownLoginDevice.expires_at < _now())
     result = await db.execute(stmt.execution_options(synchronize_session=False))
-    return int(getattr(result, "rowcount", 0) or 0)
+    return _deleted(result)
 
 
 async def _cleanup_failed_logins(db: AsyncSession, retention_days: int) -> int:
@@ -96,7 +98,7 @@ async def _cleanup_failed_logins(db: AsyncSession, retention_days: int) -> int:
         )
     stmt = delete(FailedLoginAttempt).where(expired)
     result = await db.execute(stmt.execution_options(synchronize_session=False))
-    return int(result.rowcount or 0)  # type: ignore[attr-defined]
+    return _deleted(result)
 
 
 @dataclass(slots=True)

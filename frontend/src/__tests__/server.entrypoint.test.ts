@@ -497,21 +497,40 @@ describe("server entrypoint", () => {
     expect(response.headers.get("vary")).toBe("Cookie")
   })
 
-  it("withholds Referer from reset-password documents, including legacy token URLs", async () => {
-    // The token-bearing URL must not reach subresource or CSP requests as Referer.
-    // The header applies before any <meta name="referrer"> can be parsed.
+  it("redirects legacy reset-password token URLs to the fragment before auth or SSR", async () => {
+    const queryResponse = await serverEntry.fetch(
+      new Request("https://app.example/reset-password?token=RESET-CANARY&lang=ru")
+    )
+    const pathResponse = await serverEntry.fetch(
+      new Request("https://app.example/reset-password/RESET-CANARY?lang=en")
+    )
+
+    for (const response of [queryResponse, pathResponse]) {
+      expect(response.status).toBe(302)
+      expect(response.headers.get("location")).toBe("/reset-password#legacy-token=RESET-CANARY")
+      expect(response.headers.get("cache-control")).toBe("no-store")
+      expect(response.headers.get("referrer-policy")).toBe("no-referrer")
+      await expect(response.text()).resolves.toBe("")
+    }
+    expect(mocks.extractAuthFromRequest).not.toHaveBeenCalled()
+    expect(mocks.handlerFetch).not.toHaveBeenCalled()
+  })
+
+  it("withholds Referer from canonical reset-password documents", async () => {
+    // The canonical page (and empty query token) still renders SSR with no-referrer.
     mocks.handlerFetch.mockImplementation(async () => new Response("reset"))
 
-    const legacy = await serverEntry.fetch(
-      new Request("https://app.example/reset-password?token=RESET-CANARY")
-    )
-    const fragment = await serverEntry.fetch(
-      new Request("https://app.example/reset-password/RESET-CANARY")
+    const canonical = await serverEntry.fetch(new Request("https://app.example/reset-password"))
+    const emptyToken = await serverEntry.fetch(
+      new Request("https://app.example/reset-password?token=")
     )
 
-    expect(legacy.headers.get("referrer-policy")).toBe("no-referrer")
-    expect(fragment.headers.get("referrer-policy")).toBe("no-referrer")
-    await expect(legacy.text()).resolves.toBe("reset")
+    expect(canonical.status).toBe(200)
+    expect(canonical.headers.get("referrer-policy")).toBe("no-referrer")
+    await expect(canonical.text()).resolves.toBe("reset")
+    expect(emptyToken.status).toBe(200)
+    expect(emptyToken.headers.get("referrer-policy")).toBe("no-referrer")
+    await expect(emptyToken.text()).resolves.toBe("reset")
   })
 
   it("leaves Referer policy unchanged outside the reset-password document", async () => {

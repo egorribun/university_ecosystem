@@ -130,8 +130,8 @@ function makeEnvironment({ config, vu, scripts, postHandler }) {
     },
   };
   globalThis.__ENV = {
-    API_BASE_URL: "http://api.test",
-    WS_URL: "ws://hub.test",
+    API_BASE_URL: "http://127.0.0.1:18000",
+    WS_URL: "ws://127.0.0.1:8083",
     WS_LOAD_COMPOSE_PROJECT: "ue-wsload-lab",
     WS_LOAD_DISPOSABLE_TARGET_CONFIRMATION: "I_UNDERSTAND_SYNTHETIC_DATA",
   };
@@ -502,6 +502,27 @@ test("setup accepts a disposable project and refuses anything else", async () =>
   globalThis.__ENV.WS_LOAD_COMPOSE_PROJECT = "ue-wsload-lab";
   globalThis.__ENV.WS_LOAD_DISPOSABLE_TARGET_CONFIRMATION = "yes";
   assert.throws(() => script.setup(), /confirmation/);
+});
+
+test("setup refuses a target outside the local stand", async () => {
+  const env = makeEnvironment({
+    config: baseConfig(),
+    vu: 1,
+    scripts: [() => null],
+  });
+  const script = await loadScript(env);
+  for (const [name, url] of [
+    ["API_BASE_URL", "http://api.example.com"],
+    ["API_BASE_URL", "http://127.0.0.1@api.example.com"],
+    ["WS_URL", "ws://localhost.example.com"],
+    ["WS_URL", "ws://2130706433"],
+  ]) {
+    const local = globalThis.__ENV[name];
+    globalThis.__ENV[name] = url;
+    assert.throws(() => script.setup(), new RegExp(name, "u"), url);
+    globalThis.__ENV[name] = local;
+  }
+  assert.equal(env.events.posts.length, 0);
 });
 
 test("the summary keeps only load metrics and never the fixture", async () => {

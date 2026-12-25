@@ -47,12 +47,14 @@ backend:
     ALLOWED_HOSTS: "ue.localhost,ue-university-ecosystem-backend,localhost"
   probeHostHeader: localhost
   config:
-    # Gateway-side hop. Envoy Gateway pods get addresses from the kind pod CIDR,
-    # which Calico assigns from 192.168.0.0/16 (cluster.yaml). Naming the pod CIDR
-    # trusts every pod to set X-Forwarded-For; that is accepted only for this
-    # disposable cluster. ADR-060 describes the narrower Calico IPPool option.
+    # X-Forwarded-For is believed from the two hops that reach the API, by their
+    # dedicated Calico pools (deploy/kind/edge/00-ippool.yaml): Envoy, which routes
+    # /.well-known and /static here, and the Go gateway, which carries /api. Without
+    # the gateway pool every API client would look like the gateway, so rate limits
+    # and the lockout by email and address would be shared by everybody.
     trustedProxies:
-      - 192.168.0.0/16
+      - 192.168.128.0/24
+      - 192.168.129.0/24
     frontendOrigin: https://ue.localhost:8443
     storageBackend: minio
     storageS3Bucket: uploads
@@ -74,9 +76,13 @@ gateway:
   replicaCount: 1
   image:
     repository: ghcr.io/egorribun/university_ecosystem/gateway
+  # The API trusts this pool, so the gateway takes its addresses from it.
+  podAnnotations:
+    cni.projectcalico.org/ipv4pools: '["ue-kind-gateway-pool"]'
   config:
+    # Only Envoy stands in front of the gateway.
     trustedProxies:
-      - 192.168.0.0/16
+      - 192.168.128.0/24
     grpcUseTLS: false
 
 wsHub:
@@ -86,8 +92,9 @@ wsHub:
   config:
     allowedOrigins:
       - https://ue.localhost:8443
+    # Trust only ue-kind-envoy-pool (deploy/kind/edge/00-ippool.yaml), not 192.168.0.0/16.
     trustedProxies:
-      - 192.168.0.0/16
+      - 192.168.128.0/24
 
 fileProcessor:
   enabled: true

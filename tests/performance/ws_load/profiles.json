@@ -97,6 +97,15 @@
       "ref": "tests/performance/ws_hub_mvp_load_test.js ws_mvp_duplicate_deliveries"
     },
     {
+      "metric": "probe.scrape_errors",
+      "stat": "value",
+      "op": "==",
+      "value": 0,
+      "source": "proposal",
+      "validity": true,
+      "note": "a lost probe sample makes the run invalid; the planned hub restart is not counted"
+    },
+    {
       "metric": "probe.connections_after_stop",
       "stat": "value",
       "op": "==",
@@ -174,8 +183,7 @@
           "stat": "p(95)",
           "op": "<=",
           "value": 2000,
-          "source": "existing",
-          "ref": "tests/performance/ws_hub_10k_test.js ws_connection_duration p(95)<2000"
+          "source": "proposal"
         },
         {
           "metric": "ws_load_ticket_errors",
@@ -478,11 +486,21 @@
         "derived.lost_deliveries",
         "derived.duplicate_ratio",
         "probe.scrape_errors",
+        "probe.restart_s",
         "probe.rss_peak_bytes",
         "probe.goroutines_after_stop_delta"
       ],
       "exclude_common": ["ws_load_duplicate_deliveries"],
       "rules": [
+        {
+          "metric": "probe.restart_s",
+          "stat": "value",
+          "op": "<=",
+          "value": 60,
+          "source": "proposal",
+          "validity": true,
+          "note": "a longer hub restart would excuse too many lost probe samples; the run is invalid"
+        },
         {
           "metric": "ws_load_reconnect_gave_up",
           "stat": "count",

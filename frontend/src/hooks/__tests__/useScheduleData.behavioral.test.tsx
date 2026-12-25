@@ -142,6 +142,7 @@ function createAuthOverrideValue(user: UserState, loading: boolean) {
     refresh: async () => undefined,
     submitMfaChallenge: async () => false,
     requireMfa: async () => null,
+    endExpiredSession: vi.fn(),
     resetEtagCache: () => undefined,
     authOperation: false,
   }

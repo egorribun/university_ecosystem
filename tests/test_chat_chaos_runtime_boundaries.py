@@ -608,8 +608,8 @@ def test_compose_commands_receive_the_environment_before_test_defaults(
     monkeypatch.setattr(
         resilience,
         "ENVIRONMENT_BEFORE_TEST_DEFAULTS",
-        {"PATH": "/bin", "IMGPROXY_KEY": "kept"},
+        {"PATH": "/bin", "DATABASE_URL": "kept"},
     )
-    assert os.environ["IMGPROXY_KEY"] == ""
+    assert os.environ["DATABASE_URL"] != "kept"
     resilience._run_docker_compose("stop nats")
-    assert captured == [{"PATH": "/bin", "IMGPROXY_KEY": "kept"}]
+    assert captured == [{"PATH": "/bin", "DATABASE_URL": "kept"}]

@@ -1,0 +1,133 @@
+{
+  "title": "WebSocket Hub Observability",
+  "schemaVersion": 39,
+  "version": 1,
+  "panels": [
+    {
+      "type": "stat",
+      "title": "Target Up",
+      "targets": [
+        {
+          "expr": "up{job=\"ws-hub\"}",
+          "legendFormat": "ws-hub"
+        }
+      ],
+      "datasource": "Prometheus"
+    },
+    {
+      "type": "stat",
+      "title": "Active Connections",
+      "targets": [
+        {
+          "expr": "ws_hub_active_connections",
+          "legendFormat": "connections"
+        }
+      ],
+      "datasource": "Prometheus"
+    },
+    {
+      "type": "graph",
+      "title": "Active Goroutines",
+      "targets": [
+        {
+          "expr": "ws_hub_active_goroutines",
+          "legendFormat": "hub tracked"
+        },
+        {
+          "expr": "go_goroutines{job=\"ws-hub\"}",
+          "legendFormat": "runtime"
+        }
+      ],
+      "datasource": "Prometheus"
+    },
+    {
+      "type": "graph",
+      "title": "Broadcast Queue Depth",
+      "targets": [
+        {
+          "expr": "ws_hub_broadcast_queue_depth",
+          "legendFormat": "queue depth"
+        }
+      ],
+      "datasource": "Prometheus"
+    },
+    {
+      "type": "stat",
+      "title": "Broadcast Drops (5m)",
+      "targets": [
+        {
+          "expr": "increase(ws_hub_broadcast_drops_total[5m])",
+          "legendFormat": "drops"
+        }
+      ],
+      "datasource": "Prometheus"
+    },
+    {
+      "type": "graph",
+      "title": "Messages Delivered Rate",
+      "targets": [
+        {
+          "expr": "rate(ws_hub_messages_delivered_total[5m])",
+          "legendFormat": "messages/s"
+        }
+      ],
+      "datasource": "Prometheus"
+    },
+    {
+      "type": "graph",
+      "title": "Auth Failures by Reason",
+      "targets": [
+        {
+          "expr": "sum by (reason) (rate(ws_hub_auth_failures_total[5m]))",
+          "legendFormat": "{{reason}}"
+        }
+      ],
+      "datasource": "Prometheus"
+    },
+    {
+      "type": "graph",
+      "title": "Incoming & Unknown Drops",
+      "targets": [
+        {
+          "expr": "rate(ws_hub_incoming_drops_total[5m])",
+          "legendFormat": "incoming oversized"
+        },
+        {
+          "expr": "rate(ws_hub_unknown_msg_type_total[5m])",
+          "legendFormat": "unknown type"
+        }
+      ],
+      "datasource": "Prometheus"
+    },
+    {
+      "type": "graph",
+      "title": "JetStream Activity",
+      "targets": [
+        {
+          "expr": "rate(ws_hub_jetstream_acks_total[5m])",
+          "legendFormat": "acks"
+        },
+        {
+          "expr": "rate(ws_hub_jetstream_naks_total[5m])",
+          "legendFormat": "naks"
+        },
+        {
+          "expr": "rate(ws_hub_jetstream_replayed_total[5m])",
+          "legendFormat": "replayed"
+        }
+      ],
+      "datasource": "Prometheus"
+    },
+    {
+      "type": "graph",
+      "title": "Resident Memory",
+      "targets": [
+        {
+          "expr": "process_resident_memory_bytes{job=\"ws-hub\"}",
+          "legendFormat": "RSS bytes"
+        }
+      ],
+      "datasource": "Prometheus"
+    }
+  ]
+}

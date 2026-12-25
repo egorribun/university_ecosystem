@@ -30,6 +30,8 @@ export type AuthContextType = {
   pendingMfa: PendingMfaState | null
   submitMfaChallenge: (payload: SubmitMfaChallengePayload) => Promise<boolean>
   requireMfa: () => Promise<PendingMfaState | null>
+  /** Signs this browser out after the server answered that the session has ended. */
+  endExpiredSession: () => void
   resetEtagCache: () => void
 }
 

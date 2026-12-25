@@ -60,7 +60,7 @@ def test_fetcher_accepts_only_plain_http() -> None:
         "127.0.0.1:19108",
         "http://",
     ):
-        with pytest.raises(probe.ProbeError, match="http://"):
+        with pytest.raises(probe.ProbeError, match="local stand"):
             probe.make_fetcher(bad)
 
 

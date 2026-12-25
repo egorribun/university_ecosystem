@@ -74,6 +74,14 @@ const Login = () => {
           {t("login.logoutUnconfirmed")}
         </p>
       ) : null}
+      {logoutNotice === "session-ended" && !user ? (
+        <p
+          className="mb-6 rounded-xs border border-warning-text/40 bg-warning-text/10 p-3 text-sm"
+          role="alert"
+        >
+          {t("common:errors.sessionEnded")}
+        </p>
+      ) : null}
       {offlineChangesDiscarded && !user ? (
         <p
           className="mb-6 rounded-xs border border-warning-text/40 bg-warning-text/10 p-3 text-sm"

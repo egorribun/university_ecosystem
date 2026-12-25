@@ -812,6 +812,7 @@ also_copy = [
     ".zap",
     "k8s/chaos",
     "k8s/outbox-worker",
+    "k8s/external-secrets",
     "k8s/logging",
     "tools/oasdiff",
     # Generated Go module metadata is read by the dependency-pin contracts. The
