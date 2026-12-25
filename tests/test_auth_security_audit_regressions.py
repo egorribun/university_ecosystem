@@ -531,6 +531,7 @@ async def test_email_change_revokes_every_session_before_commit_and_keeps_tombst
     from app.repositories.auth_repository import AuthRepository
     from app.repositories.unit_of_work import uow_from_session
     from app.repositories.user_repository import UserRepository
+    from app.services.auth.email_change import confirm_email_change_locked
     from app.services.auth_service import AuthService, _hash_token
     from tests.fixtures.auth.auth_fixtures import create_access_token
 
@@ -604,9 +605,13 @@ async def test_email_change_revokes_every_session_before_commit_and_keeps_tombst
     monkeypatch.setattr(db_session, "commit", observe_commit)
     if commit_fails:
         with pytest.raises(RuntimeError, match="simulated database commit failure"):
-            await service.confirm_email_change(test_user, confirmation_token, request)
+            await confirm_email_change_locked(
+                service, test_user, confirmation_token, request
+            )
     else:
-        await service.confirm_email_change(test_user, confirmation_token, request)
+        await confirm_email_change_locked(
+            service, test_user, confirmation_token, request
+        )
 
     assert commit_tombstones == [(1, 1)]
     assert await mock_global_redis.exists(f"revoked:jti:{current_jti}") == 1
