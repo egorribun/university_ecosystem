@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
@@ -30,7 +31,7 @@ from app.core.events import (
     NotificationsRequested,
 )
 from app.core.log_reference import log_reference
-from app.models import Message, News, User
+from app.models import Chat, Message, News, User
 from app.models.chat import chat_participants
 from app.repositories import chat_repository
 from app.services import event_handlers, ws_hub_client
@@ -908,3 +909,42 @@ def test_a_stored_identifier_is_read_back_as_the_same_uuid() -> None:
     identifier = uuid4()
 
     assert event_handlers._required_event_uuid(str(identifier)) == identifier
+
+
+async def test_group_notification_gets_the_sender_with_their_profile(
+    db_session, user_factory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sender = await user_factory(full_name="Alice Sender")
+    chat = Chat(chat_type="group", name="Study")
+    db_session.add(chat)
+    await db_session.flush()
+    await db_session.execute(
+        chat_participants.insert().values(chat_id=chat.id, user_id=sender.id)
+    )
+    message = Message(chat_id=chat.id, sender_id=sender.id, content="hello")
+    db_session.add(message)
+    await db_session.commit()
+    ids = (message.id, chat.id)
+    # A worker session has not read the sender or the profile before.
+    db_session.expunge_all()
+
+    @asynccontextmanager
+    async def factory():
+        yield db_session
+
+    names: list[str] = []
+
+    async def notify(**kwargs: object) -> None:
+        names.append(kwargs["sender"].profile.full_name)
+
+    service = SimpleNamespace(notify_new_message=notify)
+    monkeypatch.setattr(event_handlers, "async_session", factory)
+    monkeypatch.setattr(
+        chat_notification_service, "ChatNotificationService", lambda _db: service
+    )
+
+    await event_handlers.handle_message_sent(
+        MessageSent(message_id=ids[0], chat_id=ids[1])
+    )
+
+    assert names == ["Alice Sender"]
