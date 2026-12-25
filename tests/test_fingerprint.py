@@ -490,3 +490,19 @@ def test_oldest_event_leaves_the_history_when_it_is_full(monkeypatch):
 
     assert [event.user_id for event in detector.get_recent_events()] == users[1:]
     assert detector.get_recent_events(users[0]) == []
+
+
+def test_fingerprint_is_stored_under_fixed_names() -> None:
+    fingerprint = SessionFingerprint(
+        user_agent="agent",
+        accept_language="ru",
+        ip_address="192.0.2.7",
+        fingerprint_hash="digest",
+    )
+
+    assert fingerprint.to_dict() == {
+        "user_agent": "agent",
+        "accept_language": "ru",
+        "ip_address": "192.0.2.7",
+        "fingerprint_hash": "digest",
+    }
