@@ -14,6 +14,7 @@ from app.auth.fingerprint import (
     extract_fingerprint,
     get_suspicious_activity_detector,
 )
+from app.auth.mfa.lifecycle import retire_sign_in_push_subscriptions
 from app.core.config import settings
 from app.core.logging import get_logger
 from app.core.protocols import AsyncDatabaseSession
@@ -87,6 +88,9 @@ class AuthFingerprintService:
                 # can cause subtle header differences (Accept-Language normalization).
                 # Production retains full fingerprint enforcement.
                 if env not in ("testing", "development"):
+                    await retire_sign_in_push_subscriptions(
+                        db, user_id=user.id, session_id=session.id
+                    )
                     session.revoked_at = datetime.now(UTC)
                     if redis_service is None:
                         from app.services.auth.redis_session import RedisSessionService

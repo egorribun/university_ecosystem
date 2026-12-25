@@ -520,6 +520,15 @@ reconciliation proof, and an explicit rollout applies the new values.
   `SHARE ROW EXCLUSIVE` lock on `users`; earlier instances keep working during and
   after the upgrade. Downgrade drops the table, so devices are unknown until their
   next sign-in; stop the upgraded application first.
+- For databases already at `202612220005`, apply `202612220006` before starting
+  the upgraded application. The revision adds the nullable column
+  `push_subscriptions.session_id` without rewriting the table; its brief lock
+  fails after 10 seconds instead of waiting, and earlier instances keep working.
+  Existing subscriptions name no session, so the first password change or reset,
+  email change or ended session of their account deletes them; the browser
+  registers again after its next sign-in
+  ([ADR-004](adr/ADR-004-notification-system.md)). Downgrade drops the column;
+  stop the upgraded application first.
 - Run Alembic in the designated migrator environment, not with the application's
   runtime login:
 

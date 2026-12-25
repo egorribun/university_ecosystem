@@ -1222,6 +1222,8 @@ async def test_api_031_and_032_cli_db_and_infra_hardening(
     monkeypatch.setattr(cli_db, "revoke_sessions_matching", AsyncMock(return_value=0))
     inv_reset = AsyncMock()
     monkeypatch.setattr(cli_db, "invalidate_password_reset_tokens", inv_reset)
+    retire_push = AsyncMock()
+    monkeypatch.setattr(cli_db, "retire_push_subscriptions", retire_push)
 
     candidate_pw = f"Test-{secrets.token_hex(6)}!"
     cli_db.create_admin(
@@ -1237,6 +1239,7 @@ async def test_api_031_and_032_cli_db_and_infra_hardening(
     assert existing_student.role == UserRole.ADMIN
     assert existing_student.is_active is True
     inv_reset.assert_awaited_once()
+    retire_push.assert_awaited_once_with(session, user_id=existing_student.id)
     session.commit.assert_awaited()
 
     # 2. cli/infra.py unwraps TieredCache.l2 and probes S3Storage.exists

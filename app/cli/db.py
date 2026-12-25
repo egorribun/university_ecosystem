@@ -7,7 +7,10 @@ from uuid import UUID
 import typer
 from sqlalchemy import and_, func, select
 
-from app.auth.mfa.lifecycle import invalidate_password_reset_tokens
+from app.auth.mfa.lifecycle import (
+    invalidate_password_reset_tokens,
+    retire_push_subscriptions,
+)
 from app.auth.security import get_password_hash
 from app.core.config import settings
 from app.core.database import async_session
@@ -104,10 +107,12 @@ def create_admin(
                         existing.is_active = True
                     existing.hashed_password = await get_password_hash(password)
                     existing.mfa_epoch = int(existing.mfa_epoch or 0) + 1
-                    # Reset links issued before this password reset must not
-                    # outlive it (User -> reset-token -> session lock order).
-                    # No handler here: a failure leaves the session without a
-                    # commit, so password, epoch and links roll back together.
+                    # Links issued before this password reset must not outlive
+                    # it, nor may push to the devices it signs out (User -> push
+                    # -> reset-token -> session lock order). No handler here: a
+                    # failure leaves the session without a commit, so password,
+                    # epoch, reset links and push rows roll back together.
+                    await retire_push_subscriptions(db, user_id=existing.id)
                     await invalidate_password_reset_tokens(db, user_id=existing.id)
                     revoked_sessions = await revoke_sessions_matching(
                         db=db,
