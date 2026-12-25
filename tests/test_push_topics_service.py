@@ -415,18 +415,19 @@ def test_configured_topics_decide_for_preferences_and_subscription(
     )
 
 
-async def test_an_unloaded_preference_is_not_loaded_while_filtering(
+async def test_a_preference_that_was_not_loaded_does_not_filter_the_subscription(
     db_session, user_factory
 ):
+    topic, other_topic = get_allowed_topics()[:2]
     user_id = (await user_factory()).id
+    db_session.add(models.UserPushTopic(user_id=user_id, topics=[other_topic]))
+    await db_session.commit()
     db_session.expire_all()
     user = (
         await db_session.execute(select(models.User).where(models.User.id == user_id))
     ).scalar_one()
     db_session.expire(user, ["push_topic_preferences"])
     subscription = SimpleNamespace(user=user, topics=None)
-
-    topic = get_allowed_topics()[0]
 
     assert subscription_supports_topic(subscription, topic) is True
     assert "push_topic_preferences" in inspect(user).unloaded
