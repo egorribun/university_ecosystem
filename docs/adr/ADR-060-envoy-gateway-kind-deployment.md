@@ -235,6 +235,14 @@ creates the namespace with an admin token that expires in five minutes
 (`scripts/temporal/namespace-init.sh`, which must share the server's network
 namespace). The chart now has that form (`temporal.server.enabled`): a schema hook Job, the
 server with its authorizer and frontend TLS, and the namespace step as a sidecar.
+The connection to PostgreSQL uses TLS with host verification, which `staging` and
+`production` cannot switch off; Compose stays plaintext inside its private network.
+The chart defaults to 512 history shards, fixed by the first start, as Temporal's
+[small deployment guide](https://docs.temporal.io/self-hosted-guide/small-deployment)
+asks of a production service (Compose keeps 4). In a local container run on
+2026-12-25 the server used about 250 MiB idle and 297 MiB after 600 workflow starts
+with 512 shards (97 and 130 MiB with 4), so the chart requests 384 MiB under a
+1 GiB limit. No load test with workers has run.
 It needs an external PostgreSQL and an https JWKS URL, which the kind cluster does
 not offer. So this slice still runs the
 `temporal server start-dev` command of the pinned admin-tools image: in-memory state,

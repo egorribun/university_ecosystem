@@ -6,9 +6,21 @@ database address and the history shard count are replaced here.
 */}}
 {{- $server := .Values.temporal.server }}
 {{- $secretName := required "temporal.server.existingSecret must be set" $server.existingSecret }}
+{{- $tls := $server.database.tls }}
+{{- $serverKeys := list "db-password" "jwks-ca.crt" "tls.crt" "tls.key" }}
+{{- $connect := "connectProtocol: \"tcp\"" }}
+{{- if $tls.enabled }}
+{{- /* Both datastores verify PostgreSQL the same way; an empty caKey means the system roots. */}}
+{{- $connect = printf "%s\n        tls:\n          enabled: true\n          enableHostVerification: %v" $connect $tls.hostVerification }}
+{{- if $tls.caKey }}
+{{- $connect = printf "%s\n          caFile: \"/run/secrets/%s/%s\"" $connect $secretName $tls.caKey }}
+{{- $serverKeys = uniq (append $serverKeys $tls.caKey) }}
+{{- end }}
+{{- end }}
 {{- $config := .Files.Get "files/temporal/config.yaml"
   | replace "postgres:5432" (printf "%s:%v" $server.database.host $server.database.port)
-  | replace "numHistoryShards: 4" (printf "numHistoryShards: %v" (int $server.numHistoryShards)) }}
+  | replace "numHistoryShards: 4  # dev-sized; production uses 512+" (printf "numHistoryShards: %v" (int $server.numHistoryShards))
+  | replace "connectProtocol: \"tcp\"" $connect }}
 {{- $entrypoint := .Files.Get "files/temporal/entrypoint.sh" }}
 {{- $namespaceInit := .Files.Get "files/temporal/namespace-init.sh" }}
 {{- $jwksPort := include "university-ecosystem.endpointPort" $server.jwks.url | default "443" }}
@@ -160,7 +172,7 @@ spec:
               readOnly: true
             - name: tmp
               mountPath: /tmp
-            {{- include "university-ecosystem.secretVolumeMounts" (dict "secrets" (list (dict "id" "temporal" "secretName" $secretName "keys" (list "db-password" "jwks-ca.crt" "tls.crt" "tls.key")))) | nindent 12 }}
+            {{- include "university-ecosystem.secretVolumeMounts" (dict "secrets" (list (dict "id" "temporal" "secretName" $secretName "keys" $serverKeys))) | nindent 12 }}
         # Shares the server's network namespace, as in Compose. The pod becomes
         # Ready only after the namespace is verified with an authenticated call.
         - name: namespace-init
@@ -231,7 +243,7 @@ spec:
           emptyDir:
             medium: Memory
             sizeLimit: 1Mi
-        {{- include "university-ecosystem.secretVolumes" (dict "secrets" (list (dict "id" "temporal" "secretName" $secretName "keys" (list "db-password" "jwks-ca.crt" "tls.crt" "tls.key")))) | nindent 8 }}
+        {{- include "university-ecosystem.secretVolumes" (dict "secrets" (list (dict "id" "temporal" "secretName" $secretName "keys" $serverKeys))) | nindent 8 }}
         - name: namespace-ca
           secret:
             secretName: {{ $secretName | quote }}

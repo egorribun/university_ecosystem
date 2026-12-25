@@ -70626,8 +70626,8 @@ _TEMPORALCHART_PINS = {
             " bb 49 72 2b 3a 56 84 76 cf 2c 3a 54 6e 61 31 32"
         ),
         bytes.fromhex(
-            "27 fd 82 72 ec 5a e4 8c 3f d6 0f 56 5d ad 89 3a"
-            " d7 9d 75 d2 c9 e6 48 76 91 85 c3 81 c7 3a 50 2b"
+            "1d 89 e3 e7 7e 71 b8 94 09 9a d0 ce 25 75 3d dc"
+            " 37 77 3c cc c3 ae bb 83 2a 0a 20 69 c6 c1 72 4d"
         ),
     ),
     _TEMPORALCHART_SCHEMA: (
@@ -70636,8 +70636,8 @@ _TEMPORALCHART_PINS = {
             " cb 56 2b 74 e7 77 7b 45 f8 dd 4e 06 87 04 55 4a"
         ),
         bytes.fromhex(
-            "81 24 38 a3 ef ef 11 f7 5a 38 6e 85 de 46 3a 72"
-            " 06 77 0f 16 21 61 50 0a 21 c1 05 93 15 3c b6 6b"
+            "53 7b dc 7e 71 a0 ae cf 9d 14 42 96 9e 90 a1 ed"
+            " 4e a8 37 d7 16 4f 4d be 90 7d 64 03 c4 cc 15 f9"
         ),
     ),
     _TEMPORALCHART_PROCESSOR: (
@@ -70646,8 +70646,8 @@ _TEMPORALCHART_PINS = {
             " a0 6b 36 32 39 5d 19 83 eb 5b 88 72 33 12 95 1c"
         ),
         bytes.fromhex(
-            "f1 bb 3b ad 03 7f c2 65 ee e5 cc 91 a3 47 e5 c8"
-            " 15 92 92 49 84 85 5d 5c a2 92 4b b0 44 aa 63 5d"
+            "ec 1f 5c d9 cd 55 b9 27 1f 91 7f 14 71 25 b0 bd"
+            " 47 16 6b 0b a5 bc 78 ae 6a 04 ef 35 6d 8e 69 d9"
         ),
     ),
 }
@@ -70670,8 +70670,16 @@ _TEMPORALCHART_REVERSALS = {
                 b"    database:\n"
                 b'      host: ""\n'
                 b"      port: 5432\n"
+                b"      # TLS from the server and the schema Job to PostgreSQL. The host name is\n"
+                b"      # checked against database.host. caKey names the key of existingSecret\n"
+                b"      # that holds the CA of the database certificate; empty uses the system\n"
+                b"      # roots. staging and production refuse to render without TLS and the check.\n"
+                b"      tls:\n"
+                b"        enabled: true\n"
+                b"        hostVerification: true\n"
+                b'        caKey: ""\n'
                 b"    # Fixed at the first start of a cluster; Temporal cannot change it later.\n"
-                b"    numHistoryShards: 4\n"
+                b"    numHistoryShards: 512\n"
                 b"    # JWKS that verifies the callers' tokens. The URL must use https and the\n"
                 b"    # NetworkPolicy admits only the listed CIDRs on its port.\n"
                 b"    jwks:\n"
@@ -70680,10 +70688,12 @@ _TEMPORALCHART_REVERSALS = {
                 b"    # Required when enabled. Keys: db-password, tls.crt, tls.key, ca.crt,\n"
                 b"    # jwks-ca.crt (the staging name is university-temporal-server).\n"
                 b'    existingSecret: ""\n'
+                b"    # Measured 2026-12-25 with 512 shards: about 250 MiB idle, 297 MiB after\n"
+                b"    # starting 600 workflows (4 shards: 97 and 130 MiB).\n"
                 b"    resources:\n"
                 b"      requests:\n"
                 b"        cpu: 100m\n"
-                b"        memory: 256Mi\n"
+                b"        memory: 384Mi\n"
                 b"      limits:\n"
                 b"        cpu: 500m\n"
                 b"        memory: 1Gi\n"
@@ -70747,6 +70757,22 @@ _TEMPORALCHART_REVERSALS = {
                 b'                  "type": "integer",\n'
                 b'                  "minimum": 1,\n'
                 b'                  "maximum": 65535\n'
+                b"                },\n"
+                b'                "tls": {\n'
+                b'                  "type": "object",\n'
+                b'                  "additionalProperties": false,\n'
+                b'                  "properties": {\n'
+                b'                    "enabled": {\n'
+                b'                      "type": "boolean"\n'
+                b"                    },\n"
+                b'                    "hostVerification": {\n'
+                b'                      "type": "boolean"\n'
+                b"                    },\n"
+                b'                    "caKey": {\n'
+                b'                      "type": "string",\n'
+                b'                      "pattern": "^[A-Za-z0-9._-]*$"\n'
+                b"                    }\n"
+                b"                  }\n"
                 b"                }\n"
                 b"              }\n"
                 b"            },\n"
@@ -70833,7 +70859,7 @@ _TEMPORALCHART_REVERSALS = {
         (
             (
                 b"            - name: FP_TEMPORAL_TLS_DISABLED\n"
-                b'              value: {{ .Values.fileProcessor.config.temporalTLSDisabled | quote }}{{- include "university-ecosystem.temporalTrustEnv" . | nindent 12 }}\n'
+                b'              value: {{ .Values.fileProcessor.config.temporalTLSDisabled | quote }}{{- if .Values.temporal.server.enabled }}{{ include "university-ecosystem.temporalTrustEnv" . | nindent 12 }}{{- end }}\n'
                 b"            - name: FP_MINIO_SECURE\n"
             ),
             (

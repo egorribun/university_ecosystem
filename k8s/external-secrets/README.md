@@ -1,6 +1,6 @@
 # ExternalSecrets for Staging Helm Releases
 
-This directory declares `external-secrets.io/v1` `ExternalSecret` manifests covering the application `Secret` objects and keys read by the default rendered staging templates of `charts/university-ecosystem` (`values-staging.yaml`) and `charts/revocation-store` (`values-staging.yaml`), plus the two Secrets of the in-chart Temporal server (`temporal.server.enabled`, off by default; drop their two lines from `kustomization.yaml` while it is off).
+This directory declares `external-secrets.io/v1` `ExternalSecret` manifests covering the application `Secret` objects and keys read by the default rendered staging templates of `charts/university-ecosystem` (`values-staging.yaml`) and `charts/revocation-store` (`values-staging.yaml`), plus the two Secrets of the in-chart Temporal server. That server is off by default, so its two manifests are not part of `kustomization.yaml`: where `temporal.server.enabled=true`, apply `temporal/` as well (`kubectl apply -k k8s/external-secrets/temporal`).
 
 - **API version**: `external-secrets.io/v1` (replaces `v1beta1`, which External Secrets Operator 3.0 removed).
 - **Secret store**: `ClusterSecretStore/vault-store` with `refreshInterval: 1m`.
@@ -87,7 +87,7 @@ This directory declares `external-secrets.io/v1` `ExternalSecret` manifests cove
 
 - profile.toml
 
-The admin token inside `profile.toml` expires after five minutes, so write it to the path just before the first install and leave the property expired afterwards. The pod mounts this Secret as optional.
+The admin token inside `profile.toml` expires after five minutes, so write it to the path just before the first install. An expired value left in the path does no harm: a restart verifies the namespace with the worker token. The pod mounts this Secret as optional. Minting and recovery: `docs/runbooks/temporal-network-access.md`.
 
 ## Extra properties in a path
 

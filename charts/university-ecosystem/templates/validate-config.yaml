@@ -542,6 +542,9 @@
   {{- if not $temporal.database.host -}}
     {{- fail "temporal.server.database.host must be set when temporal.server.enabled" -}}
   {{- end -}}
+  {{- if and (has .Values.global.environment (list "staging" "production")) (not (and $temporal.database.tls.enabled $temporal.database.tls.hostVerification)) -}}
+    {{- fail "temporal.server.database.tls.enabled and tls.hostVerification must be true in staging/production" -}}
+  {{- end -}}
   {{- if not (regexMatch "^https://[A-Za-z0-9.-]+(:[0-9]{1,5})?/[A-Za-z0-9._~/-]*$" $temporal.jwks.url) -}}
     {{- fail "temporal.server.jwks.url must be an https URL without credentials or a query" -}}
   {{- end -}}

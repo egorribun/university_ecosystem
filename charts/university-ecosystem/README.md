@@ -417,7 +417,12 @@ Before enabling it:
 1. Create the role `ue_temporal` and the databases `temporal` and
    `temporal_visibility` on an external PostgreSQL
    (`infrastructure/postgres-roles/`), and set `temporal.server.database.host`.
-   The connection uses no TLS, as in Compose.
+   The server and the schema Job use TLS and check the certificate against that
+   host name (`database.tls`). For a private CA put it in the Secret of step 2
+   and name its key in `database.tls.caKey`; empty means the system roots.
+   `staging` and `production` refuse to render without TLS and the check. Only a
+   development installation may switch them off. There is no separate server
+   name setting: Temporal v1.30.7 ignores one for PostgreSQL.
 2. Name a Secret in `temporal.server.existingSecret` with `db-password`,
    `tls.crt` and `tls.key` (certificate for the DNS name `temporal`), `ca.crt`
    (its CA, which the file processor trusts) and `jwks-ca.crt` (CA of the JWKS
@@ -435,9 +440,25 @@ Before enabling it:
    `temporalTLSDisabled=false`. Callers present no client certificate: the JWT
    authorizer identifies them, as in `docker-compose.prod-tls.yml`.
 
-`numHistoryShards` (default 4) cannot change after the first start.
-`k8s/external-secrets/` holds the two `ExternalSecret` manifests. No live
-cluster has run this server.
+Things to know before and after the first start:
+
+- `numHistoryShards` (default 512) is fixed by the first start. Another value
+  needs a new, empty Temporal database. Temporal's
+  [small deployment guide](https://docs.temporal.io/self-hosted-guide/small-deployment)
+  sets 512 for a small production service; 4, which Compose uses, is meant for
+  development. The server then used about 297 MiB after 600 workflow starts
+  (request 384 MiB, limit 1 GiB); no load test with workers has run.
+- The file processor's token and the admin token are signed with the backend's
+  RS256 key, the key that also signs user sessions. Whoever holds that key is a
+  Temporal administrator, as in Compose.
+- The Service name `temporal` is fixed (certificate and configuration name it),
+  so one namespace holds one release with this server and no other Service of
+  that name.
+- Minting, expiry, rotation and restarts:
+  [Temporal network access](../../docs/runbooks/temporal-network-access.md#tokens-and-restarts-in-the-helm-chart).
+
+`k8s/external-secrets/temporal/` holds the two `ExternalSecret` manifests. No
+live cluster has run this server.
 
 ## Frontend SSR over SPIFFE mTLS
 

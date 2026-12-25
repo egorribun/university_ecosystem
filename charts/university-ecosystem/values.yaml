@@ -899,8 +899,16 @@ temporal:
     database:
       host: ""
       port: 5432
+      # TLS from the server and the schema Job to PostgreSQL. The host name is
+      # checked against database.host. caKey names the key of existingSecret
+      # that holds the CA of the database certificate; empty uses the system
+      # roots. staging and production refuse to render without TLS and the check.
+      tls:
+        enabled: true
+        hostVerification: true
+        caKey: ""
     # Fixed at the first start of a cluster; Temporal cannot change it later.
-    numHistoryShards: 4
+    numHistoryShards: 512
     # JWKS that verifies the callers' tokens. The URL must use https and the
     # NetworkPolicy admits only the listed CIDRs on its port.
     jwks:
@@ -909,10 +917,12 @@ temporal:
     # Required when enabled. Keys: db-password, tls.crt, tls.key, ca.crt,
     # jwks-ca.crt (the staging name is university-temporal-server).
     existingSecret: ""
+    # Measured 2026-12-25 with 512 shards: about 250 MiB idle, 297 MiB after
+    # starting 600 workflows (4 shards: 97 and 130 MiB).
     resources:
       requests:
         cpu: 100m
-        memory: 256Mi
+        memory: 384Mi
       limits:
         cpu: 500m
         memory: 1Gi

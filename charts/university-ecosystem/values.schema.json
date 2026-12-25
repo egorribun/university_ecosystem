@@ -2688,6 +2688,22 @@
                   "type": "integer",
                   "minimum": 1,
                   "maximum": 65535
+                },
+                "tls": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "enabled": {
+                      "type": "boolean"
+                    },
+                    "hostVerification": {
+                      "type": "boolean"
+                    },
+                    "caKey": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z0-9._-]*$"
+                    }
+                  }
                 }
               }
             },

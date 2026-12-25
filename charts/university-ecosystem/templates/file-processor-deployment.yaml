@@ -90,7 +90,7 @@ spec:
             - name: FP_TEMPORAL_HOST
               value: {{ .Values.fileProcessor.config.temporalHost | quote }}
             - name: FP_TEMPORAL_TLS_DISABLED
-              value: {{ .Values.fileProcessor.config.temporalTLSDisabled | quote }}{{- include "university-ecosystem.temporalTrustEnv" . | nindent 12 }}
+              value: {{ .Values.fileProcessor.config.temporalTLSDisabled | quote }}{{- if .Values.temporal.server.enabled }}{{ include "university-ecosystem.temporalTrustEnv" . | nindent 12 }}{{- end }}
             - name: FP_MINIO_SECURE
               value: {{ .Values.fileProcessor.config.minioSecure | quote }}
             - name: FP_PROCESSING_CAPABILITY_SECRET_FILE

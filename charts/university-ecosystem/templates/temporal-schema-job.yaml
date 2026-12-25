@@ -1,6 +1,11 @@
 {{- if .Values.temporal.server.enabled }}
 {{- $server := .Values.temporal.server }}
 {{- $secretName := required "temporal.server.existingSecret must be set" $server.existingSecret }}
+{{- $tls := $server.database.tls }}
+{{- $schemaKeys := list "db-password" }}
+{{- if and $tls.enabled $tls.caKey }}
+{{- $schemaKeys = uniq (append $schemaKeys $tls.caKey) }}
+{{- end }}
 # The schema Job runs before the release resources exist, so its isolation is a
 # hook of a lower weight, as for the migration Job.
 apiVersion: networking.k8s.io/v1
@@ -105,6 +110,18 @@ spec:
               value: {{ $server.database.port | quote }}
             - name: SQL_USER
               value: ue_temporal
+            {{- if $tls.enabled }}
+            - name: SQL_TLS
+              value: "true"
+            {{- if not $tls.hostVerification }}
+            - name: SQL_TLS_DISABLE_HOST_VERIFICATION
+              value: "true"
+            {{- end }}
+            {{- if $tls.caKey }}
+            - name: SQL_TLS_CA_FILE
+              value: {{ printf "/run/secrets/%s/%s" $secretName $tls.caKey | quote }}
+            {{- end }}
+            {{- end }}
             - name: HOME
               value: /tmp
           securityContext:
@@ -117,11 +134,11 @@ spec:
           volumeMounts:
             - name: tmp
               mountPath: /tmp
-            {{- include "university-ecosystem.secretVolumeMounts" (dict "secrets" (list (dict "id" "temporal" "secretName" $secretName "keys" (list "db-password")))) | nindent 12 }}
+            {{- include "university-ecosystem.secretVolumeMounts" (dict "secrets" (list (dict "id" "temporal" "secretName" $secretName "keys" $schemaKeys))) | nindent 12 }}
       volumes:
         - name: tmp
           emptyDir:
             medium: Memory
             sizeLimit: 16Mi
-        {{- include "university-ecosystem.secretVolumes" (dict "secrets" (list (dict "id" "temporal" "secretName" $secretName "keys" (list "db-password")))) | nindent 8 }}
+        {{- include "university-ecosystem.secretVolumes" (dict "secrets" (list (dict "id" "temporal" "secretName" $secretName "keys" $schemaKeys))) | nindent 8 }}
 {{- end }}
