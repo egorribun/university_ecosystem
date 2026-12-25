@@ -236,3 +236,35 @@ describe("ActivityExportButton keyboard", () => {
     expect(screen.getByRole("menu")).toBeVisible()
   })
 })
+
+describe("ActivityExportButton outside-click listener", () => {
+  it("is removed when the menu closes and when the component goes away", async () => {
+    const user = userEvent.setup()
+    const added = vi.spyOn(document, "addEventListener")
+    const removed = vi.spyOn(document, "removeEventListener")
+    const mouseDownListeners = (spy: typeof added | typeof removed) =>
+      spy.mock.calls.filter(([type]) => type === "mousedown").map(([, listener]) => listener)
+    const view = renderButton()
+    const trigger = screen.getByRole("button", { name: "Export" })
+
+    // The listeners added by opening the menu are the menu's own.
+    const openMenuAndCollect = async () => {
+      added.mockClear()
+      await user.click(trigger)
+      expect(screen.getByRole("menu")).toBeVisible()
+      const own = mouseDownListeners(added)
+      expect(own.length).toBeGreaterThan(0)
+      return own
+    }
+
+    const first = await openMenuAndCollect()
+    await user.click(trigger)
+    expect(screen.queryByRole("menu")).toBeNull()
+    expect(mouseDownListeners(removed)).toEqual(expect.arrayContaining(first))
+
+    const second = await openMenuAndCollect()
+    removed.mockClear()
+    view.unmount()
+    expect(mouseDownListeners(removed)).toEqual(expect.arrayContaining(second))
+  })
+})
