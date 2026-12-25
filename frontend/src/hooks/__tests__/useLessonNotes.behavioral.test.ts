@@ -39,11 +39,12 @@ vi.mock("idb-keyval", () => ({
   del: idb.del,
 }))
 
+// Bounded: a load that restarts without end stops at an open that never settles.
+const databaseOpens = vi.hoisted(() => ({ count: 0 }))
 vi.mock("@/db/lazy", () => {
-  // Bounded: a load that restarts without end stops at an open that never settles.
-  let opens = 0
   return {
-    getDatabaseLazily: (): unknown => (++opens > 1000 ? new Promise(() => {}) : database.open()),
+    getDatabaseLazily: (): unknown =>
+      ++databaseOpens.count > 1000 ? new Promise(() => {}) : database.open(),
   }
 })
 
@@ -84,11 +85,10 @@ async function flushMicrotasks(turns = 8) {
   })
 }
 
-// RxDB is unavailable. A load that restarts without end then stops at an open
-// that never settles, so it fails its assertions instead of spinning.
 let previousAuthState: ReturnType<typeof useAuthStore.getState>
 
 beforeEach(() => {
+  databaseOpens.count = 0
   vi.useRealTimers()
   setGeneration(null)
   previousAuthState = useAuthStore.getState()

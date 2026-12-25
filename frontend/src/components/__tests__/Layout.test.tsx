@@ -105,7 +105,8 @@ describe("Layout", () => {
 
   it("enables the route entrance once the app reports that it hydrated", () => {
     routerState.router = routerAt("/news", "/dashboard")
-    const listen = vi.spyOn(window, "removeEventListener")
+    const added = vi.spyOn(window, "addEventListener")
+    const removed = vi.spyOn(window, "removeEventListener")
     const { container, unmount } = render(<Layout>News</Layout>)
     expect(container.firstElementChild).toHaveAttribute("data-motion-initial", "false")
 
@@ -116,8 +117,12 @@ describe("Layout", () => {
 
     expect(container.firstElementChild).toHaveAttribute("data-motion-initial", "hidden")
     unmount()
-    expect(listen).toHaveBeenCalledWith(APP_HYDRATED_EVENT, expect.any(Function))
-    listen.mockRestore()
+    const listeners = (calls: unknown[][]) =>
+      calls.filter(([type]) => type === APP_HYDRATED_EVENT).map(([, listener]) => listener)
+    expect(listeners(added.mock.calls)).not.toHaveLength(0)
+    expect(listeners(removed.mock.calls)).toEqual(listeners(added.mock.calls))
+    added.mockRestore()
+    removed.mockRestore()
   })
 
   it("renders on the server without an entrance, whatever the browser sentinel says", () => {

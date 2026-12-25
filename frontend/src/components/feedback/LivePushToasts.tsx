@@ -331,7 +331,7 @@ export default function LivePushToasts() {
       createToastEnqueueCallback(seenToastIdsRef, (entry) => {
         setQueue((prev) => {
           const next = [...prev, entry]
-          // Past the cap, the oldest messages still waiting behind the shown one go.
+          // Past the cap the next in line stays, and the oldest after it go.
           next.splice(1, next.length - MAX_TOAST_QUEUE)
           return next
         })
@@ -365,6 +365,8 @@ export default function LivePushToasts() {
     activeIdentityRef.current = identitySnapshot
     setQueue([])
     setCurrent(null)
+    // Left open, the timer would later close a toast of the new account.
+    setOpen(false)
     seenToastIdsRef.current.clear()
     clearCloseTimer(closeTimerRef.current)
     closeTimerRef.current = null

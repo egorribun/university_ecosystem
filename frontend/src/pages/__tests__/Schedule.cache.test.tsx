@@ -96,15 +96,16 @@ vi.mock("@/api/client", () => ({
   },
 }))
 
+// Bounded: a load that restarts without end stops at an open that never settles.
+const databaseOpens = vi.hoisted(() => ({ count: 0 }))
 vi.mock("@/db/lazy", () => {
-  // Bounded: a load that restarts without end stops at an open that never settles.
-  let opens = 0
   const open = async () => ({
     schedule: { bulkUpsert: async () => {} },
     notes: { find: () => ({ exec: async () => [] }) },
   })
   return {
-    getDatabaseLazily: (): unknown => (++opens > 1000 ? new Promise(() => {}) : open()),
+    getDatabaseLazily: (): unknown =>
+      ++databaseOpens.count > 1000 ? new Promise(() => {}) : open(),
   }
 })
 
@@ -145,6 +146,7 @@ async function renderSchedule(Page: ComponentType = Schedule) {
 
 describe("Schedule cache handling", () => {
   beforeEach(() => {
+    databaseOpens.count = 0
     localStorage.clear()
     acceptBrowserSessionGeneration()
     useAuthStore.setState({ user: null, loading: true })

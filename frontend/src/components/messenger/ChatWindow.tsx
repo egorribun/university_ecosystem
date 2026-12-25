@@ -287,8 +287,8 @@ export const ChatWindow = memo(function ChatWindow({
   const didInitialScrollRef = useRef(false)
   // Whether the history opened before its unread divider was known, so it may
   // still move there; and whether the reader has scrolled it since it opened.
-  const awaitingUnreadDividerRef = useRef<boolean>(undefined)
-  const readerScrolledRef = useRef<boolean>(undefined)
+  const awaitingUnreadDividerRef = useRef(false)
+  const readerScrolledRef = useRef(false)
   // Search results replace the history, so only the full history opens at the
   // divider (the row index the virtualizer scrolls to).
   const unreadDividerIndex = isSearchActive

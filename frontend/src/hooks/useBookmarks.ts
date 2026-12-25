@@ -187,12 +187,9 @@ function writeBookmarkRecords(): void {
   }
 }
 
-function persistMergedState(): boolean {
-  const changed = replaceRecords(
-    pruneTombstones(mergeRecords(bookmarkRecords, loadFromStorage(activeScope)))
-  )
+function persistMergedState(): void {
+  replaceRecords(pruneTombstones(mergeRecords(bookmarkRecords, loadFromStorage(activeScope))))
   writeBookmarkRecords()
-  return changed
 }
 
 function resetForScope(nextScope: string | null) {

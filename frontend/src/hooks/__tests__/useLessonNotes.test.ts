@@ -42,12 +42,12 @@ vi.mock("@/app/logger", async (orig) => ({
   ...(await orig<_MockedModuleType1>()),
   logError: vi.fn(),
 }))
+// Bounded: a load that restarts without end stops at an open that never settles.
+const databaseOpens = vi.hoisted(() => ({ count: 0 }))
 vi.mock("@/db/lazy", () => {
-  // Bounded: a load that restarts without end stops at an open that never settles.
-  let opens = 0
   return {
     getDatabaseLazily: (): unknown =>
-      ++opens > 1000 ? new Promise(() => {}) : dbState.getDatabase(),
+      ++databaseOpens.count > 1000 ? new Promise(() => {}) : dbState.getDatabase(),
     resetDatabaseForTesting: vi.fn(async () => {}),
   }
 })
@@ -92,6 +92,7 @@ async function finishDeferredRead(
 let previousAuthState: ReturnType<typeof useAuthStore.getState>
 
 beforeEach(() => {
+  databaseOpens.count = 0
   vi.useRealTimers()
   previousAuthState = useAuthStore.getState()
   useAuthStore.setState({

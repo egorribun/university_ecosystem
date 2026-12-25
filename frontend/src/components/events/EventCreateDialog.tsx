@@ -98,8 +98,7 @@ export function EventCreateDialog({ open, onClose, onCreated, language }: EventC
   const [isCreating, setIsCreating] = useState(false)
   const [creationFailed, setCreationFailed] = useState(false)
   const [discardConfirmationOpen, setDiscardConfirmationOpen] = useState(false)
-  // Flipping it remounts the dialog, which arms its focus trap again.
-  const [dialogTrapReset, setDialogTrapReset] = useState<boolean>()
+  const [dialogTrapVersion, setDialogTrapVersion] = useState(0)
   const submitGenerationRef = useRef(0)
   const createButtonRef = useRef<HTMLButtonElement>(null)
 
@@ -162,7 +161,7 @@ export function EventCreateDialog({ open, onClose, onCreated, language }: EventC
     if (isCreating) {
       // Escape deactivates the focus trap. Remounting the visible dialog restores
       // keyboard containment without changing the draft or pending request.
-      setDialogTrapReset((current) => !current)
+      setDialogTrapVersion((current) => current + 1)
       return
     }
     if (
@@ -236,7 +235,7 @@ export function EventCreateDialog({ open, onClose, onCreated, language }: EventC
 
   return (
     <Dialog
-      key={`${discardConfirmationOpen}-${dialogTrapReset}`}
+      key={`${discardConfirmationOpen ? "discard-confirmation" : "event-create"}-${dialogTrapVersion}`}
       open={open}
       onClose={discardConfirmationOpen ? keepEditing : requestClose}
       maxWidth="lg"

@@ -1509,14 +1509,15 @@ describe("ChatWindow motion and layout mutation contract", () => {
 
     render(<ChatWindow messages={messages} />)
 
-    // The list hands wheel and touch to one handler; React's own listeners differ per type.
-    const callsOf = (type: string) => listen.mock.calls.filter(([event]) => event === type)
-    const wheel = callsOf("wheel").find(([, handler]) =>
-      callsOf("touchmove").some(([, other]) => other === handler)
-    )!
-    const touch = callsOf("touchmove").find(([, handler]) => handler === wheel[1])!
-    expect(wheel[2]).toEqual({ passive: true })
-    expect(touch[2]).toEqual({ passive: true })
+    const list = screen.getByRole("log")
+    for (const type of ["wheel", "touchmove"]) {
+      const passive = listen.mock.calls.flatMap(([event, , options], index) =>
+        event === type && listen.mock.instances[index] === list ? [options] : []
+      )
+      // A listener that could cancel these would make the browser wait for it.
+      expect(passive.length).toBeGreaterThan(0)
+      for (const options of passive) expect(options).toEqual({ passive: true })
+    }
     listen.mockRestore()
   })
 })

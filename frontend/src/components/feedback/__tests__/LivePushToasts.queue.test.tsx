@@ -136,4 +136,18 @@ describe("LivePushToasts queue", () => {
 
     expect(shownTitle()).toBe("For B")
   })
+
+  it("keeps the next account's message after the previous account's toast would have expired", () => {
+    render(<LivePushToasts />)
+    act(() => send(worker, USER_A!.id, "For A"))
+    expect(shownTitle()).toBe("For A")
+
+    act(() => useAuthStore.setState({ user: USER_B }))
+    // Longer than any toast stays on screen.
+    act(() => vi.advanceTimersByTime(TIMEOUTS.TOAST_LONG + 100))
+    act(() => send(worker, USER_B!.id, "For B"))
+    act(() => vi.advanceTimersByTime(400))
+
+    expect(shownTitle()).toBe("For B")
+  })
 })

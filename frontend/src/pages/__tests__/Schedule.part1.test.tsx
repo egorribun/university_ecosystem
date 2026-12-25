@@ -271,9 +271,9 @@ vi.mock("@/hooks/useScrollToElement", () => ({
   useScrollToElement: vi.fn(),
 }))
 
+// Bounded: a load that restarts without end stops at an open that never settles.
+const databaseOpens = vi.hoisted(() => ({ count: 0 }))
 vi.mock("@/db/lazy", () => {
-  // Bounded: a load that restarts without end stops at an open that never settles.
-  let opens = 0
   const open = async () => ({
     schedule: { bulkUpsert: async () => undefined },
     notes: {
@@ -286,7 +286,8 @@ vi.mock("@/db/lazy", () => {
     },
   })
   return {
-    getDatabaseLazily: (): unknown => (++opens > 1000 ? new Promise(() => {}) : open()),
+    getDatabaseLazily: (): unknown =>
+      ++databaseOpens.count > 1000 ? new Promise(() => {}) : open(),
   }
 })
 
@@ -417,6 +418,7 @@ function openGoogleCalendarMenuItem() {
 
 describe("Schedule page orchestration and filtering", () => {
   beforeEach(() => {
+    databaseOpens.count = 0
     localStorage.clear()
     localStorage.setItem("ue:language", "en")
     acceptBrowserSessionGeneration()
