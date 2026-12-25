@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import uuid
+from datetime import UTC, datetime
 from hashlib import sha256
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -243,3 +244,99 @@ async def test_push_subscribe_ip_limit_keys_on_trusted_gateway_client(
 
     assert "ip:203.0.113.8" in identifiers
     assert "ip:10.0.0.5" not in identifiers
+
+
+def _missing(field: str, key: str, locale: str) -> dict[str, str]:
+    return {"field": field, "message": f"{key} [{locale}]"}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("locale", ["en", "ru"])
+async def test_every_rejected_subscription_field_is_listed_in_the_caller_locale(
+    monkeypatch: pytest.MonkeyPatch, locale: str
+) -> None:
+    monkeypatch.setattr(
+        notifications, "translate", lambda key, *, locale: f"{key} [{locale}]"
+    )
+    payload = PushSubscriptionIn.model_construct(
+        endpoint="  ", keys=SimpleNamespace(p256dh=" ", auth=""), topics=None
+    )
+
+    with pytest.raises(HTTPException) as caught:
+        await notifications._validate_subscription_payload(payload, locale=locale)
+
+    prefix = "notifications.push.validation."
+    assert caught.value.status_code == 400
+    assert caught.value.detail == {
+        "error": "invalid_subscription",
+        "message": f"errors.push.subscription_validation_failed [{locale}]",
+        "fields": [
+            _missing("endpoint", prefix + "endpoint_required", locale),
+            _missing("keys.p256dh", prefix + "keys_p256dh_required", locale),
+            _missing("keys.auth", prefix + "keys_auth_required", locale),
+        ],
+    }
+
+
+@pytest.mark.asyncio
+async def test_a_refused_endpoint_is_reported_as_invalid(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        notifications, "translate", lambda key, *, locale: f"{key} [{locale}]"
+    )
+    payload = PushSubscriptionIn.model_construct(
+        endpoint="http://push.example.test/plain",
+        keys=SimpleNamespace(p256dh="synthetic-p256dh", auth="synthetic-auth"),
+        topics=None,
+    )
+
+    with pytest.raises(HTTPException) as caught:
+        await notifications._validate_subscription_payload(payload, locale="en")
+
+    assert caught.value.detail["fields"] == [
+        _missing("endpoint", "notifications.push.validation.endpoint_invalid", "en")
+    ]
+
+
+def _device_record(**overrides: object) -> SimpleNamespace:
+    values: dict[str, object] = {
+        "id": uuid.uuid4(),
+        "user_id": uuid.uuid4(),
+        "endpoint": "https://push.example.test/device",
+        "p256dh": "synthetic-p256dh",
+        "auth": "synthetic-auth",
+        "user_agent": None,
+        "last_seen_at": datetime(2026, 1, 6, tzinfo=UTC),
+        "topics": None,
+    }
+    return SimpleNamespace(**(values | overrides))
+
+
+def test_a_missing_creation_time_falls_back_to_the_last_seen_time() -> None:
+    result = notifications._serialize_subscription(_device_record())
+
+    assert result.created_at == datetime(2026, 1, 6, tzinfo=UTC)
+
+
+def test_a_record_without_any_time_is_stamped_with_an_aware_now(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    clock = MagicMock()
+    clock.now.return_value = datetime(2026, 2, 1, tzinfo=UTC)
+    monkeypatch.setattr(notifications, "datetime", clock)
+    monkeypatch.setattr(notifications.PushSubscriptionOut, "model_validate", dict)
+
+    data = notifications._serialize_subscription(_device_record(last_seen_at=None))
+
+    assert data["created_at"] == datetime(2026, 2, 1, tzinfo=UTC)
+    clock.now.assert_called_once_with(UTC)
+
+
+def test_the_stored_creation_time_wins_over_the_last_seen_time() -> None:
+    record = _device_record(created_at=datetime(2025, 12, 1, tzinfo=UTC))
+
+    result = notifications._serialize_subscription(record)
+
+    assert result.created_at == datetime(2025, 12, 1, tzinfo=UTC)
+    assert result.updated_at == datetime(2026, 1, 6, tzinfo=UTC)
