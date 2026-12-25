@@ -29,21 +29,31 @@ mechanism that writes the StoredEvent in the first place).
 from __future__ import annotations
 
 import uuid
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from types import SimpleNamespace
+from typing import ClassVar
 
 import pytest
 from sqlalchemy import event as sa_event
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from app.core import events
 from app.core.events import (
+    DomainEvent,
+    EventEmitterMixin,
+    EventMetadata,
     MessageSent,
     _persist_captured_events,
     capture_domain_events,
     capture_on_commit,
     register_event_listeners,
 )
+from app.core.tenant import set_current_tenant, tenant_id_ctx
 from app.models.domain_events import StoredEvent
 from app.models.news import News
+from tests.helpers.log_events import captured_log_events
 
 
 @pytest.mark.asyncio
@@ -146,3 +156,161 @@ def test_capture_on_commit_idempotent_with_prior_after_flush() -> None:
     # before_commit catch-all — emitter already cleared → collects nothing → no duplicate.
     capture_on_commit(session)
     assert len(session.added) == 1  # STILL exactly one, not two
+
+
+@dataclass
+class _VersionedEvent(DomainEvent):
+    EVENT_TYPE: ClassVar[str] = "test.versioned"
+    EVENT_VERSION: ClassVar[int] = 3
+
+    note: str = ""
+
+
+@dataclass
+class _UnversionedEvent(DomainEvent):
+    EVENT_TYPE: ClassVar[str] = "test.unversioned"
+
+    note: str = ""
+
+
+class _Aggregate(EventEmitterMixin):
+    def __init__(self, **attributes: object) -> None:
+        for name, value in attributes.items():
+            setattr(self, name, value)
+
+
+def _flush(**collections: set) -> SimpleNamespace:
+    state = {"new": set(), "dirty": set(), "deleted": set(), "info": {}}
+    return SimpleNamespace(**(state | collections))
+
+
+def _captured(session: SimpleNamespace) -> list[StoredEvent]:
+    capture_domain_events(session, None)
+    return session.info.get("_pending_stored_events", [])
+
+
+@pytest.mark.parametrize("state", ["new", "dirty", "deleted", "tracked"])
+def test_an_emitter_is_captured_in_every_flush_state(state: str) -> None:
+    aggregate = _Aggregate(id="only")
+    aggregate.record_event(_VersionedEvent(note="x"))
+    session = _flush()
+    if state == "tracked":
+        session.info["_event_emitters"] = {aggregate}
+    else:
+        setattr(session, state, {aggregate})
+
+    assert [row.aggregate_id for row in _captured(session)] == ["only"]
+    assert aggregate._pending_domain_events == []
+    assert session.info.get("_event_emitters", set()) == set()
+
+
+def test_a_dirty_emitter_is_kept_when_nothing_is_deleted() -> None:
+    created, changed = _Aggregate(id="created"), _Aggregate(id="changed")
+    for aggregate in (created, changed):
+        aggregate.record_event(_VersionedEvent())
+
+    rows = _captured(_flush(new={created}, dirty={changed}))
+
+    assert sorted(row.aggregate_id for row in rows) == ["changed", "created"]
+
+
+def test_the_stored_row_carries_the_event_and_its_tracing_data() -> None:
+    aggregate_id, actor, tenant = uuid.uuid4(), uuid.uuid4(), str(uuid.uuid4())
+    event = _VersionedEvent(
+        event_id="event-1",
+        occurred_at=datetime(2026, 3, 1, 8, 30, tzinfo=UTC),
+        metadata=EventMetadata(correlation_id="corr-1", user_id=actor),
+        note="kept",
+    )
+    aggregate = _Aggregate(id=aggregate_id)
+    token = set_current_tenant(tenant)
+    try:
+        aggregate.record_event(event)
+    finally:
+        tenant_id_ctx.reset(token)
+
+    (row,) = _captured(_flush(new={aggregate}))
+
+    assert row.event_type == "test.versioned"
+    assert row.aggregate_type == "_Aggregate"
+    assert row.aggregate_id == str(aggregate_id)
+    assert row.aggregate_id_uuid == aggregate_id
+    assert row.payload == {"_schema_version": 3, "note": "kept"}
+    assert row.metadata_ == {
+        "event_id": "event-1",
+        "occurred_at": "2026-03-01T08:30:00+00:00",
+        "correlation_id": "corr-1",
+        "user_id": str(actor),
+        "tenant_id": tenant,
+    }
+
+
+def test_an_event_without_actor_tenant_or_version_uses_the_defaults() -> None:
+    aggregate = _Aggregate(id="news-1")
+    aggregate.record_event(_UnversionedEvent(event_id="event-2"))
+
+    (row,) = _captured(_flush(new={aggregate}))
+
+    assert row.payload == {"_schema_version": 1, "note": ""}
+    assert row.metadata_["user_id"] is None
+    assert "tenant_id" not in row.metadata_
+    assert (row.aggregate_id, row.aggregate_id_uuid) == ("news-1", None)
+
+
+@pytest.mark.parametrize(
+    ("attributes", "stored_id", "warned"),
+    [
+        ({"id": 7}, "7", False),
+        ({}, "unknown", False),
+        ({"id": None}, "unknown", True),
+        ({"id": ["a"]}, "unknown", True),
+    ],
+)
+def test_only_an_unusable_aggregate_id_is_replaced_and_reported(
+    attributes: dict, stored_id: str, warned: bool
+) -> None:
+    aggregate = _Aggregate(**attributes)
+    aggregate.record_event(_VersionedEvent())
+
+    with captured_log_events(events) as logs:
+        (row,) = _captured(_flush(new={aggregate}))
+
+    assert (row.aggregate_id, row.aggregate_id_uuid) == (stored_id, None)
+    warning = {
+        "event": "Unsafe aggregate ID detected",
+        "log_level": "warning",
+        "extra": {"aggregate_type": "_Aggregate"},
+    }
+    assert logs == ([warning] if warned else [])
+
+
+@pytest.mark.asyncio
+async def test_listener_registration_is_reported_and_stays_single(
+    db_session,
+) -> None:
+    with captured_log_events(events) as logs:
+        await register_event_listeners()
+        await register_event_listeners()
+
+    assert (
+        logs
+        == [
+            {
+                "event": "Domain event persistence listeners registered.",
+                "log_level": "info",
+            }
+        ]
+        * 2
+    )
+
+    news = News(title="Registered twice", content="one row per event")
+    news.record_event(_VersionedEvent(note="once"))
+    db_session.add(news)
+    await db_session.commit()
+
+    count = await db_session.scalar(
+        select(func.count())
+        .select_from(StoredEvent)
+        .where(StoredEvent.event_type == "test.versioned")
+    )
+    assert count == 1

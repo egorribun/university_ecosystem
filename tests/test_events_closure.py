@@ -37,6 +37,15 @@ from app.core.events import (
     UserLoggedIn,
     UserUpdated,
 )
+from app.core.tenant import set_current_tenant, tenant_id_ctx
+from tests.helpers.log_events import captured_log_events
+
+
+def _debug(event: str, *args: object) -> dict[str, object]:
+    entry: dict[str, object] = {"event": event, "log_level": "debug"}
+    if args:
+        entry["positional_args"] = args
+    return entry
 
 
 def test_registry_snapshot_and_all_event_from_dict_variants() -> None:
@@ -190,14 +199,14 @@ def test_record_event_tracks_session_bound_emitters_and_empty_capture_is_safe() 
 
 
 def test_register_event_listeners_registers_all_hooks() -> None:
-    with (
-        patch("sqlalchemy.event.contains", return_value=False),
-        patch("sqlalchemy.event.listen") as listen,
-    ):
-        import asyncio
-
+    with patch("sqlalchemy.event.listen") as listen:
         asyncio.run(events.register_event_listeners())
-    assert listen.call_count == 3
+
+    assert [call.args[1:] for call in listen.call_args_list] == [
+        ("after_flush", events.capture_domain_events),
+        ("after_flush_postexec", events._persist_captured_events),
+        ("before_commit", events.capture_on_commit),
+    ]
 
 
 def test_persist_and_commit_helpers_cover_empty_and_pending_states() -> None:
@@ -489,3 +498,194 @@ async def test_safe_handle_reports_dlq_failure() -> None:
 
     no_dlq_bus = EventBus()
     await no_dlq_bus._safe_handle(failing_handler, event)
+
+
+def test_subscriptions_and_middleware_are_reported() -> None:
+    async def handler(_event: object) -> None:
+        return None
+
+    async def tracing(_event: object, _next: object) -> None:
+        return None
+
+    class Auditing:
+        async def __call__(self, _event: object, _next: object) -> None:
+            return None
+
+    bus = EventBus()
+    with captured_log_events(events) as logs:
+        bus.add_middleware(tracing)
+        bus.add_middleware(Auditing())
+        bus.subscribe("user.created", handler)
+        bus.subscribe_all(handler)
+
+    assert logs == [
+        _debug("Middleware added: %s", "tracing"),
+        _debug("Middleware added: %s", "Auditing"),
+        _debug("Handler subscribed to %s", "user.created"),
+        _debug("Handler subscribed to all events"),
+    ]
+
+
+@pytest.mark.asyncio
+async def test_publication_is_reported_with_the_number_of_handlers() -> None:
+    received: list[object] = []
+
+    async def handler(event: object) -> None:
+        received.append(event)
+
+    event = UserCreated(email="report@example.test")
+    silent, bus = EventBus(), EventBus()
+    bus.subscribe(event.event_type, handler)
+    bus.subscribe_all(handler)
+
+    with captured_log_events(events) as logs:
+        await silent.publish(event)
+        await bus.publish(event)
+
+    assert logs == [
+        _debug("No handlers for event %s", "user.created"),
+        _debug("Publishing %s to %d handlers", "user.created", 2),
+    ]
+    assert received == [event, event]
+
+
+@pytest.mark.asyncio
+async def test_middleware_passes_the_same_event_on() -> None:
+    seen: list[object] = []
+
+    async def middleware(event: object, next_handler) -> None:
+        seen.append(event)
+        await next_handler(event)
+
+    async def handler(event: object) -> None:
+        seen.append(event)
+
+    event = UserCreated(email="chain@example.test")
+    bus = EventBus()
+    bus.add_middleware(middleware)
+    bus.add_middleware(middleware)
+    bus.subscribe(event.event_type, handler)
+
+    await bus.publish(event)
+
+    assert len(seen) == 3 and all(item is event for item in seen)
+
+
+@pytest.mark.asyncio
+async def test_a_cancelled_handler_does_not_stop_the_others() -> None:
+    finished: list[str] = []
+
+    async def cancelled(_event: object) -> None:
+        raise asyncio.CancelledError
+
+    async def slow(_event: object) -> None:
+        await asyncio.sleep(0)
+        await asyncio.sleep(0)
+        finished.append("slow")
+
+    event = UserCreated(email="cancelled@example.test")
+    bus = EventBus()
+    bus.subscribe(event.event_type, cancelled)
+    bus.subscribe(event.event_type, slow)
+
+    await bus.publish(event)
+
+    assert finished == ["slow"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("durable", [False, True])
+@pytest.mark.parametrize(
+    "event",
+    [UserCreated(), events.MfaEmailDeliveryRequested()],
+    ids=["ordinary", "mfa-mail"],
+)
+async def test_a_dispatch_over_ten_seconds_is_reported_and_cancelled(
+    event: events.DomainEvent, durable: bool
+) -> None:
+    started, release = asyncio.Event(), asyncio.Event()
+    outcome: list[str] = []
+    limits: list[float] = []
+    external = durable and isinstance(event, events.MfaEmailDeliveryRequested)
+
+    async def handler(_event: object) -> None:
+        started.set()
+        try:
+            await release.wait()
+            outcome.append("done")
+        except asyncio.CancelledError:
+            outcome.append("cancelled")
+            raise
+
+    async def expired(tasks, *, timeout):
+        limits.append(timeout)
+        await started.wait()
+        if external:
+            release.set()
+        return set(), tasks
+
+    bus = EventBus()
+    bus.subscribe(event.event_type, handler)
+    with (
+        patch.object(events.asyncio, "wait", side_effect=expired),
+        captured_log_events(events) as logs,
+    ):
+        if durable and not external:
+            with pytest.raises(TimeoutError):
+                await bus.publish(event, durable=True)
+        else:
+            await bus.publish(event, durable=durable)
+
+    identity = {"event_type": event.event_type, "event_id": event.event_id}
+    reported = [entry for entry in logs if entry["log_level"] != "debug"]
+    assert limits == [10.0]
+    assert outcome == (["done"] if external else ["cancelled"])
+    assert reported == [
+        {
+            "event": (
+                "Durable external delivery exceeded event dispatch timer"
+                if external
+                else "Event production timed out (10s)"
+            ),
+            "log_level": "warning" if external else "error",
+            "extra": identity,
+        }
+    ]
+
+
+@pytest.mark.asyncio
+async def test_a_bus_without_a_dead_letter_queue_reports_only_the_failure() -> None:
+    async def failing_handler(_event: object) -> None:
+        raise ValueError("private detail")
+
+    event = UserCreated(email="no-dlq@example.test")
+    with captured_log_events(events) as logs:
+        await EventBus()._safe_handle(failing_handler, event)
+
+    assert logs == [
+        {
+            "event": "Domain event handler failed",
+            "log_level": "error",
+            "event_type": "user.created",
+            "handler_name": "failing_handler",
+            "error_type": "ValueError",
+        }
+    ]
+
+
+def test_recording_stamps_the_current_tenant_and_keeps_the_rest() -> None:
+    tenant = str(uuid4())
+    session = SimpleNamespace(info={})
+    entity = EventEmitterMixin()
+    event = UserCreated(metadata=EventMetadata(correlation_id="corr-7"))
+
+    token = set_current_tenant(tenant)
+    try:
+        with patch("sqlalchemy.inspect", return_value=SimpleNamespace(session=session)):
+            entity.record_event(event)
+    finally:
+        tenant_id_ctx.reset(token)
+
+    assert event.metadata == EventMetadata(correlation_id="corr-7", tenant_id=tenant)
+    assert entity._pending_domain_events == [event]
+    assert session.info["_event_emitters"] == {entity}
