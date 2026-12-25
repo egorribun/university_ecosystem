@@ -12,6 +12,7 @@ import logging.config
 import sqlite3
 import uuid
 from collections.abc import AsyncIterator, Iterator
+from datetime import UTC, datetime
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
@@ -449,3 +450,111 @@ def test_sentry_event_copy_handles_every_kind_of_value() -> None:
     assert hidden["cut"].value == "DETAIL:  [REDACTED]"
     assert hidden["cut"].metadata == {"len": 1}
     assert event["error"] is error
+
+
+_QUOTED = f'{_PSYCOPG}no role "{_VALUE}"'
+_SQL = "\n[SQL: SELECT 1]"
+
+
+@pytest.mark.parametrize(
+    ("text", "hidden"),
+    [
+        # Only the last statement block is the one that SQLAlchemy appended.
+        (f"{_QUOTED}{_SQL}", f'{_PSYCOPG}no role "[REDACTED]{_SQL}'),
+        (
+            f"{_QUOTED}\n[SQL: {_VALUE}]{_SQL}",
+            f'{_PSYCOPG}no role "[REDACTED]{_SQL}',
+        ),
+        (
+            f"{_DETAIL}\n[SQL: {_VALUE}]{_SQL}",
+            f"DETAIL:  [REDACTED]{_SQL}",
+        ),
+        # A heading whose value is empty, with and without a statement.
+        ("CONTEXT:  ", "CONTEXT:  [REDACTED]"),
+        (f"DETAIL:  {_SQL}", f"DETAIL:  [REDACTED]{_SQL}"),
+        # An unclosed name does not end in the statement.
+        (
+            f'{_PSYCOPG}column "{_VALUE}\n[SQL: SELECT "n"]',
+            f'{_PSYCOPG}column "[REDACTED]\n[SQL: SELECT "n"]',
+        ),
+    ],
+)
+def test_the_cut_keeps_exactly_the_appended_statement(text: str, hidden: str) -> None:
+    assert privacy.hide_database_values(text) == hidden
+
+
+@pytest.mark.parametrize(
+    ("text", "hidden"),
+    [
+        (f'"{_VALUE}" is not valid', '"[REDACTED]'),
+        ('table "users" is full', 'table "users" is full'),
+    ],
+)
+def test_a_database_message_is_read_from_its_first_character(
+    text: str, hidden: str
+) -> None:
+    assert privacy.hide_database_values(text, from_database=True) == hidden
+
+
+def _driver_error(sqlstate: str, **names: object) -> IntegrityError:
+    driver = Exception(_DETAIL)
+    driver.__dict__.update(sqlstate=sqlstate, diag=SimpleNamespace(**names))
+    return IntegrityError("INSERT", {}, driver)
+
+
+def test_the_schema_names_are_read_from_the_diagnostics() -> None:
+    error = _driver_error(
+        "23502",
+        constraint_name="ck_users_login",
+        table_name="users",
+        column_name="login",
+    )
+
+    assert privacy.database_error_text(error) == (
+        "Exception: SQLSTATE 23502, constraint ck_users_login, table users, "
+        "column login"
+    )
+
+
+@pytest.mark.parametrize("unusable", ["", 7, None])
+def test_only_a_filled_text_counts_as_a_schema_name(unusable: object) -> None:
+    error = _driver_error("23505", table_name="users")
+    error.orig.__dict__.update(table_name=unusable)
+
+    assert privacy.database_error_text(error) == (
+        "Exception: SQLSTATE 23505, table users"
+    )
+
+
+def test_sentry_event_copy_follows_wrapped_and_recursive_values() -> None:
+    mapping: dict[str, object] = {"detail": _DETAIL}
+    mapping["self"] = mapping
+    event = {
+        "wrapped": AnnotatedValue([_DETAIL], {"len": 1}),
+        "first": mapping,
+        "second": mapping,
+    }
+
+    hidden = privacy.hide_database_values_in_event(event, {})
+
+    assert hidden["wrapped"].value == ["DETAIL:  [REDACTED]"]
+    assert hidden["first"]["detail"] == "DETAIL:  [REDACTED]"
+    assert hidden["first"]["self"] is hidden["first"]
+    assert hidden["second"] is hidden["first"]
+    assert mapping["detail"] == _DETAIL
+
+
+def test_sentry_event_copy_keeps_plain_values_and_cleans_a_quoting_one() -> None:
+    class _Status(int):
+        def __repr__(self) -> str:
+            return _DETAIL
+
+    moment = datetime(2026, 1, 2, 3, 4, tzinfo=UTC)
+    plain = {"none": None, "flag": True, "count": 7, "ratio": 0.5, "at": moment}
+    event = {**plain, "status": _Status(1)}
+
+    hidden = privacy.hide_database_values_in_event(event, {})
+
+    assert {name: hidden[name] for name in plain} == plain
+    assert hidden["at"] is moment
+    assert hidden["status"] == "DETAIL:  [REDACTED]"

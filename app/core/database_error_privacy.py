@@ -16,7 +16,6 @@ and offline tools such as Alembic import the logging module.
 from __future__ import annotations
 
 import re
-from datetime import datetime
 from typing import Any
 
 from sqlalchemy.exc import StatementError
@@ -82,8 +81,6 @@ def hide_database_values(text: str, *, from_database: bool = False) -> str:
     heading = _VALUE_FOLLOWS.search(text)
     if heading is not None and heading.end() <= cut:
         cut = heading.end()
-        # The last statement block after this point is SQLAlchemy's own.
-        end = statements[-1] if statements and statements[-1] >= cut else len(text)
     elif cut == end:
         return text
     return f"{text[:cut]}[REDACTED]{text[end:]}"
@@ -140,8 +137,6 @@ def _copy_without_values(value: Any, copies: dict[int, Any]) -> Any:
 
     if isinstance(value, str):
         return hide_database_values(value)
-    if value is None or isinstance(value, bool | int | float | datetime):
-        return value
     if isinstance(value, AnnotatedValue):
         return AnnotatedValue(_copy_without_values(value.value, copies), value.metadata)
     if id(value) in copies:
