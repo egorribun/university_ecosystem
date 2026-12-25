@@ -459,6 +459,18 @@ async def test_mfa_export_summary_orders_by_created_at_before_id(
         "older-larger-id",
         "newer-smaller-id",
     ]
+    older = {
+        key: value.replace(tzinfo=None) if isinstance(value, datetime) else value
+        for key, value in enrollments[0].items()
+    }
+    assert older == {
+        "id": larger_id,
+        "label": "older-larger-id",
+        "is_active": True,
+        "confirmed_at": earlier_time.replace(tzinfo=None),
+        "revoked_at": None,
+        "created_at": earlier_time.replace(tzinfo=None),
+    }
 
 
 @pytest.mark.asyncio
