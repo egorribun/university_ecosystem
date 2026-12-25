@@ -14,7 +14,6 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from pydantic import BaseModel, ConfigDict
-from sqlalchemy.dialects import postgresql
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
@@ -615,8 +614,7 @@ async def test_get_locks_the_row_only_on_request(mock_db, wants_lock) -> None:
     )
 
     statement = mock_db.execute.await_args.args[0]
-    compiled = str(statement.compile(dialect=postgresql.dialect()))
-    assert compiled.endswith("FOR UPDATE") is wants_lock
+    assert statement.compare(statement.with_for_update()) is wants_lock
 
 
 async def test_update_reads_the_row_without_locking_it(mock_db) -> None:
@@ -627,8 +625,7 @@ async def test_update_reads_the_row_without_locking_it(mock_db) -> None:
     assert await BookRepository(mock_db).update(_book_id(1), {"title": "z"}) is None
 
     statement = mock_db.execute.await_args.args[0]
-    compiled = str(statement.compile(dialect=postgresql.dialect()))
-    assert not compiled.endswith("FOR UPDATE")
+    assert not statement.compare(statement.with_for_update())
 
 
 def test_add_stages_the_object_in_the_session() -> None:

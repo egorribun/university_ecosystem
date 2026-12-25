@@ -326,3 +326,17 @@ def test_rotation_refuses_a_stored_token_with_non_ascii_characters(
 
     with pytest.raises(UnicodeDecodeError):
         rotate_totp_encrypted_string(damaged)
+
+
+def test_the_key_id_ends_at_the_first_colon(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Fernet skips characters outside its alphabet, so such a key is accepted.
+    key = Fernet.generate_key().decode()
+    _configure_totp(
+        monkeypatch,
+        keyring=f"primary:{key[:20]}:{key[20:]}",
+        active_key_id="primary",
+    )
+
+    assert decrypt_totp_string(encrypt_totp_string("enrollment")) == "enrollment"

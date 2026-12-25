@@ -3,11 +3,11 @@
 import datetime as dt
 import uuid
 from types import SimpleNamespace
-from unittest.mock import patch
 
 import pytest
 
 from app.services.notifications import core
+from tests.helpers.log_events import captured_log_events
 
 
 def test_current_local_time_handles_naive_clock_result(monkeypatch):
@@ -70,14 +70,16 @@ async def test_fetch_active_user_ids_applies_exclusion_and_safety_warning(monkey
     ids = [uuid.uuid4(), uuid.uuid4()]
     monkeypatch.setattr(core, "_MAX_BROADCAST_RECIPIENTS", 2)
 
-    with patch.object(core, "logger") as logger:
+    with captured_log_events(core) as events:
         result = await core._fetch_active_user_ids(
             _Database(ids),
             exclude=[ids[0], None],
         )
 
     assert result == ids
-    logger.warning.assert_called_once_with("broadcast_recipient_limit_reached", limit=2)
+    assert [(e["event"], e["log_level"], e["limit"]) for e in events] == [
+        ("broadcast_recipient_limit_reached", "warning", 2)
+    ]
 
 
 @pytest.mark.asyncio

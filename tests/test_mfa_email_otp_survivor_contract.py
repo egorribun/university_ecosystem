@@ -18,7 +18,7 @@ from typing import Any, ClassVar
 from unittest.mock import AsyncMock, MagicMock, Mock, patch
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 import app.auth.mfa.email_otp as email_otp_module
@@ -1926,3 +1926,58 @@ async def test_recovery_code_needs_an_open_challenge_for_the_current_address(
             now=NOW,
         )
     verify_recovery.assert_not_awaited()
+
+
+def test_a_challenge_token_id_with_a_stray_character_is_rejected() -> None:
+    # Padded to the next multiple of four, the stray character stays an error.
+    token = _b64encode_id(uuid.UUID(int=7)) + "!." + "s" * 32
+
+    with pytest.raises(MfaOtpRejected):
+        email_otp_module._parse_challenge_id(token)
+
+
+def _b64encode_id(value: uuid.UUID) -> str:
+    return base64.urlsafe_b64encode(value.bytes).decode("ascii").rstrip("=")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "lost_claim",
+    [{"status": "pending"}, {"lease_token": "another-worker"}],
+    ids=["no-longer-sending", "claimed-elsewhere"],
+)
+async def test_a_delivery_is_cancelled_only_while_this_worker_still_holds_it(
+    service: EmailOtpService,
+    db_session: AsyncSession,
+    test_user: User,
+    monkeypatch: pytest.MonkeyPatch,
+    lost_claim: dict[str, str],
+) -> None:
+    _, challenge, delivery = await _issued_challenge(service, db_session, test_user)
+    delivery_id = delivery.id
+    challenge.state = ChallengeState.CONSUMED
+    await db_session.commit()
+    execute = db_session.execute
+    updates = 0
+
+    async def _lose_the_claim_before_the_cancellation(statement, *args, **kwargs):
+        nonlocal updates
+        if getattr(statement, "is_update", False):
+            updates += 1
+            # The first update claims the delivery, the second cancels it.
+            if updates == 2:
+                await execute(
+                    update(MfaEmailDelivery)
+                    .where(MfaEmailDelivery.id == delivery_id)
+                    .values(**lost_claim)
+                )
+        return await execute(statement, *args, **kwargs)
+
+    monkeypatch.setattr(db_session, "execute", _lose_the_claim_before_the_cancellation)
+
+    with pytest.raises(MfaDeliveryError):
+        await service.deliver(
+            db_session, delivery_id=delivery_id, sender=_Outbox(), now=NOW
+        )
+
+    assert updates == 2

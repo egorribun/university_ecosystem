@@ -114,10 +114,14 @@ class QuarantineService:
             postgres_statement = postgresql_insert(QuarantineStorageScope).values(
                 **values
             )
-            await session.execute(postgres_statement.on_conflict_do_nothing())
+            await session.execute(
+                postgres_statement.on_conflict_do_nothing(index_elements=["scope_id"])
+            )
         elif dialect == "sqlite":
             sqlite_statement = sqlite_insert(QuarantineStorageScope).values(**values)
-            await session.execute(sqlite_statement.on_conflict_do_nothing())
+            await session.execute(
+                sqlite_statement.on_conflict_do_nothing(index_elements=["scope_id"])
+            )
         else:
             raise RuntimeError("Quarantine reservations require PostgreSQL or SQLite")
 
@@ -188,7 +192,9 @@ class QuarantineService:
                                 QuarantineReservation
                             ).values(values)
                             await session.execute(
-                                postgres_statement.on_conflict_do_nothing()
+                                postgres_statement.on_conflict_do_nothing(
+                                    index_elements=["scope_id", "object_key"]
+                                )
                             )
                     elif dialect == "sqlite":
                         if values:
@@ -196,7 +202,9 @@ class QuarantineService:
                                 QuarantineReservation
                             ).values(values)
                             await session.execute(
-                                sqlite_statement.on_conflict_do_nothing()
+                                sqlite_statement.on_conflict_do_nothing(
+                                    index_elements=["scope_id", "object_key"]
+                                )
                             )
                     else:
                         raise RuntimeError(

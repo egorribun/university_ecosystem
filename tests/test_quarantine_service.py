@@ -8,11 +8,13 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
+from uuid import uuid4
 
 import pytest
 from sqlalchemy import select, update
 from sqlalchemy.dialects import postgresql
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 from app.core.config import settings
@@ -1255,8 +1257,8 @@ async def test_sweep_takes_the_longest_overdue_rows_first_and_skips_locked_ones(
     selected = await service._mark_deleting_batch(1, _NOW)
 
     assert [key for _, key in selected] == [f"quarantine/{first}"]
-    locking = str(recorder.statements[-1].compile(dialect=postgresql.dialect()))
-    assert locking.endswith("FOR UPDATE SKIP LOCKED")
+    selection = recorder.statements[-1]
+    assert selection.compare(selection.with_for_update(skip_locked=True))
 
 
 async def test_sweep_compares_expiry_in_utc(
@@ -1322,3 +1324,20 @@ async def test_one_sweep_releases_at_most_a_hundred_reservations_by_default(
 
     assert await service.sweep_once() == 100
     assert await service.sweep_once() == 1
+
+
+async def test_inventory_never_drops_a_charge_over_a_repeated_reservation_id(
+    tmp_path: Path,
+    ledger_factory: async_sessionmaker[AsyncSession],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    backend = StaticFSStorage(tmp_path)
+    for key in ("quarantine/first.bin", "quarantine/second.bin"):
+        await backend.save_file(key, b"data")
+    repeated = uuid4()
+    monkeypatch.setattr("app.services.quarantine.generate_uuid7", lambda: repeated)
+
+    with pytest.raises(IntegrityError):
+        await _service(backend, ledger_factory).ensure_inventory_complete()
+
+    assert await _reservations(ledger_factory) == []
