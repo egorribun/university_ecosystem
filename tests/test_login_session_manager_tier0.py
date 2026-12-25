@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import sys
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 from uuid import uuid4
 
 import pytest
+from fastapi import BackgroundTasks, Request, Response
 
 
 def _recovery_count_db(count: int | None) -> MagicMock:
@@ -570,3 +571,138 @@ async def test_login_history_without_client_details_is_recorded_as_unknown(
         "failure",
         False,
     )
+
+
+def _login_manager(session: object) -> tuple:
+    from app.services.auth.login_session_manager import LoginSessionManager
+
+    session_service = AsyncMock()
+    session_service.create_access_token.return_value = ("signed-token", session)
+    manager = LoginSessionManager(
+        session_service=session_service,
+        redis_session_service=AsyncMock(),
+        geolocation_service=MagicMock(),
+        audit=MagicMock(),
+    )
+    return manager, session_service
+
+
+def _bare_request() -> Request:
+    return Request({"type": "http", "method": "POST", "path": "/", "headers": []})
+
+
+@pytest.mark.asyncio
+async def test_a_password_login_is_recorded_without_a_second_factor(
+    db_session, user_factory
+):
+    user = await user_factory()
+    # A stored session without an id and without a signing key.
+    session = SimpleNamespace(jti=uuid4(), mfa_verified_at=None)
+    manager, session_service = _login_manager(session)
+    request, response, background = _bare_request(), Response(), BackgroundTasks()
+
+    with (
+        patch(
+            "app.services.auth.login_session_manager.metrics.record_login_success"
+        ) as counted,
+        # No address can be resolved for this request.
+        patch("app.core.ratelimit.resolve_client_ip", return_value=""),
+    ):
+        result = await manager.finalize_login(
+            user, request, response, background, db_session
+        )
+
+    metadata = session_service.create_access_token.await_args.kwargs["metadata"]
+    assert (metadata["mfa_method"], metadata["mfa_epoch"]) == (None, 0)
+    assert "mfa_verified_at" not in metadata
+    created = manager.redis_session.create_session.await_args.kwargs
+    assert (created["session_id"], created["mfa_verified_at"]) == (None, None)
+    assert created["fingerprint"].to_dict() == {
+        "user_agent": "",
+        "accept_language": "",
+        "ip_address": "",
+        "fingerprint_hash": metadata["fingerprint_hash"],
+    }
+    counted.assert_called_once_with(method="password")
+    assert result.access_token is None
+    assert result.session is None
+    assert result.user.id == user.id
+
+
+@pytest.mark.asyncio
+async def test_a_second_factor_login_stamps_the_account_and_the_session(
+    db_session, user_factory
+):
+    user = await user_factory()
+    stamp = datetime.now(UTC)
+    session = SimpleNamespace(
+        jti=uuid4(), id=uuid4(), mfa_verified_at=stamp, signing_key="sign-here"
+    )
+    manager, session_service = _login_manager(session)
+
+    result = await manager.finalize_login(
+        user,
+        _bare_request(),
+        Response(),
+        BackgroundTasks(),
+        db_session,
+        mfa_completed=True,
+    )
+
+    metadata = session_service.create_access_token.await_args.kwargs["metadata"]
+    assert metadata["mfa_method"] == "password"
+    assert metadata["mfa_completed_at"] == metadata["mfa_verified_at"]
+    assert metadata["mfa_verified_at"].utcoffset() == timedelta(0)
+    assert user.mfa_last_verified_at == metadata["mfa_verified_at"]
+    created = manager.redis_session.create_session.await_args.kwargs
+    assert (created["session_id"], created["mfa_verified_at"]) == (session.id, stamp)
+    assert result.session.signing_key == "sign-here"
+
+
+@pytest.mark.asyncio
+async def test_a_token_response_carries_the_token_unless_told_otherwise(
+    db_session, user_factory
+):
+    from app.schemas.schemas import UserOut
+
+    user = await user_factory()
+    manager, _ = _login_manager(None)
+    first = await manager.build_token_response(user, "signed-token", None, db_session)
+    assert first.access_token == "signed-token"
+
+    # A transfer object is accepted like the stored account.
+    copied = UserOut.model_validate(user)
+    again = await manager.build_token_response(copied, "t", None, db_session)
+    assert (again.access_token, again.user.email) == ("t", user.email)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("client_ip", "located", "stored"),
+    [("192.0.2.5", "192.0.2.5", "192.0.2.5"), (None, "", "unknown")],
+)
+async def test_login_history_records_the_address_or_says_it_is_unknown(
+    client_ip, located, stored
+):
+    manager, _ = _login_manager(None)
+    manager.geolocation.resolve.return_value = SimpleNamespace(
+        country="c", city="d", latitude=1.0, longitude=2.0
+    )
+    repository = AsyncMock()
+    database = AsyncMock()
+    database.__aenter__.return_value = database
+
+    with (
+        patch(
+            "app.services.auth.login_session_manager.async_session",
+            return_value=database,
+        ),
+        patch(
+            "app.repositories.auth_repository.AuthRepository",
+            return_value=repository,
+        ),
+    ):
+        await manager.record_login_history_bg(uuid4(), client_ip, None, "success")
+
+    manager.geolocation.resolve.assert_called_once_with(located)
+    assert repository.record_login_history.await_args.kwargs["ip_address"] == stored
