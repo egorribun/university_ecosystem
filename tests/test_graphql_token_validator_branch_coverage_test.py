@@ -6,6 +6,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 
 from app.models import ActiveSession, User
+from app.services.auth import graphql_token_validator
 from app.services.auth.graphql_token_validator import GraphQLTokenValidator
 from tests.helpers.log_events import captured_log_events
 
@@ -80,9 +81,16 @@ async def test_validate_rejects_missing_db_session(validator):
 async def test_load_db_session_connection_error(validator):
     validator._session.execute.side_effect = ConnectionError("DB down")
 
-    # Should return None
-    result = await validator._load_db_session("jti_123")
-    assert result is None
+    with captured_log_events(graphql_token_validator) as events:
+        assert await validator._load_db_session("jti_123") is None
+
+    assert events == [
+        {
+            "event": "GraphQL: DB session load failed; denying request",
+            "log_level": "warning",
+            "exception_type": "ConnectionError",
+        }
+    ]
 
 
 @pytest.mark.asyncio
@@ -283,3 +291,26 @@ async def test_a_session_of_another_account_is_refused_and_reported(validator):
         "event": "GraphQL: active session user_id mismatch; denying request",
         "log_level": "warning",
     } in events
+
+
+@pytest.mark.asyncio
+async def test_validate_refuses_and_reports_a_session_of_another_user(validator):
+    user = MagicMock(id=uuid.uuid4(), is_active=True)
+    validator._redis_jti_check = AsyncMock(return_value=True)
+    validator._load_db_session = AsyncMock(
+        return_value=MagicMock(
+            user_id=uuid.uuid4(),
+            expires_at=datetime.now(UTC) + timedelta(minutes=5),
+        )
+    )
+    validator._load_user = AsyncMock(return_value=user)
+
+    with captured_log_events(graphql_token_validator) as events:
+        assert await validator.validate(str(user.id), "live-jti") is None
+
+    assert events == [
+        {
+            "event": "GraphQL: active session user_id mismatch; denying request",
+            "log_level": "warning",
+        }
+    ]

@@ -35,8 +35,8 @@ vi.mock("@tanstack/react-router", () => ({
   useRouterState: ({
     select,
   }: {
-    select: (state: { location: { searchStr: string } }) => string
-  }) => select({ location: { searchStr: mocks.searchStr } }),
+    select: (state: { location: { hash: string; searchStr: string } }) => string
+  }) => select({ location: { hash: "", searchStr: mocks.searchStr } }),
 }))
 
 vi.mock("@/api/client", () => ({ default: { post: mocks.post } }))

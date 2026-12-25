@@ -153,6 +153,14 @@ class TestMakeIdempotencyKey:
         k2 = _make_idempotency_key(cid, uid, "key-b")
         assert k1 != k2
 
+    def test_different_chat_or_user_different_key(self):
+        cid, other_cid, uid, other_uid = (uuid.uuid4() for _ in range(4))
+        keys = {
+            _make_idempotency_key(chat_id, user_id, "same-key")
+            for chat_id, user_id in ((cid, uid), (other_cid, uid), (cid, other_uid))
+        }
+        assert len(keys) == 3
+
     def test_with_hmac_secret(self, monkeypatch):
         from app.core.config import settings
 

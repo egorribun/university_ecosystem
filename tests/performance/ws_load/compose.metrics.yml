@@ -9,7 +9,9 @@
 # listener, which binds 127.0.0.1:9108 inside the container by default. This
 # overlay binds it to the container interface and publishes it on the host
 # loopback, so scripts/loadtest can sample it. The variables keep the ws-hub
-# defaults (256 send slots, 120 upgrades per minute per IP); the slow-consumer
+# defaults (256 send slots, 120 upgrades per minute per IP, 3600 s of
+# revocation replay, which a long run raises together with the token lifetime);
+# the slow-consumer
 # scenario sets WS_LOAD_SEND_BUFFER_SIZE=16, and a run records every override.
 #
 # The backend is also published on a lab port of the host loopback (the base
@@ -24,5 +26,6 @@ services:
       WS_HUB_METRICS_ADDR: "0.0.0.0:9108"
       WS_SEND_BUFFER_SIZE: "${WS_LOAD_SEND_BUFFER_SIZE:-256}"
       WS_UPGRADE_RATE_PER_MINUTE: "${WS_LOAD_UPGRADE_RATE_PER_MINUTE:-120}"
+      WS_REVOCATION_REPLAY_WINDOW_SECONDS: "${WS_REVOCATION_REPLAY_WINDOW_SECONDS:-3600}"
     ports:
       - "127.0.0.1:${WS_LOAD_METRICS_PORT:-19108}:9108"

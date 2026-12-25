@@ -368,7 +368,8 @@ def _register_retained_tables(metadata: sa.MetaData) -> None:
     sa.Table(
         "user_stats",
         metadata,
-        sa.Column("user_id", postgresql.UUID(as_uuid=True), nullable=False),
+        # The type comes from the foreign key to users.id.
+        sa.Column("user_id"),
         sa.Column(
             "attendance_percent", sa.Float(), server_default="0.0", nullable=False
         ),
@@ -404,13 +405,13 @@ def _register_retained_tables(metadata: sa.MetaData) -> None:
     vector_chunks = sa.Table(
         "vector_chunks",
         metadata,
-        sa.Column("tenant_id", postgresql.UUID(as_uuid=True), nullable=False),
-        sa.Column("course_id", sa.String(length=256), nullable=True),
+        sa.Column("tenant_id", postgresql.UUID(), nullable=False),
+        sa.Column("course_id", sa.String(length=256)),
         sa.Column("document_id", sa.String(length=256), nullable=False),
         sa.Column("chunk_index", sa.Integer(), server_default="0", nullable=False),
         sa.Column("content", sa.Text(), nullable=False),
-        sa.Column("embedding", Vector(1536), nullable=True),
-        sa.Column("payload", sa.JSON(), nullable=True),
+        sa.Column("embedding", Vector(1536)),
+        sa.Column("payload", sa.JSON()),
         sa.Column("is_active", sa.Boolean(), server_default="true", nullable=False),
         sa.Column(
             "created_at",
@@ -418,8 +419,8 @@ def _register_retained_tables(metadata: sa.MetaData) -> None:
             server_default=sa.func.now(),
             nullable=False,
         ),
-        sa.Column("updated_at", sa.DateTime(timezone=True), nullable=True),
-        sa.Column("id", postgresql.UUID(as_uuid=True), nullable=False),
+        sa.Column("updated_at", sa.DateTime(timezone=True)),
+        sa.Column("id", postgresql.UUID()),
         sa.PrimaryKeyConstraint("id"),
     )
     for name, columns in (

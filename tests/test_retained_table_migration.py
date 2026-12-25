@@ -1041,3 +1041,22 @@ def test_a_second_index_under_the_tenant_index_name_is_refused() -> None:
 
     with pytest.raises(ValueError, match="Runtime users tenant schema differs"):
         build_migration_metadata(runtime, dialect_name="postgresql")
+
+
+def test_retained_columns_declare_native_uuids_and_explicit_nullability() -> None:
+    from app.core.db.retained_table_metadata import (
+        RETAINED_TABLES,
+        build_migration_metadata,
+    )
+
+    metadata = build_migration_metadata(_runtime_metadata(), dialect_name="postgresql")
+    columns = [
+        column for name in RETAINED_TABLES for column in metadata.tables[name].columns
+    ]
+
+    uuids = [column for column in columns if isinstance(column.type, sa.UUID)]
+    assert uuids
+    assert all(column.type.as_uuid is True for column in uuids)
+    user_id = metadata.tables["user_stats"].c.user_id
+    assert isinstance(user_id.type, sa.UUID)
+    assert all(type(column.nullable) is bool for column in columns)
