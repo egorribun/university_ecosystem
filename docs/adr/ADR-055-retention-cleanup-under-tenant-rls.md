@@ -7,8 +7,9 @@ claims) and PR #1464 (event images).
 
 Since v1.0.0 a daily job also removes unreferenced uploads under
 `tmp/event_images/`. It reads the references in the MVP tenant and does not
-require `row_security_active` to be false, which is complete only with one
-tenant ([runbook](../runbooks/event-image-retention.md)).
+require `row_security_active` to be false. That reference check is complete only
+when `MVP_TENANT_ID` is set and the deployment has one tenant
+([runbook](../runbooks/event-image-retention.md)).
 
 ## Context
 

@@ -27,12 +27,19 @@ mandatory when the current session already has complete visibility.
 ## Operational consequence
 
 A daily job (02:00 UTC, `EVENT_IMAGE_CLEANUP_ENABLED`) reclaims these deferred
-images. It deletes objects under `tmp/event_images/` that no event references
-and that are older than `EVENT_IMAGE_ORPHAN_RETENTION_HOURS` (24). It does not
-use the `row_security_active` check above: it reads the references in the
-`MVP_TENANT_ID` tenant, so it sees every event only when that variable is set and
-the deployment has that one tenant. Do not add an age-only bucket lifecycle rule
-for this prefix: it also holds the images of live events.
+images. Under `tmp/event_images/`, it deletes only its own canonical upload
+names (`event_<uuid>_<32 hex>.jpg|png|webp`) that no visible event references
+and that are older than `EVENT_IMAGE_ORPHAN_RETENTION_HOURS` (24), leaving other
+objects under the prefix alone. It does not use the `row_security_active` check
+above: it reads references in the `MVP_TENANT_ID` tenant, so it sees every event
+only when that variable is set and the deployment has that one tenant. When it
+cannot see every event — if `MVP_TENANT_ID` is unset on PostgreSQL under the
+normal API role (which is not in `ue_rls_bypass` and therefore sees no events)
+or if a second tenant exists — it treats hidden references as unreferenced and
+deletes live images that events still use. The job also takes no lock against a
+writer, so it does not serialize concurrent reference updates between the
+database query and storage deletion. Do not add an age-only bucket lifecycle
+rule for this prefix: it also holds the images of live events.
 
 This change does not make the database reference check and storage deletion
 atomic. In particular, it does not resolve concurrent reference insertion after
