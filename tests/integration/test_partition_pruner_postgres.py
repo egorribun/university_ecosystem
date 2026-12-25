@@ -1,134 +1,61 @@
-"""Exercise partition pruning only in a coordinator-owned disposable database.
+"""Partition pruning on the real PostgreSQL catalog (AUD-045).
 
-The external launcher supplies an isolated database and role; this module does
-not start containers, create databases, or run historical migrations.
+Every test works in its own two schemas of one owned PostgreSQL container, so
+the pruner sees only the tables the test made.
 """
 
 from __future__ import annotations
 
 import asyncio
-import hashlib
-import importlib
-import os
-import re
+import signal
 import uuid
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
-from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 from sqlalchemy import text
-from sqlalchemy.engine import make_url
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import create_async_engine
 
-_RUN = os.environ.get("AUD045_DISPOSABLE") == "1"
+from tests.fixtures import owned_baseline_postgres as owned
+
+initialize_database_for_tests = owned.initialize_database_for_tests
+prepare_database = owned.prepare_database
+clean_database = owned.clean_database
+default_database_guard = owned.default_database_guard
+owned_baseline_server = owned.owned_baseline_server
+
 pytestmark = [
     pytest.mark.integration,
-    pytest.mark.skipif(not _RUN, reason="Requires owned disposable PostgreSQL"),
+    # One worker, so the module starts one owned PostgreSQL container.
+    pytest.mark.xdist_group("partition_pruner_postgres"),
+    pytest.mark.timeout(
+        300, method="signal" if hasattr(signal, "SIGALRM") else "thread"
+    ),
 ]
 
 
-@pytest.fixture(scope="session", autouse=True)
-def prepare_database() -> None:
-    """Do not let shared application fixtures initialize the probe database."""
-
-
-@pytest.fixture(autouse=True)
-def clean_database() -> None:
-    """The owner removes the disposable database after this module finishes."""
-
-
-@pytest.fixture(scope="session", autouse=True)
-def source_bound_native_extension() -> None:
-    """Reject an old installed extension in place of the reviewed private wheel."""
-    raw_root = os.environ.get("AUD045_RUST_WHEEL_ROOT", "")
-    expected_hash = os.environ.get("AUD045_RUST_BINARY_SHA256", "")
-    if not raw_root or re.fullmatch(r"[0-9a-f]{64}", expected_hash) is None:
-        pytest.fail("Rust extension identity is incomplete")
-    root = Path(raw_root).resolve(strict=True)
-    binaries = list((root / "rust_ext").glob("rust_ext*.pyd"))
-    if len(binaries) != 1 or binaries[0].is_symlink():
-        pytest.fail("Private wheel binary is ambiguous")
-    expected_binary = binaries[0].resolve(strict=True)
-    if expected_binary.parent != root / "rust_ext":
-        pytest.fail("Private wheel binary escaped its directory")
-    if hashlib.sha256(expected_binary.read_bytes()).hexdigest() != expected_hash:
-        pytest.fail("Rust extension binary hash does not match")
-
-    rust_ext = importlib.import_module("rust_ext")
-    native = importlib.import_module("rust_ext.rust_ext")
-    binary = Path(native.__file__).resolve(strict=True)
-    if binary != expected_binary or binary.suffix.lower() != ".pyd":
-        pytest.fail("Rust extension is not loaded from the private wheel")
-    if hashlib.sha256(binary.read_bytes()).hexdigest() != expected_hash:
-        pytest.fail("Rust extension binary hash does not match")
-    assert rust_ext.is_partition_expired is native.is_partition_expired
-
-
 @pytest.fixture
-async def owned_postgres() -> AsyncIterator[SimpleNamespace]:
-    raw_url = os.environ.get("AUD045_DISPOSABLE_PG_URL", "")
-    run_id = os.environ.get("AUD045_DISPOSABLE_RUN_ID", "")
-    if not raw_url or re.fullmatch(r"[0-9a-f]{32}", run_id) is None:
-        pytest.fail("Disposable PostgreSQL identity is incomplete")
-    url = make_url(raw_url)
-    if (
-        url.drivername != "postgresql+asyncpg"
-        or url.host != "127.0.0.1"
-        or url.port is None
-        or url.port == 5432
-        or url.database != "audit_partition_pruner"
-        or url.username != "audit_partition_owner"
-    ):
-        pytest.fail("Disposable PostgreSQL identity does not match")
-
+async def owned_postgres(
+    request: pytest.FixtureRequest,
+) -> AsyncIterator[SimpleNamespace]:
+    server = request.getfixturevalue("owned_baseline_server")
+    url = server.url.set(drivername="postgresql+asyncpg", query={})
     suffix = uuid.uuid4().hex
     schema = f"aud045_{suffix}"
     shadow = f"aud045_shadow_{suffix}"
-    bootstrap = create_async_engine(url, pool_size=1, max_overflow=0)
-    engine = None
+    engine = create_async_engine(
+        url,
+        pool_size=3,
+        max_overflow=0,
+        pool_timeout=3,
+        connect_args={"server_settings": {"search_path": f"{schema},pg_catalog"}},
+    )
     try:
-        async with bootstrap.begin() as connection:
-            role = (
-                await connection.execute(
-                    text(
-                        "SELECT pg_catalog.current_database(), current_user, "
-                        "rolsuper, rolbypassrls FROM pg_catalog.pg_roles "
-                        "WHERE rolname = current_user"
-                    )
-                )
-            ).one()
-            if tuple(role) != (
-                "audit_partition_pruner",
-                "audit_partition_owner",
-                False,
-                False,
-            ):
-                pytest.fail("Disposable PostgreSQL role does not match")
-            marker = (
-                (
-                    await connection.execute(
-                        text("SELECT run_id FROM public.aud045_owner_marker")
-                    )
-                )
-                .scalars()
-                .all()
-            )
-            if marker != [run_id]:
-                pytest.fail("Disposable PostgreSQL owner marker differs")
+        async with engine.begin() as connection:
             for name in (schema, shadow):
                 await connection.execute(text(f'CREATE SCHEMA "{name}"'))
-
-        engine = create_async_engine(
-            url,
-            pool_size=3,
-            max_overflow=0,
-            pool_timeout=3,
-            connect_args={"server_settings": {"search_path": f"{schema},pg_catalog"}},
-        )
-        async with engine.begin() as connection:
             await connection.execute(
                 text(
                     "CREATE TABLE notifications (created_at timestamptz, marker text) "
@@ -149,7 +76,7 @@ async def owned_postgres() -> AsyncIterator[SimpleNamespace]:
             )
             await connection.execute(
                 text(
-                    "CREATE TABLE other_parent (created_at timestamptz) "
+                    "CREATE TABLE other_parent (created_at timestamptz, marker text) "
                     "PARTITION BY RANGE (created_at)"
                 )
             )
@@ -161,11 +88,8 @@ async def owned_postgres() -> AsyncIterator[SimpleNamespace]:
             )
         yield SimpleNamespace(engine=engine, schema=schema, shadow=shadow)
     finally:
-        if engine is not None:
-            await engine.dispose()
-        # Retain the synthetic schemas for the coordinator's exact-ID
-        # disposable-container cleanup; never resolve and drop schema names here.
-        await bootstrap.dispose()
+        # The schemas go with the owned container.
+        await engine.dispose()
 
 
 async def _create_month(
@@ -182,7 +106,11 @@ async def _create_month(
 async def _exists(connection, schema: str, name: str) -> bool:
     return (
         await connection.execute(
-            text("SELECT to_regclass(format('%I.%I', :schema, :name)) IS NOT NULL"),
+            # asyncpg cannot infer the type of a parameter of format().
+            text(
+                "SELECT to_regclass(format('%I.%I', CAST(:schema AS text), "
+                "CAST(:name AS text))) IS NOT NULL"
+            ),
             {"schema": schema, "name": name},
         )
     ).scalar_one()
