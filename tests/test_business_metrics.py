@@ -1,9 +1,11 @@
 """Tests for business metrics helper functions."""
 
+from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 import pytest
 
+import app.core.metrics as metrics
 from app.core.metrics import (
     _ACTIVE_USERS,
     _CHAT_MESSAGES_TOTAL,
@@ -15,6 +17,7 @@ from app.core.metrics import (
     _NOTIFICATIONS_FAILED,
     _WS_CONNECTIONS_ACTIVE,
 )
+from tests.helpers.log_events import captured_log_events
 
 _skip_no_prom = pytest.mark.skipif(
     _LOGIN_SUCCESS is None, reason="prometheus_client not configured"
@@ -169,3 +172,54 @@ def test_set_ws_connections_active():
         set_ws_connections_active("/ws/chat", 5)
         mock_method.assert_called_once_with(path="/ws/chat")
         mock_labels.set.assert_called_once_with(5.0)
+
+
+def test_pool_gauges_follow_the_pool(monkeypatch: pytest.MonkeyPatch) -> None:
+    pool = SimpleNamespace(
+        size=lambda: 5, checkedout=lambda: 2, overflow=lambda: -3, checkedin=lambda: 3
+    )
+    monkeypatch.setattr(
+        metrics, "engine", SimpleNamespace(sync_engine=SimpleNamespace(pool=pool))
+    )
+    names = ("SIZE", "CHECKEDOUT", "OVERFLOW", "CHECKEDIN")
+    gauges = {name: MagicMock() for name in names}
+    for name, gauge in gauges.items():
+        monkeypatch.setattr(metrics, f"_DB_POOL_{name}", gauge)
+
+    metrics._record_pool_metrics()
+
+    written = [gauges[name].set.call_args.args[0] for name in names]
+    assert written == [5.0, 2.0, 0.0, 3.0]
+
+
+def test_failed_pool_reading_is_only_noted(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(metrics, "engine", SimpleNamespace())
+
+    with captured_log_events(metrics) as events:
+        metrics._record_pool_metrics()
+
+    assert events == [
+        {
+            "event": "Failed to collect pool metrics",
+            "log_level": "debug",
+            "exc_info": True,
+        }
+    ]
+
+
+def test_counters_and_gauges_receive_their_labels(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    failed, active, adoption = MagicMock(), MagicMock(), MagicMock()
+    monkeypatch.setattr(metrics, "_NOTIFICATIONS_FAILED", failed)
+    monkeypatch.setattr(metrics, "_ACTIVE_USERS", active)
+    monkeypatch.setattr(metrics, "_MFA_ADOPTION", adoption)
+
+    metrics.record_notification_failed("push", "expired")
+    metrics.set_active_users(4)
+    metrics.set_mfa_adoption(9)
+
+    failed.labels.assert_called_once_with(type="push", reason="expired")
+    active.labels.assert_called_once_with(period="daily")
+    active.labels.return_value.set.assert_called_once_with(4.0)
+    adoption.set.assert_called_once_with(9.0)

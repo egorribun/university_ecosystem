@@ -33,14 +33,14 @@ def _parse_endpoint(raw_endpoint: str) -> tuple[str, int, bool]:
         parsed = urlparse(f"grpc://{raw_endpoint}")
         host: str = parsed.hostname or raw_endpoint
         port: int = parsed.port or 50051
-        use_ssl = False
     else:
         parsed = urlparse(raw_endpoint)
         host = parsed.hostname or "localhost"
         port = parsed.port or (443 if parsed.scheme == "https" else 50051)
-        use_ssl = parsed.scheme in ("https", "grpcs")
+    # A bare endpoint is read as ``grpc://``, which does not ask for TLS itself.
+    use_ssl = parsed.scheme in ("https", "grpcs")
 
-    allow_insecure = os.getenv("SPICEDB_INSECURE", "false").lower() == "true"
+    allow_insecure = str(os.getenv("SPICEDB_INSECURE")).lower() == "true"
     # Force TLS unless explicitly opted out — plaintext transmits the PSK in clear.
     use_ssl = use_ssl or not allow_insecure
     return host, port, use_ssl
