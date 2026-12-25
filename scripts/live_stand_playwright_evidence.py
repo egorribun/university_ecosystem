@@ -362,7 +362,11 @@ _PLAYWRIGHT_PUSH_LEDGER_LINE = re.compile(
     r"failure=(?:none|provider-rejected|timeout|exception|transport) "
     r"claim=(?:held|none) "
     r"outbox=(?:pending|processed|failed|other|missing) "
-    r"outbox-errors=(?:none|[0-9]{1,2}))"
+    r"outbox-errors=(?:none|[0-9]{1,2})) "
+    # The service worker's own side: push events, its recipient check, shows.
+    r"(?P<worker>sw=(?:unavailable|gone)|sw=watched sw-push=(?:none|[0-9]{1,2}) "
+    r"sw-check=(?:none|network|[1-5][0-9]{2}) sw-show=(?:none|[0-9]{1,2}) "
+    r"sw-rejected=(?:none|[0-9]{1,2}))"
 )
 _PLAYWRIGHT_PUSH_LEDGER_LIMIT = 8
 
@@ -2900,7 +2904,7 @@ def _live_playwright_push_ledger_observations(
     records: list[tuple[str, int, str, str]] = []
     for line in output.split("\n")[:-1]:
         line = line.removesuffix("\r")
-        if len(line) > 300 or not line.isprintable():
+        if len(line) > 400 or not line.isprintable():
             continue
         match = _PLAYWRIGHT_PUSH_LEDGER_LINE.fullmatch(line)
         if match is None:
@@ -2909,7 +2913,7 @@ def _live_playwright_push_ledger_observations(
             match["project"],
             int(match["retry"]),
             match["scenario"],
-            match["record"],
+            f"{match['record']} {match['worker']}",
         )
         if record not in records:
             records.append(record)
@@ -4155,7 +4159,7 @@ _HTTP_OPERATION_CASE_LINES = {
     "password-reset.live.spec.ts": (129,),
     "profile-csrf.live.spec.ts": (99,),
     "profile-persistence.live.spec.ts": (102, 306, 414),
-    "push-delivery.live.spec.ts": (495, 593, 947),
+    "push-delivery.live.spec.ts": (495, 593, 948),
     "push-permission-default.live.spec.ts": (17,),
     "push-permission-denied.live.spec.ts": (44,),
     "push-permission-prompt-geometry.live.spec.ts": (93,),

@@ -795,6 +795,7 @@ test("chat message reaches Chromium through its real push subscription", async (
         new URL(response.url()).pathname === `/api/v1/chats/${chatId}/messages`
     )
     recipientObservation.arm("chat", identityBody.id)
+    await ledgerObservation.watchWorker(page)
     rotationObservation?.arm("chat")
     await senderPage.locator("#chat-message-input").fill(message)
     await senderPage.locator("#chat-send-btn").click()
@@ -1210,6 +1211,7 @@ test("quoted group author gets one chat.reply push with group context and no gen
       )
     })
     recipientObservation.arm("reply", quotedAuthor.id)
+    await ledgerObservation.watchWorker(page)
     rotationObservation?.arm("reply")
     await groupOwnerPage.locator("#chat-message-input").fill(replyText)
     await groupOwnerPage.locator("#chat-send-btn").click()

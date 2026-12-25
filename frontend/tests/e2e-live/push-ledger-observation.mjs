@@ -1,6 +1,8 @@
 import { execFile } from "node:child_process"
 import { createHash } from "node:crypto"
 import process from "node:process"
+import { clearTimeout, setTimeout } from "node:timers"
+import { URL } from "node:url"
 
 // Read what the owned stand's own database recorded about one notification's
 // Web Push, after a native notification did not appear. Read only. The protocol
@@ -88,6 +90,67 @@ export function describePushLedger(record) {
   return fields.join(" ")
 }
 
+// Runs inside the service worker. It only counts and passes every call through:
+// push events, the status of the worker's recipient check and the outcome of
+// showNotification. Nothing of a message, request or response is kept.
+export function installPushWorkerProbe() {
+  const worker = globalThis
+  worker.__uePushProbe = { push: 0, check: "none", show: 0, rejected: 0 }
+  if (worker.__uePushProbeInstalled) return
+  worker.__uePushProbeInstalled = true
+  worker.addEventListener("push", () => {
+    worker.__uePushProbe.push += 1
+  })
+  const fetch = worker.fetch.bind(worker)
+  worker.fetch = (input, init) => {
+    const response = fetch(input, init)
+    if (String(input?.url ?? input).endsWith("/api/v1/users/me")) {
+      response.then(
+        ({ status }) => {
+          worker.__uePushProbe.check = status
+        },
+        () => {
+          worker.__uePushProbe.check = "network"
+        }
+      )
+    }
+    return response
+  }
+  const registration = worker.registration
+  const show = registration.showNotification.bind(registration)
+  registration.showNotification = (title, options) => {
+    worker.__uePushProbe.show += 1
+    const shown = show(title, options)
+    shown.catch(() => {
+      worker.__uePushProbe.rejected += 1
+    })
+    return shown
+  }
+}
+
+const readPushWorkerProbe = () => globalThis.__uePushProbe ?? null
+
+export function describePushWorker(state) {
+  if (!state) return "sw=gone"
+  const check = state.check === "network" ? "network" : bounded(state.check, 100, 599)
+  return `sw=watched sw-push=${bounded(state.push, 0, 99)} sw-check=${check} sw-show=${bounded(
+    state.show,
+    0,
+    99
+  )} sw-rejected=${bounded(state.rejected, 0, 99)}`
+}
+
+// A worker that stopped answers nothing, so every call into it is time-bounded.
+const within = (promise, timeoutMs) => {
+  let timer
+  return Promise.race([
+    promise,
+    new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new Error("service worker timeout")), timeoutMs)
+    }),
+  ]).finally(() => clearTimeout(timer))
+}
+
 const runDocker = (args, input, timeoutMs) =>
   new Promise((resolve, reject) => {
     const child = execFile(
@@ -107,7 +170,24 @@ export function createPushLedgerObservation(
   { env = process.env, run = runDocker, emit = (line) => process.stdout.write(line) } = {}
 ) {
   const reported = new Set()
+  let watched = null
   return {
+    // Call before the message is sent: the probe sees only what follows.
+    async watchWorker(page) {
+      watched = null
+      try {
+        const origin = `${new URL(page.url()).origin}/`
+        const worker = page
+          .context()
+          .serviceWorkers()
+          .find((candidate) => candidate.url().startsWith(origin))
+        if (!worker) return
+        await within(worker.evaluate(installPushWorkerProbe), 2_000)
+        watched = worker
+      } catch {
+        // Without the probe the record states that the worker was not watched.
+      }
+    },
     async report(scenario, notificationId, expectedEndpoint, timeoutMs) {
       if (
         !scenarios.has(scenario) ||
@@ -168,11 +248,20 @@ export function createPushLedgerObservation(
       } catch {
         // The diagnostic must never replace the delivery failure.
       }
+      let workerRecord = "sw=unavailable"
+      if (watched) {
+        try {
+          const state = await within(watched.evaluate(readPushWorkerProbe), 1_000)
+          workerRecord = describePushWorker(state)
+        } catch {
+          workerRecord = "sw=gone"
+        }
+      }
       try {
         emit(
           `UE_LIVE_PUSH_LEDGER_V1 project=${project} retry=${retry} scenario=${scenario} ${
             result ?? `row=unavailable reason=${reason}`
-          }\n`
+          } ${workerRecord}\n`
         )
       } catch {
         // Nor may its sink.

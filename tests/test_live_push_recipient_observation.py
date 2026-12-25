@@ -656,7 +656,8 @@ def test_push_probe_timing_checks_duplicate_terminal_after_191_distinct_v1_recor
 
 _LEDGER_SENT = (
     "row=current rows=1 status=sent code=201 attempted=2026-12-24T01:02:03Z "
-    "after-ms=850 failure=none claim=held outbox=processed outbox-errors=0"
+    "after-ms=850 failure=none claim=held outbox=processed outbox-errors=0 "
+    "sw=watched sw-push=1 sw-check=401 sw-show=0 sw-rejected=0"
 )
 
 
@@ -664,10 +665,10 @@ def test_push_ledger_records_are_closed_bounded_and_deduplicated() -> None:
     parse = evidence._live_playwright_push_ledger_observations
     prefix = "UE_LIVE_PUSH_LEDGER_V1 project=mobile retry=0 scenario=reply "
     valid = f"{prefix}{_LEDGER_SENT}\n"
-    unavailable = f"{prefix}row=unavailable reason=query\n"
+    unavailable = f"{prefix}row=unavailable reason=query sw=gone\n"
     assert parse(valid + valid + unavailable) == [
         ("mobile", 0, "reply", _LEDGER_SENT),
-        ("mobile", 0, "reply", "row=unavailable reason=query"),
+        ("mobile", 0, "reply", "row=unavailable reason=query sw=gone"),
     ]
     for row in (
         valid[:-1],
@@ -675,6 +676,8 @@ def test_push_ledger_records_are_closed_bounded_and_deduplicated() -> None:
         valid.replace("status=sent", "status=private-user"),
         valid.replace("failure=none", "failure=https://private.example/token"),
         valid.replace("code=201", "code=private"),
+        valid.replace("sw-check=401", "sw-check=private"),
+        valid.replace("sw=watched", "sw=private"),
         valid.replace("scenario=reply", "scenario=news"),
         "private " + valid,
         unavailable.replace("reason=query", "reason=private-token"),
