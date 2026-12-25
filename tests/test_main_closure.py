@@ -32,6 +32,9 @@ async def test_rate_limit_storage_handler_returns_retryable_503():
 
     assert response.status_code == 503
     assert response.headers["retry-after"] == "5"
+    assert json.loads(response.body) == {
+        "detail": "Rate limit service temporarily unavailable"
+    }
 
 
 @pytest.mark.asyncio
@@ -78,15 +81,6 @@ async def test_root_returns_ok():
 
     assert response.status_code == 200
     assert response.body == b'{"status":"ok"}'
-
-
-@pytest.mark.asyncio
-async def test_storage_outage_body_says_the_service_is_unavailable():
-    response = await _rate_limit_storage_unavailable_handler(object(), Exception())
-
-    assert json.loads(response.body) == {
-        "detail": "Rate limit service temporarily unavailable"
-    }
 
 
 @pytest.mark.asyncio

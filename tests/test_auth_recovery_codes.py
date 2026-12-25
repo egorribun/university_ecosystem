@@ -1,10 +1,12 @@
 import re
 import secrets
+from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from unittest.mock import MagicMock
 
 import pytest
 from sqlalchemy import event, select
+from sqlalchemy.dialects import postgresql
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth import mfa
@@ -12,6 +14,24 @@ from app.auth.mfa import recovery
 from app.auth.security import get_password_hash
 from app.models import RecoveryCode, User
 from app.services.audit_service import SecurityEvent
+
+
+def _for_postgresql(statement) -> str:
+    return str(statement.compile(dialect=postgresql.dialect()))
+
+
+@contextmanager
+def _recorded_statements(db_session: AsyncSession):
+    statements: list = []
+
+    def record(state):
+        statements.append(state.statement)
+
+    event.listen(db_session.sync_session, "do_orm_execute", record)
+    try:
+        yield statements
+    finally:
+        event.remove(db_session.sync_session, "do_orm_execute", record)
 
 
 @pytest.fixture
@@ -235,27 +255,50 @@ async def test_codes_show_every_random_byte_in_four_hex_groups(
     assert [row.used_at for row in rows] == [None] * 10
 
 
-async def test_regeneration_locks_only_the_owner_row_first(
+async def test_regeneration_locks_the_owner_row_before_it_replaces_codes(
     db_session: AsyncSession, unit_user_mfa: User, other_user: User
 ):
-    statements = []
-
-    def record(state):
-        statements.append(state.statement)
-
-    event.listen(db_session.sync_session, "do_orm_execute", record)
-    try:
+    with _recorded_statements(db_session) as statements:
         await mfa.generate_recovery_codes(
             db_session,
             user=unit_user_mfa,
             fresh_mfa_verified_at=datetime.now(UTC),
         )
-    finally:
-        event.remove(db_session.sync_session, "do_orm_execute", record)
 
-    # A row lock is invisible on SQLite, so the rows it covers are read instead.
+    # SQLite has no row locks, so the statement is compiled for PostgreSQL.
+    assert _for_postgresql(statements[0]).endswith("FOR UPDATE")
     locked = (await db_session.execute(statements[0])).scalars().all()
     assert locked == [unit_user_mfa.id]
+    assert statements[1].is_delete
+
+
+async def test_a_code_is_checked_only_after_its_row_is_locked(
+    db_session: AsyncSession,
+    unit_user_mfa: User,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    codes = await mfa.generate_recovery_codes(
+        db_session,
+        user=unit_user_mfa,
+        fresh_mfa_verified_at=datetime.now(UTC),
+    )
+    locks_at_each_check: list[bool] = []
+    real_verify = recovery.verify_password
+
+    with _recorded_statements(db_session) as statements:
+
+        async def verify(plain: str, hashed: str) -> bool:
+            locks_at_each_check.append(
+                any(_for_postgresql(s).endswith("FOR UPDATE") for s in statements)
+            )
+            return await real_verify(plain, hashed)
+
+        monkeypatch.setattr(recovery, "verify_password", verify)
+        assert await mfa.verify_recovery_code(
+            db_session, user=unit_user_mfa, code=codes[0]
+        )
+
+    assert locks_at_each_check == [True] * 10
 
 
 async def test_using_a_code_stamps_it_and_audits_how_many_are_left(
