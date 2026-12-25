@@ -338,3 +338,16 @@ async def test_pages_of_news_from_one_instant_are_ordered_by_id(
     listed = [item.id.int for skip in (0, 2, 4) for item in await page(skip)]
 
     assert listed == [5, 4, 3, 2, 1]
+
+
+@pytest.mark.asyncio
+async def test_toggle_like_adds_once_and_removes_on_the_second_call(
+    news_repo_db, db_session, user_factory
+):
+    user = await user_factory()
+    news = await _add_news(db_session)
+
+    assert await news_repo_db.toggle_like(news.id, user.id) is True
+    assert await news_repo_db.get_with_interactions(news.id, user.id) == (1, True)
+    assert await news_repo_db.toggle_like(news.id, user.id) is False
+    assert await news_repo_db.get_with_interactions(news.id, user.id) == (0, False)
