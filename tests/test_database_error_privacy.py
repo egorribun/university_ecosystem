@@ -17,6 +17,7 @@ import uuid
 from collections.abc import AsyncIterator, Iterator
 from datetime import UTC, datetime
 from types import SimpleNamespace
+from typing import NoReturn
 from unittest.mock import AsyncMock, MagicMock
 
 import asyncpg
@@ -172,12 +173,17 @@ def _raised_from(cause: Exception) -> RuntimeError:
         return error
 
 
+def _fail_to_save() -> NoReturn:
+    raise RuntimeError("could not save")
+
+
 def _raised_while_handling(first: Exception) -> RuntimeError:
     try:
         try:
             raise first
         except Exception:
-            raise RuntimeError("could not save")  # noqa: B904 - an implicit context
+            # Raised by a helper, so the context stays the implicit one.
+            _fail_to_save()
     except RuntimeError as error:
         return error
 
