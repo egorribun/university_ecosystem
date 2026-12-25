@@ -11,10 +11,12 @@ import {
 import {
   NATIVE_PUSH_NOTIFICATION_WAIT_MS,
   PUSH_SUBSCRIBE_SAVE_TIMEOUT_MS,
+  livePushLedgerBudgetMs,
   livePushObservationBudgetMs,
   test,
 } from "./native-push-profile-fixtures"
 import { awaitPushSubscribeWithObservation } from "./push-delivery-observation"
+import { createPushLedgerObservation } from "./push-ledger-observation.mjs"
 import {
   createPushRecipientObservation,
   observePushCleanup,
@@ -632,10 +634,19 @@ test("chat message reaches Chromium through its real push subscription", async (
   let testFailure: unknown
   let testFailed = false
   let failureObservation: ReturnType<typeof nativePushProfiles.armFailureObservation> | undefined
+  const ledgerObservation = createPushLedgerObservation(testInfo.project.name, testInfo.retry)
   const reportChatFailure = async () => {
     const budgetMs = livePushObservationBudgetMs(testInfo)
     await Promise.all([
       recipientObservation.report(subscriptionEndpoint, budgetMs),
+      notificationId
+        ? ledgerObservation.report(
+            "chat",
+            notificationId,
+            subscriptionEndpoint,
+            livePushLedgerBudgetMs(testInfo)
+          )
+        : undefined,
       subscriptionBound ? rotationObservation?.reportFailure(budgetMs) : undefined,
     ])
   }
@@ -984,6 +995,7 @@ test("quoted group author gets one chat.reply push with group context and no gen
   let testFailure: unknown
   let testFailed = false
   let failureObservation: ReturnType<typeof nativePushProfiles.armFailureObservation> | undefined
+  const ledgerObservation = createPushLedgerObservation(testInfo.project.name, testInfo.retry)
 
   try {
     const origin = new URL(liveBaseUrl).origin
@@ -1330,6 +1342,12 @@ test("quoted group author gets one chat.reply push with group context and no gen
       await Promise.all([
         recipientObservation.report(subscriptionEndpoint, livePushObservationBudgetMs(testInfo)),
         rotationObservation?.reportFailure(livePushObservationBudgetMs(testInfo)),
+        ledgerObservation.report(
+          "reply",
+          expectedNotificationId,
+          subscriptionEndpoint,
+          livePushLedgerBudgetMs(testInfo)
+        ),
       ])
     }
     failureObservation = nativePushProfiles.armFailureObservation(expectedNotificationId, () =>

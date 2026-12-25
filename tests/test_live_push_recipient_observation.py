@@ -652,3 +652,56 @@ def test_push_probe_timing_checks_duplicate_terminal_after_191_distinct_v1_recor
     v1 = ended + "".join(rows[:190]) + ended
     assert len(parse(v1)) == 191
     assert parse(v1 + _timing_marker("slot", "ge65s")) == parse(v1)
+
+
+_LEDGER_SENT = (
+    "row=current rows=1 status=sent code=201 attempted=2026-12-24T01:02:03Z "
+    "after-ms=850 failure=none claim=held outbox=processed outbox-errors=0"
+)
+
+
+def test_push_ledger_records_are_closed_bounded_and_deduplicated() -> None:
+    parse = evidence._live_playwright_push_ledger_observations
+    prefix = "UE_LIVE_PUSH_LEDGER_V1 project=mobile retry=0 scenario=reply "
+    valid = f"{prefix}{_LEDGER_SENT}\n"
+    unavailable = f"{prefix}row=unavailable reason=query\n"
+    assert parse(valid + valid + unavailable) == [
+        ("mobile", 0, "reply", _LEDGER_SENT),
+        ("mobile", 0, "reply", "row=unavailable reason=query"),
+    ]
+    for row in (
+        valid[:-1],
+        valid[:-1] + " endpoint=https://private.example\n",
+        valid.replace("status=sent", "status=private-user"),
+        valid.replace("failure=none", "failure=https://private.example/token"),
+        valid.replace("code=201", "code=private"),
+        valid.replace("scenario=reply", "scenario=news"),
+        "private " + valid,
+        unavailable.replace("reason=query", "reason=private-token"),
+    ):
+        assert parse(row) == []
+
+
+def test_live_runner_relays_the_push_ledger_without_other_output(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    row = (
+        f"UE_LIVE_PUSH_LEDGER_V1 project=desktop retry=1 scenario=chat {_LEDGER_SENT}\n"
+    )
+    private = "private endpoint user payload token"
+    stand = stand_tests.live_stand
+    result = subprocess.CompletedProcess(
+        stand._live_e2e_command(mode="smoke"),
+        1,
+        stdout=(row + private + "\n").encode(),
+        stderr=(row + private + "\n").encode(),
+    )
+    stand_tests._patch_live_playwright_result(monkeypatch, result)
+    with pytest.raises(stand.StandError, match="exit code 1"):
+        stand._run_live_playwright(cwd=tmp_path, environment={}, mode="smoke")
+    captured = capsys.readouterr()
+    assert (
+        f"live E2E push ledger project=desktop retry=1 scenario=chat {_LEDGER_SENT}"
+        in captured.out
+    )
+    assert private not in captured.out + captured.err
