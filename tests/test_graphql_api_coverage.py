@@ -14,6 +14,7 @@ from datetime import UTC, datetime, timedelta
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+import strawberry
 from httpx import AsyncClient
 
 from app.auth.security import get_password_hash
@@ -1083,3 +1084,96 @@ class TestGraphQLAdvancedCoverage:
             exts = _build_schema_extensions()
             # PersistedQueryExtension is appended in production
             assert PersistedQueryExtension in exts
+
+
+# --- limits every GraphQL request runs under ----------------------------------
+
+
+@strawberry.type
+class _Node:
+    name: str = "n"
+
+    @strawberry.field
+    def child(self) -> _Node:
+        return _Node()
+
+
+@strawberry.type
+class _Root:
+    @strawberry.field
+    def node(self) -> _Node:
+        return _Node()
+
+
+def _limited_schema(monkeypatch, environment: str) -> strawberry.Schema:
+    """A small recursive schema behind the extensions of the running service."""
+    from app.graphql import schema as graphql_schema
+
+    monkeypatch.setattr(graphql_schema.settings, "environment", environment)
+    return strawberry.Schema(
+        query=_Root, extensions=graphql_schema._build_schema_extensions()
+    )
+
+
+async def _messages(schema, query: str) -> list[str]:
+    result = await schema.execute(query, context_value={})
+    return [error.message for error in result.errors or []]
+
+
+def _nested(depth: int) -> str:
+    """A query whose deepest field sits ``depth`` levels below the root."""
+    selection = "name"
+    for _ in range(depth - 1):
+        selection = f"child {{ {selection} }}"
+    return f"{{ node {{ {selection} }} }}"
+
+
+def _wide(tokens: int) -> str:
+    """A shallow query of exactly ``tokens`` lexical tokens."""
+    # "{ node {" and "} }" are five tokens, every "name" is one.
+    return "{ node { " + "name " * (tokens - 5) + "} }"
+
+
+@pytest.mark.asyncio
+async def test_queries_deeper_than_eight_levels_are_refused(monkeypatch):
+    schema = _limited_schema(monkeypatch, "testing")
+
+    assert await _messages(schema, _nested(8)) == []
+    [refusal] = await _messages(schema, _nested(9))
+    assert "exceeds maximum operation depth of 8" in refusal
+
+
+@pytest.mark.asyncio
+async def test_queries_of_more_than_a_thousand_tokens_are_refused(monkeypatch):
+    schema = _limited_schema(monkeypatch, "testing")
+
+    within = await _messages(schema, _wide(1000))
+    assert not any("token" in message for message in within)
+    refused = await _messages(schema, _wide(1001))
+    assert any("token" in message for message in refused)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("environment", "allowed"),
+    [("development", True), ("testing", True), ("local", True), ("production", False)],
+)
+async def test_schema_introspection_is_open_only_outside_production(
+    monkeypatch, environment, allowed
+):
+    from app.graphql import extensions
+
+    query = "{ __schema { queryType { name } } }"
+    # The production allowlist holds this query, so only introspection is at stake.
+    manifest = {hashlib.sha256(query.encode()).hexdigest(): query}
+    monkeypatch.setattr(extensions, "_load_manifest", lambda: manifest)
+    schema = _limited_schema(monkeypatch, environment)
+
+    messages = await _messages(schema, query)
+
+    if allowed:
+        assert messages == []
+    else:
+        # One refusal for each introspection field, and nothing else.
+        assert messages
+        assert all("introspection has been disabled" in text for text in messages)

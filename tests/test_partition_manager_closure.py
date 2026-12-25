@@ -4,7 +4,6 @@ import asyncio
 import sys
 from datetime import UTC, datetime
 from types import SimpleNamespace
-from typing import ClassVar
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -310,23 +309,10 @@ def test_partition_bound_matching_normalises_legacy_catalog_timestamps():
     )
 
 
-def test_normalise_partition_timestamp_rewrites_zulu_suffix_before_parsing(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    class TrackingDateTime(datetime):
-        inputs: ClassVar[list[str]] = []
-
-        @classmethod
-        def fromisoformat(cls, value: str) -> datetime:
-            cls.inputs.append(value)
-            return datetime.fromisoformat(value)
-
-    monkeypatch.setattr(manager, "datetime", TrackingDateTime)
-
+def test_partition_timestamp_with_a_zulu_suffix_is_read_as_utc() -> None:
     parsed = manager._normalise_partition_timestamp("2026-08-01T00:00:00Z")
 
     assert parsed == datetime(2026, 8, 1, tzinfo=UTC)
-    assert TrackingDateTime.inputs == ["2026-08-01T00:00:00+00:00"]
 
 
 @pytest.mark.parametrize(

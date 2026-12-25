@@ -113,8 +113,7 @@ async def _load_optional_active_session(
     authorization = request.headers.get("authorization", "")
     bearer_token = (
         authorization[7:].strip()
-        if isinstance(authorization, str)
-        and authorization.lower().startswith("bearer ")
+        if authorization.lower().startswith("bearer ")
         else None
     )
     await get_current_user_optional(request, bearer_token, db)

@@ -74,3 +74,11 @@ async def test_get_without_for_update_emits_no_lock_clause() -> None:
     assert statement_count == 1
     assert _missing_nullable_joins(sql) == []
     assert "FOR UPDATE" not in sql
+
+
+async def test_get_takes_no_lock_unless_asked() -> None:
+    session = _RecordingSession()
+    repository = UserRepository(cast(AsyncDatabaseSession, session))
+
+    assert await repository.get(uuid.uuid4()) is None
+    assert "FOR UPDATE" not in _compiled_sql(session.statements[-1])

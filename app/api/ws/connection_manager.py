@@ -41,14 +41,13 @@ class WebSocketRateLimiter:
         self.rate = rate
         self.capacity = capacity
         self.tokens = capacity
-        # Lazy init: asyncio.get_event_loop() raises in Python 3.12+ outside a loop.
+        # The first consume() sees a long pause, which the capacity absorbs; the
+        # loop clock is only readable inside a running loop.
         self.last_update: float = 0.0
 
     def consume(self) -> bool:
         loop = asyncio.get_running_loop()
         now = loop.time()
-        if self.last_update == 0.0:
-            self.last_update = now
         elapsed = now - self.last_update
         self.tokens = min(self.capacity, self.tokens + elapsed * self.rate)
         self.last_update = now
@@ -115,8 +114,7 @@ async def _get_room_semaphore(room_key: str) -> asyncio.Semaphore:
         sem = _room_semaphores.get(room_key)
         if sem is None:
             if len(_room_semaphores) >= _MAX_ROOM_SEMAPHORES:
-                evict_key = next(iter(_room_semaphores))
-                _room_semaphores.pop(evict_key, None)
+                del _room_semaphores[next(iter(_room_semaphores))]
             sem = asyncio.Semaphore(_MAX_CONCURRENT_SENDS_PER_ROOM)
             _room_semaphores[room_key] = sem
     return sem
@@ -130,7 +128,7 @@ async def cleanup_room_semaphores(active_room_keys: set[str]) -> None:
     """
     stale = set(_room_semaphores) - active_room_keys
     for key in stale:
-        _room_semaphores.pop(key, None)
+        del _room_semaphores[key]
     if stale:
         logger.debug("Cleaned up %d stale room semaphores", len(stale))
 
@@ -177,7 +175,7 @@ class ConnectionManager:
         self.rate_limiters.pop(websocket, None)
         self.connection_sessions.pop(websocket, None)
         user_id = self.connection_users.pop(websocket, None)
-        if user_id is not None and user_id in self.active_connections:
+        if user_id in self.active_connections:
             self.active_connections[user_id].discard(websocket)
             if not self.active_connections[user_id]:
                 del self.active_connections[user_id]
@@ -254,10 +252,8 @@ class ConnectionManager:
 
     def is_online(self, user_id: uuid.UUID) -> bool:
         """Return True if the user has at least one active connection."""
-        return (
-            user_id in self.active_connections
-            and len(self.active_connections[user_id]) > 0
-        )
+        # A user's entry is removed together with their last connection.
+        return user_id in self.active_connections
 
     async def send_to_user(
         self,
@@ -453,7 +449,7 @@ class ConnectionManager:
     def _should_broadcast_presence(
         self, user_id: uuid.UUID, now: datetime, *, force: bool
     ) -> bool:
-        min_interval = max(settings.presence_ping_min_interval_seconds, 0)
+        min_interval = settings.presence_ping_min_interval_seconds
         if force or min_interval <= 0:
             return True
         last_sent = self._last_presence_sent_at.get(user_id)

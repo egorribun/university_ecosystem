@@ -103,7 +103,7 @@ class RedisSessionService:
             # (redis-py decode_responses=False default in rate_limit)
             # rate_limit pool uses decode_responses=False
             data = {
-                k.decode("utf-8") if isinstance(k, bytes) else k: v.decode("utf-8")
+                k.decode() if isinstance(k, bytes) else k: v.decode()
                 if isinstance(v, bytes)
                 else v
                 for k, v in raw.items()
