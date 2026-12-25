@@ -538,5 +538,7 @@ def test_either_ci_flag_allows_development_defaults_beside_an_env_file(
 
 
 def test_a_placeholder_is_recognized_in_any_letter_case():
-    assert base._is_placeholder_or_repeated_secret("Change-Me-7f3a9c1b5d8e2046")
-    assert not base._is_placeholder_or_repeated_secret("Kq7#pZ2m!vR9x@Lw4n")
+    varied = "".join(map(chr, range(ord("A"), ord("Z") + 1)))
+
+    assert base._is_placeholder_or_repeated_secret(f"Change-Me-{varied}")
+    assert not base._is_placeholder_or_repeated_secret(varied)

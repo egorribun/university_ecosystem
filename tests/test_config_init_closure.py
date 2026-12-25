@@ -3,13 +3,13 @@
 from functools import cached_property
 from types import SimpleNamespace
 from typing import ClassVar
-from unittest.mock import MagicMock
 
 import pytest
 
 from app.core import config
 from app.core.config import Settings
 from app.core.config.__init__ import DatabaseSettings, SecuritySettings, _NamespaceView
+from tests.helpers.log_events import captured_log_events
 
 
 def test_dependent_settings_skips_cache_warning_for_non_redis_backend():
@@ -165,17 +165,17 @@ _LOCAL_HINT = (
 
 
 @pytest.mark.parametrize(
-    ("env_file", "variables", "fields", "missing", "hint"),
+    ("env_file", "variables", "fields", "hint"),
     [
-        (False, {}, ("database_url", "secret_key"), None, _LOCAL_HINT),
-        (False, {"CI": "true"}, ("database_url",), None, _CI_HINT),
-        (False, {"GITHUB_ACTIONS": "true"}, ("database_url",), None, _CI_HINT),
-        (False, {"CI": "1", "GITHUB_ACTIONS": "TRUE"}, (), None, _LOCAL_HINT),
-        (True, {"CI": "true"}, (), None, ""),
+        (False, {}, ("database_url", "secret_key"), _LOCAL_HINT),
+        (False, {"CI": "true"}, ("database_url",), _CI_HINT),
+        (False, {"GITHUB_ACTIONS": "true"}, ("database_url",), _CI_HINT),
+        (False, {"CI": "1", "GITHUB_ACTIONS": "TRUE"}, (), _LOCAL_HINT),
+        (True, {"CI": "true"}, (), ""),
     ],
 )
 def test_development_fallback_names_the_missing_values_and_the_remedy(
-    env_file, variables, fields, missing, hint, monkeypatch, tmp_path
+    env_file, variables, fields, hint, monkeypatch, tmp_path
 ):
     error = RuntimeError("settings are incomplete")
     error.missing_required = ("database_url",)
@@ -200,26 +200,30 @@ def test_development_fallback_names_the_missing_values_and_the_remedy(
     monkeypatch.setattr(config, "Settings", build)
     monkeypatch.setattr(config, "_base_should_allow", allow)
     monkeypatch.setattr(config, "_PROJECT_ROOT", tmp_path)
-    log = MagicMock()
-    monkeypatch.setattr(config, "_logger", log)
+    holder = SimpleNamespace(logger=None)
 
-    assert config._load_settings() is fallback
+    with captured_log_events(holder) as entries:
+        monkeypatch.setattr(config, "_logger", holder.logger)
+        assert config._load_settings() is fallback
 
     names = ", ".join(field.upper() for field in fields)
     hints = f"{_GENERAL_HINT} {hint}" if hint else _GENERAL_HINT
     assert asked == [("database_url",)]
-    log.debug.assert_called_once_with(
-        "Falling back to development defaults because settings "
-        "initialization failed: %s",
-        error,
-        exc_info=False,
-    )
-    log.warning.assert_called_once_with(
-        "Using development defaults for %s because required "
-        "environment variables missing. %s",
-        names or "DATABASE_URL, SECRET_KEY",
-        hints,
-    )
+    assert entries == [
+        {
+            "event": "Falling back to development defaults because settings "
+            "initialization failed: %s",
+            "log_level": "debug",
+            "positional_args": (error,),
+            "exc_info": False,
+        },
+        {
+            "event": "Using development defaults for %s because required "
+            "environment variables missing. %s",
+            "log_level": "warning",
+            "positional_args": (names or "DATABASE_URL, SECRET_KEY", hints),
+        },
+    ]
 
 
 def test_a_settings_error_is_raised_when_no_fallback_is_allowed(monkeypatch):
