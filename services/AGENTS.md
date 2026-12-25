@@ -6,7 +6,7 @@ This document defines the architectural invariants, concurrency models, error ha
 
 ## 1. Go Runtime & Tooling Standards
 
-- **Go Version**: **Go 1.27.5** toolchain (fuzz jobs included), pinned in `go.work` and in CI; module `go` directives stay at 1.26.11.
+- **Go Version**: **Go 1.27.5** toolchain (fuzz jobs included), pinned in `go.work` and in CI; module `go` directives stay at 1.26.11 (1.26.10 in the standalone Caddy module).
 - **Static Analysis & Linting**: `.golangci.yml` must enable:
   - `exhaustive` (with `default-signifies-exhaustive: true` to catch unhandled enum switch cases).
   - `govet`, `errcheck`, `staticcheck`, and `gosec` (SAST vulnerability scanner).
