@@ -14,6 +14,7 @@ from unittest.mock import AsyncMock, MagicMock, call, patch
 import pytest
 from fastapi import HTTPException
 
+import app.services.chat.command_service as cs_module
 from app.core.localization import translate
 from app.repositories.chat_repository import LockedChatMembership
 from app.services.chat.command_service import (
@@ -21,6 +22,7 @@ from app.services.chat.command_service import (
     ChatMessageDispatcher,
     _make_idempotency_key,
 )
+from tests.helpers.log_events import captured_log_events
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -1296,6 +1298,7 @@ class TestGroupMemberManagement:
         svc = ChatMaintenanceService(uow, _mock_attachment_service())
 
         with (
+            captured_log_events(cs_module) as events,
             patch(
                 "app.services.chat.command_service.invalidate_participant_caches_strict",
                 new=invalidate_caches,
@@ -1306,6 +1309,11 @@ class TestGroupMemberManagement:
             ),
         ):
             await svc.remove_participant(chat.id, owner, member.id, "en")
+
+        assert {
+            "event": "chat_membership_hub_eviction_deferred",
+            "log_level": "warning",
+        } in events
 
         assert [operation[0] for operation in operations] == [
             "add",
