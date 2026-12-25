@@ -6,6 +6,7 @@ import { act, renderHook, waitFor } from "@testing-library/react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import type { ReactNode } from "react"
 import { describe, expect, it, vi } from "vitest"
+import api, { fetchAnonymousGroupSchedule } from "@/api/client"
 import { useLocalSearch } from "@/components/search/useLocalSearch"
 
 const chunk = vi.hoisted(() => ({ reachable: false }))
@@ -45,6 +46,8 @@ describe("useLocalSearch: a failed load of the campus data", () => {
       expect(view.result.current.isPending).toBe(false)
     }
 
+    // The campus data is still on its way.
+    expect(view.result.current.isPending).toBe(true)
     await failed(1)
     view.rerender({ query: "гук" })
     await failed(1)
@@ -56,6 +59,9 @@ describe("useLocalSearch: a failed load of the campus data", () => {
     act(() => view.result.current.retry())
     await waitFor(() => expect(logged).toHaveBeenCalledTimes(3))
     await failed(3)
+    // Retrying the campus data does not ask again for a schedule that did not fail.
+    expect(api.get).not.toHaveBeenCalled()
+    expect(fetchAnonymousGroupSchedule).not.toHaveBeenCalled()
 
     chunk.reachable = true
     view.rerender({ query: "гук-101" })

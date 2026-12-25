@@ -658,6 +658,59 @@ describe("search dialog: the selected row", () => {
     expect(announced()).toContain("Selected result: Zzzz one")
   })
 
+  it("is announced without a dangling comma when the row has no summary", async () => {
+    serverResults = { chats: [chat("c1", "Zzzz club")] }
+    const { input } = renderDialog()
+    await search(input, "zzzz")
+    await group("Chats")
+
+    press(input, "ArrowDown")
+
+    expect(announced()).toBe("Selected result: Zzzz club")
+  })
+
+  it("follows its row to the top of the list", async () => {
+    const [one, two] = ["one", "two"].map((n) => chat(n, `Zzzz ${n}`))
+    serverResults = { chats: [one!, two!] }
+    const { input, client } = renderDialog()
+    await search(input, "zzzz")
+    await group("Chats")
+    press(input, "ArrowDown")
+    press(input, "ArrowDown")
+
+    serverResults = { chats: [two!, one!] }
+    await act(() => client.invalidateQueries({ queryKey: ["search"] }))
+
+    await waitFor(() => expect(rows(screen.getByRole("group"))[0]).toBe("Zzzz two"))
+    expect(announced()).toBe("Selected result: Zzzz two")
+  })
+
+  it.each([
+    [
+      "the text is edited",
+      async (input: HTMLElement) => {
+        await search(input, "passwor")
+      },
+    ],
+    [
+      "another account signs in",
+      async (input: HTMLElement) => {
+        act(() => signIn({ id: "user-2", group_id: undefined }))
+        await search(input, "password")
+      },
+    ],
+  ])("is dropped when %s", async (_why, change) => {
+    const { input } = renderDialog()
+    await search(input, "password")
+    await group("Pages and settings")
+    press(input, "ArrowDown")
+    await waitFor(() => expect(announced()).toContain("Selected result: Password"))
+
+    await change(input)
+
+    await waitFor(() => expect(announced()).toBe("Results found: 1"))
+  })
+
   it.each([
     ["is still waiting for the server", false],
     ["has failed on the server", true],
@@ -738,6 +791,16 @@ describe("search dialog: the typed text belongs to its account", () => {
 
     expect(input).toHaveValue("")
     expect(searchedTexts()).toEqual([])
+  })
+
+  it("keeps the text while the signed-in account cannot be told apart", async () => {
+    const { input } = renderDialog()
+    await search(input, "zzzz")
+
+    act(() => signIn({ id: "" }))
+    await pause()
+
+    expect(input).toHaveValue("zzzz")
   })
 
   it("keeps the text, and sends nothing, while the account is verified again", async () => {
