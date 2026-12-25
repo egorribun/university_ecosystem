@@ -9,7 +9,7 @@ from types import SimpleNamespace
 import pytest
 from fastapi import HTTPException, Request, status
 
-from app.api.cwv import _verified_session_id
+from app.api.cwv import _raise_contract_error, _verified_session_id
 from app.services.cwv import (
     CwvConfigurationError,
     CwvEnvelopeError,
@@ -339,3 +339,11 @@ def test_renewal_keeps_the_navigation_and_refuses_another_route() -> None:
     after = verify_envelope(binding, renewed, now=_NOW)
     assert (after.route_group, after.navigation_id) == ("core", before.navigation_id)
     assert str(caught.value) == "CWV envelope navigation binding is invalid"
+
+
+def test_a_rejected_origin_says_that_the_request_was_rejected() -> None:
+    with pytest.raises(HTTPException) as caught:
+        _raise_contract_error(CwvOriginError("foreign origin"))
+
+    assert caught.value.status_code == status.HTTP_403_FORBIDDEN
+    assert caught.value.detail == "CWV request rejected"

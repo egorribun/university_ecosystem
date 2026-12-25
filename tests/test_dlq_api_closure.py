@@ -1,11 +1,15 @@
 """Closure tests for DLQ replay target routing and defensive branches."""
 
+import uuid
+from datetime import UTC, datetime
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from fastapi import HTTPException
+from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 
 from app.api import dlq
+from app.models.failed_outbox_events import FailedOutboxEvent
 from tests.conftest import call_injected
 
 
@@ -87,3 +91,30 @@ async def test_retry_dlq_job_rejects_missing_job():
         )
 
     assert exc_info.value.status_code == 404
+
+
+async def test_only_unresolved_outbox_failures_are_counted() -> None:
+    engine = create_async_engine("sqlite+aiosqlite://")
+    try:
+        async with engine.begin() as connection:
+            await connection.run_sync(FailedOutboxEvent.__table__.create)
+        async with AsyncSession(engine) as db:
+            assert await dlq._count_unresolved_outbox_failures(db) == 0
+
+            for resolved_at in (None, None, datetime(2026, 1, 1, tzinfo=UTC)):
+                db.add(
+                    FailedOutboxEvent(
+                        original_event_id=uuid.uuid4(),
+                        event_type="user.created",
+                        aggregate_type="user",
+                        aggregate_id=str(uuid.uuid4()),
+                        payload={},
+                        error_message="refused",
+                        resolved_at=resolved_at,
+                    )
+                )
+            await db.commit()
+
+            assert await dlq._count_unresolved_outbox_failures(db) == 2
+    finally:
+        await engine.dispose()

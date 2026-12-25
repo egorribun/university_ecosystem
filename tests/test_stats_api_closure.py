@@ -203,3 +203,41 @@ def test_stats_headers_emit_canonical_vary_and_omit_empty_etag():
     assert fresh.headers["Vary"] == "Accept-Language, Cookie, Authorization"
     assert fresh.headers["Content-Language"] == "en"
     assert "ETag" not in fresh.headers
+
+
+@pytest.mark.parametrize("not_modified", [True, False])
+async def test_both_stats_answers_name_their_language_and_cache_keys(
+    not_modified,
+) -> None:
+    class _Handler:
+        async def handle(self, query):
+            return SimpleNamespace(
+                not_modified=not_modified, etag="tag", payload={"total": 1}
+            )
+
+    request = Request(
+        {
+            "type": "http",
+            "method": "GET",
+            "path": "/stats",
+            "query_string": b"",
+            "headers": [(b"accept-language", b"en")],
+        }
+    )
+    response = Response()
+
+    result = await stats._handle_stats_query(
+        "grades",
+        "30d",
+        False,
+        None,
+        request,
+        response,
+        SimpleNamespace(id="user"),
+        _Handler(),
+    )
+
+    answered = result if not_modified else response
+    assert answered.headers["Content-Language"] == "en"
+    assert answered.headers["Vary"] == "Accept-Language, Cookie, Authorization"
+    assert answered.headers["ETag"] == stats.format_etag("tag")
