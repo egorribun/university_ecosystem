@@ -80,5 +80,7 @@ def test_registration_subscribes_new_transactions_and_may_be_repeated() -> None:
         event.remove(Session, "after_begin", set_pg_tenant_context)
         assert not event.contains(Session, "after_begin", set_pg_tenant_context)
     finally:
+        if event.contains(Session, "after_begin", set_pg_tenant_context):
+            event.remove(Session, "after_begin", set_pg_tenant_context)
         if was_registered:
             event.listen(Session, "after_begin", set_pg_tenant_context)

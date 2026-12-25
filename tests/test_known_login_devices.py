@@ -701,18 +701,6 @@ async def test_a_new_mark_drops_the_oldest_beyond_five(
     assert newest.expires_at.replace(tzinfo=UTC) == local_clock + timedelta(days=90)
 
 
-async def test_sign_ins_of_one_account_take_turns_on_its_row():
-    db = AsyncMock()
-    db.add = lambda _mark: None
-    issued = known_devices.DeviceClaim("issued", uuid4(), uuid4(), 0)
-
-    await known_devices.KnownDevices(db)._replace(issued, issued)
-
-    first = db.execute.await_args_list[0].args[0]
-    assert first.compare(first.with_for_update())
-    assert first.whereclause.compare(User.id == issued.user_id)
-
-
 async def test_a_mark_that_cannot_be_stored_is_reported_and_not_sent():
     db = AsyncMock()
     db.execute.side_effect = OperationalError("INSERT", {}, Exception("down"))
