@@ -201,7 +201,7 @@ def rotate_totp_encrypted_string(value: str | bytes | None) -> str | None:
         _decode_totp_plaintext(plaintext)
         return active_cipher.encrypt(plaintext).decode()
     _decode_totp_plaintext(plaintext)
-    return token.decode()
+    return token.decode("ascii")
 
 
 def reset_cached_cipher() -> None:

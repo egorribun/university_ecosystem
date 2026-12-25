@@ -312,3 +312,17 @@ def test_development_key_stays_readable_by_its_documented_derivation(
     )
     token = stored.rsplit(":", 1)[-1].encode()
     assert Fernet(base64.urlsafe_b64encode(derived)).decrypt(token) == b"totp-seed"
+
+
+def test_rotation_refuses_a_stored_token_with_non_ascii_characters(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Fernet skips characters outside its alphabet, so such a value still decrypts.
+    key = Fernet.generate_key()
+    _configure_totp(
+        monkeypatch, keyring=f"active:{key.decode()}", active_key_id="active"
+    )
+    damaged = Fernet(key).encrypt(b"totp-seed").decode() + "\u00e9"
+
+    with pytest.raises(UnicodeDecodeError):
+        rotate_totp_encrypted_string(damaged)
