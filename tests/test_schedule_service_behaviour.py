@@ -16,8 +16,10 @@ from app.services.schedule_service import (
     InvalidScheduleTimeRangeError,
     ScheduleService,
     _ensure_utc,
+    schedule_state,
 )
 
+_MODULE = "app.services.schedule_service"
 _PLUS_THREE = timezone(timedelta(hours=3))
 
 
@@ -407,3 +409,80 @@ async def test_create_group_forwards_payload_and_commits() -> None:
     assert result is created_group
     uow.groups.create.assert_awaited_once_with(payload)
     uow.commit.assert_awaited_once_with()
+
+
+@pytest.mark.asyncio
+async def test_created_lesson_is_checked_and_recorded_for_the_audit_trail() -> None:
+    group_id, teacher_id, tenant_id, creator_id = (uuid.uuid4() for _ in range(4))
+    created = _make_schedule(group_id)
+    uow = _make_uow()
+    uow.schedules.create = AsyncMock(return_value=created)
+    optimizer = MagicMock()
+    optimizer.detect_conflicts = AsyncMock(return_value=[])
+    data = schemas.ScheduleCreate(
+        group_id=group_id,
+        subject="Physics",
+        teacher="Dr. Ada",
+        teacher_id=teacher_id,
+        weekday="monday",
+        start_time=datetime(2026, 9, 1, 9, 0, tzinfo=UTC),
+        end_time=datetime(2026, 9, 1, 10, 30, tzinfo=UTC),
+    )
+
+    with (
+        patch(f"{_MODULE}.require_teacher_account", AsyncMock()) as require,
+        patch("app.services.audit_service.get_secure_audit_service") as factory,
+    ):
+        factory.return_value.record_domain_event = AsyncMock()
+        await ScheduleService(uow, optimizer).create_schedule(
+            data, creator_id=creator_id, tenant_id=tenant_id
+        )
+
+    require.assert_awaited_once_with(uow.session, teacher_id, tenant_id=tenant_id)
+    uow.schedules.get_conflict_candidates.assert_awaited_once_with(group_id, "Dr. Ada")
+    factory.return_value.record_domain_event.assert_awaited_once_with(
+        uow.session,
+        event_type="SCHEDULE_CREATED",
+        aggregate_type="schedule",
+        aggregate_id=created.id,
+        payload=schedule_state(created),
+        actor_id=creator_id,
+    )
+
+
+@pytest.mark.asyncio
+async def test_moved_lesson_is_checked_and_recorded_with_both_states() -> None:
+    group_id, teacher_id, tenant_id, actor_id = (uuid.uuid4() for _ in range(4))
+    current = _make_schedule(group_id)
+    updated = _make_schedule(group_id, schedule_id=current.id, weekday="friday")
+    uow = _make_uow()
+    uow.schedules.get_for_update_fresh = AsyncMock(return_value=current)
+    uow.schedules.update = AsyncMock(return_value=updated)
+    optimizer = MagicMock()
+    optimizer.detect_conflicts = AsyncMock(return_value=[])
+    data = schemas.ScheduleUpdate(weekday="friday", teacher_id=teacher_id)
+
+    with (
+        patch(f"{_MODULE}.require_teacher_account", AsyncMock()) as require,
+        patch("app.services.audit_service.get_secure_audit_service") as factory,
+    ):
+        factory.return_value.record_domain_event = AsyncMock()
+        await ScheduleService(uow, optimizer).update_schedule(
+            current.id, data, actor_id=actor_id, tenant_id=tenant_id
+        )
+
+    require.assert_awaited_once_with(uow.session, teacher_id, tenant_id=tenant_id)
+    target, _ = optimizer.detect_conflicts.await_args.args
+    assert (target.weekday, target.teacher) == ("friday", "Dr. Ada")
+    factory.return_value.record_domain_event.assert_awaited_once_with(
+        uow.session,
+        event_type="SCHEDULE_UPDATED",
+        aggregate_type="schedule",
+        aggregate_id=current.id,
+        payload={
+            "schedule_id": str(current.id),
+            "previous_state": schedule_state(current),
+            "current_state": schedule_state(updated),
+        },
+        actor_id=actor_id,
+    )
