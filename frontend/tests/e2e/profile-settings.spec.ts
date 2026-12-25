@@ -34,6 +34,29 @@ test.describe("Profile Settings — ", () => {
     await expect(dialog).toHaveCount(0)
   })
 
+  test("saving one field keeps what was changed elsewhere in the meantime", async ({ page }) => {
+    const mock = await useMockApi(page, { language: "ru" })
+    await mock.login(page)
+    await page.goto("/settings?edit=1")
+    const telegram = page.locator("#profile-telegram")
+    await expect(telegram).toHaveValue("@ivan")
+
+    // Another device writes to the account after this page has read it.
+    mock.state.profile.profile_detail = {
+      ...mock.state.profile.profile_detail!,
+      about: "Изменено с телефона",
+    }
+    await telegram.fill("@ivan_new")
+    await page.getByRole("button", { name: "Сохранить", exact: true }).click()
+
+    await expect(telegram).toHaveCount(0)
+    expect(mock.state.profile.profile_detail).toMatchObject({
+      telegram: "@ivan_new",
+      about: "Изменено с телефона",
+    })
+    await expect(page.getByText("Изменено с телефона", { exact: true })).toBeVisible()
+  })
+
   test("settings route resolves to settings or login (no crash)", async ({ page }) => {
     const errors: string[] = []
     page.on("pageerror", (err) => {

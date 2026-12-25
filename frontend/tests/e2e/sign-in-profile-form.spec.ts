@@ -3,8 +3,8 @@ import { expect, test } from "@playwright/test"
 import { useMockApi } from "./utils/mockApi"
 
 // Nothing asks for the profile again after a password sign-in: the profile form
-// is filled from the sign-in answer, and what it holds is what gets saved.
-test("the profile form saves back what the password sign-in answered", async ({ page }) => {
+// is filled from the sign-in answer, and a save sends what differs from it.
+test("the profile form is filled from the password sign-in answer", async ({ page }) => {
   await useMockApi(page, { authenticated: false, language: "en" })
   const profile = {
     about: "Third year",
@@ -16,7 +16,7 @@ test("the profile form saves back what the password sign-in answered", async ({ 
   }
   let signedIn = false
   let reads = 0
-  let saved: { profile_detail?: unknown } | null = null
+  let saved: unknown = null
   await page.route("**/auth/login", async (route) => {
     signedIn = true
     await route.fulfill({
@@ -55,8 +55,13 @@ test("the profile form saves back what the password sign-in answered", async ({ 
     window.dispatchEvent(new PopStateEvent("popstate"))
   })
 
-  await expect(page.locator("#profile-about")).toHaveValue(profile.about)
+  const { achievements, ...inputs } = profile
+  for (const [field, value] of Object.entries(inputs)) {
+    await expect(page.locator(`#profile-${field}`)).toHaveValue(value)
+  }
+  await expect(page.getByRole("textbox", { name: "Title" })).toHaveValue(achievements)
   expect(reads).toBe(0)
+  await page.locator("#profile-status").fill("Writing a thesis")
   await page.getByRole("button", { name: /^save/i }).first().click()
-  await expect.poll(() => saved?.profile_detail).toEqual(profile)
+  await expect.poll(() => saved).toEqual({ profile_detail: { status: "Writing a thesis" } })
 })

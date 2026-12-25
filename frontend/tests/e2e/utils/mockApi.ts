@@ -975,6 +975,10 @@ export async function useMockApi(page: Page, options: MockApiOptions = {}) {
       }
       if (method === "PUT" || method === "PATCH") {
         const updates = route.request().postDataJSON() ?? {}
+        // As the server does: a nested part keeps every key that is not sent.
+        for (const part of ["profile_detail", "education_path", "preferences"] as const) {
+          if (updates[part]) updates[part] = { ...state.profile[part], ...updates[part] }
+        }
         state.profile = { ...state.profile, ...updates }
         await route.fulfill({ status: 200, body: JSON.stringify(state.profile) })
         return
