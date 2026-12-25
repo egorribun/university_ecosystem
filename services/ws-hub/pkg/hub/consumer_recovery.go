@@ -1,17 +1,55 @@
 package hub
 
 import (
+	"cmp"
 	"context"
+	"crypto/rand"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
+	"github.com/gorilla/websocket"
 	"github.com/nats-io/nats.go"
 )
 
 // defaultConsumerProbeInterval is how often the recovery loop verifies that the
 // live JetStream consumers still exist on the server.
 const defaultConsumerProbeInterval = 15 * time.Second
+
+const (
+	// recoveryDisconnectMaxJitter spreads forced reconnects when a stream gap
+	// cannot be filled by resuming from the last delivered sequence.
+	recoveryDisconnectMaxJitter = 5 * time.Second
+
+	// recoveryDisconnectReason is sent with WebSocket close code 1013 when a
+	// chat stream gap forces clients to reconnect and resynchronize.
+	recoveryDisconnectReason = "chat stream resynchronization required"
+)
+
+var (
+	// readRecoveryRand fills random bytes for recovery disconnect jitter.
+	readRecoveryRand = rand.Read
+	// recoveryDisconnectDelayFunc waits between scheduled client disconnects.
+	recoveryDisconnectDelayFunc = func(ctx context.Context, d time.Duration) bool {
+		if ctx.Err() != nil {
+			return false
+		}
+		timer := time.NewTimer(max(d, 0))
+		defer timer.Stop()
+		select {
+		case <-ctx.Done():
+			return false
+		case <-timer.C:
+			return true
+		}
+	}
+)
+
+type scheduledClientDisconnect struct {
+	client *Client
+	delay  time.Duration
+}
 
 // consumerKind identifies one JetStream consumer the hub owns.
 type consumerKind uint32
@@ -192,11 +230,96 @@ func (h *Hub) resubscribeCacheRevocation(ctx context.Context) error {
 	return nil
 }
 
-// resubscribeChatAndNotifications replaces both live push consumers. Chat and
-// notification events published while they were gone are not replayed live; the
-// signed resume token covers clients that need them. If the chat stream was
-// recreated meanwhile, resume positions no longer mean anything, so replay is
-// switched off instead of serving a wrong history.
+// chatRecoveryGapPurged reports whether the stream no longer holds the sequence
+// immediately after lastChatSeq.
+func chatRecoveryGapPurged(lastChatSeq uint64, state nats.StreamState) bool {
+	if state.Msgs > 0 {
+		return state.FirstSeq > lastChatSeq+1
+	}
+	return state.LastSeq > lastChatSeq
+}
+
+// chatRecoveryStartOpt selects the starting position for a recreated chat
+// consumer and reports whether a gap forces connected clients to reconnect.
+func chatRecoveryStartOpt(lastChatSeq uint64, incarnationChanged bool, state nats.StreamState) (nats.SubOpt, bool) {
+	if incarnationChanged || chatRecoveryGapPurged(lastChatSeq, state) {
+		return nats.DeliverNew(), true
+	}
+	return nats.StartSequence(lastChatSeq + 1), false
+}
+
+// recoveryJitterDelay returns a random delay in [0, recoveryDisconnectMaxJitter].
+func recoveryJitterDelay() time.Duration {
+	var buf [8]byte
+	if _, err := readRecoveryRand(buf[:]); err != nil {
+		return 0
+	}
+	raw := int64(buf[0]) |
+		int64(buf[1])<<8 |
+		int64(buf[2])<<16 |
+		int64(buf[3])<<24 |
+		int64(buf[4])<<32 |
+		int64(buf[5])<<40 |
+		int64(buf[6])<<48 |
+		int64(buf[7]&0x7f)<<56
+	return time.Duration(raw % (int64(recoveryDisconnectMaxJitter) + 1))
+}
+
+// scheduleRecoveryDisconnects disconnects active clients in ascending random
+// delay order inside one tracked goroutine so reconnects spread across the
+// jitter window without blocking consumer recovery or hub shutdown.
+func (h *Hub) scheduleRecoveryDisconnects(ctx context.Context) {
+	h.mu.RLock()
+	clients := make([]*Client, 0, len(h.Clients))
+	for _, client := range h.Clients {
+		clients = append(clients, client)
+	}
+	h.mu.RUnlock()
+	if len(clients) == 0 {
+		return
+	}
+
+	plan := make([]scheduledClientDisconnect, len(clients))
+	for i, client := range clients {
+		plan[i] = scheduledClientDisconnect{
+			client: client,
+			delay:  recoveryJitterDelay(),
+		}
+	}
+	slices.SortFunc(plan, func(a, b scheduledClientDisconnect) int {
+		return cmp.Compare(a.delay, b.delay)
+	})
+
+	h.lifecycleMu.Lock()
+	if h.stopped.Load() {
+		h.lifecycleMu.Unlock()
+		return
+	}
+	h.clientEvictionWG.Add(1)
+	h.lifecycleMu.Unlock()
+
+	startTrackedGoroutine(func() {
+		var elapsed time.Duration
+		for _, item := range plan {
+			if !recoveryDisconnectDelayFunc(ctx, item.delay-elapsed) {
+				return
+			}
+			elapsed = item.delay
+			if h.stopped.Load() {
+				return
+			}
+			item.client.Disconnect(websocket.CloseTryAgainLater, recoveryDisconnectReason)
+		}
+	}, h.clientEvictionWG.Done)
+}
+
+// resubscribeChatAndNotifications replaces both live push consumers. When the
+// chat stream incarnation is unchanged and the next sequence is still retained,
+// the chat consumer resumes from last delivered sequence + 1 so connected
+// clients stay attached without missing messages. If the stream was recreated
+// or messages were purged past that sequence, it falls back to DeliverNew and
+// disconnects active clients with close code 1013 and jitter so they reconnect
+// and resynchronize; a recreated stream also disables resume replay.
 func (h *Hub) resubscribeChatAndNotifications(ctx context.Context) error {
 	streamInfo, err := h.js.StreamInfo(h.streamChat)
 	if err != nil {
@@ -205,9 +328,11 @@ func (h *Hub) resubscribeChatAndNotifications(ctx context.Context) error {
 	if streamInfo == nil || streamInfo.Created.IsZero() {
 		return errors.New("chat stream incarnation is unavailable")
 	}
+	lastChatSeq := h.lastChatSeq.Load()
 	incarnationChanged := streamInfo.Created.UTC().Format(time.RFC3339Nano) != h.chatStreamIncarnation
+	chatStartOpt, mustReconnect := chatRecoveryStartOpt(lastChatSeq, incarnationChanged, streamInfo.State)
 
-	freshChat, freshNotif, err := h.subscribeJetStreamChatAndNotifications(ctx)
+	freshChat, freshNotif, err := h.subscribeJetStreamChatConsumers(ctx, chatStartOpt)
 	if err != nil {
 		return fmt.Errorf("resubscribe chat and notifications: %w", err)
 	}
@@ -231,6 +356,15 @@ func (h *Hub) resubscribeChatAndNotifications(ctx context.Context) error {
 	if incarnationChanged {
 		h.chatReplayAvailable.Store(false)
 		h.Logger.WarnContext(ctx, "Chat stream was recreated; resume replay is disabled until the hub restarts")
+	} else if mustReconnect {
+		h.recordChatStreamSeq(streamInfo.State.LastSeq)
+		h.Logger.WarnContext(ctx, "Chat stream purged messages before consumer recovery; disconnecting clients to resynchronize",
+			"last_delivered_seq", lastChatSeq,
+			"stream_first_seq", streamInfo.State.FirstSeq,
+			"stream_last_seq", streamInfo.State.LastSeq)
+	}
+	if mustReconnect {
+		h.scheduleRecoveryDisconnects(ctx)
 	}
 	h.unsubscribeReplaced(ctx, previousChat, "chat")
 	h.unsubscribeReplaced(ctx, previousNotif, "notification")

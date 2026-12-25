@@ -353,6 +353,7 @@ type Hub struct {
 	// uses JetStream. A non-nil JS context is insufficient after core fallback.
 	chatReplayAvailable   atomic.Bool
 	chatStreamIncarnation string
+	lastChatSeq           atomic.Uint64
 	// revocationCatchingUp is set while the cache.revoke replay window is still
 	// draining. Admission and readiness fail closed until it clears.
 	revocationCatchingUp atomic.Bool
@@ -524,6 +525,10 @@ func (h *Hub) handleNATSCallbackPanic(ctx context.Context, msg *nats.Msg, callba
 				"callback", callbackName, "subject", subject)
 		}
 		safeNakWithDelay(msg, 5*time.Second)
+		return
+	}
+	if callback == "chat" {
+		h.recordChatStreamSeqFromMsg(msg)
 	}
 }
 
@@ -1573,6 +1578,7 @@ func (h *Hub) SubscribeToNATS(appCtx context.Context) error {
 
 	h.chatReplayAvailable.Store(false)
 	h.chatStreamIncarnation = ""
+	h.lastChatSeq.Store(0)
 	if err := h.ensureJetStreamContext(); err != nil {
 		return err
 	}
@@ -1646,25 +1652,15 @@ func (h *Hub) subscribeChatAndNotifications(appCtx context.Context) error {
 	return nil
 }
 
-func (h *Hub) subscribeJetStreamChatAndNotifications(appCtx context.Context) (*nats.Subscription, *nats.Subscription, error) {
-	if h.internalSecret == "" {
-		return nil, nil, fmt.Errorf("secure chat replay requires a non-empty signing secret")
-	}
-	streamInfo, err := h.js.StreamInfo(h.streamChat)
-	if err != nil {
-		return nil, nil, fmt.Errorf("load chat stream metadata: %w", err)
-	}
-	if streamInfo == nil || streamInfo.Created.IsZero() {
-		return nil, nil, fmt.Errorf("chat stream incarnation is unavailable")
-	}
-	incarnation := streamInfo.Created.UTC().Format(time.RFC3339Nano)
-	// Chat and notification consumers are ephemeral and start at new messages.
-	// Each replica must receive every live event for its own sockets, so no shared
-	// durable name is used: nats.go rejects a second non-queue subscriber on one push
-	// consumer, and a per-replica durable would retain and redeliver backlog after a
-	// reconnect, duplicating what the signed resume replay already serves.
+func (h *Hub) subscribeJetStreamChatConsumers(
+	appCtx context.Context,
+	chatStartOpt nats.SubOpt,
+) (*nats.Subscription, *nats.Subscription, error) {
+	// Chat and notification consumers are ephemeral. Each replica must receive
+	// every live event for its own sockets, so no shared durable name is used:
+	// nats.go rejects a second non-queue subscriber on one push consumer.
 	chatSub, err := h.js.Subscribe("chat.*", h.handleChat(appCtx),
-		nats.DeliverNew(),
+		chatStartOpt,
 		nats.AckExplicit(),
 		nats.ManualAck(),
 	)
@@ -1680,7 +1676,27 @@ func (h *Hub) subscribeJetStreamChatAndNotifications(appCtx context.Context) (*n
 		cleanupErr := chatSub.Unsubscribe()
 		return nil, nil, fmt.Errorf("subscribe to JetStream notification events: %w", errors.Join(err, cleanupErr))
 	}
+	return chatSub, notifSub, nil
+}
+
+func (h *Hub) subscribeJetStreamChatAndNotifications(appCtx context.Context) (*nats.Subscription, *nats.Subscription, error) {
+	if h.internalSecret == "" {
+		return nil, nil, fmt.Errorf("secure chat replay requires a non-empty signing secret")
+	}
+	streamInfo, err := h.js.StreamInfo(h.streamChat)
+	if err != nil {
+		return nil, nil, fmt.Errorf("load chat stream metadata: %w", err)
+	}
+	if streamInfo == nil || streamInfo.Created.IsZero() {
+		return nil, nil, fmt.Errorf("chat stream incarnation is unavailable")
+	}
+	incarnation := streamInfo.Created.UTC().Format(time.RFC3339Nano)
+	chatSub, notifSub, err := h.subscribeJetStreamChatConsumers(appCtx, nats.DeliverNew())
+	if err != nil {
+		return nil, nil, err
+	}
 	h.chatStreamIncarnation = incarnation
+	h.recordChatStreamSeq(streamInfo.State.LastSeq)
 	h.chatReplayAvailable.Store(true)
 	return chatSub, notifSub, nil
 }
@@ -2004,6 +2020,9 @@ func (h *Hub) processChatDelivery(ctx context.Context, msg *nats.Msg, requireSeq
 	msgID := natsMessageID(msg)
 	if h.isDuplicateChatMessage(msgID) {
 		JetStreamDedupHitsTotal.Inc()
+		if requireSequence {
+			h.recordChatStreamSeqFromMsg(msg)
+		}
 		safeAck(msg)
 		return
 	}
@@ -2012,6 +2031,9 @@ func (h *Hub) processChatDelivery(ctx context.Context, msg *nats.Msg, requireSeq
 	if err := hubJSONUnmarshalFunc(msg.Data, &wsMsg); err != nil {
 		h.Logger.WarnContext(ctx, "ws-hub: malformed NATS chat message dropped",
 			"size", len(msg.Data), "error_type", fmt.Sprintf("%T", err))
+		if requireSequence {
+			h.recordChatStreamSeqFromMsg(msg)
+		}
 		safeAck(msg)
 		return
 	}
@@ -2106,7 +2128,36 @@ func (h *Hub) terminateChatMessage(ctx context.Context, msg *nats.Msg, reason st
 		h.Logger.WarnContext(ctx, "Failed to terminate rejected NATS chat message",
 			"reason", reason, "error_type", fmt.Sprintf("%T", err))
 		safeNakWithDelay(msg, 5*time.Second)
+		return
 	}
+	h.recordChatStreamSeqFromMsg(msg)
+}
+
+// recordChatStreamSeq advances the highest terminally handled chat stream
+// sequence without ever regressing it.
+func (h *Hub) recordChatStreamSeq(seq uint64) {
+	if seq == 0 {
+		return
+	}
+	for {
+		current := h.lastChatSeq.Load()
+		if seq <= current || h.lastChatSeq.CompareAndSwap(current, seq) {
+			return
+		}
+	}
+}
+
+// recordChatStreamSeqFromMsg records the JetStream stream sequence from msg
+// when metadata is present.
+func (h *Hub) recordChatStreamSeqFromMsg(msg *nats.Msg) {
+	if msg == nil {
+		return
+	}
+	metadata, err := msg.Metadata()
+	if err != nil || metadata.Sequence.Stream == 0 {
+		return
+	}
+	h.recordChatStreamSeq(metadata.Sequence.Stream)
 }
 
 // sequencedChatUndeliverableReason reports why a sequenced chat message cannot
@@ -2173,6 +2224,9 @@ func (h *Hub) enqueueChatDelivery(
 	case h.Broadcast <- wsMsg:
 		if msgID != "" && h.dedupCache != nil {
 			h.dedupCache.Add(msgID, time.Now())
+		}
+		if requireSequence {
+			h.recordChatStreamSeq(wsMsg.replaySequence())
 		}
 		safeAck(msg)
 	default:
