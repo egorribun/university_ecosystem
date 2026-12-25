@@ -185,24 +185,27 @@ describe("ExportDropdown — branches", () => {
     await waitFor(() => expect(screen.queryByRole("menu")).not.toBeInTheDocument())
   })
 
-  it("keeps the PDF item busy until the PDF promise settles", async () => {
+  it.each([
+    ["pdf", "png"],
+    ["png", "pdf"],
+  ] as const)("keeps the %s item busy until its export settles", async (format, other) => {
     const user = userEvent.setup()
     let resolveExport!: (result: ExportResult) => void
-    exportMocks.pdf.mockImplementationOnce(
+    exportMocks[format].mockImplementationOnce(
       () => new Promise((resolve) => (resolveExport = resolve))
     )
     render(<ExportDropdown gridRef={gridRefWithEl()} />)
     await user.click(trigger())
-    await user.click(screen.getByRole("menuitem", { name: "schedule:export.pdf" }))
+    await user.click(screen.getByRole("menuitem", { name: `schedule:export.${format}` }))
 
-    const pdfItem = screen.getByRole("menuitem", { name: "schedule:export.pdf" })
-    const pngItem = screen.getByRole("menuitem", { name: "schedule:export.png" })
-    await waitFor(() => expect(pdfItem).toBeDisabled())
-    expect(pdfItem).toHaveAttribute("data-export-format", "pdf")
-    expect(pdfItem.querySelector(".animate-spin")).toBeInTheDocument()
-    expect(pngItem).toBeEnabled()
-    expect(pngItem.querySelector(".animate-spin")).not.toBeInTheDocument()
-    expect(pngItem.querySelector("svg")).toBeInTheDocument()
+    const busyItem = screen.getByRole("menuitem", { name: `schedule:export.${format}` })
+    const otherItem = screen.getByRole("menuitem", { name: `schedule:export.${other}` })
+    await waitFor(() => expect(busyItem).toBeDisabled())
+    expect(busyItem).toHaveAttribute("data-export-format", format)
+    expect(busyItem.querySelector(".animate-spin")).toBeInTheDocument()
+    expect(otherItem).toBeEnabled()
+    expect(otherItem.querySelector(".animate-spin")).not.toBeInTheDocument()
+    expect(otherItem.querySelector("svg")).toBeInTheDocument()
     resolveExport({ success: true })
     await waitFor(() => expect(screen.queryByRole("menu")).not.toBeInTheDocument())
   })
@@ -515,6 +518,7 @@ describe("ExportDropdown — branches", () => {
     }))
     try {
       render(<ExportDropdown isExporting gridRef={gridRefWithEl()} />)
+      expect(matchMediaSpy).toHaveBeenCalledWith("(prefers-reduced-motion: reduce)")
       const button = trigger()
       const triggerSpinner = button.querySelector(".animate-spin")
       expect(triggerSpinner).toHaveClass("motion-reduce:animate-none")
