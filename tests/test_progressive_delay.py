@@ -515,3 +515,132 @@ async def test_apply_delay_if_needed_looks_up_requested_identifier(
         should_delay=True,
     )
     sleep.assert_awaited_once_with(1.0)
+
+
+class _DelayStore:
+    """A stand-in for Redis: counters with a lifetime, changed in one transaction."""
+
+    def __init__(self) -> None:
+        self.counts: dict[str, int] = {}
+        self.lifetimes: dict[str, int] = {}
+        self.transactions: list[bool] = []
+        self.queued: list[tuple[str, tuple]] = []
+
+    def pipeline(self, transaction: bool = True) -> _DelayStore:
+        self.transactions.append(transaction)
+        self.queued = []
+        return self
+
+    def incr(self, key: str) -> None:
+        self.queued.append(("incr", (key,)))
+
+    def expire(self, key: str, seconds: int) -> None:
+        self.queued.append(("expire", (key, seconds)))
+
+    async def execute(self) -> list[object]:
+        results: list[object] = []
+        for name, args in self.queued:
+            if name == "incr":
+                self.counts[args[0]] = self.counts.get(args[0], 0) + 1
+                results.append(self.counts[args[0]])
+            else:
+                self.lifetimes[args[0]] = args[1]
+                results.append(True)
+        return results
+
+    async def get(self, key: str) -> str | None:
+        return str(self.counts[key]) if key in self.counts else None
+
+    async def delete(self, key: str) -> None:
+        self.counts.pop(key, None)
+
+
+@pytest.fixture
+def store(monkeypatch: pytest.MonkeyPatch) -> typing.Iterator[_DelayStore]:
+    shared = _DelayStore()
+
+    async def client(url: str) -> _DelayStore:
+        assert url == "redis://store:6379/0"
+        return shared
+
+    monkeypatch.setattr(delay_module, "get_shared_client", client)
+    yield shared
+
+
+def _shared_tracker() -> ProgressiveDelayTracker:
+    return ProgressiveDelayTracker(redis_url="redis://store:6379/0", ttl_seconds=90)
+
+
+@pytest.mark.asyncio
+async def test_shared_failures_grow_the_delay_up_to_the_cap(
+    store: _DelayStore,
+) -> None:
+    tracker = _shared_tracker()
+
+    seen = [await tracker.record_failure("who") for _ in range(8)]
+
+    assert [info.failures for info in seen] == [1, 2, 3, 4, 5, 6, 7, 8]
+    assert [info.delay_seconds for info in seen] == [1, 2, 5, 10, 20, 30, 30, 30]
+    assert all(info.should_delay is True for info in seen)
+    assert store.lifetimes == {"progressive_delay:who": 90}
+    assert set(store.transactions) == {True}
+
+
+@pytest.mark.asyncio
+async def test_shared_delay_is_read_and_cleared(store: _DelayStore) -> None:
+    tracker = _shared_tracker()
+    empty = await tracker.get_delay("who")
+    await tracker.record_failure("who")
+    one = await tracker.get_delay("who")
+
+    await tracker.reset("who")
+
+    assert (empty.failures, empty.delay_seconds, empty.should_delay) == (0, 0.0, False)
+    assert (one.failures, one.delay_seconds, one.should_delay) == (1, 1.0, True)
+    assert store.counts == {}
+
+
+@pytest.mark.asyncio
+async def test_apply_waits_exactly_the_delay_of_the_caller(
+    store: _DelayStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    waits: list[float] = []
+
+    async def note(seconds: float) -> None:
+        waits.append(seconds)
+
+    tracker = _shared_tracker()
+    await tracker.record_failure("who")
+    await tracker.record_failure("who")
+    monkeypatch.setattr(
+        delay_module,
+        "asyncio",
+        MagicMock(sleep=note),
+    )
+
+    info = await tracker.apply_delay_if_needed("who")
+
+    assert info.delay_seconds == 2.0
+    assert waits == [2.0]
+
+
+@pytest.mark.asyncio
+async def test_local_count_lives_exactly_as_long_as_the_window(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    clear_delay_memory()
+    now = [10_000.0]
+    monkeypatch.setattr(delay_module, "time", MagicMock(time=lambda: now[0]))
+    tracker = ProgressiveDelayTracker(ttl_seconds=90)
+    try:
+        first = await tracker.record_failure("who")
+        now[0] += 90
+        second = await tracker.record_failure("who")
+        now[0] += 90
+        held = await tracker.get_delay("who")
+    finally:
+        clear_delay_memory()
+
+    assert (first.failures, first.delay_seconds, first.should_delay) == (1, 1.0, True)
+    assert second.failures == 2
+    assert (held.failures, held.should_delay) == (2, True)
