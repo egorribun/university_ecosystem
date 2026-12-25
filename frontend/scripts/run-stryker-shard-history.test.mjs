@@ -333,6 +333,7 @@ test("offline cross-run replan consumes immutable baseline without rerunning ins
     has_candidate: true,
     candidate_run_id: 32,
     costs: { [file]: 1234.5 },
+    shard_counts: {},
     diagnostic: "compatible historical Stryker timing advice",
   })
 
@@ -360,6 +361,7 @@ test("offline cross-run replan consumes immutable baseline without rerunning ins
   for (const malformedReceipt of [
     "not json",
     JSON.stringify({ ...JSON.parse(receiptText), costs: {} }),
+    JSON.stringify({ ...JSON.parse(receiptText), shard_counts: null }),
   ]) {
     assert.throws(() =>
       replanPreflightWithHistoricalCosts({
@@ -647,6 +649,106 @@ test("historical shard timings aggregate disjoint ranges of one source", async (
     ],
     [["src/heavy.ts", 300]]
   )
+  assert.equal(artifact.payload.costs[0].shardCount, 2)
+})
+
+test("a split source may cost more than one shard while each part stays capped", async () => {
+  const {
+    buildEvidenceIdentity,
+    buildHistoricalCostArtifactFromShardTimings,
+    parseHistoricalCostArtifact,
+    planMutationShards,
+  } = await import(runnerUrl)
+  const shardCapMs = 16_200_000
+  const source = "\n".repeat(20)
+  const sourceRevision = buildEvidenceIdentity({
+    headSha: "a".repeat(40),
+    dirtyPaths: [],
+    inputHashes: { "frontend/stryker.config.mjs": "1".repeat(64) },
+  })
+  const config = {
+    path: "frontend/stryker.config.mjs",
+    sha256: "1".repeat(64),
+    instrumenterOptions: canonicalInstrumenterConfig,
+  }
+  const mutantAt = (file, line) => ({
+    fileName: file,
+    mutatorName: "BooleanLiteral",
+    replacement: "true",
+    location: { start: { line, column: 0 }, end: { line, column: 4 } },
+  })
+  const preflightByFile = new Map(
+    [
+      ["src/heavy.ts", Array.from({ length: 8 }, (_, line) => mutantAt("src/heavy.ts", line))],
+      ["src/light.ts", [mutantAt("src/light.ts", 0)]],
+    ].map(([file, mutants]) => [file, { sourceSha256: sha256Text(source), mutants }])
+  )
+  const part = (first, durationMs) => ({
+    files: [`src/heavy.ts:${first}-${first + 1}`],
+    mutantCount: 2,
+    durationMs,
+  })
+  const shardResults = [
+    part(1, shardCapMs),
+    part(3, shardCapMs),
+    part(5, shardCapMs),
+    part(7, shardCapMs),
+    { files: ["src/light.ts"], mutantCount: 1, durationMs: 1000 },
+  ]
+  const timings = { sourceRevision, config, preflightByFile }
+  const artifact = buildHistoricalCostArtifactFromShardTimings({ ...timings, shardResults })
+  const parse = (payload) =>
+    parseHistoricalCostArtifact({
+      artifactText: preflightArtifactText({
+        schemaVersion: artifact.schemaVersion,
+        payload,
+        payloadSha256: sha256Text(preflightArtifactText(payload)),
+      }),
+      sourceRevision,
+      config,
+      preflightByFile,
+    })
+  const costs = parse(artifact.payload)
+  assert.equal(costs.get("src/heavy.ts"), 4 * shardCapMs)
+  assert.deepEqual(
+    artifact.payload.costs.map(({ shardCount }) => shardCount),
+    [4, undefined]
+  )
+
+  // The planner spreads the bigger cost: four equal parts, the light file apart.
+  const plan = planMutationShards(preflightByFile, 2, 5, costs)
+  assert.equal(plan.length, 5)
+  assert.deepEqual(plan.map(({ mutantCount }) => mutantCount).sort(), [1, 2, 2, 2, 2])
+
+  for (const [index, durationMs] of [
+    [0, shardCapMs + 1],
+    [4, shardCapMs + 1],
+  ]) {
+    assert.throws(
+      () =>
+        buildHistoricalCostArtifactFromShardTimings({
+          ...timings,
+          shardResults: shardResults.with(index, { ...shardResults[index], durationMs }),
+        }),
+      /timing is malformed/u
+    )
+  }
+  const forged = (index, changes) => {
+    const payload = structuredClone(artifact.payload)
+    Object.assign(payload.costs[index], changes)
+    return payload
+  }
+  assert.throws(
+    () => parse(forged(0, { estimatedDurationMs: 4 * shardCapMs + 1 })),
+    /cost is invalid for src\/heavy\.ts/u
+  )
+  assert.throws(
+    () => parse(forged(1, { estimatedDurationMs: shardCapMs + 1 })),
+    /cost is invalid for src\/light\.ts/u
+  )
+  for (const shardCount of [1, 0, 2.5, "4", null, 9]) {
+    assert.throws(() => parse(forged(0, { shardCount })), /shard count is invalid/u)
+  }
 })
 
 function sha256Text(value) {
