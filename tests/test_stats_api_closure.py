@@ -189,3 +189,17 @@ async def test_stats_summary_combines_subqueries_and_handles_304(monkeypatch):
     )
     assert isinstance(not_modified, Response)
     assert not_modified.status_code == status.HTTP_304_NOT_MODIFIED
+
+
+def test_stats_headers_emit_canonical_vary_and_omit_empty_etag():
+    response = Response(headers={"Vary": "Origin"})
+    stats._set_stats_headers(response, locale="ru", etag="abc")
+    assert response.headers["Vary"] == "Origin, Accept-Language, Cookie, Authorization"
+    assert response.headers["Content-Language"] == "ru"
+    assert response.headers["ETag"] == '"abc"'
+
+    fresh = Response()
+    stats._set_stats_headers(fresh, locale="en", etag="")
+    assert fresh.headers["Vary"] == "Accept-Language, Cookie, Authorization"
+    assert fresh.headers["Content-Language"] == "en"
+    assert "ETag" not in fresh.headers

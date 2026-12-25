@@ -549,4 +549,139 @@ describe("useNewsInteraction — the reader's comment beyond the loaded pages", 
     expect(view.texts()).toEqual(["Comment 1", "Comment 2"])
     expect(JSON.stringify(view.client.getQueryData(KEY))).not.toContain("mine")
   })
+
+  it.each(["the confirmed one", "the one still being sent"] as const)(
+    "keeps a confirmed comment above one being sent by a slow device clock, %s sent first",
+    async (first) => {
+      fakeServer(3)
+      const view = await open()
+      vi.useFakeTimers({ toFake: ["Date"] })
+      vi.setSystemTime(new Date("2020-01-01T00:00:00Z"))
+      const unsent = () => {
+        vi.mocked(api.post).mockReturnValueOnce(new Promise<never>(() => {}))
+        return act(async () => {
+          void view.result.current.addComment("unsent")
+        })
+      }
+      const confirmed = () => act(() => view.result.current.addComment("confirmed"))
+      try {
+        if (first === "the confirmed one") {
+          await confirmed()
+          await unsent()
+        } else {
+          await unsent()
+          await confirmed()
+        }
+
+        await waitFor(() =>
+          expect(view.texts()).toEqual(["Comment 1", "Comment 2", "confirmed", "unsent"])
+        )
+      } finally {
+        vi.useRealTimers()
+      }
+    }
+  )
+
+  it("drops a removed one once legacy pages reach the end after several pages", async () => {
+    const server = fakeServer(5, true)
+    const view = await open()
+    await view.post("mine")
+    server.remove("mine")
+
+    await view.more()
+    await view.more()
+
+    expect(view.texts()).toEqual([1, 2, 3, 4, 5].map((index) => `Comment ${index}`))
+  })
+
+  it("shows one copy when the listed one differs only in surrounding spaces", async () => {
+    const server = fakeServer(0)
+    const view = await open()
+    vi.mocked(api.post).mockReturnValueOnce(new Promise<never>(() => {}))
+    await act(async () => {
+      void view.result.current.addComment("mine")
+    })
+    await waitFor(() => expect(api.post).toHaveBeenCalledOnce())
+    server.add(" mine ")
+
+    await act(() => view.client.refetchQueries({ queryKey: KEY }))
+
+    await waitFor(() => expect(view.texts()).toEqual([" mine "]))
+  })
+
+  it("deletes a comment listed on a later page, and puts it back when that fails", async () => {
+    const server = fakeServer(4)
+    const view = await open()
+    await view.more()
+    const all = ["Comment 1", "Comment 2", "Comment 3", "Comment 4"]
+    server.down = true
+    const rejected = deferred<never>()
+    vi.mocked(api.delete).mockReturnValueOnce(rejected.promise)
+    let outcome!: Promise<unknown>
+    await act(async () => {
+      outcome = view.result.current.deleteCommentAsync(view.id("Comment 3"))
+      outcome.catch(() => {})
+    })
+    await waitFor(() => expect(view.texts()).toEqual(["Comment 1", "Comment 2", "Comment 4"]))
+
+    await act(async () => {
+      rejected.reject(new Error("Rejected"))
+      await expect(outcome).rejects.toThrow("Rejected")
+    })
+    await view.settle()
+
+    expect(view.texts()).toEqual(all)
+  })
+
+  it.each([
+    { pages: 1, loaded: 2 },
+    { pages: 2, loaded: 3 },
+  ])(
+    "does not count the comment again when one of $pages pages already lists it",
+    async ({ pages, loaded }) => {
+      const server = fakeServer(loaded)
+      const view = await open()
+      if (pages === 2) await view.more()
+      const response = deferred<AxiosResponse<NewsComment>>()
+      vi.mocked(api.post).mockReturnValueOnce(response.promise)
+      let outcome!: Promise<unknown>
+      await act(async () => {
+        outcome = view.result.current.addComment("mine")
+      })
+      await waitFor(() => expect(api.post).toHaveBeenCalledOnce())
+      const stored = server.add("mine")
+      server.remove("Comment 1")
+      await act(() => view.client.refetchQueries({ queryKey: KEY }))
+      server.down = true
+      await act(async () => {
+        response.resolve(respond(stored))
+        await outcome
+      })
+      await view.settle()
+
+      expect(view.count()).toBe(loaded)
+    }
+  )
+
+  it("does not write a post answered after the session has ended", async () => {
+    const server = fakeServer(1)
+    const view = await open()
+    const response = deferred<AxiosResponse<NewsComment>>()
+    vi.mocked(api.post).mockReturnValueOnce(response.promise)
+    let outcome!: Promise<unknown>
+    await act(async () => {
+      outcome = view.result.current.addComment("mine")
+    })
+    await waitFor(() => expect(api.post).toHaveBeenCalledOnce())
+    server.down = true
+    act(() => invalidateSessionEpoch())
+
+    const stored = makeComment(90, "mine")
+    await act(async () => {
+      response.resolve(respond(stored))
+      await outcome
+    })
+
+    expect(JSON.stringify(view.client.getQueryData(KEY))).not.toContain(stored.id)
+  })
 })

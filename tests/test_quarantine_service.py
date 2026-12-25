@@ -815,3 +815,83 @@ async def test_sweep_counts_only_the_worker_that_releases_the_reservation(
 
     assert await service.sweep_once() == 0
     assert await _reservations(ledger_factory) == []
+
+
+def test_storage_scope_identifier_distinguishes_endpoints_and_matches_digests(
+    tmp_path: Path,
+) -> None:
+    from app.services.storage import StorageBackend
+
+    first = StaticFSStorage(tmp_path)
+    assert storage_scope_identifier(first, "shared-store") != storage_scope_identifier(
+        first
+    )
+
+    aws_default = S3Storage(bucket="quarantine-test", endpoint_url=None)
+    aws_explicit = S3Storage(bucket="quarantine-test", endpoint_url="AWS/")
+    minio_a = S3Storage(
+        bucket="quarantine-test", endpoint_url="https://minio.example:9000/"
+    )
+    minio_b = S3Storage(
+        bucket="quarantine-test", endpoint_url="https://other.example:9000/"
+    )
+    assert storage_scope_identifier(aws_default) == storage_scope_identifier(
+        aws_explicit
+    )
+    assert storage_scope_identifier(aws_default) != storage_scope_identifier(minio_a)
+    assert storage_scope_identifier(minio_a) != storage_scope_identifier(minio_b)
+
+    class UnknownStorage(StorageBackend):
+        async def save_file(
+            self, relative_path: str, data: bytes, **kwargs: Any
+        ) -> str:
+            del relative_path, data, kwargs
+            raise NotImplementedError
+
+        async def delete_file(self, file_url: str) -> None:
+            del file_url
+            raise NotImplementedError
+
+        async def exists(self, file_url_or_path: str) -> bool:
+            del file_url_or_path
+            raise NotImplementedError
+
+        async def read_file(
+            self, file_url_or_path: str, *, max_bytes: int | None = None
+        ) -> bytes:
+            del file_url_or_path, max_bytes
+            raise NotImplementedError
+
+    with pytest.raises(TypeError) as exc_info:
+        storage_scope_identifier(UnknownStorage())
+    assert str(exc_info.value) == "Unsupported quarantine storage backend"
+
+
+@pytest.mark.parametrize(
+    "invalid_key",
+    [
+        "quarantine/./file.bin",
+        "quarantine/.",
+        "quarantine/",
+        "quarantine/file.bin ",
+        "quarantine/file.bin\x1f",
+    ],
+)
+def test_validate_object_key_rejects_dot_empty_trailing_space_and_control(
+    invalid_key: str,
+) -> None:
+    with pytest.raises(ValueError) as exc_info:
+        QuarantineService._validate_object_key(invalid_key)
+    assert str(exc_info.value) == "Quarantine object key is invalid"
+
+
+@pytest.mark.parametrize(
+    "valid_key",
+    [
+        "quarantine/file.bin",
+        "quarantine/a/b.txt",
+        "quarantine/..hidden",
+    ],
+)
+def test_validate_object_key_accepts_safe_nested_names(valid_key: str) -> None:
+    assert QuarantineService._validate_object_key(valid_key) is None

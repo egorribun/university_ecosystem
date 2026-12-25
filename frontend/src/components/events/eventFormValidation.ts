@@ -11,8 +11,7 @@ import {
 export const EVENT_TEXT_MAX_LENGTH = 512
 export const EVENT_TYPE_MAX_LENGTH = 128
 
-const EVENT_FORM_REQUIRED_FIELDS = ["title", "starts_at", "ends_at", "location"] as const
-export type EventFormRequiredField = (typeof EVENT_FORM_REQUIRED_FIELDS)[number]
+export type EventFormRequiredField = "title" | "starts_at" | "ends_at" | "location"
 
 export type EventFormErrorKey =
   | "events:form.errors.titleRequired"
@@ -80,9 +79,6 @@ const REQUIRED_ERROR_KEYS: ReadonlySet<EventFormErrorKey> = new Set<EventFormErr
 
 const isEventFormErrorKey = (value: string): value is EventFormErrorKey => ERROR_KEYS.has(value)
 
-const isRequiredField = (value: unknown): value is EventFormRequiredField =>
-  typeof value === "string" && (EVENT_FORM_REQUIRED_FIELDS as readonly string[]).includes(value)
-
 /**
  * "Fill this in" errors wait until the person has left the field; every other
  * error (a wrong date order, a campus-time gap) is shown as soon as it exists.
@@ -98,10 +94,11 @@ const dateFieldMessage = (error: EventDateFieldError | null, field: "start" | "e
   error === null ? "" : eventDateErrorTranslationKey(error, field)
 
 /** Keep the issues the dialogs show: one known message on one known field. */
-const isFieldError = (
-  entry: readonly [unknown, string]
-): entry is readonly [EventFormRequiredField, EventFormErrorKey] =>
-  isRequiredField(entry[0]) && isEventFormErrorKey(entry[1])
+// Only the required fields carry these messages, so the message alone tells
+// that an issue belongs to one of them.
+const isFieldError = <Path>(
+  entry: readonly [Path, string]
+): entry is readonly [Path, EventFormErrorKey] => isEventFormErrorKey(entry[1])
 
 /** Valibot schema shared by the event create and edit dialogs. */
 export function createEventFormSchema({ timeZone, originals }: EventFormContext) {
@@ -140,7 +137,7 @@ export function validateEventForm(
   // The schema reports at most one issue per field, so the entries never collide.
   const errors: EventFormErrors = Object.fromEntries(
     (result.issues ?? [])
-      .map((issue) => [v.getDotPath(issue), issue.message] as const)
+      .map((issue) => [`${v.getDotPath(issue)}`, issue.message] as const)
       .filter(isFieldError)
   )
   const dates = resolveCampusEventDateRange(

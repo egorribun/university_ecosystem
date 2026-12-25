@@ -6,10 +6,12 @@ import os
 import secrets
 import traceback
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from pydantic import ValidationError
 
+import app.core.migration_settings as migration_settings
 from app.core import migration_settings as migration
 
 
@@ -273,3 +275,16 @@ def test_malformed_port_diagnostics_never_echo_credential_canaries(
     assert canary not in str(caught.value)
     assert canary not in rendered
     assert malformed not in rendered
+
+
+@pytest.mark.parametrize("url", [None, ""])
+def test_models_default_to_postgresql_without_a_database_url(
+    monkeypatch: pytest.MonkeyPatch, url
+) -> None:
+    monkeypatch.setattr(
+        migration_settings,
+        "load_migration_settings",
+        lambda: SimpleNamespace(database_url=url),
+    )
+
+    assert migration_settings.database_dialect_for_models() == "postgresql"

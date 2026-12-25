@@ -19,16 +19,14 @@ import {
   reducedMotionTransition,
 } from "@/utils/reducedMotion"
 
-const hasControlChar = (value: string): boolean => {
-  for (let i = 0; i < value.length; i += 1) {
-    const code = value.charCodeAt(i)
-    if (code <= 0x1f || code === 0x7f) return true
-  }
-  return false
-}
+const hasControlChar = (value: string): boolean =>
+  Array.from(value).some((character) => {
+    const code = character.charCodeAt(0)
+    return code <= 0x1f || code === 0x7f
+  })
 
 const getSafeAvatarHref = (rawUrl?: string | null): string | null => {
-  const trimmed = rawUrl?.trim() ?? ""
+  const trimmed = rawUrl?.trim()
   if (!trimmed || hasControlChar(trimmed)) return null
   if (/^\/(?!\/|\\)/.test(trimmed)) {
     return trimmed

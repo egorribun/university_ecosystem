@@ -2,17 +2,26 @@
 
 from __future__ import annotations
 
+import io
+import traceback
+import uuid
+from collections.abc import Awaitable, Callable
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock, call, patch
 from uuid import uuid4
 
 import pytest
 from fastapi import UploadFile
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 
+import app.models as models
 import app.utils.files as file_utils
 from app.core.exceptions.domain import EntityNotFound
 from app.services.storage import StaticFSStorage
+from app.services.user import media_service
 from app.services.user.media_service import UserMediaService
+from tests.helpers.log_events import captured_log_events
 
 
 def _primary_db(*, referenced_user_id=None):
@@ -316,3 +325,312 @@ async def test_anonymization_removes_both_profile_files(tmp_path, monkeypatch):
 
     assert not paths["avatar"].exists()
     assert not paths["cover"].exists()
+
+
+OWNER_ID = uuid.UUID("44444444-4444-4444-4444-444444444444")
+
+
+AVATAR_URL = f"/static/avatars/user_{OWNER_ID}_avatar.png"
+
+
+COVER_URL = f"/static/covers/user_{OWNER_ID}_cover.png"
+
+
+SHARED_URL = f"/static/avatars/user_{OWNER_ID}_shared.png"
+
+
+class _FakeDb:
+    def __init__(self, *, error: Exception | None = None) -> None:
+        self._error = error
+
+    async def execute(self, _statement: object) -> object:
+        if self._error is not None:
+            raise self._error
+        return SimpleNamespace(scalar_one_or_none=lambda: None)
+
+
+class _FakeRepo:
+    def __init__(
+        self,
+        *,
+        db: object | None = None,
+        user: object | None = None,
+        dto: object | None = None,
+    ) -> None:
+        self.db = db if db is not None else _FakeDb()
+        self._user = user
+        self._dto = dto
+        self.looked_up_ids: list[uuid.UUID] = []
+        self.added: list[object] = []
+        self.dto_inputs: list[object] = []
+
+    async def get_orm_for_update_with_relations(self, user_id: uuid.UUID) -> object:
+        self.looked_up_ids.append(user_id)
+        return self._user
+
+    def add(self, db_user: object) -> None:
+        self.added.append(db_user)
+
+    def _to_dto(self, db_user: object) -> object:
+        self.dto_inputs.append(db_user)
+        return self._dto
+
+
+class _FakeUoW:
+    def __init__(
+        self,
+        repo: _FakeRepo,
+        *,
+        commit_raiser: Callable[[], None] | None = None,
+        rollback_error: Exception | None = None,
+        exit_error: Exception | None = None,
+    ) -> None:
+        self.users = repo
+        self._commit_raiser = commit_raiser
+        self._rollback_error = rollback_error
+        self._exit_error = exit_error
+        self.committed = False
+        self.rolled_back = False
+
+    async def __aenter__(self) -> _FakeUoW:
+        return self
+
+    async def __aexit__(
+        self,
+        _exc_type: object,
+        _exc: object,
+        _tb: object,
+    ) -> None:
+        if self._exit_error is not None:
+            raise self._exit_error
+
+    async def commit(self) -> None:
+        if self._commit_raiser is not None:
+            self._commit_raiser()
+        self.committed = True
+
+    async def rollback(self) -> None:
+        if self._rollback_error is not None:
+            raise self._rollback_error
+        self.rolled_back = True
+
+
+def _commit_boom() -> None:
+    raise RuntimeError("commit-boom")
+
+
+def _make_upload() -> UploadFile:
+    return UploadFile(filename="photo.png", file=io.BytesIO(b"png-bytes"))
+
+
+@pytest.mark.asyncio
+async def test_profile_media_is_referenced_limits_query_and_logs_on_error(
+    db_session: AsyncSession,
+    user_factory: Callable[[], Awaitable[models.User]],
+) -> None:
+    first_user = await user_factory()
+    second_user = await user_factory()
+    for user in (first_user, second_user):
+        existing = await db_session.scalar(
+            select(models.UserProfile).where(models.UserProfile.user_id == user.id)
+        )
+        if existing is None:
+            db_session.add(models.UserProfile(user_id=user.id, avatar_url=SHARED_URL))
+        else:
+            existing.avatar_url = SHARED_URL
+    await db_session.flush()
+
+    shared_service = UserMediaService(_FakeUoW(_FakeRepo(db=db_session)))
+    with captured_log_events(media_service) as events:
+        assert await shared_service._profile_media_is_referenced(SHARED_URL) is True
+        assert events == []
+
+    failing_service = UserMediaService(
+        _FakeUoW(_FakeRepo(db=_FakeDb(error=RuntimeError("db down"))))
+    )
+    with captured_log_events(media_service) as events:
+        assert await failing_service._profile_media_is_referenced(SHARED_URL) is True
+        assert events == [
+            {"event": "profile_media_reference_check_failed", "log_level": "warning"}
+        ]
+
+
+@pytest.mark.asyncio
+async def test_cleanup_after_commit_logs_warning_on_storage_error() -> None:
+    service = UserMediaService(_FakeUoW(_FakeRepo()))
+    with (
+        patch.object(
+            service,
+            "_cleanup_unreferenced_media",
+            new=AsyncMock(side_effect=OSError("disk error")),
+        ),
+        captured_log_events(media_service) as events,
+    ):
+        await service._cleanup_after_commit(
+            AVATAR_URL, owner_id=OWNER_ID, media_kind="avatar"
+        )
+
+    assert events == [
+        {"event": "profile_media_post_commit_cleanup_failed", "log_level": "warning"}
+    ]
+
+
+@pytest.mark.asyncio
+async def test_cleanup_anonymized_profile_media_passes_exact_arguments() -> None:
+    service = UserMediaService(_FakeUoW(_FakeRepo()))
+    delete_mock = AsyncMock()
+    with (
+        patch.object(
+            service,
+            "_profile_media_is_referenced",
+            new=AsyncMock(return_value=False),
+        ),
+        patch.object(media_service, "delete_static_file", new=delete_mock),
+    ):
+        await service.cleanup_anonymized_profile_media(
+            OWNER_ID,
+            avatar_url=AVATAR_URL,
+            cover_url=COVER_URL,
+        )
+
+    assert delete_mock.await_args_list == [
+        call(AVATAR_URL, owner_id=OWNER_ID, media_kind="avatar"),
+        call(COVER_URL, owner_id=OWNER_ID, media_kind="cover"),
+    ]
+
+
+@pytest.mark.asyncio
+async def test_commit_profile_media_change_preserves_traceback_and_guards_cleanup() -> (
+    None
+):
+    db_user = SimpleNamespace(id=OWNER_ID, profile=None)
+
+    # Commit fails, rollback succeeds, failure cleanup raises.
+    repo_a = _FakeRepo(user=db_user)
+    uow_a = _FakeUoW(repo_a, commit_raiser=_commit_boom)
+    service_a = UserMediaService(uow_a)
+    with (
+        patch.object(media_service, "update_user_attributes"),
+        patch.object(
+            service_a,
+            "_cleanup_unreferenced_media",
+            new=AsyncMock(side_effect=RuntimeError("cleanup-boom")),
+        ),
+        captured_log_events(media_service) as events,
+    ):
+        with pytest.raises(RuntimeError, match=r"^commit-boom$") as exc_info:
+            await service_a._commit_profile_media_change(
+                db_user,
+                OWNER_ID,
+                field_name="avatar_url",
+                new_url=AVATAR_URL,
+                old_url=None,
+                media_kind="avatar",
+                cleanup_on_failure_url=AVATAR_URL,
+            )
+    assert uow_a.rolled_back is True
+    assert "_commit_boom" in [
+        frame.name for frame in traceback.extract_tb(exc_info.value.__traceback__)
+    ]
+    assert events == [
+        {"event": "profile_media_failure_cleanup_failed", "log_level": "warning"}
+    ]
+
+    # Commit fails, rollback fails, UoW exit fails: skip cleanup and log both warnings.
+    repo_b = _FakeRepo(user=db_user)
+    uow_b = _FakeUoW(
+        repo_b,
+        commit_raiser=_commit_boom,
+        rollback_error=RuntimeError("rollback-boom"),
+        exit_error=RuntimeError("exit-boom"),
+    )
+    service_b = UserMediaService(uow_b)
+    cleanup_mock = AsyncMock()
+    with (
+        patch.object(media_service, "update_user_attributes"),
+        patch.object(service_b, "_cleanup_unreferenced_media", new=cleanup_mock),
+        captured_log_events(media_service) as events,
+    ):
+        with pytest.raises(RuntimeError, match=r"^commit-boom$"):
+            await service_b._commit_profile_media_change(
+                db_user,
+                OWNER_ID,
+                field_name="avatar_url",
+                new_url=AVATAR_URL,
+                old_url=None,
+                media_kind="avatar",
+                cleanup_on_failure_url=AVATAR_URL,
+            )
+    assert cleanup_mock.await_count == 0
+    assert events == [
+        {"event": "profile_media_rollback_failed", "log_level": "warning"},
+        {"event": "profile_media_uow_exit_failed", "log_level": "warning"},
+    ]
+
+    # Commit succeeds with old_url=None: skip post-commit cleanup.
+    repo_c = _FakeRepo(user=db_user)
+    uow_c = _FakeUoW(repo_c)
+    service_c = UserMediaService(uow_c)
+    after_commit_mock = AsyncMock()
+    with (
+        patch.object(media_service, "update_user_attributes"),
+        patch.object(service_c, "_cleanup_after_commit", new=after_commit_mock),
+    ):
+        await service_c._commit_profile_media_change(
+            db_user,
+            OWNER_ID,
+            field_name="avatar_url",
+            new_url=AVATAR_URL,
+            old_url=None,
+            media_kind="avatar",
+            cleanup_on_failure_url=AVATAR_URL,
+        )
+    assert uow_c.committed is True
+    assert after_commit_mock.await_count == 0
+
+
+@pytest.mark.asyncio
+async def test_upload_and_delete_media_missing_user_raise_exact_entity_not_found() -> (
+    None
+):
+    actor = SimpleNamespace(id=OWNER_ID)
+    upload = _make_upload()
+    operations: list[Callable[[UserMediaService], Awaitable[object]]] = [
+        lambda svc: svc.upload_avatar(actor, upload),
+        lambda svc: svc.upload_cover(actor, upload),
+        lambda svc: svc.delete_avatar(actor),
+        lambda svc: svc.delete_cover(actor),
+    ]
+    for operation in operations:
+        repo = _FakeRepo(user=None)
+        service = UserMediaService(_FakeUoW(repo))
+        with pytest.raises(EntityNotFound) as exc_info:
+            await operation(service)
+        assert exc_info.value.message == f"User with identifier {OWNER_ID} not found."
+        assert exc_info.value.details == {"entity": "User", "identifier": OWNER_ID}
+        assert repo.looked_up_ids == [OWNER_ID]
+
+
+@pytest.mark.asyncio
+async def test_upload_cover_and_deletes_handle_missing_profile_and_forward_args() -> (
+    None
+):
+    actor = SimpleNamespace(id=OWNER_ID)
+    db_user = SimpleNamespace(id=OWNER_ID, profile=None)
+    expected_dto = SimpleNamespace(id=OWNER_ID)
+    repo = _FakeRepo(user=db_user, dto=expected_dto)
+    service = UserMediaService(_FakeUoW(repo))
+    upload = _make_upload()
+    save_mock = AsyncMock(return_value=COVER_URL)
+
+    with (
+        patch.object(media_service, "save_upload", new=save_mock),
+        patch.object(media_service, "update_user_attributes"),
+        patch.object(service, "_cleanup_after_commit", new=AsyncMock()),
+    ):
+        assert await service.upload_cover(actor, upload) is expected_dto
+        assert await service.delete_avatar(actor) is expected_dto
+        assert await service.delete_cover(actor) is expected_dto
+
+    save_mock.assert_awaited_once_with(upload, "covers", f"user_{OWNER_ID}_cover")
+    assert repo.dto_inputs == [db_user, db_user, db_user]

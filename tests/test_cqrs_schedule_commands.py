@@ -13,6 +13,7 @@ from app.cqrs.commands.schedule import (
     DeleteScheduleHandler,
     UpdateScheduleCommand,
     UpdateScheduleHandler,
+    _require_linkable,
 )
 from app.models.enums import UserRole
 from app.schemas.schedule import ScheduleUpdate
@@ -58,3 +59,14 @@ async def test_delete_schedule_handler_exact_error_message() -> None:
             )
         )
     assert str(forbidden_exc.value) == "Not authorized to delete this schedule"
+
+
+def test_only_an_administrator_links_another_account() -> None:
+    mine, other = uuid.uuid4(), uuid.uuid4()
+
+    _require_linkable(mine, None, actor_id=mine, actor_role=UserRole.TEACHER)
+    _require_linkable(other, None, actor_id=mine, actor_role=UserRole.ADMIN)
+    with pytest.raises(
+        PermissionError, match=r"^Only an administrator links another account$"
+    ):
+        _require_linkable(other, None, actor_id=mine, actor_role=UserRole.TEACHER)

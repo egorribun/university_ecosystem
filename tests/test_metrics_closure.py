@@ -10,6 +10,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from prometheus_client import REGISTRY
 from starlette.requests import Request
 
 
@@ -1373,3 +1374,427 @@ async def test_cache_metrics_probe_the_actual_redis_layer(tiered, available):
         entries.set.assert_not_called()
         memory.set.assert_not_called()
         record_command.assert_called_once_with("ping", 0.0, success=False)
+
+
+def _clock(ticks: list[float]) -> SimpleNamespace:
+    """A stand-in for the time module, so the event loop keeps the real clock."""
+    readings = iter(ticks)
+    return SimpleNamespace(perf_counter=lambda: next(readings))
+
+
+def _sample(name: str, **labels: str) -> float:
+    return REGISTRY.get_sample_value(name, labels) or 0.0
+
+
+def test_default_label_recorders_use_canonical_defaults() -> None:
+    from app.core import metrics
+
+    counters = {
+        "cache_misses_total": {"backend": "redis"},
+        "cache_hits_total": {"backend": "redis"},
+        "auth_login_success_total": {"method": "password"},
+        "auth_login_failure_total": {"reason": "invalid_credentials"},
+    }
+    before = {name: _sample(name, **labels) for name, labels in counters.items()}
+
+    metrics.record_cache_miss()
+    metrics.record_cache_hit()
+    metrics.record_login_success()
+    metrics.record_login_failure()
+    metrics.set_active_users(9)
+
+    for name, labels in counters.items():
+        assert _sample(name, **labels) - before[name] == 1.0, name
+    assert _sample("active_users_count", period="daily") == 9.0
+
+
+@pytest.mark.parametrize(
+    ("state", "expected"),
+    [
+        ("closed", 0.0),
+        ("open", 1.0),
+        ("half_open", 2.0),
+        ("OPEN", -1.0),
+        ("unknown", -1.0),
+    ],
+)
+def test_record_circuit_breaker_state_maps_known_and_unknown_values(
+    state: str, expected: float
+) -> None:
+    from app.core import metrics
+
+    metrics.record_circuit_breaker_state("probe-breaker", state)
+
+    assert _sample("circuit_breaker_state", service="probe-breaker") == expected
+
+
+def test_metrics_authorization_validates_strict_base64_scheme_and_colons(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.core import metrics
+
+    user_val = "metrics-user"
+    pass_val = "part1:part2"
+    monkeypatch.setattr(
+        metrics,
+        "settings",
+        SimpleNamespace(
+            metrics_basic_auth_username=f"  {user_val}  ",
+            metrics_basic_auth_password=f"  {pass_val}  ",
+        ),
+    )
+
+    valid = base64.b64encode(f"{user_val}:{pass_val}".encode()).decode("ascii")
+    corrupted = f"{valid[:4]}!{valid[4:]}"
+    bad_utf8 = base64.b64encode(b"\xff\xfe:part1:part2").decode("ascii")
+    wrong_user = base64.b64encode(f"other:{pass_val}".encode()).decode("ascii")
+
+    assert (
+        metrics._is_authorized(
+            _request(headers={"Authorization": f"Basic   {valid}  "})
+        )
+        is True
+    )
+    assert (
+        metrics._is_authorized(
+            _request(headers={"Authorization": f"Basic {corrupted}"})
+        )
+        is False
+    )
+    assert (
+        metrics._is_authorized(_request(headers={"Authorization": f"Basic {bad_utf8}"}))
+        is False
+    )
+    assert (
+        metrics._is_authorized(
+            _request(headers={"Authorization": f"Basic {wrong_user}"})
+        )
+        is False
+    )
+    assert (
+        metrics._is_authorized(_request(headers={"Authorization": f"basic {valid}"}))
+        is False
+    )
+
+    monkeypatch.setattr(
+        metrics,
+        "settings",
+        SimpleNamespace(
+            metrics_basic_auth_username="",
+            metrics_basic_auth_password=pass_val,
+        ),
+    )
+    assert (
+        metrics._is_authorized(_request(headers={"Authorization": f"Basic {valid}"}))
+        is False
+    )
+
+
+def test_command_and_probe_recorders_clamp_duration_and_gate_error_counters() -> None:
+    from app.core import metrics
+
+    command = {"command": "probe-command"}
+    operation = {"operation": "probe-operation"}
+    component = {"component": "probe-component"}
+
+    for record, prefix, labels in (
+        (metrics.record_redis_command, "redis_command", command),
+        (metrics.record_db_operation, "db_operation", operation),
+    ):
+        label = next(iter(labels.values()))
+        record(label, 0.25, success=True)
+        assert _sample(f"{prefix}_errors_total", **labels) == 0.0
+        record(label, -0.5, success=False)
+        assert _sample(f"{prefix}_errors_total", **labels) == 1.0
+        assert _sample(f"{prefix}_duration_seconds_count", **labels) == 2.0
+        assert _sample(f"{prefix}_duration_seconds_sum", **labels) == 0.25
+
+    metrics.record_health_probe("probe-component", "ok", 0.35)
+    metrics.record_health_probe("probe-component", "fail", -0.1)
+    assert _sample("healthcheck_duration_seconds_count", **component) == 2.0
+    assert _sample("healthcheck_duration_seconds_sum", **component) == 0.35
+    for status in ("ok", "fail"):
+        assert _sample("healthcheck_status_total", status=status, **component) == 1.0
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("pong", "ticks", "expected_elapsed", "expect_error"),
+    [
+        (True, [10.0, 10.25], 0.25, False),
+        (False, [10.0, 10.25], 0.25, True),
+        (True, [10.5, 10.0], 0.0, False),
+    ],
+)
+async def test_record_cache_metrics_records_ping_elapsed_and_pong_status(
+    pong: bool,
+    ticks: list[float],
+    expected_elapsed: float,
+    expect_error: bool,
+) -> None:
+    from app.core import metrics
+    from app.deps import cache as cache_module
+
+    redis_backend = cache_module.RedisCache(
+        url="redis://redis.invalid:6379/0",
+        default_ttl=60,
+    )
+    client = AsyncMock()
+    client.ping.return_value = pong
+    client.info.return_value = {"used_memory": 12}
+    client.dbsize.return_value = 4
+
+    ping = {"command": "ping"}
+    count = _sample("redis_command_duration_seconds_count", **ping)
+    total = _sample("redis_command_duration_seconds_sum", **ping)
+    errors = _sample("redis_command_errors_total", **ping)
+    with (
+        patch.object(cache_module, "get_cache", return_value=redis_backend),
+        patch.object(redis_backend, "_get_client", new=AsyncMock(return_value=client)),
+        patch.object(metrics, "time", _clock(ticks)),
+    ):
+        await metrics._record_cache_metrics()
+
+    assert _sample("redis_command_duration_seconds_count", **ping) - count == 1.0
+    assert _sample("redis_command_duration_seconds_sum", **ping) - total == (
+        pytest.approx(expected_elapsed)
+    )
+    assert _sample("redis_command_errors_total", **ping) - errors == expect_error
+    assert _sample("redis_health") == 1.0
+    assert _sample("cache_entries") == 4.0
+    assert _sample("cache_memory_bytes") == 12.0
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("outcome", "ticks", "expected_elapsed", "expected_health", "expect_error"),
+    [
+        ("ok", [5.0, 5.25], 0.25, 1, False),
+        ("ok", [5.5, 5.0], 0.0, 1, False),
+        ("runtime", [5.0, 5.75], 0.75, 0, True),
+        ("cancel", [5.0, 5.5], 0.5, 0, True),
+    ],
+)
+async def test_record_db_metrics_records_duration_and_handles_cancellation(
+    outcome: str,
+    ticks: list[float],
+    expected_elapsed: float,
+    expected_health: int,
+    expect_error: bool,
+) -> None:
+    import asyncio
+
+    from app.core import metrics
+
+    class _Conn:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, exc_type, exc, tb):
+            return False
+
+        async def execute(self, _statement):
+            if outcome == "runtime":
+                raise RuntimeError("db down")
+            if outcome == "cancel":
+                raise asyncio.CancelledError()
+
+    check = {"operation": "healthcheck"}
+    count = _sample("db_operation_duration_seconds_count", **check)
+    total = _sample("db_operation_duration_seconds_sum", **check)
+    errors = _sample("db_operation_errors_total", **check)
+    with (
+        patch.object(metrics, "_record_pool_metrics"),
+        patch.object(metrics, "engine", SimpleNamespace(connect=lambda: _Conn())),
+        patch.object(metrics, "time", _clock(ticks)),
+    ):
+        if outcome == "cancel":
+            with pytest.raises(asyncio.CancelledError):
+                await metrics._record_db_metrics()
+        else:
+            await metrics._record_db_metrics()
+
+    assert _sample("db_operation_duration_seconds_count", **check) - count == 1.0
+    assert _sample("db_operation_duration_seconds_sum", **check) - total == (
+        pytest.approx(expected_elapsed)
+    )
+    assert _sample("db_operation_errors_total", **check) - errors == expect_error
+    assert _sample("db_health") == expected_health
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("status_code", [503, 404])
+async def test_request_metrics_middleware_forwards_receive_and_router_labels(
+    status_code: int,
+) -> None:
+    from app.core import metrics
+
+    received = []
+
+    async def _receive():
+        return {"type": "http.request", "body": b"ping", "more_body": False}
+
+    async def _send(_message):
+        return None
+
+    async def _app(_scope, call_receive, call_send):
+        received.append(await call_receive())
+        await call_send(
+            {"type": "http.response.start", "status": status_code, "headers": []}
+        )
+        await call_send(
+            {"type": "http.response.body", "body": b"done", "more_body": False}
+        )
+
+    scope = {
+        "type": "http",
+        "method": "post",
+        "path": "/api/v1/items/42",
+        "root_path": "",
+        "headers": [],
+        "route": SimpleNamespace(
+            path="/items/{id}",
+            router=SimpleNamespace(prefix="/api/v1/items"),
+        ),
+    }
+
+    route = {"method": "POST", "path": "/items/{id}"}
+    router = {"router": "/api/v1/items", **route}
+    status = str(status_code)
+    samples = {
+        "count": ("http_requests_total", {**route, "status": status}),
+        "seconds": ("http_request_duration_seconds_sum", route),
+        "router_seconds": ("router_request_duration_seconds_sum", router),
+        "errors": ("router_request_errors_total", {**router, "status": status}),
+    }
+
+    def read() -> dict[str, float]:
+        return {key: _sample(name, **labels) for key, (name, labels) in samples.items()}
+
+    before = read()
+    with patch.object(metrics, "time", _clock([1.0, 1.3])):
+        await metrics.PrometheusRequestMetricsMiddleware(_app)(scope, _receive, _send)
+
+    assert received == [{"type": "http.request", "body": b"ping", "more_body": False}]
+    after = read()
+    assert {key: after[key] - before[key] for key in after} == pytest.approx(
+        {
+            "count": 1.0,
+            "seconds": 0.3,
+            "router_seconds": 0.3,
+            "errors": 1.0 if status_code >= 500 else 0.0,
+        }
+    )
+
+
+def test_configure_metrics_wires_real_otel_provider_handles_missing_exporter_and_idempotency(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from opentelemetry.sdk.metrics import MeterProvider
+    from opentelemetry.sdk.metrics.export import MetricReader
+
+    from app.core import metrics
+    from app.core.config import settings
+
+    class _RecordingReader(MetricReader):
+        def __init__(self) -> None:
+            super().__init__()
+            self.flushed = False
+            self.resource_names: list[object] = []
+
+        def _receive_metrics(self, metrics_data, timeout_millis=10_000, **_kwargs):
+            for rm in metrics_data.resource_metrics:
+                self.resource_names.append(rm.resource.attributes.get("service.name"))
+
+        def force_flush(self, timeout_millis=10_000) -> bool:
+            self.flushed = True
+            return True
+
+        def shutdown(self, timeout_millis=30_000, **_kwargs) -> None:
+            return None
+
+    monkeypatch.setattr(settings, "enable_metrics_endpoint", True)
+    monkeypatch.setattr(settings, "metrics_allowlist", "")
+    monkeypatch.setattr(settings, "metrics_basic_auth_username", "admin")
+    monkeypatch.setattr(
+        settings, "metrics_basic_auth_password", "distinct-strong-value"
+    )
+    rejected_app = FastAPI()
+    metrics.configure_metrics(rejected_app)
+    assert not any(
+        m.cls is metrics.PrometheusRequestMetricsMiddleware
+        for m in rejected_app.user_middleware
+    )
+    assert not any(
+        getattr(route, "path", None) == "/metrics" for route in rejected_app.routes
+    )
+
+    monkeypatch.setattr(settings, "metrics_basic_auth_username", "metrics-operator")
+    reader = _RecordingReader()
+    captured: list[object] = []
+    app = FastAPI()
+    with (
+        patch.dict(
+            sys.modules,
+            {
+                "opentelemetry.exporter.prometheus": SimpleNamespace(
+                    PrometheusMetricReader=lambda: reader
+                )
+            },
+        ),
+        patch("opentelemetry.metrics.get_meter_provider", return_value=object()),
+        patch(
+            "opentelemetry.metrics.set_meter_provider",
+            side_effect=captured.append,
+        ),
+    ):
+        metrics.configure_metrics(app)
+        metrics.configure_metrics(app)
+
+    assert len(captured) == 1
+    provider = captured[0]
+    assert isinstance(provider, MeterProvider)
+    provider.get_meter("probe").create_counter("probe_total").add(1)
+    reader.collect()
+    assert reader.resource_names == ["university-backend"]
+    assert provider.force_flush() is True
+    assert reader.flushed is True
+    assert sum(1 for r in app.routes if getattr(r, "path", None) == "/metrics") == 1
+    assert (
+        sum(
+            1
+            for m in app.user_middleware
+            if m.cls is metrics.PrometheusRequestMetricsMiddleware
+        )
+        == 1
+    )
+
+    existing_provider = MeterProvider()
+    already_app = FastAPI()
+    with (
+        patch.dict(
+            sys.modules,
+            {
+                "opentelemetry.exporter.prometheus": SimpleNamespace(
+                    PrometheusMetricReader=lambda: reader
+                )
+            },
+        ),
+        patch(
+            "opentelemetry.metrics.get_meter_provider", return_value=existing_provider
+        ),
+        patch("opentelemetry.metrics.set_meter_provider") as set_provider,
+    ):
+        metrics.configure_metrics(already_app)
+    set_provider.assert_not_called()
+
+    no_exporter_app = FastAPI()
+    with patch.dict(sys.modules, {"opentelemetry.exporter.prometheus": None}):
+        metrics.configure_metrics(no_exporter_app)
+    assert any(
+        m.cls is metrics.PrometheusRequestMetricsMiddleware
+        for m in no_exporter_app.user_middleware
+    )
+    assert any(
+        getattr(route, "path", None) == "/metrics" for route in no_exporter_app.routes
+    )

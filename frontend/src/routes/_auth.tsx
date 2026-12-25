@@ -2,7 +2,7 @@ import { useEffect, useRef } from "react"
 import { createFileRoute, Outlet, useNavigate, useRouterState } from "@tanstack/react-router"
 import { useAuthStore } from "@/stores/useAuthStore"
 import { useLogoutNoticeStore } from "@/stores/logoutNoticeStore"
-import { evaluateAuthGuard } from "./guards"
+import { evaluateAuthGuard, signsInItself } from "./guards"
 import { PageRouteSEO } from "@/components/ui/PageRouteSEO"
 
 function AuthLayout() {
@@ -11,13 +11,14 @@ function AuthLayout() {
   const signedOut = useLogoutNoticeStore((state) => state.signedOut)
   const navigate = useNavigate()
   const destination = useRouterState({ select: (state) => state.location.href })
-  const needsLogin = !loading && !user && import.meta.env.VITE_LHCI !== "true"
+  const needsLogin =
+    !loading && !user && import.meta.env.VITE_LHCI !== "true" && !signsInItself(destination)
   const redirectedRef = useRef(false)
 
   useEffect(() => {
     if (!needsLogin) {
       redirectedRef.current = false
-    } else if (!redirectedRef.current) {
+    } else if (!redirectedRef.current && !destination.startsWith("/login")) {
       // Pending navigation changes the URL before this layout unmounts.
       redirectedRef.current = true
       // A sign-out chosen in any tab starts the next sign-in afresh; only a

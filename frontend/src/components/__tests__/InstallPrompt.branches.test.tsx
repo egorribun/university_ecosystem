@@ -6,7 +6,7 @@ import InstallPrompt from "@/components/pwa/InstallPrompt"
 import { PWA_REFRESH_EVENT, requestPushEducation } from "@/app/pwaEvents"
 import { useAuthStore } from "@/stores/useAuthStore"
 import type { User } from "@/types/User"
-import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
+import { beforeAll, beforeEach, describe, expect, it, vi, onTestFinished } from "vitest"
 
 const mockUsePushPreferences = vi.fn()
 const render = (ui: Parameters<typeof rtlRender>[0]) => {
@@ -411,6 +411,13 @@ describe("InstallPrompt — branches", () => {
 
   it("skips install lifecycle listeners when the app is already standalone", () => {
     const previousMatchMedia = window.matchMedia
+    onTestFinished(() => {
+      Object.defineProperty(window, "matchMedia", {
+        configurable: true,
+        writable: true,
+        value: previousMatchMedia,
+      })
+    })
     Object.defineProperty(window, "matchMedia", {
       configurable: true,
       writable: true,
@@ -433,11 +440,6 @@ describe("InstallPrompt — branches", () => {
     ).not.toBeInTheDocument()
 
     unmount()
-    Object.defineProperty(window, "matchMedia", {
-      configurable: true,
-      writable: true,
-      value: previousMatchMedia,
-    })
   })
 
   it("uses the safe non-browser eligibility fallback during SSR", () => {

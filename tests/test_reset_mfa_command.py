@@ -139,6 +139,9 @@ async def test_reset_user_mfa_audits_a_reset_and_a_reset_with_nothing_to_do(
         reset_mfa, "create_notifications_for_users", create_notifications
     )
 
+    with pytest.raises(ValueError, match=r"^User not found$"):
+        await _reset_user_mfa(user_id=None, email="missing@example.edu", notify=False)
+
     changed_stats = MfaResetStats(
         totp_deleted=2,
         challenges_revoked=5,

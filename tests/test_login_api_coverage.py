@@ -82,3 +82,28 @@ async def test_get_session_signing_key_missing():
             assert response.status_code == 400
         finally:
             del app.dependency_overrides[get_current_user]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("headers", "expected"),
+    [
+        ({}, None),
+        ({"Authorization": "Basic abcdefghij"}, None),
+        ({"Authorization": "bEaReR  the-token "}, "the-token"),
+    ],
+    ids=["no header", "other scheme", "bearer"],
+)
+async def test_only_a_bearer_credential_binds_the_optional_session(headers, expected):
+    from types import SimpleNamespace
+
+    from starlette.datastructures import Headers
+
+    from app.api.auth import login
+
+    request = SimpleNamespace(headers=Headers(headers), state=SimpleNamespace())
+    database = object()
+    with patch.object(login, "get_current_user_optional", AsyncMock()) as resolve:
+        assert await login._load_optional_active_session(request, database) is None
+
+    resolve.assert_awaited_once_with(request, expected, database)

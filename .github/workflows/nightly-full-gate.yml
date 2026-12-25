@@ -926,12 +926,6 @@ jobs:
       NATS_PASSWORD: nightly-nats-token # pragma: allowlist secret
       SPICEDB_PRESHARED_KEY: nightly-spicedb-key # pragma: allowlist secret
       WS_HUB_INTERNAL_SECRET: nightly-ws-hub-secret # pragma: allowlist secret
-      IMGPROXY_KEY: "0000000000000000000000000000000000000000000000000000000000000000"
-      IMGPROXY_SALT: "1111111111111111111111111111111111111111111111111111111111111111"
-      SPOTIFY_CLIENT_ID: nightly-spotify-client # pragma: allowlist secret
-      SPOTIFY_CLIENT_SECRET: nightly-spotify-secret # pragma: allowlist secret
-      SPOTIFY_REDIRECT_URI: http://localhost/spotify/callback
-      SPOTIFY_SCOPES: user-read-currently-playing
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

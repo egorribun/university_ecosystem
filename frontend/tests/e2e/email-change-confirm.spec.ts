@@ -4,7 +4,7 @@ import { useMockApi } from "./utils/mockApi"
 
 /**
  * The confirmation mail for a new address links to /settings/email-confirm
- * with a one-time token. The browser answers are synthetic: they check the
+ * with a one-time token in the fragment. The browser answers are synthetic: they check the
  * page and the request it sends, not the backend.
  */
 
@@ -64,7 +64,7 @@ for (const language of ["en", "ru"] as const) {
         })
       })
 
-      await page.goto("/settings/email-confirm?token=mailed-token-123", {
+      await page.goto("/settings/email-confirm#token=mailed-token-123", {
         waitUntil: "domcontentloaded",
       })
       await page.waitForFunction(() => window.__APP_HYDRATED === true)
@@ -87,6 +87,32 @@ for (const language of ["en", "ru"] as const) {
       expect(violations.violations).toEqual([])
     })
 
+    test(`still accepts the query form of an earlier mail (${language})`, async ({ page }) => {
+      await useMockApi(page, { authenticated: true, language })
+      const confirmRequests: { token?: string }[] = []
+      await page.route("**/*", async (route) => {
+        const request = route.request()
+        if (request.method() !== "POST" || !CONFIRM_PATH.test(new URL(request.url()).pathname)) {
+          await route.fallback()
+          return
+        }
+        confirmRequests.push(request.postDataJSON() as { token?: string })
+        await route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify(PROFILE),
+        })
+      })
+
+      await page.goto("/settings/email-confirm?token=earlier-token", {
+        waitUntil: "domcontentloaded",
+      })
+
+      await expect(page.getByText(copy.successTitle)).toBeVisible()
+      expect(confirmRequests).toEqual([{ token: "earlier-token" }])
+      await expect(page).toHaveURL(/\/settings\/email-confirm$/u)
+    })
+
     test(`explains a link the server rejects (${language})`, async ({ page }) => {
       await page.emulateMedia({ reducedMotion: "reduce" })
       await useMockApi(page, { authenticated: true, language })
@@ -103,7 +129,7 @@ for (const language of ["en", "ru"] as const) {
         })
       })
 
-      await page.goto("/settings/email-confirm?token=expired-token", {
+      await page.goto("/settings/email-confirm#token=expired-token", {
         waitUntil: "domcontentloaded",
       })
       await page.waitForFunction(() => window.__APP_HYDRATED === true)
@@ -113,6 +139,25 @@ for (const language of ["en", "ru"] as const) {
       await expect(alert).toContainText(copy.serverReason)
       await expect(alert).toContainText(copy.hint)
       await expect(page).toHaveURL(/\/settings\/email-confirm$/u)
+    })
+
+    test(`keeps the token out of the address when sign-in comes first (${language})`, async ({
+      page,
+    }) => {
+      await useMockApi(page, { authenticated: false, language })
+      const addresses: string[] = []
+      page.on("framenavigated", (frame) => {
+        if (frame === page.mainFrame()) addresses.push(frame.url())
+      })
+
+      await page.goto("/settings/email-confirm#token=mailed-token-123", {
+        waitUntil: "domcontentloaded",
+      })
+
+      await expect(page).toHaveURL(/\/login\?redirect=%2Fsettings%2Femail-confirm$/u)
+      // Sign-in never gets it, in any address on the way there.
+      const signIn = addresses.filter((url) => url.includes("/login"))
+      expect(signIn.filter((url) => url.includes("mailed-token-123"))).toEqual([])
     })
 
     test(`reports a link without a token and sends nothing (${language})`, async ({ page }) => {

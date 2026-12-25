@@ -17,8 +17,16 @@ import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
 import app.models as models
-from app.deps.cache import MemoryCache
+from app.core.config import settings
+from app.deps.cache import MemoryCache, NullCache
+from app.repositories.user_stats_repository import (
+    UserAttendanceRow,
+    UserGradeRow,
+    UserSummaryRows,
+)
+from app.schemas.dtos.analytics import ParticipationStatsDTO
 from app.services import stats_cache
+from app.services.user import analytics_service as analytics_module
 from app.services.user.analytics_service import UserAnalyticsService
 
 
@@ -325,3 +333,296 @@ async def test_participation_stats_returns_cached_payload(
         skip_cache=False,
     )
     assert result is sentinel
+
+
+class _UnsupportedMemoryCache(MemoryCache):
+    """Enabled cache subclass rejected by StatsFillFence."""
+
+
+class _StubStatsRepository:
+    def __init__(
+        self,
+        *,
+        attendance: list[UserAttendanceRow] | None = None,
+        grades: list[UserGradeRow] | None = None,
+        participation: list[ParticipationStatsDTO] | None = None,
+        fail_if_called: bool = False,
+    ) -> None:
+        self._attendance = attendance or []
+        self._grades = grades or []
+        self._participation = participation or []
+        self._fail_if_called = fail_if_called
+        self.calls = 0
+
+    async def get_attendance_stats_raw(
+        self,
+        _user_id: uuid.UUID | str,
+        _window_start: datetime,
+        _previous_start: datetime,
+        _now: datetime,
+    ) -> list[UserAttendanceRow]:
+        if self._fail_if_called:
+            raise AssertionError("repository must not be called on a cache hit")
+        self.calls += 1
+        return list(self._attendance)
+
+    async def get_grades(
+        self,
+        _user_id: uuid.UUID | str,
+        _start_date: datetime,
+        _end_date: datetime,
+    ) -> list[UserGradeRow]:
+        if self._fail_if_called:
+            raise AssertionError("repository must not be called on a cache hit")
+        self.calls += 1
+        return list(self._grades)
+
+    async def get_participation_stats_raw(
+        self,
+        *,
+        user_id: uuid.UUID | str,
+        window_start: datetime,
+        now: datetime,
+    ) -> list[ParticipationStatsDTO]:
+        del user_id, window_start, now
+        if self._fail_if_called:
+            raise AssertionError("repository must not be called on a cache hit")
+        self.calls += 1
+        return list(self._participation)
+
+    async def get_summary_rows(
+        self,
+        user_id: uuid.UUID | str,
+        window_start: datetime,
+        previous_start: datetime,
+        now: datetime,
+        *,
+        kinds: frozenset[str],
+    ) -> UserSummaryRows:
+        del user_id, window_start, previous_start, now, kinds
+        if self._fail_if_called:
+            raise AssertionError("repository must not be called")
+        self.calls += 1
+        return UserSummaryRows(
+            attendance=list(self._attendance),
+            grades=list(self._grades),
+            participation=list(self._participation),
+        )
+
+
+def _service_with_repo(repo: _StubStatsRepository) -> UserAnalyticsService:
+    service = UserAnalyticsService(None)
+    service.stats_repo = repo
+    return service
+
+
+@pytest.mark.asyncio
+async def test_disabled_cache_passes_resolved_period_key_to_compute() -> None:
+    service = _service_with_repo(_StubStatsRepository())
+    result = await service.get_grade_stats(
+        user_id=uuid.uuid4(),
+        period_days=30,
+        period_key="  Custom  ",
+        cache=NullCache(),
+    )
+    assert result["period_key"] == "custom"
+
+
+@pytest.mark.asyncio
+async def test_unsupported_fence_cache_passes_resolved_period_key_to_compute() -> None:
+    service = _service_with_repo(_StubStatsRepository())
+    result = await service.get_grade_stats(
+        user_id=uuid.uuid4(),
+        period_days=30,
+        period_key="  Quarter  ",
+        cache=_UnsupportedMemoryCache(default_ttl=60),
+    )
+    assert result["period_key"] == "quarter"
+
+
+@pytest.mark.asyncio
+async def test_cached_lookup_uses_explicit_cache_user_and_period_key(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    user_id = uuid.uuid4()
+    explicit_cache = MemoryCache(default_ttl=60)
+    global_cache = MemoryCache(default_ttl=60)
+    expected = {"average": 4.75, "period_key": "quarter"}
+    wrong_global = {"average": 1.0, "period_key": "global"}
+    wrong_user = {"average": 2.0, "period_key": "wrong-user"}
+    wrong_period = {"average": 3.0, "period_key": "default"}
+
+    await explicit_cache.set(
+        stats_cache.make_stats_cache_key("grades", user_id, "quarter"), expected
+    )
+    await global_cache.set(
+        stats_cache.make_stats_cache_key("grades", user_id, "quarter"), wrong_global
+    )
+    await explicit_cache.set(
+        stats_cache.make_stats_cache_key("grades", "None", "quarter"), wrong_user
+    )
+    await explicit_cache.set(
+        stats_cache.make_stats_cache_key("grades", user_id, "default"), wrong_period
+    )
+
+    monkeypatch.setattr(stats_cache, "get_cache", lambda: global_cache)
+    monkeypatch.setattr(analytics_module, "get_cache", lambda: global_cache)
+
+    repo = _StubStatsRepository(fail_if_called=True)
+    service = _service_with_repo(repo)
+    result = await service.get_grade_stats(
+        user_id=user_id,
+        period_days=30,
+        period_key="  QUARTER ",
+        cache=explicit_cache,
+    )
+    assert result == expected
+    assert repo.calls == 0
+
+
+def test_attendance_recent_tie_break_never_compares_row_objects(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(settings, "campus_timezone", "UTC")
+    now = datetime(2026, 9, 30, 12, 0, tzinfo=UTC)
+    window_start = now - timedelta(days=30)
+    previous_start = window_start - timedelta(days=30)
+    shared_registration = datetime(2026, 9, 29, 10, 0, tzinfo=UTC)
+    rows = [
+        UserAttendanceRow(
+            starts_at=datetime(2026, 9, 28, 9, 0, tzinfo=UTC),
+            title="First Registered",
+            registered_at=shared_registration,
+            is_registered=True,
+        ),
+        UserAttendanceRow(
+            starts_at=datetime(2026, 9, 29, 9, 0, tzinfo=UTC),
+            title="Second Registered",
+            registered_at=shared_registration,
+            is_registered=True,
+        ),
+    ]
+    service = _service_with_repo(_StubStatsRepository())
+    payload = service._attendance_payload(
+        rows,
+        now=now,
+        window_start=window_start,
+        previous_start=previous_start,
+        cache_period_key="30d",
+    )
+    assert [item["course"] for item in payload["recent"]] == [
+        "First Registered",
+        "Second Registered",
+    ]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("campus_timezone", "now", "event_starts_at"),
+    [
+        (
+            "Pacific/Kiritimati",
+            datetime(2026, 9, 30, 11, 0, tzinfo=UTC),
+            datetime(2026, 9, 30, 10, 30, tzinfo=UTC),
+        ),
+        (
+            "Pacific/Niue",
+            datetime(2026, 9, 30, 0, 30, tzinfo=UTC),
+            datetime(2026, 9, 28, 12, 0, tzinfo=UTC),
+        ),
+    ],
+)
+async def test_attendance_streak_anchor_uses_campus_timezone_not_host_timezone(
+    monkeypatch: pytest.MonkeyPatch,
+    campus_timezone: str,
+    now: datetime,
+    event_starts_at: datetime,
+) -> None:
+    monkeypatch.setattr(settings, "campus_timezone", campus_timezone)
+    window_start = now - timedelta(days=30)
+    previous_start = window_start - timedelta(days=30)
+    rows = [
+        UserAttendanceRow(
+            starts_at=event_starts_at,
+            title="Timezone Event",
+            registered_at=event_starts_at,
+            is_registered=True,
+        )
+    ]
+    service = _service_with_repo(_StubStatsRepository())
+    payload = service._attendance_payload(
+        rows,
+        now=now,
+        window_start=window_start,
+        previous_start=previous_start,
+        cache_period_key="30d",
+    )
+    assert payload["streak_days"] == 1
+
+
+def test_participation_includes_window_start_boundary_and_empty_title() -> None:
+    window_start = datetime(2026, 9, 1, 12, 0, tzinfo=UTC)
+    row = ParticipationStatsDTO(
+        event_id=uuid.uuid4(),
+        title="",
+        event_type="workshop",
+        starts_at=window_start,
+        ends_at=window_start + timedelta(hours=1),
+    )
+    service = _service_with_repo(_StubStatsRepository())
+    payload = service._participation_payload(
+        [row],
+        window_start=window_start,
+        cache_period_key="30d",
+    )
+    assert payload["events"] == 1
+    assert payload["hours"] == 1.0
+    assert payload["trend"] == 1
+    assert payload["recent"] == [
+        {
+            "title": "",
+            "date": "2026-09-01T12:00:00+00:00",
+            "role": "workshop",
+        }
+    ]
+
+
+@pytest.mark.asyncio
+async def test_get_summary_stats_rejects_unknown_kind_with_exact_message() -> None:
+    repo = _StubStatsRepository(fail_if_called=True)
+    service = _service_with_repo(repo)
+    with pytest.raises(ValueError) as exc_info:
+        await service.get_summary_stats(
+            user_id=uuid.uuid4(),
+            period_days=30,
+            period_key="30d",
+            kinds=("attendance", "unknown"),
+        )
+    assert str(exc_info.value) == "Unknown summary kind"
+    assert repo.calls == 0
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("period_days", "period_key", "expected_period_key"),
+    [
+        (30, "  Quarter ", "quarter"),
+        (14, None, "14d"),
+    ],
+)
+async def test_get_summary_stats_propagates_resolved_period_key_to_every_section(
+    period_days: int,
+    period_key: str | None,
+    expected_period_key: str,
+) -> None:
+    service = _service_with_repo(_StubStatsRepository())
+    result = await service.get_summary_stats(
+        user_id=uuid.uuid4(),
+        period_days=period_days,
+        period_key=period_key,
+        kinds=("attendance", "grades", "participation"),
+    )
+    assert set(result) == {"attendance", "grades", "participation"}
+    assert result["attendance"]["period_key"] == expected_period_key
+    assert result["grades"]["period_key"] == expected_period_key
+    assert result["participation"]["period_key"] == expected_period_key

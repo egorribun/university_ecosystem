@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import threading
 from collections.abc import Callable
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any
 
 from redis.asyncio import Redis
 
@@ -19,16 +19,12 @@ def _create_redis_pool(url: str) -> Redis[Any]:
     # instance is bounded explicitly. Retries stay at the from_url default of
     # zero: one stalled call costs one timeout, and callers fail closed or
     # degrade on the resulting RedisError.
-    return cast(
-        "Redis[Any]",
-        Redis.from_url(
-            url,
-            encoding="utf-8",
-            decode_responses=False,
-            health_check_interval=30,
-            socket_timeout=settings.shared_redis_socket_timeout_seconds,
-            socket_connect_timeout=settings.shared_redis_connect_timeout_seconds,
-        ),
+    return Redis.from_url(
+        url,
+        decode_responses=False,
+        health_check_interval=30,
+        socket_timeout=settings.shared_redis_socket_timeout_seconds,
+        socket_connect_timeout=settings.shared_redis_connect_timeout_seconds,
     )
 
 

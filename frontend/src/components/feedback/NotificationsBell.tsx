@@ -120,7 +120,8 @@ export default function NotificationsBell() {
   // by users or assistive technology before the positioning effect runs.
   const [coords, setCoords] = useState<{ top: number; right: number | null }>()
   const isClient = useSyncExternalStore(subscribeToNothing, getClientSnapshot, getServerSnapshot)
-  const [isMobile, setIsMobile] = useState(false)
+  // A phone centres the panel, so it has no right edge to align with.
+  const isMobile = coords?.right === null
   const prefersReducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)")
   // Relative times ("5 minutes ago") advance only while the panel is open.
   const now = useScheduleClock(isOpen)
@@ -133,7 +134,6 @@ export default function NotificationsBell() {
     if (!canUpdateNotificationPosition(isOpen, button)) return
     const updatePosition = () => {
       const mobile = window.innerWidth < 640
-      setIsMobile(mobile)
       const rect = button.getBoundingClientRect()
       setCoords({
         top: rect.bottom + 12,
@@ -265,7 +265,6 @@ export default function NotificationsBell() {
                       panel.querySelectorAll<HTMLElement>("a[href], button, [tabindex]")
                     ).filter(
                       (element) =>
-                        element !== panel &&
                         element.tabIndex >= 0 &&
                         !(element instanceof HTMLButtonElement && element.disabled)
                     )

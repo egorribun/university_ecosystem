@@ -139,3 +139,45 @@ async def test_invalid_database_warning_omits_exception_details(
     assert str(_VALID_DATABASE) not in str(logs)
     assert "exception" not in logs[0]
     assert "exc_info" not in logs[0]
+
+
+async def test_missing_database_does_not_reload_after_file_appears(
+    tmp_path: Path,
+) -> None:
+    database = tmp_path / "later.mmdb"
+    service = geo.GeolocationService(db_path=str(database))
+
+    await service.initialize()
+    assert service.reader is None
+    assert service.resolve("1.1.1.1") == geo.LocationInfo()
+
+    database.write_bytes(_VALID_DATABASE.read_bytes())
+    await service.initialize()
+    assert service.reader is None
+    assert service.resolve("1.1.1.1") == geo.LocationInfo()
+
+
+async def test_empty_database_path_disables_later_initialization() -> None:
+    service = geo.GeolocationService(db_path="")
+    await service.initialize()
+    assert service.reader is None
+
+    service.db_path = str(_VALID_DATABASE)
+    await service.initialize()
+    assert service.reader is None
+
+
+async def test_second_initialization_keeps_the_open_reader(tmp_path: Path) -> None:
+    database = tmp_path / "geo.mmdb"
+    database.write_bytes(_VALID_DATABASE.read_bytes())
+    service = geo.GeolocationService(db_path=str(database))
+
+    await service.initialize()
+    first = service.reader
+    try:
+        assert first is not None
+        assert first.get("1.1.1.1") == {"ip": "1.1.1.1"}
+        await service.initialize()
+        assert service.reader is first
+    finally:
+        service.close()

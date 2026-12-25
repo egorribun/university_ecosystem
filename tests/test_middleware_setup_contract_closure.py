@@ -301,3 +301,117 @@ def test_promote_prometheus_middleware_handles_missing_and_present_entries():
     app_without_metrics = SimpleNamespace(user_middleware=[other])
     setup._promote_prometheus_middleware(app_without_metrics)
     assert app_without_metrics.user_middleware == [other]
+
+
+def test_rate_limiting_maps_every_endpoint_bucket_in_order():
+    app = MagicMock()
+    reset_rate = "7/minute"
+
+    setup._configure_rate_limiting(
+        app,
+        _rate_settings(
+            rate_limit_storage_backend="redis",
+            rate_limit_storage_uri="  redis://trimmed.example/0  ",
+            rate_limit_news="1/minute",
+            rate_limit_events="2/minute",
+            rate_limit_chat_typing="3/minute",
+            rate_limit_chat="4/minute",
+            rate_limit_auth_login="5/minute",
+            rate_limit_auth_register="6/minute",
+            rate_limit_auth_password_reset=reset_rate,
+            rate_limit_users_me="8/minute",
+            rate_limit_static="9/minute",
+            rate_limit_websocket="10/minute",
+        ),
+    )
+
+    kwargs = app.add_middleware.call_args.kwargs
+    assert kwargs["storage_backend"] == "redis"
+    assert kwargs["redis_url"] == "redis://trimmed.example/0"
+    assert kwargs["endpoint_limits"] == (
+        EndpointRateLimit("/api/v1/news", 1, 60, ""),
+        EndpointRateLimit("/api/v1/events", 2, 60, ""),
+        EndpointRateLimit("/api/v1/chats/", 3, 60, "/typing"),
+        EndpointRateLimit("/api/v1/chat", 4, 60, ""),
+        EndpointRateLimit("/api/v1/auth/login", 5, 60, ""),
+        EndpointRateLimit("/api/v1/auth/register", 6, 60, ""),
+        EndpointRateLimit("/api/v1/password/forgot", 7, 60, ""),
+        EndpointRateLimit("/api/v1/users/me", 8, 60, ""),
+        EndpointRateLimit("/api/v1/img", 9, 60, ""),
+        EndpointRateLimit("/ws", 10, 60, ""),
+    )
+
+    app.reset_mock()
+    setup._configure_rate_limiting(
+        app,
+        _rate_settings(
+            rate_limit_storage_backend="other",
+            rate_limit_storage_uri="redis://ignored.example/0",
+            rate_limit_news="",
+            rate_limit_chat="",
+        ),
+    )
+    fallback_kwargs = app.add_middleware.call_args.kwargs
+    assert fallback_kwargs["storage_backend"] == "memory"
+    assert fallback_kwargs["redis_url"] is None
+    assert fallback_kwargs["endpoint_limits"] == ()
+
+
+def test_tenant_middleware_forwards_configured_mvp_tenant_id():
+    import uuid
+
+    app = MagicMock()
+    tenant_id = uuid.UUID("11111111-1111-1111-1111-111111111111")
+    hmac_value = "configured-hmac-value"
+    settings = SimpleNamespace(
+        internal_hmac_secret=hmac_value,
+        mvp_tenant_id=tenant_id,
+    )
+
+    setup._configure_tenant_middleware(app, settings)
+
+    assert app.add_middleware.call_args == call(
+        TenantContextMiddleware,
+        internal_hmac_secret=hmac_value,
+        mvp_tenant_id=tenant_id,
+    )
+
+
+def test_internal_access_ip_fallback_requires_boolean_true_development_flag():
+    app = MagicMock()
+    auth_token = "internal-token"
+    for dev_value in (False, "true", 1):
+        app.reset_mock()
+        settings = SimpleNamespace(
+            internal_allowed_ips_list=[],
+            internal_auth_header="X-Internal-Auth",
+            internal_auth_token=auth_token,
+            is_development=dev_value,
+        )
+        setup._configure_internal_access_middleware(app, settings)
+        assert app.add_middleware.call_args.kwargs["allow_ip_fallback"] is False
+
+
+def test_configure_middleware_skips_proxy_headers_when_unavailable():
+    app = MagicMock()
+    settings = SimpleNamespace(
+        response_compression_enabled=False,
+        trusted_proxies_list=["10.0.0.0/8"],
+        allowed_hosts_list=None,
+        max_upload_body_bytes=50,
+        max_json_body_bytes=10,
+    )
+
+    with (
+        patch.object(setup, "ProxyHeadersMiddleware", None),
+        patch.object(setup, "_configure_tenant_middleware"),
+        patch.object(setup, "_configure_csrf_middleware"),
+        patch.object(setup, "_configure_internal_access_middleware"),
+        patch.object(setup, "_configure_rate_limiting"),
+        patch.object(setup, "_configure_cors_middleware"),
+    ):
+        setup.configure_middleware(app, settings)
+
+    registered = [entry.args[0] for entry in app.add_middleware.call_args_list]
+    assert None not in registered
+    assert RequestIDMiddleware in registered

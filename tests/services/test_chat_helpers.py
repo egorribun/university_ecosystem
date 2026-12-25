@@ -32,6 +32,7 @@ from sqlalchemy.orm import selectinload
 
 from app.api.ws.serializers import serialize_message
 from app.models import Notification
+from app.schemas.chat import PresenceStatus
 from app.services.chat.attachment_service import ChatAttachmentService
 from app.services.chat.notification_service import ChatNotificationService
 from app.services.storage import S3Storage, StaticFSStorage
@@ -1299,3 +1300,103 @@ async def test_handle_message_sent_threads_group_identity() -> None:
     kwargs = service.notify_new_message.await_args.kwargs
     assert kwargs["chat_type"] == "group"
     assert kwargs["chat_name"] == "Team"
+
+
+async def _deliver(
+    content: str, *, replied: object = None, **chat: str
+) -> tuple[dict, dict, object, object]:
+    """Send one message from Alice and return the live frame and the bell entry."""
+    sender = _user(uuid.uuid4(), full_name="Alice")
+    other = _user(uuid.uuid4())
+    message = SimpleNamespace(
+        id=uuid.uuid4(),
+        chat_id=uuid.uuid4(),
+        sender_id=sender.id,
+        content=content,
+        attachments=[],
+        created_at=None,
+        read_status=False,
+        read_at=None,
+        edited_at=None,
+        deleted_at=None,
+        forwarded_from_name=None,
+        sender=None,
+    )
+    with (
+        patch(
+            "app.services.chat.notification_service.build_presence_map",
+            new=AsyncMock(return_value={sender.id: PresenceStatus(active=True)}),
+        ),
+        patch(
+            "app.services.chat.notification_service.ws_manager.broadcast_to_chat",
+            new=AsyncMock(),
+        ) as broadcast,
+        patch(
+            "app.services.chat.notification_service.create_notifications_for_users",
+            new=AsyncMock(),
+        ) as create,
+    ):
+        await ChatNotificationService(_notification_session()).notify_new_message(
+            message, [sender, other], sender, replied=replied, **chat
+        )
+    create.assert_awaited_once()
+    return (
+        broadcast.await_args.args[1]["message"],
+        create.await_args.kwargs,
+        sender,
+        other,
+    )
+
+
+@pytest.mark.asyncio
+async def test_live_frame_carries_the_senders_presence_and_the_quote() -> None:
+    quoted = SimpleNamespace(
+        id=uuid.uuid4(),
+        sender_id=uuid.uuid4(),
+        sender=None,
+        content="earlier words",
+        deleted_at=None,
+    )
+
+    frame, _, _, _ = await _deliver("answer", replied=quoted)
+
+    assert frame["sender_presence"] == {"active": True, "last_seen_at": None}
+    assert frame["reply_to"]["id"] == quoted.id
+    assert frame["reply_to"]["content"] == "earlier words"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("content", "preview"),
+    [
+        ("", ""),
+        (None, ""),
+        ("x" * 100, "x" * 100),
+        ("x" * 101, "x" * 100 + "..."),
+    ],
+    ids=["empty", "absent", "at-limit", "over-limit"],
+)
+async def test_direct_message_body_is_cut_after_a_hundred_characters(
+    content, preview
+) -> None:
+    _, entry, _, _ = await _deliver(content)
+
+    assert (entry["title"], entry["body"]) == ("Alice", preview)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("content", "name", "expected"),
+    [
+        ("hi", "Cohort", ("Cohort", "Alice: hi")),
+        ("", "Cohort", ("Cohort", "Alice")),
+        ("hi", "", ("Group", "Alice: hi")),
+    ],
+    ids=["text", "attachment-only", "unnamed"],
+)
+async def test_group_entry_names_the_group_and_the_author(
+    content, name, expected
+) -> None:
+    _, entry, _, _ = await _deliver(content, chat_type="group", chat_name=name)
+
+    assert (entry["title"], entry["body"]) == expected

@@ -211,7 +211,7 @@ export function useNotifications() {
   const mutationWatermarks = useRef(new Map<string, MutationWatermarks>())
   const seenLiveNotificationIds = useRef(new Set<string>())
   const mutationFailures = Array.from(mutationFailuresByKey.values()).filter(
-    (failure) => failure.ownerId === ownerId && failure.ownerRevision === ownerRevision
+    (failure) => failure.ownerRevision === ownerRevision
   )
 
   useEffect(() => {
@@ -220,9 +220,7 @@ export function useNotifications() {
     seenLiveNotificationIds.current.clear()
     setMutationFailuresByKey((current) => {
       const activeFailures = new Map(
-        [...current].filter(
-          ([, failure]) => failure.ownerId === ownerId && failure.ownerRevision === ownerRevision
-        )
+        [...current].filter(([, failure]) => failure.ownerRevision === ownerRevision)
       )
       return activeFailures.size === current.size ? current : activeFailures
     })

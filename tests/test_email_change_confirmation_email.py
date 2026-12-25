@@ -12,6 +12,7 @@ from app.core.localization.dictionary import TRANSLATIONS
 from app.utils import email as email_utils
 
 _LINK = "https://portal.example.test/settings/email-confirm?token=abc-DEF_123"
+_MAILED_LINK = "https://portal.example.test/settings/email-confirm#token=abc-DEF_123"
 _EMAIL_CHANGE_KEYS = (
     "subject",
     "heading",
@@ -46,8 +47,10 @@ def test_content_asks_to_confirm_the_new_address(
 
     assert subject in mail_subject
     assert action in html
-    assert _LINK in plain
-    assert f'href="{_LINK}"' in html
+    # The token travels in the fragment, which no server or proxy receives.
+    assert _MAILED_LINK in plain
+    assert f'href="{_MAILED_LINK}"' in html
+    assert "?token=" not in plain + html
     assert str(email_utils.RESET_TOKEN_EXPIRY_MINUTES) in plain
     assert str(email_utils.RESET_TOKEN_EXPIRY_MINUTES) in html
     # The recipient's name is escaped, and nothing reads as a password reset.
@@ -106,7 +109,7 @@ async def test_the_email_change_template_sends_the_confirmation_mail(
     message = delivery["message"]
     assert message["Subject"] == "Confirm your new email — GUU Ecosystem"
     assert message["To"] == "new@example.test"
-    assert _LINK in message.get_body(preferencelist=("plain",)).get_content()
+    assert _MAILED_LINK in message.get_body(preferencelist=("plain",)).get_content()
     assert delivery["fallback_event"] == "auth.email_change_email.fallback"
     assert delivery["insecure_event"] == "auth.email_change_email.insecure_smtp"
     assert delivery["error_event"] == "auth.email_change_email.error"

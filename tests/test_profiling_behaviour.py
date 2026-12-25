@@ -69,3 +69,31 @@ def test_pyroscope_configure_logs_exact_warning_when_package_is_missing(
             "Profiling will be disabled.",
         )
     ]
+
+
+@pytest.mark.parametrize(("value", "enabled"), [("TRUE", True), ("no", False)])
+def test_profiler_follows_the_environment(
+    monkeypatch: pytest.MonkeyPatch, value, enabled
+) -> None:
+    monkeypatch.setenv("ENABLE_PROFILING", value)
+
+    result = profiling.get_profiler()
+
+    assert isinstance(result, profiling.PyroscopeProfiler) is enabled
+
+
+@pytest.mark.parametrize(
+    ("configured", "address"),
+    [(None, "http://pyroscope:4040"), ("http://other:1", "http://other:1")],
+)
+def test_profiler_address_and_name(
+    monkeypatch: pytest.MonkeyPatch, configured, address
+) -> None:
+    monkeypatch.delenv("PYROSCOPE_SERVER_ADDRESS", raising=False)
+    if configured:
+        monkeypatch.setenv("PYROSCOPE_SERVER_ADDRESS", configured)
+
+    profiler = profiling.PyroscopeProfiler()
+
+    assert profiler.application_name == "university-backend"
+    assert profiler.server_address == address
