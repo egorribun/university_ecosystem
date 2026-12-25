@@ -478,6 +478,22 @@ async def test_remote_presence_with_a_malformed_user_is_reported() -> None:
     log.warning.assert_called_once_with("presence pubsub: invalid user_id in payload")
 
 
+@pytest.fixture
+async def started_tasks():
+    """Tell which tasks appeared during the test, and end those left over."""
+    earlier = asyncio.all_tasks()
+
+    def started() -> set[asyncio.Task]:
+        return asyncio.all_tasks() - earlier - {asyncio.current_task()}
+
+    yield started
+
+    left = started()
+    for task in left:
+        task.cancel()
+    await asyncio.gather(*left, return_exceptions=True)
+
+
 class _RecordingCache:
     def __init__(self, *, enabled: bool = True, scope: str = "shared") -> None:
         self.enabled = enabled
@@ -661,7 +677,7 @@ def _presence_settings(
 
 @pytest.mark.asyncio
 async def test_the_bridge_listens_on_the_shared_client_and_leaves_it_open(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, started_tasks
 ) -> None:
     from app.api.ws import presence
 
@@ -682,12 +698,12 @@ async def test_the_bridge_listens_on_the_shared_client_and_leaves_it_open(
     assert shared.bus.channels == ["presence-test"]
     assert shared.bus.left == ["presence-test", "closed"]
     assert shared.closed == 0
-    assert asyncio.all_tasks() == {asyncio.current_task()}
+    assert started_tasks() == set()
 
 
 @pytest.mark.asyncio
 async def test_a_client_given_by_the_caller_is_used_and_not_closed(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, started_tasks
 ) -> None:
     from app.api.ws import presence
 
@@ -706,7 +722,7 @@ async def test_a_client_given_by_the_caller_is_used_and_not_closed(
 @pytest.mark.asyncio
 @pytest.mark.parametrize("switch", ["disabled", "no-address"])
 async def test_the_bridge_stays_off_without_the_switch_or_an_address(
-    monkeypatch: pytest.MonkeyPatch, switch: str
+    monkeypatch: pytest.MonkeyPatch, switch: str, started_tasks
 ) -> None:
     from app.api.ws import presence
 
@@ -718,13 +734,13 @@ async def test_the_bridge_stays_off_without_the_switch_or_an_address(
 
     await bridge.initialize(given)
 
-    assert asyncio.all_tasks() == {asyncio.current_task()}
+    assert started_tasks() == set()
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(("sizing", "pool"), [({}, 20), ({"redis_pool_size": 7}, 7)])
 async def test_an_own_client_replaces_the_shared_one_and_is_closed_at_stop(
-    monkeypatch: pytest.MonkeyPatch, sizing: dict[str, int], pool: int
+    monkeypatch: pytest.MonkeyPatch, sizing: dict[str, int], pool: int, started_tasks
 ) -> None:
     from app.api.ws import presence
 
