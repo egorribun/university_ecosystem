@@ -14,6 +14,7 @@ from typing import Any
 from unittest.mock import patch
 
 import pytest
+from starlette.requests import Request
 
 import app.auth.security as auth_security
 from app.core import csrf as csrf_module
@@ -547,3 +548,16 @@ async def test_development_without_a_secret_warns_and_compares_tokens_only(
             "recommendation": "Configure the CSRF signing key in production.",
         }
     ]
+
+
+def test_a_next_session_binding_does_not_change_the_one_validated() -> None:
+    nonce = "a" * 32
+    request = Request(
+        {
+            "type": "http",
+            "headers": [(b"cookie", f"_csrf_anon_nonce={nonce}".encode("latin-1"))],
+            "state": {"_csrf_next_session_id": "another-session"},
+        }
+    )
+
+    assert csrf_module._extract_session_id(request) == f"anon:{nonce}"

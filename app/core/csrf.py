@@ -171,16 +171,19 @@ def _verify_signed_token(token: str, session_id: str, secret: bytes) -> bool:
 def _extract_session_id(
     request: Request,
     *,
+    for_response: bool = False,
     current_session_id: str | None = None,
 ) -> str:
     """Return the session identifier to bind into the CSRF HMAC.
 
     A new login or logout may specify the response binding after the request
-    has already passed validation (see ``signal_csrf_rotation``). Otherwise use only the JTI from the same
-    verified access JWT used by authentication, falling back to the anonymous
+    has already passed validation (see ``signal_csrf_rotation``). Otherwise use
+    only the JTI from the same verified access JWT used by authentication, falling back to the anonymous
     nonce when the cookie is absent or invalid.
     """
-    session_id = getattr(request.state, _NEXT_CSRF_SESSION_KEY, None)
+    session_id = (
+        getattr(request.state, _NEXT_CSRF_SESSION_KEY, None) if for_response else None
+    )
     if session_id is None:
         session_id = current_session_id
     if session_id is None:
@@ -211,7 +214,7 @@ async def _reject_csrf(scope: Scope, receive: Receive, send: Send) -> None:
         title_key="titles.forbidden",
         detail_key="errors.csrf.mismatch",
         locale=locale,
-        instance=str(scope.get("path", "")),
+        instance=str(scope["path"]),
         headers={"X-CSRF-Rejected": "1", "Cache-Control": "private, no-store"},
     )
 
@@ -433,6 +436,7 @@ class CSRFMiddleware:
                     if self._signed:
                         response_session_id = _extract_session_id(
                             request,
+                            for_response=True,
                             current_session_id=response_session_id,
                         )
                         new_token = _build_signed_token(
