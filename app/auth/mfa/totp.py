@@ -159,7 +159,7 @@ async def start_totp_enrollment(
     user: User,
     label: str | None = None,
     reuse_existing: bool = False,
-    locale: str = "en",
+    locale: str,
 ) -> tuple[MfaTotpEnrollment, str, str]:
     # P1-W5-06: Lock the User row to serialize all enrollment operations for this
     # user. SELECT FOR UPDATE on pending enrollments doesn't help when no pending
@@ -221,7 +221,7 @@ async def complete_totp_enrollment(
     *,
     enrollment: MfaTotpEnrollment,
     code: str,
-    locale: str = "en",
+    locale: str,
 ) -> MfaTotpEnrollment:
     with _tracer.start_as_current_span("mfa.totp.enroll.complete") as span:
         span.set_attribute("mfa.method", "totp")

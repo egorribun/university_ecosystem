@@ -421,6 +421,7 @@ async def test_confirming_advances_the_epoch_and_forgets_only_own_devices(
         db_session,
         enrollment=enrollment,
         code=pyotp.TOTP(enrollment.secret).at(_NOW),
+        locale="en",
     )
 
     assert confirmed.is_active is True
@@ -579,7 +580,9 @@ async def test_starting_creates_one_pending_factor_under_the_account_lock(
 ) -> None:
     user = await user_factory()
 
-    enrollment, secret, url = await totp.start_totp_enrollment(db_session, user=user)
+    enrollment, secret, url = await totp.start_totp_enrollment(
+        db_session, user=user, locale="en"
+    )
 
     assert locked[User] == [[user.id]]
     assert enrollment.user_id == user.id
@@ -591,20 +594,18 @@ async def test_starting_creates_one_pending_factor_under_the_account_lock(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("locale", [None, "ru"])
+@pytest.mark.parametrize("locale", ["en", "ru"])
 async def test_a_pending_factor_is_not_replaced_unless_asked(
-    db_session, user_factory, locale: str | None
+    db_session, user_factory, locale: str
 ) -> None:
     user = await user_factory()
     await _enrollment(db_session, user, confirmed=False)
 
     with pytest.raises(HTTPException) as rejected:
-        await totp.start_totp_enrollment(
-            db_session, user=user, **({"locale": locale} if locale else {})
-        )
+        await totp.start_totp_enrollment(db_session, user=user, locale=locale)
 
     assert rejected.value.detail == translate(
-        "errors.mfa.totp_enrollment_pending", locale=locale or "en"
+        "errors.mfa.totp_enrollment_pending", locale=locale
     )
 
 
@@ -630,7 +631,7 @@ async def test_a_pending_factor_is_reused_with_its_secret(
     pending = await _enrollment(db_session, user, confirmed=False, label=stored)
 
     reused, secret, url = await totp.start_totp_enrollment(
-        db_session, user=user, label=given, reuse_existing=True
+        db_session, user=user, label=given, reuse_existing=True, locale="en"
     )
 
     assert reused.id == pending.id
@@ -651,7 +652,7 @@ async def test_the_newest_pending_factor_is_the_one_reused(
     await db_session.flush()
 
     reused, _secret, _url = await totp.start_totp_enrollment(
-        db_session, user=user, reuse_existing=True
+        db_session, user=user, reuse_existing=True, locale="en"
     )
 
     assert reused.id == rows[1].id
@@ -892,6 +893,7 @@ async def test_confirming_advances_the_epoch_stored_now(
         db_session,
         enrollment=enrollment,
         code=pyotp.TOTP(enrollment.secret).at(_NOW),
+        locale="en",
     )
 
     assert user.mfa_epoch == 8
@@ -924,7 +926,7 @@ async def test_confirmation_guesses_have_a_budget_of_their_own(
     wrong = _wrong_code(enrollment.secret)
     with pytest.raises(HTTPException):
         await totp.complete_totp_enrollment(
-            db_session, enrollment=enrollment, code=wrong
+            db_session, enrollment=enrollment, code=wrong, locale="en"
         )
 
     with pytest.raises(HTTPException) as blocked:

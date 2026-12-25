@@ -534,6 +534,7 @@ async def test_totp_completion_rejects_missing_locked_enrollment() -> None:
             db,
             enrollment=enrollment,  # type: ignore[arg-type]
             code="123456",
+            locale="en",
         )
 
     assert exc_info.value.status_code == 400
