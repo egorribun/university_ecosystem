@@ -152,6 +152,9 @@ async def test_boundaries_are_inclusive_and_the_counts_are_logged(
             _token(user, "live", created=now - 5 * minute, expires=later),
         ]
     )
+    spent = _token(user, "spent", created=now - 5 * minute, expires=now)
+    spent.used = True
+    db_session.add(spent)
     await db_session.commit()
 
     with captured_log_events(email_change_cleanup) as events:
@@ -170,6 +173,7 @@ async def test_boundaries_are_inclusive_and_the_counts_are_logged(
     assert await _states(db_session, SimpleNamespace(id=user_id)) == {
         "expiring-now": True,
         "live": False,
+        "spent": True,
     }
 
 
@@ -211,3 +215,71 @@ async def test_the_current_moment_is_in_utc():
     removal = db.execute.await_args_list[0].args[0]
     (cutoff,) = removal.compile().params.values()
     assert cutoff.tzinfo is dt.UTC
+
+
+async def test_marking_by_itself_leaves_a_token_at_the_cutoff_alone(
+    db_session, user_factory
+):
+    now = dt.datetime(2026, 5, 20, 12, tzinfo=dt.UTC)
+    minute = dt.timedelta(minutes=1)
+    user = await user_factory()
+    user_id = user.id
+    db_session.add_all(
+        [
+            _token(user, "cutoff", created=now - 30 * minute, expires=now - minute),
+            _token(user, "newer", created=now - 29 * minute, expires=now - minute),
+        ]
+    )
+    await db_session.commit()
+    statements: list[object] = []
+
+    async def execute(statement):
+        statements.append(statement)
+        if len(statements) == 1:
+            # The removal is left out, so the marking is seen on its own.
+            return SimpleNamespace(rowcount=0)
+        return await db_session.execute(statement)
+
+    db = SimpleNamespace(execute=execute, commit=db_session.commit)
+
+    total = await cleanup_stale_email_change_tokens(
+        db=db, now=now, retention_minutes=30
+    )
+
+    assert total == 1
+    assert await _states(db_session, SimpleNamespace(id=user_id)) == {
+        "cutoff": False,
+        "newer": True,
+    }
+
+
+async def test_a_result_without_a_row_count_counts_as_nothing():
+    db = SimpleNamespace(
+        execute=AsyncMock(return_value=SimpleNamespace()), commit=AsyncMock()
+    )
+
+    total = await cleanup_stale_email_change_tokens(
+        db=db, now=dt.datetime(2026, 5, 20, 12, tzinfo=dt.UTC)
+    )
+
+    assert total == 0
+
+
+async def test_an_owned_session_counts_from_the_given_moment(db_session, user_factory):
+    now = dt.datetime(2020, 5, 20, 12, tzinfo=dt.UTC)
+    minute = dt.timedelta(minutes=1)
+    user = await user_factory()
+    user_id = user.id
+    db_session.add(
+        _token(user, "young", created=now - 5 * minute, expires=now + minute)
+    )
+    await db_session.commit()
+    factory = MagicMock()
+    factory.return_value.__aenter__.return_value = db_session
+    factory.return_value.__aexit__ = AsyncMock()
+
+    with patch("app.services.email_change_cleanup.async_session", factory):
+        total = await cleanup_stale_email_change_tokens(now=now, retention_minutes=30)
+
+    assert total == 0
+    assert await _states(db_session, SimpleNamespace(id=user_id)) == {"young": False}
