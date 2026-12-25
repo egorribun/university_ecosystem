@@ -738,3 +738,37 @@ async def test_cancelled_registration_is_withdrawn_everywhere(
     invalidate.assert_awaited_once_with(
         user_ids=user_id, kinds=("attendance", "participation")
     )
+
+
+@pytest.mark.parametrize(
+    "changed",
+    [
+        pytest.param({"user_id": uuid4()}, id="another-user"),
+        pytest.param({"search": "lecture"}, id="another-search"),
+        pytest.param({"location": "Library"}, id="another-location"),
+        pytest.param({"is_active": False}, id="another-activity"),
+    ],
+)
+@pytest.mark.asyncio
+async def test_get_events_refuses_a_cursor_issued_for_another_query(
+    event_service_closure, changed
+):
+    service, _, repo = event_service_closure
+    service.vector_service.get_embedding.return_value = None
+    repo.search_events.return_value = [
+        EventSearchResultDTO(event=_event(), participant_count=0, user_attendance=None),
+        EventSearchResultDTO(event=_event(), participant_count=0, user_attendance=None),
+    ]
+    query = {
+        "user_id": uuid4(),
+        "search": "seminar",
+        "location": "Hall",
+        "is_active": True,
+        "limit": 1,
+        "order": "starts_at_asc",
+    }
+    first_page = await service.get_events(**query)
+    await service.get_events(**query, cursor=first_page.next_cursor)
+
+    with pytest.raises(event_service.InvalidEventsCursor):
+        await service.get_events(**{**query, **changed}, cursor=first_page.next_cursor)

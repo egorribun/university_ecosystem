@@ -232,6 +232,8 @@ def _with_key(**changes):
         (_token(_unsorted(_payload())), "Noncanonical cursor JSON"),
         (_token(_canonical({**_payload(), "v": 3})), "Cursor query binding mismatch"),
         (_with_key(id=12), "Invalid cursor key types"),
+        (_with_key(extra=1), "Invalid cursor key"),
+        (_with_key(id=str(_EVENT_ID).upper()), "Noncanonical cursor UUID"),
         (
             _with_key(starts_at="2027-01-02T03:04:05"),
             "Cursor timestamp must be timezone-aware",
