@@ -182,3 +182,12 @@ async def test_cleanup_leaves_the_callers_loaded_objects_alone(story_factory) ->
         await cleanup_expired_stories(db=session, now=_NOW)
 
         assert story in session
+
+
+async def test_driver_result_without_a_row_count_counts_as_nothing_removed() -> None:
+    db = AsyncMock()
+    db.execute.return_value = object()
+
+    assert await cleanup_expired_stories(db=db, now=_NOW) == 0
+
+    db.commit.assert_awaited_once_with()

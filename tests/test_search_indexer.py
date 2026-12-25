@@ -409,6 +409,9 @@ async def test_rebuild_visits_every_row_in_key_order(session, service, user_fact
     counts = await search_indexer.reindex_all(batch_size=1)
 
     assert counts["news"] == 3
+    assert [c.args[1][0]["id"] for c in service.bulk_index.await_args_list] == [
+        str(row_id) for row_id in sorted(ids)
+    ]
 
 
 async def test_rebuild_reads_two_hundred_rows_at_a_time_by_default(
@@ -476,3 +479,15 @@ async def test_rebuild_refusal_names_the_batch_size() -> None:
         await search_indexer.reindex_all(batch_size=0)
 
     assert str(raised.value) == "batch_size must be positive"
+
+
+async def test_rebuild_pages_events_by_the_requested_batch_size(
+    session, service, user_factory
+):
+    user = await user_factory()
+    for _ in range(3):
+        await _event(session, user)
+
+    assert (await search_indexer.reindex_all(batch_size=2))["events"] == 3
+
+    assert [len(c.args[1]) for c in service.bulk_index.await_args_list] == [2, 1]
