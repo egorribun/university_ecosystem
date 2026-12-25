@@ -813,8 +813,8 @@ async def test_export_access_logs_stream_sanitizes_plus_minus_and_context(
     assert len(rows) == 3
     first, second = rows[1], rows[2]
     assert first[0].startswith("2026-06-01T12:00:00")
-    assert first[3] == "\t+plus"
-    assert first[4] == "\t-minus"
+    assert first[3] == "'+plus"
+    assert first[4] == "'-minus"
     assert first[5] == "view_action"
     assert json.loads(first[8]) == {"k": "v"}
     assert second[4] == "empty-ctx"
