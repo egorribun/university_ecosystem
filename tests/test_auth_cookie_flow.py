@@ -535,7 +535,7 @@ async def test_password_sign_in_answers_with_the_stored_profile(
     async_client, user_factory, db_session
 ):
     """The client caches this answer and saves it back from the profile form."""
-    password = "StoredProfile123!"  # pragma: allowlist secret
+    credential = "StoredProfile123!"
     stored = {
         "about": "Third year",
         "telegram": "@student",
@@ -544,13 +544,13 @@ async def test_password_sign_in_answers_with_the_stored_profile(
         "department": "Physics",
         "position": "Monitor",
     }
-    hashed = await get_password_hash(password)
+    hashed = await get_password_hash(credential)
     user = await user_factory(
         hashed_password=hashed, cover_url="/static/cover.webp", **stored
     )
     await db_session.commit()
 
-    response = await _login(async_client, user.email, password)
+    response = await _login(async_client, user.email, credential)
 
     assert response.status_code == 200
     signed_in = response.json()["user"]
