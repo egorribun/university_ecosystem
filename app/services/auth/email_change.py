@@ -19,6 +19,7 @@ from app.api.validation import raise_validation_error
 from app.auth.mfa import (
     MFA_METHOD_EMAIL_OTP,
     collect_mfa_session_revocations,
+    invalidate_email_change_tokens,
     publish_mfa_session_revocations,
     refresh_user_mfa_preferences,
 )
@@ -70,9 +71,8 @@ async def confirm_email_change_locked(
     if await auth_service.user_repo.check_email_exists(
         str(record.new_email), exclude_user_id=db_user.id
     ):
-        await auth_service.auth_repo.mark_email_change_token_used(record.id)
-        await auth_service.auth_repo.invalidate_other_email_change_tokens(
-            db_user.id, exclude_token_id=record.id
+        await invalidate_email_change_tokens(
+            auth_service.auth_repo.db, user_id=db_user.id
         )
         async with auth_service.uow:
             await auth_service.uow.commit()
@@ -105,17 +105,11 @@ async def confirm_email_change_locked(
     )
     await refresh_user_mfa_preferences(auth_service.auth_repo.db, user=db_user)
 
-    await auth_service.auth_repo.mark_email_change_token_used(record.id)
-    await auth_service.auth_repo.invalidate_other_email_change_tokens(
-        db_user.id, exclude_token_id=record.id
-    )
-
     async with auth_service.uow:
         await auth_service.uow.flush()
+        # Every session ends, and every pending email-change link is consumed.
         pending_revocations = await collect_mfa_session_revocations(
-            auth_service.auth_repo.db,
-            user_id=db_user.id,
-            current_session_id=None,
+            auth_service.auth_repo.db, user_id=db_user.id
         )
         await publish_mfa_session_revocations(pending_revocations)
         await auth_service.uow.commit()

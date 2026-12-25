@@ -505,8 +505,9 @@ async def test_be_svc_001_admin_create_user_all_branches(monkeypatch) -> None:
     teacher_no_invite = schemas.UserCreate(
         email="t@example.com", password=sample_credential, role=UserRole.TEACHER
     )
-    with pytest.raises(BusinessRuleViolation):
+    with pytest.raises(BusinessRuleViolation) as refused:
         await create_admin_user(uow, audit, teacher_no_invite, _http_request(), admin)
+    assert refused.value.message == "errors.users.invite_code_required"
     hibp_mock.assert_awaited_once()
 
     # Student without tenant_id succeeds
@@ -518,19 +519,25 @@ async def test_be_svc_001_admin_create_user_all_branches(monkeypatch) -> None:
     assert result is created_dto
     assert "tenant_id" not in uow.users.create_with_invite.await_args.args[0]
 
-    # Duplicate email IntegrityError -> EntityAlreadyExists
-    uow.users.create_with_invite.side_effect = IntegrityError(
-        "INSERT", {}, Exception("ux_users_lower_email")
-    )
-    with pytest.raises(EntityAlreadyExists):
-        await create_admin_user(uow, audit, student_payload, _http_request(), admin)
+    # Duplicate email IntegrityError -> EntityAlreadyExists, however it is named
+    for cause in (
+        "ux_users_lower_email",
+        'violates unique constraint "users_email_key"',
+        "UNIQUE constraint failed: users.EMAIL",
+    ):
+        uow.users.create_with_invite.side_effect = IntegrityError(
+            "INSERT", {}, Exception(cause)
+        )
+        with pytest.raises(EntityAlreadyExists):
+            await create_admin_user(uow, audit, student_payload, _http_request(), admin)
 
     # Other IntegrityError -> BusinessRuleViolation
     uow.users.create_with_invite.side_effect = IntegrityError(
         "INSERT", {}, Exception("fk_group_id")
     )
-    with pytest.raises(BusinessRuleViolation):
+    with pytest.raises(BusinessRuleViolation) as refused:
         await create_admin_user(uow, audit, student_payload, _http_request(), admin)
+    assert refused.value.message == "errors.users.create_failed"
 
 
 @pytest.mark.asyncio
@@ -557,8 +564,6 @@ async def test_be_svc_007_confirm_email_change_locked_all_branches(monkeypatch) 
     auth_service.uow.__aexit__ = AsyncMock(return_value=None)
     auth_service.auth_repo = MagicMock()
     auth_service.auth_repo.db = AsyncMock()
-    auth_service.auth_repo.mark_email_change_token_used = AsyncMock()
-    auth_service.auth_repo.invalidate_other_email_change_tokens = AsyncMock()
     auth_service.user_repo = MagicMock()
     auth_service.user_repo.check_email_exists = AsyncMock(return_value=False)
 

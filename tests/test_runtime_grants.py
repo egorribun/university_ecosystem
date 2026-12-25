@@ -10,8 +10,10 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from sqlalchemy.exc import DBAPIError
+from sqlalchemy.ext.asyncio import create_async_engine
 
 from app.services import partition_manager, runtime_grants
+from tests.helpers.log_events import captured_log_events
 
 
 class _AdapterError(Exception):
@@ -148,3 +150,25 @@ async def test_a_refused_narrowing_stops_the_maintenance_with_its_reason() -> No
     ):
         assert await partition_manager.run_maintenance() == 1
     error.assert_called_once_with("Partition maintenance failed: %s", reason)
+
+
+@pytest.mark.asyncio
+async def test_narrowing_holds_the_bootstrap_lock_and_reports_success() -> None:
+    engine = create_async_engine("sqlite+aiosqlite://")
+    locks: list[tuple[int, int]] = []
+    try:
+        async with engine.connect() as database:
+            raw = await database.get_raw_connection()
+            await raw.driver_connection.create_function(
+                "pg_advisory_xact_lock", 2, lambda *key: locks.append(key)
+            )
+            conn = _connection(2)
+            conn.execute.side_effect = database.execute
+
+            with captured_log_events(runtime_grants) as events:
+                assert await runtime_grants.narrow_runtime_grants(conn) is True
+    finally:
+        await engine.dispose()
+
+    assert locks == [(1868911986, 1)]
+    assert events == [{"event": "Runtime grants narrowed", "log_level": "info"}]

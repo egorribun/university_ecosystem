@@ -56,8 +56,8 @@ def _verify_gateway_identity_signature(
     integration tests.  Production is always fail-closed when the secret is
     absent or the signature is missing/invalid.
     """
-    raw_environment = getattr(settings, "environment", None)
-    environment = str(raw_environment).lower() if raw_environment else "production"
+    # A missing value reads as "none", which is not a development environment.
+    environment = str(getattr(settings, "environment", None)).lower()
     raw_internal_secret = getattr(settings, "internal_hmac_secret", "")
     if raw_internal_secret is None:
         # ``None`` is a malformed configuration value, not an opt-out.  Keep
