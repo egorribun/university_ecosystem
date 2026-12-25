@@ -8,9 +8,10 @@ from types import SimpleNamespace
 import pytest
 from fastapi import HTTPException, Request, status
 
-from app.api.cwv import _verified_session_id
+from app.api.cwv import _raise_contract_error, _verified_session_id
 from app.services.cwv import (
     CwvEnvelopeError,
+    CwvOriginError,
     CwvRumBinding,
     _b64url_encode,
     build_observation,
@@ -123,3 +124,11 @@ def test_verified_session_id_rejects_missing_or_blank_jti_with_stable_detail(
 
     assert caught.value.status_code == status.HTTP_401_UNAUTHORIZED
     assert caught.value.detail == "Authenticated session required"
+
+
+def test_a_rejected_origin_says_that_the_request_was_rejected() -> None:
+    with pytest.raises(HTTPException) as caught:
+        _raise_contract_error(CwvOriginError("foreign origin"))
+
+    assert caught.value.status_code == status.HTTP_403_FORBIDDEN
+    assert caught.value.detail == "CWV request rejected"
