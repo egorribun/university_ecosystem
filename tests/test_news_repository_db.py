@@ -293,3 +293,16 @@ async def test_comment_delete_commits_across_sessions_and_preserves_creation_out
     assert events_after_delete[0].id == events[0].id
     assert events_after_delete[0].event_type == "news.comment_created"
     assert events_after_delete[0].status == "pending"
+
+
+@pytest.mark.asyncio
+async def test_anonymous_reader_gets_the_like_count(
+    news_repo_db, db_session, user_factory
+):
+    """``SELECT false()`` is not SQL on PostgreSQL or SQLite: nothing is asked."""
+    user = await user_factory()
+    news = await _add_news(db_session)
+    await news_repo_db.toggle_like(news.id, user.id)
+
+    assert await news_repo_db.get_with_interactions(news.id) == (1, False)
+    assert await news_repo_db.get_with_interactions(news.id, user.id) == (1, True)

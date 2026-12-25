@@ -349,23 +349,19 @@ class NewsRepository(BaseRepository[News, NewsDTO, dict[str, Any], dict[str, Any
         likes_stmt = select(func.count(models.NewsLike.id)).where(
             models.NewsLike.news_id == news_id
         )
-        is_liked_stmt = (
-            select(
-                exists().where(
-                    models.NewsLike.news_id == news_id,
-                    models.NewsLike.user_id == current_user_id,
-                )
-            )
-            if current_user_id
-            else select(func.false())
-        )
 
         # AsyncSession is NOT concurrency-safe — sequential queries required
-        likes_result = await self.db.execute(likes_stmt)
-        is_liked_result = await self.db.execute(is_liked_stmt)
+        likes_count = (await self.db.execute(likes_stmt)).scalar() or 0
+        if not current_user_id:
+            return likes_count, False
 
-        likes_count = likes_result.scalar() or 0
-        is_liked = is_liked_result.scalar() or False
+        is_liked_stmt = select(
+            exists().where(
+                models.NewsLike.news_id == news_id,
+                models.NewsLike.user_id == current_user_id,
+            )
+        )
+        is_liked = (await self.db.execute(is_liked_stmt)).scalar() or False
 
         return likes_count, is_liked
 
