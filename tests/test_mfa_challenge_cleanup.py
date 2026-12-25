@@ -4,7 +4,9 @@ import pytest
 from sqlalchemy import select
 
 from app.models import MfaChallenge, User
+from app.services import mfa_challenge_cleanup
 from app.services.mfa_challenge_cleanup import cleanup_stale_mfa_challenges
+from tests.helpers.log_events import captured_log_events
 
 
 @pytest.mark.asyncio
@@ -98,3 +100,13 @@ async def test_cleanup_stale_mfa_challenges_respects_grace_period(db_session):
         "consumed-recent",
         "future-active",
     }
+
+
+@pytest.mark.asyncio
+async def test_cleanup_reports_how_many_rows_went_and_the_grace_used(db_session):
+    with captured_log_events(mfa_challenge_cleanup) as events:
+        deleted = await cleanup_stale_mfa_challenges(
+            db=db_session, grace_period_seconds=45
+        )
+
+    assert [event["positional_args"] for event in events] == [(deleted, 45)]
