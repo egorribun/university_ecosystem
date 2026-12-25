@@ -2,16 +2,21 @@ from __future__ import annotations
 
 import base64
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta, timezone
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from fastapi import HTTPException, Response
-from sqlalchemy.exc import NoSuchTableError, SQLAlchemyError
+from sqlalchemy import Column, MetaData, Table, insert
+from sqlalchemy.exc import NoSuchTableError, OperationalError, SQLAlchemyError
+from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 
 from app.api import notifications as api
+from app.core.localization import translate
+from app.models import Notification
 from tests.conftest import call_injected
+from tests.helpers.log_events import captured_log_events
 from tests.helpers.schedule_lessons import lesson_starting_in
 
 
@@ -348,7 +353,9 @@ async def test_list_notifications_unread_count_and_next_cursor() -> None:
 @pytest.mark.asyncio
 async def test_list_notifications_count_fallback_branches() -> None:
     user = _user()
-    rows = [_row(user.id)]
+    without_flag = _row(user.id)
+    del without_flag["read"]
+    rows = [_row(user.id), _row(user.id) | {"read": True}, without_flag]
 
     db = AsyncMock()
     db.execute.side_effect = SQLAlchemyError("no such column: read")
@@ -369,7 +376,7 @@ async def test_list_notifications_count_fallback_branches() -> None:
             limit=20,
             provides={"AsyncDatabaseSession": db},
         )
-    assert result.unread_count == 1
+    assert result.unread_count == 2
 
     db = AsyncMock()
     db.execute.side_effect = SQLAlchemyError("database unavailable")
@@ -390,7 +397,7 @@ async def test_list_notifications_count_fallback_branches() -> None:
             limit=20,
             provides={"AsyncDatabaseSession": db},
         )
-    assert result.unread_count == 1
+    assert result.unread_count == 2
 
     db = AsyncMock()
     db.execute.side_effect = SQLAlchemyError("database unavailable")
@@ -853,3 +860,374 @@ async def test_check_schedule_commits_only_when_reminders_created() -> None:
         )
     create.assert_not_awaited()
     db_duplicate.commit.assert_not_awaited()
+
+
+# --- the notification page against stored rows --------------------------------
+
+_ALL_COLUMNS = (
+    "id",
+    "user_id",
+    "title",
+    "title_en",
+    "body",
+    "body_en",
+    "type",
+    "url",
+    "created_at",
+    "read",
+    "read_at",
+)
+_READ_AT = datetime(2026, 3, 5, 12, 30, tzinfo=UTC)
+
+
+class _BadCastOnce(AsyncSession):
+    """A session whose first statement fails the way a bad stored value does."""
+
+    failed = False
+
+    async def execute(self, *args, **kwargs):
+        if not self.failed:
+            self.failed = True
+            raise ValueError("bad stored value")
+        return await super().execute(*args, **kwargs)
+
+
+@pytest.fixture
+async def stored():
+    """Build a notification table that has exactly the named columns."""
+    opened = []
+
+    async def build(rows, *, columns=_ALL_COLUMNS, session_class=AsyncSession):
+        model = Notification.__table__
+        table = Table(
+            model.name,
+            MetaData(),
+            *(Column(name, model.c[name].type) for name in columns),
+        )
+        engine = create_async_engine("sqlite+aiosqlite://")
+        async with engine.begin() as connection:
+            await connection.run_sync(table.metadata.create_all)
+            for row in rows:
+                values = {name: row[name] for name in columns}
+                await connection.execute(insert(table).values(**values))
+        session = session_class(engine)
+        opened.append((session, engine))
+        return session
+
+    yield build
+
+    for session, engine in opened:
+        await session.close()
+        await engine.dispose()
+
+
+def _inbox(user_id: uuid.UUID) -> list[dict[str, object]]:
+    """Five rows of one user, newest first, and two rows of somebody else.
+
+    The second, third and fourth row share their creation time, so only the
+    identifier decides their order.
+    """
+    days = (9, 7, 7, 7, 2)
+    rows = []
+    for position, day in enumerate(days):
+        read = position in (1, 4)
+        rows.append(
+            {
+                "id": uuid.UUID(int=100 - position),
+                "user_id": user_id,
+                "title": f"Title {position}",
+                "title_en": f"English title {position}",
+                "body": f"Body {position}",
+                "body_en": f"English body {position}",
+                "type": "schedule.reminder",
+                "url": f"/schedule/{position}",
+                "created_at": datetime(2026, 3, day, 8, 0, tzinfo=UTC),
+                "read": read,
+                "read_at": _READ_AT if read else None,
+            }
+        )
+    stranger = uuid.uuid4()
+    for number, created_day in ((500, 8), (1, 1)):
+        rows.append(
+            rows[0]
+            | {
+                "id": uuid.UUID(int=number),
+                "user_id": stranger,
+                "created_at": datetime(2026, 3, created_day, 8, 0, tzinfo=UTC),
+            }
+        )
+    return rows
+
+
+async def _page(db, user, *, cursor=None, limit=2, headers=None, response=None):
+    return await call_injected(
+        api.list_notifications,
+        SimpleNamespace(headers=headers or {}),
+        response or Response(),
+        user=user,
+        cursor=cursor,
+        limit=limit,
+        provides={"AsyncDatabaseSession": db},
+    )
+
+
+async def _walk(db, user, limit=2):
+    pages = [await _page(db, user, limit=limit)]
+    while pages[-1].next_cursor is not None and len(pages) < 6:
+        pages.append(await _page(db, user, cursor=pages[-1].next_cursor, limit=limit))
+    return pages
+
+
+@pytest.mark.parametrize(
+    ("missing", "unread"),
+    [((), 3), (("title_en",), 3), (("read",), 5), (("read_at",), 3)],
+    ids=["current-schema", "no-english-title", "no-read-flag", "no-read-time"],
+)
+async def test_pages_follow_time_then_identifier(stored, missing, unread) -> None:
+    user = _user()
+    rows = _inbox(user.id)
+    columns = tuple(name for name in _ALL_COLUMNS if name not in missing)
+    db = await stored(rows, columns=columns)
+
+    pages = await _walk(db, user)
+
+    assert [[item.id for item in page.items] for page in pages] == [
+        [rows[0]["id"], rows[1]["id"]],
+        [rows[2]["id"], rows[3]["id"]],
+        [rows[4]["id"]],
+    ]
+    assert [page.has_more for page in pages] == [True, True, False]
+    assert pages[-1].next_cursor is None
+    assert [page.unread_count for page in pages] == [unread] * 3
+    for position, item in enumerate(item for page in pages for item in page.items):
+        source = {name: rows[position][name] for name in columns}
+        assert item.title == source.get("title_en", source["title"])
+        assert item.title_en == source.get("title_en")
+        assert item.body == source["body_en"]
+        assert item.body_en == source["body_en"]
+        assert item.type == "schedule.reminder"
+        assert item.url == f"/schedule/{position}"
+        assert item.created_at == source["created_at"]
+        assert item.read is source.get("read", False)
+        assert item.read_at == source.get("read_at")
+
+
+async def test_a_page_that_holds_every_row_has_no_successor(stored) -> None:
+    user = _user()
+    db = await stored(_inbox(user.id))
+
+    page = await _page(db, user, limit=5)
+
+    assert len(page.items) == 5
+    assert page.has_more is False
+    assert page.next_cursor is None
+
+
+async def test_a_table_without_creation_time_is_paged_by_identifier(stored) -> None:
+    user = _user()
+    rows = _inbox(user.id)
+    columns = tuple(name for name in _ALL_COLUMNS if name != "created_at")
+    db = await stored(rows, columns=columns)
+
+    pages = await _walk(db, user)
+
+    assert [item.id for page in pages for item in page.items] == [
+        row["id"] for row in rows[:5]
+    ]
+
+
+@pytest.mark.parametrize("missing", ["id", "user_id"])
+async def test_a_table_that_cannot_name_the_owner_yields_nothing(
+    stored, missing
+) -> None:
+    user = _user()
+    columns = tuple(name for name in _ALL_COLUMNS if name != missing)
+    db = await stored(_inbox(user.id), columns=columns)
+
+    page = await _page(db, user)
+
+    assert page.items == []
+    assert page.unread_count == 0
+    assert page.has_more is False
+
+
+async def test_an_empty_table_without_read_flag_counts_nothing(stored) -> None:
+    user = _user()
+    columns = tuple(name for name in _ALL_COLUMNS if name != "read")
+    db = await stored([], columns=columns)
+
+    page = await _page(db, user)
+
+    assert page.unread_count == 0
+
+
+async def test_a_bad_stored_value_is_read_again_with_the_same_window(stored) -> None:
+    user = _user()
+    rows = _inbox(user.id)
+    db = await stored(rows, session_class=_BadCastOnce)
+    cursor = api._encode_cursor(rows[1]["created_at"], rows[1]["id"])
+
+    page = await _page(db, user, cursor=cursor, limit=2)
+
+    assert [item.id for item in page.items] == [rows[2]["id"], rows[3]["id"]]
+    assert page.has_more is True
+
+
+async def test_a_statement_text_does_not_make_a_failure_a_missing_column(
+    stored,
+) -> None:
+    class Locked(AsyncSession):
+        async def execute(self, *args, **kwargs):
+            raise OperationalError(
+                "SELECT 'does not exist'", {}, Exception("database is locked")
+            )
+
+    user = _user()
+    db = await stored(_inbox(user.id), session_class=Locked)
+
+    with pytest.raises(OperationalError):
+        await _page(db, user)
+
+
+@pytest.mark.parametrize(
+    ("preference", "header", "locale"),
+    [(None, "en", "en"), ("en", "ru", "en"), ("ru", "en", "ru")],
+    ids=["header", "preference-over-header", "preference-russian"],
+)
+async def test_the_page_is_written_in_the_readers_language(
+    stored, preference, header, locale
+) -> None:
+    user = _user()
+    user.preferred_locale = preference
+    db = await stored(_inbox(user.id))
+    response = Response()
+
+    page = await _page(db, user, headers={"Accept-Language": header}, response=response)
+
+    expected = "English title 0" if locale == "en" else "Title 0"
+    assert page.items[0].title == expected
+    assert response.headers["Content-Language"] == locale
+    assert response.headers["Vary"] == "Accept-Language"
+    assert response.headers["Cache-Control"] == "no-store, max-age=0"
+    assert response.headers["Pragma"] == "no-cache"
+
+
+@pytest.mark.parametrize(
+    "cursor",
+    [
+        "not-a-cursor",
+        api._encode_cursor(datetime(2026, 1, 1, tzinfo=UTC), "not-a-uuid"),
+    ],
+    ids=["unreadable", "identifier-not-a-uuid"],
+)
+async def test_a_bad_cursor_is_explained_in_the_readers_language(cursor) -> None:
+    with pytest.raises(HTTPException) as failure:
+        await _page(
+            AsyncMock(), _user(), cursor=cursor, headers={"Accept-Language": "en"}
+        )
+
+    assert failure.value.status_code == 400
+    assert failure.value.detail == translate(
+        "errors.notifications.bad_cursor", locale="en"
+    )
+
+
+# --- single values of a stored row --------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        (
+            datetime(2026, 1, 1, 3, tzinfo=timezone(timedelta(hours=3))),
+            datetime(2026, 1, 1, tzinfo=UTC),
+        ),
+        ("2026-01-01T03:00:00+03:00", datetime(2026, 1, 1, tzinfo=UTC)),
+        ("2026-01-01T00:00:00Z", datetime(2026, 1, 1, tzinfo=UTC)),
+        ("2026-01-01T00:00:00", datetime(2026, 1, 1, tzinfo=UTC)),
+        (1_767_225_600, datetime(2026, 1, 1, tzinfo=UTC)),
+        ("1767225600.0000000", datetime(2026, 1, 1, tzinfo=UTC)),
+        (1_000_000_000_001, datetime(2001, 9, 9, 1, 46, 40, 1000, tzinfo=UTC)),
+        ("1000000000001", datetime(2001, 9, 9, 1, 46, 40, 1000, tzinfo=UTC)),
+        # Exactly the limit is still seconds, which is past the last year.
+        (1_000_000_000_000, None),
+        ("1000000000000", None),
+    ],
+)
+def test_stored_times_become_utc(value, expected) -> None:
+    parsed = api._parse_datetime(value)
+
+    assert parsed == expected
+    if expected is not None:
+        assert parsed.utcoffset() == timedelta(0)
+
+
+def test_a_complete_row_is_published_with_its_metadata() -> None:
+    user_id = uuid.uuid4()
+    row = _row(user_id) | {
+        "id": f" {uuid.UUID(int=7)} ",
+        "type": "schedule.reminder",
+        "url": "/schedule",
+        "read": True,
+        "read_at": _READ_AT,
+    }
+
+    with captured_log_events(api) as events:
+        item = api._serialize_notification(row, "en")
+
+    assert events == []
+    assert item.id == uuid.UUID(int=7)
+    assert item.created_at == row["created_at"]
+    assert item.read is True
+    assert item.read_at == _READ_AT
+    assert item.title_en == "English title"
+    assert item.body_en == "English body"
+    assert item.topic == api.infer_notification_topic("schedule.reminder")
+    assert item.topic is not None
+    assert item.metadata == {
+        "notificationId": str(uuid.UUID(int=7)),
+        "topic": item.topic,
+        "type": "schedule.reminder",
+        "url": "/schedule",
+        "recipientUserId": str(user_id),
+    }
+
+
+def test_an_object_that_lacks_optional_fields_gets_their_defaults() -> None:
+    record = SimpleNamespace(id=uuid.uuid4(), title=None)
+
+    item = api._serialize_notification(record, "en")
+
+    assert item.title == ""
+    assert item.body is None
+    assert item.read is False
+    assert item.read_at is None
+    assert item.metadata == {
+        "notificationId": str(record.id),
+        "topic": item.topic,
+        "type": None,
+        "url": "/",
+    }
+
+
+@pytest.mark.parametrize("required", [True, False])
+def test_a_blank_text_without_a_translation_is_kept(required) -> None:
+    value = api._localized_notification_field("ru", "  ", None, required=required)
+
+    assert value == "  "
+
+
+def test_a_row_that_does_not_validate_is_reported_by_class_only() -> None:
+    row = _row(uuid.uuid4()) | {"id": "not-a-uuid"}
+
+    with captured_log_events(api) as events:
+        api._serialize_notification(row, "en")
+
+    assert events == [
+        {
+            "event": "Failed to validate notification payload",
+            "error_type": "ValidationError",
+            "error_count": 1,
+            "log_level": "warning",
+        }
+    ]
