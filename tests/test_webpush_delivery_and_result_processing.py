@@ -5,12 +5,14 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import socket
+import threading
 import uuid
 from contextlib import asynccontextmanager, contextmanager
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Literal, cast
-from unittest.mock import MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 import requests
@@ -1452,3 +1454,174 @@ def test_only_a_real_http_status_is_reported(
         result = webpush.send_web_push(_device(), {})
 
     assert result.status_code == code
+
+
+# Waiting, logging and engine set-up around a delivery.
+
+
+@pytest.mark.asyncio
+async def test_a_delivery_that_outlives_the_wait_is_reported_as_timed_out(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    release = threading.Event()
+    device = _device()
+
+    def slow(sub: object, prepared: object) -> webpush.WebPushResult:
+        release.wait()
+        return webpush.WebPushResult(device.id, device.endpoint, _OWNER, "sent")
+
+    monkeypatch.setattr(webpush, "send_web_push", slow)
+    monkeypatch.setattr(webpush, "_PUSH_CALL_TIMEOUT_SECONDS", 0.01)
+    events = MagicMock()
+    monkeypatch.setattr(webpush, "_log_event", events)
+    before = asyncio.all_tasks()
+    try:
+        result = await webpush._send_push_async(device, {})
+    finally:
+        release.set()
+        await asyncio.gather(*(asyncio.all_tasks() - before))
+
+    assert result == webpush.WebPushResult(
+        subscription_id=device.id,
+        endpoint=device.endpoint,
+        user_id=_OWNER,
+        status="error",
+        error="push delivery timed out",
+    )
+    events.assert_called_once_with(
+        "send",
+        level=logging.WARNING,
+        user_id=_OWNER,
+        endpoint=device.endpoint,
+        status="error",
+        error="push_timeout",
+    )
+
+
+def test_an_event_is_logged_without_empty_fields_or_the_endpoint_path() -> None:
+    with patch.object(webpush, "logger") as log:
+        webpush._log_event(
+            "send", endpoint="https://push.example.test/secret", status_code=None
+        )
+        webpush._log_event("cleanup", level=logging.ERROR, count=0)
+
+    first, second = log.log.call_args_list
+    assert first.args == (logging.INFO, "webpush.%s", "send")
+    assert first.kwargs == {
+        "extra": {
+            "endpoint": webpush._mask_endpoint("https://push.example.test/secret"),
+            "event": "send",
+        }
+    }
+    assert second.args == (logging.ERROR, "webpush.%s", "cleanup")
+    assert second.kwargs == {"extra": {"count": 0, "event": "cleanup"}}
+
+
+def test_the_synchronous_engine_is_created_once_with_safe_options(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    engine = object()
+    create = MagicMock(return_value=engine)
+    factory = MagicMock()
+    monkeypatch.setattr(webpush, "_Session", None)
+    monkeypatch.setattr(webpush, "_sync_engine", None)
+    monkeypatch.setattr(webpush, "create_engine", create)
+    monkeypatch.setattr(webpush, "sessionmaker", factory)
+    monkeypatch.setattr(webpush, "_get_sync_url", lambda: "sqlite:///synthetic.db")
+
+    webpush._initialize_sync_resources()
+    webpush._initialize_sync_resources()
+
+    create.assert_called_once_with(
+        "sqlite:///synthetic.db",
+        pool_pre_ping=True,
+        future=True,
+        hide_parameters=True,
+    )
+    factory.assert_called_once_with(bind=engine, autocommit=False, autoflush=False)
+    assert webpush._sync_engine is engine
+    assert webpush._Session is factory.return_value
+
+
+@pytest.mark.parametrize(
+    ("invalidated", "original", "expected"),
+    [
+        (False, SimpleNamespace(sqlstate="40P01"), True),
+        (False, SimpleNamespace(pgcode="40P01"), True),
+        (False, SimpleNamespace(sqlstate="40001"), False),
+        (False, object(), False),
+        (True, SimpleNamespace(sqlstate="40P01"), False),
+    ],
+)
+def test_only_a_live_deadlock_is_recognised(
+    invalidated: bool, original: object, expected: bool
+) -> None:
+    error = DBAPIError(None, None, Exception("synthetic"))
+    error.orig = original
+    error.connection_invalidated = invalidated
+
+    assert webpush._is_postgres_deadlock(error) is expected
+
+
+@pytest.mark.parametrize(
+    ("answers", "message"),
+    [
+        ([], "DNS resolver returned no addresses"),
+        (["junk"], "DNS resolver returned an invalid address"),
+        ([(1, 2, 3, 4)], "DNS resolver returned an invalid address"),
+        (
+            [(1, 2, 3, 4, ("93.184.216.34",))],
+            "DNS resolver returned an invalid address",
+        ),
+        ([(1, 2, 3, 4, (5, 443))], "DNS resolver returned an invalid address"),
+        ([(1, 2, 3, 4, ("10.0.0.1", 443))], "URL resolved to a non-global address"),
+        ([(1, 2, 3, 4, ("::", 443))], "URL resolved to an unspecified address"),
+    ],
+)
+@pytest.mark.asyncio
+async def test_a_bad_resolver_answer_is_refused_with_its_reason(
+    answers: list, message: str
+) -> None:
+    loop = asyncio.get_running_loop()
+    with (
+        patch.object(loop, "getaddrinfo", AsyncMock(return_value=answers)),
+        pytest.raises(ValueError) as caught,
+    ):
+        await webpush._validate_public_endpoint_dns(_ENDPOINT)
+
+    assert str(caught.value) == message
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("endpoint", "port"), [(_ENDPOINT, 443), (f"{_ENDPOINT[:-7]}:8443/d", 8443)]
+)
+async def test_the_endpoint_is_resolved_for_tcp_on_its_port(
+    endpoint: str, port: int
+) -> None:
+    loop = asyncio.get_running_loop()
+    resolve = AsyncMock(return_value=[(1, 2, 3, 4, ("93.184.216.34", port))])
+    with patch.object(loop, "getaddrinfo", resolve):
+        await webpush._validate_public_endpoint_dns(endpoint)
+
+    resolve.assert_awaited_once_with(
+        "push.example.test",
+        port,
+        type=socket.SOCK_STREAM,
+        proto=socket.IPPROTO_TCP,
+    )
+
+
+@pytest.mark.asyncio
+async def test_resolution_failure_and_missing_host_are_named() -> None:
+    loop = asyncio.get_running_loop()
+    with (
+        patch.object(loop, "getaddrinfo", AsyncMock(side_effect=socket.gaierror)),
+        pytest.raises(ValueError) as failed,
+    ):
+        await webpush._validate_public_endpoint_dns(_ENDPOINT)
+    with pytest.raises(ValueError) as missing:
+        await webpush._validate_public_endpoint_dns("https:///path")
+
+    assert str(failed.value) == "DNS resolution failed for push.example.test"
+    assert str(missing.value) == "URL has no hostname"
