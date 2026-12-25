@@ -10,7 +10,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
@@ -326,6 +326,9 @@ async def test_foreign_uuids_are_linked_and_counted_across_pages(database):
         + [_Record(id=2000), _Record(id=2001, user_id=1, shadow_user_id="kept")]
     )
     await database.commit()
+    # Without an explicit order SQLite answers in key order; reversed, the
+    # keyset pages only cover every row when the query asks for the order.
+    await database.execute(text("PRAGMA reverse_unordered_selects=ON"))
 
     with (
         patch.object(
