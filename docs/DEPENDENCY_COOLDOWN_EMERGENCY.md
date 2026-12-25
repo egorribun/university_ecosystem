@@ -1284,6 +1284,16 @@ Closure procedure:
    `docs/superpowers/plans/STATUS.md`. Confirm on the then-current source that the
    Caddy Trivy image scan reports no finding for `apk-tools` or `libapk`.
 
+Closure, 2026-12-25: this exception is closed. `3.0.13-r0` completed the
+ordinary seven-day maturity period at `14:01:53 UTC`. The exact `libapk` and
+`apk-tools` pins remain in `services/caddy/Dockerfile` as ordinary
+reproducibility pins; no source change is required. The blocking image scan
+"Trivy Image Scan - caddy" of run
+[51518504997](https://github.com/egorribun/university_ecosystem/actions/runs/51518504997)
+passed for `main` `7ccedbcde`, which has the same Dockerfile, on 2026-12-24. It
+reports only CRITICAL and HIGH findings, so it says nothing about a finding of a
+lower severity. This entry is history, not an active permission.
+
 ## Alpine package withdrawal: verified mirror, 2026-12-19
 
 Alpine removes a package revision from its index when it ships the next one, and
