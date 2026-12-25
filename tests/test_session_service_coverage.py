@@ -152,7 +152,7 @@ async def test_enforce_limit_noop_when_limit_nonpositive(
     count_active_sessions = AsyncMock()
     monkeypatch.setattr(svc.repo, "get_active_count_for_user", count_active_sessions)
 
-    result = await svc._enforce_concurrent_limit(user.id, "jti-x", datetime.now(UTC))
+    result = await svc._enforce_concurrent_limit(user.id, datetime.now(UTC))
 
     assert result is None
     count_active_sessions.assert_not_awaited()
