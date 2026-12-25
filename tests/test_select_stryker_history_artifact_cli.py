@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import functools
 import hashlib
 import io
 import json
@@ -808,6 +809,7 @@ def test_cli_reports_advice_without_reusing_mutation_evidence(
         "has_candidate": True,
         "candidate_run_id": 800,
         "costs": {"src/example.ts": 1234.0},
+        "shard_counts": {},
         "diagnostic": "compatible historical Stryker timing advice",
     }
 
@@ -1200,6 +1202,128 @@ def test_cost_compatibility_rejects_malformed_viable_source_inventory(
             {"id": 800, "run_attempt": 1, "head_sha": SOURCE_SHA},
             TESTED_SHA,
         )
+
+
+_SHARD_CAP_MS = 16_200_000
+
+
+@pytest.mark.parametrize(
+    ("shard_count", "duration", "message"),
+    [
+        (None, _SHARD_CAP_MS, None),
+        (None, _SHARD_CAP_MS + 1, "stale or nonfinite"),
+        (2, 2 * _SHARD_CAP_MS, None),
+        (2, 2 * _SHARD_CAP_MS + 1, "stale or nonfinite"),
+        (1, 1, "shard count is invalid"),
+        (3, 1, "shard count is invalid"),
+        (2.0, 1, "shard count is invalid"),
+        ("2", 1, "shard count is invalid"),
+    ],
+)
+def test_split_source_cost_is_bounded_by_its_shard_count(
+    shard_count: object, duration: int, message: str | None
+) -> None:
+    _, current, historic = _fixtures()
+    signatures = ["example-1", "example-2"]
+    current["payload"]["preflight"]["files"]["src/example.ts"]["mutantSignatures"] = (
+        signatures
+    )
+    entry = historic["cost"]["payload"]["costs"][0]
+    entry.update(mutantCount=2, estimatedDurationMs=duration)
+    if shard_count is not None:
+        entry["shardCount"] = shard_count
+    historic["preflight"]["payload"]["preflight"] = current["payload"]["preflight"]
+
+    def check() -> tuple[dict[str, float], dict[str, int]]:
+        return history._compatible_costs(
+            current,
+            historic["cost"],
+            historic["preflight"],
+            {"id": 800, "run_attempt": 1, "head_sha": SOURCE_SHA},
+            TESTED_SHA,
+        )
+
+    if message is not None:
+        with pytest.raises(history.InvalidHistory, match=message):
+            check()
+        return
+    costs, shard_counts = check()
+    assert costs == {"src/example.ts": float(duration)}
+    assert shard_counts == ({} if shard_count is None else {"src/example.ts": 2})
+
+
+def _split_fixtures(
+    mutants: int, shard_count: int
+) -> tuple[history.HistoryArguments, dict[str, Any], dict[str, Any]]:
+    """One source with that many mutants whose cost was summed over its shards."""
+    arguments, current, historic = _fixtures()
+    preflight = current["payload"]["preflight"]
+    preflight["files"]["src/example.ts"]["mutantSignatures"] = [
+        f"example-{index}" for index in range(mutants)
+    ]
+    historic["preflight"]["payload"]["preflight"] = preflight
+    historic["cost"]["payload"]["costs"][0].update(
+        mutantCount=mutants, shardCount=shard_count
+    )
+    for wrapper in (current, historic["cost"], historic["preflight"]):
+        wrapper["payloadSha256"] = hashlib.sha256(
+            _json_bytes(wrapper["payload"])
+        ).hexdigest()
+    return arguments, current, historic
+
+
+@pytest.mark.parametrize(("shard_count", "accepted"), [(256, True), (257, False)])
+def test_split_source_shard_count_is_capped(shard_count: int, accepted: bool) -> None:
+    _, current, historic = _split_fixtures(300, shard_count)
+    check = functools.partial(
+        history._compatible_costs,
+        current,
+        historic["cost"],
+        historic["preflight"],
+        {"id": 800, "run_attempt": 1, "head_sha": SOURCE_SHA},
+        TESTED_SHA,
+    )
+    if not accepted:
+        with pytest.raises(history.InvalidHistory, match="shard count is invalid"):
+            check()
+        return
+    assert check()[1] == {"src/example.ts": shard_count}
+
+
+def test_cli_receipt_carries_the_shard_count_of_a_split_source(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    arguments, current, historic = _split_fixtures(2, 2)
+    preflight_path = tmp_path / "PREFLIGHT_ARTIFACT.json"
+    preflight_path.write_bytes(_json_bytes(current))
+
+    code = history.main(
+        [
+            "--repository",
+            arguments.repository,
+            "--current-run-id",
+            str(arguments.current_run_id),
+            "--current-run-attempt",
+            str(arguments.current_run_attempt),
+            "--current-source-sha",
+            arguments.current_source_sha,
+            "--event",
+            arguments.event,
+            "--workflow-path",
+            arguments.workflow_path,
+            "--branch",
+            arguments.branch,
+            "--current-preflight",
+            str(preflight_path),
+        ],
+        token="token",
+        request=Network(historic["cost"], historic["preflight"]),
+    )
+
+    assert code == 0
+    receipt = json.loads(capsys.readouterr().out)
+    assert receipt["shard_counts"] == {"src/example.ts": 2}
+    assert receipt["costs"] == {"src/example.ts": 1234.0}
 
 
 def _snapshot(tmp_path: Path) -> tuple[history.HistoryArguments, dict[str, Any], Path]:

@@ -6,7 +6,7 @@ Coverage targets:
 - start_story_cleanup_scheduler: scheduler creation/stop
 """
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta, timezone
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -57,19 +57,25 @@ async def test_cleanup_expired_stories_no_deleted():
 
 
 @pytest.mark.asyncio
-async def test_cleanup_expired_stories_naive_datetime():
-    """Test cleanup handles naive datetime."""
+@pytest.mark.parametrize(
+    "now",
+    [
+        datetime(2026, 6, 1, 12, 0),
+        datetime(2026, 6, 1, 15, 0, tzinfo=timezone(timedelta(hours=3))),
+    ],
+    ids=["naive", "other-zone"],
+)
+async def test_cleanup_expired_stories_compares_expiry_in_utc(now: datetime):
     mock_db = AsyncMock()
-    mock_db.commit = AsyncMock()
+    mock_db.execute.return_value = MagicMock(rowcount=2)
 
-    mock_result = MagicMock()
-    mock_result.rowcount = 2
-    mock_db.execute.return_value = mock_result
-
-    naive_now = datetime.now()  # Naive datetime
-    result = await cleanup_expired_stories(db=mock_db, now=naive_now)
+    result = await cleanup_expired_stories(db=mock_db, now=now)
 
     assert result == 2
+    mock_db.commit.assert_awaited_once_with()
+    bound_now = next(iter(mock_db.execute.await_args.args[0].compile().params.values()))
+    assert bound_now.tzinfo is UTC
+    assert bound_now == datetime(2026, 6, 1, 12, 0, tzinfo=UTC)
 
 
 @pytest.mark.asyncio

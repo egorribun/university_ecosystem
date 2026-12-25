@@ -534,3 +534,211 @@ async def test_the_whole_cache_can_be_dropped(db_session, operator) -> None:
 def test_an_unusable_tenant_identity_is_named_as_such(value) -> None:
     with pytest.raises(ValueError, match=r"^Invalid tenant identity$"):
         canonical_tenant_id(value)
+
+
+def test_mvp_accepts_valid_gateway_signed_headers() -> None:
+    tenant, user, session = uuid4(), uuid4(), uuid4()
+    signing_key = uuid4().hex
+    app = FastAPI()
+    app.add_middleware(
+        TenantContextMiddleware, internal_hmac_secret=signing_key, mvp_tenant_id=tenant
+    )
+
+    @app.get("/probe")
+    async def probe(request: Request) -> dict[str, str]:
+        return {"tenant": request.state.tenant_id}
+
+    signature = hmac.new(
+        signing_key.encode(), f"{user}:{session}:{tenant}".encode(), hashlib.sha256
+    ).hexdigest()
+    with TestClient(app) as client:
+        response = client.get(
+            "/probe",
+            headers={
+                "x-user-id": str(user),
+                "x-session-id": str(session),
+                "x-tenant-id": str(tenant),
+                "x-internal-signature": signature,
+            },
+        )
+    assert response.status_code == 200
+    assert response.json() == {"tenant": str(tenant)}
+    assert response.headers["x-tenant-id"] == str(tenant)
+
+
+def test_mvp_cookie_precedence_and_clearing_rules(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    tenant = uuid4()
+    other_tenant = uuid4()
+    app = FastAPI()
+    app.add_middleware(TenantContextMiddleware, mvp_tenant_id=tenant)
+
+    @app.get("/probe")
+    async def probe(request: Request) -> dict[str, str]:
+        return {"tenant": request.state.tenant_id}
+
+    tokens = {
+        "good-cookie": {
+            "sub": str(uuid4()),
+            "jti": str(uuid4()),
+            "tenant_id": str(tenant),
+        },
+        "good-bearer": {
+            "sub": str(uuid4()),
+            "jti": str(uuid4()),
+            "tenant_id": str(tenant),
+        },
+        "foreign-cookie": {
+            "sub": str(uuid4()),
+            "jti": str(uuid4()),
+            "tenant_id": str(other_tenant),
+        },
+    }
+    monkeypatch.setattr(
+        "app.services.auth.token_service.decode_token",
+        lambda token: tokens.get(token),
+    )
+
+    with TestClient(app) as client:
+        cookie_wins = client.get(
+            "/probe",
+            headers={
+                "cookie": "access_token_v2=good-cookie",
+                "authorization": "Bearer invalid",
+            },
+        )
+        assert cookie_wins.status_code == 200
+        assert cookie_wins.json() == {"tenant": str(tenant)}
+
+        bad_cookie = client.get(
+            "/probe",
+            headers={
+                "cookie": "access_token_v2=foreign-cookie",
+                "authorization": "Bearer good-bearer",
+            },
+        )
+        assert bad_cookie.status_code == 401
+        assert bad_cookie.json() == {"detail": "credentials_invalid"}
+        assert "Max-Age=0" in bad_cookie.headers["set-cookie"]
+
+        no_cookie = client.get("/probe", headers={"authorization": "Bearer invalid"})
+        assert no_cookie.status_code == 401
+        assert no_cookie.json() == {"detail": "credentials_invalid"}
+        assert "set-cookie" not in no_cookie.headers
+
+        empty_cookie_only = client.get("/probe", headers={"cookie": "access_token_v2="})
+        assert empty_cookie_only.status_code == 401
+        assert "Max-Age=0" in empty_cookie_only.headers["set-cookie"]
+
+        empty_cookie_with_bearer = client.get(
+            "/probe",
+            headers={
+                "cookie": "access_token_v2=",
+                "authorization": "Bearer good-bearer",
+            },
+        )
+        assert empty_cookie_with_bearer.status_code == 200
+        assert empty_cookie_with_bearer.json() == {"tenant": str(tenant)}
+
+
+@pytest.mark.parametrize(
+    ("header", "expected_status"),
+    [
+        ("Bearer", 401),
+        ("Bearer    ", 401),
+        ("Token good-bearer", 401),
+        ("bearer   good-bearer  ", 200),
+    ],
+)
+def test_mvp_authorization_scheme_and_whitespace_rules(
+    monkeypatch: pytest.MonkeyPatch,
+    header: str,
+    expected_status: int,
+) -> None:
+    tenant = uuid4()
+    app = FastAPI()
+    app.add_middleware(TenantContextMiddleware, mvp_tenant_id=tenant)
+
+    @app.get("/probe")
+    async def probe() -> dict[str, bool]:
+        return {"ok": True}
+
+    monkeypatch.setattr(
+        "app.services.auth.token_service.decode_token",
+        lambda token: (
+            {"sub": str(uuid4()), "jti": str(uuid4()), "tenant_id": str(tenant)}
+            if token == "good-bearer"
+            else None
+        ),
+    )
+
+    with TestClient(app) as client:
+        response = client.get("/probe", headers={"authorization": header})
+    assert response.status_code == expected_status
+
+
+@pytest.mark.parametrize(
+    ("method", "path", "extra_headers"),
+    [
+        ("POST", "/metrics", {}),
+        ("GET", "/metrics/sub", {}),
+        ("GET", "/probe", {}),
+        ("GET", "/metrics", {"cookie": "access_token_v2=bad"}),
+    ],
+)
+def test_mvp_metrics_basic_auth_exemption_is_strictly_scoped(
+    method: str,
+    path: str,
+    extra_headers: dict[str, str],
+) -> None:
+    app = FastAPI()
+    app.add_middleware(TenantContextMiddleware, mvp_tenant_id=uuid4())
+
+    @app.api_route("/{full_path:path}", methods=["GET", "POST"])
+    async def catch_all() -> dict[str, bool]:
+        return {"ok": True}
+
+    headers = {"authorization": "Basic dXNlcjpwYXNz", **extra_headers}
+    with TestClient(app) as client:
+        response = client.request(method, path, headers=headers)
+    assert response.status_code == 401
+    if "cookie" in extra_headers:
+        assert "Max-Age=0" in response.headers["set-cookie"]
+
+
+@pytest.mark.parametrize(
+    "decoded_payload",
+    [
+        None,
+        {"jti": "jti-only"},
+        {"sub": "11111111-1111-1111-1111-111111111111"},
+        {"sub": "not-a-uuid", "jti": "jti-1"},
+    ],
+)
+def test_mvp_bearer_token_rejects_missing_or_invalid_claims(
+    monkeypatch: pytest.MonkeyPatch,
+    decoded_payload: dict[str, str] | None,
+) -> None:
+    tenant = uuid4()
+    app = FastAPI()
+    app.add_middleware(TenantContextMiddleware, mvp_tenant_id=tenant)
+
+    @app.get("/probe")
+    async def probe() -> dict[str, bool]:
+        return {"ok": True}
+
+    payload = (
+        None
+        if decoded_payload is None
+        else {**decoded_payload, "tenant_id": str(tenant)}
+    )
+    monkeypatch.setattr(
+        "app.services.auth.token_service.decode_token",
+        lambda _token: payload,
+    )
+
+    with TestClient(app) as client:
+        response = client.get("/probe", headers={"authorization": "Bearer supplied"})
+    assert response.status_code == 401
+    assert response.json() == {"detail": "credentials_invalid"}

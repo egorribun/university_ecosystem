@@ -18,7 +18,14 @@ import { useAuthStore } from "@/stores/useAuthStore"
 import { useLessonNotes, useLessonNotesMap, type LessonNote } from "../useLessonNotes"
 
 const database = vi.hoisted(() => ({ open: vi.fn() }))
-vi.mock("@/db/lazy", () => ({ getDatabaseLazily: database.open }))
+// Bounded: a load that restarts without end stops at an open that never settles.
+const databaseOpens = vi.hoisted(() => ({ count: 0 }))
+vi.mock("@/db/lazy", () => {
+  return {
+    getDatabaseLazily: (): unknown =>
+      ++databaseOpens.count > 1000 ? new Promise(() => {}) : database.open(),
+  }
+})
 
 const storageKey = (lesson: string, owner = "user-a") =>
   `schedule:notes:v2:${JSON.stringify([owner, lesson])}`
@@ -83,6 +90,7 @@ function TwoEditorsPage() {
 let previousAuthState: ReturnType<typeof useAuthStore.getState>
 
 beforeEach(async () => {
+  databaseOpens.count = 0
   await clear()
   previousAuthState = useAuthStore.getState()
   useAuthStore.setState({

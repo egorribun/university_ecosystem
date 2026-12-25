@@ -27,7 +27,7 @@ vi.mock("@/hooks/useNotifications", () => ({
 vi.mock("@/hooks/useMediaQuery", () => ({
   default: (query: string) => {
     mediaQueryState.queries.push(query)
-    return motionState.reducedMotion
+    return query === "(prefers-reduced-motion: reduce)" && motionState.reducedMotion
   },
 }))
 
@@ -1305,11 +1305,29 @@ describe("NotificationsBell", () => {
 
     const dropdown = screen.getByRole("dialog", { name: "Notifications" })
     const variants = JSON.parse(dropdown.getAttribute("data-motion-variants") ?? "null") as {
+      hidden: { y: number }
       visible: { transition: { duration: number } }
-      exit: { transition: { duration: number } }
+      exit: { y: number; transition: { duration: number } }
     }
+    // The panel drops in from above and leaves the same way.
+    expect(variants.hidden.y).toBe(-10)
+    expect(variants.exit.y).toBe(-10)
     expect(variants.visible.transition.duration).toBe(0.2)
     expect(variants.exit.transition.duration).toBe(0.15)
+  })
+
+  it("moves focus into the panel without scrolling the page", async () => {
+    useNotificationsMock.mockReturnValue(baseState())
+    const focus = vi.spyOn(HTMLElement.prototype, "focus")
+    const user = userEvent.setup()
+    render(<NotificationsBell />)
+
+    await user.click(screen.getByRole("button", { name: "Open notifications" }))
+
+    const panel = screen.getByRole("dialog", { name: "Notifications" })
+    const call = focus.mock.instances.indexOf(panel)
+    expect(focus.mock.calls[call]).toEqual([{ preventScroll: true }])
+    focus.mockRestore()
   })
 
   describe("dropdown positioning", () => {

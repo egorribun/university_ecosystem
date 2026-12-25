@@ -50,7 +50,7 @@ class NulCharacterGuardMiddleware:
             await self.app(scope, receive, send)
             return
 
-        if contains_nul(scope["query_string"]):
+        if contains_nul(scope.get("query_string", b"")):
             await self._reject(scope, send)
             return
 

@@ -66,10 +66,24 @@ export interface GuardState {
  * @param state - GuardState from useAuthStore.getState()
  * @param location - ParsedLocation from beforeLoad {location} arg (TanStack Router)
  */
+/** The page that a mailed email-change link opens. */
+export const EMAIL_CONFIRM_PATH = "/settings/email-confirm"
+
+/**
+ * A page under `_auth` that sends a signed-out visitor to sign-in itself: its
+ * one-time token must leave the address first, or the guard would copy it into
+ * `?redirect=`.
+ */
+export function signsInItself(href: string): boolean {
+  const path = href.split(/[?#]/u, 1)[0]!
+  return path.endsWith(EMAIL_CONFIRM_PATH) || path.endsWith(`${EMAIL_CONFIRM_PATH}/`)
+}
+
 export function evaluateAuthGuard(state: GuardState, location: ParsedLocation): void {
   if (state.loading) return
   if (import.meta.env.VITE_LHCI === "true") return
   if (!state.user) {
+    if (signsInItself(location.href)) return
     if (state.signedOut) {
       throw redirect({ to: "/login" })
     }
