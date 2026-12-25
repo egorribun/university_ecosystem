@@ -535,3 +535,8 @@ def test_either_ci_flag_allows_development_defaults_beside_an_env_file(
     monkeypatch.setattr(os, "environ", {flag: "true"})
 
     assert should_allow_development_defaults(env_file=Path(".env")) is True
+
+
+def test_a_placeholder_is_recognized_in_any_letter_case():
+    assert base._is_placeholder_or_repeated_secret("Change-Me-7f3a9c1b5d8e2046")
+    assert not base._is_placeholder_or_repeated_secret("Kq7#pZ2m!vR9x@Lw4n")
