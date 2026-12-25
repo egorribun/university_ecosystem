@@ -1,4 +1,5 @@
 import datetime as dt
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -111,3 +112,96 @@ async def test_cleanup_stale_email_change_tokens_no_args_and_zero_deleted(db_ses
     with patch("app.services.email_change_cleanup.async_session", mock_factory):
         cleaned = await cleanup_stale_email_change_tokens()
         assert cleaned == 0
+
+
+def _token(user: User, name: str, *, created: dt.datetime, expires: dt.datetime):
+    return EmailChangeToken(
+        user_id=user.id,
+        new_email=f"{name}@example.com",
+        token_hash=name,
+        expires_at=expires,
+        used=False,
+        created_at=created,
+    )
+
+
+async def _states(db_session, user: User) -> dict[str, bool]:
+    db_session.expire_all()
+    rows = await db_session.execute(
+        select(EmailChangeToken.token_hash, EmailChangeToken.used).where(
+            EmailChangeToken.user_id == user.id
+        )
+    )
+    return dict(rows.all())
+
+
+async def test_boundaries_are_inclusive_and_the_counts_are_logged(
+    db_session, user_factory
+):
+    now = dt.datetime(2026, 5, 20, 12, tzinfo=dt.UTC)
+    minute = dt.timedelta(minutes=1)
+    user = await user_factory()
+    user_id = user.id
+    later = now + 10 * minute
+    db_session.add_all(
+        [
+            _token(user, "at-cutoff", created=now - 30 * minute, expires=later),
+            _token(user, "expiring-now", created=now - 5 * minute, expires=now),
+            _token(user, "live", created=now - 5 * minute, expires=later),
+        ]
+    )
+    await db_session.commit()
+
+    with patch("app.services.email_change_cleanup.logger") as logger:
+        total = await cleanup_stale_email_change_tokens(
+            db=db_session, now=now, retention_minutes=30
+        )
+
+    assert total == 2
+    logger.info.assert_called_once_with(
+        "Cleaned %s pending address-change records (marked=%s, removed=%s)", 2, 1, 1
+    )
+    assert await _states(db_session, SimpleNamespace(id=user_id)) == {
+        "expiring-now": True,
+        "live": False,
+    }
+
+
+@pytest.mark.parametrize(
+    ("retention", "minutes"),
+    [(None, RESET_TOKEN_EXPIRY_MINUTES), (-5, 0), (0, 0), (1, 1)],
+)
+async def test_retention_sets_the_cutoff_and_nothing_is_logged_for_nothing(
+    retention: int | None, minutes: int
+):
+    now = dt.datetime(2026, 5, 20, 12, tzinfo=dt.UTC)
+    db = SimpleNamespace(
+        execute=AsyncMock(return_value=SimpleNamespace(rowcount=None)),
+        commit=AsyncMock(),
+    )
+
+    with patch("app.services.email_change_cleanup.logger") as logger:
+        total = await cleanup_stale_email_change_tokens(
+            db=db, now=now, retention_minutes=retention
+        )
+
+    removal = db.execute.await_args_list[0].args[0]
+    assert total == 0
+    assert list(removal.compile().params.values()) == [
+        now - dt.timedelta(minutes=minutes)
+    ]
+    logger.info.assert_not_called()
+    db.commit.assert_awaited_once()
+
+
+async def test_the_current_moment_is_in_utc():
+    db = SimpleNamespace(
+        execute=AsyncMock(return_value=SimpleNamespace(rowcount=0)),
+        commit=AsyncMock(),
+    )
+
+    await cleanup_stale_email_change_tokens(db=db, retention_minutes=0)
+
+    removal = db.execute.await_args_list[0].args[0]
+    (cutoff,) = removal.compile().params.values()
+    assert cutoff.tzinfo is dt.UTC
