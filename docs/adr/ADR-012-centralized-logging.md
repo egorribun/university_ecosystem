@@ -42,7 +42,7 @@ No log sampling — all logs forwarded. Volume is manageable (~50 GB/day uncompr
 
 Both SQLAlchemy engines of the application and the Web Push engine set `hide_parameters=True`. PostgreSQL and asyncpg also quote values in their own messages (`DETAIL:  Key (...)=(...)`, a value that cannot be converted). `app/core/database_error_privacy.py` removes them where error text leaves the process or is stored; the exception itself is unchanged.
 
-Where the exception object is at hand (exception fields of log records, stored error texts), a database error with an SQLSTATE is described by its class, SQLSTATE, constraint, table and column, without its message. Text is cut at the `DETAIL:`/`CONTEXT:` heading or a localized heading, at the known value prefixes, and, inside an SQLAlchemy, psycopg or asyncpg error, at the first quoted text that does not name a constraint, relation, table or column. Nothing after the cut is written, the SQL statement that SQLAlchemy appends included, because a stored value can look like any later part of the text.
+Where the exception object is at hand (exception fields of log records, stored error texts), a database error is described by its class, SQLSTATE, constraint, table and column; its message is never read. A database can write a stored value anywhere in its message, quoted or not, so text keeps no part of it either: inside an SQLAlchemy, psycopg or asyncpg error it is cut after the class, and other text at the `DETAIL:`/`CONTEXT:` heading, a localized heading or the known value prefixes. Nothing after the cut is written, the SQL statement that SQLAlchemy appends included. A Sentry event of a captured database error carries its fields in `extra.database_error`.
 
 The exits are:
 
@@ -51,7 +51,7 @@ The exits are:
 - Sentry events and transactions;
 - the error text stored in outbox rows, both dead letter tables and the in-memory event dead letter queue.
 
-Limits: a bare driver message handed to a log call as a string, without the class that SQLAlchemy puts before it, is cut only at the headings and value prefixes. A value written unquoted and without such a heading, for example by a `RAISE` of a database function, stays in text that is cut as text. Rows stored before this rule keep their text; [DEPLOY.en.md](../DEPLOY.en.md#upgrading-clear-old-stored-error-texts) describes the one-off clean-up.
+Limits: a bare driver message handed to a log call as a string, without the class that SQLAlchemy puts before it, is cut only at the headings and value prefixes, so a value that a `RAISE` of a database function writes there stays. Rows stored before this rule keep their text; [DEPLOY.en.md](../DEPLOY.en.md#upgrading-clear-old-stored-error-texts) describes the one-off clean-up.
 
 ## Consequences
 - Operators can query logs via Grafana LogQL alongside metrics and traces
