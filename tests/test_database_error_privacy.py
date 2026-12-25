@@ -10,6 +10,7 @@ import io
 import json
 import logging
 import logging.config
+import pathlib
 import socket
 import sqlite3
 import ssl
@@ -17,6 +18,7 @@ import uuid
 from collections.abc import AsyncIterator, Iterator
 from datetime import UTC, datetime
 from types import SimpleNamespace
+from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import asyncpg
@@ -44,6 +46,7 @@ from app.core import database_error_privacy as privacy
 from app.core import logging as app_logging
 from app.core.event_dlq import DeadLetterQueue as EventDeadLetterQueue
 from app.core.nats_broker import NatsTaskBroker
+from app.core.otel_logging import RedactingLoggingHandler
 from app.core.otel_span_privacy import ScrubbingSpanExporter
 from app.models.domain_events import StoredEvent
 from app.services import notification_queue
@@ -668,33 +671,71 @@ def test_a_line_without_a_database_error_gets_no_field(
     assert event == {}
 
 
-def test_every_record_carries_the_field_for_handlers_without_processors(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    make = logging.Logger.makeRecord
-    monkeypatch.setattr(
-        logging.Logger, "makeRecord", getattr(make, "__wrapped__", make)
-    )
-    privacy.register_log_record_fields()
-    wrapped = logging.Logger.makeRecord
-    privacy.register_log_record_fields()
-    assert logging.Logger.makeRecord is wrapped
-
-    def record(**extra: str) -> logging.LogRecord:
-        return logging.getLogger("privacy").makeRecord(
+def test_the_exported_log_record_carries_the_field() -> None:
+    def attributes(**extra: str) -> dict[str, Any]:
+        record = logging.getLogger("privacy").makeRecord(
             "privacy", logging.ERROR, __file__, 1, "failed", (), None, extra=extra
         )
+        return RedactingLoggingHandler._get_attributes(record)
 
     try:
         raise _violation()
     except IntegrityError:
-        assert record().__dict__["database_error"] == _FIELDS
-        # A caller's own value stays, and passing one raises nothing.
-        assert record(database_error="own").__dict__["database_error"] == "own"
+        assert attributes()["database_error"] == _FIELDS
+        assert attributes(database_error="own")["database_error"] == "own"
         kept = privacy.add_database_error(None, "", {"database_error": "own"})
         assert kept == {"database_error": "own"}
-    assert "database_error" not in record().__dict__
-    assert record(database_error="own").__dict__["database_error"] == "own"
+    assert "database_error" not in attributes()
+
+
+def test_a_failed_connect_names_its_error_on_the_connect_span(
+    tmp_path: pathlib.Path,
+) -> None:
+    exported = InMemorySpanExporter()
+    provider = TracerProvider()
+    provider.add_span_processor(SimpleSpanProcessor(ScrubbingSpanExporter(exported)))
+    engine = create_engine(f"sqlite:///{tmp_path / 'missing' / 'database.db'}")
+    instrumentor = SQLAlchemyInstrumentor()
+    instrumentor.instrument(tracer_provider=provider)
+    try:
+        with provider.get_tracer(__name__).start_as_current_span("request"):
+            with pytest.raises(OperationalError), engine.connect():
+                pass
+    finally:
+        instrumentor.uninstrument()
+        engine.dispose()
+
+    spans = {span.name: span for span in exported.get_finished_spans()}
+    described = "OperationalError: connection or server failure"
+    assert spans["connect"].status.description == described
+    assert "db.error" not in (spans["request"].attributes or {})
+
+
+@pytest.mark.parametrize(
+    ("name", "system", "written"),
+    [
+        ("connect", "sqlite", True),
+        ("connect", "redis", False),
+        ("connect", None, False),
+        ("request", "postgresql", False),
+    ],
+)
+def test_without_a_statement_only_a_relational_connect_span_is_named(
+    name: str, system: str | None, written: bool
+) -> None:
+    provider = TracerProvider()
+    context = SimpleNamespace(
+        sqlalchemy_exception=None,
+        original_exception=_violation(),
+        execution_context=None,
+    )
+
+    with provider.get_tracer(__name__).start_as_current_span(name) as span:
+        if system is not None:
+            span.set_attribute("db.system", system)
+        span_privacy._name_database_error(context)
+
+    assert (span.attributes or {}).get("db.error") == (_FIELDS if written else None)
 
 
 def test_a_failed_statement_names_its_error_on_the_span() -> None:
@@ -726,7 +767,7 @@ def test_a_failed_statement_names_its_error_on_the_span() -> None:
 
 @pytest.mark.parametrize(
     ("execution_context", "written"),
-    [(None, False), (SimpleNamespace(), False), ("statement", True)],
+    [(SimpleNamespace(), False), ("statement", True)],
 )
 def test_only_the_span_of_a_statement_is_named(
     execution_context: object, written: bool

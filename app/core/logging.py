@@ -805,7 +805,6 @@ def configure_logging(
     for name in _SERVER_LOGGERS:
         logging.getLogger(name).addFilter(_server_log_formatting)
     database_error_privacy.register_sentry_processor()
-    database_error_privacy.register_log_record_fields()
 
     # OpenTelemetry logger ownership lives in ``app.core.observability``.
     # Keeping provider creation out of this low-level structlog setup prevents

@@ -16,8 +16,6 @@ and offline tools such as Alembic import the logging module.
 from __future__ import annotations
 
 import errno
-import functools
-import logging
 import re
 import socket
 import ssl
@@ -202,27 +200,6 @@ def add_database_error(
     for name, value in database_error_fields(sys.exception()).items():
         event_dict.setdefault(name, value)
     return event_dict
-
-
-def register_log_record_fields() -> None:
-    """Give each log record the same field, for handlers without processors.
-
-    ``Logger.makeRecord`` is wrapped, not the record factory: it merges a
-    caller's ``extra`` after the factory and raises ``KeyError`` for a name that
-    the record already has. A second call changes nothing.
-    """
-    make = logging.Logger.makeRecord
-    if getattr(make, "_names_database_errors", False):
-        return
-
-    @functools.wraps(make)
-    def make_record(*args: Any, **kwargs: Any) -> logging.LogRecord:
-        record = make(*args, **kwargs)
-        add_database_error(None, "", record.__dict__)
-        return record
-
-    make_record.__dict__["_names_database_errors"] = True
-    logging.Logger.makeRecord = make_record  # type: ignore[method-assign]
 
 
 def _copy_without_values(value: Any, copies: dict[int, Any]) -> Any:
