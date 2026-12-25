@@ -341,6 +341,15 @@ describe("SettingsAccount", () => {
     expectNoProfileFeedback()
   })
 
+  it("says that copying failed where the browser has no clipboard", async () => {
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: undefined })
+    render(view())
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "ada@example.com" }))
+    })
+    expect(screen.getByTestId("profile-save-feedback")).toHaveTextContent(/error/iu)
+  })
+
   it("ignores a completed clipboard write after the session changes", async () => {
     let resolveWrite: (() => void) | undefined
     const writeText = vi.fn(

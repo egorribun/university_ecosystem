@@ -127,9 +127,7 @@ export function useEmailChange({
         try {
           refreshedUser = await refreshUser(isCurrent)
         } catch {
-          if (!isCurrent()) return
-          setSnackbar(refreshWarning)
-          return
+          // A failed refresh is reported below, like a profile that did not come back.
         }
         if (!isCurrent()) return
         if (!refreshedUser) {

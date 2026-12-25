@@ -149,6 +149,35 @@ describe("useAvatarUpload edge cases", () => {
     })
   })
 
+  it.each(["upload", "remove"] as const)(
+    "does not ask for a profile when the account changes before the %s is answered",
+    async (operation) => {
+      const pending = deferred<{ data: object }>()
+      mocks.post.mockReturnValueOnce(pending.promise)
+      mocks.delete.mockReturnValueOnce(pending.promise)
+      const setSnackbar = vi.fn()
+      const { wrapper } = createHookWrapper(await createSettingsI18n())
+      const { result, rerender } = renderHook(() => useAvatarUpload(setSnackbar), { wrapper })
+
+      let running!: Promise<void>
+      act(() => {
+        running =
+          operation === "upload" ? result.current.upload(imageFile()) : result.current.remove()
+      })
+      rotateBrowserSession()
+      mocks.user = makeUser("user-2")
+      rerender()
+      await act(async () => {
+        pending.resolve({ data: {} })
+        await running
+      })
+
+      expect(mocks.fetchCurrentUser).not.toHaveBeenCalled()
+      expect(mocks.setUser).not.toHaveBeenCalled()
+      expect(setSnackbar).not.toHaveBeenCalled()
+    }
+  )
+
   it("reports busy while upload and remove mutations are in flight", async () => {
     const pendingUpload = deferred<{ data: object }>()
     const pendingRemove = deferred<{ data: object }>()

@@ -152,7 +152,7 @@ export function useProfileForm({ editRequested = false, onEditEnd }: UseProfileF
     if (!isCurrent()) return
     setSnackbar(null)
     try {
-      if (!value || typeof navigator.clipboard?.writeText !== "function") {
+      if (!value) {
         setSnackbar({ key: "error", severity: "error" })
         return
       }
