@@ -8,6 +8,7 @@ import typer
 from sqlalchemy import and_, func, select
 
 from app.auth.mfa.lifecycle import (
+    invalidate_email_change_tokens,
     invalidate_password_reset_tokens,
     retire_push_subscriptions,
 )
@@ -111,8 +112,9 @@ def create_admin(
                     # it, nor may push to the devices it signs out (User -> push
                     # -> reset-token -> session lock order). No handler here: a
                     # failure leaves the session without a commit, so password,
-                    # epoch, reset links and push rows roll back together.
+                    # epoch, links and push rows roll back together.
                     await retire_push_subscriptions(db, user_id=existing.id)
+                    await invalidate_email_change_tokens(db, user_id=existing.id)
                     await invalidate_password_reset_tokens(db, user_id=existing.id)
                     revoked_sessions = await revoke_sessions_matching(
                         db=db,

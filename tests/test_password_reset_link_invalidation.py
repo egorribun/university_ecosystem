@@ -229,3 +229,44 @@ async def test_email_factor_disable_invalidates_prior_reset_link(
     await db_session.commit()
 
     await _assert_link_rejected(db_session, user_id, link_token)
+
+
+async def test_password_reset_invalidates_a_pending_email_change_link(
+    async_client, db_session, test_user
+) -> None:
+    user_id, email = test_user.id, test_user.email
+    replacement = make_test_password()
+    reset_link = await _issue_reset_link(db_session, test_user)
+    email_link = secrets.token_urlsafe(32)
+    db_session.add(
+        EmailChangeToken(
+            user_id=user_id,
+            new_email=f"moved-{uuid4().hex}@example.net",
+            token_hash=_hash_token(email_link),
+            expires_at=datetime.now(UTC) + timedelta(hours=1),
+        )
+    )
+    await db_session.commit()
+
+    with (
+        patch("app.services.auth_service.validate_password_hibp", AsyncMock()),
+        patch("app.auth.security.validate_password_hibp", AsyncMock()),
+    ):
+        reset = await async_client.post(
+            "/password/reset", json={"token": reset_link, "password": replacement}
+        )
+    assert reset.status_code == status.HTTP_200_OK, reset.text
+    signed_in = await async_client.post(
+        "/auth/login", data={"username": email, "password": replacement}
+    )
+    assert signed_in.status_code == status.HTTP_200_OK, signed_in.text
+    headers = {"Authorization": f"Bearer {signed_in.cookies.get('access_token_v2')}"}
+    async_client.cookies.clear()
+
+    confirmed = await async_client.post(
+        "/users/me/email/confirm", json={"token": email_link}, headers=headers
+    )
+
+    assert confirmed.status_code == status.HTTP_400_BAD_REQUEST, confirmed.text
+    stored = await db_session.scalar(select(User.email).where(User.id == user_id))
+    assert stored == email

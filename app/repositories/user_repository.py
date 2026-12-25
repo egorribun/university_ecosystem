@@ -12,7 +12,10 @@ from sqlalchemy import and_, delete, exists, func, or_, select, update
 from sqlalchemy.orm import contains_eager, selectinload
 
 import app.models as models
-from app.auth.mfa.lifecycle import retire_push_subscriptions
+from app.auth.mfa.lifecycle import (
+    invalidate_email_change_tokens,
+    retire_push_subscriptions,
+)
 from app.core.protocols import AsyncDatabaseSession
 from app.models import User, UserProfile
 from app.models.user_loaders import (
@@ -624,8 +627,10 @@ class UserRepository(BaseRepository[User, UserDTO, schemas.UserCreate, dict[str,
         if "hashed_password" in core_data:
             # Only a password reset replaces the hash this way (a change goes
             # through change_password_if_current). It signs every device out, so
-            # in the same transaction their push stops.
+            # in the same transaction their push stops and a pending email-change
+            # link is consumed.
             await retire_push_subscriptions(self.db, user_id=db_obj.id)
+            await invalidate_email_change_tokens(self.db, user_id=db_obj.id)
 
         for field, value in core_data.items():
             setattr(db_obj, field, value)
