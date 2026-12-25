@@ -47,6 +47,7 @@ async def test_profile_lookup_delegates_to_repository(profile_service):
         await profile_service.get_auth_user_by_email("user@example.com") == "auth-email"
     )
     assert await profile_service.get_auth_user_by_id(user_id) == "auth-id"
+    profile_service.repo.get_auth_by_id.assert_awaited_once_with(user_id)
 
 
 @pytest.mark.asyncio
