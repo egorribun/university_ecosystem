@@ -83,3 +83,51 @@ async def test_update_user_profile_decomposed_fields():
 def test_update_user_profile_email_change():
     with pytest.raises(ValidationError, match="use /users/me/email"):
         schemas.UserProfileUpdate(email="new@example.com")
+
+
+def _facade() -> tuple[UserService, AsyncMock, MagicMock]:
+    uow, audit = AsyncMock(), MagicMock()
+    return UserService(uow, audit, MagicMock()), uow, audit
+
+
+def test_collaborators_share_the_unit_of_work_and_the_audit_trail() -> None:
+    service, uow, audit = _facade()
+
+    assert service.audit is audit
+    assert service.compliance_service.uow is uow
+    assert service.compliance_service.audit is audit
+
+
+_USER, _DATA, _REQUEST, _FILTERS = (object() for _ in range(4))
+
+
+@pytest.mark.parametrize(
+    ("component", "method", "args", "kwargs"),
+    [
+        ("profile_service", "get_user_by_id", (_USER,), {}),
+        ("profile_service", "get_user_by_email", (_USER,), {}),
+        ("profile_service", "get_auth_user_by_email", (_USER,), {}),
+        ("profile_service", "get_auth_user_by_id", (_USER,), {}),
+        ("profile_service", "update_user_profile", (_USER, _DATA, _REQUEST), {}),
+        ("profile_service", "get_users", (_REQUEST, _USER, _FILTERS), {}),
+        ("compliance_service", "admin_delete_user", (_USER, _REQUEST, _DATA), {}),
+        (
+            "compliance_service",
+            "delete_user_data",
+            (_USER, _REQUEST),
+            {"confirm": True},
+        ),
+    ],
+)
+async def test_facade_hands_the_whole_request_to_its_component(
+    component: str, method: str, args: tuple, kwargs: dict
+) -> None:
+    service, _, _ = _facade()
+    collaborator = AsyncMock()
+    setattr(service, component, collaborator)
+
+    result = await getattr(service, method)(*args, **kwargs)
+
+    delegated = getattr(collaborator, method)
+    delegated.assert_awaited_once_with(*args, **kwargs)
+    assert result is delegated.return_value

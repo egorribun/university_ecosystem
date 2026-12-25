@@ -7,7 +7,7 @@ import sys
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock, call, patch
 from uuid import UUID
 
 import pytest
@@ -27,6 +27,12 @@ from tests.helpers.log_events import captured_log_events
 
 TENANT_ID = UUID("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa")
 OTHER_ID = UUID("bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb")
+_TOGETHER = "MVP_TENANT_NAME and MVP_TENANT_SLUG go together"
+_TOO_LONG = "MVP_TENANT_NAME is longer than 256 characters"
+_BAD_SLUG = (
+    "MVP_TENANT_SLUG must be 1-64 lowercase letters, digits or hyphens, "
+    "starting and ending with a letter or digit"
+)
 
 
 @pytest.fixture
@@ -84,13 +90,13 @@ async def test_unrequested_provisioning_is_a_no_op(
 @pytest.mark.parametrize(
     ("name", "slug", "message"),
     [
-        ("Campus", "", "go together"),
-        ("", "campus", "go together"),
-        ("x" * 257, "campus", "longer than 256"),
-        ("Campus", "Campus", "MVP_TENANT_SLUG must be"),
-        ("Campus", "-campus", "MVP_TENANT_SLUG must be"),
-        ("Campus", "campus-", "MVP_TENANT_SLUG must be"),
-        ("Campus", "a" * 65, "MVP_TENANT_SLUG must be"),
+        ("Campus", "", _TOGETHER),
+        ("", "campus", _TOGETHER),
+        ("x" * 257, "campus", _TOO_LONG),
+        ("Campus", "Campus", _BAD_SLUG),
+        ("Campus", "-campus", _BAD_SLUG),
+        ("Campus", "campus-", _BAD_SLUG),
+        ("Campus", "a" * 65, _BAD_SLUG),
     ],
 )
 async def test_invalid_identity_is_rejected_before_any_database_access(
@@ -104,8 +110,9 @@ async def test_invalid_identity_is_rejected_before_any_database_access(
     monkeypatch.setattr(bootstrap.settings, "mvp_tenant_slug", slug)
     factory = _session()
     with patch.object(bootstrap, "async_session", factory):
-        with pytest.raises(TenantBootstrapError, match=message):
+        with pytest.raises(TenantBootstrapError) as raised:
             await ensure_mvp_tenant()
+    assert str(raised.value) == message
     factory.assert_not_called()
 
 
@@ -147,7 +154,10 @@ async def test_existing_active_row_is_left_untouched(configured: None) -> None:
 async def test_existing_inactive_row_is_never_reactivated(configured: None) -> None:
     factory = _session(existing=SimpleNamespace(is_active=False))
     with patch.object(bootstrap, "async_session", factory):
-        with pytest.raises(TenantBootstrapError, match="inactive"):
+        with pytest.raises(
+            TenantBootstrapError,
+            match=r"^the configured MVP tenant exists but is inactive$",
+        ):
             await ensure_mvp_tenant()
     factory.db.add.assert_not_called()
 
@@ -156,7 +166,10 @@ async def test_existing_inactive_row_is_never_reactivated(configured: None) -> N
 async def test_slug_owned_by_another_tenant_is_rejected(configured: None) -> None:
     factory = _session(slug_owner=OTHER_ID)
     with patch.object(bootstrap, "async_session", factory):
-        with pytest.raises(TenantBootstrapError, match="different tenant"):
+        with pytest.raises(
+            TenantBootstrapError,
+            match=r"^MVP_TENANT_SLUG belongs to a different tenant row$",
+        ):
             await ensure_mvp_tenant()
     factory.db.add.assert_not_called()
 
@@ -169,14 +182,17 @@ async def test_concurrent_insert_of_the_same_row_counts_as_provisioned(
     with patch.object(bootstrap, "async_session", factory):
         assert await ensure_mvp_tenant() is False
     factory.db.rollback.assert_awaited_once()
-    assert factory.db.get.await_count == 2
+    assert factory.db.get.await_args_list == [call(Tenant, TENANT_ID)] * 2
 
 
 @pytest.mark.asyncio
 async def test_unexplained_integrity_error_is_a_conflict(configured: None) -> None:
     factory = _session(commit_error=_conflict(), after_conflict=None)
     with patch.object(bootstrap, "async_session", factory):
-        with pytest.raises(TenantBootstrapError, match="conflicts"):
+        with pytest.raises(
+            TenantBootstrapError,
+            match=r"^the MVP tenant row conflicts with an existing tenant$",
+        ):
             await ensure_mvp_tenant()
     factory.db.rollback.assert_awaited_once()
 
@@ -293,3 +309,47 @@ def test_tenant_id_is_parsed_as_a_uuid() -> None:
     assert settings.mvp_tenant_id == TENANT_ID
     with pytest.raises(ValueError, match="UUID"):
         Settings(_allow_missing=True, mvp_tenant_id="not-a-uuid")
+
+
+@pytest.mark.parametrize(
+    ("overrides", "message"),
+    [
+        (
+            {"mvp_tenant_id": None},
+            "Tenant bootstrap skipped: MVP_TENANT_ID is not configured",
+        ),
+        (
+            {"mvp_tenant_name": "", "mvp_tenant_slug": ""},
+            "Tenant bootstrap skipped: MVP_TENANT_NAME/SLUG are not set",
+        ),
+        ({}, "MVP tenant already provisioned"),
+    ],
+    ids=["no_tenant_id", "no_identity", "existing_row"],
+)
+async def test_operator_is_told_why_nothing_was_created(
+    configured: None,
+    monkeypatch: pytest.MonkeyPatch,
+    overrides: dict,
+    message: str,
+) -> None:
+    for name, value in overrides.items():
+        monkeypatch.setattr(bootstrap.settings, name, value)
+    factory = _session(existing=SimpleNamespace(is_active=True))
+
+    with (
+        patch.object(bootstrap, "async_session", factory),
+        captured_log_events(bootstrap) as events,
+    ):
+        assert await ensure_mvp_tenant() is False
+
+    assert events == [{"event": message, "log_level": "info"}]
+
+
+async def test_operator_is_told_that_the_tenant_was_created(configured: None) -> None:
+    with (
+        patch.object(bootstrap, "async_session", _session()),
+        captured_log_events(bootstrap) as events,
+    ):
+        assert await ensure_mvp_tenant() is True
+
+    assert events == [{"event": "MVP tenant provisioned", "log_level": "info"}]
