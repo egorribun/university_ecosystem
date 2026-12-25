@@ -24,6 +24,11 @@ export interface UseFocusTrapOptions {
   returnFocus?: boolean
   /** Whether Escape should deactivate the trap. */
   escapeDeactivates?: boolean
+  /**
+   * Answers Escape without releasing the trap, for a dialog that may stay open
+   * (to ask about unsaved text, or while it saves). Replaces `escapeDeactivates`.
+   */
+  onEscape?: () => void
 }
 
 export default function useFocusTrap<T extends HTMLElement>({
@@ -36,12 +41,15 @@ export default function useFocusTrap<T extends HTMLElement>({
   allowOutsideClick = true,
   returnFocus = true,
   escapeDeactivates = true,
+  onEscape,
 }: UseFocusTrapOptions) {
   const containerRef = useRef<T | null>(null)
   const trapRef = useRef<FocusTrap | null>(null)
   const deactivateRef = useRef(onDeactivate)
   const pauseRef = useRef(onPause)
   const unpauseRef = useRef(onUnpause)
+  const escapeRef = useRef(onEscape)
+  const answersEscape = onEscape !== undefined
   const skipDeactivateRef = useRef(false)
   const initialFocusRef = useRef<InitialFocusTarget | undefined>(initialFocus)
   const fallbackFocusRef = useRef<FallbackFocusTarget | undefined>(fallbackFocus)
@@ -50,9 +58,10 @@ export default function useFocusTrap<T extends HTMLElement>({
     deactivateRef.current = onDeactivate
     pauseRef.current = onPause
     unpauseRef.current = onUnpause
+    escapeRef.current = onEscape
     initialFocusRef.current = initialFocus
     fallbackFocusRef.current = fallbackFocus
-  }, [onDeactivate, onPause, onUnpause, initialFocus, fallbackFocus])
+  }, [onDeactivate, onPause, onUnpause, onEscape, initialFocus, fallbackFocus])
 
   useEffect(() => {
     const container = containerRef.current
@@ -74,7 +83,13 @@ export default function useFocusTrap<T extends HTMLElement>({
 
     const options: FocusTrapOptions = {
       allowOutsideClick,
-      escapeDeactivates,
+      escapeDeactivates: answersEscape
+        ? (event) => {
+            event.preventDefault()
+            escapeRef.current!()
+            return false
+          }
+        : escapeDeactivates,
       returnFocusOnDeactivate: returnFocus,
       fallbackFocus: fallbackTarget,
       tabbableOptions: { getShadowRoot: true },
@@ -110,7 +125,7 @@ export default function useFocusTrap<T extends HTMLElement>({
       skipDeactivateRef.current = false
       trapRef.current = null
     }
-  }, [active, allowOutsideClick, escapeDeactivates, returnFocus])
+  }, [active, allowOutsideClick, escapeDeactivates, answersEscape, returnFocus])
 
   return containerRef
 }

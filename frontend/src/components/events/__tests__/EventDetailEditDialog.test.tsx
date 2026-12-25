@@ -502,6 +502,11 @@ describe("EventDetailEditDialog", () => {
     await user.clear(title)
     await user.type(title, "Unsaved title")
     await user.click(screen.getByRole("button", { name: "common:buttons.cancel" }))
+    expect(
+      screen.getByRole("alertdialog", { name: "common:dialogs.unsavedChanges.title" })
+    ).toBeInTheDocument()
+    expect(onClose).not.toHaveBeenCalled()
+    await user.click(screen.getByRole("button", { name: "common:buttons.discardChanges" }))
 
     expect(onClose).toHaveBeenCalledOnce()
     expect(title).toHaveValue(baseEvent.title)
@@ -517,6 +522,11 @@ describe("EventDetailEditDialog", () => {
     expect(screen.getByAltText("events:alt.preview")).toHaveAttribute("src", "blob:discarded")
 
     await user.click(screen.getByRole("button", { name: "common:buttons.cancel" }))
+    expect(
+      screen.getByRole("alertdialog", { name: "common:dialogs.unsavedChanges.title" })
+    ).toBeInTheDocument()
+    expect(baseProps.onClose).not.toHaveBeenCalled()
+    await user.click(screen.getByRole("button", { name: "common:buttons.discardChanges" }))
 
     expect(screen.getByAltText("events:alt.preview")).toHaveAttribute("src", baseEvent.image_url)
     await user.click(screen.getByRole("button", { name: "common:buttons.save" }))

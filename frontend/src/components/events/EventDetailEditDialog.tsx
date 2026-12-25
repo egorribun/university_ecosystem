@@ -163,6 +163,7 @@ export function EventDetailEditDialog({
       open={open}
       onClose={handleClose}
       draft={draft}
+      openedDraft={openedDraft}
       setDraft={setDraft}
       onSave={() => void handleSave()}
       loading={loading}
