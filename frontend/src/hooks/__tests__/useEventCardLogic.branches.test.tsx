@@ -216,10 +216,7 @@ describe("useEventCardLogic (branches)", () => {
     })
 
     expect(mockPost).not.toHaveBeenCalled()
-    expect(mockPatch).toHaveBeenCalledWith(
-      "/events/event-1",
-      expect.objectContaining({ image_url: "existing.png" })
-    )
+    expect(mockPatch.mock.calls.at(-1)).toStrictEqual(["/events/event-1", {}])
   })
 
   it("keeps the chosen image available to retry a failed save until cancelled", async () => {
@@ -352,10 +349,7 @@ describe("useEventCardLogic (branches)", () => {
       await first
     })
 
-    expect(mockPatch).toHaveBeenCalledWith(
-      "/events/event-1",
-      expect.objectContaining({ title: "Initial Title", image_url: "first-upload.png" })
-    )
+    expect(mockPatch).toHaveBeenCalledWith("/events/event-1", { image_url: "first-upload.png" })
     expect(onChange).toHaveBeenCalledOnce()
     expect(result.current.editOpen).toBe(true)
     expect(result.current.editData.title).toBe("Second draft")
@@ -517,7 +511,7 @@ describe("useEventCardLogic (branches)", () => {
     expect(result.current.loading).toBe(false)
   })
 
-  it("handleEdit: no new image → patches with existing image_url, no upload (126 false, 135-144)", async () => {
+  it("handleEdit: no new image → no upload, and the stored image is not rewritten", async () => {
     const onChange = vi.fn()
     const { result } = renderHook(() =>
       useEventCardLogic({ ...eventProps, image_url: "existing.png", onChange })
@@ -532,10 +526,7 @@ describe("useEventCardLogic (branches)", () => {
     })
 
     expect(mockPost).not.toHaveBeenCalled()
-    expect(mockPatch).toHaveBeenCalledWith(
-      "/events/event-1",
-      expect.objectContaining({ image_url: "existing.png" })
-    )
+    expect(mockPatch.mock.calls.at(-1)).toStrictEqual(["/events/event-1", {}])
     expect(onChange).toHaveBeenCalled()
     await waitFor(() => expect(result.current.snackbar).toBe("events:card.messages.saveSuccess"))
   })
@@ -604,24 +595,74 @@ describe("useEventCardLogic (branches)", () => {
         location_en: "Stored English location",
       })
     )
+    const translated = {
+      title_en: "New English title",
+      description_en: "New English description",
+      event_type_en: "New English type",
+      location_en: "New English location",
+    }
+    // The Russian source fields hold the localized display text and are not sent.
+    act(() => {
+      result.current.setEditData({ ...result.current.editData, ...translated })
+    })
 
     await act(async () => {
       await result.current.handleEdit()
     })
 
-    const payload = mockPatch.mock.calls.at(-1)?.[1] as Record<string, unknown>
-    expect(payload).toMatchObject({
-      title_en: "Stored English title",
-      description_en: "Stored English description",
-      event_type_en: "Stored English type",
-      location_en: "Stored English location",
+    expect(mockPatch.mock.calls.at(-1)?.[1]).toStrictEqual(translated)
+  })
+
+  it("sends nothing from a card form that was not touched", async () => {
+    const { result } = renderHook(() => useEventCardLogic(eventProps))
+
+    await act(async () => {
+      await result.current.handleEdit()
     })
-    expect(payload).not.toHaveProperty("title")
-    expect(payload).not.toHaveProperty("description")
-    expect(payload).not.toHaveProperty("event_type")
-    expect(payload).not.toHaveProperty("location")
-    expect(payload).toHaveProperty("starts_at")
-    expect(payload).toHaveProperty("ends_at")
+
+    expect(mockPatch.mock.calls.at(-1)?.[1]).toStrictEqual({})
+  })
+
+  it("sends only what was edited, not what changed elsewhere meanwhile", async () => {
+    const { result, rerender } = renderHook((props) => useEventCardLogic(props), {
+      initialProps: { ...eventProps, speaker: "Dr. Ivanova" },
+    })
+
+    act(() => {
+      result.current.setEditData({ ...result.current.editData, title: "New title" })
+    })
+    rerender({ ...eventProps, speaker: "Dr. Petrova", starts_at: "2026-12-01T09:00:00Z" })
+    act(() => {
+      result.current.setEditData({ ...result.current.editData, location: "New room" })
+    })
+
+    expect(result.current.openedData.speaker).toBe("Dr. Ivanova")
+    await act(async () => {
+      await result.current.handleEdit()
+    })
+    expect(mockPatch.mock.calls.at(-1)?.[1]).toStrictEqual({
+      title: "New title",
+      location: "New room",
+    })
+  })
+
+  it.each([
+    ["starts_at", "2026-12-01T06:00", "2026-12-01T11:00:00.000Z", "2026-12-01T12:00:00Z"],
+    ["ends_at", "2026-12-01T08:00", "2026-12-01T10:00:00Z", "2026-12-01T13:00:00.000Z"],
+  ])("sends both instants when only %s was changed", async (field, value, startsAt, endsAt) => {
+    const { result } = renderHook(() => useEventCardLogic(eventProps))
+
+    act(() => {
+      result.current.setEditData({ ...result.current.editData, [field]: value })
+    })
+    await act(async () => {
+      await result.current.handleEdit()
+    })
+
+    expect(mockPatch.mock.calls.at(-1)?.[1]).toStrictEqual({
+      starts_at: startsAt,
+      ends_at: endsAt,
+    })
   })
 
   it("handleEdit: api failure → saveFailure snackbar + loading reset (145-149)", async () => {

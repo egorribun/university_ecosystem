@@ -87,11 +87,14 @@ export function updateLessonParity(lesson: Lesson, value: string): Lesson {
 }
 
 /**
- * The PATCH body holds only the fields this form edits. The selected lesson is the
+ * The PATCH body holds only fields this form edits. The selected lesson is the
  * GET /schedule row, whose read-only id, created_at and lesson_type_display fields
  * the backend ScheduleUpdate schema rejects as extra input.
- * The teacher's account is sent only when it was changed: a lesson restored
- * without it (offline copy) must not lose its link.
+ * A field that still shows what the form opened with is left out (JSON drops an
+ * undefined key): the server keeps its value, which may be newer than the form.
+ * Without the opening lesson every field is sent. The teacher's account is sent
+ * only when it was changed: a lesson restored without it (offline copy) must not
+ * lose its link.
  */
 export function buildLessonUpdatePayload(
   lesson: Lesson,
@@ -99,15 +102,16 @@ export function buildLessonUpdatePayload(
   original?: Lesson | null
 ): ScheduleUpdate {
   const teacherId = lesson.teacher_id ?? null
+  const edited = (read: (from: Lesson) => unknown) => !original || read(lesson) !== read(original)
   return {
     ...(original && teacherId !== (original.teacher_id ?? null) ? { teacher_id: teacherId } : {}),
-    subject: lesson.subject,
-    teacher: lesson.teacher,
-    room: lesson.room,
-    lesson_type: lessonType,
-    start_time: lesson.start_time,
-    end_time: lesson.end_time,
-    parity: lesson.parity,
+    subject: edited((from) => from.subject) ? lesson.subject : undefined,
+    teacher: edited((from) => from.teacher ?? "") ? lesson.teacher : undefined,
+    room: edited((from) => from.room ?? "") ? lesson.room : undefined,
+    lesson_type: edited((from) => from.lesson_type) ? lessonType : undefined,
+    start_time: edited(getTimeStr) ? lesson.start_time : undefined,
+    end_time: edited(getEndTimeStr) ? lesson.end_time : undefined,
+    parity: edited((from) => from.parity) ? lesson.parity : undefined,
   }
 }
 

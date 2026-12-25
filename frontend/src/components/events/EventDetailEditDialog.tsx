@@ -12,6 +12,7 @@ import { uploadEventImage } from "@/api/events"
 import api from "@/api/client"
 import { logError } from "@/app/logger"
 import type { Event, EventEditDraft } from "@/types/Event"
+import { changedFields } from "@/utils/changedFields"
 import { useCampusTimezone } from "@/contexts/CampusTimezoneContext"
 import { resolveCampusEventDateRange } from "@/utils/eventDateTime"
 import { invalidateDashboardEvents } from "@/hooks/useDashboardEvents"
@@ -34,7 +35,7 @@ export function EventDetailEditDialog({
   onSuccess,
   onError,
 }: EventDetailEditDialogProps) {
-  const { t, i18n } = useTranslation(EVENT_DIALOG_NAMESPACES)
+  const { t } = useTranslation(EVENT_DIALOG_NAMESPACES)
   const queryClient = useQueryClient()
   const campusTimezone = useCampusTimezone()
 
@@ -53,13 +54,14 @@ export function EventDetailEditDialog({
       ends_at: event.ends_at ?? EMPTY_EDIT_VALUE,
       speaker: event.speaker ?? EMPTY_EDIT_VALUE,
       image_url: event.image_url ?? EMPTY_EDIT_VALUE,
-      about: event.about ?? EMPTY_EDIT_VALUE,
-      about_en: event.about_en ?? EMPTY_EDIT_VALUE,
     }),
     [event]
   )
 
   const [draft, setDraft] = useState<EventEditDraft>(initialDraft)
+  // What the form was filled with: a save sends only what differs from it, so a
+  // field nobody touched keeps the value the server has now.
+  const [openedDraft, setOpenedDraft] = useState<EventEditDraft>(initialDraft)
   // Every opening starts from the event as it is now: the detail page keeps
   // this dialog mounted, so an inline About edit or a refetch while it is
   // closed must not leave a stale draft that a later save would write back.
@@ -69,6 +71,7 @@ export function EventDetailEditDialog({
     setWasOpen(open)
     // Also on closing: a closed dialog shows nothing, so only the opening matters.
     setDraft(initialDraft)
+    setOpenedDraft(initialDraft)
   }
   const [loading, setLoading] = useState(false)
   const [imageLoading, setImageLoading] = useState(false)
@@ -92,15 +95,17 @@ export function EventDetailEditDialog({
     onClose()
   }, [initialDraft, onClose])
   const originalTimes = useMemo(
-    () => ({ startsAt: event.starts_at, endsAt: event.ends_at }),
-    [event.starts_at, event.ends_at]
+    () => ({ startsAt: openedDraft.starts_at, endsAt: openedDraft.ends_at }),
+    [openedDraft.starts_at, openedDraft.ends_at]
   )
 
   const handleSave = useCallback(async () => {
-    const dateRange = resolveCampusEventDateRange(draft.starts_at, draft.ends_at, campusTimezone, {
-      startsAt: event.starts_at,
-      endsAt: event.ends_at,
-    })
+    const dateRange = resolveCampusEventDateRange(
+      draft.starts_at,
+      draft.ends_at,
+      campusTimezone,
+      originalTimes
+    )
     if (!dateRange.valid || !dateRange.startsAt || !dateRange.endsAt) return
 
     setLoading(true)
@@ -113,22 +118,17 @@ export function EventDetailEditDialog({
         setImageLoading(false)
       }
 
-      const update = {
+      const next = {
         ...draft,
         starts_at: dateRange.startsAt,
         ends_at: dateRange.endsAt,
         image_url: imageUrl,
       }
-      delete update.id
-      if (i18n.language === "en") {
-        // The event response's source fields are localized by Accept-Language.
-        // This dialog edits only the active locale; omit stale English values
-        // from the Russian source fields on English saves.
-        delete update.title
-        delete update.description
-        delete update.event_type
-        delete update.location
-        delete update.about
+      const update = changedFields(next, openedDraft)
+      // The server accepts the two instants only as a pair.
+      if ("starts_at" in update || "ends_at" in update) {
+        update.starts_at = next.starts_at
+        update.ends_at = next.ends_at
       }
       await api.patch(`/events/${event.id}`, update)
       await queryClient.invalidateQueries({ queryKey: ["events", "detail", event.id] })
@@ -147,11 +147,10 @@ export function EventDetailEditDialog({
   }, [
     campusTimezone,
     draft,
+    openedDraft,
+    originalTimes,
     newImage,
     event.id,
-    event.starts_at,
-    event.ends_at,
-    i18n.language,
     queryClient,
     onSuccess,
     onError,

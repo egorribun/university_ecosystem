@@ -123,10 +123,8 @@ describe("EventDetailEditDialog", () => {
     expect(screen.getByLabelText("events:form.speaker")).toHaveValue("Dr. Petrova")
     await userEvent.setup().click(screen.getByRole("button", { name: "common:buttons.save" }))
     await waitFor(() => expect(mocks.patch).toHaveBeenCalled())
-    expect(mocks.patch).toHaveBeenCalledWith(
-      "/events/evt-1",
-      expect.objectContaining({ about: "New about", speaker: "Dr. Petrova" })
-    )
+    // Nothing was typed, so the refreshed values are not written back.
+    expect(mocks.patch.mock.calls[0]).toStrictEqual(["/events/evt-1", {}])
   })
 
   it("discards an unsaved draft when closed while mounted and resets to the current event on reopen", async () => {
@@ -247,23 +245,7 @@ describe("EventDetailEditDialog", () => {
     const user = userEvent.setup()
     await user.click(screen.getByRole("button", { name: "common:buttons.save" }))
     await waitFor(() => expect(mocks.patch).toHaveBeenCalled())
-    expect(mocks.patch).toHaveBeenCalledWith(
-      "/events/evt-1",
-      expect.objectContaining({
-        title: baseEvent.title,
-        title_en: "English title",
-        description: baseEvent.description,
-        description_en: "English description",
-        event_type: baseEvent.event_type,
-        event_type_en: "English type",
-        location: baseEvent.location,
-        location_en: "English room",
-        about: "Russian about",
-        about_en: "English about",
-        starts_at: localizedEvent.starts_at,
-        ends_at: localizedEvent.ends_at,
-      })
-    )
+    expect(mocks.patch.mock.calls[0]).toStrictEqual(["/events/evt-1", {}])
   })
 
   it("omits localized source fields from English saves and excludes response id", async () => {
@@ -282,21 +264,22 @@ describe("EventDetailEditDialog", () => {
     }
     renderDialog({ ...baseProps, event: localizedEvent })
 
+    for (const [label, value] of [
+      ["title_en", "New English title"],
+      ["description_en", "New English description"],
+      ["type_en", "New English type"],
+      ["location_en", "New English location"],
+    ]) {
+      fireEvent.change(screen.getByLabelText(`events:form.${label}`), { target: { value } })
+    }
     await userEvent.setup().click(screen.getByRole("button", { name: "common:buttons.save" }))
     await waitFor(() => expect(mocks.patch).toHaveBeenCalledOnce())
-    const payload = mocks.patch.mock.calls[0]?.[1] as Record<string, unknown>
-    expect(payload).toMatchObject({
-      title_en: "English source title",
-      description_en: "English source description",
-      event_type_en: "English source type",
-      location_en: "English source location",
-      about_en: "English source about",
-      starts_at: baseEvent.starts_at,
-      ends_at: baseEvent.ends_at,
+    expect(mocks.patch.mock.calls[0]?.[1]).toStrictEqual({
+      title_en: "New English title",
+      description_en: "New English description",
+      event_type_en: "New English type",
+      location_en: "New English location",
     })
-    for (const field of ["id", "title", "description", "event_type", "location", "about"]) {
-      expect(payload).not.toHaveProperty(field)
-    }
   })
 
   it("serializes changed campus wall times to UTC and blocks a DST gap", async () => {
@@ -355,15 +338,10 @@ describe("EventDetailEditDialog", () => {
     expect(screen.getByLabelText("events:form.type")).toHaveValue("lecture")
 
     const user = userEvent.setup()
+    await user.type(screen.getByLabelText("events:form.type"), " series")
     await user.click(screen.getByRole("button", { name: "common:buttons.save" }))
     await waitFor(() => expect(mocks.patch).toHaveBeenCalledOnce())
-    expect(mocks.patch).toHaveBeenCalledWith(
-      "/events/evt-1",
-      expect.objectContaining({
-        description: "Russian description",
-        event_type: "lecture",
-      })
-    )
+    expect(mocks.patch.mock.calls[0]?.[1]).toStrictEqual({ event_type: "lecture series" })
   })
 
   it("fires onClose when the cancel button is clicked", async () => {
@@ -387,12 +365,7 @@ describe("EventDetailEditDialog", () => {
       await waitFor(() =>
         expect(onSuccess).toHaveBeenCalledWith("events:card.messages.saveSuccess")
       )
-      expect(mocks.patch).toHaveBeenCalledWith(
-        "/events/evt-1",
-        expect.objectContaining({ image_url: baseEvent.image_url })
-      )
-      const payload = mocks.patch.mock.calls[0]?.[1] as Record<string, unknown>
-      expect(payload).not.toHaveProperty("id")
+      expect(mocks.patch.mock.calls[0]).toStrictEqual(["/events/evt-1", {}])
       expect(onClose).toHaveBeenCalledOnce()
       expect(invalidateQueries).toHaveBeenNthCalledWith(1, {
         queryKey: ["events", "detail", baseEvent.id],
@@ -675,5 +648,73 @@ describe("EventDetailEditDialog", () => {
       createObjectUrl.mockRestore()
       revokeObjectUrl.mockRestore()
     }
+  })
+})
+
+describe("EventDetailEditDialog saves only what was changed", () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    language.current = "en"
+    campusTimezone.current = "America/New_York"
+    mocks.patch.mockResolvedValue({ data: {} })
+  })
+
+  /** The body as the server reads it: JSON drops undefined keys. */
+  async function savedBody() {
+    await waitFor(() => expect(mocks.patch).toHaveBeenCalledOnce())
+    return JSON.parse(JSON.stringify(mocks.patch.mock.calls[0]?.[1])) as Record<string, unknown>
+  }
+
+  const save = () => screen.getByRole("button", { name: "common:buttons.save" })
+  const fill = (label: string, value: string) =>
+    fireEvent.change(screen.getByLabelText(label), { target: { value } })
+
+  it("sends nothing from an untouched form", async () => {
+    renderDialog()
+
+    fireEvent.click(save())
+
+    expect(await savedBody()).toStrictEqual({})
+  })
+
+  it("sends the one edited field and leaves what changed elsewhere meanwhile", async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const renderWith = (event: Event) => (
+      <QueryClientProvider client={client}>
+        <EventDetailEditDialog {...baseProps} event={event} />
+      </QueryClientProvider>
+    )
+    const { rerender } = render(renderWith(baseEvent))
+
+    fill("events:form.title_en", "New title")
+    // A refetch brings another editor's values while the form is open.
+    rerender(
+      renderWith({ ...baseEvent, speaker: "Dr. Petrova", starts_at: "2026-06-15T13:00:00Z" })
+    )
+    fireEvent.click(save())
+
+    expect(await savedBody()).toStrictEqual({ title_en: "New title" })
+  })
+
+  it.each([
+    ["events:form.start", "2026-06-15T09:00", "2026-06-15T13:00:00.000Z", baseEvent.ends_at],
+    ["events:form.end", "2026-06-15T13:00", baseEvent.starts_at, "2026-06-15T17:00:00.000Z"],
+  ])("sends both instants when %s was changed", async (label, value, startsAt, endsAt) => {
+    renderDialog()
+
+    fill(label, value)
+    fireEvent.click(save())
+
+    expect(await savedBody()).toStrictEqual({ starts_at: startsAt, ends_at: endsAt })
+  })
+
+  it("sends no dates once a changed time is typed back", async () => {
+    renderDialog()
+
+    fill("events:form.start", "2026-06-15T09:00")
+    fill("events:form.start", "2026-06-15T10:00")
+    fireEvent.click(save())
+
+    expect(await savedBody()).toStrictEqual({})
   })
 })
