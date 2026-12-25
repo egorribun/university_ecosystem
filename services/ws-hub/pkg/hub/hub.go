@@ -2124,6 +2124,22 @@ func sequencedChatUndeliverableReason(wsMsg *Message) string {
 	return ""
 }
 
+// replaceOversizedChatPayload replaces an oversized message payload with a
+// replay checkpoint while keeping routing, audience, and sequence metadata.
+func replaceOversizedChatPayload(wsMsg *Message) string {
+	checkpointPayload, err := hubJSONMarshalFunc(map[string]any{
+		"type":             "replay_checkpoint",
+		"chat_id":          wsMsg.Room,
+		"refresh_required": true,
+	})
+	if err != nil {
+		return "checkpoint marshal failed"
+	}
+	wsMsg.Payload = checkpointPayload
+	wsMsg.marshaledData = nil
+	return sequencedChatUndeliverableReason(wsMsg)
+}
+
 // rejectUndeliverableSequencedChat terminates the message instead of
 // acknowledging it, then resynchronizes the room: connected clients reconnect
 // and resume from their last delivered sequence instead of continuing past the
@@ -2144,7 +2160,11 @@ func (h *Hub) enqueueChatDelivery(
 	requireSequence bool,
 ) {
 	if requireSequence && wsMsg.replaySequence() > 0 {
-		if reason := sequencedChatUndeliverableReason(wsMsg); reason != "" {
+		reason := sequencedChatUndeliverableReason(wsMsg)
+		if reason == "oversized" {
+			reason = replaceOversizedChatPayload(wsMsg)
+		}
+		if reason != "" {
 			h.rejectUndeliverableSequencedChat(ctx, msg, wsMsg, reason)
 			return
 		}

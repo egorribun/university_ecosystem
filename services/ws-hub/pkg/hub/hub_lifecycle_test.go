@@ -39,9 +39,10 @@ func TestSafeJetStreamHelpers_RecordSuccessfulOperations(t *testing.T) {
 	assert.Equal(t, beforeNak+1, testutil.ToFloat64(JetStreamNaksTotal))
 }
 
-// a sequenced chat message that cannot be broadcast must not be
-// acknowledged. The ACK would advance JetStream past a message no client
-// receives, leaving a silent gap in the replay sequence.
+// Oversized sequenced chat messages are replaced with a replay checkpoint and
+// acknowledged. Other undeliverable sequenced messages must not be
+// acknowledged, because the ACK would advance JetStream past a message no
+// client receives and leave a silent gap in the replay sequence.
 func TestEnqueueChatDelivery_UndeliverableSequencedMessageIsNotAcknowledged(t *testing.T) {
 	sequencedMessage := func(payloadBytes int) (*nats.Msg, *Message) {
 		payload := json.RawMessage(`"` + strings.Repeat("x", payloadBytes) + `"`)
@@ -66,7 +67,7 @@ func TestEnqueueChatDelivery_UndeliverableSequencedMessageIsNotAcknowledged(t *t
 		return h
 	}
 
-	t.Run("oversized sequenced message is terminated and never acknowledged", func(t *testing.T) {
+	t.Run("oversized sequenced message is replaced with replay checkpoint and acknowledged", func(t *testing.T) {
 		oldAck, oldTerm := jetStreamAckFunc, jetStreamTermFunc
 		t.Cleanup(func() { jetStreamAckFunc, jetStreamTermFunc = oldAck, oldTerm })
 		var acks, terms int
@@ -79,10 +80,15 @@ func TestEnqueueChatDelivery_UndeliverableSequencedMessageIsNotAcknowledged(t *t
 		before := testutil.ToFloat64(BroadcastDropsTotal)
 		h.enqueueChatDelivery(t.Context(), natsMsg, wsMsg, "", true)
 
-		assert.Equal(t, 0, acks, "an undeliverable sequenced message must not be acknowledged")
-		assert.Equal(t, 1, terms, "the poison message must be terminated, not redelivered")
-		assert.Empty(t, h.Broadcast, "an undeliverable message must not reach the broadcast queue")
-		assert.Equal(t, before+1, testutil.ToFloat64(BroadcastDropsTotal))
+		assert.Equal(t, 1, acks, "an oversized sequenced message replaced with a checkpoint must be acknowledged")
+		assert.Equal(t, 0, terms, "an oversized sequenced message must not be terminated")
+		require.Len(t, h.Broadcast, 1, "the replacement checkpoint must reach the broadcast queue")
+		assert.Equal(t, before, testutil.ToFloat64(BroadcastDropsTotal))
+		queued := <-h.Broadcast
+		assert.JSONEq(t, `{"type":"replay_checkpoint","chat_id":"room-1","refresh_required":true}`, string(queued.Payload))
+		require.NotNil(t, queued.MessageReplayMetadata)
+		assert.Equal(t, uint64(42), queued.Seq)
+		assert.Equal(t, "CHAT_EVENTS", queued.Stream)
 	})
 
 	t.Run("deliverable sequenced message is enqueued and acknowledged", func(t *testing.T) {

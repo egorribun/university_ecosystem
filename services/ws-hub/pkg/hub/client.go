@@ -1360,6 +1360,11 @@ func (c *Client) deliverValidOfflineMessage(
 	if err != nil {
 		return c.terminateOfflineMessage(ctx, msg, nil, err)
 	}
+	if len(data) > maxBroadcastBytes {
+		return c.deliverOfflineAudienceCheckpoint(
+			ctx, room, msg, stream, sequence, maxSequence, true,
+		)
+	}
 	if !c.sendReplayWithRetry(ctx, data) {
 		c.nakOfflineReplay(ctx, msg)
 		return false
