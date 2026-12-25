@@ -5,6 +5,7 @@ from datetime import UTC, datetime, timedelta
 from unittest.mock import MagicMock
 
 import pytest
+from fastapi import Request
 
 from app.auth import fingerprint as fingerprint_module
 from app.auth.fingerprint import (
@@ -490,3 +491,99 @@ def test_oldest_event_leaves_the_history_when_it_is_full(monkeypatch):
 
     assert [event.user_id for event in detector.get_recent_events()] == users[1:]
     assert detector.get_recent_events(users[0]) == []
+
+
+@pytest.mark.parametrize(
+    ("header", "language"),
+    [
+        ("de;q=0.9", "de"),
+        ("de;a;b", "de"),
+        (" FR ;q=1, en", "fr"),
+        ("en-US,de", "en"),
+        ("zh-Hant-TW", "zh"),
+        ("a" * 101, "a" * 100),
+    ],
+)
+def test_the_session_language_is_the_first_locale_without_region(header, language):
+    request = Request(
+        {"type": "http", "headers": [(b"accept-language", header.encode())]}
+    )
+
+    assert extract_fingerprint(request).accept_language == language
+
+
+def test_a_request_without_browser_headers_has_an_empty_device():
+    fingerprint = extract_fingerprint(Request({"type": "http", "headers": []}))
+
+    assert (fingerprint.user_agent, fingerprint.accept_language) == ("", "")
+
+
+def test_the_hash_follows_the_browser_and_the_language():
+    def of(agent: str, language: str) -> SessionFingerprint:
+        return extract_fingerprint(
+            Request(
+                {
+                    "type": "http",
+                    "headers": [
+                        (b"user-agent", agent.encode()),
+                        (b"accept-language", language.encode()),
+                    ],
+                }
+            )
+        )
+
+    first = of("one", "en")
+    assert len({first.fingerprint_hash, of("two", "en").fingerprint_hash}) == 2
+    assert len({first.fingerprint_hash, of("one", "de").fingerprint_hash}) == 2
+    assert of("a" * 501, "en").user_agent == "a" * 500
+
+
+@pytest.mark.parametrize(("elapsed", "reported"), [(60.0, True), (60.5, False)])
+def test_an_address_change_is_reported_up_to_a_minute(elapsed, reported):
+    detector = SuspiciousActivityDetector()
+
+    with captured_log_events(fingerprint_module) as events:
+        event = detector.check_rapid_location_change(
+            uuid.UUID(int=7),
+            uuid.UUID(int=8),
+            "192.0.2.1",
+            "192.0.2.2",
+            elapsed,
+        )
+
+    if not reported:
+        assert (event, events) == (None, [])
+        return
+    assert event.session_id == uuid.UUID(int=8)
+    assert event.timestamp.utcoffset() == timedelta(0)
+    assert event.details == {
+        "previous_ip": "192.0.2.1",
+        "current_ip": "192.0.2.2",
+        "elapsed_seconds": 60.0,
+    }
+    assert events == [
+        {
+            "event": "Rapid IP change detected",
+            "log_level": "info",
+            "extra": {
+                "event": "suspicious_activity",
+                "user_id": uuid.UUID(int=7),
+                "event_type": "rapid_ip_change",
+                "severity": "medium",
+                "timestamp": event.timestamp.isoformat(),
+                "elapsed_seconds": 60.0,
+            },
+        }
+    ]
+
+
+def test_a_mismatch_event_names_the_session_it_happened_in():
+    event = SuspiciousActivityDetector().check_fingerprint_mismatch(
+        uuid.UUID(int=7),
+        uuid.UUID(int=8),
+        _fingerprint("a"),
+        _fingerprint("b", agent="other"),
+    )
+
+    assert event is not None
+    assert event.session_id == uuid.UUID(int=8)
