@@ -43,6 +43,8 @@ async def test_attendance_rows_name_only_current_registrations(
     owner = await user_factory()
     registered_at = now - timedelta(days=5)
     starts = {
+        "dropped from history": previous_start - timedelta(days=10),
+        "first moment of the window": window_start,
         "previous window": previous_start + timedelta(days=10),
         "missed": window_start + timedelta(days=10),
         "attended": window_start + timedelta(days=20),
@@ -53,14 +55,19 @@ async def test_attendance_rows_name_only_current_registrations(
             starts_at=when,
             ends_at=when + timedelta(hours=1),
             event_type="workshop",
-            is_active=True,
+            is_active=title != "dropped from history",
             created_by=owner.id,
         )
         for title, when in starts.items()
     }
     db_session.add_all(events.values())
     await db_session.flush()
-    for title in ("previous window", "attended"):
+    for title in (
+        "dropped from history",
+        "first moment of the window",
+        "previous window",
+        "attended",
+    ):
         secret = attendance_tokens.generate_secret()
         db_session.add(
             models.EventAttendance(
@@ -88,6 +95,11 @@ async def test_attendance_rows_name_only_current_registrations(
         )
         for row in rows
     } == {
+        starts["first moment of the window"]: (
+            True,
+            "first moment of the window",
+            registered_at,
+        ),
         starts["previous window"]: (True, None, None),
         starts["missed"]: (False, None, None),
         starts["attended"]: (True, "attended", registered_at),
