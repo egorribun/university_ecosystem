@@ -204,3 +204,25 @@ async def test_a_subject_that_is_no_uuid_gets_no_session(
         "Subject (sub) must be a valid UUID for session persistence"
     )
     assert backend.registered == []
+
+
+@pytest.mark.asyncio
+async def test_an_issued_session_records_when_the_second_factor_passed(
+    db_session: AsyncSession, user_factory, backend: _Backend
+) -> None:
+    completed_at = datetime(2026, 6, 1, 10, 0, tzinfo=UTC)
+    verified_at = datetime(2026, 6, 1, 10, 5, tzinfo=UTC)
+    user = await user_factory(is_active=True)
+
+    _, session = await _service(db_session).create_access_token(
+        user.id,
+        metadata={
+            "mfa_completed_at": completed_at,
+            "mfa_verified_at": verified_at,
+        },
+    )
+
+    assert (session.mfa_completed_at, session.mfa_verified_at) == (
+        completed_at,
+        verified_at,
+    )
