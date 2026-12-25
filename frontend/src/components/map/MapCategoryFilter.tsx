@@ -24,7 +24,7 @@ export function MapCategoryFilter({ active, onChange }: MapCategoryFilterProps) 
     const radios = Array.from(group.querySelectorAll<HTMLButtonElement>('[role="radio"]'))
     const focusedIndex = radios.indexOf(event.currentTarget)
 
-    if (focusedIndex < 0 || radios.length === 0) return
+    if (focusedIndex < 0) return
 
     let nextIndex: number
     if (event.key === "Home") {

@@ -614,4 +614,42 @@ describe("InstallPrompt mutation contracts", () => {
       expect(screen.queryByText("system:installPrompt.installTitle")).not.toBeInTheDocument()
     })
   })
+
+  it("loads the namespace of the push education texts", () => {
+    render(<InstallPrompt />)
+
+    const namespaces = state.translationCalls
+      .filter((call) => call.key === "__namespace__")
+      .flatMap((call) => call.options?.namespaces)
+    expect(namespaces).toContain("notifications")
+  })
+
+  it("follows the visual viewport only while a panel is shown", async () => {
+    const viewport = Object.assign(new EventTarget(), { width: 300, offsetLeft: 40 })
+    const listen = vi.spyOn(viewport, "addEventListener")
+    Object.defineProperty(window, "visualViewport", { configurable: true, value: viewport })
+    state.pushPrefs = createPushPrefs({ pushSupported: false })
+
+    render(<InstallPrompt />)
+    expect(listen).not.toHaveBeenCalled()
+
+    await firePrompt()
+    expect(listen).toHaveBeenCalledWith("scroll", expect.any(Function))
+    Reflect.deleteProperty(window, "visualViewport")
+  })
+
+  it("leaves the panel in its place within half a pixel of a full viewport", async () => {
+    const clientWidth = document.documentElement.clientWidth
+    const viewport = Object.assign(new EventTarget(), {
+      width: clientWidth - 0.5,
+      offsetLeft: 0.5,
+    })
+    Object.defineProperty(window, "visualViewport", { configurable: true, value: viewport })
+
+    render(<InstallPrompt />)
+    await firePrompt()
+
+    expect(findPromptRoot().style.width).toBe("")
+    Reflect.deleteProperty(window, "visualViewport")
+  })
 })

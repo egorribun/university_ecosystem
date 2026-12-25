@@ -192,4 +192,20 @@ describe("AchievementsEditor dates and rows", () => {
     expect(linkInput).toHaveValue("https://example.test/cert")
     expect(stored()).toBe("Award|Org|2026-04|https://example.test/cert")
   })
+
+  it("shows a year-only date with an empty month and keeps it as written", () => {
+    renderHarness("Award | Faculty | 2024")
+
+    const record = getRecord(0)
+    expect(monthOf(record)).toHaveValue("")
+    expect(yearOf(record)).toHaveValue("2024")
+    expect(stored()).toBe("Award | Faculty | 2024")
+  })
+
+  it("gives every date control of every record its own id", () => {
+    renderHarness("First | Faculty | 2024-01\nSecond | Faculty | 2025-02")
+
+    const ids = records().flatMap((record) => [monthOf(record).id, yearOf(record).id])
+    expect(new Set(ids).size).toBe(4)
+  })
 })
