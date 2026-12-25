@@ -11,6 +11,7 @@ import hmac
 import socket
 import uuid
 from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -145,6 +146,169 @@ class TestGraphQLTypeConverters:
 
         result = _event_to_type(event)
         assert result.title == "Test Event"
+
+    def test_converters_copy_every_field_and_mask_the_email(self):
+        from app.graphql.queries import _event_to_type, _news_to_type
+        from app.graphql.types import EventType, NewsType, UserType
+
+        created = datetime(2026, 1, 2, 3, 4, tzinfo=UTC)
+        later = created + timedelta(days=1)
+        user = SimpleNamespace(
+            id=uuid.UUID(int=1),
+            email="author@example.com",
+            profile=SimpleNamespace(full_name="Author Name"),
+            is_active=False,
+            created_at=created,
+        )
+        public_user = UserType(
+            id=str(user.id),
+            email=None,
+            full_name="Author Name",
+            is_active=False,
+            created_at=created,
+        )
+        news = SimpleNamespace(
+            id=uuid.UUID(int=2),
+            title="Title",
+            content="Body",
+            summary="Short",
+            image_url="/media/news.png",
+            created_at=created,
+            updated_at=later,
+            likes_count=7,
+            comments_count=3,
+        )
+        event = SimpleNamespace(
+            id=uuid.UUID(int=3),
+            title="Meetup",
+            description="About",
+            location="Room 1",
+            starts_at=later,
+            ends_at=later + timedelta(hours=1),
+            is_active=False,
+            image_url="/media/event.png",
+            attendees_count=4,
+            max_attendees=20,
+            created_at=created,
+        )
+
+        assert _news_to_type(news, author=user) == NewsType(
+            id=str(news.id),
+            title="Title",
+            content="Body",
+            summary="Short",
+            image_url="/media/news.png",
+            author=public_user,
+            created_at=created,
+            updated_at=later,
+            likes_count=7,
+            comments_count=3,
+        )
+        assert _event_to_type(event, organizer=user) == EventType(
+            id=str(event.id),
+            title="Meetup",
+            description="About",
+            location="Room 1",
+            start_time=later,
+            end_time=later + timedelta(hours=1),
+            is_active=False,
+            image_url="/media/event.png",
+            organizer=public_user,
+            attendees_count=4,
+            max_attendees=20,
+            created_at=created,
+        )
+
+    def test_converters_default_the_optional_fields_of_sparse_rows(self):
+        from app.graphql.queries import _event_to_type, _news_to_type, _user_to_type
+        from app.graphql.types import EventType, NewsType, UserType
+
+        created = datetime(2026, 1, 2, 3, 4, tzinfo=UTC)
+        user = SimpleNamespace(
+            id=uuid.UUID(int=1),
+            email="sparse@example.com",
+            is_active=True,
+            created_at=created,
+        )
+        news = SimpleNamespace(
+            id=uuid.UUID(int=2), title="T", content="C", created_at=created
+        )
+        event = SimpleNamespace(
+            id=uuid.UUID(int=3), title="E", starts_at=created, created_at=created
+        )
+
+        assert _user_to_type(user) == UserType(
+            id=str(user.id),
+            email=None,
+            full_name=None,
+            is_active=True,
+            created_at=created,
+        )
+        assert _news_to_type(news) == NewsType(
+            id=str(news.id),
+            title="T",
+            content="C",
+            summary=None,
+            image_url=None,
+            author=None,
+            created_at=created,
+            updated_at=None,
+            likes_count=0,
+            comments_count=0,
+        )
+        assert _event_to_type(event) == EventType(
+            id=str(event.id),
+            title="E",
+            description=None,
+            location=None,
+            start_time=created,
+            end_time=None,
+            is_active=True,
+            image_url=None,
+            organizer=None,
+            attendees_count=0,
+            max_attendees=None,
+            created_at=created,
+        )
+
+    @pytest.mark.parametrize(
+        ("selected_fields", "expected"),
+        [
+            (None, True),
+            ([SimpleNamespace(name="totalCount")], True),
+            (
+                [
+                    SimpleNamespace(
+                        name="news",
+                        selections=[
+                            SimpleNamespace(
+                                name="pageInfo",
+                                selections=[SimpleNamespace(name="total_count")],
+                            )
+                        ],
+                    )
+                ],
+                True,
+            ),
+            (
+                [
+                    SimpleNamespace(
+                        name="news", selections=[SimpleNamespace(name="items")]
+                    )
+                ],
+                False,
+            ),
+        ],
+        ids=["no-metadata", "direct", "nested", "not-selected"],
+    )
+    def test_total_count_is_requested_only_when_selected(
+        self, selected_fields, expected
+    ):
+        from app.graphql.queries import _requests_total_count
+
+        info = SimpleNamespace(selected_fields=selected_fields)
+
+        assert _requests_total_count(info) is expected
 
 
 # ===========================================================================
