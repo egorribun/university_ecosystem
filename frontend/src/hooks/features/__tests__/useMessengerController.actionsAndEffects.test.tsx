@@ -1,6 +1,6 @@
 import { act, cleanup, render, renderHook, waitFor } from "@testing-library/react"
 import { notifyManager, QueryClient } from "@tanstack/react-query"
-import { useLayoutEffect, useRef } from "react"
+import { Suspense, use, useLayoutEffect, useRef, type ReactNode } from "react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import enCommon from "@/i18n/locales/en/common.json"
 import enMessenger from "@/i18n/locales/en/messenger.json"
@@ -1270,6 +1270,71 @@ describe("useMessengerController — profile scoping, edit generations, reaction
 
     expect(controllerBox.current?.profileUser).toBeNull()
     expect(controllerBox.current?.getOtherParticipant(dmChat)?.id).toBe("user-1")
+  })
+
+  it("keeps the editor closed when an edit fails while the screen is back on its loading fallback", async () => {
+    mocks.paramsRef.current = { chatId: "chat-1" }
+    mocks.chatApi.getChats.mockResolvedValue({
+      items: [makeChat("chat-1")],
+      has_more: false,
+      next_cursor: null,
+    })
+    mocks.chatApi.getMessages.mockResolvedValue({
+      items: [makeMessage("m-1", { content: "first" })],
+      has_more: false,
+      next_cursor: null,
+    })
+    let rejectEdit!: (error: Error) => void
+    mocks.chatApi.editMessage.mockImplementation(
+      () =>
+        new Promise((_resolve, reject) => {
+          rejectEdit = reject
+        })
+    )
+
+    let suspendFor: Promise<void> | null = null
+    const Gate = () => {
+      if (suspendFor) use(suspendFor)
+      return null
+    }
+    const { HookWrapper } = createHarness()
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <HookWrapper>
+        <Suspense fallback={null}>
+          <Gate />
+          {children}
+        </Suspense>
+      </HookWrapper>
+    )
+    const { result, rerender } = renderHook(() => useMessengerController(), { wrapper })
+    await waitFor(() => expect(result.current.messages).toHaveLength(1))
+
+    act(() => {
+      result.current.handleEditMessage("m-1", "first")
+    })
+    act(() => {
+      result.current.setEditingMessageContent("first updated")
+    })
+    act(() => {
+      result.current.handleSaveEdit("m-1")
+    })
+    await waitFor(() => expect(rejectEdit).toBeTypeOf("function"))
+
+    let resume!: () => void
+    suspendFor = new Promise<void>((resolve) => (resume = resolve))
+    await act(async () => rerender())
+    await act(async () => {
+      rejectEdit(new Error("edit failed while hidden"))
+    })
+    await flushQueryNotifications()
+    await act(async () => {
+      suspendFor = null
+      rerender()
+      resume()
+    })
+
+    expect(result.current.editingMessageId).toBeNull()
+    expect(result.current.editingMessageContent).toBe("")
   })
 
   it("ignores whitespace-only edits and prevents a stale failed edit from overwriting after a newer edit save", async () => {

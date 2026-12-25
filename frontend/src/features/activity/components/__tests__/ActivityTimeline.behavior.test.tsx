@@ -214,7 +214,7 @@ describe("ActivityTimeline today and yesterday", () => {
 })
 
 describe("ActivityTimeline rows", () => {
-  it("renders a new row when only the course of an attendance entry changes", () => {
+  it("plays the entry animation again when only the course of an attendance entry changes", () => {
     const row = (course: string) => ({
       attendance: attendanceStats([{ date: "2026-02-10", status: "present", course }]),
     })
@@ -223,7 +223,7 @@ describe("ActivityTimeline rows", () => {
 
     rerenderTimeline(row("Physics"))
 
-    // A new row plays its entry animation again, so the change is noticed.
+    // The entry animation is a CSS animation of the row, so only a new row element plays it.
     expect(screen.getByRole("article")).not.toBe(before)
     expect(titles()).toEqual(["Physics — registered"])
   })

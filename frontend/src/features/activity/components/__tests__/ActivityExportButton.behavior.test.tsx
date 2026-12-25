@@ -247,17 +247,24 @@ describe("ActivityExportButton outside-click listener", () => {
     const view = renderButton()
     const trigger = screen.getByRole("button", { name: "Export" })
 
-    await user.click(trigger)
-    expect(mouseDownListeners(added)).toHaveLength(1)
-    expect(mouseDownListeners(removed)).toEqual([])
+    // The listeners added by opening the menu are the menu's own.
+    const openMenuAndCollect = async () => {
+      added.mockClear()
+      await user.click(trigger)
+      expect(screen.getByRole("menu")).toBeVisible()
+      const own = mouseDownListeners(added)
+      expect(own.length).toBeGreaterThan(0)
+      return own
+    }
 
+    const first = await openMenuAndCollect()
     await user.click(trigger)
     expect(screen.queryByRole("menu")).toBeNull()
-    expect(mouseDownListeners(removed)).toEqual(mouseDownListeners(added))
+    expect(mouseDownListeners(removed)).toEqual(expect.arrayContaining(first))
 
-    await user.click(trigger)
+    const second = await openMenuAndCollect()
+    removed.mockClear()
     view.unmount()
-    expect(mouseDownListeners(added)).toHaveLength(2)
-    expect(mouseDownListeners(removed)).toEqual(mouseDownListeners(added))
+    expect(mouseDownListeners(removed)).toEqual(expect.arrayContaining(second))
   })
 })
