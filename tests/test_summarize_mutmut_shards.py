@@ -24,6 +24,7 @@ def _shard(
     primary: dict[str, str] | None = None,
     survivors: dict[str, float] | None = None,
     reason: str | None = None,
+    cut: tuple[str, ...] = (),
 ) -> None:
     evidence = root / f"ns-mutmut-shard-77-1-{number}" / "mutmut-exact-evidence"
     evidence.mkdir(parents=True)
@@ -42,7 +43,21 @@ def _shard(
         )
     if survivors is not None:
         (evidence / "confirmation.json").write_text(
-            json.dumps({"survivors": survivors}), encoding="utf-8"
+            json.dumps(
+                {
+                    "survivors": survivors,
+                    "rounds": {
+                        name: {
+                            "mapped_tests": 2,
+                            "mapped_seconds": seconds,
+                            "run_tests": 1 if name in cut else 2,
+                            "run_seconds": seconds / 3 if name in cut else seconds,
+                        }
+                        for name, seconds in survivors.items()
+                    },
+                }
+            ),
+            encoding="utf-8",
         )
 
 
@@ -79,6 +94,7 @@ def test_the_two_passes_decide_each_mutant_together(tmp_path) -> None:
     assert shard["mutants"] == {
         "killed": [("a.confirmed_kill", ""), ("a.kill", "")],
         "confirmed_survivor": [("a.survivor", "")],
+        "cut_survivor": [],
         "not_confirmed": [("a.too_dear", "7200")],
         "suspicious": [("a.suspicious", "")],
         "unmeasured": [],
@@ -225,3 +241,41 @@ def test_the_report_prints_method_names_under_a_narrow_locale(
 
     sys.stdout.flush()
     assert f"- `{name}`" in raw.getvalue().decode("utf-8")
+
+
+def test_a_survivor_of_a_cut_map_is_counted_and_named(
+    tmp_path, monkeypatch, capsys
+) -> None:
+    root = tmp_path / "shards"
+    names = {"c.whole": "survived", "c.part": "survived"}
+    _shard(
+        root,
+        4,
+        primary=names,
+        survivors={"c.whole": 30.0, "c.part": 90.0},
+        final=names,
+        cut=("c.part",),
+    )
+    output = tmp_path / "summary"
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "summarize_mutmut_shards.py",
+            "--input-root",
+            str(root),
+            "--expected-shards",
+            "128",
+            "--output-dir",
+            str(output),
+        ],
+    )
+
+    main()
+
+    markdown = capsys.readouterr().out
+    assert "| Survived, only a part of the test map ran | 1 |" in markdown
+    assert "- `c.part`: cut: ran 30 of 90 s" in markdown
+    totals = json.loads((output / "summary.json").read_text(encoding="utf-8"))
+    assert totals["totals"]["cut_survivor"] == 1
+    assert totals["totals"]["confirmed_survivor"] == 1

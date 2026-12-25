@@ -28,6 +28,7 @@ from typing import Any
 
 if not __package__:  # pragma: no cover - direct CI script entry point
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from scripts.mutmut_controlled_runner import estimated_seconds
 from scripts.mutmut_shard_budget import (
     CONTROL_CYCLE_RESERVE_SECONDS,
     METADATA_AND_STARTUP_RESERVE_SECONDS,
@@ -853,6 +854,54 @@ def _repack_budget_frontier(
     return search(remaining, 0)
 
 
+# Start-up of one worker run, on top of the measured seconds of its tests.
+_CONFIRMATION_RUN_OVERHEAD_SECONDS = 4.0
+
+
+class _ConfirmationLoads:
+    """The confirmation time of every shard if all its mutants survive.
+
+    Each mutant runs its whole map once, and every function needs one more run of
+    the same tests on unmutated code in each shard that holds it.
+    """
+
+    def __init__(self, costs: Mapping[str, float], num_shards: int) -> None:
+        self._costs = costs
+        self.loads = [0.0] * num_shards
+        self._functions: list[set[str]] = [set() for _ in range(num_shards)]
+
+    def after(self, index: int, name: str) -> float:
+        run = self._costs[name] + _CONFIRMATION_RUN_OVERHEAD_SECONDS
+        control = name.partition("__mutmut_")[0] not in self._functions[index]
+        return self.loads[index] + run * (2 if control else 1)
+
+    def add(self, index: int, name: str) -> None:
+        self.loads[index] = self.after(index, name)
+        self._functions[index].add(name.partition("__mutmut_")[0])
+
+    def reset(self, shards: Sequence[Sequence[str]]) -> None:
+        for index, names in enumerate(shards):
+            self.loads[index] = 0.0
+            self._functions[index] = set()
+            for name in names:
+                self.add(index, name)
+
+
+def _confirmation_seconds(
+    mutant_names: Sequence[str], stats_path: Path
+) -> dict[str, float]:
+    """Return the seconds of each mutant's whole map in the complete stats."""
+
+    tests_by_function, durations = _load_stats(stats_path)
+    return estimated_seconds(
+        mutant_names,
+        {
+            "tests_by_mangled_function_name": tests_by_function,
+            "duration_by_test": durations,
+        },
+    )
+
+
 def plan_mutant_shards_with_budget(
     estimates: Sequence[MutantEstimate],
     tests_by_mangled_function_name: Mapping[str, Sequence[str]],
@@ -863,6 +912,7 @@ def plan_mutant_shards_with_budget(
     control_cycle_reserve_seconds: int,
     metadata_and_startup_reserve_seconds: int,
     max_timeout_seconds: int,
+    confirmation_seconds: Mapping[str, float] | None = None,
 ) -> list[list[str]]:
     """Balance exact mutants against the full stats-derived timeout model.
 
@@ -875,6 +925,9 @@ def plan_mutant_shards_with_budget(
     returning the fixed-width logical plan. A bounded deterministic
     rebalancing pass repairs small greedy dead ends without turning the normal
     planning path into an unbounded bin-packing search.
+
+    With ``confirmation_seconds`` the timeout model only limits a shard: each
+    mutant goes to the shard whose confirmation it makes the least long.
     """
 
     if (
@@ -926,9 +979,18 @@ def plan_mutant_shards_with_budget(
         )
         for _ in range(num_shards)
     ]
+    confirmation = (
+        None
+        if confirmation_seconds is None
+        else _ConfirmationLoads(confirmation_seconds, num_shards)
+    )
     ordered = sorted(
         normalized,
-        key=lambda item: (-item.estimate_exact_seconds, item.name),
+        key=lambda item: (
+            0.0 if confirmation_seconds is None else -confirmation_seconds[item.name],
+            -item.estimate_exact_seconds,
+            item.name,
+        ),
     )
 
     # Seeding one expensive mutant per bucket prevents the dominant watchdog
@@ -953,10 +1015,40 @@ def plan_mutant_shards_with_budget(
 
     # ``zip`` above only checked prospective values.  Apply the seed in a
     # second pass so the candidate evaluation stays side-effect free.
-    for bucket, mutant in zip(buckets, ordered[:seed_count], strict=False):
+    for index, (bucket, mutant) in enumerate(
+        zip(buckets, ordered[:seed_count], strict=False)
+    ):
         _add_budget_mutant(bucket, mutant, duration_by_test)
+        if confirmation is not None:
+            confirmation.add(index, mutant.name)
 
     for mutant in ordered[seed_count:]:
+        if confirmation is not None:
+            chosen = next(
+                (
+                    index
+                    for _load, index in sorted(
+                        (confirmation.after(index, mutant.name), index)
+                        for index in range(num_shards)
+                    )
+                    if _budget_bin_upper_bound(
+                        buckets[index],
+                        mutant,
+                        durations=duration_by_test,
+                        max_children=max_children,
+                        control_cycle_reserve_seconds=control_cycle_reserve_seconds,
+                        metadata_and_startup_reserve_seconds=(
+                            metadata_and_startup_reserve_seconds
+                        ),
+                    )
+                    <= max_timeout_seconds
+                ),
+                None,
+            )
+            if chosen is not None:
+                _add_budget_mutant(buckets[chosen], mutant, duration_by_test)
+                confirmation.add(chosen, mutant.name)
+                continue
         candidate_bounds = [
             (
                 _budget_bin_lower_bound(
@@ -1026,9 +1118,13 @@ def plan_mutant_shards_with_budget(
                 _budget_bin_from_mutants(mutants, duration_by_test)
                 for mutants in repaired
             ]
+            if confirmation is not None:
+                confirmation.reset([bucket.names for bucket in buckets])
             continue
         selected_index = best_candidate[2]
         _add_budget_mutant(buckets[selected_index], mutant, duration_by_test)
+        if confirmation is not None:
+            confirmation.add(selected_index, mutant.name)
 
     # The candidate loop uses an inexpensive conservative upper bound.  The
     # canonical helper remains authoritative and must agree for every nonempty
@@ -1156,6 +1252,14 @@ def _parse_args() -> argparse.Namespace:
         ),
     )
     parser.add_argument(
+        "--confirmation-stats",
+        type=Path,
+        help=(
+            "complete test map of the survivor confirmation; balances the shards "
+            "by its cost and needs --max-timeout-seconds"
+        ),
+    )
+    parser.add_argument(
         "--reuse-generated-universe",
         action="store_true",
         help="validate and reuse the extracted generation artifact",
@@ -1195,6 +1299,8 @@ def _parse_args() -> argparse.Namespace:
         parser.error("--metadata-startup-reserve-seconds must be non-negative")
     if args.max_timeout_seconds is not None and args.max_timeout_seconds < 1:
         parser.error("--max-timeout-seconds must be positive")
+    if args.confirmation_stats is not None and args.max_timeout_seconds is None:
+        parser.error("--confirmation-stats needs --max-timeout-seconds")
     return args
 
 
@@ -1450,6 +1556,14 @@ def main() -> None:
             control_cycle_reserve_seconds=args.control_cycle_reserve_seconds,
             metadata_and_startup_reserve_seconds=args.metadata_startup_reserve_seconds,
             max_timeout_seconds=args.max_timeout_seconds,
+            confirmation_seconds=(
+                None
+                if args.confirmation_stats is None
+                else _confirmation_seconds(
+                    [estimate.name for estimate in estimates],
+                    args.confirmation_stats,
+                )
+            ),
         )
     _finish_progress(
         "planning",
