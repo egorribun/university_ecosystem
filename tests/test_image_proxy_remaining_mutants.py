@@ -2,14 +2,15 @@
 
 import hashlib
 import io
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from PIL import Image
 
 from app.services import image_proxy
 from app.services.image_proxy import _cache_encode, get_transformed_image
-from app.services.storage import StorageBackend
+from app.services.storage import S3Storage, StorageBackend
+from app.utils.images import ImagePixelLimitError
 from tests.helpers.log_events import captured_log_events
 
 
@@ -115,3 +116,39 @@ async def test_corrupt_cached_image_is_reported_evicted_and_read_from_storage(
             }
         )
     assert events == expected
+
+
+@pytest.mark.asyncio
+async def test_one_event_loop_keeps_one_admission_limit_while_it_is_held() -> None:
+    runtime = image_proxy._ImageTransformRuntime(1)
+    try:
+        slots = runtime.slots_for_running_loop()
+
+        assert runtime.slots_for_running_loop() is slots
+        assert runtime.original_slots_for_running_loop() is not slots
+    finally:
+        runtime.executor.shutdown(wait=False)
+
+
+def test_an_object_store_is_read_by_raw_key_and_local_files_by_public_path() -> None:
+    object_store = S3Storage(bucket="uploads", base_url="/api/v1/img", client=object())
+    local = MagicMock(spec=StorageBackend)
+
+    assert image_proxy._backend_source_path(object_store, "/avatars/a.png") == (
+        "avatars/a.png"
+    )
+    assert image_proxy._backend_source_path(local, "avatars/a.png") == "/avatars/a.png"
+
+
+def test_a_decoder_bomb_met_while_transforming_reports_the_pixel_budget(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def refuse(*args: object, **kwargs: object) -> None:
+        raise Image.DecompressionBombError("decoder bomb")
+
+    monkeypatch.setattr(image_proxy.Image, "open", refuse)
+
+    with pytest.raises(ImagePixelLimitError) as refused:
+        image_proxy._process_image(b"bomb", None, "webp", max_pixels=77)
+
+    assert refused.value.max_pixels == 77
