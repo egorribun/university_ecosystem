@@ -261,6 +261,8 @@ type Hub struct {
 	jwksRefreshCancels map[uint64]context.CancelFunc
 	// maxClients caps the number of concurrently connected WebSocket clients.
 	maxClients int
+	// maxConnectionsPerUser caps concurrently connected clients for one user.
+	maxConnectionsPerUser int
 	// broadcastWorkers is the size of the broadcast goroutine pool.
 	broadcastWorkers int
 	// roomMembershipLocks guard authorization epochs and room-write admission.
@@ -678,6 +680,7 @@ func wsUpgradeRatePerMinute(cfg *config.Config) int {
 func NewHub(nc *nats.Conn, logger *slog.Logger, authClient RoomAuthClient, cfg *config.Config, rdb *goredis.Client, revocationClients ...*goredis.Client) (*Hub, error) {
 	bufSize := 4096
 	maxC := 10000
+	maxPerUser := config.DefaultMaxConnectionsPerUser
 	workers := 4
 	secret := ""
 	rateLimit := 10.0
@@ -698,6 +701,7 @@ func NewHub(nc *nats.Conn, logger *slog.Logger, authClient RoomAuthClient, cfg *
 			bufSize = cfg.BroadcastBufferSize
 		}
 		maxC = cfg.MaxClients
+		maxPerUser = cfg.MaxConnectionsPerUser
 		workers = cfg.BroadcastWorkers
 		secret = cfg.InternalSecret // #pragma: allowlist secret
 		if cfg.ClientMsgRateLimit > 0 {
@@ -750,6 +754,7 @@ func NewHub(nc *nats.Conn, logger *slog.Logger, authClient RoomAuthClient, cfg *
 		webTransportServer:                &webtransport.Server{CheckOrigin: isUpgradeOriginAllowed},
 		jwksCache:                         nil, // Initialised via SetupJWKS()
 		maxClients:                        maxC,
+		maxConnectionsPerUser:             maxPerUser,
 		broadcastWorkers:                  workers,
 		internalSecret:                    secret,
 		clientMsgRateLimit:                rateLimit,
@@ -1228,6 +1233,26 @@ func (h *Hub) rejectMaxClients(runCtx context.Context, client *Client) {
 	rejectRegistration(client, "Failed to close connection after max connections")
 }
 
+func (h *Hub) isUserAtCapacityLocked(client *Client) bool {
+	return h.maxConnectionsPerUser > 0 &&
+		client.UserID != "" &&
+		len(h.clientsByUserID[client.UserID]) >= h.maxConnectionsPerUser
+}
+
+func (h *Hub) rejectMaxConnectionsPerUser(runCtx context.Context, client *Client) {
+	AuthFailuresTotal.WithLabelValues("max_connections_per_user").Inc()
+	if h.Logger != nil && h.Logger.Enabled(runCtx, slog.LevelWarn) {
+		h.Logger.WarnContext(runCtx, "WebSocket connection rejected: per-user connection limit reached",
+			"id", client.ID,
+			"limit", h.maxConnectionsPerUser)
+	}
+	const closeReason = "max connections per user reached"
+	client.reserveControlFrameClose(websocket.ClosePolicyViolation, closeReason)
+	client.closeTransportWithControlFrame(websocket.ClosePolicyViolation, closeReason)
+	client.cancelConnection()
+	client.closeOnce.Do(func() { safeClose(client.Send) })
+}
+
 func (h *Hub) handleRegister(runCtx context.Context, client *Client) {
 	registrationTracked := client.registrationStarted.Load()
 	if registrationTracked {
@@ -1248,6 +1273,11 @@ func (h *Hub) handleRegister(runCtx context.Context, client *Client) {
 	if h.maxClients > 0 && len(h.Clients) >= h.maxClients {
 		h.mu.Unlock()
 		h.rejectMaxClients(runCtx, client)
+		return
+	}
+	if h.isUserAtCapacityLocked(client) {
+		h.mu.Unlock()
+		h.rejectMaxConnectionsPerUser(runCtx, client)
 		return
 	}
 	if len(h.Clients) > 0 {

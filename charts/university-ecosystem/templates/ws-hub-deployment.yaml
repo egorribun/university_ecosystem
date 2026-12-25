@@ -133,6 +133,8 @@ spec:
               value: {{ .Values.wsHub.config.broadcastWorkers | quote }}
             - name: WS_HUB_MAX_CLIENTS
               value: {{ .Values.wsHub.config.maxClients | quote }}
+            - name: WS_HUB_MAX_CONNECTIONS_PER_USER
+              value: {{ .Values.wsHub.config.maxConnectionsPerUser | default 20 | quote }}
             - name: WS_CLIENT_MSG_RATE_LIMIT
               value: {{ .Values.wsHub.config.clientMessageRateLimit | quote }}
             - name: WS_CLIENT_MSG_BURST
