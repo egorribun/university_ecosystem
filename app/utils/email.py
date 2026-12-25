@@ -126,6 +126,9 @@ def build_email_change_email_content(
     The link expires with the email-change token, which shares the reset
     token's lifetime.
     """
+    # The caller writes the token into the query string, which servers and
+    # proxies log. Mail it in the fragment, as the password reset link does.
+    link = link.replace("?token=", "#token=", 1)
     resolved_locale = resolve_locale(locale=locale)
     name_suffix = f", {escape(full_name)}" if full_name else ""
     subject = translate("email.email_change.subject", locale=resolved_locale)

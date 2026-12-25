@@ -113,7 +113,6 @@ export function EventDetailHero({ imageUrl }: EventDetailHeroProps) {
 
       {/* Keep the lightbox above the navbar, outside the event page's stacking context. */}
       {lightboxOpen &&
-        typeof document !== "undefined" &&
         createPortal(
           // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions, jsx-a11y/click-events-have-key-events -- lightbox backdrop, Escape handled via keydown listener
           <div

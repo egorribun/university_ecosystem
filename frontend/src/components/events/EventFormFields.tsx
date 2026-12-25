@@ -5,6 +5,7 @@ import { ImagePlus } from "lucide-react"
 import SmartImage from "@/components/media/SmartImage"
 import { Button } from "@/components/ui/Button"
 import { TextField } from "@/components/ui/TextField"
+import { cn } from "@/utils/cn"
 import {
   EVENT_TEXT_MAX_LENGTH,
   EVENT_TYPE_MAX_LENGTH,
@@ -178,7 +179,7 @@ export function EventFormFields({
           />
         </fieldset>
 
-        <fieldset className={`${sectionClassName} md:col-span-2`}>
+        <fieldset className={cn(sectionClassName, "md:col-span-2")}>
           <legend className={legendClassName}>{t("events:form.sections.extra")}</legend>
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
             <TextField

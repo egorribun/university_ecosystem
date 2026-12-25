@@ -200,6 +200,7 @@ async def handle_news_comment_created_notification(event: NewsCommentCreated) ->
     async with async_session() as db:
         comment = await db.get(models.NewsComment, comment_id)
         if comment is None:
+            _require_scope_for_missing_content(event)
             return
         news = await db.get(models.News, comment.news_id)
         author = await db.get(models.User, comment.user_id)

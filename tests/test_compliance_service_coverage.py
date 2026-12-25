@@ -356,3 +356,62 @@ async def test_register_user_persists_resolved_mvp_tenant_id(
     assert result is created
     user_data = repo.create_with_invite.await_args.args[0]
     assert user_data["tenant_id"] == tenant_id
+
+
+@pytest.mark.asyncio
+async def test_collect_export_pages_advances_keyset_cursor_until_short_page():
+    from datetime import UTC, datetime, timedelta
+    from types import SimpleNamespace
+
+    from app.services.user.compliance_service import _collect_export_pages
+
+    base = datetime(2030, 1, 1, tzinfo=UTC)
+    items = [
+        SimpleNamespace(
+            id=uuid.UUID(int=index), created_at=base + timedelta(minutes=index)
+        )
+        for index in range(1, 5)
+    ]
+    calls: list[tuple[datetime | None, uuid.UUID | None]] = []
+
+    async def fetch_page(
+        before_dt: datetime | None, after_id: uuid.UUID | None
+    ) -> list[SimpleNamespace]:
+        calls.append((before_dt, after_id))
+        if before_dt is None and after_id is None:
+            return items[:2]
+        if (before_dt, after_id) == (items[1].created_at, items[1].id):
+            return items[2:4]
+        if (before_dt, after_id) == (items[3].created_at, items[3].id):
+            return []
+        raise AssertionError(f"unexpected cursor: {(before_dt, after_id)!r}")
+
+    collected = await _collect_export_pages(fetch_page, page_size=2)
+    assert collected == items
+    assert calls == [
+        (None, None),
+        (items[1].created_at, items[1].id),
+        (items[3].created_at, items[3].id),
+    ]
+
+    empty_calls: list[tuple[datetime | None, uuid.UUID | None]] = []
+
+    async def fetch_empty(
+        before_dt: datetime | None, after_id: uuid.UUID | None
+    ) -> list[SimpleNamespace]:
+        empty_calls.append((before_dt, after_id))
+        return []
+
+    assert await _collect_export_pages(fetch_empty, page_size=2) == []
+    assert empty_calls == [(None, None)]
+
+    partial_calls: list[tuple[datetime | None, uuid.UUID | None]] = []
+
+    async def fetch_partial(
+        before_dt: datetime | None, after_id: uuid.UUID | None
+    ) -> list[SimpleNamespace]:
+        partial_calls.append((before_dt, after_id))
+        return items[:1]
+
+    assert await _collect_export_pages(fetch_partial, page_size=2) == items[:1]
+    assert partial_calls == [(None, None)]
