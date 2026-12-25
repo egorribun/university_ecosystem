@@ -9,7 +9,9 @@ created a complete, same-revision stats map in a separate process, so reuse
 its test IDs for that discovery check and leave the clean baseline as this
 process's first pytest invocation. For an exact shard, the forced-fail check
 is scoped to the same mapped test union mutmut uses for its clean baseline and
-mutation children. Mutants run through ``scripts.mutmut_controlled_runner``: an
+mutation children. The clean baseline and the forced-fail check run in child
+processes: no test runs in the process that forks the mutants, which only
+collects the selected tests. Mutants run through ``scripts.mutmut_controlled_runner``: an
 unmutated control per test subset, and a kill only for a test that failed.
 ``--reuse-generated-universe`` additionally validates the
 planner's content-addressed source/metadata snapshot and skips only mutmut's
@@ -22,6 +24,7 @@ implementation.
 from __future__ import annotations
 
 import argparse
+import functools
 import json
 import os
 import shutil
@@ -30,7 +33,7 @@ import tempfile
 import time
 import traceback
 import weakref
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
@@ -39,10 +42,12 @@ if not __package__:  # pragma: no cover - direct CI script entry point
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from scripts.mutmut_controlled_runner import (
     UNJUDGED_EXIT_CODE,
+    ConfirmationSelection,
     ControlledRunner,
     FixtureErrors,
     prepare_confirmation,
     run_judged_tests,
+    write_round_records,
 )
 from scripts.mutmut_universe import (
     get_mutmut_config,
@@ -80,6 +85,7 @@ _MUTATION_CACHE_PREFIX = "mutmut-cache-"
 _CONFIRMATION_BOX_SECONDS = 2400
 _MUTATION_CACHE_DIR_BY_PID: dict[int, Path] = {}
 _MUTATION_OWNED_CACHE_DIR_BY_PID: dict[int, tuple[Path, Path]] = {}
+_UNFINISHED_CHILD_EXIT_CODE = 70
 
 
 def _callback_weak_references(callback: Any) -> tuple[weakref.ReferenceType[Any], ...]:
@@ -430,6 +436,75 @@ def _load_mutmut_cli() -> Any:
     return mutmut_cli
 
 
+def _run_tests_in_child(run_tests: Callable[[], int]) -> int:
+    """Return the pytest exit code of a test run that happens in a child.
+
+    mutmut runs the clean tests and the forced-fail check in the process that
+    then forks every mutant. Tests run there leave their threads and logging
+    handlers to all of them, and a fork beside busy gRPC threads can abort in
+    the child.
+    """
+
+    from mutmut.core import MutmutProgrammaticFailException
+
+    for stream in (sys.stdout, sys.stderr):
+        stream.flush()
+    pid = os.fork()
+    if pid == 0:
+        code = _UNFINISHED_CHILD_EXIT_CODE
+        try:
+            # mutmut captures the parent's output in memory, which the child
+            # cannot reach: write to the log itself.
+            sys.stdout, sys.stderr = sys.__stdout__, sys.__stderr__
+            code = run_tests()
+        except MutmutProgrammaticFailException:
+            # A mutated function ran while pytest imported it: the forced failure.
+            code = 1
+        except BaseException:
+            traceback.print_exc()
+        finally:
+            # ``os._exit`` drops buffered output.
+            for stream in (sys.stdout, sys.stderr):
+                stream.flush()
+            os._exit(code)
+    code = os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1])
+    if code < 0 or code == _UNFINISHED_CHILD_EXIT_CODE:
+        raise RuntimeError(f"the tests in a child did not finish (exit code {code})")
+    return code
+
+
+def _import_selected_tests(runner: Any, tests: Sequence[str]) -> None:
+    """Import the selected tests once, so that every mutant inherits them.
+
+    A mutant that breaks an import is then still judged by the tests that call
+    the function, not by a session that cannot start. What an import configures
+    reaches every mutant too, so nothing may capture here: a log handler bound to
+    a capture stream fails in the children once that stream is closed.
+    """
+
+    from mutmut.mutation.trampoline import set_mutant_under_test
+    from mutmut.utils.file_utils import change_cwd
+
+    set_mutant_under_test("")
+    captured = sys.stdout, sys.stderr
+    # mutmut captures the parent's output too.
+    sys.stdout, sys.stderr = sys.__stdout__, sys.__stderr__
+    try:
+        # Like ``PytestRunner.run_tests``: the test ids are those of the copy.
+        with change_cwd("mutants"):
+            exit_code = runner.execute_pytest(
+                [
+                    *runner._pytest_args_regular_run(tests),
+                    "--collect-only",
+                    "--capture=no",
+                ]
+            )
+    finally:
+        sys.stdout, sys.stderr = captured
+    if exit_code != 0:
+        raise RuntimeError(f"cannot collect the selected tests (exit code {exit_code})")
+
+
 def run_mutmut_from_stats(
     *,
     mutant_names: Sequence[str],
@@ -485,6 +560,7 @@ def run_mutmut_from_stats(
                 setattr(cli, name, original)
 
     selected_mutants = tuple(mutant_names)
+    selections: list[ConfirmationSelection] = []
     get_runner: Any = getattr(cli, "get_mutant_runner", None)
     if mutmut_cli is None and (
         get_runner is None or not hasattr(cli.PytestRunner, "execute_pytest")
@@ -515,20 +591,51 @@ def run_mutmut_from_stats(
         _prepare_runner_process(_runner)
         return ListAllTestsResult(ids=set(cli.collected_test_names()))
 
+    def _runs_in_a_child(runner: Any) -> bool:
+        # Lightweight fakes of contract tests run no pytest and need no child.
+        return hasattr(runner, "execute_pytest") and hasattr(os, "fork")
+
     def _run_selected_forced_fail(runner: Any) -> Any:
-        return runner.run_tests(
-            mutant_name=None,
-            tests=cli.tests_for_mutant_names(selected_mutants),
-        )
+        tests = cli.tests_for_mutant_names(selected_mutants)
+        exit_code = runner.run_tests(mutant_name=None, tests=tests)
+        if not _runs_in_a_child(runner):
+            return exit_code
+        # Only a failed test or the programmatic failure proves the check; an
+        # interrupted, broken or empty session does not.
+        if exit_code not in (0, 1):
+            raise RuntimeError(f"the forced-fail check broke (exit code {exit_code})")
+        # The clean tests and this check ran in children. Import once here.
+        _import_selected_tests(runner, tests)
+        return exit_code
 
     def _run_process_isolated_tests(
         runner: Any, *, mutant_name: str | None, tests: Sequence[str]
     ) -> int:
+        if original_run_tests is None:
+            raise RuntimeError("mutmut PytestRunner does not implement run_tests")
+        if os.getpid() == parent_pid and _runs_in_a_child(runner):
+
+            def run_tests() -> int:
+                database_dir = _prepare_runner_process(runner)
+                try:
+                    return int(
+                        original_run_tests(runner, mutant_name=mutant_name, tests=tests)
+                    )
+                finally:
+                    # The forced-fail check leaves the mutant at "fail", and the
+                    # cleanup imports the application: without this it raises and
+                    # the child counts as unfinished.
+                    from mutmut.mutation.trampoline import set_mutant_under_test
+
+                    set_mutant_under_test("")
+                    _cleanup_mutation_child_resources(database_dir)
+
+            exit_code = _run_tests_in_child(run_tests)
+            _prepare_runner_process(runner)
+            return exit_code
         database_dir: Path | None = None
         try:
             database_dir = _prepare_runner_process(runner)
-            if original_run_tests is None:
-                raise RuntimeError("mutmut PytestRunner does not implement run_tests")
             if os.getpid() != parent_pid and hasattr(runner, "execute_pytest"):
                 result = run_judged_tests(
                     original_run_tests,
@@ -575,6 +682,12 @@ def run_mutmut_from_stats(
             allowance_seconds=get_mutmut_config(cli).timeout_constant,
             wall_multiplier=get_mutmut_config(cli).timeout_multiplier,
             deadline=deadline,
+            selection=selections[-1] if selections else None,
+            on_round=(
+                None
+                if confirmation_report is None
+                else functools.partial(write_round_records, confirmation_report)
+            ),
         )
         pools.append(pool)
         return pool
@@ -591,11 +704,14 @@ def run_mutmut_from_stats(
         # forced-fail with mutmut's exact clean/mutation test selection.
         with _reuse_universe():
             if confirmation_report is not None:
+                stats = json.loads(_STATS_PATH.read_text(encoding="utf-8"))
+                selections.append(ConfirmationSelection(stats))
                 selected_mutants = tuple(
                     prepare_confirmation(
                         cli,
                         selected_mutants,
-                        stats=json.loads(_STATS_PATH.read_text(encoding="utf-8")),
+                        stats=stats,
+                        selection=selections[-1],
                         box_seconds=box_seconds,
                         allowance_seconds=get_mutmut_config(cli).timeout_constant,
                         report_path=confirmation_report,
@@ -620,7 +736,8 @@ def run_mutmut_from_stats(
     for pool in pools:
         print(
             f"    {pool.control_runs} unmutated-code controls passed; "
-            f"{len(pool.not_started)} mutants not started inside the box"
+            f"{len(pool.not_started)} mutants not started inside the box; "
+            f"{len(pool.cut_maps)} survivors with a cut map"
         )
 
 
