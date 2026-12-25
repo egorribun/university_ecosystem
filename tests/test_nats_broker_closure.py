@@ -5,16 +5,32 @@ from __future__ import annotations
 import asyncio
 import json
 import math
+import threading
+import uuid
+from collections.abc import Iterator
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import nats
 import pytest
+from nats.js.api import RetentionPolicy, StorageType
+from nats.js.errors import BadRequestError
+from opentelemetry.sdk.trace import TracerProvider
+from opentelemetry.sdk.trace.export import SimpleSpanProcessor
+from opentelemetry.sdk.trace.export.in_memory_span_exporter import (
+    InMemorySpanExporter,
+)
+from opentelemetry.trace import SpanKind
 from structlog.testing import capture_logs
 
 import app.core.nats_broker as nats_broker_module
 from app.core.logging import get_logger
 from app.core.nats_broker import NatsTaskBroker, Task, _NatsTaskPayload, set_app
+from app.workers.dead_letter_queue import (
+    DeadLetterPlaintextLinkError,
+    compute_job_hash,
+)
+from tests.helpers.log_events import captured_log_events
 
 
 def _message(payload: dict) -> AsyncMock:
@@ -1023,3 +1039,745 @@ async def test_retry_keeps_existing_invalid_configuration_semantics(
     else:
         assert actual == expected
     message.term.assert_not_awaited()
+
+
+# --- Observable contracts: connection, publishing, consuming, clean stop -------
+
+
+@pytest.fixture
+def spans(monkeypatch: pytest.MonkeyPatch) -> Iterator[InMemorySpanExporter]:
+    exporter = InMemorySpanExporter()
+    provider = TracerProvider(shutdown_on_exit=False)
+    provider.add_span_processor(SimpleSpanProcessor(exporter))
+    monkeypatch.setattr(nats_broker_module, "tracer", provider.get_tracer("tests"))
+    try:
+        yield exporter
+    finally:
+        provider.shutdown()
+
+
+def _logged(events: list, name: str) -> list:
+    return [event for event in events if event["event"] == name]
+
+
+def _client(js: AsyncMock) -> AsyncMock:
+    client = AsyncMock()
+    client.is_connected = True
+    client.jetstream = MagicMock(return_value=js)
+    return client
+
+
+async def _work(broker: NatsTaskBroker, *messages: AsyncMock) -> AsyncMock:
+    """Run the worker over one batch and stop it at the next fetch."""
+    js = AsyncMock()
+    subscription = AsyncMock()
+    js.pull_subscribe.return_value = subscription
+    subscription.fetch.side_effect = [list(messages), asyncio.CancelledError()]
+    broker._js = js
+    with pytest.raises(asyncio.CancelledError):
+        await broker.run_worker()
+    return subscription
+
+
+async def test_connect_uses_the_configured_server_and_durable_file_streams(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    broker = NatsTaskBroker()
+    js = AsyncMock()
+    client = _client(js)
+    token = uuid.uuid4().hex
+    monkeypatch.setattr(
+        nats_broker_module,
+        "settings",
+        SimpleNamespace(nats_url="nats://broker.test:4222", nats_auth_token=token),
+    )
+
+    with (
+        patch.object(nats_broker_module, "NATS", return_value=client),
+        captured_log_events(nats_broker_module, "_logger") as events,
+    ):
+        await broker.connect()
+        options = client.connect.await_args.kwargs
+        await options["reconnected_cb"]()
+        await options["disconnected_cb"]()
+        late_error = nats.errors.AuthorizationError()
+        await options["error_cb"](late_error)
+
+    assert client.connect.await_args.args == ("nats://broker.test:4222",)
+    assert options["token"] == token
+    assert options["max_reconnect_attempts"] == -1
+    assert options["connect_timeout"] == 2
+
+    configs = [call.kwargs["config"] for call in js.add_stream.await_args_list]
+    assert [(config.name, config.subjects) for config in configs] == [
+        ("TASK_QUEUE", ["tasks.>"]),
+        ("FILES_PROCESS", ["files.process"]),
+        ("CHAT_EVENTS", ["chat.*"]),
+        ("NOTIFICATIONS_EVENTS", ["notifications.*"]),
+        ("OUTBOX_EVENTS", ["outbox.*"]),
+        ("CACHE_INVALIDATIONS", ["cache.invalidate", "cache.revoke"]),
+    ]
+    for config in configs:
+        assert config.storage == StorageType.FILE
+        assert config.retention == RetentionPolicy.LIMITS
+        assert config.max_age == 7 * 24 * 60 * 60
+
+    assert [(event["event"], event["log_level"]) for event in events] == [
+        ("Connected to NATS JetStream (6 file-backed streams provisioned)", "info"),
+        ("NATS reconnected to server", "warning"),
+        ("NATS disconnected from server", "warning"),
+        ("NATS connection event: %s", "warning"),
+    ]
+    assert events[-1]["positional_args"] == (late_error,)
+
+
+async def test_connect_updates_an_existing_stream_and_keeps_its_messages() -> None:
+    broker = NatsTaskBroker()
+    js = AsyncMock()
+    js.add_stream.side_effect = [BadRequestError(err_code=10058), *([None] * 5)]
+
+    with (
+        patch.object(nats_broker_module, "NATS", return_value=_client(js)),
+        captured_log_events(nats_broker_module, "_logger") as events,
+    ):
+        await broker.connect()
+
+    first = js.add_stream.await_args_list[0].kwargs["config"]
+    js.update_stream.assert_awaited_once_with(config=first)
+    js.delete_stream.assert_not_awaited()
+    assert broker.js is js
+    (reconciled,) = _logged(events, "Reconciled existing NATS JetStream stream %s")
+    assert reconciled["log_level"] == "info"
+    assert reconciled["positional_args"] == ("TASK_QUEUE",)
+
+
+async def test_connect_reports_a_stream_the_server_refuses() -> None:
+    broker = NatsTaskBroker()
+    js = AsyncMock()
+    refusal = BadRequestError(err_code=10052)
+    js.add_stream.side_effect = refusal
+    client = _client(js)
+
+    with (
+        patch.object(nats_broker_module, "NATS", return_value=client),
+        captured_log_events(nats_broker_module, "_logger") as events,
+        pytest.raises(BadRequestError),
+    ):
+        await broker.connect()
+
+    js.update_stream.assert_not_awaited()
+    client.close.assert_awaited_once()
+    assert broker.js is None
+    (failure,) = _logged(events, "Failed to connect to NATS: %s")
+    assert failure["log_level"] == "error"
+    assert failure["positional_args"] == (refusal,)
+
+
+async def test_failed_cleanup_after_a_failed_connect_leaves_a_clean_broker() -> None:
+    broker = NatsTaskBroker()
+    client = _client(AsyncMock())
+    client.connect.side_effect = ConnectionError("unreachable")
+    client.close.side_effect = RuntimeError("cleanup failed")
+
+    with (
+        patch.object(nats_broker_module, "NATS", return_value=client),
+        pytest.raises(ConnectionError, match="unreachable"),
+    ):
+        await broker.connect()
+
+    assert broker.is_connected is False
+    assert broker.js is None
+
+
+async def test_connect_gives_up_on_a_busy_lock_after_its_deadline() -> None:
+    broker = NatsTaskBroker()
+    await broker._connect_lock.acquire()
+    attempt: asyncio.Task[None] | None = None
+    try:
+        with (
+            patch.object(nats_broker_module, "_CONNECT_TIMEOUT_S", 0.01),
+            patch.object(nats_broker_module, "NATS") as client_factory,
+        ):
+            attempt = asyncio.create_task(broker.connect())
+            done, _ = await asyncio.wait({attempt}, timeout=2)
+        assert attempt in done
+        assert isinstance(attempt.exception(), TimeoutError)
+        client_factory.assert_not_called()
+    finally:
+        if attempt is not None and not attempt.done():
+            attempt.cancel()
+            await asyncio.gather(attempt, return_exceptions=True)
+        broker._connect_lock.release()
+
+
+async def test_close_reports_a_failed_shutdown() -> None:
+    broker = NatsTaskBroker()
+    client = AsyncMock()
+    failure = OSError("socket already closed")
+    client.close.side_effect = failure
+    broker._nc = client
+
+    with captured_log_events(nats_broker_module, "_logger") as events:
+        await broker.close()
+
+    assert events == [
+        {
+            "event": "Error during NATS closure: %s",
+            "positional_args": (failure,),
+            "log_level": "warning",
+        }
+    ]
+    assert broker.is_connected is False
+
+
+async def test_task_without_a_name_is_queued_under_its_module_path() -> None:
+    broker = NatsTaskBroker()
+    js = AsyncMock()
+    broker._js = js
+
+    @broker.task()
+    async def send_digest(user_id: int, *, urgent: bool) -> None:
+        return None
+
+    await send_digest.kick(7, urgent=True)
+
+    subject, body = js.publish.await_args.args
+    queued = json.loads(body)
+    assert subject == f"tasks.{__name__}.send_digest"
+    assert queued["name"] == f"{__name__}.send_digest"
+    assert queued["args"] == [7]
+    assert queued["kwargs"] == {"urgent": True}
+
+
+async def test_enqueue_writes_a_traced_and_deduplicable_task(
+    spans: InMemorySpanExporter,
+) -> None:
+    broker = NatsTaskBroker()
+    js = AsyncMock()
+    broker._js = js
+    owner = uuid.uuid4()
+
+    task_id = await broker.enqueue("demo.task", owner, size=3)
+
+    assert str(uuid.UUID(task_id)) == task_id
+    subject, body = js.publish.await_args.args
+    headers = js.publish.await_args.kwargs["headers"]
+    assert subject == "tasks.demo.task"
+    assert headers["Nats-Msg-Id"] == task_id
+    assert json.loads(body) == {
+        "id": task_id,
+        "name": "demo.task",
+        "args": [str(owner)],
+        "kwargs": {"size": 3},
+        "trace_context": headers,
+    }
+    (span,) = spans.get_finished_spans()
+    assert span.name == "nats.enqueue:demo.task"
+    assert span.kind == SpanKind.PRODUCER
+    assert dict(span.attributes) == {
+        "messaging.system": "nats",
+        "messaging.destination": "demo.task",
+        "messaging.message_id": task_id,
+    }
+    assert format(span.context.trace_id, "032x") in headers["traceparent"]
+
+
+async def test_enqueue_connects_when_there_is_no_context_yet() -> None:
+    broker = NatsTaskBroker()
+    js = AsyncMock()
+
+    async def connect() -> None:
+        broker._js = js
+
+    with patch.object(broker, "connect", side_effect=connect):
+        await broker.enqueue("demo.task")
+
+    js.publish.assert_awaited_once()
+
+
+class _Printable:
+    def __str__(self) -> str:
+        return "printable-value"
+
+
+@pytest.mark.parametrize("method_name", ["publish", "publish_core"])
+@pytest.mark.parametrize(
+    ("msg_id", "payload", "expected"),
+    [
+        ("explicit", {"id": "own", "event_id": "event"}, "explicit"),
+        (None, {"id": "own", "event_id": "event"}, "own"),
+        (None, {"event_id": "event"}, "event"),
+        (None, {}, None),
+    ],
+    ids=["caller", "payload_id", "event_id", "generated"],
+)
+async def test_publishers_carry_headers_deduplication_id_and_span(
+    spans: InMemorySpanExporter,
+    method_name: str,
+    msg_id: str | None,
+    payload: dict,
+    expected: str | None,
+) -> None:
+    broker = NatsTaskBroker()
+    transport = AsyncMock()
+    transport.is_connected = True
+    broker._js = transport
+    broker._nc = transport
+    headers = {"x-origin": "tests"}
+    body = {**payload, "value": _Printable()}
+
+    await getattr(broker, method_name)("events.demo", body, headers, msg_id)
+
+    subject, data = transport.publish.await_args.args
+    sent = transport.publish.await_args.kwargs["headers"]
+    assert subject == "events.demo"
+    assert json.loads(data) == {**payload, "value": "printable-value"}
+    assert sent["x-origin"] == "tests"
+    assert headers == {"x-origin": "tests"}
+    dedup_id = sent["Nats-Msg-Id"]
+    if expected is None:
+        assert str(uuid.UUID(dedup_id)) == dedup_id
+    else:
+        assert dedup_id == expected
+    (span,) = spans.get_finished_spans()
+    assert span.name == f"nats.{method_name}:events.demo"
+    assert span.kind == SpanKind.PRODUCER
+    assert dict(span.attributes) == {
+        "messaging.system": "nats",
+        "messaging.destination": "events.demo",
+        "messaging.message_id": dedup_id,
+    }
+    assert format(span.context.trace_id, "032x") in sent["traceparent"]
+
+
+async def test_publish_core_reports_a_frame_skipped_while_disconnected() -> None:
+    broker = NatsTaskBroker()
+    skipped = nats_broker_module.nats_publish_core_skipped_total
+    before = skipped._value.get()
+
+    with captured_log_events(nats_broker_module, "_logger") as events:
+        with pytest.raises(nats_broker_module.NatsNotConnectedError) as refused:
+            await broker.publish_core("chat.demo", {}, strict=True)
+        await broker.publish_core("chat.demo", {})
+
+    assert str(refused.value) == "NATS core publisher is not connected"
+    assert skipped._value.get() == before + 2
+    assert events == 2 * [
+        {
+            "event": "nats_publish_skipped_not_connected",
+            "subject": "chat.demo",
+            "log_level": "warning",
+        }
+    ]
+
+
+async def test_publish_core_failure_is_reported_without_the_frame() -> None:
+    broker = NatsTaskBroker()
+    client = AsyncMock()
+    client.is_connected = True
+    failure = ConnectionError("broker gone")
+    client.publish.side_effect = failure
+    broker._nc = client
+
+    with captured_log_events(nats_broker_module, "_logger") as events:
+        await broker.publish_core("chat.demo", {"text": "private words"})
+        with pytest.raises(ConnectionError):
+            await broker.publish_core("chat.demo", {}, strict=True)
+
+    assert events == 2 * [
+        {
+            "event": "publish_core failed (self-heal via refetch): subject=%s err=%s",
+            "positional_args": ("chat.demo", failure),
+            "log_level": "debug",
+        }
+    ]
+
+
+async def test_auth_email_link_never_enters_the_queue_in_plain_text() -> None:
+    broker = NatsTaskBroker()
+    js = AsyncMock()
+    broker._js = js
+    secret_part = uuid.uuid4().hex
+
+    await broker.enqueue(
+        "app.tasks.email.send_auth_email",
+        "user@example.test",
+        f"https://example.test/reset?token={secret_part}",
+        "Reset",
+        "password-reset",
+    )
+
+    _subject, body = js.publish.await_args.args
+    assert secret_part.encode() not in body
+
+
+@pytest.mark.parametrize(
+    ("configured", "batch_size"),
+    [(None, 20), ("7", 7), ("0", 1), ("1000", 100)],
+)
+async def test_worker_fetches_bounded_batches(
+    monkeypatch: pytest.MonkeyPatch, configured: str | None, batch_size: int
+) -> None:
+    if configured is None:
+        monkeypatch.delenv("NATS_FETCH_BATCH_SIZE", raising=False)
+    else:
+        monkeypatch.setenv("NATS_FETCH_BATCH_SIZE", configured)
+
+    with captured_log_events(nats_broker_module, "_logger") as events:
+        subscription = await _work(NatsTaskBroker())
+
+    subscription.fetch.assert_awaited_with(batch_size, timeout=5)
+    (started,) = _logged(events, "NATS Task Worker started (batch_size=%d)")
+    assert started["log_level"] == "info"
+    assert started["positional_args"] == (batch_size,)
+
+
+async def test_worker_waits_before_it_subscribes_again() -> None:
+    broker = NatsTaskBroker()
+    js = AsyncMock()
+    js.pull_subscribe.side_effect = [OSError("down"), asyncio.CancelledError()]
+    broker._js = js
+
+    with (
+        patch.object(
+            nats_broker_module.asyncio, "sleep", new_callable=AsyncMock
+        ) as pause,
+        pytest.raises(asyncio.CancelledError),
+    ):
+        await broker.run_worker()
+
+    pause.assert_awaited_once_with(1.0)
+
+
+async def test_processed_task_continues_the_trace_of_its_producer(
+    spans: InMemorySpanExporter,
+) -> None:
+    broker = NatsTaskBroker()
+    received: list[tuple] = []
+
+    @broker.task(name="closure.traced")
+    async def traced(value: int, *, flag: bool) -> None:
+        received.append((value, flag))
+
+    trace_id = uuid.uuid4().hex
+    message = _message(
+        {
+            "id": "task-7",
+            "name": "closure.traced",
+            "args": [5],
+            "kwargs": {"flag": True},
+            "trace_context": {"traceparent": f"00-{trace_id}-{'1' * 16}-01"},
+        }
+    )
+
+    with captured_log_events(nats_broker_module, "_logger") as events:
+        await _work(broker, message)
+
+    assert received == [(5, True)]
+    message.ack.assert_awaited_once()
+    (span,) = spans.get_finished_spans()
+    assert span.name == "nats.process:closure.traced"
+    assert span.kind == SpanKind.CONSUMER
+    assert format(span.context.trace_id, "032x") == trace_id
+    assert dict(span.attributes) == {
+        "messaging.system": "nats",
+        "messaging.operation": "process",
+        "messaging.message_id": "task-7",
+    }
+    (started,) = _logged(events, "Processing task: %s (id: %s)")
+    assert started["log_level"] == "info"
+    assert started["positional_args"] == ("closure.traced", "task-7")
+
+
+async def test_unregistered_task_is_reported_by_name() -> None:
+    with captured_log_events(nats_broker_module, "_logger") as events:
+        await _work(NatsTaskBroker(), _message(_payload("closure.nobody")))
+
+    (missing,) = _logged(events, "No handler registered for task: %s")
+    assert missing["log_level"] == "error"
+    assert missing["positional_args"] == ("closure.nobody",)
+
+
+async def test_unreadable_message_is_acknowledged_and_reported_without_content() -> (
+    None
+):
+    message = AsyncMock()
+    message.data = b"private words, not json"
+
+    with captured_log_events(nats_broker_module, "_logger") as events:
+        await _work(NatsTaskBroker(), message)
+
+    message.ack.assert_awaited_once()
+    (rejected,) = _logged(events, "nats_invalid_payload: %s bytes=%d")
+    assert rejected == {
+        "event": "nats_invalid_payload: %s bytes=%d",
+        "positional_args": ("JSONDecodeError", len(message.data)),
+        "log_level": "error",
+    }
+
+
+async def test_failed_task_is_recorded_and_the_batch_goes_on() -> None:
+    broker = NatsTaskBroker()
+    failure = RuntimeError("handler failed")
+    done: list[str] = []
+
+    @broker.task(name="closure.breaks")
+    async def breaks() -> None:
+        raise failure
+
+    @broker.task(name="closure.slow")
+    async def slow() -> None:
+        await asyncio.Event().wait()
+
+    @broker.task(name="closure.fine")
+    async def fine() -> None:
+        done.append("fine")
+
+    messages = [
+        _message(_payload(name))
+        for name in ("closure.slow", "closure.breaks", "closure.fine")
+    ]
+    for message in messages:
+        message.metadata = SimpleNamespace(
+            num_delivered=nats_broker_module._MAX_DELIVERIES
+        )
+    park = AsyncMock(return_value=True)
+
+    with (
+        patch.object(broker, "_dead_letter", park),
+        patch.object(nats_broker_module, "_DEFAULT_TASK_TIMEOUT_S", 0.05),
+        captured_log_events(nats_broker_module, "_logger") as events,
+    ):
+        await _work(broker, *messages)
+
+    assert [(c.args[0].name, c.args[1]) for c in park.await_args_list] == [
+        ("closure.slow", "task timed out"),
+        ("closure.breaks", "handler failed"),
+    ]
+    assert done == ["fine"]
+    (timed_out,) = _logged(events, "nats_task_timeout: task=%s id=%s timeout=%.0fs")
+    assert timed_out["log_level"] == "error"
+    assert timed_out["positional_args"] == ("closure.slow", "task-id", 0.05)
+    (crashed,) = _logged(events, "Error processing task %s: %s")
+    assert crashed["log_level"] == "error"
+    assert crashed["positional_args"] == ("closure.breaks", failure)
+
+
+@pytest.mark.parametrize("with_container", [False, True], ids=["plain", "scoped"])
+async def test_timeout_does_not_wait_for_a_blocking_handler(
+    with_container: bool,
+) -> None:
+    broker = NatsTaskBroker()
+    release = threading.Event()
+    finished = threading.Event()
+    received: list[tuple] = []
+
+    @broker.task(name="closure.blocking")
+    def blocking(value: int, *, flag: bool) -> None:
+        received.append((value, flag))
+        release.wait(5)
+        finished.set()
+
+    message = _message(
+        {
+            "id": "task-id",
+            "name": "closure.blocking",
+            "args": [3],
+            "kwargs": {"flag": True},
+        }
+    )
+    settled_while_running: list[bool] = []
+    message.nak.side_effect = lambda **_: settled_while_running.append(
+        not finished.is_set()
+    )
+    scope = AsyncMock()
+    application = SimpleNamespace(
+        state=SimpleNamespace(dishka_container=MagicMock(return_value=scope))
+    )
+    set_app(application if with_container else None)
+    try:
+        with patch.object(nats_broker_module, "_DEFAULT_TASK_TIMEOUT_S", 0.5):
+            await _work(broker, message)
+    finally:
+        set_app(None)
+        release.set()
+        assert await asyncio.to_thread(finished.wait, 5)
+
+    assert received == [(3, True)]
+    assert settled_while_running == [True]
+
+
+@pytest.mark.parametrize("is_async", [True, False], ids=["async", "sync"])
+async def test_handler_runs_inside_its_own_request_scope(is_async: bool) -> None:
+    broker = NatsTaskBroker()
+    order: list[str] = []
+
+    if is_async:
+
+        @broker.task(name="closure.scoped")
+        async def scoped_async(value: int, *, flag: bool) -> None:
+            order.append(f"run {value} {flag}")
+
+    else:
+
+        @broker.task(name="closure.scoped")
+        def scoped_sync(value: int, *, flag: bool) -> None:
+            order.append(f"run {value} {flag}")
+
+    request_container = object()
+    scope = AsyncMock()
+
+    async def enter() -> object:
+        order.append("enter")
+        return request_container
+
+    async def leave(*_: object) -> bool:
+        order.append("leave")
+        return False
+
+    scope.__aenter__.side_effect = enter
+    scope.__aexit__.side_effect = leave
+    injected: list[tuple[object, bool]] = []
+
+    def inject(func, *, container_getter, remove_depends=None):
+        injected.append((container_getter(None, None), remove_depends))
+        return func
+
+    message = _message(
+        {
+            "id": "task-id",
+            "name": "closure.scoped",
+            "args": [3],
+            "kwargs": {"flag": True},
+        }
+    )
+    set_app(
+        SimpleNamespace(
+            state=SimpleNamespace(dishka_container=MagicMock(return_value=scope))
+        )
+    )
+    try:
+        with patch("dishka.integrations.base.wrap_injection", inject):
+            await _work(broker, message)
+    finally:
+        set_app(None)
+
+    assert order == ["enter", "run 3 True", "leave"]
+    assert injected == [(request_container, True)]
+
+
+async def test_dead_lettered_auth_task_without_subject_is_left_in_the_stream() -> None:
+    broker = NatsTaskBroker()
+    js = AsyncMock()
+    broker._js = js
+
+    await broker._erase_auth_email_message(SimpleNamespace())
+
+    js.delete_msg.assert_not_awaited()
+
+
+def _queue_session(queue: MagicMock) -> tuple:
+    session = AsyncMock()
+    context = MagicMock()
+    context.__aenter__ = AsyncMock(return_value=session)
+    context.__aexit__ = AsyncMock(return_value=False)
+    factory = MagicMock(return_value=queue)
+    return (
+        session,
+        factory,
+        (
+            patch("app.core.database.async_session", return_value=context),
+            patch("app.workers.dead_letter_queue.DeadLetterQueue", factory),
+        ),
+    )
+
+
+def _auth_task() -> tuple[_NatsTaskPayload, str]:
+    args = [
+        "user@example.test",
+        f"https://example.test/reset?token={uuid.uuid4().hex}",
+        "Reset",
+        "password-reset",
+    ]
+    task = _NatsTaskPayload(
+        id="task-9", name="app.tasks.email.send_auth_email", args=args
+    )
+    return task, compute_job_hash(task.name, {"args": args, "kwargs": {}})
+
+
+async def test_refused_auth_payload_quarantines_the_row_of_the_same_task() -> None:
+    task, job_hash = _auth_task()
+    queue = MagicMock(
+        add_failed_job=AsyncMock(side_effect=DeadLetterPlaintextLinkError()),
+        quarantine_auth_payload=AsyncMock(),
+    )
+    session, factory, patches = _queue_session(queue)
+
+    with (
+        patches[0],
+        patches[1],
+        captured_log_events(nats_broker_module, "_logger") as events,
+    ):
+        assert await NatsTaskBroker()._dead_letter(task, "boom", 5) is False
+
+    queue.quarantine_auth_payload.assert_awaited_once_with(job_hash)
+    assert factory.call_args_list[-1].args == (session,)
+    session.commit.assert_awaited_once()
+    assert events == [
+        {
+            "event": "nats_auth_email_payload_protection_failed",
+            "log_level": "warning",
+        }
+    ]
+
+
+@pytest.mark.parametrize("stage", ["dead_letter", "quarantine"])
+async def test_database_outage_while_parking_is_reported_by_task(stage: str) -> None:
+    task, _job_hash = _auth_task()
+    failure = OSError("database unavailable")
+    queue = MagicMock(
+        add_failed_job=AsyncMock(side_effect=failure),
+        quarantine_auth_payload=AsyncMock(side_effect=failure),
+    )
+    _session, _factory, patches = _queue_session(queue)
+    broker = NatsTaskBroker()
+
+    with (
+        patches[0],
+        patches[1],
+        captured_log_events(nats_broker_module, "_logger") as events,
+    ):
+        if stage == "dead_letter":
+            assert await broker._dead_letter(task, "boom", 5) is False
+            name = "nats_task_dlq_persist_failed: task=%s id=%s err=%s"
+        else:
+            await broker._quarantine_auth_payload(task)
+            name = "nats_auth_payload_quarantine_failed: task=%s id=%s err=%s"
+
+    assert events == [
+        {
+            "event": name,
+            "positional_args": (task.name, "task-9", failure),
+            "log_level": "error",
+        }
+    ]
+
+
+async def test_parked_task_is_reported_with_its_delivery_count() -> None:
+    queue = MagicMock(add_failed_job=AsyncMock())
+    _session, _factory, patches = _queue_session(queue)
+
+    with (
+        patches[0],
+        patches[1],
+        captured_log_events(nats_broker_module, "_logger") as events,
+    ):
+        assert await NatsTaskBroker()._dead_letter(_task(), "boom", 6) is True
+
+    assert events == [
+        {
+            "event": "nats_task_dead_lettered: task=%s id=%s deliveries=%d",
+            "positional_args": ("demo", "task-1", 6),
+            "log_level": "error",
+        }
+    ]
