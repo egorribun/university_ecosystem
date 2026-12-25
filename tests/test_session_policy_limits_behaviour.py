@@ -143,46 +143,82 @@ def test_session_is_usable_accepts_active_matching_sessions(
     assert session_is_usable(session, user) is True
 
 
-def test_session_is_usable_rejects_foreign_owner_revoked_expired_or_stale_epoch(
+def test_session_is_usable_rejects_foreign_owner(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(session_policy, "datetime", _FixedDateTime)
-    valid_user = _build_user(user_id=OWNER_ID, mfa_epoch=3)
-    valid_expiry = FIXED_NOW + timedelta(microseconds=1)
-
-    assert (
-        session_is_usable(
-            _build_session(user_id=OTHER_OWNER_ID, expires_at=valid_expiry),
-            valid_user,
-        )
-        is False
+    session = _build_session(
+        user_id=OTHER_OWNER_ID,
+        expires_at=FIXED_NOW + timedelta(microseconds=1),
     )
-    for revoked_at in (
-        FIXED_NOW - timedelta(minutes=5),
-        FIXED_NOW + timedelta(minutes=5),
-    ):
-        assert (
-            session_is_usable(
-                _build_session(expires_at=valid_expiry, revoked_at=revoked_at),
-                valid_user,
-            )
-            is False
-        )
-    for expired_at in (
-        FIXED_NOW,
-        FIXED_NOW.replace(tzinfo=None),
-        FIXED_NOW - timedelta(microseconds=1),
-        (FIXED_NOW - timedelta(microseconds=1)).replace(tzinfo=None),
-    ):
-        assert (
-            session_is_usable(_build_session(expires_at=expired_at), valid_user)
-            is False
-        )
-    for session_epoch, user_epoch in ((1, 2), (2, 1), (None, 1), (1, None)):
-        assert (
-            session_is_usable(
-                _build_session(expires_at=valid_expiry, mfa_epoch=session_epoch),
-                _build_user(user_id=OWNER_ID, mfa_epoch=user_epoch),
-            )
-            is False
-        )
+    user = _build_user(user_id=OWNER_ID, mfa_epoch=3)
+
+    assert session_is_usable(session, user) is False
+
+
+@pytest.mark.parametrize(
+    "revoked_at",
+    [
+        pytest.param(FIXED_NOW - timedelta(minutes=5), id="revoked-in-past"),
+        pytest.param(FIXED_NOW + timedelta(minutes=5), id="revoked-in-future"),
+    ],
+)
+def test_session_is_usable_rejects_revoked_session(
+    monkeypatch: pytest.MonkeyPatch,
+    revoked_at: datetime,
+) -> None:
+    monkeypatch.setattr(session_policy, "datetime", _FixedDateTime)
+    session = _build_session(
+        expires_at=FIXED_NOW + timedelta(microseconds=1),
+        revoked_at=revoked_at,
+    )
+    user = _build_user(user_id=OWNER_ID, mfa_epoch=3)
+
+    assert session_is_usable(session, user) is False
+
+
+@pytest.mark.parametrize(
+    "expires_at",
+    [
+        pytest.param(FIXED_NOW, id="at-now-aware"),
+        pytest.param(FIXED_NOW.replace(tzinfo=None), id="at-now-naive"),
+        pytest.param(FIXED_NOW - timedelta(microseconds=1), id="before-now-aware"),
+        pytest.param(
+            (FIXED_NOW - timedelta(microseconds=1)).replace(tzinfo=None),
+            id="before-now-naive",
+        ),
+    ],
+)
+def test_session_is_usable_rejects_expired_session(
+    monkeypatch: pytest.MonkeyPatch,
+    expires_at: datetime,
+) -> None:
+    monkeypatch.setattr(session_policy, "datetime", _FixedDateTime)
+    session = _build_session(expires_at=expires_at)
+    user = _build_user(user_id=OWNER_ID, mfa_epoch=3)
+
+    assert session_is_usable(session, user) is False
+
+
+@pytest.mark.parametrize(
+    ("session_epoch", "user_epoch"),
+    [
+        pytest.param(1, 2, id="session-behind"),
+        pytest.param(2, 1, id="session-ahead"),
+        pytest.param(None, 1, id="session-unset"),
+        pytest.param(1, None, id="user-unset"),
+    ],
+)
+def test_session_is_usable_rejects_mismatched_mfa_epoch(
+    monkeypatch: pytest.MonkeyPatch,
+    session_epoch: int | None,
+    user_epoch: int | None,
+) -> None:
+    monkeypatch.setattr(session_policy, "datetime", _FixedDateTime)
+    session = _build_session(
+        expires_at=FIXED_NOW + timedelta(microseconds=1),
+        mfa_epoch=session_epoch,
+    )
+    user = _build_user(user_id=OWNER_ID, mfa_epoch=user_epoch)
+
+    assert session_is_usable(session, user) is False
