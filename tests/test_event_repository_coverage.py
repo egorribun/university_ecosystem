@@ -269,7 +269,9 @@ async def test_title_search_keyset_preserves_ties_without_repeating_events(
         )
         for event_id, offset in zip(expected, offsets, strict=True)
     ]
-    db_session.add_all(events)
+    for position in (0, 3, 1, 4, 2):
+        db_session.add(events[position])
+        await db_session.flush()
     db_session.add(
         Event(
             title="Unrelated event",
@@ -322,7 +324,8 @@ async def test_count_upcoming_uses_utc_cutoff_and_returns_zero_when_empty(
         @classmethod
         def now(cls, tz=None):
             if tz is None:
-                return frozen_now.replace(tzinfo=None)
+                # A host whose local time is ahead of UTC.
+                return (frozen_now + datetime.timedelta(hours=3)).replace(tzinfo=None)
             return frozen_now.astimezone(tz)
 
     monkeypatch.setattr(event_repository, "datetime", FrozenDateTime)
