@@ -17,7 +17,7 @@ import { AxiosHeaders } from "axios"
 import { LazyMotion, domAnimation } from "framer-motion"
 import { I18nextProvider } from "react-i18next"
 import { http, HttpResponse } from "msw"
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 
 import api from "@/api/client"
 import { AppShellProvider } from "@/contexts/AppShellContext"
@@ -29,6 +29,7 @@ import { server } from "@/tests/mocks/server"
 import ResetPassword from "../ResetPassword"
 import { createSyncI18n } from "@/tests/helpers/lazyI18n"
 import { mockReducedMotionMatchMedia } from "@/tests/helpers/matchMedia"
+import { analyzePasswordStrength } from "@/utils/passwordStrength"
 
 const ACCEPTED_PASSWORD = ["Example", "Pass", "1!"].join("-")
 const RESET_TOKEN_TTL_MS = 45 * 60 * 1000
@@ -244,6 +245,16 @@ function submitPasswordsSynchronously() {
 }
 
 describe("ResetPassword part 1 behavior", () => {
+  // The strength analyzer loads zxcvbn through dynamic imports on first use. Load
+  // both locales up front so the fake-timer tests below measure the debounce, not
+  // whether an earlier test already resolved the import.
+  beforeAll(async () => {
+    await Promise.all([
+      analyzePasswordStrength("warm-up", "ru"),
+      analyzePasswordStrength("warm-up", "en"),
+    ])
+  })
+
   beforeEach(() => {
     window.localStorage.setItem("ue:language", "en")
     passwordAnalysis.reportLocale = false

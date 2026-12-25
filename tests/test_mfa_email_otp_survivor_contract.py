@@ -369,7 +369,7 @@ async def test_issue_binds_recipient_lookup_to_user_and_persists_outbox(
     """Issuance must keep the user identity in the row-lock lookup contract."""
 
     user_id = uuid.UUID("55555555-5555-7555-8555-555555555555")
-    user = SimpleNamespace(id=user_id, email="student@example.edu")
+    user = SimpleNamespace(id=user_id, email="student@example.edu", mfa_epoch=0)
     db = MagicMock()
     db.flush = AsyncMock()
     service._rate_limit = AsyncMock()  # type: ignore[method-assign]
@@ -419,7 +419,7 @@ async def test_issue_without_explicit_clock_uses_utc_for_expiry_contract(
     """Implicit issue timestamps must remain timezone-aware UTC values."""
 
     user_id = uuid.UUID("55555555-5555-7555-8555-555555555555")
-    user = SimpleNamespace(id=user_id, email="student@example.edu")
+    user = SimpleNamespace(id=user_id, email="student@example.edu", mfa_epoch=0)
     db = MagicMock()
     db.flush = AsyncMock()
     service._rate_limit = AsyncMock()  # type: ignore[method-assign]

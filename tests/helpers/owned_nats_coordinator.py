@@ -52,7 +52,6 @@ OWNER_PORT_NAMES = (
     "WS_HUB",
     "TEMPORAL_GRPC",
     "TEMPORAL_WEB",
-    "IMGPROXY",
     "GRAFANA",
     "PROMETHEUS",
     "ALLOY",

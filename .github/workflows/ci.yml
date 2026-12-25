@@ -505,10 +505,6 @@ jobs:
         shell: pwsh
         run: |
           Copy-Item .env.example .env
-          # imgproxy signing is mandatory in Compose; deterministic low-entropy
-          # values are sufficient for config rendering and are never deployed.
-          $env:IMGPROXY_KEY = [string]::new('0', 64)
-          $env:IMGPROXY_SALT = [string]::new('1', 64)
           docker compose -f docker-compose.yml config
           # Also validate the merged load-and-chaos stack (base + infra + go +
           # CI override). WS_HUB_INTERNAL_SECRET is referenced by the fragment.
@@ -3700,11 +3696,11 @@ jobs:
       - name: Run migration integrity tests
         run: uv run --frozen --no-sync pytest tests/test_migrations_integrity.py -v --tb=short
 
-  # Advisory-only validation of the 10k WebSocket scenario definition. Running
+  # Advisory-only validation of the WebSocket load scenario definition. Running
   # that scenario requires a separately provisioned, rate-limit-adjusted stack;
   # CI must not pretend to execute a network smoke against an absent target.
   ws-stress-test:
-    name: WebSocket 10k Scenario Validation (advisory)
+    name: WebSocket Load Script Validation (advisory)
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
@@ -3726,7 +3722,6 @@ jobs:
           sudo mv "/tmp/k6-v${k6_version}-linux-amd64/k6" /usr/local/bin/
       - name: Validate k6 script syntax
         run: |
-          k6 inspect tests/performance/ws_hub_10k_test.js
           k6 inspect tests/performance/ws_hub_mvp_load_test.js
 
   coverage-policy-gate:

@@ -5,6 +5,7 @@ import { useTranslation } from "react-i18next"
 import { extractApiError } from "@/utils/error"
 import { formatCampusDate } from "@/utils/campusTimezone"
 
+import { isAlreadySignedOutResponse } from "@/api/signedOutResponse"
 import { useAuth } from "@/contexts/AuthContext"
 import { useCampusDisplayTimezone } from "@/contexts/CampusTimezoneContext"
 import { useConfirmedIdentityPending } from "@/hooks/useConfirmedIdentityPending"
@@ -62,7 +63,7 @@ export function useTotpEnrollment({
   const { t, i18n } = useTranslation(["settings", "common"])
   // Enrollment times read in the interface language, like the rest of the page.
   const locale = i18n.language
-  const { user, setUser } = useAuth()
+  const { user, setUser, endExpiredSession } = useAuth()
   const displayTimeZone = useCampusDisplayTimezone()
   const identityReady = !useConfirmedIdentityPending()
   const captureOperation = useProfileSessionGuard()
@@ -241,12 +242,25 @@ export function useTotpEnrollment({
         setSnackbar({ text: t("settings:security.snackbar.totpEnabled"), severity: "success" })
       } catch (error) {
         if (!isCurrent()) return
+        if (isAlreadySignedOutResponse(error)) {
+          endExpiredSession()
+          return
+        }
         setTotpError(resolveDetailMessage(error, t("settings:security.snackbar.totpConfirmFailed")))
       } finally {
         if (isCurrent()) setTotpBusy(false)
       }
     },
-    [captureOperation, pendingTotpId, refreshUser, resolveDetailMessage, setSnackbar, t, totpDraft]
+    [
+      captureOperation,
+      endExpiredSession,
+      pendingTotpId,
+      refreshUser,
+      resolveDetailMessage,
+      setSnackbar,
+      t,
+      totpDraft,
+    ]
   )
 
   const handleCancelTotp = useCallback(async () => {

@@ -28,7 +28,7 @@ def _with_record(
 
 
 def test_inventory_accepts_exact_core_projection_and_completed_initializers() -> None:
-    assert len(CORE_SERVICES) == 24
+    assert len(CORE_SERVICES) == 23
     assert len(CORE_INITIALIZERS) == 5
     assert CORE_SERVICES == live_stand.LIVE_CORE_EXPECTED_SERVICES
     verdict = validate_inventory(CORE_SERVICES, core_container_snapshots())

@@ -1,11 +1,7 @@
 from pathlib import Path
 
 import pytest
-import structlog
-from fastapi import HTTPException
-from structlog.testing import LogCapture, ReturnLogger
 
-from app.utils import sanitization
 from app.utils.sanitization import (
     sanitize_email,
     sanitize_filename,
@@ -88,16 +84,29 @@ def test_sanitize_optional_text():
 def test_sanitize_rich_text_exceptions(monkeypatch):
     import nh3
     import pytest
+    import structlog
     from fastapi import HTTPException
 
     def mock_clean(*args, **kwargs):
-        raise Exception("nh3 fail")
+        raise ValueError("nh3 could not read <p>private words</p>")
 
     monkeypatch.setattr(nh3, "clean", mock_clean)
-    with pytest.raises(HTTPException) as exc_info:
-        sanitize_rich_text("<p>Hello</p>")
-    assert exc_info.value.status_code == 400
-    assert exc_info.value.detail == "Invalid payload signature"
+    with structlog.testing.capture_logs() as logs, pytest.raises(HTTPException) as info:
+        sanitize_rich_text("<p>private words</p>")
+    assert info.value.status_code == 400
+    assert info.value.detail == {
+        "error": "text_processing_failed",
+        "message": (
+            "The text could not be processed. Remove unusual formatting and try again."
+        ),
+    }
+    assert logs == [
+        {
+            "event": "sanitization_failed",
+            "log_level": "error",
+            "error_type": "ValueError",
+        }
+    ]
 
 
 def test_sanitize_filename_max_length():
@@ -162,42 +171,6 @@ def test_rich_text_links_keep_their_allowed_attributes_and_schemes():
 
 def test_inline_formatting_is_stripped_unless_it_is_asked_for():
     assert sanitize_html("<b>bold</b> <img src=x>text") == "bold text"
-
-
-def test_rich_text_failure_is_refused_and_logged(monkeypatch):
-    capture = LogCapture()
-
-    def named_logger(name):
-        return structlog.wrap_logger(
-            ReturnLogger(),
-            processors=[capture],
-            wrapper_class=structlog.stdlib.BoundLogger,
-            context_class=dict,
-            cache_logger_on_first_use=False,
-        ).bind(logger=name)
-
-    def broken(*args, **kwargs):
-        raise ValueError("parser broke")
-
-    monkeypatch.setattr(structlog, "get_logger", named_logger)
-    monkeypatch.setattr(sanitization.nh3, "clean", broken)
-
-    with pytest.raises(HTTPException) as refused:
-        sanitize_rich_text("<p>text</p>")
-
-    assert (refused.value.status_code, refused.value.detail) == (
-        400,
-        "Invalid payload signature",
-    )
-    assert capture.entries == [
-        {
-            "logger": "app.utils.sanitization",
-            "event": "sanitization_failed",
-            "log_level": "error",
-            "error": "parser broke",
-            "exc_info": True,
-        }
-    ]
 
 
 @pytest.mark.parametrize(

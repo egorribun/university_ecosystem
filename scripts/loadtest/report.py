@@ -2,7 +2,8 @@
 
 The rules come from the resolved scenario (``profiles.py``), so the verdict is
 evaluated against exactly what the scenario declared. A rule whose metric was
-not collected is ``missing``; the verdict is then ``incomplete``, never ``pass``.
+not collected is ``missing``, and a broken ``validity`` rule (lost probe
+samples) is ``invalid``; the verdict is then ``incomplete``, never ``pass``.
 """
 
 from __future__ import annotations
@@ -136,6 +137,9 @@ def evaluate(
             status = "missing"
         else:
             status = "pass" if _OPERATORS[rule["op"]](actual, rule["value"]) else "fail"
+        if status == "fail" and rule.get("validity"):
+            # Damaged evidence says nothing about the product: not a failure.
+            status = "invalid"
         results.append(
             {
                 "metric": rule["metric"],
@@ -156,7 +160,7 @@ def verdict_of(results: Sequence[Mapping[str, Any]]) -> str:
     statuses = {result["status"] for result in results}
     if "fail" in statuses:
         return "fail"
-    return "incomplete" if "missing" in statuses else "pass"
+    return "incomplete" if statuses & {"missing", "invalid"} else "pass"
 
 
 def collect_measurements(

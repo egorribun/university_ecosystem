@@ -81,7 +81,7 @@ all of them.
 
 | Input | What it is | Must equal |
 | --- | --- | --- |
-| `.env` (repository root) | Compose interpolation source; 17 keys are required by the base file even where the production file resets them: `DATABASE_URL`, `MIGRATION_DATABASE_URL`, `NOTIFICATIONS_DATABASE_URL`, `SECRET_KEY`, `REDIS_PASSWORD`, `REVOCATION_REDIS_PASSWORD`, `NATS_PASSWORD`, `POSTGRES_PASSWORD`, `UE_SPICEDB_DB_PASSWORD`, `UE_TEMPORAL_DB_PASSWORD`, `SPICEDB_PRESHARED_KEY`, `MINIO_ROOT_USER`, `MINIO_ROOT_PASSWORD`, `IMGPROXY_KEY`, `IMGPROXY_SALT`, `INTERNAL_HMAC_SECRET`, `WS_HUB_INTERNAL_SECRET` | see below |
+| `.env` (repository root) | Compose interpolation source; 15 keys are required by the base file even where the production file resets them: `DATABASE_URL`, `MIGRATION_DATABASE_URL`, `NOTIFICATIONS_DATABASE_URL`, `SECRET_KEY`, `REDIS_PASSWORD`, `REVOCATION_REDIS_PASSWORD`, `NATS_PASSWORD`, `POSTGRES_PASSWORD`, `UE_SPICEDB_DB_PASSWORD`, `UE_TEMPORAL_DB_PASSWORD`, `SPICEDB_PRESHARED_KEY`, `MINIO_ROOT_USER`, `MINIO_ROOT_PASSWORD`, `INTERNAL_HMAC_SECRET`, `WS_HUB_INTERNAL_SECRET` | see below |
 | `*_SOURCE_FILE` secret files | One file per entry of the `secrets:` block of `docker-compose.prod.yml`, kept outside the repository | see below |
 | `.secrets/jwt_rs256.pem` | RS256 private key mounted into the backend; readable by UID 10001 | public key below |
 | `.secrets/jwt_rs256.pub.pem` | Matching public key mounted into the file processor | the PEM above |
@@ -224,8 +224,6 @@ UE_SPICEDB_DB_PASSWORD=$UE_SPICEDB_DB_PASSWORD
 UE_TEMPORAL_DB_PASSWORD=$UE_TEMPORAL_DB_PASSWORD
 MINIO_ROOT_USER=$MINIO_ROOT_USER
 MINIO_ROOT_PASSWORD=$MINIO_ROOT_PASSWORD
-IMGPROXY_KEY=$(openssl rand -hex 32)
-IMGPROXY_SALT=$(openssl rand -hex 32)
 DATABASE_URL=$(cat "$S/database_url")
 NOTIFICATIONS_DATABASE_URL=$(cat "$S/notifications_database_url")
 MIGRATION_DATABASE_URL=$(cat "$S/migration_database_url")
@@ -401,7 +399,7 @@ For a laptop or a resource-constrained Docker Desktop, opt in explicitly:
 
 Core mode uses the same reviewed Compose file but scopes startup to the
 application and required dependencies: PostgreSQL, Valkey, NATS, SeaweedFS
-object storage, SpiceDB, flagd, backend, frontend, gateway, ws-hub, workers, imgproxy, and
+object storage, SpiceDB, flagd, backend, frontend, gateway, ws-hub, workers, and
 Caddy. File processing and Temporal-backed attachment workflows are intentionally
 unavailable because `file-processor` is omitted. It stops already-running search, Temporal, and observability containers
 (`redis-exporter`, Elasticsearch, Grafana, Prometheus, Tempo, Loki, Alloy,
@@ -733,6 +731,12 @@ legacy material from the TOTP ring used by every API and migration process.
 Production key provisioning, a full-table dry run and apply, post-rotation
 validation, and legacy-key retirement are operator actions and remain pending;
 the source change does not claim that existing production data has been rotated.
+
+### Upgrading from a release with imgproxy
+
+The unused imgproxy service is removed: delete `IMGPROXY_KEY`, `IMGPROXY_SALT`
+and `IMGPROXY_BASE_URL` from `.env` and `.env.docker` (leftover values are
+ignored), and remove the old container, which the upgrade does not stop by itself.
 
 ### Upgrading from a release with the Spotify integration
 
