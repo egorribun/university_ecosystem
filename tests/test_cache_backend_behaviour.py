@@ -86,16 +86,33 @@ def _broken_client(error: Exception):
     return client
 
 
+_CLIENTS: dict[str, object] = {}
+
+
+@pytest.fixture(autouse=True)
+def redis_servers(monkeypatch):
+    """Opening a client by URL answers with the fake registered for that URL."""
+    from redis.asyncio.cluster import RedisCluster
+
+    for factory in (module.Redis, RedisCluster):
+        monkeypatch.setattr(factory, "from_url", lambda url, **kwargs: _CLIENTS[url])
+    _CLIENTS.clear()
+    yield
+    _CLIENTS.clear()
+
+
+def _server(client) -> str:
+    url = f"redis://server-{len(_CLIENTS)}.test:6379/0"
+    _CLIENTS[url] = client
+    return url
+
+
 def _redis(client, ttl: int = 60) -> RedisCache:
-    cache = RedisCache(url="redis://cache.test:6379/0", default_ttl=ttl)
-    cache._client = client
-    return cache
+    return RedisCache(url=_server(client), default_ttl=ttl)
 
 
 def _cluster(client, ttl: int = 60) -> RedisClusterCache:
-    cache = RedisClusterCache(url="redis://cache.test:6379/0", default_ttl=ttl)
-    cache._client = client
-    return cache
+    return RedisClusterCache(url=_server(client), default_ttl=ttl)
 
 
 BACKENDS = pytest.mark.parametrize(
@@ -480,9 +497,8 @@ async def test_one_client_with_bounded_timeouts_is_opened_on_first_use(
         monkeypatch.setattr(RedisCluster, "from_url", from_url)
     cache = factory(url="redis://cache.test:6379/0", default_ttl=60)
 
-    first, second = await asyncio.gather(cache.get_client(), cache.get_client())
+    first = await cache.get_client()
 
-    assert first is second
     assert await cache.get_client() is first
     assert opened == [
         (
@@ -577,12 +593,16 @@ async def test_closing_releases_the_client_once(
 ):
     client = client_type()
     cache = build(client)
+    await cache.get_client()
 
     await cache.close()
     await cache.close()
 
     assert client.closed == [how]
-    assert cache._client is None
+    # The released client is forgotten: the next use opens a new one.
+    successor = object()
+    _CLIENTS[next(iter(_CLIENTS))] = successor
+    assert await cache.get_client() is successor
     assert commands == [("close", True, True)]
 
 
@@ -590,6 +610,7 @@ async def test_closing_releases_the_client_once(
 async def test_closing_accepts_a_client_with_a_plain_close():
     client = SimpleNamespace(close=MagicMock(return_value=None))
     cache = _redis(client)
+    await cache.get_client()
 
     await cache.close()
 
@@ -611,8 +632,11 @@ async def test_closing_accepts_a_client_with_a_plain_close():
 async def test_a_failing_close_is_reported_and_swallowed(
     build, message, error, commands
 ):
+    cache = build(_ClosedByAclose(error))
+    await cache.get_client()
+
     with captured_log_events(module) as events:
-        await build(_ClosedByAclose(error)).close()
+        await cache.close()
 
     assert events == [{"event": message, "log_level": "debug", "exc_info": True}]
     assert commands == [("close", False, True)]
@@ -926,10 +950,21 @@ async def test_a_memory_cache_needs_no_shared_level_unless_told_to():
 # -- NATS key-value store -------------------------------------------------------
 
 
-def _nats(kv) -> NatsKVCache:
-    cache = NatsKVCache(bucket="ue_cache", default_ttl=60)
-    cache._kv = kv
-    return cache
+def _broker(bucket, *, connected: bool = True) -> SimpleNamespace:
+    return SimpleNamespace(
+        is_connected=connected,
+        connect=AsyncMock(),
+        js=SimpleNamespace(key_value=AsyncMock(return_value=bucket)),
+    )
+
+
+@pytest.fixture
+def nats_cache(monkeypatch):
+    def build(kv) -> NatsKVCache:
+        monkeypatch.setattr("app.core.nats_broker.broker", _broker(kv))
+        return NatsKVCache(bucket="ue_cache", default_ttl=60)
+
+    return build
 
 
 @pytest.mark.parametrize(
@@ -938,14 +973,14 @@ def _nats(kv) -> NatsKVCache:
 )
 @pytest.mark.asyncio
 async def test_a_nats_entry_is_served_until_its_deadline(
-    age, ttl_seconds, served, clock
+    age, ttl_seconds, served, clock, nats_cache
 ):
     kv = AsyncMock()
     kv.get.return_value = SimpleNamespace(
         value=_envelope(stored_at=NOW - age, ttl_seconds=ttl_seconds).encode()
     )
 
-    entry = await _nats(kv).get("news:1")
+    entry = await nats_cache(kv).get("news:1")
 
     kv.get.assert_awaited_once_with("news=3a1")
     assert (entry is not None) is served
@@ -959,22 +994,24 @@ async def test_a_nats_entry_is_served_until_its_deadline(
 
 
 @pytest.mark.asyncio
-async def test_a_nats_entry_without_metadata_counts_as_new_and_unbounded(clock):
+async def test_a_nats_entry_without_metadata_counts_as_new_and_unbounded(
+    clock, nats_cache
+):
     kv = AsyncMock()
     kv.get.return_value = SimpleNamespace(value=b'{"payload": 1}')
 
-    entry = await _nats(kv).get("news:1")
+    entry = await nats_cache(kv).get("news:1")
 
     assert entry == CacheEntry(etag="", payload=1, stored_at=NOW, ttl_seconds=0.0)
 
 
 @pytest.mark.asyncio
-async def test_a_failed_nats_read_is_a_miss_reported_by_digest():
+async def test_a_failed_nats_read_is_a_miss_reported_by_digest(nats_cache):
     kv = AsyncMock()
     kv.get.side_effect = OSError("down")
 
     with captured_log_events(module) as events:
-        assert await _nats(kv).get("news:1") is None
+        assert await nats_cache(kv).get("news:1") is None
 
     assert events == [
         {
@@ -987,9 +1024,9 @@ async def test_a_failed_nats_read_is_a_miss_reported_by_digest():
 
 
 @pytest.mark.asyncio
-async def test_a_nats_write_stores_what_the_reader_gets_back(clock):
+async def test_a_nats_write_stores_what_the_reader_gets_back(clock, nats_cache):
     kv = AsyncMock()
-    cache = _nats(kv)
+    cache = nats_cache(kv)
 
     written = await cache.set("news:1", {"name": "value"}, ttl=30)
     kv.get.return_value = SimpleNamespace(value=kv.put.await_args.args[1])
@@ -1000,12 +1037,14 @@ async def test_a_nats_write_stores_what_the_reader_gets_back(clock):
 
 
 @pytest.mark.asyncio
-async def test_a_failed_nats_write_still_answers_and_is_reported_by_digest(clock):
+async def test_a_failed_nats_write_still_answers_and_is_reported_by_digest(
+    clock, nats_cache
+):
     kv = AsyncMock()
     kv.put.side_effect = OSError("down")
 
     with captured_log_events(module) as events:
-        written = await _nats(kv).set("news:1", [1])
+        written = await nats_cache(kv).set("news:1", [1])
 
     assert written.payload == [1]
     assert events == [
@@ -1019,11 +1058,11 @@ async def test_a_failed_nats_write_still_answers_and_is_reported_by_digest(clock
 
 
 @pytest.mark.asyncio
-async def test_a_strict_nats_invalidation_deletes_every_key_or_says_why():
+async def test_a_strict_nats_invalidation_deletes_every_key_or_says_why(nats_cache):
     kv = AsyncMock()
     kv.delete.side_effect = [KeyNotFoundError(), None]
 
-    assert await _nats(kv).invalidate_strict("news:1", "news:2") == "shared"
+    assert await nats_cache(kv).invalidate_strict("news:1", "news:2") == "shared"
     assert [call.args for call in kv.delete.await_args_list] == [
         ("news=3a1",),
         ("news=3a2",),
@@ -1034,24 +1073,29 @@ async def test_a_strict_nats_invalidation_deletes_every_key_or_says_why():
     with pytest.raises(
         StrictCacheInvalidationError, match=r"^NATS KV invalidation failed$"
     ) as refused:
-        await _nats(kv).invalidate_strict("news:1")
+        await nats_cache(kv).invalidate_strict("news:1")
     assert refused.value.__cause__ is failure
 
 
 @pytest.mark.asyncio
 async def test_the_nats_bucket_is_opened_once_after_connecting():
     bucket = AsyncMock()
-    broker = SimpleNamespace(
-        is_connected=False,
-        connect=AsyncMock(),
-        js=SimpleNamespace(key_value=AsyncMock(return_value=bucket)),
-    )
+    broker = _broker(bucket, connected=False)
+
+    async def take_a_turn() -> None:
+        # One turn of the loop: the second caller arrives while this one connects.
+        await asyncio.sleep(0)
+
+    broker.connect.side_effect = take_a_turn
     cache = NatsKVCache(bucket="ue_cache", default_ttl=60)
 
     with patch("app.core.nats_broker.broker", broker):
-        first, second = await asyncio.gather(cache._get_kv(), cache._get_kv())
+        scopes = await asyncio.gather(
+            cache.invalidate_strict("news:1"), cache.invalidate_strict("news:2")
+        )
 
-    assert first is second is bucket
+    assert scopes == ["shared", "shared"]
+    assert bucket.delete.await_count == 2
     broker.connect.assert_awaited_once_with()
     broker.js.key_value.assert_awaited_once_with(bucket="ue_cache")
 
@@ -1063,12 +1107,14 @@ async def test_a_broker_without_jetstream_is_an_unavailable_cache():
     with (
         patch("app.core.nats_broker.broker", broker),
         pytest.raises(
-            module.CacheBackendUnavailable,
-            match=r"^NATS JetStream not initialized$",
-        ),
+            StrictCacheInvalidationError,
+            match=r"^NATS KV invalidation failed$",
+        ) as refused,
     ):
-        await NatsKVCache(bucket="ue_cache", default_ttl=60)._get_kv()
+        await NatsKVCache(bucket="ue_cache", default_ttl=60).invalidate_strict("a:1")
 
+    assert isinstance(refused.value.__cause__, module.CacheBackendUnavailable)
+    assert str(refused.value.__cause__) == "NATS JetStream not initialized"
     broker.connect.assert_not_awaited()
 
 
@@ -1080,27 +1126,29 @@ async def test_a_broker_without_jetstream_is_an_unavailable_cache():
     [(1, True), (60, True), (61, False), (0, False), (None, False), (True, False)],
 )
 @pytest.mark.asyncio
-async def test_a_nats_bucket_must_expire_entries_within_the_bound(bucket_ttl, bounded):
+async def test_a_nats_bucket_must_expire_entries_within_the_bound(
+    bucket_ttl, bounded, nats_cache
+):
     kv = AsyncMock()
     kv.status.return_value = SimpleNamespace(ttl=bucket_ttl)
 
-    assert await module.supports_bounded_retention(_nats(kv), 60) is bounded
+    assert await module.supports_bounded_retention(nats_cache(kv), 60) is bounded
 
 
 @pytest.mark.asyncio
-async def test_retention_of_tiers_needs_both_of_them():
+async def test_retention_of_tiers_needs_both_of_them(nats_cache):
     kv = AsyncMock()
     kv.status.side_effect = OSError("down")
     memory = MemoryCache(default_ttl=60, max_size=8)
 
     assert await module.supports_bounded_retention(memory, 60) is True
     assert await module.supports_bounded_retention(TieredCache(memory, memory), 60)
-    assert not await module.supports_bounded_retention(_nats(kv), 60)
+    assert not await module.supports_bounded_retention(nats_cache(kv), 60)
     assert not await module.supports_bounded_retention(
-        TieredCache(memory, _nats(kv)), 60
+        TieredCache(memory, nats_cache(kv)), 60
     )
     assert not await module.supports_bounded_retention(
-        TieredCache(_nats(kv), memory), 60
+        TieredCache(nats_cache(kv), memory), 60
     )
     assert not await module.supports_bounded_retention(BaseCache(), 60)
 
@@ -1144,16 +1192,28 @@ def _settings(**values) -> SimpleNamespace:
     return SimpleNamespace(**{k: v for k, v in base.items() if v is not Ellipsis})
 
 
-def _describe(cache) -> tuple:
+async def _describe(cache) -> tuple:
+    """Say where the backend keeps its entries and for how long."""
     if isinstance(cache, TieredCache):
-        return ("tiered", _describe(cache.l1), _describe(cache.l2))
+        return ("tiered", await _describe(cache.l1), await _describe(cache.l2))
+    if isinstance(cache, NullCache):
+        return ("NullCache",)
     if isinstance(cache, MemoryCache):
-        return ("memory", cache._default_ttl, cache._strict_shared_required)
-    if isinstance(cache, RedisCache):
-        return ("redis", cache._url, cache._default_ttl)
+        ttl = (await cache.set("probe", 1)).ttl_seconds
+        try:
+            await cache.invalidate_strict("probe")
+        except StrictCacheInvalidationError:
+            return ("memory", ttl, True)
+        return ("memory", ttl, False)
     if isinstance(cache, NatsKVCache):
-        return ("nats", cache._bucket_name, cache._default_ttl)
-    return (type(cache).__name__,)
+        bucket = AsyncMock()
+        broker = _broker(bucket)
+        with patch("app.core.nats_broker.broker", broker):
+            ttl = (await cache.set("probe", 1)).ttl_seconds
+        return ("nats", broker.js.key_value.await_args.kwargs["bucket"], ttl)
+    client = _CLIENTS["redis://cache.test"] = AsyncMock()
+    assert await cache.get_client() is client
+    return ("redis", "redis://cache.test", (await cache.set("probe", 1)).ttl_seconds)
 
 
 _REDIS = ("redis", "redis://cache.test", 45)
@@ -1197,10 +1257,11 @@ _REDIS = ("redis", "redis://cache.test", 45)
         ({"cache_backend": "memcached"}, ("NullCache",)),
     ],
 )
-def test_the_configured_backend_is_built(values, expected, monkeypatch):
+@pytest.mark.asyncio
+async def test_the_configured_backend_is_built(values, expected, monkeypatch):
     monkeypatch.setattr(module, "settings", _settings(**values))
 
-    assert _describe(module.create_cache_backend()) == expected
+    assert await _describe(module.create_cache_backend()) == expected
 
 
 def test_the_backend_is_built_once_and_shared(monkeypatch):

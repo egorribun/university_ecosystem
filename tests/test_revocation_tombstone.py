@@ -5,14 +5,17 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, call, patch
 
 import pytest
+from redis.exceptions import ConnectionError as RedisConnectionError
 from redis.exceptions import RedisError, ResponseError
 
+import app.auth.revocation as revocation
 from app.auth.revocation import (
     MAX_REVOCATION_TOMBSTONE_TTL_SECONDS,
     calculate_revocation_tombstone_ttl,
     get_revocation_redis_client,
     revoke_with_tombstone,
 )
+from tests.helpers.log_events import captured_log_events
 
 
 def test_calculate_revocation_tombstone_ttl_uses_safe_bounds() -> None:
@@ -228,3 +231,26 @@ async def test_revoke_with_tombstone_uses_dedicated_store_before_cache_delete() 
     cache_client.delete.assert_awaited_once_with("session:jti-dedicated")
     cache_client.eval.assert_not_awaited()
     assert order == ["tombstone", "cache-delete"]
+
+
+async def test_cache_delete_failure_after_a_tombstone_is_reported() -> None:
+    security_store, cache = AsyncMock(), AsyncMock()
+    cache.delete.side_effect = RedisConnectionError("down")
+
+    with captured_log_events(revocation) as events:
+        await revocation.revoke_with_tombstone(
+            cache,
+            session_key="session:abc",
+            jti="abc",
+            expires_at=None,
+            revocation_redis_client=security_store,
+        )
+
+    assert events == [
+        {
+            "event": "Failed to delete cached session after revocation",
+            "log_level": "warning",
+            "error_type": "ConnectionError",
+        }
+    ]
+    security_store.set.assert_awaited_once()

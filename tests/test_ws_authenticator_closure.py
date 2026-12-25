@@ -188,3 +188,52 @@ async def test_websocket_chat_does_not_double_close_after_origin_rejection():
     ):
         await websocket_chat(open_ws)
     open_ws.close.assert_awaited_once_with(code=4001, reason="Authentication required")
+
+
+@pytest.mark.asyncio
+async def test_an_origin_with_a_trailing_slash_matches_the_allowed_origin():
+    websocket = _websocket(origin="https://ui.example/", ticket="ticket")
+    user = SimpleNamespace(id="user")
+
+    with (
+        patch(
+            "app.api.ws.authenticator._ALLOWED_WS_ORIGINS",
+            frozenset({"https://ui.example"}),
+        ),
+        patch(
+            "app.api.ws.authenticator.get_user_from_ticket",
+            new=AsyncMock(return_value=(user, "session-jti")),
+        ),
+    ):
+        result = await WsAuthenticator().authenticate_upgrade(websocket)
+
+    assert result == (user, "session-jti", None)
+    websocket.close.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("method", "events_expected"),
+    [
+        ("ticket", ["Attempting WS ticket auth", "WS ticket auth successful"]),
+        ("cookie", ["Attempting WS cookie auth", "WS cookie auth successful"]),
+    ],
+)
+async def test_each_step_of_a_successful_upgrade_is_recorded(method, events_expected):
+    from app.api.ws import authenticator as authenticator_module
+
+    websocket = _websocket(**{method: "credential"})
+    user = SimpleNamespace(id="user")
+
+    with (
+        patch("app.api.ws.authenticator._ALLOWED_WS_ORIGINS", frozenset()),
+        patch(
+            f"app.api.ws.authenticator.get_user_from_{method}",
+            new=AsyncMock(return_value=(user, "session-jti")),
+        ),
+        captured_log_events(authenticator_module) as events,
+    ):
+        result = await WsAuthenticator().authenticate_upgrade(websocket)
+
+    assert result == (user, "session-jti", None)
+    assert events == [{"event": name, "log_level": "info"} for name in events_expected]

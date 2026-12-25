@@ -644,3 +644,26 @@ class TestMiddlewareRuntimeOrdering:
         assert observed_after_tenant.get("request_id") == "outer-rid-99"
         assert "tenant_id" not in observed_after_tenant
         assert get_contextvars() == {}
+
+
+def test_csrf_protection_takes_its_cookie_settings_from_the_application() -> None:
+    import uuid
+    from types import SimpleNamespace
+
+    from app.core.middleware import setup as middleware_setup
+
+    application = MagicMock()
+    secure = object()
+    settings = SimpleNamespace(
+        cookie_secure=secure,
+        cookie_samesite="strict",
+        access_token_expire_minutes=2,
+        csrf_hmac_secret=uuid.uuid4().hex,
+    )
+
+    middleware_setup._configure_csrf_middleware(application, settings)
+
+    options = application.add_middleware.call_args.kwargs
+    assert options["cookie_secure"] is secure
+    assert options["cookie_samesite"] == "strict"
+    assert options["cookie_max_age"] == 120

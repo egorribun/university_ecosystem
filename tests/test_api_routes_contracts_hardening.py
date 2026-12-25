@@ -990,7 +990,7 @@ async def test_sec_007_complete_totp_enrollment_budget_and_replay_persistence(
     monkeypatch.setattr(totp_mod, "_enforce_totp_attempt_budget", budget_mock)
 
     result = await totp_mod.complete_totp_enrollment(
-        db, enrollment=cast(Any, locked_enrollment), code=code
+        db, enrollment=cast(Any, locked_enrollment), code=code, locale="en"
     )
     budget_mock.assert_awaited_once_with(user_id=uid, locale="en", scope="enroll")
     assert result.is_active is True

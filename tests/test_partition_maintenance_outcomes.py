@@ -229,6 +229,7 @@ class _Database:
         elif statement.startswith("REVOKE ALL ON "):
             relation, role = statement.removeprefix("REVOKE ALL ON ").split(" FROM ")
             assert role == "ue_app"
+            self._fail(f"revoke:{_bare(relation)}")
             self.locks_at_change[f"revoke:{_bare(relation)}"] = set(self.locks)
             self.granted.discard(_bare(relation))
         elif statement.startswith("LOCK TABLE ONLY "):
@@ -577,11 +578,9 @@ async def test_failed_creations_keep_the_other_leaves_and_are_counted(
 async def test_an_audit_leaf_that_cannot_be_revoked_is_not_kept(
     server, rust, monkeypatch
 ) -> None:
-    async def refuse(_conn, _relation):
-        raise RuntimeError("revoke refused")
-
-    monkeypatch.setattr(manager, "_revoke_runtime_access", refuse)
-    monkeypatch.setattr(manager, "_isolate_audit_partitions", AsyncMock())
+    server.failures["revoke:data_access_logs_y2026m11"] = OperationalError(
+        "REVOKE", None, Exception("refused")
+    )
     _configure(monkeypatch)
 
     with pytest.raises(manager.PartitionMaintenanceError):
@@ -833,33 +832,22 @@ async def test_catalog_reads_are_time_limited_and_the_limit_is_given_back(
     assert server.timeout_ms == previous
 
 
-@pytest.mark.parametrize(("length", "dropped"), [(54, True), (55, False)])
-async def test_a_name_longer_than_an_identifier_is_never_dropped(
-    server, rust, length, dropped
+@pytest.mark.parametrize(
+    ("table", "dropped"),
+    [("t" * 54, True), ("t" * 55, False), ("bad-table", False)],
+    ids=["longest-identifier", "one-character-too-long", "unsafe-parent"],
+)
+async def test_only_a_safe_identifier_is_ever_dropped(
+    server, rust, monkeypatch, table, dropped
 ) -> None:
-    table = "t" * length
     name = f"{table}_y2020m01"
     server.add(table, name, _bound(2020, 1))
-    (candidate,) = await manager._list_prunable_partitions(server, table, "at")
+    monkeypatch.setattr(manager, "PARTITIONED_TABLES", [(table, "at")])
+    _configure(monkeypatch, retention=30)
 
-    pruned = await manager._prune_expired_partition(
-        server, table, "at", 30, rust, candidate
-    )
+    await manager.ensure_partitions_exist()
 
-    assert pruned is dropped
     assert (name not in server.leaves) is dropped
-
-
-async def test_an_unsafe_parent_is_never_dropped_from(server, rust) -> None:
-    server.add("bad-table", "bad-table_y2020m01", _bound(2020, 1))
-    (candidate,) = await manager._list_prunable_partitions(server, "bad-table", "at")
-
-    pruned = await manager._prune_expired_partition(
-        server, "bad-table", "at", 30, rust, candidate
-    )
-
-    assert pruned is False
-    assert "bad-table_y2020m01" in server.leaves
 
 
 @pytest.mark.parametrize(
@@ -874,27 +862,36 @@ async def test_an_unsafe_parent_is_never_dropped_from(server, rust) -> None:
         ("events_2026_12", (2026, 12), datetime(2027, 1, 3, tzinfo=UTC), True),
     ],
 )
-def test_a_month_expires_once_it_ended_before_the_retention_window(
-    monkeypatch, name, month, now, expired
+async def test_a_month_expires_once_it_ended_before_the_retention_window(
+    server, rust, monkeypatch, name, month, now, expired
 ) -> None:
+    server.add("events", name, _bound(*month))
+    monkeypatch.setattr(manager, "PARTITIONED_TABLES", [("events", "at")])
+    _configure(monkeypatch, retention=1)
     _freeze(monkeypatch, now)
-    candidate = manager._PartitionCandidate(
-        1, "public", 2, "public", name, _bound(*month)
-    )
 
-    assert (
-        manager._expired_partition_has_matching_bounds("events", candidate, 1)
-        is expired
-    )
+    await manager.ensure_partitions_exist()
+
+    assert (name not in server.leaves) is expired
 
 
-def test_a_timestamp_without_a_zone_is_read_as_utc() -> None:
-    assert manager._normalise_partition_timestamp(" 2026-11-01 ") == datetime(
-        2026, 11, 1, tzinfo=UTC
-    )
-    assert manager._normalise_partition_timestamp(
-        "2026-11-01T03:00:00+03:00"
-    ) == datetime(2026, 11, 1, tzinfo=UTC)
+@pytest.mark.parametrize(
+    "bound",
+    [
+        "FOR VALUES FROM ('2026-11-01') TO ('2026-12-01')",
+        "FOR VALUES FROM ('2026-11-01 03:00:00+03') TO ('2026-12-01 03:00:00+03')",
+    ],
+    ids=["without-zone", "other-zone"],
+)
+async def test_the_same_month_written_differently_is_not_created_again(
+    server, rust, monkeypatch, bound
+) -> None:
+    server.add("notifications", "notifications_2026_11", bound)
+    _configure(monkeypatch)
+
+    assert await manager.ensure_partitions_exist(strict=True) is True
+
+    assert "notifications_y2026m11" not in server.leaves
 
 
 # --- the maintenance command ------------------------------------------------

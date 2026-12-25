@@ -278,6 +278,28 @@ async def test_check_fingerprint_accepts_matching_fingerprint(
 
 
 @pytest.mark.asyncio
+async def test_only_the_live_session_of_that_jti_is_loaded(db_session, user_factory):
+    user = await user_factory()
+    now = datetime.now(UTC)
+    revoked, live, other = (
+        ActiveSession(
+            user_id=user.id,
+            jti=str(uuid.uuid4()),
+            expires_at=now + timedelta(hours=1),
+            revoked_at=revoked_at,
+        )
+        for revoked_at in (now, None, None)
+    )
+    db_session.add_all([revoked, live, other])
+    await db_session.flush()
+    validator = GraphQLTokenValidator(MagicMock(), db_session)
+
+    assert await validator._load_db_session(live.jti) is live
+    assert await validator._load_db_session(revoked.jti) is None
+    assert await validator._load_db_session(str(uuid.uuid4())) is None
+
+
+@pytest.mark.asyncio
 async def test_validate_refuses_and_reports_a_session_of_another_user(validator):
     user = MagicMock(id=uuid.uuid4(), is_active=True)
     validator._redis_jti_check = AsyncMock(return_value=True)

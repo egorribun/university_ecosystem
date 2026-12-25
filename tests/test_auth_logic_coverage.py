@@ -168,26 +168,28 @@ async def test_totp_enrollment_flow(db_session, user_factory):
     user = await user_factory()
 
     # Start enrollment
-    enrollment, secret, uri = await mfa.start_totp_enrollment(db_session, user=user)
+    enrollment, secret, uri = await mfa.start_totp_enrollment(
+        db_session, user=user, locale="en"
+    )
     assert secret is not None
     assert "otpauth://" in uri
     assert enrollment.confirmed_at is None
 
     # Try to start another (should fail)
     with pytest.raises(HTTPException) as exc:
-        await mfa.start_totp_enrollment(db_session, user=user)
+        await mfa.start_totp_enrollment(db_session, user=user, locale="en")
     assert exc.value.status_code == 400
 
     # Reuse existing
     enrollment2, _secret2, _uri2 = await mfa.start_totp_enrollment(
-        db_session, user=user, reuse_existing=True
+        db_session, user=user, reuse_existing=True, locale="en"
     )
     assert enrollment2.id == enrollment.id
 
     # Complete with wrong code
     with pytest.raises(HTTPException) as exc:
         await mfa.complete_totp_enrollment(
-            db_session, enrollment=enrollment, code="000000"
+            db_session, enrollment=enrollment, code="000000", locale="en"
         )
     assert exc.value.status_code == 400
 
@@ -196,7 +198,9 @@ async def test_totp_enrollment_flow(db_session, user_factory):
 
     totp = pyotp.TOTP(secret)
     code = totp.now()
-    await mfa.complete_totp_enrollment(db_session, enrollment=enrollment, code=code)
+    await mfa.complete_totp_enrollment(
+        db_session, enrollment=enrollment, code=code, locale="en"
+    )
     assert enrollment.confirmed_at is not None
     assert enrollment.is_active is True
 
@@ -234,12 +238,14 @@ async def test_recovery_codes_flow(db_session, test_user):
 
 async def test_consume_challenge_totp(db_session, user_factory):
     user = await user_factory()
-    enrollment, secret, _ = await mfa.start_totp_enrollment(db_session, user=user)
+    enrollment, secret, _ = await mfa.start_totp_enrollment(
+        db_session, user=user, locale="en"
+    )
     import pyotp
 
     totp = pyotp.TOTP(secret)
     await mfa.complete_totp_enrollment(
-        db_session, enrollment=enrollment, code=totp.now()
+        db_session, enrollment=enrollment, code=totp.now(), locale="en"
     )
     await db_session.commit()
 
@@ -342,12 +348,14 @@ async def test_reset_and_refresh_mfa(db_session, user_factory):
     user = await user_factory()
 
     # 1. Enable TOTP
-    enrollment, secret, _ = await mfa.start_totp_enrollment(db_session, user=user)
+    enrollment, secret, _ = await mfa.start_totp_enrollment(
+        db_session, user=user, locale="en"
+    )
     import pyotp
 
     totp = pyotp.TOTP(secret)
     await mfa.complete_totp_enrollment(
-        db_session, enrollment=enrollment, code=totp.now()
+        db_session, enrollment=enrollment, code=totp.now(), locale="en"
     )
     await db_session.commit()
 
@@ -477,12 +485,14 @@ async def test_refresh_preferences_edge_cases(db_session, user_factory):
 
 async def test_disable_totp(db_session, user_factory):
     user = await user_factory()
-    enrollment, secret, _ = await mfa.start_totp_enrollment(db_session, user=user)
+    enrollment, secret, _ = await mfa.start_totp_enrollment(
+        db_session, user=user, locale="en"
+    )
     import pyotp
 
     totp = pyotp.TOTP(secret)
     await mfa.complete_totp_enrollment(
-        db_session, enrollment=enrollment, code=totp.now()
+        db_session, enrollment=enrollment, code=totp.now(), locale="en"
     )
     await db_session.commit()
 
@@ -514,12 +524,14 @@ async def test_start_totp_verification(db_session, test_user):
 
 async def test_verify_totp_for_user_edge_cases(db_session, user_factory):
     user = await user_factory()
-    enrollment, secret, _ = await mfa.start_totp_enrollment(db_session, user=user)
+    enrollment, secret, _ = await mfa.start_totp_enrollment(
+        db_session, user=user, locale="en"
+    )
     import pyotp
 
     totp = pyotp.TOTP(secret)
     await mfa.complete_totp_enrollment(
-        db_session, enrollment=enrollment, code=totp.now()
+        db_session, enrollment=enrollment, code=totp.now(), locale="en"
     )
     await db_session.commit()
 
@@ -658,7 +670,7 @@ async def test_enrollment_secret_none(db_session, user_factory):
             # complete_totp_enrollment failure
             with pytest.raises(HTTPException):
                 await mfa.complete_totp_enrollment(
-                    db_session, enrollment=enrollment, code="123456"
+                    db_session, enrollment=enrollment, code="123456", locale="en"
                 )
 
             # verify_totp_for_user skipping — also enforce challenge requirement
@@ -732,7 +744,7 @@ async def test_start_totp_enrollment_limit_reached(db_session, user_factory):
     await db_session.commit()
 
     with pytest.raises(HTTPException) as exc_info:
-        await mfa.start_totp_enrollment(db_session, user=user)
+        await mfa.start_totp_enrollment(db_session, user=user, locale="en")
     assert exc_info.value.status_code == 400
 
 
@@ -740,12 +752,12 @@ async def test_start_totp_enrollment_label_update(db_session, user_factory):
     user = await user_factory()
     # Create a pending enrollment
     enrollment, _secret, _ = await mfa.start_totp_enrollment(
-        db_session, user=user, label="Initial Label"
+        db_session, user=user, label="Initial Label", locale="en"
     )
 
     # Reuse pending enrollment and update label
     enrollment2, _secret2, _ = await mfa.start_totp_enrollment(
-        db_session, user=user, label="Updated Label", reuse_existing=True
+        db_session, user=user, label="Updated Label", reuse_existing=True, locale="en"
     )
     assert enrollment2.id == enrollment.id
     assert enrollment2.label == "Updated Label"
@@ -774,10 +786,12 @@ async def test_verify_totp_challenge_validation_mismatches(db_session, user_fact
     user2 = await user_factory()
 
     # Create confirmed TOTP enrollment for user1
-    enrollment, secret, _ = await mfa.start_totp_enrollment(db_session, user=user1)
+    enrollment, secret, _ = await mfa.start_totp_enrollment(
+        db_session, user=user1, locale="en"
+    )
     totp = pyotp.TOTP(secret)
     await mfa.complete_totp_enrollment(
-        db_session, enrollment=enrollment, code=totp.now()
+        db_session, enrollment=enrollment, code=totp.now(), locale="en"
     )
     await db_session.commit()
 
@@ -848,10 +862,12 @@ async def test_verify_totp_disappeared_enrollment_and_decryption_failure(
     db_session, user_factory
 ):
     user = await user_factory()
-    enrollment, secret, _ = await mfa.start_totp_enrollment(db_session, user=user)
+    enrollment, secret, _ = await mfa.start_totp_enrollment(
+        db_session, user=user, locale="en"
+    )
     totp = pyotp.TOTP(secret)
     await mfa.complete_totp_enrollment(
-        db_session, enrollment=enrollment, code=totp.now()
+        db_session, enrollment=enrollment, code=totp.now(), locale="en"
     )
     challenge = await mfa.issue_challenge(
         db_session, user_id=user.id, challenge_type=CHALLENGE_TYPE_TOTP_VERIFY
@@ -901,10 +917,14 @@ async def test_verify_totp_disappeared_enrollment_and_decryption_failure(
 
 async def test_verify_totp_replay_prevention(db_session, user_factory):
     user = await user_factory()
-    enrollment, secret, _ = await mfa.start_totp_enrollment(db_session, user=user)
+    enrollment, secret, _ = await mfa.start_totp_enrollment(
+        db_session, user=user, locale="en"
+    )
     totp = pyotp.TOTP(secret)
     code = totp.now()
-    await mfa.complete_totp_enrollment(db_session, enrollment=enrollment, code=code)
+    await mfa.complete_totp_enrollment(
+        db_session, enrollment=enrollment, code=code, locale="en"
+    )
 
     challenge = await mfa.issue_challenge(
         db_session, user_id=user.id, challenge_type=CHALLENGE_TYPE_TOTP_VERIFY

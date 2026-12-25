@@ -154,10 +154,10 @@ def test_ct_verify_totp_length():
 async def test_totp_enrollment_update_label(db_session: AsyncSession, user_factory):
     user = await user_factory()
     e1, _secret, _ = await mfa.start_totp_enrollment(
-        db_session, user=user, label="InitialLabel"
+        db_session, user=user, label="InitialLabel", locale="en"
     )
     e2, _, _ = await mfa.start_totp_enrollment(
-        db_session, user=user, label="UpdatedLabel", reuse_existing=True
+        db_session, user=user, label="UpdatedLabel", reuse_existing=True, locale="en"
     )
     assert e2.id == e1.id
     assert e2.label == "UpdatedLabel"
@@ -178,7 +178,7 @@ async def test_verify_totp_skip_enrollment_when_secret_none(
     db_session: AsyncSession, user_factory
 ):
     user = await user_factory()
-    e1, _secret, _ = await mfa.start_totp_enrollment(db_session, user=user)
+    e1, _secret, _ = await mfa.start_totp_enrollment(db_session, user=user, locale="en")
     e1.confirmed_at = datetime.now(UTC)
     e1.is_active = True
     await db_session.commit()
@@ -202,7 +202,7 @@ async def test_verify_totp_locked_enrollment_none(
     db_session: AsyncSession, user_factory
 ):
     user = await user_factory()
-    e1, secret, _ = await mfa.start_totp_enrollment(db_session, user=user)
+    e1, secret, _ = await mfa.start_totp_enrollment(db_session, user=user, locale="en")
     e1.confirmed_at = datetime.now(UTC)
     e1.is_active = True
     await db_session.commit()
@@ -235,7 +235,7 @@ async def test_verify_totp_locked_enrollment_none(
 @pytest.mark.asyncio
 async def test_verify_totp_replay_check(db_session: AsyncSession, user_factory):
     user = await user_factory()
-    e1, secret, _ = await mfa.start_totp_enrollment(db_session, user=user)
+    e1, secret, _ = await mfa.start_totp_enrollment(db_session, user=user, locale="en")
     e1.confirmed_at = datetime.now(UTC)
     e1.is_active = True
     await db_session.commit()
@@ -264,7 +264,7 @@ async def test_verify_totp_success_without_challenge(
     db_session: AsyncSession, user_factory
 ):
     user = await user_factory()
-    e1, secret, _ = await mfa.start_totp_enrollment(db_session, user=user)
+    e1, secret, _ = await mfa.start_totp_enrollment(db_session, user=user, locale="en")
     e1.confirmed_at = datetime.now(UTC)
     e1.is_active = True
     await db_session.commit()
@@ -395,7 +395,7 @@ async def test_verify_totp_no_enrollment(db_session: AsyncSession, user_factory)
 @pytest.mark.asyncio
 async def test_verify_totp_challenge_mock_none(db_session: AsyncSession, user_factory):
     user = await user_factory()
-    e1, secret, _ = await mfa.start_totp_enrollment(db_session, user=user)
+    e1, secret, _ = await mfa.start_totp_enrollment(db_session, user=user, locale="en")
     e1.confirmed_at = datetime.now(UTC)
     e1.is_active = True
     await db_session.commit()
@@ -423,7 +423,7 @@ async def test_verify_totp_challenge_type_mismatch(
     db_session: AsyncSession, user_factory
 ):
     user = await user_factory()
-    e1, secret, _ = await mfa.start_totp_enrollment(db_session, user=user)
+    e1, secret, _ = await mfa.start_totp_enrollment(db_session, user=user, locale="en")
     e1.confirmed_at = datetime.now(UTC)
     e1.is_active = True
     await db_session.commit()
@@ -452,7 +452,7 @@ async def test_verify_totp_challenge_user_mismatch(
 ):
     user = await user_factory()
     other_user = await user_factory()
-    e1, secret, _ = await mfa.start_totp_enrollment(db_session, user=user)
+    e1, secret, _ = await mfa.start_totp_enrollment(db_session, user=user, locale="en")
     e1.confirmed_at = datetime.now(UTC)
     e1.is_active = True
     await db_session.commit()
@@ -478,7 +478,7 @@ async def test_verify_totp_challenge_session_mismatch(
     db_session: AsyncSession, user_factory
 ):
     user = await user_factory()
-    e1, secret, _ = await mfa.start_totp_enrollment(db_session, user=user)
+    e1, secret, _ = await mfa.start_totp_enrollment(db_session, user=user, locale="en")
     e1.confirmed_at = datetime.now(UTC)
     e1.is_active = True
     await db_session.commit()
@@ -521,7 +521,10 @@ async def test_get_challenge_unreachable_value_error(db_session: AsyncSession):
     with patch("app.auth.mfa.challenge.raise_http_error"):
         with pytest.raises(ValueError) as exc:
             await get_challenge(
-                db_session, token="nonexistent-token", challenge_type="totp"
+                db_session,
+                token="nonexistent-token",
+                challenge_type="totp",
+                locale="en",
             )
         assert "Invalid challenge" in str(exc.value)
 
@@ -607,7 +610,7 @@ def test_describe_challenge_attempts_no_limit():
     c.attempt_count = 3
     c.payload = None
     # No limit configured -> returns (attempts, None, None) (line 105->107 false branch covered)
-    attempts, limit, remaining = describe_challenge_attempts(c, default_limit=None)
+    attempts, limit, remaining = describe_challenge_attempts(c)
     assert attempts == 3
     assert limit is None
     assert remaining is None
@@ -660,7 +663,7 @@ async def test_consume_challenge_valid_active_session(
     db_session: AsyncSession, user_factory
 ):
     user = await user_factory()
-    e1, secret, _ = await mfa.start_totp_enrollment(db_session, user=user)
+    e1, secret, _ = await mfa.start_totp_enrollment(db_session, user=user, locale="en")
     e1.confirmed_at = datetime.now(UTC)
     e1.is_active = True
     await db_session.commit()
@@ -694,3 +697,25 @@ async def test_consume_challenge_valid_active_session(
     assert chal.consumed_at is not None
     assert mfa_sess is not None
     assert mfa_sess.id == sess.id
+
+
+def test_an_empty_entry_does_not_end_the_trusted_device_keyring(monkeypatch):
+    import base64
+
+    from app.auth.mfa import trusted_device
+    from app.core.config import settings
+
+    first, second = b"1" * 32, b"2" * 32
+    entries = [
+        f"{name}:{base64.urlsafe_b64encode(key).decode().rstrip('=')}"
+        for name, key in (("first", first), ("second", second))
+    ]
+    monkeypatch.setattr(
+        settings, "mfa_trusted_device_hmac_keys", f"{entries[0]}, ,{entries[1]}"
+    )
+    monkeypatch.setattr(settings, "mfa_trusted_device_active_hmac_key_id", "second")
+
+    assert trusted_device._configured_keyring() == (
+        {"first": first, "second": second},
+        "second",
+    )

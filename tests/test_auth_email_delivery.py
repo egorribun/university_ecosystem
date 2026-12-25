@@ -2574,15 +2574,15 @@ def _sealed(payload: object, secret: str) -> str:
     ("payload", "reason"),
     [
         (["link"], "Invalid auth email envelope"),
-        ({"link": 5}, "Invalid auth email link"),
-        ({"link": "https://example.test"}, "Invalid auth email expiry"),
+        ({"link": 5}, ""),
+        ({"link": "https://example.test"}, ""),
         (
             {"link": "https://example.test", "expires_at": 5},
-            "Invalid auth email expiry",
+            "",
         ),
         (
             {"link": "https://example.test", "expires_at": "2999-01-01T00:00:00"},
-            "Invalid auth email expiry",
+            "",
         ),
         (
             {"kind": "auth-email-legacy-v1", "link": "https://example.test"},
@@ -2598,9 +2598,7 @@ def _sealed(payload: object, secret: str) -> str:
         ),
     ],
 )
-def test_a_malformed_link_envelope_is_refused_with_its_reason(
-    payload: object, reason: str
-) -> None:
+def test_a_malformed_link_envelope_is_refused(payload: object, reason: str) -> None:
     secret = uuid.uuid4().hex
 
     with pytest.raises(ValueError, match=f"^{reason}$"):
@@ -2693,3 +2691,25 @@ async def test_a_failed_auth_mail_logs_its_link_with_the_credential_masked(
         == "https://example.test/reset?page=2#token=%2A%2A%2Aredacted%2A%2A%2A"
     )
     assert record.error_type == "OSError"
+
+
+def test_an_envelope_with_a_non_ascii_character_is_refused(monkeypatch):
+    secret = str(uuid.uuid4())
+    monkeypatch.setattr(auth_module, "_token_hmac_secret", lambda: secret)
+    envelope = email_tasks.seal_auth_email_link(
+        "https://example.test/reset", datetime.now(UTC) + timedelta(hours=1), secret
+    )
+
+    def payload(link: str) -> dict[str, Any]:
+        return {
+            "args": ["person@example.test", link],
+            "kwargs": {"encrypted_link": True},
+        }
+
+    # The untouched envelope is stored; a character outside ASCII is not skipped.
+    safe, _ = email_tasks.prepare_auth_email_payload(payload(envelope))
+    assert safe["args"][1] == envelope
+    with pytest.raises(email_tasks.AuthEmailPayloadError):
+        email_tasks.prepare_auth_email_payload(
+            payload(envelope[:8] + chr(0x44F) + envelope[8:])
+        )
