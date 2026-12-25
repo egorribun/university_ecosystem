@@ -26,12 +26,13 @@ mandatory when the current session already has complete visibility.
 
 ## Operational consequence
 
-There is no automatic reclamation job for these deferred images. Storage use
-can grow after image replacements and event deletion. Do not add an age-only
-bucket lifecycle rule for this prefix: old objects can still have live
-references. A future reclamation process must establish global reference
-visibility, preserve canonical ownership checks, and coordinate with writers
-before it can safely reclaim candidates.
+A daily job (02:00 UTC, `EVENT_IMAGE_CLEANUP_ENABLED`) reclaims these deferred
+images. It deletes objects under `tmp/event_images/` that no event references
+and that are older than `EVENT_IMAGE_ORPHAN_RETENTION_HOURS` (24). It does not
+use the `row_security_active` check above: it reads the references in the
+configured MVP tenant (or with the RLS bypass when no tenant is configured), so
+it is complete only while the deployment has one tenant. Do not add an age-only
+bucket lifecycle rule for this prefix: it also holds the images of live events.
 
 This change does not make the database reference check and storage deletion
 atomic. In particular, it does not resolve concurrent reference insertion after

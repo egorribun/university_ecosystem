@@ -374,10 +374,14 @@ letters and digits, for example `openssl rand -hex 24`.
 `docker compose --profile prod -f docker-compose.yml -f docker-compose.go.yml -f docker-compose.prod.yml -f docker-compose.prod-tls.yml ps db-backup backup-agent`
 shows the state. `unhealthy` means that no backup of some part succeeded for 13
 hours; the reason is an `ERROR:` line in `logs db-backup backup-agent`. The age and
-result of every part are Prometheus metrics with the alert `BackupStale`, which only
+result of every part are Prometheus metrics with the alerts `BackupStale`,
+`BackupFailed` and `BackupMetricsMissing`, which only
 `docker-compose.observability.yml` evaluates. A person gets an e-mail only with
 `docker-compose.backup-alerts.yml` and `BACKUP_ALERT_EMAIL`
-([e-mail alerts](runbooks/database-backup-restore.md#e-mail-alerts)).
+([e-mail alerts](runbooks/database-backup-restore.md#e-mail-alerts)). If a database
+or the bucket suddenly holds much less (no rows or objects, or less than half), the
+new backup is refused and the old ones stay; after a deliberate deletion, confirm it
+by hand: [a refused backup](runbooks/database-backup-restore.md#a-refused-backup).
 
 The backups live on the same host as the data: losing the host or running `down -v`
 removes both. Add `docker-compose.backup-offhost.yml` with your own S3-compatible
@@ -951,9 +955,9 @@ The API runs one hourly scheduler (`app/core/lifespan.py::_periodic_scheduler_lo
 | ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------- |
 | every hour         | expired stories, stale password-reset tokens, stale e-mail-change tokens, stale MFA challenges, product gauges (active users, MFA adoption) |
 | every 6 hours      | expired and revoked sessions                                                                                                                |
-| daily at 02:00 UTC | stale notifications, dead-lettered notification-queue jobs, privacy artifacts (and CWV observations)                                        |
+| daily at 02:00 UTC | stale notifications, dead-lettered notification-queue jobs, privacy artifacts (and CWV observations), unreferenced event image uploads      |
 
-Retention windows are configurable (`NOTIFICATIONS_RETENTION_DAYS`, `NOTIFICATION_QUEUE_DEAD_LETTER_RETENTION_DAYS`, `PASSWORD_RESET_CLEANUP_RETENTION_MINUTES`, `EMAIL_CHANGE_CLEANUP_RETENTION_MINUTES`, `MFA_CHALLENGE_CLEANUP_GRACE_PERIOD_SECONDS`, `SESSION_RETENTION_DAYS`, ...). Each job can also be run manually, e.g. `python -m app.services.session_cleanup` or `python -m app.services.mfa_challenge_cleanup`. Monitor `periodic_task_*_runs_total`, `_errors_total` and `_deleted_total`.
+Retention windows are configurable (`NOTIFICATIONS_RETENTION_DAYS`, `NOTIFICATION_QUEUE_DEAD_LETTER_RETENTION_DAYS`, `PASSWORD_RESET_CLEANUP_RETENTION_MINUTES`, `EMAIL_CHANGE_CLEANUP_RETENTION_MINUTES`, `MFA_CHALLENGE_CLEANUP_GRACE_PERIOD_SECONDS`, `SESSION_RETENTION_DAYS`, `EVENT_IMAGE_ORPHAN_RETENTION_HOURS`, ...). Each job can also be run manually, e.g. `python -m app.services.session_cleanup` or `python -m app.services.mfa_challenge_cleanup`. Monitor `periodic_task_*_runs_total`, `_errors_total` and `_deleted_total`.
 
 Successful logout and session-revocation operations mark existing session rows with `revoked_at` rather than deleting them immediately. `/auth/sessions` filters out revoked rows. Scheduled or manual session cleanup removes expired or revoked rows; the presence of a revoked row alone does not mean revocation failed.
 
