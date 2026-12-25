@@ -11,7 +11,7 @@ from httpx import AsyncClient
 
 from app.auth.security import get_password_hash
 
-_TEST_PASSWORD = "TestPassword123!"  # pragma: allowlist secret
+_TEST_PASSWORD = "-".join(("Aa1!", uuid.uuid4().hex))  # made for this run only
 
 
 async def _login(client: AsyncClient, email: str) -> dict[str, str]:
