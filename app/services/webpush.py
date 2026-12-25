@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import hmac
 import ipaddress
 import json
 import logging
@@ -31,6 +32,7 @@ from sqlalchemy.engine import URL, Engine, make_url
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import sessionmaker
 
+from app.core.chat_notification_keys import CHAT_MESSAGE_NOTIFICATION_TYPE
 from app.core.config import settings
 from app.core.database import async_session
 from app.core.localization import resolve_locale, translate
@@ -661,6 +663,30 @@ def _webpush_topic_header(topic: str) -> str:
     return "_" + urlsafe_b64encode(digest).decode("ascii")[:31]
 
 
+def _webpush_replacement_header(topic: str, data: Mapping[str, Any]) -> str:
+    """Name what an undelivered message may be replaced by (RFC 8030, 5.4).
+
+    A stored notification replaces only itself, so a retry does not pile up;
+    ordinary messages of one chat also replace each other. The value is keyed
+    per recipient: the push service can neither guess a chat from it nor link
+    two recipients of the same chat.
+    """
+    notification_id = data.get("notificationId")
+    if not notification_id:
+        return _webpush_topic_header(topic)
+    notification_type = data.get("type")
+    subject = (
+        data.get("url")
+        if notification_type == CHAT_MESSAGE_NOTIFICATION_TYPE
+        else notification_id
+    )
+    material = json.dumps(
+        [topic, data.get("recipientUserId"), notification_type, subject]
+    )
+    digest = hmac.digest(settings.SECRET_KEY.encode(), material.encode(), "sha256")
+    return "_" + urlsafe_b64encode(digest).decode("ascii")[:31]
+
+
 def send_web_push(sub: PushSubscription, data: dict[str, Any]) -> WebPushResult:
     user = getattr(sub, "user", None)
     locale = resolve_locale(user=user)
@@ -672,7 +698,9 @@ def send_web_push(sub: PushSubscription, data: dict[str, Any]) -> WebPushResult:
         headers["Urgency"] = str(urgency)
     topic = meta.get("topic")
     if topic:
-        headers["Topic"] = _webpush_topic_header(str(topic))
+        headers["Topic"] = _webpush_replacement_header(
+            str(topic), normalized_payload["data"]
+        )
     stored_endpoint = str(sub.endpoint)
     endpoint = stored_endpoint.strip()
     # Capture the generation and the exact values submitted to the provider

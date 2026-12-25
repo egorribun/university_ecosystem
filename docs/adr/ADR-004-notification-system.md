@@ -25,6 +25,15 @@ We implement a notification system with the following components:
 3. Delivery service processes in background
 4. Status tracked in NotificationDelivery
 
+### Web Push replacement key
+A push service keeps one undelivered message per `Topic` header (RFC 8030,
+section 5.4), so the header is not the preference topic. For a stored
+notification it is an HMAC of the topic, recipient, type and notification id:
+only a retry of the same notification replaces it. Ordinary chat messages use
+the chat link instead of the id, so those of one chat collapse, while replies
+and other chats are kept. A push without a stored notification (test or
+broadcast) is still replaced by the next one with the same topic.
+
 ### Repository Pattern
 `NotificationRepository` provides:
 - `get_for_user()` with unread filtering
