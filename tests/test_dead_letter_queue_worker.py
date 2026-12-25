@@ -809,3 +809,12 @@ async def test_sweep_does_not_count_a_row_that_was_repaired_meanwhile(
 
     assert (swept, updates) == (50, [50, 0])
     assert (await _rows(sessions))["auth-0050"].payload == repaired
+
+
+async def test_new_row_keeps_the_retry_budget_of_its_caller(sessions) -> None:
+    async with sessions() as session:
+        await DeadLetterQueue(session).add_failed_job("demo", {}, "x", max_retries=5)
+        await session.commit()
+
+    (stored,) = (await _rows(sessions)).values()
+    assert stored.max_retries == 5
