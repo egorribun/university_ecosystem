@@ -69431,6 +69431,8 @@ _IMGPROXY_REVERSALS = {
 
 
 def _imgproxy_source_predecessor(path: str, actual: bytes) -> bytes:
+    # The newer database error field layer restores its exact predecessor first.
+    actual = _errorfield_source_if_current(path, actual)
     # The newer load profile layer restores its exact predecessor first.
     actual = _profiledrop_source_if_current(path, actual)
     pins = _IMGPROXY_PINS.get(path)
@@ -69452,6 +69454,8 @@ def _imgproxy_source_predecessor(path: str, actual: bytes) -> bytes:
 
 
 def _imgproxy_source_if_current(path: str, actual: bytes) -> bytes:
+    # The newer database error field layer restores its exact predecessor first.
+    actual = _errorfield_source_if_current(path, actual)
     # The newer load profile layer restores its exact predecessor first.
     actual = _profiledrop_source_if_current(path, actual)
     if (
@@ -69503,8 +69507,9 @@ def _imgproxy_current_view(records: list[dict[str, Any]]) -> list[dict[str, Any]
 
 
 def _imgproxy_live_bytes(path: str) -> bytes:
-    # The newer load profile layer restores its predecessor first.
-    return _profiledrop_source_if_current(path, (_CLEANUP1212_ROOT / path).read_bytes())
+    # The newer database error field and load profile layers restore first.
+    live = _errorfield_source_if_current(path, (_CLEANUP1212_ROOT / path).read_bytes())
+    return _profiledrop_source_if_current(path, live)
 
 
 def test_imgproxy_removal_restores_exact_predecessors() -> None:
@@ -70599,3 +70604,71 @@ def test_pushledger_structural_checks_decide_for_a_pinned_edit(
     )
     with pytest.raises(AssertionError, match="SHA-256 changed"):
         _pushledger_source_predecessor(path, changed)
+
+
+# Log lines and records name the database error being handled, so
+# app/core/logging.py registers one processor and one record factory.
+_ERRORFIELD_SOURCE = "app/core/logging.py"
+# (predecessor, current)
+_ERRORFIELD_PINS = (
+    bytes.fromhex(
+        "02 03 c3 ca 1b 76 44 c9 a0 94 b9 64 01 13 9d 67"
+        " bd 4a 87 eb 3c e6 ac 85 dd fd a1 43 6a 10 af 47"
+    ),
+    bytes.fromhex(
+        "cb 10 f7 dd b1 82 f2 26 ca ec c0 69 39 4b 88 eb"
+        " d2 8d 47 49 8f 78 9a e9 6f 83 89 4a b9 91 24 2c"
+    ),
+)
+# (current fragment, predecessor fragment)
+_ERRORFIELD_REVERSALS = (
+    (
+        b"        _format_safe_exc_info,\n"
+        b"        database_error_privacy.add_database_error,\n",
+        b"        _format_safe_exc_info,\n",
+    ),
+    (b"    database_error_privacy.register_log_record_fields()\n", b""),
+)
+
+
+def _errorfield_source_predecessor(path: str, actual: bytes) -> bytes:
+    if isinstance(actual, _ProjectedDigest) or path != _ERRORFIELD_SOURCE:
+        return actual
+    previous, current = _ERRORFIELD_PINS
+    digest = hashlib.sha256(actual).digest()
+    if digest == previous:
+        return actual
+    message = f"conditional disposition source file SHA-256 changed: {path}"
+    assert digest == current, message
+    restored = actual
+    for current_fragment, predecessor_fragment in _ERRORFIELD_REVERSALS:
+        assert restored.count(current_fragment) == 1, message
+        restored = restored.replace(current_fragment, predecessor_fragment, 1)
+    assert hashlib.sha256(restored).digest() == previous, message
+    return restored
+
+
+def _errorfield_source_if_current(path: str, actual: bytes) -> bytes:
+    if (
+        not isinstance(actual, _ProjectedDigest)
+        and path == _ERRORFIELD_SOURCE
+        and hashlib.sha256(actual).digest() == _ERRORFIELD_PINS[1]
+    ):
+        return _errorfield_source_predecessor(path, actual)
+    return actual
+
+
+def test_errorfield_rebind_restores_the_exact_predecessor() -> None:
+    previous, current = _ERRORFIELD_PINS
+    live = (_CLEANUP1212_ROOT / _ERRORFIELD_SOURCE).read_bytes()
+    assert hashlib.sha256(live).digest() == current
+    restored = _errorfield_source_predecessor(_ERRORFIELD_SOURCE, live)
+    assert hashlib.sha256(restored).digest() == previous
+    assert _errorfield_source_predecessor(_ERRORFIELD_SOURCE, restored) == restored
+    assert _errorfield_source_if_current(_ERRORFIELD_SOURCE, live) == restored
+    assert _errorfield_source_predecessor("unrelated", b"same") == b"same"
+    # An unknown generation passes through to the older layers unchanged.
+    changed = live + b"\n"
+    assert _errorfield_source_if_current(_ERRORFIELD_SOURCE, changed) == changed
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _errorfield_source_predecessor(_ERRORFIELD_SOURCE, changed)

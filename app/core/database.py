@@ -22,6 +22,7 @@ from sqlalchemy.ext.asyncio import (
 from sqlalchemy.pool import NullPool
 
 from app.core.config import Settings, settings
+from app.core.database_error_privacy import database_error_fields
 from app.core.db.base import Base as Base
 from app.core.logging import get_logger, is_logger_enabled
 from app.core.protocols import AsyncDatabaseSession
@@ -391,6 +392,7 @@ def _on_invalidate(
         # interpreted as a pre-rendered traceback.  Keep this diagnostic field
         # explicit so local logging never emits formatter warnings.
         exception_type=type(exception).__name__ if exception else "None",
+        **database_error_fields(exception),
     )
 
 
@@ -401,6 +403,7 @@ def _on_checkout_failed(exception: Exception, pool: Any) -> None:
         "Pool checkout failed (exhausted)",
         failed_total=_pool_metrics.failed_checkouts,
         pool_size=pool.size(),
+        **database_error_fields(exception),
     )
 
 

@@ -267,7 +267,7 @@ class NatsTaskBroker:
                 )
                 if initial_handshake and permanent_protocol_error:
                     raise exc
-                _logger.warning("NATS connection event: %s", exc)
+                _logger.warning("NATS connection event: %s", safe_error_text(exc))
 
             try:
                 async with asyncio.timeout_at(deadline):

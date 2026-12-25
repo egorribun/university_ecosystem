@@ -51,6 +51,8 @@ The exits are:
 - Sentry events and transactions;
 - the error text stored in outbox rows, both dead letter tables and the in-memory event dead letter queue.
 
+A log call that passes only the text of an error shows its class, so every line written while a database error is handled also gets a `database_error` field with those fields, and so does its log record. A failed statement names them on its span as `db.error` and as the status description.
+
 Limits: a bare driver message handed to a log call as a string, without the class that SQLAlchemy puts before it, is cut only at the headings and value prefixes, so a value that a `RAISE` of a database function writes there stays. Rows stored before this rule keep their text; [DEPLOY.en.md](../DEPLOY.en.md#upgrading-clear-old-stored-error-texts) describes the one-off clean-up.
 
 ## Consequences

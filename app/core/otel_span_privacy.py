@@ -10,16 +10,41 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from typing import Any
 
+from opentelemetry import trace
 from opentelemetry.sdk.trace import Event, ReadableSpan
 from opentelemetry.sdk.trace.export import SpanExporter, SpanExportResult
 from opentelemetry.trace import Status
+from sqlalchemy import event as sqlalchemy_event
+from sqlalchemy.engine import Engine, ExceptionContext
 
-from app.core.database_error_privacy import hide_database_values, is_database_type
+from app.core.database_error_privacy import (
+    database_error_text,
+    hide_database_values,
+    is_database_type,
+)
+
+# The span attribute with the value-free fields of a database error.
+_ERROR_ATTRIBUTE = "db.error"
 
 _DATABASE_SPAN_ATTRIBUTES = ("db.system", "db.system.name")
 # What the SQLAlchemy instrumentation puts there for our drivers. Other spans with
 # the attribute, Redis for one, keep their status for diagnosis.
 _RELATIONAL_SYSTEMS = ("postgresql", "sqlite")
+
+
+def _name_database_error(context: ExceptionContext) -> None:
+    """Put the fields of a database error on its span, while the error is here.
+
+    An exported span holds only text, and no field is read out of a message. The
+    instrumentation keeps the span of a statement on the execution context and
+    ends it in its own listener, which runs after this one of the Engine class.
+    """
+    error = context.sqlalchemy_exception or context.original_exception
+    described = database_error_text(error)
+    if described is None:
+        return
+    span = getattr(context.execution_context, "_otel_span", None)
+    (span or trace.get_current_span()).set_attribute(_ERROR_ATTRIBUTE, described)
 
 
 def _clean(value: Any) -> Any:
@@ -57,9 +82,12 @@ def _clean_span(span: ReadableSpan) -> ReadableSpan:
             is_database_type(str((event.attributes or {}).get("exception.type")))
             for event in span.events
         )
+        named = attributes.get(_ERROR_ATTRIBUTE)
         status = Status(
             status.status_code,
-            hide_database_values(description, from_database=from_database),
+            str(named)
+            if named
+            else hide_database_values(description, from_database=from_database),
         )
     return ReadableSpan(
         name=span.name,
@@ -82,6 +110,8 @@ class ScrubbingSpanExporter(SpanExporter):
 
     def __init__(self, exporter: SpanExporter) -> None:
         self._exporter = exporter
+        if not sqlalchemy_event.contains(Engine, "handle_error", _name_database_error):
+            sqlalchemy_event.listen(Engine, "handle_error", _name_database_error)
 
     def export(self, spans: Sequence[ReadableSpan]) -> SpanExportResult:
         return self._exporter.export([_clean_span(span) for span in spans])

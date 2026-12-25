@@ -717,6 +717,7 @@ def configure_logging(
         # Named processor instead of lambda with side-effect
         _add_service_context,
         _format_safe_exc_info,
+        database_error_privacy.add_database_error,
     ]
 
     processors: list[Any]
@@ -804,6 +805,7 @@ def configure_logging(
     for name in _SERVER_LOGGERS:
         logging.getLogger(name).addFilter(_server_log_formatting)
     database_error_privacy.register_sentry_processor()
+    database_error_privacy.register_log_record_fields()
 
     # OpenTelemetry logger ownership lives in ``app.core.observability``.
     # Keeping provider creation out of this low-level structlog setup prevents

@@ -16,9 +16,12 @@ and offline tools such as Alembic import the logging module.
 from __future__ import annotations
 
 import errno
+import logging
 import re
 import socket
 import ssl
+import sys
+from collections.abc import Callable
 from typing import Any
 
 from sqlalchemy.exc import StatementError
@@ -153,9 +156,11 @@ def database_error_texts(error: BaseException) -> list[str]:
         described = database_error_text(item)
         if described is not None:
             found[described] = None
-        pending += [item.__cause__, item.__context__]
-        if isinstance(item, BaseExceptionGroup):
-            pending += item.exceptions
+        # The descriptors of the base classes: no hook of the exception runs.
+        for link in ("__cause__", "__context__"):
+            pending.append(BaseException.__dict__[link].__get__(item))
+        if issubclass(type(item), BaseExceptionGroup):
+            pending += BaseExceptionGroup.__dict__["exceptions"].__get__(item)
     return list(found)
 
 
@@ -171,6 +176,43 @@ def safe_error_text(error: BaseException) -> str:
     text = hide_database_values(str(error))
     wrapped = database_error_texts(error)
     return f"{'; '.join(wrapped)} | {text}" if wrapped else text
+
+
+def database_error_fields(error: BaseException | None) -> dict[str, str]:
+    """The log field of the database errors in ``error``; empty without any."""
+    described = [] if error is None else database_error_texts(error)
+    return {"database_error": "; ".join(described)} if described else {}
+
+
+def add_database_error(
+    logger: Any, method_name: str, event_dict: dict[str, Any]
+) -> dict[str, Any]:
+    """Log processor: name the database error that is being handled.
+
+    A call that passes the text of the error shows only its class, so every line
+    written while such an error is handled gets its value-free fields.
+    """
+    event_dict.update(database_error_fields(sys.exception()))
+    return event_dict
+
+
+class _DatabaseErrorRecords:
+    """Give each log record the same field, for handlers without processors."""
+
+    def __init__(self, factory: Callable[..., logging.LogRecord]) -> None:
+        self._factory = factory
+
+    def __call__(self, *args: Any, **kwargs: Any) -> logging.LogRecord:
+        record = self._factory(*args, **kwargs)
+        add_database_error(None, "", record.__dict__)
+        return record
+
+
+def register_log_record_fields() -> None:
+    """Wrap the record factory of this process; a second call changes nothing."""
+    factory = logging.getLogRecordFactory()
+    if not isinstance(factory, _DatabaseErrorRecords):
+        logging.setLogRecordFactory(_DatabaseErrorRecords(factory))
 
 
 def _copy_without_values(value: Any, copies: dict[int, Any]) -> Any:
