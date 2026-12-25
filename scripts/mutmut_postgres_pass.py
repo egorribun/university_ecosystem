@@ -3,7 +3,7 @@
 The mutation run uses SQLite and deselects every ``integration`` test, so code
 that only PostgreSQL runs (row locks, row level security, advisory locks, server
 side SQL) survives although a test of the repository would fail on it. This pass
-takes the survivors of the modules listed in ``POSTGRES_TESTS`` and runs them
+takes the survivors of the functions listed in ``POSTGRES_TESTS`` and runs them
 again in an ordinary controlled mutmut run: the same unmutated control, the same
 kill rules and a share of the same time box, but with a migrated PostgreSQL
 database and those tests as the map. Every worker gets its own copy of the
@@ -42,19 +42,186 @@ BOX_SHARE_SECONDS = 600
 _KILLED = 1
 _SURVIVED = 0
 
-# Module of the mutated code -> {PostgreSQL test: its usual duration in seconds}.
-# A test belongs here when it executes the module's code on PostgreSQL;
-# tests/test_mutmut_postgres_pass.py keeps every entry pointing at a real test.
-POSTGRES_TESTS: dict[str, dict[str, float]] = {}
+# The PostgreSQL tests of the functions below, with their usual seconds (a module
+# fixture included, because every mutant process builds it again).
+_TEST_SECONDS = {
+    "tests/integration/test_cli_migrate_passwords_postgres.py::test_global_inventory_denies_empty_and_hidden_rows_without_role_membership[empty]": 10.4,
+    "tests/integration/test_cli_migrate_passwords_postgres.py::test_preflight_counts_active_bcrypt_rows_across_rls[empty]": 10.6,
+    "tests/integration/test_dlq_retry_postgres.py::test_retry_completed_job_waits_for_worker_and_preserves_state": 1.2,
+    "tests/integration/test_email_change_postgres.py::test_two_confirmations_of_one_link_change_the_address_once": 11.5,
+    "tests/integration/test_login_lockout_postgres.py::test_queued_guesses_record_one_failure_and_answer_alike[source_lock-first]": 11.6,
+    "tests/integration/test_membership_retry_postgres.py::test_removal_waits_for_sender_timestamp_without_deadlock": 1.1,
+    "tests/integration/test_mfa_email_otp_postgres.py::test_postgres_baseline_two_connection_security_races": 13.0,
+    "tests/integration/test_news_media_claim_postgres.py::test_two_concurrent_news_claims_serialize_on_one_asset": 8.1,
+    "tests/integration/test_notification_outbox_postgres.py::test_scheduler_ticks_commit_one_campus_reminder_and_outbox": 5.6,
+    "tests/integration/test_pgvector_startup_postgres.py::test_disabled_search_recovers_after_real_postgres_extension_error": 1.2,
+    "tests/integration/test_postgres_integration.py::test_user_create_and_retrieve_roundtrip": 2.0,
+    "tests/integration/test_push_subscription_ownership_postgres.py::test_concurrent_claims_leave_the_row_bound_to_its_final_owner": 1.4,
+    "tests/integration/test_quarantine_reservations_postgres.py::test_independent_workers_cannot_overbook_one_storage_scope": 5.2,
+    "tests/integration/test_quarantine_reservations_postgres.py::test_pending_reservation_survives_absence_observation_and_late_put": 5.1,
+    "tests/integration/test_receipt_lifecycle_postgres.py::test_message_deletion_does_not_release_unexpired_receipt[history]": 1.3,
+    "tests/integration/test_rls_messages.py::test_message_edit_event_handler_sets_membership_identity_before_forced_rls_read": 1.2,
+    "tests/integration/test_rls_messages.py::test_rls_allows_sender_to_read_own_message": 1.2,
+    "tests/integration/test_schedule_conflicts_postgres.py::test_concurrent_creates_recheck_teacher_conflict_after_transaction_lock": 2.8,
+    "tests/integration/test_schedule_conflicts_postgres.py::test_concurrent_updates_recheck_group_conflict_after_commit": 2.4,
+    "tests/integration/test_schedule_teacher_account_postgres.py::test_a_teacher_of_another_tenant_is_neither_listed_nor_linked": 12.5,
+    "tests/integration/test_schema_agreement_postgres.py::test_models_and_migrations_produce_the_same_schema": 12.5,
+    "tests/integration/test_tenant_rls_postgres.py::test_event_image_cleanup_retains_rls_hidden_legacy_reference": 12.2,
+    "tests/integration/test_tenant_rls_postgres.py::test_weekly_cleanup_preserves_rls_hidden_subscriptions[normal-empty]": 10.4,
+    "tests/integration/test_tenant_rls_postgres.py::test_weekly_cleanup_schema_drift_rejects_before_stale_delete[missing-fk]": 10.3,
+    "tests/integration/test_vector_service_postgres.py::test_vector_service_filters_nan_before_limit[fills-limit]": 1.2,
+    "tests/security/test_mfa_race.py::test_mfa_challenge_race_condition": 2.6,
+    "tests/test_durable_replay_postgres.py::test_committed_send_replays_after_pending_state_loss[deleted]": 1.4,
+    "tests/test_outbox_ordering_postgres.py::test_batch_orders_nullable_sequence_keys_and_scopes_aggregate_type": 1.2,
+    "tests/test_outbox_ordering_postgres.py::test_locked_predecessor_blocks_successor_but_allows_another_aggregate": 1.6,
+    "tests/test_partition_role_isolation_postgres.py::test_maintenance_created_leaf_is_not_directly_writable_by_runtime": 9.9,
+    "tests/test_partition_role_isolation_postgres.py::test_privileged_maintenance_prunes_an_expired_leaf": 9.8,
+    "tests/test_partition_role_isolation_postgres.py::test_runtime_login_is_refused_before_partition_ddl_and_cannot_prune": 9.5,
+    "tests/test_partition_role_isolation_postgres.py::test_strict_maintenance_surfaces_a_failed_creation_after_isolation": 9.6,
+    "tests/test_runtime_grants_postgres.py::test_a_fresh_server_is_narrowed_without_a_second_bootstrap": 12.3,
+    "tests/test_schedule_optimizer_coverage.py::test_offset_schedule_persistence_cannot_hide_duplicate_conflicts": 1.1,
+}
 
-
-def module_of(mutant_name: str) -> str:
-    """``app.core.x_func__mutmut_1`` -> ``app.core``."""
-    return (
-        mutant_name.partition("__mutmut_")[0]
-        .rpartition(".")[0]
-        .removesuffix(".__init__")
-    )
+# mutmut function key -> the tests that execute its PostgreSQL code.
+# tests/test_mutmut_postgres_pass.py keeps every entry pointing at real code.
+_FUNCTION_TESTS: dict[str, tuple[str, ...]] = {
+    "app.auth.mfa.challenge.x_get_challenge": (
+        "tests/security/test_mfa_race.py::test_mfa_challenge_race_condition",
+    ),
+    "app.auth.mfa.lifecycle.x_collect_mfa_session_revocations": (
+        "tests/integration/test_email_change_postgres.py::test_two_confirmations_of_one_link_change_the_address_once",
+    ),
+    "app.auth.mfa.lifecycle.x_invalidate_email_change_tokens": (
+        "tests/integration/test_email_change_postgres.py::test_two_confirmations_of_one_link_change_the_address_once",
+    ),
+    "app.auth.mfa.lifecycle.x_reset_user_mfa": (
+        "tests/integration/test_mfa_email_otp_postgres.py::test_postgres_baseline_two_connection_security_races",
+    ),
+    "app.auth.mfa.recovery.x_generate_recovery_codes": (
+        "tests/integration/test_mfa_email_otp_postgres.py::test_postgres_baseline_two_connection_security_races",
+    ),
+    "app.auth.mfa.totp.x_start_totp_enrollment": (
+        "tests/integration/test_mfa_email_otp_postgres.py::test_postgres_baseline_two_connection_security_races",
+    ),
+    "app.cli.migrate_passwords.x__count_bcrypt_users": (
+        "tests/integration/test_cli_migrate_passwords_postgres.py::test_global_inventory_denies_empty_and_hidden_rows_without_role_membership[empty]",
+    ),
+    "app.cli.migrate_passwords.x__report_bcrypt_users": (
+        "tests/integration/test_cli_migrate_passwords_postgres.py::test_preflight_counts_active_bcrypt_rows_across_rls[empty]",
+    ),
+    "app.core.db.listeners.x_set_pg_tenant_context": (
+        "tests/integration/test_rls_messages.py::test_rls_allows_sender_to_read_own_message",
+        "tests/test_schedule_optimizer_coverage.py::test_offset_schedule_persistence_cannot_hide_duplicate_conflicts",
+    ),
+    "app.core.db.schema_drift.x__is_validated_not_null_check": (
+        "tests/integration/test_schema_agreement_postgres.py::test_models_and_migrations_produce_the_same_schema",
+    ),
+    "app.core.lifespan.x__handle_schema_and_extensions": (
+        "tests/integration/test_pgvector_startup_postgres.py::test_disabled_search_recovers_after_real_postgres_extension_error",
+    ),
+    "app.management.weekly_cleanup.x__delete_orphaned_subscriptions": (
+        "tests/integration/test_tenant_rls_postgres.py::test_weekly_cleanup_preserves_rls_hidden_subscriptions[normal-empty]",
+        "tests/integration/test_tenant_rls_postgres.py::test_weekly_cleanup_schema_drift_rejects_before_stale_delete[missing-fk]",
+    ),
+    "app.repositories.base.x\u01c1ReadOnlyRepository\u01c1get": (
+        "tests/test_schedule_optimizer_coverage.py::test_offset_schedule_persistence_cannot_hide_duplicate_conflicts",
+    ),
+    "app.repositories.chat_repository.x\u01c1ChatRepository\u01c1_send_receipt_clock": (
+        "tests/test_durable_replay_postgres.py::test_committed_send_replays_after_pending_state_loss[deleted]",
+    ),
+    "app.repositories.chat_repository.x\u01c1ChatRepository\u01c1create_message": (
+        "tests/integration/test_membership_retry_postgres.py::test_removal_waits_for_sender_timestamp_without_deadlock",
+    ),
+    "app.repositories.chat_repository.x\u01c1ChatRepository\u01c1get_messages": (
+        "tests/integration/test_receipt_lifecycle_postgres.py::test_message_deletion_does_not_release_unexpired_receipt[history]",
+    ),
+    "app.repositories.news_repository.x\u01c1NewsRepository\u01c1claim_news_media_asset": (
+        "tests/integration/test_news_media_claim_postgres.py::test_two_concurrent_news_claims_serialize_on_one_asset",
+    ),
+    "app.repositories.schedule_repository.x\u01c1ScheduleRepository\u01c1get_for_update_fresh": (
+        "tests/integration/test_schedule_conflicts_postgres.py::test_concurrent_updates_recheck_group_conflict_after_commit",
+    ),
+    "app.repositories.schedule_repository.x\u01c1ScheduleRepository\u01c1lock_schedule_mutations": (
+        "tests/integration/test_schedule_conflicts_postgres.py::test_concurrent_creates_recheck_teacher_conflict_after_transaction_lock",
+    ),
+    "app.services.audit_service.x\u01c1SecureAuditService\u01c1record_domain_events": (
+        "tests/integration/test_schedule_teacher_account_postgres.py::test_a_teacher_of_another_tenant_is_neither_listed_nor_linked",
+    ),
+    "app.services.auth.known_devices.x\u01c1KnownDevices\u01c1_replace": (
+        "tests/security/test_mfa_race.py::test_mfa_challenge_race_condition",
+    ),
+    "app.services.auth.lockout.x\u01c1LockoutService\u01c1_acquire_email_transaction_lock": (
+        "tests/integration/test_login_lockout_postgres.py::test_queued_guesses_record_one_failure_and_answer_alike[source_lock-first]",
+    ),
+    "app.services.content_media.x_delete_unreferenced_owned_event_image": (
+        "tests/integration/test_tenant_rls_postgres.py::test_event_image_cleanup_retains_rls_hidden_legacy_reference",
+    ),
+    "app.services.event_handlers.x__set_message_rls_identity": (
+        "tests/integration/test_rls_messages.py::test_message_edit_event_handler_sets_membership_identity_before_forced_rls_read",
+    ),
+    "app.services.notifications.schedule_reminders.x__generate_schedule_reminders": (
+        "tests/integration/test_notification_outbox_postgres.py::test_scheduler_ticks_commit_one_campus_reminder_and_outbox",
+    ),
+    "app.services.notifications.schedule_reminders.x_generate_schedule_reminders": (
+        "tests/integration/test_notification_outbox_postgres.py::test_scheduler_ticks_commit_one_campus_reminder_and_outbox",
+    ),
+    "app.services.partition_manager.x__has_partition_ddl_authority": (
+        "tests/integration/test_postgres_integration.py::test_user_create_and_retrieve_roundtrip",
+    ),
+    "app.services.partition_manager.x__isolate_audit_partitions": (
+        "tests/integration/test_postgres_integration.py::test_user_create_and_retrieve_roundtrip",
+    ),
+    "app.services.partition_manager.x__prune_expired_partition": (
+        "tests/test_partition_role_isolation_postgres.py::test_privileged_maintenance_prunes_an_expired_leaf",
+    ),
+    "app.services.partition_manager.x__role_exists": (
+        "tests/integration/test_postgres_integration.py::test_user_create_and_retrieve_roundtrip",
+    ),
+    "app.services.partition_manager.x_ensure_partitions_exist": (
+        "tests/integration/test_postgres_integration.py::test_user_create_and_retrieve_roundtrip",
+        "tests/test_partition_role_isolation_postgres.py::test_maintenance_created_leaf_is_not_directly_writable_by_runtime",
+        "tests/test_partition_role_isolation_postgres.py::test_runtime_login_is_refused_before_partition_ddl_and_cannot_prune",
+        "tests/test_partition_role_isolation_postgres.py::test_strict_maintenance_surfaces_a_failed_creation_after_isolation",
+    ),
+    "app.services.push_topics.x_upsert_user_topics": (
+        "tests/integration/test_push_subscription_ownership_postgres.py::test_concurrent_claims_leave_the_row_bound_to_its_final_owner",
+    ),
+    "app.services.quarantine.x\u01c1QuarantineService\u01c1_ensure_scope_row": (
+        "tests/integration/test_quarantine_reservations_postgres.py::test_independent_workers_cannot_overbook_one_storage_scope",
+    ),
+    "app.services.quarantine.x\u01c1QuarantineService\u01c1_mark_deleting_batch": (
+        "tests/integration/test_quarantine_reservations_postgres.py::test_pending_reservation_survives_absence_observation_and_late_put",
+    ),
+    "app.services.runtime_grants.x_lock_runtime_grants": (
+        "tests/integration/test_postgres_integration.py::test_user_create_and_retrieve_roundtrip",
+    ),
+    "app.services.runtime_grants.x_narrow_runtime_grants": (
+        "tests/test_runtime_grants_postgres.py::test_a_fresh_server_is_narrowed_without_a_second_bootstrap",
+    ),
+    "app.services.schedule_service.x\u01c1ScheduleService\u01c1create_schedule": (
+        "tests/integration/test_schedule_conflicts_postgres.py::test_concurrent_creates_recheck_teacher_conflict_after_transaction_lock",
+    ),
+    "app.services.schedule_teacher_links.x_require_teacher_account": (
+        "tests/integration/test_schedule_teacher_account_postgres.py::test_a_teacher_of_another_tenant_is_neither_listed_nor_linked",
+    ),
+    "app.services.vector_service.x\u01c1VectorService\u01c1search_similar_with_scores": (
+        "tests/integration/test_vector_service_postgres.py::test_vector_service_filters_nan_before_limit[fills-limit]",
+    ),
+    "app.workers.dead_letter_queue.x\u01c1DeadLetterQueue\u01c1get_jobs_ready_for_retry": (
+        "tests/integration/test_dlq_retry_postgres.py::test_retry_completed_job_waits_for_worker_and_preserves_state",
+    ),
+    "app.workers.outbox.x\u01c1OutboxWorker\u01c1_fetch_batch": (
+        "tests/test_outbox_ordering_postgres.py::test_batch_orders_nullable_sequence_keys_and_scopes_aggregate_type",
+        "tests/test_outbox_ordering_postgres.py::test_locked_predecessor_blocks_successor_but_allows_another_aggregate",
+    ),
+    "app.workers.outbox.x\u01c1OutboxWorker\u01c1_process_claimed_event": (
+        "tests/test_outbox_ordering_postgres.py::test_locked_predecessor_blocks_successor_but_allows_another_aggregate",
+    ),
+}
+POSTGRES_TESTS: dict[str, dict[str, float]] = {
+    function: {test: _TEST_SECONDS[test] for test in tests}
+    for function, tests in _FUNCTION_TESTS.items()
+}
 
 
 def function_key(mutant_name: str) -> str:
@@ -63,7 +230,7 @@ def function_key(mutant_name: str) -> str:
 
 
 def candidates(mutant_names: Sequence[str]) -> list[str]:
-    return [name for name in mutant_names if module_of(name) in POSTGRES_TESTS]
+    return [name for name in mutant_names if function_key(name) in POSTGRES_TESTS]
 
 
 def postgres_stats(mutant_names: Sequence[str]) -> dict[str, Any]:
@@ -71,7 +238,7 @@ def postgres_stats(mutant_names: Sequence[str]) -> dict[str, Any]:
     tests_by_function: dict[str, list[str]] = {}
     durations: dict[str, float] = {}
     for name in mutant_names:
-        tests = POSTGRES_TESTS[module_of(name)]
+        tests = POSTGRES_TESTS[function_key(name)]
         tests_by_function[function_key(name)] = sorted(tests)
         durations.update(tests)
     return {
@@ -253,7 +420,7 @@ def _unrun(
     """What the pass left unrun of each survivor it has not judged completely."""
     unrun = {}
     for name in outcomes["survived"] + outcomes["no_verdict"]:
-        tests = POSTGRES_TESTS[module_of(name)]
+        tests = POSTGRES_TESTS[function_key(name)]
         record = rounds.get(name) or {
             "mapped_tests": len(tests),
             "mapped_seconds": sum(tests.values()),

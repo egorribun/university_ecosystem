@@ -18,6 +18,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 _PASSWORD = secrets.token_hex(8)
 _SERVER = f"postgresql://test:{_PASSWORD}@127.0.0.1:55432/postgres"
 _COVERED = "app.services.covered"
+_FUNCTION = f"{_COVERED}.x_take"
 _TEST = "tests/integration/test_covered_postgres.py::test_lock"
 _KILLED_NAME = f"{_COVERED}.x_take__mutmut_1"
 _SURVIVOR_NAME = f"{_COVERED}.x_take__mutmut_2"
@@ -47,62 +48,67 @@ class _Cli:
 
 @pytest.fixture(autouse=True)
 def _covered_module(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(pg, "POSTGRES_TESTS", {_COVERED: {_TEST: 1.5}})
+    monkeypatch.setattr(pg, "POSTGRES_TESTS", {_FUNCTION: {_TEST: 1.5}})
     monkeypatch.setattr(pg, "get_mutmut_config", lambda _cli: None)
     monkeypatch.delenv(pg.SERVER_URL_ENV, raising=False)
     monkeypatch.delenv(pg.TEMPLATE_ENV, raising=False)
 
 
-def test_every_listed_postgres_test_exists() -> None:
-    """A renamed test would leave its module without a PostgreSQL opinion."""
-    listed = [
-        (module, node) for module, tests in _LISTED_TESTS.items() for node in tests
-    ]
+def _functions(path: Path) -> set[tuple[str, str]]:
+    """``(class or "", function)`` of every function of one source file."""
+    found = set()
+    for node in ast.parse(path.read_text(encoding="utf-8")).body:
+        owner = node.name if isinstance(node, ast.ClassDef) else ""
+        for item in node.body if isinstance(node, ast.ClassDef) else [node]:
+            if isinstance(item, ast.FunctionDef | ast.AsyncFunctionDef):
+                found.add((owner, item.name))
+    return found
 
-    for module, node in listed:
+
+def test_every_listed_entry_names_real_code_and_real_tests() -> None:
+    """A rename would leave its function without a PostgreSQL opinion."""
+    assert _LISTED_TESTS
+    for key, tests in _LISTED_TESTS.items():
+        module, _, mangled = key.rpartition(".")
         relative = Path(*module.split("."))
-        assert (PROJECT_ROOT / relative).with_suffix(".py").is_file() or (
-            PROJECT_ROOT / relative / "__init__.py"
-        ).is_file(), module
-        file_name, _, test_name = node.partition("::")
-        source = (PROJECT_ROOT / file_name).read_text(encoding="utf-8")
-        defined = {
-            item.name
-            for item in ast.walk(ast.parse(source))
-            if isinstance(item, ast.FunctionDef | ast.AsyncFunctionDef)
-        }
-        assert test_name.partition("[")[0] in defined, node
+        source = (PROJECT_ROOT / relative).with_suffix(".py")
+        if not source.is_file():
+            source = PROJECT_ROOT / relative / "__init__.py"
+        owner, name = "", mangled.removeprefix("x_")
+        if mangled.startswith("x\u01c1"):
+            _, owner, name = mangled.split("\u01c1")
+        assert (owner, name) in _functions(source), key
+        for node in tests:
+            file_name, _, test_name = node.partition("::")
+            defined = {name for _, name in _functions(PROJECT_ROOT / file_name)}
+            assert test_name.partition("[")[0] in defined, node
 
 
 _LISTED_TESTS = dict(pg.POSTGRES_TESTS)
 
 
 @pytest.mark.parametrize(
-    ("name", "module", "key"),
+    ("name", "key"),
     [
-        ("app.core.x_func__mutmut_1", "app.core", "app.core.x_func"),
-        ("app.core.__init__.x_func__mutmut_2", "app.core", "app.core.x_func"),
+        ("app.core.x_func__mutmut_1", "app.core.x_func"),
+        ("app.core.__init__.x_func__mutmut_2", "app.core.x_func"),
         (
-            "app.repositories.chat.xǁRepoǁread__mutmut_12",
-            "app.repositories.chat",
-            "app.repositories.chat.xǁRepoǁread",
+            "app.repositories.chat.x\u01c1Repo\u01c1read__mutmut_12",
+            "app.repositories.chat.x\u01c1Repo\u01c1read",
         ),
     ],
 )
-def test_a_mutant_name_gives_its_module_and_its_map_key(
-    name: str, module: str, key: str
-) -> None:
-    assert pg.module_of(name) == module
+def test_a_mutant_name_gives_its_map_key(name: str, key: str) -> None:
     assert pg.function_key(name) == key
 
 
-def test_only_mutants_of_covered_modules_are_asked() -> None:
+def test_only_mutants_of_listed_functions_are_asked() -> None:
     assert pg.candidates([_OTHER_NAME, _KILLED_NAME]) == [_KILLED_NAME]
 
 
-def test_the_map_sends_each_mutant_to_the_tests_of_its_module() -> None:
+def test_the_map_sends_each_mutant_to_the_tests_of_its_function() -> None:
     assert pg.postgres_stats([_KILLED_NAME, _SURVIVOR_NAME]) == {
-        "tests_by_mangled_function_name": {f"{_COVERED}.x_take": [_TEST]},
+        "tests_by_mangled_function_name": {_FUNCTION: [_TEST]},
         "duration_by_test": {_TEST: 1.5},
         "stats_time": 0.0,
     }
@@ -449,7 +455,7 @@ def test_the_pass_keeps_its_kills_and_leaves_the_rest_as_survivors(
         "unrun": {
             _UNREACHED_NAME: {
                 "tests": 1,
-                "seconds": sum(pg.POSTGRES_TESTS[_COVERED].values()),
+                "seconds": sum(pg.POSTGRES_TESTS[_FUNCTION].values()),
             }
         },
     }
@@ -480,7 +486,7 @@ def test_a_pass_that_cannot_run_fails_the_shard(
 def test_a_survivor_of_a_cut_postgres_round_is_unrun(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(pg, "POSTGRES_TESTS", {_COVERED: {"a": 1.0, "b": 3.0}})
+    monkeypatch.setattr(pg, "POSTGRES_TESTS", {_FUNCTION: {"a": 1.0, "b": 3.0}})
     cut = {"mapped_tests": 2, "run_tests": 1}
     cut |= {"mapped_seconds": 4.0, "run_seconds": 1.0}
     outcomes = {"survived": [_SURVIVOR_NAME], "no_verdict": []}
