@@ -115,3 +115,15 @@ async def test_corrupt_cached_image_is_reported_evicted_and_read_from_storage(
             }
         )
     assert events == expected
+
+
+@pytest.mark.asyncio
+async def test_one_event_loop_keeps_one_admission_limit_while_it_is_held() -> None:
+    runtime = image_proxy._ImageTransformRuntime(1)
+    try:
+        slots = runtime.slots_for_running_loop()
+
+        assert runtime.slots_for_running_loop() is slots
+        assert runtime.original_slots_for_running_loop() is not slots
+    finally:
+        runtime.executor.shutdown(wait=False)
