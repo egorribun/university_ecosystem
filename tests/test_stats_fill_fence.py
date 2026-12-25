@@ -935,4 +935,3 @@ async def test_unexpected_reservation_error_is_raised_and_counted_as_failed(
         await client.aclose()
 
     assert outcomes == [False]
-    assert outcomes[0] is False
