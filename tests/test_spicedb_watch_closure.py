@@ -141,7 +141,7 @@ async def test_the_stream_asks_for_every_object_type_on_the_configured_server():
         ) as stub,
         captured_log_events(spicedb_watch) as events,
     ):
-        await spicedb_watch._watch_once("key", "spicedb.test", 50051, True)
+        await spicedb_watch._watch_once("key", "spicedb.test", 50051, False)
 
     create.assert_called_once_with("spicedb.test:50051", "key", use_ssl=False)
     stub.assert_called_once_with(channel)
