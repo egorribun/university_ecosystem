@@ -602,9 +602,22 @@ async def test_deleted_event_leaves_the_search_index_and_reports_leftovers(
         assert await service.delete_event(event.id) is True
 
     remove.assert_awaited_once_with("events", event.id)
-    assert [(e["event"], e["log_level"], e["exception_type"]) for e in events] == [
-        ("Failed to safely clean event image", "warning", "OSError"),
-        ("Failed to delete event file", "warning", "OSError"),
+    assert [
+        (e["event"], e["log_level"], e["exception_type"], e["object_ref"])
+        for e in events
+    ] == [
+        (
+            "Failed to safely clean event image",
+            "warning",
+            "OSError",
+            log_reference("event-image", "/static/event_images/poster.jpg"),
+        ),
+        (
+            "Failed to delete event file",
+            "warning",
+            "OSError",
+            log_reference("event-file", "/static/event_files/agenda.pdf"),
+        ),
     ]
 
 
