@@ -587,3 +587,19 @@ def test_a_mismatch_event_names_the_session_it_happened_in():
 
     assert event is not None
     assert event.session_id == uuid.UUID(int=8)
+
+
+def test_fingerprint_is_stored_under_fixed_names() -> None:
+    fingerprint = SessionFingerprint(
+        user_agent="agent",
+        accept_language="ru",
+        ip_address="192.0.2.7",
+        fingerprint_hash="digest",
+    )
+
+    assert fingerprint.to_dict() == {
+        "user_agent": "agent",
+        "accept_language": "ru",
+        "ip_address": "192.0.2.7",
+        "fingerprint_hash": "digest",
+    }

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import uuid
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 from uuid import uuid4
@@ -500,3 +501,12 @@ async def test_sync_group_participant_passes_shared_channel_to_stub(
     assert seen_channels == [channel]
     expected_count = int(leaving) + int(joining)
     assert len(_written_updates(write)) == expected_count
+
+
+def test_event_relationship_update_names_the_user() -> None:
+    event_id, user_id = uuid.uuid4(), uuid.uuid4()
+
+    update = relationships._update("touch", "creator", event_id, user_id)
+
+    assert update.relationship.subject.object.object_id == str(user_id)
+    assert update.relationship.resource.object_id == str(event_id)

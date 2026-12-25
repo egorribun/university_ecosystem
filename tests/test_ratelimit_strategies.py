@@ -8,13 +8,16 @@ from __future__ import annotations
 
 import asyncio
 import threading
+import uuid
 from unittest.mock import AsyncMock, MagicMock
 
 import fakeredis.aioredis
 import pytest
 from redis.exceptions import NoScriptError, RedisError, ResponseError
 
-from app.core.ratelimit.exceptions import RateLimitStorageUnavailable
+import app.core.ratelimit.strategies.base as limit_base
+import app.core.ratelimit.utils as limit_utils
+from app.core.ratelimit.exceptions import RateLimitExceeded, RateLimitStorageUnavailable
 from app.core.ratelimit.strategies import base as rate_limit_base
 from app.core.ratelimit.strategies.base import (
     _create_redis_pool,
@@ -685,3 +688,45 @@ async def test_rate_limit_strategy_protocol_pass() -> None:
     strategy = DummyStrategy()
     assert isinstance(strategy, RateLimitStrategy)
     assert await strategy.check("key", 10, 60) is None
+
+
+def test_rate_limit_error_message() -> None:
+    assert str(RateLimitExceeded(MagicMock())) == "Rate limit exceeded"
+
+
+def test_client_factory_can_be_replaced_and_restored(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(limit_base, "_redis_factory", limit_base._redis_factory)
+    monkeypatch.setattr(limit_base, "_shared_clients", {})
+    custom = MagicMock()
+
+    limit_base.set_rate_limit_client_factory(custom)
+    assert limit_base._redis_factory is custom
+
+    limit_base.set_rate_limit_client_factory(None)
+    assert limit_base._redis_factory is limit_base._create_redis_pool
+
+
+_SUBJECT = "01234567-89ab-cdef-0123-456789abcdef"
+
+
+@pytest.mark.parametrize(
+    ("subject", "expected"),
+    [
+        (_SUBJECT, _SUBJECT),
+        (_SUBJECT.upper(), None),
+        (_SUBJECT.replace("-", ""), None),
+        ("not-an-id", None),
+        (uuid.UUID(_SUBJECT), None),
+        (None, None),
+    ],
+)
+def test_only_a_canonical_identifier_names_a_user(subject, expected) -> None:
+    assert limit_utils._canonical_user_subject(subject) == expected
+
+
+def test_token_without_type_claims_counts_as_an_access_token() -> None:
+    assert limit_utils._is_access_token_payload({}) is True
+    assert limit_utils._is_access_token_payload({"typ": "access"}) is True
+    assert limit_utils._is_access_token_payload({"type": "refresh"}) is False
