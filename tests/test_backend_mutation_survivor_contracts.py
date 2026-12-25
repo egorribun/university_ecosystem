@@ -91,7 +91,7 @@ def test_login_mfa_rate_limit_error_preserves_zero_retry_after() -> None:
 def test_mfa_rate_limit_error_preserves_zero_retry_after() -> None:
     error = RateLimitExceeded(RateLimitInfo(False, 0, 0))
 
-    response = mfa_api._mfa_rate_limit_error(error)
+    response = mfa_api._mfa_rate_limit_error(error, detail="MFA request rejected")
 
     assert response.status_code == status.HTTP_429_TOO_MANY_REQUESTS
     assert response.detail == "MFA request rejected"

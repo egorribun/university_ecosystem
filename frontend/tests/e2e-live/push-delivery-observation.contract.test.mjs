@@ -1573,3 +1573,175 @@ test("chat delivery observes the bound endpoint without changing native acceptan
   assert.match(chat, /failureObservation\.disarm\(\)/u)
   assert.match(chat, /a real Web Push shows a notification tagged with its persisted identity/u)
 })
+
+const ledgerNotification = "33333333-3333-4333-8333-333333333333"
+const ledgerContainer = "a".repeat(64)
+
+async function ledger({ record, fail, env = { LIVE_STAND_PROJECT: "ue-live-1" } } = {}) {
+  const { createPushLedgerObservation } = await import("./push-ledger-observation.mjs")
+  const calls = []
+  const output = []
+  const observer = createPushLedgerObservation("mobile", 0, {
+    env,
+    run: async (args, input) => {
+      calls.push({ args, input })
+      if (fail === args[0]) throw new Error("private docker failure")
+      return args[0] === "ps" ? `${ledgerContainer}\n` : JSON.stringify(record)
+    },
+    emit: (line) => output.push(line),
+  })
+  return { observer, calls, output }
+}
+
+test("a missing push states what the stand recorded, without private values", async () => {
+  const { observer, calls, output } = await ledger({
+    record: {
+      notification: true,
+      rows: 1,
+      delivery: {
+        current: true,
+        status: "error",
+        code: null,
+        detail: `HTTPSConnectionPool private ${privateEndpoint}`,
+        attempted: "2026-12-24T01:02:03Z",
+        after_ms: 850,
+        claimed: false,
+      },
+      outbox: { status: "pending", errors: 1 },
+    },
+  })
+  await observer.report("reply", ledgerNotification, privateEndpoint, 5_000)
+  await observer.report("reply", ledgerNotification, privateEndpoint, 5_000)
+  assert.deepEqual(output, [
+    "UE_LIVE_PUSH_LEDGER_V1 project=mobile retry=0 scenario=reply row=current rows=1 " +
+      "status=error code=none attempted=2026-12-24T01:02:03Z after-ms=850 failure=transport " +
+      "claim=none outbox=pending outbox-errors=1 sw=unavailable\n",
+  ])
+  assert.equal(calls.length, 2)
+  assert.ok(calls[0].args.includes("label=com.docker.compose.project=ue-live-1"))
+  assert.ok(calls[0].args.includes("label=com.docker.compose.service=postgres"))
+  assert.equal(calls[1].args[2], ledgerContainer)
+  // The endpoint reaches neither a command line nor the query: only its digest.
+  assert.ok(!JSON.stringify(calls).includes("private-token"))
+  assert.doesNotMatch(calls[1].input, /\b(?:INSERT|UPDATE|DELETE|ALTER|DROP|TRUNCATE)\b/u)
+})
+
+test("an accepted push and an absent delivery row stay distinct", async () => {
+  const sent = {
+    current: true,
+    status: "sent",
+    code: 201,
+    detail: null,
+    attempted: "2026-12-24T01:02:03Z",
+    after_ms: 0,
+    claimed: true,
+  }
+  for (const [record, expected] of [
+    [
+      { notification: true, rows: 1, delivery: sent, outbox: { status: "processed", errors: 0 } },
+      /row=current rows=1 status=sent code=201 .*after-ms=0 failure=none claim=held outbox=processed outbox-errors=0 sw=unavailable\n$/u,
+    ],
+    [
+      { notification: true, rows: 0, delivery: null, outbox: null },
+      /row=none rows=0 status=none code=none attempted=none .*outbox=missing outbox-errors=none sw=unavailable\n$/u,
+    ],
+    [
+      {
+        notification: true,
+        rows: 1,
+        delivery: { ...sent, current: false, status: "gone", code: 410 },
+        outbox: null,
+      },
+      /row=other-subscription rows=1 status=gone code=410 /u,
+    ],
+    [{ notification: false, rows: 0, delivery: null, outbox: null }, /row=no-notification /u],
+  ]) {
+    const { observer, output } = await ledger({ record })
+    await observer.report("chat", ledgerNotification, privateEndpoint, 5_000)
+    assert.match(output[0], expected)
+  }
+})
+
+test("an unreadable record names its step and never throws", async () => {
+  for (const [options, identity, reason] of [
+    [{ env: {} }, ledgerNotification, "input"],
+    [{}, "x' OR true --", "input"],
+    [{ fail: "ps" }, ledgerNotification, "container"],
+    [{ fail: "exec" }, ledgerNotification, "query"],
+    [{ record: null }, ledgerNotification, "output"],
+  ]) {
+    const { observer, output } = await ledger(options)
+    await observer.report("reply", identity, privateEndpoint, 5_000)
+    assert.deepEqual(output, [
+      `UE_LIVE_PUSH_LEDGER_V1 project=mobile retry=0 scenario=reply row=unavailable reason=${reason} sw=unavailable\n`,
+    ])
+  }
+})
+
+test("both push failure paths read the delivery record before cleanup", async () => {
+  const spec = await readFile(new URL("./push-delivery.live.spec.ts", import.meta.url), "utf8")
+  assert.equal(spec.match(/ledgerObservation\.report\(\s*"(?:chat|reply)",/gu)?.length, 2)
+  assert.match(
+    spec,
+    /const reportReplyFailure = async[\s\S]*?ledgerObservation\.report\(\s*"reply",[\s\S]*?armFailureObservation\(expectedNotificationId/u
+  )
+})
+
+function workerHarness({ status = 200, rejects = false } = {}) {
+  const listeners = []
+  const scope = {
+    addEventListener: (type, listener) => type === "push" && listeners.push(listener),
+    fetch: async () => ({ status }),
+    registration: {
+      showNotification: async () => {
+        if (rejects) throw new Error("private rejection")
+      },
+    },
+  }
+  let dead = false
+  const worker = {
+    url: () => "https://stand.example.invalid/sw.js",
+    evaluate: async (fn) => {
+      if (dead) throw new Error("private worker gone")
+      const value = runInNewContext(`(${fn.toString()})()`, scope)
+      return value === undefined || value === null ? value : { ...value }
+    },
+  }
+  const page = {
+    url: () => "https://stand.example.invalid/settings",
+    context: () => ({ serviceWorkers: () => [worker] }),
+  }
+  return { scope, listeners, page, stop: () => (dead = true) }
+}
+
+async function workerRecord(options, act) {
+  const harness = workerHarness(options)
+  const { observer, output } = await ledger({
+    record: { notification: true, rows: 0, delivery: null, outbox: null },
+  })
+  await observer.watchWorker(harness.page)
+  await act(harness)
+  await observer.report("reply", ledgerNotification, privateEndpoint, 5_000)
+  return output[0].slice(output[0].indexOf(" sw="))
+}
+
+test("the worker's side tells an undelivered push from a dropped one", async () => {
+  const receive = async ({ scope, listeners }, { show = true } = {}) => {
+    listeners.forEach((listener) => listener({}))
+    await scope.fetch(new URL("https://stand.example.invalid/api/v1/users/me"))
+    if (show) await scope.registration.showNotification("private title", {}).catch(() => {})
+  }
+  assert.equal(
+    await workerRecord({}, async () => {}),
+    " sw=watched sw-push=0 sw-check=none sw-show=0 sw-rejected=0\n"
+  )
+  assert.equal(
+    await workerRecord({ status: 401 }, (harness) => receive(harness, { show: false })),
+    " sw=watched sw-push=1 sw-check=401 sw-show=0 sw-rejected=0\n"
+  )
+  assert.equal(
+    await workerRecord({ rejects: true }, receive),
+    " sw=watched sw-push=1 sw-check=200 sw-show=1 sw-rejected=1\n"
+  )
+  assert.equal(await workerRecord({}, async ({ stop }) => stop()), " sw=gone\n")
+})

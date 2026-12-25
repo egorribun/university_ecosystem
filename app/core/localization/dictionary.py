@@ -358,6 +358,14 @@ TRANSLATIONS: Mapping[str, Mapping[str, str]] = {
         "ru": "Не удалось пройти проверку MFA",
         "en": "MFA verification failed",
     },
+    "errors.mfa.enrollment_not_found": {
+        "ru": "Настройка приложения-аутентификатора не найдена",
+        "en": "Enrollment not found",
+    },
+    "errors.mfa.enrollment_not_pending": {
+        "ru": "Настройка уже завершена или отменена",
+        "en": "Enrollment is not pending",
+    },
     "errors.mfa.request_rejected": {
         "ru": "Запрос MFA отклонён",
         "en": "MFA request rejected",

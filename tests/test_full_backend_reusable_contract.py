@@ -1363,23 +1363,6 @@ def _normalize_reviewed_workflow_pins(name: str, source: bytes) -> bytes:
     return source
 
 
-# The owner-reviewed removal of six unused job variables from the protected
-# nightly workflow (imgproxy and Spotify, permitted 2026-12-23) is applied by the
-# owner. Until then the fixture binds the present bytes; these two digests bind
-# exactly the state after the removal. No third state is accepted.
-# Once that patch is in main: renew the fixture's `nightly` pin and job digest,
-# then delete both constants and their uses in _baseline,
-# _assert_preserved_job_digest and the pin refresh test.
-_REVIEWED_NIGHTLY_ENV_REMOVAL_SOURCE = bytes.fromhex(
-    "b1 e1 fd 4f 3c f8 f2 12 9c 3b 82 3f cd f0 2c 59"
-    " f6 90 73 a9 3b 9c 97 2c 0a 2a 33 9e 18 8d 9c e6"
-).hex()
-_REVIEWED_NIGHTLY_ENV_REMOVAL_JOB = bytes.fromhex(
-    "bf 5d ab 27 e9 2d 73 fc 62 c6 6a 0c a7 fd c4 0d"
-    " eb d5 ac f5 18 f9 b3 be c6 5e 2e 4a b3 38 e6 ef"
-).hex()
-
-
 def _reviewed_workflow_bytes(path: Path) -> bytes:
     source = path.read_bytes()
     # Synthetic diagnostic inputs remain raw; only the three immutable
@@ -1428,11 +1411,8 @@ def _baseline() -> dict[str, object]:
             _reviewed_workflow_bytes(FULL_BACKEND)
         ).hexdigest(),
     }
-    expected_source_files = dict(value["source_files"])
-    if actual_source_files["nightly"] == _REVIEWED_NIGHTLY_ENV_REMOVAL_SOURCE:
-        expected_source_files["nightly"] = _REVIEWED_NIGHTLY_ENV_REMOVAL_SOURCE
     try:
-        assert actual_source_files == expected_source_files
+        assert actual_source_files == value["source_files"]
     except AssertionError:
         _emit_binding_diagnostic()
         raise
@@ -1668,10 +1648,7 @@ def _assert_preserved_job_digest(
         )
     else:
         normalized_job = job
-    accepted = {expected_digest}
-    if key == ("nightly", "load-and-chaos"):
-        accepted.add(_REVIEWED_NIGHTLY_ENV_REMOVAL_JOB)
-    assert _digest(normalized_job) in accepted
+    assert _digest(normalized_job) == expected_digest
 
 
 def _assert_frontend_typecheck_is_only_job_delta(
@@ -3114,8 +3091,6 @@ def test_reviewed_action_pin_refresh_accepts_no_other_source_change(
     expected = {
         yaml.safe_load(BASELINE.read_text(encoding="utf-8"))["source_files"][identity]
     }
-    if identity == "nightly":
-        expected.add(_REVIEWED_NIGHTLY_ENV_REMOVAL_SOURCE)
     assert (
         hashlib.sha256(_normalize_reviewed_workflow_pins(name, source)).hexdigest()
         in expected
