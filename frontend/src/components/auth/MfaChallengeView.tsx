@@ -67,7 +67,8 @@ export function MfaChallengeView({ activeEmail, mfa }: MfaChallengeViewProps) {
   // so focus moves to the field instead of falling back to the page.
   const recoveryInputRef = useRef<HTMLInputElement>(null)
   useEffect(() => {
-    if (showRecoveryInput) recoveryInputRef.current?.focus()
+    // The field, and so the ref, exists only while the recovery input is shown.
+    recoveryInputRef.current?.focus()
   }, [showRecoveryInput])
 
   return (

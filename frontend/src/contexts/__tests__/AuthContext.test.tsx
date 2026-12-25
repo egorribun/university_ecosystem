@@ -3,6 +3,7 @@ import { renderHook, act, waitFor } from "@testing-library/react"
 import { QueryClientProvider } from "@tanstack/react-query"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { createQueryClient } from "@/app/queryClient"
+import * as queryCacheOwner from "@/app/queryClient"
 import {
   PROFILE_CACHE_STORAGE_KEY,
   currentUserQueryKey,
@@ -110,6 +111,24 @@ describe("AuthProvider caching", () => {
     expect(queryClient.getQueryData(currentUserQueryKey)).toEqual(testUser)
     expect(queryClient.getQueryState(currentUserQueryKey)?.dataUpdatedAt).toBeGreaterThan(0)
 
+    queryClient.clear()
+  })
+
+  it("lets go of every cache-owner subscription when it unmounts", () => {
+    const subscribe = queryCacheOwner.subscribeQueryCacheIdentity
+    const releases: Array<ReturnType<typeof vi.fn<() => boolean>>> = []
+    vi.spyOn(queryCacheOwner, "subscribeQueryCacheIdentity").mockImplementation((listener) => {
+      const release = vi.fn(subscribe(listener))
+      releases.push(release)
+      return release
+    })
+    const { queryClient, wrapper } = setup()
+    const { unmount } = renderHook(() => useAuth(), { wrapper })
+
+    unmount()
+
+    expect(releases.length).toBeGreaterThan(0)
+    for (const release of releases) expect(release).toHaveBeenCalledOnce()
     queryClient.clear()
   })
 
