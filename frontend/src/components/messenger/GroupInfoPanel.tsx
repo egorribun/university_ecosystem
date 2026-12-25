@@ -27,7 +27,8 @@ interface GroupInfoPanelProps {
   currentUserId?: string
   presenceMap: Record<string, PresenceStatus>
   /** Rename the group (any member — backend authz,). */
-  onRename: (name: string) => void
+  /** `onRenamed` runs once the server has accepted the new name. */
+  onRename: (name: string, onRenamed: () => void) => void
   /** Add a user as a member (any member). */
   onAddMember: (userId: string) => void
   /** Remove a member — kick (owner-only) OR self-leave (always). */
@@ -72,8 +73,8 @@ export const GroupInfoPanel = memo(function GroupInfoPanel({
   const titleId = useId()
   const prefersReducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)")
 
-  const [isEditingName, setIsEditingName] = useState(false)
-  const [nameDraft, setNameDraft] = useState<string | undefined>()
+  // The name being typed; null while the rename editor is closed.
+  const [nameDraft, setNameDraft] = useState<string | null>(null)
   const [showAddSearch, setShowAddSearch] = useState(false)
   const [search, setSearch] = useState("")
   const debouncedSearch = useDebounced(search, "search")
@@ -101,7 +102,7 @@ export const GroupInfoPanel = memo(function GroupInfoPanel({
   // Reset transient sub-state when the panel closes.
   useEffect(() => {
     if (!open) {
-      setIsEditingName(false)
+      setNameDraft(null)
       setShowAddSearch(false)
       setSearch("")
     }
@@ -136,15 +137,19 @@ export const GroupInfoPanel = memo(function GroupInfoPanel({
     ? searchResults.filter((u) => !memberIds.has(String(u.id)))
     : []
 
-  const startRename = (currentChat: Chat) => {
-    setNameDraft(currentChat.name ?? undefined)
-    setIsEditingName(true)
-  }
-  const saveRename = () => {
+  const startRename = (currentChat: Chat) => setNameDraft(currentChat.name ?? "")
+  const saveRename = (draft: string) => {
     if (isRenaming) return
-    const trimmed = nameDraft === undefined ? "" : nameDraft.trim()
-    if (trimmed) onRename(trimmed)
-    setIsEditingName(false)
+    const trimmed = draft.trim()
+    if (!trimmed) {
+      setNameDraft(null)
+      return
+    }
+    // The editor stays until the server has the name, so a failed rename keeps
+    // what was typed. A name typed since then is not closed away either.
+    onRename(trimmed, () =>
+      setNameDraft((current) => (current?.trim() === trimmed ? null : current))
+    )
   }
 
   return (
@@ -209,17 +214,17 @@ export const GroupInfoPanel = memo(function GroupInfoPanel({
                 ) : null}
                 {/* Rename (any member) */}
                 <div className="mb-5">
-                  {isEditingName ? (
+                  {nameDraft !== null ? (
                     <div className="flex items-center gap-2">
                       <input
                         type="text"
-                        value={nameDraft ?? ""}
+                        value={nameDraft}
                         onChange={(e) => setNameDraft(e.target.value)}
                         onKeyDown={(e) => {
-                          if (e.key === "Enter") saveRename()
+                          if (e.key === "Enter") saveRename(nameDraft)
                           if (e.key === "Escape") {
                             e.stopPropagation()
-                            setIsEditingName(false)
+                            setNameDraft(null)
                           }
                         }}
                         maxLength={128}
@@ -230,8 +235,8 @@ export const GroupInfoPanel = memo(function GroupInfoPanel({
                       />
                       <button
                         type="button"
-                        onClick={saveRename}
-                        disabled={isRenaming || !nameDraft?.trim()}
+                        onClick={() => saveRename(nameDraft)}
+                        disabled={isRenaming || !nameDraft.trim()}
                         aria-label={t("common:buttons.save")}
                         className="flex size-11 shrink-0 items-center justify-center rounded-lg bg-brand-solid text-on-brand transition-colors hover:bg-brand-solid-hover disabled:opacity-medium disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 focus-visible:ring-offset-surface"
                       >
