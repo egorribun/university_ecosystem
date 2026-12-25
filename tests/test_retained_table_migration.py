@@ -980,3 +980,22 @@ def test_runtime_users_missing_tenant_column_is_rejected_without_mutation(
     assert tuple(users.c.keys()) == ("id",)
     assert users.c.id is original_id
     assert not users.indexes
+
+
+def test_retained_columns_declare_native_uuids_and_explicit_nullability() -> None:
+    from app.core.db.retained_table_metadata import (
+        RETAINED_TABLES,
+        build_migration_metadata,
+    )
+
+    metadata = build_migration_metadata(_runtime_metadata(), dialect_name="postgresql")
+    columns = [
+        column for name in RETAINED_TABLES for column in metadata.tables[name].columns
+    ]
+
+    uuids = [column for column in columns if isinstance(column.type, sa.UUID)]
+    assert uuids
+    assert all(column.type.as_uuid is True for column in uuids)
+    user_id = metadata.tables["user_stats"].c.user_id
+    assert isinstance(user_id.type, sa.UUID)
+    assert all(type(column.nullable) is bool for column in columns)

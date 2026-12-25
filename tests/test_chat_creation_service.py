@@ -87,7 +87,9 @@ async def _create_group_with_total(total: int):
     creator = _mock_user()
     other_ids = [uuid.uuid4() for _ in range(total - 1)]
     uow = _mock_uow()
-    uow.chats.get_user = AsyncMock(side_effect=lambda pid: _mock_user(pid))
+    uow.chats.get_users_by_ids = AsyncMock(
+        side_effect=lambda ids: [_mock_user(pid) for pid in ids]
+    )
     dto = _mock_group_dto(creator.id, other_ids, name="Team")
     uow.chats.create_group = AsyncMock(return_value=dto)
     svc = _svc(uow)
@@ -182,7 +184,9 @@ async def test_create_group_happy_path():
     creator = _mock_user()
     m1, m2 = uuid.uuid4(), uuid.uuid4()
     uow = _mock_uow()
-    uow.chats.get_user = AsyncMock(side_effect=lambda pid: _mock_user(pid))
+    uow.chats.get_users_by_ids = AsyncMock(
+        side_effect=lambda ids: [_mock_user(pid) for pid in ids]
+    )
     dto = _mock_group_dto(creator.id, [m1, m2], name="Team Chat")
     uow.chats.create_group = AsyncMock(return_value=dto)
     svc = _svc(uow)

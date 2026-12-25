@@ -132,8 +132,6 @@ const areEventCardPropsEqual = (prev: EventCardProps, next: EventCardProps) =>
   prev.title_en === next.title_en &&
   prev.description === next.description &&
   prev.description_en === next.description_en &&
-  prev.about === next.about &&
-  prev.about_en === next.about_en &&
   prev.location === next.location &&
   prev.location_en === next.location_en &&
   prev.image_url === next.image_url &&

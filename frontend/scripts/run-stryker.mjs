@@ -73,6 +73,10 @@ const historicalCostArtifactSchemaVersion = "1.0"
 // shard 26/64 finally completed, in 244 minutes, and the previous 14,400,000
 // literal then rejected its own timing as malformed and failed the aggregate.
 const maximumHistoricalCostMs = 16_200_000
+// A file that is split over several shards costs the sum of its parts, so its
+// total is bounded by that many shard caps.  Every part is still held to one cap
+// where the shard timings are read.
+const maximumLogicalShardCount = 256
 const windowsDeviceNamePattern = /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9]|clock\$)(?:\..*)?$/iu
 
 export function buildStrykerChildEnvironment(parentEnv = process.env) {
@@ -3680,9 +3684,16 @@ function historicalCostModelCosts({ model, sourceRevision, config, serializedPre
   const costs = new Map()
   let previousFile
   for (const entry of model.costs) {
+    const split = Object.hasOwn(entry ?? {}, "shardCount")
     assertExactObjectKeys(
       entry,
-      ["file", "sourceSha256", "mutantCount", "estimatedDurationMs"],
+      [
+        "file",
+        "sourceSha256",
+        "mutantCount",
+        ...(split ? ["shardCount"] : []),
+        "estimatedDurationMs",
+      ],
       "Historical Stryker file cost"
     )
     const file = canonicalMutationSourcePath(entry.file)
@@ -3704,9 +3715,17 @@ function historicalCostModelCosts({ model, sourceRevision, config, serializedPre
       throw new Error(`Historical Stryker cost model source snapshot is stale for ${file}`)
     }
     if (
+      split &&
+      (!Number.isSafeInteger(entry.shardCount) ||
+        entry.shardCount < 2 ||
+        entry.shardCount > Math.min(entry.mutantCount, maximumLogicalShardCount))
+    ) {
+      throw new Error(`Historical Stryker shard count is invalid for ${file}`)
+    }
+    if (
       !Number.isFinite(entry.estimatedDurationMs) ||
       entry.estimatedDurationMs <= 0 ||
-      entry.estimatedDurationMs > maximumHistoricalCostMs
+      entry.estimatedDurationMs > maximumHistoricalCostMs * (split ? entry.shardCount : 1)
     ) {
       throw new Error(`Historical Stryker cost is invalid for ${file}`)
     }
@@ -3720,7 +3739,13 @@ function historicalCostModelCosts({ model, sourceRevision, config, serializedPre
   return costs
 }
 
-export function buildHistoricalCostArtifact({ sourceRevision, config, preflightByFile, costs }) {
+export function buildHistoricalCostArtifact({
+  sourceRevision,
+  config,
+  preflightByFile,
+  costs,
+  shardCounts = new Map(),
+}) {
   if (!(preflightByFile instanceof Map)) {
     throw new Error("Historical Stryker cost artifact requires an instrumenter preflight Map")
   }
@@ -3740,6 +3765,7 @@ export function buildHistoricalCostArtifact({ sourceRevision, config, preflightB
         file,
         sourceSha256: serializedPreflight[file].sourceSha256,
         mutantCount: serializedPreflight[file].mutantSignatures.length,
+        ...(shardCounts.get(file) > 1 ? { shardCount: shardCounts.get(file) } : {}),
         estimatedDurationMs,
       })),
   }
@@ -3770,6 +3796,7 @@ export function buildHistoricalCostArtifactFromShardTimings({
     throw new Error("Historical Stryker cost artifact requires complete shard timing results")
   }
   const costs = new Map()
+  const shardCounts = new Map()
   const assignedMutantSignatures = new Set()
   for (const shard of shardResults) {
     const files = shard?.files
@@ -3786,6 +3813,9 @@ export function buildHistoricalCostArtifactFromShardTimings({
       throw new Error("Historical Stryker shard timing is malformed")
     }
     const assignments = files.map((pattern) => parseMutationPattern(pattern))
+    for (const file of new Set(assignments.map(({ sourcePath }) => sourcePath))) {
+      shardCounts.set(file, (shardCounts.get(file) ?? 0) + 1)
+    }
     let assignedMutants = 0
     for (const assignment of assignments) {
       const expected = expectedMutantsForPattern(assignment.pattern, preflightByFile)
@@ -3816,7 +3846,13 @@ export function buildHistoricalCostArtifactFromShardTimings({
   if (assignedMutantSignatures.size !== expectedMutantCount) {
     throw new Error("Historical Stryker shard timings do not cover the viable source inventory")
   }
-  return buildHistoricalCostArtifact({ sourceRevision, config, preflightByFile, costs })
+  return buildHistoricalCostArtifact({
+    sourceRevision,
+    config,
+    preflightByFile,
+    costs,
+    shardCounts,
+  })
 }
 
 export function parseHistoricalCostArtifact({
@@ -4164,14 +4200,15 @@ export function replanPreflightWithHistoricalCosts({
   }
   assertExactObjectKeys(
     receipt,
-    ["has_candidate", "candidate_run_id", "costs", "diagnostic"],
+    ["has_candidate", "candidate_run_id", "costs", "shard_counts", "diagnostic"],
     "Cross-run timing receipt"
   )
   if (
     receipt.has_candidate !== true ||
     !Number.isSafeInteger(receipt.candidate_run_id) ||
     receipt.candidate_run_id < 1 ||
-    !isRecord(receipt.costs)
+    !isRecord(receipt.costs) ||
+    !isRecord(receipt.shard_counts)
   ) {
     throw new Error("Cross-run timing receipt has no valid candidate")
   }
@@ -4180,6 +4217,7 @@ export function replanPreflightWithHistoricalCosts({
     config: artifactMetadata.config,
     preflightByFile: baseline.preflightByFile,
     costs: new Map(Object.entries(receipt.costs)),
+    shardCounts: new Map(Object.entries(receipt.shard_counts)),
   }).payload
   const finalArtifact = buildPreflightArtifact({
     ...artifactMetadata,

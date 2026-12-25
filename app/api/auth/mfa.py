@@ -17,7 +17,14 @@ from app.api.deps import (
     get_current_user_from_dishka,
     require_fresh_mfa,
 )
-from app.api.validation import mfa_text, raise_http_error
+from app.api.validation import (
+    mfa_enrollment_not_found_text,
+    mfa_enrollment_not_pending_text,
+    mfa_failed_text,
+    mfa_rejected_text,
+    mfa_unavailable_text,
+    raise_http_error,
+)
 from app.auth import mfa
 from app.auth import schemas as auth_schemas
 from app.auth.schemas import (
@@ -85,7 +92,7 @@ async def _issue_email_challenge_for_session(
     if session is None:
         raise HTTPException(
             status.HTTP_400_BAD_REQUEST,
-            mfa_text(request, "errors.mfa.request_rejected", user),
+            mfa_rejected_text(request, user),
         )
     try:
         issued = await login_service.get_email_otp_service().issue(
@@ -102,19 +109,19 @@ async def _issue_email_challenge_for_session(
     except RateLimitExceeded as exc:
         await db.rollback()
         raise _mfa_rate_limit_error(
-            exc, detail=mfa_text(request, "errors.mfa.request_rejected", user)
+            exc, detail=mfa_rejected_text(request, user)
         ) from exc
     except MfaSecurityUnavailable as exc:
         await db.rollback()
         raise HTTPException(
             status.HTTP_503_SERVICE_UNAVAILABLE,
-            mfa_text(request, "errors.mfa.service_unavailable", user),
+            mfa_unavailable_text(request, user),
         ) from exc
     except MfaOtpRejected as exc:
         await db.rollback()
         raise HTTPException(
             status.HTTP_400_BAD_REQUEST,
-            mfa_text(request, "errors.mfa.request_rejected", user),
+            mfa_rejected_text(request, user),
         ) from exc
     return auth_schemas.MfaMethodChallengeOut(
         method=mfa.MFA_METHOD_EMAIL_OTP,
@@ -259,7 +266,7 @@ async def confirm_totp_enrollment(
     if not enrollment or enrollment.user_id != user.id:
         raise HTTPException(
             status.HTTP_404_NOT_FOUND,
-            mfa_text(request, "errors.mfa.enrollment_not_found", user),
+            mfa_enrollment_not_found_text(request, user),
         )
 
     try:
@@ -285,7 +292,7 @@ async def confirm_totp_enrollment(
         await db.rollback()
         raise HTTPException(
             status.HTTP_400_BAD_REQUEST,
-            mfa_text(request, "errors.mfa.verification_failed", user),
+            mfa_failed_text(request, user),
         )
     try:
         pending_revocations = await mfa.revoke_sibling_sessions_for_factor_change(
@@ -357,12 +364,12 @@ async def delete_pending_totp_enrollment(
     if not enrollment or enrollment.user_id != user.id:
         raise HTTPException(
             status.HTTP_404_NOT_FOUND,
-            mfa_text(request, "errors.mfa.enrollment_not_found", user),
+            mfa_enrollment_not_found_text(request, user),
         )
     if enrollment.confirmed_at is not None or enrollment.revoked_at is not None:
         raise HTTPException(
             status.HTTP_400_BAD_REQUEST,
-            mfa_text(request, "errors.mfa.enrollment_not_pending", user),
+            mfa_enrollment_not_pending_text(request, user),
         )
 
     await db.delete(enrollment)
@@ -503,19 +510,19 @@ async def request_step_up(
     except RateLimitExceeded as exc:
         await db.rollback()
         raise _mfa_rate_limit_error(
-            exc, detail=mfa_text(request, "errors.mfa.request_rejected", user)
+            exc, detail=mfa_rejected_text(request, user)
         ) from exc
     except MfaSecurityUnavailable as exc:
         await db.rollback()
         raise HTTPException(
             status.HTTP_503_SERVICE_UNAVAILABLE,
-            mfa_text(request, "errors.mfa.service_unavailable", user),
+            mfa_unavailable_text(request, user),
         ) from exc
     except MfaOtpRejected as exc:
         await db.rollback()
         raise HTTPException(
             status.HTTP_400_BAD_REQUEST,
-            mfa_text(request, "errors.mfa.request_rejected", user),
+            mfa_rejected_text(request, user),
         ) from exc
     preferred = str(user.mfa_default_method or "")
     default_method = (

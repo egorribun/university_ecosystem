@@ -284,7 +284,7 @@ class FakeEnvironment:
         self.helm_uninstalls = 0
         self.labelled = False
         self.controller_owner_on_install: str | None = RUN_ID
-        self.controller_version_on_install = "v1.9.2"
+        self.controller_version_on_install = "v1.9.5"
         self.add_cert_manager_on_install = True
         self.cert_manager_version_on_install = CERT_MANAGER_VERSION
         self.cert_manager_available_replicas = 1
@@ -354,7 +354,7 @@ class FakeEnvironment:
         *,
         available: int = 1,
         owner: str | None = RUN_ID,
-        version: str = "v1.9.2",
+        version: str = "v1.9.5",
         create_namespace: bool = True,
     ) -> None:
         if create_namespace:
@@ -1598,7 +1598,7 @@ def test_full_preflight_rejects_missing_required_component(
         environment.resources[("deployment", "envoy-gateway", ENVOY_NAMESPACE)][
             "metadata"
         ]["labels"]["app.kubernetes.io/version"] = "v1.8.0"
-        message = "Envoy Gateway version must be v1.9.2"
+        message = "Envoy Gateway version must be v1.9.5"
     tool = _tool(tmp_path, environment)
 
     with pytest.raises(KindGatewayApiError, match=message):
@@ -1971,7 +1971,7 @@ def test_preflight_checks_documented_versions_without_mutating(tmp_path: Path) -
         "kubernetes": "1.35",
         "gateway_api_bundle": "v1.6.1",
         "gateway_api_channel": "standard",
-        "envoy_gateway": "v1.9.2",
+        "envoy_gateway": "v1.9.5",
         "cert_manager_crd_checked": True,
     }
     assert not any(
@@ -2552,7 +2552,7 @@ def test_controller_installer_rejects_owned_controller_with_wrong_version(
     tool = _tool(tmp_path, environment)
 
     with pytest.raises(
-        KindGatewayApiError, match=r"owned Envoy Gateway deployment must be v1.9.2"
+        KindGatewayApiError, match=r"owned Envoy Gateway deployment must be v1.9.5"
     ):
         tool._install_envoy_controller(_run_state())
 
@@ -2624,7 +2624,7 @@ def test_controller_namespace_create_race_does_not_adopt_foreign_namespace(
         ("missing", "Helm install did not create deployment"),
         ("foreign", "has a different run ownership marker"),
         ("no_annotation", "deployment ownership marker could not be verified"),
-        ("wrong_version", "deployment must be v1.9.2"),
+        ("wrong_version", "deployment must be v1.9.5"),
     ],
 )
 def test_controller_install_verifies_created_namespace_and_deployment(
@@ -2641,7 +2641,7 @@ def test_controller_install_verifies_created_namespace_and_deployment(
     )
     environment.ignore_annotations = mode == "no_annotation"
     environment.controller_version_on_install = (
-        "v1.8.0" if mode == "wrong_version" else "v1.9.2"
+        "v1.8.0" if mode == "wrong_version" else "v1.9.5"
     )
     tool = _tool(tmp_path, environment)
 

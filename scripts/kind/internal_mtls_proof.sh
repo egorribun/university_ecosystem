@@ -999,9 +999,12 @@ EOF
   register_workloads
   # Not --wait: the frontend Deployment has no image in this cluster by design, and the
   # proof only needs the backend and gateway Deployments to become Available.
+  # The chart requires the frontend's identity; without the image no SPIRE entry exists.
+  local frontend_identity="internalHttpMTLS.frontendSpiffeID=spiffe://university.ecosystem/ns/${NAMESPACE}/sa/${RELEASE}-frontend"
   helm upgrade --install "$RELEASE" "${ROOT_DIR}/charts/university-ecosystem" \
     --namespace "$NAMESPACE" \
     --values "${WORK_DIR}/values.yaml" \
+    --set-string "$frontend_identity" \
     --set-file "backend.config.jwtPrivateKeyPEM=${WORK_DIR}/jwt-private.pem" \
     --set-file "gateway.config.jwtSecret=${WORK_DIR}/secret-files/gateway-jwt"
   kubectl -n "$NAMESPACE" rollout status "deployment/${BACKEND_SVC}" --timeout=600s
@@ -1014,6 +1017,7 @@ EOF
     --namespace "$NAMESPACE" \
     --values "${WORK_DIR}/values.yaml" \
     --set fileProcessor.enabled=true \
+    --set-string "$frontend_identity" \
     --set-file "backend.config.jwtPrivateKeyPEM=${WORK_DIR}/jwt-private.pem" \
     --set-file "gateway.config.jwtSecret=${WORK_DIR}/secret-files/gateway-jwt" \
     --set-file "fileProcessor.config.rsaPublicKeyPEM=${WORK_DIR}/jwt-public.pem"

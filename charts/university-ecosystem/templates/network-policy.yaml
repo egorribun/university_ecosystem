@@ -170,18 +170,6 @@ spec:
         - protocol: TCP
           port: 8080
     {{- end }}
-    {{- if .Values.internalHttpMTLS.enabled }}
-    # With internalHttpMTLS active, frontend SSR routes through the gateway so
-    # the gateway terminates SPIFFE mTLS to the backend.
-    - from:
-        - podSelector:
-            matchLabels:
-              {{- include "university-ecosystem.selectorLabels" . | nindent 14 }}
-              app.kubernetes.io/component: frontend
-      ports:
-        - protocol: TCP
-          port: {{ .Values.gateway.service.port }}
-    {{- end }}
     # Internal health-check / Prometheus scraping from configured Prometheus pods.
     - from:
         - namespaceSelector:
@@ -594,6 +582,9 @@ spec:
     {{- end }}
     {{- if not .Values.internalHttpMTLS.enabled }}
     # Node SSR frontend reaches the backend directly when internalHttpMTLS is disabled.
+    {{- else }}
+    # The frontend's ssr-proxy reaches the backend with its own SPIFFE identity.
+    {{- end }}
     - from:
         - podSelector:
             matchLabels:
@@ -602,7 +593,6 @@ spec:
       ports:
         - protocol: TCP
           port: {{ .Values.backend.service.port }}
-    {{- end }}
     - from:
         - podSelector:
             matchLabels:
@@ -906,16 +896,6 @@ spec:
           port: {{ .Values.frontend.service.port }}
     {{- end }}
   egress:
-    {{- if .Values.internalHttpMTLS.enabled }}
-    - to:
-        - podSelector:
-            matchLabels:
-              {{- include "university-ecosystem.selectorLabels" . | nindent 14 }}
-              app.kubernetes.io/component: gateway
-      ports:
-        - protocol: TCP
-          port: {{ .Values.gateway.service.port }}
-    {{- else }}
     - to:
         - podSelector:
             matchLabels:
@@ -924,7 +904,6 @@ spec:
       ports:
         - protocol: TCP
           port: {{ .Values.backend.service.port }}
-    {{- end }}
     # DNS for in-cluster backend service discovery.
     - to:
         - namespaceSelector:
