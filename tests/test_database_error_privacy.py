@@ -18,18 +18,21 @@ from unittest.mock import AsyncMock, MagicMock
 import asyncpg
 import psycopg
 import pytest
-from opentelemetry.sdk.trace import TracerProvider
+from opentelemetry.sdk.resources import Resource
+from opentelemetry.sdk.trace import Event, ReadableSpan, TracerProvider
 from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import (
     InMemorySpanExporter,
 )
-from opentelemetry.trace import Status, StatusCode
+from opentelemetry.sdk.util.instrumentation import InstrumentationScope
+from opentelemetry.trace import SpanContext, SpanKind, Status, StatusCode
 from sentry_sdk._types import AnnotatedValue
 from sentry_sdk.scope import global_event_processors
 from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.ext.asyncio import AsyncSession
 from uvicorn.config import LOGGING_CONFIG
 
+import app.core.otel_span_privacy as span_privacy
 from app.core import database_error_privacy as privacy
 from app.core import logging as app_logging
 from app.core.event_dlq import DeadLetterQueue as EventDeadLetterQueue
@@ -449,3 +452,61 @@ def test_sentry_event_copy_handles_every_kind_of_value() -> None:
     assert hidden["cut"].value == "DETAIL:  [REDACTED]"
     assert hidden["cut"].metadata == {"len": 1}
     assert event["error"] is error
+
+
+DATABASE_ERROR = 'value "person@example.com" rejected'
+
+
+def test_database_error_event_of_a_span_is_cleaned() -> None:
+    event = Event(
+        "exception",
+        {"exception.type": "psycopg.Error", "exception.message": DATABASE_ERROR},
+        42,
+    )
+
+    result = span_privacy._clean_event(event)
+
+    assert (result.name, result.timestamp) == ("exception", 42)
+    assert "person@example.com" not in result.attributes["exception.message"]
+    assert result.attributes["exception.type"] == "psycopg.Error"
+
+
+def test_cleaned_span_keeps_everything_but_the_values() -> None:
+    context = SpanContext(1, 2, is_remote=False)
+    parent = SpanContext(1, 3, is_remote=False)
+    resource = Resource.create({"service.name": "backend"})
+    scope = InstrumentationScope("tests")
+    span = ReadableSpan(
+        name="query",
+        context=context,
+        parent=parent,
+        resource=resource,
+        attributes={"db.system": "postgresql"},
+        events=[],
+        kind=SpanKind.CLIENT,
+        status=Status(StatusCode.ERROR, DATABASE_ERROR),
+        start_time=10,
+        end_time=20,
+        instrumentation_scope=scope,
+    )
+
+    result = span_privacy._clean_span(span)
+
+    assert (result.name, result.context, result.parent) == ("query", context, parent)
+    assert (result.resource, result.instrumentation_scope) == (resource, scope)
+    assert (result.kind, result.start_time, result.end_time) == (
+        SpanKind.CLIENT,
+        10,
+        20,
+    )
+    assert dict(result.attributes) == {"db.system": "postgresql"}
+    assert result.status.status_code is StatusCode.ERROR
+    assert "person@example.com" not in result.status.description
+
+
+def test_flush_waits_thirty_seconds_unless_told_otherwise() -> None:
+    inner = MagicMock()
+    exporter = span_privacy.ScrubbingSpanExporter(inner)
+
+    assert exporter.force_flush() is inner.force_flush.return_value
+    inner.force_flush.assert_called_once_with(30000)

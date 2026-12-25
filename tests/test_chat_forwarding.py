@@ -19,7 +19,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 from fastapi import HTTPException
 
-from app.api.ws.serializers import serialize_message
+from app.api.ws.serializers import _serialize_sender, serialize_message
 from app.core.config import settings
 from app.core.events import MessageSent
 from app.core.localization import translate
@@ -953,3 +953,25 @@ async def test_forward_reference_lookup_failure_retains_copied_object() -> None:
 
     assert order == ["rollback", "reference_lookup"]
     attachment_service.cleanup_files.assert_not_awaited()
+
+
+@pytest.mark.parametrize("with_profile", [True, False], ids=["profile", "dto"])
+def test_message_sender_takes_the_name_from_the_profile(with_profile) -> None:
+    identity = uuid.uuid4()
+    sender = SimpleNamespace(
+        id=identity,
+        full_name="Row Name",
+        avatar_url="row.png",
+        is_active=True,
+        profile=SimpleNamespace(full_name="Profile Name", avatar_url="face.png")
+        if with_profile
+        else None,
+    )
+
+    result = _serialize_sender(sender)
+
+    expected = ("Profile Name", "face.png") if with_profile else ("Row Name", "row.png")
+    assert result is not None
+    assert (result["id"], result["is_active"]) == (identity, True)
+    assert (result["full_name"], result["avatar_url"]) == expected
+    assert _serialize_sender(None) is None

@@ -18,6 +18,7 @@ from sqlalchemy import create_engine, select, text
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.pool import NullPool
 
+from app.auth.mfa.lifecycle import invalidate_email_change_tokens
 from app.core.localization import translate
 from app.models import EmailChangeToken, User
 from app.repositories.active_session_repository import ActiveSessionRepository
@@ -219,3 +220,25 @@ async def test_a_taken_address_is_refused_while_another_link_is_locked(
     # The holder stands for a concurrent new e-mail change request or the cleanup
     # job: its link is left to it, not waited for.
     assert links == {link: True, held: False}
+
+
+@pytest.mark.asyncio
+async def test_a_security_change_passes_over_a_link_that_is_being_confirmed(
+    request: pytest.FixtureRequest,
+) -> None:
+    """Waiting for a locked link would deadlock with its confirmation."""
+    async with _database(request) as db:
+        _, held = await _link(db, f"held-{uuid4().hex}@example.test")
+        _, free = await _link(db, f"free-{uuid4().hex}@example.test")
+
+        async with db.engine.connect() as holder, holder.begin():
+            await holder.execute(
+                text("SELECT id FROM email_change_tokens WHERE id = :id FOR UPDATE"),
+                {"id": held},
+            )
+            async with asyncio.timeout(30), db.sessions() as session:
+                await invalidate_email_change_tokens(session, user_id=db.owner)
+                await session.commit()
+        _, links = await _stored(db)
+
+    assert links == {held: False, free: True}
