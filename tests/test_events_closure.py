@@ -41,6 +41,13 @@ from app.core.tenant import set_current_tenant, tenant_id_ctx
 from tests.helpers.log_events import captured_log_events
 
 
+def _bus_wait(side_effect: object):
+    """Replace ``asyncio.wait`` for the event bus only, not for the whole process."""
+    scoped = SimpleNamespace(**vars(asyncio))
+    scoped.wait = AsyncMock(side_effect=side_effect)
+    return patch.object(events, "asyncio", scoped)
+
+
 def _debug(event: str, *args: object) -> dict[str, object]:
     entry: dict[str, object] = {"event": event, "log_level": "debug"}
     if args:
@@ -248,7 +255,7 @@ async def test_event_bus_timeout_middleware_exception_and_cancel_paths() -> None
         del timeout
         return set(), tasks
 
-    with patch.object(events.asyncio, "wait", side_effect=pending_wait):
+    with _bus_wait(pending_wait):
         await bus.publish(event)
 
     failing_bus = EventBus()
@@ -263,7 +270,7 @@ async def test_event_bus_timeout_middleware_exception_and_cancel_paths() -> None
 
     cancelled_bus = EventBus()
     cancelled_bus.subscribe(event.event_type, handler)
-    with patch.object(events.asyncio, "wait", side_effect=asyncio.CancelledError):
+    with _bus_wait(asyncio.CancelledError):
         with pytest.raises(asyncio.CancelledError):
             await cancelled_bus.publish(event)
 
@@ -295,7 +302,7 @@ async def test_event_bus_external_cancellation_awaits_child_handler_cleanup() ->
         await asyncio.Future()
 
     bus.subscribe(event.event_type, hanging_handler)
-    with patch.object(events.asyncio, "wait", side_effect=wait_forever):
+    with _bus_wait(wait_forever):
         publish_task = asyncio.create_task(bus.publish(event))
         await handler_started.wait()
         publish_task.cancel()
@@ -329,7 +336,7 @@ async def test_event_bus_timeout_awaits_child_handler_cleanup() -> None:
         return set(), tasks
 
     bus.subscribe(event.event_type, hanging_handler)
-    with patch.object(events.asyncio, "wait", side_effect=pending_wait):
+    with _bus_wait(pending_wait):
         await bus.publish(event)
 
     assert cleanup_complete.is_set()
@@ -434,7 +441,7 @@ async def test_durable_event_timeout_is_retryable_after_child_cleanup() -> None:
         return set(), tasks
 
     bus.subscribe(event.event_type, late_handler)
-    with patch.object(events.asyncio, "wait", side_effect=pending_wait):
+    with _bus_wait(pending_wait):
         with pytest.raises(TimeoutError, match="Durable event dispatch timed out"):
             await bus.publish(event, durable=True)
     assert cleaned.is_set()
@@ -460,7 +467,7 @@ async def test_durable_attachment_cleanup_waits_for_bounded_storage_work() -> No
         return set(), tasks
 
     bus.subscribe(event.event_type, cleanup)
-    with patch.object(events.asyncio, "wait", side_effect=pending_wait):
+    with _bus_wait(pending_wait):
         await bus.publish(event, durable=True)
     assert completed.is_set()
 
@@ -630,7 +637,7 @@ async def test_a_dispatch_over_ten_seconds_is_reported_and_cancelled(
     bus = EventBus()
     bus.subscribe(event.event_type, handler)
     with (
-        patch.object(events.asyncio, "wait", side_effect=expired),
+        _bus_wait(expired),
         captured_log_events(events) as logs,
     ):
         if durable and not external:
