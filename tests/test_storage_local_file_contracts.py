@@ -196,15 +196,34 @@ async def test_outer_letters_of_a_file_name_are_kept(tmp_path: Path) -> None:
     assert list(tmp_path.iterdir()) == []
 
 
-def test_resolved_path_must_stay_inside_the_base_directory(tmp_path: Path) -> None:
+@pytest.mark.asyncio
+async def test_path_that_resolves_outside_the_base_directory_is_refused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    real = Path.resolve
+
+    def resolve(path: Path, strict: bool = False) -> Path:
+        # A mount point below the base directory that leads somewhere else.
+        if path.name == "a.txt":
+            return real(tmp_path / "elsewhere")
+        return real(path, strict=strict)
+
+    monkeypatch.setattr(Path, "resolve", resolve)
+
     with pytest.raises(ValueError) as error:
-        _local(tmp_path / "base")._resolve_validated_path(Path("../a"))
+        await _local(tmp_path / "base").save_file("a.txt", b"data")
 
     assert str(error.value) == "Resolved path escapes base directory"
+    assert list(tmp_path.iterdir()) == []
 
 
-def test_upper_case_scheme_is_a_foreign_address(tmp_path: Path) -> None:
-    assert _local(tmp_path)._extract_relative_path("HTTP://other/a") is None
+@pytest.mark.asyncio
+async def test_upper_case_scheme_is_a_foreign_address(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(Path, "exists", lambda _path, **_kwargs: True)
+
+    assert await _local(tmp_path).exists("HTTP://other/a") is False
 
 
 @pytest.mark.asyncio
@@ -446,10 +465,12 @@ async def test_entry_that_turns_into_a_link_before_reading_is_passed_over(
 ) -> None:
     _quarantine(tmp_path, "a", "b")
     real = os.stat
+    swapped = os.fspath((tmp_path / "quarantine" / "a").resolve())
 
     def stat_after_swap(path: Any, *args: Any, **kwargs: Any) -> Any:
         found = real(path, *args, **kwargs)
-        if Path(path).name == "a" and not kwargs.get("follow_symlinks", True):
+        named = isinstance(path, str | os.PathLike) and os.fspath(path) == swapped
+        if named and not kwargs.get("follow_symlinks", True):
             return os.stat_result((stat.S_IFLNK, *found[1:10]))
         return found
 
