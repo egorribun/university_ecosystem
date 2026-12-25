@@ -203,3 +203,15 @@ def test_missing_public_chain_api_fails_before_opening_sdk(
     with pytest.raises(WorkloadIdentityError, match="verified-chain access"):
         WorkloadContexts.connect("unix:///spire/agent.sock", IDENTITY)
     factory.assert_not_called()
+
+
+def test_key_material_is_written_for_the_owner_alone(
+    sdk: Mock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    modes: list[int] = []
+    monkeypatch.setattr(Path, "chmod", lambda self, mode: modes.append(mode))
+
+    WorkloadContexts(sdk, IDENTITY).current()
+
+    # One private file for the chain, one for the key.
+    assert modes == [0o600, 0o600]
