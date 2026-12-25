@@ -292,6 +292,12 @@ describe("BrandBootLoader", () => {
     expect(loader).not.toHaveAttribute("data-paused")
   })
 
+  it("reads a regional language hint with stray spaces and capitals as English", () => {
+    Object.assign(window, { __UE_SELECTED_LANG__: " EN-us " })
+    render(<BrandBootLoader />)
+    expect(screen.getByRole("status", { name: "Loading" })).toBeInTheDocument()
+  })
+
   it("uses the pre-hydration language hint for English and Russian boot labels", () => {
     window.__UE_SELECTED_LANG__ = "en"
     const { unmount } = render(<BrandBootLoader />)

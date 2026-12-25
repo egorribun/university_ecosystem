@@ -67,7 +67,8 @@ export function EventDetailEditDialog({
   const [wasOpen, setWasOpen] = useState(open)
   if (open !== wasOpen) {
     setWasOpen(open)
-    if (open) setDraft(initialDraft)
+    // Also on closing: a closed dialog shows nothing, so only the opening matters.
+    setDraft(initialDraft)
   }
   const [loading, setLoading] = useState(false)
   const [imageLoading, setImageLoading] = useState(false)
