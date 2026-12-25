@@ -1,5 +1,5 @@
 type _MockedModuleType1 = typeof import("@/push/notification-helpers")
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest"
 import { initPushHandlers } from "../push"
 import { sanitizeReportPayload, storePendingNavigation, storePendingReport } from "../offline"
 import {
@@ -35,6 +35,18 @@ vi.mock("@/push/notification-helpers", async (importOriginal) => {
     }),
   }
 })
+
+/** The parts of the worker global the tests replace, typed for reading back. */
+type WorkerFakes = {
+  clients: { matchAll: Mock<() => Promise<unknown[]>> }
+  registration: {
+    showNotification: Mock<
+      (title: string, options: NotificationOptions & { renotify?: boolean }) => Promise<void>
+    >
+  }
+}
+
+const workerFakes = () => self as unknown as WorkerFakes
 
 const WINDOW_CSRF = "csrf-push"
 const WINDOW_SESSION = "session-push"
@@ -474,10 +486,10 @@ describe("Service Worker - Push Notifications", () => {
     ])(
       "shows only the neutral notice once the sign-in ended ($status, $target)",
       async ({ status, target, opens }) => {
-        ;((self as any).clients.matchAll as any).mockResolvedValue([])
+        workerFakes().clients.matchAll.mockResolvedValue([])
         vi.mocked(parsePushEventData).mockReturnValueOnce({
           data: { type: "chat.message.created" },
-        } as any)
+        })
         vi.mocked(buildNotificationDetails).mockReturnValueOnce(
           notificationDetails("Private title", "Private body", {
             type: "chat.message.created",
@@ -502,7 +514,7 @@ describe("Service Worker - Push Notifications", () => {
         eventListeners.push?.(event)
         await event.waitUntil.mock.calls[0]?.[0]
 
-        const shown = (self as any).registration.showNotification
+        const shown = workerFakes().registration.showNotification
         expect(shown).toHaveBeenCalledExactlyOnceWith(helpers.getDefaultNotificationTitle(), {
           body: helpers.getDefaultNotificationBody(),
           icon: expect.any(String),
@@ -515,7 +527,7 @@ describe("Service Worker - Push Notifications", () => {
     )
 
     it("replaces the last neutral notice without alerting again", async () => {
-      ;((self as any).clients.matchAll as any).mockResolvedValue([])
+      workerFakes().clients.matchAll.mockResolvedValue([])
       vi.stubGlobal(
         "fetch",
         vi.fn().mockResolvedValue({ ok: false, status: 401, json: async () => ({}) })
@@ -523,7 +535,7 @@ describe("Service Worker - Push Notifications", () => {
       for (const notificationId of ["first", "second"]) {
         vi.mocked(parsePushEventData).mockReturnValueOnce({
           data: { type: "news.published" },
-        } as any)
+        })
         vi.mocked(buildNotificationDetails).mockReturnValueOnce(
           notificationDetails("Private title", "Private body", {
             type: "news.published",
@@ -537,8 +549,8 @@ describe("Service Worker - Push Notifications", () => {
         await event.waitUntil.mock.calls[0]?.[0]
       }
 
-      const shown = vi.mocked((self as any).registration.showNotification).mock.calls
-      expect(shown.map(([, options]: any) => [options.tag, options.renotify])).toEqual([
+      const shown = workerFakes().registration.showNotification.mock.calls
+      expect(shown.map(([, options]) => [options.tag, options.renotify])).toEqual([
         ["ue-neutral-notice", false],
         ["ue-neutral-notice", false],
       ])
