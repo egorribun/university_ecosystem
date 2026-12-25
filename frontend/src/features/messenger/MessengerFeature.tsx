@@ -7,6 +7,7 @@ import {
 } from "@/components/messenger"
 import { ProfileModal } from "@/components/messenger/ProfileModal"
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog"
+import { useAuth } from "@/contexts/AuthContext"
 import { MessengerProvider, useMessenger } from "@/contexts/MessengerContext"
 import { WebSocketProvider } from "@/hooks/useChatWebSocket"
 import { useMessengerController } from "@/hooks/features/useMessengerController"
@@ -44,10 +45,13 @@ const CONNECTION_BANNER_DELAY_MS = 2_000
  * critical bundle while preserving the same provider order for this feature.
  */
 export default function MessengerFeature() {
+  // Another account can arrive without the route remounting. Its own content
+  // starts empty, so nothing typed by the previous one is shown or sent.
+  const { user } = useAuth()
   return (
     <WebSocketProvider>
       <MessengerProvider>
-        <MessengerFeatureContent />
+        <MessengerFeatureContent key={user?.id} />
       </MessengerProvider>
     </WebSocketProvider>
   )

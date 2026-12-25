@@ -1338,6 +1338,120 @@ describe("useMessengerController — profile scoping, edit generations, reaction
     expect(result.current.editingMessageContent).toBe("first updated")
   })
 
+  it("does not give one account's edit text to another that arrived behind the loading fallback", async () => {
+    mocks.paramsRef.current = { chatId: "chat-1" }
+    mocks.chatApi.getChats.mockResolvedValue({
+      items: [makeChat("chat-1")],
+      has_more: false,
+      next_cursor: null,
+    })
+    mocks.chatApi.getMessages.mockResolvedValue({
+      items: [makeMessage("m-1", { content: "first" })],
+      has_more: false,
+      next_cursor: null,
+    })
+    let rejectEdit!: (error: Error) => void
+    mocks.chatApi.editMessage.mockImplementation(
+      () =>
+        new Promise((_resolve, reject) => {
+          rejectEdit = reject
+        })
+    )
+    let suspendFor: Promise<void> | null = null
+    const Gate = () => {
+      if (suspendFor) use(suspendFor)
+      return null
+    }
+    const { HookWrapper } = createHarness()
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <HookWrapper>
+        <Suspense fallback={null}>
+          <Gate />
+          {children}
+        </Suspense>
+      </HookWrapper>
+    )
+    const { result, rerender } = renderHook(() => useMessengerController(), { wrapper })
+    await waitFor(() => expect(result.current.messages).toHaveLength(1))
+    act(() => {
+      result.current.handleEditMessage("m-1", "first")
+    })
+    act(() => {
+      result.current.setEditingMessageContent("typed by the first account")
+    })
+    act(() => {
+      result.current.handleSaveEdit("m-1")
+    })
+    await waitFor(() => expect(rejectEdit).toBeTypeOf("function"))
+
+    let resume!: () => void
+    suspendFor = new Promise<void>((resolve) => (resume = resolve))
+    await act(async () => rerender())
+    mocks.authUserRef.current = { ...mocks.authUserRef.current!, id: "user-2" }
+    await act(async () => {
+      rejectEdit(new Error("edit failed while hidden"))
+    })
+    await flushQueryNotifications()
+    await act(async () => {
+      suspendFor = null
+      rerender()
+      resume()
+    })
+
+    expect(result.current.editingMessageId).toBeNull()
+    expect(result.current.editingMessageContent).toBe("")
+  })
+
+  it("shows an open editor only to the account and in the chat it was opened in", async () => {
+    mocks.paramsRef.current = { chatId: "chat-1" }
+    mocks.chatApi.getChats.mockResolvedValue({
+      items: [makeChat("chat-1"), makeChat("chat-2")],
+      has_more: false,
+      next_cursor: null,
+    })
+    mocks.chatApi.getMessages.mockResolvedValue({
+      items: [makeMessage("m-1", { content: "first" })],
+      has_more: false,
+      next_cursor: null,
+    })
+    const owner = mocks.authUserRef.current!
+    const { HookWrapper } = createHarness()
+    const { result, rerender } = renderHook(() => useMessengerController(), {
+      wrapper: HookWrapper,
+    })
+    await waitFor(() => expect(result.current.messages).toHaveLength(1))
+    act(() => {
+      result.current.handleEditMessage("m-1", "first")
+    })
+    act(() => {
+      result.current.setEditingMessageContent("not saved yet")
+    })
+
+    for (const [userId, chatId] of [
+      ["user-2", "chat-1"],
+      [owner.id, "chat-2"],
+    ] as const) {
+      mocks.authUserRef.current = { ...owner, id: userId }
+      mocks.paramsRef.current = { chatId }
+      rerender()
+      expect(result.current.editingMessageId).toBeNull()
+      expect(result.current.editingMessageContent).toBe("")
+      act(() => {
+        result.current.handleSaveEdit("m-1")
+      })
+      await flushQueryNotifications()
+      expect(mocks.chatApi.editMessage).not.toHaveBeenCalled()
+      // Saving nothing must not be what hides the text: open the editor again.
+      mocks.authUserRef.current = owner
+      mocks.paramsRef.current = { chatId: "chat-1" }
+      rerender()
+      act(() => {
+        result.current.handleEditMessage("m-1", "not saved yet")
+      })
+    }
+    expect(result.current.editingMessageContent).toBe("not saved yet")
+  })
+
   it("ignores whitespace-only edits and prevents a stale failed edit from overwriting after a newer edit save", async () => {
     mocks.paramsRef.current = { chatId: "chat-1" }
     mocks.chatApi.getChats.mockResolvedValue({
