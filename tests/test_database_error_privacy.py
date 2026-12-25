@@ -81,12 +81,37 @@ def test_quoted_values_are_cut(text: str) -> None:
         'user "bob" said "hi"',
         f"{_ASYNCPG}{_UNIQUE}",
         f'{_PSYCOPG}null value in column "n" of relation "t" can\'t be stored',
-        f"{_PSYCOPG}{_UNIQUE}\n[SQL: SELECT '1' AS \"one\"]",
-        repr(ValueError(f"{_PSYCOPG}connection refused\n[SQL: SELECT 'x']"))[:-2],
+        f"{_PSYCOPG}{_UNIQUE}\n[SQL: SELECT 1]",
     ],
 )
 def test_texts_without_values_stay(text: str) -> None:
     assert privacy.hide_database_values(text) == text
+
+
+_CHAINED = (
+    f"{_PSYCOPG}could not serialize access\n[SQL: UPDATE t]\n"
+    "During handling of the above exception, another exception occurred:\n"
+    "asyncpg.exceptions.InvalidParameterValueError: "
+    f'time zone "{_VALUE}" not recognized'
+)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        _CHAINED,
+        f"{_CHAINED}\n{_DETAIL}",
+        repr(ValueError(f"{_PSYCOPG}refused\n[SQL: x]\nrole '{_VALUE}'")),
+        # A quote right before the marker: the text after it is a value too.
+        f'{_PSYCOPG}no role "\n[SQL: {_VALUE} "x"]',
+    ],
+    ids=["chained", "chained with detail", "representation", "quote at marker"],
+)
+def test_a_value_quoted_after_a_statement_is_removed(text: str) -> None:
+    hidden = privacy.hide_database_values(text)
+
+    assert _VALUE not in hidden
+    assert hidden.endswith("[REDACTED]")
 
 
 def test_names_stay_readable_and_nothing_follows_the_cut() -> None:

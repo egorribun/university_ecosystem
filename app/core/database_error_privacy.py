@@ -52,8 +52,8 @@ _VALUE_FOLLOWS = re.compile(
 _STATEMENT = re.compile(r"(?:\n|\\n)\[SQL:")
 
 
-def _quoted_value_start(text: str, position: int, end: int) -> int:
-    """Where the first quoted value between the two positions begins, else end."""
+def _quoted_value_start(text: str, position: int, end: int) -> int | None:
+    """Where the first quoted value between the two positions begins, if any."""
     while (quote := _QUOTE.search(text, position, end)) is not None:
         before = text[max(0, quote.start() - 16) : quote.start()]
         position = quote.end()
@@ -64,7 +64,7 @@ def _quoted_value_start(text: str, position: int, end: int) -> int:
             position = closing + len(quote.group())
         elif not _REPR_OPENING.search(before):
             return position
-    return end
+    return None
 
 
 def hide_database_values(text: str, *, from_database: bool = False) -> str:
@@ -77,17 +77,20 @@ def hide_database_values(text: str, *, from_database: bool = False) -> str:
     """
     error = _DATABASE_ERROR.search(text)
     statement = _STATEMENT.search(text)
-    # A quote in the statement itself opens no value of the message.
     end = len(text) if statement is None else statement.start()
     start = 0 if from_database else None if error is None else error.end()
-    cut = end if start is None else _quoted_value_start(text, start, end)
+    cut = None
+    if start is not None:
+        # The message before the statement first, so that an unclosed name in it
+        # does not end at a quote of the statement. A chained or forged text can
+        # quote a value after the marker, so the rest is searched too.
+        cut = _quoted_value_start(text, start, end)
+        if cut is None:
+            cut = _quoted_value_start(text, end, len(text))
     heading = _VALUE_FOLLOWS.search(text)
-    # ``cut == end``: no quote, so a heading anywhere in the text decides.
-    if heading is not None and (cut == end or heading.end() <= cut):
+    if heading is not None and (cut is None or heading.end() <= cut):
         cut = heading.end()
-    elif cut == end:
-        return text
-    return f"{text[:cut]}[REDACTED]"
+    return text if cut is None else f"{text[:cut]}[REDACTED]"
 
 
 def is_database_type(name: str) -> bool:
