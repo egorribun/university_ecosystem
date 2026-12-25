@@ -85,16 +85,8 @@ async def generate_recovery_codes(
         canonical = code.replace("-", "")
         hashed_codes.append(await get_password_hash(canonical, validate_policy=False))
 
-    # Strict=True catches any length mismatch between plain_codes and
-    # hashed_codes early rather than silently producing fewer DB rows.
-    for code, hashed in zip(plain_codes, hashed_codes, strict=True):
-        db.add(
-            RecoveryCode(
-                user_id=user.id,
-                code_hash=hashed,
-                is_used=False,
-            )
-        )
+    for hashed in hashed_codes:
+        db.add(RecoveryCode(user_id=user.id, code_hash=hashed))
 
     await db.flush()
     return plain_codes

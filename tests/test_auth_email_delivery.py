@@ -2562,3 +2562,25 @@ async def test_corrupt_retained_job_type_fails_closed_in_auth_dedup(
     assert session.jobs[0] is job
     assert commit.await_count == 0
     assert rollback.await_count == 0
+
+
+def test_an_envelope_with_a_non_ascii_character_is_refused(monkeypatch):
+    secret = str(uuid.uuid4())
+    monkeypatch.setattr(auth_module, "_token_hmac_secret", lambda: secret)
+    envelope = email_tasks.seal_auth_email_link(
+        "https://example.test/reset", datetime.now(UTC) + timedelta(hours=1), secret
+    )
+
+    def payload(link: str) -> dict[str, Any]:
+        return {
+            "args": ["person@example.test", link],
+            "kwargs": {"encrypted_link": True},
+        }
+
+    # The untouched envelope is stored; a character outside ASCII is not skipped.
+    safe, _ = email_tasks.prepare_auth_email_payload(payload(envelope))
+    assert safe["args"][1] == envelope
+    with pytest.raises(email_tasks.AuthEmailPayloadError):
+        email_tasks.prepare_auth_email_payload(
+            payload(envelope[:8] + chr(0x44F) + envelope[8:])
+        )

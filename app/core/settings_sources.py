@@ -132,10 +132,12 @@ def _load_file_secret(env_file_var: str, value: str | None) -> str | None:
                 f"configured secret file for {env_file_var} must be a regular file"
             )
 
-        open_flags = os.O_RDONLY
-        open_flags |= getattr(os, "O_CLOEXEC", 0)
-        open_flags |= getattr(os, "O_NONBLOCK", 0)
-        open_flags |= getattr(os, "O_BINARY", 0)
+        open_flags = (
+            os.O_RDONLY
+            | getattr(os, "O_CLOEXEC", 0)
+            | getattr(os, "O_NONBLOCK", 0)
+            | getattr(os, "O_BINARY", 0)
+        )
         descriptor = os.open(secret_path, open_flags)
         try:
             file_info = os.fstat(descriptor)
@@ -173,7 +175,7 @@ def _load_file_secret(env_file_var: str, value: str | None) -> str | None:
             f"configured secret file for {env_file_var} exceeds the size limit"
         )
     try:
-        secret = contents.decode("utf-8", errors="strict").strip()
+        secret = contents.decode().strip()
     except UnicodeDecodeError:
         raise ValueError(
             f"configured secret file for {env_file_var} must contain valid UTF-8"

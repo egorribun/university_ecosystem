@@ -88,11 +88,7 @@ _HEX32_ENV_KEYS = (
     "CSRF_HMAC_SECRET",
     "INTERNAL_HMAC_SECRET",
     "IDEMPOTENCY_HMAC_SECRET",
-    "SPOTIFY_OAUTH_STATE_SECRET",
-    "IMGPROXY_KEY",
-    "IMGPROXY_SALT",
 )
-_FERNET_ENV_KEYS = ("SPOTIFY_TOKEN_SECRET",)
 _KEYRING_ENV_KEYS = (
     "MFA_EMAIL_OTP_HMAC_KEYS",
     "MFA_EMAIL_DELIVERY_KEKS",
@@ -647,10 +643,6 @@ def _build_env_values(
         values[env_name] = secrets.token_hex(24)
     for env_name in _HEX32_ENV_KEYS:
         values[env_name] = secrets.token_hex(32)
-    for env_name in _FERNET_ENV_KEYS:
-        values[env_name] = base64.urlsafe_b64encode(secrets.token_bytes(32)).decode(
-            "ascii"
-        )
     for env_name in _KEYRING_ENV_KEYS:
         values[env_name] = f"k1:{_base64url(secrets.token_bytes(32))}"
     for env_name in _ACTIVE_ID_ENV_KEYS:

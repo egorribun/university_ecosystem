@@ -364,6 +364,20 @@ async def test_be_svc_002_admin_update_user_maps_integrity_errors() -> None:
         )
     uow.rollback.assert_awaited_once()
 
+    # Without a driver error the message of the failure itself is read.
+    uow.rollback.reset_mock()
+    uow.flush = AsyncMock(
+        side_effect=IntegrityError("UPDATE users SET EMAIL=?", {}, None)
+    )
+    with pytest.raises(EntityAlreadyExists):
+        await service.admin_update_user(
+            user_id,
+            schemas.UserAdminUpdate(email="dup@example.com"),
+            _http_request(),
+            SimpleNamespace(id=uuid4(), role="admin"),
+        )
+    uow.rollback.assert_awaited_once()
+
     uow.rollback.reset_mock()
     uow.flush = AsyncMock(
         side_effect=IntegrityError("UPDATE", {}, Exception("fk_users_group_id"))

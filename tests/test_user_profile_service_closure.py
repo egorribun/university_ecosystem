@@ -508,3 +508,44 @@ async def test_get_users_preserves_internal_one_character_search(profile_service
 
     assert filters.full_name == "A"
     profile_service.repo.list_users.assert_awaited_once_with(filters=filters)
+
+
+@pytest.mark.parametrize("module", ["profile_service", "admin_creation"])
+@pytest.mark.parametrize(
+    ("cause", "email_conflict"),
+    [
+        ('violates unique constraint "ux_users_lower_email"', True),
+        ('violates unique constraint "users_email_key"', True),
+        ("UNIQUE constraint failed: users.EMAIL", True),
+        ('violates unique constraint "users_phone_key"', False),
+        (None, True),
+    ],
+)
+def test_only_a_clash_on_the_address_counts_as_an_email_conflict(
+    module: str, cause: str | None, email_conflict: bool
+) -> None:
+    from sqlalchemy.exc import IntegrityError
+
+    from app.services.user import admin_creation, profile_service
+
+    check = (
+        profile_service._is_email_uniqueness_violation
+        if module == "profile_service"
+        else admin_creation._is_email_conflict
+    )
+    # The statement names the email column whatever the constraint was.
+    error = IntegrityError(
+        "INSERT INTO users (email, phone) VALUES (?, ?)",
+        {},
+        Exception(cause) if cause else None,
+    )
+
+    assert check(error) is email_conflict
+
+
+@pytest.mark.asyncio
+async def test_a_user_is_looked_up_by_the_given_address(profile_service) -> None:
+    found = await profile_service.get_user_by_email("someone@example.com")
+
+    assert found is profile_service.repo.get_by_email.return_value
+    profile_service.repo.get_by_email.assert_awaited_once_with("someone@example.com")

@@ -101,13 +101,6 @@ export function NewChatModal({
   const searchInputRef = useRef<HTMLInputElement | null>(null)
   const userListRef = useRef<HTMLDivElement | null>(null)
 
-  const focusUserOption = (index: number) => {
-    const options = userListRef.current?.querySelectorAll<HTMLButtonElement>(
-      '[role="option"]:not(:disabled)'
-    )
-    options?.item(index)?.focus()
-  }
-
   const handleUserSearchKeyDown = (event: ReactKeyboardEvent<HTMLInputElement>) => {
     if (event.key !== "ArrowDown") return
     const options = userListRef.current?.querySelectorAll<HTMLButtonElement>(
@@ -115,7 +108,7 @@ export function NewChatModal({
     )
     if (!options?.length) return
     event.preventDefault()
-    focusUserOption(0)
+    options[0]!.focus()
   }
 
   const handleUserOptionKeyDown = (event: ReactKeyboardEvent<HTMLButtonElement>) => {
@@ -136,7 +129,7 @@ export function NewChatModal({
       event.key === "ArrowDown"
         ? Math.min(currentIndex + 1, options.length - 1)
         : Math.max(currentIndex - 1, 0)
-    options.item(nextIndex)?.focus()
+    options[nextIndex]!.focus()
   }
 
   useEffect(() => {
