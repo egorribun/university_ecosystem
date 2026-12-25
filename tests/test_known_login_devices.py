@@ -5,14 +5,17 @@ from __future__ import annotations
 import hashlib
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
 from unittest.mock import AsyncMock
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pyotp
 import pytest
 from redis.exceptions import ConnectionError as RedisConnectionError
 from sqlalchemy import select
 from sqlalchemy.exc import OperationalError
+from starlette.requests import Request
+from starlette.responses import Response
 
 from app.auth import mfa
 from app.auth.security import get_password_hash
@@ -24,6 +27,7 @@ from app.repositories.user_repository import UserRepository
 from app.services.auth import credential_validator, known_devices, lockout
 from app.services.privacy_cleanup import PrivacyCleanupConfig, cleanup_privacy_artifacts
 from app.services.session_service import SessionService
+from tests.helpers.log_events import captured_log_events
 from tests.helpers.synthetic_credentials import make_test_password
 from tests.test_login_lockout_contract import (
     ACCOUNT_DEFAULT,
@@ -546,3 +550,182 @@ async def test_known_devices_work_while_redis_is_down(
 
     assert not await _waits(app, db_session, user, password, clock, mark)
     assert await _waits(app, db_session, user, password, clock, None)
+
+
+def _request(cookie: str | None) -> Request:
+    headers = []
+    if cookie is not None:
+        headers = [(b"cookie", f"{known_devices.COOKIE_NAME}={cookie}".encode())]
+    return Request({"type": "http", "headers": headers})
+
+
+async def test_a_claim_names_the_account_its_epoch_and_the_presented_mark():
+    user = SimpleNamespace(id=uuid4(), tenant_id=uuid4(), mfa_epoch=3)
+    longest = "m" * 64
+
+    claim = known_devices.device_claim(user, _request(longest))
+
+    assert claim == known_devices.DeviceClaim(longest, user.id, user.tenant_id, 3)
+    user.mfa_epoch = None
+    assert known_devices.device_claim(user, _request("abc")).epoch == 0
+
+
+@pytest.mark.parametrize(
+    ("cookie", "presented"), [("abc", "abc"), (None, ""), ("m" * 65, "")]
+)
+async def test_an_unknown_email_claims_the_account_that_nobody_has(cookie, presented):
+    claim = known_devices.device_claim(None, _request(cookie))
+
+    assert claim == known_devices.DeviceClaim(presented, UUID(int=0), None, 0)
+
+
+@pytest.fixture
+def local_clock(monkeypatch):
+    """A host three hours ahead of UTC: a time read without a zone is local."""
+
+    class Local(datetime):
+        current = datetime(2026, 5, 1, 12, tzinfo=UTC)
+
+        @classmethod
+        def now(cls, tz=None):
+            if tz is None:
+                return cls.current.replace(tzinfo=None) + timedelta(hours=3)
+            return cls.current.astimezone(tz)
+
+    monkeypatch.setattr(known_devices, "datetime", Local)
+    return Local.current
+
+
+def _stored_mark(claim, *, now, **overrides) -> KnownLoginDevice:
+    values = {
+        "user_id": claim.user_id,
+        "token_hash": known_devices._digest(claim),
+        "mfa_epoch": claim.epoch,
+        "expires_at": now + timedelta(days=1),
+        "created_at": now,
+    }
+    return KnownLoginDevice(**(values | overrides))
+
+
+@pytest.mark.parametrize(
+    ("overrides", "found"),
+    [
+        ({}, True),
+        ({"failed_attempts": 9}, True),
+        ({"failed_attempts": 10}, False),
+        ({"expires_in": timedelta(hours=2)}, True),
+        ({"expires_in": timedelta(0)}, False),
+        ({"mfa_epoch": 1}, False),
+        ({"token_hash": "0" * 64}, False),
+        ({"other_account": True}, False),
+    ],
+)
+async def test_only_a_live_mark_of_the_claimed_account_is_found(
+    db_session, user_factory, local_clock, overrides, found
+):
+    user = await user_factory()
+    values = dict(overrides)
+    if "expires_in" in values:
+        values["expires_at"] = local_clock + values.pop("expires_in")
+    if values.pop("other_account", False):
+        values["user_id"] = (await user_factory()).id
+    claim = known_devices.DeviceClaim("token", user.id, user.tenant_id, 0)
+    mark = _stored_mark(claim, now=local_clock, **values)
+    db_session.add(mark)
+    await db_session.commit()
+
+    result = await known_devices.KnownDevices(db_session).find(claim)
+
+    assert result == (mark.id if found else None)
+
+
+async def test_a_wrong_password_charges_only_the_presented_mark(
+    db_session, user_factory, local_clock
+):
+    user = await user_factory()
+    claims = [
+        known_devices.DeviceClaim(token, user.id, user.tenant_id, 0)
+        for token in ("used", "other", "spent")
+    ]
+    used = _stored_mark(claims[0], now=local_clock, failed_attempts=8)
+    other = _stored_mark(claims[1], now=local_clock, failed_attempts=2)
+    spent = _stored_mark(claims[2], now=local_clock, failed_attempts=10)
+    db_session.add_all([used, other, spent])
+    await db_session.commit()
+    used_id, other_id, spent_id = used.id, other.id, spent.id
+    devices = known_devices.KnownDevices(db_session)
+
+    await devices.count_failure(used_id)
+
+    left = {row.id: row.failed_attempts for row in await _rows(db_session, user)}
+    assert left == {used_id: 9, other_id: 2, spent_id: 10}
+
+    await devices.count_failure(used_id)
+
+    left = {row.id for row in await _rows(db_session, user)}
+    assert left == {other_id, spent_id}
+
+
+@pytest.mark.parametrize("tied", [False, True], ids=["by-age", "same-moment"])
+async def test_a_new_mark_drops_the_oldest_beyond_five(
+    db_session, user_factory, local_clock, tied
+):
+    user = await user_factory(mfa_epoch=4)
+    claim = known_devices.DeviceClaim("old", user.id, user.tenant_id, 4)
+    # Without a tie the oldest mark has the highest id: age decides, not the id.
+    numbers = range(1, 6) if tied else range(5, 0, -1)
+    for age, number in enumerate(numbers):
+        made = local_clock - timedelta(days=1, hours=0 if tied else 10 - age)
+        db_session.add(
+            _stored_mark(
+                claim._replace(token=f"token-{number}"),
+                now=local_clock,
+                id=UUID(int=number),
+                created_at=made,
+            )
+        )
+    await db_session.commit()
+
+    issued = claim._replace(token="issued")
+    await known_devices.KnownDevices(db_session)._replace(claim, issued)
+
+    rows = await _rows(db_session, user)
+    dropped = UUID(int=1) if tied else UUID(int=5)
+    assert len(rows) == 5
+    assert dropped not in {row.id for row in rows}
+    newest = rows[-1]
+    assert newest.token_hash == known_devices._digest(issued)
+    assert newest.user_id == user.id
+    assert newest.mfa_epoch == 4
+    assert newest.created_at.replace(tzinfo=UTC) == local_clock
+    assert newest.expires_at.replace(tzinfo=UTC) == local_clock + timedelta(days=90)
+
+
+async def test_a_mark_that_cannot_be_stored_is_reported_and_not_sent():
+    db = AsyncMock()
+    db.execute.side_effect = OperationalError("INSERT", {}, Exception("down"))
+    response = Response()
+
+    with captured_log_events(known_devices) as events:
+        await known_devices.KnownDevices(db).remember(
+            known_devices.DeviceClaim("", uuid4(), None, 0), response
+        )
+
+    assert [(e["event"], e["log_level"], e["error_type"]) for e in events] == [
+        ("known_device_not_stored", "warning", "OperationalError")
+    ]
+    assert "set-cookie" not in response.headers
+    db.rollback.assert_awaited_once()
+
+
+async def test_the_cookie_follows_the_configured_same_site_rule(monkeypatch):
+    monkeypatch.setattr(type(settings), "cookie_samesite", property(lambda _: "strict"))
+    response = Response()
+    db = AsyncMock()
+    db.add = lambda _mark: None
+
+    await known_devices.KnownDevices(db).remember(
+        known_devices.DeviceClaim("", uuid4(), None, 0), response
+    )
+
+    assert "samesite=strict" in response.headers["set-cookie"].lower().split("; ")

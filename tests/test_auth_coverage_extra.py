@@ -32,7 +32,9 @@ async def test_disable_totp_logic_coverage(db_session: AsyncSession, user_factor
     assert pending == []
 
     # Start enrollment
-    enrollment, _, _ = await mfa.start_totp_enrollment(db_session, user=user)
+    enrollment, _, _ = await mfa.start_totp_enrollment(
+        db_session, user=user, locale="en"
+    )
     enrollment.confirmed_at = datetime.now(UTC)
     enrollment.is_active = True
     await db_session.commit()
@@ -231,7 +233,10 @@ async def test_get_challenge_error_coverage(db_session: AsyncSession):
 
     with pytest.raises(HTTPException):
         await mfa.get_challenge(
-            db_session, token="nonexistent", challenge_type="totp-verify"
+            db_session,
+            token="nonexistent",
+            challenge_type="totp-verify",
+            locale="en",
         )
 
 
@@ -256,6 +261,7 @@ async def test_get_challenge_expired_coverage(db_session: AsyncSession, user_fac
             db_session,
             token=issued.challenge_token,
             challenge_type="totp-verify",
+            locale="en",
         )
 
 
@@ -284,5 +290,6 @@ async def test_consume_challenge_coverage(db_session: AsyncSession, user_factory
         token=issued.challenge_token,
         challenge_type="totp-verify",
         consume=True,
+        locale="en",
     )
     assert retrieved.consumed_at is not None

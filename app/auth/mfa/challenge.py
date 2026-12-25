@@ -8,11 +8,12 @@ import json
 from collections.abc import MutableMapping
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from operator import attrgetter
 from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
 from fastapi import status
-from sqlalchemy import and_, case, delete, func, literal, or_, select, update
+from sqlalchemy import case, delete, func, literal, or_, select, update
 
 from app.api.validation import raise_http_error
 from app.auth.constants import (
@@ -203,11 +204,9 @@ def _challenge_epoch_matches_user(challenge: MfaChallenge, user: User) -> bool:
 
 def describe_challenge_attempts(
     challenge: MfaChallenge,
-    *,
-    default_limit: int | None = None,
 ) -> tuple[int, int | None, int | None]:
     attempts = int(getattr(challenge, "attempt_count", 0) or 0)
-    limit = _extract_attempt_limit(challenge, default_limit)
+    limit = _extract_attempt_limit(challenge)
     remaining: int | None = None
     if limit is not None:
         remaining = max(limit - attempts, 0)
@@ -220,7 +219,7 @@ def validate_challenge_binding(
     client_fingerprint: str | None,
     login_session_identifier: str | None,
     active_session_identifier: str | None,
-    locale: str = "en",
+    locale: str | None,
 ) -> None:
     expected_session_identifier = (
         active_session_identifier
@@ -266,7 +265,7 @@ async def _lock_challenge(
     raise_http_error(
         status_code,
         "errors.auth.mfa_challenge_locked",
-        locale or "en",
+        locale,
     )
 
 
@@ -312,6 +311,11 @@ async def _register_failed_attempt(
     if challenge is None:
         return
 
+    # Without a limit the attempt is still counted, but nothing locks.
+    reached_limit = (
+        literal(False) if limit is None else MfaChallenge.attempt_count + 1 >= limit
+    )
+
     # Single atomic statement: increment + conditionally set locked_at
     stmt = (
         update(MfaChallenge)
@@ -322,16 +326,7 @@ async def _register_failed_attempt(
         )
         .values(
             attempt_count=MfaChallenge.attempt_count + 1,
-            locked_at=case(
-                (
-                    and_(
-                        literal(limit).isnot(None),
-                        MfaChallenge.attempt_count + 1 >= limit,
-                    ),
-                    func.now(),
-                ),
-                else_=None,
-            ),
+            locked_at=case((reached_limit, func.now()), else_=None),
             # Keep explicit state in sync with locked_at.
             # PostgreSQL requires explicit CAST for enum-typed columns in
             # CASE expressions — bare text/varchar is rejected with
@@ -341,10 +336,7 @@ async def _register_failed_attempt(
             # CAST('locked' AS challenge_state_enum) in the generated SQL.
             state=case(
                 (
-                    and_(
-                        literal(limit).isnot(None),
-                        MfaChallenge.attempt_count + 1 >= limit,
-                    ),
+                    reached_limit,
                     literal(ChallengeState.LOCKED.value).cast(MfaChallenge.state.type),
                 ),
                 else_=literal(ChallengeState.PENDING.value).cast(
@@ -367,7 +359,7 @@ async def _register_failed_attempt(
         raise_http_error(
             status_code,
             "errors.auth.mfa_challenge_locked",
-            locale or "en",
+            locale,
         )
 
 
@@ -495,7 +487,7 @@ async def get_challenge(
     user_id: UUID | None = None,
     session_id: UUID | None = None,
     consume: bool = False,
-    locale: str = "en",
+    locale: str | None = None,
     for_update: bool = False,  # Only acquire row lock when actually needed
 ) -> MfaChallenge:
     # Apply with_for_update only when consume=True (or explicitly
@@ -535,7 +527,7 @@ async def get_challenge(
         )
     now = _utcnow()
     expires_at = challenge.expires_at
-    if expires_at is not None and expires_at.tzinfo is None:
+    if expires_at.tzinfo is None:
         expires_at = expires_at.replace(tzinfo=UTC)
     consumed_at = challenge.consumed_at
     if consumed_at is not None and consumed_at.tzinfo is None:
@@ -549,7 +541,7 @@ async def get_challenge(
     if (
         consumed_at is not None
         or challenge.state != ChallengeState.PENDING
-        or (expires_at is not None and expires_at <= now)
+        or expires_at <= now
     ):
         raise_http_error(
             status.HTTP_400_BAD_REQUEST, "errors.mfa.invalid_challenge", locale
@@ -574,7 +566,7 @@ async def consume_challenge(
     client_fingerprint: str | None = None,
     login_session_identifier: str | None = None,
     active_session_identifier: str | None = None,
-    locale: str = "en",
+    locale: str | None = None,
 ) -> tuple[MfaChallenge, ActiveSession | None]:
     from app.auth.mfa.recovery import (
         verify_recovery_code,  # avoid circular at module level
@@ -586,8 +578,6 @@ async def consume_challenge(
         challenge_type=challenge_type,
         user_id=user_id,
         session_id=session_id,
-        consume=False,
-        for_update=False,
         locale=locale,
     )
 
@@ -613,7 +603,6 @@ async def consume_challenge(
         challenge_type=challenge_type,
         user_id=user_id,
         session_id=session_id,
-        consume=False,
         for_update=True,
         locale=locale,
     )
@@ -674,9 +663,7 @@ async def consume_challenge(
             db,
             user=locked_user,
             code=str(provided_code),
-            challenge_token=challenge_token,
             challenge=challenge,
-            session_id=session_id,
             client_fingerprint=client_fingerprint,
             login_session_identifier=login_session_identifier,
             active_session_identifier=active_session_identifier,
@@ -746,4 +733,4 @@ async def purge_expired_challenges(
     )
     result = await db.execute(delete_stmt)
     await db.flush()
-    return int(getattr(result, "rowcount", 0))
+    return int(attrgetter("rowcount")(result))

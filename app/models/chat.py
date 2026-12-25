@@ -390,9 +390,7 @@ class ChatReadReceipt(Base, UUID7PrimaryKeyMixin):
     GROUP-only in practice. No EventEmitterMixin: the read receipt broadcasts
     synchronously via broadcast_to_chat (the rail), like MessageReaction —
     not through the domain-event outbox. The (chat_id, user_id) unique constraint
-    makes mark_messages_read's upsert idempotent; the repo uses the dialect-
-    agnostic SELECT-then-(UPDATE|INSERT) pattern (the add_participant precedent),
-    NOT pg_insert.on_conflict (PG-only, would not compile on the SQLite test DB).
+    makes mark_messages_read's upsert idempotent.
     last_read_at alone (no last_read_message_id): the high-water-mark count needs
     only the timestamp, and comparing created_at sidesteps the UUID7-ordering
     fragility a message-id comparison would carry. Unlike MessageReaction (whose

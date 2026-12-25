@@ -10,7 +10,10 @@ import pytest
 from fastapi import HTTPException, status
 
 from app.api import users as api
-from app.core.exceptions.domain import BusinessRuleViolation
+from app.core.exceptions.domain import (
+    BusinessRuleViolation,
+    EntityAlreadyExists,
+)
 from app.core.localization import translate
 from app.models.enums import UNASSIGNABLE_ROLES, UserRole
 from app.schemas.users import UserAdminUpdate, UserCreate
@@ -82,3 +85,45 @@ async def test_admin_creation_refuses_an_unassignable_role(role: str) -> None:
 
     assert caught.value.message == "errors.users.role_not_assignable"
     uow.commit.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("cause", "duplicate"),
+    [("users.email is not unique", True), ("tenant is missing", False)],
+)
+async def test_admin_creation_reports_why_the_account_was_not_stored(
+    monkeypatch, cause: str, duplicate: bool
+) -> None:
+    from sqlalchemy.exc import IntegrityError
+
+    from app.services.user import admin_creation
+
+    monkeypatch.setattr(
+        admin_creation, "require_mvp_tenant", AsyncMock(return_value=None)
+    )
+    monkeypatch.setattr(
+        admin_creation, "get_password_hash", AsyncMock(return_value="stored-hash")
+    )
+    monkeypatch.setattr(admin_creation.settings, "password_hibp_check_enabled", False)
+    uow = MagicMock()
+    uow.commit = AsyncMock()
+    uow.rollback = AsyncMock()
+    uow.users.create_with_invite = AsyncMock(
+        side_effect=IntegrityError("INSERT", {}, Exception(cause))
+    )
+    payload = UserCreate.model_validate(
+        {"email": "New@Example.com", "password": make_test_password()}
+    )
+    expected = EntityAlreadyExists if duplicate else BusinessRuleViolation
+
+    with pytest.raises(expected) as caught:
+        await create_admin_user(uow, MagicMock(), payload, MagicMock(), _admin())
+
+    if duplicate:
+        assert caught.value.details == {
+            "entity": "User",
+            "identifier": "new@example.com",
+        }
+    else:
+        assert caught.value.message == "errors.users.create_failed"
