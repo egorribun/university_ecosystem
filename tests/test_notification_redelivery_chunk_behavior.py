@@ -451,3 +451,131 @@ async def test_send_exceptions_accumulate_retryable_failures_without_endpoint(
     assert all(row.delivered_at is None for row in rows)
     assert all(row.detail == "exception:RuntimeError" for row in rows)
     assert all(endpoint not in (row.detail or "") for row in rows)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("retry_outcome", ["sent", "raised"])
+async def test_retry_rewrites_the_earlier_attempt_in_place(
+    db_session: AsyncSession,
+    user_factory: Callable[[], Awaitable[User]],
+    configure_push: None,
+    monkeypatch: pytest.MonkeyPatch,
+    retry_outcome: str,
+) -> None:
+    user = await user_factory()
+    subscription = await _add_subscription(db_session, user.id)
+    notification = await _add_notification(db_session, user.id)
+    notification_id = uuid.UUID(str(notification.id))
+    stale_ts = datetime(2026, 8, 28, 11, 50, tzinfo=UTC)
+    db_session.add(
+        NotificationDelivery(
+            notification_id=notification_id,
+            notification_created_at=notification.created_at,
+            channel="webpush",
+            subscription_id=uuid.UUID(str(subscription.id)),
+            status="error",
+            attempted_at=stale_ts,
+            delivered_at=stale_ts,
+            status_code=503,
+            detail="stale attempt",
+        )
+    )
+    await db_session.commit()
+
+    async def _send(sub: PushSubscription, payload: dict[str, object]) -> WebPushResult:
+        if retry_outcome == "raised":
+            raise ConnectionError("refused")
+        return WebPushResult(
+            subscription_id=sub.id,
+            endpoint=sub.endpoint,
+            user_id=sub.user_id,
+            status="sent",
+            status_code=201,
+        )
+
+    monkeypatch.setattr(webpush_module, "_send_push_async", _send)
+
+    await delivery.redeliver_notifications(
+        db_session, notification_ids=[notification_id]
+    )
+
+    (row,) = (
+        await db_session.execute(
+            select(NotificationDelivery)
+            .where(NotificationDelivery.notification_id == notification_id)
+            .execution_options(populate_existing=True)
+        )
+    ).scalars()
+    if retry_outcome == "sent":
+        assert (row.status, row.status_code, row.detail) == ("sent", 201, None)
+        assert row.delivered_at is not None
+        assert row.delivered_at.replace(tzinfo=None) != stale_ts.replace(tzinfo=None)
+    else:
+        assert (row.status, row.status_code, row.detail) == (
+            "error",
+            None,
+            "exception:ConnectionError",
+        )
+        assert row.delivered_at is None
+
+
+@pytest.mark.asyncio
+async def test_each_outcome_is_counted_under_its_reason_and_payload_is_complete(
+    db_session: AsyncSession,
+    user_factory: Callable[[], Awaitable[User]],
+    configure_push: None,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    user = await user_factory()
+    for _ in range(3):
+        await _add_subscription(db_session, user.id)
+    notification = await _add_notification(db_session, user.id)
+    notification.type = None
+    notification.body = None
+    notification.url = None
+    notification_id = uuid.UUID(str(notification.id))
+    await db_session.commit()
+
+    delivered: list[str | None] = []
+    failed: list[tuple[str, str]] = []
+    monkeypatch.setattr(
+        delivery.metrics,
+        "record_notification_delivered",
+        lambda *, notification_type: delivered.append(notification_type),
+    )
+    monkeypatch.setattr(
+        delivery.metrics,
+        "record_notification_failed",
+        lambda *, notification_type, reason: failed.append((notification_type, reason)),
+    )
+    outcomes = iter(["sent", "gone", "error"])
+    payloads: list[dict[str, object]] = []
+
+    async def _send(sub: PushSubscription, payload: dict[str, object]) -> WebPushResult:
+        payloads.append(payload)
+        status = next(outcomes)
+        return WebPushResult(
+            subscription_id=sub.id,
+            endpoint=sub.endpoint,
+            user_id=sub.user_id,
+            status=status,
+            status_code=201,
+        )
+
+    monkeypatch.setattr(webpush_module, "_send_push_async", _send)
+
+    await delivery.redeliver_notifications(
+        db_session, notification_ids=[notification_id]
+    )
+
+    assert delivered == ["unknown"]
+    assert sorted(failed) == [("unknown", "error"), ("unknown", "gone")]
+    assert {
+        key: payloads[0][key] for key in ("title", "body", "url", "type", "tag")
+    } == {
+        "title": "Published",
+        "body": "",
+        "url": "/",
+        "type": None,
+        "tag": str(notification_id),
+    }
