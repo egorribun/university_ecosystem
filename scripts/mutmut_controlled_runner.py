@@ -11,7 +11,11 @@ that verdict honest:
   the unmutated control passes alone and the mutant raises the same errors again;
 * with a confirmation box, a mutant is started only if its estimated test set
   still fits the rest of the box. The others end without a verdict. A worker
-  that hangs is ended by mutmut's wall limit, as a timeout, soon after the box.
+  that hangs is ended by mutmut's wall limit, as a timeout, soon after the box;
+* a confirmation runs a mutant's most specific mapped tests first and only up to
+  a fixed sum of measured test seconds. A mutant those tests do not kill counts
+  as survived, never as killed or skipped, and confirmation.json records that its
+  test map was cut. The bound can only add survivors.
 """
 
 from __future__ import annotations
@@ -24,10 +28,10 @@ import re
 import sys
 import time
 import traceback
-from collections import deque
-from collections.abc import Callable, Sequence
+from collections import Counter, deque
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any
 
 from scripts.mutmut_universe import get_mutmut_config
@@ -44,6 +48,8 @@ CONTROL_NAME_PREFIX = "unmutated-control-"
 # A worker of a boxed run ends at most this long after the box: the job step
 # kills the whole run 600 seconds after it.
 _LATE_WORKER_SECONDS = 300.0
+# Measured test seconds one confirmed mutant may take.
+CONFIRMATION_BOUND_SECONDS = 30.0
 _VOLATILE_PATTERN = re.compile(r"0x[0-9a-fA-F]+|\d+")
 
 FixtureError = tuple[str, str, str]
@@ -186,6 +192,101 @@ class _Job:
         return tuple(sorted(self.tests))
 
 
+def _mutant_module(mutant_name: str) -> str:
+    """Return the dotted module of a mutant, without its class and function."""
+
+    function = _function_name(mutant_name)
+    mangled = re.search(r"\.x[_ǁ]", function)
+    return function[: mangled.start()] if mangled else function
+
+
+def _is_own_test_file(test_id: str, module: str) -> bool:
+    """Tell whether a test's file is named after the mutant's module."""
+
+    stem = PurePosixPath(test_id.partition("::")[0]).stem.split("_")
+    name = module.rpartition(".")[2]
+    return all(word in stem for word in name.split("_") if word)
+
+
+class ConfirmationSelection:
+    """The tests a confirmation runs for each mutant, most specific first.
+
+    A test is more specific when its file is named after the mutant's module,
+    then when it reaches fewer functions, then when it is faster. Tests are taken
+    in that order while their measured seconds fit the bound, at least one. The
+    tests of one file then run together, so that module fixtures are built once.
+    """
+
+    def __init__(
+        self, stats: Mapping[str, Any], *, bound_seconds: float | None = None
+    ) -> None:
+        self.bound_seconds = (
+            CONFIRMATION_BOUND_SECONDS if bound_seconds is None else bound_seconds
+        )
+        self._tests: Mapping[str, Sequence[str]] = stats[
+            "tests_by_mangled_function_name"
+        ]
+        self._durations: Mapping[str, float] = stats["duration_by_test"]
+        self._reached = Counter(
+            test for tests in self._tests.values() for test in set(tests)
+        )
+        self._cache: dict[tuple[str, str], tuple[list[str], float, float]] = {}
+
+    def _choose(self, mutant_name: str) -> tuple[list[str], float, float]:
+        function = _function_name(mutant_name)
+        module = _mutant_module(mutant_name)
+        key = (function, module)
+        if key in self._cache:
+            return self._cache[key]
+        ordered = sorted(
+            set(self._tests.get(function, ())),
+            key=lambda test: (
+                not _is_own_test_file(test, module),
+                self._reached[test],
+                self._durations[test],
+                test,
+            ),
+        )
+        chosen: list[str] = []
+        total = 0.0
+        for test in ordered:
+            if total + self._durations[test] <= self.bound_seconds:
+                chosen.append(test)
+                total += self._durations[test]
+        if ordered and not chosen:
+            chosen, total = ordered[:1], self._durations[ordered[0]]
+        files: dict[str, list[str]] = {}
+        for test in chosen:
+            files.setdefault(test.partition("::")[0], []).append(test)
+        result = (
+            [test for tests in files.values() for test in tests],
+            math.fsum(self._durations[test] for test in chosen),
+            math.fsum(self._durations[test] for test in ordered),
+        )
+        self._cache[key] = result
+        return result
+
+    def tests(self, mutant_name: str) -> list[str]:
+        return list(self._choose(mutant_name)[0])
+
+    def seconds(self, mutant_name: str) -> float:
+        return self._choose(mutant_name)[1]
+
+    def cut(self, mutant_name: str) -> dict[str, float | int] | None:
+        """Describe what the bound left out of a mutant's map, if anything."""
+
+        chosen, seconds, mapped_seconds = self._choose(mutant_name)
+        mapped = len(set(self._tests.get(_function_name(mutant_name), ())))
+        if len(chosen) == mapped:
+            return None
+        return {
+            "mapped_tests": mapped,
+            "mapped_seconds": mapped_seconds,
+            "run_tests": len(chosen),
+            "run_seconds": seconds,
+        }
+
+
 class ControlledRunner:
     """mutmut's mutant runner, behind the control and the confirmation box.
 
@@ -202,8 +303,10 @@ class ControlledRunner:
         wall_multiplier: float,
         deadline: float | None = None,
         clock: Callable[[], float] = time.monotonic,
+        selection: ConfirmationSelection | None = None,
     ) -> None:
         self.inner = inner
+        self._selection = selection
         self._max_workers: int = inner.max_workers
         self.fixture_errors = fixture_errors
         self._allowance = allowance_seconds
@@ -236,9 +339,11 @@ class ControlledRunner:
         cpu_time_limit: int,
         estimated_time: float,
     ) -> None:
-        self._queue.append(
-            _Job(mutant_name, list(tests), cpu_time_limit, estimated_time)
-        )
+        tests = list(tests)
+        if self._selection is not None and tests:
+            tests = self._selection.tests(mutant_name)
+            estimated_time = self._selection.seconds(mutant_name)
+        self._queue.append(_Job(mutant_name, tests, cpu_time_limit, estimated_time))
         self._launch()
 
     def has_capacity(self) -> bool:
@@ -431,21 +536,30 @@ def prepare_confirmation(
     box_seconds: float,
     allowance_seconds: float,
     report_path: Path,
+    selection: ConfirmationSelection | None = None,
 ) -> list[str]:
     """Reset the survivors, record their costs and return those that can fit."""
 
     estimates = estimated_seconds(mutant_names, stats)
+    selection = selection or ConfirmationSelection(stats)
+    cut = {
+        name: record
+        for name in mutant_names
+        if (record := selection.cut(name)) is not None
+    }
     reset_survivor_verdicts(cli, mutant_names)
     affordable = [
         name
         for name in mutant_names
-        if estimates[name] + allowance_seconds <= box_seconds
+        if selection.seconds(name) + allowance_seconds <= box_seconds
     ]
     report_path.parent.mkdir(parents=True, exist_ok=True)
     report_path.write_text(
         json.dumps(
             {
-                "schema_version": 1,
+                "schema_version": 2,
+                "bound_seconds": selection.bound_seconds,
+                "cut": cut,
                 "box_seconds": box_seconds,
                 "allowance_seconds": allowance_seconds,
                 "survivors": estimates,
@@ -456,6 +570,7 @@ def prepare_confirmation(
     )
     print(
         f"confirmation of {len(mutant_names)} survivors in a box of "
-        f"{box_seconds:.0f}s: {len(mutant_names) - len(affordable)} cannot fit at all"
+        f"{box_seconds:.0f}s: {len(mutant_names) - len(affordable)} cannot fit at all, "
+        f"{len(cut)} with a test map cut at {selection.bound_seconds:g}s"
     )
     return affordable

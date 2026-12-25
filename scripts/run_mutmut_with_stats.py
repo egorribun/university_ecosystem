@@ -42,6 +42,7 @@ if not __package__:  # pragma: no cover - direct CI script entry point
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from scripts.mutmut_controlled_runner import (
     UNJUDGED_EXIT_CODE,
+    ConfirmationSelection,
     ControlledRunner,
     FixtureErrors,
     prepare_confirmation,
@@ -548,6 +549,7 @@ def run_mutmut_from_stats(
                 setattr(cli, name, original)
 
     selected_mutants = tuple(mutant_names)
+    selections: list[ConfirmationSelection] = []
     get_runner: Any = getattr(cli, "get_mutant_runner", None)
     if mutmut_cli is None and (
         get_runner is None or not hasattr(cli.PytestRunner, "execute_pytest")
@@ -669,6 +671,7 @@ def run_mutmut_from_stats(
             allowance_seconds=get_mutmut_config(cli).timeout_constant,
             wall_multiplier=get_mutmut_config(cli).timeout_multiplier,
             deadline=deadline,
+            selection=selections[-1] if selections else None,
         )
         pools.append(pool)
         return pool
@@ -685,11 +688,14 @@ def run_mutmut_from_stats(
         # forced-fail with mutmut's exact clean/mutation test selection.
         with _reuse_universe():
             if confirmation_report is not None:
+                stats = json.loads(_STATS_PATH.read_text(encoding="utf-8"))
+                selections.append(ConfirmationSelection(stats))
                 selected_mutants = tuple(
                     prepare_confirmation(
                         cli,
                         selected_mutants,
-                        stats=json.loads(_STATS_PATH.read_text(encoding="utf-8")),
+                        stats=stats,
+                        selection=selections[-1],
                         box_seconds=box_seconds,
                         allowance_seconds=get_mutmut_config(cli).timeout_constant,
                         report_path=confirmation_report,

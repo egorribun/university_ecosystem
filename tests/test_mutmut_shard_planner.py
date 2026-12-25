@@ -13,6 +13,7 @@ from types import SimpleNamespace
 import pytest
 from mutmut.mutation.file_mutation import mutate_file_contents
 
+from scripts import plan_mutmut_shards as planner
 from scripts.plan_mutmut_shards import (
     MutantEstimate,
     _mutant_line_ranges,
@@ -834,3 +835,42 @@ def test_budget_planner_never_walks_a_shard_to_evaluate_a_candidate(
     # The guard does see a replay: the reference walks a shard for each bound.
     monkeypatch.setattr(planner, "_budget_bin_upper_bound", _replayed_upper_bound)
     assert walks() >= len(estimates) - 8
+
+
+def test_the_confirmation_cost_of_a_mutant_is_its_bounded_test_time() -> None:
+    tests_by_function = {"app.m.x_hub": ["t1", "t2"], "app.m.x_leaf": ["t3"]}
+    durations = {"t1": 25.0, "t2": 20.0, "t3": 1.0}
+
+    assert planner.confirmation_costs(
+        ["app.m.x_hub__mutmut_1", "app.m.x_leaf__mutmut_1"],
+        tests_by_function,
+        durations,
+    ) == {"app.m.x_hub__mutmut_1": 20.0, "app.m.x_leaf__mutmut_1": 1.0}
+
+
+def test_the_planner_spreads_the_confirmation_cost_over_the_shards() -> None:
+    # Two expensive functions that the first pass sees as cheap as the rest.
+    functions = ["slow_a", "slow_b", "quick_a", "quick_b"]
+    names = [
+        f"app.m.x_{function}__mutmut_{number}"
+        for function in functions
+        for number in (1, 2)
+    ]
+    reduced = {f"app.m.x_{function}": [function] for function in functions}
+    durations = dict.fromkeys(functions, 0.5)
+    costs = {name: 20.0 if "slow" in name else 1.0 for name in names}
+
+    shards = planner.plan_mutant_shards_with_budget(
+        planner.estimate_mutant_times(names, reduced, durations),
+        reduced,
+        durations,
+        num_shards=2,
+        max_children=2,
+        control_cycle_reserve_seconds=1,
+        metadata_and_startup_reserve_seconds=0,
+        max_timeout_seconds=17_040,
+        confirmation_seconds=costs,
+    )
+
+    assert sorted(name for shard in shards for name in shard) == sorted(names)
+    assert [sum("slow" in name for name in shard) for shard in shards] == [2, 2]

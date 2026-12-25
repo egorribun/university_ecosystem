@@ -358,6 +358,7 @@ jobs:
         (
             r"""            --metadata-startup-reserve-seconds 120 \
             --max-timeout-seconds "$MUTMUT_SHARD_CEILING_SECONDS" \
+            --confirmation-stats mutants/mutmut-stats-full.json \
             --output-directory mutants/mutmut-full-plan
 """,
             r"""            --metadata-startup-reserve-seconds 120 \

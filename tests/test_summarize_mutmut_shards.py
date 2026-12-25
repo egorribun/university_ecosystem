@@ -225,3 +225,26 @@ def test_the_report_prints_method_names_under_a_narrow_locale(
 
     sys.stdout.flush()
     assert f"- `{name}`" in raw.getvalue().decode("utf-8")
+
+
+def test_a_survivor_of_a_cut_map_says_what_the_confirmation_ran(tmp_path) -> None:
+    _shard(
+        tmp_path,
+        4,
+        primary={"c.survivor": "survived"},
+        final={"c.survivor": "survived"},
+    )
+    evidence = tmp_path / "ns-mutmut-shard-77-1-4" / "mutmut-exact-evidence"
+    (evidence / "confirmation.json").write_text(
+        json.dumps(
+            {
+                "survivors": {"c.survivor": 90.0},
+                "cut": {"c.survivor": {"run_seconds": 30.0, "mapped_seconds": 90.0}},
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    assert collect_shards(tmp_path)[4]["mutants"]["confirmed_survivor"] == [
+        ("c.survivor", "map cut: ran 30s of 90s")
+    ]

@@ -204,9 +204,16 @@ failed during setup and mutmut counted the mutant as killed. The rules now are, 
   reclassification that decision 4 of ADR-047 forbids.
 - A survivor of the first pass, which uses the reduced test map, counts only after a
   second run against the full map. One run per shard does that inside a 40-minute
-  box, cheapest test sets first. A survivor that does not fit stays without a
+  box, cheapest mutants first. A survivor that does not fit stays without a
   verdict, so the shard is incomplete and the run has no score; `confirmation.json`
   lists the estimated test time of every survivor.
+- The second run takes a mutant's mapped tests in a fixed order (tests of the
+  module's own files, then tests that reach fewer functions, then faster tests)
+  and only up to 30 seconds of measured test time. A mutant that these tests do
+  not kill counts as `survived`: the bound can add survivors, never kills or
+  accepted states. `confirmation.json` and the run summary name every mutant whose
+  map was cut, so that the missing direct test can be written. The shard plan
+  balances the shards by this bounded time.
 
 ## Consequences
 

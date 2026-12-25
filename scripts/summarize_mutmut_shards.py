@@ -79,6 +79,7 @@ def read_shard(evidence: Path) -> dict[str, Any]:
     primary_statuses = _statuses(primary)
     ran = primary is not None and confirmation is not None
     estimates = (confirmation or {}).get("survivors", {})
+    cuts = (confirmation or {}).get("cut", {})
     mutants: dict[str, list[tuple[str, str]]] = {name: [] for name in _TITLES}
     for name, status in sorted(_statuses(final).items()):
         first = primary_statuses.get(name)
@@ -86,6 +87,12 @@ def read_shard(evidence: Path) -> dict[str, Any]:
         detail = ""
         if category == "not_confirmed" and name in estimates:
             detail = f"{estimates[name]:.0f}"
+        elif category == "confirmed_survivor" and name in cuts:
+            cut = cuts[name]
+            detail = (
+                f"map cut: ran {cut['run_seconds']:.0f}s of "
+                f"{cut['mapped_seconds']:.0f}s"
+            )
         elif category == "other":
             detail = status if status != _NOT_CHECKED else str(first)
         mutants[category].append((name, detail))

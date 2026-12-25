@@ -15,6 +15,7 @@ from scripts.mutmut_controlled_runner import (
     CONTROL_NAME_PREFIX,
     KILLED_EXIT_CODE,
     UNJUDGED_EXIT_CODE,
+    ConfirmationSelection,
     ControlFailed,
     ControlledRunner,
     FixtureErrors,
@@ -557,3 +558,169 @@ def test_a_worker_reports_a_kill_only_for_a_failed_test(tmp_path) -> None:
 def test_the_control_name_matches_no_trampoline() -> None:
     # A trampoline runs a mutant only for a name of its own module plus a dot.
     assert "." not in pool_module.CONTROL_NAME_PREFIX
+
+
+def _stats(mapping: dict[str, list[str]], durations: dict[str, float]) -> dict:
+    return {
+        "tests_by_mangled_function_name": mapping,
+        "duration_by_test": durations,
+    }
+
+
+_HUB = "app.core.csrf.x_check"
+
+
+def _hub_stats() -> dict:
+    own = "tests/test_csrf_tokens.py::test_token"
+    narrow = "tests/test_forms.py::test_form"
+    broad = "tests/test_api.py::test_page"
+    quick_broad = "tests/test_api.py::test_ping"
+    return _stats(
+        {
+            _HUB: [quick_broad, broad, narrow, own],
+            "app.a.x_one": [broad, quick_broad, narrow],
+            "app.a.x_two": [broad, quick_broad],
+        },
+        {own: 4.0, narrow: 3.0, broad: 2.0, quick_broad: 1.0},
+    )
+
+
+def test_the_most_specific_tests_of_a_mutant_run_first() -> None:
+    selection = ConfirmationSelection(_hub_stats(), bound_seconds=100.0)
+
+    # The module's own file, then the test that reaches fewer functions, then
+    # the faster of two equally broad tests.
+    assert selection.tests(f"{_HUB}__mutmut_1") == [
+        "tests/test_csrf_tokens.py::test_token",
+        "tests/test_forms.py::test_form",
+        "tests/test_api.py::test_ping",
+        "tests/test_api.py::test_page",
+    ]
+    assert selection.seconds(f"{_HUB}__mutmut_1") == 10.0
+    assert selection.cut(f"{_HUB}__mutmut_1") is None
+
+
+@pytest.mark.parametrize(
+    ("mutant", "own"),
+    [
+        ("app.core.csrf.xǁGuardǁcheck__mutmut_1", "tests/test_csrf.py::test"),
+        ("app.services.__init__.x_run__mutmut_1", "tests/test_services.py::test"),
+        ("app.event_bus.x_send__mutmut_1", "tests/test_event_bus_close.py::test"),
+    ],
+)
+def test_a_test_file_named_after_the_module_is_its_own(mutant, own) -> None:
+    other = "tests/test_event.py::test"
+    function = mutant.replace("__init__.", "").partition("__mutmut_")[0]
+    selection = ConfirmationSelection(
+        _stats({function: [other, own]}, {other: 0.1, own: 5.0}),
+        bound_seconds=100.0,
+    )
+
+    assert selection.tests(mutant) == [own, other]
+
+
+def test_the_tests_of_one_file_run_together() -> None:
+    mapping = {
+        "app.m.x_f": ["tests/test_a.py::one", "tests/test_b.py::two"],
+    }
+    mapping["app.m.x_f"].append("tests/test_a.py::three")
+    selection = ConfirmationSelection(
+        _stats(
+            mapping,
+            {
+                "tests/test_a.py::one": 1.0,
+                "tests/test_b.py::two": 2.0,
+                "tests/test_a.py::three": 3.0,
+            },
+        ),
+        bound_seconds=100.0,
+    )
+
+    assert selection.tests("app.m.x_f__mutmut_1") == [
+        "tests/test_a.py::one",
+        "tests/test_a.py::three",
+        "tests/test_b.py::two",
+    ]
+
+
+def test_the_bound_cuts_the_map_and_keeps_every_test_that_still_fits() -> None:
+    selection = ConfirmationSelection(_hub_stats(), bound_seconds=5.0)
+
+    # 4 s, then 3 s and 2 s do not fit any more, 1 s still does.
+    assert selection.tests(f"{_HUB}__mutmut_1") == [
+        "tests/test_csrf_tokens.py::test_token",
+        "tests/test_api.py::test_ping",
+    ]
+    assert selection.cut(f"{_HUB}__mutmut_1") == {
+        "mapped_tests": 4,
+        "mapped_seconds": 10.0,
+        "run_tests": 2,
+        "run_seconds": 5.0,
+    }
+
+
+def test_a_mutant_runs_its_most_specific_test_even_beyond_the_bound() -> None:
+    selection = ConfirmationSelection(_hub_stats(), bound_seconds=0.5)
+
+    assert selection.tests(f"{_HUB}__mutmut_1") == [
+        "tests/test_csrf_tokens.py::test_token"
+    ]
+    assert selection.seconds(f"{_HUB}__mutmut_1") == 4.0
+
+
+def test_a_bounded_worker_runs_the_chosen_tests_under_their_control(
+    tmp_path,
+) -> None:
+    inner = _Inner(1)
+    stats = _hub_stats()
+    pool = _pool(
+        inner, tmp_path, selection=ConfirmationSelection(stats, bound_seconds=5.0)
+    )
+
+    verdicts = _drive(pool, [(f"{_HUB}__mutmut_1", stats["duration_by_test"], 10.0)])
+
+    chosen = (
+        "tests/test_csrf_tokens.py::test_token",
+        "tests/test_api.py::test_ping",
+    )
+    assert [(tests, estimated) for _, tests, _, estimated, _ in inner.started] == [
+        (chosen, 5.0),
+        (chosen, 5.0),
+    ]
+    # A survivor of the cut map stays a survivor.
+    assert verdicts == {f"{_HUB}__mutmut_1": 0}
+
+
+def test_a_confirmation_records_the_cut_maps_and_fits_them_into_its_box(
+    tmp_path,
+) -> None:
+    stats = _hub_stats()
+    mutant = f"{_HUB}__mutmut_1"
+    whole = "app.a.x_two__mutmut_1"
+    data = _MutationData({mutant: 0, whole: 0})
+    report = tmp_path / "confirmation.json"
+
+    affordable = prepare_confirmation(
+        _metadata_cli(data),
+        [mutant, whole],
+        stats=stats,
+        box_seconds=12.0,
+        allowance_seconds=6.0,
+        report_path=report,
+        selection=ConfirmationSelection(stats, bound_seconds=5.0),
+    )
+
+    # The whole map of 10 s would not fit the box; the bounded one does.
+    assert affordable == [mutant, whole]
+    written = json.loads(report.read_text(encoding="utf-8"))
+    assert written["schema_version"] == 2
+    assert written["bound_seconds"] == 5.0
+    assert written["survivors"] == {mutant: 10.0, whole: 3.0}
+    assert written["cut"] == {
+        mutant: {
+            "mapped_tests": 4,
+            "mapped_seconds": 10.0,
+            "run_tests": 2,
+            "run_seconds": 5.0,
+        }
+    }
