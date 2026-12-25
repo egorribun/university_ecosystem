@@ -30,9 +30,9 @@ A daily job (02:00 UTC, `EVENT_IMAGE_CLEANUP_ENABLED`) reclaims these deferred
 images. It deletes objects under `tmp/event_images/` that no event references
 and that are older than `EVENT_IMAGE_ORPHAN_RETENTION_HOURS` (24). It does not
 use the `row_security_active` check above: it reads the references in the
-configured MVP tenant (or with the RLS bypass when no tenant is configured), so
-it is complete only while the deployment has one tenant. Do not add an age-only
-bucket lifecycle rule for this prefix: it also holds the images of live events.
+`MVP_TENANT_ID` tenant, so it sees every event only when that variable is set and
+the deployment has that one tenant. Do not add an age-only bucket lifecycle rule
+for this prefix: it also holds the images of live events.
 
 This change does not make the database reference check and storage deletion
 atomic. In particular, it does not resolve concurrent reference insertion after
