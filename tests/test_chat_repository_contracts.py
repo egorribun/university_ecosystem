@@ -13,7 +13,7 @@ from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import (
     InMemorySpanExporter,
 )
-from sqlalchemy import select
+from sqlalchemy import select, update
 
 from app.models.chat import (
     Attachment,
@@ -21,6 +21,7 @@ from app.models.chat import (
     ChatReadReceipt,
     Message,
     MessageReaction,
+    chat_participants,
 )
 from app.models.chat_send_receipt import ChatSendReceipt
 from app.models.notifications import Notification
@@ -365,7 +366,7 @@ async def test_history_pages_newest_first_by_instant_then_id(
 ):
     me, peer = await user_factory(), await user_factory()
     chat = await make_chat(me, peer, kind="dm")
-    for number, seconds in ((2, 5), (3, 5), (1, 5), (9, 1), (4, 8)):
+    for number, seconds in ((2, 5), (3, 5), (4, 5), (9, 1), (1, 8)):
         await post(chat, peer, message_id=_uuid(number), seconds=seconds)
 
     seen: list[uuid.UUID] = []
@@ -374,7 +375,7 @@ async def test_history_pages_newest_first_by_instant_then_id(
         page, has_more, cursor = await repo.get_messages(chat.id, cursor, 1)
         seen.extend(message.id for message in page)
 
-    assert seen == [_uuid(number) for number in (4, 3, 2, 1, 9)]
+    assert seen == [_uuid(number) for number in (1, 4, 3, 2, 9)]
     assert (has_more, cursor) == (False, None)
 
 
@@ -564,3 +565,122 @@ async def test_reading_a_chat_stamps_its_bell_entries(db_session, user_factory, 
 
     assert entry.read is True
     assert entry.read_at is not None
+
+
+@pytest.mark.asyncio
+async def test_direct_unread_counts_the_other_members_unread_messages_of_this_chat(
+    user_factory, make_chat, post, repo
+):
+    me, peer = await user_factory(), await user_factory()
+    chat = await make_chat(me, peer, kind="dm")
+    elsewhere = await make_chat(me, peer, kind="dm")
+    for seconds in (1, 2):
+        await post(chat, peer, seconds=seconds)
+    await post(chat, peer, seconds=3, read_status=True)
+    for seconds in (4, 5, 6):
+        await post(chat, me, seconds=seconds)
+    for seconds in range(5):
+        await post(elsewhere, peer, seconds=seconds)
+
+    assert await repo.get_unread_count(chat.id, me.id) == 2
+    assert await repo.get_unread_count(chat.id, peer.id) == 3
+
+
+@pytest.mark.asyncio
+async def test_group_read_counts_from_this_members_mark_in_this_chat(
+    db_session, user_factory, make_chat, post, repo
+):
+    me, peer = await user_factory(), await user_factory()
+    chat = await make_chat(me, peer)
+    other_chat = await make_chat(me, peer, name="other")
+    for seconds in (1, 2, 3):
+        await post(chat, peer, seconds=seconds)
+    mine = _BASE + timedelta(seconds=2)
+    marks = [
+        (chat.id, me.id, mine),
+        (chat.id, peer.id, _BASE),
+        (other_chat.id, me.id, _BASE),
+    ]
+    db_session.add_all(
+        ChatReadReceipt(chat_id=c, user_id=u, last_read_at=at) for c, u, at in marks
+    )
+    await db_session.commit()
+
+    read_at, affected = await repo.mark_messages_read(chat.id, me.id, "group")
+    await db_session.commit()
+
+    assert affected == 1
+    rows = (
+        await db_session.execute(
+            select(
+                ChatReadReceipt.chat_id,
+                ChatReadReceipt.user_id,
+                ChatReadReceipt.last_read_at,
+            )
+        )
+    ).all()
+    assert {(row[0], row[1]): row[2].replace(tzinfo=UTC) for row in rows} == {
+        (chat.id, me.id): read_at,
+        (chat.id, peer.id): _BASE,
+        (other_chat.id, me.id): _BASE,
+    }
+
+
+@pytest.mark.asyncio
+async def test_the_heir_is_a_member_of_the_group_that_is_left(
+    db_session, user_factory, make_chat, repo
+):
+    owner, member, stranger = [await user_factory() for _ in range(3)]
+    chat = await make_chat(owner, member)
+    other = await make_chat(stranger, owner, name="another group")
+    for target, joined in ((chat, _BASE + timedelta(days=1)), (other, _BASE)):
+        await db_session.execute(
+            update(chat_participants)
+            .where(chat_participants.c.chat_id == target.id)
+            .values(joined_at=joined)
+        )
+    await db_session.commit()
+
+    assert await repo.select_group_heir(chat.id, owner.id) == member.id
+
+
+@pytest.mark.asyncio
+async def test_the_presence_audience_holds_only_people_sharing_a_chat(
+    user_factory, make_chat, repo
+):
+    me, friend, third, fourth = [await user_factory() for _ in range(4)]
+    await make_chat(me, friend, kind="dm")
+    await make_chat(friend, third, kind="dm")
+    await make_chat(third, fourth, kind="dm")
+
+    assert await repo.get_presence_audience(me.id) == {friend.id}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("method", "arguments"),
+    [
+        ("get_send_receipt", ("chat", "user", "digest")),
+        ("get_chats_for_user", ("user", None, 5)),
+    ],
+)
+async def test_a_postgresql_read_is_bound_to_the_asking_user(method, arguments):
+    chat_id, user_id = uuid.uuid4(), uuid.uuid4()
+    session = AsyncMock()
+    session.get_bind = MagicMock()
+    session.get_bind.return_value.dialect.name = "postgresql"
+    session.in_transaction = MagicMock(return_value=True)
+    empty = MagicMock()
+    empty.all.return_value = []
+    empty.one_or_none.return_value = None
+    session.execute = AsyncMock(return_value=empty)
+    values = {"chat": chat_id, "user": user_id, "digest": "d"}
+
+    await getattr(ChatRepository(session), method)(
+        *(
+            values.get(item, item) if isinstance(item, str) else item
+            for item in arguments
+        )
+    )
+
+    assert session.execute.await_args_list[0].args[1] == {"uid": str(user_id)}
