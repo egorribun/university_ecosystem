@@ -5,6 +5,7 @@ import importlib
 import json
 import multiprocessing
 import os
+import signal
 import subprocess
 import sys
 import weakref
@@ -1161,3 +1162,78 @@ def test_an_exception_in_a_real_worker_is_not_a_kill(
 
     expected = UNJUDGED_EXIT_CODE if fails or cleanup_fails else 0
     assert results == [expected]
+
+
+@pytest.mark.skipif(not hasattr(os, "fork"), reason="mutmut forks its workers")
+@pytest.mark.parametrize(
+    ("outcome", "expected"),
+    [("fails", 1), ("passes", 0), ("forced", 1), ("error", None), ("killed", None)],
+)
+def test_forced_fail_tests_never_run_in_the_process_that_forks_mutants(
+    tmp_path, monkeypatch, outcome, expected
+) -> None:
+    """A test run would leave handlers and gRPC threads to every forked mutant."""
+
+    from mutmut.core import MutmutProgrammaticFailException
+
+    _write_complete_stats(tmp_path)
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv(run_module._DATABASE_MODE_ENV, raising=False)
+    monkeypatch.setenv("MUTANT_UNDER_TEST", "fail")
+    ran_here: list[int] = []
+    collected: list[list[str]] = []
+    exit_codes: list[int] = []
+
+    class Runner:
+        def __init__(self) -> None:
+            self._pytest_add_cli_args: list[str] = []
+
+        def list_all_tests(self) -> None:
+            return None
+
+        def run_forced_fail(self) -> int:
+            return 1
+
+        def execute_pytest(self, params) -> int:
+            collected.append(params)
+            return 0
+
+        def _pytest_args_regular_run(self, tests) -> list[str]:
+            return [*tests]
+
+        def run_tests(self, *, mutant_name, tests) -> int:
+            ran_here.append(os.getpid())
+            if outcome == "forced":
+                raise MutmutProgrammaticFailException
+            if outcome == "error":
+                raise RuntimeError("the run could not start")
+            if outcome == "killed":
+                os.kill(os.getpid(), signal.SIGKILL)
+            return 1 if outcome == "fails" else 0
+
+    def execute(names, max_children) -> None:
+        runner = Runner()
+        exit_codes.append(runner.run_forced_fail())
+
+    cli = SimpleNamespace(
+        config=lambda: SimpleNamespace(process_isolation="fork"),
+        PytestRunner=Runner,
+        tests_for_mutant_names=lambda names: ["tests/test_fn.py::test_fn"],
+        _run=execute,
+    )
+
+    def run() -> None:
+        run_mutmut_from_stats(
+            mutant_names=("app.fn__mutmut_1",), max_children=1, mutmut_cli=cli
+        )
+
+    if expected is None:
+        with pytest.raises(RuntimeError, match="forced-fail check did not finish"):
+            run()
+        assert collected == []
+    else:
+        run()
+        assert exit_codes == [expected]
+        assert collected == [["tests/test_fn.py::test_fn", "--collect-only"]]
+        assert os.environ["MUTANT_UNDER_TEST"] == ""
+    assert ran_here == []
