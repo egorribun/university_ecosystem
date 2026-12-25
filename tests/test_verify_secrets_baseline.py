@@ -69431,6 +69431,7 @@ _IMGPROXY_REVERSALS = {
 
 def _imgproxy_source_predecessor(path: str, actual: bytes) -> bytes:
     # The newer load profile layer restores its exact predecessor first.
+    actual = _evidenceline_source_if_current(path, actual)
     actual = _profiledrop_source_if_current(path, actual)
     pins = _IMGPROXY_PINS.get(path)
     if isinstance(actual, _ProjectedDigest) or pins is None:
@@ -69452,6 +69453,7 @@ def _imgproxy_source_predecessor(path: str, actual: bytes) -> bytes:
 
 def _imgproxy_source_if_current(path: str, actual: bytes) -> bytes:
     # The newer load profile layer restores its exact predecessor first.
+    actual = _evidenceline_source_if_current(path, actual)
     actual = _profiledrop_source_if_current(path, actual)
     if (
         not isinstance(actual, _ProjectedDigest)
@@ -69503,7 +69505,10 @@ def _imgproxy_current_view(records: list[dict[str, Any]]) -> list[dict[str, Any]
 
 def _imgproxy_live_bytes(path: str) -> bytes:
     # The newer load profile layer restores its predecessor first.
-    return _profiledrop_source_if_current(path, (_CLEANUP1212_ROOT / path).read_bytes())
+    live = (_CLEANUP1212_ROOT / path).read_bytes()
+    return _profiledrop_source_if_current(
+        path, _evidenceline_source_if_current(path, live)
+    )
 
 
 def test_imgproxy_removal_restores_exact_predecessors() -> None:
@@ -70231,3 +70236,141 @@ def test_kindedge_structural_checks_decide_for_a_pinned_edit(
     )
     with pytest.raises(AssertionError, match="SHA-256 changed"):
         _kindedge_source_predecessor(path, changed)
+
+
+# Records 446 and 447 kept the ledger line numbers of the generation before
+# their companion digests moved by one entry. Only the two numbers in their
+# evidence text change. This newest layer gives every older policy layer the
+# exact previous bytes. No identity is added: the inventory stays 524/242/27/15.
+_EVIDENCELINE_POLICY = "quality/security-false-positive-dispositions.json"
+_EVIDENCELINE_LEDGER = "quality/semgrep-dispositions.json"
+# policy record -> (previous ledger line, current ledger line)
+_EVIDENCELINE_RECORDS = {446: (457, 461), 447: (461, 465)}
+# (exact predecessor digest, exact current digest) of the policy
+_EVIDENCELINE_PINS = (
+    bytes.fromhex(
+        "f7 1f b0 31 50 00 b5 0f 9c 53 ef 21 ee ed f8 f5"
+        " cf 80 7d db d1 76 67 45 fc a6 8f 05 57 51 03 75"
+    ),
+    bytes.fromhex(
+        "bd b9 a2 14 b0 78 85 e6 5a eb 58 7b 7a 8a cf 14"
+        " a3 77 50 dd 4f 2a 91 e8 4f 56 be 82 07 20 56 12"
+    ),
+)
+
+
+def _evidenceline_reversals(actual: bytes) -> tuple[tuple[bytes, bytes], ...]:
+    """Return ((current fragment, predecessor fragment), ...) for the policy."""
+
+    records = json.loads(actual)["records"]
+    reversals = []
+    for index, (previous, current) in _EVIDENCELINE_RECORDS.items():
+        evidence = records[index]["evidence"]
+        assert f"at line {current}," in evidence, "evidence line must be corrected"
+        older = evidence.replace(f"at line {current},", f"at line {previous},")
+        first, second = records[index]["identity"]["hashed_secret_bytes"][:2]
+        # The identity that follows keeps each fragment unique in the file.
+        tail = (
+            f'",\n      "expires_on": "{records[index]["expires_on"]}",\n'
+            '      "identity": {\n        "hashed_secret_bytes": [\n'
+            f"          {first},\n          {second},\n"
+        )
+        reversals.append(((evidence + tail).encode(), (older + tail).encode()))
+    return tuple(reversals)
+
+
+def _evidenceline_source_predecessor(path: str, actual: bytes) -> bytes:
+    if isinstance(actual, _ProjectedDigest) or path != _EVIDENCELINE_POLICY:
+        return actual
+    previous, current = _EVIDENCELINE_PINS
+    digest = hashlib.sha256(actual).digest()
+    if digest == previous:
+        return actual
+    message = f"conditional disposition source file SHA-256 changed: {path}"
+    assert digest == current, message
+    restored = actual
+    for current_fragment, predecessor_fragment in _evidenceline_reversals(actual):
+        assert restored.count(current_fragment) == 1, message
+        restored = restored.replace(current_fragment, predecessor_fragment, 1)
+    assert hashlib.sha256(restored).digest() == previous, message
+    return restored
+
+
+def _evidenceline_source_if_current(path: str, actual: bytes) -> bytes:
+    if (
+        not isinstance(actual, _ProjectedDigest)
+        and path == _EVIDENCELINE_POLICY
+        and hashlib.sha256(actual).digest() == _EVIDENCELINE_PINS[1]
+    ):
+        return _evidenceline_source_predecessor(path, actual)
+    return actual
+
+
+def _evidenceline_live_bytes(path: str) -> bytes:
+    return (_CLEANUP1212_ROOT / path).read_bytes()
+
+
+def test_evidenceline_correction_restores_the_exact_predecessor() -> None:
+    path = _EVIDENCELINE_POLICY
+    previous, current = _EVIDENCELINE_PINS
+    live = _evidenceline_live_bytes(path)
+    assert hashlib.sha256(live).digest() == current
+    restored = _evidenceline_source_predecessor(path, live)
+    assert hashlib.sha256(restored).digest() == previous
+    assert _evidenceline_source_predecessor(path, restored) == restored
+    assert _evidenceline_source_if_current(path, live) == restored
+    assert _evidenceline_source_if_current(path, restored) == restored
+    # An unknown generation passes through to the older layers unchanged.
+    assert _evidenceline_source_if_current(path, live + b"\n") == live + b"\n"
+    assert _evidenceline_source_if_current("unrelated", b"same") == b"same"
+    assert _evidenceline_source_predecessor("unrelated", b"same") == b"same"
+    for layer in (_imgproxy_source_if_current, _spanscrub_source_if_current):
+        assert layer(path, live) == layer(path, restored)
+
+
+def test_evidenceline_records_name_the_line_of_their_digest() -> None:
+    live = _evidenceline_live_bytes(_EVIDENCELINE_POLICY)
+    after = json.loads(live)["records"]
+    before = json.loads(_evidenceline_source_predecessor(_EVIDENCELINE_POLICY, live))[
+        "records"
+    ]
+    changed = [
+        index
+        for index, (new, old) in enumerate(zip(after, before, strict=True))
+        if new != old
+    ]
+    assert changed == sorted(_EVIDENCELINE_RECORDS)
+    assert len(after) == 524
+    ledger = _evidenceline_live_bytes(_EVIDENCELINE_LEDGER).decode().splitlines()
+    for index, (_previous, current) in _EVIDENCELINE_RECORDS.items():
+        assert {k for k in after[index] if after[index][k] != before[index][k]} == {
+            "evidence"
+        }
+        digest = ledger[current - 1].split('"')[3]
+        assert after[index]["identity"]["hashed_secret_bytes"] == _nov15_identity(
+            digest
+        )
+
+
+@pytest.mark.parametrize("mutation", ["appended", "reverted", "duplicate"])
+def test_evidenceline_projection_rejects_unrecognized_source(
+    mutation: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    live = _evidenceline_live_bytes(_EVIDENCELINE_POLICY)
+    current_fragment, predecessor_fragment = _evidenceline_reversals(live)[0]
+    changed = {
+        "appended": live + b"\n",
+        "reverted": live.replace(current_fragment, predecessor_fragment, 1),
+        "duplicate": live + current_fragment,
+    }[mutation]
+    with pytest.raises((AssertionError, ValueError)):
+        _evidenceline_source_predecessor(_EVIDENCELINE_POLICY, changed)
+    previous, _current = _EVIDENCELINE_PINS
+    # Pin the edited bytes as current so only the later checks decide.
+    monkeypatch.setitem(
+        globals(),
+        "_EVIDENCELINE_PINS",
+        (previous, hashlib.sha256(changed).digest()),
+    )
+    with pytest.raises((AssertionError, ValueError)):
+        _evidenceline_source_predecessor(_EVIDENCELINE_POLICY, changed)
