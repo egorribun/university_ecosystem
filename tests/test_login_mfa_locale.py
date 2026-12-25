@@ -117,7 +117,7 @@ def _request(locale: str, login_service: object | None = None) -> MagicMock:
 
 
 def _rate_limited() -> RateLimitExceeded:
-    return RateLimitExceeded(SimpleNamespace(retry_after=7))  # type: ignore[arg-type]
+    return RateLimitExceeded(SimpleNamespace(retry_after=7))
 
 
 @pytest.mark.asyncio
