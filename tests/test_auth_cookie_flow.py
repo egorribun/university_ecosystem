@@ -529,3 +529,35 @@ async def test_profile_audit_writes_use_default_session_when_read_component_is_r
         .all()
     )
     assert len(listed_profile_logs) == 2
+
+
+async def test_password_sign_in_answers_with_the_stored_profile(
+    async_client, user_factory, db_session
+):
+    """The client caches this answer and saves it back from the profile form."""
+    password = "StoredProfile123!"  # pragma: allowlist secret
+    stored = {
+        "about": "Third year",
+        "telegram": "@student",
+        "status": "Writing a paper",
+        "achievements": "Olympiad",
+        "department": "Physics",
+        "position": "Monitor",
+    }
+    hashed = await get_password_hash(password)
+    user = await user_factory(
+        hashed_password=hashed, cover_url="/static/cover.webp", **stored
+    )
+    await db_session.commit()
+
+    response = await _login(async_client, user.email, password)
+
+    assert response.status_code == 200
+    signed_in = response.json()["user"]
+    me = await async_client.get("/users/me")
+    assert me.status_code == 200, (me.text, signed_in)
+    current = me.json()
+    assert current["profile_detail"] == stored
+    assert signed_in.get("profile_detail") == stored
+    for field in ("about", "telegram", "cover_url", "profile_status", "position"):
+        assert signed_in.get(field) == current[field]
