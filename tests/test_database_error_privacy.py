@@ -779,6 +779,41 @@ async def test_queue_and_broker_lines_show_the_described_error() -> None:
     assert log.call_args.args[-1] == _FIELDS
 
 
+class _Unreadable(Exception):
+    @property
+    def sqlstate(self) -> str:
+        raise KeyError(_VALUE)
+
+
+_Unreadable.__module__ = "psycopg.errors"
+
+
+def test_an_error_whose_attributes_raise_keeps_its_line_and_itself(
+    server_logging: io.StringIO, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    app_logging.configure_logging()
+    original = _Unreadable(_VALUE)
+
+    with pytest.raises(_Unreadable) as raised:
+        try:
+            raise original
+        except _Unreadable:
+            logging.getLogger("uvicorn.error").warning("save failed")
+            context = SimpleNamespace(
+                sqlalchemy_exception=None,
+                original_exception=original,
+                execution_context=None,
+            )
+            span_privacy._name_database_error(context)
+            raise
+
+    assert raised.value is original
+    line = json.loads(server_logging.getvalue())
+    assert line["message"] == "save failed"
+    assert line["database_error"] == "_Unreadable: fields unreadable"
+    assert privacy.safe_error_text(original) == "_Unreadable: fields unreadable"
+
+
 def test_sentry_event_copy_handles_every_kind_of_value() -> None:
     error = RuntimeError(_DETAIL)
     harmless = object()

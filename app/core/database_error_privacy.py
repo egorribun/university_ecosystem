@@ -119,6 +119,13 @@ def database_error_text(error: BaseException) -> str | None:
         or any(is_database_type(base.__module__) for base in kind.__mro__)
     ):
         return None
+    try:
+        return _describe(error)
+    except Exception:  # RZ-22-01-JUSTIFIED: fail-closed privacy fallback; an error that cannot be read must neither replace itself nor break the line that reports it
+        return f"{kind.__name__}: fields unreadable"
+
+
+def _describe(error: BaseException) -> str:
     original = getattr(error, "orig", None) or error
     driver = original.__cause__ or original
     sources = (original, driver, getattr(original, "diag", None))
