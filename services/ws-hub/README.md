@@ -84,3 +84,58 @@ acceptance, so such a frame may complete after session expiry. Write deadlines
 are not clamped to the session cutoff; existing deadline-setter errors are
 logged. Datagram fallback now refuses an expired write deadline or a failed
 stream deadline application, while a valid fallback remains available.
+
+## Room-join lookup contract
+
+Only HTTP `403` and `404` from `/api/v1/chat/check-participant` are
+authorization denials and may be cached alongside `200` allow responses. Every
+other non-2xx response and transport error (including `401`, `429`, and `5xx`)
+is a failed lookup: it is retried with jitter in the upper half of each backoff
+step, counts toward the circuit breaker, and is never cached. A `401` response
+logs an error and increments
+`ws_hub_auth_failures_total{reason="backend_token_rejected"}`. On the backend,
+requests carrying a valid internal token to that callback peek the chat
+rate-limit bucket without consuming a slot.
+
+## Oversized chat deliveries
+
+Inbound client frames over 60 KB remain rejected with `message_too_large`.
+Outbound sequenced chat messages over 60 KB are replaced with
+`{"type":"replay_checkpoint","chat_id":...,"refresh_required":true}` in both
+live delivery (`enqueueChatDelivery`) and replay (`deliverValidOfflineMessage`)
+without disconnecting clients. Marshal failures still terminate delivery and
+resynchronize the room. On the frontend, if a checkpoint arrives while an
+initial history fetch (`data === undefined`) is still in flight, the active
+`["messages", chatId]` invalidation is repeated after that fetch settles.
+
+## Chat consumer recovery
+
+After a NATS reconnect or a dropped consumer probe, the chat consumer resumes
+with `StartSequence(lastChatSeq + 1)` when the stream incarnation is unchanged
+and the gap has not been purged. Otherwise it falls back to `DeliverNew` and
+disconnects clients with close code `1013` spread over a 5 s jitter window so
+existing resume and refetch logic fills the gap. The startup
+`chatStreamIncarnation` stays immutable, so a second reconnect does not
+re-enable replay for an invalidated stream.
+
+## Stalled socket eviction
+
+Broadcast recipients use tracked asynchronous eviction: `evictionScheduled`
+ensures at most one eviction per client, reserving close code `1013` and
+cancelling work before unlocking. Room failure teardown
+(`scheduleFailRoomClients` / `failRoomClientsList`) runs per-client fencing,
+close, and unregister asynchronously in parallel so one stalled socket cannot
+block `Hub.Run`, NATS delivery, or healthy room peers.
+
+## Per-user connection limit
+
+`WS_HUB_MAX_CONNECTIONS_PER_USER` (default `20`) caps concurrent connections
+per user on each replica, enforced in `handleRegister` via `clientsByUserID`.
+Refused connections increment
+`ws_hub_auth_failures_total{reason="max_connections_per_user"}`, log a warning
+without the user ID, and send close code `1008`
+(`"max connections per user reached"`) before closing the connection and `Send`.
+The frontend does not reset retry backoff on `onopen`, so immediate `1008`
+closes stop after 10 retries (11 attempts); only a stable `heartbeat_pong` at
+>= 30 s, or an account switch / online event without replay rejection, resets
+the budget.
