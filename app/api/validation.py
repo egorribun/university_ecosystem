@@ -24,7 +24,7 @@ T = TypeVar("T")
 def raise_http_error(
     status_code: int,
     message_key: str,
-    locale: str,
+    locale: str | None,
     headers: dict[str, str] | None = None,
     **kwargs: Any,
 ) -> NoReturn:

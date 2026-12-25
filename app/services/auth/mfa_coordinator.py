@@ -185,10 +185,7 @@ class MfaCoordinator:
                 client_fingerprint=fingerprint,
             )
             attempt_count, attempt_limit, remaining_attempts = (
-                mfa.describe_challenge_attempts(
-                    challenge.challenge,
-                    default_limit=settings.mfa_totp_attempt_limit,
-                )
+                mfa.describe_challenge_attempts(challenge.challenge)
             )
             methods.append(
                 auth_schemas.MfaMethodChallengeOut(

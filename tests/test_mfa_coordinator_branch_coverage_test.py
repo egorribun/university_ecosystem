@@ -1,5 +1,5 @@
 from collections.abc import Awaitable, Callable
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 from uuid import uuid4
@@ -13,7 +13,7 @@ from app.auth import mfa
 from app.auth import schemas as auth_schemas
 from app.auth.mfa.email_otp import EmailOtpService
 from app.core import database
-from app.models import ChallengeState, MfaChallenge, User
+from app.models import ActiveSession, ChallengeState, MfaChallenge, User
 from app.services.auth.mfa_coordinator import MfaCoordinator
 
 
@@ -156,6 +156,9 @@ async def test_email_login_challenges_keep_distinct_client_rate_limit_buckets(
         )
         assert len(challenges) == 1
         assert challenges[0].method == mfa.MFA_METHOD_EMAIL_OTP
+        assert challenges[0].attempt_count == 0
+        assert challenges[0].attempt_limit == 5
+        assert challenges[0].remaining_attempts == 5
 
     await db_session.commit()
     async with database.async_session() as reader:
@@ -177,3 +180,44 @@ async def test_email_login_challenges_keep_distinct_client_rate_limit_buckets(
         ("issue", f"user:{user.id}"),
         ("issue", f"ip:{client_ips[1]}"),
     ]
+
+
+@pytest.mark.asyncio
+async def test_step_up_totp_challenge_is_bound_to_the_session_and_trust_choice(
+    coordinator: MfaCoordinator,
+    db_session: AsyncSession,
+    user_factory: Callable[..., Awaitable[User]],
+) -> None:
+    user = await user_factory(mfa_epoch=0)
+    session = ActiveSession(
+        user_id=user.id,
+        jti=str(uuid4()),
+        expires_at=datetime.now(UTC) + timedelta(hours=1),
+        mfa_epoch=0,
+    )
+    db_session.add(session)
+    await db_session.flush()
+    coordinator.repo.db = db_session
+
+    methods = await coordinator._collect_mfa_challenges(
+        user,
+        "en",
+        {mfa.MFA_METHOD_TOTP: True},
+        session=session,
+        flow="step_up",
+        trust_device=True,
+    )
+
+    (method,) = methods
+    assert method.attempt_count == 0
+    assert method.attempt_limit == 5
+    assert method.remaining_attempts == 5
+    challenge = (
+        await db_session.execute(
+            select(MfaChallenge).where(MfaChallenge.user_id == user.id)
+        )
+    ).scalar_one()
+    assert challenge.session_id == session.id
+    assert challenge.session_identifier == str(session.id)
+    assert challenge.trust_device_requested is True
+    assert challenge.payload["trust_device"] is True
