@@ -476,6 +476,8 @@ describe("NewsDetailEditDialog mutation contracts", () => {
     // Closing without a selected image must not revoke a null preview URL.
     const revokeObjectURL = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined)
     await user.click(screen.getByRole("button", { name: "common:buttons.cancel" }))
+    expect(screen.getByRole("alertdialog")).toBeInTheDocument()
+    await user.click(screen.getByRole("button", { name: "common:buttons.discardChanges" }))
     expect(revokeObjectURL).not.toHaveBeenCalled()
     revokeObjectURL.mockRestore()
     expect(onError).not.toHaveBeenCalled()
@@ -537,6 +539,8 @@ describe("NewsDetailEditDialog mutation contracts", () => {
     expect(await screen.findByText("common:buttons.changePhoto")).toBeInTheDocument()
 
     await user.click(screen.getByRole("button", { name: "common:buttons.cancel" }))
+    expect(screen.getByRole("alertdialog")).toBeInTheDocument()
+    await user.click(screen.getByRole("button", { name: "common:buttons.discardChanges" }))
     view.rerender(
       <QueryClientProvider client={view.client}>
         <NewsDetailEditDialog {...makeProps({ open: false })} />
@@ -614,6 +618,9 @@ describe("NewsDetailEditDialog mutation contracts", () => {
       })
 
       await user.click(screen.getByRole("button", { name: "common:buttons.cancel" }))
+      expect(onClose).not.toHaveBeenCalled()
+      expect(screen.getByRole("alertdialog")).toBeInTheDocument()
+      await user.click(screen.getByRole("button", { name: "common:buttons.discardChanges" }))
       expect(onClose).toHaveBeenCalledOnce()
       expect(apiMocks.updateNews).not.toHaveBeenCalled()
       view.rerender(
