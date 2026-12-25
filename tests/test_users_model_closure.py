@@ -19,6 +19,8 @@ from app.models.users import (
     UserProfile,
 )
 
+STORED_HASH = "hash"
+
 
 def test_user_constructor_materializes_nested_dicts_and_aliases():
     user = User(
@@ -124,7 +126,7 @@ def test_user_factory_passes_every_value_through():
 
     user = User.create(
         email="new@example.com",
-        hashed_password="hash",  # pragma: allowlist secret
+        hashed_password=STORED_HASH,
         profile=profile,
         education_path=education,
     )
