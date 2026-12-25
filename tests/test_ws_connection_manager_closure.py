@@ -12,6 +12,7 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 from fastapi import WebSocket
+from sqlalchemy.exc import SQLAlchemyError
 from starlette.types import Message as ASGIMessage
 
 from tests.helpers.log_events import captured_log_events
@@ -240,11 +241,12 @@ async def test_room_limits_are_dropped_only_after_the_last_connection_closes() -
 async def test_a_known_room_does_not_wait_for_the_registry_lock() -> None:
     from app.api.ws import connection_manager as module
 
-    room = await module._get_room_semaphore("known-room")
+    with patch.object(module, "_room_semaphores", {}):
+        room = await module._get_room_semaphore("known-room")
 
-    async with module._get_room_semaphores_lock():
-        async with asyncio.timeout(5):
-            assert await module._get_room_semaphore("known-room") is room
+        async with module._get_room_semaphores_lock():
+            async with asyncio.timeout(5):
+                assert await module._get_room_semaphore("known-room") is room
 
 
 @pytest.mark.asyncio
@@ -345,31 +347,6 @@ async def test_a_failed_socket_is_logged_and_dropped() -> None:
     assert manager.is_online(user_id) is False
 
 
-@pytest.mark.asyncio
-async def test_concurrent_sends_share_the_callers_session_lock() -> None:
-    from app.api.ws import connection_manager as module
-
-    manager = module.ConnectionManager()
-    user_id = uuid.uuid4()
-    lock = asyncio.Lock()
-
-    with (
-        patch.object(module, "settings", _limits()),
-        patch.object(
-            module,
-            "validate_borrowed_ws_session",
-            new=AsyncMock(return_value=True),
-        ) as validate,
-    ):
-        await manager.connect(AsyncMock(spec=WebSocket), user_id, session_jti="one")
-        assert (
-            await manager.send_to_user(user_id, {}, db_session=object(), db_lock=lock)
-            == 1
-        )
-
-    assert validate.await_args.args[3] is lock
-
-
 @pytest.mark.parametrize(
     ("interval", "elapsed", "sent"),
     [
@@ -425,3 +402,111 @@ async def test_presence_is_published_to_the_other_instances() -> None:
     publish.assert_awaited_once_with(
         {"type": "presence", "user_id": user_id, "active": True, "last_seen": None}
     )
+
+
+async def _broadcast_on_a_borrowed_session(
+    validate, recipients: list[uuid.UUID]
+) -> tuple[int, AsyncMock]:
+    from app.api.ws import connection_manager as module
+
+    manager = module.ConnectionManager()
+    publish = AsyncMock()
+    with (
+        patch.object(module, "settings", _limits()),
+        patch.object(module, "_room_semaphores", {}),
+        patch.object(module, "validate_borrowed_ws_session", new=validate),
+        patch.object(
+            manager, "_get_chat_participants", AsyncMock(return_value=recipients)
+        ),
+        patch("app.core.nats_broker.broker", SimpleNamespace(publish_core=publish)),
+    ):
+        for user_id in recipients:
+            await manager.connect(
+                AsyncMock(spec=WebSocket), user_id, session_jti=str(user_id)
+            )
+        async with asyncio.timeout(5):
+            sent = await manager.broadcast_to_chat(
+                uuid.uuid4(), {"type": "message"}, db_session=object()
+            )
+    return sent, publish
+
+
+@pytest.mark.asyncio
+async def test_recipients_of_a_broadcast_take_turns_on_the_borrowed_session() -> None:
+    inside: list[uuid.UUID] = []
+    most_at_once = 0
+
+    async def validate(user_id, session_jti, session, lock) -> bool:
+        nonlocal most_at_once
+        async with lock:
+            inside.append(user_id)
+            # Let every other recipient run; only the shared lock holds it back.
+            for _ in range(3):
+                await asyncio.sleep(0)
+            most_at_once = max(most_at_once, len(inside))
+            inside.remove(user_id)
+        return True
+
+    sent, _publish = await _broadcast_on_a_borrowed_session(
+        validate, [uuid.uuid4(), uuid.uuid4(), uuid.uuid4()]
+    )
+
+    assert sent == 3
+    assert most_at_once == 1
+
+
+@pytest.mark.asyncio
+async def test_one_failing_recipient_does_not_stop_a_broadcast() -> None:
+    broken, healthy = uuid.uuid4(), uuid.uuid4()
+
+    async def validate(user_id, session_jti, session, lock) -> bool:
+        if user_id == broken:
+            raise SQLAlchemyError("session lost")
+        return True
+
+    sent, publish = await _broadcast_on_a_borrowed_session(validate, [broken, healthy])
+
+    assert sent == 1
+    publish.assert_awaited_once()
+
+
+def test_connections_are_served_after_the_event_loop_was_replaced() -> None:
+    from app.api.ws import connection_manager as module
+
+    manager = module.ConnectionManager()
+
+    async def connect_two_at_once() -> list[bool]:
+        release = asyncio.Event()
+
+        async def accept() -> None:
+            await release.wait()
+
+        first, second = AsyncMock(spec=WebSocket), AsyncMock(spec=WebSocket)
+        first.accept.side_effect = accept
+        tasks = [
+            asyncio.create_task(
+                manager.connect(socket, uuid.uuid4(), session_jti="one")
+            )
+            for socket in (first, second)
+        ]
+        # One turn: the first holds the lock, the second waits for it.
+        await asyncio.sleep(0)
+        release.set()
+        async with asyncio.timeout(5):
+            return await asyncio.gather(*tasks)
+
+    with patch.object(module, "settings", _limits()):
+        assert asyncio.run(connect_two_at_once()) == [True, True]
+        assert asyncio.run(connect_two_at_once()) == [True, True]
+
+
+def test_each_event_loop_gets_its_own_presence_limit() -> None:
+    from app.api.ws import connection_manager as module
+
+    async def limit() -> asyncio.Semaphore:
+        first = module._get_presence_semaphore()
+        assert module._get_presence_semaphore() is first
+        return first
+
+    with patch.object(module, "_PRESENCE_SEMAPHORE", None):
+        assert asyncio.run(limit()) is not asyncio.run(limit())

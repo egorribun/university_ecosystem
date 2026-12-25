@@ -714,7 +714,8 @@ async def test_access_logs_cover_both_roles_newest_first_with_keyset_pages(
             entry(4, moment, actor=other.id, subject=person.id),
             entry(6, moment, actor=person.id),
             entry(5, moment, subject=person.id),
-            entry(7, moment + timedelta(minutes=1), subject=person.id),
+            # The newest row has the smallest id: time decides before the id does.
+            entry(0, moment + timedelta(minutes=1), subject=person.id),
             entry(8, moment, actor=other.id, subject=other.id),
         ]
     )
@@ -728,11 +729,11 @@ async def test_access_logs_cover_both_roles_newest_first_with_keyset_pages(
     def ids(*numbers):
         return [_repository_test_uuid(number) for number in numbers]
 
-    assert await page() == ids(7, 6, 5, 4, 3, 2, 1)
-    assert await page(limit=2) == ids(7, 6)
+    assert await page() == ids(0, 6, 5, 4, 3, 2, 1)
+    assert await page(limit=2) == ids(0, 6)
     assert await page(before_dt=moment) == ids(3, 2, 1)
     assert await page(before_dt=moment, after_id=ids(5)[0]) == ids(4, 3, 2, 1)
-    assert await page(after_id=ids(5)[0]) == ids(7, 6, 5, 4, 3, 2, 1)
+    assert await page(after_id=ids(5)[0]) == ids(0, 6, 5, 4, 3, 2, 1)
 
 
 @pytest.mark.asyncio
@@ -877,45 +878,6 @@ async def test_account_erasure_removes_only_that_persons_records(
         .all()
     )
     assert {names[email] for email in left} == set(names.values()) - erased_attempts
-
-
-async def test_access_logs_are_paged_newest_first_with_the_id_breaking_ties(
-    db_session, user_factory
-):
-    owner = await user_factory()
-    cutoff = datetime(2026, 10, 17, 12, 0, tzinfo=UTC)
-
-    def entry(entry_id, created_at):
-        return DataAccessLog(
-            id=_repository_test_uuid(entry_id),
-            actor_user_id=owner.id,
-            resource_type="user",
-            action="read",
-            created_at=created_at,
-        )
-
-    def ids(*values):
-        return [_repository_test_uuid(value) for value in values]
-
-    db_session.add_all(
-        [
-            entry(220, cutoff),
-            entry(230, cutoff),
-            entry(210, cutoff),
-            entry(205, cutoff + timedelta(minutes=1)),
-            entry(240, cutoff - timedelta(minutes=1)),
-        ]
-    )
-    await db_session.flush()
-    repo = UserRepository(db_session)
-
-    everything = await repo.get_user_access_logs(owner.id)
-    after_the_newest_tie = await repo.get_user_access_logs(
-        owner.id, before_dt=cutoff, after_id=_repository_test_uuid(230)
-    )
-
-    assert [row.id for row in everything] == ids(205, 230, 220, 210, 240)
-    assert [row.id for row in after_the_newest_tie] == ids(220, 210, 240)
 
 
 @pytest.mark.asyncio

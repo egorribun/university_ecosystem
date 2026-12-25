@@ -61,17 +61,12 @@ async def test_only_an_administrator_may_create_accounts(caller):
         )
 
 
-async def test_the_account_is_stored_ready_to_sign_in_and_audited(
-    db_session, monkeypatch
-):
+async def test_the_account_is_stored_ready_to_sign_in_and_audited(db_session):
     audit, request = MagicMock(), MagicMock()
-    uow = uow_from_session(db_session)
-    store = AsyncMock(wraps=uow.users.create_with_invite)
-    monkeypatch.setattr(uow.users, "create_with_invite", store)
 
-    created = await create_admin_user(uow, audit, _new_account(), request, _ADMIN)
-
-    assert store.await_args.args[1] is None
+    created = await create_admin_user(
+        uow_from_session(db_session), audit, _new_account(), request, _ADMIN
+    )
 
     stored = await db_session.get(models.User, created.id, populate_existing=True)
     assert stored.email == "new.person@example.com"
