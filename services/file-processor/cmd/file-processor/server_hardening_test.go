@@ -128,7 +128,7 @@ func TestSetupTemporalWorker_SetsBoundedConcurrencyOptions(t *testing.T) {
 	require.NoError(t, err)
 	_, _, err = setupTemporalWorker(context.Background(), c, &config.Config{}, discardLogger())
 	require.Error(t, err)
-	require.Equal(t, 16, captured.MaxConcurrentActivityExecutionSize)
+	require.Equal(t, 1, captured.MaxConcurrentActivityExecutionSize)
 	require.Equal(t, 32, captured.MaxConcurrentWorkflowTaskExecutionSize)
 
 	_, _, err = setupTemporalWorker(context.Background(), c, &config.Config{MaxConcurrentActivities: 24}, discardLogger())

@@ -468,7 +468,9 @@ func connectTemporal(ctx context.Context, cfg *config.Config, logger *slog.Logge
 }
 
 const (
-	defaultMaxConcurrentActivities    = 16
+	// One image at a time: see maxCatmullRomBufferPixels in internal/workflow
+	// for what one job holds.
+	defaultMaxConcurrentActivities    = 1
 	defaultMaxConcurrentWorkflowTasks = 32
 )
 
@@ -504,9 +506,10 @@ func setupTemporalWorker(ctx context.Context, c client.Client, cfg *config.Confi
 }
 
 const (
-	fileProcessSubject      = "files.process"
-	fileProcessConsumer     = "file-processors-temporal"
-	fileProcessMaxDeliver   = 5
+	fileProcessSubject    = "files.process"
+	fileProcessConsumer   = "file-processors-temporal"
+	fileProcessMaxDeliver = 5
+	// fileProcessNakDelay is the wait before the first redelivery; see nakDelay.
 	fileProcessNakDelay     = 5 * time.Second
 	fileProcessWorkflowTTL  = 30 * time.Minute
 	fileProcessStartTimeout = 5 * time.Second
@@ -542,6 +545,8 @@ type processDeliveryMessage interface {
 	Ack() error
 	NakWithDelay(time.Duration) error
 	Term() error
+	// Deliveries counts how often the message was handed out, this time included.
+	Deliveries() uint64
 }
 
 type natsProcessDeliveryMessage struct{ msg *nats.Msg }
@@ -552,6 +557,15 @@ func (m natsProcessDeliveryMessage) NakWithDelay(d time.Duration) error {
 	return m.msg.NakWithDelay(d)
 }
 func (m natsProcessDeliveryMessage) Term() error { return m.msg.Term() }
+
+// Deliveries takes a message without JetStream metadata for a new one.
+func (m natsProcessDeliveryMessage) Deliveries() uint64 {
+	metadata, err := m.msg.Metadata()
+	if err != nil {
+		return 1
+	}
+	return metadata.NumDelivered
+}
 
 func startNatsSubscriber(ctx context.Context, cfg *config.Config, c client.Client, logger *slog.Logger, options ...any) (func(), error) {
 	var replayGuard pb.CapabilityReplayGuard
@@ -849,8 +863,19 @@ func terminateWithFallback(ctx context.Context, msg processDeliveryMessage, logg
 	}
 }
 
+// nakDelay grows with the delivery count (5 s, 20 s, 80 s, 320 s), so that the
+// deliveries span about seven minutes: long enough for a restart of Temporal or
+// a deploy, and within the 15 minutes a processing capability lives.
+func nakDelay(deliveries uint64) time.Duration {
+	delay := fileProcessNakDelay
+	for delivery := uint64(1); delivery < min(deliveries, fileProcessMaxDeliver-1); delivery++ {
+		delay *= 4
+	}
+	return delay
+}
+
 func nakWithDelay(ctx context.Context, msg processDeliveryMessage, logger *slog.Logger, reason string) {
-	if err := msg.NakWithDelay(fileProcessNakDelay); err != nil {
+	if err := msg.NakWithDelay(nakDelay(msg.Deliveries())); err != nil {
 		logger.ErrorContext(ctx, "Failed to delay NATS file-process message",
 			"reason", reason, "nak_error", true, "consumer", fileProcessConsumer)
 	}

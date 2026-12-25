@@ -148,7 +148,10 @@ type fakeProcessDeliveryMessage struct {
 	nakCount     int
 	termCount    int
 	nakDelays    []time.Duration
+	deliveries   uint64
 }
+
+func (m *fakeProcessDeliveryMessage) Deliveries() uint64 { return m.deliveries }
 
 func (m *fakeProcessDeliveryMessage) Payload() []byte {
 	if m.payloadPanic {
@@ -480,4 +483,26 @@ func TestStartNatsSubscriber_ConnectionAndJetStreamErrors(t *testing.T) {
 			}
 		}, time.Second, 10*time.Millisecond)
 	})
+}
+
+func TestNakDelayGrowsWithTheDeliveryCount(t *testing.T) {
+	var span time.Duration
+	for delivery, want := range []time.Duration{
+		5 * time.Second, 5 * time.Second, 20 * time.Second, 80 * time.Second, 320 * time.Second, 320 * time.Second,
+	} {
+		require.Equal(t, want, nakDelay(uint64(delivery)), "delivery %d", delivery)
+		if delivery >= 1 && delivery < fileProcessMaxDeliver {
+			span += want
+		}
+	}
+	// Several minutes, and inside the lifetime of a processing capability.
+	require.Greater(t, span, 5*time.Minute)
+	require.Less(t, span, 15*time.Minute)
+}
+
+func TestHandleFileProcessDelivery_RedeliveryWaitsLonger(t *testing.T) {
+	msg := &fakeProcessDeliveryMessage{payload: validProcessPayload(), deliveries: 3}
+	stub := &natsTemporalClientStub{executeErr: errors.New("temporal unavailable"), calls: make(chan struct{}, 1)}
+	handleFileProcessDelivery(context.Background(), msg, stub, discardLogger())
+	require.Equal(t, []time.Duration{80 * time.Second}, msg.nakDelays)
 }
