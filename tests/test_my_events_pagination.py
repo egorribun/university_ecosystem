@@ -957,9 +957,8 @@ async def postgres_like_regexp(db_session: AsyncSession):
         """Call after the last commit: the settings belong to this transaction."""
         # No statement cache: nothing compiled with or without the flags is
         # reused here or left behind for later queries.
-        connection = await db_session.connection(
-            execution_options={"compiled_cache": None}
-        )
+        connection = await db_session.connection()
+        await connection.execution_options(compiled_cache=None)
         await connection.run_sync(
             lambda conn: conn.connection.dbapi_connection.create_function(
                 "flagged_regexp", 3, search

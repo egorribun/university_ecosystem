@@ -412,9 +412,8 @@ async def search_operators(db_session: AsyncSession):
 
     async def enable() -> None:
         """Call after the last commit: the settings belong to this transaction."""
-        connection = await db_session.connection(
-            execution_options={"compiled_cache": None}
-        )
+        connection = await db_session.connection()
+        await connection.execution_options(compiled_cache=None)
         await connection.run_sync(install)
         compiles(BinaryExpression, "sqlite")(compile_binary)
 
