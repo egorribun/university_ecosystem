@@ -387,3 +387,150 @@ def test_actual_image_selects_transport_worker_and_shared_probe() -> None:
     assert '"--worker-class", "app.server.spiffe_worker.BackendWorker"' in dockerfile
     assert '"-m", "app.server.internal_mtls", "probe", "/health/ready"' in dockerfile
     assert '"--worker-class", "uvicorn.workers.UvicornWorker"' not in dockerfile
+
+
+@pytest.mark.parametrize(
+    ("overrides", "message"),
+    [
+        (
+            {mtls.ENABLED_ENV: "enabled"},
+            "INTERNAL_HTTP_MTLS_ENABLED must be 'true' or 'false'",
+        ),
+        (
+            {mtls.SERVER_ID_ENV: IDENTITY + "\x1f"},
+            "identity configuration contains controls",
+        ),
+        (
+            {mtls.CLIENT_IDS_ENV: IDENTITY + "\x7f"},
+            "identity configuration contains controls",
+        ),
+        (
+            {mtls.SOCKET_ENV: "tcp://agent:8081"},
+            "an absolute Unix Workload API endpoint is required",
+        ),
+        (
+            {mtls.CLIENT_IDS_ENV: IDENTITY + ","},
+            "client identities must be nonempty and unique",
+        ),
+        (
+            {mtls.SERVER_ID_ENV: "spiffe://university.ecosystem"},
+            "invalid SPIFFE identity configuration",
+        ),
+        (
+            {mtls.CLIENT_IDS_ENV: IDENTITY + ",spiffe://other.domain/worker"},
+            "client identities must use the local trust domain",
+        ),
+        (
+            {mtls.CLIENT_IDS_ENV: "spiffe://university.ecosystem/other"},
+            "the local probe identity must be explicitly allowed",
+        ),
+    ],
+)
+def test_each_configuration_refusal_names_its_reason(
+    overrides: dict[str, str], message: str
+) -> None:
+    with pytest.raises(InternalHTTPMTLSConfigError) as caught:
+        mtls.load_internal_http_mtls(environment() | overrides)
+    assert str(caught.value) == message
+
+
+def test_configuration_values_are_trimmed_and_the_flag_ignores_case() -> None:
+    env = {
+        mtls.ENABLED_ENV: " True ",
+        mtls.SERVER_ID_ENV: f"  {IDENTITY}  ",
+        mtls.CLIENT_IDS_ENV: f"  {IDENTITY} , spiffe://university.ecosystem/worker ",
+        mtls.SOCKET_ENV: "  unix:/run/agent.sock  ",
+    }
+    assert mtls.load_internal_http_mtls(env) == mtls.InternalHTTPMTLSConfig(
+        "unix:/run/agent.sock",
+        IDENTITY,
+        frozenset({IDENTITY, "spiffe://university.ecosystem/worker"}),
+    )
+
+
+def test_a_missing_flag_disables_the_transport() -> None:
+    assert mtls.load_internal_http_mtls({}) is None
+
+
+@pytest.mark.parametrize("port", [1, 65535])
+def test_probe_accepts_the_outermost_ports(
+    monkeypatch: pytest.MonkeyPatch, port: int
+) -> None:
+    connection = Mock()
+    connection.getresponse.return_value.status = 200
+    factory = Mock(return_value=connection)
+    monkeypatch.setattr(mtls.http.client, "HTTPConnection", factory)
+    assert mtls.probe("/health/live", port, {})
+    factory.assert_called_once_with("127.0.0.1", port, timeout=1)
+    connection.request.assert_called_once_with("GET", "/health/live")
+
+
+def test_an_invalid_probe_target_names_the_reason() -> None:
+    with pytest.raises(InternalHTTPMTLSConfigError) as caught:
+        mtls.probe("/arbitrary", 8000, {})
+    assert str(caught.value) == "invalid health probe target"
+
+
+def test_secure_probe_uses_the_worker_context_and_the_verified_peer(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    connection = _secure_connection(monkeypatch)
+    factory = mtls.http.client.HTTPSConnection
+    source = mtls.WorkloadContexts.connect.return_value
+    deadline = Mock(wraps=mtls.chain_deadline)
+    authorize = Mock(wraps=mtls.authorize_verified_leaf)
+    monkeypatch.setattr(mtls, "chain_deadline", deadline)
+    monkeypatch.setattr(mtls, "authorize_verified_leaf", authorize)
+
+    assert mtls.probe("/health/live", 8443, environment())
+
+    factory.assert_called_once_with(
+        "127.0.0.1", 8443, timeout=1, context=source.current.return_value.context
+    )
+    connection.sock.getpeercert.assert_called_once_with(binary_form=True)
+    connection.request.assert_called_once_with("GET", "/health/live")
+    der = connection.sock.getpeercert.return_value
+    chain, checked_at = deadline.call_args.args
+    assert [item.public_bytes(Encoding.DER) for item in chain] == [der]
+    assert checked_at == NOW
+    certificate, allowed, at = authorize.call_args.args
+    assert certificate.public_bytes(Encoding.DER) == der
+    assert (allowed, at) == (frozenset({IDENTITY}), NOW)
+    mtls.datetime.now.assert_called_once_with(mtls.UTC)
+
+
+def test_probe_command_defaults_to_the_application_port(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    probe = Mock(return_value=True)
+    monkeypatch.setattr(mtls, "probe", probe)
+    assert mtls.main(["probe", "/health/live"]) == 0
+    assert mtls.main(["probe", "/health/live", "--port", "9100"]) == 0
+    assert [call.args[1] for call in probe.call_args_list] == [8000, 9100]
+
+
+@pytest.mark.parametrize(
+    "arguments",
+    [[], ["probe"], ["probe", "/arbitrary"], ["probe", "/health/live", "-x"]],
+)
+def test_probe_command_rejects_anything_else(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    arguments: list[str],
+) -> None:
+    probe = Mock(return_value=True)
+    monkeypatch.setattr(mtls, "probe", probe)
+    with pytest.raises(SystemExit) as caught:
+        mtls.main(arguments)
+    assert caught.value.code == 2
+    assert capsys.readouterr().err.startswith(
+        "usage: python -m app.server.internal_mtls"
+    )
+    probe.assert_not_called()
+
+
+def test_an_error_without_a_message_is_named_by_its_class() -> None:
+    assert mtls._error_detail(OSError()) == "error=OSError"
+    assert mtls._error_detail(mtls.http.client.HTTPException("secret")) == (
+        "error=HTTPException"
+    )
