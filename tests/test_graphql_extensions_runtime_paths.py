@@ -8,6 +8,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from graphql import GraphQLError, parse
+from redis.exceptions import ConnectionError as RedisConnectionError
 
 import app.graphql.extensions as extensions_module
 from app.graphql.extensions import (
@@ -19,6 +20,7 @@ from app.graphql.extensions import (
     _increment_user_cost,
     _load_manifest,
 )
+from tests.helpers.graphql_context import execution_context
 from tests.helpers.log_events import captured_log_events
 
 
@@ -96,11 +98,9 @@ def test_load_manifest_not_exists():
 @pytest.mark.asyncio
 async def test_persisted_query_extension_prod_not_in_manifest():
     ext = PersistedQueryExtension()
-    ext.execution_context = MagicMock()
-    ext.execution_context.query = "query { test }"
-    ext.execution_context.extensions = {
-        "persistedQuery": {"sha256Hash": "unknown_hash"}
-    }
+    ext.execution_context = execution_context(
+        "query { test }", {"persistedQuery": {"sha256Hash": "unknown_hash"}}
+    )
 
     with (
         patch("app.core.config.settings") as mock_settings,
@@ -158,8 +158,7 @@ def test_build_schema_extensions_production_adds_introspection_rule():
 @pytest.mark.asyncio
 async def test_persisted_query_extension_prod_no_query():
     ext = PersistedQueryExtension()
-    ext.execution_context = MagicMock()
-    ext.execution_context.query = None
+    ext.execution_context = execution_context(None)
 
     with (
         patch("app.core.config.settings") as mock_settings,
@@ -273,6 +272,42 @@ async def test_the_local_bucket_can_be_emptied_and_refills_with_time(empty_bucke
     assert await take(1, 100.0) == (False, 0)
     assert await take(4, 102.0) == (True, 0)
     assert await take(2, 103.0) == (True, 0)
+
+
+def _lose_the_server(monkeypatch) -> None:
+    monkeypatch.setattr(
+        "app.deps.cache.get_cache_client",
+        AsyncMock(side_effect=RedisConnectionError),
+    )
+
+
+@pytest.mark.asyncio
+async def test_without_redis_a_new_minute_starts_every_callers_count_again(
+    monkeypatch, empty_buckets
+):
+    _lose_the_server(monkeypatch)
+
+    await _increment_user_cost("a", 3, 5)
+    await _increment_user_cost("b", 3, 6)
+
+    assert await _increment_user_cost("a", 4, 6) == 4
+    assert await _increment_user_cost("b", 1, 6) == 4
+    assert await _increment_user_cost("a", 2, 7) == 2
+
+
+@pytest.mark.asyncio
+async def test_without_redis_an_overfull_cost_table_starts_over(
+    monkeypatch, empty_buckets
+):
+    _lose_the_server(monkeypatch)
+    monkeypatch.setattr(extensions_module, "_MAX_MEMORY_ENTRIES", 2)
+
+    assert await _increment_user_cost("a", 3, 5) == 3
+    assert await _increment_user_cost("b", 3, 5) == 3
+    # A table that is exactly full is kept, a fuller one starts over.
+    assert await _increment_user_cost("a", 3, 5) == 6
+    assert await _increment_user_cost("c", 3, 5) == 3
+    assert await _increment_user_cost("a", 3, 5) == 3
 
 
 def _cost_check(query: str, *, user=None, request=None) -> QueryCostExtension:

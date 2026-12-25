@@ -18,6 +18,7 @@ import strawberry
 from httpx import AsyncClient
 
 from app.auth.security import get_password_hash
+from tests.helpers.graphql_context import execution_context
 
 _TEST_PASSWORD = "TestPassword123!"  # pragma: allowlist secret
 
@@ -764,7 +765,7 @@ class TestGraphQLAdvancedCoverage:
 
         # 1. dev env bypass
         with patch("app.core.config.settings.environment", "development"):
-            exec_ctx = MagicMock()
+            exec_ctx = execution_context("query { me }")
             ext = PersistedQueryExtension()
             ext.execution_context = exec_ctx
             async for _ in ext.on_validate():
@@ -811,18 +812,18 @@ class TestGraphQLAdvancedCoverage:
             query_hash = ext_module._hash_query("query { me }")
             ext_module._query_allowlist = {query_hash: "query { me }"}
             # Send query with valid hash in extensions
-            exec_ctx = MagicMock()
-            exec_ctx.query = "query { me }"
-            exec_ctx.extensions = {"persistedQuery": {"sha256Hash": query_hash}}
+            exec_ctx = execution_context(
+                "query { me }", {"persistedQuery": {"sha256Hash": query_hash}}
+            )
             ext = PersistedQueryExtension()
             ext.execution_context = exec_ctx
             async for _ in ext.on_validate():
                 pass  # passes
 
             # 7. Allowlist lookup invalid hash -> raises GraphQLError
-            exec_ctx = MagicMock()
-            exec_ctx.query = "query { me }"
-            exec_ctx.extensions = {"persistedQuery": {"sha256Hash": "unknown_hash"}}
+            exec_ctx = execution_context(
+                "query { me }", {"persistedQuery": {"sha256Hash": "unknown_hash"}}
+            )
             ext = PersistedQueryExtension()
             ext.execution_context = exec_ctx
             with pytest.raises(GraphQLError, match="allowlist"):
@@ -833,9 +834,7 @@ class TestGraphQLAdvancedCoverage:
             query_str = "query { test }"
             query_hash = _hash_query(query_str)
             ext_module._query_allowlist = {query_hash: query_str}
-            exec_ctx = MagicMock()
-            exec_ctx.query = query_str
-            exec_ctx.extensions = None
+            exec_ctx = execution_context(query_str)
             ext = PersistedQueryExtension()
             ext.execution_context = exec_ctx
             async for _ in ext.on_validate():
@@ -843,24 +842,11 @@ class TestGraphQLAdvancedCoverage:
 
             # 9. Empty manifest fail-closed in production
             ext_module._query_allowlist = {}
-            exec_ctx = MagicMock()
+            exec_ctx = execution_context("query { me }")
             ext = PersistedQueryExtension()
             ext.execution_context = exec_ctx
             with pytest.raises(
                 GraphQLError, match="Persisted query manifest missing or unreadable"
-            ):
-                async for _ in ext.on_validate():
-                    pass
-
-            # 10. No query or sha256Hash in production raises GraphQLError
-            ext_module._query_allowlist = {"hash123": "query { me }"}
-            exec_ctx = MagicMock()
-            exec_ctx.query = None
-            exec_ctx.extensions = None
-            ext = PersistedQueryExtension()
-            ext.execution_context = exec_ctx
-            with pytest.raises(
-                GraphQLError, match="Persisted query not found in allowlist"
             ):
                 async for _ in ext.on_validate():
                     pass
