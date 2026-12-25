@@ -414,3 +414,36 @@ def test_a_cyclic_driver_cause_chain_ends_the_search() -> None:
 
     assert command_service._is_send_receipt_conflict(error) is False
     assert (first.reads, second.reads) == (1, 1)
+
+
+@pytest.mark.parametrize(
+    ("still_member", "status_code"),
+    [(False, 403), (True, 409)],
+    ids=["no-longer-a-member", "winner-expires-now"],
+)
+async def test_receipt_conflict_refusals_after_the_rollback(
+    redis, still_member: bool, status_code: int
+) -> None:
+    user_id, chat_id = uuid.uuid4(), uuid.uuid4()
+    sender, _, _, chat = _dispatcher(user_id, chat_id)
+    expired = SendReceiptState(
+        message_id=uuid.uuid4(), expires_at=_NOW, observed_at=_NOW
+    )
+    sender.repository.get_by_id = AsyncMock(side_effect=(chat, chat))
+    sender.repository.check_participant = AsyncMock(side_effect=(True, still_member))
+    sender.repository.get_send_receipt = AsyncMock(side_effect=(None, expired))
+    sender.repository.create_send_receipt = AsyncMock(side_effect=_receipt_conflict())
+
+    with pytest.raises(HTTPException) as caught:
+        await sender.send_message(
+            chat_id,
+            SimpleNamespace(id=user_id),
+            "losing attempt",
+            [],
+            "ru",
+            idempotency_key="boundary",
+        )
+
+    assert caught.value.status_code == status_code
+    if not still_member:
+        assert caught.value.detail == "Вы не участник этого чата"

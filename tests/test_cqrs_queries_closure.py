@@ -6,7 +6,7 @@ import hashlib
 import json
 from datetime import UTC, datetime
 from unittest.mock import AsyncMock, MagicMock, patch
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from fastapi import HTTPException
@@ -262,3 +262,61 @@ async def test_schedule_database_failure_propagates_even_with_matching_validator
         with pytest.raises(SQLAlchemyError, match="database unavailable"):
             await handler.handle(query)
         assert read.await_count == 2
+
+
+@pytest.mark.asyncio
+async def test_schedule_etag_is_the_digest_of_the_canonical_representation():
+    row = ScheduleDTO(
+        id=UUID("00000000-0000-0000-0000-000000000001"),
+        group_id=UUID("00000000-0000-0000-0000-000000000002"),
+        weekday="monday",
+        start_time=datetime(2026, 1, 1, 9, 0, tzinfo=UTC),
+        end_time=datetime(2026, 1, 1, 10, 30, tzinfo=UTC),
+        subject="Математика",
+        teacher="Dr. Test",
+        room="101",
+        parity="both",
+        lesson_type="lecture",
+        creator_id=None,
+        created_at=datetime(2026, 1, 1, tzinfo=UTC),
+    )
+
+    with patch("app.cqrs.queries.ScheduleRepository") as repository_type:
+        repository_type.return_value.get_by_group = AsyncMock(return_value=[row])
+        result = await GetScheduleHandler(AsyncMock()).handle(
+            GetScheduleQuery(group_id=row.group_id, locale="en", if_none_match=None)
+        )
+
+    # Keys sorted, no spaces, non-ASCII text kept: clients compare this validator.
+    canonical = (
+        '[{"created_at":"2026-01-01T00:00:00Z","creator_id":null,'
+        '"end_time":"2026-01-01T10:30:00Z",'
+        '"group_id":"00000000-0000-0000-0000-000000000002",'
+        '"id":"00000000-0000-0000-0000-000000000001",'
+        '"lesson_type":"lecture","lesson_type_display":"Lecture",'
+        '"parity":"both","room":"101","start_time":"2026-01-01T09:00:00Z",'
+        '"subject":"Математика","teacher":"Dr. Test","teacher_id":null,'
+        '"weekday":"monday"}]'
+    )
+    assert result.etag == f'"{hashlib.sha256(canonical.encode()).hexdigest()}"'
+
+
+def test_stats_payload_keeps_the_period_key_of_the_computed_stats():
+    handler = GetStatsHandler(AsyncMock(), NullCache(), AsyncMock())
+
+    result = handler._stats_result({"period_key": "semester"}, _stats_query("grades"))
+
+    assert result.payload["period_key"] == "semester"
+
+
+@pytest.mark.asyncio
+async def test_stats_summary_refuses_kinds_out_of_order():
+    handler = GetStatsHandler(AsyncMock(), NullCache(), AsyncMock())
+    queries = (
+        _stats_query("grades"),
+        _stats_query("attendance"),
+        _stats_query("participation"),
+    )
+
+    with pytest.raises(ValueError, match=r"^Invalid summary kinds$"):
+        await handler.handle_summary(queries)
