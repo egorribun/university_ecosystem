@@ -691,7 +691,7 @@ async def test_the_bridge_listens_on_the_shared_client_and_leaves_it_open(
     bridge = presence.PresencePubSub()
 
     await bridge.initialize()
-    await shared.bus.listening.wait()
+    await asyncio.wait_for(shared.bus.listening.wait(), 5)
     await bridge.initialize(_BusClient())
     await bridge.shutdown()
 
@@ -712,7 +712,7 @@ async def test_a_client_given_by_the_caller_is_used_and_not_closed(
     bridge = presence.PresencePubSub()
 
     await bridge.initialize(given)
-    await given.bus.listening.wait()
+    await asyncio.wait_for(given.bus.listening.wait(), 5)
     await bridge.shutdown()
 
     assert given.bus.channels == ["presence-test"]
@@ -761,7 +761,7 @@ async def test_an_own_client_replaces_the_shared_one_and_is_closed_at_stop(
 
     with captured_log_events(presence) as logged:
         await bridge.initialize()
-    await own[0].bus.listening.wait()
+    await asyncio.wait_for(own[0].bus.listening.wait(), 5)
     await bridge.shutdown()
 
     assert opened == [
@@ -781,34 +781,41 @@ async def test_an_own_client_replaces_the_shared_one_and_is_closed_at_stop(
 
     # The closed client is forgotten, so the next start opens a new one.
     await bridge.initialize()
-    await own[1].bus.listening.wait()
+    await asyncio.wait_for(own[1].bus.listening.wait(), 5)
     await bridge.shutdown()
     assert own[1].closed == 1
 
 
-class _SyncClosing(_BusClient):
-    aclose = None
+async def _start_on_own_client(monkeypatch: pytest.MonkeyPatch, client: _BusClient):
+    """Start a bridge that has to open its own client, and wait until it listens."""
+    from app.api.ws import presence
 
-    def close(self) -> None:
-        self.closed += 1
+    _presence_settings(monkeypatch, url="redis://cache.invalid/0")
 
+    async def shared_client() -> None:
+        raise RedisConnectionError("down")
 
-class _AsyncClosing(_BusClient):
-    aclose = None
-
-    async def close(self) -> None:
-        self.closed += 1
+    monkeypatch.setattr("app.deps.cache.get_cache_client", shared_client)
+    monkeypatch.setattr(presence.Redis, "from_url", lambda url, **options: client)
+    bridge = presence.PresencePubSub()
+    await bridge.initialize()
+    await asyncio.wait_for(client.bus.listening.wait(), 5)
+    return bridge
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("kind", [_SyncClosing, _AsyncClosing])
-async def test_an_older_own_client_is_closed_through_close(kind) -> None:
-    from app.api.ws import presence
-
+@pytest.mark.parametrize("close_kind", ["sync", "async"], ids=["sync", "async"])
+async def test_an_older_own_client_is_closed_through_close(
+    monkeypatch: pytest.MonkeyPatch, close_kind: str, started_tasks
+) -> None:
     class _Older:
+        """A client from before ``aclose``: it only has ``close``."""
+
         def __init__(self) -> None:
+            self.bus = _IdlePubSub()
+            self.pubsub = lambda: self.bus
             self.closed = 0
-            if kind is _AsyncClosing:
+            if close_kind == "async":
 
                 async def close() -> None:
                     self.closed += 1
@@ -821,8 +828,7 @@ async def test_an_older_own_client_is_closed_through_close(kind) -> None:
             self.close = close
 
     client = _Older()
-    bridge = presence.PresencePubSub()
-    bridge._redis, bridge._owns_redis = client, True
+    bridge = await _start_on_own_client(monkeypatch, client)
 
     await bridge.shutdown()
 
@@ -830,15 +836,16 @@ async def test_an_older_own_client_is_closed_through_close(kind) -> None:
 
 
 @pytest.mark.asyncio
-async def test_a_client_that_fails_to_close_is_reported_by_error_type() -> None:
+async def test_a_client_that_fails_to_close_is_reported_by_error_type(
+    monkeypatch: pytest.MonkeyPatch, started_tasks
+) -> None:
     from app.api.ws import presence
 
-    class _Failing:
+    class _Failing(_BusClient):
         async def aclose(self) -> None:
             raise OSError("socket gone")
 
-    bridge = presence.PresencePubSub()
-    bridge._redis, bridge._owns_redis = _Failing(), True
+    bridge = await _start_on_own_client(monkeypatch, _Failing())
 
     with captured_log_events(presence) as logged:
         await bridge.shutdown()
@@ -850,6 +857,41 @@ async def test_a_client_that_fails_to_close_is_reported_by_error_type() -> None:
             "positional_args": ("OSError",),
         }
     ]
+
+
+@pytest.mark.asyncio
+async def test_stopping_twice_never_closes_a_borrowed_client(
+    monkeypatch: pytest.MonkeyPatch, started_tasks
+) -> None:
+    from app.api.ws import presence
+
+    _presence_settings(monkeypatch, url=None)
+    given = _BusClient()
+    bridge = presence.PresencePubSub()
+    await bridge.initialize(given)
+    await asyncio.wait_for(given.bus.listening.wait(), 5)
+
+    await bridge.shutdown()
+    await bridge.shutdown()
+
+    assert given.closed == 0
+
+
+@pytest.mark.asyncio
+async def test_a_bridge_stopped_before_its_listener_ran_stops_quietly(
+    monkeypatch: pytest.MonkeyPatch, started_tasks
+) -> None:
+    from app.api.ws import presence
+
+    _presence_settings(monkeypatch, url=None)
+    given = _BusClient()
+    bridge = presence.PresencePubSub()
+    await bridge.initialize(given)
+
+    await bridge.shutdown()
+
+    assert given.bus.channels == []
+    assert started_tasks() == set()
 
 
 @pytest.mark.asyncio
@@ -890,15 +932,16 @@ async def test_a_remote_update_reaches_local_listeners_without_being_sent_again(
 
 
 @pytest.mark.asyncio
-async def test_the_presence_map_opens_its_own_session_when_none_is_given(
-    monkeypatch: pytest.MonkeyPatch,
+@pytest.mark.parametrize("source", ["own-session", "given-session"])
+async def test_the_presence_map_reads_through_the_session_it_has(
+    monkeypatch: pytest.MonkeyPatch, source: str
 ) -> None:
     from app.api.ws import presence
     from app.api.ws.connection_manager import manager
 
     online, away = uuid.uuid4(), uuid.uuid4()
     seen_at = datetime(2026, 5, 4, 10, 0, tzinfo=UTC)
-    opened = object()
+    opened, given = object(), object()
     asked: list[tuple[object, set[uuid.UUID]]] = []
 
     @asynccontextmanager
@@ -919,9 +962,11 @@ async def test_the_presence_map_opens_its_own_session_when_none_is_given(
     )
     monkeypatch.setattr(manager, "is_online", lambda uid: uid == online)
 
-    statuses = await presence.build_presence_map([online, away, None])
+    session = given if source == "given-session" else None
 
-    assert asked == [(opened, {online, away})]
+    statuses = await presence.build_presence_map([online, away, None], session)
+
+    assert asked == [(session or opened, {online, away})]
     assert {uid: (s.active, s.last_seen_at) for uid, s in statuses.items()} == {
         online: (True, None),
         away: (False, seen_at),
