@@ -68,6 +68,12 @@ _TASKS = pytest.mark.parametrize(
 )
 
 
+_EVENT_PREFIX = {
+    _send_auth: "password.reset_email",
+    _send_lockout: "auth.lockout_email",
+}
+
+
 def _frame_locals(error: BaseException) -> str:
     """Everything an error reporter could read from the traceback after the caller."""
     frames = []
@@ -154,6 +160,9 @@ async def test_missing_smtp_is_a_hard_error_outside_development(
     smtp_factory.assert_not_called()
     assert _ADDRESS not in f"{raised.value} {raised.value!r}"
     assert log_event.call_args.args[0] == logging.ERROR
+    assert log_event.call_args.kwargs == {
+        "extra": {"email": _ADDRESS, "error_type": "SmtpNotConfigured"}
+    }
     assert "abc123" not in repr(log_event.call_args)
 
 
@@ -186,12 +195,21 @@ async def test_insecure_authenticated_transport_is_a_hard_error(
     monkeypatch.setattr(smtp_settings, "smtp_user", "mailer")
     smtp_factory = MagicMock()
     monkeypatch.setattr(email_tasks.aiosmtplib, "SMTP", smtp_factory)
-    monkeypatch.setattr(email_tasks.email_utils, "_log_event", MagicMock())
+    log_event = MagicMock()
+    monkeypatch.setattr(email_tasks.email_utils, "_log_event", log_event)
 
     with pytest.raises(RuntimeError):
         await send()
 
     smtp_factory.assert_not_called()
+    assert log_event.call_args.args[0] == logging.ERROR
+    assert log_event.call_args.kwargs == {
+        "extra": {
+            "email": _ADDRESS,
+            "smtp_security": "none",
+            "environment": smtp_settings.environment,
+        }
+    }
 
 
 @pytest.mark.asyncio
@@ -205,6 +223,96 @@ async def test_successful_delivery_still_returns_normally(
     await _send_auth()
 
     assert client.send_message.await_count == 2
+
+
+def _sent_message(client: SimpleNamespace) -> Any:
+    return client.send_message.await_args.args[0]
+
+
+@_TASKS
+@pytest.mark.asyncio
+async def test_the_delivered_message_has_standard_headers_and_an_html_part(
+    monkeypatch: pytest.MonkeyPatch,
+    smtp_settings: SimpleNamespace,
+    send: Callable[[], Awaitable[None]],
+) -> None:
+    client = _client()
+    monkeypatch.setattr(email_tasks.aiosmtplib, "SMTP", MagicMock(return_value=client))
+
+    await send()
+
+    message = _sent_message(client)
+    assert [name for name in message.keys()][:3] == ["Subject", "From", "To"]
+    assert message["From"] == "sender@example.test"
+    assert message["To"] == _ADDRESS
+    plain, html = message.iter_parts()
+    assert str(plain["Content-Type"]).startswith("text/plain")
+    assert str(html["Content-Type"]) == 'text/html; charset="utf-8"'
+    assert "Student" in html.get_content()
+
+
+@_TASKS
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("overrides", "development", "ending", "fields"),
+    [
+        (
+            {"smtp_security": "none", "smtp_user": "mailer"},
+            False,
+            ".insecure_smtp",
+            {"smtp_security": "none", "environment": "production"},
+        ),
+        ({"smtp_host": ""}, False, ".error", {"error_type": "SmtpNotConfigured"}),
+    ],
+    ids=["insecure", "unconfigured"],
+)
+async def test_a_refused_delivery_is_reported_through_the_real_log_call(
+    monkeypatch: pytest.MonkeyPatch,
+    smtp_settings: SimpleNamespace,
+    send: Callable[[], Awaitable[None]],
+    overrides: dict[str, str],
+    development: bool,
+    ending: str,
+    fields: dict[str, str],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    for name, value in overrides.items():
+        monkeypatch.setattr(smtp_settings, name, value)
+    monkeypatch.setattr(smtp_settings, "is_development", development)
+    monkeypatch.setattr(email_tasks.aiosmtplib, "SMTP", MagicMock())
+
+    with (
+        caplog.at_level(logging.INFO, logger="app.utils.email"),
+        pytest.raises(RuntimeError, match=r"(?i)email delivery failed$"),
+    ):
+        await send()
+
+    (record,) = [r for r in caplog.records if r.getMessage().endswith(ending)]
+    assert record.getMessage() == _EVENT_PREFIX[send] + ending
+    assert record.levelno == logging.ERROR
+    assert record.email == "[REDACTED]"
+    assert {name: getattr(record, name) for name in fields} == fields
+
+
+@_TASKS
+@pytest.mark.asyncio
+async def test_the_development_stand_in_is_logged_without_address_or_token(
+    monkeypatch: pytest.MonkeyPatch,
+    smtp_settings: SimpleNamespace,
+    send: Callable[[], Awaitable[None]],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    monkeypatch.setattr(smtp_settings, "smtp_host", "")
+    monkeypatch.setattr(smtp_settings, "is_development", True)
+
+    with caplog.at_level(logging.INFO, logger="app.utils.email"):
+        await send()
+
+    (record,) = [r for r in caplog.records if r.getMessage().endswith(".fallback")]
+    assert record.getMessage() == _EVENT_PREFIX[send] + ".fallback"
+    assert record.levelno == logging.WARNING
+    assert record.email == "[REDACTED]"
+    assert "abc123" not in str(record.__dict__)
 
 
 @pytest.mark.asyncio

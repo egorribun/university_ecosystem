@@ -21,6 +21,7 @@ from app.api.ws import auth
 from app.api.ws.ticket import TICKET_KEY_PREFIX, WsTicketResponse
 from app.models.auth import ActiveSession
 from app.models.users import User
+from tests.helpers.log_events import captured_log_events
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -533,3 +534,44 @@ async def test_signed_int64_max_expiry_boundary_is_enforced(
     assert maximum_result[0].id == test_user.id
     assert maximum_result[1] == jti
     assert overflow_result == (None, None)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("revocation", "event", "level"),
+    [
+        pytest.param(
+            {"return_value": 1},
+            "WebSocket ticket session rejected by durable revocation state",
+            "debug",
+            id="revoked",
+        ),
+        pytest.param(
+            {"side_effect": OSError("store is down")},
+            "WebSocket ticket revocation verification unavailable",
+            "warning",
+            id="store-down",
+        ),
+    ],
+)
+async def test_a_ticket_refused_by_the_revocation_store_says_why(
+    revocation: dict[str, object], event: str, level: str
+) -> None:
+    from app.api.ws import auth as ws_auth
+
+    expires_at = int((datetime.now(UTC) + timedelta(hours=1)).timestamp())
+    store = AsyncMock()
+    store.getdel = AsyncMock(return_value=f"{uuid.uuid4()}:{uuid.uuid4()}:{expires_at}")
+    store.exists = AsyncMock(**revocation)
+
+    with (
+        patch(
+            "app.api.ws.auth.get_revocation_redis_client",
+            new=AsyncMock(return_value=store),
+        ),
+        captured_log_events(ws_auth) as events,
+    ):
+        result = await ws_auth.get_user_from_ticket(secrets.token_hex(32))
+
+    assert result == (None, None)
+    assert {"event": event, "log_level": level} in events

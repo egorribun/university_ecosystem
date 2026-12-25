@@ -60,13 +60,10 @@ export function useScheduleURLSync(
   const shownLinkRef = useRef<string | null>(null)
   const link = linkedGroup ? `${linkedGroup}/${params.lesson}` : null
   useEffect(() => {
-    if (!link || !linkedGroup) {
-      shownLinkRef.current = null
-      return
-    }
+    // Without a linked group there is no link, and the group counts as selected.
     if (isGroupSelected) shownLinkRef.current = link
     else if (shownLinkRef.current === link) leaveURL()
-    else if (isGroupKnown) select?.(linkedGroup)
+    else if (isGroupKnown) select?.(linkedGroup!)
   }, [link, linkedGroup, isGroupSelected, isGroupKnown, select, leaveURL])
 
   // A link to a group alone is done once the group is shown.

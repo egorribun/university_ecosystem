@@ -35,6 +35,7 @@ async def test_revoked_totp_enrollment_cannot_be_reactivated(
             db_session,
             enrollment=enrollment,
             code=pyotp.TOTP(secret).now(),
+            locale="en",
         )
 
     assert exc_info.value.status_code == 400
@@ -60,15 +61,11 @@ async def test_active_totp_confirmation_remains_retryable_with_a_valid_code(
     await db_session.commit()
 
     first_result = await complete_totp_enrollment(
-        db_session,
-        enrollment=enrollment,
-        code=pyotp.TOTP(secret).now(),
+        db_session, enrollment=enrollment, code=pyotp.TOTP(secret).now(), locale="en"
     )
     await db_session.commit()
     retry_result = await complete_totp_enrollment(
-        db_session,
-        enrollment=first_result,
-        code=pyotp.TOTP(secret).now(),
+        db_session, enrollment=first_result, code=pyotp.TOTP(secret).now(), locale="en"
     )
 
     assert retry_result.id == enrollment.id
@@ -99,9 +96,7 @@ async def test_pending_totp_confirmation_rechecks_the_one_factor_limit(
     await db_session.commit()
 
     await complete_totp_enrollment(
-        db_session,
-        enrollment=first,
-        code=pyotp.TOTP(first_secret).now(),
+        db_session, enrollment=first, code=pyotp.TOTP(first_secret).now(), locale="en"
     )
     await db_session.commit()
 
@@ -110,6 +105,7 @@ async def test_pending_totp_confirmation_rechecks_the_one_factor_limit(
             db_session,
             enrollment=second,
             code=pyotp.TOTP(second_secret).now(),
+            locale="en",
         )
 
     assert exc_info.value.status_code == 400
@@ -154,9 +150,7 @@ async def test_concurrent_pending_totp_confirmations_share_one_factor_slot(
             await asyncio.wait_for(start_together.wait(), timeout=2)
             try:
                 await complete_totp_enrollment(
-                    session,
-                    enrollment=row,
-                    code=pyotp.TOTP(secret).now(),
+                    session, enrollment=row, code=pyotp.TOTP(secret).now(), locale="en"
                 )
                 await session.commit()
                 return True

@@ -54,3 +54,167 @@ def test_ensure_provider_double_check_returns_after_another_initializer_wins():
     ):
         feature_flags._ensure_provider()
         assert feature_flags._provider_initialized is True
+
+
+async def test_ensure_provider_does_not_retry_after_import_error():
+    import builtins
+
+    original_import = builtins.__import__
+    attempts = 0
+
+    def failing_import(name, *args, **kwargs):
+        nonlocal attempts
+        if name == "openfeature.contrib.provider.flagd":
+            attempts += 1
+            raise ImportError("missing flagd")
+        return original_import(name, *args, **kwargs)
+
+    with (
+        patch.object(feature_flags, "_provider_initialized", False),
+        patch.object(feature_flags, "_provider_thread", None),
+        patch("builtins.__import__", side_effect=failing_import),
+    ):
+        await feature_flags.initialize_feature_flags()
+        await feature_flags.initialize_feature_flags()
+
+    assert attempts == 1
+
+
+async def test_ensure_provider_does_not_retry_after_construction_error():
+    provider = MagicMock(side_effect=RuntimeError("flagd unavailable"))
+    flagd_module = ModuleType("openfeature.contrib.provider.flagd")
+    flagd_module.FlagdProvider = provider
+
+    with (
+        patch.object(feature_flags, "_provider_initialized", False),
+        patch.object(feature_flags, "_provider_thread", None),
+        patch.dict(sys.modules, {"openfeature.contrib.provider.flagd": flagd_module}),
+    ):
+        await feature_flags.initialize_feature_flags()
+        await feature_flags.initialize_feature_flags()
+
+    assert provider.call_count == 1
+
+
+def test_resolver_threads_filters_live_threads_cancels_timer_and_handles_missing_attrs():
+    import threading
+
+    assert feature_flags._resolver_threads(object()) == []
+
+    stop = threading.Event()
+    live = threading.Thread(target=stop.wait, args=(5,), name="live-resolver")
+    dead = threading.Thread(target=lambda: None, name="dead-resolver")
+    non_thread_alive = SimpleNamespace(is_alive=lambda: True)
+    pending_timer = threading.Timer(60, lambda: None)
+
+    live.start()
+    dead.start()
+    dead.join(timeout=5)
+    try:
+        partial_provider = SimpleNamespace(resolver=SimpleNamespace(thread=live))
+        assert feature_flags._resolver_threads(partial_provider) == [live]
+
+        mixed_provider = SimpleNamespace(
+            resolver=SimpleNamespace(
+                monitor_thread=dead,
+                thread=live,
+                timer=non_thread_alive,
+            )
+        )
+        assert feature_flags._resolver_threads(mixed_provider) == [live]
+
+        timer_provider = SimpleNamespace(resolver=SimpleNamespace(timer=pending_timer))
+        threads = feature_flags._resolver_threads(timer_provider)
+        assert pending_timer.finished.is_set() is True
+        assert threads == []
+    finally:
+        pending_timer.cancel()
+        stop.set()
+        live.join(timeout=5)
+
+
+def test_shutdown_provider_orders_initializer_shutdown_and_resolver_joins_with_budget(
+    monkeypatch,
+):
+    import threading
+
+    monkeypatch.setattr(feature_flags.time, "monotonic", lambda: 200.0)
+    events: list[tuple[str, float | None]] = []
+    stop = threading.Event()
+    initializer = threading.Thread(target=stop.wait, args=(5,), name="flagd-init")
+    resolver_thread = threading.Thread(
+        target=stop.wait, args=(5,), name="resolver-thread"
+    )
+    initializer.start()
+    resolver_thread.start()
+    provider = SimpleNamespace(resolver=SimpleNamespace(thread=resolver_thread))
+
+    def record_join(thread: threading.Thread, deadline: float) -> None:
+        events.append((thread.name, deadline))
+
+    def record_shutdown() -> None:
+        events.append(("shutdown", None))
+
+    try:
+        with (
+            patch.object(feature_flags, "_provider_thread", initializer),
+            patch.object(feature_flags, "_join_before", side_effect=record_join),
+            patch(
+                "openfeature.api.get_client",
+                return_value=SimpleNamespace(provider=provider),
+            ),
+            patch("openfeature.api.shutdown", side_effect=record_shutdown),
+        ):
+            feature_flags._shutdown_provider()
+            assert feature_flags._provider_thread is None
+
+        assert events == [
+            ("flagd-init", 205.0),
+            ("shutdown", None),
+            ("resolver-thread", 205.0),
+        ]
+
+        events.clear()
+        with (
+            patch.object(feature_flags, "_provider_thread", None),
+            patch.object(feature_flags, "_join_before", side_effect=record_join),
+            patch(
+                "openfeature.api.get_client",
+                return_value=SimpleNamespace(provider=provider),
+            ),
+            patch("openfeature.api.shutdown", side_effect=record_shutdown),
+        ):
+            feature_flags._shutdown_provider()
+
+        assert events == [
+            ("shutdown", None),
+            ("resolver-thread", 205.0),
+        ]
+    finally:
+        stop.set()
+        initializer.join(timeout=5)
+        resolver_thread.join(timeout=5)
+
+
+async def test_shutdown_feature_flags_allows_reinitialization_after_failure(
+    monkeypatch,
+):
+    provider = MagicMock()
+    flagd_module = ModuleType("openfeature.contrib.provider.flagd")
+    flagd_module.FlagdProvider = MagicMock(return_value=provider)
+
+    monkeypatch.setattr(feature_flags, "_provider_initialized", True)
+    monkeypatch.setattr(feature_flags, "_provider_thread", None)
+    with patch.object(
+        feature_flags, "_shutdown_provider", side_effect=RuntimeError("boom")
+    ):
+        await feature_flags.shutdown_feature_flags()
+
+    with (
+        patch.dict(sys.modules, {"openfeature.contrib.provider.flagd": flagd_module}),
+        patch.object(feature_flags, "_start_provider") as start_provider,
+    ):
+        await feature_flags.initialize_feature_flags()
+
+    flagd_module.FlagdProvider.assert_called_once()
+    start_provider.assert_called_once_with(provider)

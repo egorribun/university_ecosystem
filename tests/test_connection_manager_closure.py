@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
+import asyncio
 import uuid
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, contextmanager, nullcontext
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -482,3 +483,455 @@ async def test_send_to_user_drops_connections_without_session_identity() -> None
     anonymous.send_json.assert_not_awaited()
     closing_fails.send_json.assert_not_awaited()
     assert user_id not in manager.active_connections
+
+
+class _YieldOnce:
+    """Awaitable that yields control to the event loop once without timers."""
+
+    def __await__(self):
+        yield
+
+
+async def _contend(primitive) -> int:
+    """Exhaust a lock or semaphore, queue one waiter and give everything back."""
+    permits = 0
+    while not primitive.locked():
+        await primitive.acquire()
+        permits += 1
+    waiter = asyncio.ensure_future(primitive.acquire())
+    await _YieldOnce()
+    primitive.release()
+    await waiter
+    for _ in range(permits):
+        primitive.release()
+    return permits
+
+
+def test_lazy_locks_stay_usable_under_contention_in_a_later_event_loop() -> None:
+    from app.api.ws import connection_manager as module
+
+    manager = module.ConnectionManager()
+
+    async def contend_all() -> list[int]:
+        return [
+            await _contend(module._get_room_semaphores_lock()),
+            await _contend(module._get_presence_semaphore()),
+            await _contend(manager._get_lock()),
+        ]
+
+    # A primitive kept from an earlier loop raises as soon as a waiter queues.
+    assert asyncio.run(contend_all()) == [1, 20, 1]
+    assert asyncio.run(contend_all()) == [1, 20, 1]
+
+
+@pytest.mark.asyncio
+async def test_room_semaphore_evicts_oldest_entry_at_capacity(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.api.ws import connection_manager as module
+
+    saved_rooms = dict(module._room_semaphores)
+    saved_lock = module._room_semaphores_lock
+    saved_lock_loop = module._room_semaphores_lock_loop
+    try:
+        module._room_semaphores.clear()
+        module._room_semaphores_lock = None
+        module._room_semaphores_lock_loop = None
+        monkeypatch.setattr(module, "_MAX_ROOM_SEMAPHORES", 2)
+
+        first = await module._get_room_semaphore("room-1")
+        second = await module._get_room_semaphore("room-2")
+        third = await module._get_room_semaphore("room-3")
+
+        assert first is not third
+        assert set(module._room_semaphores) == {"room-2", "room-3"}
+        assert module._room_semaphores["room-2"] is second
+        assert await _contend(third) == 5
+    finally:
+        module._room_semaphores_lock = saved_lock
+        module._room_semaphores_lock_loop = saved_lock_loop
+        module._room_semaphores.clear()
+        module._room_semaphores.update(saved_rooms)
+
+
+@pytest.mark.asyncio
+async def test_participant_lookup_uses_injected_factory_without_global_fallback() -> (
+    None
+):
+    from app.api.ws import connection_manager as module
+
+    chat_id = uuid.uuid4()
+    participant = uuid.uuid4()
+    injected_session = object()
+    seen_sessions: list[object] = []
+
+    @asynccontextmanager
+    async def injected_factory():
+        yield injected_session
+
+    def build_repo(session: object) -> MagicMock:
+        seen_sessions.append(session)
+        repo = MagicMock()
+        repo.get_participants = AsyncMock(return_value=[participant])
+        return repo
+
+    def fail_global_fallback():
+        raise AssertionError("global async_session fallback must not be used")
+
+    manager = module.ConnectionManager(session_factory=injected_factory)
+    with (
+        patch.object(module, "ChatRepository", side_effect=build_repo),
+        patch("app.core.database.async_session", side_effect=fail_global_fallback),
+    ):
+        assert await manager._get_chat_participants(chat_id) == [participant]
+
+    assert seen_sessions == [injected_session]
+
+
+@pytest.mark.asyncio
+async def test_participant_lookup_with_borrowed_session_checks_freshness_under_no_autoflush() -> (
+    None
+):
+    from app.api.ws import connection_manager as module
+
+    chat_id = uuid.uuid4()
+    participant = uuid.uuid4()
+    events: list[str] = []
+    no_autoflush_active = False
+
+    class BorrowedSession:
+        @property
+        def no_autoflush(self):
+            @contextmanager
+            def _ctx():
+                nonlocal no_autoflush_active
+                no_autoflush_active = True
+                events.append("enter_no_autoflush")
+                try:
+                    yield self
+                finally:
+                    no_autoflush_active = False
+                    events.append("exit_no_autoflush")
+
+            return _ctx()
+
+    borrowed = BorrowedSession()
+
+    async def check_fresh(session: object) -> None:
+        assert session is borrowed
+        assert no_autoflush_active is False
+        events.append("require_fresh")
+
+    def build_repo(session: object) -> MagicMock:
+        assert session is borrowed
+
+        async def get_participants(requested_chat_id: uuid.UUID) -> list[uuid.UUID]:
+            assert requested_chat_id == chat_id
+            assert no_autoflush_active is True
+            events.append("get_participants")
+            return [participant]
+
+        repo = MagicMock()
+        repo.get_participants = get_participants
+        return repo
+
+    def fail_factory():
+        raise AssertionError("session factory must not be used for borrowed session")
+
+    manager = module.ConnectionManager(session_factory=fail_factory)
+    with (
+        patch.object(module, "require_fresh_ws_reads", side_effect=check_fresh),
+        patch.object(module, "ChatRepository", side_effect=build_repo),
+        patch("app.core.database.async_session", side_effect=fail_factory),
+    ):
+        assert await manager._get_chat_participants(chat_id, borrowed) == [participant]
+
+    assert events == [
+        "require_fresh",
+        "enter_no_autoflush",
+        "get_participants",
+        "exit_no_autoflush",
+    ]
+
+
+@pytest.mark.asyncio
+async def test_broadcast_to_chat_with_borrowed_session_serializes_and_delivers() -> (
+    None
+):
+    from app.api.ws import connection_manager as module
+
+    chat_id = uuid.uuid4()
+    user_a = uuid.uuid4()
+    user_b = uuid.uuid4()
+    socket_a = AsyncMock(spec=WebSocket)
+    socket_b = AsyncMock(spec=WebSocket)
+    in_flight = 0
+    max_in_flight = 0
+    saved_rooms = dict(module._room_semaphores)
+    saved_lock = module._room_semaphores_lock
+    saved_lock_loop = module._room_semaphores_lock_loop
+
+    borrowed = SimpleNamespace(no_autoflush=nullcontext())
+
+    async def validate(
+        user_id: uuid.UUID, jti: str, session: object, db_lock: asyncio.Lock
+    ) -> bool:
+        nonlocal in_flight, max_in_flight
+        assert session is borrowed
+        async with db_lock:
+            in_flight += 1
+            max_in_flight = max(max_in_flight, in_flight)
+            await _YieldOnce()
+            in_flight -= 1
+        return True
+
+    broker = SimpleNamespace(publish_core=AsyncMock())
+    cfg = SimpleNamespace(
+        ws_max_connections_per_user=2,
+        ws_message_rate=10.0,
+        ws_message_burst=10.0,
+    )
+    repo = MagicMock()
+    repo.get_participants = AsyncMock(return_value=[user_a, user_b])
+    message = {"type": "chat.message", "text": "hello"}
+
+    try:
+        module._room_semaphores.clear()
+        module._room_semaphores_lock = None
+        module._room_semaphores_lock_loop = None
+        manager = module.ConnectionManager()
+        with patch.object(module, "settings", cfg):
+            assert await manager.connect(socket_a, user_a, session_jti="jti-a") is True
+            assert await manager.connect(socket_b, user_b, session_jti="jti-b") is True
+
+        with (
+            patch.object(module, "ChatRepository", return_value=repo),
+            patch.object(module, "validate_borrowed_ws_session", validate),
+            patch.object(module, "require_fresh_ws_reads", AsyncMock()),
+            patch("app.core.nats_broker.broker", broker),
+        ):
+            sent = await manager.broadcast_to_chat(
+                chat_id, message, db_session=borrowed
+            )
+
+        assert sent == 2
+        assert max_in_flight == 1
+        socket_a.send_json.assert_awaited_once_with(
+            {"type": "chat.message", "text": "hello"}
+        )
+        socket_b.send_json.assert_awaited_once_with(
+            {"type": "chat.message", "text": "hello"}
+        )
+        broker.publish_core.assert_awaited_once_with(
+            f"chat.{chat_id}",
+            {
+                "type": "chat.message",
+                "room": str(chat_id),
+                "audience": sorted([str(user_a), str(user_b)]),
+                "payload": {"type": "chat.message", "text": "hello"},
+            },
+            strict=False,
+        )
+    finally:
+        module._room_semaphores_lock = saved_lock
+        module._room_semaphores_lock_loop = saved_lock_loop
+        module._room_semaphores.clear()
+        module._room_semaphores.update(saved_rooms)
+
+
+@pytest.mark.asyncio
+async def test_broadcast_to_chat_isolates_unexpected_recipient_error() -> None:
+    from app.api.ws import connection_manager as module
+
+    chat_id = uuid.uuid4()
+    failing_user = uuid.uuid4()
+    healthy_user = uuid.uuid4()
+    failing_socket = AsyncMock(spec=WebSocket)
+    failing_socket.send_json.side_effect = ValueError("unexpected encode failure")
+    healthy_socket = AsyncMock(spec=WebSocket)
+    broker = SimpleNamespace(publish_core=AsyncMock())
+    cfg = SimpleNamespace(
+        ws_max_connections_per_user=2,
+        ws_message_rate=10.0,
+        ws_message_burst=10.0,
+    )
+    repo = MagicMock()
+    repo.get_participants = AsyncMock(return_value=[failing_user, healthy_user])
+
+    @asynccontextmanager
+    async def session_factory():
+        yield object()
+
+    manager = module.ConnectionManager(session_factory=session_factory)
+    with patch.object(module, "settings", cfg):
+        assert (
+            await manager.connect(failing_socket, failing_user, session_jti="jti-1")
+            is True
+        )
+        assert (
+            await manager.connect(healthy_socket, healthy_user, session_jti="jti-2")
+            is True
+        )
+
+    with (
+        patch.object(module, "ChatRepository", return_value=repo),
+        patch.object(
+            module,
+            "_resolve_user_from_ids",
+            new=AsyncMock(return_value=(SimpleNamespace(id=healthy_user), "jti")),
+        ),
+        patch("app.core.nats_broker.broker", broker),
+    ):
+        sent = await manager.broadcast_to_chat(chat_id, {"type": "notice"})
+
+    assert sent == 1
+    healthy_socket.send_json.assert_awaited_once_with({"type": "notice"})
+    broker.publish_core.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_send_to_user_with_borrowed_session_closes_revoked_socket() -> None:
+    from app.api.ws import connection_manager as module
+
+    user_id = uuid.uuid4()
+    socket = AsyncMock(spec=WebSocket)
+    cfg = SimpleNamespace(
+        ws_max_connections_per_user=2,
+        ws_message_rate=10.0,
+        ws_message_burst=10.0,
+    )
+    manager = module.ConnectionManager()
+    with patch.object(module, "settings", cfg):
+        assert await manager.connect(socket, user_id, session_jti="revoked-jti") is True
+
+    with patch.object(
+        module,
+        "validate_borrowed_ws_session",
+        new=AsyncMock(return_value=False),
+    ):
+        sent = await manager.send_to_user(
+            user_id, {"type": "update"}, db_session=object()
+        )
+
+    assert sent == 0
+    socket.close.assert_awaited_once_with(
+        code=4001, reason="Session expired or revoked"
+    )
+    socket.send_json.assert_not_awaited()
+    assert manager.is_online(user_id) is False
+
+
+@pytest.mark.asyncio
+async def test_broadcast_presence_isolates_unexpected_error_and_delivers_payload() -> (
+    None
+):
+    from app.api.ws import connection_manager as module
+
+    actor_id = uuid.uuid4()
+    failing_recipient = uuid.uuid4()
+    healthy_recipient = uuid.uuid4()
+    failing_socket = AsyncMock(spec=WebSocket)
+    failing_socket.send_json.side_effect = ValueError("unexpected frame error")
+    healthy_socket = AsyncMock(spec=WebSocket)
+    pubsub = SimpleNamespace(publish=AsyncMock())
+    seen_at = datetime(2026, 6, 1, 12, 0, tzinfo=UTC)
+    cfg = SimpleNamespace(
+        ws_max_connections_per_user=2,
+        ws_message_rate=10.0,
+        ws_message_burst=10.0,
+        presence_ping_min_interval_seconds=0,
+    )
+    saved_presence = module._PRESENCE_SEMAPHORE
+    saved_presence_loop = module._PRESENCE_SEMAPHORE_LOOP
+
+    try:
+        module._PRESENCE_SEMAPHORE = None
+        module._PRESENCE_SEMAPHORE_LOOP = None
+        manager = module.ConnectionManager()
+        with patch.object(module, "settings", cfg):
+            assert (
+                await manager.connect(
+                    failing_socket, failing_recipient, session_jti="jti-fail"
+                )
+                is True
+            )
+            assert (
+                await manager.connect(
+                    healthy_socket, healthy_recipient, session_jti="jti-ok"
+                )
+                is True
+            )
+            with (
+                patch.object(
+                    module,
+                    "_resolve_user_from_ids",
+                    new=AsyncMock(return_value=(SimpleNamespace(id=actor_id), "jti")),
+                ),
+                patch(
+                    "app.api.ws.presence._get_presence_audience",
+                    new=AsyncMock(return_value=[failing_recipient, healthy_recipient]),
+                ),
+                patch("app.api.ws.presence.presence_pubsub", pubsub),
+            ):
+                sent = await manager.broadcast_presence(
+                    actor_id, True, seen_at, source="ws"
+                )
+
+        assert sent == 1
+        healthy_socket.send_json.assert_awaited_once_with(
+            {
+                "type": "presence",
+                "user_id": str(actor_id),
+                "active": True,
+                "last_seen": "2026-06-01T12:00:00+00:00",
+            }
+        )
+        pubsub.publish.assert_awaited_once_with(
+            {
+                "type": "presence",
+                "user_id": actor_id,
+                "active": True,
+                "last_seen": "2026-06-01T12:00:00+00:00",
+            }
+        )
+    finally:
+        module._PRESENCE_SEMAPHORE = saved_presence
+        module._PRESENCE_SEMAPHORE_LOOP = saved_presence_loop
+
+
+@pytest.mark.asyncio
+async def test_disconnect_clears_room_semaphores_only_after_last_user_leaves() -> None:
+    from app.api.ws import connection_manager as module
+
+    user_a = uuid.uuid4()
+    user_b = uuid.uuid4()
+    socket_a = AsyncMock(spec=WebSocket)
+    socket_b = AsyncMock(spec=WebSocket)
+    cfg = SimpleNamespace(
+        ws_max_connections_per_user=2,
+        ws_message_rate=10.0,
+        ws_message_burst=10.0,
+    )
+    saved_rooms = dict(module._room_semaphores)
+    saved_lock = module._room_semaphores_lock
+    saved_lock_loop = module._room_semaphores_lock_loop
+    try:
+        module._room_semaphores.clear()
+        module._room_semaphores_lock = None
+        module._room_semaphores_lock_loop = None
+        await module._get_room_semaphore("active-room")
+        manager = module.ConnectionManager()
+        with patch.object(module, "settings", cfg):
+            assert await manager.connect(socket_a, user_a, session_jti="jti-a") is True
+            assert await manager.connect(socket_b, user_b, session_jti="jti-b") is True
+
+        assert await manager.disconnect(socket_a) == user_a
+        assert "active-room" in module._room_semaphores
+
+        assert await manager.disconnect(socket_b) == user_b
+        assert module._room_semaphores == {}
+    finally:
+        module._room_semaphores_lock = saved_lock
+        module._room_semaphores_lock_loop = saved_lock_loop
+        module._room_semaphores.clear()
+        module._room_semaphores.update(saved_rooms)

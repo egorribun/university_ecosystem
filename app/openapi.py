@@ -16,7 +16,7 @@ def _humanize(value: str) -> str:
 
 
 def _derive_tag_from_path(path: str) -> str:
-    parts = [part for part in path.strip("/").split("/") if part]
+    parts = [part for part in path.split("/") if part]
     if parts[:2] == ["api", "v1"] and len(parts) > 2:
         return parts[2]
     return parts[0] if parts else "root"

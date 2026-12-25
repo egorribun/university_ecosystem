@@ -120,12 +120,12 @@ def test_verify_token_invalid_structure(sample_attendance, fixed_now):
     ensure_secret_material(sample_attendance)
 
     # No dots
-    with pytest.raises(AttendanceTokenInvalid, match="Token structure is invalid"):
+    with pytest.raises(AttendanceTokenInvalid, match=r"^Token structure is invalid$"):
         verify_token("nodotsintoken", sample_attendance, now=fixed_now)
 
     # Too many dots - raises non-canonical signature because of multiple dots in signature_b64
     with pytest.raises(
-        AttendanceTokenInvalid, match="Token signature encoding is non-canonical"
+        AttendanceTokenInvalid, match=r"^Token signature encoding is non-canonical$"
     ):
         verify_token("too.many.dots.here", sample_attendance, now=fixed_now)
 
@@ -134,7 +134,7 @@ def test_verify_token_invalid_payload_encoding(sample_attendance, fixed_now):
     ensure_secret_material(sample_attendance)
     # Bad base64 alphabet characters will fail canonical check
     with pytest.raises(
-        AttendanceTokenInvalid, match="Token payload encoding is non-canonical"
+        AttendanceTokenInvalid, match=r"^Token payload encoding is non-canonical$"
     ):
         verify_token("invalid_b64***.signature", sample_attendance, now=fixed_now)
 
@@ -145,7 +145,7 @@ def test_verify_token_non_canonical_payload(sample_attendance, fixed_now):
     # Non-canonical base64: standard b64 instead of urlsafe, or trailing padding characters left in place
     non_canonical_payload = base64.b64encode(payload_bytes).decode("ascii")
     with pytest.raises(
-        AttendanceTokenInvalid, match="Token payload encoding is non-canonical"
+        AttendanceTokenInvalid, match=r"^Token payload encoding is non-canonical$"
     ):
         verify_token(
             f"{non_canonical_payload}.signature", sample_attendance, now=fixed_now
@@ -174,7 +174,7 @@ def test_verify_token_non_canonical_signature(sample_attendance, fixed_now):
     # Append padding to the signature to make it non-canonical
     non_canonical_sig = signature_b64 + "="
     with pytest.raises(
-        AttendanceTokenInvalid, match="Token signature encoding is non-canonical"
+        AttendanceTokenInvalid, match=r"^Token signature encoding is non-canonical$"
     ):
         verify_token(
             f"{payload_b64}.{non_canonical_sig}", sample_attendance, now=fixed_now
@@ -302,10 +302,46 @@ def test_verify_token_expired(sample_attendance, fixed_now):
     # So it expires at timestamp >= 1767269400.
     # Let's verify at timestamp 1767269400.
     expired_time = datetime.datetime.fromtimestamp(1767269400, datetime.UTC)
-    with pytest.raises(AttendanceTokenExpired, match="Token has expired"):
+    with pytest.raises(AttendanceTokenExpired, match=r"^Token has expired$"):
         verify_token(token, sample_attendance, now=expired_time)
 
     # Within grace window should pass (timestamp 1767269399)
     grace_time = datetime.datetime.fromtimestamp(1767269399, datetime.UTC)
     payload = verify_token(token, sample_attendance, now=grace_time)
     assert payload.user_id == sample_attendance.user_id
+
+
+def test_server_secret_rejects_whitespace_and_falls_back_to_secret_key(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(settings, "attendance_token_secret", "   ")
+    monkeypatch.setattr(settings, "secret_key", "  \t  ")
+    with pytest.raises(AttendanceTokenError) as exc_info:
+        compute_secret_hmac("badge-material")
+    assert str(exc_info.value) == "Attendance token secret is not configured"
+
+    monkeypatch.setattr(settings, "attendance_token_secret", "")
+    monkeypatch.setattr(settings, "secret_key", "fallback-signing-key")
+    digest_via_fallback = compute_secret_hmac("badge-material")
+
+    monkeypatch.setattr(settings, "attendance_token_secret", "fallback-signing-key")
+    monkeypatch.setattr(settings, "secret_key", "unused-other-key")
+    assert compute_secret_hmac("badge-material") == digest_via_fallback
+
+
+def test_payload_encode_outputs_sorted_compact_json_bytes() -> None:
+    badge_value = "badge-alpha"
+    payload = AttendanceTokenPayload(
+        purpose=TOKEN_PURPOSE,
+        event_id=uuid.UUID("d03e5d4f-2ebb-48b7-baf6-a2c9676ffc5e"),
+        user_id=uuid.UUID("53596bea-03c9-4dc0-a92d-a3960744b14d"),
+        secret=badge_value,
+        issued_at=100,
+        expires_at=400,
+    )
+    assert payload.encode() == (
+        b'{"eid":"d03e5d4f-2ebb-48b7-baf6-a2c9676ffc5e",'
+        b'"exp":400,"iat":100,"sec":"badge-alpha",'
+        b'"sub":"event_attendance",'
+        b'"uid":"53596bea-03c9-4dc0-a92d-a3960744b14d"}'
+    )

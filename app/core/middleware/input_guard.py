@@ -73,7 +73,7 @@ class NulCharacterGuardMiddleware:
             if message["type"] != "http.request":
                 return messages, b"".join(chunks)
             chunks.append(message.get("body", b""))
-            if not message.get("more_body", False):
+            if not message.get("more_body"):
                 return messages, b"".join(chunks)
 
     @staticmethod

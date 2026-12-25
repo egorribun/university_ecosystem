@@ -1500,4 +1500,24 @@ describe("ChatWindow motion and layout mutation contract", () => {
     const pill = screen.getByTestId("reaction-👍")
     expect(() => fireEvent.click(pill)).not.toThrow()
   })
+
+  it("watches the reader's scrolling without holding the browser's scroll back", () => {
+    const listen = vi.spyOn(HTMLElement.prototype, "addEventListener")
+    const messages = [
+      { id: "1", text: "Hello", sender: "contact" as const, time: "10:00" },
+    ] as unknown as Parameters<typeof ChatWindow>[0]["messages"]
+
+    render(<ChatWindow messages={messages} />)
+
+    const list = screen.getByRole("log")
+    for (const type of ["wheel", "touchmove"]) {
+      const passive = listen.mock.calls.flatMap(([event, , options], index) =>
+        event === type && listen.mock.instances[index] === list ? [options] : []
+      )
+      // A listener that could cancel these would make the browser wait for it.
+      expect(passive.length).toBeGreaterThan(0)
+      for (const options of passive) expect(options).toEqual({ passive: true })
+    }
+    listen.mockRestore()
+  })
 })
