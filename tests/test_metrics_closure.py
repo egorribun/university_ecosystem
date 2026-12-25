@@ -10,7 +10,17 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from opentelemetry import metrics as otel_metrics
+from opentelemetry.sdk import metrics as otel_sdk_metrics
+from prometheus_client import CollectorRegistry, Counter, Gauge, Histogram
 from starlette.requests import Request
+
+from app.core import metrics as metrics_module
+from app.core.config import settings
+from tests.helpers.log_events import captured_log_events
+from tests.helpers.synthetic_credentials import make_test_password
+
+_SCRAPE, _OTHER = make_test_password(), make_test_password()
 
 
 def _request(
@@ -967,14 +977,6 @@ def test_metrics_branch_matrix_for_optional_guards(monkeypatch) -> None:
     ):
         assert list(metrics._iter_allowlist()) == ["127.0.0.1"]
 
-    with (
-        patch.object(metrics, "ip_network", side_effect=ValueError),
-        patch.object(
-            metrics, "ip_address", return_value=SimpleNamespace(is_loopback=True)
-        ),
-    ):
-        assert metrics._is_loopback_value("loopback-with-scope") is True
-
     route = SimpleNamespace(
         router=SimpleNamespace(prefix=None), owner=SimpleNamespace(prefix="/owner")
     )
@@ -1373,3 +1375,550 @@ async def test_cache_metrics_probe_the_actual_redis_layer(tiered, available):
         entries.set.assert_not_called()
         memory.set.assert_not_called()
         record_command.assert_called_once_with("ping", 0.0, success=False)
+
+
+@pytest.fixture
+def registry(monkeypatch: pytest.MonkeyPatch) -> CollectorRegistry:
+    """Real collectors in a registry of their own, under the module's names."""
+    fresh = CollectorRegistry()
+
+    def collector(name, kind, metric, *labels):
+        monkeypatch.setattr(
+            metrics_module,
+            name,
+            kind(metric, metric, labelnames=labels, registry=fresh),
+        )
+
+    http = ("method", "path")
+    collector("_REQUEST_COUNT", Counter, "requests", *http, "status")
+    collector("_REQUEST_DURATION", Histogram, "duration", *http)
+    collector("_ROUTER_DURATION", Histogram, "router_duration", "router", *http)
+    collector("_ROUTER_ERRORS", Counter, "router_errors", "router", *http, "status")
+    collector("_HEALTH_CHECK_DURATION", Histogram, "probe", "component")
+    collector("_HEALTH_CHECK_STATUS", Counter, "probes", "component", "status")
+    collector("_REDIS_COMMAND_DURATION", Histogram, "redis", "command")
+    collector("_REDIS_COMMAND_ERRORS", Counter, "redis_errors", "command")
+    collector("_DB_OPERATION_DURATION", Histogram, "db", "operation")
+    collector("_DB_OPERATION_ERRORS", Counter, "db_errors", "operation")
+    collector("_CACHE_HITS", Counter, "hits", "backend")
+    collector("_CACHE_MISSES", Counter, "misses", "backend")
+    collector("_CIRCUIT_BREAKER_STATE", Gauge, "breaker", "service")
+    collector("_GPU_LOAD", Gauge, "gpu", "index", "name")
+    return fresh
+
+
+def test_the_factory_registers_what_it_was_asked_for(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    fresh = CollectorRegistry()
+    monkeypatch.setattr(metrics_module, "REGISTRY", fresh)
+
+    created = metrics_module._get_or_create_metric(
+        Counter, "made", "How often it was made", labelnames=("by",)
+    )
+    created.labels(by="hand").inc()
+
+    (family,) = fresh.collect()
+    assert family.documentation == "How often it was made"
+    assert fresh.get_sample_value("made_total", {"by": "hand"}) == 1
+
+
+@pytest.mark.parametrize(
+    ("status", "errors"), [(200, None), (503, 1)], ids=["ok", "server-error"]
+)
+async def test_a_request_is_counted_once_under_its_route(
+    registry, monkeypatch: pytest.MonkeyPatch, status: int, errors: int | None
+) -> None:
+    clock = iter([10.0, 10.25])
+    monkeypatch.setattr(
+        metrics_module, "time", SimpleNamespace(perf_counter=lambda: next(clock))
+    )
+    scope = _request().scope
+    scope["method"] = "post"
+    scope["route"] = SimpleNamespace(
+        path="/items/{id}", owner=SimpleNamespace(prefix="/items")
+    )
+
+    async def app(call_scope, receive, send) -> None:
+        await send({"type": "http.response.start", "status": status, "headers": []})
+        await send({"type": "http.response.body", "body": b""})
+
+    await metrics_module.PrometheusRequestMetricsMiddleware(app)(
+        scope, AsyncMock(), AsyncMock()
+    )
+
+    request = {"method": "POST", "path": "/items/{id}"}
+    routed = {"router": "/items", **request}
+    value = registry.get_sample_value
+    assert value("requests_total", {**request, "status": str(status)}) == 1
+    assert value("duration_sum", request) == 0.25
+    assert value("router_duration_sum", routed) == 0.25
+    labels = {**routed, "status": str(status)}
+    assert value("router_errors_total", labels) == errors
+
+
+async def test_a_request_that_never_answered_counts_as_a_server_error(
+    registry,
+) -> None:
+    async def app(call_scope, receive, send) -> None:
+        raise RuntimeError("handler failed")
+
+    with pytest.raises(RuntimeError):
+        await metrics_module.PrometheusRequestMetricsMiddleware(app)(
+            _request().scope, AsyncMock(), AsyncMock()
+        )
+
+    labels = {"method": "GET", "path": "unmatched", "status": "500"}
+    assert registry.get_sample_value("requests_total", labels) == 1
+
+
+@pytest.mark.parametrize("missing", ["_REQUEST_COUNT", "_REQUEST_DURATION"])
+async def test_without_one_request_collector_requests_still_pass(
+    registry, monkeypatch: pytest.MonkeyPatch, missing: str
+) -> None:
+    monkeypatch.setattr(metrics_module, missing, None)
+    app = AsyncMock()
+
+    await metrics_module.PrometheusRequestMetricsMiddleware(app)(
+        _request().scope, AsyncMock(), AsyncMock()
+    )
+
+    app.assert_awaited_once()
+
+
+def test_a_route_without_path_or_prefix_falls_back() -> None:
+    request = _request()
+    request.scope["route"] = SimpleNamespace(router=SimpleNamespace())
+
+    assert metrics_module._resolve_path_template(request) == "unmatched"
+    assert metrics_module._resolve_router_label(request) == "root"
+
+
+@pytest.mark.parametrize(
+    ("record", "name"),
+    [
+        (metrics_module.record_cache_hit, "hits_total"),
+        (metrics_module.record_cache_miss, "misses_total"),
+    ],
+)
+def test_cache_lookups_count_against_redis_by_default(
+    registry, record, name: str
+) -> None:
+    record()
+
+    assert registry.get_sample_value(name, {"backend": "redis"}) == 1
+
+
+@pytest.mark.parametrize(
+    ("state", "value"),
+    [("closed", 0), ("open", 1), ("half_open", 2), ("unheard-of", -1)],
+)
+def test_each_circuit_state_has_its_number(registry, state: str, value: int) -> None:
+    metrics_module.record_circuit_breaker_state("search", state)
+
+    assert registry.get_sample_value("breaker", {"service": "search"}) == value
+
+
+@pytest.mark.parametrize("elapsed", [0.5, -0.5], ids=["elapsed", "clock-ran-back"])
+@pytest.mark.parametrize("success", [True, False])
+def test_timed_operations_are_observed_and_failures_counted(
+    registry, elapsed: float, success: bool
+) -> None:
+    metrics_module.record_redis_command("get", elapsed, success=success)
+    metrics_module.record_db_operation("read", elapsed, success=success)
+    metrics_module.record_health_probe("db", "ok", elapsed)
+
+    value = registry.get_sample_value
+    observed = max(elapsed, 0.0)
+    assert value("redis_sum", {"command": "get"}) == observed
+    assert value("db_sum", {"operation": "read"}) == observed
+    assert value("probe_sum", {"component": "db"}) == observed
+    assert value("probes_total", {"component": "db", "status": "ok"}) == 1
+    errors = None if success else 1
+    assert value("redis_errors_total", {"command": "get"}) == errors
+    assert value("db_errors_total", {"operation": "read"}) == errors
+
+
+@pytest.mark.parametrize(
+    ("collector", "record", "event"),
+    [
+        (
+            "_HEALTH_CHECK_DURATION",
+            lambda: metrics_module.record_health_probe("db", "ok", 1.0),
+            "Failed to record health check duration",
+        ),
+        (
+            "_HEALTH_CHECK_STATUS",
+            lambda: metrics_module.record_health_probe("db", "ok", 1.0),
+            "Failed to record health check status",
+        ),
+        (
+            "_REDIS_COMMAND_DURATION",
+            lambda: metrics_module.record_redis_command("get", 1.0, success=True),
+            "Failed to record redis command duration",
+        ),
+        (
+            "_REDIS_COMMAND_ERRORS",
+            lambda: metrics_module.record_redis_command("get", 1.0, success=False),
+            "Failed to record redis command error",
+        ),
+        (
+            "_DB_OPERATION_DURATION",
+            lambda: metrics_module.record_db_operation("read", 1.0, success=True),
+            "Failed to record db operation duration",
+        ),
+        (
+            "_DB_OPERATION_ERRORS",
+            lambda: metrics_module.record_db_operation("read", 1.0, success=False),
+            "Failed to record db operation error",
+        ),
+        (
+            "_SPICEDB_WATCH_EVENTS",
+            lambda: metrics_module.record_spicedb_watch_event(),
+            "Failed to record SpiceDB watch event",
+        ),
+        (
+            "_WS_HUB_SESSIONS_REVOKED",
+            lambda: metrics_module.record_ws_hub_session_revoked(),
+            "Failed to record ws_hub session revoked",
+        ),
+    ],
+)
+def test_a_failing_collector_is_reported_with_its_cause(
+    registry, monkeypatch: pytest.MonkeyPatch, collector: str, record, event: str
+) -> None:
+    broken = MagicMock()
+    broken.labels.side_effect = ValueError("collector is broken")
+    monkeypatch.setattr(metrics_module, collector, broken)
+
+    with captured_log_events(metrics_module) as events:
+        record()
+
+    assert events == [{"event": event, "log_level": "debug", "exc_info": True}]
+
+
+@pytest.mark.parametrize(
+    ("client", "allowed"), [("10.9.9.9", True), ("11.0.0.1", False)]
+)
+def test_an_allowlisted_network_may_be_written_with_host_bits(
+    monkeypatch: pytest.MonkeyPatch, client: str, allowed: bool
+) -> None:
+    monkeypatch.setattr(settings, "metrics_allowlist", "10.1.2.3/8")
+
+    assert metrics_module._is_allowed(_request(client=(client, 1))) is allowed
+
+
+@pytest.mark.parametrize(
+    ("entry", "loopback"),
+    [
+        ("127.0.0.1/8", True),
+        ("::1", True),
+        ("LocalHost", True),
+        ("10.0.0.1/8", False),
+        ("scraper.internal", False),
+    ],
+)
+def test_loopback_entries_are_recognised(entry: str, loopback: bool) -> None:
+    assert metrics_module._is_loopback_value(entry) is loopback
+
+
+def _basic(pair: str) -> dict[str, str]:
+    return {"Authorization": f"Basic {base64.b64encode(pair.encode()).decode()}"}
+
+
+@pytest.mark.parametrize(
+    ("username", "password", "pair"),
+    [("scraper", "", "scraper:"), ("", _SCRAPE, f":{_SCRAPE}")],
+    ids=["no-password", "no-username"],
+)
+def test_half_configured_credentials_admit_nobody(
+    monkeypatch: pytest.MonkeyPatch, username: str, password: str, pair: str
+) -> None:
+    monkeypatch.setattr(settings, "metrics_basic_auth_username", username)
+    monkeypatch.setattr(settings, "metrics_basic_auth_password", password)
+    monkeypatch.setattr(settings, "metrics_allowlist", "127.0.0.1")
+
+    assert metrics_module._is_authorized(_request(headers=_basic(pair))) is False
+
+
+def test_only_a_clean_header_with_the_whole_password_is_admitted(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    password = f"{_SCRAPE}:{_SCRAPE}"
+    monkeypatch.setattr(settings, "metrics_basic_auth_username", "scraper")
+    monkeypatch.setattr(settings, "metrics_basic_auth_password", password)
+    clean = _basic(f"scraper:{password}")
+    padded = {"Authorization": f"{clean['Authorization']}!"}
+
+    assert metrics_module._is_authorized(_request(headers=clean))
+    assert not metrics_module._is_authorized(_request(headers=padded))
+
+
+@pytest.mark.parametrize(
+    ("overrides", "status", "body"),
+    [
+        ({"enable_metrics_endpoint": False}, 404, b"Not Found"),
+        (
+            {"metrics_basic_auth_password": "", "metrics_allowlist": "10.0.0.0/8"},
+            503,
+            b"Metrics misconfigured",
+        ),
+        ({"metrics_basic_auth_password": _OTHER}, 401, b"Unauthorized"),
+        ({"metrics_allowlist": "10.0.0.0/8"}, 403, b"Forbidden"),
+    ],
+    ids=["disabled", "misconfigured", "unauthorized", "forbidden"],
+)
+async def test_each_refusal_of_the_metrics_endpoint_says_why(
+    monkeypatch: pytest.MonkeyPatch, overrides, status: int, body: bytes
+) -> None:
+    configured = {
+        "enable_metrics_endpoint": True,
+        "metrics_basic_auth_username": "scraper",
+        "metrics_basic_auth_password": _SCRAPE,
+        "metrics_allowlist": "",
+    }
+    for name, value in {**configured, **overrides}.items():
+        monkeypatch.setattr(settings, name, value)
+
+    response = await metrics_module.metrics_endpoint(
+        _request(headers=_basic(f"scraper:{_SCRAPE}"))
+    )
+
+    assert (response.status_code, response.body) == (status, body)
+
+
+async def test_the_endpoint_cannot_serve_without_a_registry(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(settings, "enable_metrics_endpoint", True)
+    monkeypatch.setattr(settings, "metrics_basic_auth_username", "scraper")
+    monkeypatch.setattr(settings, "metrics_basic_auth_password", _SCRAPE)
+    monkeypatch.setattr(settings, "metrics_allowlist", "")
+    monkeypatch.setattr(metrics_module, "REGISTRY", None)
+
+    with pytest.raises(
+        RuntimeError, match=r"^prometheus-client is required to expose metrics$"
+    ):
+        await metrics_module.metrics_endpoint(
+            _request(headers=_basic(f"scraper:{_SCRAPE}"))
+        )
+
+
+def _configured(
+    monkeypatch: pytest.MonkeyPatch, username: str, password: str, allowlist: str
+) -> tuple[FastAPI, list]:
+    monkeypatch.setattr(settings, "enable_metrics_endpoint", True)
+    monkeypatch.setattr(settings, "metrics_basic_auth_username", username)
+    monkeypatch.setattr(settings, "metrics_basic_auth_password", password)
+    monkeypatch.setattr(settings, "metrics_allowlist", allowlist)
+    app = FastAPI()
+    with captured_log_events(metrics_module) as events:
+        metrics_module.configure_metrics(app)
+    return app, events
+
+
+def _metrics_routes(app: FastAPI) -> int:
+    return sum(getattr(route, "path", None) == "/metrics" for route in app.routes)
+
+
+def test_configuring_twice_adds_the_endpoint_once(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    app, _ = _configured(monkeypatch, "scraper", _SCRAPE, "")
+
+    metrics_module.configure_metrics(app)
+
+    assert _metrics_routes(app) == 1
+    assert len(app.user_middleware) == 1
+
+
+def test_an_open_endpoint_without_credentials_is_refused_at_start(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    with pytest.raises(RuntimeError) as refused:
+        _configured(monkeypatch, "", "", "10.0.0.0/8")
+
+    assert str(refused.value) == (
+        "ENABLE_METRICS_ENDPOINT=true requires credentials unless the allowlist is"
+        " restricted to loopback addresses"
+    )
+
+
+@pytest.mark.parametrize(
+    ("username", "password", "allowlist", "event"),
+    [
+        (
+            "admin",
+            _SCRAPE,
+            "127.0.0.1",
+            "Metrics endpoint is DISABLED: METRICS_BASIC_AUTH credentials "
+            "use a placeholder value — configure strong credentials via "
+            "METRICS_BASIC_AUTH_USERNAME / METRICS_BASIC_AUTH_PASSWORD to "
+            "re-enable the /metrics endpoint.",
+        ),
+        ("", _SCRAPE, "127.0.0.1", None),
+        (
+            "scraper",
+            "Scraper",
+            "",
+            "Metrics endpoint is DISABLED: METRICS_BASIC_AUTH_USERNAME "
+            "equals METRICS_BASIC_AUTH_PASSWORD — configure distinct "
+            "credentials to re-enable the /metrics endpoint.",
+        ),
+    ],
+    ids=["placeholder", "no-username", "identical"],
+)
+def test_weak_credentials_leave_the_endpoint_out_and_say_so(
+    monkeypatch: pytest.MonkeyPatch,
+    username: str,
+    password: str,
+    allowlist: str,
+    event: str | None,
+) -> None:
+    app, events = _configured(monkeypatch, username, password, allowlist)
+
+    assert _metrics_routes(app) == 0
+    (warning,) = events
+    assert warning["log_level"] == "warning"
+    if event is not None:
+        assert warning["event"] == event
+
+
+@pytest.mark.parametrize("bridged", [False, True], ids=["new", "already-bridged"])
+def test_the_otel_bridge_is_installed_once_per_process(
+    monkeypatch: pytest.MonkeyPatch, bridged: bool
+) -> None:
+    reader = object()
+
+    class MeterProvider:
+        def __init__(self, **options: object) -> None:
+            self.options = options
+
+    installed: list[MeterProvider] = []
+    current = MeterProvider() if bridged else object()
+    monkeypatch.setitem(
+        sys.modules,
+        "opentelemetry.exporter.prometheus",
+        SimpleNamespace(PrometheusMetricReader=lambda: reader),
+    )
+    monkeypatch.setattr(otel_sdk_metrics, "MeterProvider", MeterProvider)
+    monkeypatch.setattr(otel_metrics, "get_meter_provider", lambda: current)
+    monkeypatch.setattr(otel_metrics, "set_meter_provider", installed.append)
+
+    _, events = _configured(monkeypatch, "scraper", _SCRAPE, "")
+
+    if bridged:
+        assert (installed, events) == ([], [])
+        return
+    (provider,) = installed
+    assert provider.options["metric_readers"] == [reader]
+    resource = provider.options["resource"]
+    assert resource.attributes["service.name"] == "university-backend"
+    assert [(e["log_level"], e["event"]) for e in events] == [
+        (
+            "info",
+            "OTEL Metrics bridge initialized — new metrics use OTEL API, "
+            "exposed via /metrics",
+        )
+    ]
+
+
+@pytest.mark.parametrize(
+    ("failure", "event"),
+    [
+        (
+            ImportError("no exporter"),
+            {
+                "log_level": "debug",
+                "event": "opentelemetry-exporter-prometheus not installed — "
+                "OTEL metrics bridge skipped",
+            },
+        ),
+        (
+            RuntimeError("exporter broke"),
+            {
+                "log_level": "warning",
+                "event": "OTEL Metrics bridge initialization failed — "
+                "falling back to prometheus_client only",
+                "exc_info": True,
+            },
+        ),
+    ],
+    ids=["not-installed", "broken"],
+)
+def test_a_missing_otel_bridge_keeps_the_endpoint(
+    monkeypatch: pytest.MonkeyPatch, failure: Exception, event: dict[str, object]
+) -> None:
+    def unavailable():
+        raise failure
+
+    monkeypatch.setitem(
+        sys.modules,
+        "opentelemetry.exporter.prometheus",
+        SimpleNamespace(PrometheusMetricReader=unavailable),
+    )
+    monkeypatch.setattr(otel_metrics, "get_meter_provider", object)
+
+    app, events = _configured(monkeypatch, "scraper", _SCRAPE, "")
+
+    assert events == [event]
+    assert _metrics_routes(app) == 1
+
+
+def test_gputil_is_loaded_from_the_installed_package(
+    tmp_path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / "GPUtil.py").write_text("SOURCE = 'stand-in'\n", encoding="utf-8")
+    monkeypatch.syspath_prepend(str(tmp_path))
+
+    assert metrics_module._load_gputil().SOURCE == "stand-in"
+
+
+def test_a_gpu_that_reports_no_load_reads_as_idle(
+    registry, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    gpu = SimpleNamespace(id=0, name="card")
+    monkeypatch.setattr(
+        metrics_module,
+        "_load_gputil",
+        lambda: SimpleNamespace(getGPUs=lambda: [gpu]),
+    )
+
+    metrics_module._record_system_metrics()
+
+    assert registry.get_sample_value("gpu", {"index": "0", "name": "card"}) == 0
+
+
+@pytest.mark.parametrize(
+    "memory", [{"used_memory": 12}, "unreadable"], ids=["report", "not-a-report"]
+)
+async def test_a_redis_probe_reports_its_latency_and_what_it_could_read(
+    registry, monkeypatch: pytest.MonkeyPatch, memory: object
+) -> None:
+    from app.deps import cache as cache_module
+
+    backend = cache_module.RedisCache(
+        url="redis://redis.invalid:6379/0", default_ttl=60
+    )
+    client = AsyncMock()
+    client.ping.return_value = True
+    client.info.return_value = memory
+    client.dbsize.return_value = 4
+    monkeypatch.setattr(backend, "_get_client", AsyncMock(return_value=client))
+    monkeypatch.setattr(cache_module, "get_cache", lambda: backend)
+    health, used = MagicMock(), MagicMock()
+    monkeypatch.setattr(metrics_module, "_REDIS_HEALTH", health)
+    monkeypatch.setattr(metrics_module, "_CACHE_MEMORY_BYTES", used)
+    clock = iter([10.0, 10.25])
+    monkeypatch.setattr(
+        metrics_module, "time", SimpleNamespace(perf_counter=lambda: next(clock))
+    )
+
+    await metrics_module._record_cache_metrics()
+
+    assert registry.get_sample_value("redis_sum", {"command": "ping"}) == 0.25
+    health.set.assert_called_once_with(1)
+    if isinstance(memory, dict):
+        used.set.assert_called_once_with(12.0)
+    else:
+        used.set.assert_not_called()
