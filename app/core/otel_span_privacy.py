@@ -10,7 +10,6 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-from opentelemetry import trace
 from opentelemetry.sdk.trace import Event, ReadableSpan
 from opentelemetry.sdk.trace.export import SpanExporter, SpanExportResult
 from opentelemetry.trace import Status
@@ -38,13 +37,15 @@ def _name_database_error(context: ExceptionContext) -> None:
     An exported span holds only text, and no field is read out of a message. The
     instrumentation keeps the span of a statement on the execution context and
     ends it in its own listener, which runs after this one of the Engine class.
+    Without such a span nothing is written: the current one is not the statement's.
     """
     error = context.sqlalchemy_exception or context.original_exception
     described = database_error_text(error)
     if described is None:
         return
     span = getattr(context.execution_context, "_otel_span", None)
-    (span or trace.get_current_span()).set_attribute(_ERROR_ATTRIBUTE, described)
+    if span is not None:
+        span.set_attribute(_ERROR_ATTRIBUTE, described)
 
 
 def _clean(value: Any) -> Any:
@@ -75,14 +76,15 @@ def _clean_span(span: ReadableSpan) -> ReadableSpan:
     status = span.status
     description = status.description
     if description is not None:
-        from_database = any(
+        relational = any(
             attributes.get(name) in _RELATIONAL_SYSTEMS
             for name in _DATABASE_SPAN_ATTRIBUTES
-        ) or any(
+        )
+        from_database = relational or any(
             is_database_type(str((event.attributes or {}).get("exception.type")))
             for event in span.events
         )
-        named = attributes.get(_ERROR_ATTRIBUTE)
+        named = attributes.get(_ERROR_ATTRIBUTE) if relational else None
         status = Status(
             status.status_code,
             str(named)

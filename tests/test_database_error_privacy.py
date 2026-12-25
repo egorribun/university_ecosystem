@@ -717,22 +717,65 @@ def test_a_failed_statement_names_its_error_on_the_span() -> None:
 
 
 @pytest.mark.parametrize(
-    ("error", "named"),
-    [(_violation(), _FIELDS), (ValueError("plain"), None)],
+    ("execution_context", "written"),
+    [(None, False), (SimpleNamespace(), False), ("statement", True)],
 )
-def test_an_error_outside_a_statement_is_named_on_the_current_span(
-    error: Exception, named: str | None
+def test_only_the_span_of_a_statement_is_named(
+    execution_context: object, written: bool
 ) -> None:
     provider = TracerProvider()
+    tracer = provider.get_tracer(__name__)
+    statement = tracer.start_span("SELECT")
+    if execution_context == "statement":
+        execution_context = SimpleNamespace(_otel_span=statement)
     context = SimpleNamespace(
-        sqlalchemy_exception=None, original_exception=error, execution_context=None
+        sqlalchemy_exception=None,
+        original_exception=_violation(),
+        execution_context=execution_context,
     )
 
-    with provider.get_tracer(__name__).start_as_current_span("connect") as span:
+    with tracer.start_as_current_span("request") as request:
         span_privacy._name_database_error(context)
 
-    assert span.attributes is not None
-    assert span.attributes.get("db.error") == named
+    assert "db.error" not in (request.attributes or {})
+    assert (statement.attributes or {}).get("db.error") == (
+        _FIELDS if written else None
+    )
+
+
+def test_an_engine_without_instrumentation_names_no_span() -> None:
+    exported = InMemorySpanExporter()
+    provider = TracerProvider()
+    provider.add_span_processor(SimpleSpanProcessor(ScrubbingSpanExporter(exported)))
+    engine = create_engine("sqlite://")
+
+    with provider.get_tracer(__name__).start_as_current_span("request"):
+        with pytest.raises(OperationalError), engine.connect() as connection:
+            connection.execute(text(f"SELECT {_VALUE}"))
+    engine.dispose()
+
+    (request,) = exported.get_finished_spans()
+    assert "db.error" not in (request.attributes or {})
+
+
+@pytest.mark.parametrize(
+    ("system", "description"),
+    [("postgresql", _FIELDS), ("redis", "timed out")],
+)
+def test_the_field_is_the_description_of_a_database_span_only(
+    system: str, description: str
+) -> None:
+    exported = InMemorySpanExporter()
+    provider = TracerProvider()
+    provider.add_span_processor(SimpleSpanProcessor(ScrubbingSpanExporter(exported)))
+
+    with provider.get_tracer(__name__).start_as_current_span("call") as span:
+        span.set_attribute("db.system", system)
+        span.set_attribute("db.error", _FIELDS)
+        span.set_status(Status(StatusCode.ERROR, "timed out"))
+
+    (finished,) = exported.get_finished_spans()
+    assert finished.status.description == description
 
 
 def test_pool_failures_name_the_database_error() -> None:
