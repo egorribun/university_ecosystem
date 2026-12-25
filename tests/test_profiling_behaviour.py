@@ -97,3 +97,23 @@ def test_profiler_address_and_name(
 
     assert profiler.application_name == "university-backend"
     assert profiler.server_address == address
+
+
+def test_failed_profiler_start_is_reported_and_not_fatal(
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    def refuse(**_kwargs: object) -> None:
+        raise RuntimeError("no server")
+
+    monkeypatch.setitem(sys.modules, "pyroscope", SimpleNamespace(configure=refuse))
+
+    logger = logging.getLogger("test.profiling.failed")
+    monkeypatch.setattr(profiling, "_logger", logger)
+
+    with caplog.at_level(logging.DEBUG, logger=logger.name):
+        PyroscopeProfiler().configure()
+
+    assert _logged(caplog, logger.name) == [
+        (logging.ERROR, "Failed to initialize Pyroscope: no server")
+    ]
