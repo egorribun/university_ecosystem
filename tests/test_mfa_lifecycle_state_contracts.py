@@ -463,6 +463,9 @@ async def test_success_is_stored_on_the_account_and_the_session(db_session) -> N
     other = await _account(db_session, mfa_epoch=9)
     session = await _session(db_session, user, mfa_required=True)
     session_id = session.id
+    # The request may hold a detached session row: the statement itself has to
+    # write every column, not a later flush of this instance.
+    db_session.expunge(session)
     method = "m" * 70
     started = datetime.now(UTC)
 

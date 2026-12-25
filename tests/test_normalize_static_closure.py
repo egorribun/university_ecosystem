@@ -3,11 +3,14 @@
 from __future__ import annotations
 
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
 from app.management import normalize_static
+from app.models.users import UserProfile
+from tests.helpers.log_events import captured_log_events
 
 
 def test_normalize_path_skips_directories_and_already_safe_names(tmp_path: Path):
@@ -170,3 +173,92 @@ async def test_main_updates_avatar_and_cover_urls_after_renaming(tmp_path: Path)
     apply_renames.assert_called_once_with(plans)
     assert update.await_args_list[0].args[1:] == (avatars, "avatar_url")
     assert update.await_args_list[1].args[1:] == (covers, "cover_url")
+
+
+@pytest.mark.asyncio
+async def test_only_the_profile_with_the_old_address_is_rewritten(
+    db_session, user_factory
+):
+    renamed, kept = await user_factory(), await user_factory()
+    for user, name in ((renamed, "old"), (kept, "other")):
+        profile = await db_session.get(UserProfile, user.id)
+        if profile is None:
+            profile = UserProfile(user_id=user.id)
+            db_session.add(profile)
+        profile.avatar_url = f"/static/avatars/{name}.jpg"
+    await db_session.commit()
+
+    await normalize_static._update_column(
+        db_session,
+        {"/static/avatars/old.jpg": "/static/avatars/new.jpg"},
+        "avatar_url",
+    )
+    await db_session.commit()
+
+    addresses = {
+        user.id: (await db_session.get(UserProfile, user.id)).avatar_url
+        for user in (renamed, kept)
+    }
+    assert addresses == {
+        renamed.id: "/static/avatars/new.jpg",
+        kept.id: "/static/avatars/other.jpg",
+    }
+
+
+@pytest.mark.parametrize(
+    "taken", [(), ("a-b.jpg", "a-b-1.jpg")], ids=["free", "twice-taken"]
+)
+def test_the_search_for_a_free_name_ends(taken, tmp_path, monkeypatch):
+    source = tmp_path / "A B.jpg"
+    source.write_bytes(b"source")
+    for name in taken:
+        (tmp_path / name).write_bytes(b"other")
+    looked = []
+    same_file = normalize_static._is_same_file
+
+    def look(first, second):
+        looked.append(first)
+        # A search that never moves on fails here instead of running forever.
+        assert len(looked) <= 5
+        return same_file(first, second)
+
+    monkeypatch.setattr(normalize_static, "_is_same_file", look)
+
+    target, _url = normalize_static._normalize_path(source)
+
+    assert target.name == ("a-b-2.jpg" if taken else "a-b.jpg")
+
+
+@pytest.mark.asyncio
+async def test_a_run_reports_every_rename_and_the_rewritten_addresses(
+    tmp_path, monkeypatch
+):
+    (tmp_path / "avatars").mkdir()
+    (tmp_path / "covers").mkdir()
+    for name in ("avatars/A B.jpg", "covers/C D.jpg", "covers/E F.jpg"):
+        (tmp_path / name).write_bytes(b"picture")
+    session = MagicMock()
+    session.flush = AsyncMock()
+    session.begin.return_value.__aenter__ = AsyncMock()
+    session.begin.return_value.__aexit__ = AsyncMock(return_value=None)
+    factory = MagicMock()
+    factory.return_value.__aenter__ = AsyncMock(return_value=session)
+    factory.return_value.__aexit__ = AsyncMock(return_value=None)
+    session.execute = AsyncMock()
+    monkeypatch.setattr(
+        normalize_static, "settings", SimpleNamespace(static_dir_path=tmp_path)
+    )
+    monkeypatch.setattr(normalize_static, "async_session", factory)
+
+    with captured_log_events(normalize_static) as events:
+        await normalize_static.main()
+        await normalize_static.main()
+
+    assert session.execute.await_count == 3
+    assert [(event["event"], event.get("positional_args")) for event in events] == [
+        ("Renamed %s -> %s", ("A B.jpg", "a-b.jpg")),
+        ("Renamed %s -> %s", ("C D.jpg", "c-d.jpg")),
+        ("Renamed %s -> %s", ("E F.jpg", "e-f.jpg")),
+        ("Updated %s avatar URLs and %s cover URLs", (1, 2)),
+        ("Static assets already normalized", None),
+    ]
