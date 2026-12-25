@@ -153,6 +153,14 @@ class TestMakeIdempotencyKey:
         k2 = _make_idempotency_key(cid, uid, "key-b")
         assert k1 != k2
 
+    def test_different_chat_or_user_different_key(self):
+        cid, other_cid, uid, other_uid = (uuid.uuid4() for _ in range(4))
+        keys = {
+            _make_idempotency_key(chat_id, user_id, "same-key")
+            for chat_id, user_id in ((cid, uid), (other_cid, uid), (cid, other_uid))
+        }
+        assert len(keys) == 3
+
     def test_with_hmac_secret(self, monkeypatch):
         from app.core.config import settings
 
@@ -229,8 +237,13 @@ class TestSendMessageValidation:
             uow, _mock_attachment_service(), _mock_notification_service()
         )
 
-        with pytest.raises(Exception):  # noqa: B017  # noqa: B017
-            await dispatcher.send_message(chat.id, user, "   ", [], "en")
+        with pytest.raises(HTTPException) as refusal:
+            await dispatcher.send_message(chat.id, user, "   ", [], "ru")
+
+        assert (refusal.value.status_code, refusal.value.detail) == (
+            400,
+            "Сообщение должно содержать текст или вложения",
+        )
 
     @pytest.mark.asyncio
     async def test_message_too_long(self, monkeypatch):
@@ -248,8 +261,13 @@ class TestSendMessageValidation:
             uow, _mock_attachment_service(), _mock_notification_service()
         )
 
-        with pytest.raises(Exception):  # noqa: B017  # noqa: B017
-            await dispatcher.send_message(chat.id, user, "A" * 200, [], "en")
+        with pytest.raises(HTTPException) as refusal:
+            await dispatcher.send_message(chat.id, user, "A" * 200, [], "ru")
+
+        assert (refusal.value.status_code, refusal.value.detail) == (
+            400,
+            "Сообщение слишком длинное",
+        )
 
     @pytest.mark.asyncio
     async def test_too_many_attachments(self, monkeypatch):
@@ -289,11 +307,11 @@ class TestSendMessageValidation:
         upload.filename = "f" * 256
 
         with pytest.raises(HTTPException) as refusal:
-            await dispatcher.send_message(chat.id, user, "Hi", [upload], "en")
+            await dispatcher.send_message(chat.id, user, "Hi", [upload], "ru")
 
         assert refusal.value.status_code == 422
         assert refusal.value.detail == translate(
-            "errors.files.filename_too_long", locale="en"
+            "errors.files.filename_too_long", locale="ru"
         )
         attachments.process_upload.assert_not_called()
 
@@ -1815,3 +1833,111 @@ async def test_reaction_changes_are_pushed_to_the_other_members(
     uow.chats.message_exists_in_chat.assert_awaited_once_with(
         message_id, chat.id, user_id=user.id
     )
+
+
+@pytest.mark.parametrize("operation", ["add_participant", "remove_participant"])
+@pytest.mark.parametrize(
+    ("case", "expected"),
+    [
+        ("missing", _CHAT_NOT_FOUND),
+        ("outsider", _NOT_PARTICIPANT),
+        ("direct", (400, "Это действие доступно только в групповых чатах")),
+    ],
+)
+async def test_membership_changes_need_a_member_of_an_existing_group(
+    operation: str, case: str, expected: tuple[int, str]
+) -> None:
+    uow, user, chat, service = _maintenance_setup(member=case != "outsider")
+    if case == "missing":
+        uow.chats.get_by_id = AsyncMock(return_value=None)
+    if case == "direct":
+        chat.chat_type = "dm"
+
+    await _assert_refused(
+        getattr(service, operation)(chat.id, user, uuid.uuid4(), "ru"), expected, uow
+    )
+
+
+async def test_an_unknown_person_cannot_be_added() -> None:
+    uow, user, chat, service = _maintenance_setup()
+    uow.chats.get_user = AsyncMock(return_value=None)
+
+    await _assert_refused(
+        service.add_participant(chat.id, user, uuid.uuid4(), "ru"),
+        (404, "Пользователь не найден"),
+        uow,
+    )
+
+
+@pytest.mark.parametrize(
+    ("kind", "title", "detail"),
+    [
+        ("dm", "New name", "Это действие доступно только в групповых чатах"),
+        ("group", "  ", "Требуется название группы"),
+    ],
+)
+async def test_renaming_needs_a_group_and_a_name(
+    kind: str, title: str, detail: str
+) -> None:
+    uow, user, chat, service = _maintenance_setup()
+    chat.chat_type = kind
+
+    await _assert_refused(
+        service.rename_chat(chat.id, user, title, "ru"), (400, detail), uow
+    )
+
+
+async def test_deleting_a_chat_counts_every_page_and_tells_every_member() -> None:
+    uow, admin, chat, service = _maintenance_setup(role="admin")
+    roster = [admin.id, chat.participants[1].id]
+    uow.chats.add = MagicMock()
+
+    def page(*urls: str) -> list[MagicMock]:
+        return [
+            MagicMock(id=uuid.uuid4(), attachments=[MagicMock(url=url)]) for url in urls
+        ]
+
+    uow.chats.get_messages = AsyncMock(
+        side_effect=[
+            (page("https://f.test/a", "https://f.test/b"), True, "cursor-1"),
+            (page("https://f.test/c"), False, None),
+        ]
+    )
+    participants_cache, hub = AsyncMock(), AsyncMock()
+
+    with (
+        patch(
+            "app.services.chat.command_service.invalidate_chat_participants_cache",
+            participants_cache,
+        ),
+        patch(
+            "app.services.chat.command_service.invalidate_presence_audience_cache",
+            new_callable=AsyncMock,
+        ),
+        patch("app.services.ws_hub_client.invalidate_ws_hub_cache", hub),
+    ):
+        result = await service.delete_chat(chat.id, admin, "en")
+
+    assert (result.deleted_messages, result.deleted_attachments) == (3, 3)
+    stored = [item.args[0] for item in uow.chats.add.call_args_list]
+    deletions = [event for event in stored if "participant_id" in event.payload]
+    assert [
+        (event.aggregate_type, event.aggregate_id, event.payload) for event in deletions
+    ] == [
+        (
+            "Chat",
+            str(chat.id),
+            {"chat_id": str(chat.id), "participant_id": str(member)},
+        )
+        for member in roster
+    ]
+    assert sorted(
+        url
+        for event in stored
+        if event not in deletions
+        for url in event.payload["attachment_urls"]
+    ) == ["https://f.test/a", "https://f.test/b", "https://f.test/c"]
+    participants_cache.assert_awaited_once_with(chat.id)
+    assert [item.args for item in hub.await_args_list] == [
+        (str(member), str(chat.id)) for member in roster
+    ]
