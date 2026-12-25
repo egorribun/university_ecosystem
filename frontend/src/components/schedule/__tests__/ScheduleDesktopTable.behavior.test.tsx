@@ -119,6 +119,7 @@ describe("ScheduleDesktopTable behavior", () => {
   })
 
   afterEach(() => {
+    vi.restoreAllMocks()
     vi.unstubAllGlobals()
   })
 
@@ -271,6 +272,41 @@ describe("ScheduleDesktopTable behavior", () => {
     expect(row1Cells[2]).toHaveAttribute("aria-label", "No lesson")
     expect(row1Cells[2]).toHaveAttribute("tabindex", "-1")
     expect(row1Cells[2]).toHaveAttribute("aria-colindex", "4")
+  })
+
+  it("lets the cards appear row by row, left to right", () => {
+    render(
+      <SchedulePageProvider>
+        <ScheduleDesktopTable {...baseProps()} />
+      </SchedulePageProvider>
+    )
+
+    const order = (name: RegExp) =>
+      screen.getByRole("button", { name }).style.getPropertyValue("--sched-stagger-i")
+    expect(order(/Linear Algebra/)).toBe("0")
+    expect(order(/Databases/)).toBe("2")
+    expect(order(/Programming/)).toBe("6")
+  })
+
+  it("shows the scroll hint only while the days do not fit", () => {
+    let content = 800
+    vi.spyOn(Element.prototype, "scrollWidth", "get").mockImplementation(() => content)
+    vi.spyOn(Element.prototype, "clientWidth", "get").mockReturnValue(800)
+    const tableView = () => (
+      <SchedulePageProvider>
+        <ScheduleDesktopTable {...baseProps()} />
+      </SchedulePageProvider>
+    )
+    const { container } = render(tableView())
+    const frame = container.querySelector(".schedule-grid-container")!
+    expect(frame).not.toHaveAttribute("data-overflows")
+
+    // Another set of days is measured again.
+    content = 900
+    act(() => {
+      useScheduleUIStore.setState({ hiddenWeekdays: [5] })
+    })
+    expect(frame).toHaveAttribute("data-overflows")
   })
 
   it("shows break pills only between same-day lessons with a positive gap", () => {

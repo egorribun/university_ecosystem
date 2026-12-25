@@ -105,7 +105,6 @@ describe("LessonCard", () => {
         index={3}
         onOpen={onOpen}
         onDelete={onDelete}
-        hasBreakBefore
         canEdit
         hasNote
       />
@@ -131,14 +130,7 @@ describe("LessonCard", () => {
     expect(baseProps.getLessonTypeColor).toHaveBeenCalledWith("lecture-seminar")
     expect(baseProps.getLessonTypeLabel).toHaveBeenCalledWith("lecture-seminar", undefined)
 
-    expect(card).toHaveClass(
-      "sched-conflict",
-      "gap-1.5",
-      "p-3",
-      "mt-5",
-      "border-brand",
-      "cursor-pointer"
-    )
+    expect(card).toHaveClass("sched-conflict", "gap-1.5", "p-3", "border-brand", "cursor-pointer")
     expect(card).toHaveStyle({ "--sched-stagger-i": "3", "--sched-progress": "42" })
   })
 
@@ -249,13 +241,12 @@ describe("LessonCard", () => {
         isConflict={false}
         compact={false}
         isCurrent={false}
-        hasBreakBefore={false}
         canEdit
       />
     )
     const fullCard = container.firstElementChild!
     expect(fullCard).toHaveClass("sched-accent-lab", "gap-1.5", "p-3", "cursor-pointer")
-    expect(fullCard).not.toHaveClass("sched-conflict", "border-brand", "mt-5")
+    expect(fullCard).not.toHaveClass("sched-conflict", "border-brand")
     expect(fullCard).toHaveAttribute("role", "button")
     expect(screen.getByLabelText("schedule:aria.deleteLesson")).toBeInTheDocument()
   })
@@ -278,7 +269,8 @@ describe("LessonCard", () => {
       />
     )
     expect(screen.queryByText("Dr. Ivanova")).not.toBeInTheDocument()
-    expect(screen.getByText("101")).toBeInTheDocument()
+    // Without a teacher the details row holds the room alone: no lone teacher icon.
+    expect(screen.getByText("101").closest("div")!.children).toHaveLength(1)
     expect(screen.queryByTitle("schedule:notes.hasNote")).not.toBeInTheDocument()
   })
 
