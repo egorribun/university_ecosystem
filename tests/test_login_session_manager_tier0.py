@@ -11,6 +11,9 @@ from uuid import uuid4
 import pytest
 from fastapi import BackgroundTasks, Request, Response
 
+import app.models as models
+from app.schemas.dtos.user import UserAuthDTO
+
 
 def _recovery_count_db(count: int | None) -> MagicMock:
     """A session whose only query is the unused recovery-code COUNT."""
@@ -706,3 +709,29 @@ async def test_login_history_records_the_address_or_says_it_is_unknown(
 
     manager.geolocation.resolve.assert_called_once_with(located)
     assert repository.record_login_history.await_args.kwargs["ip_address"] == stored
+
+
+@pytest.mark.asyncio
+async def test_a_transfer_object_keeps_its_name_and_shows_the_awaited_address(
+    db_session, user_factory
+):
+    """Password sign-in answers from a transfer object, not from the stored row."""
+    user = await user_factory(full_name="Kept Name")
+    new_address = f"{uuid4().hex}@example.com"
+    db_session.add(
+        models.EmailChangeToken(
+            user_id=user.id,
+            new_email=new_address,
+            token_hash=uuid4().hex,
+            expires_at=datetime.now(UTC) + timedelta(hours=1),
+        )
+    )
+    await db_session.commit()
+    # The name travels on the object itself; no nested profile has to come with it.
+    account = UserAuthDTO.model_validate(user).model_copy(update={"profile": None})
+    manager, _ = _login_manager(None)
+
+    result = await manager.build_token_response(account, "t", None, db_session)
+
+    assert result.user.full_name == "Kept Name"
+    assert result.user.pending_email == new_address

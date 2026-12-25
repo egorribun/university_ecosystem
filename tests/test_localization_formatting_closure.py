@@ -5,6 +5,7 @@ from __future__ import annotations
 from types import SimpleNamespace
 
 import pytest
+from starlette.requests import Request
 
 from app.core.localization import core, formatting
 
@@ -58,7 +59,11 @@ def test_the_key_may_be_passed_by_name_and_is_required():
 @pytest.mark.parametrize(
     "source",
     [
-        {"request": SimpleNamespace(query_params={"lang": "ru"}, headers={})},
+        {
+            "request": Request(
+                {"type": "http", "headers": [], "query_string": b"lang=ru"}
+            )
+        },
         {"user": SimpleNamespace(preferred_locale="ru")},
         {"locale": "ru"},
     ],

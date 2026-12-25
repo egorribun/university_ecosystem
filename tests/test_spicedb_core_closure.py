@@ -1,5 +1,6 @@
 """Branch closure tests for the SpiceDB client provider."""
 
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -79,6 +80,14 @@ def test_transport_security_is_left_only_on_request(
         monkeypatch.setenv("SPICEDB_INSECURE", insecure)
 
     assert spicedb._parse_endpoint(endpoint) == expected
+
+
+def test_the_insecure_switch_is_read_under_its_exact_name(monkeypatch):
+    """Linux tells environment names apart by case; a plain mapping does everywhere."""
+    environment = {"SPICEDB_INSECURE": "true"}
+    monkeypatch.setattr(spicedb, "os", SimpleNamespace(getenv=environment.get))
+
+    assert spicedb._parse_endpoint("spicedb:50051") == ("spicedb", 50051, False)
 
 
 @pytest.mark.parametrize(
