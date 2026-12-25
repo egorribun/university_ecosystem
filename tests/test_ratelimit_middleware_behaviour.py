@@ -216,8 +216,11 @@ async def test_default_and_blank_backend_use_redis_strategy_with_stripped_url(
     )
     assert status_default == 200
     assert status_blank == 200
-    assert seen_urls == ["", "redis://cache.example:6379/1"]
-    assert _fallback_count("redis_unavailable") == before + 2
+    spelled_mw = RateLimitMiddleware(_ok_app, storage_backend=" Redis ")
+    await _call_middleware(spelled_mw, _http_scope())
+
+    assert seen_urls == ["", "redis://cache.example:6379/1", ""]
+    assert _fallback_count("redis_unavailable") == before + 3
 
 
 @pytest.mark.asyncio
@@ -307,6 +310,7 @@ async def test_options_and_private_static_head_skip_limiting() -> None:
     for method, path in (
         ("OPTIONS", "/api/v1/items"),
         ("HEAD", "/static/chat_uploads/item.bin"),
+        ("GET", "/static/a.css"),
     ):
         for _ in range(2):
             status, headers, body = await _call_middleware(
@@ -421,6 +425,11 @@ async def test_circuit_open_fallback_halves_limit_counts_and_logs_error(
     assert allowed_errors == []
     assert third_status == 429
     assert _fallback_count("circuit_open") == before + 3
+    assert logs[0] == {
+        "event": "Rate limit circuit open, falling back to in-memory (fail-closed)",
+        "log_level": "debug",
+        "extra": {"state": "OPEN"},
+    }
     non_debug_logs = [entry for entry in logs if entry.get("log_level") != "debug"]
     error_logs = [
         entry for entry in non_debug_logs if entry.get("log_level") == "error"

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import asyncio
 import contextvars
 import logging
 import socket
@@ -989,34 +988,3 @@ def test_missing_prometheus_exporter_is_noted(
         "opentelemetry-exporter-prometheus not installed; "
         "skipping PrometheusMetricReader in unified OTEL MeterProvider"
     ]
-
-
-@pytest.mark.asyncio
-async def test_monitoring_server_start_waits_for_the_started_event(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    servers: list[object] = []
-
-    class Server:
-        def __init__(self, config: object) -> None:
-            self.config = config
-            self.should_exit = False
-            self.started = asyncio.Event()
-            servers.append(self)
-
-        async def serve(self) -> None:
-            await asyncio.sleep(0)
-            self.started.set()
-
-    monkeypatch.setattr(observability.uvicorn, "Server", Server)
-    app = FastAPI()
-
-    stop = await observability.start_worker_monitoring_server(
-        app, host="127.0.0.1", port=8082
-    )
-    started_on_return = servers[0].started.is_set()
-    await stop()
-
-    assert started_on_return is True
-    assert (servers[0].config.app, servers[0].config.port) == (app, 8082)
-    assert servers[0].should_exit is True

@@ -644,3 +644,12 @@ async def test_local_count_lives_exactly_as_long_as_the_window(
     assert (first.failures, first.delay_seconds, first.should_delay) == (1, 1.0, True)
     assert second.failures == 2
     assert (held.failures, held.should_delay) == (2, True)
+
+
+@pytest.mark.asyncio
+async def test_an_unknown_caller_has_no_local_delay() -> None:
+    clear_delay_memory()
+
+    info = await ProgressiveDelayTracker(ttl_seconds=90).get_delay("never-seen")
+
+    assert (info.failures, info.delay_seconds, info.should_delay) == (0, 0.0, False)
