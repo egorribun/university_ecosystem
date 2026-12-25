@@ -210,11 +210,19 @@ failed during setup and mutmut counted the mutant as killed. The rules now are, 
   twice as long each round, cheapest remaining map first. A round that would not
   end inside the box is shortened to the tests that do. No test runs twice for a
   mutant, and `confirmation.json` lists the estimated test time of every survivor.
-- A mutant whose whole map ran has a full verdict. One the box leaves no time for
-  counts as `survived`: the cut can add survivors, never kills or accepted states.
-  `confirmation.json` and the run summary name every such mutant with the seconds
-  that ran, so that the missing direct test can be written. The shard plan balances
-  the shards by the full-map time.
+- A mutant whose whole map ran has a full verdict. A mutant whose map ran in part
+  counts as `survived` and satisfies no registered equivalent; one none of whose
+  tests ran stays not checked, so the shard is incomplete. A cut can therefore add
+  survivors, never kills or accepted states. `confirmation.json` is rewritten after
+  every round, and the run summary counts and names every cut mutant with the
+  seconds that ran, so that the missing direct test can be written. The shard plan
+  balances the shards by the full-map time.
+- Simulated on run 51531195484 with this worker pool, a run costing 4 seconds plus
+  1.5 times its measured test seconds and no mutant ending early: of 44,042
+  first-pass survivors in the 128 planned shards, 38,954 run their whole map,
+  5,088 a part of it and none stays not checked (the run itself left 12,915 mutants
+  without a verdict). At least 25,894 of the 26,831 kills its full map found run
+  their whole map again; which test kills the rest is not recorded.
 
 ## Consequences
 

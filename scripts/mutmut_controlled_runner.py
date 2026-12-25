@@ -15,10 +15,10 @@ that verdict honest:
 * a confirmation runs in rounds. First every mutant gets the most specific part
   of its mapped tests, then those still alive get the next part, twice as long,
   cheapest remaining map first. No test runs twice for a mutant. A round that
-  would not end inside the box is shortened to what does. A mutant the box
-  leaves no time for counts as survived, never as killed or skipped, and
-  confirmation.json records how much of its map ran: a cut can only add
-  survivors.
+  would not end inside the box is shortened to what does. A mutant none of whose
+  tests ran stays without a verdict. One whose map ran in part counts as
+  survived, never as killed, and satisfies no registered equivalent.
+  confirmation.json holds how much of each map ran, rewritten after every round.
 """
 
 from __future__ import annotations
@@ -27,6 +27,7 @@ import contextlib
 import hashlib
 import json
 import math
+import os
 import re
 import sys
 import time
@@ -227,8 +228,7 @@ class ConfirmationSelection:
     A test is more specific when its file is named after the mutant's module,
     then when it reaches fewer functions, then when it is faster. A round takes
     the next tests of that order while their measured seconds fit its bound, at
-    least one. The tests of one file then run together, so that module fixtures
-    are built once.
+    least one. mutmut itself runs the tests of a part fastest first.
     """
 
     def __init__(
@@ -281,17 +281,12 @@ class ConfirmationSelection:
                 break
             total += duration
             end += 1
-        files: dict[str, list[str]] = {}
-        for test in ordered[done:end]:
-            files.setdefault(test.partition("::")[0], []).append(test)
-        return [test for tests in files.values() for test in tests], total, end
+        return ordered[done:end], total, end
 
-    def cut(self, mutant_name: str, done: int) -> dict[str, float | int] | None:
-        """Describe what a mutant that ran ``done`` tests did not run, if anything."""
+    def record(self, mutant_name: str, done: int) -> dict[str, float | int]:
+        """Describe how much of its map a mutant ran with ``done`` tests."""
 
         ordered = self.order(mutant_name)
-        if done >= len(ordered):
-            return None
         return {
             "mapped_tests": len(ordered),
             "mapped_seconds": self.seconds(ordered),
@@ -317,8 +312,11 @@ class ControlledRunner:
         deadline: float | None = None,
         clock: Callable[[], float] = time.monotonic,
         selection: ConfirmationSelection | None = None,
+        on_round: Callable[[Mapping[str, Mapping[str, float | int]]], None]
+        | None = None,
     ) -> None:
         self.inner = inner
+        self._on_round = on_round
         self._selection = selection
         self._max_workers: int = inner.max_workers
         self.fixture_errors = fixture_errors
@@ -334,12 +332,22 @@ class ControlledRunner:
         self._retries: list[tuple[_Job, Any, list[list[str]]]] = []
         self.control_runs = 0
         self.not_started: list[str] = []
-        self.cuts: dict[str, dict[str, float | int]] = {}
+        self.rounds: dict[str, dict[str, float | int]] = {}
         self._later: list[_Job] = []
         self._ordered = False
 
     def __getattr__(self, name: str) -> Any:
         return getattr(self.inner, name)
+
+    @property
+    def cut_maps(self) -> list[str]:
+        """The survivors of a round whose map did not all run."""
+
+        return [
+            name
+            for name, record in self.rounds.items()
+            if record["run_tests"] < record["mapped_tests"]
+        ]
 
     @property
     def _rounds(self) -> ConfirmationSelection:
@@ -460,18 +468,22 @@ class ControlledRunner:
         return shorter if self._fits(shorter, runs=2) else job
 
     def _skip(self, job: _Job) -> None:
-        if self._selection is None or not job.tests:
+        if not job.done:
+            # None of its mapped tests ran: it has no verdict.
             self.not_started.append(job.mutant_name)
             self._ready.append(Verdict(job.mutant_name, None, 0.0))
             return
-        # It survived the first pass and every round so far.
-        self._record_cut(job.mutant_name, job.done)
+        # It survived every round that the box had time for.
         self._ready.append(Verdict(job.mutant_name, _SURVIVED_EXIT_CODE, 0.0))
 
-    def _record_cut(self, mutant_name: str, done: int) -> None:
-        record = self._rounds.cut(mutant_name, done)
-        if record is not None:
-            self.cuts[mutant_name] = record
+    def _record_round(self, job: _Job) -> None:
+        """Keep what a survivor has run, before anything reads its verdict."""
+
+        if self._selection is None or not job.tests:
+            return
+        self.rounds[job.mutant_name] = self._rounds.record(job.mutant_name, job.end)
+        if self._on_round is not None:
+            self._on_round(self.rounds)
 
     def _go_on(self, job: _Job) -> bool:
         """Queue the next round of a mutant that survived, while its map has one."""
@@ -565,8 +577,12 @@ class ControlledRunner:
         )
         if errors:
             self._retries.append((job, result, errors))
-        elif result.exit_code != _SURVIVED_EXIT_CODE or not self._go_on(job):
+        elif result.exit_code != _SURVIVED_EXIT_CODE:
             self._ready.append(result)
+        else:
+            self._record_round(job)
+            if not self._go_on(job):
+                self._ready.append(result)
 
     def _retry_alone(self) -> None:
         """Repeat one fixture error with no other worker running."""
@@ -656,7 +672,7 @@ def prepare_confirmation(
             {
                 "schema_version": 2,
                 "first_round_seconds": selection.first_round_seconds,
-                "cut": {},
+                "rounds": {},
                 "box_seconds": box_seconds,
                 "allowance_seconds": allowance_seconds,
                 "survivors": estimates,
@@ -672,12 +688,17 @@ def prepare_confirmation(
     return list(mutant_names)
 
 
-def record_cut_maps(
-    report_path: Path, cuts: Mapping[str, Mapping[str, float | int]]
+def write_round_records(
+    report_path: Path, rounds: Mapping[str, Mapping[str, float | int]]
 ) -> None:
-    """Add to the confirmation report every survivor whose map did not all run."""
+    """Put what the survivors have run into the confirmation report.
+
+    The report is replaced in one step: a run that is killed leaves the records
+    of every round that ended.
+    """
 
     report = json.loads(report_path.read_text(encoding="utf-8"))
-    report["cut"] = dict(cuts)
-    report_path.write_text(json.dumps(report, sort_keys=True), encoding="utf-8")
-    print(f"    {len(cuts)} survivors ran only a part of their test map")
+    report["rounds"] = dict(rounds)
+    staged = report_path.with_name(report_path.name + ".new")
+    staged.write_text(json.dumps(report, sort_keys=True), encoding="utf-8")
+    os.replace(staged, report_path)

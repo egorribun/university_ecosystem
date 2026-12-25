@@ -1048,8 +1048,12 @@ def test_a_confirmation_runs_what_fits_the_box_and_records_the_rest(
         box_seconds=600,
     )
 
-    assert cli.seen.ran == [("app.alpha__mutmut_1",)]
-    assert cli.seen.verdicts == dict.fromkeys(survivors, 0)
+    # Both are handed to the rounds; only the first one's tests fit the box.
+    assert cli.seen.ran == [survivors]
+    assert cli.seen.verdicts == {
+        "app.alpha__mutmut_1": 0,
+        "app.beta__mutmut_1": None,
+    }
     assert cli.seen.pools[0]._deadline is not None
     # Both first verdicts are gone, including the one that cannot fit.
     assert meta.exit_code_by_key == dict.fromkeys(survivors)
@@ -1058,12 +1062,12 @@ def test_a_confirmation_runs_what_fits_the_box_and_records_the_rest(
         "app.alpha__mutmut_1": 2.0,
         "app.beta__mutmut_1": 900.0,
     }
-    assert written["cut"] == {
-        "app.beta__mutmut_1": {
+    assert written["rounds"] == {
+        "app.alpha__mutmut_1": {
             "mapped_tests": 1,
-            "mapped_seconds": 900.0,
-            "run_tests": 0,
-            "run_seconds": 0.0,
+            "mapped_seconds": 2.0,
+            "run_tests": 1,
+            "run_seconds": 2.0,
         }
     }
 
@@ -1084,7 +1088,9 @@ def test_a_confirmation_that_cannot_fit_anything_starts_nothing(
         box_seconds=1,
     )
 
-    assert cli.seen.ran == []
+    # No test of it ran, so it has no verdict.
+    assert cli.seen.verdicts == {"app.alpha__mutmut_1": None}
+    assert cli.seen.pools[0].rounds == {}
     assert meta.exit_code_by_key == {"app.alpha__mutmut_1": None}
 
 

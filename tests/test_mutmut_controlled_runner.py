@@ -22,9 +22,9 @@ from scripts.mutmut_controlled_runner import (
     WorkerVerdict,
     estimated_seconds,
     prepare_confirmation,
-    record_cut_maps,
     reset_survivor_verdicts,
     run_judged_tests,
+    write_round_records,
 )
 
 FAST = ["tests/test_a.py::test_fast"]
@@ -452,7 +452,7 @@ def test_a_confirmation_records_every_cost_and_takes_every_survivor(tmp_path) ->
     assert json.loads(report.read_text(encoding="utf-8")) == {
         "schema_version": 2,
         "first_round_seconds": 10.0,
-        "cut": {},
+        "rounds": {},
         "box_seconds": 1500,
         "allowance_seconds": 6.0,
         "survivors": {"app.a__mutmut_1": 4.0, "app.hub__mutmut_1": 3000.0},
@@ -622,18 +622,14 @@ def test_a_test_file_named_after_the_module_is_its_own(mutant, own) -> None:
     assert selection.order(mutant) == [own, other]
 
 
-def test_a_round_takes_the_next_tests_and_keeps_a_file_together() -> None:
+def test_a_round_takes_the_next_tests_of_the_order() -> None:
     tests = ["tests/test_a.py::one", "tests/test_b.py::two", "tests/test_a.py::three"]
     selection = ConfirmationSelection(
         _stats({"app.m.x_f": tests}, dict(zip(tests, [1.0, 2.0, 3.0], strict=True)))
     )
     mutant = "app.m.x_f__mutmut_1"
 
-    assert selection.part(mutant, 0, 100.0) == (
-        [tests[0], tests[2], tests[1]],
-        6.0,
-        3,
-    )
+    assert selection.part(mutant, 0, 100.0) == (tests, 6.0, 3)
     assert selection.part(mutant, 0, 3.0) == (tests[:2], 3.0, 2)
     # At least one test, however long it takes.
     assert selection.part(mutant, 2, 0.5) == (tests[2:], 3.0, 3)
@@ -659,7 +655,8 @@ def test_a_mutant_that_stays_alive_runs_the_rest_of_its_map_once(tmp_path) -> No
         ((_NARROW, _QUICK_BROAD, _BROAD), 6.0),
     ]
     assert verdicts == {mutant: 0}
-    assert pool.cuts == {}
+    assert pool.rounds[mutant]["run_tests"] == 4
+    assert pool.cut_maps == []
 
 
 def test_every_mutant_runs_its_first_part_before_any_runs_its_second(
@@ -678,7 +675,7 @@ def test_every_mutant_runs_its_first_part_before_any_runs_its_second(
 
     mutants = [n for n in _names(inner) if not n.startswith(CONTROL_NAME_PREFIX)]
     # Cheapest part first; then the smaller remaining map first.
-    assert mutants == [small, hub, small, hub]
+    assert mutants == [small, hub, small, hub, hub]
     assert verdicts == {hub: 0, small: 0}
 
 
@@ -712,7 +709,8 @@ def test_a_mutant_the_box_cannot_finish_survives_with_its_cut_recorded(
 
     # The control and the first part take 20 s; the rest no longer fits.
     assert _drive(pool, [(mutant, [_OWN], 10.0)]) == {mutant: 0}
-    assert pool.cuts == {
+    assert pool.cut_maps == [mutant]
+    assert pool.rounds == {
         mutant: {
             "mapped_tests": 4,
             "mapped_seconds": 10.0,
@@ -742,11 +740,50 @@ def test_a_round_that_no_longer_fits_is_shortened_to_what_does(tmp_path) -> None
         (_OWN,),
         (_NARROW, _QUICK_BROAD),
     ]
-    assert pool.cuts[mutant]["run_tests"] == 3
-    assert pool.cuts[mutant]["run_seconds"] == 8.0
+    assert pool.rounds[mutant]["run_tests"] == 3
+    assert pool.rounds[mutant]["run_seconds"] == 8.0
 
 
-def test_the_confirmation_report_names_the_cut_maps(tmp_path) -> None:
+def test_a_mutant_none_of_whose_tests_ran_has_no_verdict(tmp_path) -> None:
+    mutant = f"{_HUB}__mutmut_1"
+    inner = _Inner(1)
+    pool = _pool(
+        inner,
+        tmp_path,
+        selection=ConfirmationSelection(_hub_stats(), first_round_seconds=4.0),
+        deadline=5.0,
+        clock=lambda: 0.0,
+    )
+
+    assert _drive(pool, [(mutant, [_OWN], 10.0)]) == {mutant: None}
+    assert inner.started == []
+    assert pool.not_started == [mutant]
+    assert pool.rounds == {}
+
+
+def test_every_round_is_recorded_before_the_next_one_starts(tmp_path) -> None:
+    mutant = f"{_HUB}__mutmut_1"
+    inner = _Inner(1)
+    seen: list[int] = []
+    records: list[dict] = []
+    pool = _pool(
+        inner,
+        tmp_path,
+        selection=ConfirmationSelection(_hub_stats(), first_round_seconds=4.0),
+        on_round=lambda rounds: (
+            seen.append(len(inner.started)),
+            records.append(dict(rounds[mutant])),
+        ),
+    )
+
+    _drive(pool, [(mutant, [_OWN], 10.0)])
+
+    # Each record follows its own round: a killed run keeps the earlier ones.
+    assert seen == [2, 4]
+    assert [record["run_tests"] for record in records] == [1, 4]
+
+
+def test_the_confirmation_report_is_replaced_with_the_records(tmp_path) -> None:
     mutant = f"{_HUB}__mutmut_1"
     data = _MutationData({mutant: 0})
     report = tmp_path / "confirmation.json"
@@ -759,7 +796,7 @@ def test_the_confirmation_report_names_the_cut_maps(tmp_path) -> None:
         allowance_seconds=6.0,
         report_path=report,
     )
-    record_cut_maps(report, {mutant: {"run_seconds": 4.0, "mapped_seconds": 10.0}})
+    write_round_records(report, {mutant: {"run_tests": 1, "mapped_tests": 4}})
 
     # Nothing is left out before the rounds, however large its map is.
     assert prepared == [mutant]
@@ -767,4 +804,7 @@ def test_the_confirmation_report_names_the_cut_maps(tmp_path) -> None:
     assert written["schema_version"] == 2
     assert written["first_round_seconds"] == 10.0
     assert written["survivors"] == {mutant: 10.0}
-    assert written["cut"] == {mutant: {"run_seconds": 4.0, "mapped_seconds": 10.0}}
+    assert written["rounds"] == {mutant: {"run_tests": 1, "mapped_tests": 4}}
+    assert [path.name for path in tmp_path.glob("confirmation*")] == [
+        "confirmation.json"
+    ]

@@ -24,6 +24,7 @@ implementation.
 from __future__ import annotations
 
 import argparse
+import functools
 import importlib
 import json
 import os
@@ -46,8 +47,8 @@ from scripts.mutmut_controlled_runner import (
     ControlledRunner,
     FixtureErrors,
     prepare_confirmation,
-    record_cut_maps,
     run_judged_tests,
+    write_round_records,
 )
 from scripts.mutmut_universe import (
     get_mutmut_config,
@@ -673,6 +674,11 @@ def run_mutmut_from_stats(
             wall_multiplier=get_mutmut_config(cli).timeout_multiplier,
             deadline=deadline,
             selection=selections[-1] if selections else None,
+            on_round=(
+                None
+                if confirmation_report is None
+                else functools.partial(write_round_records, confirmation_report)
+            ),
         )
         pools.append(pool)
         return pool
@@ -718,15 +724,11 @@ def run_mutmut_from_stats(
         raise RuntimeError(
             "mutmut finished without the controlled worker pool; refusing its results"
         )
-    if confirmation_report is not None and pools:
-        record_cut_maps(
-            confirmation_report,
-            {name: cut for pool in pools for name, cut in pool.cuts.items()},
-        )
     for pool in pools:
         print(
             f"    {pool.control_runs} unmutated-code controls passed; "
-            f"{len(pool.not_started)} mutants not started inside the box"
+            f"{len(pool.not_started)} mutants not started inside the box; "
+            f"{len(pool.cut_maps)} survivors with a cut map"
         )
 
 
