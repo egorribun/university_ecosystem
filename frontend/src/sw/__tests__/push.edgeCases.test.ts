@@ -174,6 +174,8 @@ describe("Service Worker push handler edge cases", () => {
           body: getDefaultNotificationBody(),
           icon: DEFAULT_ICON,
           badge: DEFAULT_ICON,
+          tag: "ue-neutral-notice",
+          renotify: false,
           data: { url: "/" },
         }
       )

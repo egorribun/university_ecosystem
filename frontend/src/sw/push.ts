@@ -15,6 +15,8 @@ import { PUSH_SUBSCRIPTION_CHANGED_MESSAGE_TYPE } from "@/constants/serviceWorke
 
 const USER_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const RECIPIENT_CHECK_TIMEOUT_MS = 2_000
+/** One tag for every neutral notice: a new one takes the place of the last. */
+const NEUTRAL_NOTICE_TAG = "ue-neutral-notice"
 
 type NativeNotificationDecision = "deliver" | "suppress" | "generic" | "signed-out"
 
@@ -80,6 +82,9 @@ function buildGenericNotification(url = "/") {
       body: getDefaultNotificationBody(),
       icon: DEFAULT_ICON,
       badge: DEFAULT_ICON,
+      tag: NEUTRAL_NOTICE_TAG,
+      // The same sentence does not alert a second time while it is still shown.
+      renotify: false,
       data: { url },
     },
   }

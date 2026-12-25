@@ -507,10 +507,42 @@ describe("Service Worker - Push Notifications", () => {
           body: helpers.getDefaultNotificationBody(),
           icon: expect.any(String),
           badge: expect.any(String),
+          tag: "ue-neutral-notice",
+          renotify: false,
           data: { url: opens },
         })
       }
     )
+
+    it("replaces the last neutral notice without alerting again", async () => {
+      ;((self as any).clients.matchAll as any).mockResolvedValue([])
+      vi.stubGlobal(
+        "fetch",
+        vi.fn().mockResolvedValue({ ok: false, status: 401, json: async () => ({}) })
+      )
+      for (const notificationId of ["first", "second"]) {
+        vi.mocked(parsePushEventData).mockReturnValueOnce({
+          data: { type: "news.published" },
+        } as any)
+        vi.mocked(buildNotificationDetails).mockReturnValueOnce(
+          notificationDetails("Private title", "Private body", {
+            type: "news.published",
+            recipientUserId: "00000000-0000-4000-8000-000000000001",
+            notificationId,
+            url: "/news",
+          })
+        )
+        const event = { data: {}, waitUntil: vi.fn<(promise: Promise<void>) => void>() }
+        eventListeners.push?.(event)
+        await event.waitUntil.mock.calls[0]?.[0]
+      }
+
+      const shown = vi.mocked((self as any).registration.showNotification).mock.calls
+      expect(shown.map(([, options]: any) => [options.tag, options.renotify])).toEqual([
+        ["ue-neutral-notice", false],
+        ["ue-neutral-notice", false],
+      ])
+    })
 
     it("suppresses a native private notification with no valid recipient", async () => {
       ;((self as any).clients.matchAll as any).mockResolvedValue([])
@@ -595,6 +627,8 @@ describe("Service Worker - Push Notifications", () => {
           body: helpers.getDefaultNotificationBody(),
           icon: helpers.DEFAULT_ICON,
           badge: helpers.DEFAULT_ICON,
+          tag: "ue-neutral-notice",
+          renotify: false,
           data: { url: "/" },
         }
       )
@@ -662,6 +696,8 @@ describe("Service Worker - Push Notifications", () => {
             body: helpers.getDefaultNotificationBody(),
             icon: helpers.DEFAULT_ICON,
             badge: helpers.DEFAULT_ICON,
+            tag: "ue-neutral-notice",
+            renotify: false,
             data: { url: "/" },
           }
         )
@@ -704,6 +740,8 @@ describe("Service Worker - Push Notifications", () => {
           body: helpers.getDefaultNotificationBody(),
           icon: helpers.DEFAULT_ICON,
           badge: helpers.DEFAULT_ICON,
+          tag: "ue-neutral-notice",
+          renotify: false,
           data: { url: "/" },
         }
       )

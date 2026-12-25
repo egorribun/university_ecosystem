@@ -42,7 +42,8 @@ it reaches a device that was offline for at most that long.
 Before showing a personal push, the service worker asks `/api/v1/users/me`. It
 shows the message only to its recipient and nothing when another account is
 signed in. When the server answers 401 or 403 (the sign-in has ended) or cannot
-be reached, it shows a neutral notice without the title, text or sender. After
+be reached, it shows a neutral notice without the title, text or sender; a new
+neutral notice takes the place of the previous one without alerting again. After
 an ended sign-in a click leads to the sign-in page and then to the named
 section, or to the start page if the address could name a chat or a person. A
 normal sign-out removes the subscription, so nothing is sent afterwards.
