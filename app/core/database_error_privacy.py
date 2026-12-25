@@ -15,7 +15,10 @@ and offline tools such as Alembic import the logging module.
 
 from __future__ import annotations
 
+import errno
 import re
+import socket
+import ssl
 from typing import Any
 
 from sqlalchemy.exc import StatementError
@@ -65,11 +68,47 @@ def is_database_type(name: str) -> bool:
     return name.startswith(_DRIVER_MODULES)
 
 
+def _failure_kind(error: BaseException) -> str | None:
+    """Name a failure without SQLSTATE by its exception classes and errno.
+
+    The words are fixed here: the text of a driver may name a host, a user or a
+    database, so none of it is used.
+    """
+    chain: list[BaseException] = []
+    link: BaseException | None = error
+    while link is not None and link not in chain:
+        chain.append(link)
+        link = link.__cause__ or link.__context__
+    for item in chain:
+        name = type(item).__name__
+        # The order matters: these classes inherit from one another.
+        if isinstance(item, ssl.SSLError):
+            return "TLS failure"
+        if isinstance(item, socket.gaierror):
+            return "host name not resolved"
+        if isinstance(item, ConnectionRefusedError):
+            return "connection refused"
+        if isinstance(item, ConnectionError) or name == "ConnectionDoesNotExistError":
+            return "connection closed"
+        if isinstance(item, TimeoutError) or "Timeout" in name:
+            return "timeout"
+        code = item.errno if isinstance(item, OSError) else None
+        if code is not None and code in errno.errorcode:
+            return f"system error {errno.errorcode[code]}"
+    names = {type(item).__name__ for item in chain}
+    if "OperationalError" in names:
+        return "connection or server failure"
+    if "InterfaceError" in names:
+        return "driver interface failure"
+    return None
+
+
 def database_error_text(error: BaseException) -> str | None:
     """Describe a database error by its fields; ``None`` for other errors.
 
     The class, SQLSTATE and the names of the constraint, table and column hold
-    no stored value. The message is never read.
+    no stored value. The message is never read: an error without SQLSTATE also
+    gets the kind of its failure.
     """
     kind = type(error)
     if not (
@@ -93,16 +132,45 @@ def database_error_text(error: BaseException) -> str | None:
                 fields[label] = value
                 break
     name = type(driver).__name__
-    if not fields:
-        return name
-    described = ", ".join(f"{label} {value}" for label, value in fields.items())
-    return f"{name}: {described}"
+    details = [f"{label} {value}" for label, value in fields.items()]
+    if "SQLSTATE" not in fields:
+        kind_of_failure = _failure_kind(driver)
+        if kind_of_failure:
+            details.append(kind_of_failure)
+    return f"{name}: {', '.join(details)}" if details else name
+
+
+def database_error_texts(error: BaseException) -> list[str]:
+    """Describe every database error that ``error`` is, wraps or groups."""
+    found: dict[str, None] = {}
+    pending: list[BaseException | None] = [error]
+    seen: set[int] = set()
+    while pending:
+        item = pending.pop(0)
+        if item is None or id(item) in seen:
+            continue
+        seen.add(id(item))
+        described = database_error_text(item)
+        if described is not None:
+            found[described] = None
+        pending += [item.__cause__, item.__context__]
+        if isinstance(item, BaseExceptionGroup):
+            pending += item.exceptions
+    return list(found)
 
 
 def safe_error_text(error: BaseException) -> str:
-    """The text of an error that may be stored or shown."""
+    """The text of an error that may be stored or shown.
+
+    The fields of a wrapped database error stand before the text, so that a
+    later cut of the same text keeps them.
+    """
     described = database_error_text(error)
-    return hide_database_values(str(error)) if described is None else described
+    if described is not None:
+        return described
+    text = hide_database_values(str(error))
+    wrapped = database_error_texts(error)
+    return f"{'; '.join(wrapped)} | {text}" if wrapped else text
 
 
 def _copy_without_values(value: Any, copies: dict[int, Any]) -> Any:
@@ -146,9 +214,9 @@ def hide_database_values_in_event(event: Any, hint: Any) -> Any:
     """
     cleaned = _copy_without_values(event, {})
     error = hint.get("exc_info", (None, None))[1]
-    described = None if error is None else database_error_text(error)
-    if described is not None:
-        cleaned.setdefault("extra", {})["database_error"] = described
+    described = [] if error is None else database_error_texts(error)
+    if described:
+        cleaned.setdefault("extra", {})["database_error"] = "; ".join(described)
     return cleaned
 
 

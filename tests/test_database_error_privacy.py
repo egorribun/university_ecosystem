@@ -5,11 +5,14 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import copy
+import errno
 import io
 import json
 import logging
 import logging.config
+import socket
 import sqlite3
+import ssl
 import uuid
 from collections.abc import AsyncIterator, Iterator
 from datetime import UTC, datetime
@@ -159,6 +162,26 @@ def _violation() -> IntegrityError:
     return IntegrityError("INSERT", {}, driver)
 
 
+_FIELDS = "UniqueViolationError: SQLSTATE 23505, constraint uq_users_login, table users"
+
+
+def _raised_from(cause: Exception) -> RuntimeError:
+    try:
+        raise RuntimeError("could not save") from cause
+    except RuntimeError as error:
+        return error
+
+
+def _raised_while_handling(first: Exception) -> RuntimeError:
+    try:
+        try:
+            raise first
+        except Exception:
+            raise RuntimeError("could not save")  # noqa: B904 - an implicit context
+    except RuntimeError as error:
+        return error
+
+
 def test_database_errors_are_described_by_their_fields() -> None:
     expected = (
         "UniqueViolationError: SQLSTATE 23505, constraint uq_users_login, table users"
@@ -171,21 +194,111 @@ def test_database_errors_are_described_by_their_fields() -> None:
 
 
 @pytest.mark.parametrize(
+    "error",
+    [
+        _raised_from(_violation()),
+        _raised_while_handling(_violation()),
+        ExceptionGroup("could not save", [_violation(), _violation()]),
+        _raised_from(ExceptionGroup("tasks", [_violation()])),
+    ],
+    ids=["cause", "context", "group", "wrapped group"],
+)
+def test_a_wrapped_database_error_keeps_its_fields(error: Exception) -> None:
+    described = privacy.safe_error_text(error)
+
+    assert described.startswith(f"{_FIELDS} | could not save")
+    assert described.count("23505") == 1
+    assert privacy.hide_database_values(described) == described
+    assert _VALUE not in described
+    hint = {"exc_info": (type(error), error, None)}
+    hidden = privacy.hide_database_values_in_event({}, hint)
+    assert hidden["extra"]["database_error"] == _FIELDS
+
+
+def test_an_error_chain_that_loops_is_read_once() -> None:
+    first, second = RuntimeError("a"), _violation()
+    first.__cause__, second.__context__ = second, first
+
+    assert privacy.database_error_texts(first) == [_FIELDS]
+
+
+class ConnectionTimeout(Exception):
+    pass
+
+
+class ConnectionDoesNotExistError(Exception):
+    pass
+
+
+class OperationalError_(Exception):
+    pass
+
+
+OperationalError_.__name__ = "OperationalError"
+_HOST = f'connection to server at "{_VALUE}.example" failed for user "{_VALUE}"'
+
+
+@pytest.mark.parametrize(
+    ("cause", "kind"),
+    [
+        (ssl.SSLError(1, _HOST), "TLS failure"),
+        (socket.gaierror(-2, _HOST), "host name not resolved"),
+        (ConnectionRefusedError(errno.ECONNREFUSED, _HOST), "connection refused"),
+        (ConnectionResetError(errno.ECONNRESET, _HOST), "connection closed"),
+        (ConnectionDoesNotExistError(_HOST), "connection closed"),
+        (TimeoutError(_HOST), "timeout"),
+        (ConnectionTimeout(_HOST), "timeout"),
+        (
+            OSError(errno.ENETUNREACH, _HOST),
+            f"system error {errno.errorcode[errno.ENETUNREACH]}",
+        ),
+        (OperationalError_(_HOST), "connection or server failure"),
+        (asyncpg.InterfaceError(_HOST), "driver interface failure"),
+        (Exception(_HOST), None),
+    ],
+)
+def test_a_failure_without_sqlstate_is_named_by_its_class_and_errno(
+    cause: Exception, kind: str | None
+) -> None:
+    # The dialect's adapter error has the driver's error as its cause.
+    adapter = Exception(_HOST)
+    adapter.__cause__ = cause
+    error = OperationalError("SELECT 1", {}, adapter)
+
+    name = type(cause).__name__
+    expected = name if kind is None else f"{name}: {kind}"
+    assert privacy.database_error_text(error) == expected
+
+
+def test_the_kind_is_found_below_the_driver_error() -> None:
+    driver = OperationalError_(_HOST)
+    driver.__context__ = ConnectionRefusedError(errno.ECONNREFUSED, _HOST)
+    driver.__context__.__context__ = driver
+
+    error = OperationalError("SELECT 1", {}, driver)
+
+    # The driver error has no cause, so its own class names the error.
+    assert privacy.database_error_text(error) == (
+        "OperationalError: connection refused"
+    )
+
+
+@pytest.mark.parametrize(
     ("error", "name"),
     [
         (
             OperationalError(
                 "SELECT 1", {}, sqlite3.OperationalError(f"DETAIL:  {_VALUE}")
             ),
-            "OperationalError",
+            "OperationalError: connection or server failure",
         ),
         (
             sqlite3.OperationalError(f'near "{_VALUE}": syntax error'),
-            "OperationalError",
+            "OperationalError: connection or server failure",
         ),
         (
             asyncpg.InterfaceError(f"invalid input for query argument $1: {_VALUE}"),
-            "InterfaceError",
+            "InterfaceError: driver interface failure",
         ),
     ],
 )
@@ -459,6 +572,7 @@ async def test_task_worker_hands_the_description_to_the_dead_letter_path() -> No
     [
         (_violation(), "UniqueViolationError: SQLSTATE 23505"),
         (RuntimeError(f"{_ASYNCPG}{_UNIQUE}\n{_DETAIL}"), "UniqueViolationError"),
+        (_raised_from(_violation()), "constraint uq_users_login"),
     ],
 )
 async def test_outbox_row_stores_no_database_value(
