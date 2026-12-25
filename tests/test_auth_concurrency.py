@@ -21,7 +21,7 @@ async def test_concurrent_sessions_enforced(
     success_count = 0
     lock = asyncio.Lock()
 
-    async def mocked_enforce(service_self, user_id, jti, now):
+    async def mocked_enforce(service_self, user_id, now):
         nonlocal success_count
         async with lock:
             # RZ-HARDEN: Atomic check-and-increment
