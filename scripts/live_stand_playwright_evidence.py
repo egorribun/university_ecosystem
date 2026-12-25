@@ -347,6 +347,29 @@ _PLAYWRIGHT_PUSH_RECIPIENT_LINE = re.compile(
 )
 _PLAYWRIGHT_PUSH_RECIPIENT_LIMIT = 32
 
+# What the stand's database recorded for a notification whose native push did not
+# appear: fixed classes, small numbers and the attempt time only.
+_PLAYWRIGHT_PUSH_LEDGER_LINE = re.compile(
+    r"UE_LIVE_PUSH_LEDGER_V1 project=(?P<project>desktop|mobile) "
+    r"retry=(?P<retry>[01]) scenario=(?P<scenario>chat|reply) "
+    r"(?P<record>row=unavailable reason=(?:input|container|query|output)|"
+    r"row=(?:current|other-subscription|none|no-notification) "
+    r"rows=(?:none|[0-9]{1,2}) "
+    r"status=(?:sent|gone|error|skipped_topic|skipped_no_subscription|other|none) "
+    r"code=(?:none|[1-5][0-9]{2}) "
+    r"attempted=(?:none|[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z) "
+    r"after-ms=(?:none|[0-9]{1,8}) "
+    r"failure=(?:none|provider-rejected|timeout|exception|transport) "
+    r"claim=(?:held|none) "
+    r"outbox=(?:pending|processed|failed|other|missing) "
+    r"outbox-errors=(?:none|[0-9]{1,2})) "
+    # The service worker's own side: push events, its recipient check, shows.
+    r"(?P<worker>sw=(?:unavailable|gone)|sw=watched sw-push=(?:none|[0-9]{1,2}) "
+    r"sw-check=(?:none|network|[1-5][0-9]{2}) sw-show=(?:none|[0-9]{1,2}) "
+    r"sw-rejected=(?:none|[0-9]{1,2}))"
+)
+_PLAYWRIGHT_PUSH_LEDGER_LIMIT = 8
+
 _PLAYWRIGHT_PUSH_ROTATION_LINE = re.compile(
     r"UE_LIVE_PUSH_ROTATION_V1 project=(?P<project>desktop|mobile) "
     r"retry=(?P<retry>[01]) scenario=(?P<scenario>setup|news|events|schedule|release|reply|chat|unknown) "
@@ -2874,6 +2897,31 @@ def _live_playwright_push_recipient_observations(
     return records
 
 
+def _live_playwright_push_ledger_observations(
+    output: str,
+) -> list[tuple[str, int, str, str]]:
+    """Retain only the closed server-side delivery record of a missing push."""
+    records: list[tuple[str, int, str, str]] = []
+    for line in output.split("\n")[:-1]:
+        line = line.removesuffix("\r")
+        if len(line) > 400 or not line.isprintable():
+            continue
+        match = _PLAYWRIGHT_PUSH_LEDGER_LINE.fullmatch(line)
+        if match is None:
+            continue
+        record = (
+            match["project"],
+            int(match["retry"]),
+            match["scenario"],
+            f"{match['record']} {match['worker']}",
+        )
+        if record not in records:
+            records.append(record)
+            if len(records) == _PLAYWRIGHT_PUSH_LEDGER_LIMIT:
+                break
+    return records
+
+
 def _live_playwright_push_rotation_observations(
     output: str,
 ) -> list[tuple[str, int, str, str, int, str]]:
@@ -4111,7 +4159,7 @@ _HTTP_OPERATION_CASE_LINES = {
     "password-reset.live.spec.ts": (129,),
     "profile-csrf.live.spec.ts": (99,),
     "profile-persistence.live.spec.ts": (102, 306, 414),
-    "push-delivery.live.spec.ts": (493, 591, 936),
+    "push-delivery.live.spec.ts": (495, 593, 948),
     "push-permission-default.live.spec.ts": (17,),
     "push-permission-denied.live.spec.ts": (44,),
     "push-permission-prompt-geometry.live.spec.ts": (93,),

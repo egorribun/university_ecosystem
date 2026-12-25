@@ -33,7 +33,7 @@ if TYPE_CHECKING:
 
 
 def _is_email_conflict(exc: IntegrityError) -> bool:
-    # Covers the column and both unique index names on it.
+    # Every unique constraint on the address carries "email" in its name.
     return "email" in str(exc.orig or exc).lower()
 
 
@@ -48,7 +48,7 @@ async def create_admin_user(
     if getattr(current_user, "role", None) != UserRole.ADMIN:
         raise PermissionDenied()
 
-    requested_role = UserRole(data.role) if data.role else UserRole.STUDENT
+    requested_role = UserRole(data.role)
     if requested_role in UNASSIGNABLE_ROLES:
         raise BusinessRuleViolation("errors.users.role_not_assignable")
 

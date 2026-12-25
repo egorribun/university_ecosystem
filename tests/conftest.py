@@ -579,6 +579,21 @@ def preserve_logging_configuration() -> Iterator[None]:
     configuration = structlog.get_config().copy()
     structlog_configured = structlog.is_configured()
     app_configured = logging_mod._configured
+    # configure_logging also reaches the server loggers and, from their filter,
+    # the handlers of their parents.
+    servers = [
+        logging.getLogger(name) for name in (*logging_mod._SERVER_LOGGERS, "gunicorn")
+    ]
+    server_state = [
+        (
+            server,
+            server.filters[:],
+            server.handlers[:],
+            [(item, item.formatter, item.level) for item in server.handlers],
+        )
+        for server in servers
+    ]
+    filter_state = dict(vars(logging_mod._server_log_formatting))
     try:
         yield
     finally:
@@ -591,6 +606,14 @@ def preserve_logging_configuration() -> Iterator[None]:
         if not structlog_configured:
             structlog.reset_defaults()
         logging_mod._configured = app_configured
+        for server, filters, own, formatting in server_state:
+            server.filters[:] = filters
+            server.handlers[:] = own
+            for handler, formatter, level in formatting:
+                handler.setFormatter(formatter)
+                handler.setLevel(level)
+        vars(logging_mod._server_log_formatting).clear()
+        vars(logging_mod._server_log_formatting).update(filter_state)
 
 
 @pytest.fixture(autouse=True)

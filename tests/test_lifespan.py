@@ -8,6 +8,7 @@ from fastapi import FastAPI
 from sqlalchemy.exc import DBAPIError, SQLAlchemyError
 
 from app.core.lifespan import (
+    RuntimeFeatureOverrides,
     _handle_schema_and_extensions,
     _periodic_scheduler_loop,
     _prewarm_jwt_public_key_cache,
@@ -2662,3 +2663,12 @@ async def test_shutdown_subsystems_clears_tasks_and_skips_uninitialized_db_dispo
     assert app.state.background_tasks == set()
     assert task.cancelled()
     mock_dispose_db.assert_not_awaited()
+
+
+@pytest.mark.parametrize(
+    ("override", "expected"), [(None, True), (False, False), (True, True)]
+)
+def test_runtime_override_wins_over_the_default(override, expected) -> None:
+    overrides = RuntimeFeatureOverrides(semantic_search_enabled=override)
+
+    assert overrides.resolve("semantic_search_enabled", default=True) is expected
