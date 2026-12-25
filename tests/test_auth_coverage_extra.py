@@ -33,7 +33,7 @@ async def test_disable_totp_logic_coverage(db_session: AsyncSession, user_factor
 
     # Start enrollment
     enrollment, _, _ = await mfa.start_totp_enrollment(db_session, user=user)
-    enrollment.confirmed_at = mfa._utcnow()
+    enrollment.confirmed_at = datetime.now(UTC)
     enrollment.is_active = True
     await db_session.commit()
 
@@ -108,7 +108,7 @@ async def test_refresh_user_mfa_preferences_coverage(
 
     # Case: Add TOTP (mocked active enrollment)
     enrollment = mfa.MfaTotpEnrollment(
-        user_id=user.id, secret="secret", is_active=True, confirmed_at=mfa._utcnow()
+        user_id=user.id, secret="secret", is_active=True, confirmed_at=datetime.now(UTC)
     )
     db_session.add(enrollment)
     await db_session.commit()
