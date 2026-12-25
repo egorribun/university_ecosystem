@@ -310,7 +310,7 @@ async def test_jetstream_methods_raise_when_connect_does_not_provide_js(
 
     with patch.object(broker, "connect", new_callable=AsyncMock) as connect:
         method = getattr(broker, method_name)
-        with pytest.raises(RuntimeError, match="JetStream not available"):
+        with pytest.raises(RuntimeError, match=r"^NATS JetStream not available$"):
             if method_name == "publish":
                 await method("events.test", {"value": 1})
             else:
@@ -1639,7 +1639,7 @@ async def test_handler_runs_inside_its_own_request_scope(is_async: bool) -> None
     scope.__aexit__.side_effect = leave
     injected: list[tuple[object, bool]] = []
 
-    def inject(func, *, container_getter, remove_depends=None):
+    def inject(func, *, container_getter, remove_depends=True):
         injected.append((container_getter(None, None), remove_depends))
         return func
 
