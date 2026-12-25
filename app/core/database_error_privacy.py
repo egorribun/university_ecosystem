@@ -16,12 +16,12 @@ and offline tools such as Alembic import the logging module.
 from __future__ import annotations
 
 import errno
+import functools
 import logging
 import re
 import socket
 import ssl
 import sys
-from collections.abc import Callable
 from typing import Any
 
 from sqlalchemy.exc import StatementError
@@ -199,27 +199,30 @@ def add_database_error(
     A call that passes the text of the error shows only its class, so every line
     written while such an error is handled gets its value-free fields.
     """
-    event_dict.update(database_error_fields(sys.exception()))
+    for name, value in database_error_fields(sys.exception()).items():
+        event_dict.setdefault(name, value)
     return event_dict
 
 
-class _DatabaseErrorRecords:
-    """Give each log record the same field, for handlers without processors."""
+def register_log_record_fields() -> None:
+    """Give each log record the same field, for handlers without processors.
 
-    def __init__(self, factory: Callable[..., logging.LogRecord]) -> None:
-        self._factory = factory
+    ``Logger.makeRecord`` is wrapped, not the record factory: it merges a
+    caller's ``extra`` after the factory and raises ``KeyError`` for a name that
+    the record already has. A second call changes nothing.
+    """
+    make = logging.Logger.makeRecord
+    if getattr(make, "_names_database_errors", False):
+        return
 
-    def __call__(self, *args: Any, **kwargs: Any) -> logging.LogRecord:
-        record = self._factory(*args, **kwargs)
+    @functools.wraps(make)
+    def make_record(*args: Any, **kwargs: Any) -> logging.LogRecord:
+        record = make(*args, **kwargs)
         add_database_error(None, "", record.__dict__)
         return record
 
-
-def register_log_record_fields() -> None:
-    """Wrap the record factory of this process; a second call changes nothing."""
-    factory = logging.getLogRecordFactory()
-    if not isinstance(factory, _DatabaseErrorRecords):
-        logging.setLogRecordFactory(_DatabaseErrorRecords(factory))
+    make_record.__dict__["_names_database_errors"] = True
+    logging.Logger.makeRecord = make_record  # type: ignore[method-assign]
 
 
 def _copy_without_values(value: Any, copies: dict[int, Any]) -> Any:

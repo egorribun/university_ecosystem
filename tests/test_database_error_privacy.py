@@ -671,22 +671,30 @@ def test_a_line_without_a_database_error_gets_no_field(
 def test_every_record_carries_the_field_for_handlers_without_processors(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(logging, "_logRecordFactory", logging.LogRecord)
+    make = logging.Logger.makeRecord
+    monkeypatch.setattr(
+        logging.Logger, "makeRecord", getattr(make, "__wrapped__", make)
+    )
     privacy.register_log_record_fields()
-    factory = logging.getLogRecordFactory()
+    wrapped = logging.Logger.makeRecord
     privacy.register_log_record_fields()
-    assert logging.getLogRecordFactory() is factory
+    assert logging.Logger.makeRecord is wrapped
 
-    def record() -> logging.LogRecord:
+    def record(**extra: str) -> logging.LogRecord:
         return logging.getLogger("privacy").makeRecord(
-            "privacy", logging.ERROR, __file__, 1, "failed", (), None
+            "privacy", logging.ERROR, __file__, 1, "failed", (), None, extra=extra
         )
 
     try:
         raise _violation()
     except IntegrityError:
         assert record().__dict__["database_error"] == _FIELDS
+        # A caller's own value stays, and passing one raises nothing.
+        assert record(database_error="own").__dict__["database_error"] == "own"
+        kept = privacy.add_database_error(None, "", {"database_error": "own"})
+        assert kept == {"database_error": "own"}
     assert "database_error" not in record().__dict__
+    assert record(database_error="own").__dict__["database_error"] == "own"
 
 
 def test_a_failed_statement_names_its_error_on_the_span() -> None:
