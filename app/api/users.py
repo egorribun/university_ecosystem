@@ -99,7 +99,7 @@ def _enforce_profile_cache_integrity(request: Request) -> None:
     # hmac.new(), which silently coerces None→"None" or empty string→"" — both
     # produce a trivially guessable HMAC key. Guard here explicitly so mypy and
     # runtime both agree the key is a non-empty str before it reaches the HMAC call.
-    signing_key: str | None = getattr(session, "signing_key", None) if session else None
+    signing_key: str | None = getattr(session, "signing_key", None)
     if not signing_key:
         raise_validation_error("errors.sessions.signing_key_missing", locale)
 
@@ -139,8 +139,8 @@ def _enforce_profile_cache_integrity(request: Request) -> None:
 
     payload_json = json.dumps(payload, separators=(",", ":"))
     digest = hmac.new(
-        signing_key.encode("utf-8"),
-        payload_json.encode("utf-8"),
+        signing_key.encode(),
+        payload_json.encode(),
         hashlib.sha256,
     ).digest()
     expected_signature = base64.b64encode(digest).decode("ascii")
@@ -157,10 +157,10 @@ def _enforce_profile_cache_integrity(request: Request) -> None:
     try:
         val = payload["expiresAt"]
         if isinstance(val, bool):
-            raise ValueError("boolean expiresAt is invalid")
+            raise ValueError
         if isinstance(val, (int, float)):
             if not math.isfinite(val):
-                raise ValueError("non-finite expiresAt is invalid")
+                raise ValueError
             expires_at = datetime.fromtimestamp(val / 1000.0, UTC)
         else:
             expires_at = datetime.fromisoformat(str(val))

@@ -32,9 +32,7 @@ async def test_totp_secret_is_encrypted_in_db(db_session, user_factory):
     user = await user_factory()
 
     enrollment, plaintext_secret, _otpauth = await mfa.start_totp_enrollment(
-        db_session,
-        user=user,
-        label="test-device",
+        db_session, user=user, label="test-device", locale="en"
     )
     await db_session.flush()
 
