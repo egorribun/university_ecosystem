@@ -2293,3 +2293,372 @@ async def test_start_quarantine_retention_worker_initializes_background_tasks() 
         task.cancel()
         await asyncio.gather(task, return_exceptions=True)
     assert task.cancelled()
+
+
+@pytest.mark.asyncio
+async def test_periodic_scheduler_loop_applies_task_timeout_and_survives_a_timeout(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from contextlib import asynccontextmanager
+
+    from app.tasks import cleanups
+
+    recorded_delays: list[float | None] = []
+    real_timeout = asyncio.timeout
+
+    @asynccontextmanager
+    async def spy_timeout(delay: float | None):
+        recorded_delays.append(delay)
+        async with real_timeout(delay) as cm:
+            yield cm
+
+    class _StalledCleanup:
+        def __init__(self) -> None:
+            self.calls = 0
+
+        async def kick(self) -> None:
+            self.calls += 1
+            raise TimeoutError("simulated timeout")
+
+    stalled = _StalledCleanup()
+    base_names = (
+        "cleanup_password_reset_tokens_task",
+        "cleanup_email_change_tokens_task",
+        "cleanup_mfa_challenges_task",
+        "refresh_business_gauges_task",
+    )
+    siblings = {name: MagicMock(kick=AsyncMock()) for name in base_names}
+    monkeypatch.setattr(cleanups, "cleanup_stories_task", stalled)
+    for name, task in siblings.items():
+        monkeypatch.setattr(cleanups, name, task)
+
+    stop_event = asyncio.Event()
+    monkeypatch.setattr("app.core.lifespan._SCHEDULER_STOP", stop_event)
+    wait_calls = 0
+
+    async def fake_wait_for(awaitable: object, timeout: float | None = None) -> bool:
+        nonlocal wait_calls
+        wait_calls += 1
+        close = getattr(awaitable, "close", None)
+        if close is not None:
+            close()
+        if wait_calls == 1:
+            raise TimeoutError
+        return True
+
+    fixed_now = datetime.datetime(2026, 7, 4, 3, 0, 0, tzinfo=datetime.UTC)
+    recorded_errors: list[str] = []
+
+    with (
+        patch("app.core.lifespan.random.uniform", return_value=0.0),
+        patch("app.core.lifespan.asyncio.wait_for", side_effect=fake_wait_for),
+        patch("app.core.lifespan.asyncio.timeout", side_effect=spy_timeout),
+        patch("datetime.datetime") as mock_datetime,
+        patch(
+            "app.core.metrics.record_background_task_error",
+            side_effect=recorded_errors.append,
+        ),
+    ):
+        mock_datetime.now.return_value = fixed_now
+        await _periodic_scheduler_loop()
+
+    assert recorded_delays == [300, 300, 300, 300, 300]
+    assert stalled.calls == 1
+    assert recorded_errors == ["_StalledCleanup"]
+    for task in siblings.values():
+        task.kick.assert_awaited_once_with()
+
+
+@pytest.mark.asyncio
+async def test_periodic_scheduler_loop_deduplicates_within_same_hour_and_runs_schedules(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.tasks import cleanups
+
+    always = (
+        "cleanup_stories_task",
+        "cleanup_password_reset_tokens_task",
+        "cleanup_email_change_tokens_task",
+        "cleanup_mfa_challenges_task",
+        "refresh_business_gauges_task",
+    )
+    six_hour = ("cleanup_sessions_task",)
+    hour_two = (
+        "cleanup_notifications_task",
+        "cleanup_dead_letter_jobs_task",
+        "cleanup_privacy_artifacts_task",
+        "cleanup_event_images_task",
+    )
+    tasks = {name: MagicMock(kick=AsyncMock()) for name in always + six_hour + hour_two}
+    for name, task in tasks.items():
+        monkeypatch.setattr(cleanups, name, task)
+
+    timestamps = iter(
+        [
+            datetime.datetime(2026, 7, 4, 0, 0, 0, tzinfo=datetime.UTC),
+            datetime.datetime(2026, 7, 4, 0, 30, 0, tzinfo=datetime.UTC),
+            datetime.datetime(2026, 7, 4, 1, 0, 0, tzinfo=datetime.UTC),
+            datetime.datetime(2026, 7, 4, 2, 0, 0, tzinfo=datetime.UTC),
+        ]
+    )
+    stop_event = asyncio.Event()
+    monkeypatch.setattr("app.core.lifespan._SCHEDULER_STOP", stop_event)
+    wait_calls = 0
+
+    async def fake_wait_for(awaitable: object, timeout: float | None = None) -> bool:
+        nonlocal wait_calls
+        wait_calls += 1
+        close = getattr(awaitable, "close", None)
+        if close is not None:
+            close()
+        if wait_calls <= 4:
+            raise TimeoutError
+        return True
+
+    with (
+        patch("app.core.lifespan.random.uniform", return_value=0.0),
+        patch("app.core.lifespan.asyncio.wait_for", side_effect=fake_wait_for),
+        patch("datetime.datetime") as mock_datetime,
+    ):
+        mock_datetime.now.side_effect = lambda _tz=None: next(timestamps)
+        await _periodic_scheduler_loop()
+
+    for name in always:
+        assert tasks[name].kick.await_count == 3
+    for name in six_hour:
+        assert tasks[name].kick.await_count == 1
+    for name in hour_two:
+        assert tasks[name].kick.await_count == 1
+
+
+@pytest.mark.asyncio
+async def test_validate_di_container_reports_all_failures_in_order() -> None:
+    from app.deps.cache import BaseCache
+
+    app = FastAPI()
+    container = AsyncMock()
+    app.state.dishka_container = container
+
+    async def fail_both(svc_type: type) -> object:
+        if svc_type is BaseCache:
+            raise RuntimeError("cache offline")
+        if svc_type is OutboxWorker:
+            raise RuntimeError("outbox offline")
+        raise AssertionError(f"Unexpected service type: {svc_type}")
+
+    container.get.side_effect = fail_both
+    with patch("app.core.lifespan.settings") as mock_settings:
+        mock_settings.environment = "production"
+        with pytest.raises(RuntimeError) as exc_info:
+            await _validate_di_container(app)
+
+    assert str(exc_info.value) == (
+        "DI container smoke-test FAILED:\n"
+        "  - BaseCache: cache offline\n"
+        "  - OutboxWorker: outbox offline"
+    )
+
+    async def fail_outbox_only(svc_type: type) -> object:
+        if svc_type is BaseCache:
+            return object()
+        raise RuntimeError("outbox offline")
+
+    container.get.side_effect = fail_outbox_only
+    with patch("app.core.lifespan.settings") as mock_settings:
+        mock_settings.environment = "production"
+        with pytest.raises(RuntimeError) as partial_exc:
+            await _validate_di_container(app)
+
+    assert str(partial_exc.value) == (
+        "DI container smoke-test FAILED:\n  - OutboxWorker: outbox offline"
+    )
+
+    container.get.side_effect = fail_both
+    with patch("app.core.lifespan.settings") as mock_settings:
+        mock_settings.environment = "development"
+        await _validate_di_container(app)
+
+
+@pytest.mark.asyncio
+async def test_verify_database_readiness_passes_retry_budget_timeout_and_mismatch_message() -> (
+    None
+):
+    recorded_wait_for: list[float | None] = []
+    recorded_wait_db: list[dict[str, object]] = []
+    real_wait_for = asyncio.wait_for
+    sync_conn_sentinel = object()
+    configured_conns: list[object] = []
+    alembic_paths: list[str] = []
+
+    async def spy_wait_for(awaitable: object, timeout: float | None = None) -> object:
+        recorded_wait_for.append(timeout)
+        return await real_wait_for(awaitable, timeout=timeout)
+
+    async def fake_wait_db(**kwargs: object) -> None:
+        recorded_wait_db.append(kwargs)
+
+    async def fake_run_sync(callback):
+        return callback(sync_conn_sentinel)
+
+    def fake_configure(conn: object) -> MagicMock:
+        configured_conns.append(conn)
+        ctx = MagicMock()
+        ctx.get_current_revision.return_value = "rev_old"
+        return ctx
+
+    def fake_alembic_config(path: str) -> MagicMock:
+        alembic_paths.append(path)
+        return MagicMock()
+
+    mock_conn = AsyncMock()
+    mock_conn.dialect.name = "postgresql"
+    mock_conn.run_sync.side_effect = fake_run_sync
+
+    with (
+        patch("app.core.lifespan.wait_db", side_effect=fake_wait_db),
+        patch("app.core.lifespan.asyncio.wait_for", side_effect=spy_wait_for),
+        patch("app.core.lifespan.settings") as mock_settings,
+        patch("app.core.lifespan.engine") as mock_engine,
+        patch("alembic.config.Config", side_effect=fake_alembic_config),
+        patch("alembic.script.ScriptDirectory.from_config") as mock_script_dir,
+        patch(
+            "alembic.runtime.migration.MigrationContext.configure",
+            side_effect=fake_configure,
+        ),
+    ):
+        mock_settings.environment = "production"
+        mock_script_dir.return_value.get_current_head.return_value = "rev_new"
+        mock_engine.connect.return_value.__aenter__.return_value = mock_conn
+        with pytest.raises(RuntimeError) as exc_info:
+            await _verify_database_readiness()
+
+    assert recorded_wait_db == [{"max_attempts": 10, "base_delay": 0.5}]
+    assert recorded_wait_for == [35.0]
+    assert alembic_paths == ["alembic.ini"]
+    assert configured_conns == [sync_conn_sentinel]
+    assert str(exc_info.value) == (
+        "DB schema mismatch — current='rev_old', head='rev_new'."
+    )
+
+
+@pytest.mark.asyncio
+async def test_verify_database_readiness_degrades_in_dev_and_skips_alembic_in_testing() -> (
+    None
+):
+    with (
+        patch("app.core.lifespan.wait_db", new_callable=AsyncMock),
+        patch("app.core.lifespan.settings") as mock_settings,
+        patch("app.core.lifespan.engine") as mock_engine,
+        patch("alembic.config.Config", side_effect=RuntimeError("alembic offline")),
+    ):
+        mock_settings.environment = "development"
+        await _verify_database_readiness()
+        mock_engine.connect.assert_not_called()
+
+    with (
+        patch("app.core.lifespan.wait_db", new_callable=AsyncMock),
+        patch("app.core.lifespan.settings") as mock_settings,
+        patch("app.core.lifespan.engine") as mock_engine,
+    ):
+        mock_settings.environment = "testing"
+        await _verify_database_readiness()
+        mock_engine.connect.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_start_quarantine_retention_worker_uses_defaults_and_preserves_tasks() -> (
+    None
+):
+    app = FastAPI()
+    sentinel = object()
+    app.state.background_tasks = {sentinel}
+    storage_sentinel = object()
+    service_sentinel = object()
+    loop_args: list[tuple[object, float]] = []
+
+    async def fake_loop(service: object, *, interval_seconds: float) -> None:
+        loop_args.append((service, interval_seconds))
+
+    with (
+        patch(
+            "app.utils.files._get_storage_backend", return_value=storage_sentinel
+        ) as get_storage,
+        patch(
+            "app.services.quarantine.QuarantineService", return_value=service_sentinel
+        ) as service_cls,
+        patch("app.core.lifespan.settings") as mock_settings,
+        patch("app.core.lifespan._quarantine_retention_loop", side_effect=fake_loop),
+    ):
+        mock_settings.storage_quarantine_sweep_interval_seconds = 123.0
+        task = _start_quarantine_retention_worker(app)
+        await task
+
+    get_storage.assert_called_once_with()
+    service_cls.assert_called_once_with(storage_sentinel)
+    assert task.get_name() == "quarantine_retention_worker"
+    assert loop_args == [(service_sentinel, 123.0)]
+    assert sentinel in app.state.background_tasks
+    assert task in app.state.background_tasks
+
+
+@pytest.mark.asyncio
+async def test_quarantine_retention_loop_survives_sweep_error_and_stops_on_cancel() -> (
+    None
+):
+    from app.core.lifespan import _quarantine_retention_loop
+
+    service = MagicMock()
+    service.sweep_once = AsyncMock(side_effect=[RuntimeError("transient"), None])
+    recorded_sleeps: list[float] = []
+
+    async def fake_sleep(seconds: float) -> None:
+        recorded_sleeps.append(seconds)
+        if len(recorded_sleeps) >= 2:
+            raise asyncio.CancelledError
+
+    with patch("app.core.lifespan.asyncio.sleep", side_effect=fake_sleep):
+        with pytest.raises(asyncio.CancelledError):
+            await _quarantine_retention_loop(service, interval_seconds=42.0)
+
+    assert service.sweep_once.await_count == 2
+    assert recorded_sleeps == [42.0, 42.0]
+
+
+@pytest.mark.asyncio
+async def test_shutdown_subsystems_clears_tasks_and_skips_uninitialized_db_disposal() -> (
+    None
+):
+    app = FastAPI()
+    app.state._lifespan_db_initialized = False
+    task = asyncio.create_task(asyncio.Event().wait())
+    app.state.background_tasks = {task}
+
+    with (
+        patch("app.core.lifespan.settings") as mock_settings,
+        patch("app.api.health.set_shutdown_flag"),
+        patch("app.core.lifespan._SCHEDULER_STOP"),
+        patch("app.api.ws.presence.stop_presence_pubsub", new_callable=AsyncMock),
+        patch("app.core.lifespan.webpush.cleanup"),
+        patch("app.core.lifespan.shutdown_cache", new_callable=AsyncMock),
+        patch("app.core.feature_flags.shutdown_feature_flags", new_callable=AsyncMock),
+        patch("app.core.ratelimit.stop_memory_cleanup_task", new_callable=AsyncMock),
+        patch("app.core.spicedb.close_global_spicedb_channel", new_callable=AsyncMock),
+        patch("app.core.lifespan.shutdown_observability"),
+        patch("app.services.geolocation.shutdown_geolocation_service"),
+        patch("app.auth.security.close_hibp_client", new_callable=AsyncMock),
+        patch("app.core.nats_broker.broker.close", new_callable=AsyncMock),
+        patch("app.core.nats_broker.set_app"),
+        patch(
+            "app.core.ratelimit.strategies.base.close_shared_clients",
+            new_callable=AsyncMock,
+        ),
+        patch(
+            "app.core.database.dispose_database", new_callable=AsyncMock
+        ) as mock_dispose_db,
+    ):
+        mock_settings.environment = "production"
+        await _shutdown_subsystems(app)
+
+    assert app.state.background_tasks == set()
+    assert task.cancelled()
+    mock_dispose_db.assert_not_awaited()

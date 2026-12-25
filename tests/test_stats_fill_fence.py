@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
+import json
 import time
 from unittest.mock import AsyncMock, patch
 
@@ -14,6 +16,7 @@ from redis.exceptions import ResponseError, WatchError
 from redis.exceptions import TimeoutError as RedisTimeoutError
 
 from app.deps.cache import (
+    CacheEntry,
     MemoryCache,
     NatsKVCache,
     NullCache,
@@ -22,8 +25,10 @@ from app.deps.cache import (
     TieredCache,
     cache_payload_etag,
 )
+from app.services import stats_fill_fence
 from app.services.stats_cache import get_cached_stats
-from app.services.stats_fill_fence import StatsFillFence
+from app.services.stats_fill_fence import StatsFillFence, _entry, reservation_ttl
+from tests.helpers.log_events import captured_log_events
 
 KEY = "stats:grades:7:90d"
 A, B = "a" * 32, "b" * 32
@@ -568,3 +573,292 @@ async def test_redis_disconnect_callback_after_commit_preserves_unknown():
     finally:
         await client.aclose()
         await offline_client.aclose()
+
+
+EXPECTED_KEY_FINGERPRINT = hashlib.sha256(KEY.encode("utf-8")).hexdigest()[:16]
+
+
+def test_reservation_ttl_clamps_to_minimum_one(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(stats_fill_fence.settings, "stats_cache_ttl_seconds", 0)
+    assert reservation_ttl() == 1
+
+    monkeypatch.setattr(stats_fill_fence.settings, "stats_cache_ttl_seconds", 1)
+    assert reservation_ttl() == 1
+
+    monkeypatch.setattr(stats_fill_fence.settings, "stats_cache_ttl_seconds", 60)
+    assert reservation_ttl() == 30
+
+
+@pytest.mark.asyncio
+async def test_memory_reserve_treats_exact_deadline_as_expired(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(stats_fill_fence.time, "time", lambda: 100.0)
+    cache = MemoryCache(default_ttl=120)
+    old_marker, _ = _entry("~stats-fill-v1:" + A, 10)
+    cache._entries[KEY] = (old_marker, 100.0)
+
+    assert await StatsFillFence(cache).reserve(KEY, B, 10) is True
+    entry, deadline = cache._entries[KEY]
+    assert entry.payload == "~stats-fill-v1:" + B
+    assert entry.stored_at == 100.0
+    assert entry.ttl_seconds == 10.0
+    assert deadline == 110.0
+
+
+@pytest.mark.asyncio
+async def test_memory_complete_boundary_deadlines_and_ownership_checks(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(stats_fill_fence.time, "time", lambda: 100.0)
+    cache = MemoryCache(default_ttl=120)
+    fence = StatsFillFence(cache)
+    marker_entry, _ = _entry("~stats-fill-v1:" + A, 10)
+
+    # Exact deadline == now is expired and must be removed.
+    cache._entries[KEY] = (marker_entry, 100.0)
+    assert await fence.complete(KEY, A, {"v": 1}, 60) is False
+    assert KEY not in cache._entries
+
+    # Matching payload with wrong etag must be rejected.
+    cache._entries[KEY] = (
+        CacheEntry(
+            etag="0" * 32,
+            payload="~stats-fill-v1:" + A,
+            stored_at=100.0,
+            ttl_seconds=10.0,
+        ),
+        110.0,
+    )
+    assert await fence.complete(KEY, A, {"v": 1}, 60) is False
+    assert KEY in cache._entries
+
+    # Matching etag with wrong payload must be rejected.
+    cache._entries[KEY] = (
+        CacheEntry(
+            etag=marker_entry.etag,
+            payload="other-payload",
+            stored_at=100.0,
+            ttl_seconds=10.0,
+        ),
+        110.0,
+    )
+    assert await fence.complete(KEY, A, {"v": 1}, 60) is False
+    assert KEY in cache._entries
+
+    # Valid completion stores the payload with deadline now + ttl.
+    cache._entries.pop(KEY, None)
+    assert await fence.reserve(KEY, A, 10) is True
+    assert await fence.complete(KEY, A, {"v": 2}, 60) is True
+    stored_entry, stored_deadline = cache._entries[KEY]
+    assert stored_entry.payload == {"v": 2}
+    assert stored_deadline == 160.0
+
+
+@pytest.mark.asyncio
+async def test_redis_reserve_records_metrics_and_logs_warning_on_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    client = FakeRedis(decode_responses=True)
+    cache = RedisCache(url="unused", default_ttl=120)
+    cache._client = client
+    fence = StatsFillFence(cache)
+    clock = {"now": 10.25}
+    recorded: list[tuple[str, float, bool]] = []
+
+    def record(command: str, elapsed_seconds: float, *, success: bool) -> None:
+        recorded.append((command, elapsed_seconds, success))
+
+    monkeypatch.setattr(stats_fill_fence.time, "perf_counter", lambda: clock["now"])
+    monkeypatch.setattr(stats_fill_fence, "record_redis_command", record)
+
+    try:
+        real_set = client.set
+
+        async def timed_set(*args: object, **kwargs: object) -> object:
+            clock["now"] = 10.75
+            return await real_set(*args, **kwargs)
+
+        with (
+            patch.object(client, "set", side_effect=timed_set),
+            captured_log_events(stats_fill_fence) as events,
+        ):
+            assert await fence.reserve(KEY, A, 10) is True
+            assert recorded == [("set", 0.5, True)]
+            assert events == []
+
+        recorded.clear()
+        clock["now"] = 20.0
+
+        async def failing_set(*args: object, **kwargs: object) -> object:
+            clock["now"] = 20.25
+            raise RedisConnectionError("synthetic failure")
+
+        with (
+            patch.object(client, "set", side_effect=failing_set),
+            captured_log_events(stats_fill_fence) as events,
+        ):
+            assert await fence.reserve(KEY, B, 10) is None
+            assert recorded == [("set", 0.25, False)]
+            assert events == [
+                {
+                    "event": "Redis stats reservation failed",
+                    "log_level": "warning",
+                    "cache_key_fingerprint": EXPECTED_KEY_FINGERPRINT,
+                    "error_type": "ConnectionError",
+                }
+            ]
+    finally:
+        await client.aclose()
+
+
+@pytest.mark.asyncio
+async def test_redis_complete_validates_marker_pttl_and_transaction_ttl(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    client = FakeRedis(decode_responses=True)
+    cache = RedisCache(url="unused", default_ttl=120)
+    cache._client = client
+    fence = StatsFillFence(cache)
+    clock = {"now": 10.25}
+    recorded: list[tuple[str, float, bool]] = []
+    recorded_tx: list[bool] = []
+
+    def record(command: str, elapsed_seconds: float, *, success: bool) -> None:
+        recorded.append((command, elapsed_seconds, success))
+
+    monkeypatch.setattr(stats_fill_fence.time, "perf_counter", lambda: clock["now"])
+    monkeypatch.setattr(stats_fill_fence, "record_redis_command", record)
+
+    try:
+        real_pipeline = client.pipeline
+
+        def spy_pipeline(*, transaction: bool = True):
+            recorded_tx.append(transaction)
+            clock["now"] += 0.5
+            return real_pipeline(transaction=transaction)
+
+        with patch.object(client, "pipeline", side_effect=spy_pipeline):
+            # Missing key returns False and still records success=True.
+            assert await fence.complete(KEY, A, {"v": 1}, 120) is False
+            assert recorded_tx == [True]
+            assert recorded == [("set", 0.5, True)]
+
+            # Corrupt JSON payload returns False and records success=True.
+            recorded.clear()
+            await client.set(KEY, "{not-json", ex=10)
+            assert await fence.complete(KEY, A, {"v": 1}, 120) is False
+            assert recorded == [("set", 0.5, True)]
+
+            # Matching payload with wrong etag returns False and records success=True.
+            recorded.clear()
+            await client.set(
+                KEY,
+                json.dumps(
+                    {
+                        "etag": "0" * 32,
+                        "payload": "~stats-fill-v1:" + A,
+                        "stored_at": 1.0,
+                        "ttl_seconds": 1.0,
+                    }
+                ),
+                ex=10,
+            )
+            assert await fence.complete(KEY, A, {"v": 1}, 120) is False
+            assert recorded == [("set", 0.5, True)]
+
+        # pttl == 0 must fail closed and record success=True.
+        await client.delete(KEY)
+        assert await fence.reserve(KEY, A, 10) is True
+        for pttl_value, expected in ((0, False), (1, True)):
+            recorded.clear()
+            recorded_tx.clear()
+            pipe = real_pipeline(transaction=True)
+
+            async def fixed_pttl(_key: str, value: int = pttl_value) -> int:
+                return value
+
+            def single_pipeline(*, transaction: bool = True, p=pipe):
+                recorded_tx.append(transaction)
+                clock["now"] += 0.5
+                return p
+
+            with (
+                patch.object(pipe, "pttl", side_effect=fixed_pttl),
+                patch.object(client, "pipeline", side_effect=single_pipeline),
+            ):
+                assert await fence.complete(KEY, A, {"v": 9}, 120) is expected
+            assert recorded_tx == [True]
+            assert recorded == [("set", 0.5, True)]
+
+        remaining_pttl = await client.pttl(KEY)
+        assert 0 < remaining_pttl <= 120_000
+    finally:
+        await client.aclose()
+
+
+@pytest.mark.asyncio
+async def test_redis_complete_logs_warning_and_records_failure_metrics(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    client = FakeRedis(decode_responses=True)
+    cache = RedisCache(url="unused", default_ttl=120)
+    cache._client = client
+    fence = StatsFillFence(cache)
+    clock = {"now": 30.0}
+    recorded: list[tuple[str, float, bool]] = []
+
+    def record(command: str, elapsed_seconds: float, *, success: bool) -> None:
+        recorded.append((command, elapsed_seconds, success))
+
+    monkeypatch.setattr(stats_fill_fence.time, "perf_counter", lambda: clock["now"])
+    monkeypatch.setattr(stats_fill_fence, "record_redis_command", record)
+
+    try:
+
+        def watch_transport_failure(*, transaction: bool = True) -> object:
+            clock["now"] += 0.25
+            try:
+                raise RedisTimeoutError("synthetic timeout")
+            except RedisTimeoutError as cause:
+                raise WatchError("watch lost") from cause
+
+        with (
+            patch.object(client, "pipeline", side_effect=watch_transport_failure),
+            captured_log_events(stats_fill_fence) as events,
+        ):
+            assert await fence.complete(KEY, A, {"v": 1}, 120) is None
+            assert recorded == [("set", 0.25, False)]
+            assert events == [
+                {
+                    "event": "Redis stats completion failed",
+                    "log_level": "warning",
+                    "cache_key_fingerprint": EXPECTED_KEY_FINGERPRINT,
+                    "error_type": "TimeoutError",
+                }
+            ]
+
+        recorded.clear()
+
+        def connection_failure(*, transaction: bool = True) -> object:
+            clock["now"] += 0.25
+            raise RedisConnectionError("synthetic connection loss")
+
+        with (
+            patch.object(client, "pipeline", side_effect=connection_failure),
+            captured_log_events(stats_fill_fence) as events,
+        ):
+            assert await fence.complete(KEY, A, {"v": 1}, 120) is None
+            assert recorded == [("set", 0.25, False)]
+            assert events == [
+                {
+                    "event": "Redis stats completion failed",
+                    "log_level": "warning",
+                    "cache_key_fingerprint": EXPECTED_KEY_FINGERPRINT,
+                    "error_type": "ConnectionError",
+                }
+            ]
+    finally:
+        await client.aclose()

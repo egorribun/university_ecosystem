@@ -1,0 +1,122 @@
+{
+  "gateway_trusted_proxies": [
+    "192.168.128.0/24",
+    "fd00:128::/64"
+  ],
+  "backend_trusted_proxies": [
+    "192.168.128.0/24",
+    "192.168.129.0/24",
+    "fd00:128::/64",
+    "fd00:129::/64"
+  ],
+  "gateway_pod": {
+    "ipv4": "192.168.129.9",
+    "ipv6": "fd00:129::9"
+  },
+  "cases": [
+    {
+      "name": "client through Envoy and the gateway",
+      "via": "gateway",
+      "peer": "192.168.128.10",
+      "sent_xff": "203.0.113.7",
+      "backend_xff": "203.0.113.7, 192.168.128.10",
+      "client": "203.0.113.7"
+    },
+    {
+      "name": "one forged entry through Envoy",
+      "via": "gateway",
+      "peer": "192.168.128.10",
+      "sent_xff": "198.51.100.1, 203.0.113.7",
+      "backend_xff": "198.51.100.1, 203.0.113.7, 192.168.128.10",
+      "client": "203.0.113.7"
+    },
+    {
+      "name": "several forged entries through Envoy",
+      "via": "gateway",
+      "peer": "192.168.128.10",
+      "sent_xff": "198.51.100.1, 192.168.129.9, 192.168.128.99, 203.0.113.7",
+      "backend_xff": "198.51.100.1, 192.168.129.9, 192.168.128.99, 203.0.113.7, 192.168.128.10",
+      "client": "203.0.113.7"
+    },
+    {
+      "name": "direct pod to the gateway without a header",
+      "via": "gateway",
+      "peer": "192.168.0.10",
+      "sent_xff": "",
+      "backend_xff": "192.168.0.10",
+      "client": "192.168.0.10"
+    },
+    {
+      "name": "direct pod to the gateway forging one entry",
+      "via": "gateway",
+      "peer": "192.168.0.10",
+      "sent_xff": "198.51.100.1",
+      "backend_xff": "198.51.100.1, 192.168.0.10",
+      "client": "192.168.0.10"
+    },
+    {
+      "name": "direct pod to the gateway forging proxy entries",
+      "via": "gateway",
+      "peer": "192.168.0.10",
+      "sent_xff": "198.51.100.1, 192.168.128.10",
+      "backend_xff": "198.51.100.1, 192.168.128.10, 192.168.0.10",
+      "client": "192.168.0.10"
+    },
+    {
+      "name": "direct pod to the backend forging one entry",
+      "via": "direct",
+      "peer": "192.168.0.10",
+      "sent_xff": "198.51.100.1",
+      "backend_xff": "198.51.100.1",
+      "client": "192.168.0.10"
+    },
+    {
+      "name": "direct pod to the backend forging several entries",
+      "via": "direct",
+      "peer": "192.168.0.10",
+      "sent_xff": "198.51.100.1, 192.168.128.10",
+      "backend_xff": "198.51.100.1, 192.168.128.10",
+      "client": "192.168.0.10"
+    },
+    {
+      "name": "Envoy to the backend",
+      "via": "direct",
+      "peer": "192.168.128.10",
+      "sent_xff": "198.51.100.1, 203.0.113.7",
+      "backend_xff": "198.51.100.1, 203.0.113.7",
+      "client": "203.0.113.7"
+    },
+    {
+      "name": "gateway pod calling the backend for itself",
+      "via": "direct",
+      "peer": "192.168.129.9",
+      "sent_xff": "",
+      "backend_xff": "",
+      "client": "192.168.129.9"
+    },
+    {
+      "name": "IPv6 client through Envoy and the gateway",
+      "via": "gateway",
+      "peer": "fd00:128::10",
+      "sent_xff": "2001:db8::bad, 2001:db8::7",
+      "backend_xff": "2001:db8::bad, 2001:db8::7, fd00:128::10",
+      "client": "2001:db8::7"
+    },
+    {
+      "name": "IPv6 direct pod to the gateway forging an entry",
+      "via": "gateway",
+      "peer": "fd00:1::10",
+      "sent_xff": "2001:db8::bad",
+      "backend_xff": "2001:db8::bad, fd00:1::10",
+      "client": "fd00:1::10"
+    },
+    {
+      "name": "IPv6 direct pod to the backend forging an entry",
+      "via": "direct",
+      "peer": "fd00:1::10",
+      "sent_xff": "2001:db8::bad",
+      "backend_xff": "2001:db8::bad",
+      "client": "fd00:1::10"
+    }
+  ]
+}

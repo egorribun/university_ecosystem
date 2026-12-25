@@ -259,7 +259,6 @@ class SuspiciousActivityDetector:
         # Log the event
         log_level = {
             "high": logging.WARNING,
-            "medium": logging.INFO,
             "low": logging.DEBUG,
         }.get(severity, logging.INFO)
 

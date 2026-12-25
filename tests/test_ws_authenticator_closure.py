@@ -7,7 +7,9 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
+from app.api.ws import authenticator as authenticator_module
 from app.api.ws.authenticator import WsAuthenticator, _get_allowed_ws_origins
+from tests.helpers.log_events import captured_log_events
 
 
 def _websocket(
@@ -68,10 +70,18 @@ async def test_invalid_ticket_without_cookie_returns_anonymous():
             new=AsyncMock(return_value=(None, None)),
         ) as get_ticket,
     ):
-        result = await WsAuthenticator().authenticate_upgrade(websocket)
+        with captured_log_events(authenticator_module) as events:
+            result = await WsAuthenticator().authenticate_upgrade(websocket)
 
     assert result == (None, None, None)
     get_ticket.assert_awaited_once_with("ticket")
+    assert events == [
+        {"event": "Attempting WS ticket auth", "log_level": "info"},
+        {
+            "event": "WS ticket auth failed: invalid or expired ticket",
+            "log_level": "warning",
+        },
+    ]
 
 
 @pytest.mark.asyncio
@@ -85,10 +95,15 @@ async def test_invalid_cookie_returns_anonymous():
             new=AsyncMock(return_value=(None, None)),
         ) as get_cookie,
     ):
-        result = await WsAuthenticator().authenticate_upgrade(websocket)
+        with captured_log_events(authenticator_module) as events:
+            result = await WsAuthenticator().authenticate_upgrade(websocket)
 
     assert result == (None, None, None)
     get_cookie.assert_awaited_once_with("invalid")
+    assert events == [
+        {"event": "Attempting WS cookie auth", "log_level": "info"},
+        {"event": "WS cookie auth failed: invalid cookie", "log_level": "warning"},
+    ]
 
 
 @pytest.mark.asyncio
@@ -106,9 +121,14 @@ async def test_successful_ticket_auth_skips_cookie_fallback():
             "app.api.ws.authenticator.get_user_from_cookie", new=AsyncMock()
         ) as get_cookie,
     ):
-        result = await WsAuthenticator().authenticate_upgrade(websocket)
+        with captured_log_events(authenticator_module) as events:
+            result = await WsAuthenticator().authenticate_upgrade(websocket)
 
     assert result == (user, "ticket-jti", None)
+    assert events == [
+        {"event": "Attempting WS ticket auth", "log_level": "info"},
+        {"event": "WS ticket auth successful", "log_level": "info"},
+    ]
     get_ticket.assert_awaited_once_with("ticket")
     get_cookie.assert_not_awaited()
 
@@ -125,9 +145,14 @@ async def test_successful_cookie_auth_is_returned_when_ticket_is_absent():
             new=AsyncMock(return_value=(user, "cookie-jti")),
         ) as get_cookie,
     ):
-        result = await WsAuthenticator().authenticate_upgrade(websocket)
+        with captured_log_events(authenticator_module) as events:
+            result = await WsAuthenticator().authenticate_upgrade(websocket)
 
     assert result == (user, "cookie-jti", None)
+    assert events == [
+        {"event": "Attempting WS cookie auth", "log_level": "info"},
+        {"event": "WS cookie auth successful", "log_level": "info"},
+    ]
     get_cookie.assert_awaited_once_with("access-token")
 
 

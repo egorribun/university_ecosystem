@@ -102,7 +102,6 @@ export const GroupInfoPanel = memo(function GroupInfoPanel({
   useEffect(() => {
     if (!open) {
       setIsEditingName(false)
-      setNameDraft(undefined)
       setShowAddSearch(false)
       setSearch("")
     }

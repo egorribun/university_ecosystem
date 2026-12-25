@@ -131,6 +131,20 @@ describe("LivePushToasts lifecycle and storage resilience", () => {
     expect(readBuffer()).toEqual([])
   })
 
+  it("leaves the stored messages of nobody alone while signed out", () => {
+    useAuthStore.setState({ user: null, loading: false })
+    const read = vi.spyOn(Storage.prototype, "getItem")
+    const write = vi.spyOn(Storage.prototype, "setItem")
+
+    writeBuffer([{ id: "signed-out", title: "Title", body: "Body" }])
+    expect(readBuffer()).toEqual([])
+
+    const buffers = getBufferStorageKey("")
+    for (const spy of [read, write]) {
+      expect(spy.mock.calls.filter(([key]) => key.startsWith(buffers))).toEqual([])
+    }
+  })
+
   it("rejects createToastEnqueueCallback calls with a mismatched ownerId even on the same revision", () => {
     const currentIdentity = getCurrentPushIdentitySnapshot()
     const seenIdsRef = { current: new Set<string>() }
@@ -447,6 +461,33 @@ describe("LivePushToasts lifecycle and storage resilience", () => {
         </>
       )
     })
+
+    expect(screen.getByText("B First")).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole("button", { name: "Close" }))
+    act(() => {
+      vi.advanceTimersByTime(300)
+    })
+
+    expect(screen.getByText("B Second")).toBeInTheDocument()
+  })
+
+  it("preserves all buffered toasts for an incoming account that signs in while the signed-out stack mounts", () => {
+    window.localStorage.setItem(
+      getBufferStorageKey(USER_B_ID),
+      JSON.stringify([
+        { id: "b1", title: "B First", body: "First buffered for B" },
+        { id: "b2", title: "B Second", body: "Second buffered for B" },
+      ])
+    )
+
+    useAuthStore.setState({ user: null, loading: false })
+    render(
+      <>
+        <LoginBOnSignOut active={true} />
+        <LivePushToasts />
+      </>
+    )
 
     expect(screen.getByText("B First")).toBeInTheDocument()
 

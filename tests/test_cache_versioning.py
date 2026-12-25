@@ -93,7 +93,10 @@ def test_build_cache_key_is_order_independent_and_prefixed() -> None:
     a = mgr.build_cache_key(locale="en", version="3", limit=10, cursor="abc")
     b = mgr.build_cache_key(locale="en", version="3", cursor="abc", limit=10)
     assert a == b  # sort_keys → param order irrelevant
-    assert a.startswith("news:list:3:en:")
+    assert (
+        a
+        == "news:list:3:en:23399d2e2a00bd4c810fb4395824aacd2cb406d0916e62cd55e11a88ca3df4c3"
+    )
     # Distinct params → distinct key.
     assert mgr.build_cache_key(locale="en", version="3", limit=20) != a
 
@@ -101,3 +104,73 @@ def test_build_cache_key_is_order_independent_and_prefixed() -> None:
 def test_module_global_managers_have_expected_prefixes() -> None:
     assert events_cache_version.prefix == "events:list"
     assert news_cache_version.prefix == "news:list"
+
+
+@pytest.mark.asyncio
+async def test_non_redis_generation_persists_without_default_ttl(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import app.deps.cache as cache_module
+
+    now = [1_700_000_000.0]
+    monkeypatch.setattr(cache_module.time_module, "time", lambda: now[0])
+    cache = MemoryCache(default_ttl=60)
+    mgr = CacheVersionManager(prefix="events:list")
+
+    await mgr.increment(cache)
+    generation = await mgr.get_version(cache)
+    entry = await cache.get(mgr.generation_key)
+    assert entry is not None
+    assert entry.ttl_seconds == 0.0
+
+    now[0] += 120.0
+    assert await mgr.get_version(cache) == generation
+
+    await mgr.reset(cache)
+    reset_generation = await mgr.get_version(cache)
+    assert reset_generation != generation
+    reset_entry = await cache.get(mgr.generation_key)
+    assert reset_entry is not None
+    assert reset_entry.ttl_seconds == 0.0
+
+    now[0] += 120.0
+    assert await mgr.get_version(cache) == reset_generation
+
+
+@pytest.mark.asyncio
+async def test_stories_version_resolver_age_boundaries_and_format(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import app.core.cache_versioning as cv_module
+    import app.deps.cache as cache_module
+    from app.core.cache_versioning import (
+        STORIES_GENERATION_KEY,
+        StoriesVersionResolver,
+    )
+
+    now = [1_700_000_000.0]
+    monkeypatch.setattr(cv_module.time, "time", lambda: now[0])
+    monkeypatch.setattr(cache_module.time_module, "time", lambda: now[0])
+    cache = MemoryCache(default_ttl=600)
+    resolver = StoriesVersionResolver()
+
+    first = await resolver.get_version(cache)
+    # Age == 0.0 must reuse the stored generation.
+    assert await resolver.get_version(cache) == first
+
+    now[0] += 299.9
+    assert await resolver.get_version(cache) == first
+
+    now[0] += 0.1
+    rotated_at_ttl = await resolver.get_version(cache)
+    assert rotated_at_ttl != first
+
+    # Negative age (clock skew backwards) must rotate.
+    now[0] -= 0.001
+    rotated_on_skew = await resolver.get_version(cache)
+    assert rotated_on_skew != rotated_at_ttl
+
+    # Malformed payload must rotate.
+    await cache.set(STORIES_GENERATION_KEY, "not-hex", ttl=300)
+    rotated_malformed = await resolver.get_version(cache)
+    assert rotated_malformed != "not-hex"

@@ -2,10 +2,17 @@
 
 from __future__ import annotations
 
+from collections.abc import AsyncIterator
+from types import SimpleNamespace
+
 import pytest
 from fastapi.testclient import TestClient
+from starlette.datastructures import Headers
 
+from app.api.internal import csp_report
+from app.api.internal.csp_report import _read_body_with_limit
 from app.main import app
+from tests.helpers.log_events import captured_log_events
 
 
 @pytest.fixture
@@ -81,3 +88,49 @@ class TestCSPReport:
         response = client.post("/api/v1/csp-report", json=report)
 
         assert response.status_code == 204
+
+
+def _streaming_request(
+    chunks: list[bytes],
+    headers: dict[str, str] | None = None,
+) -> SimpleNamespace:
+    async def stream() -> AsyncIterator[bytes]:
+        for chunk in chunks:
+            yield chunk
+
+    return SimpleNamespace(headers=Headers(headers or {}), stream=stream)
+
+
+def test_logged_report_fields_are_stringified_and_capped(client) -> None:
+    report = {
+        "violated-directive": "a" * 205,
+        "effective-directive": 12345,
+        "script-sample": "b" * 105,
+    }
+
+    with captured_log_events(csp_report) as events:
+        response = client.post("/api/v1/csp-report", json={"csp-report": report})
+
+    assert response.status_code == 204
+    [violation] = [e for e in events if e["event"] == "CSP violation detected"]
+    fields = violation["extra"]
+    assert violation["log_level"] == "warning"
+    assert fields["violated_directive"] == "a" * 200
+    assert fields["effective_directive"] == "12345"
+    assert fields["script_sample"] == "b" * 100
+    assert fields["document_uri"] is None
+
+
+@pytest.mark.asyncio
+async def test_read_body_with_limit_checks_header_bounds_and_empty_chunks() -> None:
+    over_header = _streaming_request([b"x"], {"content-length": "11"})
+    assert await _read_body_with_limit(over_header, 10) is None
+
+    exact_limit = _streaming_request([b"hello"], {"content-length": "5"})
+    assert await _read_body_with_limit(exact_limit, 5) == b"hello"
+
+    streamed_over = _streaming_request([b"123", b"456"])
+    assert await _read_body_with_limit(streamed_over, 5) is None
+
+    invalid_header = _streaming_request([b"", b"hello"], {"content-length": "invalid"})
+    assert await _read_body_with_limit(invalid_header, 10) == b"hello"

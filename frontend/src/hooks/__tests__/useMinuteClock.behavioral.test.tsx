@@ -14,7 +14,7 @@ describe("useMinuteClock — behavioral contracts", () => {
   })
 
   it("advances to the exact next wall-clock minute boundary on the first scheduled tick", () => {
-    const start = Date.UTC(2026, 7, 9, 12, 0, 15)
+    const start = Date.UTC(2026, 7, 9, 12, 0, 15, 300)
     const startMinute = Date.UTC(2026, 7, 9, 12, 0, 0)
     const nextMinute = Date.UTC(2026, 7, 9, 12, 1, 0)
     vi.setSystemTime(start)

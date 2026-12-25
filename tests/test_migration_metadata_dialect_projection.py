@@ -165,7 +165,9 @@ def test_unrecognized_primary_key_is_rejected_without_runtime_mutation(key) -> N
     runtime = _runtime_metadata(key)
     table = runtime.tables["data_access_logs"]
     before = tuple(table.primary_key.columns)
-    with pytest.raises(ValueError, match="unrecognized primary key"):
+    with pytest.raises(
+        ValueError, match=r"^Audit-log metadata has an unrecognized primary key$"
+    ):
         build_migration_metadata(runtime, dialect_name="postgresql")
     assert tuple(table.primary_key.columns) == before
 
@@ -173,7 +175,9 @@ def test_unrecognized_primary_key_is_rejected_without_runtime_mutation(key) -> N
 def test_missing_audit_key_column_is_rejected() -> None:
     runtime = sa.MetaData()
     sa.Table("data_access_logs", runtime, sa.Column("id", sa.UUID(), primary_key=True))
-    with pytest.raises(ValueError, match="missing a primary-key column"):
+    with pytest.raises(
+        ValueError, match=r"^Audit-log metadata is missing a primary-key column$"
+    ):
         build_migration_metadata(runtime, dialect_name="postgresql")
 
 
