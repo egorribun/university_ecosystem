@@ -2179,7 +2179,8 @@ async def test_event_image_cleanup_retains_rls_hidden_legacy_reference(
 
     from app.core.db.listeners import register_tenant_listeners
     from app.services import content_media
-    from app.services.storage import S3Storage
+    from app.services.event_image_cleanup import cleanup_orphan_event_images
+    from app.services.storage import S3Storage, StoredObject
 
     owner_id, reference_id = uuid.uuid4(), uuid.uuid4()
     key = f"tmp/event_images/event_{owner_id}_{'a' * 32}.png"
@@ -2189,6 +2190,15 @@ async def test_event_image_cleanup_retains_rls_hidden_legacy_reference(
         bucket="media", base_url="https://cdn.example.test/media", client=client
     )
     monkeypatch.setattr(content_media, "_get_storage_backend", lambda: storage)
+    reaped: list[str] = []
+
+    class _Stored:
+        async def list_objects(self, prefix: str, *, limit: int) -> list[StoredObject]:
+            return [StoredObject(key, dt.datetime.now(dt.UTC) - dt.timedelta(days=2))]
+
+        async def delete_file(self, file_url: str) -> None:
+            reaped.append(file_url)
+
     admin = _engine(rls_schema.admin)
     register_tenant_listeners()
     engine = create_async_engine(
@@ -2262,6 +2272,12 @@ async def test_event_image_cleanup_retains_rls_hidden_legacy_reference(
                     )
                     assert removed is False
                     client.delete_object.assert_not_awaited()
+                    # The daily job must not read the hidden row as "unused".
+                    assert (
+                        await cleanup_orphan_event_images(db=session, backend=_Stored())
+                        == 0
+                    )
+                    assert reaped == []
             finally:
                 bypass_rls_ctx.reset(bypass_token)
                 tenant_id_ctx.reset(tenant_token)
@@ -2276,6 +2292,8 @@ async def test_event_image_cleanup_retains_rls_hidden_legacy_reference(
                 url, event_id=owner_id, db_session=session
             )
             client.delete_object.assert_not_awaited()
+            assert await cleanup_orphan_event_images(db=session, backend=_Stored()) == 0
+            assert reaped == []
         with admin.begin() as connection:
             connection.execute(
                 sa.text("DELETE FROM events WHERE id = :id"), {"id": reference_id}
@@ -2297,6 +2315,9 @@ async def test_event_image_cleanup_retains_rls_hidden_legacy_reference(
                 url, event_id=owner_id, db_session=session
             )
         client.delete_object.assert_awaited_once_with(Bucket="media", Key=key)
+        async with async_sessionmaker(admin_engine)() as session:
+            assert await cleanup_orphan_event_images(db=session, backend=_Stored()) == 1
+        assert reaped == [key]
     finally:
         await engine.dispose()
         await admin_engine.dispose()

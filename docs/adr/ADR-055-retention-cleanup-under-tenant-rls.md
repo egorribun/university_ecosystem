@@ -38,7 +38,8 @@ Reference-aware deletion of an event image proceeds only when
 evidence that an object is unreferenced; legacy events can share an image URL.
 Canonical event ownership and the reference check stay mandatory when the
 session already has complete visibility. The database update or deletion of the
-event still completes. Details and operator guidance:
+event still completes. The daily cleanup of `tmp/event_images/` applies the same
+rule and also refuses to delete while no event is visible. Details and operator guidance:
 [event image retention runbook](../runbooks/event-image-retention.md).
 
 ## Consequences

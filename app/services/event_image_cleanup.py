@@ -5,6 +5,10 @@ event keeps pointing at that key once it is saved, so the prefix holds both live
 and abandoned images. No bucket lifecycle rule can tell them apart, which is why
 this task deletes only objects that are old enough and are referenced by no
 event.
+
+An absence proves nothing unless the query could see every event, so nothing is
+deleted while row-level security filters the session (ADR-055) or while no event
+at all is visible.
 """
 
 from __future__ import annotations
@@ -13,11 +17,12 @@ import re
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from app.core.config import settings
 from app.core.database import async_session
 from app.core.logging import get_logger
+from app.core.observability import get_periodic_task_metrics
 from app.core.tenant import (
     bypass_rls_ctx,
     get_bypass_rls,
@@ -44,6 +49,25 @@ _EVENT_IMAGE_NAME = re.compile(
     re.ASCII,
 )
 _MAX_OBJECTS_PER_RUN = 5000
+_METRICS = get_periodic_task_metrics("event_image_cleanup")
+
+
+async def _why_references_cannot_be_trusted(db: AsyncSession) -> str | None:
+    """Name why a missing reference may only be a hidden one, if it may."""
+    dialect = db.get_bind().dialect.name
+    if dialect == "postgresql":
+        filtered = await db.scalar(
+            select(func.pg_catalog.row_security_active("events"))
+        )
+        if filtered is not False:
+            return "row_security_active"
+    elif dialect != "sqlite":
+        return "unsupported_dialect"
+    # Stored images beside an empty event table point at the wrong database or
+    # an unfinished restore rather than at thousands of abandoned uploads.
+    if await db.scalar(select(Event.id).limit(1)) is None:
+        return "no_visible_events"
+    return None
 
 
 async def cleanup_orphan_event_images(
@@ -56,12 +80,12 @@ async def cleanup_orphan_event_images(
     """Delete unreferenced event images older than the retention window.
 
     Returns the number of deleted objects. An object is kept whenever its file
-    name appears in any event's ``image_url``, so a live image is never removed.
+    name appears in any event's ``image_url``, and every object is kept when the
+    session cannot prove that it sees all events.
     """
     if db is None:
-        # public.events uses FORCE ROW LEVEL SECURITY: without the MVP tenant (or
-        # an explicit bypass) every reference would be invisible and live images
-        # would look unreferenced.
+        # public.events uses FORCE ROW LEVEL SECURITY. This scope only selects
+        # what the session reads; it never authorizes a deletion (see below).
         tenant_token = None
         bypass_token = None
         if not get_current_tenant() and not get_bypass_rls():
@@ -97,6 +121,14 @@ async def cleanup_orphan_event_images(
         and _EVENT_IMAGE_NAME.fullmatch(stored.key.removeprefix(EVENT_IMAGE_PREFIX))
     ]
     if not candidates:
+        return 0
+
+    reason = await _why_references_cannot_be_trusted(db)
+    if reason is not None:
+        _METRICS.errors_total.inc()
+        logger.warning(
+            "event_image_cleanup_refused", reason=reason, candidates=len(candidates)
+        )
         return 0
 
     # Read the references only after listing, so an image attached while the
