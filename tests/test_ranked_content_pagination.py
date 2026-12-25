@@ -19,6 +19,7 @@ from sqlalchemy.sql.elements import BinaryExpression
 from app.core.config import settings
 from app.models import Event, News
 from app.repositories.event_repository import EventRepository
+from app.repositories.news_repository import NewsRepository
 from app.repositories.unit_of_work import uow_from_session
 from app.services.event_service import EventService
 from app.services.news_service import NewsService
@@ -601,3 +602,60 @@ async def test_equal_relevance_is_ordered_by_start_then_id(
     )
 
     assert [row.event.id for row in rows] == [_rank_uid(n) for n in (30, 10, 20)]
+
+
+# (id, publication hour, embedding distance)
+_NEWS_ROWS = [
+    (1, 1, "0.3"),
+    (2, 5, "0.2"),
+    (3, 4, "0.5"),
+    (4, 2, None),
+    (5, 3, None),
+    (6, 6, "0.3"),
+]
+_BY_DISTANCE = [(2, 0.2), (6, 0.3), (1, 0.3), (3, 0.5), (5, None), (4, None)]
+
+
+async def _add_ranked_news(db):
+    for number, hours, embedding in _NEWS_ROWS:
+        db.add(
+            News(
+                id=_rank_uid(number),
+                title="rust",
+                content="Body",
+                created_at=_RANK_NOW + timedelta(hours=hours),
+                embedding=embedding,
+            )
+        )
+        await db.flush()
+
+
+@pytest.mark.parametrize("page_size", [1, 2, 6])
+@pytest.mark.parametrize("carry_distance", [True, False])
+async def test_news_relevance_pages_cover_every_item_once(
+    strict_ranked_database, monkeypatch, page_size, carry_distance
+):
+    await _add_ranked_news(strict_ranked_database)
+    monkeypatch.setattr(settings, "semantic_search_enabled", True)
+    repo = NewsRepository(strict_ranked_database)
+
+    seen = []
+    cursor = None
+    for _ in range(len(_BY_DISTANCE) + 1):
+        page = await repo.list_news(
+            search_query="rust",
+            query_embedding=[1.0, 0.0],
+            limit=page_size,
+            cursor=cursor,
+        )
+        if not page:
+            break
+        assert all(row.ranked for row in page)
+        seen.extend((row.news.id, row.distance) for row in page)
+        last = page[-1]
+        hours = next(h for n, h, _ in _NEWS_ROWS if _rank_uid(n) == last.news.id)
+        cursor = (_RANK_NOW + timedelta(hours=hours), str(last.news.id))
+        if carry_distance:
+            cursor = (*cursor, last.distance)
+
+    assert seen == [(_rank_uid(n), distance) for n, distance in _BY_DISTANCE]
