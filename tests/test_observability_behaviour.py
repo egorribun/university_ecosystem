@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import asyncio
 import contextvars
 import logging
 import socket
+import sys
 import threading
 from dataclasses import fields
 from types import SimpleNamespace
+from unittest.mock import MagicMock
 
 import pytest
 from fastapi import FastAPI
@@ -874,3 +877,146 @@ def test_shutdown_releases_what_the_process_owns(
     assert observability._otel_meter_provider is None
     assert observability._otel_logger_provider is None
     assert observability._otel_logging_handler is None
+
+
+class _Sdk:
+    """The OpenTelemetry SDK and instrumentors at their import border."""
+
+    def __init__(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        self.names: dict[str, MagicMock] = {}
+        for name in (
+            "TracerProvider",
+            "MeterProvider",
+            "LoggerProvider",
+            "LoggingHandler",
+            "OTLPSpanExporter",
+            "OTLPLogExporter",
+            "BatchSpanProcessor",
+            "BatchLogRecordProcessor",
+            "SQLAlchemyInstrumentor",
+            "RedisInstrumentor",
+            "HTTPXClientInstrumentor",
+            "trace",
+            "metrics",
+            "set_logger_provider",
+            "set_global_textmap",
+        ):
+            self.names[name] = MagicMock(name=name)
+            monkeypatch.setattr(observability, name, self.names[name])
+        # A real handler, so that the root logger can safely hold it.
+        self.names["LoggingHandler"].return_value = logging.NullHandler()
+        for attribute, value in (
+            ("_otel_shutdown", False),
+            ("_otel_configured", False),
+            ("_otel_tracer_provider", None),
+            ("_otel_meter_provider", None),
+            ("_otel_logger_provider", None),
+            ("_otel_logging_handler", None),
+            ("_sqlalchemy_instrumented", False),
+        ):
+            monkeypatch.setattr(observability, attribute, value)
+        monkeypatch.setattr(settings, "enable_otel", True)
+        monkeypatch.setattr(settings, "enable_otel_metrics", False)
+        monkeypatch.setattr(settings, "enable_otel_logs", True)
+        monkeypatch.setattr(settings, "enable_metrics_endpoint", False)
+
+
+def test_configured_pipelines_are_bound_to_the_engine_and_owned(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    sdk = _Sdk(monkeypatch)
+    engine = SimpleNamespace(sync_engine=object())
+    root = logging.getLogger()
+    handler = sdk.names["LoggingHandler"].return_value
+    tracer = sdk.names["TracerProvider"].return_value
+    try:
+        assert observability._configure_otel(engine) is tracer
+        assert handler in root.handlers
+    finally:
+        root.removeHandler(handler)
+
+    logger_provider = sdk.names["LoggerProvider"].return_value
+    sdk.names["LoggingHandler"].assert_called_once_with(
+        level=logging.NOTSET, logger_provider=logger_provider
+    )
+    sdk.names["SQLAlchemyInstrumentor"].return_value.instrument.assert_called_once_with(
+        engine=engine.sync_engine,
+        tracer_provider=tracer,
+        enable_metrics=False,
+        meter_provider=None,
+        enable_commenter=True,
+        commenter_options={"opentelemetry_values": True},
+    )
+    assert sdk.names["TracerProvider"].call_args.kwargs["sampler"] is not None
+    assert observability._otel_configured is True
+    assert observability._otel_logging_handler is handler
+
+
+def test_failed_setup_leaves_the_lifecycle_closed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    sdk = _Sdk(monkeypatch)
+    redis = sdk.names["RedisInstrumentor"].return_value
+    redis.instrument.side_effect = ValueError("instrumentation failed")
+    handler = sdk.names["LoggingHandler"].return_value
+    root = logging.getLogger()
+    try:
+        with pytest.raises(ValueError, match="instrumentation failed"):
+            observability._configure_otel(SimpleNamespace(sync_engine=object()))
+
+        assert handler not in root.handlers
+    finally:
+        root.removeHandler(handler)
+
+    assert observability._otel_configured is False
+    assert observability._otel_shutdown is True
+    assert observability._otel_tracer_provider is None
+
+
+def test_missing_prometheus_exporter_is_noted(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _Sdk(monkeypatch)
+    monkeypatch.setattr(settings, "enable_otel_logs", False)
+    monkeypatch.setattr(settings, "enable_metrics_endpoint", True)
+    monkeypatch.setitem(sys.modules, "opentelemetry.exporter.prometheus", None)
+    notes: list[str] = []
+    monkeypatch.setattr(observability, "_logger", SimpleNamespace(debug=notes.append))
+
+    observability._configure_otel(SimpleNamespace(sync_engine=object()))
+
+    assert notes == [
+        "opentelemetry-exporter-prometheus not installed; "
+        "skipping PrometheusMetricReader in unified OTEL MeterProvider"
+    ]
+
+
+@pytest.mark.asyncio
+async def test_monitoring_server_start_waits_for_the_started_event(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    servers: list[object] = []
+
+    class Server:
+        def __init__(self, config: object) -> None:
+            self.config = config
+            self.should_exit = False
+            self.started = asyncio.Event()
+            servers.append(self)
+
+        async def serve(self) -> None:
+            await asyncio.sleep(0)
+            self.started.set()
+
+    monkeypatch.setattr(observability.uvicorn, "Server", Server)
+    app = FastAPI()
+
+    stop = await observability.start_worker_monitoring_server(
+        app, host="127.0.0.1", port=8082
+    )
+    started_on_return = servers[0].started.is_set()
+    await stop()
+
+    assert started_on_return is True
+    assert (servers[0].config.app, servers[0].config.port) == (app, 8082)
+    assert servers[0].should_exit is True
