@@ -10,10 +10,15 @@ from datetime import UTC, datetime, timedelta, timezone
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+from sqlalchemy import select
 
+from app.core.database import async_session
+from app.models import Story
+from app.services import story_cleanup
 from app.services.story_cleanup import (
     cleanup_expired_stories,
 )
+from tests.helpers.log_events import captured_log_events
 
 # ============================================================
 # StoryCleanupConfig tests
@@ -100,3 +105,80 @@ async def test_cleanup_expired_stories_creates_session():
 # ============================================================
 # start_story_cleanup_scheduler tests
 # ============================================================
+
+
+# ============================================================
+# Against a real database, with a fixed clock
+# ============================================================
+
+_NOW = datetime(2026, 5, 4, 12, 0, tzinfo=UTC)
+
+
+class _Clock(datetime):
+    """A fixed clock on a host whose local time is five hours ahead of UTC."""
+
+    @classmethod
+    def now(cls, tz=None):
+        if tz is None:
+            return (_NOW + timedelta(hours=5)).replace(tzinfo=None)
+        return _NOW.astimezone(tz)
+
+
+async def _store(story_factory, **expiries: datetime) -> None:
+    for name, expires_at in expiries.items():
+        await story_factory(
+            title=name,
+            published_at=_NOW - timedelta(days=3),
+            expires_at=expires_at,
+        )
+
+
+async def _titles() -> set[str]:
+    async with async_session() as session:
+        return set((await session.execute(select(Story.title))).scalars())
+
+
+async def test_stories_expiring_up_to_this_instant_are_removed_and_counted(
+    story_factory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await _store(
+        story_factory,
+        past=_NOW - timedelta(seconds=1),
+        due=_NOW,
+        live=_NOW + timedelta(seconds=1),
+    )
+    monkeypatch.setattr(story_cleanup, "datetime", _Clock)
+
+    with captured_log_events(story_cleanup) as events:
+        async with async_session() as session:
+            assert await cleanup_expired_stories(db=session) == 2
+        async with async_session() as session:
+            assert await cleanup_expired_stories(db=session) == 0
+
+    assert await _titles() == {"live"}
+    assert events == [
+        {
+            "event": "Removed %s expired stories",
+            "positional_args": (2,),
+            "log_level": "info",
+        }
+    ]
+
+
+async def test_own_session_uses_the_requested_instant(story_factory) -> None:
+    earlier = _NOW - timedelta(days=1)
+    await _store(story_factory, gone=earlier, kept=_NOW - timedelta(hours=1))
+
+    assert await cleanup_expired_stories(now=earlier) == 1
+
+    assert await _titles() == {"kept"}
+
+
+async def test_cleanup_leaves_the_callers_loaded_objects_alone(story_factory) -> None:
+    await _store(story_factory, past=_NOW - timedelta(seconds=1))
+
+    async with async_session() as session:
+        story = (await session.execute(select(Story))).scalar_one()
+        await cleanup_expired_stories(db=session, now=_NOW)
+
+        assert story in session

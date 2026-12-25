@@ -179,3 +179,9 @@ async def test_update_story_exact_not_found_and_rejects_new_external_cover() -> 
         )
     assert str(cover_exc.value) == "story_cover_not_uploaded"
     uow.stories.update.assert_not_awaited()
+
+
+def test_naive_period_at_the_end_of_the_calendar_is_read_as_utc() -> None:
+    last_day = datetime(9999, 12, 31, 0, 0)
+
+    _validate_story_period(last_day, last_day.replace(hour=23, minute=59))
