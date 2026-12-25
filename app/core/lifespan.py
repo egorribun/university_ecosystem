@@ -28,17 +28,11 @@ _logger = get_logger(__name__)
 
 
 def _is_development_environment() -> bool:
-    return (
-        str(getattr(settings, "environment", "")).strip().lower()
-        in _DEVELOPMENT_ENVIRONMENTS
-    )
+    return settings.environment.strip().lower() in _DEVELOPMENT_ENVIRONMENTS
 
 
 def _is_testing_environment() -> bool:
-    return str(getattr(settings, "environment", "")).strip().lower() in {
-        "test",
-        "testing",
-    }
+    return settings.environment.strip().lower() in {"test", "testing"}
 
 
 _LISTENERS_REGISTERED: bool = False
