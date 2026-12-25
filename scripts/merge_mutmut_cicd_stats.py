@@ -99,20 +99,25 @@ def _non_negative_int(payload: Mapping[str, Any], field: str, path: Path) -> int
 
 
 def _cut_survivors(report_path: Path, statuses: Mapping[str, str]) -> list[str]:
-    """Name the survivors of a confirmation whose whole map did not run."""
+    """Name the survivors whose whole map did not run in the confirmation.
 
+    A shard with a survivor but no confirmation report is refused: without it
+    nothing says how much of the map ran.
+    """
+
+    survivors = [name for name, status in statuses.items() if status == "survived"]
     if not report_path.is_file():
+        if survivors:
+            raise ValueError(
+                f"{report_path}: missing, but {len(survivors)} mutants survived"
+            )
         return []
-    report = _read_json(report_path)
-    rounds = report.get("rounds", {})
+    rounds = _read_json(report_path).get("rounds", {})
     return [
         name
-        for name in report.get("survivors", {})
-        if statuses.get(name) == "survived"
-        and (
-            name not in rounds
-            or rounds[name]["run_tests"] < rounds[name]["mapped_tests"]
-        )
+        for name in survivors
+        if name not in rounds
+        or rounds[name]["run_tests"] < rounds[name]["mapped_tests"]
     ]
 
 

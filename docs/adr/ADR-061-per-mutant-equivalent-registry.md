@@ -214,7 +214,9 @@ failed during setup and mutmut counted the mutant as killed. The rules now are, 
   counts as `survived` and satisfies no registered equivalent; one none of whose
   tests ran stays not checked, so the shard is incomplete. A cut can therefore add
   survivors, never kills or accepted states. `confirmation.json` is rewritten after
-  every round, and the run summary counts and names every cut mutant with the
+  every round. The aggregate takes it with the shard evidence, and the merge
+  refuses a shard that has survivors but no such report. The run summary counts
+  and names every cut mutant with the
   seconds that ran, so that the missing direct test can be written. The shard plan
   balances the shards by the full-map time.
 - Simulated on run 51531195484 with this worker pool, a run costing 4 seconds plus

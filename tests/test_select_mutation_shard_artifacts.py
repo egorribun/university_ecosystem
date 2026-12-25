@@ -11,6 +11,7 @@ import runpy
 import shutil
 import sys
 from collections.abc import Mapping, Sequence
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -18,8 +19,9 @@ import pytest
 import yaml
 
 import scripts.quality.coverage_provenance as coverage_provenance
+import scripts.quality.mutation_equivalents as mutation_equivalents
 import scripts.quality.select_mutation_shard_artifacts as selector
-from scripts import merge_mutmut_cicd_stats
+from scripts import check_mutation_score, merge_mutmut_cicd_stats
 from scripts.quality import mutation_regression
 from scripts.quality.select_frontend_shard_artifacts import ShardSelectionError
 
@@ -159,17 +161,20 @@ def _upload_plan(
     )
 
 
-def _evidence(shard: int, mutants: Sequence[str]) -> dict[str, bytes]:
+def _evidence(
+    shard: int, mutants: Sequence[str], status: str = "killed"
+) -> dict[str, bytes]:
     """Return evidence the real merge script accepts for one exact shard."""
 
     names = sorted(mutants)
     universe = sorted(name for other in range(1, 4) for name in _mutants(other))
     records = [
-        {"mutant_name": name, "exit_code": 1, "status": "killed"} for name in names
+        {"mutant_name": name, "exit_code": 1, "status": status} for name in names
     ]
     selection = hashlib.sha256("\n".join(names).encode()).hexdigest()
     stats = dict.fromkeys(
         (
+            "killed",
             "survived",
             "no_tests",
             "skipped",
@@ -184,7 +189,7 @@ def _evidence(shard: int, mutants: Sequence[str]) -> dict[str, bytes]:
     documents: dict[str, object] = {
         "mutmut-cicd-stats.json": {
             **stats,
-            "killed": len(names),
+            status: len(names),
             "total": len(names),
         },
         "mutmut-exact-evidence/selected-mutants.json": {
@@ -198,7 +203,7 @@ def _evidence(shard: int, mutants: Sequence[str]) -> dict[str, bytes]:
             "selection_sha256": selection,
             "selected_count": len(names),
             "selected_results_sha256": hashlib.sha256(
-                "\n".join(f"{name}\t1\tkilled" for name in names).encode()
+                "\n".join(f"{name}\t1\t{status}" for name in names).encode()
             ).hexdigest(),
             "selected_results": records,
         },
@@ -628,6 +633,124 @@ def test_a_partial_rerun_aggregates_shards_of_both_attempts(
     evidence = sorted((workspace / "mutmut-shards").rglob("mutmut-cicd-stats.json"))
     merged = merge_mutmut_cicd_stats.merge_stats(evidence, expected_shards=3)
     assert (merged["killed"], merged["total"]) == (3, 3)
+
+
+SURVIVOR = "app.services.example.x_total__mutmut_1"
+SURVIVOR_SOURCE = "def total(value: int) -> int:\n    return value + 0\n"
+
+
+def _register_equivalent(checkout: Path) -> Path:
+    """Write the mutated source and a registry that accepts the survivor."""
+
+    source = checkout / "app" / "services" / "example.py"
+    source.parent.mkdir(parents=True)
+    source.write_text(SURVIVOR_SOURCE, encoding="utf-8")
+    version = mutation_equivalents.installed_mutmut_version()
+    today = datetime.now(UTC).date()
+    record = {
+        "lane": "backend",
+        "path": "app/services/example.py",
+        "status": "survived",
+        "mutant": SURVIVOR,
+        "mutmut_version": version,
+        "fingerprint": mutation_equivalents.backend_fingerprint(
+            path="app/services/example.py",
+            mutant=SURVIVOR,
+            mutmut_version=version,
+            function_source=mutation_equivalents.backend_function_source(
+                SURVIVOR_SOURCE, SURVIVOR
+            ),
+        ),
+        "reason": "Adding zero returns the same value.",
+        "evidence": "tests/test_example.py::test_total",
+        "approved_by": "claude-orchestrator",
+        "approved_on": today.isoformat(),
+        "expires_on": (today + timedelta(days=30)).isoformat(),
+    }
+    registry = checkout / "registry.json"
+    registry.write_text(
+        json.dumps({"version": 2, "equivalent_mutants": [record]}), encoding="utf-8"
+    )
+    return registry
+
+
+@pytest.mark.parametrize(
+    ("run_tests", "refusal"),
+    [(3, None), (2, "gate"), (None, "merge")],
+    ids=["whole map", "cut map", "no confirmation report"],
+)
+@pytest.mark.usefixtures("three_shards")
+def test_only_a_whole_map_survivor_passes_the_aggregate_gate(
+    workspace: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    run_tests: int | None,
+    refusal: str | None,
+) -> None:
+    checkout = tmp_path / "checkout"
+    registry = _register_equivalent(checkout)
+    plan = _upload_plan(
+        workspace, 1, mutants={1: [SURVIVOR], 2: _mutants(2), 3: _mutants(3)}
+    )
+    files = _evidence(1, [SURVIVOR], "survived")
+    files[selector.PLAN_SIDECAR] = (plan / selector.PLAN_SIDECAR).read_bytes()
+    if run_tests is not None:
+        files["mutmut-exact-evidence/confirmation.json"] = json.dumps(
+            {"rounds": {SURVIVOR: {"run_tests": run_tests, "mapped_tests": 3}}}
+        ).encode()
+    _upload(
+        workspace,
+        "shard-candidates",
+        selector.FULL_EXECUTION,
+        _shard_name(1, 1),
+        1,
+        files,
+    )
+    for shard in (2, 3):
+        _upload_shard(workspace, shard, 1, plan)
+    _aggregate(workspace)
+    monkeypatch.chdir(workspace)
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "merge",
+            "--input-root",
+            "mutmut-shards",
+            "--expected-shards",
+            "3",
+            "--registry",
+            str(registry),
+            "--source-root",
+            str(checkout),
+        ],
+    )
+    if refusal == "merge":
+        with pytest.raises(ValueError, match="missing, but 1 mutants survived"):
+            merge_mutmut_cicd_stats.main()
+        assert not (workspace / "mutants" / "mutmut-cicd-stats.json").exists()
+        return
+    merge_mutmut_cicd_stats.main()
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "gate",
+            "--min-score",
+            "100",
+            "--registry",
+            str(registry),
+            "--source-root",
+            str(checkout),
+        ],
+    )
+
+    if refusal is None:
+        check_mutation_score.main()
+    else:
+        with pytest.raises(SystemExit) as stopped:
+            check_mutation_score.main()
+        assert stopped.value.code == 1
 
 
 def _shards_of_an_older_plan(root: Path) -> None:
