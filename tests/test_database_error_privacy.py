@@ -5,11 +5,14 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import copy
+import errno
 import io
 import json
 import logging
 import logging.config
+import socket
 import sqlite3
+import ssl
 import uuid
 from collections.abc import AsyncIterator, Iterator
 from datetime import UTC, datetime
@@ -82,13 +85,36 @@ def test_quoted_values_are_cut(text: str) -> None:
     "text",
     [
         'user "bob" said "hi"',
-        f"{_ASYNCPG}{_UNIQUE}",
-        f'{_PSYCOPG}null value in column "n" of relation "t" can\'t be stored',
-        f"{_PSYCOPG}{_UNIQUE}\n[SQL: SELECT 1]",
+        'asyncpg.exceptions is listed by "pip"',
+        # Nothing follows the class: there is no message to cut.
+        _ASYNCPG,
+        _PSYCOPG,
     ],
 )
-def test_texts_without_values_stay(text: str) -> None:
+def test_texts_without_a_database_message_stay(text: str) -> None:
     assert privacy.hide_database_values(text) == text
+
+
+@pytest.mark.parametrize(
+    ("prefix", "message"),
+    [
+        # A RAISE of a database function writes its value bare.
+        (
+            "(sqlalchemy.dialects.postgresql.asyncpg.Error) "
+            "<class 'asyncpg.exceptions.RaiseError'>: ",
+            f"no account for {_VALUE}",
+        ),
+        ("(psycopg.errors.RaiseException) ", f"login {_VALUE} is taken\nat line 1"),
+        ("(sqlite3.OperationalError) ", f"no such column: {_VALUE}"),
+        ("psycopg.errors.NumericValueOutOfRange: ", f"{_VALUE} is out of range"),
+        ("asyncpg.exceptions._base.DataError: ", f"{_VALUE} is out of range"),
+        (f"sqlalchemy.exc.IntegrityError: {_ASYNCPG}", _UNIQUE),
+        (_ASYNCPG, f"{_UNIQUE}\n[SQL: SELECT 1]"),
+        (_PSYCOPG, f'null value in column "n" of relation "{_VALUE}"'),
+    ],
+)
+def test_no_part_of_a_database_message_is_kept(prefix: str, message: str) -> None:
+    assert privacy.hide_database_values(prefix + message) == f"{prefix}[REDACTED]"
 
 
 _CHAINED = (
@@ -117,12 +143,11 @@ def test_a_value_quoted_after_a_statement_is_removed(text: str) -> None:
     assert hidden.endswith("[REDACTED]")
 
 
-def test_names_stay_readable_and_nothing_follows_the_cut() -> None:
+def test_the_class_stays_readable_and_nothing_follows_the_cut() -> None:
     hidden = privacy.hide_database_values(
         f"{_ASYNCPG}{_UNIQUE}\n{_DETAIL}\n[SQL: INSERT INTO users]"
     )
-    assert '"uq_users_login"' in hidden
-    assert hidden.endswith("DETAIL:  [REDACTED]")
+    assert hidden == f"{_ASYNCPG}[REDACTED]"
 
 
 def test_a_whole_database_message_needs_no_marker() -> None:
@@ -135,6 +160,26 @@ def _violation() -> IntegrityError:
     driver = asyncpg.exceptions.UniqueViolationError(f"{_UNIQUE} {_DETAIL}")
     driver.__dict__.update(constraint_name="uq_users_login", table_name="users")
     return IntegrityError("INSERT", {}, driver)
+
+
+_FIELDS = "UniqueViolationError: SQLSTATE 23505, constraint uq_users_login, table users"
+
+
+def _raised_from(cause: Exception) -> RuntimeError:
+    try:
+        raise RuntimeError("could not save") from cause
+    except RuntimeError as error:
+        return error
+
+
+def _raised_while_handling(first: Exception) -> RuntimeError:
+    try:
+        try:
+            raise first
+        except Exception:
+            raise RuntimeError("could not save")  # noqa: B904 - an implicit context
+    except RuntimeError as error:
+        return error
 
 
 def test_database_errors_are_described_by_their_fields() -> None:
@@ -151,20 +196,125 @@ def test_database_errors_are_described_by_their_fields() -> None:
 @pytest.mark.parametrize(
     "error",
     [
-        OperationalError(
-            "SELECT 1", {}, sqlite3.OperationalError(f"DETAIL:  {_VALUE}")
+        _raised_from(_violation()),
+        _raised_while_handling(_violation()),
+        ExceptionGroup("could not save", [_violation(), _violation()]),
+        _raised_from(ExceptionGroup("tasks", [_violation()])),
+    ],
+    ids=["cause", "context", "group", "wrapped group"],
+)
+def test_a_wrapped_database_error_keeps_its_fields(error: Exception) -> None:
+    described = privacy.safe_error_text(error)
+
+    assert described.startswith(f"{_FIELDS} | could not save")
+    assert described.count("23505") == 1
+    assert privacy.hide_database_values(described) == described
+    assert _VALUE not in described
+    hint = {"exc_info": (type(error), error, None)}
+    hidden = privacy.hide_database_values_in_event({}, hint)
+    assert hidden["extra"]["database_error"] == _FIELDS
+
+
+def test_an_error_chain_that_loops_is_read_once() -> None:
+    first, second = RuntimeError("a"), _violation()
+    first.__cause__, second.__context__ = second, first
+
+    assert privacy.database_error_texts(first) == [_FIELDS]
+
+
+class ConnectionTimeout(Exception):
+    pass
+
+
+class ConnectionDoesNotExistError(Exception):
+    pass
+
+
+class OperationalError_(Exception):
+    pass
+
+
+OperationalError_.__name__ = "OperationalError"
+_HOST = f'connection to server at "{_VALUE}.example" failed for user "{_VALUE}"'
+
+
+@pytest.mark.parametrize(
+    ("cause", "kind"),
+    [
+        (ssl.SSLError(1, _HOST), "TLS failure"),
+        (socket.gaierror(-2, _HOST), "host name not resolved"),
+        (ConnectionRefusedError(errno.ECONNREFUSED, _HOST), "connection refused"),
+        (ConnectionResetError(errno.ECONNRESET, _HOST), "connection closed"),
+        (ConnectionDoesNotExistError(_HOST), "connection closed"),
+        (TimeoutError(_HOST), "timeout"),
+        (ConnectionTimeout(_HOST), "timeout"),
+        (
+            OSError(errno.ENETUNREACH, _HOST),
+            f"system error {errno.errorcode[errno.ENETUNREACH]}",
         ),
-        sqlite3.OperationalError(f'near "{_VALUE}": syntax error'),
-        asyncpg.InterfaceError(f"invalid input for query argument $1: '{_VALUE}'"),
+        (OperationalError_(_HOST), "connection or server failure"),
+        (asyncpg.InterfaceError(_HOST), "driver interface failure"),
+        (Exception(_HOST), None),
     ],
 )
-def test_an_error_without_sqlstate_keeps_its_scrubbed_message(
-    error: Exception,
+def test_a_failure_without_sqlstate_is_named_by_its_class_and_errno(
+    cause: Exception, kind: str | None
 ) -> None:
-    described = privacy.database_error_text(error)
-    assert described is not None
-    assert _VALUE not in described
-    assert "[REDACTED]" in described
+    # The dialect's adapter error has the driver's error as its cause.
+    adapter = Exception(_HOST)
+    adapter.__cause__ = cause
+    error = OperationalError("SELECT 1", {}, adapter)
+
+    name = type(cause).__name__
+    expected = name if kind is None else f"{name}: {kind}"
+    assert privacy.database_error_text(error) == expected
+
+
+def test_the_kind_is_found_below_the_driver_error() -> None:
+    driver = OperationalError_(_HOST)
+    driver.__context__ = ConnectionRefusedError(errno.ECONNREFUSED, _HOST)
+    driver.__context__.__context__ = driver
+
+    error = OperationalError("SELECT 1", {}, driver)
+
+    # The driver error has no cause, so its own class names the error.
+    assert privacy.database_error_text(error) == (
+        "OperationalError: connection refused"
+    )
+
+
+@pytest.mark.parametrize(
+    ("error", "name"),
+    [
+        (
+            OperationalError(
+                "SELECT 1", {}, sqlite3.OperationalError(f"DETAIL:  {_VALUE}")
+            ),
+            "OperationalError: connection or server failure",
+        ),
+        (
+            sqlite3.OperationalError(f'near "{_VALUE}": syntax error'),
+            "OperationalError: connection or server failure",
+        ),
+        (
+            asyncpg.InterfaceError(f"invalid input for query argument $1: {_VALUE}"),
+            "InterfaceError: driver interface failure",
+        ),
+    ],
+)
+def test_an_error_without_sqlstate_is_described_by_its_class(
+    error: Exception, name: str
+) -> None:
+    assert privacy.database_error_text(error) == name
+
+
+def test_a_schema_name_stands_without_an_sqlstate() -> None:
+    driver = Exception(_VALUE)
+    driver.__dict__.update(table_name="users")
+
+    error = IntegrityError("INSERT", {}, driver)
+
+    assert privacy.database_error_text(error) == "Exception: table users"
 
 
 def test_other_errors_keep_their_message() -> None:
@@ -261,7 +411,7 @@ def test_only_a_relational_database_span_status_is_a_database_message(
         span.set_status(Status(StatusCode.ERROR, message))
 
     (finished,) = exported.get_finished_spans()
-    expected = message if kept else "Error connecting to '[REDACTED]"
+    expected = message if kept else "[REDACTED]"
     assert finished.status.description == expected
 
 
@@ -370,7 +520,7 @@ async def test_dead_letter_row_stores_no_database_value() -> None:
     assert job is not None
     assert job.error_message is not None
     assert _VALUE not in job.error_message
-    assert "uq_users_login" in job.error_message
+    assert "UniqueViolationError" in job.error_message
 
 
 async def test_dead_letter_replay_stores_the_description() -> None:
@@ -421,7 +571,8 @@ async def test_task_worker_hands_the_description_to_the_dead_letter_path() -> No
     ("error", "kept"),
     [
         (_violation(), "UniqueViolationError: SQLSTATE 23505"),
-        (RuntimeError(f"{_ASYNCPG}{_UNIQUE}\n{_DETAIL}"), "uq_users_login"),
+        (RuntimeError(f"{_ASYNCPG}{_UNIQUE}\n{_DETAIL}"), "UniqueViolationError"),
+        (_raised_from(_violation()), "constraint uq_users_login"),
     ],
 )
 async def test_outbox_row_stores_no_database_value(
@@ -459,6 +610,28 @@ async def test_outbox_row_stores_no_database_value(
     assert row.last_error is not None
     assert kept in row.last_error
     assert _VALUE not in row.last_error
+
+
+@pytest.mark.parametrize(
+    ("error", "described"),
+    [
+        (
+            _violation(),
+            "UniqueViolationError: SQLSTATE 23505, constraint uq_users_login, "
+            "table users",
+        ),
+        (ValueError("plain"), None),
+        (None, None),
+    ],
+)
+def test_sentry_event_names_the_fields_of_a_captured_database_error(
+    error: Exception | None, described: str | None
+) -> None:
+    hint = {} if error is None else {"exc_info": (type(error), error, None)}
+
+    hidden = privacy.hide_database_values_in_event({"level": "error"}, hint)
+
+    assert hidden.get("extra", {}).get("database_error") == described
 
 
 def test_sentry_event_copy_handles_every_kind_of_value() -> None:
@@ -545,16 +718,11 @@ _SQL = "\n[SQL: SELECT 1]"
 @pytest.mark.parametrize(
     ("text", "hidden"),
     [
-        (f"{_QUOTED}{_SQL}", f'{_PSYCOPG}no role "[REDACTED]'),
+        (f"{_QUOTED}{_SQL}", f"{_PSYCOPG}[REDACTED]"),
         (f"{_DETAIL}{_SQL}", "DETAIL:  [REDACTED]"),
         # A heading whose value is empty, with and without a statement.
         ("CONTEXT:  ", "CONTEXT:  [REDACTED]"),
         (f"DETAIL:  {_SQL}", "DETAIL:  [REDACTED]"),
-        # An unclosed name does not end in the statement.
-        (
-            f'{_PSYCOPG}column "{_VALUE}\n[SQL: SELECT "n"]',
-            f'{_PSYCOPG}column "[REDACTED]',
-        ),
     ],
 )
 def test_the_cut_removes_the_rest_of_the_text(text: str, hidden: str) -> None:
@@ -604,13 +772,12 @@ def test_a_heading_after_a_statement_marker_is_not_left_as_it_is() -> None:
 @pytest.mark.parametrize(
     ("text", "hidden"),
     [
-        (f'"{_VALUE}" is not valid', '"[REDACTED]'),
-        ('table "users" is full', 'table "users" is full'),
+        (f'"{_VALUE}" is not valid', "[REDACTED]"),
+        (f"no account for {_VALUE}", "[REDACTED]"),
+        ("", ""),
     ],
 )
-def test_a_database_message_is_read_from_its_first_character(
-    text: str, hidden: str
-) -> None:
+def test_nothing_of_a_whole_database_message_is_kept(text: str, hidden: str) -> None:
     assert privacy.hide_database_values(text, from_database=True) == hidden
 
 
