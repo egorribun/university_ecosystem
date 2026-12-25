@@ -209,17 +209,20 @@ async def test_stats_cached_data_change_invalidates_old_representation_tag():
 
 async def test_stats_are_read_from_the_cache_of_the_handler_for_that_user_and_period():
     cache = MemoryCache(default_ttl=300)
-    handler, repo = _handler(cache)
+    analytics = _grade_analytics({"average": 1.0})
+    handler = GetStatsHandler(None, cache, analytics)
     user_id = uuid4()
     await cache.set(
-        stats_cache.make_stats_cache_key("participation", user_id, "month"),
-        {"events": 41, "period_key": "month"},
+        stats_cache.make_stats_cache_key("grades", user_id, "month"),
+        {"average": 4.5, "period_key": "month"},
     )
 
-    result = await handler.handle(replace(_query(user_id), period_key="month"))
+    result = await handler.handle(
+        replace(_query(user_id, "grades"), period_key="month")
+    )
 
-    assert result.payload["events"] == 41
-    repo.get_participation_stats_raw.assert_not_awaited()
+    assert result.payload["average"] == 4.5
+    analytics.get_grade_stats.assert_not_awaited()
 
 
 async def test_stats_are_computed_for_the_requested_period():

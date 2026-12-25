@@ -31,6 +31,7 @@ def _bare_user() -> SimpleNamespace:
         preferences=None,
         profile=None,
         education_path=None,
+        mfa_epoch=0,
         email="u@example.com",
         full_name=None,
     )
@@ -204,6 +205,7 @@ async def test_anonymize_user_data_clears_avatar_and_cover(
         id=user_id,
         profile=profile,
         education_path=None,
+        mfa_epoch=0,
         preferences=None,
         email="real@example.com",
         hashed_password=password_marker,
@@ -258,6 +260,7 @@ async def test_anonymize_clears_media_references_without_storage_io(
             status="active",
         ),
         education_path=None,
+        mfa_epoch=0,
         preferences=None,
         email="real@example.com",
         hashed_password=make_test_marker(length=16),
