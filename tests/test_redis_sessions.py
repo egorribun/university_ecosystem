@@ -8,6 +8,7 @@ from fakeredis.aioredis import FakeRedis
 
 from app.auth.fingerprint import SessionFingerprint
 from app.core.config import settings
+from app.core.ratelimit.strategies.base import set_rate_limit_client_factory
 from app.services.auth.redis_session import RedisSessionService
 
 
@@ -310,3 +311,47 @@ async def test_revocation_tombstones_the_token_drops_the_cache_and_announces_it(
         announce.assert_awaited_once_with("session:revocations", "gone")
         assert await cache.exists("session:v2:gone") == 0
         assert await revocation.ttl("revoked:jti:gone") > 0
+
+
+@pytest.fixture
+def servers():
+    """One Redis server per address, as behind the shared client pool."""
+    opened: dict[str, FakeRedis] = {}
+    set_rate_limit_client_factory(
+        lambda url: opened.setdefault(url, FakeRedis(decode_responses=False))
+    )
+    yield opened
+    set_rate_limit_client_factory(None)
+
+
+@pytest.mark.asyncio
+async def test_sessions_are_kept_on_the_configured_cache_server(servers):
+    service = RedisSessionService(redis_url="redis://sessions.test")
+
+    await service.create_session("kept", uuid4(), None, None)
+
+    assert list(servers) == ["redis://sessions.test"]
+    assert await servers["redis://sessions.test"].exists("session:v2:kept") == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("operation", ["get_session", "update_last_seen"])
+async def test_a_cached_session_is_found_on_the_configured_cache_server(
+    servers, operation
+):
+    service = RedisSessionService(redis_url="redis://sessions.test")
+    store = servers.setdefault(
+        "redis://sessions.test", FakeRedis(decode_responses=False)
+    )
+    # The fake server cannot run scripts: the service then uses plain commands.
+    store.eval = None
+    await store.hset("session:v2:kept", mapping={"user_id": "owner", "is_active": "1"})
+
+    found = await getattr(service, operation)("kept")
+
+    assert list(servers) == ["redis://sessions.test"]
+    if operation == "get_session":
+        assert found is not None
+        assert found["user_id"] == "owner"
+    else:
+        assert await store.hexists("session:v2:kept", "last_seen_at")

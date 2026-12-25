@@ -204,8 +204,8 @@ class StaticFSStorage(StorageBackend):
         payload = json.dumps(
             {"version": 2, "stack": [[path, last_name] for path, last_name in stack]},
             separators=(",", ":"),
-        ).encode("utf-8")
-        return base64.urlsafe_b64encode(payload).decode("ascii").rstrip("=")
+        ).encode()
+        return base64.urlsafe_b64encode(payload).decode().rstrip("=")
 
     def _decode_quarantine_cursor(self, cursor: str) -> list[tuple[str, str | None]]:
         try:
@@ -286,7 +286,7 @@ class StaticFSStorage(StorageBackend):
                 else:
                     kind = "other"
                 entries.append((entry.name, kind))
-        entries.sort(key=lambda item: item[0])
+        entries.sort()
         return entries
 
     async def list_quarantine_page(
@@ -528,10 +528,8 @@ class StaticFSStorage(StorageBackend):
         absolute_base = self.base_url.lower().startswith(("http://", "https://"))
         if (
             any(char in self.base_url for char in "\\?#")
-            or any(
-                char.isspace() or ord(char) < 32 or ord(char) == 127
-                for char in self.base_url
-            )
+            or _has_control_chars(self.base_url)
+            or any(char.isspace() for char in self.base_url)
             or (
                 not absolute_base
                 and (self.base_url.startswith("//") or ":" in self.base_url)
@@ -965,7 +963,7 @@ class S3Storage(StorageBackend):
                 try:
                     await s3.head_object(Bucket=self.bucket, Key=normalized)
                 except ClientError as exc:
-                    error_code = exc.response.get("Error", {}).get("Code", "")
+                    error_code = exc.response.get("Error", {}).get("Code")
                     if error_code in {"404", "NoSuchKey", "NotFound"}:
                         return True
                     raise
@@ -990,7 +988,7 @@ class S3Storage(StorageBackend):
                 or parsed.netloc != self._base_url_parsed.netloc
             ):
                 return None
-            path = parsed.path or ""
+            path = parsed.path
             base_path = self._base_url_parsed.path
             if base_path:
                 if not path.startswith(f"{base_path}/"):
@@ -1060,7 +1058,7 @@ class S3Storage(StorageBackend):
             # raise non-ClientError types (EndpointConnectionError, etc.) that
             # must propagate — the isinstance check ensures ONLY 404 is swallowed.
             if isinstance(exc, ClientError):
-                error_code = exc.response.get("Error", {}).get("Code", "")
+                error_code = exc.response.get("Error", {}).get("Code")
                 if error_code in ("404", "NoSuchKey", "NotFound"):
                     return False
             raise

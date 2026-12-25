@@ -1986,6 +1986,29 @@ describe("useProfileSync mutation contracts", () => {
     }
   })
 
+  it("retires a running profile request when the same profile is set again", async () => {
+    const view = renderProfile()
+    const account = { ...testUser, id: "repeated-account" }
+    let requestSignal: AbortSignal | undefined
+    view.fetchQuery.mockRestore()
+    act(() => view.result.current.setUser(account))
+
+    const running = view.queryClient.fetchQuery({
+      queryKey: currentUserQueryKey,
+      staleTime: 0,
+      queryFn: ({ signal }) => {
+        requestSignal = signal
+        return new Promise<never>(() => undefined)
+      },
+    })
+    act(() => view.result.current.setUser({ ...account }))
+
+    expect(requestSignal?.aborted).toBe(true)
+    // Cancellation reverts to the data the replacement published.
+    await expect(running).resolves.toMatchObject({ id: account.id })
+    view.unmount()
+  })
+
   it("does not publish or persist a suspended profile transition abandoned by unmount", async () => {
     const queryClient = createQueryClient()
     const pendingResponse = deferred<{ data: UserState }>()

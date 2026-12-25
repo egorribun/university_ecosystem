@@ -30,11 +30,10 @@ def validate_static_storage_origin(value: str) -> str:
             or not value.startswith(f"{parsed.scheme}://")
             or not parsed.hostname
             or parsed.path
-            or parsed.netloc.endswith(":")
             or port == 0
             or _AUTHORITY.fullmatch(parsed.netloc) is None
         ):
-            raise ValueError(_INVALID_ORIGIN)
+            raise ValueError  # replaced by the message below
         # The parser validates host syntax; its normalized result is not stored.
         _HTTP_ORIGIN.validate_python(value)
     except ValueError:

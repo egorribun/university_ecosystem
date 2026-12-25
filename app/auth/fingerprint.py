@@ -124,8 +124,8 @@ def _normalize_accept_language(value: str) -> str:
     of the same language as one device characteristic so legitimate SSR and
     browser API requests share a fingerprint.
     """
-    primary = value.split(",", 1)[0].split(";", 1)[0].strip().lower()
-    return primary.split("-", 1)[0]
+    primary = value.partition(",")[0].partition(";")[0].strip().lower()
+    return primary.partition("-")[0]
 
 
 def extract_fingerprint(request: Request) -> SessionFingerprint:

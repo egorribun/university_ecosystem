@@ -11,8 +11,6 @@ work without changes::
     await generate_recovery_codes(db, user=user)
 """
 
-import datetime
-
 from app.auth.constants import (
     CHALLENGE_TYPE_EMAIL_OTP,
     CHALLENGE_TYPE_RECOVERY_CODE,
@@ -71,11 +69,6 @@ from app.auth.mfa.trusted_device import (
 )
 from app.models import MfaTotpEnrollment, RecoveryCode
 
-
-def _utcnow() -> datetime.datetime:
-    return datetime.datetime.now(datetime.UTC)
-
-
 __all__ = [
     "CHALLENGE_TYPE_EMAIL_OTP",
     "CHALLENGE_TYPE_RECOVERY_CODE",
@@ -92,7 +85,6 @@ __all__ = [
     "MfaTotpEnrollment",
     "RecoveryCode",
     "_base64url_decode",
-    "_utcnow",
     "build_totp_uri",
     "collect_mfa_session_revocations",
     "complete_totp_enrollment",

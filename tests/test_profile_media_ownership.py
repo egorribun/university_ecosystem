@@ -61,6 +61,29 @@ async def test_s3_preserves_a_parsed_foreign_owner_key(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("layout", ["covers/{name}", "avatars/{name}/copy.webp"])
+async def test_an_owned_file_name_outside_its_folder_is_preserved(
+    layout: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    storage = S3Storage(
+        bucket="profile-media", base_url="https://media.example.test/static"
+    )
+    name = _profile_key(_OWNER, "avatar").split("/", maxsplit=1)[1]
+    delete = AsyncMock()
+    monkeypatch.setattr(file_utils, "_get_storage_backend", lambda: storage)
+    monkeypatch.setattr(user_logic, "delete_static_file", delete)
+
+    deleted = await user_logic.delete_owned_profile_media(
+        f"{storage.base_url}/{layout.format(name=name)}",
+        owner_id=_OWNER,
+        media_kind="avatar",
+    )
+
+    assert deleted is False
+    delete.assert_not_awaited()
+
+
+@pytest.mark.asyncio
 async def test_current_owner_avatar_is_preserved_when_requested_as_cover(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

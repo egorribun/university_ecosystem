@@ -135,6 +135,35 @@ async def test_check_fingerprint_exception(mock_fp_service, validator):
 
 
 @pytest.mark.asyncio
+async def test_the_fingerprint_is_compared_with_the_headers_of_the_request():
+    agent = "Synthetic browser"
+    request = SimpleNamespace(
+        headers={"user-agent": agent}, client=SimpleNamespace(host="192.0.2.1")
+    )
+    session = SimpleNamespace(
+        id=uuid.uuid4(),
+        fingerprint_hash="stored-before",
+        user_agent=agent,
+        accept_language="",
+        ip_address="192.0.2.1",
+    )
+    validator = GraphQLTokenValidator(request, AsyncMock())
+
+    assert await validator._check_fingerprint(MagicMock(), session) is True
+
+
+@pytest.mark.asyncio
+async def test_only_the_account_of_the_subject_is_loaded(db_session, user_factory):
+    await user_factory()
+    wanted = await user_factory()
+    await user_factory()
+    validator = GraphQLTokenValidator(MagicMock(), db_session)
+
+    assert await validator._load_user(str(wanted.id)) is wanted
+    assert await validator._load_user(str(uuid.uuid4())) is None
+
+
+@pytest.mark.asyncio
 async def test_validate_accepts_live_session_and_active_user(validator):
     """The complete GraphQL auth pipeline returns the validated user."""
     user_id = uuid.uuid4()
@@ -246,6 +275,28 @@ async def test_check_fingerprint_accepts_matching_fingerprint(
         validator._session,
         mock_redis_service.return_value,
     )
+
+
+@pytest.mark.asyncio
+async def test_only_the_live_session_of_that_jti_is_loaded(db_session, user_factory):
+    user = await user_factory()
+    now = datetime.now(UTC)
+    revoked, live, other = (
+        ActiveSession(
+            user_id=user.id,
+            jti=str(uuid.uuid4()),
+            expires_at=now + timedelta(hours=1),
+            revoked_at=revoked_at,
+        )
+        for revoked_at in (now, None, None)
+    )
+    db_session.add_all([revoked, live, other])
+    await db_session.flush()
+    validator = GraphQLTokenValidator(MagicMock(), db_session)
+
+    assert await validator._load_db_session(live.jti) is live
+    assert await validator._load_db_session(revoked.jti) is None
+    assert await validator._load_db_session(str(uuid.uuid4())) is None
 
 
 @pytest.mark.asyncio

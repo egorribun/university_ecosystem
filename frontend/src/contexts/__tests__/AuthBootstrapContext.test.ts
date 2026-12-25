@@ -368,6 +368,26 @@ describe("AuthBootstrapContext and useAuthBootstrapQueryGate", () => {
     }
   })
 
+  it("marks the requested query stale even when a child query entered the cache first", () => {
+    const client = createTestClient()
+    const parentKey: QueryKey = ["items"]
+    const childKey: QueryKey = ["items", "child"]
+    client.setQueryData(childKey, ["child"])
+    client.setQueryData(parentKey, ["parent"])
+
+    const { result, unmount } = renderHook(() => useAuthBootstrapQueryGate(client, parentKey), {
+      wrapper: ({ children }: { children: ReactNode }) =>
+        createElement(AuthBootstrapContext.Provider, { value: true }, children),
+    })
+
+    expect(() => result.current.cancelIfBlocked()).toThrow(CancelledError)
+    expect(client.getQueryState(parentKey)?.isInvalidated).toBe(true)
+    expect(client.getQueryState(childKey)?.isInvalidated).toBe(false)
+
+    unmount()
+    client.clear()
+  })
+
   it("updates cancelIfBlocked when client, committed ref, or queryKey changes", () => {
     const clientA = createTestClient()
     const clientB = createTestClient()

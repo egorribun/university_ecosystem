@@ -5,7 +5,7 @@ from collections.abc import AsyncIterator, Callable, Coroutine
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from typing import Any, cast
+from typing import Any
 
 from sqlalchemy import text
 from sqlalchemy.exc import OperationalError as SAOperationalError
@@ -48,17 +48,15 @@ class PartitionMaintenanceError(RuntimeError):
 
 
 def _normalise_partition_timestamp(value: object) -> datetime | None:
-    """Return a comparable UTC timestamp from PostgreSQL/Rust text values."""
+    """Return a comparable, zone-aware timestamp from PostgreSQL/Rust text values."""
 
     if not isinstance(value, str):
         return None
     try:
-        parsed = datetime.fromisoformat(value.strip().replace("Z", "+00:00"))
+        parsed = datetime.fromisoformat(value.strip())
     except ValueError:
         return None
-    if parsed.tzinfo is None:
-        return parsed.replace(tzinfo=UTC)
-    return parsed.astimezone(UTC)
+    return parsed if parsed.tzinfo else parsed.replace(tzinfo=UTC)
 
 
 def _partition_bound_matches(
@@ -308,8 +306,8 @@ def _expired_partition_has_matching_bounds(
         return False
     # Each alternative contains both year and month; the successful match
     # guarantees exactly one pair of capturing groups is populated.
-    year = int(cast(str, match.group(1) or match.group(3)))
-    month = int(cast(str, match.group(2) or match.group(4)))
+    year = int(match.group(1) or match.group(3))
+    month = int(match.group(2) or match.group(4))
     try:
         start = datetime(year, month, 1, tzinfo=UTC)
         end = datetime(year + (month == 12), month % 12 + 1, 1, tzinfo=UTC)
@@ -501,8 +499,8 @@ async def ensure_partitions_exist(*, strict: bool = False) -> bool:
                     safe_table = preparer.quote(table)
 
                     # Strict ISO-8601 validation to prevent date injection.
-                    datetime.fromisoformat(str(start_date_iso).replace("Z", "+00:00"))
-                    datetime.fromisoformat(str(end_date_iso).replace("Z", "+00:00"))
+                    datetime.fromisoformat(str(start_date_iso))
+                    datetime.fromisoformat(str(end_date_iso))
 
                     # Date literals are pre-validated via
                     # datetime.fromisoformat() above — safe to interpolate.
