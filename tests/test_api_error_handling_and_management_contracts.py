@@ -565,7 +565,7 @@ async def test_be_api_015_normalize_static_rolls_back_disk_renames_on_db_failure
         "replace",
         MagicMock(side_effect=OSError("rollback failed")),
     )
-    normalize_static._rollback_renames([(src, dst)])
+    normalize_static._rollback_renames([(src, dst)], OSError("commit failed"))
 
 
 @pytest.mark.asyncio

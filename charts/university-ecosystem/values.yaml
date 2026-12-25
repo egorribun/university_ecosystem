@@ -139,6 +139,9 @@ internalHttpMTLS:
   workloadAPI:
     csiDriver: "csi.spiffe.io"
     mountPath: "/spiffe-workload-api"
+  # Identity of the frontend's ssr-proxy sidecar, which carries SSR requests to
+  # the backend. Required when enabled, like the identities above.
+  frontendSpiffeID: ""
 
 # Database backup is opt-in because it requires reachable PostgreSQL and MinIO
 # services plus the Secret keys documented above. The init container produces a
@@ -281,6 +284,14 @@ backend:
 
 # Frontend Service (Node SSR)
 frontend:
+  # The SPIFFE sidecar reuses the gateway image, never its gateway identity.
+  ssrProxyResources:
+    requests:
+      cpu: 25m
+      memory: 32Mi
+    limits:
+      cpu: 100m
+      memory: 128Mi
   replicaCount: 2
   image:
     repository: university-frontend
@@ -319,6 +330,8 @@ gateway:
     type: ClusterIP
     port: 8080
     nodePort: 30080  # Used only when type=NodePort.
+  # Extra annotations of the gateway Pods, for example a Calico IP pool.
+  podAnnotations: {}
   resources:
     requests:
       cpu: 100m

@@ -5,6 +5,7 @@ import { ImagePlus } from "lucide-react"
 import SmartImage from "@/components/media/SmartImage"
 import { Button } from "@/components/ui/Button"
 import { TextField } from "@/components/ui/TextField"
+import { cn } from "@/utils/cn"
 import {
   EVENT_TEXT_MAX_LENGTH,
   EVENT_TYPE_MAX_LENGTH,
@@ -59,8 +60,8 @@ export function firstSelectedFile(files: FileList | null | undefined): File | un
   return files?.[0]
 }
 
-const sectionClass = "m-0 min-w-0 space-y-4 border-0 p-0"
-const legendClass = "mb-3 p-0 text-sm font-semibold text-text-primary"
+const sectionClassName = "m-0 min-w-0 space-y-4 border-0 p-0"
+const legendClassName = "mb-3 p-0 text-sm font-semibold text-text-primary"
 
 /**
  * The single field layout for creating and editing an event: the same order,
@@ -120,8 +121,8 @@ export function EventFormFields({
       </div>
 
       <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
-        <fieldset className={sectionClass}>
-          <legend className={legendClass}>{t("events:form.sections.main")}</legend>
+        <fieldset className={sectionClassName}>
+          <legend className={legendClassName}>{t("events:form.sections.main")}</legend>
           <TextField
             label={english ? t("events:form.title_en") : t("events:form.title")}
             value={values.title}
@@ -147,8 +148,8 @@ export function EventFormFields({
           />
         </fieldset>
 
-        <fieldset className={sectionClass}>
-          <legend className={legendClass}>{t("events:form.sections.schedule")}</legend>
+        <fieldset className={sectionClassName}>
+          <legend className={legendClassName}>{t("events:form.sections.schedule")}</legend>
           {/* Stacked: a side-by-side pair clips the date-time value in this column. */}
           <div className="grid grid-cols-1 gap-4">
             <TextField
@@ -178,8 +179,8 @@ export function EventFormFields({
           />
         </fieldset>
 
-        <fieldset className={`${sectionClass} md:col-span-2`}>
-          <legend className={legendClass}>{t("events:form.sections.extra")}</legend>
+        <fieldset className={cn(sectionClassName, "md:col-span-2")}>
+          <legend className={legendClassName}>{t("events:form.sections.extra")}</legend>
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
             <TextField
               label={t("events:form.speaker")}

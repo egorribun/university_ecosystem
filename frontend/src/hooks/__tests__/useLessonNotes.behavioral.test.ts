@@ -39,9 +39,14 @@ vi.mock("idb-keyval", () => ({
   del: idb.del,
 }))
 
-vi.mock("@/db/lazy", () => ({
-  getDatabaseLazily: database.open,
-}))
+// Bounded: a load that restarts without end stops at an open that never settles.
+const databaseOpens = vi.hoisted(() => ({ count: 0 }))
+vi.mock("@/db/lazy", () => {
+  return {
+    getDatabaseLazily: (): unknown =>
+      ++databaseOpens.count > 1000 ? new Promise(() => {}) : database.open(),
+  }
+})
 
 vi.mock("@/app/logger", () => ({
   logError: logger.logError,
@@ -83,6 +88,7 @@ async function flushMicrotasks(turns = 8) {
 let previousAuthState: ReturnType<typeof useAuthStore.getState>
 
 beforeEach(() => {
+  databaseOpens.count = 0
   vi.useRealTimers()
   setGeneration(null)
   previousAuthState = useAuthStore.getState()

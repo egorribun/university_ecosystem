@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import logging
+import tracemalloc
 import uuid
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from typing import Any
 from unittest.mock import AsyncMock
 
@@ -31,6 +32,7 @@ from app.core.config import settings
 from app.core.middleware.search_privacy import (
     SEARCH_TEXT_PARAMETERS,
     SearchTextPrivacyMiddleware,
+    _hide_addresses,
     redact_query,
 )
 from app.core.middleware.setup import configure_middleware
@@ -67,12 +69,86 @@ HIDDEN_REFERER = "http://testserver/news?tab=1&q=REDACTED&faq=2"
             "Q=anna&Full_Name=p&SEARCH=z",
             "Q=REDACTED&Full_Name=REDACTED&SEARCH=REDACTED",
         ),
+        # A return address encoded again keeps nothing of the typed words.
+        (
+            "redirect=%252Fnews%253Fq%253Danna%252526petrov%2526page%253D2&x=1",
+            "redirect=%252Fnews%253Fq%253DREDACTED&x=1",
+        ),
+        (
+            "redirect=%2525252Fnews%2525253Floc%2525253Danna%26page%3D2",
+            "redirect=%2525252Fnews%2525253Floc%2525253DREDACTED%26page%3D2",
+        ),
+        # The "=" may have stayed as it is inside a return address.
+        (
+            "redirect=%2Fnews%3Fq=anna%26page%3D2",
+            "redirect=%2Fnews%3Fq=REDACTED%26page%3D2",
+        ),
+        ("redirect=%252Fnews%253Floc=anna", "redirect=%252Fnews%253Floc=REDACTED"),
+        # Five times over is past the bound.
+        (
+            "redirect=%252525252Fnews%252525253Fq%252525253Danna",
+            "redirect=%252525252Fnews%252525253Fq%252525253Danna",
+        ),
         ("faq=anna&research=2&q&name=b", "faq=anna&research=2&q&name=b"),
         ("", ""),
     ],
 )
 def test_only_the_values_of_search_parameters_are_hidden(sent: str, kept: str) -> None:
     assert redact_query(sent) == kept
+
+
+_LIMIT = 64 * 1024
+_FIVE_MB = 5 * 1024 * 1024
+
+
+@pytest.mark.parametrize(
+    ("head", "unit"),
+    [
+        ("x=%3Fq%3D", "a"),
+        ("x=%3Fq%3D", "%25"),
+        ("", "%25"),
+        ("", "q=&"),
+        ("", "?q=a&"),
+        ("", "&"),
+        ("", "%3Fq%3Da%26"),
+    ],
+)
+@pytest.mark.parametrize("hide", [redact_query, _hide_addresses])
+def test_an_over_long_address_takes_little_memory(
+    hide: Callable[[str], str], head: str, unit: str
+) -> None:
+    value = head + unit * (_FIVE_MB // len(unit))
+
+    tracemalloc.start()
+    try:
+        hidden = hide(value)
+        peak = tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
+
+    assert peak < 32 * 1024 * 1024
+    assert hidden.endswith("[TRUNCATED]")
+    assert len(hidden) < 4 * _LIMIT
+
+
+@pytest.mark.parametrize(
+    "parameter", ["&q=", "&full_name=", "%26q%3D", "%253Floc%253D", "%3Fq="]
+)
+@pytest.mark.parametrize("hide", [redact_query, _hide_addresses])
+def test_no_typed_word_gets_past_the_cut(
+    hide: Callable[[str], str], parameter: str
+) -> None:
+    tail = f"?page=1{parameter}{TYPED}"
+    # The cut falls before, inside and after the parameter and its value.
+    for before in range(_LIMIT - len(tail) - 1, _LIMIT + 2):
+        hidden = hide("a" * before + tail + "a" * 100)
+        assert TYPED[:1] not in hidden.replace("[TRUNCATED]", "")
+
+
+def test_an_address_of_the_limit_is_not_cut() -> None:
+    value = "a" * _LIMIT
+    assert redact_query(value) == value
+    assert _hide_addresses(value) == value
 
 
 class _NewConventionAttributes:
@@ -482,3 +558,66 @@ async def test_a_failed_chat_search_span_holds_no_search_text(
     assert span.name == "chat_repository.search_chats"
     assert TYPED not in span.to_json()
     provider.shutdown()
+
+
+async def _process(event: dict[str, Any]) -> Any:
+    """Run one report of a request with search text through its processor."""
+    reports: list[Any] = []
+
+    async def inner(scope: Any, receive: Any, send: Any) -> None:
+        processor = sentry_sdk.get_isolation_scope()._event_processors[-1]
+        reports.append(processor(event, {}))
+
+    scope = {"type": "http", "query_string": f"q={TYPED}".encode(), "headers": []}
+    sentry_sdk.init(
+        dsn="https://public@localhost/1",
+        transport=_Capture(),
+        default_integrations=False,
+        auto_enabling_integrations=False,
+    )
+    try:
+        with sentry_sdk.isolation_scope():
+            await SearchTextPrivacyMiddleware(inner)(scope, AsyncMock(), AsyncMock())
+    finally:
+        sentry_sdk.get_client().close(timeout=0)
+        sentry_sdk.get_global_scope().set_client(None)
+
+    (report,) = reports
+    return report
+
+
+@pytest.mark.parametrize("section", ["exception", "threads"])
+async def test_no_stack_of_a_report_keeps_local_variables(section: str) -> None:
+    frames = [{"function": "search", "vars": {"words": TYPED}}, {"function": "other"}]
+
+    report = await _process({section: {"values": [{"stacktrace": {"frames": frames}}]}})
+
+    assert report[section]["values"][0]["stacktrace"]["frames"] == [
+        {"function": "search"},
+        {"function": "other"},
+    ]
+
+
+async def test_a_truncation_note_survives_the_redaction() -> None:
+    note = {"len": 4000}
+
+    report = await _process(
+        {"extra": {"seen": AnnotatedValue(f"/news?q={TYPED}", note)}}
+    )
+
+    assert report["extra"]["seen"].value == "/news?q=REDACTED"
+    assert report["extra"]["seen"].metadata == note
+
+
+async def test_an_object_that_holds_itself_stays_whole_in_the_copy() -> None:
+    held: dict[str, Any] = {"address": f"/news?q={TYPED}"}
+    held["self"] = held
+    listed: list[Any] = [f"/news?q={TYPED}"]
+    listed.append(listed)
+
+    report = await _process({"extra": {"map": held, "list": listed}})
+
+    copied = report["extra"]["map"]
+    assert copied["address"] == "/news?q=REDACTED"
+    assert copied["self"] is copied
+    assert report["extra"]["list"][1] is report["extra"]["list"]

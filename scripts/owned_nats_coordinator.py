@@ -49,7 +49,6 @@ _DIAGNOSTIC_SERVICES = frozenset(
         "flagd-healthprobe",
         "frontend",
         "gateway",
-        "imgproxy",
         "mailpit",
         "migrations",
         "minio",

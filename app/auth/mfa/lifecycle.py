@@ -89,11 +89,11 @@ async def invalidate_password_reset_tokens(db: AsyncSession, *, user_id: UUID) -
 async def invalidate_email_change_tokens(db: AsyncSession, *, user_id: UUID) -> None:
     """Consume every pending email-change link for ``user_id``.
 
-    Call while holding the User row lock.  Email confirmation locks its token
-    before the User row, so waiting on that token here could deadlock; a token
-    locked by an in-flight confirmation is skipped instead.  That confirmation
-    already holds its token, completes after this transaction releases the User
-    row, and marks the token used itself.
+    Call while holding the User row lock.  A token that another transaction
+    holds is skipped instead of waited for: a confirmation that locks its token
+    before the User row would otherwise deadlock here.  That confirmation
+    completes after this transaction releases the User row and marks the token
+    used itself.
     """
     pending = (
         select(EmailChangeToken.id)

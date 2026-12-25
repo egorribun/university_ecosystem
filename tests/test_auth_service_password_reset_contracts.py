@@ -601,3 +601,161 @@ async def test_reset_link_uses_configured_origin_not_request_host_headers(
     assert parsed_link.path == "/app/reset-password"
     assert parsed_link.query == ""
     assert parse_qs(parsed_link.fragment) == {"token": [reset_token]}
+
+
+async def test_initiate_reset_seals_utc_expiry_queues_email_and_logs_initiation(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import logging
+
+    frozen_now = datetime(2030, 5, 10, 8, 30, tzinfo=UTC)
+
+    class FrozenDateTime(datetime):
+        @classmethod
+        def now(cls, tz: Any = None) -> datetime:
+            return frozen_now if tz is None else frozen_now.astimezone(tz)
+
+    expected_expiry = datetime(2030, 5, 10, 9, 15, tzinfo=UTC)
+    user_id = uuid.uuid4()
+    service = _service()
+    service.user_repo.get_by_email = AsyncMock(
+        return_value=SimpleNamespace(
+            id=user_id,
+            email="student@example.edu",
+            full_name="Student Name",
+        )
+    )
+    service.auth_repo.create_password_reset_token = AsyncMock()
+    request = _request()
+    background_tasks = MagicMock(spec=BackgroundTasks)
+    hmac_material = "reset-signing-material-for-contract-test"
+    unused_fallback = "unused-fallback-material"
+    monkeypatch.setattr(auth_module, "datetime", FrozenDateTime)
+    monkeypatch.setattr(
+        auth_module,
+        "settings",
+        SimpleNamespace(
+            token_hmac_secret=hmac_material,
+            environment="testing",
+            secret_key=unused_fallback,
+            app_base_url_clean="https://portal.example.edu",
+        ),
+    )
+    monkeypatch.setattr("app.core.ratelimit.enforce_rate_limit", AsyncMock())
+    monkeypatch.setattr("app.core.ratelimit.get_default_strategy", lambda _: object())
+    monkeypatch.setattr(auth_module.secrets, "token_urlsafe", lambda _: "part1/part2")
+    seal_mock = MagicMock(return_value="sealed-payload")
+    monkeypatch.setattr(auth_module, "seal_auth_email_link", seal_mock)
+
+    with (
+        patch("time.perf_counter", side_effect=[1.0, 1.2]),
+        patch("asyncio.sleep", new=AsyncMock()),
+    ):
+        await service.initiate_password_reset(
+            "student@example.edu", request, background_tasks
+        )
+
+    create_kwargs = service.auth_repo.create_password_reset_token.await_args.kwargs
+    assert create_kwargs["expires_at"] == expected_expiry
+    assert create_kwargs["expires_at"].tzinfo is UTC
+    seal_mock.assert_called_once_with(
+        "https://portal.example.edu/reset-password#token=part1%2Fpart2",
+        expected_expiry,
+        hmac_material,
+    )
+    background_tasks.add_task.assert_called_once_with(
+        auth_module.send_auth_email.kick,
+        "student@example.edu",
+        "sealed-payload",
+        "Student Name",
+        _LOCALE,
+        encrypted_link=True,
+    )
+    service.audit.log.assert_called_once_with(
+        "password.reset.initiated",
+        request,
+        user_id=user_id,
+        reason="initiated",
+    )
+
+    service.audit.log.reset_mock()
+    background_tasks.add_task.reset_mock()
+    service.user_repo.get_by_email = AsyncMock(return_value=None)
+    with (
+        patch("time.perf_counter", side_effect=[1.0, 1.2]),
+        patch("asyncio.sleep", new=AsyncMock()),
+    ):
+        await service.initiate_password_reset(
+            "nobody@example.edu", request, background_tasks
+        )
+
+    background_tasks.add_task.assert_not_called()
+    service.audit.log.assert_called_once_with(
+        "password.reset.initiated",
+        request,
+        level=logging.WARNING,
+        reason="user_not_found",
+    )
+
+
+@pytest.mark.parametrize(
+    ("environment", "ticks", "expected_sleep"),
+    [
+        ("testing", [10.0, 10.5], 2.0),
+        ("TESTING", [10.0, 10.2], 0.3),
+        ("production", [10.0, 10.2], 0.3),
+        ("production", [10.0, 10.5], None),
+    ],
+    ids=["testing-budget", "uppercase-env-uses-default", "prod-budget", "exact-zero"],
+)
+async def test_initiate_reset_normalizes_timing_budget_in_finally(
+    monkeypatch: pytest.MonkeyPatch,
+    environment: str,
+    ticks: list[float],
+    expected_sleep: float | None,
+) -> None:
+    service = _service()
+    service.user_repo.get_by_email = AsyncMock(return_value=None)
+    monkeypatch.setenv("ENVIRONMENT", environment)
+    sleep_mock = AsyncMock()
+
+    with (
+        patch("app.core.ratelimit.enforce_rate_limit", new=AsyncMock()),
+        patch("app.core.ratelimit.get_default_strategy", return_value="email"),
+        patch("time.perf_counter", side_effect=ticks),
+        patch("asyncio.sleep", new=sleep_mock),
+    ):
+        await service.initiate_password_reset(
+            "missing@example.com", _request(), BackgroundTasks()
+        )
+
+    if expected_sleep is None:
+        sleep_mock.assert_not_awaited()
+    else:
+        sleep_mock.assert_awaited_once()
+        assert sleep_mock.await_args.args[0] == pytest.approx(expected_sleep)
+
+
+async def test_initiate_reset_applies_timing_budget_even_when_rate_limited(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    service = _service()
+    monkeypatch.setenv("ENVIRONMENT", "production")
+    sleep_mock = AsyncMock()
+
+    with (
+        patch(
+            "app.core.ratelimit.enforce_rate_limit",
+            new=AsyncMock(side_effect=RuntimeError("limit hit")),
+        ),
+        patch("app.core.ratelimit.get_default_strategy", return_value="email"),
+        patch("time.perf_counter", side_effect=[5.0, 5.1]),
+        patch("asyncio.sleep", new=sleep_mock),
+        pytest.raises(RuntimeError, match="limit hit"),
+    ):
+        await service.initiate_password_reset(
+            "limited@example.com", _request(), BackgroundTasks()
+        )
+
+    sleep_mock.assert_awaited_once()
+    assert sleep_mock.await_args.args[0] == pytest.approx(0.4)

@@ -122,11 +122,11 @@ runtime dependencies existed.
 
 The unresolved Ingress contract is concrete: `50m` request bodies, `50`
 requests/second with a `5x` per-client burst, and `20` concurrent connections
-per client. Envoy Gateway `v1.9.2` does not provide a drop-in policy combination
+per client. Envoy Gateway `v1.9.5` does not provide a drop-in policy combination
 for those semantics:
 
 - The chart renders local `BackendTrafficPolicy` entries with
-  `sourceCIDR.type: Distinct` for IPv4 and IPv6, but Envoy Gateway v1.9.2 does
+  `sourceCIDR.type: Distinct` for IPv4 and IPv6, but Envoy Gateway v1.9.5 does
   not support distinct matching for local rate limits. Do not treat these
   entries as a per-client limit: local counters are per proxy and per route.
   `RateLimitValue` exposes requests and a time unit but no burst field, so this
@@ -146,7 +146,7 @@ for those semantics:
 - `ClientTrafficPolicy.connection.connectionLimit` limits a Gateway or listener
   per Envoy proxy, not each client. Setting it to 20 would cap the whole listener
   and conflict with the 1,000-connection WebSocket acceptance target.
-- Envoy Gateway `v1.9.2` supports `BackendTrafficPolicy.requestBuffer` targeted
+- Envoy Gateway `v1.9.5` supports `BackendTrafficPolicy.requestBuffer` targeted
   at an `HTTPRoute`, and rejects a request above its configured limit with 413.
   The dormant chart template isolates `/api/v1` on its own route and attaches
   the fixed `50Mi` limit there, preserving the Go Gateway as the HTTP/auth and
@@ -171,7 +171,7 @@ This review uses the pinned [Envoy Gateway v1.9 request-buffering](https://gatew
 [global-rate-limit](https://gateway.envoyproxy.io/v1.9/tasks/traffic/global-rate-limit/),
 [connection-limit](https://gateway.envoyproxy.io/v1.9/tasks/traffic/connection-limit/),
 [ClientTrafficPolicy API](https://gateway.envoyproxy.io/v1.9/api/extension_types/),
-and [v1.9.2 release notes](https://gateway.envoyproxy.io/news/releases/notes/v1.9.2/).
+and [v1.9.5 release notes](https://gateway.envoyproxy.io/news/releases/notes/v1.9.5/).
 
 CWV release metadata is configured only through the typed top-level `cwv`
 tree. Its release SHA and frontend digest must exactly match the immutable
@@ -395,3 +395,10 @@ helm rollback university <revision> --namespace university-ecosystem `
 Helm rollback cannot undo a database migration. For an incompatible schema,
 drain traffic, restore the verified database snapshot, and only then roll back
 the application. Do not use uninstall or PVC deletion as a rollback mechanism.
+
+## Frontend SSR over SPIFFE mTLS
+
+With `internalHttpMTLS.enabled` the frontend pod runs `/ssr-proxy` from the gateway
+image and `internalHttpMTLS.frontendSpiffeID` is required. The gateway image must
+contain the binary: the v1.0.1 images do not. Live SPIRE issuance and rotation are
+not yet proven (ADR-052).

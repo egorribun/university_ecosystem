@@ -186,7 +186,7 @@
         },
         {
           "path": "scripts/live_stand.py",
-          "sha256": "36569cb64b34f3afaf6f65e9bafe4b82e0b0ab0006ea48425ee16744d64267a6"
+          "sha256": "47641980757f1bc688f878d9439844dad2ed28e89fe54bf2b91efb87cdeb30f2"
         },
         {
           "path": "tests/test_owned_nats_process.py",
@@ -322,7 +322,7 @@
         },
         {
           "path": "tests/test_logging_pii_redaction_contract.py",
-          "sha256": "5b1d6010eb48f3d85bdad90d609a28b128e54dba6157328a188532941785cfd2"
+          "sha256": "9e5355dd77cd2a80fd2e54aa02d196baeb4c263911f21442013bec7f52d57b61"
         },
         {
           "path": "tests/test_otel_logging_bridge.py",
@@ -334,7 +334,7 @@
       "owner": "egorribun",
       "path": "app/core/logging.py",
       "reason": "Candidate false positive for catastrophic regex backtracking only. The email matcher bounds its first label and separates repeated letter-only labels with literal dots; phone quantifiers are fixed-width, UUID matching is fixed-width, and local scanning is monotonic. Current OTel logging reuses the central redactors with a fixed number of additional passes. Inputs are not length-capped, so this does not claim bounded cost for arbitrarily large log strings.",
-      "span_sha256": "232ba8845ba55c4731a6f8b4160db1ddecd7eba73e3bd060f83828cec05afd0d"
+      "span_sha256": "1a465ac79e98b2d67ad51d5aa04d5fc473a2043bb443a324a2fb450b8381ff7b"
     },
     {
       "approved": "2026-12-15",
@@ -394,7 +394,7 @@
       "companions": [
         {
           "path": "app/services/user/compliance_service.py",
-          "sha256": "1c441fede4ace7a46a6b807789cedd54367569e3df917d3523082f303c086a7b"
+          "sha256": "fafa7dff5453dd6377f236c9492ab5eec0e08d7caf5ee1edba89208bdeeb76bb"
         },
         {
           "path": "app/services/auth_service.py",
@@ -450,7 +450,7 @@
         },
         {
           "path": "frontend/WASM_SOURCE_PROVENANCE.json",
-          "sha256": "5fe29b38a604d7ecb51756e2daac33c1b47863d8b2cff21fd64fd2d6e0f221fc"
+          "sha256": "b9ae761bceffba9bbaac2a6fac689028141d6cbeefbf79ab5c7bd60639253689"
         },
         {
           "path": "frontend/wasm-sanitizer/src/lib.rs",
@@ -458,11 +458,11 @@
         },
         {
           "path": "frontend/wasm-sanitizer/Cargo.toml",
-          "sha256": "ee8e6d0f0fd553b4404df91f5882703e649ebbfdd4003b207a0325234a617832"
+          "sha256": "5ab6e619e82027c9aa8f9ec1793bd51798c5914a904ee5c13e43b362cd400191"
         },
         {
           "path": "frontend/wasm-sanitizer/Cargo.lock",
-          "sha256": "ec24246bc66bf8e840ecfb9b0466d590a4c01bf646b0f000b33477c90e833abf"
+          "sha256": "06394611c95cbfe02774f65a8717108b94424d2014695cb97c51c6ca64472963"
         },
         {
           "path": "frontend/wasm-sanitizer/pkg/package.json",
@@ -474,7 +474,7 @@
         },
         {
           "path": "frontend/wasm-sanitizer/pkg/wasm_sanitizer_bg.wasm",
-          "sha256": "ef3c64388c114502bc59d44e1b4831fcc7e2708c4cba1917ce96fb1c8e20c45c"
+          "sha256": "597fa1d3e0fcac442238eb23d38e1a1daddf96f3dc9a5337c8e7ba5a62d89ea3"
         },
         {
           "path": "frontend/package.json",

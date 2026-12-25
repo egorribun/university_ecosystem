@@ -1,4 +1,7 @@
 {{- if and .Values.gateway.autoscaling.enabled (not (and .Values.keda.enabled .Values.hibernation.enabled .Values.hibernation.workloads.gateway.enabled)) -}}
+{{- if not (or .Values.gateway.autoscaling.targetCPUUtilizationPercentage .Values.gateway.autoscaling.targetMemoryUtilizationPercentage) }}
+{{- fail "gateway.autoscaling needs a CPU or a memory target" }}
+{{- end -}}
 apiVersion: autoscaling/v2
 kind: HorizontalPodAutoscaler
 metadata:

@@ -2,9 +2,6 @@ import { expect, test } from "./test"
 import AxeBuilder from "@axe-core/playwright"
 import { useMockApi } from "./utils/mockApi"
 
-const ENABLED = process.env.URL_STATE_E2E === "true"
-const BASE = process.env.URL_STATE_E2E_BASE ?? "http://127.0.0.1:4175"
-
 // Shared fixtures used across route handlers.
 const CURRENT_USER_ID = "lhci-mock-user"
 const OTHER_USER_ID = "00000000-0000-4000-8000-000000000002"
@@ -58,6 +55,14 @@ const OTHER_USER = makeUser({
   full_name: "Other User",
 })
 
+const asChatUser = ({
+  id,
+  email,
+  full_name,
+  avatar_url,
+  is_active,
+}: ReturnType<typeof makeUser>) => ({ id, email, full_name, avatar_url, is_active })
+
 const DM_CHAT = {
   id: CHAT_ID,
   chat_type: "dm",
@@ -89,10 +94,9 @@ const INITIAL_MESSAGE = {
 }
 
 test.describe("Messenger Chat Workflow", () => {
-  test.skip(!ENABLED, "Requires URL_STATE_E2E=true build with VITE_LHCI=true auth bypass")
   test.skip(({ browserName }) => browserName !== "chromium", "chromium-only by design")
 
-  test.use({ baseURL: BASE, serviceWorkers: "block" })
+  test.use({ serviceWorkers: "block" })
 
   test("runs full DM chat workflow: open chat → send → receive via WS → react → reply → forward → read receipt", async ({
     page,
@@ -102,7 +106,11 @@ test.describe("Messenger Chat Workflow", () => {
     })
 
     // 1. Setup global mock API (auth, profile, news, schedule, etc.)
-    await useMockApi(page)
+    const mock = await useMockApi(page, { authenticated: true, language: "ru" })
+    // Participants and authors carry only the fields the chat API returns.
+    const current = asChatUser({ ...CURRENT_USER, id: mock.state.profile.id })
+    const other = asChatUser(OTHER_USER)
+    const dmChat = { ...DM_CHAT, participants: [current, other] }
 
     // 2. Override chat-specific routes BEFORE navigation so they are in place
     //    when React Query fires its initial fetch.
@@ -114,13 +122,13 @@ test.describe("Messenger Chat Workflow", () => {
         await route.fulfill({
           status: 200,
           contentType: "application/json",
-          body: JSON.stringify({ items: [DM_CHAT], has_more: false, next_cursor: null }),
+          body: JSON.stringify({ items: [dmChat], has_more: false, next_cursor: null }),
         })
       } else {
         await route.fulfill({
           status: 200,
           contentType: "application/json",
-          body: JSON.stringify(DM_CHAT),
+          body: JSON.stringify(dmChat),
         })
       }
     })
@@ -129,12 +137,12 @@ test.describe("Messenger Chat Workflow", () => {
       await route.fulfill({
         status: 200,
         contentType: "application/json",
-        body: JSON.stringify({ ...DM_CHAT, unread_count: 0 }),
+        body: JSON.stringify({ ...dmChat, unread_count: 0 }),
       })
     })
 
     const reactionRequests: Array<{ url: string; emoji?: string }> = []
-    const forwardRequests: Array<{ message_ids?: string[]; target_chat_ids?: string[] }> = []
+    const forwardRequests: Array<{ source_chat_id?: string; message_ids?: string[] }> = []
     const sentPayloads: Array<{ content?: string; reply_to_id?: string | null }> = []
     let sentCounter = 0
 
@@ -143,7 +151,11 @@ test.describe("Messenger Chat Workflow", () => {
         await route.fulfill({
           status: 200,
           contentType: "application/json",
-          body: JSON.stringify({ items: [INITIAL_MESSAGE], has_more: false, next_cursor: null }),
+          body: JSON.stringify({
+            items: [{ ...INITIAL_MESSAGE, sender: other }],
+            has_more: false,
+            next_cursor: null,
+          }),
         })
       } else {
         // POST — send message or reply
@@ -157,7 +169,7 @@ test.describe("Messenger Chat Workflow", () => {
         } else {
           const contentMatch = rawBody.match(/name="content"\r\n\r\n([\s\S]*?)\r\n/)
           if (contentMatch?.[1]) content = contentMatch[1]
-          const replyMatch = rawBody.match(/name="reply_to_id"\r\n\r\n([\s\S]*?)\r\n/)
+          const replyMatch = rawBody.match(/name="reply_to_message_id"\r\n\r\n([\s\S]*?)\r\n/)
           if (replyMatch?.[1]) replyToId = replyMatch[1]
         }
         sentCounter += 1
@@ -168,9 +180,8 @@ test.describe("Messenger Chat Workflow", () => {
           body: JSON.stringify({
             id: sentCounter === 1 ? "msg-uuid-sent" : `msg-uuid-sent-${sentCounter}`,
             chat_id: CHAT_ID,
-            sender_id: CURRENT_USER_ID,
+            sender_id: current.id,
             content,
-            reply_to_id: replyToId,
             reply_to: replyToId
               ? {
                   id: replyToId,
@@ -182,7 +193,7 @@ test.describe("Messenger Chat Workflow", () => {
               : null,
             created_at: new Date().toISOString(),
             read_status: false,
-            sender: CURRENT_USER,
+            sender: current,
             reactions: [],
           }),
         })
@@ -206,22 +217,19 @@ test.describe("Messenger Chat Workflow", () => {
     })
 
     await page.route(chatReactionsMatch, async (route) => {
-      const parsed = JSON.parse(route.request().postData() ?? "{}") as { emoji?: string }
-      reactionRequests.push({ url: route.request().url(), emoji: parsed.emoji })
+      const emoji = /name="emoji"\r\n\r\n([\s\S]*?)\r\n/.exec(route.request().postData() ?? "")?.[1]
+      reactionRequests.push({ url: route.request().url(), emoji })
       await route.fulfill({
         status: 200,
         contentType: "application/json",
-        body: JSON.stringify({
-          status: "ok",
-          reactions: [{ emoji: parsed.emoji ?? "👍", count: 1, reacted_by_me: true }],
-        }),
+        body: JSON.stringify({ status: "ok" }),
       })
     })
 
     await page.route(chatForwardMatch, async (route) => {
       const parsed = JSON.parse(route.request().postData() ?? "{}") as {
+        source_chat_id?: string
         message_ids?: string[]
-        target_chat_ids?: string[]
       }
       forwardRequests.push(parsed)
       await route.fulfill({
@@ -231,12 +239,12 @@ test.describe("Messenger Chat Workflow", () => {
           {
             id: "msg-uuid-forwarded",
             chat_id: CHAT_ID,
-            sender_id: CURRENT_USER_ID,
+            sender_id: current.id,
             content: "Привет! Как дела?",
             forwarded_from_name: "Other User",
             created_at: new Date().toISOString(),
             read_status: false,
-            sender: CURRENT_USER,
+            sender: current,
             reactions: [],
           },
         ]),
@@ -305,7 +313,8 @@ test.describe("Messenger Chat Workflow", () => {
     await expect(page).toHaveURL(new RegExp(`messenger/${CHAT_ID}`), { timeout: 10_000 })
 
     // 8. Wait for the initial message to render in the chat window.
-    await expect(page.getByText("Привет! Как дела?")).toBeVisible({ timeout: 10_000 })
+    const chatLog = page.getByRole("log", { name: /Сообщения чата/i })
+    await expect(chatLog.getByText("Привет! Как дела?")).toBeVisible({ timeout: 10_000 })
 
     // 8b. "View profile" opens from the participant the chat already carries.
     //     The API has no GET /users/{id}, so no request for the peer may go out.
@@ -331,7 +340,8 @@ test.describe("Messenger Chat Workflow", () => {
     await page.click("#chat-send-btn")
 
     // The sent message should appear (optimistic or from API response).
-    await expect(page.getByText("Привет от Ивана!")).toBeVisible({ timeout: 10_000 })
+    await expect(chatLog.getByText("Привет от Ивана!")).toBeVisible({ timeout: 10_000 })
+    expect(sentPayloads).toEqual([{ content: "Привет от Ивана!", reply_to_id: null }])
 
     // 10. Simulate an inbound WebSocket frame (new message from Other User).
     await page.evaluate(
@@ -365,7 +375,6 @@ test.describe("Messenger Chat Workflow", () => {
       { chatId: CHAT_ID, otherUserId: OTHER_USER_ID }
     )
 
-    const chatLog = page.getByRole("log", { name: /Сообщения чата/i })
     await expect(chatLog.getByText("Рад слышать! Ответ получен.")).toBeVisible({
       timeout: 10_000,
     })
@@ -384,7 +393,13 @@ test.describe("Messenger Chat Workflow", () => {
     const thumbsUpOption = page.getByLabel("Отреагировать 👍")
     await expect(thumbsUpOption).toBeVisible({ timeout: 5_000 })
     await thumbsUpOption.click()
-    await expect.poll(() => reactionRequests.length).toBeGreaterThan(0)
+    await expect
+      .poll(() =>
+        reactionRequests.map(({ url, emoji }) => ({ path: new URL(url).pathname, emoji }))
+      )
+      .toEqual([
+        { path: `/api/v1/chats/${CHAT_ID}/messages/${INITIAL_MESSAGE.id}/reactions`, emoji: "👍" },
+      ])
     await expect(page.getByRole("button", { name: "Переключить реакцию 👍, 1" })).toBeVisible({
       timeout: 8_000,
     })
@@ -400,7 +415,8 @@ test.describe("Messenger Chat Workflow", () => {
       .poll(() =>
         sentPayloads.some(
           (payload) =>
-            payload.content === "Ответ Ивана на приветствие" && Boolean(payload.reply_to_id)
+            payload.content === "Ответ Ивана на приветствие" &&
+            payload.reply_to_id === INITIAL_MESSAGE.id
         )
       )
       .toBe(true)
@@ -414,7 +430,9 @@ test.describe("Messenger Chat Workflow", () => {
     const forwardDialog = page.getByRole("dialog", { name: "Переслать в…" })
     await expect(forwardDialog).toBeVisible({ timeout: 8_000 })
     await forwardDialog.getByRole("button", { name: /Other User/ }).click()
-    await expect.poll(() => forwardRequests.length).toBeGreaterThan(0)
+    await expect
+      .poll(() => forwardRequests)
+      .toEqual([{ source_chat_id: CHAT_ID, message_ids: [INITIAL_MESSAGE.id] }])
     await expect(forwardDialog).not.toBeVisible({ timeout: 8_000 })
 
     // 14. Read-receipt WebSocket frame — verify sent checkmark upgrades to read checkmark.
@@ -503,7 +521,9 @@ test.describe("Messenger basic mocked smoke", () => {
         return
       }
       if (route.request().method() !== "POST") return route.fallback()
-      sentBodyMatched = (route.request().postData() ?? "").includes(sentText)
+      sentBodyMatched = (route.request().postData() ?? "").includes(
+        `name="content"\r\n\r\n${sentText}\r\n`
+      )
       await route.fulfill({
         status: 200,
         contentType: "application/json",

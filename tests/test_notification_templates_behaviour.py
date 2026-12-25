@@ -803,3 +803,70 @@ def test_comment_resolves_news_id_camel_case_alias() -> None:
     assert rendered["url"] == "/news/33"
     assert data["url"] == "/news/33"
     assert data["newsId"] == "33"
+
+
+@pytest.mark.parametrize(
+    ("notification_type", "key"),
+    [
+        ("schedule.reminder", "time"),
+        ("schedule.reminder", "start_time_text"),
+        ("schedule.reminder", "start_text"),
+        ("events.new", "time"),
+        ("events.new", "start_time_text"),
+    ],
+)
+@pytest.mark.parametrize(
+    "raw_time",
+    [
+        "9999-12-31T23:00Z",
+        "0001-01-01T00:00+05:00",
+        "0001-01-01T00:00+23:59",
+        "9999-12-31T23:59-23:59",
+    ],
+    ids=["last-year", "year-one", "extreme-east", "extreme-west"],
+)
+def test_time_outside_the_calendar_is_shown_as_written(
+    monkeypatch: pytest.MonkeyPatch,
+    notification_type: str,
+    key: str,
+    raw_time: str,
+) -> None:
+    monkeypatch.setattr(
+        notification_templates.settings, "campus_timezone", "Europe/Moscow"
+    )
+
+    rendered = _render_required(notification_type, {key: raw_time}, locale="ru")
+
+    data = rendered["data"]
+    assert isinstance(data, dict)
+    assert data["startText"] == raw_time
+    # Without a readable timestamp the payload repeats the text of the sender.
+    assert data["startsAt"] == raw_time
+
+
+@pytest.mark.parametrize(
+    ("notification_type", "key"),
+    [
+        ("schedule.reminder", "time"),
+        ("schedule.reminder", "start_time_text"),
+        ("schedule.reminder", "start_text"),
+        ("events.new", "time"),
+        ("events.new", "start_time_text"),
+    ],
+)
+def test_iso_timestamp_from_the_sender_keeps_its_date(
+    monkeypatch: pytest.MonkeyPatch,
+    notification_type: str,
+    key: str,
+) -> None:
+    monkeypatch.setattr(
+        notification_templates.settings, "campus_timezone", "Asia/Tokyo"
+    )
+
+    rendered = _render_required(
+        notification_type, {key: "2026-05-10T20:30:00Z"}, locale="ru"
+    )
+
+    data = rendered["data"]
+    assert isinstance(data, dict)
+    assert data["startText"] == "11.05 · 05:30"

@@ -1,8 +1,12 @@
 {{- if and .Values.backend.autoscaling.enabled (not (and .Values.keda.enabled .Values.keda.backend.enabled)) -}}
+{{- if not (or .Values.backend.autoscaling.targetCPUUtilizationPercentage .Values.backend.autoscaling.targetMemoryUtilizationPercentage) }}
+{{- fail "backend.autoscaling needs a CPU or a memory target" }}
+{{- end -}}
 apiVersion: autoscaling/v2
 kind: HorizontalPodAutoscaler
 metadata:
   name: {{ include "university-ecosystem.fullname" . }}-backend
+  namespace: {{ .Release.Namespace }}
   labels:
     {{- include "university-ecosystem.labels" . | nindent 4 }}
     app.kubernetes.io/component: backend

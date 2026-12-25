@@ -42,16 +42,14 @@ function persistReplayCheckpoints(userId: string, registry: Map<string, ReplayCh
       Math.max(0, entries.length - 1) +
       entries.reduce((total, entry) => total + entry.bytes, 0)
     const protectedRoom = protectedRooms.get(registry)
-    let index = 0
-    while (bytes > REPLAY_CHECKPOINT_STORAGE_LIMIT && index < entries.length) {
-      if (entries[index]!.chatId === protectedRoom) {
-        index += 1
-        continue
-      }
-      const [removed] = entries.splice(index, 1)
-      bytes -= removed!.bytes + Number(entries.length > 0)
-    }
-    const json = `${prefix}${entries.map((entry) => entry.json).join(",")}${suffix}`
+    // Drop the oldest rooms until the snapshot fits, but never the protected one.
+    const kept = entries.filter((entry) => {
+      if (bytes <= REPLAY_CHECKPOINT_STORAGE_LIMIT || entry.chatId === protectedRoom) return true
+      // The entry and the comma beside it; a snapshot left empty is never measured again.
+      bytes -= entry.bytes + 1
+      return false
+    })
+    const json = `${prefix}${kept.map((entry) => entry.json).join(",")}${suffix}`
     window.sessionStorage.setItem(replayCheckpointKey(userId), json)
   } catch {
     // The in-memory registry still protects this mounted browser session.

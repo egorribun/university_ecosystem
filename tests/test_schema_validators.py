@@ -588,3 +588,12 @@ class TestAnnotatedTypesInPydanticModel:
         model = TestModel(content="<b>bold</b> and <i>italic</i>")
         assert "<b>" in model.content
         assert "<i>" in model.content
+
+
+@pytest.mark.parametrize("excess", ["X", " X", "X "])
+def test_event_text_beyond_the_column_is_rejected_with_its_limit(excess: str) -> None:
+    with pytest.raises(
+        ValueError,
+        match=r"must not exceed 512 characters|не должно превышать 512 символов",
+    ):
+        schemas.EventUpdate(speaker="a" * 512 + excess)

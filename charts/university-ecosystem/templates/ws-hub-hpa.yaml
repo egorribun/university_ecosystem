@@ -1,4 +1,7 @@
 {{- if and .Values.wsHub.enabled .Values.wsHub.autoscaling.enabled }}
+{{- if not (or .Values.wsHub.autoscaling.targetCPUUtilizationPercentage .Values.wsHub.autoscaling.targetMemoryUtilizationPercentage) }}
+{{- fail "wsHub.autoscaling needs a CPU or a memory target" }}
+{{- end }}
 apiVersion: autoscaling/v2
 kind: HorizontalPodAutoscaler
 metadata:
@@ -15,16 +18,20 @@ spec:
   minReplicas: {{ .Values.wsHub.autoscaling.minReplicas }}
   maxReplicas: {{ .Values.wsHub.autoscaling.maxReplicas }}
   metrics:
+    {{- if .Values.wsHub.autoscaling.targetCPUUtilizationPercentage }}
     - type: Resource
       resource:
         name: cpu
         target:
           type: Utilization
           averageUtilization: {{ .Values.wsHub.autoscaling.targetCPUUtilizationPercentage }}
+    {{- end }}
+    {{- if .Values.wsHub.autoscaling.targetMemoryUtilizationPercentage }}
     - type: Resource
       resource:
         name: memory
         target:
           type: Utilization
           averageUtilization: {{ .Values.wsHub.autoscaling.targetMemoryUtilizationPercentage }}
+    {{- end }}
 {{- end }}

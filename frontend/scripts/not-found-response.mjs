@@ -22,7 +22,7 @@ export function shouldServeNotFoundDocument({ method, urlPath, accept } = {}) {
 
   const normalizedPath = typeof urlPath === "string" ? urlPath.split("?", 1)[0] : "/"
   if (
-    /^\/(?:api|ws|graphql|static|storage|imgproxy|metrics|health)(?:\/|$)/iu.test(normalizedPath) ||
+    /^\/(?:api|ws|graphql|static|storage|metrics|health)(?:\/|$)/iu.test(normalizedPath) ||
     normalizedPath.startsWith("/.well-known/") ||
     normalizedPath === "/healthz"
   ) {

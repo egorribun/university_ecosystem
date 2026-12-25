@@ -126,4 +126,13 @@ describe("event form validation", () => {
     expect(normalizeLocalizedValue("   ", "  Fallback  ")).toBe("Fallback")
     expect(normalizeLocalizedValue(undefined, null)).toBe("")
   })
+
+  it("names no field error for a value of the wrong type", () => {
+    const result = validateEventForm(
+      { ...valid, title: 7 as unknown as string },
+      { timeZone: NEW_YORK }
+    )
+    expect(result.valid).toBe(false)
+    expect(result.errors).toEqual({})
+  })
 })

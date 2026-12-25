@@ -354,6 +354,18 @@ TRANSLATIONS: Mapping[str, Mapping[str, str]] = {
         "ru": "Неверный код подтверждения.",
         "en": "Invalid confirmation code.",
     },
+    "errors.mfa.verification_failed": {
+        "ru": "Не удалось пройти проверку MFA",
+        "en": "MFA verification failed",
+    },
+    "errors.mfa.request_rejected": {
+        "ru": "Запрос MFA отклонён",
+        "en": "MFA request rejected",
+    },
+    "errors.mfa.service_unavailable": {
+        "ru": "Служба MFA временно недоступна",
+        "en": "MFA service unavailable",
+    },
     "errors.mfa.totp_limit_reached": {
         "ru": "У вас уже подключено приложение-аутентификатор.",
         "en": (
@@ -497,6 +509,10 @@ TRANSLATIONS: Mapping[str, Mapping[str, str]] = {
     "errors.auth.session_compromised": {
         "ru": "Сессия скомпрометирована и была завершена. Войдите снова",
         "en": "The session was compromised and has been terminated. Please sign in again",
+    },
+    "errors.auth.session_ended": {
+        "ru": "Сеанс завершён. Войдите снова.",
+        "en": "Your session has ended. Please sign in again.",
     },
     "errors.auth.session_not_found": {
         "ru": "Сессия не найдена",

@@ -634,3 +634,57 @@ async def test_the_local_fallback_allows_half_of_an_odd_limit_rounded_down(
     ]
 
     assert allowed == [True, True, False]
+
+
+def test_circuit_breaker_default_threshold_and_recovery_schedule(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import app.core.ratelimit.circuit_breaker as cb_module
+
+    now = [1000.0]
+    monkeypatch.setattr(cb_module.time, "monotonic", lambda: now[0])
+
+    def transitions(from_state: str, to_state: str) -> float:
+        for sample in cb_module.circuit_transitions_total.collect()[0].samples:
+            if (
+                sample.name == "rate_limit_circuit_transitions_total"
+                and sample.labels.get("from_state") == from_state
+                and sample.labels.get("to_state") == to_state
+            ):
+                return sample.value
+        return 0.0
+
+    def current_gauge() -> float:
+        return cb_module.circuit_state_gauge.collect()[0].samples[0].value
+
+    breaker = RedisCircuitBreaker()
+    assert current_gauge() == float(CircuitState.CLOSED)
+    open_before = transitions("CLOSED", "OPEN")
+    half_before = transitions("OPEN", "HALF_OPEN")
+
+    for _ in range(4):
+        breaker.record_failure()
+        assert breaker.state is CircuitState.CLOSED
+
+    breaker.record_failure()
+    assert breaker.state is CircuitState.OPEN
+    assert current_gauge() == float(CircuitState.OPEN)
+    assert transitions("CLOSED", "OPEN") == open_before + 1.0
+
+    now[0] += 29.9
+    assert breaker.state is CircuitState.OPEN
+
+    now[0] += 0.1
+    assert breaker.state is CircuitState.HALF_OPEN
+    assert transitions("OPEN", "HALF_OPEN") == half_before + 1.0
+
+    # Repeated failed probes double recovery wait: 30 -> 60 -> 120 -> 240 -> 300 -> 300.
+    for expected_wait in (60.0, 120.0, 240.0, 300.0, 300.0):
+        probe = breaker.admit_request()
+        assert probe.allowed is True
+        breaker.record_failure(probe)
+        assert breaker.state is CircuitState.OPEN
+        now[0] += expected_wait - 0.1
+        assert breaker.state is CircuitState.OPEN
+        now[0] += 0.1
+        assert breaker.state is CircuitState.HALF_OPEN

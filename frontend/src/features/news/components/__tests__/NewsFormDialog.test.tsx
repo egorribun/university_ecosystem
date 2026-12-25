@@ -28,6 +28,7 @@ vi.mock("@/utils/telemetryContext", () => ({
   captureActiveTelemetryContext: telemetryMocks.capture,
 }))
 
+import i18n from "@/i18n/config"
 import { server } from "@/tests/mocks/server"
 import { NewsFormDialog } from "../NewsFormDialog"
 import { LanguageProvider } from "@/contexts/LanguageContext"
@@ -420,5 +421,30 @@ describe("NewsFormDialog validation locale regression", () => {
     expect(title.parentElement?.querySelector("p")).toHaveAttribute("role", "alert")
     expect(title.parentElement?.querySelector("p")?.textContent).toBe("Введите заголовок новости")
     expect(content.parentElement?.querySelector("p")?.textContent).toBe("Введите текст новости")
+  })
+
+  it("says so in the reader's language, not the server's", async () => {
+    server.use(
+      http.post("*/news", () =>
+        HttpResponse.json(
+          { detail: "server wording", code: "text_processing_failed" },
+          { status: 400 }
+        )
+      )
+    )
+    await i18n.loadNamespaces("news")
+    renderWithProviders(<NewsFormDialog open onClose={vi.fn()} onSuccess={vi.fn()} />)
+    const publish = { name: i18n.t("news:actions.publish") }
+
+    fireEvent.change(document.querySelector("#news-title")!, { target: { value: "A title" } })
+    fireEvent.change(document.querySelector("#news-content")!, {
+      target: { value: "A complete valid news draft." },
+    })
+    await waitFor(() => expect(screen.getByRole("button", publish)).toBeEnabled())
+    fireEvent.click(screen.getByRole("button", publish))
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      i18n.t("news:notifications.textProcessingFailed")
+    )
   })
 })

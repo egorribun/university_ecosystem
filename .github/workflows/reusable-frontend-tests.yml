@@ -1545,6 +1545,11 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
+      # Reads dist/ of the default build above; the Lighthouse build below
+      # replaces it and does carry the synthetic user.
+      - name: Check the default bundle for the test-only sign-in
+        run: node scripts/check-default-bundle-identity.mjs
+
       - name: Upload production bundle
         id: upload-production-bundle
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -1669,8 +1674,14 @@ jobs:
       - name: Test bundle analyzer
         run: node --test scripts/check-bundle-budget.test.mjs scripts/maplibre-build-metadata.test.mjs
 
+      - name: Test MapLibre graph binding
+        run: node --test scripts/maplibre-graph-binding.test.mjs
+
       - name: Test SSR route boundaries
         run: node --test scripts/static-ssr-route-boundaries.test.mjs
+
+      - name: Test browser lab recorders
+        run: node --test scripts/lab-inp-measure.test.mjs scripts/lab-navbar-map-measure.test.mjs
 
       - name: Analyze bundle size
         env:

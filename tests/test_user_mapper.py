@@ -218,3 +218,205 @@ def test_account_without_relations_or_optional_attributes_gets_empty_answers() -
     assert result["pending_email"] is None
     assert result["recovery_codes_left"] == 0
     assert result["dnd_enabled"] is False
+
+
+def _populated_user() -> SimpleNamespace:
+    created = datetime(2026, 1, 2, 3, 4, 5, tzinfo=UTC)
+    verified = datetime(2026, 1, 3, 4, 5, 6, tzinfo=UTC)
+    email_mfa = datetime(2026, 1, 4, 5, 6, 7, tzinfo=UTC)
+    mfa_last = datetime(2026, 1, 5, 6, 7, 8, tzinfo=UTC)
+    profile = SimpleNamespace(
+        full_name="Ada Lovelace",
+        avatar_url="/static/avatars/ada.png",
+        cover_url="/static/covers/ada.png",
+        about="Analytical engine notes",
+        telegram="ada_handle",
+        status="active",
+        achievements="First published algorithm",
+        department="Mathematics",
+        position="Researcher",
+    )
+    education_path = SimpleNamespace(
+        institute="Applied Sciences",
+        course=3,
+        education_level="bachelor",
+        track="systems",
+        program="computer-science",
+        record_book_number="RB-2026-01",
+    )
+    preferences = SimpleNamespace(
+        dnd_enabled=True,
+        dnd_start="22:00",
+        dnd_end="07:30",
+        timezone="UTC",
+    )
+    return SimpleNamespace(
+        id="user-1",
+        email="ada@example.com",
+        role="student",
+        group_id="group-7",
+        is_active=True,
+        mfa_required=True,
+        mfa_default_method="totp",
+        mfa_last_verified_at=mfa_last,
+        created_at=created,
+        email_verified_at=verified,
+        email_mfa_enabled_at=email_mfa,
+        profile=profile,
+        education_path=education_path,
+        preferences=preferences,
+        totp_enrollments=["enroll-a"],
+        pending_email="next@example.com",
+        recovery_codes=["rc-1", "rc-2", "rc-3"],
+    )
+
+
+def _minimal_user() -> SimpleNamespace:
+    return SimpleNamespace(
+        id="user-2",
+        email="minimal@example.com",
+        role="teacher",
+        group_id=None,
+        is_active=False,
+        mfa_required=False,
+        mfa_default_method=None,
+        mfa_last_verified_at=None,
+    )
+
+
+def test_map_user_orm_to_dict_flattens_populated_relations() -> None:
+    user = _populated_user()
+    result = map_user_orm_to_dict(user)
+    assert result == {
+        "id": "user-1",
+        "email": "ada@example.com",
+        "role": "student",
+        "group_id": "group-7",
+        "is_active": True,
+        "mfa_required": True,
+        "mfa_default_method": "totp",
+        "mfa_last_verified_at": user.mfa_last_verified_at,
+        "created_at": user.created_at,
+        "email_verified_at": user.email_verified_at,
+        "email_mfa_enabled_at": user.email_mfa_enabled_at,
+        "full_name": "Ada Lovelace",
+        "avatar_url": "/static/avatars/ada.png",
+        "cover_url": "/static/covers/ada.png",
+        "about": "Analytical engine notes",
+        "telegram": "ada_handle",
+        "profile_status": "active",
+        "achievements": "First published algorithm",
+        "profile_department": "Mathematics",
+        "position": "Researcher",
+        "profile_detail": {
+            "about": "Analytical engine notes",
+            "telegram": "ada_handle",
+            "status": "active",
+            "achievements": "First published algorithm",
+            "department": "Mathematics",
+            "position": "Researcher",
+        },
+        "education_path": {
+            "institute": "Applied Sciences",
+            "course": 3,
+            "education_level": "bachelor",
+            "track": "systems",
+            "program": "computer-science",
+            "record_book_number": "RB-2026-01",
+        },
+        "institute": "Applied Sciences",
+        "course": 3,
+        "education_level": "bachelor",
+        "track": "systems",
+        "program": "computer-science",
+        "record_book_number": "RB-2026-01",
+        "preferences": user.preferences,
+        "dnd_enabled": True,
+        "dnd_start": "22:00",
+        "dnd_end": "07:30",
+        "timezone": "UTC",
+        "totp_enrollments": ["enroll-a"],
+        "pending_email": "next@example.com",
+        "recovery_codes_left": 3,
+    }
+
+
+def test_map_user_orm_to_dict_defaults_missing_optional_attributes() -> None:
+    result = map_user_orm_to_dict(_minimal_user())
+    assert result == {
+        "id": "user-2",
+        "email": "minimal@example.com",
+        "role": "teacher",
+        "group_id": None,
+        "is_active": False,
+        "mfa_required": False,
+        "mfa_default_method": None,
+        "mfa_last_verified_at": None,
+        "created_at": None,
+        "email_verified_at": None,
+        "email_mfa_enabled_at": None,
+        "full_name": None,
+        "avatar_url": None,
+        "cover_url": None,
+        "about": None,
+        "telegram": None,
+        "profile_status": None,
+        "achievements": None,
+        "profile_department": None,
+        "position": None,
+        "profile_detail": None,
+        "education_path": None,
+        "institute": None,
+        "course": None,
+        "education_level": None,
+        "track": None,
+        "program": None,
+        "record_book_number": None,
+        "preferences": None,
+        "dnd_enabled": False,
+        "dnd_start": None,
+        "dnd_end": None,
+        "timezone": None,
+        "totp_enrollments": [],
+        "pending_email": None,
+        "recovery_codes_left": 0,
+    }
+
+
+def test_map_user_orm_to_public_dict_flattens_populated_relations() -> None:
+    user = _populated_user()
+    result = map_user_orm_to_public_dict(user)
+    assert result == {
+        "id": "user-1",
+        "role": "student",
+        "group_id": "group-7",
+        "is_active": True,
+        "full_name": "Ada Lovelace",
+        "avatar_url": "/static/avatars/ada.png",
+        "cover_url": "/static/covers/ada.png",
+        "about": "Analytical engine notes",
+        "profile_status": "active",
+        "profile_department": "Mathematics",
+        "position": "Researcher",
+        "institute": "Applied Sciences",
+        "course": 3,
+    }
+
+
+def test_map_user_orm_to_public_dict_defaults_missing_relations() -> None:
+    result = map_user_orm_to_public_dict(_minimal_user())
+    assert result == {
+        "id": "user-2",
+        "role": "teacher",
+        "group_id": None,
+        "is_active": False,
+        "full_name": None,
+        "avatar_url": None,
+        "cover_url": None,
+        "about": None,
+        "profile_status": None,
+        "profile_department": None,
+        "position": None,
+        "institute": None,
+        "course": None,
+    }

@@ -475,7 +475,7 @@ def test_optional_snapshot_failure_does_not_change_processor_verdict(
     )
     monkeypatch.setattr(real_fp, "kubectl", lambda *args, **kwargs: None)
     monkeypatch.setattr(
-        real_fp, "replica_state", lambda *args: [{"uid": uid(1)}, {"uid": uid(2)}]
+        real_fp, "wait_for_replicas", lambda *args: [{"uid": uid(1)}, {"uid": uid(2)}]
     )
 
     def network(*args):
