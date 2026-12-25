@@ -6,7 +6,7 @@ import asyncio
 import datetime
 import secrets
 import threading
-from collections.abc import Iterator
+from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -79,6 +79,11 @@ class Operator:
     events: list[str] = field(default_factory=list)
     running: set[str] = field(default_factory=set)
     failing: set[str] = field(default_factory=set)
+    earlier_tasks: set[asyncio.Task[Any]] = field(default_factory=set)
+
+    def started_tasks(self) -> set[asyncio.Task[Any]]:
+        """Tasks that appeared during the test, apart from the test itself."""
+        return asyncio.all_tasks() - self.earlier_tasks - {asyncio.current_task()}
 
     def record(self, event: str) -> None:
         self.events.append(event)
@@ -175,8 +180,8 @@ class _Quarantine:
 
 
 @pytest.fixture
-def operator(monkeypatch: pytest.MonkeyPatch) -> Iterator[Operator]:
-    seen = Operator()
+async def operator(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[Operator]:
+    seen = Operator(earlier_tasks=asyncio.all_tasks())
 
     for name, value in {
         "environment": "production",
@@ -266,6 +271,12 @@ def operator(monkeypatch: pytest.MonkeyPatch) -> Iterator[Operator]:
     monkeypatch.setattr(lifespan_module, "_SCHEDULER_STOP", asyncio.Event())
     yield seen
 
+    # A test that failed half way must not leave workers on the shared loop.
+    left = seen.started_tasks()
+    for task in left:
+        task.cancel()
+    await asyncio.gather(*left, return_exceptions=True)
+
 
 def _application(operator: Operator) -> FastAPI:
     app = FastAPI()
@@ -288,7 +299,7 @@ async def _serve_once(app: FastAPI, operator: Operator) -> set[str]:
 def _nothing_left_running(app: FastAPI, operator: Operator) -> None:
     assert operator.running == set()
     assert getattr(app.state, "background_tasks", set()) == set()
-    assert asyncio.all_tasks() == {asyncio.current_task()}
+    assert operator.started_tasks() == set()
 
 
 async def test_an_api_process_opens_then_closes_its_services_in_order(
@@ -378,7 +389,7 @@ async def test_the_testing_environment_starts_no_worker_and_keeps_the_database(
 
     assert "cache warmed" not in operator.events
     assert "partition scheduler started" not in operator.events
-    assert operator.events[-len(STOP) + 4 :][-2:] == [
+    assert operator.events[-2:] == [
         "task bus closed",
         "task bus unbound",
     ]
@@ -737,7 +748,6 @@ async def test_an_unusable_private_key_stops_the_start_outside_development(
         raise failure
 
     monkeypatch.setattr("app.auth.security._get_cached_public_key_pem", derive)
-    monkeypatch.setattr(settings, "environment", environment)
     monkeypatch.setattr(
         lifespan_module,
         "settings",
@@ -808,9 +818,6 @@ async def test_the_start_says_which_delivery_workers_it_left_out(
         {"event": event, "log_level": "info"}
     ]
     assert earlier in app.state.background_tasks
-    for task in app.state.background_tasks:
-        task.cancel()
-    await asyncio.gather(*app.state.background_tasks, return_exceptions=True)
 
 
 @pytest.mark.parametrize(
