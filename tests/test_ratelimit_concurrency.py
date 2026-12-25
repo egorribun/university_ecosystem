@@ -21,9 +21,12 @@ from typing import Any
 
 import pytest
 from redis.exceptions import RedisError
+from structlog.testing import capture_logs
 
 import app.core.ratelimit as rate_limit
 from app.core.config import settings
+from app.core.logging import get_logger
+from app.core.ratelimit import logic
 from app.core.ratelimit.circuit_breaker import (
     CircuitState,
     RedisCircuitBreaker,
@@ -177,15 +180,27 @@ async def test_check_rate_limit_disabled_short_circuits(monkeypatch) -> None:
 
 
 @pytest.mark.asyncio
-async def test_check_rate_limit_memory_mode_when_no_redis() -> None:
+async def test_check_rate_limit_memory_mode_when_no_redis(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """A blank ``redis_url`` falls through to the memory strategy."""
-    info = await rate_limit.check_rate_limit(
-        identifier="alice",
-        namespace="memmode",
-        limit=2,
-        window_seconds=60,
-        redis_url=None,
-    )
+    # A logger of this moment: capture_logs cannot reach one cached earlier.
+    monkeypatch.setattr(logic, "_log", get_logger(logic.__name__))
+    with capture_logs() as events:
+        info = await rate_limit.check_rate_limit(
+            identifier="alice",
+            namespace="memmode",
+            limit=2,
+            window_seconds=60,
+            redis_url=None,
+        )
+    assert events == [
+        {
+            "event": "rate_limit_memory_mode",
+            "log_level": "warning",
+            "extra": {"reason": "no redis_url configured"},
+        }
+    ]
     assert info.allowed
     info2 = await rate_limit.check_rate_limit(
         identifier="alice",
@@ -594,3 +609,82 @@ def test_late_forced_open_admission_cannot_resolve_half_open_probe() -> None:
     assert breaker.state is CircuitState.HALF_OPEN
     breaker.record_success(probe_admission)
     assert breaker.state is CircuitState.CLOSED
+
+
+@pytest.mark.asyncio
+async def test_the_local_fallback_allows_half_of_an_odd_limit_rounded_down(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(settings, "rate_limit_enabled", True)
+    breaker = RedisCircuitBreaker(failure_threshold=1)
+    breaker.record_failure()
+    monkeypatch.setattr(logic, "get_circuit_breaker", lambda: breaker)
+
+    allowed = [
+        (
+            await rate_limit.check_rate_limit(
+                identifier="odd",
+                namespace="fallbackodd",
+                limit=5,
+                window_seconds=60,
+                redis_url="redis://localhost",
+            )
+        ).allowed
+        for _ in range(3)
+    ]
+
+    assert allowed == [True, True, False]
+
+
+def test_circuit_breaker_default_threshold_and_recovery_schedule(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import app.core.ratelimit.circuit_breaker as cb_module
+
+    now = [1000.0]
+    monkeypatch.setattr(cb_module.time, "monotonic", lambda: now[0])
+
+    def transitions(from_state: str, to_state: str) -> float:
+        for sample in cb_module.circuit_transitions_total.collect()[0].samples:
+            if (
+                sample.name == "rate_limit_circuit_transitions_total"
+                and sample.labels.get("from_state") == from_state
+                and sample.labels.get("to_state") == to_state
+            ):
+                return sample.value
+        return 0.0
+
+    def current_gauge() -> float:
+        return cb_module.circuit_state_gauge.collect()[0].samples[0].value
+
+    breaker = RedisCircuitBreaker()
+    assert current_gauge() == float(CircuitState.CLOSED)
+    open_before = transitions("CLOSED", "OPEN")
+    half_before = transitions("OPEN", "HALF_OPEN")
+
+    for _ in range(4):
+        breaker.record_failure()
+        assert breaker.state is CircuitState.CLOSED
+
+    breaker.record_failure()
+    assert breaker.state is CircuitState.OPEN
+    assert current_gauge() == float(CircuitState.OPEN)
+    assert transitions("CLOSED", "OPEN") == open_before + 1.0
+
+    now[0] += 29.9
+    assert breaker.state is CircuitState.OPEN
+
+    now[0] += 0.1
+    assert breaker.state is CircuitState.HALF_OPEN
+    assert transitions("OPEN", "HALF_OPEN") == half_before + 1.0
+
+    # Repeated failed probes double recovery wait: 30 -> 60 -> 120 -> 240 -> 300 -> 300.
+    for expected_wait in (60.0, 120.0, 240.0, 300.0, 300.0):
+        probe = breaker.admit_request()
+        assert probe.allowed is True
+        breaker.record_failure(probe)
+        assert breaker.state is CircuitState.OPEN
+        now[0] += expected_wait - 0.1
+        assert breaker.state is CircuitState.OPEN
+        now[0] += 0.1
+        assert breaker.state is CircuitState.HALF_OPEN

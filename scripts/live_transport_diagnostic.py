@@ -11,7 +11,11 @@ from typing import Any
 
 _SERVICES = ("caddy", "gateway")
 _CATEGORIES = ("eof", "timeout", "refused", "reset", "dns", "other")
-_MAX_BYTES = 65_536
+# A log read is the last 512 lines of one container and a line over 8192 bytes is
+# skipped, so the bound covers the whole tail. Caddy writes one access record per
+# request: a smaller bound overflowed and hid every observation.
+_MAX_LINE_BYTES = 8192
+_MAX_BYTES = 512 * _MAX_LINE_BYTES
 _PREFIX = "live E2E transport diagnostic"
 _UNAVAILABLE_STAGES = frozenset(
     {
@@ -39,7 +43,7 @@ def summarize(service: str, data: bytes) -> dict[str, int]:
         raise ValueError("invalid diagnostic input")
     counts = dict.fromkeys(_CATEGORIES, 0)
     for line in data.splitlines(keepends=True):
-        if not line.endswith(b"\n") or len(line) > 8192:
+        if not line.endswith(b"\n") or len(line) > _MAX_LINE_BYTES:
             continue
         prefix = _TIMESTAMP.match(line)
         if prefix is None:

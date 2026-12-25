@@ -71,6 +71,17 @@ describe("guards.ts", () => {
       expect(r.options?.statusCode).toBe(307)
     })
 
+    it("leaves the email confirmation page to take its token out of the address first", () => {
+      const state = { user: null, loading: false }
+      for (const href of [
+        "/settings/email-confirm",
+        "/settings/email-confirm/#token=abc",
+        "http://localhost/settings/email-confirm?token=abc",
+      ]) {
+        expect(() => evaluateAuthGuard(state, { ...mockLocation, href })).not.toThrow()
+      }
+    })
+
     it("returns void under VITE_LHCI bypass even when unauth", () => {
       // Mock VITE_LHCI bypass — Vite literally substitutes at build time, but
       // for tests we use vi.stubEnv to simulate the truthy branch.

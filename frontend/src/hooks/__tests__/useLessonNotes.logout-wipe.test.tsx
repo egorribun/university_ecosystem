@@ -11,7 +11,14 @@ import { lessonNoteId, lessonNoteKey } from "@/utils/accountLocalData"
 import { useLessonNotes, useLessonNotesMap } from "../useLessonNotes"
 
 const database = vi.hoisted(() => ({ open: vi.fn() }))
-vi.mock("@/db/lazy", () => ({ getDatabaseLazily: database.open }))
+// Bounded: a load that restarts without end stops at an open that never settles.
+const databaseOpens = vi.hoisted(() => ({ count: 0 }))
+vi.mock("@/db/lazy", () => {
+  return {
+    getDatabaseLazily: (): unknown =>
+      ++databaseOpens.count > 1000 ? new Promise(() => {}) : database.open(),
+  }
+})
 
 type AuthUser = NonNullable<ReturnType<typeof useAuthStore.getState>["user"]>
 const signIn = (id: string) => useAuthStore.setState({ user: { id } as AuthUser, loading: false })
@@ -21,6 +28,7 @@ const storageKey = (owner: string, lesson: string) => lessonNoteKey(lessonNoteId
 let previousAuthState: ReturnType<typeof useAuthStore.getState>
 
 beforeEach(async () => {
+  databaseOpens.count = 0
   acceptBrowserSessionGeneration()
   await clear()
   previousAuthState = useAuthStore.getState()

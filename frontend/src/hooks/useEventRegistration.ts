@@ -49,6 +49,12 @@ interface PendingOperation {
   readonly scope: RegistrationScope
 }
 
+/** Whether the hook still shows the event and account an operation started under. */
+const isCurrentScope = (
+  activeScope: { readonly current: RegistrationScope | null },
+  operationScope: RegistrationScope
+) => activeScope.current === operationScope
+
 export function useEventRegistration({
   eventId,
   user,
@@ -98,11 +104,6 @@ export function useEventRegistration({
       activeScopeRef.current = null
     }
   }, [stateScope, userId])
-
-  const isCurrentScope = useCallback(
-    (operationScope: RegistrationScope) => activeScopeRef.current === operationScope,
-    []
-  )
 
   const beginPendingOperation = (operationScope: RegistrationScope) => {
     const operation: PendingOperation = { scope: operationScope }
@@ -239,7 +240,7 @@ export function useEventRegistration({
     const operationScope = stateScope
     try {
       const res = await api.get<Event>(`/events/${eventId}`)
-      if (!isCurrentScope(operationScope)) return null
+      if (!isCurrentScope(activeScopeRef, operationScope)) return null
       const event = res.data
       const nextRegistered = Boolean(event?.is_registered)
 
@@ -285,7 +286,7 @@ export function useEventRegistration({
     } catch {
       return null
     }
-  }, [eventId, isCurrentScope, stateScope, userId, qrStorage])
+  }, [eventId, stateScope, userId, qrStorage])
 
   const register = async (e?: React.MouseEvent) => {
     if (e) e.stopPropagation()
@@ -303,7 +304,7 @@ export function useEventRegistration({
           const res = await api.post<EventAttendanceOut>("/events/attendance", {
             event_id: eventId,
           })
-          if (!isCurrentScope(operationScope)) return
+          if (!isCurrentScope(activeScopeRef, operationScope)) return
           const code = res.data.qr_token ?? undefined
           setIsRegistered(true)
           setQrToken(code)
@@ -322,7 +323,7 @@ export function useEventRegistration({
           }
         } catch (error) {
           // Optimistic state auto-reverts when transition completes
-          if (!isCurrentScope(operationScope)) return
+          if (!isCurrentScope(activeScopeRef, operationScope)) return
 
           const shouldResync =
             isAxiosError(error) &&
@@ -333,7 +334,7 @@ export function useEventRegistration({
 
           if (shouldResync) {
             const restored = await sync()
-            if (!isCurrentScope(operationScope)) return
+            if (!isCurrentScope(activeScopeRef, operationScope)) return
             if (restored === "registered") {
               onNotify?.(t("events:card.messages.registerSuccess"))
               refreshEventLists()
@@ -369,7 +370,7 @@ export function useEventRegistration({
 
         try {
           await api.delete("/events/attendance", { data: { event_id: eventId } })
-          if (!isCurrentScope(operationScope)) return
+          if (!isCurrentScope(activeScopeRef, operationScope)) return
           setIsRegistered(false)
           setQrToken(undefined)
           setParticipantCount((c) => Math.max(0, c - 1))
@@ -384,7 +385,7 @@ export function useEventRegistration({
           }
         } catch (error) {
           // Optimistic state auto-reverts when transition completes
-          if (!isCurrentScope(operationScope)) return
+          if (!isCurrentScope(activeScopeRef, operationScope)) return
 
           const shouldResync =
             isAxiosError(error) &&
@@ -395,7 +396,7 @@ export function useEventRegistration({
 
           if (shouldResync) {
             const restored = await sync()
-            if (!isCurrentScope(operationScope)) return
+            if (!isCurrentScope(activeScopeRef, operationScope)) return
             if (restored === "unregistered") {
               onNotify?.(t("events:card.messages.unregisterSuccess"))
               refreshEventLists()

@@ -11,12 +11,18 @@ import { renderWithRouter } from "@/tests/helpers/renderWithRouter"
 import type { User } from "@/types/User"
 import { scheduleGroupsQueryOptions } from "@/api/hooks/schedule"
 
-vi.mock("@/db/lazy", () => ({
-  getDatabaseLazily: async () => ({
+// Bounded: a load that restarts without end stops at an open that never settles.
+const databaseOpens = vi.hoisted(() => ({ count: 0 }))
+vi.mock("@/db/lazy", () => {
+  const open = async () => ({
     schedule: { bulkUpsert: async () => {} },
     notes: { find: () => ({ exec: async () => [] }) },
-  }),
-}))
+  })
+  return {
+    getDatabaseLazily: (): unknown =>
+      ++databaseOpens.count > 1000 ? new Promise(() => {}) : open(),
+  }
+})
 vi.mock("@/components/motion/PageFadeIn", () => ({
   default: ({ children }: { children: ReactNode }) => <>{children}</>,
 }))
@@ -124,6 +130,7 @@ async function mountSchedule(initial: User = accountA) {
 
 describe("Schedule account ownership", () => {
   beforeEach(() => {
+    databaseOpens.count = 0
     localStorage.clear()
     sessionStorage.clear()
     setQueryCacheIdentity(null)

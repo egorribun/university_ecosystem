@@ -304,3 +304,37 @@ async def test_revoke_session_of_another_user_requires_spicedb_admin(
 
     assert status_code == expected
     checker.check_admin.assert_awaited_once_with(str(actor.id), user=actor)
+
+
+def test_extract_token_handles_extra_whitespace_around_bearer_value():
+    assert (
+        sessions._extract_token(
+            _request(headers=[(b"authorization", b"Bearer  sample-bearer")])
+        )
+        == "sample-bearer"
+    )
+    assert (
+        sessions._extract_token(
+            _request(headers=[(b"authorization", b"Bearer sample-bearer ")])
+        )
+        == "sample-bearer"
+    )
+
+
+@pytest.mark.asyncio
+async def test_resolve_target_user_missing_admin_target_uses_requested_locale():
+    admin = SimpleNamespace(id=uuid.uuid4(), role=UserRole.ADMIN)
+    repo = SimpleNamespace(get=AsyncMock(return_value=None))
+
+    with pytest.raises(HTTPException) as exc:
+        await sessions._resolve_target_user(
+            user_repo=repo,
+            current_user=admin,
+            requested_user_id=uuid.uuid4(),
+            checker=_checker(is_admin=True),
+            request=_request(),
+            locale="ru",
+        )
+
+    assert exc.value.status_code == 404
+    assert exc.value.detail == translate("errors.auth.user_not_found", locale="ru")

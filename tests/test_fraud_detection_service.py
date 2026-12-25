@@ -5,6 +5,7 @@ Uses AsyncMock to simulate Redis client responses without a real Redis instance.
 
 from __future__ import annotations
 
+import time
 from typing import Any, cast
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -98,3 +99,56 @@ class TestCountRecentHighSeverity:
         mock_redis.zcount = AsyncMock(return_value=2)
         count = await service.count_recent_high_severity(user_id="5")
         assert count == 2
+
+
+def _make_redis(
+    *,
+    xrevrange_result: list[tuple[bytes, dict[bytes, bytes]]] | None = None,
+    zcount_result: int = 0,
+) -> tuple[MagicMock, MagicMock]:
+    pipe = MagicMock()
+    pipe.zadd = MagicMock()
+    pipe.expire = MagicMock()
+    pipe.execute = AsyncMock(return_value=[1, True])
+
+    redis = MagicMock()
+    redis.xadd = AsyncMock()
+    redis.pipeline = MagicMock(return_value=pipe)
+    redis.xrevrange = AsyncMock(return_value=xrevrange_result or [])
+    redis.zcount = AsyncMock(return_value=zcount_result)
+    return redis, pipe
+
+
+@pytest.mark.asyncio
+async def test_record_event_high_severity_writes_exact_zset_entry_and_ttl(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(time, "time", lambda: 1700.25)
+    redis, pipe = _make_redis()
+    service = FraudDetectionService(redis)
+
+    payload = {"user_id": "user-42", "severity": "high"}
+    await service.record_event(payload)
+
+    redis.xadd.assert_awaited_once_with(
+        "security:suspicious_events",
+        payload,
+        maxlen=50_000,
+        approximate=True,
+    )
+    redis.pipeline.assert_called_once_with(transaction=False)
+    pipe.zadd.assert_called_once()
+    zadd_args = pipe.zadd.call_args.args
+    assert pipe.zadd.call_args.kwargs == {}
+    assert len(zadd_args) == 2
+    assert zadd_args[0] == "security:high_events:user-42"
+    mapping = zadd_args[1]
+    assert len(mapping) == 1
+    member, score = next(iter(mapping.items()))
+    assert score == 1_700_250
+    prefix, suffix = member.split(":", 1)
+    assert prefix == "1700250"
+    assert len(suffix) == 8
+    assert all(ch in "0123456789abcdef" for ch in suffix)
+    pipe.expire.assert_called_once_with("security:high_events:user-42", 3600)
+    pipe.execute.assert_awaited_once_with()

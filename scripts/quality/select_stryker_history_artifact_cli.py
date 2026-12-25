@@ -40,7 +40,9 @@ _MAX_AGE = timedelta(days=30)
 _MAX_JSON_BYTES = 16 * 1024 * 1024
 _MAX_ZIP_BYTES = 64 * 1024 * 1024
 _MAX_COST_ENTRIES = 5_000
+# One shard's cap.  A file split over several shards costs the sum of its parts.
 _MAX_COST_MS = 16_200_000
+_MAX_SHARDS = 256
 
 
 class InvalidHistory(ValueError):
@@ -62,6 +64,7 @@ class HistoryArguments:
 class HistoricalCandidate:
     run_id: int
     costs: dict[str, float]
+    shard_counts: dict[str, int]
     cost_artifact: dict[str, Any]
 
 
@@ -311,7 +314,7 @@ def _compatible_costs(
     historic_preflight: dict[str, Any],
     run: dict[str, Any],
     tested_sha: str,
-) -> dict[str, float]:
+) -> tuple[dict[str, float], dict[str, int]]:
     current_payload = current["payload"]
     cost = historic["payload"]
     old_payload = historic_preflight["payload"]
@@ -376,8 +379,9 @@ def _compatible_costs(
     if not expected or not isinstance(entries, list) or len(entries) != len(expected):
         raise InvalidHistory("historical timing is incomplete")
     costs: dict[str, float] = {}
+    shard_counts: dict[str, int] = {}
     for entry in entries:
-        if not isinstance(entry, dict) or set(entry) != {
+        if not isinstance(entry, dict) or set(entry) - {"shardCount"} != {
             "file",
             "sourceSha256",
             "mutantCount",
@@ -387,6 +391,13 @@ def _compatible_costs(
         file = entry["file"]
         source = expected.get(file) if isinstance(file, str) else None
         duration = entry["estimatedDurationMs"]
+        shards = entry.get("shardCount", 1)
+        if "shardCount" in entry and (
+            type(shards) is not int
+            or type(entry["mutantCount"]) is not int
+            or not 2 <= shards <= min(entry["mutantCount"], _MAX_SHARDS)
+        ):
+            raise InvalidHistory("historical cost shard count is invalid")
         if (
             source is None
             or file in costs
@@ -395,13 +406,15 @@ def _compatible_costs(
             or entry["mutantCount"] != len(source["mutantSignatures"])
             or type(duration) not in {int, float}
             or not math.isfinite(duration)
-            or not 0 < duration <= _MAX_COST_MS
+            or not 0 < duration <= _MAX_COST_MS * shards
         ):
             raise InvalidHistory("historical timing has stale or nonfinite source cost")
         costs[file] = float(duration)
+        if shards > 1:
+            shard_counts[file] = shards
     if set(costs) != set(expected):
         raise InvalidHistory("historical timing omitted a viable source")
-    return costs
+    return costs, shard_counts
 
 
 def select_historical_costs(
@@ -531,9 +544,16 @@ def select_historical_costs(
                     "PREFLIGHT_ARTIFACT.json",
                 )
             )
-            costs = _compatible_costs(current, cost, preflight, run, tested_sha)
+            costs, shard_counts = _compatible_costs(
+                current, cost, preflight, run, tested_sha
+            )
             return HistorySelection(
-                HistoricalCandidate(run_id=run_id, costs=costs, cost_artifact=cost),
+                HistoricalCandidate(
+                    run_id=run_id,
+                    costs=costs,
+                    shard_counts=shard_counts,
+                    cost_artifact=cost,
+                ),
                 "compatible historical Stryker timing advice",
             )
         except (InvalidHistory, transport.ArtifactDownloadError) as error:
@@ -661,9 +681,16 @@ def select_offline_historical_costs(
         preflight = _verified_wrapper(
             _one_zip_member(preflight_zip, "PREFLIGHT_ARTIFACT.json")
         )
-        costs = _compatible_costs(current, cost, preflight, run, tested_sha)
+        costs, shard_counts = _compatible_costs(
+            current, cost, preflight, run, tested_sha
+        )
         return HistorySelection(
-            HistoricalCandidate(run_id=run_id, costs=costs, cost_artifact=cost),
+            HistoricalCandidate(
+                run_id=run_id,
+                costs=costs,
+                shard_counts=shard_counts,
+                cost_artifact=cost,
+            ),
             "compatible historical Stryker timing advice",
         )
     except (InvalidHistory, OSError) as error:
@@ -836,6 +863,7 @@ def main(
         "has_candidate": candidate is not None,
         "candidate_run_id": candidate.run_id if candidate is not None else None,
         "costs": candidate.costs if candidate is not None else None,
+        "shard_counts": candidate.shard_counts if candidate is not None else None,
         "diagnostic": selection.diagnostic,
     }
     rendered = json.dumps(receipt, sort_keys=True)

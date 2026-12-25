@@ -302,6 +302,27 @@ describe("MessageInput", () => {
     })
   })
 
+  describe("composer measuring", () => {
+    it("measures the draft at its natural height", () => {
+      render(<MessageInput onSend={() => {}} />)
+      const textarea = screen.getByRole<HTMLTextAreaElement>("textbox", {
+        name: "messenger:typeMessage",
+      })
+      const measuredAt: string[] = []
+      Object.defineProperty(textarea, "scrollHeight", {
+        configurable: true,
+        get: () => {
+          measuredAt.push(textarea.style.height)
+          return 48
+        },
+      })
+
+      fireEvent.change(textarea, { target: { value: "one\ntwo" } })
+
+      expect(measuredAt).toEqual(["auto"])
+    })
+  })
+
   describe("attach menu dismissal", () => {
     const openAttachMenu = () => {
       render(

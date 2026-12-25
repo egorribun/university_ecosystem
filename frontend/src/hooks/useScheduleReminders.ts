@@ -36,7 +36,7 @@ function readCampusClock(now: Date, timeZone: string | null) {
   const clock = getCampusClockParts(now, timeZone)
   if (clock === null) return null
   const wallSeconds = (clock.hour * 60 + clock.minute) * 60 + clock.second
-  return { dayKey: clock.dateKey, msOfDay: wallSeconds * 1000 + (now.getTime() % 1000) }
+  return { dayKey: clock.dateKey, msOfDay: wallSeconds * 1000 + now.getMilliseconds() }
 }
 
 export function useScheduleReminders(todayLessons: Lesson[]) {

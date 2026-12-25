@@ -291,10 +291,9 @@ export const ChatWindow = memo(function ChatWindow({
   const readerScrolledRef = useRef(false)
   // Search results replace the history, so only the full history opens at the
   // divider (the row index the virtualizer scrolls to).
-  const unreadDividerIndex =
-    isSearchActive || firstUnreadMessageId === null
-      ? -1
-      : messages.findIndex((message) => message.id === firstUnreadMessageId)
+  const unreadDividerIndex = isSearchActive
+    ? -1
+    : messages.findIndex((message) => message.id === firstUnreadMessageId)
 
   // Animate ONLY newly-appended messages, not every virtualized
   // row that scrolls back into view (previous each remount re-fired the entrance
@@ -327,7 +326,6 @@ export const ChatWindow = memo(function ChatWindow({
     const nextLength = messages.length
     if (nextLength === 0) {
       didInitialScrollRef.current = false
-      awaitingUnreadDividerRef.current = false
     } else {
       if (!isSearchActive && !didInitialScrollRef.current) {
         if (unreadDividerIndex >= 0) {
@@ -399,7 +397,7 @@ export const ChatWindow = memo(function ChatWindow({
       if (nextHeight < height && wasAtEnd) el.scrollTop = el.scrollHeight
       height = nextHeight
     })
-    el.addEventListener("scroll", onScroll, { passive: true })
+    el.addEventListener("scroll", onScroll)
     observer.observe(el)
     return () => {
       observer.disconnect()

@@ -81,6 +81,11 @@ not reused mutation results. If no candidate is usable, the baseline planner
 remains the fallback. `validatedHistoricalCosts` requires a cost for every
 viable source; partial reports must not silently become complete cost evidence.
 
+A shard's measured duration is held to the shard job cap. The planner may split
+one source over several shards, and its cost is the sum of those parts, so such
+an entry records `shardCount` (two or more, at most the mutant count and 256)
+and is bounded by that many caps. An entry without it is bounded by one cap.
+
 The active workflow bounds the cross-run search to a 30-second deadline, at
 most three candidate runs, one 50-run listing page, at most five artifact pages
 per candidate, 400 artifacts, and 64 MiB per downloaded archive. It binds the

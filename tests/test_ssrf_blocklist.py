@@ -197,3 +197,125 @@ def _make_async_raiser(exc: Exception):
         raise exc
 
     return _raise
+
+
+class TestSSRFErrorDetailsAndBoundaries:
+    """Validates exact error details, port bounds, and host normalization."""
+
+    @pytest.mark.parametrize(
+        ("url", "expected_message"),
+        [
+            ("", "URL must not be empty"),
+            ("   ", "URL must not be empty"),
+            ("http://example.com/push", "URL must use https scheme"),
+            (
+                "https://alice@example.com/push",
+                "URL must include a host and no credentials",
+            ),
+            ("https://:443/push", "URL has no hostname"),
+            ("https://example.com:bad/push", "URL has an invalid port"),
+            ("https://localhost/push", "URL hostname is local"),
+            ("https://localhost./push", "URL hostname is local"),
+            ("https://localhost.localdomain/push", "URL hostname is local"),
+        ],
+    )
+    def test_public_https_url_exact_error_messages(
+        self, url: str, expected_message: str
+    ) -> None:
+        with pytest.raises(ValueError) as exc_info:
+            validate_public_https_url(url)
+        assert str(exc_info.value) == expected_message
+
+    @pytest.mark.parametrize(
+        "url",
+        [
+            "https://push.example.com:1/push",
+            "https://push.example.com:65535/push",
+        ],
+    )
+    def test_public_https_url_allows_valid_port_boundaries(self, url: str) -> None:
+        assert validate_public_https_url(url) is None
+
+    def test_check_resolved_reports_offending_address_value(self) -> None:
+        import socket
+
+        from app.core.ssrf import _check_resolved
+
+        resolved = [
+            (
+                socket.AF_INET,
+                socket.SOCK_STREAM,
+                socket.IPPROTO_TCP,
+                "",
+                ("bad-ip", 443),
+            )
+        ]
+        with pytest.raises(ValueError) as exc_info:
+            _check_resolved("example.test", resolved)
+        message = str(exc_info.value)
+        assert "'bad-ip'" in message
+        assert "not a valid IP" in message
+
+    def test_validate_url_not_internal_exact_messages(self) -> None:
+        import socket
+
+        with pytest.raises(ValueError) as exc_info:
+            validate_url_not_internal("not-a-url")
+        assert str(exc_info.value) == "URL has no hostname"
+
+        resolved = [
+            (
+                socket.AF_INET,
+                socket.SOCK_STREAM,
+                socket.IPPROTO_TCP,
+                "",
+                ("10.0.0.1", 443),
+            )
+        ]
+        with patch("app.core.ssrf.socket.getaddrinfo", return_value=resolved):
+            with pytest.raises(ValueError) as exc_info:
+                validate_url_not_internal("https://example.test/")
+        assert (
+            str(exc_info.value)
+            == "SSRF blocked: example.test resolves to internal IP 10.0.0.1"
+        )
+
+    @pytest.mark.asyncio
+    async def test_validate_url_not_internal_async_exact_messages(self) -> None:
+        import socket
+
+        with pytest.raises(ValueError) as exc_info:
+            await validate_url_not_internal_async("not-a-url")
+        assert str(exc_info.value) == "URL has no hostname"
+
+        resolved = [
+            (
+                socket.AF_INET,
+                socket.SOCK_STREAM,
+                socket.IPPROTO_TCP,
+                "",
+                ("10.0.0.1", 443),
+            )
+        ]
+
+        async def _fake_getaddrinfo(*args: object, **kwargs: object):
+            return resolved
+
+        with patch("app.core.ssrf.asyncio.get_running_loop") as mock_loop:
+            mock_loop.return_value.getaddrinfo = _fake_getaddrinfo
+            with pytest.raises(ValueError) as exc_info:
+                await validate_url_not_internal_async("https://example.test/")
+        assert (
+            str(exc_info.value)
+            == "SSRF blocked: example.test resolves to internal IP 10.0.0.1"
+        )
+
+    def test_validate_and_resolve_default_http_port_and_empty_host_message(
+        self,
+    ) -> None:
+        assert validate_and_resolve("http://93.184.216.34/path") == [
+            ("93.184.216.34", 80)
+        ]
+        with pytest.raises(ValueError) as exc_info:
+            validate_and_resolve("not-a-url")
+        assert str(exc_info.value) == "URL has no hostname"

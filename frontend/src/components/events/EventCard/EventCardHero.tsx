@@ -118,7 +118,6 @@ const EventCardHero = ({
   const relativeLabel = isClient && startsAt ? formatRelativeTime(startsAt, locale) : undefined
   const timeLabel = isClient ? relativeLabel : dateLabel
   const isoDate = (() => {
-    if (!startsAt) return undefined
     const parsed = new Date(startsAt)
     return Number.isNaN(parsed.getTime()) ? undefined : parsed.toISOString()
   })()

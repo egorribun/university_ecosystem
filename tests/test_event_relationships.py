@@ -735,3 +735,32 @@ async def test_attendee_backfill_requires_tenant_visible_event_and_user(
             assert update.relationship.subject.object.object_id == str(visible_user)
     finally:
         engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_sync_event_creator_and_attendee_pass_shared_channel_to_stub() -> None:
+    event_id, user_id = uuid4(), uuid4()
+    channel = object()
+    seen_channels: list[object] = []
+    write = AsyncMock(return_value=None)
+
+    def make_stub(passed_channel: object) -> MagicMock:
+        seen_channels.append(passed_channel)
+        return _stub_with(write)
+
+    with (
+        patch.object(
+            relationships,
+            "acquire_shared_spicedb_channel",
+            AsyncMock(return_value=channel),
+        ),
+        patch.object(relationships, "PermissionsServiceStub", side_effect=make_stub),
+    ):
+        await sync_event_creator(event_id, user_id)
+        await sync_event_attendee(event_id, user_id, attending=True)
+
+    assert seen_channels == [channel, channel]
+    updates = _written_updates(write)
+    assert len(updates) == 2
+    assert updates[0].relationship.relation == CREATOR_RELATION
+    assert updates[1].relationship.relation == ATTENDEE_RELATION

@@ -35,7 +35,7 @@ def generate_cache_key(
         separators=(",", ":"),
         sort_keys=True,
         default=str,
-    ).encode("utf-8")
+    ).encode()
 
     digest = hashlib.sha256(signature).hexdigest()
     normalized_version = str(version or "0").strip() or "0"

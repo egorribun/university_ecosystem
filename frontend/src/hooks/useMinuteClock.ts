@@ -18,12 +18,13 @@ function notifyMinuteListeners() {
 // first subscription, so the floored value never lags by up to a minute. Each
 // tick re-aims at the next boundary, so timer drift or an early tick self-corrects.
 function scheduleMinuteTick() {
+  const now = new Date()
   minuteTimer = window.setTimeout(
     () => {
       scheduleMinuteTick()
       notifyMinuteListeners()
     },
-    MINUTE_MS - (Date.now() % MINUTE_MS)
+    MINUTE_MS - (now.getSeconds() * 1000 + now.getMilliseconds())
   )
 }
 
