@@ -886,3 +886,29 @@ async def test_redis_session_reconnect_after_transient_failure(
 
     # Cleanup
     await redis_client.delete(f"session:{jti}", f"session:{jti2}")
+
+
+@pytest.mark.asyncio
+async def test_a_refused_caller_is_allowed_again_after_the_window(
+    redis_client, monkeypatch
+):
+    from app.core.ratelimit.strategies import redis as strategy
+    from app.core.ratelimit.strategies.base import set_rate_limit_client_factory
+
+    clock = [1_800_000_000.0]
+    monkeypatch.setattr(strategy.time, "time", lambda: clock[0])
+    monkeypatch.setattr(strategy, "_RATE_LIMIT_SHA", None)
+    set_rate_limit_client_factory(lambda url: redis_client)
+    limiter = strategy.RedisSlidingWindowStrategy("redis://contract.test")
+    key = f"contract:{uuid.uuid4().hex}"
+    try:
+        first = await limiter.check(key, 1, 60)
+        refused = await limiter.check(key, 1, 60)
+        clock[0] += 60
+        later = await limiter.check(key, 1, 60)
+    finally:
+        set_rate_limit_client_factory(None)
+        await redis_client.delete(f"rate-limit:{key}")
+
+    assert (first.allowed, refused.allowed, later.allowed) == (True, False, True)
+    assert refused.retry_after == 60
