@@ -342,10 +342,12 @@ async def _assert_security_races(sessions: async_sessionmaker[AsyncSession]) -> 
     async with sessions() as setup:
         user = await setup.get(User, USER_ID)
         assert user is not None
-        enrollment, secret, _ = await mfa.start_totp_enrollment(setup, user=user)
+        enrollment, secret, _ = await mfa.start_totp_enrollment(
+            setup, user=user, locale="en"
+        )
         totp = pyotp.TOTP(secret)
         await mfa.complete_totp_enrollment(
-            setup, enrollment=enrollment, code=totp.now()
+            setup, enrollment=enrollment, code=totp.now(), locale="en"
         )
         code = totp.now()
         challenges = [
