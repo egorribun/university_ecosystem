@@ -9,7 +9,13 @@ from uuid import uuid4
 import pytest
 from fastapi import HTTPException
 
-from app.services.chat.attachment_service import ChatAttachmentService
+import app.utils.files as file_utils
+from app.core.localization import translate
+from app.services.chat.attachment_service import (
+    AttachmentCleanupError,
+    ChatAttachmentService,
+)
+from app.services.storage import StaticFSStorage
 
 
 @pytest.mark.asyncio
@@ -123,3 +129,53 @@ async def test_cleanup_files_with_no_urls_is_a_noop():
         await ChatAttachmentService().cleanup_files(["", ""])
 
     delete.assert_not_awaited()
+
+
+async def _processed(meta: object, filename: str | None, locale: str | None):
+    upload = SimpleNamespace(size=1, filename=filename)
+    with (
+        patch("app.services.chat.attachment_service.scan_for_malware", new=AsyncMock()),
+        patch(
+            "app.services.chat.attachment_service.save_attachment",
+            new=AsyncMock(return_value=meta),
+        ),
+    ):
+        return await ChatAttachmentService().process_upload(
+            upload, uuid4(), locale=locale
+        )
+
+
+@pytest.mark.asyncio
+async def test_process_upload_classifies_by_content_type_and_names_nameless_files():
+    result = await _processed({"content_type": "image/png"}, "", "en")
+
+    assert result["file_type"] == "image"
+    assert result["filename"] == "attachment"
+
+
+@pytest.mark.asyncio
+async def test_process_upload_refusal_speaks_the_requested_language():
+    with pytest.raises(HTTPException) as exc_info:
+        await _processed("/static/file", "file.bin", "ru")
+
+    assert exc_info.value.detail == translate(
+        "errors.chat.attachment_failed", locale="ru"
+    )
+
+
+@pytest.mark.asyncio
+async def test_durable_cleanup_refuses_an_address_with_no_canonical_form(
+    tmp_path, monkeypatch
+):
+    storage = StaticFSStorage(tmp_path, base_url="/static")
+    monkeypatch.setattr(file_utils, "_get_storage_backend", lambda: storage)
+    stored = tmp_path / "chat" / "a b.png"
+    stored.parent.mkdir()
+    stored.write_bytes(b"content")
+
+    with pytest.raises(AttachmentCleanupError):
+        await ChatAttachmentService().cleanup_files(
+            ["/static/chat//a b.png"], durable=True
+        )
+
+    assert stored.is_file()

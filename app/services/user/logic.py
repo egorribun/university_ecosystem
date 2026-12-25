@@ -183,16 +183,7 @@ async def anonymize_user_data(user: models.User) -> str:
     user.mfa_required = False
     user.mfa_default_method = None
     user.mfa_last_verified_at = None
-    current_mfa_epoch: int = getattr(user, "mfa_epoch", 0) or 0
-    user.mfa_epoch = current_mfa_epoch + 1
-
-    if user.education_path:
-        user.education_path.institute = None
-        user.education_path.course = None
-        user.education_path.education_level = None
-        user.education_path.track = None
-        user.education_path.program = None
-        user.education_path.record_book_number = None
+    user.mfa_epoch = (user.mfa_epoch or 0) + 1
 
     if user.preferences:
         user.preferences.dnd_enabled = False

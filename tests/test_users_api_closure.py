@@ -7,6 +7,7 @@ import json
 from contextlib import AbstractContextManager
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
+from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch, sentinel
 from uuid import uuid4
 
@@ -16,6 +17,7 @@ from starlette.datastructures import State
 from starlette.types import Scope
 
 from app.api import users as api
+from app.core.localization import translate
 from app.models.enums import UserRole
 from app.schemas import schemas
 from tests.conftest import call_injected
@@ -724,3 +726,74 @@ async def test_get_users_route_rejects_one_character_query_with_cursor(field) ->
         )
 
     repo.list_users.assert_not_awaited()
+
+
+def _cache_refusal(envelope: str, language: str = "ru") -> str | None:
+    request = _request(
+        {api.PROFILE_CACHE_HEADER: envelope, "Accept-Language": language}
+    )
+    try:
+        api._enforce_profile_cache_integrity(request)
+    except HTTPException as refused:
+        assert refused.status_code == 400
+        return str(refused.detail)
+    return None
+
+
+def _envelope_of_size(size: int) -> str:
+    expires_at = "2999-01-01T00:00:00+00:00"
+    empty = _signed_envelope(expires_at=expires_at, data="")
+    return _signed_envelope(expires_at=expires_at, data="x" * (size - len(empty)))
+
+
+def test_profile_cache_accepts_an_envelope_up_to_the_size_limit() -> None:
+    assert _cache_refusal(_envelope_of_size(8_192)) is None
+    assert _cache_refusal(_envelope_of_size(8_193)) == translate(
+        "errors.profile_cache.invalid_envelope", locale="ru"
+    )
+
+
+@pytest.mark.parametrize("absent", ["version", "expires_at", "data"])
+def test_profile_cache_needs_every_signed_field(absent: str) -> None:
+    fields: dict[str, Any] = {
+        "version": 1,
+        "expires_at": "2999-01-01T00:00:00+00:00",
+        "data": {},
+    }
+    fields[absent] = None
+
+    assert _cache_refusal(_signed_envelope(**fields)) == translate(
+        "errors.profile_cache.invalid_envelope", locale="ru"
+    )
+
+
+def test_profile_cache_reads_a_numeric_expiry_as_milliseconds() -> None:
+    # Just past the last representable year when read as milliseconds.
+    envelope = _signed_envelope(expires_at=253_500_000_000_000, data={})
+
+    assert _cache_refusal(envelope) == translate(
+        "errors.profile_cache.invalid_expires_at", locale="ru"
+    )
+
+
+@pytest.mark.asyncio
+async def test_the_admin_decision_is_asked_about_that_account() -> None:
+    checker = SimpleNamespace(check_admin=AsyncMock(return_value=True))
+    user = _user(role=UserRole.ADMIN)
+
+    assert await api._is_spicedb_admin(checker, user) is True
+
+    checker.check_admin.assert_awaited_once_with(str(user.id), user=user)
+
+
+def test_profile_cache_needs_a_session_that_carries_a_signing_key() -> None:
+    request = _request({api.PROFILE_CACHE_HEADER: "{}", "Accept-Language": "ru"})
+    request.state.active_session = SimpleNamespace()
+
+    with pytest.raises(HTTPException) as refused:
+        api._enforce_profile_cache_integrity(request)
+
+    assert refused.value.status_code == 400
+    assert refused.value.detail == translate(
+        "errors.sessions.signing_key_missing", locale="ru"
+    )
