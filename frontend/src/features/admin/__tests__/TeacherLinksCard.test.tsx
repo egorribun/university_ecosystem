@@ -50,7 +50,7 @@ function renderCard(user: { id: string } | null = { id: "admin-1" }) {
       </QueryClientProvider>
     </I18nextProvider>
   )
-  return { ...view, translated }
+  return { ...view, client, translated }
 }
 
 beforeEach(() => {
@@ -70,18 +70,26 @@ describe("TeacherLinksCard", () => {
       return { data: { linked: 2 } }
     })
     const user = userEvent.setup()
-    renderCard()
+    const { client } = renderCard()
+    client.setQueryData(["schedule", "lessons"], [])
+    client.setQueryData(["news"], [])
 
     expect(await screen.findByText("2 lessons · CS-101, CS-102")).toBeInTheDocument()
+    expect(screen.getByRole("heading", { name: enAdmin.teacherLinks.title })).toBeInTheDocument()
+    expect(screen.getByText(enAdmin.teacherLinks.description)).toBeInTheDocument()
     // The region that announces the outcome is there before the outcome.
     const status = screen.getByRole("status")
     expect(status).toBeEmptyDOMElement()
+    expect(status).toHaveClass("sr-only")
     const link = screen.getByRole("button", { name: "Link “A. Lovelace”" })
+    expect(link).toHaveTextContent(enAdmin.teacherLinks.link)
     expect(link).toBeDisabled()
     const select = screen.getByRole("combobox", { name: "Account for “A. Lovelace”" })
     await screen.findByRole("option", { name: "Ada Lovelace (ada@example.com)" })
     expect(screen.getByRole("option", { name: "noname@example.com" })).toBeInTheDocument()
+    expect(select).toHaveDisplayValue(enAdmin.teacherLinks.choose)
     await user.selectOptions(select, "t-1")
+    expect(select).toHaveValue("t-1")
     await user.click(link)
 
     expect(api.post).toHaveBeenCalledExactlyOnceWith("/schedule/teacher-links", {
@@ -89,8 +97,22 @@ describe("TeacherLinksCard", () => {
       teacher_id: "t-1",
     })
     await waitFor(() => expect(status).toHaveTextContent("2 lessons linked"))
+    expect(status).not.toHaveClass("sr-only")
     expect(screen.getByRole("heading")).toHaveFocus()
     await waitFor(() => expect(screen.queryByRole("listitem")).not.toBeInTheDocument())
+    // The timetable is asked for again; nothing else is.
+    expect(client.getQueryState(["schedule", "lessons"])?.isInvalidated).toBe(true)
+    expect(client.getQueryState(["news"])?.isInvalidated).toBe(false)
+  })
+
+  it("keeps the heading out of the tab order and ends a row without groups cleanly", async () => {
+    unlinked = [{ teacher: "A. Lovelace", lessons: 2, groups: [] }]
+    const user = userEvent.setup()
+    renderCard()
+
+    expect(await screen.findByText("2 lessons")).toHaveTextContent(/^2 lessons$/u)
+    await user.tab()
+    expect(screen.getByRole("combobox")).toHaveFocus()
   })
 
   it("keeps its place when the last name leaves before the accounts answer", async () => {
@@ -133,7 +155,7 @@ describe("TeacherLinksCard", () => {
     await user.click(screen.getByRole("button", { name: "Link “A. Lovelace”" }))
 
     expect(await screen.findByText("Could not link the lessons.")).toBeInTheDocument()
-    expect(logError).toHaveBeenCalled()
+    expect(logError).toHaveBeenCalledWith("Failed to link a teacher name", expect.any(Error))
   })
 
   it("says that the accounts could not be loaded and asks for them again", async () => {
