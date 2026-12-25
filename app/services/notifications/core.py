@@ -21,6 +21,7 @@ from app.core.database import async_session as _async_session
 from app.core.localization import SUPPORTED_LOCALES, translate
 from app.core.logging import get_logger
 from app.models import User
+from app.utils.sanitization import escape_text_angles
 
 if TYPE_CHECKING:
     import uuid
@@ -90,7 +91,7 @@ def _plain_text(value: Any, *, limit: int | None = None) -> str | None:
     text = str(value).strip()
     if not text:
         return None
-    text = unescape(_TAG_RE.sub(" ", text))
+    text = unescape(_TAG_RE.sub(" ", escape_text_angles(text)))
     text = re.sub(r"\s+", " ", text).strip()
     if not text:
         return None

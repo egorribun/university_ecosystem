@@ -15,6 +15,7 @@ from __future__ import annotations
 import re
 import unicodedata
 from html.entities import html5
+from itertools import accumulate
 from pathlib import Path
 from typing import Any
 
@@ -68,14 +69,54 @@ _RICH_TEXT_ATTRIBUTES: dict[str, set[str]] = {
 _SAFE_URL_SCHEMES: set[str] = {"http", "https"}
 
 
+# Elements an HTML parser knows, living and obsolete, with the roots of the two
+# foreign vocabularies. The web renderer lists the same names
+# (frontend/src/utils/htmlTags.ts).
+_HTML_ELEMENTS: frozenset[str] = frozenset(
+    "a abbr acronym address applet area article aside audio b base basefont bdi bdo "
+    "bgsound big blink blockquote body br button canvas caption center cite code col "
+    "colgroup data datalist dd del details dfn dialog dir div dl dt em embed "
+    "fencedframe fieldset figcaption figure font footer form frame frameset h1 h2 h3 "
+    "h4 h5 h6 head header hgroup hr html i iframe image img input ins isindex kbd "
+    "keygen label legend li link listing main map mark marquee math menu menuitem "
+    "meta meter multicol nav nextid nobr noembed noframes noscript object ol "
+    "optgroup option output p param picture plaintext portal pre progress q rb rp rt "
+    "rtc ruby s samp script search section select selectedcontent slot small source "
+    "spacer span strike strong style sub summary sup svg table tbody td template "
+    "textarea tfoot th thead time title tr track tt u ul var video wbr xmp".split()
+)
+# Formatting names that also serve as variables, as in "x <b".
+_COMPARABLE_ELEMENTS: frozenset[str] = ALLOWED_RICH_TEXT_TAGS | {"q"}
+_OTHER_ELEMENTS = _HTML_ELEMENTS - _COMPARABLE_ELEMENTS
+_LETTER_ANGLE = re.compile(r"<(?=(/?)[A-Za-z])")
+_NAME_END = re.compile(r"[\t\n\f\r />]")
+_CLOSED_ON_LINE = re.compile(r"(?:(?!&lt;)[^<>\n])*>")
+# One attribute, read as an HTML tokenizer reads it.
+_ATTRIBUTE = re.compile(
+    r"[\t\n\f\r /]*([^\t\n\f\r />][^\t\n\f\r />=]*)"
+    r"""(?:[\t\n\f\r ]*=[\t\n\f\r ]*("[^"]*"?|'[^']*'?|[^\t\n\f\r >]*))?"""
+)
+_ANY_ATTRIBUTE = re.compile(r".*", re.DOTALL)
+# An attribute that runs script, loads or links, restyles the page or names an
+# element.
+_ACTIVE_ATTRIBUTE = re.compile(
+    r"on[a-z]+|style|class|id|(?:xlink:)?href|src|srcdoc|action|formaction",
+    re.ASCII | re.IGNORECASE,
+)
+# "<javascript:…>" is a Markdown link, though no HTML parser gives it a meaning.
+_DANGEROUS_SCHEMES = ("javascript:", "data:", "vbscript:", "file:")
+# Marks a "<" that is text while nh3 reads the value. No character reference can
+# produce U+0080, and a typed one is removed first.
+_TEXT_MARK = "\u0080"
+
 # nh3 serializes text for HTML, so it writes ``&``, ``<``, ``>`` and U+00A0 as
 # character references. News bodies are Markdown and are also shown as plain
 # text, so the reference is turned back into the character wherever an HTML
-# parser reads that character exactly like the reference. A ``<`` that could
-# open a tag, comment or declaration and an ``&`` that could start a reference
-# stay escaped; a control character or BOM counts as such, because removing it
-# later would join its neighbours. The result therefore parses to the same
-# document as the nh3 output. Migration 202612220005 applies the same patterns.
+# parser reads that character exactly like the reference. A typed reference for a
+# ``<`` that could open a tag, comment or declaration and an ``&`` that could
+# start a reference stay escaped; a control character or BOM counts as such,
+# because removing it later would join its neighbours. Migration 202612220005
+# applies the same patterns.
 _HIDDEN = r"\u0001-\u0008\u000b\u000c\u000e-\u001f\u007f\ufeff"
 _LEGACY_REFERENCES = "|".join(
     sorted((name for name in html5 if not name.endswith(";")), reverse=True)
@@ -95,6 +136,100 @@ _RESTORABLE_REFERENCES: tuple[tuple[re.Pattern[str], str], ...] = (
 _CONTROL_AND_BOM = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f\ufeff]")
 # A parser can repair a malformed fragment differently on a second pass.
 _MAX_CLEAN_PASSES = 8
+
+
+def _has_valued_attribute(
+    source: str, position: int, name: re.Pattern[str], seen: dict[int, bool]
+) -> bool:
+    """Whether the tag read on from ``position`` gives such an attribute a value."""
+    path: list[int] = []
+    found = False
+    while position not in seen:
+        attribute = _ATTRIBUTE.match(source, position)
+        if attribute is None:  # ">" or the end of the text
+            break
+        path.append(position)
+        if attribute[2] is not None and name.fullmatch(attribute[1]):
+            found = True
+            break
+        position = attribute.end()
+    else:
+        found = seen[position]
+    seen.update(dict.fromkeys(path, found))
+    return found
+
+
+def _text_angles(source: str) -> list[int]:
+    """Positions of each "<" before a letter that readers are meant to see.
+
+    Such a "<" belongs to no tag: the name after it is no HTML element, or it is
+    a formatting name whose tag neither closes on its line nor has a value. A
+    would-be tag that could act on a page and a link with a dangerous scheme are
+    never text.
+    """
+    positions: list[int] = []
+    valued: dict[int, bool] = {}
+    active: dict[int, bool] = {}
+    name_end = -1
+    for angle in _LETTER_ANGLE.finditer(source):
+        closing = bool(angle[1])
+        start = angle.end(1)
+        if start > name_end:
+            end = _NAME_END.search(source, start)
+            name_end = end.start() if end else len(source)
+        # No element name is nearly this long.
+        name = source[start : min(name_end, start + 32)].lower()
+        # "<scr<script>" hides a tag inside its name.
+        if (
+            name in _OTHER_ELEMENTS
+            or _OTHER_ELEMENTS.intersection(name.split("<")[1:])
+            or name.startswith(_DANGEROUS_SCHEMES)
+        ):
+            continue
+        if name in _COMPARABLE_ELEMENTS:
+            if (
+                closing
+                or _CLOSED_ON_LINE.match(source, name_end)
+                or _has_valued_attribute(source, name_end, _ANY_ATTRIBUTE, valued)
+            ):
+                continue
+        elif not closing and _has_valued_attribute(
+            source, name_end, _ACTIVE_ATTRIBUTE, active
+        ):
+            continue
+        positions.append(angle.start())
+    return positions
+
+
+def _replace_angles(source: str, positions: list[int], replacement: str) -> str:
+    """Put ``replacement`` in place of the "<" at each of the ascending positions."""
+    pieces: list[str] = []
+    copied = 0
+    for position in positions:
+        pieces += (source[copied:position], replacement)
+        copied = position + 1
+    pieces.append(source[copied:])
+    return "".join(pieces)
+
+
+def escape_text_angles(text: str) -> str:
+    """Escape each "<" that readers see, before a tag stripper reads ``text``."""
+    return _replace_angles(text, _text_angles(text), "&lt;")
+
+
+def _write_text_angles(cleaned: str) -> str:
+    """Write each marked "<" as the character, unless cleaning made it markup.
+
+    Removing an element can join text into a tag, so the rule is applied again to
+    the cleaned value.
+    """
+    pieces = cleaned.split("<" + _TEXT_MARK)
+    marked = [end - 1 for end in accumulate(len(piece) + 1 for piece in pieces[:-1])]
+    written = "<".join(pieces)
+    text = set(_text_angles(written)) if marked else set()
+    return _replace_angles(
+        written, [position for position in marked if position not in text], "&lt;"
+    )
 
 
 def _restore_literal_characters(cleaned: str) -> str:
@@ -153,21 +288,25 @@ def sanitize_rich_text(html_content: str) -> str:
         html_content: Raw text from user input.
 
     Returns:
-        The text as typed, containing only allowed tags and attributes. It is
-        not HTML-escaped beyond what a parser needs, so a consumer that builds
-        HTML from it must sanitize or escape it itself. Saving the result again
-        returns it unchanged.
+        The text as typed, containing only allowed tags and attributes. A "<"
+        that belongs to no tag stays as typed, as in "x <y" or "<name@host>". The
+        result is not HTML-escaped, so a consumer that builds HTML from it must
+        sanitize or escape it itself. Saving the result again returns it
+        unchanged.
     """
     if not html_content:
         return ""
     try:
-        cleaned = _clean_rich_text(html_content)
+        source = _CONTROL_AND_BOM.sub("", html_content.replace(_TEXT_MARK, ""))
+        cleaned = _clean_rich_text(
+            _replace_angles(source, _text_angles(source), "<" + _TEXT_MARK)
+        )
         for _ in range(_MAX_CLEAN_PASSES - 1):
             again = _clean_rich_text(cleaned)
             if again == cleaned:
                 break
             cleaned = again
-        return _restore_literal_characters(cleaned)
+        return _write_text_angles(_restore_literal_characters(cleaned))
     except Exception as e:  # RZ-22-01-JUSTIFIED: convert-to-domain — converts nh3 errors to HTTPException
         import structlog
         from fastapi import HTTPException
@@ -414,6 +553,7 @@ def sanitize_optional_text(value: Any) -> str | None:
 
 
 __all__ = [
+    "escape_text_angles",
     "sanitize_email",
     "sanitize_filename",
     "sanitize_html",
