@@ -10,9 +10,9 @@ from __future__ import annotations
 import uuid
 from typing import TYPE_CHECKING, Any, NoReturn, TypeVar
 
-from fastapi import HTTPException, status
+from fastapi import HTTPException, Request, status
 
-from app.core.localization import translate
+from app.core.localization import resolve_locale, translate
 from app.models.enums import UserRole
 
 if TYPE_CHECKING:
@@ -40,6 +40,46 @@ def raise_http_error(
     """
     detail = translate(message_key, locale=locale, **kwargs)
     raise HTTPException(status_code=status_code, detail=detail, headers=headers)
+
+
+def mfa_rejected_text(request: Request, user: User | None = None) -> str:
+    """Answer a refused MFA request in the reader's language."""
+    return translate(
+        "errors.mfa.request_rejected",
+        locale=resolve_locale(request=request, user=user),
+    )
+
+
+def mfa_unavailable_text(request: Request, user: User | None = None) -> str:
+    """Answer an unavailable MFA service in the reader's language."""
+    return translate(
+        "errors.mfa.service_unavailable",
+        locale=resolve_locale(request=request, user=user),
+    )
+
+
+def mfa_failed_text(request: Request, user: User | None = None) -> str:
+    """Answer a failed MFA verification in the reader's language."""
+    return translate(
+        "errors.mfa.verification_failed",
+        locale=resolve_locale(request=request, user=user),
+    )
+
+
+def mfa_enrollment_not_found_text(request: Request, user: User | None = None) -> str:
+    """Answer a missing authenticator enrollment in the reader's language."""
+    return translate(
+        "errors.mfa.enrollment_not_found",
+        locale=resolve_locale(request=request, user=user),
+    )
+
+
+def mfa_enrollment_not_pending_text(request: Request, user: User | None = None) -> str:
+    """Answer an enrollment that is no longer pending in the reader's language."""
+    return translate(
+        "errors.mfa.enrollment_not_pending",
+        locale=resolve_locale(request=request, user=user),
+    )
 
 
 def raise_not_found(

@@ -1,7 +1,7 @@
 import { AxiosError } from "axios"
 import type { ReactNode } from "react"
 import { StrictMode } from "react"
-import { fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
 const mocks = vi.hoisted(() => ({
@@ -184,6 +184,64 @@ describe("EmailConfirm", () => {
     expect(mocks.post).toHaveBeenCalledTimes(1)
   })
 
+  it("uses a second link that reaches the open page, and takes it out of the address", async () => {
+    const view = render(<EmailConfirm />)
+    await screen.findByText("settings:emailConfirm.success.title")
+    mocks.hash = ""
+    view.rerender(<EmailConfirm />)
+    expect(mocks.navigate).toHaveBeenCalledTimes(1)
+
+    mocks.post.mockRejectedValueOnce(rejection(400, "second link rejected"))
+    mocks.hash = "token=second"
+    view.rerender(<EmailConfirm />)
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("second link rejected")
+    expect(mocks.post).toHaveBeenCalledTimes(2)
+    expect(mocks.post).toHaveBeenLastCalledWith("/users/me/email/confirm", { token: "second" })
+    expect(mocks.navigate).toHaveBeenCalledTimes(2)
+    expect(mocks.navigate).toHaveBeenLastCalledWith(expect.objectContaining({ hash: "" }))
+
+    // The same link pasted again leaves the address too, and is not spent twice.
+    mocks.hash = ""
+    view.rerender(<EmailConfirm />)
+    mocks.hash = "token=second"
+    view.rerender(<EmailConfirm />)
+    expect(mocks.navigate).toHaveBeenCalledTimes(3)
+    expect(mocks.post).toHaveBeenCalledTimes(2)
+
+    // Nothing spent is held for a later sign-in.
+    mocks.hash = ""
+    mocks.auth = { user: null, loading: false }
+    view.rerender(<EmailConfirm />)
+    expect(mocks.navigate).toHaveBeenLastCalledWith({ to: "/login", search: {}, replace: true })
+  })
+
+  it("lets only the newest link decide what the page shows", async () => {
+    let finishFirst!: (value: unknown) => void
+    let failFirst!: (reason: unknown) => void
+    mocks.post
+      .mockReturnValueOnce(new Promise((resolve) => (finishFirst = resolve)))
+      .mockReturnValueOnce(new Promise((_resolve, reject) => (failFirst = reject)))
+      .mockReturnValueOnce(new Promise(() => {}))
+    const view = render(<EmailConfirm />)
+    await waitFor(() => expect(mocks.post).toHaveBeenCalledTimes(1))
+    mocks.hash = "token=second"
+    view.rerender(<EmailConfirm />)
+    await waitFor(() => expect(mocks.post).toHaveBeenCalledTimes(2))
+    mocks.hash = "token=third"
+    view.rerender(<EmailConfirm />)
+    await waitFor(() => expect(mocks.post).toHaveBeenCalledTimes(3))
+
+    await act(async () => {
+      finishFirst({ data: { email: "old@example.test" } })
+      failFirst(rejection(400, "stale"))
+    })
+
+    expect(screen.getByRole("status")).toHaveTextContent("settings:emailConfirm.confirming")
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument()
+    expect(mocks.refreshUser).not.toHaveBeenCalled()
+  })
+
   it("confirms without naming an address when the response carries none", async () => {
     mocks.post.mockResolvedValue({ data: {} })
     render(<EmailConfirm />)
@@ -212,7 +270,7 @@ describe("EmailConfirm", () => {
         "settings:emailConfirm.rejected.title"
       )
       expect(screen.getByRole("alert")).toHaveTextContent("settings:emailConfirm.rejected.missing")
-      expect(screen.getByRole("alert")).toHaveTextContent("settings:emailConfirm.rejected.hint")
+      expect(screen.getByRole("alert")).not.toHaveTextContent("settings:emailConfirm.rejected.hint")
       expect(mocks.post).not.toHaveBeenCalled()
       expect(screen.getByRole("link")).toHaveAttribute("href", "/settings?tab=security")
     }
