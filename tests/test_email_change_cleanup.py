@@ -6,10 +6,12 @@ import pytest
 from sqlalchemy import select
 
 from app.models import EmailChangeToken, User
+from app.services import email_change_cleanup
 from app.services.email_change_cleanup import (
     cleanup_stale_email_change_tokens,
 )
 from app.utils.email import RESET_TOKEN_EXPIRY_MINUTES
+from tests.helpers.log_events import captured_log_events
 
 pytestmark = pytest.mark.asyncio(loop_scope="session")
 
@@ -152,15 +154,19 @@ async def test_boundaries_are_inclusive_and_the_counts_are_logged(
     )
     await db_session.commit()
 
-    with patch("app.services.email_change_cleanup.logger") as logger:
+    with captured_log_events(email_change_cleanup) as events:
         total = await cleanup_stale_email_change_tokens(
             db=db_session, now=now, retention_minutes=30
         )
 
     assert total == 2
-    logger.info.assert_called_once_with(
-        "Cleaned %s pending address-change records (marked=%s, removed=%s)", 2, 1, 1
-    )
+    assert events == [
+        {
+            "event": "Cleaned %s pending address-change records (marked=%s, removed=%s)",
+            "log_level": "info",
+            "positional_args": (2, 1, 1),
+        }
+    ]
     assert await _states(db_session, SimpleNamespace(id=user_id)) == {
         "expiring-now": True,
         "live": False,
@@ -180,7 +186,7 @@ async def test_retention_sets_the_cutoff_and_nothing_is_logged_for_nothing(
         commit=AsyncMock(),
     )
 
-    with patch("app.services.email_change_cleanup.logger") as logger:
+    with captured_log_events(email_change_cleanup) as events:
         total = await cleanup_stale_email_change_tokens(
             db=db, now=now, retention_minutes=retention
         )
@@ -190,7 +196,7 @@ async def test_retention_sets_the_cutoff_and_nothing_is_logged_for_nothing(
     assert list(removal.compile().params.values()) == [
         now - dt.timedelta(minutes=minutes)
     ]
-    logger.info.assert_not_called()
+    assert events == []
     db.commit.assert_awaited_once()
 
 
