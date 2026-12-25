@@ -348,8 +348,7 @@ class ChatMessageDispatcher:
         """
         _idempotency_cache_key: str | None = None
         _pending_value: str | None = None
-        _possible_lease_key: str | None = None
-        _possible_lease_value: str | None = None
+        _possible_lease: tuple[str, str] | None = None
         _receipt_digest: str | None = None
         _receipt_expires_at: datetime | None = None
         # Rollback expires ORM attributes even when expire_on_commit is disabled.
@@ -490,8 +489,7 @@ class ChatMessageDispatcher:
             # SET may take effect even if its acknowledgement is lost. Retain
             # the candidate only for compare-and-mutate cleanup, never as proof
             # that admission was acquired.
-            _possible_lease_key = _idempotency_cache_key
-            _possible_lease_value = _pending_value
+            reservation = _possible_lease = (_idempotency_cache_key, _pending_value)
             reservation_task = asyncio.ensure_future(
                 _cache.set(_idempotency_cache_key, _pending_value, nx=True, ex=300)
             )
@@ -533,9 +531,7 @@ class ChatMessageDispatcher:
 
                     try:
                         async with asyncio.timeout_at(deadline):
-                            await _change_idempotency_slot(
-                                _possible_lease_key, _possible_lease_value
-                            )
+                            await _change_idempotency_slot(*reservation)
                     except Exception:  # RZ-22-01-JUSTIFIED: best-effort cleanup — preserve original cancellation
                         logger.warning("chat_message_idempotency_cleanup_failed")
 
@@ -555,7 +551,6 @@ class ChatMessageDispatcher:
                     raise
                 logger.warning("chat_message_idempotency_cache_unavailable")
                 _idempotency_cache_key = None
-                _pending_value = None
             else:
                 if not acquired:
                     _idempotency_in_progress()
@@ -630,7 +625,7 @@ class ChatMessageDispatcher:
                 except Exception:  # RZ-22-01-JUSTIFIED: preserve cancellation and still attempt bounded lease release
                     logger.warning("chat_message_attachment_cleanup_failed")
                 finally:
-                    if _possible_lease_key and _possible_lease_value:
+                    if _possible_lease is not None:
                         if loop.time() >= deadline:
                             # No new work after the budget expires; the owned lease
                             # remains bounded by its existing Redis TTL.
@@ -638,9 +633,7 @@ class ChatMessageDispatcher:
                         else:
                             try:
                                 async with asyncio.timeout_at(deadline):
-                                    await _change_idempotency_slot(
-                                        _possible_lease_key, _possible_lease_value
-                                    )
+                                    await _change_idempotency_slot(*_possible_lease)
                             except Exception:  # RZ-22-01-JUSTIFIED: cleanup must preserve the original cancellation
                                 logger.warning(
                                     "chat_message_idempotency_cleanup_failed"
@@ -661,11 +654,9 @@ class ChatMessageDispatcher:
             # Phase 1 failure: clean up any partial uploads and release slot.
             if saved_urls:
                 await self.attachment_service.cleanup_files(saved_urls)
-            if _possible_lease_key and _possible_lease_value:
+            if _possible_lease is not None:
                 try:
-                    await _change_idempotency_slot(
-                        _possible_lease_key, _possible_lease_value
-                    )
+                    await _change_idempotency_slot(*_possible_lease)
                 except _REDIS_DEGRADABLE_ERRORS:
                     logger.warning("chat_message_idempotency_cleanup_failed")
             raise
@@ -692,7 +683,6 @@ class ChatMessageDispatcher:
                         raise
                     logger.warning("chat_message_idempotency_cache_unavailable")
                     _idempotency_cache_key = None
-                    _pending_value = None
                 else:
                     if not renewed:
                         _idempotency_in_progress()
@@ -809,21 +799,17 @@ class ChatMessageDispatcher:
                     await self._cleanup_unreferenced_uploaded_files(saved_urls)
                 except Exception:  # RZ-22-01-JUSTIFIED: best-effort cleanup must preserve the transaction failure
                     logger.warning("chat_message_attachment_cleanup_failed")
-            if _possible_lease_key and _possible_lease_value:
+            if _possible_lease is not None:
                 try:
                     if commit_attempted:
                         # Compare-and-renew only our still-live lease. If commit
                         # acknowledgement was lost, this blocks immediate retries
                         # for one bounded TTL without claiming durable idempotency.
                         await _change_idempotency_slot(
-                            _possible_lease_key,
-                            _possible_lease_value,
-                            _possible_lease_value,
+                            *_possible_lease, _possible_lease[1]
                         )
                     else:
-                        await _change_idempotency_slot(
-                            _possible_lease_key, _possible_lease_value
-                        )
+                        await _change_idempotency_slot(*_possible_lease)
                 except Exception:  # RZ-22-01-JUSTIFIED: cache cleanup must preserve the transaction failure
                     logger.warning("chat_message_idempotency_cleanup_failed")
             if receipt_conflict and _receipt_digest is not None:
