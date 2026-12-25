@@ -117,3 +117,42 @@ async def test_invalidate_user_stats_cache_uses_all_defaults():
     await stats_cache.invalidate_user_stats_cache(user_ids=3, cache=cache)
     assert cache.invalidate.await_count == 1
     assert len(cache.invalidate.await_args.args) == 12
+
+
+@pytest.mark.asyncio
+async def test_get_cached_stats_returns_a_detached_copy_of_the_whole_entry():
+    stored = CacheEntry(etag="tag-1", payload={"total": {"seen": 1}}, stored_at=12.5)
+    cache = _cache()
+    cache.get.return_value = stored
+
+    entry = await stats_cache.get_cached_stats(
+        cache=cache, kind="grades", user_id=5, period_key="30d"
+    )
+
+    assert (entry.etag, entry.payload, entry.stored_at) == (
+        "tag-1",
+        {"total": {"seen": 1}},
+        12.5,
+    )
+    entry.payload["total"]["seen"] = 2
+    assert stored.payload == {"total": {"seen": 1}}
+
+
+@pytest.mark.asyncio
+async def test_invalidation_normalizes_kinds_and_periods_for_every_user():
+    cache = _cache()
+
+    await stats_cache.invalidate_user_stats_cache(
+        cache=cache,
+        user_ids=[1, 2],
+        kinds=(kind for kind in (" Grades ", "grades", "")),
+        period_keys=(period for period in (" 7D ",)),
+    )
+
+    cache.invalidate.assert_awaited_once()
+    assert sorted(cache.invalidate.await_args.args) == [
+        "stats:grades:1:7d",
+        "stats:grades:1:default",
+        "stats:grades:2:7d",
+        "stats:grades:2:default",
+    ]

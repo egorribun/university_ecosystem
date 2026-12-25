@@ -5,10 +5,10 @@ import re
 import uuid
 from collections.abc import Sequence
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
-    from app.core.protocols import AsyncDatabaseSession, Identifiable
+    from app.core.protocols import AsyncDatabaseSession
 
 from pydantic import BaseModel
 from sqlalchemy import delete, exists, func, select
@@ -51,6 +51,11 @@ class ReadOnlyRepository[T: Base, DTOT: BaseModel](abc.ABC):
         """
         return self.dto_class.model_validate(obj)
 
+    def _id_column(self) -> Any:
+        """Primary key column: every repository model declares ``id``."""
+        model: Any = self.model
+        return model.id
+
     async def _get_orm(self, id: Any, *, with_for_update: bool = False) -> T | None:
         """Fetch a single ORM row by ``id`` (or None when missing).
 
@@ -60,9 +65,7 @@ class ReadOnlyRepository[T: Base, DTOT: BaseModel](abc.ABC):
         on every read was removed for performance (avoids lock escalation).
         """
         target_id = self._cast_id(id)
-        stmt = select(self.model).where(
-            cast("type[Identifiable]", self.model).id == target_id
-        )
+        stmt = select(self.model).where(self._id_column() == target_id)
         if with_for_update:
             stmt = stmt.with_for_update()
         result = await self.db.execute(stmt)
@@ -125,11 +128,7 @@ class ReadOnlyRepository[T: Base, DTOT: BaseModel](abc.ABC):
         - Requires an index on ``order_column`` (or a composite index that starts
           with ``order_column``) for the O(log N) guarantee.
         """
-        col = (
-            order_column
-            if order_column is not None
-            else cast("type[Identifiable]", self.model).id
-        )
+        col = order_column if order_column is not None else self._id_column()
         capped = min(max(limit, 1), self._LIST_MAX_LIMIT)
         stmt = select(self.model).order_by(col.asc()).limit(capped)
         if extra_filters:
@@ -142,9 +141,7 @@ class ReadOnlyRepository[T: Base, DTOT: BaseModel](abc.ABC):
             # prevent index-only scans on composite indexes; a literal value
             # is always sargable and allows the optimizer to use the full range.
             cursor_val = await self.db.scalar(
-                select(col).where(
-                    cast("type[Identifiable]", self.model).id == self._cast_id(after_id)
-                )
+                select(col).where(self._id_column() == self._cast_id(after_id))
             )
             if cursor_val is None:
                 # Cursor row not found: caller passed a deleted/invalid after_id.
@@ -162,9 +159,7 @@ class ReadOnlyRepository[T: Base, DTOT: BaseModel](abc.ABC):
     async def exists(self, id: Any) -> bool:
         # Use EXISTS instead of COUNT(*) — short-circuits at first row
         target_id = self._cast_id(id)
-        stmt = select(
-            exists().where(cast("type[Identifiable]", self.model).id == target_id)
-        )
+        stmt = select(exists().where(self._id_column() == target_id))
         result = await self.db.execute(stmt)
         return bool(result.scalar())
 
@@ -230,10 +225,10 @@ class BaseRepository[T: Base, DTOT: BaseModel, CreateT, UpdateT](
     ReadOnlyRepository[T, DTOT]
 ):
     async def create(self, obj_in: CreateT | dict[str, Any]) -> DTOT:
-        if hasattr(obj_in, "model_dump"):
-            obj_data: dict[str, Any] = cast(Any, obj_in).model_dump()
-        else:
-            obj_data = cast(dict[str, Any], obj_in)
+        data: Any = obj_in
+        obj_data: dict[str, Any] = (
+            data.model_dump() if hasattr(data, "model_dump") else data
+        )
 
         db_obj = self.model(**obj_data)
         self.db.add(db_obj)
@@ -254,12 +249,10 @@ class BaseRepository[T: Base, DTOT: BaseModel, CreateT, UpdateT](
         if db_obj is None:
             return None
 
-        if hasattr(obj_in, "model_dump"):
-            update_data: dict[str, Any] = cast(Any, obj_in).model_dump(
-                exclude_unset=True
-            )
-        else:
-            update_data = cast(dict[str, Any], obj_in)
+        data: Any = obj_in
+        update_data: dict[str, Any] = (
+            data.model_dump(exclude_unset=True) if hasattr(data, "model_dump") else data
+        )
 
         for field, value in update_data.items():
             setattr(db_obj, field, value)
@@ -269,7 +262,7 @@ class BaseRepository[T: Base, DTOT: BaseModel, CreateT, UpdateT](
 
     async def delete(self, id: Any) -> bool:
         target_id = self._cast_id(id)
-        stmt = delete(self.model).where(self.model.id == target_id)  # type: ignore[attr-defined]
+        stmt = delete(self.model).where(self._id_column() == target_id)
         result = await self.db.execute(stmt)
         return (result.rowcount or 0) > 0  # type: ignore[attr-defined]
 
