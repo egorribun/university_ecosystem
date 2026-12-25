@@ -259,10 +259,8 @@ async def test_issued_methods_describe_their_own_challenge(
 
     totp, email = pending.methods
     rows = await _challenges(db_session, user)
-    assert [rows["totp"].trust_device_requested, rows["totp"].payload] == [
-        True,
-        {**rows["totp"].payload, "trust_device": True},
-    ]
+    assert rows["totp"].trust_device_requested is True
+    assert rows["totp"].payload["trust_device"] is True
     assert rows["email_otp"].trust_device_requested is True
     for method in (totp, email):
         assert method.attempt_count == 0
