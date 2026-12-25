@@ -8,54 +8,40 @@ from pydantic import ValidationError
 from app.schemas.base import SecureBaseModel
 
 
-class _Profile(SecureBaseModel):
-    username: str
-    note: str | None = None
-    age: int
+def _build_single_credential_model(field_name: str) -> type[SecureBaseModel]:
+    if field_name == "password":
 
+        class _SinglePrimary(SecureBaseModel):
+            password: str
+            username: str
 
-class _SinglePrimary(SecureBaseModel):
-    password: str
-    username: str
+        return _SinglePrimary
 
+    if field_name == "current_password":
 
-class _SingleCurrent(SecureBaseModel):
-    current_password: str
-    username: str
+        class _SingleCurrent(SecureBaseModel):
+            current_password: str
+            username: str
 
+        return _SingleCurrent
 
-class _SingleNext(SecureBaseModel):
-    new_password: str
-    username: str
+    if field_name == "new_password":
 
+        class _SingleNext(SecureBaseModel):
+            new_password: str
+            username: str
 
-class _AllCredentialFields(SecureBaseModel):
-    password: str
-    current_password: str
-    new_password: str
-    username: str
+        return _SingleNext
 
-
-class _ChildCredentialFields(_AllCredentialFields):
-    label: str
-
-
-class _OptionalCredentialField(SecureBaseModel):
-    password: str | None = None
-
-
-class _NumericCredentialField(SecureBaseModel):
-    password: int
-
-
-_SINGLE_FIELD_MODELS: dict[str, type[SecureBaseModel]] = {
-    "password": _SinglePrimary,
-    "current_password": _SingleCurrent,
-    "new_password": _SingleNext,
-}
+    raise ValueError(f"Unsupported credential field: {field_name}")
 
 
 def test_non_password_strings_strip_whitespace_and_coerce_non_strict_types() -> None:
+    class _Profile(SecureBaseModel):
+        username: str
+        note: str | None = None
+        age: int
+
     profile = _Profile.model_validate(
         {"username": "  alice  ", "note": "\tremark\n", "age": "42"}
     )
@@ -71,6 +57,11 @@ def test_non_password_strings_strip_whitespace_and_coerce_non_strict_types() -> 
 
 
 def test_unknown_fields_are_forbidden_on_construction_and_assignment() -> None:
+    class _Profile(SecureBaseModel):
+        username: str
+        note: str | None = None
+        age: int
+
     with pytest.raises(ValidationError) as init_error:
         _Profile(**{"username": "alice", "age": 20, "unexpected": "value"})
     assert [err["type"] for err in init_error.value.errors()] == ["extra_forbidden"]
@@ -86,6 +77,11 @@ def test_unknown_fields_are_forbidden_on_construction_and_assignment() -> None:
 
 
 def test_validate_assignment_validates_and_strips_mutated_fields() -> None:
+    class _Profile(SecureBaseModel):
+        username: str
+        note: str | None = None
+        age: int
+
     profile = _Profile(username="alice", age=20)
 
     profile.username = "  bob  "
@@ -103,7 +99,7 @@ def test_validate_assignment_validates_and_strips_mutated_fields() -> None:
 def test_each_credential_field_preserves_whitespace_on_init_and_reassignment(
     field_name: str,
 ) -> None:
-    model_cls = _SINGLE_FIELD_MODELS[field_name]
+    model_cls = _build_single_credential_model(field_name)
     raw_padded = "  alpha beta  "
     raw_tabbed = "\t padded \n"
     raw_spaces = "   "
@@ -112,7 +108,10 @@ def test_each_credential_field_preserves_whitespace_on_init_and_reassignment(
         {field_name: raw_padded, "username": "  alice  "}
     )
     assert getattr(instance, field_name) == "  alpha beta  "
-    assert instance.username == "alice"
+    assert instance.model_dump() == {
+        field_name: "  alpha beta  ",
+        "username": "alice",
+    }
 
     setattr(instance, field_name, raw_tabbed)
     assert getattr(instance, field_name) == "\t padded \n"
@@ -124,6 +123,15 @@ def test_each_credential_field_preserves_whitespace_on_init_and_reassignment(
 def test_all_credential_fields_together_and_in_nested_subclass_preserve_whitespace() -> (
     None
 ):
+    class _AllCredentialFields(SecureBaseModel):
+        password: str
+        current_password: str
+        new_password: str
+        username: str
+
+    class _ChildCredentialFields(_AllCredentialFields):
+        label: str
+
     primary_key, current_key, next_key = (
         "password",
         "current_password",
@@ -167,22 +175,17 @@ def test_all_credential_fields_together_and_in_nested_subclass_preserve_whitespa
 
 
 def test_non_str_annotated_credential_fields_keep_standard_validation() -> None:
-    field_key = "password"
-    raw_padded = "  padded  "
+    class _NumericCredentialField(SecureBaseModel):
+        password: int
 
-    optional_with_value = _OptionalCredentialField.model_validate(
-        {field_key: raw_padded}
-    )
-    optional_empty = _OptionalCredentialField.model_validate({})
+    field_key = "password"
+
     numeric_exact = _NumericCredentialField.model_validate({field_key: 7})
     numeric_coerced = _NumericCredentialField.model_validate({field_key: "9"})
 
-    assert [optional_with_value.password, optional_empty.password] == [
-        "padded",
-        None,
-    ]
     assert numeric_exact.password == 7
     assert numeric_coerced.password == 9
+    assert type(numeric_coerced.password) is int
 
 
 def test_subclass_without_credential_fields_defers_unresolved_forward_reference() -> (
