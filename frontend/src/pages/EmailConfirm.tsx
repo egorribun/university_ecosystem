@@ -44,15 +44,22 @@ export default function EmailConfirm() {
   const signedOut = !loading && !user
   const searchStr = useRouterState({ select: (state) => state.location.searchStr })
   const hash = useRouterState({ select: (state) => state.location.hash })
-  // The token is captured once and removed from the address bar below, so it
-  // does not stay in the history, a bookmark or a screenshot.
-  const [token] = useState(() => readToken(hash, searchStr) || heldToken)
+  // The token is captured and removed from the address bar below, so it does
+  // not stay in the history, a bookmark or a screenshot. A second link can
+  // reach the open page: the newest one wins.
+  const arriving = readToken(hash, searchStr)
+  const [token, setToken] = useState(() => arriving || heldToken)
   const [state, setState] = useState<ConfirmState>(
     token ? { status: "confirming" } : { status: "rejected", message: null }
   )
-  const strippedRef = useRef(false)
+  if (arriving && arriving !== token) {
+    setToken(arriving)
+    setState({ status: "confirming" })
+  }
+  // What the address held when it was last cleared; null before the first time.
+  const strippedRef = useRef<string | null>(null)
   // The token is single-use: a repeated effect run must not spend it twice.
-  const submittedRef = useRef(false)
+  const submittedRef = useRef<string | null>(null)
 
   const confirm = useCallback(async () => {
     const isCurrent = captureOperation()
@@ -60,13 +67,13 @@ export default function EmailConfirm() {
     setState({ status: "confirming" })
     try {
       const { data } = await api.post<User>(CONFIRM_URL, { token })
-      if (!isCurrent()) return
+      if (!isCurrent() || submittedRef.current !== token) return
       setState({ status: "success", email: data.email || null })
       // The profile everywhere else in the app now carries the new address. The
       // address is already confirmed, so a failed refresh changes nothing here.
       await refreshUser(isCurrent).catch(() => {})
     } catch (error) {
-      if (!isCurrent()) return
+      if (!isCurrent() || submittedRef.current !== token) return
       const apiError = extractApiError(error)
       setState(
         apiError.status === 400
@@ -77,11 +84,13 @@ export default function EmailConfirm() {
   }, [captureOperation, refreshUser, token])
 
   useEffect(() => {
-    if (strippedRef.current) return
-    strippedRef.current = true
-    heldToken = token
+    const previous = strippedRef.current
+    if (previous === arriving) return
+    strippedRef.current = arriving
+    if (previous !== null && !arriving) return
+    if (submittedRef.current !== token) heldToken = token
     void navigate({ to: ".", search: {}, hash: "", replace: true, viewTransition: false })
-  }, [navigate, token])
+  }, [arriving, navigate, token])
 
   useEffect(() => {
     if (!signedOut) return
@@ -91,8 +100,8 @@ export default function EmailConfirm() {
   }, [navigate, signedOut])
 
   useEffect(() => {
-    if (loading || !user || submittedRef.current) return
-    submittedRef.current = true
+    if (loading || !user || submittedRef.current === token) return
+    submittedRef.current = token
     heldToken = ""
     if (token) void confirm()
   }, [confirm, loading, token, user])
@@ -132,7 +141,11 @@ export default function EmailConfirm() {
             <EmptyState
               icon={<MailX size={28} aria-hidden="true" />}
               title={t("settings:emailConfirm.rejected.title")}
-              description={`${state.message ?? t("settings:emailConfirm.rejected.missing")} ${t("settings:emailConfirm.rejected.hint")}`}
+              description={
+                state.message === null
+                  ? t("settings:emailConfirm.rejected.missing")
+                  : `${state.message} ${t("settings:emailConfirm.rejected.hint")}`
+              }
               action={settingsLink}
             />
           </div>

@@ -56,6 +56,9 @@ _LOCK_SQL = text(
 _WAITING_SQL = text(
     "SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND NOT granted"
 )
+_ROW_WAITING_SQL = text(
+    "SELECT count(*) FROM pg_locks WHERE locktype = 'transactionid' AND NOT granted"
+)
 
 
 class _FrozenClock(datetime):
@@ -482,3 +485,31 @@ async def test_deleting_the_account_row_removes_its_marks(
             await session.commit()
 
         assert await _marks(db) == {}
+
+
+@pytest.mark.asyncio
+async def test_sign_ins_of_one_account_take_turns_on_its_row(
+    request: pytest.FixtureRequest,
+) -> None:
+    async with _database(request) as db:
+        claim = DeviceClaim("", db.user_id, db.tenant_id, 0)
+        async with db.engine.connect() as blocker:
+            async with blocker.begin():
+                # This lock lets the new mark's foreign key through, so only the
+                # sign-in's own lock on the account row has to wait for it.
+                await blocker.execute(
+                    text("SELECT id FROM users WHERE id = :id FOR NO KEY UPDATE"),
+                    {"id": db.user_id},
+                )
+                sign_in = asyncio.create_task(_remember(db, claim))
+                async with asyncio.timeout(30):
+                    while not sign_in.done():
+                        async with db.engine.connect() as connection:
+                            if await connection.scalar(_ROW_WAITING_SQL):
+                                break
+                        await asyncio.sleep(0.05)
+                waited = not sign_in.done()
+            await sign_in
+
+        assert waited
+        assert len(await _marks(db)) == 1

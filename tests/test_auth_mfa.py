@@ -718,10 +718,10 @@ async def test_admin_reset_endpoint_clears_mfa_state(
     target = await user_factory(email="target-reset@example.com")
 
     enrollment, secret, _ = await mfa.start_totp_enrollment(
-        db_session, user=target, label="target-reset"
+        db_session, user=target, label="target-reset", locale="en"
     )
     await mfa.complete_totp_enrollment(
-        db_session, enrollment=enrollment, code=pyotp.TOTP(secret).now()
+        db_session, enrollment=enrollment, code=pyotp.TOTP(secret).now(), locale="en"
     )
     await mfa.issue_challenge(
         db_session,
@@ -791,10 +791,10 @@ async def test_reset_mfa_command_resets_state(
     assert user.tenant_id == tenant.id
 
     enrollment, secret, _ = await mfa.start_totp_enrollment(
-        db_session, user=user, label="cli-reset"
+        db_session, user=user, label="cli-reset", locale="en"
     )
     await mfa.complete_totp_enrollment(
-        db_session, enrollment=enrollment, code=pyotp.TOTP(secret).now()
+        db_session, enrollment=enrollment, code=pyotp.TOTP(secret).now(), locale="en"
     )
     await mfa.issue_challenge(
         db_session,
@@ -863,10 +863,10 @@ async def test_reset_mfa_command_unowned_notification_rolls_back_real_state(
     user = await user_factory(email="cli-unowned-reset@example.com")
     assert user.tenant_id is None
     enrollment, secret, _ = await mfa.start_totp_enrollment(
-        db_session, user=user, label="cli-unowned-reset"
+        db_session, user=user, label="cli-unowned-reset", locale="en"
     )
     await mfa.complete_totp_enrollment(
-        db_session, enrollment=enrollment, code=pyotp.TOTP(secret).now()
+        db_session, enrollment=enrollment, code=pyotp.TOTP(secret).now(), locale="en"
     )
     await mfa.issue_challenge(
         db_session, user_id=user.id, challenge_type=mfa.CHALLENGE_TYPE_TOTP_VERIFY

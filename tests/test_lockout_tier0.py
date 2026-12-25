@@ -584,3 +584,175 @@ async def test_successful_clear_serializes_after_inflight_failed_attempt(
 
     assert successful_clear.result() == 1
     assert repository.rows == []
+
+
+@pytest.mark.parametrize(
+    ("client_ip", "source"),
+    [
+        (None, "unknown"),
+        ("", "unknown"),
+        ("not-an-address", "unknown"),
+        (" 192.0.2.1 ", "192.0.2.1"),
+        ("::ffff:192.0.2.1", "192.0.2.1"),
+        ("2001:db8:1:2:3:4:5:6", "2001:db8:1:2::/64"),
+    ],
+)
+def test_the_source_of_a_failure(client_ip, source) -> None:
+    from app.services.auth.lockout import lockout_source
+
+    assert lockout_source(client_ip) == source
+
+
+def _failure(email: str, source: str, age_seconds: int = 0):
+    from app.models import FailedLoginAttempt
+
+    return FailedLoginAttempt(
+        email=email,
+        ip_address=source,
+        attempted_at=datetime.now(UTC) - timedelta(seconds=age_seconds),
+    )
+
+
+@pytest.mark.parametrize(
+    ("source_rules", "account_rules", "counted"),
+    [
+        ("3:60", "10:30", 3 + 2),
+        ("30:60", "4:30", 3 + 2),
+        ("", "4:30", 3 + 2),
+        ("1:60", "4:30", 1 + 1),
+        ("3:60", "1:30", 1 + 1),
+        ("3:60", "", 0),
+    ],
+    ids=[
+        "source-rule-caps",
+        "account-rule-caps",
+        "no-source-rule",
+        "one-per-source",
+        "cap-never-zero",
+        "no-account-rule",
+    ],
+)
+async def test_one_source_adds_only_a_capped_share_to_the_account(
+    db_session, monkeypatch, source_rules, account_rules, counted
+) -> None:
+    from app.core.config import settings
+    from app.services.auth.lockout import OWNER_ALERT_MARKER, LockoutService
+
+    monkeypatch.setattr(settings.security, "auth_lockout_thresholds", source_rules)
+    monkeypatch.setattr(
+        settings.security, "auth_lockout_account_thresholds", account_rules
+    )
+    email = f"{uuid4().hex}@example.com"
+    other = f"{uuid4().hex}@example.com"
+    db_session.add_all(
+        [_failure(email, "192.0.2.1") for _ in range(9)]
+        + [_failure(email, "192.0.2.2") for _ in range(2)]
+        + [_failure(email, OWNER_ALERT_MARKER), _failure(other, "192.0.2.3")]
+    )
+    await db_session.commit()
+
+    summary = await LockoutService(db_session)._account_summary(email)
+
+    assert summary.counted == counted
+
+
+async def test_a_locked_address_stays_locked_and_the_others_do_not_wait(
+    db_session, monkeypatch
+) -> None:
+    from app.core.config import settings
+    from app.services.auth.lockout import LockoutService
+
+    monkeypatch.setattr(settings.security, "auth_lockout_thresholds", "2:600")
+    monkeypatch.setattr(settings.security, "auth_lockout_account_thresholds", "50:600")
+    monkeypatch.setattr(settings.security, "auth_lockout_history_minutes", 60)
+    email = f"{uuid4().hex}@example.com"
+    other = f"{uuid4().hex}@example.com"
+    service = LockoutService(db_session)
+
+    first = await service.register_failed_attempt(email, None, "192.0.2.1")
+    second = await service.register_failed_attempt(email, None, "192.0.2.1")
+    third = await service.register_failed_attempt(email, None, "192.0.2.1")
+
+    assert first == (None, False, 1)
+    assert second[1:] == (True, 2)
+    assert third == (second[0], False, 2)
+    assert await service.get_active_lockout(email, "192.0.2.1") == second[0]
+    assert await service.get_active_lockout(email, "192.0.2.2") is None
+    assert await service.get_active_lockout(other, "192.0.2.1") is None
+    assert await service.clear_failed_attempts(email, "192.0.2.2") == 0
+    assert await service.clear_failed_attempts(email, "192.0.2.1") == 2
+    assert await service.get_active_lockout(email, "192.0.2.1") is None
+
+
+async def test_failures_older_than_the_history_are_forgotten(
+    db_session, monkeypatch
+) -> None:
+    from app.core.config import settings
+    from app.services.auth.lockout import LockoutService
+
+    monkeypatch.setattr(settings.security, "auth_lockout_history_minutes", 1)
+    email = f"{uuid4().hex}@example.com"
+    db_session.add_all(
+        [_failure(email, "192.0.2.1", 90), _failure(email, "192.0.2.2", 30)]
+    )
+    await db_session.commit()
+    service = LockoutService(db_session)
+
+    await service._prune_stale_attempts(email)
+
+    left = await service.repo.get_failed_attempts(email, 10)
+    assert [row.ip_address for row in left] == ["192.0.2.2"]
+
+
+async def test_the_owner_is_alerted_once_a_day_and_again_after_a_release(
+    db_session, user_factory
+) -> None:
+    from app.services.auth.lockout import OWNER_ALERT_MARKER, LockoutService
+
+    user = await user_factory()
+    email, user_id = user.email, user.id
+    service = LockoutService(db_session)
+
+    assert await service.claim_owner_alert(email, user_id) is True
+    assert await service.claim_owner_alert(email, user_id) is False
+    [mark] = await service.repo.get_failed_attempts(email, 5)
+    assert (mark.ip_address, mark.user_id) == (OWNER_ALERT_MARKER, user_id)
+
+    mark.attempted_at = datetime.now(UTC) - timedelta(hours=23, minutes=59)
+    await db_session.commit()
+    assert await service.claim_owner_alert(email, user_id) is False
+
+    await service.release_owner_alert(email)
+    assert await service.claim_owner_alert(email, user_id) is True
+    db_session.add(_failure(email, "192.0.2.1"))
+    [mark] = await service.repo.get_failed_attempts(email, 5, source=OWNER_ALERT_MARKER)
+    mark.attempted_at = datetime.now(UTC) - timedelta(hours=24, seconds=1)
+    await db_session.commit()
+    assert await service.claim_owner_alert(email, user_id) is True
+
+
+@pytest.mark.parametrize(
+    ("seconds_left", "remaining"), [(90, 90), (0.5, 1), (0, 0), (-5, 0)]
+)
+def test_the_message_counts_whole_seconds_left(
+    monkeypatch, seconds_left, remaining
+) -> None:
+    from app.services.auth import lockout
+
+    class Frozen(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return datetime(2026, 7, 23, 12, tzinfo=tz)
+
+    monkeypatch.setattr(lockout, "datetime", Frozen)
+    deadline = datetime(2026, 7, 23, 12, tzinfo=UTC) + timedelta(seconds=seconds_left)
+
+    message, left = lockout.LockoutService(AsyncMock()).get_lockout_message(
+        "en", deadline
+    )
+
+    assert left == remaining
+    assert message.startswith(
+        lockout.translate("errors.auth.account_locked", locale="en")
+    )
+    assert message.endswith(("minutes.", "second.")) is bool(remaining)

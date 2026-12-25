@@ -96,7 +96,24 @@ def test_parser_rejects_foreign_malformed_partial_and_oversized_records():
     with pytest.raises(ValueError):
         diagnostic.summarize("foreign", b"")
     with pytest.raises(ValueError):
-        diagnostic.summarize("gateway", b"x" * 65_537)
+        diagnostic.summarize("gateway", b"x" * 4_194_305)
+
+
+def test_a_full_tail_of_access_records_is_read():
+    access = line(
+        {"logger": "http.log.access.log0", "status": 200, "padding": "x" * 1200}
+    )
+    failed = line(
+        {
+            "logger": "http.log.error.log0",
+            "status": 502,
+            "msg": "EOF",
+            "request": {"method": "POST", "uri": "/api/v1/auth/login"},
+        }
+    )
+    tail = access * 511 + failed
+    assert len(tail) > 65_536
+    assert diagnostic.summarize("caddy", tail)["eof"] == 1
 
 
 def test_counts_are_capped():
@@ -151,7 +168,7 @@ def test_capture_rechecks_pins_and_emits_only_closed_counts(monkeypatch, capsys)
     for call in live._run_live_bounded_read.call_args_list:
         assert call.args[0][:3] == ["docker", "logs", "--timestamps"]
         assert "--since" in call.args[0] and "--until" in call.args[0]
-        assert call.kwargs["maximum_bytes"] == 65_536
+        assert call.kwargs["maximum_bytes"] == 4_194_304
 
 
 @pytest.mark.parametrize("stage", ["before", "after", "read"])
@@ -432,7 +449,7 @@ def test_service_failure_stage_remains_closed(service, phase, monkeypatch, capsy
     failed = (
         RuntimeError("private credential bytes")
         if phase == "logread"
-        else SimpleNamespace(returncode=0, stdout=b"x" * 65_537, stderr=b"")
+        else SimpleNamespace(returncode=0, stdout=b"x" * 4_194_305, stderr=b"")
     )
     live._run_live_bounded_read.side_effect = (
         [failed] if service == "caddy" else [good, failed]
