@@ -61,6 +61,9 @@ func assertRejectedForPerUserLimit(t *testing.T, peer *websocket.Conn, client *C
 	_, _, readErr := peer.ReadMessage()
 	var closeErr *websocket.CloseError
 	require.ErrorAs(t, readErr, &closeErr)
+	if closeErr == nil {
+		t.Fatal("expected websocket close error")
+	}
 	assert.Equal(t, websocket.ClosePolicyViolation, closeErr.Code)
 	assert.Equal(t, "max connections per user reached", closeErr.Text)
 

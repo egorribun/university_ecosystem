@@ -239,6 +239,9 @@ func assertPeerClosedWithTryAgainLater(t *testing.T, peerConn *websocket.Conn) {
 	_, _, err := peerConn.ReadMessage()
 	var closeErr *websocket.CloseError
 	require.ErrorAs(t, err, &closeErr)
+	if closeErr == nil {
+		t.Fatal("expected websocket close error")
+	}
 	assert.Equal(t, websocket.CloseTryAgainLater, closeErr.Code)
 	assert.Equal(t, recoveryDisconnectReason, closeErr.Text)
 }
