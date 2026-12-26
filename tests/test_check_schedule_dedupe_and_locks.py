@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
+import datetime as dt
 import uuid
 from datetime import UTC, datetime, timedelta, tzinfo
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
-from fastapi import Response
+from fastapi import Request, Response
 from sqlalchemy import select
 
 from app.api import notifications as api
@@ -29,9 +30,25 @@ def _freeze_clock(monkeypatch: pytest.MonkeyPatch, instant: datetime) -> None:
                 return instant.replace(tzinfo=None)
             return instant.astimezone(tz)
 
+    # Delivery stamps created_at through its own module clock.
+    clock = SimpleNamespace(**vars(dt))
+    clock.datetime = _Clock
     monkeypatch.setattr(api, "datetime", _Clock)
+    monkeypatch.setattr(notification_delivery, "dt", clock)
     monkeypatch.setattr(notification_delivery, "_is_push_configured", lambda: False)
     monkeypatch.setattr(api.settings, "campus_timezone", "UTC")
+
+
+def _english_request() -> Request:
+    return Request(
+        {
+            "type": "http",
+            "method": "POST",
+            "path": "/api/v1/notifications/check-schedule",
+            "headers": [(b"accept-language", b"en")],
+            "query_string": b"",
+        }
+    )
 
 
 async def _load_user_notifications(
@@ -80,7 +97,7 @@ async def test_check_schedule_creates_two_rows_for_two_same_subject_lessons_in_o
     db_session.add_all([les1, les2])
     await db_session.commit()
 
-    request = SimpleNamespace(headers={"Accept-Language": "en"})
+    request = _english_request()
     await call_injected(
         api.check_schedule_and_generate,
         request,
@@ -165,7 +182,7 @@ async def test_check_schedule_reminds_second_same_subject_lesson_when_first_exis
 
     await call_injected(
         api.check_schedule_and_generate,
-        SimpleNamespace(headers={"Accept-Language": "en"}),
+        _english_request(),
         Response(),
         lookahead_minutes=120,
         user=user,
@@ -230,12 +247,13 @@ async def test_check_schedule_locks_user_then_candidate_keys_in_sorted_order_bef
 
     events: list[tuple[str, str]] = []
 
+    # The route reads the lessons first and the stored reminders second.
+    reads = iter([("schedule", schedule_res), ("existing", existing_res)])
+
     async def _fake_execute(stmt: object, *args: object, **kwargs: object) -> object:
-        if "from schedule" in str(stmt).lower():
-            events.append(("execute", "schedule"))
-            return schedule_res
-        events.append(("execute", "existing"))
-        return existing_res
+        read, result = next(reads)
+        events.append(("execute", read))
+        return result
 
     async def _spy_lock(db: object, dedupe_key: str) -> None:
         events.append(("lock", dedupe_key))
@@ -256,7 +274,7 @@ async def test_check_schedule_locks_user_then_candidate_keys_in_sorted_order_bef
 
     await call_injected(
         api.check_schedule_and_generate,
-        SimpleNamespace(headers={"Accept-Language": "en"}),
+        _english_request(),
         Response(),
         lookahead_minutes=120,
         user=user,
@@ -330,7 +348,7 @@ async def test_check_schedule_falls_back_to_title_dedupe_only_when_lesson_has_no
 
     monkeypatch.setattr(api, "lock_notification_dedupe", _spy_lock)
 
-    request = SimpleNamespace(headers={"Accept-Language": "en"})
+    request = _english_request()
     await call_injected(
         api.check_schedule_and_generate,
         request,
