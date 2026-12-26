@@ -712,10 +712,12 @@ class ChatRepository(BaseRepository[Chat, ChatDTO, dict[str, Any], dict[str, Any
                 .scalar_subquery()
                 == 2
             )
+            .order_by(Chat.created_at, Chat.id)
+            .limit(1)
             .options(selectinload(Chat.participants))
         )
         result = await self.db.execute(existing_chat_stmt)
-        row = result.scalar_one_or_none()
+        row = result.scalars().first()
         return self._to_dto(row) if row else None
 
     async def create_chat(self, participants: list[User]) -> ChatDTO:
