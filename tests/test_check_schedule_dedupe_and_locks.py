@@ -1,0 +1,361 @@
+"""Deduplication and lock ordering tests for schedule check reminders."""
+
+from __future__ import annotations
+
+import uuid
+from datetime import UTC, datetime, timedelta, tzinfo
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, MagicMock
+
+import pytest
+from fastapi import Response
+from sqlalchemy import select
+
+from app.api import notifications as api
+from app.models import Group, Notification, Schedule
+from app.services.notifications import delivery as notification_delivery
+from tests.conftest import call_injected
+
+
+def _freeze_clock(monkeypatch: pytest.MonkeyPatch, instant: datetime) -> None:
+    class _DatetimeMeta(type):
+        def __instancecheck__(cls, value: object) -> bool:
+            return isinstance(value, datetime)
+
+    class _Clock(datetime, metaclass=_DatetimeMeta):
+        @classmethod
+        def now(cls, tz: tzinfo | None = None) -> datetime:
+            if tz is None:
+                return instant.replace(tzinfo=None)
+            return instant.astimezone(tz)
+
+    monkeypatch.setattr(api, "datetime", _Clock)
+    monkeypatch.setattr(notification_delivery, "_is_push_configured", lambda: False)
+    monkeypatch.setattr(api.settings, "campus_timezone", "UTC")
+
+
+async def _load_user_notifications(
+    db_session, user_id: uuid.UUID
+) -> list[Notification]:
+    result = await db_session.execute(
+        select(Notification).where(Notification.user_id == user_id)
+    )
+    return list(result.scalars().all())
+
+
+@pytest.mark.asyncio
+async def test_check_schedule_creates_two_rows_for_two_same_subject_lessons_in_one_window(
+    db_session,
+    user_factory,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    fixed_now = datetime(2026, 1, 5, 8, 50, tzinfo=UTC)
+    _freeze_clock(monkeypatch, fixed_now)
+
+    group = Group(name="Math Double Block")
+    db_session.add(group)
+    await db_session.flush()
+    user = await user_factory(is_active=True, group_id=group.id)
+
+    les1 = Schedule(
+        group_id=group.id,
+        subject="Mathematics",
+        lesson_type="lecture",
+        room="101",
+        weekday="monday",
+        parity="both",
+        start_time=datetime(1970, 1, 5, 9, 0, tzinfo=UTC),
+        end_time=datetime(1970, 1, 5, 10, 30, tzinfo=UTC),
+    )
+    les2 = Schedule(
+        group_id=group.id,
+        subject="Mathematics",
+        lesson_type="practice",
+        room="204",
+        weekday="monday",
+        parity="both",
+        start_time=datetime(1970, 1, 5, 10, 40, tzinfo=UTC),
+        end_time=datetime(1970, 1, 5, 12, 10, tzinfo=UTC),
+    )
+    db_session.add_all([les1, les2])
+    await db_session.commit()
+
+    request = SimpleNamespace(headers={"Accept-Language": "en"})
+    await call_injected(
+        api.check_schedule_and_generate,
+        request,
+        Response(),
+        lookahead_minutes=120,
+        user=user,
+        provides={"AsyncDatabaseSession": db_session},
+    )
+
+    rows = await _load_user_notifications(db_session, user.id)
+    assert len(rows) == 2
+    assert {r.dedupe_key for r in rows} == {
+        f"schedule-reminder:{les1.id}",
+        f"schedule-reminder:{les2.id}",
+    }
+    assert any("101" in (r.body or "") for r in rows)
+    assert any("204" in (r.body or "") for r in rows)
+
+    await call_injected(
+        api.check_schedule_and_generate,
+        request,
+        Response(),
+        lookahead_minutes=120,
+        user=user,
+        provides={"AsyncDatabaseSession": db_session},
+    )
+
+    rows_after = await _load_user_notifications(db_session, user.id)
+    assert len(rows_after) == 2
+
+
+@pytest.mark.asyncio
+async def test_check_schedule_reminds_second_same_subject_lesson_when_first_exists_within_hour(
+    db_session,
+    user_factory,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    fixed_now = datetime(2026, 1, 5, 8, 50, tzinfo=UTC)
+    _freeze_clock(monkeypatch, fixed_now)
+
+    group = Group(name="Math Existing Reminder")
+    db_session.add(group)
+    await db_session.flush()
+    user = await user_factory(is_active=True, group_id=group.id)
+
+    les1 = Schedule(
+        group_id=group.id,
+        subject="Mathematics",
+        lesson_type="lecture",
+        room="101",
+        weekday="monday",
+        parity="both",
+        start_time=datetime(1970, 1, 5, 9, 0, tzinfo=UTC),
+        end_time=datetime(1970, 1, 5, 10, 30, tzinfo=UTC),
+    )
+    les2 = Schedule(
+        group_id=group.id,
+        subject="Mathematics",
+        lesson_type="practice",
+        room="204",
+        weekday="monday",
+        parity="both",
+        start_time=datetime(1970, 1, 5, 10, 40, tzinfo=UTC),
+        end_time=datetime(1970, 1, 5, 12, 10, tzinfo=UTC),
+    )
+    db_session.add_all([les1, les2])
+    await db_session.flush()
+
+    db_session.add(
+        Notification(
+            user_id=user.id,
+            title="Upcoming class: Mathematics",
+            body="Earlier reminder",
+            type="schedule.reminder",
+            url="/schedule",
+            dedupe_key=f"schedule-reminder:{les1.id}",
+            created_at=fixed_now - timedelta(minutes=20),
+            read=False,
+        )
+    )
+    await db_session.commit()
+
+    await call_injected(
+        api.check_schedule_and_generate,
+        SimpleNamespace(headers={"Accept-Language": "en"}),
+        Response(),
+        lookahead_minutes=120,
+        user=user,
+        provides={"AsyncDatabaseSession": db_session},
+    )
+
+    rows = await _load_user_notifications(db_session, user.id)
+    assert len(rows) == 2
+    assert {r.dedupe_key for r in rows} == {
+        f"schedule-reminder:{les1.id}",
+        f"schedule-reminder:{les2.id}",
+    }
+
+
+@pytest.mark.asyncio
+async def test_check_schedule_locks_user_then_candidate_keys_in_sorted_order_before_query(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    fixed_now = datetime(2026, 1, 5, 8, 50, tzinfo=UTC)
+    _freeze_clock(monkeypatch, fixed_now)
+
+    large_id = uuid.UUID("ffffffff-ffff-4fff-8fff-ffffffffffff")
+    small_id = uuid.UUID("11111111-1111-4111-8111-111111111111")
+    group_id = uuid.uuid4()
+    user = SimpleNamespace(
+        id=uuid.uuid4(),
+        group_id=group_id,
+        preferred_locale="en",
+    )
+
+    earlier = SimpleNamespace(
+        id=large_id,
+        group_id=group_id,
+        subject="Physics",
+        teacher="Prof. One",
+        room="101",
+        lesson_type="lecture",
+        weekday="monday",
+        parity="both",
+        start_time=datetime(1970, 1, 5, 9, 0, tzinfo=UTC),
+        end_time=datetime(1970, 1, 5, 10, 30, tzinfo=UTC),
+        group=None,
+    )
+    later = SimpleNamespace(
+        id=small_id,
+        group_id=group_id,
+        subject="Chemistry",
+        teacher="Prof. Two",
+        room="102",
+        lesson_type="practice",
+        weekday="monday",
+        parity="both",
+        start_time=datetime(1970, 1, 5, 9, 10, tzinfo=UTC),
+        end_time=datetime(1970, 1, 5, 10, 40, tzinfo=UTC),
+        group=None,
+    )
+
+    schedule_res = MagicMock()
+    schedule_res.scalars.return_value.all.return_value = [earlier, later]
+    existing_res = MagicMock()
+    existing_res.all.return_value = []
+
+    events: list[tuple[str, str]] = []
+
+    async def _fake_execute(stmt: object, *args: object, **kwargs: object) -> object:
+        if "from schedule" in str(stmt).lower():
+            events.append(("execute", "schedule"))
+            return schedule_res
+        events.append(("execute", "existing"))
+        return existing_res
+
+    async def _spy_lock(db: object, dedupe_key: str) -> None:
+        events.append(("lock", dedupe_key))
+
+    db = SimpleNamespace(execute=_fake_execute, commit=AsyncMock())
+
+    monkeypatch.setattr(api, "lock_notification_dedupe", _spy_lock)
+    monkeypatch.setattr(api, "create_notifications_for_users", AsyncMock())
+    monkeypatch.setattr(
+        api,
+        "_collect_notifications",
+        AsyncMock(
+            return_value=api.NotificationsListOut(
+                items=[], unread_count=0, has_more=False
+            )
+        ),
+    )
+
+    await call_injected(
+        api.check_schedule_and_generate,
+        SimpleNamespace(headers={"Accept-Language": "en"}),
+        Response(),
+        lookahead_minutes=120,
+        user=user,
+        provides={"AsyncDatabaseSession": db},
+    )
+
+    assert events == [
+        ("execute", "schedule"),
+        ("lock", f"schedule-check:{user.id}"),
+        ("lock", f"schedule-reminder:{small_id}"),
+        ("lock", f"schedule-reminder:{large_id}"),
+        ("execute", "existing"),
+    ]
+
+
+@pytest.mark.asyncio
+async def test_check_schedule_falls_back_to_title_dedupe_only_when_lesson_has_no_dedupe_key(
+    db_session,
+    user_factory,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    fixed_now = datetime(2026, 1, 5, 8, 50, tzinfo=UTC)
+    _freeze_clock(monkeypatch, fixed_now)
+
+    group = Group(name="Physics Empty Key")
+    db_session.add(group)
+    await db_session.flush()
+    user = await user_factory(is_active=True, group_id=group.id)
+
+    les1 = Schedule(
+        group_id=group.id,
+        subject="Physics",
+        lesson_type="lecture",
+        room="301",
+        weekday="monday",
+        parity="both",
+        start_time=datetime(1970, 1, 5, 9, 0, tzinfo=UTC),
+        end_time=datetime(1970, 1, 5, 10, 30, tzinfo=UTC),
+    )
+    les2 = Schedule(
+        group_id=group.id,
+        subject="Physics",
+        lesson_type="practice",
+        room="302",
+        weekday="monday",
+        parity="both",
+        start_time=datetime(1970, 1, 5, 9, 20, tzinfo=UTC),
+        end_time=datetime(1970, 1, 5, 10, 50, tzinfo=UTC),
+    )
+    db_session.add_all([les1, les2])
+    await db_session.commit()
+
+    monkeypatch.setattr(
+        api,
+        "build_schedule_reminder_message",
+        lambda *args, **kwargs: (
+            "Upcoming class: Physics",
+            "Body",
+            "",
+            {},
+            {"en": "Upcoming class: Physics"},
+            {"en": "Body"},
+            "",
+        ),
+    )
+
+    locked_keys: list[str] = []
+
+    async def _spy_lock(db: object, dedupe_key: str) -> None:
+        locked_keys.append(dedupe_key)
+
+    monkeypatch.setattr(api, "lock_notification_dedupe", _spy_lock)
+
+    request = SimpleNamespace(headers={"Accept-Language": "en"})
+    await call_injected(
+        api.check_schedule_and_generate,
+        request,
+        Response(),
+        lookahead_minutes=120,
+        user=user,
+        provides={"AsyncDatabaseSession": db_session},
+    )
+
+    rows = await _load_user_notifications(db_session, user.id)
+    assert len(rows) == 1
+    assert locked_keys == [f"schedule-check:{user.id}"]
+
+    await call_injected(
+        api.check_schedule_and_generate,
+        request,
+        Response(),
+        lookahead_minutes=120,
+        user=user,
+        provides={"AsyncDatabaseSession": db_session},
+    )
+
+    rows_after = await _load_user_notifications(db_session, user.id)
+    assert len(rows_after) == 1
+    assert locked_keys == [
+        f"schedule-check:{user.id}",
+        f"schedule-check:{user.id}",
+    ]
