@@ -213,6 +213,8 @@ local-key operations and S3 behavior are unchanged.
 | `VAPID_PRIVATE_KEY` | VAPID private key for WebPush | Empty |
 | `NOTIFICATIONS_RETENTION_DAYS` | Days to keep notification history | `90` |
 
+In the Helm chart, `smtp.host`, `smtp.port`, `smtp.security`, `smtp.user` and `smtp.from` render `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURITY`, `SMTP_USER` and `MAIL_FROM`, and `webPush.publicKey` and `webPush.subject` render `VAPID_PUBLIC_KEY` and `VAPID_SUBJECT`, for the backend and the outbox worker. `SMTP_PASSWORD_FILE` and `VAPID_PRIVATE_KEY_FILE` point to the `smtp-password` and `vapid-private-key` keys of the application Secret ([chart README](charts/university-ecosystem/README.md#mail-and-web-push)).
+
 ---
 
 ## 🌐 Environment

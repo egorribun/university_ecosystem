@@ -178,6 +178,40 @@ tree. Its release SHA and frontend digest must exactly match the immutable
 release inputs; `backend.env.CWV_*` overrides are not part of the deployment
 contract.
 
+## Mail and Web Push
+
+The API will not start in staging or production without a mail server, and both
+the API and the outbox worker send mail. Declare it in values:
+
+```yaml
+smtp:
+  host: smtp.example.org
+  port: 587            # the NetworkPolicy opens exactly this port
+  security: starttls   # or ssl; "none" is refused outside development
+  user: university-mailer
+  from: "University <no-reply@university.example.org>"
+  egressCIDRs: ["192.0.2.25/32"]
+```
+
+A relay inside the cluster is named by `smtp.namespaceSelector` and
+`smtp.podSelector` instead of `smtp.egressCIDRs`. Staging and production refuse
+to render without `smtp.host` and `smtp.from`, and any environment refuses a host
+whose peer is not declared. The password of `smtp.user` is the `smtp-password` key
+of `applicationSecrets.existingSecret`; the chart does not take it as a value, so a
+chart-owned Secret cannot authenticate. Leave `smtp.user` empty for a relay that
+needs no login.
+
+Web Push is off while `webPush.publicKey` is empty. To turn it on, set
+`webPush.publicKey` and `webPush.subject` (`mailto:…` or `https://…`; required in
+staging and production) and put the private key in the `vapid-private-key` key of
+the application Secret. The API signs test and broadcast pushes and the outbox
+worker delivers them, so both mount the key.
+
+`.github/scripts/deploy-helm.sh` fills these values from `SMTP_HOST`,
+`SMTP_PORT`, `SMTP_SECURITY`, `SMTP_USER`, `MAIL_FROM`, `SMTP_EGRESS_CIDRS`,
+`VAPID_PUBLIC_KEY` and `VAPID_SUBJECT`; a staging or production release stops
+without `SMTP_HOST` and `MAIL_FROM`.
+
 ## Existing Secret contract
 
 `university-application` must contain:
@@ -190,7 +224,9 @@ contract.
 - `mfa-email-delivery-keks`, `mfa-email-delivery-active-kek-id`;
 - `mfa-trusted-device-hmac-keys`, `mfa-trusted-device-active-hmac-key-id`;
 - `cwv-manual-tester-user-ids`, `minio-access-key`, `minio-secret-key`, and
-  `temporal-api-key`.
+  `temporal-api-key`;
+- `smtp-password` when `smtp.user` is set, and `vapid-private-key` when
+  `webPush.publicKey` is set (see [Mail and Web Push](#mail-and-web-push)).
 
 `university-connections` must contain `database-url`, `migration-database-url`,
 `redis-backend-url`, `redis-gateway-url`, `rate-limit-storage-uri`, `redis-revocation-url`,
@@ -246,6 +282,13 @@ When the KEDA PostgreSQL scaler is enabled, its `TriggerAuthentication` reads
 the key configured by `connections.kedaPostgresqlURLKey` from
 `connections.existingSecret` with the scaler parameter `connection`.
 
+With `keda.enabled=true`, the NATS scalers read the monitoring port of the
+in-chart NATS, which takes no credential, and the Redis scaler reads the in-chart
+Redis. The chart admits the KEDA operator on NATS 8222 and Redis 6379 only.
+`keda.operator.namespaceSelector` and `keda.operator.podSelector` name it (by
+default the namespace `keda` and the pod label `app=keda-operator`); change them
+when KEDA is installed elsewhere.
+
 The backend upload path is explicitly S3-compatible in staging and production:
 `backend.config.storageBackend` must be `s3` or `minio`, the bucket must be
 non-empty, the endpoint must use HTTPS, and `storageS3BaseURL` must be the
@@ -261,6 +304,13 @@ MinIO to another S3 provider, follow
 [`docs/runbooks/s3-seaweedfs-cutover.md`](../../docs/runbooks/s3-seaweedfs-cutover.md)
 and retain the old data until inventory, private-access, URL, and
 backup-restore gates pass.
+
+The API and the outbox worker read and delete the same objects, so the chart
+gives both the same `STORAGE_*` settings and S3 key files. Their NetworkPolicies
+follow `backend.config.storageS3EndpointURL`: an in-cluster service (a single-label
+host, or one under the release namespace) must name its port in the URL and is
+reached only on the pods labelled `app.kubernetes.io/name=minio`; an external
+endpoint must use TCP 443, which the public HTTPS rule already covers.
 
 When `fileProcessor.config.minioEndpoint` names an endpoint outside the release
 namespace, the chart requires owner-verified TCP/443 CIDRs in
@@ -279,6 +329,13 @@ stable for an environment (the release script derives it from the HTTPS API
 host) and treat it as non-secret configuration. Revoked token JTIs and
 capability replay nonces use the dedicated persistent revocation Redis
 store, not the evictable application cache.
+
+That store runs one replica with a PodDisruptionBudget of `minAvailable: 1`, so
+`kubectl drain` stops at its node on purpose: while the store is away, signed-in
+requests are refused. To drain that node, delete the budget
+(`kubectl -n <namespace> delete pdb -l app.kubernetes.io/name=revocation-redis`),
+drain, and wait until the store is ready again. The revocation-store step of the
+next release creates the budget again.
 
 In development, the gateway's `JWKS_ENDPOINT` uses the in-cluster backend HTTP
 service so the local chart remains self-contained. In staging and production,
@@ -343,6 +400,20 @@ file-processor before retiring the old CA. Never set `InsecureSkipVerify` or
 Render `deploymentContract.enabled=true` separately to obtain the machine-
 readable Secret names and required key sets; deployment validation checks that
 contract against the existing Secrets. Keep it false in the installed release.
+
+## Migration Secret and ServiceAccount annotations
+
+When the chart owns the application Secret (`applicationSecrets.existingSecret`
+empty, development only), the migration Job runs before Helm has created that
+Secret. The chart therefore renders a second Secret with only the keys the Job
+reads, as a `pre-install,pre-upgrade` hook that is removed once the hooks have
+succeeded.
+
+`<component>.serviceAccount.annotations` (a map of strings; for `backend`,
+`gateway`, `frontend`, `wsHub`, `fileProcessor`, `outboxWorker`, `backup` and
+`partitionMaintenance`) is copied to that component's ServiceAccount, for example
+`eks.amazonaws.com/role-arn` for an IAM role. No other ServiceAccount field can be
+set from values.
 
 ## Safe render and release sequence
 

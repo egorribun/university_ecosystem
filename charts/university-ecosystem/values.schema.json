@@ -3,6 +3,18 @@
   "type": "object",
   "additionalProperties": false,
   "definitions": {
+    "componentServiceAccount": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "annotations": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        }
+      }
+    },
     "secretDataKey": {
       "type": "string",
       "minLength": 1,
@@ -502,6 +514,65 @@
     }
   },
   "properties": {
+    "smtp": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "host": {
+          "type": "string",
+          "pattern": "^[^\\s/:@]*$"
+        },
+        "port": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535
+        },
+        "security": {
+          "type": "string",
+          "enum": ["starttls", "ssl", "none"]
+        },
+        "user": {
+          "type": "string",
+          "pattern": "^[^\\r\\n]*$"
+        },
+        "from": {
+          "type": "string",
+          "pattern": "^[^\\r\\n]*$"
+        },
+        "egressCIDRs": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "namespaceSelector": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "podSelector": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "webPush": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "publicKey": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]*={0,2}$"
+        },
+        "subject": {
+          "type": "string",
+          "pattern": "^$|^mailto:[^\\s@<>]+@[^\\s@<>]+$|^https://[^\\s/]+[^\\s]*$"
+        }
+      }
+    },
     "fullnameOverride": {
       "type": "string",
       "maxLength": 63,
@@ -882,6 +953,9 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "serviceAccount": {
+          "$ref": "#/definitions/componentServiceAccount"
+        },
         "enabled": {
           "type": "boolean"
         },
@@ -946,6 +1020,9 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "serviceAccount": {
+          "$ref": "#/definitions/componentServiceAccount"
+        },
         "enabled": {
           "type": "boolean"
         },
@@ -1004,6 +1081,9 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "serviceAccount": {
+          "$ref": "#/definitions/componentServiceAccount"
+        },
         "replicaCount": {
           "type": "integer",
           "minimum": 1
@@ -1189,6 +1269,9 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "serviceAccount": {
+          "$ref": "#/definitions/componentServiceAccount"
+        },
         "replicaCount": {
           "type": "integer",
           "minimum": 1
@@ -1214,6 +1297,9 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "serviceAccount": {
+          "$ref": "#/definitions/componentServiceAccount"
+        },
         "replicaCount": {
           "type": "integer",
           "minimum": 1
@@ -1288,6 +1374,9 @@
         "config"
       ],
       "properties": {
+        "serviceAccount": {
+          "$ref": "#/definitions/componentServiceAccount"
+        },
         "enabled": {
           "type": "boolean"
         },
@@ -1464,6 +1553,9 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "serviceAccount": {
+          "$ref": "#/definitions/componentServiceAccount"
+        },
         "enabled": {
           "type": "boolean"
         },
@@ -1475,7 +1567,18 @@
           "$ref": "#/definitions/image"
         },
         "service": {
-          "$ref": "#/definitions/service"
+          "allOf": [
+            {
+              "$ref": "#/definitions/service"
+            },
+            {
+              "properties": {
+                "port": {
+                  "const": 50051
+                }
+              }
+            }
+          ]
         },
         "resources": {
           "$ref": "#/definitions/resources"
@@ -1539,6 +1642,9 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "serviceAccount": {
+          "$ref": "#/definitions/componentServiceAccount"
+        },
         "enabled": {
           "type": "boolean"
         },

@@ -2488,6 +2488,9 @@ def test_rendered_helm_services_and_scalers_target_real_pods() -> None:
     ]
     assert migration_container["image"].endswith(":contract-sha")
     migration_env = {entry["name"]: entry for entry in migration_container["env"]}
+    # The chart's own Secret does not exist yet at pre-install time, so the job
+    # reads its keys from a hook copy of it.
+    migration_secret = f"{application_secret}-migration"
     _assert_secret_file_values(
         migration_env,
         connections_secret,
@@ -2499,7 +2502,7 @@ def test_rendered_helm_services_and_scalers_target_real_pods() -> None:
     )
     _assert_secret_file_values(
         migration_env,
-        application_secret,
+        migration_secret,
         {
             "SECRET_KEY": "jwt-secret",
             "AUDIT_LOG_SECRET": "audit-log-secret",
@@ -2518,7 +2521,7 @@ def test_rendered_helm_services_and_scalers_target_real_pods() -> None:
         migration_spec,
         migration_container,
         connections_secret,
-        application_secret,
+        migration_secret,
         MIGRATION_CONNECTION_SECRET_KEYS,
         MIGRATION_APPLICATION_SECRET_KEYS,
     )
@@ -3389,7 +3392,8 @@ def test_infra_override_preserves_base_images_and_replaces_host_ports() -> None:
     services = compose["services"]
 
     assert "caddy" not in services
-    assert set(services["nats"]) == {"ports"}
+    assert set(services["nats"]) == {"ports", "networks"}
+    assert services["nats"]["networks"] == ["published_ports"]
     assert "ports: !override" in source
     assert (
         services["elasticsearch"]["image"]

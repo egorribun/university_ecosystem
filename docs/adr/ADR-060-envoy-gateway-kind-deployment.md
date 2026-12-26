@@ -119,6 +119,9 @@ The edge-to-pod hop needs NetworkPolicies the chart does not render
 backend on their exact ports, and backend and outbox-worker to the object store. They
 are additive and select the chart's own labels. Two tests fail when the chart learns
 these paths, so the supplementary files are deleted then.
+Since 2026-12-26 the chart opens the object store itself (the API and the outbox
+worker reach the in-cluster endpoint of `backend.config.storageS3EndpointURL` on its
+port), so that supplementary policy is deleted and only the Envoy rules remain.
 
 ### 3. Upload limits
 
@@ -349,6 +352,7 @@ Gateway API bundle (v1.6.1) stays paired with Envoy Gateway 1.9.x.
 7. A chart workload for notifications-worker, an `ALLOWED_HOSTS` value, a tenant
    bootstrap step in the Helm migration Job and in-cluster S3 egress in the chart's
    NetworkPolicies would remove most supplementary files. Which of these are v1.1?
+   In-cluster S3 egress is in the chart since 2026-12-26.
    The first real run added two chart-level findings. Pods got service-link
    variables, so a Service named `flagd` made the migration Job fail on
    `FLAGD_PORT`; the chart's pods now set `enableServiceLinks: false` and the overlay

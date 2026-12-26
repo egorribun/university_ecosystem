@@ -8,8 +8,9 @@
 #   blast radius to the specific component's permissions.
 #
 # IRSA annotation (EKS): attach an IAM role to the service account for AWS service
-# access (S3, SSM, Secrets Manager) without static credentials. Set
-#   serviceAccount.roleArn in values.yaml per component.
+# access (S3, SSM, Secrets Manager) without static credentials. Set it per
+# component, for example
+#   backend.serviceAccount.annotations."eks.amazonaws.com/role-arn".
 
 {{- $componentValuesKeys := dict
   "backend" "backend"

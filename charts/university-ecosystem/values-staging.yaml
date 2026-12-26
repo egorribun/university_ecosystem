@@ -165,6 +165,12 @@ outboxWorker:
     digest: REQUIRED_SHA256_DIGEST
     pullPolicy: Always
 
+# Outgoing mail. The release pipeline replaces both markers from SMTP_HOST and
+# MAIL_FROM and declares the NetworkPolicy peer of the server.
+smtp:
+  host: REQUIRED_SMTP_HOST
+  from: REQUIRED_MAIL_FROM
+
 ingress:
   enabled: true
   className: nginx

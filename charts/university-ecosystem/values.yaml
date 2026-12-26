@@ -248,9 +248,9 @@ backend:
     # Empty disables the Elasticsearch integration. Production URLs must use
     # HTTPS; the application validates this at startup.
     elasticsearchURL: ""
-    # User uploads use the local static directory only in development. Release
-    # environments must select S3/MinIO so the read-only container root is not
-    # used as durable storage. Credentials come from applicationSecrets.
+    # Local static uploads are for development only (a per-pod emptyDir, gone
+    # with the pod). Release environments must select S3/MinIO for durable
+    # storage; the credentials come from applicationSecrets.
     storageBackend: "static"
     storageS3Bucket: ""
     storageS3Region: ""
@@ -437,7 +437,7 @@ fileProcessor:
     tag: ""  # empty = Chart.AppVersion; "latest" rejected by Kyverno
   service:
     type: ClusterIP
-    port: 50051
+    port: 50051 # fixed: the server listens here, gateway and policies dial it
   resources:
     requests:
       cpu: 250m
@@ -956,10 +956,14 @@ keda:
     secretName: "redis-credentials"
     secretPasswordKey: "redis-password"
 
-  natsAuth:
-    enabled: false
-    secretName: "nats-credentials"  # pragma: allowlist secret
-    secretTokenKey: "nats-token"  # pragma: allowlist secret
+  # The NetworkPolicy peer of the KEDA operator, which reads queue lag from the
+  # in-chart NATS monitoring port and Redis. NATS serves monitoring without a
+  # credential, so the NATS scaler takes none.
+  operator:
+    namespaceSelector:
+      kubernetes.io/metadata.name: keda
+    podSelector:
+      app: keda-operator
 
   backend:
     enabled: true
@@ -977,7 +981,7 @@ keda:
       enabled: true
       monitoringEndpoint: ""
       stream: "TASK_QUEUE"
-      consumer: "backend-worker"
+      consumer: "python-worker"
       lagThreshold: 25
 
   fileProcessor:
@@ -1039,6 +1043,35 @@ hibernation:
       enabled: true
       minReplicasDay: 2
       maxReplicasDay: 10
+
+# Outgoing mail of the backend and the outbox worker (password reset, e-mail
+# change, MFA codes, notifications). Staging and production refuse to render
+# without a host and a sender; an empty host renders no SMTP setting at all.
+smtp:
+  host: ""
+  # The NetworkPolicy opens exactly this port.
+  port: 587
+  # starttls or ssl; "none" is for development only.
+  security: starttls
+  # Set only for a server that needs a login. Its password is the smtp-password
+  # key of applicationSecrets.existingSecret, never a chart value.
+  user: ""
+  from: ""
+  # Declare the peer of the NetworkPolicy, one of the two forms. A server
+  # outside the cluster by its addresses (IPv4 /8 to /32, IPv6 /16 to /128):
+  egressCIDRs: []
+  # A relay inside the cluster by the labels of its namespace and of its pods:
+  namespaceSelector: {}
+  podSelector: {}
+
+# Web Push (VAPID). The API signs test and broadcast pushes and the outbox
+# worker delivers them. An empty publicKey keeps push off. The private key is the
+# vapid-private-key key of applicationSecrets.existingSecret.
+webPush:
+  publicKey: ""
+  # A mailto: address or https URL the push services may contact; staging and
+  # production require it with a public key.
+  subject: ""
 
 # Daily partition retention (app/services/partition_manager.py). Creates upcoming
 # audit and notification partitions and prunes expired ones. Only the schema owner

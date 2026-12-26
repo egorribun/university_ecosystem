@@ -101,6 +101,12 @@ STAGING_OVERRIDES: dict[str, Any] = {
     "networkPolicy.gatewayJWKS.egressCIDRs[0]": "192.0.2.0/24",
     "networkPolicy.fileProcessorHTTPSEgress.egressCIDRs[0]": "192.0.2.0/24",
     "networkPolicy.outboxWorkerHTTPSEgress.egressCIDRs[0]": "192.0.2.0/24",
+    "smtp.host": "smtp.staging.example.org",
+    "smtp.user": "university-mailer",
+    "smtp.from": "no-reply@university.staging.example.org",
+    "smtp.egressCIDRs[0]": "192.0.2.0/24",
+    "webPush.publicKey": "BStagingContractPublicPoint",
+    "webPush.subject": "mailto:admin@university.staging.example.org",
     "cwv.deploymentRunID": 0,
     "cwv.deploymentRunAttempt": 0,
 }

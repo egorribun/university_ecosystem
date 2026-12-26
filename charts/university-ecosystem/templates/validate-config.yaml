@@ -178,7 +178,7 @@
 {{- if ne (len $mfaSecretKeys) (len (uniq $mfaSecretKeys)) -}}
   {{- fail "MFA Secret key names must be pairwise unique" -}}
 {{- end -}}
-{{- $fixedApplicationSecretKeys := list "jwt-secret" "jwt-rsa-private-key" "jwt-rsa-public-key" "internal-hmac-secret" "ws-hub-internal-secret" "csrf-hmac-secret" "elasticsearch-password" "spicedb-preshared-key" "audit-log-secret" "token-hmac-secret" "idempotency-hmac-secret" "minio-access-key" "minio-secret-key" "temporal-api-key" -}}
+{{- $fixedApplicationSecretKeys := list "jwt-secret" "jwt-rsa-private-key" "jwt-rsa-public-key" "internal-hmac-secret" "ws-hub-internal-secret" "csrf-hmac-secret" "elasticsearch-password" "spicedb-preshared-key" "audit-log-secret" "token-hmac-secret" "idempotency-hmac-secret" "minio-access-key" "minio-secret-key" "temporal-api-key" "smtp-password" "vapid-private-key" -}}
 {{- range $mfaSecretKey := $mfaSecretKeys -}}
   {{- if has $mfaSecretKey $fixedApplicationSecretKeys -}}
     {{- fail "MFA Secret key names must not collide with fixed application Secret keys" -}}
@@ -554,5 +554,29 @@
   {{- include "university-ecosystem.validateEgressCIDRs" (dict "path" "temporal.server.jwks.egressCIDRs" "cidrs" $temporal.jwks.egressCIDRs) -}}
   {{- if and .Values.fileProcessor.enabled (or (ne .Values.fileProcessor.config.temporalHost "temporal:7233") .Values.fileProcessor.config.temporalTLSDisabled) -}}
     {{- fail "temporal.server.enabled requires fileProcessor.config.temporalHost=temporal:7233 and temporalTLSDisabled=false" -}}
+  {{- end -}}
+{{- end -}}
+{{- /* Mail: the API does not start in staging and production without a server, and
+       both Python workloads send mail (app/core/config/notifications.py). */ -}}
+{{- if has .Values.global.environment (list "staging" "production") -}}
+  {{- if not .Values.smtp.host -}}
+    {{- fail "smtp.host must name the mail server in staging/production" -}}
+  {{- end -}}
+  {{- if not (contains "@" .Values.smtp.from) -}}
+    {{- fail "smtp.from must be the sender address of the deployment in staging/production" -}}
+  {{- end -}}
+  {{- if eq .Values.smtp.security "none" -}}
+    {{- fail "smtp.security must be starttls or ssl in staging/production" -}}
+  {{- end -}}
+  {{- if and .Values.webPush.publicKey (not .Values.webPush.subject) -}}
+    {{- fail "webPush.subject (mailto: or https:) must be set with webPush.publicKey in staging/production" -}}
+  {{- end -}}
+{{- end -}}
+{{- if not .Values.applicationSecrets.existingSecret -}}
+  {{- if and .Values.smtp.host .Values.smtp.user -}}
+    {{- fail "applicationSecrets.existingSecret is required with smtp.user (the SMTP password is never a chart value)" -}}
+  {{- end -}}
+  {{- if .Values.webPush.publicKey -}}
+    {{- fail "applicationSecrets.existingSecret is required with webPush.publicKey (the VAPID private key is never a chart value)" -}}
   {{- end -}}
 {{- end -}}

@@ -35,10 +35,15 @@ This directory declares `external-secrets.io/v1` `ExternalSecret` manifests cove
 - mfa-trusted-device-hmac-keys
 - minio-access-key
 - minio-secret-key
+- smtp-password
 - spicedb-preshared-key
 - temporal-api-key
 - token-hmac-secret
+- vapid-private-key
 - ws-hub-internal-secret
+
+`smtp-password` is read only when `smtp.user` is set, and `vapid-private-key` only
+when `webPush.publicKey` is set; the check renders staging with both.
 
 ### `university-connections` from `university/connections`
 

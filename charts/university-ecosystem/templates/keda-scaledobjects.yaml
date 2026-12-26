@@ -1,6 +1,6 @@
 {{- if .Values.keda.enabled -}}
 
-{{- if .Values.keda.outboxWorker.enabled -}}
+{{- if and .Values.outboxWorker.enabled .Values.keda.outboxWorker.enabled -}}
 {{- $outboxHibernated := and .Values.hibernation.enabled .Values.hibernation.workloads.outboxWorker.enabled -}}
 apiVersion: keda.sh/v1alpha1
 kind: ScaledObject

@@ -357,11 +357,8 @@ def test_default_and_layered_stacks_isolate_frontend_and_keep_local_access(
         assert networks[network_name].get("internal") is True
     assert _network_names(services["revocation-valkey"]) == {"revocation_net"}
 
-    frontend_ports = {
-        (binding.get("host_ip"), str(binding.get("published")), int(binding["target"]))
-        for binding in services["frontend"]["ports"]
-    }
-    assert frontend_ports == {("127.0.0.1", "8081", 3000)}
+    # The frontend is served through Caddy; its own segment cannot publish a port.
+    assert not services["frontend"].get("ports")
 
     expected_host_ports = {
         **storage_host_ports,
@@ -445,8 +442,13 @@ def test_default_and_layered_stacks_isolate_frontend_and_keep_local_access(
         assert "service_net" in temporal_networks
         assert "service_net" in _network_names(services["file-processor"])
 
-    # Keep SeaweedFS on its existing private application network.
-    assert _network_names(services["minio"]) == {"service_net"}
+    # Keep SeaweedFS on its private application network; only the infrastructure
+    # override adds the network its loopback publication needs.
+    assert _network_names(services["minio"]) == (
+        {"service_net", "published_ports"}
+        if "docker-compose.infra.yml" in files
+        else {"service_net"}
+    )
     storage_ports = {
         (binding.get("host_ip"), str(binding.get("published")), int(binding["target"]))
         for binding in services["minio"].get("ports", [])
@@ -454,6 +456,34 @@ def test_default_and_layered_stacks_isolate_frontend_and_keep_local_access(
     assert storage_ports == (
         {("127.0.0.1", "9000", 9000)} if "docker-compose.infra.yml" in files else set()
     )
+
+
+@pytest.mark.parametrize(
+    "files", [pytest.param(stack.values[0], id=str(stack.id)) for stack in _STACKS]
+)
+def test_every_published_port_is_on_a_network_that_can_publish_it(
+    tmp_path: Path, files: tuple[str, ...]
+) -> None:
+    """Docker binds no host port for a container on internal networks only."""
+    production = "docker-compose.prod.yml" in files
+    model: dict[str, Any] = _rendered(
+        tmp_path,
+        "published-ports",
+        *files,
+        profiles=("prod",) if production else (),
+        environment_overrides=(
+            _production_secret_source_overrides(tmp_path) if production else None
+        ),
+    )
+    networks = model["networks"]
+    unreachable = {
+        name: sorted(_network_names(service))
+        for name, service in model["services"].items()
+        if service.get("ports")
+        and not service.get("network_mode")
+        and all(networks[net].get("internal") for net in _network_names(service))
+    }
+    assert unreachable == {}
 
 
 @pytest.mark.parametrize(

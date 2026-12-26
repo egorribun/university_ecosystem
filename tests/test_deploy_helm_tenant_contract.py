@@ -117,6 +117,8 @@ def _environment(environment: str) -> dict[str, str]:
                 "REDIS_IMAGE_DIGEST": _DIGEST,
                 "REDIS_METRICS_IMAGE_DIGEST": _DIGEST,
                 "NATS_IMAGE_DIGEST": _DIGEST,
+                "SMTP_HOST": "smtp.campus.example.org",
+                "MAIL_FROM": "no-reply@campus.example.org",
                 "GITHUB_RUN_ID": "1",
                 "GITHUB_RUN_ATTEMPT": "1",
             }

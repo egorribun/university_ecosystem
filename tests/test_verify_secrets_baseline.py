@@ -71230,7 +71230,11 @@ def _shardctl_source_if_current(path: str, actual: bytes) -> bytes:
 
 
 def _shardctl_live_bytes() -> bytes:
-    return (_CLEANUP1212_ROOT / _SHARDCTL_CONTRACT).read_bytes()
+    # The newer helmplatform layer restores its predecessor first.
+    return _helmplatform_source_if_current(
+        _SHARDCTL_CONTRACT,
+        (_CLEANUP1212_ROOT / _SHARDCTL_CONTRACT).read_bytes(),
+    )
 
 
 def test_shardctl_restores_the_exact_predecessor() -> None:
@@ -71675,6 +71679,8 @@ _TEMPORALCHART_REVERSALS = {
 
 
 def _temporalchart_source_predecessor(path: str, actual: bytes) -> bytes:
+    # The newer helmplatform layer restores its exact predecessor first.
+    actual = _helmplatform_source_if_current(path, actual)
     pins = _TEMPORALCHART_PINS.get(path)
     if isinstance(actual, _ProjectedDigest) or pins is None:
         return actual
@@ -71694,6 +71700,8 @@ def _temporalchart_source_predecessor(path: str, actual: bytes) -> bytes:
 
 
 def _temporalchart_source_if_current(path: str, actual: bytes) -> bytes:
+    # The newer helmplatform layer restores its exact predecessor first.
+    actual = _helmplatform_source_if_current(path, actual)
     if (
         not isinstance(actual, _ProjectedDigest)
         and path in _TEMPORALCHART_PINS
@@ -71704,7 +71712,10 @@ def _temporalchart_source_if_current(path: str, actual: bytes) -> bytes:
 
 
 def _temporalchart_live_bytes(path: str) -> bytes:
-    return (_CLEANUP1212_ROOT / path).read_bytes()
+    # The newer helmplatform layer restores its predecessor first.
+    return _helmplatform_source_if_current(
+        path, (_CLEANUP1212_ROOT / path).read_bytes()
+    )
 
 
 def test_temporalchart_restores_the_exact_predecessors() -> None:
@@ -71768,3 +71779,935 @@ def test_temporalchart_structural_checks_decide_for_a_pinned_edit(
     )
     with pytest.raises(AssertionError, match="SHA-256 changed"):
         _temporalchart_source_predecessor(path, changed)
+
+
+# The start of the Helm release and the repairs for running on a server change
+# the deploy script, the chart, Compose and their contracts. No line that
+# carries an identity is added. This newest layer heads the source chain and
+# gives every older layer the exact previous bytes.
+# path -> (exact predecessor digest, exact current digest)
+_HELMPLATFORM_PINS = {
+    ".github/scripts/deploy-helm.sh": (
+        bytes.fromhex(
+            "72 e2 c1 b5 44 4a 45 bc f4 72 d8 9e 8f 6f ce 76"
+            " b0 f4 c4 b0 dc 69 cb b3 85 a3 ce 6f b1 bb b5 24"
+        ),
+        bytes.fromhex(
+            "6b f9 dc 06 74 b0 dd a7 32 cf 0e 30 e9 78 4c 76"
+            " 42 6c 75 69 3d 1d cc 90 45 a5 2e fb 6a a9 8f 9c"
+        ),
+    ),
+    "charts/university-ecosystem/templates/backend-deployment.yaml": (
+        bytes.fromhex(
+            "89 c1 f5 8e c8 67 ee 13 f8 25 dc 88 4d 86 ac 64"
+            " 36 fe 1e 8b ff a8 f8 c0 ef fc c9 b8 55 83 d4 3e"
+        ),
+        bytes.fromhex(
+            "ef da c0 35 f6 c6 43 a9 c6 78 cc 4f 62 33 d6 bd"
+            " 3d 10 c7 96 d3 ce d3 56 96 40 38 88 12 b0 ae fd"
+        ),
+    ),
+    "charts/university-ecosystem/values-staging.yaml": (
+        bytes.fromhex(
+            "36 2a bc 50 f6 5f 2d d1 d7 f7 13 6a 4e b3 7c 2f"
+            " ae da b6 95 9d d7 6e 35 41 5a 74 e1 ca d6 8a 31"
+        ),
+        bytes.fromhex(
+            "94 3a de 3b cd 3b e3 39 08 47 7b 1c 2b d3 f4 7e"
+            " cc ed 4d b6 e8 2b 33 2f 33 09 67 cd d0 cd ee f4"
+        ),
+    ),
+    "charts/university-ecosystem/values.schema.json": (
+        bytes.fromhex(
+            "53 7b dc 7e 71 a0 ae cf 9d 14 42 96 9e 90 a1 ed"
+            " 4e a8 37 d7 16 4f 4d be 90 7d 64 03 c4 cc 15 f9"
+        ),
+        bytes.fromhex(
+            "c3 5c eb c5 08 5c 08 3d 9c 13 db ba ae f8 13 2b"
+            " 7e 7f 77 56 6a dd c0 34 19 48 16 b0 37 2b 4b 10"
+        ),
+    ),
+    "charts/university-ecosystem/values.yaml": (
+        bytes.fromhex(
+            "1d 89 e3 e7 7e 71 b8 94 09 9a d0 ce 25 75 3d dc"
+            " 37 77 3c cc c3 ae bb 83 2a 0a 20 69 c6 c1 72 4d"
+        ),
+        bytes.fromhex(
+            "f5 4b 30 0c 94 a8 9e 83 4f 49 d7 32 21 4f d1 3e"
+            " a9 6a 48 97 da 44 f4 98 90 a4 24 7c bd 0a 8c c3"
+        ),
+    ),
+    "docker-compose.yml": (
+        bytes.fromhex(
+            "7a 70 f7 23 67 1e 95 d1 26 72 69 c5 29 1f 82 b5"
+            " e0 e9 11 c1 4d c6 97 fd fc 08 4d c1 ce d9 7a 00"
+        ),
+        bytes.fromhex(
+            "56 82 79 ed b4 64 61 00 17 bf 91 12 cb 3d d2 9d"
+            " d2 b4 a4 cb eb 20 07 2e a9 e8 64 74 77 fe 27 22"
+        ),
+    ),
+    "scripts/quality/helm_rendered_target_overlay.py": (
+        bytes.fromhex(
+            "40 7b 4d b4 8d 68 f0 9e 15 05 e6 5a 9e fc ed 3e"
+            " 11 8f c5 72 4f 03 f8 3c 3f 25 e4 4a 06 0e 5e d9"
+        ),
+        bytes.fromhex(
+            "8a 1a bb 4e 36 2b 6a 21 8c c0 cf 4e f2 34 84 da"
+            " 19 16 96 26 eb 9a ab e8 96 5f 79 58 76 e5 86 16"
+        ),
+    ),
+    "tests/test_docker_startup_contracts.py": (
+        bytes.fromhex(
+            "7c 0d 03 a7 3e f2 a1 2f 3a 7d 96 41 49 2e 92 f9"
+            " dc 38 bc 4d eb 5a ae 5e e3 87 ad a4 57 cd a3 3d"
+        ),
+        bytes.fromhex(
+            "98 70 4f f9 49 69 29 4b aa ec f4 cf 74 a5 39 74"
+            " 66 08 a6 ad a5 c6 2b b8 97 81 8e 57 00 f1 8c b2"
+        ),
+    ),
+    "tests/test_helm_staging_contract.py": (
+        bytes.fromhex(
+            "87 24 a2 57 f3 7b 28 2e 75 be 89 d2 ad 15 c2 96"
+            " cb 66 be 3d b4 43 b9 1d aa e4 5c cf 80 1a 30 ac"
+        ),
+        bytes.fromhex(
+            "14 19 59 f5 05 18 15 d4 7d f8 29 9d d8 b1 c8 b0"
+            " 51 42 2c 2e b7 b7 c4 29 94 d2 83 0d fb cf 3d 90"
+        ),
+    ),
+    "tests/test_mfa_helm_contract.py": (
+        bytes.fromhex(
+            "ca c1 a7 fd fa 31 6a be d3 ed 37 d3 8e 1d 2f cf"
+            " bc 2b 58 b2 d1 85 9d 65 8f 53 25 36 db ca 18 8c"
+        ),
+        bytes.fromhex(
+            "cc b6 54 cc ef c9 8b 4a 63 e6 2a 73 8b 42 e2 fb"
+            " a2 f1 58 c4 8d 75 98 eb 6b 63 34 cb cf 41 e6 ea"
+        ),
+    ),
+}
+# path -> (current fragment, predecessor fragment) pairs, applied in order.
+_HELMPLATFORM_REVERSALS = {
+    ".github/scripts/deploy-helm.sh": (
+        (
+            (
+                b"    OTLP_ENDPOINT MINIO_ENDPOINT TEMPORAL_HOST REDIS_IMAGE_DIGEST\n"
+                b"    REDIS_METRICS_IMAGE_DIGEST NATS_IMAGE_DIGEST SMTP_HOST MAIL_FROM\n"
+                b"  )\n"
+            ),
+            (
+                b"    OTLP_ENDPOINT MINIO_ENDPOINT TEMPORAL_HOST REDIS_IMAGE_DIGEST\n"
+                b"    REDIS_METRICS_IMAGE_DIGEST NATS_IMAGE_DIGEST\n"
+                b"  )\n"
+            ),
+        ),
+        (
+            (
+                b"    es_out_idx=$((es_out_idx + 1))\n"
+                b"  done\n"
+                b"  # Outgoing mail and Web Push. Unset optional inputs keep the values file and the\n"
+                b"  # chart defaults; the SMTP password and the VAPID private key stay in the\n"
+                b"  # application Secret. --set-literal: a sender name may hold commas or braces.\n"
+                b'  release_args+=(--set-literal "smtp.host=$SMTP_HOST" --set-literal "smtp.from=$MAIL_FROM")\n'
+                b'  if [[ -n "${SMTP_PORT:-}" ]]; then\n'
+                b'    if [[ ! "$SMTP_PORT" =~ ^[0-9]{1,5}$ ]]; then\n'
+                b'      echo "SMTP_PORT must be a TCP port number." >&2\n'
+                b"      exit 1\n"
+                b"    fi\n"
+                b'    release_args+=(--set "smtp.port=$SMTP_PORT")\n'
+                b"  fi\n"
+                b'  case "${SMTP_SECURITY:-}" in\n'
+                b'    "") ;;\n'
+                b'    starttls | ssl) release_args+=(--set-string "smtp.security=$SMTP_SECURITY") ;;\n'
+                b"    *)\n"
+                b'      echo "SMTP_SECURITY must be starttls or ssl." >&2\n'
+                b"      exit 1\n"
+                b"      ;;\n"
+                b"  esac\n"
+                b'  if [[ -n "${SMTP_USER:-}" ]]; then\n'
+                b'    release_args+=(--set-literal "smtp.user=$SMTP_USER")\n'
+                b"  fi\n"
+                b'  if [[ -n "${VAPID_PUBLIC_KEY:-}" ]]; then\n'
+                b'    release_args+=(--set-literal "webPush.publicKey=$VAPID_PUBLIC_KEY")\n'
+                b"  fi\n"
+                b'  if [[ -n "${VAPID_SUBJECT:-}" ]]; then\n'
+                b'    release_args+=(--set-literal "webPush.subject=$VAPID_SUBJECT")\n'
+                b"  fi\n"
+                b"  IFS=',' read -r -a smtp_egress_cidrs <<< \"${SMTP_EGRESS_CIDRS:-}\"\n"
+                b"  smtp_out_idx=0\n"
+                b'  for index in "${!smtp_egress_cidrs[@]}"; do\n'
+                b'    cidr="${smtp_egress_cidrs[$index]//[[:space:]]/}"\n'
+                b'    [[ -n "$cidr" ]] || continue\n'
+                b'    release_args+=(--set-string "smtp.egressCIDRs[$smtp_out_idx]=$cidr")\n'
+                b"    smtp_out_idx=$((smtp_out_idx + 1))\n"
+                b"  done\n"
+                b"fi\n"
+                b'if [[ "$DEPLOY_ENVIRONMENT" == "staging" ]]; then\n'
+            ),
+            (
+                b"    es_out_idx=$((es_out_idx + 1))\n"
+                b"  done\n"
+                b"fi\n"
+                b'if [[ "$DEPLOY_ENVIRONMENT" == "staging" ]]; then\n'
+            ),
+        ),
+    ),
+    "charts/university-ecosystem/templates/backend-deployment.yaml": (
+        (
+            (
+                b"{{- end -}}\n"
+                b'{{- $applicationSecretKeys = (concat $applicationSecretKeys (include "university-ecosystem.deliverySecretKeys" . | fromJsonArray)) -}}\n'
+                b"apiVersion: apps/v1\n"
+            ),
+            (b"{{- end -}}\napiVersion: apps/v1\n"),
+        ),
+        (
+            (
+                b"          env:\n"
+                b'            {{- $deliveryNames := include "university-ecosystem.deliveryEnvNames" . | fromJsonArray }}\n'
+                b"            {{- range $key, $value := .Values.backend.env }}\n"
+                b'            {{- if and (ne (upper $key) "HOME") (not (has $key $deliveryNames)) (not (has $key (list "DATABASE_URL" "CACHE_REDIS_URL" "REVOCATION_REDIS_URL" "RATE_LIMIT_STORAGE_BACKEND" "RATE_LIMIT_STORAGE_URI" "RATE_LIMIT_STORAGE_URI_FILE" "NATS_URL" "NATS_AUTH_TOKEN" "ENVIRONMENT" "TRUSTED_PROXIES" "ACCESS_TOKEN_EXPIRE_MINUTES" "SECRET_KEY" "ALGORITHM" "JWT_AUDIENCE" "JWT_ISSUER" "JWT_PRIVATE_KEY_PATH" "INTERNAL_HMAC_SECRET" "WS_HUB_INTERNAL_SECRET" "INTERNAL_AUTH_TOKEN" "CSRF_HMAC_SECRET" "ELASTICSEARCH_PASSWORD" "SPICEDB_PRESHARED_KEY" "AUDIT_LOG_SECRET" "TOKEN_HMAC_SECRET" "IDEMPOTENCY_HMAC_SECRET" "CWV_RUM_SIGNING_SECRET" "CWV_MANUAL_TESTER_USER_IDS" "CWV_RUM_ENABLED" "CWV_RELEASE_SHA" "CWV_FRONTEND_IMAGE_DIGEST" "CWV_DEPLOYMENT_RUN_ID" "CWV_DEPLOYMENT_RUN_ATTEMPT" "CWV_DEPLOYMENT_URL" "CWV_DEPLOYED_AT" "CWV_ALLOWED_ORIGINS" "CWV_EXPORT_OIDC_ENABLED" "CWV_EXPORT_OIDC_REPOSITORY" "CWV_EXPORT_OIDC_WORKFLOW_REF" "CWV_EXPORT_OIDC_SUBJECT" "MFA_TOTP_ENCRYPTION_KEYS" "MFA_TOTP_ACTIVE_ENCRYPTION_KEY_ID" "MFA_EMAIL_OTP_HMAC_KEYS" "MFA_EMAIL_OTP_ACTIVE_HMAC_KEY_ID" "MFA_EMAIL_DELIVERY_KEKS" "MFA_EMAIL_DELIVERY_ACTIVE_KEK_ID" "STORAGE_BACKEND" "STORAGE_S3_BUCKET" "STORAGE_S3_REGION" "STORAGE_S3_ACCESS_KEY_ID" "STORAGE_S3_SECRET_ACCESS_KEY" "STORAGE_S3_ENDPOINT_URL" "STORAGE_S3_BASE_URL" "MINIO_SECURE" "ELASTICSEARCH_URL" "EVENT_FILE_SCANNER_ENABLED" "EVENT_FILE_SCANNER_HOST" "EVENT_FILE_SCANNER_PORT" "APP_BASE_URL" "FRONTEND_ORIGIN" "FRONTEND_ORIGINS" "CAMPUS_TIMEZONE" "MVP_TENANT_ID" "CWV_RUM_SIGNING_SECRET_FILE" "CWV_MANUAL_TESTER_USER_IDS_FILE" "DATABASE_URL_FILE" "CACHE_REDIS_URL_FILE" "REVOCATION_REDIS_URL_FILE" "NATS_URL_FILE" "NATS_AUTH_TOKEN_FILE" "SECRET_KEY_FILE" "INTERNAL_HMAC_SECRET_FILE" "WS_HUB_INTERNAL_SECRET_FILE" "INTERNAL_AUTH_TOKEN_FILE" "CSRF_HMAC_SECRET_FILE" "ELASTICSEARCH_PASSWORD_FILE" "SPICEDB_PRESHARED_KEY_FILE" "AUDIT_LOG_SECRET_FILE" "TOKEN_HMAC_SECRET_FILE" "IDEMPOTENCY_HMAC_SECRET_FILE" "MFA_TOTP_ENCRYPTION_KEYS_FILE" "MFA_TOTP_ACTIVE_ENCRYPTION_KEY_ID_FILE" "MFA_EMAIL_OTP_HMAC_KEYS_FILE" "MFA_EMAIL_OTP_ACTIVE_HMAC_KEY_ID_FILE" "MFA_EMAIL_DELIVERY_KEKS_FILE" "MFA_EMAIL_DELIVERY_ACTIVE_KEK_ID_FILE" "MFA_TRUSTED_DEVICE_HMAC_KEYS_FILE" "MFA_TRUSTED_DEVICE_ACTIVE_HMAC_KEY_ID_FILE" "STORAGE_S3_ACCESS_KEY_ID_FILE" "STORAGE_S3_SECRET_ACCESS_KEY_FILE"))) (not (has (upper $key) (list "RATE_LIMIT_STORAGE_BACKEND" "RATE_LIMIT_STORAGE_URI" "RATE_LIMIT_STORAGE_URI_FILE" "INTERNAL_HTTP_MTLS_ENABLED" "INTERNAL_HTTP_MTLS_SERVER_SPIFFE_ID" "INTERNAL_HTTP_MTLS_ALLOWED_CLIENT_SPIFFE_IDS" "SPIFFE_ENDPOINT_SOCKET"))) }}\n'
+                b"            - name: {{ $key }}\n"
+            ),
+            (
+                b"          env:\n"
+                b"            {{- range $key, $value := .Values.backend.env }}\n"
+                b'            {{- if and (ne (upper $key) "HOME") (not (has $key (list "DATABASE_URL" "CACHE_REDIS_URL" "REVOCATION_REDIS_URL" "RATE_LIMIT_STORAGE_BACKEND" "RATE_LIMIT_STORAGE_URI" "RATE_LIMIT_STORAGE_URI_FILE" "NATS_URL" "NATS_AUTH_TOKEN" "ENVIRONMENT" "TRUSTED_PROXIES" "ACCESS_TOKEN_EXPIRE_MINUTES" "SECRET_KEY" "ALGORITHM" "JWT_AUDIENCE" "JWT_ISSUER" "JWT_PRIVATE_KEY_PATH" "INTERNAL_HMAC_SECRET" "WS_HUB_INTERNAL_SECRET" "INTERNAL_AUTH_TOKEN" "CSRF_HMAC_SECRET" "ELASTICSEARCH_PASSWORD" "SPICEDB_PRESHARED_KEY" "AUDIT_LOG_SECRET" "TOKEN_HMAC_SECRET" "IDEMPOTENCY_HMAC_SECRET" "CWV_RUM_SIGNING_SECRET" "CWV_MANUAL_TESTER_USER_IDS" "CWV_RUM_ENABLED" "CWV_RELEASE_SHA" "CWV_FRONTEND_IMAGE_DIGEST" "CWV_DEPLOYMENT_RUN_ID" "CWV_DEPLOYMENT_RUN_ATTEMPT" "CWV_DEPLOYMENT_URL" "CWV_DEPLOYED_AT" "CWV_ALLOWED_ORIGINS" "CWV_EXPORT_OIDC_ENABLED" "CWV_EXPORT_OIDC_REPOSITORY" "CWV_EXPORT_OIDC_WORKFLOW_REF" "CWV_EXPORT_OIDC_SUBJECT" "MFA_TOTP_ENCRYPTION_KEYS" "MFA_TOTP_ACTIVE_ENCRYPTION_KEY_ID" "MFA_EMAIL_OTP_HMAC_KEYS" "MFA_EMAIL_OTP_ACTIVE_HMAC_KEY_ID" "MFA_EMAIL_DELIVERY_KEKS" "MFA_EMAIL_DELIVERY_ACTIVE_KEK_ID" "STORAGE_BACKEND" "STORAGE_S3_BUCKET" "STORAGE_S3_REGION" "STORAGE_S3_ACCESS_KEY_ID" "STORAGE_S3_SECRET_ACCESS_KEY" "STORAGE_S3_ENDPOINT_URL" "STORAGE_S3_BASE_URL" "MINIO_SECURE" "ELASTICSEARCH_URL" "EVENT_FILE_SCANNER_ENABLED" "EVENT_FILE_SCANNER_HOST" "EVENT_FILE_SCANNER_PORT" "APP_BASE_URL" "FRONTEND_ORIGIN" "FRONTEND_ORIGINS" "CAMPUS_TIMEZONE" "MVP_TENANT_ID" "CWV_RUM_SIGNING_SECRET_FILE" "CWV_MANUAL_TESTER_USER_IDS_FILE" "DATABASE_URL_FILE" "CACHE_REDIS_URL_FILE" "REVOCATION_REDIS_URL_FILE" "NATS_URL_FILE" "NATS_AUTH_TOKEN_FILE" "SECRET_KEY_FILE" "INTERNAL_HMAC_SECRET_FILE" "WS_HUB_INTERNAL_SECRET_FILE" "INTERNAL_AUTH_TOKEN_FILE" "CSRF_HMAC_SECRET_FILE" "ELASTICSEARCH_PASSWORD_FILE" "SPICEDB_PRESHARED_KEY_FILE" "AUDIT_LOG_SECRET_FILE" "TOKEN_HMAC_SECRET_FILE" "IDEMPOTENCY_HMAC_SECRET_FILE" "MFA_TOTP_ENCRYPTION_KEYS_FILE" "MFA_TOTP_ACTIVE_ENCRYPTION_KEY_ID_FILE" "MFA_EMAIL_OTP_HMAC_KEYS_FILE" "MFA_EMAIL_OTP_ACTIVE_HMAC_KEY_ID_FILE" "MFA_EMAIL_DELIVERY_KEKS_FILE" "MFA_EMAIL_DELIVERY_ACTIVE_KEK_ID_FILE" "MFA_TRUSTED_DEVICE_HMAC_KEYS_FILE" "MFA_TRUSTED_DEVICE_ACTIVE_HMAC_KEY_ID_FILE" "STORAGE_S3_ACCESS_KEY_ID_FILE" "STORAGE_S3_SECRET_ACCESS_KEY_FILE"))) (not (has (upper $key) (list "RATE_LIMIT_STORAGE_BACKEND" "RATE_LIMIT_STORAGE_URI" "RATE_LIMIT_STORAGE_URI_FILE" "INTERNAL_HTTP_MTLS_ENABLED" "INTERNAL_HTTP_MTLS_SERVER_SPIFFE_ID" "INTERNAL_HTTP_MTLS_ALLOWED_CLIENT_SPIFFE_IDS" "SPIFFE_ENDPOINT_SOCKET"))) }}\n'
+                b"            - name: {{ $key }}\n"
+            ),
+        ),
+        (
+            (
+                b'              value: {{ printf "/run/secrets/%s/%s" $applicationSecret "minio-secret-key" | quote }}\n'
+                b"            {{- end }}\n"
+                b'            {{- with include "university-ecosystem.deliveryEnv" (dict "root" . "applicationSecret" $applicationSecret) }}\n'
+                b"            # Outgoing mail and Web Push.\n"
+                b"            {{- . | nindent 12 }}\n"
+                b"            {{- end }}\n"
+                b"            - name: MINIO_SECURE\n"
+            ),
+            (
+                b'              value: {{ printf "/run/secrets/%s/%s" $applicationSecret "minio-secret-key" | quote }}\n'
+                b"            {{- end }}\n"
+                b"            - name: MINIO_SECURE\n"
+            ),
+        ),
+        (
+            (
+                b"              mountPath: /app/cache\n"
+                b'            {{- if eq .Values.backend.config.storageBackend "static" }}\n'
+                b"            - name: app-static\n"
+                b"              mountPath: /app/app/static\n"
+                b"            {{- end }}\n"
+                b'            {{- include "university-ecosystem.secretVolumeMounts" (dict "secrets" (list (dict "id" "connections" "secretName" $connectionSecret "keys" $connectionSecretKeys) (dict "id" "application" "secretName" $applicationSecret "keys" $applicationSecretKeys))) | nindent 12 }}\n'
+            ),
+            (
+                b"              mountPath: /app/cache\n"
+                b'            {{- include "university-ecosystem.secretVolumeMounts" (dict "secrets" (list (dict "id" "connections" "secretName" $connectionSecret "keys" $connectionSecretKeys) (dict "id" "application" "secretName" $applicationSecret "keys" $applicationSecretKeys))) | nindent 12 }}\n'
+            ),
+        ),
+        (
+            (
+                b"            sizeLimit: 256Mi\n"
+                b'        {{- if eq .Values.backend.config.storageBackend "static" }}\n'
+                b"        # Development only: uploads stay in this pod and vanish with it.\n"
+                b"        - name: app-static\n"
+                b"          emptyDir:\n"
+                b"            sizeLimit: 256Mi\n"
+                b"        {{- end }}\n"
+                b'        {{- include "university-ecosystem.secretVolumes" (dict "secrets" (list (dict "id" "connections" "secretName" $connectionSecret "keys" $connectionSecretKeys) (dict "id" "application" "secretName" $applicationSecret "keys" $applicationSecretKeys))) | nindent 8 }}\n'
+            ),
+            (
+                b"            sizeLimit: 256Mi\n"
+                b'        {{- include "university-ecosystem.secretVolumes" (dict "secrets" (list (dict "id" "connections" "secretName" $connectionSecret "keys" $connectionSecretKeys) (dict "id" "application" "secretName" $applicationSecret "keys" $applicationSecretKeys))) | nindent 8 }}\n'
+            ),
+        ),
+    ),
+    "charts/university-ecosystem/values-staging.yaml": (
+        (
+            (
+                b"    pullPolicy: Always\n"
+                b"\n"
+                b"# Outgoing mail. The release pipeline replaces both markers from SMTP_HOST and\n"
+                b"# MAIL_FROM and declares the NetworkPolicy peer of the server.\n"
+                b"smtp:\n"
+                b"  host: REQUIRED_SMTP_HOST\n"
+                b"  from: REQUIRED_MAIL_FROM\n"
+                b"\n"
+                b"ingress:\n"
+            ),
+            (b"    pullPolicy: Always\n\ningress:\n"),
+        ),
+    ),
+    "charts/university-ecosystem/values.schema.json": (
+        (
+            (
+                b'  "definitions": {\n'
+                b'    "componentServiceAccount": {\n'
+                b'      "type": "object",\n'
+                b'      "additionalProperties": false,\n'
+                b'      "properties": {\n'
+                b'        "annotations": {\n'
+                b'          "type": "object",\n'
+                b'          "additionalProperties": {\n'
+                b'            "type": "string"\n'
+                b"          }\n"
+                b"        }\n"
+                b"      }\n"
+                b"    },\n"
+                b'    "secretDataKey": {\n'
+            ),
+            (b'  "definitions": {\n    "secretDataKey": {\n'),
+        ),
+        (
+            (
+                b'  "properties": {\n'
+                b'    "smtp": {\n'
+                b'      "type": "object",\n'
+                b'      "additionalProperties": false,\n'
+                b'      "properties": {\n'
+                b'        "host": {\n'
+                b'          "type": "string",\n'
+                b'          "pattern": "^[^\\\\s/:@]*$"\n'
+                b"        },\n"
+                b'        "port": {\n'
+                b'          "type": "integer",\n'
+                b'          "minimum": 1,\n'
+                b'          "maximum": 65535\n'
+                b"        },\n"
+                b'        "security": {\n'
+                b'          "type": "string",\n'
+                b'          "enum": ["starttls", "ssl", "none"]\n'
+                b"        },\n"
+                b'        "user": {\n'
+                b'          "type": "string",\n'
+                b'          "pattern": "^[^\\\\r\\\\n]*$"\n'
+                b"        },\n"
+                b'        "from": {\n'
+                b'          "type": "string",\n'
+                b'          "pattern": "^[^\\\\r\\\\n]*$"\n'
+                b"        },\n"
+                b'        "egressCIDRs": {\n'
+                b'          "type": "array",\n'
+                b'          "items": {\n'
+                b'            "type": "string"\n'
+                b"          }\n"
+                b"        },\n"
+                b'        "namespaceSelector": {\n'
+                b'          "type": "object",\n'
+                b'          "additionalProperties": {\n'
+                b'            "type": "string"\n'
+                b"          }\n"
+                b"        },\n"
+                b'        "podSelector": {\n'
+                b'          "type": "object",\n'
+                b'          "additionalProperties": {\n'
+                b'            "type": "string"\n'
+                b"          }\n"
+                b"        }\n"
+                b"      }\n"
+                b"    },\n"
+                b'    "webPush": {\n'
+                b'      "type": "object",\n'
+                b'      "additionalProperties": false,\n'
+                b'      "properties": {\n'
+                b'        "publicKey": {\n'
+                b'          "type": "string",\n'
+                b'          "pattern": "^[A-Za-z0-9_-]*={0,2}$"\n'
+                b"        },\n"
+                b'        "subject": {\n'
+                b'          "type": "string",\n'
+                b'          "pattern": "^$|^mailto:[^\\\\s@<>]+@[^\\\\s@<>]+$|^https://[^\\\\s/]+[^\\\\s]*$"\n'
+                b"        }\n"
+                b"      }\n"
+                b"    },\n"
+                b'    "fullnameOverride": {\n'
+            ),
+            (b'  "properties": {\n    "fullnameOverride": {\n'),
+        ),
+        (
+            (
+                b'    "backup": {\n'
+                b'      "type": "object",\n'
+                b'      "additionalProperties": false,\n'
+                b'      "properties": {\n'
+                b'        "serviceAccount": {\n'
+                b'          "$ref": "#/definitions/componentServiceAccount"\n'
+                b"        },\n"
+                b'        "enabled": {\n'
+                b'          "type": "boolean"\n'
+                b"        },\n"
+                b'        "schedule": {\n'
+            ),
+            (
+                b'    "backup": {\n'
+                b'      "type": "object",\n'
+                b'      "additionalProperties": false,\n'
+                b'      "properties": {\n'
+                b'        "enabled": {\n'
+                b'          "type": "boolean"\n'
+                b"        },\n"
+                b'        "schedule": {\n'
+            ),
+        ),
+        (
+            (
+                b'    "partitionMaintenance": {\n'
+                b'      "type": "object",\n'
+                b'      "additionalProperties": false,\n'
+                b'      "properties": {\n'
+                b'        "serviceAccount": {\n'
+                b'          "$ref": "#/definitions/componentServiceAccount"\n'
+                b"        },\n"
+                b'        "enabled": {\n'
+                b'          "type": "boolean"\n'
+                b"        },\n"
+                b'        "schedule": {\n'
+            ),
+            (
+                b'    "partitionMaintenance": {\n'
+                b'      "type": "object",\n'
+                b'      "additionalProperties": false,\n'
+                b'      "properties": {\n'
+                b'        "enabled": {\n'
+                b'          "type": "boolean"\n'
+                b"        },\n"
+                b'        "schedule": {\n'
+            ),
+        ),
+        (
+            (
+                b'    "backend": {\n'
+                b'      "type": "object",\n'
+                b'      "additionalProperties": false,\n'
+                b'      "properties": {\n'
+                b'        "serviceAccount": {\n'
+                b'          "$ref": "#/definitions/componentServiceAccount"\n'
+                b"        },\n"
+                b'        "replicaCount": {\n'
+                b'          "type": "integer",\n'
+                b'          "minimum": 1\n'
+                b"        },\n"
+            ),
+            (
+                b'    "backend": {\n'
+                b'      "type": "object",\n'
+                b'      "additionalProperties": false,\n'
+                b'      "properties": {\n'
+                b'        "replicaCount": {\n'
+                b'          "type": "integer",\n'
+                b'          "minimum": 1\n'
+                b"        },\n"
+            ),
+        ),
+        (
+            (
+                b'    "frontend": {\n'
+                b'      "type": "object",\n'
+                b'      "additionalProperties": false,\n'
+                b'      "properties": {\n'
+                b'        "serviceAccount": {\n'
+                b'          "$ref": "#/definitions/componentServiceAccount"\n'
+                b"        },\n"
+                b'        "replicaCount": {\n'
+                b'          "type": "integer",\n'
+                b'          "minimum": 1\n'
+                b"        },\n"
+            ),
+            (
+                b'    "frontend": {\n'
+                b'      "type": "object",\n'
+                b'      "additionalProperties": false,\n'
+                b'      "properties": {\n'
+                b'        "replicaCount": {\n'
+                b'          "type": "integer",\n'
+                b'          "minimum": 1\n'
+                b"        },\n"
+            ),
+        ),
+        (
+            (
+                b'    "gateway": {\n'
+                b'      "type": "object",\n'
+                b'      "additionalProperties": false,\n'
+                b'      "properties": {\n'
+                b'        "serviceAccount": {\n'
+                b'          "$ref": "#/definitions/componentServiceAccount"\n'
+                b"        },\n"
+                b'        "replicaCount": {\n'
+                b'          "type": "integer",\n'
+                b'          "minimum": 1\n'
+                b"        },\n"
+            ),
+            (
+                b'    "gateway": {\n'
+                b'      "type": "object",\n'
+                b'      "additionalProperties": false,\n'
+                b'      "properties": {\n'
+                b'        "replicaCount": {\n'
+                b'          "type": "integer",\n'
+                b'          "minimum": 1\n'
+                b"        },\n"
+            ),
+        ),
+        (
+            (
+                b'        "config"\n'
+                b"      ],\n"
+                b'      "properties": {\n'
+                b'        "serviceAccount": {\n'
+                b'          "$ref": "#/definitions/componentServiceAccount"\n'
+                b"        },\n"
+                b'        "enabled": {\n'
+                b'          "type": "boolean"\n'
+                b"        },\n"
+            ),
+            (
+                b'        "config"\n'
+                b"      ],\n"
+                b'      "properties": {\n'
+                b'        "enabled": {\n'
+                b'          "type": "boolean"\n'
+                b"        },\n"
+            ),
+        ),
+        (
+            (
+                b'    "fileProcessor": {\n'
+                b'      "type": "object",\n'
+                b'      "additionalProperties": false,\n'
+                b'      "properties": {\n'
+                b'        "serviceAccount": {\n'
+                b'          "$ref": "#/definitions/componentServiceAccount"\n'
+                b"        },\n"
+                b'        "enabled": {\n'
+                b'          "type": "boolean"\n'
+                b"        },\n"
+                b'        "replicaCount": {\n'
+            ),
+            (
+                b'    "fileProcessor": {\n'
+                b'      "type": "object",\n'
+                b'      "additionalProperties": false,\n'
+                b'      "properties": {\n'
+                b'        "enabled": {\n'
+                b'          "type": "boolean"\n'
+                b"        },\n"
+                b'        "replicaCount": {\n'
+            ),
+        ),
+        (
+            (
+                b'        "image": {\n'
+                b'          "$ref": "#/definitions/image"\n'
+                b"        },\n"
+                b'        "service": {\n'
+                b'          "allOf": [\n'
+                b"            {\n"
+                b'              "$ref": "#/definitions/service"\n'
+                b"            },\n"
+                b"            {\n"
+                b'              "properties": {\n'
+                b'                "port": {\n'
+                b'                  "const": 50051\n'
+                b"                }\n"
+                b"              }\n"
+                b"            }\n"
+                b"          ]\n"
+                b"        },\n"
+                b'        "resources": {\n'
+                b'          "$ref": "#/definitions/resources"\n'
+                b"        },\n"
+                b'        "config": {\n'
+            ),
+            (
+                b'        "image": {\n'
+                b'          "$ref": "#/definitions/image"\n'
+                b"        },\n"
+                b'        "service": {\n'
+                b'          "$ref": "#/definitions/service"\n'
+                b"        },\n"
+                b'        "resources": {\n'
+                b'          "$ref": "#/definitions/resources"\n'
+                b"        },\n"
+                b'        "config": {\n'
+            ),
+        ),
+        (
+            (
+                b'    "outboxWorker": {\n'
+                b'      "type": "object",\n'
+                b'      "additionalProperties": false,\n'
+                b'      "properties": {\n'
+                b'        "serviceAccount": {\n'
+                b'          "$ref": "#/definitions/componentServiceAccount"\n'
+                b"        },\n"
+                b'        "enabled": {\n'
+                b'          "type": "boolean"\n'
+                b"        },\n"
+                b'        "replicaCount": {\n'
+            ),
+            (
+                b'    "outboxWorker": {\n'
+                b'      "type": "object",\n'
+                b'      "additionalProperties": false,\n'
+                b'      "properties": {\n'
+                b'        "enabled": {\n'
+                b'          "type": "boolean"\n'
+                b"        },\n"
+                b'        "replicaCount": {\n'
+            ),
+        ),
+    ),
+    "charts/university-ecosystem/values.yaml": (
+        (
+            (
+                b'    elasticsearchURL: ""\n'
+                b"    # Local static uploads are for development only (a per-pod emptyDir, gone\n"
+                b"    # with the pod). Release environments must select S3/MinIO for durable\n"
+                b"    # storage; the credentials come from applicationSecrets.\n"
+                b'    storageBackend: "static"\n'
+            ),
+            (
+                b'    elasticsearchURL: ""\n'
+                b"    # User uploads use the local static directory only in development. Release\n"
+                b"    # environments must select S3/MinIO so the read-only container root is not\n"
+                b"    # used as durable storage. Credentials come from applicationSecrets.\n"
+                b'    storageBackend: "static"\n'
+            ),
+        ),
+        (
+            (
+                b"    type: ClusterIP\n"
+                b"    port: 50051 # fixed: the server listens here, gateway and policies dial it\n"
+                b"  resources:\n"
+            ),
+            (b"    type: ClusterIP\n    port: 50051\n  resources:\n"),
+        ),
+        (
+            (
+                b"\n"
+                b"  # The NetworkPolicy peer of the KEDA operator, which reads queue lag from the\n"
+                b"  # in-chart NATS monitoring port and Redis. NATS serves monitoring without a\n"
+                b"  # credential, so the NATS scaler takes none.\n"
+                b"  operator:\n"
+                b"    namespaceSelector:\n"
+                b"      kubernetes.io/metadata.name: keda\n"
+                b"    podSelector:\n"
+                b"      app: keda-operator\n"
+                b"\n"
+            ),
+            (
+                b"\n"
+                b"  natsAuth:\n"
+                b"    enabled: false\n"
+                b'    secretName: "nats-credentials"  # pragma: allowlist secret\n'
+                b'    secretTokenKey: "nats-token"  # pragma: allowlist secret\n'
+                b"\n"
+            ),
+        ),
+        (
+            (
+                b'      stream: "TASK_QUEUE"\n'
+                b'      consumer: "python-worker"\n'
+                b"      lagThreshold: 25\n"
+            ),
+            (
+                b'      stream: "TASK_QUEUE"\n'
+                b'      consumer: "backend-worker"\n'
+                b"      lagThreshold: 25\n"
+            ),
+        ),
+        (
+            (
+                b"      maxReplicasDay: 10\n"
+                b"\n"
+                b"# Outgoing mail of the backend and the outbox worker (password reset, e-mail\n"
+                b"# change, MFA codes, notifications). Staging and production refuse to render\n"
+                b"# without a host and a sender; an empty host renders no SMTP setting at all.\n"
+                b"smtp:\n"
+                b'  host: ""\n'
+                b"  # The NetworkPolicy opens exactly this port.\n"
+                b"  port: 587\n"
+                b'  # starttls or ssl; "none" is for development only.\n'
+                b"  security: starttls\n"
+                b"  # Set only for a server that needs a login. Its password is the smtp-password\n"
+                b"  # key of applicationSecrets.existingSecret, never a chart value.\n"
+                b'  user: ""\n'
+                b'  from: ""\n'
+                b"  # Declare the peer of the NetworkPolicy, one of the two forms. A server\n"
+                b"  # outside the cluster by its addresses (IPv4 /8 to /32, IPv6 /16 to /128):\n"
+                b"  egressCIDRs: []\n"
+                b"  # A relay inside the cluster by the labels of its namespace and of its pods:\n"
+                b"  namespaceSelector: {}\n"
+                b"  podSelector: {}\n"
+                b"\n"
+                b"# Web Push (VAPID). The API signs test and broadcast pushes and the outbox\n"
+                b"# worker delivers them. An empty publicKey keeps push off. The private key is the\n"
+                b"# vapid-private-key key of applicationSecrets.existingSecret.\n"
+                b"webPush:\n"
+                b'  publicKey: ""\n'
+                b"  # A mailto: address or https URL the push services may contact; staging and\n"
+                b"  # production require it with a public key.\n"
+                b'  subject: ""\n'
+                b"\n"
+                b"# Daily partition retention (app/services/partition_manager.py). Creates upcoming\n"
+                b"# audit and notification partitions and prunes expired ones. Only the schema owner\n"
+            ),
+            (
+                b"      maxReplicasDay: 10\n"
+                b"\n"
+                b"# Daily partition retention (app/services/partition_manager.py). Creates upcoming\n"
+                b"# audit and notification partitions and prunes expired ones. Only the schema owner\n"
+            ),
+        ),
+    ),
+    "docker-compose.yml": (
+        (
+            (
+                b"      JWT_ISSUER: ${JWT_ISSUER:-university-ecosystem}\n"
+                b"    # No host port: the frontend segment is internal, so Caddy is its only way in.\n"
+                b"    networks:\n"
+            ),
+            (
+                b"      JWT_ISSUER: ${JWT_ISSUER:-university-ecosystem}\n"
+                b"    ports:\n"
+                b'      - "127.0.0.1:8081:3000"\n'
+                b"    networks:\n"
+            ),
+        ),
+    ),
+    "scripts/quality/helm_rendered_target_overlay.py": (
+        (
+            (
+                b'        ("--set", "fileProcessor.config.temporalAPIKey=ci-placeholder"),\n'
+                b"    )\n"
+                b"    for value in pair\n"
+                b"]\n"
+                b"_DELIVERY_ARGS = [\n"
+                b"    value\n"
+                b"    for pair in (\n"
+                b'        ("--set-string", "smtp.host=smtp.staging.example.org"),\n'
+                b'        ("--set-string", "smtp.user=university-mailer"),\n'
+                b'        ("--set-string", "smtp.from=no-reply@university.staging.example.org"),\n'
+                b'        ("--set-json", \'smtp.egressCIDRs=["192.0.2.0/24"]\'),\n'
+                b'        ("--set-string", "webPush.publicKey=BStagingContractPublicPoint"),\n'
+                b"        (\n"
+                b'            "--set-string",\n'
+                b'            "webPush.subject=mailto:admin@university.staging.example.org",\n'
+                b"        ),\n"
+                b"    )\n"
+                b"    for value in pair\n"
+                b"]\n"
+                b"API_VERSIONS = (\n"
+                b'    "gateway.networking.k8s.io/v1/Gateway",\n'
+                b'    "gateway.networking.k8s.io/v1/HTTPRoute",\n'
+                b'    "gateway.envoyproxy.io/v1alpha1/ClientTrafficPolicy",\n'
+            ),
+            (
+                b'        ("--set", "fileProcessor.config.temporalAPIKey=ci-placeholder"),\n'
+                b"    )\n"
+                b"    for value in pair\n"
+                b"]\n"
+                b"API_VERSIONS = (\n"
+                b'    "gateway.networking.k8s.io/v1/Gateway",\n'
+                b'    "gateway.networking.k8s.io/v1/HTTPRoute",\n'
+                b'    "gateway.envoyproxy.io/v1alpha1/ClientTrafficPolicy",\n'
+            ),
+        ),
+        (
+            (b"        *_staging_args(),\n        *_DELIVERY_ARGS,\n    ]\n"),
+            (b"        *_staging_args(),\n    ]\n"),
+        ),
+        (
+            (
+                b"        *_staging_args(),\n"
+                b"        *_DELIVERY_ARGS,\n"
+                b'        "--set-string",\n'
+            ),
+            (b'        *_staging_args(),\n        "--set-string",\n'),
+        ),
+    ),
+    "tests/test_docker_startup_contracts.py": (
+        (
+            (
+                b'    migration_env = {entry["name"]: entry for entry in migration_container["env"]}\n'
+                b"    # The chart's own Secret does not exist yet at pre-install time, so the job\n"
+                b"    # reads its keys from a hook copy of it.\n"
+                b'    migration_secret = f"{application_secret}-migration"\n'
+                b"    _assert_secret_file_values(\n"
+            ),
+            (
+                b'    migration_env = {entry["name"]: entry for entry in migration_container["env"]}\n'
+                b"    _assert_secret_file_values(\n"
+            ),
+        ),
+        (
+            (b"        migration_env,\n        migration_secret,\n        {\n"),
+            (b"        migration_env,\n        application_secret,\n        {\n"),
+        ),
+        (
+            (
+                b"        connections_secret,\n"
+                b"        migration_secret,\n"
+                b"        MIGRATION_CONNECTION_SECRET_KEYS,\n"
+            ),
+            (
+                b"        connections_secret,\n"
+                b"        application_secret,\n"
+                b"        MIGRATION_CONNECTION_SECRET_KEYS,\n"
+            ),
+        ),
+        (
+            (
+                b'    assert "caddy" not in services\n'
+                b'    assert set(services["nats"]) == {"ports", "networks"}\n'
+                b'    assert services["nats"]["networks"] == ["published_ports"]\n'
+                b'    assert "ports: !override" in source\n'
+            ),
+            (
+                b'    assert "caddy" not in services\n'
+                b'    assert set(services["nats"]) == {"ports"}\n'
+                b'    assert "ports: !override" in source\n'
+            ),
+        ),
+    ),
+    "tests/test_helm_staging_contract.py": (
+        (
+            (
+                b'        "cwv.exportOIDC.subject": "repo:example/university-ecosystem:environment:staging",\n'
+                b'        "smtp.host": "smtp.staging.example.org",\n'
+                b'        "smtp.user": "university-mailer",\n'
+                b'        "smtp.from": "no-reply@university.staging.example.org",\n'
+                b'        "webPush.publicKey": "BStagingContractPublicPoint",\n'
+                b'        "webPush.subject": "mailto:admin@university.staging.example.org",\n'
+                b"    }\n"
+            ),
+            (
+                b'        "cwv.exportOIDC.subject": "repo:example/university-ecosystem:environment:staging",\n'
+                b"    }\n"
+            ),
+        ),
+        (
+            (
+                b'        "networkPolicy.outboxWorkerHTTPSEgress.egressCIDRs",\n'
+                b'        "smtp.egressCIDRs",\n'
+                b"    ):\n"
+            ),
+            (b'        "networkPolicy.outboxWorkerHTTPSEgress.egressCIDRs",\n    ):\n'),
+        ),
+    ),
+    "tests/test_mfa_helm_contract.py": (
+        (
+            (
+                b'        "ELASTICSEARCH_EGRESS_CIDRS": "192.0.2.0/24",\n'
+                b'        "SMTP_HOST": "smtp.staging.example.org",\n'
+                b'        "MAIL_FROM": "no-reply@university.staging.example.org",\n'
+                b'        "SMTP_EGRESS_CIDRS": "192.0.2.0/24",\n'
+                b'        "FLAGD_HOST": "flagd.staging.internal",\n'
+            ),
+            (
+                b'        "ELASTICSEARCH_EGRESS_CIDRS": "192.0.2.0/24",\n'
+                b'        "FLAGD_HOST": "flagd.staging.internal",\n'
+            ),
+        ),
+    ),
+}
+
+
+def _helmplatform_source_predecessor(path: str, actual: bytes) -> bytes:
+    pins = _HELMPLATFORM_PINS.get(path)
+    if isinstance(actual, _ProjectedDigest) or pins is None:
+        return actual
+    previous, current = pins
+    digest = hashlib.sha256(actual).digest()
+    if digest == previous:
+        return actual
+    message = f"conditional disposition source file SHA-256 changed: {path}"
+    assert digest == current, message
+    restored = actual
+    for current_fragment, predecessor_fragment in _HELMPLATFORM_REVERSALS[path]:
+        assert restored.count(current_fragment) == 1, message
+        assert restored.count(predecessor_fragment) == 0, message
+        restored = restored.replace(current_fragment, predecessor_fragment, 1)
+    assert hashlib.sha256(restored).digest() == previous, message
+    return restored
+
+
+def _helmplatform_source_if_current(path: str, actual: bytes) -> bytes:
+    if (
+        not isinstance(actual, _ProjectedDigest)
+        and path in _HELMPLATFORM_PINS
+        and hashlib.sha256(actual).digest() == _HELMPLATFORM_PINS[path][1]
+    ):
+        return _helmplatform_source_predecessor(path, actual)
+    return actual
+
+
+def _helmplatform_live_bytes(path: str) -> bytes:
+    return (_CLEANUP1212_ROOT / path).read_bytes()
+
+
+def test_helmplatform_restores_the_exact_predecessors() -> None:
+    for path, (previous, current) in _HELMPLATFORM_PINS.items():
+        live = _helmplatform_live_bytes(path)
+        assert hashlib.sha256(live).digest() == current
+        restored = _helmplatform_source_predecessor(path, live)
+        assert hashlib.sha256(restored).digest() == previous
+        assert _helmplatform_source_predecessor(path, restored) == restored
+        assert _helmplatform_source_if_current(path, live) == restored
+        assert _helmplatform_source_if_current(path, restored) == restored
+        # An unknown generation passes through to the older layers unchanged.
+        assert _helmplatform_source_if_current(path, live + b"\n") == live + b"\n"
+    assert _helmplatform_source_predecessor("unrelated", b"same") == b"same"
+    assert _helmplatform_source_if_current("unrelated", b"same") == b"same"
+
+
+def test_helmplatform_layer_heads_the_source_chain() -> None:
+    # Every older layer sees the previous generation whatever path reaches it.
+    for path in _HELMPLATFORM_PINS:
+        live = _helmplatform_live_bytes(path)
+        restored = _helmplatform_source_predecessor(path, live)
+        assert restored != live
+        for layer in (
+            _temporalchart_source_if_current,
+            _temporalchart_source_predecessor,
+            _kindedge_source_if_current,
+            _kindedge_source_predecessor,
+        ):
+            assert layer(path, live) == layer(path, restored)
+
+
+@pytest.mark.parametrize(
+    ("path", "index"),
+    [
+        (path, index)
+        for path in sorted(_HELMPLATFORM_REVERSALS)
+        for index in range(len(_HELMPLATFORM_REVERSALS[path]))
+    ],
+)
+@pytest.mark.parametrize("mutation", ["duplicate", "missing", "moved"])
+def test_helmplatform_structural_checks_decide_for_a_pinned_edit(
+    path: str, index: int, mutation: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    actual = _helmplatform_live_bytes(path)
+    current_fragment, predecessor_fragment = _HELMPLATFORM_REVERSALS[path][index]
+    assert actual.count(current_fragment) == 1
+    if mutation == "duplicate":
+        changed = actual.replace(current_fragment, current_fragment * 2, 1)
+    elif mutation == "missing":
+        changed = actual.replace(current_fragment, b"", 1)
+    else:
+        changed = actual.replace(current_fragment, predecessor_fragment, 1)
+        changed += current_fragment
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _helmplatform_source_predecessor(path, changed)
+    previous, _ = _HELMPLATFORM_PINS[path]
+    # Pin the edited bytes as current so only the fragment checks decide.
+    monkeypatch.setitem(
+        _HELMPLATFORM_PINS, path, (previous, hashlib.sha256(changed).digest())
+    )
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _helmplatform_source_predecessor(path, changed)
