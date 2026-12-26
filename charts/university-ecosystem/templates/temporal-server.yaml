@@ -2,7 +2,7 @@
 {{- /*
 The PostgreSQL-backed Temporal server of the Compose stack. files/temporal/ holds
 byte copies of services/temporal/ and scripts/temporal/namespace-init.sh; only the
-database address and the history shard count are replaced here.
+database address, database TLS block and history shard count are replaced here.
 */}}
 {{- $server := .Values.temporal.server }}
 {{- $secretName := required "temporal.server.existingSecret must be set" $server.existingSecret }}
@@ -110,7 +110,7 @@ spec:
       containers:
         - name: temporal
           image: {{ $server.image | quote }}
-          imagePullPolicy: IfNotPresent
+          imagePullPolicy: Always
           command: ["/bin/sh", "-c"]
           args:
             - |
@@ -177,7 +177,7 @@ spec:
         # Ready only after the namespace is verified with an authenticated call.
         - name: namespace-init
           image: {{ $server.adminToolsImage | quote }}
-          imagePullPolicy: IfNotPresent
+          imagePullPolicy: Always
           command: ["/bin/sh", "-c"]
           args:
             - |

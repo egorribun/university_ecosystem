@@ -152,6 +152,7 @@ def test_pods_use_the_compose_images_and_are_hardened(
         assert spec["securityContext"]["runAsUser"] == 1000
         assert spec["automountServiceAccountToken"] is False
     for container in containers:
+        assert container["imagePullPolicy"] == "Always"
         context = container["securityContext"]
         assert context["readOnlyRootFilesystem"] is True
         assert context["allowPrivilegeEscalation"] is False
@@ -301,7 +302,9 @@ def test_unsafe_settings_fail_the_render(override: str, message: str) -> None:
     assert message in errors
 
 
-def _database_tls(docs: list[dict[str, Any]]) -> tuple[list[Any], dict[str, str], Any]:
+def _database_tls(
+    docs: list[dict[str, Any]],
+) -> tuple[list[dict[str, Any] | None], dict[str, str], dict[str, Any]]:
     # The staging values override the full name, so match by suffix.
     (config,) = [
         d["data"]
@@ -348,6 +351,15 @@ def test_database_tls_can_be_switched_off_only_in_development() -> None:
     stores, env, _ = _database_tls(docs)
     assert stores == [None, None]
     assert not [name for name in env if name.startswith("SQL_TLS")]
+
+
+def test_development_can_disable_database_host_verification_while_keeping_tls() -> None:
+    docs = _render(*ENABLED, "temporal.server.database.tls.hostVerification=false")
+    stores, env, _ = _database_tls(docs)
+    assert stores == [{"enabled": True, "enableHostVerification": False}] * 2
+    assert env["SQL_TLS"] == "true"
+    assert env["SQL_TLS_DISABLE_HOST_VERIFICATION"] == "true"
+    assert "SQL_TLS_CA_FILE" not in env
 
 
 def _render_profile(environment: str, *values: str) -> list[dict[str, Any]]:

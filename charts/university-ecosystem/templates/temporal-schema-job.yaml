@@ -90,7 +90,7 @@ spec:
       containers:
         - name: schema
           image: {{ $server.adminToolsImage | quote }}
-          imagePullPolicy: IfNotPresent
+          imagePullPolicy: Always
           command: ["/bin/sh", "-c"]
           args:
             - |
