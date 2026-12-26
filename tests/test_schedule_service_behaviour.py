@@ -8,10 +8,19 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, call, patch
 
 import pytest
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 
+from app import models
 from app.core.exceptions.domain import BusinessRuleViolation, EntityNotFound
+from app.models.domain_events import StoredEvent
+from app.repositories.unit_of_work import uow_from_session
 from app.schemas import schemas
-from app.services.schedule_optimizer import ScheduleItemInternal
+from app.services.notifications.schedule_changes import is_significant_change
+from app.services.schedule_optimizer import (
+    ScheduleItemInternal,
+    ScheduleOptimizerService,
+)
 from app.services.schedule_service import (
     InvalidScheduleTimeRangeError,
     ScheduleService,
@@ -206,9 +215,7 @@ async def test_update_schedule_not_found_raises_translated_message() -> None:
 
 
 @pytest.mark.asyncio
-async def test_update_schedule_normalizes_naive_time_but_keeps_aware_offset_payload() -> (
-    None
-):
+async def test_update_schedule_normalizes_naive_and_offset_times_to_utc() -> None:
     group_id = uuid.uuid4()
     schedule_id = uuid.uuid4()
     current = _make_schedule(group_id, schedule_id=schedule_id)
@@ -222,6 +229,8 @@ async def test_update_schedule_normalizes_naive_time_but_keeps_aware_offset_payl
 
     naive_start = datetime(2026, 9, 1, 8, 30)
     aware_start = datetime(2026, 9, 1, 11, 30, tzinfo=_PLUS_THREE)
+    utc_start = datetime(2026, 9, 1, 8, 30, tzinfo=UTC)
+    utc_data = schemas.ScheduleUpdate(start_time=utc_start)
 
     with patch("app.services.audit_service.get_secure_audit_service") as factory:
         factory.return_value.record_domain_event = AsyncMock()
@@ -235,12 +244,94 @@ async def test_update_schedule_normalizes_naive_time_but_keeps_aware_offset_payl
         )
         aware_payload = uow.schedules.update.await_args.args[1]
 
+        await service.update_schedule(schedule_id, utc_data)
+        utc_payload = uow.schedules.update.await_args.args[1]
+
     assert naive_payload.start_time == datetime(2026, 9, 1, 8, 30, tzinfo=UTC)
     assert naive_payload.start_time.tzinfo is UTC
-    assert aware_payload.start_time == aware_start
-    assert aware_payload.start_time.tzinfo == _PLUS_THREE
-    assert uow.groups.get.await_args_list == [call(group_id, with_for_update=True)] * 2
-    assert uow.commit.await_args_list == [call(), call()]
+    assert aware_payload.start_time == datetime(2026, 9, 1, 8, 30, tzinfo=UTC)
+    assert aware_payload.start_time.tzinfo is UTC
+    assert aware_payload.start_time.utcoffset() == timedelta(0)
+    assert utc_payload.start_time == utc_start
+    assert utc_payload.start_time.tzinfo is UTC
+    assert utc_payload is utc_data
+    assert uow.groups.get.await_args_list == [call(group_id, with_for_update=True)] * 3
+    assert uow.commit.await_args_list == [call()] * 3
+
+
+@pytest.mark.asyncio
+async def test_update_schedule_with_offset_stores_utc_and_emits_utc_event(
+    db_session: AsyncSession,
+) -> None:
+    group = models.Group(name="UTC-OFFSET-GROUP")
+    db_session.add(group)
+    await db_session.commit()
+
+    service = ScheduleService(uow_from_session(db_session), ScheduleOptimizerService())
+    schedule = await service.create_schedule(
+        schemas.ScheduleCreate(
+            group_id=group.id,
+            subject="Algebra",
+            weekday="monday",
+            start_time=datetime(1970, 1, 5, 9, 0, tzinfo=UTC),
+            end_time=datetime(1970, 1, 5, 10, 30, tzinfo=UTC),
+        ),
+        locale="en",
+    )
+
+    updated = await service.update_schedule(
+        schedule.id,
+        schemas.ScheduleUpdate(
+            start_time=datetime(1970, 1, 5, 12, 0, tzinfo=_PLUS_THREE),
+            end_time=datetime(1970, 1, 5, 13, 30, tzinfo=_PLUS_THREE),
+        ),
+    )
+
+    assert isinstance(updated.start_time, datetime)
+    assert isinstance(updated.end_time, datetime)
+    assert updated.start_time == datetime(1970, 1, 5, 9, 0, tzinfo=UTC)
+    assert updated.start_time.utcoffset() == timedelta(0)
+    assert updated.end_time == datetime(1970, 1, 5, 10, 30, tzinfo=UTC)
+    assert updated.end_time.utcoffset() == timedelta(0)
+
+    event = (
+        await db_session.execute(
+            select(StoredEvent)
+            .where(
+                StoredEvent.event_type == "SCHEDULE_UPDATED",
+                StoredEvent.aggregate_id == str(schedule.id),
+            )
+            .order_by(StoredEvent.sequence_number.desc())
+            .limit(1)
+        )
+    ).scalar_one()
+    assert event.payload["current_state"]["start_time"] == "1970-01-05T09:00:00+00:00"
+    assert event.payload["current_state"]["end_time"] == "1970-01-05T10:30:00+00:00"
+    # SQLite omits timezone offsets on read-back while PostgreSQL returns
+    # UTC-aware values.
+    aware_previous = {
+        **event.payload["previous_state"],
+        "start_time": "1970-01-05T09:00:00+00:00",
+        "end_time": "1970-01-05T10:30:00+00:00",
+    }
+    assert (
+        is_significant_change(aware_previous, event.payload["current_state"]) is False
+    )
+
+    updated2 = await service.update_schedule(
+        schedule.id,
+        schemas.ScheduleUpdate(
+            start_time=datetime(1970, 1, 5, 13, 0, tzinfo=_PLUS_THREE),
+            end_time=datetime(1970, 1, 5, 14, 30, tzinfo=_PLUS_THREE),
+        ),
+    )
+
+    assert isinstance(updated2.start_time, datetime)
+    assert isinstance(updated2.end_time, datetime)
+    assert updated2.start_time == datetime(1970, 1, 5, 10, 0, tzinfo=UTC)
+    assert updated2.start_time.utcoffset() == timedelta(0)
+    assert updated2.end_time == datetime(1970, 1, 5, 11, 30, tzinfo=UTC)
+    assert updated2.end_time.utcoffset() == timedelta(0)
 
 
 @pytest.mark.asyncio

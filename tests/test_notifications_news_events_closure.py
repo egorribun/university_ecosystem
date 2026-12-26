@@ -651,6 +651,14 @@ async def test_a_comment_is_announced_to_the_administrators(outbox) -> None:
     assert outbox.sent == {
         "title": "Comment on article: Headline",
         "body": "Comment\nComment from Ann Lee",
+        "title_translations": {
+            "ru": "Комментарий к новости: Заголовок",
+            "en": "Comment on article: Headline",
+        },
+        "body_translations": {
+            "ru": "Comment\nКомментарий от Ann Lee",
+            "en": "Comment\nComment from Ann Lee",
+        },
         "type": "news.comment",
         "url": _NEWS_URL,
         "tag": f"news-comment:{_PLAIN_ID}",
@@ -671,7 +679,17 @@ async def test_a_comment_is_announced_to_the_administrators(outbox) -> None:
                 "news_id": _ID,
             },
             "en",
-        )
+        ),
+        (
+            "news.comment",
+            {
+                "news_title": "Заголовок",
+                "comment_body": "Comment",
+                "user_name": "Ann Lee",
+                "news_id": _ID,
+            },
+            "ru",
+        ),
     ]
 
 

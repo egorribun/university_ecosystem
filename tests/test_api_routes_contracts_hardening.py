@@ -607,7 +607,14 @@ async def test_api_028_perf_015_check_schedule_avoids_n_plus_1_and_locks(
     )
     # 1 schedule query + 1 batched existing-notifications query (NOT 1 + 4 N+1 queries)
     assert len(execute_calls) == 2
-    lock_mock.assert_awaited_once()
+    expected_locks = [
+        (db, f"schedule-check:{user.id}"),
+        *(
+            (db, key)
+            for key in sorted(f"schedule-reminder:{les.id}" for les in lessons)
+        ),
+    ]
+    assert [item.args for item in lock_mock.await_args_list] == expected_locks
     assert create_mock.await_count == 4
 
 
