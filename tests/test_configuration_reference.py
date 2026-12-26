@@ -44,6 +44,7 @@ def test_configuration_reference_tracks_runtime_defaults_and_security_semantics(
         "ALGORITHM": "| `RS256` |",
         "MFA_CHALLENGE_TTL_SECONDS": "| `600`",
         "RATE_LIMIT_DEFAULT": "| `200/minute`",
+        "RATE_LIMIT_SEMANTIC_SEARCH": "| `30/minute`",
         "SPICEDB_PRESHARED_KEY": "| `development-preshared-key`",
         "OUTBOX_BATCH_SIZE": "| `20`",
         "EMBEDDED_CDC_OUTBOX_WORKER_ENABLED": "| `false` |",
@@ -75,6 +76,7 @@ def test_configuration_reference_tracks_runtime_defaults_and_security_semantics(
     assert "`HS256`" in document
     assert "development/testing only" in document
     assert "`NOTIFY_PROVIDER`" not in document
+    assert "`RATE_LIMIT_GRAPHQL`" not in document
     assert "`RETENTION_LOGS_DAYS`" not in document
     assert "`RETENTION_CHATS_DAYS`" not in document
 

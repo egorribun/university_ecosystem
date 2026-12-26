@@ -87,3 +87,23 @@ def test_rate_limit_views_handle_default_and_empty_values() -> None:
     assert settings.rate_limit_default_list == ["200/minute"]
     assert settings.rate_limit_sensitive_value == "5/minute"
     assert empty_sensitive.rate_limit_sensitive_value is None
+
+
+def test_semantic_search_rate_limit_replaces_retired_graphql_setting(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.core.config import Settings
+
+    assert "rate_limit_semantic_search" in _RateLimitSettings.model_fields
+    assert _RateLimitSettings().rate_limit_semantic_search == "30/minute"
+    assert "rate_limit_graphql" not in _RateLimitSettings.model_fields
+    assert "rate_limit_graphql" not in Settings.model_fields
+
+    monkeypatch.delenv("RATE_LIMIT_SEMANTIC_SEARCH", raising=False)
+    monkeypatch.setenv("RATE_LIMIT_GRAPHQL", "5/minute")
+    legacy_ignored = Settings(_env_file=None, _allow_missing=True)
+    assert legacy_ignored.rate_limit_semantic_search == "30/minute"
+
+    monkeypatch.setenv("RATE_LIMIT_SEMANTIC_SEARCH", "12/minute")
+    overridden = Settings(_env_file=None, _allow_missing=True)
+    assert overridden.rate_limit_semantic_search == "12/minute"
