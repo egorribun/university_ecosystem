@@ -16,6 +16,12 @@ import { http, HttpResponse } from "msw"
 import { expect, it, vi } from "vitest"
 import * as v from "valibot"
 
+// This test is about paging, not about typing. The real debounce timers would
+// end outside act() on a loaded machine, and the strict console fails the run.
+vi.mock("@/hooks/useDebounced", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/hooks/useDebounced")>()),
+  useDebounced: <T,>(value: T) => value,
+}))
 vi.mock("framer-motion", async () =>
   (await import("@/tests/helpers/framerMotionMock")).framerMotionMock()
 )
