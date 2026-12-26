@@ -199,7 +199,7 @@ def test_alembic_history_does_not_require_runtime_secrets() -> None:
     assert "Rev: 202612130001\nParent: 202611200001\n" in result.stdout
     assert "Rev: 202611200001\nParent: 202611020000\n" in result.stdout
     assert "Rev: 202611020000\nParent: <base>\n" in result.stdout
-    assert result.stdout.count("Rev: ") == 9
+    assert result.stdout.count("Rev: ") == 10
 
 
 @pytest.mark.parametrize("environment_name", ["staging", "development"])
