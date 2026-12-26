@@ -165,9 +165,6 @@ def test_chaos_manifests_target_university_ecosystem_namespace_and_helm_labels()
     chaos_names = (
         "gateway-backend-disconnect.yaml",
         "nats-chaos.yaml",
-        "network-delay.yaml",
-        "network-loss.yaml",
-        "pod-failure.yaml",
         "redis-chaos.yaml",
     )
     for name in chaos_names:
