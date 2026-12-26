@@ -1891,41 +1891,6 @@
       }
     },
     {
-      "path": ".github/workflows/cwv-field-certification.yml",
-      "name": "Field Core Web Vitals certification",
-      "owner": "@egorribun",
-      "events": [
-        {
-          "event": "workflow_dispatch",
-          "guard": "{\"inputs\":{\"deploy-run-attempt\":{\"description\":\"Exact staging deploy workflow run attempt\",\"required\":true,\"type\":\"string\"},\"deploy-run-id\":{\"description\":\"Successful staging deploy workflow run ID\",\"required\":true,\"type\":\"string\"},\"image-build-run-attempt\":{\"description\":\"Exact canonical image producer run attempt\",\"required\":true,\"type\":\"string\"},\"image-build-run-id\":{\"description\":\"Canonical six-image producer workflow run ID\",\"required\":true,\"type\":\"string\"},\"release-sha\":{\"description\":\"Exact protected-main commit deployed to staging\",\"required\":true,\"type\":\"string\"}}}"
-        }
-      ],
-      "jobs": {
-        "certify": {
-          "profile": "manual",
-          "check_name_template": "Certify staging field Core Web Vitals",
-          "expected_timeout_minutes": 30,
-          "expected_duration_seconds": 1800,
-          "guard": "${{ github.ref == 'refs/heads/main' }}",
-          "needs": [],
-          "artifacts": [
-            {
-              "name_pattern": "cwv-field-certificate-${{ inputs.release-sha }}-attempt-${{ github.run_attempt }}",
-              "path_pattern": "artifacts/cwv/certificate/**\nartifacts/cwv/deployment/**\nartifacts/cwv/provenance/**\n",
-              "required": false,
-              "provenance": "run_id_attempt"
-            }
-          ],
-          "retry_policy": {
-            "mode": "none",
-            "first_failure_preserved": true,
-            "classifier": "not_applicable",
-            "review_required": false
-          }
-        }
-      }
-    },
-    {
       "path": ".github/workflows/dast.yml",
       "name": "DAST — Nuclei + ZAP Scan",
       "owner": "@egorribun",
