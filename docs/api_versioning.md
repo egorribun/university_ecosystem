@@ -174,3 +174,27 @@ calls them must treat that as the integration being unavailable. The user fields
 `spotify_connected`, `spotify_display_name` and `spotify_is_connected` are gone
 from the user responses; a client treats a missing field as not connected. This
 exception does not authorize other breaking v1 changes.
+
+## One-time v1 removal exception: unused operations (2026-12-26)
+
+The owner decided to remove operations of the existing v1 API that the site never
+calls, together with the code only they used. A removed operation is no longer
+served and no replacement is offered. Its old address is answered like any other
+request without an operation of its own: HTTP 404 or 405, or, for
+`/schedule/ics`, which now falls under `/schedule/{id}`, an authentication or
+validation error. Removed:
+
+- `GET /api/v1/admin/audit/time-travel` (also without the `/api/v1` prefix).
+- `GET /api/v1/schedule/ics` (also without the `/api/v1` prefix). It is no
+  longer an anonymous read at the gateway.
+- `GET /api/v1/users/audit/export` (also without the `/api/v1` prefix).
+- `POST` and `DELETE /api/v1/users/me/cover` (also without the `/api/v1`
+  prefix). The user responses keep `cover_url`, so covers stored earlier are
+  still reported.
+- `POST /api/v1/push/broadcast` (also without the `/api/v1` prefix).
+  Release announcements stay at `POST /push/admin/releases`.
+- `POST /api/v1/push/admin/disable-user` (also without the `/api/v1` prefix).
+  The admin topic operations stay.
+
+This exception is limited to the operations listed here and does not authorize
+other breaking v1 changes.

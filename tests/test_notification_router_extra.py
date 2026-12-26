@@ -105,24 +105,6 @@ async def test_admin_get_user_topics_success(db_session):
 
 
 @pytest.mark.asyncio
-async def test_admin_disable_user_push_success(db_session):
-    admin = await create_test_user(db_session, email="admin2@example.com", role="admin")
-    target = await create_test_user(db_session, email="target2@example.com")
-    app.dependency_overrides[get_current_user] = lambda: admin
-
-    payload = {"user_id": str(target.id)}
-    headers = {"Authorization": "Bearer test"}
-    async with AsyncClient(
-        transport=ASGITransport(app=app), base_url="http://localhost"
-    ) as ac:
-        response = await ac.post(
-            "/api/v1/push/admin/disable-user", json=payload, headers=headers
-        )
-
-    assert response.status_code == 200
-
-
-@pytest.mark.asyncio
 async def test_unsubscribe_endpoint_not_found(db_session):
     user = await create_test_user(db_session, email="unsub@example.com")
     app.dependency_overrides[get_current_user] = lambda: user

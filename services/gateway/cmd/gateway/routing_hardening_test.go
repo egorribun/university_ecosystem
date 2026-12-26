@@ -97,8 +97,6 @@ func TestSetupRouter_PublicReadRoutesAllowAnonymousAndProtectSiblings(t *testing
 		{http.MethodHead, "/api/v1/news/11111111-1111-4111-8111-111111111111/interactions"},
 		{http.MethodGet, "/api/v1/schedule/11111111-1111-4111-8111-111111111111"},
 		{http.MethodHead, "/api/v1/schedule/11111111-1111-4111-8111-111111111111"},
-		{http.MethodGet, "/api/v1/schedule/ics"},
-		{http.MethodHead, "/api/v1/schedule/ics"},
 		{http.MethodGet, "/api/v1/groups"},
 		{http.MethodHead, "/api/v1/groups"},
 		{http.MethodGet, "/api/v1/stories"},
