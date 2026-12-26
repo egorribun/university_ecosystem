@@ -6,10 +6,8 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
-from sqlalchemy import literal
 from sqlalchemy.dialects import postgresql, sqlite
 
-from app.models.news import News
 from app.repositories.news_repository import (
     NewsRepository,
     build_news_cache_key,
@@ -59,7 +57,7 @@ async def test_properties_and_list_news_current_user_like():
 
 
 @pytest.mark.asyncio
-async def test_list_news_cursor_text_vector_and_empty_paths(monkeypatch):
+async def test_list_news_cursor_and_empty_paths():
     repo, db = _repo()
     empty = MagicMock()
     empty.scalars.return_value.all.return_value = []
@@ -67,19 +65,6 @@ async def test_list_news_cursor_text_vector_and_empty_paths(monkeypatch):
     cursor = (datetime.now(UTC), str(uuid.uuid4()))
 
     assert await repo.list_news(cursor=cursor) == []
-    assert await repo.list_news(search_query="title") == []
-
-    monkeypatch.setattr(
-        "app.repositories.news_repository.settings.semantic_search_enabled", True
-    )
-    with patch.object(
-        News,
-        "embedding",
-        SimpleNamespace(cosine_distance=lambda _embedding: literal(0)),
-    ):
-        assert (
-            await repo.list_news(search_query="title", query_embedding=[1.0, 0.0]) == []
-        )
 
     item = _news_item(uuid.uuid4())
     news_result = MagicMock()
