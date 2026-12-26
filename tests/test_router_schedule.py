@@ -7,6 +7,7 @@ for correct Content-Type, Content-Disposition, locale handling, and 404 paths.
 from __future__ import annotations
 
 import uuid
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -98,6 +99,12 @@ class TestBuildFilename:
         group.name = name
         result = _build_filename(group)
         assert expected_contains in result
+
+    def test_edge_letters_survive_the_hyphen_trimming(self):
+        """Only hyphens are trimmed from the ends of a name."""
+        group = SimpleNamespace(id=7, name="(Xeno-lab X)")
+
+        assert _build_filename(group) == "schedule-xeno-lab-x.ics"
 
 
 # ---------------------------------------------------------------------------
@@ -319,3 +326,18 @@ class TestDownloadScheduleIcs:
 
         assert response.status_code == 200
         assert "content-language" not in response.headers
+
+
+@pytest.mark.parametrize("name", [None, ""])
+def test_a_group_with_no_name_is_filed_under_its_id(name: str | None) -> None:
+    group_id = uuid.uuid4()
+
+    assert _build_filename(SimpleNamespace(id=group_id, name=name)) == (
+        f"schedule-group-{group_id}.ics"
+    )
+
+
+def test_only_separators_are_trimmed_from_the_ends_of_a_file_name() -> None:
+    group = SimpleNamespace(id=uuid.uuid4(), name=" X-ray X ")
+
+    assert _build_filename(group) == "schedule-x-ray-x.ics"

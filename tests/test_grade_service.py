@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import uuid
 from typing import Protocol
+from unittest.mock import AsyncMock
 
 import pytest
 from sqlalchemy import select
@@ -14,6 +15,7 @@ from app.models.domain_events import StoredEvent
 from app.models.grade import Grade
 from app.models.notifications import Notification, NotificationDelivery
 from app.models.users import User
+from app.services import grade_service
 from app.services.grade_service import (
     GradeNotFoundError,
     GradeService,
@@ -228,3 +230,18 @@ async def test_modify_grade_without_actor_audits_full_current_state(
         "score": 5.0,
         "assessment_type": "lab",
     }
+
+
+@pytest.mark.asyncio
+async def test_invalidate_stats_drops_only_the_grade_figures_of_one_student(
+    monkeypatch,
+) -> None:
+    invalidate = AsyncMock()
+    monkeypatch.setattr(
+        grade_service.stats_cache, "invalidate_user_stats_cache", invalidate
+    )
+    student_id = uuid.uuid4()
+
+    await GradeService.invalidate_stats(student_id)
+
+    invalidate.assert_awaited_once_with(user_ids=[student_id], kinds=("grades",))

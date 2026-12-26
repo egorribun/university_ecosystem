@@ -56,14 +56,15 @@ def storage_scope_identifier(
     if override:
         material = f"override\0{override}"
     elif isinstance(backend, StaticFSStorage):
-        root = os.path.normcase(str(backend.base_dir.resolve(strict=False)))
+        root = os.path.normcase(str(backend.base_dir.resolve()))
         material = f"filesystem\0{root}"
     elif isinstance(backend, S3Storage):
-        endpoint = (backend._endpoint_url or "aws").rstrip("/").casefold()
+        url = backend._endpoint_url
+        endpoint = url.rstrip("/").casefold() if url else "aws"
         material = f"s3\0{endpoint}\0{backend.bucket}"
     else:
         raise TypeError("Unsupported quarantine storage backend")
-    return hashlib.sha256(material.encode("utf-8")).hexdigest()
+    return hashlib.sha256(material.encode()).hexdigest()
 
 
 class QuarantineService:
@@ -113,16 +114,14 @@ class QuarantineService:
             postgres_statement = postgresql_insert(QuarantineStorageScope).values(
                 **values
             )
-            postgres_statement = postgres_statement.on_conflict_do_nothing(
-                index_elements=["scope_id"]
+            await session.execute(
+                postgres_statement.on_conflict_do_nothing(index_elements=["scope_id"])
             )
-            await session.execute(postgres_statement)
         elif dialect == "sqlite":
             sqlite_statement = sqlite_insert(QuarantineStorageScope).values(**values)
-            sqlite_statement = sqlite_statement.on_conflict_do_nothing(
-                index_elements=["scope_id"]
+            await session.execute(
+                sqlite_statement.on_conflict_do_nothing(index_elements=["scope_id"])
             )
-            await session.execute(sqlite_statement)
         else:
             raise RuntimeError("Quarantine reservations require PostgreSQL or SQLite")
 
@@ -175,8 +174,7 @@ class QuarantineService:
                             modified = now
                         elif modified.tzinfo is None:
                             modified = modified.replace(tzinfo=UTC)
-                        if modified > now:
-                            modified = now
+                        modified = min(modified, now)
                         values.append(
                             {
                                 "id": generate_uuid7(),
@@ -193,21 +191,21 @@ class QuarantineService:
                             postgres_statement = postgresql_insert(
                                 QuarantineReservation
                             ).values(values)
-                            postgres_statement = (
+                            await session.execute(
                                 postgres_statement.on_conflict_do_nothing(
                                     index_elements=["scope_id", "object_key"]
                                 )
                             )
-                            await session.execute(postgres_statement)
                     elif dialect == "sqlite":
                         if values:
                             sqlite_statement = sqlite_insert(
                                 QuarantineReservation
                             ).values(values)
-                            sqlite_statement = sqlite_statement.on_conflict_do_nothing(
-                                index_elements=["scope_id", "object_key"]
+                            await session.execute(
+                                sqlite_statement.on_conflict_do_nothing(
+                                    index_elements=["scope_id", "object_key"]
+                                )
                             )
-                            await session.execute(sqlite_statement)
                     else:
                         raise RuntimeError(
                             "Quarantine reservations require PostgreSQL or SQLite"
@@ -232,9 +230,9 @@ class QuarantineService:
                         "Quarantine storage inventory is incomplete"
                     )
                 used_bytes = await session.scalar(
-                    select(
-                        func.coalesce(func.sum(QuarantineReservation.size_bytes), 0)
-                    ).where(QuarantineReservation.scope_id == self.scope_id)
+                    select(func.sum(QuarantineReservation.size_bytes)).where(
+                        QuarantineReservation.scope_id == self.scope_id
+                    )
                 )
                 if int(used_bytes or 0) + size_bytes > self.quota_bytes:
                     raise QuarantineQuotaExceeded(
@@ -244,7 +242,6 @@ class QuarantineService:
                     scope_id=self.scope_id,
                     object_key=key,
                     size_bytes=size_bytes,
-                    status="pending",
                     expires_at=datetime.now(UTC) + _PENDING_RESERVATION_TTL,
                 )
                 session.add(reservation)

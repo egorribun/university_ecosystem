@@ -12,6 +12,7 @@ from httpx import AsyncClient
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.api import notification_dead_letters
 from app.auth.security import get_password_hash
 from app.main import app
 from app.models import NotificationQueueJob
@@ -384,6 +385,7 @@ async def test_successful_dead_letter_mutations_are_safely_attributed(
         strict=True,
     ):
         digest = sha256(str(job_id).encode("ascii")).hexdigest()
+        assert isinstance(call.args[0], AsyncSession)
         assert call.kwargs["event_type"] == action
         assert call.kwargs["aggregate_type"] == "notification_dead_letter_batch"
         assert call.kwargs["aggregate_id"] == digest
@@ -442,3 +444,25 @@ async def test_dead_letter_page_and_total_use_one_database_snapshot() -> None:
     statement = str(db.execute.await_args.args[0]).lower()
     assert "left outer join" in statement
     assert "count(" in statement
+
+
+def test_a_dead_letter_is_published_with_zoned_times_and_no_error_text() -> None:
+    naive = datetime(2026, 1, 1, 12, 0)
+    job = NotificationQueueJob(
+        id=uuid.uuid4(),
+        kind="news",
+        record_id=uuid.uuid4(),
+        enqueued_at=naive,
+        claimed_at=naive,
+        next_retry_at=None,
+        last_error="smtp said no",
+        attempts=3,
+        dead_lettered=True,
+    )
+
+    public = notification_dead_letters._to_public_job(job)
+
+    assert public.enqueued_at == naive.replace(tzinfo=UTC)
+    assert public.claimed_at == naive.replace(tzinfo=UTC)
+    assert public.next_retry_at is None
+    assert public.last_error == "Delivery failed"

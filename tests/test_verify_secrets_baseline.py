@@ -61,6 +61,7 @@ def _cleanup1212_key(path: pathlib.Path) -> str | None:
         **(globals().get("_AMMONIA427_PINS") or {}),
         **(globals().get("_IMGPROXY_PINS") or {}),
         **(globals().get("_KINDEDGE_PINS") or {}),
+        **(globals().get("_NIGHTLYENV_PINS") or {}),
     }
     if key in sources or key in _CLEANUP1212_RENAMES or key in newer:
         return key
@@ -16366,6 +16367,12 @@ def test_nov1_v4_binding_refuses_scope_and_approval_mutations(
     # The live verifier binds the rebound digest of the nightly and shards fields.
     identity["hashed_secret_bytes"] = list(
         _NIGHTLY96_FORWARD.get(
+            tuple(identity["hashed_secret_bytes"]),
+            tuple(identity["hashed_secret_bytes"]),
+        )
+    )
+    identity["hashed_secret_bytes"] = list(
+        _NIGHTLYENV_FORWARD.get(
             tuple(identity["hashed_secret_bytes"]),
             tuple(identity["hashed_secret_bytes"]),
         )
@@ -58950,7 +58957,8 @@ def _nightly96_current_view(records: list[dict[str, Any]]) -> list[dict[str, Any
         digest = identity.get("hashed_secret_bytes")
         if isinstance(digest, list) and tuple(digest) in _NIGHTLY96_FORWARD:
             identity["hashed_secret_bytes"] = list(_NIGHTLY96_FORWARD[tuple(digest)])
-    return projected
+    # The newer nightly variables layer moved two of these identities once more.
+    return _nightlyenv_current_view(projected)
 
 
 def _nightly96_current_document(document: dict[str, Any]) -> dict[str, Any]:
@@ -59106,7 +59114,10 @@ def test_nightly96_policy_rebind_changes_only_nine_identities() -> None:
 
 
 def test_nightly96_fixture_carries_the_rebound_digests() -> None:
-    text = (_CLEANUP1212_ROOT / _NIGHTLY96_FIXTURE).read_text(encoding="utf-8")
+    # The newer nightly variables layer restores its exact predecessor first.
+    text = _nightlyenv_source_predecessor(
+        _NIGHTLY96_FIXTURE, (_CLEANUP1212_ROOT / _NIGHTLY96_FIXTURE).read_bytes()
+    ).decode()
     for record, (previous, current) in _NIGHTLY96_RECORDS.items():
         if record == 505:
             continue
@@ -59128,10 +59139,12 @@ def test_nightly96_forward_and_backward_views_round_trip() -> None:
         if row["identity"]["path"] == _NIGHTLY96_FIXTURE
     ] == [
         row["identity"]["hashed_secret_bytes"]
-        for row in policy["records"]
+        for row in _nightlyenv_current_view(policy["records"])
         if row["identity"]["path"] == _NIGHTLY96_FIXTURE
     ]
-    assert _nightly96_current_view(policy["records"]) == policy["records"]
+    assert _nightly96_current_view(policy["records"]) == _nightlyenv_current_view(
+        policy["records"]
+    )
     for previous, current in _NIGHTLY96_FORWARD.items():
         assert (
             _nightly96_historical_digest(_NIGHTLY96_FIXTURE, bytes(current).hex())
@@ -62192,7 +62205,9 @@ def _renewal_live_bytes(path: str) -> bytes:
 
 
 def _renewal_live_policy() -> dict[str, Any]:
-    return json.loads(_renewal_live_bytes(_RENEWAL_POLICY))
+    document = json.loads(_renewal_live_bytes(_RENEWAL_POLICY))
+    # The live verifier binds the digests that the nightly variables layer rebound.
+    return {**document, "records": _nightlyenv_current_view(document["records"])}
 
 
 def test_renewal_restores_exact_predecessors() -> None:
@@ -69816,7 +69831,7 @@ def test_profiledrop_structural_checks_decide_for_a_pinned_edit(
 # The kind edge profile: the frontend gets its own SPIFFE identity for the
 # ssr-proxy sidecar, the gateway takes optional Pod annotations (its address pool),
 # and the hosted proof and the MFA render contract set the identity the chart now
-# requires. This newest layer heads the source chain and gives every older layer
+# requires. This layer gives every older layer
 # the exact previous bytes. No identity is added: the inventory stays
 # 524/242/27/15.
 _KINDEDGE_VALUES = "charts/university-ecosystem/values.yaml"
@@ -70466,6 +70481,8 @@ _PUSHLEDGER_REVERSALS = {
 
 
 def _pushledger_source_predecessor(path: str, actual: bytes) -> bytes:
+    # The newer nightly variables layer restores its exact predecessor first.
+    actual = _nightlyenv_source_if_current(path, actual)
     pins = _PUSHLEDGER_PINS.get(path)
     if isinstance(actual, _ProjectedDigest) or pins is None:
         return actual
@@ -70485,6 +70502,8 @@ def _pushledger_source_predecessor(path: str, actual: bytes) -> bytes:
 
 
 def _pushledger_source_if_current(path: str, actual: bytes) -> bytes:
+    # The newer nightly variables layer restores its exact predecessor first.
+    actual = _nightlyenv_source_if_current(path, actual)
     if (
         not isinstance(actual, _ProjectedDigest)
         and path in _PUSHLEDGER_PINS
@@ -70515,7 +70534,8 @@ def _pushledger_current_view(records: list[dict[str, Any]]) -> list[dict[str, An
 
 
 def _pushledger_live_bytes(path: str) -> bytes:
-    return (_CLEANUP1212_ROOT / path).read_bytes()
+    # The newer nightly variables layer restores its exact predecessor first.
+    return _nightlyenv_source_if_current(path, (_CLEANUP1212_ROOT / path).read_bytes())
 
 
 def test_pushledger_rebind_restores_exact_predecessors() -> None:
@@ -70599,3 +70619,522 @@ def test_pushledger_structural_checks_decide_for_a_pinned_edit(
     )
     with pytest.raises(AssertionError, match="SHA-256 changed"):
         _pushledger_source_predecessor(path, changed)
+
+
+# The owner removed six unused imgproxy and Spotify job variables from the
+# nightly workflow, so the full backend contract binds that one state again and
+# drops the two-state acceptance. The two fixture digests that changed are rebound
+# one to one in the policy and in the verifier's identity tables (owner approval of
+# 2026-12-22 for v1.1); no identity is added and the inventory stays 524/242/27/15. This newest restore-only layer gives
+# every older layer the exact previous bytes.
+_NIGHTLYENV_CONTRACT = "tests/test_full_backend_reusable_contract.py"
+_NIGHTLYENV_POLICY = "quality/security-false-positive-dispositions.json"
+_NIGHTLYENV_VERIFIER = "scripts/verify_secrets_baseline.py"
+_NIGHTLYENV_FIXTURE = "tests/fixtures/full-backend-reusable-baseline.v4.yaml"
+# path -> (exact predecessor digest, exact current digest)
+_NIGHTLYENV_PINS = {
+    _NIGHTLYENV_CONTRACT: (
+        bytes.fromhex(
+            "88 64 75 75 b3 63 ca 08 c4 b9 e7 68 4f ff c6 93"
+            " 29 ad f8 ac 22 36 94 01 f9 8e a6 4a 10 de 91 3a"
+        ),
+        bytes.fromhex(
+            "d8 20 76 bb 59 d6 7c fc b8 37 f3 c9 e4 6f 86 85"
+            " 71 f6 b9 a2 bd 9c 46 44 d6 5a aa 64 8a a3 02 31"
+        ),
+    ),
+    _NIGHTLYENV_POLICY: (
+        bytes.fromhex(
+            "ee f8 4a fd ac 04 9b 52 86 f9 76 98 4f 71 f2 8b"
+            " ee 51 e0 96 6e d4 5f 38 d3 d8 22 39 62 28 ec a8"
+        ),
+        bytes.fromhex(
+            "78 51 1d 7e 25 1a 35 d4 94 e7 12 2c db 0f a4 13"
+            " d6 c0 6c 4d 90 e8 5d 21 19 08 6f 87 0b f3 62 a6"
+        ),
+    ),
+    _NIGHTLYENV_VERIFIER: (
+        bytes.fromhex(
+            "05 8d 74 8d 28 c1 37 cf b6 0b 48 3f e3 e7 80 79"
+            " 31 8d 60 ee b1 43 6d fb 91 9a 06 81 d4 59 d2 f1"
+        ),
+        bytes.fromhex(
+            "b2 94 db 1c bd 57 98 62 21 a6 75 28 cd 1a 6e 02"
+            " 1b 69 79 26 e0 0c b5 6d f7 97 35 a8 62 05 d7 a0"
+        ),
+    ),
+    _NIGHTLYENV_FIXTURE: (
+        bytes.fromhex(
+            "e4 52 a3 73 cf 15 37 cd 12 cf 0f c1 52 7a d1 cf"
+            " 99 e7 00 c1 e0 f8 9c ff 24 15 b8 8f 32 4e 04 68"
+        ),
+        bytes.fromhex(
+            "06 ed 9b 3f 83 21 b6 0d 7c 3a c1 35 1a 67 88 a3"
+            " 48 b1 d6 e8 41 55 d3 fc 57 5e fb 80 06 23 c8 b1"
+        ),
+    ),
+}
+# ((current fragment, predecessor fragment), ...) per path
+_NIGHTLYENV_REVERSALS = {
+    _NIGHTLYENV_CONTRACT: (
+        (
+            (b"    return source\n\n\ndef _reviewed_workflow_bytes("),
+            (
+                b"    return source\n"
+                b"\n"
+                b"\n"
+                b"# The owner-reviewed removal of six unused job variables fro"
+                b"m the protected\n"
+                b"# nightly workflow (imgproxy and Spotify, permitted 2026-12-"
+                b"23) is applied by the\n"
+                b"# owner. Until then the fixture binds the present bytes; the"
+                b"se two digests bind\n"
+                b"# exactly the state after the removal. No third state is acc"
+                b"epted.\n"
+                b"# Once that patch is in main: renew the fixture's `nightly` "
+                b"pin and job digest,\n"
+                b"# then delete both constants and their uses in _baseline,\n"
+                b"# _assert_preserved_job_digest and the pin refresh test.\n"
+                b"_REVIEWED_NIGHTLY_ENV_REMOVAL_SOURCE = bytes.fromhex(\n"
+                b'    "b1 e1 fd 4f 3c f8 f2 12 9c 3b 82 3f cd f0 2c 59"\n'
+                b'    " f6 90 73 a9 3b 9c 97 2c 0a 2a 33 9e 18 8d 9c e6"\n'
+                b").hex()\n"
+                b"_REVIEWED_NIGHTLY_ENV_REMOVAL_JOB = bytes.fromhex(\n"
+                b'    "bf 5d ab 27 e9 2d 73 fc 62 c6 6a 0c a7 fd c4 0d"\n'
+                b'    " eb d5 ac f5 18 f9 b3 be c6 5e 2e 4a b3 38 e6 ef"\n'
+                b").hex()\n"
+                b"\n"
+                b"\n"
+                b"def _reviewed_workflow_bytes("
+            ),
+        ),
+        (
+            (
+                b"    try:\n"
+                b'        assert actual_source_files == value["source_files"]\n'
+            ),
+            (
+                b'    expected_source_files = dict(value["source_files"])\n'
+                b'    if actual_source_files["nightly"] == _REVIEWED_NIGHTLY_E'
+                b"NV_REMOVAL_SOURCE:\n"
+                b'        expected_source_files["nightly"] = _REVIEWED_NIGHTLY'
+                b"_ENV_REMOVAL_SOURCE\n"
+                b"    try:\n"
+                b"        assert actual_source_files == expected_source_files\n"
+            ),
+        ),
+        (
+            (
+                b"        normalized_job = job\n"
+                b"    assert _digest(normalized_job) == expected_digest\n"
+            ),
+            (
+                b"        normalized_job = job\n"
+                b"    accepted = {expected_digest}\n"
+                b'    if key == ("nightly", "load-and-chaos"):\n'
+                b"        accepted.add(_REVIEWED_NIGHTLY_ENV_REMOVAL_JOB)\n"
+                b"    assert _digest(normalized_job) in accepted\n"
+            ),
+        ),
+        (
+            (b"    }\n    assert (\n"),
+            (
+                b"    }\n"
+                b'    if identity == "nightly":\n'
+                b"        expected.add(_REVIEWED_NIGHTLY_ENV_REMOVAL_SOURCE)\n"
+                b"    assert (\n"
+            ),
+        ),
+    ),
+    _NIGHTLYENV_POLICY: (
+        (
+            (
+                b"[\n"
+                b"          197,\n"
+                b"          251,\n"
+                b"          210,\n"
+                b"          55,\n"
+                b"          172,\n"
+                b"          91,\n"
+                b"          114,\n"
+                b"          25,\n"
+                b"          86,\n"
+                b"          43,\n"
+                b"          72,\n"
+                b"          30,\n"
+                b"          210,\n"
+                b"          9,\n"
+                b"          44,\n"
+                b"          48,\n"
+                b"          231,\n"
+                b"          142,\n"
+                b"          177,\n"
+                b"          246\n"
+                b"        ]"
+            ),
+            (
+                b"[\n"
+                b"          96,\n"
+                b"          8,\n"
+                b"          103,\n"
+                b"          15,\n"
+                b"          69,\n"
+                b"          211,\n"
+                b"          49,\n"
+                b"          25,\n"
+                b"          79,\n"
+                b"          156,\n"
+                b"          8,\n"
+                b"          116,\n"
+                b"          140,\n"
+                b"          63,\n"
+                b"          255,\n"
+                b"          130,\n"
+                b"          22,\n"
+                b"          167,\n"
+                b"          61,\n"
+                b"          218\n"
+                b"        ]"
+            ),
+        ),
+        (
+            (
+                b"[\n"
+                b"          78,\n"
+                b"          89,\n"
+                b"          181,\n"
+                b"          229,\n"
+                b"          75,\n"
+                b"          137,\n"
+                b"          76,\n"
+                b"          166,\n"
+                b"          95,\n"
+                b"          43,\n"
+                b"          30,\n"
+                b"          198,\n"
+                b"          65,\n"
+                b"          187,\n"
+                b"          24,\n"
+                b"          86,\n"
+                b"          33,\n"
+                b"          69,\n"
+                b"          98,\n"
+                b"          214\n"
+                b"        ]"
+            ),
+            (
+                b"[\n"
+                b"          94,\n"
+                b"          40,\n"
+                b"          155,\n"
+                b"          35,\n"
+                b"          12,\n"
+                b"          205,\n"
+                b"          36,\n"
+                b"          191,\n"
+                b"          27,\n"
+                b"          93,\n"
+                b"          89,\n"
+                b"          252,\n"
+                b"          6,\n"
+                b"          36,\n"
+                b"          193,\n"
+                b"          174,\n"
+                b"          240,\n"
+                b"          78,\n"
+                b"          30,\n"
+                b"          64\n"
+                b"        ]"
+            ),
+        ),
+    ),
+    _NIGHTLYENV_VERIFIER: (
+        (
+            (
+                b"(\n"
+                b"            197,\n"
+                b"            251,\n"
+                b"            210,\n"
+                b"            55,\n"
+                b"            172,\n"
+                b"            91,\n"
+                b"            114,\n"
+                b"            25,\n"
+                b"            86,\n"
+                b"            43,\n"
+                b"            72,\n"
+                b"            30,\n"
+                b"            210,\n"
+                b"            9,\n"
+                b"            44,\n"
+                b"            48,\n"
+                b"            231,\n"
+                b"            142,\n"
+                b"            177,\n"
+                b"            246,\n"
+                b"        )"
+            ),
+            (
+                b"(\n"
+                b"            96,\n"
+                b"            8,\n"
+                b"            103,\n"
+                b"            15,\n"
+                b"            69,\n"
+                b"            211,\n"
+                b"            49,\n"
+                b"            25,\n"
+                b"            79,\n"
+                b"            156,\n"
+                b"            8,\n"
+                b"            116,\n"
+                b"            140,\n"
+                b"            63,\n"
+                b"            255,\n"
+                b"            130,\n"
+                b"            22,\n"
+                b"            167,\n"
+                b"            61,\n"
+                b"            218,\n"
+                b"        )"
+            ),
+        ),
+        (
+            (
+                b"(\n"
+                b"                78,\n"
+                b"                89,\n"
+                b"                181,\n"
+                b"                229,\n"
+                b"                75,\n"
+                b"                137,\n"
+                b"                76,\n"
+                b"                166,\n"
+                b"                95,\n"
+                b"                43,\n"
+                b"                30,\n"
+                b"                198,\n"
+                b"                65,\n"
+                b"                187,\n"
+                b"                24,\n"
+                b"                86,\n"
+                b"                33,\n"
+                b"                69,\n"
+                b"                98,\n"
+                b"                214,\n"
+                b"            )"
+            ),
+            (
+                b"(\n"
+                b"                94,\n"
+                b"                40,\n"
+                b"                155,\n"
+                b"                35,\n"
+                b"                12,\n"
+                b"                205,\n"
+                b"                36,\n"
+                b"                191,\n"
+                b"                27,\n"
+                b"                93,\n"
+                b"                89,\n"
+                b"                252,\n"
+                b"                6,\n"
+                b"                36,\n"
+                b"                193,\n"
+                b"                174,\n"
+                b"                240,\n"
+                b"                78,\n"
+                b"                30,\n"
+                b"                64,\n"
+                b"            )"
+            ),
+        ),
+    ),
+    _NIGHTLYENV_FIXTURE: (
+        (
+            (
+                b"  nightly: b1e1fd4f3cf8f2129c3b823fcdf02c59f69073a93b9c972c0"
+                b"a2a339e188d9ce6 # raw workflow digest; includes credential-p"
+                b"ersistence and MinIO env updates\n"
+            ),
+            (
+                b"  nightly: b5000660bdbac9b7eae174ee72dafc2ea83b3f60be19943c1"
+                b"03f9556ba913155 # raw workflow digest; includes credential-p"
+                b"ersistence and MinIO env updates\n"
+            ),
+        ),
+        (
+            (
+                b"  load-and-chaos: bf5dab27e92d73fc62c66a0ca7fdc40debd5acf518"
+                b"f9b3bec65e2e4ab338e6ef # refreshed for explicit MinIO creden"
+                b"tial aliases\n"
+            ),
+            (
+                b"  load-and-chaos: 965ae7823da5e88fd534557fb8f84e9930b346f3c3"
+                b"2f40ca5609943ec85ec7dc # refreshed for explicit MinIO creden"
+                b"tial aliases\n"
+            ),
+        ),
+    ),
+}
+# Fixture identities (earlier -> live) of the two rebound records. The older
+# views keep their own generations; the current view and the backward map
+# add this newest step.
+_NIGHTLYENV_FORWARD = {
+    tuple(_nov15_identity(previous.hex())): tuple(_nov15_identity(current.hex()))
+    for previous, current in (
+        (
+            bytes.fromhex(
+                "96 5a e7 82 3d a5 e8 8f d5 34 55 7f b8 f8 4e 99"
+                " 30 b3 46 f3 c3 2f 40 ca 56 09 94 3e c8 5e c7 dc"
+            ),
+            bytes.fromhex(
+                "bf 5d ab 27 e9 2d 73 fc 62 c6 6a 0c a7 fd c4 0d"
+                " eb d5 ac f5 18 f9 b3 be c6 5e 2e 4a b3 38 e6 ef"
+            ),
+        ),
+        (
+            bytes.fromhex(
+                "b5 00 06 60 bd ba c9 b7 ea e1 74 ee 72 da fc 2e"
+                " a8 3b 3f 60 be 19 94 3c 10 3f 95 56 ba 91 31 55"
+            ),
+            bytes.fromhex(
+                "b1 e1 fd 4f 3c f8 f2 12 9c 3b 82 3f cd f0 2c 59"
+                " f6 90 73 a9 3b 9c 97 2c 0a 2a 33 9e 18 8d 9c e6"
+            ),
+        ),
+    )
+}
+_NIGHTLY96_BACKWARD.update(
+    {
+        current: _NIGHTLY96_BACKWARD.get(previous, previous)
+        for previous, current in _NIGHTLYENV_FORWARD.items()
+    }
+)
+
+
+def _nightlyenv_current_view(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Forward-project the two rebound fixture identities to the live tables."""
+
+    projected = copy.deepcopy(records)
+    for row in projected:
+        identity = row.get("identity") if isinstance(row, dict) else None
+        if (
+            not isinstance(identity, dict)
+            or identity.get("path") != _NIGHTLYENV_FIXTURE
+        ):
+            continue
+        digest = identity.get("hashed_secret_bytes")
+        if isinstance(digest, list) and tuple(digest) in _NIGHTLYENV_FORWARD:
+            identity["hashed_secret_bytes"] = list(_NIGHTLYENV_FORWARD[tuple(digest)])
+    return projected
+
+
+def _nightlyenv_source_predecessor(path: str, actual: bytes) -> bytes:
+    pins = _NIGHTLYENV_PINS.get(path)
+    if isinstance(actual, _ProjectedDigest) or pins is None:
+        return actual
+    previous, current = pins
+    digest = hashlib.sha256(actual).digest()
+    if digest == previous:
+        return actual
+    message = f"conditional disposition source file SHA-256 changed: {path}"
+    assert digest == current, message
+    restored = actual
+    for current_fragment, predecessor_fragment in _NIGHTLYENV_REVERSALS[path]:
+        assert restored.count(current_fragment) == 1, message
+        assert restored.count(predecessor_fragment) == 0, message
+        restored = restored.replace(current_fragment, predecessor_fragment, 1)
+    assert hashlib.sha256(restored).digest() == previous, message
+    return restored
+
+
+def _nightlyenv_source_if_current(path: str, actual: bytes) -> bytes:
+    if (
+        not isinstance(actual, _ProjectedDigest)
+        and path in _NIGHTLYENV_PINS
+        and hashlib.sha256(actual).digest() == _NIGHTLYENV_PINS[path][1]
+    ):
+        return _nightlyenv_source_predecessor(path, actual)
+    return actual
+
+
+def _nightlyenv_live_bytes(path: str) -> bytes:
+    return (_CLEANUP1212_ROOT / path).read_bytes()
+
+
+def test_nightlyenv_restores_the_exact_predecessors() -> None:
+    for path, (previous, current) in _NIGHTLYENV_PINS.items():
+        live = _nightlyenv_live_bytes(path)
+        assert hashlib.sha256(live).digest() == current
+        restored = _nightlyenv_source_predecessor(path, live)
+        assert hashlib.sha256(restored).digest() == previous
+        assert _nightlyenv_source_predecessor(path, restored) == restored
+        assert _nightlyenv_source_if_current(path, live) == restored
+        assert _nightlyenv_source_if_current(path, restored) == restored
+        # An unknown generation passes through to the older layers unchanged.
+        assert _nightlyenv_source_if_current(path, live + b"\n") == live + b"\n"
+    assert _nightlyenv_source_predecessor("unrelated", b"same") == b"same"
+    assert _nightlyenv_source_if_current("unrelated", b"same") == b"same"
+
+
+def test_nightlyenv_layer_heads_the_source_chain() -> None:
+    # Every older layer sees the previous generation whatever path reaches it.
+    for path in _NIGHTLYENV_PINS:
+        live = _nightlyenv_live_bytes(path)
+        restored = _nightlyenv_source_predecessor(path, live)
+        for layer in (
+            _pushledger_source_if_current,
+            _kindedge_source_if_current,
+            _profiledrop_source_if_current,
+            _imgproxy_source_if_current,
+        ):
+            assert layer(path, live) == layer(path, restored)
+
+
+def test_nightlyenv_rebinds_two_records_and_adds_no_identity() -> None:
+    live = _nightlyenv_live_bytes(_NIGHTLYENV_POLICY)
+    previous = json.loads(_nightlyenv_source_predecessor(_NIGHTLYENV_POLICY, live))
+    current = json.loads(live)
+    assert len(current["records"]) == len(previous["records"])
+    changed = [
+        (before, after)
+        for before, after in zip(previous["records"], current["records"], strict=True)
+        if before != after
+    ]
+    assert len(changed) == 2
+    for before, after in changed:
+        identity = dict(after["identity"])
+        identity["hashed_secret_bytes"] = before["identity"]["hashed_secret_bytes"]
+        assert {**after, "identity": identity} == before
+
+
+@pytest.mark.parametrize(
+    ("path", "index"),
+    [
+        (path, index)
+        for path in sorted(_NIGHTLYENV_REVERSALS)
+        for index in range(len(_NIGHTLYENV_REVERSALS[path]))
+    ],
+)
+@pytest.mark.parametrize("mutation", ["duplicate", "missing", "moved"])
+def test_nightlyenv_structural_checks_decide_for_a_pinned_edit(
+    path: str, index: int, mutation: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    actual = _nightlyenv_live_bytes(path)
+    current_fragment, predecessor_fragment = _NIGHTLYENV_REVERSALS[path][index]
+    assert actual.count(current_fragment) == 1
+    if mutation == "duplicate":
+        changed = actual.replace(current_fragment, current_fragment * 2, 1)
+    elif mutation == "missing":
+        changed = actual.replace(current_fragment, b"", 1)
+    else:
+        changed = actual.replace(current_fragment, predecessor_fragment, 1)
+        changed += current_fragment
+    previous, _current = _NIGHTLYENV_PINS[path]
+    # Pin the edited bytes as current so only the fragment checks decide.
+    monkeypatch.setitem(
+        _NIGHTLYENV_PINS, path, (previous, hashlib.sha256(changed).digest())
+    )
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _nightlyenv_source_predecessor(path, changed)

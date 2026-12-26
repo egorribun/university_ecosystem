@@ -26,12 +26,12 @@ async def lock_notification_dedupe(db: AsyncDatabaseSession, dedupe_key: str) ->
     SQLite tests run without the PostgreSQL-specific advisory lock.
     """
     get_bind = getattr(db, "get_bind", None)
-    if not callable(get_bind) or inspect.iscoroutinefunction(get_bind):
+    if not callable(get_bind):
         return
     bind = get_bind()
     if inspect.iscoroutine(bind):
         bind.close()
         return
     dialect = getattr(bind, "dialect", None)
-    if dialect is not None and getattr(dialect, "name", None) == "postgresql":
+    if getattr(dialect, "name", None) == "postgresql":
         await db.execute(_DEDUPE_LOCK, {"dedupe_key": dedupe_key})

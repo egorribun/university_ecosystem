@@ -66,3 +66,11 @@ def test_story_repr_and_relationship_use_safe_defaults():
     assert "Story(" in repr(story)
     assert "A short title" in repr(story)
     assert inspect(Story).relationships["created_by_user"].lazy == "noload"
+
+
+def test_story_repr_shortens_the_title_to_twenty_characters():
+    story = Story(id=None, title="abcdefghijklmnopqrstuvwxyz", is_active=True)
+
+    assert repr(story) == (
+        "<Story(id=None, title='abcdefghijklmnopqrst...', active=True)>"
+    )

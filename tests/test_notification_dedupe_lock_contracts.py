@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import inspect
 import uuid
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -9,6 +10,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 
 import app.workers.cdc_outbox as cdc
+from app.models.notifications import Notification
 from app.services.chat import notification_service
 from app.services.notifications import dedupe, schedule_changes, system_release
 from app.services.notifications.system_release import release_dedupe_key
@@ -160,3 +162,61 @@ async def test_cdc_logs_the_publication_it_provisions() -> None:
         await worker.provision_replication_resources(conn)
 
     logger.info.assert_any_call("Provisioned replication publication '%s'", "ue_pub")
+
+
+@pytest.mark.asyncio
+async def test_already_notified_lists_each_user_and_key_on_record(
+    db_session, user_factory
+) -> None:
+    reader, other = await user_factory(), await user_factory()
+    db_session.add_all(
+        [
+            Notification(user_id=reader.id, title="t", dedupe_key="message:1"),
+            Notification(user_id=other.id, title="t", dedupe_key="mention:1"),
+            Notification(user_id=other.id, title="t", dedupe_key="message:2"),
+        ]
+    )
+    await db_session.commit()
+
+    found = await notification_service._already_notified(
+        db_session, ("message:1", "mention:1")
+    )
+
+    assert found == {(reader.id, "message:1"), (other.id, "mention:1")}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "bind", [SimpleNamespace(), SimpleNamespace(dialect=SimpleNamespace())]
+)
+async def test_a_bind_without_a_named_dialect_takes_no_lock(bind) -> None:
+    db = MagicMock()
+    db.get_bind.return_value = bind
+    db.execute = AsyncMock()
+
+    await dedupe.lock_notification_dedupe(db, "chat-message:1")
+
+    db.execute.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_a_session_that_cannot_name_its_bind_takes_no_lock() -> None:
+    db = SimpleNamespace(execute=AsyncMock())
+
+    await dedupe.lock_notification_dedupe(db, "chat-message:1")
+
+    db.execute.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_an_asynchronous_bind_lookup_is_closed_unawaited() -> None:
+    async def _bind() -> None:
+        return None
+
+    lookup = _bind()
+    db = SimpleNamespace(get_bind=lambda: lookup, execute=AsyncMock())
+
+    await dedupe.lock_notification_dedupe(db, "chat-message:1")
+
+    assert inspect.getcoroutinestate(lookup) == inspect.CORO_CLOSED
+    db.execute.assert_not_awaited()

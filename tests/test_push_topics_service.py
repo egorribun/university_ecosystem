@@ -7,11 +7,16 @@ get_allowed_topics, subscription_supports_topic, and async DB operations.
 from __future__ import annotations
 
 import uuid
+from datetime import UTC, datetime
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+from sqlalchemy import inspect, select
 
+from app import models
 from app.services.push_topics import (
+    filter_user_ids_by_topic,
     get_allowed_topics,
     normalize_topic,
     normalize_topics,
@@ -347,3 +352,192 @@ async def test_synchronize_user_topics_updates_subscriptions():
     assert sub2.topics == result
     assert "news" in result
     assert "events" in result
+
+
+# ---------------------------------------------------------------------------
+# a configured topic list and the stored preference
+# ---------------------------------------------------------------------------
+
+_CUSTOM = SimpleNamespace(
+    notifications_allowed_push_topics_set=frozenset({"campus", "library"}),
+    notifications_allowed_push_topics_list=["library", "campus"],
+)
+
+
+def test_the_configured_order_and_topics_are_used_for_sorting():
+    assert sort_topics(["campus", "news", "library"], settings_obj=_CUSTOM) == [
+        "library",
+        "campus",
+    ]
+
+
+def test_without_a_given_list_the_application_topics_are_sorted_in_their_order():
+    first, second = get_allowed_topics()[:2]
+
+    assert sort_topics([second, first]) == [first, second]
+
+
+def test_a_topic_spelled_differently_in_the_given_list_sorts_last():
+    assert sort_topics(["news", "events"], allowed_topics=["News", "events"]) == [
+        "events",
+        "news",
+    ]
+
+
+def test_strict_normalizing_of_a_list_refuses_an_unknown_topic():
+    with pytest.raises(ValueError):
+        normalize_topics(["news", "bogus"], allowed_topics=ALLOWED, strict=True)
+
+
+@pytest.mark.parametrize(
+    ("preference_topics", "stored", "expected"),
+    [
+        (["campus"], None, True),
+        (["library"], None, False),
+        (None, ["campus"], True),
+        (None, ["library"], False),
+    ],
+)
+def test_configured_topics_decide_for_preferences_and_subscription(
+    preference_topics, stored, expected
+):
+    preferences = (
+        None
+        if preference_topics is None
+        else models.UserPushTopic(topics=preference_topics)
+    )
+    user = models.User(push_topic_preferences=preferences)
+    subscription = models.PushSubscription(user=user, topics=stored)
+
+    assert (
+        subscription_supports_topic(subscription, "campus", settings_obj=_CUSTOM)
+        is expected
+    )
+
+
+async def test_a_preference_that_was_not_loaded_does_not_filter_the_subscription(
+    db_session, user_factory
+):
+    topic, other_topic = get_allowed_topics()[:2]
+    user_id = (await user_factory()).id
+    db_session.add(models.UserPushTopic(user_id=user_id, topics=[other_topic]))
+    await db_session.commit()
+    db_session.expire_all()
+    user = (
+        await db_session.execute(select(models.User).where(models.User.id == user_id))
+    ).scalar_one()
+    db_session.expire(user, ["push_topic_preferences"])
+    subscription = SimpleNamespace(user=user, topics=None)
+
+    assert subscription_supports_topic(subscription, topic) is True
+    assert "push_topic_preferences" in inspect(user).unloaded
+
+
+async def test_the_preference_filter_uses_the_configured_topics(
+    db_session, user_factory
+):
+    reader, other = (await user_factory()).id, (await user_factory()).id
+    db_session.add(models.UserPushTopic(user_id=reader, topics=["campus"]))
+    db_session.add(models.UserPushTopic(user_id=other, topics=["library"]))
+    await db_session.commit()
+
+    for arguments in (
+        {"settings_obj": _CUSTOM},
+        {"allowed_topics": ["campus", "library"]},
+    ):
+        assert await filter_user_ids_by_topic(
+            db_session, user_ids=[reader, other], topic="campus", **arguments
+        ) == [reader]
+
+
+async def test_a_preference_is_written_at_once_and_updates_the_loaded_row(
+    db_session, user_factory
+):
+    owner, neighbour = (await user_factory()).id, (await user_factory()).id
+    past = datetime(2020, 1, 1, tzinfo=UTC)
+    loaded = models.UserPushTopic(user_id=owner, topics=["campus"], updated_at=past)
+    db_session.add(loaded)
+    db_session.add(models.UserPushTopic(user_id=neighbour, topics=["campus"]))
+    await db_session.commit()
+    await db_session.refresh(loaded)
+
+    with db_session.no_autoflush:
+        saved = await synchronize_user_topics(
+            db_session, user_id=owner, topics=["library"], settings_obj=_CUSTOM
+        )
+        stored = (
+            await db_session.execute(
+                select(
+                    models.UserPushTopic.topics, models.UserPushTopic.updated_at
+                ).where(models.UserPushTopic.user_id == owner)
+            )
+        ).one()
+
+    assert saved == ["library"]
+    assert stored.topics == ["library"]
+    assert stored.updated_at.year > past.year
+    assert loaded.topics == ["library"]
+    assert loaded.updated_at.tzinfo is not None
+    assert loaded.updated_at > past
+    assert not db_session.dirty
+    untouched = await db_session.get(models.UserPushTopic, neighbour)
+    assert untouched.topics == ["campus"]
+
+
+class _NoDialectSession:
+    """A database port that offers no bind, only statements and new rows."""
+
+    def __init__(self, session):
+        self.execute = session.execute
+        self.add = session.add
+
+
+async def test_without_a_dialect_the_row_is_inserted_then_updated_for_its_owner(
+    db_session, user_factory
+):
+    owner, neighbour = (await user_factory()).id, (await user_factory()).id
+    db_session.add(models.UserPushTopic(user_id=neighbour, topics=["news"]))
+    await db_session.commit()
+    port = _NoDialectSession(db_session)
+
+    for topics in (["news"], ["events"]):
+        await upsert_user_topics(
+            port, user_id=owner, topics=topics, allowed_topics=ALLOWED
+        )
+        await db_session.commit()
+        stored = await db_session.get(models.UserPushTopic, owner)
+        assert stored.topics == topics
+
+    untouched = await db_session.get(models.UserPushTopic, neighbour)
+    assert untouched.topics == ["news"]
+
+
+async def test_an_asynchronous_bind_accessor_is_not_called():
+    result = MagicMock()
+    result.scalar_one_or_none.return_value = None
+    database = AsyncMock()
+    database.add = MagicMock()
+    database.execute.return_value = result
+    database.get_bind = AsyncMock()
+
+    await upsert_user_topics(
+        database, user_id=uuid.uuid4(), topics=["news"], allowed_topics=ALLOWED
+    )
+
+    database.get_bind.assert_not_called()
+    assert database.add.call_args.args[0].topics == ["news"]
+
+
+async def test_the_first_preference_of_a_user_is_stored_with_its_time(
+    db_session, user_factory
+):
+    owner = (await user_factory()).id
+
+    await upsert_user_topics(
+        db_session, user_id=owner, topics=["events"], allowed_topics=ALLOWED
+    )
+    await db_session.commit()
+
+    stored = await db_session.get(models.UserPushTopic, owner)
+    assert stored.topics == ["events"]
+    assert stored.updated_at is not None

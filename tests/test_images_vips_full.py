@@ -20,6 +20,7 @@ import pytest
 # ---------------------------------------------------------------------------
 # Helpers — build a fresh module with pyvips mocked
 # ---------------------------------------------------------------------------
+from tests.helpers.log_events import captured_log_events
 
 
 def _make_mock_pyvips() -> MagicMock:
@@ -109,6 +110,37 @@ class TestOptimizeImageVipsWithPyvipsMocked:
         iv.optimize_image_vips(b"raw", max_pixels=500_000)
 
         self.mock_pyvips.Image.new_from_buffer.assert_called_once_with(b"raw", "")
+
+    def test_oversized_image_is_refused_before_it_is_decoded(self):
+        import app.utils.images_vips as iv
+        from app.utils.images import ImagePixelLimitError
+
+        self.mock_pyvips.Image.new_from_buffer.return_value = MagicMock(
+            width=800, height=600
+        )
+
+        with pytest.raises(ImagePixelLimitError):
+            iv.optimize_image_vips(b"raw", max_pixels=479_999)
+
+        self.mock_pyvips.Image.thumbnail_buffer.assert_not_called()
+
+    def test_processing_failure_is_logged_with_its_cause(self):
+        import app.utils.images_vips as iv
+
+        failure = RuntimeError("broken stream")
+        self.mock_pyvips.Image.thumbnail_buffer.side_effect = failure
+
+        with captured_log_events(iv) as events:
+            with pytest.raises(ValueError, match="broken stream"):
+                iv.optimize_image_vips(b"raw")
+
+        assert events == [
+            {
+                "event": "pyvips processing failed: %s",
+                "log_level": "warning",
+                "positional_args": (failure,),
+            }
+        ]
 
     def test_autorot_is_called(self):
         """autorot() must be called to strip EXIF orientation."""

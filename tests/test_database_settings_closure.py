@@ -349,3 +349,51 @@ def test_deployment_pool_override_example_remains_explicit(
     assert "`DATABASE_POOL_SIZE=5`" in examples[0]
     assert "`DATABASE_MAX_OVERFLOW=5`" in examples[0]
     assert defaults_marker not in examples[0]
+
+
+def _limits(monkeypatch, files: dict[str, str]) -> None:
+    """Serve exactly these cgroup files; every other path is absent."""
+
+    def fake_open(path, *args, **kwargs):
+        if path in files:
+            return io.StringIO(files[path])
+        raise FileNotFoundError(path)
+
+    monkeypatch.setattr(builtins, "open", fake_open)
+
+
+@pytest.mark.parametrize(
+    ("quota", "period", "expected"),
+    [
+        ("3", "1", 3),
+        ("100", "1", 32),
+        ("150000", "100000", 1),
+        ("50000", "100000", 1),
+    ],
+)
+def test_cgroup_v1_quota_gives_whole_cpus_between_one_and_thirty_two(
+    monkeypatch, quota, period, expected
+):
+    _limits(
+        monkeypatch,
+        {
+            "/sys/fs/cgroup/cpu/cpu.cfs_quota_us": quota,
+            "/sys/fs/cgroup/cpu/cpu.cfs_period_us": period,
+        },
+    )
+    monkeypatch.delattr(database.os, "sched_getaffinity", raising=False)
+
+    result = database._cgroup_aware_cpu_count()
+
+    assert (result, type(result)) == (expected, int)
+
+
+@pytest.mark.parametrize(("cpus", "expected"), [(None, 2), (1, 1), (6, 6), (64, 32)])
+def test_host_cpu_count_is_the_last_resort_and_stays_capped(
+    monkeypatch, cpus, expected
+):
+    _limits(monkeypatch, {})
+    monkeypatch.delattr(database.os, "sched_getaffinity", raising=False)
+    monkeypatch.setattr(database.os, "cpu_count", lambda: cpus)
+
+    assert database._cgroup_aware_cpu_count() == expected
