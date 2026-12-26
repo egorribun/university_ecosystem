@@ -109,7 +109,9 @@ export function MapWeatherPanel({ data, open, onClose, dismissBoundaryRef }: Map
         if (dialog && dialog !== panelRef.current) return
       }
       e.preventDefault()
-      closeAndRestoreFocus()
+      // The badge takes the focus back only from the panel that closes.
+      if (panelRef.current?.contains(document.activeElement)) closeAndRestoreFocus()
+      else onClose()
     }
     // A focused element's event reaches document before the map's window listener.
     const handleWindow = (e: KeyboardEvent) => {
@@ -121,7 +123,7 @@ export function MapWeatherPanel({ data, open, onClose, dismissBoundaryRef }: Map
       document.removeEventListener("keydown", handle)
       window.removeEventListener("keydown", handleWindow)
     }
-  }, [open, closeAndRestoreFocus, panelRef])
+  }, [open, onClose, closeAndRestoreFocus, panelRef])
 
   const motionProps = prefersReduced
     ? {}

@@ -230,6 +230,23 @@ describe("MapWeatherPanel", () => {
     }
   })
 
+  it("leaves the focus in another field when Escape closes the panel from there", () => {
+    render(
+      <>
+        <MapWeatherBadge />
+        <input aria-label="Map search" />
+      </>
+    )
+    fireEvent.click(screen.getByRole("button", { name: "weather.ariaLabel" }))
+    const search = screen.getByRole("textbox", { name: "Map search" })
+    search.focus()
+
+    fireEvent.keyDown(search, { key: "Escape" })
+
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
+    expect(document.activeElement).toBe(search)
+  })
+
   it("closes cleanly on Close button and Escape when dismissBoundaryRef has a null current target", () => {
     const onClose = vi.fn()
     render(
