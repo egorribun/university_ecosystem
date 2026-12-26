@@ -8,12 +8,9 @@ description: Use when editing or applying Kubernetes manifests (k8s/), Helm char
 ## 1. Raw Manifest Application (`scripts/apply_raw_k8s.sh`)
 
 - **Direct `envsubst | kubectl apply` is strictly forbidden.**
-- Only the allowlisted development/diagnostic manifests may be applied via `scripts/apply_raw_k8s.sh`:
+- Only the allowlisted bootstrap manifests may be applied via `scripts/apply_raw_k8s.sh`:
   - `k8s/gateway-api/gatewayclass.yaml` (`GATEWAY_CLASS_NAME`)
-  - `k8s/ingress.yaml` (`CERT_MANAGER_ISSUER_NAME`, `FRONTEND_HOST`, `API_HOST`, `TLS_SECRET_NAME`)
   - `k8s/backend/secret-store.yaml` (`VAULT_URL`)
-  - `k8s/backend/deployment.yaml` & `k8s/frontend/deployment.yaml` (`IMAGE_REGISTRY`, `IMAGE_TAG`)
-- `IMAGE_TAG` must be a 40-character commit SHA or semantic version (`vX.Y.Z`).
 - Staging and production releases MUST go through Helm (`charts/university-ecosystem/`).
 
 ## 2. Image & Kyverno Policy 9 Rules

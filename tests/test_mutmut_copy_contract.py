@@ -60,9 +60,7 @@ REQUIRED_ALSO_COPY = {
     "frontend/tests/e2e/visual-regression.spec.ts",
     "k8s/gateway-api",
     "k8s/chaos",
-    "k8s/outbox-worker",
     "k8s/logging",
-    "k8s/ingress.yaml",
     "k8s/monitoring",
     "k8s/secrets-example.yaml",
     "k8s/README.md",
@@ -147,8 +145,8 @@ def test_mutmut_also_copy_creates_file_parents_before_exact_files() -> None:
 
     configured = list(project["tool"]["mutmut"]["also_copy"])
     # ``k8s/kyverno`` creates the shared ``k8s`` destination before the two
-    # root-level manifests are copied; it is therefore the parent provider for
-    # those files even though ``k8s`` itself is not an ``also_copy`` entry.
+    # root-level files are copied; it is therefore the parent provider for
+    # them even though ``k8s`` itself is not an ``also_copy`` entry.
     parent_providers = {
         "security/audit-allowlist.yaml": "security",
         ".agents/hooks/stop_quality_gate.py": ".agents/hooks",
@@ -164,7 +162,6 @@ def test_mutmut_also_copy_creates_file_parents_before_exact_files() -> None:
         "frontend/tests/e2e/visual-regression.spec.ts": "frontend/tests/e2e/utils",
         "frontend/package-lock.json": "frontend/scripts",
         "frontend/playwright.config.ts": "frontend/scripts",
-        "k8s/ingress.yaml": "k8s/kyverno",
         "k8s/secrets-example.yaml": "k8s/kyverno",
         "k8s/README.md": "k8s/kyverno",
         "native/rust_ext/Cargo.toml": "native/rust_ext/fuzz/fuzz_targets",
