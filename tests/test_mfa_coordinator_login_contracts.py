@@ -177,7 +177,7 @@ async def test_enrolled_factor_is_asked_for_even_when_not_required(
         (True, True, None, "totp"),
         (True, True, "email_otp", "email_otp"),
         (True, True, "totp", "totp"),
-        (True, True, "webauthn", "totp"),
+        (True, True, "sms_otp", "totp"),
         (True, False, "email_otp", "totp"),
         (False, True, None, "email_otp"),
         (False, True, "totp", "email_otp"),
