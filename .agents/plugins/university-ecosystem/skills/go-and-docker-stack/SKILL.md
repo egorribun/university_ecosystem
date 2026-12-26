@@ -24,7 +24,7 @@ Always use `bash -c` (not a login shell) so the container's Go `PATH` is preserv
 - **Lock order (`ws-hub`)**: always acquire `Hub.mu` BEFORE `Client.mu`.
 - **WebSocket guard**: reject frames > 60 KB (`message_too_large`) before rate-limit accounting; allow only `join`, `leave`, `heartbeat_ping` (32-char lowercase hex nonce).
 - **Gateway**: 30s default gRPC RPC timeout, `X-Internal-Signature` HMAC-SHA256, XFetch L1 refresh, exempt `/grpc.health.v1.Health/`.
-- **File Processor**: all env vars prefixed with `FP_`, path traversal defense on `sourceKey`/`destKey` (<= 1024 bytes), GraphQL depth <= 10 and 30s timeout.
+- **File Processor**: all env vars prefixed with `FP_`, path traversal defense on `sourceKey`/`destKey` (<= 1024 bytes).
 
 ## 3. Docker Compose & Caddy Lockstep
 

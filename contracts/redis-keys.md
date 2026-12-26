@@ -170,8 +170,7 @@ written by the MVP deployment: FastAPI does not mount `/graphql` and the Compose
 edge does not route it to the Python backend. See
 [ADR-046](../docs/adr/ADR-046-codebase-consolidation-audit.md#deliberately-kept).
 The retained Python GraphQL token validator is likewise not an active MVP
-revocation reader. This does not describe the Go file processor's GraphQL
-runtime.
+revocation reader.
 
 | Key Pattern | TTL | Owner (write) | Readers | Purpose |
 |-------------|-----|---------------|---------|---------|

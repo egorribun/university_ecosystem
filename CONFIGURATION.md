@@ -638,9 +638,8 @@ precedence over the unprefixed name.
 | `FP_NATS_URL` | file-processor NATS URL (`_FILE` supported). | `nats://nats:4222` |
 | `FP_PROCESSING_CAPABILITY_SECRET` | file-processor secret that verifies processing capabilities (`_FILE` supported); validated in staging and production. | Unset |
 | `FP_REVOCATION_REDIS_URL` | file-processor revocation Redis URL (`_FILE` supported). | Unset |
-| `FP_SCHEMA_PATH` | Path to a GraphQL schema file that replaces the bundled `schema.graphql`. | Unset (bundled schema) |
 | `FP_GRPC_PORT` | file-processor gRPC listen port. | `50051` |
-| `FP_GRAPHQL_PORT` | file-processor GraphQL listen port. | `8080` |
+| `FP_METRICS_PORT` | Port of the file-processor HTTP listener, which serves `/metrics`. | `8080` |
 | `FP_TEMPORAL_HOST` | Temporal server address. | `temporal:7233` |
 | `FP_TEMPORAL_TLS_DISABLED` | Disables TLS for the local Temporal connection; staging and production require `false`. | `true` |
 | `FP_TEMPORAL_API_KEY_FILE` | Path to the Temporal service token file. | Unset |
@@ -656,7 +655,7 @@ precedence over the unprefixed name.
 | `FP_RSA_PUBLIC_KEY_PEM` | Inline RSA public key for JWT verification. | Unset |
 | `FP_RSA_PUBLIC_KEY_FILE` | Path to an RSA public key for JWT verification. | Unset |
 | `FP_SENTRY_DSN` | Sentry DSN for the file-processor. | Unset |
-| `FP_ENVIRONMENT` | Runtime mode: development, test, testing, staging or production. GraphQL introspection is answered only in `development`; every other mode rejects it. | `development` |
+| `FP_ENVIRONMENT` | Runtime mode: development, test, testing, staging or production. | `development` |
 | `FP_OTLP_ENDPOINT` | OpenTelemetry collector gRPC endpoint. | `tempo:4317` |
 | `FP_OTLP_INSECURE` | Disables TLS for the OpenTelemetry exporter; staging and production require `false`. | `true` |
 | `FP_SPIFFE_ENABLED` | Enables SPIFFE identity on the gRPC listener. | `false` |
