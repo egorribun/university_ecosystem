@@ -47,7 +47,7 @@ func generateUnitTestJWT(t *testing.T, secret []byte, userID, role, jti string) 
 
 func TestGateway_AltSvcHeaderAndWSRoute(t *testing.T) {
 	redisServer := miniredis.RunT(t)
-	const testJWTSecret = "my-secret-key-that-is-at-least-32-chars-long" // #nosec G101 // pragma: allowlist secret
+	testJWTSecret := strings.Repeat("k", 32)
 
 	// 1. Mock ws-hub backend server
 	capturedHeaders := make(http.Header)
