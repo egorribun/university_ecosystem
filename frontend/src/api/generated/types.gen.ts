@@ -7134,37 +7134,6 @@ export type AddScheduleApiV1SchedulePostResponses = {
 export type AddScheduleApiV1SchedulePostResponse =
   AddScheduleApiV1SchedulePostResponses[keyof AddScheduleApiV1SchedulePostResponses]
 
-export type DownloadScheduleIcsApiV1ScheduleIcsGetData = {
-  body?: never
-  path?: never
-  query: {
-    /**
-     * Group
-     *
-     * Group identifier
-     */
-    group: string
-  }
-  url: "/api/v1/schedule/ics"
-}
-
-export type DownloadScheduleIcsApiV1ScheduleIcsGetErrors = {
-  /**
-   * Validation Error
-   */
-  422: HttpValidationError
-}
-
-export type DownloadScheduleIcsApiV1ScheduleIcsGetError =
-  DownloadScheduleIcsApiV1ScheduleIcsGetErrors[keyof DownloadScheduleIcsApiV1ScheduleIcsGetErrors]
-
-export type DownloadScheduleIcsApiV1ScheduleIcsGetResponses = {
-  /**
-   * Successful Response
-   */
-  200: unknown
-}
-
 export type GetMyLessonsApiV1ScheduleMineGetData = {
   body?: never
   path?: never

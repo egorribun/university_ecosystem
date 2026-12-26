@@ -59,7 +59,7 @@ models.
 | Events | `/api/v1/events`, `/api/v1/events/{event_id}`, `/api/v1/events/my`, `/api/v1/events/my/page`, `/api/v1/events/search/semantic`, `/api/v1/events/attendance`, the attendee's own check-in ticket at `/api/v1/events/{event_id}/ticket`, and event file/image operations |
 | News | `/api/v1/news`, `/api/v1/news/{id}`, comments, likes, interactions, semantic search, and image upload operations |
 | Stories | `/api/v1/stories`, `/api/v1/stories/{story_id}`, and cover upload |
-| Schedule | `/api/v1/schedule`, `/api/v1/schedule/{id}`, `/api/v1/schedule/ics`, `/api/v1/schedule/mine`, `/api/v1/schedule/teacher-accounts`, `/api/v1/schedule/unlinked-teachers`, and `POST /api/v1/schedule/teacher-links` |
+| Schedule | `/api/v1/schedule`, `/api/v1/schedule/{id}`, `/api/v1/schedule/mine`, `/api/v1/schedule/teacher-accounts`, `/api/v1/schedule/unlinked-teachers`, and `POST /api/v1/schedule/teacher-links` |
 | Chats | `/api/v1/chats`, `/api/v1/chats/{chat_id}`, messages, attachments, participants, reactions, read/typing, clear, forward, and group-chat operations |
 | Notifications | `/api/v1/notifications`, read/delete operations, `/api/v1/notifications/read-all`, `POST /api/v1/notifications/check-schedule`, and notification dead-letter operations |
 | Push | `/api/v1/push/subscribe`, `/api/v1/push/unsubscribe`, `/api/v1/push/topics`, VAPID key, broadcast/test, and admin topic operations |

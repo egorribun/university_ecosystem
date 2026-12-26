@@ -176,6 +176,8 @@ served (HTTP 404, or HTTP 405 where another method of the same path remains), an
 no replacement is offered. Removed:
 
 - `GET /api/v1/admin/audit/time-travel` (also without the `/api/v1` prefix).
+- `GET /api/v1/schedule/ics` (also without the `/api/v1` prefix). It is no
+  longer an anonymous read at the gateway.
 
 This exception is limited to the operations listed here and does not authorize
 other breaking v1 changes.

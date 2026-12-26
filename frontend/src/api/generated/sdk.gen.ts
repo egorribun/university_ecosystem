@@ -146,9 +146,6 @@ import type {
   DownloadEventFileApiV1EventsEventIdFilesFilenameGetData,
   DownloadEventFileApiV1EventsEventIdFilesFilenameGetErrors,
   DownloadEventFileApiV1EventsEventIdFilesFilenameGetResponses,
-  DownloadScheduleIcsApiV1ScheduleIcsGetData,
-  DownloadScheduleIcsApiV1ScheduleIcsGetErrors,
-  DownloadScheduleIcsApiV1ScheduleIcsGetResponses,
   EditMessageApiV1ChatsChatIdMessagesMessageIdPatchData,
   EditMessageApiV1ChatsChatIdMessagesMessageIdPatchErrors,
   EditMessageApiV1ChatsChatIdMessagesMessageIdPatchResponses,
@@ -3108,24 +3105,6 @@ export const addScheduleApiV1SchedulePost = <ThrowOnError extends boolean = fals
       ...options.headers,
     },
   })
-
-/**
- * Download Schedule Ics
- *
- * Download Schedule Ics
- */
-export const downloadScheduleIcsApiV1ScheduleIcsGet = <ThrowOnError extends boolean = false>(
-  options: Options<DownloadScheduleIcsApiV1ScheduleIcsGetData, ThrowOnError>
-): RequestResult<
-  DownloadScheduleIcsApiV1ScheduleIcsGetResponses,
-  DownloadScheduleIcsApiV1ScheduleIcsGetErrors,
-  ThrowOnError
-> =>
-  (options.client ?? client).get<
-    DownloadScheduleIcsApiV1ScheduleIcsGetResponses,
-    DownloadScheduleIcsApiV1ScheduleIcsGetErrors,
-    ThrowOnError
-  >({ url: "/api/v1/schedule/ics", ...options })
 
 /**
  * Get My Lessons

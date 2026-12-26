@@ -12908,45 +12908,6 @@
         ]
       }
     },
-    "/api/v1/schedule/ics": {
-      "get": {
-        "description": "Download Schedule Ics",
-        "operationId": "download_schedule_ics_api_v1_schedule_ics_get",
-        "parameters": [
-          {
-            "description": "Group identifier",
-            "in": "query",
-            "name": "group",
-            "required": true,
-            "schema": {
-              "description": "Group identifier",
-              "format": "uuid",
-              "title": "Group",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Download Schedule Ics",
-        "tags": [
-          "schedule"
-        ]
-      }
-    },
     "/api/v1/schedule/mine": {
       "get": {
         "description": "The lessons linked to the signed-in teacher; empty for anyone else.",

@@ -667,7 +667,7 @@ func isPublicReadRoute(subPath, method string) bool {
 		return false
 	}
 	switch subPath {
-	case "/news", "/groups", "/stories", "/schedule/ics", "/push/vapid-public-key":
+	case "/news", "/groups", "/stories", "/push/vapid-public-key":
 		return true
 	}
 	if rest, ok := strings.CutPrefix(subPath, "/news/"); ok {

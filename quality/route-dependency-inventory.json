@@ -1830,22 +1830,11 @@
       "id": "app.routers.notifications:update_subscription_topics:PATCH:/subscribe/topics",
       "legacy_dependencies": [],
       "ownership": "canonical_dishka"
-    },
-    {
-      "dishka_dependencies": [],
-      "dishka_signals": [
-        "Annotated[AsyncDatabaseSession, FromComponent(READ_COMPONENT)]",
-        "Annotated[ScheduleService, FromComponent(READ_COMPONENT)]",
-        "inject"
-      ],
-      "id": "app.routers.schedule:download_schedule_ics:GET:/ics",
-      "legacy_dependencies": [],
-      "ownership": "canonical_dishka"
     }
   ],
   "schema_version": 1,
   "summary": {
-    "canonical_dishka": 142,
+    "canonical_dishka": 141,
     "public_no_db": 10,
     "websocket_session": 1,
     "worker_internal": 2

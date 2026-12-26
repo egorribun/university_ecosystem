@@ -71331,6 +71331,8 @@ def _mutrounds_source_predecessor(path: str, actual: bytes) -> bytes:
 
 
 def _mutrounds_source_if_current(path: str, actual: bytes) -> bytes:
+    # The newer unused API layer restores its exact predecessor first.
+    actual = _apitrim_source_if_current(path, actual)
     if (
         not isinstance(actual, _ProjectedDigest)
         and path in _MUTROUNDS_PINS
@@ -71385,3 +71387,110 @@ def test_mutrounds_structural_checks_decide_for_a_pinned_edit(
     )
     with pytest.raises(AssertionError, match="SHA-256 changed"):
         _mutrounds_source_predecessor(path, changed)
+
+
+# The site never calls GET /schedule/ics (2026-12-26). The route goes with its
+# generator and tests, so the frozen-RC step of the backend workflow selects the
+# ISO-week parity case of the schedule reminders in place of the ICS one. This
+# newest restore-only layer gives every older layer the exact previous bytes. No
+# line moves, and no record or identity changes.
+_APITRIM_WORKFLOW = ".github/workflows/reusable-backend-tests.yml"
+# path -> (exact predecessor digest, exact current digest)
+_APITRIM_PINS = {
+    _APITRIM_WORKFLOW: (
+        bytes.fromhex(
+            "b2 32 1d 3c 7d f7 35 31 92 71 a0 87 3b d3 e4 1f"
+            " ef 3c 54 50 b1 cd 07 8e c4 2c 95 29 07 d2 c5 58"
+        ),
+        bytes.fromhex(
+            "01 ab c4 90 16 d4 00 93 9a 27 ee 5f cc 64 3a 20"
+            " 81 78 cf 3a 1d 55 00 d9 80 5c 89 e1 f7 bf c7 7e"
+        ),
+    ),
+}
+# (current fragment, predecessor fragment)
+_APITRIM_REVERSAL = (
+    (
+        b" tests/test_schedule_reminders_closure.py"
+        b"::test_schedule_occurrence_uses_campus_date_wall_time_and_iso_week_parity"
+    ),
+    (
+        b" tests/test_ical.py::TestGenerateScheduleIcs"
+        b"::test_generated_parity_tracks_iso_week_53_to_week_1"
+    ),
+)
+
+
+def _apitrim_source_predecessor(path: str, actual: bytes) -> bytes:
+    pins = _APITRIM_PINS.get(path)
+    if isinstance(actual, _ProjectedDigest) or pins is None:
+        return actual
+    previous, current = pins
+    digest = hashlib.sha256(actual).digest()
+    if digest == previous:
+        return actual
+    message = f"conditional disposition source file SHA-256 changed: {path}"
+    assert digest == current, message
+    current_fragment, predecessor_fragment = _APITRIM_REVERSAL
+    assert actual.count(current_fragment) == 1, message
+    assert actual.count(predecessor_fragment) == 0, message
+    restored = actual.replace(current_fragment, predecessor_fragment, 1)
+    assert hashlib.sha256(restored).digest() == previous, message
+    return restored
+
+
+def _apitrim_source_if_current(path: str, actual: bytes) -> bytes:
+    if (
+        not isinstance(actual, _ProjectedDigest)
+        and path in _APITRIM_PINS
+        and hashlib.sha256(actual).digest() == _APITRIM_PINS[path][1]
+    ):
+        return _apitrim_source_predecessor(path, actual)
+    return actual
+
+
+def _apitrim_live_bytes() -> bytes:
+    return (_CLEANUP1212_ROOT / _APITRIM_WORKFLOW).read_bytes()
+
+
+def test_apitrim_restores_the_exact_predecessor() -> None:
+    path = _APITRIM_WORKFLOW
+    previous, current = _APITRIM_PINS[path]
+    live = _apitrim_live_bytes()
+    assert hashlib.sha256(live).digest() == current
+    restored = _apitrim_source_predecessor(path, live)
+    assert hashlib.sha256(restored).digest() == previous
+    assert _apitrim_source_predecessor(path, restored) == restored
+    assert _apitrim_source_if_current(path, live) == restored
+    assert _apitrim_source_if_current(path, restored) == restored
+    # An unknown generation passes through to the older layers unchanged.
+    assert _apitrim_source_if_current(path, live + b"\n") == live + b"\n"
+    assert _apitrim_source_predecessor("unrelated", b"same") == b"same"
+    assert _apitrim_source_if_current("unrelated", b"same") == b"same"
+    # The layers below see the generation they pinned.
+    assert _mutrounds_source_if_current(path, live) == restored
+
+
+@pytest.mark.parametrize("mutation", ["duplicate", "missing", "moved"])
+def test_apitrim_structural_checks_decide_for_a_pinned_edit(
+    mutation: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = _APITRIM_WORKFLOW
+    actual = _apitrim_live_bytes()
+    current_fragment, predecessor_fragment = _APITRIM_REVERSAL
+    if mutation == "duplicate":
+        changed = actual.replace(current_fragment, current_fragment * 2, 1)
+    elif mutation == "missing":
+        changed = actual.replace(current_fragment, b"", 1)
+    else:
+        changed = actual.replace(current_fragment, predecessor_fragment, 1)
+        changed += current_fragment
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _apitrim_source_predecessor(path, changed)
+    previous, _current = _APITRIM_PINS[path]
+    # Pin the edited bytes as current so only the fragment checks decide.
+    monkeypatch.setitem(
+        _APITRIM_PINS, path, (previous, hashlib.sha256(changed).digest())
+    )
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _apitrim_source_predecessor(path, changed)

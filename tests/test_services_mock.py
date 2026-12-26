@@ -6,7 +6,6 @@ Covers:
 - app/services/event_handlers.py
 - app/services/vector_service.py
 - app/services/fraud_detection_service.py
-- app/services/ical.py (pure helpers)
 - app/services/user/logic.py
 """
 
@@ -14,7 +13,6 @@ from __future__ import annotations
 
 import logging
 import uuid
-from datetime import UTC, datetime
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -964,88 +962,6 @@ async def test_fraud_detection_count_recent_high_severity_fallback_on_error() ->
 
     # Fallback counts high-severity from stream
     assert count == 2
-
-
-# ---------------------------------------------------------------------------
-# app/services/ical.py — pure helpers
-# ---------------------------------------------------------------------------
-
-
-def test_ical_escape_empty() -> None:
-    from app.services.ical import _escape
-
-    assert _escape(None) == ""
-    assert _escape("") == ""
-
-
-def test_ical_escape_special_chars() -> None:
-    from app.services.ical import _escape
-
-    result = _escape("a;b,c\nd\\e")
-    assert "\\;" in result
-    assert "\\," in result
-    assert "\\n" in result
-    assert "\\\\" in result
-
-
-def test_ical_format_dt_utc() -> None:
-    from app.services.ical import _format_dt
-
-    dt = datetime(2025, 6, 1, 12, 0, 0, tzinfo=UTC)
-    result = _format_dt(dt)
-    assert result.endswith("Z")
-    assert "20250601" in result
-
-
-def test_ical_format_dt_aware_non_utc() -> None:
-    from app.services.ical import _format_dt
-
-    tz = UTC  # UTC is UTC regardless
-    dt = datetime(2025, 1, 1, 0, 0, 0, tzinfo=tz)
-    result = _format_dt(dt)
-    assert result.endswith("Z")
-
-
-def test_ical_format_dt_naive() -> None:
-    from app.services.ical import _format_dt
-
-    dt = datetime(2025, 3, 15, 9, 30, 0)  # naive
-    result = _format_dt(dt)
-    assert "Z" not in result
-    assert "20250315" in result
-
-
-def test_ical_ensure_time_none() -> None:
-    from app.services.ical import _ensure_time
-
-    assert _ensure_time(None) is None
-
-
-def test_ical_ensure_time_from_datetime() -> None:
-    from app.services.ical import _ensure_time
-
-    dt = datetime(2025, 6, 1, 10, 30, 0)
-    result = _ensure_time(dt)
-    assert result is not None
-    assert result.hour == 10
-    assert result.minute == 30
-
-
-def test_ical_ensure_time_from_time() -> None:
-    from datetime import time
-
-    from app.services.ical import _ensure_time
-
-    t = time(14, 0, 0)
-    result = _ensure_time(t)
-    assert result == t
-
-
-def test_ical_weekday_index_none() -> None:
-    from app.services.ical import _weekday_index
-
-    result = _weekday_index(None)
-    assert result is None
 
 
 # ---------------------------------------------------------------------------

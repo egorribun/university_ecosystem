@@ -51,7 +51,6 @@ const DEFAULT_BACKEND_DYNAMIC_REGISTRY = {
     "password.class.digit",
     "password.class.symbol",
   ],
-  parity_key: ["schedule.ics.description.parity_odd", "schedule.ics.description.parity_even"],
   detail_key: [
     "errors.files.unsupported_type",
     "errors.files.content_type_mismatch",

@@ -833,26 +833,9 @@ def test_api_035_user_dto_preserves_totp_enrollments() -> None:
 
 
 # ---------------------------------------------------------------------------
-#  Vary on /schedule/ics, async get_locale, RFC 7807 message,
+#  Async get_locale, RFC 7807 message,
 # static WS unknown msg_type, shared DTOModel, GraphQL dead types removed
 # ---------------------------------------------------------------------------
-
-
-@pytest.mark.asyncio
-async def test_api_036_schedule_ics_sets_vary_accept_language() -> None:
-    from app.routers import schedule as sched_router
-
-    gid = uuid.uuid4()
-    db = MagicMock()
-    db.get = AsyncMock(return_value=SimpleNamespace(id=gid, name="CS-101"))
-    sched_svc = MagicMock()
-    sched_svc.get_schedule = AsyncMock(return_value=[])
-    req = _make_request("/api/v1/schedule/ics")
-
-    resp = await sched_router.download_schedule_ics.__dishka_orig_func__(
-        request=req, schedule_service=sched_svc, db=db, group=gid
-    )
-    assert "Accept-Language" in resp.headers.get("Vary", "")
 
 
 @pytest.mark.asyncio
