@@ -3,6 +3,8 @@ import { useTranslation } from "react-i18next"
 import { Search, X } from "lucide-react"
 import { cn } from "@/utils/cn"
 import type { CampusBuilding, BuildingId } from "@/data/campusBuildings"
+import enMapData from "@/i18n/locales/en/map.json"
+import ruMapData from "@/i18n/locales/ru/map.json"
 
 type SearchResult =
   | {
@@ -139,11 +141,21 @@ export function MapSearchBar({
     const q = query.trim().toLowerCase()
     if (!q) return []
 
+    const hasDigit = /\d/.test(q)
     const items: SearchResult[] = []
 
     for (const bldg of buildings) {
-      // Match building name
-      if (bldg.name.toLowerCase().includes(q) || bldg.letter.toLowerCase() === q) {
+      const matchesStructureNumber =
+        hasDigit &&
+        (ruMapData.buildings[bldg.letter].structureId.toLowerCase().includes(q) ||
+          enMapData.buildings[bldg.letter].structureId.toLowerCase().includes(q))
+
+      // Match building name, letter, or Russian/English structure number
+      if (
+        bldg.name.toLowerCase().includes(q) ||
+        bldg.letter.toLowerCase() === q ||
+        matchesStructureNumber
+      ) {
         items.push({
           type: "building",
           buildingLetter: bldg.letter,
