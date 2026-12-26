@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
+from bisect import bisect_left
 from html.entities import html5
 from itertools import accumulate
 from pathlib import Path
@@ -90,11 +91,14 @@ _COMPARABLE_ELEMENTS: frozenset[str] = ALLOWED_RICH_TEXT_TAGS | {"q"}
 _OTHER_ELEMENTS = _HTML_ELEMENTS - _COMPARABLE_ELEMENTS
 _LETTER_ANGLE = re.compile(r"<(?=(/?)[A-Za-z])")
 _NAME_END = re.compile(r"[\t\n\f\r />]")
-# One attribute, read as an HTML tokenizer reads it.
+# The name of one attribute and its "=", read as an HTML tokenizer reads them.
+# _value_end reads the value: a pattern would read an unquoted one again for every
+# "<" inside it, in time that grows with the square of the length.
 _ATTRIBUTE = re.compile(
-    r"[\t\n\f\r /]*([^\t\n\f\r />][^\t\n\f\r />=]*)"
-    r"""(?:[\t\n\f\r ]*=[\t\n\f\r ]*("[^"]*"?|'[^']*'?|[^\t\n\f\r >]*))?"""
+    r"[\t\n\f\r /]*([^\t\n\f\r />][^\t\n\f\r />=]*)([\t\n\f\r ]*=[\t\n\f\r ]*)?"
 )
+# What ends an unquoted value.
+_VALUE_END = re.compile(r"[\t\n\f\r >]")
 # What closes a tag after its last attribute.
 _TAG_END = re.compile(r"[\t\n\f\r /]*>")
 # A blank line ends a paragraph: what seems to be one tag across it is prose.
@@ -158,11 +162,34 @@ class _Attributes(NamedTuple):
     ended: bool  # ">" ends the tag before a blank line
 
 
+def _value_end(source: str, start: int, value_ends: list[int]) -> int:
+    """Where the attribute value that starts at ``start`` ends.
+
+    ``value_ends`` is filled on first use and holds, in rising order, each
+    position that ends an unquoted value.
+    """
+    quote = source[start : start + 1]
+    if quote in {'"', "'"}:
+        # Only this value reads up to the next quote of its kind.
+        closing = source.find(quote, start + 1)
+        return len(source) if closing == -1 else closing + 1
+    if not value_ends:
+        value_ends.extend(match.start() for match in _VALUE_END.finditer(source))
+        value_ends.append(len(source))
+    return value_ends[bisect_left(value_ends, start)]
+
+
 def _read_attributes(
-    source: str, position: int, seen: dict[int, _Attributes]
+    source: str,
+    position: int,
+    seen: dict[int, _Attributes],
+    value_ends: list[int],
 ) -> _Attributes:
-    """Read the attributes from ``position`` on, each position once for all angles."""
-    path: list[tuple[int, re.Match[str]]] = []
+    """Read the attributes from ``position`` on, each position once for all angles.
+
+    Values are searched in place, never copied: many of them can overlap.
+    """
+    path: list[tuple[int, re.Match[str], int]] = []
     while position not in seen:
         attribute = _ATTRIBUTE.match(source, position)
         if attribute is None:  # ">" or the end of the text
@@ -172,32 +199,43 @@ def _read_attributes(
                 end is not None
                 and _BLANK_LINE.search(source, position, gap_end) is None
             )
-            multiline = "\n" in source[position:gap_end]
+            multiline = source.find("\n", position, gap_end) != -1
             seen[position] = _Attributes(False, False, True, False, multiline, ended)
             break
-        path.append((position, attribute))
-        position = attribute.end()
+        after = attribute.end()
+        if attribute[2] is not None:
+            after = _value_end(source, after, value_ends)
+        path.append((position, attribute, after))
+        position = after
     found = seen[position]
-    for start, attribute in reversed(path):
-        name, value = attribute[1], attribute[2]
+    for start, attribute, end_of in reversed(path):
+        name = attribute[1]
+        value = None if attribute[2] is None else attribute.end()
+        quote_led = value is not None and source[value : value + 1] in {'"', "'"}
         quoted = (
             value is not None
-            and len(value) > 1
-            and value[0] in "\"'"
-            and value[-1] == value[0]
+            and quote_led
+            and end_of - value > 1
+            and source[end_of - 1] == source[value]
         )
-        unquoted = name if quoted or value is None else f"{name} {value}"
-        blank_end = attribute.start(2) if quoted else attribute.end()
+        # An unquoted value holds no line break, so only the part before it can.
+        lines_end = end_of if value is None or quote_led else value
+        blank_end = value if quoted and value is not None else lines_end
+        angled = _NEXT_ANGLE.search(name) is not None or (
+            value is not None
+            and not quoted
+            and _NEXT_ANGLE.search(source, value, end_of) is not None
+        )
         is_active = value is not None and (
             _ACTIVE_ATTRIBUTE.fullmatch(name) is not None
-            or _UNSAFE_SCHEME_VALUE.match(value) is not None
+            or _UNSAFE_SCHEME_VALUE.match(source, value, end_of) is not None
         )
         found = _Attributes(
             valued=found.valued or value is not None,
             active=found.active or is_active,
             quoted=found.quoted and quoted,
-            angled=found.angled or _NEXT_ANGLE.search(unquoted) is not None,
-            multiline=found.multiline or "\n" in source[start : attribute.end()],
+            angled=found.angled or angled,
+            multiline=found.multiline or source.find("\n", start, lines_end) != -1,
             ended=found.ended and _BLANK_LINE.search(source, start, blank_end) is None,
         )
         seen[start] = found
@@ -216,6 +254,7 @@ def _text_angles(source: str) -> dict[int, bool]:
     """
     angles: dict[int, bool] = {}
     seen: dict[int, _Attributes] = {}
+    value_ends: list[int] = []
     visible_end = len(source.rstrip(" \t\n\f\r"))
     name_end = -1
     other_in_name = -1
@@ -246,17 +285,17 @@ def _text_angles(source: str) -> dict[int, bool]:
         if name not in _COMPARABLE_ELEMENTS:
             # The attributes of an end tag have no effect.
             if not closing:
-                read = _read_attributes(source, name_end, seen)
+                read = _read_attributes(source, name_end, seen, value_ends)
                 if read.active and read.ended and not read.angled:
                     continue
                 acts = read.active
         elif closing:
-            read = _read_attributes(source, name_end, seen)
+            read = _read_attributes(source, name_end, seen, value_ends)
             # A closer with nothing after it hides no text.
             if (read.ended and not read.angled) or name_end >= visible_end:
                 continue
         else:
-            read = _read_attributes(source, name_end, seen)
+            read = _read_attributes(source, name_end, seen, value_ends)
             if (
                 read.ended
                 and not read.angled

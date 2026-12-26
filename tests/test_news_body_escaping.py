@@ -574,7 +574,9 @@ class _CountedPattern:
 
 
 @pytest.mark.parametrize(
-    "angle", ["<x", "<x\n", "<b ", "<x a=1 ", " <x b=' \"z=' c=\""]
+    "angle",
+    # The last two have an unquoted value that holds every later angle.
+    ["<x", "<x\n", "<b ", "<x a=1 ", " <x b=' \"z=' c=\"", "<a/x=", "<x/y="],
 )
 def test_reading_unclosed_angles_takes_work_in_proportion_to_the_length(
     monkeypatch: pytest.MonkeyPatch, angle: str

@@ -37,11 +37,14 @@ const LETTER_ANGLE = /<(?=\/?[a-z])/gi
 // The name ends at HTML white space, "/" or ">", matching HTML tokenization and the API.
 const NAME_END = /[\t\n\f\r />]/g
 const DANGEROUS_SCHEME = /^(?:javascript|data|vbscript|file):/i
-// Sticky attribute tokens matching the backend _ATTRIBUTE pattern.
+// Sticky attribute tokens matching the backend _ATTRIBUTE pattern. valueEnd reads
+// the value: a pattern would read an unquoted one again for every "<" inside it, in
+// time that grows with the square of the length.
 const ATTR_GAP = /[\t\n\f\r /]*/y
 const ATTR_NAME = /[^\t\n\f\r />][^\t\n\f\r />=]*/y
 const ATTR_EQ = /[\t\n\f\r ]*=[\t\n\f\r ]*/y
-const ATTR_VALUE = /"[^"]*"?|'[^']*'?|[^\t\n\f\r >]*/y
+// What ends an unquoted value.
+const VALUE_END = /[\t\n\f\r >]/g
 // What closes a tag after its last attribute.
 const TAG_END = /[\t\n\f\r /]*>/y
 // A blank line ends a paragraph: what seems to be one tag across it is prose.
@@ -53,7 +56,7 @@ const NEXT_ANGLE = /<|&lt;/
 const ACTIVE_ATTRIBUTE =
   /^(?:on[a-z]+|style|class|id|(?:xlink:)?href|src|srcdoc|action|formaction)$/i
 const UNSAFE_SCHEME_VALUE = /^["']?[\t\n\f\r ]*(?:javascript|data|vbscript|file):/i
-const TRAILING_HTML_SPACE = /[\t\n\f\r ]+$/
+const HTML_SPACE = "\t\n\f\r "
 
 type Attributes = {
   valued: boolean
@@ -67,45 +70,74 @@ type Attributes = {
 type PendingAttribute = {
   start: number
   end: number
-  blankEnd: number
-  name: string
-  value: string | undefined
+  nameStart: number
+  nameEnd: number
+  valueStart: number | undefined
 }
 
 type ScanState = {
   seen: Map<number, Attributes>
   nameEnd: number
   otherInName: number
-  visibleEnd: number
+  // Both are computed only when needed: the Markdown lexer asks about many "<".
+  visibleEnd: number | undefined
+  valueEnds: number[] | undefined
 }
 
-const createScanState = (source: string): ScanState => ({
+const createScanState = (): ScanState => ({
   seen: new Map(),
   nameEnd: -1,
   otherInName: -1,
-  visibleEnd: source.replace(TRAILING_HTML_SPACE, "").length,
+  visibleEnd: undefined,
+  valueEnds: undefined,
 })
 
-const isQuotedValue = (value: string | undefined): value is string =>
-  value !== undefined &&
-  value.length > 1 &&
-  (value[0] === '"' || value[0] === "'") &&
-  value[value.length - 1] === value[0]
+const visibleLength = (source: string): number => {
+  let end = source.length
+  while (end > 0 && HTML_SPACE.includes(source.charAt(end - 1))) end -= 1
+  return end
+}
+
+const unquotedValueEnds = (source: string): number[] => {
+  const ends: number[] = []
+  VALUE_END.lastIndex = 0
+  while (VALUE_END.test(source)) ends.push(VALUE_END.lastIndex - 1)
+  ends.push(source.length)
+  return ends
+}
+
+const isQuote = (character: string): boolean => character === '"' || character === "'"
+
+/** Where the attribute value that starts at `start` ends. */
+const valueEnd = (source: string, start: number, state: ScanState): number => {
+  const quote = source.charAt(start)
+  if (isQuote(quote)) {
+    // Only this value reads up to the next quote of its kind.
+    const closing = source.indexOf(quote, start + 1)
+    return closing === -1 ? source.length : closing + 1
+  }
+  const ends = (state.valueEnds ??= unquotedValueEnds(source))
+  let low = 0
+  let high = ends.length - 1
+  while (low < high) {
+    const middle = (low + high) >> 1
+    if (ends[middle]! < start) low = middle + 1
+    else high = middle
+  }
+  return ends[low]!
+}
 
 /**
  * Reads the attributes from `startPosition` on, evaluating each position at most
- * once across all angle brackets in the source.
+ * once across all angle brackets in the source. Values are sliced, never copied:
+ * many of them can overlap.
  */
-const readAttributes = (
-  source: string,
-  startPosition: number,
-  seen: Map<number, Attributes>
-): Attributes => {
+const readAttributes = (source: string, startPosition: number, state: ScanState): Attributes => {
   const path: PendingAttribute[] = []
   let position = startPosition
   let found: Attributes
   for (;;) {
-    const cached = seen.get(position)
+    const cached = state.seen.get(position)
     if (cached !== undefined) {
       found = cached
       break
@@ -136,41 +168,41 @@ const readAttributes = (
           ended: false,
         }
       }
-      seen.set(position, found)
+      state.seen.set(position, found)
       break
     }
     const nameEnd = ATTR_NAME.lastIndex
-    const name = source.slice(nameStart, nameEnd)
     ATTR_EQ.lastIndex = nameEnd
     let end = nameEnd
-    let value: string | undefined
-    let blankEnd = nameEnd
+    let valueStart: number | undefined
     if (ATTR_EQ.test(source)) {
-      const valueStart = ATTR_EQ.lastIndex
-      ATTR_VALUE.lastIndex = valueStart
-      ATTR_VALUE.test(source)
-      end = ATTR_VALUE.lastIndex
-      value = source.slice(valueStart, end)
-      blankEnd = isQuotedValue(value) ? valueStart : end
+      valueStart = ATTR_EQ.lastIndex
+      end = valueEnd(source, valueStart, state)
     }
-    path.push({ start: position, end, blankEnd, name, value })
+    path.push({ start: position, end, nameStart, nameEnd, valueStart })
     position = end
   }
-  for (const item of path.reverse()) {
-    const quoted = isQuotedValue(item.value)
-    const unquoted = quoted || item.value === undefined ? item.name : `${item.name} ${item.value}`
+  for (const { start, end, nameStart, nameEnd, valueStart } of path.reverse()) {
+    const name = source.slice(nameStart, nameEnd)
+    const value = valueStart === undefined ? undefined : source.slice(valueStart, end)
+    const quoteLed = value !== undefined && isQuote(value.charAt(0))
+    const quoted = quoteLed && value.length > 1 && value.endsWith(value.charAt(0))
+    // An unquoted value holds no line break, so only the part before it can.
+    const linesEnd = valueStart === undefined || quoteLed ? end : valueStart
+    const blankEnd = quoted ? valueStart : linesEnd
     const isActive =
-      item.value !== undefined &&
-      (ACTIVE_ATTRIBUTE.test(item.name) || UNSAFE_SCHEME_VALUE.test(item.value))
+      value !== undefined && (ACTIVE_ATTRIBUTE.test(name) || UNSAFE_SCHEME_VALUE.test(value))
+    const angled =
+      NEXT_ANGLE.test(name) || (value !== undefined && !quoted && NEXT_ANGLE.test(value))
     found = {
-      valued: found.valued || item.value !== undefined,
+      valued: found.valued || value !== undefined,
       active: found.active || isActive,
       quoted: found.quoted && quoted,
-      angled: found.angled || NEXT_ANGLE.test(unquoted),
-      multiline: found.multiline || source.slice(item.start, item.end).includes("\n"),
-      ended: found.ended && !BLANK_LINE.test(source.slice(item.start, item.blankEnd)),
+      angled: found.angled || angled,
+      multiline: found.multiline || source.slice(start, linesEnd).includes("\n"),
+      ended: found.ended && !BLANK_LINE.test(source.slice(start, blankEnd)),
     }
-    seen.set(item.start, found)
+    state.seen.set(start, found)
   }
   return found
 }
@@ -200,26 +232,27 @@ const isTextAngleAt = (source: string, offset: number, state: ScanState): boolea
   }
   if (!COMPARABLE_ELEMENTS.has(name)) {
     if (closing) return true
-    const read = readAttributes(source, state.nameEnd, state.seen)
+    const read = readAttributes(source, state.nameEnd, state)
     return !(read.active && read.ended && !read.angled)
   }
   if (closing) {
-    const read = readAttributes(source, state.nameEnd, state.seen)
-    return !((read.ended && !read.angled) || state.nameEnd >= state.visibleEnd)
+    const read = readAttributes(source, state.nameEnd, state)
+    if (read.ended && !read.angled) return false
+    return state.nameEnd < (state.visibleEnd ??= visibleLength(source))
   }
-  const read = readAttributes(source, state.nameEnd, state.seen)
+  const read = readAttributes(source, state.nameEnd, state)
   return !(read.ended && !read.angled && (!read.multiline || read.active || read.quoted))
 }
 
 /** True when the "<" that starts `source` is text rather than the start of a tag. */
 export const startsTextAngle = (source: string): boolean => {
   if (!LETTER_ANGLE_START.test(source)) return false
-  return isTextAngleAt(source, 0, createScanState(source))
+  return isTextAngleAt(source, 0, createScanState())
 }
 
 /** Escapes each "<" that readers see, before a tag stripper reads `source`. */
 export const escapeTextAngles = (source: string): string => {
-  const state = createScanState(source)
+  const state = createScanState()
   return source.replace(LETTER_ANGLE, (angle, offset: number) =>
     isTextAngleAt(source, offset, state) ? "&lt;" : angle
   )

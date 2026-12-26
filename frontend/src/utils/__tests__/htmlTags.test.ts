@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, vi } from "vitest"
 import { HTML_ELEMENTS, escapeTextAngles, startsTextAngle } from "@/utils/htmlTags"
 
 describe("HTML_ELEMENTS", () => {
@@ -261,4 +261,34 @@ describe("escapeTextAngles", () => {
       escapeTextAngles('List<String> in <b>bold</b> and x <y <a\nhref="https://e.edu">link</a>')
     ).toBe('List&lt;String> in <b>bold</b> and x &lt;y <a\nhref="https://e.edu">link</a>')
   })
+})
+
+/** Characters read by the sticky tokens while every "<" of `source` is judged. */
+const tokenWork = (source: string): number => {
+  const test = RegExp.prototype.test
+  let read = 0
+  const spy = vi.spyOn(RegExp.prototype, "test").mockImplementation(function (
+    this: RegExp,
+    text: string
+  ) {
+    const from = this.lastIndex
+    const found = test.call(this, text)
+    if (found && this.sticky) read += this.lastIndex - from
+    return found
+  })
+  try {
+    escapeTextAngles(source)
+  } finally {
+    spy.mockRestore()
+  }
+  return read
+}
+
+describe("escapeTextAngles on a long body", () => {
+  it.each(["<a/x=", "<x/y="])(
+    "takes work in proportion to the length for unquoted values that hold every later %s",
+    (angle) => {
+      expect(tokenWork(angle.repeat(400))).toBeLessThanOrEqual(2.5 * tokenWork(angle.repeat(200)))
+    }
+  )
 })
