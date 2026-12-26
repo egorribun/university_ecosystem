@@ -45,7 +45,7 @@ func generateUnitTestJWT(t *testing.T, secret []byte, userID, role, jti string) 
 	return tokenStr
 }
 
-func TestGateway_AltSvcHeaderAndWSWebTransportRoutes(t *testing.T) {
+func TestGateway_AltSvcHeaderAndWSRoute(t *testing.T) {
 	redisServer := miniredis.RunT(t)
 	const testJWTSecret = "my-secret-key-that-is-at-least-32-chars-long" // #nosec G101 // pragma: allowlist secret
 
@@ -55,7 +55,7 @@ func TestGateway_AltSvcHeaderAndWSWebTransportRoutes(t *testing.T) {
 		for k, v := range r.Header {
 			capturedHeaders[k] = v
 		}
-		if strings.HasPrefix(r.URL.Path, "/ws") || r.URL.Path == "/webtransport" {
+		if strings.HasPrefix(r.URL.Path, "/ws") {
 			w.WriteHeader(http.StatusOK)
 			//nolint:errcheck
 			_, _ = w.Write([]byte("ws-hub response"))

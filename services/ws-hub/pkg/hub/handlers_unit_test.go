@@ -342,7 +342,7 @@ func TestHandleWebSocket_E2EUpgradeJoinAndDeliver(t *testing.T) {
 	require.NotNil(t, client.Identity)
 	assert.Equal(t, "tenant-e2e", client.Identity.TenantID)
 	assert.Equal(t, "tenant-e2e", client.ctx.Value(tenantIDKey))
-	assert.NotEmpty(t, client.SessionJTI)
+	assert.Equal(t, "11111111-1111-4111-8111-111111111111", client.SessionJTI)
 	assert.Equal(t, time.Unix(9999999999, 0), client.SessionExpiresAt)
 
 	// Join a room through ReadPump (NATS-free message type).
@@ -456,5 +456,9 @@ func TestHandleWebSocket_EdgeCases(t *testing.T) {
 		h.HandleWebSocket(rec, req, cfg)
 		// Gorilla upgrader returns 400 Bad Request if upgrade fails
 		assert.Equal(t, http.StatusBadRequest, rec.Code)
+
+		h.mu.RLock()
+		defer h.mu.RUnlock()
+		assert.Empty(t, h.Clients, "a failed upgrade must not register a client")
 	})
 }

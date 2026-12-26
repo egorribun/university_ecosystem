@@ -577,7 +577,7 @@ precedence over the unprefixed name.
 | `GATEWAY_H3_PORT` | HTTP/3 listen port on the gateway. | `8443` |
 | `GATEWAY_H3_ALT_SVC_MAX_AGE` | `Alt-Svc` max-age advertised for HTTP/3, in seconds. | `2592000` |
 | `GATEWAY_TRUSTED_PROXIES` | Comma-separated proxy addresses whose forwarded client IP is trusted. Production Compose requires it (Caddy's address on the `public` network); unset, every user would share one rate-limit bucket. | Unset (no trusted proxies) |
-| `ALLOWED_ORIGINS` | Comma-separated browser origins accepted by the gateway for CORS and by `ws-hub` for WebSocket/WebTransport upgrade `Origin` allow-listing (exact string match; non-empty `Origin` headers outside `ALLOWED_ORIGINS` and `WS_ALLOWED_ORIGINS` are rejected). | Gateway: `http://localhost:3000,http://localhost:5173`; ws-hub: `http://localhost,http://localhost:80,http://localhost:3000,http://localhost:5173` |
+| `ALLOWED_ORIGINS` | Comma-separated browser origins accepted by the gateway for CORS and by `ws-hub` for WebSocket upgrade `Origin` allow-listing (exact string match; non-empty `Origin` headers outside `ALLOWED_ORIGINS` and `WS_ALLOWED_ORIGINS` are rejected). | Gateway: `http://localhost:3000,http://localhost:5173`; ws-hub: `http://localhost,http://localhost:80,http://localhost:3000,http://localhost:5173` |
 | `APP_VERSION` | Version label reported by the gateway; the backend also accepts it as an alias for `SERVICE_VERSION`. | `unknown` (Go gateway); Empty (backend, same as `SERVICE_VERSION`) |
 | `VITE_ENVIRONMENT` | Environment name the gateway and ws-hub read for their runtime mode (`development`, `staging` or `production`). Production Compose sets `production` on both; the gateway then requires TLS for gRPC and OTLP, and ws-hub requires `INTERNAL_AUTH_TOKEN`. | `development` |
 | `GIN_MODE` | Gin mode; the gateway switches to test mode when it is `test`. Read, not set by operators in production. | Unset |
@@ -617,9 +617,7 @@ precedence over the unprefixed name.
 | `WS_NATS_INACTIVE_THRESHOLD_SECONDS` | ws-hub ephemeral consumer inactive threshold in seconds. Must be an integer from 60 through 86400. Helm mirrors these four keys under `wsHub.config.natsConsumer`. | `300` |
 | `ENABLE_JETSTREAM` | Enables JetStream consumers in ws-hub. | `true` |
 | `WS_HUB_PORT` | ws-hub HTTP and WebSocket listen port. | `8081` |
-| `WS_HUB_WT_PORT` | ws-hub WebTransport port; falls back to `WT_PORT`. | `8443` |
-| `WT_PORT` | Fallback WebTransport port when `WS_HUB_WT_PORT` is unset. | `8443` |
-| `WS_ALLOWED_ORIGINS` | Comma-separated additional browser origins accepted (exact string match) for WebSocket/WebTransport upgrades in addition to `ALLOWED_ORIGINS` (requests without an `Origin` header are permitted; `ws-hub` does not perform an implicit same-origin check). | Unset (none added) |
+| `WS_ALLOWED_ORIGINS` | Comma-separated additional browser origins accepted (exact string match) for WebSocket upgrades in addition to `ALLOWED_ORIGINS` (requests without an `Origin` header are permitted; `ws-hub` does not perform an implicit same-origin check). | Unset (none added) |
 | `WS_HUB_MAX_CLIENTS` | Maximum concurrent WebSocket clients per ws-hub process. | `10000` |
 | `WS_UPGRADE_RATE_PER_MINUTE` | WebSocket upgrades allowed per client IP (`{http.request.remote.host}`, the socket peer address) per minute at the Caddy edge and in ws-hub, also the ws-hub burst. Clients behind one NAT share it. | `120` |
 | `WS_SEND_BUFFER_SIZE` | Per-client outbound frame buffer size. | `256` |

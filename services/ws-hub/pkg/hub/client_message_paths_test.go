@@ -17,7 +17,6 @@ import (
 	"github.com/gorilla/websocket"
 	"github.com/nats-io/nats.go"
 	"github.com/prometheus/client_golang/prometheus/testutil"
-	"github.com/quic-go/webtransport-go"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/university-ecosystem/services/pkg/logging"
@@ -116,10 +115,6 @@ func TestClientChannelAndReplayGuards(t *testing.T) {
 	hooked := make(chan []byte, 1)
 	assert.False(t, safeSend(hooked, []byte("closed-after-lock")))
 	safeClose(hooked)
-
-	assert.True(t, isNormalCloseError(&webtransport.SessionError{ErrorCode: 0}))
-	assert.True(t, isNormalCloseError(&webtransport.SessionError{ErrorCode: 268}))
-	assert.False(t, isNormalCloseError(&webtransport.SessionError{ErrorCode: 7}))
 
 	msg := &Message{Type: "message", Payload: []byte(`{}`)}
 	mergeTopLevelJoinReplay(msg, []byte(`{"type":"join","last_seq":1}`))

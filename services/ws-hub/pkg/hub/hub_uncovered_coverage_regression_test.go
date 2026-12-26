@@ -79,7 +79,7 @@ func TestWriteQueuedRoomMessageResumesAfterAdmissionOpens(t *testing.T) {
 	const frame = `{"type":"chat","room":"22222222-2222-4222-8222-222222222222"}`
 
 	h := setupTestHub()
-	client, session := newRevocationTestClient(h, "queued-resumes", userID, "session-jti", "websocket")
+	client, session := newRevocationTestClient(h, "queued-resumes", userID, "session-jti")
 	client.JoinRoom(roomID)
 	client.sessionCheckedUntil = time.Now().Add(time.Minute)
 	observedCtx := &observedDoneContext{Context: client.ctx, observed: make(chan struct{})}

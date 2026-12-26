@@ -91,7 +91,6 @@
     "**/session.py",
     "**/session_*.py",
     "**/session_revocation.go",
-    "**/session_wt.go",
     "**/session_ws.go",
     "**/sessionEpoch.ts",
     "**/sessionMutationCache.ts",

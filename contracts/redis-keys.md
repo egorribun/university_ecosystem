@@ -68,7 +68,7 @@ service that shares the Redis instance.
 > closed if the lookup errors. It must also subscribe to this channel and close
 > only connections carrying the published JTI; Pub/Sub improves prompt teardown
 > but is not an authorization source. This protects already-upgraded WebSocket
-> and WebTransport sessions when a notification is missed. Upgrade-ticket JTIs
+> sessions when a notification is missed. Upgrade-ticket JTIs
 > must be UUIDs; malformed identities are rejected before a transport is
 > accepted, rather than relying on the listener to interpret them. Every producer
 > and consumer MUST use the same dedicated revocation store. Backend, gateway,

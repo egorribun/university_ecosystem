@@ -22,7 +22,6 @@ import (
 	"github.com/lestrrat-go/httprc/v3"
 	"github.com/lestrrat-go/jwx/v3/jwk"
 	"github.com/nats-io/nats.go"
-	"github.com/quic-go/webtransport-go"
 	goredis "github.com/redis/go-redis/v9"
 	"github.com/university-ecosystem/ws-hub/pkg/config"
 	"go.opentelemetry.io/otel"
@@ -249,12 +248,11 @@ type Hub struct {
 	authClient      RoomAuthClient
 	subs            []*nats.Subscription
 	// UpgradeLimiter caps per-IP WebSocket upgrade attempts.
-	UpgradeLimiter     *WSUpgradeRateLimiter
-	webTransportServer *webtransport.Server
-	jwksCache          *jwk.Cache
-	jwksCacheCancel    context.CancelFunc
-	jwksURL            string
-	jwksRefreshID      uint64 // guarded by jwksMu
+	UpgradeLimiter  *WSUpgradeRateLimiter
+	jwksCache       *jwk.Cache
+	jwksCacheCancel context.CancelFunc
+	jwksURL         string
+	jwksRefreshID   uint64 // guarded by jwksMu
 	// Refresh cleanup releases this lock without taking jwksMu.
 	jwksRefreshMu sync.Mutex
 	// jwksRefreshCancels is guarded by jwksRefreshMu.
@@ -742,7 +740,6 @@ func NewHub(nc *nats.Conn, logger *slog.Logger, authClient RoomAuthClient, cfg *
 		Logger:                            logger,
 		authClient:                        authClient,
 		UpgradeLimiter:                    NewWSUpgradeRateLimiter(wsUpgradeRatePerMinute(cfg), 60),
-		webTransportServer:                &webtransport.Server{CheckOrigin: isUpgradeOriginAllowed},
 		jwksCache:                         nil, // Initialised via SetupJWKS()
 		maxClients:                        maxC,
 		broadcastWorkers:                  workers,
@@ -1928,8 +1925,7 @@ func (h *Hub) natsConnectionUp() bool {
 }
 
 // RevocationCatchingUp reports whether the cache.revoke replay is still draining.
-// While it reports true, WebSocket and WebTransport admission and readiness fail
-// closed.
+// While it reports true, WebSocket admission and readiness fail closed.
 func (h *Hub) RevocationCatchingUp() bool {
 	return h.revocationCatchingUp.Load()
 }

@@ -60,7 +60,7 @@ func TestWritePump_DoesNotHoldWriteMuAcrossSessionRevocationLookup(t *testing.T)
 		return nil
 	}
 
-	client, _ := newRevocationTestClient(h, "no-writemu-stall", "user", validSessionJTI, "websocket")
+	client, _ := newRevocationTestClient(h, "no-writemu-stall", "user", validSessionJTI)
 	defer client.cancel()
 
 	done := make(chan error, 1)
@@ -369,7 +369,7 @@ func TestHub_SecondaryIndexesAndAdmissionWatcherLifecycle(t *testing.T) {
 		t.Cleanup(h.Stop)
 
 		// Register an indexed client with distinct ID, UserID, and SessionJTI.
-		c1, s1 := newRevocationTestClient(h, "conn-by-id", "user-idx", validSessionJTI, "websocket")
+		c1, s1 := newRevocationTestClient(h, "conn-by-id", "user-idx", validSessionJTI)
 		t.Cleanup(c1.cancel)
 		h.Register <- c1
 		require.Eventually(t, func() bool {
@@ -388,7 +388,7 @@ func TestHub_SecondaryIndexesAndAdmissionWatcherLifecycle(t *testing.T) {
 		}, time.Second, 5*time.Millisecond)
 
 		// Register second indexed client and disconnect via indexed SessionJTI.
-		c2, s2 := newRevocationTestClient(h, "conn-by-jti", "user-jti", validSessionJTI, "websocket")
+		c2, s2 := newRevocationTestClient(h, "conn-by-jti", "user-jti", validSessionJTI)
 		t.Cleanup(c2.cancel)
 		h.Register <- c2
 		require.Eventually(t, func() bool {
@@ -402,7 +402,7 @@ func TestHub_SecondaryIndexesAndAdmissionWatcherLifecycle(t *testing.T) {
 
 		// Unindexed fallback for DisconnectUser when a test inserts directly into h.Clients.
 		hDirect := setupTestHub()
-		c3, s3 := newRevocationTestClient(hDirect, "direct-id", "direct-user", validSessionJTI, "websocket")
+		c3, s3 := newRevocationTestClient(hDirect, "direct-id", "direct-user", validSessionJTI)
 		t.Cleanup(c3.cancel)
 		hDirect.Clients[c3.ID] = c3
 		hDirect.DisconnectUser("direct-user", 4401, "direct fallback")
@@ -436,9 +436,9 @@ func TestHub_SecondaryIndexesAndAdmissionWatcherLifecycle(t *testing.T) {
 		h := setupTestHub()
 		ctx := context.Background()
 
-		c1, _ := newRevocationTestClient(h, "dup-id", "user-old", "jti-old", "websocket")
+		c1, _ := newRevocationTestClient(h, "dup-id", "user-old", "jti-old")
 		t.Cleanup(c1.cancel)
-		c2, _ := newRevocationTestClient(h, "dup-id", "user-new", "jti-new", "websocket")
+		c2, _ := newRevocationTestClient(h, "dup-id", "user-new", "jti-new")
 		t.Cleanup(c2.cancel)
 
 		h.handleRegister(ctx, c1)

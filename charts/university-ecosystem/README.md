@@ -150,7 +150,7 @@ for those semantics:
   at an `HTTPRoute`, and rejects a request above its configured limit with 413.
   The dormant chart template isolates `/api/v1` on its own route and attaches
   the fixed `50Mi` limit there, preserving the Go Gateway as the HTTP/auth and
-  gRPC-dispatch owner. `/ws`, `/webtransport`, and `/.well-known`
+  gRPC-dispatch owner. `/ws` and `/.well-known`
   remain outside that body-buffer policy. The filter fully buffers each request
   before forwarding it; the externally managed Envoy data plane has no accepted
   concurrent-buffer memory budget, and this route does not prove the existing

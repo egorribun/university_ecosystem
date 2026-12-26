@@ -102,7 +102,7 @@ type Config struct {
 	// the token-bearing backend HTTP hops. It is deliberately separate
 	// from SPIFFE_ENABLED, which also switches the file-processor gRPC transport.
 	InternalHTTPMTLSEnabled bool
-	// HTTP/3 QUIC & WebTransport Ingress Configuration
+	// HTTP/3 (QUIC) listener configuration
 	H3Enabled      bool   // GATEWAY_H3_ENABLED (default: true)
 	H3Port         string // GATEWAY_H3_PORT (default: "8443")
 	H3AltSvcMaxAge int    // GATEWAY_H3_ALT_SVC_MAX_AGE (default: 2592000)
