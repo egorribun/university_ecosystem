@@ -22,9 +22,11 @@ and the backend carried its own client, settings and rate limit.
 Semantic search is removed completely.
 
 - Both routes, the vector service, the embedding event handlers, the
-  `SEMANTIC_SEARCH_ENABLED`, `EMBEDDING_*` and `RATE_LIMIT_GRAPHQL` settings,
-  the chart egress rule for the embedding API and the `pgvector` Python package
-  are deleted.
+  `SEMANTIC_SEARCH_ENABLED`, `EMBEDDING_*` and `RATE_LIMIT_GRAPHQL` settings and
+  the chart egress rule for the embedding API are deleted.
+- The `pgvector` Python package leaves the runtime dependencies. It stays a
+  development dependency: the migration tests import the reviewed baseline
+  models, which use it.
 - Revision `202612260001` drops the `embedding` column, and with it the index, of
   `events`, `news` and `vector_chunks`. The values were derived from text that
   stays where it was. Its downgrade restores the empty columns and the indexes.

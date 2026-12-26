@@ -57,7 +57,6 @@ dependencies = [
   "opentelemetry-instrumentation-sqlalchemy>=0.62b0,<1.0",
   "opentelemetry-sdk>=1.41.0,<2.0",
   "opentelemetry-semantic-conventions>=0.62b0,<1.0",
-  "pgvector>=0.4.2,<1",                                # SEC-09: cap vector extension API major upgrades
   "pillow>=13.0.0,<14",                                # SEC-09: cap imaging API major upgrades
   "pillow-avif-plugin>=1.5.5,<2",  # TD-26-04: upper bound
   "prometheus-client>=0.25.0,<1",                      # SEC-09: cap metrics API major upgrades
@@ -228,7 +227,6 @@ module = [
   "prometheus_client.*",
   "sentry_sdk.*",
   "openfeature.*",
-  "pgvector.*",
   "asyncpg.*",
   "httpx",
   "pillow_avif",
@@ -409,6 +407,9 @@ dev = [
   "virtualenv>=21.14.13",
   "types-requests>=2.33.0.20260408",
   "types-pyyaml>=6.0.12.20260408",
+  # Test-only: the reviewed baseline model snapshot of the migration tests
+  # imports it (ADR-064).
+  "pgvector>=0.4.2,<1",
   "types-redis>=4.6.0.20241004",
   "types-jsonschema==4.25.1.20251008",
   # Consumer-driven contract tests for the
