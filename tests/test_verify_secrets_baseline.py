@@ -65,6 +65,7 @@ def _cleanup1212_key(path: pathlib.Path) -> str | None:
         **(globals().get("_SHARDCTL_PINS") or {}),
         **(globals().get("_MUTROUNDS_PINS") or {}),
         **(globals().get("_GOFUZZ_PINS") or {}),
+        **(globals().get("_UNICLI_PINS") or {}),
     }
     if key in sources or key in _CLEANUP1212_RENAMES or key in newer:
         return key
@@ -69779,7 +69780,8 @@ def _profiledrop_source_if_current(path: str, actual: bytes) -> bytes:
 
 
 def _profiledrop_live_bytes(path: str) -> bytes:
-    return (_CLEANUP1212_ROOT / path).read_bytes()
+    # The newer uni-cli removal layer restores its predecessor first.
+    return _unicli_source_if_current(path, (_CLEANUP1212_ROOT / path).read_bytes())
 
 
 def test_profiledrop_restores_the_exact_predecessors() -> None:
@@ -71488,6 +71490,8 @@ def _gofuzz_restore_rows(policy: dict[str, Any]) -> dict[str, Any]:
 
 
 def _gofuzz_source_predecessor(path: str, actual: bytes) -> bytes:
+    # The newer uni-cli removal layer restores its exact predecessor first.
+    actual = _unicli_source_if_current(path, actual)
     pins = _GOFUZZ_PINS.get(path)
     if isinstance(actual, _ProjectedDigest) or pins is None:
         return actual
@@ -71518,6 +71522,8 @@ def _gofuzz_source_predecessor(path: str, actual: bytes) -> bytes:
 
 
 def _gofuzz_source_if_current(path: str, actual: bytes) -> bytes:
+    # The newer uni-cli removal layer restores its exact predecessor first.
+    actual = _unicli_source_if_current(path, actual)
     if (
         not isinstance(actual, _ProjectedDigest)
         and path in _GOFUZZ_PINS
@@ -71528,7 +71534,8 @@ def _gofuzz_source_if_current(path: str, actual: bytes) -> bytes:
 
 
 def _gofuzz_live_bytes(path: str) -> bytes:
-    return (_CLEANUP1212_ROOT / path).read_bytes()
+    # The newer uni-cli removal layer restores its predecessor first.
+    return _unicli_source_if_current(path, (_CLEANUP1212_ROOT / path).read_bytes())
 
 
 def test_gofuzz_rebind_restores_exact_predecessors() -> None:
@@ -71650,3 +71657,747 @@ def test_gofuzz_structural_checks_decide_for_a_pinned_edit(
     )
     with pytest.raises(AssertionError, match="SHA-256 changed"):
         _gofuzz_source_predecessor(path, changed)
+
+
+# The uni-cli tool and Renovate left the repository (2026-12-27): the CI workflow
+# no longer tests or merges the module and no longer runs the Renovate validator,
+# and the workflow contract dropped the same two. The contract is a Semgrep
+# companion, so its digest in the ledger and the identity of policy record 505 (the
+# SHA-1 of that hex) are rebound one to one under the owner approval of 2026-12-22
+# for v1.1, and the record gains a dated note; path, type, category, owner, dates
+# and expiry stay. This newest restore-only layer gives every older layer the exact
+# previous bytes. No identity is added: the inventory stays 524/242/27/15.
+_UNICLI_CI = ".github/workflows/ci.yml"
+_UNICLI_CONTRACT = "tests/test_quality_workflow_contract.py"
+_UNICLI_LEDGER = "quality/semgrep-dispositions.json"
+_UNICLI_POLICY = "quality/security-false-positive-dispositions.json"
+_UNICLI_RECORD = 505
+# path -> (exact predecessor digest, exact current digest)
+_UNICLI_PINS = {
+    _UNICLI_CI: (
+        bytes.fromhex(
+            "26 44 1e 9a 4f 8b 13 15 28 71 3a 4b be d3 45 46"
+            " 3c b7 3c cc 1e 67 52 f3 19 38 df 79 44 fa c4 ba"
+        ),
+        bytes.fromhex(
+            "ce 81 e3 64 fc 2b 66 c9 8c f7 4b 19 0a b1 23 20"
+            " f5 d6 cf 91 2e 96 41 9e e6 9d 82 02 69 ab 90 2b"
+        ),
+    ),
+    _UNICLI_CONTRACT: (
+        bytes.fromhex(
+            "cd f0 80 81 f1 06 a4 c5 17 f2 4a 07 4e 06 fc 39"
+            " d1 f5 ec 39 d7 68 d4 a1 bf 99 9f 66 94 a7 c5 5c"
+        ),
+        bytes.fromhex(
+            "e0 e7 de 02 ef 2c 0b 80 f8 4f b4 0d 48 b4 a5 c2"
+            " 51 91 ee 4d c9 ff 40 98 63 af 9b 1c 78 9d b8 d9"
+        ),
+    ),
+    _UNICLI_LEDGER: (
+        bytes.fromhex(
+            "f5 e9 eb 79 d7 1f 0b 12 2f f1 11 4e 57 de 6a f5"
+            " 11 3c 27 6e be 65 26 05 ec bf 6f 3f 1d 0b 33 9f"
+        ),
+        bytes.fromhex(
+            "19 8c a2 7e 17 ac fb aa 3c ec ef c6 6c 02 25 03"
+            " 55 97 dd 20 3b 2b b0 29 dd 97 c0 92 0e b2 21 a9"
+        ),
+    ),
+    _UNICLI_POLICY: (
+        bytes.fromhex(
+            "86 d7 f7 49 ef b3 ac e5 c8 53 7b b1 a3 9f 73 06"
+            " ae 24 70 6b 96 d5 59 3e 3b e9 ef 3d 9b 2b 38 7c"
+        ),
+        bytes.fromhex(
+            "d9 53 5d a2 37 99 cf 07 46 e2 ce e5 d6 39 93 e0"
+            " ed 90 55 41 ca ce 05 17 6a cb b4 d8 45 60 23 50"
+        ),
+    ),
+}
+# path -> (current fragment, predecessor fragment) in the order they are reversed
+_UNICLI_REVERSALS = {
+    _UNICLI_CI: (
+        (
+            (
+                b"          pre-commit run actionlint --all-files --show-d"
+                b"iff-on-failure || failed=1\n"
+                b'          exit "$failed"\n'
+            ),
+            (
+                b"          pre-commit run actionlint --all-files --show-d"
+                b"iff-on-failure || failed=1\n"
+                b"          pre-commit run renovate-config-validator --all"
+                b"-files --show-diff-on-failure || failed=1\n"
+                b'          exit "$failed"\n'
+            ),
+        ),
+        (
+            (
+                b"            coverage-canonical-path: artifacts/coverage/"
+                b"go/ws-hub/coverage.out\n"
+                b"          - service: services/pkg/logging\n"
+            ),
+            (
+                b"            coverage-canonical-path: artifacts/coverage/"
+                b"go/ws-hub/coverage.out\n"
+                b"          - service: services/cmd/uni-cli\n"
+                b"            coverage-threshold: 100\n"
+                b"            coverage-component: go-shared-fragment\n"
+                b"            coverage-canonical-path: artifacts/coverage/"
+                b"go/shared-inputs/uni-cli/coverage.out\n"
+                b"          - service: services/pkg/logging\n"
+            ),
+        ),
+        (
+            (b"\n      - name: Download Go SPIFFE coverage artifact\n"),
+            (
+                b"\n"
+                b"      - name: Download Go uni-cli coverage artifact\n"
+                b"        uses: actions/download-artifact@9000827ccba6bdab"
+                b"643e8b6fd33ac0654aef8333 # v8.0.2\n"
+                b"        with:\n"
+                b"          artifact-ids: ${{ fromJSON(steps.select_covera"
+                b"ge_producers.outputs.selections).go_uni_cli.artifact_id "
+                b"}}\n"
+                b"          repository: ${{ github.repository }}\n"
+                b"          run-id: ${{ github.run_id }}\n"
+                b"          github-token: ${{ github.token }}\n"
+                b"          path: artifacts/coverage/go/shared-inputs/uni-"
+                b"cli\n"
+                b"          merge-multiple: false\n"
+                b"\n"
+                b"      - name: Download Go SPIFFE coverage artifact\n"
+            ),
+        ),
+        (
+            (
+                b"          verify_producer artifacts/coverage/go/file-pro"
+                b"cessor/coverage-provenance.json test go_file_processor\n"
+                b"          verify_producer artifacts/coverage/go/shared-i"
+                b"nputs/logging/coverage-provenance.json test go_logging\n"
+            ),
+            (
+                b"          verify_producer artifacts/coverage/go/file-pro"
+                b"cessor/coverage-provenance.json test go_file_processor\n"
+                b"          verify_producer artifacts/coverage/go/shared-i"
+                b"nputs/uni-cli/coverage-provenance.json test go_uni_cli\n"
+                b"          verify_producer artifacts/coverage/go/shared-i"
+                b"nputs/logging/coverage-provenance.json test go_logging\n"
+            ),
+        ),
+        (
+            (
+                b"            --output artifacts/coverage/go/shared/covera"
+                b"ge.out \\\n"
+                b"            artifacts/coverage/go/shared-inputs/logging/"
+                b"coverage.out \\\n"
+            ),
+            (
+                b"            --output artifacts/coverage/go/shared/covera"
+                b"ge.out \\\n"
+                b"            artifacts/coverage/go/shared-inputs/uni-cli/"
+                b"coverage.out \\\n"
+                b"            artifacts/coverage/go/shared-inputs/logging/"
+                b"coverage.out \\\n"
+            ),
+        ),
+        (
+            (
+                b"            artifacts/coverage/go/file-processor/coverag"
+                b"e-provenance.json\n"
+                b"            artifacts/coverage/go/shared-inputs/logging/"
+                b"coverage-provenance.json\n"
+            ),
+            (
+                b"            artifacts/coverage/go/file-processor/coverag"
+                b"e-provenance.json\n"
+                b"            artifacts/coverage/go/shared-inputs/uni-cli/"
+                b"coverage-provenance.json\n"
+                b"            artifacts/coverage/go/shared-inputs/logging/"
+                b"coverage-provenance.json\n"
+            ),
+        ),
+    ),
+    _UNICLI_CONTRACT: (
+        (
+            (
+                b'    "codeql.yml",\n'
+                b'    "db-perf-gate.yml",\n'
+                b'    "dependency-review.yml",\n'
+                b'    "generate-openapi.yml",\n'
+                b'    "gitleaks.yml",\n'
+                b'    "go-fuzz.yml",\n'
+                b'    "go-lint.yml",\n'
+                b'    "nilaway.yml",\n'
+                b'    "python-fuzz.yml",\n'
+                b'    "rust-fuzz.yml",\n'
+                b'    "semantic-pr.yml",\n'
+                b'    "sqlmap.yml",\n'
+                b'    "trufflehog.yml",\n'
+                b'    "zizmor.yml",\n'
+                b")\n"
+                b"QUALITY_HISTORY_WORKFLOW_PATH = (\n"
+                b'    REPOSITORY_ROOT / ".github" / "workflows" / "quality'
+                b'-history.yml"\n'
+                b")\n"
+            ),
+            (
+                b'    "codeql.yml",\n'
+                b'    "db-perf-gate.yml",\n'
+                b'    "dependency-review.yml",\n'
+                b'    "generate-openapi.yml",\n'
+                b'    "gitleaks.yml",\n'
+                b'    "go-fuzz.yml",\n'
+                b'    "go-lint.yml",\n'
+                b'    "nilaway.yml",\n'
+                b'    "python-fuzz.yml",\n'
+                b'    "renovate-config-validation.yml",\n'
+                b'    "rust-fuzz.yml",\n'
+                b'    "semantic-pr.yml",\n'
+                b'    "sqlmap.yml",\n'
+                b'    "trufflehog.yml",\n'
+                b'    "zizmor.yml",\n'
+                b")\n"
+                b"QUALITY_HISTORY_WORKFLOW_PATH = (\n"
+                b'    REPOSITORY_ROOT / ".github" / "workflows" / "quality'
+                b'-history.yml"\n'
+                b")\n"
+            ),
+        ),
+        (
+            (
+                b'        "Backend Tests (Python 3.14) / Integration Tests'
+                b' (All-Python 3.14)",\n'
+                b'        "Backend Type Check",\n'
+                b'        "Frontend Tests / Lint & Format",\n'
+                b'        "Frontend Tests / Unit Tests",\n'
+                b'        "Frontend Tests / Production Build",\n'
+                b'        "Frontend Tests / Bundle Analysis",\n'
+                b'        "Go Tests (services/gateway) / Test Go Service ('
+                b'services/gateway)",\n'
+                b'        "Go Tests (services/ws-hub) / Test Go Service (s'
+                b'ervices/ws-hub)",\n'
+                b'        "Go Tests (services/file-processor) / Test Go Se'
+                b'rvice (services/file-processor)",\n'
+                b'        "Go Tests (services/pkg/logging) / Test Go Servi'
+                b'ce (services/pkg/logging)",\n'
+                b'        "Go Tests (services/pkg/spiffe) / Test Go Servic'
+                b'e (services/pkg/spiffe)",\n'
+                b'        "Go Tests (services/pkg/spicedb) / Test Go Servi'
+                b'ce (services/pkg/spicedb)",\n'
+                b'        "Rust - cargo test (x3 crates) + wasm-pack + cov'
+                b'erage",\n'
+                b'        "Rust Lint & Format",\n'
+                b'        "Alembic Migrations",\n'
+                b'        "DB Migration Gate (Postgres)",\n'
+                b'        "Helm Lint & Validate",\n'
+                b'        "Contract Tests",\n'
+            ),
+            (
+                b'        "Backend Tests (Python 3.14) / Integration Tests'
+                b' (All-Python 3.14)",\n'
+                b'        "Backend Type Check",\n'
+                b'        "Frontend Tests / Lint & Format",\n'
+                b'        "Frontend Tests / Unit Tests",\n'
+                b'        "Frontend Tests / Production Build",\n'
+                b'        "Frontend Tests / Bundle Analysis",\n'
+                b'        "Go Tests (services/gateway) / Test Go Service ('
+                b'services/gateway)",\n'
+                b'        "Go Tests (services/ws-hub) / Test Go Service (s'
+                b'ervices/ws-hub)",\n'
+                b'        "Go Tests (services/file-processor) / Test Go Se'
+                b'rvice (services/file-processor)",\n'
+                b'        "Go Tests (services/cmd/uni-cli) / Test Go Servi'
+                b'ce (services/cmd/uni-cli)",\n'
+                b'        "Go Tests (services/pkg/logging) / Test Go Servi'
+                b'ce (services/pkg/logging)",\n'
+                b'        "Go Tests (services/pkg/spiffe) / Test Go Servic'
+                b'e (services/pkg/spiffe)",\n'
+                b'        "Go Tests (services/pkg/spicedb) / Test Go Servi'
+                b'ce (services/pkg/spicedb)",\n'
+                b'        "Rust - cargo test (x3 crates) + wasm-pack + cov'
+                b'erage",\n'
+                b'        "Rust Lint & Format",\n'
+                b'        "Alembic Migrations",\n'
+                b'        "DB Migration Gate (Postgres)",\n'
+                b'        "Helm Lint & Validate",\n'
+                b'        "Contract Tests",\n'
+            ),
+        ),
+        (
+            (
+                b'        "synchronize",\n'
+                b'        "reopened",\n'
+                b'        "ready_for_review",\n'
+                b"    }\n"
+                b"\n"
+                b"\n"
+                b"def test_pr_branch_push_does_not_duplicate_contract_work"
+                b"flows() -> None:\n"
+                b'    """Push validation is reserved for main; PRs use the'
+                b' pull_request event."""\n'
+                b"\n"
+                b"    contract = yaml.safe_load(PACT_WORKFLOW_PATH.read_te"
+                b'xt(encoding="utf-8"))\n'
+                b"\n"
+                b"    triggers = _workflow_triggers(contract)\n"
+                b'    push = triggers.get("push")\n'
+                b"    assert isinstance(push, dict)\n"
+                b'    assert push.get("branches") == ["main"]\n'
+                b'    assert "pull_request" in triggers\n'
+                b"\n"
+                b"\n"
+                b"def test_pr_workflows_cancel_superseded_runs_without_can"
+                b"celling_main() -> None:\n"
+                b'    """Stale PR runs must release scarce hosted runners '
+                b'for the newest SHA."""\n'
+                b"\n"
+                b"    expected_group = (\n"
+                b'        "${{ github.workflow }}-${{ github.event.pull_re'
+                b'quest.number || github.ref }}"\n'
+                b"    )\n"
+                b"    expected_cancel = \"${{ github.event_name == 'pull_re"
+                b"quest' }}\"\n"
+            ),
+            (
+                b'        "synchronize",\n'
+                b'        "reopened",\n'
+                b'        "ready_for_review",\n'
+                b"    }\n"
+                b"\n"
+                b"\n"
+                b"def test_pr_branch_push_does_not_duplicate_contract_work"
+                b"flows() -> None:\n"
+                b'    """Push validation is reserved for main; PRs use the'
+                b' pull_request event."""\n'
+                b"\n"
+                b"    renovate = yaml.safe_load(\n"
+                b"        (\n"
+                b'            REPOSITORY_ROOT / ".github" / "workflows" / '
+                b'"renovate-config-validation.yml"\n'
+                b'        ).read_text(encoding="utf-8")\n'
+                b"    )\n"
+                b"    contract = yaml.safe_load(PACT_WORKFLOW_PATH.read_te"
+                b'xt(encoding="utf-8"))\n'
+                b"\n"
+                b"    for workflow in (renovate, contract):\n"
+                b"        triggers = _workflow_triggers(workflow)\n"
+                b'        push = triggers.get("push")\n'
+                b"        assert isinstance(push, dict)\n"
+                b'        assert push.get("branches") == ["main"]\n'
+                b'        assert "pull_request" in triggers\n'
+                b"\n"
+                b"\n"
+                b"def test_pr_workflows_cancel_superseded_runs_without_can"
+                b"celling_main() -> None:\n"
+                b'    """Stale PR runs must release scarce hosted runners '
+                b'for the newest SHA."""\n'
+                b"\n"
+                b"    expected_group = (\n"
+                b'        "${{ github.workflow }}-${{ github.event.pull_re'
+                b'quest.number || github.ref }}"\n'
+                b"    )\n"
+                b"    expected_cancel = \"${{ github.event_name == 'pull_re"
+                b"quest' }}\"\n"
+            ),
+        ),
+        (
+            (
+                b"        step\n"
+                b"        for step in gate_steps\n"
+                b'        if step.get("name") == "Go \xe2\x80\x94 govulncheck reach'
+                b'able vulnerability gate"\n'
+                b"    )\n"
+                b'    scan_script = scan["run"]\n'
+                b"    expected_packages = (\n"
+                b'        "./services/gateway/...",\n'
+                b'        "./services/ws-hub/...",\n'
+                b'        "./services/file-processor/...",\n'
+                b'        "./services/pkg/logging/...",\n'
+                b'        "./services/pkg/spiffe/...",\n'
+                b'        "./services/pkg/spicedb/...",\n'
+                b"    )\n"
+                b'    assert scan_script.strip().startswith("govulncheck \\'
+                b'\\")\n'
+                b"    assert all(package in scan_script for package in exp"
+                b"ected_packages)\n"
+                b'    assert "osv-scanner" not in scan_script\n'
+                b'    assert "max_cvss" not in scan_script\n'
+                b'    assert "score < 0" not in scan_script\n'
+            ),
+            (
+                b"        step\n"
+                b"        for step in gate_steps\n"
+                b'        if step.get("name") == "Go \xe2\x80\x94 govulncheck reach'
+                b'able vulnerability gate"\n'
+                b"    )\n"
+                b'    scan_script = scan["run"]\n'
+                b"    expected_packages = (\n"
+                b'        "./services/gateway/...",\n'
+                b'        "./services/ws-hub/...",\n'
+                b'        "./services/file-processor/...",\n'
+                b'        "./services/cmd/uni-cli/...",\n'
+                b'        "./services/pkg/logging/...",\n'
+                b'        "./services/pkg/spiffe/...",\n'
+                b'        "./services/pkg/spicedb/...",\n'
+                b"    )\n"
+                b'    assert scan_script.strip().startswith("govulncheck \\'
+                b'\\")\n'
+                b"    assert all(package in scan_script for package in exp"
+                b"ected_packages)\n"
+                b'    assert "osv-scanner" not in scan_script\n'
+                b'    assert "max_cvss" not in scan_script\n'
+                b'    assert "score < 0" not in scan_script\n'
+            ),
+        ),
+        (
+            (
+                b"    # The module `go` directives stay one patch behind t"
+                b"he toolchain: the paired\n"
+                b"    # WS-Hub benchmark builds the candidate with the bas"
+                b"e helper's image and\n"
+                b"    # GOTOOLCHAIN=local, and the security fix comes from"
+                b" the pinned toolchain.\n"
+                b'    manifest_expected_version = "1.26.11"\n'
+                b'    workspace_expected_version = "1.27.5"\n'
+                b"    manifests = (\n"
+                b'        "go.mod",\n'
+                b'        "go.work",\n'
+                b'        "gen/go/go.mod",\n'
+                b'        "services/file-processor/go.mod",\n'
+                b'        "services/gateway/go.mod",\n'
+                b'        "services/pkg/logging/go.mod",\n'
+                b'        "services/pkg/spicedb/go.mod",\n'
+                b'        "services/pkg/spiffe/go.mod",\n'
+                b'        "services/ws-hub/go.mod",\n'
+                b"    )\n"
+                b"    for relative_path in manifests:\n"
+                b"        directives = [\n"
+            ),
+            (
+                b"    # The module `go` directives stay one patch behind t"
+                b"he toolchain: the paired\n"
+                b"    # WS-Hub benchmark builds the candidate with the bas"
+                b"e helper's image and\n"
+                b"    # GOTOOLCHAIN=local, and the security fix comes from"
+                b" the pinned toolchain.\n"
+                b'    manifest_expected_version = "1.26.11"\n'
+                b'    workspace_expected_version = "1.27.5"\n'
+                b"    manifests = (\n"
+                b'        "go.mod",\n'
+                b'        "go.work",\n'
+                b'        "gen/go/go.mod",\n'
+                b'        "services/cmd/uni-cli/go.mod",\n'
+                b'        "services/file-processor/go.mod",\n'
+                b'        "services/gateway/go.mod",\n'
+                b'        "services/pkg/logging/go.mod",\n'
+                b'        "services/pkg/spicedb/go.mod",\n'
+                b'        "services/pkg/spiffe/go.mod",\n'
+                b'        "services/ws-hub/go.mod",\n'
+                b"    )\n"
+                b"    for relative_path in manifests:\n"
+                b"        directives = [\n"
+            ),
+        ),
+        (
+            (
+                b'        for step in workflow["jobs"]["benchmark"]["steps'
+                b'"]\n'
+                b"        if isinstance(step, dict)\n"
+                b'        and str(step.get("uses", "")).startswith("action'
+                b's/setup-go")\n'
+                b"    )\n"
+                b'    assert setup_go["with"]["cache"] is True\n'
+                b'    assert setup_go["with"]["cache-dependency-path"].spl'
+                b"itlines() == [\n"
+                b'        "services/gateway/go.sum",\n'
+                b'        "services/file-processor/go.sum",\n'
+                b'        "services/ws-hub/go.sum",\n'
+                b'        "services/pkg/spiffe/go.sum",\n'
+                b'        "services/pkg/spicedb/go.mod",\n'
+                b'        "services/pkg/logging/go.mod",\n'
+                b'        "gen/go/go.sum",\n'
+                b'        "go.sum",\n'
+                b"    ]\n"
+                b"\n"
+                b"\n"
+                b"def test_reusable_go_cache_covers_every_workspace_depend"
+                b"ency_file() -> None:\n"
+            ),
+            (
+                b'        for step in workflow["jobs"]["benchmark"]["steps'
+                b'"]\n'
+                b"        if isinstance(step, dict)\n"
+                b'        and str(step.get("uses", "")).startswith("action'
+                b's/setup-go")\n'
+                b"    )\n"
+                b'    assert setup_go["with"]["cache"] is True\n'
+                b'    assert setup_go["with"]["cache-dependency-path"].spl'
+                b"itlines() == [\n"
+                b'        "services/gateway/go.sum",\n'
+                b'        "services/file-processor/go.sum",\n'
+                b'        "services/ws-hub/go.sum",\n'
+                b'        "services/cmd/uni-cli/go.sum",\n'
+                b'        "services/pkg/spiffe/go.sum",\n'
+                b'        "services/pkg/spicedb/go.mod",\n'
+                b'        "services/pkg/logging/go.mod",\n'
+                b'        "gen/go/go.sum",\n'
+                b'        "go.sum",\n'
+                b"    ]\n"
+                b"\n"
+                b"\n"
+                b"def test_reusable_go_cache_covers_every_workspace_depend"
+                b"ency_file() -> None:\n"
+            ),
+        ),
+        (
+            (
+                b'        for step in workflow["jobs"]["test"]["steps"]\n'
+                b"        if isinstance(step, dict)\n"
+                b'        and str(step.get("uses", "")).startswith("action'
+                b's/setup-go")\n'
+                b"    )\n"
+                b'    assert setup_go["with"]["cache"] is True\n'
+                b'    assert setup_go["with"]["cache-dependency-path"].spl'
+                b"itlines() == [\n"
+                b'        "services/gateway/go.sum",\n'
+                b'        "services/file-processor/go.sum",\n'
+                b'        "services/ws-hub/go.sum",\n'
+                b'        "services/pkg/spiffe/go.sum",\n'
+                b'        "services/pkg/spicedb/go.mod",\n'
+                b'        "services/pkg/logging/go.mod",\n'
+                b'        "gen/go/go.sum",\n'
+                b'        "go.sum",\n'
+                b"    ]\n"
+                b"\n"
+                b"\n"
+                b"def test_performance_history_is_main_only_and_advisory()"
+                b" -> None:\n"
+            ),
+            (
+                b'        for step in workflow["jobs"]["test"]["steps"]\n'
+                b"        if isinstance(step, dict)\n"
+                b'        and str(step.get("uses", "")).startswith("action'
+                b's/setup-go")\n'
+                b"    )\n"
+                b'    assert setup_go["with"]["cache"] is True\n'
+                b'    assert setup_go["with"]["cache-dependency-path"].spl'
+                b"itlines() == [\n"
+                b'        "services/gateway/go.sum",\n'
+                b'        "services/file-processor/go.sum",\n'
+                b'        "services/ws-hub/go.sum",\n'
+                b'        "services/cmd/uni-cli/go.sum",\n'
+                b'        "services/pkg/spiffe/go.sum",\n'
+                b'        "services/pkg/spicedb/go.mod",\n'
+                b'        "services/pkg/logging/go.mod",\n'
+                b'        "gen/go/go.sum",\n'
+                b'        "go.sum",\n'
+                b"    ]\n"
+                b"\n"
+                b"\n"
+                b"def test_performance_history_is_main_only_and_advisory()"
+                b" -> None:\n"
+            ),
+        ),
+    ),
+}
+_UNICLI_NOTE = (
+    " Rebound one-to-one on 2026-12-27 after the uni-cli module and Renovate left"
+    " the repository, under the owner approval of 2026-12-22 for v1.1."
+)
+# canonical SHA-256 of policy record 505 (before, after)
+_UNICLI_ROW = (
+    bytes.fromhex(
+        "f7 23 62 29 48 6c 8c 9f d3 c4 0b fa 3e 36 8b 55"
+        " 27 04 f5 af f4 6f 85 12 c2 f6 e6 d8 85 e3 65 dc"
+    ),
+    bytes.fromhex(
+        "98 b6 a9 fb e5 04 99 c9 fa 79 9e 1a a2 3a 31 20"
+        " ed df fe d9 6d 94 15 b7 f5 64 38 23 15 7c a9 8d"
+    ),
+)
+
+
+def _unicli_restore_rows(policy: dict[str, Any]) -> dict[str, Any]:
+    records = policy["records"]
+    previous, current = _UNICLI_PINS[_UNICLI_CONTRACT]
+    if len(records) <= _UNICLI_RECORD or records[_UNICLI_RECORD]["identity"][
+        "hashed_secret_bytes"
+    ] != _nov15_identity(current.hex()):
+        # Historical layers validate any earlier or unrecognized identity.
+        return policy
+    assert len(records) == 524, "uni-cli removal disposition count changed"
+    before, after = _UNICLI_ROW
+    row = records[_UNICLI_RECORD]
+    assert _mvp_rebind_row_digest(row) == after, (
+        "uni-cli removal disposition approval metadata changed"
+    )
+    row["identity"]["hashed_secret_bytes"] = _nov15_identity(previous.hex())
+    row["evidence"] = row["evidence"].removesuffix(_UNICLI_NOTE)
+    assert _mvp_rebind_row_digest(row) == before, (
+        "uni-cli removal predecessor approval metadata changed"
+    )
+    return policy
+
+
+def _unicli_source_predecessor(path: str, actual: bytes) -> bytes:
+    pins = _UNICLI_PINS.get(path)
+    if isinstance(actual, _ProjectedDigest) or pins is None:
+        return actual
+    previous, current = pins
+    digest = hashlib.sha256(actual).digest()
+    if digest == previous:
+        return actual
+    message = f"conditional disposition source file SHA-256 changed: {path}"
+    assert digest == current, message
+    if path == _UNICLI_POLICY:
+        restored = _email_change_mail_policy_text(
+            _unicli_restore_rows(json.loads(actual))
+        )
+    else:
+        reversals = _UNICLI_REVERSALS.get(path)
+        if reversals is None:
+            old_source, new_source = _UNICLI_PINS[_UNICLI_CONTRACT]
+            reversals = (
+                (new_source.hex().encode("ascii"), old_source.hex().encode("ascii")),
+            )
+        restored = actual
+        for current_fragment, predecessor_fragment in reversals:
+            assert restored.count(current_fragment) == 1, message
+            assert restored.count(predecessor_fragment) == 0, message
+            restored = restored.replace(current_fragment, predecessor_fragment, 1)
+    assert hashlib.sha256(restored).digest() == previous, message
+    return restored
+
+
+def _unicli_source_if_current(path: str, actual: bytes) -> bytes:
+    if (
+        not isinstance(actual, _ProjectedDigest)
+        and path in _UNICLI_PINS
+        and hashlib.sha256(actual).digest() == _UNICLI_PINS[path][1]
+    ):
+        return _unicli_source_predecessor(path, actual)
+    return actual
+
+
+def _unicli_live_bytes(path: str) -> bytes:
+    return (_CLEANUP1212_ROOT / path).read_bytes()
+
+
+def test_unicli_rebind_restores_exact_predecessors() -> None:
+    for path, (previous, current) in _UNICLI_PINS.items():
+        live = _unicli_live_bytes(path)
+        assert hashlib.sha256(live).digest() == current
+        restored = _unicli_source_predecessor(path, live)
+        assert hashlib.sha256(restored).digest() == previous
+        assert _unicli_source_predecessor(path, restored) == restored
+        assert _unicli_source_if_current(path, live) == restored
+        assert _unicli_source_if_current(path, restored) == restored
+        # An unknown generation passes through to the older layers unchanged.
+        assert _unicli_source_if_current(path, live + b"\n") == live + b"\n"
+    assert _unicli_source_predecessor("unrelated", b"same") == b"same"
+    assert _unicli_source_if_current("unrelated", b"same") == b"same"
+
+
+def test_unicli_layer_heads_the_source_chain() -> None:
+    # Every older layer sees the generation below this one whatever path reaches it.
+    for path in _UNICLI_PINS:
+        live = _unicli_live_bytes(path)
+        restored = _unicli_source_predecessor(path, live)
+        assert restored != live
+        for layer in (
+            _gofuzz_source_if_current,
+            _gofuzz_source_predecessor,
+            _mutrounds_source_if_current,
+            _nightlyenv_source_if_current,
+            _upsarif_source_if_current,
+        ):
+            assert layer(path, live) == layer(path, restored)
+        assert Path(_CLEANUP1212_ROOT / path).read_bytes() == (
+            _cleanup1212_source_if_current(path, restored)
+        )
+
+
+def test_unicli_ledger_binds_the_live_contract() -> None:
+    _previous, current = _UNICLI_PINS[_UNICLI_CONTRACT]
+    assert [
+        item["sha256"]
+        for disposition in json.loads(_unicli_live_bytes(_UNICLI_LEDGER))[
+            "dispositions"
+        ]
+        for item in disposition.get("companions", [])
+        if item["path"] == _UNICLI_CONTRACT
+    ] == [current.hex()]
+    assert hashlib.sha256(_unicli_live_bytes(_UNICLI_CONTRACT)).digest() == current
+
+
+def test_unicli_policy_rebind_changes_only_identity_and_note() -> None:
+    policy = json.loads(_unicli_live_bytes(_UNICLI_POLICY))
+    restored = _unicli_restore_rows(copy.deepcopy(policy))
+    assert len(policy["records"]) == len(restored["records"]) == 524
+    assert [
+        index
+        for index, (live, previous) in enumerate(
+            zip(policy["records"], restored["records"], strict=True)
+        )
+        if live != previous
+    ] == [_UNICLI_RECORD]
+    live_row = copy.deepcopy(policy["records"][_UNICLI_RECORD])
+    before = restored["records"][_UNICLI_RECORD]
+    _previous, current = _UNICLI_PINS[_UNICLI_CONTRACT]
+    assert live_row["identity"]["hashed_secret_bytes"] == _nov15_identity(current.hex())
+    assert live_row["identity"]["path"] == _UNICLI_LEDGER
+    assert live_row["category"] == "public_integrity_digest"
+    assert live_row["evidence"] == before["evidence"] + _UNICLI_NOTE
+    assert live_row["expires_on"] == "2027-03-15"
+    # Path, type, category, owner, dates and expiry are unchanged.
+    live_row["identity"]["hashed_secret_bytes"] = before["identity"][
+        "hashed_secret_bytes"
+    ]
+    live_row["evidence"] = before["evidence"]
+    assert live_row == before
+    assert _unicli_restore_rows(copy.deepcopy(restored)) == restored
+    assert _unicli_restore_rows({"records": []}) == {"records": []}
+
+
+@pytest.mark.parametrize(
+    "field",
+    ["category", "owner", "expires_on", "evidence", "approval_status", "reviewed_on"],
+)
+def test_unicli_policy_rebind_rejects_approval_drift(field: str) -> None:
+    policy = json.loads(_unicli_live_bytes(_UNICLI_POLICY))
+    policy["records"][_UNICLI_RECORD][field] = "drifted"
+    with pytest.raises(AssertionError, match="approval metadata changed"):
+        _unicli_restore_rows(policy)
+
+
+@pytest.mark.parametrize("path", [_UNICLI_CI, _UNICLI_CONTRACT, _UNICLI_LEDGER])
+@pytest.mark.parametrize("mutation", ["duplicate", "missing", "moved"])
+def test_unicli_structural_checks_decide_for_a_pinned_edit(
+    path: str, mutation: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    actual = _unicli_live_bytes(path)
+    previous, _current = _UNICLI_PINS[path]
+    if path == _UNICLI_LEDGER:
+        predecessor_digest, current_digest = _UNICLI_PINS[_UNICLI_CONTRACT]
+        current_fragment = current_digest.hex().encode("ascii")
+        predecessor_fragment = predecessor_digest.hex().encode("ascii")
+    else:
+        current_fragment, predecessor_fragment = _UNICLI_REVERSALS[path][0]
+    assert actual.count(current_fragment) == 1
+    if mutation == "duplicate":
+        changed = actual.replace(current_fragment, current_fragment * 2, 1)
+    elif mutation == "missing":
+        changed = actual.replace(current_fragment, b"", 1)
+    else:
+        changed = actual.replace(current_fragment, predecessor_fragment, 1)
+        changed += current_fragment
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _unicli_source_predecessor(path, changed)
+    # Pin the edited bytes as current so only the fragment checks decide.
+    monkeypatch.setitem(
+        _UNICLI_PINS, path, (previous, hashlib.sha256(changed).digest())
+    )
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _unicli_source_predecessor(path, changed)

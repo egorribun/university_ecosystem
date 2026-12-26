@@ -1,5 +1,4 @@
 import json
-import re
 import tomllib
 from pathlib import Path
 
@@ -38,6 +37,11 @@ REQUIRED_AUDIT_FIELDS = (
 # explicit upper bound; adding an exception requires a reviewed policy change.
 REVIEWED_UNBOUNDED_DEPENDENCIES = frozenset()
 
+# The semver 3.1.3 exception (CVE-2026-140095 / GHSA-3qgw-g8j9-rcg4) closed on
+# 2026-12-03 after its boundary; no package-specific cutoff remains and the
+# ordinary seven-day window applies to every package.
+SEMVER_EXCLUDE_NEWER_PACKAGE: dict[str, str] = {}
+
 
 def _read_toml(relative_path: str) -> dict[str, object]:
     return tomllib.loads((ROOT / relative_path).read_text(encoding="utf-8"))
@@ -45,29 +49,6 @@ def _read_toml(relative_path: str) -> dict[str, object]:
 
 def _read_text(relative_path: str) -> str:
     return (ROOT / relative_path).read_text(encoding="utf-8")
-
-
-def _make_target_body(source: str, target_name: str) -> str:
-    match = re.search(
-        rf"(?m)^{re.escape(target_name)}:\s*\n(?P<body>(?:\t.*(?:\n|$))*)",
-        source,
-    )
-    assert match is not None, f"missing {target_name} target"
-    return match.group("body")
-
-
-def _workflow_named_step(source: str, step_name: str) -> str:
-    marker = f"      - name: {step_name}\n"
-    start = source.find(marker)
-    assert start >= 0, f"missing {step_name} workflow step"
-    end = source.find("\n      - name:", start + len(marker))
-    return source[start:] if end < 0 else source[start:end]
-
-
-# The semver 3.1.3 exception (CVE-2026-140095 / GHSA-3qgw-g8j9-rcg4) closed on
-# 2026-12-03 after its boundary; no package-specific cutoff remains and the
-# ordinary seven-day window applies to every package.
-SEMVER_EXCLUDE_NEWER_PACKAGE: dict[str, str] = {}
 
 
 def test_dependency_resolution_policy_enforces_cooldown() -> None:

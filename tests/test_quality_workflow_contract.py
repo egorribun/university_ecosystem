@@ -96,7 +96,6 @@ PR_RUN_CANCELLATION_WORKFLOWS = (
     "go-lint.yml",
     "nilaway.yml",
     "python-fuzz.yml",
-    "renovate-config-validation.yml",
     "rust-fuzz.yml",
     "semantic-pr.yml",
     "sqlmap.yml",
@@ -183,7 +182,6 @@ REQUIRED_CI_CONTEXTS = frozenset(
         "Go Tests (services/gateway) / Test Go Service (services/gateway)",
         "Go Tests (services/ws-hub) / Test Go Service (services/ws-hub)",
         "Go Tests (services/file-processor) / Test Go Service (services/file-processor)",
-        "Go Tests (services/cmd/uni-cli) / Test Go Service (services/cmd/uni-cli)",
         "Go Tests (services/pkg/logging) / Test Go Service (services/pkg/logging)",
         "Go Tests (services/pkg/spiffe) / Test Go Service (services/pkg/spiffe)",
         "Go Tests (services/pkg/spicedb) / Test Go Service (services/pkg/spicedb)",
@@ -257,19 +255,13 @@ def test_ci_triggers_when_draft_pull_request_becomes_ready() -> None:
 def test_pr_branch_push_does_not_duplicate_contract_workflows() -> None:
     """Push validation is reserved for main; PRs use the pull_request event."""
 
-    renovate = yaml.safe_load(
-        (
-            REPOSITORY_ROOT / ".github" / "workflows" / "renovate-config-validation.yml"
-        ).read_text(encoding="utf-8")
-    )
     contract = yaml.safe_load(PACT_WORKFLOW_PATH.read_text(encoding="utf-8"))
 
-    for workflow in (renovate, contract):
-        triggers = _workflow_triggers(workflow)
-        push = triggers.get("push")
-        assert isinstance(push, dict)
-        assert push.get("branches") == ["main"]
-        assert "pull_request" in triggers
+    triggers = _workflow_triggers(contract)
+    push = triggers.get("push")
+    assert isinstance(push, dict)
+    assert push.get("branches") == ["main"]
+    assert "pull_request" in triggers
 
 
 def test_pr_workflows_cancel_superseded_runs_without_cancelling_main() -> None:
@@ -1765,7 +1757,6 @@ def test_sbom_go_gate_uses_symbol_aware_reachable_vulnerability_analysis() -> No
         "./services/gateway/...",
         "./services/ws-hub/...",
         "./services/file-processor/...",
-        "./services/cmd/uni-cli/...",
         "./services/pkg/logging/...",
         "./services/pkg/spiffe/...",
         "./services/pkg/spicedb/...",
@@ -2068,7 +2059,6 @@ def test_active_go_toolchain_pins_use_current_security_patch() -> None:
         "go.mod",
         "go.work",
         "gen/go/go.mod",
-        "services/cmd/uni-cli/go.mod",
         "services/file-processor/go.mod",
         "services/gateway/go.mod",
         "services/pkg/logging/go.mod",
@@ -5567,7 +5557,6 @@ def test_benchmark_go_cache_covers_every_workspace_dependency_file() -> None:
         "services/gateway/go.sum",
         "services/file-processor/go.sum",
         "services/ws-hub/go.sum",
-        "services/cmd/uni-cli/go.sum",
         "services/pkg/spiffe/go.sum",
         "services/pkg/spicedb/go.mod",
         "services/pkg/logging/go.mod",
@@ -5591,7 +5580,6 @@ def test_reusable_go_cache_covers_every_workspace_dependency_file() -> None:
         "services/gateway/go.sum",
         "services/file-processor/go.sum",
         "services/ws-hub/go.sum",
-        "services/cmd/uni-cli/go.sum",
         "services/pkg/spiffe/go.sum",
         "services/pkg/spicedb/go.mod",
         "services/pkg/logging/go.mod",
