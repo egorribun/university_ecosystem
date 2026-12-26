@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef } from "react"
-import { useRouter, type AnyRouter } from "@tanstack/react-router"
+import { useRouter, type AnyRouter, type BlockerFn } from "@tanstack/react-router"
 
 import { useAuthStore } from "@/stores/useAuthStore"
 
@@ -36,26 +36,28 @@ export function useLeaveGuard({ active, onBlock }: UseLeaveGuardOptions): LeaveG
       return
     }
 
+    const blockerFn: BlockerFn = ({ currentLocation, nextLocation, action }) => {
+      if (useAuthStore.getState().user === null) return false
+      if (nextLocation.pathname === currentLocation.pathname) return false
+
+      if (action === "PUSH") {
+        pendingRef.current = () =>
+          router.history.push(nextLocation.href, nextLocation.state, { ignoreBlocker: true })
+      } else if (action === "REPLACE") {
+        pendingRef.current = () =>
+          router.history.replace(nextLocation.href, nextLocation.state, { ignoreBlocker: true })
+      } else {
+        const delta = nextLocation.state.__TSR_index - currentLocation.state.__TSR_index
+        pendingRef.current = () => router.history.go(delta, { ignoreBlocker: true })
+      }
+
+      onBlockRef.current()
+      return true
+    }
+
     const unblock = router.history.block({
       enableBeforeUnload: () => useAuthStore.getState().user !== null,
-      blockerFn: ({ currentLocation, nextLocation, action }) => {
-        if (useAuthStore.getState().user === null) return false
-        if (nextLocation.pathname === currentLocation.pathname) return false
-
-        if (action === "PUSH") {
-          pendingRef.current = () =>
-            router.history.push(nextLocation.href, nextLocation.state, { ignoreBlocker: true })
-        } else if (action === "REPLACE") {
-          pendingRef.current = () =>
-            router.history.replace(nextLocation.href, nextLocation.state, { ignoreBlocker: true })
-        } else {
-          const delta = nextLocation.state.__TSR_index - currentLocation.state.__TSR_index
-          pendingRef.current = () => router.history.go(delta, { ignoreBlocker: true })
-        }
-
-        onBlockRef.current()
-        return true
-      },
+      blockerFn,
     })
 
     return () => {
