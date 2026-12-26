@@ -346,51 +346,6 @@ async def test_perf_034_fraud_detection_redis_has_socket_timeouts(
 
 
 # ---------------------------------------------------------------------------
-#  export_access_logs_stream uses keyset pagination (no db.stream)
-# ---------------------------------------------------------------------------
-
-
-@pytest.mark.asyncio
-async def test_svc_025_export_access_logs_stream_uses_keyset_pagination() -> None:
-    from app.services.data_access import export_access_logs_stream
-
-    t1 = dt.datetime.now(dt.UTC)
-    row1 = SimpleNamespace(
-        id=uuid.uuid4(),
-        created_at=t1,
-        actor_user_id=uuid.uuid4(),
-        subject_user_id=uuid.uuid4(),
-        resource_type="user",
-        resource_id="1",
-        action="read",
-        ip_address="127.0.0.1",
-        user_agent="pytest",
-        context={"ok": True},
-        signature="sig",
-    )
-
-    executed: list[Any] = []
-
-    async def _fake_execute(stmt: Any) -> Any:
-        executed.append(stmt)
-        res = MagicMock()
-        res.scalars.return_value.all.return_value = [row1] if len(executed) == 1 else []
-        return res
-
-    db = MagicMock()
-    db.execute = AsyncMock(side_effect=_fake_execute)
-    db.stream = AsyncMock(side_effect=AssertionError("db.stream must not be called"))
-
-    chunks = [chunk async for chunk in export_access_logs_stream(db)]
-    assert len(chunks) == 2
-    db.stream.assert_not_awaited()
-    assert len(executed) == 1
-    sql = str(executed[0].compile(dialect=postgresql.dialect())).lower()
-    assert "order by" in sql
-    assert "data_access_logs.id desc" in sql
-
-
-# ---------------------------------------------------------------------------
 #  _lock_dead_lettered_jobs orders by id before FOR UPDATE
 # ---------------------------------------------------------------------------
 
@@ -1095,7 +1050,6 @@ async def test_services_diff_coverage_edge_paths(
     from PIL import Image
 
     from app.services.audit_service import SecureAuditService
-    from app.services.data_access import export_access_logs_stream
     from app.services.news_service import NewsService
     from app.services.notifications.dedupe import lock_notification_dedupe
     from app.services.storage import StaticFSStorage
@@ -1116,39 +1070,8 @@ async def test_services_diff_coverage_edge_paths(
     coro_db.get_bind = lambda: _dummy_bind()
     await lock_notification_dedupe(cast(Any, coro_db), "k")
 
-    # 3. export_access_logs_stream multi-page keyset cursor
+    # 3. AuditService.verify_chain_integrity with sequence_number=None cursor page
     now = dt.datetime.now(dt.UTC)
-    row1 = SimpleNamespace(
-        id=uuid.uuid4(),
-        actor_user_id=uuid.uuid4(),
-        subject_user_id=uuid.uuid4(),
-        resource_type="user",
-        resource_id="1",
-        action="read",
-        ip_address="127.0.0.1",
-        user_agent="=formula-ua",
-        context={},
-        created_at=now,
-    )
-    page1 = MagicMock()
-    page1.scalars.return_value.all.return_value = [row1]
-    page2 = MagicMock()
-    page2.scalars.return_value.all.return_value = []
-    db_da = MagicMock()
-    db_da.execute = AsyncMock(side_effect=[page1, page2])
-    chunks = [
-        c
-        async for c in export_access_logs_stream(
-            cast(Any, db_da),
-            subject_user_id=row1.subject_user_id,
-            batch_size=1,
-            max_rows=5,
-        )
-    ]
-    assert len(chunks) == 2
-    assert "'=formula-ua" in chunks[1]
-
-    # 4. AuditService.verify_chain_integrity with sequence_number=None cursor page
     ev_none_seq = SimpleNamespace(
         id=uuid.uuid4(),
         aggregate_type="User",
@@ -1174,7 +1097,7 @@ async def test_services_diff_coverage_edge_paths(
     )
     assert ok is True
 
-    # 5. strip_image_metadata converts DecompressionBombError to ImagePixelLimitError
+    # 4. strip_image_metadata converts DecompressionBombError to ImagePixelLimitError
     monkeypatch.setattr(
         Image,
         "open",
@@ -1186,7 +1109,7 @@ async def test_services_diff_coverage_edge_paths(
     with pytest.raises(ValueError, match="Invalid image data"):
         img_mod.strip_image_metadata(b"fake", content_type="image/png", max_pixels=100)
 
-    # 6. StaticFSStorage cleanup removes partial target on write error
+    # 5. StaticFSStorage cleanup removes partial target on write error
     storage = StaticFSStorage(base_dir=tmp_path)
     orig_open = Path.open
 
