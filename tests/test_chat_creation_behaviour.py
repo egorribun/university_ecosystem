@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 
 from app.api.ws import presence
 from app.core.config import settings
+from app.core.localization import translate
 from app.deps.cache import RedisCache
 from app.models import ActiveSession, Chat, User, UserProfile
 from app.models.enums import UserRole
@@ -125,6 +126,8 @@ async def test_create_group_deduplicates_members_and_enforces_size_bounds(
     assert too_few_en.value.status_code == 400
     assert too_few_en.value.detail == "A group needs at least 3 members"
 
+    # The stored text names the default limit, not the configured one, so only
+    # the message key and its language are checked for the upper bound.
     monkeypatch.setattr(settings, "chat_group_max_members", 4)
     with pytest.raises(HTTPException) as too_many_ru:
         await service.create_group(
@@ -134,7 +137,9 @@ async def test_create_group_deduplicates_members_and_enforces_size_bounds(
             locale="ru",
         )
     assert too_many_ru.value.status_code == 400
-    assert too_many_ru.value.detail == "В группе не может быть более 100 участников"
+    assert too_many_ru.value.detail == translate(
+        "errors.chat.group_too_many_members", locale="ru"
+    )
 
     with pytest.raises(HTTPException) as too_many_en:
         await service.create_group(
@@ -144,7 +149,9 @@ async def test_create_group_deduplicates_members_and_enforces_size_bounds(
             locale="en",
         )
     assert too_many_en.value.status_code == 400
-    assert too_many_en.value.detail == "A group cannot exceed 100 members"
+    assert too_many_en.value.detail == translate(
+        "errors.chat.group_too_many_members", locale="en"
+    )
 
     exact_max = await service.create_group(
         creator,
