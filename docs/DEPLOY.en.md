@@ -610,21 +610,26 @@ reconciliation proof, and an explicit rollout applies the new values.
   therefore not HTML: a consumer that builds HTML from it must sanitize or escape
   it itself (the web renderer builds React nodes through its own allow-list).
 - A `<` before a Latin letter that belongs to no HTML element (for example
-  `x <y`, `List<String>`, `<name@host>`, `<https://...>`) and an unclosed
-  formatting tag without attribute values on its line stay as typed in stored
-  news bodies and push summaries, and stay visible in the web client (`http` and
-  `https` autolinks become links; an e-mail address in angle brackets renders as
-  plain text, not as a `mailto:` link).
-- Real HTML element names are still handled as tags, including inside Markdown
-  code spans (`List<Map>`, `Optional<Object>`), as is a formatting tag closed on
-  its line (`x <b word>`) or carrying an attribute value.
-- Unknown would-be tags with a value for `on…`, `style`, `class`, `id`, `href`,
-  `xlink:href`, `src`, `srcdoc`, `action`, or `formaction`, angle-bracket links
-  with dangerous schemes (`javascript:`, `data:`, `vbscript:`, `file:`), HTML
-  comments and declarations (`<!--`, `<!`, `<?`), and non-allowlisted HTML
-  elements are still removed as before. In the web client, unknown tags carrying
-  a dangerous URL scheme in an attribute value are also sent through the HTML
-  sanitizer instead of kept as literal text.
+  `x <y`, `List<String>`, `<name@host>`, `<https://...>`) stays as typed in
+  stored news bodies and push summaries, and stays visible in the web client
+  (`http` and `https` autolinks become links; an e-mail address in angle
+  brackets renders as plain text, not as a `mailto:` link). The same holds for a
+  formatting letter used in prose (`a <b and c = d`): it is a tag only when it
+  is closed on its line (`x <b word>`), or when it runs over several lines and
+  is well formed there (only quoted attribute values or an active attribute, no
+  other `<`, no blank line).
+- A `<` whose tag would take an active attribute (see below) but is never
+  closed by `>` is stored as `&lt;`, so the text after it is kept and nothing
+  can act. A body without Markdown shows such a reference literally.
+- Other real HTML element names are still handled as tags, including inside
+  Markdown code spans (`List<Map>`, `Optional<Object>`), even when no `>` closes
+  them.
+- Complete unknown would-be tags with a value for `on…`, `style`, `class`, `id`, `href`,
+  `xlink:href`, `src`, `srcdoc`, `action`, or `formaction`, or with a dangerous
+  URL scheme (`javascript:`, `data:`, `vbscript:`, `file:`) in any attribute
+  value, angle-bracket links with dangerous schemes, HTML comments and
+  declarations (`<!--`, `<!`, `<?`), and non-allowlisted HTML elements are still
+  removed as before, and handled as tags in the web client.
 - Consumers that build HTML from stored news bodies must still sanitize or
   escape them and use the same HTML element list
   (`frontend/src/utils/htmlTags.ts` mirrors `app/utils/sanitization.py`).

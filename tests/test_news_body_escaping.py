@@ -54,6 +54,17 @@ def _document(value: str) -> str:
     return value
 
 
+def _with_reference_angles(typed: str) -> str:
+    """``typed`` with each "<" that may not stay the character as a reference."""
+    value = sanitization._CONTROL_AND_BOM.sub(
+        "", typed.replace(sanitization._TEXT_MARK, "")
+    )
+    angles = sanitization._text_angles(value)
+    return sanitization._replace_angles(
+        value, {position: "&lt;" for position, acts in angles.items() if acts}
+    )
+
+
 def _migration() -> ModuleType:
     spec = importlib.util.spec_from_file_location("news_repair", MIGRATION_PATH)
     assert spec is not None and spec.loader is not None
@@ -104,7 +115,8 @@ def test_hostile_and_ordinary_bodies_match_the_rendered_corpus(
     stored = sanitize_rich_text(case["typed"])
     assert stored == case["stored"]
     assert sanitize_rich_text(stored) == stored
-    assert _document(stored) == _document(_nh3_once(case["typed"].replace("\x00", "")))
+    typed = _with_reference_angles(case["typed"])
+    assert _document(stored) == _document(_nh3_once(typed))
 
 
 _FRAGMENTS = st.sampled_from(
@@ -161,8 +173,9 @@ def test_saving_is_stable_and_parses_like_the_sanitizer_output(typed: str) -> No
     stored = sanitize_rich_text(typed)
     assert sanitize_rich_text(stored) == stored
     # Nothing the parser reads differs from the escaped form, so no tag or
-    # attribute appears that the allow-list did not admit.
-    assert _document(stored) == _document(_document(typed))
+    # attribute appears that the allow-list did not admit. Only a "<" that must
+    # stay a reference is one before the parser reads it.
+    assert _document(stored) == _document(_document(_with_reference_angles(typed)))
 
 
 def _repair(value: str) -> str:
@@ -277,6 +290,17 @@ def test_html_element_list_matches_frontend() -> None:
     assert set(frontend_names) == sanitization._HTML_ELEMENTS
 
 
+def test_formatting_names_match_frontend() -> None:
+    source = (ROOT / "frontend/src/utils/htmlTags.ts").read_text(encoding="utf-8")
+    match = re.search(
+        r"export const COMPARABLE_ELEMENTS: ReadonlySet<string> = new Set\(\s*"
+        r'"([^"]+)"\.split\(" "\)\s*\)',
+        source,
+    )
+    assert match is not None
+    assert set(match.group(1).split(" ")) == sanitization._COMPARABLE_ELEMENTS
+
+
 def test_create_and_update_preserve_text_angles_in_both_languages() -> None:
     russian = (
         "Если x <y, запишитесь.\n\n"
@@ -319,6 +343,10 @@ def test_create_and_update_preserve_text_angles_in_both_languages() -> None:
         "x <q and y",
         "<<y",
         "<x<y",
+        "<x<y<z",
+        "<div<x>",
+        "<b a=&lt;x>",
+        '<p>При a <b и c = "d > 0.</p>',
         "<foo data-x=1>",
         "<foo bare>",
         "<foo onclick>",
@@ -354,8 +382,8 @@ def test_text_angles_are_preserved_and_idempotent(text: str) -> None:
         ("<x-foo bare onclick=1>kept</x-foo>", "kept</x-foo>"),
         ("<!x", ""),
         ("<?x", ""),
-        ("<b <b a=1", ""),
-        ("<x <y onclick=1", ""),
+        ("<b <b a=1", "<b <b a=1"),
+        ("<x <y onclick=1", "&lt;x &lt;y onclick=1"),
         ("<x <y data-a=1", "<x <y data-a=1"),
         (
             "<scr<script>ipt>alert(1)</scr</script>ipt>",
@@ -412,9 +440,12 @@ def test_unknown_opening_tags_with_active_attributes_are_stripped(
         ("<javascript:alert(1)>", "<javascript:alert(1)>"),
         ('<x-foo onclick="1">ok</x-foo>', '<x-foo onclick="1">ok&lt;/x-foo>'),
         ("<scr<script>alert(1)</script>", "<scr<script>alert(1)</script>"),
-        ("<b <b a=1", "<b <b a=1"),
-        ("<x <y onclick=1", "<x <y onclick=1"),
+        ("<b <b a=1", "&lt;b &lt;b a=1"),
+        ("<x <y onclick=1", "&lt;x &lt;y onclick=1"),
+        ("<x <y onclick=1>", "&lt;x <y onclick=1>"),
         ("<x <y data-a=1", "&lt;x &lt;y data-a=1"),
+        ("<b a=&lt;x>", "&lt;b a=&lt;x>"),
+        ("</b \u00a0", "&lt;/b \u00a0"),
     ],
 )
 def test_escape_text_angles_marks_only_non_tag_angles(raw: str, expected: str) -> None:
@@ -432,3 +463,128 @@ def test_notification_summaries_keep_text_angles_and_drop_tags(
     assert clean(body) == (
         "text bad List<String> <ivanov@guu.ru> <https://guu.ru/schedule> x <y"
     )
+
+
+_AFTER = " всё так.\n\nСобрание в пятницу в 18:00.\n\nАдрес: корпус 3."
+
+
+@pytest.mark.parametrize(
+    "head",
+    [
+        "При a <b и c = d",
+        "If i <s then total = 5",
+        "Если n <i и m = 0",
+        "p <u значит, что E = mc^2",
+        "if (a <b && c == d)",
+        "значение <p (при t = 0)",
+        "a <b x = 1\nи y > 0",
+        "a <b и c = d\n\nитого e > f",
+        "x <em y = 1\n\nz>",
+        "x </s и c = d",
+        "<b <b a=1",
+        'x <b title="t" y',
+        'При a <b и c = "d > 0',
+        "При a <b и c = 'd > 0",
+    ],
+)
+def test_a_formatting_name_in_prose_keeps_the_whole_body(head: str) -> None:
+    body = head + _AFTER
+    assert sanitize_rich_text(body) == body
+
+
+def test_a_link_after_a_formatting_name_in_prose_survives() -> None:
+    typed = 'При a <b и c = d, см. <a href="https://guu.ru">сайт</a>.'
+    stored = sanitize_rich_text(typed)
+    assert stored == (
+        'При a &lt;b и c = d, см. <a href="https://guu.ru" '
+        'rel="noopener noreferrer">сайт</a>.'
+    )
+    assert sanitize_rich_text(stored) == stored
+
+
+@pytest.mark.parametrize(
+    ("typed", "stored"),
+    [
+        ("x <b onclick=alert(1)", "x &lt;b onclick=alert(1)"),
+        (
+            "Если n <i id = 3, то всё",
+            "Если n &lt;i id = 3, то всё",
+        ),
+        ("x <y id = 5 и далее", "x &lt;y id = 5 и далее"),
+        ("x <q cite = 1 и далее", "x &lt;q cite = 1 и далее"),
+        ('x <b class="a"\n\n> y', 'x &lt;b class="a"\n\n> y'),
+        (
+            "<p>Если a <y id = 5 и далее</p>",
+            "<p>Если a &lt;y id = 5 и далее</p>",
+        ),
+        ("<x <y onclick=1>", "&lt;x "),
+        (
+            '<x-foo data-url="javascript:alert(1)"',
+            '&lt;x-foo data-url="javascript:alert(1)"',
+        ),
+    ],
+)
+def test_a_value_that_could_act_without_ending_a_tag_is_a_reference(
+    typed: str, stored: str
+) -> None:
+    assert sanitize_rich_text(typed) == stored
+    assert sanitize_rich_text(stored) == stored
+
+
+@pytest.mark.parametrize(
+    ("typed", "stored"),
+    [
+        ('<b\ntitle="x"\n>bold</b>', '<b title="x">bold</b>'),
+        ('<b\ndata-x="x"\n>bold</b>', "<b>bold</b>"),
+        ("<b\n>bold</b>", "<b>bold</b>"),
+        ("<q\n>kept</q>", "kept"),
+        ('<a title="\n\n">x</a>y', '<a title="\n\n" rel="noopener noreferrer">x</a>y'),
+        (
+            '<a href="https://e.example/?q=1" title="\n\n">x</a>',
+            '<a href="https://e.example/?q=1" title="\n\n" rel="noopener noreferrer">x</a>',
+        ),
+        ("<p\nclass=x>t</p>", "<p>t</p>"),
+        ("<b\nonclick=alert(1)>t</b>", "<b>t</b>"),
+        ('<b x=1\nonmouseover="alert(1)">t</b>', "<b>t</b>"),
+        ("<x-foo\nonclick=alert(1)>kept</x-foo>", "kept</x-foo>"),
+        ('<x-foo data-url="javascript:alert(1)">kept</x-foo>', "kept</x-foo>"),
+        ("<" + "a" * 26 + "<script>alert(1)</script>", "alert(1)"),
+        ("</b\n>", ""),
+    ],
+)
+def test_a_complete_tag_is_still_handled_as_a_tag(typed: str, stored: str) -> None:
+    assert sanitize_rich_text(typed) == stored
+    assert sanitize_rich_text(stored) == stored
+
+
+class _CountedPattern:
+    """A compiled pattern that adds up the characters its matches read."""
+
+    def __init__(self, pattern: re.Pattern[str], read: list[int]) -> None:
+        self._pattern = pattern
+        self._read = read
+        self._separators = re.compile(r"[\t\n\f\r /]*")
+
+    def match(self, source: str, position: int) -> re.Match[str] | None:
+        found = self._pattern.match(source, position)
+        end = found or self._separators.match(source, position)
+        assert end is not None
+        self._read.append(end.end() - position + 1)
+        return found
+
+
+@pytest.mark.parametrize(
+    "angle", ["<x", "<x\n", "<b ", "<x a=1 ", " <x b=' \"z=' c=\""]
+)
+def test_reading_unclosed_angles_takes_work_in_proportion_to_the_length(
+    monkeypatch: pytest.MonkeyPatch, angle: str
+) -> None:
+    pattern = sanitization._ATTRIBUTE
+
+    def work(size: int) -> int:
+        read: list[int] = []
+        monkeypatch.setattr(sanitization, "_ATTRIBUTE", _CountedPattern(pattern, read))
+        sanitization.escape_text_angles(angle * size + " " * (4 * size) + ">")
+        return sum(read)
+
+    assert work(400) <= 2.5 * work(200)

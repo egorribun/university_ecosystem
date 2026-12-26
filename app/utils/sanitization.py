@@ -17,7 +17,7 @@ import unicodedata
 from html.entities import html5
 from itertools import accumulate
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 import nh3
 
@@ -90,17 +90,26 @@ _COMPARABLE_ELEMENTS: frozenset[str] = ALLOWED_RICH_TEXT_TAGS | {"q"}
 _OTHER_ELEMENTS = _HTML_ELEMENTS - _COMPARABLE_ELEMENTS
 _LETTER_ANGLE = re.compile(r"<(?=(/?)[A-Za-z])")
 _NAME_END = re.compile(r"[\t\n\f\r />]")
-_CLOSED_ON_LINE = re.compile(r"(?:(?!&lt;)[^<>\n])*>")
 # One attribute, read as an HTML tokenizer reads it.
 _ATTRIBUTE = re.compile(
     r"[\t\n\f\r /]*([^\t\n\f\r />][^\t\n\f\r />=]*)"
     r"""(?:[\t\n\f\r ]*=[\t\n\f\r ]*("[^"]*"?|'[^']*'?|[^\t\n\f\r >]*))?"""
 )
-_ANY_ATTRIBUTE = re.compile(r".*", re.DOTALL)
+# What closes a tag after its last attribute.
+_TAG_END = re.compile(r"[\t\n\f\r /]*>")
+# A blank line ends a paragraph: what seems to be one tag across it is prose.
+_BLANK_LINE = re.compile(r"\n[\t\f\r ]*\n")
+# Another "<", typed or already a reference, as no real tag has outside quotes.
+_NEXT_ANGLE = re.compile(r"<|&lt;")
 # An attribute that runs script, loads or links, restyles the page or names an
 # element.
 _ACTIVE_ATTRIBUTE = re.compile(
     r"on[a-z]+|style|class|id|(?:xlink:)?href|src|srcdoc|action|formaction",
+    re.ASCII | re.IGNORECASE,
+)
+# An attribute value with a dangerous URL scheme, even on an unknown tag.
+_UNSAFE_SCHEME_VALUE = re.compile(
+    r"""["']?[\t\n\f\r ]*(?:javascript|data|vbscript|file):""",
     re.ASCII | re.IGNORECASE,
 )
 # "<javascript:…>" is a Markdown link, though no HTML parser gives it a meaning.
@@ -138,74 +147,133 @@ _CONTROL_AND_BOM = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f\ufeff]")
 _MAX_CLEAN_PASSES = 8
 
 
-def _has_valued_attribute(
-    source: str, position: int, name: re.Pattern[str], seen: dict[int, bool]
-) -> bool:
-    """Whether the tag read on from ``position`` gives such an attribute a value."""
-    path: list[int] = []
-    found = False
+class _Attributes(NamedTuple):
+    """What an HTML tokenizer reads from one position to the end of the tag."""
+
+    valued: bool  # an attribute has a value
+    active: bool  # an attribute that could act has a value
+    quoted: bool  # every attribute has a quoted value
+    angled: bool  # another "<" stands outside quotes
+    multiline: bool  # a line break stands before ">"
+    ended: bool  # ">" ends the tag before a blank line
+
+
+def _read_attributes(
+    source: str, position: int, seen: dict[int, _Attributes]
+) -> _Attributes:
+    """Read the attributes from ``position`` on, each position once for all angles."""
+    path: list[tuple[int, re.Match[str]]] = []
     while position not in seen:
         attribute = _ATTRIBUTE.match(source, position)
         if attribute is None:  # ">" or the end of the text
+            end = _TAG_END.match(source, position)
+            gap_end = end.end() if end is not None else position
+            ended = (
+                end is not None
+                and _BLANK_LINE.search(source, position, gap_end) is None
+            )
+            multiline = "\n" in source[position:gap_end]
+            seen[position] = _Attributes(False, False, True, False, multiline, ended)
             break
-        path.append(position)
-        if attribute[2] is not None and name.fullmatch(attribute[1]):
-            found = True
-            break
+        path.append((position, attribute))
         position = attribute.end()
-    else:
-        found = seen[position]
-    seen.update(dict.fromkeys(path, found))
+    found = seen[position]
+    for start, attribute in reversed(path):
+        name, value = attribute[1], attribute[2]
+        quoted = (
+            value is not None
+            and len(value) > 1
+            and value[0] in "\"'"
+            and value[-1] == value[0]
+        )
+        unquoted = name if quoted or value is None else f"{name} {value}"
+        blank_end = attribute.start(2) if quoted else attribute.end()
+        is_active = value is not None and (
+            _ACTIVE_ATTRIBUTE.fullmatch(name) is not None
+            or _UNSAFE_SCHEME_VALUE.match(value) is not None
+        )
+        found = _Attributes(
+            valued=found.valued or value is not None,
+            active=found.active or is_active,
+            quoted=found.quoted and quoted,
+            angled=found.angled or _NEXT_ANGLE.search(unquoted) is not None,
+            multiline=found.multiline or "\n" in source[start : attribute.end()],
+            ended=found.ended and _BLANK_LINE.search(source, start, blank_end) is None,
+        )
+        seen[start] = found
     return found
 
 
-def _text_angles(source: str) -> list[int]:
-    """Positions of each "<" before a letter that readers are meant to see.
+def _text_angles(source: str) -> dict[int, bool]:
+    """Each "<" before a letter that readers are meant to see, in rising order.
 
     Such a "<" belongs to no tag: the name after it is no HTML element, or it is
-    a formatting name whose tag neither closes on its line nor has a value. A
-    would-be tag that could act on a page and a link with a dangerous scheme are
-    never text.
+    a formatting name whose tag neither ends on its line without stray angles or
+    blank lines nor is well formed over several lines. A would-be tag that could
+    act on a page and a link with a dangerous scheme are never text. The value
+    of a position says that its "<" must stay a character reference: written as
+    the character, an HTML parser could read an attribute that acts from it.
     """
-    positions: list[int] = []
-    valued: dict[int, bool] = {}
-    active: dict[int, bool] = {}
+    angles: dict[int, bool] = {}
+    seen: dict[int, _Attributes] = {}
+    visible_end = len(source.rstrip(" \t\n\f\r"))
     name_end = -1
+    other_in_name = -1
     for angle in _LETTER_ANGLE.finditer(source):
         closing = bool(angle[1])
         start = angle.end(1)
         if start > name_end:
             end = _NAME_END.search(source, start)
             name_end = end.start() if end else len(source)
+            other_in_name = -1
+            scan = source.find("<", start, name_end)
+            while scan != -1:
+                next_lt = source.find("<", scan + 1, name_end)
+                seg_end = next_lt if next_lt != -1 else name_end
+                if source[scan + 1 : seg_end].lower() in _OTHER_ELEMENTS:
+                    other_in_name = scan
+                scan = next_lt
         # No element name is nearly this long.
         name = source[start : min(name_end, start + 32)].lower()
         # "<scr<script>" hides a tag inside its name.
         if (
             name in _OTHER_ELEMENTS
-            or _OTHER_ELEMENTS.intersection(name.split("<")[1:])
+            or start <= other_in_name
             or name.startswith(_DANGEROUS_SCHEMES)
         ):
             continue
-        if name in _COMPARABLE_ELEMENTS:
+        acts = False
+        if name not in _COMPARABLE_ELEMENTS:
+            # The attributes of an end tag have no effect.
+            if not closing:
+                read = _read_attributes(source, name_end, seen)
+                if read.active and read.ended and not read.angled:
+                    continue
+                acts = read.active
+        elif closing:
+            read = _read_attributes(source, name_end, seen)
+            # A closer with nothing after it hides no text.
+            if (read.ended and not read.angled) or name_end >= visible_end:
+                continue
+        else:
+            read = _read_attributes(source, name_end, seen)
             if (
-                closing
-                or _CLOSED_ON_LINE.match(source, name_end)
-                or _has_valued_attribute(source, name_end, _ANY_ATTRIBUTE, valued)
+                read.ended
+                and not read.angled
+                and (not read.multiline or read.active or read.quoted)
             ):
                 continue
-        elif not closing and _has_valued_attribute(
-            source, name_end, _ACTIVE_ATTRIBUTE, active
-        ):
-            continue
-        positions.append(angle.start())
-    return positions
+            # "q" is no allowed element, so it may not carry any value.
+            acts = read.active or (read.valued and name not in ALLOWED_RICH_TEXT_TAGS)
+        angles[angle.start()] = acts
+    return angles
 
 
-def _replace_angles(source: str, positions: list[int], replacement: str) -> str:
-    """Put ``replacement`` in place of the "<" at each of the ascending positions."""
+def _replace_angles(source: str, replacements: dict[int, str]) -> str:
+    """Put each replacement in place of the "<" at its position, in rising order."""
     pieces: list[str] = []
     copied = 0
-    for position in positions:
+    for position, replacement in replacements.items():
         pieces += (source[copied:position], replacement)
         copied = position + 1
     pieces.append(source[copied:])
@@ -214,7 +282,7 @@ def _replace_angles(source: str, positions: list[int], replacement: str) -> str:
 
 def escape_text_angles(text: str) -> str:
     """Escape each "<" that readers see, before a tag stripper reads ``text``."""
-    return _replace_angles(text, _text_angles(text), "&lt;")
+    return _replace_angles(text, dict.fromkeys(_text_angles(text), "&lt;"))
 
 
 def _write_text_angles(cleaned: str) -> str:
@@ -226,9 +294,10 @@ def _write_text_angles(cleaned: str) -> str:
     pieces = cleaned.split("<" + _TEXT_MARK)
     marked = [end - 1 for end in accumulate(len(piece) + 1 for piece in pieces[:-1])]
     written = "<".join(pieces)
-    text = set(_text_angles(written)) if marked else set()
+    angles = _text_angles(written) if marked else {}
     return _replace_angles(
-        written, [position for position in marked if position not in text], "&lt;"
+        written,
+        {position: "&lt;" for position in marked if angles.get(position, True)},
     )
 
 
@@ -289,18 +358,21 @@ def sanitize_rich_text(html_content: str) -> str:
 
     Returns:
         The text as typed, containing only allowed tags and attributes. A "<"
-        that belongs to no tag stays as typed, as in "x <y" or "<name@host>". The
-        result is not HTML-escaped, so a consumer that builds HTML from it must
-        sanitize or escape it itself. Saving the result again returns it
-        unchanged.
+        that belongs to no tag stays as typed, as in "x <y" or "<name@host>"; one
+        that would give a tag an attribute that could act stays visible as
+        "&lt;". The result is not HTML-escaped, so a consumer that builds HTML
+        from it must sanitize or escape it itself. Saving the result again returns
+        it unchanged.
     """
     if not html_content:
         return ""
     try:
         source = _CONTROL_AND_BOM.sub("", html_content.replace(_TEXT_MARK, ""))
-        cleaned = _clean_rich_text(
-            _replace_angles(source, _text_angles(source), "<" + _TEXT_MARK)
-        )
+        marked = {
+            position: "&lt;" if acts else "<" + _TEXT_MARK
+            for position, acts in _text_angles(source).items()
+        }
+        cleaned = _clean_rich_text(_replace_angles(source, marked))
         for _ in range(_MAX_CLEAN_PASSES - 1):
             again = _clean_rich_text(cleaned)
             if again == cleaned:
