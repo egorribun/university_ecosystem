@@ -4,8 +4,7 @@ from __future__ import annotations
 
 import sys
 import threading
-import time
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from types import ModuleType, SimpleNamespace
 
 import openfeature.api as of_api
@@ -150,6 +149,15 @@ def _install_fake_flagd(
         "app.core.config.settings",
         SimpleNamespace(integrations=SimpleNamespace(flagd_host=host, flagd_port=port)),
     )
+
+
+def _use_clock(monkeypatch: pytest.MonkeyPatch, monotonic: Callable[[], float]) -> None:
+    """Give the module under test its own clock.
+
+    The event loop reads ``time.monotonic`` as well, so the process-wide
+    function must stay untouched.
+    """
+    monkeypatch.setattr(feature_flags, "time", SimpleNamespace(monotonic=monotonic))
 
 
 def _join_new_threads(before: set[threading.Thread]) -> None:
@@ -360,7 +368,7 @@ async def test_shutdown_warns_when_initializer_thread_outlives_deadline(
     )
     before_threads = set(threading.enumerate())
     clock_values = iter([100.0, 105.0, 105.0, 105.0])
-    monkeypatch.setattr(time, "monotonic", lambda: next(clock_values, 105.0))
+    _use_clock(monkeypatch, lambda: next(clock_values, 105.0))
     try:
         await feature_flags.initialize_feature_flags()
         assert entered.wait(timeout=2.0)
@@ -398,7 +406,7 @@ async def test_shutdown_joins_resolver_threads_with_remaining_budget_and_cancels
     )
     provider = _InMemoryFlagProvider(resolver=resolver)
     of_api.set_provider_and_wait(provider)
-    monkeypatch.setattr(time, "monotonic", lambda: 100.0)
+    _use_clock(monkeypatch, lambda: 100.0)
 
     try:
         with captured_log_events(feature_flags) as events:
@@ -425,7 +433,7 @@ async def test_shutdown_warns_when_resolver_thread_outlives_deadline(
     monitor.start_and_wait_ready()
     provider = _InMemoryFlagProvider(resolver=SimpleNamespace(monitor_thread=monitor))
     of_api.set_provider_and_wait(provider)
-    monkeypatch.setattr(time, "monotonic", lambda: 100.0)
+    _use_clock(monkeypatch, lambda: 100.0)
 
     try:
         with captured_log_events(feature_flags) as events:
@@ -455,8 +463,6 @@ async def test_shutdown_handles_provider_without_resolver_attribute() -> None:
 async def test_shutdown_logs_warning_on_error_and_allows_reinitialization(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    real_shutdown = of_api.shutdown
-
     def _failing_shutdown() -> None:
         raise RuntimeError("close error")
 
@@ -471,8 +477,10 @@ async def test_shutdown_logs_warning_on_error_and_allows_reinitialization(
     await feature_flags.initialize_feature_flags()
     _join_new_threads(before_threads)
 
-    monkeypatch.setattr(of_api, "shutdown", _failing_shutdown)
-    with captured_log_events(feature_flags) as events:
+    # A context of its own: the real shutdown is back before any assertion, so a
+    # failing one cannot make the fixture teardown raise and keep the provider.
+    with monkeypatch.context() as failing, captured_log_events(feature_flags) as events:
+        failing.setattr(of_api, "shutdown", _failing_shutdown)
         await feature_flags.shutdown_feature_flags()
 
     assert events == [
@@ -483,7 +491,6 @@ async def test_shutdown_logs_warning_on_error_and_allows_reinitialization(
         }
     ]
 
-    monkeypatch.setattr(of_api, "shutdown", real_shutdown)
     before_reinit = set(threading.enumerate())
     await feature_flags.initialize_feature_flags()
     _join_new_threads(before_reinit)

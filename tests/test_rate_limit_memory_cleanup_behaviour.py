@@ -4,12 +4,13 @@ from __future__ import annotations
 
 import asyncio
 import threading
-import time
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
+from types import SimpleNamespace
 
 import pytest
 
 from app.core.ratelimit import cleanup
+from app.core.ratelimit.strategies import memory
 from app.core.ratelimit.strategies.memory import (
     MemorySlidingWindowStrategy,
     clear_memory_state,
@@ -26,6 +27,13 @@ async def _reset_rate_limit_cleanup() -> AsyncIterator[None]:
     finally:
         await cleanup.stop_memory_cleanup_task()
         clear_memory_state()
+
+
+def _use_clock(monkeypatch: pytest.MonkeyPatch, now: Callable[[], float]) -> None:
+    """Give the limiter and its cleanup loop a clock of their own."""
+    fake = SimpleNamespace(time=now)
+    monkeypatch.setattr(memory, "time", fake)
+    monkeypatch.setattr(cleanup, "time", fake)
 
 
 def _install_tick_sleep(
@@ -46,7 +54,17 @@ def _install_tick_sleep(
         finished.set()
         await asyncio.Event().wait()
 
-    monkeypatch.setattr(cleanup.asyncio, "sleep", _fake_sleep)
+    # Only the module under test gets the fake: other tasks on the shared event
+    # loop keep the real asyncio.sleep.
+    monkeypatch.setattr(
+        cleanup,
+        "asyncio",
+        SimpleNamespace(
+            sleep=_fake_sleep,
+            CancelledError=asyncio.CancelledError,
+            get_running_loop=asyncio.get_running_loop,
+        ),
+    )
     return intervals, finished
 
 
@@ -118,7 +136,7 @@ async def test_cleanup_enforces_one_hour_floor_and_inclusive_cutoff(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     clock = [1_000_000.0]
-    monkeypatch.setattr(time, "time", lambda: clock[0])
+    _use_clock(monkeypatch, lambda: clock[0])
     strategy = MemorySlidingWindowStrategy("floor")
 
     assert (await strategy.check("exact-edge", 1, 60)).allowed is True
@@ -140,7 +158,7 @@ async def test_cleanup_scales_max_age_to_twelve_intervals_above_one_hour(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     clock = [999_900.0]
-    monkeypatch.setattr(time, "time", lambda: clock[0])
+    _use_clock(monkeypatch, lambda: clock[0])
     strategy = MemorySlidingWindowStrategy("scaled")
 
     assert (await strategy.check("over-scale", 1, 60)).allowed is True
@@ -159,7 +177,7 @@ async def test_cleanup_prunes_only_expired_timestamps_in_mixed_window(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     clock = [1_000_000.0]
-    monkeypatch.setattr(time, "time", lambda: clock[0])
+    _use_clock(monkeypatch, lambda: clock[0])
     strategy = MemorySlidingWindowStrategy("mixed")
 
     first = await strategy.check("client", 2, 3000)
@@ -184,7 +202,7 @@ async def test_cleanup_honors_long_window_retention_and_resets_it_after_eviction
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     clock = [1_000_000.0]
-    monkeypatch.setattr(time, "time", lambda: clock[0])
+    _use_clock(monkeypatch, lambda: clock[0])
     strategy = MemorySlidingWindowStrategy("daily")
 
     assert (await strategy.check("client", 1, 86400)).allowed is True
@@ -213,7 +231,7 @@ async def test_cleanup_logs_unexpected_error_and_prunes_on_next_tick(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     clock = [1_000_000.0]
-    monkeypatch.setattr(time, "time", lambda: clock[0])
+    _use_clock(monkeypatch, lambda: clock[0])
     strategy = MemorySlidingWindowStrategy("recover")
     assert (await strategy.check("client", 1, 60)).allowed is True
 
@@ -227,7 +245,8 @@ async def test_cleanup_logs_unexpected_error_and_prunes_on_next_tick(
             raise boom
         return 1_007_200.0
 
-    monkeypatch.setattr(time, "time", _flaky_time)
+    clock[0] = 1_007_200.0
+    monkeypatch.setattr(cleanup, "time", SimpleNamespace(time=_flaky_time))
     with captured_log_events(cleanup) as events:
         await _run_cleanup_ticks(monkeypatch, interval_seconds=60, ticks=2)
 
