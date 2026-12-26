@@ -201,6 +201,9 @@ export default function Dashboard() {
   const dashboardStoriesQuery = useDashboardStories()
   const stories = dashboardStoriesQuery.data ?? []
   const loadingStories = dashboardStoriesQuery.isLoading && stories.length === 0
+  const handleRetryStories = () => {
+    void dashboardStoriesQuery.refetch()
+  }
 
   if (authLoading) {
     return (
@@ -238,6 +241,8 @@ export default function Dashboard() {
                 <DashboardStories
                   stories={stories}
                   loading={loadingStories}
+                  isError={dashboardStoriesQuery.isError}
+                  onRetry={handleRetryStories}
                   maxVisibleStories={9}
                   // Beside the greeting: whole circles only, none cut at the edge.
                   fitWholeStories
@@ -262,7 +267,12 @@ export default function Dashboard() {
               renders its compact status card without dead space below it. */}
           {!isStoriesInHero && !E2E_MODE && (
             <div className={loadingStories || stories.length > 0 ? "mb-2 min-h-[120px]" : "mb-2"}>
-              <DashboardStories stories={stories} loading={loadingStories} />
+              <DashboardStories
+                stories={stories}
+                loading={loadingStories}
+                isError={dashboardStoriesQuery.isError}
+                onRetry={handleRetryStories}
+              />
             </div>
           )}
           {/* below-hero stories suppressed under E2E flag */}
