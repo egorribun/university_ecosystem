@@ -7,7 +7,7 @@ import {
   useMemo,
   useState,
 } from "react"
-import { Marked, type Token, type TokenizerObject, type Tokens } from "marked"
+import type { Token, Tokens } from "marked"
 import { useTranslation } from "react-i18next"
 import {
   articleFragmentToReactNodes,
@@ -17,7 +17,8 @@ import {
   sanitizeArticleFragment,
   sanitizeArticleUrl,
 } from "@/utils/sanitizeArticleHtml"
-import { escapeTextAngles, startsTextAngle } from "@/utils/htmlTags"
+import { lexArticle } from "@/utils/articleLexer"
+import { escapeTextAngles } from "@/utils/htmlTags"
 import { ensureWasmSanitizerInitialized } from "@/utils/wasmSanitizer"
 import { NewsTableOfContents } from "./NewsTableOfContents"
 import useMediaQuery from "@/hooks/useMediaQuery"
@@ -164,29 +165,12 @@ function renderPlainText(content: string): ReactNode[] {
   return parts
 }
 
-// Marked reads any name as a tag, and the sanitizer would then drop it: keep the
-// "<" of text such as "List<String>" visible. `false` leaves a tag to Marked.
-const TEXT_ANGLES: TokenizerObject = {
-  html(source) {
-    // A block may be indented by up to three spaces.
-    return startsTextAngle(source.trimStart()) ? undefined : false
-  },
-  tag(source) {
-    return startsTextAngle(source) ? undefined : false
-  },
-}
-
 /**
  * Marked tokens stay data until React renders them. This keeps the rich article
  * surface out of HTML sinks and gives SSR and the client the same safe tree.
  */
 function renderArticleMarkdown(content: string): RenderedArticle {
-  const markdown = new Marked({
-    gfm: true,
-    breaks: false,
-    tokenizer: TEXT_ANGLES,
-  })
-  return { tokens: markdown.lexer(content) }
+  return { tokens: lexArticle(content) }
 }
 
 function getInlineText(tokens: readonly Token[]): string {

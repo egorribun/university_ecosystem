@@ -1,5 +1,12 @@
 import { describe, expect, it, vi } from "vitest"
-import { HTML_ELEMENTS, escapeTextAngles, startsTextAngle } from "@/utils/htmlTags"
+import { lexArticle } from "@/utils/articleLexer"
+import {
+  COMPARABLE_ELEMENTS,
+  HTML_ELEMENTS,
+  createTextAngleJudge,
+  escapeTextAngles,
+  startsTextAngle,
+} from "@/utils/htmlTags"
 
 describe("HTML_ELEMENTS", () => {
   it("lists living, obsolete, and foreign root HTML elements", () => {
@@ -23,6 +30,12 @@ describe("HTML_ELEMENTS", () => {
     for (const name of ["string", "y", "maction"]) {
       expect(HTML_ELEMENTS.has(name)).toBe(false)
     }
+  })
+})
+
+describe("COMPARABLE_ELEMENTS", () => {
+  it("names only elements that a parser knows", () => {
+    expect([...COMPARABLE_ELEMENTS].filter((name) => !HTML_ELEMENTS.has(name))).toEqual([])
   })
 })
 
@@ -263,25 +276,25 @@ describe("escapeTextAngles", () => {
   })
 })
 
-/** Characters read by the sticky tokens while every "<" of `source` is judged. */
-const tokenWork = (source: string): number => {
+/** Characters the scanning tokens read while `read` goes through `source`. */
+const tokenWork = (source: string, read: (body: string) => unknown = escapeTextAngles): number => {
   const test = RegExp.prototype.test
-  let read = 0
+  let characters = 0
   const spy = vi.spyOn(RegExp.prototype, "test").mockImplementation(function (
     this: RegExp,
     text: string
   ) {
     const from = this.lastIndex
     const found = test.call(this, text)
-    if (found && this.sticky) read += this.lastIndex - from
+    if (found && (this.sticky || this.global)) characters += this.lastIndex - from
     return found
   })
   try {
-    escapeTextAngles(source)
+    read(source)
   } finally {
     spy.mockRestore()
   }
-  return read
+  return characters
 }
 
 describe("escapeTextAngles on a long body", () => {
@@ -291,4 +304,31 @@ describe("escapeTextAngles on a long body", () => {
       expect(tokenWork(angle.repeat(400))).toBeLessThanOrEqual(2.5 * tokenWork(angle.repeat(200)))
     }
   )
+})
+
+describe("lexArticle on a long body", () => {
+  // One paragraph, then one block after another: Marked asks about each "<" with
+  // all the text that follows it.
+  it.each(["if a<b and ", "<b x=1>w</b> ", "<x a=1 ", "</b <", '<b x=" ', "<a/x=", "<x y\n\n"])(
+    "reads the text once, not again at every angle of %j",
+    (angle) => {
+      const work = (size: number) => tokenWork(angle.repeat(size), lexArticle)
+
+      expect(work(400)).toBeLessThanOrEqual(2.5 * work(200))
+    }
+  )
+})
+
+describe("createTextAngleJudge", () => {
+  const whole = 'a <b y <x<div x> <b x=1>w</b> <y onclick=1> <i\n\nz <q "<b> List<a<a> </b <'
+  const angles = [...whole.matchAll(/</g)].map((match) => whole.slice(match.index))
+
+  it.each([
+    ["first to last", angles],
+    ["last to first", [...angles].reverse()],
+  ])("answers for each suffix as for the suffix alone, asked %s", (_order, suffixes) => {
+    const judge = createTextAngleJudge(whole)
+
+    expect(suffixes.map(judge)).toEqual(suffixes.map(startsTextAngle))
+  })
 })

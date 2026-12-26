@@ -77,6 +77,8 @@ type PendingAttribute = {
 
 type ScanState = {
   seen: Map<number, Attributes>
+  // The stretch of the last element name read: it holds every "<" inside it.
+  nameFrom: number
   nameEnd: number
   otherInName: number
   // Both are computed only when needed: the Markdown lexer asks about many "<".
@@ -86,6 +88,7 @@ type ScanState = {
 
 const createScanState = (): ScanState => ({
   seen: new Map(),
+  nameFrom: 0,
   nameEnd: -1,
   otherInName: -1,
   visibleEnd: undefined,
@@ -210,7 +213,8 @@ const readAttributes = (source: string, startPosition: number, state: ScanState)
 const isTextAngleAt = (source: string, offset: number, state: ScanState): boolean => {
   const closing = source[offset + 1] === "/"
   const start = offset + (closing ? 2 : 1)
-  if (start > state.nameEnd) {
+  if (start > state.nameEnd || start < state.nameFrom) {
+    state.nameFrom = start
     NAME_END.lastIndex = start
     const match = NAME_END.exec(source)
     state.nameEnd = match ? match.index : source.length
@@ -244,11 +248,18 @@ const isTextAngleAt = (source: string, offset: number, state: ScanState): boolea
   return !(read.ended && !read.angled && (!read.multiline || read.active || read.quoted))
 }
 
-/** True when the "<" that starts `source` is text rather than the start of a tag. */
-export const startsTextAngle = (source: string): boolean => {
-  if (!LETTER_ANGLE_START.test(source)) return false
-  return isTextAngleAt(source, 0, createScanState())
+/**
+ * Judges the "<" that starts a suffix of `whole`, with one scan for all of them:
+ * judged alone, every suffix reads a long text again.
+ */
+export const createTextAngleJudge = (whole: string): ((suffix: string) => boolean) => {
+  const state = createScanState()
+  return (suffix) =>
+    LETTER_ANGLE_START.test(suffix) && isTextAngleAt(whole, whole.length - suffix.length, state)
 }
+
+/** True when the "<" that starts `source` is text rather than the start of a tag. */
+export const startsTextAngle = (source: string): boolean => createTextAngleJudge(source)(source)
 
 /** Escapes each "<" that readers see, before a tag stripper reads `source`. */
 export const escapeTextAngles = (source: string): string => {
