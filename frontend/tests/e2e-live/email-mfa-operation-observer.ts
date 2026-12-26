@@ -6,6 +6,9 @@ import type {
 } from "./http-status-diagnostic"
 
 const OBSERVATION_TIMEOUT_MS = 500
+// The API answers in the language of the browser, and the live run uses ru-RU.
+const REQUEST_REJECTED = ["MFA request rejected", "Запрос MFA отклонён"]
+const VERIFICATION_FAILED = ["MFA verification failed", "Не удалось пройти проверку MFA"]
 
 /** Observe an existing response without awaiting diagnostics on the test path. */
 export function observeEmailMfaOperation(
@@ -38,12 +41,12 @@ export function observeEmailMfaOperation(
   } catch {
     // An inaccessible or malformed header remains unavailable.
   }
-  const expectedDetail =
+  const expectedDetails =
     kind === "email-mfa-verification-start" || kind === "email-mfa-enable-start"
-      ? "MFA request rejected"
+      ? REQUEST_REJECTED
       : kind === "email-mfa-enabled-login"
         ? null
-        : "MFA verification failed"
+        : VERIFICATION_FAILED
 
   let completed = false
   let timer: ReturnType<typeof setTimeout> | undefined
@@ -58,7 +61,7 @@ export function observeEmailMfaOperation(
     }
   }
 
-  if (expectedDetail === null) {
+  if (expectedDetails === null) {
     finish("unavailable")
     return
   }
@@ -76,7 +79,7 @@ export function observeEmailMfaOperation(
           finish(
             typeof detail !== "string"
               ? "unavailable"
-              : detail === expectedDetail
+              : expectedDetails.includes(detail)
                 ? "domain-signature"
                 : "other"
           )

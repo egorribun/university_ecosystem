@@ -309,7 +309,9 @@ async def test_event_detail_returns_qr_code_after_registration(
     token_now = datetime.fromtimestamp(
         current_seconds - current_seconds % ttl + ttl - 1, UTC
     )
-    monkeypatch.setattr(attendance_tokens, "_now", lambda: token_now)
+    from tests.helpers.token_clock import set_token_clock
+
+    set_token_clock(monkeypatch, lambda: token_now)
     attend_response = await async_client.post(
         "/events/attendance", headers=headers, json={"event_id": str(event.id)}
     )

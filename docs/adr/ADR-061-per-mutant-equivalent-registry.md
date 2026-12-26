@@ -204,9 +204,27 @@ failed during setup and mutmut counted the mutant as killed. The rules now are, 
   reclassification that decision 4 of ADR-047 forbids.
 - A survivor of the first pass, which uses the reduced test map, counts only after a
   second run against the full map. One run per shard does that inside a 40-minute
-  box, cheapest test sets first. A survivor that does not fit stays without a
-  verdict, so the shard is incomplete and the run has no score; `confirmation.json`
-  lists the estimated test time of every survivor.
+  box, in rounds. Every survivor first runs up to 10 seconds of its most specific
+  mapped tests (tests of the module's own files, then tests that reach fewer
+  functions, then faster tests). Those still alive run the next part of their map,
+  twice as long each round, cheapest remaining map first. A round that would not
+  end inside the box is shortened to the tests that do. No test runs twice for a
+  mutant, and `confirmation.json` lists the estimated test time of every survivor.
+- A mutant whose whole map ran has a full verdict. A mutant whose map ran in part
+  counts as `survived` and satisfies no registered equivalent; one none of whose
+  tests ran stays not checked, so the shard is incomplete. A cut can therefore add
+  survivors, never kills or accepted states. `confirmation.json` is rewritten after
+  every round. The aggregate takes it with the shard evidence, and the merge
+  refuses a shard that has survivors but no such report. The run summary counts
+  and names every cut mutant with the
+  seconds that ran, so that the missing direct test can be written. The shard plan
+  balances the shards by the full-map time.
+- Simulated on run 51531195484 with this worker pool, a run costing 4 seconds plus
+  1.5 times its measured test seconds and no mutant ending early: of 44,042
+  first-pass survivors in the 128 planned shards, 38,954 run their whole map,
+  5,088 a part of it and none stays not checked (the run itself left 12,915 mutants
+  without a verdict). At least 25,894 of the 26,831 kills its full map found run
+  their whole map again; which test kills the rest is not recorded.
 
 ## Consequences
 

@@ -13,12 +13,14 @@ import argparse
 import json
 import re
 import sys
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
 _TITLES = {
     "killed": "Killed",
     "confirmed_survivor": "Survived, confirmed with the full test map",
+    "cut_survivor": "Survived, only a part of the test map ran",
     "not_confirmed": "Survived the first pass, not confirmed",
     "suspicious": "Suspicious",
     "unmeasured": "Not measured",
@@ -27,6 +29,7 @@ _TITLES = {
 _FILES = {
     "killed": "killed.txt",
     "confirmed_survivor": "confirmed-survivors.txt",
+    "cut_survivor": "cut-survivors.tsv",
     "not_confirmed": "not-confirmed.tsv",
     "suspicious": "suspicious.txt",
     "unmeasured": "unmeasured.txt",
@@ -52,7 +55,12 @@ def _statuses(payload: Any) -> dict[str, str]:
     }
 
 
-def _classify(final: str, primary: str | None, confirmation_ran: bool) -> str:
+def _classify(
+    final: str,
+    primary: str | None,
+    confirmation_ran: bool,
+    record: Mapping[str, float] | None,
+) -> str:
     """Name what the two passes together say about one mutant."""
 
     status = final
@@ -64,8 +72,10 @@ def _classify(final: str, primary: str | None, confirmation_ran: bool) -> str:
         if status == _NOT_CHECKED:
             return "unmeasured"
     if status == "survived":
-        confirmed = confirmation_ran and primary == "survived"
-        return "confirmed_survivor" if confirmed else "not_confirmed"
+        if not confirmation_ran or primary != "survived" or record is None:
+            return "not_confirmed"
+        whole = record["run_tests"] >= record["mapped_tests"]
+        return "confirmed_survivor" if whole else "cut_survivor"
     return status if status in ("killed", "suspicious") else "other"
 
 
@@ -79,13 +89,20 @@ def read_shard(evidence: Path) -> dict[str, Any]:
     primary_statuses = _statuses(primary)
     ran = primary is not None and confirmation is not None
     estimates = (confirmation or {}).get("survivors", {})
+    rounds = (confirmation or {}).get("rounds", {})
     mutants: dict[str, list[tuple[str, str]]] = {name: [] for name in _TITLES}
     for name, status in sorted(_statuses(final).items()):
         first = primary_statuses.get(name)
-        category = _classify(status, first, ran)
+        category = _classify(status, first, ran, rounds.get(name))
         detail = ""
         if category == "not_confirmed" and name in estimates:
             detail = f"{estimates[name]:.0f}"
+        elif category == "cut_survivor":
+            record = rounds[name]
+            detail = (
+                f"cut: ran {record['run_seconds']:.0f} of "
+                f"{record['mapped_seconds']:.0f} s"
+            )
         elif category == "other":
             detail = status if status != _NOT_CHECKED else str(first)
         mutants[category].append((name, detail))
@@ -196,13 +213,16 @@ def render_markdown(summary: dict[str, Any], shards: dict[int, dict[str, Any]]) 
             f"{shard['unmeasured']} | {shard['failure_reason']} |"
             for number, shard in incomplete
         ]
-    for category in ("confirmed_survivor", "suspicious"):
+    for category in ("confirmed_survivor", "cut_survivor", "suspicious"):
         names = _names(shards, category)
         if not names:
             continue
         shown = names[:_NAMES_IN_MARKDOWN]
         lines += ["", f"### {_TITLES[category]} ({len(shown)} of {len(names)})", ""]
-        lines += [f"- `{name}`" for name, _ in shown]
+        lines += [
+            f"- `{name}`: {detail}" if detail else f"- `{name}`"
+            for name, detail in shown
+        ]
     lines += ["", "All names are in the aggregate mutation evidence artifact.", ""]
     return "\n".join(lines)
 
