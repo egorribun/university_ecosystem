@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -408,3 +409,80 @@ def test_pod_profile_and_sidecar_wrapper(rendered: list[dict[str, Any]]) -> None
             " : > /tmp/namespace-ready exec sleep infinity"
         ).split()
     )
+
+
+# Stands for the CLI: the frontend refuses the first calls because it is not
+# listening yet; after that the worker token works once the namespace exists, and
+# the admin profile works only while its token lives.
+_FAKE_TEMPORAL = """#!/bin/sh
+state='@STATE@'
+calls=$(cat "$state/calls" 2>/dev/null || echo 0)
+echo $((calls + 1)) > "$state/calls"
+[ "$calls" -ge 2 ] || exit 1
+case "$*" in
+  *worker.toml*"namespace describe"* | *"namespace describe"*worker.toml*)
+    [ -e "$state/namespace" ] ;;
+  *)
+    [ -e "$state/admin-valid" ] || exit 1
+    case "$*" in
+      *"cluster health"*) ;;
+      *"namespace create"*) : > "$state/namespace" ;;
+      *) [ -e "$state/namespace" ] ;;
+    esac ;;
+esac
+"""
+
+
+def _run_namespace_init(tmp_path: Path, *present: str) -> int:
+    """Run the sidecar script with its fixed paths moved below ``tmp_path``."""
+
+    root = tmp_path.as_posix()
+    for name in ("runtime", "bootstrap", "worker", "state"):
+        (tmp_path / name).mkdir()
+    (tmp_path / "bootstrap" / "profile.toml").write_text("kept", encoding="utf-8")
+    (tmp_path / "worker" / "token").write_text("a.b.c", encoding="utf-8")
+    for name in present:
+        (tmp_path / "state" / name).touch()
+    fake = tmp_path / "temporal"
+    fake.write_text(
+        _FAKE_TEMPORAL.replace("@STATE@", f"{root}/state"),
+        encoding="utf-8",
+        newline="\n",
+    )
+    source = (ROOT / "scripts/temporal/namespace-init.sh").read_text(encoding="utf-8")
+    for old, new in (
+        ("set -eu\n", "set -eu\nid() { echo 1000; }\nsleep() { :; }\n"),
+        ("/run/temporal-bootstrap-runtime", f"{root}/runtime"),
+        ("/run/temporal-bootstrap/", f"{root}/bootstrap/"),
+        ("/run/temporal-worker/", f"{root}/worker/"),
+        ("HOME=/tmp temporal ", f"HOME=/tmp sh '{fake.as_posix()}' "),
+    ):
+        assert old in source, old
+        source = source.replace(old, new)
+    script = tmp_path / "namespace-init.sh"
+    script.write_text(source, encoding="utf-8", newline="\n")
+    shell = shutil.which("sh")
+    assert shell, "POSIX sh is required to exercise the namespace script"
+    args = [shell, script.as_posix()]
+    if sys.platform == "win32":
+        status, _, _ = asyncio.run(_run(args), loop_factory=asyncio.ProactorEventLoop)
+    else:
+        status, _, _ = asyncio.run(_run(args))
+    return status
+
+
+def test_restart_with_an_expired_admin_profile_ends_on_the_worker_token(
+    tmp_path: Path,
+) -> None:
+    assert _run_namespace_init(tmp_path, "namespace") == 0
+
+
+def test_first_start_creates_the_namespace_with_a_live_admin_profile(
+    tmp_path: Path,
+) -> None:
+    assert _run_namespace_init(tmp_path, "admin-valid") == 0
+    assert (tmp_path / "state" / "namespace").exists()
+
+
+def test_neither_credential_working_fails_the_start(tmp_path: Path) -> None:
+    assert _run_namespace_init(tmp_path) == 1

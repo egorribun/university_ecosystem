@@ -67,8 +67,14 @@ if [ ! -s "$profile" ] || [ ! -r "$profile" ]; then
   exit 1
 fi
 
-# 24 * (2s command + 3s delay) = at most 120s, spanning a 60s JWKS refresh.
+# 24 * (2 commands * 2s + 3s delay) = at most 168s, spanning a 60s JWKS refresh.
+# The worker credential is tried here and below: an admin profile kept past its
+# expiry passes neither step and must not fail a restart that started before the
+# server listened.
 for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24; do
+  if run_temporal operator namespace describe --config-file "$worker_profile" --address 127.0.0.1:7233 --command-timeout 2s --namespace default; then
+    exit 0
+  fi
   if run_temporal operator cluster health --config-file "$profile" --address 127.0.0.1:7233 --command-timeout 2s; then
     ready=true
     break
@@ -82,8 +88,6 @@ fi
 
 # 12 * (4 commands * 2s + 2s delay) = at most 120s. Success always requires
 # an authenticated describe; a failed create alone is never treated as success.
-# The worker credential is tried again each time: an admin profile kept past its
-# expiry must not fail a restart that started before the server listened.
 for _ in 1 2 3 4 5 6 7 8 9 10 11 12; do
   if run_temporal operator namespace describe --config-file "$worker_profile" --address 127.0.0.1:7233 --command-timeout 2s --namespace default; then
     exit 0
