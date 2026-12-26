@@ -12,8 +12,10 @@ cross-event image reuse.
 ## Fail-closed deletion boundary
 
 On PostgreSQL, reference-aware cleanup proceeds only when
-`pg_catalog.row_security_active('events')` is explicitly false for the current
-database session. The unqualified relation name matches the ORM lookup.
+`pg_catalog.row_security_active` is explicitly false, for the current database
+session, for every table that could name an image. The unqualified relation names
+match the ORM lookup. It then searches the same columns as the reclaim command
+below, so an image that a news item, a message or any other row mentions stays.
 A tenant-filtered empty result is not evidence that an object is globally
 unreferenced. Unknown database dialects and failed visibility checks retain the
 object. SQLite keeps its existing unfiltered reference lookup.

@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-import os
 import re
 import uuid
 
 from app.core.logging import get_logger
 from app.core.protocols import AsyncDatabaseSession
+from app.services.event_image_cleanup import is_referenced, why_rows_may_be_hidden
 from app.services.storage import S3Storage, StaticFSStorage
 from app.utils.files import _get_storage_backend, normalize_filename_prefix
 
@@ -64,16 +64,6 @@ def event_image_owned_by(file_url: str, event_id: uuid.UUID | int) -> bool:
     return _owned_event_image_storage(file_url, event_id) is not None
 
 
-def _event_image_storage_key(
-    backend: StaticFSStorage | S3Storage, file_url: str
-) -> str | None:
-    """Normalize a URL to its storage key without changing backend semantics."""
-    if isinstance(backend, StaticFSStorage):
-        relative_path = backend._extract_relative_path(file_url)
-        return relative_path.as_posix() if relative_path is not None else None
-    return backend._extract_key(file_url)
-
-
 async def delete_owned_event_image(file_url: str, *, event_id: uuid.UUID | int) -> bool:
     """Delete a canonical owner key after callers establish it is unreferenced."""
     backend = _owned_event_image_backend(file_url, event_id)
@@ -90,68 +80,29 @@ async def delete_unreferenced_owned_event_image(
     event_id: uuid.UUID | int,
     db_session: AsyncDatabaseSession,
 ) -> bool:
-    """Delete a canonical event image only when no event still references it.
+    """Delete a canonical event image only when nothing in the database names it.
 
-    The database check runs after the caller commits its image-URL change. If
-    the query cannot establish that the key is unreferenced, retain the object.
-    Active PostgreSQL RLS defers cleanup, including genuine orphan images; this
-    helper never elevates database privileges or schedules automatic reclamation.
-    The visibility check and lookup do not serialize concurrent reference inserts.
+    The database check runs after the caller commits its image-URL change. It is
+    the search of the event image cleanup: a news item, a message or any other
+    row that mentions the file keeps it. If the query cannot establish that the
+    key is unreferenced, retain the object. Active PostgreSQL RLS defers cleanup,
+    including genuine orphan images; this helper never elevates database
+    privileges or schedules automatic reclamation. The visibility check and
+    lookup do not serialize concurrent reference inserts.
     """
     owned_storage = _owned_event_image_storage(file_url, event_id)
     if owned_storage is None:
         return False
     backend, storage_key = owned_storage
-    filename = storage_key.rsplit("/", 1)[-1]
 
     try:
-        from sqlalchemy import func, select
-
-        from app.models import Event
-
         # Absence under tenant RLS cannot prove that a shared legacy key is
         # globally unreferenced. Retain even genuine orphans rather than acquire
         # bypass privileges. SQLite has no row-security filtering.
-        dialect = db_session.get_bind().dialect.name
-        if dialect == "postgresql":
-            active = await db_session.scalar(
-                select(func.pg_catalog.row_security_active("events"))
-            )
-            if active is not False:
-                return False
-        elif dialect != "sqlite":
+        if await why_rows_may_be_hidden(db_session) is not None:
             return False
-
-        references = await db_session.execute(
-            select(Event.image_url).where(
-                func.lower(Event.image_url).contains(filename.lower())
-            )
-        )
-        for referenced_url in references.scalars():
-            if not isinstance(referenced_url, str):
-                return False
-            referenced_key = _event_image_storage_key(backend, referenced_url)
-            if referenced_key is None:
-                return False
-            reference_filename = referenced_key.rsplit("/", 1)[-1]
-            if isinstance(backend, StaticFSStorage):
-                # StaticFS URL parsing is intentionally path-oriented. An absolute
-                # alias host can therefore normalize to a different-looking key
-                # with the same leaf; retain rather than risk deleting that object.
-                reference_filename = reference_filename.split("?", 1)[0].split("#", 1)[
-                    0
-                ]
-                same_key = os.path.normcase(referenced_key) == os.path.normcase(
-                    storage_key
-                )
-                same_filename = os.path.normcase(
-                    reference_filename
-                ) == os.path.normcase(filename)
-            else:
-                same_key = referenced_key == storage_key
-                same_filename = reference_filename == filename
-            if same_key or same_filename:
-                return False
+        if await is_referenced(db_session, storage_key):
+            return False
     except Exception as exc:  # RZ-22-01-JUSTIFIED: fail closed on uncertainty
         logger.warning(
             "event_image_reference_check_failed",

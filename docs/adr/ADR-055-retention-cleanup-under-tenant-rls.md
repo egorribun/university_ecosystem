@@ -40,10 +40,11 @@ commit remain non-atomic.
 ### Event images
 
 Reference-aware deletion of an event image proceeds only when
-`row_security_active('events')` is false. A tenant-filtered empty result is not
-evidence that an object is unreferenced; legacy events can share an image URL.
-Canonical event ownership and the reference check stay mandatory when the
-session already has complete visibility. The database update or deletion of the
+`row_security_active` is false for every table that could name it. A
+tenant-filtered empty result is not evidence that an object is unreferenced;
+legacy events can share an image URL, and news or messages can show it. Canonical
+event ownership and a search of every text and JSON column stay mandatory when
+the session already has complete visibility. The database update or deletion of the
 event still completes. The daily cleanup of `tmp/event_images/` applies the same
 rule and also refuses to delete while no event is visible. Details and operator guidance:
 [event image retention runbook](../runbooks/event-image-retention.md).

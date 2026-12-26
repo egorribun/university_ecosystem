@@ -436,8 +436,8 @@ async def test_a_failing_reference_check_stops_and_records_what_happened(
     scene = await _scene(db_session)
     asked: list[str] = []
 
-    async def _fails_the_second_time(db: AsyncSession, stored: StoredObject) -> bool:
-        asked.append(stored.key)
+    async def _fails_the_second_time(db: AsyncSession, key: str) -> bool:
+        asked.append(key)
         if len(asked) > 1:
             raise ConnectionError("database gone")
         return False
@@ -569,4 +569,4 @@ async def test_an_address_anywhere_in_published_content_keeps_the_image(
     await command.run(_args(), db_session, storage, now=NOW)
 
     assert "24 h: 0 object(s), 0 bytes." in capsys.readouterr().out
-    assert await command.is_referenced(db_session, storage.objects[key])
+    assert await command.is_referenced(db_session, key)

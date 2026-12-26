@@ -166,7 +166,7 @@ async def delete_orphans(
     stopped_by: str | None = None
     try:
         for stored in orphans:
-            referenced = await is_referenced(db, stored)
+            referenced = await is_referenced(db, stored.key)
             await db.commit()
             if referenced:
                 kept += 1

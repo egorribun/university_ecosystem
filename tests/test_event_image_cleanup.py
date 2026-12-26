@@ -455,8 +455,7 @@ async def test_an_address_in_any_searched_column_keeps_the_image() -> None:
                 forgotten = {
                     target
                     for target, key in keys.items()
-                    if key in orphans
-                    or not await is_referenced(db, StoredObject(key, OLD))
+                    if key in orphans or not await is_referenced(db, key)
                 }
     finally:
         await engine.dispose()

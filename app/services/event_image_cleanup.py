@@ -129,8 +129,8 @@ def _mentions(column: Column[Any], fragment: str) -> ColumnElement[bool]:
     return func.lower(cast(column, Text)).contains(fragment, autoescape=True)
 
 
-async def why_references_cannot_be_trusted(db: AsyncSession) -> str | None:
-    """Name why a missing reference may only be a hidden one, if it may."""
+async def why_rows_may_be_hidden(db: AsyncSession) -> str | None:
+    """Name why this session may not see every row that could name an image."""
     dialect = db.get_bind().dialect.name
     if dialect == "postgresql":
         filtered = await db.scalar(
@@ -147,6 +147,14 @@ async def why_references_cannot_be_trusted(db: AsyncSession) -> str | None:
             return "row_security_active"
     elif dialect != "sqlite":
         return "unsupported_dialect"
+    return None
+
+
+async def why_references_cannot_be_trusted(db: AsyncSession) -> str | None:
+    """Name why a missing reference may only be a hidden one, if it may."""
+    reason = await why_rows_may_be_hidden(db)
+    if reason is not None:
+        return reason
     # Stored images beside an empty event table point at the wrong database or
     # an unfinished restore rather than at thousands of abandoned uploads.
     if await db.scalar(select(Event.id).limit(1)) is None:
@@ -174,9 +182,9 @@ async def find_unreferenced_event_images(
     return await _without_references(db, candidates)
 
 
-async def is_referenced(db: AsyncSession, stored: StoredObject) -> bool:
+async def is_referenced(db: AsyncSession, key: str) -> bool:
     """Ask the database, now, whether anything mentions this object."""
-    name = stored.key.removeprefix(EVENT_IMAGE_PREFIX)
+    name = key.removeprefix(EVENT_IMAGE_PREFIX)
     found = await db.scalar(
         union_all(
             *(
