@@ -245,7 +245,8 @@ class NotificationDeliveryOnce(Base, UUID7PrimaryKeyMixin):
     ``notification_deliveries`` uniqueness includes ``attempted_at``, so repeated
     attempts for the same pair were admitted. This ledger has no timestamp in its key.
     Delivery inserts a claim with ``ON CONFLICT DO NOTHING`` before sending, skips pairs
-    that are already claimed, and releases a claim whose send did not succeed.
+    that are already claimed, and releases a claim whose send did not succeed. It keeps
+    the claim of a send that was never answered but may have arrived.
     ``NULLS NOT DISTINCT`` makes a NULL subscription equal to another NULL.
     """
 

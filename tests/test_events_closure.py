@@ -448,6 +448,32 @@ async def test_durable_event_timeout_is_retryable_after_child_cleanup() -> None:
 
 
 @pytest.mark.asyncio
+async def test_durable_push_delivery_is_not_cut_by_the_dispatch_timer() -> None:
+    """A cut dispatch drops its claims, so its retry sends finished pushes again."""
+    event = events.NotificationsRequested(notification_ids=[str(uuid4())])
+    bus = EventBus()
+    started = asyncio.Event()
+    completed = asyncio.Event()
+
+    async def deliver(_event: object) -> None:
+        started.set()
+        await asyncio.sleep(0)
+        completed.set()
+
+    async def pending_wait(
+        tasks: set[asyncio.Task[object]], *, timeout: float
+    ) -> tuple[set[asyncio.Task[object]], set[asyncio.Task[object]]]:
+        del timeout
+        await started.wait()
+        return set(), tasks
+
+    bus.subscribe(event.event_type, deliver)
+    with _bus_wait(pending_wait):
+        await bus.publish(event, durable=True)
+    assert completed.is_set()
+
+
+@pytest.mark.asyncio
 async def test_durable_attachment_cleanup_waits_for_bounded_storage_work() -> None:
     event = events.AttachmentCleanupRequested(attachment_urls=["/static/chat/one"])
     bus = EventBus()
