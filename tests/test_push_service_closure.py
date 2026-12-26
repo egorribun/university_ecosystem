@@ -1,12 +1,16 @@
 """Closure test for the single-subscription thread-pool adapter."""
 
+import asyncio
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 from uuid import UUID, uuid4
 
 import pytest
 
 from app.services import push_service
+from app.services.push_topics import get_allowed_topics
 from app.services.webpush import WebPushResult
+from tests.helpers.log_events import captured_log_events
 
 
 async def test_deliver_to_subscription_delegates_to_thread_pool():
@@ -157,3 +161,75 @@ async def test_distinct_binding_exceptions_are_counted_separately():
     )
     assert deliver.await_count == 2
     process.assert_awaited_once()
+
+
+def _browser(topics):
+    return SimpleNamespace(id=uuid4(), user=None, topics=topics)
+
+
+def _sent(subscription):
+    return WebPushResult(
+        subscription_id=subscription.id,
+        endpoint="https://push.example.com",
+        user_id=uuid4(),
+        status="sent",
+    )
+
+
+@pytest.mark.asyncio
+async def test_only_subscriptions_of_the_topic_are_delivered_to():
+    first, second = get_allowed_topics()[:2]
+    wanted, other = _browser([first]), _browser([second])
+
+    async def deliver(subscription, payload):
+        return _sent(subscription)
+
+    with patch.object(push_service, "_deliver_to_subscription", deliver):
+        results = await push_service.deliver_push_to_subscriptions(
+            [wanted, other], {"title": "test"}, topic=first
+        )
+
+    assert [result.subscription_id for result in results] == [wanted.id]
+
+
+@pytest.mark.asyncio
+async def test_at_most_fifty_deliveries_run_at_the_same_time():
+    running = 0
+    peak = 0
+
+    async def deliver(subscription, payload):
+        nonlocal running, peak
+        running += 1
+        peak = max(peak, running)
+        await asyncio.sleep(0)
+        running -= 1
+        return _sent(subscription)
+
+    with patch.object(push_service, "_deliver_to_subscription", deliver):
+        results = await push_service.deliver_push_to_subscriptions(
+            [_browser(None) for _ in range(120)], {"title": "test"}, topic=None
+        )
+
+    assert len(results) == 120
+    assert peak == 50
+
+
+@pytest.mark.asyncio
+async def test_a_failed_delivery_is_a_structured_warning_with_the_error_type():
+    failure = AsyncMock(side_effect=TimeoutError())
+
+    with (
+        patch.object(push_service, "_deliver_to_subscription", failure),
+        captured_log_events(push_service) as events,
+    ):
+        await push_service.deliver_push_to_subscriptions(
+            [_browser(None)], {"title": "test"}, topic=None
+        )
+
+    assert events == [
+        {
+            "event": "push delivery exception",
+            "log_level": "warning",
+            "exception_type": "TimeoutError",
+        }
+    ]

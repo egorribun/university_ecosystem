@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import uuid
 from datetime import UTC, datetime
 from hashlib import sha256
@@ -63,6 +64,7 @@ from app.services.push_topics import (
     synchronize_user_topics,
 )
 from app.services.webpush import (
+    ANNOUNCEMENT_KEY,
     WebPushResult,
     _is_postgres_deadlock,
     _validate_public_endpoint_dns,
@@ -118,6 +120,19 @@ def _aggregate_results(
 
 class _SubscriptionOwnerChanged(Exception):
     """The endpoint changed owner while owner locks were being acquired."""
+
+
+def _mark_announcement(message: dict[str, Any]) -> None:
+    """Give an announcement a name of its own: its content.
+
+    Different announcements then all reach a device that was offline, while a
+    resend of the same one still replaces itself at the push service.
+    """
+    content = json.dumps(message, sort_keys=True, default=str)
+    message["data"] = {
+        **(message.get("data") or {}),
+        ANNOUNCEMENT_KEY: sha256(content.encode()).hexdigest()[:32],
+    }
 
 
 async def _lock_subscription_owners(db: AsyncSession, user_ids: set[uuid.UUID]) -> None:
@@ -244,8 +259,7 @@ async def _validate_subscription_payload(
                 await _validate_public_endpoint_dns(endpoint)
             except ValueError as exc:
                 if not (
-                    getattr(settings, "is_development", False)
-                    and "DNS resolution failed" in str(exc)
+                    settings.is_development and "DNS resolution failed" in str(exc)
                 ):
                     raise
         except ValueError:
@@ -808,6 +822,7 @@ async def send_test(
                     ]
                 else:
                     message[field] = value
+    _mark_announcement(message)
 
     results = await deliver_and_process_push_results(
         subscriptions,
@@ -1069,6 +1084,7 @@ async def broadcast(
         payload["topic"] = topic
     else:
         payload.pop("topic", None)
+    _mark_announcement(payload)
 
     # Stream subscriptions in batches to avoid loading all ORM objects at once.
     # Accumulate integer counters per batch so peak memory stays strictly bounded

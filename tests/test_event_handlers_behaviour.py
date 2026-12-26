@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
@@ -17,6 +18,7 @@ from app.api.ws import connection_manager, presence
 from app.core import events
 from app.core.config import settings
 from app.core.events import (
+    AttachmentCleanupRequested,
     ChatDeleted,
     ChatParticipantCacheInvalidation,
     ChatParticipantRemoved,
@@ -26,8 +28,10 @@ from app.core.events import (
     MessageSent,
     NewsCommentCreated,
     NewsCreated,
+    NotificationsRequested,
 )
-from app.models import Message, News, User
+from app.core.log_reference import log_reference
+from app.models import Chat, Message, News, User
 from app.models.chat import chat_participants
 from app.repositories import chat_repository
 from app.services import event_handlers, ws_hub_client
@@ -480,6 +484,7 @@ async def test_handle_message_sent_logs_exact_failure_event_and_reason(
     assert payload.get("event") == "chat_message_notify_failed"
     assert payload.get("log_level") == "error"
     assert payload.get("reason") == expected_reason
+    assert payload.get("message_ref") == log_reference("chat-message", message_id)
     notify_cls.return_value.notify_new_message.assert_not_awaited()
     db.commit.assert_not_awaited()
 
@@ -777,3 +782,169 @@ async def test_handle_chat_participant_cache_invalidation_logs_only_non_shared_s
         assert payload.get("scope") == scope
     else:
         assert events == []
+
+
+async def test_handlers_log_which_records_they_saw(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(ws_hub_client, "invalidate_ws_hub_cache", AsyncMock())
+    chat_id, user_id, event_id = uuid4(), uuid4(), uuid4()
+    created = EventCreated(event_id_entity=event_id, organizer_id=user_id, title="T")
+    deleted = ChatDeleted(chat_id=chat_id, participant_id=user_id)
+    removed = ChatParticipantRemoved(chat_id=chat_id, user_id=user_id)
+
+    with captured_log_events(event_handlers) as captured:
+        await event_handlers.log_all_events(created)
+        await event_handlers.handle_event_created(created)
+        await event_handlers.handle_chat_deleted(deleted)
+        await event_handlers.handle_chat_participant_removed(removed)
+
+    assert [(item["event"], item["positional_args"]) for item in captured] == [
+        ("Domain event: %s (id=%s)", (created.event_type, created.event_id)),
+        (
+            "Event created: event_id=%s, organizer=%s, title=%s",
+            (event_id, user_id, "T"),
+        ),
+        (
+            "ws-hub cache invalidated via outbox: chat=%s participant=%s",
+            (chat_id, user_id),
+        ),
+        (
+            "ws-hub room membership revoked via outbox: chat=%s participant=%s",
+            (chat_id, user_id),
+        ),
+    ]
+
+
+async def test_cleanup_reports_how_many_files_it_deleted_and_retained(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    urls = [f"/static/chat/{index}" for index in range(131)]
+    db = AsyncMock()
+    db.execute.return_value = MagicMock()
+    db.execute.return_value.scalars.return_value.all.side_effect = [
+        urls[:2],
+        urls[128:129],
+    ]
+    service = MagicMock()
+    service.cleanup_files = AsyncMock()
+    monkeypatch.setattr(event_handlers, "async_session", lambda: _session_factory(db))
+    monkeypatch.setattr(
+        "app.services.chat.attachment_service.ChatAttachmentService", lambda: service
+    )
+    chat_id = uuid4()
+
+    with captured_log_events(event_handlers) as captured:
+        await event_handlers.handle_attachment_cleanup_requested(
+            AttachmentCleanupRequested(chat_id=chat_id, attachment_urls=urls)
+        )
+
+    assert captured == [
+        {
+            "event": "attachment_cleanup_requested: deleted %d file(s), "
+            "retained %d referenced file(s) for chat=%s",
+            "log_level": "info",
+            "positional_args": (128, 3, chat_id),
+        }
+    ]
+
+
+async def test_redelivery_reports_the_number_of_notifications_and_the_channel(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    db = AsyncMock()
+    monkeypatch.setattr(event_handlers, "async_session", lambda: _session_factory(db))
+    monkeypatch.setattr(
+        "app.services.notifications.delivery.redeliver_notifications",
+        AsyncMock(return_value=SimpleNamespace(retryable_failures=0)),
+    )
+    event = NotificationsRequested(
+        notification_ids=[uuid4(), uuid4()], channel="push", payload_data={}
+    )
+
+    with captured_log_events(event_handlers) as captured:
+        await event_handlers.handle_notifications_requested(event)
+
+    assert [(item["event"], item["positional_args"]) for item in captured] == [
+        (
+            "NotificationsRequested: %d notification(s) to deliver (channel=%s)",
+            (2, "push"),
+        )
+    ]
+
+
+@pytest.mark.parametrize(
+    ("enabled", "api_key", "raises"),
+    [
+        (False, "unit-test-mode", False),
+        (True, None, False),
+        (True, "unit-test-mode", True),
+    ],
+    ids=["disabled", "no key", "configured"],
+)
+async def test_provider_failure_is_kept_only_for_a_configured_provider(
+    monkeypatch: pytest.MonkeyPatch, enabled: bool, api_key: str | None, raises: bool
+) -> None:
+    monkeypatch.setattr(settings, "semantic_search_enabled", enabled)
+    monkeypatch.setattr(settings, "embedding_api_key", api_key)
+    service = MagicMock()
+    service.get_embedding = AsyncMock(
+        side_effect=event_handlers.SemanticSearchUnavailableError("down")
+    )
+
+    if raises:
+        with pytest.raises(event_handlers.SemanticSearchUnavailableError):
+            await event_handlers._get_content_embedding(service, "text")
+    else:
+        assert await event_handlers._get_content_embedding(service, "text") is None
+    if raises:
+        with pytest.raises(RuntimeError) as caught:
+            event_handlers._usable_content_embedding([0.0])
+        assert str(caught.value) == (
+            "Embedding projection failed: provider returned no usable vector"
+        )
+
+
+def test_a_stored_identifier_is_read_back_as_the_same_uuid() -> None:
+    identifier = uuid4()
+
+    assert event_handlers._required_event_uuid(str(identifier)) == identifier
+
+
+async def test_group_notification_gets_the_sender_with_their_profile(
+    db_session, user_factory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sender = await user_factory(full_name="Alice Sender")
+    chat = Chat(chat_type="group", name="Study")
+    db_session.add(chat)
+    await db_session.flush()
+    await db_session.execute(
+        chat_participants.insert().values(chat_id=chat.id, user_id=sender.id)
+    )
+    message = Message(chat_id=chat.id, sender_id=sender.id, content="hello")
+    db_session.add(message)
+    await db_session.commit()
+    ids = (message.id, chat.id)
+    # A worker session has not read the sender or the profile before.
+    db_session.expunge_all()
+
+    @asynccontextmanager
+    async def factory():
+        yield db_session
+
+    names: list[str] = []
+
+    async def notify(**kwargs: object) -> None:
+        names.append(kwargs["sender"].profile.full_name)
+
+    service = SimpleNamespace(notify_new_message=notify)
+    monkeypatch.setattr(event_handlers, "async_session", factory)
+    monkeypatch.setattr(
+        chat_notification_service, "ChatNotificationService", lambda _db: service
+    )
+
+    await event_handlers.handle_message_sent(
+        MessageSent(message_id=ids[0], chat_id=ids[1])
+    )
+
+    assert names == ["Alice Sender"]

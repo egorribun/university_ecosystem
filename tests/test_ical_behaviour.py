@@ -198,3 +198,25 @@ def test_generate_schedule_ics_localizes_room_and_odd_even_parity_descriptions(
     assert r"DESCRIPTION:Аудитория: 404\nНечётные недели" in lines
     assert "UID:lesson-even1-20260303@university-ecosystem" in lines
     assert "DESCRIPTION:Чётные недели" in lines
+
+
+def test_generate_schedule_ics_holds_a_lesson_without_parity_every_week(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(ical.settings, "campus_timezone", "UTC")
+    _freeze_clock(monkeypatch, datetime(2026, 3, 2, 12, 0, tzinfo=UTC))
+    lesson = SimpleNamespace(
+        id="weekly",
+        weekday="tuesday",
+        start_time=time(9, 0),
+        end_time=time(10, 0),
+        subject="Algebra",
+    )
+
+    ics = generate_schedule_ics(SimpleNamespace(name="G1"), [lesson], weeks=2)
+    lines = ics.split("\r\n")
+
+    assert [line for line in lines if line.startswith("UID:")] == [
+        "UID:lesson-weekly-20260303@university-ecosystem",
+        "UID:lesson-weekly-20260310@university-ecosystem",
+    ]

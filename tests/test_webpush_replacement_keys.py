@@ -11,7 +11,7 @@ import re
 import uuid
 from pathlib import Path
 from typing import Any
-from unittest.mock import MagicMock
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
@@ -25,7 +25,10 @@ from app.core.notification_contract import (
     build_notification_metadata,
     infer_notification_topic,
 )
+from app.routers import notifications
+from app.schemas.notifications import NotifyBody, PushTestRequest
 from app.services import webpush as webpush_module
+from tests.conftest import call_injected
 
 
 class OfflineDevice:
@@ -174,3 +177,60 @@ def test_production_worker_without_the_jwt_key_file_still_sends(
     device.push("from a worker", "news.new", "/news/1")
 
     assert device.reconnect() == ["from a worker"]
+
+
+async def _announce(
+    device: OfflineDevice, endpoint: str, announcement: dict[str, Any]
+) -> None:
+    """Run an admin push endpoint and hand what it sends to the device."""
+    rows = MagicMock()
+    rows.scalars.return_value.all.return_value = [device.subscription]
+    empty = MagicMock()
+    empty.scalars.return_value.all.return_value = []
+    db = AsyncMock()
+    db.get.return_value = MagicMock(id=device.user_id)
+    db.execute.side_effect = [rows, empty]
+    deliver = AsyncMock(return_value=[])
+    request = MagicMock()
+    request.client.host = "127.0.0.1"
+    body: dict[str, Any] = (
+        {"data": NotifyBody(**announcement)}
+        if endpoint == "broadcast"
+        else {"payload": PushTestRequest(**announcement)}
+    )
+    with (
+        patch.object(notifications, "enforce_rate_limit", new=AsyncMock()),
+        patch.object(notifications, "deliver_push_to_subscriptions", new=deliver),
+    ):
+        await call_injected(
+            getattr(notifications, endpoint),
+            request=request,
+            user=MagicMock(id=uuid.uuid4()),
+            provides={"AsyncDatabaseSession": db},
+            **body,
+        )
+    sent = deliver.await_args_list[0].args[1]
+    assert webpush_module.send_web_push(device.subscription, sent).status == "sent"
+
+
+@pytest.mark.parametrize("endpoint", ["broadcast", "send_test"])
+async def test_two_announcements_arrive_and_a_resend_replaces_itself(
+    device: OfflineDevice, endpoint: str
+) -> None:
+    for title in ("first", "second", "first"):
+        await _announce(device, endpoint, {"title": title, "topic": "system"})
+
+    assert device.reconnect() == ["first", "second"]
+    assert device.headers[0] == device.headers[2]
+    for header in device.headers:
+        assert re.fullmatch(r"_[A-Za-z0-9_-]{31}", header)
+
+
+async def test_announcement_header_differs_between_recipients(
+    device: OfflineDevice,
+) -> None:
+    await _announce(device, "broadcast", {"title": "one", "topic": "system"})
+    device.user_id = device.subscription.user_id = uuid.uuid4()
+    await _announce(device, "broadcast", {"title": "one", "topic": "system"})
+
+    assert device.headers[0] != device.headers[1]

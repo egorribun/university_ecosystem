@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import asyncio
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, timedelta, timezone
 from types import SimpleNamespace
 from uuid import uuid4
 
@@ -244,3 +244,14 @@ async def test_none_cache_uses_same_global_backend(monkeypatch):
     assert (await grade(service, None, user_id))["average"] == 3.0
     assert repo.calls == 1
     assert (await cache.get(grade_key(user_id))).payload["average"] == 3.0
+
+
+@pytest.mark.asyncio
+async def test_grade_date_in_another_zone_is_reported_in_utc():
+    service, cache, repo, user_id = components()
+    local = datetime.now(timezone(timedelta(hours=3))) - timedelta(days=1)
+    repo.date = local
+
+    result = await grade(service, cache, user_id, skip=True)
+
+    assert result["recent"][0]["date"] == local.astimezone(UTC).isoformat()

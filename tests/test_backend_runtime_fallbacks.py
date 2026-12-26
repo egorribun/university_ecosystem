@@ -9,7 +9,7 @@ from datetime import UTC, datetime, timedelta
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
-from fastapi import HTTPException
+from fastapi import HTTPException, Request
 from sqlalchemy.exc import IntegrityError
 
 # Targets
@@ -21,6 +21,7 @@ import app.core.database as database_core
 import app.core.metrics as metrics_core
 import app.core.observability as observability_core
 import app.routers.notifications as push_router
+from app.core.localization import translate
 from tests.conftest import call_injected
 
 
@@ -564,6 +565,29 @@ async def test_websocket_chat_connect_rejected():
 # ----------------------------------------------------
 
 
+@pytest.mark.parametrize("signature", ["sign\u00e9", "\ud800"])
+def test_profile_cache_signature_outside_ascii_is_invalid(signature: str) -> None:
+    envelope = json.dumps(
+        {"version": 1, "expiresAt": 0, "data": {}, "signature": signature}
+    )
+    header = users_api.PROFILE_CACHE_HEADER.encode()
+    scope = {
+        "type": "http",
+        "query_string": b"",
+        "headers": [(header, envelope.encode())],
+    }
+    request = Request(scope)
+    request.state.active_session = MagicMock(signing_key="profile-hmac")
+
+    with pytest.raises(HTTPException) as caught:
+        users_api._enforce_profile_cache_integrity(request)
+
+    assert caught.value.status_code == 400
+    assert caught.value.detail == translate(
+        "errors.profile_cache.invalid_signature", locale="en"
+    )
+
+
 def test_enforce_profile_cache_integrity_errors():
     with patch("app.api.users.settings") as mock_settings:
         mock_settings.environment = "production"
@@ -622,3 +646,34 @@ def test_enforce_profile_cache_integrity_errors():
         with pytest.raises(HTTPException) as exc:
             users_api._enforce_profile_cache_integrity(req5)
         assert exc.value.status_code == 400
+
+
+def test_a_truncated_profile_cache_signature_is_invalid() -> None:
+    payload = {"version": 1, "expiresAt": 0, "data": {}}
+    digest = hmac.new(
+        b"profile-hmac",
+        json.dumps(payload, separators=(",", ":")).encode(),
+        hashlib.sha256,
+    ).digest()
+    signature = base64.b64encode(digest).decode("ascii")
+
+    def request_with(value: str) -> Request:
+        envelope = json.dumps(payload | {"signature": value})
+        header = users_api.PROFILE_CACHE_HEADER.encode()
+        request = Request(
+            {
+                "type": "http",
+                "query_string": b"",
+                "headers": [(header, envelope.encode())],
+            }
+        )
+        request.state.active_session = MagicMock(signing_key="profile-hmac")
+        return request
+
+    users_api._enforce_profile_cache_integrity(request_with(signature))
+    with pytest.raises(HTTPException) as caught:
+        users_api._enforce_profile_cache_integrity(request_with(signature[:-1]))
+
+    assert caught.value.detail == translate(
+        "errors.profile_cache.invalid_signature", locale="en"
+    )

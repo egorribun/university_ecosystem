@@ -1,5 +1,5 @@
 type _MockedModuleType1 = typeof import("@/push/notification-helpers")
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest"
 import { initPushHandlers } from "../push"
 import { sanitizeReportPayload, storePendingNavigation, storePendingReport } from "../offline"
 import {
@@ -35,6 +35,18 @@ vi.mock("@/push/notification-helpers", async (importOriginal) => {
     }),
   }
 })
+
+/** The parts of the worker global the tests replace, typed for reading back. */
+type WorkerFakes = {
+  clients: { matchAll: Mock<() => Promise<unknown[]>> }
+  registration: {
+    showNotification: Mock<
+      (title: string, options: NotificationOptions & { renotify?: boolean }) => Promise<void>
+    >
+  }
+}
+
+const workerFakes = () => self as unknown as WorkerFakes
 
 const WINDOW_CSRF = "csrf-push"
 const WINDOW_SESSION = "session-push"
@@ -439,14 +451,6 @@ describe("Service Worker - Push Notifications", () => {
           json: async () => ({ id: "00000000-0000-4000-8000-000000000002" }),
         },
       },
-      {
-        scenario: "an unauthenticated session",
-        response: { ok: false, status: 401, json: async () => ({}) },
-      },
-      {
-        scenario: "an authorization refusal",
-        response: { ok: false, status: 403, json: async () => ({}) },
-      },
     ])("suppresses native private content for $scenario", async ({ response }) => {
       ;((self as any).clients.matchAll as any).mockResolvedValue([])
       vi.mocked(parsePushEventData).mockReturnValueOnce({
@@ -470,6 +474,86 @@ describe("Service Worker - Push Notifications", () => {
       await event.waitUntil.mock.calls[0]?.[0]
 
       expect((self as any).registration.showNotification).not.toHaveBeenCalled()
+    })
+
+    it.each([
+      { status: 401, target: "/messenger/private-chat", opens: "/dashboard" },
+      { status: 403, target: "/profile?user=someone", opens: "/dashboard" },
+      { status: 401, target: "/newsletter", opens: "/dashboard" },
+      { status: 401, target: "https://elsewhere.test/news", opens: "/dashboard" },
+      { status: 401, target: "/schedule", opens: "/schedule" },
+      { status: 401, target: "/news/42?from=push#top", opens: "/news/42" },
+    ])(
+      "shows only the neutral notice once the sign-in ended ($status, $target)",
+      async ({ status, target, opens }) => {
+        workerFakes().clients.matchAll.mockResolvedValue([])
+        vi.mocked(parsePushEventData).mockReturnValueOnce({
+          data: { type: "chat.message.created" },
+        })
+        vi.mocked(buildNotificationDetails).mockReturnValueOnce(
+          notificationDetails("Private title", "Private body", {
+            type: "chat.message.created",
+            recipientUserId: "00000000-0000-4000-8000-000000000001",
+            notificationId: "private-notification-id",
+            url: target,
+          })
+        )
+        vi.stubGlobal(
+          "fetch",
+          vi.fn().mockResolvedValue({ ok: false, status, json: async () => ({}) })
+        )
+        const event = {
+          data: {},
+          waitUntil: vi.fn<(promise: Promise<void>) => void>(),
+        }
+
+        const helpers = await vi.importActual<typeof import("@/push/notification-helpers")>(
+          "@/push/notification-helpers"
+        )
+
+        eventListeners.push?.(event)
+        await event.waitUntil.mock.calls[0]?.[0]
+
+        const shown = workerFakes().registration.showNotification
+        expect(shown).toHaveBeenCalledExactlyOnceWith(helpers.getDefaultNotificationTitle(), {
+          body: helpers.getDefaultNotificationBody(),
+          icon: expect.any(String),
+          badge: expect.any(String),
+          tag: "ue-neutral-notice",
+          renotify: false,
+          data: { url: opens },
+        })
+      }
+    )
+
+    it("replaces the last neutral notice without alerting again", async () => {
+      workerFakes().clients.matchAll.mockResolvedValue([])
+      vi.stubGlobal(
+        "fetch",
+        vi.fn().mockResolvedValue({ ok: false, status: 401, json: async () => ({}) })
+      )
+      for (const notificationId of ["first", "second"]) {
+        vi.mocked(parsePushEventData).mockReturnValueOnce({
+          data: { type: "news.published" },
+        })
+        vi.mocked(buildNotificationDetails).mockReturnValueOnce(
+          notificationDetails("Private title", "Private body", {
+            type: "news.published",
+            recipientUserId: "00000000-0000-4000-8000-000000000001",
+            notificationId,
+            url: "/news",
+          })
+        )
+        const event = { data: {}, waitUntil: vi.fn<(promise: Promise<void>) => void>() }
+        eventListeners.push?.(event)
+        await event.waitUntil.mock.calls[0]?.[0]
+      }
+
+      const shown = workerFakes().registration.showNotification.mock.calls
+      expect(shown.map(([, options]) => [options.tag, options.renotify])).toEqual([
+        ["ue-neutral-notice", false],
+        ["ue-neutral-notice", false],
+      ])
     })
 
     it("suppresses a native private notification with no valid recipient", async () => {
@@ -555,6 +639,8 @@ describe("Service Worker - Push Notifications", () => {
           body: helpers.getDefaultNotificationBody(),
           icon: helpers.DEFAULT_ICON,
           badge: helpers.DEFAULT_ICON,
+          tag: "ue-neutral-notice",
+          renotify: false,
           data: { url: "/" },
         }
       )
@@ -622,6 +708,8 @@ describe("Service Worker - Push Notifications", () => {
             body: helpers.getDefaultNotificationBody(),
             icon: helpers.DEFAULT_ICON,
             badge: helpers.DEFAULT_ICON,
+            tag: "ue-neutral-notice",
+            renotify: false,
             data: { url: "/" },
           }
         )
@@ -664,6 +752,8 @@ describe("Service Worker - Push Notifications", () => {
           body: helpers.getDefaultNotificationBody(),
           icon: helpers.DEFAULT_ICON,
           badge: helpers.DEFAULT_ICON,
+          tag: "ue-neutral-notice",
+          renotify: false,
           data: { url: "/" },
         }
       )

@@ -11,7 +11,10 @@ import sqlalchemy as sa
 from sqlalchemy.dialects import postgresql, sqlite
 from sqlalchemy.sql.base import _NONE_NAME
 
-from app.core.db.retained_table_metadata import build_migration_metadata
+from app.core.db.retained_table_metadata import (
+    _project_data_access_log_primary_key,
+    build_migration_metadata,
+)
 
 
 def _runtime_metadata(primary_key: tuple[str, ...]) -> sa.MetaData:
@@ -49,6 +52,7 @@ def _runtime_metadata(primary_key: tuple[str, ...]) -> sa.MetaData:
             deferrable=True,
             initially="DEFERRED",
             info={"owner": "audit-log"},
+            comment="audit key",
             mssql_clustered=False,
         ),
         info={"retained": "table-info"},
@@ -116,6 +120,15 @@ def test_known_audit_primary_key_projection_preserves_every_other_attribute(
     copied = target.tables["data_access_logs"]
 
     assert copied is not original
+    assert copied.primary_key.comment == "audit key"
+    flags = {column.name: column.primary_key for column in copied.c}
+    assert flags == {
+        "id": True,
+        "created_at": "created_at" in target_key,
+        "actor_user_id": False,
+        "payload": False,
+    }
+    assert all(type(flag) is bool for flag in flags.values())
     assert tuple(copied.primary_key.columns.keys()) == target_key
     assert tuple(original.primary_key.columns.keys()) == source_key
     assert original.primary_key is original_key
@@ -189,7 +202,8 @@ def test_builder_rejects_inconsistent_primary_key_flags_before_copying() -> None
 
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
-        with pytest.raises(ValueError, match="flags disagree"):
+        message = "^Audit-log primary-key flags disagree with its constraint$"
+        with pytest.raises(ValueError, match=message):
             build_migration_metadata(runtime, dialect_name="postgresql")
 
     assert caught == []
@@ -307,3 +321,19 @@ def test_deferred_primary_key_name_preserves_identity_and_naming_semantics(
     assert f"CONSTRAINT pk_data_access_logs_{source_key[0]} PRIMARY KEY" in original_ddl
     assert copied.primary_key.name is _NONE_NAME
     assert original_key.name is _NONE_NAME
+
+
+@pytest.mark.parametrize(
+    ("dialect_name", "key"),
+    [("sqlite", ("id",)), ("postgresql", ("id", "created_at"))],
+)
+def test_projection_leaves_a_key_of_the_dialect_shape_in_place(
+    dialect_name, key
+) -> None:
+    metadata = _runtime_metadata(key)
+    table = metadata.tables["data_access_logs"]
+    existing = table.primary_key
+
+    _project_data_access_log_primary_key(metadata, dialect_name=dialect_name)
+
+    assert table.primary_key is existing

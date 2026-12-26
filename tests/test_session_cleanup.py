@@ -1,14 +1,22 @@
 import datetime as dt
+import uuid
+from types import SimpleNamespace
+from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models import ActiveSession
+from app.models import ActiveSession, MfaChallenge
+from app.models.users import User
+from app.services import session_cleanup
 from app.services.session_cleanup import (
     cleanup_expired_sessions,
     delete_sessions_matching,
     revoke_sessions_matching,
 )
+from tests.helpers.log_events import captured_log_events
 
 # ============================================================
 # SessionCleanupConfig tests
@@ -191,3 +199,177 @@ async def test_cleanup_expired_sessions():
 # ============================================================
 # start_session_cleanup_scheduler tests
 # ============================================================
+
+
+# ============================================================
+# Cleanup against a real database
+# ============================================================
+
+CUTOFF = dt.datetime(2026, 3, 1, 12, 0, tzinfo=dt.UTC)
+MOMENT = dt.timedelta(microseconds=1)
+
+
+async def _stored_session(
+    db: AsyncSession,
+    user: User,
+    *,
+    expires_at: dt.datetime,
+    revoked_at: dt.datetime | None = None,
+) -> ActiveSession:
+    session = ActiveSession(
+        user_id=user.id,
+        jti=str(uuid.uuid4()),
+        expires_at=expires_at,
+        revoked_at=revoked_at,
+    )
+    db.add(session)
+    await db.flush()
+    db.add(
+        MfaChallenge(
+            user_id=user.id,
+            session_id=session.id,
+            challenge_type="login",
+            flow="login",
+            session_identifier=str(session.id),
+            client_fingerprint="f" * 64,
+            method="email",
+            token_digest=uuid.uuid4().hex,
+            token_key_id="unit",
+            expires_at=expires_at,
+        )
+    )
+    await db.flush()
+    return session
+
+
+async def _remaining(db: AsyncSession) -> tuple[set[uuid.UUID], set[uuid.UUID | None]]:
+    sessions = (await db.execute(select(ActiveSession.id))).scalars().all()
+    challenges = (await db.execute(select(MfaChallenge.session_id))).scalars().all()
+    return set(sessions), set(challenges)
+
+
+async def test_cleanup_removes_what_expired_or_was_revoked_up_to_the_cutoff(
+    db_session: AsyncSession, test_user: User
+) -> None:
+    later = CUTOFF + dt.timedelta(days=1)
+    for expires_at, revoked_at in (
+        (CUTOFF - MOMENT, None),
+        (CUTOFF, None),
+        (later, CUTOFF - MOMENT),
+        (later, CUTOFF),
+    ):
+        await _stored_session(
+            db_session, test_user, expires_at=expires_at, revoked_at=revoked_at
+        )
+    alive = await _stored_session(db_session, test_user, expires_at=CUTOFF + MOMENT)
+    revoked_later = await _stored_session(
+        db_session, test_user, expires_at=later, revoked_at=CUTOFF + MOMENT
+    )
+    kept = {alive.id, revoked_later.id}
+
+    with captured_log_events(session_cleanup) as events:
+        assert await cleanup_expired_sessions(db=db_session, now=CUTOFF) == 4
+
+    assert await _remaining(db_session) == (kept, kept)
+    assert [
+        (event["log_level"], event["event"], event["positional_args"])
+        for event in events
+    ] == [("info", "Removed %s expired sessions", (4,))]
+
+
+async def test_cleanup_that_finds_nothing_removes_and_reports_nothing(
+    db_session: AsyncSession, test_user: User
+) -> None:
+    alive = await _stored_session(db_session, test_user, expires_at=CUTOFF + MOMENT)
+    kept = {alive.id}
+
+    with captured_log_events(session_cleanup) as events:
+        assert await cleanup_expired_sessions(db=db_session, now=CUTOFF) == 0
+
+    assert await _remaining(db_session) == (kept, kept)
+    assert events == []
+
+
+async def test_cleanup_with_its_own_session_keeps_the_requested_cutoff(
+    db_session: AsyncSession, test_user: User
+) -> None:
+    expired = await _stored_session(db_session, test_user, expires_at=CUTOFF)
+    # Long past by the wall clock, but still alive at the requested moment.
+    alive = await _stored_session(db_session, test_user, expires_at=CUTOFF + MOMENT)
+    expired_id, kept = expired.id, {alive.id}
+
+    with patch("app.services.session_cleanup.async_session") as own_session:
+        own_session.return_value.__aenter__.return_value = db_session
+        assert await cleanup_expired_sessions(now=CUTOFF) == 1
+
+    sessions, _ = await _remaining(db_session)
+    assert expired_id not in sessions
+    assert sessions == kept
+
+
+async def test_cleanup_asks_the_database_with_a_timezone_aware_cutoff() -> None:
+    statements: list[Any] = []
+
+    async def execute(statement: Any) -> MagicMock:
+        statements.append(statement)
+        return MagicMock(rowcount=0)
+
+    db = AsyncMock()
+    db.execute.side_effect = execute
+
+    await cleanup_expired_sessions(db=db)
+
+    moments = [
+        value
+        for statement in statements
+        for value in statement.compile().params.values()
+        if isinstance(value, dt.datetime)
+    ]
+    assert len(moments) == 4
+    assert {moment.tzinfo for moment in moments} == {dt.UTC}
+
+
+@pytest.mark.parametrize(
+    "result",
+    [
+        SimpleNamespace(raw=SimpleNamespace(rowcount=2)),
+        SimpleNamespace(raw=SimpleNamespace(), fetchall=lambda: [1, 2]),
+    ],
+    ids=["driver-rowcount", "returned-rows"],
+)
+async def test_returning_delete_counts_without_a_result_rowcount(
+    result: SimpleNamespace,
+) -> None:
+    db = AsyncMock()
+    db.execute.return_value = result
+
+    with patch(
+        "app.core.config.settings.database_url", "postgresql+asyncpg://db.test/app"
+    ):
+        deleted = await delete_sessions_matching(
+            db=db, whereclause=ActiveSession.id == ActiveSession.id
+        )
+
+    assert deleted == 2
+    assert all(call.args[0].is_delete for call in db.execute.await_args_list)
+
+
+async def test_revoked_session_is_stamped_in_utc_and_gets_a_new_32_byte_key() -> None:
+    session = ActiveSession(revoked_at=None, jti="stamped", signing_key="old")
+    result = MagicMock()
+    result.scalars.return_value = [session]
+    db = AsyncMock()
+    db.execute.return_value = result
+
+    with patch(
+        "app.services.session_cleanup.get_session_backend", return_value=AsyncMock()
+    ):
+        await revoke_sessions_matching(
+            db=db, whereclause=ActiveSession.id == ActiveSession.id
+        )
+
+    assert session.revoked_at is not None
+    assert session.revoked_at.tzinfo is dt.UTC
+    # 32 random bytes written as URL-safe base64 without padding.
+    assert len(session.signing_key) == 43
+    assert session.signing_key != "old"

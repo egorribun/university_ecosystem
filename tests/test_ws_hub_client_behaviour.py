@@ -17,6 +17,7 @@ from app.services.ws_hub_client import (
     invalidate_ws_hub_cache,
     publish_ws_hub_control,
 )
+from tests.helpers.log_events import captured_log_events
 
 _FIXTURE_SIGNING_KEY = "unit-test-hmac-key"
 _FIXED_TIME_NS = 1_700_000_000_000_000_000
@@ -210,3 +211,61 @@ async def test_publish_ws_hub_control_uses_default_action_and_reason(
     assert payload == _signed_envelope(
         b'{"action":"disconnect","reason":"access_revoked","timestamp":1700000000000000000,"user_id":"user-9"}'
     )
+
+
+async def test_plain_invalidation_names_the_room_and_never_raises(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    broker = _RecordingBroker(fail_publish=True)
+    _, _, counter = _install_client_env(monkeypatch, broker)
+
+    await invalidate_ws_hub_cache("user-1", "room-1")
+    await WsHubClient().invalidate_cache("user-1", "room-1")
+
+    assert [subject for subject, _, _ in broker.publish_calls] == [
+        "cache.invalidate"
+    ] * 4
+    assert {call[1]["data"]["room_id"] for call in broker.publish_calls} == {"room-1"}
+    assert counter.count == 2
+
+
+@pytest.mark.parametrize("edge", ["no-jitter", "full-jitter"])
+@pytest.mark.parametrize("method", ["invalidate", "control"])
+async def test_retry_delay_doubles_with_up_to_half_of_it_as_jitter(
+    monkeypatch: pytest.MonkeyPatch, method: str, edge: str
+) -> None:
+    broker = _RecordingBroker(fail_publish=True, fail_core=True)
+    client, sleep_delays, _ = _install_client_env(monkeypatch, broker)
+    monkeypatch.setattr(ws_hub_client, "_MAX_PUBLISH_ATTEMPTS", 4)
+    pick = 0 if edge == "no-jitter" else 1
+    monkeypatch.setattr(
+        ws_hub_client,
+        "random",
+        SimpleNamespace(uniform=lambda low, high: (low, high)[pick]),
+    )
+
+    if method == "invalidate":
+        await client.invalidate_cache("user-1", "room-1")
+    else:
+        await client.publish_control_event("user-1")
+
+    delays = [0.1, 0.2, 0.4] if edge == "no-jitter" else [0.15, 0.3, 0.6]
+    assert sleep_delays == pytest.approx(delays)
+
+
+async def test_lost_disconnect_event_is_reported_with_its_cause(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    client, _, _ = _install_client_env(monkeypatch, _RecordingBroker(fail_core=True))
+
+    with captured_log_events(ws_hub_client) as events:
+        await client.publish_control_event("user-1")
+
+    assert events == [
+        {
+            "event": "ws_hub_control_publish_failed",
+            "log_level": "error",
+            "attempts": 2,
+            "error_type": "ConnectionError",
+        }
+    ]

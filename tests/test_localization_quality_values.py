@@ -8,8 +8,11 @@ import pytest
 from fastapi import HTTPException
 from starlette.requests import Request
 
-from app.api.auth.login import _login_auth_error_for_request_locale
-from app.core.localization import core
+from app.api.auth.login import (
+    _login_auth_error_for_request_locale,
+    _registration_unavailable,
+)
+from app.core.localization import core, translate
 
 
 def _request(header: str, *, query: bytes = b"") -> Request:
@@ -114,3 +117,13 @@ def test_login_error_translation_keeps_auth_status_headers_and_safe_locale(
     assert result.headers == {"WWW-Authenticate": "Bearer", "Retry-After": "30"}
     assert result.detail == expected
     assert original.detail == "private original"
+
+
+@pytest.mark.parametrize("locale", ["en", "ru"])
+def test_closed_registration_answers_in_the_requested_language(locale: str):
+    refused = _registration_unavailable(locale)
+
+    assert refused.status_code == 503
+    assert refused.detail == translate(
+        "errors.common.service_unavailable", locale=locale
+    )

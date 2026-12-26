@@ -14,6 +14,7 @@ from app.api import cwv as cwv_api
 from app.models.cwv import CwvObservation
 from app.schemas.cwv import CwvObservationRequest
 from app.services.cwv import CwvEnvelopeError, CwvTrustedObservation
+from app.services.cwv_retention import cleanup_stale_cwv_observations
 from tests.conftest import call_injected
 
 
@@ -176,3 +177,20 @@ async def test_rejected_observation_does_not_start_retention_cleanup(
     assert rejected.value.status_code == 422
     db.execute.assert_not_awaited()
     db.add.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_retention_cutoff_is_counted_in_utc_from_the_given_moment():
+    db = SimpleNamespace(
+        execute=AsyncMock(return_value=SimpleNamespace(rowcount=2)),
+        commit=AsyncMock(),
+    )
+    moment = datetime.fromisoformat("2026-05-20T17:00:00+05:00")
+
+    removed = await cleanup_stale_cwv_observations(db=db, now=moment, retention_days=3)
+
+    ((statement,), _) = db.execute.await_args
+    (cutoff,) = statement.compile().params.values()
+    assert removed == 2
+    assert cutoff == datetime(2026, 5, 17, 12, tzinfo=UTC)
+    assert cutoff.tzinfo is UTC

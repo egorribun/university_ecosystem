@@ -536,7 +536,11 @@ async def test_each_step_of_the_creation_is_traced(server, rust, monkeypatch) ->
 async def test_failed_creations_keep_the_other_leaves_and_are_counted(
     server, rust, monkeypatch, strict
 ) -> None:
-    for name in ("notifications_default", "data_access_logs_y2026m12"):
+    for name in (
+        "notifications_default",
+        "notification_deliveries_default",
+        "data_access_logs_y2026m12",
+    ):
         server.failures[f"create:{name}"] = OSError("unavailable")
     server.failures["create:notifications_y2026m11"] = ConnectionError("lost")
     _configure(monkeypatch, warmup=1)
@@ -545,7 +549,7 @@ async def test_failed_creations_keep_the_other_leaves_and_are_counted(
         if strict:
             with pytest.raises(manager.PartitionMaintenanceError) as failure:
                 await manager.ensure_partitions_exist(strict=True)
-            assert str(failure.value) == "3 partition creation(s) failed"
+            assert str(failure.value) == "4 partition creation(s) failed"
         else:
             assert await manager.ensure_partitions_exist() is True
 
@@ -555,6 +559,12 @@ async def test_failed_creations_keep_the_other_leaves_and_are_counted(
         {
             "event": "Failed to ensure default partition",
             "table": "notifications",
+            "exception_type": "OSError",
+            "log_level": "error",
+        },
+        {
+            "event": "Failed to ensure default partition",
+            "table": "notification_deliveries",
             "exception_type": "OSError",
             "log_level": "error",
         },

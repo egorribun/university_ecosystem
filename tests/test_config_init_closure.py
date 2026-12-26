@@ -3,6 +3,7 @@
 from functools import cached_property
 from types import SimpleNamespace
 from typing import ClassVar
+from uuid import uuid4
 
 import pytest
 
@@ -278,3 +279,17 @@ class _View(_BaseView):
 )
 def test_a_namespace_view_lists_only_the_public_settings_of_its_mixin(mixin, names):
     assert dir(_NamespaceView(SimpleNamespace(), mixin)) == names
+
+
+def test_a_namespace_view_names_its_mixin_in_its_representation() -> None:
+    view = _NamespaceView(SimpleNamespace(), SecuritySettings)
+
+    assert repr(view) == "<_NamespaceView(SecuritySettings)>"
+
+
+def test_warmup_user_ids_keep_the_valid_identifiers_in_order() -> None:
+    first, second = uuid4(), uuid4()
+    settings = Settings(_allow_missing=True)
+    settings.cache_warmup_stats_users = f"{first}, not-an-id ,{second}"
+
+    assert settings.cache_warmup_stats_user_ids == (first, second)
