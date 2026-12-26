@@ -26,6 +26,7 @@ from app.core.database_error_privacy import safe_error_text
 from app.core.logging import get_logger
 
 if TYPE_CHECKING:
+    from nats.aio.msg import Msg
     from sentry_sdk._types import Event, Hint
 
 P = ParamSpec("P")
@@ -173,7 +174,8 @@ def _serialize_task_uuid(value: Any) -> str:
     raise TypeError(f"Object of type {type(value).__name__} is not JSON serializable")
 
 
-def _iter_pending[T](msgs: Sequence[T], pending: dict[int, T]) -> Iterator[T]:
+# Semgrep cannot parse the PEP 695 form of a generic function, so the type is named.
+def _iter_pending(msgs: Sequence[Msg], pending: dict[int, Msg]) -> Iterator[Msg]:
     for idx, msg in enumerate(msgs):
         try:
             yield msg
