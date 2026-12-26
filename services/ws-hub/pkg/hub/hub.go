@@ -1276,7 +1276,7 @@ func (h *Hub) rejectRegistration(runCtx context.Context, client *Client, closeCo
 		return
 	}
 	h.lifecycleMu.Lock()
-	if h.stopped.Load() {
+	if h.stopped.Load() || !h.runStarted {
 		h.lifecycleMu.Unlock()
 		closeTransport()
 		return
