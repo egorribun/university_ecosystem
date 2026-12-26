@@ -90,7 +90,7 @@ spec:
             - name: FP_TEMPORAL_HOST
               value: {{ .Values.fileProcessor.config.temporalHost | quote }}
             - name: FP_TEMPORAL_TLS_DISABLED
-              value: {{ .Values.fileProcessor.config.temporalTLSDisabled | quote }}
+              value: {{ .Values.fileProcessor.config.temporalTLSDisabled | quote }}{{- if .Values.temporal.server.enabled }}{{ include "university-ecosystem.temporalTrustEnv" . | nindent 12 }}{{- end }}
             - name: FP_MINIO_SECURE
               value: {{ .Values.fileProcessor.config.minioSecure | quote }}
             - name: FP_PROCESSING_CAPABILITY_SECRET_FILE
@@ -179,7 +179,7 @@ spec:
               mountPath: {{ .Values.internalHttpMTLS.workloadAPI.mountPath | quote }}
               readOnly: true
             {{- end }}
-            {{- include "university-ecosystem.secretVolumeMounts" (dict "secrets" $fileProcessorSecrets) | nindent 12 }}
+            {{- include "university-ecosystem.secretVolumeMounts" (dict "secrets" (concat $fileProcessorSecrets (fromJsonArray (include "university-ecosystem.temporalTrustMounts" .)))) | nindent 12 }}
             {{- if .Values.internalGrpcMTLS.enabled }}
             - name: internal-grpc-mtls-server
               mountPath: /run/secrets/internal-grpc-mtls-server
@@ -192,7 +192,7 @@ spec:
             driver: {{ .Values.internalHttpMTLS.workloadAPI.csiDriver | quote }}
             readOnly: true
         {{- end }}
-        {{- include "university-ecosystem.secretVolumes" (dict "secrets" $fileProcessorSecrets) | nindent 8 }}
+        {{- include "university-ecosystem.secretVolumes" (dict "secrets" (concat $fileProcessorSecrets (fromJsonArray (include "university-ecosystem.temporalTrustMounts" .)))) | nindent 8 }}
         {{- if .Values.internalGrpcMTLS.enabled }}
         - name: internal-grpc-mtls-server
           secret:

@@ -80,9 +80,14 @@ if [ "$ready" != true ]; then
   exit 1
 fi
 
-# 12 * (3 commands * 2s + 2s delay) = at most 96s. Success always requires
+# 12 * (4 commands * 2s + 2s delay) = at most 120s. Success always requires
 # an authenticated describe; a failed create alone is never treated as success.
+# The worker credential is tried again each time: an admin profile kept past its
+# expiry must not fail a restart that started before the server listened.
 for _ in 1 2 3 4 5 6 7 8 9 10 11 12; do
+  if run_temporal operator namespace describe --config-file "$worker_profile" --address 127.0.0.1:7233 --command-timeout 2s --namespace default; then
+    exit 0
+  fi
   if run_temporal operator namespace describe --config-file "$profile" --address 127.0.0.1:7233 --command-timeout 2s --namespace default; then
     exit 0
   fi
