@@ -368,7 +368,6 @@ async def test_news_service_producer_is_stamped_and_rls_scoped(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The mapped News producer is owned by its transaction tenant."""
-    from unittest.mock import MagicMock
 
     from app.core.db.listeners import register_tenant_listeners
     from app.core.tenant import bypass_rls_ctx, tenant_id_ctx
@@ -376,7 +375,6 @@ async def test_news_service_producer_is_stamped_and_rls_scoped(
     from app.repositories.unit_of_work import uow_from_session
     from app.schemas import schemas
     from app.services.news_service import NewsService
-    from app.services.vector_service import VectorService
 
     def suppress_outbox_event(_self: News, _event: object) -> None:
         return None
@@ -394,9 +392,7 @@ async def test_news_service_producer_is_stamped_and_rls_scoped(
     news_id: uuid.UUID | None = None
     try:
         async with async_sessionmaker(engine, expire_on_commit=False)() as session:
-            service = NewsService(
-                uow_from_session(session), vector_service=MagicMock(spec=VectorService)
-            )
+            service = NewsService(uow_from_session(session))
             record = await service.create_news(
                 schemas.NewsCreate(title="Service ownership", content="trigger proof")
             )

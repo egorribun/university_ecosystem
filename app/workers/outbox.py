@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING, Any, Literal
 from urllib.parse import urlparse, urlunparse
 
 from app.core.database_error_privacy import (
-    database_error_text,
+    database_error_texts,
     hide_database_values,
     safe_error_text,
 )
@@ -555,12 +555,13 @@ class OutboxWorker:
                 dispatch_exc = exc
                 # A database message may quote values, so only its frames are kept.
                 trace = (
-                    traceback.format_exc()
-                    if database_error_text(exc) is None
-                    else "".join(traceback.format_tb(exc.__traceback__))
+                    "".join(traceback.format_tb(exc.__traceback__))
+                    if database_error_texts(exc)
+                    else traceback.format_exc()
                 )
-                last_error = hide_database_values(
-                    f"{type(exc).__name__}: {safe_error_text(exc)}\n{trace}"
+                last_error = (
+                    f"{type(exc).__name__}: {safe_error_text(exc)}\n"
+                    f"{hide_database_values(trace)}"
                 )
             return await self._persist_event_outcome(
                 db,

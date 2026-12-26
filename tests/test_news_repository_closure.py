@@ -6,9 +6,8 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
-from sqlalchemy import literal
+from sqlalchemy.dialects import postgresql, sqlite
 
-from app.models.news import News
 from app.repositories.news_repository import (
     NewsRepository,
     build_news_cache_key,
@@ -58,7 +57,7 @@ async def test_properties_and_list_news_current_user_like():
 
 
 @pytest.mark.asyncio
-async def test_list_news_cursor_text_vector_and_empty_paths(monkeypatch):
+async def test_list_news_cursor_and_empty_paths():
     repo, db = _repo()
     empty = MagicMock()
     empty.scalars.return_value.all.return_value = []
@@ -66,19 +65,6 @@ async def test_list_news_cursor_text_vector_and_empty_paths(monkeypatch):
     cursor = (datetime.now(UTC), str(uuid.uuid4()))
 
     assert await repo.list_news(cursor=cursor) == []
-    assert await repo.list_news(search_query="title") == []
-
-    monkeypatch.setattr(
-        "app.repositories.news_repository.settings.semantic_search_enabled", True
-    )
-    with patch.object(
-        News,
-        "embedding",
-        SimpleNamespace(cosine_distance=lambda _embedding: literal(0)),
-    ):
-        assert (
-            await repo.list_news(search_query="title", query_embedding=[1.0, 0.0]) == []
-        )
 
     item = _news_item(uuid.uuid4())
     news_result = MagicMock()
@@ -280,13 +266,12 @@ async def test_replace_news_media_asset_removal_without_current_reference_is_ide
 
 
 @pytest.mark.asyncio
-async def test_toggle_like_uses_sqlite_on_conflict_dialect():
+async def test_toggle_like_sends_one_statement_to_every_dialect():
     repo, db = _repo()
-    bind = MagicMock()
-    bind.dialect.name = "sqlite"
-    db.get_bind = MagicMock(return_value=bind)
     db.execute.return_value = SimpleNamespace(rowcount=1)
 
     assert await repo.toggle_like(uuid.uuid4(), uuid.uuid4()) is True
     statement = db.execute.await_args.args[0]
-    assert "ON CONFLICT" in str(statement.compile())
+    for dialect in (sqlite.dialect(), postgresql.asyncpg.dialect()):
+        sql = str(statement.compile(dialect=dialect))
+        assert "ON CONFLICT (user_id, news_id) DO NOTHING" in sql

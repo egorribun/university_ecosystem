@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import re
 from pathlib import Path
-from unittest.mock import AsyncMock
 from uuid import uuid4
 
 import pytest
@@ -32,7 +31,7 @@ async def test_upload_owner_can_claim_image_but_another_admin_cannot(
 ):
     owner = await user_factory(role="admin")
     foreign_admin = await user_factory(role="admin")
-    service = NewsService(uow_from_session(db_session), AsyncMock())
+    service = NewsService(uow_from_session(db_session))
     image_url = _generated_news_image_url()
     await service.register_uploaded_image(image_url, owner_user_id=owner.id)
 
@@ -79,7 +78,7 @@ async def test_changed_legacy_or_noncanonical_image_is_rejected_without_adoption
     await db_session.flush()
     record_id = record.id
     await db_session.commit()
-    service = NewsService(uow_from_session(db_session), AsyncMock())
+    service = NewsService(uow_from_session(db_session))
 
     with pytest.raises(NewsImageOwnershipError):
         await service.update_news(
@@ -103,7 +102,7 @@ async def test_canonical_looking_but_unregistered_url_is_rejected(
     db_session, user_factory
 ):
     admin = await user_factory(role="admin")
-    service = NewsService(uow_from_session(db_session), AsyncMock())
+    service = NewsService(uow_from_session(db_session))
 
     with pytest.raises(NewsImageOwnershipError):
         await service.create_news(
@@ -165,7 +164,7 @@ async def test_owned_replacement_claims_new_key_and_releases_old_association(
     old_asset.news_id = record.id
     await db_session.commit()
     await db_session.refresh(record)
-    service = NewsService(uow_from_session(db_session), AsyncMock())
+    service = NewsService(uow_from_session(db_session))
     image_url = _generated_news_image_url()
     await service.register_uploaded_image(image_url, owner_user_id=admin.id)
 
@@ -214,7 +213,7 @@ async def test_failed_replacement_rolls_back_old_asset_release(
     )
     db_session.add(foreign_asset)
     await db_session.commit()
-    service = NewsService(uow_from_session(db_session), AsyncMock())
+    service = NewsService(uow_from_session(db_session))
 
     with pytest.raises(NewsImageOwnershipError):
         await service.update_news(
@@ -263,7 +262,7 @@ async def test_replacement_rejects_claimed_image_before_release(
     old_asset.news_id = current_news.id
     claimed_asset.news_id = other_news.id
     await db_session.commit()
-    service = NewsService(uow_from_session(db_session), AsyncMock())
+    service = NewsService(uow_from_session(db_session))
 
     with pytest.raises(NewsImageOwnershipError):
         await service.update_news(
@@ -288,7 +287,7 @@ async def test_deleted_uploader_cannot_claim_or_transfer_asset(
 ):
     owner = await user_factory(role="admin")
     image_url = _generated_news_image_url()
-    service = NewsService(uow_from_session(db_session), AsyncMock())
+    service = NewsService(uow_from_session(db_session))
     await service.register_uploaded_image(image_url, owner_user_id=owner.id)
 
     await db_session.delete(owner)

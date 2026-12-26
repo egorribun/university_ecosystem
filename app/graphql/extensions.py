@@ -22,6 +22,7 @@ from typing import TYPE_CHECKING
 from graphql import GraphQLError
 from graphql.language.ast import FieldNode
 from graphql.language.visitor import Visitor, visit
+from redis.exceptions import RedisClusterException, RedisError
 from strawberry.extensions import SchemaExtension
 
 from app.core.logging import get_logger
@@ -126,6 +127,12 @@ end
 _MAX_MEMORY_ENTRIES: int = 10_000
 _loop_locks_guard = threading.Lock()
 
+# What makes the shared quota store unusable.  redis-py raises its own classes,
+# which do not derive from the built-in ConnectionError or TimeoutError, and
+# RedisClusterException is not a RedisError.  get_cache_client() raises
+# RuntimeError when the cache backend has no Redis client.
+_QUOTA_STORE_ERRORS = (RedisError, RedisClusterException, OSError, RuntimeError)
+
 # In-memory fallback for per-user cost quota when Redis is unavailable.
 _user_cost_memory: dict[str, tuple[int, int]] = {}
 _user_cost_locks: weakref.WeakKeyDictionary[
@@ -193,14 +200,9 @@ async def _consume_token_bucket(
     - Authenticated users: `gql:token_bucket:{user_id}`
     - Anonymous users: `gql:token_bucket:ip:{ip}`
 
-    Falls back to process-local token bucket on Redis connection/timeout/scripting error.
+    Falls back to the process-local token bucket when Redis cannot be used.
     Returns (success: bool, remaining_tokens: int).
     """
-    try:
-        from redis.exceptions import ResponseError
-    except ImportError:
-        ResponseError = OSError  # type: ignore[misc, assignment]
-
     now = time.time()
     try:
         from app.deps.cache import get_cache_client
@@ -219,12 +221,7 @@ async def _consume_token_bucket(
         if isinstance(res, (list, tuple)) and len(res) >= 2:
             return bool(int(res[0])), int(res[1])
         return await _consume_token_bucket_memory(key, cost, capacity, refill_rate, now)
-    except (
-        ConnectionError,
-        TimeoutError,
-        OSError,
-        ResponseError,
-    ):  # RZ-22-01-JUSTIFIED: Fall back to process-local token bucket on Redis error
+    except _QUOTA_STORE_ERRORS:  # RZ-22-01-JUSTIFIED: keep the quota locally
         logger.warning(
             "GraphQL token bucket falling back to process-local token bucket",
             extra={"cost": cost},
@@ -251,7 +248,7 @@ async def _increment_user_cost(user_id: str, cost: int, window_minute: int) -> i
         pipe.expire(redis_key, 120)
         results = await pipe.execute()
         return int(results[0])
-    except (ConnectionError, TimeoutError, OSError):  # nosec B110  # RZ-28-01 + PERF-25-01 + RZ-22-01
+    except _QUOTA_STORE_ERRORS:  # RZ-22-01-JUSTIFIED: keep the quota locally
         # Structured log so operators detect degraded cost tracking.
         logger.warning(
             "GraphQL cost tracking falling back to per-process counter",
@@ -488,102 +485,50 @@ class PersistedQueryExtension(SchemaExtension):
     eliminates arbitrary query execution and reduces the attack surface to
     a known, reviewed set of operations.
 
-    In development/testing the extension allows unpersisted queries, but
-    resolves persisted query hashes if present in ``persisted_queries.json``.
+    In development/testing the extension allows unpersisted queries.
+
+    A ``persistedQuery.sha256Hash`` sent with a request must be the hash of the
+    submitted query, in every environment.  A request that carries only a hash
+    never gets here: Strawberry refuses a request without a query.
     """
 
     async def on_validate(self) -> AsyncGenerator[None]:
-        from graphql import parse
-
         from app.core.config import settings
-
-        # Determine environment
-        env = str(getattr(settings, "environment", "production")).lower()
-        is_dev = env in {"development", "testing", "local"}
-
-        raw_query = getattr(self.execution_context, "query", None)
-        if raw_query is not None and not isinstance(raw_query, str):
-            raw_query = str(raw_query) if raw_query else ""
-
-        extensions = getattr(self.execution_context, "extensions", None) or {}
-        pq = (
-            extensions.get("persistedQuery", {}) if isinstance(extensions, dict) else {}
-        )
-        client_hash = pq.get("sha256Hash", "") if isinstance(pq, dict) else ""
-        if not isinstance(client_hash, str):
-            client_hash = str(client_hash) if client_hash else ""
-
-        manifest = _load_manifest()
-
-        # Before yield: resolve APQ hash-only query if present in manifest
-        if not raw_query and client_hash and client_hash in manifest:
-            resolved_query = manifest[client_hash]
-            self.execution_context.query = resolved_query
-            if getattr(self.execution_context, "graphql_document", None) is None:
-                try:
-                    self.execution_context.graphql_document = parse(resolved_query)
-                except (
-                    Exception
-                ) as exc:  # RZ-22-01-JUSTIFIED: invalid query syntax fallback
-                    logger.debug("APQ query AST parse failed: %s", exc)
-            raw_query = resolved_query
 
         yield
 
-        # After yield: perform allowlist validation
-        if is_dev:
-            # Development / testing / local environment:
-            # - Raw unpersisted queries remain allowed.
-            # - If sha256Hash was passed without raw query body and not found in manifest:
-            if (
-                not getattr(self.execution_context, "query", None)
-                and client_hash
-                and client_hash not in manifest
-            ):
-                raise GraphQLError("Persisted query not found in allowlist")
+        query = self.execution_context.query or ""
+        computed_hash = _hash_query(query)
+
+        # A hash must never authorize a different submitted body.  Anything but
+        # the right hash is refused, whatever shape the client gave it.
+        extensions = self.execution_context.operation_extensions or {}
+        persisted = (
+            extensions.get("persistedQuery")
+            if isinstance(extensions, dict)
+            else extensions
+        )
+        if persisted is not None and (
+            not isinstance(persisted, dict)
+            or persisted.get("sha256Hash") != computed_hash
+        ):
+            raise GraphQLError("Query not found in persisted query allowlist")
+
+        env = str(getattr(settings, "environment", "production")).lower()
+        if env in {"development", "testing", "local"}:
             return
 
         # Production environment:
         # Require persisted_queries.json manifest to exist and be readable/non-empty.
-        if (
-            not _MANIFEST_PATH.exists()
-            or not manifest
-            or not isinstance(manifest, dict)
-        ):
+        manifest = _load_manifest()
+        if not _MANIFEST_PATH.exists() or not manifest:
             raise GraphQLError("Persisted query manifest missing or unreadable")
 
-        current_query = getattr(self.execution_context, "query", None)
-        if current_query is not None and not isinstance(current_query, str):
-            current_query = str(current_query) if current_query else ""
-
-        # 1. APQ Hash-only Query (request contains sha256Hash without raw query body)
-        if not current_query and client_hash:
-            if client_hash not in manifest:
-                raise GraphQLError("Persisted query not found in allowlist")
-
-        # 2. Raw query string provided
-        elif current_query:
-            computed_hash = _hash_query(current_query)
-            query_stripped = current_query.strip()
-
-            # A known hash must never authorize a different submitted body.
-            # Keep hash-only resolution above and legacy query-key manifests,
-            # but bind any supplied APQ hash to this normalized operation.
-            if client_hash and client_hash != computed_hash:
-                raise GraphQLError("Query not found in persisted query allowlist")
-
-            is_in_allowlist = (
-                (computed_hash in manifest)
-                or (current_query in manifest)
-                or (query_stripped in manifest)
-            )
-
-            if not is_in_allowlist:
-                raise GraphQLError("Query not found in persisted query allowlist")
-
-        # 3. Neither raw query nor client_hash provided
-        else:
-            raise GraphQLError("Persisted query not found in allowlist")
+        # Hash-keyed manifests and the older query-keyed ones.
+        if not (
+            computed_hash in manifest or query in manifest or query.strip() in manifest
+        ):
+            raise GraphQLError("Query not found in persisted query allowlist")
 
 
 __all__ = ["PersistedQueryExtension", "QueryCostExtension", "RequestTimeoutExtension"]

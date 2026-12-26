@@ -4,19 +4,17 @@ News repository for news data access operations.
 
 from __future__ import annotations
 
-import inspect
 import uuid
 from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any
 
-from pgvector.sqlalchemy import Vector
-from sqlalchemy import and_, exists, func, or_, select, type_coerce
+from sqlalchemy import and_, exists, func, or_, select
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import selectinload
 from sqlalchemy.orm.attributes import flag_dirty
 
 import app.models as models
 from app.core.cache import cached, news_cache
-from app.core.config import settings
 from app.core.events import NewsCommentCreated, NewsCreated, NewsUpdated
 from app.core.protocols import AsyncDatabaseSession
 from app.core.tenant import get_current_tenant
@@ -170,7 +168,7 @@ class NewsRepository(BaseRepository[News, NewsDTO, dict[str, Any], dict[str, Any
         result = await self.db.execute(
             select(News)
             .options(selectinload(News.author))
-            .order_by(News.created_at.desc())
+            .order_by(News.created_at.desc(), News.id.desc())
             .offset(skip)
             .limit(limit)
         )
@@ -189,7 +187,7 @@ class NewsRepository(BaseRepository[News, NewsDTO, dict[str, Any], dict[str, Any
             select(News)
             .options(selectinload(News.author))
             .where(func.lower(News.title).like(pattern, escape="\\"))
-            .order_by(News.created_at.desc())
+            .order_by(News.created_at.desc(), News.id.desc())
             .offset(skip)
             .limit(limit)
         )
@@ -200,12 +198,8 @@ class NewsRepository(BaseRepository[News, NewsDTO, dict[str, Any], dict[str, Any
         self,
         *,
         limit: int = 20,
-        cursor: tuple[datetime, uuid.UUID | str]
-        | tuple[datetime, str, float | None]
-        | None = None,
+        cursor: tuple[datetime, uuid.UUID | str] | None = None,
         current_user_id: uuid.UUID | str | None = None,
-        search_query: str | None = None,
-        query_embedding: list[float] | None = None,
     ) -> Sequence[NewsListingDTO]:
         """
         List news items with aggregate counts (likes, comments) and user's like status.
@@ -214,81 +208,22 @@ class NewsRepository(BaseRepository[News, NewsDTO, dict[str, Any], dict[str, Any
         if current_user_id:
             current_user_id = self._cast_id(current_user_id)
 
-        # 1. Fetch news objects with pagination/cursor/search
+        # 1. Fetch news objects, newest first
         stmt = select(News).options(selectinload(News.author))
 
-        rank_expr = None
-        if search_query:
-            if (
-                settings.semantic_search_enabled
-                and query_embedding
-                and any(abs(v) > 1e-9 for v in query_embedding)
-            ):
-                distance = type_coerce(News.embedding, Vector(1536)).cosine_distance(
-                    query_embedding
-                )
-                rank_expr = func.nullif(distance, float("nan")).label("vector_dist")
-            else:
-                stmt = stmt.where(
-                    or_(
-                        News.title.bool_op("%")(search_query),
-                        News.content.bool_op("%")(search_query),
-                        News.title_en.bool_op("%")(search_query),
-                        News.content_en.bool_op("%")(search_query),
-                    )
-                )
-
         if cursor:
-            last_created_at, raw_id = cursor[:2]
+            last_created_at, raw_id = cursor
             last_id = self._cast_cursor_id(raw_id)
-            after_time = or_(
-                News.created_at < last_created_at,
-                and_(News.created_at == last_created_at, News.id < last_id),
+            stmt = stmt.where(
+                or_(
+                    News.created_at < last_created_at,
+                    and_(News.created_at == last_created_at, News.id < last_id),
+                )
             )
-            if rank_expr is not None:
-                if len(cursor) == 3:
-                    last_distance = cursor[2]
-                else:
-                    anchor = (
-                        await self.db.execute(
-                            select(rank_expr).where(News.id == last_id)
-                        )
-                    ).first()
-                    if anchor is None:
-                        return []
-                    last_distance = anchor[0]
-                if last_distance is None:
-                    stmt = stmt.where(and_(rank_expr.is_(None), after_time))
-                else:
-                    stmt = stmt.where(
-                        or_(
-                            rank_expr > last_distance,
-                            rank_expr.is_(None),
-                            and_(rank_expr == last_distance, after_time),
-                        )
-                    )
-            else:
-                stmt = stmt.where(after_time)
 
-        if rank_expr is not None:
-            # A total order is required for keyset pagination, including ties and
-            # missing embeddings. Correct continuation takes precedence over ANN-only ordering.
-            stmt = stmt.add_columns(rank_expr).order_by(
-                rank_expr.asc().nulls_last(), News.created_at.desc(), News.id.desc()
-            )
-        else:
-            stmt = stmt.order_by(News.created_at.desc(), News.id.desc())
-
-        stmt = stmt.limit(limit)
+        stmt = stmt.order_by(News.created_at.desc(), News.id.desc()).limit(limit)
         result = await self.db.execute(stmt)
-        distances = {}
-        news_items: Sequence[News]
-        if rank_expr is not None:
-            rows = result.all()
-            news_items = [row[0] for row in rows]
-            distances = {row[0].id: row[1] for row in rows}
-        else:
-            news_items = result.scalars().all()
+        news_items = result.scalars().all()
 
         if not news_items:
             return []
@@ -333,8 +268,6 @@ class NewsRepository(BaseRepository[News, NewsDTO, dict[str, Any], dict[str, Any
 
         return [
             NewsListingDTO(
-                ranked=rank_expr is not None,
-                distance=distances.get(item.id),
                 news=self._to_dto(item),
                 likes_count=likes_map.get(item.id, 0),
                 comments_count=comments_map.get(item.id, 0),
@@ -349,54 +282,32 @@ class NewsRepository(BaseRepository[News, NewsDTO, dict[str, Any], dict[str, Any
         likes_stmt = select(func.count(models.NewsLike.id)).where(
             models.NewsLike.news_id == news_id
         )
-        is_liked_stmt = (
-            select(
-                exists().where(
-                    models.NewsLike.news_id == news_id,
-                    models.NewsLike.user_id == current_user_id,
-                )
-            )
-            if current_user_id
-            else select(func.false())
-        )
 
         # AsyncSession is NOT concurrency-safe — sequential queries required
-        likes_result = await self.db.execute(likes_stmt)
-        is_liked_result = await self.db.execute(is_liked_stmt)
+        likes_count = (await self.db.execute(likes_stmt)).scalar() or 0
+        if not current_user_id:
+            return likes_count, False
 
-        likes_count = likes_result.scalar() or 0
-        is_liked = is_liked_result.scalar() or False
+        is_liked_stmt = select(
+            exists().where(
+                models.NewsLike.news_id == news_id,
+                models.NewsLike.user_id == current_user_id,
+            )
+        )
+        is_liked = (await self.db.execute(is_liked_stmt)).scalar() or False
 
         return likes_count, is_liked
 
     async def toggle_like(self, news_id: uuid.UUID, user_id: uuid.UUID) -> bool:
-        """Atomic toggle like operation using dialect-aware ON CONFLICT DO NOTHING."""
+        """Atomic toggle like operation using ON CONFLICT DO NOTHING."""
         # Avoid SELECT... FOR UPDATE on non-existent rows.
         # Use INSERT ON CONFLICT DO NOTHING for atomic seat-taking.
-        stmt: Any
-        get_bind = getattr(self.db, "get_bind", None)
-        bind = (
-            get_bind()
-            if callable(get_bind) and not inspect.iscoroutinefunction(get_bind)
-            else None
+        # SQLite compiles the PostgreSQL construct to the same statement.
+        stmt = (
+            pg_insert(models.NewsLike)
+            .values(news_id=news_id, user_id=user_id)
+            .on_conflict_do_nothing(index_elements=["user_id", "news_id"])
         )
-        dialect_name = getattr(getattr(bind, "dialect", None), "name", None)
-        if dialect_name == "sqlite":
-            from sqlalchemy.dialects.sqlite import insert as sqlite_insert
-
-            stmt = (
-                sqlite_insert(models.NewsLike)
-                .values(news_id=news_id, user_id=user_id)
-                .on_conflict_do_nothing(index_elements=["user_id", "news_id"])
-            )
-        else:
-            from sqlalchemy.dialects.postgresql import insert as pg_insert
-
-            stmt = (
-                pg_insert(models.NewsLike)
-                .values(news_id=news_id, user_id=user_id)
-                .on_conflict_do_nothing(index_elements=["user_id", "news_id"])
-            )
         result = await self.db.execute(stmt)
 
         if result.rowcount == 0:  # type: ignore[attr-defined]

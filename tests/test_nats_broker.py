@@ -1,9 +1,12 @@
 import asyncio
+import contextlib
 import json
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+from dishka import Provider, Scope, make_async_container, provide
+from dishka.integrations.base import FromDishka
 
 from app.core.nats_broker import NatsTaskBroker
 
@@ -258,3 +261,55 @@ async def test_nats_broker_run_worker(monkeypatch: pytest.MonkeyPatch):
         # msg3 should have been executed and acked
         assert task_called_with == 100
         msg3.ack.assert_called_once()
+
+
+@pytest.mark.anyio
+async def test_worker_injects_an_awaited_dependency_into_an_async_task(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """The application container is async: a task gets the object, not a coroutine."""
+
+    class Greeting:
+        pass
+
+    class GreetingProvider(Provider):
+        @provide(scope=Scope.REQUEST)
+        async def greeting(self) -> Greeting:
+            return Greeting()
+
+    broker = NatsTaskBroker()
+    broker._js = AsyncMock()
+    received: list[tuple[int, object]] = []
+
+    @broker.task(name="test.injected_task")
+    async def injected_task(value: int, greeting: FromDishka[Greeting]):
+        received.append((value, greeting))
+
+    message = AsyncMock()
+    message.metadata = SimpleNamespace(num_delivered=1)
+    message.data = json.dumps(
+        {
+            "id": "789",
+            "name": "test.injected_task",
+            "args": [7],
+            "kwargs": {},
+            "trace_context": {},
+        }
+    ).encode()
+
+    subscription = AsyncMock()
+    subscription.fetch.side_effect = [[message], asyncio.CancelledError()]
+    broker._js.pull_subscribe.return_value = subscription
+
+    container = make_async_container(GreetingProvider())
+    app = SimpleNamespace(state=SimpleNamespace(dishka_container=container))
+    monkeypatch.setattr("app.core.nats_broker._app", app)
+    try:
+        with contextlib.suppress(asyncio.CancelledError):
+            await broker.run_worker()
+    finally:
+        await container.close()
+
+    assert [value for value, _ in received] == [7]
+    assert isinstance(received[0][1], Greeting)
+    message.ack.assert_awaited_once()

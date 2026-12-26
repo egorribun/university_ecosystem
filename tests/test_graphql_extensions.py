@@ -52,6 +52,7 @@ from app.graphql.extensions import (
     _increment_user_cost,
     _load_manifest,
 )
+from tests.helpers.graphql_context import execution_context
 
 
 def _quota_warning(caplog: pytest.LogCaptureFixture, message: str) -> str:
@@ -87,9 +88,7 @@ class TestStrictAPQVerification:
     async def test_prod_raw_unpersisted_query_rejected(self) -> None:
         """In production mode, sending a raw unpersisted query string raises GraphQLError."""
         ext = PersistedQueryExtension()
-        ext.execution_context = MagicMock()
-        ext.execution_context.query = "query { unpersistedField }"
-        ext.execution_context.extensions = None
+        ext.execution_context = execution_context("query { unpersistedField }")
 
         with (
             patch("app.core.config.settings.environment", "production"),
@@ -106,39 +105,13 @@ class TestStrictAPQVerification:
                     pass
 
     @pytest.mark.asyncio
-    async def test_prod_valid_sha256_hash_executes_without_raw_body(self) -> None:
-        """Sending a valid sha256Hash present in persisted_queries.json executes without raw query body."""
-        target_query = "query { users { id name } }"
-        target_hash = _hash_query(target_query)
-
-        ext = PersistedQueryExtension()
-        ext.execution_context = MagicMock()
-        ext.execution_context.query = None
-        ext.execution_context.graphql_document = None
-        ext.execution_context.extensions = {
-            "persistedQuery": {"sha256Hash": target_hash}
-        }
-
-        with (
-            patch("app.core.config.settings.environment", "production"),
-            patch.object(ext_module, "_query_allowlist", {target_hash: target_query}),
-        ):
-            async for _ in ext.on_validate():
-                pass
-
-            assert ext.execution_context.query == target_query
-            assert ext.execution_context.graphql_document is not None
-
-    @pytest.mark.asyncio
     async def test_prod_raw_query_matching_manifest_hash_allowed(self) -> None:
         """In production, sending raw query string whose hash is in allowlist is accepted."""
         query_str = "query { events { title } }"
         query_hash = _hash_query(query_str)
 
         ext = PersistedQueryExtension()
-        ext.execution_context = MagicMock()
-        ext.execution_context.query = query_str
-        ext.execution_context.extensions = None
+        ext.execution_context = execution_context(query_str)
 
         with (
             patch("app.core.config.settings.environment", "production"),
@@ -152,11 +125,10 @@ class TestStrictAPQVerification:
     async def test_prod_raw_query_with_mismatched_hash_rejected(self) -> None:
         """In production, sending raw query string with an unknown/mismatched hash raises GraphQLError."""
         ext = PersistedQueryExtension()
-        ext.execution_context = MagicMock()
-        ext.execution_context.query = "query { unknownField }"
-        ext.execution_context.extensions = {
-            "persistedQuery": {"sha256Hash": "invalid_hash_value_999"}
-        }
+        ext.execution_context = execution_context(
+            "query { unknownField }",
+            {"persistedQuery": {"sha256Hash": "invalid_hash_value_999"}},
+        )
 
         with (
             patch("app.core.config.settings.environment", "production"),
@@ -179,9 +151,9 @@ class TestStrictAPQVerification:
     ) -> None:
         """In development, testing, and local modes, raw unpersisted queries remain allowed."""
         ext = PersistedQueryExtension()
-        ext.execution_context = MagicMock()
-        ext.execution_context.query = "query { adhocQuery { customField } }"
-        ext.execution_context.extensions = None
+        ext.execution_context = execution_context(
+            "query { adhocQuery { customField } }"
+        )
 
         with patch("app.core.config.settings.environment", env_name):
             await _assert_validation_completes(ext)
@@ -189,31 +161,12 @@ class TestStrictAPQVerification:
         assert ext.execution_context.query == "query { adhocQuery { customField } }"
 
     @pytest.mark.asyncio
-    async def test_dev_mode_unknown_hash_without_raw_body_raises(self) -> None:
-        """In development mode, sending sha256Hash without raw body where hash is absent from manifest raises."""
-        ext = PersistedQueryExtension()
-        ext.execution_context = MagicMock()
-        ext.execution_context.query = None
-        ext.execution_context.extensions = {
-            "persistedQuery": {"sha256Hash": "non_existent_hash"}
-        }
-
-        with patch("app.core.config.settings.environment", "development"):
-            with pytest.raises(
-                GraphQLError, match="Persisted query not found in allowlist"
-            ):
-                async for _ in ext.on_validate():
-                    pass
-
-    @pytest.mark.asyncio
     async def test_prod_introspection_schema_query_rejected(self) -> None:
         """Introspection queries (__schema) are rejected in production unless present in persisted_queries.json."""
         introspection_query = "query Introspect { __schema { types { name } } }"
 
         ext = PersistedQueryExtension()
-        ext.execution_context = MagicMock()
-        ext.execution_context.query = introspection_query
-        ext.execution_context.extensions = None
+        ext.execution_context = execution_context(introspection_query)
 
         with (
             patch("app.core.config.settings.environment", "production"),
@@ -235,9 +188,7 @@ class TestStrictAPQVerification:
         )
 
         ext = PersistedQueryExtension()
-        ext.execution_context = MagicMock()
-        ext.execution_context.query = introspection_query
-        ext.execution_context.extensions = None
+        ext.execution_context = execution_context(introspection_query)
 
         with (
             patch("app.core.config.settings.environment", "production"),
@@ -260,9 +211,7 @@ class TestStrictAPQVerification:
         introspection_hash = _hash_query(introspection_query)
 
         ext = PersistedQueryExtension()
-        ext.execution_context = MagicMock()
-        ext.execution_context.query = introspection_query
-        ext.execution_context.extensions = None
+        ext.execution_context = execution_context(introspection_query)
 
         with (
             patch("app.core.config.settings.environment", "production"),
@@ -280,8 +229,7 @@ class TestStrictAPQVerification:
     async def test_prod_missing_manifest_raises(self) -> None:
         """In production mode, missing or empty manifest raises GraphQLError."""
         ext = PersistedQueryExtension()
-        ext.execution_context = MagicMock()
-        ext.execution_context.query = "query { me { id } }"
+        ext.execution_context = execution_context("query { me { id } }")
 
         with (
             patch("app.core.config.settings.environment", "production"),

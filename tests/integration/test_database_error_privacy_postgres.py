@@ -138,12 +138,17 @@ async def test_engines_hide_parameters_and_logs_hide_the_database_message(
         line = _log_line(error)
         assert _DIGEST not in line
         assert "[REDACTED]" in line
-        assert "[SQL: " in json.loads(line)["message"]
+        # The class of the error stays; nothing of its message follows.
+        logged = json.loads(line)["message"]
+        assert logged.startswith(message.split(")", 1)[0])
+        assert "[SQL: " not in logged
 
 
 async def test_constraint_name_stays_readable(engines: list[Any]) -> None:
     line = _log_line(await _failure(engines[0], "unique"))
-    assert "violates unique constraint" in line
+    # The name comes from the field of the error, never from its message.
+    assert ", constraint privacy_" in line
+    assert "violates unique constraint" not in line
     assert "Key (value)" not in line
 
 
@@ -270,7 +275,8 @@ async def test_sentry_event_has_no_database_values(
             frame.pop("vars", None)
     body = json.dumps(event, default=str)
     assert _DIGEST not in body
-    assert "violates unique constraint" in body
+    assert "violates unique constraint" not in body
+    assert ", constraint privacy_" in event["extra"]["database_error"]
     # The objects the application handed over are not changed.
     assert extra["error"] is error
     assert _DIGEST in extra["text"]
