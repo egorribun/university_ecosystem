@@ -114,13 +114,13 @@
       "companions": [
         {
           "path": "frontend/scripts/i18n-scanner.test.mjs",
-          "sha256": "f17ac9be89b38ccd677c0e6e93c41d056e0aed236b84e897d6f2fb387051a1da"
+          "sha256": "86467eeb774361a37750964a9dd2954b96ec0a164d1d77cce7b3d2e04002c5e4"
         }
       ],
       "context": {
-        "end_line": 565,
+        "end_line": 559,
         "sha256": "2d0eb7a9fb8bdfecd87b5c15fde23bf7b4be7b6599bafa4f320306e914dd828a",
-        "start_line": 561
+        "start_line": 555
       },
       "expires": "2027-03-15",
       "line_sha256": "6bc306bcf15c3c9bf8b22e4d824066db0ba56d05fbce8713c29dc965fa846d60",
@@ -374,11 +374,11 @@
         },
         {
           "path": "tests/test_quality_inventory.py",
-          "sha256": "18f65db9133fb121f2b330ce7a5a845aa4136497f675c02a5ca1696e04732af9"
+          "sha256": "1a0b2c04933aa3dc8a15b89e15eb7e5210ecfe30ea450926fa7d3a74613e8549"
         },
         {
           "path": "tests/test_quality_workflow_contract.py",
-          "sha256": "d404b9ff40d4e58b68e7a5c2c286090c5270c3b8ba3c8861ceb36c7e9903dbbf"
+          "sha256": "61fb1dc0ffdea9b38d5f282eb23a97be16928df7cd7ceeb051bb68f0524e7b51"
         }
       ],
       "expires": "2027-03-15",

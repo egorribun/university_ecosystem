@@ -4439,3 +4439,20 @@ the three text files and of both ledgers; the WASM binary is projected by its
 verified digest and size. The inventory remains 242 baseline identities,
 524 dispositions, 27 Gitleaks fingerprints and 15 Semgrep rows. This record adds
 no identity and is not scanner, hosted-check or release evidence.
+
+## Decisions recorded on 2026-12-26
+
+### Companion rebinds after the Storybook and idle-workflow removal
+
+The owner removed Storybook and four idle workflows for v1.1.
+`frontend/scripts/i18n-scanner.test.mjs`, `tests/test_quality_inventory.py` and
+`tests/test_quality_workflow_contract.py` are companions of reviewed Semgrep rows
+and changed with the removal, so their digests and the identities of their three
+policy records (383, 427 and 505) are rebound one to one under the 2026-12-22
+approval for v1.1; reason, category, approval date and expiry are unchanged. The
+reviewed context of the i18n scanner finding moves from lines 561-565 to 555-559
+with the same digest. The newest layer in
+`tests/test_verify_secrets_baseline.py` restores the exact predecessor bytes of
+the bound files and of both ledgers. The inventory remains 242 baseline
+identities, 524 dispositions, 27 Gitleaks fingerprints and 15 Semgrep rows. This
+record adds no identity and is not scanner, hosted-check or release evidence.

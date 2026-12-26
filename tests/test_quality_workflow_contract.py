@@ -75,9 +75,6 @@ FRONTEND_WORKFLOW_PATH = (
 E2E_WORKFLOW_PATH = REPOSITORY_ROOT / ".github" / "workflows" / "reusable-e2e-tests.yml"
 GO_WORKFLOW_PATH = REPOSITORY_ROOT / ".github" / "workflows" / "reusable-go-tests.yml"
 GO_LINT_WORKFLOW_PATH = REPOSITORY_ROOT / ".github" / "workflows" / "go-lint.yml"
-BUILD_ORCHESTRATED_LINUX_WORKFLOW_PATH = (
-    REPOSITORY_ROOT / ".github" / "workflows" / "build-orchestrated-linux.yml"
-)
 SECURITY_WORKFLOW_PATH = (
     REPOSITORY_ROOT / ".github" / "workflows" / "reusable-security-audit.yml"
 )
@@ -119,9 +116,6 @@ DEPENDENCY_AUDIT_VALIDATOR_PATH = (
 OSV_BATCH_AUDIT_PATH = REPOSITORY_ROOT / "scripts" / "osv_batch_audit.py"
 RUST_AUDIT_CONFIG_PATH = (
     REPOSITORY_ROOT / "native" / "rust_ext" / ".cargo" / "audit.toml"
-)
-QUALITY_PROMOTION_WORKFLOW_PATH = (
-    REPOSITORY_ROOT / ".github" / "workflows" / "quality-promotion-check.yml"
 )
 DAST_WORKFLOW_PATH = REPOSITORY_ROOT / ".github" / "workflows" / "dast.yml"
 MANUAL_MUTATION_EVIDENCE_WORKFLOW_PATH = (
@@ -1441,12 +1435,9 @@ def test_iac_scan_exceptions_use_supported_scoped_syntax() -> None:
     exception_files = (
         REPOSITORY_ROOT / ".github" / "workflows" / "lhci-linux.yml",
         REPOSITORY_ROOT / ".github" / "workflows" / "dast.yml",
-        REPOSITORY_ROOT / ".github" / "workflows" / "build-orchestrated-linux.yml",
         REPOSITORY_ROOT / ".github" / "workflows" / "visual-audit.yml",
         REPOSITORY_ROOT / "Dockerfile.test",
         REPOSITORY_ROOT / "Dockerfile.protogen",
-        REPOSITORY_ROOT / "k8s" / "backend" / "deployment.yaml",
-        REPOSITORY_ROOT / "k8s" / "frontend" / "deployment.yaml",
     )
     assert all(
         "# checkov:skip" not in path.read_text(encoding="utf-8")
@@ -2220,28 +2211,6 @@ def test_frontend_build_memory_budget_keeps_native_headroom_bounded() -> None:
     assert env["FRONTEND_BUILD_MAX_RSS_MB"] == "2048"
     assert env["FRONTEND_BUILD_MAX_OLD_SPACE_MB"] == "1536"
     assert env["ROLLDOWN_WORKER_THREADS"] == "2"
-
-
-def test_linux_build_reproducibility_gate_canonicalizes_known_metadata() -> None:
-    workflow = yaml.safe_load(
-        BUILD_ORCHESTRATED_LINUX_WORKFLOW_PATH.read_text(encoding="utf-8")
-    )
-    run = next(
-        step["run"]
-        for step in workflow["jobs"]["build-validation"]["steps"]
-        if step.get("name") == "Run build-orchestrated.mjs × N"
-    )
-
-    assert "SHELL_STABLE_HASH=$(sed -E" in run
-    assert 'nonce="__CSP_NONCE__"' in run
-    assert "match-updated-at" in run
-    assert "SW_STABLE_HASH=$(sed -E" in run
-    assert "_shell\\.html" in run
-    assert '"url":"_shell.html"' in run
-    assert '"url":"offline.html"' in run
-    assert '"${SHELL_STABLE_HASHES[$i]}"' in run
-    assert '"${SW_STABLE_HASHES[$i]}"' in run
-    assert "grep -q 'nonce=\"__CSP_NONCE__\"'" in run
 
 
 def test_e2e_wasm_build_retries_transient_binaryen_downloads() -> None:
@@ -4148,38 +4117,6 @@ def test_former_frontend_mutation_required_context_is_not_a_required_gate() -> N
     assert "Incremental Mutation Tests (frontend)" not in catalog_text
     assert "Full frontend mutation score (100%)" in catalog_text
     assert "Manual Mutation Evidence (frontend Stryker 100%)" in catalog_text
-
-
-def test_quality_promotion_workflow_uses_fail_closed_stabilization_checker() -> None:
-    workflow = yaml.safe_load(
-        QUALITY_PROMOTION_WORKFLOW_PATH.read_text(encoding="utf-8")
-    )
-    triggers = _workflow_triggers(workflow)
-    assert triggers == {"workflow_dispatch": {}}
-    assert workflow["permissions"] == {"actions": "read", "contents": "read"}
-
-    text = QUALITY_PROMOTION_WORKFLOW_PATH.read_text(encoding="utf-8")
-    assert "inputs." not in text
-    assert "github.event.inputs" not in text
-    assert "TARGET_BRANCH: main" in text
-    assert 'REQUIRED_DAYS: "30"' in text
-    assert "nightly-full-gate.yml/runs" in text
-    assert "check_stabilization_window.py" in text
-    assert "Fail when promotion is not yet eligible" in text
-
-    canonical_job = workflow["jobs"]["verify-canonical-ref"]
-    canonical_step = canonical_job["steps"][0]
-    assert canonical_step["env"] == {"WORKFLOW_REF": "${{ github.ref }}"}
-    assert '"$WORKFLOW_REF" != "refs/heads/main"' in canonical_step["run"]
-    assert workflow["jobs"]["stabilization-window"]["needs"] == "verify-canonical-ref"
-
-    checkout = workflow["jobs"]["stabilization-window"]["steps"][0]
-    # The read-only checkout must not persist its token for later steps.
-    assert checkout["with"] == {
-        "ref": "main",
-        "fetch-depth": 1,
-        "persist-credentials": False,
-    }
 
 
 def test_dast_active_scans_do_not_accept_pr_label_authorization() -> None:
