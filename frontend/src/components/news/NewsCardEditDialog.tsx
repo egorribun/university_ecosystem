@@ -14,6 +14,7 @@ import { Button } from "@/components/ui/Button"
 import { Dialog } from "@/components/ui/Dialog"
 import SmartImage from "@/components/media/SmartImage"
 import { newsFormSchema, type NewsFormValues } from "@/features/news/schema"
+import { useLeaveGuard } from "@/hooks/useLeaveGuard"
 import { cn } from "@/utils/cn"
 
 export interface NewsEditData {
@@ -100,6 +101,11 @@ export const NewsCardEditDialog: FC<NewsCardEditDialogProps> = ({
   // Watch image for preview
   const imageFile = watch("image")
 
+  const { proceed: proceedLeave, cancel: cancelLeave } = useLeaveGuard({
+    active: open && isDirty && !isSubmitting && !imageLoading,
+    onBlock: () => setDiscardConfirmationOpen(true),
+  })
+
   // Reset form when dialog opens with new data
   useEffect(() => {
     if (open) {
@@ -112,6 +118,7 @@ export const NewsCardEditDialog: FC<NewsCardEditDialogProps> = ({
       })
       setImagePreview(null)
       setSubmissionError(null)
+      setDiscardConfirmationOpen(false)
     }
   }, [open, initialData, reset])
 
@@ -136,9 +143,13 @@ export const NewsCardEditDialog: FC<NewsCardEditDialogProps> = ({
     setSubmissionError(null)
     setDiscardConfirmationOpen(false)
     onClose()
+    proceedLeave()
   }
 
-  const keepEditing = () => setDiscardConfirmationOpen(false)
+  const keepEditing = () => {
+    cancelLeave()
+    setDiscardConfirmationOpen(false)
+  }
 
   const requestClose = () => {
     if (isSubmitting || imageLoading) {

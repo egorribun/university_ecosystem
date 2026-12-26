@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next"
 import { Button } from "@/components/ui/Button"
 import { Dialog, DialogActions, DialogContent, DialogTitle } from "@/components/settings"
 import { useCampusTimezone } from "@/contexts/CampusTimezoneContext"
+import { useLeaveGuard } from "@/hooks/useLeaveGuard"
 import { EventFormActions, EventFormFields, type EventFormField } from "./EventFormFields"
 import { normalizeLocalizedValue, validateEventForm } from "./eventFormValidation"
 
@@ -102,6 +103,17 @@ export function EventCreateDialog({ open, onClose, onCreated, language }: EventC
   const submitGenerationRef = useRef(0)
   const createButtonRef = useRef<HTMLButtonElement>(null)
 
+  const hasUnsavedChanges =
+    Object.values(draft).some(Boolean) ||
+    Boolean(selectedImage) ||
+    Boolean(createdEventId) ||
+    imageUploadFailed
+
+  const { proceed: proceedLeave, cancel: cancelLeave } = useLeaveGuard({
+    active: open && hasUnsavedChanges && !isCreating,
+    onBlock: () => setDiscardConfirmationOpen(true),
+  })
+
   useEffect(() => {
     if (creationFailed || imageUploadFailed) createButtonRef.current?.focus()
   }, [creationFailed, imageUploadFailed])
@@ -142,6 +154,7 @@ export function EventCreateDialog({ open, onClose, onCreated, language }: EventC
     () =>
       createUploadGenerationCleanup(submitGenerationRef, () => {
         setIsCreating(false)
+        setDiscardConfirmationOpen(false)
       }),
     [open]
   )
@@ -164,23 +177,22 @@ export function EventCreateDialog({ open, onClose, onCreated, language }: EventC
       setDialogTrapVersion((current) => current + 1)
       return
     }
-    if (
-      Object.values(draft).some(Boolean) ||
-      selectedImage ||
-      createdEventId ||
-      imageUploadFailed
-    ) {
+    if (hasUnsavedChanges) {
       setDiscardConfirmationOpen(true)
       return
     }
     handleClose()
   }
 
-  const keepEditing = () => setDiscardConfirmationOpen(false)
+  const keepEditing = () => {
+    cancelLeave()
+    setDiscardConfirmationOpen(false)
+  }
 
   const discardAndClose = () => {
     setDiscardConfirmationOpen(false)
     handleClose()
+    proceedLeave()
   }
 
   const formInput = {
