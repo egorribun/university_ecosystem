@@ -10,12 +10,14 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/minio/minio-go/v7"
 	"github.com/nats-io/nats.go"
+	"github.com/redis/go-redis/v9"
 	"github.com/stretchr/testify/require"
 	"go.temporal.io/sdk/client"
 	"go.temporal.io/sdk/worker"
@@ -209,22 +211,48 @@ func TestRSAKeySetStoreWait_JoinsRefresherAndHandlesNil(t *testing.T) {
 
 type orderRecordingWorker struct {
 	worker.Worker
-	events *[]string
+	record func(string)
 }
 
 func (w *orderRecordingWorker) Start() error { return nil }
-func (w *orderRecordingWorker) Stop()        { *w.events = append(*w.events, "temporal_worker_stop") }
+func (w *orderRecordingWorker) Stop()        { w.record("temporal_worker_stop") }
 
 func TestRunMain_DrainsNatsBeforeStoppingTemporalAndClosesJWKSLast(t *testing.T) {
 	configureRunMainStubs(t)
 
-	var events []string
-	oldNewJWKS := newJWKSHTTPClientFunc
-	t.Cleanup(func() { newJWKSHTTPClientFunc = oldNewJWKS })
+	redisServer := newCoverageRedisServer(t, "active")
+	t.Setenv("FP_REVOCATION_REDIS_URL", "redis://"+redisServer.addr()+"/0")
 
+	var (
+		mu                      sync.Mutex
+		events                  []string
+		natsCtx                 context.Context
+		parentCtxErrDuringDrain error
+		natsCtxErrDuringDrain   error
+	)
+	recordEvent := func(event string) {
+		mu.Lock()
+		events = append(events, event)
+		mu.Unlock()
+	}
+
+	oldNewJWKS := newJWKSHTTPClientFunc
+	oldCloseRevocationRedis := closeRevocationRedisClientFunc
+	t.Cleanup(func() {
+		newJWKSHTTPClientFunc = oldNewJWKS
+		closeRevocationRedisClientFunc = oldCloseRevocationRedis
+	})
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	closeRevocationRedisClientFunc = func(c *redis.Client) error {
+		recordEvent("redis_close")
+		return oldCloseRevocationRedis(c)
+	}
 	newJWKSHTTPClientFunc = func(context.Context, *config.Config, *slog.Logger) (*http.Client, func() error, error) {
 		return &http.Client{}, func() error {
-			events = append(events, "jwks_close")
+			recordEvent("jwks_close")
 			return nil
 		}, nil
 	}
@@ -233,11 +261,18 @@ func TestRunMain_DrainsNatsBeforeStoppingTemporalAndClosesJWKSLast(t *testing.T)
 		if err != nil {
 			return nil, nil, err
 		}
-		return c, &orderRecordingWorker{events: &events}, nil
+		return c, &orderRecordingWorker{record: recordEvent}, nil
 	}
-	startNatsSubscriberFunc = func(context.Context, *config.Config, client.Client, *slog.Logger, ...any) (func(), error) {
+	startNatsSubscriberFunc = func(subCtx context.Context, _ *config.Config, _ client.Client, _ *slog.Logger, _ ...any) (func(), error) {
+		mu.Lock()
+		natsCtx = subCtx
+		mu.Unlock()
 		return func() {
+			mu.Lock()
+			parentCtxErrDuringDrain = ctx.Err()
+			natsCtxErrDuringDrain = subCtx.Err()
 			events = append(events, "nats_stop")
+			mu.Unlock()
 		}, nil
 	}
 	initSpiffeClientFunc = func(context.Context, *config.Config, *slog.Logger) (*spiffe.Client, error) {
@@ -249,11 +284,29 @@ func TestRunMain_DrainsNatsBeforeStoppingTemporalAndClosesJWKSLast(t *testing.T)
 	setupGraphQLServerFunc = func(context.Context, *config.Config, *rsa.PublicKey, client.Client, ...any) (*http.Server, error) {
 		return &http.Server{ReadHeaderTimeout: time.Second}, nil
 	}
-	runServersFunc = func(context.Context, *grpc.Server, *http.Server, *config.Config, *slog.Logger) error {
-		events = append(events, "servers_done")
+	runServersFunc = func(serverCtx context.Context, _ *grpc.Server, _ *http.Server, _ *config.Config, _ *slog.Logger) error {
+		cancel()
+		select {
+		case <-serverCtx.Done():
+		case <-t.Context().Done():
+			return t.Context().Err()
+		}
+		recordEvent("servers_done")
 		return nil
 	}
 
-	require.NoError(t, runMain(context.Background()))
-	require.Equal(t, []string{"servers_done", "nats_stop", "temporal_worker_stop", "jwks_close"}, events)
+	require.NoError(t, runMain(ctx))
+
+	mu.Lock()
+	gotNatsCtx := natsCtx
+	gotParentErr := parentCtxErrDuringDrain
+	gotNatsErr := natsCtxErrDuringDrain
+	gotEvents := append([]string(nil), events...)
+	mu.Unlock()
+
+	require.NotNil(t, gotNatsCtx)
+	require.ErrorIs(t, gotParentErr, context.Canceled)
+	require.NoError(t, gotNatsErr, "subscriber context must not be canceled while stopNats drains")
+	require.ErrorIs(t, gotNatsCtx.Err(), context.Canceled, "subscriber context must be canceled after stopNats finishes")
+	require.Equal(t, []string{"nats_stop", "servers_done", "temporal_worker_stop", "redis_close", "jwks_close"}, gotEvents)
 }

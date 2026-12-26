@@ -204,17 +204,23 @@ func runMain(ctx context.Context) error {
 	defer w.Stop()
 	logger.InfoContext(ctx, "Temporal Worker started", "queue", "FILE_PROCESSING_TASK_QUEUE")
 
-	stopNats, err := startNatsSubscriberFunc(ctx, cfg, c, logger, replayGuard)
+	natsCtx, cancelNats := context.WithCancel(context.WithoutCancel(ctx))
+	defer cancelNats()
+	stopNats, err := startNatsSubscriberFunc(natsCtx, cfg, c, logger, replayGuard)
 	if err != nil {
 		logger.ErrorContext(ctx, "Failed to start NATS subscriber", "err", err)
 		return err
 	}
-	// Cancel background workers and drain NATS subscriptions synchronously before
-	// closing Temporal and Redis clients during shutdown.
-	defer func() {
-		cancel()
-		stopNats()
-	}()
+	var drainNatsOnce sync.Once
+	drainNats := func() {
+		drainNatsOnce.Do(func() {
+			stopNats()
+			cancelNats()
+		})
+	}
+	// Drain NATS deliveries with a live subscriber context before canceling it
+	// or closing Temporal and Redis clients during shutdown.
+	defer drainNats()
 
 	spiffeClient, err := initSpiffeClientFunc(ctx, cfg, logger)
 	if err != nil {
@@ -234,7 +240,23 @@ func runMain(ctx context.Context) error {
 		return err
 	}
 
-	return runServersFunc(ctx, grpcSrv, graphqlSrv, cfg, logger)
+	serverCtx, cancelServers := context.WithCancel(context.WithoutCancel(ctx))
+	shutdownDone := make(chan struct{})
+	go func() {
+		defer close(shutdownDone)
+		select {
+		case <-ctx.Done():
+			drainNats()
+			cancelServers()
+		case <-serverCtx.Done():
+		}
+	}()
+	defer func() {
+		cancelServers()
+		<-shutdownDone
+	}()
+
+	return runServersFunc(serverCtx, grpcSrv, graphqlSrv, cfg, logger)
 }
 
 // initRevocationAndReplay wires the optional shared Redis authority used for
