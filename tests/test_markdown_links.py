@@ -8,6 +8,7 @@ rather than a repository-specific allowlist.
 
 from __future__ import annotations
 
+import sys
 from pathlib import Path
 
 import pytest
@@ -16,6 +17,7 @@ from scripts.docs.check_markdown_links import (
     find_missing,
     github_slug,
     heading_anchors,
+    main,
     tracked_markdown,
     tracked_targets,
 )
@@ -183,3 +185,154 @@ def test_find_missing_accepts_collision_resolved_heading(tmp_path: Path) -> None
     )
 
     assert find_missing(tmp_path, [document]) == ["README.md:5 -> #run-3"]
+
+
+def test_main_fails_for_missing_file_argument(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    existing = tmp_path / "README.md"
+    existing.write_text("# Home\n", encoding="utf-8")
+
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["check_markdown_links.py", "--root", str(tmp_path), "does-not-exist.md"],
+    )
+    assert main() == 1
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "does-not-exist.md" in captured.err
+
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "check_markdown_links.py",
+            "--root",
+            str(tmp_path),
+            "README.md",
+            "missing-second.md",
+        ],
+    )
+    assert main() == 1
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "missing-second.md" in captured.err
+    assert "README.md" not in captured.err
+
+
+def test_main_fails_for_missing_root(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    missing_root = tmp_path / "missing-root"
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["check_markdown_links.py", "--root", str(missing_root)],
+    )
+    assert main() == 1
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "missing-root" in captured.err
+
+    regular_file = tmp_path / "README.md"
+    regular_file.write_text("# Home\n", encoding="utf-8")
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["check_markdown_links.py", "--root", str(regular_file)],
+    )
+    assert main() == 1
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "README.md" in captured.err
+
+
+def test_main_fails_when_no_markdown_files_are_found(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setenv("GIT_DIR", str(tmp_path / ".no-git"))
+    empty_dir = tmp_path / "empty"
+    empty_dir.mkdir()
+
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["check_markdown_links.py", "--root", str(empty_dir)],
+    )
+    assert main() == 1
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "no Markdown files" in captured.err
+
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["check_markdown_links.py", "--root", str(tmp_path), "empty"],
+    )
+    assert main() == 1
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "no Markdown files" in captured.err
+
+
+def test_main_preserves_exit_codes_and_output_for_existing_files(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setenv("GIT_DIR", str(tmp_path / ".no-git"))
+    guide = tmp_path / "docs" / "guide.md"
+    guide.parent.mkdir()
+    guide.write_text("# Guide\n", encoding="utf-8")
+    readme = tmp_path / "README.md"
+    readme.write_text("[guide](docs/guide.md)\n", encoding="utf-8")
+
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["check_markdown_links.py", "--root", str(tmp_path), "README.md"],
+    )
+    assert main() == 0
+    captured = capsys.readouterr()
+    assert captured.out == "checked 1 Markdown files; no broken local links\n"
+    assert captured.err == ""
+
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["check_markdown_links.py", "--root", str(tmp_path), "docs"],
+    )
+    assert main() == 0
+    captured = capsys.readouterr()
+    assert captured.out == "checked 1 Markdown files; no broken local links\n"
+    assert captured.err == ""
+
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["check_markdown_links.py", "--root", str(tmp_path)],
+    )
+    assert main() == 0
+    captured = capsys.readouterr()
+    assert captured.out == "checked 2 Markdown files; no broken local links\n"
+    assert captured.err == ""
+
+    broken = tmp_path / "broken.md"
+    broken.write_text("[gone](gone.md)\n", encoding="utf-8")
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["check_markdown_links.py", "--root", str(tmp_path), "broken.md"],
+    )
+    assert main() == 1
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "broken local Markdown links:" in captured.err
+    assert "broken.md:1 -> gone.md" in captured.err
