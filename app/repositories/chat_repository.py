@@ -992,10 +992,14 @@ class ChatRepository(BaseRepository[Chat, ChatDTO, dict[str, Any], dict[str, Any
             .where(Message.chat_id == chat_id)
             .order_by(Message.created_at.desc(), Message.id.desc())
             .limit(1)
-            .options(selectinload(Message.sender), selectinload(Message.attachments))
+            .options(selectinload(Message.attachments))
         )
         row = (await self.db.execute(query)).scalar_one_or_none()
-        return MessageDTO.model_validate(row) if row else None
+        if row is None:
+            return None
+        message = _message_dto_without_senders(row)
+        await self._hydrate_message_senders([message], include_root_senders=True)
+        return message
 
     async def get_messages(
         self,
