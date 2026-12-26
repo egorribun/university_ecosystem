@@ -501,6 +501,9 @@ func TestHub_RejectMaxConnectionsPerUserWithQueuedJoinThroughRunLoop(t *testing.
 		assert.Equal(t, websocket.ClosePolicyViolation, closeErr.Code)
 		assert.Equal(t, "max connections per user reached", closeErr.Text)
 
+		// The write pump may send the reserved close frame before Run has added
+		// its close goroutine, so let registration finish before waiting.
+		c.registrationWG.Wait()
 		h.clientEvictionWG.Wait()
 		require.Eventually(t, func() bool {
 			if c.ctx.Err() == nil || h.isRoomMember(room, c) {
