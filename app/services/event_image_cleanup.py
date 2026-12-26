@@ -36,7 +36,7 @@ from app.utils.files import _get_storage_backend
 
 if TYPE_CHECKING:
     from app.core.protocols import AsyncDatabaseSession as AsyncSession
-    from app.services.storage import S3Storage, StaticFSStorage
+    from app.services.storage import S3Storage, StaticFSStorage, StoredObject
 
 logger = get_logger(__name__)
 
@@ -52,7 +52,7 @@ _MAX_OBJECTS_PER_RUN = 5000
 _METRICS = get_periodic_task_metrics("event_image_cleanup")
 
 
-async def _why_references_cannot_be_trusted(db: AsyncSession) -> str | None:
+async def why_references_cannot_be_trusted(db: AsyncSession) -> str | None:
     """Name why a missing reference may only be a hidden one, if it may."""
     dialect = db.get_bind().dialect.name
     if dialect == "postgresql":
@@ -68,6 +68,60 @@ async def _why_references_cannot_be_trusted(db: AsyncSession) -> str | None:
     if await db.scalar(select(Event.id).limit(1)) is None:
         return "no_visible_events"
     return None
+
+
+async def find_unreferenced_event_images(
+    db: AsyncSession,
+    storage: S3Storage | StaticFSStorage,
+    *,
+    cutoff: datetime,
+    limit: int,
+) -> list[StoredObject]:
+    """Event uploads not newer than ``cutoff`` whose name no event mentions.
+
+    The answer is only as complete as the session: check
+    :func:`why_references_cannot_be_trusted` before deleting anything.
+    """
+    candidates = _expired_uploads(
+        await storage.list_objects(EVENT_IMAGE_PREFIX, limit=limit), cutoff
+    )
+    if not candidates:
+        return []
+    return await _without_references(db, candidates)
+
+
+async def is_referenced(db: AsyncSession, stored: StoredObject) -> bool:
+    """Ask the database, now, whether any event mentions this object."""
+    name = stored.key.removeprefix(EVENT_IMAGE_PREFIX)
+    found = await db.scalar(
+        select(Event.id)
+        .where(func.lower(Event.image_url).contains(name, autoescape=True))
+        .limit(1)
+    )
+    return found is not None
+
+
+def _expired_uploads(
+    listed: list[StoredObject], cutoff: datetime
+) -> list[StoredObject]:
+    return [
+        stored
+        for stored in listed
+        if stored.last_modified <= cutoff
+        and _EVENT_IMAGE_NAME.fullmatch(stored.key.removeprefix(EVENT_IMAGE_PREFIX))
+    ]
+
+
+async def _without_references(
+    db: AsyncSession, candidates: list[StoredObject]
+) -> list[StoredObject]:
+    rows = await db.execute(select(Event.image_url).where(Event.image_url.is_not(None)))
+    references = "\n".join(str(url).lower() for url in rows.scalars())
+    return [
+        stored
+        for stored in candidates
+        if stored.key.removeprefix(EVENT_IMAGE_PREFIX) not in references
+    ]
 
 
 async def cleanup_orphan_event_images(
@@ -112,18 +166,14 @@ async def cleanup_orphan_event_images(
     window = retention or timedelta(hours=settings.event_image_orphan_retention_hours)
     cutoff = now - window
 
-    candidates = [
-        stored
-        for stored in await storage.list_objects(
-            EVENT_IMAGE_PREFIX, limit=_MAX_OBJECTS_PER_RUN
-        )
-        if stored.last_modified <= cutoff
-        and _EVENT_IMAGE_NAME.fullmatch(stored.key.removeprefix(EVENT_IMAGE_PREFIX))
-    ]
+    candidates = _expired_uploads(
+        await storage.list_objects(EVENT_IMAGE_PREFIX, limit=_MAX_OBJECTS_PER_RUN),
+        cutoff,
+    )
     if not candidates:
         return 0
 
-    reason = await _why_references_cannot_be_trusted(db)
+    reason = await why_references_cannot_be_trusted(db)
     if reason is not None:
         _METRICS.errors_total.inc()
         logger.warning(
@@ -133,14 +183,8 @@ async def cleanup_orphan_event_images(
 
     # Read the references only after listing, so an image attached while the
     # listing ran is seen as referenced.
-    rows = await db.execute(select(Event.image_url).where(Event.image_url.is_not(None)))
-    references = "\n".join(str(url).lower() for url in rows.scalars())
-
     deleted = 0
-    for stored in candidates:
-        name = stored.key.removeprefix(EVENT_IMAGE_PREFIX)
-        if name in references:
-            continue
+    for stored in await _without_references(db, candidates):
         await storage.delete_file(stored.key)
         deleted += 1
     if deleted:
