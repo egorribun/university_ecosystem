@@ -961,6 +961,7 @@ async def delete_event_file(
 
 @router.get(
     "/search/semantic",
+    deprecated=True,
     response_model=list[schemas.EventOut],
     dependencies=[
         Depends(sensitive_route_limit(limit_value=settings.rate_limit_graphql))

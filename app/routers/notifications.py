@@ -941,7 +941,7 @@ async def admin_update_user_topics(
     )
 
 
-@router.post("/admin/disable-user")
+@router.post("/admin/disable-user", deprecated=True)
 @inject
 async def disable_user_push(
     payload: DisableUserPushRequest,
@@ -1039,7 +1039,7 @@ async def announce_platform_release(
     )
 
 
-@router.post("/broadcast", response_model=SendTestResponse)
+@router.post("/broadcast", deprecated=True, response_model=SendTestResponse)
 @inject
 async def broadcast(
     data: NotifyBody,
