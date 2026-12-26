@@ -25,8 +25,8 @@ router = APIRouter(prefix="/schedule", tags=["schedule"])
 
 
 def _build_filename(group: models.Group) -> str:
-    name = getattr(group, "name", None) or f"group-{group.id}"
-    normalized = re.sub(r"[^A-Za-z0-9]+", "-", name, flags=re.UNICODE).strip("-")
+    name = group.name or f"group-{group.id}"
+    normalized = re.sub(r"[^A-Za-z0-9]+", "-", name).strip("-")
     safe_name = normalized.lower() or f"group-{group.id}"
     return f"schedule-{safe_name}.ics"
 

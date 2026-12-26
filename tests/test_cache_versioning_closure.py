@@ -1,11 +1,16 @@
 """Failure-path closure tests for cache version mutations."""
 
+import hashlib
+import time
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
-from app.core.cache_versioning import CacheVersionManager
-from app.deps.cache import MemoryCache, RedisCache
+from app.core.cache_versioning import (
+    CacheVersionManager,
+    StoriesVersionResolver,
+)
+from app.deps.cache import CacheEntry, MemoryCache, RedisCache
 
 
 def _redis_cache() -> MagicMock:
@@ -193,3 +198,102 @@ async def test_prepare_warmup_does_not_touch_disabled_or_redis_caches(kind):
     cache.get.assert_not_called()
     cache.set.assert_not_called()
     get_client.assert_not_called()
+
+
+class _SharedCache:
+    """A shared backend that keeps what it is given and how long it may live."""
+
+    enabled = True
+
+    def __init__(self, entry: CacheEntry | None = None) -> None:
+        self.entry = entry
+        self.writes: list[tuple[str, object, int | None]] = []
+
+    async def get(self, key: str) -> CacheEntry | None:
+        return self.entry
+
+    async def set(self, key: str, payload: object, ttl: int | None = None) -> None:
+        self.writes.append((key, payload, ttl))
+
+
+def _is_generation(value: object) -> bool:
+    return isinstance(value, str) and len(value) == 32 and int(value, 16) >= 0
+
+
+def test_cache_key_hashes_the_compact_sorted_parameters():
+    manager = CacheVersionManager(prefix="events:list")
+
+    key = manager.build_cache_key(locale="ru", version="3", b=1, a="x")
+
+    digest = hashlib.sha256(b'{"a":"x","b":1}').hexdigest()
+    assert key == f"events:list:3:ru:{digest}"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("operation", ["increment", "reset"])
+async def test_a_new_generation_never_expires(operation):
+    cache = _SharedCache()
+
+    await getattr(CacheVersionManager(prefix="p"), operation)(cache)
+
+    ((_, generation, ttl),) = cache.writes
+    assert _is_generation(generation)
+    assert ttl == 0
+
+
+@pytest.mark.asyncio
+async def test_warmup_keeps_a_generation_that_exists():
+    cache = _SharedCache(CacheEntry(etag="e", payload="kept", stored_at=0.0))
+
+    await CacheVersionManager(prefix="p").prepare_warmup(cache)
+
+    assert cache.writes == []
+
+
+@pytest.mark.asyncio
+async def test_counter_without_incr_starts_from_zero():
+    client = MagicMock(spec=["get", "set"])
+    client.get = AsyncMock(return_value=None)
+    client.set = AsyncMock()
+
+    with patch(
+        "app.core.cache_versioning.get_cache_client",
+        new_callable=AsyncMock,
+        return_value=client,
+    ):
+        await CacheVersionManager(prefix="p").increment(_redis_cache())
+
+    client.set.assert_awaited_once_with("p:version", "1")
+
+
+@pytest.mark.asyncio
+async def test_stories_generation_is_replaced_once_it_is_five_minutes_old(
+    monkeypatch,
+):
+    monkeypatch.setattr(time, "time", lambda: 1000.0)
+    resolver = StoriesVersionResolver()
+    generation = "a" * 32
+
+    young = _SharedCache(CacheEntry(etag="e", payload=generation, stored_at=700.5))
+    assert await resolver.get_version(young) == generation
+    assert young.writes == []
+
+    old = _SharedCache(CacheEntry(etag="e", payload=generation, stored_at=700.0))
+    fresh = await resolver.get_version(old)
+    assert fresh != generation
+    assert old.writes == [("ue:stories:generation", fresh, 300)]
+
+
+@pytest.mark.asyncio
+async def test_stories_invalidation_stores_a_bounded_new_generation():
+    cache = _SharedCache()
+    resolver = StoriesVersionResolver()
+
+    with patch.object(
+        StoriesVersionResolver, "cache_allowed", AsyncMock(return_value=True)
+    ):
+        await resolver.increment(cache)
+
+    ((key, generation, ttl),) = cache.writes
+    assert (key, ttl) == ("ue:stories:generation", 300)
+    assert _is_generation(generation)
