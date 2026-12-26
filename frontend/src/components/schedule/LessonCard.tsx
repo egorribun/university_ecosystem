@@ -83,6 +83,16 @@ export const LessonCard = memo(function LessonCard({
   const detailsId = `${labelPrefix}-details`
   const conflictId = `${labelPrefix}-conflict`
 
+  // The open button covers the card, so no other tooltip can appear: its own
+  // carries the clamped subject, the conflict and the note indicator.
+  const openTitle = [
+    lesson.subject,
+    isConflict ? t("schedule:lesson.conflict") : null,
+    !compact && hasNote ? t("schedule:notes.hasNote") : null,
+  ]
+    .filter(Boolean)
+    .join(" · ")
+
   const accentClass = isConflict ? "sched-conflict" : getLessonAccentClass(lesson.lesson_type)
   const buildingInfo = parseBuildingRoom(lesson.room)
 
@@ -137,8 +147,10 @@ export const LessonCard = memo(function LessonCard({
           ]
             .filter(Boolean)
             .join(" ")}
-          title={isConflict ? t("schedule:lesson.conflict") : undefined}
-          className="absolute inset-0 cursor-pointer rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 focus-visible:ring-offset-page"
+          title={openTitle || undefined}
+          // z-1: above the icons with opacity and the animating badge, which
+          // paint above an unlayered sibling. -inset-px covers the border too.
+          className="absolute -inset-px z-1 cursor-pointer rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 focus-visible:ring-offset-page"
         />
       )}
 
@@ -253,7 +265,7 @@ export const LessonCard = memo(function LessonCard({
             e.stopPropagation()
             onDelete()
           }}
-          className="group/delete absolute -right-1.5 -top-1.5 z-1 flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg text-text-secondary opacity-0 transition-opacity duration-fast [@media(hover:none)]:opacity-100 group-hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+          className="group/delete absolute -right-1.5 -top-1.5 z-2 flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg text-text-secondary opacity-0 transition-opacity duration-fast [@media(hover:none)]:opacity-100 group-hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
         >
           <span className="flex h-6 w-6 items-center justify-center rounded border border-border-subtle bg-surface transition-colors duration-fast group-hover/delete:border-error-text group-hover/delete:bg-error-text group-hover/delete:text-inverse-text">
             <DeleteIcon size={12} aria-hidden="true" />

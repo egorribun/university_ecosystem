@@ -398,7 +398,7 @@ describe("ScheduleDesktopTable", () => {
       name: /Linear Algebra.*Schedule conflict/,
     })
     expect(conflictCard).toBeInTheDocument()
-    expect(conflictCard).toHaveAttribute("title", "Schedule conflict")
+    expect(conflictCard).toHaveAttribute("title", "Linear Algebra · Schedule conflict")
     const conflictCardRoot = document.getElementById("lesson-card-l1")!
     expect(conflictCardRoot.className).toContain("sched-conflict")
     expect(within(conflictCardRoot).getByText("Schedule conflict")).toBeInTheDocument()

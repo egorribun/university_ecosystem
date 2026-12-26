@@ -157,9 +157,38 @@ describe("LessonCard", () => {
 
     const openButton = screen.getByRole("button", { name: /Linear Algebra/ })
     const deleteButton = screen.getByRole("button", { name: "Delete lesson" })
-    expect(openButton).toHaveClass("absolute", "inset-0")
-    expect(deleteButton).toHaveClass("z-1")
+    // Above every stacking context of the content (icons with opacity, the
+    // animating badge), and below the delete button. -inset-px covers the border.
+    expect(openButton).toHaveClass("absolute", "-inset-px", "z-1")
+    expect(deleteButton).toHaveClass("z-2")
   })
+
+  it.each([
+    [false, false, "Linear Algebra"],
+    [true, false, "Linear Algebra · Schedule conflict"],
+    [false, true, "Linear Algebra · Has a note"],
+  ])(
+    "keeps the hidden texts in the tooltip of the open button (conflict %s, note %s)",
+    (isConflict, hasNote, tooltip) => {
+      // The button covers the card, so only its own tooltip can appear.
+      render(
+        <LessonCard
+          lesson={makeLesson()}
+          isConflict={isConflict}
+          hasNote={hasNote}
+          onOpen={vi.fn()}
+          onDelete={vi.fn()}
+          getLessonTypeColor={() => "#6366f1"}
+          getLessonTypeLabel={(value) => value ?? "Lesson"}
+        />
+      )
+
+      expect(screen.getByRole("button", { name: /Linear Algebra/ })).toHaveAttribute(
+        "title",
+        tooltip
+      )
+    }
+  )
 
   it("labels a compact open button from type and subject only and marks a static current card", async () => {
     const instance = createLazyI18n({ schedule: enSchedule }, { defaultNS: "common" })

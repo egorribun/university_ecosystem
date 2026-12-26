@@ -119,7 +119,10 @@ describe("LessonCard", () => {
     expect(openButton).toHaveAttribute("type", "button")
     expect(openButton).not.toHaveAttribute("aria-label")
     expect(openButton).toHaveAttribute("aria-current", "time")
-    expect(openButton).toHaveAttribute("title", "schedule:lesson.conflict")
+    expect(openButton).toHaveAttribute(
+      "title",
+      "Linear Algebra · schedule:lesson.conflict · schedule:notes.hasNote"
+    )
     expect(cardRoot).not.toHaveAttribute("role")
     expect(cardRoot).not.toHaveAttribute("aria-current")
     expect(screen.getByText("schedule:lesson.conflict")).toBeInTheDocument()
