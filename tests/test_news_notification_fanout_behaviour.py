@@ -561,8 +561,11 @@ async def test_comment_notification_targets_active_admins_and_reads_profile_from
     assert len(rows) == 1
     row = rows[0]
     assert row.user_id == active_admin.id
-    assert row.title == "Comment on article: Headline"
-    assert row.body == "Great post\nComment from Ada Lovelace"
+    # The stored columns are Russian and English, whatever the caller's locale.
+    assert row.title == "Комментарий к новости: Заголовок"
+    assert row.title_en == "Comment on article: Headline"
+    assert row.body == "Great post\nКомментарий от Ada Lovelace"
+    assert row.body_en == "Great post\nComment from Ada Lovelace"
     assert row.type == "news.comment"
     assert row.url == f"/news/{news_id}"
 
@@ -651,7 +654,7 @@ async def test_comment_notification_author_name_precedence_and_profile_guard(
                 )
             )
         ).scalar_one()
-        assert row.body == f"Body {index}\nComment from {expected_name}"
+        assert row.body_en == f"Body {index}\nComment from {expected_name}"
 
 
 async def test_comment_notification_missing_and_whitespace_titles_and_no_template(
@@ -698,7 +701,7 @@ async def test_comment_notification_missing_and_whitespace_titles_and_no_templat
             )
         )
     ).scalar_one()
-    assert missing_row.title == "New article comment"
+    assert missing_row.title_en == "New article comment"
 
     ws_comment_id = uuid4()
     ws_news = SimpleNamespace(id=uuid4(), title="   ", title_en=None)
@@ -720,7 +723,7 @@ async def test_comment_notification_missing_and_whitespace_titles_and_no_templat
             )
         )
     ).scalar_one()
-    assert ws_row.title == "New article comment"
+    assert ws_row.title_en == "New article comment"
 
     monkeypatch.setattr(
         news_events,
