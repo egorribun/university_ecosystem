@@ -116,7 +116,7 @@ async def test_content_provider():
     assert provider.group_service(db=mock_db) is not None
     assert provider.event_service(uow=mock_uow, vector=mock_vector) is not None
     assert provider.story_service(uow=mock_uow) is not None
-    assert provider.news_service(uow=mock_uow, vector=mock_vector) is not None
+    assert provider.news_service(uow=mock_uow) is not None
     assert provider.schedule_service(uow=mock_uow) is not None
     assert provider.user_analytics_service(db=mock_db) is not None
 

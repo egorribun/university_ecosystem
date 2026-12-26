@@ -79,7 +79,6 @@ async def test_service_missing_branches():
 
     # 4. create_news
     from app.services.news_service import NewsService
-    from app.services.vector_service import VectorService
 
     n_repo = AsyncMock()
     mock_uow_news = AsyncMock()
@@ -87,7 +86,7 @@ async def test_service_missing_branches():
     mock_uow_news.__aenter__ = AsyncMock(return_value=mock_uow_news)
     mock_uow_news.__aexit__ = AsyncMock(return_value=None)
     mock_uow_news.commit = AsyncMock()
-    n_service = NewsService(mock_uow_news, VectorService(db))
+    n_service = NewsService(mock_uow_news)
     news_in = schemas.NewsCreate(title="T", content="C")
 
     # Mock the repo.create to return a news object

@@ -159,7 +159,6 @@ async def news_list(
             limit=limit,
             cursor=cursor,
             current_user_id=user.id if user else None,
-            search=None,
             locale=normalized_locale,
         )
     except InvalidCursorError:
