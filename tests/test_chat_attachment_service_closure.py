@@ -131,6 +131,17 @@ async def test_cleanup_files_with_no_urls_is_a_noop():
     delete.assert_not_awaited()
 
 
+@pytest.mark.asyncio
+async def test_best_effort_cleanup_deletes_every_file_of_a_large_history():
+    urls = [f"/static/chat/{index}" for index in range(19)]
+    delete = AsyncMock()
+
+    with patch("app.services.chat.attachment_service.delete_static_file", new=delete):
+        await ChatAttachmentService().cleanup_files(urls)
+
+    assert [call.args for call in delete.await_args_list] == [(url,) for url in urls]
+
+
 async def _processed(meta: object, filename: str | None, locale: str | None):
     upload = SimpleNamespace(size=1, filename=filename)
     with (

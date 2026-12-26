@@ -3,9 +3,10 @@ from __future__ import annotations
 import asyncio
 import os
 from collections.abc import AsyncIterator
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
+from uuid import uuid4
 
 import pytest
 import pytest_asyncio
@@ -21,7 +22,7 @@ from sqlalchemy.ext.asyncio import (
     create_async_engine,
 )
 
-from app.models.quarantine import QuarantineReservation
+from app.models.quarantine import QuarantineReservation, QuarantineStorageScope
 from app.services.quarantine import (
     QuarantineQuotaExceeded,
     QuarantineService,
@@ -359,3 +360,61 @@ async def test_quarantine_ledger_baseline_has_complete_irreversible_schema(
         finally:
             if transaction.is_active:
                 await transaction.rollback()
+
+
+async def test_inventory_never_drops_a_charge_over_a_repeated_reservation_id(
+    tmp_path: Path,
+    quarantine_baseline: tuple[AsyncEngine, Any],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Only a repeated object is skipped: any other conflict refuses the page."""
+    session_factory = _postgres_factory(quarantine_baseline[0])
+    backend = StaticFSStorage(tmp_path)
+    for key in ("quarantine/first.bin", "quarantine/second.bin"):
+        await backend.save_file(key, b"data")
+    repeated = uuid4()
+    monkeypatch.setattr("app.services.quarantine.generate_uuid7", lambda: repeated)
+    service = QuarantineService(
+        backend,
+        session_factory=session_factory,
+        explicit_scope_id="repeated-reservation-id",
+    )
+
+    with pytest.raises(sa.exc.IntegrityError):
+        await service.ensure_inventory_complete()
+
+    assert await _reservation_rows(session_factory) == []
+
+
+async def test_inventory_skips_an_object_that_is_already_charged(
+    tmp_path: Path,
+    quarantine_baseline: tuple[AsyncEngine, Any],
+) -> None:
+    """One object is one charge: the insert names scope and object key."""
+    session_factory = _postgres_factory(quarantine_baseline[0])
+    backend = StaticFSStorage(tmp_path)
+    await backend.save_file("quarantine/charged.bin", b"data")
+    service = QuarantineService(
+        backend,
+        session_factory=session_factory,
+        explicit_scope_id="already-charged",
+    )
+
+    async with session_factory() as session, session.begin():
+        session.add(QuarantineStorageScope(scope_id=service.scope_id))
+        await session.flush()
+        session.add(
+            QuarantineReservation(
+                scope_id=service.scope_id,
+                object_key="quarantine/charged.bin",
+                size_bytes=999,
+                status="stored",
+                expires_at=datetime.now(UTC) + timedelta(days=1),
+            )
+        )
+    assert await service.ensure_inventory_complete() is True
+
+    rows = await _reservation_rows(session_factory)
+    assert [(row.object_key, row.size_bytes) for row in rows] == [
+        ("quarantine/charged.bin", 999)
+    ]

@@ -3,7 +3,9 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
+from app.services import nats_messaging
 from app.services.nats_messaging import NatsMessage, NatsService, get_nats_service
+from tests.helpers.log_events import captured_log_events
 
 
 @pytest.mark.anyio
@@ -204,3 +206,57 @@ async def test_close_without_subscriptions_drains_once(connected_nats):
 
     client.drain.assert_awaited_once_with()
     assert service.is_connected is False
+
+
+@pytest.mark.anyio
+async def test_subscription_uses_the_subject_keeps_headers_and_ends_on_close():
+    service = NatsService()
+    client = AsyncMock()
+    client.is_connected = True
+    service._client = client
+    received: list[NatsMessage] = []
+
+    async def keep(message: NatsMessage) -> None:
+        received.append(message)
+
+    with captured_log_events(nats_messaging) as events:
+        await service.subscribe("orders.created", keep, queue="billing")
+
+    client.subscribe.assert_awaited_once()
+    assert client.subscribe.await_args.args == ("orders.created",)
+    assert client.subscribe.await_args.kwargs["queue"] == "billing"
+    assert events[-1]["positional_args"] == ("orders.created", "billing")
+
+    delivered = MagicMock(subject="orders.created", data=b"{}", reply="inbox")
+    delivered.headers = {"trace": "abc"}
+    await client.subscribe.await_args.kwargs["cb"](delivered)
+
+    assert [message.headers for message in received] == [{"trace": "abc"}]
+
+    await service.close()
+
+    client.subscribe.return_value.unsubscribe.assert_awaited_once()
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    ("options", "expected"),
+    [
+        ({}, ["nats://localhost:4222"]),
+        (
+            {"servers": ["nats://first:4222", "nats://second:4222"]},
+            ["nats://first:4222", "nats://second:4222"],
+        ),
+    ],
+    ids=["default", "several"],
+)
+async def test_connect_offers_the_configured_server_list(
+    monkeypatch, options, expected
+):
+    client = MagicMock()
+    connect = AsyncMock(return_value=client)
+    monkeypatch.setattr("nats.connect", connect)
+
+    await NatsService(**options).connect()
+
+    assert connect.await_args.kwargs["servers"] == expected

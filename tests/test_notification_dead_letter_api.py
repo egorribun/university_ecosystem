@@ -385,6 +385,7 @@ async def test_successful_dead_letter_mutations_are_safely_attributed(
         strict=True,
     ):
         digest = sha256(str(job_id).encode("ascii")).hexdigest()
+        assert isinstance(call.args[0], AsyncSession)
         assert call.kwargs["event_type"] == action
         assert call.kwargs["aggregate_type"] == "notification_dead_letter_batch"
         assert call.kwargs["aggregate_id"] == digest
