@@ -1,9 +1,9 @@
 package hub
 
 // Coverage tests (testing session 9) for the WebSocket upgrade path:
-// validateUpgradeTicketIdentity (mock RESP server — idiom ported from
-// services/cmd/uni-cli/main_test.go) and the full HandleWebSocket upgrade →
-// join → broadcast → deliver E2E flow with a real gorilla/websocket dial.
+// validateUpgradeTicketIdentity (mock RESP server) and the full HandleWebSocket
+// upgrade → join → broadcast → deliver E2E flow with a real gorilla/websocket
+// dial.
 //
 // Client-to-hub frames are limited to join/leave; chat mutations are never
 // relayed from the socket, so these tests need no NATS connection.
@@ -28,14 +28,14 @@ import (
 )
 
 // ---------------------------------------------------------------------------
-// Mock RESP server (GETDEL-aware) — ported from uni-cli's setupMockRedisServer
+// Mock RESP server (GETDEL-aware)
 // ---------------------------------------------------------------------------
 
 // startTicketRESPServer serves the minimal RESP dialect go-redis needs for
 // ticket validation. getdelReply == "" replies nil ($-1) — ticket not found.
 // respondTicketRESP writes a canned RESP reply for the uppercased request
 // fragment. Extracted from the accept loop to keep startTicketRESPServer under
-// the gocognit gate (mirrors the respondRESP idiom in cmd/uni-cli/main_test.go).
+// the gocognit gate.
 func respondTicketRESP(write func(string), upper, getdelReply, existsReply string) {
 	switch {
 	case strings.Contains(upper, "HELLO"):

@@ -14,7 +14,6 @@
     "services/gateway/": "@egorribun",
     "services/ws-hub/": "@egorribun",
     "services/file-processor/": "@egorribun",
-    "services/cmd/": "@egorribun",
     "services/": "@egorribun",
     "native/rust_ext/": "@egorribun",
     "gen/go/": "@egorribun",

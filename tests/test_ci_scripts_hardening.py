@@ -459,7 +459,6 @@ def test_go_and_python_workflows_and_hygiene_contracts() -> None:
         "services/pkg/logging",
         "services/pkg/spicedb",
         "services/pkg/spiffe",
-        "services/cmd/uni-cli",
         "services/caddy",
     ):
         assert mod in nilaway_run
@@ -474,7 +473,6 @@ def test_go_and_python_workflows_and_hygiene_contracts() -> None:
         "pkg/logging",
         "pkg/spicedb",
         "pkg/spiffe",
-        "cmd/uni-cli",
         "caddy",
     } <= set(lint_services)
     assert (

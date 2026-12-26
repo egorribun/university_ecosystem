@@ -34,7 +34,6 @@ jobs:
           - pkg/logging
           - pkg/spicedb
           - pkg/spiffe
-          - cmd/uni-cli
           - caddy
 
     steps:

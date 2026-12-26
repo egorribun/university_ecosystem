@@ -7,7 +7,7 @@ description: Use when running Go tests/linters from Windows, editing services/ (
 
 ## 1. Go Checks from Windows (Linux-Equivalent Containers)
 
-Windows hosts without CGO cannot produce authoritative `-race` evidence locally. Use the pinned containers from `services/AGENTS.md` for each module (`services/gateway`, `services/ws-hub`, `services/file-processor`, `services/cmd/uni-cli`, `services/pkg/*`):
+Windows hosts without CGO cannot produce authoritative `-race` evidence locally. Use the pinned containers from `services/AGENTS.md` for each module (`services/gateway`, `services/ws-hub`, `services/file-processor`, `services/pkg/*`):
 
 ```powershell
 docker run --rm -v "${PWD}:/workspace" -w /workspace/services/ws-hub docker.io/library/golang:1.27.5-bookworm@sha256:d4287285014a0f2664e06158c254c19ac707abbdc2120e66cf6a5b6b6d29ed8f bash -c 'CGO_ENABLED=1 go test -race ./...'
