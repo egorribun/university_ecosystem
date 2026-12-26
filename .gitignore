@@ -449,7 +449,6 @@ artifacts/
 !.agents/hooks.json
 !.agents/hooks/
 !.agents/plugins/
-!.agents/skills/
 !verify_harness.py
 
 # Ephemeral agent caches and transient runtime state

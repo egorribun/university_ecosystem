@@ -123,6 +123,4 @@ history. The audit index records the private rescue bundle and its recovery proc
 Update the canonical source before you adjust summaries or translations. Keep commands, versions and
 configuration descriptions aligned with the executable configuration. Change a generated document
 through its generator, and verify the output. Record runtime results with their source revision and
-scope; a historical pass does not certify a later checkout. The vendored skill catalog under
-`.agents/skills/` keeps the upstream guidance; the current task and repository instructions decide how
-it applies here.
+scope; a historical pass does not certify a later checkout.
