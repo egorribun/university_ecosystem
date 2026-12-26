@@ -71833,8 +71833,8 @@ _HELMPLATFORM_PINS = {
             " 37 77 3c cc c3 ae bb 83 2a 0a 20 69 c6 c1 72 4d"
         ),
         bytes.fromhex(
-            "f5 4b 30 0c 94 a8 9e 83 4f 49 d7 32 21 4f d1 3e"
-            " a9 6a 48 97 da 44 f4 98 90 a4 24 7c bd 0a 8c c3"
+            "f1 32 cf 85 4c 8e 35 41 ff 7a 1a 3b ab da 07 f9"
+            " 40 59 0b f3 3e cd be 9a 7c 64 00 01 52 53 fb 6b"
         ),
     ),
     "docker-compose.yml": (
@@ -72388,6 +72388,7 @@ _HELMPLATFORM_REVERSALS = {
         ),
         (
             (
+                b"  enabled: false  # Global master switch (set true in clusters with KEDA operator installed)\n"
                 b"\n"
                 b"  # The NetworkPolicy peer of the KEDA operator, which reads queue lag from the\n"
                 b"  # in-chart NATS monitoring port and Redis. NATS serves monitoring without a\n"
@@ -72398,14 +72399,14 @@ _HELMPLATFORM_REVERSALS = {
                 b"    podSelector:\n"
                 b"      app: keda-operator\n"
                 b"\n"
+                b"  redisAuth:\n"
+                b"    enabled: true\n"
             ),
             (
+                b"  enabled: false  # Global master switch (set true in clusters with KEDA operator installed)\n"
                 b"\n"
-                b"  natsAuth:\n"
-                b"    enabled: false\n"
-                b'    secretName: "nats-credentials"  # pragma: allowlist secret\n'
-                b'    secretTokenKey: "nats-token"  # pragma: allowlist secret\n'
-                b"\n"
+                b"  redisAuth:\n"
+                b"    enabled: true\n"
             ),
         ),
         (

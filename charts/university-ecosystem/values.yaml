@@ -951,11 +951,6 @@ temporal:
 keda:
   enabled: false  # Global master switch (set true in clusters with KEDA operator installed)
 
-  redisAuth:
-    enabled: true
-    secretName: "redis-credentials"
-    secretPasswordKey: "redis-password"
-
   # The NetworkPolicy peer of the KEDA operator, which reads queue lag from the
   # in-chart NATS monitoring port and Redis. NATS serves monitoring without a
   # credential, so the NATS scaler takes none.
@@ -964,6 +959,16 @@ keda:
       kubernetes.io/metadata.name: keda
     podSelector:
       app: keda-operator
+
+  redisAuth:
+    enabled: true
+    secretName: "redis-credentials"
+    secretPasswordKey: "redis-password"
+
+  natsAuth:
+    enabled: false
+    secretName: "nats-credentials"  # pragma: allowlist secret
+    secretTokenKey: "nats-token"  # pragma: allowlist secret
 
   backend:
     enabled: true
