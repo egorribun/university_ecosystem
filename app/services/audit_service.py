@@ -534,7 +534,11 @@ class SecureAuditService:
         digest: str,
         scheme: AuditSignatureScheme,
     ) -> bytes | None:
-        """Verify with Rust when available and constant-time Python fallback."""
+        """Return the matching key; the native verifier, when present, can refuse.
+
+        Both implementations compare the same HMAC. A refusal by either one is
+        final, and without the extension the Python comparison decides alone.
+        """
         try:
             import rust_ext
 
@@ -543,7 +547,10 @@ class SecureAuditService:
                 keys_str, data, digest
             )
         except (RuntimeError, ImportError, OSError, UnicodeDecodeError):
-            rust_valid = False
+            rust_valid = None
+
+        if rust_valid is False:
+            return None
 
         def matches_key(signing_key: bytes) -> bool:
             if scheme == "canonical_v2":
@@ -555,14 +562,6 @@ class SecureAuditService:
             else:
                 expected = hmac.new(signing_key, data.encode(), sha256).hexdigest()
             return hmac.compare_digest(digest, expected)
-
-        if rust_valid:
-            for signing_key in self._signing_keys:
-                if matches_key(signing_key):
-                    return signing_key
-            # A positive native result followed by a failed constant-time key
-            # check is rejected instead of accepting a disagreement.
-            return None
 
         for signing_key in self._signing_keys:
             if matches_key(signing_key):
