@@ -152,12 +152,14 @@ describe("InstallPrompt", () => {
 
     await user.click(screen.getByText("system:installPrompt.install"))
 
-    await waitFor(() => {
-      expect((event as unknown as { prompt: ReturnType<typeof vi.fn> }).prompt).toHaveBeenCalled()
+    await act(async () => {
+      await Promise.resolve()
+      await Promise.resolve()
+      await Promise.resolve()
     })
-    await waitFor(() => {
-      expect(screen.queryByText("system:installPrompt.installTitle")).not.toBeInTheDocument()
-    })
+
+    expect((event as unknown as { prompt: ReturnType<typeof vi.fn> }).prompt).toHaveBeenCalled()
+    expect(screen.queryByText("system:installPrompt.installTitle")).not.toBeInTheDocument()
   })
 
   it("hides the panel after a dismissed install prompt and remembers the choice", async () => {
@@ -167,9 +169,13 @@ describe("InstallPrompt", () => {
 
     await user.click(screen.getByText("system:installPrompt.install"))
 
-    await waitFor(() => {
-      expect(screen.queryByText("system:installPrompt.installTitle")).not.toBeInTheDocument()
+    await act(async () => {
+      await Promise.resolve()
+      await Promise.resolve()
+      await Promise.resolve()
     })
+
+    expect(screen.queryByText("system:installPrompt.installTitle")).not.toBeInTheDocument()
     expect((event as unknown as { prompt: ReturnType<typeof vi.fn> }).prompt).toHaveBeenCalled()
     expect(window.localStorage.getItem("ecosystem.pwa.install.dismissedAt")).not.toBeNull()
   })
@@ -186,9 +192,13 @@ describe("InstallPrompt", () => {
     })
     await user.click(screen.getByText("system:installPrompt.install"))
 
-    await waitFor(() => {
-      expect(screen.queryByText("system:installPrompt.installTitle")).not.toBeInTheDocument()
+    await act(async () => {
+      await Promise.resolve()
+      await Promise.resolve()
+      await Promise.resolve()
     })
+
+    expect(screen.queryByText("system:installPrompt.installTitle")).not.toBeInTheDocument()
     expect(window.localStorage.getItem("ecosystem.pwa.install.dismissedAt")).not.toBeNull()
   })
 
@@ -223,17 +233,23 @@ describe("InstallPrompt", () => {
     const first = render(<InstallPrompt />)
     await fireBeforeInstallPrompt("dismissed")
     await user.click(screen.getByText("system:installPrompt.install"))
-    await waitFor(() => {
-      expect(screen.queryByText("system:installPrompt.installTitle")).not.toBeInTheDocument()
+    await act(async () => {
+      await Promise.resolve()
+      await Promise.resolve()
+      await Promise.resolve()
     })
+    expect(screen.queryByText("system:installPrompt.installTitle")).not.toBeInTheDocument()
     first.unmount()
 
     render(<InstallPrompt />)
     await fireBeforeInstallPrompt("accepted")
     await user.click(screen.getByText("system:installPrompt.install"))
-    await waitFor(() => {
-      expect(screen.queryByText("system:installPrompt.installTitle")).not.toBeInTheDocument()
+    await act(async () => {
+      await Promise.resolve()
+      await Promise.resolve()
+      await Promise.resolve()
     })
+    expect(screen.queryByText("system:installPrompt.installTitle")).not.toBeInTheDocument()
 
     expect(getItem).toHaveBeenCalled()
     expect(setItem).toHaveBeenCalled()
@@ -250,9 +266,7 @@ describe("InstallPrompt", () => {
 
     await user.click(screen.getByText("system:installPrompt.later"))
 
-    await waitFor(() => {
-      expect(screen.queryByText("system:installPrompt.installTitle")).not.toBeInTheDocument()
-    })
+    expect(screen.queryByText("system:installPrompt.installTitle")).not.toBeInTheDocument()
     expect(window.localStorage.getItem("ecosystem.pwa.install.dismissedAt")).not.toBeNull()
   })
 
@@ -263,9 +277,7 @@ describe("InstallPrompt", () => {
 
     await user.click(screen.getByRole("button", { name: "system:installPrompt.closeOffer" }))
 
-    await waitFor(() => {
-      expect(screen.queryByText("system:installPrompt.installTitle")).not.toBeInTheDocument()
-    })
+    expect(screen.queryByText("system:installPrompt.installTitle")).not.toBeInTheDocument()
   })
 
   it("dismisses the push panel via its close button and persists the dismissal", async () => {

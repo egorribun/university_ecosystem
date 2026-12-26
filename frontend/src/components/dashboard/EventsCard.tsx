@@ -279,20 +279,19 @@ const EventsCardContent = memo(function EventsCardContent({
                           aria-hidden="true"
                           className="flex flex-wrap items-center gap-2"
                         >
-                          {!isNaN(e.d.getTime()) && timeZone && (
-                            <span className="text-sm font-medium tabular-nums text-brand">
-                              {formatCampusDate(
-                                e.d,
-                                {
-                                  hour: "2-digit",
-                                  minute: "2-digit",
-                                  hour12: false,
-                                },
-                                language === "ru" ? "ru-RU" : "en-US",
-                                timeZone
-                              )}
-                            </span>
-                          )}
+                          <span className="text-sm font-medium tabular-nums text-brand">
+                            {formatCampusDate(
+                              e.d,
+                              {
+                                hour: "2-digit",
+                                minute: "2-digit",
+                                hour12: false,
+                              },
+                              // Both interface languages write a 24-hour time the same way.
+                              "ru-RU",
+                              timeZone
+                            )}
+                          </span>
                           {/* Flex gaps are not text: a space keeps the time and location apart for the description. */}{" "}
                           {/* The standard small outline chip, as on ScheduleCard. Its label
                               span is the flex item that has to clip: an ellipsis set on the

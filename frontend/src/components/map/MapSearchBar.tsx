@@ -195,7 +195,6 @@ export function MapSearchBar({
           blurTimeoutRef.current = null
         }
         setQuery("")
-        setActiveIdx(null)
         skipNextBlurCloseRef.current = true
         blurSearchInput(inputRef.current)
       })
@@ -219,7 +218,6 @@ export function MapSearchBar({
         if (e.key === "Escape" && query) {
           e.preventDefault()
           setQuery("")
-          setActiveIdx(null)
         }
         return
       }
@@ -247,7 +245,6 @@ export function MapSearchBar({
         case "Escape":
           e.preventDefault()
           setQuery("")
-          setActiveIdx(null)
           break
       }
     },
@@ -313,7 +310,6 @@ export function MapSearchBar({
                 blurTimeoutRef.current = null
               }
               setQuery("")
-              setActiveIdx(null)
               focusSearchInput(inputRef.current)
             }}
             className="absolute right-0 top-1/2 flex size-11 -translate-y-1/2 items-center justify-center rounded-full hover:bg-[var(--bg-surface-hover)]"

@@ -117,7 +117,6 @@ export default function InstallPrompt() {
   const prefersReducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)")
   const userId = user?.id
   const [deferredPrompt, setDeferredPrompt] = useState<BeforeInstallPromptEvent | null>(null)
-  const [installVisible, setInstallVisible] = useState(false)
   const [pushVisibleForUserId, setPushVisibleForUserId] = useState<string | null>(null)
   const [installing, setInstalling] = useState(false)
   const [updateToastOpen, setUpdateToastOpen] = useState(false)
@@ -184,7 +183,6 @@ export default function InstallPrompt() {
 
       event.preventDefault()
       setDeferredPrompt(event as BeforeInstallPromptEvent)
-      setInstallVisible(true)
     }
 
     window.addEventListener("beforeinstallprompt", handleBeforeInstallPrompt)
@@ -199,7 +197,6 @@ export default function InstallPrompt() {
 
     const onAppInstalled = () => {
       clearDismissed(PWA_DISMISS_STORAGE_KEY)
-      setInstallVisible(false)
       setDeferredPrompt(null)
     }
 
@@ -250,18 +247,15 @@ export default function InstallPrompt() {
       const choice = await prompt.userChoice
       if (choice.outcome === "accepted") {
         clearDismissed(PWA_DISMISS_STORAGE_KEY)
-        setInstallVisible(false)
         setDeferredPrompt(null)
       } else {
         installSuppressUntilRef.current = Date.now() + DISMISS_TTL
         rememberDismiss(PWA_DISMISS_STORAGE_KEY)
-        setInstallVisible(false)
         setDeferredPrompt(null)
       }
     } catch {
       installSuppressUntilRef.current = Date.now() + DISMISS_TTL
       rememberDismiss(PWA_DISMISS_STORAGE_KEY)
-      setInstallVisible(false)
       setDeferredPrompt(null)
     } finally {
       setInstalling(false)
@@ -271,7 +265,6 @@ export default function InstallPrompt() {
   const handleInstallDismiss = useCallback(() => {
     installSuppressUntilRef.current = Date.now() + DISMISS_TTL
     rememberDismiss(PWA_DISMISS_STORAGE_KEY)
-    setInstallVisible(false)
     setDeferredPrompt(null)
   }, [])
 
@@ -303,7 +296,7 @@ export default function InstallPrompt() {
     setUpdateToastOpen(false)
   }, [])
 
-  const showInstallPanel = installVisible && Boolean(deferredPrompt)
+  const showInstallPanel = Boolean(deferredPrompt)
   // Under VITE_LHCI=true (mock-auth Lighthouse builds
   // only — tree-shaken from prod by Rolldown DCE), suppress the push-permission
   // panel. The push panel's permission-state branch (default → granted-with-
@@ -319,16 +312,14 @@ export default function InstallPrompt() {
     Boolean(userId) &&
     pushSupported &&
     notificationPermission === "default" &&
-    (typeof window === "undefined" ||
-      !/^\/(?:login|register)(?:\/|$)/.test(window.location.pathname)) &&
+    // The owner above is only ever set in the browser, so the server stops before here.
+    !/^\/(?:login|register)(?:\/|$)/.test(window.location.pathname) &&
     import.meta.env.VITE_LHCI !== "true"
   const shouldRenderPrompt = showInstallPanel || showPushPanel
 
   useEffect(() => {
-    if (!shouldRenderPrompt) {
-      setVisualViewportPanel(null)
-      return
-    }
+    // A position left from an earlier showing is measured again below.
+    if (!shouldRenderPrompt) return
     if (!window.visualViewport) return
     const viewport = window.visualViewport
     const updatePosition = () => {
