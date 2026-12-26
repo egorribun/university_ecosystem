@@ -189,19 +189,35 @@ async function registerServiceWorkerOnce(
       showUpdateAvailable(waitingWorker)
     }
 
+    const observedWorkers = new WeakSet<ServiceWorker>()
+    const observeInstallingWorker = (worker: ServiceWorker | null | undefined) => {
+      if (!worker || observedWorkers.has(worker)) return
+      observedWorkers.add(worker)
+
+      if (worker.state === "installed") {
+        if (serviceWorkerContainer.controller) {
+          showUpdateAvailable(worker)
+        }
+        return
+      }
+
+      if (typeof worker.addEventListener !== "function") return
+
+      const onStateChange = () => {
+        if (worker.state === "installed" && serviceWorkerContainer.controller) {
+          showUpdateAvailable(worker)
+          worker.removeEventListener("statechange", onStateChange)
+        }
+      }
+
+      worker.addEventListener("statechange", onStateChange)
+    }
+
+    observeInstallingWorker(registration.installing)
+
     if (registration && typeof registration.addEventListener === "function") {
       registration.addEventListener("updatefound", () => {
-        const sw = registration.installing
-        if (!sw) return
-
-        const onStateChange = () => {
-          if (sw.state === "installed" && serviceWorkerContainer.controller) {
-            showUpdateAvailable(sw)
-            sw.removeEventListener("statechange", onStateChange)
-          }
-        }
-
-        sw.addEventListener("statechange", onStateChange)
+        observeInstallingWorker(registration.installing)
       })
     }
 

@@ -208,4 +208,173 @@ describe("registerServiceWorker edge cases", () => {
     expect(updates).toHaveLength(0)
     expect(reloadMock).not.toHaveBeenCalled()
   })
+
+  it("announces an update once when an already-installing worker reaches installed with a controller", async () => {
+    const initialController = { postMessage: vi.fn() }
+    const installingWorker = Object.assign(new EventTarget(), {
+      state: "installing",
+      postMessage: vi.fn(),
+    })
+    const registration = Object.assign(new EventTarget(), {
+      active: initialController,
+      waiting: null as object | null,
+      installing: installingWorker as object | null,
+    })
+    const container = Object.assign(new EventTarget(), {
+      controller: initialController as object | null,
+      ready: Promise.resolve(registration),
+      register: vi.fn().mockResolvedValue(registration),
+    })
+    vi.stubGlobal("navigator", { serviceWorker: container, onLine: true })
+
+    const updates: ServiceWorkerUpdateEventDetail[] = []
+    window.addEventListener(PWA_REFRESH_EVENT, (event) => {
+      if (event instanceof CustomEvent) {
+        updates.push(event.detail as ServiceWorkerUpdateEventDetail)
+      }
+    })
+
+    await registerServiceWorker("/sw-already-installing.js")
+    expect(updates).toHaveLength(0)
+    expect(installingWorker.postMessage).not.toHaveBeenCalled()
+
+    installingWorker.state = "installed"
+    registration.installing = null
+    registration.waiting = installingWorker
+    installingWorker.dispatchEvent(new Event("statechange"))
+
+    expect(updates).toHaveLength(1)
+    expect(installingWorker.postMessage).not.toHaveBeenCalled()
+
+    await updates[0]!.update()
+    expect(installingWorker.postMessage).toHaveBeenCalledTimes(1)
+    expect(installingWorker.postMessage).toHaveBeenCalledWith({
+      type: SERVICE_WORKER_MESSAGE_TYPES.SKIP_WAITING,
+    })
+  })
+
+  it("observes an already-installing worker only once even if updatefound also fires for it", async () => {
+    const initialController = { postMessage: vi.fn() }
+    const installingWorker = Object.assign(new EventTarget(), {
+      state: "installing",
+      postMessage: vi.fn(),
+    })
+    const addEventListenerSpy = vi.spyOn(installingWorker, "addEventListener")
+    const registration = Object.assign(new EventTarget(), {
+      active: initialController,
+      waiting: null as object | null,
+      installing: installingWorker as object | null,
+    })
+    const container = Object.assign(new EventTarget(), {
+      controller: initialController as object | null,
+      ready: Promise.resolve(registration),
+      register: vi.fn().mockResolvedValue(registration),
+    })
+    vi.stubGlobal("navigator", { serviceWorker: container, onLine: true })
+
+    const updates: ServiceWorkerUpdateEventDetail[] = []
+    window.addEventListener(PWA_REFRESH_EVENT, (event) => {
+      if (event instanceof CustomEvent) {
+        updates.push(event.detail as ServiceWorkerUpdateEventDetail)
+      }
+    })
+
+    await registerServiceWorker("/sw-already-installing-updatefound.js")
+    const statechangeCountAfterRegister = addEventListenerSpy.mock.calls.filter(
+      ([type]) => type === "statechange"
+    ).length
+
+    registration.dispatchEvent(new Event("updatefound"))
+    const statechangeCountAfterUpdateFound = addEventListenerSpy.mock.calls.filter(
+      ([type]) => type === "statechange"
+    ).length
+    expect(statechangeCountAfterUpdateFound).toBe(statechangeCountAfterRegister)
+
+    installingWorker.state = "installed"
+    registration.installing = null
+    registration.waiting = installingWorker
+    installingWorker.dispatchEvent(new Event("statechange"))
+
+    expect(updates).toHaveLength(1)
+  })
+
+  it("announces immediately if registration.installing is already installed with a controller and stays silent without a controller", async () => {
+    const updates: ServiceWorkerUpdateEventDetail[] = []
+    window.addEventListener(PWA_REFRESH_EVENT, (event) => {
+      if (event instanceof CustomEvent) {
+        updates.push(event.detail as ServiceWorkerUpdateEventDetail)
+      }
+    })
+
+    const initialController = { postMessage: vi.fn() }
+    const installedWithController = Object.assign(new EventTarget(), {
+      state: "installed",
+      postMessage: vi.fn(),
+    })
+    const regWithController = Object.assign(new EventTarget(), {
+      active: initialController,
+      waiting: null as object | null,
+      installing: installedWithController as object | null,
+    })
+    const containerWithController = Object.assign(new EventTarget(), {
+      controller: initialController as object | null,
+      ready: Promise.resolve(regWithController),
+      register: vi.fn().mockResolvedValue(regWithController),
+    })
+    vi.stubGlobal("navigator", { serviceWorker: containerWithController, onLine: true })
+
+    await registerServiceWorker("/sw-installing-already-installed.js")
+    expect(updates).toHaveLength(1)
+    expect(installedWithController.postMessage).not.toHaveBeenCalled()
+
+    updates.length = 0
+    clearPendingServiceWorkerUpdate(getPendingServiceWorkerUpdate())
+
+    const installedWithoutController = Object.assign(new EventTarget(), {
+      state: "installed",
+      postMessage: vi.fn(),
+    })
+    const regInstalledNoController = Object.assign(new EventTarget(), {
+      active: null,
+      waiting: null as object | null,
+      installing: installedWithoutController as object | null,
+    })
+    const containerInstalledNoController = Object.assign(new EventTarget(), {
+      controller: null as object | null,
+      ready: Promise.resolve(regInstalledNoController),
+      register: vi.fn().mockResolvedValue(regInstalledNoController),
+    })
+    vi.stubGlobal("navigator", { serviceWorker: containerInstalledNoController, onLine: true })
+
+    await registerServiceWorker("/sw-installing-already-installed-no-controller.js")
+    expect(updates).toHaveLength(0)
+
+    updates.length = 0
+    clearPendingServiceWorkerUpdate(getPendingServiceWorkerUpdate())
+
+    const installingWithoutController = Object.assign(new EventTarget(), {
+      state: "installing",
+      postMessage: vi.fn(),
+    })
+    const regInstallingNoController = Object.assign(new EventTarget(), {
+      active: null,
+      waiting: null as object | null,
+      installing: installingWithoutController as object | null,
+    })
+    const containerInstallingNoController = Object.assign(new EventTarget(), {
+      controller: null as object | null,
+      ready: Promise.resolve(regInstallingNoController),
+      register: vi.fn().mockResolvedValue(regInstallingNoController),
+    })
+    vi.stubGlobal("navigator", { serviceWorker: containerInstallingNoController, onLine: true })
+
+    await registerServiceWorker("/sw-already-installing-no-controller.js")
+    expect(updates).toHaveLength(0)
+
+    installingWithoutController.state = "installed"
+    regInstallingNoController.installing = null
+    regInstallingNoController.waiting = installingWithoutController
+    installingWithoutController.dispatchEvent(new Event("statechange"))
+    expect(updates).toHaveLength(0)
+  })
 })
