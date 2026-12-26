@@ -167,3 +167,15 @@ calls them must treat that as the integration being unavailable. The user fields
 `spotify_connected`, `spotify_display_name` and `spotify_is_connected` are gone
 from the user responses; a client treats a missing field as not connected. This
 exception does not authorize other breaking v1 changes.
+
+## One-time v1 removal exception: unused operations (2026-12-26)
+
+The owner decided to remove operations of the existing v1 API that the site never
+calls, together with the code only they used. A removed operation is no longer
+served (HTTP 404, or HTTP 405 where another method of the same path remains), and
+no replacement is offered. Removed:
+
+- `GET /api/v1/admin/audit/time-travel` (also without the `/api/v1` prefix).
+
+This exception is limited to the operations listed here and does not authorize
+other breaking v1 changes.

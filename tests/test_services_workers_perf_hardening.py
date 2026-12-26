@@ -788,52 +788,6 @@ async def test_perf_009_dlq_quarantine_expired_uses_batched_update(
 
 
 # ---------------------------------------------------------------------------
-#  verify_chain_integrity batches queries & reconstruct_state avoids 2x scan
-# ---------------------------------------------------------------------------
-
-
-@pytest.mark.asyncio
-async def test_perf_016_audit_reconstruct_state_does_not_rescan_db() -> None:
-    from app.services.audit_service import SecureAuditService
-
-    svc = SecureAuditService(signing_keys=[b"test-audit-key-32-bytes-minimum!"])
-    now = dt.datetime.now(dt.UTC)
-    agg_id = str(uuid.uuid4())
-    ev = SimpleNamespace(
-        id=uuid.uuid4(),
-        aggregate_type="schedule",
-        aggregate_id=agg_id,
-        event_type="SCHEDULE_CREATED",
-        payload={"subject": "Math"},
-        metadata_={"audit_chain": True},
-        version=1,
-        sequence_number=1,
-        prev_hash="0" * 64,
-        hash="",
-        created_at=now,
-    )
-    canonical = svc._canonicalize_stored_event(cast(Any, ev))
-    ev.hash = svc.compute_event_hash(ev.prev_hash, canonical, now.isoformat())
-
-    res = MagicMock()
-    res.scalars.return_value.all.return_value = [ev]
-    db = MagicMock()
-    db.execute = AsyncMock(return_value=res)
-
-    state, count, is_valid = await svc.reconstruct_state(
-        db,
-        aggregate_type="schedule",
-        aggregate_id=agg_id,
-        target_timestamp=now + dt.timedelta(seconds=1),
-        verify_chain=True,
-    )
-    assert count == 1
-    assert is_valid is True
-    assert state is not None
-    assert db.execute.await_count == 1
-
-
-# ---------------------------------------------------------------------------
 #  NewsRepository.get_analytics_data avoids cartesian join &
 #            GraphQL skips COUNT(*) unless selected + bounds schedule
 # ---------------------------------------------------------------------------

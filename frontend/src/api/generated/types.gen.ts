@@ -2778,46 +2778,6 @@ export type TeacherLinkOut = {
 }
 
 /**
- * TimeTravelResponse
- */
-export type TimeTravelResponse = {
-  /**
-   * Aggregate Id
-   */
-  aggregate_id: string
-  /**
-   * Aggregate Type
-   */
-  aggregate_type: string
-  /**
-   * Chain Integrity Valid
-   */
-  chain_integrity_valid: boolean
-  /**
-   * Events Replayed
-   */
-  events_replayed: number
-  /**
-   * State At Timestamp
-   */
-  state_at_timestamp: {
-    [key: string]: unknown
-  } | null
-  /**
-   * Tampered Event Id
-   */
-  tampered_event_id?: string | null
-  /**
-   * Target Timestamp
-   */
-  target_timestamp: string
-  /**
-   * Version At Timestamp
-   */
-  version_at_timestamp?: number | null
-}
-
-/**
  * TokenWithProfile
  */
 export type TokenWithProfile = {
@@ -3653,64 +3613,6 @@ export type ListAuditLogsAdminAuditGetResponses = {
 export type ListAuditLogsAdminAuditGetResponse =
   ListAuditLogsAdminAuditGetResponses[keyof ListAuditLogsAdminAuditGetResponses]
 
-export type GetTimeTravelStateAdminAuditTimeTravelGetData = {
-  body?: never
-  path?: never
-  query: {
-    /**
-     * Aggregate Type
-     *
-     * Aggregate type: 'schedule', 'grade', 'user', 'assessment'
-     */
-    aggregate_type: string
-    /**
-     * Aggregate Id
-     *
-     * UUID of the aggregate entity
-     */
-    aggregate_id: string
-    /**
-     * Target Timestamp
-     *
-     * Target timestamp in ISO format
-     */
-    target_timestamp?: string | null
-    /**
-     * Timestamp
-     *
-     * Target timestamp alias
-     */
-    timestamp?: string | null
-    /**
-     * Verify Chain
-     *
-     * Verify HMAC chain integrity up to target timestamp
-     */
-    verify_chain?: boolean
-  }
-  url: "/admin/audit/time-travel"
-}
-
-export type GetTimeTravelStateAdminAuditTimeTravelGetErrors = {
-  /**
-   * Validation Error
-   */
-  422: HttpValidationError
-}
-
-export type GetTimeTravelStateAdminAuditTimeTravelGetError =
-  GetTimeTravelStateAdminAuditTimeTravelGetErrors[keyof GetTimeTravelStateAdminAuditTimeTravelGetErrors]
-
-export type GetTimeTravelStateAdminAuditTimeTravelGetResponses = {
-  /**
-   * Successful Response
-   */
-  200: TimeTravelResponse
-}
-
-export type GetTimeTravelStateAdminAuditTimeTravelGetResponse =
-  GetTimeTravelStateAdminAuditTimeTravelGetResponses[keyof GetTimeTravelStateAdminAuditTimeTravelGetResponses]
-
 export type ListFeatureFlagsAdminFeatureFlagsGetData = {
   body?: never
   path?: never
@@ -3792,64 +3694,6 @@ export type ListAuditLogsApiV1AdminAuditGetResponses = {
 
 export type ListAuditLogsApiV1AdminAuditGetResponse =
   ListAuditLogsApiV1AdminAuditGetResponses[keyof ListAuditLogsApiV1AdminAuditGetResponses]
-
-export type GetTimeTravelStateApiV1AdminAuditTimeTravelGetData = {
-  body?: never
-  path?: never
-  query: {
-    /**
-     * Aggregate Type
-     *
-     * Aggregate type: 'schedule', 'grade', 'user', 'assessment'
-     */
-    aggregate_type: string
-    /**
-     * Aggregate Id
-     *
-     * UUID of the aggregate entity
-     */
-    aggregate_id: string
-    /**
-     * Target Timestamp
-     *
-     * Target timestamp in ISO format
-     */
-    target_timestamp?: string | null
-    /**
-     * Timestamp
-     *
-     * Target timestamp alias
-     */
-    timestamp?: string | null
-    /**
-     * Verify Chain
-     *
-     * Verify HMAC chain integrity up to target timestamp
-     */
-    verify_chain?: boolean
-  }
-  url: "/api/v1/admin/audit/time-travel"
-}
-
-export type GetTimeTravelStateApiV1AdminAuditTimeTravelGetErrors = {
-  /**
-   * Validation Error
-   */
-  422: HttpValidationError
-}
-
-export type GetTimeTravelStateApiV1AdminAuditTimeTravelGetError =
-  GetTimeTravelStateApiV1AdminAuditTimeTravelGetErrors[keyof GetTimeTravelStateApiV1AdminAuditTimeTravelGetErrors]
-
-export type GetTimeTravelStateApiV1AdminAuditTimeTravelGetResponses = {
-  /**
-   * Successful Response
-   */
-  200: TimeTravelResponse
-}
-
-export type GetTimeTravelStateApiV1AdminAuditTimeTravelGetResponse =
-  GetTimeTravelStateApiV1AdminAuditTimeTravelGetResponses[keyof GetTimeTravelStateApiV1AdminAuditTimeTravelGetResponses]
 
 export type ListFeatureFlagsApiV1AdminFeatureFlagsGetData = {
   body?: never

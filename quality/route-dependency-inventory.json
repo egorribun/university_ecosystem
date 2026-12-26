@@ -9,19 +9,6 @@
         "FromDishka[SecureAuditService]",
         "inject"
       ],
-      "id": "app.api.admin.audit:get_time_travel_state:GET:/time-travel",
-      "legacy_dependencies": [],
-      "ownership": "canonical_dishka"
-    },
-    {
-      "dishka_dependencies": [
-        "app.api.deps.auth.get_current_admin_user_from_dishka"
-      ],
-      "dishka_signals": [
-        "FromDishka[AsyncDatabaseSession]",
-        "FromDishka[SecureAuditService]",
-        "inject"
-      ],
       "id": "app.api.admin.audit:list_audit_logs:GET:",
       "legacy_dependencies": [],
       "ownership": "canonical_dishka"
@@ -1858,7 +1845,7 @@
   ],
   "schema_version": 1,
   "summary": {
-    "canonical_dishka": 143,
+    "canonical_dishka": 142,
     "public_no_db": 10,
     "websocket_session": 1,
     "worker_internal": 2

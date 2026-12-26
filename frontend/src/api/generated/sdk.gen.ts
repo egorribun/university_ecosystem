@@ -221,12 +221,6 @@ import type {
   GetTeacherAccountsApiV1ScheduleTeacherAccountsGetData,
   GetTeacherAccountsApiV1ScheduleTeacherAccountsGetErrors,
   GetTeacherAccountsApiV1ScheduleTeacherAccountsGetResponses,
-  GetTimeTravelStateAdminAuditTimeTravelGetData,
-  GetTimeTravelStateAdminAuditTimeTravelGetErrors,
-  GetTimeTravelStateAdminAuditTimeTravelGetResponses,
-  GetTimeTravelStateApiV1AdminAuditTimeTravelGetData,
-  GetTimeTravelStateApiV1AdminAuditTimeTravelGetErrors,
-  GetTimeTravelStateApiV1AdminAuditTimeTravelGetResponses,
   GetUnlinkedTeachersApiV1ScheduleUnlinkedTeachersGetData,
   GetUnlinkedTeachersApiV1ScheduleUnlinkedTeachersGetErrors,
   GetUnlinkedTeachersApiV1ScheduleUnlinkedTeachersGetResponses,
@@ -507,29 +501,6 @@ export const listAuditLogsAdminAuditGet = <ThrowOnError extends boolean = false>
   })
 
 /**
- * Get Time Travel State
- *
- * Reconstruct state of an aggregate entity at a target timestamp in history.
- */
-export const getTimeTravelStateAdminAuditTimeTravelGet = <ThrowOnError extends boolean = false>(
-  options: Options<GetTimeTravelStateAdminAuditTimeTravelGetData, ThrowOnError>
-): RequestResult<
-  GetTimeTravelStateAdminAuditTimeTravelGetResponses,
-  GetTimeTravelStateAdminAuditTimeTravelGetErrors,
-  ThrowOnError
-> =>
-  (options.client ?? client).get<
-    GetTimeTravelStateAdminAuditTimeTravelGetResponses,
-    GetTimeTravelStateAdminAuditTimeTravelGetErrors,
-    ThrowOnError
-  >({
-    responseType: "json",
-    security: [{ scheme: "bearer", type: "http" }],
-    url: "/admin/audit/time-travel",
-    ...options,
-  })
-
-/**
  * List Feature Flags
  *
  * List registered flags and their effective read-only evaluations.
@@ -572,31 +543,6 @@ export const listAuditLogsApiV1AdminAuditGet = <ThrowOnError extends boolean = f
     responseType: "json",
     security: [{ scheme: "bearer", type: "http" }],
     url: "/api/v1/admin/audit",
-    ...options,
-  })
-
-/**
- * Get Time Travel State
- *
- * Reconstruct state of an aggregate entity at a target timestamp in history.
- */
-export const getTimeTravelStateApiV1AdminAuditTimeTravelGet = <
-  ThrowOnError extends boolean = false,
->(
-  options: Options<GetTimeTravelStateApiV1AdminAuditTimeTravelGetData, ThrowOnError>
-): RequestResult<
-  GetTimeTravelStateApiV1AdminAuditTimeTravelGetResponses,
-  GetTimeTravelStateApiV1AdminAuditTimeTravelGetErrors,
-  ThrowOnError
-> =>
-  (options.client ?? client).get<
-    GetTimeTravelStateApiV1AdminAuditTimeTravelGetResponses,
-    GetTimeTravelStateApiV1AdminAuditTimeTravelGetErrors,
-    ThrowOnError
-  >({
-    responseType: "json",
-    security: [{ scheme: "bearer", type: "http" }],
-    url: "/api/v1/admin/audit/time-travel",
     ...options,
   })
 
