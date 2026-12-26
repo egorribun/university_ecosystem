@@ -361,6 +361,7 @@ async def test_api_024_dlq_supports_offset_and_uses_dlq_not_found_key() -> None:
         await dlq_api.retry_dlq_job.__dishka_orig_func__(
             job_id=999,
             db=db,
+            broker=MagicMock(),
             locale="en",
             _=cast(Any, SimpleNamespace(id=uuid.uuid4())),
         )

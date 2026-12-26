@@ -412,19 +412,22 @@ class DeadLetterQueue:
 
         return job
 
-    async def get_jobs_ready_for_retry(self, limit: int = 10) -> list[DeadLetterJob]:
+    async def get_jobs_ready_for_retry(
+        self, limit: int = 10, *, job_id: int | None = None
+    ) -> list[DeadLetterJob]:
         """Get jobs that are ready to be retried."""
         now = datetime.now(UTC)
 
+        statement = select(DeadLetterJob).where(
+            DeadLetterJob.status.in_(
+                [JobStatus.PENDING.value, JobStatus.RETRYING.value]
+            ),
+            DeadLetterJob.next_retry_at <= now,
+        )
+        if job_id is not None:
+            statement = statement.where(DeadLetterJob.id == job_id)
         result = await self.session.execute(
-            select(DeadLetterJob)
-            .where(
-                DeadLetterJob.status.in_(
-                    [JobStatus.PENDING.value, JobStatus.RETRYING.value]
-                ),
-                DeadLetterJob.next_retry_at <= now,
-            )
-            .order_by(DeadLetterJob.next_retry_at)
+            statement.order_by(DeadLetterJob.next_retry_at)
             .limit(limit)
             .with_for_update(skip_locked=True)
         )
@@ -679,6 +682,7 @@ class DeadLetterQueue:
         jitter: float = 0.5,
         force: bool = False,
         commit_each_batch: bool = False,
+        job_id: int | None = None,
     ) -> tuple[int, int]:
         """
         Automated recovery replay engine for DB-backed DeadLetterJob records.
@@ -726,7 +730,12 @@ class DeadLetterQueue:
                             )
                             break
 
-                    jobs = await self.get_jobs_ready_for_retry(limit=batch_size)
+                    if job_id is None:
+                        jobs = await self.get_jobs_ready_for_retry(limit=batch_size)
+                    else:
+                        jobs = await self.get_jobs_ready_for_retry(
+                            limit=batch_size, job_id=job_id
+                        )
                     if not jobs:
                         break
 

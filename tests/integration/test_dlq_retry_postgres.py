@@ -132,11 +132,20 @@ async def test_retry_completed_job_waits_for_worker_and_preserves_state(db_sessi
         assert worker_updated_at != due_at
 
         async def invoke_retry() -> Any:
+            from unittest.mock import AsyncMock, MagicMock
+
             try:
                 return await call_injected(
                     retry_dlq_job,
                     job_id=job_id,
-                    provides={"AsyncDatabaseSession": admin},
+                    provides={
+                        "AsyncDatabaseSession": admin,
+                        "NatsTaskBroker": MagicMock(
+                            replay_dead_letter=AsyncMock(
+                                side_effect=AssertionError("unexpected replay")
+                            )
+                        ),
+                    },
                     locale="en",
                     _=None,
                 )
