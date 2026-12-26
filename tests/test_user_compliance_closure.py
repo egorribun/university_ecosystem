@@ -865,24 +865,50 @@ async def test_export_leaves_out_what_identifies_other_people(
         "/users/me", headers=signed_in(person_token, "OwnBrowser/1.0")
     )
     assert own.status_code == 200, own.text
-    # A row whose actor account is gone, and one that carries context.
-    db_session.add(
-        models.DataAccessLog(
-            actor_user_id=None,
-            subject_user_id=person_id,
-            resource_type="profile",
-            resource_id=str(person_id),
-            action="export",
-            ip_address="198.51.100.77",
-            user_agent="GoneBrowser/1.0",
-            context={"operator": "removed account"},
-        )
+    # A row whose actor account is gone, one from another active account with
+    # context, and one own row carrying context.
+    db_session.add_all(
+        [
+            models.DataAccessLog(
+                actor_user_id=None,
+                subject_user_id=person_id,
+                resource_type="profile",
+                resource_id=str(person_id),
+                action="export",
+                ip_address="198.51.100.77",
+                user_agent="GoneBrowser/1.0",
+                context={"operator": "removed account"},
+            ),
+            models.DataAccessLog(
+                actor_user_id=viewer.id,
+                subject_user_id=person_id,
+                resource_type="profile",
+                resource_id=str(person_id),
+                action="support_view",
+                ip_address="198.51.100.88",
+                user_agent="SupportBrowser/2.0",
+                context={"reason": "support check"},
+                signature="sig-other-actor",
+            ),
+            models.DataAccessLog(
+                actor_user_id=person_id,
+                subject_user_id=person_id,
+                resource_type="profile",
+                resource_id=str(person_id),
+                action="self_check",
+                ip_address="198.51.100.10",
+                user_agent="OwnBrowser/1.0",
+                context={"note": "self check"},
+                signature="sig-own-actor",
+            ),
+        ]
     )
     await db_session.commit()
 
-    exported = await async_client.post(
+    first_export = await async_client.post(
         "/users/me/export", headers=signed_in(person_token, "OwnBrowser/1.0")
     )
+    assert first_export.status_code == 200, first_export.text
     # The export writes its own event after reading, so a second one lists it.
     exported = await async_client.post(
         "/users/me/export", headers=signed_in(person_token, "OwnBrowser/1.0")
@@ -893,19 +919,136 @@ async def test_export_leaves_out_what_identifies_other_people(
     own_rows = [row for row in rows if row["user_agent"] is not None]
     other_rows = [row for row in rows if row["user_agent"] is None]
     assert {row["user_agent"] for row in own_rows} == {"OwnBrowser/1.0"}
-    assert {row["action"] for row in own_rows} == {"read", "export"}
+    assert sorted(row["action"] for row in own_rows) == [
+        "export",
+        "read",
+        "self_check",
+    ]
     assert all(row["ip_address"] for row in own_rows)
-    assert sorted(row["action"] for row in other_rows) == ["export", "read"]
+    self_check_row = next(row for row in own_rows if row["action"] == "self_check")
+    assert self_check_row["context"] == {"note": "self check"}
+    assert self_check_row["ip_address"] == "198.51.100.10"
+    assert sorted(row["action"] for row in other_rows) == [
+        "export",
+        "read",
+        "support_view",
+    ]
     for row in other_rows:
         assert row["ip_address"] is None
         assert row["context"] is None
         assert row["resource_type"] == "profile"
         assert row["resource_id"] == str(person_id)
         assert row["created_at"]
+    for leaked in (
+        "ViewerBrowser/7.7",
+        "SupportBrowser/2.0",
+        "GoneBrowser/1.0",
+        "198.51.100.88",
+        "198.51.100.77",
+        "support check",
+        "removed account",
+        "sig-other-actor",
+        "sig-own-actor",
+        str(viewer.id),
+    ):
+        assert leaked not in exported.text
     # Only the answer is trimmed; the audit rows keep what they recorded.
-    stored = await db_session.scalars(
-        select(models.DataAccessLog.user_agent).where(
-            models.DataAccessLog.subject_user_id == person_id
+    stored = (
+        await db_session.execute(
+            select(
+                models.DataAccessLog.actor_user_id,
+                models.DataAccessLog.ip_address,
+                models.DataAccessLog.user_agent,
+                models.DataAccessLog.context,
+                models.DataAccessLog.signature,
+            ).where(models.DataAccessLog.subject_user_id == person_id)
         )
+    ).all()
+    stored_by_agent = {row.user_agent: row for row in stored}
+    assert {
+        "ViewerBrowser/7.7",
+        "SupportBrowser/2.0",
+        "GoneBrowser/1.0",
+    } <= stored_by_agent.keys()
+    assert stored_by_agent["SupportBrowser/2.0"].actor_user_id == viewer.id
+    assert stored_by_agent["SupportBrowser/2.0"].ip_address == "198.51.100.88"
+    assert stored_by_agent["SupportBrowser/2.0"].context == {"reason": "support check"}
+    assert stored_by_agent["SupportBrowser/2.0"].signature == "sig-other-actor"
+    assert stored_by_agent["GoneBrowser/1.0"].actor_user_id is None
+    assert stored_by_agent["GoneBrowser/1.0"].ip_address == "198.51.100.77"
+    assert stored_by_agent["GoneBrowser/1.0"].context == {"operator": "removed account"}
+
+
+@pytest.mark.asyncio
+async def test_export_omits_account_session_and_audit_secrets(
+    async_client, user_factory, db_session
+):
+    person = await user_factory(full_name="Secret Guard")
+    person_id = person.id
+    person_email = person.email
+    person_hashed_password = person.hashed_password
+    person_token, _ = await create_access_token(str(person_id), db_session)
+    now = datetime.now(UTC)
+
+    extra_jti = str(uuid4())
+    extra_signing_key = secrets.token_urlsafe(32)
+    extra_fingerprint = secrets.token_hex(32)
+    recovery_hash = secrets.token_hex(32)
+    email_token_hash = secrets.token_hex(32)
+    audit_signature = secrets.token_hex(32)
+
+    extra_session = models.ActiveSession(
+        user_id=person_id,
+        jti=extra_jti,
+        signing_key=extra_signing_key,
+        fingerprint_hash=extra_fingerprint,
+        expires_at=now + timedelta(hours=1),
     )
-    assert {"ViewerBrowser/7.7", "GoneBrowser/1.0"} <= set(stored.all())
+    db_session.add_all(
+        [
+            extra_session,
+            models.RecoveryCode(user_id=person_id, code_hash=recovery_hash),
+            models.EmailChangeToken(
+                user_id=person_id,
+                new_email="pending-export@example.com",
+                token_hash=email_token_hash,
+                expires_at=now + timedelta(hours=1),
+            ),
+            models.DataAccessLog(
+                actor_user_id=person_id,
+                subject_user_id=person_id,
+                resource_type="profile",
+                resource_id=str(person_id),
+                action="read",
+                signature=audit_signature,
+            ),
+        ]
+    )
+    await db_session.commit()
+    extra_session_id = str(extra_session.id)
+
+    exported = await async_client.post(
+        "/users/me/export",
+        headers={"Authorization": f"Bearer {person_token}"},
+    )
+
+    assert exported.status_code == 200, exported.text
+    body = exported.text
+    assert person_email in body
+    assert extra_session_id in body
+    for forbidden in (
+        person_hashed_password,
+        extra_jti,
+        extra_signing_key,
+        extra_fingerprint,
+        recovery_hash,
+        email_token_hash,
+        audit_signature,
+        '"hashed_password"',
+        '"signing_key"',
+        '"fingerprint_hash"',
+        '"code_hash"',
+        '"token_hash"',
+        '"signature"',
+    ):
+        assert forbidden not in body
