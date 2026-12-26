@@ -1,10 +1,15 @@
 package service
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
+	"log/slog"
 	"net"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -314,4 +319,54 @@ func TestProcessFile_MappedTemporalFailuresPreserveCapabilityAndAlreadyStarted(t
 		assert.True(t, resp.Success)
 		assert.Equal(t, "file-process-"+req.Id, resp.JobId)
 	})
+}
+
+// The gateway logs an outage as a warning with the status code only, and nothing
+// else logs a request here: the cause has to be written where it is known.
+func TestWorkflowStartOutageIsLoggedAsAnErrorWithoutItsText(t *testing.T) {
+	const private = "zz-token=secret user-file.png 10.0.0.9:7233"
+	cases := []struct {
+		name   string
+		err    error
+		code   string
+		reason string
+	}{
+		{"unavailable", serviceerror.NewUnavailable(private), "Unavailable", "unavailable"},
+		{"connect", &net.OpError{Op: "dial", Net: "tcp", Err: errors.New(private)}, "Unavailable", "connect"},
+		{"dns", &net.OpError{Op: "dial", Net: "tcp", Err: &net.DNSError{Err: private, Name: private}}, "Unavailable", "dns"},
+		{"timeout", fmt.Errorf("%s: %w", private, context.DeadlineExceeded), "DeadlineExceeded", "timeout"},
+		{"exhausted", &serviceerror.ResourceExhausted{Message: private}, "ResourceExhausted", "resource_exhausted"},
+		// Not outages: the caller left, or the error goes on to the gateway as it is.
+		{"caller_left", context.Canceled, "", ""},
+		{"other", errors.New(private), "", ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var output bytes.Buffer
+			previous, writer, flags := slog.Default(), log.Writer(), log.Flags()
+			slog.SetDefault(slog.New(slog.NewJSONHandler(&output, nil)))
+			t.Cleanup(func() {
+				slog.SetDefault(previous)
+				log.SetOutput(writer)
+				log.SetFlags(flags)
+			})
+
+			require.Error(t, mapWorkflowStartError(t.Context(), tc.err))
+
+			if tc.code == "" {
+				assert.Empty(t, output.String())
+				return
+			}
+			var record map[string]any
+			require.NoError(t, json.Unmarshal(output.Bytes(), &record), "one record: %s", output.String())
+			assert.Equal(t, "ERROR", record["level"])
+			assert.Equal(t, "temporal workflow start failed", record["msg"])
+			assert.Equal(t, tc.code, record["grpc_code"])
+			assert.Equal(t, tc.reason, record["error_reason"])
+			assert.Equal(t, fmt.Sprintf("%T", tc.err), record["error_type"])
+			for _, word := range strings.Fields(private) {
+				assert.NotContains(t, output.String(), word)
+			}
+		})
+	}
 }
