@@ -76,13 +76,20 @@ export const GroupInfoPanel = memo(function GroupInfoPanel({
 
   // The name being typed; null while the rename editor is closed.
   const [nameDraft, setNameDraft] = useState<string | null>(null)
+  // The name the editor opened with: another member may rename the group
+  // meanwhile, and that is not something typed here.
+  const [openedName, setOpenedName] = useState("")
   const [showAddSearch, setShowAddSearch] = useState(false)
   const [search, setSearch] = useState("")
   const debouncedSearch = useDebounced(search, "search")
   // A name being typed is lost with the panel. One that is being saved is not.
   const { requestClose, confirmation } = useDiscardConfirmation({
     open,
-    dirty: !isRenaming && nameDraft !== null && nameDraft.trim() !== (chat?.name ?? "").trim(),
+    dirty:
+      !isRenaming &&
+      nameDraft !== null &&
+      nameDraft.trim() !== openedName.trim() &&
+      nameDraft.trim() !== (chat?.name ?? "").trim(),
     onClose,
   })
 
@@ -144,7 +151,10 @@ export const GroupInfoPanel = memo(function GroupInfoPanel({
     ? searchResults.filter((u) => !memberIds.has(String(u.id)))
     : []
 
-  const startRename = (currentChat: Chat) => setNameDraft(currentChat.name ?? "")
+  const startRename = (currentChat: Chat) => {
+    setOpenedName(currentChat.name ?? "")
+    setNameDraft(currentChat.name ?? "")
+  }
   const saveRename = (draft: string) => {
     if (isRenaming) return
     const trimmed = draft.trim()

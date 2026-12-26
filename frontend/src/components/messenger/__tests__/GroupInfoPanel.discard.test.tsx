@@ -1,7 +1,7 @@
 type FocusTrapModule = typeof import("focus-trap")
 type ApiClientModule = typeof import("@/api/client")
 
-import type { ComponentProps } from "react"
+import { useState, type ComponentProps } from "react"
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
@@ -372,6 +372,77 @@ describe("GroupInfoPanel discard confirmation", () => {
       expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument()
     }
   )
+
+  it.each(["close", "backdrop", "escape"] as const)(
+    "asks nothing on %s when the group is renamed by another under an untouched editor",
+    (trigger) => {
+      const { onClose, rerenderPanel } = renderPanel()
+      openRenameEditor()
+
+      rerenderPanel({ chat: buildGroupChat("Renamed Elsewhere") })
+      closeBy(trigger)
+
+      expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument()
+      expect(onClose).toHaveBeenCalledTimes(1)
+    }
+  )
+
+  it("asks nothing once the typed name is the one the group has now", () => {
+    const { onClose, rerenderPanel } = renderPanel()
+    openRenameEditor("Saved Name")
+
+    rerenderPanel({ chat: buildGroupChat("Saved Name") })
+    closeBy("close")
+
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument()
+    expect(onClose).toHaveBeenCalledTimes(1)
+  })
+
+  it("gives the focus back to the button that opened the panel once discarded", async () => {
+    const user = userEvent.setup()
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+    })
+    queryClients.push(queryClient)
+    const i18n = createI18nInstance("en")
+    function Page() {
+      const [open, setOpen] = useState(false)
+      return (
+        <>
+          <button type="button" onClick={() => setOpen(true)}>
+            open group info
+          </button>
+          <GroupInfoPanel
+            open={open}
+            onClose={() => setOpen(false)}
+            chat={buildGroupChat()}
+            currentUserId={OWNER_ID}
+            presenceMap={{}}
+            onRename={vi.fn()}
+            onAddMember={vi.fn()}
+            onRemoveMember={vi.fn()}
+          />
+        </>
+      )
+    }
+    render(
+      <I18nextProvider i18n={i18n}>
+        <QueryClientProvider client={queryClient}>
+          <Page />
+        </QueryClientProvider>
+      </I18nextProvider>
+    )
+    const opener = screen.getByRole("button", { name: "open group info" })
+    await user.click(opener)
+    openRenameEditor("Draft Name")
+    screen.getByRole("button", { name: "Close" }).focus()
+    await user.keyboard("{Escape}")
+    const confirmation = expectConfirmationOpen()
+    await user.click(within(confirmation).getByRole("button", { name: "Discard changes" }))
+
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
+    await waitFor(() => expect(opener).toHaveFocus())
+  })
 
   it("handles chat becoming null while a rename draft is open without throwing", () => {
     const { onClose, onRename, rerenderPanel } = renderPanel()
