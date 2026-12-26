@@ -726,6 +726,21 @@ _DEV_OVERRIDES = [
     )
     for value in pair
 ]
+_DELIVERY_ARGS = [
+    value
+    for pair in (
+        ("--set-string", "smtp.host=smtp.staging.example.org"),
+        ("--set-string", "smtp.user=university-mailer"),
+        ("--set-string", "smtp.from=no-reply@university.staging.example.org"),
+        ("--set-json", 'smtp.egressCIDRs=["192.0.2.0/24"]'),
+        ("--set-string", "webPush.publicKey=BStagingContractPublicPoint"),
+        (
+            "--set-string",
+            "webPush.subject=mailto:admin@university.staging.example.org",
+        ),
+    )
+    for value in pair
+]
 API_VERSIONS = (
     "gateway.networking.k8s.io/v1/Gateway",
     "gateway.networking.k8s.io/v1/HTTPRoute",
@@ -792,6 +807,7 @@ def _commands(root: Path, helm: str) -> list[dict[str, Any]]:
         "--values",
         str(stage_values),
         *_staging_args(),
+        *_DELIVERY_ARGS,
     ]
     production = [
         helm,
@@ -804,6 +820,7 @@ def _commands(root: Path, helm: str) -> list[dict[str, Any]]:
         "--values",
         str(stage_values),
         *_staging_args(),
+        *_DELIVERY_ARGS,
         "--set-string",
         "global.environment=production",
         "--set-string",

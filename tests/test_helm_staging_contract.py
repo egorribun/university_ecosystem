@@ -82,6 +82,11 @@ def _resolved_staging_args(gateway_jwks_cidr: str | None = "192.0.2.0/24") -> li
         "cwv.exportOIDC.repository": "example/university-ecosystem",
         "cwv.exportOIDC.workflowRef": "example/university-ecosystem/.github/workflows/cwv-field-certification.yml@refs/heads/main",
         "cwv.exportOIDC.subject": "repo:example/university-ecosystem:environment:staging",
+        "smtp.host": "smtp.staging.example.org",
+        "smtp.user": "university-mailer",
+        "smtp.from": "no-reply@university.staging.example.org",
+        "webPush.publicKey": "BStagingContractPublicPoint",
+        "webPush.subject": "mailto:admin@university.staging.example.org",
     }
     overrides["redis.metrics.passwordFileInitImage.tag"] = overrides["global.imageTag"]
     if gateway_jwks_cidr is not None:
@@ -107,6 +112,7 @@ def _resolved_staging_args(gateway_jwks_cidr: str | None = "192.0.2.0/24") -> li
     for key in (
         "networkPolicy.fileProcessorHTTPSEgress.egressCIDRs",
         "networkPolicy.outboxWorkerHTTPSEgress.egressCIDRs",
+        "smtp.egressCIDRs",
     ):
         args.extend(("--set-json", f"{key}={json.dumps(['192.0.2.0/24'])}"))
     args.extend(("--set", "cwv.deploymentRunID=123"))

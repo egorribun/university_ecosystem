@@ -494,6 +494,9 @@ def _deploy_environment(**overrides: str) -> dict[str, str]:
         "GITHUB_RUN_ATTEMPT": "1",
         "MINIO_EGRESS_CIDRS": "",
         "ELASTICSEARCH_EGRESS_CIDRS": "",
+        "SMTP_HOST": "smtp.staging.example.org",
+        "MAIL_FROM": "no-reply@university.staging.example.org",
+        "SMTP_EGRESS_CIDRS": TEST_NET_CIDR,
     }
     base.update(overrides)
     return base

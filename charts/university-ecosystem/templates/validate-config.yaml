@@ -556,3 +556,27 @@
     {{- fail "temporal.server.enabled requires fileProcessor.config.temporalHost=temporal:7233 and temporalTLSDisabled=false" -}}
   {{- end -}}
 {{- end -}}
+{{- /* Mail: the API does not start in staging and production without a server, and
+       both Python workloads send mail (app/core/config/notifications.py). */ -}}
+{{- if has .Values.global.environment (list "staging" "production") -}}
+  {{- if not .Values.smtp.host -}}
+    {{- fail "smtp.host must name the mail server in staging/production" -}}
+  {{- end -}}
+  {{- if not (contains "@" .Values.smtp.from) -}}
+    {{- fail "smtp.from must be the sender address of the deployment in staging/production" -}}
+  {{- end -}}
+  {{- if eq .Values.smtp.security "none" -}}
+    {{- fail "smtp.security must be starttls or ssl in staging/production" -}}
+  {{- end -}}
+  {{- if and .Values.webPush.publicKey (not .Values.webPush.subject) -}}
+    {{- fail "webPush.subject (mailto: or https:) must be set with webPush.publicKey in staging/production" -}}
+  {{- end -}}
+{{- end -}}
+{{- if not .Values.applicationSecrets.existingSecret -}}
+  {{- if and .Values.smtp.host .Values.smtp.user -}}
+    {{- fail "applicationSecrets.existingSecret is required with smtp.user (the SMTP password is never a chart value)" -}}
+  {{- end -}}
+  {{- if .Values.webPush.publicKey -}}
+    {{- fail "applicationSecrets.existingSecret is required with webPush.publicKey (the VAPID private key is never a chart value)" -}}
+  {{- end -}}
+{{- end -}}

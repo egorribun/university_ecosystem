@@ -1040,6 +1040,35 @@ hibernation:
       minReplicasDay: 2
       maxReplicasDay: 10
 
+# Outgoing mail of the backend and the outbox worker (password reset, e-mail
+# change, MFA codes, notifications). Staging and production refuse to render
+# without a host and a sender; an empty host renders no SMTP setting at all.
+smtp:
+  host: ""
+  # The NetworkPolicy opens exactly this port.
+  port: 587
+  # starttls or ssl; "none" is for development only.
+  security: starttls
+  # Set only for a server that needs a login. Its password is the smtp-password
+  # key of applicationSecrets.existingSecret, never a chart value.
+  user: ""
+  from: ""
+  # Declare the peer of the NetworkPolicy, one of the two forms. A server
+  # outside the cluster by its addresses (IPv4 /8 to /32, IPv6 /16 to /128):
+  egressCIDRs: []
+  # A relay inside the cluster by the labels of its namespace and of its pods:
+  namespaceSelector: {}
+  podSelector: {}
+
+# Web Push (VAPID). The API signs test and broadcast pushes and the outbox
+# worker delivers them. An empty publicKey keeps push off. The private key is the
+# vapid-private-key key of applicationSecrets.existingSecret.
+webPush:
+  publicKey: ""
+  # A mailto: address or https URL the push services may contact; staging and
+  # production require it with a public key.
+  subject: ""
+
 # Daily partition retention (app/services/partition_manager.py). Creates upcoming
 # audit and notification partitions and prunes expired ones. Only the schema owner
 # login may run this DDL, so the CronJob uses the migration credentials, like the
