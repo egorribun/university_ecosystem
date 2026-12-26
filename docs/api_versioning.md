@@ -77,6 +77,13 @@ no-store`. Conditional 304 responses are based on the freshly derived payload;
 overflow is checked before returning a legacy 304. This contract describes the
 source change, not a claim that deployed clients have already migrated.
 
+## v1 route removal: semantic search (2026-12-26)
+
+The owner decided to remove semantic search. `GET /api/v1/news/search/semantic`
+and `GET /api/v1/events/search/semantic` no longer exist. The frontend never
+called them. `GET /api/v1/search` and the `search` parameter of
+`GET /api/v1/events` stay. This exception is specific to these two routes.
+
 ## Enforcement
 
 The canonical OpenAPI snapshot is

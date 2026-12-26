@@ -5654,54 +5654,6 @@ export type MyEventsPageApiV1EventsMyPageGetResponses = {
 export type MyEventsPageApiV1EventsMyPageGetResponse =
   MyEventsPageApiV1EventsMyPageGetResponses[keyof MyEventsPageApiV1EventsMyPageGetResponses]
 
-export type SemanticSearchApiV1EventsSearchSemanticGetData = {
-  body?: never
-  headers?: {
-    /**
-     * If-None-Match
-     */
-    "if-none-match"?: string | null
-  }
-  path?: never
-  query: {
-    /**
-     * Query
-     */
-    query: string
-    /**
-     * Limit
-     */
-    limit?: number
-    /**
-     * Min Score
-     */
-    min_score?: number
-  }
-  url: "/api/v1/events/search/semantic"
-}
-
-export type SemanticSearchApiV1EventsSearchSemanticGetErrors = {
-  /**
-   * Validation Error
-   */
-  422: HttpValidationError
-}
-
-export type SemanticSearchApiV1EventsSearchSemanticGetError =
-  SemanticSearchApiV1EventsSearchSemanticGetErrors[keyof SemanticSearchApiV1EventsSearchSemanticGetErrors]
-
-export type SemanticSearchApiV1EventsSearchSemanticGetResponses = {
-  /**
-   * Response Semantic Search Api V1 Events Search Semantic Get
-   *
-   * Successful Response
-   */
-  200: Array<EventOut>
-}
-
-export type SemanticSearchApiV1EventsSearchSemanticGetResponse =
-  SemanticSearchApiV1EventsSearchSemanticGetResponses[keyof SemanticSearchApiV1EventsSearchSemanticGetResponses]
-
 export type UploadEventImageApiV1EventsUploadImagePostData = {
   body: BodyUploadEventImageApiV1EventsUploadImagePost
   path?: never
@@ -6255,54 +6207,6 @@ export type UpdateCommentApiV1NewsCommentsCommentIdPatchResponses = {
 
 export type UpdateCommentApiV1NewsCommentsCommentIdPatchResponse =
   UpdateCommentApiV1NewsCommentsCommentIdPatchResponses[keyof UpdateCommentApiV1NewsCommentsCommentIdPatchResponses]
-
-export type SemanticSearchApiV1NewsSearchSemanticGetData = {
-  body?: never
-  headers?: {
-    /**
-     * If-None-Match
-     */
-    "if-none-match"?: string | null
-  }
-  path?: never
-  query: {
-    /**
-     * Query
-     */
-    query: string
-    /**
-     * Limit
-     */
-    limit?: number
-    /**
-     * Min Score
-     */
-    min_score?: number
-  }
-  url: "/api/v1/news/search/semantic"
-}
-
-export type SemanticSearchApiV1NewsSearchSemanticGetErrors = {
-  /**
-   * Validation Error
-   */
-  422: HttpValidationError
-}
-
-export type SemanticSearchApiV1NewsSearchSemanticGetError =
-  SemanticSearchApiV1NewsSearchSemanticGetErrors[keyof SemanticSearchApiV1NewsSearchSemanticGetErrors]
-
-export type SemanticSearchApiV1NewsSearchSemanticGetResponses = {
-  /**
-   * Response Semantic Search Api V1 News Search Semantic Get
-   *
-   * Successful Response
-   */
-  200: Array<NewsOut>
-}
-
-export type SemanticSearchApiV1NewsSearchSemanticGetResponse =
-  SemanticSearchApiV1NewsSearchSemanticGetResponses[keyof SemanticSearchApiV1NewsSearchSemanticGetResponses]
 
 export type UploadNewsImageApiV1NewsUploadImagePostData = {
   body: BodyUploadNewsImageApiV1NewsUploadImagePost

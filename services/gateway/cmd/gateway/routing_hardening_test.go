@@ -122,7 +122,7 @@ func TestSetupRouter_PublicReadRoutesAllowAnonymousAndProtectSiblings(t *testing
 		path   string
 	}{
 		{http.MethodGet, "/api/v1/events"},
-		{http.MethodGet, "/api/v1/news/search/semantic"},
+		{http.MethodGet, "/api/v1/news/search/extra"},
 		{http.MethodPost, "/api/v1/news"},
 		{http.MethodPatch, "/api/v1/news/11111111-1111-4111-8111-111111111111"},
 		{http.MethodDelete, "/api/v1/news/11111111-1111-4111-8111-111111111111"},

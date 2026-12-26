@@ -2864,7 +2864,6 @@ jobs:
               "app/api/news.py",
               "app/api/events.py",
               "app/api/users.py",
-              "tests/test_semantic_search_etag.py",
               "tests/test_users_me_replica_routing.py",
               "app/core/ssrf.py",
               "app/auth/security.py",
@@ -2897,14 +2896,6 @@ jobs:
               "uv.lock",
           )
           EXPECTED = {
-              (
-                  "tests.test_semantic_search_etag",
-                  "test_semantic_search_cyrillic_etag_is_ascii_and_covers_inputs[news]",
-              ),
-              (
-                  "tests.test_semantic_search_etag",
-                  "test_semantic_search_cyrillic_etag_is_ascii_and_covers_inputs[events]",
-              ),
               (
                   "tests.test_users_me_replica_routing",
                   "test_users_me_audit_write_uses_primary_with_distinct_read_component",
@@ -3117,12 +3108,12 @@ jobs:
                   raise SystemExit("Missing or oversized Scoped audit JUnit report")
               document = ElementTree.parse(report)
               suites = list(document.getroot().iter("testsuite"))
-              totals = {"tests": "41", "failures": "0", "errors": "0", "skipped": "0"}
+              totals = {"tests": "39", "failures": "0", "errors": "0", "skipped": "0"}
               if len(suites) != 1 or any(suites[0].get(key) != value for key, value in totals.items()):
                   raise SystemExit("Scoped audit JUnit totals are not exactly forty-one passes")
               cases = list(document.getroot().iter("testcase"))
               observed = [(case.get("classname"), case.get("name")) for case in cases]
-              if len(observed) != 41 or set(observed) != EXPECTED:
+              if len(observed) != 39 or set(observed) != EXPECTED:
                   raise SystemExit("Scoped audit JUnit identities are missing, extra or duplicated")
               if any(list(document.getroot().iter(tag)) for tag in ("failure", "error", "skipped")):
                   raise SystemExit("Scoped audit cohort contains failure, error or skip")
@@ -3133,8 +3124,6 @@ jobs:
           pytest_status=0
           timeout --signal=TERM --kill-after=5s 90s \
             uv run --frozen --no-sync pytest \
-            'tests/test_semantic_search_etag.py::test_semantic_search_cyrillic_etag_is_ascii_and_covers_inputs[news]' \
-            'tests/test_semantic_search_etag.py::test_semantic_search_cyrillic_etag_is_ascii_and_covers_inputs[events]' \
             tests/test_users_me_replica_routing.py::test_users_me_audit_write_uses_primary_with_distinct_read_component \
             tests/test_ssrf_ipv6_unspecified.py::test_public_https_validator_rejects_unspecified_ipv6_literal \
             tests/test_ssrf_ipv6_unspecified.py::test_sync_validator_rejects_unspecified_ipv6_literal_without_dns \

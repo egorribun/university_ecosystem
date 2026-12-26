@@ -782,20 +782,6 @@
         "app.api.deps.auth.get_current_user_from_dishka"
       ],
       "dishka_signals": [
-        "FromDishka[VectorService]",
-        "Annotated[AsyncDatabaseSession, FromComponent(READ_COMPONENT)]",
-        "Annotated[EventService, FromComponent(READ_COMPONENT)]",
-        "inject"
-      ],
-      "id": "app.api.events:semantic_search:GET:/search/semantic",
-      "legacy_dependencies": [],
-      "ownership": "canonical_dishka"
-    },
-    {
-      "dishka_dependencies": [
-        "app.api.deps.auth.get_current_user_from_dishka"
-      ],
-      "dishka_signals": [
         "FromDishka[EventService]",
         "inject"
       ],
@@ -1012,20 +998,6 @@
         "inject"
       ],
       "id": "app.api.news:news_list:GET:",
-      "legacy_dependencies": [],
-      "ownership": "canonical_dishka"
-    },
-    {
-      "dishka_dependencies": [
-        "app.api.deps.auth.get_current_user_from_dishka"
-      ],
-      "dishka_signals": [
-        "FromDishka[VectorService]",
-        "Annotated[AsyncDatabaseSession, FromComponent(READ_COMPONENT)]",
-        "Annotated[NewsService, FromComponent(READ_COMPONENT)]",
-        "inject"
-      ],
-      "id": "app.api.news:semantic_search:GET:/search/semantic",
       "legacy_dependencies": [],
       "ownership": "canonical_dishka"
     },
@@ -1858,7 +1830,7 @@
   ],
   "schema_version": 1,
   "summary": {
-    "canonical_dishka": 143,
+    "canonical_dishka": 141,
     "public_no_db": 10,
     "websocket_session": 1,
     "worker_internal": 2

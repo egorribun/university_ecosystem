@@ -1210,8 +1210,6 @@
     "tests/test_select_semgrep_rules.py": 1.698,
     "tests/test_select_stryker_history_artifact_cli.py": 3.644,
     "tests/test_self_healing_dlq.py": 0.773,
-    "tests/test_semantic_search_etag.py": 0.073,
-    "tests/test_semantic_search_unavailable_routes.py": 1.978,
     "tests/test_semgrep_dispositions_gate.py": 12.163,
     "tests/test_semgrep_fixpoint_confirmation.py": 4.59,
     "tests/test_semgrep_mts_supplement.py": 1.907,

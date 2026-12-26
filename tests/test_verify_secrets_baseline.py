@@ -69778,7 +69778,8 @@ def _profiledrop_source_if_current(path: str, actual: bytes) -> bytes:
 
 
 def _profiledrop_live_bytes(path: str) -> bytes:
-    return (_CLEANUP1212_ROOT / path).read_bytes()
+    # The newer semantic search removal layer restores its predecessor first.
+    return _nosemantic_source_if_current(path, (_CLEANUP1212_ROOT / path).read_bytes())
 
 
 def test_profiledrop_restores_the_exact_predecessors() -> None:
@@ -71312,6 +71313,8 @@ _MUTROUNDS_REVERSALS = (
 
 
 def _mutrounds_source_predecessor(path: str, actual: bytes) -> bytes:
+    # The newer semantic search removal layer restores its predecessor first.
+    actual = _nosemantic_source_if_current(path, actual)
     pins = _MUTROUNDS_PINS.get(path)
     if isinstance(actual, _ProjectedDigest) or pins is None:
         return actual
@@ -71331,6 +71334,8 @@ def _mutrounds_source_predecessor(path: str, actual: bytes) -> bytes:
 
 
 def _mutrounds_source_if_current(path: str, actual: bytes) -> bytes:
+    # The newer semantic search removal layer restores its predecessor first.
+    actual = _nosemantic_source_if_current(path, actual)
     if (
         not isinstance(actual, _ProjectedDigest)
         and path in _MUTROUNDS_PINS
@@ -71385,3 +71390,165 @@ def test_mutrounds_structural_checks_decide_for_a_pinned_edit(
     )
     with pytest.raises(AssertionError, match="SHA-256 changed"):
         _mutrounds_source_predecessor(path, changed)
+
+
+# Semantic search is removed (2026-12-26). The two semantic search routes,
+# their embeddings and their settings are gone, so the bound sources that named them
+# change. This newest restore-only layer gives every older layer the exact previous
+# bytes. No policy record or identity changes.
+# path -> (exact predecessor digest, exact current digest)
+_NOSEMANTIC_PINS = {
+    ".github/workflows/ci.yml": (
+        bytes.fromhex(
+            "26 44 1e 9a 4f 8b 13 15 28 71 3a 4b be d3 45 46"
+            " 3c b7 3c cc 1e 67 52 f3 19 38 df 79 44 fa c4 ba"
+        ),
+        bytes.fromhex(
+            "75 6e 97 af 93 d4 4e 54 d7 fb e3 f6 79 f1 8a cb"
+            " 18 6d 71 fb a3 ce 8a b6 6b a2 f2 c8 19 e2 ef 94"
+        ),
+    ),
+}
+# ((current fragment, predecessor fragment), ...) per path
+_NOSEMANTIC_REVERSALS = {
+    ".github/workflows/ci.yml": (
+        (
+            (
+                b'              "app/api/users.py",\n'
+                b'              "tests/test_users_me_replica_routing.py",\n'
+            ),
+            (
+                b'              "app/api/users.py",\n'
+                b'              "tests/test_semantic_search_etag.py",\n'
+                b'              "tests/test_users_me_replica_routing.py",\n'
+            ),
+        ),
+        (
+            (b"          EXPECTED = {\n              (\n"),
+            (
+                b"          EXPECTED = {\n"
+                b"              (\n"
+                b'                  "tests.test_semantic_search_etag",\n'
+                b'                  "test_semantic_search_cyrillic_etag_is_ascii_and_covers_inputs[news]",\n'
+                b"              ),\n"
+                b"              (\n"
+                b'                  "tests.test_semantic_search_etag",\n'
+                b'                  "test_semantic_search_cyrillic_etag_is_ascii_and_covers_inputs[events]",\n'
+                b"              ),\n"
+                b"              (\n"
+            ),
+        ),
+        (
+            (
+                b'              suites = list(document.getroot().iter("testsuite"))\n'
+                b'              totals = {"tests": "39", "failures": "0", "errors": "0", "skipped": "0"}\n'
+                b"              if len(suites) != 1 or any(suites[0].get(key) != value for key, value in totals.items()):\n"
+            ),
+            (
+                b'              suites = list(document.getroot().iter("testsuite"))\n'
+                b'              totals = {"tests": "41", "failures": "0", "errors": "0", "skipped": "0"}\n'
+                b"              if len(suites) != 1 or any(suites[0].get(key) != value for key, value in totals.items()):\n"
+            ),
+        ),
+        (
+            (
+                b'              observed = [(case.get("classname"), case.get("name")) for case in cases]\n'
+                b"              if len(observed) != 39 or set(observed) != EXPECTED:\n"
+                b'                  raise SystemExit("Scoped audit JUnit identities are missing, extra or duplicated")\n'
+            ),
+            (
+                b'              observed = [(case.get("classname"), case.get("name")) for case in cases]\n'
+                b"              if len(observed) != 41 or set(observed) != EXPECTED:\n"
+                b'                  raise SystemExit("Scoped audit JUnit identities are missing, extra or duplicated")\n'
+            ),
+        ),
+        (
+            (
+                b"            uv run --frozen --no-sync pytest \\\n"
+                b"            tests/test_users_me_replica_routing.py::test_users_me_audit_write_uses_primary_with_distinct_read_component \\\n"
+            ),
+            (
+                b"            uv run --frozen --no-sync pytest \\\n"
+                b"            'tests/test_semantic_search_etag.py::test_semantic_search_cyrillic_etag_is_ascii_and_covers_inputs[news]' \\\n"
+                b"            'tests/test_semantic_search_etag.py::test_semantic_search_cyrillic_etag_is_ascii_and_covers_inputs[events]' \\\n"
+                b"            tests/test_users_me_replica_routing.py::test_users_me_audit_write_uses_primary_with_distinct_read_component \\\n"
+            ),
+        ),
+    ),
+}
+
+
+def _nosemantic_source_predecessor(path: str, actual: bytes) -> bytes:
+    pins = _NOSEMANTIC_PINS.get(path)
+    if isinstance(actual, _ProjectedDigest) or pins is None:
+        return actual
+    previous, current = pins
+    digest = hashlib.sha256(actual).digest()
+    if digest == previous:
+        return actual
+    message = f"conditional disposition source file SHA-256 changed: {path}"
+    assert digest == current, message
+    restored = actual
+    for current_fragment, predecessor_fragment in _NOSEMANTIC_REVERSALS[path]:
+        assert restored.count(current_fragment) == 1, message
+        assert restored.count(predecessor_fragment) == 0, message
+        restored = restored.replace(current_fragment, predecessor_fragment, 1)
+    assert hashlib.sha256(restored).digest() == previous, message
+    return restored
+
+
+def _nosemantic_source_if_current(path: str, actual: bytes) -> bytes:
+    if (
+        not isinstance(actual, _ProjectedDigest)
+        and path in _NOSEMANTIC_PINS
+        and hashlib.sha256(actual).digest() == _NOSEMANTIC_PINS[path][1]
+    ):
+        return _nosemantic_source_predecessor(path, actual)
+    return actual
+
+
+def _nosemantic_live_bytes(path: str) -> bytes:
+    return (_CLEANUP1212_ROOT / path).read_bytes()
+
+
+@pytest.mark.parametrize("path", sorted(_NOSEMANTIC_PINS))
+def test_nosemantic_restores_the_exact_predecessor(path: str) -> None:
+    previous, current = _NOSEMANTIC_PINS[path]
+    live = _nosemantic_live_bytes(path)
+    assert hashlib.sha256(live).digest() == current
+    restored = _nosemantic_source_predecessor(path, live)
+    assert hashlib.sha256(restored).digest() == previous
+    assert _nosemantic_source_predecessor(path, restored) == restored
+    assert _nosemantic_source_if_current(path, live) == restored
+    assert _nosemantic_source_if_current(path, restored) == restored
+    # An unknown generation passes through to the older layers unchanged.
+    assert _nosemantic_source_if_current(path, live + b"\n") == live + b"\n"
+    assert _nosemantic_source_predecessor("unrelated", b"same") == b"same"
+    assert _nosemantic_source_if_current("unrelated", b"same") == b"same"
+    # The layers below see the generation they pinned.
+    assert _mutrounds_source_if_current(path, live) == restored
+
+
+@pytest.mark.parametrize("mutation", ["duplicate", "missing", "moved"])
+@pytest.mark.parametrize("path", sorted(_NOSEMANTIC_PINS))
+def test_nosemantic_structural_checks_decide_for_a_pinned_edit(
+    path: str, mutation: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    actual = _nosemantic_live_bytes(path)
+    current_fragment, predecessor_fragment = _NOSEMANTIC_REVERSALS[path][0]
+    if mutation == "duplicate":
+        changed = actual.replace(current_fragment, current_fragment * 2, 1)
+    elif mutation == "missing":
+        changed = actual.replace(current_fragment, b"", 1)
+    else:
+        changed = actual.replace(current_fragment, predecessor_fragment, 1)
+        changed += current_fragment
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _nosemantic_source_predecessor(path, changed)
+    previous, _current = _NOSEMANTIC_PINS[path]
+    # Pin the edited bytes as current so only the fragment checks decide.
+    monkeypatch.setitem(
+        _NOSEMANTIC_PINS, path, (previous, hashlib.sha256(changed).digest())
+    )
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _nosemantic_source_predecessor(path, changed)

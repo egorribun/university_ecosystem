@@ -362,12 +362,6 @@ import type {
   RevokeSessionApiV1AuthSessionsSessionIdDeleteData,
   RevokeSessionApiV1AuthSessionsSessionIdDeleteErrors,
   RevokeSessionApiV1AuthSessionsSessionIdDeleteResponses,
-  SemanticSearchApiV1EventsSearchSemanticGetData,
-  SemanticSearchApiV1EventsSearchSemanticGetErrors,
-  SemanticSearchApiV1EventsSearchSemanticGetResponses,
-  SemanticSearchApiV1NewsSearchSemanticGetData,
-  SemanticSearchApiV1NewsSearchSemanticGetErrors,
-  SemanticSearchApiV1NewsSearchSemanticGetResponses,
   SendMessageApiV1ChatsChatIdMessagesPostData,
   SendMessageApiV1ChatsChatIdMessagesPostErrors,
   SendMessageApiV1ChatsChatIdMessagesPostResponses,
@@ -1966,29 +1960,6 @@ export const myEventsPageApiV1EventsMyPageGet = <ThrowOnError extends boolean = 
   })
 
 /**
- * Semantic Search
- *
- * Semantic search for events using embeddings.
- */
-export const semanticSearchApiV1EventsSearchSemanticGet = <ThrowOnError extends boolean = false>(
-  options: Options<SemanticSearchApiV1EventsSearchSemanticGetData, ThrowOnError>
-): RequestResult<
-  SemanticSearchApiV1EventsSearchSemanticGetResponses,
-  SemanticSearchApiV1EventsSearchSemanticGetErrors,
-  ThrowOnError
-> =>
-  (options.client ?? client).get<
-    SemanticSearchApiV1EventsSearchSemanticGetResponses,
-    SemanticSearchApiV1EventsSearchSemanticGetErrors,
-    ThrowOnError
-  >({
-    responseType: "json",
-    security: [{ scheme: "bearer", type: "http" }],
-    url: "/api/v1/events/search/semantic",
-    ...options,
-  })
-
-/**
  * Upload Event Image
  *
  * Upload Event Image
@@ -2376,29 +2347,6 @@ export const updateCommentApiV1NewsCommentsCommentIdPatch = <ThrowOnError extend
       "Content-Type": "application/json",
       ...options.headers,
     },
-  })
-
-/**
- * Semantic Search
- *
- * Semantic search for news articles using embeddings.
- */
-export const semanticSearchApiV1NewsSearchSemanticGet = <ThrowOnError extends boolean = false>(
-  options: Options<SemanticSearchApiV1NewsSearchSemanticGetData, ThrowOnError>
-): RequestResult<
-  SemanticSearchApiV1NewsSearchSemanticGetResponses,
-  SemanticSearchApiV1NewsSearchSemanticGetErrors,
-  ThrowOnError
-> =>
-  (options.client ?? client).get<
-    SemanticSearchApiV1NewsSearchSemanticGetResponses,
-    SemanticSearchApiV1NewsSearchSemanticGetErrors,
-    ThrowOnError
-  >({
-    responseType: "json",
-    security: [{ scheme: "bearer", type: "http" }],
-    url: "/api/v1/news/search/semantic",
-    ...options,
   })
 
 /**
