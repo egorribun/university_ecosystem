@@ -131,9 +131,6 @@ import type {
   DisableEmailMfaEndpointApiV1AuthMfaEmailDeleteData,
   DisableEmailMfaEndpointApiV1AuthMfaEmailDeleteErrors,
   DisableEmailMfaEndpointApiV1AuthMfaEmailDeleteResponses,
-  DisableUserPushApiV1PushAdminDisableUserPostData,
-  DisableUserPushApiV1PushAdminDisableUserPostErrors,
-  DisableUserPushApiV1PushAdminDisableUserPostResponses,
   DownloadChatAttachmentApiV1ChatsChatIdAttachmentsFilenameGetData,
   DownloadChatAttachmentApiV1ChatsChatIdAttachmentsFilenameGetErrors,
   DownloadChatAttachmentApiV1ChatsChatIdAttachmentsFilenameGetResponses,
@@ -2768,33 +2765,6 @@ export const resetPasswordApiV1PasswordResetPost = <ThrowOnError extends boolean
   >({
     responseType: "json",
     url: "/api/v1/password/reset",
-    ...options,
-    headers: {
-      "Content-Type": "application/json",
-      ...options.headers,
-    },
-  })
-
-/**
- * Disable User Push
- *
- * Disable User Push
- */
-export const disableUserPushApiV1PushAdminDisableUserPost = <ThrowOnError extends boolean = false>(
-  options: Options<DisableUserPushApiV1PushAdminDisableUserPostData, ThrowOnError>
-): RequestResult<
-  DisableUserPushApiV1PushAdminDisableUserPostResponses,
-  DisableUserPushApiV1PushAdminDisableUserPostErrors,
-  ThrowOnError
-> =>
-  (options.client ?? client).post<
-    DisableUserPushApiV1PushAdminDisableUserPostResponses,
-    DisableUserPushApiV1PushAdminDisableUserPostErrors,
-    ThrowOnError
-  >({
-    responseType: "json",
-    security: [{ scheme: "bearer", type: "http" }],
-    url: "/api/v1/push/admin/disable-user",
     ...options,
     headers: {
       "Content-Type": "application/json",

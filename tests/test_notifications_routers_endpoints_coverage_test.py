@@ -91,9 +91,3 @@ async def test_admin_push_endpoints(
         f"/push/admin/topics/{user_id}", json={"topics": ["system"]}, headers=headers
     )
     assert resp.status_code == 200, resp.text
-
-    # /push/admin/disable-user
-    resp = await async_client.post(
-        "/push/admin/disable-user", json={"user_id": user_id}, headers=headers
-    )
-    assert resp.status_code == 200

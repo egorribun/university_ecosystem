@@ -184,6 +184,8 @@ no replacement is offered. Removed:
   still reported.
 - `POST /api/v1/push/broadcast` (also without the `/api/v1` prefix).
   Release announcements stay at `POST /push/admin/releases`.
+- `POST /api/v1/push/admin/disable-user` (also without the `/api/v1` prefix).
+  The admin topic operations stay.
 
 This exception is limited to the operations listed here and does not authorize
 other breaking v1 changes.

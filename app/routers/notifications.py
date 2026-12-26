@@ -37,7 +37,6 @@ from app.models import PushSubscription, User, UserPushTopic
 from app.schemas.notifications import (
     AdminUserTopicsResponse,
     AdminUserTopicsUpdate,
-    DisableUserPushRequest,
     PushSubscriptionDelete,
     PushSubscriptionIn,
     PushSubscriptionOut,
@@ -938,53 +937,6 @@ async def admin_update_user_topics(
         allowed_topics=allowed,
         updated_at=getattr(record, "updated_at", None),
     )
-
-
-@router.post("/admin/disable-user")
-@inject
-async def disable_user_push(
-    payload: DisableUserPushRequest,
-    request: Request,
-    db: FromDishka[AsyncDatabaseSession],
-    user: Annotated[User, Depends(get_current_admin_user_from_dishka)],
-) -> dict[str, int | bool]:
-    locale = resolve_locale(request=request, user=user)
-
-    target = await db.get(User, payload.user_id, with_for_update=True)
-    if not target:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail={
-                "error": "user_not_found",
-                "message": translate("errors.users.not_found", locale=locale),
-            },
-        )
-
-    existing = (
-        (
-            await db.execute(
-                select(PushSubscription.id).where(PushSubscription.user_id == target.id)
-            )
-        )
-        .scalars()
-        .all()
-    )
-    if not existing:
-        return {"ok": True, "removed": 0}
-
-    await db.execute(
-        delete(PushSubscription).where(PushSubscription.user_id == target.id)
-    )
-    await db.commit()
-    logger.info(
-        "push.admin.disable_all",
-        extra={
-            "user_id": user.id,
-            "target_user_id": target.id,
-            "removed": len(existing),
-        },
-    )
-    return {"ok": True, "removed": len(existing)}
 
 
 @router.post("/admin/releases", response_model=ReleaseAnnouncementResponse)

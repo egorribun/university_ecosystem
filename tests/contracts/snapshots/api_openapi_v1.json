@@ -1108,22 +1108,6 @@
         "title": "DataExportOut",
         "type": "object"
       },
-      "DisableUserPushRequest": {
-        "additionalProperties": false,
-        "properties": {
-          "user_id": {
-            "description": "User ID for which push notifications should be disabled",
-            "format": "uuid",
-            "title": "User Id",
-            "type": "string"
-          }
-        },
-        "required": [
-          "user_id"
-        ],
-        "title": "DisableUserPushRequest",
-        "type": "object"
-      },
       "EmailOtpResendIn": {
         "properties": {
           "challenge_token": {
@@ -12192,64 +12176,6 @@
         "summary": "Reset Password",
         "tags": [
           "password"
-        ]
-      }
-    },
-    "/api/v1/push/admin/disable-user": {
-      "post": {
-        "description": "Disable User Push",
-        "operationId": "disable_user_push_api_v1_push_admin_disable_user_post",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/DisableUserPushRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "additionalProperties": {
-                    "anyOf": [
-                      {
-                        "type": "integer"
-                      },
-                      {
-                        "type": "boolean"
-                      }
-                    ]
-                  },
-                  "title": "Response Disable User Push Api V1 Push Admin Disable User Post",
-                  "type": "object"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "security": [
-          {
-            "OAuth2PasswordBearer": []
-          }
-        ],
-        "summary": "Disable User Push",
-        "tags": [
-          "push"
         ]
       }
     },

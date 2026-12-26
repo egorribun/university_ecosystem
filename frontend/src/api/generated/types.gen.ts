@@ -637,18 +637,6 @@ export type DataExportOut = {
 }
 
 /**
- * DisableUserPushRequest
- */
-export type DisableUserPushRequest = {
-  /**
-   * User Id
-   *
-   * User ID for which push notifications should be disabled
-   */
-  user_id: string
-}
-
-/**
  * EmailOtpResendIn
  */
 export type EmailOtpResendIn = {
@@ -6728,37 +6716,6 @@ export type ResetPasswordApiV1PasswordResetPostResponses = {
 
 export type ResetPasswordApiV1PasswordResetPostResponse =
   ResetPasswordApiV1PasswordResetPostResponses[keyof ResetPasswordApiV1PasswordResetPostResponses]
-
-export type DisableUserPushApiV1PushAdminDisableUserPostData = {
-  body: DisableUserPushRequest
-  path?: never
-  query?: never
-  url: "/api/v1/push/admin/disable-user"
-}
-
-export type DisableUserPushApiV1PushAdminDisableUserPostErrors = {
-  /**
-   * Validation Error
-   */
-  422: HttpValidationError
-}
-
-export type DisableUserPushApiV1PushAdminDisableUserPostError =
-  DisableUserPushApiV1PushAdminDisableUserPostErrors[keyof DisableUserPushApiV1PushAdminDisableUserPostErrors]
-
-export type DisableUserPushApiV1PushAdminDisableUserPostResponses = {
-  /**
-   * Response Disable User Push Api V1 Push Admin Disable User Post
-   *
-   * Successful Response
-   */
-  200: {
-    [key: string]: number | boolean
-  }
-}
-
-export type DisableUserPushApiV1PushAdminDisableUserPostResponse =
-  DisableUserPushApiV1PushAdminDisableUserPostResponses[keyof DisableUserPushApiV1PushAdminDisableUserPostResponses]
 
 export type AnnouncePlatformReleaseApiV1PushAdminReleasesPostData = {
   body: ReleaseAnnouncementRequest

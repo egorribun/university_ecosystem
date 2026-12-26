@@ -711,41 +711,6 @@ export const handlers = [
       return respondWithGeneratedStatus(responseJson, init);
     },
   ),
-  http.post(
-    `${baseURL}/api/v1/push/admin/disable-user`,
-    async ({ request }) => {
-      const shouldEchoRequestBody = false;
-      let requestJson = null;
-      if (shouldEchoRequestBody && ["post", "put", "patch"].includes("post")) {
-        try {
-          requestJson = await request.clone().json();
-        } catch (e) {
-          requestJson = null;
-        }
-      }
-
-      const resultArray = [
-        [
-          await getDisableUserPushApiV1PushAdminDisableUserPost200Response(),
-          { status: 200 },
-        ],
-        [
-          await getDisableUserPushApiV1PushAdminDisableUserPost422Response(),
-          { status: 422 },
-        ],
-      ] as [any, { status: number }][];
-
-      const [body, init] =
-        resultArray[
-          next(`post /api/v1/push/admin/disable-user`) % resultArray.length
-        ];
-      const responseJson =
-        requestJson && body && typeof body === "object" && !Array.isArray(body)
-          ? { ...body, ...requestJson }
-          : body;
-      return respondWithGeneratedStatus(responseJson, init);
-    },
-  ),
   http.post(`${baseURL}/api/v1/push/admin/releases`, async ({ request }) => {
     const shouldEchoRequestBody = false;
     let requestJson = null;
@@ -9609,50 +9574,6 @@ export function getResetPasswordApiV1PasswordResetPost200Response() {
 }
 
 export function getResetPasswordApiV1PasswordResetPost422Response() {
-  return {
-    detail: (() => {
-      const arrayMin = 1;
-      const arrayMax = MAX_ARRAY_LENGTH;
-      const safeMin = Math.min(arrayMin, arrayMax);
-      return [
-        ...new Array(faker.number.int({ min: safeMin, max: arrayMax })).keys(),
-      ].map((_) => ({
-        ctx: {},
-        input: null,
-        loc: (() => {
-          const arrayMin = 1;
-          const arrayMax = MAX_ARRAY_LENGTH;
-          const safeMin = Math.min(arrayMin, arrayMax);
-          return [
-            ...new Array(
-              faker.number.int({ min: safeMin, max: arrayMax }),
-            ).keys(),
-          ].map((_) =>
-            faker.helpers.arrayElement([
-              faker.lorem.words(),
-              faker.number.int(),
-            ]),
-          );
-        })(),
-        msg: faker.lorem.words(),
-        type: faker.lorem.words(),
-      }));
-    })(),
-  };
-}
-
-export function getDisableUserPushApiV1PushAdminDisableUserPost200Response() {
-  return [...new Array(5).keys()]
-    .map((_) => ({
-      [faker.lorem.word()]: faker.helpers.arrayElement([
-        faker.number.int(),
-        faker.datatype.boolean(),
-      ]),
-    }))
-    .reduce((acc, next) => Object.assign(acc, next), {});
-}
-
-export function getDisableUserPushApiV1PushAdminDisableUserPost422Response() {
   return {
     detail: (() => {
       const arrayMin = 1;
