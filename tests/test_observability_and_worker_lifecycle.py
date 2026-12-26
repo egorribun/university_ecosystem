@@ -7,7 +7,7 @@ import builtins
 import signal
 import sys
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock, call, patch
 
 import pytest
 from fastapi import FastAPI
@@ -18,6 +18,7 @@ from app import worker
 from app.core import metrics as metrics_module
 from app.core import observability
 from app.core.middleware.request_id import request_id_ctx
+from tests.helpers.log_events import captured_log_events
 
 
 def test_be_core_011_get_request_id_falls_back_to_middleware_contextvar() -> None:
@@ -297,17 +298,25 @@ async def test_be_core_013_014_worker_attaches_dishka_container_and_handles_sign
     monkeypatch.setattr(loop, "add_signal_handler", fake_add_signal_handler)
     monkeypatch.setattr(loop, "remove_signal_handler", fake_remove_signal_handler)
 
-    main_task = asyncio.create_task(worker.main())
-    await started.wait()
-    assert observed_container == [container]
-    assert set(registered_handlers) == {signal.SIGTERM, signal.SIGINT}
+    with captured_log_events(worker) as events:
+        main_task = asyncio.create_task(worker.main())
+        await started.wait()
+        assert observed_container == [container]
+        assert set(registered_handlers) == {signal.SIGTERM, signal.SIGINT}
 
-    # Invoke the SIGTERM handler and verify graceful shutdown.
-    callback = registered_handlers[signal.SIGTERM]
-    assert callable(callback)
-    callback()
-    await main_task
+        # Invoke the SIGTERM handler and verify graceful shutdown.
+        callback = registered_handlers[signal.SIGTERM]
+        assert callable(callback)
+        callback()
+        await main_task
 
+    assert events == [
+        {"event": "NATS Task Worker entrypoint initialized.", "log_level": "info"},
+        {
+            "event": "NATS Task Worker shutdown requested; stopping cleanly.",
+            "log_level": "info",
+        },
+    ]
     assert set(removed_signals) == {signal.SIGTERM, signal.SIGINT}
     assert nats_broker._app is None
     broker_close.assert_awaited_once_with()
@@ -378,6 +387,25 @@ async def test_be_core_014_worker_cancels_pending_task_if_signal_registration_fa
     with pytest.raises(RuntimeError, match="main thread"):
         await worker.main()
 
+    # The consumer is stopped before the connections it uses are closed.
+    assert not [
+        task
+        for task in asyncio.all_tasks()
+        if task.get_coro().__name__ == "blocking_worker" and not task.done()
+    ]
     assert nats_broker._app is None
     broker_close.assert_awaited_once_with()
     container.close.assert_awaited_once_with()
+
+
+def test_both_stop_signals_are_registered_with_the_shutdown_callback() -> None:
+    loop = MagicMock()
+    stop = MagicMock()
+
+    installed = worker._install_signal_handlers(loop, stop)
+
+    assert installed == [signal.SIGTERM, signal.SIGINT]
+    assert loop.add_signal_handler.call_args_list == [
+        call(signal.SIGTERM, stop),
+        call(signal.SIGINT, stop),
+    ]

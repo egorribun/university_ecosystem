@@ -71,6 +71,13 @@ def _write_shard(
 
     selection_digest = digest_names(names)
     universe_digest = digest_names(universe_names)
+    # Every survivor ran its whole map in the confirmation.
+    survivors = [name for name in names if status_by_name[name] == "survived"]
+    if survivors:
+        whole = {"run_tests": 1, "mapped_tests": 1}
+        (evidence / "confirmation.json").write_text(
+            json.dumps({"rounds": dict.fromkeys(survivors, whole)}), encoding="utf-8"
+        )
     (artifact / "mutmut-cicd-stats.json").write_text(
         json.dumps(stats), encoding="utf-8"
     )

@@ -181,7 +181,7 @@ class ChatAttachmentService:
         if not isinstance(meta, dict):
             raise_http_error(500, "errors.chat.attachment_failed", str(locale or "en"))
 
-        detected_type = str(meta.get("detected_type") or meta.get("content_type") or "")
+        detected_type = str(meta.get("detected_type") or meta.get("content_type"))
         file_type = "file"
         if detected_type.startswith("image/"):
             file_type = "image"

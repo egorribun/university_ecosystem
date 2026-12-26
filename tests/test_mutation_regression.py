@@ -230,6 +230,11 @@ def _write_mutmut_shards(
                 "universe_count": universe,
             },
         }
+        # Every survivor ran its whole map in the confirmation.
+        survivors = [name for name in names if status[name] == "survived"]
+        if survivors:
+            whole = {"run_tests": 1, "mapped_tests": 1}
+            files["confirmation.json"] = {"rounds": dict.fromkeys(survivors, whole)}
         for name, payload in files.items():
             (evidence / name).write_text(json.dumps(payload), encoding="utf-8")
         stats = folder / "mutmut-cicd-stats.json"

@@ -13,6 +13,8 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import models
+from app.core.exceptions.domain import EntityNotFound
+from app.core.localization import translate
 from app.core.log_reference import log_reference
 from app.repositories.unit_of_work import uow_from_session
 from app.schemas import schemas
@@ -22,9 +24,11 @@ from app.schemas.dtos.event import (
     EventFileDTO,
     EventSearchResultDTO,
 )
-from app.services import attendance_tokens
-from app.services.event_service import EventService
+from app.services import attendance_tokens, event_service
+from app.services.event_service import EventService, MyEventsPaginationRequired
 from app.services.vector_service import VectorService
+from tests.helpers.log_events import captured_log_events
+from tests.helpers.token_clock import set_token_clock
 
 
 def _event(event_id=None, *, image_url=None) -> EventDTO:
@@ -318,7 +322,7 @@ async def test_get_attendance_ticket_repairs_attendance_row_for_target_event(
         signing_material,
     )
     frozen_moment = datetime(2026, 12, 7, 10, 2, 30, tzinfo=UTC)
-    monkeypatch.setattr(attendance_tokens, "_now", lambda: frozen_moment)
+    set_token_clock(monkeypatch, lambda: frozen_moment)
 
     admin = await user_factory(role="admin")
     student = await user_factory()
@@ -372,3 +376,413 @@ async def test_get_attendance_ticket_repairs_attendance_row_for_target_event(
     assert str(payload.event_id) == str(event.id)
     assert str(payload.user_id) == str(student.id)
     assert ticket.short_code == attendance_tokens.issue_short_code(persisted)
+
+
+_SERVICE = "app.services.event_service"
+
+
+@pytest.fixture
+def collaborators():
+    """The calls a registration change makes outside the database."""
+    with (
+        patch(f"{_SERVICE}.sync_event_attendee", new=AsyncMock()) as sync,
+        patch(
+            f"{_SERVICE}.stats_cache.invalidate_user_stats_cache", new=AsyncMock()
+        ) as invalidate,
+        patch(
+            f"{_SERVICE}.events_cache_version",
+            new=MagicMock(increment=AsyncMock()),
+        ),
+        patch(f"{_SERVICE}.record_event_registration"),
+        patch(
+            f"{_SERVICE}.attendance_tokens.issue_token",
+            side_effect=lambda attendance: f"proof-{attendance.id}",
+        ),
+    ):
+        yield sync, invalidate
+
+
+def _attendance(event_id, user_id, registered_at=None) -> EventAttendanceDTO:
+    return EventAttendanceDTO(
+        id=uuid4(), event_id=event_id, user_id=user_id, registered_at=registered_at
+    )
+
+
+def test_serialized_event_carries_its_english_copy_and_speaker(event_service_closure):
+    service, _, _ = event_service_closure
+
+    output = service.serialize_event(_event(), "ru")
+
+    assert (output.title, output.location) == ("Russian title", "Room")
+    assert (output.location_en, output.about_en, output.speaker) == (
+        "Room EN",
+        "About EN",
+        "Speaker",
+    )
+    assert (output.participant_count, output.files) == (0, [])
+
+
+@pytest.mark.asyncio
+async def test_listing_shares_one_snapshot_and_every_filter(event_service_closure):
+    service, _, repo = event_service_closure
+    service.vector_service.get_embedding.return_value = [0.5]
+    repo.search_events.return_value = []
+
+    page = await service.get_events(
+        search="seminar",
+        type="lecture",
+        location="Hall",
+        is_active=False,
+        order="starts_at_desc",
+    )
+
+    listed = repo.search_events.await_args.kwargs
+    counted = repo.count_search_events.await_args.kwargs
+    moment = listed["now"]
+    assert moment.utcoffset() == timedelta(0)
+    assert counted == {
+        "search_query": "seminar",
+        "event_type": "lecture",
+        "location": "Hall",
+        "is_active": False,
+        "query_embedding": [0.5],
+        "now": moment,
+    }
+    assert listed == {
+        **counted,
+        "user_id": None,
+        "limit": 21,
+        "cursor": None,
+        "order": "starts_at_desc",
+    }
+    assert (page.limit, page.total) == (20, 0)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("signed_in", [True, False])
+async def test_listing_gives_a_proof_only_to_the_registered_caller(
+    signed_in, event_service_closure, collaborators
+):
+    service, _, repo = event_service_closure
+    event = _event()
+    attendance = _attendance(event.id, uuid4())
+    repo.search_events.return_value = [
+        EventSearchResultDTO(
+            event=event, participant_count=7, user_attendance=attendance
+        )
+    ]
+
+    page = await service.get_events(user_id=attendance.user_id if signed_in else None)
+
+    [item] = page.items
+    assert item.participant_count == 7
+    assert item.is_registered is (True if signed_in else None)
+    assert item.my_qr_token == (f"proof-{attendance.id}" if signed_in else None)
+
+
+@pytest.mark.asyncio
+async def test_listing_reports_a_proof_that_cannot_be_issued(event_service_closure):
+    service, _, repo = event_service_closure
+    event = _event()
+    repo.search_events.return_value = [
+        EventSearchResultDTO(
+            event=event,
+            participant_count=1,
+            user_attendance=_attendance(event.id, uuid4()),
+        )
+    ]
+
+    with (
+        patch(
+            f"{_SERVICE}.attendance_tokens.issue_token",
+            side_effect=KeyError("material"),
+        ),
+        captured_log_events(event_service) as events,
+    ):
+        page = await service.get_events(user_id=uuid4())
+
+    assert page.items[0].my_qr_token is None
+    assert events == [
+        {
+            "event": "event.attendance_proof_generation_failed",
+            "log_level": "debug",
+            "error_type": "KeyError",
+        }
+    ]
+
+
+@pytest.mark.asyncio
+async def test_legacy_registrations_keep_the_requested_language(
+    event_service_closure, collaborators
+):
+    service, _, repo = event_service_closure
+    attendance = _attendance(uuid4(), uuid4())
+    repo.list_user_attended_events.return_value = [(_event(), attendance, 3)]
+
+    [item] = await service.get_my_events(attendance.user_id, locale="en")
+
+    assert (item.title, item.location) == ("English title", "Room EN")
+    assert item.my_qr_token == f"proof-{attendance.id}"
+    assert repo.list_user_attended_events.await_args.kwargs["locale"] == "en"
+
+
+@pytest.mark.asyncio
+async def test_legacy_registrations_over_capacity_require_pages(event_service_closure):
+    service, _, repo = event_service_closure
+    repo.list_user_attended_events.return_value = [None] * 1001
+
+    with pytest.raises(MyEventsPaginationRequired) as caught:
+        await service.get_my_events(uuid4())
+
+    assert str(caught.value) == "My-events pagination is required"
+
+
+@pytest.mark.asyncio
+async def test_updating_a_missing_event_names_it(event_service_closure):
+    service, _, repo = event_service_closure
+    repo.get.return_value = None
+    event_id = uuid4()
+
+    with pytest.raises(EntityNotFound) as caught:
+        await service.update_event(event_id, schemas.EventUpdate(title="New"))
+
+    assert caught.value.details == {"entity": "Event", "identifier": event_id}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("field", ["starts_at", "ends_at"])
+async def test_moving_one_end_of_an_event_past_the_other_is_refused(
+    field, event_service_closure
+):
+    service, _, repo = event_service_closure
+    event = _event()
+    repo.get.return_value = event
+    moved = event.ends_at if field == "starts_at" else event.starts_at
+
+    with pytest.raises(
+        ValueError, match=translate("validation.events.end_after_start")
+    ):
+        await service.update_event(
+            event.id, schemas.EventUpdate.model_construct(**{field: moved})
+        )
+
+    repo.update.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_retitling_an_event_does_not_recheck_its_stored_times(
+    event_service_closure,
+):
+    service, _, repo = event_service_closure
+    event = _event()
+    repo.get.return_value = event.model_copy(update={"ends_at": event.starts_at})
+
+    await service.update_event(event.id, schemas.EventUpdate(title="New"))
+
+    repo.update.assert_awaited_once_with(event.id, {"title": "New"})
+
+
+@pytest.mark.asyncio
+async def test_deleted_event_leaves_the_search_index_and_reports_leftovers(
+    event_service_closure,
+):
+    service, _, repo = event_service_closure
+    event = _event(image_url="/static/event_images/poster.jpg")
+    repo.get.return_value = event
+    repo.get_event_file_urls.return_value = ["/static/event_files/agenda.pdf"]
+
+    with (
+        patch("app.services.search_indexer.remove_document", new=AsyncMock()) as remove,
+        patch(
+            f"{_SERVICE}.delete_unreferenced_owned_event_image",
+            side_effect=OSError("disk"),
+        ),
+        patch("app.utils.files.delete_static_file", side_effect=OSError("disk")),
+        captured_log_events(event_service) as events,
+    ):
+        assert await service.delete_event(event.id) is True
+
+    remove.assert_awaited_once_with("events", event.id)
+    assert [
+        (e["event"], e["log_level"], e["exception_type"], e["object_ref"])
+        for e in events
+    ] == [
+        (
+            "Failed to safely clean event image",
+            "warning",
+            "OSError",
+            log_reference("event-image", "/static/event_images/poster.jpg"),
+        ),
+        (
+            "Failed to delete event file",
+            "warning",
+            "OSError",
+            log_reference("event-file", "/static/event_files/agenda.pdf"),
+        ),
+    ]
+
+
+@pytest.mark.asyncio
+async def test_registering_for_a_missing_event_names_it(event_service_closure):
+    service, _, repo = event_service_closure
+    repo.get_for_registration.return_value = None
+    data = schemas.EventAttendanceCreate(event_id=uuid4())
+
+    with pytest.raises(EntityNotFound) as caught:
+        await service.register_attendance(data, uuid4())
+
+    assert caught.value.details == {"entity": "Event", "identifier": data.event_id}
+
+
+@pytest.mark.asyncio
+async def test_existing_registration_is_completed_and_shared(
+    event_service_closure, collaborators
+):
+    service, _, repo = event_service_closure
+    sync, _ = collaborators
+    event = _event()
+    user_id = uuid4()
+    stored = _attendance(event.id, user_id)
+    repo.get_for_registration.return_value = event
+    repo.get_attendance.return_value = stored
+    repo.update_attendance.return_value = stored
+
+    await service.register_attendance(
+        schemas.EventAttendanceCreate(event_id=event.id), user_id
+    )
+
+    [call] = repo.update_attendance.await_args_list
+    assert call.args[:2] == (event.id, user_id)
+    assert call.args[2]["registered_at"].utcoffset() == timedelta(0)
+    sync.assert_awaited_once_with(event.id, user_id, attending=True)
+
+
+@pytest.mark.asyncio
+async def test_new_registration_is_stamped_and_refreshes_both_statistics(
+    event_service_closure, collaborators
+):
+    service, _, repo = event_service_closure
+    _, invalidate = collaborators
+    event = _event()
+    user_id = uuid4()
+    repo.get_for_registration.return_value = event
+    repo.get_attendance.return_value = None
+    repo.create_attendance.return_value = _attendance(event.id, user_id)
+
+    await service.register_attendance(
+        schemas.EventAttendanceCreate(event_id=event.id), user_id
+    )
+
+    created = repo.create_attendance.await_args.kwargs
+    assert created["registered_at"].utcoffset() == timedelta(0)
+    invalidate.assert_awaited_once_with(
+        user_ids=user_id, kinds=("attendance", "participation")
+    )
+
+
+@pytest.mark.asyncio
+async def test_registration_won_by_another_request_is_completed(
+    event_service_closure, collaborators
+):
+    service, uow, repo = event_service_closure
+    sync, invalidate = collaborators
+    event = _event()
+    user_id = uuid4()
+    raced = _attendance(event.id, user_id)
+    stored = _attendance(event.id, user_id, datetime.now(UTC))
+    repo.get_for_registration.return_value = event
+    repo.get_attendance.side_effect = [None, raced]
+    repo.create_attendance.return_value = raced
+    repo.update_attendance.return_value = stored
+    uow.commit.side_effect = [IntegrityError("duplicate", {}, Exception()), None]
+
+    result = await service.register_attendance(
+        schemas.EventAttendanceCreate(event_id=event.id), user_id
+    )
+
+    assert result.qr_token == f"proof-{stored.id}"
+    [call] = repo.update_attendance.await_args_list
+    assert call.args[:2] == (event.id, user_id)
+    assert list(call.args[2]) == ["registered_at"]
+    assert call.args[2]["registered_at"].utcoffset() == timedelta(0)
+    sync.assert_awaited_once_with(event.id, user_id, attending=True)
+    invalidate.assert_awaited_once_with(
+        user_ids=user_id, kinds=("attendance", "participation")
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("event_left", [True, False])
+async def test_failed_registration_without_a_winner_says_why(
+    event_left, event_service_closure, collaborators
+):
+    service, uow, repo = event_service_closure
+    event = _event()
+    repo.get_for_registration.return_value = event
+    repo.get_attendance.return_value = None
+    repo.create_attendance.return_value = _attendance(event.id, uuid4())
+    repo.get.return_value = event if event_left else None
+    uow.commit.side_effect = IntegrityError("duplicate", {}, Exception())
+    data = schemas.EventAttendanceCreate(event_id=event.id)
+
+    with pytest.raises((ValueError, EntityNotFound)) as caught:
+        await service.register_attendance(data, uuid4())
+
+    if event_left:
+        assert str(caught.value) == translate(
+            "errors.events.attendance_registration_failed"
+        )
+    else:
+        assert caught.value.details == {"entity": "Event", "identifier": event.id}
+
+
+@pytest.mark.asyncio
+async def test_cancelled_registration_is_withdrawn_everywhere(
+    event_service_closure, collaborators
+):
+    service, _, repo = event_service_closure
+    sync, invalidate = collaborators
+    repo.delete_attendance.return_value = True
+    data = schemas.EventAttendanceCreate(event_id=uuid4())
+    user_id = uuid4()
+
+    assert await service.unregister_attendance(data, user_id) == {"ok": True}
+
+    sync.assert_awaited_once_with(data.event_id, user_id, attending=False)
+    invalidate.assert_awaited_once_with(
+        user_ids=user_id, kinds=("attendance", "participation")
+    )
+
+
+@pytest.mark.parametrize(
+    "changed",
+    [
+        pytest.param({"user_id": uuid4()}, id="another-user"),
+        pytest.param({"search": "lecture"}, id="another-search"),
+        pytest.param({"location": "Library"}, id="another-location"),
+        pytest.param({"is_active": False}, id="another-activity"),
+    ],
+)
+@pytest.mark.asyncio
+async def test_get_events_refuses_a_cursor_issued_for_another_query(
+    event_service_closure, changed
+):
+    service, _, repo = event_service_closure
+    service.vector_service.get_embedding.return_value = None
+    repo.search_events.return_value = [
+        EventSearchResultDTO(event=_event(), participant_count=0, user_attendance=None),
+        EventSearchResultDTO(event=_event(), participant_count=0, user_attendance=None),
+    ]
+    query = {
+        "user_id": uuid4(),
+        "search": "seminar",
+        "location": "Hall",
+        "is_active": True,
+        "limit": 1,
+        "order": "starts_at_asc",
+    }
+    first_page = await service.get_events(**query)
+    await service.get_events(**query, cursor=first_page.next_cursor)
+
+    with pytest.raises(event_service.InvalidEventsCursor):
+        await service.get_events(**{**query, **changed}, cursor=first_page.next_cursor)
