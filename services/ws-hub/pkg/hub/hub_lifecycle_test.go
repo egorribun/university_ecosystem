@@ -409,7 +409,9 @@ func TestFailRoomClientsFencesInFlightAuthorizedJoin(t *testing.T) {
 
 	failStarted = true
 	go func() {
-		h.failRoomClients("overflow-room")
+		h.scheduleFailRoomClients("overflow-room")
+		// Wait for the asynchronous eviction worker before closing failDone.
+		h.clientEvictionWG.Wait()
 		close(failDone)
 	}()
 	require.Eventually(t, func() bool {

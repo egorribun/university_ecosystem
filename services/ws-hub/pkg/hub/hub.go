@@ -1216,17 +1216,21 @@ func (h *Hub) failRoomClientsList(clients []*Client) {
 	})
 }
 
-// failRoomClients synchronously fences, closes, and unregisters every client
-// in room. Production callers use scheduleFailRoomClients so a stalled write
-// cannot block Hub.Run or NATS delivery.
-func (h *Hub) failRoomClients(room string) {
-	h.failRoomClientsList(h.snapshotRoomClients(room))
+// claimClientsForEviction returns clients not already scheduled for eviction.
+func claimClientsForEviction(clients []*Client) []*Client {
+	claimed := make([]*Client, 0, len(clients))
+	for _, client := range clients {
+		if client.evictionScheduled.CompareAndSwap(false, true) {
+			claimed = append(claimed, client)
+		}
+	}
+	return claimed
 }
 
 // scheduleFailRoomClients cancels room clients immediately and runs their
 // blocking teardown asynchronously so a stalled socket cannot block the caller.
 func (h *Hub) scheduleFailRoomClients(room string) {
-	clients := h.snapshotRoomClients(room)
+	clients := claimClientsForEviction(h.snapshotRoomClients(room))
 	if len(clients) == 0 {
 		return
 	}

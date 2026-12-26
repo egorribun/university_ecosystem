@@ -433,3 +433,69 @@ func TestScheduleFailRoomClientsHandlesEmptyAndShutdownStates(t *testing.T) {
 		assert.Equal(t, baselineConnections, testutil.ToFloat64(ActiveConnections))
 	})
 }
+
+func TestScheduleFailRoomClientsDeduplicatesStalledClients(t *testing.T) {
+	baselineConnections := testutil.ToFloat64(ActiveConnections)
+	t.Cleanup(func() { ActiveConnections.Set(baselineConnections) })
+
+	h := setupTestHub()
+	t.Cleanup(h.Stop)
+
+	const room = "room-dedup"
+	stalledSess := newBlockingWriteSession(false)
+	stalled := newStalledTestClient(t, h, "stalled-dedup", audienceFixtureID(9), 1, stalledSess)
+	h.handleRegister(t.Context(), stalled)
+	stalled.JoinRoom(room)
+
+	locked := make(chan struct{})
+	releaseCh := make(chan struct{})
+	unlocked := make(chan struct{})
+	var releaseOnce sync.Once
+	release := func() { releaseOnce.Do(func() { close(releaseCh) }) }
+	go func() {
+		defer close(unlocked)
+		stalled.sessionGate.RLock()
+		defer stalled.sessionGate.RUnlock()
+		stalled.writeMu.Lock()
+		defer stalled.writeMu.Unlock()
+		close(locked)
+		<-releaseCh
+	}()
+	t.Cleanup(func() {
+		release()
+		select {
+		case <-unlocked:
+		case <-time.After(time.Second):
+			t.Error("stalled client lock holder did not exit during cleanup")
+		}
+	})
+	waitForSignal(t, locked, "stalled client lock acquisition")
+
+	h.scheduleFailRoomClients(room)
+	require.Eventually(t, func() bool {
+		if stalled.sessionGate.TryRLock() {
+			stalled.sessionGate.RUnlock()
+			return false
+		}
+		return true
+	}, time.Second, time.Millisecond, "first eviction must block on stalled client sessionGate")
+
+	goroutinesAfterFirst := testutil.ToFloat64(ActiveGoroutines)
+	for range 50 {
+		h.scheduleFailRoomClients(room)
+	}
+	assert.Equal(t, goroutinesAfterFirst, testutil.ToFloat64(ActiveGoroutines),
+		"repeated room failure calls must not spawn duplicate eviction goroutines")
+
+	release()
+	waitForSignal(t, unlocked, "stalled client lock release")
+	h.clientEvictionWG.Wait()
+
+	h.mu.RLock()
+	_, inClients := h.Clients[stalled.ID]
+	_, inRoom := h.Rooms[room][stalled]
+	h.mu.RUnlock()
+	assert.False(t, inClients)
+	assert.False(t, inRoom)
+	assert.Equal(t, baselineConnections, testutil.ToFloat64(ActiveConnections))
+}
