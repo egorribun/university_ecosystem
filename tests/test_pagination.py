@@ -251,10 +251,9 @@ class TestNewsServicePagination:
     @pytest.fixture
     def news_service(self, db_session: AsyncSession):
         from app.services.news_service import NewsService
-        from app.services.vector_service import VectorService
 
         uow = uow_from_session(db_session)
-        service = NewsService(uow, VectorService(db_session))
+        service = NewsService(uow)
         return service
 
     @pytest.mark.asyncio
