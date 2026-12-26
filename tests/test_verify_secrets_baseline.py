@@ -72171,6 +72171,8 @@ _HELMSTART_REVERSALS = {
 
 
 def _helmstart_source_predecessor(path: str, actual: bytes) -> bytes:
+    # The newer mighook layer restores its exact predecessor first.
+    actual = _mighook_source_if_current(path, actual)
     pins = _HELMSTART_PINS.get(path)
     if isinstance(actual, _ProjectedDigest) or pins is None:
         return actual
@@ -72190,6 +72192,8 @@ def _helmstart_source_predecessor(path: str, actual: bytes) -> bytes:
 
 
 def _helmstart_source_if_current(path: str, actual: bytes) -> bytes:
+    # The newer mighook layer restores its exact predecessor first.
+    actual = _mighook_source_if_current(path, actual)
     if (
         not isinstance(actual, _ProjectedDigest)
         and path in _HELMSTART_PINS
@@ -72200,7 +72204,8 @@ def _helmstart_source_if_current(path: str, actual: bytes) -> bytes:
 
 
 def _helmstart_live_bytes(path: str) -> bytes:
-    return (_CLEANUP1212_ROOT / path).read_bytes()
+    # The newer mighook layer restores its predecessor first.
+    return _mighook_source_if_current(path, (_CLEANUP1212_ROOT / path).read_bytes())
 
 
 def test_helmstart_restores_the_exact_predecessors() -> None:
@@ -72264,3 +72269,150 @@ def test_helmstart_structural_checks_decide_for_a_pinned_edit(
     )
     with pytest.raises(AssertionError, match="SHA-256 changed"):
         _helmstart_source_predecessor(path, changed)
+
+
+# The migration Job now reads a hook copy of the chart's Secret, so the
+# rendered contract names that copy.
+# path -> (exact predecessor digest, exact current digest)
+_MIGHOOK_PINS = {
+    "tests/test_docker_startup_contracts.py": (
+        bytes.fromhex(
+            "a2 fe f0 79 32 d1 9c 30 a2 39 1c d0 dc 9c 87 29"
+            " d1 b0 0f 95 d2 1a 69 bb 3a 26 cf c6 7a c2 9d 99"
+        ),
+        bytes.fromhex(
+            "ca cb de d4 0f e5 7b da 02 0b 14 09 91 eb 25 15"
+            " f2 14 f3 9d 74 52 5b b8 69 cc 9b a4 68 9c 09 e9"
+        ),
+    ),
+}
+# path -> (current fragment, predecessor fragment) pairs, applied in order.
+_MIGHOOK_REVERSALS = {
+    "tests/test_docker_startup_contracts.py": (
+        (
+            (
+                b'    migration_env = {entry["name"]: entry for entry in migration_container["env"]}\n'
+                b"    # The chart's own Secret does not exist yet at pre-install time, so the job\n"
+                b"    # reads its keys from a hook copy of it.\n"
+                b'    migration_secret = f"{application_secret}-migration"\n'
+                b"    _assert_secret_file_values(\n"
+            ),
+            (
+                b'    migration_env = {entry["name"]: entry for entry in migration_container["env"]}\n'
+                b"    _assert_secret_file_values(\n"
+            ),
+        ),
+        (
+            (b"        migration_env,\n        migration_secret,\n        {\n"),
+            (b"        migration_env,\n        application_secret,\n        {\n"),
+        ),
+        (
+            (
+                b"        connections_secret,\n"
+                b"        migration_secret,\n"
+                b"        MIGRATION_CONNECTION_SECRET_KEYS,\n"
+            ),
+            (
+                b"        connections_secret,\n"
+                b"        application_secret,\n"
+                b"        MIGRATION_CONNECTION_SECRET_KEYS,\n"
+            ),
+        ),
+    ),
+}
+
+
+def _mighook_source_predecessor(path: str, actual: bytes) -> bytes:
+    pins = _MIGHOOK_PINS.get(path)
+    if isinstance(actual, _ProjectedDigest) or pins is None:
+        return actual
+    previous, current = pins
+    digest = hashlib.sha256(actual).digest()
+    if digest == previous:
+        return actual
+    message = f"conditional disposition source file SHA-256 changed: {path}"
+    assert digest == current, message
+    restored = actual
+    for current_fragment, predecessor_fragment in _MIGHOOK_REVERSALS[path]:
+        assert restored.count(current_fragment) == 1, message
+        assert restored.count(predecessor_fragment) == 0, message
+        restored = restored.replace(current_fragment, predecessor_fragment, 1)
+    assert hashlib.sha256(restored).digest() == previous, message
+    return restored
+
+
+def _mighook_source_if_current(path: str, actual: bytes) -> bytes:
+    if (
+        not isinstance(actual, _ProjectedDigest)
+        and path in _MIGHOOK_PINS
+        and hashlib.sha256(actual).digest() == _MIGHOOK_PINS[path][1]
+    ):
+        return _mighook_source_predecessor(path, actual)
+    return actual
+
+
+def _mighook_live_bytes(path: str) -> bytes:
+    return (_CLEANUP1212_ROOT / path).read_bytes()
+
+
+def test_mighook_restores_the_exact_predecessors() -> None:
+    for path, (previous, current) in _MIGHOOK_PINS.items():
+        live = _mighook_live_bytes(path)
+        assert hashlib.sha256(live).digest() == current
+        restored = _mighook_source_predecessor(path, live)
+        assert hashlib.sha256(restored).digest() == previous
+        assert _mighook_source_predecessor(path, restored) == restored
+        assert _mighook_source_if_current(path, live) == restored
+        assert _mighook_source_if_current(path, restored) == restored
+        # An unknown generation passes through to the older layers unchanged.
+        assert _mighook_source_if_current(path, live + b"\n") == live + b"\n"
+    assert _mighook_source_predecessor("unrelated", b"same") == b"same"
+    assert _mighook_source_if_current("unrelated", b"same") == b"same"
+
+
+def test_mighook_layer_heads_the_source_chain() -> None:
+    # Every older layer sees the previous generation whatever path reaches it.
+    for path in _MIGHOOK_PINS:
+        live = _mighook_live_bytes(path)
+        restored = _mighook_source_predecessor(path, live)
+        assert restored != live
+        for layer in (
+            _helmstart_source_if_current,
+            _helmstart_source_predecessor,
+            _kindedge_source_if_current,
+            _kindedge_source_predecessor,
+        ):
+            assert layer(path, live) == layer(path, restored)
+
+
+@pytest.mark.parametrize(
+    ("path", "index"),
+    [
+        (path, index)
+        for path in sorted(_MIGHOOK_REVERSALS)
+        for index in range(len(_MIGHOOK_REVERSALS[path]))
+    ],
+)
+@pytest.mark.parametrize("mutation", ["duplicate", "missing", "moved"])
+def test_mighook_structural_checks_decide_for_a_pinned_edit(
+    path: str, index: int, mutation: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    actual = _mighook_live_bytes(path)
+    current_fragment, predecessor_fragment = _MIGHOOK_REVERSALS[path][index]
+    assert actual.count(current_fragment) == 1
+    if mutation == "duplicate":
+        changed = actual.replace(current_fragment, current_fragment * 2, 1)
+    elif mutation == "missing":
+        changed = actual.replace(current_fragment, b"", 1)
+    else:
+        changed = actual.replace(current_fragment, predecessor_fragment, 1)
+        changed += current_fragment
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _mighook_source_predecessor(path, changed)
+    previous, _ = _MIGHOOK_PINS[path]
+    # Pin the edited bytes as current so only the fragment checks decide.
+    monkeypatch.setitem(
+        _MIGHOOK_PINS, path, (previous, hashlib.sha256(changed).digest())
+    )
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _mighook_source_predecessor(path, changed)
