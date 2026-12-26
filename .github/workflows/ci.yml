@@ -2143,7 +2143,6 @@ jobs:
       - name: Validate static K8s manifests with kubeconform
         run: |
           /tmp/kubeconform -strict -summary \
-            -ignore-filename-pattern 'secrets-example\.yaml' \
             -ignore-filename-pattern '.*bad.*' \
             -ignore-filename-pattern '.*kyverno.*' \
             -ignore-filename-pattern '.*flags\.json' \

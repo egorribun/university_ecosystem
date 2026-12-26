@@ -66,6 +66,7 @@ def _cleanup1212_key(path: pathlib.Path) -> str | None:
         **(globals().get("_MUTROUNDS_PINS") or {}),
         **(globals().get("_REPOEXTRAS_PINS") or {}),
         **(globals().get("_CWVDROP_PINS") or {}),
+        **(globals().get("_K8SLEFT_PINS") or {}),
     }
     if key in sources or key in _CLEANUP1212_RENAMES or key in newer:
         return key
@@ -73351,6 +73352,7 @@ def _cwvdrop_source_predecessor(path: str, actual: bytes) -> bytes:
 
 
 def _cwvdrop_source_if_current(path: str, actual: bytes) -> bytes:
+    actual = _k8sleft_source_if_current(path, actual)
     if (
         not isinstance(actual, _ProjectedDigest)
         and path in _CWVDROP_PINS
@@ -73361,7 +73363,7 @@ def _cwvdrop_source_if_current(path: str, actual: bytes) -> bytes:
 
 
 def _cwvdrop_live_bytes(path: str) -> bytes:
-    return (_CLEANUP1212_ROOT / path).read_bytes()
+    return _k8sleft_source_if_current(path, (_CLEANUP1212_ROOT / path).read_bytes())
 
 
 @pytest.mark.parametrize("path", sorted(_CWVDROP_PINS))
@@ -73452,3 +73454,154 @@ def test_cwvdrop_ledger_changes_only_companion_digests() -> None:
                 ]
                 rebound.add(path)
     assert rebound == set(_CWVDROP_RECORDS.values())
+
+
+# Removing the idle Kubernetes leftovers drops one dead kubeconform ignore
+# pattern from CI and the Fluent Bit mentions from the English guide. No
+# identity, record or ledger row changes.
+_K8SLEFT_CI = ".github/workflows/ci.yml"
+_K8SLEFT_README = "README.md"
+# path -> (exact predecessor digest, exact current digest)
+_K8SLEFT_PINS = {
+    _K8SLEFT_CI: (
+        bytes.fromhex(
+            "58 47 48 5e a2 4b de 0a 5d 81 e8 86 c7 9a d5 cf"
+            " 69 d0 f9 33 da 5e cb 9e 61 65 b6 ee 22 ec f8 b3"
+        ),
+        bytes.fromhex(
+            "55 bc 0f 31 18 a4 47 3e 84 29 1d 31 44 cf 99 11"
+            " 61 d6 42 b7 9d e0 af 3a 49 e2 9f 62 1c 95 8d c0"
+        ),
+    ),
+    _K8SLEFT_README: (
+        bytes.fromhex(
+            "08 79 3f e4 38 3a 6b be 84 5c 48 14 80 7b 4c e4"
+            " a8 41 ed 09 96 3d 2c 17 44 3c dc b2 00 ce 90 11"
+        ),
+        bytes.fromhex(
+            "f4 bc e2 fb 5b 31 68 ab f9 26 21 40 f0 5e cc dd"
+            " 11 13 f6 fe 94 d4 ed 40 9c f9 c6 9e ba b4 8c d4"
+        ),
+    ),
+}
+# path -> zlib JSON list of [live start, live count, predecessor lines]
+_K8SLEFT_HUNKS = {
+    _K8SLEFT_CI: bytes.fromhex(
+        "78 da 8b 8e 36 32 34 31 d5 51 30 d0 51 88 56 52 40 02 ba 99 e9 79 f9 45"
+        " a9 ba 69 99 39 a9 79 89 b9 a9 ba 05 89 25 25 a9 45 79 0a ea c5 a9 c9 45"
+        " a9 25 c5 ba a9 15 89 b9 05 39 a9 31 31 7a 95 89 b9 39 ea 0a 31 31 4a b1"
+        " b1 b1 00 86 37 18 bc"
+    ),
+    _K8SLEFT_README: bytes.fromhex(
+        "78 da 75 92 4d 6f db 30 0c 86 ff 0a 91 c3 90 6a b6 13 3b 03 5a ac a7 ac"
+        " 69 b7 61 01 5a 2c bd 39 3e 28 12 e3 0a 95 25 4f 1f 05 32 e4 c7 97 76 dc"
+        " 24 ed 30 1f 6c 59 24 1f ea 7d c5 b2 fc 32 4b 20 4f a0 1c a5 b0 8e f2 6a"
+        " 26 e9 2d 04 07 c6 ee a2 d6 e9 aa 45 11 5c 6c e0 7e e3 d1 bd f0 8d d2 2a"
+        " ec 18 a3 e4 62 9a cf e0 d6 c8 34 d8 14 8d 04 a9 7c 70 6a 13 03 4a 08 8e"
+        " 0b 65 6a 18 33 76 ff 78 bb 84 cf f0 88 4d 6b 19 bb 48 a0 41 4a 13 be 8b"
+        " 3d 38 4b 7f 4f 18 7d 1f 69 9d dd 12 ff 50 f7 b0 73 d6 0b db 62 1f e2 d4"
+        " 40 a0 21 ae 56 7f a9 81 b6 75 4f f8 ee f8 96 1b 0e 4b fb ac a8 cb 5c 6b"
+        " bb 9b dc e9 48 a9 f0 4d 05 aa cd 46 55 45 fa f2 62 3a 08 85 e1 e9 4a ca"
+        " f5 e8 a4 5a 0a f8 80 3b 81 60 bc a4 8e 17 eb 51 75 c0 15 79 31 e0 f6 64"
+        " d5 47 73 f6 d0 a9 4e 0e a2 13 38 c9 a4 f5 9b 2c 28 b2 59 46 84 ff 9c 9c"
+        " 18 8b 7f 0d 3d ba 77 6e d6 a7 ce 0d e0 75 ed b0 e6 41 59 43 b5 3f 9b 56"
+        " 63 43 2c 94 d7 b0 75 e8 9f d2 d5 8f 39 e0 8b 92 68 04 82 c3 3f 51 39 02"
+        " ef 07 3d 57 97 c7 39 78 ef 2a 63 5f e1 e6 bd f3 e7 bd 32 58 58 f1 8c 0e"
+        " 6e 2c 69 f5 08 d1 a3 3f fa d8 ab 82 60 41 58 ad 69 92 e8 6b 02 57 86 f2"
+        " bb 1b bc 06 72 05 7e c5 0d 3a 83 81 ea 68 b3 ee 24 49 f4 aa 36 07 d6 c9"
+        " 93 0c 56 88 50 ce 17 bf d3 69 5e 54 63 69 85 9f 70 e9 26 c3 4e 7a 36 21"
+        " e9 80 ca 1a d9 8f 40 f5 0a 25 da f4 a4"
+    ),
+}
+
+
+def _k8sleft_source_predecessor(path: str, actual: bytes) -> bytes:
+    pins = _K8SLEFT_PINS.get(path)
+    if isinstance(actual, _ProjectedDigest) or pins is None:
+        return actual
+    previous, current = pins
+    digest = hashlib.sha256(actual).digest()
+    if digest == previous:
+        return actual
+    message = f"conditional disposition source file SHA-256 changed: {path}"
+    assert digest == current, message
+    lines = actual.decode("utf-8").split("\n")
+    hunks = json.loads(zlib.decompress(_K8SLEFT_HUNKS[path]))
+    for start, count, predecessor_lines in sorted(hunks, reverse=True):
+        lines[start : start + count] = predecessor_lines
+    restored = "\n".join(lines).encode("utf-8")
+    assert hashlib.sha256(restored).digest() == previous, message
+    return restored
+
+
+def _k8sleft_source_if_current(path: str, actual: bytes) -> bytes:
+    if (
+        not isinstance(actual, _ProjectedDigest)
+        and path in _K8SLEFT_PINS
+        and hashlib.sha256(actual).digest() == _K8SLEFT_PINS[path][1]
+    ):
+        return _k8sleft_source_predecessor(path, actual)
+    return actual
+
+
+def _k8sleft_live_bytes(path: str) -> bytes:
+    return (_CLEANUP1212_ROOT / path).read_bytes()
+
+
+@pytest.mark.parametrize("path", sorted(_K8SLEFT_PINS))
+def test_k8sleft_restores_the_exact_predecessor(path: str) -> None:
+    previous, current = _K8SLEFT_PINS[path]
+    live = _k8sleft_live_bytes(path)
+    assert hashlib.sha256(live).digest() == current
+    restored = _k8sleft_source_predecessor(path, live)
+    assert hashlib.sha256(restored).digest() == previous
+    assert _k8sleft_source_predecessor(path, restored) == restored
+    assert _k8sleft_source_if_current(path, live) == restored
+    assert _k8sleft_source_if_current(path, restored) == restored
+    # An unknown generation passes through to the older layers unchanged.
+    assert _k8sleft_source_if_current(path, live + b"\n") == live + b"\n"
+    # The layers below see the generation they pinned.
+    assert _cwvdrop_source_if_current(path, live) == _cwvdrop_source_if_current(
+        path, restored
+    )
+
+
+@pytest.mark.parametrize("path", sorted(_K8SLEFT_PINS))
+def test_k8sleft_rejects_an_unreviewed_edit(
+    path: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    changed = _k8sleft_live_bytes(path) + b"\n"
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _k8sleft_source_predecessor(path, changed)
+    previous, _current = _K8SLEFT_PINS[path]
+    # Pin the edited bytes as current so only the restored digest decides.
+    monkeypatch.setitem(
+        _K8SLEFT_PINS, path, (previous, hashlib.sha256(changed).digest())
+    )
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _k8sleft_source_predecessor(path, changed)
+
+
+def test_k8sleft_leaves_other_sources_alone() -> None:
+    assert _k8sleft_source_predecessor("unrelated", b"same") == b"same"
+    assert _k8sleft_source_if_current("unrelated", b"same") == b"same"
+
+
+def test_k8sleft_rewrites_the_log_collector_lines_only() -> None:
+    live = _k8sleft_live_bytes(_K8SLEFT_README)
+    before = _k8sleft_source_predecessor(_K8SLEFT_README, live).split(b"\n")
+    after = live.split(b"\n")
+    changed = [(old, new) for old, new in zip(before, after, strict=True) if old != new]
+    assert len(changed) == 4
+    for old, new in changed:
+        assert b"Fluent Bit" in old
+        assert b"Fluent Bit" not in new
+
+
+def test_k8sleft_removes_one_ignore_pattern_only() -> None:
+    live = _k8sleft_live_bytes(_K8SLEFT_CI)
+    before = _k8sleft_source_predecessor(_K8SLEFT_CI, live).splitlines()
+    after = live.splitlines()
+    removed = [line.strip() for line in before if line not in after]
+    assert len(before) == len(after) + 1
+    assert removed == [b"-ignore-filename-pattern 'secrets-example\\.yaml' \\"]
