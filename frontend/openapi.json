@@ -9235,6 +9235,7 @@
     },
     "/api/v1/cwv/envelope": {
       "post": {
+        "deprecated": true,
         "description": "Create Cwv Envelope",
         "operationId": "create_cwv_envelope_api_v1_cwv_envelope_post",
         "requestBody": {
@@ -9280,6 +9281,7 @@
     },
     "/api/v1/cwv/observations": {
       "post": {
+        "deprecated": true,
         "description": "Ingest Cwv Observation",
         "operationId": "ingest_cwv_observation_api_v1_cwv_observations_post",
         "requestBody": {

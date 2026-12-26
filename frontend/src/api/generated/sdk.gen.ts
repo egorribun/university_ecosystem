@@ -1758,6 +1758,8 @@ export const receiveCspReportApiV1CspReportPost = <ThrowOnError extends boolean 
  * Create Cwv Envelope
  *
  * Create Cwv Envelope
+ *
+ * @deprecated
  */
 export const createCwvEnvelopeApiV1CwvEnvelopePost = <ThrowOnError extends boolean = false>(
   options: Options<CreateCwvEnvelopeApiV1CwvEnvelopePostData, ThrowOnError>
@@ -1785,6 +1787,8 @@ export const createCwvEnvelopeApiV1CwvEnvelopePost = <ThrowOnError extends boole
  * Ingest Cwv Observation
  *
  * Ingest Cwv Observation
+ *
+ * @deprecated
  */
 export const ingestCwvObservationApiV1CwvObservationsPost = <ThrowOnError extends boolean = false>(
   options: Options<IngestCwvObservationApiV1CwvObservationsPostData, ThrowOnError>
