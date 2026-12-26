@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import asyncio
-import inspect
 import time
 import uuid
 from typing import TYPE_CHECKING
@@ -112,34 +111,24 @@ async def _warm_news(cache: BaseCache, db: AsyncSession) -> None:
 
     from app.repositories.unit_of_work import uow_from_session
     from app.services.news_service import NewsService
-    from app.services.vector_service import VectorService
 
-    uow = uow_from_session(db)
     # Warm-up owns its session already, so the service is constructed here
     # rather than resolved: there is no request scope to resolve it from.
-    vector_service = VectorService(db=db)
-    try:
-        service = NewsService(uow, vector_service)
+    service = NewsService(uow_from_session(db))
 
-        for locale in ["ru", "en"]:
-            cache_key = generate_cache_key(
-                cache_prefix=_NEWS_LIST_CACHE_PREFIX,
-                version=version,
-                locale=locale,
-                params={"limit": 20, "cursor": None, "__tenant_id": ""},
-            )
-            cached = await cache.get(cache_key)
-            if cached and _is_entry_fresh(cached):
-                continue
+    for locale in ["ru", "en"]:
+        cache_key = generate_cache_key(
+            cache_prefix=_NEWS_LIST_CACHE_PREFIX,
+            version=version,
+            locale=locale,
+            params={"limit": 20, "cursor": None, "__tenant_id": ""},
+        )
+        cached = await cache.get(cache_key)
+        if cached and _is_entry_fresh(cached):
+            continue
 
-            payload = await service.list_news(limit=20, cursor=None, locale=locale)
-            await cache.set(cache_key, jsonable_encoder(payload))
-    finally:
-        close = getattr(vector_service, "close", None)
-        if callable(close):
-            maybe_coro = close()
-            if inspect.isawaitable(maybe_coro):
-                await maybe_coro
+        payload = await service.list_news(limit=20, cursor=None, locale=locale)
+        await cache.set(cache_key, jsonable_encoder(payload))
 
 
 async def warm_cache() -> None:
