@@ -752,9 +752,11 @@ class NatsTaskBroker:
         # nats-py can swallow a cancellation inside publish(); the request stays counted.
         while not (heartbeat and heartbeat.cancelling()):
             await asyncio.sleep(_IN_PROGRESS_INTERVAL_S)
-            for pending_msg in tuple(pending.values()):
+            for index, pending_msg in tuple(pending.items()):
                 in_progress = getattr(pending_msg, "in_progress", None)
-                if in_progress is None:
+                # An earlier beat can suspend while this message is settled, and a
+                # beat after a nak would replace its retry delay with the ack wait.
+                if in_progress is None or index not in pending:
                     continue
                 try:
                     await in_progress()

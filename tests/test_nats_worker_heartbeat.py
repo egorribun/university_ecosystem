@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
@@ -397,3 +398,40 @@ async def test_abandoned_messages_get_no_heartbeat_during_the_error_pause(
     assert beats_in_pause == [0]
     abandoned.ack.assert_not_awaited()
     abandoned.nak.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_a_slow_beat_sends_nothing_for_a_message_settled_meanwhile(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    slow = _message("worker.heartbeat.slow_publish")
+    failing = _message("worker.heartbeat.fails_meanwhile")
+    beating = asyncio.Event()
+
+    async def publish_that_outlives_the_batch() -> None:
+        beating.set()
+        # nats-py can swallow a cancellation while it waits for its buffer.
+        with contextlib.suppress(asyncio.CancelledError):
+            await asyncio.Event().wait()
+
+    slow.in_progress = publish_that_outlives_the_batch
+    broker, fetched_again, _ = _worker_for(monkeypatch, [slow, failing])
+    monkeypatch.setattr(nats_broker_module, "_IN_PROGRESS_INTERVAL_S", 0)
+
+    @broker.task(name="worker.heartbeat.slow_publish")
+    async def slow_handler() -> None:
+        await beating.wait()
+
+    @broker.task(name="worker.heartbeat.fails_meanwhile")
+    async def failing_handler() -> None:
+        raise ValueError("retry later")
+
+    worker = asyncio.create_task(broker.run_worker())
+    try:
+        await asyncio.wait_for(fetched_again.wait(), timeout=2.0)
+    finally:
+        await _stop(worker)
+
+    # A beat after the nak would replace its retry delay with the ack wait.
+    failing.nak.assert_awaited_once()
+    failing.in_progress.assert_not_awaited()
