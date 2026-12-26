@@ -248,3 +248,16 @@ def test_unusable_tenant_identity_is_rejected_with_its_reason(
         notifications._resolve_notification_tenant(tenant_id)
 
     assert str(raised.value) == message
+
+
+def test_task_for_another_tenant_is_refused_with_its_reason(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(notifications.settings, "mvp_tenant_id", uuid.UUID(int=1))
+
+    with pytest.raises(ValueError) as raised:
+        notifications._resolve_notification_tenant(uuid.UUID(int=2))
+
+    assert str(raised.value) == (
+        "Notification task tenant differs from configured MVP tenant"
+    )

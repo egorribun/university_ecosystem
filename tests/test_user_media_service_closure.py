@@ -18,6 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 import app.models as models
 import app.utils.files as file_utils
 from app.core.exceptions.domain import EntityNotFound
+from app.repositories.unit_of_work import uow_from_session
 from app.services.storage import StaticFSStorage
 from app.services.user import media_service
 from app.services.user.media_service import UserMediaService
@@ -634,3 +635,105 @@ async def test_upload_cover_and_deletes_handle_missing_profile_and_forward_args(
 
     save_mock.assert_awaited_once_with(upload, "covers", f"user_{OWNER_ID}_cover")
     assert repo.dto_inputs == [db_user, db_user, db_user]
+
+
+@pytest.mark.parametrize("media_kind", ["avatar", "cover"])
+async def test_profile_media_is_replaced_and_removed_with_its_stored_file(
+    db_session: AsyncSession,
+    user_factory: Callable[[], Awaitable[models.User]],
+    tmp_path,
+    monkeypatch: pytest.MonkeyPatch,
+    media_kind: str,
+) -> None:
+    owner = await user_factory()
+    owner_id = owner.id
+    await db_session.commit()
+    monkeypatch.setattr(
+        file_utils,
+        "_get_storage_backend",
+        lambda: StaticFSStorage(tmp_path, base_url="/static"),
+    )
+    directory = f"{media_kind}s"
+    (tmp_path / directory).mkdir()
+    stored: list[tuple[str, str]] = []
+
+    async def store(_file, subdir: str, prefix: str) -> str:
+        stored.append((subdir, prefix))
+        name = f"{prefix}_{str(len(stored)) * 32}.png"
+        (tmp_path / subdir / name).write_bytes(b"profile media")
+        return f"/static/{subdir}/{name}"
+
+    def files() -> list[str]:
+        return sorted(path.name[-36:] for path in (tmp_path / directory).iterdir())
+
+    async def saved_url() -> str | None:
+        column = getattr(models.UserProfile, f"{media_kind}_url")
+        return await db_session.scalar(
+            select(column).where(models.UserProfile.user_id == owner_id)
+        )
+
+    monkeypatch.setattr(media_service, "save_upload", store)
+    service = UserMediaService(uow_from_session(db_session))
+    upload = getattr(service, f"upload_{media_kind}")
+    remove = getattr(service, f"delete_{media_kind}")
+    actor = SimpleNamespace(id=owner_id)
+
+    first = await upload(actor, _make_upload())
+    second = await upload(actor, _make_upload())
+
+    prefix = f"user_{owner_id}_{media_kind}"
+    assert stored == [(directory, prefix)] * 2
+    assert first.id == second.id == owner_id
+    assert files() == [f"{'2' * 32}.png"]
+    url = f"/static/{directory}/{prefix}_{'2' * 32}.png"
+    # The returned account carries the new avatar; covers are not part of it.
+    assert media_kind != "avatar" or second.avatar_url == url
+    assert await saved_url() == url
+
+    removed = await remove(actor)
+
+    assert removed.id == owner_id
+    assert media_kind != "avatar" or removed.avatar_url is None
+    assert await saved_url() is None
+    assert files() == []
+
+
+@pytest.mark.parametrize("media_kind", ["avatar", "cover"])
+async def test_failed_removal_collects_a_file_that_nothing_references(
+    tmp_path, monkeypatch: pytest.MonkeyPatch, media_kind: str
+) -> None:
+    """The reference check decides; the failed change itself keeps the file."""
+    path = tmp_path / f"{media_kind}s" / f"user_{OWNER_ID}_{media_kind}_{'a' * 32}.png"
+    path.parent.mkdir()
+    path.write_bytes(b"profile media")
+    monkeypatch.setattr(
+        file_utils,
+        "_get_storage_backend",
+        lambda: StaticFSStorage(tmp_path, base_url="/static"),
+    )
+    monkeypatch.setattr(media_service, "update_user_attributes", lambda *_: None)
+    profile = SimpleNamespace(
+        **{f"{media_kind}_url": f"/static/{media_kind}s/{path.name}"}
+    )
+    user = SimpleNamespace(id=OWNER_ID, profile=profile)
+    service = UserMediaService(
+        _FakeUoW(_FakeRepo(user=user), commit_raiser=_commit_boom)
+    )
+
+    with pytest.raises(RuntimeError, match=r"^commit-boom$"):
+        await getattr(service, f"delete_{media_kind}")(SimpleNamespace(id=OWNER_ID))
+
+    assert not path.exists()
+
+
+async def test_upload_passes_the_readers_language_to_the_image_backend(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    backend = AsyncMock(return_value=COVER_URL)
+    monkeypatch.setattr("app.api.utils.save_upload", backend)
+    upload = _make_upload()
+
+    stored = await media_service.save_upload(upload, "covers", "prefix", locale="en")
+
+    assert stored == COVER_URL
+    backend.assert_awaited_once_with(upload, "covers", "prefix", locale="en")

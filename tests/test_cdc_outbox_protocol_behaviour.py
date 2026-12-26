@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import contextlib
+import sqlite3
 import struct
 import uuid
 from collections.abc import Awaitable, Callable, Iterator
 from dataclasses import dataclass, field
 from datetime import datetime
+from types import SimpleNamespace
 from typing import ClassVar, cast
 
 import asyncpg
@@ -1229,3 +1231,185 @@ async def test_stop_logs_stopped_message(module_events: list[EventDict]) -> None
     await _make_worker().stop()
 
     assert _records(module_events, "info") == [(("CdcOutboxWorker stopped",), {})]
+
+
+def test_new_metric_is_created_with_its_name_text_and_labels(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(cdc, "REGISTRY", None)
+
+    def constructor(name: str, documentation: str, **options: object) -> object:
+        return name, documentation, options
+
+    assert cdc._get_or_create_metric(
+        constructor, "probe_total", "Probe", labelnames=["status"]
+    ) == ("probe_total", "Probe", {"labelnames": ["status"]})
+
+
+def test_registered_metric_is_reused_before_and_after_a_registration_race(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    registry = SimpleNamespace(_names_to_collectors={"known_total": "known"})
+    monkeypatch.setattr(cdc, "REGISTRY", registry)
+
+    def refuse(name: str, documentation: str) -> object:
+        del documentation
+        registry._names_to_collectors[name] = "won the race"
+        raise ValueError("duplicated timeseries")
+
+    assert cdc._get_or_create_metric(refuse, "known_total", "Known") == "known"
+    assert cdc._get_or_create_metric(refuse, "raced_total", "Raced") == "won the race"
+
+
+@pytest.mark.parametrize("parameter", ["slot_name", "publication_name"])
+@pytest.mark.parametrize("name", ["Outbox", "1slot", "slot-a", "s" * 64, "a; DROP x"])
+def test_replication_names_must_be_lowercase_identifiers(
+    parameter: str, name: str
+) -> None:
+    with pytest.raises(ValueError) as refused:
+        cdc.CdcOutboxWorker(
+            dsn="postgresql://db/test",
+            nats_broker=NatsTaskBroker(),
+            **{parameter: name},
+        )
+
+    assert str(refused.value) == (
+        f"{parameter} must be a lowercase PostgreSQL identifier"
+    )
+
+
+@pytest.mark.parametrize("name", ["_", "slot_1", "s" * 63])
+def test_longest_and_shortest_lowercase_identifiers_are_accepted(name: str) -> None:
+    worker = cdc.CdcOutboxWorker(
+        dsn="postgresql://db/test",
+        nats_broker=NatsTaskBroker(),
+        slot_name=name,
+        publication_name=name,
+    )
+
+    assert (worker.slot_name, worker.publication_name) == (name, name)
+
+
+class _SlotCatalog:
+    """Replication catalogue of a server, held in SQLite so statements really run."""
+
+    def __init__(self) -> None:
+        self.database = sqlite3.connect(":memory:")
+        self.database.execute("CREATE TABLE pg_publication (pubname TEXT)")
+        self.database.execute("INSERT INTO pg_publication VALUES ('outbox_pub')")
+        self.database.execute("CREATE TABLE pg_replication_slots (slot_name TEXT)")
+        self.database.create_function(
+            "pg_create_logical_replication_slot", 2, self._create_slot
+        )
+        self.plugins: list[str] = []
+        self._new_slots: list[str] = []
+
+    def _create_slot(self, name: str, plugin: str) -> str:
+        self.plugins.append(plugin)
+        self._new_slots.append(name)
+        return name
+
+    async def fetchval(self, query: str, *args: object) -> object:
+        parameters = {str(number): value for number, value in enumerate(args, 1)}
+        row = self.database.execute(query, parameters).fetchone()
+        for name in self._new_slots:
+            self.database.execute("INSERT INTO pg_replication_slots VALUES (?)", [name])
+        self._new_slots.clear()
+        return row[0] if row else None
+
+    def slots(self) -> list[str]:
+        query = "SELECT slot_name FROM pg_replication_slots"
+        return [row[0] for row in self.database.execute(query)]
+
+
+@pytest.mark.asyncio
+async def test_missing_replication_slot_is_created_once() -> None:
+    catalog = _SlotCatalog()
+    worker = _make_worker(slot_name="outbox_cdc_slot")
+
+    try:
+        for _ in range(2):
+            await worker.provision_replication_resources(
+                conn=cast(asyncpg.Connection, catalog)
+            )
+
+        assert catalog.slots() == ["outbox_cdc_slot"]
+        assert catalog.plugins == ["pgoutput"]
+    finally:
+        catalog.database.close()
+
+
+def _relation_with_columns(rel_id: int, *names: bytes) -> bytes:
+    columns = b"".join(
+        b"\x00" + name + b"\x00" + struct.pack(">Ii", 25, -1) for name in names
+    )
+    return (
+        b"R"
+        + struct.pack(">I", rel_id)
+        + b"public\x00stored_events\x00d"
+        + struct.pack(">H", len(names))
+        + columns
+    )
+
+
+def _insert_with_values(rel_id: int, *values: bytes) -> bytes:
+    return (
+        b"I"
+        + struct.pack(">I", rel_id)
+        + b"N"
+        + struct.pack(">H", len(values))
+        + b"".join(values)
+    )
+
+
+def _text_value(value: bytes) -> bytes:
+    return b"t" + struct.pack(">I", len(value)) + value
+
+
+def test_null_and_unchanged_columns_arrive_as_missing_values() -> None:
+    decoder = cdc.PgOutputDecoder()
+    decoder.decode(_relation_with_columns(7, b"first", b"second", b"third"))
+
+    record = decoder.decode(_insert_with_values(7, b"n", b"u", _text_value(b"x")))
+
+    assert isinstance(record, cdc.CDCInsertRecord)
+    assert record.data == {"first": None, "second": None, "third": "x"}
+
+
+def test_metadata_is_read_as_json_and_the_error_count_as_a_number() -> None:
+    decoder = cdc.PgOutputDecoder()
+    decoder.decode(_relation_with_columns(8, b"metadata_", b"error_count"))
+
+    record = decoder.decode(
+        _insert_with_values(8, _text_value(b'{"user_id":"u"}'), _text_value(b"3"))
+    )
+
+    assert isinstance(record, cdc.CDCInsertRecord)
+    assert record.data == {"metadata_": {"user_id": "u"}, "error_count": 3}
+
+
+def test_relation_with_a_cut_column_name_keeps_the_columns_before_it() -> None:
+    decoder = cdc.PgOutputDecoder()
+    whole = _relation_with_columns(9, b"first")
+    cut = whole.replace(b"d" + struct.pack(">H", 1), b"d" + struct.pack(">H", 2), 1) + (
+        b"\x00unterminated"
+    )
+
+    assert decoder.decode(cut) is None
+
+    assert decoder.relations[9].columns == [
+        cdc.ColumnSchema(name="first", type_id=25, flags=0)
+    ]
+
+
+@pytest.mark.parametrize(
+    "header",
+    [b"no terminator at all", b"public\x00no terminator"],
+    ids=["namespace", "relation-name"],
+)
+def test_relation_with_a_cut_name_is_not_remembered(header: bytes) -> None:
+    decoder = cdc.PgOutputDecoder()
+
+    assert decoder.decode(b"R" + struct.pack(">I", 16384) + header) is None
+
+    assert decoder.relations == {}

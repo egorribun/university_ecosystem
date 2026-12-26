@@ -3,14 +3,18 @@
 from __future__ import annotations
 
 import ipaddress
+import json
+from collections.abc import Iterator
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
 import pytest
+from prometheus_client import REGISTRY
 from starlette.datastructures import Headers
 from starlette.requests import Request
 
 from app.core.config import settings
+from app.core.ratelimit import middleware as middleware_module
 from app.core.ratelimit import utils as ratelimit_utils
 from app.core.ratelimit.middleware import RateLimitMiddleware
 from app.core.ratelimit.models import EndpointRateLimit, RateLimitInfo
@@ -376,3 +380,189 @@ def test_forwarded_node_host_strips_quotes_brackets_and_ports(raw, expected):
     from app.core.ratelimit.utils import _forwarded_node_host
 
     assert _forwarded_node_host(raw) == expected
+
+
+FALLBACK_EXCEEDED = "Rate limit exceeded (fallback-mode): identifier=%s, path=%s"
+EXCEEDED = "Rate limit exceeded: identifier=%s, path=%s, limit=%d"
+
+
+class _App:
+    """The application behind the middleware."""
+
+    def __init__(self, headers: list[tuple[bytes, bytes]] | None = None) -> None:
+        self.calls: list[tuple[object, object, object]] = []
+        self.headers = headers
+
+    async def __call__(self, scope, receive, send) -> None:
+        self.calls.append((scope, receive, send))
+        if scope["type"] != "http":
+            return
+        start = {"type": "http.response.start", "status": 204}
+        if self.headers is not None:
+            start["headers"] = self.headers
+        await send(start)
+        await send({"type": "http.response.body", "body": b""})
+
+
+class _Exchange:
+    """One request: its ASGI channels and what came back."""
+
+    def __init__(
+        self,
+        path: str = "/api/things",
+        method: str = "GET",
+        headers: list[tuple[bytes, bytes]] | None = None,
+    ) -> None:
+        self.scope = {
+            "type": "http",
+            "method": method,
+            "scheme": "http",
+            "server": ("testserver", 80),
+            "path": path,
+            "query_string": b"",
+            "headers": headers or [],
+            "client": ("203.0.113.7", 5000),
+        }
+        self.sent: list[dict] = []
+
+    async def receive(self) -> dict:
+        return {"type": "http.request", "body": b"", "more_body": False}
+
+    async def send(self, message: dict) -> None:
+        self.sent.append(message)
+
+    @property
+    def status(self) -> int:
+        return self.sent[0]["status"]
+
+    @property
+    def headers(self) -> dict[bytes, bytes]:
+        return dict(self.sent[0].get("headers", []))
+
+    @property
+    def body(self) -> dict:
+        return json.loads(self.sent[-1]["body"])
+
+
+async def _call(middleware: RateLimitMiddleware, **request) -> _Exchange:
+    exchange = _Exchange(**request)
+    await middleware(exchange.scope, exchange.receive, exchange.send)
+    return exchange
+
+
+class _Strategy:
+    """Stands for the shared store: admits, refuses or fails."""
+
+    def __init__(
+        self, info: RateLimitInfo | None = None, error: Exception | None = None
+    ) -> None:
+        self.info = info or RateLimitInfo(True, 4, 0)
+        self.error = error
+        self.urls: list[str] = []
+        self.checks: list[tuple[str, int, int]] = []
+
+    def __call__(self, url: str) -> _Strategy:
+        self.urls.append(url)
+        return self
+
+    async def check(self, identifier: str, limit: int, window: int) -> RateLimitInfo:
+        self.checks.append((identifier, limit, window))
+        if self.error is not None:
+            raise self.error
+        return self.info
+
+
+class _Breaker:
+    def __init__(self, *, allowed: bool = True) -> None:
+        self.admission = SimpleNamespace(allowed=allowed)
+        self.state = SimpleNamespace(name="OPEN")
+        self.log: list[tuple[str, object]] = []
+
+    def admit_request(self) -> object:
+        return self.admission
+
+    def record_success(self, admission: object) -> None:
+        self.log.append(("success", admission))
+
+    def record_failure(self, admission: object) -> None:
+        self.log.append(("failure", admission))
+
+    def abandon_request(self, admission: object) -> None:
+        self.log.append(("done", admission))
+
+
+@pytest.fixture
+def shared_store(monkeypatch: pytest.MonkeyPatch) -> Iterator[_Strategy]:
+    strategy = _Strategy()
+    monkeypatch.setattr(middleware_module, "RedisSlidingWindowStrategy", strategy)
+    yield strategy
+
+
+def _use_breaker(monkeypatch: pytest.MonkeyPatch, breaker: _Breaker) -> None:
+    monkeypatch.setattr(middleware_module, "get_circuit_breaker", lambda: breaker)
+
+
+def _fallbacks(reason: str) -> float:
+    value = REGISTRY.get_sample_value("rate_limit_fallback_total", {"reason": reason})
+    return value or 0.0
+
+
+def _memory(**options) -> RateLimitMiddleware:
+    return RateLimitMiddleware(_App(), storage_backend="memory", **options)
+
+
+@pytest.mark.asyncio
+async def test_each_limiter_counts_on_its_own() -> None:
+    assert (await _call(_memory(limit=1))).status == 204
+    assert (await _call(_memory(limit=1))).status == 204
+
+
+@pytest.mark.asyncio
+async def test_static_looking_write_is_still_limited() -> None:
+    middleware = _memory(limit=1)
+
+    await _call(middleware, method="POST", path="/static/a.css")
+
+    refused = await _call(middleware, method="POST", path="/static/a.css")
+    assert refused.status == 429
+
+
+@pytest.mark.asyncio
+async def test_refusal_without_a_wait_and_without_limit_headers(
+    shared_store: _Strategy, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _use_breaker(monkeypatch, _Breaker())
+    shared_store.info = RateLimitInfo(False, 0, -3)
+
+    exchange = await _call(RateLimitMiddleware(_App(), headers_enabled=False))
+
+    assert exchange.headers[b"retry-after"] == b"0"
+    assert b"x-ratelimit-limit" not in exchange.headers
+
+
+@pytest.mark.asyncio
+async def test_healthy_store_is_reported_to_the_breaker(
+    shared_store: _Strategy, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    breaker = _Breaker()
+    _use_breaker(monkeypatch, breaker)
+
+    await _call(RateLimitMiddleware(_App()))
+
+    assert breaker.log == [
+        ("success", breaker.admission),
+        ("done", breaker.admission),
+    ]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("allowed", [True, False])
+async def test_fallback_always_admits_at_least_one_request(
+    allowed: bool, shared_store: _Strategy, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _use_breaker(monkeypatch, _Breaker(allowed=allowed))
+    shared_store.error = ConnectionError("down")
+    middleware = RateLimitMiddleware(_App(), limit=1)
+
+    assert (await _call(middleware)).status == 204
+    assert (await _call(middleware)).status == 429

@@ -14,6 +14,8 @@ import app.core.config.mixins.jwt_settings as jwt_settings_module
 from app.core.config.mixins.jwt_settings import JwtSettingsMixin
 from app.core.config.security import SecuritySettings
 
+SINGLE_KEY = "s" * 48
+
 
 def _development_env(monkeypatch):
     monkeypatch.setenv("ENVIRONMENT", "development")
@@ -555,3 +557,67 @@ def test_signing_registry_development_fallback_logs_warning_message(
     assert registry == {"primary": fallback_value}
     recorder.warning.assert_called_once()
     assert missing_path in recorder.warning.call_args.args[1:]
+
+
+_PREFIX = "JWT_SIGNING_KEYS entries must "
+
+
+@pytest.mark.parametrize(
+    ("keys", "message"),
+    [
+        ("kid-only", "be in '<kid>:<secret>' format"),
+        (" :value", "specify a non-empty kid value"),
+        ("kid: ", "specify a non-empty secret value"),
+        ("kid:one,kid:two", "use unique kid values"),
+    ],
+    ids=["no-separator", "blank-kid", "blank-secret", "repeated-kid"],
+)
+def test_a_malformed_signing_key_entry_is_refused_with_its_reason(keys, message):
+    configured = SecuritySettings.model_construct(jwt_signing_keys=keys)
+
+    with pytest.raises(RuntimeError) as refused:
+        configured._build_jwt_signing_key_entries()
+
+    assert str(refused.value) == _PREFIX + message
+
+
+def test_a_secret_keeps_every_separator_after_the_first():
+    configured = SecuritySettings.model_construct(jwt_signing_keys=" a : b:c:d ")
+
+    assert configured._build_jwt_signing_key_entries() == [("a", "b:c:d")]
+
+
+@pytest.mark.parametrize(
+    ("active", "kid"),
+    [(None, "primary"), ("", "primary"), ("  ", "primary"), (" current ", "current")],
+)
+def test_the_single_key_is_named_after_the_active_kid(active, kid):
+    configured = SecuritySettings.model_construct(
+        jwt_signing_keys="",
+        jwt_active_kid=active,
+        algorithm="HS256",
+        secret_key=SINGLE_KEY,
+    )
+
+    assert configured._build_jwt_signing_key_entries() == [(kid, "s" * 48)]
+
+
+@pytest.mark.parametrize(
+    ("algorithm", "has_path", "from_file"),
+    [("RS256", True, True), ("HS256", True, False), ("RS256", False, False)],
+)
+def test_the_key_file_is_used_only_for_rs256_with_a_path(
+    tmp_path, algorithm, has_path, from_file
+):
+    stored = tmp_path / "key.pem"
+    stored.write_text("contents of the key file", encoding="utf-8")
+    configured = SecuritySettings.model_construct(
+        jwt_signing_keys="",
+        jwt_active_kid="current",
+        algorithm=algorithm,
+        jwt_private_key_path=str(stored) if has_path else "",
+        secret_key=SINGLE_KEY,
+    )
+
+    expected = "contents of the key file" if from_file else "s" * 48
+    assert configured._build_jwt_signing_key_entries() == [("current", expected)]

@@ -1,15 +1,17 @@
 from __future__ import annotations
 
 import uuid
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, timedelta, timezone
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from fastapi import HTTPException, Response
 from fastapi.openapi.utils import get_openapi
+from sqlalchemy.exc import SQLAlchemyError
 
 from app.api import events as api
+from app.core.localization import translate
 from app.schemas import schemas
 from app.services.event_service import InvalidMyEventsCursor
 from app.services.vector_service import (
@@ -1313,3 +1315,123 @@ async def test_event_file_routes_report_refusals_in_the_request_locale() -> None
                 404,
                 "Событие не найдено",
             )
+
+
+_EVENT_ID = uuid.UUID(int=5)
+_OWNED = f"event_{_EVENT_ID}"
+
+
+@pytest.mark.parametrize(
+    ("url", "filename", "matches"),
+    [
+        (f"/static/event_files/{_OWNED}_a.pdf", f"{_OWNED}_a.pdf", True),
+        (f"/static/event_files/{_OWNED}_a.pdf", "other.pdf", False),
+        ("/static/event_files/a.pdf", "a.pdf", False),
+        (f"/static/event_files/{_OWNED}/a.pdf", "a.pdf", True),
+        (f"/static/event_files/{_OWNED}/b.pdf", "a.pdf", False),
+        (f"/static/event_files/{_OWNED}_dir/{_OWNED}_a.pdf", "a.pdf", False),
+        (f"/static/event_files/{_OWNED}_a.pdf/x/y", f"{_OWNED}_a.pdf", False),
+    ],
+)
+def test_a_storage_key_must_carry_the_event_of_its_row(url, filename, matches) -> None:
+    assert api._event_attachment_url_matches_resource(url, _EVENT_ID, filename) is (
+        matches
+    )
+
+
+@pytest.mark.parametrize(
+    "event", [None, SimpleNamespace(is_active=False)], ids=["absent", "hidden"]
+)
+async def test_an_event_that_is_not_visible_is_not_found_in_the_readers_language(
+    event,
+) -> None:
+    db = SimpleNamespace(get=AsyncMock(return_value=event))
+
+    with pytest.raises(HTTPException) as caught:
+        await api._get_visible_event(db, _EVENT_ID, "en")
+
+    assert caught.value.status_code == 404
+    assert caught.value.detail == translate("errors.events.not_found", locale="en")
+
+
+@pytest.mark.parametrize(
+    ("attending", "permission"),
+    [(True, "view"), (False, "view_without_attendee")],
+)
+async def test_file_view_asks_about_this_event_and_reader(
+    attending, permission
+) -> None:
+    user_id = uuid.uuid4()
+    repo = SimpleNamespace(has_current_attendance=AsyncMock(return_value=attending))
+    checker = SimpleNamespace(check_permission=AsyncMock(return_value=False))
+
+    with pytest.raises(HTTPException) as caught:
+        await api._require_event_file_view(repo, checker, _EVENT_ID, user_id, "en")
+
+    assert caught.value.status_code == 403
+    assert caught.value.detail == translate("errors.forbidden", locale="en")
+    checker.check_permission.assert_awaited_once_with(
+        resource_type="event",
+        resource_id=str(_EVENT_ID),
+        permission=permission,
+        user_id=str(user_id),
+    )
+
+
+async def test_an_unreadable_membership_answers_that_authorization_is_down() -> None:
+    repo = SimpleNamespace(
+        has_current_attendance=AsyncMock(side_effect=SQLAlchemyError("lost"))
+    )
+
+    with pytest.raises(HTTPException) as caught:
+        await api._require_event_file_view(
+            repo, SimpleNamespace(), _EVENT_ID, uuid.uuid4(), "en"
+        )
+
+    assert caught.value.status_code == 503
+    assert caught.value.detail == {
+        "error": "authz_unavailable",
+        "message": "Authorization service temporarily unavailable",
+    }
+
+
+async def test_a_refused_change_names_the_user_and_speaks_their_language() -> None:
+    user_id = uuid.uuid4()
+    checker = SimpleNamespace(check_permission=AsyncMock(return_value=False))
+
+    with pytest.raises(HTTPException) as caught:
+        await api._require_event_permission(
+            checker,
+            event_id=_EVENT_ID,
+            permission="edit",
+            user_id=user_id,
+            locale="en",
+        )
+
+    assert caught.value.detail == translate("errors.forbidden", locale="en")
+    assert checker.check_permission.await_args.kwargs["user_id"] == str(user_id)
+
+
+def test_times_are_compared_in_utc() -> None:
+    zone = timezone(timedelta(hours=3))
+
+    local = api._to_utc(datetime(2026, 1, 1, 3, tzinfo=zone))
+    naive = api._to_utc(datetime(2026, 1, 1, 3))
+
+    assert (local, local.utcoffset()) == (
+        datetime(2026, 1, 1, tzinfo=UTC),
+        timedelta(0),
+    )
+    assert naive == datetime(2026, 1, 1, 3, tzinfo=UTC)
+
+
+def test_an_integer_event_id_is_refused_in_the_readers_language() -> None:
+    request = SimpleNamespace(headers={"Accept-Language": "en"})
+
+    with pytest.raises(HTTPException) as caught:
+        api._validate_id_type(7, request)
+
+    assert caught.value.status_code == 422
+    assert caught.value.detail == translate(
+        "errors.events.integer_id_unsupported", locale="en"
+    )
