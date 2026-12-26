@@ -1252,10 +1252,34 @@ func (h *Hub) scheduleFailRoomClients(room string) {
 	}, h.clientEvictionWG.Done)
 }
 
-func rejectRegistration(client *Client, logMessage string) {
+func (h *Hub) rejectRegistration(runCtx context.Context, client *Client, closeCode int, closeReason, logMessage string) {
+	if closeCode != 0 {
+		client.reserveControlFrameClose(closeCode, closeReason)
+	}
 	client.cancelConnection()
-	client.closeOnce.Do(func() { safeClose(client.Send) })
-	client.closeTransport(logMessage)
+	h.handleUnregister(runCtx, client)
+
+	closeTransport := func() {
+		if closeCode != 0 {
+			client.closeTransportWithControlFrame(closeCode, closeReason)
+			return
+		}
+		client.closeTransport(logMessage)
+	}
+
+	if runCtx == nil || runCtx.Err() != nil {
+		closeTransport()
+		return
+	}
+	h.lifecycleMu.Lock()
+	if h.stopped.Load() {
+		h.lifecycleMu.Unlock()
+		closeTransport()
+		return
+	}
+	h.clientEvictionWG.Add(1)
+	h.lifecycleMu.Unlock()
+	startTrackedGoroutine(closeTransport, h.clientEvictionWG.Done)
 }
 
 func (h *Hub) rejectMaxClients(runCtx context.Context, client *Client) {
@@ -1264,7 +1288,7 @@ func (h *Hub) rejectMaxClients(runCtx context.Context, client *Client) {
 			"id", client.ID,
 			"max", h.maxClients)
 	}
-	rejectRegistration(client, "Failed to close connection after max connections")
+	h.rejectRegistration(runCtx, client, 0, "", "Failed to close connection after max connections")
 }
 
 func (h *Hub) isUserAtCapacityLocked(client *Client) bool {
@@ -1280,11 +1304,7 @@ func (h *Hub) rejectMaxConnectionsPerUser(runCtx context.Context, client *Client
 			"id", client.ID,
 			"limit", h.maxConnectionsPerUser)
 	}
-	const closeReason = "max connections per user reached"
-	client.reserveControlFrameClose(websocket.ClosePolicyViolation, closeReason)
-	client.closeTransportWithControlFrame(websocket.ClosePolicyViolation, closeReason)
-	client.cancelConnection()
-	client.closeOnce.Do(func() { safeClose(client.Send) })
+	h.rejectRegistration(runCtx, client, websocket.ClosePolicyViolation, "max connections per user reached", "")
 }
 
 func (h *Hub) handleRegister(runCtx context.Context, client *Client) {
@@ -1300,7 +1320,7 @@ func (h *Hub) handleRegister(runCtx context.Context, client *Client) {
 	h.mu.Lock()
 	if h.stopped.Load() || runCtx == nil || runCtx.Err() != nil {
 		h.mu.Unlock()
-		rejectRegistration(client, "Failed to close connection after hub shutdown")
+		h.rejectRegistration(runCtx, client, 0, "", "Failed to close connection after hub shutdown")
 		return
 	}
 

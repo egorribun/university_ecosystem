@@ -1925,8 +1925,18 @@ func (c *Client) writeQueuedFrame(msg []byte, ok bool, room string, roomScoped b
 	return c.Conn.WriteMessage(websocket.TextMessage, msg)
 }
 
+func (c *Client) hasReservedControlClose() bool {
+	c.transportCloseStateMu.Lock()
+	reserved := c.controlCloseRequested
+	c.transportCloseStateMu.Unlock()
+	return reserved
+}
+
 // writeQueuedClose is called under writeMu after the outbound queue closes.
 func (c *Client) writeQueuedClose() error {
+	if c.hasReservedControlClose() {
+		return io.EOF
+	}
 	if c.Conn != nil {
 		if err := c.Conn.WriteMessage(websocket.CloseMessage, []byte{}); err != nil && c.Hub != nil && c.Hub.Logger != nil {
 			c.Hub.Logger.ErrorContext(c.ctx, "Failed to write close message", "err", err)
