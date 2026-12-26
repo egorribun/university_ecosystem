@@ -1213,7 +1213,7 @@
     "tests/test_services_branch_sweep.py": 1.227,
     "tests/test_services_extra.py": 0.124,
     "tests/test_services_mock.py": 4.011,
-    "tests/test_services_workers_and_graphql_hardening.py": 0.572,
+    "tests/test_services_workers_hardening.py": 0.572,
     "tests/test_services_workers_perf_hardening.py": 1.826,
     "tests/test_session_cleanup.py": 0.13,
     "tests/test_session_cleanup_row_locking.py": 0.068,
