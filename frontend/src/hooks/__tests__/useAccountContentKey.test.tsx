@@ -9,9 +9,9 @@ import {
   rotateBrowserSession,
 } from "@/stores/sessionEpoch"
 
-const auth = vi.hoisted(() => ({ user: null as { id: string } | null }))
+const auth = vi.hoisted(() => ({ user: null as { id: string } | null, loading: false }))
 
-vi.mock("@/contexts/AuthContext", () => ({ useAuth: () => ({ user: auth.user }) }))
+vi.mock("@/contexts/AuthContext", () => ({ useAuth: () => ({ ...auth }) }))
 
 const GENERATION_KEY = "ecosystem.session.generation.v1"
 
@@ -32,6 +32,7 @@ describe("useAccountContentKey", () => {
   beforeEach(() => {
     localStorage.clear()
     acceptBrowserSessionGeneration()
+    auth.loading = false
   })
 
   it.each([SSR_STUB_USER_ID, null])(
@@ -46,6 +47,16 @@ describe("useAccountContentKey", () => {
       }
     }
   )
+
+  it("keeps the content while authentication is busy with the served account", () => {
+    const content = setup("account-a")
+    const initial = content.key()
+
+    auth.loading = true
+    expect(content.become("account-a")).toBe(initial)
+    auth.loading = false
+    expect(content.become("account-a")).toBe(initial)
+  })
 
   it.each([
     ["another account", ["account-b"]],
