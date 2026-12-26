@@ -13,14 +13,16 @@ _[Русская версия](DEPLOY.md) · [English version](DEPLOY.en.md)_
 - Для включения клиентского мониторинга ошибок задайте `VITE_SENTRY_DSN` и, при необходимости, `VITE_ENVIRONMENT`. В дев-сборке SDK автоматически не активируется.
 - Логгер на фронтенде (`src/app/logger.ts`) автоматически отправляет `logError`/`logWarning` в Sentry и дублирует вывод в консоль. Необработанные `Promise`/`axios` ошибки перехватываются глобальными хендлерами (`initGlobalErrorHandlers()` вызывается в `src/main.tsx`).
 - Для отдельной диагностики Web Vitals можно при сборке задать `VITE_ENABLE_WEB_VITALS=true` и, при необходимости, `VITE_WEB_VITALS_ENDPOINT`; без эндпоинта метрики пишутся в консоль. Canonical MVP release image задаёт endpoint `/api/v1/cwv`, но отключает сбор через `VITE_ENABLE_WEB_VITALS=false` и `VITE_CWV_TRUSTED_RUM=false`.
-- Field Core Web Vitals (field CWV) и их сертификация находятся вне MVP: приёмка
+- Field Core Web Vitals (field CWV) находятся вне MVP: приёмка
   не использует внешнее staging/production или измерения на реальных устройствах,
   а canonical release frontend не включает сбор field CWV. Для MVP применяются
   локальные Lighthouse/CI проверки и текущие Compose/Core-проверки. Полная
   приёмка опубликованных образов в kind остаётся планом v1.1 и не является
-  текущим сертификатом. Ручная сертификация в `cwv-field-certification.yml` и
-  production-only certificate guard остаются для будущих внешних развёртываний;
-  они не являются предусловием выпуска `v1.0.0`.
+  текущим сертификатом. Сертификации field CWV в репозитории нет.
+- Production-запуск `deploy.yml` требует успешного staging-запуска того же
+  workflow для того же коммита и тех же образов: передайте его
+  `staging-deploy-run-id` и `staging-deploy-run-attempt`. Артефакт staging-запуска
+  хранится 30 дней; после этого staging-деплой повторяют.
 - В production браузерный трафик к frontend, API и asset-маршрутам должен идти через HTTPS, чтобы браузер не блокировал mixed content при загрузке `/static` и `/storage`. Поддерживаемый локальный full-Compose стек намеренно открывает приложение на том же origin по `http://localhost` через Caddy на порту 80; это HTTP-исключение только для локальной разработки.
 - Для лимитирования запросов настройте backend с помощью `RATE_LIMIT_STORAGE_BACKEND` и `RATE_LIMIT_STORAGE_URI`. Значение `redis` и URI, полученный из защищённого хранилища через переменные окружения, включает общий сторедж для middleware и чувствительных эндпоинтов; не помещайте учётные данные в URL или историю shell. Для однопроцессного режима разработки и тестирования задайте `RATE_LIMIT_STORAGE_BACKEND=memory` и `RATE_LIMIT_STORAGE_URI=memory://`. В staging и production обязательны `RATE_LIMIT_STORAGE_BACKEND=redis` и корректный Redis URI; режим memory отклоняется при валидации настроек.
 - Проверку объектного хранилища в health настраивают `HEALTH_STORAGE_PROBE_ENABLED` (при `true` выполняется проверка записи и удаления) и `HEALTH_STORAGE_PROBE_MIN_INTERVAL_SECONDS` (результат кешируется между интервалами). Когда она выключена, проверка по возможности использует дешёвые вызовы bucket/list, что щадит внешних провайдеров.

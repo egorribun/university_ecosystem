@@ -13,15 +13,17 @@ _[Russian version](DEPLOY.md) · [English version](DEPLOY.en.md)_
 - To enable client-side error monitoring, set `VITE_SENTRY_DSN` and, if needed, `VITE_ENVIRONMENT`. The SDK does not activate automatically in dev builds.
 - The frontend logger (`src/app/logger.ts`) automatically sends `logError`/`logWarning` to Sentry and mirrors the output in the console. Unhandled `Promise`/`axios` errors are captured by global handlers (`initGlobalErrorHandlers()` is invoked in `src/main.tsx`).
 - For separate Web Vitals diagnostics, set `VITE_ENABLE_WEB_VITALS=true` at build time and optionally provide `VITE_WEB_VITALS_ENDPOINT`; metrics go to the console when no endpoint is set. The canonical MVP release image sets the `/api/v1/cwv` endpoint but disables collection with `VITE_ENABLE_WEB_VITALS=false` and `VITE_CWV_TRUSTED_RUM=false`.
-- Field Core Web Vitals (field CWV) collection and certification are outside the
-  MVP: acceptance does not use external staging/production or measurements from
-  physical devices, and the canonical release frontend does not enable field
-  collection. MVP performance acceptance uses local Lighthouse/CI checks and
-  current Compose/Core checks. Full published-image kind acceptance remains
-  planned for v1.1 and is not current certification evidence. The manual
-  `cwv-field-certification.yml` workflow and production-only certificate guard
-  remain for future external deployments; they are not prerequisites for the
-  `v1.0.0` release.
+- Field Core Web Vitals (field CWV) are outside the MVP: acceptance does not use
+  external staging/production or measurements from physical devices, and the
+  canonical release frontend does not enable field collection. MVP performance
+  acceptance uses local Lighthouse/CI checks and current Compose/Core checks.
+  Full published-image kind acceptance remains planned for v1.1 and is not
+  current certification evidence. The repository has no field CWV
+  certification.
+- A production run of `deploy.yml` requires a successful staging run of the same
+  workflow for the same commit and the same images: pass its
+  `staging-deploy-run-id` and `staging-deploy-run-attempt`. The staging run keeps
+  its evidence artifact for 30 days; after that, deploy to staging again.
 - Production browser traffic to the frontend, API, and asset routes must use HTTPS so browsers do not block mixed content from `/static` or `/storage`. The supported local full-Compose stack intentionally serves the app at same-origin `http://localhost` through Caddy on port 80; this HTTP exception is for local development only.
 - To limit requests, configure the backend with `RATE_LIMIT_STORAGE_BACKEND` and `RATE_LIMIT_STORAGE_URI`. The `redis` backend and a URI supplied from a protected store through environment variables enable shared storage for middleware and sensitive endpoints; keep credentials out of URLs and shell history. For single-process development/testing, set `RATE_LIMIT_STORAGE_BACKEND=memory` and `RATE_LIMIT_STORAGE_URI=memory://`. Staging and production require `RATE_LIMIT_STORAGE_BACKEND=redis` with a valid Redis URI; memory mode is rejected during settings validation.
 - Session revocation must use one shared, dedicated store across services: the backend, gateway, and ws-hub use only `REVOCATION_REDIS_URL`. The supported Compose and Helm topology provisions a separate Redis/Valkey process with AOF, persistent storage, and `maxmemory-policy noeviction`; neither the cache (`CACHE_REDIS_URL`) nor the rate-limit Redis (`REDIS_URL`, DB 3) is authoritative security state. Reusing a cache/rate-limit process is unsupported because evicting `revoked:jti:*` could make a revoked JWT valid again.
