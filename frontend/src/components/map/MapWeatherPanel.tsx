@@ -4,7 +4,7 @@
  * Opened by clicking MapWeatherBadge..
  */
 
-import { useEffect, useId, useRef, type RefObject } from "react"
+import { useCallback, useEffect, useId, useRef, type RefObject } from "react"
 import { AnimatePresence, m } from "framer-motion"
 import { useTranslation } from "react-i18next"
 import useMediaQuery from "@/hooks/useMediaQuery"
@@ -70,6 +70,10 @@ export function MapWeatherPanel({ data, open, onClose, dismissBoundaryRef }: Map
   const prefersReduced = useMediaQuery("(prefers-reduced-motion: reduce)")
   const descId = useId()
   const panelRef = useRef<HTMLDivElement>(null)
+  const closeAndRestoreFocus = useCallback(() => {
+    onClose()
+    dismissBoundaryRef?.current?.focus()
+  }, [onClose, dismissBoundaryRef])
 
   /* ── Close on click outside ── */
   useEffect(() => {
@@ -105,7 +109,7 @@ export function MapWeatherPanel({ data, open, onClose, dismissBoundaryRef }: Map
         if (dialog && dialog !== panelRef.current) return
       }
       e.preventDefault()
-      onClose()
+      closeAndRestoreFocus()
     }
     // A focused element's event reaches document before the map's window listener.
     const handleWindow = (e: KeyboardEvent) => {
@@ -117,7 +121,7 @@ export function MapWeatherPanel({ data, open, onClose, dismissBoundaryRef }: Map
       document.removeEventListener("keydown", handle)
       window.removeEventListener("keydown", handleWindow)
     }
-  }, [open, onClose, panelRef])
+  }, [open, closeAndRestoreFocus, panelRef])
 
   const motionProps = prefersReduced
     ? {}
@@ -144,7 +148,7 @@ export function MapWeatherPanel({ data, open, onClose, dismissBoundaryRef }: Map
             <h2 className="text-xs font-semibold text-text-primary">{t("weather.detailsTitle")}</h2>
             <button
               type="button"
-              onClick={onClose}
+              onClick={closeAndRestoreFocus}
               className="min-h-[44px] min-w-[44px] shrink-0 flex items-center justify-center rounded-lg hover:bg-[var(--bg-surface-hover)] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
               aria-label={t("common:buttons.close")}
             >

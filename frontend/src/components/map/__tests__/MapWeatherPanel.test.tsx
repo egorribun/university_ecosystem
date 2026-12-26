@@ -189,4 +189,55 @@ describe("MapWeatherPanel", () => {
     rerender(<MapWeatherPanel {...baseProps} data={{ ...data, hourlyForecast: [] }} />)
     expect(screen.queryByText("weather.hourlyForecast")).not.toBeInTheDocument()
   })
+
+  it("restores focus to the weather badge on Close button and Escape, but not on outside click", () => {
+    render(
+      <>
+        <MapWeatherBadge />
+        <button type="button">Outside</button>
+      </>
+    )
+    const badge = screen.getByRole("button", { name: "weather.ariaLabel" })
+    const outsideButton = screen.getByRole("button", { name: "Outside" })
+
+    fireEvent.click(badge)
+    expect(screen.getByRole("dialog")).toBeInTheDocument()
+    const closeButtonAfterClick = screen.getByRole("button", { name: "common:buttons.close" })
+    closeButtonAfterClick.focus()
+    fireEvent.click(closeButtonAfterClick)
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
+    expect(document.activeElement).toBe(badge)
+
+    fireEvent.click(badge)
+    expect(screen.getByRole("dialog")).toBeInTheDocument()
+    const closeButtonAfterEscape = screen.getByRole("button", { name: "common:buttons.close" })
+    closeButtonAfterEscape.focus()
+    fireEvent.keyDown(closeButtonAfterEscape, { key: "Escape" })
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
+    expect(document.activeElement).toBe(badge)
+
+    vi.useFakeTimers()
+    try {
+      fireEvent.click(badge)
+      expect(screen.getByRole("dialog")).toBeInTheDocument()
+      act(() => vi.runOnlyPendingTimers())
+      outsideButton.focus()
+      fireEvent.pointerDown(outsideButton)
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
+      expect(document.activeElement).toBe(outsideButton)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("closes cleanly on Close button and Escape when dismissBoundaryRef has a null current target", () => {
+    const onClose = vi.fn()
+    render(
+      <MapWeatherPanel {...baseProps} onClose={onClose} dismissBoundaryRef={{ current: null }} />
+    )
+    const closeButton = screen.getByRole("button", { name: "common:buttons.close" })
+    fireEvent.click(closeButton)
+    fireEvent.keyDown(closeButton, { key: "Escape" })
+    expect(onClose).toHaveBeenCalledTimes(2)
+  })
 })
