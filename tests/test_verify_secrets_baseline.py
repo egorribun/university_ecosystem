@@ -72323,6 +72323,8 @@ _MIGHOOK_REVERSALS = {
 
 
 def _mighook_source_predecessor(path: str, actual: bytes) -> bytes:
+    # The newer composeports layer restores its exact predecessor first.
+    actual = _composeports_source_if_current(path, actual)
     pins = _MIGHOOK_PINS.get(path)
     if isinstance(actual, _ProjectedDigest) or pins is None:
         return actual
@@ -72342,6 +72344,8 @@ def _mighook_source_predecessor(path: str, actual: bytes) -> bytes:
 
 
 def _mighook_source_if_current(path: str, actual: bytes) -> bytes:
+    # The newer composeports layer restores its exact predecessor first.
+    actual = _composeports_source_if_current(path, actual)
     if (
         not isinstance(actual, _ProjectedDigest)
         and path in _MIGHOOK_PINS
@@ -72352,7 +72356,10 @@ def _mighook_source_if_current(path: str, actual: bytes) -> bytes:
 
 
 def _mighook_live_bytes(path: str) -> bytes:
-    return (_CLEANUP1212_ROOT / path).read_bytes()
+    # The newer composeports layer restores its predecessor first.
+    return _composeports_source_if_current(
+        path, (_CLEANUP1212_ROOT / path).read_bytes()
+    )
 
 
 def test_mighook_restores_the_exact_predecessors() -> None:
@@ -72416,3 +72423,158 @@ def test_mighook_structural_checks_decide_for_a_pinned_edit(
     )
     with pytest.raises(AssertionError, match="SHA-256 changed"):
         _mighook_source_predecessor(path, changed)
+
+
+# Published infrastructure ports move to a non-internal network.
+# path -> (exact predecessor digest, exact current digest)
+_COMPOSEPORTS_PINS = {
+    "docker-compose.yml": (
+        bytes.fromhex(
+            "7a 70 f7 23 67 1e 95 d1 26 72 69 c5 29 1f 82 b5"
+            " e0 e9 11 c1 4d c6 97 fd fc 08 4d c1 ce d9 7a 00"
+        ),
+        bytes.fromhex(
+            "56 82 79 ed b4 64 61 00 17 bf 91 12 cb 3d d2 9d"
+            " d2 b4 a4 cb eb 20 07 2e a9 e8 64 74 77 fe 27 22"
+        ),
+    ),
+    "tests/test_docker_startup_contracts.py": (
+        bytes.fromhex(
+            "ca cb de d4 0f e5 7b da 02 0b 14 09 91 eb 25 15"
+            " f2 14 f3 9d 74 52 5b b8 69 cc 9b a4 68 9c 09 e9"
+        ),
+        bytes.fromhex(
+            "7d 00 a7 0b c9 9a 89 65 f6 cc 99 d8 cd 99 6d 58"
+            " de 91 b3 af 67 68 a5 fd 39 2b 7f 34 8d 11 8f 6f"
+        ),
+    ),
+}
+# path -> (current fragment, predecessor fragment) pairs, applied in order.
+_COMPOSEPORTS_REVERSALS = {
+    "docker-compose.yml": (
+        (
+            (
+                b"      JWT_ISSUER: ${JWT_ISSUER:-university-ecosystem}\n"
+                b"    # No host port: the frontend segment is internal, so Caddy is its only way in.\n"
+                b"    networks:\n"
+            ),
+            (
+                b"      JWT_ISSUER: ${JWT_ISSUER:-university-ecosystem}\n"
+                b"    ports:\n"
+                b'      - "127.0.0.1:8081:3000"\n'
+                b"    networks:\n"
+            ),
+        ),
+    ),
+    "tests/test_docker_startup_contracts.py": (
+        (
+            (
+                b'    assert "caddy" not in services\n'
+                b'    assert set(services["nats"]) == {"ports", "networks"}\n'
+                b'    assert services["nats"]["networks"] == ["published_ports"]\n'
+                b'    assert "ports: !override" in source\n'
+            ),
+            (
+                b'    assert "caddy" not in services\n'
+                b'    assert set(services["nats"]) == {"ports"}\n'
+                b'    assert "ports: !override" in source\n'
+            ),
+        ),
+    ),
+}
+
+
+def _composeports_source_predecessor(path: str, actual: bytes) -> bytes:
+    pins = _COMPOSEPORTS_PINS.get(path)
+    if isinstance(actual, _ProjectedDigest) or pins is None:
+        return actual
+    previous, current = pins
+    digest = hashlib.sha256(actual).digest()
+    if digest == previous:
+        return actual
+    message = f"conditional disposition source file SHA-256 changed: {path}"
+    assert digest == current, message
+    restored = actual
+    for current_fragment, predecessor_fragment in _COMPOSEPORTS_REVERSALS[path]:
+        assert restored.count(current_fragment) == 1, message
+        assert restored.count(predecessor_fragment) == 0, message
+        restored = restored.replace(current_fragment, predecessor_fragment, 1)
+    assert hashlib.sha256(restored).digest() == previous, message
+    return restored
+
+
+def _composeports_source_if_current(path: str, actual: bytes) -> bytes:
+    if (
+        not isinstance(actual, _ProjectedDigest)
+        and path in _COMPOSEPORTS_PINS
+        and hashlib.sha256(actual).digest() == _COMPOSEPORTS_PINS[path][1]
+    ):
+        return _composeports_source_predecessor(path, actual)
+    return actual
+
+
+def _composeports_live_bytes(path: str) -> bytes:
+    return (_CLEANUP1212_ROOT / path).read_bytes()
+
+
+def test_composeports_restores_the_exact_predecessors() -> None:
+    for path, (previous, current) in _COMPOSEPORTS_PINS.items():
+        live = _composeports_live_bytes(path)
+        assert hashlib.sha256(live).digest() == current
+        restored = _composeports_source_predecessor(path, live)
+        assert hashlib.sha256(restored).digest() == previous
+        assert _composeports_source_predecessor(path, restored) == restored
+        assert _composeports_source_if_current(path, live) == restored
+        assert _composeports_source_if_current(path, restored) == restored
+        # An unknown generation passes through to the older layers unchanged.
+        assert _composeports_source_if_current(path, live + b"\n") == live + b"\n"
+    assert _composeports_source_predecessor("unrelated", b"same") == b"same"
+    assert _composeports_source_if_current("unrelated", b"same") == b"same"
+
+
+def test_composeports_layer_heads_the_source_chain() -> None:
+    # Every older layer sees the previous generation whatever path reaches it.
+    for path in _COMPOSEPORTS_PINS:
+        live = _composeports_live_bytes(path)
+        restored = _composeports_source_predecessor(path, live)
+        assert restored != live
+        for layer in (
+            _mighook_source_if_current,
+            _mighook_source_predecessor,
+            _kindedge_source_if_current,
+            _kindedge_source_predecessor,
+        ):
+            assert layer(path, live) == layer(path, restored)
+
+
+@pytest.mark.parametrize(
+    ("path", "index"),
+    [
+        (path, index)
+        for path in sorted(_COMPOSEPORTS_REVERSALS)
+        for index in range(len(_COMPOSEPORTS_REVERSALS[path]))
+    ],
+)
+@pytest.mark.parametrize("mutation", ["duplicate", "missing", "moved"])
+def test_composeports_structural_checks_decide_for_a_pinned_edit(
+    path: str, index: int, mutation: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    actual = _composeports_live_bytes(path)
+    current_fragment, predecessor_fragment = _COMPOSEPORTS_REVERSALS[path][index]
+    assert actual.count(current_fragment) == 1
+    if mutation == "duplicate":
+        changed = actual.replace(current_fragment, current_fragment * 2, 1)
+    elif mutation == "missing":
+        changed = actual.replace(current_fragment, b"", 1)
+    else:
+        changed = actual.replace(current_fragment, predecessor_fragment, 1)
+        changed += current_fragment
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _composeports_source_predecessor(path, changed)
+    previous, _ = _COMPOSEPORTS_PINS[path]
+    # Pin the edited bytes as current so only the fragment checks decide.
+    monkeypatch.setitem(
+        _COMPOSEPORTS_PINS, path, (previous, hashlib.sha256(changed).digest())
+    )
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _composeports_source_predecessor(path, changed)

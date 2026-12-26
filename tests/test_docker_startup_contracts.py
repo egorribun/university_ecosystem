@@ -3384,7 +3384,8 @@ def test_infra_override_preserves_base_images_and_replaces_host_ports() -> None:
     services = compose["services"]
 
     assert "caddy" not in services
-    assert set(services["nats"]) == {"ports"}
+    assert set(services["nats"]) == {"ports", "networks"}
+    assert services["nats"]["networks"] == ["published_ports"]
     assert "ports: !override" in source
     assert (
         services["elasticsearch"]["image"]
