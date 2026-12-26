@@ -2,8 +2,8 @@ import { FloatingPortal } from "@floating-ui/react"
 import type { ReactNode } from "react"
 import type { CardHoverPreviewController } from "@/hooks/useCardHoverPreview"
 
-/** Panel surface of a card hover preview (shared with its Storybook fixtures). */
-export const cardHoverPreviewPanelClassName =
+/** Panel surface of a card hover preview. */
+const cardHoverPreviewPanelClassName =
   "w-[min(22rem,calc(100vw-1rem))] rounded-xl border border-border-subtle bg-surface p-4 text-left text-text-primary shadow-xs"
 
 interface CardHoverPreviewProps {

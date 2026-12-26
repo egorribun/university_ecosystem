@@ -382,8 +382,6 @@ frontend/.tanstack/
 trace.json
 trace.json.gz
 
-# Storybook build output
-storybook-static/
 
 # Wrangler (Cloudflare) local state
 .wrangler/

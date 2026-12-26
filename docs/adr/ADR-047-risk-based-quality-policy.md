@@ -4196,6 +4196,10 @@ when a `workbox-build` release accepts glob 14.0.6 or later (or no longer uses
 glob) and Storybook accepts a docgen plugin release without the affected glob.
 This record is not scanner, hosted-check or release evidence.
 
+Status note (2026-12-26): Storybook and its docgen plugin were removed on the
+owner's decision, so only `workbox-build` still needs this override. Drop it when
+a `workbox-build` release accepts glob 14.0.6 or later, or stops using glob.
+
 ### Legacy Semgrep suppression ledger retired (owner approved 2026-12-05)
 
 The owner decided on 2026-12-05 to retire the legacy Semgrep SARIF suppression
