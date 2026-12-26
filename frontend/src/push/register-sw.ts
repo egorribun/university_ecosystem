@@ -207,6 +207,9 @@ async function registerServiceWorkerOnce(
         if (worker.state === "installed" && serviceWorkerContainer.controller) {
           showUpdateAvailable(worker)
           worker.removeEventListener("statechange", onStateChange)
+        } else if (worker.state === "redundant") {
+          // A redundant worker never changes state again.
+          worker.removeEventListener("statechange", onStateChange)
         }
       }
 

@@ -253,6 +253,39 @@ describe("registerServiceWorker edge cases", () => {
     })
   })
 
+  it("stops listening to an installing worker that turns redundant", async () => {
+    const initialController = { postMessage: vi.fn() }
+    const installingWorker = Object.assign(new EventTarget(), {
+      state: "installing",
+      postMessage: vi.fn(),
+    })
+    const registration = Object.assign(new EventTarget(), {
+      active: initialController,
+      waiting: null as object | null,
+      installing: installingWorker as object | null,
+    })
+    const container = Object.assign(new EventTarget(), {
+      controller: initialController as object | null,
+      ready: Promise.resolve(registration),
+      register: vi.fn().mockResolvedValue(registration),
+    })
+    vi.stubGlobal("navigator", { serviceWorker: container, onLine: true })
+    const updates: Event[] = []
+    const collect = (event: Event) => updates.push(event)
+    window.addEventListener(PWA_REFRESH_EVENT, collect)
+
+    await registerServiceWorker("/sw-turns-redundant.js")
+    installingWorker.state = "redundant"
+    installingWorker.dispatchEvent(new Event("statechange"))
+    // A browser never revives a redundant worker; only a listener left behind
+    // could react to this.
+    installingWorker.state = "installed"
+    installingWorker.dispatchEvent(new Event("statechange"))
+
+    expect(updates).toHaveLength(0)
+    window.removeEventListener(PWA_REFRESH_EVENT, collect)
+  })
+
   it("observes an already-installing worker only once even if updatefound also fires for it", async () => {
     const initialController = { postMessage: vi.fn() }
     const installingWorker = Object.assign(new EventTarget(), {
