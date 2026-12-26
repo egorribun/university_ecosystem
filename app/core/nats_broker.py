@@ -7,14 +7,14 @@ import json
 import math
 import os
 import uuid
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Iterator, Mapping, Sequence
 from typing import TYPE_CHECKING, Any, ParamSpec, Protocol, TypeVar, cast
 
 import nats
 from nats.aio.client import Client as NATS
 from nats.js import JetStreamContext
 from nats.js.api import RetentionPolicy, StorageType, StreamConfig
-from nats.js.errors import BadRequestError
+from nats.js.errors import BadRequestError, ServiceUnavailableError
 from opentelemetry import propagate, trace
 from opentelemetry.trace import SpanKind
 from prometheus_client import Counter
@@ -163,6 +163,7 @@ _RETRY_MAX_DELAY_S = 300.0
 _CONNECT_TIMEOUT_S = 5.0
 _CLIENT_CLOSE_TIMEOUT_S = 2.0
 _WORKER_RETRY_DELAY_S = 1.0
+_IN_PROGRESS_INTERVAL_S = 10.0
 
 
 def _serialize_task_uuid(value: Any) -> str:
@@ -170,6 +171,14 @@ def _serialize_task_uuid(value: Any) -> str:
     if isinstance(value, uuid.UUID):
         return str(value)
     raise TypeError(f"Object of type {type(value).__name__} is not JSON serializable")
+
+
+def _iter_pending[T](msgs: Sequence[T], pending: dict[int, T]) -> Iterator[T]:
+    for idx, msg in enumerate(msgs):
+        try:
+            yield msg
+        finally:
+            pending.pop(idx, None)
 
 
 class _NatsTaskPayload(BaseModel):  # type: ignore[no-redef]
@@ -738,6 +747,35 @@ class NatsTaskBroker:
             **payload.get("kwargs", {}),
         )
 
+    async def _heartbeat_pending(self, pending: Mapping[int, object]) -> None:
+        heartbeat = asyncio.current_task()
+        # nats-py can swallow a cancellation inside publish(); the request stays counted.
+        while not (heartbeat and heartbeat.cancelling()):
+            await asyncio.sleep(_IN_PROGRESS_INTERVAL_S)
+            for index, pending_msg in tuple(pending.items()):
+                in_progress = getattr(pending_msg, "in_progress", None)
+                # An earlier beat can suspend while this message is settled, and a
+                # beat after a nak would replace its retry delay with the ack wait.
+                if in_progress is None or index not in pending:
+                    continue
+                try:
+                    await in_progress()
+                except (
+                    nats.errors.Error,
+                    OSError,
+                    ConnectionError,
+                    TimeoutError,
+                ) as exc:
+                    _logger.debug(
+                        "nats_in_progress_failed: error_type=%s",
+                        type(exc).__name__,
+                    )
+                except Exception as exc:  # RZ-22-01-JUSTIFIED: a best-effort heartbeat must never stop the worker
+                    _logger.warning(
+                        "nats_in_progress_unexpected_error: error_type=%s",
+                        type(exc).__name__,
+                    )
+
     async def run_worker(self) -> None:
         """Run the worker to process tasks from JetStream with trace continuation."""
         while True:
@@ -758,7 +796,12 @@ class NatsTaskBroker:
                 ConnectionError,
                 TimeoutError,
                 nats.errors.NoServersError,
+                ServiceUnavailableError,
+                nats.errors.NoRespondersError,
+                nats.errors.ConnectionClosedError,
             ) as exc:
+                if isinstance(exc, nats.errors.ConnectionClosedError):
+                    self._js = None
                 _logger.warning(
                     "NATS task worker connection failed; retrying",
                     error_type=type(exc).__name__,
@@ -778,9 +821,12 @@ class NatsTaskBroker:
 
         _logger.info("NATS Task Worker started (batch_size=%d)", _batch_size)
         while True:
+            heartbeat_task: asyncio.Task[None] | None = None
             try:
                 msgs = await sub.fetch(_batch_size, timeout=5)
-                for msg in msgs:
+                pending = dict(enumerate(msgs))
+                heartbeat_task = asyncio.create_task(self._heartbeat_pending(pending))
+                for msg in _iter_pending(msgs, pending):
                     # P1-W5-09: Validate schema before touching any field.
                     try:
                         payload = _NatsTaskPayload.model_validate(
@@ -915,12 +961,22 @@ class NatsTaskBroker:
             except nats.errors.TimeoutError:
                 continue
             except Exception as exc:  # RZ-22-01-JUSTIFIED: handler-nak — worker loop must survive any error
+                if heartbeat_task is not None:
+                    # The rest of the batch is abandoned: no heartbeats during the
+                    # pause, so that JetStream redelivers it.
+                    heartbeat_task.cancel()
                 _logger.error(
                     "Broker worker error",
                     error_type=type(exc).__name__,
                     retry_delay_seconds=1,
                 )
                 await asyncio.sleep(1)
+            finally:
+                if heartbeat_task is not None:
+                    heartbeat_task.cancel()
+                    # wait() does not raise the task's own CancelledError, so a
+                    # cancellation of this worker is never mistaken for it.
+                    await asyncio.wait([heartbeat_task])
 
 
 # Singleton instance
