@@ -506,3 +506,14 @@ func TestHandleFileProcessDelivery_RedeliveryWaitsLonger(t *testing.T) {
 	handleFileProcessDelivery(context.Background(), msg, stub, discardLogger())
 	require.Equal(t, []time.Duration{80 * time.Second}, msg.nakDelays)
 }
+
+// The delivery count decides when a failing job is dropped, and it comes from
+// the JetStream reply subject.
+func TestDeliveryCountOfAJetStreamMessage(t *testing.T) {
+	msg := &nats.Msg{
+		Reply: "$JS.ACK.FILES.processor.3.7.7.1700000000000000000.0",
+		Sub:   &nats.Subscription{},
+	}
+
+	require.Equal(t, uint64(3), natsProcessDeliveryMessage{msg: msg}.Deliveries())
+}
