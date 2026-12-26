@@ -817,6 +817,7 @@ func setupRouter(cfg *config.Config, logger *slog.Logger, grpcConn *grpc.ClientC
 		logger.ErrorContext(r.Context(), "Proxy error", "error_type", fmt.Sprintf("%T", err), "error_reason", proxyErrorReason(err))
 		w.WriteHeader(http.StatusBadGateway)
 	}
+	reportCutOffAnswers(proxy, logger, "Proxy answer cut off")
 	wsHubURL, err := url.Parse(cfg.WsHubURL)
 	if err != nil {
 		logger.ErrorContext(ctx, "Invalid ws-hub URL", "err", err, "url", cfg.WsHubURL)
@@ -951,6 +952,7 @@ func setupRouter(cfg *config.Config, logger *slog.Logger, grpcConn *grpc.ClientC
 		logger.ErrorContext(r.Context(), "WS Hub Proxy error", "error_type", fmt.Sprintf("%T", err), "error_reason", proxyErrorReason(err))
 		w.WriteHeader(http.StatusBadGateway)
 	}
+	reportCutOffAnswers(wsProxy, logger, "WS Hub Proxy answer cut off")
 	wsProxyFn := handlers.ProxyHandler(wsProxy, internalSecret)
 	validateAuthFn := jwtMiddleware.Validate(ctx)
 	optionalAuthFn := jwtMiddleware.Optional(ctx)

@@ -82,8 +82,18 @@ func ProxyHandler(proxy *httputil.ReverseProxy, internalSecret []byte) gin.Handl
 			c.Request.Header.Set("X-Internal-Signature", hex.EncodeToString(mac.Sum(nil)))
 		}
 
-		proxy.ServeHTTP(c.Writer, c.Request)
+		// The hooks of the proxy see only the request, not the gin route.
+		proxy.ServeHTTP(c.Writer, c.Request.WithContext(context.WithValue(c.Request.Context(), proxiedRoute{}, c.FullPath())))
 	}
+}
+
+type proxiedRoute struct{}
+
+// ProxiedRoute returns the route pattern of a request that ProxyHandler passed
+// on, and "" for any other.
+func ProxiedRoute(ctx context.Context) string {
+	route, _ := ctx.Value(proxiedRoute{}).(string)
+	return route
 }
 
 // HealthHandler returns a simple OK status to indicate the gateway is running.
