@@ -32,7 +32,6 @@
     "fastapi",
     "uvicorn",
     "alembic",
-    "strawberry",
     "pydantic",
     "valibot",
     "vitest",

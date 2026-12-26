@@ -5,8 +5,8 @@
 The FastAPI application publishes semantic API version `1.1.1`. This API contract version is separate from the MVP release version `1.0.0`. Its REST
 surface is mounted under `/api/v1`; health, WebSocket, and well-known
 discovery endpoints intentionally use infrastructure-specific root paths. The
-backend GraphQL endpoint is excluded from the MVP and is not a FastAPI route;
-see [ADR-046](adr/ADR-046-codebase-consolidation-audit.md). The Go
+backend has no GraphQL endpoint; see
+[ADR-046](adr/ADR-046-codebase-consolidation-audit.md). The Go
 file-processor GraphQL runtime is a separate service. Interactive documentation
 and `/api/openapi.json` are available only in development-like environments.
 
