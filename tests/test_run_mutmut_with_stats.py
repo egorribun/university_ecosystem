@@ -1247,6 +1247,7 @@ def test_a_postgres_worker_is_rebound_to_its_copy_and_drops_it(monkeypatch) -> N
     url = "postgresql+asyncpg://test@127.0.0.1:1/test_copy"
     monkeypatch.setenv(run_module._DATABASE_MODE_ENV, "explicit")
     monkeypatch.setattr(pg, "worker_database_url", lambda: url)
+    monkeypatch.setattr(run_module.importlib, "import_module", events.append)
     monkeypatch.setattr(pg, "drop_worker_database", lambda: events.append("drop"))
     monkeypatch.setattr(
         run_module, "_dispose_inherited_database", lambda: events.append("dispose")
@@ -1258,7 +1259,7 @@ def test_a_postgres_worker_is_rebound_to_its_copy_and_drops_it(monkeypatch) -> N
     assert run_module._isolate_mutation_child_database() is None
     run_module._cleanup_mutation_child_resources(None)
 
-    assert events == ["dispose", url, "drop"]
+    assert events == ["tests.conftest", "dispose", url, "drop"]
 
 
 def test_a_copy_that_cannot_be_dropped_fails_the_worker(monkeypatch) -> None:

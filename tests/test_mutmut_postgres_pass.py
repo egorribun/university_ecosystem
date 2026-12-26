@@ -333,6 +333,7 @@ def test_the_template_is_migrated_and_the_run_gets_a_copy(
     assert run is pg._migrate
     assert migration_environment["DATABASE_URL"].endswith(f"/{template}")
     assert environment["RUN_INTEGRATION_TESTS"] == "1"
+    assert environment["PYTEST_ADDOPTS"] == "--timeout-disable-debugger-detection"
     assert environment["UNIVERSITY_ECOSYSTEM_PYTEST_ALLOW_DATABASE_RESET"] == "1"
     assert environment[pg.SERVER_URL_ENV] == _SERVER
 

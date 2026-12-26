@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import argparse
 import functools
+import importlib
 import json
 import os
 import shutil
@@ -280,6 +281,9 @@ def _isolate_mutation_child_database() -> Path | None:
 
     postgres_url = mutmut_postgres_pass.worker_database_url()
     if postgres_url is not None:
+        # First, as for SQLite below: the harness sets the test environment, and
+        # settings built before it would keep telemetry on in every worker.
+        importlib.import_module("tests.conftest")
         _dispose_inherited_database()
         _rebind_child_database(postgres_url)
         return None

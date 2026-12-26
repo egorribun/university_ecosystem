@@ -45,6 +45,7 @@ _SURVIVED = 0
 # The PostgreSQL tests of the functions below, with their usual seconds (a module
 # fixture included, because every mutant process builds it again).
 _TEST_SECONDS = {
+    "tests/integration/test_login_lockout_postgres.py::test_sign_ins_of_one_account_take_turns_on_its_row": 20.0,
     "tests/integration/test_cli_migrate_passwords_postgres.py::test_global_inventory_denies_empty_and_hidden_rows_without_role_membership[empty]": 10.4,
     "tests/integration/test_cli_migrate_passwords_postgres.py::test_preflight_counts_active_bcrypt_rows_across_rls[empty]": 10.6,
     "tests/integration/test_dlq_retry_postgres.py::test_retry_completed_job_waits_for_worker_and_preserves_state": 1.2,
@@ -148,6 +149,7 @@ _FUNCTION_TESTS: dict[str, tuple[str, ...]] = {
         "tests/integration/test_schedule_teacher_account_postgres.py::test_a_teacher_of_another_tenant_is_neither_listed_nor_linked",
     ),
     "app.services.auth.known_devices.x\u01c1KnownDevices\u01c1_replace": (
+        "tests/integration/test_login_lockout_postgres.py::test_sign_ins_of_one_account_take_turns_on_its_row",
         "tests/security/test_mfa_race.py::test_mfa_challenge_race_condition",
     ),
     "app.services.auth.lockout.x\u01c1LockoutService\u01c1_acquire_email_transaction_lock": (
@@ -363,6 +365,9 @@ def prepare_databases(server_url: str) -> dict[str, str]:
         TEMPLATE_ENV: template,
         "DATABASE_URL": _database_url(server_url, parent, driver="postgresql+asyncpg"),
         "RUN_INTEGRATION_TESTS": "1",
+        # Several of the listed tests refuse to run unless pytest-timeout is
+        # told not to look for a debugger.
+        "PYTEST_ADDOPTS": "--timeout-disable-debugger-detection",
         "UNIVERSITY_ECOSYSTEM_PYTEST_ALLOW_DATABASE_RESET": "1",
     }
 
