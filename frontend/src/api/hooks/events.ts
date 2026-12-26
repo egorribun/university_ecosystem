@@ -35,6 +35,7 @@ import {
 } from "@/stores/sessionEpoch"
 import { useAuthStore } from "@/stores/useAuthStore"
 import { useSessionIdentity } from "@/hooks/useSessionIdentity"
+import { preferCachedListItems, useActiveCacheLanguage } from "@/hooks/useCachedRelatedLists"
 import { hasActiveProfileBootstrap } from "@/hooks/auth/profileBootstrapActivity"
 import { pickPrivateListControls, type PrivateListControls } from "./privateListControls"
 
@@ -858,6 +859,7 @@ export function useEventNavigation(currentId: string): EventNav {
   const queryClient = useQueryClient()
   const [, , currentBrowserSession] = useSessionIdentity()
   const sessionIsCurrent = currentBrowserSession !== false
+  const activeLanguage = useActiveCacheLanguage()
 
   const store = useMemo(
     () => createEventNavigationStore(queryClient, sessionIsCurrent),
@@ -868,23 +870,7 @@ export function useEventNavigation(currentId: string): EventNav {
 
   return useMemo(() => {
     const fallback: EventNav = { prevId: null, nextId: null, prevTitle: null, nextTitle: null }
-
-    const allItems: Event[] = queries.flatMap(
-      ([, data]) =>
-        data?.pages?.flatMap((page) => page.items ?? new Array<Event>()) ?? new Array<Event>()
-    )
-
-    // Deduplicate preserving order
-    const seen = new Set<string>()
-    const orderedById = new Map<string, Event>()
-    for (const item of allItems) {
-      if (!seen.has(item.id)) {
-        seen.add(item.id)
-        orderedById.set(item.id, item)
-      }
-    }
-    const ordered = Array.from(orderedById.values())
-
+    const ordered = preferCachedListItems(queries, activeLanguage)
     const currentIndex = ordered.findIndex((e) => e.id === currentId)
     if (currentIndex === -1) return fallback
 
@@ -900,5 +886,5 @@ export function useEventNavigation(currentId: string): EventNav {
       prevTitle: prev?.title ?? null,
       nextTitle: next?.title ?? null,
     }
-  }, [queries, currentId])
+  }, [queries, currentId, activeLanguage])
 }
