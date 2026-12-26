@@ -282,6 +282,13 @@ When the KEDA PostgreSQL scaler is enabled, its `TriggerAuthentication` reads
 the key configured by `connections.kedaPostgresqlURLKey` from
 `connections.existingSecret` with the scaler parameter `connection`.
 
+With `keda.enabled=true`, the NATS scalers read the monitoring port of the
+in-chart NATS, which takes no credential, and the Redis scaler reads the in-chart
+Redis. The chart admits the KEDA operator on NATS 8222 and Redis 6379 only.
+`keda.operator.namespaceSelector` and `keda.operator.podSelector` name it (by
+default the namespace `keda` and the pod label `app=keda-operator`); change them
+when KEDA is installed elsewhere.
+
 The backend upload path is explicitly S3-compatible in staging and production:
 `backend.config.storageBackend` must be `s3` or `minio`, the bucket must be
 non-empty, the endpoint must use HTTPS, and `storageS3BaseURL` must be the
@@ -322,6 +329,13 @@ stable for an environment (the release script derives it from the HTTPS API
 host) and treat it as non-secret configuration. Revoked token JTIs and
 capability replay nonces use the dedicated persistent revocation Redis
 store, not the evictable application cache.
+
+That store runs one replica with a PodDisruptionBudget of `minAvailable: 1`, so
+`kubectl drain` stops at its node on purpose: while the store is away, signed-in
+requests are refused. To drain that node, delete the budget
+(`kubectl -n <namespace> delete pdb -l app.kubernetes.io/name=revocation-redis`),
+drain, and wait until the store is ready again. The revocation-store step of the
+next release creates the budget again.
 
 In development, the gateway's `JWKS_ENDPOINT` uses the in-cluster backend HTTP
 service so the local chart remains self-contained. In staging and production,
