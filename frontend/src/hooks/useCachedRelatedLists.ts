@@ -6,7 +6,7 @@ import { isCurrentBrowserSession, subscribeSessionIdentity } from "@/stores/sess
 type CachedListPages<T> = { pages?: Array<{ items?: T[] }> }
 type CachedListEntry<T> = readonly [QueryKey, CachedListPages<T> | undefined]
 
-export function getCachedListQueryLanguage(queryKey: QueryKey): string | undefined {
+function getCachedListQueryLanguage(queryKey: QueryKey): string | undefined {
   const meta = queryKey[2]
   if (typeof meta === "string") return meta
   if (typeof meta === "object" && meta !== null) {
