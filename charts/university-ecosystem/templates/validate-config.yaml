@@ -178,7 +178,7 @@
 {{- if ne (len $mfaSecretKeys) (len (uniq $mfaSecretKeys)) -}}
   {{- fail "MFA Secret key names must be pairwise unique" -}}
 {{- end -}}
-{{- $fixedApplicationSecretKeys := list "jwt-secret" "jwt-rsa-private-key" "jwt-rsa-public-key" "internal-hmac-secret" "ws-hub-internal-secret" "csrf-hmac-secret" "elasticsearch-password" "spicedb-preshared-key" "audit-log-secret" "token-hmac-secret" "idempotency-hmac-secret" "minio-access-key" "minio-secret-key" "temporal-api-key" -}}
+{{- $fixedApplicationSecretKeys := list "jwt-secret" "jwt-rsa-private-key" "jwt-rsa-public-key" "internal-hmac-secret" "ws-hub-internal-secret" "csrf-hmac-secret" "elasticsearch-password" "spicedb-preshared-key" "audit-log-secret" "token-hmac-secret" "idempotency-hmac-secret" "minio-access-key" "minio-secret-key" "temporal-api-key" "smtp-password" "vapid-private-key" -}}
 {{- range $mfaSecretKey := $mfaSecretKeys -}}
   {{- if has $mfaSecretKey $fixedApplicationSecretKeys -}}
     {{- fail "MFA Secret key names must not collide with fixed application Secret keys" -}}

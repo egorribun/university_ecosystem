@@ -782,3 +782,17 @@ def test_deploy_stops_on_an_unusable_mail_setting(
 
     assert result.returncode != 0
     assert message in result.stderr
+
+
+@pytest.mark.parametrize("reserved_key", ("smtp-password", "vapid-private-key"))
+def test_mfa_secret_keys_cannot_collide_with_delivery_secret_keys(
+    reserved_key: str,
+) -> None:
+    with pytest.raises(subprocess.CalledProcessError) as error:
+        _release(
+            "staging",
+            "--set-string",
+            f"applicationSecrets.keys.mfaEmailDeliveryKEKs={reserved_key}",
+        )
+
+    assert "must not collide with fixed application Secret keys" in error.value.stderr
