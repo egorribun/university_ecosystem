@@ -204,19 +204,12 @@ func runMain(ctx context.Context) error {
 	defer w.Stop()
 	logger.InfoContext(ctx, "Temporal Worker started", "queue", "FILE_PROCESSING_TASK_QUEUE")
 
-	natsCtx, cancelNats := context.WithCancel(context.WithoutCancel(ctx))
-	defer cancelNats()
-	stopNats, err := startNatsSubscriberFunc(natsCtx, cfg, c, logger, replayGuard)
+	drainNats, err := startDrainable(ctx, func(ctx context.Context) (func(), error) {
+		return startNatsSubscriberFunc(ctx, cfg, c, logger, replayGuard)
+	})
 	if err != nil {
 		logger.ErrorContext(ctx, "Failed to start NATS subscriber", "err", err)
 		return err
-	}
-	var drainNatsOnce sync.Once
-	drainNats := func() {
-		drainNatsOnce.Do(func() {
-			stopNats()
-			cancelNats()
-		})
 	}
 	// Drain NATS deliveries with a live subscriber context before canceling it
 	// or closing Temporal and Redis clients during shutdown.
@@ -301,6 +294,22 @@ func logCloseError(ctx context.Context, logger *slog.Logger, msg string, closeFn
 
 // closeSpiffeClientOnExit is deferred by runMain. A nil client means the
 // SPIFFE workload API is disabled, so there is nothing to close.
+// startDrainable runs start with a context that outlives the shutdown signal of
+// parent. The returned drain stops the subscriber and only then ends that
+// context; further calls do nothing.
+func startDrainable(parent context.Context, start func(context.Context) (func(), error)) (func(), error) {
+	ctx, cancel := context.WithCancel(context.WithoutCancel(parent))
+	stop, err := start(ctx)
+	if err != nil {
+		cancel()
+		return nil, err
+	}
+	return sync.OnceFunc(func() {
+		stop()
+		cancel()
+	}), nil
+}
+
 func closeSpiffeClientOnExit(ctx context.Context, logger *slog.Logger, spiffeClient *spiffe.Client) {
 	if spiffeClient == nil {
 		return
