@@ -15,7 +15,7 @@ import nats
 from nats.aio.client import Client as NATS
 from nats.js import JetStreamContext
 from nats.js.api import RetentionPolicy, StorageType, StreamConfig
-from nats.js.errors import BadRequestError
+from nats.js.errors import BadRequestError, ServiceUnavailableError
 from opentelemetry import propagate, trace
 from opentelemetry.trace import SpanKind
 from prometheus_client import Counter
@@ -788,7 +788,12 @@ class NatsTaskBroker:
                 ConnectionError,
                 TimeoutError,
                 nats.errors.NoServersError,
+                ServiceUnavailableError,
+                nats.errors.NoRespondersError,
+                nats.errors.ConnectionClosedError,
             ) as exc:
+                if isinstance(exc, nats.errors.ConnectionClosedError):
+                    self._js = None
                 _logger.warning(
                     "NATS task worker connection failed; retrying",
                     error_type=type(exc).__name__,
