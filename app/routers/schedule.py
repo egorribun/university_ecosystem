@@ -33,6 +33,7 @@ def _build_filename(group: models.Group) -> str:
 
 @router.get(
     "/ics",
+    deprecated=True,
     response_class=Response,
     response_model=None,
     dependencies=[Depends(sensitive_route_limit())],
