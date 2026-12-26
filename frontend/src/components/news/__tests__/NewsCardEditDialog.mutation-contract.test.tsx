@@ -385,7 +385,8 @@ describe("NewsCardEditDialog mutation contracts", () => {
     expect((apiMocks.post.mock.calls[0]![1] as FormData).get("file")).toBe(file)
     expect(apiMocks.patch).toHaveBeenCalledWith(
       "/news/news-contract",
-      expect.objectContaining({ image_url: "https://cdn.example.test/kept.png" })
+      expect.objectContaining({ image_url: "https://cdn.example.test/kept.png" }),
+      { headers: {} }
     )
     vi.restoreAllMocks()
   })

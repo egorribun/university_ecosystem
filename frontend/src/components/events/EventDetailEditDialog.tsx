@@ -8,10 +8,13 @@ import { useState, useCallback, useMemo, useEffect } from "react"
 import { useTranslation } from "react-i18next"
 import { useQueryClient } from "@tanstack/react-query"
 import { EventEditDialog } from "./EventEditDialog"
+import { useEditConflict } from "@/hooks/useEditConflict"
+import { ifMatch, isEditConflict, rebaseOnto } from "@/utils/editConflict"
+import { draftAsShown, eventFormDraft, type EventFormDraft } from "@/utils/eventDraft"
 import { uploadEventImage } from "@/api/events"
 import api from "@/api/client"
 import { logError } from "@/app/logger"
-import type { Event, EventEditDraft } from "@/types/Event"
+import type { Event } from "@/types/Event"
 import { changedFields } from "@/utils/changedFields"
 import { useCampusTimezone } from "@/contexts/CampusTimezoneContext"
 import { resolveCampusEventDateRange } from "@/utils/eventDateTime"
@@ -25,7 +28,6 @@ interface EventDetailEditDialogProps {
   onError: (msg: string) => void
 }
 
-const EMPTY_EDIT_VALUE = ""
 const EVENT_DIALOG_NAMESPACES = ["events", "common"] as const
 
 /** Rejects immediately on abort even if the underlying upload ignores the signal. */
@@ -51,6 +53,8 @@ function awaitUpload<T>(
   })
 }
 
+const toDraft = (event: Event): EventFormDraft => ({ id: event.id, ...eventFormDraft(event) })
+
 export function EventDetailEditDialog({
   open,
   onClose,
@@ -58,33 +62,16 @@ export function EventDetailEditDialog({
   onSuccess,
   onError,
 }: EventDetailEditDialogProps) {
-  const { t } = useTranslation(EVENT_DIALOG_NAMESPACES)
+  const { t, i18n } = useTranslation(EVENT_DIALOG_NAMESPACES)
   const queryClient = useQueryClient()
   const campusTimezone = useCampusTimezone()
 
-  const initialDraft: EventEditDraft = useMemo(
-    () => ({
-      id: event.id,
-      title: event.title ?? EMPTY_EDIT_VALUE,
-      title_en: event.title_en ?? EMPTY_EDIT_VALUE,
-      description: event.description ?? EMPTY_EDIT_VALUE,
-      description_en: event.description_en ?? EMPTY_EDIT_VALUE,
-      event_type: event.event_type ?? EMPTY_EDIT_VALUE,
-      event_type_en: event.event_type_en ?? EMPTY_EDIT_VALUE,
-      location: event.location ?? EMPTY_EDIT_VALUE,
-      location_en: event.location_en ?? EMPTY_EDIT_VALUE,
-      starts_at: event.starts_at ?? EMPTY_EDIT_VALUE,
-      ends_at: event.ends_at ?? EMPTY_EDIT_VALUE,
-      speaker: event.speaker ?? EMPTY_EDIT_VALUE,
-      image_url: event.image_url ?? EMPTY_EDIT_VALUE,
-    }),
-    [event]
-  )
+  const initialDraft = useMemo(() => toDraft(event), [event])
 
-  const [draft, setDraft] = useState<EventEditDraft>(initialDraft)
+  const [draft, setDraft] = useState<EventFormDraft>(initialDraft)
   // What the form was filled with: a save sends only what differs from it, so a
   // field nobody touched keeps the value the server has now.
-  const [openedDraft, setOpenedDraft] = useState<EventEditDraft>(initialDraft)
+  const [openedDraft, setOpenedDraft] = useState<EventFormDraft>(initialDraft)
   // Every opening starts from the event as it is now: the detail page keeps
   // this dialog mounted, so an inline About edit or a refetch while it is
   // closed must not leave a stale draft that a later save would write back.
@@ -111,85 +98,110 @@ export function EventDetailEditDialog({
     setPreviewUrl(null)
   }, [newImage])
 
+  // The saved event as this form shows it, read after a refused save.
+  const language = i18n.language.startsWith("en") ? "en" : "ru"
+  const loadLatest = useCallback(async () => {
+    const { data } = await api.get<Event>(`/events/${event.id}`, { params: { lang: language } })
+    return toDraft(data)
+  }, [event.id, language])
+  const conflict = useEditConflict(loadLatest)
+  const clearConflict = conflict.clear
+
+  useEffect(() => {
+    if (!open) {
+      clearConflict()
+      setNewImage(null)
+    }
+  }, [open, clearConflict])
+
   // Reset state when dialog closes
   const handleClose = useCallback(() => {
     setDraft(initialDraft)
+    setOpenedDraft(initialDraft)
     setNewImage(null) // triggers useEffect → revokes ObjectURL + clears previewUrl
+    clearConflict()
     onClose()
-  }, [initialDraft, onClose])
+  }, [initialDraft, clearConflict, onClose])
   const originalTimes = useMemo(
     () => ({ startsAt: openedDraft.starts_at, endsAt: openedDraft.ends_at }),
     [openedDraft.starts_at, openedDraft.ends_at]
   )
 
-  const handleSave = useCallback(
-    async (uploadSignal: AbortSignal) => {
-      const dateRange = resolveCampusEventDateRange(
-        draft.starts_at,
-        draft.ends_at,
-        campusTimezone,
-        originalTimes
-      )
-      if (!dateRange.valid || !dateRange.startsAt || !dateRange.endsAt) return
+  const save = async (
+    values: EventFormDraft,
+    opened: EventFormDraft,
+    uploadSignal: AbortSignal
+  ) => {
+    const dateRange = resolveCampusEventDateRange(
+      values.starts_at,
+      values.ends_at,
+      campusTimezone,
+      { startsAt: opened.starts_at, endsAt: opened.ends_at }
+    )
+    if (!dateRange.valid || !dateRange.startsAt || !dateRange.endsAt) return
 
-      setLoading(true)
-      try {
-        // Upload image if changed
-        let imageUrl = draft.image_url
-        if (newImage) {
-          setImageLoading(true)
-          await awaitUpload(
-            uploadEventImage(newImage, event.id, uploadSignal),
-            uploadSignal,
-            (url) => {
-              imageUrl = url
-            }
-          )
-          if (uploadSignal.aborted) return
-          setImageLoading(false)
-        }
-
-        const next = {
-          ...draft,
-          starts_at: dateRange.startsAt,
-          ends_at: dateRange.endsAt,
-          image_url: imageUrl,
-        }
-        const update = changedFields(next, openedDraft)
-        // The server accepts the two instants only as a pair.
-        if ("starts_at" in update || "ends_at" in update) {
-          update.starts_at = next.starts_at
-          update.ends_at = next.ends_at
-        }
-        await api.patch(`/events/${event.id}`, update)
-        await queryClient.invalidateQueries({ queryKey: ["events", "detail", event.id] })
-        await queryClient.invalidateQueries({ queryKey: ["events", "list"] })
-        void invalidateDashboardEvents(queryClient)
-
-        onSuccess(t("events:card.messages.saveSuccess"))
-        handleClose()
-      } catch (err) {
-        logError("[EventDetailEditDialog] Save failed:", err)
-        onError(t("events:card.messages.saveFailure"))
-      } finally {
-        setLoading(false)
+    setLoading(true)
+    try {
+      // Upload image if changed
+      let imageUrl = values.image_url
+      if (newImage) {
+        setImageLoading(true)
+        await awaitUpload(
+          uploadEventImage(newImage, event.id, uploadSignal),
+          uploadSignal,
+          (url) => {
+            imageUrl = url
+          }
+        )
+        if (uploadSignal.aborted) return
         setImageLoading(false)
       }
-    },
-    [
-      campusTimezone,
-      draft,
-      openedDraft,
-      originalTimes,
-      newImage,
-      event.id,
-      queryClient,
-      onSuccess,
-      onError,
-      handleClose,
-      t,
-    ]
-  )
+
+      const next = {
+        ...values,
+        starts_at: dateRange.startsAt,
+        ends_at: dateRange.endsAt,
+        image_url: imageUrl,
+      }
+      const update = changedFields(next, opened)
+      // The server accepts the two instants only as a pair.
+      if ("starts_at" in update || "ends_at" in update) {
+        update.starts_at = next.starts_at
+        update.ends_at = next.ends_at
+      }
+      await api.patch(`/events/${event.id}`, update, { headers: ifMatch(opened.version) })
+      await queryClient.invalidateQueries({ queryKey: ["events", "detail", event.id] })
+      await queryClient.invalidateQueries({ queryKey: ["events", "list"] })
+      void invalidateDashboardEvents(queryClient)
+
+      onSuccess(t("events:card.messages.saveSuccess"))
+      handleClose()
+    } catch (err) {
+      logError("[EventDetailEditDialog] Save failed:", err)
+      if (isEditConflict(err)) conflict.report(opened.version)
+      else onError(t("events:card.messages.saveFailure"))
+    } finally {
+      setLoading(false)
+      setImageLoading(false)
+    }
+  }
+
+  const takeLatest = (latest: EventFormDraft) => {
+    setDraft(latest)
+    setOpenedDraft(latest)
+    setNewImage(null)
+    conflict.accept()
+  }
+
+  const saveOverLatest = (latest: EventFormDraft, uploadSignal: AbortSignal) => {
+    const rebased = rebaseOnto(draft, openedDraft, latest, (values) =>
+      draftAsShown(values, campusTimezone)
+    )
+    setDraft(rebased)
+    setOpenedDraft(latest)
+    conflict.clear()
+    void save(rebased, latest, uploadSignal)
+  }
 
   return (
     <EventEditDialog
@@ -198,13 +210,19 @@ export function EventDetailEditDialog({
       draft={draft}
       openedDraft={openedDraft}
       setDraft={setDraft}
-      onSave={(signal) => void handleSave(signal)}
+      onSave={(signal) => void save(draft, openedDraft, signal)}
       loading={loading}
       imageLoading={imageLoading}
       originalTimes={originalTimes}
       newImage={newImage}
       setNewImage={setNewImage}
       previewUrl={previewUrl}
+      conflict={{
+        state: conflict.state,
+        onShow: () => void conflict.show(),
+        onUseLatest: takeLatest,
+        onSaveAnyway: saveOverLatest,
+      }}
     />
   )
 }

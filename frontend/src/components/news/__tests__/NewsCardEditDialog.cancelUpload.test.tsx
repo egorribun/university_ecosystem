@@ -58,6 +58,7 @@ const initialData: NewsEditData = {
   title_en: "Student council update",
   content_en: "Applications close at the end of the month.",
   image_url: "",
+  version: "v1",
 }
 
 let previousUrl = "/"
@@ -317,7 +318,8 @@ describe("NewsCardEditDialog upload cancel", () => {
           title: updatedTitle,
           content: updatedContent,
           image_url: "https://example.test/retried.png",
-        })
+        }),
+        { headers: { "If-Match": '"v1"' } }
       )
       await waitFor(() => expect(onSuccess).toHaveBeenCalledOnce())
       await waitFor(() => expect(onClose).toHaveBeenCalledOnce())

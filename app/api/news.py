@@ -260,6 +260,7 @@ async def update_news(
     service: FromDishka[NewsService],
     data: schemas.NewsUpdate | None = Body(default=None),
     user: models.User = Depends(get_current_admin_user_from_dishka),
+    if_match: Annotated[str | None, Header()] = None,
 ) -> schemas.NewsOut:
     locale = resolve_locale(request=request, user=user)
 
@@ -268,6 +269,7 @@ async def update_news(
             id,
             data or schemas.NewsUpdate(),
             owner_user_id=user.id,
+            if_match=if_match,
         )
     except NewsImageOwnershipError:
         raise_forbidden(locale)

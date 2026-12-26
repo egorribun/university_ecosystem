@@ -196,12 +196,14 @@ vi.mock("@/components/events/EventEditDialog", () => ({
     onSave,
     originalTimes,
     openedDraft,
+    conflict,
   }: {
     open: boolean
     onClose: () => void
     onSave: () => void
     originalTimes?: { startsAt?: string | null; endsAt?: string | null }
     openedDraft?: Record<string, unknown>
+    conflict?: unknown
   }) => {
     overlayRenderSpies.editDialog({ open })
     return open ? (
@@ -209,6 +211,7 @@ vi.mock("@/components/events/EventEditDialog", () => ({
         <span data-testid="original-starts">{originalTimes?.startsAt ?? "none"}</span>
         <span data-testid="original-ends">{originalTimes?.endsAt ?? "none"}</span>
         <span data-testid="opened-draft">{JSON.stringify(openedDraft)}</span>
+        <span data-testid="has-conflict">{String(Boolean(conflict))}</span>
         <button type="button" onClick={onClose}>
           close-edit
         </button>
@@ -623,5 +626,31 @@ describe("EventCardView closure paths", () => {
     rerender(<EventCardView {...makeProps({ error: "Save failed" })} />)
     expect(container.querySelector('[aria-live="polite"]')).toBe(liveRegion)
     expect(liveRegion).toHaveTextContent("Save failed")
+  })
+
+  it("forwards openedDraft timestamps and conflict state to EventEditDialog", async () => {
+    render(
+      <EventCardView
+        {...makeProps({
+          isAdmin: true,
+          editOpen: true,
+          openedDraft: {
+            starts_at: "2026-06-16T10:00:00Z",
+            ends_at: "2026-06-16T12:00:00Z",
+          },
+          editConflict: {
+            state: { status: "refused", refused: "v1" },
+            onShow: vi.fn(),
+            onUseLatest: vi.fn(),
+            onSaveAnyway: vi.fn(),
+          },
+        })}
+      />
+    )
+
+    await waitFor(() => expect(screen.getByTestId("event-edit-dialog")).toBeInTheDocument())
+    expect(screen.getByTestId("original-starts")).toHaveTextContent("2026-06-16T10:00:00Z")
+    expect(screen.getByTestId("original-ends")).toHaveTextContent("2026-06-16T12:00:00Z")
+    expect(screen.getByTestId("has-conflict")).toHaveTextContent("true")
   })
 })

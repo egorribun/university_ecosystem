@@ -151,6 +151,7 @@ const baseEvent: Event = {
   speaker: "Dr. Ivanova",
   image_url: "https://cdn.example/existing.png",
   image_url_optimized: null,
+  version: "v1",
 }
 
 function createDeferred<T>() {
@@ -437,10 +438,14 @@ describe("EventDetailEditDialog upload cancellation", () => {
       expect(secondSignal).not.toBe(firstSignal)
       expect(secondSignal?.aborted).toBe(false)
       expect(mocks.apiPatch).toHaveBeenCalledOnce()
-      expect(mocks.apiPatch).toHaveBeenCalledWith("/events/evt-1", {
-        [copy.titleField]: copy.updatedTitle,
-        image_url: "https://cdn.example/retry.png",
-      })
+      expect(mocks.apiPatch).toHaveBeenCalledWith(
+        "/events/evt-1",
+        {
+          [copy.titleField]: copy.updatedTitle,
+          image_url: "https://cdn.example/retry.png",
+        },
+        { headers: { "If-Match": '"v1"' } }
+      )
       expect(onError).not.toHaveBeenCalled()
       expect(onClose).toHaveBeenCalledOnce()
     }
@@ -667,10 +672,14 @@ describe("EventEditDialog wired to useEventCardLogic upload cancellation", () =>
     expect(secondSignal).toBeInstanceOf(AbortSignal)
     expect(secondSignal).not.toBe(firstSignal)
     expect(secondSignal?.aborted).toBe(false)
-    expect(mocks.apiPatch).toHaveBeenCalledWith("/events/evt-1", {
-      title_en: copy.updatedTitle,
-      image_url: "https://cdn.example/card-retry.png",
-    })
+    expect(mocks.apiPatch).toHaveBeenCalledWith(
+      "/events/evt-1",
+      {
+        title_en: copy.updatedTitle,
+        image_url: "https://cdn.example/card-retry.png",
+      },
+      { headers: { "If-Match": '"v1"' } }
+    )
     expect(onChange).toHaveBeenCalledOnce()
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument())
     expect(screen.getByTestId("snackbar")).toHaveTextContent(copy.saveSuccess)

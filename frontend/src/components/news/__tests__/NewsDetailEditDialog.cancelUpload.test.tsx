@@ -66,6 +66,7 @@ const initialData = {
   title_en: "English display title",
   content_en: "English display content",
   image_url: "https://example.test/initial-cover.png",
+  version: "v1",
 }
 
 const sourceRecord = {
@@ -75,6 +76,7 @@ const sourceRecord = {
   title_en: "Russian source English title",
   content_en: "Russian source English content",
   image_url: "https://example.test/source-cover.png",
+  version: "v1",
 }
 
 let previousUrl = "/"
@@ -326,7 +328,8 @@ describe("NewsDetailEditDialog upload cancel", () => {
           title: updatedTitle,
           content: updatedContent,
           image_url: "https://example.test/retried.png",
-        })
+        }),
+        "v1"
       )
       await waitFor(() =>
         expect(onSuccess).toHaveBeenCalledWith(i18n.t("news:notifications.updated"))

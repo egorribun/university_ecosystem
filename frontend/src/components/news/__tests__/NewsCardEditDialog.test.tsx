@@ -21,7 +21,10 @@ const apiMocks = vi.hoisted(() => ({
   post: vi.fn(),
   patch: vi.fn(),
   logError: vi.fn(),
+  fetchNewsItem: vi.fn(),
 }))
+
+vi.mock("@/api/news", () => ({ fetchNewsItem: apiMocks.fetchNewsItem }))
 
 vi.mock("@/api/client", async (importOriginal) => {
   const actual = await importOriginal<_MockedModuleType1>()
@@ -37,6 +40,7 @@ vi.mock("@/api/client", async (importOriginal) => {
 vi.mock("@/app/logger", () => ({ logError: apiMocks.logError }))
 
 import { NewsCardEditDialog, type NewsEditData } from "@/components/news/NewsCardEditDialog"
+import { editConflictError } from "@/tests/helpers/editConflictError"
 
 const initialData: NewsEditData = {
   title: "Открыт набор в студенческий совет",
@@ -114,13 +118,17 @@ describe("NewsCardEditDialog", () => {
     await user.click(screen.getByRole("button", { name: "common:buttons.save" }))
 
     await waitFor(() => {
-      expect(apiMocks.patch).toHaveBeenCalledWith("/news/news-1", {
-        title: initialData.title,
-        content: initialData.content,
-        title_en: null,
-        content_en: null,
-        image_url: null,
-      })
+      expect(apiMocks.patch).toHaveBeenCalledWith(
+        "/news/news-1",
+        {
+          title: initialData.title,
+          content: initialData.content,
+          title_en: null,
+          content_en: null,
+          image_url: null,
+        },
+        { headers: {} }
+      )
     })
     expect(onClose).toHaveBeenCalledOnce()
   })
@@ -139,7 +147,8 @@ describe("NewsCardEditDialog", () => {
     await waitFor(() => {
       expect(apiMocks.patch).toHaveBeenCalledWith(
         "/news/news-1",
-        expect.objectContaining({ title_en: "English title", content_en: "English body" })
+        expect.objectContaining({ title_en: "English title", content_en: "English body" }),
+        { headers: {} }
       )
     })
   })
@@ -261,13 +270,17 @@ describe("NewsCardEditDialog", () => {
     await user.click(screen.getByRole("button", { name: "common:buttons.save" }))
 
     await waitFor(() => {
-      expect(apiMocks.patch).toHaveBeenCalledWith("/news/news-1", {
-        title: "Updated title",
-        content: initialData.content,
-        title_en: initialData.title_en,
-        content_en: initialData.content_en,
-        image_url: initialData.image_url,
-      })
+      expect(apiMocks.patch).toHaveBeenCalledWith(
+        "/news/news-1",
+        {
+          title: "Updated title",
+          content: initialData.content,
+          title_en: initialData.title_en,
+          content_en: initialData.content_en,
+          image_url: initialData.image_url,
+        },
+        { headers: {} }
+      )
     })
     expect(onSuccess).toHaveBeenCalledOnce()
     expect(onClose).toHaveBeenCalledOnce()
@@ -286,13 +299,17 @@ describe("NewsCardEditDialog", () => {
     await user.click(screen.getByRole("button", { name: "common:buttons.save" }))
 
     await waitFor(() => {
-      expect(apiMocks.patch).toHaveBeenCalledWith("/news/news-1", {
-        title: longNews.title,
-        content: longNews.content,
-        title_en: longNews.title_en,
-        content_en: longNews.content_en,
-        image_url: longNews.image_url,
-      })
+      expect(apiMocks.patch).toHaveBeenCalledWith(
+        "/news/news-1",
+        {
+          title: longNews.title,
+          content: longNews.content,
+          title_en: longNews.title_en,
+          content_en: longNews.content_en,
+          image_url: longNews.image_url,
+        },
+        { headers: {} }
+      )
     })
   })
 
@@ -324,7 +341,8 @@ describe("NewsCardEditDialog", () => {
       )
       expect(apiMocks.patch).toHaveBeenCalledWith(
         "/news/news-1",
-        expect.objectContaining({ image_url: "https://example.test/new-image.png" })
+        expect.objectContaining({ image_url: "https://example.test/new-image.png" }),
+        { headers: {} }
       )
     })
 
@@ -509,14 +527,193 @@ describe("NewsCardEditDialog", () => {
     await user.click(screen.getByRole("button", { name: "common:buttons.save" }))
 
     await waitFor(() => {
-      expect(apiMocks.patch).toHaveBeenCalledWith("/news/news-1", {
-        title: initialData.title,
-        content: initialData.content,
-        title_en: null,
-        content_en: null,
-        image_url: initialData.image_url,
-      })
+      expect(apiMocks.patch).toHaveBeenCalledWith(
+        "/news/news-1",
+        {
+          title: initialData.title,
+          content: initialData.content,
+          title_en: null,
+          content_en: null,
+          image_url: initialData.image_url,
+        },
+        { headers: {} }
+      )
     })
     expect(apiMocks.patch).toHaveBeenCalledOnce()
+  })
+})
+
+describe("NewsCardEditDialog - somebody else saved first", () => {
+  const theirs = {
+    id: "news-1",
+    title: "Their title",
+    content: "Their text",
+    title_en: null,
+    content_en: null,
+    image_url: null,
+    version: "v2",
+  }
+  const myTitle = "My title"
+  const save = () => screen.getByRole("button", { name: "common:buttons.save" })
+
+  beforeEach(() => {
+    apiMocks.post.mockReset().mockResolvedValue({ data: { url: "https://example.test/mine.png" } })
+    apiMocks.patch.mockReset().mockResolvedValue({ data: {} })
+    apiMocks.patch.mockRejectedValueOnce(editConflictError())
+    apiMocks.fetchNewsItem.mockReset().mockResolvedValue({ status: 200, data: theirs })
+    apiMocks.logError.mockReset()
+  })
+
+  async function refuseSave(beforeSave?: (user: ReturnType<typeof userEvent.setup>) => unknown) {
+    const user = userEvent.setup()
+    const onClose = vi.fn()
+    const onSuccess = vi.fn()
+    render(
+      <NewsCardEditDialog
+        {...baseProps}
+        initialData={{ ...initialData, version: "v1" }}
+        onClose={onClose}
+        onSuccess={onSuccess}
+      />
+    )
+    const title = screen.getByDisplayValue(initialData.title)
+    await user.clear(title)
+    await user.type(title, myTitle)
+    await beforeSave?.(user)
+    await waitFor(() => expect(save()).toBeEnabled())
+    await user.click(save())
+    await screen.findByRole("button", { name: "editConflict.show" })
+    return { user, title, onClose, onSuccess }
+  }
+
+  const form = () => document.getElementById("news-edit-form-news-1") as HTMLFormElement
+
+  it("sends the version it opened with and keeps the typed text", async () => {
+    const { title, onClose, onSuccess } = await refuseSave()
+
+    expect(apiMocks.patch).toHaveBeenCalledExactlyOnceWith(
+      "/news/news-1",
+      expect.objectContaining({ title: myTitle }),
+      { headers: { "If-Match": '"v1"' } }
+    )
+    expect(title).toHaveValue(myTitle)
+    expect(save()).toBeDisabled()
+    expect(screen.queryByText("news:notifications.savedError")).not.toBeInTheDocument()
+    expect(onClose).not.toHaveBeenCalled()
+    expect(onSuccess).not.toHaveBeenCalled()
+
+    // A submit that does not come from the button must not save either.
+    await act(async () => {
+      fireEvent.submit(form())
+    })
+    expect(apiMocks.patch).toHaveBeenCalledOnce()
+  })
+
+  it("saves the typed fields over the new version and takes the rest from it", async () => {
+    const { user, onClose, onSuccess } = await refuseSave()
+
+    await user.click(screen.getByRole("button", { name: "editConflict.show" }))
+    expect(apiMocks.fetchNewsItem).toHaveBeenCalledExactlyOnceWith("news-1", { language: "ru" })
+    await user.click(await screen.findByRole("button", { name: "editConflict.saveAnyway" }))
+
+    await waitFor(() => expect(onSuccess).toHaveBeenCalledOnce())
+    expect(onClose).toHaveBeenCalledOnce()
+    expect(apiMocks.patch).toHaveBeenLastCalledWith(
+      "/news/news-1",
+      {
+        title: myTitle,
+        content: "Their text",
+        title_en: null,
+        content_en: null,
+        image_url: null,
+      },
+      { headers: { "If-Match": '"v2"' } }
+    )
+  })
+
+  it("uploads the chosen picture again for the second save", async () => {
+    const picture = new File(["picture"], "mine.png", { type: "image/png" })
+    const { user } = await refuseSave((events) =>
+      events.upload(document.querySelector<HTMLInputElement>('input[type="file"]')!, picture)
+    )
+
+    await user.click(screen.getByRole("button", { name: "editConflict.show" }))
+    await user.click(await screen.findByRole("button", { name: "editConflict.saveAnyway" }))
+
+    await waitFor(() => expect(apiMocks.patch).toHaveBeenCalledTimes(2))
+    expect(apiMocks.patch).toHaveBeenLastCalledWith(
+      "/news/news-1",
+      expect.objectContaining({ image_url: "https://example.test/mine.png" }),
+      { headers: { "If-Match": '"v2"' } }
+    )
+  })
+
+  it("replaces the form with the new version when asked to", async () => {
+    const { user, title } = await refuseSave()
+
+    await user.click(screen.getByRole("button", { name: "editConflict.show" }))
+    await user.click(await screen.findByRole("button", { name: "editConflict.useLatest" }))
+
+    expect(title).toHaveValue("Their title")
+    expect(screen.getByDisplayValue("Their text")).toBeInTheDocument()
+    expect(screen.queryByRole("img", { name: "news:alt.preview" })).not.toBeInTheDocument()
+    await waitFor(() => expect(save()).toBeEnabled())
+    await user.click(save())
+    await waitFor(() => expect(apiMocks.patch).toHaveBeenCalledTimes(2))
+    expect(apiMocks.patch).toHaveBeenLastCalledWith(
+      "/news/news-1",
+      expect.objectContaining({ title: "Their title", image_url: null }),
+      { headers: { "If-Match": '"v2"' } }
+    )
+  })
+
+  it("does not take a cached answer for the Russian source", async () => {
+    apiMocks.fetchNewsItem.mockResolvedValue({ status: 304 })
+    const { user, title } = await refuseSave()
+
+    await user.click(screen.getByRole("button", { name: "editConflict.show" }))
+
+    expect(await screen.findByText("editConflict.loadFailed")).toBeInTheDocument()
+    expect(title).toHaveValue(myTitle)
+  })
+
+  it("disables save anyway when invalid and clears the conflict on another save failure", async () => {
+    apiMocks.fetchNewsItem.mockResolvedValue({
+      status: 200,
+      data: {
+        ...theirs,
+        title_en: "Their English title",
+        content_en: "Their English body",
+        image_url: "https://example.test/theirs.png",
+      },
+    })
+    const { user, title } = await refuseSave()
+    await user.click(screen.getByRole("button", { name: "editConflict.show" }))
+    expect(await screen.findByText("Their English title")).toBeInTheDocument()
+
+    await user.clear(title)
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "editConflict.saveAnyway" })).toBeDisabled()
+    )
+    await user.type(title, myTitle)
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "editConflict.saveAnyway" })).toBeEnabled()
+    )
+
+    apiMocks.patch.mockRejectedValueOnce(new Error("server error"))
+    await user.click(screen.getByRole("button", { name: "editConflict.saveAnyway" }))
+
+    expect(await screen.findByText("news:notifications.savedError")).toBeInTheDocument()
+    expect(
+      screen.queryByRole("button", { name: "editConflict.saveAnyway" })
+    ).not.toBeInTheDocument()
+    await waitFor(() => expect(save()).toBeEnabled())
+    await user.click(save())
+    await waitFor(() => expect(apiMocks.patch).toHaveBeenCalledTimes(3))
+    expect(apiMocks.patch).toHaveBeenLastCalledWith(
+      "/news/news-1",
+      expect.objectContaining({ title: myTitle }),
+      { headers: { "If-Match": '"v2"' } }
+    )
   })
 })

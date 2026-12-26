@@ -6,7 +6,10 @@ import SmartImage from "@/components/media/SmartImage"
 import { Button } from "@/components/ui/Button"
 import { Input } from "@/components/ui/Input"
 import { Textarea } from "@/components/ui/Textarea"
-import { fetchNewsItem, updateNews, uploadNewsImage } from "@/api/news"
+import { fetchNewsItem, updateNews, uploadNewsImage, type NewsItem } from "@/api/news"
+import { EditConflictNotice, type ConflictField } from "@/components/feedback/EditConflictNotice"
+import { blocksSaving, useEditConflict } from "@/hooks/useEditConflict"
+import { isEditConflict, rebaseOnto } from "@/utils/editConflict"
 import { useDiscardConfirmation } from "@/hooks/useDiscardConfirmation"
 import { changedFields } from "@/utils/changedFields"
 import { useTranslation } from "react-i18next"
@@ -56,21 +59,34 @@ function Field({ label, htmlFor, children, required = false }: FieldProps) {
   )
 }
 
+type NewsDetailFormData = {
+  title: string
+  content: string
+  title_en: string
+  content_en: string
+  image_url: string
+  /** The edit version the values were read at. */
+  version?: string | null
+}
+
 interface NewsDetailEditDialogProps {
   open: boolean
   onClose: () => void
   newsId: string
   language: string
-  initialData: {
-    title: string
-    content: string
-    title_en: string
-    content_en: string
-    image_url: string
-  }
+  initialData: NewsDetailFormData
   onSuccess: (message: string) => void
   onError: (message: string) => void
 }
+
+const toFormData = (item: NewsItem): NewsDetailFormData => ({
+  title: item.title,
+  content: item.content,
+  title_en: item.title_en ?? "",
+  content_en: item.content_en ?? "",
+  image_url: item.image_url ?? "",
+  version: item.version,
+})
 
 /** Return the first selected image, treating every empty input state uniformly. */
 export function getSelectedNewsImageFile(files: FileList | null | undefined): File | undefined {
@@ -116,16 +132,26 @@ export function NewsDetailEditDialog({
     uploadAbortRef.current = null
   }, [])
 
+  // The Russian source of the saved record, as the form shows it.
+  const loadLatest = useCallback(async () => {
+    const response = await fetchNewsItem(newsId, { language: "ru" })
+    if (response.status === 304) throw new Error("Russian source was not returned")
+    return toFormData(response.data)
+  }, [newsId])
+  const conflict = useEditConflict(loadLatest)
+  const clearConflict = conflict.clear
+
   useEffect(() => {
     openingRef.current += 1
     cancelUpload()
     setSaving(false)
     setImageLoading(false)
     dirtyRef.current = false
+    clearConflict()
     setNewImage(null)
     setPreviewUrl(null)
     if (imageInputRef.current) imageInputRef.current.value = ""
-  }, [open, newsId, language, cancelUpload])
+  }, [open, newsId, language, cancelUpload, clearConflict])
 
   useEffect(() => cancelUpload, [cancelUpload])
 
@@ -158,13 +184,7 @@ export function NewsDetailEditDialog({
       .then((response) => {
         if (controller.signal.aborted) return
         if (response.status === 304) throw new Error("Russian source was not returned")
-        fillForm({
-          title: response.data.title,
-          content: response.data.content,
-          title_en: response.data.title_en ?? "",
-          content_en: response.data.content_en ?? "",
-          image_url: response.data.image_url ?? "",
-        })
+        fillForm(toFormData(response.data))
         setEnglishSourceLoadedFor(`${newsId}:en`)
       })
       .catch(() => {
@@ -221,13 +241,12 @@ export function NewsDetailEditDialog({
 
   const imageUrl = previewUrl || editData.image_url
 
-  const handleSave = async () => {
-    if (!sourceReady || sourceLoading || sourceLoadFailed) return
+  const save = async (values: NewsDetailFormData) => {
     const telemetryContext = captureActiveTelemetryContext()
     const opening = openingRef.current
     setSaving(true)
     try {
-      let finalImageUrl = editData.image_url
+      let finalImageUrl = values.image_url
       const image = newImage
       if (image) {
         const controller = new AbortController()
@@ -248,13 +267,17 @@ export function NewsDetailEditDialog({
         if (controller.signal.aborted) return
       }
       const { data } = await telemetryContext.run(() =>
-        updateNews(newsId, {
-          title: editData.title,
-          content: editData.content,
-          title_en: editData.title_en,
-          content_en: editData.content_en,
-          image_url: finalImageUrl || null,
-        })
+        updateNews(
+          newsId,
+          {
+            title: values.title,
+            content: values.content,
+            title_en: values.title_en,
+            content_en: values.content_en,
+            image_url: finalImageUrl || null,
+          },
+          values.version
+        )
       )
       queryClient.setQueryData(["news", newsId, language], data)
       await telemetryContext.run(() =>
@@ -267,10 +290,53 @@ export function NewsDetailEditDialog({
       // A form left and opened again meanwhile stays open with what it holds now.
       if (openingRef.current === opening) handleClose()
     } catch (error) {
-      onError(textProcessingError(error, t) ?? t("news:notifications.savedError"))
+      if (isEditConflict(error)) {
+        dirtyRef.current = true
+        conflict.report(values.version)
+      } else onError(textProcessingError(error, t) ?? t("news:notifications.savedError"))
     } finally {
       if (openingRef.current === opening) setSaving(false)
     }
+  }
+
+  const handleSave = () => {
+    if (!sourceReady || sourceLoading || sourceLoadFailed) return
+    void save(editData)
+  }
+
+  const describeLatest = (latest: NewsDetailFormData): ConflictField[] => {
+    const field = (
+      key: "title" | "content" | "title_en" | "content_en" | "image_url",
+      label: string
+    ): ConflictField => ({
+      label,
+      value: latest[key],
+      changed: latest[key] !== openedData[key],
+      image: key === "image_url",
+    })
+    return [
+      field("title", t("news:form.title")),
+      field("content", t("news:form.content")),
+      field("title_en", t("news:form.title_en")),
+      field("content_en", t("news:form.content_en")),
+      field("image_url", t("news:form.image")),
+    ]
+  }
+
+  const takeLatest = (latest: NewsDetailFormData) => {
+    // Typed text is gone on purpose: a later refetch must not refill the form.
+    dirtyRef.current = true
+    fillForm(latest)
+    resetPreview()
+    conflict.accept()
+  }
+
+  const saveOverLatest = (latest: NewsDetailFormData) => {
+    const rebased = rebaseOnto(editData, openedData, latest)
+    setEditData(rebased)
+    setOpenedData(latest)
+    conflict.clear()
+    void save(rebased)
   }
 
   return (
@@ -298,6 +364,19 @@ export function NewsDetailEditDialog({
             </div>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+              {conflict.state.status !== "none" && (
+                <div className="md:col-span-2">
+                  <EditConflictNotice
+                    conflict={conflict.state}
+                    describe={describeLatest}
+                    busy={saving}
+                    saveDisabled={!editData.title.trim() || !editData.content.trim()}
+                    onShow={() => void conflict.show()}
+                    onUseLatest={takeLatest}
+                    onSaveAnyway={saveOverLatest}
+                  />
+                </div>
+              )}
               <div className="space-y-4">
                 <Field label={t("news:form.title") ?? ""} htmlFor="edit-title" required>
                   <Input
@@ -419,7 +498,8 @@ export function NewsDetailEditDialog({
               sourceLoadFailed ||
               !editData.title.trim() ||
               !editData.content.trim() ||
-              saving
+              saving ||
+              blocksSaving(conflict.state)
             }
             className="w-full sm:w-auto min-w-32"
           >

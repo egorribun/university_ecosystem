@@ -15,6 +15,10 @@ import { Dialog } from "@/components/ui/Dialog"
 import SmartImage from "@/components/media/SmartImage"
 import { newsFormSchema, type NewsFormValues } from "@/features/news/schema"
 import { useLeaveGuard } from "@/hooks/useLeaveGuard"
+import { fetchNewsItem } from "@/api/news"
+import { EditConflictNotice, type ConflictField } from "@/components/feedback/EditConflictNotice"
+import { blocksSaving, useEditConflict } from "@/hooks/useEditConflict"
+import { ifMatch, isEditConflict } from "@/utils/editConflict"
 import { cn } from "@/utils/cn"
 
 export interface NewsEditData {
@@ -23,6 +27,8 @@ export interface NewsEditData {
   title_en: string
   content_en: string
   image_url: string
+  /** The edit version the values were read at. */
+  version?: string | null
 }
 
 interface NewsCardEditDialogProps {
@@ -59,6 +65,14 @@ const inputClass =
   "w-full rounded-lg border border-border-subtle bg-surface px-4 py-2.5 text-input text-text-primary transition-colors focus:border-border-focus focus-ring-premium placeholder:text-text-tertiary"
 const textareaClass = cn(inputClass, "min-h-(--space-32) resize-y leading-relaxed")
 const errorClass = "text-error-text text-xs mt-1 font-medium"
+
+const formValues = (data: NewsEditData): NewsFormValues => ({
+  title: data.title,
+  content: data.content,
+  title_en: data.title_en || "",
+  content_en: data.content_en || "",
+  image: null,
+})
 
 type FieldProps = {
   label: string
@@ -117,13 +131,7 @@ export const NewsCardEditDialog: FC<NewsCardEditDialogProps> = ({
     resolver: valibotResolver(newsFormSchema),
     mode: "onChange",
     shouldUnregister: false,
-    defaultValues: {
-      title: initialData.title,
-      content: initialData.content,
-      title_en: initialData.title_en,
-      content_en: initialData.content_en,
-      image: null,
-    },
+    defaultValues: formValues(initialData),
   })
 
   // Watch image for preview
@@ -136,23 +144,38 @@ export const NewsCardEditDialog: FC<NewsCardEditDialogProps> = ({
     onBlock: () => setDiscardConfirmationOpen(true),
   })
 
+  // What the form holds changes of: the record as it opened, or the newer one
+  // the person has taken after a refused save.
+  const [base, setBase] = useState(initialData)
+  const loadLatest = useCallback(async (): Promise<NewsEditData> => {
+    const response = await fetchNewsItem(id, { language: "ru" })
+    if (response.status === 304) throw new Error("Russian source was not returned")
+    const item = response.data
+    return {
+      title: item.title,
+      content: item.content,
+      title_en: item.title_en ?? "",
+      content_en: item.content_en ?? "",
+      image_url: item.image_url ?? "",
+      version: item.version,
+    }
+  }, [id])
+  const conflict = useEditConflict(loadLatest)
+  const clearConflict = conflict.clear
+
   // Reset form when dialog opens with new data, and abort any upload when closed.
   useEffect(() => {
+    clearConflict()
     if (open) {
-      reset({
-        title: initialData.title,
-        content: initialData.content,
-        title_en: initialData.title_en || "",
-        content_en: initialData.content_en || "",
-        image: null,
-      })
+      reset(formValues(initialData))
+      setBase(initialData)
       setImagePreview(null)
       setSubmissionError(null)
       setDiscardConfirmationOpen(false)
     } else {
       cancelUpload()
     }
-  }, [open, initialData, reset, cancelUpload])
+  }, [open, initialData, reset, cancelUpload, clearConflict])
 
   useEffect(() => cancelUpload, [cancelUpload])
 
@@ -167,13 +190,9 @@ export const NewsCardEditDialog: FC<NewsCardEditDialogProps> = ({
 
   const discardAndClose = () => {
     cancelUpload()
-    reset({
-      title: initialData.title,
-      content: initialData.content,
-      title_en: initialData.title_en || "",
-      content_en: initialData.content_en || "",
-      image: null,
-    })
+    reset(formValues(initialData))
+    setBase(initialData)
+    clearConflict()
     setImagePreview(null)
     setSubmissionError(null)
     setDiscardConfirmationOpen(false)
@@ -200,10 +219,14 @@ export const NewsCardEditDialog: FC<NewsCardEditDialogProps> = ({
     onClose()
   }
 
-  const onSubmit = async (data: NewsFormValues, telemetryContext: CapturedTelemetryContext) => {
+  const onSubmit = async (
+    data: NewsFormValues,
+    telemetryContext: CapturedTelemetryContext,
+    opened: NewsEditData
+  ) => {
     setSubmissionError(null)
     try {
-      let imgUrl = initialData.image_url
+      let imgUrl = opened.image_url
 
       if (data.image instanceof File) {
         const image = data.image
@@ -247,9 +270,12 @@ export const NewsCardEditDialog: FC<NewsCardEditDialogProps> = ({
       }
 
       try {
-        await telemetryContext.run(() => api.patch(`/news/${id}`, payload))
+        await telemetryContext.run(() =>
+          api.patch(`/news/${id}`, payload, { headers: ifMatch(opened.version) })
+        )
       } catch (error) {
-        setSubmissionError(textProcessingError(error, t) ? "text" : "save")
+        if (isEditConflict(error)) conflict.report(opened.version)
+        else setSubmissionError(textProcessingError(error, t) ? "text" : "save")
         logError(error)
         return
       }
@@ -260,13 +286,54 @@ export const NewsCardEditDialog: FC<NewsCardEditDialogProps> = ({
     }
   }
 
-  const handleTelemetrySubmit = (event: FormEvent<HTMLFormElement>) => {
+  const submit = (opened: NewsEditData, event?: FormEvent<HTMLFormElement>) => {
     const telemetryContext = captureActiveTelemetryContext()
-    return handleSubmit((data) => onSubmit(data, telemetryContext))(event)
+    return handleSubmit((data) => onSubmit(data, telemetryContext, opened))(event)
+  }
+
+  const handleTelemetrySubmit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    // Enter in a field must not save before the person has chosen.
+    if (blocksSaving(conflict.state)) return
+    void submit(base, event)
+  }
+
+  const describeLatest = (latest: NewsEditData): ConflictField[] => {
+    const field = (
+      key: "title" | "content" | "title_en" | "content_en" | "image_url",
+      label: string
+    ): ConflictField => ({
+      label,
+      value: latest[key],
+      changed: latest[key] !== base[key],
+      image: key === "image_url",
+    })
+    return [
+      field("title", t("news:form.title")),
+      field("content", t("news:form.text")),
+      field("title_en", t("news:form.title_en")),
+      field("content_en", t("news:form.content_en")),
+      field("image_url", t("news:form.image")),
+    ]
+  }
+
+  const takeLatest = (latest: NewsEditData) => {
+    reset(formValues(latest))
+    setBase(latest)
+    setImagePreview(null)
+    conflict.accept()
+  }
+
+  const saveOverLatest = (latest: NewsEditData) => {
+    // Fields the person changed stay theirs; every other one takes the new value.
+    reset(formValues(latest), { keepDirtyValues: true })
+    setBase(latest)
+    conflict.clear()
+    void submit(latest)
   }
 
   // Determine which image to show: preview > existing > none
-  const displayImage = imagePreview || initialData.image_url
+  const displayImage = imagePreview || base.image_url
 
   return (
     <Dialog
@@ -321,7 +388,7 @@ export const NewsCardEditDialog: FC<NewsCardEditDialogProps> = ({
             <Button
               form={`news-edit-form-${id}`}
               type="submit"
-              disabled={!isValid || isSubmitting || imageLoading}
+              disabled={!isValid || isSubmitting || imageLoading || blocksSaving(conflict.state)}
               loading={isSubmitting || imageLoading}
               className="w-full sm:w-auto"
             >
@@ -333,6 +400,17 @@ export const NewsCardEditDialog: FC<NewsCardEditDialogProps> = ({
     >
       {discardConfirmationOpen ? null : (
         <form id={`news-edit-form-${id}`} className="space-y-4" onSubmit={handleTelemetrySubmit}>
+          {conflict.state.status !== "none" ? (
+            <EditConflictNotice
+              conflict={conflict.state}
+              describe={describeLatest}
+              busy={isSubmitting || imageLoading}
+              saveDisabled={!isValid}
+              onShow={() => void conflict.show()}
+              onUseLatest={takeLatest}
+              onSaveAnyway={saveOverLatest}
+            />
+          ) : null}
           {submissionError ? (
             <p role="alert" className={errorClass}>
               {submissionError === "upload"

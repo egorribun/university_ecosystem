@@ -1,4 +1,4 @@
-import { useState, useRef, useMemo } from "react"
+import { useState, useRef, useMemo, useCallback } from "react"
 import { useTranslation } from "react-i18next"
 import { Pencil as EditIcon, Save as SaveIcon, X as CloseIcon } from "lucide-react"
 import { Button } from "@/components/ui/Button"
@@ -7,6 +7,9 @@ import api from "@/api/client"
 import { logError } from "@/app/logger"
 import { captureActiveTelemetryContext } from "@/utils/telemetryContext"
 import type { Event } from "@/types/Event"
+import { EditConflictNotice, type ConflictField } from "@/components/feedback/EditConflictNotice"
+import { blocksSaving, useEditConflict } from "@/hooks/useEditConflict"
+import { ifMatch, isEditConflict, rebaseOnto } from "@/utils/editConflict"
 
 interface EventAboutEditorProps {
   event: Event
@@ -16,6 +19,11 @@ interface EventAboutEditorProps {
   onError: (msg: string) => void
   onSuccess: (msg: string) => void
 }
+
+type AboutText = { text: string; version?: string | null }
+
+const aboutText = (event: Event, language: "en" | "ru") =>
+  language === "en" ? (event.about_en ?? "") : (event.about ?? "")
 
 const inputClass =
   "w-full rounded-lg border border-border-subtle bg-surface px-4 py-3 text-input text-text-primary transition-colors duration-fast focus:border-border-focus focus:outline-none focus-visible:ring-2 focus-visible:ring-brand placeholder:text-text-tertiary"
@@ -29,10 +37,7 @@ export function EventAboutEditor({
   onSuccess,
 }: EventAboutEditorProps) {
   const { t } = useTranslation(["events", "common"])
-  const baseline = useMemo(
-    () => (language === "en" ? (event.about_en ?? "") : (event.about ?? "")),
-    [language, event.about_en, event.about]
-  )
+  const baseline = useMemo(() => aboutText(event, language), [language, event])
   // `description` is the event's short summary (also on its card) and `about`
   // the long text this section edits. The section shows each once: the summary
   // leads when it differs from the long text and stands in when there is none,
@@ -45,25 +50,40 @@ export function EventAboutEditor({
   const [draft, setDraft] = useState(baseline)
   const [saving, setSaving] = useState(false)
   const sectionRef = useRef<HTMLHeadingElement | null>(null)
+  // What the textarea was filled from: the text and the version it was read at.
+  const [opened, setOpened] = useState<AboutText>({ text: baseline, version: event.version })
+
+  const loadLatest = useCallback(async (): Promise<AboutText> => {
+    const { data } = await api.get<Event>(`/events/${event.id}`, { params: { lang: language } })
+    return { text: aboutText(data, language), version: data.version }
+  }, [event.id, language])
+  const conflict = useEditConflict(loadLatest)
 
   const handleEdit = () => {
     setDraft(baseline)
+    setOpened({ text: baseline, version: event.version })
+    conflict.clear()
     setEditing(true)
   }
 
   // The draft is only rendered while editing, and handleEdit re-seeds it from
   // the baseline, so cancelling only has to leave edit mode.
   const handleCancel = () => {
+    conflict.clear()
     setEditing(false)
   }
 
-  const handleSave = async () => {
+  const save = async (text: string, version: string | null | undefined) => {
     const telemetryContext = captureActiveTelemetryContext()
     setSaving(true)
     try {
       const payloadKey = language === "en" ? "about_en" : "about"
       await telemetryContext.run(() =>
-        api.patch(`/events/${event.id}`, { [payloadKey]: draft.trim() })
+        api.patch(
+          `/events/${event.id}`,
+          { [payloadKey]: text.trim() },
+          { headers: ifMatch(version) }
+        )
       )
       setEditing(false)
       onSuccess(t("events:detail.messages.aboutUpdated"))
@@ -76,10 +96,34 @@ export function EventAboutEditor({
       }, 0)
     } catch (err) {
       logError("[EventAboutEditor] Save failed:", err)
-      onError(t("events:detail.messages.aboutUpdateFailed"))
+      if (isEditConflict(err)) conflict.report(version)
+      else onError(t("events:detail.messages.aboutUpdateFailed"))
     } finally {
       setSaving(false)
     }
+  }
+
+  const fieldLabel =
+    language === "en"
+      ? t("events:detail.sections.about.fieldLabel_en")
+      : t("events:detail.sections.about.fieldLabel")
+
+  const describeLatest = (latest: AboutText): ConflictField[] => [
+    { label: fieldLabel, value: latest.text, changed: latest.text !== opened.text },
+  ]
+
+  const takeLatest = (latest: AboutText) => {
+    setDraft(latest.text)
+    setOpened(latest)
+    conflict.accept()
+  }
+
+  const saveOverLatest = (latest: AboutText) => {
+    const { text } = rebaseOnto({ text: draft }, { text: opened.text }, { text: latest.text })
+    setDraft(text)
+    setOpened(latest)
+    conflict.clear()
+    void save(text, latest.version)
   }
 
   return (
@@ -107,30 +151,34 @@ export function EventAboutEditor({
 
       {editing ? (
         <div className="space-y-3">
+          {conflict.state.status !== "none" ? (
+            <EditConflictNotice
+              conflict={conflict.state}
+              describe={describeLatest}
+              busy={saving}
+              onShow={() => void conflict.show()}
+              onUseLatest={takeLatest}
+              onSaveAnyway={saveOverLatest}
+            />
+          ) : null}
           <textarea
             value={draft}
             onChange={(e) => setDraft(e.target.value)}
             disabled={saving}
             rows={3}
             className={cn(inputClass, "min-h-(--min-h-textarea) resize-y")}
-            aria-label={
-              language === "en"
-                ? t("events:detail.sections.about.fieldLabel_en")
-                : t("events:detail.sections.about.fieldLabel")
-            }
-            placeholder={
-              language === "en"
-                ? t("events:detail.sections.about.fieldLabel_en")
-                : t("events:detail.sections.about.fieldLabel")
-            }
+            aria-label={fieldLabel}
+            placeholder={fieldLabel}
           />
           <div className="flex flex-wrap gap-2">
             <Button
               variant="solid"
               size="sm"
               leadingIcon={<SaveIcon size={18} />}
-              onClick={handleSave}
-              disabled={saving || draft.trim() === baseline.trim()}
+              onClick={() => void save(draft, opened.version)}
+              disabled={
+                saving || draft.trim() === opened.text.trim() || blocksSaving(conflict.state)
+              }
             >
               {saving ? t("events:detail.sections.about.savePending") : t("common:buttons.save")}
             </Button>

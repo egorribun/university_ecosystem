@@ -15,6 +15,7 @@ const mocks = vi.hoisted(() => ({
   post: vi.fn(),
   patch: vi.fn(),
   delete: vi.fn(),
+  get: vi.fn(),
 }))
 
 const adminUser: User = {
@@ -49,11 +50,13 @@ vi.mock("@/api/client", () => ({
     post: (...args: unknown[]) => mocks.post(...args),
     patch: (...args: unknown[]) => mocks.patch(...args),
     delete: (...args: unknown[]) => mocks.delete(...args),
+    get: (...args: unknown[]) => mocks.get(...args),
   },
 }))
 
 import { useEventCardLogic } from "../useEventCardLogic"
 import { deferred } from "@/tests/helpers/testHarness"
+import { editConflictError } from "@/tests/helpers/editConflictError"
 
 type LogicProps = Parameters<typeof useEventCardLogic>[0]
 type LogicReturn = ReturnType<typeof useEventCardLogic>
@@ -264,7 +267,8 @@ describe("useEventCardLogic behavioral contracts", () => {
         title_en: "Renamed Fold Event",
         starts_at: foldStartIso,
         ends_at: "2026-11-01T08:30:00.000Z",
-      })
+      }),
+      { headers: {} }
     )
     expect(result.current.snackbar).toBe("Changes saved")
   })
@@ -556,5 +560,107 @@ describe("useEventCardLogic behavioral contracts", () => {
     expect(mocks.patch).not.toHaveBeenCalled()
     expect(screen.getByLabelText("image-loading")).toHaveTextContent("false")
     expect(screen.getByLabelText("loading")).toHaveTextContent("false")
+  })
+})
+
+describe("useEventCardLogic - somebody else saved first", () => {
+  const props: LogicProps = { ...baseProps, version: "v1" }
+  const theirs = {
+    ...baseProps,
+    title: "Their title",
+    description: "Their text",
+    version: "v2",
+  }
+
+  beforeEach(() => {
+    mocks.patch.mockReset().mockResolvedValue({ data: {} })
+    mocks.patch.mockRejectedValueOnce(editConflictError())
+    mocks.get.mockReset().mockResolvedValue({ data: theirs })
+  })
+
+  async function refuseSave(onChange = vi.fn()) {
+    const view = renderHook(() => useEventCardLogic({ ...props, onChange }), {
+      wrapper: CampusWrapper,
+    })
+    act(() => view.result.current.setEditOpen(true))
+    act(() =>
+      view.result.current.setEditData({ ...view.result.current.editData, title: "My title" })
+    )
+    await act(() => view.result.current.handleEdit())
+    return { ...view, onChange }
+  }
+
+  async function showLatest(result: { current: LogicReturn }) {
+    await act(async () => result.current.editConflict.onShow())
+    const { state } = result.current.editConflict
+    if (state.status !== "shown") throw new Error(`not shown: ${state.status}`)
+    return state.latest
+  }
+
+  it("keeps the typed text and asks instead of reporting a failure", async () => {
+    const { result, onChange } = await refuseSave()
+
+    expect(mocks.patch).toHaveBeenCalledExactlyOnceWith(
+      "/events/event-1",
+      { title: "My title" },
+      { headers: { "If-Match": '"v1"' } }
+    )
+    expect(result.current.editConflict.state).toEqual({ status: "refused", refused: "v1" })
+    expect(result.current.editData.title).toBe("My title")
+    expect(result.current.editOpen).toBe(true)
+    expect(result.current.snackbar).toBe("")
+    expect(onChange).not.toHaveBeenCalled()
+  })
+
+  it("saves the typed field over the version it has shown", async () => {
+    const { result, onChange } = await refuseSave()
+    const latest = await showLatest(result)
+    expect(mocks.get).toHaveBeenCalledExactlyOnceWith("/events/event-1", {
+      params: { lang: "en" },
+    })
+
+    await act(async () => result.current.editConflict.onSaveAnyway(latest))
+
+    expect(mocks.patch).toHaveBeenLastCalledWith(
+      "/events/event-1",
+      { title: "My title" },
+      { headers: { "If-Match": '"v2"' } }
+    )
+    expect(onChange).toHaveBeenCalledOnce()
+    expect(result.current.editOpen).toBe(false)
+    expect(result.current.editConflict.state).toEqual({ status: "none" })
+  })
+
+  it("takes the new version into the form and drops the chosen picture", async () => {
+    const { result } = await refuseSave()
+    act(() => result.current.setNewImage(new File(["x"], "mine.png", { type: "image/png" })))
+    const latest = await showLatest(result)
+
+    act(() => result.current.editConflict.onUseLatest(latest))
+
+    expect(result.current.editData).toEqual(latest)
+    expect(result.current.openedData).toEqual(latest)
+    expect(result.current.newImage).toBeNull()
+    expect(result.current.editConflict.state).toEqual({ status: "replaced" })
+  })
+
+  it("says nothing when the editor was closed before the refusal arrived", async () => {
+    const patch = deferred<{ data: object }>()
+    mocks.patch.mockReset().mockReturnValueOnce(patch.promise)
+    const { result } = renderHook(() => useEventCardLogic(props), { wrapper: CampusWrapper })
+    act(() => result.current.setEditOpen(true))
+    let saved!: Promise<void>
+    act(() => {
+      saved = result.current.handleEdit()
+    })
+
+    act(() => result.current.setEditOpen(false))
+    await act(async () => {
+      patch.reject(editConflictError())
+      await saved
+    })
+
+    expect(result.current.editConflict.state).toEqual({ status: "none" })
+    expect(result.current.snackbar).toBe("")
   })
 })

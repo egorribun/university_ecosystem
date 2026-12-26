@@ -113,7 +113,8 @@ describe("EventDetailEditDialog date resolution and save guard", () => {
       expect.objectContaining({
         starts_at: "2026-11-01T05:30:00.000Z",
         ends_at: "2026-11-01T09:00:00.000Z",
-      })
+      }),
+      { headers: {} }
     )
   })
 

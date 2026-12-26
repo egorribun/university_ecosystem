@@ -274,13 +274,17 @@ describe("NewsDetailEditDialog mutation contracts", () => {
       "aria-disabled",
       "true"
     )
-    expect(apiMocks.updateNews).toHaveBeenCalledWith("news-contract", {
-      title: "Updated title",
-      content: "Updated content",
-      title_en: initialData.title_en,
-      content_en: initialData.content_en,
-      image_url: initialData.image_url,
-    })
+    expect(apiMocks.updateNews).toHaveBeenCalledWith(
+      "news-contract",
+      {
+        title: "Updated title",
+        content: "Updated content",
+        title_en: initialData.title_en,
+        content_en: initialData.content_en,
+        image_url: initialData.image_url,
+      },
+      undefined
+    )
 
     resolveUpdate({ data: { ...initialData, title: "Updated title", content: "Updated content" } })
     await waitFor(() => expect(onSuccess).toHaveBeenCalledWith("news:notifications.updated"))
@@ -323,13 +327,17 @@ describe("NewsDetailEditDialog mutation contracts", () => {
 
     await user.click(screen.getByRole("button", { name: "common:buttons.save" }))
     await waitFor(() => expect(apiMocks.updateNews).toHaveBeenCalledOnce())
-    expect(apiMocks.updateNews).toHaveBeenCalledWith("news-contract", {
-      title: russianSource.title,
-      content: russianSource.content,
-      title_en: russianSource.title_en,
-      content_en: russianSource.content_en,
-      image_url: russianSource.image_url,
-    })
+    expect(apiMocks.updateNews).toHaveBeenCalledWith(
+      "news-contract",
+      {
+        title: russianSource.title,
+        content: russianSource.content,
+        title_en: russianSource.title_en,
+        content_en: russianSource.content_en,
+        image_url: russianSource.image_url,
+      },
+      undefined
+    )
   })
 
   it("keeps saving disabled while the Russian source request is pending", async () => {
@@ -426,7 +434,8 @@ describe("NewsDetailEditDialog mutation contracts", () => {
       expect.objectContaining({
         title: "Current Russian title",
         content: "Current Russian body",
-      })
+      }),
+      undefined
     )
   })
 
@@ -522,7 +531,8 @@ describe("NewsDetailEditDialog mutation contracts", () => {
     expect(apiMocks.uploadNewsImage).not.toHaveBeenCalled()
     expect(apiMocks.updateNews).toHaveBeenCalledWith(
       "news-contract",
-      expect.objectContaining({ image_url: initialData.image_url })
+      expect.objectContaining({ image_url: initialData.image_url }),
+      undefined
     )
     vi.restoreAllMocks()
   })
@@ -595,7 +605,7 @@ describe("NewsDetailEditDialog mutation contracts", () => {
 
       await user.click(screen.getByRole("button", { name: "common:buttons.save" }))
       await waitFor(() => expect(apiMocks.updateNews).toHaveBeenCalledOnce())
-      expect(apiMocks.updateNews).toHaveBeenCalledWith("news-contract", draft)
+      expect(apiMocks.updateNews).toHaveBeenCalledWith("news-contract", draft, undefined)
       expect(apiMocks.fetchNewsItem).not.toHaveBeenCalled()
       expect(apiMocks.uploadNewsImage).not.toHaveBeenCalled()
     } finally {
@@ -647,7 +657,7 @@ describe("NewsDetailEditDialog mutation contracts", () => {
 
       await user.click(screen.getByRole("button", { name: "common:buttons.save" }))
       await waitFor(() => expect(apiMocks.updateNews).toHaveBeenCalledOnce())
-      expect(apiMocks.updateNews).toHaveBeenCalledWith("news-contract", replacement)
+      expect(apiMocks.updateNews).toHaveBeenCalledWith("news-contract", replacement, undefined)
     } finally {
       view.unmount()
       view.client.clear()
@@ -684,7 +694,7 @@ describe("NewsDetailEditDialog mutation contracts", () => {
 
       await user.click(screen.getByRole("button", { name: "common:buttons.save" }))
       await waitFor(() => expect(apiMocks.updateNews).toHaveBeenCalledOnce())
-      expect(apiMocks.updateNews).toHaveBeenCalledWith("news-next", replacement)
+      expect(apiMocks.updateNews).toHaveBeenCalledWith("news-next", replacement, undefined)
     } finally {
       view.unmount()
       view.client.clear()
@@ -727,10 +737,14 @@ describe("NewsDetailEditDialog mutation contracts", () => {
 
       fireEvent.click(screen.getByRole("button", { name: "common:buttons.save" }))
       await waitFor(() => expect(apiMocks.updateNews).toHaveBeenCalledOnce())
-      expect(apiMocks.updateNews).toHaveBeenCalledWith("news-contract", {
-        ...source,
-        title_en: "Unsaved English translation",
-      })
+      expect(apiMocks.updateNews).toHaveBeenCalledWith(
+        "news-contract",
+        {
+          ...source,
+          title_en: "Unsaved English translation",
+        },
+        undefined
+      )
       await waitFor(() =>
         expect(screen.getByRole("button", { name: "common:buttons.save" })).toBeEnabled()
       )
@@ -774,10 +788,14 @@ describe("NewsDetailEditDialog mutation contracts", () => {
         file,
         expect.any(AbortSignal)
       )
-      expect(apiMocks.updateNews).toHaveBeenCalledWith("news-contract", {
-        ...initialData,
-        image_url: "https://example.test/uploaded.png",
-      })
+      expect(apiMocks.updateNews).toHaveBeenCalledWith(
+        "news-contract",
+        {
+          ...initialData,
+          image_url: "https://example.test/uploaded.png",
+        },
+        undefined
+      )
       await waitFor(() =>
         expect(screen.getByRole("button", { name: "common:buttons.save" })).toBeEnabled()
       )
@@ -847,7 +865,7 @@ describe("NewsDetailEditDialog mutation contracts", () => {
 
         fireEvent.click(screen.getByRole("button", { name: "common:buttons.save" }))
         await waitFor(() => expect(apiMocks.updateNews).toHaveBeenCalledOnce())
-        expect(apiMocks.updateNews).toHaveBeenCalledWith(newsId, replacement)
+        expect(apiMocks.updateNews).toHaveBeenCalledWith(newsId, replacement, undefined)
         expect(apiMocks.uploadNewsImage).not.toHaveBeenCalled()
         await waitFor(() =>
           expect(screen.getByRole("button", { name: "common:buttons.save" })).toBeEnabled()
@@ -919,7 +937,7 @@ describe("NewsDetailEditDialog mutation contracts", () => {
 
       fireEvent.click(screen.getByRole("button", { name: "common:buttons.save" }))
       await waitFor(() => expect(apiMocks.updateNews).toHaveBeenCalledOnce())
-      expect(apiMocks.updateNews).toHaveBeenCalledWith("news-contract", current)
+      expect(apiMocks.updateNews).toHaveBeenCalledWith("news-contract", current, undefined)
       expect(apiMocks.fetchNewsItem).toHaveBeenCalledTimes(2)
       await waitFor(() =>
         expect(screen.getByRole("button", { name: "common:buttons.save" })).toBeEnabled()
