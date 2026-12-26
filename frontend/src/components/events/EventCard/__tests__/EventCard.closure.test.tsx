@@ -47,6 +47,7 @@ vi.mock("@/components/events/EventCard/EventCardView", () => ({
         <span data-testid="event-card-category">{String(props.category)}</span>
         <span data-testid="event-card-priority">{String(props.priority)}</span>
         <span data-testid="event-card-opened-draft">{JSON.stringify(props.openedDraft)}</span>
+        <span data-testid="event-card-has-conflict">{String(Boolean(props.editConflict))}</span>
         <span data-testid="event-card-delete-title">
           {String((props.t as { deleteTitle: string }).deleteTitle)}
         </span>
@@ -89,6 +90,12 @@ const makeLogic = () => ({
   setConfirmDeleteOpen: vi.fn(),
   editData: {},
   openedData: {},
+  editConflict: {
+    state: { status: "none" },
+    onShow: vi.fn(),
+    onUseLatest: vi.fn(),
+    onSaveAnyway: vi.fn(),
+  },
   setEditData: vi.fn(),
   newImage: null,
   setNewImage: vi.fn(),
@@ -134,6 +141,7 @@ describe("EventCard logic wrapper closure paths", () => {
     expect(screen.getByTestId("event-card-opened-draft")).toHaveTextContent(
       '{"title":"Opened workshop"}'
     )
+    expect(screen.getByTestId("event-card-has-conflict")).toHaveTextContent("true")
     expect(useTranslationMock).toHaveBeenCalledWith(["events", "common"])
     expect(translationMock).toHaveBeenCalledWith("events:card.dialogs.delete.title")
     expect(translationMock).toHaveBeenCalledWith("events:card.dialogs.delete.description")
@@ -180,6 +188,7 @@ describe("EventCard logic wrapper closure paths", () => {
     ["speaker", { speaker: "Dr. Turing" }],
     ["event_type", { event_type: "seminar" }],
     ["event_type_en", { event_type_en: "seminar" }],
+    ["version", { version: "v2" }],
   ] as const)("rerenders when the compared %s field changes", async (_field, change) => {
     const logic = makeLogic()
     useEventCardLogicMock.mockReturnValue(logic)

@@ -6,7 +6,10 @@ import { formatRelativeTime } from "@/utils/date"
 import api from "@/api/client"
 import { useAuth } from "@/contexts/AuthContext"
 import { useEventRegistration, type EventQrStorageMode } from "@/hooks/useEventRegistration"
+import { useEditConflict } from "@/hooks/useEditConflict"
 import type { Event, EventEditDraft } from "@/types/Event"
+import { ifMatch, isEditConflict, rebaseOnto } from "@/utils/editConflict"
+import { draftAsShown, eventFormDraft, type EventFormDraft } from "@/utils/eventDraft"
 import { captureActiveTelemetryContext } from "@/utils/telemetryContext"
 import { useCampusTimezone } from "@/contexts/CampusTimezoneContext"
 import { eventDateErrorTranslationKey, resolveCampusEventDateRange } from "@/utils/eventDateTime"
@@ -44,6 +47,7 @@ export function useEventCardLogic({
   my_qr_token,
   speaker = "",
   image_url = "",
+  version,
   onChange,
   qrStorage,
 }: UseEventCardLogicProps) {
@@ -80,22 +84,24 @@ export function useEventCardLogic({
   // The form stays null until the user edits it, so it always reflects the card's
   // current props. Opening the dialog clears it (see setEditOpenFresh). `opened`
   // keeps what the first edit started from: a save sends only what differs.
-  const [edit, setEdit] = useState<{ draft: EventEditDraft; opened: EventEditDraft } | null>(null)
-  const propsDraft = useMemo<EventEditDraft>(
-    () => ({
-      title: title || "",
-      title_en: title_en || "",
-      description: description || "",
-      description_en: description_en || "",
-      event_type: event_type || "",
-      event_type_en: event_type_en || "",
-      location: location || "",
-      location_en: location_en || "",
-      starts_at: starts_at || "",
-      ends_at: ends_at || "",
-      speaker: speaker || "",
-      image_url: image_url || "",
-    }),
+  const [edit, setEdit] = useState<{ draft: EventFormDraft; opened: EventFormDraft } | null>(null)
+  const propsDraft = useMemo(
+    () =>
+      eventFormDraft({
+        title,
+        title_en,
+        description,
+        description_en,
+        event_type,
+        event_type_en,
+        location,
+        location_en,
+        starts_at,
+        ends_at,
+        speaker,
+        image_url,
+        version,
+      }),
     [
       title,
       title_en,
@@ -109,6 +115,7 @@ export function useEventCardLogic({
       ends_at,
       speaker,
       image_url,
+      version,
     ]
   )
   const editData = edit?.draft ?? propsDraft
@@ -118,14 +125,28 @@ export function useEventCardLogic({
       setEdit((current) => ({ draft: next, opened: current?.opened ?? propsDraft })),
     [propsDraft]
   )
-  const setEditOpenFresh = useCallback((open: boolean) => {
-    editSessionRef.current += 1
-    // Closing a draft does not cancel its already-dispatched server writes.
-    // Keep busy until the entire earlier upload/PATCH chain settles.
-    if (open) setEdit(null)
-    else setNewImage(null) // Discard cancelled uploads and release their preview through the effect.
-    setEditOpen(open)
-  }, [])
+  // The saved event as the form shows it, read after a refused save.
+  const activeLocale = i18n?.language || "en-US"
+  const language = activeLocale.startsWith("en") ? "en" : "ru"
+  const loadLatest = useCallback(async () => {
+    const { data } = await api.get<Event>(`/events/${id}`, { params: { lang: language } })
+    return eventFormDraft(data)
+  }, [id, language])
+  const conflict = useEditConflict(loadLatest)
+  const clearConflict = conflict.clear
+
+  const setEditOpenFresh = useCallback(
+    (open: boolean) => {
+      editSessionRef.current += 1
+      clearConflict()
+      // Closing a draft does not cancel its already-dispatched server writes.
+      // Keep busy until the entire earlier upload/PATCH chain settles.
+      if (open) setEdit(null)
+      else setNewImage(null) // Discard cancelled uploads and release their preview through the effect.
+      setEditOpen(open)
+    },
+    [clearConflict]
+  )
 
   const menuId = useMemo(() => `event-card-menu-${id}`, [id])
 
@@ -143,8 +164,6 @@ export function useEventCardLogic({
   // -- Computed Properties --
   // Live/soon/ended depend on the current time, so the memos re-run on a minute tick.
   const clock = useMinuteClock()
-
-  const activeLocale = i18n?.language || "en-US"
 
   const timeStatus = useMemo(() => {
     const now = new Date(clock)
@@ -178,15 +197,15 @@ export function useEventCardLogic({
   }, [newImage])
 
   // -- Handlers --
-  const handleEdit = async () => {
+  const handleEdit = async (values = editData, opened = openedData) => {
     const session = editSessionRef.current
     if (!mountedRef.current || activeSaveSessionRef.current !== null) return
     const isCurrentEdit = () => mountedRef.current && editSessionRef.current === session
     const dateRange = resolveCampusEventDateRange(
-      editData.starts_at ?? "",
-      editData.ends_at ?? "",
+      values.starts_at ?? "",
+      values.ends_at ?? "",
       campusTimezone,
-      { startsAt: openedData.starts_at, endsAt: openedData.ends_at }
+      { startsAt: opened.starts_at, endsAt: opened.ends_at }
     )
     if (!dateRange.valid || !dateRange.startsAt || !dateRange.endsAt) {
       const field = dateRange.startError ? "start" : "end"
@@ -199,7 +218,7 @@ export function useEventCardLogic({
     activeSaveSessionRef.current = session
     setLoading(true)
     try {
-      let imgUrl = editData.image_url
+      let imgUrl = values.image_url
       const image = newImage
       if (image) {
         setImageLoading(true)
@@ -213,33 +232,53 @@ export function useEventCardLogic({
         setImageLoading(false)
       }
       const next = {
-        ...editData,
+        ...values,
         starts_at: dateRange.startsAt,
         ends_at: dateRange.endsAt,
         image_url: imgUrl,
       }
-      const payload = changedFields(next, openedData)
+      const payload = changedFields(next, opened)
       // The server accepts the two instants only as a pair.
       if ("starts_at" in payload || "ends_at" in payload) {
         payload.starts_at = next.starts_at
         payload.ends_at = next.ends_at
       }
-      await telemetryContext.run(() => api.patch(`/events/${id}`, payload))
+      await telemetryContext.run(() =>
+        api.patch(`/events/${id}`, payload, { headers: ifMatch(opened.version) })
+      )
       // Refresh mounted consumers even when this particular editor was closed.
       if (mountedRef.current) telemetryContext.run(() => onChange?.())
       if (isCurrentEdit()) {
         setEditOpen(false)
         setNewImage(null)
+        clearConflict()
         setSnackbar(t("events:card.messages.saveSuccess"))
       }
-    } catch {
-      if (isCurrentEdit()) setSnackbar(t("events:card.messages.saveFailure"))
+    } catch (error) {
+      if (!isCurrentEdit()) return
+      if (isEditConflict(error)) conflict.report(opened.version)
+      else setSnackbar(t("events:card.messages.saveFailure"))
     } finally {
       // Only this save could claim the slot: every other save returns while it is held.
       activeSaveSessionRef.current = null
       setImageLoading(false)
       setLoading(false)
     }
+  }
+
+  const takeLatest = (latest: EventFormDraft) => {
+    setEdit({ draft: latest, opened: latest })
+    setNewImage(null)
+    conflict.accept()
+  }
+
+  const saveOverLatest = (latest: EventFormDraft) => {
+    const rebased = rebaseOnto<EventFormDraft>(editData, openedData, latest, (draft) =>
+      draftAsShown(draft, campusTimezone)
+    )
+    setEdit({ draft: rebased, opened: latest })
+    conflict.clear()
+    void handleEdit(rebased, latest)
   }
 
   const handleDelete = async () => {
@@ -300,6 +339,12 @@ export function useEventCardLogic({
     cardImageReady,
     setCardImageReady,
     previewUrl,
+    editConflict: {
+      state: conflict.state,
+      onShow: () => void conflict.show(),
+      onUseLatest: takeLatest,
+      onSaveAnyway: saveOverLatest,
+    },
 
     // Registration
     registration,

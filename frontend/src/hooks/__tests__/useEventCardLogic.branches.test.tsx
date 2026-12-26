@@ -12,6 +12,7 @@ vi.mock("@/utils/eventDateTime", async (importOriginal) => {
 })
 
 import * as eventDateTime from "@/utils/eventDateTime"
+import { editConflictError } from "@/tests/helpers/editConflictError"
 import { useEventCardLogic } from "../useEventCardLogic"
 
 const { language } = vi.hoisted(() => ({ language: { current: "ru" } }))
@@ -53,11 +54,13 @@ vi.mock("@/hooks/useEventRegistration", () => ({
   useEventRegistration: vi.fn(() => mockRegistration),
 }))
 
+const mockGet = vi.fn(async (..._a: unknown[]) => ({ data: {} }))
 const mockPost = vi.fn(async (..._a: unknown[]) => ({ data: { url: "uploaded.png" } }) as any)
 const mockPatch = vi.fn(async (..._a: unknown[]) => ({ data: {} }) as any)
 const mockApiDelete = vi.fn(async (..._a: unknown[]) => ({ data: {} }) as any)
 vi.mock("@/api/client", () => ({
   default: {
+    get: (...args: unknown[]) => mockGet(...args),
     post: (...args: unknown[]) => mockPost(...args),
     patch: (...args: unknown[]) => mockPatch(...args),
     delete: (...args: unknown[]) => mockApiDelete(...args),
@@ -216,7 +219,7 @@ describe("useEventCardLogic (branches)", () => {
     })
 
     expect(mockPost).not.toHaveBeenCalled()
-    expect(mockPatch.mock.calls.at(-1)).toStrictEqual(["/events/event-1", {}])
+    expect(mockPatch.mock.calls.at(-1)).toStrictEqual(["/events/event-1", {}, { headers: {} }])
   })
 
   it("keeps the chosen image available to retry a failed save until cancelled", async () => {
@@ -349,7 +352,11 @@ describe("useEventCardLogic (branches)", () => {
       await first
     })
 
-    expect(mockPatch).toHaveBeenCalledWith("/events/event-1", { image_url: "first-upload.png" })
+    expect(mockPatch).toHaveBeenCalledWith(
+      "/events/event-1",
+      { image_url: "first-upload.png" },
+      { headers: {} }
+    )
     expect(onChange).toHaveBeenCalledOnce()
     expect(result.current.editOpen).toBe(true)
     expect(result.current.editData.title).toBe("Second draft")
@@ -364,7 +371,8 @@ describe("useEventCardLogic (branches)", () => {
     expect(mockPatch).toHaveBeenNthCalledWith(
       2,
       "/events/event-1",
-      expect.objectContaining({ title: "Second draft", image_url: "uploaded.png" })
+      expect.objectContaining({ title: "Second draft", image_url: "uploaded.png" }),
+      { headers: {} }
     )
     expect(mockPost).toHaveBeenCalledTimes(2)
     expect(result.current.editOpen).toBe(false)
@@ -478,7 +486,8 @@ describe("useEventCardLogic (branches)", () => {
     // The dispatched write chain completes; no unmounted consumer is refreshed.
     expect(mockPatch).toHaveBeenCalledWith(
       "/events/event-1",
-      expect.objectContaining({ image_url: "late-upload.png" })
+      expect.objectContaining({ image_url: "late-upload.png" }),
+      { headers: {} }
     )
     expect(onChange).not.toHaveBeenCalled()
   })
@@ -503,7 +512,8 @@ describe("useEventCardLogic (branches)", () => {
     expect(uploadBody.get("event_id")).toBe(eventProps.id)
     expect(mockPatch).toHaveBeenCalledWith(
       "/events/event-1",
-      expect.objectContaining({ image_url: "uploaded.png" })
+      expect.objectContaining({ image_url: "uploaded.png" }),
+      { headers: {} }
     )
     expect(onChange).toHaveBeenCalled()
     await waitFor(() => expect(result.current.snackbar).toBe("events:card.messages.saveSuccess"))
@@ -526,7 +536,7 @@ describe("useEventCardLogic (branches)", () => {
     })
 
     expect(mockPost).not.toHaveBeenCalled()
-    expect(mockPatch.mock.calls.at(-1)).toStrictEqual(["/events/event-1", {}])
+    expect(mockPatch.mock.calls.at(-1)).toStrictEqual(["/events/event-1", {}, { headers: {} }])
     expect(onChange).toHaveBeenCalled()
     await waitFor(() => expect(result.current.snackbar).toBe("events:card.messages.saveSuccess"))
   })
@@ -550,7 +560,8 @@ describe("useEventCardLogic (branches)", () => {
       expect.objectContaining({
         starts_at: "2026-12-02T15:00:00.000Z",
         ends_at: "2026-12-02T16:00:00.000Z",
-      })
+      }),
+      { headers: {} }
     )
   })
 
@@ -887,6 +898,24 @@ describe("useEventCardLogic (branches)", () => {
 
     expect(mockPatch).not.toHaveBeenCalled()
     expect(result.current.snackbar).toBe("events:form.errors.endRequired")
+  })
+
+  it("falls back to English when i18n language is empty while reloading a conflict", async () => {
+    language.current = ""
+    mockPatch.mockRejectedValueOnce(editConflictError())
+    mockGet.mockResolvedValueOnce({ data: { ...eventProps, version: "v2" } })
+    const { result } = renderHook(() => useEventCardLogic({ ...eventProps, version: "v1" }))
+
+    await act(async () => {
+      await result.current.handleEdit()
+    })
+    act(() => {
+      result.current.editConflict.onShow()
+    })
+
+    await waitFor(() =>
+      expect(mockGet).toHaveBeenCalledWith("/events/event-1", { params: { lang: "en" } })
+    )
   })
 
   it("fails closed with a generic message if date resolution returns no field error", async () => {

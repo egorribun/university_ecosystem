@@ -1,11 +1,14 @@
 import { useId, type FormEvent } from "react"
 import { useTranslation } from "react-i18next"
 
+import { EditConflictNotice, type ConflictField } from "@/components/feedback/EditConflictNotice"
 import { Dialog, DialogActions, DialogContent, DialogTitle } from "@/components/settings"
 import { useCampusTimezone } from "@/contexts/CampusTimezoneContext"
 import { useDiscardConfirmation } from "@/hooks/useDiscardConfirmation"
+import { blocksSaving, type EditConflictState } from "@/hooks/useEditConflict"
 import { changedFields } from "@/utils/changedFields"
 import { formatEventDateInput } from "@/utils/eventDateTime"
+import { draftAsShown, type EventFormDraft } from "@/utils/eventDraft"
 import { EventFormActions, EventFormFields, type EventFormField } from "./EventFormFields"
 import {
   normalizeLocalizedValue,
@@ -14,6 +17,14 @@ import {
 } from "./eventFormValidation"
 
 import type { EventEditDraft } from "@/types/Event"
+
+/** A refused save and what the person may do about it. */
+export type EventEditConflict = {
+  state: EditConflictState<EventFormDraft>
+  onShow: () => void
+  onUseLatest: (latest: EventFormDraft) => void
+  onSaveAnyway: (latest: EventFormDraft) => void
+}
 
 type EventEditDialogProps = {
   open: boolean
@@ -30,6 +41,7 @@ type EventEditDialogProps = {
   newImage: File | null
   setNewImage: (file: File | null) => void
   previewUrl: string | null
+  conflict?: EventEditConflict
 }
 
 const TRANSLATION_NAMESPACES = ["events", "common"] as const
@@ -54,12 +66,13 @@ export function EventEditDialog({
   newImage,
   setNewImage,
   previewUrl,
+  conflict,
 }: EventEditDialogProps) {
   const { t, i18n } = useTranslation(TRANSLATION_NAMESPACES)
   const campusTimezone = useCampusTimezone()
   const titleId = useId()
   const descriptionId = useId()
-  const language = i18n.language === "en" ? "en" : "ru"
+  const language = i18n.language.startsWith("en") ? "en" : "ru"
 
   const localizedKey = (field: LocalizedField): keyof EventEditDraft =>
     language === "en" ? `${field}_en` : field
@@ -86,15 +99,10 @@ export function EventEditDialog({
     { timeZone: campusTimezone, originals: originalTimes }
   )
   const busy = loading || imageLoading
-  const canSave = validation.valid && !busy
+  const blocked = conflict !== undefined && blocksSaving(conflict.state)
+  const canSave = validation.valid && !busy && !blocked
 
-  // Dates are compared as the fields show them: an untouched instant and the same
-  // wall time typed again are no change.
-  const asShown = (values: EventEditDraft): EventEditDraft => ({
-    ...values,
-    starts_at: formatEventDateInput(values.starts_at, campusTimezone),
-    ends_at: formatEventDateInput(values.ends_at, campusTimezone),
-  })
+  const asShown = (values: EventEditDraft) => draftAsShown(values, campusTimezone)
   const { requestClose, confirmation } = useDiscardConfirmation({
     open,
     dirty:
@@ -103,6 +111,38 @@ export function EventEditDialog({
     locked: busy,
     onClose,
   })
+
+  // The fields of the new version that this form shows, in its language.
+  const describeLatest = (latest: EventFormDraft): ConflictField[] => {
+    const next = asShown(latest)
+    const opened = asShown(openedDraft)
+    const field = (key: keyof EventEditDraft, label: string): ConflictField => {
+      const value = String(next[key] ?? "")
+      return {
+        label,
+        value: key === "starts_at" || key === "ends_at" ? value.replace("T", " ") : value,
+        changed: value !== String(opened[key] ?? ""),
+        image: key === "image_url",
+      }
+    }
+    const english = language === "en"
+    return [
+      field(localizedKey("title"), english ? t("events:form.title_en") : t("events:form.title")),
+      field(localizedKey("event_type"), english ? t("events:form.type_en") : t("events:form.type")),
+      field(
+        localizedKey("description"),
+        english ? t("events:form.description_en") : t("events:form.description")
+      ),
+      field("starts_at", t("events:form.start")),
+      field("ends_at", t("events:form.end")),
+      field(
+        localizedKey("location"),
+        english ? t("events:form.location_en") : t("events:form.location")
+      ),
+      field("speaker", t("events:form.speaker")),
+      field("image_url", t("events:form.image")),
+    ]
+  }
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
@@ -147,11 +187,24 @@ export function EventEditDialog({
                 onSelect: setNewImage,
               }}
               notice={
-                busy ? (
-                  <p role="status" className="sr-only">
-                    {t("common:statuses.saving")}
-                  </p>
-                ) : null
+                <>
+                  {conflict !== undefined && conflict.state.status !== "none" ? (
+                    <EditConflictNotice
+                      conflict={conflict.state}
+                      describe={describeLatest}
+                      busy={busy}
+                      saveDisabled={!validation.valid}
+                      onShow={conflict.onShow}
+                      onUseLatest={conflict.onUseLatest}
+                      onSaveAnyway={conflict.onSaveAnyway}
+                    />
+                  ) : null}
+                  {busy ? (
+                    <p role="status" className="sr-only">
+                      {t("common:statuses.saving")}
+                    </p>
+                  ) : null}
+                </>
               }
             />
           </DialogContent>
@@ -159,7 +212,7 @@ export function EventEditDialog({
             <EventFormActions
               onCancel={requestClose}
               submitLabel={t("common:buttons.save")}
-              canSubmit={validation.valid}
+              canSubmit={validation.valid && !blocked}
               busy={busy}
             />
           </DialogActions>
