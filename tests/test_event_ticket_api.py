@@ -16,6 +16,7 @@ import app.models as models
 from app.auth.security import get_password_hash
 from app.core.localization import translate
 from app.services import attendance_tokens
+from tests.helpers.token_clock import set_token_clock
 
 SHORT_CODE_PATTERN = re.compile(r"^[0-9A-HJKMNP-TV-Z]{5}-[0-9A-HJKMNP-TV-Z]{5}$")
 
@@ -179,7 +180,7 @@ async def _attendance_row(db_session, event_id, user_id) -> models.EventAttendan
 def frozen_now(monkeypatch: pytest.MonkeyPatch) -> datetime:
     """Pin the token clock so repeated requests stay inside one token window."""
     moment = datetime.now(UTC).replace(microsecond=0)
-    monkeypatch.setattr(attendance_tokens, "_now", lambda: moment)
+    set_token_clock(monkeypatch, lambda: moment)
     return moment
 
 

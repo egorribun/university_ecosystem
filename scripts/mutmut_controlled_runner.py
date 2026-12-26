@@ -11,7 +11,14 @@ that verdict honest:
   the unmutated control passes alone and the mutant raises the same errors again;
 * with a confirmation box, a mutant is started only if its estimated test set
   still fits the rest of the box. The others end without a verdict. A worker
-  that hangs is ended by mutmut's wall limit, as a timeout, soon after the box.
+  that hangs is ended by mutmut's wall limit, as a timeout, soon after the box;
+* a confirmation runs in rounds. First every mutant gets the most specific part
+  of its mapped tests, then those still alive get the next part, twice as long,
+  cheapest remaining map first. No test runs twice for a mutant. A round that
+  would not end inside the box is shortened to what does. A mutant none of whose
+  tests ran stays without a verdict. One whose map ran in part counts as
+  survived, never as killed, and satisfies no registered equivalent.
+  confirmation.json holds how much of each map ran, rewritten after every round.
 """
 
 from __future__ import annotations
@@ -20,14 +27,15 @@ import contextlib
 import hashlib
 import json
 import math
+import os
 import re
 import sys
 import time
 import traceback
-from collections import deque
-from collections.abc import Callable, Sequence
+from collections import Counter, deque
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any
 
 from scripts.mutmut_universe import get_mutmut_config
@@ -44,6 +52,13 @@ CONTROL_NAME_PREFIX = "unmutated-control-"
 # A worker of a boxed run ends at most this long after the box: the job step
 # kills the whole run 600 seconds after it.
 _LATE_WORKER_SECONDS = 300.0
+# Measured test seconds of a mutant's first confirmation round; each further
+# round takes up to twice as many.
+FIRST_ROUND_SECONDS = 10.0
+_ROUND_GROWTH = 2.0
+# Wall seconds of a worker run per measured second of its tests, as recorded runs
+# showed them; a round starts only if it can end inside the box.
+_WALL_PER_TEST_SECOND = 1.5
 _VOLATILE_PATTERN = re.compile(r"0x[0-9a-fA-F]+|\d+")
 
 FixtureError = tuple[str, str, str]
@@ -180,10 +195,104 @@ class _Job:
     tests: list[str]
     cpu_time_limit: int
     estimated_time: float
+    # A confirmation round: tests of the mutant's order run before it, the count
+    # after it, and its bound.
+    done: int = 0
+    end: int = 0
+    bound: float = 0.0
 
     @property
     def subset(self) -> tuple[str, ...]:
         return tuple(sorted(self.tests))
+
+
+def _mutant_module(mutant_name: str) -> str:
+    """Return the dotted module of a mutant, without its class and function."""
+
+    function = _function_name(mutant_name)
+    mangled = re.search(r"\.x[_ǁ]", function)
+    return function[: mangled.start()] if mangled else function
+
+
+def _is_own_test_file(test_id: str, module: str) -> bool:
+    """Tell whether a test's file is named after the mutant's module."""
+
+    stem = PurePosixPath(test_id.partition("::")[0]).stem.split("_")
+    name = module.rpartition(".")[2]
+    return all(word in stem for word in name.split("_") if word)
+
+
+class ConfirmationSelection:
+    """The order in which a confirmation runs a mutant's mapped tests.
+
+    A test is more specific when its file is named after the mutant's module,
+    then when it reaches fewer functions, then when it is faster. A round takes
+    the next tests of that order while their measured seconds fit its bound, at
+    least one. mutmut itself runs the tests of a part fastest first.
+    """
+
+    def __init__(
+        self, stats: Mapping[str, Any], *, first_round_seconds: float | None = None
+    ) -> None:
+        self.first_round_seconds = (
+            FIRST_ROUND_SECONDS if first_round_seconds is None else first_round_seconds
+        )
+        self._tests: Mapping[str, Sequence[str]] = stats[
+            "tests_by_mangled_function_name"
+        ]
+        self._durations: Mapping[str, float] = stats["duration_by_test"]
+        self._reached = Counter(
+            test for tests in self._tests.values() for test in set(tests)
+        )
+        self._orders: dict[tuple[str, str], list[str]] = {}
+
+    def order(self, mutant_name: str) -> list[str]:
+        """Return the mutant's whole map, most specific test first."""
+
+        function = _function_name(mutant_name)
+        module = _mutant_module(mutant_name)
+        key = (function, module)
+        if key not in self._orders:
+            self._orders[key] = sorted(
+                set(self._tests.get(function, ())),
+                key=lambda test: (
+                    not _is_own_test_file(test, module),
+                    self._reached[test],
+                    self._durations[test],
+                    test,
+                ),
+            )
+        return self._orders[key]
+
+    def seconds(self, tests: Sequence[str]) -> float:
+        return math.fsum(self._durations[test] for test in tests)
+
+    def part(
+        self, mutant_name: str, done: int, bound_seconds: float
+    ) -> tuple[list[str], float, int]:
+        """Return the next tests after ``done``, their seconds and the new count."""
+
+        ordered = self.order(mutant_name)
+        end = done
+        total = 0.0
+        while end < len(ordered):
+            duration = self._durations[ordered[end]]
+            if end > done and total + duration > bound_seconds:
+                break
+            total += duration
+            end += 1
+        return ordered[done:end], total, end
+
+    def record(self, mutant_name: str, done: int) -> dict[str, float | int]:
+        """Describe how much of its map a mutant ran with ``done`` tests."""
+
+        ordered = self.order(mutant_name)
+        return {
+            "mapped_tests": len(ordered),
+            "mapped_seconds": self.seconds(ordered),
+            "run_tests": done,
+            "run_seconds": self.seconds(ordered[:done]),
+        }
 
 
 class ControlledRunner:
@@ -202,8 +311,13 @@ class ControlledRunner:
         wall_multiplier: float,
         deadline: float | None = None,
         clock: Callable[[], float] = time.monotonic,
+        selection: ConfirmationSelection | None = None,
+        on_round: Callable[[Mapping[str, Mapping[str, float | int]]], None]
+        | None = None,
     ) -> None:
         self.inner = inner
+        self._on_round = on_round
+        self._selection = selection
         self._max_workers: int = inner.max_workers
         self.fixture_errors = fixture_errors
         self._allowance = allowance_seconds
@@ -218,9 +332,28 @@ class ControlledRunner:
         self._retries: list[tuple[_Job, Any, list[list[str]]]] = []
         self.control_runs = 0
         self.not_started: list[str] = []
+        self.rounds: dict[str, dict[str, float | int]] = {}
+        self._later: list[_Job] = []
+        self._ordered = False
 
     def __getattr__(self, name: str) -> Any:
         return getattr(self.inner, name)
+
+    @property
+    def cut_maps(self) -> list[str]:
+        """The survivors of a round whose map did not all run."""
+
+        return [
+            name
+            for name, record in self.rounds.items()
+            if record["run_tests"] < record["mapped_tests"]
+        ]
+
+    @property
+    def _rounds(self) -> ConfirmationSelection:
+        if self._selection is None:
+            raise RuntimeError("only a confirmation runs in rounds")
+        return self._selection
 
     def run_clean_tests(self, tests: Any) -> int:
         # Every subset's control runs these tests in a worker. A boxed run cannot
@@ -236,15 +369,31 @@ class ControlledRunner:
         cpu_time_limit: int,
         estimated_time: float,
     ) -> None:
-        self._queue.append(
-            _Job(mutant_name, list(tests), cpu_time_limit, estimated_time)
-        )
-        self._launch()
+        if self._selection is None or not tests:
+            self._queue.append(
+                _Job(mutant_name, list(tests), cpu_time_limit, estimated_time)
+            )
+            self._launch()
+            return
+        # The rounds order the mutants themselves, so none starts before mutmut
+        # has submitted them all.
+        first = self._selection.first_round_seconds
+        self._queue.append(self._round_job(mutant_name, cpu_time_limit, 0, first))
+
+    def _round_job(
+        self, mutant_name: str, cpu_time_limit: int, done: int, bound: float
+    ) -> _Job:
+        tests, seconds, end = self._rounds.part(mutant_name, done, bound)
+        return _Job(mutant_name, tests, cpu_time_limit, seconds, done, end, bound)
+
+    def _remaining_seconds(self, job: _Job) -> float:
+        ordered = self._rounds.order(job.mutant_name)
+        return self._rounds.seconds(ordered[job.done :])
 
     def has_capacity(self) -> bool:
         # A queued job waits for its control; it must not hold back a worker
         # that the next mutant's control could use.
-        return self._busy() < self._max_workers
+        return self._selection is not None or self._busy() < self._max_workers
 
     def pending_count(self) -> int:
         return (
@@ -252,10 +401,31 @@ class ControlledRunner:
             + len(self._running)
             + len(self._retries)
             + len(self._ready)
+            + len(self._later)
         )
 
     def wait_for_result(self, timeout: float | None = None) -> Any:
+        if self._selection is not None and not self._ordered:
+            self._ordered = True
+            self._queue = deque(
+                sorted(
+                    self._queue,
+                    key=lambda job: (job.estimated_time, job.mutant_name),
+                )
+            )
         while True:
+            if not self._queue and self._later:
+                # The next round, cheapest remaining map first.
+                self._queue.extend(
+                    sorted(
+                        self._later,
+                        key=lambda job: (
+                            self._remaining_seconds(job),
+                            job.mutant_name,
+                        ),
+                    )
+                )
+                self._later.clear()
             self._launch()
             if self._ready:
                 return self._ready.pop(0)
@@ -272,12 +442,65 @@ class ControlledRunner:
     def _fits(self, job: _Job, *, runs: int = 1) -> bool:
         if self._deadline is None:
             return True
-        needed = runs * (job.estimated_time + self._allowance)
+        # A confirmation round has an end; its tests take longer than measured.
+        factor = _WALL_PER_TEST_SECOND if job.end else 1.0
+        needed = runs * (job.estimated_time * factor + self._allowance)
         return self._clock() + needed <= self._deadline
 
+    def _fitted(self, job: _Job) -> _Job:
+        """Return a round's job, shortened if only a part of it still fits."""
+
+        if self._deadline is None or not job.end:
+            return job
+        known = job.subset in self._passed or job.subset in self._controls.values()
+        if self._fits(job, runs=1 if known else 2):
+            return job
+        # A shorter round has its own tests, so it needs its own control.
+        room = (self._deadline - self._clock()) / 2 - self._allowance
+        if room <= 0:
+            return job
+        shorter = self._round_job(
+            job.mutant_name,
+            job.cpu_time_limit,
+            job.done,
+            room / _WALL_PER_TEST_SECOND,
+        )
+        return shorter if self._fits(shorter, runs=2) else job
+
     def _skip(self, job: _Job) -> None:
-        self.not_started.append(job.mutant_name)
-        self._ready.append(Verdict(job.mutant_name, None, 0.0))
+        if not job.done:
+            # None of its mapped tests ran: it has no verdict.
+            self.not_started.append(job.mutant_name)
+            self._ready.append(Verdict(job.mutant_name, None, 0.0))
+            return
+        # It survived every round that the box had time for.
+        self._ready.append(Verdict(job.mutant_name, _SURVIVED_EXIT_CODE, 0.0))
+
+    def _record_round(self, job: _Job) -> None:
+        """Keep what a survivor has run, before anything reads its verdict."""
+
+        if self._selection is None or not job.tests:
+            return
+        self.rounds[job.mutant_name] = self._rounds.record(job.mutant_name, job.end)
+        if self._on_round is not None:
+            self._on_round(self.rounds)
+
+    def _go_on(self, job: _Job) -> bool:
+        """Queue the next round of a mutant that survived, while its map has one."""
+
+        if self._selection is None or not job.tests:
+            return False
+        if job.end >= len(self._selection.order(job.mutant_name)):
+            return False
+        self._later.append(
+            self._round_job(
+                job.mutant_name,
+                job.cpu_time_limit,
+                job.end,
+                job.bound * _ROUND_GROWTH,
+            )
+        )
+        return True
 
     def _bounded_estimate(self, estimated_time: float) -> float:
         """Return the estimate that keeps a late worker's wall limit bounded.
@@ -297,7 +520,8 @@ class ControlledRunner:
 
     def _launch(self) -> None:
         waiting: deque[_Job] = deque()
-        for job in self._queue:
+        for queued in self._queue:
+            job = self._fitted(queued)
             subset = job.subset
             free = self._busy() < self._max_workers
             # Without tests mutmut runs nothing, so there is nothing to control.
@@ -353,8 +577,12 @@ class ControlledRunner:
         )
         if errors:
             self._retries.append((job, result, errors))
-        else:
+        elif result.exit_code != _SURVIVED_EXIT_CODE:
             self._ready.append(result)
+        else:
+            self._record_round(job)
+            if not self._go_on(job):
+                self._ready.append(result)
 
     def _retry_alone(self) -> None:
         """Repeat one fixture error with no other worker running."""
@@ -431,21 +659,20 @@ def prepare_confirmation(
     box_seconds: float,
     allowance_seconds: float,
     report_path: Path,
+    selection: ConfirmationSelection | None = None,
 ) -> list[str]:
-    """Reset the survivors, record their costs and return those that can fit."""
+    """Reset the survivors, record their costs and the plan of the rounds."""
 
     estimates = estimated_seconds(mutant_names, stats)
+    selection = selection or ConfirmationSelection(stats)
     reset_survivor_verdicts(cli, mutant_names)
-    affordable = [
-        name
-        for name in mutant_names
-        if estimates[name] + allowance_seconds <= box_seconds
-    ]
     report_path.parent.mkdir(parents=True, exist_ok=True)
     report_path.write_text(
         json.dumps(
             {
-                "schema_version": 1,
+                "schema_version": 2,
+                "first_round_seconds": selection.first_round_seconds,
+                "rounds": {},
                 "box_seconds": box_seconds,
                 "allowance_seconds": allowance_seconds,
                 "survivors": estimates,
@@ -455,7 +682,23 @@ def prepare_confirmation(
         encoding="utf-8",
     )
     print(
-        f"confirmation of {len(mutant_names)} survivors in a box of "
-        f"{box_seconds:.0f}s: {len(mutant_names) - len(affordable)} cannot fit at all"
+        f"confirmation of {len(mutant_names)} survivors in rounds, "
+        f"in a box of {box_seconds:.0f}s"
     )
-    return affordable
+    return list(mutant_names)
+
+
+def write_round_records(
+    report_path: Path, rounds: Mapping[str, Mapping[str, float | int]]
+) -> None:
+    """Put what the survivors have run into the confirmation report.
+
+    The report is replaced in one step: a run that is killed leaves the records
+    of every round that ended.
+    """
+
+    report = json.loads(report_path.read_text(encoding="utf-8"))
+    report["rounds"] = dict(rounds)
+    staged = report_path.with_name(report_path.name + ".new")
+    staged.write_text(json.dumps(report, sort_keys=True), encoding="utf-8")
+    os.replace(staged, report_path)

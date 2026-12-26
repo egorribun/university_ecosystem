@@ -71,6 +71,13 @@ def _write_shard(
 
     selection_digest = digest_names(names)
     universe_digest = digest_names(universe_names)
+    # Every survivor ran its whole map in the confirmation.
+    survivors = [name for name in names if status_by_name[name] == "survived"]
+    if survivors:
+        whole = {"run_tests": 1, "mapped_tests": 1}
+        (evidence / "confirmation.json").write_text(
+            json.dumps({"rounds": dict.fromkeys(survivors, whole)}), encoding="utf-8"
+        )
     (artifact / "mutmut-cicd-stats.json").write_text(
         json.dumps(stats), encoding="utf-8"
     )
@@ -986,3 +993,37 @@ def test_the_status_stream_is_read_into_mutant_statuses() -> None:
         NAMES[3]: "caught by type check",
         "app.services.example.x_compute__mutmut_5": "timed out",
     }
+
+
+@pytest.mark.parametrize(
+    ("record", "accepted"),
+    [
+        ({"run_tests": 3, "mapped_tests": 3}, True),
+        ({"run_tests": 2, "mapped_tests": 3}, False),
+        (None, False),
+    ],
+)
+def test_only_a_survivor_of_its_whole_map_can_be_an_equivalent(
+    tmp_path: Path, record: dict[str, int] | None, accepted: bool
+) -> None:
+    source_root = _checkout(tmp_path)
+    mutant = NAMES[0]
+    shard = _write_shard(tmp_path, [mutant], ["survived"], universe_names=[mutant])
+    report = shard.parent / "mutmut-exact-evidence" / "confirmation.json"
+    report.write_text(
+        json.dumps(
+            {
+                "survivors": {mutant: 1.0},
+                "rounds": {} if record is None else {mutant: record},
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    merged = _merge(
+        shard, _registry(_record(source_root, mutant, "survived")), source_root
+    )
+
+    assert merged["survived"] == 1
+    assert merged["equivalent_mutants"] == ([mutant] if accepted else [])
+    assert merged["equivalent_survived"] == int(accepted)

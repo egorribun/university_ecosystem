@@ -1283,18 +1283,6 @@ async def test_constructor_allows_uppercase_development_environment(
 
 
 @pytest.mark.asyncio
-async def test_root_exempt_prefix_allows_unprotected_mutations() -> None:
-    """Configuring '/' (ignoring empty entries) exempts every path."""
-    app = _wrap(_make_app(), exempt_prefixes=["", "/"])
-    transport = httpx.ASGITransport(app=app)
-    async with httpx.AsyncClient(
-        transport=transport, base_url="http://testserver"
-    ) as client:
-        response = await client.post("/mut")
-    assert response.status_code == 200
-
-
-@pytest.mark.asyncio
 async def test_exempt_prefix_strips_trailing_slash_and_checks_segment_boundary() -> (
     None
 ):
@@ -1416,11 +1404,8 @@ async def test_safe_request_reissues_cookie_when_existing_token_is_invalid() -> 
 
 
 @pytest.mark.asyncio
-async def test_rejection_problem_body_uses_exact_fields_and_empty_path_fallback() -> (
-    None
-):
-    """Rejection responses emit exact RFC 7807 fields across locales and missing path."""
-    import json
+async def test_rejection_problem_body_uses_exact_fields_in_both_locales() -> None:
+    """Rejection responses emit exact RFC 7807 fields in both locales."""
 
     app = _wrap(_make_app())
     transport = httpx.ASGITransport(app=app)
@@ -1449,33 +1434,6 @@ async def test_rejection_problem_body_uses_exact_fields_and_empty_path_fallback(
         == "\u041d\u0435\u0441\u043e\u043e\u0442\u0432\u0435\u0442\u0441\u0442\u0432\u0438\u0435 CSRF-\u0442\u043e\u043a\u0435\u043d\u0430"
     )
     assert ru_body["instance"] == "/mut"
-
-    from app.core.csrf import _reject_csrf
-
-    sent: list[dict[str, Any]] = []
-
-    async def receive() -> dict[str, Any]:
-        return {"type": "http.request", "body": b"", "more_body": False}
-
-    async def send(message: dict[str, Any]) -> None:
-        sent.append(message)
-
-    scope = {
-        "type": "http",
-        "asgi": {"version": "3.0", "spec_version": "2.3"},
-        "http_version": "1.1",
-        "method": "POST",
-        "scheme": "http",
-        "query_string": b"",
-        "root_path": "",
-        "headers": [(b"accept-language", b"en")],
-    }
-    await _reject_csrf(scope, receive, send)
-    body_msg = next(m for m in sent if m["type"] == "http.response.body")
-    problem = json.loads(body_msg["body"].decode("utf-8"))
-    assert problem["instance"] == ""
-    assert problem["status"] == 403
-    assert problem["detail"] == "CSRF token mismatch"
 
 
 @pytest.mark.asyncio

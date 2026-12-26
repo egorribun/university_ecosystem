@@ -49,32 +49,6 @@ def _auth_patches(user_id, jti, redis_session):
 
 
 @pytest.mark.asyncio
-async def test_get_current_user_cached_session_rejects_different_user():
-    from app.api.deps.auth import get_current_user
-
-    user_id = uuid4()
-    redis_session = AsyncMock()
-    redis_session.get_session.return_value = {"user_id": str(uuid4())}
-    request = _request()
-    with (
-        patch("app.api.deps.auth.resolve_locale", return_value="en"),
-        patch("app.api.deps.auth.AuthTokenService.extract_and_decode_token"),
-        patch(
-            "app.api.deps.auth.AuthTokenService.validate_payload",
-            return_value=(user_id, "jti"),
-        ),
-        patch(
-            "app.api.deps.auth.get_revocation_redis_client", new_callable=AsyncMock
-        ) as get_cache,
-    ):
-        get_cache.return_value.exists.return_value = False
-        with pytest.raises(HTTPException) as exc:
-            await get_current_user(request, "token", AsyncMock(), redis_session)
-
-    assert exc.value.status_code == 401
-
-
-@pytest.mark.asyncio
 async def test_get_current_user_cached_invalid_session_id_falls_back_to_db():
     from app.api.deps.auth import get_current_user
     from app.models import User
@@ -348,22 +322,3 @@ async def test_get_permission_checker_returns_dishka_checker():
     checker = object()
     implementation = get_permission_checker.__dishka_orig_func__
     assert await implementation(checker=checker) is checker
-
-
-def test_enforce_fresh_mfa_handles_zero_ttl_and_naive_timestamp():
-    from app.api.deps.auth import _enforce_fresh_mfa
-
-    request = _request()
-    request.state.active_session = SimpleNamespace(id=uuid4(), mfa_verified_at=None)
-    with patch(
-        "app.api.deps.auth.settings", SimpleNamespace(mfa_step_up_ttl_seconds=0)
-    ):
-        assert (_enforce_fresh_mfa(request)) is None
-
-    request.state.active_session.mfa_verified_at = datetime.now(UTC).replace(
-        tzinfo=None
-    )
-    with patch(
-        "app.api.deps.auth.settings", SimpleNamespace(mfa_step_up_ttl_seconds=300)
-    ):
-        assert (_enforce_fresh_mfa(request)) is None

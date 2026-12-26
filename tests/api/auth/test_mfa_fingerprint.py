@@ -7,6 +7,7 @@ consumed from a different IP/User-Agent — closing the MFA replay window.
 from __future__ import annotations
 
 import pytest
+from fastapi import Request
 
 from app.core.fingerprint import extract_request_fingerprint
 
@@ -95,3 +96,36 @@ class TestMfaFingerprintBinding:
 
         monkeypatch.setattr(fp_module.settings, "secret_key", "symmetric-fp-key-2")
         assert extract_request_fingerprint(req) != fp_v1
+
+
+def _request(*agents: bytes) -> Request:
+    return Request(
+        {
+            "type": "http",
+            "headers": [(b"user-agent", agent) for agent in agents],
+            "client": ("192.0.2.7", 4000),
+        }
+    )
+
+
+def test_request_without_user_agent_counts_as_an_empty_one() -> None:
+    assert extract_request_fingerprint(_request()) == extract_request_fingerprint(
+        _request(b"")
+    )
+
+
+def test_only_the_first_512_characters_of_the_user_agent_count() -> None:
+    kept = b"a" * 511
+
+    assert extract_request_fingerprint(
+        _request(kept + b"b")
+    ) != extract_request_fingerprint(_request(kept + b"c"))
+    assert extract_request_fingerprint(
+        _request(kept + b"bx")
+    ) == extract_request_fingerprint(_request(kept + b"by"))
+
+
+def test_first_user_agent_header_is_the_one_that_binds() -> None:
+    assert extract_request_fingerprint(
+        _request(b"first", b"second")
+    ) == extract_request_fingerprint(_request(b"first"))
