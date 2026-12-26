@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta, timezone
 from types import SimpleNamespace
 from typing import Any
+from unittest.mock import MagicMock
 from uuid import UUID
 
 import pytest
@@ -15,6 +16,7 @@ import pytest_asyncio
 
 from app import models
 from app.core import database
+from app.core.config.mixins.cors_settings import CorsSettingsMixin
 from app.core.exceptions.domain import EditConflict
 from app.core.localization import translate
 from app.repositories.unit_of_work import uow_from_session
@@ -101,6 +103,12 @@ def test_one_value_that_is_not_stored_refuses_the_whole_stale_edit() -> None:
         edit_needs_write(
             _record(), _FIELDS, {"title": "Open day", "speaker": "Dean"}, '"older"'
         )
+
+
+@pytest.mark.parametrize("if_match", ['"older"', ""], ids=["older", "empty"])
+def test_an_empty_edit_with_an_older_version_is_refused(if_match: str) -> None:
+    with pytest.raises(EditConflict):
+        edit_needs_write(_record(), _FIELDS, {}, if_match)
 
 
 @dataclass
@@ -310,3 +318,61 @@ def test_every_field_an_edit_can_change_is_part_of_the_version(
     update_schema, model
 ) -> None:
     assert set(update_schema.model_fields) <= set(model.__table__.columns.keys())
+
+
+@pytest.mark.asyncio
+async def test_an_empty_save_from_an_older_version_is_refused(
+    editor, content: _Content
+) -> None:
+    url = f"/{content.path}/{await content.create()}"
+    opened = (await _read(editor, url))["version"]
+
+    first = await _save(editor, url, {"title": "First editor"}, opened)
+    empty = await _save(editor, url, {}, opened)
+
+    assert first.status_code == 200, first.text
+    assert empty.status_code == 412, empty.text
+    assert empty.json()["type"].endswith("/probs/edit-conflict")
+
+
+@pytest.mark.asyncio
+async def test_the_conflict_message_is_localized_in_russian(
+    editor, content: _Content
+) -> None:
+    url = f"/{content.path}/{await content.create()}"
+    opened = (await _read(editor, url))["version"]
+
+    first = await _save(editor, url, {"title": "First editor"}, opened)
+    second = await editor.http.patch(
+        url,
+        json={content.text_field: "Second editor"},
+        headers={"Accept-Language": "ru", "If-Match": f'"{opened}"'},
+    )
+
+    assert first.status_code == 200, first.text
+    assert second.status_code == 412, second.text
+    problem = second.json()
+    assert problem["title"] == translate("titles.edit_conflict", locale="ru")
+    assert problem["detail"] == translate("errors.edit_conflict", locale="ru")
+
+
+def test_serialize_news_keeps_an_existing_version() -> None:
+    existing = schemas.NewsOut(
+        id=UUID("00000000-0000-4000-8000-000000000001"),
+        title="Open day",
+        content="Come along",
+        title_en="Open day EN",
+        content_en="Come along EN",
+        created_at=_START,
+        version="preserved-version",
+    )
+    service = NewsService(MagicMock(), MagicMock())
+
+    result = service.serialize_news(existing, "en")
+
+    assert result.version == "preserved-version"
+    assert result.title == "Open day EN"
+
+
+def test_cors_settings_allow_if_match_header() -> None:
+    assert "If-Match" in CorsSettingsMixin().cors_allow_headers_list

@@ -184,8 +184,7 @@ class NewsService:
             if not edit_needs_write(
                 news, schemas.NewsUpdate.model_fields, updates, if_match
             ):
-                stored = await self.repo.get(news_id)
-                assert stored is not None  # noqa: S101
+                stored = NewsDTO.model_validate(news)
                 await self.uow.commit()  # Release the row lock.
                 return stored
 

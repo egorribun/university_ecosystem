@@ -13,12 +13,11 @@ import hashlib
 import json
 from collections.abc import Iterable, Mapping
 from datetime import UTC, datetime
-from typing import Any
 
 from app.core.exceptions.domain import EditConflict
 
 
-def _comparable(value: Any) -> Any:
+def _comparable(value: object) -> object:
     if isinstance(value, datetime):
         # Stored instants are UTC; SQLite returns them without the zone.
         aware = value if value.tzinfo else value.replace(tzinfo=UTC)
@@ -46,7 +45,7 @@ def _names_version(if_match: str, version: str) -> bool:
 def edit_needs_write(
     record: object,
     fields: Iterable[str],
-    updates: Mapping[str, Any],
+    updates: Mapping[str, object],
     if_match: str | None,
 ) -> bool:
     """Check the precondition of an edit against the locked ``record``.
@@ -59,7 +58,7 @@ def edit_needs_write(
     """
     if if_match is None or _names_version(if_match, edit_version(record, fields)):
         return True
-    if all(
+    if updates and all(
         _comparable(getattr(record, name)) == _comparable(value)
         for name, value in updates.items()
     ):

@@ -577,8 +577,7 @@ class EventService:
             if not edit_needs_write(
                 event, schemas.EventUpdate.model_fields, updates, if_match
             ):
-                stored = await self.repo.get(event_id)
-                assert stored is not None  # noqa: S101
+                stored = EventDTO.model_validate(event)
                 await self.uow.commit()  # Release the row lock.
                 return stored
 
