@@ -1,5 +1,3 @@
-from unittest.mock import MagicMock
-
 import pytest
 from fastapi import HTTPException
 
@@ -31,12 +29,8 @@ async def test_update_news_rejects_unowned_replacement_and_retains_legacy_file(
 
     from app.services.news_service import NewsService
 
-    # Mock vector service as we don't need embeddings here
-    vector_service = MagicMock()
-    vector_service.get_embedding = MagicMock()
-
     uow = uow_from_session(db_session)
-    service = NewsService(uow, vector_service)
+    service = NewsService(uow)
 
     payload = schemas.NewsUpdate(image_url="/static/news_images/new.png")
 
@@ -76,10 +70,8 @@ async def test_delete_news_retains_legacy_image_without_owner_key(
 
     from app.services.news_service import NewsService
 
-    # Mock vector service
-    vector_service = MagicMock()
     uow = uow_from_session(db_session)
-    service = NewsService(uow, vector_service)
+    service = NewsService(uow)
 
     result = await call_injected(
         news.delete_news,

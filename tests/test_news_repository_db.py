@@ -23,11 +23,8 @@ from sqlalchemy import select, text
 from sqlalchemy.dialects import postgresql
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
-from sqlalchemy.ext.compiler import compiles, deregister
-from sqlalchemy.sql.elements import BinaryExpression
 
 import app.models as models
-from app.core.config import settings
 from app.core.events import register_event_listeners
 from app.models.domain_events import StoredEvent
 from app.repositories.news_repository import NewsRepository
@@ -228,7 +225,7 @@ async def test_comment_service_commits_create_and_edit_across_sessions(
     sessions = async_sessionmaker(db_session.bind, expire_on_commit=False)
 
     async with sessions() as writer:
-        service = NewsService(uow_from_session(writer), AsyncMock())
+        service = NewsService(uow_from_session(writer))
         created = await service.create_comment(news_id, user_id, "Committed comment")
         comment_id = created.id
 
@@ -240,7 +237,7 @@ async def test_comment_service_commits_create_and_edit_across_sessions(
         assert persisted.content == "Committed comment"
 
     async with sessions() as writer:
-        service = NewsService(uow_from_session(writer), AsyncMock())
+        service = NewsService(uow_from_session(writer))
         updated = await service.update_comment(comment_id, user_id, "Committed edit")
         assert updated.content == "Committed edit"
 
@@ -266,7 +263,7 @@ async def test_comment_delete_commits_across_sessions_and_preserves_creation_out
 
     sessions = async_sessionmaker(db_session.bind, expire_on_commit=False)
     async with sessions() as writer:
-        service = NewsService(uow_from_session(writer), AsyncMock())
+        service = NewsService(uow_from_session(writer))
         created = await service.create_comment(
             news_id, user_id, "Committed before deletion", locale="en"
         )
@@ -292,7 +289,7 @@ async def test_comment_delete_commits_across_sessions_and_preserves_creation_out
     }
 
     async with sessions() as writer:
-        service = NewsService(uow_from_session(writer), AsyncMock())
+        service = NewsService(uow_from_session(writer))
         await service.delete_comment(comment_id, user_id)
 
     async with sessions() as reader:
@@ -436,119 +433,6 @@ async def test_news_listing_counts_each_item_and_only_the_readers_likes(
             (_uid(3), 0, 0),
         ]
         assert [row.is_liked for row in rows] == liked
-        assert [(row.ranked, row.distance) for row in rows] == [(False, None)] * 3
-
-
-@pytest.fixture
-async def search_operators(db_session: AsyncSession):
-    """Stand in on SQLite for the PostgreSQL search operators of the news query.
-
-    ``%`` (pg_trgm) is a substring of the column; an embedding is stored as its
-    cosine distance from the query. PostgreSQL uses its own operators.
-    """
-    functions = {"%": "trigram_match", "<=>": "vector_distance"}
-
-    def compile_binary(element, compiler, **kwargs):
-        name = functions.get(getattr(element.operator, "opstring", None))
-        if name is None:
-            return compiler.visit_binary(element, **kwargs)
-        left = compiler.process(element.left, **kwargs)
-        right = compiler.process(element.right, **kwargs)
-        return f"{name}({left}, {right})"
-
-    def match(document, query):
-        if document is None or query is None:
-            return None
-        return int(query in document)
-
-    def distance(embedding, query):
-        if embedding is None or query is None:
-            return None
-        return float(embedding)
-
-    def install(conn):
-        driver = conn.connection.dbapi_connection
-        driver.create_function("trigram_match", 2, match)
-        driver.create_function("vector_distance", 2, distance)
-
-    async def enable() -> None:
-        """Call after the last commit: the settings belong to this transaction."""
-        if not _on_sqlite(db_session):
-            return
-        connection = await db_session.connection()
-        await connection.execution_options(compiled_cache=None)
-        await connection.run_sync(install)
-        compiles(BinaryExpression, "sqlite")(compile_binary)
-
-    try:
-        yield enable
-    finally:
-        deregister(BinaryExpression)
-
-
-async def test_news_text_search_reads_both_languages_of_title_and_body(
-    news_repo_db, db_session, search_operators
-):
-    await _store(
-        db_session,
-        _item(1, hours=1, title="rust day"),
-        _item(2, hours=2, content="about rust"),
-        _item(3, hours=3, title_en="rust night"),
-        _item(4, hours=4, content_en="more rust"),
-        _item(5, hours=5, title="go", content="go", title_en="go"),
-    )
-    await search_operators()
-
-    rows = await news_repo_db.list_news(search_query="rust")
-
-    assert [row.news.id for row in rows] == [_uid(n) for n in (4, 3, 2, 1)]
-
-
-def _query_vector(first: float) -> list[float]:
-    """A query embedding of the column's 1536 dimensions."""
-    return [first, *[0.0] * 1535]
-
-
-@pytest.mark.parametrize(
-    ("semantic", "embedding", "expected"),
-    [
-        (True, _query_vector(1.0), [3, 2, 1]),
-        (True, _query_vector(1e-9), [2, 1]),
-        (True, None, [2, 1]),
-        (False, _query_vector(1.0), [2, 1]),
-    ],
-    ids=["semantic", "zero-embedding", "no-embedding", "semantic-off"],
-)
-async def test_news_search_ranks_by_meaning_only_with_a_usable_embedding(
-    news_repo_db,
-    db_session,
-    search_operators,
-    monkeypatch,
-    semantic,
-    embedding,
-    expected,
-):
-    """By meaning the nearest item leads, whatever its words are."""
-
-    def at_distance(distance: float) -> Any:
-        """A stored embedding that far from ``_query_vector(1.0)`` by cosine."""
-        if _on_sqlite(db_session):
-            return str(distance)
-        near = 1.0 - distance
-        return [near, (1.0 - near**2) ** 0.5, *[0.0] * 1534]
-
-    await _store(
-        db_session,
-        _item(1, hours=1, title="rust", embedding=at_distance(0.5)),
-        _item(2, hours=2, title="rust", embedding=at_distance(0.3)),
-        _item(3, hours=3, title="go", embedding=at_distance(0.1)),
-    )
-    await search_operators()
-    monkeypatch.setattr(settings, "semantic_search_enabled", semantic)
-
-    rows = await news_repo_db.list_news(search_query="rust", query_embedding=embedding)
-
-    assert [row.news.id for row in rows] == [_uid(n) for n in expected]
 
 
 async def test_news_reads_stop_at_twenty_rows_by_default(news_repo_db, db_session):

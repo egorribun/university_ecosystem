@@ -131,7 +131,6 @@ async def test_warm_news():
             "app.api.news._get_news_list_version",
             AsyncMock(return_value="v1"),
         ),
-        patch("app.services.vector_service.VectorService") as MockVectorService,
         patch("app.repositories.unit_of_work.uow_from_session") as mock_uow_factory,
         patch("app.repositories.news_repository.NewsRepository"),
         patch("app.services.news_service.NewsService") as MockNewsService,
@@ -163,10 +162,7 @@ async def test_warm_news():
 
         # Warm-up owns its session, so every collaborator is built over it.
         mock_uow_factory.assert_called_once_with(mock_db)
-        MockVectorService.assert_called_once_with(db=mock_db)
-        MockNewsService.assert_called_once_with(
-            mock_uow_factory.return_value, MockVectorService.return_value
-        )
+        MockNewsService.assert_called_once_with(mock_uow_factory.return_value)
         assert mock_service.list_news.await_args_list == [
             call(limit=20, cursor=None, locale="ru"),
             call(limit=20, cursor=None, locale="en"),

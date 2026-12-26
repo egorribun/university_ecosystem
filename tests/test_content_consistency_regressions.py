@@ -122,7 +122,7 @@ async def test_content_service_writes_reach_outbox_and_search(
         )
         await service.update_event(record.id, schemas.EventUpdate(title="Updated"))
     else:
-        service = NewsService(uow, vector)
+        service = NewsService(uow)
         record = await service.create_news(
             schemas.NewsCreate(title="Original", content="Body")
         )

@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from typing import cast
 from uuid import UUID
 
 import pytest
@@ -12,7 +11,6 @@ from app.core.database import async_session
 from app.models.news import News, NewsComment
 from app.repositories.unit_of_work import uow_from_session
 from app.services.news_service import NewsService
-from app.services.vector_service import VectorService
 from tests.conftest import install_dishka_override
 
 
@@ -25,7 +23,7 @@ async def comment_context(app, db_session, user_factory):
     comment = NewsComment(news_id=article.id, user_id=user.id, content="Original")
     db_session.add(comment)
     await db_session.commit()
-    service = NewsService(uow_from_session(db_session), cast(VectorService, None))
+    service = NewsService(uow_from_session(db_session))
     install_dishka_override(app, NewsService=service)
     app.dependency_overrides[get_current_user] = lambda: user
     return user, article.id, comment.id
