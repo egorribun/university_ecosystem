@@ -789,6 +789,20 @@ Run this clean-up once:
    and times stay, so failed work can still be replayed. Copy what you still need
    for a diagnosis first. Backups taken before still hold the old texts.
 
+### Upgrading: `RATE_LIMIT_GRAPHQL` has been renamed
+
+The unused backend GraphQL layer (Strawberry) has been removed from the
+codebase. The application neither mounted it nor served `/graphql`, so the REST
+API is unchanged. The `file-processor` GraphQL runtime (the Go service and its
+`FP_*` settings) remains.
+
+The semantic search rate limit for news and events is now configured with
+`RATE_LIMIT_SEMANTIC_SEARCH` (default `30/minute`). The old name
+`RATE_LIMIT_GRAPHQL` is no longer read and does not cause a startup error. If
+you set a custom value (in `.env`, `.env.docker` or `backend.env` for
+development Helm releases), rename the variable before upgrading; otherwise
+the default limit will take effect.
+
 ### Audit log signing
 
 - `AUDIT_LOG_SECRET` signs audit log entries (HMAC-SHA256) and should be distinct from `SECRET_KEY`.
