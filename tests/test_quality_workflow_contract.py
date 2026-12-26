@@ -3012,7 +3012,7 @@ def test_go_fuzz_workflow_executes_all_service_fuzz_targets() -> None:
         for step in workflow["jobs"]["fuzz"]["steps"]
         if isinstance(step, dict)
     )
-    assert "FuzzEstimateQueryDepth" in text
+    # One gateway target and two ws-hub targets; the file processor has none.
     assert "FuzzJWTValidation" in text
     assert "FuzzParseMessage" in text
     assert "FuzzParseResumeToken" in text
@@ -3021,7 +3021,7 @@ def test_go_fuzz_workflow_executes_all_service_fuzz_targets() -> None:
         for line in text.splitlines()
         if line.strip().startswith("bash ../../scripts/ci/run-go-fuzz.sh ")
     ]
-    assert len(fuzz_commands) == 4
+    assert len(fuzz_commands) == 3
     # Go 1.27.5 includes the upstream fix for golang/go#75804, so retain the
     # full bounded smoke budget without relying on retries or ignored failures.
     assert all("-fuzztime=20s" in command for command in fuzz_commands)

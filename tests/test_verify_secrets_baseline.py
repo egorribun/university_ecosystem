@@ -64,6 +64,7 @@ def _cleanup1212_key(path: pathlib.Path) -> str | None:
         **(globals().get("_NIGHTLYENV_PINS") or {}),
         **(globals().get("_SHARDCTL_PINS") or {}),
         **(globals().get("_MUTROUNDS_PINS") or {}),
+        **(globals().get("_GOFUZZ_PINS") or {}),
     }
     if key in sources or key in _CLEANUP1212_RENAMES or key in newer:
         return key
@@ -71312,6 +71313,8 @@ _MUTROUNDS_REVERSALS = (
 
 
 def _mutrounds_source_predecessor(path: str, actual: bytes) -> bytes:
+    # The newer fuzz target layer restores its exact predecessor first.
+    actual = _gofuzz_source_if_current(path, actual)
     pins = _MUTROUNDS_PINS.get(path)
     if isinstance(actual, _ProjectedDigest) or pins is None:
         return actual
@@ -71331,6 +71334,8 @@ def _mutrounds_source_predecessor(path: str, actual: bytes) -> bytes:
 
 
 def _mutrounds_source_if_current(path: str, actual: bytes) -> bytes:
+    # The newer fuzz target layer restores its exact predecessor first.
+    actual = _gofuzz_source_if_current(path, actual)
     if (
         not isinstance(actual, _ProjectedDigest)
         and path in _MUTROUNDS_PINS
@@ -71385,3 +71390,263 @@ def test_mutrounds_structural_checks_decide_for_a_pinned_edit(
     )
     with pytest.raises(AssertionError, match="SHA-256 changed"):
         _mutrounds_source_predecessor(path, changed)
+
+
+# The file processor lost its GraphQL interface and with it its fuzz target
+# (2026-12-26): the fuzz workflow no longer runs it. The workflow contract is a
+# Semgrep companion, so its digest in the ledger and the identity of policy record
+# 505 (the SHA-1 of that hex) are rebound one to one under the owner approval of
+# 2026-12-22 for v1.1, and the record gains a dated note; path, type, category,
+# owner, dates and expiry stay. The contract keeps its line count, so no line
+# reference moves. This newest restore-only layer gives every older layer the exact
+# previous bytes. No identity is added: the inventory stays 524/242/27/15.
+_GOFUZZ_CONTRACT = "tests/test_quality_workflow_contract.py"
+_GOFUZZ_LEDGER = "quality/semgrep-dispositions.json"
+_GOFUZZ_POLICY = "quality/security-false-positive-dispositions.json"
+_GOFUZZ_RECORD = 505
+# path -> (exact predecessor digest, exact current digest)
+_GOFUZZ_PINS = {
+    _GOFUZZ_CONTRACT: (
+        bytes.fromhex(
+            "d4 04 b9 ff 40 d4 e5 8b 68 e7 a5 c2 c2 86 09 0c"
+            " 52 70 c3 b8 ba 3c 88 61 ce b3 6c 7e 99 03 db bf"
+        ),
+        bytes.fromhex(
+            "cd f0 80 81 f1 06 a4 c5 17 f2 4a 07 4e 06 fc 39"
+            " d1 f5 ec 39 d7 68 d4 a1 bf 99 9f 66 94 a7 c5 5c"
+        ),
+    ),
+    _GOFUZZ_LEDGER: (
+        bytes.fromhex(
+            "77 da 2e a2 ae 03 f6 35 d1 37 6d e1 ce 04 cd a5"
+            " ee 32 84 59 9e 72 23 39 c1 7d f8 16 93 0a 0a 4f"
+        ),
+        bytes.fromhex(
+            "f5 e9 eb 79 d7 1f 0b 12 2f f1 11 4e 57 de 6a f5"
+            " 11 3c 27 6e be 65 26 05 ec bf 6f 3f 1d 0b 33 9f"
+        ),
+    ),
+    _GOFUZZ_POLICY: (
+        bytes.fromhex(
+            "78 51 1d 7e 25 1a 35 d4 94 e7 12 2c db 0f a4 13"
+            " d6 c0 6c 4d 90 e8 5d 21 19 08 6f 87 0b f3 62 a6"
+        ),
+        bytes.fromhex(
+            "86 d7 f7 49 ef b3 ac e5 c8 53 7b b1 a3 9f 73 06"
+            " ae 24 70 6b 96 d5 59 3e 3b e9 ef 3d 9b 2b 38 7c"
+        ),
+    ),
+}
+# (current fragment, predecessor fragment)
+_GOFUZZ_REVERSALS = (
+    (
+        b"    # One gateway target and two ws-hub targets; the file processor has none.\n",
+        b'    assert "FuzzEstimateQueryDepth" in text\n',
+    ),
+    (
+        b"    assert len(fuzz_commands) == 3\n",
+        b"    assert len(fuzz_commands) == 4\n",
+    ),
+)
+_GOFUZZ_NOTE = (
+    " Rebound one-to-one on 2026-12-26 after the file processor fuzz target left"
+    " with its GraphQL interface, under the owner approval of 2026-12-22 for v1.1."
+)
+# canonical SHA-256 of policy record 505 (before, after)
+_GOFUZZ_ROW = (
+    bytes.fromhex(
+        "49 07 c6 10 c9 4d 1b 85 94 e2 d3 b5 eb 9e a8 53"
+        " 7d 68 fa 83 a8 a7 41 02 bd 89 26 44 cf 40 fa 73"
+    ),
+    bytes.fromhex(
+        "f7 23 62 29 48 6c 8c 9f d3 c4 0b fa 3e 36 8b 55"
+        " 27 04 f5 af f4 6f 85 12 c2 f6 e6 d8 85 e3 65 dc"
+    ),
+)
+
+
+def _gofuzz_restore_rows(policy: dict[str, Any]) -> dict[str, Any]:
+    records = policy["records"]
+    previous, current = _GOFUZZ_PINS[_GOFUZZ_CONTRACT]
+    if len(records) <= _GOFUZZ_RECORD or records[_GOFUZZ_RECORD]["identity"][
+        "hashed_secret_bytes"
+    ] != _nov15_identity(current.hex()):
+        # Historical layers validate any earlier or unrecognized identity.
+        return policy
+    assert len(records) == 524, "fuzz target disposition count changed"
+    before, after = _GOFUZZ_ROW
+    row = records[_GOFUZZ_RECORD]
+    assert _mvp_rebind_row_digest(row) == after, (
+        "fuzz target disposition approval metadata changed"
+    )
+    row["identity"]["hashed_secret_bytes"] = _nov15_identity(previous.hex())
+    row["evidence"] = row["evidence"].removesuffix(_GOFUZZ_NOTE)
+    assert _mvp_rebind_row_digest(row) == before, (
+        "fuzz target predecessor approval metadata changed"
+    )
+    return policy
+
+
+def _gofuzz_source_predecessor(path: str, actual: bytes) -> bytes:
+    pins = _GOFUZZ_PINS.get(path)
+    if isinstance(actual, _ProjectedDigest) or pins is None:
+        return actual
+    previous, current = pins
+    digest = hashlib.sha256(actual).digest()
+    if digest == previous:
+        return actual
+    message = f"conditional disposition source file SHA-256 changed: {path}"
+    assert digest == current, message
+    if path == _GOFUZZ_POLICY:
+        restored = _email_change_mail_policy_text(
+            _gofuzz_restore_rows(json.loads(actual))
+        )
+    else:
+        reversals = _GOFUZZ_REVERSALS
+        if path == _GOFUZZ_LEDGER:
+            old_source, new_source = _GOFUZZ_PINS[_GOFUZZ_CONTRACT]
+            reversals = (
+                (new_source.hex().encode("ascii"), old_source.hex().encode("ascii")),
+            )
+        restored = actual
+        for current_fragment, predecessor_fragment in reversals:
+            assert restored.count(current_fragment) == 1, message
+            assert restored.count(predecessor_fragment) == 0, message
+            restored = restored.replace(current_fragment, predecessor_fragment, 1)
+    assert hashlib.sha256(restored).digest() == previous, message
+    return restored
+
+
+def _gofuzz_source_if_current(path: str, actual: bytes) -> bytes:
+    if (
+        not isinstance(actual, _ProjectedDigest)
+        and path in _GOFUZZ_PINS
+        and hashlib.sha256(actual).digest() == _GOFUZZ_PINS[path][1]
+    ):
+        return _gofuzz_source_predecessor(path, actual)
+    return actual
+
+
+def _gofuzz_live_bytes(path: str) -> bytes:
+    return (_CLEANUP1212_ROOT / path).read_bytes()
+
+
+def test_gofuzz_rebind_restores_exact_predecessors() -> None:
+    for path, (previous, current) in _GOFUZZ_PINS.items():
+        live = _gofuzz_live_bytes(path)
+        assert hashlib.sha256(live).digest() == current
+        restored = _gofuzz_source_predecessor(path, live)
+        assert hashlib.sha256(restored).digest() == previous
+        assert _gofuzz_source_predecessor(path, restored) == restored
+        assert _gofuzz_source_if_current(path, live) == restored
+        assert _gofuzz_source_if_current(path, restored) == restored
+        # An unknown generation passes through to the older layers unchanged.
+        assert _gofuzz_source_if_current(path, live + b"\n") == live + b"\n"
+    assert _gofuzz_source_predecessor("unrelated", b"same") == b"same"
+    assert _gofuzz_source_if_current("unrelated", b"same") == b"same"
+
+
+def test_gofuzz_layer_heads_the_source_chain() -> None:
+    # Every older layer sees the generation below this one whatever path reaches it.
+    for path in _GOFUZZ_PINS:
+        live = _gofuzz_live_bytes(path)
+        restored = _gofuzz_source_predecessor(path, live)
+        assert restored != live
+        for layer in (
+            _mutrounds_source_if_current,
+            _mutrounds_source_predecessor,
+            _nightlyenv_source_if_current,
+            _pushledger_source_if_current,
+            _upsarif_source_if_current,
+        ):
+            assert layer(path, live) == layer(path, restored)
+        assert Path(_CLEANUP1212_ROOT / path).read_bytes() == (
+            _cleanup1212_source_if_current(path, restored)
+        )
+
+
+def test_gofuzz_ledger_binds_the_live_contract() -> None:
+    _previous, current = _GOFUZZ_PINS[_GOFUZZ_CONTRACT]
+    assert [
+        item["sha256"]
+        for disposition in json.loads(_gofuzz_live_bytes(_GOFUZZ_LEDGER))[
+            "dispositions"
+        ]
+        for item in disposition.get("companions", [])
+        if item["path"] == _GOFUZZ_CONTRACT
+    ] == [current.hex()]
+    contract = _gofuzz_live_bytes(_GOFUZZ_CONTRACT)
+    assert hashlib.sha256(contract).digest() == current
+    older = _gofuzz_source_predecessor(_GOFUZZ_CONTRACT, contract)
+    assert len(older.split(b"\n")) == len(contract.split(b"\n"))
+
+
+def test_gofuzz_policy_rebind_changes_only_identity_and_note() -> None:
+    policy = json.loads(_gofuzz_live_bytes(_GOFUZZ_POLICY))
+    restored = _gofuzz_restore_rows(copy.deepcopy(policy))
+    assert len(policy["records"]) == len(restored["records"]) == 524
+    assert [
+        index
+        for index, (live, previous) in enumerate(
+            zip(policy["records"], restored["records"], strict=True)
+        )
+        if live != previous
+    ] == [_GOFUZZ_RECORD]
+    live_row = copy.deepcopy(policy["records"][_GOFUZZ_RECORD])
+    before = restored["records"][_GOFUZZ_RECORD]
+    _previous, current = _GOFUZZ_PINS[_GOFUZZ_CONTRACT]
+    assert live_row["identity"]["hashed_secret_bytes"] == _nov15_identity(current.hex())
+    assert live_row["identity"]["path"] == _GOFUZZ_LEDGER
+    assert live_row["category"] == "public_integrity_digest"
+    assert live_row["evidence"] == before["evidence"] + _GOFUZZ_NOTE
+    assert live_row["expires_on"] == "2027-03-15"
+    # Path, type, category, owner, dates and expiry are unchanged.
+    live_row["identity"]["hashed_secret_bytes"] = before["identity"][
+        "hashed_secret_bytes"
+    ]
+    live_row["evidence"] = before["evidence"]
+    assert live_row == before
+    assert _gofuzz_restore_rows(copy.deepcopy(restored)) == restored
+    assert _gofuzz_restore_rows({"records": []}) == {"records": []}
+
+
+@pytest.mark.parametrize(
+    "field",
+    ["category", "owner", "expires_on", "evidence", "approval_status", "reviewed_on"],
+)
+def test_gofuzz_policy_rebind_rejects_approval_drift(field: str) -> None:
+    policy = json.loads(_gofuzz_live_bytes(_GOFUZZ_POLICY))
+    policy["records"][_GOFUZZ_RECORD][field] = "drifted"
+    with pytest.raises(AssertionError, match="approval metadata changed"):
+        _gofuzz_restore_rows(policy)
+
+
+@pytest.mark.parametrize("path", [_GOFUZZ_CONTRACT, _GOFUZZ_LEDGER])
+@pytest.mark.parametrize("mutation", ["duplicate", "missing", "moved"])
+def test_gofuzz_structural_checks_decide_for_a_pinned_edit(
+    path: str, mutation: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    actual = _gofuzz_live_bytes(path)
+    previous, _current = _GOFUZZ_PINS[path]
+    if path == _GOFUZZ_LEDGER:
+        predecessor_digest, current_digest = _GOFUZZ_PINS[_GOFUZZ_CONTRACT]
+        current_fragment = current_digest.hex().encode("ascii")
+        predecessor_fragment = predecessor_digest.hex().encode("ascii")
+    else:
+        current_fragment, predecessor_fragment = _GOFUZZ_REVERSALS[0]
+    assert actual.count(current_fragment) == 1
+    if mutation == "duplicate":
+        changed = actual.replace(current_fragment, current_fragment * 2, 1)
+    elif mutation == "missing":
+        changed = actual.replace(current_fragment, b"", 1)
+    else:
+        changed = actual.replace(current_fragment, predecessor_fragment, 1)
+        changed += current_fragment
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _gofuzz_source_predecessor(path, changed)
+    # Pin the edited bytes as current so only the fragment checks decide.
+    monkeypatch.setitem(
+        _GOFUZZ_PINS, path, (previous, hashlib.sha256(changed).digest())
+    )
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _gofuzz_source_predecessor(path, changed)
