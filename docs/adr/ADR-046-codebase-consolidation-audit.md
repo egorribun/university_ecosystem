@@ -134,3 +134,8 @@ documented CHECK-backed NOT NULL columns), RBAC and cross-module contracts.
   (`tests/integration/test_s3_storage_integration.py`) instead of a deleted
   helper; `go mod tidy` for the gateway; stray `C:\dummy_static_dir` artifact
   and the tests that wrote it; two unreferenced scripts; stale comments.
+
+## Amendment 2026-12-26: file-processor GraphQL removed
+
+The owner removed the Go file-processor GraphQL runtime, which the decision
+above left unaffected. Its gRPC service, NATS consumer and Temporal worker stay.

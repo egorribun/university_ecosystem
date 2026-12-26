@@ -63,3 +63,8 @@ A recovered panic of a gateway handler or of a file-processor GraphQL resolver i
 - No application code changes required — logging format is already compliant
 - Requires: Loki deployment (Helm chart: `grafana/loki`), Fluent Bit DaemonSet
 - Docker Compose uses the pinned Alloy image and persists read positions in the `alloy-data` volume
+
+## Amendment 2026-12-26: file-processor GraphQL removed
+
+The owner removed the GraphQL interface of the file-processor, so it has no
+resolvers. The rule for recovered panics now concerns the gateway handlers.
