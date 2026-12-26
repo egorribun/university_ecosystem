@@ -441,7 +441,19 @@ func peerDeadline(
 
 type cancelBody struct {
 	io.ReadCloser
+	ctx    context.Context
 	cancel func()
+}
+
+// Read lets no answer end cleanly once the request was given up: a backend can
+// send its last chunk because the proxy is closing the connection, and the
+// client would take the cut-off answer for a complete one.
+func (b *cancelBody) Read(p []byte) (int, error) {
+	n, err := b.ReadCloser.Read(p)
+	if errors.Is(err, io.EOF) && b.ctx.Err() != nil {
+		err = fmt.Errorf("%w: %w", io.ErrUnexpectedEOF, context.Cause(b.ctx))
+	}
+	return n, err
 }
 
 func (b *cancelBody) Close() error {
@@ -500,6 +512,7 @@ func (t liveTransport) RoundTrip(request *http.Request) (*http.Response, error) 
 	}
 	response.Body = &cancelBody{
 		ReadCloser: response.Body,
+		ctx:        watchCtx,
 		cancel:     cleanup,
 	}
 	return response, nil
