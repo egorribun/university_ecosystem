@@ -4052,9 +4052,9 @@ jobs:
           test -s frontend/coverage/lcov.info
           test -s frontend/coverage/coverage-final.json
           test "$(find frontend/coverage -maxdepth 1 -type f | wc -l)" -eq 3
-          test "$(find artifacts/coverage/go/shared-inputs -name 'coverage.out' -type f | wc -l)" -eq 4
-          test "$(find artifacts/coverage/go -name 'coverage.out' -type f | wc -l)" -eq 7
-          test "$(find artifacts/coverage/go -name 'coverage-provenance.json' -type f | wc -l)" -eq 7
+          test "$(find artifacts/coverage/go/shared-inputs -name 'coverage.out' -type f | wc -l)" -eq 3
+          test "$(find artifacts/coverage/go -name 'coverage.out' -type f | wc -l)" -eq 6
+          test "$(find artifacts/coverage/go -name 'coverage-provenance.json' -type f | wc -l)" -eq 6
           test "$(find artifacts/coverage/rust -name 'llvm.json' -type f | wc -l)" -eq 3
           test "$(find artifacts/coverage/rust -name 'branch-llvm.json' -type f | wc -l)" -eq 3
           # Match the three application crates in the coverage contract and

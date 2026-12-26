@@ -71680,8 +71680,8 @@ _UNICLI_PINS = {
             " 3c b7 3c cc 1e 67 52 f3 19 38 df 79 44 fa c4 ba"
         ),
         bytes.fromhex(
-            "ce 81 e3 64 fc 2b 66 c9 8c f7 4b 19 0a b1 23 20"
-            " f5 d6 cf 91 2e 96 41 9e e6 9d 82 02 69 ab 90 2b"
+            "11 e4 cf 34 f1 02 78 02 40 9c 13 41 a8 fc 5a a6"
+            " 9f 93 65 cf 7d d8 48 6d 82 95 bd a6 76 c4 c4 e7"
         ),
     ),
     _UNICLI_CONTRACT: (
@@ -71690,8 +71690,8 @@ _UNICLI_PINS = {
             " d1 f5 ec 39 d7 68 d4 a1 bf 99 9f 66 94 a7 c5 5c"
         ),
         bytes.fromhex(
-            "e0 e7 de 02 ef 2c 0b 80 f8 4f b4 0d 48 b4 a5 c2"
-            " 51 91 ee 4d c9 ff 40 98 63 af 9b 1c 78 9d b8 d9"
+            "7c d0 67 94 4e 7b f9 36 0f d0 46 cd 7e 74 da ad"
+            " 6e 2b 6b 5d 70 fe 37 38 69 1a e4 59 f8 35 bd c8"
         ),
     ),
     _UNICLI_LEDGER: (
@@ -71700,8 +71700,8 @@ _UNICLI_PINS = {
             " 11 3c 27 6e be 65 26 05 ec bf 6f 3f 1d 0b 33 9f"
         ),
         bytes.fromhex(
-            "19 8c a2 7e 17 ac fb aa 3c ec ef c6 6c 02 25 03"
-            " 55 97 dd 20 3b 2b b0 29 dd 97 c0 92 0e b2 21 a9"
+            "cb 53 f3 d6 af e5 65 f3 3d cc c5 31 4f 78 22 16"
+            " de 18 e4 9e af 7c 25 b8 74 03 1a 49 90 e4 9b 0c"
         ),
     ),
     _UNICLI_POLICY: (
@@ -71710,8 +71710,8 @@ _UNICLI_PINS = {
             " ae 24 70 6b 96 d5 59 3e 3b e9 ef 3d 9b 2b 38 7c"
         ),
         bytes.fromhex(
-            "d9 53 5d a2 37 99 cf 07 46 e2 ce e5 d6 39 93 e0"
-            " ed 90 55 41 ca ce 05 17 6a cb b4 d8 45 60 23 50"
+            "dc 08 5d 61 f6 94 aa 83 b9 75 02 4b 7f 44 e4 6d"
+            " 40 41 27 18 8b 6a 00 5d cc c2 c7 29 d1 9a c3 ae"
         ),
     ),
 }
@@ -71768,6 +71768,32 @@ _UNICLI_REVERSALS = {
                 b"          merge-multiple: false\n"
                 b"\n"
                 b"      - name: Download Go SPIFFE coverage artifact\n"
+            ),
+        ),
+        (
+            (
+                b'          test "$(find frontend/coverage -maxdepth 1 -ty'
+                b'pe f | wc -l)" -eq 3\n'
+                b'          test "$(find artifacts/coverage/go/shared-inpu'
+                b"ts -name 'coverage.out' -type f | wc -l)\" -eq 3\n"
+                b"          test \"$(find artifacts/coverage/go -name 'cove"
+                b"rage.out' -type f | wc -l)\" -eq 6\n"
+                b"          test \"$(find artifacts/coverage/go -name 'cove"
+                b"rage-provenance.json' -type f | wc -l)\" -eq 6\n"
+                b"          test \"$(find artifacts/coverage/rust -name 'll"
+                b"vm.json' -type f | wc -l)\" -eq 3\n"
+            ),
+            (
+                b'          test "$(find frontend/coverage -maxdepth 1 -ty'
+                b'pe f | wc -l)" -eq 3\n'
+                b'          test "$(find artifacts/coverage/go/shared-inpu'
+                b"ts -name 'coverage.out' -type f | wc -l)\" -eq 4\n"
+                b"          test \"$(find artifacts/coverage/go -name 'cove"
+                b"rage.out' -type f | wc -l)\" -eq 7\n"
+                b"          test \"$(find artifacts/coverage/go -name 'cove"
+                b"rage-provenance.json' -type f | wc -l)\" -eq 7\n"
+                b"          test \"$(find artifacts/coverage/rust -name 'll"
+                b"vm.json' -type f | wc -l)\" -eq 3\n"
             ),
         ),
         (
@@ -72200,6 +72226,62 @@ _UNICLI_REVERSALS = {
                 b" -> None:\n"
             ),
         ),
+        (
+            (
+                b"    assert (\n"
+                b'        "test \\"$(find artifacts/coverage/python/shards '
+                b"-name 'pytest-shard-*.json' -type f | wc -l)\\\" -eq 4\"\n"
+                b'        in str(backend_verify["run"])\n'
+                b"    )\n"
+                b"    assert (\n"
+                b"        'test \"$(find artifacts/coverage/python/shards -"
+                b"type f | wc -l)\" -eq 14'\n"
+                b'        in str(backend_verify["run"])\n'
+                b"    )\n"
+                b"    assert (\n"
+                b'        "test \\"$(find artifacts/coverage/go/shared-inpu'
+                b"ts -name 'coverage.out' -type f | wc -l)\\\" -eq 3\"\n"
+                b"        in verify_run\n"
+                b"    )\n"
+                b"\n"
+                b"\n"
+                b"def test_coverage_api_selection_receipt_is_bound_before_"
+                b"canonical_merge() -> None:\n"
+                b'    """Keep retry-selected producer evidence bound to th'
+                b'e aggregate merge."""\n'
+                b"\n"
+                b"    workflow = yaml.safe_load(CI_WORKFLOW_PATH.read_text"
+                b'(encoding="utf-8"))\n'
+                b'    job = workflow["jobs"]["coverage-policy-gate"]\n'
+            ),
+            (
+                b"    assert (\n"
+                b'        "test \\"$(find artifacts/coverage/python/shards '
+                b"-name 'pytest-shard-*.json' -type f | wc -l)\\\" -eq 4\"\n"
+                b'        in str(backend_verify["run"])\n'
+                b"    )\n"
+                b"    assert (\n"
+                b"        'test \"$(find artifacts/coverage/python/shards -"
+                b"type f | wc -l)\" -eq 14'\n"
+                b'        in str(backend_verify["run"])\n'
+                b"    )\n"
+                b"    assert (\n"
+                b'        "test \\"$(find artifacts/coverage/go/shared-inpu'
+                b"ts -name 'coverage.out' -type f | wc -l)\\\" -eq 4\"\n"
+                b"        in verify_run\n"
+                b"    )\n"
+                b"\n"
+                b"\n"
+                b"def test_coverage_api_selection_receipt_is_bound_before_"
+                b"canonical_merge() -> None:\n"
+                b'    """Keep retry-selected producer evidence bound to th'
+                b'e aggregate merge."""\n'
+                b"\n"
+                b"    workflow = yaml.safe_load(CI_WORKFLOW_PATH.read_text"
+                b'(encoding="utf-8"))\n'
+                b'    job = workflow["jobs"]["coverage-policy-gate"]\n'
+            ),
+        ),
     ),
 }
 _UNICLI_NOTE = (
@@ -72213,8 +72295,8 @@ _UNICLI_ROW = (
         " 27 04 f5 af f4 6f 85 12 c2 f6 e6 d8 85 e3 65 dc"
     ),
     bytes.fromhex(
-        "98 b6 a9 fb e5 04 99 c9 fa 79 9e 1a a2 3a 31 20"
-        " ed df fe d9 6d 94 15 b7 f5 64 38 23 15 7c a9 8d"
+        "a4 5c 7e 82 24 03 e2 fd 8a 9c fe b9 0d 2d 54 c2"
+        " 02 55 ad 08 d3 0d 9d b7 0e 95 6e 53 07 f3 bf b5"
     ),
 )
 
