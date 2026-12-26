@@ -72942,6 +72942,8 @@ def _deploymail_restore_companion_rows(actual: bytes, message: str) -> bytes:
 
 
 def _deploymail_source_predecessor(path: str, actual: bytes) -> bytes:
+    # The newer temporalscan layer restores its exact predecessor first.
+    actual = _temporalscan_source_if_current(path, actual)
     pins = _DEPLOYMAIL_PINS.get(path)
     if isinstance(actual, _ProjectedDigest) or pins is None:
         return actual
@@ -72963,6 +72965,8 @@ def _deploymail_source_predecessor(path: str, actual: bytes) -> bytes:
 
 
 def _deploymail_source_if_current(path: str, actual: bytes) -> bytes:
+    # The newer temporalscan layer restores its exact predecessor first.
+    actual = _temporalscan_source_if_current(path, actual)
     if (
         not isinstance(actual, _ProjectedDigest)
         and path in _DEPLOYMAIL_PINS
@@ -72973,7 +72977,10 @@ def _deploymail_source_if_current(path: str, actual: bytes) -> bytes:
 
 
 def _deploymail_live_bytes(path: str) -> bytes:
-    return (_CLEANUP1212_ROOT / path).read_bytes()
+    # The newer temporalscan layer restores its predecessor first.
+    return _temporalscan_source_if_current(
+        path, (_CLEANUP1212_ROOT / path).read_bytes()
+    )
 
 
 def test_deploymail_restores_the_exact_predecessors() -> None:
@@ -73046,3 +73053,469 @@ def test_deploymail_moves_all_companion_rows_together() -> None:
     for changed in (live.replace(row, b"", 1), live + row):
         with pytest.raises(AssertionError, match="SHA-256 changed"):
             _deploymail_restore_companion_rows(changed, "SHA-256 changed")
+
+
+# The in-chart Temporal server added two templates, and the reviewed scan matrix
+# did not list them, so the Semgrep gate refused the chart. The two approvals of
+# the registry digest are rebound one to one; path, category and expiry stay, and
+# no record is added. This newest layer gives every older layer the exact
+# previous bytes.
+# path -> (exact predecessor digest, exact current digest)
+_TEMPORALSCAN_PINS = {
+    "scripts/quality/helm_rendered_target_overlay.py": (
+        bytes.fromhex(
+            "8a 1a bb 4e 36 2b 6a 21 8c c0 cf 4e f2 34 84 da"
+            " 19 16 96 26 eb 9a ab e8 96 5f 79 58 76 e5 86 16"
+        ),
+        bytes.fromhex(
+            "0f 57 9a 68 c6 33 3e eb 5c c0 0d 10 1e bc 6d 2d"
+            " e5 86 e0 9e 08 04 c2 c8 f4 22 cb 08 dc 01 04 60"
+        ),
+    ),
+    "scripts/quality/helm_semgrep_profile_registry.json": (
+        bytes.fromhex(
+            "65 36 cc 97 1f 49 3f 73 7e f4 9f ad 63 73 51 b7"
+            " 85 7c 11 ff f9 32 b3 13 fa c2 fb 87 bd b9 53 45"
+        ),
+        bytes.fromhex(
+            "95 1f 2a 5f 0f 78 6c 33 23 d5 9c 8b 15 4c f4 d0"
+            " e9 5a 1f da 67 a6 5d ef 63 89 82 cd 2c 00 70 19"
+        ),
+    ),
+    "tests/test_helm_rendered_target_overlay.py": (
+        bytes.fromhex(
+            "af 7e 2c 9c 95 22 fe d9 cc 7d f6 bc 16 ac 05 a7"
+            " 00 fa 0b ad 6a 40 80 a4 35 7c 1d 31 ae cd 6b da"
+        ),
+        bytes.fromhex(
+            "af 69 8a 9e df 53 fe c8 74 ea 05 c3 e8 c7 4d a2"
+            " b2 62 1b 34 74 d0 14 66 3d e1 f0 64 65 b1 9e 0f"
+        ),
+    ),
+    "quality/security-false-positive-dispositions.json": (
+        bytes.fromhex(
+            "0a 6d 9e e6 da 84 b4 f4 4d 61 05 4f 3e 89 b5 fa"
+            " 0b ed 19 1d 5e c6 0f b2 e5 21 1d 42 6b f1 41 bc"
+        ),
+        bytes.fromhex(
+            "df 4e f2 64 4b fb 87 ab 4e 15 62 4b d5 82 e6 e0"
+            " ad 39 bc 98 1c bf 16 fb a2 a9 03 ef 14 6e a3 a8"
+        ),
+    ),
+}
+# path -> (current fragment, predecessor fragment) pairs, applied in order.
+
+
+def _temporalscan_digest(generation: int) -> bytes:
+    return (
+        _TEMPORALSCAN_PINS["scripts/quality/helm_semgrep_profile_registry.json"][
+            generation
+        ]
+        .hex()
+        .encode()
+    )
+
+
+_TEMPORALSCAN_REVERSALS = {
+    "scripts/quality/helm_rendered_target_overlay.py": (
+        (
+            (
+                b"EXPECTED_PROFILE_REGISTRY_SHA256 = (\n"
+                b'    "' + _temporalscan_digest(1) + b'"\n'
+                b")\n"
+            ),
+            (
+                b"EXPECTED_PROFILE_REGISTRY_SHA256 = (\n"
+                b'    "' + _temporalscan_digest(0) + b'"\n'
+                b")\n"
+            ),
+        ),
+        (
+            (
+                b'    "charts/university-ecosystem/templates/secrets.yaml": ["university-development"],\n'
+                b'    "charts/university-ecosystem/templates/temporal-schema-job.yaml": [\n'
+                b'        "university-feature-enabled-development"\n'
+                b"    ],\n"
+                b'    "charts/university-ecosystem/templates/temporal-server.yaml": [\n'
+                b'        "university-feature-enabled-development"\n'
+                b"    ],\n"
+                b"}\n"
+            ),
+            (
+                b'    "charts/university-ecosystem/templates/secrets.yaml": ["university-development"],\n'
+                b"}\n"
+            ),
+        ),
+        (
+            (
+                b'        or guards != {path for path, role in result.items() if role == "guard-only"}\n'
+                b"        or len(result) != 42\n"
+                b'        or sum(role == "resource" for role in result.values()) != 38\n'
+                b"    ):\n"
+            ),
+            (
+                b'        or guards != {path for path, role in result.items() if role == "guard-only"}\n'
+                b"        or len(result) != 40\n"
+                b'        or sum(role == "resource" for role in result.values()) != 36\n'
+                b"    ):\n"
+            ),
+        ),
+        (
+            (
+                b'        "backup.enabled=true",\n'
+                b'        "--set",\n'
+                b'        "temporal.server.enabled=true",\n'
+                b'        "--set-string",\n'
+                b'        "temporal.server.database.host=postgres.ci.example.org",\n'
+                b'        "--set-string",\n'
+                b'        "temporal.server.jwks.url=https://jwks.ci.example.org/keys.json",\n'
+                b'        "--set-json",\n'
+                b"        'temporal.server.jwks.egressCIDRs=[\"192.0.2.0/24\"]',\n"
+                b'        "--set-string",\n'
+                b'        "temporal.server.existingSecret=ci-temporal-server",\n'
+                b'        "--set-string",\n'
+                b'        "temporal.server.namespaceInit.adminProfileSecret=ci-temporal-admin",\n'
+                b'        "--set-string",\n'
+                b'        "fileProcessor.config.temporalHost=temporal:7233",\n'
+                b'        "--set",\n'
+                b'        "fileProcessor.config.temporalTLSDisabled=false",\n'
+                b"    ]\n"
+            ),
+            (b'        "backup.enabled=true",\n    ]\n'),
+        ),
+        (
+            (
+                b'                "CI placeholder credentials and contract image digests",\n'
+                b'                "backup, KEDA, hibernation and Temporal server enabled for source coverage",\n'
+                b"            ],\n"
+            ),
+            (
+                b'                "CI placeholder credentials and contract image digests",\n'
+                b'                "backup, KEDA, and hibernation features enabled for source coverage",\n'
+                b"            ],\n"
+            ),
+        ),
+        (
+            (
+                b"    templates = _discover_templates(records, registry)\n"
+                b"    if len(templates) != 42:\n"
+                b"        raise HelmOverlayError(\n"
+                b'            "template inventory no longer has the reviewed 42 sources"\n'
+                b"        )\n"
+            ),
+            (
+                b"    templates = _discover_templates(records, registry)\n"
+                b"    if len(templates) != 40:\n"
+                b"        raise HelmOverlayError(\n"
+                b'            "template inventory no longer has the reviewed 40 sources"\n'
+                b"        )\n"
+            ),
+        ),
+    ),
+    "scripts/quality/helm_semgrep_profile_registry.json": (
+        (
+            (
+                b'        "CI placeholder credentials and contract image digests",\n'
+                b'        "backup, KEDA, hibernation and Temporal server enabled for source coverage"\n'
+                b"      ]\n"
+            ),
+            (
+                b'        "CI placeholder credentials and contract image digests",\n'
+                b'        "backup, KEDA, and hibernation features enabled for source coverage"\n'
+                b"      ]\n"
+            ),
+        ),
+        (
+            (
+                b'      "university-development"\n'
+                b"    ],\n"
+                b'    "charts/university-ecosystem/templates/temporal-schema-job.yaml": [\n'
+                b'      "university-feature-enabled-development"\n'
+                b"    ],\n"
+                b'    "charts/university-ecosystem/templates/temporal-server.yaml": [\n'
+                b'      "university-feature-enabled-development"\n'
+                b"    ]\n"
+            ),
+            (b'      "university-development"\n    ]\n'),
+        ),
+        (
+            (
+                b'      "path": "charts/university-ecosystem/templates/secrets.yaml",\n'
+                b'      "role": "resource"\n'
+                b"    },\n"
+                b"    {\n"
+                b'      "path": "charts/university-ecosystem/templates/temporal-schema-job.yaml",\n'
+                b'      "role": "resource"\n'
+                b"    },\n"
+                b"    {\n"
+                b'      "path": "charts/university-ecosystem/templates/temporal-server.yaml",\n'
+                b'      "role": "resource"\n'
+                b"    },\n"
+                b"    {\n"
+                b'      "path": "charts/university-ecosystem/templates/validate-config.yaml",\n'
+                b'      "role": "guard-only"\n'
+                b"    },\n"
+                b"    {\n"
+            ),
+            (
+                b'      "path": "charts/university-ecosystem/templates/secrets.yaml",\n'
+                b'      "role": "resource"\n'
+                b"    },\n"
+                b"    {\n"
+                b'      "path": "charts/university-ecosystem/templates/validate-config.yaml",\n'
+                b'      "role": "guard-only"\n'
+                b"    },\n"
+                b"    {\n"
+            ),
+        ),
+    ),
+    "tests/test_helm_rendered_target_overlay.py": (
+        (
+            (
+                b"assert _sha(REGISTRY_PATH.read_bytes()) == (\n"
+                b'    "' + _temporalscan_digest(1) + b'"\n'
+                b")\n"
+            ),
+            (
+                b"assert _sha(REGISTRY_PATH.read_bytes()) == (\n"
+                b'    "' + _temporalscan_digest(0) + b'"\n'
+                b")\n"
+            ),
+        ),
+        (
+            (
+                b'        elif path.endswith("backup-cronjob.yaml") or path.endswith(\n'
+                b"            (\n"
+                b'                "keda-scaledobjects.yaml",\n'
+                b'                "keda-trigger-auth.yaml",\n'
+                b'                "temporal-schema-job.yaml",\n'
+                b'                "temporal-server.yaml",\n'
+                b"            )\n"
+                b"        ):\n"
+            ),
+            (
+                b'        elif path.endswith("backup-cronjob.yaml") or path.endswith(\n'
+                b'            ("keda-scaledobjects.yaml", "keda-trigger-auth.yaml")\n'
+                b"        ):\n"
+            ),
+        ),
+        (
+            (
+                b'    assert proof["cluster_or_cni_claim"] is False\n'
+                b'    assert len(proof["template_sources"]) == 42\n'
+                b'    assert len(proof["guard_only_sources"]) == 4\n'
+            ),
+            (
+                b'    assert proof["cluster_or_cni_claim"] is False\n'
+                b'    assert len(proof["template_sources"]) == 40\n'
+                b'    assert len(proof["guard_only_sources"]) == 4\n'
+            ),
+        ),
+    ),
+    "quality/security-false-positive-dispositions.json": (
+        (
+            (
+                b'      "identity": {\n'
+                b'        "hashed_secret_bytes": [\n'
+                b"          22,\n"
+                b"          218,\n"
+                b"          228,\n"
+                b"          223,\n"
+                b"          7,\n"
+                b"          98,\n"
+                b"          225,\n"
+                b"          60,\n"
+                b"          41,\n"
+                b"          117,\n"
+                b"          66,\n"
+                b"          23,\n"
+                b"          58,\n"
+                b"          162,\n"
+                b"          7,\n"
+                b"          182,\n"
+                b"          248,\n"
+                b"          225,\n"
+                b"          119,\n"
+                b"          33\n"
+                b"        ],\n"
+                b'        "path": "scripts/quality/helm_rendered_target_overlay.py",\n'
+            ),
+            (
+                b'      "identity": {\n'
+                b'        "hashed_secret_bytes": [\n'
+                b"          92,\n"
+                b"          4,\n"
+                b"          48,\n"
+                b"          60,\n"
+                b"          142,\n"
+                b"          174,\n"
+                b"          166,\n"
+                b"          4,\n"
+                b"          74,\n"
+                b"          195,\n"
+                b"          133,\n"
+                b"          169,\n"
+                b"          98,\n"
+                b"          25,\n"
+                b"          8,\n"
+                b"          91,\n"
+                b"          4,\n"
+                b"          238,\n"
+                b"          106,\n"
+                b"          33\n"
+                b"        ],\n"
+                b'        "path": "scripts/quality/helm_rendered_target_overlay.py",\n'
+            ),
+        ),
+        (
+            (
+                b'      "identity": {\n'
+                b'        "hashed_secret_bytes": [\n'
+                b"          22,\n"
+                b"          218,\n"
+                b"          228,\n"
+                b"          223,\n"
+                b"          7,\n"
+                b"          98,\n"
+                b"          225,\n"
+                b"          60,\n"
+                b"          41,\n"
+                b"          117,\n"
+                b"          66,\n"
+                b"          23,\n"
+                b"          58,\n"
+                b"          162,\n"
+                b"          7,\n"
+                b"          182,\n"
+                b"          248,\n"
+                b"          225,\n"
+                b"          119,\n"
+                b"          33\n"
+                b"        ],\n"
+                b'        "path": "tests/test_helm_rendered_target_overlay.py",\n'
+            ),
+            (
+                b'      "identity": {\n'
+                b'        "hashed_secret_bytes": [\n'
+                b"          92,\n"
+                b"          4,\n"
+                b"          48,\n"
+                b"          60,\n"
+                b"          142,\n"
+                b"          174,\n"
+                b"          166,\n"
+                b"          4,\n"
+                b"          74,\n"
+                b"          195,\n"
+                b"          133,\n"
+                b"          169,\n"
+                b"          98,\n"
+                b"          25,\n"
+                b"          8,\n"
+                b"          91,\n"
+                b"          4,\n"
+                b"          238,\n"
+                b"          106,\n"
+                b"          33\n"
+                b"        ],\n"
+                b'        "path": "tests/test_helm_rendered_target_overlay.py",\n'
+            ),
+        ),
+    ),
+}
+
+
+def _temporalscan_source_predecessor(path: str, actual: bytes) -> bytes:
+    pins = _TEMPORALSCAN_PINS.get(path)
+    if isinstance(actual, _ProjectedDigest) or pins is None:
+        return actual
+    previous, current = pins
+    digest = hashlib.sha256(actual).digest()
+    if digest == previous:
+        return actual
+    message = f"conditional disposition source file SHA-256 changed: {path}"
+    assert digest == current, message
+    restored = actual
+    for current_fragment, predecessor_fragment in _TEMPORALSCAN_REVERSALS[path]:
+        assert restored.count(current_fragment) == 1, message
+        assert restored.count(predecessor_fragment) == 0, message
+        restored = restored.replace(current_fragment, predecessor_fragment, 1)
+    assert hashlib.sha256(restored).digest() == previous, message
+    return restored
+
+
+def _temporalscan_source_if_current(path: str, actual: bytes) -> bytes:
+    if (
+        not isinstance(actual, _ProjectedDigest)
+        and path in _TEMPORALSCAN_PINS
+        and hashlib.sha256(actual).digest() == _TEMPORALSCAN_PINS[path][1]
+    ):
+        return _temporalscan_source_predecessor(path, actual)
+    return actual
+
+
+def _temporalscan_live_bytes(path: str) -> bytes:
+    return (_CLEANUP1212_ROOT / path).read_bytes()
+
+
+def test_temporalscan_restores_the_exact_predecessors() -> None:
+    for path, (previous, current) in _TEMPORALSCAN_PINS.items():
+        live = _temporalscan_live_bytes(path)
+        assert hashlib.sha256(live).digest() == current
+        restored = _temporalscan_source_predecessor(path, live)
+        assert hashlib.sha256(restored).digest() == previous
+        assert _temporalscan_source_predecessor(path, restored) == restored
+        assert _temporalscan_source_if_current(path, live) == restored
+        assert _temporalscan_source_if_current(path, restored) == restored
+        # An unknown generation passes through to the older layers unchanged.
+        assert _temporalscan_source_if_current(path, live + b"\n") == live + b"\n"
+    assert _temporalscan_source_predecessor("unrelated", b"same") == b"same"
+    assert _temporalscan_source_if_current("unrelated", b"same") == b"same"
+
+
+def test_temporalscan_layer_heads_the_source_chain() -> None:
+    # Every older layer sees the previous generation whatever path reaches it.
+    for path in _TEMPORALSCAN_PINS:
+        live = _temporalscan_live_bytes(path)
+        restored = _temporalscan_source_predecessor(path, live)
+        assert restored != live
+        for layer in (
+            _deploymail_source_if_current,
+            _deploymail_source_predecessor,
+            _kindedge_source_if_current,
+            _kindedge_source_predecessor,
+        ):
+            assert layer(path, live) == layer(path, restored)
+
+
+@pytest.mark.parametrize(
+    ("path", "index"),
+    [
+        (path, index)
+        for path in sorted(_TEMPORALSCAN_REVERSALS)
+        for index in range(len(_TEMPORALSCAN_REVERSALS[path]))
+    ],
+)
+@pytest.mark.parametrize("mutation", ["duplicate", "missing", "moved"])
+def test_temporalscan_structural_checks_decide_for_a_pinned_edit(
+    path: str, index: int, mutation: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    actual = _temporalscan_live_bytes(path)
+    current_fragment, predecessor_fragment = _TEMPORALSCAN_REVERSALS[path][index]
+    assert actual.count(current_fragment) == 1
+    if mutation == "duplicate":
+        changed = actual.replace(current_fragment, current_fragment * 2, 1)
+    elif mutation == "missing":
+        changed = actual.replace(current_fragment, b"", 1)
+    else:
+        changed = actual.replace(current_fragment, predecessor_fragment, 1)
+        changed += current_fragment
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _temporalscan_source_predecessor(path, changed)
+    previous, _ = _TEMPORALSCAN_PINS[path]
+    # Pin the edited bytes as current so only the fragment checks decide.
+    monkeypatch.setitem(
+        _TEMPORALSCAN_PINS, path, (previous, hashlib.sha256(changed).digest())
+    )
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _temporalscan_source_predecessor(path, changed)
