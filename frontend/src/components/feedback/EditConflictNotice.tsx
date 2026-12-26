@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef } from "react"
 import { useTranslation } from "react-i18next"
 
+import SmartImage from "@/components/media/SmartImage"
 import { Button } from "@/components/ui/Button"
 import type { EditConflictState } from "@/hooks/useEditConflict"
 
@@ -103,8 +104,9 @@ export function EditConflictNotice<Latest>({
                     {!field.value ? (
                       t("editConflict.empty")
                     ) : field.image ? (
-                      <img
-                        src={field.value}
+                      // Stored paths load through the image proxy, as the form's preview does.
+                      <SmartImage
+                        srcRaw={field.value}
                         alt={t("editConflict.imageAlt")}
                         className="mt-1 max-h-32 rounded-lg border border-border-subtle"
                       />

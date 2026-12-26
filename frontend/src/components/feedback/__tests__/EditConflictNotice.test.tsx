@@ -89,9 +89,9 @@ describe("EditConflictNotice", () => {
     const values = screen.getAllByRole("definition")
     expect(values[0]).toHaveTextContent("Their title")
     expect(values[2]).toHaveTextContent("Empty")
-    expect(
-      within(values[3]!).getByRole("img", { name: "Image of the new version" })
-    ).toHaveAttribute("src", "/static/poster.jpg")
+    // Stored paths are served by the image proxy of the API, not by the web app.
+    const image = within(values[3]!).getByRole("img", { name: "Image of the new version" })
+    expect(image.getAttribute("src")).toMatch(/\/api\/v1\/img\/static\/poster\.jpg$/)
     expect(screen.queryByText(/another field was changed/)).not.toBeInTheDocument()
 
     await user.click(
