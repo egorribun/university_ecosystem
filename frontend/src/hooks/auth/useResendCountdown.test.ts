@@ -47,6 +47,12 @@ describe("useResendCountdown", () => {
     expect(result.current).toBe(0)
   })
 
+  it("starts no timer while there is nothing to count", () => {
+    renderHook(() => useResendCountdown(null))
+
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
   it("measures a new deadline from the current time", () => {
     const { result, rerender } = renderHook(({ at }) => useResendCountdown(at), {
       initialProps: { at: "2026-12-13T12:00:01Z" as string | null },

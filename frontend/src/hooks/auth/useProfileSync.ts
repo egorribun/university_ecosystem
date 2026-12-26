@@ -37,7 +37,7 @@ import { clearLegacyAccessToken } from "./legacyTokenCleanup"
 import { startProfileBootstrap } from "./profileBootstrapActivity"
 import { logError, logWarning } from "@/app/logger"
 import { extractApiError } from "@/utils/error"
-import { isLhciSignedOutPath, isLhciSignedOutRender } from "@/utils/lhciAuth"
+import { isLhciSignedOutRender } from "@/utils/lhciAuth"
 import {
   captureSessionEpoch,
   invalidateSessionEpoch,
@@ -74,18 +74,14 @@ const PROFILE_CACHE_TTL_MS = 5 * 60 * 1000
 const PROFILE_BROADCAST_CHANNEL = "ecosystem.profile.sync"
 const PROFILE_CACHE_HEADER = "X-Profile-Cache-Envelope"
 
-type ProfileSyncState = {
-  user: UserState
-  revision: number | null
-  persist: boolean
-  cancelCurrentUserQuery: boolean
-}
+type ProfileSyncState =
+  // The initial snapshot: no action produced it, so it has nothing to persist or cancel.
+  | { user: UserState; revision: null }
+  | { user: UserState; revision: symbol; persist: boolean; cancelCurrentUserQuery: boolean }
 
 type ProcessedProfileCommit = {
-  revision: number
+  revision: symbol
   user: UserState
-  persist: boolean
-  cancelCurrentUserQuery: boolean
 }
 
 export const currentUserQueryKey = ["users", "me"] as const
@@ -1111,10 +1107,6 @@ export const useProfileSync = (
 ) => {
   const queryClient = useQueryClient()
   const bootstrapQueryScope = useId()
-  // Select the synchronous client commit boundary at render time so SSR uses
-  // a passive effect while browser commits publish auth/cache ownership before
-  // the next paint.
-  const useProfileCommitEffect = typeof window === "undefined" ? useEffect : useLayoutEffect
   const [profileSyncState, setProfileSyncState] = useState<ProfileSyncState>(() => {
     let initialUser: UserState
     // Keep this guard directly in the React initializer. Vite/Rolldown can
@@ -1134,12 +1126,7 @@ export const useProfileSync = (
         ssrAuthHint,
       })
     }
-    return {
-      user: initialUser,
-      revision: null,
-      persist: false,
-      cancelCurrentUserQuery: false,
-    }
+    return { user: initialUser, revision: null }
   })
   const [committedUserState, setCommittedUserState] = useState<UserState>(
     () => profileSyncState.user
@@ -1149,12 +1136,13 @@ export const useProfileSync = (
   const userStateRef = useRef<UserState>(profileSyncState.user)
   const committedUserRef = useRef<UserState>(profileSyncState.user)
   const processedProfileCommitRef = useRef<ProcessedProfileCommit | null>(null)
-  // This is the last profile revision that actually committed to React.
-  const profileRevisionRef = useRef(0)
-  // Allocates stable action IDs without treating a suspended update as committed.
-  const profileRevisionSequenceRef = useRef(0)
-  const profileEpochRef = useRef(0)
-  const profileRequestRevisionRef = useRef(0)
+  // Revisions and owners are only ever compared for identity, so each one is a
+  // fresh symbol. This is the last profile revision that actually committed to React.
+  const profileRevisionRef = useRef<symbol | null>(null)
+  // The latest allocated action ID, so a suspended update is not taken as committed.
+  const profileRevisionSequenceRef = useRef<symbol | null>(null)
+  // Replaced whenever the running profile requests and reads lose their owner.
+  const profileOwnershipRef = useRef<symbol | null>(null)
   const userState = profileSyncState.user
   const pendingMfaRef = useRef<PendingMfaState | null>(pendingMfaState)
   const [bootstrapPending, setBootstrapPending] = useState(true)
@@ -1209,16 +1197,17 @@ export const useProfileSync = (
       }: {
         persist: boolean
         cancelCurrentUserQuery?: boolean
-        expectedRevision?: number
+        expectedRevision?: symbol | null
         forceCommit?: boolean
       }
     ) => {
       // Allocate an action ID, but advance the committed revision only from the
       // layout effect below. A transition that suspends or is abandoned must not
       // invalidate cache reads owned by the still-committed profile.
-      const revision = ++profileRevisionSequenceRef.current
+      const revision = Symbol()
+      profileRevisionSequenceRef.current = revision
       setProfileSyncState((previous: ProfileSyncState) => {
-        if (expectedRevision !== undefined && (previous.revision ?? 0) !== expectedRevision) {
+        if (expectedRevision !== undefined && previous.revision !== expectedRevision) {
           return previous
         }
         const next =
@@ -1260,13 +1249,13 @@ export const useProfileSync = (
 
       // Read from the ref for initialization
       const signingKey = sessionSigningKeyRef.current
-      const epoch = profileEpochRef.current
+      const ownership = profileOwnershipRef.current
       const generation = getBrowserSessionGeneration()
       const revision = profileRevisionRef.current
       if (signingKey) {
         const isCurrent = () =>
           active &&
-          epoch === profileEpochRef.current &&
+          ownership === profileOwnershipRef.current &&
           generation === getBrowserSessionGeneration() &&
           revision === profileRevisionRef.current &&
           signingKey === sessionSigningKeyRef.current
@@ -1324,7 +1313,6 @@ export const useProfileSync = (
       // An authoritative local 401 invalidates the shared browser cache before
       // cross-tab listeners can enqueue their non-persisting logout updates.
       if (persist) clearProfileCacheStorage("unauthorized")
-      profileRequestRevisionRef.current += 1
       // Replace AbortController.abort() with
       // queryClient.cancelQueries. Was: `controller?.abort()` cancelling
       // the activeRequestRef-tracked controller. Now: the bridged
@@ -1333,7 +1321,7 @@ export const useProfileSync = (
       // CanceledError, swallowed by the auto-fetch catch block (isCancel
       // guard).
       invalidateSessionEpoch()
-      profileEpochRef.current += 1
+      profileOwnershipRef.current = Symbol()
       queryClient.cancelQueries({ queryKey: currentUserQueryKey }).catch(() => undefined)
       queryClient
         .cancelQueries({
@@ -1447,41 +1435,26 @@ export const useProfileSync = (
         actionSequence === profileRevisionSequenceRef.current &&
         revision === profileRevisionRef.current &&
         key === sessionSigningKeyRef.current
-      const isCurrent = () =>
-        active &&
-        ownsSession() &&
-        revision === profileRevisionRef.current &&
-        key === sessionSigningKeyRef.current
       const clearCurrentProfile = () =>
         applyUserState(null, {
           ...noPersistenceOptions,
           expectedRevision: revision,
           forceCommit: true,
         })
-      const cached = await readCachedUserAsync(key, isCurrent)
-      const sessionIsCurrent = isCurrent()
-      if (!sessionIsCurrent) {
-        let storageUnavailable: boolean
-        try {
-          const storage = globalThis.localStorage
-          if (!storage) {
-            storageUnavailable = true
-          } else {
-            storage.getItem(PROFILE_CACHE_STORAGE_KEY)
-            storageUnavailable = false
-          }
-        } catch {
-          storageUnavailable = true
-        }
+      const cached = await readCachedUserAsync(key)
+      if (!isLocallyCurrent()) return
+      if (!ownsSession()) {
         // Unavailable storage can only invalidate this still-current local owner;
         // it can never authorize restoring a positive snapshot from the read.
-        if (!storageUnavailable || !isLocallyCurrent()) return
-        // Cache deletion is a profile transition. Let the committed-state
-        // effect publish null and retire the query data at one commit point.
-        clearCurrentProfile()
+        try {
+          globalThis.localStorage.getItem(PROFILE_CACHE_STORAGE_KEY)
+        } catch {
+          // Cache deletion is a profile transition. Let the committed-state
+          // effect publish null and retire the query data at one commit point.
+          clearCurrentProfile()
+        }
         return
       }
-      if (!isLocallyCurrent()) return
       if (!cached) {
         clearCurrentProfile()
         return
@@ -1568,8 +1541,9 @@ export const useProfileSync = (
     }
   }, [applyUserState, handleUnauthorized, queryClient, sessionSigningKeyRef, updatePendingMfa])
 
-  useProfileCommitEffect(() => {
-    const { revision, persist, cancelCurrentUserQuery } = profileSyncState
+  // Publishes auth and cache ownership before the next paint.
+  useLayoutEffect(() => {
+    const { revision } = profileSyncState
     // Action IDs are allocated when updates are queued, but React may commit a
     // rebased transition after a later-numbered synchronous update. Allocation
     // order therefore does not determine the committed profile order.
@@ -1606,10 +1580,8 @@ export const useProfileSync = (
           exact: true,
         })
       }
-      const publishProfileSnapshot =
-        revision !== null ||
-        userState !== null ||
-        (cachedProfile != null && cachedPlaceholder && !removeStaleProfile)
+      // Without a revision and a user, a cached placeholder is the only snapshot to replace.
+      const publishProfileSnapshot = revision !== null || userState !== null || cachedPlaceholder
       return setQueryCacheIdentity(owner, () => {
         // An empty initial auth state has no profile snapshot to publish. Keeping
         // the query absent distinguishes it from an explicit committed logout.
@@ -1619,31 +1591,28 @@ export const useProfileSync = (
       })
     }
 
-    if (revision === null) {
+    if (profileSyncState.revision === null) {
       publishCommittedCacheOwner(getConfirmedUserId({ user: userState, loading: false }))
       return
     }
 
+    const { persist, cancelCurrentUserQuery } = profileSyncState
     const processed = processedProfileCommitRef.current
     if (
       processed !== null &&
-      processed.revision === revision &&
-      processed.persist === persist &&
-      processed.cancelCurrentUserQuery === cancelCurrentUserQuery &&
+      processed.revision === profileSyncState.revision &&
       areDeepEqual(processed.user, userState)
     ) {
       return
     }
     const committedProfile: ProcessedProfileCommit = {
-      revision,
+      revision: profileSyncState.revision,
       user: userState,
-      persist,
-      cancelCurrentUserQuery,
     }
     processedProfileCommitRef.current = committedProfile
 
     if (cancelCurrentUserQuery) {
-      profileRequestRevisionRef.current += 1
+      profileOwnershipRef.current = Symbol()
       // Retire only the exact current-profile request after the new profile
       // revision commits. TanStack cancellation prevents a late queryFn result
       // from entering the cache even when the underlying transport ignores its
@@ -1662,7 +1631,7 @@ export const useProfileSync = (
     const owner = getConfirmedUserId({ user: userState, loading: false })
     const cacheOwnerWillChange = getQueryCacheIdentity() !== owner
     if (previousUser?.id !== userState?.id) {
-      if (previousUser !== null) profileEpochRef.current += 1
+      if (previousUser !== null) profileOwnershipRef.current = Symbol()
       // When the owner changes, identity publication clears all registered
       // clients. For placeholder-only changes, clear this client before the
       // new current-user snapshot is published below.
@@ -1682,7 +1651,14 @@ export const useProfileSync = (
           ownsPersistSession()
       )
     }
-  }, [bootstrapQueryScope, committedUserState, profileSyncState, queryClient, sessionSigningKeyRef])
+  }, [
+    bootstrapQueryScope,
+    committedUserState,
+    profileSyncState,
+    queryClient,
+    sessionSigningKeyRef,
+    userState,
+  ])
 
   useEffect(() => {
     // LHCI auth mock. scripts/run-lhci.mjs builds with
@@ -1693,7 +1669,7 @@ export const useProfileSync = (
     // sees isAuth=true. Tree-shakes in prod (CI builds without the flag).
     if (import.meta.env.VITE_LHCI === "true") {
       if (
-        !isLhciSignedOutPath(window.location?.pathname ?? "/") &&
+        !isLhciSignedOutRender(window.location?.pathname, undefined) &&
         userStateRef.current?.id !== "lhci-mock-user"
       ) {
         setUser(buildLhciMockUser())
@@ -1749,14 +1725,11 @@ export const useProfileSync = (
         queryKey: [...CURRENT_USER_BOOTSTRAP_QUERY_KEY, bootstrapQueryScope],
       })
       .catch(() => undefined)
-    const epoch = profileEpochRef.current
-    const requestRevision = profileRequestRevisionRef.current
+    const ownership = profileOwnershipRef.current
     let bootstrapQueryKey: readonly unknown[] | undefined
     let generation = getBrowserSessionGeneration()
     const ownsLocalProfile = () =>
-      mountedRef.current === true &&
-      profileEpochRef.current === epoch &&
-      profileRequestRevisionRef.current === requestRevision
+      mountedRef.current === true && profileOwnershipRef.current === ownership
     const ownsProfile = () => ownsLocalProfile() && generation === getBrowserSessionGeneration()
     ;(async () => {
       try {
@@ -1764,11 +1737,8 @@ export const useProfileSync = (
         // A cold bootstrap has no committed owner yet, so fetch to an ephemeral,
         // non-persisted key and publish users/me only from the committed effect.
         const currentUserOptions = currentUserQueryOptions()
-        const currentIdentity = getConfirmedUserId({
-          user: userStateRef.current,
-          loading: false,
-        })
-        const expectedOwner = currentIdentity ?? getQueryCacheIdentity()
+        // The commit effect has already published the current user's identity.
+        const expectedOwner = getQueryCacheIdentity()
         const cachedProfile = queryClient.getQueryData<UserState>(currentUserQueryKey)
         if (
           cachedProfile !== undefined &&
@@ -1800,8 +1770,6 @@ export const useProfileSync = (
             ...CURRENT_USER_BOOTSTRAP_QUERY_KEY,
             bootstrapQueryScope,
             crypto.randomUUID(),
-            epoch,
-            requestRevision,
           ] as const
           bootstrapQueryKey = requestBootstrapKey
           profile = await queryClient.fetchQuery({

@@ -858,6 +858,7 @@ class NatsTaskBroker:
                                                     request_container
                                                 ),
                                                 remove_depends=True,
+                                                is_async=True,
                                             )
                                             await wrapped(*args, **kwargs)  # noqa: B023
                                         else:

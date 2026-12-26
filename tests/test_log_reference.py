@@ -86,3 +86,10 @@ def test_reference_uses_symmetric_secret_key_independent_of_jwt_signing_pem(
 
     monkeypatch.setattr(module.settings, "secret_key", "symmetric-hmac-key-two")
     assert log_reference("group-participant", identifier) != ref_a
+
+
+def test_reference_keeps_its_published_form(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Operators recompute references, so the derivation must not drift."""
+    monkeypatch.setattr(module.settings, "secret_key", "test-secret-one")
+
+    assert log_reference("chat-message", "room", 42) == "chat-message:fnloadliipjodlpf"

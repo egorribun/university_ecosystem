@@ -342,6 +342,34 @@ async def test_register_session_caches_only_a_session_with_a_whole_second_left(
     assert await client.ttl("session:jti-ttl") == 1
 
 
+@pytest.mark.asyncio
+async def test_service_revocation_removes_the_cached_session(monkeypatch) -> None:
+    cache_url = "redis://session-cache.test/0"
+    cache = FakeRedis(decode_responses=True)
+    revocation = FakeRedis(decode_responses=True)
+    set_rate_limit_client_factory(lambda redis_url: cache)
+
+    async def revocation_client() -> FakeRedis:
+        return revocation
+
+    monkeypatch.setattr(service_rs, "get_revocation_redis_client", revocation_client)
+    service = service_rs.RedisSessionService(redis_url=cache_url)
+    jti = "session-to-revoke"
+
+    try:
+        await service.create_session(jti, uuid4(), None, None)
+        assert await service.get_session(jti) is not None
+
+        await service.revoke_session(jti)
+
+        assert await service.get_session(jti) is None
+    finally:
+        set_rate_limit_client_factory(None)
+        await cache.aclose()
+        await revocation.aclose()
+
+
+@pytest.mark.asyncio
 async def test_the_null_backend_revokes_with_the_expiry_of_the_session(monkeypatch):
     revoke = AsyncMock()
     monkeypatch.setattr(service_rs.RedisSessionService, "revoke_session", revoke)

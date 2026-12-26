@@ -605,7 +605,7 @@ class PrometheusRequestMetricsMiddleware:
 
         start = time.perf_counter()
         status_code = "500"
-        method = str(scope.get("method", "GET")).upper()
+        method = scope["method"].upper()
 
         async def _send_metrics(message: Message) -> None:
             nonlocal status_code
@@ -685,7 +685,7 @@ def _is_authorized(request: Request) -> bool:
 
     encoded = header[6:].strip()
     try:
-        decoded = base64.b64decode(encoded, validate=True).decode("utf-8")
+        decoded = base64.b64decode(encoded, validate=True).decode()
     except (
         Exception
     ):  # RZ-22-01-JUSTIFIED: fail-closed auth — invalid base64 returns False
@@ -694,10 +694,8 @@ def _is_authorized(request: Request) -> bool:
     if not _:
         return False
     return hmac.compare_digest(
-        provided_username.encode("utf-8"), username.encode("utf-8")
-    ) and hmac.compare_digest(
-        provided_password.encode("utf-8"), password.encode("utf-8")
-    )
+        provided_username.encode(), username.encode()
+    ) and hmac.compare_digest(provided_password.encode(), password.encode())
 
 
 def _iter_allowlist() -> Iterable[str]:
@@ -708,14 +706,11 @@ def _iter_allowlist() -> Iterable[str]:
 
 
 def _is_loopback_value(value: str) -> bool:
+    # ip_network also reads every single address, so only names fail here.
     try:
         network = ip_network(value, strict=False)
     except ValueError:
-        try:
-            address = ip_address(value)
-        except ValueError:
-            return value.lower() in _LOOPBACK_HOSTNAMES
-        return address.is_loopback
+        return value.lower() in _LOOPBACK_HOSTNAMES
     return network.is_loopback
 
 

@@ -667,3 +667,34 @@ def test_enforce_profile_cache_integrity_errors():
         with pytest.raises(HTTPException) as exc:
             users_api._enforce_profile_cache_integrity(req5)
         assert exc.value.status_code == 400
+
+
+def test_a_truncated_profile_cache_signature_is_invalid() -> None:
+    payload = {"version": 1, "expiresAt": 0, "data": {}}
+    digest = hmac.new(
+        b"profile-hmac",
+        json.dumps(payload, separators=(",", ":")).encode(),
+        hashlib.sha256,
+    ).digest()
+    signature = base64.b64encode(digest).decode("ascii")
+
+    def request_with(value: str) -> Request:
+        envelope = json.dumps(payload | {"signature": value})
+        header = users_api.PROFILE_CACHE_HEADER.encode()
+        request = Request(
+            {
+                "type": "http",
+                "query_string": b"",
+                "headers": [(header, envelope.encode())],
+            }
+        )
+        request.state.active_session = MagicMock(signing_key="profile-hmac")
+        return request
+
+    users_api._enforce_profile_cache_integrity(request_with(signature))
+    with pytest.raises(HTTPException) as caught:
+        users_api._enforce_profile_cache_integrity(request_with(signature[:-1]))
+
+    assert caught.value.detail == translate(
+        "errors.profile_cache.invalid_signature", locale="en"
+    )

@@ -465,6 +465,18 @@ async def test_mfa_export_summary_orders_by_created_at_before_id(
         "older-larger-id",
         "newer-smaller-id",
     ]
+    older = {
+        key: value.replace(tzinfo=None) if isinstance(value, datetime) else value
+        for key, value in enrollments[0].items()
+    }
+    assert older == {
+        "id": larger_id,
+        "label": "older-larger-id",
+        "is_active": True,
+        "confirmed_at": earlier_time.replace(tzinfo=None),
+        "revoked_at": None,
+        "created_at": earlier_time.replace(tzinfo=None),
+    }
 
 
 def test_factory_binds_the_repository_to_the_given_session():
@@ -945,3 +957,35 @@ async def test_notifications_of_one_moment_come_newest_identifier_first(
         _repository_test_uuid(202),
         _repository_test_uuid(201),
     ]
+
+
+@pytest.mark.asyncio
+async def test_email_lookups_ignore_case_and_return_only_that_account(
+    db_session, user_factory
+):
+    owner = await user_factory(email="Owner.Mixed@Example.com")
+    other = await user_factory(email="other.account@example.com")
+    repo = UserRepository(db_session)
+
+    typed = "  owner.MIXED@example.COM "
+    assert (await repo.get_by_email(typed)).id == owner.id
+    assert (await repo.get_auth_by_email(typed)).id == owner.id
+    assert await repo.get_by_email("nobody@example.com") is None
+    assert await repo.get_auth_by_email("nobody@example.com") is None
+    assert [u.id for u in await repo.get_users_by_ids([other.id])] == [other.id]
+
+
+@pytest.mark.asyncio
+async def test_email_is_taken_only_by_another_account(db_session, user_factory):
+    owner = await user_factory(email="Taken.Address@Example.com")
+    other = await user_factory(email="second.address@example.com")
+    repo = UserRepository(db_session)
+    typed = "taken.ADDRESS@example.COM"
+
+    assert await repo.check_email_exists(typed) is True
+    assert await repo.check_email_exists("free@example.com") is False
+    assert await repo.check_email_exists(typed, exclude_user_id=owner.id) is False
+    assert await repo.check_email_exists(typed, exclude_user_id=str(owner.id)) is False
+    assert await repo.check_email_exists(typed, exclude_user_id=other.id) is True
+    assert await repo.check_email_exists(typed, exclude_user_id=str(other.id)) is True
+    assert await repo.check_email_exists(typed, exclude_user_id="not-an-id") is False

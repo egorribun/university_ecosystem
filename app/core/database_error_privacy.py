@@ -15,28 +15,23 @@ and offline tools such as Alembic import the logging module.
 
 from __future__ import annotations
 
+import errno
 import re
-from datetime import datetime
+import socket
+import ssl
 from typing import Any
 
 from sqlalchemy.exc import StatementError
 
 _DRIVER_MODULES = ("psycopg", "asyncpg", "sqlite3", "sqlalchemy.dialects")
 
-# The text of an SQLAlchemy or driver error starts here: from this point on a
-# quoted text is a value unless it names a part of the schema.
+# The classes that SQLAlchemy, psycopg and asyncpg put before the message of a
+# database. What follows them may hold values, quoted or not.
 _DATABASE_ERROR = re.compile(
-    r"\((?:psycopg|sqlite3|sqlalchemy)\.[\w.]+\) "
-    r"|<class \\?'asyncpg\."
-    r"|\b(?:psycopg\.errors|asyncpg\.exceptions(?:\._base)?|sqlalchemy\.exc)\.\w+: "
+    r"(?:\((?:psycopg|sqlite3|sqlalchemy)\.[\w.]+\) "
+    r"|<class \\?'asyncpg\.[\w.]+\\?'>(?:: )?"
+    r"|\b(?:psycopg\.errors|asyncpg\.exceptions(?:\._base)?|sqlalchemy\.exc)\.\w+: )+"
 )
-# A quotation mark; an apostrophe inside a word is not one.
-_QUOTE = re.compile(r"""\\?"|«|(?<![^\W\d_])\\?'""")
-# What a quote follows when it does not open a value: the name of a part of the
-# schema, the class of an exception or the file of a traceback line.
-_NAME_FOLLOWS = re.compile(r"(?:\b(?:constraint|relation|table|column|File)|<class) $")
-# The quote that opens the text inside a representation: ``Error('...``.
-_REPR_OPENING = re.compile(r"\w\($")
 # What follows each of these is, or may be, a value, in any text.
 _VALUE_FOLLOWS = re.compile(
     r"(?:DETAIL|CONTEXT):  "
@@ -48,45 +43,24 @@ _VALUE_FOLLOWS = re.compile(
     r"|malformed [a-z]{1,20} literal: "
     r"""|(?:^|(?<=[:)] )|(?<=\(['"]))value (?=")"""
 )
-# The statement SQLAlchemy appends, also inside a representation.
-_STATEMENT = re.compile(r"(?:\n|\\n)\[SQL:")
-
-
-def _quoted_value_start(text: str, position: int, end: int) -> int:
-    """Where the first quoted value between the two positions begins, else end."""
-    while (quote := _QUOTE.search(text, position, end)) is not None:
-        before = text[max(0, quote.start() - 16) : quote.start()]
-        position = quote.end()
-        if _NAME_FOLLOWS.search(before):
-            closing = text.find(quote.group(), position, end)
-            if closing < 0:
-                return position
-            position = closing + len(quote.group())
-        elif not _REPR_OPENING.search(before):
-            return position
-    return end
 
 
 def hide_database_values(text: str, *, from_database: bool = False) -> str:
     """Cut a database error text where its values begin.
 
-    A value may hold line breaks and anything else, so only the statement that
-    SQLAlchemy appends, the last ``[SQL:`` block, is kept after the cut.
-    ``from_database`` says that the whole text is a database message.
+    A database can write a stored value anywhere in its message and with any
+    punctuation, so no part of a message is kept: the cut follows the class of
+    the error. ``from_database`` says that the whole text is a database message.
+    Nothing after the cut is kept, the appended statement included.
     """
+    if from_database:
+        return "[REDACTED]" if text else text
     error = _DATABASE_ERROR.search(text)
-    statements = [match.start() for match in _STATEMENT.finditer(text)]
-    end = statements[-1] if statements else len(text)
-    start = 0 if from_database else None if error is None else error.end()
-    cut = end if start is None else _quoted_value_start(text, start, end)
+    cut = None if error is None or error.end() == len(text) else error.end()
     heading = _VALUE_FOLLOWS.search(text)
-    if heading is not None and heading.end() <= cut:
+    if heading is not None and (cut is None or heading.end() <= cut):
         cut = heading.end()
-        # The last statement block after this point is SQLAlchemy's own.
-        end = statements[-1] if statements and statements[-1] >= cut else len(text)
-    elif cut == end:
-        return text
-    return f"{text[:cut]}[REDACTED]{text[end:]}"
+    return text if cut is None else f"{text[:cut]}[REDACTED]"
 
 
 def is_database_type(name: str) -> bool:
@@ -94,11 +68,47 @@ def is_database_type(name: str) -> bool:
     return name.startswith(_DRIVER_MODULES)
 
 
+def _failure_kind(error: BaseException) -> str | None:
+    """Name a failure without SQLSTATE by its exception classes and errno.
+
+    The words are fixed here: the text of a driver may name a host, a user or a
+    database, so none of it is used.
+    """
+    chain: list[BaseException] = []
+    link: BaseException | None = error
+    while link is not None and link not in chain:
+        chain.append(link)
+        link = link.__cause__ or link.__context__
+    for item in chain:
+        name = type(item).__name__
+        # The order matters: these classes inherit from one another.
+        if isinstance(item, ssl.SSLError):
+            return "TLS failure"
+        if isinstance(item, socket.gaierror):
+            return "host name not resolved"
+        if isinstance(item, ConnectionRefusedError):
+            return "connection refused"
+        if isinstance(item, ConnectionError) or name == "ConnectionDoesNotExistError":
+            return "connection closed"
+        if isinstance(item, TimeoutError) or "Timeout" in name:
+            return "timeout"
+        code = item.errno if isinstance(item, OSError) else None
+        if code is not None and code in errno.errorcode:
+            return f"system error {errno.errorcode[code]}"
+    names = {type(item).__name__ for item in chain}
+    if "OperationalError" in names:
+        return "connection or server failure"
+    if "InterfaceError" in names:
+        return "driver interface failure"
+    return None
+
+
 def database_error_text(error: BaseException) -> str | None:
-    """Describe a database error without its message; ``None`` for other errors.
+    """Describe a database error by its fields; ``None`` for other errors.
 
     The class, SQLSTATE and the names of the constraint, table and column hold
-    no stored value. An error without SQLSTATE keeps its scrubbed message.
+    no stored value. The message is never read: an error without SQLSTATE also
+    gets the kind of its failure.
     """
     kind = type(error)
     if not (
@@ -121,16 +131,46 @@ def database_error_text(error: BaseException) -> str | None:
             if isinstance(value, str) and value:
                 fields[label] = value
                 break
+    name = type(driver).__name__
+    details = [f"{label} {value}" for label, value in fields.items()]
     if "SQLSTATE" not in fields:
-        return hide_database_values(str(error), from_database=True)
-    described = ", ".join(f"{label} {value}" for label, value in fields.items())
-    return f"{type(driver).__name__}: {described}"
+        kind_of_failure = _failure_kind(driver)
+        if kind_of_failure:
+            details.append(kind_of_failure)
+    return f"{name}: {', '.join(details)}" if details else name
+
+
+def database_error_texts(error: BaseException) -> list[str]:
+    """Describe every database error that ``error`` is, wraps or groups."""
+    found: dict[str, None] = {}
+    pending: list[BaseException | None] = [error]
+    seen: set[int] = set()
+    while pending:
+        item = pending.pop(0)
+        if item is None or id(item) in seen:
+            continue
+        seen.add(id(item))
+        described = database_error_text(item)
+        if described is not None:
+            found[described] = None
+        pending += [item.__cause__, item.__context__]
+        if isinstance(item, BaseExceptionGroup):
+            pending += item.exceptions
+    return list(found)
 
 
 def safe_error_text(error: BaseException) -> str:
-    """The text of an error that may be stored or shown."""
+    """The text of an error that may be stored or shown.
+
+    The fields of a wrapped database error stand before the text, so that a
+    later cut of the same text keeps them.
+    """
     described = database_error_text(error)
-    return hide_database_values(str(error)) if described is None else described
+    if described is not None:
+        return described
+    text = hide_database_values(str(error))
+    wrapped = database_error_texts(error)
+    return f"{'; '.join(wrapped)} | {text}" if wrapped else text
 
 
 def _copy_without_values(value: Any, copies: dict[int, Any]) -> Any:
@@ -140,8 +180,6 @@ def _copy_without_values(value: Any, copies: dict[int, Any]) -> Any:
 
     if isinstance(value, str):
         return hide_database_values(value)
-    if value is None or isinstance(value, bool | int | float | datetime):
-        return value
     if isinstance(value, AnnotatedValue):
         return AnnotatedValue(_copy_without_values(value.value, copies), value.metadata)
     if id(value) in copies:
@@ -169,8 +207,17 @@ def _copy_without_values(value: Any, copies: dict[int, Any]) -> Any:
 
 
 def hide_database_values_in_event(event: Any, hint: Any) -> Any:
-    """Sentry event processor: the same cut for every text of an event."""
-    return _copy_without_values(event, {})
+    """Sentry event processor: the same cut for every text of an event.
+
+    The cut leaves no database message, so the fields of the captured error are
+    added: they name the constraint, table and column.
+    """
+    cleaned = _copy_without_values(event, {})
+    error = hint.get("exc_info", (None, None))[1]
+    described = [] if error is None else database_error_texts(error)
+    if described:
+        cleaned.setdefault("extra", {})["database_error"] = "; ".join(described)
+    return cleaned
 
 
 def register_sentry_processor() -> None:

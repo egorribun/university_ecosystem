@@ -1,13 +1,17 @@
 """Closure tests for notification retention cleanup branches."""
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 from uuid import uuid4
 
 import pytest
+from sqlalchemy import select
 
+from app.models import Notification, NotificationDelivery
+from app.services.notifications import cleanup
 from app.services.notifications.cleanup import cleanup_stale_notifications
+from tests.helpers.log_events import captured_log_events
 
 
 async def test_cleanup_stale_notifications_uses_default_batch_size(monkeypatch):
@@ -156,3 +160,80 @@ async def test_unsupported_retention_dialect_fails_before_database_work():
     db.scalars.assert_not_awaited()
     db.execute.assert_not_awaited()
     db.commit.assert_not_awaited()
+
+
+async def test_retention_removes_only_what_is_older_than_the_window_and_reports_it(
+    db_session, user_factory, monkeypatch
+):
+    now = datetime(2027, 3, 31, 12, 0, tzinfo=UTC)
+    cutoff = datetime(2027, 3, 1, 12, 0, tzinfo=UTC)
+    older = cutoff - timedelta(seconds=1)
+    user = await user_factory()
+
+    def _notification(**values):
+        return Notification(
+            id=uuid4(), user_id=user.id, title="t", body="b", type="system", **values
+        )
+
+    read_old = _notification(created_at=older, read=True)
+    opened_old = _notification(created_at=older, read=False, read_at=older)
+    unread_old = _notification(created_at=older, read=False)
+    read_on_the_boundary = _notification(created_at=cutoff, read=True)
+    db_session.add_all([read_old, opened_old, unread_old, read_on_the_boundary])
+    attempts = [
+        NotificationDelivery(
+            id=uuid4(),
+            notification_id=unread_old.id,
+            notification_created_at=older,
+            channel="push",
+            status="delivered",
+            attempted_at=attempted_at,
+        )
+        for attempted_at in (older, older - timedelta(days=1), cutoff)
+    ]
+    db_session.add_all(attempts)
+    kept_notifications = {unread_old.id, read_on_the_boundary.id}
+    kept_attempt = attempts[2].id
+    await db_session.commit()
+    monkeypatch.setattr(cleanup.settings, "notifications_retention_batch_size", 1)
+
+    with captured_log_events(cleanup) as events:
+        result = await cleanup_stale_notifications(
+            db=db_session, retention_days=30, now=now
+        )
+
+    assert result == (2, 2)
+    remaining = (await db_session.scalars(select(Notification.id))).all()
+    assert set(remaining) == kept_notifications
+    assert (await db_session.scalars(select(NotificationDelivery.id))).all() == [
+        kept_attempt
+    ]
+    assert [
+        (event["event"], event["log_level"], event["positional_args"])
+        for event in events
+    ] == [
+        (
+            "Removed %s notifications and %s deliveries older than %s days",
+            "info",
+            (2, 2, 30),
+        )
+    ]
+
+
+@pytest.mark.parametrize("configured", [0, -5, None])
+async def test_unusable_batch_size_falls_back_to_five_hundred(monkeypatch, configured):
+    db = AsyncMock()
+    db.get_bind = MagicMock()
+    db.get_bind.return_value.dialect.name = "sqlite"
+    empty = MagicMock()
+    empty.all.return_value = []
+    db.scalars = AsyncMock(return_value=empty)
+    monkeypatch.setattr(
+        "app.services.notifications.cleanup.settings",
+        SimpleNamespace(notifications_retention_batch_size=configured),
+    )
+
+    await cleanup_stale_notifications(db=db, retention_days=30)
+
+    for call in db.scalars.await_args_list:
+        assert 500 in call.args[0].compile().params.values()

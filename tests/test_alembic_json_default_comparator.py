@@ -169,3 +169,28 @@ def test_renders_both_sides_using_postgresql_dialect_rules(
     assert result is PriorityDispatchResult.STOP
     assert alter_op.existing_server_default is inspected_column.server_default
     assert alter_op.modify_server_default is False
+
+
+@pytest.mark.parametrize(
+    ("table", "column"),
+    [("push_subscriptions", "keys"), ("other_table", "topics")],
+    ids=["another-column", "another-table"],
+)
+def test_leaves_every_other_json_column_to_alembic(table: str, column: str) -> None:
+    autogen_context = AutogenContext(
+        MigrationContext.configure(dialect=postgresql.dialect())
+    )
+    alter_op = AlterColumnOp(table, column)
+
+    result = compare_json_server_default(
+        autogen_context,
+        alter_op,
+        None,
+        table,
+        column,
+        sa.Column(column, sa.JSON(), server_default="'[]'::json"),
+        sa.Column(column, sa.JSON(), server_default="'{}'::json"),
+    )
+
+    assert result is PriorityDispatchResult.CONTINUE
+    assert alter_op.modify_server_default is False

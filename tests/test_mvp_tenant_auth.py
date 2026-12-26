@@ -4,24 +4,30 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+from collections.abc import Callable, Iterator
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
+from sqlalchemy import update
 
+from app.core import tenant as tenant_module
 from app.core.config import settings
 from app.core.config.app_gen import AppGeneralSettings
 from app.core.middleware.tenant import TenantContextMiddleware
 from app.core.tenant import (
     bypass_rls_ctx,
+    canonical_tenant_id,
     get_current_tenant,
+    invalidate_mvp_tenant_cache,
     require_mvp_tenant,
     tenant_id_ctx,
 )
+from app.models.tenant import Tenant
 from app.services.session_service import SessionService
 
 
@@ -347,6 +353,188 @@ def test_mvp_bearer_token_validates_payload_and_checks_tenant_claim(
     assert ok.status_code == 200
     assert ok.json() == {"tenant": str(tenant)}
     assert denied.status_code == 401
+
+
+async def _add_tenant(db, *, active: bool = True) -> UUID:
+    tenant = Tenant(
+        id=uuid4(),
+        name=uuid4().hex,
+        slug=uuid4().hex,
+        domain=f"{uuid4().hex}.test",
+        is_active=active,
+    )
+    db.add(tenant)
+    await db.commit()
+    return tenant.id
+
+
+@pytest.fixture
+def operator(monkeypatch: pytest.MonkeyPatch) -> Iterator[Callable[[UUID], None]]:
+    """Configure one tenant as the operator tenant of the running request."""
+
+    def use(tenant_id: UUID) -> None:
+        monkeypatch.setattr(settings, "mvp_tenant_id", tenant_id)
+        # The test runs in a context of its own, so the scope dies with it.
+        tenant_id_ctx.set(str(tenant_id))
+
+    invalidate_mvp_tenant_cache()
+    yield use
+    invalidate_mvp_tenant_cache()
+
+
+class _Database:
+    """A real session's answers, seen through another engine binding."""
+
+    def __init__(self, session, **bind) -> None:
+        self._session = session
+        self.queries = 0
+        if bind:
+            self.bind = SimpleNamespace(**bind)
+
+    async def execute(self, statement):
+        self.queries += 1
+        return await self._session.execute(statement)
+
+
+def _refused_as_unavailable(refused: pytest.ExceptionInfo[HTTPException]) -> None:
+    assert refused.value.status_code == 503
+    assert refused.value.detail == "Tenant service unavailable"
+
+
+@pytest.mark.asyncio
+async def test_only_an_active_stored_tenant_serves_requests(
+    db_session, operator
+) -> None:
+    active = await _add_tenant(db_session)
+    disabled = await _add_tenant(db_session, active=False)
+
+    operator(active)
+    assert await require_mvp_tenant(db_session, use_cache=False) == active
+
+    for unusable in (disabled, uuid4()):
+        operator(unusable)
+        with pytest.raises(HTTPException) as refused:
+            await require_mvp_tenant(db_session, use_cache=False)
+        _refused_as_unavailable(refused)
+
+
+@pytest.mark.asyncio
+async def test_a_foreign_request_scope_is_told_the_service_is_unavailable(
+    db_session, operator
+) -> None:
+    operator(await _add_tenant(db_session))
+    token = tenant_id_ctx.set(str(uuid4()))
+    try:
+        with pytest.raises(HTTPException) as refused:
+            await require_mvp_tenant(db_session)
+    finally:
+        tenant_id_ctx.reset(token)
+
+    _refused_as_unavailable(refused)
+
+
+@pytest.mark.asyncio
+async def test_a_validated_tenant_is_cached_for_half_a_minute(
+    db_session, operator, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    clock = [1000.0]
+    monkeypatch.setattr(
+        tenant_module, "time", SimpleNamespace(monotonic=lambda: clock[0])
+    )
+    operator(await _add_tenant(db_session))
+    database = _Database(db_session)
+
+    queries = []
+    for now in (1000.0, 1029.5, 1030.0, 1030.5):
+        clock[0] = now
+        await require_mvp_tenant(database, use_cache=True)
+        queries.append(database.queries)
+
+    assert queries == [1, 1, 2, 2]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("environment", "queries"), [("testing", 2), ("production", 1)]
+)
+async def test_the_cache_is_off_in_tests_unless_asked_for(
+    db_session, operator, monkeypatch: pytest.MonkeyPatch, environment, queries
+) -> None:
+    operator(await _add_tenant(db_session))
+    database = _Database(db_session)
+    monkeypatch.setattr(settings, "environment", environment)
+
+    await require_mvp_tenant(database)
+    await require_mvp_tenant(database)
+
+    assert database.queries == queries
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("first", "second", "shared"),
+    [
+        ({"url": "db://one"}, {"url": "db://one"}, True),
+        ({"url": "db://one"}, {"url": "db://two"}, False),
+        ({"url": None}, {"url": None}, False),
+        ({"name": "one"}, {"name": "two"}, False),
+        ({}, {}, True),
+    ],
+    ids=["same-url", "other-url", "empty-urls", "no-url-at-all", "unbound"],
+)
+async def test_one_database_never_vouches_for_another(
+    db_session, operator, first, second, shared
+) -> None:
+    operator(await _add_tenant(db_session))
+    databases = [_Database(db_session, **first), _Database(db_session, **second)]
+
+    for database in databases:
+        await require_mvp_tenant(database, use_cache=True)
+
+    assert [database.queries for database in databases] == [1, 0 if shared else 1]
+
+
+@pytest.mark.asyncio
+async def test_a_tenant_that_disappears_is_forgotten_alone(
+    db_session, operator
+) -> None:
+    kept = await _add_tenant(db_session)
+    lost = await _add_tenant(db_session)
+    database = _Database(db_session)
+    for tenant_id in (kept, lost):
+        operator(tenant_id)
+        await require_mvp_tenant(database, use_cache=True)
+    await db_session.execute(
+        update(Tenant).where(Tenant.id == lost).values(is_active=False)
+    )
+    with pytest.raises(HTTPException):
+        await require_mvp_tenant(database, use_cache=False)
+    asked = database.queries
+
+    with pytest.raises(HTTPException):
+        await require_mvp_tenant(database, use_cache=True)
+    assert database.queries == asked + 1
+    operator(kept)
+    await require_mvp_tenant(database, use_cache=True)
+    assert database.queries == asked + 1
+
+
+@pytest.mark.asyncio
+async def test_the_whole_cache_can_be_dropped(db_session, operator) -> None:
+    operator(await _add_tenant(db_session))
+    database = _Database(db_session)
+    await require_mvp_tenant(database, use_cache=True)
+
+    invalidate_mvp_tenant_cache()
+    await require_mvp_tenant(database, use_cache=True)
+
+    assert database.queries == 2
+
+
+@pytest.mark.parametrize("value", ["not-a-uuid", "", None])
+def test_an_unusable_tenant_identity_is_named_as_such(value) -> None:
+    with pytest.raises(ValueError, match=r"^Invalid tenant identity$"):
+        canonical_tenant_id(value)
 
 
 def test_mvp_accepts_valid_gateway_signed_headers() -> None:

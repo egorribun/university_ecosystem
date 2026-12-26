@@ -531,3 +531,316 @@ async def test_reference_week_reminder_persists_once_for_real_campus_occurrence(
         await reminders.generate_schedule_reminders(db_session, window_minutes=10) == 0
     )
     await db_session.commit()
+
+
+# ---------------------------------------------------------------------------
+# the complete reminder built for one lesson
+# ---------------------------------------------------------------------------
+
+_START = dt.datetime(2026, 7, 23, 7, 0, tzinfo=dt.UTC)
+_WHEN = "23.07 · 10:00"
+
+
+def _algebra(**overrides):
+    values = {
+        "start_time": _START,
+        "lesson_type": "lecture",
+        "subject": "Algebra",
+        "teacher": "Ann",
+    }
+    values.update(overrides)
+    return _lesson(**values)
+
+
+def _default_data(**overrides):
+    data = {
+        "url": "/schedule",
+        "category": "schedule",
+        "lessonId": "lesson-1",
+        "subject": "Algebra",
+        "groupId": "group-1",
+        "lessonType": "Лекция",
+        "lessonTypeRaw": "lecture",
+        "teacher": "Ann",
+        "room": "101",
+        "startText": _WHEN,
+        "startsAt": "2026-07-23T07:00:00+00:00",
+        "startTimestamp": 1784790000,
+    }
+    data.update(overrides)
+    return data
+
+
+@pytest.fixture
+def campus_zone(monkeypatch):
+    monkeypatch.setattr(settings, "campus_timezone", "Europe/Moscow")
+
+
+@pytest.fixture
+def templates(monkeypatch, campus_zone):
+    """Record what the reminder asks its templates, with an exchangeable answer."""
+    seen = SimpleNamespace(calls=[], answer="real")
+    render = reminders.render_notification_template
+
+    def record(name, payload, *, locale=None):
+        seen.calls.append((name, dict(payload), locale))
+        if seen.answer == "real":
+            return render(name, payload, locale=locale)
+        return seen.answer
+
+    monkeypatch.setattr(reminders, "render_notification_template", record)
+    return seen
+
+
+def test_reminder_from_the_registered_template_in_both_languages(templates):
+    title, body, tag, data, titles, bodies, dedupe = (
+        reminders.build_schedule_reminder_message(_algebra(), locale="en")
+    )
+
+    english = f"Starts at: {_WHEN}\nLecture · room 101 · Ann · G-1"
+    russian = f"Начало: {_WHEN}\nЛекция · ауд. 101 · Ann · G-1"
+    assert (title, body) == ("Upcoming class: Algebra", english)
+    assert tag == dedupe == "schedule-reminder:lesson-1"
+    assert data == _default_data(lessonType="Lecture", room="room 101", group="G-1")
+    assert titles == {"ru": "Скоро пара: Algebra", "en": "Upcoming class: Algebra"}
+    assert bodies == {"ru": russian, "en": english}
+    assert templates.calls[0] == (
+        "schedule.reminder",
+        {
+            "subject": "Algebra",
+            "group": "G-1",
+            "lesson_type": "Lecture",
+            "teacher": "Ann",
+            "room": "101",
+            "starts_at": "2026-07-23T07:00:00+00:00",
+            "date": "23.07",
+            "time": "10:00",
+            "url": "/schedule",
+            "lesson_id": "lesson-1",
+        },
+        "en",
+    )
+    assert sorted(call[2] for call in templates.calls) == ["en", "ru"]
+
+
+def test_reminder_without_a_template_is_worded_from_the_lesson(templates):
+    templates.answer = None
+
+    title, body, tag, data, _titles, bodies, dedupe = (
+        reminders.build_schedule_reminder_message(_algebra(), locale="ru")
+    )
+
+    assert title == "Скоро пара: Algebra"
+    assert body == f"Начало: {_WHEN}\nЛекция · ауд. 101 · Ann"
+    assert tag == dedupe == "schedule-reminder:lesson-1:1784790000"
+    assert data == _default_data()
+    assert bodies["en"] == f"Starts at: {_WHEN}\nLecture · room 101 · Ann"
+
+
+def test_reminder_of_a_lesson_without_details(templates):
+    templates.answer = None
+    empty = _algebra(
+        id=None,
+        lesson_type=None,
+        subject=None,
+        group=None,
+        group_id=None,
+        teacher=None,
+        room=None,
+    )
+
+    title, body, tag, data, *_ = reminders.build_schedule_reminder_message(
+        empty, locale="en"
+    )
+
+    assert title == "Upcoming class"
+    assert body == f"Starts at: {_WHEN}\nCheck the schedule for details."
+    assert tag == "schedule-reminder:lesson:1784790000"
+    assert data == {
+        "url": "/schedule",
+        "category": "schedule",
+        "startText": _WHEN,
+        "startsAt": "2026-07-23T07:00:00+00:00",
+        "startTimestamp": 1784790000,
+    }
+    assert templates.calls[0][1]["group"] is None
+
+
+@pytest.mark.parametrize("room", ["Ауд. 5", "aud 5", "  ROOM 5"])
+def test_a_room_that_already_carries_its_label_is_not_labelled_again(templates, room):
+    templates.answer = None
+
+    body = reminders.build_schedule_reminder_message(_algebra(room=room), locale="en")[
+        1
+    ]
+
+    assert body == f"Starts at: {_WHEN}\nLecture · {room} · Ann"
+
+
+@pytest.mark.parametrize(
+    ("extra", "dedupe"),
+    [
+        ({"dedupeKey": "first", "dedupe_key": "second"}, "first"),
+        ({"dedupeKey": "", "dedupe_key": "second"}, "second"),
+        ({"dedupeKey": None, "dedupe_key": ""}, "own-tag"),
+    ],
+)
+def test_what_an_operator_template_says_wins(templates, extra, dedupe):
+    templates.answer = {
+        "title": "T",
+        "body": "B",
+        "tag": "own-tag",
+        "data": {"url": "/kept", "added": "a", "teacher": "", "room": None},
+        **extra,
+    }
+
+    title, body, tag, data, titles, bodies, key = (
+        reminders.build_schedule_reminder_message(_algebra(), locale="ru")
+    )
+
+    assert (title, body, tag, key) == ("T", "B", "own-tag", dedupe)
+    expected = _default_data(url="/kept", added="a")
+    del expected["teacher"], expected["room"]
+    assert data == expected
+    assert titles == {"ru": "T", "en": "T"}
+    assert bodies == {"ru": "B", "en": "B"}
+
+
+# ---------------------------------------------------------------------------
+# generating reminders for the lessons that are due
+# ---------------------------------------------------------------------------
+
+
+def _freeze(monkeypatch, now):
+    class _Clock(dt.datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return now.astimezone(tz)
+
+    clock = SimpleNamespace(**vars(dt))
+    clock.datetime = _Clock
+    monkeypatch.setattr(reminders, "dt", clock)
+
+
+def _weekly(group, subject, *, hour, minute=0):
+    start = dt.datetime(1970, 1, 8, hour, minute, tzinfo=dt.UTC)
+    return Schedule(
+        group_id=group.id,
+        subject=subject,
+        weekday="thursday",
+        parity="both",
+        start_time=start,
+        end_time=start + dt.timedelta(minutes=45),
+    )
+
+
+async def test_due_lessons_are_handed_over_once_per_group_with_students(
+    db_session, user_factory, monkeypatch, campus_zone
+):
+    # Wednesday 21:55 UTC is already Thursday on campus.
+    _freeze(monkeypatch, dt.datetime(2026, 7, 22, 21, 55, tzinfo=dt.UTC))
+    empty, full = Group(name="Empty"), Group(name="Full")
+    db_session.add(empty)
+    await db_session.flush()
+    db_session.add(full)
+    await db_session.flush()
+    student = (await user_factory(group_id=full.id)).id
+    due = _weekly(full, "Night lab", hour=1)
+    for row in (
+        _weekly(full, "Later", hour=15),
+        _weekly(empty, "Nobody", hour=1),
+        due,
+    ):
+        db_session.add(row)
+        await db_session.flush()
+    await db_session.commit()
+    locks = AsyncMock()
+    monkeypatch.setattr(reminders, "lock_notification_dedupe", locks)
+    tenants = []
+
+    async def create(db, **kwargs):
+        tenants.append(reminders.tenant_id_ctx.get())
+        create.calls.append(kwargs)
+        return len(kwargs["user_ids"])
+
+    create.calls = []
+    monkeypatch.setattr(reminders, "create_notifications_for_users", create)
+    tenant_before = reminders.tenant_id_ctx.get()
+
+    assert await reminders.generate_schedule_reminders(db_session) == 1
+
+    (sent,) = create.calls
+    expected = reminders.build_schedule_reminder_message(
+        due,
+        occurrence_at=dt.datetime(2026, 7, 23, 1, 0, tzinfo=ZoneInfo("Europe/Moscow")),
+    )
+    title, body, tag, data, titles, bodies, dedupe = expected
+    assert data["startsAt"] == "2026-07-23T01:00:00+03:00"
+    assert sent == {
+        "title": title,
+        "body": body,
+        "title_translations": titles,
+        "body_translations": bodies,
+        "type": "schedule.reminder",
+        "url": "/schedule",
+        "tag": tag,
+        "dedupe_key": dedupe,
+        "actions": [
+            {"action": "open-schedule", "title": "Open schedule", "url": "/schedule"}
+        ],
+        "payload_data": data,
+        "user_ids": [student],
+        "topic": "schedule.changed",
+        "push_via_outbox_only": True,
+        "user_filter": notifications_delivery.only_active_users,
+    }
+    assert tenants == [tenant_before]
+    awaited = {call.args for call in locks.await_args_list}
+    assert (db_session, dedupe) in awaited
+
+
+class _PostgresDouble:
+    """A database port that reports PostgreSQL and records tenant statements."""
+
+    def __init__(self, previous, *, restore_error=None):
+        self.bind = SimpleNamespace(dialect=SimpleNamespace(name="postgresql"))
+        self.previous = previous
+        self.restore_error = restore_error
+        self.parameters = []
+
+    async def execute(self, statement, parameters=None):
+        if parameters is None:
+            return SimpleNamespace(scalar_one_or_none=lambda: self.previous)
+        self.parameters.append(parameters)
+        if self.restore_error is not None:
+            raise self.restore_error
+        return None
+
+
+@pytest.mark.parametrize(("previous", "restored"), [(None, ""), ("abc", "abc")])
+async def test_the_database_tenant_is_put_back_after_the_scan(
+    monkeypatch, previous, restored
+):
+    port = _PostgresDouble(previous)
+    scan = AsyncMock(return_value=3)
+    monkeypatch.setattr(reminders, "_generate_schedule_reminders", scan)
+
+    assert await reminders.generate_schedule_reminders(port) == 3
+    scan.assert_awaited_once_with(port, window_minutes=6, tenant_scoped=True)
+    assert port.parameters == [{"tenant_id": restored}]
+
+
+async def test_a_failed_restore_is_noted_on_the_scan_error(monkeypatch):
+    port = _PostgresDouble("abc", restore_error=OSError("gone"))
+    monkeypatch.setattr(
+        reminders,
+        "_generate_schedule_reminders",
+        AsyncMock(side_effect=ValueError("scan failed")),
+    )
+
+    with pytest.raises(ValueError) as failed:
+        await reminders.generate_schedule_reminders(port)
+
+    assert failed.value.__notes__ == [
+        "Tenant context restoration failed; roll back the transaction"
+    ]

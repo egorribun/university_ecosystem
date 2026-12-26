@@ -167,6 +167,7 @@ async def test_delete_unreferenced_static_deletes_images_referenced_only_under_o
     for ref_url in (
         f"/static/other/copy-{FILENAME}",
         f"/static/copy-{FILENAME}",
+        "/static/unrelated.jpg",
     ):
         delete_file.reset_mock()
         session = _FakeSession([ref_url])

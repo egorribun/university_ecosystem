@@ -9,6 +9,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from fastapi import HTTPException
+from starlette.requests import Request
 
 from app.api import sessions
 from app.core.localization import translate
@@ -338,3 +339,61 @@ async def test_resolve_target_user_missing_admin_target_uses_requested_locale():
 
     assert exc.value.status_code == 404
     assert exc.value.detail == translate("errors.auth.user_not_found", locale="ru")
+
+
+def _scoped_request(*, headers=(), jti: object = None) -> Request:
+    request = Request(
+        {"type": "http", "method": "GET", "path": "/sessions", "headers": list(headers)}
+    )
+    if jti is not None:
+        request.state.active_session = SimpleNamespace(jti=jti)
+    return request
+
+
+@pytest.mark.parametrize(
+    ("header", "token"),
+    [
+        (b"Bearer abc", "abc"),
+        (b"bearer abc", "abc"),
+        (b"Bearer a b", "a b"),
+        (b"Bearer   ", None),
+        (b"Basic abc", None),
+    ],
+)
+def test_only_a_bearer_header_carries_a_token(header, token) -> None:
+    request = _scoped_request(headers=[(b"authorization", header)])
+
+    assert sessions._extract_token(request) == token
+
+
+def test_the_verified_session_names_itself_without_a_token() -> None:
+    assert sessions._extract_jti(_scoped_request(jti=" current ")) == "current"
+
+
+@pytest.mark.parametrize(
+    ("claim", "expected"), [("from-token", "from-token"), (5, None), ("", None)]
+)
+def test_a_token_names_a_session_only_with_a_non_empty_text(
+    monkeypatch, claim, expected
+) -> None:
+    monkeypatch.setattr(sessions, "decode_token", lambda _token: {"jti": claim})
+    request = _scoped_request(headers=[(b"authorization", b"Bearer abc")])
+
+    assert sessions._extract_jti(request) == expected
+
+
+async def test_a_missing_target_is_reported_in_english_too() -> None:
+    admin = SimpleNamespace(id=uuid.uuid4(), role=UserRole.ADMIN)
+
+    with pytest.raises(HTTPException) as refused:
+        await sessions._resolve_target_user(
+            user_repo=SimpleNamespace(get=AsyncMock(return_value=None)),
+            current_user=admin,
+            requested_user_id=uuid.uuid4(),
+            checker=_checker(is_admin=True),
+            request=_request(),
+            locale="en",
+        )
+
+    assert refused.value.status_code == 404
+    assert refused.value.detail == translate("errors.auth.user_not_found", locale="en")

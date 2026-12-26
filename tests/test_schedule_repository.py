@@ -1,7 +1,9 @@
 import uuid
 from datetime import UTC, datetime
+from types import SimpleNamespace
 
 import pytest
+from sqlalchemy import text, update
 
 import app.models as models
 from app.repositories.schedule_repository import GroupRepository, ScheduleRepository
@@ -114,3 +116,157 @@ async def test_schedule_repository_create_ensures_utc(db_session):
         assert item.start_time.tzinfo is not None
         assert item.start_time.utcoffset().total_seconds() == 0
     assert item.subject == "Chemistry"
+
+
+def _uid(number: int) -> uuid.UUID:
+    return uuid.UUID(int=(0xE << 124) + number)
+
+
+# id: (weekday, start hour). By weekday, then start: 2, 4, 3, 1, 5.
+_LESSONS = {
+    1: ("tuesday", 9),
+    2: ("monday", 12),
+    3: ("tuesday", 8),
+    4: ("monday", 15),
+    5: ("wednesday", 7),
+}
+_IN_ORDER = [_uid(n) for n in (2, 4, 3, 1, 5)]
+
+
+def _lesson(number: int, group_id: uuid.UUID, teacher: str | None = "Ada"):
+    weekday, hour = _LESSONS.get(number, ("friday", 9))
+    return models.Schedule(
+        id=_uid(number),
+        group_id=group_id,
+        subject=f"Lesson {number}",
+        teacher=teacher,
+        weekday=weekday,
+        start_time=datetime(2026, 1, 1, hour, tzinfo=UTC),
+        end_time=datetime(2026, 1, 1, hour + 1, tzinfo=UTC),
+    )
+
+
+@pytest.fixture
+async def two_groups(db_session):
+    """One group with five lessons, another with lessons of two more teachers."""
+    mine, other = models.Group(name="Mine"), models.Group(name="Other")
+    db_session.add_all([mine, other])
+    await db_session.flush()
+    rows = [_lesson(n, mine.id) for n in _LESSONS]
+    rows += [
+        _lesson(6, other.id, teacher="Bo"),
+        _lesson(7, other.id, teacher="Cy"),
+        _lesson(8, other.id, teacher=""),
+        _lesson(9, other.id, teacher=None),
+    ]
+    for row in rows:
+        db_session.add(row)
+        await db_session.flush()
+    return mine.id, other.id
+
+
+async def test_group_and_teacher_timetables_run_by_weekday_then_start(
+    db_session, two_groups
+):
+    repo = ScheduleRepository(db_session)
+
+    of_group = await repo.get_by_group(two_groups[0])
+    of_teacher = await repo.get_by_teacher("Ada")
+
+    assert [row.id for row in of_group] == _IN_ORDER
+    assert [row.id for row in of_teacher] == _IN_ORDER
+
+
+async def test_group_timetable_is_bounded_but_conflict_candidates_are_not(
+    db_session, two_groups, monkeypatch
+):
+    monkeypatch.setattr(ScheduleRepository, "_MAX_ITEMS_PER_GROUP", 2)
+    repo = ScheduleRepository(db_session)
+
+    shown = await repo.get_by_group(two_groups[0])
+    candidates = await repo.get_conflict_candidates(two_groups[0], None)
+
+    assert [row.id for row in shown] == _IN_ORDER[:2]
+    assert [row.id for row in candidates] == _IN_ORDER
+
+
+@pytest.mark.parametrize(
+    ("teacher", "added"),
+    [
+        (None, []),
+        ("", []),
+        ("Bo", [6]),
+        (("Bo", "", "Cy"), [6, 7]),
+        ((), []),
+    ],
+    ids=["no-teacher", "blank", "one", "several", "empty-list"],
+)
+async def test_conflict_candidates_are_the_group_and_the_named_teachers(
+    db_session, two_groups, teacher, added
+):
+    candidates = await ScheduleRepository(db_session).get_conflict_candidates(
+        two_groups[0], teacher
+    )
+
+    assert [row.id for row in candidates] == [_uid(n) for n in added] + _IN_ORDER
+    assert {row.subject for row in candidates} >= {f"Lesson {n}" for n in _LESSONS}
+
+
+async def test_locked_reads_see_the_row_as_another_writer_left_it(
+    db_session, two_groups
+):
+    repo = ScheduleRepository(db_session)
+    cached = await db_session.get(models.Schedule, _uid(1))
+    # The write bypasses the identity map, like a commit of another worker.
+    await db_session.execute(
+        update(models.Schedule)
+        .where(models.Schedule.id == _uid(1))
+        .values(subject="Moved")
+        .execution_options(synchronize_session=False)
+    )
+    assert cached.subject == "Lesson 1"
+
+    fresh = await repo.get_for_update_fresh(str(_uid(1)))
+
+    assert fresh is not None
+    assert (fresh.id, fresh.subject) == (_uid(1), "Moved")
+    assert await repo.get_for_update_fresh(_uid(99)) is None
+
+
+async def test_schedule_lock_is_one_key_that_the_server_can_run(db_session):
+    """PostgreSQL takes the lock; on SQLite stand-ins run the same statement."""
+    namespace, operation = "university_ecosystem.schedule", "mutation"
+    if db_session.get_bind().dialect.name == "postgresql":
+        await ScheduleRepository(db_session).lock_schedule_mutations()
+
+        held = await db_session.execute(
+            text(
+                "SELECT objsubid FROM pg_locks WHERE locktype = 'advisory' "
+                "AND pid = pg_backend_pid() AND granted "
+                "AND classid = hashtext(:namespace)::oid "
+                "AND objid = hashtext(:operation)::oid"
+            ),
+            {"namespace": namespace, "operation": operation},
+        )
+        # Two-part keys are marked by 2.
+        assert held.scalars().all() == [2]
+        return
+    locks: list[tuple[str, str]] = []
+    connection = await db_session.connection()
+
+    def install(conn) -> None:
+        driver = conn.connection.dbapi_connection
+        driver.create_function("hashtext", 1, lambda value: value)
+        driver.create_function(
+            "pg_advisory_xact_lock", 2, lambda *key: locks.append(key)
+        )
+
+    await connection.run_sync(install)
+    server = SimpleNamespace(
+        execute=db_session.execute,
+        get_bind=lambda: SimpleNamespace(dialect=SimpleNamespace(name="postgresql")),
+    )
+
+    await ScheduleRepository(server).lock_schedule_mutations()
+
+    assert locks == [(namespace, operation)]

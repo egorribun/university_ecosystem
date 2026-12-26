@@ -372,6 +372,22 @@ async def test_opaque_loader_rejects_fingerprint_and_session_mismatch(
             login_session_identifier=None,
             active_session_identifier=None,
         )
+    with pytest.raises(MfaOtpRejected):
+        await service._load_opaque_challenge(
+            db,
+            challenge_token=token,
+            client_fingerprint=challenge.client_fingerprint,
+            login_session_identifier="",
+            active_session_identifier=None,
+        )
+    with pytest.raises(MfaOtpRejected):
+        service._validate_binding(
+            challenge,
+            user_id=challenge.user_id,
+            flow=challenge.flow,
+            session_identifier="",
+            client_fingerprint=challenge.client_fingerprint,
+        )
 
 
 @pytest.mark.asyncio

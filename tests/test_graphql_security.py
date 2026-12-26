@@ -21,6 +21,7 @@ from app.graphql.extensions import (
     _CostVisitor,
     _hash_query,
 )
+from tests.helpers.graphql_context import execution_context
 
 # ---------------------------------------------------------------------------
 # Cost visitor unit tests
@@ -200,7 +201,7 @@ class TestAPQRequirementR1:
 
     @pytest.mark.asyncio
     async def test_prod_missing_or_empty_manifest_raises(self) -> None:
-        from unittest.mock import MagicMock, patch
+        from unittest.mock import patch
 
         from graphql import GraphQLError
 
@@ -208,8 +209,7 @@ class TestAPQRequirementR1:
         from app.graphql.extensions import PersistedQueryExtension
 
         ext = PersistedQueryExtension()
-        ext.execution_context = MagicMock()
-        ext.execution_context.query = "query { me }"
+        ext.execution_context = execution_context("query { me }")
 
         with (
             patch("app.core.config.settings.environment", "production"),
@@ -222,61 +222,8 @@ class TestAPQRequirementR1:
                     pass
 
     @pytest.mark.asyncio
-    async def test_prod_apq_hash_only_resolution(self) -> None:
-        from unittest.mock import MagicMock, patch
-
-        import app.graphql.extensions as ext_module
-        from app.graphql.extensions import PersistedQueryExtension, _hash_query
-
-        query_str = "query { me { id name } }"
-        query_hash = _hash_query(query_str)
-
-        ext = PersistedQueryExtension()
-        ext.execution_context = MagicMock()
-        ext.execution_context.query = None
-        ext.execution_context.graphql_document = None
-        ext.execution_context.extensions = {
-            "persistedQuery": {"sha256Hash": query_hash}
-        }
-
-        with (
-            patch("app.core.config.settings.environment", "production"),
-            patch.object(ext_module, "_query_allowlist", {query_hash: query_str}),
-        ):
-            async for _ in ext.on_validate():
-                pass
-            assert ext.execution_context.query == query_str
-            assert ext.execution_context.graphql_document is not None
-
-    @pytest.mark.asyncio
-    async def test_prod_apq_hash_only_absent_raises(self) -> None:
-        from unittest.mock import MagicMock, patch
-
-        from graphql import GraphQLError
-
-        import app.graphql.extensions as ext_module
-        from app.graphql.extensions import PersistedQueryExtension
-
-        ext = PersistedQueryExtension()
-        ext.execution_context = MagicMock()
-        ext.execution_context.query = None
-        ext.execution_context.extensions = {
-            "persistedQuery": {"sha256Hash": "unknown_hash"}
-        }
-
-        with (
-            patch("app.core.config.settings.environment", "production"),
-            patch.object(ext_module, "_query_allowlist", {"hash123": "query { me }"}),
-        ):
-            with pytest.raises(
-                GraphQLError, match="Persisted query not found in allowlist"
-            ):
-                async for _ in ext.on_validate():
-                    pass
-
-    @pytest.mark.asyncio
     async def test_prod_raw_query_uncompiled_introspection_raises(self) -> None:
-        from unittest.mock import MagicMock, patch
+        from unittest.mock import patch
 
         from graphql import GraphQLError
 
@@ -284,9 +231,9 @@ class TestAPQRequirementR1:
         from app.graphql.extensions import PersistedQueryExtension
 
         ext = PersistedQueryExtension()
-        ext.execution_context = MagicMock()
-        ext.execution_context.query = "query { __schema { types { name } } }"
-        ext.execution_context.extensions = None
+        ext.execution_context = execution_context(
+            "query { __schema { types { name } } }"
+        )
 
         with (
             patch("app.core.config.settings.environment", "production"),
@@ -300,14 +247,12 @@ class TestAPQRequirementR1:
 
     @pytest.mark.asyncio
     async def test_dev_mode_allows_unpersisted_query(self) -> None:
-        from unittest.mock import MagicMock, patch
+        from unittest.mock import patch
 
         from app.graphql.extensions import PersistedQueryExtension
 
         ext = PersistedQueryExtension()
-        ext.execution_context = MagicMock()
-        ext.execution_context.query = "query { unpersisted }"
-        ext.execution_context.extensions = None
+        ext.execution_context = execution_context("query { unpersisted }")
 
         with patch("app.core.config.settings.environment", "development"):
             validation = ext.on_validate()

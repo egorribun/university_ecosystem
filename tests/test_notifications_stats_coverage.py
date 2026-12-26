@@ -157,3 +157,43 @@ async def test_aggregate_stats_filtering(db_session, user_factory):
     assert len(stats_filtered) == 1
     assert stats_filtered[0]["channel"] == "push"
     assert stats_filtered[0]["count"] == 1
+
+
+@pytest.mark.asyncio
+async def test_aggregate_stats_reports_the_first_and_last_attempt_of_a_group(
+    db_session, user_factory
+):
+    first = datetime.datetime(2027, 1, 5, 8, 0, tzinfo=datetime.UTC)
+    last = datetime.datetime(2027, 1, 5, 9, 30, tzinfo=datetime.UTC)
+    user = await user_factory()
+    notification = Notification(
+        id=uuid.uuid4(),
+        user_id=user.id,
+        title="t",
+        body="b",
+        type="system",
+        created_at=first,
+    )
+    db_session.add(notification)
+    db_session.add_all(
+        [
+            NotificationDelivery(
+                id=generate_uuid7(),
+                notification_id=notification.id,
+                notification_created_at=first,
+                channel="push",
+                status="sent",
+                attempted_at=attempted_at,
+                delivered_at=delivered_at,
+            )
+            for attempted_at, delivered_at in ((last, None), (first, first))
+        ]
+    )
+    await db_session.commit()
+
+    (group,) = await aggregate_notification_delivery_stats(db_session, since=first)
+
+    assert (group["channel"], group["status"]) == ("push", "sent")
+    assert (group["count"], group["delivered"]) == (2, 1)
+    assert group["first_attempt_at"].replace(tzinfo=None) == first.replace(tzinfo=None)
+    assert group["last_attempt_at"].replace(tzinfo=None) == last.replace(tzinfo=None)

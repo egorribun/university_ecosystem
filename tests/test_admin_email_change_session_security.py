@@ -141,8 +141,8 @@ async def test_admin_email_change_revokes_sessions_and_pending_links(
         uow=uow_from_session(db_session),
     )
     with pytest.raises(HTTPException) as stale_confirmation:
-        await auth_service.confirm_email_change(
-            test_user, target.confirmation, confirm_request
+        await confirm_email_change_locked(
+            auth_service, test_user, target.confirmation, confirm_request
         )
     assert stale_confirmation.value.status_code == status.HTTP_400_BAD_REQUEST
     assert stale_confirmation.value.detail == translate(

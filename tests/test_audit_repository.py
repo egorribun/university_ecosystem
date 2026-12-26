@@ -108,3 +108,59 @@ async def test_prune_logs_deletes_only_older_than_cutoff(audit_repo, user_factor
 
     remaining = await audit_repo.list_logs(actor_id=ua.id)
     assert [r.action for r in remaining] == ["new"]
+
+
+async def test_list_logs_pages_newest_first(audit_repo):
+    base = datetime.now(UTC)
+    ages = {"c": 3, "a": 1, "d": 4, "b": 2}
+    await audit_repo.batch_create(
+        [
+            {
+                "resource_type": "user",
+                "action": action,
+                "created_at": base - timedelta(minutes=age),
+            }
+            for action, age in ages.items()
+        ]
+    )
+
+    first = await audit_repo.list_logs(limit=3)
+    rest = await audit_repo.list_logs(limit=3, offset=3)
+
+    assert [row.action for row in first] == ["a", "b", "c"]
+    assert [row.action for row in rest] == ["d"]
+
+
+@pytest.mark.parametrize(
+    ("stored", "requested", "returned"),
+    [(101, {}, 100), (1001, {"limit": 5000}, 1000)],
+    ids=["default", "cap"],
+)
+async def test_list_logs_bounds_the_page(audit_repo, stored, requested, returned):
+    base = datetime.now(UTC)
+    await audit_repo.batch_create(
+        [
+            {"resource_type": "user", "action": "read", "created_at": base}
+            for _ in range(stored)
+        ]
+    )
+
+    assert len(await audit_repo.list_logs(**requested)) == returned
+
+
+async def test_prune_logs_keeps_the_entry_written_at_the_cutoff(audit_repo):
+    cutoff = datetime.now(UTC) - timedelta(minutes=30)
+    await audit_repo.batch_create(
+        [
+            {
+                "resource_type": "user",
+                "action": action,
+                "created_at": cutoff + timedelta(microseconds=offset),
+            }
+            for action, offset in (("before", -1), ("at", 0))
+        ]
+    )
+
+    assert await audit_repo.prune_logs(cutoff) == 1
+    assert await audit_repo.prune_logs(cutoff) == 0
+    assert [row.action for row in await audit_repo.list_logs()] == ["at"]

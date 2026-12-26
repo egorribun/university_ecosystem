@@ -562,6 +562,9 @@ async def test_run_forever_waits_after_retryable_failure_even_for_full_batch(
     async def failed_full_batch() -> int:
         nonlocal calls
         calls += 1
+        # A second batch means the worker did not wait; end the loop there.
+        if calls > 1:
+            worker._is_running = False
         _OUTBOX_BATCH_RETRY_PENDING.set(True)
         return worker.batch_size
 

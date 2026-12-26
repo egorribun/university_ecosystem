@@ -79,7 +79,7 @@ class DomainEvent(ABC):  # noqa: B024
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> Self:
         """Deserialize from stored payload, consuming only schema metadata."""
-        data.pop("_schema_version", 1)
+        data.pop("_schema_version", None)
         known = {
             f.name
             for f in dataclasses.fields(cls)
@@ -262,7 +262,7 @@ class NotificationDeadLetterRetried(DomainEvent):
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> NotificationDeadLetterRetried:
-        data.pop("_schema_version", 1)
+        data.pop("_schema_version", None)
         return cls(batch_count=int(data.get("batch_count", 0)))
 
 
@@ -279,7 +279,7 @@ class NotificationDeadLetterPurged(DomainEvent):
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> NotificationDeadLetterPurged:
-        data.pop("_schema_version", 1)
+        data.pop("_schema_version", None)
         return cls(batch_count=int(data.get("batch_count", 0)))
 
 
@@ -385,7 +385,7 @@ class NewsCommentCreated(DomainEvent):
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> NewsCommentCreated:
-        data.pop("_schema_version", 1)
+        data.pop("_schema_version", None)
         raw_comment_id: object = data.get("comment_id")
         if isinstance(raw_comment_id, str):
             comment_id: UUID | None = UUID(raw_comment_id)
@@ -785,6 +785,7 @@ async def register_event_listeners() -> None:
     from sqlalchemy import event as sa_event
     from sqlalchemy.orm import Session
 
+    # A second listen() on a class adds the listener again: ask first.
     if not sa_event.contains(Session, "after_flush", capture_domain_events):
         sa_event.listen(Session, "after_flush", capture_domain_events)
     # Persist collected events only after the flush is fully complete.

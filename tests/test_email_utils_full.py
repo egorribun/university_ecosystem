@@ -17,10 +17,14 @@ from __future__ import annotations
 
 import logging
 import smtplib
+from contextlib import contextmanager
 from email.message import EmailMessage
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
+import pytest
+
+import app.utils.email as email_module
 from app.utils.email import (
     RESET_TOKEN_EXPIRY_MINUTES,
     _log_event,
@@ -597,3 +601,320 @@ def test_send_reset_email_error_redacts_token_in_log(
         str(getattr(r, "link", "")) + r.getMessage() for r in caplog.records
     )
     assert secret_token not in all_log_text
+
+
+# Exact behaviour of the three mail builders and senders.
+
+
+def _marked_translate(key: str, *, locale: str, **values: object) -> str:
+    rest = ",".join(f"{name}={value}" for name, value in sorted(values.items()))
+    return f"{key}|{locale}|{rest}"
+
+
+_BUTTON_STYLE = (
+    "display:inline-block;padding:10px 16px;background:#1d5fff;"
+    "color:#fff;border-radius:8px;text-decoration:none"
+)
+
+
+@pytest.mark.parametrize("locale", ["en", "ru"])
+@pytest.mark.parametrize(("name", "suffix"), [("", ""), ("A <b>", ", A &lt;b&gt;")])
+@pytest.mark.parametrize(
+    ("builder", "prefix", "link", "mailed"),
+    [
+        (
+            email_module.build_reset_email_content,
+            "email.reset",
+            "https://app.test/reset#token=synthetic",
+            "https://app.test/reset#token=synthetic",
+        ),
+        (
+            email_module.build_email_change_email_content,
+            "email.email_change",
+            "https://app.test/change?token=synthetic",
+            "https://app.test/change#token=synthetic",
+        ),
+    ],
+)
+def test_link_mail_is_built_from_the_catalogue_in_the_requested_locale(
+    builder, prefix: str, link: str, mailed: str, name: str, suffix: str, locale: str
+) -> None:
+    arguments = (link, name) if name else (link,)
+    with patch.object(email_module, "translate", _marked_translate):
+        subject, plain, html = builder(*arguments, locale=locale)
+
+    assert subject == f"{prefix}.subject|{locale}|"
+    assert plain == f"{prefix}.plain|{locale}|link={mailed},minutes=45"
+    assert html == (
+        '<div style="font-family:Onest,Arial,sans-serif">\n'
+        f"  <h2>{prefix}.heading|{locale}|</h2>\n"
+        f"  <p>{prefix}.greeting|{locale}|name={suffix}</p>\n"
+        f"  <p>{prefix}.instructions|{locale}|minutes=45</p>\n"
+        f'  <p><a href="{mailed}" style="{_BUTTON_STYLE}">'
+        f"{prefix}.button|{locale}|</a></p>\n"
+        f"  <p>{prefix}.ignore|{locale}|</p>\n"
+        "</div>\n"
+    )
+
+
+def test_a_link_cannot_break_out_of_the_button_attribute() -> None:
+    with patch.object(email_module, "translate", _marked_translate):
+        _subject, _plain, html = email_module.build_reset_email_content(
+            "https://app.test/?a=\"'<x>&b=1", locale="en"
+        )
+
+    assert 'href="https://app.test/?a=&quot;&#x27;&lt;x&gt;&b=1"' in html
+
+
+@pytest.mark.parametrize("locale", ["en", "ru"])
+@pytest.mark.parametrize(("name", "suffix"), [("", ""), ("A <b>", ", A &lt;b&gt;")])
+def test_lockout_mail_is_built_from_the_catalogue_in_the_requested_locale(
+    name: str, suffix: str, locale: str
+) -> None:
+    arguments = (name,) if name else ()
+    with patch.object(email_module, "translate", _marked_translate):
+        subject, plain, html = email_module.build_lockout_email_content(
+            *arguments, locale=locale
+        )
+
+    assert subject == f"email.lockout.subject|{locale}|"
+    assert plain == f"email.lockout.plain|{locale}|"
+    assert html == (
+        '<div style="font-family:Onest,Arial,sans-serif">\n'
+        f"  <h2>email.lockout.heading|{locale}|</h2>\n"
+        f"  <p>email.lockout.greeting|{locale}|name={suffix}</p>\n"
+        f"  <p>email.lockout.body|{locale}|</p>\n"
+        f"  <p>email.lockout.action|{locale}|</p>\n"
+        "</div>\n"
+    )
+
+
+@pytest.mark.parametrize(
+    ("url", "redacted"),
+    [
+        ("", "[redacted]"),
+        ("http://[broken", "[redacted]"),
+        (
+            "https://app.test/r?token=a&x=1#code=b&y=2",
+            "https://app.test/r?token=%2A%2A%2Aredacted%2A%2A%2A&x=1"
+            "#code=%2A%2A%2Aredacted%2A%2A%2A&y=2",
+        ),
+        ("https://app.test/r#section", "https://app.test/r#section"),
+    ],
+)
+def test_credentials_are_removed_from_a_logged_link(url: str, redacted: str) -> None:
+    assert email_module._redact_sensitive_query(url) == redacted
+
+
+def _smtp_settings(**overrides: object) -> SimpleNamespace:
+    values: dict[str, object] = {
+        "smtp_host": "smtp.app.test",
+        "smtp_port": "2525",
+        "smtp_user": "mailer",
+        "smtp_password": None,
+        "mail_from": None,
+        "smtp_security": "starttls",
+        "smtp_starttls": False,
+        "is_development": False,
+        "environment": "production",
+    }
+    return SimpleNamespace(**(values | overrides))
+
+
+_LINK = "https://app.test/reset?token=synthetic"
+
+
+def _send(kind: str, *, full_name: str = "Anna", locale: str = "ru") -> None:
+    if kind == "reset":
+        email_module.send_reset_email("to@app.test", _LINK, full_name, locale=locale)
+    else:
+        email_module.send_lockout_email("to@app.test", full_name, locale=locale)
+
+
+@contextmanager
+def _transport(**overrides: object):
+    context = object()
+    with (
+        patch.object(email_module, "settings", _smtp_settings(**overrides)),
+        patch.object(email_module.ssl, "create_default_context", return_value=context),
+        patch.object(email_module.smtplib, "SMTP") as plain,
+        patch.object(email_module.smtplib, "SMTP_SSL") as secure,
+        patch.object(email_module, "_log_event") as log,
+    ):
+        yield SimpleNamespace(plain=plain, secure=secure, context=context, log=log)
+
+
+def _sent_message(factory: MagicMock) -> EmailMessage:
+    session = factory.return_value.__enter__.return_value
+    (message,), _kwargs = session.send_message.call_args
+    return message
+
+
+@pytest.mark.parametrize("kind", ["reset", "lockout"])
+def test_a_mail_carries_both_bodies_and_canonical_headers(kind: str) -> None:
+    builder = (
+        email_module.build_reset_email_content
+        if kind == "reset"
+        else email_module.build_lockout_email_content
+    )
+    arguments = (_LINK, "Anna") if kind == "reset" else ("Anna",)
+    subject, plain, html = builder(*arguments, locale="ru")
+
+    with _transport() as transport:
+        _send(kind)
+
+    message = _sent_message(transport.plain)
+    assert message.keys()[:3] == ["Subject", "From", "To"]
+    assert message["Subject"] == subject
+    assert message["From"] == "no-reply@example.com"
+    assert message["To"] == "to@app.test"
+    plain_part, html_part = message.iter_parts()
+    assert plain_part.get_content().strip() == plain.strip()
+    assert html_part["Content-Type"].startswith("text/html")
+    assert html_part.get_content().strip() == html.strip()
+
+
+@pytest.mark.parametrize("kind", ["reset", "lockout"])
+@pytest.mark.parametrize(
+    ("overrides", "secured", "upgraded"),
+    [
+        ({"smtp_security": "ssl"}, True, False),
+        ({"smtp_security": "SSL"}, True, False),
+        ({"smtp_security": "starttls"}, False, True),
+        ({"smtp_security": None, "smtp_starttls": True}, False, True),
+        ({"smtp_security": None, "smtp_user": None}, False, False),
+        ({"smtp_security": "none", "is_development": True}, False, False),
+    ],
+)
+def test_the_configured_transport_is_used(
+    kind: str, overrides: dict[str, object], secured: bool, upgraded: bool
+) -> None:
+    with _transport(**overrides) as transport:
+        _send(kind)
+
+    used, unused = (
+        (transport.secure, transport.plain)
+        if secured
+        else (transport.plain, transport.secure)
+    )
+    if secured:
+        used.assert_called_once_with(
+            "smtp.app.test", 2525, context=transport.context, timeout=10
+        )
+    else:
+        used.assert_called_once_with("smtp.app.test", 2525, timeout=10)
+    unused.assert_not_called()
+    session = used.return_value.__enter__.return_value
+    steps = [name for name, _args, _kwargs in session.method_calls]
+    expected = ["ehlo", "starttls", "ehlo"] if upgraded else []
+    if overrides.get("smtp_user", "mailer"):
+        expected.append("login")
+        session.login.assert_called_once_with("mailer", "")
+    assert steps == [*expected, "send_message"]
+    if upgraded:
+        session.starttls.assert_called_once_with(context=transport.context)
+
+
+@pytest.mark.parametrize(
+    ("kind", "event"),
+    [
+        ("reset", "password.reset_email.insecure_smtp"),
+        ("lockout", "auth.lockout_email.insecure_smtp"),
+    ],
+)
+def test_credentials_are_never_sent_over_an_unprotected_connection(
+    kind: str, event: str
+) -> None:
+    with _transport(smtp_security=None) as transport:
+        _send(kind)
+
+    transport.plain.assert_not_called()
+    transport.secure.assert_not_called()
+    transport.log.assert_called_once_with(
+        logging.ERROR,
+        event,
+        extra={
+            "email": "to@app.test",
+            "smtp_security": "none",
+            "environment": "production",
+        },
+    )
+
+
+@pytest.mark.parametrize("missing", ["smtp_host", "smtp_port"])
+@pytest.mark.parametrize("kind", ["reset", "lockout"])
+def test_an_unconfigured_server_only_records_the_fallback(
+    kind: str, missing: str
+) -> None:
+    with _transport(**{missing: None}) as transport:
+        _send(kind)
+
+    transport.plain.assert_not_called()
+    transport.secure.assert_not_called()
+    if kind == "reset":
+        transport.log.assert_called_once_with(
+            logging.WARNING,
+            "password.reset_email.fallback",
+            extra={
+                "email": "to@app.test",
+                "link": email_module._redact_sensitive_query(_LINK),
+            },
+        )
+    else:
+        transport.log.assert_called_once_with(
+            logging.WARNING,
+            "auth.lockout_email.fallback",
+            extra={"email": "to@app.test"},
+        )
+
+
+@pytest.mark.parametrize("kind", ["reset", "lockout"])
+def test_a_refused_connection_is_logged_with_its_cause(kind: str) -> None:
+    with _transport() as transport:
+        transport.plain.side_effect = OSError("refused")
+        _send(kind)
+
+    if kind == "reset":
+        event = "password.reset_email.error"
+        extra = {
+            "email": "to@app.test",
+            "link": email_module._redact_sensitive_query(_LINK),
+        }
+    else:
+        event = "auth.lockout_email.error"
+        extra = {"email": "to@app.test"}
+    transport.log.assert_called_once_with(
+        logging.ERROR, event, extra=extra, exc_info=True
+    )
+
+
+@pytest.mark.parametrize(
+    "builder",
+    ["build_reset_email_content", "build_lockout_email_content"],
+)
+def test_a_sender_without_a_name_greets_without_a_suffix(builder: str) -> None:
+    with (
+        _transport(),
+        patch.object(
+            email_module, builder, wraps=getattr(email_module, builder)
+        ) as build,
+    ):
+        if builder == "build_reset_email_content":
+            email_module.send_reset_email("to@app.test", _LINK)
+            build.assert_called_once_with(_LINK, "", locale=None)
+        else:
+            email_module.send_lockout_email("to@app.test")
+            build.assert_called_once_with("", locale=None)
+
+
+def test_the_log_record_keeps_extra_fields_and_the_exception(caplog) -> None:
+    failure = OSError("refused")
+    with caplog.at_level(logging.ERROR):
+        email_module._log_event(
+            logging.ERROR, "synthetic.event", extra={"step": "send"}, exc_info=failure
+        )
+
+    (record,) = [r for r in caplog.records if r.msg == "synthetic.event"]
+    assert record.step == "send"
+    assert record.exc_info[1] is failure
+    assert not hasattr(record, "EVENT")

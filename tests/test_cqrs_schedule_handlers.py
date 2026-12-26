@@ -251,3 +251,31 @@ async def test_delete_admin_bypasses_ownership_check():
     service.delete_schedule.assert_awaited_once_with(
         command.schedule_id, actor_id=command.actor_id
     )
+
+
+@pytest.mark.asyncio
+async def test_the_service_learns_who_acts_and_for_which_tenant():
+    actor, tenant, schedule = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
+    service = AsyncMock()
+    service.get_by_id.return_value = _sched(uuid.uuid4(), actor)
+    data = MagicMock()
+    data.teacher_id = None
+    data.model_fields_set = set()
+
+    await CreateScheduleHandler(service).handle(
+        CreateScheduleCommand(
+            data=data, locale="en", actor_id=actor, actor_tenant_id=tenant
+        )
+    )
+    await UpdateScheduleHandler(service).handle(
+        UpdateScheduleCommand(
+            schedule_id=schedule, data=data, actor_id=actor, actor_tenant_id=tenant
+        )
+    )
+
+    service.create_schedule.assert_awaited_once_with(
+        data, locale="en", creator_id=actor, tenant_id=tenant
+    )
+    service.update_schedule.assert_awaited_once_with(
+        schedule, data, actor_id=actor, tenant_id=tenant
+    )

@@ -16,6 +16,7 @@ import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.stories import Story
+from app.repositories import story_repository
 from app.repositories.story_repository import StoryRepository, get_story_repository
 
 
@@ -53,6 +54,7 @@ async def _add_story(
 async def test_get_story_repository_factory_returns_instance(db_session):
     built = get_story_repository(db_session)
     assert isinstance(built, StoryRepository)
+    assert built.db is db_session
     assert built.model is Story
     assert built.dto_class.__name__ == "StoryDTO"
 
@@ -161,3 +163,59 @@ async def test_deactivate_hit_and_miss(repo, db_session):
     assert fetched is not None
     assert fetched.is_active is False
     assert await repo.deactivate(uuid.uuid4()) is False
+
+
+_FROZEN_NOW = datetime(2026, 9, 30, 12, tzinfo=UTC)
+
+
+class _FrozenClock(datetime):
+    @classmethod
+    def now(cls, tz=None):
+        # A caller that asks for local time gets a clock that is a day ahead.
+        if tz is UTC:
+            return _FROZEN_NOW
+        return _FROZEN_NOW.replace(tzinfo=None) + timedelta(days=1)
+
+
+@pytest.mark.asyncio
+async def test_a_story_is_live_from_publication_up_to_but_not_at_expiry(
+    repo, monkeypatch
+):
+    monkeypatch.setattr(story_repository, "datetime", _FrozenClock)
+    hour = timedelta(hours=1)
+    for title, published_at, expires_at in [
+        ("published now", _FROZEN_NOW, _FROZEN_NOW + hour),
+        ("expires now", _FROZEN_NOW - hour, _FROZEN_NOW),
+        ("expires later today", _FROZEN_NOW - 2 * hour, _FROZEN_NOW + hour),
+    ]:
+        await _add_story(
+            repo.db, title=title, published_at=published_at, expires_at=expires_at
+        )
+
+    assert [story.title for story in await repo.get_active()] == [
+        "published now",
+        "expires later today",
+    ]
+    assert await repo.count_active() == 2
+
+
+@pytest.mark.asyncio
+async def test_the_first_page_holds_twenty_stories(repo):
+    now = datetime.now(UTC)
+    for minute in range(21):
+        await _add_story(
+            repo.db,
+            title=f"page-{minute}",
+            published_at=now - timedelta(minutes=minute + 1),
+            expires_at=now + timedelta(hours=1),
+        )
+
+    assert [story.title for story in await repo.get_active()] == [
+        f"page-{minute}" for minute in range(20)
+    ]
+
+
+@pytest.mark.asyncio
+async def test_an_empty_table_has_no_stories_to_count_or_to_update(repo):
+    assert await repo.count_active() == 0
+    assert await repo.get_for_time_update(uuid.uuid4()) is None

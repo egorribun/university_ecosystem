@@ -898,3 +898,110 @@ async def test_export_access_logs_stream_keyset_pagination_ties_and_max_rows(
         ]
     )
     assert [row[4] for row in rows[1:]] == ["r1", "r2", "r3", "r4", "r5"]
+
+
+@pytest.mark.asyncio
+async def test_writers_keep_who_and_what_was_accessed(db_session, user_factory):
+    actor, subject = await user_factory(), await user_factory()
+    single = await log_data_access(
+        db_session,
+        actor_user_id=actor.id,
+        subject_user_id=subject.id,
+        resource_type="profile",
+        resource_id="one",
+        action="view",
+        request=_request(),
+        commit=False,
+    )
+    await batch_log_data_access(
+        db_session,
+        entries=[
+            {
+                "actor_user_id": actor.id,
+                "subject_user_id": subject.id,
+                "resource_type": "grade",
+                "resource_id": "two",
+                "action": "list",
+                "context": {"page": 2},
+            }
+        ],
+        request=_request(),
+        commit=False,
+    )
+
+    batched = await db_session.scalar(
+        select(DataAccessLog).where(
+            DataAccessLog.actor_user_id == actor.id, DataAccessLog.action == "list"
+        )
+    )
+
+    assert (single.resource_type, single.resource_id) == ("profile", "one")
+    assert (
+        batched.subject_user_id,
+        batched.resource_type,
+        batched.resource_id,
+        batched.context,
+    ) == (subject.id, "grade", "two", {"page": 2})
+
+
+@pytest.mark.asyncio
+async def test_export_writes_the_time_and_leaves_an_empty_context_blank(
+    db_session, user_factory
+):
+    actor = await user_factory()
+    moment = datetime(2026, 6, 1, 12, tzinfo=UTC)
+    db_session.add(
+        DataAccessLog(
+            actor_user_id=actor.id,
+            resource_type="user",
+            resource_id="edge",
+            action="read",
+            context={},
+            created_at=moment,
+        )
+    )
+    await db_session.flush()
+
+    chunks = [
+        chunk
+        async for chunk in export_access_logs_stream(
+            db_session, actor_user_id=actor.id, end_at=moment
+        )
+    ]
+    (row,) = csv.DictReader(io.StringIO("".join(chunks)))
+
+    assert row["resource_id"] == "edge"
+    assert row["context"] == ""
+    assert row["created_at"].startswith("2026-06-01T12:00:00")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("options", "page_size"),
+    [({}, 1000), ({"batch_size": 200_000}, 100_000)],
+    ids=["default page", "default row cap"],
+)
+async def test_export_reads_in_pages_bounded_by_its_defaults(options, page_size):
+    asked: list[object] = []
+
+    async def execute(statement):
+        asked.append(statement.compile().params)
+        return _EmptyResult()
+
+    db = SimpleNamespace(execute=execute)
+    chunks = [chunk async for chunk in export_access_logs_stream(db, **options)]
+
+    assert len(chunks) == 1
+    assert [list(params.values()) for params in asked] == [[page_size]]
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        datetime(2026, 1, 2, 3, 4, 5),
+        datetime.fromisoformat("2026-01-02T05:04:05+02:00"),
+    ],
+    ids=["naive", "offset"],
+)
+def test_normalize_time_returns_the_utc_zone_itself(value: datetime) -> None:
+    assert _normalize_time(value).tzinfo is UTC

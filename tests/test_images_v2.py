@@ -1,10 +1,13 @@
+from io import BytesIO
 from types import SimpleNamespace
 from unittest.mock import MagicMock, call, patch, sentinel
 
 import pytest
+from PIL import Image
 
 import app.utils.images as img_mod
 from app.utils.images import sanitize_svg
+from tests.helpers.log_events import captured_log_events
 
 
 def test_sanitize_svg_valid():
@@ -731,3 +734,311 @@ def test_sanitize_svg_reports_exact_value_error_message_for_invalid_xml() -> Non
         sanitize_svg(b"<svg><unclosed>")
 
     assert str(exc_info.value) == "Invalid or malicious SVG data"
+
+
+# Exact contracts of dimension checks, fallbacks and metadata re-encoding.
+
+
+def _raster(
+    image_format: str, *, frames: int = 1, size: tuple[int, int] = (3, 2), **options
+) -> bytes:
+    colours = ["red", "green", "blue", "white"]
+    pictures = [Image.new("RGB", size, colours[index % 4]) for index in range(frames)]
+    buffer = BytesIO()
+    if frames > 1:
+        options |= {"save_all": True, "append_images": pictures[1:]}
+    pictures[0].save(buffer, format=image_format, **options)
+    return buffer.getvalue()
+
+
+@pytest.mark.parametrize(
+    ("width", "height", "budget"), [(1, 1, 1), (2, 3, 6), (6, 1, 6), (1, 6, 6)]
+)
+def test_dimensions_within_the_budget_are_accepted(
+    width: int, height: int, budget: int
+) -> None:
+    img_mod.validate_image_dimensions(width, height, max_pixels=budget)
+
+
+@pytest.mark.parametrize(
+    ("width", "height", "budget", "message"),
+    [
+        (0, 2, 10, "Image dimensions must be positive"),
+        (2, 0, 10, "Image dimensions must be positive"),
+        (2, 2, 0, "Image pixel budget must be positive"),
+        (2, 2, -1, "Image pixel budget must be positive"),
+        ("x", 2, 10, "Image dimensions must be finite integers"),
+    ],
+)
+def test_invalid_dimensions_name_their_reason(
+    width: object, height: object, budget: int, message: str
+) -> None:
+    with pytest.raises(ValueError) as caught:
+        img_mod.validate_image_dimensions(width, height, max_pixels=budget)
+
+    assert str(caught.value) == message
+
+
+def test_an_oversized_picture_reports_its_size_and_the_budget() -> None:
+    with pytest.raises(img_mod.ImagePixelLimitError) as caught:
+        img_mod.validate_image_dimensions(4, 3, max_pixels=11)
+
+    error = caught.value
+    assert (error.width, error.height, error.max_pixels) == (4, 3, 11)
+
+
+def test_a_missing_lanczos_filter_is_reported() -> None:
+    with (
+        patch.object(Image, "Resampling", None, create=True),
+        patch.object(Image, "LANCZOS", None, create=True),
+        pytest.raises(AttributeError) as caught,
+    ):
+        img_mod._resolve_resample_filter()
+
+    assert str(caught.value) == "Pillow installation does not expose a LANCZOS filter"
+
+
+@pytest.mark.parametrize(
+    ("requested", "bound"), [(None, 1920), (0, 1920), (-5, 1920), (1, 1), (7, 7)]
+)
+def test_the_bounding_box_falls_back_to_the_default(
+    requested: int | None, bound: int
+) -> None:
+    vips = MagicMock(return_value=(b"encoded", "image/webp"))
+    with (
+        patch.object(img_mod, "VIPS_AVAILABLE", True),
+        patch.object(img_mod, "optimize_image_vips", vips),
+    ):
+        result = img_mod.optimize_image(
+            b"payload", max_width=requested, max_height=requested
+        )
+
+    assert result == (b"encoded", "image/webp")
+    vips.assert_called_once_with(
+        b"payload",
+        max_width=bound,
+        max_height=bound,
+        quality=85,
+        max_pixels=img_mod.DEFAULT_MAX_IMAGE_PIXELS,
+    )
+
+
+def test_the_fast_path_is_skipped_when_vips_is_not_available() -> None:
+    vips = MagicMock()
+    with (
+        patch.object(img_mod, "VIPS_AVAILABLE", False),
+        patch.object(img_mod, "optimize_image_vips", vips),
+    ):
+        _data, mime = img_mod.optimize_image(_raster("PNG"))
+
+    assert mime == "image/webp"
+    vips.assert_not_called()
+
+
+def test_a_vips_failure_is_reported_before_the_fallback() -> None:
+    failure = RuntimeError("no codec")
+    with (
+        patch.object(img_mod, "VIPS_AVAILABLE", True),
+        patch.object(img_mod, "optimize_image_vips", MagicMock(side_effect=failure)),
+        captured_log_events(img_mod) as entries,
+    ):
+        _data, mime = img_mod.optimize_image(_raster("PNG"))
+
+    assert mime == "image/webp"
+    assert [
+        (entry["log_level"], entry["event"], entry["positional_args"])
+        for entry in entries
+    ] == [("warning", "pyvips failed, falling back to Pillow: %s", (failure,))]
+
+
+def test_an_indented_svg_document_is_recognised_without_a_content_type() -> None:
+    document = b"  \n<svg><circle/></svg>"
+
+    assert img_mod.optimize_image(document) == (document, "image/svg+xml")
+
+
+def test_an_unreadable_payload_is_reported_as_invalid() -> None:
+    with (
+        patch.object(img_mod, "VIPS_AVAILABLE", False),
+        pytest.raises(ValueError) as caught,
+    ):
+        img_mod.optimize_image(b"not an image")
+
+    assert str(caught.value) == "Invalid image data"
+
+
+@pytest.mark.parametrize(
+    ("data", "content_type", "message"),
+    [
+        (
+            b"",
+            "image/avif",
+            "Unsupported image format for metadata sanitization",
+        ),
+        (
+            _raster("PNG"),
+            "image/jpeg",
+            "Detected image format does not match its payload",
+        ),
+        (b"not an image", "image/png", "Invalid image data"),
+    ],
+)
+def test_refused_payloads_name_their_reason(
+    data: bytes, content_type: str, message: str
+) -> None:
+    with pytest.raises(ValueError) as caught:
+        img_mod.strip_image_metadata(data, content_type=content_type)
+
+    assert str(caught.value) == message
+
+
+def test_the_frame_limit_is_inclusive() -> None:
+    with patch.object(img_mod, "_MAX_METADATA_SANITIZATION_FRAMES", 2):
+        img_mod.strip_image_metadata(_raster("GIF", frames=2), content_type="image/gif")
+        with pytest.raises(ValueError) as caught:
+            img_mod.strip_image_metadata(
+                _raster("GIF", frames=3), content_type="image/gif"
+            )
+
+    assert str(caught.value) == "Image frame count exceeds the sanitization limit"
+
+
+def test_a_decoder_bomb_keeps_the_configured_budget() -> None:
+    with (
+        patch.object(
+            img_mod.Image, "open", side_effect=img_mod.Image.DecompressionBombError
+        ),
+        pytest.raises(img_mod.ImagePixelLimitError) as caught,
+    ):
+        img_mod.strip_image_metadata(b"", content_type="image/png", max_pixels=9)
+
+    assert caught.value.max_pixels == 9
+
+
+@pytest.mark.parametrize("frames", [1, 2])
+def test_the_budget_covers_each_frame_and_all_frames_together(frames: int) -> None:
+    data = _raster("GIF", frames=frames, size=(3, 2))
+
+    img_mod.strip_image_metadata(data, content_type="image/gif", max_pixels=6 * frames)
+    with pytest.raises(img_mod.ImagePixelLimitError):
+        img_mod.strip_image_metadata(
+            data, content_type="image/gif", max_pixels=6 * frames - 1
+        )
+
+
+def _saved_options(data: bytes, content_type: str) -> dict:
+    with patch.object(
+        Image.Image, "save", autospec=True, wraps=Image.Image.save
+    ) as save:
+        img_mod.strip_image_metadata(data, content_type=content_type)
+    options = dict(save.call_args.kwargs)
+    if "append_images" in options:
+        options["append_images"] = len(options["append_images"])
+    return options
+
+
+def test_a_jpeg_is_written_at_high_quality_without_metadata() -> None:
+    assert _saved_options(_raster("JPEG"), "image/jpeg") == {
+        "format": "JPEG",
+        "icc_profile": None,
+        "quality": 95,
+        "subsampling": 0,
+        "exif": b"",
+        "xmp": b"",
+    }
+
+
+@pytest.mark.parametrize(
+    ("frames", "expected"),
+    [
+        (1, {"save_all": False, "append_images": 0}),
+        (2, {"save_all": True, "append_images": 1}),
+    ],
+)
+def test_a_gif_is_rewritten_frame_by_frame(frames: int, expected: dict) -> None:
+    options = {"loop": 3, "duration": 40} if frames > 1 else {}
+    saved = _saved_options(_raster("GIF", frames=frames, **options), "image/gif")
+    duration = [40, 40] if frames > 1 else 0
+
+    assert saved == expected | {
+        "format": "GIF",
+        "icc_profile": None,
+        "duration": duration,
+        "disposal": 2,
+        "optimize": False,
+    } | ({"loop": 3} if frames > 1 else {})
+
+
+@pytest.mark.parametrize(("frames", "loop"), [(1, 1), (2, 3)])
+def test_a_webp_is_written_losslessly_with_its_loop(frames: int, loop: int) -> None:
+    options = {"loop": 3, "duration": 40} if frames > 1 else {}
+    data = _raster("WEBP", frames=frames, lossless=True, **options)
+    with Image.open(BytesIO(data)) as source:
+        info = dict(source.info)
+
+    saved = _saved_options(data, "image/webp")
+
+    assert saved == {
+        "format": "WEBP",
+        "icc_profile": None,
+        "save_all": frames > 1,
+        "append_images": frames - 1,
+        "duration": [40, 40] if frames > 1 else [0],
+        "lossless": True,
+        "method": 6,
+        "exif": b"",
+        "xmp": b"",
+        "loop": info.get("loop", 0),
+        "background": info.get("background", (0, 0, 0, 0)),
+    }
+
+
+def test_a_still_png_is_written_as_one_frame() -> None:
+    assert _saved_options(_raster("PNG"), "image/png") == {
+        "format": "PNG",
+        "icc_profile": None,
+        "save_all": False,
+    }
+
+
+@pytest.mark.parametrize("default_image", [False, True])
+def test_an_animated_png_keeps_the_timing_of_its_animation_frames(
+    default_image: bool,
+) -> None:
+    data = _raster(
+        "PNG", frames=3, duration=[40, 50, 60], loop=4, default_image=default_image
+    )
+    with Image.open(BytesIO(data)) as source:
+        durations = []
+        for index in range(source.n_frames):
+            source.seek(index)
+            source.load()
+            durations.append(source.info.get("duration", 0))
+    animated = durations[1:] if default_image else durations
+
+    saved = _saved_options(data, "image/png")
+
+    expected = {
+        "format": "PNG",
+        "icc_profile": None,
+        "save_all": True,
+        "append_images": 2,
+        "duration": animated,
+        "disposal": [0] * len(animated),
+        "blend": [0] * len(animated),
+        "loop": 4,
+    }
+    if default_image:
+        expected["default_image"] = True
+    assert saved == expected
+
+
+def test_transparency_is_the_only_frame_value_that_survives() -> None:
+    picture = Image.new("P", (2, 2), 0)
+    buffer = BytesIO()
+    picture.save(buffer, format="PNG", transparency=0, dpi=(300, 300))
+
+    cleaned = img_mod.strip_image_metadata(buffer.getvalue(), content_type="image/png")
+
+    with Image.open(BytesIO(cleaned)) as result:
+        assert result.info == {"transparency": 0}

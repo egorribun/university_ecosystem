@@ -134,3 +134,51 @@ async def test_read_body_with_limit_checks_header_bounds_and_empty_chunks() -> N
 
     invalid_header = _streaming_request([b"", b"hello"], {"content-length": "invalid"})
     assert await _read_body_with_limit(invalid_header, 10) == b"hello"
+
+
+@pytest.mark.parametrize(
+    ("path", "redacted"),
+    [
+        ("/a/reset-password/secret/more", "/a/reset-password/[REDACTED]"),
+        ("/RESET-Password/secret", "/RESET-Password/[REDACTED]"),
+        ("\\reset-password\\secret", "/reset-password/[REDACTED]"),
+        ("/a/reset%2Dpassword/secret", "/a/reset-password/[REDACTED]"),
+        ("/a/reset-password", "/a/reset-password"),
+        ("/a//b%20c", "/a//b%20c"),
+    ],
+)
+def test_the_reset_token_never_stays_in_a_reported_path(path, redacted) -> None:
+    assert csp_report._redact_reset_password_path(path) == redacted
+
+
+@pytest.mark.parametrize("path", ["/a/%zz", "/a/%ff"])
+def test_a_path_that_cannot_be_decoded_is_refused(path) -> None:
+    with pytest.raises(ValueError) as refused:
+        csp_report._redact_reset_password_path(path)
+
+    if path.endswith("zz"):
+        assert str(refused.value) == "malformed path escape"
+
+
+@pytest.mark.parametrize(
+    ("uri", "logged"),
+    [
+        ("inline", "inline"),
+        ("eval", "eval"),
+        ("wasm-eval", "wasm-eval"),
+        ("https://[::1]:8443/x", "https://[::1]:8443/x"),
+        ("http://:80/x", "[REDACTED]"),
+        ("ftp://host/x", "[REDACTED]"),
+    ],
+)
+def test_only_web_origins_and_keywords_are_logged(uri, logged) -> None:
+    assert csp_report._sanitize_uri_for_log(uri) == logged
+
+
+async def test_a_body_of_exactly_the_limit_is_read() -> None:
+    async def stream():
+        yield b"abcd"
+
+    request = SimpleNamespace(headers=Headers({}), stream=stream)
+
+    assert await _read_body_with_limit(request, 4) == b"abcd"
