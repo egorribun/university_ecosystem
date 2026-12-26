@@ -123,5 +123,40 @@
     "name": "same line formatting comparison",
     "typed": "x <b word> tail",
     "stored": "x <b> tail</b>"
+  },
+  {
+    "name": "block email",
+    "typed": "<p>Пишите <ivanov@guu.ru> до пятницы.</p>",
+    "stored": "<p>Пишите <ivanov@guu.ru> до пятницы.</p>"
+  },
+  {
+    "name": "block generic list",
+    "typed": "<ul>\n<li>Тип List<String> и ещё текст</li>\n<li>второй пункт</li>\n</ul>",
+    "stored": "<ul>\n<li>Тип List<String> и ещё текст</li>\n<li>второй пункт</li>\n</ul>"
+  },
+  {
+    "name": "block url",
+    "typed": "<blockquote>Сайт: <https://guu.ru/a> открыт</blockquote>",
+    "stored": "<blockquote>Сайт: <https://guu.ru/a> открыт</blockquote>"
+  },
+  {
+    "name": "block comparison",
+    "typed": "<p>Если x <y, то да.</p>",
+    "stored": "<p>Если x <y, то да.</p>"
+  },
+  {
+    "name": "formatting letter in prose",
+    "typed": "При a <b и c = d всё так.\n\nСобрание в пятницу в 18:00.",
+    "stored": "При a <b и c = d всё так.\n\nСобрание в пятницу в 18:00."
+  },
+  {
+    "name": "formatting quote in prose",
+    "typed": "При a <b и c = \"d > 0\n\nСобрание в пятницу.",
+    "stored": "При a <b и c = \"d > 0\n\nСобрание в пятницу."
+  },
+  {
+    "name": "block active unknown prose",
+    "typed": "<p>Если a <y id = 5 и далее</p>",
+    "stored": "<p>Если a &lt;y id = 5 и далее</p>"
   }
 ]

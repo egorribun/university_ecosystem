@@ -132,6 +132,101 @@ describe("startsTextAngle", () => {
   })
 })
 
+describe("startsTextAngle for what only looks like a tag", () => {
+  it.each([
+    "<b и c = d",
+    "<s then total = 5",
+    "<p (при t = 0)",
+    "<b onclick=1",
+    "<y id = 5 и далее",
+    "<x-foo onclick=1 and more",
+    "<b x = 1\nи y > 0",
+    "<b и c = d\n\nитого e > f",
+    '<b class="a"\n\n> y',
+    '<b и c = d, см. <a href="https://e.edu">',
+    '<b a="1" &lt;q="2">',
+    "</s и c = d",
+  ])("returns true for %j", (source) => {
+    expect(startsTextAngle(source)).toBe(true)
+  })
+
+  it.each(['<b\ntitle="x"\n>', "<p\nclass=x>", "</b\n>", '<b x=1\nonmouseover="alert(1)">'])(
+    "returns false for the complete tag %j",
+    (source) => {
+      expect(startsTextAngle(source)).toBe(false)
+    }
+  )
+
+  it("reads a no-break space as part of the name, as the API does", () => {
+    expect(startsTextAngle("<b\u00a0x>")).toBe(true)
+  })
+
+  it("keeps the link that follows a formatting letter in prose", () => {
+    expect(escapeTextAngles('a <b и c = d, <a href="https://e.edu">l</a>')).toBe(
+      'a &lt;b и c = d, <a href="https://e.edu">l</a>'
+    )
+  })
+
+  it.each([
+    "<script\n>alert(1)</script>",
+    "<div\n>x</div>",
+    "<table\n><tr><td>a</td></tr></table>",
+    "<script\nalert(1)",
+    "<div\n",
+    "<scr<script>alert(1)</script>",
+    "<" + "a".repeat(26) + "<script>x",
+    "<a<b<script>x",
+    "</b",
+    "</b   ",
+    '<a title="\n\n">x</a>',
+    "<b\n>bold</b>",
+    '<x-foo onclick="1" data-x="2">',
+  ])("returns false for tag or unclosed HTML element %j", (source) => {
+    expect(startsTextAngle(source)).toBe(false)
+  })
+
+  it.each([
+    "<div<x>",
+    "<x<y<z",
+    "</b \u00a0",
+    "</b &lt;x>",
+    "<b\n\n>",
+    '<b и c = "d > 0\n\nmore',
+    "<b a=&lt;x>",
+    '<x-foo data-url="javascript:alert(1)"',
+  ])("returns true for non-tag or broken angle %j", (source) => {
+    expect(startsTextAngle(source)).toBe(true)
+  })
+
+  it("escapes the outer angle when an active unknown tag contains another angle", () => {
+    expect(escapeTextAngles("<x <y onclick=1>")).toBe("&lt;x <y onclick=1>")
+    expect(escapeTextAngles("<p>Если a <y id = 5 и далее</p>")).toBe(
+      "<p>Если a &lt;y id = 5 и далее</p>"
+    )
+  })
+
+  it.each(["<x", "<x\n", "<b ", "<x a=1 ", " <x b=' \"z=' c=\""])(
+    "scans unclosed angles in linear work for %j",
+    (angle) => {
+      const originalTest = RegExp.prototype.test
+      const work = (size: number): number => {
+        let calls = 0
+        RegExp.prototype.test = function (this: RegExp, input: string): boolean {
+          calls += 1
+          return originalTest.call(this, input)
+        }
+        try {
+          escapeTextAngles(angle.repeat(size) + " ".repeat(4 * size) + ">")
+        } finally {
+          RegExp.prototype.test = originalTest
+        }
+        return calls
+      }
+      expect(work(400)).toBeLessThanOrEqual(2.5 * work(200))
+    }
+  )
+})
+
 describe("escapeTextAngles", () => {
   it("escapes text angles across comparisons, generics, autolinks, and unclosed tags", () => {
     expect(escapeTextAngles("x <y, List<String>, <ivanov@guu.ru>, </String>, x <b\nthen> y")).toBe(

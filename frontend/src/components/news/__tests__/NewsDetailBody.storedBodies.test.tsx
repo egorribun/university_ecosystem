@@ -213,6 +213,57 @@ describe("stored news bodies", () => {
     expectInert(container)
   })
 
+  it.each([
+    ["block email", "p", ["Пишите <ivanov@guu.ru> до пятницы."]],
+    ["block generic list", "li", ["Тип List<String> и ещё текст", "второй пункт"]],
+    ["block url", "blockquote", ["Сайт: <https://guu.ru/a> открыт"]],
+    ["block comparison", "p", ["Если x <y, то да."]],
+    ["block active unknown prose", "p", ["Если a <y id = 5 и далее"]],
+  ])("keeps every word of the raw %s", async (name, selector, texts) => {
+    const body = stored(name)
+    const content = `## Title\n\n${body}`
+    const { container } = render(<NewsDetailBody content={content} />)
+    // The block element appears once the raw HTML is sanitized.
+    await waitFor(() => expect(container.querySelector(selector)).not.toBeNull())
+    const shown = Array.from(container.querySelectorAll(selector)).map((node) => node.textContent)
+    expect(shown).toEqual(texts)
+    expectInert(container)
+    const server = document.createElement("template")
+    server.innerHTML = renderToString(<NewsDetailBody content={content} />)
+    for (const text of texts) expect(server.content.textContent).toContain(text)
+    expectInert(server.content)
+    const preview = markdownToPreviewText(await sanitizeNewsText(body))
+    for (const text of texts) expect(preview).toContain(text)
+  })
+
+  it("keeps the whole article after a formatting letter in prose", async () => {
+    const body = stored("formatting letter in prose")
+    for (const content of [body, `## Title\n\n${body}`]) {
+      const { container, unmount } = render(<NewsDetailBody content={content} />)
+      expect(container.textContent).toContain("a <b и c = d всё так.")
+      expect(container.textContent).toContain("Собрание в пятницу в 18:00.")
+      expectInert(container)
+      unmount()
+    }
+    const preview = markdownToPreviewText(await sanitizeNewsText(body))
+    expect(preview).toContain("a <b и c = d всё так.")
+    expect(preview).toContain("Собрание в пятницу в 18:00.")
+  })
+
+  it("keeps the whole article after a formatting letter with an unclosed quote", async () => {
+    const body = stored("formatting quote in prose")
+    for (const content of [body, `## Title\n\n${body}`]) {
+      const { container, unmount } = render(<NewsDetailBody content={content} />)
+      expect(container.textContent).toContain('a <b и c = "d > 0')
+      expect(container.textContent).toContain("Собрание в пятницу.")
+      expectInert(container)
+      unmount()
+    }
+    const preview = markdownToPreviewText(await sanitizeNewsText(body))
+    expect(preview).toContain('a <b и c = "d > 0')
+    expect(preview).toContain("Собрание в пятницу.")
+  })
+
   it("counts all words in unclosed comparisons and after angle text", () => {
     expect(estimateReadingTime(stored("unclosed comparison"))).toBe(1)
     expect(estimateReadingTime(`x <y ${"word ".repeat(660)} > tail`)).toBe(3)

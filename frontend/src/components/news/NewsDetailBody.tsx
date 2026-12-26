@@ -17,7 +17,7 @@ import {
   sanitizeArticleFragment,
   sanitizeArticleUrl,
 } from "@/utils/sanitizeArticleHtml"
-import { startsTextAngle } from "@/utils/htmlTags"
+import { escapeTextAngles, startsTextAngle } from "@/utils/htmlTags"
 import { ensureWasmSanitizerInitialized } from "@/utils/wasmSanitizer"
 import { NewsTableOfContents } from "./NewsTableOfContents"
 import useMediaQuery from "@/hooks/useMediaQuery"
@@ -536,7 +536,10 @@ function renderBlockTokens(
       case "html":
         {
           const html = token as Tokens.HTML | Tokens.Tag
-          parts.push(<SanitizedRawHtml key={`${key}-${html.raw}`} source={html.text} />)
+          // The sanitizer would drop an element with its content: escape each
+          // "<" of the block that is text, as in "<p>Write to <name@host></p>".
+          const source = escapeTextAngles(html.text)
+          parts.push(<SanitizedRawHtml key={`${key}-${html.raw}`} source={source} />)
         }
         break
       case "text": {
