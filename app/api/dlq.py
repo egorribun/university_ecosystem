@@ -311,7 +311,11 @@ async def list_dlq_jobs(
             )
         query = query.where(DeadLetterJob.status == status)
 
-    query = query.order_by(DeadLetterJob.created_at.desc()).offset(offset).limit(limit)
+    query = (
+        query.order_by(DeadLetterJob.created_at.desc(), DeadLetterJob.id.desc())
+        .offset(offset)
+        .limit(limit)
+    )
     result = await db.execute(query)
     jobs = result.scalars().all()
 
@@ -462,7 +466,9 @@ async def list_outbox_failures(
             await db.execute(
                 select(FailedOutboxEvent)
                 .where(*condition)
-                .order_by(FailedOutboxEvent.failed_at.desc())
+                .order_by(
+                    FailedOutboxEvent.failed_at.desc(), FailedOutboxEvent.id.desc()
+                )
                 .offset(offset)
                 .limit(limit)
             )
