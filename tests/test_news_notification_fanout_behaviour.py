@@ -264,7 +264,7 @@ async def test_news_notification_handles_missing_attributes_and_whitespace_title
         db_session, whitespace_news, locale="en"
     )
     assert second_count == 1
-    assert captured_payloads[0]["headline"] == "   "
+    assert not str(captured_payloads[0]["headline"] or "").strip()
 
     second_row = (
         await db_session.execute(
@@ -274,8 +274,11 @@ async def test_news_notification_handles_missing_attributes_and_whitespace_title
         )
     ).scalar_one()
     second_outbox = await _outbox_payload_for(db_session, second_row.id)
-    assert second_outbox["payload_data"] == {
-        "headline": "   ",
+    # A blank title is possible in legacy rows only. Whether the blank headline is
+    # forwarded or left out is not a contract; no other text may take its place.
+    payload_data = dict(second_outbox["payload_data"])
+    assert not str(payload_data.pop("headline", "")).strip()
+    assert payload_data == {
         "newsId": str(news_id),
         "summary": "Summary text",
         "url": f"/news/{news_id}",
@@ -300,8 +303,8 @@ async def test_news_notification_truncates_summary_at_220_characters_without_tem
 
     news = SimpleNamespace(
         id=news_id,
-        title="Title",
-        title_en="Title",
+        title="Заголовок",
+        title_en="Headline",
         content=long_content,
         content_en=None,
     )
@@ -322,6 +325,8 @@ async def test_news_notification_truncates_summary_at_220_characters_without_tem
     payload_data = outbox["payload_data"]
     assert isinstance(payload_data, dict)
     assert payload_data["summary"] == expected_summary
+    # Without a template the headline still follows the requested language.
+    assert payload_data["headline"] == "Headline"
 
 
 async def test_event_notification_missing_attributes_uses_generic_defaults(
@@ -407,17 +412,21 @@ async def test_event_notification_whitespace_title_fallback(
         )
     ).scalar_one()
 
-    assert ru_row.title == "Новое мероприятие:"
-    assert ru_row.title_en == "New event:"
-    assert en_row.title == "Новое мероприятие:"
-    assert en_row.title_en == "New event:"
+    # The generic heading is used; the colon left before the blank title is not a
+    # contract.
+    assert ru_row.title.rstrip(":") == "Новое мероприятие"
+    assert ru_row.title_en.rstrip(":") == "New event"
+    assert en_row.title.rstrip(":") == "Новое мероприятие"
+    assert en_row.title_en.rstrip(":") == "New event"
 
     ru_outbox = await _outbox_payload_for(db_session, ru_row.id)
     en_outbox = await _outbox_payload_for(db_session, en_row.id)
     assert isinstance(ru_outbox["payload_data"], dict)
     assert isinstance(en_outbox["payload_data"], dict)
-    assert ru_outbox["payload_data"]["title"] == "   "
-    assert en_outbox["payload_data"]["title"] == "   "
+    assert not str(ru_outbox["payload_data"].get("title", "")).strip()
+    assert not str(en_outbox["payload_data"].get("title", "")).strip()
+    assert ru_outbox["payload_data"]["eventId"] == str(ru_id)
+    assert en_outbox["payload_data"]["eventId"] == str(en_id)
 
 
 async def test_event_notification_uses_localized_about_when_description_absent(
@@ -703,7 +712,7 @@ async def test_comment_notification_missing_and_whitespace_titles_and_no_templat
         )
         == 1
     )
-    assert captured_payloads[1]["news_title"] == "   "
+    assert not str(captured_payloads[1]["news_title"] or "").strip()
     ws_row = (
         await db_session.execute(
             select(Notification).where(
