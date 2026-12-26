@@ -271,3 +271,31 @@ describe("NewsDetailBody raw inline HTML handling", () => {
     expect(container.textContent).not.toContain("<b>")
   })
 })
+
+/** How often the raw token "<b>" is read while the article with `body` renders. */
+const tagReads = (body: string): number => {
+  const exec = RegExp.prototype.exec
+  let reads = 0
+  const spy = vi.spyOn(RegExp.prototype, "exec").mockImplementation(function (
+    this: RegExp,
+    text: string
+  ) {
+    if (text === "<b>") reads += 1
+    return exec.call(this, text)
+  })
+  try {
+    render(<NewsDetailBody content={`# Article\n\n${body}`} />).unmount()
+  } finally {
+    spy.mockRestore()
+  }
+  return reads
+}
+
+describe("NewsDetailBody with many raw tags in one paragraph", () => {
+  it.each([
+    ["never closed", (size: number) => "<b>w ".repeat(size)],
+    ["nested", (size: number) => "<b>".repeat(size) + "w" + "</b>".repeat(size)],
+  ])("reads each tag a few times, not once per earlier tag, when %s", (_shape, body) => {
+    expect(tagReads(body(200))).toBeLessThanOrEqual(2.5 * tagReads(body(100)))
+  })
+})
