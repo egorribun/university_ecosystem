@@ -81,8 +81,6 @@ func (s *blockingShutdownSession) Close() error {
 
 func (s *blockingShutdownSession) RemoteAddr() net.Addr { return &net.TCPAddr{} }
 
-func (s *blockingShutdownSession) TransportType() string { return "test" }
-
 func (s *blockingShutdownSession) SetReadLimit(int64) {}
 
 func (s *blockingShutdownSession) SetReadDeadline(time.Time) error { return nil }

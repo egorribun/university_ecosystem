@@ -15,7 +15,6 @@ type SessionWriter interface {
 	WriteMessage(messageType int, data []byte) error
 	Close() error
 	RemoteAddr() net.Addr
-	TransportType() string
 }
 
 // Session extends SessionWriter with reading, deadline, and handler capabilities.
@@ -56,11 +55,6 @@ func (s *WebSocketSession) Close() error {
 // RemoteAddr returns the remote network address.
 func (s *WebSocketSession) RemoteAddr() net.Addr {
 	return s.conn.RemoteAddr()
-}
-
-// TransportType returns the transport type identifier string.
-func (s *WebSocketSession) TransportType() string {
-	return "websocket"
 }
 
 // SetReadLimit sets the maximum size in bytes for a message.

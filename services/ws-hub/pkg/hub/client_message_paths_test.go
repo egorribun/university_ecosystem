@@ -1221,7 +1221,6 @@ func TestClientProcessNextMessage_LogsNonNormalReadErrorWithoutPeerDetails(t *te
 	require.NoError(t, json.Unmarshal(logs.Bytes(), &record))
 	assert.Equal(t, "WARN", record["level"])
 	assert.Equal(t, "Session read error", record["msg"])
-	assert.Equal(t, "test", record["transport"])
 	assert.Equal(t, "*net.OpError", record["error_type"])
 	assert.Equal(t, clientID, record["client_id"])
 	assert.NotContains(t, logs.String(), peerIP)

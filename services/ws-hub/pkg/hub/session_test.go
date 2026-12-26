@@ -13,7 +13,6 @@ func TestWebSocketSession_Methods(t *testing.T) {
 	srv, cli := newConnPair(t)
 
 	sess := NewWebSocketSession(srv)
-	assert.Equal(t, "websocket", sess.TransportType())
 	assert.NotNil(t, sess.RemoteAddr())
 
 	sess.SetReadLimit(1024)

@@ -76,8 +76,6 @@ func (s *revocationTestSession) Close() error {
 
 func (s *revocationTestSession) RemoteAddr() net.Addr { return &net.TCPAddr{} }
 
-func (s *revocationTestSession) TransportType() string { return "websocket" }
-
 func (s *revocationTestSession) wasClosed() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
