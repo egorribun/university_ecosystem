@@ -8,11 +8,10 @@ from unittest.mock import AsyncMock, patch
 import pytest
 from nats.errors import BadSubjectError, ConnectionClosedError, NoRespondersError
 from nats.js.errors import ServiceUnavailableError
-from structlog.testing import capture_logs
 
 import app.core.nats_broker as nats_broker_module
-from app.core.logging import get_logger
 from app.core.nats_broker import NatsTaskBroker
+from tests.helpers.log_events import captured_log_events
 
 
 @pytest.mark.asyncio
@@ -25,7 +24,6 @@ from app.core.nats_broker import NatsTaskBroker
     ],
 )
 async def test_run_worker_retries_transient_jetstream_startup_errors(
-    monkeypatch: pytest.MonkeyPatch,
     error: ServiceUnavailableError | NoRespondersError | ConnectionClosedError,
 ) -> None:
     broker = NatsTaskBroker()
@@ -37,9 +35,14 @@ async def test_run_worker_retries_transient_jetstream_startup_errors(
     broker._js = initial_js
 
     if isinstance(error, ConnectionClosedError):
-        initial_js.pull_subscribe.side_effect = error
+        # A second call would mean the closed context was kept: fail, do not loop.
+        initial_js.pull_subscribe.side_effect = [
+            error,
+            AssertionError("subscribed again on the closed context"),
+        ]
 
         async def reconnect() -> None:
+            assert broker._js is None
             broker._js = reconnected_js
 
         connect = AsyncMock(side_effect=reconnect)
@@ -48,12 +51,9 @@ async def test_run_worker_retries_transient_jetstream_startup_errors(
         connect = AsyncMock()
 
     retry_wait = AsyncMock()
-    monkeypatch.setattr(
-        nats_broker_module, "_logger", get_logger(nats_broker_module.__name__)
-    )
 
     with (
-        capture_logs() as logs,
+        captured_log_events(nats_broker_module, "_logger") as logs,
         patch.object(broker, "connect", new=connect),
         patch("app.core.nats_broker.asyncio.sleep", new=retry_wait),
         pytest.raises(asyncio.CancelledError),
