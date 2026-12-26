@@ -443,15 +443,10 @@ and are not part of this inventory.
 | Variable | Description | Default |
 |----------|-------------|---------|
 | `CWV_ALLOWED_ORIGINS` | CWV allowed origins. Defined in `app/core/config/observability.py`. | Empty |
-| `CWV_DEPLOYED_AT` | CWV deployed at. Defined in `app/core/config/observability.py`. | Unset |
 | `CWV_DEPLOYMENT_RUN_ATTEMPT` | CWV deployment run attempt. Defined in `app/core/config/observability.py`. | `0` |
 | `CWV_DEPLOYMENT_RUN_ID` | CWV deployment run ID. Defined in `app/core/config/observability.py`. | `0` |
 | `CWV_DEPLOYMENT_URL` | CWV deployment URL. Defined in `app/core/config/observability.py`. | Empty |
 | `CWV_ENVELOPE_TTL_SECONDS` | CWV envelope TTL (seconds). Defined in `app/core/config/observability.py`. | `300` |
-| `CWV_EXPORT_OIDC_ENABLED` | CWV export oidc enabled. Defined in `app/core/config/observability.py`. | `false` |
-| `CWV_EXPORT_OIDC_REPOSITORY` | CWV export oidc repository. Defined in `app/core/config/observability.py`. | Empty |
-| `CWV_EXPORT_OIDC_SUBJECT` | CWV export oidc subject. Defined in `app/core/config/observability.py`. | Empty |
-| `CWV_EXPORT_OIDC_WORKFLOW_REF` | CWV export oidc workflow ref. Defined in `app/core/config/observability.py`. | Empty |
 | `CWV_FRONTEND_IMAGE_DIGEST` | CWV frontend image digest. Defined in `app/core/config/observability.py`. | Empty |
 | `CWV_MANUAL_TESTER_USER_IDS` | Operator-curated manual staging testers. Kept in the application Secret; raw UUIDs never enter observations or exported evidence. Defined in `app/core/config/observability.py`. | Empty |
 | `CWV_RELEASE_SHA` | CWV release sha. Defined in `app/core/config/observability.py`. | Empty |

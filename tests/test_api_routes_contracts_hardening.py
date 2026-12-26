@@ -179,44 +179,6 @@ async def test_api_019_admin_create_user_preserves_password_rejected_contract(
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.asyncio
-async def test_api_020_cwv_export_authenticates_before_checking_binding(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    from app.api import cwv as cwv_api
-
-    fake_binding = SimpleNamespace(
-        release_sha="a" * 40,
-        frontend_image_digest="sha256:" + "b" * 64,
-        deployment_run_id=123,
-        deployment_run_attempt=1,
-    )
-    monkeypatch.setattr(cwv_api, "_binding", lambda: fake_binding)
-    db = MagicMock()
-
-    # Mismatched deployment metadata returns 404; matching metadata without auth returns 401
-    with pytest.raises(HTTPException) as exc_info:
-        await cwv_api.export_cwv_report.__dishka_orig_func__(
-            release_sha="0" * 40,
-            frontend_image_digest="sha256:" + "0" * 64,
-            deployment_run_id=999,
-            deployment_run_attempt=9,
-            db=db,
-            authorization=None,
-        )
-    assert exc_info.value.status_code == 404
-    with pytest.raises(HTTPException) as auth_exc:
-        await cwv_api.export_cwv_report.__dishka_orig_func__(
-            release_sha=fake_binding.release_sha,
-            frontend_image_digest=fake_binding.frontend_image_digest,
-            deployment_run_id=fake_binding.deployment_run_id,
-            deployment_run_attempt=fake_binding.deployment_run_attempt,
-            db=db,
-            authorization=None,
-        )
-    assert auth_exc.value.status_code == 401
-
-
 # ---------------------------------------------------------------------------
 #  PresencePubSub catches RedisError & closes owned client
 # ---------------------------------------------------------------------------

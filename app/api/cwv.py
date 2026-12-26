@@ -1,14 +1,13 @@
-"""Trusted staging RUM ingestion and OIDC-only immutable evidence export."""
+"""Trusted staging RUM ingestion."""
 
 from __future__ import annotations
 
-import asyncio
 from dataclasses import asdict
 from datetime import UTC, datetime, timedelta
-from typing import Annotated, Any
+from typing import Annotated
 
 from dishka.integrations.fastapi import FromDishka, inject
-from fastapi import APIRouter, Depends, Header, HTTPException, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy import delete, select
 from sqlalchemy.exc import IntegrityError
 
@@ -27,10 +26,8 @@ from app.schemas.cwv import (
 from app.services.cwv import (
     CwvConfigurationError,
     CwvEnvelopeError,
-    CwvIdentityUnavailableError,
     CwvOriginError,
     CwvRumBinding,
-    GithubActionsOidcVerifier,
     build_observation,
     issue_envelope,
     renew_envelope,
@@ -191,155 +188,3 @@ async def ingest_cwv_observation(
             detail="CWV observation already accepted",
         ) from exc
     return CwvObservationAccepted(metric_id=trusted.metric_id)
-
-
-def _bearer(authorization: str | None) -> str:
-    if not authorization or len(authorization) > 8192:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Exporter authentication required",
-        )
-    scheme, separator, token = authorization.partition(" ")
-    if separator != " " or scheme.lower() != "bearer" or not token:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Exporter authentication required",
-        )
-    return token
-
-
-@router.get(
-    "/export",
-    include_in_schema=False,
-    dependencies=[
-        Depends(sensitive_route_limit(limit=10, window_sec=60, key_prefix="cwv-export"))
-    ],
-)
-@inject
-async def export_cwv_report(
-    release_sha: str,
-    frontend_image_digest: str,
-    deployment_run_id: int,
-    deployment_run_attempt: int,
-    db: FromDishka[AsyncDatabaseSession],
-    authorization: Annotated[str | None, Header()] = None,
-) -> dict[str, Any]:
-    binding = _binding()
-    if (
-        release_sha != binding.release_sha
-        or frontend_image_digest != binding.frontend_image_digest
-        or deployment_run_id != binding.deployment_run_id
-        or deployment_run_attempt != binding.deployment_run_attempt
-    ):
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="CWV evidence not found"
-        )
-    verifier = GithubActionsOidcVerifier(
-        enabled=settings.cwv_export_oidc_enabled,
-        repository=settings.cwv_export_oidc_repository,
-        workflow_ref=settings.cwv_export_oidc_workflow_ref,
-        subject=settings.cwv_export_oidc_subject,
-    )
-    try:
-        await asyncio.to_thread(
-            verifier.verify, _bearer(authorization), expected_sha=release_sha
-        )
-    except (CwvConfigurationError, CwvIdentityUnavailableError) as exc:
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="CWV exporter unavailable",
-        ) from exc
-    except CwvEnvelopeError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid exporter identity"
-        ) from exc
-    deployed_at = settings.cwv_deployed_at
-    if deployed_at is None:
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="CWV exporter unavailable",
-        )
-    generated_at = datetime.now(UTC)
-    window_floor = max(
-        deployed_at.astimezone(UTC),
-        generated_at - timedelta(hours=72),
-    )
-    rows = (
-        (
-            await db.execute(
-                select(CwvObservation)
-                .where(
-                    CwvObservation.release_sha == release_sha,
-                    CwvObservation.frontend_image_digest == frontend_image_digest,
-                    CwvObservation.deployment_run_id == deployment_run_id,
-                    CwvObservation.deployment_run_attempt == deployment_run_attempt,
-                    CwvObservation.observed_at >= window_floor,
-                    CwvObservation.observed_at <= generated_at,
-                )
-                .order_by(CwvObservation.observed_at, CwvObservation.metric_id)
-                .limit(100_001)
-            )
-        )
-        .scalars()
-        .all()
-    )
-    if not rows:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="CWV evidence not found"
-        )
-    if len(rows) > 100_000:
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="CWV evidence exceeds bounded export capacity",
-        )
-    return {
-        "schema_version": 1,
-        "generated_at": generated_at.isoformat().replace("+00:00", "Z"),
-        "release_sha": release_sha,
-        "frontend_image_digest": frontend_image_digest,
-        "environment": "staging",
-        "deployment": {
-            "workflow_run_id": deployment_run_id,
-            "workflow_run_attempt": deployment_run_attempt,
-            "deployed_at": deployed_at.astimezone(UTC)
-            .isoformat()
-            .replace("+00:00", "Z"),
-            "deployment_url": binding.deployment_url,
-        },
-        "collector": {
-            "kind": "web-vitals-rum",
-            "library": "web-vitals",
-            "library_version": "6.1.1",
-            "exporter_version": "1",
-            "eligibility": "operator-curated-manual-testers",
-            "sampling": "one-final-metric-per-collector-route-hour",
-            "maximum_collectors": 50,
-        },
-        "window": {
-            "start": min(row.observed_at for row in rows)
-            .isoformat()
-            .replace("+00:00", "Z"),
-            "end": max(row.observed_at for row in rows)
-            .isoformat()
-            .replace("+00:00", "Z"),
-        },
-        "observations": [
-            {
-                "metric": row.metric,
-                "unit": row.unit,
-                "value": row.value,
-                "metric_id": row.metric_id,
-                "collector_id": row.collector_id,
-                "navigation_id": row.navigation_id,
-                "session_id": row.session_id,
-                "device_class": row.device_class,
-                "route_group": row.route_group,
-                "observed_at": row.observed_at.isoformat().replace("+00:00", "Z"),
-                "release_sha": row.release_sha,
-                "frontend_image_digest": row.frontend_image_digest,
-                "automated": False,
-                "final": True,
-            }
-            for row in rows
-        ],
-    }
