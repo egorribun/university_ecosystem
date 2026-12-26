@@ -167,7 +167,7 @@ async def test_update_event_accepts_valid_time_window(event_service_closure):
     service, uow, repo = event_service_closure
     event = _event()
     updated = _event(event.id)
-    repo.get.return_value = event
+    repo.get_for_edit.return_value = event
     repo.update.return_value = updated
     data = schemas.EventUpdate.model_construct(
         starts_at=event.starts_at + timedelta(minutes=5),
@@ -540,7 +540,7 @@ async def test_legacy_registrations_over_capacity_require_pages(event_service_cl
 @pytest.mark.asyncio
 async def test_updating_a_missing_event_names_it(event_service_closure):
     service, _, repo = event_service_closure
-    repo.get.return_value = None
+    repo.get_for_edit.return_value = None
     event_id = uuid4()
 
     with pytest.raises(EntityNotFound) as caught:
@@ -556,7 +556,7 @@ async def test_moving_one_end_of_an_event_past_the_other_is_refused(
 ):
     service, _, repo = event_service_closure
     event = _event()
-    repo.get.return_value = event
+    repo.get_for_edit.return_value = event
     moved = event.ends_at if field == "starts_at" else event.starts_at
 
     with pytest.raises(
@@ -575,7 +575,9 @@ async def test_retitling_an_event_does_not_recheck_its_stored_times(
 ):
     service, _, repo = event_service_closure
     event = _event()
-    repo.get.return_value = event.model_copy(update={"ends_at": event.starts_at})
+    repo.get_for_edit.return_value = event.model_copy(
+        update={"ends_at": event.starts_at}
+    )
 
     await service.update_event(event.id, schemas.EventUpdate(title="New"))
 
