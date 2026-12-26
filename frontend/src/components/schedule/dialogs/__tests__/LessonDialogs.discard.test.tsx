@@ -387,4 +387,25 @@ describe("closing a lesson form, particular cases", () => {
 
     expect(question()).toBeInTheDocument()
   })
+
+  it("closes only the open lesson type list on Escape before asking to discard", async () => {
+    const user = userEvent.setup()
+    renderPage()
+    await user.click(button("add monday"))
+    await user.type(subject(), "Physics")
+
+    const lessonType = screen.getByRole("combobox", { name: "schedule:form.lessonType" })
+    await user.click(lessonType)
+    expect(screen.getByRole("listbox")).toBeInTheDocument()
+
+    await user.keyboard("{Escape}")
+
+    expect(screen.queryByRole("listbox")).not.toBeInTheDocument()
+    expect(addForm()).toBeInTheDocument()
+    expect(question()).not.toBeInTheDocument()
+    expect(subject()).toHaveValue("Physics")
+
+    await user.keyboard("{Escape}")
+    expect(question()).toBeInTheDocument()
+  })
 })
