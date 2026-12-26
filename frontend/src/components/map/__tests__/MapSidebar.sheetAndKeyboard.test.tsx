@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen } from "@testing-library/react"
 import { useLayoutEffect } from "react"
-import { afterEach, describe, expect, it, vi } from "vitest"
+import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest"
 import { AppShellProvider } from "@/contexts/AppShellContext"
 import { CampusTimezoneProvider } from "@/contexts/CampusTimezoneContext"
 import { MapSidebar } from "@/components/map/MapSidebar"
@@ -200,19 +200,25 @@ describe("MapSidebar bottom sheet snapping and floor keyboard navigation", () =>
     setViewportHeight(1000)
     renderSidebar({ isMobile: true })
     const handle = screen.getByRole("slider", { name: "Drag to resize panel" })
+    // The shared test setup adds both methods; an older browser has neither.
+    for (const method of ["setPointerCapture", "releasePointerCapture"]) {
+      Object.defineProperty(handle, method, { configurable: true, value: undefined })
+    }
     const errors: unknown[] = []
     const collect = (event: ErrorEvent) => {
       event.preventDefault()
       errors.push(event.error)
     }
     window.addEventListener("error", collect)
+    onTestFinished(() => window.removeEventListener("error", collect))
 
     fireEvent.pointerDown(handle, { pointerId: 1, clientY: 500 })
-    fireEvent.pointerMove(handle, { pointerId: 1, clientY: 150 })
-    fireEvent.pointerUp(handle, { pointerId: 1, clientY: 150 })
-    window.removeEventListener("error", collect)
+    fireEvent.pointerMove(handle, { pointerId: 1, clientY: 200 })
+    expect(handle).toHaveAttribute("aria-valuenow", "800")
+    fireEvent.pointerUp(handle, { pointerId: 1, clientY: 200 })
 
     expect(errors).toEqual([])
+    // The release still snaps the sheet to the full height.
     expect(handle).toHaveAttribute("aria-valuenow", "850")
   })
 
