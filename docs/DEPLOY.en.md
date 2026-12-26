@@ -573,9 +573,16 @@ reconciliation proof, and an explicit rollout applies the new values.
 ### Event search
 
 - Event search (`EventRepository.search_events`) relies on PostgreSQL's
-  `tsvector` type with a GIN index and, while `SEMANTIC_SEARCH_ENABLED` is on
-  (the default), blends in pgvector cosine similarity when a query embedding is
-  available. There is no SQLite fallback: run search against PostgreSQL.
+  `tsvector` type with a GIN index. There is no SQLite fallback: run search
+  against PostgreSQL.
+- There is no semantic search any more (ADR-064). Revision `202612260001` drops
+  the `embedding` columns of `events`, `news` and `vector_chunks` with their
+  indexes; news and events themselves do not change. An instance of the previous
+  version reads those columns and answers news and event requests with an error
+  after the migration, so replace all instances at once or accept the errors for
+  the length of the replacement. Downgrading brings the columns back empty. The
+  `SEMANTIC_SEARCH_ENABLED`, `EMBEDDING_*` and `RATE_LIMIT_GRAPHQL` variables are
+  no longer read: remove them from the environment.
 
 ### Search indices
 

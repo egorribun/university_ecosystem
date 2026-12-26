@@ -30,7 +30,6 @@ def _rate_settings(**overrides: object) -> SimpleNamespace:
         "rate_limit_auth_password_reset": "",
         "rate_limit_users_me": "",
         "rate_limit_static": "",
-        "rate_limit_graphql": "",
         "rate_limit_websocket": "",
     }
     values.update({"rate_limit_chat_typing": "", **overrides})

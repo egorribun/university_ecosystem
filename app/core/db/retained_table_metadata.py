@@ -10,7 +10,6 @@ from __future__ import annotations
 from typing import cast
 
 import sqlalchemy as sa
-from pgvector.sqlalchemy import Vector
 from sqlalchemy.dialects import postgresql
 
 RETAINED_TABLES = frozenset({"user_stats", "vector_chunks"})
@@ -410,7 +409,6 @@ def _register_retained_tables(metadata: sa.MetaData) -> None:
         sa.Column("document_id", sa.String(length=256), nullable=False),
         sa.Column("chunk_index", sa.Integer(), server_default="0", nullable=False),
         sa.Column("content", sa.Text(), nullable=False),
-        sa.Column("embedding", Vector(1536)),
         sa.Column("payload", sa.JSON()),
         sa.Column("is_active", sa.Boolean(), server_default="true", nullable=False),
         sa.Column(
@@ -428,7 +426,6 @@ def _register_retained_tables(metadata: sa.MetaData) -> None:
         ("ix_vector_chunks_course_id", ["course_id"]),
         ("ix_vector_chunks_created_at", ["created_at"]),
         ("ix_vector_chunks_document_id", ["document_id"]),
-        ("ix_vector_chunks_embedding", ["embedding"]),
         ("ix_vector_chunks_is_active", ["is_active"]),
         ("ix_vector_chunks_tenant_course", ["tenant_id", "course_id"]),
         ("ix_vector_chunks_tenant_doc", ["tenant_id", "document_id"]),

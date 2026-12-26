@@ -22,7 +22,6 @@ from app.services.event_service import (
     InvalidMyEventsQuery,
     _my_events_date_bounds,
 )
-from app.services.vector_service import VectorService
 
 _POSTGRESQL = os.environ.get("DATABASE_URL", "").startswith("postgresql")
 requires_postgresql = pytest.mark.skipif(
@@ -32,7 +31,7 @@ requires_postgresql = pytest.mark.skipif(
 
 def _service(db_session: AsyncSession) -> EventService:
     unit_of_work = cast(Any, SimpleNamespace(events=EventRepository(db_session)))
-    return EventService(unit_of_work, cast(VectorService, None))
+    return EventService(unit_of_work)
 
 
 @pytest.fixture(autouse=True)

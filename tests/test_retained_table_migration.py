@@ -118,6 +118,15 @@ def test_retained_metadata_matches_historical_postgresql_schema():
         }
         for name in RETAINED_TABLES
     }
+    # Revision 202612260001 dropped the embedding column and its index; the
+    # fixture stays as the schema was before it.
+    chunks = expected["vector_chunks"]
+    historical = chunks["create_table"]
+    chunks["create_table"] = historical.replace("embedding VECTOR(1536), \n\t", "")
+    assert chunks["create_table"] != historical
+    chunks["indexes"].remove(
+        "CREATE INDEX ix_vector_chunks_embedding ON vector_chunks (embedding)"
+    )
     assert actual == expected
 
 
@@ -206,7 +215,6 @@ def test_migration_owned_tenant_metadata_matches_parent_revision():
 
 def test_autogenerate_keeps_parent_owned_tenant_columns_fk_and_indexes():
     from alembic.autogenerate import compare_metadata
-    from pgvector.sqlalchemy import Vector
 
     from app.core.db.retained_table_metadata import build_migration_metadata
 
@@ -215,7 +223,6 @@ def test_autogenerate_keeps_parent_owned_tenant_columns_fk_and_indexes():
     engine = sa.create_engine("sqlite://")
     engine.dialect.ischema_names = {
         **engine.dialect.ischema_names,
-        "VECTOR": Vector,
         "UUID": sa.UUID,
     }
     try:
@@ -252,18 +259,16 @@ def test_retained_tables_have_one_explicit_owner():
 
 def test_autogenerate_retains_tables_and_still_detects_actual_drift():
     from alembic.autogenerate import compare_metadata
-    from pgvector.sqlalchemy import Vector
 
     from app.core.db.retained_table_metadata import build_migration_metadata
 
     runtime = _runtime_metadata()
     metadata = build_migration_metadata(runtime, dialect_name="sqlite")
     engine = sa.create_engine("sqlite://")
-    # SQLite supports the historical DDL, but its default reflection registry has
-    # no vector type. Register only its type reader for this real-catalog test.
+    # SQLite supports the historical DDL; register the UUID type reader for this
+    # real-catalog test.
     engine.dialect.ischema_names = {
         **engine.dialect.ischema_names,
-        "VECTOR": Vector,
         "UUID": sa.UUID,
     }
     with engine.begin() as connection:
@@ -296,7 +301,6 @@ def test_autogenerate_detects_retained_column_nullability_drift(
     catalog_nullable: bool,
 ) -> None:
     from alembic.autogenerate import compare_metadata
-    from pgvector.sqlalchemy import Vector
 
     from app.core.db.retained_table_metadata import build_migration_metadata
 
@@ -307,7 +311,6 @@ def test_autogenerate_detects_retained_column_nullability_drift(
     # Exercise real SQLite reflection/autogeneration, not PostgreSQL execution.
     engine.dialect.ischema_names = {
         **engine.dialect.ischema_names,
-        "VECTOR": Vector,
         "UUID": sa.UUID,
     }
     try:
@@ -767,7 +770,6 @@ def test_sqlite_keeps_runtime_indexes_whose_names_are_postgresql_only() -> None:
 @pytest.mark.parametrize("mutation", ["missing", "wrong_columns", "extra"])
 def test_sqlite_autogenerate_still_detects_hot_index_drift(mutation: str) -> None:
     from alembic.autogenerate import compare_metadata
-    from pgvector.sqlalchemy import Vector
     from sqlalchemy.dialects import sqlite
     from sqlalchemy.schema import CreateIndex
 
@@ -777,7 +779,6 @@ def test_sqlite_autogenerate_still_detects_hot_index_drift(mutation: str) -> Non
     engine = sa.create_engine("sqlite://")
     engine.dialect.ischema_names = {
         **engine.dialect.ischema_names,
-        "VECTOR": Vector,
         "UUID": sa.UUID,
     }
     try:
@@ -1121,7 +1122,6 @@ _RETAINED_NULLABILITY = {
         "document_id": False,
         "chunk_index": False,
         "content": False,
-        "embedding": True,
         "payload": True,
         "is_active": False,
         "created_at": False,

@@ -609,11 +609,11 @@ networkPolicy:
   fileProcessorHTTPSEgress:
     egressCIDRs: []
   # Required when outbox-worker reaches an external HTTPS endpoint: an external
-  # backend.config.elasticsearchURL (event search indexing), or an embedding API
-  # when outboxWorker.env supplies EMBEDDING_API_KEY (default base is external).
-  # The chart fails to render when either lacks CIDRs; an in-cluster Elasticsearch
-  # or embedding base fails closed because no NetworkPolicy peer exists for it.
-  # Owner-verified CIDRs only, with the same prefix limits as fileProcessorHTTPSEgress.
+  # backend.config.elasticsearchURL (news and event search indexing). The chart
+  # fails to render when that endpoint lacks CIDRs; an in-cluster Elasticsearch
+  # needs the networkPolicy.elasticsearch selectors instead of CIDRs.
+  # Owner-verified CIDRs only, with the same prefix limits as
+  # fileProcessorHTTPSEgress.
   outboxWorkerHTTPSEgress:
     egressCIDRs: []
   # TCP 443 egress for backup, backend and outbox-worker (Web Push) only: their declared public

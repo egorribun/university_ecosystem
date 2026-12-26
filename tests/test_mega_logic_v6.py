@@ -233,7 +233,6 @@ async def test_service_advanced_branches():
     # 1. get_events with cursor
     from app.repositories.event_repository import EventRepository
     from app.services.event_service import EventService
-    from app.services.vector_service import VectorService
     from app.utils.pagination import encode_datetime_cursor as _encode_event_cursor
 
     e_repo = EventRepository(db)
@@ -242,7 +241,7 @@ async def test_service_advanced_branches():
     mock_uow_events.__aenter__ = AsyncMock(return_value=mock_uow_events)
     mock_uow_events.__aexit__ = AsyncMock(return_value=None)
     mock_uow_events.commit = AsyncMock()
-    e_service = EventService(mock_uow_events, VectorService(db))
+    e_service = EventService(mock_uow_events)
 
     cursor = _encode_event_cursor(
         datetime.datetime.now(datetime.UTC), str(uuid.uuid4())

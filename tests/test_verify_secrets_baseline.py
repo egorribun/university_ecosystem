@@ -31409,8 +31409,8 @@ def test_row13_approved_506_binding_preserves_505_prefix_and_zlib_suffix() -> No
     assert len(active["records"]) == 506
     assert active["records"][497:505] == _NOV6_ZLIB_EXPECTED_RECORDS
     assert active["records"][505] == _ROW13_APPROVED_RECORD
-    baseline = json.loads(
-        (repository_root / ".secrets.baseline").read_text(encoding="utf-8")
+    baseline = _nosemantic_baseline(
+        (repository_root / ".secrets.baseline").read_bytes()
     )
     assert sum(len(records) for records in baseline["results"].values()) == 242
 
@@ -37586,7 +37586,7 @@ def test_visual_readiness_policy_projection_preserves_every_other_record() -> No
         previous, sort_keys=True, separators=(",", ":"), ensure_ascii=False
     ).encode("utf-8")
     assert hashlib.sha256(canonical).digest() == _VISUAL_READINESS_POLICY_BEFORE_SHA256
-    baseline = json.loads((root / ".secrets.baseline").read_bytes())
+    baseline = _nosemantic_baseline((root / ".secrets.baseline").read_bytes())
     assert sum(len(items) for items in baseline["results"].values()) == 242
     assert (
         len(
@@ -40360,7 +40360,7 @@ def test_live_e2e_rotation_rebind_preserves_inventory_and_approval() -> None:
     policy = _auth_dead_code_policy_predecessor(
         json.loads(_cleanup1212_read_policy(root))
     )
-    baseline = json.loads((root / ".secrets.baseline").read_bytes())
+    baseline = _nosemantic_baseline((root / ".secrets.baseline").read_bytes())
     assert len(ledger["dispositions"]) == 15
     assert len(policy["records"]) == 524
     assert sum(len(items) for items in baseline["results"].values()) == 242
@@ -42532,7 +42532,7 @@ def test_helm_values_rebind_adds_no_identity() -> None:
     assert len(policy["records"]) == 524
     ledger = json.loads((root / "quality/semgrep-dispositions.json").read_bytes())
     assert len(ledger["dispositions"]) == 15
-    baseline = json.loads((root / ".secrets.baseline").read_bytes())
+    baseline = _nosemantic_baseline((root / ".secrets.baseline").read_bytes())
     assert sum(len(findings) for findings in baseline["results"].values()) == 242
 
 
@@ -44269,7 +44269,7 @@ def test_dompurify_rebind_adds_no_identity() -> None:
     assert len(policy["records"]) == 524
     ledger = json.loads((root / _DOMPURIFY_LEDGER).read_bytes())
     assert len(ledger["dispositions"]) == 15
-    baseline = json.loads((root / ".secrets.baseline").read_bytes())
+    baseline = _nosemantic_baseline((root / ".secrets.baseline").read_bytes())
     assert sum(len(findings) for findings in baseline["results"].values()) == 242
     # Each rebound record keeps its index; no other record carries either identity.
     for record, _path, _projection, previous, current in _DOMPURIFY_COMPANIONS:
@@ -44825,7 +44825,7 @@ def test_dompurify35_rebind_adds_no_identity() -> None:
     assert len(policy["records"]) == 524
     ledger = json.loads((root / _DOMPURIFY_LEDGER).read_bytes())
     assert len(ledger["dispositions"]) == 15
-    baseline = json.loads((root / ".secrets.baseline").read_bytes())
+    baseline = _nosemantic_baseline((root / ".secrets.baseline").read_bytes())
     assert sum(len(findings) for findings in baseline["results"].values()) == 242
     # Each rebound record keeps its index; no other record carries any generation's
     # identity of the two companions.
@@ -45242,7 +45242,7 @@ def test_page_header_rebind_adds_no_identity() -> None:
     assert len(policy["records"]) == 524
     ledger = json.loads((root / _PAGE_HEADER_LEDGER).read_bytes())
     assert len(ledger["dispositions"]) == 15
-    baseline = json.loads((root / ".secrets.baseline").read_bytes())
+    baseline = _nosemantic_baseline((root / ".secrets.baseline").read_bytes())
     assert sum(len(findings) for findings in baseline["results"].values()) == 242
     fingerprints = [
         line
@@ -45494,7 +45494,7 @@ def test_min_length_copy_rebind_adds_no_identity() -> None:
     assert len(policy["records"]) == 524
     ledger = json.loads((root / "quality/semgrep-dispositions.json").read_bytes())
     assert len(ledger["dispositions"]) == 15
-    baseline = json.loads((root / ".secrets.baseline").read_bytes())
+    baseline = _nosemantic_baseline((root / ".secrets.baseline").read_bytes())
     assert sum(len(findings) for findings in baseline["results"].values()) == 242
     fingerprints = [
         line
@@ -46055,7 +46055,7 @@ def test_serde_json_rebind_adds_no_identity() -> None:
     assert len(policy["records"]) == 524
     ledger = json.loads((root / _SERDE_JSON_LEDGER).read_bytes())
     assert len(ledger["dispositions"]) == 15
-    baseline = json.loads((root / ".secrets.baseline").read_bytes())
+    baseline = _nosemantic_baseline((root / ".secrets.baseline").read_bytes())
     assert sum(len(findings) for findings in baseline["results"].values()) == 242
     fingerprints = [
         line
@@ -47863,7 +47863,7 @@ def test_mvp_rebind_rebind_adds_no_identity() -> None:
     assert len(policy["records"]) == 524
     ledger = json.loads((root / _mvp_rebind_LEDGER).read_bytes())
     assert len(ledger["dispositions"]) == 15
-    baseline = json.loads((root / ".secrets.baseline").read_bytes())
+    baseline = _nosemantic_baseline((root / ".secrets.baseline").read_bytes())
     assert sum(len(findings) for findings in baseline["results"].values()) == 242
     fingerprints = [
         line
@@ -48507,7 +48507,7 @@ def test_stdlib_json_rebind_adds_no_identity() -> None:
     assert len(policy["records"]) == 524
     ledger = json.loads((root / _STDLIB_JSON_LEDGER).read_bytes())
     assert len(ledger["dispositions"]) == 15
-    baseline = json.loads((root / ".secrets.baseline").read_bytes())
+    baseline = _nosemantic_baseline((root / ".secrets.baseline").read_bytes())
     assert sum(len(findings) for findings in baseline["results"].values()) == 242
     fingerprints = [
         line
@@ -49169,7 +49169,7 @@ def test_go12612_rebind_adds_no_identity() -> None:
     assert len(policy["records"]) == 524
     ledger = json.loads((root / _GO12612_LEDGER).read_bytes())
     assert len(ledger["dispositions"]) == 15
-    baseline = json.loads((root / ".secrets.baseline").read_bytes())
+    baseline = _nosemantic_baseline((root / ".secrets.baseline").read_bytes())
     assert sum(len(findings) for findings in baseline["results"].values()) == 242
     fingerprints = [
         line
@@ -50201,7 +50201,7 @@ def test_dec11_rebind_adds_no_identity() -> None:
     assert len(policy["records"]) == 524
     ledger = json.loads((root / _DEC11_LEDGER).read_bytes())
     assert len(ledger["dispositions"]) == 15
-    baseline = json.loads((root / ".secrets.baseline").read_bytes())
+    baseline = _nosemantic_baseline((root / ".secrets.baseline").read_bytes())
     assert sum(len(findings) for findings in baseline["results"].values()) == 242
     fingerprints = [
         line
@@ -50845,7 +50845,7 @@ def test_go1275_rebind_adds_no_identity() -> None:
     assert len(policy["records"]) == 524
     ledger = json.loads((root / _GO1275_LEDGER).read_bytes())
     assert len(ledger["dispositions"]) == 15
-    baseline = json.loads((root / ".secrets.baseline").read_bytes())
+    baseline = _nosemantic_baseline((root / ".secrets.baseline").read_bytes())
     assert sum(len(findings) for findings in baseline["results"].values()) == 242
     fingerprints = [
         line
@@ -51478,7 +51478,7 @@ def test_helper1275_rebind_adds_no_identity() -> None:
     assert len(policy["records"]) == 524
     ledger = json.loads((root / "quality/semgrep-dispositions.json").read_bytes())
     assert len(ledger["dispositions"]) == 15
-    baseline = json.loads((root / ".secrets.baseline").read_bytes())
+    baseline = _nosemantic_baseline((root / ".secrets.baseline").read_bytes())
     assert sum(len(findings) for findings in baseline["results"].values()) == 242
     fingerprints = [
         line
@@ -55038,7 +55038,7 @@ def test_cleanup1212_rebind_adds_no_identity() -> None:
     assert len(policy["records"]) == 524
     ledger = json.loads((root / _CLEANUP1212_LEDGER).read_bytes())
     assert len(ledger["dispositions"]) == 15
-    baseline = json.loads((root / ".secrets.baseline").read_bytes())
+    baseline = _nosemantic_baseline((root / ".secrets.baseline").read_bytes())
     assert sum(len(findings) for findings in baseline["results"].values()) == 242
     fingerprints = [
         line
@@ -56413,7 +56413,7 @@ def test_helm_tenant_rebind_adds_no_identity() -> None:
     assert len(policy["records"]) == 524
     ledger = json.loads((root / "quality/semgrep-dispositions.json").read_bytes())
     assert len(ledger["dispositions"]) == 15
-    baseline = json.loads((root / ".secrets.baseline").read_bytes())
+    baseline = _nosemantic_baseline((root / ".secrets.baseline").read_bytes())
     assert sum(len(findings) for findings in baseline["results"].values()) == 242
     # The inserted fragments hold no digest, credential or key reference.
     for insertions in _HELM_TENANT_INSERTIONS.values():
@@ -56887,7 +56887,7 @@ def test_deploy_tenant_rebind_adds_no_identity() -> None:
     assert len(policy["records"]) == 524
     ledger = json.loads((root / _DEPLOY_TENANT_LEDGER).read_bytes())
     assert len(ledger["dispositions"]) == 15
-    baseline = json.loads((root / ".secrets.baseline").read_bytes())
+    baseline = _nosemantic_baseline((root / ".secrets.baseline").read_bytes())
     assert sum(len(findings) for findings in baseline["results"].values()) == 242
     identities = Counter(
         (
@@ -60305,7 +60305,7 @@ def test_servicelinks_rebind_adds_no_identity() -> None:
     assert len(policy["records"]) == 524
     ledger = json.loads((root / "quality/semgrep-dispositions.json").read_bytes())
     assert len(ledger["dispositions"]) == 15
-    baseline = json.loads((root / ".secrets.baseline").read_bytes())
+    baseline = _nosemantic_baseline((root / ".secrets.baseline").read_bytes())
     assert sum(len(findings) for findings in baseline["results"].values()) == 242
 
 
@@ -60635,7 +60635,7 @@ def test_kind_probe_host_rebind_adds_no_identity() -> None:
     assert len(policy["records"]) == 524
     ledger = json.loads((root / "quality/semgrep-dispositions.json").read_bytes())
     assert len(ledger["dispositions"]) == 15
-    baseline = json.loads((root / ".secrets.baseline").read_bytes())
+    baseline = _nosemantic_baseline((root / ".secrets.baseline").read_bytes())
     assert sum(len(findings) for findings in baseline["results"].values()) == 242
     # The inserted fragments hold no digest, credential or key reference.
     for insertions in _KIND_PROBE_HOST_INSERTIONS.values():
@@ -60944,7 +60944,7 @@ def test_pwglob_rebind_adds_no_identity() -> None:
     assert len(policy["records"]) == 524
     ledger = json.loads((root / "quality/semgrep-dispositions.json").read_bytes())
     assert len(ledger["dispositions"]) == 15
-    baseline = json.loads((root / ".secrets.baseline").read_bytes())
+    baseline = _nosemantic_baseline((root / ".secrets.baseline").read_bytes())
     assert sum(len(findings) for findings in baseline["results"].values()) == 242
 
 
@@ -61228,7 +61228,7 @@ def test_e2exvfb_rebind_adds_no_identity() -> None:
     assert len(policy["records"]) == 524
     ledger = json.loads((root / "quality/semgrep-dispositions.json").read_bytes())
     assert len(ledger["dispositions"]) == 15
-    baseline = json.loads((root / ".secrets.baseline").read_bytes())
+    baseline = _nosemantic_baseline((root / ".secrets.baseline").read_bytes())
     assert sum(len(findings) for findings in baseline["results"].values()) == 242
 
 
@@ -61645,7 +61645,7 @@ def test_shard_rerun_rebind_adds_no_identity() -> None:
     assert len(policy["records"]) == 524
     ledger = json.loads((root / "quality/semgrep-dispositions.json").read_bytes())
     assert len(ledger["dispositions"]) == 15
-    baseline = json.loads((root / ".secrets.baseline").read_bytes())
+    baseline = _nosemantic_baseline((root / ".secrets.baseline").read_bytes())
     assert sum(len(findings) for findings in baseline["results"].values()) == 242
 
 
@@ -61861,7 +61861,7 @@ def test_sarifretire_rebind_adds_no_identity() -> None:
     assert len(policy["records"]) == 524
     ledger = json.loads((root / "quality/semgrep-dispositions.json").read_bytes())
     assert len(ledger["dispositions"]) == 15
-    baseline = json.loads((root / ".secrets.baseline").read_bytes())
+    baseline = _nosemantic_baseline((root / ".secrets.baseline").read_bytes())
     assert sum(len(findings) for findings in baseline["results"].values()) == 242
 
 
@@ -62437,7 +62437,7 @@ def test_renewal_adds_no_identity() -> None:
     assert len(_renewal_live_policy()["records"]) == 524
     ledger = json.loads(_renewal_live_bytes(_RENEWAL_LEDGER))
     assert len(ledger["dispositions"]) == _RENEWAL_ROWS
-    baseline = json.loads(_renewal_live_bytes(".secrets.baseline"))
+    baseline = _nosemantic_baseline(_renewal_live_bytes(".secrets.baseline"))
     assert sum(len(findings) for findings in baseline["results"].values()) == 242
     fingerprints = [
         line
@@ -63148,7 +63148,7 @@ def test_mutrerun_rebind_adds_no_identity() -> None:
     assert len(policy["records"]) == 524
     ledger = json.loads((root / "quality/semgrep-dispositions.json").read_bytes())
     assert len(ledger["dispositions"]) == 15
-    baseline = json.loads((root / ".secrets.baseline").read_bytes())
+    baseline = _nosemantic_baseline((root / ".secrets.baseline").read_bytes())
     assert sum(len(findings) for findings in baseline["results"].values()) == 242
 
 
@@ -63627,7 +63627,7 @@ def test_proofroles_keeps_the_lines_that_ledger_evidence_cites() -> None:
     assert len(policy["records"]) == 524
     ledger = json.loads((root / "quality/semgrep-dispositions.json").read_bytes())
     assert len(ledger["dispositions"]) == 15
-    baseline = json.loads((root / ".secrets.baseline").read_bytes())
+    baseline = _nosemantic_baseline((root / ".secrets.baseline").read_bytes())
     assert sum(len(findings) for findings in baseline["results"].values()) == 242
     script = _cleanup1212_live_path(_PROOFROLES_SCRIPT)
     lines = (_CLEANUP1212_ROOT / script).read_text("utf-8").splitlines()
@@ -64464,7 +64464,7 @@ def test_mutbatch_rebind_adds_no_identity() -> None:
     assert len(policy["records"]) == 524
     ledger = json.loads((root / "quality/semgrep-dispositions.json").read_bytes())
     assert len(ledger["dispositions"]) == 15
-    baseline = json.loads((root / ".secrets.baseline").read_bytes())
+    baseline = _nosemantic_baseline((root / ".secrets.baseline").read_bytes())
     assert sum(len(findings) for findings in baseline["results"].values()) == 242
 
 
@@ -65484,7 +65484,7 @@ def test_spotify_rebind_adds_no_identity() -> None:
     assert len(policy["records"]) == 524
     ledger = json.loads((root / "quality/semgrep-dispositions.json").read_bytes())
     assert len(ledger["dispositions"]) == 15
-    baseline = json.loads((root / ".secrets.baseline").read_bytes())
+    baseline = _nosemantic_baseline((root / ".secrets.baseline").read_bytes())
     assert sum(len(findings) for findings in baseline["results"].values()) == 242
 
 
@@ -66575,7 +66575,7 @@ def test_spanprivacy_rebind_adds_no_identity() -> None:
     assert len(policy["records"]) == 524
     ledger = json.loads((root / _SPANPRIVACY_LEDGER).read_bytes())
     assert len(ledger["dispositions"]) == 15
-    baseline = json.loads((root / ".secrets.baseline").read_bytes())
+    baseline = _nosemantic_baseline((root / ".secrets.baseline").read_bytes())
     assert sum(len(findings) for findings in baseline["results"].values()) == 242
 
 
@@ -66950,7 +66950,7 @@ def test_hostfix_rebind_adds_no_identity() -> None:
     root = Path(__file__).resolve().parents[1]
     policy = json.loads(_cleanup1212_read_policy(root))
     assert len(policy["records"]) == 524
-    baseline = json.loads((root / ".secrets.baseline").read_bytes())
+    baseline = _nosemantic_baseline((root / ".secrets.baseline").read_bytes())
     assert sum(len(findings) for findings in baseline["results"].values()) == 242
 
 
@@ -67225,7 +67225,7 @@ def test_sentryquiet_rebind_adds_no_identity() -> None:
     assert len(policy["records"]) == 524
     ledger = json.loads((root / "quality/semgrep-dispositions.json").read_bytes())
     assert len(ledger["dispositions"]) == 15
-    baseline = json.loads((root / ".secrets.baseline").read_bytes())
+    baseline = _nosemantic_baseline((root / ".secrets.baseline").read_bytes())
     assert sum(len(findings) for findings in baseline["results"].values()) == 242
 
 
@@ -67669,7 +67669,7 @@ def test_spanscrub_rebind_adds_no_identity() -> None:
     assert len(policy["records"]) == 524
     ledger = json.loads((root / "quality/semgrep-dispositions.json").read_bytes())
     assert len(ledger["dispositions"]) == 15
-    baseline = json.loads((root / ".secrets.baseline").read_bytes())
+    baseline = _nosemantic_baseline((root / ".secrets.baseline").read_bytes())
     assert sum(len(findings) for findings in baseline["results"].values()) == 242
 
 
@@ -69607,7 +69607,7 @@ def test_imgproxy_removal_adds_no_identity() -> None:
     assert len(policy["records"]) == 524
     ledger = json.loads((root / "quality/semgrep-dispositions.json").read_bytes())
     assert len(ledger["dispositions"]) == 15
-    baseline = json.loads((root / ".secrets.baseline").read_bytes())
+    baseline = _nosemantic_baseline((root / ".secrets.baseline").read_bytes())
     assert sum(len(findings) for findings in baseline["results"].values()) == 242
 
 
@@ -70179,7 +70179,8 @@ def _kindedge_source_if_current(path: str, actual: bytes) -> bytes:
 
 
 def _kindedge_live_bytes(path: str) -> bytes:
-    return (_CLEANUP1212_ROOT / path).read_bytes()
+    # The newest layer restores its exact predecessor before this layer reads.
+    return _nosemantic_source_if_current(path, (_CLEANUP1212_ROOT / path).read_bytes())
 
 
 def test_kindedge_rebind_restores_exact_predecessors() -> None:
@@ -70223,7 +70224,7 @@ def test_kindedge_rebind_adds_no_identity() -> None:
     assert len(policy["records"]) == 524
     ledger = json.loads((root / "quality/semgrep-dispositions.json").read_bytes())
     assert len(ledger["dispositions"]) == 15
-    baseline = json.loads((root / ".secrets.baseline").read_bytes())
+    baseline = _nosemantic_baseline((root / ".secrets.baseline").read_bytes())
     assert sum(len(findings) for findings in baseline["results"].values()) == 242
 
 
@@ -70591,7 +70592,7 @@ def test_pushledger_rebind_changes_one_identity_and_adds_none() -> None:
     assert (
         len(json.loads((root / _PUSHLEDGER_LEDGER).read_bytes())["dispositions"]) == 15
     )
-    baseline = json.loads((root / ".secrets.baseline").read_bytes())
+    baseline = _nosemantic_baseline((root / ".secrets.baseline").read_bytes())
     assert sum(len(findings) for findings in baseline["results"].values()) == 242
 
 
@@ -71408,6 +71409,46 @@ _NOSEMANTIC_PINS = {
             " 18 6d 71 fb a3 ce 8a b6 6b a2 f2 c8 19 e2 ef 94"
         ),
     ),
+    "README.md": (
+        bytes.fromhex(
+            "08 79 3f e4 38 3a 6b be 84 5c 48 14 80 7b 4c e4"
+            " a8 41 ed 09 96 3d 2c 17 44 3c dc b2 00 ce 90 11"
+        ),
+        bytes.fromhex(
+            "70 f4 c1 86 f6 cf c3 38 97 13 1d 94 1d 35 e8 9d"
+            " 45 84 ba 8f 40 fb 63 c9 08 bf 87 28 47 a1 09 50"
+        ),
+    ),
+    "charts/university-ecosystem/values.yaml": (
+        bytes.fromhex(
+            "11 04 67 42 15 0a e7 07 db c5 d2 59 92 ec 3c d8"
+            " bb 49 72 2b 3a 56 84 76 cf 2c 3a 54 6e 61 31 32"
+        ),
+        bytes.fromhex(
+            "7f a7 fc f6 ed 73 ec 7d 8d 30 dd db 07 e6 18 d7"
+            " b8 c0 95 bc 9f 57 5d 6d 11 5f 64 ab b3 c4 a4 b5"
+        ),
+    ),
+    "tests/test_quality_workflow_contract.py": (
+        bytes.fromhex(
+            "d4 04 b9 ff 40 d4 e5 8b 68 e7 a5 c2 c2 86 09 0c"
+            " 52 70 c3 b8 ba 3c 88 61 ce b3 6c 7e 99 03 db bf"
+        ),
+        bytes.fromhex(
+            "c6 54 3d 4a 98 29 49 bf c2 ca 33 c6 4d 7a 26 1d"
+            " 7c 99 1c 28 f9 fb 33 b8 7e fd 08 24 12 53 48 13"
+        ),
+    ),
+    "tests/integration/test_mvp_baseline_schema_equivalence.py": (
+        bytes.fromhex(
+            "eb f5 f6 a1 9d cc 73 92 17 a5 ba fb c1 c6 04 6a"
+            " 0d be 32 c4 39 c1 66 bd cb 7a c5 99 65 ec b6 ca"
+        ),
+        bytes.fromhex(
+            "74 d8 d7 ae 7c f4 ce fa 02 be 07 84 9c a7 71 7e"
+            " 8b 5f 71 6b 89 d6 46 2b 48 b3 7e 24 7c 28 25 4b"
+        ),
+    ),
 }
 # ((current fragment, predecessor fragment), ...) per path
 _NOSEMANTIC_REVERSALS = {
@@ -71473,6 +71514,89 @@ _NOSEMANTIC_REVERSALS = {
                 b"            'tests/test_semantic_search_etag.py::test_semantic_search_cyrillic_etag_is_ascii_and_covers_inputs[events]' \\\n"
                 b"            tests/test_users_me_replica_routing.py::test_users_me_audit_write_uses_primary_with_distinct_read_component \\\n"
             ),
+        ),
+    ),
+    "README.md": (
+        (
+            (
+                b"- \xe2\x9a\xa1 **Gateway Session-Revocation Cache** \xe2\x80\x93 The local L1 cache stores positive revocation tombstones and uses XFetch probabilistic early refresh to spread Redis rechecks; this reduces synchronized-refresh risk but does not guarantee zero cache stampedes.\n"
+                b"- \xf0\x9f\x97\xba\xef\xb8\x8f **Search & Navigation** \xe2\x80\x93 Full-text search across news, events and chats, and campus routing.\n"
+                b"- \xf0\x9f\x93\x8a **Full-Spectrum Observability** \xe2\x80\x93 End-to-end distributed tracing (**OTEL + Tempo**), metrics (**Prometheus**), profiling (**Pyroscope**), and centralized logs (**Grafana Loki + Alloy/Fluent Bit**).\n"
+            ),
+            (
+                b"- \xe2\x9a\xa1 **Gateway Session-Revocation Cache** \xe2\x80\x93 The local L1 cache stores positive revocation tombstones and uses XFetch probabilistic early refresh to spread Redis rechecks; this reduces synchronized-refresh risk but does not guarantee zero cache stampedes.\n"
+                b"- \xf0\x9f\x97\xba\xef\xb8\x8f **Vectorized Search & Navigation** \xe2\x80\x93 Context-aware semantic search and campus routing leveraging **pgvector** and OpenAI/custom embedding providers.\n"
+                b"- \xf0\x9f\x93\x8a **Full-Spectrum Observability** \xe2\x80\x93 End-to-end distributed tracing (**OTEL + Tempo**), metrics (**Prometheus**), profiling (**Pyroscope**), and centralized logs (**Grafana Loki + Alloy/Fluent Bit**).\n"
+            ),
+        ),
+        (
+            (
+                b"| **Auth & Security** | Argon2id, SpiceDB, TOTP/email OTP, recovery codes, Kyverno, CSRF nonces | Zero-trust ReBAC, step-up MFA & policy enforcement | Implemented; fresh-SHA evidence required |\n"
+                b"| **Data & Cache** | PostgreSQL 17, pgvector, cache Valkey (`volatile-lru`), revocation Valkey (AOF, `noeviction`) | Relational data and isolated durable auth revocation; Gateway L1 caches positive revocation tombstones | Implemented; fresh-SHA evidence required |\n"
+                b"| **Observability** | OTEL, Tempo, Prometheus, Pyroscope 2.3.1, Loki + Alloy/Fluent Bit | Distributed tracing, metrics, profiling & log aggregation | Implemented; fresh-SHA evidence required |\n"
+            ),
+            (
+                b"| **Auth & Security** | Argon2id, SpiceDB, TOTP/email OTP, recovery codes, Kyverno, CSRF nonces | Zero-trust ReBAC, step-up MFA & policy enforcement | Implemented; fresh-SHA evidence required |\n"
+                b"| **Data & Cache** | PostgreSQL 17, pgvector, cache Valkey (`volatile-lru`), revocation Valkey (AOF, `noeviction`) | Relational/vector data and isolated durable auth revocation; Gateway L1 caches positive revocation tombstones | Implemented; fresh-SHA evidence required |\n"
+                b"| **Observability** | OTEL, Tempo, Prometheus, Pyroscope 2.3.1, Loki + Alloy/Fluent Bit | Distributed tracing, metrics, profiling & log aggregation | Implemented; fresh-SHA evidence required |\n"
+            ),
+        ),
+    ),
+    "charts/university-ecosystem/values.yaml": (
+        (
+            (
+                b"  # Required when outbox-worker reaches an external HTTPS endpoint: an external\n"
+                b"  # backend.config.elasticsearchURL (news and event search indexing). The chart\n"
+                b"  # fails to render when that endpoint lacks CIDRs; an in-cluster Elasticsearch\n"
+                b"  # needs the networkPolicy.elasticsearch selectors instead of CIDRs.\n"
+                b"  # Owner-verified CIDRs only, with the same prefix limits as\n"
+                b"  # fileProcessorHTTPSEgress.\n"
+                b"  outboxWorkerHTTPSEgress:\n"
+            ),
+            (
+                b"  # Required when outbox-worker reaches an external HTTPS endpoint: an external\n"
+                b"  # backend.config.elasticsearchURL (event search indexing), or an embedding API\n"
+                b"  # when outboxWorker.env supplies EMBEDDING_API_KEY (default base is external).\n"
+                b"  # The chart fails to render when either lacks CIDRs; an in-cluster Elasticsearch\n"
+                b"  # or embedding base fails closed because no NetworkPolicy peer exists for it.\n"
+                b"  # Owner-verified CIDRs only, with the same prefix limits as fileProcessorHTTPSEgress.\n"
+                b"  outboxWorkerHTTPSEgress:\n"
+            ),
+        ),
+    ),
+    "tests/test_quality_workflow_contract.py": (
+        (
+            (
+                b"def test_postgres_regression_has_explicit_pg_routing() -> None:\n"
+                b'    relative = "tests/integration/test_event_string_bounds_postgres.py"\n'
+                b'    source = (REPOSITORY_ROOT / relative).read_text(encoding="utf-8")\n'
+            ),
+            (
+                b"def test_postgres_regression_has_explicit_pg_routing() -> None:\n"
+                b'    relative = "tests/integration/test_vector_service_postgres.py"\n'
+                b'    source = (REPOSITORY_ROOT / relative).read_text(encoding="utf-8")\n'
+            ),
+        ),
+    ),
+    "tests/integration/test_mvp_baseline_schema_equivalence.py": (
+        (
+            (
+                b"    the reviewed models import ``EncryptedString``, which today's tree no longer has.\n"
+                b"    So do the retained tables, because a later revision drops one of their columns.\n"
+                b'    """\n'
+            ),
+            (
+                b"    the reviewed models import ``EncryptedString``, which today's tree no longer has.\n"
+                b'    """\n'
+            ),
+        ),
+        (
+            (
+                b'        "app/core/db/encryption.py",\n'
+                b'        "app/core/db/retained_table_metadata.py",\n'
+                b"    )\n"
+            ),
+            (b'        "app/core/db/encryption.py",\n    )\n'),
         ),
     ),
 }
@@ -71552,3 +71676,38 @@ def test_nosemantic_structural_checks_decide_for_a_pinned_edit(
     )
     with pytest.raises(AssertionError, match="SHA-256 changed"):
         _nosemantic_source_predecessor(path, changed)
+
+
+# The two removed vector service tests held fixture keys that were baseline
+# identities, so the hook retired them. Older layers count the inventory with them.
+_NOSEMANTIC_RETIRED_FIXTURES = ((b"key", 595), (b"test-key", 650))
+
+
+def _nosemantic_baseline(raw: bytes) -> dict[str, Any]:
+    baseline = json.loads(raw)
+    rows = baseline["results"]["tests/test_services_mock.py"]
+    present = {row[_HASHED_FIELD] for row in rows}
+    for fixture, line in _NOSEMANTIC_RETIRED_FIXTURES:
+        digest = hashlib.sha1(fixture, usedforsecurity=False).hexdigest()
+        assert digest not in present, "a retired baseline identity is back"
+        rows.append(
+            {
+                "type": "Secret Keyword",
+                "filename": "tests/test_services_mock.py",
+                _HASHED_FIELD: digest,
+                "is_verified": False,
+                "line_number": line,
+                "is_secret": False,
+            }
+        )
+    return baseline
+
+
+def test_nosemantic_retires_exactly_two_baseline_identities() -> None:
+    raw = (_CLEANUP1212_ROOT / ".secrets.baseline").read_bytes()
+    live = json.loads(raw)
+    assert sum(len(findings) for findings in live["results"].values()) == 240
+    restored = _nosemantic_baseline(raw)
+    assert sum(len(findings) for findings in restored["results"].values()) == 242
+    with pytest.raises(AssertionError, match="retired baseline identity is back"):
+        _nosemantic_baseline(json.dumps(restored).encode())

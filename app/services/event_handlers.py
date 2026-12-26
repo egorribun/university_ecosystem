@@ -7,7 +7,6 @@ These handlers are registered with the EventBus during application startup.
 
 from __future__ import annotations
 
-import math
 from typing import cast
 from uuid import UUID
 
@@ -16,7 +15,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 import app.models as models
-from app.core.config import settings
 from app.core.database import async_session
 from app.core.events import (
     AttachmentCleanupRequested,
@@ -52,10 +50,6 @@ from app.services.notifications.news_events import (
     notify_about_comment,
     notify_about_event,
     notify_about_news,
-)
-from app.services.vector_service import (
-    SemanticSearchUnavailableError,
-    VectorService,
 )
 
 logger = get_logger(__name__)
@@ -240,77 +234,6 @@ async def handle_notification_sent(event: NotificationSent) -> None:
 def _content_entity_id(value: UUID | str | None) -> UUID | None:
     """Stored outbox payloads encode UUIDs as strings."""
     return UUID(value) if isinstance(value, str) else value
-
-
-def _usable_content_embedding(embedding: list[float]) -> bool:
-    if (
-        embedding
-        and all(math.isfinite(value) for value in embedding)
-        and any(embedding)
-    ):
-        return True
-    if not settings.semantic_search_enabled or not settings.embedding_api_key:
-        # An intentionally disabled provider has no projection to update.
-        return False
-    # Durable projections retry active provider failures instead of storing a
-    # zero/NaN-producing embedding.
-    raise RuntimeError(
-        "Embedding projection failed: provider returned no usable vector"
-    )
-
-
-async def _get_content_embedding(
-    vector_service: VectorService, text: str
-) -> list[float] | None:
-    try:
-        return await vector_service.get_embedding(text)
-    except SemanticSearchUnavailableError:
-        if not settings.semantic_search_enabled or not settings.embedding_api_key:
-            return None
-        raise
-
-
-async def generate_event_embedding(event: EventCreated | EventUpdated) -> None:
-    """Generate embedding for newly created event."""
-    async with async_session() as db:
-        # An event handler runs outside any request scope and opens its own
-        # session, so it constructs the service over that session directly.
-        vector_service = VectorService(db=db)
-        try:
-            # Fetch the event to get full content
-            event_id = _content_entity_id(event.event_id_entity)
-            db_event = await db.get(models.Event, event_id)
-            if not db_event:
-                return
-
-            text_to_embed = f"{db_event.title} {db_event.description or ''} {db_event.location or ''}"
-            embedding = await _get_content_embedding(vector_service, text_to_embed)
-            if embedding is None or not _usable_content_embedding(embedding):
-                return
-            db_event.embedding = embedding
-            await db.commit()
-        finally:
-            await vector_service.close()
-
-
-async def generate_news_embedding(event: NewsCreated | NewsUpdated) -> None:
-    """Generate embedding for newly created news."""
-    async with async_session() as db:
-        vector_service = VectorService(db=db)
-        try:
-            news_id = _content_entity_id(event.news_id)
-            db_news = await db.get(models.News, news_id)
-            if not db_news:
-                return
-
-            text_to_embed = f"{db_news.title} {db_news.content}"
-            embedding = await _get_content_embedding(vector_service, text_to_embed)
-            if embedding is None or not _usable_content_embedding(embedding):
-                return
-            db_news.embedding = embedding
-            await db.commit()
-        finally:
-            await vector_service.close()
 
 
 async def index_news_for_search(event: NewsCreated | NewsUpdated) -> None:
@@ -715,11 +638,7 @@ def configure_event_handlers() -> None:
     )
     event_bus.subscribe("event.created", handle_event_created)  # type: ignore[arg-type]
     event_bus.subscribe("event.created", handle_event_created_notification)  # type: ignore[arg-type]
-    event_bus.subscribe("event.created", generate_event_embedding)  # type: ignore[arg-type]
-    event_bus.subscribe("event.updated", generate_event_embedding)  # type: ignore[arg-type]
     event_bus.subscribe("news.created", handle_news_created_notification)  # type: ignore[arg-type]
-    event_bus.subscribe("news.created", generate_news_embedding)  # type: ignore[arg-type]
-    event_bus.subscribe("news.updated", generate_news_embedding)  # type: ignore[arg-type]
     event_bus.subscribe("event.created", index_event_for_search)  # type: ignore[arg-type]
     event_bus.subscribe("event.updated", index_event_for_search)  # type: ignore[arg-type]
     event_bus.subscribe("news.created", index_news_for_search)  # type: ignore[arg-type]

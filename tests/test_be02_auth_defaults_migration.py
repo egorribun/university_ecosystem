@@ -101,6 +101,7 @@ def test_baseline_revision_remains_the_graph_root(
         "202612220003_add_known_login_devices.py",
         "202612220004_add_schedule_teacher_account.py",
         "202612220005_store_news_bodies_unescaped.py",
+        "202612260001_drop_semantic_search_embeddings.py",
     ]
 
 

@@ -14,7 +14,6 @@ from app.schemas.dtos.event import (
     EventSearchResultDTO,
 )
 from app.services.event_service import EventService
-from app.services.vector_service import SemanticSearchUnavailableError
 
 
 @pytest.fixture
@@ -31,11 +30,6 @@ def mock_repo():
 
 
 @pytest.fixture
-def mock_vector_service():
-    return AsyncMock()
-
-
-@pytest.fixture
 def mock_uow(mock_repo):
     uow = AsyncMock()
     uow.events = mock_repo
@@ -49,8 +43,8 @@ def mock_uow(mock_repo):
 
 
 @pytest.fixture
-def event_service(mock_uow, mock_vector_service):
-    return EventService(uow=mock_uow, vector_service=mock_vector_service)
+def event_service(mock_uow):
+    return EventService(uow=mock_uow)
 
 
 def create_mock_event(event_id=None):
@@ -79,38 +73,18 @@ def create_mock_event(event_id=None):
 
 
 @pytest.mark.asyncio
-async def test_get_events(event_service, mock_repo, mock_vector_service):
-    mock_vector_service.get_embedding.return_value = [0.1, 0.2, 0.3]
+async def test_get_events(event_service, mock_repo):
     mock_repo.search_events.return_value = []
 
     await event_service.get_events(search="test")
 
-    mock_vector_service.get_embedding.assert_awaited_once_with("test")
     mock_repo.search_events.assert_awaited_once()
     kwargs = mock_repo.search_events.call_args.kwargs
     assert kwargs["search_query"] == "test"
-    assert kwargs["query_embedding"] == [0.1, 0.2, 0.3]
 
 
 @pytest.mark.asyncio
-async def test_get_events_keeps_text_search_when_semantic_search_is_unavailable(
-    event_service, mock_repo, mock_vector_service
-):
-    mock_vector_service.get_embedding.side_effect = SemanticSearchUnavailableError(
-        "provider detail must not escape the text-search path"
-    )
-
-    await event_service.get_events(search="campus policy")
-
-    kwargs = mock_repo.search_events.await_args.kwargs
-    assert kwargs["search_query"] == "campus policy"
-    assert kwargs["query_embedding"] is None
-
-
-@pytest.mark.asyncio
-async def test_get_events_issue_token_fails(
-    event_service, mock_repo, mock_vector_service
-):
+async def test_get_events_issue_token_fails(event_service, mock_repo):
     user_id = uuid4()
     mock_event = create_mock_event()
     mock_dto = EventDTO(

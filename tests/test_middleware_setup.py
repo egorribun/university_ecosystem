@@ -48,7 +48,6 @@ def _make_settings(**overrides: Any) -> MagicMock:
         "rate_limit_auth_password_reset": "",
         "rate_limit_users_me": "",
         "rate_limit_static": "",
-        "rate_limit_graphql": "",
         "rate_limit_websocket": "",
         "cookie_secure": True,
         "cookie_samesite": "lax",
