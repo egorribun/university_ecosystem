@@ -72485,6 +72485,8 @@ _COMPOSEPORTS_REVERSALS = {
 
 
 def _composeports_source_predecessor(path: str, actual: bytes) -> bytes:
+    # The newer opharden layer restores its exact predecessor first.
+    actual = _opharden_source_if_current(path, actual)
     pins = _COMPOSEPORTS_PINS.get(path)
     if isinstance(actual, _ProjectedDigest) or pins is None:
         return actual
@@ -72504,6 +72506,8 @@ def _composeports_source_predecessor(path: str, actual: bytes) -> bytes:
 
 
 def _composeports_source_if_current(path: str, actual: bytes) -> bytes:
+    # The newer opharden layer restores its exact predecessor first.
+    actual = _opharden_source_if_current(path, actual)
     if (
         not isinstance(actual, _ProjectedDigest)
         and path in _COMPOSEPORTS_PINS
@@ -72514,7 +72518,8 @@ def _composeports_source_if_current(path: str, actual: bytes) -> bytes:
 
 
 def _composeports_live_bytes(path: str) -> bytes:
-    return (_CLEANUP1212_ROOT / path).read_bytes()
+    # The newer opharden layer restores its predecessor first.
+    return _opharden_source_if_current(path, (_CLEANUP1212_ROOT / path).read_bytes())
 
 
 def test_composeports_restores_the_exact_predecessors() -> None:
@@ -72578,3 +72583,269 @@ def test_composeports_structural_checks_decide_for_a_pinned_edit(
     )
     with pytest.raises(AssertionError, match="SHA-256 changed"):
         _composeports_source_predecessor(path, changed)
+
+
+# KEDA, static storage, the file-processor port and narrower egress rules.
+# path -> (exact predecessor digest, exact current digest)
+_OPHARDEN_PINS = {
+    "charts/university-ecosystem/templates/backend-deployment.yaml": (
+        bytes.fromhex(
+            "aa dd 00 7d f1 bb d8 c6 d3 81 0f 3a 01 6f 61 52"
+            " fe 7f 94 e8 91 e4 82 69 1f 78 fc 3c d8 05 4e 84"
+        ),
+        bytes.fromhex(
+            "ef da c0 35 f6 c6 43 a9 c6 78 cc 4f 62 33 d6 bd"
+            " 3d 10 c7 96 d3 ce d3 56 96 40 38 88 12 b0 ae fd"
+        ),
+    ),
+    "charts/university-ecosystem/values.schema.json": (
+        bytes.fromhex(
+            "f1 7c cd f8 cb ff 03 35 4d c7 9b db 11 82 b8 2a"
+            " ac 66 1a d7 c7 45 a0 da 7c 5c d6 71 48 b1 09 72"
+        ),
+        bytes.fromhex(
+            "c3 5c eb c5 08 5c 08 3d 9c 13 db ba ae f8 13 2b"
+            " 7e 7f 77 56 6a dd c0 34 19 48 16 b0 37 2b 4b 10"
+        ),
+    ),
+    "charts/university-ecosystem/values.yaml": (
+        bytes.fromhex(
+            "df 02 ff 83 77 0d 00 82 28 65 c0 ae 0a 9a cb 04"
+            " 46 a9 0b 61 0c 9e b1 cf 92 7b af e1 f1 cf 07 ba"
+        ),
+        bytes.fromhex(
+            "f5 4b 30 0c 94 a8 9e 83 4f 49 d7 32 21 4f d1 3e"
+            " a9 6a 48 97 da 44 f4 98 90 a4 24 7c bd 0a 8c c3"
+        ),
+    ),
+}
+# path -> (current fragment, predecessor fragment) pairs, applied in order.
+_OPHARDEN_REVERSALS = {
+    "charts/university-ecosystem/templates/backend-deployment.yaml": (
+        (
+            (
+                b"              mountPath: /app/cache\n"
+                b'            {{- if eq .Values.backend.config.storageBackend "static" }}\n'
+                b"            - name: app-static\n"
+                b"              mountPath: /app/app/static\n"
+                b"            {{- end }}\n"
+                b'            {{- include "university-ecosystem.secretVolumeMounts" (dict "secrets" (list (dict "id" "connections" "secretName" $connectionSecret "keys" $connectionSecretKeys) (dict "id" "application" "secretName" $applicationSecret "keys" $applicationSecretKeys))) | nindent 12 }}\n'
+            ),
+            (
+                b"              mountPath: /app/cache\n"
+                b'            {{- include "university-ecosystem.secretVolumeMounts" (dict "secrets" (list (dict "id" "connections" "secretName" $connectionSecret "keys" $connectionSecretKeys) (dict "id" "application" "secretName" $applicationSecret "keys" $applicationSecretKeys))) | nindent 12 }}\n'
+            ),
+        ),
+        (
+            (
+                b"            sizeLimit: 256Mi\n"
+                b'        {{- if eq .Values.backend.config.storageBackend "static" }}\n'
+                b"        # Development only: uploads stay in this pod and vanish with it.\n"
+                b"        - name: app-static\n"
+                b"          emptyDir:\n"
+                b"            sizeLimit: 256Mi\n"
+                b"        {{- end }}\n"
+                b'        {{- include "university-ecosystem.secretVolumes" (dict "secrets" (list (dict "id" "connections" "secretName" $connectionSecret "keys" $connectionSecretKeys) (dict "id" "application" "secretName" $applicationSecret "keys" $applicationSecretKeys))) | nindent 8 }}\n'
+            ),
+            (
+                b"            sizeLimit: 256Mi\n"
+                b'        {{- include "university-ecosystem.secretVolumes" (dict "secrets" (list (dict "id" "connections" "secretName" $connectionSecret "keys" $connectionSecretKeys) (dict "id" "application" "secretName" $applicationSecret "keys" $applicationSecretKeys))) | nindent 8 }}\n'
+            ),
+        ),
+    ),
+    "charts/university-ecosystem/values.schema.json": (
+        (
+            (
+                b'        "image": {\n'
+                b'          "$ref": "#/definitions/image"\n'
+                b"        },\n"
+                b'        "service": {\n'
+                b'          "allOf": [\n'
+                b"            {\n"
+                b'              "$ref": "#/definitions/service"\n'
+                b"            },\n"
+                b"            {\n"
+                b'              "properties": {\n'
+                b'                "port": {\n'
+                b'                  "const": 50051\n'
+                b"                }\n"
+                b"              }\n"
+                b"            }\n"
+                b"          ]\n"
+                b"        },\n"
+                b'        "resources": {\n'
+                b'          "$ref": "#/definitions/resources"\n'
+                b"        },\n"
+                b'        "config": {\n'
+            ),
+            (
+                b'        "image": {\n'
+                b'          "$ref": "#/definitions/image"\n'
+                b"        },\n"
+                b'        "service": {\n'
+                b'          "$ref": "#/definitions/service"\n'
+                b"        },\n"
+                b'        "resources": {\n'
+                b'          "$ref": "#/definitions/resources"\n'
+                b"        },\n"
+                b'        "config": {\n'
+            ),
+        ),
+    ),
+    "charts/university-ecosystem/values.yaml": (
+        (
+            (
+                b'    elasticsearchURL: ""\n'
+                b"    # Local static uploads are for development only (a per-pod emptyDir, gone\n"
+                b"    # with the pod). Release environments must select S3/MinIO for durable\n"
+                b"    # storage; the credentials come from applicationSecrets.\n"
+                b'    storageBackend: "static"\n'
+            ),
+            (
+                b'    elasticsearchURL: ""\n'
+                b"    # User uploads use the local static directory only in development. Release\n"
+                b"    # environments must select S3/MinIO so the read-only container root is not\n"
+                b"    # used as durable storage. Credentials come from applicationSecrets.\n"
+                b'    storageBackend: "static"\n'
+            ),
+        ),
+        (
+            (
+                b"    type: ClusterIP\n"
+                b"    port: 50051 # fixed: the server listens here, gateway and policies dial it\n"
+                b"  resources:\n"
+            ),
+            (b"    type: ClusterIP\n    port: 50051\n  resources:\n"),
+        ),
+        (
+            (
+                b"\n"
+                b"  # The NetworkPolicy peer of the KEDA operator, which reads queue lag from the\n"
+                b"  # in-chart NATS monitoring port and Redis. NATS serves monitoring without a\n"
+                b"  # credential, so the NATS scaler takes none.\n"
+                b"  operator:\n"
+                b"    namespaceSelector:\n"
+                b"      kubernetes.io/metadata.name: keda\n"
+                b"    podSelector:\n"
+                b"      app: keda-operator\n"
+                b"\n"
+            ),
+            (
+                b"\n"
+                b"  natsAuth:\n"
+                b"    enabled: false\n"
+                b'    secretName: "nats-credentials"  # pragma: allowlist secret\n'
+                b'    secretTokenKey: "nats-token"  # pragma: allowlist secret\n'
+                b"\n"
+            ),
+        ),
+        (
+            (
+                b'      stream: "TASK_QUEUE"\n'
+                b'      consumer: "python-worker"\n'
+                b"      lagThreshold: 25\n"
+            ),
+            (
+                b'      stream: "TASK_QUEUE"\n'
+                b'      consumer: "backend-worker"\n'
+                b"      lagThreshold: 25\n"
+            ),
+        ),
+    ),
+}
+
+
+def _opharden_source_predecessor(path: str, actual: bytes) -> bytes:
+    pins = _OPHARDEN_PINS.get(path)
+    if isinstance(actual, _ProjectedDigest) or pins is None:
+        return actual
+    previous, current = pins
+    digest = hashlib.sha256(actual).digest()
+    if digest == previous:
+        return actual
+    message = f"conditional disposition source file SHA-256 changed: {path}"
+    assert digest == current, message
+    restored = actual
+    for current_fragment, predecessor_fragment in _OPHARDEN_REVERSALS[path]:
+        assert restored.count(current_fragment) == 1, message
+        assert restored.count(predecessor_fragment) == 0, message
+        restored = restored.replace(current_fragment, predecessor_fragment, 1)
+    assert hashlib.sha256(restored).digest() == previous, message
+    return restored
+
+
+def _opharden_source_if_current(path: str, actual: bytes) -> bytes:
+    if (
+        not isinstance(actual, _ProjectedDigest)
+        and path in _OPHARDEN_PINS
+        and hashlib.sha256(actual).digest() == _OPHARDEN_PINS[path][1]
+    ):
+        return _opharden_source_predecessor(path, actual)
+    return actual
+
+
+def _opharden_live_bytes(path: str) -> bytes:
+    return (_CLEANUP1212_ROOT / path).read_bytes()
+
+
+def test_opharden_restores_the_exact_predecessors() -> None:
+    for path, (previous, current) in _OPHARDEN_PINS.items():
+        live = _opharden_live_bytes(path)
+        assert hashlib.sha256(live).digest() == current
+        restored = _opharden_source_predecessor(path, live)
+        assert hashlib.sha256(restored).digest() == previous
+        assert _opharden_source_predecessor(path, restored) == restored
+        assert _opharden_source_if_current(path, live) == restored
+        assert _opharden_source_if_current(path, restored) == restored
+        # An unknown generation passes through to the older layers unchanged.
+        assert _opharden_source_if_current(path, live + b"\n") == live + b"\n"
+    assert _opharden_source_predecessor("unrelated", b"same") == b"same"
+    assert _opharden_source_if_current("unrelated", b"same") == b"same"
+
+
+def test_opharden_layer_heads_the_source_chain() -> None:
+    # Every older layer sees the previous generation whatever path reaches it.
+    for path in _OPHARDEN_PINS:
+        live = _opharden_live_bytes(path)
+        restored = _opharden_source_predecessor(path, live)
+        assert restored != live
+        for layer in (
+            _composeports_source_if_current,
+            _composeports_source_predecessor,
+            _kindedge_source_if_current,
+            _kindedge_source_predecessor,
+        ):
+            assert layer(path, live) == layer(path, restored)
+
+
+@pytest.mark.parametrize(
+    ("path", "index"),
+    [
+        (path, index)
+        for path in sorted(_OPHARDEN_REVERSALS)
+        for index in range(len(_OPHARDEN_REVERSALS[path]))
+    ],
+)
+@pytest.mark.parametrize("mutation", ["duplicate", "missing", "moved"])
+def test_opharden_structural_checks_decide_for_a_pinned_edit(
+    path: str, index: int, mutation: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    actual = _opharden_live_bytes(path)
+    current_fragment, predecessor_fragment = _OPHARDEN_REVERSALS[path][index]
+    assert actual.count(current_fragment) == 1
+    if mutation == "duplicate":
+        changed = actual.replace(current_fragment, current_fragment * 2, 1)
+    elif mutation == "missing":
+        changed = actual.replace(current_fragment, b"", 1)
+    else:
+        changed = actual.replace(current_fragment, predecessor_fragment, 1)
+        changed += current_fragment
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _opharden_source_predecessor(path, changed)
+    previous, _ = _OPHARDEN_PINS[path]
+    # Pin the edited bytes as current so only the fragment checks decide.
+    monkeypatch.setitem(
+        _OPHARDEN_PINS, path, (previous, hashlib.sha256(changed).digest())
+    )
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _opharden_source_predecessor(path, changed)

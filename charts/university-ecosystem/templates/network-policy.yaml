@@ -501,7 +501,11 @@ spec:
     - Egress
   ingress: []
   egress:
-    - ports:
+    - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: postgresql
+      ports:
         - protocol: TCP
           port: 5432
     # The separately bootstrapped store permits only pods carrying the
@@ -572,7 +576,7 @@ spec:
         - protocol: TCP
           port: {{ .Values.backend.service.port }}
     {{- end }}
-    {{- if and .Values.ingress.enabled (not .Values.gatewayApi.enabled) }}
+    {{- if and .Values.ingress.enabled (not .Values.gatewayApi.enabled) (not .Values.internalHttpMTLS.enabled) }}
     # The ingress controller terminates TLS for the public API origin and
     # forwards only the explicitly routed /.well-known discovery path here.
     # Keep the selector configurable for nginx, Traefik, AWS ALB, or Istio.
@@ -591,7 +595,7 @@ spec:
         - protocol: TCP
           port: {{ .Values.backend.service.port }}
     {{- end }}
-    {{- if .Values.gatewayApi.enabled }}
+    {{- if and .Values.gatewayApi.enabled (not .Values.internalHttpMTLS.enabled) }}
     # The Gateway API route sends /.well-known directly to the backend.
     - from:
         - namespaceSelector:
@@ -1073,3 +1077,50 @@ spec:
           port: 53
         - protocol: TCP
           port: 53
+{{- if .Values.keda.enabled -}}
+{{- /* The KEDA operator reads the lag of the queue scalers from the in-chart NATS
+       monitoring port and Redis. Both stores admit their clients only, so these
+       additive rules admit the operator on the one port each scaler reads. The
+       schema requires both stores and their own policies. */ -}}
+{{- $operator := .Values.keda.operator -}}
+{{- if not (and $operator.namespaceSelector $operator.podSelector) -}}
+  {{- fail "keda.operator.namespaceSelector and keda.operator.podSelector must both identify the KEDA operator pods" -}}
+{{- end -}}
+{{- $backendNats := and .Values.keda.backend.enabled .Values.keda.backend.natsJetstream.enabled -}}
+{{- $fileNats := and .Values.fileProcessor.enabled .Values.keda.fileProcessor.enabled .Values.keda.fileProcessor.natsJetstream.enabled -}}
+{{- $stores := list -}}
+{{- if or $backendNats $fileNats -}}
+  {{- $stores = append $stores (dict "app" "nats" "port" 8222) -}}
+{{- end -}}
+{{- if and .Values.keda.backend.enabled .Values.keda.backend.redisQueue.enabled -}}
+  {{- $stores = append $stores (dict "app" "redis" "port" 6379) -}}
+{{- end -}}
+{{- range $store := $stores }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $.Release.Name }}-keda-to-{{ $store.app }}
+  namespace: {{ $.Release.Namespace }}
+  labels:
+    {{- include "university-ecosystem.labels" $ | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/instance: {{ $.Release.Name }}
+      app.kubernetes.io/name: {{ $store.app }}
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              {{- toYaml $operator.namespaceSelector | nindent 14 }}
+          podSelector:
+            matchLabels:
+              {{- toYaml $operator.podSelector | nindent 14 }}
+      ports:
+        - protocol: TCP
+          port: {{ $store.port }}
+{{- end }}
+{{- end }}

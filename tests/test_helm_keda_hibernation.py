@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import re
+import subprocess
 from pathlib import Path
 from typing import Any
 
@@ -124,8 +126,6 @@ def test_nats_jetstream_triggers_use_global_account_host_port_and_no_invalid_aut
     None
 ):
     """INFRA-014: KEDA nats-jetstream triggers use account=$G, bare host:port, and no natsToken."""
-    import yaml
-
     _helm()
     resources = _render_staging("--set", "keda.enabled=true")
     for suffix in ("-file-processor", "-backend"):
@@ -153,27 +153,106 @@ def test_nats_jetstream_triggers_use_global_account_host_port_and_no_invalid_aut
         for ref in auth.get("spec", {}).get("secretTargetRef", [])
     )
 
-    standalone_docs = [
-        doc
-        for doc in yaml.safe_load_all(
-            (ROOT / "k8s" / "outbox-worker" / "scaledobject.yaml").read_text(
-                encoding="utf-8"
-            )
-        )
-        if doc
+
+def test_backend_scaler_reads_the_durable_the_broker_creates() -> None:
+    broker = (ROOT / "app" / "core" / "nats_broker.py").read_text(encoding="utf-8")
+    (durable,) = re.findall(r'durable="(python-[a-z-]+)"', broker)
+
+    backend = _scaled_object(_render_staging("--set", "keda.enabled=true"), "-backend")
+    consumers = [
+        trigger["metadata"]["consumer"]
+        for trigger in backend["spec"]["triggers"]
+        if trigger["type"] == "nats-jetstream"
     ]
-    assert not any(
-        doc.get("kind") == "TriggerAuthentication" for doc in standalone_docs
+
+    assert consumers == [durable]
+
+
+@pytest.mark.parametrize("disabled", ["outboxWorker", "fileProcessor"])
+def test_no_scaler_targets_a_workload_that_is_not_rendered(disabled: str) -> None:
+    resources = _render_staging(
+        "--set", "keda.enabled=true", "--set", f"{disabled}.enabled=false"
     )
-    standalone = next(
-        doc for doc in standalone_docs if doc.get("kind") == "ScaledObject"
-    )
-    trigger = standalone["spec"]["triggers"][0]
-    assert trigger["type"] == "nats-jetstream"
-    assert trigger["metadata"]["account"] == "$G"
-    assert (
-        trigger["metadata"]["natsServerMonitoringEndpoint"]
-        == "nats.university-ecosystem.svc.cluster.local:8222"
-    )
-    assert trigger["metadata"]["useHttps"] == "false"
-    assert "authenticationRef" not in trigger
+    deployments = {
+        item["metadata"]["name"]
+        for item in resources
+        if item.get("kind") == "Deployment"
+    }
+
+    targets = {
+        item["spec"]["scaleTargetRef"]["name"]
+        for item in resources
+        if item.get("kind") == "ScaledObject"
+    }
+
+    assert targets
+    assert targets <= deployments
+
+
+def _ingress_on(resources: list[dict[str, Any]], app: str) -> list[dict[str, Any]]:
+    """Every ingress rule of the NetworkPolicies that select the given store."""
+    return [
+        rule
+        for item in resources
+        if item.get("kind") == "NetworkPolicy"
+        and item["spec"]["podSelector"]
+        .get("matchLabels", {})
+        .get("app.kubernetes.io/name")
+        == app
+        for rule in item["spec"].get("ingress", [])
+    ]
+
+
+def _operator_rules(rules: list[dict[str, Any]]) -> list[list[dict[str, Any]]]:
+    operator = {
+        "namespaceSelector": {"matchLabels": {"kubernetes.io/metadata.name": "keda"}},
+        "podSelector": {"matchLabels": {"app": "keda-operator"}},
+    }
+    return [rule["ports"] for rule in rules if operator in rule.get("from", [])]
+
+
+def test_the_keda_operator_reaches_only_the_ports_its_scalers_read() -> None:
+    resources = _render_staging("--set", "keda.enabled=true")
+
+    assert _operator_rules(_ingress_on(resources, "nats")) == [
+        [{"protocol": "TCP", "port": 8222}]
+    ]
+    assert _operator_rules(_ingress_on(resources, "redis")) == [
+        [{"protocol": "TCP", "port": 6379}]
+    ]
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        (),
+        (
+            "--set",
+            "keda.enabled=true",
+            "--set",
+            "keda.backend.enabled=false",
+            "--set",
+            "keda.fileProcessor.enabled=false",
+        ),
+    ],
+    ids=["keda-off", "no-queue-scaler"],
+)
+def test_nothing_is_opened_for_keda_without_a_queue_scaler(
+    extra: tuple[str, ...],
+) -> None:
+    resources = _render_staging(*extra)
+
+    for app in ("nats", "redis"):
+        assert _operator_rules(_ingress_on(resources, app)) == []
+
+
+def test_the_keda_operator_peer_must_be_named() -> None:
+    with pytest.raises(subprocess.CalledProcessError) as error:
+        _render_staging(
+            "--set",
+            "keda.enabled=true",
+            "--set-json",
+            "keda.operator.podSelector=null",
+        )
+
+    assert "keda.operator" in error.value.stderr

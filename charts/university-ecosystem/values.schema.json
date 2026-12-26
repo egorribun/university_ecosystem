@@ -1567,7 +1567,18 @@
           "$ref": "#/definitions/image"
         },
         "service": {
-          "$ref": "#/definitions/service"
+          "allOf": [
+            {
+              "$ref": "#/definitions/service"
+            },
+            {
+              "properties": {
+                "port": {
+                  "const": 50051
+                }
+              }
+            }
+          ]
         },
         "resources": {
           "$ref": "#/definitions/resources"

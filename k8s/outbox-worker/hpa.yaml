@@ -1,9 +1,7 @@
 # Horizontal Pod Autoscaler for the outbox-worker.
 #
-# KEDA ADOPTION NOTICE (Vector 17 FinOps):
-# When KEDA is enabled in the cluster, the ScaledObject defined in
-# k8s/outbox-worker/scaledobject.yaml automatically manages and adopts this HPA
-# via advanced.horizontalPodAutoscalerConfig.name: outbox-worker-hpa.
+# With KEDA the Helm chart scales its own outbox-worker Deployment on the
+# unprocessed rows of stored_events (keda-scaledobjects.yaml).
 #
 # For non-KEDA legacy clusters, this standalone HPA scales based on the
 # outbox_pending_events_total Prometheus gauge published by each worker pod.

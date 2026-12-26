@@ -365,6 +365,10 @@ spec:
               mountPath: /tmp
             - name: app-cache
               mountPath: /app/cache
+            {{- if eq .Values.backend.config.storageBackend "static" }}
+            - name: app-static
+              mountPath: /app/app/static
+            {{- end }}
             {{- include "university-ecosystem.secretVolumeMounts" (dict "secrets" (list (dict "id" "connections" "secretName" $connectionSecret "keys" $connectionSecretKeys) (dict "id" "application" "secretName" $applicationSecret "keys" $applicationSecretKeys))) | nindent 12 }}
             {{- if .Values.internalHttpMTLS.enabled }}
             - name: spiffe-workload-api
@@ -379,6 +383,12 @@ spec:
         - name: app-cache
           emptyDir:
             sizeLimit: 256Mi
+        {{- if eq .Values.backend.config.storageBackend "static" }}
+        # Development only: uploads stay in this pod and vanish with it.
+        - name: app-static
+          emptyDir:
+            sizeLimit: 256Mi
+        {{- end }}
         {{- include "university-ecosystem.secretVolumes" (dict "secrets" (list (dict "id" "connections" "secretName" $connectionSecret "keys" $connectionSecretKeys) (dict "id" "application" "secretName" $applicationSecret "keys" $applicationSecretKeys))) | nindent 8 }}
         {{- if .Values.internalHttpMTLS.enabled }}
         - name: spiffe-workload-api

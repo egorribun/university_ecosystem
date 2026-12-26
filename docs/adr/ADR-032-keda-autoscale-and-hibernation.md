@@ -48,9 +48,10 @@ For event-driven background workers (`outbox-worker`, `file-processor`, `backend
 
 ### 1. TriggerAuthentication (`keda-trigger-auth.yaml`)
 - `TriggerAuthentication/university-ecosystem-trigger-auth-redis`: References secret `redis-credentials`, key `redis-password`.
-- `TriggerAuthentication/university-ecosystem-trigger-auth-nats`: References secret `nats-credentials` (or `backend-secrets`), key `nats-token` (or `NATS_AUTH_TOKEN`).
+- The NATS JetStream scaler reads the monitoring endpoint, which takes no credential, so there is no NATS `TriggerAuthentication`.
+- With the in-chart stores, `network-policy.yaml` admits the KEDA operator (`keda.operator`) on NATS 8222 and Redis 6379 only.
 
-### 2. ScaledObjects (`keda-scaledobjects.yaml` & `k8s/outbox-worker/scaledobject.yaml`)
+### 2. ScaledObjects (`keda-scaledobjects.yaml`)
 
 | Workload | Target Deployment | Trigger Type(s) | Metric Target / Stream | Default Threshold | Scale Range (Min/Max) |
 |---|---|---|---|---|---|
@@ -120,5 +121,3 @@ when running these examples.
    `helm template test-rel charts/university-ecosystem -f values.dev-secrets.yaml --set keda.enabled=true --set hibernation.enabled=true`
 3. **Helm Template Dry-Run (Production Baseline)**:
    `helm template test-rel charts/university-ecosystem -f values.prod-secrets.yaml --set keda.enabled=false --set hibernation.enabled=false`
-4. **Standalone Manifest Check**:
-   `kubectl apply --dry-run=client --validate=false -f k8s/outbox-worker/scaledobject.yaml`
