@@ -117,6 +117,9 @@ func proxyStatus(t *testing.T, cfg proxyConfig) int {
 	require.NoError(t, err)
 	response, err := http.DefaultClient.Do(request)
 	require.NoError(t, err)
+	if response == nil {
+		t.Fatal("the proxy returned no response")
+	}
 	require.NoError(t, response.Body.Close())
 	return response.StatusCode
 }

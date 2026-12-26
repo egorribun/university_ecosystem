@@ -151,6 +151,9 @@ func TestUpgradedConnectionStillCarriesBothDirections(t *testing.T) {
 	response, err := http.DefaultClient.Do(request)
 
 	require.NoError(t, err)
+	if response == nil {
+		t.Fatal("the gateway returned no response")
+	}
 	defer func() { assert.NoError(t, response.Body.Close()) }()
 	require.Equal(t, http.StatusSwitchingProtocols, response.StatusCode)
 	upgraded, ok := response.Body.(io.ReadWriteCloser)
