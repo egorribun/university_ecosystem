@@ -52,15 +52,17 @@ export function useMapEvents(): {
     const result: MapEvent[] = []
 
     for (const event of rawEvents) {
-      const location = event.location ?? event.location_en
-      if (!location) continue
+      const parseSource = event.location_original ?? event.location ?? event.location_en
+      if (!parseSource) continue
 
-      const parsed = parseBuildingRoom(location)
+      const parsed = parseBuildingRoom(parseSource)
       if (!parsed) continue
 
       // Only the nine campus buildings are in the map, so any other building text is skipped.
       const building = buildingMap.get(parsed.building)
       if (!building) continue
+
+      const displayLocation = event.location ?? event.location_en ?? parseSource
 
       result.push({
         id: event.id,
@@ -69,7 +71,7 @@ export function useMapEvents(): {
         endsAt: event.ends_at,
         buildingId: building.letter,
         participantCount: event.participant_count ?? undefined,
-        location,
+        location: displayLocation,
         geoCoords: building.geoCoords,
       })
     }
