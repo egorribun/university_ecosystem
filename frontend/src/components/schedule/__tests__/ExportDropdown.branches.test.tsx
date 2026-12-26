@@ -2,6 +2,7 @@ import { createRef } from "react"
 import { render, screen, fireEvent, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { describe, it, expect, vi, beforeEach } from "vitest"
+import { CampusTimezoneProvider } from "@/contexts/CampusTimezoneContext"
 
 type ExportResult = { success: boolean; error?: string }
 const exportMocks = vi.hoisted(() => ({
@@ -181,8 +182,32 @@ describe("ExportDropdown — branches", () => {
     await user.click(screen.getByRole("menuitem", { name: "schedule:export.pdf" }))
 
     await waitFor(() => expect(exportMocks.pdf).toHaveBeenCalledTimes(1))
-    expect(exportMocks.pdf).toHaveBeenCalledWith(expect.any(HTMLElement), "schedule:title.default")
+    expect(exportMocks.pdf).toHaveBeenCalledWith(
+      expect.any(HTMLElement),
+      "schedule:title.default",
+      undefined,
+      { timeZone: null }
+    )
     await waitFor(() => expect(screen.queryByRole("menu")).not.toBeInTheDocument())
+  })
+
+  it("dates the PDF by the campus time zone, not by the zone of the browser", async () => {
+    const user = userEvent.setup()
+    render(
+      <CampusTimezoneProvider timeZone="Asia/Kamchatka">
+        <ExportDropdown gridRef={gridRefWithEl()} />
+      </CampusTimezoneProvider>
+    )
+    await user.click(trigger())
+    await user.click(screen.getByRole("menuitem", { name: "schedule:export.pdf" }))
+
+    await waitFor(() => expect(exportMocks.pdf).toHaveBeenCalledTimes(1))
+    expect(exportMocks.pdf).toHaveBeenCalledWith(
+      expect.any(HTMLElement),
+      "schedule:title.default",
+      undefined,
+      { timeZone: "Asia/Kamchatka" }
+    )
   })
 
   it("keeps the PDF item busy until the PDF promise settles", async () => {
