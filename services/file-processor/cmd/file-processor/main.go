@@ -292,8 +292,6 @@ func logCloseError(ctx context.Context, logger *slog.Logger, msg string, closeFn
 	}
 }
 
-// closeSpiffeClientOnExit is deferred by runMain. A nil client means the
-// SPIFFE workload API is disabled, so there is nothing to close.
 // startDrainable runs start with a context that outlives the shutdown signal of
 // parent. The returned drain stops the subscriber and only then ends that
 // context; further calls do nothing.
@@ -310,6 +308,8 @@ func startDrainable(parent context.Context, start func(context.Context) (func(),
 	}), nil
 }
 
+// closeSpiffeClientOnExit is deferred by runMain. A nil client means the
+// SPIFFE workload API is disabled, so there is nothing to close.
 func closeSpiffeClientOnExit(ctx context.Context, logger *slog.Logger, spiffeClient *spiffe.Client) {
 	if spiffeClient == nil {
 		return
