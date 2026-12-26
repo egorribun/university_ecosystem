@@ -20,6 +20,27 @@ const parseDate = (d?: string | null) => {
   return new Date(d.includes("T") ? d : d.replace(" ", "T"))
 }
 
+const awaitUpload = <T>(
+  promise: Promise<T>,
+  signal: AbortSignal,
+  onValue: (value: T) => void
+): Promise<void> =>
+  new Promise<void>((resolve, reject) => {
+    const onAbort = () => resolve()
+    signal.addEventListener("abort", onAbort, { once: true })
+    promise.then(
+      (value) => {
+        signal.removeEventListener("abort", onAbort)
+        onValue(value)
+        resolve()
+      },
+      (error: unknown) => {
+        signal.removeEventListener("abort", onAbort)
+        reject(error)
+      }
+    )
+  })
+
 interface UseEventCardLogicProps extends Partial<Event> {
   id: string
   // Optional callbacks or initial states if needed
@@ -178,7 +199,7 @@ export function useEventCardLogic({
   }, [newImage])
 
   // -- Handlers --
-  const handleEdit = async () => {
+  const handleEdit = async (uploadSignal?: AbortSignal) => {
     const session = editSessionRef.current
     if (!mountedRef.current || activeSaveSessionRef.current !== null) return
     const isCurrentEdit = () => mountedRef.current && editSessionRef.current === session
@@ -206,10 +227,20 @@ export function useEventCardLogic({
         const data = new FormData()
         data.append("file", image)
         data.append("event_id", id)
-        const uploadRes = await telemetryContext.run(() =>
-          api.post<{ url: string }>(`/events/upload_image`, data)
+        const uploadPromise = telemetryContext.run(() =>
+          uploadSignal
+            ? api.post<{ url: string }>(`/events/upload_image`, data, { signal: uploadSignal })
+            : api.post<{ url: string }>(`/events/upload_image`, data)
         )
-        imgUrl = uploadRes.data.url
+        if (uploadSignal) {
+          await awaitUpload(uploadPromise, uploadSignal, (uploadRes) => {
+            imgUrl = uploadRes.data.url
+          })
+          if (uploadSignal.aborted) return
+        } else {
+          const uploadRes = await uploadPromise
+          imgUrl = uploadRes.data.url
+        }
         setImageLoading(false)
       }
       const next = {

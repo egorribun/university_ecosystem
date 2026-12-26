@@ -131,9 +131,10 @@ export const deleteNews = (id: string) =>
     throwOnError: true,
   })
 
-export const uploadNewsImage = async (file: File) => {
+export const uploadNewsImage = async (file: File, signal?: AbortSignal) => {
   const response = await uploadNewsImageApiV1NewsUploadImagePost({
     body: { file },
+    ...(signal ? { signal } : {}),
     throwOnError: true,
   })
   const parsed = ensureValidResponse(

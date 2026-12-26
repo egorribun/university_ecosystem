@@ -393,7 +393,9 @@ describe("EventDetailEditDialog", () => {
     expect(screen.getByAltText("events:alt.preview")).toBeInTheDocument()
 
     await user.click(screen.getByRole("button", { name: "common:buttons.save" }))
-    await waitFor(() => expect(mocks.uploadEventImage).toHaveBeenCalledWith(file, "evt-1"))
+    await waitFor(() =>
+      expect(mocks.uploadEventImage).toHaveBeenCalledWith(file, "evt-1", expect.any(AbortSignal))
+    )
     expect(mocks.patch).toHaveBeenCalledWith(
       "/events/evt-1",
       expect.objectContaining({ image_url: "https://cdn.example/new.png" })

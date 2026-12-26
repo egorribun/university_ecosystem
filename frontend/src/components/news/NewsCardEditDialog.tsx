@@ -1,4 +1,4 @@
-import { FC, useState, useEffect, useRef, type FormEvent, type ReactNode } from "react"
+import { FC, useCallback, useState, useEffect, useRef, type FormEvent, type ReactNode } from "react"
 import { Camera as PhotoCamera } from "lucide-react"
 import { useTranslation } from "react-i18next"
 import { useForm, Controller } from "react-hook-form"
@@ -31,6 +31,28 @@ interface NewsCardEditDialogProps {
   onClose: () => void
   initialData: NewsEditData
   onSuccess?: () => void
+}
+
+function awaitUpload<T>(
+  promise: Promise<T>,
+  signal: AbortSignal,
+  onValue: (value: T) => void
+): Promise<void> {
+  return new Promise<void>((resolve, reject) => {
+    const onAbort = () => resolve()
+    signal.addEventListener("abort", onAbort, { once: true })
+    promise.then(
+      (value) => {
+        signal.removeEventListener("abort", onAbort)
+        onValue(value)
+        resolve()
+      },
+      (error: unknown) => {
+        signal.removeEventListener("abort", onAbort)
+        reject(error)
+      }
+    )
+  })
 }
 
 const inputClass =
@@ -74,9 +96,15 @@ export const NewsCardEditDialog: FC<NewsCardEditDialogProps> = ({
   const [imagePreview, setImagePreview] = useState<string | null>(null)
   const [imageLoading, setImageLoading] = useState(false)
   const imageInputRef = useRef<HTMLInputElement>(null)
+  const uploadAbortRef = useRef<AbortController | null>(null)
   const [submissionError, setSubmissionError] = useState<"upload" | "save" | "text" | null>(null)
   const [discardConfirmationOpen, setDiscardConfirmationOpen] = useState(false)
   const [dialogTrapVersion, setDialogTrapVersion] = useState(0)
+
+  const cancelUpload = useCallback(() => {
+    uploadAbortRef.current?.abort()
+    uploadAbortRef.current = null
+  }, [])
 
   const {
     register,
@@ -101,12 +129,14 @@ export const NewsCardEditDialog: FC<NewsCardEditDialogProps> = ({
   // Watch image for preview
   const imageFile = watch("image")
 
+  const savingOnly = isSubmitting && !imageLoading
+
   const { proceed: proceedLeave, cancel: cancelLeave } = useLeaveGuard({
-    active: open && isDirty && !isSubmitting && !imageLoading,
+    active: open && isDirty && !savingOnly,
     onBlock: () => setDiscardConfirmationOpen(true),
   })
 
-  // Reset form when dialog opens with new data
+  // Reset form when dialog opens with new data, and abort any upload when closed.
   useEffect(() => {
     if (open) {
       reset({
@@ -119,8 +149,12 @@ export const NewsCardEditDialog: FC<NewsCardEditDialogProps> = ({
       setImagePreview(null)
       setSubmissionError(null)
       setDiscardConfirmationOpen(false)
+    } else {
+      cancelUpload()
     }
-  }, [open, initialData, reset])
+  }, [open, initialData, reset, cancelUpload])
+
+  useEffect(() => cancelUpload, [cancelUpload])
 
   // Handle image preview
   useEffect(() => {
@@ -132,6 +166,7 @@ export const NewsCardEditDialog: FC<NewsCardEditDialogProps> = ({
   }, [imageFile])
 
   const discardAndClose = () => {
+    cancelUpload()
     reset({
       title: initialData.title,
       content: initialData.content,
@@ -152,7 +187,7 @@ export const NewsCardEditDialog: FC<NewsCardEditDialogProps> = ({
   }
 
   const requestClose = () => {
-    if (isSubmitting || imageLoading) {
+    if (savingOnly) {
       // Escape deactivates the focus trap. Remounting the same dialog keeps the
       // pending request visible and restores keyboard containment.
       setDialogTrapVersion((current) => current + 1)
@@ -172,23 +207,33 @@ export const NewsCardEditDialog: FC<NewsCardEditDialogProps> = ({
 
       if (data.image instanceof File) {
         const image = data.image
+        const controller = new AbortController()
+        uploadAbortRef.current = controller
         setImageLoading(true)
         try {
           const formData = new FormData()
           formData.append("file", image)
-          const res = await telemetryContext.run(() =>
-            api.post<{ url: string }>(`/news/upload_image`, formData, {
-              headers: { "Content-Type": "multipart/form-data" },
-            })
+          await awaitUpload(
+            telemetryContext.run(() =>
+              api.post<{ url: string }>(`/news/upload_image`, formData, {
+                headers: { "Content-Type": "multipart/form-data" },
+                signal: controller.signal,
+              })
+            ),
+            controller.signal,
+            (res) => {
+              imgUrl = res.data.url
+            }
           )
-          imgUrl = res.data.url
         } catch (error) {
           setSubmissionError("upload")
           logError(error)
           return
         } finally {
+          if (uploadAbortRef.current === controller) uploadAbortRef.current = null
           setImageLoading(false)
         }
+        if (controller.signal.aborted) return
       }
 
       // Cleared translations must be sent as explicit null: the backend uses
@@ -258,11 +303,21 @@ export const NewsCardEditDialog: FC<NewsCardEditDialogProps> = ({
             <Button
               variant="outline"
               onClick={requestClose}
-              disabled={isSubmitting || imageLoading}
+              disabled={savingOnly}
               className="w-full sm:w-auto"
             >
               {t("common:buttons.cancel")}
             </Button>
+            {imageLoading ? (
+              <Button
+                type="button"
+                variant="outline"
+                onClick={cancelUpload}
+                className="w-full sm:w-auto"
+              >
+                {t("common:buttons.cancelUpload")}
+              </Button>
+            ) : null}
             <Button
               form={`news-edit-form-${id}`}
               type="submit"

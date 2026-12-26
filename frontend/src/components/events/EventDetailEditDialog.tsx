@@ -28,6 +28,29 @@ interface EventDetailEditDialogProps {
 const EMPTY_EDIT_VALUE = ""
 const EVENT_DIALOG_NAMESPACES = ["events", "common"] as const
 
+/** Rejects immediately on abort even if the underlying upload ignores the signal. */
+function awaitUpload<T>(
+  promise: Promise<T>,
+  signal: AbortSignal,
+  onValue: (value: T) => void
+): Promise<void> {
+  return new Promise<void>((resolve, reject) => {
+    const onAbort = () => resolve()
+    signal.addEventListener("abort", onAbort, { once: true })
+    promise.then(
+      (value) => {
+        signal.removeEventListener("abort", onAbort)
+        onValue(value)
+        resolve()
+      },
+      (error: unknown) => {
+        signal.removeEventListener("abort", onAbort)
+        reject(error)
+      }
+    )
+  })
+}
+
 export function EventDetailEditDialog({
   open,
   onClose,
@@ -99,64 +122,74 @@ export function EventDetailEditDialog({
     [openedDraft.starts_at, openedDraft.ends_at]
   )
 
-  const handleSave = useCallback(async () => {
-    const dateRange = resolveCampusEventDateRange(
-      draft.starts_at,
-      draft.ends_at,
-      campusTimezone,
-      originalTimes
-    )
-    if (!dateRange.valid || !dateRange.startsAt || !dateRange.endsAt) return
+  const handleSave = useCallback(
+    async (uploadSignal: AbortSignal) => {
+      const dateRange = resolveCampusEventDateRange(
+        draft.starts_at,
+        draft.ends_at,
+        campusTimezone,
+        originalTimes
+      )
+      if (!dateRange.valid || !dateRange.startsAt || !dateRange.endsAt) return
 
-    setLoading(true)
-    try {
-      // Upload image if changed
-      let imageUrl = draft.image_url
-      if (newImage) {
-        setImageLoading(true)
-        imageUrl = await uploadEventImage(newImage, event.id)
+      setLoading(true)
+      try {
+        // Upload image if changed
+        let imageUrl = draft.image_url
+        if (newImage) {
+          setImageLoading(true)
+          await awaitUpload(
+            uploadEventImage(newImage, event.id, uploadSignal),
+            uploadSignal,
+            (url) => {
+              imageUrl = url
+            }
+          )
+          if (uploadSignal.aborted) return
+          setImageLoading(false)
+        }
+
+        const next = {
+          ...draft,
+          starts_at: dateRange.startsAt,
+          ends_at: dateRange.endsAt,
+          image_url: imageUrl,
+        }
+        const update = changedFields(next, openedDraft)
+        // The server accepts the two instants only as a pair.
+        if ("starts_at" in update || "ends_at" in update) {
+          update.starts_at = next.starts_at
+          update.ends_at = next.ends_at
+        }
+        await api.patch(`/events/${event.id}`, update)
+        await queryClient.invalidateQueries({ queryKey: ["events", "detail", event.id] })
+        await queryClient.invalidateQueries({ queryKey: ["events", "list"] })
+        void invalidateDashboardEvents(queryClient)
+
+        onSuccess(t("events:card.messages.saveSuccess"))
+        handleClose()
+      } catch (err) {
+        logError("[EventDetailEditDialog] Save failed:", err)
+        onError(t("events:card.messages.saveFailure"))
+      } finally {
+        setLoading(false)
         setImageLoading(false)
       }
-
-      const next = {
-        ...draft,
-        starts_at: dateRange.startsAt,
-        ends_at: dateRange.endsAt,
-        image_url: imageUrl,
-      }
-      const update = changedFields(next, openedDraft)
-      // The server accepts the two instants only as a pair.
-      if ("starts_at" in update || "ends_at" in update) {
-        update.starts_at = next.starts_at
-        update.ends_at = next.ends_at
-      }
-      await api.patch(`/events/${event.id}`, update)
-      await queryClient.invalidateQueries({ queryKey: ["events", "detail", event.id] })
-      await queryClient.invalidateQueries({ queryKey: ["events", "list"] })
-      void invalidateDashboardEvents(queryClient)
-
-      onSuccess(t("events:card.messages.saveSuccess"))
-      handleClose()
-    } catch (err) {
-      logError("[EventDetailEditDialog] Save failed:", err)
-      onError(t("events:card.messages.saveFailure"))
-    } finally {
-      setLoading(false)
-      setImageLoading(false)
-    }
-  }, [
-    campusTimezone,
-    draft,
-    openedDraft,
-    originalTimes,
-    newImage,
-    event.id,
-    queryClient,
-    onSuccess,
-    onError,
-    handleClose,
-    t,
-  ])
+    },
+    [
+      campusTimezone,
+      draft,
+      openedDraft,
+      originalTimes,
+      newImage,
+      event.id,
+      queryClient,
+      onSuccess,
+      onError,
+      handleClose,
+      t,
+    ]
+  )
 
   return (
     <EventEditDialog
@@ -165,7 +198,7 @@ export function EventDetailEditDialog({
       draft={draft}
       openedDraft={openedDraft}
       setDraft={setDraft}
-      onSave={() => void handleSave()}
+      onSave={(signal) => void handleSave(signal)}
       loading={loading}
       imageLoading={imageLoading}
       originalTimes={originalTimes}

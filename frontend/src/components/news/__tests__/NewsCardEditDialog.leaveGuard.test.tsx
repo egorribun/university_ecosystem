@@ -1,7 +1,7 @@
 import { useState } from "react"
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
-import { AxiosHeaders, type AxiosResponse } from "axios"
+import { AxiosHeaders, CanceledError, type AxiosResponse } from "axios"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import {
   createBrowserHistory,
@@ -277,50 +277,60 @@ describe("NewsCardEditDialog leave guard", () => {
     }
   })
 
-  it("leaves without asking when back is pressed while uploading an image", async () => {
+  it("asks before leaving when back is pressed while uploading an image and aborts on discard", async () => {
     const user = userEvent.setup()
-    let resolveUpload: (value: AxiosResponse<{ url: string }>) => void = () => undefined
-    const postSpy = vi.spyOn(api, "post").mockImplementationOnce(
-      () =>
-        new Promise((resolve) => {
-          resolveUpload = resolve
+    let recordedSignal: AbortSignal | undefined
+    const getSignal = () => recordedSignal
+    const postSpy = vi.spyOn(api, "post").mockImplementationOnce((_url, _data, config) => {
+      const signal = config?.signal instanceof AbortSignal ? config.signal : undefined
+      recordedSignal = signal
+      return new Promise<AxiosResponse<{ url: string }>>((_resolve, reject) => {
+        signal?.addEventListener("abort", () => reject(new CanceledError("canceled")), {
+          once: true,
         })
-    )
-    const patchSpy = vi.spyOn(api, "patch").mockResolvedValueOnce(makeAxiosResponse({}))
-    const { router } = await mountOnForm()
-    let uploadStarted = false
-
-    try {
-      const fileInput = document.querySelector<HTMLInputElement>('input[type="file"]')
-      if (!fileInput) throw new Error("Image input not found")
-      fireEvent.change(fileInput, {
-        target: { files: [new File(["image"], "cover.png", { type: "image/png" })] },
       })
-      await user.click(screen.getByRole("button", { name: t("common:buttons.save") }))
+    })
+    const patchSpy = vi.spyOn(api, "patch").mockResolvedValueOnce(makeAxiosResponse({}))
+    const { router, onClose } = await mountOnForm()
 
-      await waitFor(() =>
-        expect(postSpy).toHaveBeenCalledWith(
-          "/news/upload_image",
-          expect.any(FormData),
-          expect.objectContaining({ headers: { "Content-Type": "multipart/form-data" } })
-        )
-      )
-      uploadStarted = true
-      expect(screen.getByText(t("common:statuses.uploading"))).toBeInTheDocument()
+    const fileInput = document.querySelector<HTMLInputElement>('input[type="file"]')
+    if (!fileInput) throw new Error("Image input not found")
+    fireEvent.change(fileInput, {
+      target: { files: [new File(["image"], "cover.png", { type: "image/png" })] },
+    })
+    await user.click(screen.getByRole("button", { name: t("common:buttons.save") }))
 
-      window.history.back()
-
-      await waitFor(() => expect(router.state.location.pathname).toBe("/prev"))
-      expect(
-        screen.queryByRole("dialog", { name: t("common:dialogs.unsavedChanges.title") })
-      ).not.toBeInTheDocument()
-    } finally {
-      if (uploadStarted) {
-        await act(async () => {
-          resolveUpload(makeAxiosResponse({ url: "https://example.test/cover.png" }))
+    await waitFor(() =>
+      expect(postSpy).toHaveBeenCalledWith(
+        "/news/upload_image",
+        expect.any(FormData),
+        expect.objectContaining({
+          headers: { "Content-Type": "multipart/form-data" },
+          signal: expect.any(AbortSignal),
         })
-        await waitFor(() => expect(patchSpy).toHaveBeenCalledOnce())
-      }
-    }
+      )
+    )
+    expect(screen.getByText(t("common:statuses.uploading"))).toBeInTheDocument()
+    expect(getSignal()).toBeInstanceOf(AbortSignal)
+    expect(getSignal()?.aborted).toBe(false)
+
+    window.history.back()
+
+    await screen.findByRole("dialog", { name: t("common:dialogs.unsavedChanges.title") })
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe("/form")
+      expect(window.location.pathname).toBe("/form")
+    })
+    expect(getSignal()?.aborted).toBe(false)
+
+    await user.click(screen.getByRole("button", { name: t("common:buttons.discardChanges") }))
+
+    await waitFor(() => expect(getSignal()?.aborted).toBe(true))
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe("/prev")
+      expect(window.location.pathname).toBe("/prev")
+    })
+    expect(onClose).toHaveBeenCalledOnce()
+    expect(patchSpy).not.toHaveBeenCalled()
   })
 })

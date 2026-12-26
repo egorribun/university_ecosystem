@@ -224,7 +224,7 @@ describe("NewsFormDialog", () => {
     await user.click(submitBtn)
 
     await waitFor(() => expect(defaultProps.onSuccess).toHaveBeenCalledTimes(1))
-    expect(apiMocks.uploadNewsImage).toHaveBeenCalledWith(image)
+    expect(apiMocks.uploadNewsImage).toHaveBeenCalledWith(image, expect.any(AbortSignal))
     expect(createPayloads).toHaveLength(1)
     expect(createPayloads[0]).toMatchObject({
       title: "My Breaking News",

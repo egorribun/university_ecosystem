@@ -82,6 +82,7 @@
   "buttons": {
     "save": "Сохранить",
     "cancel": "Отмена",
+    "cancelUpload": "Отменить загрузку",
     "keepEditing": "Продолжить редактирование",
     "discardChanges": "Отменить изменения",
     "confirm": "Подтвердить",
