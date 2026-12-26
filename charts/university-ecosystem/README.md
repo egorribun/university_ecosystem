@@ -446,7 +446,7 @@ Things to know before and after the first start:
   needs a new, empty Temporal database. Temporal's
   [small deployment guide](https://docs.temporal.io/self-hosted-guide/small-deployment)
   sets 512 for a small production service; 4, which Compose uses, is meant for
-  development. The server then used about 297 MiB after 600 workflow starts
+  development. With 512 shards, the server used about 297 MiB after 600 workflow starts
   (request 384 MiB, limit 1 GiB); no load test with workers has run.
 - The file processor's token and the admin token are signed with the backend's
   RS256 key, the key that also signs user sessions. Whoever holds that key is a

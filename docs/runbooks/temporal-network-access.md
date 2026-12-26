@@ -104,9 +104,9 @@ results only into the secret store.
 
 ```bash
 b64u() { openssl base64 -A | tr '+/' '-_' | tr -d '='; }
-jwt() { # <subject> <permission> <lifetime in seconds> <private key file>
+jwt() { # <subject> <permission> <lifetime in seconds> <private key file> [kid]
   now=$(date +%s)
-  h=$(printf '{"alg":"RS256","typ":"JWT","kid":"primary"}' | b64u)
+  h=$(printf '{"alg":"RS256","typ":"JWT","kid":"%s"}' "${5:-primary}" | b64u)
   p=$(printf '{"sub":"%s","aud":"temporal","iat":%s,"exp":%s,"permissions":["%s"]}' \
     "$1" "$now" "$((now + $3))" "$2" | b64u)
   printf '%s.%s.%s' "$h" "$p" "$(printf '%s.%s' "$h" "$p" | openssl dgst -sha256 -sign "$4" -binary | b64u)"
@@ -121,7 +121,8 @@ printf "[profile.default]\naddress = '127.0.0.1:7233'\nnamespace = 'default'\nap
 ```
 
 - **First install.** The admin token lives five minutes, and that time covers the
-  secret synchronisation, the schema Job, image pulls and the server start. If
+  secret synchronisation, the schema Job, image pulls, the server start and the
+  initial JWKS fetch. If
   the pod stays not Ready and `namespace-init` restarts, mint a new
   `profile.toml`, write it to the store and wait about two minutes for the
   Secret to reach the pod; the sidecar then creates the namespace. No reinstall
@@ -130,11 +131,14 @@ printf "[profile.default]\naddress = '127.0.0.1:7233'\nnamespace = 'default'\nap
   restart verifies the namespace with the worker token.
 - **Worker token expiry.** Mint a new one before `exp`, then restart the file
   processor, which reads it only at start
-  (`kubectl rollout restart deployment/<release>-...-file-processor`). Restart
-  the Temporal deployment too: its sidecar copies the token when it starts.
+  (`kubectl rollout restart deployment/<release>-...-file-processor`). The
+  Temporal deployment does not need a restart: its sidecar deletes its
+  temporary profile on exit and kubelet refreshes the mounted Secret in place
+  for future restarts.
 - **Backend signing key rotation.** Keep the old public key in the JWKS until
-  every token signed with it is replaced: mint a new worker token with the new
-  key and `kid`, restart the file processor, then retire the old key. Removing it
+  every token signed with it is replaced: publish the new key, wait for
+  Temporal's `1m` JWKS refresh, mint a new worker token with the new key and
+  `kid`, restart the file processor, then retire the old key. Removing it
   earlier cuts the file processor off.
 - **Frontend certificate, database password or CA renewal.** The pods are not
   restarted by a Secret change (the checksum annotation covers the ConfigMap

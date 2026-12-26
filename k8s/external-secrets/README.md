@@ -100,6 +100,8 @@ The following keys are not read by the default staging templates. Add them to `u
 - `keda-postgresql-url` — required only when the KEDA PostgreSQL trigger is enabled.
 - `backup-database-url` — required only when database backups are enabled.
 
+When `temporal.server.database.tls.caKey` is set for a private PostgreSQL CA, add that key name to `university/temporal/server`.
+
 ## Operational Notes
 
 - External Secrets Operator itself is **not** installed by this directory; `ClusterSecretStore/vault-store` and its CRDs must already exist in the cluster.
