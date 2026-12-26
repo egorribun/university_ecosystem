@@ -461,34 +461,6 @@
       }
     },
     {
-      "path": ".github/workflows/auto-merge-patches.yml",
-      "name": "Auto-merge dependabot patches",
-      "owner": "@egorribun",
-      "events": [
-        {
-          "event": "pull_request",
-          "guard": "any"
-        }
-      ],
-      "jobs": {
-        "auto-merge": {
-          "profile": "advisory",
-          "check_name_template": "Auto Merge Dependabot Patches",
-          "expected_timeout_minutes": 5,
-          "expected_duration_seconds": 300,
-          "guard": "github.event.pull_request.user.id == 49699333",
-          "needs": [],
-          "artifacts": [],
-          "retry_policy": {
-            "mode": "none",
-            "first_failure_preserved": true,
-            "classifier": "not_applicable",
-            "review_required": false
-          }
-        }
-      }
-    },
-    {
       "path": ".github/workflows/benchmark.yml",
       "name": "Continuous Performance Benchmarking",
       "owner": "@egorribun",
@@ -581,41 +553,6 @@
             "rust-native-regression"
           ],
           "artifacts": [],
-          "retry_policy": {
-            "mode": "none",
-            "first_failure_preserved": true,
-            "classifier": "not_applicable",
-            "review_required": false
-          }
-        }
-      }
-    },
-    {
-      "path": ".github/workflows/build-orchestrated-linux.yml",
-      "name": "Build Orchestrated Linux Validation",
-      "owner": "@egorribun",
-      "events": [
-        {
-          "event": "workflow_dispatch",
-          "guard": "{\"inputs\":{\"runs\":{\"default\":\"3\",\"description\":\"Number of consecutive builds to run for reproducibility check (default 3).\",\"required\":false,\"type\":\"string\"}}}"
-        }
-      ],
-      "jobs": {
-        "build-validation": {
-          "profile": "manual",
-          "check_name_template": "build-orchestrated.mjs on Linux",
-          "expected_timeout_minutes": 20,
-          "expected_duration_seconds": 1200,
-          "guard": "workflow trigger",
-          "needs": [],
-          "artifacts": [
-            {
-              "name_pattern": "dist-linux-validation",
-              "path_pattern": "frontend/dist",
-              "required": false,
-              "provenance": "none"
-            }
-          ],
           "retry_policy": {
             "mode": "none",
             "first_failure_preserved": true,
@@ -797,43 +734,6 @@
             "first_failure_preserved": true,
             "classifier": "not_applicable",
             "review_required": false
-          }
-        }
-      }
-    },
-    {
-      "path": ".github/workflows/chromatic.yml",
-      "name": "Chromatic",
-      "owner": "@egorribun",
-      "events": [
-        {
-          "event": "pull_request",
-          "guard": "{\"paths\":[\"frontend/**\",\".github/workflows/chromatic.yml\"]}"
-        },
-        {
-          "event": "push",
-          "guard": "{\"branches\":[\"main\"],\"paths\":[\"frontend/**\",\".github/workflows/chromatic.yml\"]}"
-        },
-        {
-          "event": "repository_dispatch",
-          "guard": "{\"types\":[\"run-chromatic\"]}"
-        }
-      ],
-      "jobs": {
-        "chromatic": {
-          "profile": "required-pr-main",
-          "check_name_template": "Chromatic Visual Regression",
-          "expected_timeout_minutes": 20,
-          "expected_duration_seconds": 1200,
-          "guard": "${{ vars.CHROMATIC_ENABLED == 'true' && vars.CHROMATIC_BILLING_ACTIVE == 'true' && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'repository_dispatch') }}",
-          "needs": [],
-          "artifacts": [],
-          "retry_policy": {
-            "mode": "review-required",
-            "first_failure_preserved": false,
-            "classifier": "not-yet-classified",
-            "review_required": true,
-            "notes": "Source YAML contains retry-like behavior; prove transient-only classification before relaxing this entry."
           }
         }
       }
@@ -3456,58 +3356,6 @@
             {
               "name_pattern": "quality-history-${{ steps.collect-manifest.outputs.head_sha }}-attempt-${{ github.run_attempt }}",
               "path_pattern": "${{ runner.temp }}/quality-publish",
-              "required": false,
-              "provenance": "run_id_attempt"
-            }
-          ],
-          "retry_policy": {
-            "mode": "none",
-            "first_failure_preserved": true,
-            "classifier": "not_applicable",
-            "review_required": false
-          }
-        }
-      }
-    },
-    {
-      "path": ".github/workflows/quality-promotion-check.yml",
-      "name": "Quality Promotion Readiness",
-      "owner": "@egorribun",
-      "events": [
-        {
-          "event": "workflow_dispatch",
-          "guard": "{}"
-        }
-      ],
-      "jobs": {
-        "verify-canonical-ref": {
-          "profile": "manual",
-          "check_name_template": "Verify canonical promotion ref",
-          "expected_timeout_minutes": 2,
-          "expected_duration_seconds": 120,
-          "guard": "workflow trigger",
-          "needs": [],
-          "artifacts": [],
-          "retry_policy": {
-            "mode": "none",
-            "first_failure_preserved": true,
-            "classifier": "not_applicable",
-            "review_required": false
-          }
-        },
-        "stabilization-window": {
-          "profile": "manual",
-          "check_name_template": "Verify 30-day nightly stabilization window",
-          "expected_timeout_minutes": 10,
-          "expected_duration_seconds": 600,
-          "guard": "workflow trigger",
-          "needs": [
-            "verify-canonical-ref"
-          ],
-          "artifacts": [
-            {
-              "name_pattern": "quality-stabilization-${{ github.run_id }}",
-              "path_pattern": "artifacts/quality/stabilization-window.json",
               "required": false,
               "provenance": "run_id_attempt"
             }

@@ -53,7 +53,6 @@ def test_visual_audit_uploads_hidden_screenshots_directory() -> None:
 def test_workflow_permissions_are_least_privilege_without_read_all() -> None:
     single_scope_workflows = (
         "admin-smoke-monitoring.yml",
-        "build-orchestrated-linux.yml",
         "db-perf-gate.yml",
         "generate-openapi.yml",
         "unauthenticated-routes-smoke.yml",
@@ -65,7 +64,6 @@ def test_workflow_permissions_are_least_privilege_without_read_all() -> None:
         assert workflow["permissions"] == {"contents": "read"}, name
 
     per_job_workflows = (
-        "auto-merge-patches.yml",
         "build-release-images.yml",
         "codeql.yml",
         "contract-validation.yml",
@@ -82,13 +80,7 @@ def test_workflow_permissions_are_least_privilege_without_read_all() -> None:
             )
 
 
-def test_auto_merge_and_renovate_policy_alignment() -> None:
-    workflow = _load_workflow("auto-merge-patches.yml")
-    steps = workflow["jobs"]["auto-merge"]["steps"]
-    assert not any(
-        str(step.get("uses", "")).startswith("actions/checkout@") for step in steps
-    )
-
+def test_renovate_merges_only_into_the_integration_branch_with_merge_commits() -> None:
     renovate = json.loads(_read("renovate.json"))
     assert renovate["baseBranchPatterns"] == ["egorribun"]
     assert renovate["automergeStrategy"] == "merge"

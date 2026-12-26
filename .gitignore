@@ -400,8 +400,6 @@ dev-dist/
 # Sentry CLI artifacts
 .sentryclirc
 
-# Chromatic visual regression
-.chromatic/
 
 # Playwright test outputs (any location, not just root/frontend/)
 playwright-report/

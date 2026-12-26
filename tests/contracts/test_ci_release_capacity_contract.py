@@ -310,7 +310,6 @@ def test_manual_and_active_scan_workflows_serialize_duplicate_dispatches() -> No
             "manual-performance-evidence.yml",
             "manual-performance-evidence-${{ github.ref }}",
         ),
-        ("quality-promotion-check.yml", "quality-promotion-main"),
     ):
         workflow = _workflow(WORKFLOWS / filename)
         concurrency = workflow.get("concurrency")
