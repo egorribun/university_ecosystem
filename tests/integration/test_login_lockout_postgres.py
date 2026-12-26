@@ -56,8 +56,11 @@ _LOCK_SQL = text(
 _WAITING_SQL = text(
     "SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND NOT granted"
 )
+# Transaction locks have no database of their own, so the waiting backend names it.
 _ROW_WAITING_SQL = text(
-    "SELECT count(*) FROM pg_locks WHERE locktype = 'transactionid' AND NOT granted"
+    "SELECT count(*) FROM pg_locks JOIN pg_stat_activity USING (pid) "
+    "WHERE locktype = 'transactionid' AND NOT granted "
+    "AND datname = current_database()"
 )
 
 

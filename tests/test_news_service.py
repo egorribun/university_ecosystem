@@ -630,6 +630,7 @@ async def test_delete_news_removes_exact_news_id_from_search_index(
     monkeypatch.setattr(search_indexer, "remove_document", _record_remove)
 
     assert await service.delete_news(news_id) is True
+    assert repo.get_calls == [news_id]
     assert repo.deleted_ids == [news_id]
     assert uow.commits == 1
     assert removed == [(search_indexer.NEWS_INDEX, news_id)]
@@ -678,6 +679,58 @@ async def test_get_interactions_forwards_default_pagination() -> None:
             "limit": 50,
             "offset": 0,
             "cursor": None,
+        }
+    ]
+
+
+def _listing_at(day: int) -> NewsListingDTO:
+    created_at = datetime(2026, 5, day, 10, 0, tzinfo=UTC)
+    return NewsListingDTO(
+        news=_make_dto().model_copy(update={"created_at": created_at}),
+        likes_count=0,
+        comments_count=0,
+        is_liked=False,
+    )
+
+
+@pytest.mark.asyncio
+async def test_list_news_offers_a_next_page_only_when_an_item_is_left_over() -> None:
+    service, _uow, repo = _make_service()
+
+    repo.list_result = [_listing_at(3), _listing_at(2)]
+    full_page = await service.list_news(limit=2)
+
+    assert full_page.has_more is False
+    assert full_page.next_cursor is None
+
+    repo.list_result = [_listing_at(3), _listing_at(2), _listing_at(1)]
+    page = await service.list_news(limit=2)
+
+    assert page.has_more is True
+    shown = repo.list_result[:2]
+    assert [item.id for item in page.items] == [row.news.id for row in shown]
+    await service.list_news(limit=2, cursor=page.next_cursor)
+    assert repo.list_calls[-1]["cursor"] == (
+        shown[-1].news.created_at,
+        str(shown[-1].news.id),
+    )
+
+
+@pytest.mark.asyncio
+async def test_get_interactions_forwards_the_requested_page() -> None:
+    service, _uow, repo = _make_service()
+    news_id, user_id = uuid.uuid4(), uuid.uuid4()
+    cursor = (datetime(2026, 5, 1, 10, 0, tzinfo=UTC), uuid.uuid4())
+
+    await service.get_interactions(news_id, user_id, limit=7, offset=3, cursor=cursor)
+
+    assert repo.get_interactions_calls == [
+        {
+            "news_id": news_id,
+            "user_id": user_id,
+            "limit": 7,
+            "offset": 3,
+            "cursor": cursor,
         }
     ]
 
