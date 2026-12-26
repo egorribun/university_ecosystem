@@ -55,6 +55,7 @@ import {
 } from "@/hooks/chatReading"
 import { useUnreadDivider } from "@/hooks/features/useUnreadDivider"
 import { captureSessionEpoch } from "@/stores/sessionEpoch"
+import { useAccountContentKey } from "@/hooks/useAccountContentKey"
 import {
   beginMessengerOperation,
   beginMessengerEditRefresh,
@@ -187,7 +188,7 @@ type RetryableSendAttempt = {
 }
 
 type ScopedReplyTarget = {
-  accountId: string | null
+  owner: number
   chatId: string
   id: string
   senderName: string | null
@@ -235,6 +236,9 @@ export const useMessengerController = () => {
   const accountId = user?.id ?? null
   const [, , currentBrowserSession] = useSessionIdentity()
   const sessionIsCurrent = currentBrowserSession === true
+  // Names the person at the keyboard. The account id is a placeholder until
+  // GET /users/me answers, so it cannot say whose unsent work this is.
+  const composeOwner = useAccountContentKey()
   // `as` cast removed; TanStack v1 `useParams({ strict: false })`
   // returns the union of all route params, so destructured `chatId` is
   // `string | undefined` natively. Matches NewsDetail.tsx + EventDetail.tsx +
@@ -280,12 +284,12 @@ export const useMessengerController = () => {
   // taps "reply" on a bubble; the MessageInput chip renders it; the send handler
   // threads reply_to_message_id + builds the optimistic message's replyTo;
   // cleared on confirmed send success + on cancel, and scoped to the current
-  // account/chat. `isMe` is the ORIGINAL (quoted) message's isMe
+  // person and chat. `isMe` is the ORIGINAL (quoted) message's isMe
   // copied into the optimistic replyTo so the "You" vs name label resolves
   // identically to a server-fetched reply.
   const [replyingToState, setReplyingToState] = useState<ScopedReplyTarget | null>(null)
   const replyingTo =
-    replyingToState?.accountId === accountId && replyingToState.chatId === selectedChatId
+    replyingToState?.owner === composeOwner && replyingToState.chatId === selectedChatId
       ? {
           id: replyingToState.id,
           senderName: replyingToState.senderName,
@@ -300,12 +304,15 @@ export const useMessengerController = () => {
     // every scope transition also prevents an A-to-B-to-A switch from reviving
     // an earlier attempt that happens to have the same payload again.
     retryableSendAttemptRef.current = null
+  }, [accountId, selectedChatId])
+
+  useEffect(() => {
     setReplyingToState((current) =>
-      current && (current.accountId !== accountId || current.chatId !== selectedChatId)
+      current && (current.owner !== composeOwner || current.chatId !== selectedChatId)
         ? null
         : current
     )
-  }, [accountId, selectedChatId])
+  }, [composeOwner, selectedChatId])
 
   // Forward compose state. The id of the message being forwarded
   // (null = ForwardModal closed). Set by handleStartForward when the user taps
@@ -1240,6 +1247,7 @@ export const useMessengerController = () => {
     if (!selectedChatId) return Promise.resolve(false)
 
     const replyToMessageId = replyingTo ? replyingTo.id : null
+    const replyOwner = composeOwner
     const identity: SendPayloadIdentity = {
       accountId,
       chatId: selectedChatId,
@@ -1321,7 +1329,7 @@ export const useMessengerController = () => {
             retryableSendAttemptRef.current = null
             if (replyToMessageId) {
               setReplyingToState((current) =>
-                current?.accountId === sendAttempt.identity.accountId &&
+                current?.owner === replyOwner &&
                 current.chatId === sendAttempt.identity.chatId &&
                 current.id === replyToMessageId
                   ? null
@@ -1354,7 +1362,7 @@ export const useMessengerController = () => {
       const target = transformedMessages.find((m) => m.id === messageId)
       if (!target || target.deletedAt) return
       setReplyingToState({
-        accountId,
+        owner: composeOwner,
         chatId: selectedChatId,
         id: target.id,
         senderName: target.senderName!,
@@ -1362,14 +1370,14 @@ export const useMessengerController = () => {
         text: target.text,
       })
     },
-    [accountId, selectedChatId, transformedMessages]
+    [composeOwner, selectedChatId, transformedMessages]
   )
 
   const handleCancelReply = useCallback(() => {
     setReplyingToState((current) =>
-      current?.accountId === accountId && current.chatId === selectedChatId ? null : current
+      current?.owner === composeOwner && current.chatId === selectedChatId ? null : current
     )
-  }, [accountId, selectedChatId])
+  }, [composeOwner, selectedChatId])
 
   // Forward handlers. handleStartForward opens the ForwardModal for a
   // message (resolved from transformedMessages — server-confirmed truth, not an
