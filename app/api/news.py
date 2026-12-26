@@ -522,7 +522,7 @@ async def upload_news_image(
     "/search/semantic",
     response_model=list[schemas.NewsOut],
     dependencies=[
-        Depends(sensitive_route_limit(limit_value=settings.rate_limit_graphql))
+        Depends(sensitive_route_limit(limit_value=settings.rate_limit_semantic_search))
     ],
 )
 @inject

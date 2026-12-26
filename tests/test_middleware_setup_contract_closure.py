@@ -30,7 +30,7 @@ def _rate_settings(**overrides: object) -> SimpleNamespace:
         "rate_limit_auth_password_reset": "",
         "rate_limit_users_me": "",
         "rate_limit_static": "",
-        "rate_limit_graphql": "",
+        "rate_limit_semantic_search": "",
         "rate_limit_websocket": "",
     }
     values.update({"rate_limit_chat_typing": "", **overrides})
@@ -135,7 +135,7 @@ def test_rate_limiting_contract_uses_fallbacks_and_endpoint_limits():
         _rate_settings(
             rate_limit_events="12/minute",
             rate_limit_static="300/minute",
-            rate_limit_graphql="7/minute",
+            rate_limit_semantic_search="7/minute",
         ),
     )
 
