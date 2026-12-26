@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import uuid
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -11,7 +12,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.management import reclaim_event_images as command
-from app.models import Event
+from app.models import Event, News, Story
 from app.models.logs import DataAccessLog
 from app.services.event_image_cleanup import EVENT_IMAGE_PREFIX
 from app.services.storage import StoredObject
@@ -33,6 +34,13 @@ def _event(image_url: str | None) -> Event:
         ends_at=NOW + timedelta(days=3, hours=1),
         image_url=image_url,
     )
+
+
+def _event_with(**fields: str) -> Event:
+    event = _event(None)
+    for name, value in fields.items():
+        setattr(event, name, value)
+    return event
 
 
 class _Storage:
@@ -384,3 +392,48 @@ def test_main_returns_the_exit_code_of_the_run(
     assert [(args.delete, args.confirm, args.grace_hours) for args in seen] == [
         (True, None, 24)
     ]
+
+
+def _story(**fields: str) -> Story:
+    values = {"title": "Week", "short_text": "Plan", **fields}
+    return Story(expires_at=NOW + timedelta(days=1), **values)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "holder",
+    (
+        lambda key: News(title="News", content=f'<img src="/static/{key}">'),
+        lambda key: News(title="News", content="Text", content_en=f"![a](/{key})"),
+        lambda key: News(title="News", content="Text", image_url=f"/static/{key}"),
+        lambda key: _event_with(description=f"Poster: https://cdn.invalid/{key}"),
+        lambda key: _event_with(about_en=f"<a href='/api/v1/img/{key}'>map</a>"),
+        lambda key: _story(short_text=f"See /static/{key}"),
+        lambda key: _story(cover_url=f"/static/{key.upper()}"),
+        lambda key: _story(cta_url=f"https://cdn.invalid/{key}?w=200"),
+    ),
+    ids=(
+        "news-text",
+        "news-text-en",
+        "news-cover",
+        "event-description",
+        "event-about-en",
+        "story-text",
+        "story-cover",
+        "story-link",
+    ),
+)
+async def test_an_address_anywhere_in_published_content_keeps_the_image(
+    holder: Callable[[str], News | Event | Story],
+    db_session: AsyncSession,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    key = _key()
+    db_session.add_all([_event(None), holder(key)])
+    await db_session.commit()
+    storage = _Storage(StoredObject(key, OLD, 9))
+
+    await command.run(_args(), db_session, storage, now=NOW)
+
+    assert "24 h: 0 object(s), 0 bytes." in capsys.readouterr().out
+    assert await command.is_referenced(db_session, storage.objects[key])

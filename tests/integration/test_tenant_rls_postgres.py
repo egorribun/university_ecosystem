@@ -2178,6 +2178,7 @@ async def test_event_image_cleanup_retains_rls_hidden_legacy_reference(
     from unittest.mock import AsyncMock
 
     from app.core.db.listeners import register_tenant_listeners
+    from app.management import reclaim_event_images
     from app.services import content_media
     from app.services.event_image_cleanup import cleanup_orphan_event_images
     from app.services.storage import S3Storage, StoredObject
@@ -2318,6 +2319,81 @@ async def test_event_image_cleanup_retains_rls_hidden_legacy_reference(
         async with async_sessionmaker(admin_engine)() as session:
             assert await cleanup_orphan_event_images(db=session, backend=_Stored()) == 1
         assert reaped == [key]
+
+        # The operator command: two tenants, one hidden reference, one orphan.
+        used = f"tmp/event_images/event_{reference_id}_{'b' * 32}.png"
+        orphan = f"tmp/event_images/event_{owner_id}_{'c' * 32}.png"
+        in_news = f"tmp/event_images/event_{reference_id}_{'d' * 32}.png"
+        stored = {used, in_news, orphan}
+
+        class _Uploads:
+            async def list_objects(
+                self, prefix: str, *, limit: int
+            ) -> list[StoredObject]:
+                old = dt.datetime.now(dt.UTC) - dt.timedelta(days=2)
+                return [StoredObject(name, old, 1) for name in sorted(stored)]
+
+            async def delete_file(self, file_url: str) -> None:
+                stored.remove(file_url)
+
+        with admin.begin() as connection:
+            connection.execute(
+                sa.text(
+                    "INSERT INTO events "
+                    "(id, title, starts_at, ends_at, tenant_id, image_url) "
+                    "VALUES (:id, 'second tenant artwork', now(), "
+                    "now() + interval '1 hour', :tenant, :image)"
+                ),
+                {"id": reference_id, "tenant": _TENANT_B, "image": used},
+            )
+            connection.execute(
+                sa.text(
+                    "INSERT INTO news (id, title, content, tenant_id) "
+                    "VALUES (:id, 'second tenant story', :content, :tenant)"
+                ),
+                {
+                    "id": reference_id,
+                    "content": f'<img src="/static/{in_news}">',
+                    "tenant": _TENANT_B,
+                },
+            )
+        arguments = reclaim_event_images._build_parser().parse_args(
+            ["--delete", "--confirm", "1"]
+        )
+        for tenant in (_TENANT_A, _TENANT_B, None):
+            tenant_token = tenant_id_ctx.set(str(tenant) if tenant else "")
+            try:
+                async with async_sessionmaker(engine)() as session:
+                    assert (
+                        await reclaim_event_images.run(
+                            arguments,
+                            session,
+                            _Uploads(),
+                            now=dt.datetime.now(dt.UTC),
+                        )
+                        == 2
+                    )
+            finally:
+                tenant_id_ctx.reset(tenant_token)
+            assert stored == {used, in_news, orphan}
+        async with async_sessionmaker(admin_engine)() as session:
+            assert (
+                await reclaim_event_images.run(
+                    arguments, session, _Uploads(), now=dt.datetime.now(dt.UTC)
+                )
+                == 0
+            )
+            actions = (
+                await session.scalars(
+                    sa.text(
+                        "SELECT action FROM data_access_logs "
+                        "WHERE resource_type = 'event_image_storage' "
+                        "ORDER BY created_at, id"
+                    )
+                )
+            ).all()
+        assert stored == {used, in_news}
+        assert list(actions) == ["reclaim_started", "reclaim_finished"]
     finally:
         await engine.dispose()
         await admin_engine.dispose()

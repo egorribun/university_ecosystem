@@ -40,3 +40,18 @@ groups:
             to Redis. Review DefaultL1CacheConfig().MaxSize (current default:
             10000 entries in services/gateway/middleware/auth.go) and token churn.
           runbook_url: "https://github.com/egorribun/university_ecosystem/blob/main/CONFIGURATION.md"
+
+  # Maintenance jobs of the API that need an operator.
+  - name: maintenance.rules
+    rules:
+      # The daily cleanup of event uploads refuses under row-level security, so
+      # unused images pile up until an operator runs the reclaim command.
+      - alert: EventImageCleanupRefused
+        expr: sum by (job) (increase(periodic_task_event_image_cleanup_errors_total[25h])) > 0
+        for: 15m
+        labels:
+          severity: info
+        annotations:
+          summary: "Unused event images are not being removed"
+          description: "The daily cleanup of event uploads refused or failed. Look for event_image_cleanup_refused in the backend log and follow the runbook."
+          runbook_url: "https://github.com/egorribun/university_ecosystem/blob/main/docs/runbooks/event-image-retention.md"
