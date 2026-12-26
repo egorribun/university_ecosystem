@@ -47,6 +47,7 @@ const mocks = vi.hoisted(() => ({
     >(),
   apiPatch: vi.fn<(url: string, data?: unknown) => Promise<{ data: Record<string, never> }>>(),
   apiDelete: vi.fn<() => Promise<{ data: Record<string, never> }>>(),
+  apiGet: vi.fn<() => Promise<{ data: unknown }>>(),
   logError: vi.fn(),
 }))
 
@@ -58,6 +59,7 @@ vi.mock("@/api/client", () => ({
     post: mocks.apiPost,
     patch: mocks.apiPatch,
     delete: mocks.apiDelete,
+    get: mocks.apiGet,
   },
   resetEtagCache: vi.fn(),
   registerSigningKeyAccessor: vi.fn(),
@@ -71,6 +73,7 @@ import { EventEditDialog } from "@/components/events/EventEditDialog"
 import { CampusTimezoneProvider } from "@/contexts/CampusTimezoneContext"
 import { useEventCardLogic } from "@/hooks/useEventCardLogic"
 import { createI18nInstance } from "@/i18n/config"
+import { editConflictError } from "@/tests/helpers/editConflictError"
 import { useAuthStore } from "@/stores/useAuthStore"
 import type { Event } from "@/types/Event"
 import type { User } from "@/types/User"
@@ -276,6 +279,7 @@ function CardEditHarness({ onChange }: { onChange?: () => void }): ReactElement 
         newImage={logic.newImage}
         setNewImage={logic.setNewImage}
         previewUrl={logic.previewUrl}
+        conflict={logic.editConflict}
       />
     </div>
   )
@@ -361,6 +365,23 @@ async function editTitleAndPickImage(
   await user.upload(getFileInput(), file)
   expect(screen.getByAltText(copy.previewAlt)).toHaveAttribute("src", "blob:preview-1")
   return file
+}
+
+/** The first save is refused: somebody else saved; then "Save my changes anyway". */
+async function saveOverTheNewerVersion(user: ReturnType<typeof userEvent.setup>) {
+  mocks.apiPatch.mockRejectedValueOnce(editConflictError())
+  mocks.apiGet.mockResolvedValue({ data: { ...baseEvent, speaker: "Dr. Orlova", version: "v2" } })
+  await user.click(screen.getByRole("button", { name: COPY.en.save }))
+  await user.click(await screen.findByRole("button", { name: "Show the new version" }))
+  await user.click(await screen.findByRole("button", { name: "Save my changes anyway" }))
+}
+
+/** Nothing was sent after the cancelled upload, and the form still holds the work. */
+function expectCancelledRetry() {
+  expect(mocks.apiPatch).toHaveBeenCalledOnce()
+  expect(screen.getByRole("dialog", { name: COPY.en.editTitle })).toBeInTheDocument()
+  expect(screen.getByLabelText(COPY.en.titleLabel)).toHaveValue(COPY.en.updatedTitle)
+  expect(screen.getByRole("button", { name: COPY.en.save })).toBeEnabled()
 }
 
 describe("EventDetailEditDialog upload cancellation", () => {
@@ -603,6 +624,27 @@ describe("EventDetailEditDialog upload cancellation", () => {
     expect(onClose).toHaveBeenCalledOnce()
     expect(onError).not.toHaveBeenCalled()
   })
+
+  it("can cancel the upload of a save over the newer version", async () => {
+    const onError = vi.fn()
+    let retrySignal: AbortSignal | undefined
+    mocks.uploadEventImage
+      .mockImplementationOnce(() => Promise.resolve("https://cdn.example/first.png"))
+      .mockImplementationOnce((_file, _eventId, signal) => {
+        retrySignal = signal
+        return createDeferred<string>().promise
+      })
+    const { user } = await mountEditDialog({ mode: "detail", onError })
+    await editTitleAndPickImage(user, COPY.en)
+    await saveOverTheNewerVersion(user)
+
+    await user.click(await screen.findByRole("button", { name: COPY.en.cancelUpload }))
+    await flushMicrotasks()
+
+    expect(retrySignal?.aborted).toBe(true)
+    expect(onError).not.toHaveBeenCalled()
+    expectCancelledRetry()
+  })
 })
 
 describe("EventEditDialog wired to useEventCardLogic upload cancellation", () => {
@@ -804,5 +846,27 @@ describe("EventEditDialog wired to useEventCardLogic upload cancellation", () =>
     )
     expect(mocks.apiPatch).not.toHaveBeenCalled()
     expect(onChange).not.toHaveBeenCalled()
+  })
+
+  it("can cancel the upload of a save over the newer version", async () => {
+    let retrySignal: AbortSignal | undefined
+    mocks.apiPost
+      .mockImplementationOnce(() =>
+        Promise.resolve({ data: { url: "https://cdn.example/first.png" } })
+      )
+      .mockImplementationOnce((_url, _data, config) => {
+        retrySignal = config?.signal
+        return createDeferred<{ data: { url: string } }>().promise
+      })
+    const { user } = await mountEditDialog({ mode: "card" })
+    await editTitleAndPickImage(user, COPY.en)
+    await saveOverTheNewerVersion(user)
+
+    await user.click(await screen.findByRole("button", { name: COPY.en.cancelUpload }))
+    await flushMicrotasks()
+
+    expect(retrySignal?.aborted).toBe(true)
+    expect(screen.getByTestId("snackbar")).toHaveTextContent("")
+    expectCancelledRetry()
   })
 })
