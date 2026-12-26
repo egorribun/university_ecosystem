@@ -51,6 +51,7 @@ const DEFAULT_BACKEND_DYNAMIC_REGISTRY = {
     "password.class.digit",
     "password.class.symbol",
   ],
+  // A variable that carries a translation key lists the keys it can hold.
   detail_key: [
     "errors.files.unsupported_type",
     "errors.files.content_type_mismatch",
