@@ -851,10 +851,6 @@ TRANSLATIONS: Mapping[str, Mapping[str, str]] = {
         "ru": "Не удалось отправить тестовое уведомление",
         "en": "Failed to send the test notification",
     },
-    "notifications.push.broadcast_failure": {
-        "ru": "Не удалось отправить уведомления",
-        "en": "Failed to deliver notifications",
-    },
     "notifications.push.disable_user.description": {
         "ru": "ID пользователя, для которого нужно отключить push",
         "en": "User ID for which push notifications should be disabled",

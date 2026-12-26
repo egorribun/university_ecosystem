@@ -1839,58 +1839,6 @@ export type NotificationsListOut = {
 }
 
 /**
- * NotifyBody
- */
-export type NotifyBody = {
-  /**
-   * Actions
-   */
-  actions?: Array<NotificationAction> | null
-  /**
-   * Badge
-   */
-  badge?: string | null
-  /**
-   * Body
-   */
-  body?: string | null
-  /**
-   * Data
-   */
-  data?: {
-    [key: string]: unknown
-  } | null
-  /**
-   * Tag
-   */
-  tag?: string | null
-  /**
-   * Title
-   */
-  title: string
-  /**
-   * Topic
-   */
-  topic?: string | null
-  /**
-   * Ttl
-   */
-  ttl?: number | null
-  /**
-   * Type
-   */
-  type?: string | null
-  /**
-   * Urgency
-   */
-  urgency?: string | null
-  /**
-   * Url
-   */
-  url?: string | null
-}
-
-/**
  * PaginatedEvents
  */
 export type PaginatedEvents = {
@@ -6902,33 +6850,6 @@ export type AdminUpdateUserTopicsApiV1PushAdminTopicsUserIdPutResponses = {
 
 export type AdminUpdateUserTopicsApiV1PushAdminTopicsUserIdPutResponse =
   AdminUpdateUserTopicsApiV1PushAdminTopicsUserIdPutResponses[keyof AdminUpdateUserTopicsApiV1PushAdminTopicsUserIdPutResponses]
-
-export type BroadcastApiV1PushBroadcastPostData = {
-  body: NotifyBody
-  path?: never
-  query?: never
-  url: "/api/v1/push/broadcast"
-}
-
-export type BroadcastApiV1PushBroadcastPostErrors = {
-  /**
-   * Validation Error
-   */
-  422: HttpValidationError
-}
-
-export type BroadcastApiV1PushBroadcastPostError =
-  BroadcastApiV1PushBroadcastPostErrors[keyof BroadcastApiV1PushBroadcastPostErrors]
-
-export type BroadcastApiV1PushBroadcastPostResponses = {
-  /**
-   * Successful Response
-   */
-  200: SendTestResponse
-}
-
-export type BroadcastApiV1PushBroadcastPostResponse =
-  BroadcastApiV1PushBroadcastPostResponses[keyof BroadcastApiV1PushBroadcastPostResponses]
 
 export type SubscribeApiV1PushSubscribePostData = {
   body: PushSubscriptionIn

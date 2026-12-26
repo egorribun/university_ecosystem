@@ -1753,30 +1753,6 @@ export const handlers = [
         : body;
     return respondWithGeneratedStatus(responseJson, init);
   }),
-  http.post(`${baseURL}/api/v1/push/broadcast`, async ({ request }) => {
-    const shouldEchoRequestBody = false;
-    let requestJson = null;
-    if (shouldEchoRequestBody && ["post", "put", "patch"].includes("post")) {
-      try {
-        requestJson = await request.clone().json();
-      } catch (e) {
-        requestJson = null;
-      }
-    }
-
-    const resultArray = [
-      [await getBroadcastApiV1PushBroadcastPost200Response(), { status: 200 }],
-      [await getBroadcastApiV1PushBroadcastPost422Response(), { status: 422 }],
-    ] as [any, { status: number }][];
-
-    const [body, init] =
-      resultArray[next(`post /api/v1/push/broadcast`) % resultArray.length];
-    const responseJson =
-      requestJson && body && typeof body === "object" && !Array.isArray(body)
-        ? { ...body, ...requestJson }
-        : body;
-    return respondWithGeneratedStatus(responseJson, init);
-  }),
   http.post(`${baseURL}/api/v1/push/subscribe`, async ({ request }) => {
     const shouldEchoRequestBody = false;
     let requestJson = null;
@@ -9838,49 +9814,6 @@ export function getAdminUpdateUserTopicsApiV1PushAdminTopicsUserIdPut200Response
 }
 
 export function getAdminUpdateUserTopicsApiV1PushAdminTopicsUserIdPut422Response() {
-  return {
-    detail: (() => {
-      const arrayMin = 1;
-      const arrayMax = MAX_ARRAY_LENGTH;
-      const safeMin = Math.min(arrayMin, arrayMax);
-      return [
-        ...new Array(faker.number.int({ min: safeMin, max: arrayMax })).keys(),
-      ].map((_) => ({
-        ctx: {},
-        input: null,
-        loc: (() => {
-          const arrayMin = 1;
-          const arrayMax = MAX_ARRAY_LENGTH;
-          const safeMin = Math.min(arrayMin, arrayMax);
-          return [
-            ...new Array(
-              faker.number.int({ min: safeMin, max: arrayMax }),
-            ).keys(),
-          ].map((_) =>
-            faker.helpers.arrayElement([
-              faker.lorem.words(),
-              faker.number.int(),
-            ]),
-          );
-        })(),
-        msg: faker.lorem.words(),
-        type: faker.lorem.words(),
-      }));
-    })(),
-  };
-}
-
-export function getBroadcastApiV1PushBroadcastPost200Response() {
-  return {
-    detail: faker.helpers.arrayElement([faker.lorem.words(), null]),
-    failed: faker.number.int(),
-    removed: faker.number.int(),
-    sent: faker.number.int(),
-    total: faker.number.int(),
-  };
-}
-
-export function getBroadcastApiV1PushBroadcastPost422Response() {
   return {
     detail: (() => {
       const arrayMin = 1;

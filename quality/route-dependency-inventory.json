@@ -1709,18 +1709,6 @@
         "FromDishka[AsyncDatabaseSession]",
         "inject"
       ],
-      "id": "app.routers.notifications:broadcast:POST:/broadcast",
-      "legacy_dependencies": [],
-      "ownership": "canonical_dishka"
-    },
-    {
-      "dishka_dependencies": [
-        "app.api.deps.auth.get_current_admin_user_from_dishka"
-      ],
-      "dishka_signals": [
-        "FromDishka[AsyncDatabaseSession]",
-        "inject"
-      ],
       "id": "app.routers.notifications:disable_user_push:POST:/admin/disable-user",
       "legacy_dependencies": [],
       "ownership": "canonical_dishka"
@@ -1795,7 +1783,7 @@
   ],
   "schema_version": 1,
   "summary": {
-    "canonical_dishka": 138,
+    "canonical_dishka": 137,
     "public_no_db": 10,
     "websocket_session": 1,
     "worker_internal": 2

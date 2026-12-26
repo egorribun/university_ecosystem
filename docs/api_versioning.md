@@ -182,6 +182,8 @@ no replacement is offered. Removed:
 - `POST` and `DELETE /api/v1/users/me/cover` (also without the `/api/v1`
   prefix). The user responses keep `cover_url`, so covers stored earlier are
   still reported.
+- `POST /api/v1/push/broadcast` (also without the `/api/v1` prefix).
+  Release announcements stay at `POST /push/admin/releases`.
 
 This exception is limited to the operations listed here and does not authorize
 other breaking v1 changes.

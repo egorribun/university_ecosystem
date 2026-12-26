@@ -525,13 +525,15 @@ async def test_api_027_push_429_includes_retry_after_header(
             )
         ),
     )
-    req = _make_request("/api/v1/push/broadcast", method="POST")
+    req = _make_request("/api/v1/push/admin/releases", method="POST")
     db = MagicMock()
     admin = SimpleNamespace(id=uuid.uuid4(), preferred_locale="en")
-    body = push_router.NotifyBody(title="Hello")
+    body = push_router.ReleaseAnnouncementRequest(
+        version="1.4.0", notes_ru="Заметки", notes_en="Notes"
+    )
 
     with pytest.raises(HTTPException) as exc_info:
-        await push_router.broadcast.__dishka_orig_func__(
+        await push_router.announce_platform_release.__dishka_orig_func__(
             data=body, request=req, db=db, user=cast(Any, admin)
         )
     assert exc_info.value.status_code == 429
@@ -1274,18 +1276,18 @@ async def test_api_037_connection_manager_bounded_semaphores_and_cleanup(
 
 
 # ---------------------------------------------------------------------------
-#  Push topic PATCH 429 Retry-After & broadcast VAPID 503
+#  Push topic PATCH 429 Retry-After
 # ---------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio
-async def test_api_027_patch_topics_429_and_broadcast_vapid_503(
+async def test_api_027_patch_topics_429_includes_retry_after(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from app.core.ratelimit.exceptions import RateLimitExceeded
     from app.core.ratelimit.models import RateLimitInfo
     from app.routers import notifications as push_router
-    from app.schemas.notifications import NotifyBody, PushSubscriptionTopicsUpdate
+    from app.schemas.notifications import PushSubscriptionTopicsUpdate
 
     monkeypatch.setattr(
         push_router,
@@ -1309,19 +1311,6 @@ async def test_api_027_patch_topics_429_and_broadcast_vapid_503(
         )
     assert exc_429.value.status_code == 429
     assert exc_429.value.headers == {"Retry-After": "12"}
-
-    # broadcast raises 503 upfront when VAPID keys are missing outside testing env
-    monkeypatch.setattr(push_router.settings, "VAPID_PRIVATE_KEY", "")
-    monkeypatch.setattr(push_router.settings, "VAPID_PUBLIC_KEY", "")
-    monkeypatch.setattr(push_router.settings, "environment", "production")
-    with pytest.raises(HTTPException) as exc_503:
-        await push_router.broadcast.__dishka_orig_func__(
-            data=NotifyBody(title="Announcement"),
-            request=_make_request("/api/v1/push/broadcast", method="POST"),
-            db=MagicMock(),
-            user=cast(Any, user),
-        )
-    assert exc_503.value.status_code == 503
 
 
 @pytest.mark.asyncio
@@ -1452,7 +1441,7 @@ async def test_api_diff_coverage_edge_paths(
     monkeypatch.setattr(cli_infra, "engine", SimpleNamespace(connect=lambda: _EngCM()))
     await cli_infra.check_infra()
 
-    # 6. routers/notifications 429 Retry-After on subscribe/unsubscribe/send_test/release + broadcast counters
+    # 6. routers/notifications 429 Retry-After on subscribe/unsubscribe/send_test/release
     monkeypatch.setattr(
         push_router,
         "enforce_rate_limit",
@@ -1498,39 +1487,6 @@ async def test_api_diff_coverage_edge_paths(
             await call()
         assert rl_exc.value.status_code == 429
         assert rl_exc.value.headers == {"Retry-After": "7"}
-
-    # Broadcast integer batch counters (sent, gone, error)
-    monkeypatch.setattr(push_router, "enforce_rate_limit", AsyncMock())
-    monkeypatch.setattr(push_router.settings, "environment", "testing")
-    batch_res = MagicMock()
-    batch_res.scalars.return_value.all.return_value = [SimpleNamespace(id=uuid.uuid4())]
-    empty_res = MagicMock()
-    empty_res.scalars.return_value.all.return_value = []
-    db_bc = MagicMock()
-    db_bc.execute = AsyncMock(side_effect=[batch_res, empty_res])
-    monkeypatch.setattr(
-        push_router,
-        "deliver_and_process_push_results",
-        AsyncMock(
-            return_value=[
-                SimpleNamespace(status="sent"),
-                SimpleNamespace(status="gone"),
-                SimpleNamespace(status="error"),
-            ]
-        ),
-    )
-    summary = await push_router.broadcast.__dishka_orig_func__(
-        data=NotifyBody(title="Broadcast"),
-        request=_make_request("/api/v1/push/broadcast", method="POST"),
-        db=db_bc,
-        user=rl_user,
-    )
-    assert (summary.total, summary.sent, summary.removed, summary.failed) == (
-        3,
-        1,
-        1,
-        1,
-    )
 
     # 7. ConnectionManager._get_lock() outside a running loop (sync helper below)
     assert isinstance(ConnectionManager()._get_lock(), asyncio.Lock)

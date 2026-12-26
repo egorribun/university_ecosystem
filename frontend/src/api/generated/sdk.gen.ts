@@ -44,9 +44,6 @@ import type {
   AttendApiV1EventsAttendancePostData,
   AttendApiV1EventsAttendancePostErrors,
   AttendApiV1EventsAttendancePostResponses,
-  BroadcastApiV1PushBroadcastPostData,
-  BroadcastApiV1PushBroadcastPostErrors,
-  BroadcastApiV1PushBroadcastPostResponses,
   ChangeEmailApiV1UsersMeEmailPostData,
   ChangeEmailApiV1UsersMeEmailPostErrors,
   ChangeEmailApiV1UsersMeEmailPostResponses,
@@ -2881,33 +2878,6 @@ export const adminUpdateUserTopicsApiV1PushAdminTopicsUserIdPut = <
     responseType: "json",
     security: [{ scheme: "bearer", type: "http" }],
     url: "/api/v1/push/admin/topics/{user_id}",
-    ...options,
-    headers: {
-      "Content-Type": "application/json",
-      ...options.headers,
-    },
-  })
-
-/**
- * Broadcast
- *
- * Broadcast
- */
-export const broadcastApiV1PushBroadcastPost = <ThrowOnError extends boolean = false>(
-  options: Options<BroadcastApiV1PushBroadcastPostData, ThrowOnError>
-): RequestResult<
-  BroadcastApiV1PushBroadcastPostResponses,
-  BroadcastApiV1PushBroadcastPostErrors,
-  ThrowOnError
-> =>
-  (options.client ?? client).post<
-    BroadcastApiV1PushBroadcastPostResponses,
-    BroadcastApiV1PushBroadcastPostErrors,
-    ThrowOnError
-  >({
-    responseType: "json",
-    security: [{ scheme: "bearer", type: "http" }],
-    url: "/api/v1/push/broadcast",
     ...options,
     headers: {
       "Content-Type": "application/json",

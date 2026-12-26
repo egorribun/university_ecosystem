@@ -32,7 +32,6 @@ ADMIN_ONLY_ROUTE_IDS = [
     "app.api.stories:delete_story:DELETE:/{story_id}",
     "app.api.stories:upload_story_cover:POST:/upload_cover",
     "app.routers.notifications:send_test:POST:/test",
-    "app.routers.notifications:broadcast:POST:/broadcast",
     "app.routers.notifications:announce_platform_release:POST:/admin/releases",
     "app.routers.notifications:disable_user_push:POST:/admin/disable-user",
     "app.routers.notifications:admin_get_user_topics:GET:/admin/topics/{user_id}",
