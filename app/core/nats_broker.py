@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import asyncio
-import contextlib
 import functools
 import inspect
 import json
@@ -749,7 +748,9 @@ class NatsTaskBroker:
         )
 
     async def _heartbeat_pending(self, pending: Mapping[int, object]) -> None:
-        while True:
+        heartbeat = asyncio.current_task()
+        # nats-py can swallow a cancellation inside publish(); the request stays counted.
+        while not (heartbeat and heartbeat.cancelling()):
             await asyncio.sleep(_IN_PROGRESS_INTERVAL_S)
             for pending_msg in tuple(pending.values()):
                 in_progress = getattr(pending_msg, "in_progress", None)
@@ -765,6 +766,11 @@ class NatsTaskBroker:
                 ) as exc:
                     _logger.debug(
                         "nats_in_progress_failed: error_type=%s",
+                        type(exc).__name__,
+                    )
+                except Exception as exc:  # RZ-22-01-JUSTIFIED: a best-effort heartbeat must never stop the worker
+                    _logger.warning(
+                        "nats_in_progress_unexpected_error: error_type=%s",
                         type(exc).__name__,
                     )
 
@@ -953,6 +959,10 @@ class NatsTaskBroker:
             except nats.errors.TimeoutError:
                 continue
             except Exception as exc:  # RZ-22-01-JUSTIFIED: handler-nak — worker loop must survive any error
+                if heartbeat_task is not None:
+                    # The rest of the batch is abandoned: no heartbeats during the
+                    # pause, so that JetStream redelivers it.
+                    heartbeat_task.cancel()
                 _logger.error(
                     "Broker worker error",
                     error_type=type(exc).__name__,
@@ -962,8 +972,9 @@ class NatsTaskBroker:
             finally:
                 if heartbeat_task is not None:
                     heartbeat_task.cancel()
-                    with contextlib.suppress(asyncio.CancelledError):
-                        await heartbeat_task
+                    # wait() does not raise the task's own CancelledError, so a
+                    # cancellation of this worker is never mistaken for it.
+                    await asyncio.wait([heartbeat_task])
 
 
 # Singleton instance
