@@ -47,7 +47,6 @@ def _without_actor_traces(log: models.DataAccessLog) -> models.DataAccessLog:
     return models.DataAccessLog(
         id=log.id,
         created_at=log.created_at,
-        actor_user_id=log.actor_user_id,
         subject_user_id=log.subject_user_id,
         resource_type=log.resource_type,
         resource_id=log.resource_id,
@@ -808,8 +807,8 @@ class UserRepository(BaseRepository[User, UserDTO, schemas.UserCreate, dict[str,
         """Get access logs where user is actor or subject.
 
         This feeds the person's own data export. Where somebody else acted, the
-        address, browser string and context describe that other person, so the
-        returned event leaves them out.
+        actor id, address, browser string and context describe that other
+        person, so the returned event leaves them out.
         """
         if isinstance(user_id, str):
             try:
