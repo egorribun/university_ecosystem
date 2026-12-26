@@ -20,7 +20,7 @@ import * as v from "valibot"
 // end outside act() on a loaded machine, and the strict console fails the run.
 vi.mock("@/hooks/useDebounced", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/hooks/useDebounced")>()),
-  useDebounced: <T,>(value: T) => value,
+  useDebounced: (value: unknown) => value,
 }))
 vi.mock("framer-motion", async () =>
   (await import("@/tests/helpers/framerMotionMock")).framerMotionMock()
