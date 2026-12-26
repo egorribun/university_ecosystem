@@ -141,7 +141,7 @@ function rememberLegacyResetToken(key: string, token: string, expiresAt: number)
 }
 
 function forgetLegacyResetToken(key: string) {
-  if (typeof window !== "undefined" && key && legacyResetTokens.delete(key)) {
+  if (legacyResetTokens.delete(key)) {
     notifyLegacyResetTokenSubscribers()
     scheduleLegacyResetTokenPruning()
   }

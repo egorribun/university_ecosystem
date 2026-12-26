@@ -213,17 +213,19 @@ describe("ResetPassword token error lifecycle", () => {
       originalClearTimeout(id)
     })
     let destroyHistory: (() => void) | undefined
+    let rendered: Awaited<ReturnType<typeof renderWithRouter>> | undefined
 
     try {
-      const rendered = await renderWithRouter({
+      rendered = await renderWithRouter({
         ui: ResetPassword,
         path: "/reset-password",
         initialPath: "/reset-password?token=" + encodeURIComponent(token),
         authProvider: false,
       })
-      destroyHistory = () => rendered.router.history.destroy()
+      const { history } = rendered.router
+      destroyHistory = () => history.destroy()
       await waitFor(() => {
-        expect(rendered.router.state.location.search).not.toHaveProperty("token")
+        expect(rendered!.router.state.location.search).not.toHaveProperty("token")
         expect(expiryTimers.length).toBeGreaterThan(0)
         expect(screen.queryByRole("alert")).not.toBeInTheDocument()
       })
@@ -253,6 +255,14 @@ describe("ResetPassword token error lifecycle", () => {
       expect(screen.getByRole("alert")).toHaveTextContent(tAuthMessage("reset.invalidLink"))
       expect(payloads).toEqual([])
       expect(expiryTimers.every((timer) => !timer.fired)).toBe(true)
+
+      // The refusal answered that submission: another link does not wipe it.
+      const next = tokenFragment("next-" + randomUUID())
+      await act(async () => {
+        rendered!.router.history.push("/reset-password#" + next, {})
+      })
+      await waitFor(() => expect(rendered!.router.state.location.hash).toBe(next))
+      expect(screen.getByRole("alert")).toHaveTextContent(tAuthMessage("reset.invalidLink"))
     } finally {
       try {
         cleanup()

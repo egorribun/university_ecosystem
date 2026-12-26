@@ -212,6 +212,37 @@ describe("a mismatch seen after a failed rotation", () => {
     expect(identityIsCurrent()).toBe(false)
   })
 
+  it("counts a marker with the old profile but a new rotation as foreign", () => {
+    writeMarker({ nonce: "prior", hash: "profile-prior" })
+    acceptBrowserSessionGeneration()
+    const writes = blockWrites()
+    try {
+      rotateBrowserSession()
+    } finally {
+      writes.mockRestore()
+    }
+    expect(hasStaleBrowserSessionBinding()).toBe(false)
+
+    writeMarker({ nonce: "remote", hash: "profile-prior" })
+
+    expect(hasStaleBrowserSessionBinding()).toBe(true)
+  })
+
+  it("is remembered when a latched tab accepts the foreign marker", () => {
+    const writes = blockWrites()
+    try {
+      expect(beginBrowserSessionTransition("logout").status).toBe("online-only")
+    } finally {
+      writes.mockRestore()
+    }
+    writeMarker({ nonce: "remote", hash: "profile-remote" })
+
+    acceptBrowserSessionGeneration()
+    localStorage.clear()
+
+    expect(hasStaleBrowserSessionBinding()).toBe(true)
+  })
+
   it("cannot be undone for an absent marker either", () => {
     const writes = blockWrites()
     try {

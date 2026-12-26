@@ -76,6 +76,20 @@ def _fake_message() -> SimpleNamespace:
 
 
 class TestReplyPreviewFromMessage:
+    def test_message_without_a_sender_attribute_has_no_sender_name(self) -> None:
+        dto = SimpleNamespace(
+            id=uuid.uuid4(),
+            sender_id=uuid.uuid4(),
+            content="hello",
+            deleted_at=None,
+        )
+
+        preview = ReplyPreview.from_message(dto)
+
+        assert preview is not None
+        assert preview.sender_name is None
+        assert preview.content == "hello"
+
     def test_none_passthrough(self) -> None:
         assert ReplyPreview.from_message(None) is None
 

@@ -324,14 +324,19 @@ def test_logging_works_without_the_tracing_library(
     ids=["default", "debug", "warning"],
 )
 def test_configured_level_filters_records(options, written) -> None:
+    name = "tests.pipeline.level_filter"
     with configured(**options) as out:
-        log = fresh_logger()
+        log = fresh_logger(name)
         log.debug("one")
         log.info("two")
         log.warning("three")
-        levels = [json.loads(line)["level"] for line in out.getvalue().splitlines()]
+        records = [json.loads(line) for line in out.getvalue().splitlines()]
 
-    assert levels == written
+    # The root logger also carries library records, such as the debug line that asyncio
+    # writes when it creates an event loop.
+    assert [
+        record["level"] for record in records if record["logger"] == name
+    ] == written
 
 
 def test_second_configuration_call_changes_nothing() -> None:

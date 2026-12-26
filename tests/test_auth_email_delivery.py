@@ -10,6 +10,7 @@ import logging
 import multiprocessing
 import uuid
 from datetime import UTC, datetime, timedelta
+from email.message import EmailMessage
 from multiprocessing.connection import Connection
 from types import SimpleNamespace
 from typing import Any
@@ -2562,6 +2563,134 @@ async def test_corrupt_retained_job_type_fails_closed_in_auth_dedup(
     assert session.jobs[0] is job
     assert commit.await_count == 0
     assert rollback.await_count == 0
+
+
+def _sealed(payload: object, secret: str) -> str:
+    cipher = email_tasks._auth_email_cipher(secret)
+    return cipher.encrypt(json.dumps(payload).encode()).decode()
+
+
+@pytest.mark.parametrize(
+    ("payload", "reason"),
+    [
+        (["link"], "Invalid auth email envelope"),
+        ({"link": 5}, ""),
+        ({"link": "https://example.test"}, ""),
+        (
+            {"link": "https://example.test", "expires_at": 5},
+            "",
+        ),
+        (
+            {"link": "https://example.test", "expires_at": "2999-01-01T00:00:00"},
+            "",
+        ),
+        (
+            {"kind": "auth-email-legacy-v1", "link": "https://example.test"},
+            "Invalid legacy auth email envelope",
+        ),
+        (
+            {
+                "kind": "auth-email-legacy-v1",
+                "link": "https://example.test",
+                "encrypted_link_present": 1,
+            },
+            "Invalid legacy auth email marker",
+        ),
+    ],
+)
+def test_a_malformed_link_envelope_is_refused(payload: object, reason: str) -> None:
+    secret = uuid.uuid4().hex
+
+    with pytest.raises(ValueError, match=f"^{reason}$"):
+        email_tasks._read_auth_email_link(_sealed(payload, secret), secret)
+
+
+def test_an_expired_link_is_refused_with_its_reason() -> None:
+    secret = uuid.uuid4().hex
+    envelope = email_tasks.seal_auth_email_link(
+        "https://example.test/reset", datetime(2000, 1, 1, tzinfo=UTC), secret
+    )
+
+    with pytest.raises(ValueError, match=r"^Auth email link expired$"):
+        email_tasks._open_auth_email_link(envelope, secret)
+
+
+def test_a_failed_delivery_is_named_without_recipient_or_link() -> None:
+    assert str(email_tasks.EmailDeliveryError()) == "Email delivery failed"
+
+
+def _smtp_boundary(
+    monkeypatch: pytest.MonkeyPatch, send: AsyncMock
+) -> list[EmailMessage]:
+    """Configure SMTP delivery and collect every message handed to the client."""
+    monkeypatch.setattr(
+        "app.core.config.settings",
+        SimpleNamespace(
+            mail_from="sender@example.test",
+            smtp_host="smtp.example.test",
+            smtp_port=587,
+            smtp_user="",
+            smtp_password="",
+            smtp_security="starttls",
+            smtp_starttls=False,
+            is_development=False,
+            environment="production",
+        ),
+    )
+    sent: list[EmailMessage] = []
+
+    async def record(message: EmailMessage) -> None:
+        sent.append(message)
+        await send(message)
+
+    client = MagicMock()
+    client.connect = AsyncMock()
+    client.send_message = record
+    monkeypatch.setattr(email_tasks.aiosmtplib, "SMTP", MagicMock(return_value=client))
+    return sent
+
+
+@pytest.mark.asyncio
+async def test_auth_and_lockout_mails_carry_the_standard_headers(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    sent = _smtp_boundary(monkeypatch, AsyncMock())
+
+    await email_tasks.broker._tasks["app.tasks.email.send_auth_email"](
+        "student@example.test", "https://example.test/reset", "Student", "en"
+    )
+    await email_tasks.broker._tasks["app.tasks.email.send_lockout_alert"](
+        "student@example.test", "Student", "en"
+    )
+
+    assert len(sent) == 2
+    for message in sent:
+        assert message.keys()[:3] == ["Subject", "From", "To"]
+        assert message["Subject"]
+        assert message["From"] == "sender@example.test"
+        assert message["To"] == "student@example.test"
+
+
+@pytest.mark.asyncio
+async def test_a_failed_auth_mail_logs_its_link_with_the_credential_masked(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    marker = "synthetic-" + uuid.uuid4().hex
+    _smtp_boundary(monkeypatch, AsyncMock(side_effect=OSError("refused")))
+
+    with pytest.raises(RuntimeError):
+        await email_tasks.broker._tasks["app.tasks.email.send_auth_email"](
+            "student@example.test",
+            f"https://example.test/reset?page=2#token={marker}",
+        )
+
+    record = next(r for r in caplog.records if r.msg == "password.reset_email.error")
+    assert record.levelno == logging.ERROR
+    assert (
+        record.link
+        == "https://example.test/reset?page=2#token=%2A%2A%2Aredacted%2A%2A%2A"
+    )
+    assert record.error_type == "OSError"
 
 
 def test_an_envelope_with_a_non_ascii_character_is_refused(monkeypatch):
