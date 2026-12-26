@@ -17,6 +17,17 @@ export interface LeaveGuardHandle {
   cancel: () => void
 }
 
+// `?lesson=` and `?group=` open another record on the same page (the search
+// dialog links the timetable this way), which closes the form.
+const RECORD_PARAMS = ["lesson", "group"]
+
+function leavesForm({ currentLocation, nextLocation }: Parameters<BlockerFn>[0]): boolean {
+  if (nextLocation.pathname !== currentLocation.pathname) return true
+  const from = new URLSearchParams(currentLocation.search)
+  const to = new URLSearchParams(nextLocation.search)
+  return RECORD_PARAMS.some((name) => to.has(name) && to.get(name) !== from.get(name))
+}
+
 /**
  * Blocks in-app route leaves and browser unload while `active` and signed in,
  * letting the caller replay or drop the blocked navigation after asking the user.
@@ -36,9 +47,10 @@ export function useLeaveGuard({ active, onBlock }: UseLeaveGuardOptions): LeaveG
       return
     }
 
-    const blockerFn: BlockerFn = ({ currentLocation, nextLocation, action }) => {
+    const blockerFn: BlockerFn = (args) => {
       if (useAuthStore.getState().user === null) return false
-      if (nextLocation.pathname === currentLocation.pathname) return false
+      if (!leavesForm(args)) return false
+      const { currentLocation, nextLocation, action } = args
 
       if (action === "PUSH") {
         pendingRef.current = () =>

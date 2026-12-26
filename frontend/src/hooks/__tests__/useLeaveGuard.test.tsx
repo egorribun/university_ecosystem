@@ -403,6 +403,49 @@ describe("useDiscardConfirmation route leave guard", () => {
     expect(noteInput()).toHaveValue("draft")
   })
 
+  it.each(["lesson=uuid-7", "group=g-2&lesson=uuid-7"])(
+    "asks before a link to another record on the same page (?%s), as the search dialog sends",
+    async (query) => {
+      const { history, router, user } = await mountForm()
+      await typeNote(user, "draft")
+
+      act(() => {
+        void router.navigate({ href: `/form?${query}` })
+      })
+
+      await screen.findByRole("alertdialog", { name: COPY.en.title })
+      expect(window.location.search).toBe("")
+      expect(noteInput()).toHaveValue("draft")
+
+      await user.click(screen.getByRole("button", { name: COPY.en.discardChanges }))
+      await screen.findByText("Form closed")
+      history.flush()
+      await waitFor(() => expect(window.location.search).toBe(`?${query}`))
+    }
+  )
+
+  it("does not ask when the page drops the record parameters it has used", async () => {
+    const { history, router, user } = await mountForm()
+    act(() => {
+      router.history.push("/form?lesson=uuid-7&group=g-2", {}, { ignoreBlocker: true })
+    })
+    history.flush()
+    await typeNote(user, "draft")
+
+    act(() => {
+      router.history.replace("/form?lesson=uuid-7", {})
+    })
+    history.flush()
+    act(() => {
+      router.history.replace("/form", {})
+    })
+    history.flush()
+
+    await waitFor(() => expect(window.location.search).toBe(""))
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument()
+    expect(noteInput()).toHaveValue("draft")
+  })
+
   it("keeps URL and rendered route on /form after two quick backs and Keep editing", async () => {
     const { router, user } = await mountForm({ pathsBefore: ["/start", "/prev"] })
     await typeNote(user, "draft")
