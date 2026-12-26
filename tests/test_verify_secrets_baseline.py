@@ -31409,9 +31409,7 @@ def test_row13_approved_506_binding_preserves_505_prefix_and_zlib_suffix() -> No
     assert len(active["records"]) == 506
     assert active["records"][497:505] == _NOV6_ZLIB_EXPECTED_RECORDS
     assert active["records"][505] == _ROW13_APPROVED_RECORD
-    baseline = json.loads(
-        (repository_root / ".secrets.baseline").read_text(encoding="utf-8")
-    )
+    baseline = _apitrim_baseline(repository_root)
     assert sum(len(records) for records in baseline["results"].values()) == 242
 
 
@@ -37586,7 +37584,7 @@ def test_visual_readiness_policy_projection_preserves_every_other_record() -> No
         previous, sort_keys=True, separators=(",", ":"), ensure_ascii=False
     ).encode("utf-8")
     assert hashlib.sha256(canonical).digest() == _VISUAL_READINESS_POLICY_BEFORE_SHA256
-    baseline = json.loads((root / ".secrets.baseline").read_bytes())
+    baseline = _apitrim_baseline(root)
     assert sum(len(items) for items in baseline["results"].values()) == 242
     assert (
         len(
@@ -40360,7 +40358,7 @@ def test_live_e2e_rotation_rebind_preserves_inventory_and_approval() -> None:
     policy = _auth_dead_code_policy_predecessor(
         json.loads(_cleanup1212_read_policy(root))
     )
-    baseline = json.loads((root / ".secrets.baseline").read_bytes())
+    baseline = _apitrim_baseline(root)
     assert len(ledger["dispositions"]) == 15
     assert len(policy["records"]) == 524
     assert sum(len(items) for items in baseline["results"].values()) == 242
@@ -42532,7 +42530,7 @@ def test_helm_values_rebind_adds_no_identity() -> None:
     assert len(policy["records"]) == 524
     ledger = json.loads((root / "quality/semgrep-dispositions.json").read_bytes())
     assert len(ledger["dispositions"]) == 15
-    baseline = json.loads((root / ".secrets.baseline").read_bytes())
+    baseline = _apitrim_baseline(root)
     assert sum(len(findings) for findings in baseline["results"].values()) == 242
 
 
@@ -44269,7 +44267,7 @@ def test_dompurify_rebind_adds_no_identity() -> None:
     assert len(policy["records"]) == 524
     ledger = json.loads((root / _DOMPURIFY_LEDGER).read_bytes())
     assert len(ledger["dispositions"]) == 15
-    baseline = json.loads((root / ".secrets.baseline").read_bytes())
+    baseline = _apitrim_baseline(root)
     assert sum(len(findings) for findings in baseline["results"].values()) == 242
     # Each rebound record keeps its index; no other record carries either identity.
     for record, _path, _projection, previous, current in _DOMPURIFY_COMPANIONS:
@@ -44825,7 +44823,7 @@ def test_dompurify35_rebind_adds_no_identity() -> None:
     assert len(policy["records"]) == 524
     ledger = json.loads((root / _DOMPURIFY_LEDGER).read_bytes())
     assert len(ledger["dispositions"]) == 15
-    baseline = json.loads((root / ".secrets.baseline").read_bytes())
+    baseline = _apitrim_baseline(root)
     assert sum(len(findings) for findings in baseline["results"].values()) == 242
     # Each rebound record keeps its index; no other record carries any generation's
     # identity of the two companions.
@@ -45242,7 +45240,7 @@ def test_page_header_rebind_adds_no_identity() -> None:
     assert len(policy["records"]) == 524
     ledger = json.loads((root / _PAGE_HEADER_LEDGER).read_bytes())
     assert len(ledger["dispositions"]) == 15
-    baseline = json.loads((root / ".secrets.baseline").read_bytes())
+    baseline = _apitrim_baseline(root)
     assert sum(len(findings) for findings in baseline["results"].values()) == 242
     fingerprints = [
         line
@@ -45494,7 +45492,7 @@ def test_min_length_copy_rebind_adds_no_identity() -> None:
     assert len(policy["records"]) == 524
     ledger = json.loads((root / "quality/semgrep-dispositions.json").read_bytes())
     assert len(ledger["dispositions"]) == 15
-    baseline = json.loads((root / ".secrets.baseline").read_bytes())
+    baseline = _apitrim_baseline(root)
     assert sum(len(findings) for findings in baseline["results"].values()) == 242
     fingerprints = [
         line
@@ -46055,7 +46053,7 @@ def test_serde_json_rebind_adds_no_identity() -> None:
     assert len(policy["records"]) == 524
     ledger = json.loads((root / _SERDE_JSON_LEDGER).read_bytes())
     assert len(ledger["dispositions"]) == 15
-    baseline = json.loads((root / ".secrets.baseline").read_bytes())
+    baseline = _apitrim_baseline(root)
     assert sum(len(findings) for findings in baseline["results"].values()) == 242
     fingerprints = [
         line
@@ -47863,7 +47861,7 @@ def test_mvp_rebind_rebind_adds_no_identity() -> None:
     assert len(policy["records"]) == 524
     ledger = json.loads((root / _mvp_rebind_LEDGER).read_bytes())
     assert len(ledger["dispositions"]) == 15
-    baseline = json.loads((root / ".secrets.baseline").read_bytes())
+    baseline = _apitrim_baseline(root)
     assert sum(len(findings) for findings in baseline["results"].values()) == 242
     fingerprints = [
         line
@@ -48507,7 +48505,7 @@ def test_stdlib_json_rebind_adds_no_identity() -> None:
     assert len(policy["records"]) == 524
     ledger = json.loads((root / _STDLIB_JSON_LEDGER).read_bytes())
     assert len(ledger["dispositions"]) == 15
-    baseline = json.loads((root / ".secrets.baseline").read_bytes())
+    baseline = _apitrim_baseline(root)
     assert sum(len(findings) for findings in baseline["results"].values()) == 242
     fingerprints = [
         line
@@ -49169,7 +49167,7 @@ def test_go12612_rebind_adds_no_identity() -> None:
     assert len(policy["records"]) == 524
     ledger = json.loads((root / _GO12612_LEDGER).read_bytes())
     assert len(ledger["dispositions"]) == 15
-    baseline = json.loads((root / ".secrets.baseline").read_bytes())
+    baseline = _apitrim_baseline(root)
     assert sum(len(findings) for findings in baseline["results"].values()) == 242
     fingerprints = [
         line
@@ -50201,7 +50199,7 @@ def test_dec11_rebind_adds_no_identity() -> None:
     assert len(policy["records"]) == 524
     ledger = json.loads((root / _DEC11_LEDGER).read_bytes())
     assert len(ledger["dispositions"]) == 15
-    baseline = json.loads((root / ".secrets.baseline").read_bytes())
+    baseline = _apitrim_baseline(root)
     assert sum(len(findings) for findings in baseline["results"].values()) == 242
     fingerprints = [
         line
@@ -50845,7 +50843,7 @@ def test_go1275_rebind_adds_no_identity() -> None:
     assert len(policy["records"]) == 524
     ledger = json.loads((root / _GO1275_LEDGER).read_bytes())
     assert len(ledger["dispositions"]) == 15
-    baseline = json.loads((root / ".secrets.baseline").read_bytes())
+    baseline = _apitrim_baseline(root)
     assert sum(len(findings) for findings in baseline["results"].values()) == 242
     fingerprints = [
         line
@@ -51478,7 +51476,7 @@ def test_helper1275_rebind_adds_no_identity() -> None:
     assert len(policy["records"]) == 524
     ledger = json.loads((root / "quality/semgrep-dispositions.json").read_bytes())
     assert len(ledger["dispositions"]) == 15
-    baseline = json.loads((root / ".secrets.baseline").read_bytes())
+    baseline = _apitrim_baseline(root)
     assert sum(len(findings) for findings in baseline["results"].values()) == 242
     fingerprints = [
         line
@@ -55038,7 +55036,7 @@ def test_cleanup1212_rebind_adds_no_identity() -> None:
     assert len(policy["records"]) == 524
     ledger = json.loads((root / _CLEANUP1212_LEDGER).read_bytes())
     assert len(ledger["dispositions"]) == 15
-    baseline = json.loads((root / ".secrets.baseline").read_bytes())
+    baseline = _apitrim_baseline(root)
     assert sum(len(findings) for findings in baseline["results"].values()) == 242
     fingerprints = [
         line
@@ -56413,7 +56411,7 @@ def test_helm_tenant_rebind_adds_no_identity() -> None:
     assert len(policy["records"]) == 524
     ledger = json.loads((root / "quality/semgrep-dispositions.json").read_bytes())
     assert len(ledger["dispositions"]) == 15
-    baseline = json.loads((root / ".secrets.baseline").read_bytes())
+    baseline = _apitrim_baseline(root)
     assert sum(len(findings) for findings in baseline["results"].values()) == 242
     # The inserted fragments hold no digest, credential or key reference.
     for insertions in _HELM_TENANT_INSERTIONS.values():
@@ -56887,7 +56885,7 @@ def test_deploy_tenant_rebind_adds_no_identity() -> None:
     assert len(policy["records"]) == 524
     ledger = json.loads((root / _DEPLOY_TENANT_LEDGER).read_bytes())
     assert len(ledger["dispositions"]) == 15
-    baseline = json.loads((root / ".secrets.baseline").read_bytes())
+    baseline = _apitrim_baseline(root)
     assert sum(len(findings) for findings in baseline["results"].values()) == 242
     identities = Counter(
         (
@@ -60305,7 +60303,7 @@ def test_servicelinks_rebind_adds_no_identity() -> None:
     assert len(policy["records"]) == 524
     ledger = json.loads((root / "quality/semgrep-dispositions.json").read_bytes())
     assert len(ledger["dispositions"]) == 15
-    baseline = json.loads((root / ".secrets.baseline").read_bytes())
+    baseline = _apitrim_baseline(root)
     assert sum(len(findings) for findings in baseline["results"].values()) == 242
 
 
@@ -60635,7 +60633,7 @@ def test_kind_probe_host_rebind_adds_no_identity() -> None:
     assert len(policy["records"]) == 524
     ledger = json.loads((root / "quality/semgrep-dispositions.json").read_bytes())
     assert len(ledger["dispositions"]) == 15
-    baseline = json.loads((root / ".secrets.baseline").read_bytes())
+    baseline = _apitrim_baseline(root)
     assert sum(len(findings) for findings in baseline["results"].values()) == 242
     # The inserted fragments hold no digest, credential or key reference.
     for insertions in _KIND_PROBE_HOST_INSERTIONS.values():
@@ -60944,7 +60942,7 @@ def test_pwglob_rebind_adds_no_identity() -> None:
     assert len(policy["records"]) == 524
     ledger = json.loads((root / "quality/semgrep-dispositions.json").read_bytes())
     assert len(ledger["dispositions"]) == 15
-    baseline = json.loads((root / ".secrets.baseline").read_bytes())
+    baseline = _apitrim_baseline(root)
     assert sum(len(findings) for findings in baseline["results"].values()) == 242
 
 
@@ -61228,7 +61226,7 @@ def test_e2exvfb_rebind_adds_no_identity() -> None:
     assert len(policy["records"]) == 524
     ledger = json.loads((root / "quality/semgrep-dispositions.json").read_bytes())
     assert len(ledger["dispositions"]) == 15
-    baseline = json.loads((root / ".secrets.baseline").read_bytes())
+    baseline = _apitrim_baseline(root)
     assert sum(len(findings) for findings in baseline["results"].values()) == 242
 
 
@@ -61645,7 +61643,7 @@ def test_shard_rerun_rebind_adds_no_identity() -> None:
     assert len(policy["records"]) == 524
     ledger = json.loads((root / "quality/semgrep-dispositions.json").read_bytes())
     assert len(ledger["dispositions"]) == 15
-    baseline = json.loads((root / ".secrets.baseline").read_bytes())
+    baseline = _apitrim_baseline(root)
     assert sum(len(findings) for findings in baseline["results"].values()) == 242
 
 
@@ -61861,7 +61859,7 @@ def test_sarifretire_rebind_adds_no_identity() -> None:
     assert len(policy["records"]) == 524
     ledger = json.loads((root / "quality/semgrep-dispositions.json").read_bytes())
     assert len(ledger["dispositions"]) == 15
-    baseline = json.loads((root / ".secrets.baseline").read_bytes())
+    baseline = _apitrim_baseline(root)
     assert sum(len(findings) for findings in baseline["results"].values()) == 242
 
 
@@ -62437,7 +62435,9 @@ def test_renewal_adds_no_identity() -> None:
     assert len(_renewal_live_policy()["records"]) == 524
     ledger = json.loads(_renewal_live_bytes(_RENEWAL_LEDGER))
     assert len(ledger["dispositions"]) == _RENEWAL_ROWS
-    baseline = json.loads(_renewal_live_bytes(".secrets.baseline"))
+    baseline = _apitrim_restore_identities(
+        json.loads(_renewal_live_bytes(".secrets.baseline"))
+    )
     assert sum(len(findings) for findings in baseline["results"].values()) == 242
     fingerprints = [
         line
@@ -63148,7 +63148,7 @@ def test_mutrerun_rebind_adds_no_identity() -> None:
     assert len(policy["records"]) == 524
     ledger = json.loads((root / "quality/semgrep-dispositions.json").read_bytes())
     assert len(ledger["dispositions"]) == 15
-    baseline = json.loads((root / ".secrets.baseline").read_bytes())
+    baseline = _apitrim_baseline(root)
     assert sum(len(findings) for findings in baseline["results"].values()) == 242
 
 
@@ -63627,7 +63627,7 @@ def test_proofroles_keeps_the_lines_that_ledger_evidence_cites() -> None:
     assert len(policy["records"]) == 524
     ledger = json.loads((root / "quality/semgrep-dispositions.json").read_bytes())
     assert len(ledger["dispositions"]) == 15
-    baseline = json.loads((root / ".secrets.baseline").read_bytes())
+    baseline = _apitrim_baseline(root)
     assert sum(len(findings) for findings in baseline["results"].values()) == 242
     script = _cleanup1212_live_path(_PROOFROLES_SCRIPT)
     lines = (_CLEANUP1212_ROOT / script).read_text("utf-8").splitlines()
@@ -64464,7 +64464,7 @@ def test_mutbatch_rebind_adds_no_identity() -> None:
     assert len(policy["records"]) == 524
     ledger = json.loads((root / "quality/semgrep-dispositions.json").read_bytes())
     assert len(ledger["dispositions"]) == 15
-    baseline = json.loads((root / ".secrets.baseline").read_bytes())
+    baseline = _apitrim_baseline(root)
     assert sum(len(findings) for findings in baseline["results"].values()) == 242
 
 
@@ -65484,7 +65484,7 @@ def test_spotify_rebind_adds_no_identity() -> None:
     assert len(policy["records"]) == 524
     ledger = json.loads((root / "quality/semgrep-dispositions.json").read_bytes())
     assert len(ledger["dispositions"]) == 15
-    baseline = json.loads((root / ".secrets.baseline").read_bytes())
+    baseline = _apitrim_baseline(root)
     assert sum(len(findings) for findings in baseline["results"].values()) == 242
 
 
@@ -66575,7 +66575,7 @@ def test_spanprivacy_rebind_adds_no_identity() -> None:
     assert len(policy["records"]) == 524
     ledger = json.loads((root / _SPANPRIVACY_LEDGER).read_bytes())
     assert len(ledger["dispositions"]) == 15
-    baseline = json.loads((root / ".secrets.baseline").read_bytes())
+    baseline = _apitrim_baseline(root)
     assert sum(len(findings) for findings in baseline["results"].values()) == 242
 
 
@@ -66950,7 +66950,7 @@ def test_hostfix_rebind_adds_no_identity() -> None:
     root = Path(__file__).resolve().parents[1]
     policy = json.loads(_cleanup1212_read_policy(root))
     assert len(policy["records"]) == 524
-    baseline = json.loads((root / ".secrets.baseline").read_bytes())
+    baseline = _apitrim_baseline(root)
     assert sum(len(findings) for findings in baseline["results"].values()) == 242
 
 
@@ -67225,7 +67225,7 @@ def test_sentryquiet_rebind_adds_no_identity() -> None:
     assert len(policy["records"]) == 524
     ledger = json.loads((root / "quality/semgrep-dispositions.json").read_bytes())
     assert len(ledger["dispositions"]) == 15
-    baseline = json.loads((root / ".secrets.baseline").read_bytes())
+    baseline = _apitrim_baseline(root)
     assert sum(len(findings) for findings in baseline["results"].values()) == 242
 
 
@@ -67669,7 +67669,7 @@ def test_spanscrub_rebind_adds_no_identity() -> None:
     assert len(policy["records"]) == 524
     ledger = json.loads((root / "quality/semgrep-dispositions.json").read_bytes())
     assert len(ledger["dispositions"]) == 15
-    baseline = json.loads((root / ".secrets.baseline").read_bytes())
+    baseline = _apitrim_baseline(root)
     assert sum(len(findings) for findings in baseline["results"].values()) == 242
 
 
@@ -69607,7 +69607,7 @@ def test_imgproxy_removal_adds_no_identity() -> None:
     assert len(policy["records"]) == 524
     ledger = json.loads((root / "quality/semgrep-dispositions.json").read_bytes())
     assert len(ledger["dispositions"]) == 15
-    baseline = json.loads((root / ".secrets.baseline").read_bytes())
+    baseline = _apitrim_baseline(root)
     assert sum(len(findings) for findings in baseline["results"].values()) == 242
 
 
@@ -70222,7 +70222,7 @@ def test_kindedge_rebind_adds_no_identity() -> None:
     assert len(policy["records"]) == 524
     ledger = json.loads((root / "quality/semgrep-dispositions.json").read_bytes())
     assert len(ledger["dispositions"]) == 15
-    baseline = json.loads((root / ".secrets.baseline").read_bytes())
+    baseline = _apitrim_baseline(root)
     assert sum(len(findings) for findings in baseline["results"].values()) == 242
 
 
@@ -70590,7 +70590,7 @@ def test_pushledger_rebind_changes_one_identity_and_adds_none() -> None:
     assert (
         len(json.loads((root / _PUSHLEDGER_LEDGER).read_bytes())["dispositions"]) == 15
     )
-    baseline = json.loads((root / ".secrets.baseline").read_bytes())
+    baseline = _apitrim_baseline(root)
     assert sum(len(findings) for findings in baseline["results"].values()) == 242
 
 
@@ -71494,3 +71494,62 @@ def test_apitrim_structural_checks_decide_for_a_pinned_edit(
     )
     with pytest.raises(AssertionError, match="SHA-256 changed"):
         _apitrim_source_predecessor(path, changed)
+
+
+# The two cover deletion tests left with their sample passwords. Older layers count
+# the baseline identities, so they read the baseline with those two put back.
+_APITRIM_BASELINE_FILE = "tests/test_user_profile_update.py"
+# (line in the predecessor, SHA-1 identity)
+_APITRIM_REMOVED_IDENTITIES = (
+    (
+        909,
+        bytes.fromhex("43 bf 40 4c f0 1c c8 be dc 85 98 0b 03 62 a4 6e 50 92 e3 a1"),
+    ),
+    (
+        944,
+        bytes.fromhex("ca 3b f8 d7 4d aa ea 75 27 59 b5 9d 82 d6 bc b1 55 18 3c 7b"),
+    ),
+)
+
+
+def _apitrim_restore_identities(baseline: dict[str, Any]) -> dict[str, Any]:
+    findings = baseline["results"][_APITRIM_BASELINE_FILE]
+    removed = {identity.hex() for _line, identity in _APITRIM_REMOVED_IDENTITIES}
+    message = "removed detect-secrets identity is present again"
+    assert not removed & {finding["hashed_secret"] for finding in findings}, message
+    findings.extend(
+        {
+            "type": "Secret Keyword",
+            "filename": _APITRIM_BASELINE_FILE,
+            "hashed_secret": identity.hex(),
+            "is_verified": False,
+            "line_number": line,
+            "is_secret": False,
+        }
+        for line, identity in _APITRIM_REMOVED_IDENTITIES
+    )
+    return baseline
+
+
+def _apitrim_baseline(root: Path) -> dict[str, Any]:
+    return _apitrim_restore_identities(
+        json.loads((root / ".secrets.baseline").read_bytes())
+    )
+
+
+def test_apitrim_puts_back_only_the_two_removed_identities() -> None:
+    live = json.loads((_CLEANUP1212_ROOT / ".secrets.baseline").read_bytes())
+    restored = _apitrim_baseline(_CLEANUP1212_ROOT)
+    added = [
+        finding
+        for finding in restored["results"][_APITRIM_BASELINE_FILE]
+        if finding not in live["results"][_APITRIM_BASELINE_FILE]
+    ]
+    assert [finding["line_number"] for finding in added] == [909, 944]
+    for path, findings in live["results"].items():
+        assert [item for item in restored["results"][path] if item not in added] == (
+            findings
+        )
+    assert set(restored["results"]) == set(live["results"])
+    with pytest.raises(AssertionError, match="present again"):
+        _apitrim_restore_identities(restored)
