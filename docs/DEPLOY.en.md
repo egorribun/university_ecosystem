@@ -692,6 +692,12 @@ under a non-active TOTP key ID while publishing a newly generated active TOTP
 key, and do not delete the old value before the rows are rotated. Never copy key
 material into a command, shell history, log, or documentation.
 
+Upgrading from v1.0.x: check the ring before the upgrade. Older releases ignored
+stray characters in a key, such as a second `:`, a space or a line break; a
+deployment with such a character now stops at start and names the entry number.
+Remove the stray characters, or add a missing `,` between two entries. The key
+itself does not change.
+
 Before any scan or rotation, drain every API/backend instance running
 pre-isolation code that can still write TOTP ciphertext with the former Spotify
 key or `SECRET_KEY` fallback. Proceed only when the active enrollment writers are the

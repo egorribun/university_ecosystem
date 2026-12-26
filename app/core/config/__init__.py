@@ -304,8 +304,9 @@ class Settings(
             if _FERNET_KEY_TEXT.fullmatch(key) is None:
                 raise ValueError(
                     f"MFA_TOTP_ENCRYPTION_KEYS entry {number} has characters that "
-                    "are not part of its Fernet key (a stray ':' or space, or a "
-                    "missing ','). Remove only those characters"
+                    "are not part of its Fernet key: remove the stray characters "
+                    "(for example a ':' or a space), or add the missing ',' between "
+                    "two entries"
                 )
         return self
 
