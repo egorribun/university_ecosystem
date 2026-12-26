@@ -1301,6 +1301,10 @@ func runServers(ctx context.Context, grpcSrv *grpc.Server, graphqlSrv *http.Serv
 		return err
 	}
 
+	baseCtx, cancelBase := context.WithCancel(context.WithoutCancel(ctx))
+	defer cancelBase()
+	graphqlSrv.BaseContext = func(net.Listener) context.Context { return baseCtx }
+
 	errChan := make(chan error, 2)
 	var serveWg sync.WaitGroup
 	serveWg.Add(2)
@@ -1339,6 +1343,8 @@ func runServers(ctx context.Context, grpcSrv *grpc.Server, graphqlSrv *http.Serv
 	defer cancel()
 	if err := graphqlShutdownFunc(graphqlSrv, shutdownCtx); err != nil { //nolint:contextcheck // uses fresh context because parent is cancelled
 		logger.ErrorContext(ctx, "HTTP Server forced to shutdown", "err", err)
+		logCloseError(ctx, logger, "Failed to close HTTP server", graphqlSrv.Close)
+		cancelBase()
 	}
 	serveWg.Wait()
 

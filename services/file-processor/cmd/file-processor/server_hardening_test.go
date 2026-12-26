@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -309,4 +310,135 @@ func TestRunMain_DrainsNatsBeforeStoppingTemporalAndClosesJWKSLast(t *testing.T)
 	require.NoError(t, gotNatsErr, "subscriber context must not be canceled while stopNats drains")
 	require.ErrorIs(t, gotNatsCtx.Err(), context.Canceled, "subscriber context must be canceled after stopNats finishes")
 	require.Equal(t, []string{"nats_stop", "servers_done", "temporal_worker_stop", "redis_close", "jwks_close"}, gotEvents)
+}
+
+func TestRunServers_ClosesGraphQLServerAndCancelsHandlerContextOnShutdownError(t *testing.T) {
+	oldListen := graphqlListenAndServeFunc
+	oldShutdown := graphqlShutdownFunc
+	t.Cleanup(func() {
+		graphqlListenAndServeFunc = oldListen
+		graphqlShutdownFunc = oldShutdown
+	})
+
+	httpLis, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = httpLis.Close() })
+
+	handlerEntered := make(chan struct{})
+	handlerExited := make(chan struct{})
+	releaseHandler := make(chan struct{})
+	var releaseOnce sync.Once
+	release := func() { releaseOnce.Do(func() { close(releaseHandler) }) }
+	reqCtxCh := make(chan context.Context, 1)
+	clientDone := make(chan error, 1)
+	runErrCh := make(chan error, 1)
+
+	graphqlSrv := &http.Server{
+		ReadHeaderTimeout: time.Second,
+		Handler: http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+			defer close(handlerExited)
+			reqCtxCh <- r.Context()
+			close(handlerEntered)
+			select {
+			case <-r.Context().Done():
+			case <-releaseHandler:
+			}
+		}),
+	}
+
+	graphqlListenAndServeFunc = func(srv *http.Server) error {
+		return srv.Serve(httpLis)
+	}
+	graphqlShutdownFunc = func(srv *http.Server, shutdownCtx context.Context) error {
+		// Use an already-canceled context so Shutdown closes the listener and
+		// returns context.Canceled immediately while leaving the active
+		// connection open unless runServers closes the server.
+		expiredCtx, cancelExpired := context.WithCancel(shutdownCtx)
+		cancelExpired()
+		return srv.Shutdown(expiredCtx)
+	}
+
+	runCtx, cancelRun := context.WithCancel(context.Background())
+	defer cancelRun()
+
+	var (
+		runStarted    bool
+		runWaited     bool
+		clientStarted bool
+		clientWaited  bool
+		handlerWaited bool
+	)
+	t.Cleanup(func() {
+		release()
+		_ = graphqlSrv.Close()
+		cancelRun()
+		if runStarted && !runWaited {
+			<-runErrCh
+		}
+		if clientStarted && !clientWaited {
+			<-clientDone
+		}
+		if !handlerWaited {
+			select {
+			case <-handlerEntered:
+				<-handlerExited
+			default:
+			}
+		}
+	})
+
+	grpcSrv := grpc.NewServer()
+	cfg := &config.Config{GRPCPort: "0", GraphQLPort: "0"}
+	runStarted = true
+	go func() {
+		runErrCh <- runServers(runCtx, grpcSrv, graphqlSrv, cfg, discardLogger())
+	}()
+
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "http://"+httpLis.Addr().String()+"/graphql", nil)
+	require.NoError(t, err)
+	httpClient := &http.Client{}
+	clientStarted = true
+	go func() {
+		resp, doErr := httpClient.Do(req)
+		if resp != nil {
+			_ = resp.Body.Close()
+		}
+		clientDone <- doErr
+	}()
+
+	select {
+	case <-handlerEntered:
+	case <-t.Context().Done():
+		t.Fatal("timed out waiting for HTTP handler to start")
+	}
+	reqCtx := <-reqCtxCh
+
+	cancelRun()
+
+	var runErr error
+	select {
+	case runErr = <-runErrCh:
+		runWaited = true
+	case <-t.Context().Done():
+		t.Fatal("timed out waiting for runServers to return")
+	}
+	require.NoError(t, runErr)
+
+	require.ErrorIs(t, reqCtx.Err(), context.Canceled, "blocked HTTP handler request context must be canceled after runServers returns")
+
+	select {
+	case <-handlerExited:
+		handlerWaited = true
+	case <-t.Context().Done():
+		t.Fatal("timed out waiting for HTTP handler to exit")
+	}
+
+	var clientErr error
+	select {
+	case clientErr = <-clientDone:
+		clientWaited = true
+	case <-t.Context().Done():
+		t.Fatal("timed out waiting for HTTP client request to fail")
+	}
+	require.Error(t, clientErr)
 }
