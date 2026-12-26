@@ -29,14 +29,12 @@ development/diagnostic operations; they do not replace the Helm release.
 
 - `namespace.yaml` - Application namespace
 - `gateway-api/gatewayclass.yaml` - Explicit Envoy GatewayClass bootstrap for the opt-in Helm route mode
-- `secrets-example.yaml` - Example secrets (do not commit real secrets)
 - `backend/` - Vault `ClusterSecretStore` and the service account it authenticates with
 - `external-secrets/` - `ExternalSecret` manifests that fill the Secrets the staging chart reads
 - `flagd/` - OpenFeature feature flag daemon
 - `kyverno/` - Kyverno admission control and security policies
-- `logging/` - Centralized logging (Fluent Bit / Loki)
-- `monitoring/` - Prometheus monitoring, metrics, and dashboards
-- `chaos/` - Chaos Mesh fault injection and resilience tests
+- `monitoring/` - Prometheus alert rules
+- `chaos/` - Chaos Mesh scenarios for the nightly gate and the live pod-failure proof
 - `spire/` - SPIFFE/SPIRE zero-trust workload attestation
 
 ## Usage
@@ -194,9 +192,6 @@ and [Helm installation guide](https://gateway.envoyproxy.io/docs/install/install
 Do not call `envsubst | kubectl apply` directly and do not use this wrapper for
 staging or production releases; Kubernetes staging and production environments
 must use the Helm chart.
-
-Create real secrets from `secrets-example.yaml` through the configured secret
-manager; never commit or apply the example file as production credentials.
 
 ## Environment Requirements
 
