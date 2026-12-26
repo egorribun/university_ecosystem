@@ -116,13 +116,11 @@ class _RecordingNewsService:
     def __init__(
         self,
         uow: object,
-        vector_service: object,
         *,
         payloads: dict[str, dict[str, object]],
         fail_locales: set[str] | None = None,
     ) -> None:
         self.uow = uow
-        self.vector_service = vector_service
         self._payloads = payloads
         self._fail_locales = fail_locales or set()
         self.calls: list[tuple[int, str | None, str]] = []
@@ -138,28 +136,6 @@ class _RecordingNewsService:
         if locale in self._fail_locales:
             raise OSError("news backend unavailable")
         return self._payloads[locale]
-
-
-class _SyncCloseVectorService:
-    """Vector service double with a synchronous close method."""
-
-    def __init__(self, db: object, events: list[str]) -> None:
-        self.db = db
-        self._events = events
-
-    def close(self) -> None:
-        self._events.append("closed")
-
-
-class _AsyncCloseVectorService:
-    """Vector service double with an asynchronous close method."""
-
-    def __init__(self, db: object, events: list[str]) -> None:
-        self.db = db
-        self._events = events
-
-    async def close(self) -> None:
-        self._events.append("closed")
 
 
 def _news_cache_key(version: str, locale: str) -> str:
@@ -388,23 +364,15 @@ async def test_warm_news_refreshes_only_missing_or_stale_locale(
     db = AsyncMock()
     uow_sentinel = object()
     uow_calls: list[object] = []
-    vector_events: list[str] = []
-    vector_instances: list[_SyncCloseVectorService] = []
     news_instances: list[_RecordingNewsService] = []
 
     def build_uow(session: object) -> object:
         uow_calls.append(session)
         return uow_sentinel
 
-    def build_vector(*, db: object) -> _SyncCloseVectorService:
-        instance = _SyncCloseVectorService(db, vector_events)
-        vector_instances.append(instance)
-        return instance
-
-    def build_news(uow: object, vector_service: object) -> _RecordingNewsService:
+    def build_news(uow: object) -> _RecordingNewsService:
         instance = _RecordingNewsService(
             uow,
-            vector_service,
             payloads={"ru": fresh_payload, "en": fresh_payload},
         )
         news_instances.append(instance)
@@ -412,18 +380,14 @@ async def test_warm_news_refreshes_only_missing_or_stale_locale(
 
     with (
         patch("app.repositories.unit_of_work.uow_from_session", build_uow),
-        patch("app.services.vector_service.VectorService", build_vector),
         patch("app.services.news_service.NewsService", build_news),
     ):
         await cache_warmup._warm_news(cache, db)
 
     assert uow_calls == [db]
-    assert [instance.db for instance in vector_instances] == [db]
     assert len(news_instances) == 1
     assert news_instances[0].uow is uow_sentinel
-    assert news_instances[0].vector_service is vector_instances[0]
     assert news_instances[0].calls == [(20, None, other_locale)]
-    assert vector_events == ["closed"]
 
     preserved_entry = await cache.get(fresh_key)
     assert preserved_entry is not None
@@ -462,27 +426,21 @@ async def test_warm_news_makes_no_queries_when_both_locales_are_fresh(
     await cache.set(ru_key, ru_payload)
     await cache.set(en_key, en_payload)
 
-    vector_events: list[str] = []
     news_instances: list[_RecordingNewsService] = []
 
-    def build_vector(*, db: object) -> _AsyncCloseVectorService:
-        return _AsyncCloseVectorService(db, vector_events)
-
-    def build_news(uow: object, vector_service: object) -> _RecordingNewsService:
-        instance = _RecordingNewsService(uow, vector_service, payloads={})
+    def build_news(uow: object) -> _RecordingNewsService:
+        instance = _RecordingNewsService(uow, payloads={})
         news_instances.append(instance)
         return instance
 
     with (
         patch("app.repositories.unit_of_work.uow_from_session", return_value=object()),
-        patch("app.services.vector_service.VectorService", build_vector),
         patch("app.services.news_service.NewsService", build_news),
     ):
         await cache_warmup._warm_news(cache, AsyncMock())
 
     assert len(news_instances) == 1
     assert news_instances[0].calls == []
-    assert vector_events == ["closed"]
     ru_entry = await cache.get(ru_key)
     en_entry = await cache.get(en_key)
     assert ru_entry is not None
@@ -492,20 +450,15 @@ async def test_warm_news_makes_no_queries_when_both_locales_are_fresh(
 
 
 @pytest.mark.asyncio
-async def test_warm_news_closes_vector_service_when_listing_fails() -> None:
+async def test_warm_news_stores_nothing_when_listing_fails() -> None:
     cache = MemoryCache()
     await news_cache_version.prepare_warmup(cache)
     version = await news_cache_version.get_version(cache)
-    vector_events: list[str] = []
     news_instances: list[_RecordingNewsService] = []
 
-    def build_vector(*, db: object) -> _SyncCloseVectorService:
-        return _SyncCloseVectorService(db, vector_events)
-
-    def build_news(uow: object, vector_service: object) -> _RecordingNewsService:
+    def build_news(uow: object) -> _RecordingNewsService:
         instance = _RecordingNewsService(
             uow,
-            vector_service,
             payloads={},
             fail_locales={"ru"},
         )
@@ -514,7 +467,6 @@ async def test_warm_news_closes_vector_service_when_listing_fails() -> None:
 
     with (
         patch("app.repositories.unit_of_work.uow_from_session", return_value=object()),
-        patch("app.services.vector_service.VectorService", build_vector),
         patch("app.services.news_service.NewsService", build_news),
         pytest.raises(OSError, match="news backend unavailable"),
     ):
@@ -522,7 +474,6 @@ async def test_warm_news_closes_vector_service_when_listing_fails() -> None:
 
     assert len(news_instances) == 1
     assert news_instances[0].calls == [(20, None, "ru")]
-    assert vector_events == ["closed"]
     assert await cache.get(_news_cache_key(version, "ru")) is None
     assert await cache.get(_news_cache_key(version, "en")) is None
 
@@ -542,16 +493,10 @@ async def test_warm_news_leaves_public_cache_empty_in_scoped_context(
     cache = MemoryCache()
     await news_cache_version.prepare_warmup(cache)
     version = await news_cache_version.get_version(cache)
-    vector_built: list[object] = []
     news_built: list[object] = []
 
-    def build_vector(*, db: object) -> _SyncCloseVectorService:
-        instance = _SyncCloseVectorService(db, [])
-        vector_built.append(instance)
-        return instance
-
-    def build_news(uow: object, vector_service: object) -> _RecordingNewsService:
-        instance = _RecordingNewsService(uow, vector_service, payloads={})
+    def build_news(uow: object) -> _RecordingNewsService:
+        instance = _RecordingNewsService(uow, payloads={})
         news_built.append(instance)
         return instance
 
@@ -562,7 +507,6 @@ async def test_warm_news_leaves_public_cache_empty_in_scoped_context(
             patch(
                 "app.repositories.unit_of_work.uow_from_session", return_value=object()
             ),
-            patch("app.services.vector_service.VectorService", build_vector),
             patch("app.services.news_service.NewsService", build_news),
         ):
             await cache_warmup._warm_news(cache, AsyncMock())
@@ -570,7 +514,6 @@ async def test_warm_news_leaves_public_cache_empty_in_scoped_context(
         tenant_id_ctx.reset(tenant_token)
         bypass_rls_ctx.reset(bypass_token)
 
-    assert vector_built == []
     assert news_built == []
     assert await cache.get(_news_cache_key(version, "ru")) is None
     assert await cache.get(_news_cache_key(version, "en")) is None
