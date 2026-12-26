@@ -353,9 +353,15 @@ type Hub struct {
 	revocationReplayWindow time.Duration
 	// chatReplayAvailable is true only when the live chat subscription itself
 	// uses JetStream. A non-nil JS context is insufficient after core fallback.
-	chatReplayAvailable   atomic.Bool
-	chatStreamIncarnation string
-	lastChatSeq           atomic.Uint64
+	chatReplayAvailable atomic.Bool
+	// chatReplayPermanentlyDisabled is set once a recreated CHAT_EVENTS stream
+	// invalidates resume replay until hub restart.
+	chatReplayPermanentlyDisabled atomic.Bool
+	chatStreamIncarnationMu       sync.RWMutex
+	chatStreamIncarnation         string
+	chatSeqMu                     sync.Mutex
+	pendingChatSeqs               map[uint64]struct{}
+	lastChatSeq                   atomic.Uint64
 	// revocationCatchingUp is set while the cache.revoke replay window is still
 	// draining. Admission and readiness fail closed until it clears.
 	revocationCatchingUp atomic.Bool
@@ -527,6 +533,9 @@ func (h *Hub) handleNATSCallbackPanic(ctx context.Context, msg *nats.Msg, callba
 				"callback", callbackName, "subject", subject)
 		}
 		safeNakWithDelay(msg, 5*time.Second)
+		if callback == "chat" {
+			h.recordChatStreamSeqNakFromMsg(msg)
+		}
 		return
 	}
 	if callback == "chat" {
@@ -534,9 +543,27 @@ func (h *Hub) handleNATSCallbackPanic(ctx context.Context, msg *nats.Msg, callba
 	}
 }
 
+// currentChatStreamIncarnation returns the active chat stream incarnation.
+func (h *Hub) currentChatStreamIncarnation() string {
+	h.chatStreamIncarnationMu.RLock()
+	incarnation := h.chatStreamIncarnation
+	h.chatStreamIncarnationMu.RUnlock()
+	return incarnation
+}
+
+// setChatStreamIncarnation updates the active chat stream incarnation.
+func (h *Hub) setChatStreamIncarnation(incarnation string) {
+	h.chatStreamIncarnationMu.Lock()
+	h.chatStreamIncarnation = incarnation
+	h.chatStreamIncarnationMu.Unlock()
+}
+
 func (h *Hub) issueResumeToken(userID, room, stream string, sequence uint64) (string, error) {
-	if h == nil || h.internalSecret == "" || h.chatStreamIncarnation == "" ||
-		userID == "" || room == "" || stream == "" || sequence == 0 {
+	if h == nil || h.internalSecret == "" || userID == "" || room == "" || stream == "" || sequence == 0 {
+		return "", fmt.Errorf("resume token prerequisites are incomplete")
+	}
+	incarnation := h.currentChatStreamIncarnation()
+	if incarnation == "" {
 		return "", fmt.Errorf("resume token prerequisites are incomplete")
 	}
 	claims := resumeTokenClaims{
@@ -544,7 +571,7 @@ func (h *Hub) issueResumeToken(userID, room, stream string, sequence uint64) (st
 		UserID:      userID,
 		Room:        room,
 		Stream:      stream,
-		Incarnation: h.chatStreamIncarnation,
+		Incarnation: incarnation,
 		Sequence:    sequence,
 		ExpiresAt:   resumeTokenNowFunc().Add(resumeTokenTTL).Unix(),
 	}
@@ -560,14 +587,21 @@ func (h *Hub) issueResumeToken(userID, room, stream string, sequence uint64) (st
 }
 
 func (h *Hub) verifyResumeToken(token, userID, room string) (uint64, error) {
-	if h == nil || h.internalSecret == "" || h.chatStreamIncarnation == "" {
+	if h == nil || h.internalSecret == "" {
+		return 0, fmt.Errorf("resume tokens are unavailable")
+	}
+	if h.chatReplayPermanentlyDisabled.Load() {
+		return 0, fmt.Errorf("resume replay is disabled after stream recreation")
+	}
+	incarnation := h.currentChatStreamIncarnation()
+	if incarnation == "" {
 		return 0, fmt.Errorf("resume tokens are unavailable")
 	}
 	claims, err := parseResumeToken(token, h.internalSecret)
 	if err != nil {
 		return 0, err
 	}
-	if !h.resumeTokenClaimsMatch(claims, userID, room) {
+	if !h.resumeTokenClaimsMatch(claims, userID, room, incarnation) {
 		return 0, fmt.Errorf("resume token claims mismatch or expired")
 	}
 	return claims.Sequence, nil
@@ -601,9 +635,9 @@ func parseResumeToken(token, secret string) (resumeTokenClaims, error) {
 	return claims, nil
 }
 
-func (h *Hub) resumeTokenClaimsMatch(claims resumeTokenClaims, userID, room string) bool {
+func (h *Hub) resumeTokenClaimsMatch(claims resumeTokenClaims, userID, room, incarnation string) bool {
 	return claims.Version == resumeTokenVersion && claims.UserID == userID && claims.Room == room &&
-		claims.Stream == h.streamChat && claims.Incarnation == h.chatStreamIncarnation &&
+		claims.Stream == h.streamChat && claims.Incarnation == incarnation &&
 		claims.Sequence != 0 && claims.ExpiresAt > resumeTokenNowFunc().Unix()
 }
 
@@ -1647,8 +1681,9 @@ func (h *Hub) SubscribeToNATS(appCtx context.Context) error {
 	}
 
 	h.chatReplayAvailable.Store(false)
-	h.chatStreamIncarnation = ""
-	h.lastChatSeq.Store(0)
+	h.chatReplayPermanentlyDisabled.Store(false)
+	h.setChatStreamIncarnation("")
+	h.resetChatStreamSeq(0)
 	if err := h.ensureJetStreamContext(); err != nil {
 		return err
 	}
@@ -1765,7 +1800,7 @@ func (h *Hub) subscribeJetStreamChatAndNotifications(appCtx context.Context) (*n
 	if err != nil {
 		return nil, nil, err
 	}
-	h.chatStreamIncarnation = incarnation
+	h.setChatStreamIncarnation(incarnation)
 	h.recordChatStreamSeq(streamInfo.State.LastSeq)
 	h.chatReplayAvailable.Store(true)
 	return chatSub, notifSub, nil
@@ -2198,23 +2233,87 @@ func (h *Hub) terminateChatMessage(ctx context.Context, msg *nats.Msg, reason st
 		h.Logger.WarnContext(ctx, "Failed to terminate rejected NATS chat message",
 			"reason", reason, "error_type", fmt.Sprintf("%T", err))
 		safeNakWithDelay(msg, 5*time.Second)
+		h.recordChatStreamSeqNakFromMsg(msg)
 		return
 	}
 	h.recordChatStreamSeqFromMsg(msg)
 }
 
 // recordChatStreamSeq advances the highest terminally handled chat stream
-// sequence without ever regressing it.
+// sequence without ever regressing it and clears any pending NAK for it.
 func (h *Hub) recordChatStreamSeq(seq uint64) {
 	if seq == 0 {
 		return
 	}
-	for {
-		current := h.lastChatSeq.Load()
-		if seq <= current || h.lastChatSeq.CompareAndSwap(current, seq) {
-			return
+	h.chatSeqMu.Lock()
+	delete(h.pendingChatSeqs, seq)
+	if seq > h.lastChatSeq.Load() {
+		h.lastChatSeq.Store(seq)
+	}
+	h.chatSeqMu.Unlock()
+}
+
+// recordChatStreamSeqNak marks seq as unhandled so recovery does not skip it.
+func (h *Hub) recordChatStreamSeqNak(seq uint64) {
+	if seq == 0 {
+		return
+	}
+	h.chatSeqMu.Lock()
+	if h.pendingChatSeqs == nil {
+		h.pendingChatSeqs = make(map[uint64]struct{})
+	}
+	h.pendingChatSeqs[seq] = struct{}{}
+	h.chatSeqMu.Unlock()
+}
+
+// recordChatStreamSeqNakFromMsg marks the JetStream sequence from msg as
+// unhandled when metadata is present.
+func (h *Hub) recordChatStreamSeqNakFromMsg(msg *nats.Msg) {
+	if msg == nil {
+		return
+	}
+	metadata, err := msg.Metadata()
+	if err != nil || metadata.Sequence.Stream == 0 {
+		return
+	}
+	h.recordChatStreamSeqNak(metadata.Sequence.Stream)
+}
+
+// resetChatStreamSeq clears pending NAKs and sets lastChatSeq to seq.
+func (h *Hub) resetChatStreamSeq(seq uint64) {
+	h.chatSeqMu.Lock()
+	clear(h.pendingChatSeqs)
+	h.lastChatSeq.Store(seq)
+	h.chatSeqMu.Unlock()
+}
+
+// advanceChatStreamSeqPastGap clears pending NAKs behind a purged gap and
+// advances lastChatSeq to seq when seq is higher.
+func (h *Hub) advanceChatStreamSeqPastGap(seq uint64) {
+	h.chatSeqMu.Lock()
+	clear(h.pendingChatSeqs)
+	if seq > h.lastChatSeq.Load() {
+		h.lastChatSeq.Store(seq)
+	}
+	h.chatSeqMu.Unlock()
+}
+
+// effectiveLastChatSeq returns the highest sequence before any pending NAK, or
+// lastChatSeq when no earlier sequence is waiting for redelivery.
+func (h *Hub) effectiveLastChatSeq() uint64 {
+	h.chatSeqMu.Lock()
+	defer h.chatSeqMu.Unlock()
+	last := h.lastChatSeq.Load()
+	var minPending uint64
+	for seq := range h.pendingChatSeqs {
+		if minPending == 0 || seq < minPending {
+			minPending = seq
 		}
 	}
+	if minPending > 0 && minPending-1 < last {
+		return minPending - 1
+	}
+	return last
 }
 
 // recordChatStreamSeqFromMsg records the JetStream stream sequence from msg
@@ -2302,6 +2401,7 @@ func (h *Hub) enqueueChatDelivery(
 	default:
 		BroadcastDropsTotal.Inc()
 		if requireSequence && wsMsg.replaySequence() > 0 {
+			h.recordChatStreamSeqNak(wsMsg.replaySequence())
 			h.scheduleFailRoomClients(wsMsg.Room)
 		}
 		h.Logger.WarnContext(ctx, "Broadcast channel full, dropping NATS chat message",

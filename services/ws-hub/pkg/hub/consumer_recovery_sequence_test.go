@@ -378,7 +378,7 @@ func TestResubscribeChatAndNotificationsResumesFromLastSeqPlusOne(t *testing.T) 
 	})
 
 	t.Run("failed term that falls back to nak does not advance recovery sequence", func(t *testing.T) {
-		_, naks, _ := stubJetStreamCallbacks(t)
+		acks, naks, _ := stubJetStreamCallbacks(t)
 		jetStreamTermFunc = func(*nats.Msg) error { return errors.New("term unavailable") }
 		h, recorder, ctx := newWireChatRecoveryHub(t, created, nats.StreamState{
 			Msgs:     10,
@@ -399,6 +399,17 @@ func TestResubscribeChatAndNotificationsResumesFromLastSeqPlusOne(t *testing.T) 
 		chatCfg := recorder.consumerForFilter(t, "chat.*")
 		assert.Equal(t, "by_start_sequence", chatCfg["deliver_policy"])
 		assert.Equal(t, float64(11), chatCfg["opt_start_seq"])
+
+		msg60 := jetStreamChatMsg(60, "chat.room-1", []byte(`{"type":"new_message","room":"room-1","payload":{}}`), "msg-60")
+		h.processChatDelivery(ctx, msg60, true)
+		require.Equal(t, int32(1), acks.Load())
+
+		recorder.resetCreates()
+		require.NoError(t, h.resubscribeChatAndNotifications(ctx))
+
+		chatCfg = recorder.consumerForFilter(t, "chat.*")
+		assert.Equal(t, "by_start_sequence", chatCfg["deliver_policy"])
+		assert.Equal(t, float64(55), chatCfg["opt_start_seq"])
 	})
 
 	t.Run("nak from full broadcast channel does not advance recovery sequence", func(t *testing.T) {
@@ -688,6 +699,10 @@ func TestProcessChatDeliveryPanicRecordsSeqOnlyOnTerm(t *testing.T) {
 		h.handleNATSCallbackPanic(ctx, jetStreamChatMsg(88, "chat.room-1", nil, ""), "chat")
 		assert.Equal(t, int32(1), naks.Load())
 		assert.Zero(t, h.lastChatSeq.Load())
+		assert.Zero(t, h.effectiveLastChatSeq())
+
+		h.recordChatStreamSeq(90)
+		assert.Equal(t, uint64(87), h.effectiveLastChatSeq())
 	})
 
 	t.Run("non-chat callback term does not advance chat sequence", func(t *testing.T) {
@@ -701,7 +716,7 @@ func TestProcessChatDeliveryPanicRecordsSeqOnlyOnTerm(t *testing.T) {
 }
 
 func TestScheduleRecoveryDisconnectsSortsDelaysAndHandlesEdges(t *testing.T) {
-	t.Run("sorts random target delays ascending in a single goroutine", func(t *testing.T) {
+	t.Run("sorts random target delays ascending and dispatches in order", func(t *testing.T) {
 		oldRand := readRecoveryRand
 		oldDelay := recoveryDisconnectDelayFunc
 		t.Cleanup(func() {
@@ -720,17 +735,22 @@ func TestScheduleRecoveryDisconnectsSortsDelaysAndHandlesEdges(t *testing.T) {
 		h := setupTestHub()
 		ctx, cancel := context.WithCancel(context.Background())
 		t.Cleanup(cancel)
-		_, peer1 := attachTestClient(t, h, ctx, "c1", "u1")
-		_, peer2 := attachTestClient(t, h, ctx, "c2", "u2")
-		_, peer3 := attachTestClient(t, h, ctx, "c3", "u3")
+		c1, peer1 := attachTestClient(t, h, ctx, "c1", "u1")
+		c2, peer2 := attachTestClient(t, h, ctx, "c2", "u2")
+		c3, peer3 := attachTestClient(t, h, ctx, "c3", "u3")
+		clients := []*Client{c1, c2, c3}
 
 		var waits []time.Duration
-		var remainingBeforeWait []int
+		var scheduledCounts []int
 		recoveryDisconnectDelayFunc = func(_ context.Context, d time.Duration) bool {
 			waits = append(waits, d)
-			h.mu.RLock()
-			remainingBeforeWait = append(remainingBeforeWait, len(h.Clients))
-			h.mu.RUnlock()
+			scheduled := 0
+			for _, client := range clients {
+				if client.evictionScheduled.Load() {
+					scheduled++
+				}
+			}
+			scheduledCounts = append(scheduledCounts, scheduled)
 			return true
 		}
 
@@ -738,7 +758,7 @@ func TestScheduleRecoveryDisconnectsSortsDelaysAndHandlesEdges(t *testing.T) {
 		h.clientEvictionWG.Wait()
 
 		assert.Equal(t, []time.Duration{time.Second, 2 * time.Second, time.Second}, waits)
-		assert.Equal(t, []int{3, 2, 1}, remainingBeforeWait)
+		assert.Equal(t, []int{0, 1, 2}, scheduledCounts)
 		assertPeerClosedWithTryAgainLater(t, peer1)
 		assertPeerClosedWithTryAgainLater(t, peer2)
 		assertPeerClosedWithTryAgainLater(t, peer3)
@@ -851,4 +871,328 @@ func TestScheduleRecoveryDisconnectsSortsDelaysAndHandlesEdges(t *testing.T) {
 		assert.False(t, recoveryDisconnectDelayFunc(cancelCtx, time.Hour))
 		<-done
 	})
+}
+
+func TestResubscribeChatAndNotificationsRecreatedStreamAllowsRejoinWithOldAndNewTokens(t *testing.T) {
+	created := time.Date(2026, time.December, 1, 8, 0, 0, 0, time.UTC)
+	stubInstantRecoveryDelay(t)
+	h, recorder, ctx := newWireChatRecoveryHub(t, created, nats.StreamState{
+		Msgs:     10,
+		FirstSeq: 1,
+		LastSeq:  10,
+	})
+	h.authClient = &mockAuthClient{allowed: true}
+
+	oldToken, err := h.issueResumeToken("user-1", "room-1", "CHAT_EVENTS", 10)
+	require.NoError(t, err)
+	_, peer1 := attachTestClient(t, h, ctx, "client-before-recreate", "user-1")
+
+	recreatedAt := created.Add(time.Hour)
+	recorder.setStreamInfo(recreatedAt, nats.StreamState{
+		Msgs:     2,
+		FirstSeq: 1,
+		LastSeq:  2,
+	})
+	require.NoError(t, h.resubscribeChatAndNotifications(ctx))
+
+	assertPeerClosedWithTryAgainLater(t, peer1)
+	h.clientEvictionWG.Wait()
+	assert.False(t, h.chatReplayAvailable.Load())
+	assert.True(t, h.chatReplayPermanentlyDisabled.Load())
+	assert.Equal(t, uint64(2), h.lastChatSeq.Load())
+	assert.Equal(t, recreatedAt.UTC().Format(time.RFC3339Nano), h.currentChatStreamIncarnation())
+
+	client2, _ := attachTestClient(t, h, ctx, "client-rejoin-old", "user-1")
+	oldTokenPayload, err := json.Marshal(map[string]string{"resume_token": oldToken})
+	require.NoError(t, err)
+	client2.handleJoin(client2.ctx, Message{Type: "join", Room: "room-1", Payload: oldTokenPayload})
+	assert.True(t, client2.isInRoom("room-1"))
+	assert.True(t, h.isRoomMember("room-1", client2))
+	select {
+	case raw := <-client2.Send:
+		var frame map[string]any
+		require.NoError(t, json.Unmarshal(raw, &frame))
+		assert.Equal(t, "error", frame["type"])
+		assert.Equal(t, "room-1", frame["room"])
+		assert.Equal(t, "invalid_resume_token", frame["code"])
+	case <-time.After(time.Second):
+		t.Fatal("timed out waiting for invalid_resume_token frame for old token")
+	}
+
+	newToken, err := h.issueResumeToken("user-1", "room-1", "CHAT_EVENTS", 3)
+	require.NoError(t, err)
+	client3, _ := attachTestClient(t, h, ctx, "client-rejoin-new", "user-1")
+	newTokenPayload, err := json.Marshal(map[string]string{"resume_token": newToken})
+	require.NoError(t, err)
+	client3.handleJoin(client3.ctx, Message{Type: "join", Room: "room-1", Payload: newTokenPayload})
+	assert.True(t, client3.isInRoom("room-1"))
+	assert.True(t, h.isRoomMember("room-1", client3))
+	select {
+	case raw := <-client3.Send:
+		var frame map[string]any
+		require.NoError(t, json.Unmarshal(raw, &frame))
+		assert.Equal(t, "error", frame["type"])
+		assert.Equal(t, "room-1", frame["room"])
+		assert.Equal(t, "invalid_resume_token", frame["code"])
+	case <-time.After(time.Second):
+		t.Fatal("timed out waiting for invalid_resume_token frame for new token")
+	}
+}
+
+func TestResubscribeChatAndNotificationsSecondRecoveryAfterRecreationResumesWithoutDisconnect(t *testing.T) {
+	created := time.Date(2026, time.December, 1, 8, 0, 0, 0, time.UTC)
+	stubInstantRecoveryDelay(t)
+	h, recorder, ctx := newWireChatRecoveryHub(t, created, nats.StreamState{
+		Msgs:     10,
+		FirstSeq: 1,
+		LastSeq:  10,
+	})
+
+	recreatedAt := created.Add(time.Hour)
+	recorder.setStreamInfo(recreatedAt, nats.StreamState{
+		Msgs:     2,
+		FirstSeq: 1,
+		LastSeq:  2,
+	})
+	require.NoError(t, h.resubscribeChatAndNotifications(ctx))
+	h.clientEvictionWG.Wait()
+
+	stayClient, _ := attachTestClient(t, h, ctx, "client-after-recreate", "user-2")
+	recorder.setStreamInfo(recreatedAt, nats.StreamState{
+		Msgs:     5,
+		FirstSeq: 1,
+		LastSeq:  5,
+	})
+	recorder.resetCreates()
+	require.NoError(t, h.resubscribeChatAndNotifications(ctx))
+
+	chatCfg := recorder.consumerForFilter(t, "chat.*")
+	assert.Equal(t, "by_start_sequence", chatCfg["deliver_policy"])
+	assert.Equal(t, float64(3), chatCfg["opt_start_seq"])
+	assert.False(t, h.chatReplayAvailable.Load())
+	h.mu.RLock()
+	_, stillConnected := h.Clients[stayClient.ID]
+	h.mu.RUnlock()
+	assert.True(t, stillConnected, "second recovery after recreation must keep clients connected")
+}
+
+func TestResubscribeChatAndNotificationsDoesNotSkipNakedSequenceFollowedByAckedSequence(t *testing.T) {
+	created := time.Date(2026, time.December, 1, 8, 0, 0, 0, time.UTC)
+	newSequencedMsg := func(seq uint64, msgID string) (*nats.Msg, *Message) {
+		msg := jetStreamChatMsg(seq, "chat.room-1", []byte(`{"type":"new_message","room":"room-1","payload":{}}`), msgID)
+		wsMsg := &Message{
+			Type:                  "new_message",
+			Room:                  "room-1",
+			Payload:               []byte(`{"type":"replay_checkpoint","chat_id":"room-1"}`),
+			MessageReplayMetadata: &MessageReplayMetadata{Seq: seq, Stream: "CHAT_EVENTS"},
+		}
+		return msg, wsMsg
+	}
+
+	t.Run("resumes at lowest naked sequence until redelivered and acked", func(t *testing.T) {
+		acks, naks, terms := stubJetStreamCallbacks(t)
+		h, recorder, ctx := newWireChatRecoveryHub(t, created, nats.StreamState{
+			Msgs:     10,
+			FirstSeq: 1,
+			LastSeq:  10,
+		})
+		h.Broadcast = make(chan *Message, 1)
+		h.Broadcast <- &Message{Type: "filler"}
+
+		msg11, wsMsg11 := newSequencedMsg(11, "msg-11")
+		h.enqueueChatDelivery(ctx, msg11, wsMsg11, "msg-11", true)
+		require.Zero(t, acks.Load())
+		require.Equal(t, int32(1), naks.Load())
+		require.Zero(t, terms.Load())
+
+		<-h.Broadcast
+		msg12, wsMsg12 := newSequencedMsg(12, "msg-12")
+		h.enqueueChatDelivery(ctx, msg12, wsMsg12, "msg-12", true)
+		require.Equal(t, int32(1), acks.Load())
+		require.Equal(t, int32(1), naks.Load())
+		require.Zero(t, terms.Load())
+
+		recorder.setStreamInfo(created, nats.StreamState{
+			Msgs:     13,
+			FirstSeq: 1,
+			LastSeq:  13,
+		})
+		require.NoError(t, h.resubscribeChatAndNotifications(ctx))
+
+		chatCfg := recorder.consumerForFilter(t, "chat.*")
+		assert.Equal(t, "by_start_sequence", chatCfg["deliver_policy"])
+		assert.Equal(t, float64(11), chatCfg["opt_start_seq"])
+
+		<-h.Broadcast
+		h.enqueueChatDelivery(ctx, msg11, wsMsg11, "msg-11", true)
+		require.Equal(t, int32(2), acks.Load())
+
+		recorder.resetCreates()
+		require.NoError(t, h.resubscribeChatAndNotifications(ctx))
+		chatCfg = recorder.consumerForFilter(t, "chat.*")
+		assert.Equal(t, "by_start_sequence", chatCfg["deliver_policy"])
+		assert.Equal(t, float64(13), chatCfg["opt_start_seq"])
+	})
+
+	t.Run("purged lowest naked sequence forces deliver new and 1013 disconnect", func(t *testing.T) {
+		stubInstantRecoveryDelay(t)
+		acks, naks, terms := stubJetStreamCallbacks(t)
+		h, recorder, ctx := newWireChatRecoveryHub(t, created, nats.StreamState{
+			Msgs:     10,
+			FirstSeq: 1,
+			LastSeq:  10,
+		})
+		_, peerConn := attachTestClient(t, h, ctx, "client-nak-purged", "user-1")
+		h.Broadcast = make(chan *Message, 1)
+		h.Broadcast <- &Message{Type: "filler"}
+
+		msg11, wsMsg11 := newSequencedMsg(11, "msg-11")
+		h.enqueueChatDelivery(ctx, msg11, wsMsg11, "msg-11", true)
+		<-h.Broadcast
+		msg12, wsMsg12 := newSequencedMsg(12, "msg-12")
+		h.enqueueChatDelivery(ctx, msg12, wsMsg12, "msg-12", true)
+		require.Equal(t, int32(1), acks.Load())
+		require.Equal(t, int32(1), naks.Load())
+		require.Zero(t, terms.Load())
+
+		recorder.setStreamInfo(created, nats.StreamState{
+			Msgs:     3,
+			FirstSeq: 12,
+			LastSeq:  14,
+		})
+		require.NoError(t, h.resubscribeChatAndNotifications(ctx))
+
+		chatCfg := recorder.consumerForFilter(t, "chat.*")
+		assert.Equal(t, "new", chatCfg["deliver_policy"])
+		assert.NotContains(t, chatCfg, "opt_start_seq")
+		assertPeerClosedWithTryAgainLater(t, peerConn)
+		h.clientEvictionWG.Wait()
+	})
+}
+
+func TestScheduleRecoveryDisconnectsStalledSocketDoesNotDelayHealthyPeer(t *testing.T) {
+	oldRand := readRecoveryRand
+	oldDelay := recoveryDisconnectDelayFunc
+	t.Cleanup(func() {
+		readRecoveryRand = oldRand
+		recoveryDisconnectDelayFunc = oldDelay
+	})
+
+	recoveryDisconnectDelayFunc = func(context.Context, time.Duration) bool { return true }
+	var randCall atomic.Int32
+	readRecoveryRand = func(p []byte) (int, error) {
+		var value uint64
+		if randCall.Add(1) == 2 {
+			value = uint64(time.Millisecond)
+		}
+		binary.LittleEndian.PutUint64(p, value)
+		return len(p), nil
+	}
+
+	for range 64 {
+		stalledFirst := func() bool {
+			h := setupTestHub()
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			randCall.Store(0)
+
+			stalledSess := newBlockingWriteSession(false)
+			healthySess := newBlockingWriteSession(false)
+			stalled := newStalledTestClient(t, h, "stalled-recovery", "user-stalled", 1, stalledSess)
+			healthy := newStalledTestClient(t, h, "healthy-recovery", "user-healthy", 1, healthySess)
+			h.handleRegister(ctx, stalled)
+			h.handleRegister(ctx, healthy)
+
+			stalled.writeMu.Lock()
+			stalledLocked := true
+			unlockStalled := func() {
+				if stalledLocked {
+					stalledLocked = false
+					stalled.writeMu.Unlock()
+				}
+			}
+			defer h.clientEvictionWG.Wait()
+			defer unlockStalled()
+
+			h.scheduleRecoveryDisconnects(ctx)
+
+			select {
+			case <-healthySess.closed:
+			case <-time.After(time.Second):
+				t.Fatal("healthy peer disconnect was delayed by stalled socket")
+			}
+
+			stalled.transportCloseStateMu.Lock()
+			started := stalled.transportCloseStarted
+			stalled.transportCloseStateMu.Unlock()
+
+			unlockStalled()
+			h.clientEvictionWG.Wait()
+
+			assert.Equal(t, websocket.CloseTryAgainLater, stalledSess.closeCode())
+			assert.Equal(t, websocket.CloseTryAgainLater, healthySess.closeCode())
+			h.mu.RLock()
+			assert.Empty(t, h.Clients)
+			h.mu.RUnlock()
+			return started
+		}()
+		if stalledFirst {
+			return
+		}
+	}
+	t.Fatal("never observed stalled socket scheduled before healthy peer")
+}
+
+func TestChatStreamSeqNakTrackingAndEffectiveSeq(t *testing.T) {
+	h := setupTestHub()
+
+	h.recordChatStreamSeqNak(0)
+	h.recordChatStreamSeqNakFromMsg(nil)
+	h.recordChatStreamSeqNakFromMsg(&nats.Msg{Subject: "chat.room-1"})
+	h.recordChatStreamSeqNakFromMsg(jetStreamChatMsg(0, "chat.room-1", nil, ""))
+	assert.Zero(t, h.effectiveLastChatSeq())
+
+	h.recordChatStreamSeq(10)
+	h.recordChatStreamSeqNak(12)
+	h.recordChatStreamSeqNak(11)
+	h.recordChatStreamSeq(13)
+	assert.Equal(t, uint64(10), h.effectiveLastChatSeq())
+
+	h.recordChatStreamSeq(11)
+	assert.Equal(t, uint64(11), h.effectiveLastChatSeq())
+
+	h.recordChatStreamSeq(12)
+	assert.Equal(t, uint64(13), h.effectiveLastChatSeq())
+
+	h.recordChatStreamSeqNakFromMsg(jetStreamChatMsg(14, "chat.room-1", nil, ""))
+	h.recordChatStreamSeq(16)
+	assert.Equal(t, uint64(13), h.effectiveLastChatSeq())
+
+	h.advanceChatStreamSeqPastGap(5)
+	assert.Equal(t, uint64(16), h.effectiveLastChatSeq())
+
+	h.advanceChatStreamSeqPastGap(20)
+	assert.Equal(t, uint64(20), h.effectiveLastChatSeq())
+}
+
+func TestScheduleRecoveryDisconnectsSkipsAlreadyScheduledClient(t *testing.T) {
+	stubInstantRecoveryDelay(t)
+	h := setupTestHub()
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+
+	already, _ := attachTestClient(t, h, ctx, "already-scheduled", "u1")
+	pending, pendingPeer := attachTestClient(t, h, ctx, "pending-scheduled", "u2")
+	already.evictionScheduled.Store(true)
+
+	h.scheduleRecoveryDisconnects(ctx)
+	h.clientEvictionWG.Wait()
+
+	assertPeerClosedWithTryAgainLater(t, pendingPeer)
+	h.mu.RLock()
+	_, alreadyConnected := h.Clients[already.ID]
+	_, pendingConnected := h.Clients[pending.ID]
+	h.mu.RUnlock()
+	assert.True(t, alreadyConnected)
+	assert.False(t, pendingConnected)
 }
