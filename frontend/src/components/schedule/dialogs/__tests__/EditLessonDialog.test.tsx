@@ -508,6 +508,8 @@ describe("EditLessonDialog and a save that settles after its form was left", () 
       await user.type(screen.getByLabelText("schedule:form.room"), room)
       await user.click(saveButton())
       await user.click(screen.getByRole("button", { name: "common:buttons.cancel" }))
+      expect(screen.getByRole("alertdialog")).toBeInTheDocument()
+      await user.click(screen.getByRole("button", { name: "common:buttons.discardChanges" }))
     }
 
     await saveRoom("101")

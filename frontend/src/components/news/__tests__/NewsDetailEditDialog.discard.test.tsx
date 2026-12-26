@@ -1,8 +1,8 @@
 import type * as FocusTrap from "focus-trap"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
-import { render, screen, waitFor, within } from "@testing-library/react"
+import { act, render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
-import type { ComponentProps } from "react"
+import { useState, type ComponentProps } from "react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 const mocks = vi.hoisted(() => ({
@@ -312,33 +312,178 @@ describe("closing the news edit form", () => {
     expect(onClose).toHaveBeenCalledOnce()
   })
 
+  function holdSave() {
+    let finish!: () => void
+    let fail!: () => void
+    mocks.updateNews.mockReturnValueOnce(
+      new Promise<{ data: typeof sourceRecord }>((resolve, reject) => {
+        finish = () => resolve({ data: { ...sourceRecord } })
+        fail = () => reject(new Error("no answer"))
+      })
+    )
+    return { finish: () => finish(), fail: () => fail() }
+  }
+
+  async function save(user: ReturnType<typeof userEvent.setup>) {
+    await user.type(field("title"), "!")
+    await user.click(button("common:buttons.save"))
+    await waitFor(() => expect(mocks.updateNews).toHaveBeenCalledOnce())
+  }
+
   it.each(CLOSE_WAYS)(
-    "leaves immediately without asking on %s while a save is running and lets the save finish",
+    "asks on %s while a save is running, and lets the save finish after a discard",
     async (way) => {
       const user = userEvent.setup()
-      let finish!: () => void
-      mocks.updateNews.mockReturnValueOnce(
-        new Promise<{ data: typeof sourceRecord }>((resolve) => {
-          finish = () => resolve({ data: { ...sourceRecord } })
-        })
-      )
-      renderDialog()
-      await user.type(field("title"), "!")
-      await user.click(button("common:buttons.save"))
-      await waitFor(() => expect(mocks.updateNews).toHaveBeenCalledOnce())
+      const held = holdSave()
+      const { rerenderWithProps } = renderDialog()
+      await save(user)
 
       await closeBy(user, way)
 
-      expect(question()).not.toBeInTheDocument()
+      expectDiscardPrompt()
+      expect(onClose).not.toHaveBeenCalled()
+      await user.click(button("common:buttons.discardChanges"))
       expect(onClose).toHaveBeenCalledOnce()
-      expect(onSuccess).not.toHaveBeenCalled()
+      rerenderWithProps({ open: false })
 
-      finish()
+      held.finish()
       await waitFor(() => expect(onSuccess).toHaveBeenCalledWith("news:notifications.updated"))
       expect(onError).not.toHaveBeenCalled()
-      expect(onClose).toHaveBeenCalledTimes(2)
+      expect(onClose).toHaveBeenCalledOnce()
     }
   )
+
+  it("keeps the typed text when the save then fails", async () => {
+    const user = userEvent.setup()
+    const held = holdSave()
+    renderDialog()
+    await save(user)
+    await user.keyboard("{Escape}")
+    await user.click(button("common:buttons.keepEditing"))
+
+    held.fail()
+
+    await waitFor(() => expect(onError).toHaveBeenCalledOnce())
+    expect(field("title")).toHaveValue(`${initialData.title}!`)
+    expect(onClose).not.toHaveBeenCalled()
+  })
+
+  it("closes the form its own save was made from", async () => {
+    const user = userEvent.setup()
+    const held = holdSave()
+    renderDialog()
+    await save(user)
+
+    held.finish()
+
+    await waitFor(() => expect(onClose).toHaveBeenCalledOnce())
+  })
+
+  it("asks about, and does not close, a form opened again while the earlier save runs", async () => {
+    const user = userEvent.setup()
+    const held = holdSave()
+    const { rerenderWithProps } = renderDialog()
+    await save(user)
+    rerenderWithProps({ open: false })
+    rerenderWithProps({ open: true })
+    await user.type(field("title"), "?")
+
+    await user.keyboard("{Escape}")
+    expectDiscardPrompt()
+    await user.click(button("common:buttons.keepEditing"))
+    held.finish()
+
+    await waitFor(() => expect(onSuccess).toHaveBeenCalledOnce())
+    expect(onClose).not.toHaveBeenCalled()
+    expect(field("title")).toHaveValue(`${initialData.title}?`)
+  })
+
+  it("does not close the form when language changes while an earlier save runs", async () => {
+    const user = userEvent.setup()
+    const held = holdSave()
+    const { rerenderWithProps } = renderDialog({ language: "ru" })
+    await save(user)
+
+    rerenderWithProps({ language: "en" })
+    await screen.findByDisplayValue(sourceRecord.title)
+
+    await act(async () => {
+      held.finish()
+    })
+
+    await waitFor(() => expect(onSuccess).toHaveBeenCalledOnce())
+    expect(onClose).not.toHaveBeenCalled()
+  })
+
+  it("re-enables saving on a reopened form and keeps a newer save busy if the earlier one settles first", async () => {
+    const user = userEvent.setup()
+    const held1 = holdSave()
+    const held2 = holdSave()
+    const { rerenderWithProps } = renderDialog()
+    await save(user)
+    expect(button("common:buttons.saving")).toBeDisabled()
+
+    rerenderWithProps({ open: false })
+    rerenderWithProps({ open: true })
+
+    expect(button("common:buttons.save")).toBeEnabled()
+    expect(button("common:buttons.uploadPhoto")).toBeEnabled()
+
+    await user.type(field("title"), "?")
+    await user.click(button("common:buttons.save"))
+    await waitFor(() => expect(mocks.updateNews).toHaveBeenCalledTimes(2))
+    expect(button("common:buttons.saving")).toBeDisabled()
+
+    await act(async () => {
+      held1.finish()
+    })
+
+    await waitFor(() => expect(onSuccess).toHaveBeenCalledOnce())
+    expect(onClose).not.toHaveBeenCalled()
+    expect(button("common:buttons.saving")).toBeDisabled()
+
+    await act(async () => {
+      held2.finish()
+    })
+
+    await waitFor(() => expect(onClose).toHaveBeenCalledOnce())
+  })
+
+  it("gives the focus back to the button that opened the form once discarded", async () => {
+    const user = userEvent.setup()
+    function Page() {
+      const [open, setOpen] = useState(false)
+      return (
+        <>
+          <button type="button" onClick={() => setOpen(true)}>
+            edit news
+          </button>
+          <NewsDetailEditDialog
+            open={open}
+            onClose={() => setOpen(false)}
+            newsId="news-1"
+            language="ru"
+            initialData={initialData}
+            onSuccess={onSuccess}
+            onError={onError}
+          />
+        </>
+      )
+    }
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <Page />
+      </QueryClientProvider>
+    )
+    await user.click(button("edit news"))
+    await user.type(field("title"), "!")
+    await user.keyboard("{Escape}")
+
+    await user.click(button("common:buttons.discardChanges"))
+
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
+    await waitFor(() => expect(button("edit news")).toHaveFocus())
+  })
 
   it("drops an open confirmation when closed from outside and shows none on reopen", async () => {
     const user = userEvent.setup()

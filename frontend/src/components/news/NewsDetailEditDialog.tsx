@@ -84,8 +84,12 @@ export function NewsDetailEditDialog({
   const [previewUrl, setPreviewUrl] = useState<string | null>(null)
   const imageInputRef = useRef<HTMLInputElement>(null)
   const dirtyRef = useRef(false)
+  // Counts the openings, so that a save knows the form it was made from.
+  const openingRef = useRef(0)
 
   useEffect(() => {
+    openingRef.current += 1
+    setSaving(false)
     dirtyRef.current = false
     setNewImage(null)
     setPreviewUrl(null)
@@ -163,11 +167,10 @@ export function NewsDetailEditDialog({
   }, [resetPreview, onClose])
 
   // While the source is loading there is no form, so nothing to lose. Leaving
-  // during a save asks nothing: the typed text is on its way.
+  // during a save asks too: a failed save loses the text.
   const { requestClose, confirmation } = useDiscardConfirmation({
     open,
     dirty:
-      !saving &&
       sourceReady &&
       (newImage !== null || Object.keys(changedFields(editData, openedData)).length > 0),
     onClose: handleClose,
@@ -187,6 +190,7 @@ export function NewsDetailEditDialog({
   const handleSave = async () => {
     if (!sourceReady || sourceLoading || sourceLoadFailed) return
     const telemetryContext = captureActiveTelemetryContext()
+    const opening = openingRef.current
     setSaving(true)
     try {
       let finalImageUrl = editData.image_url
@@ -211,11 +215,12 @@ export function NewsDetailEditDialog({
         ])
       )
       onSuccess(t("news:notifications.updated"))
-      handleClose()
+      // A form left and opened again meanwhile stays open with what it holds now.
+      if (openingRef.current === opening) handleClose()
     } catch (error) {
       onError(textProcessingError(error, t) ?? t("news:notifications.savedError"))
     } finally {
-      setSaving(false)
+      if (openingRef.current === opening) setSaving(false)
     }
   }
 

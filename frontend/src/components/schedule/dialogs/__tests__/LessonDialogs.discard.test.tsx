@@ -197,6 +197,39 @@ describe.each([
     expect(form()).not.toBeInTheDocument()
   })
 
+  it("gives the focus back to the button that opened the form once discarded", async () => {
+    const user = await open()
+    await user.type(subject(), " notes")
+    await user.keyboard("{Escape}")
+
+    await user.click(button("common:buttons.discardChanges"))
+
+    expect(form()).not.toBeInTheDocument()
+    await waitFor(() => expect(button(opener)).toHaveFocus())
+  })
+
+  it("closes only an open list on Escape, whether or not something was typed", async () => {
+    const user = await open()
+    const week = () => screen.getByRole("combobox", { name: "schedule:form.week" })
+
+    await user.click(week())
+    expect(screen.getByRole("listbox")).toBeInTheDocument()
+    await user.keyboard("{Escape}")
+
+    expect(screen.queryByRole("listbox")).not.toBeInTheDocument()
+    expect(form()).toBeInTheDocument()
+    expect(question()).not.toBeInTheDocument()
+
+    await user.type(subject(), " notes")
+    await user.click(week())
+    await user.keyboard("{Escape}")
+    expect(question()).not.toBeInTheDocument()
+
+    // With the list closed, Escape is the form's again.
+    await user.keyboard("{Escape}")
+    expect(question()).toBeInTheDocument()
+  })
+
   it("asks nothing when the typed text is erased again", async () => {
     const user = await open()
     await user.type(subject(), "x{Backspace}")
@@ -281,15 +314,16 @@ describe("closing a lesson form, particular cases", () => {
     }
   )
 
-  it.each([
+  describe.each([
     ["add monday", addForm, "schedule:buttons.add"],
     ["edit lesson", editForm, "common:buttons.save"],
-  ])(
-    "leaves at once while the save runs, and lets it finish (%s)",
-    async (opener, form, submit) => {
+  ])("leaving while the save runs (%s)", (opener, form, submit) => {
+    async function save() {
       let finish!: () => void
-      const pending = new Promise((resolve) => {
+      let fail!: () => void
+      const pending = new Promise((resolve, reject) => {
         finish = () => resolve({ data: {} })
+        fail = () => reject(new Error("no answer"))
       })
       apiMocks.post.mockReturnValue(pending)
       apiMocks.patch.mockReturnValue(pending)
@@ -303,16 +337,54 @@ describe("closing a lesson form, particular cases", () => {
         await user.type(screen.getByLabelText("schedule:form.endTime"), "10:00")
       }
       await user.click(button(submit))
-
       await user.click(button("common:buttons.cancel"))
+      return { user, pending, finish, fail }
+    }
 
-      expect(question()).not.toBeInTheDocument()
+    const calls = () => apiMocks.post.mock.calls.length + apiMocks.patch.mock.calls.length
+
+    it("asks first, and lets the save finish after a discard", async () => {
+      const { user, pending, finish } = await save()
+
+      expect(question()).toBeInTheDocument()
+      expect(form()).toBeInTheDocument()
+      await user.click(button("common:buttons.discardChanges"))
       expect(form()).not.toBeInTheDocument()
+
       await act(async () => {
         finish()
         await pending
       })
-      expect(apiMocks.post.mock.calls.length + apiMocks.patch.mock.calls.length).toBe(1)
-    }
-  )
+      expect(calls()).toBe(1)
+    })
+
+    it("keeps the typed text when the save then fails", async () => {
+      const { user, pending, fail } = await save()
+
+      await user.click(button("common:buttons.keepEditing"))
+      await act(async () => {
+        fail()
+        await pending.catch(() => undefined)
+      })
+
+      expect(form()).toBeInTheDocument()
+      expect(subject()).toHaveValue("Physics")
+    })
+  })
+
+  it("asks about text typed into a lesson whose earlier save still runs", async () => {
+    apiMocks.patch.mockReturnValue(new Promise(() => undefined))
+    const user = userEvent.setup()
+    renderPage()
+    await user.click(button("edit lesson"))
+    await user.type(subject(), " one")
+    await user.click(button("common:buttons.save"))
+    await user.click(button("close from outside"))
+
+    await user.click(button("edit lesson"))
+    await user.type(subject(), " two")
+    await user.keyboard("{Escape}")
+
+    expect(question()).toBeInTheDocument()
+  })
 })

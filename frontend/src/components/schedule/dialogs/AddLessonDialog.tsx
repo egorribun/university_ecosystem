@@ -184,13 +184,10 @@ export function AddLessonDialog({
     closeDialog()
   }
 
-  // Leaving while the lesson is being added asks nothing: the values are on their way.
+  // Leaving while the lesson is being added asks too: a failed request loses the values.
   const { requestClose, confirmation } = useDiscardConfirmation({
     open: isOpen,
-    dirty:
-      !isAdding &&
-      openedFields !== null &&
-      Object.keys(changedFields(addFields, openedFields)).length > 0,
+    dirty: openedFields !== null && Object.keys(changedFields(addFields, openedFields)).length > 0,
     onClose: handleClose,
   })
 

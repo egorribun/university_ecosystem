@@ -360,16 +360,17 @@ describe("GroupInfoPanel discard confirmation", () => {
   })
 
   it.each(["close", "backdrop", "escape"] as const)(
-    "closes immediately on %s while a rename is in flight",
+    "asks on %s while a rename is running, for a failed one loses the name",
     (trigger) => {
       const { onClose, rerenderPanel } = renderPanel()
       openRenameEditor("Draft Name")
+      fireEvent.click(screen.getByRole("button", { name: "Save" }))
 
       rerenderPanel({ isRenaming: true })
       closeBy(trigger)
 
-      expect(onClose).toHaveBeenCalledTimes(1)
-      expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument()
+      expectConfirmationOpen()
+      expect(onClose).not.toHaveBeenCalled()
     }
   )
 

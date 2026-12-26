@@ -361,6 +361,8 @@ describe("AddLessonDialog edge behavior", () => {
     expect(apiMocks.post).toHaveBeenCalledTimes(1)
 
     await user.click(screen.getByRole("button", { name: "Cancel" }))
+    const confirmation = screen.getByRole("alertdialog", { name: "Discard your changes?" })
+    await user.click(within(confirmation).getByRole("button", { name: "Discard changes" }))
     await user.click(screen.getByRole("button", { name: "Open new session" }))
     fillValidLesson("Second session")
 

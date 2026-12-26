@@ -393,7 +393,7 @@ describe("NewsDetailEditDialog branches", () => {
 
     await waitFor(() => expect(onSuccess).toHaveBeenCalledWith("news:notifications.updated"))
     expect(onError).not.toHaveBeenCalled()
-    expect(onClose).toHaveBeenCalledTimes(2)
+    expect(onClose).toHaveBeenCalledOnce()
   })
 
   it("syncs editData from initialData when the dialog re-opens (effect line 69)", () => {

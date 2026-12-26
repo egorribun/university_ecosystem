@@ -230,11 +230,11 @@ export function EditLessonDialog({
     setSaveError(null)
   }, [isOpen, selectedLesson])
 
-  // Leaving while the save runs asks nothing: the typed values are on their way.
+  // Leaving while a save runs asks too: a failed one loses the values, and a form
+  // opened again meanwhile holds text of its own.
   const { requestClose, confirmation } = useDiscardConfirmation({
     open: isOpen,
     dirty:
-      !isSaving &&
       editLesson !== null &&
       Object.values(
         buildLessonUpdatePayload(

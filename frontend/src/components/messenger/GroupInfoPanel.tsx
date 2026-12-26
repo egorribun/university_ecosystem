@@ -82,11 +82,10 @@ export const GroupInfoPanel = memo(function GroupInfoPanel({
   const [showAddSearch, setShowAddSearch] = useState(false)
   const [search, setSearch] = useState("")
   const debouncedSearch = useDebounced(search, "search")
-  // A name being typed is lost with the panel. One that is being saved is not.
+  // A name being typed is lost with the panel, and so is one whose save then fails.
   const { requestClose, confirmation } = useDiscardConfirmation({
     open,
     dirty:
-      !isRenaming &&
       nameDraft !== null &&
       nameDraft.trim() !== openedName.trim() &&
       nameDraft.trim() !== (chat?.name ?? "").trim(),

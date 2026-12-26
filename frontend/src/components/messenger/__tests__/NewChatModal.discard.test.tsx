@@ -1,7 +1,7 @@
 type FocusTrapModule = typeof import("focus-trap")
 type ApiClientModule = typeof import("@/api/client")
 
-import type { ComponentProps } from "react"
+import { useState, type ComponentProps } from "react"
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
@@ -334,6 +334,50 @@ describe("NewChatModal discard confirmation", () => {
     expect(onCreateGroup).not.toHaveBeenCalled()
   })
 
+  it("gives the focus back to the button that opened the modal once discarded", async () => {
+    const user = userEvent.setup()
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+    })
+    queryClients.push(queryClient)
+    const i18n = createI18nInstance("en")
+    function Page() {
+      const [open, setOpen] = useState(false)
+      return (
+        <>
+          <button type="button" onClick={() => setOpen(true)}>
+            open new chat
+          </button>
+          <NewChatModal
+            open={open}
+            onClose={() => setOpen(false)}
+            onSelect={vi.fn()}
+            onCreateGroup={vi.fn()}
+          />
+        </>
+      )
+    }
+    render(
+      <I18nextProvider i18n={i18n}>
+        <AppShellProvider>
+          <QueryClientProvider client={queryClient}>
+            <Page />
+          </QueryClientProvider>
+        </AppShellProvider>
+      </I18nextProvider>
+    )
+    const opener = screen.getByRole("button", { name: "open new chat" })
+    await user.click(opener)
+    await user.click(screen.getByRole("tab", { name: "Group" }))
+    await user.type(screen.getByRole("textbox", { name: "Group name" }), "Project Team")
+    await user.keyboard("{Escape}")
+    const confirmation = expectConfirmationOpen()
+    await user.click(within(confirmation).getByRole("button", { name: "Discard changes" }))
+
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
+    await waitFor(() => expect(opener).toHaveFocus())
+  })
+
   it("closes without asking after clearing the group name", () => {
     const { onClose } = renderModal()
     fireEvent.click(screen.getByRole("tab", { name: "Group" }))
@@ -360,7 +404,7 @@ describe("NewChatModal discard confirmation", () => {
   })
 
   it.each(["escape", "close", "backdrop"] as const)(
-    "closes immediately on %s while group creation is in flight",
+    "asks on %s while the group is being created, for a failed request loses it",
     async (trigger) => {
       const { onClose, rerenderModal } = renderModal()
       fireEvent.click(screen.getByRole("tab", { name: "Group" }))
@@ -372,8 +416,8 @@ describe("NewChatModal discard confirmation", () => {
       rerenderModal({ isCreatingGroup: true })
       closeBy(trigger)
 
-      expect(onClose).toHaveBeenCalledTimes(1)
-      expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument()
+      expectConfirmationOpen()
+      expect(onClose).not.toHaveBeenCalled()
     }
   )
 

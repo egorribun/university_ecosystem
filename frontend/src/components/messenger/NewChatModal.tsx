@@ -69,10 +69,11 @@ export function NewChatModal({
   const [groupName, setGroupName] = useState("")
   const [selectedUsers, setSelectedUsers] = useState<User[]>([])
   const isGroupMode = canCreateGroup && mode === "group"
-  // A typed group name or chosen members are lost with the modal; a search is not.
+  // A typed group name or chosen members are lost with the modal, also when the
+  // request that carries them then fails; a search is not worth asking about.
   const { requestClose, confirmation } = useDiscardConfirmation({
     open,
-    dirty: !isCreatingGroup && (groupName.trim() !== "" || selectedUsers.length > 0),
+    dirty: groupName.trim() !== "" || selectedUsers.length > 0,
     onClose,
   })
   const titleId = useId()
