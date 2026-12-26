@@ -519,6 +519,8 @@ jobs:
           NATS_IMAGE_DIGEST: ${{ vars.NATS_IMAGE_DIGEST }}
           DEPLOY_ENVIRONMENT: ${{ inputs.environment }}
           MVP_TENANT_ID: ${{ vars.MVP_TENANT_ID }}
+          SMTP_HOST: ${{ vars.SMTP_HOST }}
+          MAIL_FROM: ${{ vars.MAIL_FROM }}
         run: |
           set -euo pipefail
 
@@ -535,7 +537,7 @@ jobs:
             WS_HUB_IMAGE_DIGEST GATEWAY_IMAGE_DIGEST CADDY_IMAGE_DIGEST
             FILE_PROCESSOR_IMAGE_DIGEST IMAGE_MANIFEST_SHA256 REDIS_IMAGE_DIGEST
             REDIS_METRICS_IMAGE_DIGEST REVOCATION_REDIS_IMAGE_DIGEST
-            REVOCATION_REDIS_METRICS_IMAGE_DIGEST NATS_IMAGE_DIGEST
+            REVOCATION_REDIS_METRICS_IMAGE_DIGEST NATS_IMAGE_DIGEST SMTP_HOST MAIL_FROM
           )
           for name in "${required[@]}"; do
             if [[ -z "${!name:-}" ]]; then
@@ -857,6 +859,14 @@ jobs:
           REVOCATION_REDIS_METRICS_IMAGE_DIGEST: ${{ vars.REVOCATION_REDIS_METRICS_IMAGE_DIGEST }}
           NATS_IMAGE_DIGEST: ${{ vars.NATS_IMAGE_DIGEST }}
           MVP_TENANT_ID: ${{ vars.MVP_TENANT_ID }}
+          SMTP_HOST: ${{ vars.SMTP_HOST }}
+          MAIL_FROM: ${{ vars.MAIL_FROM }}
+          SMTP_PORT: ${{ vars.SMTP_PORT }}
+          SMTP_SECURITY: ${{ vars.SMTP_SECURITY }}
+          SMTP_USER: ${{ vars.SMTP_USER }}
+          SMTP_EGRESS_CIDRS: ${{ vars.SMTP_EGRESS_CIDRS }}
+          VAPID_PUBLIC_KEY: ${{ vars.VAPID_PUBLIC_KEY }}
+          VAPID_SUBJECT: ${{ vars.VAPID_SUBJECT }}
         run: |
           set -euo pipefail
           rendered="$(mktemp "$RUNNER_TEMP/rendered-release.XXXXXX.yaml")"
@@ -917,6 +927,14 @@ jobs:
           REVOCATION_REDIS_METRICS_IMAGE_DIGEST: ${{ vars.REVOCATION_REDIS_METRICS_IMAGE_DIGEST }}
           NATS_IMAGE_DIGEST: ${{ vars.NATS_IMAGE_DIGEST }}
           MVP_TENANT_ID: ${{ vars.MVP_TENANT_ID }}
+          SMTP_HOST: ${{ vars.SMTP_HOST }}
+          MAIL_FROM: ${{ vars.MAIL_FROM }}
+          SMTP_PORT: ${{ vars.SMTP_PORT }}
+          SMTP_SECURITY: ${{ vars.SMTP_SECURITY }}
+          SMTP_USER: ${{ vars.SMTP_USER }}
+          SMTP_EGRESS_CIDRS: ${{ vars.SMTP_EGRESS_CIDRS }}
+          VAPID_PUBLIC_KEY: ${{ vars.VAPID_PUBLIC_KEY }}
+          VAPID_SUBJECT: ${{ vars.VAPID_SUBJECT }}
           MFA_SMOKE_STATE_DIR: ${{ runner.temp }}/mfa-overlap-smoke
         run: |
           set -euo pipefail
@@ -1360,6 +1378,14 @@ jobs:
           REVOCATION_REDIS_METRICS_IMAGE_DIGEST: ${{ vars.REVOCATION_REDIS_METRICS_IMAGE_DIGEST }}
           NATS_IMAGE_DIGEST: ${{ vars.NATS_IMAGE_DIGEST }}
           MVP_TENANT_ID: ${{ vars.MVP_TENANT_ID }}
+          SMTP_HOST: ${{ vars.SMTP_HOST }}
+          MAIL_FROM: ${{ vars.MAIL_FROM }}
+          SMTP_PORT: ${{ vars.SMTP_PORT }}
+          SMTP_SECURITY: ${{ vars.SMTP_SECURITY }}
+          SMTP_USER: ${{ vars.SMTP_USER }}
+          SMTP_EGRESS_CIDRS: ${{ vars.SMTP_EGRESS_CIDRS }}
+          VAPID_PUBLIC_KEY: ${{ vars.VAPID_PUBLIC_KEY }}
+          VAPID_SUBJECT: ${{ vars.VAPID_SUBJECT }}
         run: |
           set -euo pipefail
 
@@ -1578,6 +1604,14 @@ jobs:
           REVOCATION_REDIS_METRICS_IMAGE_DIGEST: ${{ vars.REVOCATION_REDIS_METRICS_IMAGE_DIGEST }}
           NATS_IMAGE_DIGEST: ${{ vars.NATS_IMAGE_DIGEST }}
           MVP_TENANT_ID: ${{ vars.MVP_TENANT_ID }}
+          SMTP_HOST: ${{ vars.SMTP_HOST }}
+          MAIL_FROM: ${{ vars.MAIL_FROM }}
+          SMTP_PORT: ${{ vars.SMTP_PORT }}
+          SMTP_SECURITY: ${{ vars.SMTP_SECURITY }}
+          SMTP_USER: ${{ vars.SMTP_USER }}
+          SMTP_EGRESS_CIDRS: ${{ vars.SMTP_EGRESS_CIDRS }}
+          VAPID_PUBLIC_KEY: ${{ vars.VAPID_PUBLIC_KEY }}
+          VAPID_SUBJECT: ${{ vars.VAPID_SUBJECT }}
         run: |
           set -euo pipefail
           bash .github/scripts/deploy-helm.sh lint

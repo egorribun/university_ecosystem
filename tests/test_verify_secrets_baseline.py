@@ -72618,6 +72618,8 @@ _HELMPLATFORM_REVERSALS = {
 
 
 def _helmplatform_source_predecessor(path: str, actual: bytes) -> bytes:
+    # The newer deploymail layer restores its exact predecessor first.
+    actual = _deploymail_source_if_current(path, actual)
     pins = _HELMPLATFORM_PINS.get(path)
     if isinstance(actual, _ProjectedDigest) or pins is None:
         return actual
@@ -72637,6 +72639,8 @@ def _helmplatform_source_predecessor(path: str, actual: bytes) -> bytes:
 
 
 def _helmplatform_source_if_current(path: str, actual: bytes) -> bytes:
+    # The newer deploymail layer restores its exact predecessor first.
+    actual = _deploymail_source_if_current(path, actual)
     if (
         not isinstance(actual, _ProjectedDigest)
         and path in _HELMPLATFORM_PINS
@@ -72647,7 +72651,8 @@ def _helmplatform_source_if_current(path: str, actual: bytes) -> bytes:
 
 
 def _helmplatform_live_bytes(path: str) -> bytes:
-    return (_CLEANUP1212_ROOT / path).read_bytes()
+    # The newer deploymail layer restores its predecessor first.
+    return _deploymail_source_if_current(path, (_CLEANUP1212_ROOT / path).read_bytes())
 
 
 def test_helmplatform_restores_the_exact_predecessors() -> None:
@@ -72711,3 +72716,333 @@ def test_helmplatform_structural_checks_decide_for_a_pinned_edit(
     )
     with pytest.raises(AssertionError, match="SHA-256 changed"):
         _helmplatform_source_predecessor(path, changed)
+
+
+# The deploy workflow passes the mail and Web Push settings that the deploy
+# script requires, so its Semgrep companion digest moves. One approval is rebound
+# one to one; path, category and expiry stay, and no record is added. This newest
+# layer gives every older layer the exact previous bytes.
+# path -> (exact predecessor digest, exact current digest)
+_DEPLOYMAIL_PINS = {
+    ".github/workflows/deploy.yml": (
+        bytes.fromhex(
+            "d4 d0 55 87 fe 69 1b e4 a0 0d 15 11 c1 46 7e 3b"
+            " cc a1 cb b0 c0 ac 3f 24 9d 92 a5 6c aa 60 9b ea"
+        ),
+        bytes.fromhex(
+            "d6 a2 6e d4 80 3d 9f de 85 93 ce 5d fa c0 a3 94"
+            " b9 15 5d 06 34 70 a9 02 e5 bb 25 91 43 2a 7b 01"
+        ),
+    ),
+    "quality/semgrep-dispositions.json": (
+        bytes.fromhex(
+            "77 da 2e a2 ae 03 f6 35 d1 37 6d e1 ce 04 cd a5"
+            " ee 32 84 59 9e 72 23 39 c1 7d f8 16 93 0a 0a 4f"
+        ),
+        bytes.fromhex(
+            "3c 5c 3d 51 9c c0 d2 88 a8 0a 2f a4 57 2f ce 30"
+            " 3b 3c 03 55 bd 9a 98 b3 07 89 85 99 a7 03 e6 5e"
+        ),
+    ),
+    "quality/security-false-positive-dispositions.json": (
+        bytes.fromhex(
+            "78 51 1d 7e 25 1a 35 d4 94 e7 12 2c db 0f a4 13"
+            " d6 c0 6c 4d 90 e8 5d 21 19 08 6f 87 0b f3 62 a6"
+        ),
+        bytes.fromhex(
+            "0a 6d 9e e6 da 84 b4 f4 4d 61 05 4f 3e 89 b5 fa"
+            " 0b ed 19 1d 5e c6 0f b2 e5 21 1d 42 6b f1 41 bc"
+        ),
+    ),
+}
+# path -> (current fragment, predecessor fragment) pairs, applied in order.
+_DEPLOYMAIL_REVERSALS = {
+    ".github/workflows/deploy.yml": (
+        (
+            (
+                b"          MVP_TENANT_ID: ${{ vars.MVP_TENANT_ID }}\n"
+                b"          SMTP_HOST: ${{ vars.SMTP_HOST }}\n"
+                b"          MAIL_FROM: ${{ vars.MAIL_FROM }}\n"
+                b"        run: |\n"
+            ),
+            (b"          MVP_TENANT_ID: ${{ vars.MVP_TENANT_ID }}\n        run: |\n"),
+        ),
+        (
+            (
+                b"            REDIS_METRICS_IMAGE_DIGEST REVOCATION_REDIS_IMAGE_DIGEST\n"
+                b"            REVOCATION_REDIS_METRICS_IMAGE_DIGEST NATS_IMAGE_DIGEST SMTP_HOST MAIL_FROM\n"
+                b"          )\n"
+            ),
+            (
+                b"            REDIS_METRICS_IMAGE_DIGEST REVOCATION_REDIS_IMAGE_DIGEST\n"
+                b"            REVOCATION_REDIS_METRICS_IMAGE_DIGEST NATS_IMAGE_DIGEST\n"
+                b"          )\n"
+            ),
+        ),
+        (
+            (
+                b"          NATS_IMAGE_DIGEST: ${{ vars.NATS_IMAGE_DIGEST }}\n"
+                b"          MVP_TENANT_ID: ${{ vars.MVP_TENANT_ID }}\n"
+                b"          SMTP_HOST: ${{ vars.SMTP_HOST }}\n"
+                b"          MAIL_FROM: ${{ vars.MAIL_FROM }}\n"
+                b"          SMTP_PORT: ${{ vars.SMTP_PORT }}\n"
+                b"          SMTP_SECURITY: ${{ vars.SMTP_SECURITY }}\n"
+                b"          SMTP_USER: ${{ vars.SMTP_USER }}\n"
+                b"          SMTP_EGRESS_CIDRS: ${{ vars.SMTP_EGRESS_CIDRS }}\n"
+                b"          VAPID_PUBLIC_KEY: ${{ vars.VAPID_PUBLIC_KEY }}\n"
+                b"          VAPID_SUBJECT: ${{ vars.VAPID_SUBJECT }}\n"
+                b"        run: |\n"
+                b"          set -euo pipefail\n"
+                b'          rendered="$(mktemp "$RUNNER_TEMP/rendered-release.XXXXXX.yaml")"\n'
+            ),
+            (
+                b"          NATS_IMAGE_DIGEST: ${{ vars.NATS_IMAGE_DIGEST }}\n"
+                b"          MVP_TENANT_ID: ${{ vars.MVP_TENANT_ID }}\n"
+                b"        run: |\n"
+                b"          set -euo pipefail\n"
+                b'          rendered="$(mktemp "$RUNNER_TEMP/rendered-release.XXXXXX.yaml")"\n'
+            ),
+        ),
+        (
+            (
+                b"          MVP_TENANT_ID: ${{ vars.MVP_TENANT_ID }}\n"
+                b"          SMTP_HOST: ${{ vars.SMTP_HOST }}\n"
+                b"          MAIL_FROM: ${{ vars.MAIL_FROM }}\n"
+                b"          SMTP_PORT: ${{ vars.SMTP_PORT }}\n"
+                b"          SMTP_SECURITY: ${{ vars.SMTP_SECURITY }}\n"
+                b"          SMTP_USER: ${{ vars.SMTP_USER }}\n"
+                b"          SMTP_EGRESS_CIDRS: ${{ vars.SMTP_EGRESS_CIDRS }}\n"
+                b"          VAPID_PUBLIC_KEY: ${{ vars.VAPID_PUBLIC_KEY }}\n"
+                b"          VAPID_SUBJECT: ${{ vars.VAPID_SUBJECT }}\n"
+                b"          MFA_SMOKE_STATE_DIR: ${{ runner.temp }}/mfa-overlap-smoke\n"
+            ),
+            (
+                b"          MVP_TENANT_ID: ${{ vars.MVP_TENANT_ID }}\n"
+                b"          MFA_SMOKE_STATE_DIR: ${{ runner.temp }}/mfa-overlap-smoke\n"
+            ),
+        ),
+        (
+            (
+                b"          NATS_IMAGE_DIGEST: ${{ vars.NATS_IMAGE_DIGEST }}\n"
+                b"          MVP_TENANT_ID: ${{ vars.MVP_TENANT_ID }}\n"
+                b"          SMTP_HOST: ${{ vars.SMTP_HOST }}\n"
+                b"          MAIL_FROM: ${{ vars.MAIL_FROM }}\n"
+                b"          SMTP_PORT: ${{ vars.SMTP_PORT }}\n"
+                b"          SMTP_SECURITY: ${{ vars.SMTP_SECURITY }}\n"
+                b"          SMTP_USER: ${{ vars.SMTP_USER }}\n"
+                b"          SMTP_EGRESS_CIDRS: ${{ vars.SMTP_EGRESS_CIDRS }}\n"
+                b"          VAPID_PUBLIC_KEY: ${{ vars.VAPID_PUBLIC_KEY }}\n"
+                b"          VAPID_SUBJECT: ${{ vars.VAPID_SUBJECT }}\n"
+                b"        run: |\n"
+                b"          set -euo pipefail\n"
+                b"\n"
+            ),
+            (
+                b"          NATS_IMAGE_DIGEST: ${{ vars.NATS_IMAGE_DIGEST }}\n"
+                b"          MVP_TENANT_ID: ${{ vars.MVP_TENANT_ID }}\n"
+                b"        run: |\n"
+                b"          set -euo pipefail\n"
+                b"\n"
+            ),
+        ),
+        (
+            (
+                b"          NATS_IMAGE_DIGEST: ${{ vars.NATS_IMAGE_DIGEST }}\n"
+                b"          MVP_TENANT_ID: ${{ vars.MVP_TENANT_ID }}\n"
+                b"          SMTP_HOST: ${{ vars.SMTP_HOST }}\n"
+                b"          MAIL_FROM: ${{ vars.MAIL_FROM }}\n"
+                b"          SMTP_PORT: ${{ vars.SMTP_PORT }}\n"
+                b"          SMTP_SECURITY: ${{ vars.SMTP_SECURITY }}\n"
+                b"          SMTP_USER: ${{ vars.SMTP_USER }}\n"
+                b"          SMTP_EGRESS_CIDRS: ${{ vars.SMTP_EGRESS_CIDRS }}\n"
+                b"          VAPID_PUBLIC_KEY: ${{ vars.VAPID_PUBLIC_KEY }}\n"
+                b"          VAPID_SUBJECT: ${{ vars.VAPID_SUBJECT }}\n"
+                b"        run: |\n"
+                b"          set -euo pipefail\n"
+                b"          bash .github/scripts/deploy-helm.sh lint\n"
+            ),
+            (
+                b"          NATS_IMAGE_DIGEST: ${{ vars.NATS_IMAGE_DIGEST }}\n"
+                b"          MVP_TENANT_ID: ${{ vars.MVP_TENANT_ID }}\n"
+                b"        run: |\n"
+                b"          set -euo pipefail\n"
+                b"          bash .github/scripts/deploy-helm.sh lint\n"
+            ),
+        ),
+    ),
+    "quality/security-false-positive-dispositions.json": (
+        (
+            (
+                b'        "hashed_secret_bytes": [\n'
+                b"          195,\n"
+                b"          36,\n"
+                b"          155,\n"
+                b"          230,\n"
+                b"          128,\n"
+                b"          229,\n"
+                b"          149,\n"
+                b"          18,\n"
+                b"          123,\n"
+                b"          78,\n"
+                b"          101,\n"
+                b"          228,\n"
+                b"          13,\n"
+                b"          196,\n"
+                b"          82,\n"
+                b"          233,\n"
+                b"          17,\n"
+                b"          13,\n"
+                b"          238,\n"
+                b"          43\n"
+                b"        ],\n"
+            ),
+            (
+                b'        "hashed_secret_bytes": [\n'
+                b"          114,\n"
+                b"          247,\n"
+                b"          135,\n"
+                b"          59,\n"
+                b"          249,\n"
+                b"          34,\n"
+                b"          8,\n"
+                b"          248,\n"
+                b"          251,\n"
+                b"          174,\n"
+                b"          68,\n"
+                b"          233,\n"
+                b"          34,\n"
+                b"          147,\n"
+                b"          194,\n"
+                b"          86,\n"
+                b"          226,\n"
+                b"          104,\n"
+                b"          51,\n"
+                b"          110\n"
+                b"        ],\n"
+            ),
+        ),
+    ),
+}
+
+
+_DEPLOYMAIL_ROWS_LEDGER = "quality/semgrep-dispositions.json"
+
+
+def _deploymail_companion_row(generation: int) -> bytes:
+    digest = _DEPLOYMAIL_PINS[".github/workflows/deploy.yml"][generation].hex()
+    return b'"sha256": "' + digest.encode() + b'"'
+
+
+def _deploymail_restore_companion_rows(actual: bytes, message: str) -> bytes:
+    current_row = _deploymail_companion_row(1)
+    predecessor_row = _deploymail_companion_row(0)
+    assert actual.count(current_row) == 3, message
+    assert actual.count(predecessor_row) == 0, message
+    return actual.replace(current_row, predecessor_row)
+
+
+def _deploymail_source_predecessor(path: str, actual: bytes) -> bytes:
+    pins = _DEPLOYMAIL_PINS.get(path)
+    if isinstance(actual, _ProjectedDigest) or pins is None:
+        return actual
+    previous, current = pins
+    digest = hashlib.sha256(actual).digest()
+    if digest == previous:
+        return actual
+    message = f"conditional disposition source file SHA-256 changed: {path}"
+    assert digest == current, message
+    restored = actual
+    if path == _DEPLOYMAIL_ROWS_LEDGER:
+        restored = _deploymail_restore_companion_rows(restored, message)
+    for current_fragment, predecessor_fragment in _DEPLOYMAIL_REVERSALS.get(path, ()):
+        assert restored.count(current_fragment) == 1, message
+        assert restored.count(predecessor_fragment) == 0, message
+        restored = restored.replace(current_fragment, predecessor_fragment, 1)
+    assert hashlib.sha256(restored).digest() == previous, message
+    return restored
+
+
+def _deploymail_source_if_current(path: str, actual: bytes) -> bytes:
+    if (
+        not isinstance(actual, _ProjectedDigest)
+        and path in _DEPLOYMAIL_PINS
+        and hashlib.sha256(actual).digest() == _DEPLOYMAIL_PINS[path][1]
+    ):
+        return _deploymail_source_predecessor(path, actual)
+    return actual
+
+
+def _deploymail_live_bytes(path: str) -> bytes:
+    return (_CLEANUP1212_ROOT / path).read_bytes()
+
+
+def test_deploymail_restores_the_exact_predecessors() -> None:
+    for path, (previous, current) in _DEPLOYMAIL_PINS.items():
+        live = _deploymail_live_bytes(path)
+        assert hashlib.sha256(live).digest() == current
+        restored = _deploymail_source_predecessor(path, live)
+        assert hashlib.sha256(restored).digest() == previous
+        assert _deploymail_source_predecessor(path, restored) == restored
+        assert _deploymail_source_if_current(path, live) == restored
+        assert _deploymail_source_if_current(path, restored) == restored
+        # An unknown generation passes through to the older layers unchanged.
+        assert _deploymail_source_if_current(path, live + b"\n") == live + b"\n"
+    assert _deploymail_source_predecessor("unrelated", b"same") == b"same"
+    assert _deploymail_source_if_current("unrelated", b"same") == b"same"
+
+
+def test_deploymail_layer_heads_the_source_chain() -> None:
+    # Every older layer sees the previous generation whatever path reaches it.
+    for path in _DEPLOYMAIL_PINS:
+        live = _deploymail_live_bytes(path)
+        restored = _deploymail_source_predecessor(path, live)
+        assert restored != live
+        for layer in (
+            _helmplatform_source_if_current,
+            _helmplatform_source_predecessor,
+            _kindedge_source_if_current,
+            _kindedge_source_predecessor,
+        ):
+            assert layer(path, live) == layer(path, restored)
+
+
+@pytest.mark.parametrize(
+    ("path", "index"),
+    [
+        (path, index)
+        for path in sorted(_DEPLOYMAIL_REVERSALS)
+        for index in range(len(_DEPLOYMAIL_REVERSALS[path]))
+    ],
+)
+@pytest.mark.parametrize("mutation", ["duplicate", "missing", "moved"])
+def test_deploymail_structural_checks_decide_for_a_pinned_edit(
+    path: str, index: int, mutation: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    actual = _deploymail_live_bytes(path)
+    current_fragment, predecessor_fragment = _DEPLOYMAIL_REVERSALS[path][index]
+    assert actual.count(current_fragment) == 1
+    if mutation == "duplicate":
+        changed = actual.replace(current_fragment, current_fragment * 2, 1)
+    elif mutation == "missing":
+        changed = actual.replace(current_fragment, b"", 1)
+    else:
+        changed = actual.replace(current_fragment, predecessor_fragment, 1)
+        changed += current_fragment
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _deploymail_source_predecessor(path, changed)
+    previous, _ = _DEPLOYMAIL_PINS[path]
+    # Pin the edited bytes as current so only the fragment checks decide.
+    monkeypatch.setitem(
+        _DEPLOYMAIL_PINS, path, (previous, hashlib.sha256(changed).digest())
+    )
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _deploymail_source_predecessor(path, changed)
+
+
+def test_deploymail_moves_all_companion_rows_together() -> None:
+    live = _deploymail_live_bytes(_DEPLOYMAIL_ROWS_LEDGER)
+    row = _deploymail_companion_row(1)
+    assert live.count(row) == 3
+    for changed in (live.replace(row, b"", 1), live + row):
+        with pytest.raises(AssertionError, match="SHA-256 changed"):
+            _deploymail_restore_companion_rows(changed, "SHA-256 changed")

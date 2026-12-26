@@ -407,6 +407,63 @@ def test_the_workflow_passes_the_variable_through_env_only() -> None:
         assert "MVP_TENANT_ID }}" not in str(step.get("run", "")), step.get("name")
 
 
+def _bash_array(script: str, name: str) -> list[str]:
+    match = re.search(rf"^[ \t]*{name}=\(\n(.*?)\n[ \t]*\)$", script, re.S | re.M)
+    assert match, name
+    return match.group(1).split()
+
+
+def test_every_input_the_script_requires_reaches_every_step_that_runs_it() -> None:
+    script = SCRIPT.read_text(encoding="utf-8")
+    release = _bash_array(script, "release_required")
+    # The runner itself sets the GITHUB_* names.
+    required = {
+        name
+        for name in [*_bash_array(script, "required"), *release]
+        if not name.startswith("GITHUB_")
+    }
+    workflow = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
+    inherited = set(workflow.get("env", {}))
+    inherited |= set(workflow["jobs"]["deploy"].get("env", {}))
+    callers = [
+        step
+        for step in _deploy_steps()
+        if "bash .github/scripts/deploy-helm.sh" in str(step.get("run", ""))
+    ]
+    early = _step("Validate deployment contract")
+    for step in [*callers, early]:
+        missing = sorted(required - inherited - set(step["env"]))
+        assert missing == [], step["name"]
+    # The first step of the release names a missing setting before any tool runs.
+    assert set(release) - set(_bash_array(early["run"], "required")) == set()
+
+
+def test_mail_and_push_settings_come_from_environment_variables() -> None:
+    needed = ("SMTP_HOST", "MAIL_FROM")
+    optional = (
+        "SMTP_PORT",
+        "SMTP_SECURITY",
+        "SMTP_USER",
+        "SMTP_EGRESS_CIDRS",
+        "VAPID_PUBLIC_KEY",
+        "VAPID_SUBJECT",
+    )
+    callers = [
+        step
+        for step in _deploy_steps()
+        if "bash .github/scripts/deploy-helm.sh" in str(step.get("run", ""))
+    ]
+    for step in callers:
+        for name in (*needed, *optional):
+            assert step["env"].get(name) == f"${{{{ vars.{name} }}}}", step["name"]
+    early = _step("Validate deployment contract")["env"]
+    for name in needed:
+        assert early.get(name) == f"${{{{ vars.{name} }}}}"
+    text = WORKFLOW.read_text(encoding="utf-8")
+    for name in (*needed, *optional):
+        assert f"secrets.{name}" not in text
+
+
 def test_the_early_check_runs_before_tools_or_the_deploy_role_are_touched() -> None:
     names = [step.get("name", "") for step in _deploy_steps()]
     early = names.index("Validate deployment contract")
