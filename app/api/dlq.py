@@ -214,6 +214,7 @@ async def trigger_dlq_replay(
             batch_size=request.batch_size,
             circuit_breaker=cb,
             force=request.force,
+            commit_each_batch=True,
         )
         await db.commit()
 

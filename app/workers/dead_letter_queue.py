@@ -678,6 +678,7 @@ class DeadLetterQueue:
         max_backoff_seconds: int = 3600,
         jitter: float = 0.5,
         force: bool = False,
+        commit_each_batch: bool = False,
     ) -> tuple[int, int]:
         """
         Automated recovery replay engine for DB-backed DeadLetterJob records.
@@ -833,6 +834,8 @@ class DeadLetterQueue:
                         # processed; circuit-breaker denial uses ``break`` and
                         # exits replay without flushing a partial batch.
                         await self.session.flush()
+                        if commit_each_batch:
+                            await self.session.commit()
                         continue
                     break
             finally:
