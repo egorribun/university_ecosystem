@@ -56,7 +56,8 @@ export function useAuthBootstrapQueryGate(client: QueryClient, queryKey: QueryKe
       return
     // Query's reconnect can resume before React applies the disabled state.
     void client.cancelQueries({ queryKey, exact: true })
-    void client.invalidateQueries({ queryKey, exact: true, refetchType: "none" })
+    // Mark it stale without a refetch: this very barrier would cancel that one.
+    client.getQueryCache().find({ queryKey, exact: true })?.invalidate()
     throw new CancelledError({ revert: true })
   }, [client, committed, queryKey])
   return { blocked: pending && online, cancelIfBlocked }

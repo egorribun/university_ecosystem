@@ -67,9 +67,7 @@ class GeolocationService:
             return LocationInfo()
 
         try:
-            from typing import cast
-
-            record = cast(dict[str, Any], self.reader.get(ip_address))
+            record: Any = self.reader.get(ip_address)
             if not record:
                 return LocationInfo()
 

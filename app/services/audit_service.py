@@ -434,7 +434,7 @@ class SecureAuditService:
         keys = [part.strip() for part in value.split(",") if part.strip()]
         if not keys:
             raise ValueError("AUDIT_LOG_SECRET must not be empty")
-        return [key.encode("utf-8") for key in keys]
+        return [key.encode() for key in keys]
 
     def _compute_signature(
         self, log: DataAccessLog | DataAccessLogDTO, *, key: bytes | None = None
@@ -442,7 +442,7 @@ class SecureAuditService:
         """Sign all persisted audit-log fields covered by the v2 scheme."""
         data = self._signature_payload_v2(log)
         signing_key = key or self._primary_key
-        digest = hmac.new(signing_key, data.encode("utf-8"), sha256).hexdigest()
+        digest = hmac.new(signing_key, data.encode(), sha256).hexdigest()
         return f"{_AUDIT_LOG_SIGNATURE_V2_PREFIX}{digest}"
 
     @staticmethod
@@ -525,7 +525,7 @@ class SecureAuditService:
         """Compute the historical v1 signature for compatibility verification."""
         data = self._legacy_signature_payload(log)
         signing_key = key or self._primary_key
-        return hmac.new(signing_key, data.encode("utf-8"), sha256).hexdigest()
+        return hmac.new(signing_key, data.encode(), sha256).hexdigest()
 
     def _matching_key_for_payload(
         self,
@@ -538,7 +538,7 @@ class SecureAuditService:
         try:
             import rust_ext
 
-            keys_str = [key.decode("utf-8") for key in self._signing_keys]
+            keys_str = [key.decode() for key in self._signing_keys]
             rust_valid = cast(Any, rust_ext).verify_audit_signature(
                 keys_str, data, digest
             )
@@ -553,9 +553,7 @@ class SecureAuditService:
             elif scheme == "legacy_pipe_v1":
                 expected = self._compute_legacy_signature(log, key=signing_key)
             else:
-                expected = hmac.new(
-                    signing_key, data.encode("utf-8"), sha256
-                ).hexdigest()
+                expected = hmac.new(signing_key, data.encode(), sha256).hexdigest()
             return hmac.compare_digest(digest, expected)
 
         if rust_valid:
@@ -574,7 +572,7 @@ class SecureAuditService:
     def _python_matching_key_for_payload(self, data: str, digest: str) -> bytes | None:
         """Find a candidate legacy encoding using constant-time HMAC comparison."""
         for signing_key in self._signing_keys:
-            expected = hmac.new(signing_key, data.encode("utf-8"), sha256).hexdigest()
+            expected = hmac.new(signing_key, data.encode(), sha256).hexdigest()
             if hmac.compare_digest(digest, expected):
                 return signing_key
         return None
@@ -640,28 +638,28 @@ class SecureAuditService:
         self, log: DataAccessLog | DataAccessLogDTO
     ) -> AuditSignatureStatus:
         """Verify a signature and disclose precisely which fields it covers."""
-        key, scheme = self._find_valid_signature(log)
-        is_valid = key is not None and scheme is not None
+        _key, scheme = self._find_valid_signature(log)
+        is_valid = scheme is not None
         ambiguous_fields: set[str] = set()
-        if key is not None and scheme is not None:
+        if scheme is not None:
             resolved_scheme = scheme
             if scheme == "canonical_v2":
                 authenticated: tuple[str, ...] = _AUDIT_LOG_PERSISTED_FIELDS
                 ambiguous_fields.update(
                     field
                     for field in _AUDIT_LOG_NULL_EMPTY_COLLISION_FIELDS
-                    if getattr(log, field, None) in (None, "")
+                    if getattr(log, field) in (None, "")
                 )
             elif scheme == "legacy_json_array_v1":
                 authenticated = _AUDIT_LOG_JSON_ARRAY_V1_FIELDS
-                if getattr(log, "resource_id", None) in (None, ""):
+                if log.resource_id in (None, ""):
                     # The historical batch writer normalized both values to JSON
                     # null, so this stored value cannot distinguish them.
                     ambiguous_fields.add("resource_id")
             else:
                 authenticated = _AUDIT_LOG_PIPE_V1_FIELDS
                 for field in ("resource_id", "ip_address"):
-                    if getattr(log, field, None) in (None, ""):
+                    if getattr(log, field) in (None, ""):
                         ambiguous_fields.add(field)
                 if any(
                     isinstance(value := getattr(log, field, None), str) and "|" in value
@@ -791,7 +789,7 @@ class SecureAuditService:
     @staticmethod
     def signature_covers_metadata(log: DataAccessLog | DataAccessLogDTO) -> bool:
         """Whether this signature version authenticates context and user agent."""
-        return str(log.signature or "").startswith(_AUDIT_LOG_SIGNATURE_V2_PREFIX)
+        return str(log.signature).startswith(_AUDIT_LOG_SIGNATURE_V2_PREFIX)
 
     @staticmethod
     def canonicalize_event_payload(
@@ -860,7 +858,7 @@ class SecureAuditService:
         """Compute HMAC-SHA256 hash for an event link in the chain."""
         data = f"{prev_hash}|{canonical_payload}|{timestamp_iso}"
         signing_key = key or self._primary_key
-        return hmac.new(signing_key, data.encode("utf-8"), sha256).hexdigest()
+        return hmac.new(signing_key, data.encode(), sha256).hexdigest()
 
     @staticmethod
     def _chain_lock_id(aggregate_type: str, aggregate_id: str) -> int:
@@ -868,7 +866,7 @@ class SecureAuditService:
         lock_identity = json.dumps(
             ["audit-domain-event-chain", aggregate_type, aggregate_id],
             separators=(",", ":"),
-        ).encode("utf-8")
+        ).encode()
         return int.from_bytes(
             sha256(lock_identity).digest()[:8], byteorder="big", signed=True
         )
@@ -1158,7 +1156,7 @@ class SecureAuditService:
 
             if hasattr(rust_ext, "verify_event_chain"):
                 keys_str = [
-                    k.decode("utf-8") if isinstance(k, bytes) else str(k)
+                    k.decode() if isinstance(k, bytes) else str(k)
                     for k in self._signing_keys
                 ]
                 for agg_key, agg_events in events_by_aggregate.items():
@@ -1184,7 +1182,7 @@ class SecureAuditService:
                                 event.prev_hash,
                                 canonical,
                                 created_iso,
-                                event.hash or "",
+                                event.hash,
                             )
                         )
 
