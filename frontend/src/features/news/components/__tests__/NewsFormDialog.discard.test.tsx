@@ -2,7 +2,7 @@ import type * as FocusTrap from "focus-trap"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
-import type { ComponentProps } from "react"
+import { useState, type ComponentProps } from "react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 const mocks = vi.hoisted(() => ({
@@ -190,6 +190,34 @@ describe("closing the news creation form", () => {
 
     await user.keyboard("{Escape}")
     expectDiscardPrompt()
+  })
+
+  it("gives the focus back to the button that opened the form once discarded", async () => {
+    const user = userEvent.setup()
+    function Page() {
+      const [open, setOpen] = useState(false)
+      return (
+        <>
+          <button type="button" onClick={() => setOpen(true)}>
+            add news
+          </button>
+          <NewsFormDialog open={open} onClose={() => setOpen(false)} />
+        </>
+      )
+    }
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <Page />
+      </QueryClientProvider>
+    )
+    await user.click(button("add news"))
+    await user.type(field("title"), "Draft title")
+    await user.keyboard("{Escape}")
+
+    await user.click(button("common:buttons.discardChanges"))
+
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
+    await waitFor(() => expect(button("add news")).toHaveFocus())
   })
 
   it("closes without creating news when changes are discarded", async () => {

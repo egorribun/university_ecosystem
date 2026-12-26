@@ -143,4 +143,27 @@ describe("useDiscardConfirmation", () => {
     expect(question()).not.toBeInTheDocument()
     expect(onClose).not.toHaveBeenCalled()
   })
+
+  it("ignores a second confirm from an exiting dialog so reopening stays open", () => {
+    const firstClose = vi.fn()
+    const secondClose = vi.fn()
+    const { result, rerender } = renderHook(
+      ({ open, onClose }) => useDiscardConfirmation({ open, dirty: true, onClose }),
+      { initialProps: { open: true, onClose: firstClose } }
+    )
+
+    act(() => result.current.requestClose())
+    expect(result.current.confirmation.props.open).toBe(true)
+    const staleConfirm = result.current.confirmation.props.onConfirm
+
+    act(() => staleConfirm())
+    expect(firstClose).toHaveBeenCalledOnce()
+    expect(result.current.confirmation.props.open).toBe(false)
+
+    rerender({ open: false, onClose: firstClose })
+    act(() => staleConfirm())
+
+    rerender({ open: true, onClose: secondClose })
+    expect(secondClose).not.toHaveBeenCalled()
+  })
 })

@@ -1,4 +1,4 @@
-import { useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { useTranslation } from "react-i18next"
 
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog"
@@ -29,6 +29,17 @@ export function useDiscardConfirmation({
   // A form closed from outside takes its question along.
   if (asking && !open) setAsking(false)
 
+  // The form is closed only after the question is gone. Closed in one step, the
+  // question's focus trap would cancel the form's return of focus to its opener.
+  const askingRef = useRef(false)
+  const discardedRef = useRef(false)
+  useEffect(() => {
+    askingRef.current = asking
+    if (asking || !discardedRef.current) return
+    discardedRef.current = false
+    onClose()
+  }, [asking, onClose])
+
   const keepEditing = () => setAsking(false)
   const requestClose = () => {
     if (locked) return
@@ -45,8 +56,9 @@ export function useDiscardConfirmation({
       confirmText={t("common:buttons.discardChanges")}
       cancelText={t("common:buttons.keepEditing")}
       onConfirm={() => {
+        if (!askingRef.current) return
+        discardedRef.current = true
         setAsking(false)
-        onClose()
       }}
       onCancel={keepEditing}
     />

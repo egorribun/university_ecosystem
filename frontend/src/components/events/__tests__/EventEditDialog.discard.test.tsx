@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
+import { useState } from "react"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
 const mocks = vi.hoisted(() => ({ patch: vi.fn(), uploadEventImage: vi.fn() }))
@@ -112,6 +113,40 @@ describe("closing the event edit form", () => {
     expect(onClose).toHaveBeenCalledOnce()
     expect(mocks.patch).not.toHaveBeenCalled()
     expect(field("speaker")).toHaveValue("Dr. Ivanova")
+  })
+
+  it("gives the focus back to the button that opened the editor once discarded", async () => {
+    const user = userEvent.setup()
+    function Page() {
+      const [open, setOpen] = useState(false)
+      return (
+        <>
+          <button type="button" onClick={() => setOpen(true)}>
+            edit event
+          </button>
+          <EventDetailEditDialog
+            open={open}
+            event={event}
+            onClose={() => setOpen(false)}
+            onSuccess={vi.fn()}
+            onError={vi.fn()}
+          />
+        </>
+      )
+    }
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <Page />
+      </QueryClientProvider>
+    )
+    await user.click(button("edit event"))
+    await user.type(field("speaker"), "!")
+    await user.keyboard("{Escape}")
+
+    await user.click(button("common:buttons.discardChanges"))
+
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
+    await waitFor(() => expect(button("edit event")).toHaveFocus())
   })
 
   it("asks about a picked image", async () => {

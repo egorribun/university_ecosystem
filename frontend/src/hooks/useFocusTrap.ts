@@ -85,6 +85,8 @@ export default function useFocusTrap<T extends HTMLElement>({
       allowOutsideClick,
       escapeDeactivates: answersEscape
         ? (event) => {
+            // Something inside, such as an open list, has answered this one.
+            if (event.defaultPrevented) return false
             event.preventDefault()
             escapeRef.current!()
             return false

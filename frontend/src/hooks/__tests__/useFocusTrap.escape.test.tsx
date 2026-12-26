@@ -70,6 +70,32 @@ describe("useFocusTrap onEscape", () => {
     expect(seen).toHaveBeenCalledExactlyOnceWith(true)
   })
 
+  it("leaves an Escape that something inside has already taken", async () => {
+    const user = userEvent.setup()
+    const onEscape = vi.fn()
+    function Harness() {
+      const ref = useFocusTrap<HTMLDivElement>({ active: true, onEscape })
+      return (
+        <div ref={ref}>
+          <button
+            type="button"
+            onKeyDown={(event) => {
+              if (event.key === "Escape") event.preventDefault()
+            }}
+          >
+            open list
+          </button>
+        </div>
+      )
+    }
+    render(<Harness />)
+    await waitFor(() => expect(screen.getByRole("button", { name: "open list" })).toHaveFocus())
+
+    await user.keyboard("{Escape}")
+
+    expect(onEscape).not.toHaveBeenCalled()
+  })
+
   it("calls the newest answer after a rerender", async () => {
     const user = userEvent.setup()
     const earlier = vi.fn()
