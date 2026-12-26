@@ -49,25 +49,6 @@ def _upload() -> MagicMock:
 
 
 @pytest.mark.asyncio
-async def test_upload_cover_success_without_old_cover():
-    user = SimpleNamespace(id=uuid4(), profile=SimpleNamespace(cover_url=None))
-    uow = _uow(user)
-
-    with (
-        patch(
-            "app.services.user.media_service.save_upload",
-            new=AsyncMock(return_value="new-cover"),
-        ),
-        patch("app.services.user.media_service.update_user_attributes") as update,
-    ):
-        result = await UserMediaService(uow).upload_cover(user.id, _upload())
-
-    assert result.id == user.id
-    update.assert_called_once_with(user, {"cover_url": "new-cover"})
-    uow.commit.assert_awaited_once()
-
-
-@pytest.mark.asyncio
 async def test_upload_avatar_success_without_old_avatar():
     user = SimpleNamespace(id=uuid4(), profile=SimpleNamespace(avatar_url=None))
     uow = _uow(user)
@@ -110,15 +91,15 @@ async def test_upload_avatar_rolls_back_and_deletes_new_file_on_failure():
 
 
 @pytest.mark.asyncio
-async def test_upload_cover_retains_old_cover_and_cleans_new_after_rollback():
-    user = SimpleNamespace(id=uuid4(), profile=SimpleNamespace(cover_url="old-cover"))
+async def test_upload_avatar_retains_old_avatar_and_cleans_new_after_rollback():
+    user = SimpleNamespace(id=uuid4(), profile=SimpleNamespace(avatar_url="old-avatar"))
     uow = _uow(user)
     delete = AsyncMock()
 
     with (
         patch(
             "app.services.user.media_service.save_upload",
-            new=AsyncMock(return_value="new-cover"),
+            new=AsyncMock(return_value="new-avatar"),
         ),
         patch("app.services.user.media_service.delete_static_file", new=delete),
         patch(
@@ -127,17 +108,17 @@ async def test_upload_cover_retains_old_cover_and_cleans_new_after_rollback():
         ),
     ):
         with pytest.raises(RuntimeError):
-            await UserMediaService(uow).upload_cover(user.id, _upload())
+            await UserMediaService(uow).upload_avatar(user.id, _upload())
 
     uow.rollback.assert_awaited_once()
-    delete.assert_awaited_once_with("new-cover", owner_id=user.id, media_kind="cover")
-    assert all(call.args[0] != "old-cover" for call in delete.await_args_list)
+    delete.assert_awaited_once_with("new-avatar", owner_id=user.id, media_kind="avatar")
+    assert all(call.args[0] != "old-avatar" for call in delete.await_args_list)
 
 
 @pytest.mark.asyncio
-async def test_delete_cover_commits_before_deleting_and_avatar_not_found():
+async def test_delete_avatar_commits_before_deleting_and_reports_a_missing_user():
     events = []
-    user = SimpleNamespace(id=uuid4(), profile=SimpleNamespace(cover_url="old-cover"))
+    user = SimpleNamespace(id=uuid4(), profile=SimpleNamespace(avatar_url="old-avatar"))
     uow = _uow(user)
     uow.commit.side_effect = lambda: events.append("commit")
 
@@ -151,28 +132,22 @@ async def test_delete_cover_commits_before_deleting_and_avatar_not_found():
         ) as delete,
         patch("app.services.user.media_service.update_user_attributes") as update,
     ):
-        result = await UserMediaService(uow).delete_cover(user.id)
+        result = await UserMediaService(uow).delete_avatar(user.id)
 
     assert result.id == user.id
-    delete.assert_awaited_once_with("old-cover", owner_id=user.id, media_kind="cover")
+    delete.assert_awaited_once_with("old-avatar", owner_id=user.id, media_kind="avatar")
     assert events == ["commit", "delete"]
     uow.users.db.execute.assert_awaited_once()
-    update.assert_called_once_with(user, {"cover_url": None})
+    update.assert_called_once_with(user, {"avatar_url": None})
 
     missing_uow = _uow(None)
     with pytest.raises(EntityNotFound):
-        await UserMediaService(missing_uow).upload_cover(uuid4(), _upload())
-    with pytest.raises(EntityNotFound):
         await UserMediaService(missing_uow).delete_avatar(uuid4())
-    with pytest.raises(EntityNotFound):
-        await UserMediaService(missing_uow).delete_cover(uuid4())
 
 
 @pytest.mark.asyncio
-async def test_delete_avatar_and_cover_without_existing_files():
-    user = SimpleNamespace(
-        id=uuid4(), profile=SimpleNamespace(avatar_url=None, cover_url=None)
-    )
+async def test_delete_avatar_without_an_existing_file():
+    user = SimpleNamespace(id=uuid4(), profile=SimpleNamespace(avatar_url=None))
     uow = _uow(user)
     with (
         patch(
@@ -181,7 +156,6 @@ async def test_delete_avatar_and_cover_without_existing_files():
         patch("app.services.user.media_service.update_user_attributes"),
     ):
         await UserMediaService(uow).delete_avatar(user.id)
-        await UserMediaService(uow).delete_cover(user.id)
 
     delete.assert_not_awaited()
 
@@ -214,7 +188,7 @@ async def test_avatar_paths_handle_missing_and_existing_avatar_files():
 @pytest.mark.parametrize("media_kind", ["avatar", "cover"])
 @pytest.mark.parametrize("asset_owner", ["current", "foreign", "legacy"])
 @pytest.mark.parametrize("referenced", [False, True])
-async def test_media_replacement_deletes_only_unreferenced_current_users_asset(
+async def test_media_cleanup_deletes_only_unreferenced_current_users_asset(
     tmp_path, monkeypatch, media_kind, asset_owner, referenced
 ):
     owner_id = uuid4()
@@ -247,8 +221,15 @@ async def test_media_replacement_deletes_only_unreferenced_current_users_asset(
         ),
         patch("app.services.user.media_service.update_user_attributes"),
     ):
-        upload_method = getattr(UserMediaService(uow), f"upload_{media_kind}")
-        await upload_method(user.id, _upload())
+        service = UserMediaService(uow)
+        # A new avatar replaces the old one; a cover goes only with its account.
+        actions = {
+            "avatar": lambda: service.upload_avatar(user.id, _upload()),
+            "cover": lambda: service.cleanup_anonymized_profile_media(
+                owner_id, avatar_url=None, cover_url=file_url
+            ),
+        }
+        await actions[media_kind]()
 
     assert asset_path.exists() == (asset_owner != "current" or referenced)
     uow.users.db.execute.assert_awaited_once()
@@ -501,9 +482,7 @@ async def test_cleanup_anonymized_profile_media_passes_exact_arguments() -> None
 
 
 @pytest.mark.asyncio
-async def test_commit_profile_media_change_preserves_traceback_and_guards_cleanup() -> (
-    None
-):
+async def test_commit_avatar_change_preserves_traceback_and_guards_cleanup() -> None:
     db_user = SimpleNamespace(id=OWNER_ID, profile=None)
 
     # Commit fails, rollback succeeds, failure cleanup raises.
@@ -520,13 +499,11 @@ async def test_commit_profile_media_change_preserves_traceback_and_guards_cleanu
         captured_log_events(media_service) as events,
     ):
         with pytest.raises(RuntimeError, match=r"^commit-boom$") as exc_info:
-            await service_a._commit_profile_media_change(
+            await service_a._commit_avatar_change(
                 db_user,
                 OWNER_ID,
-                field_name="avatar_url",
                 new_url=AVATAR_URL,
                 old_url=None,
-                media_kind="avatar",
                 cleanup_on_failure_url=AVATAR_URL,
             )
     assert uow_a.rolled_back is True
@@ -553,13 +530,11 @@ async def test_commit_profile_media_change_preserves_traceback_and_guards_cleanu
         captured_log_events(media_service) as events,
     ):
         with pytest.raises(RuntimeError, match=r"^commit-boom$"):
-            await service_b._commit_profile_media_change(
+            await service_b._commit_avatar_change(
                 db_user,
                 OWNER_ID,
-                field_name="avatar_url",
                 new_url=AVATAR_URL,
                 old_url=None,
-                media_kind="avatar",
                 cleanup_on_failure_url=AVATAR_URL,
             )
     assert cleanup_mock.await_count == 0
@@ -577,13 +552,11 @@ async def test_commit_profile_media_change_preserves_traceback_and_guards_cleanu
         patch.object(media_service, "update_user_attributes"),
         patch.object(service_c, "_cleanup_after_commit", new=after_commit_mock),
     ):
-        await service_c._commit_profile_media_change(
+        await service_c._commit_avatar_change(
             db_user,
             OWNER_ID,
-            field_name="avatar_url",
             new_url=AVATAR_URL,
             old_url=None,
-            media_kind="avatar",
             cleanup_on_failure_url=AVATAR_URL,
         )
     assert uow_c.committed is True
@@ -598,9 +571,7 @@ async def test_upload_and_delete_media_missing_user_raise_exact_entity_not_found
     upload = _make_upload()
     operations: list[Callable[[UserMediaService], Awaitable[object]]] = [
         lambda svc: svc.upload_avatar(actor, upload),
-        lambda svc: svc.upload_cover(actor, upload),
         lambda svc: svc.delete_avatar(actor),
-        lambda svc: svc.delete_cover(actor),
     ]
     for operation in operations:
         repo = _FakeRepo(user=None)
@@ -613,7 +584,7 @@ async def test_upload_and_delete_media_missing_user_raise_exact_entity_not_found
 
 
 @pytest.mark.asyncio
-async def test_upload_cover_and_deletes_handle_missing_profile_and_forward_args() -> (
+async def test_upload_and_delete_avatar_handle_missing_profile_and_forward_args() -> (
     None
 ):
     actor = SimpleNamespace(id=OWNER_ID)
@@ -622,28 +593,25 @@ async def test_upload_cover_and_deletes_handle_missing_profile_and_forward_args(
     repo = _FakeRepo(user=db_user, dto=expected_dto)
     service = UserMediaService(_FakeUoW(repo))
     upload = _make_upload()
-    save_mock = AsyncMock(return_value=COVER_URL)
+    save_mock = AsyncMock(return_value=AVATAR_URL)
 
     with (
         patch.object(media_service, "save_upload", new=save_mock),
         patch.object(media_service, "update_user_attributes"),
         patch.object(service, "_cleanup_after_commit", new=AsyncMock()),
     ):
-        assert await service.upload_cover(actor, upload) is expected_dto
+        assert await service.upload_avatar(actor, upload) is expected_dto
         assert await service.delete_avatar(actor) is expected_dto
-        assert await service.delete_cover(actor) is expected_dto
 
-    save_mock.assert_awaited_once_with(upload, "covers", f"user_{OWNER_ID}_cover")
-    assert repo.dto_inputs == [db_user, db_user, db_user]
+    save_mock.assert_awaited_once_with(upload, "avatars", f"user_{OWNER_ID}_avatar")
+    assert repo.dto_inputs == [db_user, db_user]
 
 
-@pytest.mark.parametrize("media_kind", ["avatar", "cover"])
 async def test_profile_media_is_replaced_and_removed_with_its_stored_file(
     db_session: AsyncSession,
     user_factory: Callable[[], Awaitable[models.User]],
     tmp_path,
     monkeypatch: pytest.MonkeyPatch,
-    media_kind: str,
 ) -> None:
     owner = await user_factory()
     owner_id = owner.id
@@ -653,7 +621,7 @@ async def test_profile_media_is_replaced_and_removed_with_its_stored_file(
         "_get_storage_backend",
         lambda: StaticFSStorage(tmp_path, base_url="/static"),
     )
-    directory = f"{media_kind}s"
+    directory = "avatars"
     (tmp_path / directory).mkdir()
     stored: list[tuple[str, str]] = []
 
@@ -667,43 +635,40 @@ async def test_profile_media_is_replaced_and_removed_with_its_stored_file(
         return sorted(path.name[-36:] for path in (tmp_path / directory).iterdir())
 
     async def saved_url() -> str | None:
-        column = getattr(models.UserProfile, f"{media_kind}_url")
         return await db_session.scalar(
-            select(column).where(models.UserProfile.user_id == owner_id)
+            select(models.UserProfile.avatar_url).where(
+                models.UserProfile.user_id == owner_id
+            )
         )
 
     monkeypatch.setattr(media_service, "save_upload", store)
     service = UserMediaService(uow_from_session(db_session))
-    upload = getattr(service, f"upload_{media_kind}")
-    remove = getattr(service, f"delete_{media_kind}")
     actor = SimpleNamespace(id=owner_id)
 
-    first = await upload(actor, _make_upload())
-    second = await upload(actor, _make_upload())
+    first = await service.upload_avatar(actor, _make_upload())
+    second = await service.upload_avatar(actor, _make_upload())
 
-    prefix = f"user_{owner_id}_{media_kind}"
+    prefix = f"user_{owner_id}_avatar"
     assert stored == [(directory, prefix)] * 2
     assert first.id == second.id == owner_id
     assert files() == [f"{'2' * 32}.png"]
     url = f"/static/{directory}/{prefix}_{'2' * 32}.png"
-    # The returned account carries the new avatar; covers are not part of it.
-    assert media_kind != "avatar" or second.avatar_url == url
+    assert second.avatar_url == url
     assert await saved_url() == url
 
-    removed = await remove(actor)
+    removed = await service.delete_avatar(actor)
 
     assert removed.id == owner_id
-    assert media_kind != "avatar" or removed.avatar_url is None
+    assert removed.avatar_url is None
     assert await saved_url() is None
     assert files() == []
 
 
-@pytest.mark.parametrize("media_kind", ["avatar", "cover"])
 async def test_failed_removal_collects_a_file_that_nothing_references(
-    tmp_path, monkeypatch: pytest.MonkeyPatch, media_kind: str
+    tmp_path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The reference check decides; the failed change itself keeps the file."""
-    path = tmp_path / f"{media_kind}s" / f"user_{OWNER_ID}_{media_kind}_{'a' * 32}.png"
+    path = tmp_path / "avatars" / f"user_{OWNER_ID}_avatar_{'a' * 32}.png"
     path.parent.mkdir()
     path.write_bytes(b"profile media")
     monkeypatch.setattr(
@@ -712,16 +677,14 @@ async def test_failed_removal_collects_a_file_that_nothing_references(
         lambda: StaticFSStorage(tmp_path, base_url="/static"),
     )
     monkeypatch.setattr(media_service, "update_user_attributes", lambda *_: None)
-    profile = SimpleNamespace(
-        **{f"{media_kind}_url": f"/static/{media_kind}s/{path.name}"}
-    )
+    profile = SimpleNamespace(avatar_url=f"/static/avatars/{path.name}")
     user = SimpleNamespace(id=OWNER_ID, profile=profile)
     service = UserMediaService(
         _FakeUoW(_FakeRepo(user=user), commit_raiser=_commit_boom)
     )
 
     with pytest.raises(RuntimeError, match=r"^commit-boom$"):
-        await getattr(service, f"delete_{media_kind}")(SimpleNamespace(id=OWNER_ID))
+        await service.delete_avatar(SimpleNamespace(id=OWNER_ID))
 
     assert not path.exists()
 

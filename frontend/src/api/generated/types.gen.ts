@@ -330,16 +330,6 @@ export type BodyUploadAvatarApiV1UsersMeAvatarPost = {
 }
 
 /**
- * Body_upload_cover_api_v1_users_me_cover_post
- */
-export type BodyUploadCoverApiV1UsersMeCoverPost = {
-  /**
-   * File
-   */
-  file: Blob | File
-}
-
-/**
  * Body_upload_event_file_api_v1_events__event_id__upload_file_post
  */
 export type BodyUploadEventFileApiV1EventsEventIdUploadFilePost = {
@@ -7941,65 +7931,6 @@ export type UploadAvatarApiV1UsersMeAvatarPostResponses = {
 
 export type UploadAvatarApiV1UsersMeAvatarPostResponse =
   UploadAvatarApiV1UsersMeAvatarPostResponses[keyof UploadAvatarApiV1UsersMeAvatarPostResponses]
-
-export type DeleteCoverApiV1UsersMeCoverDeleteData = {
-  body?: never
-  path?: never
-  query?: never
-  url: "/api/v1/users/me/cover"
-}
-
-export type DeleteCoverApiV1UsersMeCoverDeleteErrors = {
-  /**
-   * Not authenticated, or the session is invalid or expired
-   */
-  401: unknown
-  /**
-   * The CSRF token is missing or does not match the cookie
-   */
-  403: unknown
-  /**
-   * Rate limit exceeded; retry after the Retry-After interval
-   */
-  429: unknown
-}
-
-export type DeleteCoverApiV1UsersMeCoverDeleteResponses = {
-  /**
-   * Successful Response
-   */
-  200: UserOut
-}
-
-export type DeleteCoverApiV1UsersMeCoverDeleteResponse =
-  DeleteCoverApiV1UsersMeCoverDeleteResponses[keyof DeleteCoverApiV1UsersMeCoverDeleteResponses]
-
-export type UploadCoverApiV1UsersMeCoverPostData = {
-  body: BodyUploadCoverApiV1UsersMeCoverPost
-  path?: never
-  query?: never
-  url: "/api/v1/users/me/cover"
-}
-
-export type UploadCoverApiV1UsersMeCoverPostErrors = {
-  /**
-   * Validation Error
-   */
-  422: HttpValidationError
-}
-
-export type UploadCoverApiV1UsersMeCoverPostError =
-  UploadCoverApiV1UsersMeCoverPostErrors[keyof UploadCoverApiV1UsersMeCoverPostErrors]
-
-export type UploadCoverApiV1UsersMeCoverPostResponses = {
-  /**
-   * Successful Response
-   */
-  200: UserOut
-}
-
-export type UploadCoverApiV1UsersMeCoverPostResponse =
-  UploadCoverApiV1UsersMeCoverPostResponses[keyof UploadCoverApiV1UsersMeCoverPostResponses]
 
 export type DeleteCurrentUserAccountApiV1UsersMeDeletePostData = {
   body: DataDeletionRequest

@@ -606,20 +606,6 @@
         "title": "Body_upload_avatar_api_v1_users_me_avatar_post",
         "type": "object"
       },
-      "Body_upload_cover_api_v1_users_me_cover_post": {
-        "properties": {
-          "file": {
-            "contentMediaType": "application/octet-stream",
-            "title": "File",
-            "type": "string"
-          }
-        },
-        "required": [
-          "file"
-        ],
-        "title": "Body_upload_cover_api_v1_users_me_cover_post",
-        "type": "object"
-      },
       "Body_upload_event_file_api_v1_events__event_id__upload_file_post": {
         "properties": {
           "file": {
@@ -14281,87 +14267,6 @@
           }
         ],
         "summary": "Upload Avatar",
-        "tags": [
-          "users"
-        ]
-      }
-    },
-    "/api/v1/users/me/cover": {
-      "delete": {
-        "description": "Delete Cover",
-        "operationId": "delete_cover_api_v1_users_me_cover_delete",
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/UserOut"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "401": {
-            "description": "Not authenticated, or the session is invalid or expired"
-          },
-          "403": {
-            "description": "The CSRF token is missing or does not match the cookie"
-          },
-          "429": {
-            "description": "Rate limit exceeded; retry after the Retry-After interval"
-          }
-        },
-        "security": [
-          {
-            "OAuth2PasswordBearer": []
-          }
-        ],
-        "summary": "Delete Cover",
-        "tags": [
-          "users"
-        ]
-      },
-      "post": {
-        "description": "Upload Cover",
-        "operationId": "upload_cover_api_v1_users_me_cover_post",
-        "requestBody": {
-          "content": {
-            "multipart/form-data": {
-              "schema": {
-                "$ref": "#/components/schemas/Body_upload_cover_api_v1_users_me_cover_post"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/UserOut"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "security": [
-          {
-            "OAuth2PasswordBearer": []
-          }
-        ],
-        "summary": "Upload Cover",
         "tags": [
           "users"
         ]

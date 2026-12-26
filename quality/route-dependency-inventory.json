@@ -1479,19 +1479,6 @@
     },
     {
       "dishka_dependencies": [
-        "app.api.deps.auth.get_current_user_auth_dto"
-      ],
-      "dishka_signals": [
-        "FromDishka[AsyncDatabaseSession]",
-        "FromDishka[UserMediaService]",
-        "inject"
-      ],
-      "id": "app.api.users:delete_cover:DELETE:/me/cover",
-      "legacy_dependencies": [],
-      "ownership": "canonical_dishka"
-    },
-    {
-      "dishka_dependencies": [
         "app.api.deps.auth.get_current_user_auth_dto",
         "app.api.deps.auth.require_fresh_mfa"
       ],
@@ -1621,19 +1608,6 @@
         "inject"
       ],
       "id": "app.api.users:upload_avatar:POST:/me/avatar",
-      "legacy_dependencies": [],
-      "ownership": "canonical_dishka"
-    },
-    {
-      "dishka_dependencies": [
-        "app.api.deps.auth.get_current_user_auth_dto"
-      ],
-      "dishka_signals": [
-        "FromDishka[AsyncDatabaseSession]",
-        "FromDishka[UserMediaService]",
-        "inject"
-      ],
-      "id": "app.api.users:upload_cover:POST:/me/cover",
       "legacy_dependencies": [],
       "ownership": "canonical_dishka"
     },
@@ -1821,7 +1795,7 @@
   ],
   "schema_version": 1,
   "summary": {
-    "canonical_dishka": 140,
+    "canonical_dishka": 138,
     "public_no_db": 10,
     "websocket_session": 1,
     "worker_internal": 2

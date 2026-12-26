@@ -390,28 +390,6 @@ async def upload_avatar(
     return await _own_profile_out(db, user, user_dto)
 
 
-@users_router.post(
-    "/me/cover",
-    response_model=schemas.UserOut,
-    dependencies=[
-        Depends(sensitive_route_limit(limit_value=settings.rate_limit_users_avatar))
-    ],
-)
-@inject
-async def upload_cover(
-    file: UploadFile = File(...),
-    *,
-    request: Request,
-    db: FromDishka[AsyncDatabaseSession],
-    user: UserAuthDTO = Depends(deps.get_current_user_auth_dto),
-    service: FromDishka[UserMediaService],
-) -> schemas.UserOut:
-    locale = resolve_locale(request=request, user=user)
-    await scan_for_malware(file, locale=locale, size_bytes=file.size)
-    user_dto = await service.upload_cover(user, file)
-    return await _own_profile_out(db, user, user_dto)
-
-
 @users_router.delete(
     "/me/avatar",
     response_model=schemas.UserOut,
@@ -428,25 +406,6 @@ async def delete_avatar(
     user: UserAuthDTO = Depends(deps.get_current_user_auth_dto),
 ) -> schemas.UserOut:
     user_dto = await service.delete_avatar(user)
-    return await _own_profile_out(db, user, user_dto)
-
-
-@users_router.delete(
-    "/me/cover",
-    response_model=schemas.UserOut,
-    dependencies=[
-        Depends(sensitive_route_limit(limit_value=settings.rate_limit_users_avatar))
-    ],
-    responses=combine(UNAUTHENTICATED, CSRF_REJECTED, RATE_LIMITED),
-)
-@inject
-async def delete_cover(
-    request: Request,
-    db: FromDishka[AsyncDatabaseSession],
-    service: FromDishka[UserMediaService],
-    user: UserAuthDTO = Depends(deps.get_current_user_auth_dto),
-) -> schemas.UserOut:
-    user_dto = await service.delete_cover(user)
     return await _own_profile_out(db, user, user_dto)
 
 

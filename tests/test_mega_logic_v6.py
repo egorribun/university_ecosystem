@@ -1,6 +1,6 @@
 import datetime
 import uuid
-from unittest.mock import AsyncMock, MagicMock, call, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from fastapi import UploadFile
@@ -89,14 +89,6 @@ async def test_user_service_mega():
         m_del.assert_awaited_once_with(
             "/url", owner_id=student_user.id, media_kind="avatar"
         )
-
-        # upload_cover error
-        with pytest.raises(BusinessRuleViolation, match="db error"):
-            await service.upload_cover(student_user, file)
-        assert m_del.await_args_list == [
-            call("/url", owner_id=student_user.id, media_kind="avatar"),
-            call("/url", owner_id=student_user.id, media_kind="cover"),
-        ]
 
     # 4. admin create_user branches
     mock_uow.commit.side_effect = None

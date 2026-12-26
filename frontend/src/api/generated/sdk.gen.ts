@@ -98,9 +98,6 @@ import type {
   DeleteCommentApiV1NewsCommentsCommentIdDeleteData,
   DeleteCommentApiV1NewsCommentsCommentIdDeleteErrors,
   DeleteCommentApiV1NewsCommentsCommentIdDeleteResponses,
-  DeleteCoverApiV1UsersMeCoverDeleteData,
-  DeleteCoverApiV1UsersMeCoverDeleteErrors,
-  DeleteCoverApiV1UsersMeCoverDeleteResponses,
   DeleteCurrentUserAccountApiV1UsersMeDeletePostData,
   DeleteCurrentUserAccountApiV1UsersMeDeletePostErrors,
   DeleteCurrentUserAccountApiV1UsersMeDeletePostResponses,
@@ -416,9 +413,6 @@ import type {
   UploadAvatarApiV1UsersMeAvatarPostData,
   UploadAvatarApiV1UsersMeAvatarPostErrors,
   UploadAvatarApiV1UsersMeAvatarPostResponses,
-  UploadCoverApiV1UsersMeCoverPostData,
-  UploadCoverApiV1UsersMeCoverPostErrors,
-  UploadCoverApiV1UsersMeCoverPostResponses,
   UploadEventFileApiV1EventsEventIdUploadFilePostData,
   UploadEventFileApiV1EventsEventIdUploadFilePostErrors,
   UploadEventFileApiV1EventsEventIdUploadFilePostResponses,
@@ -3661,57 +3655,6 @@ export const uploadAvatarApiV1UsersMeAvatarPost = <ThrowOnError extends boolean 
     responseType: "json",
     security: [{ scheme: "bearer", type: "http" }],
     url: "/api/v1/users/me/avatar",
-    ...options,
-    headers: {
-      "Content-Type": null,
-      ...options.headers,
-    },
-  })
-
-/**
- * Delete Cover
- *
- * Delete Cover
- */
-export const deleteCoverApiV1UsersMeCoverDelete = <ThrowOnError extends boolean = false>(
-  options?: Options<DeleteCoverApiV1UsersMeCoverDeleteData, ThrowOnError>
-): RequestResult<
-  DeleteCoverApiV1UsersMeCoverDeleteResponses,
-  DeleteCoverApiV1UsersMeCoverDeleteErrors,
-  ThrowOnError
-> =>
-  (options?.client ?? client).delete<
-    DeleteCoverApiV1UsersMeCoverDeleteResponses,
-    DeleteCoverApiV1UsersMeCoverDeleteErrors,
-    ThrowOnError
-  >({
-    responseType: "json",
-    security: [{ scheme: "bearer", type: "http" }],
-    url: "/api/v1/users/me/cover",
-    ...options,
-  })
-
-/**
- * Upload Cover
- *
- * Upload Cover
- */
-export const uploadCoverApiV1UsersMeCoverPost = <ThrowOnError extends boolean = false>(
-  options: Options<UploadCoverApiV1UsersMeCoverPostData, ThrowOnError>
-): RequestResult<
-  UploadCoverApiV1UsersMeCoverPostResponses,
-  UploadCoverApiV1UsersMeCoverPostErrors,
-  ThrowOnError
-> =>
-  (options.client ?? client).post<
-    UploadCoverApiV1UsersMeCoverPostResponses,
-    UploadCoverApiV1UsersMeCoverPostErrors,
-    ThrowOnError
-  >({
-    ...formDataBodySerializer,
-    responseType: "json",
-    security: [{ scheme: "bearer", type: "http" }],
-    url: "/api/v1/users/me/cover",
     ...options,
     headers: {
       "Content-Type": null,

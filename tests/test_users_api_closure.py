@@ -316,9 +316,7 @@ async def test_email_password_compliance_and_media_adapters() -> None:
 
     media = MagicMock()
     media.upload_avatar = AsyncMock(return_value=user)
-    media.upload_cover = AsyncMock(return_value=user)
     media.delete_avatar = AsyncMock(return_value=user)
-    media.delete_cover = AsyncMock(return_value=user)
     file = SimpleNamespace(size=10)
     with (
         patch.object(api, "scan_for_malware", AsyncMock()) as scan,
@@ -326,13 +324,6 @@ async def test_email_password_compliance_and_media_adapters() -> None:
     ):
         assert await call_injected(
             api.upload_avatar,
-            file,
-            request=request,
-            user=user,
-            provides={"UserMediaService": media, "AsyncDatabaseSession": db},
-        )
-        assert await call_injected(
-            api.upload_cover,
             file,
             request=request,
             user=user,
@@ -347,17 +338,8 @@ async def test_email_password_compliance_and_media_adapters() -> None:
             )
             is expected
         )
-        assert (
-            await call_injected(
-                api.delete_cover,
-                request=request,
-                user=user,
-                provides={"UserMediaService": media, "AsyncDatabaseSession": db},
-            )
-            is expected
-        )
-    assert scan.await_count == 2
-    assert own_out.await_count == 6
+    assert scan.await_count == 1
+    assert own_out.await_count == 4
     own_out.assert_awaited_with(db, user, user)
 
 
