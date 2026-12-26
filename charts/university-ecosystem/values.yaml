@@ -92,14 +92,8 @@ cwv:
   deploymentRunID: 1
   deploymentRunAttempt: 1
   deploymentURL: "https://disabled.invalid"
-  deployedAt: "1970-01-01T00:00:00Z"
   allowedOrigins:
     - "https://disabled.invalid"
-  exportOIDC:
-    enabled: false
-    repository: "disabled/disabled"
-    workflowRef: "disabled/disabled/.github/workflows/cwv-field-certification.yml@refs/heads/main"
-    subject: "disabled"
 
 # Conventional certificate-backed mTLS for the gateway -> file-processor gRPC
 # boundary. Secrets are created by cert-manager/ExternalSecrets and never by

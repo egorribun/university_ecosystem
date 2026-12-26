@@ -477,7 +477,6 @@ def _deploy_environment(**overrides: str) -> dict[str, str]:
         "FILE_PROCESSOR_IMAGE_DIGEST": _DIGEST,
         "WS_HUB_IMAGE_DIGEST": _DIGEST,
         "DEPLOYMENT_URL": "https://university.staging.example.org",
-        "CWV_EXPORT_OIDC_SUBJECT": "repo:example/university:environment:staging",
         "FRONTEND_HOST": "university.staging.example.org",
         "API_HOST": "api.university.staging.example.org",
         "TLS_SECRET_NAME": _TLS_RESOURCE_NAME,

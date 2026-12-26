@@ -109,8 +109,6 @@ def _render_release(
                 "ingress.issuer.name=letsencrypt-prod",
                 "--set",
                 "cwv.rumEnabled=false",
-                "--set",
-                "cwv.exportOIDC.enabled=false",
                 # Production requires SPIFFE mTLS on internal backend hops.
                 "--set",
                 "internalHttpMTLS.enabled=true",

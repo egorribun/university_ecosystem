@@ -175,11 +175,6 @@ async def test_api_019_admin_create_user_preserves_password_rejected_contract(
 
 
 # ---------------------------------------------------------------------------
-#  export_cwv_report verifies OIDC before deployment metadata
-# ---------------------------------------------------------------------------
-
-
-# ---------------------------------------------------------------------------
 #  PresencePubSub catches RedisError & closes owned client
 # ---------------------------------------------------------------------------
 

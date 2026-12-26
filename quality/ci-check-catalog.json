@@ -2045,7 +2045,7 @@
       "events": [
         {
           "event": "workflow_dispatch",
-          "guard": "{\"inputs\":{\"cwv-certification-run-attempt\":{\"default\":\"\",\"description\":\"Exact field-CWV certification run attempt (required for production)\",\"required\":false,\"type\":\"string\"},\"cwv-certification-run-id\":{\"default\":\"\",\"description\":\"Successful field-CWV certification run (required for production)\",\"required\":false,\"type\":\"string\"},\"environment\":{\"default\":\"staging\",\"description\":\"Target environment\",\"options\":[\"staging\",\"production\"],\"required\":true,\"type\":\"choice\"},\"image-build-run-attempt\":{\"description\":\"Exact canonical image producer run attempt\",\"required\":true,\"type\":\"string\"},\"image-build-run-id\":{\"description\":\"Successful canonical six-image producer workflow run ID\",\"required\":true,\"type\":\"string\"},\"quality-run-id\":{\"description\":\"Successful CI run that produced this SHA's quality evidence\",\"required\":true,\"type\":\"string\"},\"release-sha\":{\"description\":\"Exact current main commit to deploy\",\"required\":true,\"type\":\"string\"},\"rotate-mfa-keys\":{\"default\":false,\"description\":\"Reconcile ExternalSecret and restart MFA consumers\",\"required\":true,\"type\":\"boolean\"}}}"
+          "guard": "{\"inputs\":{\"environment\":{\"default\":\"staging\",\"description\":\"Target environment\",\"options\":[\"staging\",\"production\"],\"required\":true,\"type\":\"choice\"},\"image-build-run-attempt\":{\"description\":\"Exact canonical image producer run attempt\",\"required\":true,\"type\":\"string\"},\"image-build-run-id\":{\"description\":\"Successful canonical six-image producer workflow run ID\",\"required\":true,\"type\":\"string\"},\"quality-run-id\":{\"description\":\"Successful CI run that produced this SHA's quality evidence\",\"required\":true,\"type\":\"string\"},\"release-sha\":{\"description\":\"Exact current main commit to deploy\",\"required\":true,\"type\":\"string\"},\"rotate-mfa-keys\":{\"default\":false,\"description\":\"Reconcile ExternalSecret and restart MFA consumers\",\"required\":true,\"type\":\"boolean\"},\"staging-deploy-run-attempt\":{\"default\":\"\",\"description\":\"Exact staging run attempt (required for production)\",\"required\":false,\"type\":\"string\"},\"staging-deploy-run-id\":{\"default\":\"\",\"description\":\"Successful staging run of this workflow for this SHA (required for production)\",\"required\":false,\"type\":\"string\"}}}"
         }
       ],
       "jobs": {
@@ -2112,7 +2112,7 @@
           "artifacts": [
             {
               "name_pattern": "staging-deployment-${{ inputs.release-sha }}-attempt-${{ github.run_attempt }}",
-              "path_pattern": "artifacts/cwv/staging-deployment.json\nartifacts/cwv/staging-deployment.json.sha256\n",
+              "path_pattern": "artifacts/staging-evidence/staging-deployment.json\nartifacts/staging-evidence/staging-deployment.json.sha256\n",
               "required": false,
               "provenance": "run_id_attempt"
             }

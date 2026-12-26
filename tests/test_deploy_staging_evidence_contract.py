@@ -32,8 +32,8 @@ def test_staging_deploy_emits_sha_bound_metadata_after_verification() -> None:
     workflow = _load(DEPLOY_WORKFLOW)
     deploy = workflow["jobs"]["deploy"]
 
-    create = _step(deploy, "Create staging field-evidence metadata")
-    upload = _step(deploy, "Upload staging field-evidence metadata")
+    create = _step(deploy, "Create staging deployment evidence")
+    upload = _step(deploy, "Upload staging deployment evidence")
     smoke_index = deploy["steps"].index(_step(deploy, "Post-deployment smoke test"))
     create_index = deploy["steps"].index(create)
 
@@ -50,8 +50,6 @@ def test_staging_deploy_emits_sha_bound_metadata_after_verification() -> None:
         "WS_HUB_IMAGE_DIGEST": "${{ needs.resolve-images.outputs.ws-hub-digest }}",
         "GATEWAY_IMAGE_DIGEST": "${{ needs.resolve-images.outputs.gateway-digest }}",
         "FILE_PROCESSOR_IMAGE_DIGEST": "${{ needs.resolve-images.outputs.file-processor-digest }}",
-        "DEPLOYMENT_URL": "${{ vars.DEPLOYMENT_URL }}",
-        "DEPLOYED_AT": "${{ steps.field-evidence-time.outputs.timestamp }}",
         "DEPLOY_RUN_ID": "${{ github.run_id }}",
         "DEPLOY_RUN_ATTEMPT": "${{ github.run_attempt }}",
     }
@@ -67,56 +65,63 @@ def test_staging_deploy_emits_sha_bound_metadata_after_verification() -> None:
         "staging-deployment-${{ inputs.release-sha }}-attempt-${{ github.run_attempt }}"
     )
     assert upload["with"]["path"] == (
-        "artifacts/cwv/staging-deployment.json\n"
-        "artifacts/cwv/staging-deployment.json.sha256\n"
+        "artifacts/staging-evidence/staging-deployment.json\n"
+        "artifacts/staging-evidence/staging-deployment.json.sha256\n"
     )
     assert upload["with"]["if-no-files-found"] == "error"
     assert upload["with"]["retention-days"] == 30
 
 
-def test_production_deploy_requires_exact_field_certificate() -> None:
+def test_production_deploy_requires_exact_staging_evidence() -> None:
     workflow = _load(DEPLOY_WORKFLOW)
     dispatch = _triggers(workflow)["workflow_dispatch"]
-    assert "cwv-certification-run-id" in dispatch["inputs"]
-    assert "cwv-certification-run-attempt" in dispatch["inputs"]
-    assert "cwv-certified-frontend-image-digest" not in dispatch["inputs"]
+    assert "staging-deploy-run-id" in dispatch["inputs"]
+    assert "staging-deploy-run-attempt" in dispatch["inputs"]
     assert "image-build-run-id" in dispatch["inputs"]
     assert "image-build-run-attempt" in dispatch["inputs"]
     deploy = workflow["jobs"]["deploy"]
     assert deploy["permissions"]["actions"] == "read"
 
-    verify = _step(deploy, "Verify production field certification run")
-    download = _step(deploy, "Download production field certification")
-    validate = _step(deploy, "Validate production field certification")
+    verify = _step(deploy, "Verify production staging deployment run")
+    download = _step(deploy, "Download production staging evidence")
+    validate = _step(deploy, "Validate production staging evidence")
     production_guard = "${{ inputs.environment == 'production' }}"
     assert verify["if"] == production_guard
     assert download["if"] == production_guard
     assert validate["if"] == production_guard
-    assert verify["env"]["CERTIFICATION_RUN_ID"] == (
-        "${{ inputs.cwv-certification-run-id }}"
-    )
+    helm_deploy = _step(deploy, "Deploy Helm release atomically")
+    order = [
+        deploy["steps"].index(step)
+        for step in (verify, download, validate, helm_deploy)
+    ]
+    assert order == sorted(order)
+    assert verify["env"]["STAGING_RUN_ID"] == "${{ inputs.staging-deploy-run-id }}"
     verify_script = verify["run"]
     for invariant in (
-        ".head_sha",
-        ".conclusion",
-        ".event",
-        ".head_branch",
-        ".path",
-        ".github/workflows/cwv-field-certification.yml",
-        "cwv-field-certificate-$RELEASE_SHA-attempt-$CERTIFICATION_RUN_ATTEMPT",
+        "set -euo pipefail",
+        '.head_sha == $sha and .conclusion == "success"',
+        ".run_attempt == $attempt",
+        '.event == "workflow_dispatch" and .head_branch == "main"',
+        '.path == ".github/workflows/deploy.yml"',
+        "staging-deployment-$RELEASE_SHA-attempt-$STAGING_RUN_ATTEMPT",
     ):
         assert invariant in verify_script
-    assert download["with"]["run-id"] == "${{ inputs.cwv-certification-run-id }}"
+    assert download["with"]["run-id"] == "${{ inputs.staging-deploy-run-id }}"
+    assert download["with"]["name"] == (
+        "staging-deployment-${{ inputs.release-sha }}-attempt-"
+        "${{ inputs.staging-deploy-run-attempt }}"
+    )
     validate_script = validate["run"]
-    assert "production-certificate/certificate" in validate_script
-    assert "sha256sum --check field-verdict.json.sha256" in validate_script
-    assert '--arg sha "$RELEASE_SHA"' in validate_script
-    assert '--arg digest "$FRONTEND_IMAGE_DIGEST"' in validate_script
-    assert ".schema_version == 2" in validate_script
-    assert "image_manifest_sha256" in validate_script
-    assert "image_build_run_id" in validate_script
-    assert "image_build_run_attempt" in validate_script
-    assert ".valid == true" in validate_script
-    assert "generated_at" in validate_script
-    assert "current_epoch - generated_epoch" in validate_script
-    assert "259200" in validate_script
+    for invariant in (
+        "set -euo pipefail",
+        "sha256sum --check staging-deployment.json.sha256",
+        '.schema_version == 2 and .environment == "staging"',
+        ".release_sha == $sha and .frontend_image_digest == $digest",
+        ".image_manifest_sha256 == $manifest_sha256",
+        ".image_build_run_id == $build_run_id",
+        ".image_build_run_attempt == $build_run_attempt",
+        "(.images | length) == 6 and .images.frontend == $digest",
+        ".workflow_run_id == $run_id",
+        ".workflow_run_attempt == $run_attempt",
+    ):
+        assert invariant in validate_script

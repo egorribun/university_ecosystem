@@ -65,6 +65,7 @@ def _cleanup1212_key(path: pathlib.Path) -> str | None:
         **(globals().get("_SHARDCTL_PINS") or {}),
         **(globals().get("_MUTROUNDS_PINS") or {}),
         **(globals().get("_REPOEXTRAS_PINS") or {}),
+        **(globals().get("_CWVDROP_PINS") or {}),
     }
     if key in sources or key in _CLEANUP1212_RENAMES or key in newer:
         return key
@@ -70183,7 +70184,8 @@ def _kindedge_source_if_current(path: str, actual: bytes) -> bytes:
 
 
 def _kindedge_live_bytes(path: str) -> bytes:
-    return (_CLEANUP1212_ROOT / path).read_bytes()
+    # The newer certification removal restores its exact predecessor first.
+    return _cwvdrop_source_if_current(path, (_CLEANUP1212_ROOT / path).read_bytes())
 
 
 def test_kindedge_rebind_restores_exact_predecessors() -> None:
@@ -72731,6 +72733,7 @@ def _repoextras_source_predecessor(path: str, actual: bytes) -> bytes:
 
 
 def _repoextras_source_if_current(path: str, actual: bytes) -> bytes:
+    actual = _cwvdrop_source_if_current(path, actual)
     if (
         not isinstance(actual, _ProjectedDigest)
         and path in _REPOEXTRAS_PINS
@@ -72741,7 +72744,7 @@ def _repoextras_source_if_current(path: str, actual: bytes) -> bytes:
 
 
 def _repoextras_live_bytes(path: str) -> bytes:
-    return (_CLEANUP1212_ROOT / path).read_bytes()
+    return _cwvdrop_source_if_current(path, (_CLEANUP1212_ROOT / path).read_bytes())
 
 
 @pytest.mark.parametrize("path", sorted(_REPOEXTRAS_PINS))
@@ -72840,3 +72843,612 @@ def test_repoextras_ledger_changes_only_digests_and_one_moved_range() -> None:
         assert keys <= {"companions", "context"}
     assert rebound == set(_REPOEXTRAS_RECORDS.values())
     assert moved == ["frontend/scripts/i18n-scanner.mjs"]
+
+
+# Field certification removal (2026-12-27): the certification workflow, its
+# export endpoint and the certificate gate of the production deployment are
+# gone; production names the successful staging run itself. Restore only: the
+# older layers keep judging the generation they pinned.
+_CWVDROP_HELM_SCRIPT = ".github/scripts/deploy-helm.sh"
+_CWVDROP_DEPLOY = ".github/workflows/deploy.yml"
+_CWVDROP_BACKEND_TEMPLATE = (
+    "charts/university-ecosystem/templates/backend-deployment.yaml"
+)
+_CWVDROP_STAGING_VALUES = "charts/university-ecosystem/values-staging.yaml"
+_CWVDROP_VALUES_SCHEMA = "charts/university-ecosystem/values.schema.json"
+_CWVDROP_VALUES = "charts/university-ecosystem/values.yaml"
+_CWVDROP_POLICY = "quality/security-false-positive-dispositions.json"
+_CWVDROP_LEDGER = "quality/semgrep-dispositions.json"
+_CWVDROP_OVERLAY = "scripts/quality/helm_rendered_target_overlay.py"
+_CWVDROP_STAGING_CONTRACT = "tests/test_helm_staging_contract.py"
+_CWVDROP_MFA_DEPLOY = "tests/test_mfa_deploy_workflow_contract.py"
+_CWVDROP_MFA_HELM = "tests/test_mfa_helm_contract.py"
+
+# policy record -> rebound companion
+_CWVDROP_RECORDS = {
+    476: _CWVDROP_DEPLOY,
+    496: _CWVDROP_MFA_DEPLOY,
+}
+# path -> (exact predecessor digest, exact current digest)
+_CWVDROP_PINS = {
+    _CWVDROP_HELM_SCRIPT: (
+        bytes.fromhex(
+            "72 e2 c1 b5 44 4a 45 bc f4 72 d8 9e 8f 6f ce 76"
+            " b0 f4 c4 b0 dc 69 cb b3 85 a3 ce 6f b1 bb b5 24"
+        ),
+        bytes.fromhex(
+            "42 c2 37 5c 8b 76 c6 f7 61 71 9d de 24 40 69 15"
+            " 60 48 10 fc a3 ea 57 ca 59 60 5e ed d4 4e e4 13"
+        ),
+    ),
+    _CWVDROP_DEPLOY: (
+        bytes.fromhex(
+            "d4 d0 55 87 fe 69 1b e4 a0 0d 15 11 c1 46 7e 3b"
+            " cc a1 cb b0 c0 ac 3f 24 9d 92 a5 6c aa 60 9b ea"
+        ),
+        bytes.fromhex(
+            "f2 e0 48 92 4d 35 73 05 d7 e8 50 16 d7 7e fb 14"
+            " f4 a3 cc 38 c9 fc 72 b2 05 50 a5 1f 77 4a a8 e4"
+        ),
+    ),
+    _CWVDROP_BACKEND_TEMPLATE: (
+        bytes.fromhex(
+            "89 c1 f5 8e c8 67 ee 13 f8 25 dc 88 4d 86 ac 64"
+            " 36 fe 1e 8b ff a8 f8 c0 ef fc c9 b8 55 83 d4 3e"
+        ),
+        bytes.fromhex(
+            "9d 2a 03 1d d0 e2 2b 05 2f 56 c1 03 7a b6 75 8b"
+            " 34 68 cf fe 7f 89 b5 fb b9 25 57 95 c8 35 42 c5"
+        ),
+    ),
+    _CWVDROP_STAGING_VALUES: (
+        bytes.fromhex(
+            "36 2a bc 50 f6 5f 2d d1 d7 f7 13 6a 4e b3 7c 2f"
+            " ae da b6 95 9d d7 6e 35 41 5a 74 e1 ca d6 8a 31"
+        ),
+        bytes.fromhex(
+            "9f 3e 5b b6 f1 30 df 6e 28 66 9e 58 db 27 6f b1"
+            " 99 9f 4b 83 d4 d4 6a b6 f3 15 da 0d aa 5d d7 b0"
+        ),
+    ),
+    _CWVDROP_VALUES_SCHEMA: (
+        bytes.fromhex(
+            "10 49 76 5e 64 eb 20 25 94 14 b1 60 6b ce 83 77"
+            " cb 56 2b 74 e7 77 7b 45 f8 dd 4e 06 87 04 55 4a"
+        ),
+        bytes.fromhex(
+            "89 87 24 42 64 06 22 54 43 52 b0 e7 52 2a 2d 90"
+            " 34 ab d2 ab 61 b0 6f 8f fc 21 4f 8e 73 4f de 21"
+        ),
+    ),
+    _CWVDROP_VALUES: (
+        bytes.fromhex(
+            "11 04 67 42 15 0a e7 07 db c5 d2 59 92 ec 3c d8"
+            " bb 49 72 2b 3a 56 84 76 cf 2c 3a 54 6e 61 31 32"
+        ),
+        bytes.fromhex(
+            "8e d5 cf 15 60 7c e3 05 d2 e7 06 d8 3d d2 f7 81"
+            " be 9a d1 bd 2e 9f c2 05 bf f7 4d a8 cc ac 92 dd"
+        ),
+    ),
+    _CWVDROP_POLICY: (
+        bytes.fromhex(
+            "e3 ff d9 25 8d b3 8b b3 d7 4a 78 45 c6 15 3a 1e"
+            " 74 83 1d cd f4 df 13 88 68 f7 e9 4e ff ae 7c a9"
+        ),
+        bytes.fromhex(
+            "56 0b bf 19 2c be 73 ec 15 8a ed 21 ad bd 31 a1"
+            " 0a 91 73 1c 62 dc 82 70 5e 75 a7 4a 3c 3e 22 6e"
+        ),
+    ),
+    _CWVDROP_LEDGER: (
+        bytes.fromhex(
+            "c4 a4 6a 05 6d 1b eb c0 41 80 92 42 ab e2 b8 c9"
+            " c1 47 b6 76 4a 0e 30 e1 81 35 8c 79 9e 18 b1 bd"
+        ),
+        bytes.fromhex(
+            "c2 ec a1 2d 8c 15 54 ee d5 9d da 5a 59 64 ca 7c"
+            " 99 25 4a 1b f9 3e 22 31 64 5b 84 e4 ab ae c6 50"
+        ),
+    ),
+    _CWVDROP_OVERLAY: (
+        bytes.fromhex(
+            "40 7b 4d b4 8d 68 f0 9e 15 05 e6 5a 9e fc ed 3e"
+            " 11 8f c5 72 4f 03 f8 3c 3f 25 e4 4a 06 0e 5e d9"
+        ),
+        bytes.fromhex(
+            "04 f7 c0 24 e3 a7 e1 09 ec 39 12 16 12 0c 99 3d"
+            " 53 bf c2 c6 0f 10 e0 ae a1 e4 1a 5f da 5e 54 5b"
+        ),
+    ),
+    _CWVDROP_STAGING_CONTRACT: (
+        bytes.fromhex(
+            "87 24 a2 57 f3 7b 28 2e 75 be 89 d2 ad 15 c2 96"
+            " cb 66 be 3d b4 43 b9 1d aa e4 5c cf 80 1a 30 ac"
+        ),
+        bytes.fromhex(
+            "8d 38 3b 52 6d 4c d1 9a 14 48 89 09 d3 10 d4 44"
+            " 81 f6 a3 f2 a7 28 16 e7 27 9b cc 01 de a3 ac fa"
+        ),
+    ),
+    _CWVDROP_MFA_DEPLOY: (
+        bytes.fromhex(
+            "7f 59 14 b3 eb ab 9d 59 e6 fe c5 87 fa d9 c0 80"
+            " 81 85 f5 6f 37 39 3f 1b cb ae 61 02 45 46 cd ed"
+        ),
+        bytes.fromhex(
+            "bc 16 ce fd 2e f1 1c df c5 a7 17 e8 4e 35 d4 e2"
+            " 10 c2 de 83 6e c3 da 97 b9 50 9c c6 1e 98 9b 5f"
+        ),
+    ),
+    _CWVDROP_MFA_HELM: (
+        bytes.fromhex(
+            "ca c1 a7 fd fa 31 6a be d3 ed 37 d3 8e 1d 2f cf"
+            " bc 2b 58 b2 d1 85 9d 65 8f 53 25 36 db ca 18 8c"
+        ),
+        bytes.fromhex(
+            "df 90 48 79 67 e7 9f 14 1d a6 64 f0 82 4b d0 26"
+            " 75 45 99 36 53 95 2b b1 e5 ae f4 58 50 40 7a 35"
+        ),
+    ),
+}
+_CWVDROP_HUNKS = {
+    _CWVDROP_HELM_SCRIPT: bytes.fromhex(
+        "78 da 8d 91 5d 6b c2 30 14 86 ff 4a 28 5e f6 f3"
+        " 62 73 3a 84 a9 cd 66 87 b6 a5 4d dd 5c 95 50 db"
+        " 54 b3 d5 46 da 38 27 b2 ff be da 0f 10 99 60 38"
+        " 17 39 90 e7 79 0f 27 be 7f d7 16 35 d1 17 40 71"
+        " 74 68 8f ad d9 04 9a 08 7b ce 18 0c df a6 18 be"
+        " db 96 83 b0 65 e8 43 ec 7a 83 57 38 44 e0 d9 b1"
+        " 4c 04 4d 1d 8f 2c 17 81 be 6d 94 17 61 b1 10 7d"
+        " ed 5e ad 6d 31 cb 40 1a 6c 08 a0 69 ed c5 53 e8"
+        " b8 86 65 5e c6 bc 18 68 e4 0d b0 e3 99 d8 d0 cf"
+        " bb 3e 42 70 62 a3 6b 73 3c 82 88 55 a1 6d 4d 54"
+        " 8b d0 70 ff 8d 23 b2 4d d8 81 44 38 e0 bd b9 d0"
+        " 3a 9e d8 2a 0f ea 85 b0 2b 69 9d b6 2a a9 5a 51"
+        " 48 55 bb 65 7d fc ce 85 4a f4 d0 29 45 00 48 52"
+        " 4e b8 94 f3 8c a6 2b 30 3f 99 e5 c6 dc e7 bd d6"
+        " 45 52 83 77 d4 73 bc e6 c8 cf 96 65 fc 34 b8 4c"
+        " d2 60 99 90 a8 e2 eb a6 60 c5 ff 03 cf c0 8c 6c"
+        " 59 4e 39 cb 0e bd 56 b3 20 68 5b ae 81 2c 67 76"
+        " 93 61 cf b2 af 38 61 7b 87 c4 ff 28 14 79 45 f9"
+        " 7a b7 54 9a 67 b9 52 f0 52 4c 49 12 49 21 c9 38"
+        " 8d 69 18 70 ca 52 f9 b0 49 9e 32 12 e7 ca 9a 04"
+        " 51 ae 6c 02 9a de 34 40 be 5b 7e 92 b0 d8 dd f1"
+        " ca 77 76 a5 88 e6 e5 4a aa ef 58 fc 01 ed ed d3"
+        " 3a"
+    ),
+    _CWVDROP_DEPLOY: bytes.fromhex(
+        "78 da ad 58 6d 73 da 38 10 fe 2b 1a 0e 0a b9 43"
+        " 06 1c 1c 02 33 c9 0d 05 b7 a1 93 84 0c 98 f6 7a"
+        " 84 f3 a8 b6 00 37 7e ab 5f 48 33 9d dc 6f bf 95"
+        " 6d c0 af 84 6b c3 87 c4 c8 bb 8f 9e dd 7d b4 92"
+        " 98 cf f9 6e 9d af cf 4b 28 f8 28 8f 1b ac 50 c7"
+        " d3 96 9a 42 3c cd 32 b1 e3 9b 58 53 7b a5 7a 64"
+        " 81 90 4a 5d c5 d1 6c f6 b6 87 ee 4b 53 5f 51 a8"
+        " eb 2e 7d 1d 2d 35 aa ab 78 f0 e9 23 4a 60 20 c0"
+        " 40 35 87 7e f3 35 87 aa 68 69 39 c8 76 2c d5 57"
+        " d8 cb 93 fb 52 69 b1 a8 cf 4f db 2f d2 20 9e 47"
+        " 0d db 3b c0 45 fc 4e 14 ef 20 8d 08 e3 65 3a 82"
+        " 50 6f ed f8 90 e0 9d db 43 0e 25 2a 42 bf a1 8f"
+        " d4 d1 96 4f 88 98 2a 52 ad 47 53 b7 60 98 a6 26"
+        " a7 1b 4d a5 a6 42 53 33 70 21 7e a7 1b c3 c7 c8"
+        " 24 06 ed 6d 61 f7 c6 21 5c 36 8e 10 e3 fc 2c 96"
+        " 33 f6 19 88 13 69 f4 6e 34 e8 4b a3 f1 ad 3c 99"
+        " dd ca a3 61 0f 95 7f fc 40 9a 69 fb 9e cb 15 d5"
+        " 17 3d 3f c7 b2 9a 07 d4 97 24 f1 e6 4e 3a 02 6d"
+        " 9b 62 80 0c 58 76 9b 75 21 c1 72 3e 87 52 95 f3"
+        " b8 de 97 d0 c5 bf e8 9f 79 0b 77 17 f3 26 fc f9"
+        " bd 8c 16 8b 04 b3 22 e7 88 df 11 08 c6 83 aa 39"
+        " 08 db 88 30 e6 50 33 b7 01 81 34 f6 49 c7 f0 b8"
+        " a1 26 81 da 25 1c 57 6b 44 6c 0d a6 77 a8 6d b9"
+        " 8d f2 fb 91 74 35 7b 2b 4f c4 bb f1 74 24 8d 27"
+        " 9f 1b 91 4e 1a 90 06 78 5f 10 e1 fd 7d 02 15 a1"
+        " cb 63 98 34 32 89 e6 be ba 56 24 84 6e 27 26 a6"
+        " 48 52 98 38 2b 66 b1 93 fc 0b 69 03 5a 0c ab dd"
+        " 6c a5 44 05 1f ce 26 de 1a 5d 5c 00 06 b7 d2 bc"
+        " b5 ff a5 f1 68 39 0f 4b dd 7a 0c 28 e3 50 f5 09"
+        " 8a dc 93 a1 df 97 aa d9 70 7f 3e 58 74 d9 50 e9"
+        " a6 61 fa ba 1e 71 3d cb 70 fd a5 ea 34 76 dc fe"
+        " b4 a9 23 db 64 45 2f 5a cd e6 6b 15 6d eb 81 19"
+        " b0 bb af 5f bb d9 cd c4 81 43 a3 d7 99 25 4b 1f"
+        " 63 fa dd a6 8a 47 55 cc 5a 0f a4 2d af 8c 14 97"
+        " 27 e2 b5 d8 9f 8a f2 f4 aa bf 5d d9 f8 90 8e c2"
+        " 80 5a a7 39 dd 6d b8 ed 94 87 fb 5b 84 d0 49 a5"
+        " 24 c4 28 60 b9 ef 49 0e d5 29 71 29 76 d7 04 3a"
+        " d0 9e f2 ff e8 5a f1 4c 45 db df b1 3d 34 a0 ce"
+        " 37 53 ab 91 ad 9e 5e 71 25 63 91 44 00 7c de de"
+        " 40 74 4d 05 93 a3 b2 77 1a 2c e2 f0 51 a8 b7 13"
+        " 6c 14 f5 28 2a 8d 38 ad 78 4a 3c ea 7a 08 bb d1"
+        " 4e b7 a1 8e aa 29 5e 28 e6 e3 cc 38 a8 0d 2f 9c"
+        " 25 ac c3 21 d7 37 40 99 ca 9a 2a 0f 07 fc 82 b0"
+        " da 42 66 c9 54 39 17 5c 0d 22 83 93 cb d2 03 0d"
+        " 8b 0f f6 68 6e c3 92 c7 be 7b 8e 4f d9 50 6a 39"
+        " 20 8e 9a 1b cd b1 4c 83 9a 5e d8 e8 5c 8f ac 34"
+        " 73 05 6b 3f 40 88 74 25 33 5d c1 fb 32 fb 9f 87"
+        " b3 04 10 8f 9a aa ac 19 b0 fc 64 55 5b b1 3c 30"
+        " 8f e8 31 cf 29 b4 35 88 a9 2d c1 44 0e e3 0c 9c"
+        " d2 63 c5 de 5f 7c 4d 57 65 90 a2 1c 46 5a 4e 0c"
+        " 1c e3 b7 5d 02 49 e7 68 34 a7 91 67 2b 14 6f d0"
+        " 79 5a e0 38 78 6f eb d6 13 4b 73 23 ca 30 de 0f"
+        " 15 ab e8 28 cf 3c 61 d5 40 ee 09 67 f4 e6 4d 8e"
+        " da 0e 23 9e 24 20 bf 7e 0b da a7 e6 61 f0 f2 7c"
+        " 37 af bb c2 e6 cb 66 61 9b 6e ac 83 e6 6d 24 a1"
+        " 6d 24 0e 30 7f 37 19 df 4a e2 ed 50 1e dd f4 df"
+        " 8b f2 70 f4 5e 9c 4a c5 8e 69 81 00 42 e8 78 d3"
+        " bf 1d bd 03 57 36 2f bc 28 44 08 ea 96 d0 ca 0e"
+        " e2 ed 6c 74 3d 3c 70 70 c9 f3 8f 9d 36 d2 20 d9"
+        " b3 86 d0 4a 1d 0d 5f 43 96 47 49 a5 48 a9 2b 6a"
+        " 52 07 3a 9e 2a c3 29 42 59 5f 40 18 b5 a0 eb 62"
+        " 1f e1 20 35 35 56 7e 07 9a cd de 94 00 8d ec 62"
+        " 80 ab 04 fa a3 e2 b2 1b 45 7c 06 c5 77 1c 60 91"
+        " 83 9f 63 ec 45 a2 48 d1 02 64 ac b3 4d bb 9c 40"
+        " 2b 70 ae d5 12 56 b0 a3 a4 e0 4e 4e 22 40 5e e8"
+        " f2 cd 66 58 1b b8 a0 34 93 97 8b 4f 1f 65 f1 af"
+        " bb f1 44 92 c7 a3 e1 40 9e ce de 7e 10 07 d1 8d"
+        " 60 43 1c 97 2b b0 d8 6e 8c 42 4b c8 1c 53 87 e2"
+        " dd f5 f8 f3 8d 78 2b c9 b3 c9 75 d1 1c 68 b7 28"
+        " ae c6 53 09 f5 ef 46 c1 43 80 7a ce 77 5e 9b e8"
+        " 39 5c ac 5e 19 b2 75 ca 9f bf 3a a6 c0 b7 62 98"
+        " db 83 c2 80 d8 9e ef d0 48 91 bb 5b a8 a7 19 a0"
+        " 07 62 d8 31 8d b0 93 4d d2 0c 33 b3 b8 c5 32 71"
+        " f6 49 ed 92 d5 68 75 55 93 c7 26 77 4d 75 bd 87"
+        " be 10 77 1d 1b 85 55 db 43 54 59 5b a0 c9 1d 99"
+        " 8b 98 fc ab 95 cf b8 62 e0 8a 2a 55 ae 7a 95 9b"
+        " 5e 65 fa 77 95 29 f3 f2 92 a9 38 3a cf 8f 67 d2"
+        " dd 4c 0a 94 1e 25 e1 34 2f b1 a1 ae c4 21 34 9d"
+        " 30 00 d7 a3 b6 cb e5 04 cb 59 be 17 c4 b6 e3 94"
+        " b9 0c ff 72 a1 ce 3a ed 9c 13 dd 00 7e 4d 80 d0"
+        " a3 1c a6 eb 65 50 8f 40 6a 48 84 70 9e 8e 32 b9"
+        " 72 62 64 52 4b 2a 15 cc af 26 26 64 d3 e5 53 2b"
+        " 39 ff 52 1d 5a 77 9a 7c 8a fb 6e d7 db 35 65 d9"
+        " 77 74 56 e5 24 f9 03 fb 65 e0 19 f4 de bd 5b 10"
+        " d5 7e 7b 69 75 f8 ec c4 28 35 29 24 21 39 50 4f"
+        " 9f 93 e2 73 ed ac 83 6f f5 ed 34 ed 4c 5f 7b ae"
+        " 66 6e 88 45 c7 9d 10 a3 9d bd 76 1f e5 5e b4 91"
+        " d5 d2 c7 7c 76 ee d9 25 a6 2d e4 e8 71 66 07 b7"
+        " b3 a3 f4 d8 11 7e 92 ef c1 1f 03 5e 38 d7 2d 16"
+        " 8b ff 00 48 4b 36 9b"
+    ),
+    _CWVDROP_BACKEND_TEMPLATE: bytes.fromhex(
+        "78 da b5 56 db 6e db 38 10 fd 15 c1 d8 87 04 70"
+        " 83 66 8b 2d 16 7d a3 a9 b1 c5 46 22 05 92 92 eb"
+        " 26 01 e1 36 0a 36 5b 6f ec da 4e d3 20 ed bf 77"
+        " 74 a5 2e 74 50 3f 6c 1e 8c 68 ce e1 5c c8 99 43"
+        " 5e 5e 9e bf f9 73 7c 3e be 1c 79 ad bf e7 e7 57"
+        " de dd ad b7 bc bf f1 4e ee 33 ef e4 61 b3 c9 b6"
+        " de 1f 5f b2 a7 53 ef 6a 14 88 08 ae 46 a7 08 ad"
+        " f7 de c9 3f cb 5d 81 78 27 ab bb dd 1e 61 9f 68"
+        " 32 21 0a 4c 22 c3 ab 11 1a 28 a1 01 18 09 3e 53"
+        " 8d 4d 42 2a 28 d1 4c f0 3e 40 34 98 90 45 4c 1b"
+        " a5 85 24 33 30 13 42 2f 80 fb 87 e0 44 b2 17 20"
+        " 33 65 21 14 38 27 da 86 29 3e 48 a2 03 a3 05 3a"
+        " 2f 6c c0 53 26 05 8f 80 eb e2 5b cb 44 69 f0 4d"
+        " 2c c5 07 06 aa b0 11 4a 41 a9 72 91 81 0f 31 93"
+        " 60 22 c6 13 5d e1 0a a8 04 6d 2e 60 51 d2 c3 99"
+        " 90 4c 07 51 f1 f5 7e ae 31 a6 cf 80 53 68 0c 4c"
+        " a9 04 64 f3 19 4b 96 e6 85 a0 07 13 13 1d 14 00"
+        " e3 1a 24 27 a1 09 22 42 4d 19 a3 00 e6 ca 04 c9"
+        " c4 34 78 0b 6a 6c bd 2a a9 92 d3 81 1f 08 89 d2"
+        " 8c 2a 20 92 06 18 57 a9 b9 90 e5 8e ab 98 51 f0"
+        " 27 98 18 a8 80 e0 61 d9 e2 b0 14 6d 42 31 6b 7b"
+        " 2a 77 a6 ef 9f f9 10 c5 42 63 e1 8b 01 46 e7 a9"
+        " 91 49 64 14 9b 71 c6 67 7d 28 22 3c c1 2a 70 83"
+        " b1 1e 93 28 fc 61 be ea ac 04 4e 26 21 f8 d6 06"
+        " 21 e4 0d 88 f9 36 b6 29 9e 2c c6 f7 0d 8b f2 ce"
+        " f0 d9 0c 1d 36 a8 0f 71 28 16 f9 c9 a3 43 8e 01"
+        " 0e 21 44 6b ac c4 b9 b0 69 f7 c6 8c 7b 45 2c 95"
+        " 84 a1 98 a3 09 1b 62 c6 b8 ad 00 bb 48 48 6d 04"
+        " f3 e9 a0 92 36 26 21 16 8a 61 67 2f 9c 30 1e d8"
+        " c5 14 23 20 6f ea 24 a8 64 f2 1e 68 99 4f 34 25"
+        " d8 12 3a c6 80 54 2e e2 62 0e f1 58 55 17 24 54"
+        " b3 14 7a 9c 7a 73 72 16 44 84 85 26 a7 16 87 da"
+        " f1 60 b1 ca 4d 4d 19 3a f0 21 44 82 5c 20 7a a1"
+        " 0e 61 95 17 a4 d4 0e 5c fa 50 db d4 1b 33 49 d0"
+        " ac fb 56 09 33 2c a4 6f ad c6 ba 95 5d 0b ac 66"
+        " da 72 fa 04 0c 1e 0b d6 6a 81 76 16 6d 25 44 a5"
+        " 60 22 f7 97 48 70 cc 5d 4d 83 34 ef a7 5c b8 8c"
+        " a2 84 73 6c f9 76 63 38 e0 40 54 cd ec c0 f2 0e"
+        " 28 e7 35 8e bb e9 34 33 51 b6 a4 cb 56 b5 29 89"
+        " e2 04 55 8f 45 f0 51 f0 32 f5 28 8d 71 28 39 c1"
+        " 70 ad 71 19 0e b2 15 e0 c3 d3 6c 39 ed cb a3 b5"
+        " b2 7b 83 58 c0 75 8d 0c 15 bf 67 b1 82 68 01 ab"
+        " db d6 e6 52 5d 8b ba a5 d7 b1 da 15 ae 2f c2 16"
+        " 71 2b 71 2b 51 97 1c 5b b8 af c9 16 19 08 73 2b"
+        " 55 b7 3a 5b c2 21 b9 70 30 0e 69 46 97 ea 10 8e"
+        " 43 84 a1 7a b8 98 1d 09 79 91 d0 d1 91 5e 01 d5"
+        " 85 ef 43 8a 9b 7c 28 b5 1e eb a5 fc 0e 29 8c 93"
+        " 31 90 99 8a 75 7a da 7e 6a 75 de 62 f5 93 eb ff"
+        " 7b 34 d9 19 d0 78 16 91 0e 55 47 8a 1c 30 8e 34"
+        " ee b3 c1 3e 9d 4e a1 96 06 07 af be 0e 69 c8 72"
+        " c9 6a f8 aa 6e f3 fc b3 51 56 25 4a 31 cf 37 e3"
+        " e7 cf d1 f5 f5 f8 f2 fc af bf c7 af 7b 0f d7 57"
+        " de fd f2 bf ec 9d d7 bb 83 47 e3 0e cb f3 be 2d"
+        " 57 0f 48 7b 7e f6 ce d2 fc df dd d9 e7 c7 6f 67"
+        " 37 d9 66 b5 7e ca 6e c8 de fb e1 7d 7d 58 ef b3"
+        " 26 d6 db d7 2f c6 72 dc e1 bf 19 33 fb be 59 6f"
+        " f7 f9 c2 b3 ec 7e f9 69 95 dd b4 63 8f 7f 2b a2"
+        " 7d 19 1c 1f 74 9b 6d d6 bb bb fd 7a fb 74 7c dc"
+        " f6 93 e3 f8 c8 8f eb ed 97 db d5 fa 51 66 b7 c7"
+        " 87 ae 1e 33 c7 47 dd 3d 7c fa 37 fb dc 3b e0 eb"
+        " 5f d2 35 c0 07"
+    ),
+    _CWVDROP_STAGING_VALUES: bytes.fromhex(
+        "78 da 4d 8e b1 0a 83 30 18 84 5f 25 64 ce 50 70"
+        " 28 75 b3 1a c1 56 88 8d 8a 48 10 a9 fa 0b 6d a5"
+        " 09 31 62 7d fb 46 c8 e0 76 77 7c 1c 9f 10 de 99"
+        " 9c 88 c0 08 0d a0 26 b9 c1 10 18 1f 71 fa 28 13"
+        " 4e a3 36 a2 59 ca 6a 1b 82 02 37 0d 11 de c5 d1"
+        " f0 53 52 1b 96 44 a1 8f 89 ed 76 f9 3e bb 09 06"
+        " 1f 19 bd 80 db 34 28 39 bf 8c d4 db e1 93 d3 8c"
+        " e5 49 c1 78 ed a8 55 ea cf 38 c9 95 c3 78 c0 2a"
+        " c6 ef 71 ca 2a cb c7 0e 9c 97 ee 0d fd d1 6f 17"
+        " 68 f3 f2 7a a3 e1 2e d8 fc 01 df aa 3d 5d"
+    ),
+    _CWVDROP_VALUES_SCHEMA: bytes.fromhex(
+        "78 da bd 93 41 4f 03 21 10 85 ff 4a c3 99 c3 d6"
+        " 26 36 f1 d6 e8 c5 c4 a4 c6 2b bb 07 56 66 57 14"
+        " 19 1c 68 ea a6 f1 bf 77 d1 46 0b bb db 9e 2a dc"
+        " f8 1e bc c7 30 08 b1 2c 0a 3e e7 82 cd 0e a3 64"
+        " 0a 9c c1 0e d4 2a 94 8c f7 f3 8f 48 63 70 0b 6a"
+        " 4d ba d5 d6 e7 14 3e 1d 52 58 df df dd 96 8c 55"
+        " 15 17 cb ab 6b 5e 4c 1e 7d 33 db 1d 6d 8f 34 74"
+        " 0e e2 7a c9 7c 20 6d db d4 20 2a de b5 7d 00 db"
+        " 86 97 28 9b 1f c1 2f fe e3 b8 58 24 8e 3d 48 45"
+        " 53 79 4f 85 c1 fa 15 9e c3 30 8c 54 4a 07 8d 56"
+        " 9a 47 42 07 14 34 f8 b8 a3 91 c6 43 2e 26 f8 d8"
+        " 68 02 15 05 22 61 df 51 ac ac 4d 84 7c 80 08 1c"
+        " 7a 1d 90 ba 31 ba 45 7a 6b fa 47 79 82 66 0c fb"
+        " cd 21 7b 42 aa 3c 9c 4b f2 ef a6 e3 0d 61 5a aa"
+        " 1a d1 80 b4 99 5f 56 f9 e1 bd ce 1d 3b de 0e 67"
+        " 5a 62 c2 37 a9 d8 7f 1a ff be c5 e5 4c fb 3f 50"
+        " ed 01 87 96 e5 5e"
+    ),
+    _CWVDROP_VALUES: bytes.fromhex(
+        "78 da 6d 8f 31 0f 82 30 10 85 ff 0a e9 5c 68 49"
+        " 8c 06 26 8d 2e 4e 26 c6 49 60 28 ed 55 aa 85 92"
+        " b6 88 fc 7b 11 d1 38 98 bc e1 ee e5 bb f7 72 59"
+        " 96 2c 30 c5 19 0a 02 01 ad 36 03 88 8d 4f 83 1c"
+        " c5 c9 8a 86 34 1e 75 a2 34 9d 74 ce 11 2a 0a 9c"
+        " 25 cb f9 02 1e ad b1 fe b0 df 6d 53 84 c7 7d 74"
+        " 1a 56 6a 10 69 20 99 76 30 9b 16 5a e3 94 37 76"
+        " 78 05 0b e5 26 86 7c 86 31 f5 cd f5 c6 de a4 36"
+        " fd 11 e4 5f 90 44 17 e5 ab ae 24 1f d0 11 de df"
+        " 43 a9 40 8b 90 83 f5 4a 2a ce bc 32 4d 34 d4 7a"
+        " 6d 41 3a 52 01 13 8e d4 4c 35 df 1a d7 95 57 e0"
+        " fe b7 62 7a ac 78 02 23 42 55 4a"
+    ),
+    _CWVDROP_POLICY: bytes.fromhex(
+        "78 da 8d 54 4d 73 9b 30 10 fd 2b 3b 3e 25 33 80"
+        " 2d 30 36 24 a7 de 7a ec 4c 7a b3 3d 1e 59 5a db"
+        " 6a 40 a2 92 70 ca bf ef 02 71 12 e4 49 1b 0e 0c"
+        " da cf b7 ab f7 d8 6c d8 8a 15 65 c4 a2 cd 0c 86"
+        " 67 3b c3 8b 92 a8 05 6e 67 0f 74 fa d1 1e 2a 25"
+        " e0 e9 fb b7 38 cd 57 e0 4c 6b 05 c6 4a 7b 3c 59"
+        " e5 3b 10 a6 6e b8 56 46 43 a3 34 70 0f bf 5b 5e"
+        " 91 63 ee b0 3e 59 6c 62 a9 5c 63 9c f2 14 e2 92"
+        " 5f ce e8 87 34 cd e1 68 2c 24 27 e5 cf ed 61 fe"
+        " 62 ec f3 b1 32 2f 6e 2e b1 a9 4c 97 74 75 15 81"
+        " 44 51 71 8b 12 0e 1d 3c 8d b5 e0 43 ad 3b 77 3f"
+        " 29 e2 84 55 8d 77 f3 0b 75 97 dc e3 be 3e f2 bd"
+        " ab cd 33 ee 1b ee cf 49 d3 c1 5d d3 f9 b3 d1 49"
+        " c5 f5 29 71 28 da 7e 80 84 b7 52 f9 44 92 0d ad"
+        " 69 5d ec da 43 63 8d 40 e7 e2 d6 61 ec 79 3f ab"
+        " 8c 51 5f 62 6e 4f ee eb 91 f7 09 fc 3c 23 e0 1f"
+        " 2e 3c d0 4a d0 f2 0a 6a ee c5 19 1d 78 f2 10 00"
+        " 8b da 93 8d 36 37 2e 96 86 f5 e4 e5 5a 82 72 d0"
+        " 8c bb 7f 5f 76 8d 9e d3 70 3c 02 6d 3c 08 da 0e"
+        " e5 ab b1 2c 5a fa 78 7c 6b 64 6a e5 09 4d b2 9d"
+        " 45 b3 dd 2e ea ef b9 cc 22 96 bf 5d 74 ff 30 b6"
+        " 8c c8 ff 6e 48 97 eb a9 81 65 f9 d4 90 97 61 46"
+        " 60 c8 96 d7 86 e9 a2 8c 96 93 7e e9 b2 08 b2 73"
+        " 16 f4 5b 07 88 56 61 46 96 dd f6 9b 54 b8 19 a1"
+        " 0c 22 8a 55 50 32 0d 0c 6c 11 64 dc a0 64 8b d7"
+        " 19 8b d5 17 c4 73 23 9a eb 3d 3e 0c 3c 90 e8 51"
+        " 78 e2 b2 1a ae 93 fc 6a 24 48 2f 3a 06 47 d5 13"
+        " ae b1 94 0e e6 38 61 ce 55 95 53 11 f6 b2 20 16"
+        " 91 18 fa f7 20 84 51 58 fb ab d2 f6 c2 68 6f 89"
+        " 97 24 8b 08 dc f9 1f 3a 03 4b c2 84 22 82 32 1a"
+        " 68 c9 16 8f 03 04 42 25 09 58 0f f5 8b a2 2f 7b"
+        " 3d 50 f8 38 e5 51 f5 3c bf 52 9c 72 fa 70 63 bb"
+        " 01 79 fc aa 06 a9 4e 74 ba ca e1 13 ce 7f a0 78"
+        " b1 ce 02 c6 2d d3 f0 e6 02 3e b3 3c 8c c8 16 a1"
+        " 21 38 af 42 82 e5 ff 63 20 fd 61 df 10 16 37 22"
+        " 0c a2 03 32 ae 43 01 84 7c 67 45 d8 3e 04 bc be"
+        " 89 08 67 2e 83 99 53 56 10 e0 dd 5f c0 3d a5 f9"
+    ),
+    _CWVDROP_LEDGER: bytes.fromhex(
+        "78 da bd cf 31 0e c2 30 0c 85 e1 ab a0 cc 1d ec"
+        " c4 76 63 ae d2 76 b0 1d 47 ec dc 5f a2 0c 30 b2"
+        " d1 37 bd ed d7 b7 6d b5 d2 82 cb 56 6e df ed e5"
+        " f9 b0 ca b2 97 fb f9 07 0d 60 ee eb 4c 51 f4 24"
+        " 03 18 c8 88 81 24 6b 36 8f 30 0c 77 08 b0 68 b3"
+        " 92 0e ad c6 12 66 02 ea 69 7b 29 c7 b1 9c 99 fe"
+        " 33 b3 4e 56 24 6f e9 e6 3a 58 53 66 c6 3b 6b 43"
+        " 03 3a 74 ec 3c 59 66 5b 9b b6 89 1e 6e 29 08 95"
+        " 98 24 46 8e 4f 86 eb 25 1a 96 4b 34 1d 2e d1 74"
+        " fa bf e6 78 01 53 5f a0 8f"
+    ),
+    _CWVDROP_OVERLAY: bytes.fromhex(
+        "78 da 85 d0 cd 4e c3 30 0c 00 e0 57 41 39 27 4d"
+        " 55 89 08 e5 04 82 0b a7 49 13 27 da 1e b2 d4 e9"
+        " 0c f9 a9 92 b4 5d de 9e 8e 8d 1b 30 cb 27 5b fe"
+        " 64 bb 6d 85 b8 a7 35 6d c9 dd 35 3a a2 d7 a5 1a"
+        " 60 b2 a1 c0 f0 94 3b 22 b7 5a 53 37 82 d5 0f ac"
+        " 11 6f 75 2d bf f3 bd 23 94 f4 3d dd 04 f1 8b 00"
+        " a7 29 c4 bc 7b 7d 79 ae 22 4c 21 61 0e b1 5c 30"
+        " 38 29 37 59 e0 b3 c7 05 e2 d6 29 0c 74 48 25 65"
+        " 70 67 94 fe 4d ad 21 7e 1a 1b d6 3d 98 db 16 af"
+        " 46 cc c7 f9 c0 7f a6 12 df 38 66 10 ec c0 34 c4"
+        " 8c 06 b5 ca 18 7c 55 9c 7d 8c 60 12 3f 82 1a 12"
+        " 77 0a fd 8d 4d d2 7c f8 00 7d 7d cf f9 42 f9 df"
+        " 2a 12 fc 82 31 78 07 3e cb 94 d5 88 7e bc fc af"
+        " ff 02 78 0b 7f b4"
+    ),
+    _CWVDROP_STAGING_CONTRACT: bytes.fromhex(
+        "78 da 85 90 5d 6f 82 30 14 86 ff ca c2 35 1f 0d"
+        " 2e ce 71 35 94 9a b8 99 d5 20 9b 73 68 08 c2 01"
+        " bb 41 4b da fa c1 bf 1f 6e 98 2c c6 8d a6 57 ed"
+        " 73 9e bc e7 0d c3 bb 7b 1d e9 a1 76 d3 9e 95 96"
+        " 1c f6 66 0a 55 c1 6b 48 5d b5 d2 9c e6 cd 46 76"
+        " df 40 03 c3 ee 07 08 39 df f7 7d a5 e9 da 7a ad"
+        " 87 03 74 45 00 c7 8a 0b 45 26 de c8 14 50 71 49"
+        " 15 17 f5 8f 0b 8e 71 59 15 60 ed 18 dd 83 68 7e"
+        " 6a 03 12 2e 6b a9 a0 3c 39 f5 bf 55 07 2e 3e b3"
+        " 82 1f 7c c8 ba 5d 96 99 53 b5 dd 6d ac f3 94 b4"
+        " 1a 9d 91 51 28 52 23 01 a1 68 46 93 58 51 ce cc"
+        " ba 2c 1e 04 64 d2 da 42 9c 4a ab 8c 29 eb 48 22"
+        " 77 9b 0f 48 da 76 4e 1b 3a ff 45 71 80 ed a9 e0"
+        " ac 04 a6 1c a9 e2 9c b2 fc 5c 5f 0f d9 bd 8b 02"
+        " 47 8b d7 c8 c3 b3 29 59 62 2f 72 83 5f e4 ed 15"
+        " 12 bf cd 88 1f 44 a7 58 11 7e 76 87 53 ec 5d 86"
+        " bf c4 7c 3c 23 f3 49 40 fc 65 17 b9 20 fe d3 78"
+        " 4a 16 cd c8 b8 8b 9d bf 0c 1f f1 a8 8d bb fe 02"
+        " e7 78 b5 65"
+    ),
+    _CWVDROP_MFA_DEPLOY: bytes.fromhex(
+        "78 da 75 8e 4f 0b 82 30 1c 86 bf ca 8f d1 21 61"
+        " 88 1e 3a 7a 28 dd a1 08 94 b2 7f 6c 63 98 2d 19"
+        " c9 b4 6d 79 11 bf 7b 52 5e 7d cf cf fb f0 50 1a"
+        " ae 42 1c 60 8a 60 5a 61 ad 34 0e a4 ee 28 43 f1"
+        " e5 2c c8 35 4b 0f b9 48 b7 49 2c 8e a7 cd 8e c4"
+        " 39 43 1c a2 08 96 0c 2d fa 1e ba c2 58 7f 86 84"
+        " 61 60 c8 43 f8 a7 37 f2 fd 51 46 3e 84 75 45 a5"
+        " 74 25 ee 75 53 be 20 02 5b 1a d5 3a df b6 b5 72"
+        " a3 f4 a9 18 d3 0c 61 08 3d 1a f0 e9 3c 75 fd 9b"
+        " 12 92 ed d3 1b 49 c4 7a 6c 01 dd 38 50 7a 46 8f"
+        " 38 e7 5f da 77 47 ac"
+    ),
+    _CWVDROP_MFA_HELM: bytes.fromhex(
+        "78 da 8b 8e 36 37 31 d3 31 d0 89 56 52 80 82 18"
+        " 25 e7 f0 b0 78 d7 88 00 ff a0 90 78 7f 4f 17 e7"
+        " f8 e0 50 27 2f 57 e7 90 18 25 2b 05 8d 18 a5 a2"
+        " d4 82 7c ab d4 8a c4 dc 82 9c 54 fd d2 bc cc b2"
+        " d4 a2 e2 cc 92 4a ab d4 bc b2 cc a2 fc bc dc d4"
+        " bc 12 ab e2 92 c4 f4 cc bc f4 18 25 4d 1d a5 d8"
+        " d8 58 00 bf b2 20 06"
+    ),
+}
+
+
+def _cwvdrop_source_predecessor(path: str, actual: bytes) -> bytes:
+    pins = _CWVDROP_PINS.get(path)
+    if isinstance(actual, _ProjectedDigest) or pins is None:
+        return actual
+    previous, current = pins
+    digest = hashlib.sha256(actual).digest()
+    if digest == previous:
+        return actual
+    message = f"conditional disposition source file SHA-256 changed: {path}"
+    assert digest == current, message
+    lines = actual.decode("utf-8").split("\n")
+    hunks = json.loads(zlib.decompress(_CWVDROP_HUNKS[path]))
+    for start, count, predecessor_lines in sorted(hunks, reverse=True):
+        lines[start : start + count] = predecessor_lines
+    restored = "\n".join(lines).encode("utf-8")
+    assert hashlib.sha256(restored).digest() == previous, message
+    return restored
+
+
+def _cwvdrop_source_if_current(path: str, actual: bytes) -> bytes:
+    if (
+        not isinstance(actual, _ProjectedDigest)
+        and path in _CWVDROP_PINS
+        and hashlib.sha256(actual).digest() == _CWVDROP_PINS[path][1]
+    ):
+        return _cwvdrop_source_predecessor(path, actual)
+    return actual
+
+
+def _cwvdrop_live_bytes(path: str) -> bytes:
+    return (_CLEANUP1212_ROOT / path).read_bytes()
+
+
+@pytest.mark.parametrize("path", sorted(_CWVDROP_PINS))
+def test_cwvdrop_restores_the_exact_predecessor(path: str) -> None:
+    previous, current = _CWVDROP_PINS[path]
+    live = _cwvdrop_live_bytes(path)
+    assert hashlib.sha256(live).digest() == current
+    restored = _cwvdrop_source_predecessor(path, live)
+    assert hashlib.sha256(restored).digest() == previous
+    assert _cwvdrop_source_predecessor(path, restored) == restored
+    assert _cwvdrop_source_if_current(path, live) == restored
+    assert _cwvdrop_source_if_current(path, restored) == restored
+    # An unknown generation passes through to the older layers unchanged.
+    assert _cwvdrop_source_if_current(path, live + b"\n") == live + b"\n"
+    # The layers below see the generation they pinned.
+    assert _repoextras_source_if_current(path, live) == _repoextras_source_if_current(
+        path, restored
+    )
+
+
+@pytest.mark.parametrize("path", sorted(_CWVDROP_PINS))
+def test_cwvdrop_rejects_an_unreviewed_edit(
+    path: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    changed = _cwvdrop_live_bytes(path) + b"\n"
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _cwvdrop_source_predecessor(path, changed)
+    previous, _current = _CWVDROP_PINS[path]
+    # Pin the edited bytes as current so only the restored digest decides.
+    monkeypatch.setitem(
+        _CWVDROP_PINS, path, (previous, hashlib.sha256(changed).digest())
+    )
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _cwvdrop_source_predecessor(path, changed)
+
+
+def test_cwvdrop_leaves_other_sources_alone() -> None:
+    assert _cwvdrop_source_predecessor("unrelated", b"same") == b"same"
+    assert _cwvdrop_source_if_current("unrelated", b"same") == b"same"
+
+
+def _cwvdrop_documents(path: str) -> tuple[Any, Any]:
+    live = _cwvdrop_live_bytes(path)
+    return (
+        json.loads(_cwvdrop_source_predecessor(path, live)),
+        json.loads(live),
+    )
+
+
+def test_cwvdrop_rebinds_two_companion_records() -> None:
+    previous, live = (
+        document["records"] for document in _cwvdrop_documents(_CWVDROP_POLICY)
+    )
+    changed = [
+        index
+        for index, (before, after) in enumerate(zip(previous, live, strict=True))
+        if before != after
+    ]
+    assert changed == sorted(_CWVDROP_RECORDS)
+    for index, companion in _CWVDROP_RECORDS.items():
+        old, new = previous[index], live[index]
+        digests = _CWVDROP_PINS[companion]
+        for row, digest in zip((old, new), digests, strict=True):
+            assert row["identity"]["path"] == _CWVDROP_LEDGER
+            assert row["identity"]["hashed_secret_bytes"] == _nov15_identity(
+                digest.hex()
+            )
+        assert {key for key in old if old[key] != new[key]} == {
+            "evidence",
+            "identity",
+        }
+        assert new["evidence"].startswith(old["evidence"])
+
+
+def test_cwvdrop_ledger_changes_only_companion_digests() -> None:
+    previous, live = (
+        document["dispositions"] for document in _cwvdrop_documents(_CWVDROP_LEDGER)
+    )
+    rebound: set[str] = set()
+    for before, after in zip(previous, live, strict=True):
+        assert {key for key in before if before[key] != after[key]} <= {"companions"}
+        for old, new in zip(before["companions"], after["companions"], strict=True):
+            if old != new:
+                path = new["path"]
+                assert old["path"] == path
+                assert [old["sha256"], new["sha256"]] == [
+                    digest.hex() for digest in _CWVDROP_PINS[path]
+                ]
+                rebound.add(path)
+    assert rebound == set(_CWVDROP_RECORDS.values())
