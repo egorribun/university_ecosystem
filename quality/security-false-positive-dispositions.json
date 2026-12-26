@@ -15167,7 +15167,7 @@
     {
       "approval_status": "approved",
       "category": "public_integrity_digest",
-      "evidence": "Public SHA-256 source-binding metadata in quality/semgrep-dispositions.json at line 457, field sha256; the exact source candidate, field and line are bound in the private AUD-380 packet; not credential material.",
+      "evidence": "Public SHA-256 source-binding metadata in quality/semgrep-dispositions.json at line 461, field sha256; the exact source candidate, field and line are bound in the private AUD-380 packet; not credential material.",
       "expires_on": "2027-03-15",
       "identity": {
         "hashed_secret_bytes": [
@@ -15201,7 +15201,7 @@
     {
       "approval_status": "approved",
       "category": "public_integrity_digest",
-      "evidence": "Public SHA-256 source-binding metadata in quality/semgrep-dispositions.json at line 461, field sha256; the exact source candidate, field and line are bound in the private AUD-380 packet; not credential material.",
+      "evidence": "Public SHA-256 source-binding metadata in quality/semgrep-dispositions.json at line 465, field sha256; the exact source candidate, field and line are bound in the private AUD-380 packet; not credential material.",
       "expires_on": "2027-03-15",
       "identity": {
         "hashed_secret_bytes": [
