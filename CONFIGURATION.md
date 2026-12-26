@@ -646,7 +646,7 @@ precedence over the unprefixed name.
 | `FP_TEMPORAL_HOST` | Temporal server address. | `temporal:7233` |
 | `FP_TEMPORAL_TLS_DISABLED` | Disables TLS for the local Temporal connection; staging and production require `false`. | `true` |
 | `FP_TEMPORAL_API_KEY_FILE` | Path to the Temporal service token file. | Unset |
-| `FP_MAX_CONCURRENT_ACTIVITIES` | Maximum parallel Temporal image-processing activities executed per worker. | `16` |
+| `FP_MAX_CONCURRENT_ACTIVITIES` | Maximum parallel Temporal image-processing activities executed per worker. One job can hold about 200 MB and the Go heap up to twice that, so raise the value only together with the memory limit. | `1` |
 | `FP_MINIO_BUCKET` | S3-compatible storage bucket. | `uploads` |
 | `FP_MINIO_ENDPOINT` | S3-compatible storage endpoint. | `minio:9000` |
 | `FP_MINIO_SECURE` | Enables TLS to S3-compatible storage; staging and production require `true`. | `false` |
