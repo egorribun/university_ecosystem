@@ -38,6 +38,21 @@ describe("LessonCard", () => {
     expect(screen.queryByTitle("Has a note")).not.toBeInTheDocument()
   })
 
+  it("gives the open button no tooltip when the card has nothing to put into it", () => {
+    render(
+      <LessonCard
+        lesson={makeLesson({ subject: "" })}
+        isConflict={false}
+        onDelete={vi.fn()}
+        onOpen={vi.fn()}
+        getLessonTypeColor={() => "#6366f1"}
+        getLessonTypeLabel={(value) => value ?? "Lesson"}
+      />
+    )
+
+    expect(screen.getByRole("button")).not.toHaveAttribute("title")
+  })
+
   it("loads the schedule translation namespace on demand when rendering localized labels", () => {
     const instance = createLazyI18n({ schedule: enSchedule }, { defaultNS: "common" })
     render(
