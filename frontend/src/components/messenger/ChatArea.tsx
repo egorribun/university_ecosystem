@@ -19,7 +19,7 @@ import {
   Users,
   X,
 } from "lucide-react"
-import { memo, Dispatch, SetStateAction, useEffect, useRef, useState } from "react"
+import { memo, Dispatch, SetStateAction, useCallback, useEffect, useRef, useState } from "react"
 import { useTranslation } from "react-i18next"
 import { useNavigate, useRouter, useRouterState } from "@tanstack/react-router"
 import {
@@ -192,6 +192,21 @@ export const ChatArea = memo(function ChatArea({
     else navigate({ to: "/messenger", replace: true })
   }
   const [searchInput, setSearchInput] = useState<HTMLInputElement | null>(null)
+  const restoreSearchFocusRef = useRef<string | null>(null)
+  const closeSearchInChat = () => {
+    restoreSearchFocusRef.current = selectedChatId
+    setShowSearchInChat(false)
+    setSearchQuery("")
+  }
+  const setSearchToggle = useCallback(
+    (node: HTMLButtonElement | null) => {
+      if (node !== null && restoreSearchFocusRef.current === selectedChatId) {
+        restoreSearchFocusRef.current = null
+        node.focus()
+      }
+    },
+    [selectedChatId]
+  )
   // TypingIndicator wired to existing WebSocket presence channel
   // via useMessenger().getTypingUsersForChat (MessengerContext). No backend
   // changes needed; typing events flow through ws-hub presence subscription
@@ -411,6 +426,7 @@ export const ChatArea = memo(function ChatArea({
                   <m.button
                     type="button"
                     id="chat-search-toggle"
+                    ref={setSearchToggle}
                     aria-label={t("messenger:searchMessages")}
                     whileHover={omitWhenReducedMotion(prefersReducedMotion, { scale: 1.05 })}
                     whileTap={omitWhenReducedMotion(prefersReducedMotion, { scale: 0.95 })}
@@ -486,10 +502,7 @@ export const ChatArea = memo(function ChatArea({
                 <m.button
                   type="button"
                   whileTap={omitWhenReducedMotion(prefersReducedMotion, { scale: 0.9 })}
-                  onClick={() => {
-                    setShowSearchInChat(false)
-                    setSearchQuery("")
-                  }}
+                  onClick={closeSearchInChat}
                   className="mr-3 flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
                   aria-label={t("common:buttons.close")}
                 >
@@ -500,6 +513,12 @@ export const ChatArea = memo(function ChatArea({
                   type="text"
                   value={searchQuery}
                   onChange={(event) => setSearchQuery(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key !== "Escape") return
+                    event.preventDefault()
+                    event.stopPropagation()
+                    closeSearchInChat()
+                  }}
                   ref={setSearchInput}
                   autoComplete="off"
                   autoCorrect="off"
