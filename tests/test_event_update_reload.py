@@ -8,8 +8,6 @@ from uuid import UUID, uuid4
 import pytest
 from fastapi import HTTPException, Request
 from sqlalchemy import delete, select, update
-from sqlalchemy import event as sqlalchemy_event
-from sqlalchemy.dialects import postgresql
 
 from app.api import events as events_api
 from app.core.config import settings
@@ -21,6 +19,8 @@ from app.repositories.unit_of_work import uow_from_session
 from app.schemas import schemas
 from app.services.event_service import EventService
 from tests.conftest import call_injected
+
+_FIXED_NOW = datetime(2026, 12, 10, 12, 0, tzinfo=UTC)
 
 
 def _make_request(event_id: UUID) -> Request:
@@ -40,7 +40,7 @@ async def test_update_event_reloads_concurrent_commit_before_mutating(
 ):
     await register_event_listeners()
     organizer = await user_factory(role="teacher")
-    now = datetime.now(UTC)
+    now = _FIXED_NOW
     event = Event(
         title="Original",
         is_active=True,
@@ -127,10 +127,10 @@ async def test_update_event_reloads_concurrent_commit_before_mutating(
 
 
 async def test_update_event_reload_uses_for_update_and_populate_existing(
-    db_session, user_factory
+    monkeypatch, db_session, user_factory
 ):
     organizer = await user_factory(role="teacher")
-    now = datetime.now(UTC)
+    now = _FIXED_NOW
     event = Event(
         title="Original",
         is_active=True,
@@ -145,59 +145,43 @@ async def test_update_event_reload_uses_for_update_and_populate_existing(
 
     checker = SimpleNamespace(check_permission=AsyncMock(return_value=True))
     service = EventService(uow_from_session(db_session), AsyncMock())
-    captured = []
+    get_calls: list[dict[str, object]] = []
+    real_get = db_session.get
 
-    def collect(execute_state) -> None:
-        if execute_state.is_select and any(
-            mapper.class_ is Event for mapper in execute_state.all_mappers
-        ):
-            load_options = execute_state.execution_options.get("_sa_orm_load_options")
-            populate_existing = bool(
-                execute_state.execution_options.get("populate_existing", False)
-                or (load_options is not None and load_options._populate_existing)
-            )
-            captured.append((execute_state.statement, populate_existing))
+    async def spy_get(model: type, ident: object, **kwargs: object) -> object:
+        if model is Event:
+            get_calls.append(kwargs)
+        return await real_get(model, ident, **kwargs)
 
-    sqlalchemy_event.listen(db_session.sync_session, "do_orm_execute", collect)
-    try:
-        with patch.object(
-            events_api, "_increment_events_list_version", new=AsyncMock()
-        ):
-            await call_injected(
-                events_api.update_event,
-                event_id=event_id,
-                data=schemas.EventUpdate(title="Updated"),
-                request=_make_request(event_id),
-                user=organizer,
-                checker=checker,
-                provides={
-                    "AsyncDatabaseSession": db_session,
-                    "EventService": service,
-                },
-            )
-    finally:
-        sqlalchemy_event.remove(db_session.sync_session, "do_orm_execute", collect)
+    monkeypatch.setattr(db_session, "get", spy_get)
+    monkeypatch.setattr(events_api, "_increment_events_list_version", AsyncMock())
+    result = await call_injected(
+        events_api.update_event,
+        event_id=event_id,
+        data=schemas.EventUpdate(title="Updated"),
+        request=_make_request(event_id),
+        user=organizer,
+        checker=checker,
+        provides={
+            "AsyncDatabaseSession": db_session,
+            "EventService": service,
+        },
+    )
 
-    assert len(captured) >= 2
-    first_stmt, first_populate = captured[0]
-    first_sql = str(first_stmt.compile(dialect=postgresql.dialect()))
-    assert "FOR UPDATE" not in first_sql
-    assert first_populate is False
-
-    second_stmt, second_populate = captured[1]
-    second_sql = str(second_stmt.compile(dialect=postgresql.dialect()))
-    assert second_sql.endswith(" FOR UPDATE")
-    assert "NOWAIT" not in second_sql
-    assert "SKIP LOCKED" not in second_sql
-    assert "FOR SHARE" not in second_sql
-    assert second_populate is True
+    assert result.title == "Updated"
+    # SQLite ignores row locks, so the request for one is checked at the session:
+    # the read before the permission check takes none, the reload takes the row
+    # lock and discards the state that the first read left in the session.
+    assert len(get_calls) >= 2
+    assert get_calls[0] == {}
+    assert get_calls[1] == {"populate_existing": True, "with_for_update": True}
 
 
 async def test_update_event_preserves_404_before_403_and_handles_concurrent_delete_and_image_ownership(
     db_session, user_factory
 ):
     organizer = await user_factory(role="teacher")
-    now = datetime.now(UTC)
+    now = _FIXED_NOW
 
     with patch.object(events_api, "_increment_events_list_version", new=AsyncMock()):
         missing_id = uuid4()
