@@ -49,7 +49,7 @@ def test_transitions_backoff_cap_recovery_metrics_and_logs(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     clock = [1000.0]
-    monkeypatch.setattr(cb_module.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(cb_module, "time", SimpleNamespace(monotonic=lambda: clock[0]))
     stand_in = SimpleNamespace(logger=None)
 
     open_before = _transition_count("CLOSED", "OPEN")
@@ -183,7 +183,7 @@ def test_admission_ownership_reuse_and_generation_isolation(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     clock = [200.0]
-    monkeypatch.setattr(cb_module.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(cb_module, "time", SimpleNamespace(monotonic=lambda: clock[0]))
 
     foreign_owner = RedisCircuitBreaker(failure_threshold=1, recovery_timeout=10.0)
     foreign_ticket = foreign_owner.admit_request()
@@ -228,7 +228,7 @@ def test_reset_for_testing_restores_state_generation_and_timeout(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     clock = [500.0]
-    monkeypatch.setattr(cb_module.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(cb_module, "time", SimpleNamespace(monotonic=lambda: clock[0]))
 
     breaker = RedisCircuitBreaker(failure_threshold=2, recovery_timeout=10.0)
     before_open_ticket = breaker.admit_request()
@@ -290,7 +290,7 @@ def test_sync_and_failing_state_listeners_and_no_loop_async_listener(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     clock = [300.0]
-    monkeypatch.setattr(cb_module.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(cb_module, "time", SimpleNamespace(monotonic=lambda: clock[0]))
     stand_in = SimpleNamespace(logger=None)
     seen: list[tuple[CircuitState, CircuitState]] = []
     async_seen: list[tuple[CircuitState, CircuitState]] = []

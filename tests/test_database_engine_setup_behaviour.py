@@ -382,7 +382,9 @@ def test_after_cursor_execute_threshold_boundary_and_default(
 ) -> None:
     stand_in = SimpleNamespace(logger=None)
     clock = [10.0]
-    monkeypatch.setattr(database_module.time, "perf_counter", lambda: clock[0])
+    monkeypatch.setattr(
+        database_module, "time", SimpleNamespace(perf_counter=lambda: clock[0])
+    )
 
     with (
         captured_log_events(stand_in) as events,
@@ -467,7 +469,9 @@ async def test_setup_slow_query_logging_real_sqlite_and_idempotence(
             return clock[0]
         return clock[0] + step[0]
 
-    monkeypatch.setattr(database_module.time, "perf_counter", fake_perf_counter)
+    monkeypatch.setattr(
+        database_module, "time", SimpleNamespace(perf_counter=fake_perf_counter)
+    )
 
     engine = _make_memory_engine()
     try:
@@ -542,7 +546,9 @@ async def test_setup_slow_query_logging_default_threshold(
 ) -> None:
     slow_stand_in = SimpleNamespace(logger=None)
     ticks = iter([5.0, 5.5])
-    monkeypatch.setattr(database_module.time, "perf_counter", lambda: next(ticks))
+    monkeypatch.setattr(
+        database_module, "time", SimpleNamespace(perf_counter=lambda: next(ticks))
+    )
 
     engine = _make_memory_engine()
     try:
@@ -693,7 +699,9 @@ async def test_create_session_factory_primary_and_replica_with_masking(
         calls[0] += 1
         return 10.0 if calls[0] % 2 == 1 else 10.015625
 
-    monkeypatch.setattr(database_module.time, "perf_counter", fake_perf_counter)
+    monkeypatch.setattr(
+        database_module, "time", SimpleNamespace(perf_counter=fake_perf_counter)
+    )
 
     primary: AsyncEngine | None = None
     replica: AsyncEngine | None = None
@@ -1099,7 +1107,7 @@ async def test_wait_db_retries_backoff_cap_and_exhaustion(
         return high * 0.5
 
     monkeypatch.setattr(database_module, "_engine", engine)
-    monkeypatch.setattr(database_module.asyncio, "sleep", fake_wait)
+    monkeypatch.setattr(database_module, "asyncio", SimpleNamespace(sleep=fake_wait))
     monkeypatch.setattr(random, "uniform", fake_uniform)
 
     try:
