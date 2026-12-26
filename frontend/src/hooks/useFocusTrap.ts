@@ -31,6 +31,15 @@ export interface UseFocusTrapOptions {
   onEscape?: () => void
 }
 
+// The element a dialog was opened from may be gone or disabled by the time it
+// closes (a menu item, a card that reloaded), or may never have had focus. The
+// focus then goes to the page content instead of being left on <body>.
+const returnTarget = (opener: HTMLElement | SVGElement) => {
+  if (opener !== document.body && opener.isConnected && !opener.matches(":disabled")) return opener
+  document.getElementById("main-content")?.focus({ preventScroll: true })
+  return false
+}
+
 export default function useFocusTrap<T extends HTMLElement>({
   active,
   onDeactivate,
@@ -95,6 +104,7 @@ export default function useFocusTrap<T extends HTMLElement>({
           ? (event) => !event.defaultPrevented
           : false,
       returnFocusOnDeactivate: returnFocus,
+      setReturnFocus: returnTarget,
       fallbackFocus: fallbackTarget,
       tabbableOptions: { getShadowRoot: true },
     }
