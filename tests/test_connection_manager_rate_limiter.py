@@ -33,15 +33,31 @@ async def test_ws_rate_limiter_blocks_when_empty() -> None:
 
 
 @pytest.mark.asyncio
-async def test_ws_rate_limiter_refills_over_time() -> None:
+async def test_ws_rate_limiter_refills_over_time(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     from app.api.ws.connection_manager import WebSocketRateLimiter
 
+    class _FakeLoop:
+        def __init__(self, now: float) -> None:
+            self.now = now
+
+        def time(self) -> float:
+            return self.now
+
+    fake_loop = _FakeLoop(100.0)
+    monkeypatch.setattr(
+        "app.api.ws.connection_manager.asyncio.get_running_loop",
+        lambda: fake_loop,
+    )
+
     limiter = WebSocketRateLimiter(rate=100.0, capacity=1.0)
-    # Drain the token
-    limiter.consume()
-    # Wait for refill
-    await asyncio.sleep(0.05)
     assert limiter.consume() is True
+    fake_loop.now = 100.005
+    assert limiter.consume() is False
+    fake_loop.now = 100.01
+    assert limiter.consume() is True
+    assert limiter.consume() is False
 
 
 @pytest.mark.asyncio
@@ -87,11 +103,3 @@ def test_connection_manager_initial_state() -> None:
     assert mgr.active_connections == {}
     assert mgr.connection_users == {}
     assert mgr.rate_limiters == {}
-
-
-# ---------------------------------------------------------------------------
-# app/repositories/pagination.py — cursor encode/decode, Page, CursorParams
-# ---------------------------------------------------------------------------
-
-
-# next_cursor may be None if id can't be extracted

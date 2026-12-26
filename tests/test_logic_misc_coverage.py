@@ -1,6 +1,6 @@
 """Coverage boost v3 — targets 0% and low-coverage pure-logic modules.
 
-Covers: user_stats_repository, data_access, cache_invalidation, privacy_cleanup, schedule_service,
+Covers: user_stats_repository, data_access, privacy_cleanup, schedule_service,
 notifications/cleanup, schedule_optimizer.
 """
 
@@ -190,11 +190,6 @@ async def test_cleanup_access_logs_with_db():
     with patch("app.services.data_access.AuditRepository", return_value=mock_repo):
         result = await cleanup_access_logs(db=mock_db, retention_days=30)
     assert result == 5
-
-
-# ---------------------------------------------------------------------------
-# 5. services/cache_invalidation.py
-# ---------------------------------------------------------------------------
 
 
 # ---------------------------------------------------------------------------

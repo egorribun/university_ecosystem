@@ -119,12 +119,15 @@ class TestCQRSBus:
     def test_bus_imports(self):
         from app.cqrs.bus import QueryBus
 
-        assert QueryBus is not None
+        bus = QueryBus(container=AsyncMock())
+        assert callable(bus.register)
+        assert callable(bus.execute)
 
     def test_query_base(self):
         from app.cqrs.base import Query
+        from app.cqrs.queries import GetScheduleQuery
 
-        assert Query is not None
+        assert issubclass(GetScheduleQuery, Query)
 
 
 # ===========================================================================
@@ -195,15 +198,12 @@ class TestFileUtils:
     def test_normalize_filename_prefix(self):
         from app.utils.files import normalize_filename_prefix
 
-        result = normalize_filename_prefix("My File Name!")
-        assert isinstance(result, str)
-        assert " " not in result or "_" in result
+        assert normalize_filename_prefix("My File Name!") == "my-file-name"
 
     def test_normalize_filename_prefix_empty(self):
         from app.utils.files import normalize_filename_prefix
 
-        result = normalize_filename_prefix("")
-        assert isinstance(result, str)
+        assert normalize_filename_prefix("") == "file"
 
     def test_ext_from_mime(self):
         from app.utils.files import _ext_from_mime
@@ -214,8 +214,7 @@ class TestFileUtils:
     def test_ext_from_mime_unknown(self):
         from app.utils.files import _ext_from_mime
 
-        result = _ext_from_mime("application/unknown-type")
-        assert isinstance(result, str)
+        assert _ext_from_mime("application/unknown-type") == ""
 
     def test_normalize_mime_type(self):
         from app.utils.files import _normalize_mime_type
@@ -229,15 +228,13 @@ class TestFileUtils:
 
         # PNG magic bytes
         png = b"\x89PNG\r\n\x1a\n" + b"\x00" * 100
-        result = _detect_image_mime(png)
-        assert result is None or "png" in (result or "")
+        assert _detect_image_mime(png) == "image/png"
 
     def test_detect_mime_type(self):
         from app.utils.files import detect_mime_type
 
         pdf = b"%PDF-1.4 test"
-        result = detect_mime_type(pdf)
-        assert result is not None
+        assert detect_mime_type(pdf) == "application/pdf"
 
 
 # ===========================================================================
@@ -262,10 +259,8 @@ class TestAuditService:
     def test_security_event_enum(self):
         from app.services.audit_service import SecurityEvent
 
-        assert SecurityEvent.ACCESS_DENIED is not None
-        assert isinstance(SecurityEvent.ACCESS_DENIED, str) or hasattr(
-            SecurityEvent.ACCESS_DENIED, "value"
-        )
+        assert SecurityEvent.ACCESS_DENIED.value == "access.denied"
+        assert str(SecurityEvent.ACCESS_DENIED) == "access.denied"
 
 
 # ===========================================================================
@@ -354,7 +349,8 @@ class TestSessionRepository:
     async def test_session_repository_imports(self):
         from app.repositories.session_repository import SessionRepository
 
-        assert SessionRepository is not None
+        assert callable(SessionRepository.get_by_jti)
+        assert callable(SessionRepository.touch_by_jti)
 
     @pytest.mark.asyncio
     async def test_get_by_jti(self, db_session):
