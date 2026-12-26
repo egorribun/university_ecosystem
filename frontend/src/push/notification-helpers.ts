@@ -165,7 +165,13 @@ export function buildNotificationDetails(payload: PushPayload): {
   const rawTitle = typeof payload.title === "string" ? payload.title.trim() : ""
   const title = rawTitle || getDefaultNotificationTitle()
 
-  const { actionUrls: _ignoredActionUrls, ...restRawData } = rawData ?? {}
+  const { actionUrls: rawActionUrlsValue, ...restRawData } = rawData ?? {}
+  const rawActionUrls =
+    rawActionUrlsValue &&
+    typeof rawActionUrlsValue === "object" &&
+    !Array.isArray(rawActionUrlsValue)
+      ? rawActionUrlsValue
+      : undefined
   const safeDataUrl = sanitizeNotificationUrlValue(rawData?.url)
   const safePayloadUrl = sanitizeNotificationUrlValue(payload.url)
   const data: NotificationData = {
@@ -215,7 +221,11 @@ export function buildNotificationDetails(payload: PushPayload): {
         entry.icon = safeActionIcon
       }
       validActions.push(entry)
-      const safeActionUrl = sanitizeNotificationUrlValue(action.url)
+      const safeActionUrl =
+        sanitizeNotificationUrlValue(action.url) ??
+        (rawActionUrls
+          ? sanitizeNotificationUrlValue(Object.getOwnPropertyDescriptor(rawActionUrls, key)?.value)
+          : undefined)
       if (safeActionUrl) {
         actionUrls[key] = safeActionUrl
       }
