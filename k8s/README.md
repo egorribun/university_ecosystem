@@ -102,6 +102,22 @@ VAULT_URL=https://vault.example.com \
 bash scripts/apply_raw_k8s.sh k8s/backend/secret-store.yaml
 ```
 
+Before the raw backend can start, replace the placeholders of
+`backend/configmap.yaml` (including `SMTP_HOST`, `MAIL_FROM` and the mail server
+address in `backend/network-policy.yaml`) and fill the Vault path
+`university/backend-runtime`, which `backend/external-secret.yaml` reads with
+`dataFrom`. Its properties become variables of the same name:
+
+- `RATE_LIMIT_STORAGE_URI`;
+- `ELASTICSEARCH_PASSWORD`;
+- `SPICEDB_PRESHARED_KEY`;
+- the MFA key sets `MFA_TOTP_ENCRYPTION_KEYS`, `MFA_EMAIL_OTP_HMAC_KEYS`,
+  `MFA_EMAIL_DELIVERY_KEKS` and `MFA_TRUSTED_DEVICE_HMAC_KEYS`, each with the
+  id of its active key (`MFA_TOTP_ACTIVE_ENCRYPTION_KEY_ID`,
+  `MFA_EMAIL_OTP_ACTIVE_HMAC_KEY_ID`, `MFA_EMAIL_DELIVERY_ACTIVE_KEK_ID`,
+  `MFA_TRUSTED_DEVICE_ACTIVE_HMAC_KEY_ID`);
+- `SMTP_USER` and `SMTP_PASSWORD` for a mail server with a login.
+
 Rendering and admission are separate trust decisions. The wrapper checks that
 `IMAGE_REGISTRY` is syntactically valid; it does not authorize that publisher.
 In `university-ecosystem`, the registry policy allows the exact first-party

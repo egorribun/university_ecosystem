@@ -22,6 +22,14 @@ data:
   ENABLE_METRICS_ENDPOINT: "true"
   RATE_LIMIT_ENABLED: "true"
   RATE_LIMIT_STORAGE_BACKEND: "redis"
+  # Outgoing mail (password reset, e-mail change, MFA codes). Replace before apply;
+  # the login, if any, comes from the university/backend-runtime Vault path.
+  SMTP_HOST: "smtp.university.example.com"
+  SMTP_PORT: "587"
+  SMTP_SECURITY: "starttls"
+  MAIL_FROM: "no-reply@university.example.com"
+  # Search. Production accepts only an https:// endpoint.
+  ELASTICSEARCH_URL: "https://elasticsearch:9200"
   # Production startup guards (app/core/config/__init__.py): enforce object
   # storage TLS and ClamAV upload scanning.
   MINIO_SECURE: "true"

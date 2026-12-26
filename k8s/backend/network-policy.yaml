@@ -167,3 +167,11 @@ spec:
       ports:
         - protocol: TCP
           port: 443
+    # The mail server of SMTP_HOST. The address is a documentation placeholder:
+    # nothing is opened until it is replaced with the server's addresses.
+    - to:
+        - ipBlock:
+            cidr: 192.0.2.1/32
+      ports:
+        - protocol: TCP
+          port: 587
