@@ -518,7 +518,12 @@ export const useMessengerController = () => {
   // The list omits a group's persisted read receipts, which only its detail has,
   // so a listed group loads the detail as well.
   const detailNeeded = !selectedChatListed || listedChat.chat_type === "group"
-  const { data: singleChatData, isFetching: singleChatFetching } = useQuery({
+  const {
+    data: singleChatData,
+    isFetching: singleChatFetching,
+    isError: singleChatError,
+    refetch: refetchSingleChat,
+  } = useQuery({
     ...chatQueryOptions(chatId, (deniedChatId) => {
       // The server denied the chat: its restored history must not stay readable either.
       queryClient.setQueryData<MessagesListResponse>(["messages", deniedChatId], {
@@ -648,6 +653,17 @@ export const useMessengerController = () => {
     }
     return detail
   }, [selectedChatId, chats, projectedSingleChat])
+
+  const singleChatStatus: "loading" | "error" | "unavailable" | null =
+    !selectedChatId || activeChat
+      ? null
+      : singleChatFetching
+        ? "loading"
+        : singleChatError
+          ? "error"
+          : singleChatData === null
+            ? "unavailable"
+            : "loading"
 
   const transformedMessages = useMemo(() => {
     // Find the LAST message the current user sent that has been
@@ -1664,6 +1680,8 @@ export const useMessengerController = () => {
     // ContactList + ChatWindow error empty-state branches with retry CTA.
     chatsError,
     refetchChats,
+    singleChatStatus,
+    refetchSingleChat,
     messagesError,
     refetchMessages,
 

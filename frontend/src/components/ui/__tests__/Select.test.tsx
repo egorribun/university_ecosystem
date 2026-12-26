@@ -153,6 +153,19 @@ describe("Select — rendering & ARIA", () => {
     expect(screen.getByRole("listbox")).toHaveAttribute("aria-label", "Fruit picker")
   })
 
+  it("forwards aria-labelledby to the open listbox", () => {
+    render(
+      <>
+        <span id="fruit-label">Favorite fruit</span>
+        <Select id="sel" options={OPTIONS} aria-labelledby="fruit-label" />
+      </>
+    )
+    fireEvent.click(trigger())
+    const listbox = screen.getByRole("listbox", { name: "Favorite fruit" })
+    expect(listbox).toBeInTheDocument()
+    expect(listbox).toHaveAttribute("aria-labelledby", "fruit-label")
+  })
+
   it("preserves the caller's accessible description across opening and updates", () => {
     const view = render(
       <>

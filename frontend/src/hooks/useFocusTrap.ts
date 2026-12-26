@@ -91,7 +91,9 @@ export default function useFocusTrap<T extends HTMLElement>({
             escapeRef.current!()
             return false
           }
-        : escapeDeactivates,
+        : escapeDeactivates
+          ? (event) => !event.defaultPrevented
+          : false,
       returnFocusOnDeactivate: returnFocus,
       fallbackFocus: fallbackTarget,
       tabbableOptions: { getShadowRoot: true },

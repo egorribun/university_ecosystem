@@ -138,3 +138,50 @@ describe("useFocusTrap onEscape", () => {
     expect(screen.getByRole("button", { name: "outside" })).toHaveFocus()
   })
 })
+
+describe("useFocusTrap escape without onEscape", () => {
+  it("leaves an Escape that something inside has already taken", async () => {
+    const user = userEvent.setup()
+    const onDeactivate = vi.fn()
+    function Harness() {
+      const [open, setOpen] = useState(true)
+      const ref = useFocusTrap<HTMLDivElement>({ active: true, onDeactivate })
+      return (
+        <>
+          <div ref={ref}>
+            <button
+              type="button"
+              onKeyDown={(event) => {
+                if (event.key === "Escape" && open) event.preventDefault()
+              }}
+            >
+              list trigger
+            </button>
+            <button type="button" onClick={() => setOpen(false)}>
+              close list
+            </button>
+          </div>
+          <button type="button">outside</button>
+        </>
+      )
+    }
+    render(<Harness />)
+    const listTrigger = screen.getByRole("button", { name: "list trigger" })
+    const closeList = screen.getByRole("button", { name: "close list" })
+    await waitFor(() => expect(listTrigger).toHaveFocus())
+
+    await user.keyboard("{Escape}")
+
+    expect(onDeactivate).not.toHaveBeenCalled()
+    expect(listTrigger).toHaveFocus()
+    await user.tab()
+    expect(closeList).toHaveFocus()
+    await user.tab()
+    expect(listTrigger).toHaveFocus()
+
+    await user.click(closeList)
+    await user.keyboard("{Escape}")
+
+    expect(onDeactivate).toHaveBeenCalledOnce()
+  })
+})

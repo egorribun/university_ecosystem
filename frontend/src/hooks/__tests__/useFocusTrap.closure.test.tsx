@@ -13,7 +13,7 @@ const mocks = vi.hoisted(() => ({
         onUnpause: () => void
         allowOutsideClick: boolean
         returnFocusOnDeactivate: boolean
-        escapeDeactivates: boolean
+        escapeDeactivates: boolean | ((event: KeyboardEvent) => boolean)
       }
     | undefined,
 }))
@@ -185,7 +185,16 @@ describe("useFocusTrap deterministic lifecycle", () => {
 
     expect(mocks.options?.allowOutsideClick).toBe(true)
     expect(mocks.options?.returnFocusOnDeactivate).toBe(true)
-    expect(mocks.options?.escapeDeactivates).toBe(true)
+    expect(typeof mocks.options?.escapeDeactivates).toBe("function")
+    const escapeDeactivates = mocks.options?.escapeDeactivates
+    if (typeof escapeDeactivates !== "function") {
+      throw new Error("Expected escapeDeactivates to be a function")
+    }
+    const escape = new KeyboardEvent("keydown", { key: "Escape", cancelable: true })
+    expect(escapeDeactivates(escape)).toBe(true)
+    const prevented = new KeyboardEvent("keydown", { key: "Escape", cancelable: true })
+    prevented.preventDefault()
+    expect(escapeDeactivates(prevented)).toBe(false)
   })
 
   it("makes a container without a tabindex programmatically focusable as the default fallback", () => {
