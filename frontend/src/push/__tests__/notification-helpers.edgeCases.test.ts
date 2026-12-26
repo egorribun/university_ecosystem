@@ -180,4 +180,91 @@ describe("notification-helpers edge cases", () => {
     })
     expect(withFallbackUrl.data.url).toBe("/messenger/42?tab=inbox")
   })
+
+  it("falls back to sanitized data.actionUrls for declared safe actions without action.url", () => {
+    const payload = parsePushEventData({
+      json: () => ({
+        title: "Campus update",
+        options: {
+          actions: [
+            { action: "open-event", title: "Open event" },
+            { action: "open-map", title: "Open map", url: "/map" },
+          ],
+        },
+        data: {
+          url: "/events",
+          actionUrls: {
+            "open-event": "/events/42",
+            "open-map": "/ignored-fallback",
+            undeclared: "/secret",
+            "bad-url": "https://evil.example/phish",
+            prototype: "/proto",
+          },
+        },
+      }),
+      text: () => "",
+    })
+
+    const result = buildNotificationDetails(payload)
+
+    expect(result.options.actions).toStrictEqual([
+      { action: "open-event", title: "Open event" },
+      { action: "open-map", title: "Open map" },
+    ])
+    expect(result.data.actionUrls).toBeDefined()
+    expect({ ...result.data.actionUrls }).toStrictEqual({
+      "open-event": "/events/42",
+      "open-map": "/map",
+    })
+  })
+
+  it("rejects unsafe, inherited, or malformed data.actionUrls fallback values", () => {
+    const unsafeUrlsResult = buildNotificationDetails({
+      actions: [
+        { action: "evil", title: "Evil" },
+        { action: "script", title: "Script" },
+      ],
+      data: {
+        actionUrls: {
+          evil: "https://evil.example/x",
+          script: "javascript:alert(1)",
+        },
+      },
+    })
+    expect(unsafeUrlsResult.data.actionUrls).toBeUndefined()
+
+    const inheritedActionUrls: Record<string, string> = {}
+    Object.setPrototypeOf(inheritedActionUrls, { open: "/inherited" })
+    for (const actionUrls of ["not-an-object", ["/events/1"], inheritedActionUrls]) {
+      const malformedResult = buildNotificationDetails({
+        actions: [{ action: "open", title: "Open" }],
+        data: { actionUrls },
+      })
+      expect(malformedResult.data.actionUrls).toBeUndefined()
+    }
+
+    const prototypeActionUrls: Record<string, string> = {}
+    const prototypeEntries: Array<[string, string]> = [
+      ["constructor", "/ctor"],
+      ["__proto__", "/proto-dunder"],
+      ["prototype", "/proto"],
+    ]
+    for (const [key, value] of prototypeEntries) {
+      Object.defineProperty(prototypeActionUrls, key, {
+        value,
+        enumerable: true,
+        configurable: true,
+      })
+    }
+    const prototypeKeysResult = buildNotificationDetails({
+      actions: [
+        { action: "constructor", title: "Constructor" },
+        { action: "__proto__", title: "Proto" },
+        { action: "prototype", title: "Prototype" },
+      ],
+      data: { actionUrls: prototypeActionUrls },
+    })
+    expect(prototypeKeysResult.options.actions).toBeUndefined()
+    expect(prototypeKeysResult.data.actionUrls).toBeUndefined()
+  })
 })
