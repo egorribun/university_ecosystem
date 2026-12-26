@@ -1,11 +1,14 @@
 package middleware
 
 import (
+	"errors"
 	"net/http"
 	"regexp"
 	"strings"
+	"syscall"
 
 	"github.com/getsentry/sentry-go"
+	sentrygin "github.com/getsentry/sentry-go/gin"
 	"github.com/gin-gonic/gin"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
@@ -39,6 +42,28 @@ func SearchTextSpan() gin.HandlerFunc {
 	}
 }
 
+// SentryRoute names the route on the events of a request: a panic with a string
+// has no exception value that would say where it happened. Register it after
+// sentrygin.
+func SentryRoute() gin.HandlerFunc {
+	return func(c *gin.Context) {
+		if hub := sentrygin.GetHubFromContext(c); hub != nil {
+			hub.Scope().SetTag("route", c.FullPath())
+		}
+		c.Next()
+	}
+}
+
+// clientWentAway reports whether a panic only says that the connection broke off.
+// The reverse proxy raises http.ErrAbortHandler for that, over HTTP/3 too.
+func clientWentAway(recovered any) bool {
+	if recovered == http.ErrAbortHandler {
+		return true
+	}
+	err, ok := recovered.(error)
+	return ok && (errors.Is(err, syscall.EPIPE) || errors.Is(err, syscall.ECONNRESET))
+}
+
 // The request headers an error event keeps. Every other one can hold a
 // credential: the cookies, the CSRF value, and what the gateway forwards or adds
 // itself, the processing capability and the identity signature.
@@ -49,8 +74,9 @@ var sentryRequestHeaders = map[string]bool{
 
 // ScrubSentryEvent keeps out of an event what only the request knows: the search
 // text, anything that could be a credential and the words of a recovered panic.
+// It drops the event of a client that went away: that is no fault to track.
 func ScrubSentryEvent(event *sentry.Event, hint *sentry.EventHint) *sentry.Event {
-	if event == nil {
+	if event == nil || (hint != nil && clientWentAway(hint.RecoveredException)) {
 		return nil
 	}
 	if request := event.Request; request != nil {
@@ -65,9 +91,7 @@ func ScrubSentryEvent(event *sentry.Event, hint *sentry.EventHint) *sentry.Event
 			}
 		}
 	}
-	// http.ErrAbortHandler is the server's own signal: its words are fixed, and
-	// without them the event would not say what happened.
-	if hint != nil && hint.RecoveredException != nil && hint.RecoveredException != http.ErrAbortHandler {
+	if hint != nil && hint.RecoveredException != nil {
 		hidePanicText(event, logging.PanicSummary(hint.RecoveredException))
 	}
 	return event

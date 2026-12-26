@@ -154,3 +154,25 @@ func TestRecoveryFallsBackToDefaultLoggerWhenNil(t *testing.T) {
 	}
 	requireLogged(t, output.String(), `"msg":"Panic recovered"`, `"panic":"*errors.errorString"`)
 }
+
+func TestRecoveryLogsARequestIDOnlyInItsUUIDForm(t *testing.T) {
+	const id = "3f8b2c1a-9d47-4e06-a5b3-7c1e0f2d8a64"
+	for sent, want := range map[string]bool{id: true, typedText: false, id + "\nforged": false, "": false} {
+		var output bytes.Buffer
+		gin.SetMode(gin.TestMode)
+		router := gin.New()
+		router.Use(Recovery(slog.New(slog.NewJSONHandler(&output, nil))))
+		router.GET("/items", func(*gin.Context) {
+			panic("failed")
+		})
+		request := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/items", http.NoBody)
+		request.Header["X-Request-Id"] = []string{sent}
+
+		router.ServeHTTP(httptest.NewRecorder(), request)
+
+		logged := output.String()
+		if strings.Contains(logged, `"request_id":"`+id+`"`) != want || strings.Contains(logged, "request_id") != want {
+			t.Errorf("X-Request-ID %q logged as %s", sent, logged)
+		}
+	}
+}

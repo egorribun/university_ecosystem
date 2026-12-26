@@ -513,6 +513,8 @@ func initSentry(cfg *config.Config, logger *slog.Logger) {
 		// Configurable via SENTRY_TRACES_SAMPLE_RATE env var.
 		// Default 1.0 (100%) for dev; recommend 0.1 (10%) for production.
 		TracesSampleRate: cfg.SentryTracesSampleRate,
+		// A panic with a string is a message: without this it has no stack.
+		AttachStacktrace: true,
 		// The request an event describes carries the typed search text.
 		BeforeSend:            middleware.ScrubSentryEvent,
 		BeforeSendTransaction: middleware.ScrubSentryEvent,
@@ -759,6 +761,7 @@ func setupRouter(cfg *config.Config, logger *slog.Logger, grpcConn *grpc.ClientC
 
 	if cfg.SentryDSN != "" {
 		router.Use(sentrygin.New(sentrygin.Options{Repanic: true}))
+		router.Use(middleware.SentryRoute())
 	}
 	router.Use(otelgin.Middleware("gateway"))
 	router.Use(middleware.SearchTextSpan())

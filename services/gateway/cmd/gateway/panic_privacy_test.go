@@ -273,9 +273,12 @@ func TestPanicAfterTheAnswerBeganBreaksItOffAndLogsNothingPrivate(t *testing.T) 
 	request, token := signedInRequest(t, http.MethodGet, server.URL+"/api/v1/users/me?break=1&q="+privateSearch)
 	requireBrokenResponse(t, request)
 
-	requireNothingPrivate(t, output.String(), token, receive(t, forwarded))
+	header := receive(t, forwarded)
+	requireNothingPrivate(t, output.String(), token, header)
+	require.NotEmpty(t, header.Get("X-Request-ID"))
 	for _, expected := range []string{
 		`"msg":"Panic recovered"`, `"panic":"*errors.errorString"`, `"route":"/api/v1/*path"`, "brokenWriter.Write",
+		`"request_id":"` + header.Get("X-Request-ID") + `"`,
 	} {
 		assert.Contains(t, output.String(), expected)
 	}
@@ -508,4 +511,102 @@ func TestTraceOfAPanicHoldsNothingPrivate(t *testing.T) {
 	}
 	require.Contains(t, exported.String(), "/api/v1/*path", "the server span arrived")
 	requireNothingPrivate(t, exported.String(), token, header)
+}
+
+// startSentryCollector runs initSentry against a collector on this computer and
+// returns what the collector receives.
+func startSentryCollector(t *testing.T, cfg *config.Config, logger *slog.Logger) (*lockedBuffer, *sentry.Client) {
+	t.Helper()
+	envelopes := &lockedBuffer{}
+	collector := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, copyErr := io.Copy(envelopes, r.Body)
+		assert.NoError(t, copyErr)
+		w.WriteHeader(http.StatusOK)
+	}))
+	t.Cleanup(collector.Close)
+	cfg.SentryDSN = "http://public@" + collector.Listener.Addr().String() + "/1"
+	previous := sentry.CurrentHub().Client()
+	initSentry(cfg, logger)
+	client := sentry.CurrentHub().Client()
+	require.NotNil(t, client)
+	require.NotSame(t, previous, client)
+	t.Cleanup(func() {
+		sentry.CurrentHub().BindClient(previous)
+		client.Close()
+	})
+	return envelopes, client
+}
+
+// A panic with a string has no exception: without a stack and a route every one
+// of them would be the same event, named "string".
+func TestSentryEventOfAStringPanicHasItsStackAndRoute(t *testing.T) {
+	_, logger := captureProcessLogs(t)
+	hooksMu.Lock()
+	previous := optionalAuthHandlerFunc
+	optionalAuthHandlerFunc = func(*middleware.JWTMiddleware, context.Context) gin.HandlerFunc {
+		return func(c *gin.Context) {
+			panic(fmt.Sprintf("auth failed for %s %v", c.Request.URL, c.Request.Header))
+		}
+	}
+	hooksMu.Unlock()
+	t.Cleanup(func() {
+		hooksMu.Lock()
+		optionalAuthHandlerFunc = previous
+		hooksMu.Unlock()
+	})
+	forwarded := make(chan http.Header, 1)
+	cfg := panicTestConfig(t, answerBackend(t, forwarded).URL)
+	envelopes, client := startSentryCollector(t, cfg, logger)
+	router := setupPanicTestRouter(t, cfg, logger)
+	server := httptest.NewServer(router)
+	t.Cleanup(server.Close)
+
+	request, token := signedInRequest(t, http.MethodGet, server.URL+"/api/public/items?q="+privateSearch)
+	requireAnswer(t, request, http.StatusInternalServerError, "")
+	require.True(t, client.Flush(30*time.Second))
+
+	sent := envelopes.String()
+	for _, expected := range []string{
+		`"message":"string"`, `"route":"/api/public/*path"`, `"stacktrace"`, "panic_privacy_test.go",
+	} {
+		assert.Contains(t, sent, expected)
+	}
+	assert.NotContains(t, sent, "auth failed")
+	for _, private := range []string{token, privateSearch, privateCookie, privateCSRF, privateCapability, privateBody} {
+		assert.NotContains(t, sent, private)
+	}
+}
+
+// A client that closes a page in the middle of a download is no error to track.
+func TestClientDisconnectSendsNoSentryEvent(t *testing.T) {
+	_, logger := captureProcessLogs(t)
+	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		chunk := bytes.Repeat([]byte("x"), 32<<10)
+		for r.Context().Err() == nil {
+			if _, err := w.Write(chunk); err != nil {
+				return
+			}
+		}
+	}))
+	t.Cleanup(backend.Close)
+	cfg := panicTestConfig(t, backend.URL)
+	envelopes, client := startSentryCollector(t, cfg, logger)
+	router := setupPanicTestRouter(t, cfg, logger)
+	raised := make(chan any, 1)
+	server := httptest.NewServer(reportPanics(router, raised))
+	t.Cleanup(server.Close)
+
+	request, _ := signedInRequest(t, http.MethodPost, server.URL+"/api/v1/users/me")
+	connection, err := (&net.Dialer{}).DialContext(t.Context(), "tcp", server.Listener.Addr().String())
+	require.NoError(t, err)
+	require.NoError(t, request.Write(connection))
+	status, err := bufio.NewReader(connection).ReadString('\n')
+	require.NoError(t, err)
+	require.Contains(t, status, "200")
+	require.NoError(t, connection.Close())
+
+	// The Sentry middleware sits inside: it has seen the panic by now.
+	require.Equal(t, http.ErrAbortHandler, receive(t, raised))
+	require.True(t, client.Flush(30*time.Second))
+	assert.Empty(t, envelopes.String())
 }

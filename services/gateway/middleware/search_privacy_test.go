@@ -4,12 +4,16 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"maps"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"slices"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -320,20 +324,60 @@ func TestScrubSentryEventHidesPanicWordsFromSentryGin(t *testing.T) {
 	}
 }
 
-func TestScrubSentryEventSaysThatAResponseWasAborted(t *testing.T) {
-	words := http.ErrAbortHandler.Error()
-
-	got := ScrubSentryEvent(
-		&sentry.Event{Exception: []sentry.Exception{{Value: words}}},
-		&sentry.EventHint{RecoveredException: http.ErrAbortHandler},
-	)
-	if got == nil {
-		t.Fatal("ScrubSentryEvent returned nil")
-		return
+func TestScrubSentryEventDropsAClientThatWentAway(t *testing.T) {
+	for name, recovered := range map[string]any{
+		"aborted response": http.ErrAbortHandler,
+		"broken pipe":      fmt.Errorf("copy: %w", syscall.EPIPE),
+		"connection reset": &net.OpError{Op: "write", Err: os.NewSyscallError("write", syscall.ECONNRESET)},
+	} {
+		if got := ScrubSentryEvent(&sentry.Event{}, &sentry.EventHint{RecoveredException: recovered}); got != nil {
+			t.Errorf("%s is reported as a fault of the gateway", name)
+		}
 	}
+}
 
-	if got.Exception[0].Value != words {
-		t.Errorf("value = %q, want %q", got.Exception[0].Value, words)
+func TestScrubSentryEventKeepsAFaultThatOnlyWrapsTheAbortSignal(t *testing.T) {
+	// net/http breaks a response off for the signal itself, not for a wrapped one.
+	for name, recovered := range map[string]any{
+		"wrapped signal": fmt.Errorf("handler: %w", http.ErrAbortHandler),
+		"other errno":    fmt.Errorf("open: %w", syscall.ENOENT),
+		"words":          "broken pipe",
+	} {
+		if got := ScrubSentryEvent(&sentry.Event{}, &sentry.EventHint{RecoveredException: recovered}); got == nil {
+			t.Errorf("%s is not reported", name)
+		}
+	}
+}
+
+func TestSentryRouteNamesTheRouteOfAPanic(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	transport := &captureTransport{}
+	client, err := sentry.NewClient(sentry.ClientOptions{
+		Dsn:                    "https://public@localhost/1",
+		Transport:              transport,
+		DisableTelemetryBuffer: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	previous := sentry.CurrentHub().Client()
+	sentry.CurrentHub().BindClient(client)
+	t.Cleanup(func() {
+		sentry.CurrentHub().BindClient(previous)
+		client.Close()
+	})
+
+	router := gin.New()
+	router.Use(sentrygin.New(sentrygin.Options{}))
+	router.Use(SentryRoute())
+	router.GET("/items/:name", func(*gin.Context) {
+		panic("failed")
+	})
+	serveSearch(router, "/items/first")
+
+	events := transport.snapshot()
+	if len(events) != 1 || events[0].Tags["route"] != "/items/:name" {
+		t.Errorf("events = %v", events)
 	}
 }
 
