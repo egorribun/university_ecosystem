@@ -247,7 +247,7 @@
     },
     "rejected": {
       "title": "This link can't be used",
-      "missing": "The link has no token.",
+      "missing": "The link has no token. Open the link from the mail again, or request a new one in Settings, Security.",
       "hint": "Request a new link in Settings, Security."
     },
     "failed": {

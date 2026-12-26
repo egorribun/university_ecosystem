@@ -183,15 +183,22 @@ async def test_route_announces_and_commits() -> None:
 async def test_announcement_delivery_call_is_exact(db_session, user_factory) -> None:
     member = await user_factory()
     deliver = AsyncMock(return_value=1)
-    with patch(
-        "app.services.notifications.system_release.create_notifications_for_users",
-        deliver,
+    lock = AsyncMock()
+    with (
+        patch(
+            "app.services.notifications.system_release.create_notifications_for_users",
+            deliver,
+        ),
+        patch(
+            "app.services.notifications.system_release.lock_notification_dedupe", lock
+        ),
     ):
         result = await announce_release(
             db_session, version="1.4.0", notes={"en": "  New messenger  "}
         )
 
     assert result == ReleaseAnnouncement("1.4.0", 1, already_announced=False)
+    lock.assert_awaited_once_with(db_session, "system.release:1.4.0")
     deliver.assert_awaited_once()
     assert deliver.await_args.kwargs == {
         "title": "Platform version 1.4.0 is available",

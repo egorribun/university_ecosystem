@@ -922,7 +922,6 @@ export async function useMockApi(page: Page, options: MockApiOptions = {}) {
           contentType: "application/json",
           body: JSON.stringify({
             access_token: "mock-token",
-            refresh_token: "mock-refresh",
             token_type: "bearer",
             user: state.profile,
           }),

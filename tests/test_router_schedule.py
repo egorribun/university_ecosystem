@@ -100,12 +100,6 @@ class TestBuildFilename:
         result = _build_filename(group)
         assert expected_contains in result
 
-    def test_group_without_a_name_attribute_uses_group_id(self):
-        """An object that carries only an id is still downloadable."""
-        group = SimpleNamespace(id=7)
-
-        assert _build_filename(group) == "schedule-group-7.ics"
-
     def test_edge_letters_survive_the_hyphen_trimming(self):
         """Only hyphens are trimmed from the ends of a name."""
         group = SimpleNamespace(id=7, name="(Xeno-lab X)")
@@ -334,9 +328,16 @@ class TestDownloadScheduleIcs:
         assert "content-language" not in response.headers
 
 
-def test_a_group_without_a_name_attribute_is_filed_under_its_id() -> None:
+@pytest.mark.parametrize("name", [None, ""])
+def test_a_group_with_no_name_is_filed_under_its_id(name: str | None) -> None:
     group_id = uuid.uuid4()
 
-    assert _build_filename(SimpleNamespace(id=group_id)) == (
+    assert _build_filename(SimpleNamespace(id=group_id, name=name)) == (
         f"schedule-group-{group_id}.ics"
     )
+
+
+def test_only_separators_are_trimmed_from_the_ends_of_a_file_name() -> None:
+    group = SimpleNamespace(id=uuid.uuid4(), name=" X-ray X ")
+
+    assert _build_filename(group) == "schedule-x-ray-x.ics"

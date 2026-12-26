@@ -174,6 +174,8 @@ describe("Service Worker push handler edge cases", () => {
           body: getDefaultNotificationBody(),
           icon: DEFAULT_ICON,
           badge: DEFAULT_ICON,
+          tag: "ue-neutral-notice",
+          renotify: false,
           data: { url: "/" },
         }
       )
@@ -226,7 +228,13 @@ describe("Service Worker push handler edge cases", () => {
         new URL("/api/v1/users/me", self.location.origin),
         expect.objectContaining({ method: "GET" })
       )
-      expect(mockRegistration.showNotification).not.toHaveBeenCalled()
+      expect(mockRegistration.showNotification).toHaveBeenCalledExactlyOnceWith(
+        expect.not.stringContaining("Direct notice"),
+        expect.objectContaining({
+          body: expect.not.stringContaining("Account-scoped body"),
+          data: { url: "/dashboard" },
+        })
+      )
     })
   })
 

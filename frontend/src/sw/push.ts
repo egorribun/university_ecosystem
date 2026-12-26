@@ -15,8 +15,26 @@ import { PUSH_SUBSCRIPTION_CHANGED_MESSAGE_TYPE } from "@/constants/serviceWorke
 
 const USER_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const RECIPIENT_CHECK_TIMEOUT_MS = 2_000
+/** One tag for every neutral notice: a new one takes the place of the last. */
+const NEUTRAL_NOTICE_TAG = "ue-neutral-notice"
 
-type NativeNotificationDecision = "deliver" | "suppress" | "generic"
+type NativeNotificationDecision = "deliver" | "suppress" | "generic" | "signed-out"
+
+/** Sections whose addresses name no chat and no person. */
+const IMPERSONAL_SECTIONS = ["/dashboard", "/schedule", "/news", "/events", "/activity", "/map"]
+
+/**
+ * Where a click on the notice about an ended sign-in leads. The app asks a
+ * signed-out visitor to sign in and then returns to this page, so anything
+ * that could name a chat or a person becomes the start page.
+ */
+function pageAfterSignIn(value: unknown): string {
+  const resolved = resolveOptionalSameOriginUrl(value, self.location.origin)
+  const path = resolved ? new URL(resolved).pathname : ""
+  return IMPERSONAL_SECTIONS.some((section) => path === section || path.startsWith(`${section}/`))
+    ? path
+    : "/dashboard"
+}
 
 async function checkNativeNotificationRecipient(
   recipientUserId: unknown
@@ -36,7 +54,7 @@ async function checkNativeNotificationRecipient(
       headers: { Accept: "application/json", "Cache-Control": "no-store" },
       signal: controller.signal,
     })
-    if (response.status === 401 || response.status === 403) return "suppress"
+    if (response.status === 401 || response.status === 403) return "signed-out"
     if (!response.ok) return "generic"
 
     const profile: unknown = await response.json()
@@ -57,14 +75,17 @@ async function checkNativeNotificationRecipient(
   }
 }
 
-function buildGenericNotification() {
+function buildGenericNotification(url = "/") {
   return {
     title: getDefaultNotificationTitle(),
     options: {
       body: getDefaultNotificationBody(),
       icon: DEFAULT_ICON,
       badge: DEFAULT_ICON,
-      data: { url: "/" },
+      tag: NEUTRAL_NOTICE_TAG,
+      // The same sentence does not alert a second time while it is still shown.
+      renotify: false,
+      data: { url },
     },
   }
 }
@@ -170,8 +191,11 @@ export function initPushHandlers() {
       } else if (hasRecipientBoundMetadata) {
         const decision = await checkNativeNotificationRecipient(notificationData.recipientUserId)
         if (decision === "suppress") return
-        if (decision === "generic") {
-          const fallback = buildGenericNotification()
+        if (decision !== "deliver") {
+          // Neutral on purpose: nothing from the message is shown.
+          const fallback = buildGenericNotification(
+            decision === "signed-out" ? pageAfterSignIn(notificationData.url) : undefined
+          )
           await self.registration.showNotification(fallback.title, fallback.options)
           return
         }
