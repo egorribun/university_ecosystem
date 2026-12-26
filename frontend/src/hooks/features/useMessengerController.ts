@@ -175,7 +175,7 @@ const mergeHydratedMessagePage = (
 const NO_CONFIRMED_SENDS: ReadonlySet<string> = new Set()
 
 type SendPayloadIdentity = {
-  accountId: string | null
+  owner: number
   chatId: string
   content: string
   replyToMessageId: string | null
@@ -197,7 +197,7 @@ type ScopedReplyTarget = {
 }
 
 const hasSameSendPayload = (left: SendPayloadIdentity, right: SendPayloadIdentity): boolean =>
-  left.accountId === right.accountId &&
+  left.owner === right.owner &&
   left.chatId === right.chatId &&
   left.content === right.content &&
   left.replyToMessageId === right.replyToMessageId &&
@@ -300,13 +300,11 @@ export const useMessengerController = () => {
   const retryableSendAttemptRef = useRef<RetryableSendAttempt | null>(null)
 
   useEffect(() => {
-    // A retry key belongs to the active account and chat scope. Clearing on
-    // every scope transition also prevents an A-to-B-to-A switch from reviving
-    // an earlier attempt that happens to have the same payload again.
+    // A retry key belongs to the person and the chat. Clearing on every change
+    // of either also prevents an A-to-B-to-A switch from reviving an earlier
+    // attempt that happens to have the same payload again. Confirming who the
+    // person is changes neither, so a lost send is repeated under its own key.
     retryableSendAttemptRef.current = null
-  }, [accountId, selectedChatId])
-
-  useEffect(() => {
     setReplyingToState((current) =>
       current && (current.owner !== composeOwner || current.chatId !== selectedChatId)
         ? null
@@ -1247,9 +1245,8 @@ export const useMessengerController = () => {
     if (!selectedChatId) return Promise.resolve(false)
 
     const replyToMessageId = replyingTo ? replyingTo.id : null
-    const replyOwner = composeOwner
     const identity: SendPayloadIdentity = {
-      accountId,
+      owner: composeOwner,
       chatId: selectedChatId,
       content: text,
       replyToMessageId,
@@ -1329,7 +1326,7 @@ export const useMessengerController = () => {
             retryableSendAttemptRef.current = null
             if (replyToMessageId) {
               setReplyingToState((current) =>
-                current?.owner === replyOwner &&
+                current?.owner === sendAttempt.identity.owner &&
                 current.chatId === sendAttempt.identity.chatId &&
                 current.id === replyToMessageId
                   ? null

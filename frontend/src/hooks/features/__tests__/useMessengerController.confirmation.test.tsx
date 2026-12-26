@@ -94,4 +94,47 @@ describe("useMessengerController while the signed-in user is being confirmed", (
 
     expect(result.current.replyingTo).toMatchObject({ id: "m-1", text: "quote me" })
   })
+
+  it("sends a message again with the same key after GET /users/me answers", async () => {
+    // The answer to the first send is lost, so the server may already have the message.
+    mocks.chatApi.sendMessage.mockRejectedValue(new Error("connection timed out"))
+    const { result, answerProfile } = await renderFirstLoad()
+    await act(async () => {
+      await result.current.handleSendMessage("same draft", [])
+    })
+
+    await answerProfile()
+    await act(async () => {
+      await result.current.handleSendMessage("same draft", [])
+    })
+
+    const keys = mocks.chatApi.sendMessage.mock.calls.map((call) => call[4])
+    expect(keys).toHaveLength(2)
+    expect(keys[1]).toBe(keys[0])
+  })
+
+  it("drops the quote once a reply sent before the answer arrives", async () => {
+    let deliver: () => void = () => {}
+    mocks.chatApi.sendMessage.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          deliver = () => resolve(makeControllerMessage("m-2", { chat_id: "chat-1" }))
+        })
+    )
+    const { result, answerProfile } = await renderFirstLoad()
+    act(() => result.current.handleStartReply("m-1"))
+    let sent!: Promise<boolean>
+    act(() => {
+      sent = result.current.handleSendMessage("the reply", [])
+    })
+    await waitFor(() => expect(mocks.chatApi.sendMessage).toHaveBeenCalled())
+
+    await answerProfile()
+    await act(async () => {
+      deliver()
+      await sent
+    })
+
+    expect(result.current.replyingTo).toBeNull()
+  })
 })
