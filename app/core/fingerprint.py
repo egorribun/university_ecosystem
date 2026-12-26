@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import hmac
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from app.core.config import settings
 from app.core.logging import get_logger
@@ -36,14 +36,7 @@ def extract_request_fingerprint(request: Request) -> str:
     ip = resolve_client_ip(request)
 
     # Cap User-Agent length to 512 bytes to prevent DoS via huge UA strings.
-    # Case-insensitive lookup for headers to handle both Starlette Headers and plain dicts in tests.
-    headers_raw: Any = request.headers
-    headers = (
-        {k.lower(): v for k, v in headers_raw.items()}
-        if isinstance(headers_raw, dict)
-        else headers_raw
-    )
-    user_agent = headers.get("user-agent", "")[:512]
+    user_agent = request.headers.get("user-agent", "")[:512]
 
     raw = f"{ip}|{user_agent}"
     # Use symmetric settings.secret_key rather than settings.SECRET_KEY

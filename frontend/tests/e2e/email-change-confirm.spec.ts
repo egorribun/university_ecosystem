@@ -14,7 +14,8 @@ const COPY = {
     successTitle: "Email updated",
     success: "Your account now uses new.student@example.com.",
     rejectedTitle: "This link can't be used",
-    missing: "The link has no token.",
+    missing:
+      "The link has no token. Open the link from the mail again, or request a new one in Settings, Security.",
     hint: "Request a new link in Settings, Security.",
     toSecurity: "Security settings",
     serverReason: "The email confirmation link is invalid or has expired",
@@ -24,7 +25,8 @@ const COPY = {
     successTitle: "Email обновлён",
     success: "Теперь аккаунт использует new.student@example.com.",
     rejectedTitle: "Ссылка недействительна",
-    missing: "В ссылке нет токена.",
+    missing:
+      "В ссылке нет токена. Откройте ссылку из письма ещё раз или запросите новую в «Настройки» → «Безопасность».",
     hint: "Запросите новую ссылку в «Настройки» → «Безопасность».",
     toSecurity: "Настройки безопасности",
     serverReason: "Ссылка для подтверждения email недействительна или устарела",
@@ -158,6 +160,71 @@ for (const language of ["en", "ru"] as const) {
       // Sign-in never gets it, in any address on the way there.
       const signIn = addresses.filter((url) => url.includes("/login"))
       expect(signIn.filter((url) => url.includes("mailed-token-123"))).toEqual([])
+    })
+
+    test(`uses a second link pasted into the open page (${language})`, async ({ page }) => {
+      await useMockApi(page, { authenticated: true, language })
+      const confirmRequests: { token?: string }[] = []
+      await page.route("**/*", async (route) => {
+        const request = route.request()
+        if (request.method() !== "POST" || !CONFIRM_PATH.test(new URL(request.url()).pathname)) {
+          await route.fallback()
+          return
+        }
+        confirmRequests.push(request.postDataJSON() as { token?: string })
+        await route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify(PROFILE),
+        })
+      })
+      await page.goto("/settings/email-confirm#token=first-token", {
+        waitUntil: "domcontentloaded",
+      })
+      await expect(page.getByText(copy.successTitle)).toBeVisible()
+      await expect(page).toHaveURL(/\/settings\/email-confirm$/u)
+
+      await page.evaluate(() => {
+        window.location.hash = "token=second-token"
+      })
+
+      await expect
+        .poll(() => confirmRequests)
+        .toEqual([{ token: "first-token" }, { token: "second-token" }])
+      await expect(page).toHaveURL(/\/settings\/email-confirm$/u)
+    })
+
+    test(`confirms after sign-in without the token in any address (${language})`, async ({
+      page,
+    }) => {
+      await useMockApi(page, { authenticated: false, language })
+      const confirmRequests: { token?: string }[] = []
+      await page.route("**/*", async (route) => {
+        const request = route.request()
+        if (request.method() !== "POST" || !CONFIRM_PATH.test(new URL(request.url()).pathname)) {
+          await route.fallback()
+          return
+        }
+        confirmRequests.push(request.postDataJSON() as { token?: string })
+        await route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify(PROFILE),
+        })
+      })
+      await page.goto("/settings/email-confirm#token=mailed-token-123", {
+        waitUntil: "domcontentloaded",
+      })
+      await expect(page).toHaveURL(/\/login\?redirect=%2Fsettings%2Femail-confirm$/u)
+      await page.waitForFunction(() => window.__APP_HYDRATED === true)
+
+      await page.locator("#email").fill("student@example.com")
+      await page.locator("#password").fill("Lantern-Orbit-Maple-42")
+      await page.locator("#password").press("Enter")
+
+      await expect(page.getByText(copy.successTitle)).toBeVisible()
+      expect(confirmRequests).toEqual([{ token: "mailed-token-123" }])
+      await expect(page).toHaveURL(/\/settings\/email-confirm$/u)
     })
 
     test(`reports a link without a token and sends nothing (${language})`, async ({ page }) => {
