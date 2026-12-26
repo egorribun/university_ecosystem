@@ -53,6 +53,10 @@ The exits are:
 
 Limits: a bare driver message handed to a log call as a string, without the class that SQLAlchemy puts before it, is cut only at the headings and value prefixes. A value written unquoted and without such a heading, for example by a `RAISE` of a database function, stays in text that is cut as text. Rows stored before this rule keep their text; [DEPLOY.en.md](../DEPLOY.en.md#upgrading-clear-old-stored-error-texts) describes the one-off clean-up.
 
+### Panics in the Go services
+
+A recovered panic of a gateway handler or of a file-processor GraphQL resolver is logged without anything the request carried: no header, cookie, query value or body, and not the words of the panic value, only its type (the message for a Go runtime fault) and the stack, with the method and route pattern in the gateway. A response that had begun is broken off, so that it cannot pass for a complete one. The gateway's Sentry events and trace spans leave the words of a panic out too. Those events keep only request headers that can hold no credential; the `Referer` loses its credentials and fragment, and its query is redacted like the request's own.
+
 ## Consequences
 - Operators can query logs via Grafana LogQL alongside metrics and traces
 - Cross-service request tracing via `request_id` field (already present in structured logs)

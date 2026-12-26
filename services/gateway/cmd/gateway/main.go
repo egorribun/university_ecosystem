@@ -49,6 +49,7 @@ import (
 	grpc_health_v1 "google.golang.org/grpc/health/grpc_health_v1"
 	"google.golang.org/grpc/metadata"
 
+	"github.com/quic-go/quic-go"
 	"github.com/quic-go/quic-go/http3"
 	pb "github.com/university-ecosystem/core/gen/go/file_processor/v1"
 	"github.com/university-ecosystem/gateway/internal/config"
@@ -749,10 +750,11 @@ func setupRouter(cfg *config.Config, logger *slog.Logger, grpcConn *grpc.ClientC
 		return nil, fmt.Errorf("configure trusted proxies: %w", err)
 	}
 
-	// Replace ginzap with gin.Recovery + otelgin.
-	// gin.Recovery provides panic recovery; otelgin provides trace-correlated
-	// request logging via OpenTelemetry. This eliminates the uber-go/zap dependency.
-	router.Use(gin.RecoveryWithWriter(middleware.SearchTextFreeWriter(gin.DefaultErrorWriter)))
+	// Recovery is first so that it covers every later handler; otelgin provides
+	// trace-correlated request logging via OpenTelemetry. gin's own recovery is
+	// not used: it prints the request head and turns a response that was cut off
+	// into a complete one.
+	router.Use(middleware.Recovery(logger))
 	router.Use(middleware.BodyReadDeadline(bodyReadPolicy, logger))
 
 	if cfg.SentryDSN != "" {
@@ -1184,11 +1186,19 @@ func startH3Server(wg *sync.WaitGroup, cfg *config.Config, router *gin.Engine, l
 		return nil
 	}
 	h3Addr := ":" + cfg.H3Port
+	// The reverse proxy breaks off a response whose backend body stopped half way
+	// only for a request of a net/http server. quic-go resets the stream on
+	// http.ErrAbortHandler just the same but marks its requests with its own key,
+	// so without this one the client would take that half for the whole.
+	abortsLikeHTTP := &http.Server{ReadHeaderTimeout: 5 * time.Second}
 	h3Server := &http3.Server{
 		Addr:            h3Addr,
 		Handler:         router,
 		TLSConfig:       http3.ConfigureTLSConfig(tlsConfig),
 		EnableDatagrams: true,
+		ConnContext: func(ctx context.Context, _ *quic.Conn) context.Context {
+			return context.WithValue(ctx, http.ServerContextKey, abortsLikeHTTP)
+		},
 	}
 	wg.Add(1)
 	go func() {
@@ -1347,6 +1357,9 @@ func initTracer(ctx context.Context, cfg *config.Config) (*sdktrace.TracerProvid
 	tp := sdktrace.NewTracerProvider(
 		sdktrace.WithBatcher(exporter),
 		sdktrace.WithResource(res),
+		// A span that ends during a panic would record its words, which can quote
+		// the request. middleware.Recovery logs the panic without them.
+		sdktrace.WithoutPanicRecording(),
 	)
 	otel.SetTracerProvider(tp)
 	// Register composite propagator so W3C Baggage headers (user_id,

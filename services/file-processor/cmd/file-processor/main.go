@@ -18,6 +18,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"runtime/debug"
 	"strings"
 	"sync"
 	"syscall"
@@ -25,6 +26,7 @@ import (
 
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/graph-gophers/graphql-go"
+	graphqllog "github.com/graph-gophers/graphql-go/log"
 	"github.com/graph-gophers/graphql-go/relay"
 	"github.com/grpc-ecosystem/go-grpc-middleware/v2/interceptors/auth"
 	grpc_prometheus "github.com/grpc-ecosystem/go-grpc-prometheus"
@@ -1180,7 +1182,7 @@ func setupGraphQLServer(ctx context.Context, cfg *config.Config, rsaPub *rsa.Pub
 
 	// Enforce expanded field depth in the AST validator: lexical brace counts
 	// in the HTTP middleware cannot account for named fragment spreads.
-	schemaOpts := []graphql.SchemaOpt{graphql.MaxDepth(10)}
+	schemaOpts := []graphql.SchemaOpt{graphql.MaxDepth(10), graphql.Logger(graphQLPanicLog(logger))}
 	// Introspection is a development convenience only. Every other accepted
 	// environment, test and testing included, withholds the schema (here) and
 	// rejects the query outright (HTTP layer below), so a deployment can never
@@ -1220,6 +1222,16 @@ func setupGraphQLServer(ctx context.Context, cfg *config.Config, rsaPub *rsa.Pub
 }
 
 func denyGraphQLIntrospection(context.Context) bool { return false }
+
+// graphQLPanicLog records a panic that graphql-go recovered in a resolver. The
+// library's own logger prints the panic's words and every string of the request
+// context, the signed-in user among them.
+func graphQLPanicLog(logger *slog.Logger) graphqllog.LoggerFunc {
+	return func(ctx context.Context, recovered any) {
+		logger.ErrorContext(ctx, "Panic recovered",
+			"panic", logging.PanicSummary(recovered), "stack", string(debug.Stack()))
+	}
+}
 
 // grpcStopTimeout bounds how long shutdown waits for in-flight gRPC calls.
 // Health.Watch streams stay open until their client disconnects, so an
