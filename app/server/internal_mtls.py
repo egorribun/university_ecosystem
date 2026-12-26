@@ -31,6 +31,9 @@ CLIENT_IDS_ENV: Final = "INTERNAL_HTTP_MTLS_ALLOWED_CLIENT_SPIFFE_IDS"
 SOCKET_ENV: Final = "SPIFFE_ENDPOINT_SOCKET"
 PROBE_PATHS: Final = ("/health/live", "/health/ready")
 PROBE_HOST: Final = "127.0.0.1"
+# One probe request. The health routes pass the rate limiter, which a hanging
+# Redis holds for its 2 s socket timeout; the kubelet allows the whole probe 5 s.
+PROBE_TIMEOUT_SECONDS: Final = 3
 _DISABLED_VALUES: Final = frozenset({"", "0", "false", "no", "off"})
 _ENABLED_VALUES: Final = frozenset({"1", "true", "yes", "on"})
 _MAX_DETAIL: Final = 200
@@ -141,7 +144,9 @@ def probe(path: str, port: int, environ: Mapping[str, str]) -> bool:
         raise InternalHTTPMTLSConfigError("invalid health probe target")
     config = load_internal_http_mtls(environ)
     if config is None:
-        connection = http.client.HTTPConnection(PROBE_HOST, port, timeout=1)
+        connection = http.client.HTTPConnection(
+            PROBE_HOST, port, timeout=PROBE_TIMEOUT_SECONDS
+        )
         try:
             connection.request("GET", path)
             return _response_ok("plain_http_response", connection.getresponse())
@@ -161,7 +166,10 @@ def probe(path: str, port: int, environ: Mapping[str, str]) -> bool:
         except _PROBE_UNAVAILABLE_ERRORS as error:
             return _probe_failed("workload_api_current", _error_detail(error))
         secure_connection = http.client.HTTPSConnection(
-            PROBE_HOST, port, timeout=1, context=generation.context
+            PROBE_HOST,
+            port,
+            timeout=PROBE_TIMEOUT_SECONDS,
+            context=generation.context,
         )
         step = "tls_connect"
         try:

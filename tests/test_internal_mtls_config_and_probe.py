@@ -3,13 +3,17 @@
 from __future__ import annotations
 
 import os
+import threading
+import time
 from collections.abc import Mapping
 from datetime import UTC, datetime
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from types import SimpleNamespace
 
 import pytest
 from cryptography.hazmat.primitives.serialization import Encoding
 
+from app.core.config.cache import CacheSettings
 from app.server import internal_mtls as mtls
 from app.server.internal_mtls import InternalHTTPMTLSConfigError
 from tests.test_spiffe_identity import IDENTITY, NOW, leaf
@@ -210,7 +214,7 @@ def test_plaintext_probe_port_boundaries_and_request_arguments(
 
     assert mtls.probe(path, port, {}) is True
     assert records == [
-        ("init", ("127.0.0.1", port), {"timeout": 1}),
+        ("init", ("127.0.0.1", port), {"timeout": 3}),
         ("request", ("GET", path), {}),
     ]
     assert len(created) == 1
@@ -254,7 +258,7 @@ def test_secure_probe_records_connection_context_binary_cert_utc_clock_and_reque
 
     assert mtls.probe("/health/live", 8443, _valid_env()) is True
     assert records == [
-        ("init", ("127.0.0.1", 8443), {"timeout": 1, "context": context_sentinel}),
+        ("init", ("127.0.0.1", 8443), {"timeout": 3, "context": context_sentinel}),
         ("connect", (), {}),
         ("request", ("GET", "/health/live"), {}),
     ]
@@ -289,6 +293,32 @@ def test_secure_probe_request_error_reports_http_request_step(
     )
     assert conn.closed is True
     assert source.closed is True
+
+
+class _SlowHealth(BaseHTTPRequestHandler):
+    """A health route held up for as long as a hanging Redis holds the limiter."""
+
+    delay = CacheSettings.model_fields["shared_redis_socket_timeout_seconds"].default
+
+    def do_GET(self) -> None:
+        time.sleep(self.delay + 0.5)
+        self.send_response(200)
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
+    def log_message(self, format: str, *args: object) -> None:
+        del format, args
+
+
+def test_probe_waits_out_a_health_route_held_by_a_hanging_redis() -> None:
+    with ThreadingHTTPServer(("127.0.0.1", 0), _SlowHealth) as server:
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            assert mtls.probe("/health/live", server.server_address[1], {}) is True
+        finally:
+            server.shutdown()
+            thread.join(timeout=5)
 
 
 def test_main_help_shows_canonical_program_name(
