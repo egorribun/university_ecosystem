@@ -49,10 +49,6 @@ def _news_record() -> SimpleNamespace:
     return SimpleNamespace(id=NEWS_ID, title="Title", content="Body")
 
 
-def _cache(*, enabled: bool = True) -> SimpleNamespace:
-    return SimpleNamespace(enabled=enabled, invalidate=AsyncMock())
-
-
 async def test_cache_helpers_normalize_fallbacks_and_increment() -> None:
     assert news_api._normalized_cache_locale(None) == news_api.DEFAULT_LOCALE
     assert news_api._normalized_cache_locale("xx") == news_api.DEFAULT_LOCALE

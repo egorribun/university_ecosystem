@@ -385,16 +385,6 @@ class _ClockStub:
         return _NAIVE_FALLBACK_NOW
 
 
-class _EmptyScalars:
-    def all(self) -> list[DataAccessLog]:
-        return []
-
-
-class _EmptyResult:
-    def scalars(self) -> _EmptyScalars:
-        return _EmptyScalars()
-
-
 def _http_request(*, client_host: str | None = "198.51.100.7") -> Request:
     client = (client_host, 12345) if client_host is not None else None
     return Request(

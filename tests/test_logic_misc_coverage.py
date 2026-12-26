@@ -477,20 +477,6 @@ async def test_cleanup_privacy_artifacts_with_db():
 
 
 @pytest.mark.asyncio
-async def test_schedule_service_get_schedule():
-    from app.services.schedule_service import ScheduleService
-
-    mock_uow = MagicMock()
-    mock_uow.schedules = AsyncMock()
-    mock_uow.schedules.get_by_group = AsyncMock(return_value=[])
-    mock_uow.groups = AsyncMock()
-
-    svc = ScheduleService(mock_uow, MagicMock())
-    result = await svc.get_schedule(uuid.uuid4())
-    assert result == []
-
-
-@pytest.mark.asyncio
 async def test_schedule_service_get_by_id_none():
     from app.services.schedule_service import ScheduleService
 

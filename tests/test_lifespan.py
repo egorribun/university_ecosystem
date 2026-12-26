@@ -297,6 +297,48 @@ async def test_handle_schema_and_extensions_sqlite_computed_patch() -> None:
 
 
 @pytest.mark.asyncio
+async def test_handle_schema_and_extensions_keeps_computed_columns_on_postgres() -> (
+    None
+):
+    mock_computed = MagicMock()
+    mock_computed.sqltext = "to_tsvector('english')"
+    mock_column = MagicMock()
+    mock_column.computed = mock_computed
+    mock_column.nullable = False
+    mock_table = MagicMock()
+    mock_table.columns = [mock_column]
+
+    with (
+        patch("app.core.lifespan.settings") as mock_settings,
+        patch("app.core.lifespan.engine") as mock_engine,
+        patch("app.core.lifespan.Base") as mock_base,
+    ):
+        mock_settings.auto_create_schema = True
+        mock_conn = AsyncMock()
+        mock_conn.dialect.name = "postgresql"
+        mock_engine.begin.return_value.__aenter__.return_value = mock_conn
+        mock_base.metadata.tables.values.return_value = [mock_table]
+        observed: list[tuple[object | None, bool]] = []
+
+        async def observe(_create_all: object) -> None:
+            observed.append((mock_column.computed, mock_column.nullable))
+
+        mock_conn.run_sync.side_effect = observe
+
+        await _handle_schema_and_extensions()
+
+        assert observed == [(mock_computed, False)]
+        mock_conn.run_sync.assert_called_once_with(mock_base.metadata.create_all)
+
+        # Outside development a failed schema step stops the start-up.
+        mock_settings.environment = "production"
+        mock_conn.run_sync.side_effect = SQLAlchemyError("DB error")
+        with pytest.raises(SQLAlchemyError, match="DB error"):
+            await _handle_schema_and_extensions()
+        assert (mock_column.computed, mock_column.nullable) == (mock_computed, False)
+
+
+@pytest.mark.asyncio
 async def test_handle_schema_and_extensions_restores_sqlite_metadata_on_failure() -> (
     None
 ):

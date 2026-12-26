@@ -197,7 +197,7 @@ async def deliver_and_process_push_results(
 ) -> list[WebPushResult]:
     """Deliver a push batch and apply the canonical result side effects.
 
-    Every producer (including the admin test and broadcast endpoints) must use
+    Every producer (including the test push and release announcements) must use
     this boundary so terminal (404/410) subscriptions are removed and
     successful subscriptions receive a ``last_seen_at`` update.  ``deliverer``
     is injectable for tests and for callers that already have a specialised

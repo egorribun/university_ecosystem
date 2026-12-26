@@ -54,7 +54,7 @@ models.
 | --- | --- |
 | Auth and MFA | `/api/v1/auth/login`, `/api/v1/auth/login/json`, `/api/v1/auth/logout`, `/api/v1/auth/register`, `/api/v1/auth/csrf-cookie`; MFA enrollment/verification under `/api/v1/auth/mfa/{email,totp,recovery-codes,step-up,verify}`; sessions under `/api/v1/auth/sessions` and `GET /api/v1/auth/session/signing-key` |
 | Password | `POST /api/v1/password/forgot`, `POST /api/v1/password/reset` |
-| Users and groups | `/api/v1/users`, `/api/v1/users/me`, `/api/v1/groups`, including profile, avatar/cover, email, password, data/audit export, and deletion operations |
+| Users and groups | `/api/v1/users`, `/api/v1/users/me`, `/api/v1/groups`, including profile, avatar, email, password, data export, and deletion operations |
 | Campus and grades | `GET /api/v1/campus/config`, `POST /api/v1/grades`, and `PATCH /api/v1/grades/{grade_id}` |
 | Events | `/api/v1/events`, `/api/v1/events/{event_id}`, `/api/v1/events/my`, `/api/v1/events/my/page`, `/api/v1/events/attendance`, the attendee's own check-in ticket at `/api/v1/events/{event_id}/ticket`, and event file/image operations |
 | News | `/api/v1/news`, `/api/v1/news/{id}`, comments, likes, interactions, and image upload operations |
@@ -68,7 +68,7 @@ models.
 | WebSocket bootstrap | `POST /ws/ticket` issues a short-lived upgrade ticket; connect to `/ws/chat` on the same Caddy origin (`/ws` is the upstream path) |
 | Admin read routes (both prefixes) | `GET /admin/audit`, `GET /admin/feature-flags`, `GET /api/v1/admin/audit`, and `GET /api/v1/admin/feature-flags` |
 
-The three listed admin GET/read routes appear under both the unversioned root and `/api/v1`. The feature-flags PATCH route at `/admin/feature-flags/{name}` (also `/api/v1/admin/feature-flags/{name}`) is intentionally excluded with `include_in_schema=False`, so it is not listed in the public OpenAPI route index. Internal routes are also excluded with `include_in_schema=False`. The backend GraphQL endpoint is not mounted in the MVP; see [ADR-046](../adr/ADR-046-codebase-consolidation-audit.md).
+The two listed admin read routes appear under both the unversioned root and `/api/v1`. The feature-flags PATCH route at `/admin/feature-flags/{name}` (also `/api/v1/admin/feature-flags/{name}`) is intentionally excluded with `include_in_schema=False`, so it is not listed in the public OpenAPI route index. Internal routes are also excluded with `include_in_schema=False`. The backend GraphQL endpoint is not mounted in the MVP; see [ADR-046](../adr/ADR-046-codebase-consolidation-audit.md).
 
 ## Teacher accounts on lessons
 

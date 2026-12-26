@@ -134,7 +134,6 @@ def test_rate_limiting_contract_uses_fallbacks_and_endpoint_limits():
         _rate_settings(
             rate_limit_events="12/minute",
             rate_limit_static="300/minute",
-            rate_limit_graphql="7/minute",
         ),
     )
 

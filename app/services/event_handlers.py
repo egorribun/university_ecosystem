@@ -231,11 +231,6 @@ async def handle_notification_sent(event: NotificationSent) -> None:
     # - Analytics
 
 
-def _content_entity_id(value: UUID | str | None) -> UUID | None:
-    """Stored outbox payloads encode UUIDs as strings."""
-    return UUID(value) if isinstance(value, str) else value
-
-
 async def index_news_for_search(event: NewsCreated | NewsUpdated) -> None:
     """Make a created/updated news article findable through ``/api/v1/search``."""
     await search_indexer.index_news(event.news_id)
