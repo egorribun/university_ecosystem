@@ -791,7 +791,17 @@ class ChatRepository(BaseRepository[Chat, ChatDTO, dict[str, Any], dict[str, Any
         )
         result = await self.db.execute(stmt)
         affected = _rowcount(result)
-        return affected if affected > 0 else 0
+        if affected <= 0:
+            return 0
+        await self.db.execute(
+            delete(ChatReadReceipt).where(
+                and_(
+                    ChatReadReceipt.chat_id == chat_id,
+                    ChatReadReceipt.user_id == user_id,
+                )
+            )
+        )
+        return affected
 
     async def select_group_heir(
         self, chat_id: uuid.UUID, leaving_user_id: uuid.UUID
@@ -1516,8 +1526,16 @@ class ChatRepository(BaseRepository[Chat, ChatDTO, dict[str, Any], dict[str, Any
         folds together with live `read` frames). Group-only in practice — a DM
         has no receipt rows, so this returns [] (DMs keep using read_status).
         """
-        stmt = select(ChatReadReceipt.user_id, ChatReadReceipt.last_read_at).where(
-            ChatReadReceipt.chat_id == chat_id
+        stmt = (
+            select(ChatReadReceipt.user_id, ChatReadReceipt.last_read_at)
+            .join(
+                chat_participants,
+                and_(
+                    chat_participants.c.chat_id == ChatReadReceipt.chat_id,
+                    chat_participants.c.user_id == ChatReadReceipt.user_id,
+                ),
+            )
+            .where(ChatReadReceipt.chat_id == chat_id)
         )
         result = await self.db.execute(stmt)
         return [(row[0], row[1]) for row in result.all()]
