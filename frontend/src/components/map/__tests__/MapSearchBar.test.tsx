@@ -1106,7 +1106,7 @@ describe("MapSearchBar bilingual structure number search", () => {
     }
   )
 
-  it("caps results at twelve when a digit query matches a building and more than twelve rooms", () => {
+  it("lets a building found by its structure number alone take only a place rooms leave free", () => {
     const rooms: CampusBuilding["floors"][number]["rooms"] = Array.from(
       { length: 13 },
       (_, index) => ({
@@ -1124,18 +1124,16 @@ describe("MapSearchBar bilingual structure number search", () => {
       floors: [{ floor: 1, rooms }],
     }
 
-    render(
-      <MapSearchBar
-        buildings={[buildingWithRooms]}
-        onSelectBuilding={vi.fn()}
-        onSelectRoom={vi.fn()}
-      />
-    )
+    const { rerender } = render(<MapSearchBar {...baseProps} buildings={[buildingWithRooms]} />)
+    const mainBuilding = { name: (name: string) => name.includes("Main Building") }
 
     fireEvent.change(screen.getByRole("combobox"), { target: { value: "8" } })
     expect(screen.getAllByRole("option")).toHaveLength(12)
-    expect(
-      screen.getByRole("option", { name: (name) => name.includes("Main Building") })
-    ).toBeInTheDocument()
+    expect(screen.queryByRole("option", mainBuilding)).not.toBeInTheDocument()
+
+    const twoRooms = { ...buildingWithRooms, floors: [{ floor: 1, rooms: rooms.slice(0, 2) }] }
+    rerender(<MapSearchBar {...baseProps} buildings={[twoRooms]} />)
+    expect(screen.getAllByRole("option")).toHaveLength(3)
+    expect(screen.getByRole("option", mainBuilding)).toBeInTheDocument()
   })
 })

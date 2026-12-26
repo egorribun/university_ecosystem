@@ -143,6 +143,9 @@ export function MapSearchBar({
 
     const hasDigit = /\d/.test(q)
     const items: SearchResult[] = []
+    // Found by their structure number alone: they take only the places that
+    // names, letters and rooms leave free.
+    const byStructureNumber: SearchResult[] = []
 
     for (const bldg of buildings) {
       const matchesStructureNumber =
@@ -151,12 +154,10 @@ export function MapSearchBar({
           enMapData.buildings[bldg.letter].structureId.toLowerCase().includes(q))
 
       // Match building name, letter, or Russian/English structure number
-      if (
-        bldg.name.toLowerCase().includes(q) ||
-        bldg.letter.toLowerCase() === q ||
-        matchesStructureNumber
-      ) {
-        items.push({
+      const matchesName = bldg.name.toLowerCase().includes(q) || bldg.letter.toLowerCase() === q
+      if (matchesName || matchesStructureNumber) {
+        const hits = matchesName ? items : byStructureNumber
+        hits.push({
           type: "building",
           buildingLetter: bldg.letter,
           label: bldg.name,
@@ -182,7 +183,7 @@ export function MapSearchBar({
       }
     }
 
-    return items.slice(0, 12)
+    return [...items, ...byStructureNumber].slice(0, 12)
   }, [query, buildings, t])
 
   const handleSelect = useCallback(
