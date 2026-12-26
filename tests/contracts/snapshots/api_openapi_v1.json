@@ -1585,6 +1585,17 @@
             ],
             "title": "Location En"
           },
+          "location_original": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Location Original"
+          },
           "my_qr_token": {
             "anyOf": [
               {
