@@ -165,19 +165,15 @@ describe("EditLessonDialog", () => {
       </SchedulePageProvider>
     )
 
+    await user.type(screen.getByLabelText("schedule:form.room"), "a")
     await user.click(screen.getByRole("button", { name: "common:buttons.save" }))
 
     expect(await screen.findByRole("alert")).toHaveTextContent("schedule:snackbar.updateError")
     // The PATCH carries only the edited ScheduleUpdate fields, not the row id or weekday.
-    expect(patchSpy).toHaveBeenCalledWith("/schedule/l1", {
-      subject: SAMPLE.subject,
-      teacher: SAMPLE.teacher,
-      room: SAMPLE.room,
-      lesson_type: "lecture",
-      start_time: SAMPLE.start_time,
-      end_time: SAMPLE.end_time,
-      parity: SAMPLE.parity,
-    })
+    expect(JSON.parse(JSON.stringify(patchSpy.mock.calls[0]))).toStrictEqual([
+      "/schedule/l1",
+      { room: `${SAMPLE.room}a` },
+    ])
     expect(applyScheduleUpdate).toHaveBeenCalledTimes(1)
     expect(applyScheduleUpdate).toHaveBeenCalledWith(expect.any(Function))
     expect(logErrorSpy).toHaveBeenCalledWith("Failed to update lesson", saveError)

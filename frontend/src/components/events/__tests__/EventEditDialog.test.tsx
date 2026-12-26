@@ -57,19 +57,24 @@ const draft: EventEditDraft = {
   image_url: "https://cdn.example/event.png",
 }
 
-const createProps = (overrides: Partial<ComponentProps<typeof EventEditDialog>> = {}) => ({
-  open: true,
-  onClose: vi.fn(),
-  draft,
-  setDraft: vi.fn(),
-  onSave: vi.fn(),
-  loading: false,
-  imageLoading: false,
-  newImage: null,
-  setNewImage: vi.fn(),
-  previewUrl: null,
-  ...overrides,
-})
+const createProps = (overrides: Partial<ComponentProps<typeof EventEditDialog>> = {}) => {
+  const { draft: draftOverride, openedDraft: openedDraftOverride, ...rest } = overrides
+  const currentDraft = draftOverride ?? draft
+  return {
+    open: true,
+    onClose: vi.fn(),
+    setDraft: vi.fn(),
+    onSave: vi.fn(),
+    loading: false,
+    imageLoading: false,
+    newImage: null,
+    setNewImage: vi.fn(),
+    previewUrl: null,
+    ...rest,
+    draft: currentDraft,
+    openedDraft: openedDraftOverride ?? currentDraft,
+  }
+}
 
 const StatefulEventEditDialog = (props: ComponentProps<typeof EventEditDialog>) => {
   const [currentDraft, setCurrentDraft] = useState(props.draft)

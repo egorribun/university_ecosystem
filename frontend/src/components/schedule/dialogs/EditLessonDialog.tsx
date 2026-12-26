@@ -17,6 +17,7 @@ import {
 import { TeacherAccountField } from "@/components/schedule/dialogs/TeacherAccountField"
 import type { ScheduleUpdateReceipt } from "@/hooks/useScheduleData"
 import { useSchedulePage } from "@/contexts/SchedulePageContext"
+import { useDiscardConfirmation } from "@/hooks/useDiscardConfirmation"
 
 interface EditLessonDialogProps {
   schedule: Lesson[]
@@ -87,11 +88,14 @@ export function updateLessonParity(lesson: Lesson, value: string): Lesson {
 }
 
 /**
- * The PATCH body holds only the fields this form edits. The selected lesson is the
+ * The PATCH body holds only fields this form edits. The selected lesson is the
  * GET /schedule row, whose read-only id, created_at and lesson_type_display fields
  * the backend ScheduleUpdate schema rejects as extra input.
- * The teacher's account is sent only when it was changed: a lesson restored
- * without it (offline copy) must not lose its link.
+ * A field that still shows what the form opened with is left out (JSON drops an
+ * undefined key): the server keeps its value, which may be newer than the form.
+ * Without the opening lesson every field is sent. The teacher's account is sent
+ * only when it was changed: a lesson restored without it (offline copy) must not
+ * lose its link.
  */
 export function buildLessonUpdatePayload(
   lesson: Lesson,
@@ -99,15 +103,16 @@ export function buildLessonUpdatePayload(
   original?: Lesson | null
 ): ScheduleUpdate {
   const teacherId = lesson.teacher_id ?? null
+  const edited = (read: (from: Lesson) => unknown) => !original || read(lesson) !== read(original)
   return {
     ...(original && teacherId !== (original.teacher_id ?? null) ? { teacher_id: teacherId } : {}),
-    subject: lesson.subject,
-    teacher: lesson.teacher,
-    room: lesson.room,
-    lesson_type: lessonType,
-    start_time: lesson.start_time,
-    end_time: lesson.end_time,
-    parity: lesson.parity,
+    subject: edited((from) => from.subject) ? lesson.subject : undefined,
+    teacher: edited((from) => from.teacher ?? "") ? lesson.teacher : undefined,
+    room: edited((from) => from.room ?? "") ? lesson.room : undefined,
+    lesson_type: edited((from) => from.lesson_type) ? lessonType : undefined,
+    start_time: edited(getTimeStr) ? lesson.start_time : undefined,
+    end_time: edited(getEndTimeStr) ? lesson.end_time : undefined,
+    parity: edited((from) => from.parity) ? lesson.parity : undefined,
   }
 }
 
@@ -225,6 +230,22 @@ export function EditLessonDialog({
     setSaveError(null)
   }, [isOpen, selectedLesson])
 
+  // Leaving while the save runs asks nothing: the typed values are on their way.
+  const { requestClose, confirmation } = useDiscardConfirmation({
+    open: isOpen,
+    dirty:
+      !isSaving &&
+      editLesson !== null &&
+      Object.values(
+        buildLessonUpdatePayload(
+          editLesson,
+          toBackendLessonType(editLesson.lesson_type),
+          selectedLesson
+        )
+      ).some((value) => value !== undefined),
+    onClose: closeDialog,
+  })
+
   // A save can settle after its form was left. It then still reports its outcome in
   // a toast, but must not mark or close whatever dialog has been opened since.
   const handleSave = async (lesson: Lesson, sessionId: number) => {
@@ -319,167 +340,171 @@ export function EditLessonDialog({
   }
 
   return (
-    <Dialog
-      open={isOpen}
-      onClose={closeDialog}
-      maxWidth="sm"
-      fullWidth
-      ariaLabelledBy={dialogTitleId}
-      ariaDescribedBy={dialogDescriptionId}
-    >
-      <DialogTitle id={dialogTitleId}>{t("schedule:dialog.editTitle")}</DialogTitle>
-      <p id={dialogDescriptionId} className="sr-only">
-        {t("schedule:dialog.editDescription")}
-      </p>
-      <form onSubmit={handleSubmit}>
-        <DialogContent className="space-y-5 pt-4">
-          {editLesson && (
-            <div className="space-y-5">
-              <div>
-                <label
-                  htmlFor="edit-lesson-subject"
-                  className="mb-2 block text-sm font-medium text-text-primary"
-                >
-                  {t("schedule:form.subject")}
-                </label>
-                <Input
-                  id="edit-lesson-subject"
-                  type="text"
-                  value={editLesson.subject || ""}
-                  onChange={handleSubjectChange}
-                  fullWidth
-                />
-              </div>
-              <div>
-                <label
-                  htmlFor="edit-lesson-teacher"
-                  className="mb-2 block text-sm font-medium text-text-primary"
-                >
-                  {t("schedule:form.teacher")}
-                </label>
-                <Input
-                  id="edit-lesson-teacher"
-                  type="text"
-                  value={editLesson.teacher || ""}
-                  onChange={handleTeacherChange}
-                  fullWidth
-                />
-              </div>
-              <TeacherAccountField
-                id="edit-lesson-teacher-account"
-                active={isOpen}
-                value={editLesson.teacher_id}
-                onChange={handleTeacherAccountChange}
-              />
-              <div>
-                <label
-                  htmlFor="edit-lesson-room"
-                  className="mb-2 block text-sm font-medium text-text-primary"
-                >
-                  {t("schedule:form.room")}
-                </label>
-                <Input
-                  id="edit-lesson-room"
-                  type="text"
-                  value={editLesson.room || ""}
-                  onChange={handleRoomChange}
-                  fullWidth
-                />
-              </div>
-              <div>
-                <label
-                  id="edit-lesson-type-label"
-                  htmlFor="edit-lesson-type-trigger"
-                  className="mb-2 block text-sm font-medium text-text-primary"
-                >
-                  {t("schedule:form.lessonType")}
-                </label>
-                <Select
-                  id="edit-lesson-type"
-                  aria-labelledby="edit-lesson-type-label"
-                  value={editLesson.lesson_type || ""}
-                  onValueChange={handleLessonTypeChange}
-                  options={lessonTypeOptions}
-                  placeholder={t("schedule:form.lessonType")}
-                />
-              </div>
-              <div className="flex gap-4">
-                <div className="flex-1">
+    <>
+      <Dialog
+        open={isOpen}
+        onClose={requestClose}
+        keepTrapOnEscape
+        maxWidth="sm"
+        fullWidth
+        ariaLabelledBy={dialogTitleId}
+        ariaDescribedBy={dialogDescriptionId}
+      >
+        <DialogTitle id={dialogTitleId}>{t("schedule:dialog.editTitle")}</DialogTitle>
+        <p id={dialogDescriptionId} className="sr-only">
+          {t("schedule:dialog.editDescription")}
+        </p>
+        <form onSubmit={handleSubmit}>
+          <DialogContent className="space-y-5 pt-4">
+            {editLesson && (
+              <div className="space-y-5">
+                <div>
                   <label
-                    htmlFor="edit-lesson-start-time"
+                    htmlFor="edit-lesson-subject"
                     className="mb-2 block text-sm font-medium text-text-primary"
                   >
-                    {t("schedule:form.startTime")}
+                    {t("schedule:form.subject")}
                   </label>
                   <Input
-                    id="edit-lesson-start-time"
-                    type="time"
-                    value={getTimeStr(editLesson)}
-                    onChange={handleStartTimeChange}
+                    id="edit-lesson-subject"
+                    type="text"
+                    value={editLesson.subject || ""}
+                    onChange={handleSubjectChange}
                     fullWidth
                   />
                 </div>
-                <div className="flex-1">
+                <div>
                   <label
-                    htmlFor="edit-lesson-end-time"
+                    htmlFor="edit-lesson-teacher"
                     className="mb-2 block text-sm font-medium text-text-primary"
                   >
-                    {t("schedule:form.endTime")}
+                    {t("schedule:form.teacher")}
                   </label>
                   <Input
-                    id="edit-lesson-end-time"
-                    type="time"
-                    value={getEndTimeStr(editLesson)}
-                    onChange={handleEndTimeChange}
+                    id="edit-lesson-teacher"
+                    type="text"
+                    value={editLesson.teacher || ""}
+                    onChange={handleTeacherChange}
                     fullWidth
                   />
                 </div>
-              </div>
-              {isTimeRangeInvalid && (
-                <p role="alert" className="text-sm text-error-text">
-                  {t("schedule:form.invalidTimeRange")}
-                </p>
-              )}
-              {saveError && <p className="text-sm text-error-text">{saveError}</p>}
-              <div>
-                <label
-                  id="edit-lesson-parity-label"
-                  htmlFor="edit-lesson-parity-trigger"
-                  className="mb-2 block text-sm font-medium text-text-primary"
-                >
-                  {t("schedule:form.week")}
-                </label>
-                <Select
-                  id="edit-lesson-parity"
-                  aria-labelledby="edit-lesson-parity-label"
-                  value={editLesson.parity}
-                  onValueChange={handleParityChange}
-                  options={[
-                    { value: "both", label: t("schedule:week.both") },
-                    { value: "odd", label: t("schedule:week.odd") },
-                    { value: "even", label: t("schedule:week.even") },
-                  ]}
-                  placeholder={t("schedule:form.week")}
+                <TeacherAccountField
+                  id="edit-lesson-teacher-account"
+                  active={isOpen}
+                  value={editLesson.teacher_id}
+                  onChange={handleTeacherAccountChange}
                 />
+                <div>
+                  <label
+                    htmlFor="edit-lesson-room"
+                    className="mb-2 block text-sm font-medium text-text-primary"
+                  >
+                    {t("schedule:form.room")}
+                  </label>
+                  <Input
+                    id="edit-lesson-room"
+                    type="text"
+                    value={editLesson.room || ""}
+                    onChange={handleRoomChange}
+                    fullWidth
+                  />
+                </div>
+                <div>
+                  <label
+                    id="edit-lesson-type-label"
+                    htmlFor="edit-lesson-type-trigger"
+                    className="mb-2 block text-sm font-medium text-text-primary"
+                  >
+                    {t("schedule:form.lessonType")}
+                  </label>
+                  <Select
+                    id="edit-lesson-type"
+                    aria-labelledby="edit-lesson-type-label"
+                    value={editLesson.lesson_type || ""}
+                    onValueChange={handleLessonTypeChange}
+                    options={lessonTypeOptions}
+                    placeholder={t("schedule:form.lessonType")}
+                  />
+                </div>
+                <div className="flex gap-4">
+                  <div className="flex-1">
+                    <label
+                      htmlFor="edit-lesson-start-time"
+                      className="mb-2 block text-sm font-medium text-text-primary"
+                    >
+                      {t("schedule:form.startTime")}
+                    </label>
+                    <Input
+                      id="edit-lesson-start-time"
+                      type="time"
+                      value={getTimeStr(editLesson)}
+                      onChange={handleStartTimeChange}
+                      fullWidth
+                    />
+                  </div>
+                  <div className="flex-1">
+                    <label
+                      htmlFor="edit-lesson-end-time"
+                      className="mb-2 block text-sm font-medium text-text-primary"
+                    >
+                      {t("schedule:form.endTime")}
+                    </label>
+                    <Input
+                      id="edit-lesson-end-time"
+                      type="time"
+                      value={getEndTimeStr(editLesson)}
+                      onChange={handleEndTimeChange}
+                      fullWidth
+                    />
+                  </div>
+                </div>
+                {isTimeRangeInvalid && (
+                  <p role="alert" className="text-sm text-error-text">
+                    {t("schedule:form.invalidTimeRange")}
+                  </p>
+                )}
+                {saveError && <p className="text-sm text-error-text">{saveError}</p>}
+                <div>
+                  <label
+                    id="edit-lesson-parity-label"
+                    htmlFor="edit-lesson-parity-trigger"
+                    className="mb-2 block text-sm font-medium text-text-primary"
+                  >
+                    {t("schedule:form.week")}
+                  </label>
+                  <Select
+                    id="edit-lesson-parity"
+                    aria-labelledby="edit-lesson-parity-label"
+                    value={editLesson.parity}
+                    onValueChange={handleParityChange}
+                    options={[
+                      { value: "both", label: t("schedule:week.both") },
+                      { value: "odd", label: t("schedule:week.odd") },
+                      { value: "even", label: t("schedule:week.even") },
+                    ]}
+                    placeholder={t("schedule:form.week")}
+                  />
+                </div>
               </div>
-            </div>
-          )}
-        </DialogContent>
-        <DialogActions>
-          <Button id="edit-lesson-cancel" variant="ghost" type="button" onClick={closeDialog}>
-            {t("common:buttons.cancel")}
-          </Button>
-          <Button
-            id="edit-lesson-submit"
-            variant="solid"
-            type="submit"
-            loading={isSaving}
-            disabled={!isFormValid}
-          >
-            {t("common:buttons.save")}
-          </Button>
-        </DialogActions>
-      </form>
-    </Dialog>
+            )}
+          </DialogContent>
+          <DialogActions>
+            <Button id="edit-lesson-cancel" variant="ghost" type="button" onClick={requestClose}>
+              {t("common:buttons.cancel")}
+            </Button>
+            <Button
+              id="edit-lesson-submit"
+              variant="solid"
+              type="submit"
+              loading={isSaving}
+              disabled={!isFormValid}
+            >
+              {t("common:buttons.save")}
+            </Button>
+          </DialogActions>
+        </form>
+      </Dialog>
+      {confirmation}
+    </>
   )
 }

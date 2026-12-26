@@ -47,7 +47,8 @@ export interface EventCardViewProps {
   category: EventCategory
   editOpen: boolean
   confirmDeleteOpen: boolean
-  editData: Record<string, unknown>
+  /** What the edit form opened with. */
+  openedDraft: Record<string, unknown>
   /* Edit/delete actions */
   menuAnchor: HTMLElement | null
   setMenuAnchor: (el: HTMLElement | null) => void
@@ -95,7 +96,7 @@ export const EventCardView: FC<EventCardViewProps> = ({
   category,
   editOpen,
   confirmDeleteOpen,
-  editData: _editData,
+  openedDraft,
   menuAnchor,
   setMenuAnchor,
   menuId,
@@ -211,6 +212,7 @@ export const EventCardView: FC<EventCardViewProps> = ({
               open={editOpen}
               onClose={onEditClose}
               draft={editDraft}
+              openedDraft={openedDraft}
               setDraft={setEditDraft}
               onSave={onEditSave}
               loading={loading}

@@ -14,6 +14,8 @@ import {
 } from "@/components/schedule/scheduleUtils"
 import { TeacherAccountField } from "@/components/schedule/dialogs/TeacherAccountField"
 import { useSchedulePage } from "@/contexts/SchedulePageContext"
+import { useDiscardConfirmation } from "@/hooks/useDiscardConfirmation"
+import { changedFields } from "@/utils/changedFields"
 
 interface AddLessonDialogProps {
   selectedGroupId: string | null
@@ -119,6 +121,7 @@ function createEmptyAddFields(lessonType: string): AddLessonFields {
   return {
     subject: "",
     teacher: "",
+    teacherId: null,
     room: "",
     lessonType,
     startTime: "",
@@ -151,11 +154,18 @@ export function AddLessonDialog({
   const [addFields, setAddFields] = useState<AddLessonFields>(() =>
     createEmptyAddFields(defaultLessonType)
   )
-  const [prevAddDay, setPrevAddDay] = useState<string | null>(addDay)
-  if (addDay !== prevAddDay) {
-    setPrevAddDay(addDay)
-    if (prevAddDay !== null && addDay !== null) {
+  // The values before the first edit; null while the form is as it was offered.
+  const [openedFields, setOpenedFields] = useState<AddLessonFields | null>(null)
+  const editFields = (update: (fields: AddLessonFields) => AddLessonFields) => {
+    setOpenedFields((opened) => opened ?? addFields)
+    setAddFields(update)
+  }
+  const [lastAddDay, setLastAddDay] = useState<string | null>(addDay)
+  if (addDay !== null && addDay !== lastAddDay) {
+    setLastAddDay(addDay)
+    if (lastAddDay !== null) {
       setAddFields(createEmptyAddFields(defaultLessonType))
+      setOpenedFields(null)
     }
   }
 
@@ -170,8 +180,19 @@ export function AddLessonDialog({
 
   const handleClose = () => {
     setAddFields(createEmptyAddFields(defaultLessonType))
+    setOpenedFields(null)
     closeDialog()
   }
+
+  // Leaving while the lesson is being added asks nothing: the values are on their way.
+  const { requestClose, confirmation } = useDiscardConfirmation({
+    open: isOpen,
+    dirty:
+      !isAdding &&
+      openedFields !== null &&
+      Object.keys(changedFields(addFields, openedFields)).length > 0,
+    onClose: handleClose,
+  })
 
   // Sync default lesson type
   useEffect(() => {
@@ -212,6 +233,7 @@ export function AddLessonDialog({
       if (isDialogSessionCurrent(sessionId)) {
         closeDialog()
         setAddFields(resetAddLessonTextFields)
+        setOpenedFields(null)
       }
     } catch (e) {
       logError("Failed to add lesson", e)
@@ -231,192 +253,196 @@ export function AddLessonDialog({
   }
 
   function handleSubjectChange(event: ChangeEvent<HTMLInputElement>) {
-    setAddFields(createAddLessonFieldUpdater("subject", event.target.value))
+    editFields(createAddLessonFieldUpdater("subject", event.target.value))
   }
 
   function handleTeacherChange(event: ChangeEvent<HTMLInputElement>) {
-    setAddFields(createAddLessonFieldUpdater("teacher", event.target.value))
+    editFields(createAddLessonFieldUpdater("teacher", event.target.value))
   }
 
   function handleTeacherAccountChange(teacherId: string | null, fullName?: string) {
-    setAddFields((fields) => ({ ...fields, teacherId, teacher: fullName || fields.teacher }))
+    editFields((fields) => ({ ...fields, teacherId, teacher: fullName || fields.teacher }))
   }
 
   function handleRoomChange(event: ChangeEvent<HTMLInputElement>) {
-    setAddFields(createAddLessonFieldUpdater("room", event.target.value))
+    editFields(createAddLessonFieldUpdater("room", event.target.value))
   }
 
   function handleStartTimeChange(event: ChangeEvent<HTMLInputElement>) {
-    setAddFields(createAddLessonFieldUpdater("startTime", event.target.value))
+    editFields(createAddLessonFieldUpdater("startTime", event.target.value))
   }
 
   function handleEndTimeChange(event: ChangeEvent<HTMLInputElement>) {
-    setAddFields(createAddLessonFieldUpdater("endTime", event.target.value))
+    editFields(createAddLessonFieldUpdater("endTime", event.target.value))
   }
 
   function handleLessonTypeChange(value: string) {
-    setAddFields(createAddLessonChoiceUpdater("lessonType", value))
+    editFields(createAddLessonChoiceUpdater("lessonType", value))
   }
 
   function handleParityChange(value: string) {
-    setAddFields(createAddLessonChoiceUpdater("parity", value as LessonParity))
+    editFields(createAddLessonChoiceUpdater("parity", value as LessonParity))
   }
 
   return (
-    <Dialog
-      open={isOpen}
-      onClose={handleClose}
-      maxWidth="sm"
-      fullWidth
-      ariaLabelledBy={dialogTitleId}
-      ariaDescribedBy={dialogDescriptionId}
-    >
-      <DialogTitle id={dialogTitleId}>{t("schedule:dialog.addTitle")}</DialogTitle>
-      <p id={dialogDescriptionId} className="sr-only">
-        {t("schedule:dialog.addDescription")}
-      </p>
-      <form onSubmit={handleSubmit}>
-        <DialogContent className="space-y-5 pt-4">
-          <div className="space-y-5" role="presentation">
-            <div>
-              <label
-                htmlFor="add-lesson-subject"
-                className="mb-2 block text-sm font-medium text-text-primary"
-              >
-                {t("schedule:form.subject")}
-              </label>
-              <Input
-                id="add-lesson-subject"
-                value={addFields.subject}
-                onChange={handleSubjectChange}
-                fullWidth
-              />
-            </div>
-            <div>
-              <label
-                htmlFor="add-lesson-teacher"
-                className="mb-2 block text-sm font-medium text-text-primary"
-              >
-                {t("schedule:form.teacher")}
-              </label>
-              <Input
-                id="add-lesson-teacher"
-                value={addFields.teacher}
-                onChange={handleTeacherChange}
-                fullWidth
-              />
-            </div>
-            <TeacherAccountField
-              id="add-lesson-teacher-account"
-              active={isOpen}
-              value={addFields.teacherId}
-              onChange={handleTeacherAccountChange}
-            />
-            <div>
-              <label
-                htmlFor="add-lesson-room"
-                className="mb-2 block text-sm font-medium text-text-primary"
-              >
-                {t("schedule:form.room")}
-              </label>
-              <Input
-                id="add-lesson-room"
-                value={addFields.room}
-                onChange={handleRoomChange}
-                fullWidth
-              />
-            </div>
-            <div>
-              <label
-                id="add-lesson-type-label"
-                htmlFor="add-lesson-type-trigger"
-                className="mb-2 block text-sm font-medium text-text-primary"
-              >
-                {t("schedule:form.lessonType")}
-              </label>
-              <Select
-                id="add-lesson-type"
-                aria-labelledby="add-lesson-type-label"
-                value={addFields.lessonType}
-                onValueChange={handleLessonTypeChange}
-                options={lessonTypeOptions}
-                placeholder={t("schedule:form.lessonType")}
-              />
-            </div>
-            <div className="flex gap-4">
-              <div className="flex-1">
+    <>
+      <Dialog
+        open={isOpen}
+        onClose={requestClose}
+        keepTrapOnEscape
+        maxWidth="sm"
+        fullWidth
+        ariaLabelledBy={dialogTitleId}
+        ariaDescribedBy={dialogDescriptionId}
+      >
+        <DialogTitle id={dialogTitleId}>{t("schedule:dialog.addTitle")}</DialogTitle>
+        <p id={dialogDescriptionId} className="sr-only">
+          {t("schedule:dialog.addDescription")}
+        </p>
+        <form onSubmit={handleSubmit}>
+          <DialogContent className="space-y-5 pt-4">
+            <div className="space-y-5" role="presentation">
+              <div>
                 <label
-                  htmlFor="add-lesson-start-time"
+                  htmlFor="add-lesson-subject"
                   className="mb-2 block text-sm font-medium text-text-primary"
                 >
-                  {t("schedule:form.startTime")}
+                  {t("schedule:form.subject")}
                 </label>
                 <Input
-                  id="add-lesson-start-time"
-                  type="time"
-                  value={addFields.startTime}
-                  onChange={handleStartTimeChange}
+                  id="add-lesson-subject"
+                  value={addFields.subject}
+                  onChange={handleSubjectChange}
                   fullWidth
                 />
               </div>
-              <div className="flex-1">
+              <div>
                 <label
-                  htmlFor="add-lesson-end-time"
+                  htmlFor="add-lesson-teacher"
                   className="mb-2 block text-sm font-medium text-text-primary"
                 >
-                  {t("schedule:form.endTime")}
+                  {t("schedule:form.teacher")}
                 </label>
                 <Input
-                  id="add-lesson-end-time"
-                  type="time"
-                  value={addFields.endTime}
-                  onChange={handleEndTimeChange}
+                  id="add-lesson-teacher"
+                  value={addFields.teacher}
+                  onChange={handleTeacherChange}
                   fullWidth
                 />
               </div>
-            </div>
-            {isTimeRangeInvalid && (
-              <p role="alert" className="text-sm text-error-text">
-                {t("schedule:form.invalidTimeRange")}
-              </p>
-            )}
-            <div>
-              <label
-                id="add-lesson-parity-label"
-                htmlFor="add-lesson-parity-trigger"
-                className="mb-2 block text-sm font-medium text-text-primary"
-              >
-                {t("schedule:form.week")}
-              </label>
-              <Select
-                id="add-lesson-parity"
-                aria-labelledby="add-lesson-parity-label"
-                value={addFields.parity}
-                onValueChange={handleParityChange}
-                options={[
-                  { value: "both", label: t("schedule:week.both") },
-                  { value: "odd", label: t("schedule:week.odd") },
-                  { value: "even", label: t("schedule:week.even") },
-                ]}
+              <TeacherAccountField
+                id="add-lesson-teacher-account"
+                active={isOpen}
+                value={addFields.teacherId}
+                onChange={handleTeacherAccountChange}
               />
+              <div>
+                <label
+                  htmlFor="add-lesson-room"
+                  className="mb-2 block text-sm font-medium text-text-primary"
+                >
+                  {t("schedule:form.room")}
+                </label>
+                <Input
+                  id="add-lesson-room"
+                  value={addFields.room}
+                  onChange={handleRoomChange}
+                  fullWidth
+                />
+              </div>
+              <div>
+                <label
+                  id="add-lesson-type-label"
+                  htmlFor="add-lesson-type-trigger"
+                  className="mb-2 block text-sm font-medium text-text-primary"
+                >
+                  {t("schedule:form.lessonType")}
+                </label>
+                <Select
+                  id="add-lesson-type"
+                  aria-labelledby="add-lesson-type-label"
+                  value={addFields.lessonType}
+                  onValueChange={handleLessonTypeChange}
+                  options={lessonTypeOptions}
+                  placeholder={t("schedule:form.lessonType")}
+                />
+              </div>
+              <div className="flex gap-4">
+                <div className="flex-1">
+                  <label
+                    htmlFor="add-lesson-start-time"
+                    className="mb-2 block text-sm font-medium text-text-primary"
+                  >
+                    {t("schedule:form.startTime")}
+                  </label>
+                  <Input
+                    id="add-lesson-start-time"
+                    type="time"
+                    value={addFields.startTime}
+                    onChange={handleStartTimeChange}
+                    fullWidth
+                  />
+                </div>
+                <div className="flex-1">
+                  <label
+                    htmlFor="add-lesson-end-time"
+                    className="mb-2 block text-sm font-medium text-text-primary"
+                  >
+                    {t("schedule:form.endTime")}
+                  </label>
+                  <Input
+                    id="add-lesson-end-time"
+                    type="time"
+                    value={addFields.endTime}
+                    onChange={handleEndTimeChange}
+                    fullWidth
+                  />
+                </div>
+              </div>
+              {isTimeRangeInvalid && (
+                <p role="alert" className="text-sm text-error-text">
+                  {t("schedule:form.invalidTimeRange")}
+                </p>
+              )}
+              <div>
+                <label
+                  id="add-lesson-parity-label"
+                  htmlFor="add-lesson-parity-trigger"
+                  className="mb-2 block text-sm font-medium text-text-primary"
+                >
+                  {t("schedule:form.week")}
+                </label>
+                <Select
+                  id="add-lesson-parity"
+                  aria-labelledby="add-lesson-parity-label"
+                  value={addFields.parity}
+                  onValueChange={handleParityChange}
+                  options={[
+                    { value: "both", label: t("schedule:week.both") },
+                    { value: "odd", label: t("schedule:week.odd") },
+                    { value: "even", label: t("schedule:week.even") },
+                  ]}
+                />
+              </div>
             </div>
-          </div>
-        </DialogContent>
-        <DialogActions>
-          <Button id="add-lesson-cancel" variant="ghost" type="button" onClick={handleClose}>
-            {t("common:buttons.cancel")}
-          </Button>
-          <Button
-            id="add-lesson-submit"
-            variant="solid"
-            type="submit"
-            loading={isAdding}
-            disabled={!isFormValid}
-          >
-            {t("schedule:buttons.add")}
-          </Button>
-        </DialogActions>
-      </form>
-    </Dialog>
+          </DialogContent>
+          <DialogActions>
+            <Button id="add-lesson-cancel" variant="ghost" type="button" onClick={requestClose}>
+              {t("common:buttons.cancel")}
+            </Button>
+            <Button
+              id="add-lesson-submit"
+              variant="solid"
+              type="submit"
+              loading={isAdding}
+              disabled={!isFormValid}
+            >
+              {t("schedule:buttons.add")}
+            </Button>
+          </DialogActions>
+        </form>
+      </Dialog>
+      {confirmation}
+    </>
   )
 }

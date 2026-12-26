@@ -203,7 +203,7 @@ test("the dialog PATCH is built from ScheduleUpdate fields and the schema forbid
   assert.match(commonSchema, /class BaseModel\(SecureBaseModel\)/u)
 
   const builder = editDialog.match(
-    /export function buildLessonUpdatePayload\(\n {2}lesson: Lesson,\n {2}lessonType: string,\n {2}original\?: Lesson \| null\n\): ScheduleUpdate \{\n {2}const teacherId = lesson\.teacher_id \?\? null\n {2}return \{\n {4}\.\.\.\(original && teacherId !== \(original\.teacher_id \?\? null\) \? \{ teacher_id: teacherId \} : \{\}\),\n((?: {4}[a-z_]+: [^\n]+,\n)+) {2}\}\n\}/u
+    /export function buildLessonUpdatePayload\(\n {2}lesson: Lesson,\n {2}lessonType: string,\n {2}original\?: Lesson \| null\n\): ScheduleUpdate \{\n {2}const teacherId = lesson\.teacher_id \?\? null\n {2}const edited = [^\n]+\n {2}return \{\n {4}\.\.\.\(original && teacherId !== \(original\.teacher_id \?\? null\) \? \{ teacher_id: teacherId \} : \{\}\),\n((?: {4}[a-z_]+: [^\n]+,\n)+) {2}\}\n\}/u
   )
   assert.ok(builder, "buildLessonUpdatePayload must return an explicit ScheduleUpdate literal")
   const sentFields = [...builder[1].matchAll(/^ {4}([a-z_]+): /gmu)].map((match) => match[1])

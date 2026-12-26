@@ -7,6 +7,8 @@ import { Button } from "@/components/ui/Button"
 import { Input } from "@/components/ui/Input"
 import { Textarea } from "@/components/ui/Textarea"
 import { fetchNewsItem, updateNews, uploadNewsImage } from "@/api/news"
+import { useDiscardConfirmation } from "@/hooks/useDiscardConfirmation"
+import { changedFields } from "@/utils/changedFields"
 import { useTranslation } from "react-i18next"
 import { useQueryClient } from "@tanstack/react-query"
 import { captureActiveTelemetryContext } from "@/utils/telemetryContext"
@@ -68,6 +70,12 @@ export function NewsDetailEditDialog({
   const queryClient = useQueryClient()
 
   const [editData, setEditData] = useState(initialData)
+  // The values the form was last filled with, to tell whether something was typed.
+  const [openedData, setOpenedData] = useState(initialData)
+  const fillForm = useCallback((data: typeof initialData) => {
+    setEditData(data)
+    setOpenedData(data)
+  }, [])
   const [englishSourceLoadedFor, setEnglishSourceLoadedFor] = useState<string | null>(null)
   const [sourceLoading, setSourceLoading] = useState(false)
   const [sourceLoadFailed, setSourceLoadFailed] = useState(false)
@@ -99,7 +107,7 @@ export function NewsDetailEditDialog({
   useEffect(() => {
     if (!open || dirtyRef.current) return
     if (language !== "en") {
-      setEditData(initialData)
+      fillForm(initialData)
       setSourceLoading(false)
       setSourceLoadFailed(false)
       return
@@ -113,7 +121,7 @@ export function NewsDetailEditDialog({
       .then((response) => {
         if (controller.signal.aborted) return
         if (response.status === 304) throw new Error("Russian source was not returned")
-        setEditData({
+        fillForm({
           title: response.data.title,
           content: response.data.content,
           title_en: response.data.title_en ?? "",
@@ -130,7 +138,7 @@ export function NewsDetailEditDialog({
       })
 
     return () => controller.abort()
-  }, [open, initialData, language, newsId])
+  }, [open, initialData, language, newsId, fillForm])
 
   // Cleanup preview URL on unmount
   useEffect(
@@ -153,6 +161,17 @@ export function NewsDetailEditDialog({
     resetPreview()
     onClose()
   }, [resetPreview, onClose])
+
+  // While the source is loading there is no form, so nothing to lose. Leaving
+  // during a save asks nothing: the typed text is on its way.
+  const { requestClose, confirmation } = useDiscardConfirmation({
+    open,
+    dirty:
+      !saving &&
+      sourceReady &&
+      (newImage !== null || Object.keys(changedFields(editData, openedData)).length > 0),
+    onClose: handleClose,
+  })
 
   const handleImageChange = (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = getSelectedNewsImageFile(event.target.files)
@@ -201,141 +220,147 @@ export function NewsDetailEditDialog({
   }
 
   return (
-    <Dialog
-      open={open}
-      onClose={handleClose}
-      maxWidth="lg"
-      fullWidth
-      ariaLabelledBy={dialogTitleId}
-      ariaDescribedBy={`${dialogTitleId}-desc`}
-    >
-      <DialogTitle id={dialogTitleId}>{t("news:dialogs.edit.title")}</DialogTitle>
-      <DialogContent className="space-y-6 pt-4">
-        <p id={`${dialogTitleId}-desc`} className="sr-only">
-          {t("news:dialogs.edit.description")}
-        </p>
-        {!sourceReady || sourceLoading || sourceLoadFailed ? (
-          <div role={sourceLoadFailed ? "alert" : "status"}>
-            {sourceLoadFailed ? t("common:errors.generic") : t("common:statuses.loading")}
-          </div>
-        ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-            <div className="space-y-4">
-              <Field label={t("news:form.title") ?? ""} htmlFor="edit-title" required>
-                <Input
-                  id="edit-title"
-                  type="text"
-                  value={editData.title}
-                  onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
-                    handleFieldChange("title", e.target.value)
-                  }
-                  maxLength={NEWS_TITLE_MAX_LENGTH}
-                />
-              </Field>
-              <Field label={t("news:form.content") ?? ""} htmlFor="edit-content" required>
-                <Textarea
-                  id="edit-content"
-                  value={editData.content}
-                  onChange={(e: React.ChangeEvent<HTMLTextAreaElement>) =>
-                    handleFieldChange("content", e.target.value)
-                  }
-                  maxLength={NEWS_CONTENT_MAX_LENGTH}
-                  rows={6}
-                />
-              </Field>
+    <>
+      <Dialog
+        open={open}
+        onClose={requestClose}
+        keepTrapOnEscape
+        maxWidth="lg"
+        fullWidth
+        ariaLabelledBy={dialogTitleId}
+        ariaDescribedBy={`${dialogTitleId}-desc`}
+      >
+        <DialogTitle id={dialogTitleId}>{t("news:dialogs.edit.title")}</DialogTitle>
+        <DialogContent className="space-y-6 pt-4">
+          <p id={`${dialogTitleId}-desc`} className="sr-only">
+            {t("news:dialogs.edit.description")}
+          </p>
+          {!sourceReady || sourceLoading || sourceLoadFailed ? (
+            <div role={sourceLoadFailed ? "alert" : "status"}>
+              {sourceLoadFailed ? t("common:errors.generic") : t("common:statuses.loading")}
             </div>
-            <div className="space-y-4">
-              <Field label={t("news:form.title_en") ?? ""} htmlFor="edit-title-en">
-                <Input
-                  id="edit-title-en"
-                  type="text"
-                  value={editData.title_en}
-                  onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
-                    handleFieldChange("title_en", e.target.value)
-                  }
-                  maxLength={NEWS_TITLE_MAX_LENGTH}
-                />
-              </Field>
-              <Field label={t("news:form.content_en") ?? ""} htmlFor="edit-content-en">
-                <Textarea
-                  id="edit-content-en"
-                  value={editData.content_en}
-                  onChange={(e: React.ChangeEvent<HTMLTextAreaElement>) =>
-                    handleFieldChange("content_en", e.target.value)
-                  }
-                  maxLength={NEWS_CONTENT_MAX_LENGTH}
-                  rows={6}
-                />
-              </Field>
-              <div className="space-y-3">
-                <label className="block text-sm font-medium text-(--text-secondary)">
-                  {t("news:form.image")}
-                </label>
-                <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-                  <Button
-                    type="button"
-                    onClick={() => imageInputRef.current?.click()}
-                    variant="outline"
-                    className="w-full sm:w-auto"
-                    disabled={saving}
-                  >
-                    <span className="flex items-center gap-2">
-                      <PhotoCamera className="h-4 w-4" />
-                      {newImage ? t("common:buttons.changePhoto") : t("common:buttons.uploadPhoto")}
-                    </span>
-                  </Button>
-                  <input
-                    type="file"
-                    accept="image/*"
-                    hidden
-                    ref={imageInputRef}
-                    onChange={handleImageChange}
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+              <div className="space-y-4">
+                <Field label={t("news:form.title") ?? ""} htmlFor="edit-title" required>
+                  <Input
+                    id="edit-title"
+                    type="text"
+                    value={editData.title}
+                    onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
+                      handleFieldChange("title", e.target.value)
+                    }
+                    maxLength={NEWS_TITLE_MAX_LENGTH}
                   />
-                  {imageUrl && (
-                    <div className="overflow-hidden rounded-lg border border-border-subtle">
-                      <SmartImage
-                        srcRaw={imageUrl}
-                        alt={t("news:alt.editPreview")}
-                        className="h-14 w-28 object-cover"
-                      />
-                    </div>
+                </Field>
+                <Field label={t("news:form.content") ?? ""} htmlFor="edit-content" required>
+                  <Textarea
+                    id="edit-content"
+                    value={editData.content}
+                    onChange={(e: React.ChangeEvent<HTMLTextAreaElement>) =>
+                      handleFieldChange("content", e.target.value)
+                    }
+                    maxLength={NEWS_CONTENT_MAX_LENGTH}
+                    rows={6}
+                  />
+                </Field>
+              </div>
+              <div className="space-y-4">
+                <Field label={t("news:form.title_en") ?? ""} htmlFor="edit-title-en">
+                  <Input
+                    id="edit-title-en"
+                    type="text"
+                    value={editData.title_en}
+                    onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
+                      handleFieldChange("title_en", e.target.value)
+                    }
+                    maxLength={NEWS_TITLE_MAX_LENGTH}
+                  />
+                </Field>
+                <Field label={t("news:form.content_en") ?? ""} htmlFor="edit-content-en">
+                  <Textarea
+                    id="edit-content-en"
+                    value={editData.content_en}
+                    onChange={(e: React.ChangeEvent<HTMLTextAreaElement>) =>
+                      handleFieldChange("content_en", e.target.value)
+                    }
+                    maxLength={NEWS_CONTENT_MAX_LENGTH}
+                    rows={6}
+                  />
+                </Field>
+                <div className="space-y-3">
+                  <label className="block text-sm font-medium text-(--text-secondary)">
+                    {t("news:form.image")}
+                  </label>
+                  <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+                    <Button
+                      type="button"
+                      onClick={() => imageInputRef.current?.click()}
+                      variant="outline"
+                      className="w-full sm:w-auto"
+                      disabled={saving}
+                    >
+                      <span className="flex items-center gap-2">
+                        <PhotoCamera className="h-4 w-4" />
+                        {newImage
+                          ? t("common:buttons.changePhoto")
+                          : t("common:buttons.uploadPhoto")}
+                      </span>
+                    </Button>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      hidden
+                      ref={imageInputRef}
+                      onChange={handleImageChange}
+                    />
+                    {imageUrl && (
+                      <div className="overflow-hidden rounded-lg border border-border-subtle">
+                        <SmartImage
+                          srcRaw={imageUrl}
+                          alt={t("news:alt.editPreview")}
+                          className="h-14 w-28 object-cover"
+                        />
+                      </div>
+                    )}
+                  </div>
+                  {previewUrl && (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={resetPreview}
+                      className="text-(--error-text)"
+                    >
+                      {t("common:buttons.reset")}
+                    </Button>
                   )}
                 </div>
-                {previewUrl && (
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    onClick={resetPreview}
-                    className="text-(--error-text)"
-                  >
-                    {t("common:buttons.reset")}
-                  </Button>
-                )}
               </div>
             </div>
-          </div>
-        )}
-      </DialogContent>
-      <DialogActions className="flex-col-reverse gap-3 sm:flex-row p-6">
-        <Button variant="ghost" onClick={handleClose} className="w-full sm:w-auto">
-          {t("common:buttons.cancel")}
-        </Button>
-        <Button
-          variant="solid"
-          onClick={handleSave}
-          disabled={
-            !sourceReady ||
-            sourceLoading ||
-            sourceLoadFailed ||
-            !editData.title.trim() ||
-            !editData.content.trim() ||
-            saving
-          }
-          className="w-full sm:w-auto min-w-32"
-        >
-          {saving ? t("common:buttons.saving") : t("common:buttons.save")}
-        </Button>
-      </DialogActions>
-    </Dialog>
+          )}
+        </DialogContent>
+        <DialogActions className="flex-col-reverse gap-3 sm:flex-row p-6">
+          <Button variant="ghost" onClick={requestClose} className="w-full sm:w-auto">
+            {t("common:buttons.cancel")}
+          </Button>
+          <Button
+            variant="solid"
+            onClick={handleSave}
+            disabled={
+              !sourceReady ||
+              sourceLoading ||
+              sourceLoadFailed ||
+              !editData.title.trim() ||
+              !editData.content.trim() ||
+              saving
+            }
+            className="w-full sm:w-auto min-w-32"
+          >
+            {saving ? t("common:buttons.saving") : t("common:buttons.save")}
+          </Button>
+        </DialogActions>
+      </Dialog>
+      {confirmation}
+    </>
   )
 }

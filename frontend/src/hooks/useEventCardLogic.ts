@@ -11,6 +11,7 @@ import { captureActiveTelemetryContext } from "@/utils/telemetryContext"
 import { useCampusTimezone } from "@/contexts/CampusTimezoneContext"
 import { eventDateErrorTranslationKey, resolveCampusEventDateRange } from "@/utils/eventDateTime"
 import { useMinuteClock } from "@/hooks/useMinuteClock"
+import { changedFields } from "@/utils/changedFields"
 
 // dayjs extensions removed
 
@@ -76,9 +77,10 @@ export function useEventCardLogic({
   const [cardImageReady, setCardImageReady] = useState(() => !image_url)
 
   // -- Edit Form State --
-  // The draft stays null until the user edits it, so the form always reflects the
-  // card's current props. Opening the dialog clears it (see setEditOpenFresh).
-  const [editDraft, setEditDraft] = useState<EventEditDraft | null>(null)
+  // The form stays null until the user edits it, so it always reflects the card's
+  // current props. Opening the dialog clears it (see setEditOpenFresh). `opened`
+  // keeps what the first edit started from: a save sends only what differs.
+  const [edit, setEdit] = useState<{ draft: EventEditDraft; opened: EventEditDraft } | null>(null)
   const propsDraft = useMemo<EventEditDraft>(
     () => ({
       title: title || "",
@@ -109,13 +111,18 @@ export function useEventCardLogic({
       image_url,
     ]
   )
-  const editData = editDraft ?? propsDraft
-  const setEditData = useCallback((next: EventEditDraft) => setEditDraft(next), [])
+  const editData = edit?.draft ?? propsDraft
+  const openedData = edit?.opened ?? propsDraft
+  const setEditData = useCallback(
+    (next: EventEditDraft) =>
+      setEdit((current) => ({ draft: next, opened: current?.opened ?? propsDraft })),
+    [propsDraft]
+  )
   const setEditOpenFresh = useCallback((open: boolean) => {
     editSessionRef.current += 1
     // Closing a draft does not cancel its already-dispatched server writes.
     // Keep busy until the entire earlier upload/PATCH chain settles.
-    if (open) setEditDraft(null)
+    if (open) setEdit(null)
     else setNewImage(null) // Discard cancelled uploads and release their preview through the effect.
     setEditOpen(open)
   }, [])
@@ -179,7 +186,7 @@ export function useEventCardLogic({
       editData.starts_at ?? "",
       editData.ends_at ?? "",
       campusTimezone,
-      { startsAt: starts_at, endsAt: ends_at }
+      { startsAt: openedData.starts_at, endsAt: openedData.ends_at }
     )
     if (!dateRange.valid || !dateRange.startsAt || !dateRange.endsAt) {
       const field = dateRange.startError ? "start" : "end"
@@ -205,20 +212,17 @@ export function useEventCardLogic({
         imgUrl = uploadRes.data.url
         setImageLoading(false)
       }
-      const payload = {
+      const next = {
         ...editData,
         starts_at: dateRange.startsAt,
         ends_at: dateRange.endsAt,
         image_url: imgUrl,
       }
-      if (i18n.language === "en") {
-        // Event API responses localize the source fields for the active
-        // language. The card editor only exposes the active locale, so an
-        // English save must leave the persisted Russian fields untouched.
-        delete payload.title
-        delete payload.description
-        delete payload.event_type
-        delete payload.location
+      const payload = changedFields(next, openedData)
+      // The server accepts the two instants only as a pair.
+      if ("starts_at" in payload || "ends_at" in payload) {
+        payload.starts_at = next.starts_at
+        payload.ends_at = next.ends_at
       }
       await telemetryContext.run(() => api.patch(`/events/${id}`, payload))
       // Refresh mounted consumers even when this particular editor was closed.
@@ -288,6 +292,7 @@ export function useEventCardLogic({
     confirmDeleteOpen,
     setConfirmDeleteOpen,
     editData,
+    openedData,
     setEditData,
     newImage,
     setNewImage,

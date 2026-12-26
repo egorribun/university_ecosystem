@@ -457,6 +457,25 @@ describe("useMessengerController — branch top-up", () => {
       })
     })
 
+    it.each([
+      ["accepted", 1],
+      ["refused", 0],
+    ])("handleRenameGroup reports a rename the server %s", async (outcome, calls) => {
+      seedGroup()
+      if (outcome === "refused")
+        mocks.chatApi.renameChat.mockRejectedValueOnce(new Error("rename failed"))
+      const { result } = renderHook(() => useMessengerController(), { wrapper })
+      await waitFor(() => expect(result.current.selectedChatId).toBe("group-1"))
+      const onRenamed = vi.fn()
+
+      act(() => result.current.handleRenameGroup("New Name", onRenamed))
+
+      await waitFor(() => expect(result.current.isRenamingGroup).toBe(false))
+      await waitFor(() => expect(mocks.chatApi.renameChat).toHaveBeenCalledOnce())
+      await waitFor(() => expect(result.current.groupActionError === null).toBe(calls === 1))
+      expect(onRenamed).toHaveBeenCalledTimes(calls)
+    })
+
     it("handleRenameGroup is a no-op on a blank name", async () => {
       seedGroup()
       const { result } = renderHook(() => useMessengerController(), { wrapper })

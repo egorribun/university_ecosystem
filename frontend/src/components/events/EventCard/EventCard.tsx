@@ -62,6 +62,7 @@ const EventCardComponent: FC<EventCardProps> = (props) => {
     confirmDeleteOpen,
     setConfirmDeleteOpen,
     editData,
+    openedData,
     setEditData,
     newImage,
     setNewImage,
@@ -97,7 +98,7 @@ const EventCardComponent: FC<EventCardProps> = (props) => {
         category={category}
         editOpen={editOpen}
         confirmDeleteOpen={confirmDeleteOpen}
-        editData={editData as Record<string, unknown>}
+        openedDraft={openedData as Record<string, unknown>}
         menuAnchor={menuAnchor}
         setMenuAnchor={setMenuAnchor}
         menuId={menuId}
