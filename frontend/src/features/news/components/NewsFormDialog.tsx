@@ -10,6 +10,7 @@ import { Dialog, DialogActions, DialogContent, DialogTitle, Alert } from "@/comp
 import { Button } from "@/components/ui/Button"
 import SmartImage from "@/components/media/SmartImage"
 import { createNews, uploadNewsImage } from "@/api/news"
+import { useDiscardConfirmation } from "@/hooks/useDiscardConfirmation"
 import { resetEtagCache } from "@/api/client"
 import { cn } from "@/utils/cn"
 import {
@@ -104,6 +105,15 @@ export const NewsFormDialog = ({ open, onClose, onSuccess }: NewsFormDialogProps
     }
   }, [open, reset])
 
+  // The form starts empty, so anything typed or picked is a change.
+  const typed = watch(["title", "content", "title_en", "content_en", "image"])
+  const { requestClose, confirmation } = useDiscardConfirmation({
+    open,
+    dirty: typed.some(Boolean),
+    locked: isSubmitting,
+    onClose,
+  })
+
   const resolveCreateError = useCallback(
     (error: unknown) => {
       const fallback = t("news:notifications.savedError") ?? "Failed to save the news"
@@ -169,186 +179,190 @@ export const NewsFormDialog = ({ open, onClose, onSuccess }: NewsFormDialogProps
   }
 
   return (
-    <Dialog
-      open={open}
-      onClose={onClose}
-      maxWidth="lg"
-      fullWidth
-      ariaLabelledBy={titleId}
-      ariaDescribedBy={descriptionId}
-    >
-      <DialogTitle id={titleId}>{t("news:dialogs.create.title")}</DialogTitle>
-      <p id={descriptionId} className="sr-only">
-        {t("news:dialogs.create.title")}
-      </p>
-      <DialogContent className="space-y-6 pt-4">
-        <form
-          id="news-form"
-          className="grid grid-cols-1 md:grid-cols-2 gap-6"
-          onSubmit={handleTelemetrySubmit}
-        >
-          <div className="space-y-4">
-            {submitError ? <Alert severity="error">{submitError}</Alert> : null}
+    <>
+      <Dialog
+        open={open}
+        onClose={requestClose}
+        keepTrapOnEscape
+        maxWidth="lg"
+        fullWidth
+        ariaLabelledBy={titleId}
+        ariaDescribedBy={descriptionId}
+      >
+        <DialogTitle id={titleId}>{t("news:dialogs.create.title")}</DialogTitle>
+        <p id={descriptionId} className="sr-only">
+          {t("news:dialogs.create.title")}
+        </p>
+        <DialogContent className="space-y-6 pt-4">
+          <form
+            id="news-form"
+            className="grid grid-cols-1 md:grid-cols-2 gap-6"
+            onSubmit={handleTelemetrySubmit}
+          >
+            <div className="space-y-4">
+              {submitError ? <Alert severity="error">{submitError}</Alert> : null}
 
-            <Field
-              label={t("news:form.title") ?? ""}
-              htmlFor="news-title"
-              required
-              error={errors.title?.message ? t(errors.title.message) : undefined}
-            >
-              <input
-                id="news-title"
-                type="text"
-                disabled={isSubmitting}
-                aria-invalid={Boolean(errors.title)}
-                aria-describedby={errors.title ? "news-title-error" : undefined}
-                className={cn(inputClassName, errors.title && "border-error-text/50")}
-                maxLength={NEWS_TITLE_MAX_LENGTH}
-                {...register("title")}
-              />
-            </Field>
-
-            <Field
-              label={t("news:form.content") ?? ""}
-              htmlFor="news-content"
-              required
-              error={errors.content?.message ? t(errors.content.message) : undefined}
-            >
-              <textarea
-                id="news-content"
-                disabled={isSubmitting}
-                aria-invalid={Boolean(errors.content)}
-                aria-describedby={errors.content ? "news-content-error" : undefined}
-                className={cn(textareaClassName, errors.content && "border-error-text/50")}
-                maxLength={NEWS_CONTENT_MAX_LENGTH}
-                rows={6}
-                {...register("content")}
-              />
-            </Field>
-          </div>
-
-          <div className="space-y-4">
-            <Field
-              label={t("news:form.title_en") ?? ""}
-              htmlFor="news-title-en"
-              error={errors.title_en?.message ? t(errors.title_en.message) : undefined}
-            >
-              <input
-                id="news-title-en"
-                type="text"
-                disabled={isSubmitting}
-                aria-invalid={Boolean(errors.title_en)}
-                aria-describedby={errors.title_en ? "news-title-en-error" : undefined}
-                className={cn(inputClassName, errors.title_en && "border-error-text/50")}
-                maxLength={NEWS_TITLE_MAX_LENGTH}
-                {...register("title_en")}
-              />
-            </Field>
-
-            <Field
-              label={t("news:form.content_en") ?? ""}
-              htmlFor="news-content-en"
-              error={errors.content_en?.message ? t(errors.content_en.message) : undefined}
-            >
-              <textarea
-                id="news-content-en"
-                disabled={isSubmitting}
-                aria-invalid={Boolean(errors.content_en)}
-                aria-describedby={errors.content_en ? "news-content-en-error" : undefined}
-                className={cn(textareaClassName, errors.content_en && "border-error-text/50")}
-                maxLength={NEWS_CONTENT_MAX_LENGTH}
-                rows={6}
-                {...register("content_en")}
-              />
-            </Field>
-
-            <div className="space-y-3">
-              <label className="block text-sm font-medium text-(--text-secondary)">
-                {t("news:form.image")}
-              </label>
-              <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-                <Controller
-                  control={control}
-                  name="image"
-                  render={({ field: { value: _value, onChange, ...field } }) => (
-                    <>
-                      <Button
-                        type="button"
-                        onClick={() => imageInputRef.current?.click()}
-                        variant="outline"
-                        size="sm"
-                        aria-describedby={errors.image ? "news-image-error" : undefined}
-                        className={cn(
-                          "w-full sm:w-auto",
-                          errors.image && "border-error-text/50 text-error-text"
-                        )}
-                        disabled={isSubmitting}
-                      >
-                        <span className="flex items-center gap-2">
-                          <PhotoCamera className="h-4 w-4" aria-hidden="true" />
-                          {imageFile
-                            ? t("common:buttons.changePhoto")
-                            : t("common:buttons.uploadPhoto")}
-                        </span>
-                      </Button>
-                      <input
-                        {...field}
-                        ref={(element) => {
-                          imageInputRef.current = element
-                          field.ref(element)
-                        }}
-                        type="file"
-                        accept="image/*"
-                        hidden
-                        aria-describedby={errors.image ? "news-image-error" : undefined}
-                        value="" // Important for file inputs to allow re-selecting same file
-                        onChange={(e) => {
-                          const file = e.target.files?.[0]
-                          if (file) onChange(file)
-                        }}
-                      />
-                    </>
-                  )}
+              <Field
+                label={t("news:form.title") ?? ""}
+                htmlFor="news-title"
+                required
+                error={errors.title?.message ? t(errors.title.message) : undefined}
+              >
+                <input
+                  id="news-title"
+                  type="text"
+                  disabled={isSubmitting}
+                  aria-invalid={Boolean(errors.title)}
+                  aria-describedby={errors.title ? "news-title-error" : undefined}
+                  className={cn(inputClassName, errors.title && "border-error-text/50")}
+                  maxLength={NEWS_TITLE_MAX_LENGTH}
+                  {...register("title")}
                 />
+              </Field>
 
-                {imagePreview ? (
-                  <div className="overflow-hidden rounded-lg border border-border-subtle">
-                    <SmartImage
-                      srcRaw={imagePreview}
-                      alt={t("news:alt.newCover")}
-                      className="h-14 w-28 object-cover"
-                    />
-                  </div>
+              <Field
+                label={t("news:form.content") ?? ""}
+                htmlFor="news-content"
+                required
+                error={errors.content?.message ? t(errors.content.message) : undefined}
+              >
+                <textarea
+                  id="news-content"
+                  disabled={isSubmitting}
+                  aria-invalid={Boolean(errors.content)}
+                  aria-describedby={errors.content ? "news-content-error" : undefined}
+                  className={cn(textareaClassName, errors.content && "border-error-text/50")}
+                  maxLength={NEWS_CONTENT_MAX_LENGTH}
+                  rows={6}
+                  {...register("content")}
+                />
+              </Field>
+            </div>
+
+            <div className="space-y-4">
+              <Field
+                label={t("news:form.title_en") ?? ""}
+                htmlFor="news-title-en"
+                error={errors.title_en?.message ? t(errors.title_en.message) : undefined}
+              >
+                <input
+                  id="news-title-en"
+                  type="text"
+                  disabled={isSubmitting}
+                  aria-invalid={Boolean(errors.title_en)}
+                  aria-describedby={errors.title_en ? "news-title-en-error" : undefined}
+                  className={cn(inputClassName, errors.title_en && "border-error-text/50")}
+                  maxLength={NEWS_TITLE_MAX_LENGTH}
+                  {...register("title_en")}
+                />
+              </Field>
+
+              <Field
+                label={t("news:form.content_en") ?? ""}
+                htmlFor="news-content-en"
+                error={errors.content_en?.message ? t(errors.content_en.message) : undefined}
+              >
+                <textarea
+                  id="news-content-en"
+                  disabled={isSubmitting}
+                  aria-invalid={Boolean(errors.content_en)}
+                  aria-describedby={errors.content_en ? "news-content-en-error" : undefined}
+                  className={cn(textareaClassName, errors.content_en && "border-error-text/50")}
+                  maxLength={NEWS_CONTENT_MAX_LENGTH}
+                  rows={6}
+                  {...register("content_en")}
+                />
+              </Field>
+
+              <div className="space-y-3">
+                <label className="block text-sm font-medium text-(--text-secondary)">
+                  {t("news:form.image")}
+                </label>
+                <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+                  <Controller
+                    control={control}
+                    name="image"
+                    render={({ field: { value: _value, onChange, ...field } }) => (
+                      <>
+                        <Button
+                          type="button"
+                          onClick={() => imageInputRef.current?.click()}
+                          variant="outline"
+                          size="sm"
+                          aria-describedby={errors.image ? "news-image-error" : undefined}
+                          className={cn(
+                            "w-full sm:w-auto",
+                            errors.image && "border-error-text/50 text-error-text"
+                          )}
+                          disabled={isSubmitting}
+                        >
+                          <span className="flex items-center gap-2">
+                            <PhotoCamera className="h-4 w-4" aria-hidden="true" />
+                            {imageFile
+                              ? t("common:buttons.changePhoto")
+                              : t("common:buttons.uploadPhoto")}
+                          </span>
+                        </Button>
+                        <input
+                          {...field}
+                          ref={(element) => {
+                            imageInputRef.current = element
+                            field.ref(element)
+                          }}
+                          type="file"
+                          accept="image/*"
+                          hidden
+                          aria-describedby={errors.image ? "news-image-error" : undefined}
+                          value="" // Important for file inputs to allow re-selecting same file
+                          onChange={(e) => {
+                            const file = e.target.files?.[0]
+                            if (file) onChange(file)
+                          }}
+                        />
+                      </>
+                    )}
+                  />
+
+                  {imagePreview ? (
+                    <div className="overflow-hidden rounded-lg border border-border-subtle">
+                      <SmartImage
+                        srcRaw={imagePreview}
+                        alt={t("news:alt.newCover")}
+                        className="h-14 w-28 object-cover"
+                      />
+                    </div>
+                  ) : null}
+                </div>
+                {errors.image?.message ? (
+                  <p id="news-image-error" role="alert" className={errorClassName}>
+                    {t(errors.image.message)}
+                  </p>
                 ) : null}
               </div>
-              {errors.image?.message ? (
-                <p id="news-image-error" role="alert" className={errorClassName}>
-                  {t(errors.image.message)}
-                </p>
-              ) : null}
             </div>
-          </div>
-        </form>
-      </DialogContent>
-      <DialogActions className="flex-col-reverse gap-3 sm:flex-row p-6">
-        <Button
-          variant="ghost"
-          onClick={onClose}
-          disabled={isSubmitting}
-          className="w-full sm:w-auto"
-        >
-          {t("common:buttons.cancel")}
-        </Button>
-        <Button
-          form="news-form"
-          type="submit"
-          variant="solid"
-          disabled={!isValid || isSubmitting}
-          className="w-full sm:w-auto min-w-(--min-w-btn)"
-        >
-          {isSubmitting ? t("common:statuses.publishing") : t("news:actions.publish")}
-        </Button>
-      </DialogActions>
-    </Dialog>
+          </form>
+        </DialogContent>
+        <DialogActions className="flex-col-reverse gap-3 sm:flex-row p-6">
+          <Button
+            variant="ghost"
+            onClick={requestClose}
+            disabled={isSubmitting}
+            className="w-full sm:w-auto"
+          >
+            {t("common:buttons.cancel")}
+          </Button>
+          <Button
+            form="news-form"
+            type="submit"
+            variant="solid"
+            disabled={!isValid || isSubmitting}
+            className="w-full sm:w-auto min-w-(--min-w-btn)"
+          >
+            {isSubmitting ? t("common:statuses.publishing") : t("news:actions.publish")}
+          </Button>
+        </DialogActions>
+      </Dialog>
+      {confirmation}
+    </>
   )
 }

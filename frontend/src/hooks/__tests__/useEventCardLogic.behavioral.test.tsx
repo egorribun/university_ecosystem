@@ -249,7 +249,7 @@ describe("useEventCardLogic behavioral contracts", () => {
         ...result.current.editData,
         title_en: "Renamed Fold Event",
         starts_at: "2026-11-01T01:30",
-        ends_at: "2026-11-01T03:00",
+        ends_at: "2026-11-01T03:30",
       })
     })
 
@@ -263,7 +263,7 @@ describe("useEventCardLogic behavioral contracts", () => {
       expect.objectContaining({
         title_en: "Renamed Fold Event",
         starts_at: foldStartIso,
-        ends_at: foldEndIso,
+        ends_at: "2026-11-01T08:30:00.000Z",
       })
     )
     expect(result.current.snackbar).toBe("Changes saved")

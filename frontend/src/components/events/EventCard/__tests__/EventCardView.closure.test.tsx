@@ -195,17 +195,20 @@ vi.mock("@/components/events/EventEditDialog", () => ({
     onClose,
     onSave,
     originalTimes,
+    openedDraft,
   }: {
     open: boolean
     onClose: () => void
     onSave: () => void
     originalTimes?: { startsAt?: string | null; endsAt?: string | null }
+    openedDraft?: Record<string, unknown>
   }) => {
     overlayRenderSpies.editDialog({ open })
     return open ? (
       <div data-testid="event-edit-dialog">
         <span data-testid="original-starts">{originalTimes?.startsAt ?? "none"}</span>
         <span data-testid="original-ends">{originalTimes?.endsAt ?? "none"}</span>
+        <span data-testid="opened-draft">{JSON.stringify(openedDraft)}</span>
         <button type="button" onClick={onClose}>
           close-edit
         </button>
@@ -245,7 +248,7 @@ const makeProps = (overrides: Partial<EventCardViewProps> = {}): EventCardViewPr
   category: "workshop",
   editOpen: false,
   confirmDeleteOpen: false,
-  editData: {},
+  openedDraft: {},
   menuAnchor: null,
   setMenuAnchor: vi.fn(),
   menuId: "event-menu-1",
@@ -519,6 +522,7 @@ describe("EventCardView closure paths", () => {
             confirmDeleteOpen: true,
             error: "Save failed",
             location: "Room 2",
+            openedDraft: { title: "Opened workshop" },
           })}
         />
       )
@@ -527,6 +531,7 @@ describe("EventCardView closure paths", () => {
     await waitFor(() => expect(screen.getByTestId("event-admin-actions")).toBeInTheDocument())
     expect(screen.getByTestId("event-edit-dialog")).toBeInTheDocument()
     expect(screen.getByTestId("original-starts")).toHaveTextContent("2026-06-15T14:00:00Z")
+    expect(screen.getByTestId("opened-draft")).toHaveTextContent('{"title":"Opened workshop"}')
     expect(screen.getByTestId("confirm-dialog")).toBeInTheDocument()
     expect(screen.getByTestId("snackbar")).toHaveTextContent("Save failed")
 

@@ -46,6 +46,7 @@ vi.mock("@/components/events/EventCard/EventCardView", () => ({
         <span data-testid="event-card-description">{String(props.description)}</span>
         <span data-testid="event-card-category">{String(props.category)}</span>
         <span data-testid="event-card-priority">{String(props.priority)}</span>
+        <span data-testid="event-card-opened-draft">{JSON.stringify(props.openedDraft)}</span>
         <span data-testid="event-card-delete-title">
           {String((props.t as { deleteTitle: string }).deleteTitle)}
         </span>
@@ -87,6 +88,7 @@ const makeLogic = () => ({
   confirmDeleteOpen: false,
   setConfirmDeleteOpen: vi.fn(),
   editData: {},
+  openedData: {},
   setEditData: vi.fn(),
   newImage: null,
   setNewImage: vi.fn(),
@@ -119,7 +121,7 @@ afterEach(() => {
 
 describe("EventCard logic wrapper closure paths", () => {
   it("forwards logic state and invokes every wrapper callback", async () => {
-    const logic = makeLogic()
+    const logic = { ...makeLogic(), openedData: { title: "Opened workshop" } }
     useEventCardLogicMock.mockReturnValue(logic)
 
     render(<EventCard {...baseProps} />)
@@ -129,6 +131,9 @@ describe("EventCard logic wrapper closure paths", () => {
     expect(screen.getByTestId("event-card-admin")).toHaveTextContent("true")
     expect(screen.getByTestId("event-card-location")).toHaveTextContent("Room 1")
     expect(screen.getByTestId("event-card-loading")).toHaveTextContent("false")
+    expect(screen.getByTestId("event-card-opened-draft")).toHaveTextContent(
+      '{"title":"Opened workshop"}'
+    )
     expect(useTranslationMock).toHaveBeenCalledWith(["events", "common"])
     expect(translationMock).toHaveBeenCalledWith("events:card.dialogs.delete.title")
     expect(translationMock).toHaveBeenCalledWith("events:card.dialogs.delete.description")

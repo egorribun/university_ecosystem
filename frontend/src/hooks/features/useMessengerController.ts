@@ -1433,11 +1433,11 @@ export const useMessengerController = () => {
 
   // group member-management handlers (the panel validates
   // owner-gating in the UI; the backend enforces it authoritatively).
-  const handleRenameGroup = (name: string) => {
+  const handleRenameGroup = (name: string, onRenamed?: () => void) => {
     const chatId = selectedChatId
     const trimmed = name.trim()
     if (!chatId || !trimmed) return
-    renameChatMutation.mutate({ chatId, name: trimmed })
+    renameChatMutation.mutate({ chatId, name: trimmed }, { onSuccess: onRenamed })
   }
 
   const handleAddMember = (userId: string) => {
