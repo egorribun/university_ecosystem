@@ -28,6 +28,7 @@ def _request(*, cache: object | None = None, locale: str = "en") -> SimpleNamesp
         query_params={},
         headers={"Accept-Language": locale},
         app=SimpleNamespace(state=SimpleNamespace(cache=cache)),
+        is_disconnected=AsyncMock(return_value=False),
     )
 
 

@@ -737,6 +737,11 @@ async def upload_event_image(
     )
 
     await scan_for_malware(file, locale=locale, size_bytes=file.size)
+    if await request.is_disconnected():
+        raise HTTPException(
+            status_code=499,
+            detail="Client disconnected",
+        )
 
     # The key stays under 'tmp/' even after the event references it, so no
     # bucket lifecycle rule can reap this prefix. The daily event image cleanup
