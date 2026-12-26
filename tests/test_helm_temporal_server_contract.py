@@ -416,16 +416,24 @@ def test_pod_profile_and_sidecar_wrapper(rendered: list[dict[str, Any]]) -> None
 # the admin profile works only while its token lives.
 _FAKE_TEMPORAL = """#!/bin/sh
 state='@STATE@'
-calls=$(cat "$state/calls" 2>/dev/null || echo 0)
+calls=0
+[ -f "$state/calls" ] && read -r calls < "$state/calls"
 echo $((calls + 1)) > "$state/calls"
-[ "$calls" -ge 2 ] || exit 1
+fail_calls=2
+[ -f "$state/fail-calls" ] && read -r fail_calls < "$state/fail-calls"
+[ "$calls" -ge "$fail_calls" ] || exit 1
 case "$*" in
   *worker.toml*"namespace describe"* | *"namespace describe"*worker.toml*)
     [ -e "$state/namespace" ] ;;
   *)
     [ -e "$state/admin-valid" ] || exit 1
     case "$*" in
-      *"cluster health"*) ;;
+      *"cluster health"*)
+        if [ -e "$state/expire-admin-on-health" ]; then
+          rm -f "$state/admin-valid"
+        else
+          :
+        fi ;;
       *"namespace create"*) : > "$state/namespace" ;;
       *) [ -e "$state/namespace" ] ;;
     esac ;;
@@ -433,7 +441,7 @@ esac
 """
 
 
-def _run_namespace_init(tmp_path: Path, *present: str) -> int:
+def _run_namespace_init(tmp_path: Path, *present: str, fail_calls: int = 2) -> int:
     """Run the sidecar script with its fixed paths moved below ``tmp_path``."""
 
     root = tmp_path.as_posix()
@@ -443,6 +451,10 @@ def _run_namespace_init(tmp_path: Path, *present: str) -> int:
     (tmp_path / "worker" / "token").write_text("a.b.c", encoding="utf-8")
     for name in present:
         (tmp_path / "state" / name).touch()
+    if fail_calls != 2:
+        (tmp_path / "state" / "fail-calls").write_text(
+            f"{fail_calls}\n", encoding="utf-8", newline="\n"
+        )
     fake = tmp_path / "temporal"
     fake.write_text(
         _FAKE_TEMPORAL.replace("@STATE@", f"{root}/state"),
@@ -461,7 +473,10 @@ def _run_namespace_init(tmp_path: Path, *present: str) -> int:
         source = source.replace(old, new)
     script = tmp_path / "namespace-init.sh"
     script.write_text(source, encoding="utf-8", newline="\n")
-    shell = shutil.which("sh")
+    git_sh = Path("C:/Program Files/Git/bin/sh.exe")
+    shell = shutil.which("sh") or (
+        str(git_sh) if sys.platform == "win32" and git_sh.is_file() else None
+    )
     assert shell, "POSIX sh is required to exercise the namespace script"
     args = [shell, script.as_posix()]
     if sys.platform == "win32":
@@ -475,6 +490,27 @@ def test_restart_with_an_expired_admin_profile_ends_on_the_worker_token(
     tmp_path: Path,
 ) -> None:
     assert _run_namespace_init(tmp_path, "namespace") == 0
+
+
+def test_restart_retries_past_startup_refusals_with_expired_admin_profile(
+    tmp_path: Path,
+) -> None:
+    assert _run_namespace_init(tmp_path, "namespace", fail_calls=3) == 0
+
+
+def test_admin_expiry_after_health_check_falls_back_to_worker_token(
+    tmp_path: Path,
+) -> None:
+    assert (
+        _run_namespace_init(
+            tmp_path,
+            "namespace",
+            "admin-valid",
+            "expire-admin-on-health",
+            fail_calls=1,
+        )
+        == 0
+    )
 
 
 def test_first_start_creates_the_namespace_with_a_live_admin_profile(
