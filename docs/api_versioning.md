@@ -172,8 +172,10 @@ exception does not authorize other breaking v1 changes.
 
 The owner decided to remove operations of the existing v1 API that the site never
 calls, together with the code only they used. A removed operation is no longer
-served (HTTP 404, or HTTP 405 where another method of the same path remains), and
-no replacement is offered. Removed:
+served and no replacement is offered. Its old address is answered like any other
+request without an operation of its own: HTTP 404 or 405, or, for
+`/schedule/ics`, which now falls under `/schedule/{id}`, an authentication or
+validation error. Removed:
 
 - `GET /api/v1/admin/audit/time-travel` (also without the `/api/v1` prefix).
 - `GET /api/v1/schedule/ics` (also without the `/api/v1` prefix). It is no
