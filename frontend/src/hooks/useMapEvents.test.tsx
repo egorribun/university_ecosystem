@@ -408,4 +408,38 @@ describe("useMapEvents — building resolution", () => {
     expect(ev.geoCoords).toEqual(campusData.getBuildingById("ГУК", "en")!.geoCoords)
     expect(ev.location).toBe("ГУК-305")
   })
+
+  it.each(["", "   "])("treats a %j event location as absent", (blank) => {
+    const event = {
+      title: "Workshop",
+      starts_at: "2026-05-15T10:00:00Z",
+      ends_at: "2026-05-15T12:00:00Z",
+    }
+    stubEventsHook([
+      // Only the translation was filled in; the untranslated text stays blank.
+      {
+        ...event,
+        id: "blank-original",
+        location: blank,
+        location_en: "ПА-201",
+        location_original: blank,
+      },
+      {
+        ...event,
+        id: "blank-localized",
+        location: blank,
+        location_en: "Main Building 305",
+        location_original: "ГУК-305",
+      },
+      { ...event, id: "blank-everywhere", location: blank, location_en: blank },
+    ])
+    const client = newClient()
+    const { result } = renderHook(() => useMapEvents(), {
+      wrapper: wrapperWithLanguage(client, "en"),
+    })
+    expect(result.current.events.map(({ id, location }) => [id, location])).toEqual([
+      ["blank-original", "ПА-201"],
+      ["blank-localized", "Main Building 305"],
+    ])
+  })
 })

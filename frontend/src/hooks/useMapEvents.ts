@@ -22,6 +22,11 @@ export interface MapEvent {
   geoCoords: [number, number]
 }
 
+/** The API accepts "" and blank event locations; they count as absent. */
+function nonBlank(value?: string | null): string | null {
+  return value?.trim() ? value : null
+}
+
 /**
  * Fetch active events and attach campus building geo coordinates.
  * Events with unparseable or unrecognized building locations are silently skipped.
@@ -52,7 +57,8 @@ export function useMapEvents(): {
     const result: MapEvent[] = []
 
     for (const event of rawEvents) {
-      const parseSource = event.location_original ?? event.location ?? event.location_en
+      const parseSource =
+        nonBlank(event.location_original) ?? nonBlank(event.location) ?? nonBlank(event.location_en)
       if (!parseSource) continue
 
       const parsed = parseBuildingRoom(parseSource)
@@ -62,7 +68,7 @@ export function useMapEvents(): {
       const building = buildingMap.get(parsed.building)
       if (!building) continue
 
-      const displayLocation = event.location ?? event.location_en ?? parseSource
+      const displayLocation = nonBlank(event.location) ?? nonBlank(event.location_en) ?? parseSource
 
       result.push({
         id: event.id,
