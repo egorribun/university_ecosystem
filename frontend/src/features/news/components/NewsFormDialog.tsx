@@ -24,6 +24,28 @@ import {
   type CapturedTelemetryContext,
 } from "@/utils/telemetryContext"
 
+function awaitUpload<T>(
+  promise: Promise<T>,
+  signal: AbortSignal,
+  onValue: (value: T) => void
+): Promise<void> {
+  return new Promise<void>((resolve, reject) => {
+    const onAbort = () => resolve()
+    signal.addEventListener("abort", onAbort, { once: true })
+    promise.then(
+      (value) => {
+        signal.removeEventListener("abort", onAbort)
+        onValue(value)
+        resolve()
+      },
+      (error: unknown) => {
+        signal.removeEventListener("abort", onAbort)
+        reject(error)
+      }
+    )
+  })
+}
+
 const inputClassName =
   "w-full rounded-lg border border-border-subtle bg-surface px-4 py-2.5 text-input text-text-primary focus:border-border-focus focus:outline-none focus-visible:ring-2 focus-visible:ring-brand transition-colors placeholder:text-text-tertiary"
 const textareaClassName = cn(inputClassName, "min-h-36 resize-y leading-relaxed")
@@ -84,7 +106,14 @@ export const NewsFormDialog = ({ open, onClose, onSuccess }: NewsFormDialogProps
   // Watch image for preview
   const imageFile = watch("image")
   const [imagePreview, setImagePreview] = useState<string | null>(null)
+  const [imageLoading, setImageLoading] = useState(false)
   const [submitError, setSubmitError] = useState<string | null>(null)
+  const uploadAbortRef = useRef<AbortController | null>(null)
+
+  const cancelUpload = useCallback(() => {
+    uploadAbortRef.current?.abort()
+    uploadAbortRef.current = null
+  }, [])
 
   // Handle image preview
   useEffect(() => {
@@ -97,21 +126,31 @@ export const NewsFormDialog = ({ open, onClose, onSuccess }: NewsFormDialogProps
     }
   }, [imageFile])
 
-  // Reset form when dialog closes/opens
+  // Reset form when dialog opens and cancel any upload when it closes
   useEffect(() => {
     if (open) {
       reset()
       setSubmitError(null)
+    } else {
+      cancelUpload()
     }
-  }, [open, reset])
+  }, [open, reset, cancelUpload])
+
+  useEffect(() => cancelUpload, [cancelUpload])
+
+  const handleClose = useCallback(() => {
+    cancelUpload()
+    onClose()
+  }, [cancelUpload, onClose])
 
   // The form starts empty, so anything typed or picked is a change.
   const typed = watch(["title", "content", "title_en", "content_en", "image"])
+  const savingOnly = isSubmitting && !imageLoading
   const { requestClose, confirmation } = useDiscardConfirmation({
     open,
     dirty: typed.some(Boolean),
-    locked: isSubmitting,
-    onClose,
+    locked: savingOnly,
+    onClose: handleClose,
   })
 
   const resolveCreateError = useCallback(
@@ -149,8 +188,22 @@ export const NewsFormDialog = ({ open, onClose, onSuccess }: NewsFormDialogProps
       let image_url: string | undefined
       const image = data.image
       if (image) {
-        const uploadedUrl = await telemetryContext.run(() => uploadNewsImage(image))
-        image_url = uploadedUrl || undefined
+        const controller = new AbortController()
+        uploadAbortRef.current = controller
+        setImageLoading(true)
+        try {
+          await awaitUpload(
+            telemetryContext.run(() => uploadNewsImage(image, controller.signal)),
+            controller.signal,
+            (uploadedUrl) => {
+              image_url = uploadedUrl || undefined
+            }
+          )
+        } finally {
+          if (uploadAbortRef.current === controller) uploadAbortRef.current = null
+          setImageLoading(false)
+        }
+        if (controller.signal.aborted) return
       }
 
       await telemetryContext.run(() =>
@@ -346,11 +399,21 @@ export const NewsFormDialog = ({ open, onClose, onSuccess }: NewsFormDialogProps
           <Button
             variant="ghost"
             onClick={requestClose}
-            disabled={isSubmitting}
+            disabled={savingOnly}
             className="w-full sm:w-auto"
           >
             {t("common:buttons.cancel")}
           </Button>
+          {imageLoading ? (
+            <Button
+              type="button"
+              variant="outline"
+              onClick={cancelUpload}
+              className="w-full sm:w-auto"
+            >
+              {t("common:buttons.cancelUpload")}
+            </Button>
+          ) : null}
           <Button
             form="news-form"
             type="submit"

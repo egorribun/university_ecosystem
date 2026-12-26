@@ -14,6 +14,28 @@ import { useQueryClient } from "@tanstack/react-query"
 import { captureActiveTelemetryContext } from "@/utils/telemetryContext"
 import { NEWS_CONTENT_MAX_LENGTH, NEWS_TITLE_MAX_LENGTH } from "@/features/news/schema"
 
+function awaitUpload<T>(
+  promise: Promise<T>,
+  signal: AbortSignal,
+  onValue: (value: T) => void
+): Promise<void> {
+  return new Promise<void>((resolve, reject) => {
+    const onAbort = () => resolve()
+    signal.addEventListener("abort", onAbort, { once: true })
+    promise.then(
+      (value) => {
+        signal.removeEventListener("abort", onAbort)
+        onValue(value)
+        resolve()
+      },
+      (error: unknown) => {
+        signal.removeEventListener("abort", onAbort)
+        reject(error)
+      }
+    )
+  })
+}
+
 /* ── Form field helper ── */
 type FieldProps = {
   label: ReactNode
@@ -80,21 +102,32 @@ export function NewsDetailEditDialog({
   const [sourceLoading, setSourceLoading] = useState(false)
   const [sourceLoadFailed, setSourceLoadFailed] = useState(false)
   const [saving, setSaving] = useState(false)
+  const [imageLoading, setImageLoading] = useState(false)
   const [newImage, setNewImage] = useState<File | null>(null)
   const [previewUrl, setPreviewUrl] = useState<string | null>(null)
   const imageInputRef = useRef<HTMLInputElement>(null)
+  const uploadAbortRef = useRef<AbortController | null>(null)
   const dirtyRef = useRef(false)
   // Counts the openings, so that a save knows the form it was made from.
   const openingRef = useRef(0)
 
+  const cancelUpload = useCallback(() => {
+    uploadAbortRef.current?.abort()
+    uploadAbortRef.current = null
+  }, [])
+
   useEffect(() => {
     openingRef.current += 1
+    cancelUpload()
     setSaving(false)
+    setImageLoading(false)
     dirtyRef.current = false
     setNewImage(null)
     setPreviewUrl(null)
     if (imageInputRef.current) imageInputRef.current.value = ""
-  }, [open, newsId, language])
+  }, [open, newsId, language, cancelUpload])
+
+  useEffect(() => cancelUpload, [cancelUpload])
 
   const handleFieldChange = (
     field: "title" | "content" | "title_en" | "content_en",
@@ -162,9 +195,10 @@ export function NewsDetailEditDialog({
   }, [previewUrl])
 
   const handleClose = useCallback(() => {
+    cancelUpload()
     resetPreview()
     onClose()
-  }, [resetPreview, onClose])
+  }, [cancelUpload, resetPreview, onClose])
 
   // While the source is loading there is no form, so nothing to lose. Leaving
   // during a save asks too: a failed save loses the text.
@@ -196,7 +230,22 @@ export function NewsDetailEditDialog({
       let finalImageUrl = editData.image_url
       const image = newImage
       if (image) {
-        finalImageUrl = await telemetryContext.run(() => uploadNewsImage(image))
+        const controller = new AbortController()
+        uploadAbortRef.current = controller
+        setImageLoading(true)
+        try {
+          await awaitUpload(
+            telemetryContext.run(() => uploadNewsImage(image, controller.signal)),
+            controller.signal,
+            (url) => {
+              finalImageUrl = url
+            }
+          )
+        } finally {
+          if (uploadAbortRef.current === controller) uploadAbortRef.current = null
+          if (openingRef.current === opening) setImageLoading(false)
+        }
+        if (controller.signal.aborted) return
       }
       const { data } = await telemetryContext.run(() =>
         updateNews(newsId, {
@@ -351,6 +400,16 @@ export function NewsDetailEditDialog({
           <Button variant="ghost" onClick={requestClose} className="w-full sm:w-auto">
             {t("common:buttons.cancel")}
           </Button>
+          {imageLoading && (
+            <Button
+              type="button"
+              variant="outline"
+              onClick={cancelUpload}
+              className="w-full sm:w-auto"
+            >
+              {t("common:buttons.cancelUpload")}
+            </Button>
+          )}
           <Button
             variant="solid"
             onClick={handleSave}

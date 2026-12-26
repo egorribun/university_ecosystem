@@ -34,6 +34,8 @@ vi.mock("@tanstack/react-router", () => ({
     </a>
   ),
   useNavigate: () => vi.fn(),
+  // Required by useLeaveGuard inside EventEditDialog when the draft is dirty.
+  useRouter: () => undefined,
 }))
 vi.mock("@/contexts/AuthContext", () => ({
   useAuth: () => ({

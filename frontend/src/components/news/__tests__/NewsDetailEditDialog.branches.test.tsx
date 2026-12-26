@@ -342,7 +342,7 @@ describe("NewsDetailEditDialog branches", () => {
     await user.upload(fileInput, file)
     await user.click(screen.getByRole("button", { name: "common:buttons.save" }))
 
-    await waitFor(() => expect(uploadNewsImage).toHaveBeenCalledWith(file))
+    await waitFor(() => expect(uploadNewsImage).toHaveBeenCalledWith(file, expect.any(AbortSignal)))
     // finalImageUrl comes from the upload result, not initialData.image_url
     expect(updateNews).toHaveBeenCalledWith(
       "news-1",

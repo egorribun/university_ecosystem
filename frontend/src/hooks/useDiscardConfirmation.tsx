@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react"
 import { useTranslation } from "react-i18next"
 
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog"
+import { useLeaveGuard } from "./useLeaveGuard"
 
 interface DiscardConfirmationOptions {
   /** The form is on screen. */
@@ -30,6 +31,11 @@ export function useDiscardConfirmation({
   // A form closed from outside takes its question along.
   if (asking && !open) setAsking(false)
 
+  const { proceed, cancel } = useLeaveGuard({
+    active: open && dirty && !locked,
+    onBlock: () => setAsking(true),
+  })
+
   // The form is closed only after the question is gone. Closed in one step, the
   // question's focus trap would cancel the form's return of focus to its opener.
   const askingRef = useRef(false)
@@ -39,9 +45,13 @@ export function useDiscardConfirmation({
     if (asking || !discardedRef.current) return
     discardedRef.current = false
     onClose()
-  }, [asking, onClose])
+    proceed()
+  }, [asking, onClose, proceed])
 
-  const keepEditing = () => setAsking(false)
+  const keepEditing = () => {
+    cancel()
+    setAsking(false)
+  }
   const requestClose = () => {
     if (locked) return
     if (asking) keepEditing()

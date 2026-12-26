@@ -510,6 +510,11 @@ async def upload_news_image(
 ) -> dict[str, str]:
     locale = resolve_locale(request=request, user=user)
     await scan_for_malware(file, locale=locale, size_bytes=file.size)
+    if await request.is_disconnected():
+        raise HTTPException(
+            status_code=499,
+            detail="Client disconnected",
+        )
     url = await save_upload(file, "news_images", "news", locale=locale)
     try:
         await service.register_uploaded_image(url, owner_user_id=user.id)

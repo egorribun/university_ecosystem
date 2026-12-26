@@ -311,7 +311,8 @@ describe("NewsCardEditDialog mutation contracts", () => {
       "aria-disabled",
       "true"
     )
-    expect(cancelButton).toBeDisabled()
+    expect(cancelButton).toBeEnabled()
+    expect(screen.getByRole("button", { name: "common:buttons.cancelUpload" })).toBeVisible()
     expect(saveButton).toBeDisabled()
     expect(saveButton).toHaveAttribute("aria-busy", "true")
 
@@ -326,6 +327,9 @@ describe("NewsCardEditDialog mutation contracts", () => {
       "aria-disabled",
       "true"
     )
+    expect(
+      screen.queryByRole("button", { name: "common:buttons.cancelUpload" })
+    ).not.toBeInTheDocument()
     expect(cancelButton).toBeDisabled()
     expect(saveButton).toBeDisabled()
     expect(saveButton).toHaveAttribute("aria-busy", "true")

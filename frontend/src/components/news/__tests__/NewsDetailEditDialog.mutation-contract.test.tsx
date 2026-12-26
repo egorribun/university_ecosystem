@@ -770,7 +770,10 @@ describe("NewsDetailEditDialog mutation contracts", () => {
 
       fireEvent.click(screen.getByRole("button", { name: "common:buttons.save" }))
       await waitFor(() => expect(apiMocks.updateNews).toHaveBeenCalledOnce())
-      expect(apiMocks.uploadNewsImage).toHaveBeenCalledExactlyOnceWith(file)
+      expect(apiMocks.uploadNewsImage).toHaveBeenCalledExactlyOnceWith(
+        file,
+        expect.any(AbortSignal)
+      )
       expect(apiMocks.updateNews).toHaveBeenCalledWith("news-contract", {
         ...initialData,
         image_url: "https://example.test/uploaded.png",

@@ -67,6 +67,7 @@
   "buttons": {
     "save": "Save",
     "cancel": "Cancel",
+    "cancelUpload": "Cancel upload",
     "keepEditing": "Keep editing",
     "discardChanges": "Discard changes",
     "confirm": "Confirm",
