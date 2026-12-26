@@ -104,38 +104,53 @@ Outbound sequenced chat messages over 60 KB are replaced with
 `{"type":"replay_checkpoint","chat_id":...,"refresh_required":true}` in both
 live delivery (`enqueueChatDelivery`) and replay (`deliverValidOfflineMessage`)
 without disconnecting clients. Marshal failures still terminate delivery and
-resynchronize the room. On the frontend, if a checkpoint arrives while an
-initial history fetch (`data === undefined`) is still in flight, the active
-`["messages", chatId]` invalidation is repeated after that fetch settles.
+resynchronize the room. On the frontend, the existing 60 s per-room REST resync
+cooldown applies: the first oversized checkpoint fetches immediately (and
+repeats `["messages", chatId]` invalidation after an in-flight initial history
+fetch with `data === undefined` settles), while a second oversized checkpoint
+within 60 s coalesces and fetches at the 60 s boundary.
 
 ## Chat consumer recovery
 
-After a NATS reconnect or a dropped consumer probe, the chat consumer resumes
-with `StartSequence(lastChatSeq + 1)` when the stream incarnation is unchanged
-and the gap has not been purged. Otherwise it falls back to `DeliverNew` and
-disconnects clients with close code `1013` spread over a 5 s jitter window so
-existing resume and refetch logic fills the gap. The startup
-`chatStreamIncarnation` stays immutable, so a second reconnect does not
-re-enable replay for an invalidated stream.
+After a NATS reconnect or a dropped consumer probe, the chat consumer tracks
+the lowest unhandled (NAKed) chat stream sequence so a NAKed message followed by
+a later ACK is not skipped, and resumes with `StartSequence(lastChatSeq + 1)`
+when the stream incarnation is unchanged and the gap has not been purged. When
+the chat stream is recreated, ws-hub stores the new incarnation under
+`chatStreamIncarnationMu`, resets `lastChatSeq` to the new stream's `LastSeq`,
+and sets a separate `chatReplayPermanentlyDisabled` flag until hub restart so
+both pre- and post-recreation resume tokens return `invalid_resume_token` and
+allow room rejoin instead of causing repeated disconnects on later recoveries.
+When recovery falls back to `DeliverNew`, forced disconnects with close code
+`1013` spread across a 5 s jitter window and run across bounded parallel workers
+(`maxParallelClientCloses`) so one stalled socket cannot delay healthy peers.
 
 ## Stalled socket eviction
 
 Broadcast recipients use tracked asynchronous eviction: `evictionScheduled`
 ensures at most one eviction per client, reserving close code `1013` and
 cancelling work before unlocking. Room failure teardown
-(`scheduleFailRoomClients` / `failRoomClientsList`) runs per-client fencing,
-close, and unregister asynchronously in parallel so one stalled socket cannot
-block `Hub.Run`, NATS delivery, or healthy room peers.
+(`scheduleFailRoomClients` / `failRoomClientsList`) deduplicates clients via
+`evictionScheduled` so repeated drops on a stalled room do not spawn extra
+goroutines (the unused synchronous `failRoomClients` wrapper was removed), and
+runs per-client fencing, close, and unregister asynchronously in parallel so one
+stalled socket cannot block `Hub.Run`, NATS delivery, or healthy room peers.
 
 ## Per-user connection limit
 
-`WS_HUB_MAX_CONNECTIONS_PER_USER` (default `20`) caps concurrent connections
-per user on each replica, enforced in `handleRegister` via `clientsByUserID`.
-Refused connections increment
+`WS_HUB_MAX_CONNECTIONS_PER_USER` (`0` = unlimited, default `20`) caps
+concurrent connections per user on each ws-hub replica, enforced in
+`handleRegister` via `clientsByUserID`. The Helm deployment template preserves
+an explicit `0`, defaulting only unset or null values to `"20"`. Refused
+registrations (shutdown, `maxClients`, and the per-user limit) reserve any close
+code, cancel the connection context, run `handleUnregister` synchronously to
+clear room membership, and close the transport off `Hub.Run` on a tracked
+`clientEvictionWG` goroutine when the run context is active and the hub is not
+stopping. For the per-user limit, refused connections also increment
 `ws_hub_auth_failures_total{reason="max_connections_per_user"}`, log a warning
-without the user ID, and send close code `1008`
-(`"max connections per user reached"`) before closing the connection and `Send`.
-The frontend does not reset retry backoff on `onopen`, so immediate `1008`
-closes stop after 10 retries (11 attempts); only a stable `heartbeat_pong` at
->= 30 s, or an account switch / online event without replay rejection, resets
-the budget.
+without the user ID, and reserve close code `1008`
+(`"max connections per user reached"`). `writeQueuedClose` skips writing an
+empty close frame when a control close code is already reserved. The frontend
+does not reset retry backoff on `onopen`, so immediate `1008` closes stop after
+10 retries (11 attempts); only a stable `heartbeat_pong` at >= 30 s, or an
+account switch / online event without replay rejection, resets the budget.
