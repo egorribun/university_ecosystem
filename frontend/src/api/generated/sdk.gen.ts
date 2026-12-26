@@ -149,9 +149,6 @@ import type {
   EditMessageApiV1ChatsChatIdMessagesMessageIdPatchData,
   EditMessageApiV1ChatsChatIdMessagesMessageIdPatchErrors,
   EditMessageApiV1ChatsChatIdMessagesMessageIdPatchResponses,
-  ExportAccessAuditApiV1UsersAuditExportGetData,
-  ExportAccessAuditApiV1UsersAuditExportGetErrors,
-  ExportAccessAuditApiV1UsersAuditExportGetResponses,
   ExportCurrentUserDataApiV1UsersMeExportPostData,
   ExportCurrentUserDataApiV1UsersMeExportPostErrors,
   ExportCurrentUserDataApiV1UsersMeExportPostResponses,
@@ -3576,29 +3573,6 @@ export const createUserApiV1UsersPost = <ThrowOnError extends boolean = false>(
       "Content-Type": "application/json",
       ...options.headers,
     },
-  })
-
-/**
- * Export Access Audit
- *
- * Export Access Audit
- */
-export const exportAccessAuditApiV1UsersAuditExportGet = <ThrowOnError extends boolean = false>(
-  options?: Options<ExportAccessAuditApiV1UsersAuditExportGetData, ThrowOnError>
-): RequestResult<
-  ExportAccessAuditApiV1UsersAuditExportGetResponses,
-  ExportAccessAuditApiV1UsersAuditExportGetErrors,
-  ThrowOnError
-> =>
-  (options?.client ?? client).get<
-    ExportAccessAuditApiV1UsersAuditExportGetResponses,
-    ExportAccessAuditApiV1UsersAuditExportGetErrors,
-    ThrowOnError
-  >({
-    responseType: "json",
-    security: [{ scheme: "bearer", type: "http" }],
-    url: "/api/v1/users/audit/export",
-    ...options,
   })
 
 /**

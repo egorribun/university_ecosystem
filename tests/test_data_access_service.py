@@ -1,9 +1,8 @@
-"""Coverage for ``app.services.data_access`` — audit-log write/export helpers.
+"""Coverage for ``app.services.data_access`` — audit-log write and cleanup helpers.
 
-Mix of three proven patterns (Track C, session 6):
-- pure-fn        : ``serialize_access_logs_csv`` / ``_normalize_time``
+Mix of two proven patterns (Track C, session 6):
 - AsyncMock-repo : ``log_data_access`` / ``batch_log_data_access`` commit-flag branches
-- real-DB        : export + cleanup paths via ``db_session`` + ``user_factory``
+- real-DB        : write + cleanup paths via ``db_session`` + ``user_factory``
 
 FK gotcha (#27): ``data_access_logs.actor_user_id`` / ``subject_user_id`` FK is
 enforced on the PostgreSQL integration tier (not SQLite). Every directly-seeded
@@ -14,9 +13,6 @@ use a *recent* timestamp.
 
 from __future__ import annotations
 
-import csv
-import io
-import json
 import uuid
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta, tzinfo
@@ -29,14 +25,11 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import DataAccessLog, User
-from app.schemas.dtos.audit import DataAccessLogDTO
 from app.services import data_access
 from app.services.data_access import (
     _audit_client_ip,
-    _normalize_time,
     batch_log_data_access,
     cleanup_access_logs,
-    export_access_logs_stream,
     log_data_access,
 )
 
@@ -46,45 +39,6 @@ def _request(host: str | None = "1.2.3.4", user_agent: str | None = "pytest-agen
     client = SimpleNamespace(host=host) if host is not None else None
     headers = {"user-agent": user_agent} if user_agent is not None else {}
     return SimpleNamespace(client=client, headers=headers)
-
-
-def _dto(**overrides) -> DataAccessLogDTO:
-    base = {
-        "id": uuid.uuid4(),
-        "actor_user_id": uuid.uuid4(),
-        "subject_user_id": None,
-        "resource_type": "user",
-        "resource_id": "1",
-        "action": "read",
-        "context": {"k": "v"},
-        "ip_address": "1.1.1.1",
-        "user_agent": "UA",
-        "created_at": datetime.now(UTC),
-        "signature": "sig",
-    }
-    base.update(overrides)
-    return DataAccessLogDTO(**base)
-
-
-# --------------------------------------------------------------------------- #
-# _normalize_time — pure                                                       #
-# --------------------------------------------------------------------------- #
-
-
-def test_normalize_time_none_naive_and_aware():
-    assert _normalize_time(None) is None
-
-    naive = datetime(2026, 1, 2, 3, 4, 5)
-    normalized = _normalize_time(naive)
-    assert normalized is not None and normalized.tzinfo == UTC
-
-    aware = datetime(2026, 1, 2, 3, 4, 5, tzinfo=UTC)
-    assert _normalize_time(aware) == aware
-
-
-# --------------------------------------------------------------------------- #
-# serialize_access_logs_csv — pure                                            #
-# --------------------------------------------------------------------------- #
 
 
 # --------------------------------------------------------------------------- #
@@ -316,67 +270,6 @@ async def test_cleanup_access_logs_keeps_recent_rows(db_session, user_factory):
     assert pruned == 0
 
 
-# --------------------------------------------------------------------------- #
-# export_access_logs / _stream — filters + DTO + CSV-injection sanitize        #
-# --------------------------------------------------------------------------- #
-
-
-@pytest.mark.asyncio
-async def test_export_access_logs_stream_sanitizes_csv_injection(
-    db_session, user_factory
-):
-    actor = await user_factory()
-    db_session.add(
-        DataAccessLog(
-            actor_user_id=actor.id,
-            resource_type="=danger",  # formula-injection prefix
-            resource_id="+1",
-            action="-read",
-            context={"k": "v"},
-            ip_address="1.1.1.1",
-            user_agent="@evil",
-            created_at=datetime.now(UTC),
-        )
-    )
-    await db_session.flush()
-
-    chunks = [chunk async for chunk in export_access_logs_stream(db_session)]
-    full = "".join(chunks)
-    assert full.startswith("created_at,actor_user_id")  # header row
-    assert "'=danger" in full  # resource_type neutralized
-    assert "'@evil" in full  # user_agent neutralized
-    assert ",'+1,'-read," in full
-
-
-@pytest.mark.asyncio
-async def test_export_access_logs_stream_applies_all_filters(db_session, user_factory):
-    actor = await user_factory()
-    now = datetime.now(UTC)
-    db_session.add(
-        DataAccessLog(
-            actor_user_id=actor.id,
-            resource_type="user",
-            action="read",
-            created_at=now,
-        )
-    )
-    await db_session.flush()
-
-    # Exercise every filter branch (start/end/actor/subject). subject scopes to
-    # the actor's id (no matching row) → the stream yields only the header.
-    chunks = [
-        chunk
-        async for chunk in export_access_logs_stream(
-            db_session,
-            start_at=now - timedelta(hours=1),
-            end_at=now + timedelta(hours=1),
-            actor_user_id=actor.id,
-            subject_user_id=actor.id,
-        )
-    ]
-    assert "".join(chunks).startswith("created_at,actor_user_id")
-
-
 @pytest.mark.asyncio
 async def test_log_data_access_records_forwarded_client_behind_trusted_gateway(
     monkeypatch: pytest.MonkeyPatch,
@@ -407,86 +300,6 @@ async def test_log_data_access_records_forwarded_client_behind_trusted_gateway(
     assert service.create_log.call_args.kwargs["ip_address"] == "203.0.113.8"
 
 
-async def _exported_resource_ids(db_session, **options) -> list[str]:
-    chunks = [chunk async for chunk in export_access_logs_stream(db_session, **options)]
-    return [row["resource_id"] for row in csv.DictReader(io.StringIO("".join(chunks)))]
-
-
-@pytest.mark.asyncio
-async def test_export_pages_through_tied_timestamps_up_to_the_row_cap(
-    db_session, user_factory
-):
-    actor = await user_factory()
-    newest = datetime(2026, 6, 1, 12, tzinfo=UTC)
-    # (resource, identifier, hours before the newest): ties are ordered by id.
-    seeded = [
-        ("r1", 1, 0),
-        ("r2", 5, 1),
-        ("r3", 4, 1),
-        ("r4", 2, 1),
-        ("r5", 6, 2),
-        ("r6", 3, 2),
-    ]
-    db_session.add_all(
-        DataAccessLog(
-            id=uuid.UUID(int=number),
-            actor_user_id=actor.id,
-            resource_type="user",
-            resource_id=resource,
-            action="read",
-            created_at=newest - timedelta(hours=age),
-        )
-        for resource, number, age in seeded
-    )
-    await db_session.flush()
-
-    exported = await _exported_resource_ids(
-        db_session, actor_user_id=actor.id, batch_size=2, max_rows=5
-    )
-
-    assert exported == ["r1", "r2", "r3", "r4", "r5"]
-
-
-@pytest.mark.asyncio
-async def test_export_filters_leave_out_other_people_and_other_times(
-    db_session, user_factory
-):
-    actor, other, subject = [await user_factory() for _ in range(3)]
-    moment = datetime(2026, 6, 1, 12, tzinfo=UTC)
-    db_session.add_all(
-        DataAccessLog(
-            actor_user_id=who,
-            subject_user_id=about,
-            resource_type="user",
-            resource_id=resource,
-            action="read",
-            created_at=when,
-        )
-        for resource, who, about, when in (
-            ("about subject", actor.id, subject.id, moment),
-            ("about nobody", actor.id, None, moment - timedelta(minutes=1)),
-            ("other actor", other.id, subject.id, moment - timedelta(minutes=2)),
-            ("long before", actor.id, subject.id, moment - timedelta(hours=2)),
-            ("long after", actor.id, subject.id, moment + timedelta(hours=2)),
-        )
-    )
-    await db_session.flush()
-    window = {
-        "start_at": moment - timedelta(hours=1),
-        "end_at": moment + timedelta(hours=1),
-    }
-
-    by_actor = await _exported_resource_ids(
-        db_session, actor_user_id=actor.id, **window
-    )
-    by_subject = await _exported_resource_ids(
-        db_session, subject_user_id=subject.id, **window
-    )
-
-    assert by_actor == ["about subject", "about nobody"]
-    assert by_subject == ["about subject", "other actor"]
-
-
 @pytest.mark.asyncio
 async def test_cleanup_keeps_access_logs_for_180_days_by_default(
     db_session, user_factory
@@ -509,9 +322,10 @@ async def test_cleanup_keeps_access_logs_for_180_days_by_default(
     await db_session.flush()
 
     assert await cleanup_access_logs(db=db_session) == 1
-    assert await _exported_resource_ids(db_session, actor_user_id=actor.id) == [
-        "retained"
-    ]
+    remaining = await db_session.scalars(
+        select(DataAccessLog.resource_id).where(DataAccessLog.actor_user_id == actor.id)
+    )
+    assert remaining.all() == ["retained"]
 
 
 @pytest.mark.asyncio
@@ -592,18 +406,6 @@ def _http_request(*, client_host: str | None = "198.51.100.7") -> Request:
             "client": client,
         }
     )
-
-
-def _parse_csv_rows(chunks: list[str]) -> list[list[str]]:
-    return list(csv.reader(io.StringIO("".join(chunks))))
-
-
-def test_normalize_time_converts_non_utc_offset_and_naive_to_utc() -> None:
-    naive = datetime(2026, 1, 2, 3, 4, 5)
-    assert _normalize_time(naive) == datetime(2026, 1, 2, 3, 4, 5, tzinfo=UTC)
-
-    offset_two = datetime.fromisoformat("2026-01-02T05:04:05+02:00")
-    assert _normalize_time(offset_two) == datetime(2026, 1, 2, 3, 4, 5, tzinfo=UTC)
 
 
 def test_audit_client_ip_returns_unknown_when_client_missing() -> None:
@@ -706,201 +508,6 @@ async def test_cleanup_access_logs_default_retention_prunes_at_180_days(
 
 
 @pytest.mark.asyncio
-async def test_export_access_logs_stream_filters_by_actor_and_subject(
-    db_session: AsyncSession,
-    user_factory: Callable[..., Awaitable[User]],
-) -> None:
-    actor_a = await user_factory()
-    actor_b = await user_factory()
-    subject_a = await user_factory()
-    subject_b = await user_factory()
-    now = datetime(2026, 6, 1, 12, 0, 0, tzinfo=UTC)
-    db_session.add_all(
-        [
-            DataAccessLog(
-                actor_user_id=actor_a.id,
-                subject_user_id=subject_a.id,
-                resource_type="user",
-                resource_id="match-both",
-                action="read",
-                created_at=now,
-            ),
-            DataAccessLog(
-                actor_user_id=actor_a.id,
-                subject_user_id=None,
-                resource_type="user",
-                resource_id="actor-a-no-subject",
-                action="read",
-                created_at=now - timedelta(minutes=1),
-            ),
-            DataAccessLog(
-                actor_user_id=actor_b.id,
-                subject_user_id=subject_b.id,
-                resource_type="user",
-                resource_id="other-both",
-                action="read",
-                created_at=now - timedelta(minutes=2),
-            ),
-        ]
-    )
-    await db_session.flush()
-
-    actor_rows = _parse_csv_rows(
-        [
-            chunk
-            async for chunk in export_access_logs_stream(
-                db_session,
-                actor_user_id=actor_a.id,
-            )
-        ]
-    )
-    assert {row[4] for row in actor_rows[1:]} == {"match-both", "actor-a-no-subject"}
-
-    subject_rows = _parse_csv_rows(
-        [
-            chunk
-            async for chunk in export_access_logs_stream(
-                db_session,
-                subject_user_id=subject_a.id,
-            )
-        ]
-    )
-    assert [row[4] for row in subject_rows[1:]] == ["match-both"]
-
-
-@pytest.mark.asyncio
-async def test_export_access_logs_stream_sanitizes_plus_minus_and_context(
-    db_session: AsyncSession,
-    user_factory: Callable[..., Awaitable[User]],
-) -> None:
-    actor = await user_factory()
-    t_new = datetime(2026, 6, 1, 12, 0, 0, tzinfo=UTC)
-    t_old = datetime(2026, 6, 1, 11, 0, 0, tzinfo=UTC)
-    db_session.add_all(
-        [
-            DataAccessLog(
-                actor_user_id=actor.id,
-                resource_type="+plus",
-                resource_id="-minus",
-                action="view_action",
-                user_agent="agent-ok",
-                context={"k": "v"},
-                created_at=t_new,
-            ),
-            DataAccessLog(
-                actor_user_id=actor.id,
-                resource_type="plain",
-                resource_id="empty-ctx",
-                action="list_action",
-                user_agent="agent-two",
-                context={},
-                created_at=t_old,
-            ),
-        ]
-    )
-    await db_session.flush()
-
-    rows = _parse_csv_rows(
-        [
-            chunk
-            async for chunk in export_access_logs_stream(
-                db_session,
-                start_at=t_old - timedelta(minutes=1),
-                end_at=t_new + timedelta(minutes=1),
-            )
-        ]
-    )
-    assert len(rows) == 3
-    first, second = rows[1], rows[2]
-    assert first[0].startswith("2026-06-01T12:00:00")
-    assert first[3] == "'+plus"
-    assert first[4] == "'-minus"
-    assert first[5] == "view_action"
-    assert json.loads(first[8]) == {"k": "v"}
-    assert second[4] == "empty-ctx"
-    assert second[8] == ""
-
-
-@pytest.mark.asyncio
-async def test_export_access_logs_stream_keyset_pagination_ties_and_max_rows(
-    db_session: AsyncSession,
-    user_factory: Callable[..., Awaitable[User]],
-) -> None:
-    actor = await user_factory()
-    t1 = datetime(2026, 6, 1, 10, 0, 0, tzinfo=UTC)
-    t2 = datetime(2026, 6, 1, 11, 0, 0, tzinfo=UTC)
-    t3 = datetime(2026, 6, 1, 12, 0, 0, tzinfo=UTC)
-    u1, u2, u3, u4, u5, u6 = (uuid.UUID(int=i) for i in range(1, 7))
-    db_session.add_all(
-        [
-            DataAccessLog(
-                id=u1,
-                actor_user_id=actor.id,
-                resource_type="user",
-                resource_id="r1",
-                action="read",
-                created_at=t3,
-            ),
-            DataAccessLog(
-                id=u5,
-                actor_user_id=actor.id,
-                resource_type="user",
-                resource_id="r2",
-                action="read",
-                created_at=t2,
-            ),
-            DataAccessLog(
-                id=u4,
-                actor_user_id=actor.id,
-                resource_type="user",
-                resource_id="r3",
-                action="read",
-                created_at=t2,
-            ),
-            DataAccessLog(
-                id=u2,
-                actor_user_id=actor.id,
-                resource_type="user",
-                resource_id="r4",
-                action="read",
-                created_at=t2,
-            ),
-            DataAccessLog(
-                id=u6,
-                actor_user_id=actor.id,
-                resource_type="user",
-                resource_id="r5",
-                action="read",
-                created_at=t1,
-            ),
-            DataAccessLog(
-                id=u3,
-                actor_user_id=actor.id,
-                resource_type="user",
-                resource_id="r6",
-                action="read",
-                created_at=t1,
-            ),
-        ]
-    )
-    await db_session.flush()
-
-    rows = _parse_csv_rows(
-        [
-            chunk
-            async for chunk in export_access_logs_stream(
-                db_session,
-                start_at=t1 - timedelta(minutes=1),
-                end_at=t3 + timedelta(minutes=1),
-                batch_size=2,
-                max_rows=5,
-            )
-        ]
-    )
-    assert [row[4] for row in rows[1:]] == ["r1", "r2", "r3", "r4", "r5"]
-
-
-@pytest.mark.asyncio
 async def test_writers_keep_who_and_what_was_accessed(db_session, user_factory):
     actor, subject = await user_factory(), await user_factory()
     single = await log_data_access(
@@ -942,66 +549,3 @@ async def test_writers_keep_who_and_what_was_accessed(db_session, user_factory):
         batched.resource_id,
         batched.context,
     ) == (subject.id, "grade", "two", {"page": 2})
-
-
-@pytest.mark.asyncio
-async def test_export_writes_the_time_and_leaves_an_empty_context_blank(
-    db_session, user_factory
-):
-    actor = await user_factory()
-    moment = datetime(2026, 6, 1, 12, tzinfo=UTC)
-    db_session.add(
-        DataAccessLog(
-            actor_user_id=actor.id,
-            resource_type="user",
-            resource_id="edge",
-            action="read",
-            context={},
-            created_at=moment,
-        )
-    )
-    await db_session.flush()
-
-    chunks = [
-        chunk
-        async for chunk in export_access_logs_stream(
-            db_session, actor_user_id=actor.id, end_at=moment
-        )
-    ]
-    (row,) = csv.DictReader(io.StringIO("".join(chunks)))
-
-    assert row["resource_id"] == "edge"
-    assert row["context"] == ""
-    assert row["created_at"].startswith("2026-06-01T12:00:00")
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize(
-    ("options", "page_size"),
-    [({}, 1000), ({"batch_size": 200_000}, 100_000)],
-    ids=["default page", "default row cap"],
-)
-async def test_export_reads_in_pages_bounded_by_its_defaults(options, page_size):
-    asked: list[object] = []
-
-    async def execute(statement):
-        asked.append(statement.compile().params)
-        return _EmptyResult()
-
-    db = SimpleNamespace(execute=execute)
-    chunks = [chunk async for chunk in export_access_logs_stream(db, **options)]
-
-    assert len(chunks) == 1
-    assert [list(params.values()) for params in asked] == [[page_size]]
-
-
-@pytest.mark.parametrize(
-    "value",
-    [
-        datetime(2026, 1, 2, 3, 4, 5),
-        datetime.fromisoformat("2026-01-02T05:04:05+02:00"),
-    ],
-    ids=["naive", "offset"],
-)
-def test_normalize_time_returns_the_utc_zone_itself(value: datetime) -> None:
-    assert _normalize_time(value).tzinfo is UTC

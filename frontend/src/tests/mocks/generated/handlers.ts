@@ -558,36 +558,6 @@ export const handlers = [
       return respondWithGeneratedStatus(responseJson, init);
     },
   ),
-  http.get(`${baseURL}/api/v1/users/audit/export`, async ({ request }) => {
-    const shouldEchoRequestBody = false;
-    let requestJson = null;
-    if (shouldEchoRequestBody && ["post", "put", "patch"].includes("get")) {
-      try {
-        requestJson = await request.clone().json();
-      } catch (e) {
-        requestJson = null;
-      }
-    }
-
-    const resultArray = [
-      [
-        await getExportAccessAuditApiV1UsersAuditExportGet200Response(),
-        { status: 200 },
-      ],
-      [
-        await getExportAccessAuditApiV1UsersAuditExportGet422Response(),
-        { status: 422 },
-      ],
-    ] as [any, { status: number }][];
-
-    const [body, init] =
-      resultArray[next(`get /api/v1/users/audit/export`) % resultArray.length];
-    const responseJson =
-      requestJson && body && typeof body === "object" && !Array.isArray(body)
-        ? { ...body, ...requestJson }
-        : body;
-    return respondWithGeneratedStatus(responseJson, init);
-  }),
   http.patch(`${baseURL}/api/v1/push/subscribe/topics`, async ({ request }) => {
     const shouldEchoRequestBody = false;
     let requestJson = null;
@@ -11510,43 +11480,6 @@ export function getCreateUserApiV1UsersPost200Response() {
 }
 
 export function getCreateUserApiV1UsersPost422Response() {
-  return {
-    detail: (() => {
-      const arrayMin = 1;
-      const arrayMax = MAX_ARRAY_LENGTH;
-      const safeMin = Math.min(arrayMin, arrayMax);
-      return [
-        ...new Array(faker.number.int({ min: safeMin, max: arrayMax })).keys(),
-      ].map((_) => ({
-        ctx: {},
-        input: null,
-        loc: (() => {
-          const arrayMin = 1;
-          const arrayMax = MAX_ARRAY_LENGTH;
-          const safeMin = Math.min(arrayMin, arrayMax);
-          return [
-            ...new Array(
-              faker.number.int({ min: safeMin, max: arrayMax }),
-            ).keys(),
-          ].map((_) =>
-            faker.helpers.arrayElement([
-              faker.lorem.words(),
-              faker.number.int(),
-            ]),
-          );
-        })(),
-        msg: faker.lorem.words(),
-        type: faker.lorem.words(),
-      }));
-    })(),
-  };
-}
-
-export function getExportAccessAuditApiV1UsersAuditExportGet200Response() {
-  return null;
-}
-
-export function getExportAccessAuditApiV1UsersAuditExportGet422Response() {
   return {
     detail: (() => {
       const arrayMin = 1;

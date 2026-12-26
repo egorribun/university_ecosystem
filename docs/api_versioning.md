@@ -178,6 +178,7 @@ no replacement is offered. Removed:
 - `GET /api/v1/admin/audit/time-travel` (also without the `/api/v1` prefix).
 - `GET /api/v1/schedule/ics` (also without the `/api/v1` prefix). It is no
   longer an anonymous read at the gateway.
+- `GET /api/v1/users/audit/export` (also without the `/api/v1` prefix).
 
 This exception is limited to the operations listed here and does not authorize
 other breaking v1 changes.

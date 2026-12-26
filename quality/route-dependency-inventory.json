@@ -1518,19 +1518,6 @@
     },
     {
       "dishka_dependencies": [
-        "app.api.deps.auth.get_current_admin_user_from_dishka"
-      ],
-      "dishka_signals": [
-        "FromDishka[AuditService]",
-        "Annotated[AsyncDatabaseSession, FromComponent(READ_COMPONENT)]",
-        "inject"
-      ],
-      "id": "app.api.users:export_access_audit:GET:/audit/export",
-      "legacy_dependencies": [],
-      "ownership": "canonical_dishka"
-    },
-    {
-      "dishka_dependencies": [
         "app.api.deps.auth.get_current_user_auth_dto",
         "app.api.deps.auth.require_fresh_mfa"
       ],
@@ -1834,7 +1821,7 @@
   ],
   "schema_version": 1,
   "summary": {
-    "canonical_dishka": 141,
+    "canonical_dishka": 140,
     "public_no_db": 10,
     "websocket_session": 1,
     "worker_internal": 2

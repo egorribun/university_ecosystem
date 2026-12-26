@@ -9,7 +9,6 @@ from datetime import UTC, datetime
 from typing import Annotated, Any
 from uuid import UUID
 
-from dishka import FromComponent
 from dishka.integrations.fastapi import FromDishka, inject
 from fastapi import (
     APIRouter,
@@ -17,11 +16,9 @@ from fastapi import (
     Depends,
     File,
     HTTPException,
-    Query,
     Request,
     UploadFile,
 )
-from fastapi.responses import Response
 
 import app.models as models
 from app.api import deps
@@ -47,7 +44,6 @@ from app.auth.rbac import PermissionChecker, SpiceDBUnavailableError
 from app.auth.relationships import sync_group_participant
 from app.auth.security import PasswordPolicyError
 from app.core.config import settings
-from app.core.di.read_replica import READ_COMPONENT
 from app.core.localization import resolve_locale
 from app.core.logging import get_logger
 from app.core.protocols import AsyncDatabaseSession
@@ -56,7 +52,6 @@ from app.models.enums import UserRole
 from app.schemas import schemas
 from app.schemas.dtos import UserAuthDTO, UserDTO
 from app.schemas.mappers.user_mapper import map_user_orm_to_dict
-from app.services.audit_service import AuditService
 from app.services.auth.email_change import confirm_email_change_locked
 from app.services.auth_service import AuthService
 from app.services.data_access import (
@@ -545,87 +540,6 @@ async def get_users(
 
     # Admins get full objects
     return [schemas.UserOut.model_validate(u) for u in users]
-
-
-@users_router.get(
-    "/audit/export",
-    # Rate-limit this endpoint — it triggers a
-    # potentially large DB query and CPU-intensive CSV serialization per call.
-    # A compromised admin token could otherwise hammer this indefinitely.
-    dependencies=[Depends(sensitive_route_limit())],
-    response_model=None,
-)
-@inject
-async def export_access_audit(
-    request: Request,
-    db: Annotated[AsyncDatabaseSession, FromComponent(READ_COMPONENT)],
-    audit: FromDishka[AuditService],
-    start_at: datetime | None = Query(None),
-    end_at: datetime | None = Query(None),
-    user: models.User = Depends(get_current_admin_user_from_dishka),
-) -> Response:
-    from datetime import timedelta
-
-    from fastapi import HTTPException
-
-    # Keep the SQL query bounded even when the caller omits one or both dates.
-    # Naive timestamps follow the export service's existing UTC interpretation.
-    try:
-        if start_at is not None:
-            start_at = (
-                start_at.replace(tzinfo=UTC)
-                if start_at.tzinfo is None
-                else start_at.astimezone(UTC)
-            )
-        if end_at is not None:
-            end_at = (
-                end_at.replace(tzinfo=UTC)
-                if end_at.tzinfo is None
-                else end_at.astimezone(UTC)
-            )
-
-        if start_at is None:
-            if end_at is None:
-                end_at = datetime.now(UTC)
-            start_at = end_at - timedelta(days=31)
-        elif end_at is None:
-            end_at = start_at + timedelta(days=31)
-    except OverflowError as exc:
-        raise HTTPException(
-            status_code=400,
-            detail={
-                "error": "invalid_date_range",
-                "message": "Date range is outside supported datetime bounds",
-            },
-        ) from exc
-
-    # Prevent multi-year queries from overloading the reader replica.
-    if (end_at - start_at) > timedelta(days=31):
-        raise HTTPException(
-            status_code=400,
-            detail={
-                "error": "date_range_too_large",
-                "message": "Date range must not exceed 31 days",
-            },
-        )
-
-    from fastapi.responses import StreamingResponse
-
-    from app.services.data_access import export_access_logs_stream
-
-    audit.log("users.audit.export", request, user_id=user.id)
-
-    return StreamingResponse(
-        export_access_logs_stream(
-            db,
-            start_at=start_at,
-            end_at=end_at,
-            actor_user_id=None,
-            subject_user_id=None,
-        ),
-        media_type="text/csv",
-        headers={"Content-Disposition": "attachment; filename=access_audit.csv"},
-    )
 
 
 @users_router.patch("/{user_id}", response_model=schemas.UserOut)

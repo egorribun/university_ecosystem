@@ -7833,39 +7833,6 @@ export type CreateUserApiV1UsersPostResponses = {
 export type CreateUserApiV1UsersPostResponse =
   CreateUserApiV1UsersPostResponses[keyof CreateUserApiV1UsersPostResponses]
 
-export type ExportAccessAuditApiV1UsersAuditExportGetData = {
-  body?: never
-  path?: never
-  query?: {
-    /**
-     * Start At
-     */
-    start_at?: string | null
-    /**
-     * End At
-     */
-    end_at?: string | null
-  }
-  url: "/api/v1/users/audit/export"
-}
-
-export type ExportAccessAuditApiV1UsersAuditExportGetErrors = {
-  /**
-   * Validation Error
-   */
-  422: HttpValidationError
-}
-
-export type ExportAccessAuditApiV1UsersAuditExportGetError =
-  ExportAccessAuditApiV1UsersAuditExportGetErrors[keyof ExportAccessAuditApiV1UsersAuditExportGetErrors]
-
-export type ExportAccessAuditApiV1UsersAuditExportGetResponses = {
-  /**
-   * Successful Response
-   */
-  200: unknown
-}
-
 export type MeApiV1UsersMeGetData = {
   body?: never
   path?: never

@@ -686,29 +686,6 @@ def test_api_030_schema_validation_hardening() -> None:
 
 
 # ---------------------------------------------------------------------------
-#  export_access_audit preserves empty CSV on inverted range
-# ---------------------------------------------------------------------------
-
-
-@pytest.mark.asyncio
-async def test_api_033_export_access_audit_rejects_range_over_31_days() -> None:
-    from app.api import users as users_api
-
-    now = dt.datetime.now(dt.UTC)
-    req = _make_request("/api/v1/users/audit/export")
-    with pytest.raises(HTTPException) as exc_info:
-        await users_api.export_access_audit.__dishka_orig_func__(
-            request=req,
-            db=MagicMock(),
-            audit=MagicMock(),
-            start_at=now - dt.timedelta(days=40),
-            end_at=now,
-            user=cast(Any, SimpleNamespace(id=uuid.uuid4())),
-        )
-    assert exc_info.value.status_code == 400
-
-
-# ---------------------------------------------------------------------------
 #  unified_search rejects unknown type, logs ES errors, localizes
 # ---------------------------------------------------------------------------
 
