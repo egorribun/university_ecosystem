@@ -869,6 +869,10 @@ export type EventOut = {
    */
   location_en?: string | null
   /**
+   * Location Original
+   */
+  location_original?: string | null
+  /**
    * My Qr Token
    */
   my_qr_token?: string | null
