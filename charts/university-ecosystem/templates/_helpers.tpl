@@ -488,3 +488,35 @@ external
 {{- $authority := include "university-ecosystem.endpointAuthority" . -}}
 {{- trimPrefix ":" (regexFind ":[0-9]+$" $authority) -}}
 {{- end -}}
+
+{{/* Temporal keeps app.kubernetes.io/name=temporal: the file processor's egress rule selects it. */}}
+{{- define "university-ecosystem.temporalSelectorLabels" -}}
+app.kubernetes.io/name: temporal
+app.kubernetes.io/instance: {{ .Release.Name }}
+app.kubernetes.io/component: temporal
+{{- end }}
+
+{{- define "university-ecosystem.temporalLabels" -}}
+helm.sh/chart: {{ include "university-ecosystem.chart" . }}
+app.kubernetes.io/managed-by: {{ .Release.Service }}
+{{ include "university-ecosystem.temporalSelectorLabels" . }}
+{{- end }}
+
+{{/*
+The file processor trusts the frontend certificate of the in-chart Temporal
+server, as in docker-compose.prod-tls.yml. Both helpers are empty when it is off.
+*/}}
+{{- define "university-ecosystem.temporalTrustMounts" -}}
+{{- $mounts := list -}}
+{{- if .Values.temporal.server.enabled -}}
+{{- $mounts = list (dict "id" "temporal" "keys" (list "ca.crt") "secretName" .Values.temporal.server.existingSecret) -}}
+{{- end -}}
+{{- toJson $mounts -}}
+{{- end -}}
+
+{{- define "university-ecosystem.temporalTrustEnv" -}}
+{{- if .Values.temporal.server.enabled -}}
+- name: SSL_CERT_FILE
+  value: {{ printf "/run/secrets/%s/ca.crt" .Values.temporal.server.existingSecret | quote }}
+{{- end -}}
+{{- end -}}

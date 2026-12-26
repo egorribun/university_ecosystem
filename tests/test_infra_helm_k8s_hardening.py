@@ -101,7 +101,8 @@ def test_graceful_shutdown_and_frontend_pdb_without_adding_templates() -> None:
     assert "app.kubernetes.io/component: frontend" in pdb_tpl
 
     yaml_templates = sorted(CHART_TEMPLATES.glob("*.yaml"))
-    assert len(yaml_templates) == 31
+    # 31 before the in-chart Temporal server and its schema job.
+    assert len(yaml_templates) == 33
 
 
 def test_helm_rbac_maps_camelcase_values_and_assigns_job_service_accounts() -> None:

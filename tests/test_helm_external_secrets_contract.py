@@ -31,7 +31,26 @@ EXPECTED_STAGING_TARGET_NAMES = frozenset(
         "university-nats-config",
         "university-internal-grpc-gateway-client",
         "university-internal-grpc-file-processor-server",
+        "university-temporal-server",
+        "university-temporal-admin",
     }
+)
+# The in-chart Temporal server is off by default; its Secrets count when it is on.
+TEMPORAL_SERVER_ARGS = (
+    "--set",
+    "temporal.server.enabled=true",
+    "--set",
+    "temporal.server.existingSecret=university-temporal-server",
+    "--set",
+    "temporal.server.namespaceInit.adminProfileSecret=university-temporal-admin",
+    "--set",
+    "temporal.server.database.host=postgres.staging.internal",
+    "--set",
+    "temporal.server.jwks.url=https://university.staging.example.org/.well-known/jwks.json",
+    "--set",
+    "temporal.server.jwks.egressCIDRs[0]=192.0.2.0/24",
+    "--set-string",
+    "fileProcessor.config.temporalHost=temporal:7233",
 )
 
 
@@ -112,7 +131,7 @@ def _load_external_secrets(directory: Path) -> dict[str, dict[str, Any]]:
         raise AssertionError(message)
 
     found: dict[str, dict[str, Any]] = {}
-    for path in sorted(directory.glob("*.yaml")):
+    for path in sorted(directory.rglob("*.yaml")):
         for raw_doc in yaml.safe_load_all(path.read_text(encoding="utf-8")):
             if not isinstance(raw_doc, dict) or raw_doc.get("kind") != "ExternalSecret":
                 continue
@@ -274,7 +293,9 @@ def test_external_secrets_parity_comparator_catches_missing_and_extra_keys() -> 
 
 
 def test_external_secrets_cover_every_staging_chart_secret_and_key() -> None:
-    app_docs = _render_staging("--set", "deploymentContract.enabled=true")
+    app_docs = _render_staging(
+        "--set", "deploymentContract.enabled=true", *TEMPORAL_SERVER_ARGS
+    )
     store_docs = _render_revocation_store()
     expected = _extract_chart_secret_keys([*app_docs, *store_docs])
     assert EXPECTED_STAGING_TARGET_NAMES.issubset(expected)
@@ -307,9 +328,15 @@ def test_external_secrets_kustomization_renders_cleanly() -> None:
     assert "keda-postgresql-url" in readme_text
     assert "backup-database-url" in readme_text
 
-    rendered = _run_kustomize(EXTERNAL_SECRETS_DIR)
+    base = _run_kustomize(EXTERNAL_SECRETS_DIR)
+    temporal = _run_kustomize(EXTERNAL_SECRETS_DIR / "temporal")
+    # The default set must not ask for paths of a server that is off.
+    assert "university-temporal" not in base
     rendered_docs = [
-        doc for doc in yaml.safe_load_all(rendered) if isinstance(doc, dict)
+        doc
+        for rendered in (base, temporal)
+        for doc in yaml.safe_load_all(rendered)
+        if isinstance(doc, dict)
     ]
     external_secrets = [
         doc for doc in rendered_docs if doc.get("kind") == "ExternalSecret"
