@@ -57,6 +57,16 @@ _STACKS = [
         {"postgres": "15432", "valkey": "16379", "spicedb": "15052"},
         id="documented-prod-stack",
     ),
+    pytest.param(
+        (
+            BASE_COMPOSE.name,
+            "docker-compose.go.yml",
+            "docker-compose.prod.yml",
+            "docker-compose.prod-tls.yml",
+        ),
+        {"postgres": "15432", "valkey": "16379", "spicedb": "15052"},
+        id="documented-prod-tls-stack",
+    ),
 ]
 
 _SERVICE_NETWORKS = {
@@ -84,6 +94,7 @@ _SERVICE_CLIENT_CONNECTIONS = (
     ("notifications-worker", "spicedb", "service_net"),
     ("outbox-worker", "postgres", "db_net"),
     ("outbox-worker", "valkey", "cache_net"),
+    ("outbox-worker", "minio", "service_net"),
     ("temporal-ui", "temporal", "service_net"),
 )
 
