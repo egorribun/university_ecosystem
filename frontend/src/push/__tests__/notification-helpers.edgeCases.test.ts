@@ -235,11 +235,18 @@ describe("notification-helpers edge cases", () => {
 
     const inheritedActionUrls: Record<string, string> = {}
     Object.setPrototypeOf(inheritedActionUrls, { open: "/inherited" })
-    for (const actionUrls of ["not-an-object", ["/events/1"], inheritedActionUrls]) {
-      const malformedResult = buildNotificationDetails({
-        actions: [{ action: "open", title: "Open" }],
-        data: { actionUrls },
-      })
+    // The action "0" names a property that a string and an array really own, so
+    // only the type guard keeps their values out; the plain object is the control.
+    const actions = [
+      { action: "open", title: "Open" },
+      { action: "0", title: "Zero" },
+    ]
+    const plain = buildNotificationDetails({ actions, data: { actionUrls: { "0": "/events/1" } } })
+    expect({ ...plain.data.actionUrls }).toStrictEqual({ "0": "/events/1" })
+
+    const callable = Object.assign(() => undefined, { open: "/fn" })
+    for (const actionUrls of ["/events/1", ["/events/1"], callable, inheritedActionUrls]) {
+      const malformedResult = buildNotificationDetails({ actions, data: { actionUrls } })
       expect(malformedResult.data.actionUrls).toBeUndefined()
     }
 
