@@ -3,7 +3,7 @@ from uuid import UUID
 
 from botocore.exceptions import BotoCoreError, ClientError
 from fastapi import UploadFile
-from sqlalchemy import or_, select
+from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
 
 import app.models as models
@@ -49,17 +49,12 @@ class UserMediaService:
         self.repo = uow.users
 
     async def _profile_media_is_referenced(self, file_url: str) -> bool:
-        """Check both profile columns on the primary session; retain on uncertainty."""
+        """Check the avatar column on the primary session; retain on uncertainty."""
 
         try:
             result = await self.repo.db.execute(
                 select(models.UserProfile.user_id)
-                .where(
-                    or_(
-                        models.UserProfile.avatar_url == file_url,
-                        models.UserProfile.cover_url == file_url,
-                    )
-                )
+                .where(models.UserProfile.avatar_url == file_url)
                 .limit(1)
             )
             return result.scalar_one_or_none() is not None
@@ -106,14 +101,15 @@ class UserMediaService:
         owner_id: UUID,
         *,
         avatar_url: str | None,
-        cover_url: str | None,
+        cover_url: None = None,
     ) -> None:
-        """Clean old profile objects after anonymization has committed."""
+        """Clean the old avatar object after anonymization has committed.
+
+        ``cover_url`` is always ``None``: the protected compliance_service.py
+        still passes it, and its owner patch removes the parameter.
+        """
         await self._cleanup_after_commit(
             avatar_url, owner_id=owner_id, media_kind="avatar"
-        )
-        await self._cleanup_after_commit(
-            cover_url, owner_id=owner_id, media_kind="cover"
         )
 
     async def _commit_avatar_change(

@@ -4360,6 +4360,29 @@ The owner approved this exception on 2026-12-22, for this advisory only and
 until 2027-01-15. This record is not scanner, hosted-check or release
 evidence.
 
+### Semantic search and unused data: one Squawk exception (owner approved 2026-12-26)
+
+Squawk's `ban-drop-column` and `ban-drop-table` rules are excluded for one
+revision,
+`alembic/versions/202612260001_drop_semantic_search_and_profile_cover.py`. It
+drops exactly the derived `embedding` columns of `events` and `news`, the table
+`vector_chunks` and the column `user_profiles.cover_url`
+([ADR-064](ADR-064-remove-semantic-search.md)). The lint step selects the
+exclusions by that exact path, and `.squawk.toml` still excludes nothing. The
+contracts of the step pin it and reject another path or a further rule.
+
+Removing `cover_url` from `app/schemas/users.py`, a companion of the SHA-1
+disposition, rebinds that one ledger record one to one (owner approval of
+2026-12-22 for v1.1): reason, category and expiry are unchanged, and the record
+adds no identity, disposition, required check or threshold.
+
+The removed tests held four `Secret Keyword` fixtures, two cover test passwords
+in `tests/test_user_profile_update.py` and two vector service keys in
+`tests/test_services_mock.py`, so the detect-secrets hook dropped them from the
+baseline: 242 to 238 identities. No identity was added, and the restore-only
+layers of `tests/test_verify_secrets_baseline.py` add the four back for older
+layers.
+
 ### Spotify removal: one table drop and three rebinds (owner approved 2026-12-22)
 
 Squawk's `ban-drop-table` rule is excluded for one revision,

@@ -59,6 +59,11 @@ SQUAWK_BASELINE_PATH = "alembic/versions/202611020000_mvp_baseline.py"
 # The one revision that may drop a table: the emptied Spotify table (ADR-047).
 SQUAWK_DROP_PATH = "alembic/versions/202612220002_drop_spotify_integration.py"
 SQUAWK_DROP_RULE = "ban-drop-table"
+# The one revision that drops columns and a table that lost every user (ADR-047).
+SQUAWK_DATA_PATH = (
+    "alembic/versions/202612260001_drop_semantic_search_and_profile_cover.py"
+)
+SQUAWK_DATA_RULES = ("ban-drop-column", "ban-drop-table")
 
 TRIVY_SHA256 = "c6e65abddb348e25f10549df887045629cf28cc72453cd1c63acb717316b3f3f"
 CRD_CATALOG_COMMIT = "866b2653a5334db9aed20ad74701e20fd464471b"  # pragma: allowlist secret -- immutable schema revision
@@ -92,6 +97,11 @@ def _squawk_exclusions(run: Any) -> tuple[str, ...] | None:
         f"--exclude {SQUAWK_DROP_RULE}",
         ")",
         "fi",
+        f'if [[ "$migration" == "{SQUAWK_DATA_PATH}" ]]; then',
+        "squawk_args=(",
+        *(f"--exclude {rule}" for rule in SQUAWK_DATA_RULES),
+        ")",
+        "fi",
     ]
     width = len(expected)
     matches = sum(
@@ -100,8 +110,8 @@ def _squawk_exclusions(run: Any) -> tuple[str, ...] | None:
     )
     if (
         matches != 1
-        or run.count("squawk_args") != 4
-        or run.count("--exclude") != len(SQUAWK_EXCLUSIONS) + 1
+        or run.count("squawk_args") != 5
+        or run.count("--exclude") != len(SQUAWK_EXCLUSIONS) + 3
     ):
         return None
     return SQUAWK_EXCLUSIONS
@@ -1026,6 +1036,9 @@ def test_generated_signing_keys_are_masked_before_environment_export() -> None:
         "drop-wrong-path",
         "drop-extra-rule",
         "drop-unguarded",
+        "data-wrong-path",
+        "data-extra-rule",
+        "data-unguarded",
     ],
 )
 def test_squawk_integrity_contract_rejects_baseline_exception_scope_drift(
@@ -1058,6 +1071,20 @@ def test_squawk_integrity_contract_rejects_baseline_exception_scope_drift(
     elif defect == "drop-unguarded":
         changed = run.replace(
             f'if [[ "$migration" == "{SQUAWK_DROP_PATH}" ]]; then',
+            "if true; then",
+            1,
+        )
+    elif defect == "data-wrong-path":
+        changed = run.replace(SQUAWK_DATA_PATH, "alembic/versions/other.py", 1)
+    elif defect == "data-extra-rule":
+        changed = run.replace(
+            "--exclude ban-drop-column",
+            "--exclude ban-drop-column --exclude ban-drop-not-null",
+            1,
+        )
+    elif defect == "data-unguarded":
+        changed = run.replace(
+            f'if [[ "$migration" == "{SQUAWK_DATA_PATH}" ]]; then',
             "if true; then",
             1,
         )

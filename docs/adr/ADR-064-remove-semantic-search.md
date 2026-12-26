@@ -2,8 +2,8 @@
 
 ## Status
 
-Accepted (owner decision, 2026-12-26). It amends ADR-046: of the retained
-`vector_chunks` table, the `embedding` column and its index are no longer kept.
+Accepted (owner decision, 2026-12-26). It amends ADR-046: the retained
+`vector_chunks` table is no longer kept.
 
 ## Date
 
@@ -28,8 +28,11 @@ Semantic search is removed completely.
   development dependency: the migration tests import the reviewed baseline
   models, which use it.
 - Revision `202612260001` drops the `embedding` column, and with it the index, of
-  `events`, `news` and `vector_chunks`. The values were derived from text that
-  stays where it was. Its downgrade restores the empty columns and the indexes.
+  `events` and `news`, and the table `vector_chunks`, which nothing read or wrote.
+  The embeddings were derived from text that stays where it was. The same
+  revision drops `user_profiles.cover_url`: profile covers can no longer be
+  uploaded and the site never showed them. Its downgrade recreates the columns,
+  the table and the indexes, empty; dropped values come back only from a backup.
 - Ordinary search stays: `GET /api/v1/search` on Elasticsearch and the full-text
   search of the events list on PostgreSQL. The events list no longer blends a
   vector score into its rank.
@@ -40,6 +43,12 @@ Semantic search is removed completely.
 - The PostgreSQL image stays `pgvector/pgvector` and the baseline revision keeps
   `CREATE EXTENSION vector`: the released baseline creates vector columns and is
   never edited.
-- Instances of the previous version read the dropped columns. They fail on news
-  and event requests between the migration and their replacement.
-- The `vector_chunks` table and its other columns stay as ADR-046 keeps them.
+- This is not a rolling upgrade. Instances of the previous version read the
+  dropped columns and fail on every request that loads a user, a news item or an
+  event; a new instance refuses to start before the migration. Stop all
+  instances, migrate, then start the new version.
+- Cover files uploaded earlier stay in storage under `covers/`: no reference to
+  them remains.
+- `compliance_service.py` is changed only by the owner. Until then the model
+  keeps `cover_url` as a constant `None`, and
+  `cleanup_anonymized_profile_media` accepts it.

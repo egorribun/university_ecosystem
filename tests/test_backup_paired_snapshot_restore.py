@@ -1390,7 +1390,6 @@ class FakeStorageReferenceDatabase:
         self.revision = "synthetic_revision"
         self.reference_columns = {
             ("user_profiles", "avatar_url"),
-            ("user_profiles", "cover_url"),
             ("stories", "cover_url"),
             ("events", "image_url"),
             ("event_files", "file_url"),
@@ -1400,7 +1399,6 @@ class FakeStorageReferenceDatabase:
         }
         self.storage_reference_max_lengths: dict[tuple[str, str], int | None] = {
             ("user_profiles", "avatar_url"): 2048,
-            ("user_profiles", "cover_url"): 2048,
             ("stories", "cover_url"): None,
             ("events", "image_url"): None,
             ("event_files", "file_url"): None,
@@ -1420,7 +1418,6 @@ class FakeStorageReferenceDatabase:
         self.missing_catalog_columns: set[tuple[str, str]] = set()
         self.references: dict[tuple[str, str], list[str | None]] = {
             ("user_profiles", "avatar_url"): [],
-            ("user_profiles", "cover_url"): [],
             ("stories", "cover_url"): [],
             ("events", "image_url"): [],
             ("event_files", "file_url"): [],
@@ -1620,7 +1617,6 @@ def test_restore_storage_schema_requires_news_media_assets_storage_url() -> None
 
     assert set(lengths) == {
         ("user_profiles", "avatar_url"),
-        ("user_profiles", "cover_url"),
         ("stories", "cover_url"),
         ("events", "image_url"),
         ("event_files", "file_url"),

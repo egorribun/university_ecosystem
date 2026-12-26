@@ -12,7 +12,6 @@ const mockUser: User = {
   mfa_required: true,
   is_active: true,
   avatar_url_optimized: null,
-  cover_url_optimized: null,
 }
 
 const mockLessons: Lesson[] = [

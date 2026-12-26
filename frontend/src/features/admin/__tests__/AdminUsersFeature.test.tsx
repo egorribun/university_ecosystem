@@ -69,8 +69,6 @@ function makeAuthUser(id: string, fullName: string, email: string): User {
     group_id: null,
     avatar_url: null,
     avatar_url_optimized: null,
-    cover_url: null,
-    cover_url_optimized: null,
     profile_detail: undefined,
     education_path: undefined,
     preferences: undefined,

@@ -174,7 +174,6 @@ async def test_anonymize_user_data_clears_relations_without_storage_io():
         mfa_last_verified_at=object(),
         profile=SimpleNamespace(
             avatar_url=f"/static/avatars/user_{user_id}_avatar_{'a' * 32}.png",
-            cover_url=f"/static/covers/user_{user_id}_cover_{'b' * 32}.png",
             full_name="User",
             about="About",
             telegram="@user",
@@ -257,7 +256,6 @@ async def test_anonymize_user_data_handles_profile_without_media_urls():
         mfa_last_verified_at=None,
         profile=SimpleNamespace(
             avatar_url=None,
-            cover_url=None,
             full_name="User",
             status="active",
         ),
@@ -274,7 +272,6 @@ async def test_anonymize_user_data_handles_profile_without_media_urls():
 _PROFILE_FIELDS = (
     "full_name",
     "avatar_url",
-    "cover_url",
     "about",
     "telegram",
     "status",

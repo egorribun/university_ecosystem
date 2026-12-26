@@ -20,8 +20,6 @@ vi.mock("@/stores/useAuthStore", async (importOriginal) => {
     group_id: "group-1",
     avatar_url: "/media/avatars/original.png",
     avatar_url_optimized: null,
-    cover_url: "/media/covers/original.jpg",
-    cover_url_optimized: null,
     profile_detail: undefined,
     education_path: undefined,
     preferences: { dnd_enabled: false, timezone: null, dnd_start: null, dnd_end: null },

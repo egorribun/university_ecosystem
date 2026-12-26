@@ -520,6 +520,31 @@ reconciliation proof, and an explicit rollout applies the new values.
   `SHARE ROW EXCLUSIVE` lock on `users`; earlier instances keep working during and
   after the upgrade. Downgrade drops the table, so devices are unknown until their
   next sign-in; stop the upgraded application first.
+- For databases already at `202612220005`, stop every instance of the previous
+  release, apply `202612260001`, then start the new release. **This is not a
+  rolling upgrade**, and starting the new instances first is not possible: the
+  application refuses to start while the database is at another revision. The
+  previous release reads the dropped columns, so after the migration it fails on
+  sign-in and on every request that loads a user, a news item or an event, and
+  its `outbox-worker` fails on news and event messages.
+  - The revision drops the `embedding` columns of `events` and `news` with their
+    indexes, the table `vector_chunks` (ADR-064) and the column
+    `user_profiles.cover_url`. News and events themselves do not change. The
+    dropped values are lost: back up the database first. Cover files uploaded
+    earlier stay in storage under `covers/`.
+  - Compose: stop `backend`, `outbox-worker` and any active
+    `notifications-worker`, run the `migrations` service, start the new
+    containers.
+  - Helm: the migration Job is a `pre-upgrade` hook that runs while the previous
+    pods still serve, so scale the backend and `outbox-worker` Deployments to
+    zero before `helm upgrade`. With KEDA enabled, pause their ScaledObjects
+    first (annotation `autoscaling.keda.sh/paused-replicas: "0"`) and remove the
+    annotation after the upgrade.
+  - Going back needs the downgrade: stop the new instances, run
+    `alembic downgrade 202612220005`, then start the previous release. The
+    downgrade recreates the columns, the table and the indexes, empty.
+  - The `SEMANTIC_SEARCH_ENABLED`, `EMBEDDING_*` and `RATE_LIMIT_GRAPHQL`
+    variables are no longer read: remove them from the environment.
 - Run Alembic in the designated migrator environment, not with the application's
   runtime login:
 
@@ -575,14 +600,6 @@ reconciliation proof, and an explicit rollout applies the new values.
 - Event search (`EventRepository.search_events`) relies on PostgreSQL's
   `tsvector` type with a GIN index. There is no SQLite fallback: run search
   against PostgreSQL.
-- There is no semantic search any more (ADR-064). Revision `202612260001` drops
-  the `embedding` columns of `events`, `news` and `vector_chunks` with their
-  indexes; news and events themselves do not change. An instance of the previous
-  version reads those columns and answers news and event requests with an error
-  after the migration, so replace all instances at once or accept the errors for
-  the length of the replacement. Downgrading brings the columns back empty. The
-  `SEMANTIC_SEARCH_ENABLED`, `EMBEDDING_*` and `RATE_LIMIT_GRAPHQL` variables are
-  no longer read: remove them from the environment.
 
 ### Search indices
 

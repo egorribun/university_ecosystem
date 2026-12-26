@@ -33,7 +33,6 @@ def map_user_orm_to_dict(user: Any) -> dict[str, Any]:
         {
             "full_name": get_attr(profile, "full_name"),
             "avatar_url": get_attr(profile, "avatar_url"),
-            "cover_url": get_attr(profile, "cover_url"),
             "about": get_attr(profile, "about"),
             "telegram": get_attr(profile, "telegram"),
             "profile_status": get_attr(profile, "status"),
@@ -124,7 +123,6 @@ def map_user_orm_to_public_dict(user: Any) -> dict[str, Any]:
         {
             "full_name": get_attr(profile, "full_name"),
             "avatar_url": get_attr(profile, "avatar_url"),
-            "cover_url": get_attr(profile, "cover_url"),
             "about": get_attr(profile, "about"),
             "profile_status": get_attr(profile, "status"),
             "profile_department": get_attr(profile, "department"),

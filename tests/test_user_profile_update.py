@@ -744,7 +744,7 @@ async def test_upload_avatar_preserves_commit_error_when_cleanup_fails(
 
 
 @pytest.mark.asyncio
-async def test_shared_cover_reference_prevents_avatar_cleanup(
+async def test_shared_avatar_reference_prevents_avatar_cleanup(
     tmp_path, monkeypatch, db_session, user_factory
 ):
     owner_id = uuid.uuid4()
@@ -753,7 +753,7 @@ async def test_shared_cover_reference_prevents_avatar_cleanup(
     old_path.parent.mkdir(parents=True, exist_ok=True)
     old_path.write_bytes(b"shared avatar")
     owner = await user_factory(id=owner_id, is_active=True, avatar_url=old_url)
-    other_user = await user_factory(is_active=True, cover_url=old_url)
+    other_user = await user_factory(is_active=True, avatar_url=old_url)
     monkeypatch.setattr(settings, "static_dir", str(tmp_path))
 
     from unittest.mock import AsyncMock
@@ -774,7 +774,7 @@ async def test_shared_cover_reference_prevents_avatar_cleanup(
     await service.upload_avatar(owner, upload)
 
     other_profile = await db_session.get(models.UserProfile, other_user.id)
-    assert other_profile is not None and other_profile.cover_url == old_url
+    assert other_profile is not None and other_profile.avatar_url == old_url
     assert old_path.exists()
 
 

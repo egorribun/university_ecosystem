@@ -71565,8 +71565,9 @@ def test_apitrim_puts_back_only_the_two_removed_identities() -> None:
 # Semantic search and unused data are removed (2026-12-26). The semantic
 # search routes and their embeddings, the retrieval chunk table and the profile
 # cover column are gone, so the bound sources that named them change. This newest
-# restore-only layer gives every older layer the exact previous bytes. No policy
-# record or identity changes.
+# restore-only layer gives every older layer the exact previous bytes. One policy
+# record is rebound one to one for the user schemas (owner approval of 2026-12-22
+# for v1.1); no identity is added.
 # path -> (exact predecessor digest, exact current digest)
 _NOSEMANTIC_PINS = {
     ".github/workflows/ci.yml": (
@@ -71575,8 +71576,8 @@ _NOSEMANTIC_PINS = {
             " 3c b7 3c cc 1e 67 52 f3 19 38 df 79 44 fa c4 ba"
         ),
         bytes.fromhex(
-            "75 6e 97 af 93 d4 4e 54 d7 fb e3 f6 79 f1 8a cb"
-            " 18 6d 71 fb a3 ce 8a b6 6b a2 f2 c8 19 e2 ef 94"
+            "88 17 e3 dc 77 05 78 0b 53 84 12 fc 27 5d 8a d7"
+            " b8 48 d6 6c 6f 23 87 2e 14 5b ea 7c 07 68 17 5f"
         ),
     ),
     "README.md": (
@@ -71619,10 +71620,98 @@ _NOSEMANTIC_PINS = {
             " 8b 5f 71 6b 89 d6 46 2b 48 b3 7e 24 7c 28 25 4b"
         ),
     ),
+    "app/core/db/retained_table_metadata.py": (
+        bytes.fromhex(
+            "9a e3 51 65 2c dd 5c 37 d2 f4 68 a1 76 7a 1a 90"
+            " 52 7d 00 99 f4 9a 60 7f e6 cd 4b 01 07 4f f4 20"
+        ),
+        bytes.fromhex(
+            "35 d7 18 94 56 01 0a a3 7d a8 81 eb 42 e3 0a b7"
+            " 3a ef 88 f7 3c 13 61 1a 78 36 f2 4c 74 f9 18 f6"
+        ),
+    ),
+    "app/schemas/users.py": (
+        bytes.fromhex(
+            "67 cf ed d0 65 15 ff bf 68 11 d0 c9 c2 11 d3 b2"
+            " 2b 5a dd 7d f8 40 cc 8e b5 30 5e 40 6a 6a 2e ab"
+        ),
+        bytes.fromhex(
+            "3e f3 d7 10 7f 46 f5 7f 6d 9d f2 e6 01 18 7d 89"
+            " 30 3e 46 0e e9 41 ee d7 79 26 62 11 b0 12 fe bb"
+        ),
+    ),
+    "docs/adr/ADR-047-risk-based-quality-policy.md": (
+        bytes.fromhex(
+            "60 4c 81 ca 9e 15 35 d8 9b db 3b 3d 30 17 a5 05"
+            " 29 02 e6 76 f0 e3 8a db 92 ee e0 b2 b5 f8 8a ef"
+        ),
+        bytes.fromhex(
+            "b0 d5 32 b0 51 2d 9c 88 ea 9a dd 3f c2 61 f7 be"
+            " f7 4b a7 a1 9e 75 e3 0e a0 1b e7 b1 76 23 18 bd"
+        ),
+    ),
+    "quality/security-false-positive-dispositions.json": (
+        bytes.fromhex(
+            "78 51 1d 7e 25 1a 35 d4 94 e7 12 2c db 0f a4 13"
+            " d6 c0 6c 4d 90 e8 5d 21 19 08 6f 87 0b f3 62 a6"
+        ),
+        bytes.fromhex(
+            "02 88 dc 15 45 23 e3 c2 d6 41 be 53 bc b6 4e d8"
+            " f0 7a 02 bb eb ab 8f d2 a1 e4 18 0a dd 2d df d1"
+        ),
+    ),
+    "quality/semgrep-dispositions.json": (
+        bytes.fromhex(
+            "77 da 2e a2 ae 03 f6 35 d1 37 6d e1 ce 04 cd a5"
+            " ee 32 84 59 9e 72 23 39 c1 7d f8 16 93 0a 0a 4f"
+        ),
+        bytes.fromhex(
+            "6b 55 cf c7 96 cf 10 58 fb a6 e0 29 e3 cb 37 90"
+            " 2c b9 5a 03 a7 f2 61 11 87 7a 60 47 21 e8 43 1b"
+        ),
+    ),
+    "tests/test_security_hardening_workflow_contract.py": (
+        bytes.fromhex(
+            "c9 ee c1 41 4b 98 f9 2e 6d 04 ce 9b e3 0d af c2"
+            " df b8 f6 2e 69 52 0c 7e 4c 2b aa fb 0d 3c 39 87"
+        ),
+        bytes.fromhex(
+            "63 72 b0 66 4b 31 de 02 21 c5 2a 9b 00 29 c9 c8"
+            " 8a c6 cb b3 50 fb 65 6f 4d 41 a0 72 26 ff 7d 9e"
+        ),
+    ),
 }
 # ((current fragment, predecessor fragment), ...) per path
 _NOSEMANTIC_REVERSALS = {
     ".github/workflows/ci.yml": (
+        (
+            (
+                b"              squawk_args=(\n"
+                b"                --exclude ban-drop-table\n"
+                b"              )\n"
+                b"            fi\n"
+                b'            if [[ "$migration" == "alembic/versions/202612260001_drop_semantic_search_and_profile_cover.py" ]]; then\n'
+                b"              squawk_args=(\n"
+                b"                --exclude ban-drop-column\n"
+                b"                --exclude ban-drop-table\n"
+                b"              )\n"
+                b"            fi\n"
+                b'            migration_mode="$(git ls-tree --format=\'%(objectmode)\' HEAD -- "$migration")"\n'
+                b'            if [[ "$migration_mode" != "100644" || ! -f "$migration" || -L "$migration" ]]; then\n'
+                b'              echo "::error::Alembic migration must be a checked-out regular Git blob" >&2\n'
+                b"              exit 1\n"
+            ),
+            (
+                b"              squawk_args=(\n"
+                b"                --exclude ban-drop-table\n"
+                b"              )\n"
+                b"            fi\n"
+                b'            migration_mode="$(git ls-tree --format=\'%(objectmode)\' HEAD -- "$migration")"\n'
+                b'            if [[ "$migration_mode" != "100644" || ! -f "$migration" || -L "$migration" ]]; then\n'
+                b'              echo "::error::Alembic migration must be a checked-out regular Git blob" >&2\n'
+                b"              exit 1\n"
+            ),
+        ),
         (
             (
                 b'              "app/api/users.py",\n'
@@ -71769,6 +71858,317 @@ _NOSEMANTIC_REVERSALS = {
             (b'        "app/core/db/encryption.py",\n    )\n'),
         ),
     ),
+    "app/core/db/retained_table_metadata.py": (
+        (
+            (
+                b"import sqlalchemy as sa\n"
+                b"\n"
+                b'RETAINED_TABLES = frozenset({"user_stats"})\n'
+                b"\n"
+            ),
+            (
+                b"import sqlalchemy as sa\n"
+                b"from pgvector.sqlalchemy import Vector\n"
+                b"from sqlalchemy.dialects import postgresql\n"
+                b"\n"
+                b'RETAINED_TABLES = frozenset({"user_stats", "vector_chunks"})\n'
+                b"\n"
+            ),
+        ),
+        (
+            (b'        sa.PrimaryKeyConstraint("user_id"),\n    )\n'),
+            (
+                b'        sa.PrimaryKeyConstraint("user_id"),\n'
+                b"    )\n"
+                b"\n"
+                b"    vector_chunks = sa.Table(\n"
+                b'        "vector_chunks",\n'
+                b"        metadata,\n"
+                b'        sa.Column("tenant_id", postgresql.UUID(), nullable=False),\n'
+                b'        sa.Column("course_id", sa.String(length=256)),\n'
+                b'        sa.Column("document_id", sa.String(length=256), nullable=False),\n'
+                b'        sa.Column("chunk_index", sa.Integer(), server_default="0", nullable=False),\n'
+                b'        sa.Column("content", sa.Text(), nullable=False),\n'
+                b'        sa.Column("embedding", Vector(1536)),\n'
+                b'        sa.Column("payload", sa.JSON()),\n'
+                b'        sa.Column("is_active", sa.Boolean(), server_default="true", nullable=False),\n'
+                b"        sa.Column(\n"
+                b'            "created_at",\n'
+                b"            sa.DateTime(timezone=True),\n"
+                b"            server_default=sa.func.now(),\n"
+                b"            nullable=False,\n"
+                b"        ),\n"
+                b'        sa.Column("updated_at", sa.DateTime(timezone=True)),\n'
+                b'        sa.Column("id", postgresql.UUID()),\n'
+                b'        sa.PrimaryKeyConstraint("id"),\n'
+                b"    )\n"
+                b"    for name, columns in (\n"
+                b'        ("ix_vector_chunks_chunk_index", ["chunk_index"]),\n'
+                b'        ("ix_vector_chunks_course_id", ["course_id"]),\n'
+                b'        ("ix_vector_chunks_created_at", ["created_at"]),\n'
+                b'        ("ix_vector_chunks_document_id", ["document_id"]),\n'
+                b'        ("ix_vector_chunks_embedding", ["embedding"]),\n'
+                b'        ("ix_vector_chunks_is_active", ["is_active"]),\n'
+                b'        ("ix_vector_chunks_tenant_course", ["tenant_id", "course_id"]),\n'
+                b'        ("ix_vector_chunks_tenant_doc", ["tenant_id", "document_id"]),\n'
+                b'        ("ix_vector_chunks_tenant_id", ["tenant_id"]),\n'
+                b"    ):\n"
+                b"        sa.Index(name, *(vector_chunks.c[column] for column in columns))\n"
+            ),
+        ),
+    ),
+    "app/schemas/users.py": (
+        (
+            (b"    avatar_url: str | None = None\n\n"),
+            (
+                b"    avatar_url: str | None = None\n"
+                b"    cover_url: str | None = None\n"
+                b"\n"
+            ),
+        ),
+        (
+            (
+                b"    # HMAC generation in the main event loop during list serialization.\n"
+                b"    avatar_url_optimized: str | None = None\n"
+                b"\n"
+                b'    @field_validator("dnd_enabled", mode="before")\n'
+            ),
+            (
+                b"    # HMAC generation in the main event loop during list serialization.\n"
+                b"    avatar_url_optimized: str | None = None\n"
+                b"    cover_url_optimized: str | None = None\n"
+                b"\n"
+                b'    @field_validator("dnd_enabled", mode="before")\n'
+            ),
+        ),
+        (
+            (
+                b"    avatar_url: str | None = None\n"
+                b"    profile_detail: UserProfileBase | None = None\n"
+            ),
+            (
+                b"    avatar_url: str | None = None\n"
+                b"    cover_url: str | None = None\n"
+                b"    profile_detail: UserProfileBase | None = None\n"
+            ),
+        ),
+    ),
+    "docs/adr/ADR-047-risk-based-quality-policy.md": (
+        (
+            (
+                b"evidence.\n"
+                b"\n"
+                b"### Semantic search and unused data: one Squawk exception (owner approved 2026-12-26)\n"
+                b"\n"
+                b"Squawk's `ban-drop-column` and `ban-drop-table` rules are excluded for one\n"
+                b"revision,\n"
+                b"`alembic/versions/202612260001_drop_semantic_search_and_profile_cover.py`. It\n"
+                b"drops exactly the derived `embedding` columns of `events` and `news`, the table\n"
+                b"`vector_chunks` and the column `user_profiles.cover_url`\n"
+                b"([ADR-064](ADR-064-remove-semantic-search.md)). The lint step selects the\n"
+                b"exclusions by that exact path, and `.squawk.toml` still excludes nothing. The\n"
+                b"contracts of the step pin it and reject another path or a further rule.\n"
+                b"\n"
+                b"Removing `cover_url` from `app/schemas/users.py`, a companion of the SHA-1\n"
+                b"disposition, rebinds that one ledger record one to one (owner approval of\n"
+                b"2026-12-22 for v1.1): reason, category and expiry are unchanged, and the record\n"
+                b"adds no identity, disposition, required check or threshold.\n"
+                b"\n"
+                b"The removed tests held four `Secret Keyword` fixtures, two cover test passwords\n"
+                b"in `tests/test_user_profile_update.py` and two vector service keys in\n"
+                b"`tests/test_services_mock.py`, so the detect-secrets hook dropped them from the\n"
+                b"baseline: 242 to 238 identities. No identity was added, and the restore-only\n"
+                b"layers of `tests/test_verify_secrets_baseline.py` add the four back for older\n"
+                b"layers.\n"
+                b"\n"
+                b"### Spotify removal: one table drop and three rebinds (owner approved 2026-12-22)\n"
+                b"\n"
+            ),
+            (
+                b"evidence.\n"
+                b"\n"
+                b"### Spotify removal: one table drop and three rebinds (owner approved 2026-12-22)\n"
+                b"\n"
+            ),
+        ),
+    ),
+    "quality/security-false-positive-dispositions.json": (
+        (
+            (
+                b'        "hashed_secret_bytes": [\n'
+                b"          151,\n"
+                b"          166,\n"
+                b"          202,\n"
+                b"          217,\n"
+                b"          247,\n"
+                b"          91,\n"
+                b"          171,\n"
+                b"          202,\n"
+                b"          151,\n"
+                b"          108,\n"
+                b"          248,\n"
+                b"          76,\n"
+                b"          74,\n"
+                b"          199,\n"
+                b"          21,\n"
+                b"          56,\n"
+                b"          96,\n"
+                b"          124,\n"
+                b"          93,\n"
+                b"          175\n"
+                b"        ],\n"
+            ),
+            (
+                b'        "hashed_secret_bytes": [\n'
+                b"          50,\n"
+                b"          201,\n"
+                b"          127,\n"
+                b"          58,\n"
+                b"          40,\n"
+                b"          103,\n"
+                b"          209,\n"
+                b"          253,\n"
+                b"          221,\n"
+                b"          230,\n"
+                b"          190,\n"
+                b"          143,\n"
+                b"          171,\n"
+                b"          62,\n"
+                b"          51,\n"
+                b"          99,\n"
+                b"          50,\n"
+                b"          240,\n"
+                b"          121,\n"
+                b"          244\n"
+                b"        ],\n"
+            ),
+        ),
+    ),
+    "quality/semgrep-dispositions.json": (
+        (
+            (
+                b'          "path": "app/schemas/users.py",\n'
+                b'          "sha256": "3ef3d710'
+                b"7f46f57f"
+                b"6d9df2e6"
+                b"01187d89"
+                b"303e460e"
+                b"e941eed7"
+                b"79266211"
+                b'b012febb"\n'
+                b"        },\n"
+            ),
+            (
+                b'          "path": "app/schemas/users.py",\n'
+                b'          "sha256": "67cfedd0'
+                b"6515ffbf"
+                b"6811d0c9"
+                b"c211d3b2"
+                b"2b5add7d"
+                b"f840cc8e"
+                b"b5305e40"
+                b'6a6a2eab"\n'
+                b"        },\n"
+            ),
+        ),
+    ),
+    "tests/test_security_hardening_workflow_contract.py": (
+        (
+            (
+                b'SQUAWK_DROP_RULE = "ban-drop-table"\n'
+                b"# The one revision that drops columns and a table that lost every user (ADR-047).\n"
+                b"SQUAWK_DATA_PATH = (\n"
+                b'    "alembic/versions/202612260001_drop_semantic_search_and_profile_cover.py"\n'
+                b")\n"
+                b'SQUAWK_DATA_RULES = ("ban-drop-column", "ban-drop-table")\n'
+                b"\n"
+            ),
+            (b'SQUAWK_DROP_RULE = "ban-drop-table"\n\n'),
+        ),
+        (
+            (
+                b'        f"--exclude {SQUAWK_DROP_RULE}",\n'
+                b'        ")",\n'
+                b'        "fi",\n'
+                b'        f\'if [[ "$migration" == "{SQUAWK_DATA_PATH}" ]]; then\',\n'
+                b'        "squawk_args=(",\n'
+                b'        *(f"--exclude {rule}" for rule in SQUAWK_DATA_RULES),\n'
+                b'        ")",\n'
+                b'        "fi",\n'
+                b"    ]\n"
+                b"    width = len(expected)\n"
+                b"    matches = sum(\n"
+            ),
+            (
+                b'        f"--exclude {SQUAWK_DROP_RULE}",\n'
+                b'        ")",\n'
+                b'        "fi",\n'
+                b"    ]\n"
+                b"    width = len(expected)\n"
+                b"    matches = sum(\n"
+            ),
+        ),
+        (
+            (
+                b"        matches != 1\n"
+                b'        or run.count("squawk_args") != 5\n'
+                b'        or run.count("--exclude") != len(SQUAWK_EXCLUSIONS) + 3\n'
+                b"    ):\n"
+            ),
+            (
+                b"        matches != 1\n"
+                b'        or run.count("squawk_args") != 4\n'
+                b'        or run.count("--exclude") != len(SQUAWK_EXCLUSIONS) + 1\n'
+                b"    ):\n"
+            ),
+        ),
+        (
+            (
+                b'        "drop-unguarded",\n'
+                b'        "data-wrong-path",\n'
+                b'        "data-extra-rule",\n'
+                b'        "data-unguarded",\n'
+                b"    ],\n"
+            ),
+            (b'        "drop-unguarded",\n    ],\n'),
+        ),
+        (
+            (
+                b'            f\'if [[ "$migration" == "{SQUAWK_DROP_PATH}" ]]; then\',\n'
+                b'            "if true; then",\n'
+                b"            1,\n"
+                b"        )\n"
+                b'    elif defect == "data-wrong-path":\n'
+                b'        changed = run.replace(SQUAWK_DATA_PATH, "alembic/versions/other.py", 1)\n'
+                b'    elif defect == "data-extra-rule":\n'
+                b"        changed = run.replace(\n"
+                b'            "--exclude ban-drop-column",\n'
+                b'            "--exclude ban-drop-column --exclude ban-drop-not-null",\n'
+                b"            1,\n"
+                b"        )\n"
+                b'    elif defect == "data-unguarded":\n'
+                b"        changed = run.replace(\n"
+                b'            f\'if [[ "$migration" == "{SQUAWK_DATA_PATH}" ]]; then\',\n'
+                b'            "if true; then",\n'
+                b"            1,\n"
+                b"        )\n"
+                b"    else:\n"
+                b'        assert defect == "unguarded"\n'
+                b"        changed = run.replace(\n"
+                b'            f\'if [[ "$migration" == "{SQUAWK_BASELINE_PATH}" ]]; then\',\n'
+            ),
+            (
+                b'            f\'if [[ "$migration" == "{SQUAWK_DROP_PATH}" ]]; then\',\n'
+                b'            "if true; then",\n'
+                b"            1,\n"
+                b"        )\n"
+                b"    else:\n"
+                b'        assert defect == "unguarded"\n'
+                b"        changed = run.replace(\n"
+                b'            f\'if [[ "$migration" == "{SQUAWK_BASELINE_PATH}" ]]; then\',\n'
+            ),
+        ),
+    ),
 }
 
 
@@ -71881,3 +72281,24 @@ def test_nosemantic_retires_exactly_two_baseline_identities() -> None:
     assert sum(len(findings) for findings in restored["results"].values()) == 240
     with pytest.raises(AssertionError, match="retired baseline identity is back"):
         _nosemantic_baseline(json.dumps(restored).encode())
+
+
+def test_nosemantic_rebinds_one_record_and_adds_no_identity() -> None:
+    policy = "quality/security-false-positive-dispositions.json"
+    live = _nosemantic_live_bytes(policy)
+    records = json.loads(live)["records"]
+    previous = json.loads(_nosemantic_source_predecessor(policy, live))["records"]
+    assert len(records) == len(previous) == 524
+    changed = [
+        index
+        for index, (row, prior) in enumerate(zip(records, previous, strict=True))
+        if row != prior
+    ]
+    assert changed == [434]
+    assert {key for key in records[434] if records[434][key] != previous[434][key]} == {
+        "identity"
+    }
+    schema = _nosemantic_live_bytes("app/schemas/users.py")
+    assert records[434]["identity"]["hashed_secret_bytes"] == _nov15_identity(
+        hashlib.sha256(schema).hexdigest()
+    )

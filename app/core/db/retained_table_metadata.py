@@ -10,9 +10,8 @@ from __future__ import annotations
 from typing import cast
 
 import sqlalchemy as sa
-from sqlalchemy.dialects import postgresql
 
-RETAINED_TABLES = frozenset({"user_stats", "vector_chunks"})
+RETAINED_TABLES = frozenset({"user_stats"})
 
 # The squashed MVP baseline is the single revision that owns every migration-owned
 # object below. It replaces the historical revisions these annotations used to name.
@@ -400,35 +399,3 @@ def _register_retained_tables(metadata: sa.MetaData) -> None:
         sa.ForeignKeyConstraint(["user_id"], ["users.id"], ondelete="CASCADE"),
         sa.PrimaryKeyConstraint("user_id"),
     )
-
-    vector_chunks = sa.Table(
-        "vector_chunks",
-        metadata,
-        sa.Column("tenant_id", postgresql.UUID(), nullable=False),
-        sa.Column("course_id", sa.String(length=256)),
-        sa.Column("document_id", sa.String(length=256), nullable=False),
-        sa.Column("chunk_index", sa.Integer(), server_default="0", nullable=False),
-        sa.Column("content", sa.Text(), nullable=False),
-        sa.Column("payload", sa.JSON()),
-        sa.Column("is_active", sa.Boolean(), server_default="true", nullable=False),
-        sa.Column(
-            "created_at",
-            sa.DateTime(timezone=True),
-            server_default=sa.func.now(),
-            nullable=False,
-        ),
-        sa.Column("updated_at", sa.DateTime(timezone=True)),
-        sa.Column("id", postgresql.UUID()),
-        sa.PrimaryKeyConstraint("id"),
-    )
-    for name, columns in (
-        ("ix_vector_chunks_chunk_index", ["chunk_index"]),
-        ("ix_vector_chunks_course_id", ["course_id"]),
-        ("ix_vector_chunks_created_at", ["created_at"]),
-        ("ix_vector_chunks_document_id", ["document_id"]),
-        ("ix_vector_chunks_is_active", ["is_active"]),
-        ("ix_vector_chunks_tenant_course", ["tenant_id", "course_id"]),
-        ("ix_vector_chunks_tenant_doc", ["tenant_id", "document_id"]),
-        ("ix_vector_chunks_tenant_id", ["tenant_id"]),
-    ):
-        sa.Index(name, *(vector_chunks.c[column] for column in columns))

@@ -112,7 +112,6 @@ def mock_user():
     # Setup profile mock
     user.profile = MagicMock()
     user.profile.avatar_url = None
-    user.profile.cover_url = None
     user.profile.full_name = "Test User"
     user.profile.about = None
     user.profile.telegram = None

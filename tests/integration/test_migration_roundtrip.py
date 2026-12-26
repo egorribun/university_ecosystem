@@ -57,27 +57,41 @@ def migration_postgres() -> Iterator[_OwnedMigrationPostgres]:
         yield _OwnedMigrationPostgres(server)
 
 
-def _spotify_table_shape(engine: sa.Engine) -> list[str]:
-    """Columns, constraints and indexes of the table revision 202612220002 drops."""
+# Tables that revision 202612260001 changes or drops.
+_DATA_DROP_TABLES = ("events", "news", "user_profiles", "vector_chunks")
+
+
+def _table_shape(engine: sa.Engine, *tables: str) -> list[str]:
+    """Columns, constraints, indexes and access rules of public tables.
+
+    Sorted, so that a column added back at the end still compares equal.
+    """
     query = sa.text(
         """
-        SELECT concat_ws(' ', a.attname, format_type(a.atttypid, a.atttypmod),
-                         a.attnotnull, pg_get_expr(d.adbin, d.adrelid))
-          FROM pg_attribute a
+        SELECT concat_ws(' ', c.relname, a.attname,
+                         format_type(a.atttypid, a.atttypmod), a.attnotnull,
+                         pg_get_expr(d.adbin, d.adrelid))
+          FROM pg_class c
+          JOIN pg_attribute a
+            ON a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped
           LEFT JOIN pg_attrdef d ON d.adrelid = a.attrelid AND d.adnum = a.attnum
-         WHERE a.attrelid = to_regclass('public.spotify_integrations')
-           AND a.attnum > 0 AND NOT a.attisdropped
+         WHERE c.relnamespace = 'public'::regnamespace AND c.relname = ANY(:tables)
         UNION ALL
-        SELECT concat_ws(' ', conname, pg_get_constraintdef(oid), convalidated)
-          FROM pg_constraint
-         WHERE conrelid = to_regclass('public.spotify_integrations')
+        SELECT concat_ws(' ', c.relname, k.conname, pg_get_constraintdef(k.oid),
+                         k.convalidated)
+          FROM pg_constraint k JOIN pg_class c ON c.oid = k.conrelid
+         WHERE c.relnamespace = 'public'::regnamespace AND c.relname = ANY(:tables)
         UNION ALL
         SELECT indexdef FROM pg_indexes
-         WHERE schemaname = 'public' AND tablename = 'spotify_integrations'
+         WHERE schemaname = 'public' AND tablename = ANY(:tables)
+        UNION ALL
+        SELECT concat_ws(' ', relname, relrowsecurity, relforcerowsecurity, relacl)
+          FROM pg_class
+         WHERE relnamespace = 'public'::regnamespace AND relname = ANY(:tables)
         """
     )
     with engine.connect() as connection:
-        return sorted(connection.execute(query).scalars())
+        return sorted(connection.execute(query, {"tables": list(tables)}).scalars())
 
 
 def test_baseline_upgrades_an_empty_database_and_refuses_its_downgrade(
@@ -160,7 +174,7 @@ def test_baseline_upgrades_an_empty_database_and_refuses_its_downgrade(
 
         # The last revision that still has the Spotify table, with one account in it.
         command.upgrade(config, "202612140001")
-        spotify_shape = _spotify_table_shape(inspection_engine)
+        spotify_shape = _table_shape(inspection_engine, "spotify_integrations")
         assert any("ck_spotify_integrations_" in item for item in spotify_shape)
         stored_row = sa.text(
             "INSERT INTO spotify_integrations (user_id, refresh_token) "
@@ -172,15 +186,57 @@ def test_baseline_upgrades_an_empty_database_and_refuses_its_downgrade(
         rows = sa.text("SELECT count(*) FROM spotify_integrations")
         command.upgrade(config, "202612220001")
         # The rows are erased while the table stays.
-        assert _spotify_table_shape(inspection_engine) == spotify_shape
+        assert _table_shape(inspection_engine, "spotify_integrations") == spotify_shape
         with inspection_engine.connect() as connection:
             assert connection.execute(rows).scalar_one() == 0
         # An instance of an earlier release can write again before the drop, which
         # then takes that row with the table and leaves the account.
         with inspection_engine.begin() as connection:
             connection.execute(stored_row, {"user_id": user_id})
+
+        # The data drop: seed it, apply it, take it back.
+        command.upgrade(config, "202612220005")
+        data_shape = _table_shape(inspection_engine, *_DATA_DROP_TABLES)
+        chunk_id = uuid4()
+        with inspection_engine.begin() as connection:
+            connection.execute(
+                sa.text(
+                    "INSERT INTO vector_chunks (tenant_id, document_id, content, id) "
+                    "VALUES (:id, 'doc', 'text', :id)"
+                ).bindparams(sa.bindparam("id", type_=sa.Uuid())),
+                {"id": chunk_id},
+            )
+            connection.execute(
+                sa.text(
+                    "INSERT INTO user_profiles (user_id, full_name, cover_url) "
+                    "VALUES (:user_id, 'Kept', '/static/covers/old.png')"
+                ).bindparams(sa.bindparam("user_id", type_=sa.Uuid())),
+                {"user_id": user_id},
+            )
         command.upgrade(config, "head")
-        assert _spotify_table_shape(inspection_engine) == []
+        dropped = _table_shape(inspection_engine, *_DATA_DROP_TABLES)
+        assert not [
+            item
+            for item in dropped
+            if "embedding" in item or "cover_url" in item or "vector_chunks" in item
+        ]
+        assert set(dropped) < set(data_shape)
+        command.downgrade(config, "202612220005")
+        # The structure is back; the dropped rows and values are not.
+        assert _table_shape(inspection_engine, *_DATA_DROP_TABLES) == data_shape
+        with inspection_engine.connect() as connection:
+            assert (
+                connection.execute(
+                    sa.text("SELECT count(*) FROM vector_chunks")
+                ).scalar_one()
+                == 0
+            )
+            assert connection.execute(
+                sa.text("SELECT full_name, cover_url FROM user_profiles")
+            ).all() == [("Kept", None)]
+
+        command.upgrade(config, "head")
+        assert _table_shape(inspection_engine, "spotify_integrations") == []
         with inspection_engine.connect() as connection:
             assert (
                 connection.execute(
@@ -193,7 +249,7 @@ def test_baseline_upgrades_an_empty_database_and_refuses_its_downgrade(
             )
         command.downgrade(config, "202612140001")
         # Downgrade restores the schema; the stored tokens do not come back.
-        assert _spotify_table_shape(inspection_engine) == spotify_shape
+        assert _table_shape(inspection_engine, "spotify_integrations") == spotify_shape
         with inspection_engine.connect() as connection:
             assert (
                 connection.execute(

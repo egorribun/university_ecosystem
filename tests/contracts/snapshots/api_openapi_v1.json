@@ -5299,17 +5299,6 @@
             ],
             "title": "Course"
           },
-          "cover_url": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Cover Url"
-          },
           "dnd_enabled": {
             "default": false,
             "title": "Dnd Enabled",
@@ -5680,28 +5669,6 @@
               }
             ],
             "title": "Course"
-          },
-          "cover_url": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Cover Url"
-          },
-          "cover_url_optimized": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Cover Url Optimized"
           },
           "created_at": {
             "anyOf": [
@@ -6480,17 +6447,6 @@
               }
             ],
             "title": "Course"
-          },
-          "cover_url": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Cover Url"
           },
           "created_at": {
             "anyOf": [

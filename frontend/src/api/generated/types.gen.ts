@@ -2826,10 +2826,6 @@ export type UserCreate = {
    */
   course?: string | null
   /**
-   * Cover Url
-   */
-  cover_url?: string | null
-  /**
    * Dnd Enabled
    */
   dnd_enabled?: boolean
@@ -2982,14 +2978,6 @@ export type UserOut = {
    * Course
    */
   course?: string | null
-  /**
-   * Cover Url
-   */
-  cover_url?: string | null
-  /**
-   * Cover Url Optimized
-   */
-  cover_url_optimized?: string | null
   /**
    * Created At
    */
@@ -3277,10 +3265,6 @@ export type UserPublicOut = {
    * Course
    */
   course?: string | null
-  /**
-   * Cover Url
-   */
-  cover_url?: string | null
   /**
    * Created At
    */

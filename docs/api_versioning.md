@@ -189,8 +189,9 @@ validation error. Removed:
   longer an anonymous read at the gateway.
 - `GET /api/v1/users/audit/export` (also without the `/api/v1` prefix).
 - `POST` and `DELETE /api/v1/users/me/cover` (also without the `/api/v1`
-  prefix). The user responses keep `cover_url`, so covers stored earlier are
-  still reported.
+  prefix). The user responses no longer carry `cover_url` and
+  `cover_url_optimized`: revision `202612260001` drops the column. Registration
+  and account creation no longer accept `cover_url`.
 - `POST /api/v1/push/broadcast` (also without the `/api/v1` prefix).
   Release announcements stay at `POST /push/admin/releases`.
 - `POST /api/v1/push/admin/disable-user` (also without the `/api/v1` prefix).

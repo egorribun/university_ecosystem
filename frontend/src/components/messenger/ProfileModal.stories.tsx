@@ -22,7 +22,6 @@ const SAMPLE_USER: User = {
   is_active: true,
   avatar_url: "https://i.pravatar.cc/150?img=47",
   avatar_url_optimized: null,
-  cover_url_optimized: null,
 }
 
 const themed = (dark: boolean): Decorator => {

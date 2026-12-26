@@ -118,15 +118,9 @@ def test_retained_metadata_matches_historical_postgresql_schema():
         }
         for name in RETAINED_TABLES
     }
-    # Revision 202612260001 dropped the embedding column and its index; the
-    # fixture stays as the schema was before it.
-    chunks = expected["vector_chunks"]
-    historical = chunks["create_table"]
-    chunks["create_table"] = historical.replace("embedding VECTOR(1536), \n\t", "")
-    assert chunks["create_table"] != historical
-    chunks["indexes"].remove(
-        "CREATE INDEX ix_vector_chunks_embedding ON vector_chunks (embedding)"
-    )
+    # Revision 202612260001 dropped vector_chunks; the fixture stays as the
+    # schema was before it.
+    del expected["vector_chunks"]
     assert actual == expected
 
 
@@ -278,16 +272,14 @@ def test_autogenerate_retains_tables_and_still_detects_actual_drift():
         removals = compare_metadata(context, runtime)
         assert {diff[1].name for diff in removals if diff[0] == "remove_table"} == {
             "user_stats",
-            "vector_chunks",
         }
-        connection.exec_driver_sql("DROP INDEX ix_vector_chunks_tenant_doc")
+        connection.exec_driver_sql("ALTER TABLE user_stats DROP COLUMN grades_trend")
         connection.exec_driver_sql(
             "CREATE TABLE unexpected_table (id INTEGER PRIMARY KEY)"
         )
         drift = compare_metadata(context, metadata)
         assert any(
-            diff[0] == "add_index" and diff[1].name == "ix_vector_chunks_tenant_doc"
-            for diff in drift
+            diff[0] == "add_column" and diff[3].name == "grades_trend" for diff in drift
         )
         assert any(
             diff[0] == "remove_table" and diff[1].name == "unexpected_table"
@@ -306,7 +298,7 @@ def test_autogenerate_detects_retained_column_nullability_drift(
 
     target = build_migration_metadata(_runtime_metadata(), dialect_name="sqlite")
     catalog = build_migration_metadata(_runtime_metadata(), dialect_name="sqlite")
-    catalog.tables["vector_chunks"].c.is_active.nullable = catalog_nullable
+    catalog.tables["user_stats"].c.attendance_total.nullable = catalog_nullable
     engine = sa.create_engine("sqlite://")
     # Exercise real SQLite reflection/autogeneration, not PostgreSQL execution.
     engine.dialect.ischema_names = {
@@ -326,8 +318,8 @@ def test_autogenerate_detects_retained_column_nullability_drift(
                 (change,) = column_changes
                 assert (change[0], change[2], change[3], change[-2], change[-1]) == (
                     "modify_nullable",
-                    "vector_chunks",
-                    "is_active",
+                    "user_stats",
+                    "attendance_total",
                     True,
                     False,
                 )
@@ -630,7 +622,7 @@ def test_migration_metadata_does_not_invent_absent_hot_tables(table_name: str) -
     before = _hot_metadata_snapshot(runtime)
     target = build_migration_metadata(runtime, dialect_name="postgresql")
     assert table_name not in target.tables
-    assert set(target.tables) == set(runtime.tables) | {"user_stats", "vector_chunks"}
+    assert set(target.tables) == set(runtime.tables) | {"user_stats"}
     assert _hot_metadata_snapshot(runtime) == before
 
 
@@ -1115,18 +1107,6 @@ _RETAINED_NULLABILITY = {
         "participation_groups": False,
         "participation_trend": False,
         "last_computed_at": False,
-    },
-    "vector_chunks": {
-        "tenant_id": False,
-        "course_id": True,
-        "document_id": False,
-        "chunk_index": False,
-        "content": False,
-        "payload": True,
-        "is_active": False,
-        "created_at": False,
-        "updated_at": True,
-        "id": False,
     },
 }
 

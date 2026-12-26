@@ -4251,11 +4251,6 @@ export function getLoginApiV1AuthLoginPost200Response() {
           null,
         ]),
         course: faker.helpers.arrayElement([faker.lorem.words(), null]),
-        cover_url: faker.helpers.arrayElement([faker.lorem.words(), null]),
-        cover_url_optimized: faker.helpers.arrayElement([
-          faker.lorem.words(),
-          null,
-        ]),
         created_at: faker.helpers.arrayElement([
           faker.date.anytime().toISOString(),
           null,
@@ -4525,11 +4520,6 @@ export function getLoginJsonApiV1AuthLoginJsonPost200Response() {
           null,
         ]),
         course: faker.helpers.arrayElement([faker.lorem.words(), null]),
-        cover_url: faker.helpers.arrayElement([faker.lorem.words(), null]),
-        cover_url_optimized: faker.helpers.arrayElement([
-          faker.lorem.words(),
-          null,
-        ]),
         created_at: faker.helpers.arrayElement([
           faker.date.anytime().toISOString(),
           null,
@@ -5157,11 +5147,6 @@ export function getVerifyMfaChallengeApiV1AuthMfaVerifyPost200Response() {
         null,
       ]),
       course: faker.helpers.arrayElement([faker.lorem.words(), null]),
-      cover_url: faker.helpers.arrayElement([faker.lorem.words(), null]),
-      cover_url_optimized: faker.helpers.arrayElement([
-        faker.lorem.words(),
-        null,
-      ]),
       created_at: faker.helpers.arrayElement([
         faker.date.anytime().toISOString(),
         null,
@@ -10569,7 +10554,6 @@ export function getGetUsersApiV1UsersGet200Response() {
             null,
           ]),
           course: faker.helpers.arrayElement([faker.lorem.words(), null]),
-          cover_url: faker.helpers.arrayElement([faker.lorem.words(), null]),
           created_at: faker.helpers.arrayElement([
             faker.date.anytime().toISOString(),
             null,
@@ -10664,11 +10648,6 @@ export function getGetUsersApiV1UsersGet200Response() {
             null,
           ]),
           course: faker.helpers.arrayElement([faker.lorem.words(), null]),
-          cover_url: faker.helpers.arrayElement([faker.lorem.words(), null]),
-          cover_url_optimized: faker.helpers.arrayElement([
-            faker.lorem.words(),
-            null,
-          ]),
           created_at: faker.helpers.arrayElement([
             faker.date.anytime().toISOString(),
             null,
@@ -10894,11 +10873,6 @@ export function getCreateUserApiV1UsersPost200Response() {
       null,
     ]),
     course: faker.helpers.arrayElement([faker.lorem.words(), null]),
-    cover_url: faker.helpers.arrayElement([faker.lorem.words(), null]),
-    cover_url_optimized: faker.helpers.arrayElement([
-      faker.lorem.words(),
-      null,
-    ]),
     created_at: faker.helpers.arrayElement([
       faker.date.anytime().toISOString(),
       null,
@@ -11104,11 +11078,6 @@ export function getMeApiV1UsersMeGet200Response() {
       null,
     ]),
     course: faker.helpers.arrayElement([faker.lorem.words(), null]),
-    cover_url: faker.helpers.arrayElement([faker.lorem.words(), null]),
-    cover_url_optimized: faker.helpers.arrayElement([
-      faker.lorem.words(),
-      null,
-    ]),
     created_at: faker.helpers.arrayElement([
       faker.date.anytime().toISOString(),
       null,
@@ -11281,11 +11250,6 @@ export function getUpdateMeApiV1UsersMePut200Response() {
       null,
     ]),
     course: faker.helpers.arrayElement([faker.lorem.words(), null]),
-    cover_url: faker.helpers.arrayElement([faker.lorem.words(), null]),
-    cover_url_optimized: faker.helpers.arrayElement([
-      faker.lorem.words(),
-      null,
-    ]),
     created_at: faker.helpers.arrayElement([
       faker.date.anytime().toISOString(),
       null,
@@ -11491,11 +11455,6 @@ export function getDeleteAvatarApiV1UsersMeAvatarDelete200Response() {
       null,
     ]),
     course: faker.helpers.arrayElement([faker.lorem.words(), null]),
-    cover_url: faker.helpers.arrayElement([faker.lorem.words(), null]),
-    cover_url_optimized: faker.helpers.arrayElement([
-      faker.lorem.words(),
-      null,
-    ]),
     created_at: faker.helpers.arrayElement([
       faker.date.anytime().toISOString(),
       null,
@@ -11668,11 +11627,6 @@ export function getUploadAvatarApiV1UsersMeAvatarPost200Response() {
       null,
     ]),
     course: faker.helpers.arrayElement([faker.lorem.words(), null]),
-    cover_url: faker.helpers.arrayElement([faker.lorem.words(), null]),
-    cover_url_optimized: faker.helpers.arrayElement([
-      faker.lorem.words(),
-      null,
-    ]),
     created_at: faker.helpers.arrayElement([
       faker.date.anytime().toISOString(),
       null,
@@ -11918,11 +11872,6 @@ export function getChangeEmailApiV1UsersMeEmailPost200Response() {
       null,
     ]),
     course: faker.helpers.arrayElement([faker.lorem.words(), null]),
-    cover_url: faker.helpers.arrayElement([faker.lorem.words(), null]),
-    cover_url_optimized: faker.helpers.arrayElement([
-      faker.lorem.words(),
-      null,
-    ]),
     created_at: faker.helpers.arrayElement([
       faker.date.anytime().toISOString(),
       null,
@@ -12128,11 +12077,6 @@ export function getVerifyEmailChangeApiV1UsersMeEmailConfirmPost200Response() {
       null,
     ]),
     course: faker.helpers.arrayElement([faker.lorem.words(), null]),
-    cover_url: faker.helpers.arrayElement([faker.lorem.words(), null]),
-    cover_url_optimized: faker.helpers.arrayElement([
-      faker.lorem.words(),
-      null,
-    ]),
     created_at: faker.helpers.arrayElement([
       faker.date.anytime().toISOString(),
       null,
@@ -12454,11 +12398,6 @@ export function getUpdateUserAdminApiV1UsersUserIdPatch200Response() {
       null,
     ]),
     course: faker.helpers.arrayElement([faker.lorem.words(), null]),
-    cover_url: faker.helpers.arrayElement([faker.lorem.words(), null]),
-    cover_url_optimized: faker.helpers.arrayElement([
-      faker.lorem.words(),
-      null,
-    ]),
     created_at: faker.helpers.arrayElement([
       faker.date.anytime().toISOString(),
       null,

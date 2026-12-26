@@ -1,4 +1,4 @@
-"""Closure tests for cover media operations and rollback cleanup."""
+"""Closure tests for profile media operations and rollback cleanup."""
 
 from __future__ import annotations
 
@@ -185,21 +185,18 @@ async def test_avatar_paths_handle_missing_and_existing_avatar_files():
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("media_kind", ["avatar", "cover"])
 @pytest.mark.parametrize("asset_owner", ["current", "foreign", "legacy"])
 @pytest.mark.parametrize("referenced", [False, True])
 async def test_media_cleanup_deletes_only_unreferenced_current_users_asset(
-    tmp_path, monkeypatch, media_kind, asset_owner, referenced
+    tmp_path, monkeypatch, asset_owner, referenced
 ):
     owner_id = uuid4()
     stored_owner_id = owner_id if asset_owner == "current" else uuid4()
-    directory = "avatars" if media_kind == "avatar" else "covers"
-    profile_field = f"{media_kind}_url"
     token = "a" * 32
     relative_path = (
-        f"{directory}/another-users-file.png"
+        "avatars/another-users-file.png"
         if asset_owner == "legacy"
-        else f"{directory}/user_{stored_owner_id}_{media_kind}_{token}.png"
+        else f"avatars/user_{stored_owner_id}_avatar_{token}.png"
     )
     file_url = f"/static/{relative_path}"
     asset_path = tmp_path / relative_path
@@ -208,11 +205,9 @@ async def test_media_cleanup_deletes_only_unreferenced_current_users_asset(
 
     backend = StaticFSStorage(tmp_path, base_url="/static")
     monkeypatch.setattr(file_utils, "_get_storage_backend", lambda: backend)
-    user = SimpleNamespace(
-        id=owner_id, profile=SimpleNamespace(**{profile_field: file_url})
-    )
+    user = SimpleNamespace(id=owner_id, profile=SimpleNamespace(avatar_url=file_url))
     uow = _uow(user, referenced_user_id=uuid4() if referenced else None)
-    new_file_url = f"/static/{directory}/user_{owner_id}_{media_kind}_{'b' * 32}.png"
+    new_file_url = f"/static/avatars/user_{owner_id}_avatar_{'b' * 32}.png"
 
     with (
         patch(
@@ -221,15 +216,7 @@ async def test_media_cleanup_deletes_only_unreferenced_current_users_asset(
         ),
         patch("app.services.user.media_service.update_user_attributes"),
     ):
-        service = UserMediaService(uow)
-        # A new avatar replaces the old one; a cover goes only with its account.
-        actions = {
-            "avatar": lambda: service.upload_avatar(user.id, _upload()),
-            "cover": lambda: service.cleanup_anonymized_profile_media(
-                owner_id, avatar_url=None, cover_url=file_url
-            ),
-        }
-        await actions[media_kind]()
+        await UserMediaService(uow).upload_avatar(user.id, _upload())
 
     assert asset_path.exists() == (asset_owner != "current" or referenced)
     uow.users.db.execute.assert_awaited_once()
@@ -287,35 +274,25 @@ async def test_old_avatar_is_kept_when_its_references_cannot_be_checked(
 
 
 @pytest.mark.asyncio
-async def test_anonymization_removes_both_profile_files(tmp_path, monkeypatch):
+async def test_anonymization_removes_the_avatar_file(tmp_path, monkeypatch):
     owner_id = uuid4()
-    paths = {
-        kind: tmp_path / f"{kind}s" / f"user_{owner_id}_{kind}_{'a' * 32}.png"
-        for kind in ("avatar", "cover")
-    }
-    for path in paths.values():
-        path.parent.mkdir(parents=True)
-        path.write_bytes(b"profile media")
+    path = tmp_path / "avatars" / f"user_{owner_id}_avatar_{'a' * 32}.png"
+    path.parent.mkdir(parents=True)
+    path.write_bytes(b"profile media")
     backend = StaticFSStorage(tmp_path, base_url="/static")
     monkeypatch.setattr(file_utils, "_get_storage_backend", lambda: backend)
 
     await UserMediaService(_uow(None)).cleanup_anonymized_profile_media(
-        owner_id,
-        avatar_url=f"/static/avatars/{paths['avatar'].name}",
-        cover_url=f"/static/covers/{paths['cover'].name}",
+        owner_id, avatar_url=f"/static/avatars/{path.name}"
     )
 
-    assert not paths["avatar"].exists()
-    assert not paths["cover"].exists()
+    assert not path.exists()
 
 
 OWNER_ID = uuid.UUID("44444444-4444-4444-4444-444444444444")
 
 
 AVATAR_URL = f"/static/avatars/user_{OWNER_ID}_avatar.png"
-
-
-COVER_URL = f"/static/covers/user_{OWNER_ID}_cover.png"
 
 
 SHARED_URL = f"/static/avatars/user_{OWNER_ID}_shared.png"
@@ -472,12 +449,10 @@ async def test_cleanup_anonymized_profile_media_passes_exact_arguments() -> None
         await service.cleanup_anonymized_profile_media(
             OWNER_ID,
             avatar_url=AVATAR_URL,
-            cover_url=COVER_URL,
         )
 
     assert delete_mock.await_args_list == [
-        call(AVATAR_URL, owner_id=OWNER_ID, media_kind="avatar"),
-        call(COVER_URL, owner_id=OWNER_ID, media_kind="cover"),
+        call(AVATAR_URL, owner_id=OWNER_ID, media_kind="avatar")
     ]
 
 
@@ -692,11 +667,11 @@ async def test_failed_removal_collects_a_file_that_nothing_references(
 async def test_upload_passes_the_readers_language_to_the_image_backend(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    backend = AsyncMock(return_value=COVER_URL)
+    backend = AsyncMock(return_value=AVATAR_URL)
     monkeypatch.setattr("app.api.utils.save_upload", backend)
     upload = _make_upload()
 
-    stored = await media_service.save_upload(upload, "covers", "prefix", locale="en")
+    stored = await media_service.save_upload(upload, "avatars", "prefix", locale="en")
 
-    assert stored == COVER_URL
-    backend.assert_awaited_once_with(upload, "covers", "prefix", locale="en")
+    assert stored == AVATAR_URL
+    backend.assert_awaited_once_with(upload, "avatars", "prefix", locale="en")
