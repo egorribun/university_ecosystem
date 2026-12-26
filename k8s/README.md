@@ -27,7 +27,6 @@ development/diagnostic operations; they do not replace the Helm release.
 
 ## Structure
 
-- `namespace.yaml` - Application namespace
 - `gateway-api/gatewayclass.yaml` - Explicit Envoy GatewayClass bootstrap for the opt-in Helm route mode
 - `backend/` - Vault `ClusterSecretStore` and the service account it authenticates with
 - `external-secrets/` - `ExternalSecret` manifests that fill the Secrets the staging chart reads
@@ -71,13 +70,9 @@ exact-reference review; this approval does not authorize deployment.
 ### Supporting raw manifests
 
 Use raw files only for an explicitly approved supporting operation, such as
-creating the namespace or applying a separately reviewed policy bundle. The
-following example does **not** deploy the application and must not be used as
-a release shortcut:
-
-```bash
-kubectl apply -f namespace.yaml
-```
+applying a separately reviewed policy bundle. None of them deploys the
+application, and none may be used as a release shortcut. The Deploy workflow
+creates the release namespace and labels it `restricted` for Pod Security.
 
 The GatewayClass bootstrap and the Vault store must be rendered through the
 repository wrapper. It allowlists the manifest path, requires every
