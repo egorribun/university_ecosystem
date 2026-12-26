@@ -154,7 +154,10 @@ class ScheduleService:
         if (
             isinstance(effective_start, datetime)
             and isinstance(effective_end, datetime)
-            and effective_end <= effective_start
+            and (
+                effective_end <= effective_start
+                or effective_end - effective_start >= timedelta(hours=24)
+            )
         ):
             raise InvalidScheduleTimeRangeError(
                 translate("errors.schedule.invalid_time_range")
