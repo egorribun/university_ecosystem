@@ -226,6 +226,9 @@ export function NewsDetailEditDialog({
 
   return (
     <>
+      {/* Before the dialog: when a save closes both, the form's focus trap is
+          released last, so the focus returns to the button that opened it. */}
+      {confirmation}
       <Dialog
         open={open}
         onClose={requestClose}
@@ -365,7 +368,6 @@ export function NewsDetailEditDialog({
           </Button>
         </DialogActions>
       </Dialog>
-      {confirmation}
     </>
   )
 }

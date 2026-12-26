@@ -370,6 +370,20 @@ describe("closing a lesson form, particular cases", () => {
       expect(form()).toBeInTheDocument()
       expect(subject()).toHaveValue("Physics")
     })
+
+    it("gives the focus back to the opener when the save lands behind the question", async () => {
+      const { pending, finish } = await save()
+      expect(question()).toBeInTheDocument()
+
+      await act(async () => {
+        finish()
+        await pending
+      })
+
+      expect(form()).not.toBeInTheDocument()
+      expect(question()).not.toBeInTheDocument()
+      await waitFor(() => expect(button(opener)).toHaveFocus())
+    })
   })
 
   it("asks about text typed into a lesson whose earlier save still runs", async () => {

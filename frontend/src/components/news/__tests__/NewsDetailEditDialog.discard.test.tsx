@@ -485,6 +485,48 @@ describe("closing the news edit form", () => {
     await waitFor(() => expect(button("edit news")).toHaveFocus())
   })
 
+  it("gives the focus back to the opener when the save lands behind the question", async () => {
+    const user = userEvent.setup()
+    const held = holdSave()
+    function Page() {
+      const [open, setOpen] = useState(false)
+      return (
+        <>
+          <button type="button" onClick={() => setOpen(true)}>
+            edit news
+          </button>
+          <NewsDetailEditDialog
+            open={open}
+            onClose={() => setOpen(false)}
+            newsId="news-1"
+            language="ru"
+            initialData={initialData}
+            onSuccess={onSuccess}
+            onError={onError}
+          />
+        </>
+      )
+    }
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <Page />
+      </QueryClientProvider>
+    )
+    await user.click(button("edit news"))
+    await user.type(field("title"), "!")
+    await user.click(button("common:buttons.save"))
+    await user.keyboard("{Escape}")
+    expectDiscardPrompt()
+
+    await act(async () => {
+      held.finish()
+    })
+
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument())
+    expect(question()).not.toBeInTheDocument()
+    await waitFor(() => expect(button("edit news")).toHaveFocus())
+  })
+
   it("drops an open confirmation when closed from outside and shows none on reopen", async () => {
     const user = userEvent.setup()
     const { rerenderWithProps } = renderDialog()

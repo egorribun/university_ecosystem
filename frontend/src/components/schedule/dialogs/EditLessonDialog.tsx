@@ -341,6 +341,9 @@ export function EditLessonDialog({
 
   return (
     <>
+      {/* Before the dialog: when a save closes both, the form's focus trap is
+          released last, so the focus returns to the button that opened it. */}
+      {confirmation}
       <Dialog
         open={isOpen}
         onClose={requestClose}
@@ -504,7 +507,6 @@ export function EditLessonDialog({
           </DialogActions>
         </form>
       </Dialog>
-      {confirmation}
     </>
   )
 }

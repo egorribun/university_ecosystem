@@ -16,7 +16,8 @@ interface DiscardConfirmationOptions {
 /**
  * Asks before a form dialog throws away what was typed. `requestClose` answers
  * Escape, a click outside and Cancel; `confirmation` is rendered beside the
- * dialog, never inside it. While the question is up, closing means "keep editing".
+ * dialog, never inside it, and before it when the form can close while the
+ * question is up. While the question is up, closing means "keep editing".
  */
 export function useDiscardConfirmation({
   open,
