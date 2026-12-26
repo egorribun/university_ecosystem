@@ -414,6 +414,7 @@ describe("useMessengerController — branch top-up", () => {
         expect(mocks.navigate).toHaveBeenCalledWith({
           to: "/messenger/$chatId",
           params: { chatId: "new-chat-id" },
+          ignoreBlocker: true,
         })
       })
       expect(mocks.chatApi.createChat).toHaveBeenCalledWith("peer-id")
@@ -436,6 +437,7 @@ describe("useMessengerController — branch top-up", () => {
         expect(mocks.navigate).toHaveBeenCalledWith({
           to: "/messenger/$chatId",
           params: { chatId: "new-group-id" },
+          ignoreBlocker: true,
         })
       })
       await waitFor(() => expect(result.current.isNewChatModalOpen).toBe(false))
@@ -557,7 +559,7 @@ describe("useMessengerController — branch top-up", () => {
       })
       // removeParticipant onSuccess: self-removal closes the panel + navigates.
       await waitFor(() => {
-        expect(mocks.navigate).toHaveBeenCalledWith({ to: "/messenger" })
+        expect(mocks.navigate).toHaveBeenCalledWith({ to: "/messenger", ignoreBlocker: true })
       })
       await waitFor(() => expect(result.current.showGroupInfo).toBe(false))
     })

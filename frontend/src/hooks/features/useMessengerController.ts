@@ -894,7 +894,7 @@ export const useMessengerController = () => {
     mutationFn: (participantId: string) => chatApi.createChat(participantId),
     onSuccess: (newChat) => {
       queryClient.invalidateQueries({ queryKey: ["chats"] })
-      navigate({ to: "/messenger/$chatId", params: { chatId: newChat.id } })
+      navigate({ to: "/messenger/$chatId", params: { chatId: newChat.id }, ignoreBlocker: true })
       setIsNewChatModalOpen(false)
     },
   })
@@ -907,7 +907,7 @@ export const useMessengerController = () => {
       chatApi.createGroup(name, participantIds),
     onSuccess: (newChat) => {
       queryClient.invalidateQueries({ queryKey: ["chats"] })
-      navigate({ to: "/messenger/$chatId", params: { chatId: newChat.id } })
+      navigate({ to: "/messenger/$chatId", params: { chatId: newChat.id }, ignoreBlocker: true })
       setIsNewChatModalOpen(false)
     },
   })
@@ -942,7 +942,7 @@ export const useMessengerController = () => {
       // Leaving (removing self) exits the chat + closes the panel.
       if (userId === user?.id) {
         setShowGroupInfo(false)
-        navigate({ to: "/messenger" })
+        navigate({ to: "/messenger", ignoreBlocker: true })
       }
     },
   })
