@@ -188,19 +188,27 @@ export default function Dashboard() {
 
   // SkeletonMorph — shared query instances for loading state
   // React Query deduplicates, so no extra network requests
+  const shouldLoadSchedule = Boolean(user && user.role === "student" && user.group_id)
   const scheduleQuery = useDashboardSchedule(
     (user?.role as "student" | "teacher" | "admin" | null) ?? null,
     user?.group_id ?? null
   )
   const newsQuery = useDashboardNews(language)
   const eventsQuery = useDashboardEvents()
-  const scheduleLoaded = !scheduleQuery.isLoading
+  const scheduleData = scheduleQuery.data ?? []
+  const scheduleLoaded = !(
+    scheduleQuery.isLoading ||
+    (shouldLoadSchedule && scheduleQuery.isPlaceholderData && scheduleData.length === 0)
+  )
   const newsLoaded = !newsQuery.isPending
   const eventsLoaded = !eventsQuery.isPending
 
   const dashboardStoriesQuery = useDashboardStories()
   const stories = dashboardStoriesQuery.data ?? []
-  const loadingStories = dashboardStoriesQuery.isLoading && stories.length === 0
+  const loadingStories = Boolean(
+    (dashboardStoriesQuery.isLoading || dashboardStoriesQuery.isPlaceholderData) &&
+    stories.length === 0
+  )
   const handleRetryStories = () => {
     void dashboardStoriesQuery.refetch()
   }
