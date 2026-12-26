@@ -18,6 +18,7 @@ import { expectInlineStyle } from "@/tests/helpers/expectInlineStyle"
 import { readFileSync } from "node:fs"
 import { resolve } from "node:path"
 import { fireEvent, screen, within } from "@testing-library/react"
+import userEvent from "@testing-library/user-event"
 import postcss, { type AnyNode, type Rule } from "postcss"
 import type { ComponentProps } from "react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
@@ -398,13 +399,15 @@ describe("ScheduleDesktopTable", () => {
     })
     expect(conflictCard).toBeInTheDocument()
     expect(conflictCard).toHaveAttribute("title", "Schedule conflict")
-    expect(conflictCard.className).toContain("sched-conflict")
-    expect(within(conflictCard).getByText("Schedule conflict")).toBeInTheDocument()
+    const conflictCardRoot = document.getElementById("lesson-card-l1")!
+    expect(conflictCardRoot.className).toContain("sched-conflict")
+    expect(within(conflictCardRoot).getByText("Schedule conflict")).toBeInTheDocument()
 
     // Non-conflicted lesson keeps the plain visible name without Schedule conflict.
     const cleanCard = screen.getByRole("button", { name: /Programming.*202/ })
     expect(cleanCard).toBeInTheDocument()
-    expect(within(cleanCard).queryByText("Schedule conflict")).toBeNull()
+    const cleanCardRoot = document.getElementById("lesson-card-l2")!
+    expect(within(cleanCardRoot).queryByText("Schedule conflict")).toBeNull()
   })
 
   it("fires onDeleteLesson with the lesson id when an admin clicks delete", async () => {
@@ -412,7 +415,9 @@ describe("ScheduleDesktopTable", () => {
     await renderTable(baseProps({ user: { role: "admin" } as Props["user"], onDeleteLesson }))
 
     const targetCard = screen.getByRole("button", { name: /Linear Algebra.*101/ })
-    const deleteBtn = within(targetCard).getByRole("button", { name: "Delete lesson" })
+    const targetCardRoot = document.getElementById("lesson-card-l1")!
+    const deleteBtn = within(targetCardRoot).getByRole("button", { name: "Delete lesson" })
+    expect(targetCard.contains(deleteBtn)).toBe(false)
     expect(deleteBtn).toHaveAttribute("id", "delete-lesson-l1")
 
     fireEvent.click(deleteBtn)
@@ -423,6 +428,7 @@ describe("ScheduleDesktopTable", () => {
   })
 
   it("opens the lesson details dialog on click and keyboard activation in desktop view", async () => {
+    const user = userEvent.setup()
     await renderTable(baseProps())
 
     const firstCard = screen.getByRole("button", { name: /Linear Algebra.*101/ })
@@ -431,7 +437,8 @@ describe("ScheduleDesktopTable", () => {
     expect(screen.getByTestId("schedule-selected-lesson")).toHaveTextContent("l1")
 
     const secondCard = screen.getByRole("button", { name: /Programming.*202/ })
-    fireEvent.keyDown(secondCard, { key: "Enter" })
+    secondCard.focus()
+    await user.keyboard("{Enter}")
     expect(screen.getByTestId("schedule-context-probe")).toHaveTextContent(":details")
     expect(screen.getByTestId("schedule-selected-lesson")).toHaveTextContent("l2")
   })
@@ -489,11 +496,11 @@ describe("ScheduleDesktopTable", () => {
     // compactMode false (beforeEach) → note indicator <span title="Has a note"> renders.
     expect(screen.getAllByTitle("Has a note")).toHaveLength(1)
 
-    const l1Card = screen.getByRole("button", { name: /Linear Algebra.*101/ })
+    const l1Card = document.getElementById("lesson-card-l1")!
     expect(within(l1Card).getByTitle("Has a note")).toBeInTheDocument()
 
     // l2/l3 not in notesMap → notesMap.get(...) ?? false → no indicator.
-    const l2Card = screen.getByRole("button", { name: /Programming.*202/ })
+    const l2Card = document.getElementById("lesson-card-l2")!
     expect(within(l2Card).queryByTitle("Has a note")).toBeNull()
   })
 
@@ -576,7 +583,7 @@ describe("ScheduleDesktopTable", () => {
   it("forwards compact preference and omits the expanded lesson details", async () => {
     useScheduleUIStore.setState({ hiddenWeekdays: [], compactMode: true })
     await renderTable(baseProps())
-    const card = screen.getByRole("button", { name: /Linear Algebra/ })
+    const card = document.getElementById("lesson-card-l1")!
     expect(card).toHaveClass("gap-1", "p-2.5")
     expect(within(card).getByRole("heading", { name: "Linear Algebra" })).toHaveClass(
       "text-xs",
