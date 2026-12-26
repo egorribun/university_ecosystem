@@ -66,7 +66,7 @@ jobs:
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
 
       - name: Generate SBOM — Python workspace
-        # anchore/sbom-action — Renovate will update digest
+        # anchore/sbom-action — Dependabot updates this digest
         uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
         with:
           path: .
@@ -113,7 +113,7 @@ jobs:
 
       - name: Install osv-scanner
         # The paired version and digest are reviewed together against the
-        # official release provenance before Renovate updates this pin.
+        # official release provenance when the pin is updated by hand.
         shell: bash
         run: |
           set -euo pipefail
@@ -557,7 +557,7 @@ jobs:
       # govulncheck gate, and module-level findings keep the main-branch policy.
       - name: Install osv-scanner (pull request inventory)
         # The paired version and digest are reviewed together against the
-        # official release provenance before Renovate updates this pin.
+        # official release provenance when the pin is updated by hand.
         shell: bash
         run: |
           set -euo pipefail

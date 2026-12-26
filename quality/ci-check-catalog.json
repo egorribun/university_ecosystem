@@ -3565,38 +3565,6 @@
       }
     },
     {
-      "path": ".github/workflows/renovate-config-validation.yml",
-      "name": "Renovate Config Validation",
-      "owner": "@egorribun",
-      "events": [
-        {
-          "event": "push",
-          "guard": "{\"branches\":[\"main\"]}"
-        },
-        {
-          "event": "pull_request",
-          "guard": "any"
-        }
-      ],
-      "jobs": {
-        "renovate-validation": {
-          "profile": "required-pr-main",
-          "check_name_template": "Renovate Config Validator (Strict)",
-          "expected_timeout_minutes": 10,
-          "expected_duration_seconds": 600,
-          "guard": "workflow trigger",
-          "needs": [],
-          "artifacts": [],
-          "retry_policy": {
-            "mode": "none",
-            "first_failure_preserved": true,
-            "classifier": "not_applicable",
-            "review_required": false
-          }
-        }
-      }
-    },
-    {
       "path": ".github/workflows/reusable-backend-tests.yml",
       "name": "Backend Tests",
       "owner": "@egorribun",

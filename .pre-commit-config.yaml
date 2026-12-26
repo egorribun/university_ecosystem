@@ -143,13 +143,6 @@ repos:
     hooks:
       - id: actionlint
 
-  - repo: https://github.com/renovatebot/pre-commit-hooks
-    rev: 44.142.1 # 79024b1a7a706341245d73344bf413ee29bf5013
-    hooks:
-      - id: renovate-config-validator
-        args: [--strict]
-        pass_filenames: false
-
   - repo: https://github.com/mxab/pre-commit-trivy
     rev: v0.73.0
     hooks:

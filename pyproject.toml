@@ -35,7 +35,7 @@ dependencies = [
   "defusedxml>=0.7.1,<1",                              # SEC-09: cap XML parser major upgrades
   "elasticsearch[async]>=9.3.0,<10.0.0",
   "email-validator>=2.3.0,<3",  # upper bound prevents silent major-version breakage
-  "fastapi>=0.142.2,<0.143",                          # tight minor bound; update consciously via Renovate
+  "fastapi>=0.142.2,<0.143",                          # tight minor bound; update consciously
   "maxminddb>=3.1.1,<4",                               # GeoLite2 reader used directly by app/services/geolocation.py
   "grpcio>=1.81.0,<1.85",  # 1.82.0 was yanked
   "gunicorn>=26.2.0,<27",                              # SEC-09: cap WSGI server major upgrades
@@ -67,7 +67,7 @@ dependencies = [
   "pydantic>=2.12.0,<2.14.0",  # FIX-41-01: Python 3.14 Field.__init__(doc=) support requires 2.13+; retain the tested cap pending the next Strawberry/graphql-core compatibility matrix
   "pydantic-settings>=2.13.1,<3",
   "pyjwt>=2.15.1,<3",                                  # SEC-09: CVE-2026-101918 fix; cap JWT API major upgrades
-  "pyotp>=2.9,<3",                                    # TD-06 (audit 2026-03-15): upper bound; Renovate will open PR for v3
+  "pyotp>=2.9,<3",                                    # TD-06 (audit 2026-03-15): upper bound; Dependabot will open a PR for v3
   "pyroscope-io>=1.0.4,<2 ; sys_platform != 'win32'", # SEC-09: cap profiler API major upgrades
   "python-dotenv>=1.2.2,<2",                           # SEC-09: cap environment loader major upgrades
   "python-magic>=0.4.27,<1",                           # SEC-09: cap libmagic wrapper major upgrades
@@ -82,7 +82,7 @@ dependencies = [
   "uvicorn-worker==0.4.0,<0.5",  # Nondeprecated Gunicorn ASGI worker adapter
   "sqlalchemy[asyncio]>=2.0.54,<2.1",
   "starlette>=1.0.0,<2.0",                             # MOD-W10-01: upper bound
-  "strawberry-graphql[fastapi]>=0.314.3,<0.328.0",    # FIX-41-02: Python 3.14 compat; Renovate opens PR to advance
+  "strawberry-graphql[fastapi]>=0.314.3,<0.328.0",    # FIX-41-02: Python 3.14 compat; Dependabot opens a PR to advance
   "structlog>=26.1.0,<27",                             # SEC-09: cap logging API major upgrades
   "typer>=0.24.1,<1",                                  # SEC-09: cap CLI API major upgrades
   "uvicorn[standard]>=0.44.0,<1",                      # SEC-09: cap ASGI server API major upgrades
@@ -682,7 +682,6 @@ also_copy = [
     "docker-compose.runtime-app.allowlist",
     "docker-compose.runtime-worker.allowlist",
     "codecov.yml",
-    "renovate.json",
     "uv.lock",
     ".pre-commit-config.yaml",
     "Makefile",
