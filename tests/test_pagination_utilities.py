@@ -7,7 +7,7 @@ decode_datetime_cursor, paginate_cursor, CursorPage, CursorParams.
 from __future__ import annotations
 
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta, timezone
 
 import pytest
 
@@ -18,6 +18,7 @@ from app.utils.pagination import (
     decode_datetime_cursor,
     encode_cursor,
     encode_datetime_cursor,
+    encode_ranked_datetime_cursor,
 )
 
 # ---------------------------------------------------------------------------
@@ -175,3 +176,30 @@ def test_cursor_page_no_more():
 # ---------------------------------------------------------------------------
 # paginate_cursor
 # ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("moment", "expected"),
+    [
+        (
+            datetime(2025, 1, 1, 3, 0, 0, 1, tzinfo=timezone(timedelta(hours=3))),
+            "1735689600000001:row",
+        ),
+        (datetime(1970, 1, 2, 0, 0, 0, 5), "86400000005:row"),
+        (
+            datetime(9999, 12, 31, 23, 59, 59, 999999, tzinfo=UTC),
+            "253402300799999999:row",
+        ),
+    ],
+    ids=["other-offset", "naive-is-utc", "microseconds-of-a-far-date"],
+)
+def test_datetime_cursor_holds_exact_microseconds_of_the_instant(moment, expected):
+    assert encode_datetime_cursor(moment, "row") == expected
+
+
+@pytest.mark.parametrize("score", [float("inf"), float("-inf"), float("nan")])
+def test_ranked_cursor_refuses_a_score_that_cannot_be_ordered(score):
+    with pytest.raises(ValueError) as caught:
+        encode_ranked_datetime_cursor(datetime(2025, 1, 1, tzinfo=UTC), "row", score)
+
+    assert str(caught.value) == "Ranked cursor score must be finite"

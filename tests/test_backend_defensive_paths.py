@@ -19,18 +19,23 @@ import pytest
 def test_ws_auth_jwt_import_error_fallback(monkeypatch: pytest.MonkeyPatch) -> None:
     """When the 'jwt' package is absent the module must still import and
     _JWT_DECODE_ERRORS must be set to (ValueError,)."""
+    original = importlib.import_module("app.api.ws.auth")
+    package = importlib.import_module("app.api.ws")
+    # The import below also rebinds the attribute of the package. Record it, so that
+    # both ways to reach the module lead to the original one after this test.
+    monkeypatch.setattr(package, "auth", original)
     # Evict cached module so the try/except at module level runs fresh.
-    for key in list(sys.modules):
-        if key == "app.api.ws.auth":
-            monkeypatch.delitem(sys.modules, key)
+    monkeypatch.delitem(sys.modules, "app.api.ws.auth")
     # Block jwt import so the except-ImportError branch (line 30) executes.
     monkeypatch.setitem(sys.modules, "jwt", None)  # type: ignore[arg-type]
 
-    import importlib
-
     mod = importlib.import_module("app.api.ws.auth")
-    assert isinstance(mod._JWT_DECODE_ERRORS, tuple)
-    assert len(mod._JWT_DECODE_ERRORS) >= 1
+    assert mod is not original
+    assert mod._JWT_DECODE_ERRORS == (ValueError,)
+
+    monkeypatch.undo()
+    assert sys.modules["app.api.ws.auth"] is original
+    assert vars(package)["auth"] is original
 
 
 # ---------------------------------------------------------------------------

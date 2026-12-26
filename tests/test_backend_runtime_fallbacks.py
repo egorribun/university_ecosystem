@@ -9,7 +9,7 @@ from datetime import UTC, datetime, timedelta
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
-from fastapi import HTTPException
+from fastapi import HTTPException, Request
 from sqlalchemy.exc import IntegrityError
 
 # Targets
@@ -22,6 +22,7 @@ import app.core.metrics as metrics_core
 import app.core.observability as observability_core
 import app.graphql.extensions as graphql_extensions
 import app.routers.notifications as push_router
+from app.core.localization import translate
 from tests.conftest import call_injected
 
 
@@ -583,6 +584,29 @@ async def test_increment_user_cost_redis_error():
 # ----------------------------------------------------
 # 10. app/api/users.py
 # ----------------------------------------------------
+
+
+@pytest.mark.parametrize("signature", ["sign\u00e9", "\ud800"])
+def test_profile_cache_signature_outside_ascii_is_invalid(signature: str) -> None:
+    envelope = json.dumps(
+        {"version": 1, "expiresAt": 0, "data": {}, "signature": signature}
+    )
+    header = users_api.PROFILE_CACHE_HEADER.encode()
+    scope = {
+        "type": "http",
+        "query_string": b"",
+        "headers": [(header, envelope.encode())],
+    }
+    request = Request(scope)
+    request.state.active_session = MagicMock(signing_key="profile-hmac")
+
+    with pytest.raises(HTTPException) as caught:
+        users_api._enforce_profile_cache_integrity(request)
+
+    assert caught.value.status_code == 400
+    assert caught.value.detail == translate(
+        "errors.profile_cache.invalid_signature", locale="en"
+    )
 
 
 def test_enforce_profile_cache_integrity_errors():
