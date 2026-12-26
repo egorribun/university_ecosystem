@@ -10,11 +10,14 @@ import { cn } from "@/utils/cn"
 import { AnimatePresence, m } from "framer-motion"
 import {
   ChevronLeft,
+  Loader2,
   MessageCircleOff,
   MessageSquare,
   MoreVertical,
+  RotateCcw,
   Search,
   Trash2,
+  TriangleAlert,
   User,
   Users,
   X,
@@ -50,6 +53,10 @@ interface ChatAreaProps {
    * header falls back to the DM path (getOtherParticipant) when absent.
    */
   activeChatDisplay?: ReturnType<typeof useMessengerController>["activeChatDisplay"]
+  /** Loading, error, or unavailable state for a direct chat missing from the list. */
+  singleChatStatus?: "loading" | "error" | "unavailable" | null
+  /** Retry callback for a failed direct chat lookup. */
+  onRetrySingleChat?: () => void
   /**
    * open the group info / member-management panel (the group
    * header's avatar+title button). Undefined for a DM (the header opens the peer
@@ -142,6 +149,8 @@ export const ChatArea = memo(function ChatArea({
   selectedChatId,
   activeChat,
   activeChatDisplay,
+  singleChatStatus = null,
+  onRetrySingleChat,
   onOpenGroupInfo,
   messages,
   firstUnreadMessageId = null,
@@ -576,6 +585,80 @@ export const ChatArea = memo(function ChatArea({
             onCancelReply={onCancelReply}
             onTyping={() => sendTyping(selectedChatId)}
           />
+        </>
+      ) : selectedChatId && singleChatStatus !== null ? (
+        <>
+          {isMobile && (
+            <div className="z-deep flex h-(--navbar-h-base) shrink-0 items-center border-b border-border-subtle bg-surface px-(--spacing-4)">
+              <m.button
+                type="button"
+                whileTap={omitWhenReducedMotion(prefersReducedMotion, { scale: 0.9 })}
+                onClick={handleBackToChats}
+                aria-label={t("messenger:backToChats")}
+                className="-ml-1 flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+              >
+                <ChevronLeft className="h-5 w-5" strokeWidth={2.5} aria-hidden="true" />
+              </m.button>
+            </div>
+          )}
+          {singleChatStatus === "loading" ? (
+            <div
+              className="flex flex-1 flex-col items-center justify-center px-8 pt-12 pb-16 text-center"
+              role="status"
+              aria-busy="true"
+              aria-label={t("messenger:loading.chat")}
+            >
+              <Loader2
+                className="mb-4 size-8 animate-spin text-brand motion-reduce:animate-none"
+                aria-hidden="true"
+              />
+              <p className="text-base font-medium text-text-secondary">
+                {t("messenger:loading.chat")}
+              </p>
+            </div>
+          ) : singleChatStatus === "error" ? (
+            <div
+              className="flex flex-1 flex-col items-center justify-center px-8 pt-12 pb-16 text-center"
+              role="alert"
+            >
+              <div className="mb-5 flex size-16 items-center justify-center rounded-full bg-surface-hover text-brand">
+                <TriangleAlert className="size-8" strokeWidth={1.5} aria-hidden="true" />
+              </div>
+              <h3 className="mb-2 text-base font-semibold leading-tight text-text-primary">
+                {t("messenger:error.failedToLoadChat")}
+              </h3>
+              <p className="mb-6 max-w-[32rem] text-sm leading-relaxed text-text-secondary">
+                {t("messenger:error.failedToLoadChatHint")}
+              </p>
+              {onRetrySingleChat && (
+                <m.button
+                  type="button"
+                  whileHover={omitWhenReducedMotion(prefersReducedMotion, { scale: 1.04 })}
+                  whileTap={omitWhenReducedMotion(prefersReducedMotion, { scale: 0.96 })}
+                  onClick={onRetrySingleChat}
+                  className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-brand-solid px-5 text-sm font-medium text-on-brand transition-colors hover:bg-brand-solid-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 focus-visible:ring-offset-surface"
+                >
+                  <RotateCcw className="size-4" strokeWidth={2.5} aria-hidden="true" />
+                  <span>{t("messenger:error.retry")}</span>
+                </m.button>
+              )}
+            </div>
+          ) : (
+            <div
+              className="flex flex-1 flex-col items-center justify-center px-8 pt-12 pb-16 text-center"
+              role="status"
+            >
+              <div className="mb-5 flex size-16 items-center justify-center rounded-full bg-surface-hover text-brand">
+                <MessageCircleOff className="size-8" strokeWidth={1.5} aria-hidden="true" />
+              </div>
+              <h3 className="mb-2 text-base font-semibold leading-tight text-text-primary">
+                {t("messenger:error.chatUnavailable")}
+              </h3>
+              <p className="max-w-[32rem] text-sm leading-relaxed text-text-secondary">
+                {t("messenger:error.chatUnavailableHint")}
+              </p>
+            </div>
+          )}
         </>
       ) : (
         <div

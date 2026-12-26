@@ -156,6 +156,8 @@ function MessengerFeatureContent() {
     // "empty" from "network error" + no path to retry without page reload.
     chatsError,
     refetchChats,
+    singleChatStatus,
+    refetchSingleChat,
     messagesError,
     refetchMessages,
     hasMoreMessages,
@@ -272,6 +274,10 @@ function MessengerFeatureContent() {
       selectedChatId={selectedChatId}
       activeChat={activeChat}
       activeChatDisplay={activeChatDisplay}
+      singleChatStatus={singleChatStatus}
+      onRetrySingleChat={() => {
+        void refetchSingleChat()
+      }}
       onOpenGroupInfo={() => setShowGroupInfo(true)}
       messages={messages}
       firstUnreadMessageId={firstUnreadMessageId}
