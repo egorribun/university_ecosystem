@@ -250,17 +250,26 @@ export const useMessengerController = () => {
   const [showSearchInChat, setShowSearchInChat] = useState(false)
   const [searchQuery, setSearchQuery] = useState("")
   const [showChatMenu, setShowChatMenu] = useState(false)
-  // Inline-edit state: which message is being edited + its draft.
-  const [editingMessageId, setEditingMessageId] = useState<string | null>(null)
-  const [editingMessageContent, setEditingMessageContent] = useState("")
+  // Inline-edit state: which message is being edited + its draft. The draft
+  // belongs to the account and chat it was typed in and is shown only there.
+  const [editDraft, setEditDraft] = useState<{
+    accountId: string | null
+    chatId: string | null
+    messageId: string
+    content: string
+  } | null>(null)
+  const ownEdit =
+    editDraft?.accountId === accountId && editDraft.chatId === selectedChatId ? editDraft : null
+  const editingMessageId = ownEdit?.messageId ?? null
+  const editingMessageContent = ownEdit?.content ?? ""
+  const setEditingMessageContent = useCallback((content: string) => {
+    setEditDraft((draft) => draft && { ...draft, content })
+  }, [])
   const editAttemptGenerationRef = useRef(0)
 
   useIsomorphicLayoutEffect(() => {
     // Scope transitions, including A-to-B-to-A, retire pending draft recovery.
     editAttemptGenerationRef.current += 1
-    return () => {
-      editAttemptGenerationRef.current += 1
-    }
   }, [accountId, selectedChatId])
 
   useIsomorphicLayoutEffect(() => {
@@ -1494,14 +1503,12 @@ export const useMessengerController = () => {
   // Inline message edit + soft-delete handlers.
   const handleEditMessage = (messageId: string, currentText: string) => {
     editAttemptGenerationRef.current += 1
-    setEditingMessageId(messageId)
-    setEditingMessageContent(currentText)
+    setEditDraft({ accountId, chatId: selectedChatId, messageId, content: currentText })
   }
 
   const handleCancelEdit = () => {
     editAttemptGenerationRef.current += 1
-    setEditingMessageId(null)
-    setEditingMessageContent("")
+    setEditDraft(null)
   }
 
   const handleSaveEdit = (messageId: string) => {
@@ -1511,8 +1518,7 @@ export const useMessengerController = () => {
     const attemptGeneration = ++editAttemptGenerationRef.current
     // Close the editor immediately (optimistic — the mutation's onMutate already
     // updates the bubble). Empty edit = no-op (deletion is a separate action).
-    setEditingMessageId(null)
-    setEditingMessageContent("")
+    setEditDraft(null)
     if (content) {
       editMessageMutation.mutate(
         { chatId: selectedChatId, messageId, content },
@@ -1520,8 +1526,7 @@ export const useMessengerController = () => {
           onError: () => {
             // Never overwrite a newer edit, explicit cancellation, or retired scope.
             if (editAttemptGenerationRef.current !== attemptGeneration) return
-            setEditingMessageId(messageId)
-            setEditingMessageContent(draft)
+            setEditDraft({ accountId, chatId: selectedChatId, messageId, content: draft })
           },
         }
       )

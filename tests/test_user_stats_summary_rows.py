@@ -55,6 +55,18 @@ def test_timezone_normalization():
     assert _as_utc(naive) == naive.replace(tzinfo=UTC)
     local = naive.replace(tzinfo=timezone(timedelta(hours=3)))
     assert _as_utc(local) == datetime(2026, 11, 24, 9, tzinfo=UTC)
+    assert _as_utc(local).tzinfo is UTC
+
+
+class _NaiveStamp(datetime):
+    def astimezone(self, tz=None):
+        raise AssertionError("a naive timestamp must not pass through the host zone")
+
+
+def test_a_naive_timestamp_is_labelled_as_utc_without_conversion():
+    stamp = _NaiveStamp(2026, 11, 24, 12)
+
+    assert _as_utc(stamp) == datetime(2026, 11, 24, 12, tzinfo=UTC)
 
 
 @pytest.mark.asyncio

@@ -18,6 +18,7 @@ import pytest
 
 import app.core.nats_broker as nats_broker_module
 from app.core.nats_broker import NatsTaskBroker, _NatsTaskPayload
+from tests.helpers.log_events import captured_log_events
 
 AUTH_TASK = "app.tasks.email.send_auth_email"
 SEQUENCE = 41
@@ -48,6 +49,14 @@ def _payload(name: str) -> bytes:
             "trace_context": {},
         }
     ).encode()
+
+
+def _erase_failed(error_type: str) -> dict:
+    return {
+        "event": "auth_email_message_erase_failed: error_type=%s",
+        "positional_args": (error_type,),
+        "log_level": "warning",
+    }
 
 
 def _worker(broker: NatsTaskBroker, message: AsyncMock) -> AsyncMock:
@@ -151,44 +160,36 @@ async def test_erase_failure_is_logged_by_type_only(failure: Exception) -> None:
     broker._js = js
     message = _message(_subject(broker, AUTH_TASK), _payload(AUTH_TASK))
 
-    # The exact call proves that neither the error text nor the stream sequence
-    # is logged; a rendered-text search would also match the log timestamp.
-    with patch.object(nats_broker_module._logger, "warning") as warning:
+    with captured_log_events(nats_broker_module, "_logger") as events:
         await broker._erase_auth_email_message(message)
 
-    warning.assert_called_once_with(
-        "auth_email_message_erase_failed: error_type=%s", type(failure).__name__
-    )
+    # The whole event: neither the error text nor the stream sequence is in it.
+    assert events == [_erase_failed(type(failure).__name__)]
 
 
-async def test_erase_without_jetstream_is_logged_and_skipped(
-    caplog: pytest.LogCaptureFixture,
-) -> None:
+async def test_erase_without_jetstream_is_logged_and_skipped() -> None:
     broker = NatsTaskBroker()
     broker._js = None
     message = _message(_subject(broker, AUTH_TASK), _payload(AUTH_TASK))
 
-    with caplog.at_level(logging.WARNING):
+    with captured_log_events(nats_broker_module, "_logger") as events:
         await broker._erase_auth_email_message(message)
 
-    assert "auth_email_message_erase_failed" in caplog.text
-    assert "JetStreamUnavailable" in caplog.text
+    assert events == [_erase_failed("JetStreamUnavailable")]
 
 
-async def test_message_without_sequence_metadata_is_logged_and_skipped(
-    caplog: pytest.LogCaptureFixture,
-) -> None:
+async def test_message_without_sequence_metadata_is_logged_and_skipped() -> None:
     broker = NatsTaskBroker()
     js = AsyncMock()
     broker._js = js
     message = _message(_subject(broker, AUTH_TASK), _payload(AUTH_TASK))
     message.metadata = SimpleNamespace(num_delivered=1)
 
-    with caplog.at_level(logging.WARNING):
+    with captured_log_events(nats_broker_module, "_logger") as events:
         await broker._erase_auth_email_message(message)
 
     js.delete_msg.assert_not_awaited()
-    assert "AttributeError" in caplog.text
+    assert events == [_erase_failed("AttributeError")]
 
 
 @pytest.mark.parametrize(
