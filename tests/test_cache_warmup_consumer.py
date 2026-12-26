@@ -50,7 +50,7 @@ async def test_anonymous_news_request_consumes_complete_warmed_page(
     await db_session.commit()
     await news_cache_version.reset(cache)
 
-    service = NewsService(uow_from_session(db_session), MagicMock())
+    service = NewsService(uow_from_session(db_session))
     expected = {
         locale: jsonable_encoder(await service.list_news(limit=20, locale=locale))
         for locale in ("ru", "en")
@@ -113,7 +113,6 @@ async def test_warm_news_preserves_service_pagination(has_more, cursor):
     with (
         patch("app.api.news._get_news_list_version", AsyncMock(return_value="v1")),
         patch("app.repositories.unit_of_work.uow_from_session"),
-        patch("app.services.vector_service.VectorService"),
         patch("app.services.news_service.NewsService") as service,
     ):
         service.return_value.list_news = AsyncMock(return_value=page)
@@ -132,7 +131,6 @@ async def test_warm_news_refreshes_only_stale_locale_in_the_supplied_cache():
     with (
         patch.object(cache_warmup.settings, "cache_warmup_max_age_seconds", 60),
         patch("app.repositories.unit_of_work.uow_from_session"),
-        patch("app.services.vector_service.VectorService"),
         patch("app.services.news_service.NewsService") as service,
     ):
         service.return_value.list_news = AsyncMock(
@@ -169,7 +167,6 @@ async def test_warm_news_does_not_publish_an_unsafe_database_context(tenant, byp
         with (
             patch("app.api.news._get_news_list_version", AsyncMock(return_value="v1")),
             patch("app.repositories.unit_of_work.uow_from_session"),
-            patch("app.services.vector_service.VectorService"),
             patch("app.services.news_service.NewsService") as service,
         ):
             service.return_value.list_news = AsyncMock(
@@ -235,7 +232,6 @@ async def test_startup_skips_system_event_warmup_for_auth_only_endpoint(
         patch("app.services.cache_warmup._warm_stats", new_callable=AsyncMock),
         patch("app.services.cache_warmup._warm_news", new_callable=AsyncMock),
         patch("app.services.event_service.EventService") as event_service,
-        patch("app.services.vector_service.VectorService"),
         patch("app.repositories.unit_of_work.uow_from_session"),
     ):
         settings.cache_warmup_enabled = True
