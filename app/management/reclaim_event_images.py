@@ -6,14 +6,20 @@ migration login. It reads that login from ``DATABASE_URL`` or
 ``DATABASE_URL_FILE``, never from an argument, and stops unless the connection
 proves that row-level security does not filter it.
 
-Without ``--delete`` nothing is changed. With it, the number shown by such a dry
-run has to be typed, or passed as ``--confirm`` when there is no terminal.
+Without ``--delete`` nothing is changed. Such a dry run prints a code made from
+the exact list it found. To delete, the number of objects has to be typed at a
+terminal, or that code passed as ``--confirm``; a list that has changed since has
+another code, and then nothing is deleted.
+
+The audit log names every object a run was about to delete, deleted or failed
+to delete. A run that cannot reach the object store stops at once.
 """
 
 from __future__ import annotations
 
 import argparse
 import asyncio
+import hashlib
 import sys
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -26,7 +32,6 @@ from app.core.config import settings
 from app.core.logging import configure_logging, get_logger
 from app.services.audit_service import get_secure_audit_service
 from app.services.event_image_cleanup import (
-    EVENT_IMAGE_PREFIX,
     find_unreferenced_event_images,
     is_referenced,
     why_references_cannot_be_trusted,
@@ -40,6 +45,8 @@ logger = get_logger(__name__)
 
 # Far above any real prefix: the whole of it is examined, not one batch.
 _LIST_LIMIT = 10_000_000
+# One object may refuse to go; several in a row mean the store is not deleting.
+_FAILURES_IN_A_ROW = 3
 _REFUSALS = {
     "row_security_active": (
         "row-level security filters this database login, so it cannot see every "
@@ -58,6 +65,9 @@ class ReclaimResult:
     deleted: int
     kept_now_referenced: int
     failed: int
+    not_attempted: int
+    # Why the run ended before the last object, if it did.
+    stopped_by: str | None
 
 
 def _build_parser() -> argparse.ArgumentParser:
@@ -69,8 +79,8 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--confirm",
-        type=int,
-        help="the number of objects a dry run showed (required without a terminal)",
+        metavar="CODE",
+        help="the code a dry run printed for its list (required without a terminal)",
     )
     parser.add_argument(
         "--list", action="store_true", help="print the key of every such object"
@@ -99,27 +109,32 @@ def _report(orphans: list[StoredObject], *, grace_hours: int, listing: bool) -> 
             print(f"  {stored.key}  {stored.size} bytes")
 
 
-def _confirmed(expected: int, given: int | None) -> bool:
-    if given is None:
-        if not sys.stdin.isatty():
-            print(
-                f"No terminal: pass --confirm {expected} to delete these objects.",
-                file=sys.stderr,
-            )
-            return False
-        answer = input(f"Type {expected} to delete these objects: ").strip()
-        given = int(answer) if answer.isdecimal() else None
-    if given != expected:
-        print(
-            f"Confirmation does not match the {expected} object(s) found. "
-            "Nothing was deleted.",
-            file=sys.stderr,
+def _list_code(orphans: list[StoredObject]) -> str:
+    """A short code for exactly this set of objects."""
+    keys = "\n".join(sorted(stored.key for stored in orphans))
+    return hashlib.sha256(keys.encode()).hexdigest()[:12]
+
+
+def _confirmed(orphans: list[StoredObject], code: str | None) -> bool:
+    if code is not None:
+        if code == _list_code(orphans):
+            return True
+        refusal = "This is not the list that code was made for."
+    elif not sys.stdin.isatty():
+        refusal = (
+            "No terminal: run without --delete first and pass the code it prints "
+            "as --confirm."
         )
-        return False
-    return True
+    else:
+        expected = len(orphans)
+        if input(f"Type {expected} to delete these objects: ").strip() == str(expected):
+            return True
+        refusal = f"Confirmation does not match the {expected} object(s) found."
+    print(f"{refusal} Nothing was deleted.", file=sys.stderr)
+    return False
 
 
-async def _record(db: AsyncSession, action: str, context: dict[str, int]) -> None:
+async def _record(db: AsyncSession, action: str, context: dict[str, object]) -> None:
     await get_secure_audit_service().create_log(
         db,
         resource_type="event_image_storage",
@@ -135,13 +150,20 @@ async def delete_orphans(
     orphans: list[StoredObject],
 ) -> ReclaimResult:
     """Delete one by one, asking the database again before each deletion."""
+    # The keys are recorded first: a run that is killed leaves them behind.
     await _record(
         db,
         "reclaim_started",
-        {"objects": len(orphans), "bytes": sum(item.size for item in orphans)},
+        {
+            "objects": len(orphans),
+            "bytes": sum(item.size for item in orphans),
+            "keys": [item.key for item in orphans],
+        },
     )
-    attempted: list[str] = []
-    kept = 0
+    deleted: list[str] = []
+    failed: list[str] = []
+    kept = failures_in_a_row = 0
+    stopped_by: str | None = None
     try:
         for stored in orphans:
             referenced = await is_referenced(db, stored)
@@ -149,34 +171,45 @@ async def delete_orphans(
             if referenced:
                 kept += 1
                 continue
-            attempted.append(stored.key)
-            await storage.delete_file(stored.key)
-            logger.info("event_image_reclaimed", key=stored.key, size=stored.size)
+            try:
+                await storage.delete_file(stored.key)
+                # The store may swallow a failed deletion, so look again.
+                remains = await storage.exists(stored.key)
+            except Exception as error:  # RZ-22-01-JUSTIFIED: stop, keep the record
+                failed.append(stored.key)
+                stopped_by = type(error).__name__
+                break
+            if remains:
+                failed.append(stored.key)
+                failures_in_a_row += 1
+                if failures_in_a_row == _FAILURES_IN_A_ROW:
+                    stopped_by = "repeated_failure"
+                    break
+            else:
+                failures_in_a_row = 0
+                deleted.append(stored.key)
+                logger.info("event_image_reclaimed", key=stored.key, size=stored.size)
     finally:
-        # The object store may swallow a failed deletion, so look again.
-        remaining = {
-            item.key
-            for item in await storage.list_objects(
-                EVENT_IMAGE_PREFIX, limit=_LIST_LIMIT
-            )
+        result = ReclaimResult(
+            deleted=len(deleted),
+            kept_now_referenced=kept,
+            failed=len(failed),
+            not_attempted=len(orphans) - len(deleted) - len(failed) - kept,
+            stopped_by=stopped_by,
+        )
+        counts = {
+            "deleted": result.deleted,
+            "kept_now_referenced": result.kept_now_referenced,
+            "failed": result.failed,
+            "not_attempted": result.not_attempted,
         }
-        failed = sum(key in remaining for key in attempted)
-        result = ReclaimResult(len(attempted) - failed, kept, failed)
+        # Logged first: the database may be what failed.
+        logger.info("event_image_reclaim_finished", stopped_by=stopped_by, **counts)
         await db.rollback()
         await _record(
             db,
             "reclaim_finished",
-            {
-                "deleted": result.deleted,
-                "kept_now_referenced": result.kept_now_referenced,
-                "failed": result.failed,
-            },
-        )
-        logger.info(
-            "event_image_reclaim_finished",
-            deleted=result.deleted,
-            kept_now_referenced=result.kept_now_referenced,
-            failed=result.failed,
+            {**counts, "deleted_keys": deleted, "failed_keys": failed},
         )
     return result
 
@@ -201,17 +234,29 @@ async def run(
     await db.commit()
     _report(orphans, grace_hours=args.grace_hours, listing=args.list)
     if not args.delete:
+        if orphans:
+            print(
+                "To delete exactly these objects without a terminal, run again with: "
+                f"--grace-hours {args.grace_hours} --delete --confirm "
+                f"{_list_code(orphans)}"
+            )
         print("Dry run: nothing was deleted.")
         return 0
     if not orphans:
         return 0
-    if not _confirmed(len(orphans), args.confirm):
+    if not _confirmed(orphans, args.confirm):
         return 1
     result = await delete_orphans(db, storage, orphans)
     print(
         f"Deleted {result.deleted} object(s); kept {result.kept_now_referenced} "
         f"referenced since the report; {result.failed} could not be deleted."
     )
+    if result.stopped_by is not None:
+        print(
+            f"Stopped early ({result.stopped_by}): {result.not_attempted} object(s) "
+            "were not attempted.",
+            file=sys.stderr,
+        )
     return 1 if result.failed else 0
 
 

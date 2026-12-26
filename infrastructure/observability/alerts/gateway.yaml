@@ -45,7 +45,8 @@ groups:
   - name: maintenance.rules
     rules:
       # The daily cleanup of event uploads refuses under row-level security, so
-      # unused images pile up until an operator runs the reclaim command.
+      # unused images pile up until an operator runs the reclaim command. It
+      # counts a refusal only while an old upload looks unused.
       - alert: EventImageCleanupRefused
         expr: sum by (job) (increase(periodic_task_event_image_cleanup_errors_total[25h])) > 0
         for: 15m

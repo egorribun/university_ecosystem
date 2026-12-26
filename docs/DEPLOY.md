@@ -625,6 +625,7 @@ Workflow проверяет эти права до мутаций и прину�
 
 - `/metrics` публикует счётчики и гистограммы для фоновых очисток:
   - `periodic_task_email_change_cleanup_*` — очистка токенов смены адреса электронной почты.
+  - `periodic_task_event_image_cleanup_*` — удаление неиспользуемых изображений событий.
   - `periodic_task_mfa_challenge_cleanup_*` — удаление просроченных и потреблённых MFA-челленджей.
   - `periodic_task_password_reset_cleanup_*` — очистка токенов восстановления пароля.
   - `periodic_task_privacy_cleanup_*` — очистка артефактов приватности.
@@ -969,7 +970,7 @@ API запускает один почасовой планировщик (`app/
 Окна хранения настраиваются (`NOTIFICATIONS_RETENTION_DAYS`, `NOTIFICATION_QUEUE_DEAD_LETTER_RETENTION_DAYS`, `PASSWORD_RESET_CLEANUP_RETENTION_MINUTES`, `EMAIL_CHANGE_CLEANUP_RETENTION_MINUTES`, `MFA_CHALLENGE_CLEANUP_GRACE_PERIOD_SECONDS`, `SESSION_RETENTION_DAYS`, `EVENT_IMAGE_ORPHAN_RETENTION_HOURS`, ...).
 Задачи с точкой входа модуля можно запустить вручную, например `python -m app.services.session_cleanup` или `python -m app.services.mfa_challenge_cleanup`.
 Следите за метриками `periodic_task_*_runs_total`, `_errors_total` и `_deleted_total` для задач, которые их публикуют (см. [Метрики фоновых задач](#метрики-фоновых-задач)).
-Очистка изображений событий под рабочими ролями базы данных, которые фильтрует row-level security, ничего не удаляет: она пишет в лог `event_image_cleanup_refused` и увеличивает `periodic_task_event_image_cleanup_errors_total` (`event_image_orphans_removed` — строка запуска, который удаляет). Чтобы освободить место, запустите `python -m app.management.reclaim_event_images` с учётной записью миграций ([хранение изображений событий](runbooks/event-image-retention.md#reclaiming-by-hand), на английском).
+Очистка изображений событий под рабочими ролями базы данных, которые фильтрует row-level security, ничего не удаляет: пока какая-то старая загрузка выглядит неиспользуемой, она пишет в лог `event_image_cleanup_refused` и увеличивает `periodic_task_event_image_cleanup_errors_total` (`event_image_orphans_removed` — строка запуска, который удаляет). Чтобы освободить место, запустите `python -m app.management.reclaim_event_images` с учётной записью миграций ([хранение изображений событий](runbooks/event-image-retention.md#reclaiming-by-hand), на английском).
 
 Успешный logout и операции отзыва сессий помечают существующие строки сессий полем `revoked_at`, а не удаляют их сразу. `/auth/sessions` отфильтровывает отозванные строки. Плановая или ручная очистка сессий удаляет истёкшие или отозванные строки; наличие отозванной строки само по себе не означает, что отзыв не сработал.
 

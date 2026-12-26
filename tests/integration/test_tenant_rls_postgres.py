@@ -2173,13 +2173,14 @@ async def test_notification_cleanup_preserves_claims_under_active_rls(
 async def test_event_image_cleanup_retains_rls_hidden_legacy_reference(
     rls_schema: SimpleNamespace,
     monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
     """A tenant-filtered absence cannot authorize deletion of shared artwork."""
     from unittest.mock import AsyncMock
 
     from app.core.db.listeners import register_tenant_listeners
     from app.management import reclaim_event_images
-    from app.services import content_media
+    from app.services import content_media, event_image_cleanup
     from app.services.event_image_cleanup import cleanup_orphan_event_images
     from app.services.storage import S3Storage, StoredObject
 
@@ -2214,8 +2215,14 @@ async def test_event_image_cleanup_retains_rls_hidden_legacy_reference(
         hide_parameters=True,
         connect_args={"timeout": 5},
     )
+    # The daily job reads every table, as the runtime roles may in production.
+    reader = f'pg_read_all_data FROM "{rls_schema.ordinary.username}"'
     try:
         with admin.begin() as connection:
+            connection.exec_driver_sql(
+                f'GRANT pg_read_all_data TO "{rls_schema.ordinary.username}" '
+                "WITH INHERIT TRUE"
+            )
             # Model the committed owner replacement and a supported legacy alias.
             for event_id, tenant, image in (
                 (owner_id, _TENANT_A, None),
@@ -2336,6 +2343,33 @@ async def test_event_image_cleanup_retains_rls_hidden_legacy_reference(
             async def delete_file(self, file_url: str) -> None:
                 stored.remove(file_url)
 
+            async def exists(self, file_url: str) -> bool:
+                return file_url in stored
+
+        # A text or JSON column that only a migration knows must not be missed.
+        with admin.connect() as connection:
+            in_database = set(
+                connection.scalars(
+                    sa.text(
+                        "SELECT c.relname || '.' || a.attname FROM pg_attribute a "
+                        "JOIN pg_class c ON c.oid = a.attrelid "
+                        "JOIN pg_type t ON t.oid = a.atttypid "
+                        "WHERE c.relnamespace = 'public'::regnamespace "
+                        "AND c.relkind IN ('r', 'p') AND NOT c.relispartition "
+                        "AND a.attnum > 0 AND NOT a.attisdropped "
+                        "AND (t.typname IN ('text', 'json', 'jsonb', '_text', "
+                        "'_varchar') OR (t.typname IN ('varchar', 'bpchar') "
+                        "AND (a.atttypmod < 0 OR a.atttypmod - 4 >= 79)))"
+                    )
+                )
+            )
+        searched = {
+            f"{table.name}.{column.name}"
+            for table, columns in event_image_cleanup._reference_tables("postgresql")
+            for column in columns
+        }
+        assert in_database - searched - event_image_cleanup._NOT_SEARCHED == set()
+
         with admin.begin() as connection:
             connection.execute(
                 sa.text(
@@ -2357,9 +2391,16 @@ async def test_event_image_cleanup_retains_rls_hidden_legacy_reference(
                     "tenant": _TENANT_B,
                 },
             )
-        arguments = reclaim_event_images._build_parser().parse_args(
-            ["--delete", "--confirm", "1"]
-        )
+        parse = reclaim_event_images._build_parser().parse_args
+        async with async_sessionmaker(admin_engine)() as session:
+            assert (
+                await reclaim_event_images.run(
+                    parse([]), session, _Uploads(), now=dt.datetime.now(dt.UTC)
+                )
+                == 0
+            )
+        code = capsys.readouterr().out.split("--delete --confirm ")[1].split()[0]
+        arguments = parse(["--delete", "--confirm", code])
         for tenant in (_TENANT_A, _TENANT_B, None):
             tenant_token = tenant_id_ctx.set(str(tenant) if tenant else "")
             try:
@@ -2398,6 +2439,7 @@ async def test_event_image_cleanup_retains_rls_hidden_legacy_reference(
         await engine.dispose()
         await admin_engine.dispose()
         with admin.begin() as connection:
+            connection.exec_driver_sql(f"REVOKE {reader}")
             connection.execute(
                 sa.text("DELETE FROM events WHERE id IN (:a, :b)"),
                 {"a": owner_id, "b": reference_id},

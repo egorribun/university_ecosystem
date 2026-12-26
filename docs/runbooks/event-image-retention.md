@@ -27,12 +27,13 @@ mandatory when the current session already has complete visibility.
 ## Daily cleanup of abandoned uploads
 
 The daily task over `tmp/event_images/` follows the same boundary. Before it
-deletes anything it requires `row_security_active('events')` to be false and at
-least one visible event. Otherwise it keeps every object, logs
-`event_image_cleanup_refused` with the reason and the number of old candidates,
-and counts `periodic_task_event_image_cleanup_errors_total`. A tenant setting
-such as `MVP_TENANT_ID` does not lift the refusal: rows of another tenant or
-without a tenant stay hidden.
+deletes anything it requires `row_security_active` to be false for every table it
+searches and at least one visible event. Otherwise it keeps every object. While
+some old upload is mentioned in no row that it can see, it also logs
+`event_image_cleanup_refused` with the reason and the number of such uploads and
+counts `periodic_task_event_image_cleanup_errors_total`; while every old upload
+is visibly in use it stays quiet. A tenant setting such as `MVP_TENANT_ID` does
+not lift the refusal: rows of another tenant or without a tenant stay hidden.
 
 ## Operational consequence
 
@@ -75,18 +76,28 @@ docker compose --profile prod -f docker-compose.yml -f docker-compose.go.yml -f 
 
 - The command first proves that row-level security does not filter the login and
   that at least one event is visible. Otherwise it stops and changes nothing.
-- Without options it only reports the number, size and oldest upload. `--list`
-  prints the keys.
+- Without options it only reports the number, size and oldest upload, and prints
+  a code made from the exact list. `--list` prints the keys.
 - `--delete` removes them after you type the reported number. Without a terminal
-  (`run -T`) pass it as `--confirm <number>`; a different number deletes nothing.
+  (`run -T`) pass the printed code, `--delete --confirm <code>`, with the same
+  `--grace-hours`. If the list is no longer the one the code was made for,
+  nothing is deleted: run the report again.
 - `--grace-hours` (default `EVENT_IMAGE_ORPHAN_RETENTION_HOURS`, at least 1)
   leaves younger uploads alone, because their event may not be saved yet.
-- An image counts as used while its name appears in an address or in the text of
-  a news item, an event, an event file or a story.
+- An image counts as used while its name appears in any text or JSON column of
+  the database: addresses and texts of events, event files, news and stories,
+  comments, chat messages, profiles, notifications, queued events. The one text
+  left out that could hold a name is the audit record of this command. In doubt
+  an image is kept, so one that only an old message or log row names stays.
 - Before each deletion it asks the database again and keeps an object that is
-  now mentioned. A failing query stops the run. The number of deleted, kept
-  and failed objects goes to the log and, with the start of the run, to the audit
-  log (`event_image_storage`).
+  now mentioned, and after it asks the object store whether the object is gone.
+  The run stops when the store does not answer, when three deletions in a row
+  have no effect, or when a query fails; it then exits with code 1.
+- The audit log (`resource_type = 'event_image_storage'` in `data_access_logs`)
+  keeps what the container output does not: `reclaim_started` lists the keys
+  about to be deleted, `reclaim_finished` the deleted and the failed keys and the
+  number not attempted. A key listed as failed may or may not be gone. Log
+  lines can mask digit runs inside a key; take keys from the audit record.
 
 The database URL is read from `DATABASE_URL_FILE` or `DATABASE_URL`; never pass
 it as an argument. An event saved between the last check and the deletion of its

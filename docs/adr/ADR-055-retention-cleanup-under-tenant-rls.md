@@ -57,8 +57,9 @@ rule and also refuses to delete while no event is visible. Details and operator 
   unfiltered visibility. For event uploads that is the operator command
   `python -m app.management.reclaim_event_images`: it reads the migration login
   from the environment, proves that row-level security does not filter it, only
-  reports unless the shown number is confirmed, asks again before each deletion
-  and records the run in the audit log. It is never scheduled or reachable over
+  reports unless the shown list is confirmed (its number at a terminal, otherwise
+  its code), asks again before each deletion and records the run and its keys in
+  the audit log. It is never scheduled or reachable over
   HTTP. Do not add an age-only bucket lifecycle rule for event images: old
   objects can still have live references.
 - The reference check and the storage deletion are not atomic. Concurrent
