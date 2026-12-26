@@ -71511,6 +71511,8 @@ _GQLGONE_REVERSALS = {
 
 
 def _gqlgone_source_predecessor(path: str, actual: bytes) -> bytes:
+    # The newer secerrgone layer restores its exact predecessor first.
+    actual = _secerrgone_source_if_current(path, actual)
     pins = _GQLGONE_PINS.get(path)
     if isinstance(actual, _ProjectedDigest) or pins is None:
         return actual
@@ -71530,6 +71532,8 @@ def _gqlgone_source_predecessor(path: str, actual: bytes) -> bytes:
 
 
 def _gqlgone_source_if_current(path: str, actual: bytes) -> bytes:
+    # The newer secerrgone layer restores its exact predecessor first.
+    actual = _secerrgone_source_if_current(path, actual)
     if (
         not isinstance(actual, _ProjectedDigest)
         and path in _GQLGONE_PINS
@@ -71540,7 +71544,8 @@ def _gqlgone_source_if_current(path: str, actual: bytes) -> bytes:
 
 
 def _gqlgone_live_bytes(path: str) -> bytes:
-    return (_CLEANUP1212_ROOT / path).read_bytes()
+    # The newer secerrgone layer restores its predecessor first.
+    return _secerrgone_source_if_current(path, (_CLEANUP1212_ROOT / path).read_bytes())
 
 
 def test_gqlgone_restores_exact_predecessors() -> None:
@@ -71587,3 +71592,135 @@ def test_gqlgone_structural_checks_decide_for_a_pinned_edit(
     )
     with pytest.raises(AssertionError, match="SHA-256 changed"):
         _gqlgone_source_predecessor(path, changed)
+
+
+# The class SecurityError lost its last user with the GraphQL code and is
+# removed. No line that carries an identity changes. This newest layer heads the
+# source chain and gives every older layer the exact previous bytes.
+# path -> (exact predecessor digest, exact current digest)
+_SECERRGONE_PINS = {
+    "app/auth/security.py": (
+        bytes.fromhex(
+            "ea 3b c4 70 3a 7e b9 4b f6 de df 83 c1 71 59 32"
+            " 78 c5 98 11 c1 e2 52 e6 53 dc f9 6b 93 85 18 da"
+        ),
+        bytes.fromhex(
+            "fe e7 02 08 18 ec 0c 30 b4 77 6d 8e ce 21 82 ef"
+            " 54 e7 80 5f f7 e4 06 0c eb 8b ce 3c 3a 7a e1 26"
+        ),
+    ),
+}
+# path -> (current fragment, predecessor fragment) pairs, applied in order.
+_SECERRGONE_REVERSALS = {
+    "app/auth/security.py": (
+        (
+            (b"_register_fork_reset()\n\n"),
+            (
+                b"_register_fork_reset()\n"
+                b"\n"
+                b"\n"
+                b"class SecurityError(Exception):\n"
+                b'    """Base class for security-related errors."""\n'
+                b"\n"
+                b"    pass\n"
+                b"\n"
+            ),
+        ),
+    ),
+}
+
+
+def _secerrgone_source_predecessor(path: str, actual: bytes) -> bytes:
+    pins = _SECERRGONE_PINS.get(path)
+    if isinstance(actual, _ProjectedDigest) or pins is None:
+        return actual
+    previous, current = pins
+    digest = hashlib.sha256(actual).digest()
+    if digest == previous:
+        return actual
+    message = f"conditional disposition source file SHA-256 changed: {path}"
+    assert digest == current, message
+    restored = actual
+    for current_fragment, predecessor_fragment in _SECERRGONE_REVERSALS[path]:
+        assert restored.count(current_fragment) == 1, message
+        assert restored.count(predecessor_fragment) == 0, message
+        restored = restored.replace(current_fragment, predecessor_fragment, 1)
+    assert hashlib.sha256(restored).digest() == previous, message
+    return restored
+
+
+def _secerrgone_source_if_current(path: str, actual: bytes) -> bytes:
+    if (
+        not isinstance(actual, _ProjectedDigest)
+        and path in _SECERRGONE_PINS
+        and hashlib.sha256(actual).digest() == _SECERRGONE_PINS[path][1]
+    ):
+        return _secerrgone_source_predecessor(path, actual)
+    return actual
+
+
+def _secerrgone_live_bytes(path: str) -> bytes:
+    return (_CLEANUP1212_ROOT / path).read_bytes()
+
+
+def test_secerrgone_restores_the_exact_predecessors() -> None:
+    for path, (previous, current) in _SECERRGONE_PINS.items():
+        live = _secerrgone_live_bytes(path)
+        assert hashlib.sha256(live).digest() == current
+        restored = _secerrgone_source_predecessor(path, live)
+        assert hashlib.sha256(restored).digest() == previous
+        assert _secerrgone_source_predecessor(path, restored) == restored
+        assert _secerrgone_source_if_current(path, live) == restored
+        assert _secerrgone_source_if_current(path, restored) == restored
+        # An unknown generation passes through to the older layers unchanged.
+        assert _secerrgone_source_if_current(path, live + b"\n") == live + b"\n"
+    assert _secerrgone_source_predecessor("unrelated", b"same") == b"same"
+    assert _secerrgone_source_if_current("unrelated", b"same") == b"same"
+
+
+def test_secerrgone_layer_heads_the_source_chain() -> None:
+    # Every older layer sees the previous generation whatever path reaches it.
+    for path in _SECERRGONE_PINS:
+        live = _secerrgone_live_bytes(path)
+        restored = _secerrgone_source_predecessor(path, live)
+        assert restored != live
+        for layer in (
+            _gqlgone_source_if_current,
+            _gqlgone_source_predecessor,
+            _kindedge_source_if_current,
+            _kindedge_source_predecessor,
+        ):
+            assert layer(path, live) == layer(path, restored)
+
+
+@pytest.mark.parametrize(
+    ("path", "index"),
+    [
+        (path, index)
+        for path in sorted(_SECERRGONE_REVERSALS)
+        for index in range(len(_SECERRGONE_REVERSALS[path]))
+    ],
+)
+@pytest.mark.parametrize("mutation", ["duplicate", "missing", "moved"])
+def test_secerrgone_structural_checks_decide_for_a_pinned_edit(
+    path: str, index: int, mutation: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    actual = _secerrgone_live_bytes(path)
+    current_fragment, predecessor_fragment = _SECERRGONE_REVERSALS[path][index]
+    assert actual.count(current_fragment) == 1
+    if mutation == "duplicate":
+        changed = actual.replace(current_fragment, current_fragment * 2, 1)
+    elif mutation == "missing":
+        changed = actual.replace(current_fragment, b"", 1)
+    else:
+        changed = actual.replace(current_fragment, predecessor_fragment, 1)
+        changed += current_fragment
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _secerrgone_source_predecessor(path, changed)
+    previous, _ = _SECERRGONE_PINS[path]
+    # Pin the edited bytes as current so only the fragment checks decide.
+    monkeypatch.setitem(
+        _SECERRGONE_PINS, path, (previous, hashlib.sha256(changed).digest())
+    )
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _secerrgone_source_predecessor(path, changed)

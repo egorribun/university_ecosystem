@@ -1522,11 +1522,6 @@ def _mock_security_module(decode_token_val):
         original = sys.modules.get("app.auth.security")
         mock_module = ModuleType("app.auth.security")
         mock_module.decode_token = decode_token_val
-
-        class SecurityError(Exception):
-            pass
-
-        mock_module.SecurityError = SecurityError
         sys.modules["app.auth.security"] = mock_module
         try:
             yield

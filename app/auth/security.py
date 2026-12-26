@@ -122,12 +122,6 @@ def _register_fork_reset(os_module: ModuleType = os) -> None:
 _register_fork_reset()
 
 
-class SecurityError(Exception):
-    """Base class for security-related errors."""
-
-    pass
-
-
 class PasswordPolicyError(ValueError):
     """A new password the policy or the breach check rejected.
 
