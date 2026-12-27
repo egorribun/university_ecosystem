@@ -441,6 +441,14 @@ run against the rendered output. The release is admissible only when all images
 are digest pinned, all containers use `Always`, all resources have CPU/memory
 limits, no inline Secret is rendered, and policy reports contain no failures.
 
+Upgrading from 1.0.x: the migration Job and the partition-maintenance CronJob now
+reach TCP 5432 only on pods labelled `app.kubernetes.io/name=postgresql`, as the
+backend does; before, they reached any address. With a database outside the
+cluster, let your own NetworkPolicy that admits it also select the pods labelled
+`app.kubernetes.io/component=migration` and
+`app.kubernetes.io/component=partition-maintenance` before you upgrade, or the
+pre-upgrade migration Job cannot connect and the upgrade fails.
+
 After the migration preflight and backup gate:
 
 ```powershell
