@@ -21,7 +21,7 @@ import {
 } from "@/utils/sanitizeArticleHtml"
 import { lexArticle } from "@/utils/articleLexer"
 import { escapeTextAngles } from "@/utils/htmlTags"
-import { getRawHtmlTag, matchRawHtmlTags } from "@/utils/rawHtmlTags"
+import { getRawHtmlTag, matchRawHtmlTags, MAX_ARTICLE_NESTING } from "@/utils/rawHtmlTags"
 import { ensureWasmSanitizerInitialized } from "@/utils/wasmSanitizer"
 import { NewsTableOfContents } from "./NewsTableOfContents"
 import useMediaQuery from "@/hooks/useMediaQuery"
@@ -248,10 +248,14 @@ function SanitizedRawElement({
   return <>{children}</>
 }
 
-/** Renders `tokens` from `from` up to `to`; `closes` pairs the raw tags of all of them. */
+/**
+ * Renders `tokens` from `from` up to `to`, `depth` elements down; `closes` pairs
+ * the raw tags of all of them.
+ */
 function renderInlineTokens(
   tokens: readonly Token[],
   path: string,
+  depth = 0,
   closes = matchRawHtmlTags(tokens),
   from = 0,
   to = tokens.length
@@ -267,9 +271,12 @@ function renderInlineTokens(
       const tag = getRawHtmlTag(html.raw)
       const closeIndex = closes.get(index)
       if (tag && closeIndex !== undefined) {
+        const dropped = DROPPED_RAW_CONTENT_TAGS.has(tag.name)
+        // Past the limit a tag adds no element: what it encloses follows in place.
+        if (!dropped && depth >= MAX_ARTICLE_NESTING) continue
         // The enclosed Markdown renders as React nodes; it is never sent to the sanitizer as HTML.
-        if (!DROPPED_RAW_CONTENT_TAGS.has(tag.name)) {
-          const children = renderInlineTokens(tokens, key, closes, index + 1, closeIndex)
+        if (!dropped) {
+          const children = renderInlineTokens(tokens, key, depth + 1, closes, index + 1, closeIndex)
           parts.push(
             <SanitizedRawElement key={`${key}-${html.raw}`} openSource={html.raw} name={tag.name}>
               {children}
@@ -296,14 +303,20 @@ function renderInlineTokens(
         break
       case "strong":
         parts.push(
-          <strong key={key}>{renderInlineTokens((token as Tokens.Strong).tokens, key)}</strong>
+          <strong key={key}>
+            {renderInlineTokens((token as Tokens.Strong).tokens, key, depth + 1)}
+          </strong>
         )
         break
       case "em":
-        parts.push(<em key={key}>{renderInlineTokens((token as Tokens.Em).tokens, key)}</em>)
+        parts.push(
+          <em key={key}>{renderInlineTokens((token as Tokens.Em).tokens, key, depth + 1)}</em>
+        )
         break
       case "del":
-        parts.push(<del key={key}>{renderInlineTokens((token as Tokens.Del).tokens, key)}</del>)
+        parts.push(
+          <del key={key}>{renderInlineTokens((token as Tokens.Del).tokens, key, depth + 1)}</del>
+        )
         break
       case "codespan":
         parts.push(<code key={key}>{(token as Tokens.Codespan).text}</code>)
@@ -314,7 +327,7 @@ function renderInlineTokens(
       case "link": {
         const link = token as Tokens.Link
         const href = sanitizeArticleUrl("href", link.href)
-        const children = renderInlineTokens(link.tokens, key)
+        const children = renderInlineTokens(link.tokens, key, depth + 1)
         parts.push(
           href ? (
             <a

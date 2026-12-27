@@ -1,5 +1,11 @@
 import type { Token } from "marked"
 
+/**
+ * Deeper than this, an article body adds no formatting. The lexer, this renderer
+ * and React recurse once per level, and a few thousand levels overflow the stack.
+ */
+export const MAX_ARTICLE_NESTING = 100
+
 const RAW_VOID_TAGS = new Set([
   "area",
   "base",
