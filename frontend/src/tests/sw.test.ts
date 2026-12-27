@@ -429,7 +429,7 @@ describe("background sync integration", () => {
     const waitUntil = createWaitUntil()
 
     const syncEvent = Object.assign(new Event("sync"), {
-      tag: syncTags.navigation,
+      tag: syncTags.offlineMutations,
       waitUntil,
     }) as SyncEvent
 
