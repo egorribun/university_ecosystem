@@ -1220,6 +1220,7 @@ def test_a_confirmation_asks_the_postgres_tests_first(monkeypatch) -> None:
         "max_children": 4,
         "confirmation_report": Path("postgres-pass-rounds.json"),
         "box_seconds": 600,
+        "confirm_kills": True,
     }
     assert runs[1]["mutant_names"] == ["app.a.fn__mutmut_2"]
     assert runs[1]["confirmation_report"] == Path("confirmation.json")
@@ -1377,6 +1378,150 @@ def test_a_confirmation_without_covered_modules_loads_nothing(
     )
 
     assert run_module._ask_postgres_tests(args) == (args.mutant_names, 2400)
+
+
+def test_ask_postgres_tests_prints_one_line_when_no_survivor_has_a_postgres_test(
+    tmp_path, monkeypatch, capsys
+) -> None:
+    args = SimpleNamespace(
+        mutant_names=("app.a.fn__mutmut_1",),
+        box_seconds=2400,
+        confirm_survivors=tmp_path / "confirmation.json",
+    )
+    monkeypatch.setattr(
+        run_module.mutmut_postgres_pass, "candidates", lambda _names: []
+    )
+    monkeypatch.setattr(
+        run_module, "_load_mutmut_cli", lambda: pytest.fail("mutmut not needed")
+    )
+
+    assert run_module._ask_postgres_tests(args) == (args.mutant_names, 2400)
+    assert capsys.readouterr().out.splitlines() == [
+        "    PostgreSQL tests: no survivor has a PostgreSQL test"
+    ]
+
+
+@pytest.mark.parametrize("via_env", [False, True])
+def test_run_mutmut_from_stats_enables_confirm_kills_and_zero_late_window(
+    tmp_path, monkeypatch, via_env: bool
+) -> None:
+    _write_complete_stats(tmp_path)
+    monkeypatch.chdir(tmp_path)
+    if via_env:
+        monkeypatch.setenv(
+            run_module.mutmut_postgres_pass.TEMPLATE_ENV, "test_template"
+        )
+    else:
+        monkeypatch.delenv(run_module.mutmut_postgres_pass.TEMPLATE_ENV, raising=False)
+    cli = _pool_cli(meta=_Meta({"app.alpha__mutmut_1": 0}))
+
+    run_mutmut_from_stats(
+        mutant_names=("app.alpha__mutmut_1",),
+        max_children=1,
+        mutmut_cli=cli,
+        confirm_kills=not via_env,
+    )
+
+    pool = cli.seen.pools[0]
+    assert pool._confirm_kills is True
+    assert pool._late_worker_seconds == 0.0
+
+
+@pytest.mark.parametrize("raise_in_test", [False, True])
+def test_cleanup_failure_discards_verdict_files_and_tolerates_broken_stderr(
+    tmp_path, monkeypatch, raise_in_test: bool
+) -> None:
+    from scripts.mutmut_controlled_runner import CallFailure, ExceptionSignature
+
+    _write_complete_stats(tmp_path)
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv(run_module._AUTO_DATABASE_URL_ENV, raising=False)
+    monkeypatch.delenv(run_module._AUTO_DATABASE_DIR_ENV, raising=False)
+    monkeypatch.delenv(run_module._DATABASE_MODE_ENV, raising=False)
+    parent_pid = os.getpid()
+    results: list[int] = []
+    seen_stores: dict[str, Any] = {}
+
+    class _BrokenStderr:
+        def write(self, _text: str) -> int:
+            raise BrokenPipeError("closed")
+
+        def flush(self) -> None:
+            raise BrokenPipeError("closed")
+
+    monkeypatch.setattr(run_module.sys, "stderr", _BrokenStderr())
+
+    def fail_cleanup(_database_dir) -> None:
+        raise OSError("drop worker db failed")
+
+    monkeypatch.setattr(run_module, "_cleanup_mutation_child_resources", fail_cleanup)
+
+    def fake_judged(run_tests, runner, **kwargs) -> int:
+        fixture_store = kwargs["fixture_errors"]
+        call_store = kwargs["call_failures"]
+        seen_stores["fixture"] = fixture_store
+        seen_stores["call"] = call_store
+        fixture_store.write(
+            kwargs["mutant_name"], [("tests/test_fn.py::test_fn", "setup", "OSError")]
+        )
+        call_store.write(
+            kwargs["mutant_name"],
+            CallFailure(
+                nodeid="tests/test_fn.py::test_fn",
+                signature=ExceptionSignature(
+                    exc_type="builtins.AssertionError",
+                    place=("tests/test_fn.py", "test_fn", 1),
+                ),
+            ),
+        )
+        if raise_in_test:
+            raise RuntimeError("worker crashed")
+        return 1
+
+    monkeypatch.setattr(run_module, "run_judged_tests", fake_judged)
+
+    class Runner:
+        def __init__(self) -> None:
+            self._pytest_add_cli_args: list[str] = []
+
+        def list_all_tests(self) -> None:
+            return None
+
+        def run_forced_fail(self) -> int:
+            return 1
+
+        def execute_pytest(self, params) -> int:
+            return 1
+
+        def run_tests(self, *, mutant_name, tests) -> int:
+            return 1
+
+    def execute(names, max_children) -> None:
+        pool = cli.get_mutant_runner(max_children)
+        cli.seen.pools.append(pool)
+        with monkeypatch.context() as child:
+            child.setattr(run_module.os, "getpid", lambda: parent_pid + 10_000)
+            results.append(Runner().run_tests(mutant_name=names[0], tests=()))
+        seen_stores["fixture_after"] = seen_stores["fixture"].read(names[0])
+        seen_stores["call_after"] = seen_stores["call"].read(names[0])
+
+    cli = SimpleNamespace(
+        config=lambda: SimpleNamespace(
+            process_isolation="fork", timeout_constant=6.0, timeout_multiplier=15.0
+        ),
+        PytestRunner=Runner,
+        get_mutant_runner=lambda max_workers: _Pool(max_workers, {}),
+        _run=execute,
+        seen=SimpleNamespace(pools=[]),
+    )
+
+    run_mutmut_from_stats(
+        mutant_names=("app.fn__mutmut_1",), max_children=1, mutmut_cli=cli
+    )
+
+    assert results == [UNJUDGED_EXIT_CODE]
+    assert seen_stores["fixture_after"] is None
+    assert seen_stores["call_after"] is None
 
 
 def test_a_postgres_worker_is_rebound_to_its_copy_and_drops_it(monkeypatch) -> None:

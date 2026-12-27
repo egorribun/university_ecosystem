@@ -927,31 +927,100 @@ def test_restore_survivors_does_not_save_when_all_mutants_are_killed() -> None:
     assert data.saved == 0
 
 
-def test_run_postgres_pass_respects_smaller_box_seconds_and_minimum_one_second(
+def test_run_postgres_pass_respects_smaller_box_seconds_and_skips_when_exhausted(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     data = _Data([_KILLED_NAME])
     confirm, runs = _arrange_pass(monkeypatch, tmp_path, data)
     clock = iter([100.0, 120.0, 100.0, 900.0])
     monkeypatch.setattr(pg.time, "monotonic", lambda: next(clock))
+    report = tmp_path / "confirmation.json"
 
     pg.run_postgres_pass(
         [_KILLED_NAME],
         cli=_Cli(data),
         confirm=confirm,
         box_seconds=120,
-        report_path=tmp_path / "confirmation.json",
+        report_path=report,
     )
-    pg.run_postgres_pass(
-        [_KILLED_NAME],
-        cli=_Cli(data),
-        confirm=confirm,
-        box_seconds=120,
-        report_path=tmp_path / "confirmation.json",
-    )
-
     assert runs[0][1] == 100
-    assert runs[1][1] == 1
+
+    exhausted_dir = tmp_path / "exhausted"
+    exhausted_dir.mkdir()
+    exhausted_data = _Data([_KILLED_NAME])
+    exhausted_confirm, exhausted_runs = _arrange_pass(
+        monkeypatch, exhausted_dir, exhausted_data
+    )
+    exhausted_report = exhausted_dir / "confirmation.json"
+    survivors = pg.run_postgres_pass(
+        [_KILLED_NAME],
+        cli=_Cli(exhausted_data),
+        confirm=exhausted_confirm,
+        box_seconds=120,
+        report_path=exhausted_report,
+    )
+
+    assert exhausted_runs == []
+    assert survivors == [_KILLED_NAME]
+    assert exhausted_data.exit_code_by_key == {_KILLED_NAME: 0}
+    assert _outcomes(exhausted_report) == {
+        "schema_version": 1,
+        "selected": [_KILLED_NAME],
+        "killed": [],
+        "survived": [],
+        "no_verdict": [_KILLED_NAME],
+        "unrun": {
+            _KILLED_NAME: {
+                "tests": 1,
+                "seconds": sum(pg.POSTGRES_TESTS[_FUNCTION].values()),
+            }
+        },
+    }
+
+
+def test_unjudged_postgres_verdict_is_restored_as_no_verdict_and_unrun(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    data = _Data([_KILLED_NAME])
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "mutants").mkdir()
+    (tmp_path / "mutants" / "mutmut-stats.json").write_bytes(b"full map")
+
+    class _Server:
+        def __enter__(self) -> str:
+            return _SERVER
+
+        def __exit__(self, *_error: object) -> None:
+            return None
+
+    def confirm(_names: list[str], _seconds: int, pg_report: Path) -> None:
+        data.exit_code_by_key[_KILLED_NAME] = 35
+        pg_report.write_text(json.dumps({"rounds": {}}), encoding="utf-8")
+
+    monkeypatch.setattr(pg, "server", _Server)
+    monkeypatch.setattr(pg, "prepare_databases", lambda _url: {"A": "b"})
+    monkeypatch.setattr(pg, "_run_in_child", lambda run, _env: run())
+    report = tmp_path / "confirmation.json"
+
+    survivors = pg.run_postgres_pass(
+        [_KILLED_NAME],
+        cli=_Cli(data),
+        confirm=confirm,
+        box_seconds=600,
+        report_path=report,
+    )
+
+    assert survivors == [_KILLED_NAME]
+    assert data.exit_code_by_key == {_KILLED_NAME: 0}
+    assert data.saved == 1
+    assert _outcomes(report)["killed"] == []
+    assert _outcomes(report)["no_verdict"] == [_KILLED_NAME]
+    assert _outcomes(report)["unrun"] == {
+        _KILLED_NAME: {
+            "tests": 1,
+            "seconds": sum(pg.POSTGRES_TESTS[_FUNCTION].values()),
+        }
+    }
 
 
 def test_apply_unrun_does_not_mutate_input_rounds_and_is_idempotent_across_calls() -> (
@@ -1012,34 +1081,28 @@ def test_a_survivor_of_a_cut_postgres_round_is_unrun(
     }
 
 
-def test_an_unrun_survivor_becomes_a_survivor_of_a_cut_map(tmp_path: Path) -> None:
-    """The gate and the summary read ``run_tests < mapped_tests`` as a cut."""
-    report = tmp_path / "confirmation.json"
-    whole = {"mapped_tests": 5, "run_tests": 5}
-    whole |= {"mapped_seconds": 9.0, "run_seconds": 9.0}
-    report.write_text(
-        json.dumps({"rounds": {_SURVIVOR_NAME: whole}, "survivors": {}}),
-        encoding="utf-8",
+def test_mark_unrun_is_removed() -> None:
+    assert not hasattr(pg, "mark_unrun")
+
+
+def test_run_postgres_pass_prints_one_line_when_no_survivor_has_a_postgres_test(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    data = _Data([_KILLED_NAME])
+    confirm, _ = _arrange_pass(monkeypatch, tmp_path, data)
+    monkeypatch.setattr(pg, "server", lambda: pytest.fail("no server needed"))
+
+    result = pg.run_postgres_pass(
+        [_OTHER_NAME],
+        cli=_Cli(data),
+        confirm=confirm,
+        box_seconds=600,
+        report_path=tmp_path / "confirmation.json",
     )
-    missing = {"tests": 2, "seconds": 4.0}
-    report.with_name("postgres-pass.json").write_text(
-        json.dumps({"unrun": {_SURVIVOR_NAME: missing, _UNREACHED_NAME: missing}}),
-        encoding="utf-8",
-    )
 
-    pg.mark_unrun(report)
-
-    assert json.loads(report.read_text(encoding="utf-8"))["rounds"] == {
-        _SURVIVOR_NAME: {
-            "mapped_tests": 7,
-            "run_tests": 5,
-            "mapped_seconds": 13.0,
-            "run_seconds": 9.0,
-        }
-    }
-
-
-def test_nothing_is_marked_without_a_postgres_pass(tmp_path: Path) -> None:
-    pg.mark_unrun(tmp_path / "confirmation.json")
-
-    assert not (tmp_path / "confirmation.json").exists()
+    assert result == [_OTHER_NAME]
+    assert capsys.readouterr().out.splitlines() == [
+        "    PostgreSQL tests: no survivor has a PostgreSQL test"
+    ]

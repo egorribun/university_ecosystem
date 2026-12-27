@@ -29,7 +29,6 @@ from collections.abc import Callable, Iterator, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
-from scripts.mutmut_controlled_runner import write_round_records
 from scripts.mutmut_universe import get_mutmut_config
 
 POSTGRES_IMAGE = "pgvector/pgvector:pg17@sha256:ac08538c6f8b9904c33c8224c5e5706dbe760aca29db1d096972b4052c22a75d"
@@ -567,18 +566,9 @@ def apply_unrun(
     return updated
 
 
-def mark_unrun(report_path: Path) -> None:
-    """Make a survivor the PostgreSQL tests did not judge a survivor of a cut map.
-
-    Adding the unrun PostgreSQL tests to a mutant's record lets the gate and the
-    summary treat it like any other cut map: it satisfies no registered
-    equivalent.
-    """
-    unrun = load_unrun(report_path)
-    if not unrun:
-        return
-    report = json.loads(report_path.read_text(encoding="utf-8"))
-    write_round_records(report_path, apply_unrun(report["rounds"], unrun))
+def report_no_candidates() -> None:
+    """Tell the shard log that no survivor belongs to a PostgreSQL test."""
+    print("    PostgreSQL tests: no survivor has a PostgreSQL test")
 
 
 def run_postgres_pass(
@@ -603,6 +593,7 @@ def run_postgres_pass(
     clear_pass_report(report_path)
     selected = list(dict.fromkeys(candidates(mutant_names)))
     if not selected:
+        report_no_candidates()
         return list(mutant_names)
     deadline = time.monotonic() + min(box_seconds, BOX_SHARE_SECONDS)
     full_stats = _STATS_PATH.read_bytes()
@@ -612,20 +603,28 @@ def run_postgres_pass(
         environment = prepare_databases(server_url)
         failed = False
         try:
-            remaining = max(1, int(deadline - time.monotonic()))
-            _STATS_PATH.write_text(
-                json.dumps(postgres_stats(selected)), encoding="utf-8"
-            )
-            try:
-                _run_in_child(
-                    lambda: confirm(selected, remaining, pg_report), environment
+            remaining = int(deadline - time.monotonic())
+            if remaining <= 0:
+                rounds: dict[str, Any] = {}
+                outcomes: dict[str, list[str]] = {
+                    "killed": [],
+                    "survived": [],
+                    "no_verdict": sorted(selected),
+                }
+            else:
+                _STATS_PATH.write_text(
+                    json.dumps(postgres_stats(selected)), encoding="utf-8"
                 )
-                # Read the PostgreSQL pass's own rounds before deleting its report.
-                rounds = json.loads(pg_report.read_text(encoding="utf-8"))["rounds"]
-            finally:
-                pg_report.unlink(missing_ok=True)
-                _STATS_PATH.write_bytes(full_stats)
-            outcomes = _restore_survivors(cli, selected)
+                try:
+                    _run_in_child(
+                        lambda: confirm(selected, remaining, pg_report), environment
+                    )
+                    # Read the PostgreSQL pass's own rounds before deleting its report.
+                    rounds = json.loads(pg_report.read_text(encoding="utf-8"))["rounds"]
+                finally:
+                    pg_report.unlink(missing_ok=True)
+                    _STATS_PATH.write_bytes(full_stats)
+                outcomes = _restore_survivors(cli, selected)
         except BaseException:
             failed = True
             raise

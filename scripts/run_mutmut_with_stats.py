@@ -380,8 +380,10 @@ def _unjudged_worker(error: BaseException) -> int:
     the code of a kill.
     """
 
-    traceback.print_exception(error)
-    sys.stderr.flush()
+    with suppress(OSError, ValueError):
+        traceback.print_exception(error)
+    with suppress(OSError, ValueError):
+        sys.stderr.flush()
     return UNJUDGED_EXIT_CODE
 
 
@@ -538,6 +540,7 @@ def run_mutmut_from_stats(
     reuse_generated_universe: bool = False,
     confirmation_report: Path | None = None,
     box_seconds: int = _CONFIRMATION_BOX_SECONDS,
+    confirm_kills: bool = False,
 ) -> None:
     """Run an exact mutmut shard with reused stats and matching forced-fail scope.
 
@@ -584,6 +587,9 @@ def run_mutmut_from_stats(
             for name, original in originals.items():
                 setattr(cli, name, original)
 
+    confirm_pg_kills = confirm_kills or bool(
+        os.environ.get(mutmut_postgres_pass.TEMPLATE_ENV)
+    )
     selected_mutants = tuple(mutant_names)
     selections: list[ConfirmationSelection] = []
     pg_unrun = (
@@ -675,6 +681,7 @@ def run_mutmut_from_stats(
                     tests=tests,
                     # The pool exists before the first worker is forked.
                     fixture_errors=pools[-1].fixture_errors if pools else None,
+                    call_failures=pools[-1].call_failures if pools else None,
                 )
             else:
                 result = int(
@@ -682,6 +689,9 @@ def run_mutmut_from_stats(
                 )
         except BaseException as primary:
             if os.getpid() != parent_pid:
+                if pools and mutant_name:
+                    pools[-1].fixture_errors.discard(mutant_name)
+                    pools[-1].call_failures.discard(mutant_name)
                 try:
                     _cleanup_mutation_child_resources(database_dir)
                 except BaseException as cleanup:
@@ -699,6 +709,9 @@ def run_mutmut_from_stats(
                 try:
                     _cleanup_mutation_child_resources(database_dir)
                 except BaseException as cleanup:
+                    if pools and mutant_name:
+                        pools[-1].fixture_errors.discard(mutant_name)
+                        pools[-1].call_failures.discard(mutant_name)
                     if not hasattr(runner, "execute_pytest"):
                         raise
                     return _unjudged_worker(cleanup)
@@ -720,6 +733,9 @@ def run_mutmut_from_stats(
                 )
 
             on_round = _record_rounds
+        extra_options: dict[str, Any] = (
+            {"late_worker_seconds": 0.0} if confirm_pg_kills else {}
+        )
         pool = ControlledRunner(
             get_runner(max_workers),
             fixture_errors=FixtureErrors(Path(directory.name)),
@@ -728,6 +744,8 @@ def run_mutmut_from_stats(
             deadline=deadline,
             selection=selections[-1] if selections else None,
             on_round=on_round,
+            confirm_kills=confirm_pg_kills,
+            **extra_options,
         )
         pools.append(pool)
         return pool
@@ -786,6 +804,7 @@ def _ask_postgres_tests(args: argparse.Namespace) -> tuple[Sequence[str], int]:
 
     mutmut_postgres_pass.clear_pass_report(args.confirm_survivors)
     if not mutmut_postgres_pass.candidates(args.mutant_names):
+        mutmut_postgres_pass.report_no_candidates()
         return args.mutant_names, args.box_seconds
     started = time.monotonic()
 
@@ -795,6 +814,7 @@ def _ask_postgres_tests(args: argparse.Namespace) -> tuple[Sequence[str], int]:
             max_children=args.max_children,
             confirmation_report=report_path,
             box_seconds=seconds,
+            confirm_kills=True,
         )
 
     survivors = mutmut_postgres_pass.run_postgres_pass(
