@@ -33,9 +33,6 @@ const mocks = vi.hoisted(() => ({
 }))
 vi.mock("@/api/chat", () => ({ chatApi: mocks.chatApi }))
 vi.mock("@/api/client", () => ({ default: { post: mocks.ticketPost, get: vi.fn() } }))
-vi.mock("@/db/lazy", () => ({
-  getDatabaseLazily: async () => ({ messages: { upsert: async () => {} } }),
-}))
 vi.mock("@/contexts/AuthContext", () => ({
   useAuth: () => ({ isAuth: true, user: { id: ids.me, full_name: "Me", role: "student" } }),
 }))

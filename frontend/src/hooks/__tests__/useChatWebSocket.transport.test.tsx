@@ -14,8 +14,6 @@ const mocks = vi.hoisted(() => ({
   apiPost: vi.fn(),
   logError: vi.fn(),
   parseWsMessage: vi.fn(),
-  dbUpsert: vi.fn(),
-  dbLoad: vi.fn(),
 }))
 
 class ScriptedWebSocket {
@@ -72,9 +70,6 @@ class ScriptedWebSocket {
 vi.mock("@/api/client", () => ({ default: { post: mocks.apiPost } }))
 vi.mock("@/app/logger", () => ({ logError: mocks.logError }))
 vi.mock("@/api/schemas/wsMessage", () => ({ parseWsMessage: mocks.parseWsMessage }))
-vi.mock("@/db/lazy", () => ({
-  getDatabaseLazily: mocks.dbLoad,
-}))
 
 import {
   chatApi,
@@ -182,8 +177,6 @@ beforeEach(() => {
   vi.spyOn(Math, "random").mockReturnValue(0)
   mocks.apiPost.mockReset().mockResolvedValue(TICKET)
   mocks.parseWsMessage.mockReset().mockReturnValue(null)
-  mocks.dbUpsert.mockResolvedValue(undefined)
-  mocks.dbLoad.mockReset().mockResolvedValue({ messages: { upsert: mocks.dbUpsert } })
 })
 
 afterEach(() => {
@@ -405,7 +398,6 @@ describe("connection lifecycle", () => {
     expect(sockets()).toHaveLength(2)
     expect(onNewMessageA).not.toHaveBeenCalled()
     expect(onNewMessageB).not.toHaveBeenCalled()
-    expect(mocks.dbUpsert).not.toHaveBeenCalled()
     expect(window.sessionStorage.getItem("university.chat.replay.v2:user-a")).toBeNull()
     expect(window.sessionStorage.getItem("university.chat.replay.v2:user-b")).toBeNull()
 
@@ -559,40 +551,6 @@ describe("connection lifecycle", () => {
     expect(onOnlineStatusB).toHaveBeenCalledExactlyOnceWith("peer-b", false)
   })
 
-  it.each(["account change", "account round trip", "same-account reconnect"])(
-    "guards deferred offline persistence across %s",
-    async (transition) => {
-      let resolveDatabase!: (value: { messages: { upsert: typeof mocks.dbUpsert } }) => void
-      mocks.dbLoad.mockReturnValueOnce(
-        new Promise((resolve) => {
-          resolveDatabase = resolve
-        })
-      )
-      const session = await connected({ currentUserId: "user-a" })
-      const incoming = message({ id: "accepted-a" })
-      act(() => session.socket.receive({ type: "new_message", chat_id: CHAT, message: incoming }))
-      expect(mocks.dbLoad).toHaveBeenCalledOnce()
-      expect(mocks.dbUpsert).not.toHaveBeenCalled()
-
-      if (transition !== "same-account reconnect")
-        session.rerender({ enabled: true, currentUserId: "user-b" })
-      else act(() => session.socket.close(1006))
-      await flush()
-      if (transition === "account round trip") {
-        session.rerender({ enabled: true, currentUserId: "user-a" })
-        await flush()
-      }
-      resolveDatabase({ messages: { upsert: mocks.dbUpsert } })
-      await flush()
-
-      if (transition !== "same-account reconnect") expect(mocks.dbUpsert).not.toHaveBeenCalled()
-      else
-        expect(mocks.dbUpsert).toHaveBeenCalledExactlyOnceWith(
-          expect.objectContaining({ id: "accepted-a" })
-        )
-    }
-  )
-
   it("replaces the transport on account changes without rejoining the previous account's room", async () => {
     const session = await connected({ currentUserId: "user-a" })
     act(() => session.result.current.sendJoin(CHAT))
@@ -633,7 +591,6 @@ describe("connection lifecycle", () => {
     expect(session.result.current.isConnected).toBe(false)
     expect(session.queryClient.getQueryData(["messages", CHAT])).toBeUndefined()
     expect(onNewMessage).not.toHaveBeenCalled()
-    expect(mocks.dbUpsert).not.toHaveBeenCalled()
     expect(window.sessionStorage.getItem("university.chat.replay.v2:user-b")).toBeNull()
     expect(window.sessionStorage.getItem("university.chat.replay.v2:user-a")).toBeNull()
 
@@ -658,7 +615,6 @@ describe("connection lifecycle", () => {
       session.queryClient.getQueryData<MessagesListResponse>(["messages", CHAT])?.items
     ).toStrictEqual([incoming])
     expect(onNewMessage).toHaveBeenCalledExactlyOnceWith(incoming, CHAT)
-    expect(mocks.dbUpsert).toHaveBeenCalledOnce()
     expect(
       JSON.parse(window.sessionStorage.getItem("university.chat.replay.v2:user-b")!)
     ).toStrictEqual({
@@ -738,7 +694,6 @@ describe("connection lifecycle", () => {
       await flush()
 
       expect(onNewMessage).not.toHaveBeenCalled()
-      expect(mocks.dbUpsert).not.toHaveBeenCalled()
       expect(session.queryClient.getQueryData(["messages", CHAT])).toBeUndefined()
       if (state === "disabled") expect(session.result.current.isConnected).toBe(false)
     }
@@ -1122,29 +1077,6 @@ describe("new_message reconciliation", () => {
       refetchType: "none",
     })
     expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: ["chats"], refetchType: "none" })
-    expect(mocks.dbUpsert).toHaveBeenCalledExactlyOnceWith({
-      id: "m-1",
-      chat_id: CHAT,
-      sender_id: "peer",
-      content: "",
-      created_at: "2026-08-25T12:00:00.000Z",
-      read_status: false,
-      read_at: null,
-      edited_at: null,
-      deleted_at: null,
-      attachments: [],
-      reactions: [],
-      sync_status: "synced",
-    })
-  })
-
-  it("stores the message content offline", async () => {
-    const { socket } = await connected()
-
-    act(() => socket.receive({ type: "new_message", chat_id: CHAT, message: message() }))
-    await flush()
-
-    expect(mocks.dbUpsert.mock.calls[0]?.[0]).toMatchObject({ content: "hello" })
   })
 
   it("refetches the active history when the cached history has an unreadable timestamp", async () => {
@@ -2008,64 +1940,6 @@ describe("remaining selected WebSocket decisions", () => {
     expect(heartbeatIntervals()).toHaveLength(1)
     act(() => session.socket.onopen?.())
     expect(heartbeatIntervals()).toHaveLength(1)
-  })
-
-  it("uses safe offline defaults for absent message fields", async () => {
-    const { socket } = await connected()
-    const receivedAt = new Date(Date.now()).toISOString()
-
-    act(() =>
-      socket.receive({
-        type: "new_message",
-        chat_id: CHAT,
-        message: {
-          id: "defaults",
-          sender_id: "peer",
-          content: "",
-          created_at: "",
-          read_status: null,
-          read_at: null,
-          edited_at: null,
-          deleted_at: null,
-          attachments: null,
-          reactions: null,
-        },
-      })
-    )
-    await flush()
-
-    expect(mocks.dbUpsert).toHaveBeenCalledExactlyOnceWith({
-      id: "defaults",
-      chat_id: CHAT,
-      sender_id: "peer",
-      content: "",
-      created_at: receivedAt,
-      read_status: false,
-      read_at: null,
-      edited_at: null,
-      deleted_at: null,
-      attachments: [],
-      reactions: [],
-      sync_status: "synced",
-    })
-  })
-
-  it("swallows lazy database and message upsert failures", async () => {
-    const { socket } = await connected()
-    mocks.dbLoad.mockRejectedValueOnce(new Error("database unavailable"))
-    act(() => socket.receive({ type: "new_message", chat_id: CHAT, message: message() }))
-    await flush()
-
-    mocks.dbUpsert.mockRejectedValueOnce(new Error("write unavailable"))
-    mocks.dbLoad.mockResolvedValueOnce({ messages: { upsert: mocks.dbUpsert } })
-    act(() =>
-      socket.receive({ type: "new_message", chat_id: CHAT, message: message({ id: "m-2" }) })
-    )
-    await flush()
-
-    expect(mocks.dbLoad).toHaveBeenCalledTimes(2)
-    expect(mocks.dbUpsert).toHaveBeenCalledOnce()
-    expect(mocks.logError).not.toHaveBeenCalled()
   })
 
   it("logs a parser exception from a malformed socket frame", async () => {

@@ -593,7 +593,7 @@ pytest_add_cli_args_test_selection = [
 #   - test_backend_dockerfile      → backend.Dockerfile         (uv image pin)
 #   - test_helm_staging_contract   → charts/university-ecosystem and
 #                                      charts/revocation-store (Helm values contracts)
-#   - test_quality_configuration   → .dockerignore and Dockerfile.test.dockerignore
+#   - test_quality_configuration   → .dockerignore
 #                                      plus .gitignore (test-image and xdist contracts)
 #                                      plus the canonical AGENTS/CLAUDE/TESTING
 #                                      instruction and quality documents
@@ -656,8 +656,6 @@ also_copy = [
     # The owned-live authorization contracts load the canonical SpiceDB schema.
     "schema.zed",
     "scripts",
-    "Dockerfile.test",
-    "Dockerfile.test.dockerignore",
     "Dockerfile.protogen",
     "backend.Dockerfile",
     "start-docker.ps1",

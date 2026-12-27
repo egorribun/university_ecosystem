@@ -46,18 +46,11 @@ vi.mock("@/contexts/AuthContext", () => ({
   useAuth: vi.fn(),
 }))
 
-vi.mock("@/db/lazy", () => ({
-  getDatabase: vi.fn(),
-  getDatabaseLazily: vi.fn(),
-}))
-
 import api from "@/api/client"
 import { useAuth } from "@/contexts/AuthContext"
-import { getDatabaseLazily } from "@/db/lazy"
 
 const apiGetMock = vi.mocked(api.get)
 const useAuthMock = vi.mocked(useAuth)
-const getDatabaseMock = vi.mocked(getDatabaseLazily)
 
 function setAuthFixture(user: UserState | null) {
   useAuthMock.mockReturnValue({ user } as never)
@@ -141,11 +134,7 @@ describe("useScheduleData (factory integration)", () => {
   beforeEach(() => {
     apiGetMock.mockReset()
     useAuthMock.mockReset()
-    getDatabaseMock.mockReset()
     setAuthFixture({ id: "schedule-cache-test-user" } as UserState)
-    getDatabaseMock.mockResolvedValue({
-      schedule: { bulkUpsert: vi.fn().mockResolvedValue(undefined) },
-    } as never)
   })
 
   afterEach(() => {
@@ -276,61 +265,6 @@ describe("useScheduleData (factory integration)", () => {
       client.clear()
     }
   })
-
-  it.each(["account", "group", "unmount", "unchanged"] as const)(
-    "only writes a delayed offline snapshot while its %s scope is current",
-    async (transition) => {
-      const first = { id: "owner-a", role: "teacher" } as UserState
-      const second = { id: "owner-b", role: "student", group_id: "group-b" } as UserState
-      const client = createQueryClient()
-      setAuthFixture(first)
-      client.setQueryData(scheduleGroupsQueryOptions().queryKey, [
-        { id: "group-a", name: "A" },
-        { id: "group-b", name: "B" },
-      ])
-      client.setQueryData(pageScheduleQueryOptions("group-a").queryKey, [
-        {
-          id: "lesson-a",
-          group_id: "group-a",
-          weekday: "monday",
-          start_time: "09:00",
-          end_time: "10:00",
-          subject: "First group",
-          parity: "both",
-        },
-      ])
-      const bulkUpsert = vi.fn().mockResolvedValue(undefined)
-      let resolveDatabase!: (database: { schedule: { bulkUpsert: typeof bulkUpsert } }) => void
-      const database = new Promise<{ schedule: { bulkUpsert: typeof bulkUpsert } }>((resolve) => {
-        resolveDatabase = resolve
-      })
-      getDatabaseMock.mockReturnValue(database as never)
-      apiGetMock.mockImplementation(() => new Promise(() => {}))
-      const view = renderHook(() => useScheduleData(), { wrapper: wrapper(client) })
-      let mounted = true
-      try {
-        await waitFor(() => expect(getDatabaseMock).toHaveBeenCalledOnce())
-        if (transition === "group") {
-          act(() => view.result.current.setSelectedGroup("group-b"))
-          await waitFor(() => expect(view.result.current.selectedGroup).toBe("group-b"))
-        }
-        await act(async () => {
-          if (transition === "account") setAuthFixture(second)
-          if (transition === "unmount") {
-            view.unmount()
-            mounted = false
-          }
-          resolveDatabase({ schedule: { bulkUpsert } })
-          await database
-        })
-        if (transition === "unchanged") expect(bulkUpsert).toHaveBeenCalledOnce()
-        else expect(bulkUpsert).not.toHaveBeenCalled()
-      } finally {
-        if (mounted) view.unmount()
-        client.clear()
-      }
-    }
-  )
 
   it("keeps the schedule loading until the automatically selected group's uncached data arrives", async () => {
     const client = newClient()
@@ -765,7 +699,7 @@ describe("useScheduleData (factory integration)", () => {
     expect(apiGetMock).not.toHaveBeenCalled()
   })
 
-  it("persists object-shaped fields and applies optimistic updates with refresh", async () => {
+  it("applies optimistic updates with refresh", async () => {
     const groups: ScheduleGroup[] = [{ id: "group-object", name: "Object Group" }]
     const lessons = [
       {
@@ -812,8 +746,6 @@ describe("useScheduleData (factory integration)", () => {
     client.setQueryData(scheduleGroupsQueryOptions().queryKey, groups)
     client.setQueryData(pageScheduleQueryOptions("group-object").queryKey, lessons)
 
-    const bulkUpsert = vi.fn().mockResolvedValue(undefined)
-    getDatabaseMock.mockResolvedValue({ schedule: { bulkUpsert } } as never)
     setAuthFixture({
       id: "u-object",
       role: "student",
@@ -828,30 +760,6 @@ describe("useScheduleData (factory integration)", () => {
       expect(result.current.selectedGroup).toBe("group-object")
       expect(result.current.rawSchedule).toHaveLength(3)
     })
-    await waitFor(() => expect(bulkUpsert).toHaveBeenCalledOnce())
-
-    expect(bulkUpsert).toHaveBeenCalledWith(
-      expect.arrayContaining([
-        expect.objectContaining({
-          subject: "Object subject",
-          teacher: "Object teacher",
-          room: "101",
-          building: "[object Object]",
-        }),
-        expect.objectContaining({
-          subject: "[object Object]",
-          teacher: "[object Object]",
-          room: "202",
-          building: "North",
-        }),
-        expect.objectContaining({
-          subject: "",
-          teacher: "",
-          room: "303",
-          building: "South",
-        }),
-      ])
-    )
 
     await act(async () => {
       result.current.applyScheduleUpdate((previous) => [
@@ -1465,7 +1373,7 @@ describe("useScheduleData (factory integration)", () => {
     expect(client.getQueryData(scheduleKey)).toBeUndefined()
   })
 
-  it("normalizes falsy persistence fields and skips today calculations on Sunday", async () => {
+  it("skips today calculations on Sunday", async () => {
     vi.useFakeTimers({ toFake: ["Date"] })
     vi.setSystemTime(new Date("2026-08-09T12:00:00.000Z"))
 
@@ -1488,8 +1396,6 @@ describe("useScheduleData (factory integration)", () => {
     const client = newClient()
     client.setQueryData(scheduleGroupsQueryOptions().queryKey, groups)
     client.setQueryData(pageScheduleQueryOptions("group-falsy").queryKey, lessons)
-    const bulkUpsert = vi.fn().mockResolvedValue(undefined)
-    getDatabaseMock.mockResolvedValue({ schedule: { bulkUpsert } } as never)
     setAuthFixture({
       id: "u-falsy",
       role: "student",
@@ -1506,21 +1412,6 @@ describe("useScheduleData (factory integration)", () => {
       expect(result.current.hasToday).toBe(false)
       expect(result.current.todayLessons).toEqual([])
     })
-    await waitFor(() => expect(bulkUpsert).toHaveBeenCalledOnce())
-
-    expect(bulkUpsert).toHaveBeenCalledWith([
-      expect.objectContaining({
-        id: "",
-        subject: "0",
-        teacher: "",
-        room: "0",
-        building: "",
-        start_time: "",
-        end_time: "",
-        parity: "both",
-        lesson_type: "lecture",
-      }),
-    ])
   })
 
   it("sorts the current weekday lessons and excludes parity mismatches", async () => {
@@ -1760,8 +1651,6 @@ describe("useScheduleData (factory integration)", () => {
     const client = newClient()
     client.setQueryData(scheduleGroupsQueryOptions().queryKey, groups)
     client.setQueryData(pageScheduleQueryOptions("group-nullish").queryKey, lessons)
-    const bulkUpsert = vi.fn().mockResolvedValue(undefined)
-    getDatabaseMock.mockResolvedValue({ schedule: { bulkUpsert } } as never)
     setAuthFixture({
       id: "u-nullish",
       role: "student",
@@ -1776,66 +1665,6 @@ describe("useScheduleData (factory integration)", () => {
       expect(result.current.selectedGroup).toBe("group-nullish")
       expect(result.current.rawSchedule).toEqual(lessons)
     })
-    await waitFor(() => expect(bulkUpsert).toHaveBeenCalledOnce())
-
-    expect(bulkUpsert).toHaveBeenCalledWith([
-      expect.objectContaining({
-        weekday: "",
-        start_time: "",
-        end_time: "",
-        subject: "",
-        teacher: "",
-        room: "",
-        building: "",
-        parity: "both",
-        lesson_type: "lecture",
-      }),
-    ])
-  })
-
-  it("swallows both database-open and bulk-persistence failures", async () => {
-    const lesson = {
-      id: "lesson-failure",
-      group_id: "group-failure",
-      weekday: "monday",
-      start_time: "09:00",
-      end_time: "10:00",
-      subject: "Failure-safe",
-      teacher: "Teacher",
-      room: "1",
-      building: "Main",
-      parity: "both",
-      lesson_type: "lecture",
-    } as Lesson
-    const groups: ScheduleGroup[] = [{ id: "group-failure", name: "Failure Group" }]
-    setAuthFixture({
-      id: "u-failure",
-      role: "student",
-      group_id: "group-failure",
-    } as UserState)
-
-    const firstClient = newClient()
-    firstClient.setQueryData(scheduleGroupsQueryOptions().queryKey, groups)
-    firstClient.setQueryData(pageScheduleQueryOptions("group-failure").queryKey, [lesson])
-    const bulkUpsert = vi.fn().mockRejectedValue(new Error("write failed"))
-    getDatabaseMock.mockResolvedValueOnce({
-      schedule: { bulkUpsert },
-    } as never)
-    const first = renderHook(() => useScheduleData(), {
-      wrapper: wrapper(firstClient),
-    })
-    await waitFor(() => expect(bulkUpsert).toHaveBeenCalledOnce())
-    first.unmount()
-
-    const secondClient = newClient()
-    secondClient.setQueryData(scheduleGroupsQueryOptions().queryKey, groups)
-    secondClient.setQueryData(pageScheduleQueryOptions("group-failure").queryKey, [lesson])
-    getDatabaseMock.mockRejectedValueOnce(new Error("database unavailable"))
-    const second = renderHook(() => useScheduleData(), {
-      wrapper: wrapper(secondClient),
-    })
-    await waitFor(() => expect(getDatabaseMock).toHaveBeenCalledTimes(2))
-    expect(second.result.current.rawSchedule).toEqual([lesson])
   })
 
   it.each([
@@ -2023,10 +1852,6 @@ describe("useScheduleData unavailable campus timezone", () => {
   beforeEach(() => {
     apiGetMock.mockReset()
     useAuthMock.mockReset()
-    getDatabaseMock.mockReset()
-    getDatabaseMock.mockResolvedValue({
-      schedule: { bulkUpsert: vi.fn().mockResolvedValue(undefined) },
-    } as never)
     vi.useFakeTimers({ toFake: ["Date"] })
     vi.setSystemTime(new Date("2026-10-18T21:30:00.000Z"))
   })

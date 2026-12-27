@@ -26,7 +26,6 @@ import type { UserState } from "@/types/Auth"
 
 vi.mock("@/api/client", () => ({ default: { get: vi.fn() } }))
 vi.mock("@/contexts/AuthContext", () => ({ useAuth: vi.fn() }))
-vi.mock("@/db/lazy", () => ({ getDatabase: vi.fn(), getDatabaseLazily: vi.fn() }))
 vi.mock("@/components/ui/WeatherWidget", () => ({ default: () => null }))
 
 const dashboardLessons = vi.hoisted(() => ({ current: [] as DashboardLesson[] }))
@@ -50,7 +49,6 @@ vi.mock("@tanstack/react-router", async (importOriginal) => ({
 }))
 
 import { useAuth } from "@/contexts/AuthContext"
-import { getDatabaseLazily } from "@/db/lazy"
 
 const GROUP_ID = "campus-today-group"
 // Europe/Helsinki is UTC+2 in December, like the browser of the review run.
@@ -210,9 +208,6 @@ beforeEach(() => {
   const user = { id: "campus-today-user", role: "student", group_id: GROUP_ID } as UserState
   vi.mocked(useAuth).mockReturnValue({ user } as never)
   useAuthStore.setState({ user, loading: false })
-  vi.mocked(getDatabaseLazily).mockResolvedValue({
-    schedule: { bulkUpsert: vi.fn().mockResolvedValue(undefined) },
-  } as never)
   dashboardLessons.current = LESSONS as DashboardLesson[]
 })
 

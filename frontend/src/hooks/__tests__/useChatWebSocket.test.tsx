@@ -34,7 +34,6 @@ const mocks = vi.hoisted(() => ({
   apiPost: vi.fn(),
   logError: vi.fn(),
   parseWsMessage: vi.fn(),
-  dbUpsert: vi.fn(),
 }))
 
 class TestWebSocket {
@@ -76,12 +75,6 @@ vi.mock("@/api/schemas/wsMessage", () => ({
   parseWsMessage: mocks.parseWsMessage,
 }))
 
-vi.mock("@/db/lazy", () => ({
-  getDatabaseLazily: vi.fn(async () => ({
-    messages: { upsert: mocks.dbUpsert },
-  })),
-}))
-
 // Import after mocks
 import {
   useChatWebSocket,
@@ -112,7 +105,6 @@ beforeEach(() => {
   window.sessionStorage.clear()
   mocks.apiPost.mockResolvedValue({ data: { ticket: "mock-ticket", expires_in: 15 } })
   mocks.parseWsMessage.mockReturnValue(null)
-  mocks.dbUpsert.mockResolvedValue(undefined)
 })
 
 afterEach(() => {
@@ -901,7 +893,6 @@ describe("useChatWebSocket", () => {
     await act(async () => Promise.resolve())
 
     expect(queryClient.getQueryData<MessagesListResponse>(["messages", "chat-1"])).toBe(cached)
-    expect(mocks.dbUpsert).not.toHaveBeenCalled()
     expect(invalidateQueries).not.toHaveBeenCalled()
     expect(onNewMessage).not.toHaveBeenCalled()
     vi.unstubAllGlobals()
@@ -967,7 +958,7 @@ describe("useChatWebSocket", () => {
     act(() => {
       TestWebSocket.instances[0]?.onmessage?.({ data: "delayed-frame" } as MessageEvent)
     })
-    await waitFor(() => expect(mocks.dbUpsert).toHaveBeenCalledTimes(1))
+    await act(async () => Promise.resolve())
 
     expect(
       queryClient
@@ -993,7 +984,7 @@ describe("useChatWebSocket", () => {
     act(() => {
       TestWebSocket.instances[0]?.onmessage?.({ data: "invalid-timestamp-frame" } as MessageEvent)
     })
-    await waitFor(() => expect(mocks.dbUpsert).toHaveBeenCalledTimes(2))
+    await act(async () => Promise.resolve())
 
     expect(queryClient.getQueryData<ChatsListResponse>(["chats"])?.items[0]).toMatchObject({
       unread_count: 6,
@@ -1019,7 +1010,7 @@ describe("useChatWebSocket", () => {
     act(() => {
       TestWebSocket.instances[0]?.onmessage?.({ data: "recovery-frame" } as MessageEvent)
     })
-    await waitFor(() => expect(mocks.dbUpsert).toHaveBeenCalledTimes(3))
+    await act(async () => Promise.resolve())
 
     expect(invalidateQueries).toHaveBeenCalledWith({
       queryKey: ["messages", "chat-1"],
@@ -1089,7 +1080,7 @@ describe("useChatWebSocket", () => {
         socket.onmessage?.({ data: message.id } as MessageEvent)
       }
     })
-    await waitFor(() => expect(mocks.dbUpsert).toHaveBeenCalledTimes(201))
+    await act(async () => Promise.resolve())
     const acceptedCache = queryClient.getQueryData<MessagesListResponse>(["messages", "chat-1"])!
     const acceptedItems = acceptedCache.items
     expect(acceptedItems.map((message) => message.id)).toEqual(
@@ -1113,7 +1104,6 @@ describe("useChatWebSocket", () => {
       unread_count: 201,
       last_message: { id: "message-201" },
     })
-    expect(mocks.dbUpsert).toHaveBeenCalledTimes(201)
     expect(onNewMessage).toHaveBeenCalledTimes(201)
     expect(invalidateQueries).toHaveBeenCalledTimes(402)
     vi.unstubAllGlobals()

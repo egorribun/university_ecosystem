@@ -10,8 +10,6 @@ import { isRateLimited } from "@/api/interceptors/rateLimit"
 import { acceptBrowserSessionGeneration } from "@/stores/sessionEpoch"
 import { WebSocketProvider, useChatWebSocket } from "../useChatWebSocket"
 
-vi.mock("@/db/lazy", () => ({ getDatabaseLazily: vi.fn() }))
-
 /**
  * A typing signal that the server limited is dropped, not retried: after its
  * Retry-After the person may have stopped typing. Nothing goes out for any chat

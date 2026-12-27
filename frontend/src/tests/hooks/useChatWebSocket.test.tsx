@@ -25,14 +25,6 @@ import api from "@/api/client"
 import * as wsMessageSchema from "@/api/schemas/wsMessage"
 import { getStrictConsoleDiagnostics, withExpectedConsole } from "../strictConsole"
 
-const mocks = vi.hoisted(() => ({
-  getDatabase: vi.fn(),
-}))
-
-vi.mock("@/db/lazy", () => ({
-  getDatabaseLazily: mocks.getDatabase,
-}))
-
 // Fixed valid-format UUIDs for frame fixtures (parseWsMessage validates v.uuid()).
 const USER_A = "11111111-1111-4111-8111-111111111111"
 const USER_B = "22222222-2222-4222-8222-222222222222"
@@ -132,9 +124,6 @@ class MockWebSocket {
 describe("useChatWebSocket", () => {
   beforeEach(() => {
     MockWebSocket.instances = []
-    mocks.getDatabase.mockResolvedValue({
-      messages: { upsert: vi.fn().mockResolvedValue(undefined) },
-    })
     vi.stubGlobal("WebSocket", MockWebSocket)
   })
 
@@ -1027,9 +1016,6 @@ describe("useChatWebSocket exponential backoffs and ticket exchange failures", (
 describe("useChatWebSocket outgoing controls and lifecycle edges", () => {
   beforeEach(() => {
     MockWebSocket.instances = []
-    mocks.getDatabase.mockResolvedValue({
-      messages: { upsert: vi.fn().mockResolvedValue(undefined) },
-    })
     vi.stubGlobal("WebSocket", MockWebSocket)
   })
 
@@ -1327,9 +1313,7 @@ describe("useChatWebSocket outgoing controls and lifecycle edges", () => {
     unmount()
   })
 
-  it("persists incoming messages, trims the cache, and ignores duplicates", async () => {
-    const upsert = vi.fn().mockResolvedValue(undefined)
-    mocks.getDatabase.mockResolvedValue({ messages: { upsert } })
+  it("trims the cache on incoming messages and ignores duplicates", async () => {
     const queryClient = new QueryClient()
     const initial = Array.from({ length: 200 }, (_, index) =>
       makeMessage({
@@ -1356,7 +1340,7 @@ describe("useChatWebSocket outgoing controls and lifecycle edges", () => {
         message: makeMessage({ id: MSG_ID, sender_id: USER_B }),
       })
     })
-    await waitFor(() => expect(upsert).toHaveBeenCalledTimes(1))
+    await act(async () => Promise.resolve())
     const afterAppend = queryClient.getQueryData<MessagesListResponse>(["messages", CHAT_ID])
     expect(afterAppend?.items).toHaveLength(200)
     expect(afterAppend?.items.at(-1)?.id).toBe(MSG_ID)
@@ -1375,69 +1359,6 @@ describe("useChatWebSocket outgoing controls and lifecycle edges", () => {
     const afterDuplicate = queryClient.getQueryData<MessagesListResponse>(["messages", CHAT_ID])
     expect(afterDuplicate?.items).toHaveLength(200)
     expect(afterDuplicate?.items.at(-1)?.id).toBe(MSG_ID)
-    unmount()
-  })
-
-  it("swallows RxDB open and upsert failures from an incoming message", async () => {
-    const { socket, unmount } = await mountAndOpen({ enabled: true })
-    mocks.getDatabase.mockRejectedValueOnce(new Error("IndexedDB unavailable"))
-    act(() => {
-      socket.receive({
-        type: "new_message",
-        chat_id: CHAT_ID,
-        message: makeMessage({ sender_id: USER_B }),
-      })
-    })
-    await Promise.resolve()
-
-    const upsert = vi.fn().mockRejectedValue(new Error("write failed"))
-    mocks.getDatabase.mockResolvedValueOnce({ messages: { upsert } })
-    act(() => {
-      socket.receive({
-        type: "new_message",
-        chat_id: CHAT_ID,
-        message: makeMessage({ id: "55555555-5555-4555-8555-555555555555", sender_id: USER_B }),
-      })
-    })
-    await waitFor(() => expect(upsert).toHaveBeenCalledTimes(1))
-    unmount()
-  })
-
-  it("applies defensive RxDB defaults to a malformed validated payload", async () => {
-    const upsert = vi.fn().mockResolvedValue(undefined)
-    mocks.getDatabase.mockResolvedValue({ messages: { upsert } })
-    const parseSpy = vi.spyOn(wsMessageSchema, "parseWsMessage").mockReturnValueOnce({
-      type: "new_message",
-      chat_id: CHAT_ID,
-      message: {
-        id: MSG_ID,
-        chat_id: CHAT_ID,
-        sender_id: USER_B,
-        content: "",
-        created_at: "",
-        read_status: undefined,
-        read_at: undefined,
-        edited_at: undefined,
-        deleted_at: undefined,
-        attachments: undefined,
-      },
-    } as never)
-    const { socket, unmount } = await mountAndOpen({ enabled: true })
-    act(() => socket.receive({ type: "new_message" }))
-    await waitFor(() => expect(upsert).toHaveBeenCalledTimes(1))
-    expect(upsert).toHaveBeenCalledWith(
-      expect.objectContaining({
-        created_at: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/),
-        content: "",
-        read_status: false,
-        read_at: null,
-        edited_at: null,
-        deleted_at: null,
-        attachments: [],
-        reactions: [],
-      })
-    )
-    parseSpy.mockRestore()
     unmount()
   })
 })

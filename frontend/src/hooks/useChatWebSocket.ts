@@ -23,7 +23,6 @@ import { compareMessageOrder, messageEpochMicroseconds } from "@/utils/messageOr
 import { parseWsMessage, type WsClientHeartbeatPing } from "@/api/schemas/wsMessage"
 import api, { getBackgroundRetryDelay } from "@/api/client"
 import { isAxiosError } from "axios"
-import { getDatabaseLazily } from "@/db/lazy"
 import { useIsomorphicLayoutEffect } from "@/hooks/useIsomorphicLayoutEffect"
 import {
   getServerSessionIdentitySnapshot,
@@ -1190,32 +1189,6 @@ export function useChatWebSocket({
                           next_cursor: null,
                         }
                 )
-
-                // Persist only newly accepted frames to RxDB. A repeated delivery
-                // is idempotent across the in-memory cache, unread count and callbacks.
-                getDatabaseLazily()
-                  .then((db) => {
-                    // Account changes invalidate deferred writes; same-account reconnects do not.
-                    if (!ownsAccount()) return
-                    const msg = validated.message as Message
-                    db.messages
-                      .upsert({
-                        id: String(msg.id),
-                        chat_id: String(validated.chat_id),
-                        sender_id: String(msg.sender_id),
-                        content: msg.content || "",
-                        created_at: msg.created_at || new Date().toISOString(),
-                        read_status: msg.read_status ?? false,
-                        read_at: msg.read_at ?? null,
-                        edited_at: msg.edited_at ?? null,
-                        deleted_at: msg.deleted_at ?? null,
-                        attachments: msg.attachments ?? [],
-                        reactions: msg.reactions ?? [],
-                        sync_status: "synced",
-                      })
-                      .catch(() => {})
-                  })
-                  .catch(() => {})
                 queryClient.invalidateQueries({
                   queryKey: ["messages", validated.chat_id],
                   refetchType: requiresHistoryRecovery ? "active" : "none",

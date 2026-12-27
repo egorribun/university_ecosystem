@@ -9,7 +9,7 @@ const __dirname = path.dirname(__filename)
 // motion primitives) and `tokens/` (feature-scoped activity/schedule/
 // news/events/map token sheets). The old sync-tokens only read partials/
 // which silently truncated `src/theme/tokens.ts` to a handful of exports on
-// every `npm run build` (run-build.mjs calls sync-tokens before vite build).
+// every `npm run build` (build-orchestrated.mjs calls sync-tokens before vite build).
 const PARTIALS_DIR = path.resolve(__dirname, "../src/styles/partials")
 const TOKENS_DIR = path.resolve(__dirname, "../src/styles/tokens")
 const TOKENS_TS_PATH = path.resolve(__dirname, "../src/theme/tokens.ts")

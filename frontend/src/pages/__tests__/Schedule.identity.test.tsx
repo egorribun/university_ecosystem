@@ -15,7 +15,6 @@ import { scheduleGroupsQueryOptions } from "@/api/hooks/schedule"
 const databaseOpens = vi.hoisted(() => ({ count: 0 }))
 vi.mock("@/db/lazy", () => {
   const open = async () => ({
-    schedule: { bulkUpsert: async () => {} },
     notes: { find: () => ({ exec: async () => [] }) },
   })
   return {
