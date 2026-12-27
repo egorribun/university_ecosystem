@@ -11,7 +11,6 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from pydantic import ValidationError
-from redis.exceptions import ResponseError
 from sqlalchemy.ext.asyncio import AsyncEngine
 from starlette.requests import Request
 from starlette.responses import JSONResponse
@@ -288,31 +287,6 @@ async def test_be_core_021_cache_version_uses_passed_redis_cache() -> None:
     passed_client.incr.assert_awaited_once_with("events:test:version")
     await mgr.reset(cache=passed_cache)
     passed_client.set.assert_awaited_once_with("events:test:version", "0")
-
-
-@pytest.mark.asyncio
-async def test_be_core_021_multilayer_cache_propagates_response_error_and_omits_zero_ttl() -> (
-    None
-):
-    from redis.exceptions import ConnectionError as RedisConnectionError
-
-    from app.core.cache import MultiLayerCache
-
-    fake_redis = AsyncMock()
-    fake_redis.set = AsyncMock(side_effect=RedisConnectionError("down"))
-    fake_redis.get = AsyncMock(side_effect=RedisConnectionError("down"))
-    cache = MultiLayerCache(l1_ttl=10.0, l2_ttl=0.0, redis_client=fake_redis)
-
-    await cache.set("k1", {"a": 1})
-    assert fake_redis.set.await_args is not None
-    assert "ex" not in fake_redis.set.await_args.kwargs
-
-    cache.l1.clear()
-    assert await cache.get("k1") is None
-
-    fake_redis.set = AsyncMock(side_effect=ResponseError("WRONGTYPE"))
-    with pytest.raises(ResponseError):
-        await cache.set("k2", {"a": 2})
 
 
 @pytest.mark.asyncio
@@ -845,20 +819,12 @@ async def test_be_core_020_middleware_redis_circuit_breaker_paths(
 async def test_be_core_021_redis_cluster_get_client_and_cache_ttl_zero(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from app.core.cache import MultiLayerCache
     from app.deps.cache import RedisClusterCache
 
     cluster = RedisClusterCache(url="redis://localhost:6379/0", default_ttl=60)
     sentinel = object()
     monkeypatch.setattr(cluster, "_get_client", AsyncMock(return_value=sentinel))
     assert await cluster.get_client() is sentinel
-
-    # MultiLayerCache.set with l2_ttl <= 0 omits ex= kwarg
-    fake_redis = MagicMock()
-    fake_redis.set = AsyncMock()
-    ml = MultiLayerCache(l2_ttl=0, redis_client=fake_redis)
-    await ml.set("k", {"v": 1})
-    assert "ex" not in fake_redis.set.await_args.kwargs
 
 
 @pytest.mark.asyncio

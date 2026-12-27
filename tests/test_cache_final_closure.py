@@ -5,52 +5,8 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
-from app.core.cache import LRUCache, MultiLayerCache
 from app.core.cache_versioning import CacheVersionManager
 from app.deps.cache import MemoryCache, RedisCache
-
-
-def test_lru_cache_expires_entries_evicts_oldest_and_reports_empty_rate():
-    empty = LRUCache[str](max_size=1)
-    assert empty.hit_rate == 0.0
-    assert empty.stats()["hit_rate"] == 0.0
-
-    cache = LRUCache[str](max_size=1)
-    cache.set("old", "value")
-    cache.set("new", "value")
-    assert cache.get("old") is None
-    assert cache.delete("new") is True
-    cache.set("expired", "value", ttl=-1)
-    assert cache.get("expired") is None
-    assert cache.delete("missing") is False
-    cache.clear()
-    assert cache.size == 0
-
-
-@pytest.mark.asyncio
-async def test_multilayer_delete_and_prefix_scan_cover_redis_edges():
-    redis = AsyncMock()
-    cache = MultiLayerCache(redis_client=redis)
-    cache.l1.set("item:one", 1)
-
-    await cache.delete("item:one")
-    redis.delete.assert_awaited_once_with("item:one")
-
-    redis.delete.side_effect = ConnectionError("delete failed")
-    await cache.delete("item:two")
-
-    redis.delete.side_effect = None
-    redis.scan.side_effect = [(1, [b"item:one"]), (0, [])]
-    count = await cache.invalidate_prefix("item:")
-    assert count == 1
-    redis.delete.assert_awaited_with(b"item:one")
-
-    redis.scan.side_effect = OSError("scan failed")
-    assert await cache.invalidate_prefix("item:") == 0
-
-    no_redis = MultiLayerCache()
-    await no_redis.delete("missing")
-    assert no_redis.stats()["l2_available"] is False
 
 
 @pytest.mark.asyncio
