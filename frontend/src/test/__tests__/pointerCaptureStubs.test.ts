@@ -1,10 +1,28 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 
+import { installPointerCaptureStubs } from "../pointerCaptureStubs"
+
 // Synthetic pointer events do not register active pointers in the test DOM,
 // so element pointer capture stubs must tolerate arbitrary non-mouse ids.
 describe("element pointer capture stubs", () => {
   afterEach(() => {
     vi.restoreAllMocks()
+  })
+
+  it("replaces capture methods that reject a synthetic pointer id", () => {
+    const reject = () => {
+      throw new DOMException("No active pointer", "NotFoundError")
+    }
+    vi.spyOn(Element.prototype, "hasPointerCapture").mockReturnValue(true)
+    vi.spyOn(Element.prototype, "setPointerCapture").mockImplementation(reject)
+    vi.spyOn(Element.prototype, "releasePointerCapture").mockImplementation(reject)
+
+    installPointerCaptureStubs()
+
+    const el = document.createElement("div")
+    expect(el.hasPointerCapture(4)).toBe(false)
+    expect(() => el.setPointerCapture(4)).not.toThrow()
+    expect(() => el.releasePointerCapture(4)).not.toThrow()
   })
 
   it("allows setPointerCapture and releasePointerCapture for synthetic pointer ids", () => {

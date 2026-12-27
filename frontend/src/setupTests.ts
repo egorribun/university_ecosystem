@@ -21,6 +21,7 @@ import { etagCache, responseCache } from "./api/interceptors/etagCache"
 import { acceptBrowserSessionGeneration } from "./stores/sessionEpoch"
 import { validateRequestBody, validateResponseBody } from "./tests/contractValidator"
 import { installStrictConsole, resetStrictConsoleDiagnostics } from "./tests/strictConsole"
+import { installPointerCaptureStubs } from "./test/pointerCaptureStubs"
 
 expect.extend(toHaveNoViolations)
 
@@ -540,18 +541,11 @@ if (typeof window !== "undefined") {
   }
 }
 
-// PointerEvent capture stubs. Synthetic events never register an active pointer, so
-// jsdom's own setPointerCapture / releasePointerCapture reject every pointer id except
-// the mouse's (1) with NotFoundError. StoryList drag-to-scroll, StoryViewer swipe, the
-// map sheet and various Radix UI triggers call them with test pointer ids.
-if (typeof Element !== "undefined") {
-  Element.prototype.hasPointerCapture = () => false
-  Element.prototype.setPointerCapture = () => {}
-  Element.prototype.releasePointerCapture = () => {}
-  // jsdom lacks scrollIntoView too
-  if (!Element.prototype.scrollIntoView) {
-    Element.prototype.scrollIntoView = () => {}
-  }
+installPointerCaptureStubs()
+
+// jsdom lacks scrollIntoView too
+if (typeof Element !== "undefined" && !Element.prototype.scrollIntoView) {
+  Element.prototype.scrollIntoView = () => {}
 }
 
 installScrollToBaseline()
