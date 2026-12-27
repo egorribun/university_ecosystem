@@ -42,7 +42,6 @@ const translations: Record<string, string> = {
   "system:notificationsBell.clearConfirm": "They can't be restored.",
   "common:buttons.delete": "Delete",
   "common:buttons.cancel": "Cancel",
-  "system:notificationsBell.loading": "Loading…",
   "system:notificationsBell.empty": "Nothing yet",
   "system:notificationsBell.error": "Error loading notifications",
   "system:notificationsBell.markRead": "Mark as read",

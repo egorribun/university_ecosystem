@@ -17,9 +17,6 @@
   "actions": {
     "add": "+ Add news",
     "publish": "Publish",
-    "edit": "Edit news",
-    "delete": "Delete news",
-    "back": "Back",
     "share": "Share",
     "bookmark": "Save",
     "saved": "Saved",
@@ -45,7 +42,6 @@
     "text": "Text",
     "title_en": "Title (English)",
     "content_en": "News text (English)",
-    "uploadPhoto": "Upload photo",
     "changePhoto": "Change photo",
     "image": "Cover Image",
     "commentPlaceholder": "Write something...",
@@ -156,7 +152,6 @@
     "deleteNews": "Delete news",
     "shareNews": "Share this news",
     "bookmarkNews": "Bookmark this news",
-    "removeBookmark": "Remove bookmark",
     "completedTask": "Completed task",
     "incompleteTask": "Incomplete task"
   }

@@ -1,8 +1,7 @@
 {
   "page": {
     "title": "Campus map",
-    "badge": "Interactive",
-    "subtitle": "Navigate the campus — buildings, rooms, and key locations"
+    "badge": "Interactive"
   },
   "campusMap": {
     "ariaLabel": "Interactive isometric campus map with eight buildings of the State University of Management",
@@ -337,11 +336,6 @@
     "rooms_other": "{{count}} rooms"
   },
   "poi": {
-    "cafeteria": "Cafeteria",
-    "library": "Library",
-    "sports": "Sports complex",
-    "dormitory": "Dormitory",
-    "parking": "Parking",
     "categories": {
       "all": "All places",
       "transport": "Transport",
@@ -363,12 +357,7 @@
       "gorzdrav": { "name": "Gorzdrav Pharmacy" },
       "fix-price": { "name": "Fix Price (TC Mayak)" }
     },
-    "loadMore": "Show more places",
-    "loading": "Loading places…",
-    "error": "Failed to load places",
-    "openInMaps": "Open in Yandex Maps",
-    "cached": "Showing cached data",
-    "filterLabel": "Filter places"
+    "openInMaps": "Open in Yandex Maps"
   },
   "a11y": {
     "mapNavInstructions": "Use Tab to move between buildings. Press Enter to view floor plan. Press Escape to return.",

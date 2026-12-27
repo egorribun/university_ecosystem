@@ -27,7 +27,6 @@ const translations: Record<string, string> = {
   "navigation:aria.openMenu": "Open menu",
   "navigation:aria.closeMenu": "Close menu",
   "navigation:aria.mobileMenu": "Mobile navigation",
-  "navigation:aria.close": "Close",
   "navigation:aria.profileAvatar": "Profile avatar",
   "navigation:aria.accountMenu": "Account menu",
   "navigation:menu.dashboard": "Dashboard",

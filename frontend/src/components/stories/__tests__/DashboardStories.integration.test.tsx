@@ -28,10 +28,6 @@ const translations: Record<string, string> = {
   "dashboard:stories.viewer.aria.instructions":
     "Use the arrow keys or swipe to move between stories.",
   "dashboard:stories.viewer.hints.auto": "Stories advance automatically.",
-  "dashboard:stories.viewer.hints.keyboard": "Use the left and right arrow keys to navigate.",
-  "dashboard:stories.viewer.hints.swipe": "Swipe left or right to switch stories.",
-  "dashboard:stories.viewer.hints.tap":
-    "Tap the right side to skip ahead and the left side to go back.",
 }
 
 vi.mock("react-i18next", () => ({
