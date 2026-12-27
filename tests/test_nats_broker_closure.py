@@ -28,6 +28,7 @@ from app.core.logging import get_logger
 from app.core.nats_broker import NatsTaskBroker, Task, _NatsTaskPayload, set_app
 from app.workers.dead_letter_queue import (
     DeadLetterPlaintextLinkError,
+    DeadLetterQuarantineContentionError,
     compute_job_hash,
 )
 from tests.helpers.log_events import captured_log_events
@@ -1737,13 +1738,18 @@ async def test_refused_auth_payload_quarantines_the_row_of_the_same_task() -> No
     ]
 
 
-async def test_refused_auth_task_stays_queued_while_its_row_cannot_be_quarantined() -> (
-    None
-):
+@pytest.mark.parametrize(
+    "failure",
+    [OSError("database unavailable"), DeadLetterQuarantineContentionError()],
+    ids=["database-down", "row-held-by-another"],
+)
+async def test_refused_auth_task_stays_queued_while_its_row_is_not_cleared(
+    failure: Exception,
+) -> None:
     task, _job_hash = _auth_task()
     queue = MagicMock(
         add_failed_job=AsyncMock(side_effect=DeadLetterPlaintextLinkError()),
-        quarantine_auth_payload=AsyncMock(side_effect=OSError("database unavailable")),
+        quarantine_auth_payload=AsyncMock(side_effect=failure),
     )
     _session, _factory, patches = _queue_session(queue)
 
