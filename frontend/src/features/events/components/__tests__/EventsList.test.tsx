@@ -324,7 +324,7 @@ describe("EventsList behavior", () => {
       />
     )
 
-    expect(screen.getByText(enEvents.states.empty)).toBeInTheDocument()
+    expect(screen.getByText(enEvents.states.none)).toBeInTheDocument()
   })
 
   it("renders the campus timezone unavailable alert without showing the empty state", () => {

@@ -50,7 +50,7 @@ describe("ActivityMotivation", () => {
     renderMotivation({ hasInitiallyLoaded: true, attendance: attendance(10, 7) })
 
     const badge = screen.getByLabelText("Consecutive days of registered events")
-    expect(badge).toHaveTextContent("7 days streak")
+    expect(badge).toHaveTextContent("7-day streak")
   })
 
   it("shows no streak badge below three days", () => {

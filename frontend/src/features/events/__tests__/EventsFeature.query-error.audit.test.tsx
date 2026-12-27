@@ -98,7 +98,7 @@ describe("events list query state", () => {
   it("shows the normal empty state for a successful empty response", () => {
     render(<EventsFeature />)
 
-    expect(screen.getByText("events:states.empty")).toBeInTheDocument()
+    expect(screen.getByText("events:states.none")).toBeInTheDocument()
     expect(screen.queryByRole("alert")).not.toBeInTheDocument()
   })
 

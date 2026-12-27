@@ -746,6 +746,7 @@ describe("Admin dead-letter queue inspection", () => {
       retryLabel: "Retry",
       deleteLabel: "Delete",
       noError: "No error recorded",
+      deliveryFailed: "Delivery failed",
       subtitle: "Retry or purge notifications that landed in the dead-letter queue.",
       topicsTitle: "User topics",
       topicsDescription: "Load a user and adjust their push notification topics.",
@@ -767,6 +768,7 @@ describe("Admin dead-letter queue inspection", () => {
       retryLabel: "Повторить",
       deleteLabel: "Удалить",
       noError: "Ошибок нет",
+      deliveryFailed: "Ошибка доставки",
       subtitle: "Повторите или удалите уведомления, попавшие в отложенную очередь.",
       topicsTitle: "Темы уведомлений",
       topicsDescription: "Загрузите пользователя и настройте темы push-уведомлений.",
@@ -802,8 +804,9 @@ describe("Admin dead-letter queue inspection", () => {
       const row = within(table.getByRole("row", { name: (name) => name.includes(job.record_id) }))
       expect(row.getByRole("cell", { name: labels.kinds[index]! })).toBeInTheDocument()
       expect(row.getByRole("cell", { name: expectedDates[index]! })).toBeInTheDocument()
-      const error = row.getByText(job.last_error ?? labels.noError)
-      expect(error).toHaveAttribute("title", job.last_error ?? "")
+      // The server's one English phrase is shown in the reader's language.
+      const error = row.getByText(job.last_error ? labels.deliveryFailed : labels.noError)
+      expect(error).toHaveAttribute("title", job.last_error ? labels.deliveryFailed : "")
       expect(row.getByRole("button", { name: labels.retryLabel })).toHaveAttribute(
         "title",
         labels.retryLabel
