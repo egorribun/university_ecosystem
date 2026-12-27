@@ -291,8 +291,10 @@ export function NewsDetailEditDialog({
       if (openingRef.current === opening) handleClose()
     } catch (error) {
       if (isEditConflict(error)) {
-        dirtyRef.current = true
-        conflict.report(values.version)
+        if (openingRef.current === opening) {
+          dirtyRef.current = true
+          conflict.report(values.version)
+        }
       } else onError(textProcessingError(error, t) ?? t("news:notifications.savedError"))
     } finally {
       if (openingRef.current === opening) setSaving(false)

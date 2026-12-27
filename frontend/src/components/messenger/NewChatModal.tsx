@@ -71,11 +71,12 @@ export function NewChatModal({
   const isGroupMode = canCreateGroup && mode === "group"
   // A typed group name or chosen members are lost with the modal, also when the
   // request that carries them then fails; a search is not worth asking about.
-  const { requestClose, confirmation } = useDiscardConfirmation({
+  const { requestClose, confirmation, asking } = useDiscardConfirmation({
     open,
     dirty: groupName.trim() !== "" || selectedUsers.length > 0,
     onClose,
   })
+  const trapPausedRef = useRef(false)
   const titleId = useId()
   const descriptionId = useId()
   // Debounce to prevent API call on every keystroke.
@@ -92,6 +93,12 @@ export function NewChatModal({
   const containerRef = useFocusTrap<HTMLDivElement>({
     active: open,
     onDeactivate: onClose,
+    onPause: () => {
+      trapPausedRef.current = true
+    },
+    onUnpause: () => {
+      trapPausedRef.current = false
+    },
     initialFocus: false,
     escapeDeactivates: false,
     returnFocus: true,
@@ -150,18 +157,21 @@ export function NewChatModal({
     if (!open) return
     const handler = (event: globalThis.KeyboardEvent) => {
       if (event.key === "Escape") {
+        // Ignore Escape while another trap is above this modal, unless this modal's own discard prompt is open.
+        if (event.defaultPrevented || (trapPausedRef.current && !asking)) return
         event.preventDefault()
         requestClose()
       }
     }
     document.addEventListener("keydown", handler)
     return () => document.removeEventListener("keydown", handler)
-  }, [open, requestClose])
+  }, [open, asking, requestClose])
 
   // reset group-create state when the modal closes so the next
   // open starts clean (DM mode, no name, no selection, no stale search).
   useEffect(() => {
     if (open) return
+    trapPausedRef.current = false
     setMode("dm")
     setGroupName("")
     setSelectedUsers([])
