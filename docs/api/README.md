@@ -66,9 +66,9 @@ models.
 | Search and statistics | `/api/v1/search`, `/api/v1/stats/{summary,attendance,grades,participation}` |
 | Security and media | `POST /api/v1/csp-report` and `GET /api/v1/img/{path}` |
 | WebSocket bootstrap | `POST /ws/ticket` issues a short-lived upgrade ticket; connect to `/ws/chat` on the same Caddy origin (`/ws` is the upstream path) |
-| Admin read routes (both prefixes) | `GET /admin/audit`, `GET /admin/feature-flags`, `GET /api/v1/admin/audit`, and `GET /api/v1/admin/feature-flags` |
+| Admin read routes | `GET /api/v1/admin/audit` and `GET /api/v1/admin/feature-flags` |
 
-The two listed admin read routes appear under both the unversioned root and `/api/v1`. The feature-flags PATCH route at `/admin/feature-flags/{name}` (also `/api/v1/admin/feature-flags/{name}`) is intentionally excluded with `include_in_schema=False`, so it is not listed in the public OpenAPI route index. Internal routes are also excluded with `include_in_schema=False`. The backend GraphQL endpoint is not mounted in the MVP; see [ADR-046](../adr/ADR-046-codebase-consolidation-audit.md).
+Only `/api/v1/admin/*` is mounted. The feature-flags PATCH route at `/api/v1/admin/feature-flags/{name}` is intentionally excluded with `include_in_schema=False`, so it is not listed in the public OpenAPI route index. Internal routes are also excluded with `include_in_schema=False`. The backend GraphQL endpoint is not mounted in the MVP; see [ADR-046](../adr/ADR-046-codebase-consolidation-audit.md).
 
 ## Personal data export
 

@@ -105,3 +105,13 @@ async def test_rate_limit_refusal_speaks_the_language_of_the_request(language, d
 
     assert json.loads(response.body) == {"detail": detail}
     assert response.headers["retry-after"] == "1"
+
+
+def test_unprefixed_admin_router_is_not_mounted():
+    from app.main import app
+
+    paths = app.openapi()["paths"]
+    assert "/admin/audit" not in paths
+    assert "/admin/feature-flags" not in paths
+    assert "/api/v1/admin/audit" in paths
+    assert "/api/v1/admin/feature-flags" in paths

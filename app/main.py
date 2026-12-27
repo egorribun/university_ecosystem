@@ -164,7 +164,6 @@ app.include_router(health_router)
 app.include_router(well_known_router, prefix="/.well-known", include_in_schema=False)
 app.include_router(public_api_router)
 app.include_router(admin_api_router, prefix=API_V1_PREFIX, include_in_schema=True)
-app.include_router(admin_api_router, include_in_schema=True)
 app.include_router(internal_api_router, include_in_schema=False)
 app.include_router(websocket_router)
 app.include_router(ws_ticket_router)  # POST /ws/ticket
