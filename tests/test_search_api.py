@@ -145,6 +145,38 @@ async def test_a_hit_is_shown_in_the_language_of_the_request(search_http, conten
     assert hit["summary"] == f"The {_MARKED} timetable"
 
 
+def test_the_marks_are_the_ones_the_site_reads() -> None:
+    # frontend SearchDialog splits every excerpt at exactly these.
+    assert MARK_OPEN == "\x00MARK_OPEN\x00"
+    assert MARK_CLOSE == "\x00MARK_CLOSE\x00"
+
+
+@pytest.mark.asyncio
+async def test_events_come_in_the_readers_language_and_up_to_the_limit(
+    search_http, content
+):
+    starts = datetime(2030, 2, 1, tzinfo=UTC)
+    content.add(
+        models.Event(
+            title="Экзамен",
+            title_en="Exam session",
+            description_en="A session room",
+            starts_at=starts,
+            ends_at=starts + timedelta(hours=1),
+            search_vector="session session",
+        )
+    )
+    await content.flush()
+
+    response = await search_http(
+        content, q="session", type="events", language="en", limit=1
+    )
+
+    (hit,) = response.json()["results"]["events"]
+    assert hit["title"] == "Exam session"
+    assert hit["summary"] == f"A {_MARKED} room"
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize("kind", ["news", "events"])
 async def test_only_the_asked_group_is_searched(search_http, content, kind):

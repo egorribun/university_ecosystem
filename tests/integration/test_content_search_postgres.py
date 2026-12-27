@@ -23,6 +23,10 @@ from app.repositories.event_repository import EventRepository
 from app.repositories.news_repository import NewsRepository
 from app.repositories.text_search import MARK_CLOSE, MARK_OPEN, SearchHit
 from app.schemas.news import NewsCreate
+from app.utils.pagination import (
+    decode_ranked_datetime_cursor,
+    encode_ranked_datetime_cursor,
+)
 from tests.fixtures import owned_baseline_postgres as owned
 from tests.fixtures.rls_runtime_role import (
     RUNTIME_ROLE_FLAGS_QUERY,
@@ -575,6 +579,7 @@ def _unmarked(summary: str) -> str:
         ("Открытые лекции идут всю неделю", "лекция", "лекции"),
         ("Набор на курсы программирования открыт", "про", "программирования"),
         ("A short talk about the History of art", "his", "History"),
+        ("Набор на курсы программирования открыт", "«программ»", "программирования"),
     ],
 )
 async def test_the_excerpt_marks_the_word_that_matched(
@@ -661,4 +666,112 @@ async def test_a_letter_with_two_dots_matches_by_its_words(
 
     assert await _news(db, "ЗАЧЕТЫ") == [97]
     assert await _events(db, "ЕЖИК") == [98]
+    await db.rollback()
+
+
+async def test_a_long_text_is_cut_to_the_words_around_the_match(
+    session_of: Callable[..., AsyncSession],
+) -> None:
+    summary = await _excerpt(session_of(), "астрономия " + "и " * 150, "астрономия")
+
+    assert summary.startswith(f"{MARK_OPEN}астрономия{MARK_CLOSE} и")
+    assert len(_unmarked(summary)) < 100
+
+
+async def test_equal_ranks_page_through_the_cursor_once_each(
+    session_of: Callable[..., AsyncSession],
+) -> None:
+    db = session_of()
+    for number, days in ((99, 1), (100, 2)):
+        db.add(
+            Event(
+                id=_id(number),
+                title="Семинар",
+                description="Квантовая оптика и квантовая связь",
+                starts_at=_NOW + dt.timedelta(days=days),
+                ends_at=_NOW + dt.timedelta(days=days, hours=1),
+                is_active=True,
+            )
+        )
+    await db.flush()
+    repository = EventRepository(db)
+
+    seen: list[uuid.UUID] = []
+    cursor = None
+    for _ in range(3):
+        rows = await repository.search_events(
+            search_query="квантовая", limit=1, cursor=cursor, now=_NOW
+        )
+        if not rows:
+            break
+        (row,) = rows
+        seen.append(row.event.id)
+        # Through the text of the cursor, as a request carries it.
+        cursor = decode_ranked_datetime_cursor(
+            encode_ranked_datetime_cursor(
+                row.event.starts_at, str(row.event.id), row.rank
+            )
+        )
+    assert seen == [_id(99), _id(100)]
+    await db.rollback()
+
+
+async def test_a_place_or_type_counts_more_than_the_text_and_every_field_is_read(
+    session_of: Callable[..., AsyncSession],
+) -> None:
+    db = session_of()
+    fields: list[dict[str, str]] = [
+        {"description": "сейсмология"},
+        {"event_type": "сейсмология"},
+        {"about": "гляциология"},
+        {"about_en": "glaciology"},
+        {"location_en": "Speleology hall"},
+    ]
+    for number, words in enumerate(fields, start=101):
+        db.add(
+            Event(
+                id=_id(number),
+                title="Встреча",
+                # The match in the text is newer: only its weight puts it second.
+                starts_at=_NOW + dt.timedelta(days=200 - number),
+                ends_at=_NOW + dt.timedelta(days=200 - number, hours=1),
+                is_active=True,
+                **words,
+            )
+        )
+    await db.flush()
+
+    assert await _events(db, "сейсмология") == [102, 101]
+    assert await _events(db, "гляциология") == [103]
+    assert await _events(db, "glaciology") == [104]
+    assert await _events(db, "speleology") == [105]
+    await db.rollback()
+
+
+async def test_a_stop_word_of_an_english_title_is_found_as_plain_text(
+    session_of: Callable[..., AsyncSession],
+) -> None:
+    db = session_of()
+    db.add(News(id=_id(106), title="Объявление", title_en="Of", content="Текст"))
+    await db.flush()
+
+    assert await _news(db, "of") == [106]
+    await db.rollback()
+
+
+async def test_a_long_english_text_over_the_limit_is_still_saved(
+    session_of: Callable[..., AsyncSession],
+) -> None:
+    db = session_of()
+    db.add(
+        News(
+            id=_id(107),
+            title="Архив",
+            content="Текст",
+            content_en=_different_words(1_600_000, "последнее"),
+        )
+    )
+    await db.flush()
+
+    assert await _news(db, "ы7") == [107]
     await db.rollback()
