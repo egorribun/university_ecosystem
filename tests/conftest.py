@@ -1602,13 +1602,6 @@ def injected_request(**provided: Any) -> Any:
     )
 
 
-@pytest.fixture
-def injected_request_factory():
-    """Fixture form of :func:`injected_request` for tests that prefer injection."""
-
-    return injected_request
-
-
 async def call_injected(endpoint: Any, *args: Any, **kwargs: Any) -> Any:
     """Call a ``@inject`` endpoint directly, wiring the container for it.
 
@@ -1812,7 +1805,9 @@ class _ProvidableTypes(dict):
         "app.services.schedule_service",
         "app.services.group_service",
         "app.services.notification_service",
-        "app.services.user_service",
+        "app.services.user.compliance_service",
+        "app.services.user.media_service",
+        "app.services.user.profile_service",
         "app.services.chat.query_service",
         "app.services.chat.creation_service",
         "app.services.chat.command_service",
@@ -1839,35 +1834,6 @@ class _ProvidableTypes(dict):
 
 
 _PROVIDABLE_TYPES = _ProvidableTypes()
-
-
-@pytest.fixture
-def dishka_override(app):
-    """Install container overrides for a test, restoring them at teardown.
-
-    The fixture form of :func:`dishka_overrides`, for tests that used to write
-    ``app.dependency_overrides[get_x_service] = lambda: svc`` and have no
-    convenient place for a ``with`` block.  Call it as
-    ``dishka_override(NewsService=service)``; repeated calls accumulate.
-    """
-
-    from app.core.di_provider import create_dishka_container
-
-    previous = getattr(app.state, "dishka_container", None)
-    installed: dict[str, Any] = {}
-
-    def install(**provides: Any) -> None:
-        installed.update(provides)
-        app.state.dishka_container = create_dishka_container(
-            overrides=(
-                *test_session_overrides(app),
-                *_override_providers(**installed),
-            )
-        )
-
-    yield install
-
-    app.state.dishka_container = previous
 
 
 _ACTIVE_DISHKA_OVERRIDES: dict[str, Any] = {}

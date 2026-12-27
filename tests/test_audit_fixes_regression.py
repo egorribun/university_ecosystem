@@ -7,6 +7,7 @@ from app.core.csrf import _extract_session_id
 from app.core.events import _EVENT_REGISTRY
 from app.models.users import User, UserProfile
 from app.repositories.user_repository import UserRepository
+from app.schemas import schemas
 from app.workers.outbox import StoredEvent
 
 
@@ -29,7 +30,7 @@ async def test_user_repository_like_escaping(db_session):
 
     # Verify we can find user2 by its literal name with percent
     # Search for '%' — safe_query becomes '\%' -> pattern becomes '%\%%'
-    results = await repo.search_by_name("%")
+    results = await repo.list_users(schemas.UserSearchFilter(full_name="%"))
 
     assert len(results) >= 1, f"Expected at least 1 result for '%', got {len(results)}"
     emails = [u.email for u in results]
@@ -42,7 +43,7 @@ async def test_user_repository_like_escaping(db_session):
 
     # Search for '_' — should return nothing if no one has underscore
     # safe_query becomes '\_' -> pattern becomes '%\_%'
-    results = await repo.search_by_name("_")
+    results = await repo.list_users(schemas.UserSearchFilter(full_name="_"))
     emails = [u.email for u in results]
     assert "wildcard@example.com" not in emails, (
         f"wildcard user incorrectly included for '_': {emails}"

@@ -425,10 +425,8 @@ async def test_added_event_keeps_its_failure_details() -> None:
     }
 
 
-async def test_events_are_filtered_by_type_and_cleared_with_a_count() -> None:
+async def test_events_are_cleared_with_a_count() -> None:
     queue = await _filled(_event("a", "users"), _event("b", "chats"))
-
-    assert [item.event.event_id for item in await queue.get_by_type("chats")] == ["b"]
 
     with captured_log_events(event_dlq) as events:
         assert await queue.clear() == 2

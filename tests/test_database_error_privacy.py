@@ -49,7 +49,6 @@ from app.core.nats_broker import NatsTaskBroker
 from app.core.otel_logging import RedactingLoggingHandler
 from app.core.otel_span_privacy import ScrubbingSpanExporter
 from app.models.domain_events import StoredEvent
-from app.services import notification_queue
 from app.workers import outbox
 from app.workers.dead_letter_queue import DeadLetterQueue
 from app.workers.outbox import OutboxWorker
@@ -878,15 +877,6 @@ async def test_the_outbox_failure_line_names_the_database_error(
         )
 
     assert log.call_args.kwargs["extra"].get("database_error") == extra
-
-
-async def test_queue_and_broker_lines_show_the_described_error() -> None:
-    with patch.object(notification_queue.logger, "error") as log:
-        await notification_queue.report_enqueue_failure(
-            notification_type="event", record_id=1, error=_violation(), source="test"
-        )
-
-    assert log.call_args.args[-1] == _FIELDS
 
 
 class _Unreadable(Exception):

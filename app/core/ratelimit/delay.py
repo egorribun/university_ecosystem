@@ -137,12 +137,6 @@ class ProgressiveDelayTracker:
         async with _delay_memory_lock:
             _delay_memory.pop(key, None)
 
-    async def apply_delay_if_needed(self, identifier: str) -> ProgressiveDelayInfo:
-        info = await self.get_delay(identifier)
-        if info.should_delay:
-            await asyncio.sleep(info.delay_seconds)
-        return info
-
 
 def clear_delay_memory() -> None:
     _delay_memory.clear()

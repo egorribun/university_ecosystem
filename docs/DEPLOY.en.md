@@ -710,14 +710,9 @@ reconciliation proof, and an explicit rollout applies the new values.
 ### Background task metrics
 
 - `/metrics` publishes counters and histograms for background cleanup jobs:
-  - `periodic_task_email_change_cleanup_*` — cleanup of email-change tokens.
   - `periodic_task_event_image_cleanup_*` — removal of unused event images.
-  - `periodic_task_mfa_challenge_cleanup_*` — deletion of expired or consumed MFA challenges.
-  - `periodic_task_password_reset_cleanup_*` — cleanup of password reset tokens.
   - `periodic_task_privacy_cleanup_*` — cleanup of privacy artifacts.
-  - `periodic_task_session_cleanup_*` — removal of expired user sessions.
-  - `periodic_task_story_cleanup_*` — cleanup of expired stories.
-- The scheduled notification-retention cleanup has no dedicated
+- The other scheduled cleanups have no dedicated
   `periodic_task_*` metrics.
 - Each job exposes:
   - `*_runs_total` — number of successful iterations.
@@ -1047,7 +1042,7 @@ The API runs one hourly scheduler (`app/core/lifespan.py::_periodic_scheduler_lo
 
 | Cadence            | Jobs                                                                                                                                        |
 | ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------- |
-| every hour         | expired stories, stale password-reset tokens, stale e-mail-change tokens, stale MFA challenges, product gauges (active users, MFA adoption) |
+| every hour         | expired stories, stale password-reset tokens, stale e-mail-change tokens, stale MFA challenges                                              |
 | every 6 hours      | expired and revoked sessions                                                                                                                |
 | daily at 02:00 UTC | stale notifications, dead-lettered notification-queue jobs, privacy artifacts (and CWV observations), unreferenced event image uploads      |
 

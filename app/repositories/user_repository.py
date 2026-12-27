@@ -20,7 +20,6 @@ from app.core.protocols import AsyncDatabaseSession
 from app.models import User, UserProfile
 from app.models.user_loaders import (
     USER_AUTH_WITH_MFA_OPTIONS,
-    USER_MFA_COLLECTION_OPTIONS,
 )
 from app.repositories.base import BaseRepository
 from app.schemas import schemas
@@ -278,25 +277,6 @@ class UserRepository(BaseRepository[User, UserDTO, schemas.UserCreate, dict[str,
             select(func.count()).where(User.is_active.is_(True))
         )
         return result.scalar() or 0
-
-    async def search_by_name(
-        self, query: str, *, skip: int = 0, limit: int = 20
-    ) -> list[UserDTO]:
-        """Search users by name (case-insensitive)."""
-        # Escape LIKE wildcards before embedding.
-        safe_query = self._escape_like(query.strip().lower())
-        pattern = f"%{safe_query}%"
-        result = await self.db.execute(
-            select(User)
-            .join(User.profile)
-            .where(func.lower(UserProfile.full_name).like(pattern, escape="\\"))
-            .where(User.is_active.is_(True))
-            .offset(skip)
-            .limit(limit)
-            .options(contains_eager(User.profile), *USER_MFA_COLLECTION_OPTIONS)
-        )
-        objs = result.unique().scalars().all()
-        return [self._to_dto(obj) for obj in objs]
 
     async def get_user_sessions(
         self,

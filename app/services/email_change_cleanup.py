@@ -10,7 +10,6 @@ from sqlalchemy import delete, update
 
 from app.core.database import async_session
 from app.core.logging import get_logger
-from app.core.observability import get_periodic_task_metrics
 from app.models import EmailChangeToken
 from app.utils.email import RESET_TOKEN_EXPIRY_MINUTES
 
@@ -18,9 +17,6 @@ if TYPE_CHECKING:
     from app.core.protocols import AsyncDatabaseSession as AsyncSession
 
 logger = get_logger(__name__)
-
-
-_METRICS = get_periodic_task_metrics("email_change_cleanup")
 
 
 def _now() -> datetime:

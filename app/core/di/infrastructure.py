@@ -1,10 +1,8 @@
 from __future__ import annotations
 
 from collections.abc import AsyncIterator
-from typing import Any, cast
 
 import nats.errors
-import redis.asyncio as aioredis
 from dishka import Provider, Scope, provide
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -20,7 +18,6 @@ from app.services.audit_service import (
     get_secure_audit_service,
 )
 from app.services.auth.redis_session import RedisSessionService
-from app.services.fraud_detection_service import FraudDetectionService
 from app.services.geolocation import GeolocationService
 from app.workers.outbox import OutboxWorker
 
@@ -92,22 +89,6 @@ class InfrastructureProvider(Provider):
     @provide(scope=Scope.APP)
     def suspicious_activity_detector(self) -> SuspiciousActivityDetector:
         return SuspiciousActivityDetector()
-
-    @provide(scope=Scope.APP)
-    async def fraud_detection_service(self) -> AsyncIterator[FraudDetectionService]:
-        from app.core.config import settings
-
-        client = cast(Any, aioredis).from_url(
-            str(settings.cache_redis_url),
-            decode_responses=False,
-            max_connections=20,
-            socket_timeout=2.0,
-            socket_connect_timeout=2.0,
-        )
-        try:
-            yield FraudDetectionService(redis_client=client)
-        finally:
-            await client.aclose()
 
     @provide(scope=Scope.APP)
     async def session_backend(self) -> SessionBackend:

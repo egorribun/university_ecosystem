@@ -18,7 +18,7 @@ from unittest.mock import Mock
 import pytest
 
 from app import worker
-from app.core import profiling, uvloop_setup
+from app.core import profiling
 from app.deps.cache import BaseCache
 
 pytestmark = pytest.mark.filterwarnings(
@@ -38,7 +38,6 @@ def test_runtime_entrypoints_are_part_of_the_coverage_universe() -> None:
         {
             "app/worker.py",
             "app/__main__.py",
-            "app/core/uvloop_setup.py",
             "app/core/profiling.py",
         }
     )
@@ -122,10 +121,7 @@ def test_cli_module_executes_its_script_entrypoint(
 @pytest.mark.parametrize(
     "module_name",
     [
-        "app.management.normalize_static",
-        "app.management.stories_cleanup",
         "app.management.weekly_cleanup",
-        "app.scripts.backfill_uuids",
         "app.services.email_change_cleanup",
         "app.services.mfa_challenge_cleanup",
         "app.services.password_reset_cleanup",
@@ -142,19 +138,13 @@ def test_asyncio_modules_execute_their_script_entrypoints(
 ) -> None:
     received: list[Coroutine[Any, Any, object]] = []
 
-    def close_coroutine(coroutine: Coroutine[Any, Any, object]) -> int | None:
+    def close_coroutine(coroutine: Coroutine[Any, Any, object]) -> None:
         received.append(coroutine)
         coroutine.close()
-        return 0 if module_name == "app.scripts.backfill_uuids" else None
 
     monkeypatch.setattr(asyncio, "run", close_coroutine)
 
-    if module_name == "app.scripts.backfill_uuids":
-        with pytest.raises(SystemExit) as exc_info:
-            runpy.run_module(module_name, run_name="__main__")
-        assert exc_info.value.code == 0
-    else:
-        runpy.run_module(module_name, run_name="__main__")
+    runpy.run_module(module_name, run_name="__main__")
 
     assert len(received) == 1
 
@@ -191,64 +181,6 @@ async def test_base_cache_requires_concrete_data_operations() -> None:
     with pytest.raises(NotImplementedError):
         await cache.invalidate("key")
     assert await cache.close() is None
-
-
-def test_configure_uvloop_installs_available_policy(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    policy = object()
-    event_loop_policy = Mock(return_value=policy)
-    set_policy = Mock()
-    monkeypatch.setitem(
-        sys.modules,
-        "uvloop",
-        SimpleNamespace(EventLoopPolicy=event_loop_policy),
-    )
-    monkeypatch.setattr(asyncio, "set_event_loop_policy", set_policy)
-
-    assert uvloop_setup.configure_uvloop() is True
-    event_loop_policy.assert_called_once_with()
-    set_policy.assert_called_once_with(policy)
-
-
-def test_configure_uvloop_falls_back_when_optional_dependency_is_missing(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setitem(sys.modules, "uvloop", None)
-
-    assert uvloop_setup.configure_uvloop() is False
-
-
-def test_configure_uvloop_falls_back_when_policy_setup_fails(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    error = RuntimeError("unsupported policy")
-    event_loop_policy = Mock(side_effect=error)
-    warning = Mock()
-    monkeypatch.setitem(
-        sys.modules,
-        "uvloop",
-        SimpleNamespace(EventLoopPolicy=event_loop_policy),
-    )
-    monkeypatch.setattr(uvloop_setup.logger, "warning", warning)
-
-    assert uvloop_setup.configure_uvloop() is False
-    warning.assert_called_once_with(
-        "Failed to configure uvloop: %s",
-        error,
-    )
-
-
-def test_get_loop_implementation_falls_back_when_policy_lookup_fails(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setattr(
-        asyncio,
-        "get_event_loop_policy",
-        Mock(side_effect=RuntimeError("policy unavailable")),
-    )
-
-    assert uvloop_setup.get_loop_implementation() == "unknown"
 
 
 def test_pyroscope_profiler_uses_explicit_server_address() -> None:

@@ -26,7 +26,6 @@ ALLOWED_IMPORT_SOURCES = {
 EXEMPT_FILES = {
     AUTHORIZED_PROVIDER_FILE,
     "app/core/di/users.py",
-    "app/services/user_service.py",
     "app/services/user/profile_service.py",
 }
 

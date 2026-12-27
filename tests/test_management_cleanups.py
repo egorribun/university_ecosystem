@@ -1,19 +1,6 @@
 from unittest.mock import AsyncMock, patch
 
-from app.management.stories_cleanup import main as stories_main
 from app.management.weekly_cleanup import main as weekly_main
-
-
-def test_stories_cleanup_main():
-    with patch(
-        "app.management.stories_cleanup.cleanup_expired_stories", new_callable=AsyncMock
-    ) as mock_cleanup:
-        mock_cleanup.return_value = 5
-        with patch("app.management.stories_cleanup.logger") as mock_log:
-            stories_main()
-            mock_cleanup.assert_called_once()
-            # Source uses lazy logging: logger.info("Removed %s expired stories", removed)
-            mock_log.info.assert_any_call("Removed %s expired stories", 5)
 
 
 def test_weekly_cleanup_main():

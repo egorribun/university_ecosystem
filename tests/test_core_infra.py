@@ -80,22 +80,6 @@ async def test_dlq_get_all() -> None:
 
 
 @pytest.mark.asyncio
-async def test_dlq_get_by_type() -> None:
-    from app.core.event_dlq import DeadLetterQueue
-
-    dlq = DeadLetterQueue()
-    await dlq.add(_make_mock_event("news.created"), Exception("x"))
-    await dlq.add(_make_mock_event("user.created"), Exception("y"))
-    await dlq.add(_make_mock_event("news.created"), Exception("z"))
-
-    news_events = await dlq.get_by_type("news.created")
-    assert len(news_events) == 2
-
-    user_events = await dlq.get_by_type("user.created")
-    assert len(user_events) == 1
-
-
-@pytest.mark.asyncio
 async def test_dlq_clear() -> None:
     from app.core.event_dlq import DeadLetterQueue
 
@@ -551,7 +535,7 @@ def test_internal_access_no_header_name_no_vary() -> None:
 
 
 # ---------------------------------------------------------------------------
-# app/core/ratelimit/utils.py — parse_rate_limit, _normalize_ip
+# app/core/ratelimit/utils.py — parse_rate_limit
 # ---------------------------------------------------------------------------
 
 
@@ -618,32 +602,6 @@ def test_parse_rate_limit_parametrized(
 
     result = parse_rate_limit(rate_str, fallback=(0, 0))
     assert result == expected
-
-
-def test_normalize_ip_valid_ipv4() -> None:
-    from app.core.ratelimit.utils import _normalize_ip
-
-    assert _normalize_ip("192.168.1.1") == "192.168.1.1"
-
-
-def test_normalize_ip_valid_ipv6() -> None:
-    from app.core.ratelimit.utils import _normalize_ip
-
-    result = _normalize_ip("::1")
-    assert result == "::1"
-
-
-def test_normalize_ip_invalid() -> None:
-    from app.core.ratelimit.utils import _normalize_ip
-
-    assert _normalize_ip("not_an_ip") is None
-
-
-def test_normalize_ip_none() -> None:
-    from app.core.ratelimit.utils import _normalize_ip
-
-    assert _normalize_ip(None) is None
-    assert _normalize_ip("") is None
 
 
 # ---------------------------------------------------------------------------

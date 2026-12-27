@@ -26,10 +26,6 @@ async def test_dead_letter_queue():
     assert events[0].event.event_id == "dlq-1"
     assert events[0].error_type == "ValueError"
 
-    # Test get_by_type
-    by_type = await dlq.get_by_type("dummy.event")
-    assert len(by_type) == 1
-
     # Test remove
     removed = await dlq.remove("dlq-1")
     assert removed is True

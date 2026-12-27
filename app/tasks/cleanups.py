@@ -1,7 +1,6 @@
 from app.core.config import settings
 from app.core.nats_broker import broker
 from app.services import notification_queue
-from app.services.business_gauges import refresh_business_gauges
 from app.services.cwv_retention import cleanup_stale_cwv_observations
 from app.services.email_change_cleanup import cleanup_stale_email_change_tokens
 from app.services.event_image_cleanup import cleanup_orphan_event_images
@@ -86,9 +85,3 @@ async def cleanup_privacy_artifacts_task() -> None:
     await cleanup_privacy_artifacts(config=config)
     if settings.cwv_rum_enabled:
         await cleanup_stale_cwv_observations(retention_days=settings.cwv_retention_days)
-
-
-@broker.task()
-async def refresh_business_gauges_task() -> None:
-    """Task for refreshing the active-user and MFA-adoption gauges."""
-    await refresh_business_gauges()

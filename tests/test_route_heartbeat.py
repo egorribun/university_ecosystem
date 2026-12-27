@@ -51,8 +51,6 @@ async def test_heartbeat_frame_reaches_dispatch_after_auth_rate_and_payload_gate
             "app.api.websocket._resolve_user_from_ids",
             AsyncMock(return_value=(user, "session")),
         ),
-        patch("app.api.websocket.metrics.inc_ws_connections"),
-        patch("app.api.websocket.metrics.dec_ws_connections"),
         patch(
             "app.api.websocket._update_last_seen",
             new=AsyncMock(return_value=last_seen),
@@ -104,8 +102,6 @@ async def test_oversized_heartbeat_frame_is_rejected_before_rate_limit() -> None
             "app.api.websocket._resolve_user_from_ids",
             AsyncMock(return_value=(user, "session")),
         ),
-        patch("app.api.websocket.metrics.inc_ws_connections"),
-        patch("app.api.websocket.metrics.dec_ws_connections"),
         patch(
             "app.api.websocket._update_last_seen",
             new=AsyncMock(return_value=last_seen),

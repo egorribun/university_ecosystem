@@ -57,10 +57,3 @@ def mock_deliver_push():
     with patch("app.routers.notifications.deliver_push_to_subscriptions") as mock:
         mock.return_value = []
         yield mock
-
-
-@pytest.fixture
-def mock_send_web_push():
-    """Mock send_web_push used by router's _deliver_to_subscription."""
-    with patch("app.routers.notifications.send_web_push") as mock:
-        yield mock

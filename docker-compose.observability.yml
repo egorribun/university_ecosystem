@@ -217,6 +217,9 @@ services:
       GF_FEATURE_TOGGLES_ENABLE: "traceqlEditor tempoSearch tempoBackendSearch"
     volumes:
       - ./infrastructure/observability/grafana/provisioning/datasources/datasources.yaml:/etc/grafana/provisioning/datasources/university-ecosystem.yaml:ro
+      - ./infrastructure/observability/grafana/provisioning/dashboards/dashboards.yaml:/etc/grafana/provisioning/dashboards/university-ecosystem.yaml:ro
+      - ./docs/observability/grafana-dashboard.json:/etc/grafana/dashboards/platform.json:ro
+      - ./docs/observability/ws-hub-dashboard.json:/etc/grafana/dashboards/ws-hub.json:ro
       - grafana-data:/var/lib/grafana
     networks:
       - internal

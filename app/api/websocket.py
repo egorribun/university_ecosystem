@@ -36,13 +36,11 @@ from app.api.ws.connection_manager import (
     manager,
 )
 from app.api.ws.presence import (
-    PRESENCE_SOURCE_CONNECT,
-    PRESENCE_SOURCE_DISCONNECT,
     build_presence_map,
     presence_pubsub,
 )
 from app.api.ws.serializers import serialize_message
-from app.core import json_codec, metrics
+from app.core import json_codec
 from app.core.config.storage import (
     CHAT_MAX_MESSAGE_LENGTH,
     CHAT_MAX_WEBSOCKET_FRAME_BYTES,
@@ -235,14 +233,12 @@ async def websocket_chat(websocket: WebSocket) -> None:
     if not accepted:
         return  # close frame already sent inside connect()
 
-    metrics.inc_ws_connections(path="/ws/chat")
     try:
         last_seen = await _update_last_seen(session_jti)
         await manager.broadcast_presence(
             user.id,
             True,
             last_seen,
-            source=PRESENCE_SOURCE_CONNECT,
             force=True,
         )
 
@@ -324,31 +320,27 @@ async def websocket_chat(websocket: WebSocket) -> None:
                 error_type=type(exc).__name__,
             )
     finally:
+        # Always release registration before updating presence.
+        await manager.disconnect(websocket)
         try:
-            # Always release registration before updating presence.
-            await manager.disconnect(websocket)
-            try:
-                last_seen = await _update_last_seen(session_jti)
-            except (
-                OSError,
-                ConnectionError,
-                SQLAlchemyError,
-            ):  # RZ-22-01: narrowed — DB/network errors during last_seen update
-                last_seen = datetime.now(UTC)
-            # A user can own several tabs/devices.  Closing one socket must not
-            # publish an offline transition while another socket remains active.
-            # Check after the awaited last-seen update so a reconnect completed
-            # during that I/O is reflected in the decision.
-            if not manager.is_online(user.id):
-                await manager.broadcast_presence(
-                    user.id,
-                    False,
-                    last_seen,
-                    source=PRESENCE_SOURCE_DISCONNECT,
-                    force=True,
-                )
-        finally:
-            metrics.dec_ws_connections(path="/ws/chat")
+            last_seen = await _update_last_seen(session_jti)
+        except (
+            OSError,
+            ConnectionError,
+            SQLAlchemyError,
+        ):  # RZ-22-01: narrowed — DB/network errors during last_seen update
+            last_seen = datetime.now(UTC)
+        # A user can own several tabs/devices.  Closing one socket must not
+        # publish an offline transition while another socket remains active.
+        # Check after the awaited last-seen update so a reconnect completed
+        # during that I/O is reflected in the decision.
+        if not manager.is_online(user.id):
+            await manager.broadcast_presence(
+                user.id,
+                False,
+                last_seen,
+                force=True,
+            )
         logger.info("WebSocket cleanup", user_ref=log_reference("ws-user", user.id))
 
 
@@ -362,7 +354,6 @@ async def notify_new_message(
     Returns the number of successful notifications sent.
     """
     presence = await build_presence_map([message.sender_id])
-    metrics.record_chat_message(channel="chat")
     return await manager.broadcast_to_chat(
         message.chat_id,
         {

@@ -107,15 +107,6 @@ def _parse_trusted_proxies(
     return networks
 
 
-def _normalize_ip(ip: str | None) -> str | None:
-    if not ip:
-        return None
-    try:
-        return str(ipaddress.ip_address(ip.strip()))
-    except (ValueError, TypeError):  # RZ-22-01: invalid IP format
-        return None
-
-
 def _normalize_ip_obj(
     ip: str | None,
 ) -> ipaddress.IPv4Address | ipaddress.IPv6Address | None:
@@ -161,12 +152,6 @@ def _extract_ips_from_forwarded(forwarded: str) -> list[str]:
             if part.lower().startswith("for="):
                 ips.append(_forwarded_node_host(part[4:]))
     return ips
-
-
-def _extract_ip_from_forwarded(forwarded: str) -> str | None:
-    """Extract first 'for' parameter from RFC 7239 Forwarded header."""
-    ips = _extract_ips_from_forwarded(forwarded)
-    return ips[0] if ips else None
 
 
 def resolve_client_ip(request: Request) -> str:

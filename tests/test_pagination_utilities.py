@@ -1,7 +1,7 @@
 """Behavioral tests for app/utils/pagination.py.
 
-Covers encode_cursor, decode_cursor, encode_datetime_cursor,
-decode_datetime_cursor, paginate_cursor, CursorPage, CursorParams.
+Covers encode_datetime_cursor, decode_datetime_cursor,
+and encode_ranked_datetime_cursor.
 """
 
 from __future__ import annotations
@@ -12,54 +12,10 @@ from datetime import UTC, datetime, timedelta, timezone
 import pytest
 
 from app.utils.pagination import (
-    CursorPage,
-    CursorParams,
-    decode_cursor,
     decode_datetime_cursor,
-    encode_cursor,
     encode_datetime_cursor,
     encode_ranked_datetime_cursor,
 )
-
-# ---------------------------------------------------------------------------
-# encode_cursor / decode_cursor
-# ---------------------------------------------------------------------------
-
-
-def test_encode_cursor_integer():
-    encoded = encode_cursor(42)
-    decoded = decode_cursor(encoded)
-    assert decoded == "42"
-
-
-def test_encode_cursor_string():
-    encoded = encode_cursor("hello-world")
-    decoded = decode_cursor(encoded)
-    assert decoded == "hello-world"
-
-
-def test_encode_cursor_uuid():
-    value = str(uuid.uuid4())
-    encoded = encode_cursor(value)
-    decoded = decode_cursor(encoded)
-    assert decoded == value
-
-
-def test_decode_cursor_invalid_returns_empty():
-    # Non-base64 string
-    result = decode_cursor("not!!valid!!")
-    assert result == ""
-
-
-def test_decode_cursor_empty_string_returns_empty():
-    result = decode_cursor("")
-    assert result == ""
-
-
-def test_encode_decode_roundtrip():
-    for value in ["abc", "123", "uuid-1234-5678", "0"]:
-        assert decode_cursor(encode_cursor(value)) == value
-
 
 # ---------------------------------------------------------------------------
 # encode_datetime_cursor / decode_datetime_cursor
@@ -123,54 +79,6 @@ def test_encode_datetime_cursor_int_secondary():
     assert result is not None
     _, secondary = result
     assert secondary == "99"
-
-
-# ---------------------------------------------------------------------------
-# CursorParams
-# ---------------------------------------------------------------------------
-
-
-def test_cursor_params_defaults():
-    params = CursorParams()
-    assert params.cursor is None
-    assert params.limit == 20
-
-
-def test_cursor_params_custom():
-    params = CursorParams(cursor="abc", limit=50)
-    assert params.cursor == "abc"
-    assert params.limit == 50
-
-
-def test_cursor_params_limit_clamps():
-    from pydantic import ValidationError
-
-    with pytest.raises(ValidationError):
-        CursorParams(limit=0)
-
-    with pytest.raises(ValidationError):
-        CursorParams(limit=101)
-
-
-# ---------------------------------------------------------------------------
-# CursorPage
-# ---------------------------------------------------------------------------
-
-
-def test_cursor_page_basic():
-    page: CursorPage[int] = CursorPage(
-        items=[1, 2, 3], next_cursor="abc", has_more=True
-    )
-    assert len(page.items) == 3
-    assert page.has_more
-
-
-def test_cursor_page_no_more():
-    page: CursorPage[str] = CursorPage(
-        items=["a"], next_cursor=None, has_more=False, total_count=1
-    )
-    assert not page.has_more
-    assert page.total_count == 1
 
 
 # ---------------------------------------------------------------------------

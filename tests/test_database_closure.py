@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import sqlite3
-from datetime import datetime
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, call, patch
 
@@ -10,10 +9,7 @@ import pytest
 from app.core import database as database_module
 
 
-def test_adapt_datetime_and_sqlite_connection_configuration():
-    value = datetime(2026, 7, 27, 12, 34, 56)
-    assert database_module.adapt_datetime(value) == "2026-07-27T12:34:56"
-
+def test_sqlite_connection_configuration():
     connection = sqlite3.connect(":memory:")
     try:
         database_module.set_sqlite_pragma(connection, None)

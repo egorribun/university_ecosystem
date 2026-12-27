@@ -184,21 +184,6 @@ process-local state when Redis is unavailable.
 
 ---
 
-### Security Event Store
-
-| Key Pattern | TTL / Bound | Owner (write) | Readers | Purpose |
-|-------------|-------------|---------------|---------|---------|
-| `security:suspicious_events` | No key TTL; approximate stream `MAXLEN ~ 50000` | Python `app/services/fraud_detection_service.py` (`FraudDetectionService`, provided by DI) | Python (same service) | Implemented suspicious-session stream; no invocation was found in the reviewed production-source search |
-| `security:high_events:{user_id}` | 3600s after each high-severity write | Python `app/services/fraud_detection_service.py` | Python (same service) | Per-user sorted set for recent high-severity event counts |
-
-**ADR-007 TTL status:** Decision 4 requires an explicit expiry for every key and
-architecture review for persistent keys. `MAXLEN ~ 50000` bounds stream length;
-it does not expire the key. The current stream writer has no TTL and no ADR-007
-review or approved exception was found in the reviewed records. Treat this as an
-open policy gap; this registry entry does not grant an exception.
-
----
-
 ### MFA / Fingerprint
 
 MFA challenge issuance passes `mfa:{challenge_type}:{user_id}` as an identifier

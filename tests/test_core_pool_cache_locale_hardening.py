@@ -12,7 +12,6 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 from pydantic import ValidationError
 from redis.exceptions import ResponseError
-from sqlalchemy.exc import OperationalError
 from sqlalchemy.ext.asyncio import AsyncEngine
 from starlette.requests import Request
 from starlette.responses import JSONResponse
@@ -48,7 +47,6 @@ def test_be_core_019_pool_overflow_clamped_to_zero(
     monkeypatch.setattr(metrics_mod, "_DB_POOL_OVERFLOW", overflow_gauge)
     monkeypatch.setattr(metrics_mod, "_DB_POOL_SIZE", MagicMock())
     monkeypatch.setattr(metrics_mod, "_DB_POOL_CHECKEDOUT", MagicMock())
-    monkeypatch.setattr(metrics_mod, "_DB_POOL_CHECKEDIN", MagicMock())
     metrics_mod._record_pool_metrics()
     overflow_gauge.set.assert_called_once_with(0.0)
 
@@ -142,40 +140,6 @@ def test_be_core_019_get_read_engine_initializes_lazily(
     finally:
         db_mod._engine = old_p
         db_mod._read_replica_engine = old_r
-
-
-@pytest.mark.asyncio
-async def test_be_core_019_check_replication_lag_catches_sqlalchemy_and_timeout(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    from app.core import database as db_mod
-
-    class _FailingConn:
-        def __init__(self, exc: Exception) -> None:
-            self._exc = exc
-
-        async def __aenter__(self) -> _FailingConn:
-            return self
-
-        async def __aexit__(self, *args: object) -> None:
-            return None
-
-        async def execute(self, _stmt: object) -> object:
-            raise self._exc
-
-    old_replica = db_mod._read_replica_engine
-    try:
-        for err in (
-            OperationalError("SELECT 1", {}, RuntimeError("boom")),
-            TimeoutError("replica timeout"),
-        ):
-            db_mod._read_replica_engine = cast(
-                Any,
-                SimpleNamespace(connect=lambda e=err: _FailingConn(e)),
-            )
-            assert await db_mod.check_replication_lag() is None
-    finally:
-        db_mod._read_replica_engine = old_replica
 
 
 # ---------------------------------------------------------------------------

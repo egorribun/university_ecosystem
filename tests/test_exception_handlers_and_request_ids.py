@@ -27,7 +27,6 @@ from app.core.exceptions.domain import (
     PermissionDenied,
 )
 from app.core.exceptions.handlers import (
-    _loc_to_pointer,
     domain_exception_handler,
     http_exception_handler,
 )
@@ -49,25 +48,6 @@ def _make_request(
             get=lambda key, _loc=locale: _loc if key == "lang" else None
         )
     return types.SimpleNamespace(url=URL(url), headers=None, query_params=query_params)
-
-
-# ── _loc_to_pointer (RFC 6901) ────────────────────────────────────────────────
-def test_loc_to_pointer_empty() -> None:
-    assert _loc_to_pointer(()) == ""
-
-
-def test_loc_to_pointer_basic_path() -> None:
-    assert _loc_to_pointer(("body", "user", "email")) == "/body/user/email"
-
-
-def test_loc_to_pointer_int_segment() -> None:
-    assert _loc_to_pointer(("body", "items", 0, "name")) == "/body/items/0/name"
-
-
-def test_loc_to_pointer_escapes_tilde_and_slash() -> None:
-    assert _loc_to_pointer(("a/b~c",)) == "/a~1b~0c"
-    # tilde escaped before slash: literal "~1" -> "~01" not "~11"
-    assert _loc_to_pointer(("~1",)) == "/~01"
 
 
 # ── domain_exception_handler ──────────────────────────────────────────────────

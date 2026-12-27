@@ -50,7 +50,6 @@ dependencies = [
   "opentelemetry-exporter-otlp>=1.41.0,<2.0",
   "opentelemetry-instrumentation>=0.62b0,<1.0",
   "opentelemetry-instrumentation-asgi>=0.62b0,<1.0",
-  "opentelemetry-instrumentation-asyncpg>=0.62b0,<1.0",
   "opentelemetry-instrumentation-fastapi>=0.62b0,<1.0",
   "opentelemetry-instrumentation-httpx>=0.62b0,<1.0",
   "opentelemetry-instrumentation-redis>=0.62b0,<1.0",

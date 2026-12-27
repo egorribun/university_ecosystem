@@ -68,12 +68,6 @@ async def test_list_users_filters(user_repo, test_user):
 
 
 @pytest.mark.asyncio
-async def test_search_by_name(user_repo, test_user):
-    results = await user_repo.search_by_name("epo Us")
-    assert any(u.id == test_user.id for u in results)
-
-
-@pytest.mark.asyncio
 async def test_check_email_exists(user_repo, test_user):
     assert await user_repo.check_email_exists(test_user.email) is True
     assert await user_repo.check_email_exists("unused@example.com") is False
