@@ -27,9 +27,9 @@ REQUIRED_CONTEXTS = {"CI Success", "Coverage & Quality Policy Gate"}
 # and their version comments. Keep the v4 fixture immutable and compare every
 # remaining byte and parsed job against it.
 _REVIEWED_WORKFLOW_PIN_COUNTS = {
-    "nightly-full-gate.yml": (7, 4, 0),
-    "manual-mutation-evidence.yml": (5, 2, 0),
-    "reusable-full-backend-mutation.yml": (5, 5, 4),
+    "nightly-full-gate.yml": (7, 4, 0, 4),
+    "manual-mutation-evidence.yml": (5, 2, 0, 4),
+    "reusable-full-backend-mutation.yml": (5, 5, 4, 0),
 }
 _REVIEWED_WORKFLOW_PIN_REPLACEMENTS = (
     (
@@ -37,12 +37,16 @@ _REVIEWED_WORKFLOW_PIN_REPLACEMENTS = (
         b"actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0",
     ),
     (
-        b"astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0",
+        b"astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2",
         b"astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0",
     ),
     (
         b"azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0",
         b"azure/setup-helm@9bc31f4ebc9c6b171d7bfbaa5d006ae7abdb4310 # v5.0.1",
+    ),
+    (
+        b"actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0",
+        b"actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0",
     ),
 )
 
@@ -208,7 +212,7 @@ _REVIEWED_NIGHTLY_HUNKS = (
       # recovery assertion is reported as NOT EVALUATED (never a pass); the
       # dry-run still validates configuration and every manifest offline.
       - name: Install uv
-        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
 
       - name: Run chaos loadtest dry-runs
         run: |
@@ -1330,6 +1334,7 @@ def _normalize_reviewed_step_sources(name: str, source: bytes) -> bytes:
 # The Node 24.24.0 update changes only the exact version input of the setup-node
 # steps. Reverse it to the frozen v4 bytes with the exact count.
 _REVIEWED_NODE_VERSION_COUNTS = {
+    "nightly-full-gate.yml": 4,
     "manual-mutation-evidence.yml": 4,
 }
 _REVIEWED_NODE_VERSION_REPLACEMENT = (

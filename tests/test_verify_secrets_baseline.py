@@ -67,6 +67,7 @@ def _cleanup1212_key(path: pathlib.Path) -> str | None:
         **(globals().get("_DEPSWEEK_PINS") or {}),
         **(globals().get("_NODE2424_PINS") or {}),
         **(globals().get("_JSDOM313_PINS") or {}),
+        **(globals().get("_NIGHTLYPINS_PINS") or {}),
     }
     if key in sources or key in _CLEANUP1212_RENAMES or key in newer:
         return key
@@ -72003,6 +72004,8 @@ _NODE2424_REVERSALS = {
 
 
 def _node2424_source_predecessor(path: str, actual: bytes) -> bytes:
+    # The owner's nightly layer restores its exact predecessor first.
+    actual = _nightlypins_source_if_current(path, actual)
     pins = _NODE2424_PINS.get(path)
     if isinstance(actual, _ProjectedDigest) or pins is None:
         return actual
@@ -72021,6 +72024,8 @@ def _node2424_source_predecessor(path: str, actual: bytes) -> bytes:
 
 
 def _node2424_source_if_current(path: str, actual: bytes) -> bytes:
+    # The owner's nightly layer restores its exact predecessor first.
+    actual = _nightlypins_source_if_current(path, actual)
     if (
         not isinstance(actual, _ProjectedDigest)
         and path in _NODE2424_PINS
@@ -72031,7 +72036,8 @@ def _node2424_source_if_current(path: str, actual: bytes) -> bytes:
 
 
 def _node2424_live_bytes(path: str) -> bytes:
-    return (_CLEANUP1212_ROOT / path).read_bytes()
+    live = (_CLEANUP1212_ROOT / path).read_bytes()
+    return _nightlypins_source_if_current(path, live)
 
 
 @pytest.mark.parametrize("path", sorted(_NODE2424_PINS))
@@ -72207,3 +72213,219 @@ def test_jsdom313_layer_rejects_unrecognized_source(
     )
     with pytest.raises(AssertionError, match="SHA-256 changed"):
         _jsdom313_source_predecessor(path, changed)
+
+
+# The owner moves the nightly workflow to Node 24.24.0 and, with the other
+# mutation workflows, to the newest setup-node and setup-uv actions. Its two
+# contracts change with it, and the companion digest of the quality contract
+# is rebound one to one (record 505). This newest restore-only layer gives
+# every older layer the exact previous bytes. No identity is added.
+# path -> (exact predecessor digest, exact current digest)
+_NIGHTLYPINS_PINS = {
+    "quality/security-false-positive-dispositions.json": (
+        bytes.fromhex(
+            "74 2b fa 16 37 84 19 48 7f d5 6d d4 df 38 11 8a"
+            " 6a 4b c0 19 c1 ae ef fd 86 16 d6 78 e8 3c 0a 30"
+        ),
+        bytes.fromhex(
+            "8f 58 16 43 f5 be 8f 8a 8b ed c9 66 5e 17 eb 03"
+            " a6 57 0d 82 71 80 08 df c8 c6 1c 80 c9 83 c7 3a"
+        ),
+    ),
+    "quality/semgrep-dispositions.json": (
+        bytes.fromhex(
+            "f3 84 07 82 ce a4 6f cd 4e 81 12 d4 e6 1b 52 1a"
+            " df 91 3d 68 dd 66 12 71 dc 01 04 e6 a0 62 de 42"
+        ),
+        bytes.fromhex(
+            "8a 40 5f 15 0c a9 7d 10 8d 95 d1 e2 66 b6 e4 d1"
+            " 29 81 d1 02 27 8a 7a cc b8 e8 f2 8e e2 34 0c 20"
+        ),
+    ),
+    "tests/test_full_backend_reusable_contract.py": (
+        bytes.fromhex(
+            "95 ef d9 b4 c2 62 87 66 50 54 98 5b 6e e7 55 fb"
+            " 67 e7 18 11 0f c2 d1 a6 11 24 ca 0c 43 94 f7 4e"
+        ),
+        bytes.fromhex(
+            "a6 e7 f2 df 0f f9 45 f6 11 36 b3 d6 3f 39 f7 2f"
+            " dc 8d ca 64 b5 f2 b4 48 c9 b9 75 55 ed db 3f e6"
+        ),
+    ),
+    "tests/test_quality_workflow_contract.py": (
+        bytes.fromhex(
+            "15 39 93 1c bf f5 85 9c 3b 3e 06 d1 93 33 e1 77"
+            " f6 77 2c 62 21 bb 9a 71 10 a2 c5 c5 c6 62 36 23"
+        ),
+        bytes.fromhex(
+            "f1 5d c3 90 f4 eb 10 21 15 a7 0a 5e 56 b7 34 fb"
+            " 31 f3 ff e7 ca 80 4f fe ba a2 4d 2f d3 b0 ba 6a"
+        ),
+    ),
+}
+# path -> ((current fragment, predecessor fragment, exact count), ...)
+_NIGHTLYPINS_REVERSALS = {
+    "quality/security-false-positive-dispositions.json": (
+        (
+            _node2424_identity(
+                "95 64 88 9e a9 af 43 69 4f 04 ac d9 b9 4a d6 37 54 cd d6 b5"
+            ),
+            _node2424_identity(
+                "62 fe c4 8d 7a 6a 07 77 58 90 bc 20 6d 7a 77 82 6f a8 d7 18"
+            ),
+            1,
+        ),
+        (
+            b" Rebound one-to-one on 2026-12-27 for the owner's nightly Node 24.24.0 pins.\"",
+            b'"',
+            1,
+        ),
+    ),
+    "quality/semgrep-dispositions.json": (
+        (
+            _node2424_literal(
+                "f1 5d c3 90 f4 eb 10 21 15 a7 0a 5e 56 b7 34 fb"
+                " 31 f3 ff e7 ca 80 4f fe ba a2 4d 2f d3 b0 ba 6a"
+            ),
+            _node2424_literal(
+                "15 39 93 1c bf f5 85 9c 3b 3e 06 d1 93 33 e1 77"
+                " f6 77 2c 62 21 bb 9a 71 10 a2 c5 c5 c6 62 36 23"
+            ),
+            1,
+        ),
+    ),
+    "tests/test_full_backend_reusable_contract.py": (
+        (
+            b'    "nightly-full-gate.yml": (7, 4, 0, 4),\n'
+            b'    "manual-mutation-evidence.yml": (5, 2, 0, 4),\n'
+            b'    "reusable-full-backend-mutation.yml": (5, 5, 4, 0),\n',
+            b'    "nightly-full-gate.yml": (7, 4, 0),\n'
+            b'    "manual-mutation-evidence.yml": (5, 2, 0),\n'
+            b'    "reusable-full-backend-mutation.yml": (5, 5, 4),\n',
+            1,
+        ),
+        (
+            b'        b"astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2",\n',
+            b'        b"astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0",\n',
+            1,
+        ),
+        (
+            b"    ),\n"
+            b"    (\n"
+            b'        b"actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0",\n'
+            b'        b"actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0",\n',
+            b"",
+            1,
+        ),
+        (
+            b"        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2\n",
+            b"        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0\n",
+            1,
+        ),
+        (
+            b'    "nightly-full-gate.yml": 4,\n',
+            b"",
+            1,
+        ),
+    ),
+    "tests/test_quality_workflow_contract.py": (
+        (
+            b"def test_release_evidence_workflows_pin_current_node_lts() -> None:\n",
+            b"def test_release_evidence_workflows_pin_current_node_lts() -> None:\n"
+            b"    # Only the owner edits the nightly workflow: its patch moves those four pins.\n",
+            1,
+        ),
+        (
+            b'        "nightly-full-gate.yml": 4,\n'
+            b'        "release.yml": 1,\n'
+            b'        "manual-mutation-evidence.yml": 4,\n',
+            b'        "nightly-full-gate.yml": ("24.21.0", 4),\n'
+            b'        "release.yml": ("24.24.0", 1),\n'
+            b'        "manual-mutation-evidence.yml": ("24.24.0", 4),\n',
+            1,
+        ),
+        (
+            b"    for workflow_name, expected_count in expected_node_pins.items():\n",
+            b"    for workflow_name, (version, expected_count) in expected_node_pins.items():\n",
+            1,
+        ),
+        (
+            b'        assert node_versions.count("24.24.0") == expected_count\n',
+            b"        assert node_versions.count(version) == expected_count\n",
+            1,
+        ),
+    ),
+}
+
+
+def _nightlypins_source_predecessor(path: str, actual: bytes) -> bytes:
+    pins = _NIGHTLYPINS_PINS.get(path)
+    if isinstance(actual, _ProjectedDigest) or pins is None:
+        return actual
+    previous, current = pins
+    digest = hashlib.sha256(actual).digest()
+    if digest == previous:
+        return actual
+    message = f"conditional disposition source file SHA-256 changed: {path}"
+    assert digest == current, message
+    restored = actual
+    for current_fragment, predecessor_fragment, count in _NIGHTLYPINS_REVERSALS[path]:
+        assert restored.count(current_fragment) == count, message
+        restored = restored.replace(current_fragment, predecessor_fragment)
+    assert hashlib.sha256(restored).digest() == previous, message
+    return restored
+
+
+def _nightlypins_source_if_current(path: str, actual: bytes) -> bytes:
+    if (
+        not isinstance(actual, _ProjectedDigest)
+        and path in _NIGHTLYPINS_PINS
+        and hashlib.sha256(actual).digest() == _NIGHTLYPINS_PINS[path][1]
+    ):
+        return _nightlypins_source_predecessor(path, actual)
+    return actual
+
+
+@pytest.mark.parametrize("path", sorted(_NIGHTLYPINS_PINS))
+def test_nightlypins_layer_restores_exact_predecessors(path: str) -> None:
+    previous, current = _NIGHTLYPINS_PINS[path]
+    live = (_CLEANUP1212_ROOT / path).read_bytes()
+    assert hashlib.sha256(live).digest() == current
+    restored = _nightlypins_source_predecessor(path, live)
+    assert hashlib.sha256(restored).digest() == previous
+    assert _nightlypins_source_predecessor(path, restored) == restored
+    assert _nightlypins_source_if_current(path, live) == restored
+    assert _nightlypins_source_if_current(path, restored) == restored
+    assert _nightlypins_source_if_current(path, live + b"\n") == live + b"\n"
+    # Every older layer sees the generation below this one.
+    for layer in (
+        _node2424_source_if_current,
+        _depsweek_source_if_current,
+        _mutrounds_source_if_current,
+        _nightlyenv_source_if_current,
+        _cleanup1212_source_if_current,
+    ):
+        assert layer(path, live) == layer(path, restored)
+
+
+@pytest.mark.parametrize("path", sorted(_NIGHTLYPINS_PINS))
+@pytest.mark.parametrize("mutation", ["append", "duplicate", "missing"])
+def test_nightlypins_projection_rejects_unrecognized_source(
+    path: str, mutation: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    live = (_CLEANUP1212_ROOT / path).read_bytes()
+    fragment = _NIGHTLYPINS_REVERSALS[path][0][0]
+    changed = {
+        "append": live + b"\n",
+        "duplicate": live + fragment,
+        "missing": live.replace(fragment, b"", 1),
+    }[mutation]
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _nightlypins_source_predecessor(path, changed)
+    previous, _current = _NIGHTLYPINS_PINS[path]
+    # Pin the edited bytes as current so only the later checks decide.
+    monkeypatch.setitem(
+        _NIGHTLYPINS_PINS, path, (previous, hashlib.sha256(changed).digest())
+    )
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _nightlypins_source_predecessor(path, changed)
