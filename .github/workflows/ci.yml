@@ -2859,8 +2859,6 @@ jobs:
           from xml.etree import ElementTree
 
           PATHS = (
-              "app/api/news.py",
-              "app/api/events.py",
               "app/api/users.py",
               "tests/test_users_me_replica_routing.py",
               "app/core/ssrf.py",

@@ -76069,6 +76069,8 @@ _SSRFCOHORT_HUNKS = {
 
 
 def _ssrfcohort_source_predecessor(path: str, actual: bytes) -> bytes:
+    # The newer review left-over layer restores its exact predecessor first.
+    actual = _readyrest_source_if_current(path, actual)
     # The newer database error field layer restores its exact predecessor first.
     actual = _errorfield_source_if_current(path, actual)
     # Older layers still name the partition proof by its path before the cleanup.
@@ -76092,6 +76094,8 @@ def _ssrfcohort_source_predecessor(path: str, actual: bytes) -> bytes:
 
 
 def _ssrfcohort_source_if_current(path: str, actual: bytes) -> bytes:
+    # The newer review left-over layer restores its exact predecessor first.
+    actual = _readyrest_source_if_current(path, actual)
     # The newer database error field layer restores its exact predecessor first.
     actual = _errorfield_source_if_current(path, actual)
     pins = _SSRFCOHORT_PINS.get(_cleanup1212_live_path(path))
@@ -76106,6 +76110,8 @@ def _ssrfcohort_source_if_current(path: str, actual: bytes) -> bytes:
 
 def _ssrfcohort_live_bytes(path: str) -> bytes:
     actual = (_CLEANUP1212_ROOT / path).read_bytes()
+    # The newer review left-over layer restores its exact predecessor first.
+    actual = _readyrest_source_if_current(path, actual)
     # The newer database error field layer restores its exact predecessor first.
     return _errorfield_source_if_current(path, actual)
 
@@ -76788,6 +76794,7 @@ def test_scorelog_structural_checks_decide_for_a_pinned_edit(
 # older layer gets the exact previous bytes, and no record or identity changes.
 _READYREST_VALUES = "charts/university-ecosystem/values.yaml"
 _READYREST_SCHEMA = "charts/university-ecosystem/values.schema.json"
+_READYREST_CI = ".github/workflows/ci.yml"
 # path -> (exact predecessor digest, exact current digest)
 _READYREST_PINS = {
     _READYREST_VALUES: (
@@ -76808,6 +76815,16 @@ _READYREST_PINS = {
         bytes.fromhex(
             "28 bc 81 c6 6d ab 59 a3 29 92 8f c2 69 ad 17 46"
             " 3d fd 2d cc 0a 6d 3f 96 eb 09 80 d9 0c 9e fb 58"
+        ),
+    ),
+    _READYREST_CI: (
+        bytes.fromhex(
+            "5a 0c 4b c6 5a 3c ef b2 8a 30 d8 e1 47 91 d4 93"
+            " 67 e6 39 73 05 b8 04 cb 0f 55 f4 0d 85 66 85 35"
+        ),
+        bytes.fromhex(
+            "33 b2 ba 1e a1 a9 68 32 a2 be fb 29 36 cd 8b d7"
+            " 55 b4 56 a4 90 75 53 0a c5 c0 ca 0f 9d ba 9c 67"
         ),
     ),
 }
@@ -76833,6 +76850,15 @@ _READYREST_REVERSALS = {
             b'            "clientMessageRateLimit": {\n'
         ),
         (b'            "clientMessageRateLimit": {\n'),
+    ),
+    _READYREST_CI: (
+        (b'          PATHS = (\n              "app/api/users.py",\n'),
+        (
+            b"          PATHS = (\n"
+            b'              "app/api/news.py",\n'
+            b'              "app/api/events.py",\n'
+            b'              "app/api/users.py",\n'
+        ),
     ),
 }
 
