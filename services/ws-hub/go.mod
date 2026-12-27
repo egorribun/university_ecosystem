@@ -126,11 +126,6 @@ require (
 	gopkg.in/yaml.v3 v3.0.1 // indirect
 )
 
-replace github.com/university-ecosystem/core/gen/go => ../../gen/go
-
 replace github.com/university-ecosystem/services/pkg/spiffe => ../pkg/spiffe
 
 replace github.com/university-ecosystem/services/pkg/logging => ../pkg/logging
-
-// GO-2026-5320: remove when transitive tooling requires a patched Goldmark version.
-replace github.com/yuin/goldmark => github.com/yuin/goldmark v1.8.6

@@ -11,11 +11,3 @@ plugins:
   - plugin: go-grpc
     out: ../gen/go
     opt: paths=source_relative
-
-  # Python generation (using built-in protoc language support)
-  - plugin: python
-    out: ../gen/python
-  - plugin: pyi
-    out: ../gen/python
-  - plugin: grpc-python
-    out: ../gen/python

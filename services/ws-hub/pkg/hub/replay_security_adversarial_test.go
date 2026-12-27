@@ -563,7 +563,8 @@ func TestReplayContextCancellationAndGenerationReplacement(t *testing.T) {
 		<-releaseFetch
 		return nil, nats.ErrTimeout
 	}
-	client.startRoomReplay(client.ctx, "room", 1, "")
+	_, state := client.prepareRoomReplay(client.ctx, "room")
+	client.runRoomReplay(client.ctx, "room", 1, "", state)
 	<-fetchStarted
 	client.replayMu.Lock()
 	client.replays["room"] = newReplayState()
