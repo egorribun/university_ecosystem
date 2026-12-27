@@ -7,7 +7,6 @@ from pydantic import BaseModel
 from app.core.logging import get_logger
 
 logger = get_logger(__name__)
-_UNSET = object()
 
 
 def _normalize_time_input(value: time) -> datetime:
@@ -51,56 +50,15 @@ class ScheduleItemInternal(BaseModel):
 class ScheduleOptimizerService:
     """Service to interact with the Rust-based schedule optimizer natively via PyO3."""
 
-    @staticmethod
-    def _uuid_to_rust_id(item_id: uuid.UUID) -> int:
-        """Return the UUID's first four big-endian bytes as a positive Rust ID.
-
-        ``UUID.int`` is the canonical 128-bit big-endian representation, so
-        shifting it down extracts the same prefix without an intermediate byte
-        slice.  Keeping the sign bit clear preserves the non-negative i32
-        contract expected by the PyO3 extension.
-        """
-        return (item_id.int >> 96) & 0x7FFFFFFF
-
-    def _reconstruct_conflict_item(
-        self,
-        conflict: tuple[rust_ext.ScheduleItem, ScheduleItemInternal | None],
-    ) -> ScheduleItemInternal:
-        """Restore native conflict data and its optional domain metadata.
-
-        The pair keeps the native value and its reverse-map entry together
-        while a batch is reconstructed, preventing accidental cross-wiring.
-        """
-        native_item, original = conflict
-        metadata_args = (original.room, original.teacher) if original else (None, None)
-        reconstructed = self._from_rust_item(native_item, *metadata_args)
-        if original:
-            reconstructed.id = original.id
-        return reconstructed
-
     def _to_rust_item(
         self,
         item: ScheduleItemInternal,
         *,
-        rust_id_override: int | None | object = _UNSET,
+        rust_id_override: int | None = None,
     ) -> rust_ext.ScheduleItem:
-        # Rust expects i32 for ID, but we use UUID.
-        # For conflict detection, the ID is only used to map back.
-        # We'll use a hash of the UUID if it's a UUID, otherwise the int.
-        rust_id: int | None = None
-        if isinstance(item.id, int):
-            rust_id = item.id
-        elif isinstance(item.id, uuid.UUID):
-            if rust_id_override is _UNSET:
-                # Keep the standalone conversion deterministic for callers
-                # that only need a Rust value. Conflict paths use the
-                # collision-free allocator below because UUIDv7 values share
-                # their high bytes within the same timestamp window.
-                rust_id = self._uuid_to_rust_id(item.id)
-            else:
-                rust_id = (
-                    rust_id_override if isinstance(rust_id_override, int) else None
-                )
+        # The Rust ID is an i32 that only maps a result back to its lesson. A
+        # UUID has none of its own: the allocator below hands one out per check.
+        rust_id = item.id if isinstance(item.id, int) else rust_id_override
 
         # Date-less times have no DST date or day-rollover policy. Normalize
         # their explicit offset without changing the independent weekday.
@@ -138,7 +96,7 @@ class ScheduleOptimizerService:
     def _to_rust_items_with_unique_ids(
         self, items: list[ScheduleItemInternal]
     ) -> tuple[list[rust_ext.ScheduleItem], dict[int, ScheduleItemInternal]]:
-        """Convert a conflict batch with a collision-free per-call ID map.
+        """Convert the lessons of one check with a collision-free ID map.
 
         Rust exposes a signed 32-bit integer identifier while the domain uses
         UUIDs.  Deriving an integer from only the first four UUID bytes is not
@@ -212,80 +170,10 @@ class ScheduleOptimizerService:
                 result.append(reconstructed)
 
             return result
-        # Narrow to Rust/PyO3 error types — consistent
-        # with batch_detect_conflicts and find_optimal_slot handlers.
+        # Narrow to Rust/PyO3 error types.
         except (RuntimeError, ImportError, OSError) as e:
             # Re-raise instead of returning empty — an empty list is
             # indistinguishable from "no conflicts", which lets the caller create
             # a conflicting schedule entry.  Callers must handle the exception.
             logger.error("Native PyO3 conflict detection failed: %s", e)
             raise RuntimeError("Schedule conflict detection unavailable") from e
-
-    async def batch_detect_conflicts(
-        self, items: list[ScheduleItemInternal]
-    ) -> list[tuple[ScheduleItemInternal, ScheduleItemInternal]]:
-        """Perform high-performance native batch detection."""
-        try:
-            items_rust, rust_id_map = self._to_rust_items_with_unique_ids(items)
-            conflicts_rust = rust_ext.batch_detect_conflicts(items_rust)
-
-            result = []
-            for a, b in conflicts_rust:
-                rec_a = self._reconstruct_conflict_item(
-                    (a, rust_id_map.get(a.id) if isinstance(a.id, int) else None)
-                )
-                rec_b = self._reconstruct_conflict_item(
-                    (b, rust_id_map.get(b.id) if isinstance(b.id, int) else None)
-                )
-
-                result.append((rec_a, rec_b))
-            return result
-        except (RuntimeError, ImportError, OSError) as e:
-            # Re-raise — empty list is indistinguishable from "no conflicts".
-            logger.error("Native PyO3 batch detection failed: %s", e)  # Lazy logging
-            raise RuntimeError("Schedule batch conflict detection unavailable") from e
-
-    async def find_optimal_slot(
-        self,
-        duration_minutes: int,
-        existing: list[ScheduleItemInternal],
-        preferred_weekdays: list[str] | None = None,
-    ) -> ScheduleItemInternal | None:
-        """Find an optimal schedule slot natively."""
-        try:
-            existing_rust = [self._to_rust_item(item) for item in existing]
-
-            days = preferred_weekdays or [
-                "Monday",
-                "Tuesday",
-                "Wednesday",
-                "Thursday",
-                "Friday",
-            ]
-            # Rust API accepts either Vec<(String, Vec<u32>)> (new) or
-            # Vec<String> (old).  Try the new signature first, fall back.
-            available_blocks = [(day, list(range(8, 21))) for day in days]
-            try:
-                suggested_rust = rust_ext.find_optimal_slot(
-                    duration_minutes,
-                    existing_rust,
-                    available_blocks,
-                )
-            except TypeError:
-                suggested_rust = rust_ext.find_optimal_slot(
-                    duration_minutes,
-                    existing_rust,
-                    days,
-                )
-
-            if suggested_rust:
-                return self._from_rust_item(
-                    suggested_rust, original_room="Auto", original_teacher="Auto"
-                )
-            return None
-        except (RuntimeError, ImportError, OSError) as e:
-            # Narrowed — Rust/PyO3 binding failures.
-            logger.exception(
-                "Native PyO3 find_optimal_slot failed: %s", e
-            )  # Lazy logging
-            raise

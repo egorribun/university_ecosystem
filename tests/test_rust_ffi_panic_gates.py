@@ -50,15 +50,15 @@ class TestRustFFIPanicGates:
         with pytest.raises(TypeError):
             rust_ext.detect_conflicts(None, [])  # type: ignore[arg-type]
 
-    def test_batch_detect_conflicts_boundaries(self) -> None:
+    def test_detect_conflicts_boundaries(self) -> None:
         # Exceeding the maximum allowed items
         items = [rust_ext.ScheduleItem("monday", 0, 3600, "both") for _ in range(2501)]
-        with pytest.raises(ValueError, match="Input exceeds maximum allowed items"):
-            rust_ext.batch_detect_conflicts(items)
+        with pytest.raises(ValueError, match="existing exceeds maximum allowed items"):
+            rust_ext.detect_conflicts(items[0], items)
 
         # Passing non-list parameter
         with pytest.raises(TypeError):
-            rust_ext.batch_detect_conflicts("not-a-list")  # type: ignore[arg-type]
+            rust_ext.detect_conflicts(items[0], "not-a-list")  # type: ignore[arg-type]
 
     def test_get_partition_info_boundaries(self) -> None:
         # month_offset boundary: 120 is maximum allowed
@@ -111,19 +111,3 @@ class TestRustFFIPanicGates:
             is False
         )
         assert rust_ext.verify_audit_signature(["key1"], "data", "") is False
-
-    def test_find_optimal_slot_boundaries(self) -> None:
-        # Invalid duration type
-        with pytest.raises(TypeError):
-            rust_ext.find_optimal_slot("one-hour", [], [])  # type: ignore[arg-type]
-
-        # Invalid existing schedule type
-        with pytest.raises(TypeError):
-            rust_ext.find_optimal_slot(60, "not-a-list", [])  # type: ignore[arg-type]
-
-        # Invalid available blocks type
-        with pytest.raises(TypeError):
-            rust_ext.find_optimal_slot(60, [], "not-a-list")  # type: ignore[arg-type]
-
-        # Valid inputs but empty: should return None without error
-        assert rust_ext.find_optimal_slot(60, [], []) is None

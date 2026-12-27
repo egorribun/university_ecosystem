@@ -380,45 +380,6 @@ async def test_outbox_main_passes_runtime_heartbeat_path_to_worker(
     worker.stop.assert_awaited_once()
 
 
-def test_uuid_rust_conversion_uses_stable_four_byte_prefix() -> None:
-    service = ScheduleOptimizerService()
-    item_id = uuid.UUID("12345678-1234-5678-90ab-cdef12345678")
-    item = ScheduleItemInternal(
-        id=item_id,
-        weekday="Monday",
-        start_time=datetime(2026, 1, 1, 9, 0, tzinfo=UTC),
-        end_time=datetime(2026, 1, 1, 10, 0, tzinfo=UTC),
-        parity="both",
-    )
-
-    rust_item = service._to_rust_item(item)
-
-    expected_id = int.from_bytes(item_id.bytes[:4], "big") & 0x7FFFFFFF
-    assert rust_item.id == expected_id, (
-        "UUID conversion produced no Rust id. _to_rust_item captures "
-        "app.services.schedule_optimizer._UNSET as a keyword default at "
-        "definition time but re-reads it from module globals at call time, so "
-        "an importlib.reload elsewhere that rebinds the module namespace "
-        "without restoring it strands the sentinel and silently selects the "
-        "override branch. See test_logic_misc_coverage."
-    )
-
-
-@pytest.mark.parametrize(
-    ("item_id", "expected_id"),
-    [
-        (uuid.UUID("01020304-1234-5678-90ab-cdef12345678"), 0x01020304),
-        (uuid.UUID("92345678-1234-5678-90ab-cdef12345678"), 0x12345678),
-    ],
-)
-def test_uuid_rust_conversion_preserves_endianness_and_sign_mask(
-    item_id: uuid.UUID,
-    expected_id: int,
-) -> None:
-    """Exercise the byte order and high-bit mask, not just a happy-path prefix."""
-    assert ScheduleOptimizerService._uuid_to_rust_id(item_id) == expected_id
-
-
 def test_uuid_rust_conversion_honors_valid_override_and_rejects_invalid_one() -> None:
     service = ScheduleOptimizerService()
     item = ScheduleItemInternal(
@@ -536,43 +497,6 @@ def test_integer_id_mapping_continues_before_non_integer_items() -> None:
 
 
 @pytest.mark.asyncio
-async def test_batch_conflicts_passes_b_item_to_native_reconstruction() -> None:
-    service = ScheduleOptimizerService()
-    first = _schedule_item(101, room="101A", teacher="Dr. Smith")
-    second = _schedule_item(202, room="202B", teacher="Prof. Jones")
-
-    def return_first_pair(rust_items):
-        return [(rust_items[0], rust_items[1])]
-
-    reconstructed: list[tuple[object, str | None, str | None]] = []
-
-    def strict_from_rust_item(
-        native_item: object,
-        original_room: str | None,
-        original_teacher: str | None,
-    ) -> ScheduleItemInternal:
-        reconstructed.append((native_item, original_room, original_teacher))
-        return ScheduleItemInternal(
-            id=getattr(native_item, "id", None),
-            weekday="Monday",
-            start_time=datetime(2026, 1, 1, 9, 0, tzinfo=UTC),
-            end_time=datetime(2026, 1, 1, 10, 0, tzinfo=UTC),
-            parity="both",
-        )
-
-    with (
-        patch("rust_ext.batch_detect_conflicts", side_effect=return_first_pair),
-        patch.object(service, "_from_rust_item", side_effect=strict_from_rust_item),
-    ):
-        conflicts = await service.batch_detect_conflicts([first, second])
-
-    assert len(conflicts) == 1
-    assert [entry[0].id for entry in reconstructed] == [101, 202]
-    assert reconstructed[0][1:] == ("101A", "Dr. Smith")
-    assert reconstructed[1][1:] == ("202B", "Prof. Jones")
-
-
-@pytest.mark.asyncio
 async def test_detect_conflicts_stub_restores_both_domain_metadata() -> None:
     """Exercise conflict reconstruction without forking into the native FFI."""
     service = ScheduleOptimizerService()
@@ -593,26 +517,3 @@ async def test_detect_conflicts_stub_restores_both_domain_metadata() -> None:
     assert conflicts[0].id == existing.id
     assert conflicts[0].room == existing.room
     assert conflicts[0].teacher == existing.teacher
-
-
-@pytest.mark.asyncio
-async def test_batch_conflict_stub_restores_both_domain_metadata() -> None:
-    service = ScheduleOptimizerService()
-    first = _schedule_item(101, room="101A", teacher="Dr. Smith")
-    second = _schedule_item(202, room="202B", teacher="Prof. Jones")
-
-    def return_first_pair(rust_items):
-        return [(rust_items[0], rust_items[1])]
-
-    with patch(
-        "rust_ext.batch_detect_conflicts",
-        side_effect=return_first_pair,
-    ):
-        conflicts = await service.batch_detect_conflicts([first, second])
-
-    assert len(conflicts) == 1
-    returned = {item.id: item for pair in conflicts for item in pair}
-    assert returned[101].room == "101A"
-    assert returned[101].teacher == "Dr. Smith"
-    assert returned[202].room == "202B"
-    assert returned[202].teacher == "Prof. Jones"

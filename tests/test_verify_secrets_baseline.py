@@ -33604,6 +33604,8 @@ def test_nov14_image_pull_projection_leaves_other_paths_unchanged(path: str) -> 
 
 
 def _live_e2e_historical_source_bytes(path: str, actual: bytes) -> bytes:
+    # The newest layer restores its exact predecessor first.
+    actual = _onecheck_source_if_current(path, actual)
     actual = _mvp_rebind_source_if_current(path, actual)
     actual = _helm_values_source_predecessor(path, actual)
     actual = _campus_timezone_source_predecessor(path, actual)
@@ -75517,6 +75519,8 @@ _K8SLEFT_HUNKS = {
 
 
 def _k8sleft_source_predecessor(path: str, actual: bytes) -> bytes:
+    # The newer conflict-check layer restores its exact predecessor first.
+    actual = _onecheck_source_if_current(path, actual)
     pins = _K8SLEFT_PINS.get(path)
     if isinstance(actual, _ProjectedDigest) or pins is None:
         return actual
@@ -75536,6 +75540,8 @@ def _k8sleft_source_predecessor(path: str, actual: bytes) -> bytes:
 
 
 def _k8sleft_source_if_current(path: str, actual: bytes) -> bytes:
+    # The newer conflict-check layer restores its exact predecessor first.
+    actual = _onecheck_source_if_current(path, actual)
     actual = _stageage_source_if_current(path, actual)
     if (
         not isinstance(actual, _ProjectedDigest)
@@ -75547,7 +75553,10 @@ def _k8sleft_source_if_current(path: str, actual: bytes) -> bytes:
 
 
 def _k8sleft_live_bytes(path: str) -> bytes:
-    return _stageage_source_if_current(path, (_CLEANUP1212_ROOT / path).read_bytes())
+    actual = (_CLEANUP1212_ROOT / path).read_bytes()
+    # The newer conflict-check layer restores its exact predecessor first.
+    actual = _onecheck_source_if_current(path, actual)
+    return _stageage_source_if_current(path, actual)
 
 
 @pytest.mark.parametrize("path", sorted(_K8SLEFT_PINS))
@@ -76933,3 +76942,162 @@ def test_readyrest_structural_checks_decide_for_a_pinned_edit(
     )
     with pytest.raises(AssertionError, match="SHA-256 changed"):
         _readyrest_source_predecessor(path, changed)
+
+
+# The batch conflict detector and the optimal-slot search are gone: the README
+# named their thread pool and the seed test called the batch detector. Restore
+# only: each older layer gets the exact previous bytes, and no record or
+# identity changes.
+_ONECHECK_README = "README.md"
+_ONECHECK_SEEDTEST = "tests/test_seed_demo_data.py"
+# path -> (exact predecessor digest, exact current digest)
+_ONECHECK_PINS = {
+    _ONECHECK_README: (
+        bytes.fromhex(
+            "f4 32 87 cb b7 5f 94 b1 2d 64 a3 93 f3 fa de 45"
+            " bd 5b 03 35 78 a9 ce b0 b7 8b 6f 0f 1e 98 c9 dc"
+        ),
+        bytes.fromhex(
+            "c6 d9 11 0a fb 1b f9 59 d3 12 59 d7 3f 96 80 4a"
+            " 62 02 28 9d bb c8 c7 fe d8 22 09 12 85 35 54 b6"
+        ),
+    ),
+    _ONECHECK_SEEDTEST: (
+        bytes.fromhex(
+            "33 a2 aa fb 28 57 6a 18 74 1e 68 91 43 42 7d dd"
+            " 1a 5b 55 94 a3 a6 47 fa 96 47 c1 c3 e3 a3 65 2a"
+        ),
+        bytes.fromhex(
+            "b9 6a 83 90 da b6 32 dd 46 19 ba d9 ad 18 27 d5"
+            " 49 66 e0 cc f0 b2 e6 b1 6d 90 10 41 77 ce 56 0b"
+        ),
+    ),
+}
+# path -> (current fragment, predecessor fragment) pairs
+_ONECHECK_REVERSALS = {
+    _ONECHECK_README: (
+        (
+            (
+                b"- \xf0\x9f\x93\x85 **Dynamic Academic Engine** \xe2\x80\x93 Real-time scheduling powered by a **Rust (PyO3)** native extension that checks timetables for conflicts.\n"
+            ),
+            (
+                b"- \xf0\x9f\x93\x85 **Dynamic Academic Engine** \xe2\x80\x93 Real-time scheduling powered by a **Rust (PyO3)** native extension using Rayon parallel threads for timetable conflict resolution.\n"
+            ),
+        ),
+        (
+            (
+                b"\xe2\x94\x9c\xe2\x94\x80\xe2\x94\x80 native/            # \xf0\x9f\xa6\x80 Rust Extensions (PyO3) - High-Performance Hot Path\n"
+            ),
+            (
+                b"\xe2\x94\x9c\xe2\x94\x80\xe2\x94\x80 native/            # \xf0\x9f\xa6\x80 Rust Extensions (PyO3/Rayon) - High-Performance Hot Path\n"
+            ),
+        ),
+        (
+            (
+                b"- **Rust (PyO3)**: Integrated directly into Python for CPU-heavy hot paths such as timetable conflict checks and partition management.\n"
+            ),
+            (
+                b"- **Rust (PyO3 & Rayon)**: Integrated directly into Python for CPU-heavy hot paths such as timetable conflict resolution and partition management.\n"
+            ),
+        ),
+        (
+            (b'        Optimizer["\xf0\x9f\xa6\x80 Rust Optimizer (PyO3)"]\n'),
+            (b'        Optimizer["\xf0\x9f\xa6\x80 Rust Optimizer (PyO3 / Rayon)"]\n'),
+        ),
+        (
+            (
+                b"| **Native Performance**| Rust, PyO3, Maturin | Schedule conflict check & HMAC | Policy target: 100%; fresh-SHA evidence required |\n"
+            ),
+            (
+                b"| **Native Performance**| Rust, PyO3, Rayon, Maturin | Schedule conflict solver & HMAC | Policy target: 100%; fresh-SHA evidence required |\n"
+            ),
+        ),
+    ),
+    _ONECHECK_SEEDTEST: (
+        (
+            (
+                b"    optimizer = ScheduleOptimizerService()\n"
+                b"    for index, item in enumerate(items):\n"
+                b"        assert await optimizer.detect_conflicts(item, items[index + 1 :]) == []\n"
+            ),
+            (
+                b"    conflicts = await ScheduleOptimizerService().batch_detect_conflicts(items)\n"
+                b"\n"
+                b"    assert conflicts == []\n"
+            ),
+        ),
+    ),
+}
+
+
+def _onecheck_source_predecessor(path: str, actual: bytes) -> bytes:
+    pins = _ONECHECK_PINS.get(path)
+    if isinstance(actual, _ProjectedDigest) or pins is None:
+        return actual
+    previous, current = pins
+    digest = hashlib.sha256(actual).digest()
+    if digest == previous:
+        return actual
+    message = f"conditional disposition source file SHA-256 changed: {path}"
+    assert digest == current, message
+    restored = actual
+    for current_fragment, predecessor_fragment in _ONECHECK_REVERSALS[path]:
+        assert restored.count(current_fragment) == 1, message
+        restored = restored.replace(current_fragment, predecessor_fragment, 1)
+    assert hashlib.sha256(restored).digest() == previous, message
+    return restored
+
+
+def _onecheck_source_if_current(path: str, actual: bytes) -> bytes:
+    if (
+        not isinstance(actual, _ProjectedDigest)
+        and path in _ONECHECK_PINS
+        and hashlib.sha256(actual).digest() == _ONECHECK_PINS[path][1]
+    ):
+        return _onecheck_source_predecessor(path, actual)
+    return actual
+
+
+def _onecheck_live_bytes(path: str) -> bytes:
+    return (_CLEANUP1212_ROOT / path).read_bytes()
+
+
+@pytest.mark.parametrize("path", sorted(_ONECHECK_PINS))
+def test_onecheck_restores_the_exact_predecessor(path: str) -> None:
+    previous, current = _ONECHECK_PINS[path]
+    live = _onecheck_live_bytes(path)
+    assert hashlib.sha256(live).digest() == current
+    restored = _onecheck_source_predecessor(path, live)
+    assert hashlib.sha256(restored).digest() == previous
+    assert _onecheck_source_predecessor(path, restored) == restored
+    assert _onecheck_source_if_current(path, live) == restored
+    assert _onecheck_source_if_current(path, restored) == restored
+    # An unknown generation passes through to the older layers unchanged.
+    assert _onecheck_source_if_current(path, live + b"\n") == live + b"\n"
+    assert _onecheck_source_predecessor("unrelated", b"same") == b"same"
+    assert _onecheck_source_if_current("unrelated", b"same") == b"same"
+
+
+@pytest.mark.parametrize("path", sorted(_ONECHECK_PINS))
+@pytest.mark.parametrize("mutation", ["duplicate", "missing", "moved"])
+def test_onecheck_structural_checks_decide_for_a_pinned_edit(
+    path: str, mutation: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    actual = _onecheck_live_bytes(path)
+    current_fragment, predecessor_fragment = _ONECHECK_REVERSALS[path][0]
+    if mutation == "duplicate":
+        changed = actual.replace(current_fragment, current_fragment * 2, 1)
+    elif mutation == "missing":
+        changed = actual.replace(current_fragment, b"", 1)
+    else:
+        changed = actual.replace(current_fragment, predecessor_fragment, 1)
+        changed += current_fragment
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _onecheck_source_predecessor(path, changed)
+    previous, _current = _ONECHECK_PINS[path]
+    # Pin the edited bytes as current so only the fragment checks decide.
+    monkeypatch.setitem(
+        _ONECHECK_PINS, path, (previous, hashlib.sha256(changed).digest())
+    )
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _onecheck_source_predecessor(path, changed)
