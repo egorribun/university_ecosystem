@@ -91,7 +91,7 @@ def _request() -> Request:
 
 
 def _news_service(session: Any) -> NewsService:
-    return NewsService(uow_from_session(session), VectorService(session))
+    return NewsService(uow_from_session(session))
 
 
 def _event_service(session: Any) -> EventService:

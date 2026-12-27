@@ -297,7 +297,7 @@ async def test_a_save_committed_after_an_earlier_read_is_seen(
 
         with pytest.raises(EditConflict):
             if content.path == "news":
-                await NewsService(uow, vectors).update_news(
+                await NewsService(uow).update_news(
                     record_id, schemas.NewsUpdate(title="Mine"), if_match=opened
                 )
             else:
@@ -366,7 +366,7 @@ def test_serialize_news_keeps_an_existing_version() -> None:
         created_at=_START,
         version="preserved-version",
     )
-    service = NewsService(MagicMock(), MagicMock())
+    service = NewsService(MagicMock())
 
     result = service.serialize_news(existing, "en")
 
