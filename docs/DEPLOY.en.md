@@ -374,10 +374,14 @@ letters and digits, for example `openssl rand -hex 24`.
 `docker compose --profile prod -f docker-compose.yml -f docker-compose.go.yml -f docker-compose.prod.yml -f docker-compose.prod-tls.yml ps db-backup backup-agent`
 shows the state. `unhealthy` means that no backup of some part succeeded for 13
 hours; the reason is an `ERROR:` line in `logs db-backup backup-agent`. The age and
-result of every part are Prometheus metrics with the alert `BackupStale`, which only
+result of every part are Prometheus metrics with the alerts `BackupStale`,
+`BackupFailed` and `BackupMetricsMissing`, which only
 `docker-compose.observability.yml` evaluates. A person gets an e-mail only with
 `docker-compose.backup-alerts.yml` and `BACKUP_ALERT_EMAIL`
-([e-mail alerts](runbooks/database-backup-restore.md#e-mail-alerts)).
+([e-mail alerts](runbooks/database-backup-restore.md#e-mail-alerts)). If a database
+or the bucket suddenly holds much less (no rows or objects, or less than half), the
+new backup is refused and the old ones stay; after a deliberate deletion, confirm it
+by hand: [a refused backup](runbooks/database-backup-restore.md#a-refused-backup).
 
 The backups live on the same host as the data: losing the host or running `down -v`
 removes both. Add `docker-compose.backup-offhost.yml` with your own S3-compatible
