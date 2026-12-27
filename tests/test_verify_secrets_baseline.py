@@ -77,6 +77,7 @@ def _cleanup1212_key(path: pathlib.Path) -> str | None:
         **(globals().get("_READYREST_PINS") or {}),
         **(globals().get("_ERRORFIELD_PINS") or {}),
         **(globals().get("_TEMPOOVERLAY_PINS") or {}),
+        **(globals().get("_PYREMOVALS_PINS") or {}),
     }
     if key in sources or key in _CLEANUP1212_RENAMES or key in newer:
         return key
@@ -65276,6 +65277,8 @@ def _spotify_rebound_predecessor(path: str, actual: bytes, message: str) -> byte
 
 
 def _spotify_source_predecessor(path: str, actual: bytes) -> bytes:
+    # The newest removal layer restores its exact predecessor first.
+    actual = _pyremovals_source_if_current(path, actual)
     actual = _dberror_source_if_current(path, actual)
     # The newer dependency-update layer restores its exact predecessor first.
     actual = _deps4_source_if_current(path, actual)
@@ -65303,6 +65306,8 @@ def _spotify_source_predecessor(path: str, actual: bytes) -> bytes:
 
 
 def _spotify_source_if_current(path: str, actual: bytes) -> bytes:
+    # The newest removal layer restores its exact predecessor first.
+    actual = _pyremovals_source_if_current(path, actual)
     # The confirmation box layer restores its exact predecessor first.
     actual = _confbox_source_if_current(path, actual)
     # The newer dependency-update layer restores its exact predecessor first.
@@ -65321,6 +65326,8 @@ def _spotify_source_if_current(path: str, actual: bytes) -> bytes:
 
 def _spotify_live_bytes(path: str) -> bytes:
     live = (_CLEANUP1212_ROOT / path).read_bytes()
+    # The newest removal layer restores its exact predecessor first.
+    live = _pyremovals_source_if_current(path, live)
     # The newer dependency-update layer restores its predecessor first.
     return _deps4_source_if_current(path, live)
 
@@ -71470,6 +71477,8 @@ _APITRIM_REVERSAL = (
 
 
 def _apitrim_source_predecessor(path: str, actual: bytes) -> bytes:
+    # The newest removal layer restores its exact predecessor first.
+    actual = _pyremovals_source_if_current(path, actual)
     pins = _APITRIM_PINS.get(path)
     if isinstance(actual, _ProjectedDigest) or pins is None:
         return actual
@@ -71488,6 +71497,8 @@ def _apitrim_source_predecessor(path: str, actual: bytes) -> bytes:
 
 
 def _apitrim_source_if_current(path: str, actual: bytes) -> bytes:
+    # The newest removal layer restores its exact predecessor first.
+    actual = _pyremovals_source_if_current(path, actual)
     # The newer semantic search layer restores its exact predecessor first.
     actual = _nosemantic_source_if_current(path, actual)
     if (
@@ -71500,7 +71511,9 @@ def _apitrim_source_if_current(path: str, actual: bytes) -> bytes:
 
 
 def _apitrim_live_bytes() -> bytes:
-    return (_CLEANUP1212_ROOT / _APITRIM_WORKFLOW).read_bytes()
+    actual = (_CLEANUP1212_ROOT / _APITRIM_WORKFLOW).read_bytes()
+    # The newest removal layer restores its exact predecessor first.
+    return _pyremovals_source_if_current(_APITRIM_WORKFLOW, actual)
 
 
 def test_apitrim_restores_the_exact_predecessor() -> None:
@@ -74726,6 +74739,8 @@ _REPOEXTRAS_HUNKS = {
 
 
 def _repoextras_source_predecessor(path: str, actual: bytes) -> bytes:
+    # The newest removal layer restores its exact predecessor first.
+    actual = _pyremovals_source_if_current(path, actual)
     pins = _REPOEXTRAS_PINS.get(path)
     if isinstance(actual, _ProjectedDigest) or pins is None:
         return actual
@@ -74745,6 +74760,8 @@ def _repoextras_source_predecessor(path: str, actual: bytes) -> bytes:
 
 
 def _repoextras_source_if_current(path: str, actual: bytes) -> bytes:
+    # The newest removal layer restores its exact predecessor first.
+    actual = _pyremovals_source_if_current(path, actual)
     actual = _cwvdrop_source_if_current(path, actual)
     if (
         not isinstance(actual, _ProjectedDigest)
@@ -74756,7 +74773,10 @@ def _repoextras_source_if_current(path: str, actual: bytes) -> bytes:
 
 
 def _repoextras_live_bytes(path: str) -> bytes:
-    return _cwvdrop_source_if_current(path, (_CLEANUP1212_ROOT / path).read_bytes())
+    actual = (_CLEANUP1212_ROOT / path).read_bytes()
+    # The newest removal layer restores its exact predecessor first.
+    actual = _pyremovals_source_if_current(path, actual)
+    return _cwvdrop_source_if_current(path, actual)
 
 
 @pytest.mark.parametrize("path", sorted(_REPOEXTRAS_PINS))
@@ -75327,6 +75347,8 @@ _CWVDROP_HUNKS = {
 
 
 def _cwvdrop_source_predecessor(path: str, actual: bytes) -> bytes:
+    # The newest removal layer restores its exact predecessor first.
+    actual = _pyremovals_source_if_current(path, actual)
     # The newer review left-over layer restores its exact predecessor first.
     actual = _readyrest_source_if_current(path, actual)
     pins = _CWVDROP_PINS.get(path)
@@ -75348,6 +75370,8 @@ def _cwvdrop_source_predecessor(path: str, actual: bytes) -> bytes:
 
 
 def _cwvdrop_source_if_current(path: str, actual: bytes) -> bytes:
+    # The newest removal layer restores its exact predecessor first.
+    actual = _pyremovals_source_if_current(path, actual)
     # The newer review left-over layer restores its exact predecessor first.
     actual = _readyrest_source_if_current(path, actual)
     actual = _k8sleft_source_if_current(path, actual)
@@ -75362,6 +75386,8 @@ def _cwvdrop_source_if_current(path: str, actual: bytes) -> bytes:
 
 def _cwvdrop_live_bytes(path: str) -> bytes:
     actual = (_CLEANUP1212_ROOT / path).read_bytes()
+    # The newest removal layer restores its exact predecessor first.
+    actual = _pyremovals_source_if_current(path, actual)
     # The newer review left-over layer restores its exact predecessor first.
     actual = _readyrest_source_if_current(path, actual)
     return _k8sleft_source_if_current(path, actual)
@@ -76345,6 +76371,8 @@ _ERRORFIELD_REVERSALS = {
 
 
 def _errorfield_source_predecessor(path: str, actual: bytes) -> bytes:
+    # The newest removal layer restores its exact predecessor first.
+    actual = _pyremovals_source_if_current(path, actual)
     pins = _ERRORFIELD_PINS.get(path)
     if isinstance(actual, _ProjectedDigest) or pins is None:
         return actual
@@ -76363,6 +76391,8 @@ def _errorfield_source_predecessor(path: str, actual: bytes) -> bytes:
 
 
 def _errorfield_source_if_current(path: str, actual: bytes) -> bytes:
+    # The newest removal layer restores its exact predecessor first.
+    actual = _pyremovals_source_if_current(path, actual)
     if (
         not isinstance(actual, _ProjectedDigest)
         and path in _ERRORFIELD_PINS
@@ -76394,7 +76424,9 @@ def _errorfield_current_view(records: list[dict[str, Any]]) -> list[dict[str, An
 
 def test_errorfield_rebind_restores_exact_predecessors() -> None:
     for path, (previous, current) in _ERRORFIELD_PINS.items():
-        live = (_CLEANUP1212_ROOT / path).read_bytes()
+        live = _pyremovals_source_if_current(
+            path, (_CLEANUP1212_ROOT / path).read_bytes()
+        )
         assert hashlib.sha256(live).digest() == current
         restored = _errorfield_source_predecessor(path, live)
         assert hashlib.sha256(restored).digest() == previous
@@ -76410,7 +76442,9 @@ def test_errorfield_rebind_restores_exact_predecessors() -> None:
 
 
 def test_errorfield_rebind_changes_one_identity_and_adds_none() -> None:
-    live = (_CLEANUP1212_ROOT / _ERRORFIELD_POLICY).read_bytes()
+    live = _pyremovals_source_if_current(
+        _ERRORFIELD_POLICY, (_CLEANUP1212_ROOT / _ERRORFIELD_POLICY).read_bytes()
+    )
     records = json.loads(live)["records"]
     previous = json.loads(_errorfield_source_predecessor(_ERRORFIELD_POLICY, live))[
         "records"
@@ -76481,6 +76515,8 @@ _TEMPOOVERLAY_REVERSALS = (
 
 
 def _tempooverlay_source_predecessor(path: str, actual: bytes) -> bytes:
+    # The newest removal layer restores its exact predecessor first.
+    actual = _pyremovals_source_if_current(path, actual)
     pins = _TEMPOOVERLAY_PINS.get(path)
     if isinstance(actual, _ProjectedDigest) or pins is None:
         return actual
@@ -76500,6 +76536,8 @@ def _tempooverlay_source_predecessor(path: str, actual: bytes) -> bytes:
 
 
 def _tempooverlay_source_if_current(path: str, actual: bytes) -> bytes:
+    # The newest removal layer restores its exact predecessor first.
+    actual = _pyremovals_source_if_current(path, actual)
     if (
         not isinstance(actual, _ProjectedDigest)
         and path in _TEMPOOVERLAY_PINS
@@ -76510,7 +76548,9 @@ def _tempooverlay_source_if_current(path: str, actual: bytes) -> bytes:
 
 
 def _tempooverlay_live_bytes() -> bytes:
-    return (_CLEANUP1212_ROOT / _TEMPOOVERLAY_CONTRACT).read_bytes()
+    actual = (_CLEANUP1212_ROOT / _TEMPOOVERLAY_CONTRACT).read_bytes()
+    # The newest removal layer restores its exact predecessor first.
+    return _pyremovals_source_if_current(_TEMPOOVERLAY_CONTRACT, actual)
 
 
 def test_tempooverlay_restores_the_exact_predecessor() -> None:
@@ -76864,6 +76904,8 @@ _READYREST_REVERSALS = {
 
 
 def _readyrest_source_predecessor(path: str, actual: bytes) -> bytes:
+    # The newest removal layer restores its exact predecessor first.
+    actual = _pyremovals_source_if_current(path, actual)
     pins = _READYREST_PINS.get(path)
     if isinstance(actual, _ProjectedDigest) or pins is None:
         return actual
@@ -76881,6 +76923,8 @@ def _readyrest_source_predecessor(path: str, actual: bytes) -> bytes:
 
 
 def _readyrest_source_if_current(path: str, actual: bytes) -> bytes:
+    # The newest removal layer restores its exact predecessor first.
+    actual = _pyremovals_source_if_current(path, actual)
     if (
         not isinstance(actual, _ProjectedDigest)
         and path in _READYREST_PINS
@@ -76891,7 +76935,9 @@ def _readyrest_source_if_current(path: str, actual: bytes) -> bytes:
 
 
 def _readyrest_live_bytes(path: str) -> bytes:
-    return (_CLEANUP1212_ROOT / path).read_bytes()
+    actual = (_CLEANUP1212_ROOT / path).read_bytes()
+    # The newest removal layer restores its exact predecessor first.
+    return _pyremovals_source_if_current(path, actual)
 
 
 @pytest.mark.parametrize("path", sorted(_READYREST_PINS))
@@ -76933,3 +76979,455 @@ def test_readyrest_structural_checks_decide_for_a_pinned_edit(
     )
     with pytest.raises(AssertionError, match="SHA-256 changed"):
         _readyrest_source_predecessor(path, changed)
+
+
+# Unused Python and browser intake removal (2026-12-27).
+# The browser measurement intake and the unused CLI groups are gone. This
+# newest layer restores the exact predecessor of every bound file their
+# removal touched, so each older layer keeps judging the generation it
+# pinned. Restore only: no record or identity changes.
+_PYREMOVALS_HELM_SCRIPT = ".github/scripts/deploy-helm.sh"
+_PYREMOVALS_CI = ".github/workflows/ci.yml"
+_PYREMOVALS_BACKEND_TESTS = ".github/workflows/reusable-backend-tests.yml"
+_PYREMOVALS_BACKEND_TEMPLATE = (
+    "charts/university-ecosystem/templates/backend-deployment.yaml"
+)
+_PYREMOVALS_STAGING_VALUES = "charts/university-ecosystem/values-staging.yaml"
+_PYREMOVALS_SCHEMA = "charts/university-ecosystem/values.schema.json"
+_PYREMOVALS_VALUES = "charts/university-ecosystem/values.yaml"
+_PYREMOVALS_OVERLAY = "scripts/quality/helm_rendered_target_overlay.py"
+_PYREMOVALS_HELM_CONTRACT = "tests/test_helm_staging_contract.py"
+# path -> (exact predecessor digest, exact current digest)
+_PYREMOVALS_PINS = {
+    _PYREMOVALS_HELM_SCRIPT: (
+        bytes.fromhex(
+            "42 c2 37 5c 8b 76 c6 f7 61 71 9d de 24 40 69 15"
+            " 60 48 10 fc a3 ea 57 ca 59 60 5e ed d4 4e e4 13"
+        ),
+        bytes.fromhex(
+            "58 66 c0 3a d4 55 c3 15 ea 98 a5 5a 46 d8 be 13"
+            " 40 83 ab e0 a3 25 79 78 08 7b 35 be f0 a5 ab 8e"
+        ),
+    ),
+    _PYREMOVALS_CI: (
+        bytes.fromhex(
+            "33 b2 ba 1e a1 a9 68 32 a2 be fb 29 36 cd 8b d7"
+            " 55 b4 56 a4 90 75 53 0a c5 c0 ca 0f 9d ba 9c 67"
+        ),
+        bytes.fromhex(
+            "c5 94 03 e3 08 81 5d 39 d7 64 6a 7c c9 b4 55 07"
+            " 75 10 78 bc 1f 35 8f 25 a8 2b a4 e5 b2 da f3 b0"
+        ),
+    ),
+    _PYREMOVALS_BACKEND_TESTS: (
+        bytes.fromhex(
+            "01 ab c4 90 16 d4 00 93 9a 27 ee 5f cc 64 3a 20"
+            " 81 78 cf 3a 1d 55 00 d9 80 5c 89 e1 f7 bf c7 7e"
+        ),
+        bytes.fromhex(
+            "de 4e b9 4f e8 ee a4 28 01 38 09 7b 33 5a 86 c6"
+            " 70 ef b3 eb 95 75 ae 34 19 a0 10 37 4d c3 d2 60"
+        ),
+    ),
+    _PYREMOVALS_BACKEND_TEMPLATE: (
+        bytes.fromhex(
+            "9d 2a 03 1d d0 e2 2b 05 2f 56 c1 03 7a b6 75 8b"
+            " 34 68 cf fe 7f 89 b5 fb b9 25 57 95 c8 35 42 c5"
+        ),
+        bytes.fromhex(
+            "ab 7e 66 ff c2 55 b1 04 d3 d7 dc eb 19 57 4d 0a"
+            " 8c 1b b7 9b 7a 4c 45 17 ea 79 a7 3a de ac 27 43"
+        ),
+    ),
+    _PYREMOVALS_STAGING_VALUES: (
+        bytes.fromhex(
+            "9f 3e 5b b6 f1 30 df 6e 28 66 9e 58 db 27 6f b1"
+            " 99 9f 4b 83 d4 d4 6a b6 f3 15 da 0d aa 5d d7 b0"
+        ),
+        bytes.fromhex(
+            "93 9b 1f 5e 61 e0 64 ef 2b 91 4d 48 f0 9b c9 38"
+            " b2 02 04 43 9f 24 01 4f 04 c4 90 33 f9 e6 f6 4f"
+        ),
+    ),
+    _PYREMOVALS_SCHEMA: (
+        bytes.fromhex(
+            "28 bc 81 c6 6d ab 59 a3 29 92 8f c2 69 ad 17 46"
+            " 3d fd 2d cc 0a 6d 3f 96 eb 09 80 d9 0c 9e fb 58"
+        ),
+        bytes.fromhex(
+            "a2 91 a6 ef 47 08 3d 2a d8 1e b8 b5 a1 67 41 e0"
+            " b8 ff f4 88 a5 21 f6 e9 ce 2a 02 f2 8d 03 9b c7"
+        ),
+    ),
+    _PYREMOVALS_VALUES: (
+        bytes.fromhex(
+            "26 d9 4b f7 e9 a8 6b 0a 00 60 30 ea a9 de 7f 7e"
+            " 7a 59 72 f5 5a 95 bb 9e 50 09 ac 40 a5 30 bd 72"
+        ),
+        bytes.fromhex(
+            "19 e1 54 3d 56 c7 8a 8c 7d 69 d9 70 f6 a6 55 b8"
+            " e3 b0 98 f9 e8 89 e2 37 26 eb ac fa 8d 2c 77 6c"
+        ),
+    ),
+    _PYREMOVALS_OVERLAY: (
+        bytes.fromhex(
+            "04 f7 c0 24 e3 a7 e1 09 ec 39 12 16 12 0c 99 3d"
+            " 53 bf c2 c6 0f 10 e0 ae a1 e4 1a 5f da 5e 54 5b"
+        ),
+        bytes.fromhex(
+            "22 88 bd 9d 04 ee 6d b3 ea 09 a9 e0 ee 1b 8c 5b"
+            " 7a 04 ea 40 61 e8 1a c0 fc 96 17 4c 4d 4f cd d7"
+        ),
+    ),
+    _PYREMOVALS_HELM_CONTRACT: (
+        bytes.fromhex(
+            "8d 38 3b 52 6d 4c d1 9a 14 48 89 09 d3 10 d4 44"
+            " 81 f6 a3 f2 a7 28 16 e7 27 9b cc 01 de a3 ac fa"
+        ),
+        bytes.fromhex(
+            "3f 3d b8 92 3e 3f bf dd c5 bb af 4a 66 a2 33 b6"
+            " 59 2c 91 e2 4f 5f d4 e0 c5 f7 66 68 09 1b 11 20"
+        ),
+    ),
+}
+# zlib-compressed [live start, live count, predecessor lines] per bound source
+_PYREMOVALS_HUNKS = {
+    _PYREMOVALS_HELM_SCRIPT: bytes.fromhex(
+        "78 da 8d 52 61 6f d3 30 14 fc 2b 8f 28 62 5f 9a ae 05 0d 50 a6 20 15 12"
+        " ba 48 6b 3a a5 69 11 ca 22 cb cc 4e 6b 29 71 4a ec 6c 0c c4 7f c7 76 0c"
+        " 4d 2b 55 e0 4f 79 f1 dd f9 de bd 97 e7 57 af 47 93 51 ee 3c 3c 3d 22 ca"
+        " f1 d7 8a 92 a0 c4 95 a0 4e 51 8c f2 e9 d5 5b 73 cb 4a c8 73 b8 77 dc 30"
+        " ba bb 5d 7e 41 51 b2 89 d3 65 b2 88 92 ec de 81 20 50 57 42 e2 2d e3 5b"
+        " 55 16 c5 35 c8 1d e5 ce c8 01 18 ea ca b6 a3 e6 67 d9 b4 c0 71 4d 81 71"
+        " b0 8a 9b 28 5d c5 cb c4 96 5a 18 ad d3 5b 98 c7 d9 cd fa 03 4a d7 09 8a"
+        " c3 61 35 cb b2 68 71 97 5d 03 69 8c 24 40 ef d1 fb a1 6d fe 7c a1 e5 7d"
+        " ef d7 a9 1d 7d e8 c3 ae 51 a0 94 7e eb 58 4b 09 58 e7 f0 f1 f3 46 19 da"
+        " 77 12 2e 5c 4d bf 00 26 80 d6 7b f9 3c 56 32 ef 5f be 3a 28 7c 67 12 a6"
+        " b6 2c 99 f9 20 0d d7 cd 99 4a 37 dd d2 8a 62 41 91 d8 e1 40 3b 3a ee d3"
+        " f7 26 ff 79 54 0b 56 91 d0 7d d5 3c d7 94 4b d4 b5 d5 40 f4 4f 5a be b7"
+        " 93 72 2f fc cb 4b c2 84 89 7c cc f8 23 ae 18 39 88 b4 1d 47 8c 18 f2 51"
+        " b6 be 37 3d 06 61 29 75 ef a7 48 9b fb 5f 78 bf 26 6f de 99 35 01 f0 3c"
+        " 41 a5 0a 57 a9 8c db ae 8e ec e4 dd c1 1a 18 9a 45 7a 42 b6 3a 7a 4b e8"
+        " 23 5b dd cc 7a c2 20 c2 f3 a4 b2 6d b8 a4 9c c4 35 de d2 90 6d a9 90 81"
+        " fb 49 2d 67 16 25 21 8a 17 b3 79 84 c2 78 1e ad b2 a1 86 25 1f 22 4d 3b"
+        " 1e 87 f6 59 13 d1 bf d0 33 9b 8f 7b 12 d8 79 a7 07 ba 9a 55 cf 3b 1e e9"
+        " 79 2a ae aa e6 89 92 65 cb d4 a6 8a 7c 52 9c a1 17 45 f1 1b e6 bc 33 f2"
+    ),
+    _PYREMOVALS_CI: bytes.fromhex(
+        "78 da 8b 8e 36 32 35 33 d3 31 d4 89 56 52 40 02 25 a9 c5 25 c5 fa 20 32"
+        " 3e 39 27 33 3e 33 2f ad 28 11 c8 ca 2f 2e 2d 4a d5 2b a8 44 91 cf 48 4d"
+        " ce 8e cf ad 2c a8 8c 4f 2a 4d 49 4f 2d 01 c9 c7 c4 28 c5 c6 ea 44 1b 99"
+        " 99 1b eb 18 e0 31 bb bc 2c be a8 34 37 be 38 35 b9 b4 28 b3 a4 12 ae 35"
+        " 16 00 4b 10 31 7e"
+    ),
+    _PYREMOVALS_BACKEND_TESTS: bytes.fromhex(
+        "78 da ad 59 db 92 1b 27 10 fd 15 57 9e e3 24 b6 93 97 54 e5 4b 5c 2e 0a"
+        " 41 4b 43 c4 c0 18 98 d5 2a 5f 9f d3 cd 5c 18 49 bb 96 76 ed 07 d7 6a 06"
+        " 4e 43 5f 4f f7 7c fd fa e9 af 3f 7f fd f4 eb d7 5f 3e dc f8 57 28 97 fc"
+        " 3b ff af 8c 77 4a 7e fe 36 9c ff fe 5b 1e e5 3e 1e 49 15 9d 0e 54 b2 2a"
+        " 1d 29 7a 76 b9 b8 70 50 14 ec 10 5d 98 d7 e4 d1 15 6a d1 7a 2a c9 99 0c"
+        " d4 98 c7 44 2b a6 d1 06 38 f3 eb 21 c5 1d 09 b2 36 65 d4 5e 25 b2 2e 2b"
+        " af cf 94 5a b8 4c 3a 99 4e e9 c1 ad 48 63 70 7b 47 76 7e 97 ed 51 ed b5"
+        " f3 90 96 f1 87 f7 6a a7 cd 51 95 a8 a8 1f ca 19 c8 79 f4 25 b7 a8 de 3d"
+        " e1 e8 45 07 bb a2 ca b3 01 07 38 25 77 e8 8a da 8f 40 32 71 c4 55 7b 5d"
+        " 70 76 dc 29 7a 4f a6 40 b4 0b 4f 14 4a 4c e7 47 51 f3 d1 0d d8 6d e9 f9"
+        " a7 a3 f6 7a 58 31 c7 94 00 c5 6a fe 17 d8 ea 30 ea 64 95 25 e3 75 d2 c5"
+        " c5 b0 51 47 47 be 67 11 07 36 b0 89 a1 24 18 65 95 b6 4f 78 04 bb 43 e1"
+        " e9 c9 19 48 8e 69 55 4a 88 96 70 a0 8c 15 5b d3 c5 1d af d7 3b e7 1d ac"
+        " 70 e5 0f a7 98 8e 94 58 6c 19 e1 63 10 79 64 fb f3 c6 b1 98 d8 13 90 b1"
+        " 8a ed 89 bd e6 b8 71 59 f1 a5 2b c8 e2 08 6e 24 e6 df 3b ec b3 51 ce 57"
+        " e0 bd f5 fc 71 4c 38 7e 4c ca 7f c2 b3 c1 6d 35 fd 3a 6a 75 50 82 89 7c"
+        " 1c 88 35 db 47 d6 24 fe 22 be 28 44 3d 0a 19 b0 bb a7 1e 06 6f e0 12 7d"
+        " 1f 1d bb f2 18 76 f0 3e 4b f3 b9 1f 39 2a de b2 3a eb 81 94 de 17 68 5a"
+        " 9f b4 93 10 f6 9f ef 87 aa 6f a1 ae ce c1 ed 3e af ba 85 3f aa de e5 fc"
+        " c8 a9 f6 63 c6 bd 7a ed f7 31 f5 cb bd 38 27 68 ab 8b be 1f aa d5 d6 74"
+        " d5 7a c7 00 60 ed dd 7f e2 e3 6f c1 5b 8d e9 d3 28 97 1c f4 d9 47 6d 55"
+        " 3c c1 bf 73 e7 86 fb 61 17 ff db 9d 07 9d f3 6c eb 3c ee 10 87 f8 9d a9"
+        " 5c 45 ba 36 86 06 44 3b f4 c2 11 b2 f7 f1 04 dc 1f 25 84 a0 91 a7 11 37"
+        " fa 40 92 cf 61 f8 c8 ba e6 43 5b 89 31 b8 fd 70 15 f8 3f 82 5a 7c b1 c5"
+        " d9 11 cc 47 d3 8f ec 10 fd b4 df 23 c9 6c 90 eb 86 06 eb e2 12 cd 7b 13"
+        " 91 ab bc 58 ec e5 45 38 04 12 e3 0f 16 4d 29 65 88 de 99 f3 cb cb 70 a0"
+        " 5d 7c ae 17 78 79 d5 2e a1 be a5 97 df 5b d2 d6 bb 40 5c 36 3f 7c 7c da"
+        " 78 45 ec 07 ef c4 86 73 ca 34 f1 89 52 55 c3 a4 e7 44 07 4e 9a 49 21 28"
+        " d2 5c c0 94 8f 07 15 7b 57 38 76 d9 11 d8 27 2f 63 43 36 c0 65 11 87 8d"
+        " 80 4b 1f 44 e9 96 95 7c d2 e0 d8 86 01 ab 3a cd b9 5d 22 25 28 6d 7b 17"
+        " d4 f7 91 12 de bf 47 02 92 74 3c 21 89 9f 62 23 81 71 cf 35 84 96 a0 42"
+        " 5d ca 31 bd 47 d4 13 c2 1b 0a e1 6c 2b 5e c7 1e 1c 74 bf b8 a5 a7 83 36"
+        " 10 0b fd bf eb 4a eb 99 05 1d 3f 0d 41 91 d8 c4 37 9a a4 30 db e0 8c f8"
+        " 73 04 6d 0d 54 8d 53 39 ce cf c1 07 6b a3 14 c0 b5 b6 82 ae 45 88 7f 1f"
+        " 9f 6a 76 bb 88 00 a4 33 b0 2f 23 91 08 86 98 8f 53 7c 72 a9 02 b5 1b 1a"
+        " 9a 36 3a bb 5d ee ec b4 50 f1 4a b0 3f fc 38 74 15 40 a0 a6 5c db ca d3"
+        " 63 e9 16 d2 99 5f 8b a3 79 51 bb 7b d6 13 aa 8d d3 6b 0a 6f 98 ee 97 46"
+        " 41 1a 07 48 19 01 ce 9e e4 0e a1 6e 50 47 3a 3f 8a 69 c9 53 69 11 67 42"
+        " b6 20 aa 93 2b 1d 32 91 0a 54 38 6f bd 9a 3c 71 ed 98 ac c3 93 78 99 91"
+        " c4 1d e6 fc c9 e7 50 e3 20 f1 d1 18 42 1e 28 5d a0 f5 dd c8 c7 32 89 24"
+        " 84 98 5c 21 83 31 f7 34 9d f3 16 47 7c 10 7b da 3d 3d 57 50 1a 07 21 e8"
+        " b9 b7 72 78 a9 0f 82 5d 93 04 13 c5 fc 36 19 b3 de a7 eb cc 77 60 12 c2"
+        " ac 66 7a dd 62 db b1 56 0c 95 e1 ec f6 36 b9 5d d6 f4 84 6e 67 ca bd 81"
+        " 4e a2 1b e6 d5 03 fb 03 80 f3 45 2a eb 5c be a4 ea 6f 90 77 24 1a 38 d7"
+        " 93 19 f9 8e 95 55 3d 4f 22 15 36 b8 9e 6f 39 49 99 c2 7d 2e 33 9d 16 ee"
+        " 3e c0 01 57 01 1d 30 c4 3b 73 66 cf c9 ec 75 a0 5e 38 37 b3 75 9c 9f 23"
+        " 4c ba 27 70 cb 74 a1 b6 7b 04 48 48 9f 45 47 b3 90 d9 16 c3 98 3b 0e 1e"
+        " 15 d1 d9 25 f6 fd e2 8c 1b 74 d8 da 9c eb a3 86 9b 0c da 09 5f 47 5a ed"
+        " 7a 9d 8e 8d 10 26 31 7a 40 15 a5 da 7f 66 6e 1b 25 d8 71 91 cc fa 13 72"
+        " ac b7 06 e0 5c cc 44 1f ed a2 4a e8 dc 5c 4f 8b 09 5e bf 81 a0 e5 a5 3d"
+        " dd 9a 1a 54 40 5b c3 ad 09 32 d8 a6 3b 45 7e b4 a3 67 a2 d4 73 53 97 6e"
+        " f4 bd cb 9a 68 6a 12 40 ba 16 1e 6c 74 0f 7d 29 71 66 69 73 e4 b8 2c d9"
+        " e5 a8 4e 44 9c 0f 13 7a a7 17 52 03 2c 07 4b e5 8b 7c d0 1c 09 14 d0 b1"
+        " 8b be 72 a6 66 51 a2 32 a6 b0 b6 8e cc 3a 76 3a 63 0d 4a fb c6 7a df 71"
+        " cd 05 a1 ba 5b eb 1f d5 19 b8 99 05 81 ca 4b 89 e2 7c c7 cd 3e bc 43 2a"
+        " 68 34 7a 1b ad 3f c2 9d e2 be 66 50 4e b0 07 f1 b9 03 8a c8 c0 ae 1a 60"
+        " 46 34 fd 93 bc 47 90 6b b6 be 42 be 0d 46 4f 35 a2 16 c5 d9 5d d3 2a 3b"
+        " 5f 84 fa d7 55 25 16 94 db b9 53 a6 e7 4e 8f 59 18 8b af d3 94 6b dc 57"
+        " 0b ba 2c c9 95 ba 55 e6 b3 77 89 2b 12 7b b0 f8 54 15 28 53 8b b7 61 57"
+        " 82 56 11 77 a3 e3 2c 1e d0 3d cf cf e7 a2 25 72 36 b4 80 c0 ff c4 a6 53"
+        " f3 d5 86 32 08 86 8c 8e d6 19 d2 01 0a e8 b8 e9 0f 79 ca fc 8a 93 0c 17"
+        " 87 a9 93 ab 79 ea ae 41 08 7d 46 ba e3 29 04 26 20 62 b5 bd 64 d0 76 3e"
+        " 42 3c 61 b9 68 09 ef 19 ac 90 94 83 18 fc 79 21 9e b6 e1 ea 46 df d5 52"
+        " 5d 8d 96 26 80 a9 ff 5d 0a e3 e2 29 32 0d 61 49 3c 83 aa 23 b6 2b 19 95"
+        " 1e 88 cb 4a ad 40 d4 d9 ab 7e a5 1a be c6 4d e2 74 df 95 32 dc 5a 33 5b"
+        " fe f6 3b ce a7 57 5e c3 29 6b 7e cf 65 eb bc 20 49 e9 9c 2a c9 ed 73 7b"
+        " 07 ee 7e 86 67 b0 12 8f 77 34 b8 5c 32 22 27 23 9a 94 36 4d b6 b8 12 88"
+        " 96 d6 20 9b 9c ec 94 50 3f b6 13 a9 47 81 0d 73 99 a6 79 a9 1a 90 db d6"
+        " 40 bf 08 e1 47 f1 a7 2e 62 95 c0 39 aa d7 ef 81 5c b1 d6 31 0b c7 06 4c"
+        " 95 52 4c f9 e7 60 8b 62 96 a0 7a 2b f4 64 a1 06 17 7f b5 76 9d 86 ba 2d"
+        " f0 5e 0b 03 a7 bd e7 48 ba 70 9c ed 4b 64 f2 6c c0 06 34 cf 41 1d 46 76"
+        " 5c 5f 91 bc 2e 36 c9 f0 13 c1 a6 c1 e8 76 dc 1f dd 98 31 b0 bb 66 d0 98"
+        " a6 82 76 63 b1 88 3e 66 d5 3c 66 ce 32 d4 1d 98 53 05 2e 03 81 13 21 f3"
+        " 01 f4 70 12 79 b7 e0 64 aa 01 8e d4 d2 c4 4d dd 42 d4 81 00 a0 7d f2 c8"
+        " c8 5c 3e 01 7b 46 96 6c 4a 97 d3 a0 dc f0 78 53 29 0c 8f 0d fc 68 69 7b"
+        " 9e a9 f6 71 58 1c f4 f0 a0 08 a6 62 b0 8f 93 1b cd 5c 75 61 60 78 35 f0"
+        " 4c 99 90 22 31 28 ee 2b 95 e1 db dd a9 40 4c c3 f2 19 04 bf cf f7 6e 28"
+        " 71 a8 a4 d0 58 33 cf 7c a6 ee df f0 d0 c5 cb 45 b9 a1 bc 17 d2 f1 b4 55"
+        " cb 3c 01 f1 72 ea 28 a0 c8 b6 f0 27 9d 95 98 8a ec 23 83 f3 a9 3a 27 cc"
+        " bf e7 e2 cb d3 84 9a 30 e1 a7 24 74 10 5f 2d 30 5c b5 81 c7 df 3b f2 db"
+        " 39 5a 9d 55 d5 63 b4 15 a5 ce db 79 fe 19 43 e0 e9 5b ad 52 4c be a7 27"
+        " 92 61 62 be 07 6e f3 78 02 c7 de 38 ac 53 a8 0d 0c f3 a3 93 3e 4b 5d 10"
+        " 1d 5c df bd 5d c2 11 e2 b9 06 ad 91 5e 7c 96 89 7a e2 af 13 a2 0d 9c 81"
+        " e0 ce b0 50 d9 4e 23 1e 3d f3 ad af 51 f3 6c a0 ad 5e 84 c0 73 61 18 b9"
+        " 7e 25 a9 9f 5e e6 a6 6c 64 1c 7f 3c 6c 33 cf c2 87 31 b5 e5 02 73 83 ea"
+        " 23 e0 7c 3c f7 f2 e1 25 46 7c 7f a0 bd e6 4f 4f b5 38 5d 23 bc 13 9e 47"
+        " 21 49 e6 af cf 68 25 6a 17 a2 5d 90 b1 3f 26 a0 ae 3c f0 35 66 f9 d4 30"
+        " 87 c4 bf 91 91 c4 a7 26 c7 e7 79 0d 38 46 ae 4c 9e 5b 5c ee dd 46 0b f6"
+        " f8 e1 e3 c7 b9 af cd ff 7c f9 a3 fd f9 11 8d d1 3f 7f fc f6 e9 97 6f df"
+        " be fd 0f 10 bb 8c 90"
+    ),
+    _PYREMOVALS_BACKEND_TEMPLATE: bytes.fromhex(
+        "78 da c5 57 7f 6f db 36 10 fd 2a 84 d7 01 09 60 3b eb 82 02 5b 81 fd 41"
+        " 4b b4 cd 45 bf 40 52 4e b3 24 20 64 9b 71 b4 c8 92 23 c9 c9 82 ae df 7d"
+        " 27 c9 b6 64 49 36 9c 62 c3 8a a0 80 ee 3d de 1d 8f c7 e7 e3 ed ed e5 a7"
+        " ee 4f dd db ce d7 af 3d e4 3f 20 f5 8c fa 13 2f 58 ab a4 bf 08 a2 a9 17"
+        " f4 55 f8 e2 c7 51 b8 54 61 8a ee 3a 49 ea 2d fc 70 71 d7 41 bd 6f df 3a"
+        " dd 7c d9 07 6f b5 0a fc 99 97 fa 51 c8 d5 2c 56 e9 95 7a 4b d0 6f 08 ec"
+        " 2a 9c 1f c2 cf 62 f5 bc f6 63 35 07 b7 0d 46 d2 7f 02 4e 7f f6 fa 62 7a"
+        " e1 da 0b 84 4a 52 15 bb 89 8a e9 3c 41 cb 75 92 a2 a9 42 89 4a 21 93 6d"
+        " c2 ef 73 72 5e d9 41 96 65 f6 75 7f df bd fd f8 f3 af dd 8f 50 10 54 f9"
+        " b7 29 8e 07 b4 b3 50 a1 b3 35 6c 2c 46 1f c0 fb 39 24 3f b6 4d 72 d7 39"
+        " 07 28 4a d1 d9 a3 97 e4 08 3a 0b fc 24 2b 99 8e 05 1e 60 4e a4 cb 0c c8"
+        " f6 ae a3 61 6d 4c 24 23 3a e5 3b 1b 23 13 5b c3 82 da 56 1d c0 82 48 83"
+        " 9a 54 48 2e 6c 86 47 44 0e b0 76 45 2c fd 10 ec 32 7a 04 92 43 6a 90 1c"
+        " b7 b0 28 c3 e4 1f d8 15 63 29 6c 70 9e db 88 35 a1 cc b6 4c 62 89 fc 5b"
+        " 30 97 0b a2 4b 87 d9 5f 28 e1 b9 0d 6b 1a e1 bc 58 24 c9 17 87 32 22 4d"
+        " 6a b9 62 83 73 a2 31 22 e4 15 b9 29 e8 c6 c8 66 54 8c cd fc eb f7 6b 01"
+        " 31 75 4a 2c 8d ec 0c 94 73 97 b0 dd a7 c3 e8 24 db 08 78 90 0e 16 e3 1c"
+        " a0 96 20 cc c2 86 1c 9b 58 93 45 8c 1c b8 e6 72 ec 0e e4 0e af 40 3b 5b"
+        " 6d 97 1a 67 c3 86 1f 62 60 2e a8 c6 09 66 da 18 e2 72 7e 6d b3 a2 e2 dc"
+        " a1 1a d1 07 90 18 e1 63 0c 87 55 6e 0e b6 22 a4 61 8f aa 9e 8a ca d4 fd"
+        " 53 9d 98 8e 2d 60 e3 37 0d 4c bb 9e 48 e6 9a 92 d3 91 45 ad 51 1d 32 b1"
+        " e5 c2 2e a0 c0 b0 1f e9 72 f8 8f ea 7c 6f 25 b1 f0 c0 20 7a 69 23 06 c9"
+        " 1a 10 f2 dd d9 86 70 b2 10 5f 97 d4 cc 3a 43 a7 23 70 b8 43 75 e2 18 f6"
+        " 4d 76 f2 e0 d0 82 00 87 10 2c 04 ec a4 75 e1 ae dd c1 8c 0d c3 be 86 52"
+        " c1 e1 8f a8 55 64 6b 0e 31 1c 83 70 20 5d 8d dd 38 79 ef 43 29 6b 20 d6"
+        " 04 9d 90 1a 67 9b 50 c6 22 26 a6 86 cc a8 79 21 f7 3c 94 d8 c6 cd 96 d2"
+        " 74 a0 13 03 08 ec 06 d0 2b 7e 08 db 78 01 ca d6 41 db 9d dc da f8 a5 1c"
+        " b8 60 16 75 2b 23 23 d8 48 dd ba b9 4a 95 ec 2a e0 e6 1e 95 9c 3a 01 82"
+        " 3b 36 ad 94 bd 9a 45 55 7d e0 76 52 3b f3 e7 32 d2 d2 eb 5b 1a 99 64 67"
+        " 98 89 85 e4 1a b6 2c 68 b3 6a 5b b5 c0 63 7b d3 40 2d 98 63 b3 02 c3 8e"
+        " b3 9f ce ae 0f 8b d6 68 b3 6d 9a 1b 9b 8e 0b 4a 43 4d f2 87 6d 15 a9 9b"
+        " 13 07 2e 82 85 21 5c a5 45 9b 97 a7 14 bd c3 37 a8 e4 54 05 bb b2 72 5f"
+        " b5 4b a0 4d ba 9b 2a 5b b3 94 22 54 02 a5 56 96 b6 36 a5 2b d1 76 b9 6b"
+        " 59 dd 16 ae 2e 7c 25 d2 ae 7e 95 44 db 24 b0 84 eb 3a 58 22 0d 31 ac a4"
+        " da ae 88 25 e1 90 5c b4 30 0e 69 c6 3e b5 45 38 0e 11 9a ea d1 c6 dc 93"
+        " 90 a3 84 3d 1d a9 6d 60 f3 23 ab 93 09 14 f9 50 6a 35 d6 b1 fc 0e 29 4c"
+        " 2b a3 21 33 1b d6 f9 79 75 bc d9 9b 7f b6 63 ce 7f 37 a8 94 77 40 c0 59"
+        " 98 c2 e0 7b 52 d4 02 c3 95 86 3a 4b e8 d3 e1 90 6c a5 a1 85 b7 fd 59 d2"
+        " 0c 9a 49 d6 8e cf b7 6d 9e 7d ee 94 95 db 85 98 67 c5 d8 0e 8b 97 bf e4"
+        " d3 73 75 58 fc 01 e9 d1 d2 f3 c3 5e a2 56 5e ec a5 30 e0 4e df 50 fa a8"
+        " d0 d4 9b 3d 65 a3 e6 54 3d 44 b1 82 a9 f3 45 05 d1 0a c6 58 7f 11 c2 50"
+        " dd 47 4c ad 13 95 c0 50 ba ef 2f 5b ab fe 82 32 03 09 3d fa 8b c7 1e 0c"
+        " e3 71 b4 7a 43 71 04 67 f2 ea a7 8f d1 3a 45 de 7c 9e 11 92 7c f6 45 4b"
+        " 88 1c fb 5e 80 d2 a8 e1 70 ac 82 25 7a c9 a7 66 14 c5 e8 35 8a 9f 1e 82"
+        " e8 15 05 d1 22 e9 d7 d8 3d 14 7a 4b f5 19 1d 51 d6 da 0a 54 b8 fe 0c 63"
+        " 33 5a c5 7e 98 3e 40 31 2f e2 75 78 51 a4 96 5c fc 98 fd 41 8d 9b 2f 03"
+        " 60 fa 73 b5 5c 45 a9 0a 67 6f bd c7 a5 37 eb 15 ab 80 fe 37 7a 5e 03 80"
+        " f2 b9 fd 58 8e 9b f6 38 92 d7 f6 cd 00 6f 83 7e bc 5e 92 d0 9b 06 70 50"
+        " a7 45 28 c7 a9 53 23 a8 40 79 89 82 05 a7 45 68 1d ce 4e 8c f5 00 8f 35"
+        " 28 de 9c 2e bd 85 d2 fd 05 bc 79 4e 0b da 98 f9 4e 0c 38 57 ab 20 7a cb"
+        " de 87 6c 1d 52 fd bb 82 6d c6 c8 ef 89 88 d3 14 fa e5 fd 7b 84 df e4 77"
+        " 87 83 35 a7 c5 a9 cd bb 47 02 fd 19 f9 21 34 7d b7 f2 8e cd 62 7a 01 dc"
+        " 47 35 b7 63 1f 9e db c9 e1 a0 ef 7e b6 1f 4d fb c8 64 f4 6f de f1 ff fd"
+        " e5 7f b4 9c 99 42 e7 f2 7e ff 0f a5 cd 11 f2"
+    ),
+    _PYREMOVALS_STAGING_VALUES: bytes.fromhex(
+        "78 da 85 8f c1 0a 82 40 14 45 7f 65 70 6d 28 42 41 b3 13 66 d2 81 50 1a"
+        " 75 25 22 96 2f 13 c6 51 f4 99 f4 f7 89 46 04 2e 5a 5d 38 ef 3c 2e 37 4d"
+        " 9d a3 69 9b a9 61 98 c6 6d 7a d2 39 08 e9 c7 86 eb e2 aa a0 a4 04 fb 11"
+        " 56 08 0a 8a 01 22 df a5 44 f2 4b 22 24 67 b9 27 e2 7c 26 8b 70 ef 5b 8d"
+        " a0 4b d1 14 15 b0 ba 82 01 7f cc d9 72 f6 87 9c 09 8f 47 f1 e2 97 d0 a9"
+        " f6 d5 80 46 39 6a c1 28 b1 b7 d8 45 84 a6 c3 ed 2d 91 67 4a 1e 88 dd 40"
+        " 2d eb 5b 72 92 61 10 f3 80 e5 7e f8 29 29 94 6a 27 28 c3 be ae 6a 3d ac"
+        " f3 08 d9 fd 7b cd b2 ec 0d ac eb 56 d2"
+    ),
+    _PYREMOVALS_SCHEMA: bytes.fromhex(
+        "78 da bd 54 5d 6f 9b 30 14 fd 2b 15 eb 43 a7 51 25 e9 5a b4 e6 2d 1a 51"
+        " 8b d6 6a 6d 3e 9e 80 45 0e be 10 57 60 a8 7d 9d 2a 4a f3 df 6b a8 82 c0"
+        " 69 69 35 4d 33 2f a0 73 7d cf b9 c7 07 fb be 73 76 61 0f 6c df 3a 6a ac"
+        " c0 ca 62 32 13 4a 22 50 17 d6 2c 82 51 84 6c 0d d7 b7 a3 9f bf 60 e3 d1"
+        " c0 b2 f5 d3 de 12 3d ad 6f 09 57 24 9d 81 de 27 e6 12 84 47 65 60 59 61"
+        " 68 fb 8e 73 69 f7 0d 96 dd e7 7b 0c 8f b6 46 6d 59 7d 2c 20 2e b1 c0 fa"
+        " d2 a3 10 33 ce 90 e5 5c f6 24 44 02 d0 25 48 b4 d8 bd 80 1f df 5b 02 76"
+        " 75 bf fd 5b 2d a7 92 d1 e6 0c 2c dc 14 f0 ca 95 2f 1f 20 c2 a6 03 81 45"
+        " 28 ad b8 49 7a 27 f2 02 04 32 a8 54 c7 24 95 d0 2c 14 f0 a8 98 00 5a 82"
+        " 7e 63 24 8d a8 6c cc c9 32 05 c3 dc 72 4f 0a 44 c2 f4 7a 64 22 b1 c8 39"
+        " 02 a7 5e 46 12 70 59 a2 4d 33 4b 28 14 69 be c9 80 e3 44 71 cf ed 84 47"
+        " 88 90 15 1d 2d e6 93 1b 13 24 69 9a 3f 01 fd 2d 58 c2 78 79 da 7b 30 6c"
+        " 8e 5d b4 5c d9 be 3b b8 79 ce 4d df 97 79 ae 7d e0 0d 0a 23 42 6d a7 ba"
+        " 5a 49 14 8c 27 66 88 b5 4c a2 1d 10 fc b5 e8 cf c9 64 7c 3f f7 26 63 77"
+        " 71 e5 cd 16 ba e9 b3 df 3f bd 24 a7 71 b8 3d ef ef be 1e 77 29 79 f3 64"
+        " fe a5 24 2d e7 ec c2 59 b8 de d5 78 3a 7b 96 2b a2 bf 86 b5 3e e7 fc 03"
+        " 7d 07 b1 e8 d2 c6 f4 28 09 88 43 71 99 fe e5 32 95 95 55 fd 4f 72 d5 19"
+        " fb 2f 84 55 60 ff c6 76 4d 74 03 3c c1 55 59 36 78 9f ca 8c 7f 17 17 11"
+        " 82 6c de a4 f2 b4 27 d5 e6 81 09 2a ce 1e 15 d4 38 0a 05 66 09 db 83 db"
+        " 83 eb f4 a3 39 0f 03 b6 42 2c e4 b0 d7 0b f4 9a 7e 6b 47 a8 bc 2a c3 30"
+        " 7c 01 1e ec 98 52"
+    ),
+    _PYREMOVALS_VALUES: bytes.fromhex(
+        "78 da a5 51 c1 6a c3 30 0c fd 15 91 5d 93 b4 2b ac 1b b9 95 75 b0 c2 c6"
+        " a0 6b b7 43 9a 83 1b 2b 89 a9 63 07 5b 49 d6 bf 9f 92 76 bd 14 c6 60 ba"
+        " 18 e9 e9 3d 49 cf 69 7a 3f 0f a7 61 1a 00 47 de 77 af c2 b4 42 6f d0 13"
+        " ba ad 47 b7 92 3e 81 5d c0 48 54 8f 50 44 23 16 b5 0c 46 4a fa 5d 10 64"
+        " 59 98 3e cc 46 95 20 0c 6e 60 73 6c 50 c2 a3 75 08 9f b8 87 0f 45 42 7b"
+        " 70 a8 51 78 84 bd 32 52 99 32 86 4d 85 9c 76 42 b7 e8 41 70 b3 43 23 d1"
+        " 31 15 bf 1a ad 72 45 fa 38 ea 29 43 16 a8 62 aa c8 0f dc 03 4b 6c b4 3d"
+        " d6 68 08 bc 85 de ba 43 a1 6d 0f b6 43 e7 94 64 b5 5c 18 63 09 72 ab 35"
+        " e7 d0 2b aa 06 81 51 ad 70 88 51 61 5d fd 23 17 a3 e9 a0 16 4d cc 30 df"
+        " 99 f0 03 e0 da fa c9 88 bd 46 99 40 c1 eb e3 a9 7a ba e1 fd 79 31 98 32"
+        " fd 63 ec 82 91 5c 38 6b 88 e7 ad 6a 51 e2 52 95 ec e3 a0 e2 2b 31 bb 9b"
+        " 27 d3 7f c6 79 88 bc 58 b3 6e cd 6a 99 c0 ed 75 79 41 84 75 43 d7 d8 76"
+        " fd 32 6c 54 11 35 3e 99 4c a4 f2 a3 03 b1 32 fc 4b 4a 9e 47 08 cd 66 a3"
+        " 7c 73 aa 54 c6 9f ec 02 88 7e 27 66 59 f6 0d 40 9a bf 03"
+    ),
+    _PYREMOVALS_OVERLAY: bytes.fromhex(
+        "78 da 95 90 d1 6b c2 30 10 c6 ff 95 91 27 85 58 9b ba a6 ad e0 83 e0 83"
+        " c2 60 e0 d8 53 d3 87 d4 5c 63 21 4d 4b 72 ea fc ef 17 a7 8c 0d 65 b0 dc"
+        " cb 71 f7 f1 fb ee 4b 59 72 9e d0 98 96 e4 e9 f6 04 d9 9d 8e 91 03 03 d2"
+        " c3 db 7a 29 c8 3c cc 0a 15 e7 6c c6 d3 34 af 8b 54 31 96 27 4d 9e 17 69"
+        " f6 dc f0 ac 66 35 53 09 93 f5 ae 68 04 a1 a1 7e b3 1a d7 5b 04 ab 36 9d"
+        " d4 b0 6a 35 78 bc 40 d5 57 77 2f 57 30 98 fe dc 81 c5 f7 ed cb d5 7d 8f"
+        " 38 f8 f9 74 7a b0 ed 11 9c 6f f1 1c 79 94 ba b5 3a 82 0f d9 0d 06 a2 de"
+        " e9 47 de d2 98 fe 04 ea d5 b5 41 ed cb b8 fa 2f b0 aa 68 c9 b3 e2 fb 8b"
+        " a4 d3 3e 68 2e 79 46 3f dc 46 82 4c 26 1e 42 30 7a 17 63 7b b0 9b d5 82"
+        " 25 b3 eb f2 2f dd 12 11 ba 01 17 4c 90 f1 8d 3e 0e 27 54 9f 18 cf 7f 63"
+    ),
+    _PYREMOVALS_HELM_CONTRACT: bytes.fromhex(
+        "78 da 95 54 7f 6f da 30 10 fd 2a 56 f6 4f 90 80 26 65 b4 80 c4 a4 ac c9"
+        " da 48 10 2a a0 ab 26 12 59 26 39 d2 a8 f9 25 db d0 a1 69 df 7d e7 24 40"
+        " 5b 26 6d 45 91 88 ef 9e df bd 7b 67 67 b5 ba be 6a 1b ed 95 46 9a 9f af"
+        " 85 2f bb 2e 87 14 98 80 c5 9d e5 6b 23 8c 0d 23 63 60 f6 ae fa fd c1 7a"
+        " d8 8f 4c 73 70 b9 19 0c 86 fd eb cf 9b ab eb b5 b9 36 a3 4b 93 ad c3 e1"
+        " c6 d7 da 84 7c 22 25 67 71 c6 46 84 a5 69 f1 92 26 42 12 01 21 07 a9 b5"
+        " df d5 d9 f0 22 97 90 47 6e c6 62 b0 93 18 84 54 05 a3 ea ad 7d 06 8f a0"
+        " 4c 8b 7d 06 b9 7c 98 4f 6a 65 4f 52 96 62 74 71 b1 cd 93 1d 70 91 c8 7d"
+        " 57 48 16 27 79 dc 85 9f 2c 2b 53 e8 16 3c 46 5d 67 64 95 38 88 66 3c 41"
+        " b4 58 19 c1 47 09 83 a0 bd 32 8d de d1 3e c6 63 81 18 d5 8f ae fb 5a a7"
+        " 23 40 2a 43 de 6b 9f 6f 73 d7 1e 9b 97 3d 5f 6b b5 1a 59 1f d8 6b 49 09"
+        " 59 29 c7 66 b5 5d 89 e8 19 86 51 a9 88 60 43 24 3a 47 d7 2c 7c 46 2a 8a"
+        " 9b 29 e4 bb 04 6d 56 bb 69 22 a8 dc 97 10 51 86 c9 bc c0 40 7e c4 22 8e"
+        " ee 58 ba 05 a1 b7 48 e7 0b f1 8a 1c 46 8d bc 3a 4e c6 e4 80 b8 b9 b3 e6"
+        " 4b 72 81 fa ea 40 77 cf b2 14 05 1d da 11 02 b8 ac d5 fb 1a 49 f2 86 e1"
+        " 6d 1a 05 10 96 ef f5 67 a8 3c e6 52 bc 24 f2 09 db bf 79 fc 4e 91 8c 6c"
+        " 0a 4e 30 79 da bf f2 b5 46 ae af 05 b8 40 cd f8 72 a8 ca 41 14 5b 1e d6"
+        " 42 39 82 80 d3 66 76 7a 73 a2 69 ce 32 18 fb da 69 ba 1d 08 0b b1 17 e8"
+        " e9 49 7e 53 43 d1 84 45 56 a2 11 e8 dd 81 5d 3f 96 51 e3 b1 8f a3 a9 c7"
+        " 75 94 77 e0 42 89 c8 f3 eb d5 f1 4b b0 16 6a 57 4a 50 fc a8 5a bf 4a ab"
+        " a6 55 48 75 dd b0 21 5a 94 10 d6 3d ab e9 a7 4c 42 bd 3a c5 43 bc 4a 2c"
+        " c9 b1 2b b5 36 4e f6 34 dc bf 9b 7f c5 af 6a 2b 7e fd cd ad 50 b6 cf 1f"
+        " a6 d4 f1 ac af 13 c7 7e 7f 69 aa b4 33 71 ac 85 43 ab 2f c3 79 fa db 7c"
+        " e6 2d 1d cf a6 ee d4 ba 75 a8 ed de 3a 8b e5 df 80 b6 73 3f 99 fd 98 3a"
+        " de 12 2b 7a d4 b5 ff 03 64 2d 97 ce f4 fe 5f 74 d5 97 e1 1c 61 4d 26 b3"
+        " 47 c7 a6 b3 b9 7b eb 7a 8b 13 a4 35 7a 85 3d 1c cc c6 1e f4 0f 93 ea 09"
+        " 82 e0 0f eb 87 90 15"
+    ),
+}
+
+
+def _pyremovals_source_predecessor(path: str, actual: bytes) -> bytes:
+    pins = _PYREMOVALS_PINS.get(path)
+    if isinstance(actual, _ProjectedDigest) or pins is None:
+        return actual
+    previous, current = pins
+    digest = hashlib.sha256(actual).digest()
+    if digest == previous:
+        return actual
+    message = f"conditional disposition source file SHA-256 changed: {path}"
+    assert digest == current, message
+    lines = actual.decode("utf-8").split("\n")
+    hunks = json.loads(zlib.decompress(_PYREMOVALS_HUNKS[path]))
+    for start, count, predecessor_lines in sorted(hunks, reverse=True):
+        lines[start : start + count] = predecessor_lines
+    restored = "\n".join(lines).encode("utf-8")
+    assert hashlib.sha256(restored).digest() == previous, message
+    return restored
+
+
+def _pyremovals_source_if_current(path: str, actual: bytes) -> bytes:
+    if (
+        not isinstance(actual, _ProjectedDigest)
+        and path in _PYREMOVALS_PINS
+        and hashlib.sha256(actual).digest() == _PYREMOVALS_PINS[path][1]
+    ):
+        return _pyremovals_source_predecessor(path, actual)
+    return actual
+
+
+def _pyremovals_live_bytes(path: str) -> bytes:
+    return (_CLEANUP1212_ROOT / path).read_bytes()
+
+
+@pytest.mark.parametrize("path", sorted(_PYREMOVALS_PINS))
+def test_pyremovals_restores_the_exact_predecessor(path: str) -> None:
+    previous, current = _PYREMOVALS_PINS[path]
+    live = _pyremovals_live_bytes(path)
+    assert hashlib.sha256(live).digest() == current
+    restored = _pyremovals_source_predecessor(path, live)
+    assert hashlib.sha256(restored).digest() == previous
+    assert _pyremovals_source_predecessor(path, restored) == restored
+    assert _pyremovals_source_if_current(path, live) == restored
+    assert _pyremovals_source_if_current(path, restored) == restored
+    # An unknown generation passes through to the older layers unchanged.
+    assert _pyremovals_source_if_current(path, live + b"\n") == live + b"\n"
+    # The layers below see the generation they pinned.
+    assert _cleanup1212_source_if_current(path, live) == (
+        _cleanup1212_source_if_current(path, restored)
+    )
+
+
+@pytest.mark.parametrize("path", sorted(_PYREMOVALS_PINS))
+def test_pyremovals_rejects_an_unreviewed_edit(
+    path: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    changed = _pyremovals_live_bytes(path) + b"\n"
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _pyremovals_source_predecessor(path, changed)
+    previous, _current = _PYREMOVALS_PINS[path]
+    # Pin the edited bytes as current so only the restored digest decides.
+    monkeypatch.setitem(
+        _PYREMOVALS_PINS, path, (previous, hashlib.sha256(changed).digest())
+    )
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _pyremovals_source_predecessor(path, changed)
+
+
+def test_pyremovals_leaves_other_sources_alone() -> None:
+    assert _pyremovals_source_predecessor("unrelated", b"same") == b"same"
+    assert _pyremovals_source_if_current("unrelated", b"same") == b"same"
