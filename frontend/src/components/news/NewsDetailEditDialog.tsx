@@ -291,7 +291,8 @@ export function NewsDetailEditDialog({
       // A form left and opened again meanwhile stays open with what it holds now.
       if (openingRef.current === opening) handleClose()
     } catch (error) {
-      if (isEditConflict(error)) {
+      // A form opened again meanwhile holds another version than the refused one.
+      if (isEditConflict(error) && openingRef.current === opening) {
         dirtyRef.current = true
         conflict.report(values.version)
       } else onError(textProcessingError(error, t) ?? t("news:notifications.savedError"))
@@ -378,7 +379,8 @@ export function NewsDetailEditDialog({
                   />
                 </div>
               )}
-              <div className="space-y-4">
+              {/* What is typed during the save would be lost when the form closes. */}
+              <fieldset className="min-w-0 space-y-4" disabled={saving}>
                 <Field label={t("news:form.title") ?? ""} htmlFor="edit-title" required>
                   <Input
                     id="edit-title"
@@ -401,8 +403,8 @@ export function NewsDetailEditDialog({
                     rows={6}
                   />
                 </Field>
-              </div>
-              <div className="space-y-4">
+              </fieldset>
+              <fieldset className="min-w-0 space-y-4" disabled={saving}>
                 <Field label={t("news:form.title_en") ?? ""} htmlFor="edit-title-en">
                   <Input
                     id="edit-title-en"
@@ -472,11 +474,16 @@ export function NewsDetailEditDialog({
                     </Button>
                   )}
                 </div>
-              </div>
+              </fieldset>
             </div>
           )}
         </DialogContent>
         <DialogActions className="flex-col-reverse gap-3 sm:flex-row p-6">
+          {saving && (
+            <p role="status" className="mr-auto text-sm text-text-secondary">
+              {t("common:statuses.saving")}
+            </p>
+          )}
           <Button
             variant="ghost"
             onClick={requestClose}
@@ -495,16 +502,17 @@ export function NewsDetailEditDialog({
               {t("common:buttons.cancelUpload")}
             </Button>
           )}
+          {/* A busy save stays focusable (aria-disabled), so focus is not lost. */}
           <Button
             variant="solid"
             onClick={handleSave}
+            loading={saving}
             disabled={
               !sourceReady ||
               sourceLoading ||
               sourceLoadFailed ||
               !editData.title.trim() ||
               !editData.content.trim() ||
-              saving ||
               blocksSaving(conflict.state)
             }
             className="w-full sm:w-auto min-w-32"

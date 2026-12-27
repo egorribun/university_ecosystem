@@ -436,7 +436,10 @@ describe("NewsDetailEditDialog upload cancel", () => {
       await waitFor(() => expect(mocks.updateNews).toHaveBeenCalledOnce())
 
       expect(screen.queryByRole("button", { name: "Cancel upload" })).not.toBeInTheDocument()
-      expect(screen.getByRole("button", { name: i18n.t("common:buttons.saving") })).toBeDisabled()
+      expect(screen.getByRole("button", { name: i18n.t("common:buttons.saving") })).toHaveAttribute(
+        "aria-disabled",
+        "true"
+      )
 
       await user.keyboard("{Escape}")
       expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument()

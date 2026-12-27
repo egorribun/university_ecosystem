@@ -301,7 +301,8 @@ export function AddLessonDialog({
         </p>
         <form onSubmit={handleSubmit}>
           <DialogContent className="space-y-5 pt-4">
-            <div className="space-y-5" role="presentation">
+            {/* What is typed during the save would be lost when the form closes. */}
+            <fieldset className="min-w-0 space-y-5" disabled={isAdding}>
               <div>
                 <label
                   htmlFor="add-lesson-subject"
@@ -424,7 +425,7 @@ export function AddLessonDialog({
                   ]}
                 />
               </div>
-            </div>
+            </fieldset>
           </DialogContent>
           <DialogActions>
             {isAdding && (

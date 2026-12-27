@@ -265,12 +265,19 @@ describe("closing the news creation form", () => {
     await user.click(publish)
     await waitFor(() => expect(mocks.createNews).toHaveBeenCalledOnce())
 
+    // Busy, not disabled: the focus stays in the dialog, on the button pressed.
+    expect(button("common:statuses.publishing")).toHaveFocus()
+    expect(button("common:statuses.publishing")).toBeEnabled()
+
     await closeBy(user, "Escape")
     await closeBy(user, "backdrop click")
 
     expect(onClose).not.toHaveBeenCalled()
     expect(question()).not.toBeInTheDocument()
-    expect(button("common:statuses.publishing")).toBeDisabled()
+    expect(screen.getByRole("status")).toHaveTextContent("common:statuses.publishing")
+    expect(button("common:buttons.cancel")).toBeDisabled()
+    expect(button("common:statuses.publishing")).toHaveAttribute("aria-disabled", "true")
+    expect(button("common:statuses.publishing")).toHaveAttribute("aria-busy", "true")
 
     finish()
     await waitFor(() => expect(onClose).toHaveBeenCalledOnce())

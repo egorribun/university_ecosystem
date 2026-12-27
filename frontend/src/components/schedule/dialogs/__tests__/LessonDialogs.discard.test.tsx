@@ -87,6 +87,9 @@ function Openers() {
       <button type="button" onClick={() => openDialog("edit")}>
         edit without lesson
       </button>
+      <button type="button" onClick={() => openDialog("edit", { ...LESSON, id: "l2" })}>
+        edit another lesson
+      </button>
       <button type="button" onClick={closeDialog}>
         close from outside
       </button>
@@ -363,6 +366,41 @@ describe("closing a lesson form, particular cases", () => {
         expect(calls()).toBe(1)
       }
     )
+
+    it("takes no more typing while the save runs", async () => {
+      const { pending, fail } = await save()
+
+      const fields = () => form()!.querySelectorAll("input, textarea, [role=combobox]")
+      expect(fields().length).toBeGreaterThan(5)
+      for (const element of fields()) expect(element).toBeDisabled()
+
+      await act(async () => {
+        fail()
+        await pending.catch(() => undefined)
+      })
+      for (const element of fields()) expect(element).toBeEnabled()
+    })
+
+    it("stays busy when the save of an earlier, closed form settles", async () => {
+      const first = await save()
+      await first.user.click(button("close from outside"))
+      apiMocks.post.mockReturnValue(new Promise(() => undefined))
+      apiMocks.patch.mockReturnValue(new Promise(() => undefined))
+      // One lesson cannot be saved twice at a time, so the edit form takes another one.
+      await first.user.click(button(opener === "edit lesson" ? "edit another lesson" : opener))
+      await first.user.type(subject(), " again")
+      await first.user.click(button(submit))
+      expect(calls()).toBe(2)
+
+      await act(async () => {
+        first.finish()
+        await first.pending
+      })
+
+      expect(form()).toBeInTheDocument()
+      expect(button("common:buttons.cancel")).toBeDisabled()
+      expect(screen.getByRole("status")).toHaveTextContent("common:statuses.saving")
+    })
 
     it("keeps the form and the typed text when the save then fails", async () => {
       const { user, pending, fail } = await save()

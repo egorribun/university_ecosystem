@@ -365,7 +365,8 @@ export function EditLessonDialog({
         <form onSubmit={handleSubmit}>
           <DialogContent className="space-y-5 pt-4">
             {editLesson && (
-              <div className="space-y-5">
+              // What is typed during the save would be lost when the form closes.
+              <fieldset className="min-w-0 space-y-5" disabled={savingHere}>
                 <div>
                   <label
                     htmlFor="edit-lesson-subject"
@@ -493,7 +494,7 @@ export function EditLessonDialog({
                     placeholder={t("schedule:form.week")}
                   />
                 </div>
-              </div>
+              </fieldset>
             )}
           </DialogContent>
           <DialogActions>

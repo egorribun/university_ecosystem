@@ -395,6 +395,11 @@ export const NewsFormDialog = ({ open, onClose, onSuccess }: NewsFormDialogProps
           </form>
         </DialogContent>
         <DialogActions className="flex-col-reverse gap-3 sm:flex-row p-6">
+          {isSubmitting && (
+            <p role="status" className="mr-auto text-sm text-text-secondary">
+              {t("common:statuses.publishing")}
+            </p>
+          )}
           <Button
             variant="ghost"
             onClick={requestClose}
@@ -413,11 +418,13 @@ export const NewsFormDialog = ({ open, onClose, onSuccess }: NewsFormDialogProps
               {t("common:buttons.cancelUpload")}
             </Button>
           ) : null}
+          {/* A busy submit stays focusable (aria-disabled), so focus is not lost. */}
           <Button
             form="news-form"
             type="submit"
             variant="solid"
-            disabled={!isValid || isSubmitting}
+            loading={isSubmitting}
+            disabled={!isValid}
             className="w-full sm:w-auto min-w-(--min-w-btn)"
           >
             {isSubmitting ? t("common:statuses.publishing") : t("news:actions.publish")}
