@@ -112,8 +112,12 @@ by the account that enabled push there (the `push:last_owner` marker):
 - a cached profile id is not proof of the session's account: the boot sync
   verifies it with `GET /users/me`, while login, MFA and refresh pass the
   account id from their authenticated responses;
-- topic toggles stay disabled until the canonical preference has loaded,
-  so a placeholder selection can never overwrite a stored opt-out.
+- topic toggles stay disabled until there is an answer of the server, fetched
+  now or kept from an earlier fetch. While the server cannot be reached, a list
+  this browser only remembers is shown but cannot be changed, so neither it nor
+  a placeholder selection is ever written over a stored opt-out. A choice made
+  on a kept, older answer is still sent when push is switched on, also when the
+  preference was changed elsewhere in between.
 
 ## Amendment 2026-12-26: a sign-out removes the browser subscription
 

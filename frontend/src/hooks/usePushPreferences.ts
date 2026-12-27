@@ -104,14 +104,16 @@ export function usePushPreferences(options?: UsePushPreferencesOptions) {
   })
   const serverTopics = pushTopicsQuery.data
   const { refetch: refetchTopics } = pushTopicsQuery
-  // A list this device already knows stays usable while the server cannot be
+  // A list this device already knows stays on screen while the server cannot be
   // reached. The switch is different: it never trusts an old answer.
   const knownWhileUnreachable =
     isUnreachable(pushTopicsQuery.failureReason ?? pushTopicsQuery.error) &&
     (serverTopics !== undefined || getPersistedTopics({ userId: confirmedUserId }) !== undefined)
-  // Until the canonical preference is known, an explicit toggle would
-  // overwrite it (e.g. an opt-out) with a placeholder selection.
-  const topicsReady = pushTopicsQuery.isSuccess || knownWhileUnreachable
+  // A toggle starts from an answer of the server, fetched now or kept from
+  // earlier. A placeholder, or the list this browser only remembers, would
+  // overwrite what the server stores (e.g. an opt-out made elsewhere).
+  const topicsReady =
+    pushTopicsQuery.isSuccess || (knownWhileUnreachable && serverTopics !== undefined)
   const [topicState, setTopicState] = useState<Record<NotificationTopicKey, boolean>>(() => ({
     ...DEFAULT_NOTIFICATION_TOPICS,
   }))
@@ -492,9 +494,12 @@ export function usePushPreferences(options?: UsePushPreferencesOptions) {
     // A newer device can take this one's place on the server: push is then off here.
     const dropIfReplaced = async (subscription: PushSubscription | null | undefined) => {
       if (!subscription) return
-      const { data, isError } = await refetchTopics({ cancelRefetch: false })
+      // A topic write cancels the request under way, and the query then returns
+      // what it held before: an answer older than the question says nothing.
+      const askedAt = Date.now()
+      const { data, dataUpdatedAt, isError } = await refetchTopics({ cancelRefetch: false })
       const registered = data?.device_fingerprints
-      if (isError || !registered) return
+      if (isError || !registered || dataUpdatedAt < askedAt) return
       if (registered.includes(await endpointFingerprint(subscription.endpoint))) return
       droppedEndpointRef.current = subscription.endpoint
       // Only the subscription that was asked about: the user may have made a new one since.
