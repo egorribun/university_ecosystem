@@ -1,7 +1,7 @@
 """Production-shaped runtime login for PostgreSQL row-level security tests.
 
 The grants mirror infrastructure/postgres-roles/bootstrap-app-roles.sql for a
-runtime login: table-wide DML, narrowed tenant and event tables, no DDL,
+runtime login: table-wide DML, narrowed tenant, event and head mark tables, no DDL,
 TRUNCATE, REFERENCES or TRIGGER, and no ue_rls_bypass membership. The hosted
 integration database user is a superuser and bypasses RLS, so RLS tests must
 connect as a role built here. Used by the integration RLS tests and by
@@ -39,6 +39,11 @@ def runtime_role_statements(role: str, password: str) -> tuple[str, ...]:
         f"REVOKE UPDATE, DELETE, TRUNCATE ON public.stored_events FROM {role}",
         f"GRANT UPDATE (processed_at, error_count, last_error, status) "
         f"ON public.stored_events TO {role}",
+        # Conditional as in the bootstrap: a baseline schema has no such table yet.
+        "DO $$ BEGIN IF to_regclass('public.audit_chain_heads') IS NOT NULL THEN "
+        f"REVOKE UPDATE, DELETE, TRUNCATE ON public.audit_chain_heads FROM {role}; "
+        f"GRANT UPDATE (last_sequence, last_hash, signature) "
+        f"ON public.audit_chain_heads TO {role}; END IF; END $$",
     )
 
 
