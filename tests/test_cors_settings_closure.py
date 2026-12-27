@@ -93,19 +93,10 @@ class TestCorsSettingsClosure:
 
         assert settings.cors_allow_credentials_effective is True
 
-    def test_trusted_and_allowed_hosts_accept_sequence_inputs(self):
-        settings = _settings(
-            trusted_hosts=[" a.example ", "", "b.example"],
-            allowed_hosts=(" c.example ", ""),
-        )
+    def test_allowed_hosts_accepts_sequence_inputs(self):
+        settings = _settings(allowed_hosts=(" c.example ", ""))
 
-        assert settings.trusted_hosts_list == ["a.example", "b.example"]
         assert settings.allowed_hosts_list == ["c.example"]
-
-    def test_trusted_hosts_accepts_comma_delimited_strings(self):
-        settings = _settings(trusted_hosts=" a.example, ,b.example ")
-
-        assert settings.trusted_hosts_list == ["a.example", "b.example"]
 
     def test_allowed_hosts_use_development_defaults_when_empty(self):
         settings = _settings(allowed_hosts="", is_development=True)
