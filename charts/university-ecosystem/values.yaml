@@ -351,9 +351,6 @@ gateway:
     # chart. Set true when gRPC/OTLP endpoints terminate trusted TLS.
     grpcUseTLS: false
     otelEndpoint: "otel-collector:4317"
-    # Kubernetes ingress terminates HTTP/3. The pod listener is disabled unless
-    # operators intentionally expose UDP and mount a trusted certificate.
-    h3Enabled: false
 
 # WebSocket Hub (Go). The release owns this component atomically alongside the
 # gateway/backend; do not patch its image with an out-of-band kubectl rollout.
@@ -400,7 +397,6 @@ wsHub:
     maxClients: 10000
     clientMessageRateLimit: 10
     clientMessageBurst: 20
-    ticketTTLSeconds: 15
     # A late-starting replica replays room revocations from this many seconds back.
     # It must cover backend.config.accessTokenExpireMinutes (3600 s by default), or
     # a revoked token could stay usable on that replica.

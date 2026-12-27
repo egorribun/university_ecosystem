@@ -114,7 +114,7 @@ func TestReadSecretEnvFailsClosedForInvalidFiles(t *testing.T) {
 func TestLoadConfigUsesSecretFilesAndKeepsComposeEnvFallback(t *testing.T) {
 	for _, name := range []string{
 		"NATS_URL_FILE", "NATS_USER_FILE", "NATS_PASSWORD_FILE", "NATS_AUTH_TOKEN_FILE",
-		"JWT_SECRETS_FILE", "JWT_SECRET_FILE", "WS_HUB_INTERNAL_SECRET_FILE",
+		"WS_HUB_INTERNAL_SECRET_FILE",
 		"INTERNAL_AUTH_TOKEN_FILE", "REDIS_URL_FILE", "REDIS_PASSWORD_FILE",
 		"REVOCATION_REDIS_URL_FILE",
 	} {
@@ -122,7 +122,6 @@ func TestLoadConfigUsesSecretFilesAndKeepsComposeEnvFallback(t *testing.T) {
 	}
 	files := map[string]string{
 		"NATS_URL_FILE":               "nats://file-nats:4222",
-		"JWT_SECRET_FILE":             "file-value",
 		"NATS_AUTH_TOKEN_FILE":        "nats-token-value",
 		"WS_HUB_INTERNAL_SECRET_FILE": "internal-value",
 		"INTERNAL_AUTH_TOKEN_FILE":    "callback-value",
@@ -138,14 +137,13 @@ func TestLoadConfigUsesSecretFilesAndKeepsComposeEnvFallback(t *testing.T) {
 		t.Setenv(envName, path)
 	}
 	t.Setenv("NATS_URL", "nats://compose:4222")
-	t.Setenv("JWT_SECRET", "compose-value")
 	t.Setenv("VITE_ENVIRONMENT", "test")
 
 	cfg, err := LoadConfig()
 	if err != nil {
 		t.Fatalf("load config: %v", err)
 	}
-	if cfg.NatsURL != "nats://file-nats:4222" || len(cfg.JWTSecrets) != 1 || cfg.JWTSecrets[0] != "file-value" {
+	if cfg.NatsURL != "nats://file-nats:4222" {
 		t.Fatal("file values did not override Compose environment")
 	}
 	if cfg.NatsAuthToken != "nats-token-value" || cfg.InternalSecret != "internal-value" || cfg.InternalAuthToken != "callback-value" {

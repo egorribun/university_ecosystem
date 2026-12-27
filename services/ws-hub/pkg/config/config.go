@@ -29,14 +29,9 @@ type Config struct {
 	// client options rather than embedding them in NatsURL. Token auth is
 	// mutually exclusive with user/password auth, and NatsURL must remain
 	// credential-free whenever either explicit authentication mode is used.
-	NatsUser      string
-	NatsPassword  string
-	NatsAuthToken string
-	// JWTSecrets holds one or more HMAC signing secrets in priority order.
-	// Multiple secrets allow zero-downtime key rotation: new tokens are signed
-	// with the first secret; old tokens signed with any remaining secret are
-	// still accepted until they expire.
-	JWTSecrets     []string
+	NatsUser       string
+	NatsPassword   string
+	NatsAuthToken  string
 	AllowedOrigins []string
 	SentryDSN      string
 	Environment    string
@@ -44,7 +39,8 @@ type Config struct {
 	// Used by the hub to authorize room-join requests via InternalAPIAuthClient.
 	BackendURL string
 	// JWKSURL points to the Python backend's /.well-known/jwks.json endpoint.
-	// If provided, the hub prefers RS256 token verification via JWKS.
+	// The hub caches the key set and reports it in readiness; a WebSocket upgrade
+	// is authenticated by a one-time ticket, not by a token.
 	JWKSURL string
 	// TrustedProxies is a list of IP addresses or CIDR ranges that are allowed
 	// to provide the real client IP via X-Forwarded-For.
@@ -91,9 +87,6 @@ type Config struct {
 	// Configurable per-client message rate limit (previously hardcoded 10/s, burst 20).
 	ClientMsgRateLimit float64
 	ClientMsgRateBurst int
-	// Configurable WS upgrade ticket TTL (default 15s).
-	// Must match the Python backend's WS_TICKET_TTL_SECONDS.
-	TicketTTLSeconds int
 	// Redis connection parameters for L2 caching.
 	RedisURL      string
 	RedisPassword string
@@ -266,10 +259,6 @@ func LoadConfig() (*Config, error) {
 	if err != nil {
 		return nil, err
 	}
-	jwtSecrets, err := loadJWTSecrets()
-	if err != nil {
-		return nil, err
-	}
 	internalSecret, _, err := readSecretEnv("WS_HUB_INTERNAL_SECRET")
 	if err != nil {
 		return nil, err
@@ -306,7 +295,6 @@ func LoadConfig() (*Config, error) {
 		NatsUser:      natsUser,     // empty means no auth override
 		NatsPassword:  natsPassword, // empty means no auth override
 		NatsAuthToken: natsAuthToken,
-		JWTSecrets:    jwtSecrets,
 		SentryDSN:     getEnv("SENTRY_DSN", ""),
 		Environment:   getEnv("VITE_ENVIRONMENT", "development"),
 		// Include the port-80 Caddy edge origin used by local compose.  Explicit
@@ -328,7 +316,6 @@ func LoadConfig() (*Config, error) {
 		WSUpgradeRatePerMinute:  getEnvInt("WS_UPGRADE_RATE_PER_MINUTE", DefaultWSUpgradeRatePerMinute),
 		ClientMsgRateLimit:      getEnvFloat("WS_CLIENT_MSG_RATE_LIMIT", 10),
 		ClientMsgRateBurst:      getEnvInt("WS_CLIENT_MSG_BURST", 20),
-		TicketTTLSeconds:        getEnvInt("WS_TICKET_TTL_SECONDS", 15),
 		RedisURL:                redisURL,
 		RedisPassword:           redisPassword,
 		RedisDB:                 getEnvInt("REDIS_DB", 0),
@@ -358,23 +345,6 @@ func getEnvBool(key string, defaultValue bool) bool {
 		return defaultValue
 	}
 	return val
-}
-
-// loadJWTSecrets reads JWT signing secrets from env vars.
-// Prefers JWT_SECRETS (comma-separated list for rotation support);
-// falls back to the legacy JWT_SECRET single-value env var.
-func loadJWTSecrets() ([]string, error) {
-	if multi, configured, err := readSecretEnv("JWT_SECRETS"); err != nil {
-		return nil, err
-	} else if configured && multi != "" {
-		return splitEnvSlice(multi), nil
-	}
-	if single, _, err := readSecretEnv("JWT_SECRET"); err != nil {
-		return nil, err
-	} else if single != "" {
-		return []string{single}, nil
-	}
-	return nil, nil
 }
 
 func getEnvSlice(key string, defaultValue []string) []string {

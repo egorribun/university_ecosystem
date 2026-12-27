@@ -21,7 +21,7 @@ func trustedProxyConfig(t *testing.T, trustedPeers string) *config.Config {
 	t.Helper()
 	for _, name := range []string{
 		"NATS_URL_FILE", "NATS_USER_FILE", "NATS_PASSWORD_FILE", "NATS_AUTH_TOKEN_FILE",
-		"JWT_SECRETS_FILE", "JWT_SECRET_FILE", "WS_HUB_INTERNAL_SECRET_FILE",
+		"WS_HUB_INTERNAL_SECRET_FILE",
 		"INTERNAL_AUTH_TOKEN_FILE", "REDIS_URL_FILE", "REDIS_PASSWORD_FILE",
 		"REVOCATION_REDIS_URL_FILE",
 	} {

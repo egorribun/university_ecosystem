@@ -2,6 +2,7 @@ package config
 
 import (
 	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -19,12 +20,12 @@ func TestLoadConfig_DefaultsAndOverrides(t *testing.T) {
 	// non-empty value bleeding from the developer's shell would be caught.
 	envVars := []string{
 		"WS_HUB_PORT", "NATS_URL", "NATS_USER", "NATS_PASSWORD", "NATS_AUTH_TOKEN",
-		"JWT_SECRETS", "JWT_SECRET", "SENTRY_DSN", "VITE_ENVIRONMENT",
+		"SENTRY_DSN", "VITE_ENVIRONMENT",
 		"ALLOWED_ORIGINS", "TRUSTED_PROXIES", "BACKEND_INTERNAL_URL",
 		"JWKS_URL", "WS_SEND_BUFFER_SIZE", "WS_BROADCAST_BUFFER_SIZE",
 		"WS_BROADCAST_WORKERS", "WS_HUB_INTERNAL_SECRET", "INTERNAL_AUTH_TOKEN", "WS_HUB_MAX_CLIENTS",
 		"WS_HUB_MAX_CONNECTIONS_PER_USER",
-		"WS_CLIENT_MSG_RATE_LIMIT", "WS_CLIENT_MSG_BURST", "WS_TICKET_TTL_SECONDS",
+		"WS_CLIENT_MSG_RATE_LIMIT", "WS_CLIENT_MSG_BURST",
 		"WS_REVOCATION_REPLAY_WINDOW_SECONDS",
 		"REDIS_URL", "REDIS_PASSWORD", "REDIS_DB", "WS_HUB_METRICS_ADDR",
 		"WS_UPGRADE_RATE_PER_MINUTE",
@@ -45,7 +46,6 @@ func TestLoadConfig_DefaultsAndOverrides(t *testing.T) {
 	require.Equal(t, "", cfg.NatsUser)
 	require.Equal(t, "", cfg.NatsPassword)
 	require.Equal(t, "", cfg.NatsAuthToken)
-	require.Nil(t, cfg.JWTSecrets)
 	require.Equal(t, "", cfg.SentryDSN)
 	require.Equal(t, "development", cfg.Environment)
 	require.Equal(t, []string{"http://localhost", "http://localhost:80", "http://localhost:3000", "http://localhost:5173"}, cfg.AllowedOrigins)
@@ -65,7 +65,6 @@ func TestLoadConfig_DefaultsAndOverrides(t *testing.T) {
 	require.Equal(t, 120, cfg.WSUpgradeRatePerMinute)
 	require.Equal(t, 10.0, cfg.ClientMsgRateLimit)
 	require.Equal(t, 20, cfg.ClientMsgRateBurst)
-	require.Equal(t, 15, cfg.TicketTTLSeconds)
 	require.Equal(t, 3600, cfg.RevocationReplayWindowSeconds)
 	require.Equal(t, "redis:6379", cfg.RedisURL)
 	require.Equal(t, "", cfg.RedisPassword)
@@ -77,7 +76,6 @@ func TestLoadConfig_DefaultsAndOverrides(t *testing.T) {
 	t.Setenv("NATS_USER", "testuser")
 	t.Setenv("NATS_PASSWORD", "testpass")
 	t.Setenv("NATS_AUTH_TOKEN", "testtoken")
-	t.Setenv("JWT_SECRETS", "secret-a, secret-b")
 	t.Setenv("SENTRY_DSN", "https://sentry")
 	t.Setenv("VITE_ENVIRONMENT", "production")
 	t.Setenv("ALLOWED_ORIGINS", "https://app.example.com")
@@ -93,7 +91,6 @@ func TestLoadConfig_DefaultsAndOverrides(t *testing.T) {
 	t.Setenv("WS_HUB_MAX_CONNECTIONS_PER_USER", "7")
 	t.Setenv("WS_CLIENT_MSG_RATE_LIMIT", "25.5")
 	t.Setenv("WS_CLIENT_MSG_BURST", "50")
-	t.Setenv("WS_TICKET_TTL_SECONDS", "30")
 	t.Setenv("WS_REVOCATION_REPLAY_WINDOW_SECONDS", "120")
 	t.Setenv("REDIS_URL", "redis-prod:6379")
 	t.Setenv("REDIS_PASSWORD", "redissecret")
@@ -106,7 +103,6 @@ func TestLoadConfig_DefaultsAndOverrides(t *testing.T) {
 	require.Equal(t, "testuser", cfg.NatsUser)
 	require.Equal(t, "testpass", cfg.NatsPassword)
 	require.Equal(t, "testtoken", cfg.NatsAuthToken)
-	require.Equal(t, []string{"secret-a", "secret-b"}, cfg.JWTSecrets)
 	require.Equal(t, "https://sentry", cfg.SentryDSN)
 	require.Equal(t, "production", cfg.Environment)
 	require.Equal(t, []string{"https://app.example.com"}, cfg.AllowedOrigins)
@@ -125,20 +121,12 @@ func TestLoadConfig_DefaultsAndOverrides(t *testing.T) {
 	require.Equal(t, 7, cfg.MaxConnectionsPerUser)
 	require.Equal(t, 25.5, cfg.ClientMsgRateLimit)
 	require.Equal(t, 50, cfg.ClientMsgRateBurst)
-	require.Equal(t, 30, cfg.TicketTTLSeconds)
 	require.Equal(t, 120, cfg.RevocationReplayWindowSeconds)
 	require.Equal(t, "redis-prod:6379", cfg.RedisURL)
 	require.Equal(t, "redissecret", cfg.RedisPassword)
 	require.Equal(t, 2, cfg.RedisDB)
 
-	// 3. Test legacy single JWT_SECRET fallback
-	require.NoError(t, os.Unsetenv("JWT_SECRETS"))
-	t.Setenv("JWT_SECRET", "single-secret")
-	cfg, err = LoadConfig()
-	require.NoError(t, err)
-	require.Equal(t, []string{"single-secret"}, cfg.JWTSecrets)
-
-	// 4. Test invalid float, int, and bool inputs to verify fallback to default
+	// 3. Test invalid float, int, and bool inputs to verify fallback to default
 	t.Setenv("WS_SEND_BUFFER_SIZE", "invalid-int")
 	t.Setenv("WS_BROADCAST_BUFFER_SIZE", "invalid-int")
 	t.Setenv("WS_BROADCAST_WORKERS", "invalid-int")
@@ -146,7 +134,6 @@ func TestLoadConfig_DefaultsAndOverrides(t *testing.T) {
 	t.Setenv("WS_HUB_MAX_CONNECTIONS_PER_USER", "invalid-int")
 	t.Setenv("WS_CLIENT_MSG_RATE_LIMIT", "invalid-float")
 	t.Setenv("WS_CLIENT_MSG_BURST", "invalid-int")
-	t.Setenv("WS_TICKET_TTL_SECONDS", "invalid-int")
 	t.Setenv("WS_REVOCATION_REPLAY_WINDOW_SECONDS", "invalid-int")
 	t.Setenv("REDIS_DB", "invalid-int")
 	t.Setenv("ENABLE_JETSTREAM", "invalid-bool")
@@ -161,7 +148,6 @@ func TestLoadConfig_DefaultsAndOverrides(t *testing.T) {
 	require.Equal(t, 120, cfg.WSUpgradeRatePerMinute)
 	require.Equal(t, 10.0, cfg.ClientMsgRateLimit)
 	require.Equal(t, 20, cfg.ClientMsgRateBurst)
-	require.Equal(t, 15, cfg.TicketTTLSeconds)
 	require.Equal(t, 3600, cfg.RevocationReplayWindowSeconds)
 	require.Equal(t, 0, cfg.RedisDB)
 	require.True(t, cfg.EnableJetStream)
@@ -170,6 +156,19 @@ func TestLoadConfig_DefaultsAndOverrides(t *testing.T) {
 	cfg, err = LoadConfig()
 	require.NoError(t, err)
 	require.False(t, cfg.EnableJetStream)
+}
+
+// The hub verifies no token, so it opens no JWT secret: a deployment that still
+// names one, even a file that does not exist, starts.
+func TestLoadConfigNeedsNoJWTSecret(t *testing.T) {
+	missing := filepath.Join(t.TempDir(), "missing-secret")
+	t.Setenv("JWT_SECRETS_FILE", missing)
+	t.Setenv("JWT_SECRET_FILE", missing)
+
+	cfg, err := LoadConfig()
+
+	require.NoError(t, err)
+	require.NotNil(t, cfg)
 }
 
 func TestLoadConfigReadsTheUpgradeRateOverride(t *testing.T) {

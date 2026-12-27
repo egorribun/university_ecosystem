@@ -844,6 +844,13 @@ production уже были перешифрованы.
 `IMGPROXY_BASE_URL` из `.env` и `.env.docker` (оставшиеся значения игнорируются)
 и удалите старый контейнер: само обновление его не останавливает.
 
+### Обновление: два значения чарта удалены
+
+Схема чарта больше не принимает `gateway.config.h3Enabled` и
+`wsHub.config.ticketTTLSeconds`: до обновления удалите их из своих Helm values.
+Gateway отдаёт обычный HTTP; TLS и HTTP/3 — задача ingress или Caddy перед ним.
+Срок жизни WebSocket-тикета задаёт только backend.
+
 ### Обновление с релиза, где была интеграция Spotify
 
 Интеграция удалена ([ADR-062](adr/ADR-062-remove-spotify-integration.md)).

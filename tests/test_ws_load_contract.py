@@ -222,9 +222,11 @@ def test_stack_limits_match_the_sources_they_cite() -> None:
     assert (
         f'getEnvInt("WS_SEND_BUFFER_SIZE", {LIMITS["send_buffer_size"]})' in config_go
     )
-    assert (
-        f'getEnvInt("WS_TICKET_TTL_SECONDS", {LIMITS["ticket_ttl_seconds"]})'
-        in config_go
+    app_settings = (ROOT / "app" / "core" / "config" / "app_gen.py").read_text(
+        encoding="utf-8"
+    )
+    assert f"ws_ticket_ttl_seconds: int = {LIMITS['ticket_ttl_seconds']}\n" in (
+        app_settings
     )
     constants = (ROOT / "app" / "core" / "chat_constants.py").read_text(
         encoding="utf-8"
