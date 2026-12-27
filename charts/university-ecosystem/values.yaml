@@ -74,26 +74,12 @@ applicationSecrets:
     mfaEmailDeliveryActiveKEKId: "mfa-email-delivery-active-kek-id"
     mfaTrustedDeviceHMACKeys: "mfa-trusted-device-hmac-keys"
     mfaTrustedDeviceActiveHMACKeyId: "mfa-trusted-device-active-hmac-key-id"
-    cwvManualTesterUserIds: "cwv-manual-tester-user-ids"
 
 # Internal render-only contract used by the deployment workflow to discover
 # the exact Secret names and keys after merging the environment values file.
 # Keep disabled for every installed release.
 deploymentContract:
   enabled: false
-
-# Typed Core Web Vitals release binding. These values are rendered explicitly
-# into the backend Deployment so workflow overrides cannot collide with the
-# free-form backend.env map.
-cwv:
-  rumEnabled: false
-  releaseSHA: "0000000000000000000000000000000000000000"
-  frontendImageDigest: "sha256:0000000000000000000000000000000000000000000000000000000000000000"
-  deploymentRunID: 1
-  deploymentRunAttempt: 1
-  deploymentURL: "https://disabled.invalid"
-  allowedOrigins:
-    - "https://disabled.invalid"
 
 # Conventional certificate-backed mTLS for the gateway -> file-processor gRPC
 # boundary. Secrets are created by cert-manager/ExternalSecrets and never by

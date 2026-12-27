@@ -28,16 +28,6 @@ applicationSecrets:
 deploymentContract:
   enabled: false
 
-cwv:
-  rumEnabled: true
-  releaseSHA: REQUIRED_GIT_SHA
-  frontendImageDigest: REQUIRED_SHA256_DIGEST
-  deploymentRunID: 0
-  deploymentRunAttempt: 0
-  deploymentURL: https://REQUIRED_FRONTEND_HOST
-  allowedOrigins:
-    - https://REQUIRED_FRONTEND_HOST
-
 # enable only after the public /static and /.well-known ingress routes
 # stop terminating on the plaintext backend Service (see the helm render guard).
 internalHttpMTLS:
