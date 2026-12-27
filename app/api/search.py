@@ -11,12 +11,10 @@ from dishka import FromDishka
 from dishka.integrations.fastapi import inject
 from fastapi import APIRouter, Depends, Request, Response
 from fastapi import Query as QueryParam
-from sqlalchemy.exc import SQLAlchemyError
 
 from app.api.deps import get_current_user_from_dishka
 from app.core.config import settings
 from app.core.localization import resolve_locale
-from app.core.logging import get_logger
 from app.core.protocols import AsyncDatabaseSession
 from app.core.ratelimit import sensitive_route_limit
 from app.repositories.chat_repository import ChatSearchRow
@@ -24,8 +22,6 @@ from app.repositories.event_repository import EventRepository
 from app.repositories.news_repository import NewsRepository
 from app.repositories.text_search import SearchHit
 from app.services.chat.query_service import ChatQueryService
-
-logger = get_logger(__name__)
 
 router = APIRouter(prefix="/search", tags=["search"])
 
@@ -58,8 +54,8 @@ async def unified_search(
     News and events are matched by the words of their texts, Russian and English
     word forms included; typos are not forgiven. Chats are matched by title and
     participant names only, among the chats the caller is a member of. Results
-    are grouped by type for the frontend SearchDialog. A failed news or event
-    search fails the request: an empty group always means nothing was found.
+    are grouped by type for the frontend SearchDialog. A failed search fails the
+    request: an empty group always means nothing was found.
     """
     # The answer names the caller's own chats: no cache may keep it.
     response.headers["Cache-Control"] = "private, no-store"
@@ -77,16 +73,8 @@ async def unified_search(
             results["events"] = [_format_hit(hit, "events") for hit in events]
 
         elif search_type == "chats":
-            try:
-                found = await chat_svc.search_chats(_user.id, q, limit)
-                results["chats"] = [_format_chat(row) for row in found]
-            except SQLAlchemyError as exc:
-                # Only the class name: the message carries the bound search words.
-                logger.warning(
-                    "unified_search_chats_unavailable",
-                    error_type=exc.__class__.__name__,
-                )
-                results["chats"] = []
+            found = await chat_svc.search_chats(_user.id, q, limit)
+            results["chats"] = [_format_chat(row) for row in found]
 
     return {"query": q, "results": results}
 

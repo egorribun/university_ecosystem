@@ -13,7 +13,6 @@ from httpx import AsyncClient
 from sqlalchemy import delete
 from sqlalchemy.exc import OperationalError
 
-from app.api import search as search_api
 from app.api.deps import get_current_user_from_dishka
 from app.core.protocols import AsyncDatabaseSession
 from app.main import app
@@ -21,7 +20,6 @@ from app.models.chat import Chat, Message, chat_participants
 from app.repositories.chat_repository import ChatRepository
 from app.services.chat.query_service import ChatQueryService
 from tests.helpers.fulltext_sqlite import fulltext_stand_ins
-from tests.helpers.log_events import captured_log_events
 
 _BASE = datetime(2026, 12, 1, 9, 0, tzinfo=UTC)
 
@@ -288,8 +286,9 @@ async def test_endpoint_passes_the_limit_and_only_the_callers_id(search_http):
 
 
 @pytest.mark.asyncio
-async def test_chat_database_failure_degrades_without_logging_the_search_text(
-    search_http,
+@pytest.mark.parametrize("search_type", ["all", "chats"])
+async def test_a_failed_chat_search_is_an_error_and_not_an_empty_group(
+    search_http, caplog, search_type
 ):
     class _User:
         id = uuid.uuid4()
@@ -300,18 +299,12 @@ async def test_chat_database_failure_degrades_without_logging_the_search_text(
     service.search_chats.side_effect = OperationalError(
         "SELECT 1", {"word": typed_words}, Exception(typed_words)
     )
-    with captured_log_events(search_api) as events:
-        response = await search_http(_User(), service, q=typed_words, type="chats")
 
-    assert response.status_code == 200
-    assert response.json()["results"] == {"chats": []}
-    assert events == [
-        {
-            "event": "unified_search_chats_unavailable",
-            "log_level": "warning",
-            "error_type": "OperationalError",
-        }
-    ]
+    with pytest.raises(OperationalError):
+        await search_http(_User(), service, q=typed_words, type=search_type)
+
+    # What the person typed stays out of the logs of the failure.
+    assert typed_words not in caplog.text
 
 
 @pytest.mark.asyncio
