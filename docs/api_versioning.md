@@ -199,3 +199,18 @@ validation error. Removed:
 
 This exception is limited to the operations listed here and does not authorize
 other breaking v1 changes.
+
+## One-time v1 removal exception: browser speed measurement intake (2026-12-27)
+
+The owner decided to remove the intake of browser speed measurements from the
+existing v1 API because the report workflow and export endpoint are gone and
+nothing reads the stored observations any more. Both operations were marked
+`deprecated` before removal and no replacement is offered. Removed:
+
+- `POST /api/v1/cwv/envelope` (now answered with HTTP 401 when unauthenticated
+  at the gateway or HTTP 404/403 when forwarded to the backend).
+- `POST /api/v1/cwv/observations` (same).
+
+Revision `202612260001` drops the `cwv_observations` table; downgrade recreates
+it empty. This exception is limited to these two operations and does not
+authorize other breaking v1 changes.
