@@ -138,7 +138,7 @@ export const NewsCardEditDialog: FC<NewsCardEditDialogProps> = ({
   const imageFile = watch("image")
 
   const { proceed: proceedLeave, cancel: cancelLeave } = useLeaveGuard({
-    active: open && isDirty,
+    active: open && (isDirty || isSubmitting),
     // While saving, a leave is dropped without a word: the form stays for the answer.
     onBlock: () => {
       if (isSubmitting) cancelLeave()

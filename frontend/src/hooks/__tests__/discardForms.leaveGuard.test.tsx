@@ -264,6 +264,34 @@ describe("useDiscardConfirmation forms leave guard", () => {
     await expectSingleDiscardQuestion(router)
   })
 
+  it("stays on an unchanged form while it saves", async () => {
+    const router = await mountOnForm(() => (
+      <EventEditDialog
+        open
+        onClose={vi.fn()}
+        draft={initialEventDraft}
+        openedDraft={initialEventDraft}
+        setDraft={vi.fn()}
+        onSave={vi.fn()}
+        loading
+        imageLoading={false}
+        newImage={null}
+        setNewImage={vi.fn()}
+        previewUrl={null}
+      />
+    ))
+
+    const popped = new Promise((resolve) =>
+      window.addEventListener("popstate", resolve, { once: true })
+    )
+    window.history.back()
+    await popped
+
+    await waitFor(() => expect(window.location.pathname).toBe("/form"))
+    expect(router.state.location.pathname).toBe("/form")
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument()
+  })
+
   it("asks once when back is pressed after typing in NewsDetailEditDialog", async () => {
     const user = userEvent.setup()
     const router = await mountOnForm(() => (

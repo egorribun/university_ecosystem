@@ -282,6 +282,38 @@ describe("NewsCardEditDialog leave guard", () => {
     }
   })
 
+  it("stays on an unchanged form that is saving, and forgets that back once it fails", async () => {
+    const user = userEvent.setup()
+    let rejectPatch: (reason: Error) => void = () => undefined
+    const patchSpy = vi.spyOn(api, "patch").mockImplementationOnce(
+      () =>
+        new Promise((_resolve, reject) => {
+          rejectPatch = reject
+        })
+    )
+    const { router, onClose } = await mountOnForm()
+
+    await user.click(screen.getByRole("button", { name: t("common:buttons.save") }))
+    await waitFor(() => expect(patchSpy).toHaveBeenCalledOnce())
+    const popped = new Promise((resolve) =>
+      window.addEventListener("popstate", resolve, { once: true })
+    )
+    window.history.back()
+    await popped
+    await waitFor(() => expect(window.location.pathname).toBe("/form"))
+    expect(router.state.location.pathname).toBe("/form")
+
+    await act(async () => {
+      rejectPatch(new Error("refused"))
+    })
+    await user.type(titleInput(), " again")
+    await user.click(screen.getByRole("button", { name: t("common:buttons.cancel") }))
+    await user.click(screen.getByRole("button", { name: t("common:buttons.discardChanges") }))
+
+    await waitFor(() => expect(onClose).toHaveBeenCalledOnce())
+    expect(router.state.location.pathname).toBe("/form")
+  })
+
   it("stays on the form and asks nothing when back is pressed while uploading an image", async () => {
     const user = userEvent.setup()
     let recordedSignal: AbortSignal | undefined

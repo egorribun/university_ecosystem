@@ -35,7 +35,7 @@ export function useDiscardConfirmation({
   if (asking && !open) setAsking(false)
 
   const { proceed, cancel } = useLeaveGuard({
-    active: open && dirty,
+    active: open && (dirty || saving),
     // While saving, a leave is dropped without a word: the form stays for the
     // answer, so that a save that fails still has the text.
     onBlock: () => {

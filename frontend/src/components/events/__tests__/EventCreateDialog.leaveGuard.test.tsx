@@ -275,6 +275,37 @@ describe("EventCreateDialog leave guard", () => {
     }
   })
 
+  it("forgets a back pressed during a creation that then failed", async () => {
+    const user = userEvent.setup()
+    let rejectCreate: (reason: Error) => void = () => undefined
+    const onCreated = vi.fn(
+      () =>
+        new Promise<void>((_resolve, reject) => {
+          rejectCreate = reject
+        })
+    )
+    const { router, onClose } = await mountOnForm(onCreated)
+
+    fillValidEventForm()
+    const submit = screen.getByRole("button", { name: t("common:buttons.create") })
+    await user.click(submit)
+    await waitFor(() => expect(submit).toHaveAttribute("aria-busy", "true"))
+    const popped = new Promise((resolve) =>
+      window.addEventListener("popstate", resolve, { once: true })
+    )
+    window.history.back()
+    await popped
+    await act(async () => {
+      rejectCreate(new Error("refused"))
+    })
+
+    await user.click(screen.getByRole("button", { name: t("common:buttons.cancel") }))
+    await user.click(screen.getByRole("button", { name: t("common:buttons.discardChanges") }))
+
+    await waitFor(() => expect(onClose).toHaveBeenCalledOnce())
+    expect(router.state.location.pathname).toBe("/form")
+  })
+
   it("asks once when back is pressed with only an image selected", async () => {
     const user = userEvent.setup()
     const { router, onClose } = await mountOnForm(vi.fn())
