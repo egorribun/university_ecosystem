@@ -1,5 +1,5 @@
 import { notifyManager, QueryClient, QueryClientProvider } from "@tanstack/react-query"
-import { act, cleanup, renderHook, waitFor } from "@testing-library/react"
+import { act, cleanup, renderHook } from "@testing-library/react"
 import { Profiler, type PropsWithChildren } from "react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
@@ -39,10 +39,11 @@ function renderCounted() {
   return renderHook(() => useNotifications(), { wrapper })
 }
 
+// The clock is fake: moving it runs the mocked requests and every update they schedule.
 async function renderSettled() {
   const view = renderCounted()
-  await waitFor(() => expect(view.result.current.isLoading).toBe(false))
-  await act(() => new Promise<void>((resolve) => setTimeout(resolve, 20)))
+  await act(() => vi.advanceTimersByTimeAsync(20))
+  expect(view.result.current.isLoading).toBe(false)
   return view
 }
 
@@ -56,6 +57,7 @@ const confirmUser = (id: string | null) =>
   })
 
 beforeEach(() => {
+  vi.useFakeTimers()
   commits = 0
   localStorage.clear()
   acceptBrowserSessionGeneration()
@@ -75,6 +77,7 @@ afterEach(() => {
   for (const client of clients.splice(0)) client.clear()
   notifyManager.setScheduler((callback) => setTimeout(callback, 0))
   confirmUser(null)
+  vi.useRealTimers()
 })
 
 describe("useNotifications renders", () => {
@@ -108,10 +111,12 @@ describe("useNotifications renders", () => {
 
     await act(async () => {
       void result.current.markAll()
-      await new Promise<void>((resolve) => setTimeout(resolve, 20))
+      await vi.advanceTimersByTimeAsync(20)
     })
 
     expect(api.markAllNotificationsRead).toHaveBeenCalledOnce()
+    // The action has succeeded, so an unchanged count is not one that is still to come.
+    expect(clients[0]?.getMutationCache().getAll()[0]?.state.status).toBe("success")
     expect(commits).toBe(before)
   })
 })
