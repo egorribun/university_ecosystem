@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from uuid import uuid4
@@ -117,7 +118,7 @@ def components(monkeypatch):
     )
 
 
-async def summary(handler, user_id, *, skip=False):
+async def summary(handler, user_id):
     request = Request(
         {
             "type": "http",
@@ -137,7 +138,6 @@ async def summary(handler, user_id, *, skip=False):
         request=request,
         response=Response(),
         period="30d",
-        skip_cache=skip,
         if_none_match=None,
         user=SimpleNamespace(id=user_id),
     )
@@ -304,7 +304,10 @@ async def test_bypass_never_reserves_or_writes_cache(monkeypatch):
     await handler.handle(query(user_id, "grades"))
     initial = await cache.get(key(user_id, "grades"))
     repo.score = 3.0
-    result = await summary(handler, user_id, skip=True)
+    results = await handler.handle_summary(
+        tuple(replace(query(user_id, kind), skip_cache=True) for kind in KINDS)
+    )
+    result = {kind: r.payload for kind, r in zip(KINDS, results, strict=True)}
     assert result["grades"]["average"] == 3.0
     assert repo.requested == [frozenset(KINDS)]
     assert not fence.reserve_calls and not fence.complete_calls
