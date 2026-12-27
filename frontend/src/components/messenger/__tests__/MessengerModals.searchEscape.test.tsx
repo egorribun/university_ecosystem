@@ -93,6 +93,10 @@ describe("Escape when SearchDialog is open over messenger modals", () => {
     await waitFor(() => expect(search).not.toBeInTheDocument())
     expect(onClose).not.toHaveBeenCalled()
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument()
+
+    // With the search gone the modal listens for Escape again.
+    await user.keyboard("{Escape}")
+    await waitFor(() => expect(onClose).toHaveBeenCalledOnce())
   })
 
   it("closes only SearchDialog when opened over GroupInfoPanel", async () => {
@@ -131,5 +135,9 @@ describe("Escape when SearchDialog is open over messenger modals", () => {
     await waitFor(() => expect(search).not.toBeInTheDocument())
     expect(onClose).not.toHaveBeenCalled()
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument()
+
+    // With the search gone the modal listens for Escape again.
+    await user.keyboard("{Escape}")
+    await waitFor(() => expect(onClose).toHaveBeenCalledOnce())
   })
 })
