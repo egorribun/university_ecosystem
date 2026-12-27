@@ -11,7 +11,6 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from app.core.database import async_session
 from app.core.logging import get_logger
-from app.core.observability import get_periodic_task_metrics
 from app.models import PasswordResetToken
 from app.utils.email import RESET_TOKEN_EXPIRY_MINUTES
 from app.workers.dead_letter_queue import (
@@ -23,9 +22,6 @@ if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
 
 logger = get_logger(__name__)
-
-
-_METRICS = get_periodic_task_metrics("password_reset_cleanup")
 
 
 def _now() -> datetime:

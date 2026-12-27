@@ -8,15 +8,11 @@ from app.auth.mfa import purge_expired_challenges
 from app.core.config import settings
 from app.core.database import async_session
 from app.core.logging import get_logger
-from app.core.observability import get_periodic_task_metrics
 
 if TYPE_CHECKING:
     from app.core.protocols import AsyncDatabaseSession as AsyncSession
 
 logger = get_logger(__name__)
-
-
-_METRICS = get_periodic_task_metrics("mfa_challenge_cleanup")
 
 
 def _now() -> datetime:
