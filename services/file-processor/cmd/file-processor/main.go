@@ -36,7 +36,6 @@ import (
 	"google.golang.org/grpc/credentials"
 	"google.golang.org/grpc/health"
 	"google.golang.org/grpc/health/grpc_health_v1"
-	"google.golang.org/grpc/reflection"
 	"google.golang.org/grpc/status"
 
 	"github.com/getsentry/sentry-go"
@@ -976,7 +975,6 @@ func setupGRPCServer(ctx context.Context, cfg *config.Config, rsaPub *rsa.Public
 		RequireCapability: len(capabilitySecret) > 0,
 		ReplayGuard:       replayGuard,
 	})
-	reflection.Register(grpcServer)
 	grpc_prometheus.Register(grpcServer)
 
 	healthServer := health.NewServer()
