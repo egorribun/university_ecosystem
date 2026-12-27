@@ -150,5 +150,11 @@ if ($composeCommand -notin $safeCommand) {
   }
 }
 
-& docker compose -f docker-compose.full.yml --env-file $envFile @args
+# Temporal and the file processor carry the "temporal" profile; without it these
+# commands would leave containers started with -Temporal untouched.
+$profileArguments = @()
+if ($composeCommand -in @("down", "stop", "ps", "logs")) {
+  $profileArguments = @("--profile", "temporal")
+}
+& docker compose -f docker-compose.full.yml --env-file $envFile @profileArguments @args
 exit $LASTEXITCODE
