@@ -16,4 +16,9 @@ describe("audit filter options", () => {
       expect([...values].sort()).toEqual(values)
     }
   )
+
+  it("restricts filter options to the emitted values", () => {
+    expect(AUDIT_RESOURCE_TYPES).toEqual(["profile"])
+    expect(AUDIT_ACTIONS).toEqual(["delete", "export", "read"])
+  })
 })
