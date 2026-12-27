@@ -41,15 +41,11 @@ export function ConfirmDialog({
   const messageId = useId()
   const isClient = useSyncExternalStore(subscribeToNothing, getClientSnapshot, getServerSnapshot)
   const prefersReducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)")
-  const cancelUnlessLoading = () => {
-    if (!isLoading) onCancel()
-  }
   const dialogRef = useFocusTrap<HTMLDivElement>({
     active: open && isClient,
     allowOutsideClick: false,
-    // For an Escape from outside the dialog: only the topmost trap hears it.
-    // Containment stays until the owner closes the dialog.
-    onEscape: cancelUnlessLoading,
+    // Handle Escape without releasing containment until the owner closes the dialog.
+    escapeDeactivates: false,
   })
 
   return (
@@ -68,13 +64,11 @@ export function ConfirmDialog({
             <m.div
               ref={dialogRef}
               tabIndex={-1}
-              // What lies under this dialog must not answer the same Escape, and the
-              // trap must not answer it a second time.
               onKeyDown={(event) => {
                 if (event.key !== "Escape") return
                 event.preventDefault()
                 event.stopPropagation()
-                cancelUnlessLoading()
+                if (!isLoading) onCancel()
               }}
               role="alertdialog"
               aria-modal="true"
