@@ -1864,20 +1864,26 @@ def _run_go_programs(
     binary_root = str(module / "bench bin")
     output = ""
     for program in (_go_build_program(binary_root), _go_program(binary_root)):
-        result = subprocess.run(  # noqa: S603 - fixed runner command and local test fixtures
-            program,
-            cwd=module,
-            env=environment,
-            capture_output=True,
-            text=True,
-            timeout=120,
-            check=False,
-        )
+        result = _run_fixture_program(program, module, environment)
         output += result.stdout
         if result.returncode != 0:
             break
     return subprocess.CompletedProcess(
         result.args, result.returncode, output, result.stderr
+    )
+
+
+def _run_fixture_program(
+    command: tuple[str, ...], cwd: Path, env: dict[str, str]
+) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(  # noqa: S603 - fixed runner command and local test fixtures
+        command,
+        cwd=cwd,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=120,
+        check=False,
     )
 
 
@@ -2010,15 +2016,7 @@ def test_go_build_without_measurable_benchmarks_stays_red(
     environment = _go_fixture_environment(tmp_path)
 
     for program in (_go_build_program(binary_root), _go_program(binary_root)):
-        result = subprocess.run(  # noqa: S603 - fixed runner command and local test fixtures
-            program,
-            cwd=tmp_path,
-            env=environment,
-            capture_output=True,
-            text=True,
-            timeout=120,
-            check=False,
-        )
+        result = _run_fixture_program(program, tmp_path, environment)
         assert result.returncode != 0, result.stdout + result.stderr
         assert "Benchmark" not in result.stdout
 
@@ -2078,14 +2076,10 @@ func BenchmarkBad(b *testing.B) {
         (tmp_path / name).mkdir()
         (tmp_path / name / f"{name}_test.go").write_text(source)
 
-    result = subprocess.run(  # noqa: S603 - fixed runner command and local test fixtures
+    result = _run_fixture_program(
         _go_build_program(str(tmp_path / "bench bin")),
-        cwd=tmp_path,
-        env=_go_fixture_environment(tmp_path),
-        capture_output=True,
-        text=True,
-        timeout=120,
-        check=False,
+        tmp_path,
+        _go_fixture_environment(tmp_path),
     )
 
     assert result.returncode != 0, result.stdout + result.stderr
@@ -2145,28 +2139,18 @@ func BenchmarkTimed(b *testing.B) {
     )
     binary_root = tmp_path / "bench bin"
     environment = _go_fixture_environment(tmp_path)
-    built = subprocess.run(  # noqa: S603 - fixed runner command and local test fixtures
-        _go_build_program(str(binary_root)),
-        cwd=tmp_path,
-        env=environment,
-        capture_output=True,
-        text=True,
-        timeout=120,
-        check=False,
+    built = _run_fixture_program(
+        _go_build_program(str(binary_root)), tmp_path, environment
     )
     assert built.returncode == 0, built.stdout + built.stderr
     assert not re.search(r"ns/op", built.stdout), built.stdout
 
     def measure() -> subprocess.CompletedProcess[str]:
         program = _go_program(str(binary_root))
-        return subprocess.run(  # noqa: S603 - fixed runner command and local test fixtures
+        return _run_fixture_program(
             (shell, *program[1:]),
-            cwd=tmp_path,
-            env={**environment, "PATH": str(tmp_path / "no tools")},
-            capture_output=True,
-            text=True,
-            timeout=120,
-            check=False,
+            tmp_path,
+            {**environment, "PATH": str(tmp_path / "no tools")},
         )
 
     timed = measure()
