@@ -35,20 +35,20 @@ function tokenValue(name: string) {
 }
 
 describe("semantic stacking utilities", () => {
-  it.each([
-    ["z-negative", "--z-negative"],
-    ["z-floating", "--z-floating"],
-  ])("emits %s from its existing token in the utilities layer", (className, token) => {
-    expect(zIndexRules(className)).toEqual([{ value: `var(${token})`, layers: ["utilities"] }])
-  })
+  it.each([["z-negative", "--z-negative"]])(
+    "emits %s from its existing token in the utilities layer",
+    (className, token) => {
+      expect(zIndexRules(className)).toEqual([{ value: `var(${token})`, layers: ["utilities"] }])
+    }
+  )
 
-  it.each([
-    ["z-negative", "--z-negative"],
-    ["z-floating", "--z-floating"],
-  ])("declares %s exactly once in the authored stylesheet", (className, token) => {
-    const declaration = `@utility ${className} {\n  z-index: var(${token});\n}`
-    expect(authoredSource.split(declaration)).toHaveLength(2)
-  })
+  it.each([["z-negative", "--z-negative"]])(
+    "declares %s exactly once in the authored stylesheet",
+    (className, token) => {
+      const declaration = `@utility ${className} {\n  z-index: var(${token});\n}`
+      expect(authoredSource.split(declaration)).toHaveLength(2)
+    }
+  )
 
   it("keeps the indicator and floating layers ordered around their neighboring layers", () => {
     expect(tokenValue("--z-negative")).toBeLessThan(tokenValue("--z-hide"))

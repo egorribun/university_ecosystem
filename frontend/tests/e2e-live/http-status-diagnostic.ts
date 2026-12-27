@@ -365,7 +365,7 @@ const LIVE_OPERATION_DECLARATIONS: Readonly<Record<string, readonly number[]>> =
   "schedule-hydration-i18n.live.spec.ts": [87, 91],
   "search-dialog-keyboard.live.spec.ts": [9, 62, 212, 219, 226],
   "settings-password-change-rollback.live.spec.ts": [142],
-  "settings-radio-focus.live.spec.ts": [20, 258, 330],
+  "settings-radio-focus.live.spec.ts": [20, 226, 298],
   "settings-tabs-keyboard.live.spec.ts": [5],
   "settings-theme-roundtrip.live.spec.ts": [75],
   "ssr-hydration-i18n.live.spec.ts": [442, 454, 468],
