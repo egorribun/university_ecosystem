@@ -359,4 +359,65 @@ describe("queryClient ownership and persistence boundaries", () => {
     expect(store.has(malformedKey)).toBe(false)
     expect(io.delCalls).toContain(malformedKey)
   })
+
+  it("deletes a snapshot keyed as null when signing out", async () => {
+    await drainQueueFor("A")
+    const nullOwnerKey = "reactQuery:v2:null"
+    store.set(nullOwnerKey, buildSnapshot([]))
+
+    const keysRead = new Promise<void>((resolve) => {
+      io.afterKeys = resolve
+    })
+    publishAccount(null)
+    await keysRead
+    // Flush the del() calls queued after keys() resolves without advancing timers.
+    for (let i = 0; i < 4; i += 1) await Promise.resolve()
+
+    expect(store.has(nullOwnerKey)).toBe(false)
+    expect(io.delCalls).toContain(nullOwnerKey)
+  })
+
+  it("rejects a snapshot whose profile witness has undefined data without throwing", async () => {
+    await drainQueueFor("A")
+    const ownerKey = accountKey("A")
+    const snapshot = snapshotWithProfile("A")
+    snapshot.clientState.queries[0]!.state.data = undefined
+    store.set(ownerKey, snapshot)
+
+    await expect(idbPersister.restoreClient()).resolves.toBeUndefined()
+    expect(io.delCalls).toContain(ownerKey)
+  })
+
+  it("keeps a news list query whose filters key slot is null without throwing", async () => {
+    await drainQueueFor("A")
+    const ownerKey = accountKey("A")
+    store.set(ownerKey, buildSnapshot([[["news", "list", null], { invalid: true }]]))
+
+    const restored = await idbPersister.restoreClient()
+    expect(restored?.clientState.queries.map((query) => query.queryKey)).toEqual([
+      ["news", "list", null],
+    ])
+  })
+
+  it("drops news list queries whose pages or pageParams are array-like objects", async () => {
+    await drainQueueFor("A")
+    const ownerKey = accountKey("A")
+    store.set(
+      ownerKey,
+      buildSnapshot([
+        [
+          ["news", "list", { language: "en", limit: 10 }],
+          { pages: { 0: { items: [] }, length: 1 }, pageParams: [null] },
+        ],
+        [
+          ["news", "list", { language: "ru", limit: 10 }],
+          { pages: { 0: { items: [] }, length: 1 }, pageParams: { 0: null, length: 1 } },
+        ],
+        [["schedule"], ["ok"]],
+      ])
+    )
+
+    const restored = await idbPersister.restoreClient()
+    expect(restored?.clientState.queries.map((query) => query.queryKey)).toEqual([["schedule"]])
+  })
 })

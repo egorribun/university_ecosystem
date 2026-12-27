@@ -148,6 +148,7 @@ describe("subscribe", () => {
         mod.parseStoredTopics({ shared: undefined, topics: [" legacy ", "legacy", ""] })
       ).toEqual(["legacy"])
       expect(mod.parseStoredTopics([" topic ", null, "", "topic"])).toEqual(["topic"])
+      expect(mod.parseStoredTopics(['"topic"'])).toEqual(['"topic"'])
       expect(mod.parseStoredTopics(42)).toBeUndefined()
       expect(mod.parseStoredTopics({ shared: ["fallback"] }, { userId: " " })).toEqual(["fallback"])
       expect(mod.parseStoredTopics({}, { userId: {} as any })).toBeUndefined()
@@ -667,6 +668,24 @@ describe("subscribe", () => {
         "Failed to get service worker registration after timeout",
         () => expect(mod.resolveServiceWorkerRegistration()).resolves.toBeNull()
       )
+    })
+
+    it("falls back to registerServiceWorker after the readiness timeout elapses", async () => {
+      vi.useFakeTimers()
+      try {
+        const { registerServiceWorker } = await import("../register-sw")
+        vi.mocked(registerServiceWorker).mockResolvedValue(null)
+        mockSWContainer.getRegistration.mockResolvedValue(null)
+        mockSWContainer.ready = new Promise(() => {})
+
+        const pending = mod.resolveServiceWorkerRegistration()
+        await vi.advanceTimersByTimeAsync(2000)
+
+        await expect(pending).resolves.toBeNull()
+        expect(registerServiceWorker).toHaveBeenCalledOnce()
+      } finally {
+        vi.useRealTimers()
+      }
     })
   })
 
