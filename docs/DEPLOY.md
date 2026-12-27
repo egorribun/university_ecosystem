@@ -21,8 +21,10 @@ _[Русская версия](DEPLOY.md) · [English version](DEPLOY.en.md)_
   текущим сертификатом. Сертификации field CWV в репозитории нет.
 - Production-запуск `deploy.yml` требует успешного staging-запуска того же
   workflow для того же коммита и тех же образов: передайте его
-  `staging-deploy-run-id` и `staging-deploy-run-attempt`. Артефакт staging-запуска
-  хранится 30 дней; после этого staging-деплой повторяют.
+  `staging-deploy-run-id` и `staging-deploy-run-attempt`. С завершения задания
+  `Deploy to staging` этого запуска и попытки до проверки в production должно
+  пройти не больше 72 часов (время берётся из GitHub API); иначе staging-деплой
+  повторяют.
 - В production браузерный трафик к frontend, API и asset-маршрутам должен идти через HTTPS, чтобы браузер не блокировал mixed content при загрузке `/static` и `/storage`. Поддерживаемый локальный full-Compose стек намеренно открывает приложение на том же origin по `http://localhost` через Caddy на порту 80; это HTTP-исключение только для локальной разработки.
 - Для лимитирования запросов настройте backend с помощью `RATE_LIMIT_STORAGE_BACKEND` и `RATE_LIMIT_STORAGE_URI`. Значение `redis` и URI, полученный из защищённого хранилища через переменные окружения, включает общий сторедж для middleware и чувствительных эндпоинтов; не помещайте учётные данные в URL или историю shell. Для однопроцессного режима разработки и тестирования задайте `RATE_LIMIT_STORAGE_BACKEND=memory` и `RATE_LIMIT_STORAGE_URI=memory://`. В staging и production обязательны `RATE_LIMIT_STORAGE_BACKEND=redis` и корректный Redis URI; режим memory отклоняется при валидации настроек.
 - Проверку объектного хранилища в health настраивают `HEALTH_STORAGE_PROBE_ENABLED` (при `true` выполняется проверка записи и удаления) и `HEALTH_STORAGE_PROBE_MIN_INTERVAL_SECONDS` (результат кешируется между интервалами). Когда она выключена, проверка по возможности использует дешёвые вызовы bucket/list, что щадит внешних провайдеров.

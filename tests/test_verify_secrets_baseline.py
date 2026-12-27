@@ -67,6 +67,7 @@ def _cleanup1212_key(path: pathlib.Path) -> str | None:
         **(globals().get("_REPOEXTRAS_PINS") or {}),
         **(globals().get("_CWVDROP_PINS") or {}),
         **(globals().get("_K8SLEFT_PINS") or {}),
+        **(globals().get("_STAGEAGE_PINS") or {}),
     }
     if key in sources or key in _CLEANUP1212_RENAMES or key in newer:
         return key
@@ -73535,6 +73536,7 @@ def _k8sleft_source_predecessor(path: str, actual: bytes) -> bytes:
 
 
 def _k8sleft_source_if_current(path: str, actual: bytes) -> bytes:
+    actual = _stageage_source_if_current(path, actual)
     if (
         not isinstance(actual, _ProjectedDigest)
         and path in _K8SLEFT_PINS
@@ -73545,7 +73547,7 @@ def _k8sleft_source_if_current(path: str, actual: bytes) -> bytes:
 
 
 def _k8sleft_live_bytes(path: str) -> bytes:
-    return (_CLEANUP1212_ROOT / path).read_bytes()
+    return _stageage_source_if_current(path, (_CLEANUP1212_ROOT / path).read_bytes())
 
 
 @pytest.mark.parametrize("path", sorted(_K8SLEFT_PINS))
@@ -73605,3 +73607,206 @@ def test_k8sleft_removes_one_ignore_pattern_only() -> None:
     removed = [line.strip() for line in before if line not in after]
     assert len(before) == len(after) + 1
     assert removed == [b"-ignore-filename-pattern 'secrets-example\\.yaml' \\"]
+
+
+# Production takes back the 72 hour limit on the staging run, read from the
+# GitHub jobs API. The workflow is a companion of three reviewed Semgrep rows,
+# so its digest and record 476 are rebound one to one; no identity is added.
+_STAGEAGE_DEPLOY = ".github/workflows/deploy.yml"
+_STAGEAGE_POLICY = "quality/security-false-positive-dispositions.json"
+_STAGEAGE_LEDGER = "quality/semgrep-dispositions.json"
+# path -> (exact predecessor digest, exact current digest)
+_STAGEAGE_PINS = {
+    _STAGEAGE_DEPLOY: (
+        bytes.fromhex(
+            "f2 e0 48 92 4d 35 73 05 d7 e8 50 16 d7 7e fb 14"
+            " f4 a3 cc 38 c9 fc 72 b2 05 50 a5 1f 77 4a a8 e4"
+        ),
+        bytes.fromhex(
+            "08 f5 38 a3 52 3f 76 0c f3 eb af 88 5f d0 34 fc"
+            " d7 fc 63 02 b2 b6 ad ce d4 02 ce 74 2c 41 68 49"
+        ),
+    ),
+    _STAGEAGE_POLICY: (
+        bytes.fromhex(
+            "56 0b bf 19 2c be 73 ec 15 8a ed 21 ad bd 31 a1"
+            " 0a 91 73 1c 62 dc 82 70 5e 75 a7 4a 3c 3e 22 6e"
+        ),
+        bytes.fromhex(
+            "6f 22 48 3e 59 bf a2 3d 17 73 d7 78 a1 26 eb 38"
+            " de ff 60 40 d5 29 b2 b3 db 52 79 d7 5f 96 22 c3"
+        ),
+    ),
+    _STAGEAGE_LEDGER: (
+        bytes.fromhex(
+            "c2 ec a1 2d 8c 15 54 ee d5 9d da 5a 59 64 ca 7c"
+            " 99 25 4a 1b f9 3e 22 31 64 5b 84 e4 ab ae c6 50"
+        ),
+        bytes.fromhex(
+            "91 a3 3c 4e a8 37 ef ed 31 25 6e d0 87 12 40 a1"
+            " 57 45 88 21 cc 33 50 97 43 ba 8f ef 7b dc 73 4c"
+        ),
+    ),
+}
+# path -> zlib JSON list of [live start, live count, predecessor lines]
+_STAGEAGE_HUNKS = {
+    _STAGEAGE_DEPLOY: bytes.fromhex(
+        "78 da 8b 8e 36 31 30 d6 51 30 34 d2 51 88 8e 8d 8d 05 00 1c 73 03 bb"
+    ),
+    _STAGEAGE_POLICY: bytes.fromhex(
+        "78 da 8d 53 4d 73 9b 30 10 fd 2b 3b 9c 92 19 90 8d fc 9d 9c 7a eb b1 d3"
+        " f4 66 7b 3c b2 b4 80 1a 90 54 49 d8 e1 df 77 c1 4d 6c e3 4b b9 d8 bc 5d"
+        " 3d bd 7d 6f d9 6e f3 65 be de a4 90 a7 b0 4d 60 78 76 09 9e b4 42 23 71"
+        " 97 bc d0 db 8f f6 58 6b 09 6f df bf 65 7c b1 84 60 5b 2f 31 d3 26 62 e9"
+        " 75 ec 40 da c6 09 a3 ad 01 a7 0d 88 08 7f 5a 51 53 61 12 b0 29 3d ba 4c"
+        " e9 e0 6c d0 91 5a 02 fb 1d ac 79 e1 7c 01 85 f5 c0 4a 1d ab f6 38 39 5b"
+        " ff 5e d4 f6 1c 26 0a 5d 6d 3b d6 35 75 0a 0a 65 2d 3c 2a 38 76 f0 76 e1"
+        " 82 1b ae a7 f0 7c 47 12 a4 d7 2e 86 c9 89 6e 57 22 e2 a1 29 c4 21 34 f6"
+        " 1d 0f 4e c4 8a b9 0e 9e 5c 17 2b 6b 58 2d 4c c9 02 ca b6 1f 80 89 56 e9"
+        " c8 14 61 e8 6d 1b b2 d0 1e 9d b7 12 43 c8 da 80 59 14 fd ac 2a 43 73 ca"
+        " 84 2f c3 ff 77 3e 33 f8 55 21 e0 87 90 11 c8 12 f4 a2 86 46 44 59 61 80"
+        " 48 15 12 e0 d1 44 c2 c8 b9 8b b1 34 6c a4 aa 30 0a 74 00 77 f1 fe 6a 76"
+        " 83 51 d0 70 22 05 63 23 48 72 87 ce eb 0b 2d 7a fa f3 fa 75 91 6d 74 24"
+        " 35 0c 7e e2 d1 b6 c4 67 0d 42 b4 c3 0f 85 c5 a7 7c 99 e5 3c e3 2b a0 22"
+        " fa 41 d0 17 c8 41 38 1a 8d bc 1c 3c 3e e5 2c 07 51 c4 7f 6d 97 94 e0 33"
+        " 36 a0 64 6a 21 29 a9 be 58 68 ac 15 48 f4 51 17 5a 8a 3e 2a 28 49 1d 9c"
+        " 29 a7 a1 23 44 51 6a 53 c2 e7 9e 0d e5 57 62 11 b4 1c 29 d0 19 2c ad ef"
+        " d2 ab 86 3e cf c1 13 fc 70 da 77 40 6b 41 aa 65 d5 27 a1 d8 2e 49 93 fd"
+        " 9e 36 98 96 79 33 4b 61 76 5d e6 fe d9 cc d3 24 85 1b 20 5f f2 11 c2 67"
+        " f9 b8 87 8f 4f 2d a6 e3 96 e9 6a 84 ac c7 00 9f 3f f0 ce d6 37 62 57 f4"
+        " e5 cd ef d5 72 ce 1f 8e 6c c6 b4 7c 8c f4 54 f7 c8 6a ac ff 7a 2f cf f9"
+        " dd 17 3f 10 2c 1e b4 f3 c5 03 32 23 8a fd 5f 41 20 37 fb"
+    ),
+    _STAGEAGE_LEDGER: bytes.fromhex(
+        "78 da bd cd 31 12 c4 20 08 40 d1 ab 38 d4 29 10 21 90 5c 45 2d 88 ca a4"
+        " df fb cf 6c aa 1c 21 bf fa dd ab 95 88 b7 94 b7 54 21 bd 35 f8 dd 4e b2"
+        " 37 38 9f 0f 5a c8 76 10 cf 22 5a 50 a6 2e 13 cc fb 54 5d 71 65 0e f6 32"
+        " 46 b1 71 c4 50 ba 08 45 d0 25 87 2a bb db e2 06 d0 fb 03 90 d0 57 92 e1"
+        " 17 52 ff 03 ae d2 4e 4c"
+    ),
+}
+
+
+def _stageage_source_predecessor(path: str, actual: bytes) -> bytes:
+    pins = _STAGEAGE_PINS.get(path)
+    if isinstance(actual, _ProjectedDigest) or pins is None:
+        return actual
+    previous, current = pins
+    digest = hashlib.sha256(actual).digest()
+    if digest == previous:
+        return actual
+    message = f"conditional disposition source file SHA-256 changed: {path}"
+    assert digest == current, message
+    lines = actual.decode("utf-8").split("\n")
+    hunks = json.loads(zlib.decompress(_STAGEAGE_HUNKS[path]))
+    for start, count, predecessor_lines in sorted(hunks, reverse=True):
+        lines[start : start + count] = predecessor_lines
+    restored = "\n".join(lines).encode("utf-8")
+    assert hashlib.sha256(restored).digest() == previous, message
+    return restored
+
+
+def _stageage_source_if_current(path: str, actual: bytes) -> bytes:
+    if (
+        not isinstance(actual, _ProjectedDigest)
+        and path in _STAGEAGE_PINS
+        and hashlib.sha256(actual).digest() == _STAGEAGE_PINS[path][1]
+    ):
+        return _stageage_source_predecessor(path, actual)
+    return actual
+
+
+def _stageage_live_bytes(path: str) -> bytes:
+    return (_CLEANUP1212_ROOT / path).read_bytes()
+
+
+@pytest.mark.parametrize("path", sorted(_STAGEAGE_PINS))
+def test_stageage_restores_the_exact_predecessor(path: str) -> None:
+    previous, current = _STAGEAGE_PINS[path]
+    live = _stageage_live_bytes(path)
+    assert hashlib.sha256(live).digest() == current
+    restored = _stageage_source_predecessor(path, live)
+    assert hashlib.sha256(restored).digest() == previous
+    assert _stageage_source_predecessor(path, restored) == restored
+    assert _stageage_source_if_current(path, live) == restored
+    assert _stageage_source_if_current(path, restored) == restored
+    # An unknown generation passes through to the older layers unchanged.
+    assert _stageage_source_if_current(path, live + b"\n") == live + b"\n"
+    # The layers below see the generation they pinned.
+    assert _k8sleft_source_if_current(path, live) == _k8sleft_source_if_current(
+        path, restored
+    )
+
+
+@pytest.mark.parametrize("path", sorted(_STAGEAGE_PINS))
+def test_stageage_rejects_an_unreviewed_edit(
+    path: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    changed = _stageage_live_bytes(path) + b"\n"
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _stageage_source_predecessor(path, changed)
+    previous, _current = _STAGEAGE_PINS[path]
+    # Pin the edited bytes as current so only the restored digest decides.
+    monkeypatch.setitem(
+        _STAGEAGE_PINS, path, (previous, hashlib.sha256(changed).digest())
+    )
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _stageage_source_predecessor(path, changed)
+
+
+def test_stageage_leaves_other_sources_alone() -> None:
+    assert _stageage_source_predecessor("unrelated", b"same") == b"same"
+    assert _stageage_source_if_current("unrelated", b"same") == b"same"
+
+
+def _stageage_documents(path: str) -> tuple[Any, Any]:
+    live = _stageage_live_bytes(path)
+    return (
+        json.loads(_stageage_source_predecessor(path, live)),
+        json.loads(live),
+    )
+
+
+def test_stageage_rebinds_one_companion_record() -> None:
+    previous, live = (
+        document["records"] for document in _stageage_documents(_STAGEAGE_POLICY)
+    )
+    changed = [
+        index
+        for index, (before, after) in enumerate(zip(previous, live, strict=True))
+        if before != after
+    ]
+    assert changed == [476]
+    old, new = previous[476], live[476]
+    for row, digest in zip((old, new), _STAGEAGE_PINS[_STAGEAGE_DEPLOY], strict=True):
+        assert row["identity"]["path"] == _STAGEAGE_LEDGER
+        assert row["identity"]["hashed_secret_bytes"] == _nov15_identity(digest.hex())
+    assert {key for key in old if old[key] != new[key]} == {"evidence", "identity"}
+    assert new["evidence"].startswith(old["evidence"])
+
+
+def test_stageage_ledger_changes_only_the_workflow_digest() -> None:
+    previous, live = (
+        document["dispositions"] for document in _stageage_documents(_STAGEAGE_LEDGER)
+    )
+    rebound = 0
+    for before, after in zip(previous, live, strict=True):
+        assert {key for key in before if before[key] != after[key]} <= {"companions"}
+        for old, new in zip(before["companions"], after["companions"], strict=True):
+            if old != new:
+                assert old["path"] == new["path"] == _STAGEAGE_DEPLOY
+                assert [old["sha256"], new["sha256"]] == [
+                    digest.hex() for digest in _STAGEAGE_PINS[_STAGEAGE_DEPLOY]
+                ]
+                rebound += 1
+    assert rebound == 3
+
+
+def test_stageage_only_adds_the_age_check_to_the_workflow() -> None:
+    live = _stageage_live_bytes(_STAGEAGE_DEPLOY)
+    before = _stageage_source_predecessor(_STAGEAGE_DEPLOY, live).split(b"\n")
+    after = live.split(b"\n")
+    start = next(n for n, line in enumerate(after) if b"at most 72 hours old" in line)
+    added = len(after) - len(before)
+    assert added == 12
+    assert after[:start] + after[start + added :] == before
