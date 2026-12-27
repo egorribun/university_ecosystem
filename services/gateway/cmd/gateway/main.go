@@ -931,8 +931,7 @@ func setupRouter(cfg *config.Config, logger *slog.Logger, grpcConn *grpc.ClientC
 	reportCutOffAnswers(wsProxy, logger, "WS Hub Proxy answer cut off")
 	wsProxyFn := handlers.ProxyHandler(wsProxy, internalSecret)
 	validateAuthFn := jwtMiddleware.Validate(ctx)
-	optionalAuthFn := jwtMiddleware.Optional(ctx)
-	publicOptionalAuthFn := callOptionalAuthHandler(jwtMiddleware, ctx)
+	optionalAuthFn := callOptionalAuthHandler(jwtMiddleware, ctx)
 	authenticatedRateLimitFn := rateLimiter.AuthenticatedMiddleware(ctx)
 	wsPathProxyFn := func(c *gin.Context) {
 		// Gin does not permit a static /ws/ticket route beside /ws/*path. Keep
@@ -993,28 +992,6 @@ func setupRouter(cfg *config.Config, logger *slog.Logger, grpcConn *grpc.ClientC
 				return
 			}
 			fileFn(c)
-		})
-		api.Any("/admin/*path", func(c *gin.Context) {
-			validateAuthFn(c)
-			if c.IsAborted() {
-				return
-			}
-			authenticatedRateLimitFn(c)
-			if c.IsAborted() {
-				return
-			}
-			proxyFn(c)
-		})
-		api.Any("/public/*path", func(c *gin.Context) {
-			publicOptionalAuthFn(c)
-			if c.IsAborted() {
-				return
-			}
-			authenticatedRateLimitFn(c)
-			if c.IsAborted() {
-				return
-			}
-			proxyFn(c)
 		})
 	}
 

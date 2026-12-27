@@ -306,7 +306,7 @@ func TestPanicBeforeTheAnswerIsA500AndTheNextRequestWorks(t *testing.T) {
 	server := httptest.NewServer(router)
 	t.Cleanup(server.Close)
 
-	request, token := signedInRequest(t, http.MethodGet, server.URL+"/api/public/items?fail=1&q="+privateSearch)
+	request, token := signedInRequest(t, http.MethodGet, server.URL+"/api/v1/news?fail=1&q="+privateSearch)
 	requireAnswer(t, request, http.StatusInternalServerError, "")
 
 	logged := output.String()
@@ -315,12 +315,12 @@ func TestPanicBeforeTheAnswerIsA500AndTheNextRequestWorks(t *testing.T) {
 	}
 	for _, expected := range []string{
 		`"level":"ERROR"`, `"msg":"Panic recovered"`, `"panic":"string"`, `"method":"GET"`,
-		`"route":"/api/public/*path"`, "panic_privacy_test.go",
+		`"route":"/api/v1/*path"`, "panic_privacy_test.go",
 	} {
 		assert.Contains(t, logged, expected)
 	}
 
-	healthy, _ := signedInRequest(t, http.MethodGet, server.URL+"/api/public/items")
+	healthy, _ := signedInRequest(t, http.MethodGet, server.URL+"/api/v1/news")
 	requireAnswer(t, healthy, http.StatusOK, "complete answer")
 }
 
@@ -494,13 +494,13 @@ func TestSentryEventOfAStringPanicHasItsStackAndRoute(t *testing.T) {
 	server := httptest.NewServer(router)
 	t.Cleanup(server.Close)
 
-	request, token := signedInRequest(t, http.MethodGet, server.URL+"/api/public/items?q="+privateSearch)
+	request, token := signedInRequest(t, http.MethodGet, server.URL+"/api/v1/news?q="+privateSearch)
 	requireAnswer(t, request, http.StatusInternalServerError, "")
 	require.True(t, client.Flush(30*time.Second))
 
 	sent := envelopes.String()
 	for _, expected := range []string{
-		`"message":"string"`, `"route":"/api/public/*path"`, `"stacktrace"`, "panic_privacy_test.go",
+		`"message":"string"`, `"route":"/api/v1/*path"`, `"stacktrace"`, "panic_privacy_test.go",
 	} {
 		assert.Contains(t, sent, expected)
 	}

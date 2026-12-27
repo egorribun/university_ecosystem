@@ -253,7 +253,7 @@ func TestSetupRouter_AuthenticatedAdminRouteReachesProxy(t *testing.T) {
 	server := httptest.NewServer(router)
 	t.Cleanup(server.Close)
 	req, err := http.NewRequestWithContext(
-		context.Background(), http.MethodGet, server.URL+"/api/admin/users", nil,
+		context.Background(), http.MethodGet, server.URL+"/api/v1/admin/users", nil,
 	)
 	require.NoError(t, err)
 	token, err := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{
@@ -769,7 +769,7 @@ func TestSetupRouter_CampusConfigIsPublicOnlyForExactGet(t *testing.T) {
 		{method: http.MethodPost, path: "/api/v1/campus/config"},
 		{method: http.MethodHead, path: "/api/v1/campus/config"},
 		{method: http.MethodGet, path: "/api/v1/campus/config/descendant", malformedToken: true},
-		{method: http.MethodGet, path: "/api/admin/users", malformedToken: true},
+		{method: http.MethodGet, path: "/api/v1/admin/users", malformedToken: true},
 	} {
 		request := httptest.NewRequestWithContext(t.Context(), probe.method, probe.path, nil)
 		if probe.malformedToken {
@@ -781,7 +781,7 @@ func TestSetupRouter_CampusConfigIsPublicOnlyForExactGet(t *testing.T) {
 		assert.Equal(t, []string{"GET /api/v1/campus/config"}, forwardedSnapshot(), "protected routes must not reach the backend")
 	}
 
-	for _, unroutedAPIPath := range []string{"/api", "/API/v1/unknown", "/api/v2/unknown"} {
+	for _, unroutedAPIPath := range []string{"/api", "/API/v1/unknown", "/api/v2/unknown", "/api/admin/users", "/api/public/config"} {
 		recorder := httptest.NewRecorder()
 		router.ServeHTTP(recorder, httptest.NewRequestWithContext(t.Context(), http.MethodGet, unroutedAPIPath, nil))
 		assert.Equal(t, http.StatusNotFound, recorder.Code, unroutedAPIPath)
