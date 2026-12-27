@@ -1,6 +1,7 @@
 import { createElement, type ReactNode } from "react"
 import { parseFragment, type DefaultTreeAdapterTypes } from "parse5"
 import type { TrustedHTML } from "trusted-types/lib"
+import { escapeHtml } from "@/utils/escapeHtml"
 import { htmlToPlainText } from "@/utils/htmlText"
 import { MAX_ARTICLE_NESTING } from "@/utils/rawHtmlTags"
 import { getAppTrustedTypesPolicy } from "@/utils/trustedTypes"
@@ -392,14 +393,6 @@ export const articleFragmentToReactNodes = (fragment: DocumentFragment, depth = 
   Array.from(fragment.childNodes).map((node, index) =>
     fragmentNodeToReact(node, `article-${index}`, depth)
   )
-
-const escapeHtml = (value: string): string =>
-  value
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;")
-    .replaceAll("'", "&#39;")
 
 export function sanitizeArticleHtml(html: string): string {
   const template = parseArticleTemplate(html, [])

@@ -1,4 +1,5 @@
-import { useRef, useId, useCallback, useEffect, useSyncExternalStore } from "react"
+import { useRef, useId, useCallback, useEffect } from "react"
+import { useIsClient } from "@/hooks/useIsClient"
 import { createPortal } from "react-dom"
 import { useTranslation } from "react-i18next"
 import { Link } from "@tanstack/react-router"
@@ -39,14 +40,6 @@ interface StoryViewerProps {
   /** Reports whether another dialog has opened over the viewer and taken focus. */
   onCoveredChange: (covered: boolean) => void
 }
-
-function noopSubscription(): void {}
-
-const subscribeToClientReady = Function.prototype.bind.bind(noopSubscription) as (
-  listener: () => void
-) => () => void
-const getClientReadySnapshot = Boolean.bind(null, true) as () => boolean
-const getServerReadySnapshot = Boolean.bind(null, false) as () => boolean
 
 const hasControlChar = (value: string): boolean => {
   for (const char of value) {
@@ -95,11 +88,7 @@ export const StoryViewer = ({
   const dialogTitleId = useId()
   const dialogInstructionsId = useId()
 
-  const isClient = useSyncExternalStore(
-    subscribeToClientReady,
-    getClientReadySnapshot,
-    getServerReadySnapshot
-  )
+  const isClient = useIsClient()
 
   const { setOverlayState } = useAppShell()
   const dialogTrapRef = useFocusTrap<HTMLDivElement>({

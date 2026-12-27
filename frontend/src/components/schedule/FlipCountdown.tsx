@@ -3,8 +3,9 @@
  * Shows when next lesson starts in < 30 minutes.
  * CSS 3D card-flip on digit change. (Idea #13).
  */
-import { useState, useEffect, useRef, useSyncExternalStore } from "react"
+import { useState, useEffect, useRef } from "react"
 import { useTranslation } from "react-i18next"
+import { useIsClient } from "@/hooks/useIsClient"
 import { cn } from "@/utils/cn"
 import { useCampusTimezone } from "@/contexts/CampusTimezoneContext"
 import { getCampusClockParts } from "@/utils/campusTimezone"
@@ -108,14 +109,10 @@ function FlipDigit({ value, label }: { value: string; label: string }) {
   )
 }
 
-const subscribeToHydration = () => () => undefined
-const getClientSnapshot = () => true
-const getServerSnapshot = () => false
-
 export function FlipCountdown({ targetMinutes, onComplete, className }: FlipCountdownProps) {
   const { t } = useTranslation(["schedule"])
   const timeZone = useCampusTimezone()
-  const isClient = useSyncExternalStore(subscribeToHydration, getClientSnapshot, getServerSnapshot)
+  const isClient = useIsClient()
   const [secondsLeft, setSecondsLeft] = useState<number | null>(() =>
     isClient ? getSecondsUntilTarget(targetMinutes, new Date(), timeZone) : null
   )

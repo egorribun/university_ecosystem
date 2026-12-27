@@ -6,7 +6,7 @@
  * Pattern source: pages/NewsDetail.tsx
  */
 
-import { lazy, Suspense, useState, useEffect, useCallback, useRef } from "react"
+import { lazy, Suspense, useState, useEffect, useCallback } from "react"
 import { useParams, useNavigate, useRouter } from "@tanstack/react-router"
 import { Info as InfoIcon, ArrowLeft as ArrowBackIcon } from "lucide-react"
 import { isAxiosError } from "axios"
@@ -22,6 +22,7 @@ import { useSwipe } from "@/hooks/useSwipe"
 import { useRelatedEvents } from "@/hooks/useRelatedEvents"
 import { useEventRegistration } from "@/hooks/useEventRegistration"
 import { useMinuteClock } from "@/hooks/useMinuteClock"
+import { useReadingProgressBar } from "@/hooks/useReadingProgressBar"
 import { inferEventCategory } from "@/features/events/categories"
 import { setEventsHeroId } from "@/utils/eventsTransition"
 import type { ResolvedLang } from "@/ssrTheme"
@@ -119,36 +120,7 @@ function EventDetailContent({ id }: { id: string }) {
   }, [queryClient, id])
 
   /* ── Firefox fallback: JS-driven reading progress bar ── */
-  const progressRef = useRef<HTMLDivElement>(null)
-  useEffect(() => {
-    if (
-      typeof CSS !== "undefined" &&
-      typeof CSS.supports === "function" &&
-      CSS.supports("animation-timeline", "scroll()")
-    ) {
-      return
-    }
-    let ticking = false
-    let pendingFrame: number | null = null
-    const onScroll = () => {
-      if (ticking) return
-      ticking = true
-      pendingFrame = requestAnimationFrame(() => {
-        pendingFrame = null
-        if (progressRef.current) {
-          const max = document.documentElement.scrollHeight - window.innerHeight
-          const pct = max > 0 ? Math.min(window.scrollY / max, 1) : 0
-          progressRef.current.style.transform = `scaleX(${pct})`
-        }
-        ticking = false
-      })
-    }
-    window.addEventListener("scroll", onScroll, { passive: true })
-    return () => {
-      window.removeEventListener("scroll", onScroll)
-      if (pendingFrame !== null) cancelAnimationFrame(pendingFrame)
-    }
-  }, [])
+  const progressRef = useReadingProgressBar({ skipWhenCssSupported: true })
 
   /* ── Actions ── */
   const handleBack = () => {

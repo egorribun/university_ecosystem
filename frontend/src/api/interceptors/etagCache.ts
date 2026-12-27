@@ -212,9 +212,9 @@ function flushEtagCache(): void {
 }
 
 /** Remove least-recently-used entries when the cache exceeds MAX_CACHE_ENTRIES. */
-function evictLruEtag(cache: Map<string, EtagEntry>): void {
+function evictLru<T>(cache: Map<string, T>, getTimestamp: (entry: T) => number): void {
   if (cache.size <= MAX_CACHE_ENTRIES) return
-  const sorted = Array.from(cache.entries()).sort((a, b) => a[1].lastUsed - b[1].lastUsed)
+  const sorted = Array.from(cache.entries()).sort((a, b) => getTimestamp(a[1]) - getTimestamp(b[1]))
   for (const [key] of sorted.slice(0, sorted.length - MAX_CACHE_ENTRIES)) {
     cache.delete(key)
   }
@@ -232,7 +232,7 @@ export const etagCache = {
   set(key: string, value: string) {
     const cache = getEtagMap()
     cache.set(key, { tag: value, lastUsed: Date.now() })
-    evictLruEtag(cache)
+    evictLru(cache, (entry) => entry.lastUsed)
     scheduleFlush()
   },
   delete(key: string) {
@@ -269,21 +269,13 @@ export const etagCache = {
 
 const _responseMap = new Map<string, SignedCacheEntry>()
 
-function evictLruResponse(): void {
-  if (_responseMap.size <= MAX_CACHE_ENTRIES) return
-  const sorted = Array.from(_responseMap.entries()).sort((a, b) => a[1].ts - b[1].ts)
-  for (const [key] of sorted.slice(0, sorted.length - MAX_CACHE_ENTRIES)) {
-    _responseMap.delete(key)
-  }
-}
-
 export const responseCache = {
   get(key: string): SignedCacheEntry | undefined {
     return _responseMap.get(key)
   },
   set(key: string, value: SignedCacheEntry) {
     _responseMap.set(key, value)
-    evictLruResponse()
+    evictLru(_responseMap, (entry) => entry.ts)
   },
   delete(key: string) {
     _responseMap.delete(key)

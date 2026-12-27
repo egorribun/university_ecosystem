@@ -16,28 +16,7 @@ import { useTranslation } from "react-i18next"
 import { useQueryClient } from "@tanstack/react-query"
 import { captureActiveTelemetryContext } from "@/utils/telemetryContext"
 import { NEWS_CONTENT_MAX_LENGTH, NEWS_TITLE_MAX_LENGTH } from "@/features/news/schema"
-
-function awaitUpload<T>(
-  promise: Promise<T>,
-  signal: AbortSignal,
-  onValue: (value: T) => void
-): Promise<void> {
-  return new Promise<void>((resolve, reject) => {
-    const onAbort = () => resolve()
-    signal.addEventListener("abort", onAbort, { once: true })
-    promise.then(
-      (value) => {
-        signal.removeEventListener("abort", onAbort)
-        onValue(value)
-        resolve()
-      },
-      (error: unknown) => {
-        signal.removeEventListener("abort", onAbort)
-        reject(error)
-      }
-    )
-  })
-}
+import { awaitUpload } from "@/utils/awaitUpload"
 
 /* ── Form field helper ── */
 type FieldProps = {

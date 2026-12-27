@@ -23,28 +23,7 @@ import {
   captureActiveTelemetryContext,
   type CapturedTelemetryContext,
 } from "@/utils/telemetryContext"
-
-function awaitUpload<T>(
-  promise: Promise<T>,
-  signal: AbortSignal,
-  onValue: (value: T) => void
-): Promise<void> {
-  return new Promise<void>((resolve, reject) => {
-    const onAbort = () => resolve()
-    signal.addEventListener("abort", onAbort, { once: true })
-    promise.then(
-      (value) => {
-        signal.removeEventListener("abort", onAbort)
-        onValue(value)
-        resolve()
-      },
-      (error: unknown) => {
-        signal.removeEventListener("abort", onAbort)
-        reject(error)
-      }
-    )
-  })
-}
+import { awaitUpload } from "@/utils/awaitUpload"
 
 const inputClassName =
   "w-full rounded-lg border border-border-subtle bg-surface px-4 py-2.5 text-input text-text-primary focus:border-border-focus focus:outline-none focus-visible:ring-2 focus-visible:ring-brand transition-colors placeholder:text-text-tertiary"

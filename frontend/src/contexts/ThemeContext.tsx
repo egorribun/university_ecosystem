@@ -1,12 +1,5 @@
-import React, {
-  createContext,
-  useCallback,
-  useContext,
-  useEffect,
-  useMemo,
-  useState,
-  useSyncExternalStore,
-} from "react"
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react"
+import { useIsClient } from "@/hooks/useIsClient"
 
 type Theme = "light" | "dark" | "system"
 
@@ -22,7 +15,6 @@ const VALID_THEMES: ReadonlySet<Theme> = new Set(["light", "dark", "system"])
 
 const THEME_COOKIE_NAME = "ue-mode"
 const COOKIE_MAX_AGE_SECONDS = 365 * 24 * 60 * 60 // 1 year
-const subscribeToHydration = () => () => undefined
 
 const readStoredTheme = (): Theme => {
   if (typeof window === "undefined") return "system"
@@ -70,11 +62,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
   const [theme, setThemeState] = useState<Theme>(readStoredTheme)
   // React reuses the server snapshot during hydration, then reads the browser
   // snapshot. No subscription is needed: this boundary changes only once.
-  const themeReady = useSyncExternalStore(
-    subscribeToHydration,
-    () => true,
-    () => false
-  )
+  const themeReady = useIsClient()
 
   const [resolvedTheme, setResolvedTheme] = useState<"light" | "dark">("light")
 

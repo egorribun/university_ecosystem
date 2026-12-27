@@ -15,6 +15,7 @@ import { useCampusTimezone } from "@/contexts/CampusTimezoneContext"
 import { eventDateErrorTranslationKey, resolveCampusEventDateRange } from "@/utils/eventDateTime"
 import { useMinuteClock } from "@/hooks/useMinuteClock"
 import { changedFields } from "@/utils/changedFields"
+import { awaitUpload } from "@/utils/awaitUpload"
 
 // dayjs extensions removed
 
@@ -22,27 +23,6 @@ const parseDate = (d?: string | null) => {
   if (!d) return new Date(NaN)
   return new Date(d.includes("T") ? d : d.replace(" ", "T"))
 }
-
-const awaitUpload = <T>(
-  promise: Promise<T>,
-  signal: AbortSignal,
-  onValue: (value: T) => void
-): Promise<void> =>
-  new Promise<void>((resolve, reject) => {
-    const onAbort = () => resolve()
-    signal.addEventListener("abort", onAbort, { once: true })
-    promise.then(
-      (value) => {
-        signal.removeEventListener("abort", onAbort)
-        onValue(value)
-        resolve()
-      },
-      (error: unknown) => {
-        signal.removeEventListener("abort", onAbort)
-        reject(error)
-      }
-    )
-  })
 
 interface UseEventCardLogicProps extends Partial<Event> {
   id: string

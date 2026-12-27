@@ -1,11 +1,12 @@
 import { createPortal } from "react-dom"
-import { useEffect, useCallback, useSyncExternalStore } from "react"
+import { useEffect, useCallback } from "react"
 import { Link } from "@tanstack/react-router"
 import { useTranslation } from "react-i18next"
 import { X } from "lucide-react"
 import { m } from "framer-motion"
 import { cn } from "@/utils/cn"
 import { useAppShell } from "@/contexts/AppShellContext"
+import { useIsClient } from "@/hooks/useIsClient"
 import { useSwipeGesture } from "@/hooks/useSwipeGesture"
 import { ACCOUNT_MENU_TARGETS } from "./AccountMenu"
 import { MobileDrawerProfile } from "./MobileDrawerProfile"
@@ -31,10 +32,6 @@ interface MobileMenuProps {
   prefersReducedMotion: boolean
   drawerTrapRef: React.RefObject<HTMLDivElement | null>
 }
-
-const subscribeToNothing = () => () => {}
-const getClientSnapshot = () => true
-const getServerSnapshot = () => false
 
 const drawerSpring = {
   type: "spring" as const,
@@ -110,7 +107,7 @@ export function MobileMenu({
     document.dispatchEvent(new KeyboardEvent("keydown", { key: "k", metaKey: true, bubbles: true }))
   }
 
-  const isClient = useSyncExternalStore(subscribeToNothing, getClientSnapshot, getServerSnapshot)
+  const isClient = useIsClient()
 
   // Keep the trigger's ID reference valid without mounting a closed dialog.
   if (!isOpen || !isClient) {

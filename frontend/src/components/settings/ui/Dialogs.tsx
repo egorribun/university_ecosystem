@@ -1,18 +1,15 @@
-import React, { useEffect, useSyncExternalStore } from "react"
+import React, { useEffect } from "react"
 import ReactDOM from "react-dom"
 import { m } from "framer-motion"
 import { cn } from "@/utils/cn"
 import useFocusTrap from "@/hooks/useFocusTrap"
+import { useIsClient } from "@/hooks/useIsClient"
 import useMediaQuery from "@/hooks/useMediaQuery"
 import {
   omitWhenReducedMotion,
   reducedMotionInitial,
   reducedMotionTransition,
 } from "@/utils/reducedMotion"
-
-const subscribeToNothing = () => () => {}
-const getClientSnapshot = () => true
-const getServerSnapshot = () => false
 
 /**
  * Width caps by `maxWidth`; every dialog is centred and never wider than its
@@ -56,7 +53,7 @@ export function Dialog({
   ariaLabelledBy?: string
   ariaDescribedBy?: string
 }) {
-  const isClient = useSyncExternalStore(subscribeToNothing, getClientSnapshot, getServerSnapshot)
+  const isClient = useIsClient()
   const prefersReducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)")
 
   useEffect(() => {
