@@ -18,7 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 import app.models as models
 from app.auth import mfa
 from app.core.database import async_session
-from app.core.localization import resolve_locale, translate
+from app.core.localization import SUPPORTED_LOCALES, resolve_locale, translate
 from app.core.logging import configure_logging, get_stdlib_logger
 from app.core.tenant import bypass_rls_ctx, tenant_id_ctx
 from app.services.notifications import create_notifications_for_users
@@ -137,13 +137,21 @@ async def _reset_user_mfa(
             stats = await mfa.reset_user_mfa(session, user=user)
             if notify and stats.changed:
                 locale = resolve_locale(user=user)
-                title = translate("notifications.mfa.reset.title", locale=locale)
-                body = translate("notifications.mfa.reset.body", locale=locale)
+                titles = {
+                    code: translate("notifications.mfa.reset.title", locale=code)
+                    for code in sorted(SUPPORTED_LOCALES)
+                }
+                bodies = {
+                    code: translate("notifications.mfa.reset.body", locale=code)
+                    for code in sorted(SUPPORTED_LOCALES)
+                }
                 async with _notification_tenant_scope(session, user.tenant_id):
                     await create_notifications_for_users(
                         session,
-                        title=title,
-                        body=body,
+                        title=titles[locale],
+                        body=bodies[locale],
+                        title_translations=titles,
+                        body_translations=bodies,
                         type="security",
                         user_ids=[user.id],
                     )
