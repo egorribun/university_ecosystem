@@ -22,7 +22,12 @@ vi.mock("@/api/generated/sdk.gen", () => ({
   getMyEventTicketApiV1EventsEventIdTicketGet: mocks.getTicket,
 }))
 
-import { type EventTicket, useEventTicketQuery } from "@/api/hooks/eventTicket"
+import {
+  type EventTicket,
+  eventTicketRefreshDelay,
+  isMissingEventTicket,
+  useEventTicketQuery,
+} from "@/api/hooks/eventTicket"
 import { deferred } from "@/tests/helpers/testHarness"
 
 const EVENT_ID = "4b1f6a52-0000-4000-8000-000000000002"
@@ -77,6 +82,60 @@ describe("useEventTicketQuery boundary contracts", () => {
     vi.restoreAllMocks()
     setIdentity(null)
     localStorage.clear()
+  })
+
+  it("returns the minimum refresh delay for missing or invalid refresh timestamps", () => {
+    expect(eventTicketRefreshDelay(undefined, 1_000)).toBe(5_000)
+    expect(eventTicketRefreshDelay("not-a-date", 1_000)).toBe(5_000)
+  })
+
+  it("identifies only 404 Axios errors as missing tickets", () => {
+    const makeHttpError = (status: number) =>
+      new AxiosError("Request failed", "ERR_BAD_REQUEST", undefined, undefined, {
+        status,
+        statusText: "Status",
+        headers: new AxiosHeaders(),
+        config: { headers: new AxiosHeaders() },
+        data: {},
+      })
+
+    expect(isMissingEventTicket(makeHttpError(404))).toBe(true)
+    expect(isMissingEventTicket(makeHttpError(500))).toBe(false)
+    expect(isMissingEventTicket(new AxiosError("Network Error"))).toBe(false)
+    expect(isMissingEventTicket({ response: { status: 404 } })).toBe(false)
+  })
+
+  it("requests tickets with no-store headers, throwOnError, and non-persistent meta", async () => {
+    mocks.getTicket.mockResolvedValueOnce({ data: makeTicket() })
+    const { client, wrapper } = trackHarness()
+
+    const { result } = renderHook(() => useEventTicketQuery(EVENT_ID, { enabled: true }), {
+      wrapper,
+    })
+
+    await waitFor(() => expect(result.current.isSuccess).toBe(true))
+    expect(mocks.getTicket).toHaveBeenCalledExactlyOnceWith({
+      path: { event_id: EVENT_ID },
+      headers: { "Cache-Control": "no-store" },
+      signal: expect.any(AbortSignal),
+      throwOnError: true,
+    })
+    expect(client.getQueryCache().getAll()[0]?.options.meta).toEqual({ persist: false })
+  })
+
+  it("rejects a ticket response for a different event", async () => {
+    mocks.getTicket.mockResolvedValueOnce({
+      data: makeTicket({ event_id: "4b1f6a52-0000-4000-8000-000000000099" }),
+    })
+    const { wrapper } = trackHarness()
+
+    const { result } = renderHook(() => useEventTicketQuery(EVENT_ID, { enabled: true }), {
+      wrapper,
+    })
+
+    await waitFor(() => expect(result.current.isError).toBe(true))
+    expect(result.current.error).toBeInstanceOf(Error)
+    expect(result.current.error?.message).toBe("Invalid event ticket response")
   })
 
   it.each(["X7K3QP-M9XW2", "7K3QP-M9XW2X"])(
@@ -252,7 +311,7 @@ describe("useEventTicketQuery boundary contracts", () => {
         data: { detail: "Not registered" },
       })
       mocks.getTicket.mockRejectedValue(notFound)
-      const { wrapper } = trackHarness()
+      const { client, wrapper } = trackHarness()
 
       const { result } = renderHook(() => useEventTicketQuery(EVENT_ID, { enabled: true }), {
         wrapper,
@@ -262,6 +321,12 @@ describe("useEventTicketQuery boundary contracts", () => {
         await vi.advanceTimersByTimeAsync(0)
       })
       expect(result.current.isError).toBe(true)
+      const query = client.getQueryCache().getAll()[0]
+      const refetchInterval = query?.observers[0]?.options.refetchInterval
+      if (!query || typeof refetchInterval !== "function") {
+        throw new Error("Expected ticket query refetchInterval callback")
+      }
+      expect(refetchInterval(query)).toBe(false)
       expect(mocks.getTicket).toHaveBeenCalledTimes(1)
 
       await act(async () => {
