@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import UTC, datetime, timedelta
+from hashlib import sha256
 from typing import Any
 from unittest.mock import patch
 
@@ -307,6 +308,7 @@ async def test_resubscribe_preserves_an_explicit_opt_out(
         "topics": [],
         "has_preferences": True,
         "updated_at": None,
+        "device_fingerprints": [sha256(endpoint.encode()).hexdigest()[:12]],
     }
     assert (
         await filter_user_ids_by_topic(db_session, user_ids=[caller.id], topic=NEWS)
@@ -392,6 +394,28 @@ async def test_get_topics_reports_when_the_preference_was_updated(
     body = resp.json()
     assert body["topics"] == [NEWS]
     assert body["updated_at"] is not None
+
+
+@pytest.mark.asyncio
+async def test_get_topics_names_the_callers_registered_devices(
+    async_client: AsyncClient, user_factory: Any, push_subscription_factory: Any
+) -> None:
+    caller = await _user(user_factory)
+    other = await _user(user_factory)
+    endpoints = [_endpoint(), _endpoint()]
+    for endpoint in endpoints:
+        await push_subscription_factory(user=caller, endpoint=endpoint)
+    await push_subscription_factory(user=other, endpoint=_endpoint())
+
+    headers = await _login(async_client, caller.email)
+    resp = await async_client.get("/push/topics", headers=headers)
+
+    assert resp.status_code == 200, resp.text
+    # The browser finds itself by the same digest of its own endpoint.
+    assert resp.json()["device_fingerprints"] == sorted(
+        sha256(endpoint.encode()).hexdigest()[:12] for endpoint in endpoints
+    )
+    assert not any(endpoint in resp.text for endpoint in endpoints)
 
 
 # ---------------------------------------------------------------------------

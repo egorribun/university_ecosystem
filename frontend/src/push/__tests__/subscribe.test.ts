@@ -2429,6 +2429,21 @@ describe("subscribe", () => {
         expect(saveSubscription).toHaveBeenLastCalledWith(rotated.toJSON(), [])
       })
 
+      it("sends an unchanged payload again when the user turns push on", async () => {
+        const subscription = makeSub()
+        const registration = makeReg(subscription)
+        setIdentity("owner-a")
+        await ensure(registration)
+
+        // A background run that is already under way must not swallow the request.
+        const background = ensure(registration)
+        await ensure(registration, { register: true })
+        await background
+
+        expect(saveSubscription).toHaveBeenCalledTimes(2)
+        expect(saveSubscription).toHaveBeenLastCalledWith(subscription.toJSON(), undefined)
+      })
+
       it("aborts without caching anything when the identity changes during the server write", async () => {
         const registration = makeReg()
         setIdentity("owner-a")

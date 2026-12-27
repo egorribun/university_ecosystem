@@ -2212,6 +2212,10 @@ export type PushTopicsResponse = {
    */
   allowed: Array<string>
   /**
+   * Device Fingerprints
+   */
+  device_fingerprints?: Array<string>
+  /**
    * Has Preferences
    */
   has_preferences?: boolean

@@ -160,6 +160,76 @@ function installNotification(permission: NotificationPermission) {
 }
 
 describe("usePushPreferences", () => {
+  // The first 12 hex characters of SHA-256 of "https://push.example/this-browser".
+  const THIS_BROWSER = "https://push.example/this-browser"
+  const THIS_BROWSER_FINGERPRINT = "93693797fd1d"
+
+  const renderOwned = async (answer: () => Promise<PushTopicsResponse>) => {
+    mockGetExistingPushSubscription.mockResolvedValue({ endpoint: THIS_BROWSER })
+    mockFetchPushTopics.mockImplementation(answer)
+    const rendered = renderHook(() => usePushPreferences(), { wrapper })
+    await waitFor(() => expect(mockFetchPushTopics).toHaveBeenCalled())
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 50))
+    })
+    return rendered
+  }
+
+  it("shows push as off on a device that a newer one replaced", async () => {
+    const { result } = await renderOwned(async () => ({
+      ...serverTopics(false),
+      device_fingerprints: ["000000000000"],
+    }))
+
+    expect(result.current.notificationsEnabled).toBe(false)
+    expect(result.current.pushSubscription).toBeNull()
+    expect(mockFetchPushTopics).toHaveBeenCalledOnce()
+  })
+
+  it.each([
+    ["the server lists this device", [THIS_BROWSER_FINGERPRINT]],
+    ["the answer names no devices", undefined],
+  ])("keeps push on while %s", async (_case, devices) => {
+    const { result } = await renderOwned(async () => ({
+      ...serverTopics(false),
+      device_fingerprints: devices,
+    }))
+
+    expect(result.current.notificationsEnabled).toBe(true)
+  })
+
+  it("keeps the subscription made while the server was still answering", async () => {
+    installNotification("granted")
+    let answer: (value: PushTopicsResponse) => void = () => {}
+    const { result } = await renderOwned(
+      () =>
+        new Promise<PushTopicsResponse>((resolve) => {
+          answer = resolve
+        })
+    )
+    const renewed = { endpoint: "https://push.example/renewed" }
+    mockResolveServiceWorkerRegistration.mockResolvedValue({})
+    mockEnsurePushSubscription.mockResolvedValue(renewed)
+    await act(async () => {
+      await result.current.enableNotifications()
+    })
+
+    await act(async () => {
+      answer({ ...serverTopics(false), device_fingerprints: [] })
+      await new Promise((resolve) => setTimeout(resolve, 50))
+    })
+
+    expect(result.current.pushSubscription).toBe(renewed)
+  })
+
+  it("keeps push on when the server cannot be asked", async () => {
+    const { result } = await renderOwned(async () => {
+      throw new Error("offline")
+    })
+
+    expect(result.current.notificationsEnabled).toBe(true)
+  })
+
   const renderReady = async (options?: Parameters<typeof usePushPreferences>[0]) => {
     mockFetchPushTopics.mockResolvedValue(serverTopics(false))
     const rendered = renderHook(() => usePushPreferences(options), { wrapper })
@@ -581,6 +651,8 @@ describe("usePushPreferences", () => {
     expect(mockEnsurePushSubscription).toHaveBeenCalledWith({
       registration,
       requestPermission: false,
+      // Turning push on always tells the server, which may have dropped the device.
+      register: true,
       connect: { timeoutMs: PUSH_SUBSCRIBE_TIMEOUT_MS, onRetry: expect.any(Function) },
     })
     expect(mockUpdatePushTopics).not.toHaveBeenCalled()

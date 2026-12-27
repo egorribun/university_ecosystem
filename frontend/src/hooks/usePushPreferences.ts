@@ -63,6 +63,14 @@ function toTopicState(topics: readonly unknown[]): Record<NotificationTopicKey, 
 const readNotificationPermission = (): NotificationPermission =>
   typeof Notification === "undefined" ? "default" : Notification.permission
 
+/** The server's digest of a push endpoint (the start of its SHA-256). */
+async function endpointFingerprint(endpoint: string) {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(endpoint))
+  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0"))
+    .join("")
+    .slice(0, 12)
+}
+
 /** The session answered for another account than the query was keyed by. */
 class PushTopicsAccountChangedError extends Error {}
 
@@ -90,6 +98,7 @@ export function usePushPreferences(options?: UsePushPreferencesOptions) {
     enabled: confirmedUserId !== null && isPushSupported(),
   })
   const serverTopics = pushTopicsQuery.data
+  const { refetch: refetchTopics } = pushTopicsQuery
   // Until the canonical preference is known, an explicit toggle would
   // overwrite it (e.g. an opt-out) with a placeholder selection.
   const topicsReady = pushTopicsQuery.isSuccess
@@ -227,6 +236,7 @@ export function usePushPreferences(options?: UsePushPreferencesOptions) {
       const subscription = await ensurePushSubscription({
         registration,
         requestPermission: false,
+        register: true,
         connect: {
           timeoutMs: PUSH_SUBSCRIBE_TIMEOUT_MS,
           onRetry: () => setPushConnectStatus("retrying"),
@@ -467,6 +477,16 @@ export function usePushPreferences(options?: UsePushPreferencesOptions) {
 
   useEffect(() => {
     let active = true
+    // A newer device can take this one's place on the server: push is then off here.
+    const dropIfReplaced = async (subscription: PushSubscription | null | undefined) => {
+      if (!subscription) return
+      const { data, isError } = await refetchTopics({ cancelRefetch: false })
+      const registered = data?.device_fingerprints
+      if (isError || !registered) return
+      if (registered.includes(await endpointFingerprint(subscription.endpoint))) return
+      // Only the subscription that was asked about: the user may have made a new one since.
+      setPushSubscription((current) => (current === subscription ? null : current))
+    }
     const detectSubscription = async () => {
       try {
         const supported = isPushSupported()
@@ -483,6 +503,7 @@ export function usePushPreferences(options?: UsePushPreferencesOptions) {
         const subscription = await getOwnedPushSubscription(confirmedUserId)
         if (!active) return
         setPushSubscription(subscription)
+        return subscription
       } catch (error) {
         if (active) {
           logWarning(t("notifications:messages.detectFailed"), error)
@@ -491,11 +512,12 @@ export function usePushPreferences(options?: UsePushPreferencesOptions) {
         if (active) setPushInitializing(false)
       }
     }
-    void detectSubscription()
+    // The switch is usable at once; the server's answer may still turn it off.
+    void detectSubscription().then(dropIfReplaced)
     return () => {
       active = false
     }
-  }, [confirmedUserId, t])
+  }, [confirmedUserId, refetchTopics, t])
 
   return {
     topicKeys: NOTIFICATION_TOPIC_KEYS,
@@ -504,7 +526,7 @@ export function usePushPreferences(options?: UsePushPreferencesOptions) {
     topicsReady,
     topicsError: pushTopicsQuery.isError,
     topicsFetching: pushTopicsQuery.isFetching,
-    refetchTopics: pushTopicsQuery.refetch,
+    refetchTopics,
     setTopicState,
     pushSupported,
     notificationPermission,

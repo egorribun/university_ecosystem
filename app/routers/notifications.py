@@ -82,7 +82,7 @@ router = APIRouter(prefix="/push", tags=["push"])
 
 
 def _endpoint_fingerprint(endpoint: str) -> str:
-    """Return a stable log reference without exposing the bearer endpoint."""
+    """Return a stable reference without exposing the bearer endpoint."""
     return sha256(endpoint.encode("utf-8")).hexdigest()[:12]
 
 
@@ -777,11 +777,15 @@ async def get_push_topics(
         record.topics if record else [],
         allowed_topics=allowed,
     )
+    endpoints = await db.execute(
+        select(PushSubscription.endpoint).where(PushSubscription.user_id == user.id)
+    )
     return PushTopicsResponse(
         allowed=allowed,
         topics=topics,
         has_preferences=record is not None,
         updated_at=record.updated_at if record else None,
+        device_fingerprints=sorted(map(_endpoint_fingerprint, endpoints.scalars())),
     )
 
 

@@ -10370,6 +10370,14 @@ export function getGetPushTopicsApiV1PushTopicsGet200Response() {
         ...new Array(faker.number.int({ min: safeMin, max: arrayMax })).keys(),
       ].map((_) => faker.lorem.words());
     })(),
+    device_fingerprints: (() => {
+      const arrayMin = 1;
+      const arrayMax = MAX_ARRAY_LENGTH;
+      const safeMin = Math.min(arrayMin, arrayMax);
+      return [
+        ...new Array(faker.number.int({ min: safeMin, max: arrayMax })).keys(),
+      ].map((_) => faker.lorem.words());
+    })(),
     has_preferences: faker.datatype.boolean(),
     topics: (() => {
       const arrayMin = 1;

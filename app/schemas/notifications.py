@@ -205,6 +205,9 @@ class PushTopicsResponse(SecureBaseModel):
     topics: list[str]
     has_preferences: bool = False
     updated_at: datetime | None = None
+    # Digests of the endpoints the account is registered with, by which a browser
+    # learns that a newer device has replaced it.
+    device_fingerprints: list[str] = Field(default_factory=list)
 
 
 class AdminUserTopicsUpdate(SecureBaseModel):

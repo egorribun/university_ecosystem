@@ -79,7 +79,10 @@ subscription and shows push as on only while the server has accepted it.
 ### Device limit and delivery queue
 An account keeps push on at most ten devices. Registering one more deletes, in
 the same transaction and under the account lock, the device that has not
-registered or received anything for the longest time.
+registered or received anything for the longest time. The replaced device
+learns it from `GET /push/topics`, which lists a digest of every registered
+endpoint of the account, and then shows push as off; switching it on there
+registers it again.
 
 Push events have their own outbox loop. A batch waits for the slowest provider,
 so it must never hold back the other events, sign-in code mail among them.
