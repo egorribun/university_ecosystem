@@ -13,6 +13,7 @@ from __future__ import annotations
 import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Any
+from unittest.mock import patch
 
 import pytest
 from httpx import AsyncClient
@@ -21,6 +22,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.security import get_password_hash
 from app.models import PushSubscription, UserPushTopic
+from app.routers import notifications
 from app.services.push_topics import (
     filter_user_ids_by_topic,
     resolve_subscription_topics_for_user,
@@ -438,11 +440,15 @@ async def test_an_eleventh_device_replaces_the_one_not_used_the_longest(
     endpoint = _endpoint()
 
     headers = await _login(async_client, user.email)
-    resp = await async_client.post(
-        "/push/subscribe", json=_payload(endpoint), headers=headers
-    )
+    with patch.object(notifications, "logger") as logger:
+        resp = await async_client.post(
+            "/push/subscribe", json=_payload(endpoint), headers=headers
+        )
 
     assert resp.status_code == 200, resp.text
+    logger.info.assert_any_call(
+        "push.subscribe.devices_replaced", extra={"user_id": user.id, "replaced": 1}
+    )
     assert await _endpoints(db_session, user.id) == {
         endpoint,
         veteran.endpoint,

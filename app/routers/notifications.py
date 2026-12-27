@@ -226,8 +226,7 @@ async def _retire_devices_over_the_limit(
         await db.scalars(
             delete(PushSubscription)
             .where(PushSubscription.id.in_(surplus))
-            .returning(PushSubscription.id),
-            execution_options={"synchronize_session": False},
+            .returning(PushSubscription.id)
         )
     ).all()
     if replaced:
