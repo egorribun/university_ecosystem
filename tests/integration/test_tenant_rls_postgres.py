@@ -684,7 +684,7 @@ async def test_bypass_scheduler_persists_owned_reminders_and_outbox_events(
         clock.datetime = FixedDateTime
         monkeypatch.setattr(schedule_reminders, "dt", clock)
         monkeypatch.setattr(delivery, "dt", clock)
-        monkeypatch.setattr(delivery, "_is_push_configured", lambda: False)
+        monkeypatch.setattr(delivery, "_is_push_configured", lambda: True)
         monkeypatch.setattr(settings, "campus_timezone", "Europe/Istanbul")
         monkeypatch.setattr(settings, "mvp_tenant_id", _TENANT_B)
         register_tenant_listeners()
@@ -906,7 +906,7 @@ async def test_mfa_reset_real_producer_uses_target_owner_under_bypass(
     monkeypatch.setattr(reset_mfa, "async_session", lambda: session)
     monkeypatch.setattr(reset_mfa, "resolve_locale", lambda **_: "en")
     monkeypatch.setattr(reset_mfa, "_audit_cli", lambda *_, **__: None)
-    monkeypatch.setattr(delivery, "_is_push_configured", lambda: False)
+    monkeypatch.setattr(delivery, "_is_push_configured", lambda: True)
 
     # Isolate the MFA mutation from this producer proof; never mock the notifier.
     async def reset(*_, **__):

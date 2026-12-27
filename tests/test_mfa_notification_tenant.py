@@ -4,6 +4,7 @@ from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
+from sqlalchemy import Select
 from sqlalchemy.dialects import postgresql
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.sql.dml import Insert
@@ -48,7 +49,11 @@ class RecordingSession:
                 raise SQLAlchemyError("restore failed")
             self.scope = value
             return None
+        if isinstance(statement, Select):  # the inline push finds no device
+            return SimpleNamespace(scalars=lambda: [])
         assert isinstance(statement, Insert)
+        if statement.table.name == "notification_deliveries":  # and records that
+            return None
         assert statement.table.name == "notifications"
         self.inserts.append(
             (
@@ -84,7 +89,7 @@ def prepare(monkeypatch, owner, scope, failure=None, changed=True):
     monkeypatch.setattr(reset_mfa, "async_session", lambda: session)
     monkeypatch.setattr(reset_mfa, "resolve_locale", lambda **_: "en")
     monkeypatch.setattr(reset_mfa, "_audit_cli", lambda *_, **__: None)
-    monkeypatch.setattr(delivery, "_is_push_configured", lambda: False)
+    monkeypatch.setattr(delivery, "_is_push_configured", lambda: True)
     stats = SimpleNamespace(
         changed=changed, session_revocations=[], totp_deleted=0, challenges_revoked=0
     )
@@ -303,7 +308,7 @@ async def test_mfa_scope_setup_failure_cannot_reach_notification(
 async def test_concurrent_mfa_notification_scopes_are_task_local(monkeypatch):
     import asyncio
 
-    monkeypatch.setattr(delivery, "_is_push_configured", lambda: False)
+    monkeypatch.setattr(delivery, "_is_push_configured", lambda: True)
     sessions = [
         RecordingSession(SimpleNamespace(id=uuid4()), str(uuid4())) for _ in range(2)
     ]
@@ -320,7 +325,10 @@ async def test_concurrent_mfa_notification_scopes_are_task_local(monkeypatch):
 
         async def overlap(statement, params=None):
             nonlocal arrived
-            if isinstance(statement, Insert):
+            if (
+                isinstance(statement, Insert)
+                and statement.table.name == "notifications"
+            ):
                 arrived += 1
                 if arrived == 2:
                     ready.set()

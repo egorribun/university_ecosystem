@@ -335,7 +335,7 @@ async def test_outbox_only_push_without_extra_metadata_stores_null_payload(
     db_session, user_factory, monkeypatch
 ) -> None:
     user = await user_factory()
-    monkeypatch.setattr(notifications_delivery, "_is_push_configured", lambda: False)
+    monkeypatch.setattr(notifications_delivery, "_is_push_configured", lambda: True)
 
     created = await create_notifications_for_users(
         db_session,
@@ -355,7 +355,7 @@ async def test_direct_push_producer_keeps_legacy_outbox_payload_shape(
     db_session, user_factory, monkeypatch
 ) -> None:
     user = await user_factory()
-    monkeypatch.setattr(notifications_delivery, "_is_push_configured", lambda: False)
+    monkeypatch.setattr(notifications_delivery, "_is_push_configured", lambda: True)
 
     created = await create_notifications_for_users(
         db_session,
@@ -781,7 +781,7 @@ async def test_scheduler_commits_notification_and_outbox_atomically(
 
     sessions = async_sessionmaker(db_session.bind, expire_on_commit=False)
     monkeypatch.setattr(notifications_worker, "async_session", sessions)
-    monkeypatch.setattr(notifications_delivery, "_is_push_configured", lambda: False)
+    monkeypatch.setattr(notifications_delivery, "_is_push_configured", lambda: True)
 
     class _FixedDatetime(dt.datetime):
         @classmethod
