@@ -84,8 +84,6 @@ corresponding plaintext variable.
 | `MFA_CHALLENGE_TTL_SECONDS` | Challenge validity | `600` (the local `.env.example` explicitly overrides this to `300`) |
 | `MFA_CHALLENGE_MAX_ATTEMPTS` | Max attempts | `5` |
 | `MFA_STEP_UP_TTL_SECONDS` | Step-up authentication validity | `300` |
-| `MFA_EMAIL_OTP_TTL_SECONDS` | Email OTP validity | `600` |
-| `MFA_EMAIL_OTP_RESEND_COOLDOWN_SECONDS` | Minimum interval between OTP deliveries | `60` |
 | `MFA_EMAIL_OTP_HMAC_KEYS` | Comma-separated email OTP HMAC key ring (`kid:base64url`) | Empty locally; required when email OTP is enabled |
 | `MFA_EMAIL_OTP_ACTIVE_HMAC_KEY_ID` | Active email OTP HMAC key ID | Empty locally |
 | `MFA_EMAIL_DELIVERY_KEKS` | Comma-separated delivery encryption key ring (`kid:base64url`) | Empty locally; required when email OTP is enabled |

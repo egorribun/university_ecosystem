@@ -655,7 +655,6 @@ also_copy = [
     "scripts",
     "Dockerfile.test",
     "Dockerfile.test.dockerignore",
-    "Dockerfile.protogen",
     "backend.Dockerfile",
     "start-docker.ps1",
     # The owned-live launcher fixture copies the authored NATS template.

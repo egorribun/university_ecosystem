@@ -1429,7 +1429,6 @@ def test_iac_scan_exceptions_use_supported_scoped_syntax() -> None:
         REPOSITORY_ROOT / ".github" / "workflows" / "dast.yml",
         REPOSITORY_ROOT / ".github" / "workflows" / "visual-audit.yml",
         REPOSITORY_ROOT / "Dockerfile.test",
-        REPOSITORY_ROOT / "Dockerfile.protogen",
     )
     assert all(
         "# checkov:skip" not in path.read_text(encoding="utf-8")
@@ -7588,7 +7587,7 @@ def test_frozen_rc_preflight_uses_bounded_parallel_merged_coverage() -> None:
     ]
     assert command.count("-n") == 1
     selectors = [argument for argument in command if argument.startswith("tests/")]
-    assert len(selectors) == 93
+    assert len(selectors) == 92
     assert selectors[0] == "tests/test_frozen_rc_manifest.py"
     assert not any(
         argument in {"-k", "-m", "-x", "--lf", "--last-failed", "--no-cov"}

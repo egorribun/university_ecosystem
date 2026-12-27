@@ -3466,24 +3466,6 @@ def test_docker_context_excludes_temporal_bootstrap_credentials() -> None:
     assert {".temporal-bootstrap/", "**/.temporal-bootstrap/"} <= patterns
 
 
-def test_protobuf_generator_uses_the_repository_go_toolchain() -> None:
-    dockerfile = _read("Dockerfile.protogen")
-
-    assert (
-        "golang:1.27.5-alpine3.24@sha256:"
-        "73ccbb50bd7aee45389a12248d61e76f144a841429551fd6208201b535b09868"
-    ) in dockerfile
-    assert 'ARG BUF_VERSION="v1.73.0"' in dockerfile
-    assert dockerfile.count("GOBIN=/usr/local/bin go install") == 3
-    assert '"github.com/bufbuild/buf/cmd/buf@${BUF_VERSION}"' in dockerfile
-    assert "google.golang.org/protobuf/cmd/protoc-gen-go@v1.36.12" in dockerfile
-    assert "google.golang.org/grpc/cmd/protoc-gen-go-grpc@v1.6.2" in dockerfile
-    assert "buf-Linux-x86_64" not in dockerfile
-    assert "curl" not in dockerfile
-    assert "apk add --no-cache" in dockerfile
-    assert "apt-get" not in dockerfile
-
-
 def test_go_service_builders_use_the_patched_repository_toolchain() -> None:
     expected = (
         "golang:1.27.5-alpine3.24@sha256:"
