@@ -1,6 +1,6 @@
 import { fireEvent, render, screen } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
+import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query"
 import { beforeEach, describe, it, expect, vi } from "vitest"
 import { waitFor } from "@testing-library/react"
 
@@ -127,7 +127,11 @@ describe("EventDetailEditDialog", () => {
     await userEvent.setup().click(screen.getByRole("button", { name: "common:buttons.save" }))
     await waitFor(() => expect(mocks.patch).toHaveBeenCalled())
     // Nothing was typed, so the refreshed values are not written back.
-    expect(mocks.patch.mock.calls[0]).toStrictEqual(["/events/evt-1", {}, { headers: {} }])
+    expect(mocks.patch.mock.calls[0]).toStrictEqual([
+      "/events/evt-1",
+      {},
+      { headers: {}, params: { lang: "ru" } },
+    ])
   })
 
   it("discards an unsaved draft when closed while mounted and resets to the current event on reopen", async () => {
@@ -248,7 +252,11 @@ describe("EventDetailEditDialog", () => {
     const user = userEvent.setup()
     await user.click(screen.getByRole("button", { name: "common:buttons.save" }))
     await waitFor(() => expect(mocks.patch).toHaveBeenCalled())
-    expect(mocks.patch.mock.calls[0]).toStrictEqual(["/events/evt-1", {}, { headers: {} }])
+    expect(mocks.patch.mock.calls[0]).toStrictEqual([
+      "/events/evt-1",
+      {},
+      { headers: {}, params: { lang: "ru" } },
+    ])
   })
 
   it("omits localized source fields from English saves and excludes response id", async () => {
@@ -304,7 +312,7 @@ describe("EventDetailEditDialog", () => {
         starts_at: "2026-06-16T14:30:00.000Z",
         ends_at: "2026-06-16T15:30:00.000Z",
       }),
-      { headers: {} }
+      { headers: {}, params: { lang: "en" } }
     )
 
     editView.unmount()
@@ -369,7 +377,11 @@ describe("EventDetailEditDialog", () => {
       await waitFor(() =>
         expect(onSuccess).toHaveBeenCalledWith("events:card.messages.saveSuccess")
       )
-      expect(mocks.patch.mock.calls[0]).toStrictEqual(["/events/evt-1", {}, { headers: {} }])
+      expect(mocks.patch.mock.calls[0]).toStrictEqual([
+        "/events/evt-1",
+        {},
+        { headers: {}, params: { lang: "en" } },
+      ])
       expect(onClose).toHaveBeenCalledOnce()
       expect(invalidateQueries).toHaveBeenNthCalledWith(1, {
         queryKey: ["events", "detail", baseEvent.id],
@@ -398,6 +410,72 @@ describe("EventDetailEditDialog", () => {
     expect(invalidate).toHaveBeenCalledWith({ queryKey: ["events", "list"] })
   })
 
+  it("shows what the server took and saves over that version while the refetch waits", async () => {
+    const user = userEvent.setup()
+    const stored = { ...baseEvent, version: "1", is_registered: true, my_qr_token: "qr-token" }
+    // What a PATCH answers: the new record, without the caller's own registration.
+    mocks.patch.mockResolvedValue({
+      data: {
+        ...stored,
+        speaker: "Dr. Petrova",
+        version: "2",
+        is_registered: null,
+        my_qr_token: null,
+      },
+    })
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const key = ["events", "detail", "evt-1", "en"]
+    client.setQueryData(key, stored)
+    function Page({ open }: { open: boolean }) {
+      // The page's own query: after the save its refetch never answers.
+      const { data } = useQuery({
+        queryKey: key,
+        queryFn: () => new Promise<typeof stored>(() => {}),
+        staleTime: Number.POSITIVE_INFINITY,
+      })
+      return data ? <EventDetailEditDialog {...baseProps} open={open} event={data} /> : null
+    }
+    const renderWith = (open: boolean) => (
+      <QueryClientProvider client={client}>
+        <Page open={open} />
+      </QueryClientProvider>
+    )
+    const { rerender } = render(renderWith(true))
+
+    fireEvent.change(screen.getByLabelText("events:form.speaker"), {
+      target: { value: "Dr. Petrova" },
+    })
+    await user.click(screen.getByRole("button", { name: "common:buttons.save" }))
+    await waitFor(() => expect(baseProps.onClose).toHaveBeenCalledOnce())
+
+    expect(mocks.patch.mock.calls[0]?.[2]).toStrictEqual({
+      headers: { "If-Match": '"1"' },
+      params: { lang: "en" },
+    })
+    expect(client.getQueryData(key)).toMatchObject({
+      speaker: "Dr. Petrova",
+      version: "2",
+      is_registered: true,
+      my_qr_token: "qr-token",
+    })
+    expect(client.getQueryState(key)?.isInvalidated).toBe(true)
+
+    rerender(renderWith(false))
+    rerender(renderWith(true))
+    expect(screen.getByLabelText("events:form.speaker")).toHaveValue("Dr. Petrova")
+    fireEvent.change(screen.getByLabelText("events:form.speaker"), {
+      target: { value: "Dr. Sidorova" },
+    })
+    await user.click(screen.getByRole("button", { name: "common:buttons.save" }))
+
+    await waitFor(() => expect(mocks.patch).toHaveBeenCalledTimes(2))
+    expect(mocks.patch.mock.calls[1]?.[1]).toStrictEqual({ speaker: "Dr. Sidorova" })
+    expect(mocks.patch.mock.calls[1]?.[2]).toStrictEqual({
+      headers: { "If-Match": '"2"' },
+      params: { lang: "en" },
+    })
+  })
+
   it("uploads a replacement image and revokes its preview URL on close", async () => {
     const user = userEvent.setup()
     const createObjectUrl = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:preview")
@@ -419,7 +497,7 @@ describe("EventDetailEditDialog", () => {
     expect(mocks.patch).toHaveBeenCalledWith(
       "/events/evt-1",
       expect.objectContaining({ image_url: "https://cdn.example/new.png" }),
-      { headers: {} }
+      { headers: {}, params: { lang: "en" } }
     )
     unmount()
     expect(revokeObjectUrl).toHaveBeenCalledWith("blob:preview")
@@ -457,7 +535,7 @@ describe("EventDetailEditDialog", () => {
       expect(mocks.patch).toHaveBeenCalledWith(
         "/events/evt-1",
         expect.objectContaining({ image_url: "https://cdn.example/pending.png" }),
-        { headers: {} }
+        { headers: {}, params: { lang: "en" } }
       )
       expect(screen.getByAltText("events:alt.preview")).toHaveAttribute("src", "blob:pending")
 
@@ -508,7 +586,7 @@ describe("EventDetailEditDialog", () => {
         title_en: "Updated English title",
         location_en: "Updated room",
       }),
-      { headers: {} }
+      { headers: {}, params: { lang: "en" } }
     )
     const update = mocks.patch.mock.calls.at(-1)?.[1] as Record<string, unknown>
     expect(update).not.toHaveProperty("id")
@@ -795,7 +873,7 @@ describe("EventDetailEditDialog - somebody else saved first", () => {
     expect(mocks.patch).toHaveBeenCalledExactlyOnceWith(
       "/events/evt-1",
       { title_en: "My title" },
-      { headers: { "If-Match": '"v1"' } }
+      { headers: { "If-Match": '"v1"' }, params: { lang: "en" } }
     )
     expect(title()).toHaveValue("My title")
     expect(save()).toBeDisabled()
@@ -816,7 +894,7 @@ describe("EventDetailEditDialog - somebody else saved first", () => {
     expect(mocks.patch).toHaveBeenLastCalledWith(
       "/events/evt-1",
       { title_en: "My title" },
-      { headers: { "If-Match": '"v2"' } }
+      { headers: { "If-Match": '"v2"' }, params: { lang: "en" } }
     )
   })
 
@@ -833,7 +911,7 @@ describe("EventDetailEditDialog - somebody else saved first", () => {
     expect(mocks.patch).toHaveBeenLastCalledWith(
       "/events/evt-1",
       {},
-      { headers: { "If-Match": '"v2"' } }
+      { headers: { "If-Match": '"v2"' }, params: { lang: "en" } }
     )
   })
 
@@ -875,7 +953,7 @@ describe("EventDetailEditDialog - somebody else saved first", () => {
     expect(mocks.patch).toHaveBeenLastCalledWith(
       "/events/evt-1",
       { title_en: "My title" },
-      { headers: { "If-Match": '"v2"' } }
+      { headers: { "If-Match": '"v2"' }, params: { lang: "en" } }
     )
   })
 })
