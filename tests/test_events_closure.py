@@ -26,7 +26,6 @@ from app.core.events import (
     MfaEnabled,
     NewsCreated,
     NewsUpdated,
-    NotificationDeadLetterRetried,
     NotificationSent,
     NotificationsRequested,
     ScheduleCreated,
@@ -129,16 +128,6 @@ def test_schedule_deleted_rebuilds_trusted_envelope_and_consumes_schema_version(
     assert (
         ScheduleDeleted.from_dict({"schedule_id": "lesson-2"}).schedule_id == "lesson-2"
     )
-
-
-def test_notification_dead_letter_retry_consumes_optional_schema_version() -> None:
-    payload = {"_schema_version": 2, "batch_count": "3"}
-
-    event = NotificationDeadLetterRetried.from_dict(payload)
-
-    assert event.batch_count == 3
-    assert "_schema_version" not in payload
-    assert NotificationDeadLetterRetried.from_dict({"batch_count": 4}).batch_count == 4
 
 
 def test_registry_accepts_class_without_event_type_without_alias() -> None:

@@ -121,7 +121,6 @@ def _patch_common(monkeypatch, *, environment: str = "testing"):
         "settings",
         SimpleNamespace(
             environment=environment,
-            notifications_queue_in_memory_only=False,
             health_storage_probe_enabled=False,
             health_storage_probe_min_interval_seconds=0.0,
             event_file_scanner_enabled=False,
@@ -542,7 +541,7 @@ async def test_healthz_success_brief_and_cache_hit(monkeypatch):
     full = await health.healthz()
     assert full.status_code == status.HTTP_200_OK
     assert full.body
-    assert health.record_health_probe.call_count == 6
+    assert health.record_health_probe.call_count == 5
 
     health.reset_health_cache()
     brief = await health.healthz(brief=True)
@@ -633,7 +632,6 @@ async def test_healthz_db_migration_and_queue_failures(monkeypatch):
         "migrations_are_current",
         AsyncMock(return_value=(False, {"current"}, {"expected"})),
     )
-    monkeypatch.setattr(health, "_check_queue", AsyncMock(side_effect=RuntimeError()))
     monkeypatch.setattr(
         health, "_probe_storage", AsyncMock(return_value=("disabled", 0.0))
     )
@@ -643,7 +641,7 @@ async def test_healthz_db_migration_and_queue_failures(monkeypatch):
     assert response.status_code == status.HTTP_503_SERVICE_UNAVAILABLE
     payload = response.body.decode()
     assert '"db_migrations":"error"' in payload
-    assert '"notification_queue":"error"' in payload
+    assert '"notification_queue"' not in payload
 
     health.reset_health_cache()
     monkeypatch.setattr(
@@ -656,10 +654,10 @@ async def test_healthz_db_migration_and_queue_failures(monkeypatch):
     monkeypatch.setattr(
         health, "migrations_are_current", AsyncMock(return_value=(True, set(), set()))
     )
-    monkeypatch.setattr(health, "_check_queue", AsyncMock())
     response = await health.healthz()
     assert response.status_code == status.HTTP_200_OK
     assert b'"db_migrations":"ok"' in response.body
+    assert b'"notification_queue"' not in response.body
 
 
 @pytest.mark.asyncio
@@ -817,19 +815,6 @@ async def test_healthz_storage_scanner_and_spicedb_failures(monkeypatch):
     assert response.status_code == status.HTTP_503_SERVICE_UNAVAILABLE
 
 
-@pytest.mark.asyncio
-async def test_check_queue_skips_in_memory_mode_and_queries_database(monkeypatch):
-    _patch_common(monkeypatch)
-    connection = _Connection()
-    await health._check_queue(connection)
-    connection.execute.assert_awaited_once()
-
-    health.settings.notifications_queue_in_memory_only = True
-    connection.execute.reset_mock()
-    await health._check_queue(connection)
-    connection.execute.assert_not_awaited()
-
-
 class _RecordingStorage:
     def __init__(self) -> None:
         self.checked_paths: list[str] = []
@@ -927,10 +912,8 @@ def _timed_stack(monkeypatch, seconds: dict[str, float]):
     async def execute(statement):
         # A real database refuses anything that is not a valid statement.
         with closing(sqlite3.connect(":memory:")) as real:
-            real.execute("CREATE TABLE notification_queue_jobs (id INTEGER)")
             real.execute(str(statement))
-        name = "queue" if "notification_queue" in str(statement) else "db"
-        await takes(name)()
+        await takes("db")()
 
     async def migrations(*, conn):
         assert conn is connection
@@ -962,7 +945,6 @@ async def test_health_report_times_every_probe_in_milliseconds(monkeypatch):
         monkeypatch,
         {
             "db": 0.25,
-            "queue": 0.5,
             "cache": 1 / 1024,
             "storage": 2.0,
             "file_scanner": 3.0,
@@ -975,14 +957,12 @@ async def test_health_report_times_every_probe_in_milliseconds(monkeypatch):
     assert json.loads(response.body) == {
         "status": "ok",
         "db_migrations": "ok",
-        "notification_queue": "ok",
         "db": "ok",
         "cache": "ok",
         "storage": "ok",
         "file_scanner": "ok",
         "spicedb": "ok",
-        "notification_queue_latency_ms": 500.0,
-        "db_latency_ms": 750.0,
+        "db_latency_ms": 250.0,
         "cache_latency_ms": 0.9765625,
         "storage_latency_ms": 2000.0,
         "file_scanner_latency_ms": 3000.0,
@@ -990,8 +970,7 @@ async def test_health_report_times_every_probe_in_milliseconds(monkeypatch):
         "pool": {"size": 3},
     }
     assert _recorded_probes() == [
-        ("notification_queue", "ok", 0.5),
-        ("db", "ok", 0.75),
+        ("db", "ok", 0.25),
         ("cache", "ok", 1 / 1024),
         ("storage", "ok", 2.0),
         ("file_scanner", "ok", 3.0),
@@ -1106,14 +1085,13 @@ async def test_latencies_below_a_millisecond_are_reported_as_measured(monkeypatc
     short = 1 / 4096
     _timed_stack(
         monkeypatch,
-        dict.fromkeys(("queue", "cache", "storage", "file_scanner"), short),
+        dict.fromkeys(("db", "cache", "storage", "file_scanner"), short),
     )
 
     response = await health.healthz()
 
     body = json.loads(response.body)
     assert {name: value for name, value in body.items() if "latency" in name} == {
-        "notification_queue_latency_ms": short * 1000,
         "db_latency_ms": short * 1000,
         "cache_latency_ms": short * 1000,
         "storage_latency_ms": short * 1000,

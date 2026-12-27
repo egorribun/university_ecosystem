@@ -172,19 +172,6 @@ def test_event_time_validators_cover_success_and_missing_end() -> None:
     assert valid_update.ends_at > valid_update.starts_at
 
 
-def test_dead_letter_job_ids_are_unique_and_non_empty() -> None:
-    first_id = uuid.uuid4()
-    second_id = uuid.uuid4()
-    payload = schemas.NotificationDeadLetterReplayIn(job_ids=[first_id, second_id])
-    assert payload.job_ids == [first_id, second_id]
-
-    with pytest.raises(ValueError, match="duplicate"):
-        schemas.NotificationDeadLetterReplayIn(job_ids=[first_id, first_id, second_id])
-
-    with pytest.raises(ValueError, match="at least 1"):
-        schemas.NotificationDeadLetterReplayIn(job_ids=[])
-
-
 def _lesson(**changes):
     start = datetime(2026, 3, 2, 9, 0, tzinfo=UTC)
     values = {

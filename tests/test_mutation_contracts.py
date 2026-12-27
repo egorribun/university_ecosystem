@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import uuid
 from datetime import UTC, datetime, timedelta
-from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
@@ -20,7 +19,6 @@ from sqlalchemy.dialects import postgresql
 from app.auth.constants import MFA_METHOD_EMAIL_OTP
 from app.auth.mfa.email_otp import EmailOtpService
 from app.models import ChallengeState
-from app.services import notification_queue
 from app.services.notifications import core as notifications_core
 from app.services.notifications import delivery, news_events
 from app.services.webpush import WebPushResult
@@ -48,25 +46,6 @@ def _email_service() -> EmailOtpService:
         active_kek_id="active",
         rate_limiter=AsyncMock(),
     )
-
-
-def test_dead_letter_digest_uses_the_canonical_ascii_codec() -> None:
-    """Queue correlation digests use the documented lowercase ASCII codec."""
-
-    # mutmut replaces the implementation with a trampoline wrapper, so the
-    # wrapper's code object does not retain the implementation constants. Read
-    # the checked-out module source instead; the mutant changes this literal to
-    # ``ASCII`` and must therefore fail the canonical spelling contract.
-    source = Path(notification_queue.__file__).read_text(encoding="utf-8")
-    assert '.encode("ascii")' in source
-    job_ids = [
-        uuid.UUID("bbbbbbbb-bbbb-7bbb-8bbb-bbbbbbbbbbbb"),
-        uuid.UUID("aaaaaaaa-aaaa-7aaa-8aaa-aaaaaaaaaaaa"),
-    ]
-    expected = notification_queue.sha256(
-        b"aaaaaaaa-aaaa-7aaa-8aaa-aaaaaaaaaaaa\nbbbbbbbb-bbbb-7bbb-8bbb-bbbbbbbbbbbb"
-    ).hexdigest()
-    assert notification_queue._dead_letter_batch_digest(job_ids) == expected
 
 
 def _event() -> SimpleNamespace:

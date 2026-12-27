@@ -14,7 +14,6 @@ from app.models.news import News, NewsLike
 from app.models.notifications import (
     Notification,
     NotificationDelivery,
-    NotificationQueueJob,
     UserPushTopic,
 )
 from app.models.schedule import Group, Schedule
@@ -92,10 +91,6 @@ def test_remaining_model_reprs_are_mapped_in_mutmut_stats() -> None:
             )
         )
         == f"<Notification(id={identifier}, user_id={other_identifier}, title='{'T' * 20}...')>"
-    )
-    assert (
-        repr(NotificationQueueJob(kind="news", record_id=identifier))
-        == f"<NotificationQueueJob(kind='news', record_id={identifier})>"
     )
     assert (
         repr(NotificationDelivery(channel="push", status="delivered"))

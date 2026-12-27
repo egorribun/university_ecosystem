@@ -61,7 +61,7 @@ models.
 | Stories | `/api/v1/stories`, `/api/v1/stories/{story_id}`, and cover upload |
 | Schedule | `/api/v1/schedule`, `/api/v1/schedule/{id}`, `/api/v1/schedule/mine`, `/api/v1/schedule/teacher-accounts`, `/api/v1/schedule/unlinked-teachers`, and `POST /api/v1/schedule/teacher-links` |
 | Chats | `/api/v1/chats`, `/api/v1/chats/{chat_id}`, messages, attachments, participants, reactions, read/typing, clear, forward, and group-chat operations |
-| Notifications | `/api/v1/notifications`, read/delete operations, `/api/v1/notifications/read-all`, `POST /api/v1/notifications/check-schedule`, and notification dead-letter operations |
+| Notifications | `/api/v1/notifications`, read/delete operations, `/api/v1/notifications/read-all`, and `POST /api/v1/notifications/check-schedule` |
 | Push | `/api/v1/push/subscribe`, `/api/v1/push/unsubscribe`, `/api/v1/push/topics`, VAPID key, test, release announcements and admin topic operations |
 | Search and statistics | `/api/v1/search`, `/api/v1/stats/{summary,attendance,grades,participation}` |
 | Security and media | `POST /api/v1/csp-report` and `GET /api/v1/img/{path}` |

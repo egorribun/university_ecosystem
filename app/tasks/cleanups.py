@@ -1,6 +1,5 @@
 from app.core.config import settings
 from app.core.nats_broker import broker
-from app.services import notification_queue
 from app.services.email_change_cleanup import cleanup_stale_email_change_tokens
 from app.services.event_image_cleanup import cleanup_orphan_event_images
 from app.services.mfa_challenge_cleanup import cleanup_stale_mfa_challenges
@@ -17,15 +16,6 @@ async def cleanup_notifications_task() -> None:
     if settings.notifications_retention_days > 0:
         await cleanup_stale_notifications(
             retention_days=settings.notifications_retention_days
-        )
-
-
-@broker.task()
-async def cleanup_dead_letter_jobs_task() -> None:
-    """Task for cleaning up dead lettered jobs."""
-    if settings.notification_queue_dead_letter_retention_days > 0:
-        await notification_queue.cleanup_dead_lettered_jobs(
-            retention_days=settings.notification_queue_dead_letter_retention_days
         )
 
 

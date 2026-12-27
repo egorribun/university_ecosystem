@@ -161,8 +161,6 @@ def test_every_event_type_is_subscribed_to_its_handlers(
         "SCHEDULE_CREATED": audit_only,
         "GRADE_ASSIGNED": audit_only,
         "GRADE_MODIFIED": audit_only,
-        "NOTIFICATION_DEAD_LETTER_RETRY": audit_only,
-        "NOTIFICATION_DEAD_LETTER_PURGE": audit_only,
         "chat.deleted": [handlers.handle_chat_deleted],
         "chat.participant_removed": [handlers.handle_chat_participant_removed],
         "chat.participant_cache_invalidation": [

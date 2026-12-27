@@ -319,35 +319,6 @@ async def test_svc_024_perf_034_webpush_skips_sync_engine_and_duplicate_logging(
 
 
 # ---------------------------------------------------------------------------
-#  _lock_dead_lettered_jobs orders by id before FOR UPDATE
-# ---------------------------------------------------------------------------
-
-
-@pytest.mark.asyncio
-async def test_svc_026_lock_dead_lettered_jobs_orders_before_for_update() -> None:
-    from app.services.notification_queue import _lock_dead_lettered_jobs
-
-    jid = uuid.uuid4()
-    captured: list[Any] = []
-
-    async def _fake_execute(stmt: Any) -> Any:
-        captured.append(stmt)
-        res = MagicMock()
-        res.scalars.return_value.all.return_value = [SimpleNamespace(id=jid)]
-        return res
-
-    db = MagicMock()
-    db.execute = AsyncMock(side_effect=_fake_execute)
-
-    jobs = await _lock_dead_lettered_jobs(db, [jid])
-    assert len(jobs) == 1
-    sql = str(captured[0].compile(dialect=postgresql.dialect())).upper()
-    assert "ORDER BY" in sql
-    assert "FOR UPDATE" in sql
-    assert sql.index("ORDER BY") < sql.index("FOR UPDATE")
-
-
-# ---------------------------------------------------------------------------
 #  push_topics.upsert_user_topics uses atomic ON CONFLICT upsert
 # ---------------------------------------------------------------------------
 

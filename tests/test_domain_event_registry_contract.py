@@ -178,19 +178,6 @@ def test_schedule_deletion_rebuilds_from_a_stored_payload() -> None:
     assert not hasattr(event, "unexpected")
 
 
-@pytest.mark.parametrize(
-    "event_type", ["NOTIFICATION_DEAD_LETTER_RETRY", "NOTIFICATION_DEAD_LETTER_PURGE"]
-)
-def test_dead_letter_audit_events_rebuild_their_batch_count(event_type: str) -> None:
-    event_cls = _EVENT_REGISTRY[event_type]
-
-    assert (
-        event_cls.from_dict({"_schema_version": 1, "batch_count": "3"}).batch_count == 3
-    )
-    assert event_cls.from_dict({}).batch_count == 0
-    assert event_cls.EVENT_TYPE == event_type
-
-
 @pytest.mark.parametrize("include_schema", [False, True])
 @pytest.mark.parametrize("populated", [False, True])
 def test_schedule_deletion_consumes_only_schema_metadata(
@@ -218,32 +205,6 @@ def test_schedule_deletion_consumes_only_schema_metadata(
         ("s-1", "Physics", "g-1", False) if populated else (None, "", None, True)
     )
     assert event.previous_state == ({"room": "101"} if populated else {})
-    assert not hasattr(event, "unexpected")
-    assert not hasattr(event, "_schema_version")
-
-
-@pytest.mark.parametrize("include_schema", [False, True])
-@pytest.mark.parametrize("populated", [False, True])
-@pytest.mark.parametrize(
-    "event_name", ["NotificationDeadLetterRetried", "NotificationDeadLetterPurged"]
-)
-def test_dead_letter_events_consume_only_schema_metadata(
-    event_name: str, include_schema: bool, populated: bool
-) -> None:
-    from app.core import events
-
-    event_class = getattr(events, event_name)
-    payload: dict[str, Any] = {"unexpected": {"retained": [1, 2]}}
-    if populated:
-        payload["batch_count"] = "3"
-    expected_remaining = deepcopy(payload)
-    if include_schema:
-        payload["_schema_version"] = 2
-
-    event = event_class.from_dict(payload)
-
-    assert payload == expected_remaining
-    assert event.batch_count == (3 if populated else 0)
     assert not hasattr(event, "unexpected")
     assert not hasattr(event, "_schema_version")
 

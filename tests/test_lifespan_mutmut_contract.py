@@ -40,7 +40,6 @@ async def test_periodic_scheduler_loop_runs_a_cleanup_cycle() -> None:
         patch("app.tasks.cleanups.cleanup_mfa_challenges_task", cleanup),
         patch("app.tasks.cleanups.cleanup_sessions_task", cleanup),
         patch("app.tasks.cleanups.cleanup_notifications_task", cleanup),
-        patch("app.tasks.cleanups.cleanup_dead_letter_jobs_task", cleanup),
         patch("app.tasks.cleanups.cleanup_privacy_artifacts_task", cleanup),
         patch("app.tasks.cleanups.cleanup_event_images_task", cleanup),
     ):

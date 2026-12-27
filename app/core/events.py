@@ -251,40 +251,6 @@ class ScheduleDeleted(DomainEvent):
 
 @register_domain_event
 @dataclass
-class NotificationDeadLetterRetried(DomainEvent):
-    """Audited administrator retry of a dead-lettered notification batch."""
-
-    EVENT_VERSION: ClassVar[int] = 1
-
-    batch_count: int = 0
-
-    EVENT_TYPE: ClassVar[str] = "NOTIFICATION_DEAD_LETTER_RETRY"
-
-    @classmethod
-    def from_dict(cls, data: dict[str, Any]) -> NotificationDeadLetterRetried:
-        data.pop("_schema_version", None)
-        return cls(batch_count=int(data.get("batch_count", 0)))
-
-
-@register_domain_event
-@dataclass
-class NotificationDeadLetterPurged(DomainEvent):
-    """Audited administrator purge of a dead-lettered notification batch."""
-
-    EVENT_VERSION: ClassVar[int] = 1
-
-    batch_count: int = 0
-
-    EVENT_TYPE: ClassVar[str] = "NOTIFICATION_DEAD_LETTER_PURGE"
-
-    @classmethod
-    def from_dict(cls, data: dict[str, Any]) -> NotificationDeadLetterPurged:
-        data.pop("_schema_version", None)
-        return cls(batch_count=int(data.get("batch_count", 0)))
-
-
-@register_domain_event
-@dataclass
 class GradeAssigned(DomainEvent):
     """Fired when a grade is assigned to a student."""
 
@@ -1034,8 +1000,6 @@ __all__ = [
     "NewsCommentCreated",
     "NewsCreated",
     "NewsUpdated",
-    "NotificationDeadLetterPurged",
-    "NotificationDeadLetterRetried",
     "NotificationSent",
     "NotificationsRequested",
     "ScheduleDeleted",

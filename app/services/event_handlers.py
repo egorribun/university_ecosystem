@@ -654,8 +654,6 @@ def configure_event_handlers() -> None:
         "SCHEDULE_CREATED",
         "GRADE_ASSIGNED",
         "GRADE_MODIFIED",
-        "NOTIFICATION_DEAD_LETTER_RETRY",
-        "NOTIFICATION_DEAD_LETTER_PURGE",
     ):
         event_bus.subscribe(event_type, acknowledge_audit_only_event)
     # RED-04: OutboxWorker delivers ChatDeleted events with at-least-once guarantees.

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import uuid
-from datetime import UTC, datetime, timedelta, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -16,7 +16,6 @@ import app.core.database as database
 import app.services.nats_messaging as nats_messaging
 import app.workers.outbox as outbox
 from app.core.nats_broker import NatsTaskBroker
-from app.services import notification_queue as queue
 from app.services.schedule_optimizer import (
     ScheduleItemInternal,
     ScheduleOptimizerService,
@@ -38,185 +37,6 @@ def _schedule_item(
         room=room,
         teacher=teacher,
     )
-
-
-@pytest.mark.asyncio
-async def test_dead_letter_cleanup_normalizes_naive_timestamp_before_cutoff() -> None:
-    db = AsyncMock()
-    db.execute.return_value = MagicMock(rowcount=0)
-
-    await queue.cleanup_dead_lettered_jobs(
-        7,
-        db=db,
-        now=datetime(2026, 8, 17),
-    )
-
-    statement = db.execute.await_args.args[0]
-    assert statement.get_execution_options()["synchronize_session"] is False
-    cutoff = next(
-        value
-        for name, value in statement.compile().params.items()
-        if name.startswith("enqueued_at")
-    )
-    assert cutoff == datetime(2026, 8, 10, tzinfo=UTC)
-
-
-@pytest.mark.asyncio
-async def test_dead_letter_cleanup_attaches_utc_to_naive_clock() -> None:
-    seen_timezones: list[object] = []
-
-    class TrackingNaiveDateTime(datetime):
-        def replace(self, **kwargs: object) -> datetime:  # type: ignore[override]
-            seen_timezones.append(kwargs.get("tzinfo"))
-            return datetime(2026, 8, 17, tzinfo=UTC)
-
-    db = AsyncMock()
-    db.execute.return_value = MagicMock(rowcount=0)
-
-    await queue.cleanup_dead_lettered_jobs(
-        7,
-        db=db,
-        now=TrackingNaiveDateTime(2026, 8, 17),
-    )
-
-    assert seen_timezones == [UTC]
-
-
-@pytest.mark.asyncio
-async def test_dead_letter_cleanup_uses_utc_clock_when_now_is_omitted() -> None:
-    db = AsyncMock()
-    db.execute.return_value = MagicMock(rowcount=0)
-    datetime_type = MagicMock(wraps=datetime)
-    datetime_type.now = MagicMock(
-        side_effect=lambda tz=None: datetime(2026, 8, 17, tzinfo=tz)
-    )
-
-    with patch.object(queue, "datetime", datetime_type):
-        deleted = await queue.cleanup_dead_lettered_jobs(db=db)
-
-    datetime_type.now.assert_called_once_with(UTC)
-    assert deleted == 0
-
-
-@pytest.mark.asyncio
-async def test_dead_letter_cleanup_normalizes_aware_non_utc_timestamp_before_cutoff() -> (
-    None
-):
-    seen_timezones: list[object] = []
-
-    class TrackingDateTime(datetime):
-        def astimezone(self, tz=None):  # type: ignore[override]
-            seen_timezones.append(tz)
-            return datetime(2026, 8, 17, 0, tzinfo=UTC)
-
-    db = AsyncMock()
-    db.execute.return_value = object()
-
-    deleted = await queue.cleanup_dead_lettered_jobs(
-        7,
-        db=db,
-        now=TrackingDateTime(2026, 8, 17, 3, tzinfo=timezone(timedelta(hours=3))),
-    )
-
-    statement = db.execute.await_args.args[0]
-    cutoff = next(
-        value
-        for name, value in statement.compile().params.items()
-        if name.startswith("enqueued_at")
-    )
-    assert cutoff == datetime(2026, 8, 10, tzinfo=UTC)
-    assert seen_timezones == [UTC]
-    assert deleted == 0
-
-
-@pytest.mark.asyncio
-async def test_dead_letter_cleanup_reapplies_explicit_utc_to_cutoff() -> None:
-    seen_timezones: list[object] = []
-
-    class TrackingDateTime(datetime):
-        def astimezone(self, tz=None):  # type: ignore[override]
-            seen_timezones.append(tz)
-            return self
-
-    db = AsyncMock()
-    db.execute.return_value = MagicMock(rowcount=0)
-
-    await queue.cleanup_dead_lettered_jobs(
-        7,
-        db=db,
-        now=TrackingDateTime(2026, 8, 17, 3, tzinfo=timezone(timedelta(hours=3))),
-    )
-
-    assert seen_timezones == [UTC, UTC]
-
-
-@pytest.mark.asyncio
-async def test_dead_letter_cleanup_converts_non_utc_offset_before_cutoff() -> None:
-    db = AsyncMock()
-    db.execute.return_value = SimpleNamespace(rowcount=0)
-
-    await queue.cleanup_dead_lettered_jobs(
-        7,
-        db=db,
-        now=datetime(2026, 8, 17, 3, tzinfo=timezone(timedelta(hours=3))),
-    )
-
-    statement = db.execute.await_args.args[0]
-    cutoff = next(
-        value
-        for name, value in statement.compile().params.items()
-        if name.startswith("enqueued_at")
-    )
-    assert cutoff == datetime(2026, 8, 10, tzinfo=UTC)
-
-
-@pytest.mark.asyncio
-async def test_dead_letter_cleanup_forwards_retention_to_owned_session() -> None:
-    db = AsyncMock()
-    db.execute.return_value = MagicMock(rowcount=0)
-    session_context = MagicMock()
-    session_context.__aenter__ = AsyncMock(return_value=db)
-    session_context.__aexit__ = AsyncMock(return_value=False)
-
-    with patch.object(queue, "async_session", return_value=session_context):
-        await queue.cleanup_dead_lettered_jobs(
-            7,
-            now=datetime(2026, 8, 17, tzinfo=UTC),
-        )
-
-    statement = db.execute.await_args.args[0]
-    cutoff = next(
-        value
-        for name, value in statement.compile().params.items()
-        if name.startswith("enqueued_at")
-    )
-    assert cutoff == datetime(2026, 8, 10, tzinfo=UTC)
-    session_context.__aenter__.assert_awaited_once()
-    session_context.__aexit__.assert_awaited_once()
-
-
-@pytest.mark.asyncio
-async def test_dead_letter_cleanup_treats_none_rowcount_as_zero() -> None:
-    db = AsyncMock()
-    db.execute.return_value = SimpleNamespace(rowcount=None)
-
-    deleted = await queue.cleanup_dead_lettered_jobs(
-        7,
-        db=db,
-        now=datetime(2026, 8, 17, tzinfo=UTC),
-    )
-
-    assert deleted == 0
-
-
-@pytest.mark.asyncio
-async def test_dead_letter_cleanup_rejects_negative_retention_with_exact_message() -> (
-    None
-):
-    with pytest.raises(ValueError) as exc_info:
-        await queue.cleanup_dead_lettered_jobs(-1, db=AsyncMock())
-
-    assert str(exc_info.value) == "retention_days must be non-negative"
 
 
 @pytest.mark.asyncio
