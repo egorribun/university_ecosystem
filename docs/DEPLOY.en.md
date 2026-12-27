@@ -76,8 +76,9 @@ overlays. `tests/test_production_compose_deployment.py` renders this exact comma
 and fails if any service shows a plain secret beside its `*_FILE` twin or the
 backend loses a non-secret setting of the base file.
 
-Compose refuses to render until every input below exists, so the first start needs
-all of them.
+Compose refuses to render until the inputs below exist, so the first start needs all
+of them except the files marked "Temporal only": those are needed with
+`--profile temporal`.
 
 ### Inputs and how to create them
 
@@ -86,9 +87,9 @@ all of them.
 | `.env` (repository root) | Compose interpolation source; 15 keys are required by the base file even where the production file resets them: `DATABASE_URL`, `MIGRATION_DATABASE_URL`, `NOTIFICATIONS_DATABASE_URL`, `SECRET_KEY`, `REDIS_PASSWORD`, `REVOCATION_REDIS_PASSWORD`, `NATS_PASSWORD`, `POSTGRES_PASSWORD`, `UE_SPICEDB_DB_PASSWORD`, `UE_TEMPORAL_DB_PASSWORD`, `SPICEDB_PRESHARED_KEY`, `MINIO_ROOT_USER`, `MINIO_ROOT_PASSWORD`, `INTERNAL_HMAC_SECRET`, `WS_HUB_INTERNAL_SECRET` | see below |
 | `*_SOURCE_FILE` secret files | One file per entry of the `secrets:` block of `docker-compose.prod.yml`, kept outside the repository | see below |
 | `.secrets/jwt_rs256.pem` | RS256 private key mounted into the backend; readable by UID 10001 | public key below |
-| `.secrets/jwt_rs256.pub.pem` | Matching public key mounted into the file processor | the PEM above |
-| `.secrets/temporal_api_key` | Long-lived `default:write` token of the file processor, signed with the PEM above (`kid` `primary`, audience `temporal`); renew before it expires | the PEM above |
-| `profile.toml` in `.temporal-bootstrap/` | Temporal admin profile with a five-minute `default:admin` token; creates the `default` namespace and is read only by `temporal-namespace-init`. Its `[profile.default.tls]` section must say `disabled = false`: the TLS overlay serves the frontend over TLS, and a profile that disables TLS makes the initializer fail | the PEM above |
+| `.secrets/jwt_rs256.pub.pem` | Matching public key mounted into the file processor (Temporal only) | the PEM above |
+| `.secrets/temporal_api_key` | Long-lived `default:write` token of the file processor, signed with the PEM above (`kid` `primary`, audience `temporal`); renew before it expires (Temporal only) | the PEM above |
+| `profile.toml` in `.temporal-bootstrap/` | Temporal admin profile with a five-minute `default:admin` token; creates the `default` namespace and is read only by `temporal-namespace-init`. Its `[profile.default.tls]` section must say `disabled = false`: the TLS overlay serves the frontend over TLS, and a profile that disables TLS makes the initializer fail (Temporal only) | the PEM above |
 | `PUBLIC_HOSTNAME`, `ACME_EMAIL` | Host name Caddy serves (no scheme or port) and the certificate contact address (its domain needs a dot). Both are required: with the development defaults Caddy has no usable certificate | |
 | `FRONTEND_ORIGIN`, `FRONTEND_ORIGINS`, `TRUSTED_PROXIES` | Public origins and the Caddy/gateway CIDRs (the three Compose network subnets by default) | |
 | `GATEWAY_TRUSTED_PROXIES`, `WS_HUB_TRUSTED_PROXIES` | Caddy's address on the `public` network (its subnet, default `10.210.12.0/24`), so the gateway and ws-hub rate limits see real client addresses | |
@@ -333,7 +334,7 @@ healthy; server-side image resizing (`POST /api/v1/files/process/sync`, used by 
 page of the site) answers `503 {"error":"file_processing_disabled"}`. After an
 upgrade from a release that started them by default, the old containers keep
 running until you stop them with
-`docker compose --profile temporal <the same files> stop file-processor temporal temporal-admin-tools`.
+`docker compose --profile prod --profile temporal <the same files> stop file-processor temporal temporal-admin-tools temporal-ui`.
 
 Create the internal TLS files first (step 1 of
 [Internal TLS for production Compose](#internal-tls-for-production-compose)) and
@@ -750,6 +751,14 @@ The unused imgproxy service is removed: delete `IMGPROXY_KEY`, `IMGPROXY_SALT`
 and `IMGPROXY_BASE_URL` from `.env` and `.env.docker` (leftover values are
 ignored), and remove the old container, which the upgrade does not stop by itself.
 
+### Upgrading from a release with Pyroscope
+
+Continuous profiling is removed: delete `ENABLE_PROFILING` and
+`PYROSCOPE_SERVER_ADDRESS` from `.env` and `.env.docker` (values left behind are
+ignored). If you ran `docker-compose.observability.yml`, remove the old
+`pyroscope` container (the upgrade does not stop it) and, when the old profiles
+are not needed, the `pyroscope-data` volume.
+
 ### Upgrading from a release with the Spotify integration
 
 The integration is removed ([ADR-062](adr/ADR-062-remove-spotify-integration.md)).
@@ -831,7 +840,7 @@ Operator steps:
 
    The tool writes thirteen files into `--output-dir` (the CA certificate plus a certificate and key for each service). Leaves are valid for 180 days (`--leaf-days`), the CA for five years (`--ca-days`).
 2. Set `INTERNAL_TLS_SOURCE_DIR=/etc/university/tls`. Compose mounts the files as file secrets and does not remap uid, gid or mode, so grant read access to each key for the identity that reads it: `gateway-grpc-client.key`, `file-processor-grpc-server.key` and `file-processor-health-client.key` to the gateway and file-processor identities (UID 65532 in the shipped images; the health client key only to file-processor), `temporal-frontend.key` to Temporal (UID 1000), `tempo-otlp.key` to Tempo (UID 10001), `object-storage.key` to the object store (root). Certificates are public. Do not make keys world-readable.
-3. Start with the four-file command above. The gateway, ws-hub and file-processor fail at startup, with the missing variable named, if any production requirement is absent; `docker compose ps` shows the file-processor healthy only after its TLS health probe passes.
+3. Start with the four-file command above. The gateway, ws-hub and file-processor fail at startup, with the missing variable named, if any production requirement is absent; with `--profile temporal`, `docker compose ps` shows the file-processor healthy only after its TLS health probe passes.
 4. Renew before the leaves expire: run the same command again with the same `--ca-dir` and `--force`, then restart the affected services (they load certificates once). To replace the CA itself, create a new `--ca-dir`, issue new leaves, and restart everything together.
 
 The containers of the Go services trust only the internal CA (`SSL_CERT_FILE` points at it). A service that must reach a public HTTPS endpoint, for example a Sentry DSN on the gateway, needs a bundle that also carries the public roots.
