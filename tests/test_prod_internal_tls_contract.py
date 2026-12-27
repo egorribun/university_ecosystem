@@ -680,3 +680,28 @@ def test_the_deployment_guides_document_the_four_file_command_and_tls_steps(
             name.removesuffix(".crt").removesuffix(".key") in text
             or name == tls.CA_CERT_NAME
         )
+
+
+@pytest.mark.parametrize("observability_first", [False, True])
+def test_observability_keeps_tempo_on_its_tls_configuration(
+    tmp_path: Path, observability_first: bool
+) -> None:
+    """A plaintext receiver would refuse every exporter of the TLS stack."""
+    observability = "docker-compose.observability.yml"
+    files = (
+        (*THREE_FILES, observability, PROD_TLS)
+        if observability_first
+        else (*FOUR_FILES, observability)
+    )
+    tempo = _rendered(
+        tmp_path,
+        "tls-observed",
+        *files,
+        profiles=("prod",),
+        environment_overrides=_overrides(tmp_path),
+    )["services"]["tempo"]
+
+    assert tempo["command"] == ["-config.file=/etc/tempo.yaml"]
+    mounts = {volume["target"]: volume["source"] for volume in tempo["volumes"]}
+    assert Path(mounts["/etc/tempo.yaml"]).name == "tempo-tls.yaml"
+    assert mounts["/var/tempo"] == "tempo_data"

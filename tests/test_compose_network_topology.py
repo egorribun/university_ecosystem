@@ -607,3 +607,23 @@ def test_outbox_worker_reaches_the_search_index_it_feeds(
     assert _effective_network_names(
         services, "outbox-worker"
     ) & _effective_network_names(services, "elasticsearch")
+
+
+def test_production_outbox_worker_reaches_the_object_store_it_cleans(
+    tmp_path: Path,
+) -> None:
+    """A chat attachment cleanup deletes from the store the backend uploads to."""
+    services = _rendered(
+        tmp_path,
+        "network-review",
+        BASE_COMPOSE.name,
+        "docker-compose.go.yml",
+        "docker-compose.prod.yml",
+        profiles=("prod",),
+        environment_overrides=_production_secret_source_overrides(tmp_path),
+    )["services"]
+
+    assert services["outbox-worker"]["environment"]["STORAGE_BACKEND"] == "minio"
+    assert _effective_network_names(
+        services, "outbox-worker"
+    ) & _effective_network_names(services, "minio")
