@@ -26,8 +26,6 @@ const weatherHookState = vi.hoisted(() => {
   let current: UseWeatherResult = {
     data: null,
     isLoading: false,
-    error: null,
-    refresh: async () => undefined,
   }
   return {
     get: () => current,
@@ -50,8 +48,6 @@ describe("WeatherWidget", () => {
     weatherHookState.set({
       data: createWeatherData(),
       isLoading: false,
-      error: null,
-      refresh: async () => undefined,
     })
   })
 
@@ -59,8 +55,6 @@ describe("WeatherWidget", () => {
     weatherHookState.set({
       data: createWeatherData({ temperatureC: 20.4 }),
       isLoading: false,
-      error: null,
-      refresh: async () => undefined,
     })
     const i18n = createLazyI18n({ dashboard: enDashboard, common: enCommon })
 
@@ -81,8 +75,6 @@ describe("WeatherWidget", () => {
     weatherHookState.set({
       data: null,
       isLoading: true,
-      error: null,
-      refresh: async () => undefined,
     })
     const i18n = createLazyI18n({ dashboard: enDashboard, common: enCommon })
 
@@ -120,8 +112,6 @@ describe("WeatherWidget", () => {
         translationKey: "dashboard:weather.conditions.coastalSquall",
       }),
       isLoading: false,
-      error: null,
-      refresh: async () => undefined,
     })
     const i18n = createLazyI18n({ dashboard: enDashboard, common: enCommon })
 
@@ -181,8 +171,6 @@ describe("WeatherWidget", () => {
     weatherHookState.set({
       data: createWeatherData({ translationKeySuffix: suffix }),
       isLoading: false,
-      error: null,
-      refresh: async () => undefined,
     })
     const i18n = createLazyI18n({ dashboard: enDashboard, common: enCommon })
 
@@ -206,8 +194,6 @@ describe("WeatherWidget", () => {
     weatherHookState.set({
       data: createWeatherData({ temperatureC: temperatureC as number }),
       isLoading: false,
-      error: null,
-      refresh: async () => undefined,
     })
     const i18n = createLazyI18n({ dashboard: enDashboard, common: enCommon })
 

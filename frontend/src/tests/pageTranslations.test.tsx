@@ -293,8 +293,6 @@ const { weatherResult } = vi.hoisted(() => {
       animation: "glow" as const,
     },
     isLoading: false,
-    error: null,
-    refresh: vi.fn(),
   }
 
   return { weatherResult }
@@ -545,7 +543,6 @@ beforeEach(() => {
   apiPutMock.mockClear()
   pushPreferencesMock.enableNotifications.mockClear()
   pushPreferencesMock.disableNotifications.mockClear()
-  weatherResult.refresh.mockClear()
 })
 
 afterEach(() => {

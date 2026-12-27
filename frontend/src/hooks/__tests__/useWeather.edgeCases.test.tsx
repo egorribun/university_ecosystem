@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
-import { act, cleanup, renderHook, waitFor } from "@testing-library/react"
+import { cleanup, renderHook, waitFor } from "@testing-library/react"
 import type { PropsWithChildren } from "react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { weatherQueryKey } from "@/api/hooks/weather"
@@ -132,67 +132,6 @@ describe("useWeather edge cases", () => {
     expect(result.current.data?.animation).toBe("none")
   })
 
-  it("resets forceRefresh after a refresh so subsequent fetches honor fresh session cache", async () => {
-    const firstCoords: WeatherCoordinates = { lat: 12, lon: 34 }
-    const secondCoords: WeatherCoordinates = { lat: 56, lon: 78 }
-    const cachedSecond: WeatherSnapshot = {
-      conditionCode: 1,
-      conditionLabel: "Mainly clear",
-      temperatureC: 19,
-      observedAt: "2026-06-01T14:00:00.000Z",
-    }
-
-    window.sessionStorage.setItem(
-      sessionCacheKeyFor(secondCoords),
-      JSON.stringify({
-        data: cachedSecond,
-        expiresAt: Date.now() + 60_000,
-      })
-    )
-
-    const fetchMock = vi
-      .fn<typeof fetch>()
-      .mockResolvedValueOnce(
-        makeWeatherResponse({
-          conditionCode: 0,
-          conditionLabel: "Clear sky",
-          temperatureC: 15,
-          observedAt: "2026-06-01T12:00:00.000Z",
-        })
-      )
-      .mockResolvedValueOnce(
-        makeWeatherResponse({
-          conditionCode: 2,
-          conditionLabel: "Partly cloudy",
-          temperatureC: 17,
-          observedAt: "2026-06-01T13:00:00.000Z",
-        })
-      )
-    vi.stubGlobal("fetch", fetchMock)
-
-    const { result, rerender } = renderHook(
-      ({ coordinates }: { coordinates: WeatherCoordinates }) => useWeather({ coordinates }),
-      {
-        initialProps: { coordinates: firstCoords },
-        wrapper: makeWrapper(queryClient),
-      }
-    )
-
-    await waitFor(() => expect(result.current.data?.temperatureC).toBe(15))
-    expect(fetchMock).toHaveBeenCalledTimes(1)
-
-    await act(async () => {
-      await result.current.refresh()
-    })
-    await waitFor(() => expect(result.current.data?.temperatureC).toBe(17))
-    expect(fetchMock).toHaveBeenCalledTimes(2)
-
-    rerender({ coordinates: secondCoords })
-
-    await waitFor(() => expect(result.current.data?.temperatureC).toBe(19))
-    expect(fetchMock).toHaveBeenCalledTimes(2)
-  })
-
   it("exposes expired session cache as placeholder data immediately after hydration while network fetch is pending", async () => {
     const staleSnapshot: WeatherSnapshot = {
       conditionCode: 3,
@@ -226,7 +165,7 @@ describe("useWeather edge cases", () => {
 
     expect(result.current.data?.temperatureC).toBe(9)
     expect(result.current.isLoading).toBe(false)
-    expect(result.current.error).toBeNull()
+    expect(queryClient.getQueryState(weatherQueryKey(CAMPUS_COORDINATES))?.error).toBeNull()
     expect(fetchMock).toHaveBeenCalledTimes(1)
 
     unmount()

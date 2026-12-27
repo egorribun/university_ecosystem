@@ -171,11 +171,12 @@ describe("fetchWeatherSnapshot", () => {
         readWeatherCache({ lat: 1.234567, lon: -2.345678 }, { allowExpired: true })
       ).toMatchObject({ expiresAt: now.getTime() + 120_000 })
 
+      window.sessionStorage.clear()
       await fetchWeatherSnapshot({
         coordinates: { lat: 1.234567, lon: -2.345678 },
         cacheTtlMs: 1_000,
-        forceRefresh: true,
       })
+      expect(fetchMock).toHaveBeenCalledTimes(2)
       expect(
         readWeatherCache({ lat: 1.234567, lon: -2.345678 }, { allowExpired: true })
       ).toMatchObject({ expiresAt: now.getTime() + 30_000 })
@@ -489,12 +490,8 @@ describe("fetchWeatherSnapshot", () => {
     expect(setItem).toHaveBeenCalled()
   })
 
-  it("honors an external abort signal and force-refreshes a fresh cache", async () => {
+  it("honors an external abort signal when fetching", async () => {
     const controller = new AbortController()
-    window.sessionStorage.setItem(
-      "weather:snapshot:21.0000,22.0000",
-      JSON.stringify({ data: SNAP, expiresAt: Date.now() + 60_000 })
-    )
     const fetchMock = vi.fn().mockResolvedValue(
       okResponse({
         current: { weather_code: 2, temperature_2m: 9, time: "2026-06-05T10:00:00Z" },
@@ -504,7 +501,6 @@ describe("fetchWeatherSnapshot", () => {
 
     const result = await fetchWeatherSnapshot({
       coordinates: { lat: 21, lon: 22 },
-      forceRefresh: true,
       signal: controller.signal,
     })
 
