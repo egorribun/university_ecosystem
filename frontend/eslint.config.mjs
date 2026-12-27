@@ -1,5 +1,3 @@
-// For more info, see https://github.com/storybookjs/eslint-plugin-storybook#configuration-flat-config-format
-import storybook from "eslint-plugin-storybook"
 import { fileURLToPath, URL } from "node:url"
 
 import js from "@eslint/js"
@@ -21,7 +19,6 @@ export default tseslint.config(
       "node_modules",
       "public",
       "vite.config.mts",
-      ".storybook",
       "src/api/generated",
       "rust-crypto/pkg",
       "wasm-sanitizer/pkg",
@@ -351,12 +348,5 @@ export default tseslint.config(
       "@typescript-eslint/no-require-imports": "off",
     },
   },
-  prettier,
-  storybook.configs["flat/recommended"],
-  {
-    files: ["src/routes/**/*.{ts,tsx}"],
-    rules: {
-      "storybook/default-exports": "off",
-    },
-  }
+  prettier
 )

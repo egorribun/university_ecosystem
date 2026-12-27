@@ -27,13 +27,13 @@ on:
         description: "Exact canonical image producer run attempt"
         required: true
         type: string
-      cwv-certification-run-id:
-        description: "Successful field-CWV certification run (required for production)"
+      staging-deploy-run-id:
+        description: "Successful staging run of this workflow for this SHA (required for production)"
         required: false
         default: ""
         type: string
-      cwv-certification-run-attempt:
-        description: "Exact field-CWV certification run attempt (required for production)"
+      staging-deploy-run-attempt:
+        description: "Exact staging run attempt (required for production)"
         required: false
         default: ""
         type: string
@@ -353,7 +353,7 @@ jobs:
       ]
     permissions:
       contents: read
-      actions: read  # Verify and download exact field-CWV evidence for production.
+      actions: read  # Verify and download exact staging evidence for production.
       deployments: write  # Required: create and update GitHub deployment status records
       id-token: write  # Required: request JWT via OIDC for cloud provider authentication
     environment:
@@ -377,50 +377,50 @@ jobs:
           git fetch origin refs/heads/main:refs/remotes/origin/main --depth=1
           test "$(git rev-parse origin/main)" = "$RELEASE_SHA"
 
-      - name: Verify production field certification run
+      - name: Verify production staging deployment run
         if: ${{ inputs.environment == 'production' }}
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_SHA: ${{ inputs.release-sha }}
           FRONTEND_IMAGE_DIGEST: ${{ needs.resolve-images.outputs.frontend-digest }}
-          CERTIFICATION_RUN_ID: ${{ inputs.cwv-certification-run-id }}
-          CERTIFICATION_RUN_ATTEMPT: ${{ inputs.cwv-certification-run-attempt }}
+          STAGING_RUN_ID: ${{ inputs.staging-deploy-run-id }}
+          STAGING_RUN_ATTEMPT: ${{ inputs.staging-deploy-run-attempt }}
         run: |
           set -euo pipefail
-          [[ "$CERTIFICATION_RUN_ID" =~ ^[1-9][0-9]*$ ]]
-          [[ "$CERTIFICATION_RUN_ATTEMPT" =~ ^[1-9][0-9]*$ ]]
-          mkdir -p artifacts/cwv/production-provenance
-          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$CERTIFICATION_RUN_ID" \
-            > artifacts/cwv/production-provenance/certification-run.json
+          [[ "$STAGING_RUN_ID" =~ ^[1-9][0-9]*$ ]]
+          [[ "$STAGING_RUN_ATTEMPT" =~ ^[1-9][0-9]*$ ]]
+          mkdir -p artifacts/staging-evidence/provenance
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$STAGING_RUN_ID" \
+            > artifacts/staging-evidence/provenance/staging-run.json
           jq --exit-status \
             --arg sha "$RELEASE_SHA" \
-            --argjson attempt "$CERTIFICATION_RUN_ATTEMPT" \
+            --argjson attempt "$STAGING_RUN_ATTEMPT" \
             '.head_sha == $sha and .conclusion == "success" and
              .run_attempt == $attempt and
              .event == "workflow_dispatch" and .head_branch == "main" and
-             .path == ".github/workflows/cwv-field-certification.yml"' \
-            artifacts/cwv/production-provenance/certification-run.json >/dev/null
+             .path == ".github/workflows/deploy.yml"' \
+            artifacts/staging-evidence/provenance/staging-run.json >/dev/null
           gh api --paginate --slurp \
             -H "Accept: application/vnd.github+json" \
             -H "X-GitHub-Api-Version: 2022-11-28" \
-            "repos/$GITHUB_REPOSITORY/actions/runs/$CERTIFICATION_RUN_ID/artifacts?per_page=100" \
-            > artifacts/cwv/production-provenance/certification-artifact-pages.json
+            "repos/$GITHUB_REPOSITORY/actions/runs/$STAGING_RUN_ID/artifacts?per_page=100" \
+            > artifacts/staging-evidence/provenance/staging-artifact-pages.json
           python scripts/quality/validate_release_artifact_evidence.py \
-            --pages artifacts/cwv/production-provenance/certification-artifact-pages.json \
-            --expected-name "cwv-field-certificate-$RELEASE_SHA-attempt-$CERTIFICATION_RUN_ATTEMPT"
+            --pages artifacts/staging-evidence/provenance/staging-artifact-pages.json \
+            --expected-name "staging-deployment-$RELEASE_SHA-attempt-$STAGING_RUN_ATTEMPT"
           test -n "$FRONTEND_IMAGE_DIGEST"
 
-      - name: Download production field certification
+      - name: Download production staging evidence
         if: ${{ inputs.environment == 'production' }}
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: cwv-field-certificate-${{ inputs.release-sha }}-attempt-${{ inputs.cwv-certification-run-attempt }}
-          run-id: ${{ inputs.cwv-certification-run-id }}
+          name: staging-deployment-${{ inputs.release-sha }}-attempt-${{ inputs.staging-deploy-run-attempt }}
+          run-id: ${{ inputs.staging-deploy-run-id }}
           github-token: ${{ github.token }}
-          path: artifacts/cwv/production-certificate
+          path: artifacts/staging-evidence/deployment
 
-      - name: Validate production field certification
+      - name: Validate production staging evidence
         if: ${{ inputs.environment == 'production' }}
         shell: bash
         env:
@@ -429,44 +429,31 @@ jobs:
           IMAGE_MANIFEST_SHA256: ${{ needs.resolve-images.outputs.manifest-sha256 }}
           IMAGE_BUILD_RUN_ID: ${{ inputs.image-build-run-id }}
           IMAGE_BUILD_RUN_ATTEMPT: ${{ inputs.image-build-run-attempt }}
+          STAGING_RUN_ID: ${{ inputs.staging-deploy-run-id }}
+          STAGING_RUN_ATTEMPT: ${{ inputs.staging-deploy-run-attempt }}
         run: |
           set -euo pipefail
-          cd artifacts/cwv/production-certificate/certificate
-          test -s field-verdict.json
-          test -s field-verdict.json.sha256
-          sha256sum --check field-verdict.json.sha256
+          cd artifacts/staging-evidence/deployment
+          test -s staging-deployment.json
+          test -s staging-deployment.json.sha256
+          sha256sum --check staging-deployment.json.sha256
           jq --exit-status \
             --arg sha "$RELEASE_SHA" \
             --arg digest "$FRONTEND_IMAGE_DIGEST" \
             --arg manifest_sha256 "$IMAGE_MANIFEST_SHA256" \
             --argjson build_run_id "$IMAGE_BUILD_RUN_ID" \
             --argjson build_run_attempt "$IMAGE_BUILD_RUN_ATTEMPT" \
-            '.schema_version == 2 and .valid == true and
-             .environment == "staging" and .release_sha == $sha and
-             .frontend_image_digest == $digest and
-             .image_manifest_sha256 == $manifest_sha256 and
-             .image_build_run_id == $build_run_id and
-             .image_build_run_attempt == $build_run_attempt' \
-            field-verdict.json >/dev/null
-          test -s ../deployment/staging-deployment.json
-          test -s ../deployment/staging-deployment.json.sha256
-          (cd ../deployment && sha256sum --check staging-deployment.json.sha256)
-          jq --exit-status \
-            --arg sha "$RELEASE_SHA" \
-            --arg digest "$FRONTEND_IMAGE_DIGEST" \
-            --arg manifest_sha256 "$IMAGE_MANIFEST_SHA256" \
-            --argjson build_run_id "$IMAGE_BUILD_RUN_ID" \
-            --argjson build_run_attempt "$IMAGE_BUILD_RUN_ATTEMPT" \
+            --argjson run_id "$STAGING_RUN_ID" \
+            --argjson run_attempt "$STAGING_RUN_ATTEMPT" \
             '.schema_version == 2 and .environment == "staging" and
              .release_sha == $sha and .frontend_image_digest == $digest and
              .image_manifest_sha256 == $manifest_sha256 and
              .image_build_run_id == $build_run_id and
-             .image_build_run_attempt == $build_run_attempt' \
-            ../deployment/staging-deployment.json >/dev/null
-          generated_epoch="$(date -u -d "$(jq -r '.generated_at' field-verdict.json)" +%s)"
-          current_epoch="$(date -u +%s)"
-          test "$generated_epoch" -le "$current_epoch"
-          test "$((current_epoch - generated_epoch))" -le 259200
+             .image_build_run_attempt == $build_run_attempt and
+             (.images | length) == 6 and .images.frontend == $digest and
+             .workflow_run_id == $run_id and
+             .workflow_run_attempt == $run_attempt' \
+            staging-deployment.json >/dev/null
 
       - name: Validate deployment contract
         shell: bash
@@ -490,7 +477,6 @@ jobs:
           MFA_SMOKE_PASSWORD: ${{ secrets.MFA_SMOKE_PASSWORD }}
           MFA_SMOKE_MAILBOX_TOKEN: ${{ secrets.MFA_SMOKE_MAILBOX_TOKEN }}
           DEPLOYMENT_URL: ${{ vars.DEPLOYMENT_URL }}
-          CWV_EXPORT_OIDC_SUBJECT: ${{ vars.CWV_EXPORT_OIDC_SUBJECT }}
           FRONTEND_HOST: ${{ vars.FRONTEND_HOST }}
           API_HOST: ${{ vars.API_HOST }}
           TLS_SECRET_NAME: ${{ vars.TLS_SECRET_NAME }}
@@ -527,7 +513,7 @@ jobs:
             KUBECTL_SHA256 K8S_NAMESPACE
             HELM_RELEASE_NAME HELM_VALUES_FILE CONNECTIONS_SECRET_NAME
             APPLICATION_SECRETS_NAME APPLICATION_EXTERNAL_SECRET_NAME
-            DEPLOYMENT_URL CWV_EXPORT_OIDC_SUBJECT FRONTEND_HOST API_HOST
+            DEPLOYMENT_URL FRONTEND_HOST API_HOST
             TLS_SECRET_NAME CERT_MANAGER_ISSUER_NAME ELASTICSEARCH_URL FLAGD_HOST
             OTLP_ENDPOINT MINIO_ENDPOINT TEMPORAL_HOST GATEWAY_HEALTH_URL
             WS_HUB_HEALTH_URL BACKEND_HEALTH_URL FRONTEND_HEALTH_URL
@@ -839,7 +825,6 @@ jobs:
           FILE_PROCESSOR_IMAGE_DIGEST: ${{ needs.resolve-images.outputs.file-processor-digest }}
           DEPLOY_VERSION: ${{ needs.prepare.outputs.version }}
           DEPLOYMENT_URL: ${{ vars.DEPLOYMENT_URL }}
-          CWV_EXPORT_OIDC_SUBJECT: ${{ vars.CWV_EXPORT_OIDC_SUBJECT }}
           FRONTEND_HOST: ${{ vars.FRONTEND_HOST }}
           API_HOST: ${{ vars.API_HOST }}
           TLS_SECRET_NAME: ${{ vars.TLS_SECRET_NAME }}
@@ -899,7 +884,6 @@ jobs:
           FILE_PROCESSOR_IMAGE_DIGEST: ${{ needs.resolve-images.outputs.file-processor-digest }}
           DEPLOY_VERSION: ${{ needs.prepare.outputs.version }}
           DEPLOYMENT_URL: ${{ vars.DEPLOYMENT_URL }}
-          CWV_EXPORT_OIDC_SUBJECT: ${{ vars.CWV_EXPORT_OIDC_SUBJECT }}
           FRONTEND_HOST: ${{ vars.FRONTEND_HOST }}
           API_HOST: ${{ vars.API_HOST }}
           TLS_SECRET_NAME: ${{ vars.TLS_SECRET_NAME }}
@@ -1342,7 +1326,6 @@ jobs:
           FILE_PROCESSOR_IMAGE_DIGEST: ${{ needs.resolve-images.outputs.file-processor-digest }}
           DEPLOY_VERSION: ${{ needs.prepare.outputs.version }}
           DEPLOYMENT_URL: ${{ vars.DEPLOYMENT_URL }}
-          CWV_EXPORT_OIDC_SUBJECT: ${{ vars.CWV_EXPORT_OIDC_SUBJECT }}
           FRONTEND_HOST: ${{ vars.FRONTEND_HOST }}
           API_HOST: ${{ vars.API_HOST }}
           TLS_SECRET_NAME: ${{ vars.TLS_SECRET_NAME }}
@@ -1536,12 +1519,6 @@ jobs:
 
           echo "helm_revision=$previous_revision" >> "$GITHUB_OUTPUT"
 
-      - name: Capture field-evidence timestamp
-        id: field-evidence-time
-        if: ${{ inputs.environment == 'staging' }}
-        shell: bash
-        run: echo "timestamp=$(date -u +'%Y-%m-%dT%H:%M:%SZ')" >> "$GITHUB_OUTPUT"
-
       - name: Deploy Helm release atomically
         id: helm_deploy
         shell: bash
@@ -1559,8 +1536,6 @@ jobs:
           FILE_PROCESSOR_IMAGE_DIGEST: ${{ needs.resolve-images.outputs.file-processor-digest }}
           DEPLOY_VERSION: ${{ needs.prepare.outputs.version }}
           DEPLOYMENT_URL: ${{ vars.DEPLOYMENT_URL }}
-          CWV_DEPLOYED_AT: ${{ steps.field-evidence-time.outputs.timestamp }}
-          CWV_EXPORT_OIDC_SUBJECT: ${{ vars.CWV_EXPORT_OIDC_SUBJECT }}
           FRONTEND_HOST: ${{ vars.FRONTEND_HOST }}
           API_HOST: ${{ vars.API_HOST }}
           TLS_SECRET_NAME: ${{ vars.TLS_SECRET_NAME }}
@@ -1697,7 +1672,7 @@ jobs:
           fi
           echo "Kyverno: all required policies enforce and no violations are reported."
 
-      - name: Create staging field-evidence metadata
+      - name: Create staging deployment evidence
         if: ${{ inputs.environment == 'staging' }}
         shell: bash
         env:
@@ -1711,13 +1686,11 @@ jobs:
           WS_HUB_IMAGE_DIGEST: ${{ needs.resolve-images.outputs.ws-hub-digest }}
           GATEWAY_IMAGE_DIGEST: ${{ needs.resolve-images.outputs.gateway-digest }}
           FILE_PROCESSOR_IMAGE_DIGEST: ${{ needs.resolve-images.outputs.file-processor-digest }}
-          DEPLOYMENT_URL: ${{ vars.DEPLOYMENT_URL }}
-          DEPLOYED_AT: ${{ steps.field-evidence-time.outputs.timestamp }}
           DEPLOY_RUN_ID: ${{ github.run_id }}
           DEPLOY_RUN_ATTEMPT: ${{ github.run_attempt }}
         run: |
           set -euo pipefail
-          mkdir -p artifacts/cwv
+          mkdir -p artifacts/staging-evidence
           jq --null-input \
             --arg release_sha "$RELEASE_SHA" \
             --arg frontend_image_digest "$FRONTEND_IMAGE_DIGEST" \
@@ -1727,8 +1700,6 @@ jobs:
             --arg ws_hub_image_digest "$WS_HUB_IMAGE_DIGEST" \
             --arg gateway_image_digest "$GATEWAY_IMAGE_DIGEST" \
             --arg file_processor_image_digest "$FILE_PROCESSOR_IMAGE_DIGEST" \
-            --arg deployment_url "$DEPLOYMENT_URL" \
-            --arg deployed_at "$DEPLOYED_AT" \
             --argjson workflow_run_id "$DEPLOY_RUN_ID" \
             --argjson workflow_run_attempt "$DEPLOY_RUN_ATTEMPT" \
             --argjson image_build_run_id "$IMAGE_BUILD_RUN_ID" \
@@ -1749,11 +1720,9 @@ jobs:
                 gateway: $gateway_image_digest,
                 "file-processor": $file_processor_image_digest
               },
-              deployment_url: $deployment_url,
-              deployed_at: $deployed_at,
               workflow_run_id: $workflow_run_id,
               workflow_run_attempt: $workflow_run_attempt
-            }' > artifacts/cwv/staging-deployment.json
+            }' > artifacts/staging-evidence/staging-deployment.json
           jq --exit-status \
             --arg sha "$RELEASE_SHA" \
             --arg digest "$FRONTEND_IMAGE_DIGEST" \
@@ -1770,18 +1739,18 @@ jobs:
              (.images | length) == 6 and .images.frontend == $digest and
              .workflow_run_id == $run_id and
              .workflow_run_attempt == $run_attempt' \
-            artifacts/cwv/staging-deployment.json >/dev/null
-          (cd artifacts/cwv && \
+            artifacts/staging-evidence/staging-deployment.json >/dev/null
+          (cd artifacts/staging-evidence && \
             sha256sum staging-deployment.json > staging-deployment.json.sha256)
 
-      - name: Upload staging field-evidence metadata
+      - name: Upload staging deployment evidence
         if: ${{ inputs.environment == 'staging' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: staging-deployment-${{ inputs.release-sha }}-attempt-${{ github.run_attempt }}
           path: |
-            artifacts/cwv/staging-deployment.json
-            artifacts/cwv/staging-deployment.json.sha256
+            artifacts/staging-evidence/staging-deployment.json
+            artifacts/staging-evidence/staging-deployment.json.sha256
           if-no-files-found: error
           retention-days: 30
 

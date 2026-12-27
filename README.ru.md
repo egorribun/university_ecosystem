@@ -41,7 +41,7 @@
 - 🖼️ **Медиа-процессинг и воркфлоу** – Асинхронная обработка файлов и оптимизация изображений через **Go file-processor**, **Temporal.io** и S3-совместимое хранилище **SeaweedFS**; бэкенд может требовать проверку загрузок через настроенный сервис `clamd`.
 - ⚡ **Кэш отзыва сессий Gateway** – Локальный L1-кэш хранит только положительные tombstone-записи отзыва и с помощью вероятностного раннего обновления XFetch распределяет повторные проверки Redis. Это снижает риск одновременных обновлений, но не гарантирует отсутствие cache stampede.
 - 🗺️ **Поиск и навигация** – Полнотекстовый поиск по новостям, событиям и чатам и навигация по кампусу.
-- 📊 **Комплексный мониторинг (Observability)** – Сквозная трассировка (**OTEL + Tempo**), метрики (**Prometheus**), профилирование (**Pyroscope**) и централизованные логи (**Grafana Loki + Alloy/Fluent Bit**).
+- 📊 **Комплексный мониторинг (Observability)** – Сквозная трассировка (**OTEL + Tempo**), метрики (**Prometheus**), профилирование (**Pyroscope**) и централизованные логи (**Grafana Loki + Alloy**).
 
 ## ⚡ Производительность и Бенчмарки
 
@@ -118,7 +118,7 @@ graph TD
         Tempo["📈 Grafana Tempo (Трассы)"]
         Prometheus["📊 Prometheus (Метрики)"]
         Pyroscope["🔥 Pyroscope (Профилирование)"]
-        Loki["📜 Grafana Loki + Fluent Bit (Логи)"]
+        Loki["📜 Grafana Loki + Alloy (Логи)"]
     end
 
     Client --> Gateway
@@ -210,7 +210,7 @@ sequenceDiagram
 | **Производительность**| Rust, PyO3, Rayon, Maturin | Нативное вычисление расписания и HMAC | Цель политики: 100%; нужны свежие SHA-доказательства |
 | **Авторизация и безопасность** | Argon2id, SpiceDB, TOTP/email OTP, recovery-коды, Kyverno, CSRF nonces | Zero-Trust ReBAC, step-up MFA и политики | Реализовано; нужны свежие SHA-доказательства |
 | **Данные и кэш** | PostgreSQL 17, pgvector, кэш Valkey (`volatile-lru`), revocation Valkey (AOF, `noeviction`) | Реляционные данные и изолированный отзыв сессий; Gateway L1 хранит только положительные tombstone-записи отзыва | Реализовано; нужны свежие SHA-доказательства |
-| **Observability** | OTEL, Tempo, Prometheus, Pyroscope 2.3.1, Loki + Alloy/Fluent Bit | Распределённая трассировка, метрики, профилирование и сбор логов | Реализовано; нужны свежие SHA-доказательства |
+| **Observability** | OTEL, Tempo, Prometheus, Pyroscope 2.3.1, Loki + Alloy | Распределённая трассировка, метрики, профилирование и сбор логов | Реализовано; нужны свежие SHA-доказательства |
 
 ## 🚀 Быстрый старт
 
@@ -283,7 +283,7 @@ make test-integration # Запуск интеграционных тестов A
 - **OpenTelemetry & Tempo**: Сквозная распределенная трассировка микросервисов Go и FastAPI.
 - **Prometheus**: Счётчики L1-кэша отзыва Gateway включают `gateway_l1_cache_hits_total` и `gateway_l1_cache_misses_total`.
 - **Pyroscope**: Непрерывное профилирование ресурсов процессора и памяти (`grafana/pyroscope:2.3.1`).
-- **Grafana Loki**: Централизованный сбор логов. В Docker Compose логи контейнеров собирает Grafana Alloy; в архитектуре Kubernetes для этого предусмотрен Fluent Bit. См. [ADR-012](docs/adr/ADR-012-centralized-logging.md).
+- **Grafana Loki**: Централизованный сбор логов. В Docker Compose логи контейнеров собирает Grafana Alloy. См. [ADR-012](docs/adr/ADR-012-centralized-logging.md).
 
 ---
 

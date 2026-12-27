@@ -3,8 +3,7 @@ import { createElement, Fragment, type ElementType, type ReactNode } from "react
 /**
  * Shared framer-motion mock for jsdom render-tests (SESSION 13 sweep).
  *
- * Storybook stories prove a component renders in real Chromium, but a jsdom
- * render-test still needs framer-motion stubbed out: `m.*` / `motion.*` become
+ * A jsdom render-test needs framer-motion stubbed out: `m.*` / `motion.*` become
  * plain host elements (animation props stripped), `AnimatePresence` / `LazyMotion`
  * / `MotionConfig` become passthroughs, and the motion-value hooks return inert
  * stubs. Mirrors the inline mock in `NotificationsBell.test.tsx` but de-duplicated

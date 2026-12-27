@@ -1041,11 +1041,6 @@ def test_literal_continue_on_error_cases_are_exhaustively_classified() -> None:
             "Upload Playwright report",
         ),
         (
-            "quality-promotion-check.yml",
-            "stabilization-window",
-            "Evaluate stabilization window",
-        ),
-        (
             "reusable-security-audit.yml",
             "docker-security",
             "Run Trivy vulnerability scanner (filesystem)",

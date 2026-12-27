@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url"
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const DEFAULT_ROOT = path.resolve(__dirname, "../src")
 const SOURCE_EXTENSIONS = new Set([".css", ".html", ".js", ".jsx", ".mjs", ".ts", ".tsx"])
-const IGNORED_DIRECTORIES = new Set(["coverage", "dist", "node_modules", "storybook-static"])
+const IGNORED_DIRECTORIES = new Set(["coverage", "dist", "node_modules"])
 const NON_RUNTIME_DIRECTORIES = new Set(["__snapshots__", "__tests__"])
 
 function resolveRoot(argv) {
@@ -28,7 +28,7 @@ function collectSourceFiles(root) {
       }
       if (
         SOURCE_EXTENSIONS.has(path.extname(entry.name)) &&
-        !/\.(?:spec|stories|test)\.[^.]+$/.test(entry.name)
+        !/\.(?:spec|test)\.[^.]+$/.test(entry.name)
       ) {
         files.push(path.join(directory, entry.name))
       }

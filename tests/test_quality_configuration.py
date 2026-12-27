@@ -31,7 +31,6 @@ EXPECTED_VITEST_EXCLUSIONS = (
     "src/tests/**/*",
     "src/**/__tests__/**/*",
     "src/**/*.test.{ts,tsx}",
-    "src/**/*.stories.{ts,tsx}",
     "src/setupTests.ts",
     "src/routeTree.gen.ts",
     "src/api/generated/**/*",
@@ -61,7 +60,7 @@ def _tracked_files(*pathspecs: str) -> list[str]:
 
 
 def test_repository_has_one_skill_catalog_without_copies_or_archive() -> None:
-    primary_root = ROOT / ".agents" / "skills"
+    primary_root = ROOT / ".agents" / "plugins"
 
     # QUALITY-123 @egorribun — mutmut's isolated source copy intentionally
     # contains only the configured mutation sources and ``also_copy`` roots;
@@ -72,9 +71,13 @@ def test_repository_has_one_skill_catalog_without_copies_or_archive() -> None:
             "repository skill catalogs are unavailable in isolated mutation copy"
         )
 
-    assert _tracked_files(".agents/skills"), "the skill catalog must not be empty"
-    # One catalog only: a byte-identical .opencode mirror and a stale archive
-    # were removed on 2026-09-29 and must not return.
+    assert _tracked_files(".agents/plugins/university-ecosystem/skills"), (
+        "the project plugin must keep its skills"
+    )
+    # One catalog only, the project plugin. A byte-identical .opencode mirror and a
+    # stale archive were removed on 2026-09-29, and the general instruction packs
+    # in .agents/skills on 2026-12-26; none of them must return.
+    assert _tracked_files(".agents/skills") == []
     assert _tracked_files(".opencode") == []
     assert _tracked_files(".agents/skills_archive") == []
 
@@ -888,7 +891,6 @@ def test_stryker_does_not_copy_generated_caches_or_sandboxes() -> None:
         '"**/.codex_*/**"',
         '"**/target/**"',
         '"/reports/**"',
-        '"/storybook-static/**"',
         '"/test-results/**"',
         '"/coverage-*/**"',
     ):

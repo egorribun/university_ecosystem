@@ -30,7 +30,6 @@
     "playwright.live-audit.config.ts",
     "playwright.ssr.config.ts",
     "playwright.ssr-error.config.ts",
-    "vitest.config.ts",
-    ".storybook"
+    "vitest.config.ts"
   ]
 }

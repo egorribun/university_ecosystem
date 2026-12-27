@@ -41,7 +41,7 @@
 - 🖼️ **Media Intelligence & Workflows** – Asynchronous background processing and image optimization via **Go file-processor**, **Temporal.io**, and S3-compatible **SeaweedFS** storage; the backend can enforce malware scanning through a configured `clamd` service.
 - ⚡ **Gateway Session-Revocation Cache** – The local L1 cache stores positive revocation tombstones and uses XFetch probabilistic early refresh to spread Redis rechecks; this reduces synchronized-refresh risk but does not guarantee zero cache stampedes.
 - 🗺️ **Search & Navigation** – Full-text search across news, events and chats, and campus routing.
-- 📊 **Full-Spectrum Observability** – End-to-end distributed tracing (**OTEL + Tempo**), metrics (**Prometheus**), profiling (**Pyroscope**), and centralized logs (**Grafana Loki + Alloy/Fluent Bit**).
+- 📊 **Full-Spectrum Observability** – End-to-end distributed tracing (**OTEL + Tempo**), metrics (**Prometheus**), profiling (**Pyroscope**), and centralized logs (**Grafana Loki + Alloy**).
 
 ## ⚡ Performance & Benchmarks
 
@@ -118,7 +118,7 @@ graph TD
         Tempo["📈 Grafana Tempo (Traces)"]
         Prometheus["📊 Prometheus (Metrics)"]
         Pyroscope["🔥 Pyroscope (Continuous Profiling)"]
-        Loki["📜 Grafana Loki + Fluent Bit (Logs)"]
+        Loki["📜 Grafana Loki + Alloy (Logs)"]
     end
 
     Client --> Gateway
@@ -210,7 +210,7 @@ sequenceDiagram
 | **Native Performance**| Rust, PyO3, Rayon, Maturin | Schedule conflict solver & HMAC | Policy target: 100%; fresh-SHA evidence required |
 | **Auth & Security** | Argon2id, SpiceDB, TOTP/email OTP, recovery codes, Kyverno, CSRF nonces | Zero-trust ReBAC, step-up MFA & policy enforcement | Implemented; fresh-SHA evidence required |
 | **Data & Cache** | PostgreSQL 17, pgvector, cache Valkey (`volatile-lru`), revocation Valkey (AOF, `noeviction`) | Relational data and isolated durable auth revocation; Gateway L1 caches positive revocation tombstones | Implemented; fresh-SHA evidence required |
-| **Observability** | OTEL, Tempo, Prometheus, Pyroscope 2.3.1, Loki + Alloy/Fluent Bit | Distributed tracing, metrics, profiling & log aggregation | Implemented; fresh-SHA evidence required |
+| **Observability** | OTEL, Tempo, Prometheus, Pyroscope 2.3.1, Loki + Alloy | Distributed tracing, metrics, profiling & log aggregation | Implemented; fresh-SHA evidence required |
 
 ## 🚀 Rapid Onboarding
 
@@ -285,7 +285,7 @@ The platform includes an integrated observability stack:
 - **OpenTelemetry & Tempo**: End-to-end distributed tracing across Go microservices and FastAPI.
 - **Prometheus**: Gateway L1 revocation-cache counters include `gateway_l1_cache_hits_total` and `gateway_l1_cache_misses_total`.
 - **Pyroscope**: Continuous CPU/Memory profiling (`grafana/pyroscope:2.3.1`).
-- **Grafana Loki**: Centralized log aggregation. Docker Compose uses Grafana Alloy to collect container logs; the Kubernetes logging design uses Fluent Bit. See [ADR-012](docs/adr/ADR-012-centralized-logging.md).
+- **Grafana Loki**: Centralized log aggregation. Docker Compose uses Grafana Alloy to collect container logs. See [ADR-012](docs/adr/ADR-012-centralized-logging.md).
 
 ---
 

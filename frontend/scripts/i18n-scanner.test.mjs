@@ -214,44 +214,34 @@ test("scope contract explicitly excludes tests, generated sources, and vendors",
   assert.deepEqual(report.included, ["src/App.tsx", "src/components/Button.tsx"])
 })
 
-test("production stories modules and routes are included while Storybook files stay excluded", () => {
+test("stories modules and routes are product sources; only their tests are excluded", () => {
   const report = scanScopeContract([
     "src/api/stories.ts",
     "src/routes/_admin/admin.stories.tsx",
-    "src/components/stories/StoryList.stories.tsx",
-    "src/components/Button.story.tsx",
     "src/api/stories.test.ts",
     "src/api/__tests__/stories.ts",
   ])
 
-  assert.deepEqual(report.included, [
-    "src/api/stories.ts",
-    "src/routes/_admin/admin.stories.tsx",
-    "src/components/Button.story.tsx",
-  ])
-  assert.deepEqual(report.excluded, [
-    "src/components/stories/StoryList.stories.tsx",
-    "src/api/stories.test.ts",
-    "src/api/__tests__/stories.ts",
-  ])
+  assert.deepEqual(report.included, ["src/api/stories.ts", "src/routes/_admin/admin.stories.tsx"])
+  assert.deepEqual(report.excluded, ["src/api/stories.test.ts", "src/api/__tests__/stories.ts"])
 })
 
-test("repository scan blocks missing keys in product stories files but ignores Storybook", async () => {
+test("repository scan blocks missing keys in product stories files", async () => {
   const root = await mkdtemp(path.join(tmpdir(), "i18n-stories-scope-"))
   const sourceRoot = path.join(root, "src")
   const frontendRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..")
   const apiFile = path.join(sourceRoot, "api", "stories.ts")
   const routeFile = path.join(sourceRoot, "routes", "_admin", "admin.stories.tsx")
-  const storybookFile = path.join(sourceRoot, "components", "StoryList.stories.tsx")
+  const testFile = path.join(sourceRoot, "components", "StoryList.test.tsx")
   const reportPath = (filePath) => path.relative(frontendRoot, filePath).replaceAll(path.sep, "/")
 
   try {
-    for (const filePath of [apiFile, routeFile, storybookFile]) {
+    for (const filePath of [apiFile, routeFile, testFile]) {
       await mkdir(path.dirname(filePath), { recursive: true })
     }
     await writeFile(apiFile, 'export const value = t("common:missingApi")\n')
     await writeFile(routeFile, 'export const value = t("common:missingRoute")\n')
-    await writeFile(storybookFile, 'export const value = t("common:missingStorybook")\n')
+    await writeFile(testFile, 'export const value = t("common:missingInTest")\n')
 
     const report = await scanRepository({
       sourceRoot,
@@ -262,7 +252,7 @@ test("repository scan blocks missing keys in product stories files but ignores S
 
     assert.equal(report.ok, false)
     assert.deepEqual([...report.scope.included].sort(), [apiFile, routeFile].map(reportPath).sort())
-    assert.deepEqual(report.scope.excluded, [reportPath(storybookFile)])
+    assert.deepEqual(report.scope.excluded, [reportPath(testFile)])
     assert.deepEqual(
       report.errors
         .map(({ filePath, code, key }) => ({ filePath, code, key }))

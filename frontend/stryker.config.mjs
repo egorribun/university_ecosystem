@@ -98,7 +98,6 @@ export default {
     "**/target/**",
     "/reports/**",
     "/dist/**",
-    "/storybook-static/**",
     "/test-results/**",
     "/coverage-*/**",
   ],

@@ -8,9 +8,9 @@ import type { PresenceStatus, ChatsListResponse, Chat } from "@/api/chat"
 
 import { getUnreadChatCount, MessengerContext, useMessenger } from "./MessengerContextCore"
 
-// Keep the public context exports source-compatible for feature code and
-// Storybook while the shell imports only the dependency-free core module.
-export { MessengerContext, useMessenger }
+// Keep the public hook export source-compatible for feature code while the
+// shell imports only the dependency-free core module.
+export { useMessenger }
 
 const createEmptyPresenceMap = (): Record<string, PresenceStatus> =>
   Object.create(null) as Record<string, PresenceStatus>

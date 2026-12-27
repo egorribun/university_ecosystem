@@ -508,16 +508,6 @@
       "ownership": "canonical_dishka"
     },
     {
-      "dishka_dependencies": [],
-      "dishka_signals": [
-        "FromDishka[AsyncDatabaseSession]",
-        "inject"
-      ],
-      "id": "app.api.cwv:export_cwv_report:GET:/export",
-      "legacy_dependencies": [],
-      "ownership": "canonical_dishka"
-    },
-    {
       "dishka_dependencies": [
         "app.api.deps.auth.get_current_user_from_dishka"
       ],
@@ -1743,7 +1733,7 @@
   ],
   "schema_version": 1,
   "summary": {
-    "canonical_dishka": 134,
+    "canonical_dishka": 133,
     "public_no_db": 10,
     "websocket_session": 1,
     "worker_internal": 2

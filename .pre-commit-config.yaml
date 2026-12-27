@@ -1,8 +1,3 @@
-## Bundled agent/IDE skills are third-party reference material, not product
-## source.  Scanning their duplicated examples creates false positives and can
-## exhaust Docker Desktop when pre-commit batches thousands of filenames.
-exclude: ^\.agents/skills/
-
 repos:
   - repo: https://github.com/astral-sh/ruff-pre-commit
     rev: v0.14.14  # pinned — v0.15.4 strips except-clause parens (SyntaxError on Python 3)
