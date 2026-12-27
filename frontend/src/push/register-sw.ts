@@ -85,7 +85,7 @@ function waitForActiveWorker(
       reject(new Error("Service worker installation failed"))
     })
   })
-  const ready = serviceWorkerContainer.ready.then((current) =>
+  const ready = serviceWorkerContainer.ready.then<unknown>((current) =>
     current && current !== registration && !current.active ? installation : current
   )
   return Promise.race([ready, installation])
