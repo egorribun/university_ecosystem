@@ -23,6 +23,7 @@ func TestLoadConfig_DefaultsAndOverrides(t *testing.T) {
 		"ALLOWED_ORIGINS", "TRUSTED_PROXIES", "BACKEND_INTERNAL_URL",
 		"JWKS_URL", "WS_SEND_BUFFER_SIZE", "WS_BROADCAST_BUFFER_SIZE",
 		"WS_BROADCAST_WORKERS", "WS_HUB_INTERNAL_SECRET", "INTERNAL_AUTH_TOKEN", "WS_HUB_MAX_CLIENTS",
+		"WS_HUB_MAX_CONNECTIONS_PER_USER",
 		"WS_CLIENT_MSG_RATE_LIMIT", "WS_CLIENT_MSG_BURST", "WS_TICKET_TTL_SECONDS",
 		"WS_REVOCATION_REPLAY_WINDOW_SECONDS",
 		"REDIS_URL", "REDIS_PASSWORD", "REDIS_DB", "WS_HUB_METRICS_ADDR",
@@ -59,6 +60,8 @@ func TestLoadConfig_DefaultsAndOverrides(t *testing.T) {
 	require.Equal(t, 4096, cfg.BroadcastBufferSize)
 	require.Equal(t, "", cfg.InternalSecret)
 	require.Equal(t, 10000, cfg.MaxClients)
+	require.Equal(t, 20, DefaultMaxConnectionsPerUser)
+	require.Equal(t, DefaultMaxConnectionsPerUser, cfg.MaxConnectionsPerUser)
 	require.Equal(t, 120, cfg.WSUpgradeRatePerMinute)
 	require.Equal(t, 10.0, cfg.ClientMsgRateLimit)
 	require.Equal(t, 20, cfg.ClientMsgRateBurst)
@@ -87,6 +90,7 @@ func TestLoadConfig_DefaultsAndOverrides(t *testing.T) {
 	t.Setenv("WS_HUB_INTERNAL_SECRET", "supersecret")
 	t.Setenv("INTERNAL_AUTH_TOKEN", "unit-test-internal-token")
 	t.Setenv("WS_HUB_MAX_CLIENTS", "500")
+	t.Setenv("WS_HUB_MAX_CONNECTIONS_PER_USER", "7")
 	t.Setenv("WS_CLIENT_MSG_RATE_LIMIT", "25.5")
 	t.Setenv("WS_CLIENT_MSG_BURST", "50")
 	t.Setenv("WS_TICKET_TTL_SECONDS", "30")
@@ -118,6 +122,7 @@ func TestLoadConfig_DefaultsAndOverrides(t *testing.T) {
 	require.Equal(t, "supersecret", cfg.InternalSecret)
 	require.Equal(t, "unit-test-internal-token", cfg.InternalAuthToken)
 	require.Equal(t, 500, cfg.MaxClients)
+	require.Equal(t, 7, cfg.MaxConnectionsPerUser)
 	require.Equal(t, 25.5, cfg.ClientMsgRateLimit)
 	require.Equal(t, 50, cfg.ClientMsgRateBurst)
 	require.Equal(t, 30, cfg.TicketTTLSeconds)
@@ -138,6 +143,7 @@ func TestLoadConfig_DefaultsAndOverrides(t *testing.T) {
 	t.Setenv("WS_BROADCAST_BUFFER_SIZE", "invalid-int")
 	t.Setenv("WS_BROADCAST_WORKERS", "invalid-int")
 	t.Setenv("WS_HUB_MAX_CLIENTS", "invalid-int")
+	t.Setenv("WS_HUB_MAX_CONNECTIONS_PER_USER", "invalid-int")
 	t.Setenv("WS_CLIENT_MSG_RATE_LIMIT", "invalid-float")
 	t.Setenv("WS_CLIENT_MSG_BURST", "invalid-int")
 	t.Setenv("WS_TICKET_TTL_SECONDS", "invalid-int")
@@ -150,6 +156,8 @@ func TestLoadConfig_DefaultsAndOverrides(t *testing.T) {
 	require.Equal(t, 256, cfg.SendBufferSize)
 	require.Equal(t, 4096, cfg.BroadcastBufferSize)
 	require.Equal(t, 10000, cfg.MaxClients)
+	require.Equal(t, 20, DefaultMaxConnectionsPerUser)
+	require.Equal(t, DefaultMaxConnectionsPerUser, cfg.MaxConnectionsPerUser)
 	require.Equal(t, 120, cfg.WSUpgradeRatePerMinute)
 	require.Equal(t, 10.0, cfg.ClientMsgRateLimit)
 	require.Equal(t, 20, cfg.ClientMsgRateBurst)

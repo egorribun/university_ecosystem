@@ -7,6 +7,7 @@ from fastapi import status
 from starlette.responses import JSONResponse
 
 from app.core.logging import get_logger
+from app.core.versioning import API_V1_PREFIX
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Sequence
@@ -14,6 +15,31 @@ if TYPE_CHECKING:
     from starlette.types import Receive, Scope, Send
 
 logger = get_logger(__name__)
+
+# The WebSocket hub asks here whether a user may join a chat room.  The route
+# answers 403 for "not a participant", so a refused token must look different.
+ROOM_JOIN_CALLBACK_PATH = f"{API_V1_PREFIX}/chat/check-participant"
+
+
+def has_valid_internal_token(
+    headers: dict[bytes, bytes], header_name: str | None, header_token: str | None
+) -> bool:
+    """Whether raw ASGI headers carry the shared internal token."""
+    if not header_name or not header_token:
+        return False
+    provided_bytes = headers.get(header_name.lower().encode())
+    if not provided_bytes:
+        return False
+    try:
+        provided = provided_bytes.decode("latin-1")
+    except (
+        UnicodeDecodeError,
+        ValueError,
+    ):  # RZ-22-01: narrowed — bytes decode errors
+        return False
+    if not provided.isascii() or not header_token.isascii():
+        return False
+    return secrets.compare_digest(provided, header_token)
 
 
 # Converted from BaseHTTPMiddleware to a raw ASGI middleware class to
@@ -100,9 +126,17 @@ class InternalAccessMiddleware:
         if scope["type"] == "websocket":
             await send({"type": "websocket.close", "code": 1008})
             return
+        refused_callback = path == ROOM_JOIN_CALLBACK_PATH
         response = JSONResponse(
-            status_code=status.HTTP_403_FORBIDDEN,
+            status_code=(
+                status.HTTP_401_UNAUTHORIZED
+                if refused_callback
+                else status.HTTP_403_FORBIDDEN
+            ),
             content={"detail": "Internal API access denied"},
+            headers=(
+                {"WWW-Authenticate": "InternalToken"} if refused_callback else None
+            ),
         )
         await response(scope, receive, send)
 
@@ -112,21 +146,7 @@ class InternalAccessMiddleware:
         return client_host in self.allowed_ips
 
     def _has_valid_header_from_scope(self, headers: dict[bytes, bytes]) -> bool:
-        if not self.header_name or not self.header_token:
-            return False
-        provided_bytes = headers.get(self.header_name.lower().encode())
-        if not provided_bytes:
-            return False
-        try:
-            provided = provided_bytes.decode("latin-1")
-        except (
-            UnicodeDecodeError,
-            ValueError,
-        ):  # RZ-22-01: narrowed — bytes decode errors
-            return False
-        if not provided.isascii() or not self.header_token.isascii():
-            return False
-        return secrets.compare_digest(provided, self.header_token)
+        return has_valid_internal_token(headers, self.header_name, self.header_token)
 
     def _make_vary_send(self, send: Send) -> Send:
         """Return a wrapped send that injects Vary: <header_name> on responses."""
