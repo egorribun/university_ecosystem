@@ -201,7 +201,7 @@ async def test_a_record_written_on_a_cut_chain_does_not_move_its_mark(
     assert await _marks(db_session) == before
     assert [(e["event"], e["log_level"], e["positional_args"]) for e in logged] == [
         (
-            "Audit chain head mark left in place (%s): %s/%s",
+            "Audit chain head mark not moved (%s): %s/%s",
             "error",
             (AuditHeadFault.SHORTENED, "grade", "g-1"),
         )
@@ -230,6 +230,92 @@ async def test_a_set_of_events_leaves_only_the_mark_of_a_cut_chain(
     assert (marks[cut][0], marks[cut][1]) == (2, removed[-1].hash)
     assert marks[whole][0] == 3
     assert await _faults(signer, db_session) == [(cut, AuditHeadFault.SHORTENED)]
+
+
+async def test_a_later_write_does_not_bring_back_a_removed_mark(
+    db_session, signer: SecureAuditService
+) -> None:
+    events = await _write(signer, db_session, 3)
+    await _remove(db_session, events[-1])
+    await db_session.execute(delete(AuditChainHead))
+
+    with captured_log_events(audit_service) as logged:
+        written = await _write(signer, db_session, 2, first_minute=5)
+
+    assert _flags(written) == [None, None]
+    assert await _marks(db_session) == {}
+    assert [event["positional_args"] for event in logged] == [
+        (AuditHeadFault.MISSING, "grade", "g-1")
+    ] * 2
+    assert await _faults(signer, db_session) == [(_CHAIN, AuditHeadFault.MISSING)]
+
+
+async def test_a_set_of_events_gives_no_mark_back_to_the_chain_that_lost_it(
+    db_session, signer: SecureAuditService
+) -> None:
+    ids = [UUID(int=1), UUID(int=2), UUID(int=3)]
+    lost, old, new = (("grade", str(aggregate_id)) for aggregate_id in ids)
+    await _write(signer, db_session, 2, chain=lost)
+    await db_session.execute(delete(AuditChainHead))
+    await _write_as_an_older_release(signer, db_session, 1, chain=old)
+
+    await signer.record_domain_events(
+        db_session,
+        event_type="ADDED",
+        aggregate_type="grade",
+        events=[(aggregate_id, {}) for aggregate_id in ids],
+    )
+
+    marks = await _marks(db_session)
+    assert {chain: mark[0] for chain, mark in marks.items()} == {old: 2, new: 1}
+    assert await _faults(signer, db_session) == [(lost, AuditHeadFault.MISSING)]
+
+
+async def test_a_flag_outside_the_chain_does_not_stop_its_mark(
+    db_session, signer: SecureAuditService
+) -> None:
+    await _write_as_an_older_release(signer, db_session, 1)
+    # An outbox row, which any login that may add rows could write.
+    db_session.add(
+        StoredEvent(
+            event_type="NOTIFY",
+            aggregate_type=_CHAIN[0],
+            aggregate_id=_CHAIN[1],
+            payload={},
+            metadata_={"_audit_head_mark": 1},
+            created_at=_at(2),
+        )
+    )
+    await db_session.flush()
+
+    await _write(signer, db_session, first_minute=3)
+
+    assert (await _marks(db_session))[_CHAIN][0] == 2
+
+
+async def test_a_record_does_not_move_an_earlier_mark_that_was_put_back(
+    db_session, signer: SecureAuditService
+) -> None:
+    await _write(signer, db_session)
+    earlier = (await _marks(db_session))[_CHAIN]
+    await _write(signer, db_session, first_minute=1)
+    await _set_mark(
+        db_session,
+        _CHAIN,
+        last_sequence=earlier[0],
+        last_hash=earlier[1],
+        signature=earlier[2],
+    )
+
+    with captured_log_events(audit_service) as logged:
+        written = await _write(signer, db_session, 2, first_minute=5)
+
+    assert _flags(written) == [None, None]
+    assert (await _marks(db_session))[_CHAIN] == earlier
+    assert [event["positional_args"][0] for event in logged] == [
+        AuditHeadFault.OUTDATED
+    ] * 2
+    assert await _faults(signer, db_session) == [(_CHAIN, AuditHeadFault.OUTDATED)]
 
 
 async def test_a_mark_that_does_not_verify_is_reported_and_left(
@@ -521,10 +607,10 @@ async def test_time_travel_reports_an_emptied_chain_and_a_removed_mark(
     assert (replayed, valid) == (2, False)
     assert state is not None
 
-    await _write(signer, db_session, first_minute=2)
-    await _remove(db_session, *(await db_session.scalars(select(StoredEvent))).all())
+    emptied = ("grade", "g-2")
+    await _remove(db_session, *await _write(signer, db_session, 2, chain=emptied))
 
-    assert await signer.reconstruct_state(db_session, *_CHAIN, _at(5)) == (
+    assert await signer.reconstruct_state(db_session, *emptied, _at(5)) == (
         None,
         0,
         False,

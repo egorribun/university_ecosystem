@@ -391,6 +391,11 @@ _DOMAIN_EVENT_SIGNATURE_VERSION = 2
 _HEAD_MARK_KEY = "_audit_head_mark"
 _HEAD_SIGNATURE_PREFIX = "h1:"
 _CHECKPOINT_SIGNATURE_PREFIX = "c1:"
+# Records of a chain that say so. An outbox row cannot: it has no hash.
+_WRITTEN_WITH_MARK = and_(
+    StoredEvent.hash.is_not(None),
+    StoredEvent.metadata_[_HEAD_MARK_KEY].as_string().is_not(None),
+)
 
 # (aggregate_type, aggregate_id) of a chain; (sequence, hash) of one of its records.
 ChainKey = tuple[str, str]
@@ -1005,34 +1010,68 @@ class SecureAuditService:
         aggregate_type: str,
         aggregate_ids: list[str],
     ) -> dict[str, Any]:
+        overtaken = (
+            select(StoredEvent.id)
+            .where(
+                StoredEvent.aggregate_type == AuditChainHead.aggregate_type,
+                StoredEvent.aggregate_id == AuditChainHead.aggregate_id,
+                StoredEvent.sequence_number > AuditChainHead.last_sequence,
+                _WRITTEN_WITH_MARK,
+            )
+            .exists()
+        )
         rows = await db.execute(
-            self._head_query().where(
+            self._head_query()
+            .add_columns(overtaken.label("overtaken"))
+            .where(
                 AuditChainHead.aggregate_type == aggregate_type,
                 AuditChainHead.aggregate_id.in_(aggregate_ids),
             )
         )
         return {row.aggregate_id: row for row in rows.all()}
 
-    def _takes_head_mark(self, head: Any | None) -> bool:
+    async def _lost_marks(
+        self,
+        db: AsyncDatabaseSession,
+        aggregate_type: str,
+        aggregate_ids: list[str],
+    ) -> set[str]:
+        """Of chains without a mark, those with records written with one."""
+        if not aggregate_ids:
+            return set()
+        rows = await db.execute(
+            select(StoredEvent.aggregate_id)
+            .where(
+                StoredEvent.aggregate_type == aggregate_type,
+                StoredEvent.aggregate_id.in_(aggregate_ids),
+                _WRITTEN_WITH_MARK,
+            )
+            .distinct()
+        )
+        return set(rows.scalars().all())
+
+    def _takes_head_mark(
+        self, chain: ChainKey, head: Any | None, *, lost: bool
+    ) -> bool:
         """Whether the next record of a chain takes its head mark with it.
 
-        A mark that does not verify, or whose record the chain no longer holds,
-        stays where it is: writing on must not hide a cut chain.
+        A mark that is gone, does not verify, names a record the chain no longer
+        holds or is older than a record written with one stays as it is: writing
+        on must not hide what verification reports.
         """
         if head is None:
-            return True
-        if not self._head_is_authentic(head):
+            if not lost:
+                return True
+            fault = AuditHeadFault.MISSING
+        elif not self._head_is_authentic(head):
             fault = AuditHeadFault.INVALID_SIGNATURE
         elif not head.held:
             fault = AuditHeadFault.SHORTENED
+        elif head.overtaken:
+            fault = AuditHeadFault.OUTDATED
         else:
             return True
-        logger.error(
-            "Audit chain head mark left in place (%s): %s/%s",
-            fault,
-            head.aggregate_type,
-            head.aggregate_id,
-        )
+        logger.error("Audit chain head mark not moved (%s): %s/%s", fault, *chain)
         return False
 
     async def _store_heads(
@@ -1205,7 +1244,13 @@ class SecureAuditService:
             else 1
         )
         heads = await self._read_heads(db, aggregate_type, [agg_id_str])
-        marked = self._takes_head_mark(heads.get(agg_id_str))
+        head = heads.get(agg_id_str)
+        lost = await self._lost_marks(
+            db, aggregate_type, [agg_id_str] if last_event and not head else []
+        )
+        marked = self._takes_head_mark(
+            (aggregate_type, agg_id_str), head, lost=agg_id_str in lost
+        )
 
         event = self._chained_event(
             prev_hash,
@@ -1240,7 +1285,8 @@ class SecureAuditService:
 
         ``events`` holds ``(aggregate id, payload)`` with distinct ids. The
         locks, the newest records, the head marks, the insert and the move of
-        the marks take one statement each, however many aggregates there are.
+        the marks take one statement each, however many aggregates there are;
+        one more looks at the chains that have records but no mark.
         """
         if not events:
             return
@@ -1289,12 +1335,18 @@ class SecureAuditService:
         )
         newest = {row.aggregate_id: row for row in rows.all()}
         heads = await self._read_heads(db, aggregate_type, ids)
+        lost = await self._lost_marks(
+            db, aggregate_type, [i for i in ids if i in newest and i not in heads]
+        )
 
         chained = []
         marked_records = []
         for aggregate_id, payload in events:
-            last = newest.get(str(aggregate_id))
-            marked = self._takes_head_mark(heads.get(str(aggregate_id)))
+            identity = str(aggregate_id)
+            last = newest.get(identity)
+            marked = self._takes_head_mark(
+                (aggregate_type, identity), heads.get(identity), lost=identity in lost
+            )
             chained.append(
                 self._chained_event(
                     last.hash if last and last.hash else "0" * 64,

@@ -38,10 +38,12 @@ The record and its mark are written in one transaction, under the advisory lock
 that already serialises appends to the chain, so there is no new lock order. A
 set of chains takes its locks in one sorted order, as before.
 
-The record links to the newest record exactly as before. The mark moves to the
-new record only when there is no mark yet, or when the existing one verifies and
-the chain still holds the record it names. Otherwise the mark stays where it is:
-later writes must not hide a shortened chain.
+The record links to the newest record exactly as before. The chain gets its first
+mark when none of its records was written with one. An existing mark moves to the
+new record only when it verifies, the chain still holds the record it names and no
+newer record was written with a mark. Otherwise the record is written without the
+flag and the mark is left as it is, or left missing: later writes must not hide
+what verification reports.
 
 ### Who may write a mark
 
@@ -51,8 +53,9 @@ On PostgreSQL:
   `last_sequence`, `last_hash` and `signature`; no `DELETE`, no `TRUNCATE`
   (`infrastructure/postgres-roles/bootstrap-narrow-grants.sql`).
 - A trigger lets a role that is not a member of the table owner write a row only
-  for a record that **the same transaction** inserted (savepoints included), and
-  only forward.
+  for a record that **the same transaction** wrote (savepoints included), and
+  only forward. Rewriting the delivery columns of an old record counts as
+  writing it; such a mark still needs the signing key to verify.
 - The schema owner is exempt. It marks the existing chains and repairs after an
   incident.
 

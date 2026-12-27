@@ -63,9 +63,10 @@ happened.
 | `invalid_signature` | a mark altered or moved; an instance signed with a key this one does not have | the `AUDIT_LOG_SECRET` list of every instance |
 | `BROKEN chain at event …` | a record altered, a gap, or a removed start | the named event |
 
-After a shortened chain the application keeps writing: new records link to what
-is left, and the mark stays on the removed record, so the chain keeps being
-reported. If the records can be restored from a backup, restore them.
+The application keeps writing to a chain with a fault: new records link to what
+is there, and the mark is left as it is (on the removed record, on the earlier
+record that was put back, or missing), so the chain keeps being reported. If the
+records can be restored from a backup, restore them.
 
 ### Accept an explained fault
 

@@ -766,8 +766,10 @@ async def test_an_event_follows_the_newest_event_of_its_own_aggregate(
     assert event.prev_hash == ("0" * 64 if head is None else f"{head:064d}")
     assert (event.version, event.subject) == (1, "events.added")
     # The head query locks the rows it returns: the head and nothing more.
-    # Then the head mark is read and, the chain having none, written.
-    head_query, mark_query, mark_write = database.statements
+    # Then the head mark is read and, the chain having none, written; before
+    # that, a chain with records is asked whether it had one.
+    head_query, mark_query, *lost_query, mark_write = database.statements
+    assert len(lost_query) == (0 if head is None else 1)
     assert mark_query.column_descriptions[0]["entity"] is AuditChainHead
     assert mark_write.table is AuditChainHead.__table__
     await db_session.delete(event)
