@@ -14,10 +14,14 @@ from app.services.audit_chain_check import METRIC, AuditChainCheck
 from tests import test_audit_chain_heads_postgres as heads
 from tests.test_audit_chain_heads_postgres import _SIGNER, _Stand, _write
 
-# The migrated server of the head mark tests, with its login roles.
+# The migrated server of the head mark tests with its login roles, and their
+# fixtures that keep the run away from the default test database.
 stand = heads.stand
 empty_chains = heads.empty_chains
+clean_database = heads.clean_database
 default_database_guard = heads.default_database_guard
+initialize_database_for_tests = heads.initialize_database_for_tests
+prepare_database = heads.prepare_database
 
 pytestmark = [
     pytest.mark.integration,
