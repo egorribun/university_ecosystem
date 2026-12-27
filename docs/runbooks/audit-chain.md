@@ -36,6 +36,11 @@ it to one replica. It serves the time of the last complete check as
 its other metrics, and logs counts only. A check that fails publishes nothing
 and is repeated after an hour.
 
+The check reads in pages and keeps one entry in memory per chain. On a developer
+machine a million records in 500 000 chains took 110 seconds, and the process
+grew from 133 to 431 MiB: compare the number of chains with the memory limit of
+the worker.
+
 Prometheus judges it ([audit-chain.yaml](../../infrastructure/observability/alerts/audit-chain.yaml));
 Grafana shows the alerts under Alerting. No e-mail is sent.
 
