@@ -63,6 +63,40 @@ const groupChat: Chat = {
   updated_at: "2026-06-01T00:00:00Z",
 }
 
+const testClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+
+/** One of the two messenger dialogs beside the application search. */
+function modalUi(kind: "modal" | "panel", open: boolean, onClose: () => void) {
+  return (
+    <I18nextProvider i18n={createI18nInstance("en")}>
+      <AppShellProvider>
+        <QueryClientProvider client={testClient}>
+          <SearchDialog />
+          {kind === "modal" ? (
+            <NewChatModal
+              open={open}
+              onClose={onClose}
+              onSelect={vi.fn()}
+              onCreateGroup={vi.fn()}
+            />
+          ) : (
+            <GroupInfoPanel
+              open={open}
+              onClose={onClose}
+              chat={groupChat}
+              currentUserId="owner-1"
+              presenceMap={{}}
+              onRename={vi.fn()}
+              onAddMember={vi.fn()}
+              onRemoveMember={vi.fn()}
+            />
+          )}
+        </QueryClientProvider>
+      </AppShellProvider>
+    </I18nextProvider>
+  )
+}
+
 describe("Escape when SearchDialog is open over messenger modals", () => {
   it("closes only SearchDialog when opened over NewChatModal", async () => {
     const user = userEvent.setup()
@@ -140,4 +174,75 @@ describe("Escape when SearchDialog is open over messenger modals", () => {
     await user.keyboard("{Escape}")
     await waitFor(() => expect(onClose).toHaveBeenCalledOnce())
   })
+
+  it("leaves the discard question open when Escape closes a search above it", async () => {
+    const user = userEvent.setup()
+    const onClose = vi.fn()
+    render(modalUi("panel", true, onClose))
+
+    await user.click(screen.getByRole("button", { name: "Rename group" }))
+    const name = screen.getByRole("textbox", { name: "Group name" })
+    await user.clear(name)
+    await user.type(name, "Another name")
+    await user.click(screen.getByRole("button", { name: "Close" }))
+    const question = await screen.findByRole("alertdialog")
+
+    act(() => {
+      fireEvent.keyDown(question, { key: "k", ctrlKey: true })
+    })
+    const search = screen.getByRole("textbox", { name: "Search the application" })
+    await waitFor(() => expect(search).toHaveFocus())
+    await user.keyboard("{Escape}")
+
+    await waitFor(() => expect(search).not.toBeInTheDocument())
+    expect(screen.getByRole("alertdialog")).toBeInTheDocument()
+    expect(onClose).not.toHaveBeenCalled()
+  })
+
+  it.each(["modal", "panel"] as const)(
+    "leaves the %s open when something inside already answered Escape",
+    async (kind) => {
+      const user = userEvent.setup()
+      const onClose = vi.fn()
+      render(modalUi(kind, true, onClose))
+      const dialog = screen.getByRole("dialog")
+
+      const answered = new KeyboardEvent("keydown", {
+        key: "Escape",
+        bubbles: true,
+        cancelable: true,
+      })
+      answered.preventDefault()
+      act(() => {
+        dialog.dispatchEvent(answered)
+      })
+      expect(onClose).not.toHaveBeenCalled()
+
+      await user.keyboard("{Escape}")
+      await waitFor(() => expect(onClose).toHaveBeenCalledOnce())
+    }
+  )
+
+  it.each(["modal", "panel"] as const)(
+    "listens for Escape again when the %s is reopened after closing under a search",
+    async (kind) => {
+      const user = userEvent.setup()
+      const onClose = vi.fn()
+      const view = render(modalUi(kind, true, onClose))
+
+      act(() => {
+        fireEvent.keyDown(screen.getByRole("dialog"), { key: "k", ctrlKey: true })
+      })
+      const search = screen.getByRole("textbox", { name: "Search the application" })
+      await waitFor(() => expect(search).toHaveFocus())
+      view.rerender(modalUi(kind, false, onClose))
+      await user.keyboard("{Escape}")
+      await waitFor(() => expect(search).not.toBeInTheDocument())
+
+      view.rerender(modalUi(kind, true, onClose))
+      await screen.findByRole("dialog")
+      await user.keyboard("{Escape}")
+      await waitFor(() => expect(onClose).toHaveBeenCalledOnce())
+    }
+  )
 })

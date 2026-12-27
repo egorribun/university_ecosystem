@@ -157,15 +157,18 @@ export function NewChatModal({
     if (!open) return
     const handler = (event: globalThis.KeyboardEvent) => {
       if (event.key === "Escape") {
-        // Ignore Escape while another trap is above this modal, unless this modal's own discard prompt is open.
-        if (event.defaultPrevented || (trapPausedRef.current && !asking)) return
+        // Ignore Escape while another trap is above this modal. The modal's own discard
+        // question is one, and it also closes on a key that comes from no other dialog.
+        const from = (event.target as Partial<Element>).closest?.('[role="dialog"]')
+        const elsewhere = Boolean(from) && !containerRef.current?.contains(from!)
+        if (event.defaultPrevented || (trapPausedRef.current && (!asking || elsewhere))) return
         event.preventDefault()
         requestClose()
       }
     }
     document.addEventListener("keydown", handler)
     return () => document.removeEventListener("keydown", handler)
-  }, [open, asking, requestClose])
+  }, [open, asking, containerRef, requestClose])
 
   // reset group-create state when the modal closes so the next
   // open starts clean (DM mode, no name, no selection, no stale search).

@@ -111,15 +111,18 @@ export const GroupInfoPanel = memo(function GroupInfoPanel({
     if (!open) return
     const handler = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
-        // Ignore Escape while another trap is above this panel, unless this panel's own discard prompt is open.
-        if (event.defaultPrevented || (trapPausedRef.current && !asking)) return
+        // Ignore Escape while another trap is above this panel. The panel's own discard
+        // question is one, and it also closes on a key that comes from no other dialog.
+        const from = (event.target as Partial<Element>).closest?.('[role="dialog"]')
+        const elsewhere = Boolean(from) && !containerRef.current?.contains(from!)
+        if (event.defaultPrevented || (trapPausedRef.current && (!asking || elsewhere))) return
         event.preventDefault()
         requestClose()
       }
     }
     document.addEventListener("keydown", handler)
     return () => document.removeEventListener("keydown", handler)
-  }, [open, asking, requestClose])
+  }, [open, asking, containerRef, requestClose])
 
   // Reset transient sub-state when the panel closes.
   useEffect(() => {
