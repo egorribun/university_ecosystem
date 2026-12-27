@@ -6607,174 +6607,6 @@
         ]
       }
     },
-    "/admin/audit": {
-      "get": {
-        "description": "List audit logs with filtering and integrity verification.",
-        "operationId": "list_audit_logs_admin_audit_get",
-        "parameters": [
-          {
-            "in": "query",
-            "name": "limit",
-            "required": false,
-            "schema": {
-              "default": 50,
-              "maximum": 200,
-              "minimum": 1,
-              "title": "Limit",
-              "type": "integer"
-            }
-          },
-          {
-            "in": "query",
-            "name": "offset",
-            "required": false,
-            "schema": {
-              "default": 0,
-              "minimum": 0,
-              "title": "Offset",
-              "type": "integer"
-            }
-          },
-          {
-            "in": "query",
-            "name": "actor_id",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "format": "uuid",
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Actor Id"
-            }
-          },
-          {
-            "in": "query",
-            "name": "subject_id",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "format": "uuid",
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Subject Id"
-            }
-          },
-          {
-            "in": "query",
-            "name": "resource_type",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Resource Type"
-            }
-          },
-          {
-            "in": "query",
-            "name": "action",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Action"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/AuditLogListOut"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "security": [
-          {
-            "OAuth2PasswordBearer": []
-          }
-        ],
-        "summary": "List Audit Logs",
-        "tags": [
-          "admin",
-          "admin-audit"
-        ]
-      }
-    },
-    "/admin/feature-flags": {
-      "get": {
-        "deprecated": true,
-        "description": "List registered flags and their effective read-only evaluations.",
-        "operationId": "list_feature_flags_admin_feature_flags_get",
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/FeatureFlagOut"
-                  },
-                  "title": "Response List Feature Flags Admin Feature Flags Get",
-                  "type": "array"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "401": {
-            "description": "Not authenticated, or the session is invalid or expired"
-          },
-          "403": {
-            "description": "The authenticated user lacks the global admin permission"
-          }
-        },
-        "security": [
-          {
-            "OAuth2PasswordBearer": []
-          }
-        ],
-        "summary": "List Feature Flags",
-        "tags": [
-          "admin",
-          "admin-feature-flags"
-        ]
-      }
-    },
     "/api/v1/admin/audit": {
       "get": {
         "description": "List audit logs with filtering and integrity verification.",
@@ -10073,66 +9905,6 @@
         ]
       }
     },
-    "/api/v1/events/{event_id}/files": {
-      "get": {
-        "description": "Get Event Files",
-        "operationId": "get_event_files_api_v1_events__event_id__files_get",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "event_id",
-            "required": true,
-            "schema": {
-              "anyOf": [
-                {
-                  "format": "uuid",
-                  "type": "string"
-                },
-                {
-                  "type": "integer"
-                }
-              ],
-              "title": "Event Id"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/EventFileOut"
-                  },
-                  "title": "Response Get Event Files Api V1 Events  Event Id  Files Get",
-                  "type": "array"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "security": [
-          {
-            "OAuth2PasswordBearer": []
-          }
-        ],
-        "summary": "Get Event Files",
-        "tags": [
-          "events"
-        ]
-      }
-    },
     "/api/v1/events/{event_id}/files/{filename}": {
       "get": {
         "description": "Download an event file after checking the event's view permission.",
@@ -12746,16 +12518,6 @@
             }
           },
           {
-            "in": "query",
-            "name": "skip_cache",
-            "required": false,
-            "schema": {
-              "default": false,
-              "title": "Skip Cache",
-              "type": "boolean"
-            }
-          },
-          {
             "in": "header",
             "name": "if-none-match",
             "required": false,
@@ -12816,16 +12578,6 @@
               "default": "30d",
               "title": "Period",
               "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "skip_cache",
-            "required": false,
-            "schema": {
-              "default": false,
-              "title": "Skip Cache",
-              "type": "boolean"
             }
           },
           {
@@ -12892,16 +12644,6 @@
             }
           },
           {
-            "in": "query",
-            "name": "skip_cache",
-            "required": false,
-            "schema": {
-              "default": false,
-              "title": "Skip Cache",
-              "type": "boolean"
-            }
-          },
-          {
             "in": "header",
             "name": "if-none-match",
             "required": false,
@@ -12962,16 +12704,6 @@
               "default": "30d",
               "title": "Period",
               "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "skip_cache",
-            "required": false,
-            "schema": {
-              "default": false,
-              "title": "Skip Cache",
-              "type": "boolean"
             }
           },
           {

@@ -164,9 +164,6 @@ import type {
   GetEventApiV1EventsEventIdGetData,
   GetEventApiV1EventsEventIdGetErrors,
   GetEventApiV1EventsEventIdGetResponses,
-  GetEventFilesApiV1EventsEventIdFilesGetData,
-  GetEventFilesApiV1EventsEventIdFilesGetErrors,
-  GetEventFilesApiV1EventsEventIdFilesGetResponses,
   GetGroupsApiV1GroupsGetData,
   GetGroupsApiV1GroupsGetErrors,
   GetGroupsApiV1GroupsGetResponses,
@@ -224,15 +221,9 @@ import type {
   LikeNewsApiV1NewsIdLikePostData,
   LikeNewsApiV1NewsIdLikePostErrors,
   LikeNewsApiV1NewsIdLikePostResponses,
-  ListAuditLogsAdminAuditGetData,
-  ListAuditLogsAdminAuditGetErrors,
-  ListAuditLogsAdminAuditGetResponses,
   ListAuditLogsApiV1AdminAuditGetData,
   ListAuditLogsApiV1AdminAuditGetErrors,
   ListAuditLogsApiV1AdminAuditGetResponses,
-  ListFeatureFlagsAdminFeatureFlagsGetData,
-  ListFeatureFlagsAdminFeatureFlagsGetErrors,
-  ListFeatureFlagsAdminFeatureFlagsGetResponses,
   ListFeatureFlagsApiV1AdminFeatureFlagsGetData,
   ListFeatureFlagsApiV1AdminFeatureFlagsGetErrors,
   ListFeatureFlagsApiV1AdminFeatureFlagsGetResponses,
@@ -444,54 +435,6 @@ export const getRootGet = <ThrowOnError extends boolean = false>(
   (options?.client ?? client).get<GetRootGetResponses, GetRootGetErrors, ThrowOnError>({
     responseType: "json",
     url: "/",
-    ...options,
-  })
-
-/**
- * List Audit Logs
- *
- * List audit logs with filtering and integrity verification.
- */
-export const listAuditLogsAdminAuditGet = <ThrowOnError extends boolean = false>(
-  options?: Options<ListAuditLogsAdminAuditGetData, ThrowOnError>
-): RequestResult<
-  ListAuditLogsAdminAuditGetResponses,
-  ListAuditLogsAdminAuditGetErrors,
-  ThrowOnError
-> =>
-  (options?.client ?? client).get<
-    ListAuditLogsAdminAuditGetResponses,
-    ListAuditLogsAdminAuditGetErrors,
-    ThrowOnError
-  >({
-    responseType: "json",
-    security: [{ scheme: "bearer", type: "http" }],
-    url: "/admin/audit",
-    ...options,
-  })
-
-/**
- * List Feature Flags
- *
- * List registered flags and their effective read-only evaluations.
- *
- * @deprecated
- */
-export const listFeatureFlagsAdminFeatureFlagsGet = <ThrowOnError extends boolean = false>(
-  options?: Options<ListFeatureFlagsAdminFeatureFlagsGetData, ThrowOnError>
-): RequestResult<
-  ListFeatureFlagsAdminFeatureFlagsGetResponses,
-  ListFeatureFlagsAdminFeatureFlagsGetErrors,
-  ThrowOnError
-> =>
-  (options?.client ?? client).get<
-    ListFeatureFlagsAdminFeatureFlagsGetResponses,
-    ListFeatureFlagsAdminFeatureFlagsGetErrors,
-    ThrowOnError
-  >({
-    responseType: "json",
-    security: [{ scheme: "bearer", type: "http" }],
-    url: "/admin/feature-flags",
     ...options,
   })
 
@@ -1930,29 +1873,6 @@ export const updateEventApiV1EventsEventIdPatch = <ThrowOnError extends boolean 
       "Content-Type": "application/json",
       ...options.headers,
     },
-  })
-
-/**
- * Get Event Files
- *
- * Get Event Files
- */
-export const getEventFilesApiV1EventsEventIdFilesGet = <ThrowOnError extends boolean = false>(
-  options: Options<GetEventFilesApiV1EventsEventIdFilesGetData, ThrowOnError>
-): RequestResult<
-  GetEventFilesApiV1EventsEventIdFilesGetResponses,
-  GetEventFilesApiV1EventsEventIdFilesGetErrors,
-  ThrowOnError
-> =>
-  (options.client ?? client).get<
-    GetEventFilesApiV1EventsEventIdFilesGetResponses,
-    GetEventFilesApiV1EventsEventIdFilesGetErrors,
-    ThrowOnError
-  >({
-    responseType: "json",
-    security: [{ scheme: "bearer", type: "http" }],
-    url: "/api/v1/events/{event_id}/files",
-    ...options,
   })
 
 /**

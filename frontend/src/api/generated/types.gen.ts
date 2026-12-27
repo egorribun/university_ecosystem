@@ -3415,88 +3415,6 @@ export type GetRootGetResponses = {
   200: unknown
 }
 
-export type ListAuditLogsAdminAuditGetData = {
-  body?: never
-  path?: never
-  query?: {
-    /**
-     * Limit
-     */
-    limit?: number
-    /**
-     * Offset
-     */
-    offset?: number
-    /**
-     * Actor Id
-     */
-    actor_id?: string | null
-    /**
-     * Subject Id
-     */
-    subject_id?: string | null
-    /**
-     * Resource Type
-     */
-    resource_type?: string | null
-    /**
-     * Action
-     */
-    action?: string | null
-  }
-  url: "/admin/audit"
-}
-
-export type ListAuditLogsAdminAuditGetErrors = {
-  /**
-   * Validation Error
-   */
-  422: HttpValidationError
-}
-
-export type ListAuditLogsAdminAuditGetError =
-  ListAuditLogsAdminAuditGetErrors[keyof ListAuditLogsAdminAuditGetErrors]
-
-export type ListAuditLogsAdminAuditGetResponses = {
-  /**
-   * Successful Response
-   */
-  200: AuditLogListOut
-}
-
-export type ListAuditLogsAdminAuditGetResponse =
-  ListAuditLogsAdminAuditGetResponses[keyof ListAuditLogsAdminAuditGetResponses]
-
-export type ListFeatureFlagsAdminFeatureFlagsGetData = {
-  body?: never
-  path?: never
-  query?: never
-  url: "/admin/feature-flags"
-}
-
-export type ListFeatureFlagsAdminFeatureFlagsGetErrors = {
-  /**
-   * Not authenticated, or the session is invalid or expired
-   */
-  401: unknown
-  /**
-   * The authenticated user lacks the global admin permission
-   */
-  403: unknown
-}
-
-export type ListFeatureFlagsAdminFeatureFlagsGetResponses = {
-  /**
-   * Response List Feature Flags Admin Feature Flags Get
-   *
-   * Successful Response
-   */
-  200: Array<FeatureFlagOut>
-}
-
-export type ListFeatureFlagsAdminFeatureFlagsGetResponse =
-  ListFeatureFlagsAdminFeatureFlagsGetResponses[keyof ListFeatureFlagsAdminFeatureFlagsGetResponses]
-
 export type ListAuditLogsApiV1AdminAuditGetData = {
   body?: never
   path?: never
@@ -5448,40 +5366,6 @@ export type UpdateEventApiV1EventsEventIdPatchResponses = {
 export type UpdateEventApiV1EventsEventIdPatchResponse =
   UpdateEventApiV1EventsEventIdPatchResponses[keyof UpdateEventApiV1EventsEventIdPatchResponses]
 
-export type GetEventFilesApiV1EventsEventIdFilesGetData = {
-  body?: never
-  path: {
-    /**
-     * Event Id
-     */
-    event_id: string | number
-  }
-  query?: never
-  url: "/api/v1/events/{event_id}/files"
-}
-
-export type GetEventFilesApiV1EventsEventIdFilesGetErrors = {
-  /**
-   * Validation Error
-   */
-  422: HttpValidationError
-}
-
-export type GetEventFilesApiV1EventsEventIdFilesGetError =
-  GetEventFilesApiV1EventsEventIdFilesGetErrors[keyof GetEventFilesApiV1EventsEventIdFilesGetErrors]
-
-export type GetEventFilesApiV1EventsEventIdFilesGetResponses = {
-  /**
-   * Response Get Event Files Api V1 Events  Event Id  Files Get
-   *
-   * Successful Response
-   */
-  200: Array<EventFileOut>
-}
-
-export type GetEventFilesApiV1EventsEventIdFilesGetResponse =
-  GetEventFilesApiV1EventsEventIdFilesGetResponses[keyof GetEventFilesApiV1EventsEventIdFilesGetResponses]
-
 export type DownloadEventFileApiV1EventsEventIdFilesFilenameGetData = {
   body?: never
   path: {
@@ -7100,10 +6984,6 @@ export type AttendanceSummaryApiV1StatsAttendanceGetData = {
      * Period
      */
     period?: string
-    /**
-     * Skip Cache
-     */
-    skip_cache?: boolean
   }
   url: "/api/v1/stats/attendance"
 }
@@ -7139,10 +7019,6 @@ export type GradeSummaryApiV1StatsGradesGetData = {
      * Period
      */
     period?: string
-    /**
-     * Skip Cache
-     */
-    skip_cache?: boolean
   }
   url: "/api/v1/stats/grades"
 }
@@ -7178,10 +7054,6 @@ export type ParticipationSummaryApiV1StatsParticipationGetData = {
      * Period
      */
     period?: string
-    /**
-     * Skip Cache
-     */
-    skip_cache?: boolean
   }
   url: "/api/v1/stats/participation"
 }
@@ -7217,10 +7089,6 @@ export type StatsSummaryApiV1StatsSummaryGetData = {
      * Period
      */
     period?: string
-    /**
-     * Skip Cache
-     */
-    skip_cache?: boolean
   }
   url: "/api/v1/stats/summary"
 }

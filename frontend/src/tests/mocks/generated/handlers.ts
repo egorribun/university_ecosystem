@@ -2185,58 +2185,6 @@ export const handlers = [
         : body;
     return respondWithGeneratedStatus(responseJson, init);
   }),
-  http.get(`${baseURL}/admin/audit`, async ({ request }) => {
-    const shouldEchoRequestBody = false;
-    let requestJson = null;
-    if (shouldEchoRequestBody && ["post", "put", "patch"].includes("get")) {
-      try {
-        requestJson = await request.clone().json();
-      } catch (e) {
-        requestJson = null;
-      }
-    }
-
-    const resultArray = [
-      [await getListAuditLogsAdminAuditGet200Response(), { status: 200 }],
-      [await getListAuditLogsAdminAuditGet422Response(), { status: 422 }],
-    ] as [any, { status: number }][];
-
-    const [body, init] =
-      resultArray[next(`get /admin/audit`) % resultArray.length];
-    const responseJson =
-      requestJson && body && typeof body === "object" && !Array.isArray(body)
-        ? { ...body, ...requestJson }
-        : body;
-    return respondWithGeneratedStatus(responseJson, init);
-  }),
-  http.get(`${baseURL}/admin/feature-flags`, async ({ request }) => {
-    const shouldEchoRequestBody = false;
-    let requestJson = null;
-    if (shouldEchoRequestBody && ["post", "put", "patch"].includes("get")) {
-      try {
-        requestJson = await request.clone().json();
-      } catch (e) {
-        requestJson = null;
-      }
-    }
-
-    const resultArray = [
-      [
-        await getListFeatureFlagsAdminFeatureFlagsGet200Response(),
-        { status: 200 },
-      ],
-      [undefined, { status: 401 }],
-      [undefined, { status: 403 }],
-    ] as [any, { status: number }][];
-
-    const [body, init] =
-      resultArray[next(`get /admin/feature-flags`) % resultArray.length];
-    const responseJson =
-      requestJson && body && typeof body === "object" && !Array.isArray(body)
-        ? { ...body, ...requestJson }
-        : body;
-    return respondWithGeneratedStatus(responseJson, init);
-  }),
   http.get(`${baseURL}/health/live`, async ({ request }) => {
     const shouldEchoRequestBody = false;
     let requestJson = null;
@@ -2659,38 +2607,6 @@ export const handlers = [
     const [body, init] =
       resultArray[
         next(`get /api/v1/chats/:chatId/messages`) % resultArray.length
-      ];
-    const responseJson =
-      requestJson && body && typeof body === "object" && !Array.isArray(body)
-        ? { ...body, ...requestJson }
-        : body;
-    return respondWithGeneratedStatus(responseJson, init);
-  }),
-  http.get(`${baseURL}/api/v1/events/:eventId/files`, async ({ request }) => {
-    const shouldEchoRequestBody = false;
-    let requestJson = null;
-    if (shouldEchoRequestBody && ["post", "put", "patch"].includes("get")) {
-      try {
-        requestJson = await request.clone().json();
-      } catch (e) {
-        requestJson = null;
-      }
-    }
-
-    const resultArray = [
-      [
-        await getGetEventFilesApiV1EventsEventIdFilesGet200Response(),
-        { status: 200 },
-      ],
-      [
-        await getGetEventFilesApiV1EventsEventIdFilesGet422Response(),
-        { status: 422 },
-      ],
-    ] as [any, { status: number }][];
-
-    const [body, init] =
-      resultArray[
-        next(`get /api/v1/events/:eventId/files`) % resultArray.length
       ];
     const responseJson =
       requestJson && body && typeof body === "object" && !Array.isArray(body)
@@ -3941,117 +3857,6 @@ export const handlers = [
 
 export function getGetRootGet200Response() {
   return null;
-}
-
-export function getListAuditLogsAdminAuditGet200Response() {
-  return {
-    items: (() => {
-      const arrayMin = 1;
-      const arrayMax = MAX_ARRAY_LENGTH;
-      const safeMin = Math.min(arrayMin, arrayMax);
-      return [
-        ...new Array(faker.number.int({ min: safeMin, max: arrayMax })).keys(),
-      ].map((_) => ({
-        action: faker.lorem.words(),
-        actor_name: faker.helpers.arrayElement([faker.lorem.words(), null]),
-        actor_user_id: faker.helpers.arrayElement([faker.string.uuid(), null]),
-        authenticated_fields: (() => {
-          const arrayMin = 1;
-          const arrayMax = MAX_ARRAY_LENGTH;
-          const safeMin = Math.min(arrayMin, arrayMax);
-          return [
-            ...new Array(
-              faker.number.int({ min: safeMin, max: arrayMax }),
-            ).keys(),
-          ].map((_) => faker.lorem.words());
-        })(),
-        context: faker.helpers.arrayElement([{}, null]),
-        created_at: faker.date.anytime().toISOString(),
-        id: faker.string.uuid(),
-        ip_address: faker.helpers.arrayElement([faker.lorem.words(), null]),
-        is_valid: faker.datatype.boolean(),
-        resource_id: faker.helpers.arrayElement([faker.lorem.words(), null]),
-        resource_type: faker.lorem.words(),
-        signature_scheme: faker.helpers.arrayElement([
-          "canonical_v2",
-          "legacy_json_array_v1",
-          "legacy_pipe_v1",
-          "invalid",
-          "unsigned",
-        ]),
-        subject_name: faker.helpers.arrayElement([faker.lorem.words(), null]),
-        subject_user_id: faker.helpers.arrayElement([
-          faker.string.uuid(),
-          null,
-        ]),
-        unauthenticated_fields: (() => {
-          const arrayMin = 1;
-          const arrayMax = MAX_ARRAY_LENGTH;
-          const safeMin = Math.min(arrayMin, arrayMax);
-          return [
-            ...new Array(
-              faker.number.int({ min: safeMin, max: arrayMax }),
-            ).keys(),
-          ].map((_) => faker.lorem.words());
-        })(),
-        user_agent: faker.helpers.arrayElement([faker.lorem.words(), null]),
-      }));
-    })(),
-    total: faker.number.int(),
-  };
-}
-
-export function getListAuditLogsAdminAuditGet422Response() {
-  return {
-    detail: (() => {
-      const arrayMin = 1;
-      const arrayMax = MAX_ARRAY_LENGTH;
-      const safeMin = Math.min(arrayMin, arrayMax);
-      return [
-        ...new Array(faker.number.int({ min: safeMin, max: arrayMax })).keys(),
-      ].map((_) => ({
-        ctx: {},
-        input: null,
-        loc: (() => {
-          const arrayMin = 1;
-          const arrayMax = MAX_ARRAY_LENGTH;
-          const safeMin = Math.min(arrayMin, arrayMax);
-          return [
-            ...new Array(
-              faker.number.int({ min: safeMin, max: arrayMax }),
-            ).keys(),
-          ].map((_) =>
-            faker.helpers.arrayElement([
-              faker.lorem.words(),
-              faker.number.int(),
-            ]),
-          );
-        })(),
-        msg: faker.lorem.words(),
-        type: faker.lorem.words(),
-      }));
-    })(),
-  };
-}
-
-export function getListFeatureFlagsAdminFeatureFlagsGet200Response() {
-  return (() => {
-    const arrayMin = 1;
-    const arrayMax = MAX_ARRAY_LENGTH;
-    const safeMin = Math.min(arrayMin, arrayMax);
-    return [
-      ...new Array(faker.number.int({ min: safeMin, max: arrayMax })).keys(),
-    ].map((_) => ({
-      config_path: faker.lorem.words(),
-      default: faker.datatype.boolean(),
-      description: faker.lorem.words(),
-      enabled: faker.datatype.boolean(),
-      evaluation_reason: faker.lorem.words(),
-      management: faker.lorem.words(),
-      name: faker.person.fullName(),
-      provider: faker.lorem.words(),
-    }));
-  })();
 }
 
 export function getListAuditLogsApiV1AdminAuditGet200Response() {
@@ -7905,59 +7710,6 @@ export function getUpdateEventApiV1EventsEventIdPatch200Response() {
 }
 
 export function getUpdateEventApiV1EventsEventIdPatch422Response() {
-  return {
-    detail: (() => {
-      const arrayMin = 1;
-      const arrayMax = MAX_ARRAY_LENGTH;
-      const safeMin = Math.min(arrayMin, arrayMax);
-      return [
-        ...new Array(faker.number.int({ min: safeMin, max: arrayMax })).keys(),
-      ].map((_) => ({
-        ctx: {},
-        input: null,
-        loc: (() => {
-          const arrayMin = 1;
-          const arrayMax = MAX_ARRAY_LENGTH;
-          const safeMin = Math.min(arrayMin, arrayMax);
-          return [
-            ...new Array(
-              faker.number.int({ min: safeMin, max: arrayMax }),
-            ).keys(),
-          ].map((_) =>
-            faker.helpers.arrayElement([
-              faker.lorem.words(),
-              faker.number.int(),
-            ]),
-          );
-        })(),
-        msg: faker.lorem.words(),
-        type: faker.lorem.words(),
-      }));
-    })(),
-  };
-}
-
-export function getGetEventFilesApiV1EventsEventIdFilesGet200Response() {
-  return (() => {
-    const arrayMin = 1;
-    const arrayMax = MAX_ARRAY_LENGTH;
-    const safeMin = Math.min(arrayMin, arrayMax);
-    return [
-      ...new Array(faker.number.int({ min: safeMin, max: arrayMax })).keys(),
-    ].map((_) => ({
-      created_at: faker.helpers.arrayElement([
-        faker.date.anytime().toISOString(),
-        null,
-      ]),
-      description: faker.helpers.arrayElement([faker.lorem.words(), null]),
-      event_id: faker.string.uuid(),
-      file_url: faker.internet.url(),
-      id: faker.string.uuid(),
-    }));
-  })();
-}
-
-export function getGetEventFilesApiV1EventsEventIdFilesGet422Response() {
   return {
     detail: (() => {
       const arrayMin = 1;
