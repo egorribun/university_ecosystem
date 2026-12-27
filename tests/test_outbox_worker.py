@@ -1,6 +1,9 @@
 import asyncio
 import contextlib
 import uuid
+from datetime import UTC, datetime
+from types import SimpleNamespace
+from typing import Any
 from unittest.mock import AsyncMock, patch
 
 import pytest
@@ -1037,3 +1040,35 @@ async def test_listener_reconnects_only_for_connection_loss(
             "execute:first",
             "close:first",
         ]
+
+
+@pytest.mark.asyncio
+async def test_a_stop_request_leaves_the_rest_of_the_batch_for_the_next_run(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    worker = OutboxWorker()
+    claimed = [
+        SimpleNamespace(
+            id=uuid.uuid4(),
+            event_type="shutdown.probe",
+            error_count=0,
+            created_at=datetime.now(UTC),
+        )
+        for _ in range(3)
+    ]
+    dispatched: list[uuid.UUID] = []
+
+    async def fetch() -> tuple[list[Any], int]:
+        return claimed, len(claimed)
+
+    async def dispatch(event: Any) -> int:
+        dispatched.append(event.id)
+        await worker.stop()
+        return 0
+
+    monkeypatch.setattr(worker, "_fetch_batch", fetch)
+    monkeypatch.setattr(worker, "_process_claimed_event", dispatch)
+
+    await worker.process_batch()
+
+    assert dispatched == [claimed[0].id]
