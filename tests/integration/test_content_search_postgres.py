@@ -485,3 +485,61 @@ async def test_the_excerpt_keeps_what_the_author_typed_between_angle_brackets(
     assert hit.summary.replace(MARK_OPEN, "").replace(MARK_CLOSE, "") == typed
     assert f"{MARK_OPEN}Обобщения{MARK_CLOSE}" in hit.summary
     await db.rollback()
+
+
+# The word asked for is not a part of the word written: only the search words,
+# rebuilt by the trigger on the edit, can match them.
+@pytest.mark.parametrize(
+    ("column", "written", "asked"),
+    [
+        ("title", "Олимпиады", "олимпиада"),
+        ("title_en", "Scholarship", "scholarships"),
+        ("content", "Олимпиады", "олимпиада"),
+        ("content_en", "Scholarship", "scholarships"),
+    ],
+)
+async def test_an_edited_news_text_is_searched_by_its_new_words(
+    session_of: Callable[..., AsyncSession], column: str, written: str, asked: str
+) -> None:
+    db = session_of()
+    item = News(id=_id(93), title="Объявление", content="Текст")
+    db.add(item)
+    await db.flush()
+    assert await _news(db, asked) == []
+
+    setattr(item, column, written)
+    await db.flush()
+
+    assert await _news(db, asked) == [93]
+    await db.rollback()
+
+
+async def test_a_title_word_comes_before_a_newer_text_word(
+    session_of: Callable[..., AsyncSession],
+) -> None:
+    db = session_of()
+    # Written first and newer: neither age nor the order of the rows helps.
+    db.add(
+        News(
+            id=_id(94),
+            title="Объявление",
+            content="Открыта астрономия",
+            created_at=_NOW,
+        )
+    )
+    await db.flush()
+    db.add(
+        News(
+            id=_id(95),
+            title="Астрономия",
+            content="Текст",
+            created_at=_NOW - dt.timedelta(days=30),
+        )
+    )
+    await db.flush()
+
+    assert await _news(db, "астрономия") == [95, 94]
+    # The order is that of the matches, however the database joins the page.
+    await db.execute(sa.text("SET LOCAL enable_nestloop = off"))
+    assert await _news(db, "астрономия") == [95, 94]
+    await db.rollback()
