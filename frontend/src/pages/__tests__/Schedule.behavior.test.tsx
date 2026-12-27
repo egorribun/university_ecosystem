@@ -109,6 +109,7 @@ const {
       hiddenWeekdays: [] as number[],
       resetPreferences: vi.fn(),
       setWeekOffset: vi.fn(),
+      toggleWeekday: vi.fn(),
     },
     urlState: {
       params: {} as { w?: number; lesson?: string; group?: string },
@@ -219,7 +220,11 @@ vi.mock("@/hooks/useScheduleKeyboardNav", () => ({
 vi.mock("@/stores/scheduleUIStore", () => ({
   useWeekOffset: () => uiState.weekOffset,
   useScheduleDisplayPreferences: () => ({ showPastLessons: uiState.showPastLessons }),
-  useScheduleUIActions: () => ({ resetPreferences: uiState.resetPreferences }),
+  useScheduleUIActions: () => ({
+    resetPreferences: uiState.resetPreferences,
+    setWeekOffset: uiState.setWeekOffset,
+    toggleWeekday: uiState.toggleWeekday,
+  }),
   useHiddenWeekdays: () => uiState.hiddenWeekdays,
   useScheduleUIStore: (
     select: (state: { weekOffset: number; setWeekOffset: (offset: number) => void }) => unknown
@@ -500,6 +505,7 @@ describe("Schedule page behavior", () => {
     uiState.showPastLessons = true
     uiState.hiddenWeekdays = []
     uiState.setWeekOffset.mockClear()
+    uiState.toggleWeekday.mockClear()
     urlState.params = {}
     urlState.setParam.mockClear()
     mediaState.mobile = false

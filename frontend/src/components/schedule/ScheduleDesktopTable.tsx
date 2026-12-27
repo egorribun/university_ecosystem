@@ -35,6 +35,8 @@ type ScheduleDesktopTableProps = Pick<
   onDeleteLesson: (id: string) => void
   /** Lesson note indicators.: non-optional — default empty Map at source */
   notesMap: Map<string, boolean>
+  /** Selected weekday index (0 = Monday, 6 = Sunday) */
+  selectedDayIdx?: number
 }
 
 export const ScheduleDesktopTable = memo(function ScheduleDesktopTable({
@@ -54,6 +56,7 @@ export const ScheduleDesktopTable = memo(function ScheduleDesktopTable({
   currentLesson,
   currentProgress,
   notesMap,
+  selectedDayIdx,
 }: ScheduleDesktopTableProps) {
   const { t } = useTranslation(["schedule", "common"])
   const { openDialog, setAddDay } = useSchedulePage()
@@ -138,9 +141,11 @@ export const ScheduleDesktopTable = memo(function ScheduleDesktopTable({
               return (
                 <div
                   key={day}
+                  id={`sched-day-col-${idx}`}
                   role="columnheader"
                   aria-colindex={colI + 2}
                   aria-current={isTodayCol ? "date" : undefined}
+                  aria-selected={selectedDayIdx === idx ? "true" : undefined}
                   className={cn(
                     "sched-column-item sched-sticky-header sched-day-snap flex items-center justify-center gap-2 border-b px-3 py-3 text-sm font-semibold",
                     isTodayCol && "sched-today-header"
