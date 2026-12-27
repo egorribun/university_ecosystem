@@ -142,7 +142,7 @@ describe("Feedback primitives", () => {
   })
 
   it("renders chips, avatars, and circular progress with forwarded props", () => {
-    render(
+    const { container } = render(
       <>
         <Chip label="Default" />
         <Chip label="Success" color="success" data-testid="success-chip" />
@@ -152,8 +152,8 @@ describe("Feedback primitives", () => {
           alt="Profile avatar"
           imgProps={{ loading: "lazy", decoding: "async" }}
         />
-        <CircularProgress size={32} className="custom-progress" />
-        <CircularProgress size={18} color="inherit" className="inherit-progress" />
+        <CircularProgress size={32} />
+        <CircularProgress size={18} color="inherit" />
       </>
     )
 
@@ -165,10 +165,13 @@ describe("Feedback primitives", () => {
       "/avatar.png"
     )
     expect(screen.getByRole("img", { name: "Profile avatar" })).toHaveAttribute("loading", "lazy")
-    expect(document.querySelector(".custom-progress")).toHaveAttribute("width", "32")
-    expect(document.querySelector(".custom-progress")).toHaveClass("text-brand")
-    expect(document.querySelector(".inherit-progress")).toHaveClass("text-current")
-    expect(document.querySelector(".inherit-progress")).not.toHaveClass("text-brand")
+    const spinners = container.querySelectorAll("svg")
+    expect(spinners).toHaveLength(2)
+    expect(spinners[0]).toHaveAttribute("width", "32")
+    expect(spinners[0]).toHaveClass("text-brand")
+    expect(spinners[1]).toHaveAttribute("width", "18")
+    expect(spinners[1]).toHaveClass("text-current")
+    expect(spinners[1]).not.toHaveClass("text-brand")
   })
 
   it("renders skeleton variants and normalizes numeric dimensions", () => {

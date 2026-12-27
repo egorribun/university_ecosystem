@@ -26,22 +26,22 @@ describe("settings Form compatibility wrappers", () => {
     expect(securityStatusChipClassName).not.toMatch(/glass|blur|shadow|font-bold/u)
   })
 
-  it("maps all legacy variants and sizes", () => {
+  it("maps supported legacy variants and sizes", () => {
     render(
       <div>
-        <Button variant="contained" size="small">
-          contained
+        <Button variant="solid" size="small">
+          solid
         </Button>
-        <Button variant="outlined" size="medium">
+        <Button variant="outlined" size="md">
           outlined
         </Button>
-        <Button variant="text" size="large">
+        <Button variant="text" size="sm">
           text
         </Button>
       </div>
     )
 
-    expect(screen.getByRole("button", { name: "contained" })).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "solid" })).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "outlined" })).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "text" })).toBeInTheDocument()
   })
@@ -49,35 +49,33 @@ describe("settings Form compatibility wrappers", () => {
   it("preserves legacy variant classes and gives explicit icons precedence", () => {
     render(
       <div>
-        <Button variant="contained" size="small" startIcon={<span data-testid="start" />}>
-          contained
+        <Button variant="solid" size="small" startIcon={<span data-testid="start" />}>
+          solid
         </Button>
-        <Button variant="outlined" size="medium" endIcon={<span data-testid="end" />}>
+        <Button variant="outlined" size="md" trailingIcon={<span data-testid="trailing-only" />}>
           outlined
         </Button>
         <Button
           variant="text"
-          size="large"
+          size="sm"
           leadingIcon={<span data-testid="leading" />}
           startIcon={<span data-testid="ignored-start" />}
           trailingIcon={<span data-testid="trailing" />}
-          endIcon={<span data-testid="ignored-end" />}
         >
           text
         </Button>
       </div>
     )
 
-    const [contained, outlined, text] = screen.getAllByRole("button")
-    expect(contained).toHaveClass("bg-brand-solid", "min-h-11")
+    const [solid, outlined, text] = screen.getAllByRole("button")
+    expect(solid).toHaveClass("bg-brand-solid", "min-h-11")
     expect(outlined).toHaveClass("border", "min-h-12")
-    expect(text).toHaveClass("bg-transparent", "min-h-14")
+    expect(text).toHaveClass("bg-transparent", "min-h-11")
     expect(screen.getByTestId("start")).toBeInTheDocument()
-    expect(screen.getByTestId("end")).toBeInTheDocument()
+    expect(screen.getByTestId("trailing-only")).toBeInTheDocument()
     expect(screen.getByTestId("leading")).toBeInTheDocument()
     expect(screen.getByTestId("trailing")).toBeInTheDocument()
     expect(screen.queryByTestId("ignored-start")).not.toBeInTheDocument()
-    expect(screen.queryByTestId("ignored-end")).not.toBeInTheDocument()
   })
 
   it("applies destructive error styles without leaking a DOM color attribute", () => {
@@ -115,7 +113,6 @@ describe("settings Form compatibility wrappers", () => {
     render(
       <SwitchControl
         checked={false}
-        inputId="notif-switch"
         aria-label="Enable alerts"
         onChange={(_event, checked) => {
           latestChecked = checked

@@ -13,7 +13,7 @@ import {
 
 /**
  * Width caps by `maxWidth`; every dialog is centred and never wider than its
- * cap. The steps follow MUI's xs-xl intent at calmer sizes: `xs` for a short
+ * cap. The steps follow MUI's xs-lg intent at calmer sizes: `xs` for a short
  * detail (achievement, QR), `sm`/`md` for small forms and pickers, `lg` for
  * the two-column create/edit forms (news, events).
  */
@@ -22,7 +22,6 @@ const DIALOG_MAX_WIDTH: Readonly<Record<string, string>> = {
   sm: "max-w-[30rem]",
   md: "max-w-[40rem]",
   lg: "max-w-[52rem]",
-  xl: "max-w-[64rem]",
 }
 
 // A11Y-65-01: Added useFocusTrap — traps Tab inside dialog, Escape calls onClose
@@ -114,21 +113,16 @@ export function Dialog({
 
 export function DialogTitle({
   children,
-  className,
   id,
 }: {
   children: React.ReactNode
-  className?: string
   // Optional id for aria-labelledby wiring from parent Dialog.
   id?: string
 }) {
   return (
     <h2
       id={id}
-      className={cn(
-        "px-6 pt-6 pb-3 text-lg font-semibold tracking-tight text-text-primary border-b border-border-subtle",
-        className
-      )}
+      className="px-6 pt-6 pb-3 text-lg font-semibold tracking-tight text-text-primary border-b border-border-subtle"
     >
       {children}
     </h2>
