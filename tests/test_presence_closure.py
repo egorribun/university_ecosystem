@@ -114,7 +114,6 @@ async def test_presence_pubsub_initialize_from_shared_redis_and_fallback() -> No
         presence_pubsub_enabled=True,
         cache_redis_url="redis://presence",
         presence_pubsub_channel="presence:updates",
-        redis_pool_size=4,
     )
     with (
         patch.object(presence, "settings", settings),
@@ -155,7 +154,7 @@ async def test_presence_pubsub_initialize_from_shared_redis_and_fallback() -> No
         await fallback.initialize()
     assert fallback._redis is fallback_redis
     from_url.assert_called_once_with(
-        "redis://presence", decode_responses=True, max_connections=4
+        "redis://presence", decode_responses=True, max_connections=20
     )
     logger.warning.assert_called_once_with(
         "Failed to share Redis client for presence pub/sub: %s",

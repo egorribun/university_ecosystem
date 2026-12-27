@@ -298,7 +298,7 @@ class RedisCache(BaseCache):
                     socket_timeout=5.0,
                     socket_connect_timeout=5.0,
                     retry_on_timeout=True,
-                    max_connections=getattr(settings, "redis_pool_size", 20),
+                    max_connections=20,
                 )
         return cast("Redis[Any]", self._client)
 

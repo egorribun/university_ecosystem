@@ -148,7 +148,7 @@ class PresencePubSub:
                 self._redis = Redis.from_url(
                     settings.cache_redis_url,
                     decode_responses=True,
-                    max_connections=getattr(settings, "redis_pool_size", 20),
+                    max_connections=20,
                 )
                 self._owns_redis = True
         if self._redis:
