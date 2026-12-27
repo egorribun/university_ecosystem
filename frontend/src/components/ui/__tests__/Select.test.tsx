@@ -145,14 +145,6 @@ describe("Select — rendering & ARIA", () => {
     expect(screen.queryByRole("listbox")).not.toBeInTheDocument()
   })
 
-  it("forwards aria-label to both the trigger and the open listbox", () => {
-    renderSelect({ "aria-label": "Fruit picker" })
-    const btn = trigger()
-    expect(btn).toHaveAttribute("aria-label", "Fruit picker")
-    fireEvent.click(btn)
-    expect(screen.getByRole("listbox")).toHaveAttribute("aria-label", "Fruit picker")
-  })
-
   it("forwards aria-labelledby to the open listbox", () => {
     render(
       <>
@@ -169,9 +161,10 @@ describe("Select — rendering & ARIA", () => {
   it("preserves the caller's accessible description across opening and updates", () => {
     const view = render(
       <>
+        <span id="role-label">Role</span>
         <p id="role-help">Teacher and admin roles require an invitation.</p>
         <p id="role-error">Choose a role.</p>
-        <Select options={OPTIONS} aria-label="Role" aria-describedby="role-help" />
+        <Select options={OPTIONS} aria-labelledby="role-label" aria-describedby="role-help" />
       </>
     )
     expect(trigger()).toHaveAccessibleDescription("Teacher and admin roles require an invitation.")
@@ -180,16 +173,21 @@ describe("Select — rendering & ARIA", () => {
 
     view.rerender(
       <>
+        <span id="role-label">Role</span>
         <p id="role-help">Teacher and admin roles require an invitation.</p>
         <p id="role-error">Choose a role.</p>
-        <Select options={OPTIONS} aria-label="Role" aria-describedby="role-help role-error" />
+        <Select
+          options={OPTIONS}
+          aria-labelledby="role-label"
+          aria-describedby="role-help role-error"
+        />
       </>
     )
     expect(trigger()).toHaveAccessibleDescription(
       "Teacher and admin roles require an invitation. Choose a role."
     )
 
-    view.rerender(<Select options={OPTIONS} aria-label="Role" />)
+    view.rerender(<Select options={OPTIONS} aria-labelledby="role-label" />)
     expect(trigger()).not.toHaveAttribute("aria-describedby")
   })
 
@@ -199,11 +197,6 @@ describe("Select — rendering & ARIA", () => {
     const options = screen.getAllByRole("option")
     expect(options[2]!).toHaveAttribute("aria-selected", "true")
     expect(options[0]!).toHaveAttribute("aria-selected", "false")
-  })
-
-  it("applies the error variant styling", () => {
-    renderSelect({ error: true })
-    expect(trigger().className).toContain("border-error-text")
   })
 
   it("keeps trigger, listbox, and option identifiers stable across an id change", () => {
@@ -235,8 +228,6 @@ describe("Select — rendering & ARIA", () => {
     view.rerender(<Select id="sel" options={OPTIONS} />)
     expect(trigger().className).toContain("border-(--input-border) bg-surface")
     expect(trigger().className).toContain("text-text-tertiary")
-    view.rerender(<Select id="sel" options={OPTIONS} error />)
-    expect(trigger().className).toContain("border-error-text bg-error-bg")
 
     view.rerender(<Select id="sel" options={OPTIONS} value="apple" />)
     fireEvent.click(trigger())

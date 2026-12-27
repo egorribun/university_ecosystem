@@ -21,8 +21,8 @@ afterEach(() => {
 })
 
 describe("Dialog mutation contracts", () => {
-  it("keeps the default and explicit size classes observable", async () => {
-    const view = render(
+  it("keeps the default md size classes observable", async () => {
+    render(
       <Dialog open onClose={vi.fn()} title="Default size">
         body
       </Dialog>
@@ -51,24 +51,6 @@ describe("Dialog mutation contracts", () => {
     expect(defaultDialog.className).not.toMatch(/glass|backdrop-blur|ring-white/)
     expect(defaultDialog).not.toHaveClass("h-dvh")
     expect(defaultDialog).not.toHaveAttribute("aria-describedby")
-
-    view.rerender(
-      <Dialog open onClose={vi.fn()} title="Small size" size="sm">
-        body
-      </Dialog>
-    )
-    expect(await screen.findByRole("dialog", { name: "Small size" })).toHaveClass(
-      "sm:max-w-[24rem]"
-    )
-
-    view.rerender(
-      <Dialog open onClose={vi.fn()} title="Large size" size="lg">
-        body
-      </Dialog>
-    )
-    expect(await screen.findByRole("dialog", { name: "Large size" })).toHaveClass(
-      "sm:max-w-[42rem]"
-    )
   })
 
   it("preserves full-screen mobile classes and custom body/footer geometry", async () => {
@@ -115,7 +97,7 @@ describe("Dialog mutation contracts", () => {
     )
   })
 
-  it("passes the default focus callback and preserves an explicit false policy", async () => {
+  it("passes the default focus callback to the focus trap", async () => {
     render(
       <Dialog open onClose={vi.fn()} title="Focus callback">
         content
@@ -126,17 +108,6 @@ describe("Dialog mutation contracts", () => {
     expect(focusTrap.options?.allowOutsideClick).toBe(true)
     expect(focusTrap.options?.initialFocus).toBeTypeOf("function")
     expect((focusTrap.options?.initialFocus as () => unknown)()).toBe(defaultClose)
-
-    cleanup()
-    focusTrap.options = null
-    render(
-      <Dialog open onClose={vi.fn()} title="No initial focus" initialFocus={false}>
-        content
-      </Dialog>
-    )
-    await screen.findByRole("dialog", { name: "No initial focus" })
-    const secondOptions = focusTrap.options as Record<string, unknown> | null
-    expect(secondOptions?.initialFocus).toBe(false)
   })
 
   it("creates one portal root, keeps it stable across rerenders, and removes it on unmount", async () => {
@@ -181,20 +152,13 @@ describe("Dialog mutation contracts", () => {
 
   it("updates labelled and described references when content is added after mount", async () => {
     const view = render(
-      <Dialog open onClose={vi.fn()} ariaLabel="Untitled">
-        content
-      </Dialog>
-    )
-    const dialog = await screen.findByRole("dialog", { name: "Untitled" })
-    expect(dialog).not.toHaveAttribute("aria-labelledby")
-    expect(dialog).not.toHaveAttribute("aria-describedby")
-
-    view.rerender(
       <Dialog open onClose={vi.fn()}>
         content
       </Dialog>
     )
-    expect(await screen.findByRole("dialog", { name: "Close" })).toBeInTheDocument()
+    const dialog = await screen.findByRole("dialog", { name: "Close" })
+    expect(dialog).not.toHaveAttribute("aria-labelledby")
+    expect(dialog).not.toHaveAttribute("aria-describedby")
 
     view.rerender(
       <Dialog open onClose={vi.fn()} title="Added title" subtitle="Added subtitle">

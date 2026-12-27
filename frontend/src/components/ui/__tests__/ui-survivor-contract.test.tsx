@@ -286,28 +286,25 @@ describe("ContentCard and RadioGroup survivor contracts", () => {
     expect(ContentCard.Badge.displayName).toBe("ContentCard.Badge")
   })
 
-  it("propagates selection and disabled state through the radio group contract", async () => {
+  it("propagates selection through the radio group contract", async () => {
     const user = userEvent.setup()
     const onChange = vi.fn()
     render(
-      <RadioGroup value="one" name="choice" onChange={onChange} row aria-label="Choices">
+      <RadioGroup value="one" name="choice" onChange={onChange} aria-label="Choices">
         <RadioGroupItem value="one" aria-label="One" />
         <RadioGroupItem value="two" aria-label="Two" />
-        <RadioGroupItem value="empty" aria-label="Empty" disabled />
       </RadioGroup>
     )
 
     const group = screen.getByRole("radiogroup", { name: "Choices" })
-    expect(group).toHaveClass("flex", "flex-row", "flex-wrap", "gap-4")
+    expect(group).toHaveClass("grid", "gap-2")
     expect(RadioGroup.displayName).toBe("RadioGroup")
     expect(RadioGroupItem.displayName).toBe("RadioGroupItem")
 
     const one = screen.getByRole("radio", { name: "One" })
     const two = screen.getByRole("radio", { name: "Two" })
-    const empty = screen.getByRole("radio", { name: "Empty" })
     expect(one).toBeChecked()
     expect(two).not.toBeChecked()
-    expect(empty).toBeDisabled()
 
     await user.click(two)
     expect(onChange).toHaveBeenCalledWith(null, "two")
@@ -326,23 +323,20 @@ describe("ContentCard and RadioGroup survivor contracts", () => {
 
   it("keeps optional changes, visual states, and selected motion observable", () => {
     render(
-      <RadioGroup value="one" name="visual-choice" row aria-label="Visual choices">
+      <RadioGroup value="one" name="visual-choice" aria-label="Visual choices">
         <RadioGroupItem value="one" aria-label="Selected" />
         <RadioGroupItem value="two" aria-label="Unselected" />
-        <RadioGroupItem value="disabled" aria-label="Disabled" disabled />
       </RadioGroup>
     )
 
     const selected = screen.getByRole("radio", { name: "Selected" })
     const unselected = screen.getByRole("radio", { name: "Unselected" })
-    const disabled = screen.getByRole("radio", { name: "Disabled" })
     const selectedTarget = selected.parentElement as HTMLElement
     const unselectedTarget = unselected.parentElement as HTMLElement
-    const disabledTarget = disabled.parentElement as HTMLElement
     const selectedVisual = selected.nextElementSibling as HTMLElement
     const unselectedVisual = unselected.nextElementSibling as HTMLElement
 
-    for (const target of [selectedTarget, unselectedTarget, disabledTarget]) {
+    for (const target of [selectedTarget, unselectedTarget]) {
       expect(target).toHaveClass("relative", "inline-flex", "min-h-11", "min-w-11")
       expect(target).not.toHaveAttribute("aria-hidden")
     }
@@ -370,8 +364,6 @@ describe("ContentCard and RadioGroup survivor contracts", () => {
     )
     expect(unselectedVisual.className).not.toMatch(/glass|backdrop-blur/)
     expect(unselectedVisual).not.toHaveClass("border-brand")
-    expect(disabledTarget).toHaveClass("cursor-not-allowed", "opacity-medium", "grayscale")
-    expect(disabledTarget).not.toHaveClass("cursor-pointer")
 
     const selectedDot = selectedVisual.querySelector("span")
     expect(selectedDot).toHaveClass("h-2.5", "w-2.5", "rounded-full", "bg-brand")
@@ -460,12 +452,11 @@ describe("EmptyState and ProgressBar survivor contracts", () => {
     expect(screen.getByRole("progressbar")).not.toHaveAttribute("aria-valuenow")
     expect(screen.getByRole("progressbar").firstElementChild).toHaveStyle({ width: "0%" })
 
-    rerender(<ProgressBar value={null} animated={false} />)
+    rerender(<ProgressBar value={null} />)
     const inactiveProgress = screen.getByRole("progressbar")
     const inactiveBar = inactiveProgress.firstElementChild as HTMLElement
     expect(inactiveProgress).not.toHaveAttribute("aria-valuenow")
     expect(inactiveBar).toHaveStyle({ width: "0%" })
-    expect(inactiveBar).not.toHaveClass("transition-all", "duration-base", "ease-out")
     expect(inactiveBar.className).not.toContain("Stryker")
     expect(ProgressBar.displayName).toBe("ProgressBar")
   })
@@ -572,7 +563,7 @@ describe("MediaSlot survivor contract", () => {
 
 describe("NewsCardSkeleton survivor contract", () => {
   it("keeps compact geometry and all skeleton dimensions stable", () => {
-    const { container } = render(<NewsCardSkeleton featured={false} />)
+    const { container } = render(<NewsCardSkeleton />)
     const article = container.querySelector("article")
     expect(article).toHaveClass(
       "relative",
@@ -594,6 +585,7 @@ describe("NewsCardSkeleton survivor contract", () => {
     expect(content).toHaveClass("flex", "flex-1", "flex-col", "gap-4", "p-5")
     expect(content).not.toHaveClass("sm:p-6", "lg:p-8", "lg:justify-center")
     expect(container.querySelector(".bg-input-mix .skeleton")).toHaveClass("rounded-none")
+    expect(NewsCardSkeleton.displayName).toBe("NewsCardSkeleton")
     expect(
       Array.from(container.querySelectorAll<HTMLElement>("[aria-hidden='true']")).map(
         (skeleton) => [skeleton.style.width, skeleton.style.height]
@@ -603,31 +595,6 @@ describe("NewsCardSkeleton survivor contract", () => {
       ["70%", "1.25rem"],
       ["100%", "0.875rem"],
       ["90%", "0.875rem"],
-      ["3rem", "1rem"],
-      ["3rem", "1rem"],
-    ])
-  })
-
-  it("keeps featured geometry and the additional summary skeleton distinct", () => {
-    const { container } = render(<NewsCardSkeleton featured />)
-    const article = container.querySelector("article")
-    expect(article).toHaveClass("lg:flex-row", "flex-col")
-    const image = container.querySelector(".bg-input-mix")
-    expect(image).toHaveClass("h-56", "sm:h-64", "lg:w-[55%]", "lg:h-auto", "lg:min-h-[20rem]")
-    const content = image?.nextElementSibling
-    expect(content).toHaveClass("sm:p-6", "lg:p-8", "lg:justify-center")
-    expect(container.querySelector(".bg-input-mix .skeleton")).toHaveClass("rounded-none")
-    expect(NewsCardSkeleton.displayName).toBe("NewsCardSkeleton")
-    expect(
-      Array.from(container.querySelectorAll<HTMLElement>("[aria-hidden='true']")).map(
-        (skeleton) => [skeleton.style.width, skeleton.style.height]
-      )
-    ).toEqual([
-      ["", ""],
-      ["85%", "1.5rem"],
-      ["100%", "0.875rem"],
-      ["90%", "0.875rem"],
-      ["75%", "0.875rem"],
       ["3rem", "1rem"],
       ["3rem", "1rem"],
     ])
@@ -868,15 +835,12 @@ describe("Dialog survivor contract", () => {
     await waitFor(() => expect(screen.getByRole("button", { name: "Open dialog" })).toHaveFocus())
   })
 
-  it("preserves explicit accessible names and size/mobile/footer geometry", async () => {
+  it("preserves fallback accessible names and mobile/footer geometry", async () => {
     render(
       <Dialog
         open
         onClose={vi.fn()}
-        ariaLabel="Keyboard shortcuts"
-        size="lg"
         fullScreenOnMobile
-        className="dialog-custom"
         bodyClassName="body-custom"
         footerClassName="footer-custom"
         footer={<button type="button">Apply</button>}
@@ -885,32 +849,14 @@ describe("Dialog survivor contract", () => {
       </Dialog>
     )
 
-    const dialog = await screen.findByRole("dialog", { name: "Keyboard shortcuts" })
+    const dialog = await screen.findByRole("dialog", { name: "Close" })
     expect(dialog).not.toHaveAttribute("aria-labelledby")
-    expect(dialog).toHaveClass(
-      "sm:max-w-[42rem]",
-      "h-dvh",
-      "max-h-dvh",
-      "rounded-none",
-      "dialog-custom"
-    )
+    expect(dialog).toHaveClass("sm:max-w-[32rem]", "h-dvh", "max-h-dvh", "rounded-none")
     expect(dialog.querySelector(".body-custom")).toHaveTextContent("Shortcut list")
     expect(dialog.querySelector(".footer-custom")).toContainElement(
       screen.getByRole("button", { name: "Apply" })
     )
     expect(screen.getByRole("button", { name: "Close" })).toHaveClass("h-11", "w-11")
-  })
-
-  it("honors initialFocus=false without moving focus to dialog content", async () => {
-    render(
-      <Dialog open onClose={vi.fn()} title="Focus policy" initialFocus={false}>
-        <button type="button">Dialog target</button>
-      </Dialog>
-    )
-
-    const dialog = await screen.findByRole("dialog", { name: "Focus policy" })
-    expect(dialog).toBeInTheDocument()
-    expect(screen.getByRole("button", { name: "Dialog target" })).not.toHaveFocus()
   })
 })
 

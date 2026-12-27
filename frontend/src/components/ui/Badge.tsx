@@ -8,7 +8,7 @@ import type { ComponentPropsWithoutRef, ElementType, ReactNode } from "react"
 // classes in the component: tailwind-merge drops a leading-* that precedes a
 // text size, and a call site may pass one (text-sm).
 const badgeVariants = cva(
-  "inline-flex items-center justify-center gap-1 whitespace-nowrap font-medium tracking-tight transition-colors duration-fast ease-out",
+  "inline-flex items-center justify-center gap-1 whitespace-nowrap rounded-full font-medium tracking-tight transition-colors duration-fast ease-out",
   {
     variants: {
       variant: {
@@ -23,50 +23,15 @@ const badgeVariants = cva(
         danger: "",
         info: "",
       },
-      shape: {
-        pill: "rounded-full",
-        circle: "rounded-full aspect-square",
-      },
-      size: {
-        xs: "",
-        sm: "",
-        md: "",
-      },
-    },
-    compoundVariants: [
-      // --- Sizing ---
       // The `length:` hint makes these font sizes. A bare `text-(--fs-…)`
       // compiles to `color: var(--fs-…)`, and cn() then dropped it for the
       // tone colour, so every badge inherited its parent's size.
-      // Pill shape
-      {
-        shape: "pill",
-        size: "xs",
-        class: "min-h-6 px-2 text-(length:--fs-badge)",
+      size: {
+        xs: "min-h-6 px-2 text-(length:--fs-badge)",
+        sm: "min-h-7 px-2.5 text-(length:--fs-badge-sm)",
       },
-      {
-        shape: "pill",
-        size: "sm",
-        class: "min-h-7 px-2.5 text-(length:--fs-badge-sm)",
-      },
-      {
-        shape: "pill",
-        size: "md",
-        class: "min-h-8 px-3 text-(length:--fs-sm)",
-      },
-      // Circle shape
-      {
-        shape: "circle",
-        size: "xs",
-        class: "h-7 w-7 text-(length:--fs-badge)",
-      },
-      { shape: "circle", size: "sm", class: "h-8 w-8 text-(length:--fs-sm)" },
-      {
-        shape: "circle",
-        size: "md",
-        class: "h-10 w-10 text-(length:--fs-base)",
-      },
-
+    },
+    compoundVariants: [
       // --- Tones & Variants ---
       // Default
       {
@@ -99,7 +64,6 @@ const badgeVariants = cva(
     defaultVariants: {
       variant: "solid",
       tone: "default",
-      shape: "pill",
       size: "sm",
     },
   }
@@ -108,7 +72,6 @@ const badgeVariants = cva(
 type BadgeOwnProps<T extends ElementType> = VariantProps<typeof badgeVariants> & {
   as?: T
   leadingIcon?: ReactNode
-  trailingIcon?: ReactNode
   label?: ReactNode
   className?: string
 }
@@ -127,10 +90,8 @@ export const Badge = <T extends ElementType = "span">({
   as,
   variant,
   tone,
-  shape,
   size,
   leadingIcon,
-  trailingIcon,
   className,
   label,
   children,
@@ -143,7 +104,7 @@ export const Badge = <T extends ElementType = "span">({
   return (
     <Component
       className={cn(
-        badgeVariants({ variant, tone, shape, size }),
+        badgeVariants({ variant, tone, size }),
         isInteractive && "min-h-11 min-w-11",
         className,
         !hasLeadingClass(className) && "leading-none"
@@ -152,7 +113,6 @@ export const Badge = <T extends ElementType = "span">({
     >
       {leadingIcon ? <span className="inline-flex items-center">{leadingIcon}</span> : null}
       <span>{content}</span>
-      {trailingIcon ? <span className="inline-flex items-center">{trailingIcon}</span> : null}
     </Component>
   )
 }

@@ -22,22 +22,18 @@ function declarationsOf(element: Element) {
 }
 
 const SIZES = [
-  ["pill", "xs", "--fs-badge"],
-  ["pill", "sm", "--fs-badge-sm"],
-  ["pill", "md", "--fs-sm"],
-  ["circle", "xs", "--fs-badge"],
-  ["circle", "sm", "--fs-sm"],
-  ["circle", "md", "--fs-base"],
+  ["xs", "--fs-badge"],
+  ["sm", "--fs-badge-sm"],
 ] as const
 
 const TONES = ["default", "primary", "success", "danger", "info"] as const
 
 describe("Badge font sizes", () => {
-  it.each(SIZES)("sets the %s %s font size from %s", (shape, size, token) => {
+  it.each(SIZES)("sets the %s font size from %s", (size, token) => {
     for (const variant of ["solid", "outline"] as const) {
       for (const tone of TONES) {
         const { container, unmount } = render(
-          <Badge shape={shape} size={size} variant={variant} tone={tone}>
+          <Badge size={size} variant={variant} tone={tone}>
             probe
           </Badge>
         )
@@ -83,12 +79,8 @@ describe("Badge font sizes", () => {
   })
 
   it("never compiles a size token into a text colour", () => {
-    for (const [shape, size] of SIZES) {
-      const { container, unmount } = render(
-        <Badge shape={shape} size={size}>
-          probe
-        </Badge>
-      )
+    for (const [size] of SIZES) {
+      const { container, unmount } = render(<Badge size={size}>probe</Badge>)
       const declarations = declarationsOf(container.firstElementChild!)
       expect(declarations.filter((entry) => /^color: var\(--fs-/.test(entry))).toEqual([])
       expect(declarations.some((entry) => /^font-size: var\(--fs-/.test(entry))).toBe(true)

@@ -40,7 +40,6 @@ describe("Card mutation contracts", () => {
 
   it.each([
     ["none", "p-0"],
-    ["sm", "p-3"],
     ["md", "p-4"],
     ["lg", "p-6"],
   ] as const)("applies the %s padding variant", (padding, expectedClass) => {
@@ -52,34 +51,22 @@ describe("Card mutation contracts", () => {
 
     const card = screen.getByTestId(`card-${padding}`)
     expect(card).toHaveClass(expectedClass)
-    const otherPaddingClasses = ["p-0", "p-3", "p-4", "p-6"].filter(
+    const otherPaddingClasses = ["p-0", "p-4", "p-6"].filter(
       (candidate) => candidate !== expectedClass
     )
     expect(card).not.toHaveClass(...otherPaddingClasses)
   })
 
-  it("adds the flat hoverable state and keeps the non-hoverable state inert", () => {
-    const { rerender } = render(<Card data-testid="card" hoverable />)
-    const card = screen.getByTestId("card")
-    expect(card).toHaveClass("hover:border-border-strong", "focus-ring-premium")
-    // Hover stays flat: no lift, scale or glow shadow.
-    expect(card.className).not.toMatch(/translate-y|scale-hover|shadow-premium/)
-
-    rerender(<Card data-testid="card" hoverable={false} />)
-    expect(card).not.toHaveClass("hover:border-border-strong")
-    expect(card).not.toHaveClass("focus-ring-premium")
-  })
-
   it("supports a semantic component and exposes the diagnostic display name", () => {
     render(
-      <Card as="article" data-testid="article-card" padding="lg" hoverable>
+      <Card as="article" data-testid="article-card" padding="lg">
         Article
       </Card>
     )
 
     const card = screen.getByTestId("article-card")
     expect(card.tagName).toBe("ARTICLE")
-    expect(card).toHaveClass("p-6", "hover:border-border-strong")
+    expect(card).toHaveClass("p-6")
     expect(Card.displayName).toBe("Card")
   })
 })

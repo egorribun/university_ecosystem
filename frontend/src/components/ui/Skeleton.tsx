@@ -8,8 +8,6 @@ const skeletonVariants = cva("skeleton bg-surface-hover animate-pulse", {
       true: "rounded-(--radius-md)",
       false: "rounded-none",
       full: "rounded-full",
-      sm: "rounded-(--radius-sm)",
-      md: "rounded-(--radius-md)",
       lg: "rounded-(--radius-lg)",
       xl: "rounded-(--radius-xl)",
     },
@@ -23,15 +21,12 @@ type SkeletonProps = Omit<HTMLAttributes<HTMLDivElement>, "width" | "height"> &
     height?: number | string
     rounded?: VariantProps<typeof skeletonVariants>["rounded"] | string
     ariaLabel?: string
-    // Allow custom rounding string for backward compatibility or strict values
-    customRounding?: string
   }
 
 export function Skeleton({
   width,
   height,
   rounded,
-  customRounding,
   className,
   ariaLabel,
   style,
@@ -46,7 +41,7 @@ export function Skeleton({
     variantRounding = rounded
   } else if (typeof rounded === "string") {
     // Check if it's a known variant key
-    if (["full", "sm", "md", "lg", "xl"].includes(rounded)) {
+    if (["full", "lg", "xl"].includes(rounded)) {
       variantRounding = rounded as VariantProps<typeof skeletonVariants>["rounded"]
     } else {
       // It's a custom CSS value
@@ -67,7 +62,7 @@ export function Skeleton({
       style={{
         width,
         height,
-        borderRadius: styleBorderRadius || customRounding,
+        borderRadius: styleBorderRadius,
         ...style,
       }}
     />

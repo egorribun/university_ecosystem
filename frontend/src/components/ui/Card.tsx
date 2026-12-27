@@ -3,8 +3,7 @@ import { cva } from "class-variance-authority"
 import { cn } from "@/utils/cn"
 
 type CardVariantProps = {
-  padding?: "none" | "sm" | "md" | "lg" | null
-  hoverable?: boolean | null
+  padding?: "none" | "md" | "lg" | null
 }
 
 type CardVariantFn = (props?: CardVariantProps) => string
@@ -21,18 +20,12 @@ function cardVariants(props?: CardVariantProps): string {
       variants: {
         padding: {
           none: "p-0",
-          sm: "p-3",
           md: "p-4",
           lg: "p-6",
-        },
-        hoverable: {
-          true: "hover:border-border-strong focus-ring-premium",
-          false: "",
         },
       },
       defaultVariants: {
         padding: "md",
-        hoverable: false,
       },
     }
   ) as CardVariantFn
@@ -48,7 +41,6 @@ export type CardProps<T extends ElementType = "div"> = CardOwnProps &
 
 export const Card = memo(function Card<T extends ElementType = "div">({
   as,
-  hoverable,
   padding,
   className,
   children,
@@ -58,11 +50,7 @@ export const Card = memo(function Card<T extends ElementType = "div">({
   const Component = (as ?? "div") as ElementType
 
   return (
-    <Component
-      className={cn(cardVariants({ padding, hoverable }), className)}
-      style={style}
-      {...rest}
-    >
+    <Component className={cn(cardVariants({ padding }), className)} style={style} {...rest}>
       {children}
     </Component>
   )

@@ -40,16 +40,9 @@ describe("Badge", () => {
     expect(screen.queryByText("ignored")).not.toBeInTheDocument()
   })
 
-  it("renders leading and trailing icons", () => {
-    render(
-      <Badge
-        label="x"
-        leadingIcon={<i data-testid="lead" />}
-        trailingIcon={<i data-testid="trail" />}
-      />
-    )
+  it("renders a leading icon", () => {
+    render(<Badge label="x" leadingIcon={<i data-testid="lead" />} />)
     expect(screen.getByTestId("lead")).toBeInTheDocument()
-    expect(screen.getByTestId("trail")).toBeInTheDocument()
   })
 
   it("renders as a custom element with outline + primary variants", () => {
@@ -58,7 +51,7 @@ describe("Badge", () => {
     // (the "as-prop is type-unreachable" gotcha) — the branch under test is
     // the `as ?? "span"` element selection, not attribute forwarding.
     render(
-      <Badge as="a" variant="outline" tone="primary" shape="circle" size="md">
+      <Badge as="a" variant="outline" tone="primary" size="sm">
         link
       </Badge>
     )
@@ -111,11 +104,8 @@ describe("Badge", () => {
         expectStyled({ tone }, { variant, tone: null })
       }
     }
-    for (const shape of ["pill", "circle"] as const) {
-      expectStyled({ shape }, { shape: null, size: null })
-      for (const size of ["xs", "sm", "md"] as const) {
-        expectStyled({ size }, { shape, size: null })
-      }
+    for (const size of ["xs", "sm"] as const) {
+      expectStyled({ size }, { size: null })
     }
   })
 
@@ -135,17 +125,16 @@ describe("EmptyState", () => {
     expect(heading.tagName).toBe("H2")
   })
 
-  it("honours titleAs and renders icon/description/action when provided", () => {
+  it("renders the title as an h2 and renders icon/description/action when provided", () => {
     render(
       <EmptyState
         title="Empty"
-        titleAs="h3"
         description="No items yet"
         icon={<i data-testid="icon" />}
         action={<button>Add</button>}
       />
     )
-    expect(screen.getByRole("heading", { name: "Empty" }).tagName).toBe("H3")
+    expect(screen.getByRole("heading", { name: "Empty" }).tagName).toBe("H2")
     expect(screen.getByText("No items yet")).toBeInTheDocument()
     expect(screen.getByTestId("icon")).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Add" })).toBeInTheDocument()
@@ -153,12 +142,12 @@ describe("EmptyState", () => {
 })
 
 // --------------------------------------------------------------------------- #
-// ProgressBar — value clamping, indeterminate, max<=0 fallback                 #
+// ProgressBar — value clamping, indeterminate                                  #
 // --------------------------------------------------------------------------- #
 
 describe("ProgressBar", () => {
   it("reports a clamped value and 50% width", () => {
-    render(<ProgressBar value={50} max={100} ariaLabel="loading" />)
+    render(<ProgressBar value={50} ariaLabel="loading" />)
     const bar = screen.getByRole("progressbar")
     expect(bar).toHaveAttribute("aria-valuenow", "50")
     expect(bar).toHaveAttribute("aria-valuemax", "100")
@@ -172,16 +161,10 @@ describe("ProgressBar", () => {
   })
 
   it("clamps over-max and negative values into range", () => {
-    const { rerender } = render(<ProgressBar value={150} max={100} />)
+    const { rerender } = render(<ProgressBar value={150} />)
     expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "100")
-    rerender(<ProgressBar value={-10} max={100} />)
+    rerender(<ProgressBar value={-10} />)
     expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "0")
-  })
-
-  it("falls back to a safe max when max<=0", () => {
-    render(<ProgressBar value={10} max={0} animated={false} />)
-    const bar = screen.getByRole("progressbar")
-    expect(bar).toHaveAttribute("aria-valuemax", "100")
   })
 })
 

@@ -6,15 +6,11 @@ import { Spinner } from "@/components/ui/Spinner"
 // Pure presentational — no providers needed; plain render.
 
 describe("Spinner", () => {
-  it.each([
-    ["sm", "h-4"],
-    ["md", "h-5"],
-    ["lg", "h-8"],
-  ] as const)("renders the %s size", (size, cls) => {
-    const { container } = render(<Spinner size={size} />)
+  it("renders the md size", () => {
+    const { container } = render(<Spinner size="md" />)
     const span = container.querySelector('span[aria-hidden="true"]')
     expect(span).not.toBeNull()
-    expect(span?.className).toContain(cls)
+    expect(span?.className).toContain("h-5")
   })
 
   it("defaults to md and forwards a custom className", () => {

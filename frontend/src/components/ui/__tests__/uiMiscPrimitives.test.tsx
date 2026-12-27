@@ -47,13 +47,13 @@ describe("Dialog", () => {
     expect(screen.getByText("dialog body")).toBeInTheDocument()
   })
 
-  it("supports an explicit accessible name without a visible title", async () => {
+  it("falls back to the close label as accessible name without a visible title", async () => {
     render(
-      <Dialog open onClose={vi.fn()} ariaLabel="Keyboard shortcuts">
+      <Dialog open onClose={vi.fn()}>
         body
       </Dialog>
     )
-    expect(await screen.findByRole("dialog", { name: "Keyboard shortcuts" })).toBeInTheDocument()
+    expect(await screen.findByRole("dialog", { name: "Close" })).toBeInTheDocument()
   })
 
   it("keeps the close control at least 44px square", async () => {
@@ -97,19 +97,6 @@ describe("Dialog", () => {
     )
     await screen.findByRole("dialog")
     expect(screen.getByRole("button", { name: "Confirm" })).toBeInTheDocument()
-  })
-
-  it("honors a caller-provided initial focus policy", async () => {
-    render(
-      <Dialog open onClose={vi.fn()} title="Focused" initialFocus={false}>
-        <button id="dialog-target" type="button">
-          Target
-        </button>
-      </Dialog>
-    )
-
-    const target = await screen.findByRole("button", { name: "Target" })
-    expect(target).not.toHaveFocus()
   })
 })
 
