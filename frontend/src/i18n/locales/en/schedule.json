@@ -222,7 +222,6 @@
     "label": "Week parity"
   },
   "export": {
-    "ics": "iCalendar (.ics)",
     "pdf": "PDF document",
     "png": "Image (PNG)",
     "googleCalendar": "Google Calendar: first lesson of filtered week",

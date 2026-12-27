@@ -123,7 +123,7 @@ def test_rename_files_real_fs(tmp_path) -> None:
     collision_target = avatars_dir / "unsafe-name_123.png"
     collision_target.write_text("exists")
 
-    avatar_mapping, _ = _rename_files(tmp_path)
+    avatar_mapping = _rename_files(tmp_path)
 
     # It should normalize to "unsafe-name_123-1.png" because of collision!
     expected_new_file = avatars_dir / "unsafe-name_123-1.png"

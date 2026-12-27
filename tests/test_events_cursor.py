@@ -191,21 +191,17 @@ def test_explicit_event_cursor_does_not_hide_unrelated_parser_errors(monkeypatch
 
 
 @pytest.mark.asyncio
-async def test_invalid_explicit_cursor_is_rejected_before_embedding_or_database():
+async def test_invalid_explicit_cursor_is_rejected_before_the_database():
     repository = SimpleNamespace(
         search_events=AsyncMock(), count_search_events=AsyncMock()
     )
-    vector = SimpleNamespace(
-        get_embedding=AsyncMock(side_effect=RuntimeError("must not call provider"))
-    )
-    events = service.EventService(SimpleNamespace(events=repository), vector)
+    events = service.EventService(SimpleNamespace(events=repository))
 
     with pytest.raises(service.InvalidEventsCursor):
         await events.get_events(
             search="seminar", cursor="invalid", order="starts_at_desc"
         )
 
-    vector.get_embedding.assert_not_awaited()
     repository.search_events.assert_not_awaited()
     repository.count_search_events.assert_not_awaited()
 
@@ -271,7 +267,7 @@ def test_event_cursor_binding_is_the_digest_of_the_canonical_query(user_id, user
 
 @pytest.mark.asyncio
 async def test_cursor_without_its_order_is_refused_by_name():
-    events = service.EventService(SimpleNamespace(events=None), None)
+    events = service.EventService(SimpleNamespace(events=None))
 
     with pytest.raises(service.InvalidEventsCursor) as caught:
         await events.get_events(cursor="e2:AA")
@@ -343,7 +339,7 @@ def _feed_service():
     ]
     repository.count_search_events.return_value = 2
     uow = SimpleNamespace(events=repository, session=AsyncMock())
-    return service.EventService(uow, AsyncMock()), repository
+    return service.EventService(uow), repository
 
 
 @pytest.mark.parametrize(

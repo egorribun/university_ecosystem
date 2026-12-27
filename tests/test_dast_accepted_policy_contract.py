@@ -35,8 +35,7 @@ def _production_sources() -> list[Path]:
     return sorted(
         path
         for path in FRONTEND_SOURCE.rglob("*.tsx")
-        if "__tests__" not in path.parts
-        and not path.name.endswith((".test.tsx", ".stories.tsx"))
+        if "__tests__" not in path.parts and not path.name.endswith(".test.tsx")
     )
 
 

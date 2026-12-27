@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import os
 import shutil
 import sys
@@ -53,7 +52,6 @@ def test_visual_audit_uploads_hidden_screenshots_directory() -> None:
 def test_workflow_permissions_are_least_privilege_without_read_all() -> None:
     single_scope_workflows = (
         "admin-smoke-monitoring.yml",
-        "build-orchestrated-linux.yml",
         "db-perf-gate.yml",
         "generate-openapi.yml",
         "unauthenticated-routes-smoke.yml",
@@ -65,7 +63,6 @@ def test_workflow_permissions_are_least_privilege_without_read_all() -> None:
         assert workflow["permissions"] == {"contents": "read"}, name
 
     per_job_workflows = (
-        "auto-merge-patches.yml",
         "build-release-images.yml",
         "codeql.yml",
         "contract-validation.yml",
@@ -80,21 +77,6 @@ def test_workflow_permissions_are_least_privilege_without_read_all() -> None:
             assert isinstance(job.get("permissions"), dict) and job["permissions"], (
                 f"{name}:{job_id} must declare explicit permissions"
             )
-
-
-def test_auto_merge_and_renovate_policy_alignment() -> None:
-    workflow = _load_workflow("auto-merge-patches.yml")
-    steps = workflow["jobs"]["auto-merge"]["steps"]
-    assert not any(
-        str(step.get("uses", "")).startswith("actions/checkout@") for step in steps
-    )
-
-    renovate = json.loads(_read("renovate.json"))
-    assert renovate["baseBranchPatterns"] == ["egorribun"]
-    assert renovate["automergeStrategy"] == "merge"
-    for rule in renovate["packageRules"]:
-        if "automergeStrategy" in rule:
-            assert rule["automergeStrategy"] == "merge"
 
 
 def test_secret_strength_checks_yaml_list_syntax_and_unset_directives(
@@ -459,7 +441,6 @@ def test_go_and_python_workflows_and_hygiene_contracts() -> None:
         "services/pkg/logging",
         "services/pkg/spicedb",
         "services/pkg/spiffe",
-        "services/cmd/uni-cli",
         "services/caddy",
     ):
         assert mod in nilaway_run
@@ -474,7 +455,6 @@ def test_go_and_python_workflows_and_hygiene_contracts() -> None:
         "pkg/logging",
         "pkg/spicedb",
         "pkg/spiffe",
-        "cmd/uni-cli",
         "caddy",
     } <= set(lint_services)
     assert (
@@ -525,38 +505,26 @@ def test_go_and_python_workflows_and_hygiene_contracts() -> None:
 
 
 def _read_agent_document(relative_path: str) -> str:
-    """Read an agent document from the checkout that owns the skill catalog.
+    """Read an agent document from the checkout that owns the project plugin.
 
-    mutmut's isolated tree deliberately omits the skill catalog, which the full
-    suite validates, and sits inside the checkout that holds it. Walk up from the
-    test tree to the first directory with the catalog; in a regular checkout that
-    is ``ROOT`` itself.
+    mutmut's isolated tree deliberately omits the plugin, which the full suite
+    validates, and sits inside the checkout that holds it. Walk up from the test
+    tree to the first directory with the plugin; in a regular checkout that is
+    ``ROOT`` itself.
     """
     owner = next(
         (
             directory
             for directory in (ROOT, *ROOT.parents)
-            if (directory / ".agents" / "skills").is_dir()
+            if (directory / ".agents" / "plugins").is_dir()
         ),
         None,
     )
-    assert owner is not None, f"no .agents/skills directory at or above {ROOT}"
+    assert owner is not None, f"no .agents/plugins directory at or above {ROOT}"
     return (owner / relative_path).read_text(encoding="utf-8")
 
 
 def test_agent_skills_align_with_repository_invariants() -> None:
-    api_sec = _read_agent_document(
-        ".agents/skills/api-security-best-practices/SKILL.md"
-    )
-    assert "Valibot" in api_sec and "Argon2id" in api_sec
-    backend_sec = _read_agent_document(".agents/skills/backend-security-coder/SKILL.md")
-    assert "never bcrypt" in backend_sec
-    docker_skill = _read_agent_document(".agents/skills/docker-expert/SKILL.md")
-    assert "myapp:latest" not in docker_skill
-    fastapi_skill = _read_agent_document(".agents/skills/fastapi-pro/SKILL.md")
-    assert "ADR-046" in fastapi_skill
-    ui_a11y = _read_agent_document(".agents/skills/ui-a11y/SKILL.md")
-    assert "React 19" in ui_a11y
     k8s_skill = _read_agent_document(
         ".agents/plugins/university-ecosystem/skills/k8s-helm-safe-deploy/SKILL.md"
     )

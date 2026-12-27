@@ -482,4 +482,43 @@ describe("NewsCardEditDialog upload cancel", () => {
       })
     }
   })
+
+  it("dismisses an open discard prompt once upload finishes and api.patch starts", async () => {
+    const user = userEvent.setup()
+    const deferredUpload = createDeferred<AxiosResponse<{ url: string }>>()
+    const deferredPatch = createDeferred<AxiosResponse<Record<string, never>>>()
+    const postSpy = vi.spyOn(api, "post").mockImplementationOnce(() => deferredUpload.promise)
+    const patchSpy = vi.spyOn(api, "patch").mockImplementationOnce(() => deferredPatch.promise)
+    const { i18n, onClose, onSuccess } = await mountOnForm("en")
+
+    try {
+      await editDraftAndStartUpload(user, i18n, () => expect(postSpy).toHaveBeenCalledOnce())
+      await user.keyboard("{Escape}")
+      await screen.findByRole("dialog", { name: i18n.t("common:dialogs.unsavedChanges.title") })
+
+      await act(async () => {
+        deferredUpload.resolve(makeAxiosResponse({ url: "https://example.test/cover.png" }))
+      })
+      await waitFor(() => expect(patchSpy).toHaveBeenCalledOnce())
+
+      await waitFor(() =>
+        expect(
+          screen.queryByRole("dialog", { name: i18n.t("common:dialogs.unsavedChanges.title") })
+        ).not.toBeInTheDocument()
+      )
+      expect(screen.getByRole("dialog", { name: i18n.t("news:dialogs.edit.title") })).toBeVisible()
+      expect(onClose).not.toHaveBeenCalled()
+
+      await act(async () => {
+        deferredPatch.resolve(makeAxiosResponse({}))
+      })
+      await waitFor(() => expect(onSuccess).toHaveBeenCalledOnce())
+      await waitFor(() => expect(onClose).toHaveBeenCalledOnce())
+    } finally {
+      await act(async () => {
+        deferredUpload.resolve(makeAxiosResponse({ url: "https://example.test/cover.png" }))
+        deferredPatch.resolve(makeAxiosResponse({}))
+      })
+    }
+  })
 })

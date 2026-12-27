@@ -60,7 +60,6 @@ class UserProfileDTO(DTOModel):
     user_id: uuid.UUID
     full_name: str | None
     avatar_url: str | None
-    cover_url: str | None
     about: str | None
     telegram: str | None
     status: str | None

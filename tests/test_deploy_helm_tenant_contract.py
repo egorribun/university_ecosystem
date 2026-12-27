@@ -104,7 +104,6 @@ def _environment(environment: str) -> dict[str, str]:
         values.update(
             {
                 "DEPLOYMENT_URL": "https://campus.example.org",
-                "CWV_EXPORT_OIDC_SUBJECT": "repo:example/university:environment:x",
                 "FRONTEND_HOST": "campus.example.org",
                 "API_HOST": "api.campus.example.org",
                 "TLS_SECRET_NAME": _TLS_RESOURCE_NAME,

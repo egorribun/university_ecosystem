@@ -26,6 +26,7 @@ import {
 } from "./messengerControllerTestHelpers"
 
 type FocusTrapModule = typeof import("focus-trap")
+type RouterModule = typeof import("@tanstack/react-router")
 
 // Keep the real focus-trap lifecycle and keyboard handling; jsdom has no layout.
 vi.mock("focus-trap", async (importOriginal) => {
@@ -107,7 +108,7 @@ vi.mock("@/api/chat", () => ({
 }))
 
 vi.mock("@tanstack/react-router", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@tanstack/react-router")>()
+  const actual = await importOriginal<RouterModule>()
   const navigateImpl = actual.useNavigate
   return {
     ...actual,

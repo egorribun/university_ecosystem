@@ -13,7 +13,6 @@ import app.models as models
 from app.models import Event
 from app.repositories.event_repository import EventRepository
 from app.services.event_service import EventService, MyEventsPaginationRequired
-from app.services.vector_service import VectorService
 
 
 @pytest.mark.asyncio
@@ -92,9 +91,7 @@ async def test_legacy_my_events_returns_complete_array_or_explicit_overflow(
         return rows
 
     monkeypatch.setattr(repository, "list_user_attended_events", observe_page)
-    service = EventService(
-        cast(Any, SimpleNamespace(events=repository)), cast(VectorService, None)
-    )
+    service = EventService(cast(Any, SimpleNamespace(events=repository)))
     ordered_events = sorted(owned_events, key=lambda event: (event.starts_at, event.id))
 
     with patch(
@@ -137,9 +134,7 @@ async def test_legacy_my_events_checks_overflow_before_qr_or_serialization() -> 
     repository = SimpleNamespace(
         list_user_attended_events=AsyncMock(return_value=repeated_rows)
     )
-    service = EventService(
-        cast(Any, SimpleNamespace(events=repository)), cast(VectorService, None)
-    )
+    service = EventService(cast(Any, SimpleNamespace(events=repository)))
     service.serialize_event = MagicMock(return_value=None)
 
     with (

@@ -18,6 +18,17 @@ gates and raw-manifest restrictions apply to Kubernetes, not to the Compose
 MVP. This scope note does not authorize a Kubernetes deployment or close its
 pending findings.
 
+## Status note (2026-12-26; updated 2026-12-27)
+
+Superseded in part by the owner's cleanup decision: the raw copies that the chart
+replaces were removed (`k8s/backend/` deployment, ConfigMap, ExternalSecret, HPA,
+NetworkPolicy, PodDisruptionBudget and empty Role, `k8s/frontend/`, `k8s/outbox-worker/`,
+`k8s/ingress.yaml` and `k8s/namespace.yaml`). The unused `k8s/logging/`,
+`k8s/secrets-example.yaml` and three `k8s/chaos/` scenarios were removed as well; the chart
+does not replace them. `scripts/apply_raw_k8s.sh` now allows only the GatewayClass
+bootstrap and the Vault store. The decision that the chart is the sole canonical
+producer of the application workloads stands.
+
 ## Context
 
 The repository contains both a `charts/university-ecosystem` Helm chart and a

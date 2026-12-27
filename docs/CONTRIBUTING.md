@@ -76,7 +76,7 @@ and are outside the MVP blocking release gate.
   - Run the canonical commands in the [testing guide](../TESTING.md) before
     opening a PR.
 - **Exception Handling Conventions**:
-  - Narrow exceptions to specific types with `# RZ-20-04` tags (e.g. `(OSError, ConnectionError)`).
+  - Narrow exceptions to specific types (e.g. `(OSError, ConnectionError)`, tagged `# RZ-22-01: <reason>` where helpful).
   - Python 2 `except A, B:` syntax is strictly forbidden — always use `except (A, B):` tuple form.
   - Broad `except Exception:` catches must be tagged: `# RZ-22-01-JUSTIFIED: <reason>`.
 - **ORM Models**: All SQLAlchemy relationships must have explicit `lazy="noload"` (enforced by the relationship-loading CI gate).
@@ -85,7 +85,7 @@ and are outside the MVP blocking release gate.
 
 ## 🚀 Go Microservices Workflow (`services/`)
 
-- **Services**: `gateway`, `ws-hub`, `file-processor`, `cmd/uni-cli`.
+- **Services**: `gateway`, `ws-hub`, `file-processor`.
 - **Linting**: `.golangci.yml` with `exhaustive` and `gosec` linters. Run `golangci-lint run ./...` inside service directories.
 - **Unit & Integration Testing**:
   - From the repository root, run `make go-test` for the Go unit suites with the race detector.

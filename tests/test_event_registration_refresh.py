@@ -2,7 +2,6 @@
 
 import secrets
 from datetime import UTC, datetime, timedelta
-from typing import cast
 from uuid import uuid4
 
 import pytest
@@ -18,7 +17,6 @@ from app.repositories.event_repository import EventRepository
 from app.repositories.unit_of_work import uow_from_session
 from app.schemas.events import EventAttendanceCreate
 from app.services.event_service import EventService
-from app.services.vector_service import VectorService
 from tests.test_event_attendance_api import _login
 
 
@@ -53,7 +51,7 @@ async def test_registration_rechecks_cached_event_after_concurrent_closure(
         )
         await organizer.commit()
 
-    service = EventService(uow_from_session(db_session), cast(VectorService, None))
+    service = EventService(uow_from_session(db_session))
     with pytest.raises(ValueError, match="registration_closed"):
         await service.register_attendance(
             EventAttendanceCreate(event_id=event_id), user_id
@@ -96,7 +94,7 @@ async def test_fresh_session_rejects_the_same_closed_event(
     await db_session.commit()
     event_id, user_id = event.id, user.id
     async with async_session() as fresh:
-        service = EventService(uow_from_session(fresh), cast(VectorService, None))
+        service = EventService(uow_from_session(fresh))
         with pytest.raises(ValueError, match="registration_closed"):
             await service.register_attendance(
                 EventAttendanceCreate(event_id=event_id), user_id

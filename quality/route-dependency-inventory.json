@@ -9,19 +9,6 @@
         "FromDishka[SecureAuditService]",
         "inject"
       ],
-      "id": "app.api.admin.audit:get_time_travel_state:GET:/time-travel",
-      "legacy_dependencies": [],
-      "ownership": "canonical_dishka"
-    },
-    {
-      "dishka_dependencies": [
-        "app.api.deps.auth.get_current_admin_user_from_dishka"
-      ],
-      "dishka_signals": [
-        "FromDishka[AsyncDatabaseSession]",
-        "FromDishka[SecureAuditService]",
-        "inject"
-      ],
       "id": "app.api.admin.audit:list_audit_logs:GET:",
       "legacy_dependencies": [],
       "ownership": "canonical_dishka"
@@ -521,16 +508,6 @@
       "ownership": "canonical_dishka"
     },
     {
-      "dishka_dependencies": [],
-      "dishka_signals": [
-        "FromDishka[AsyncDatabaseSession]",
-        "inject"
-      ],
-      "id": "app.api.cwv:export_cwv_report:GET:/export",
-      "legacy_dependencies": [],
-      "ownership": "canonical_dishka"
-    },
-    {
       "dishka_dependencies": [
         "app.api.deps.auth.get_current_user_from_dishka"
       ],
@@ -782,20 +759,6 @@
         "app.api.deps.auth.get_current_user_from_dishka"
       ],
       "dishka_signals": [
-        "FromDishka[VectorService]",
-        "Annotated[AsyncDatabaseSession, FromComponent(READ_COMPONENT)]",
-        "Annotated[EventService, FromComponent(READ_COMPONENT)]",
-        "inject"
-      ],
-      "id": "app.api.events:semantic_search:GET:/search/semantic",
-      "legacy_dependencies": [],
-      "ownership": "canonical_dishka"
-    },
-    {
-      "dishka_dependencies": [
-        "app.api.deps.auth.get_current_user_from_dishka"
-      ],
-      "dishka_signals": [
         "FromDishka[EventService]",
         "inject"
       ],
@@ -1012,20 +975,6 @@
         "inject"
       ],
       "id": "app.api.news:news_list:GET:",
-      "legacy_dependencies": [],
-      "ownership": "canonical_dishka"
-    },
-    {
-      "dishka_dependencies": [
-        "app.api.deps.auth.get_current_user_from_dishka"
-      ],
-      "dishka_signals": [
-        "FromDishka[VectorService]",
-        "Annotated[AsyncDatabaseSession, FromComponent(READ_COMPONENT)]",
-        "Annotated[NewsService, FromComponent(READ_COMPONENT)]",
-        "inject"
-      ],
-      "id": "app.api.news:semantic_search:GET:/search/semantic",
       "legacy_dependencies": [],
       "ownership": "canonical_dishka"
     },
@@ -1492,19 +1441,6 @@
     },
     {
       "dishka_dependencies": [
-        "app.api.deps.auth.get_current_user_auth_dto"
-      ],
-      "dishka_signals": [
-        "FromDishka[AsyncDatabaseSession]",
-        "FromDishka[UserMediaService]",
-        "inject"
-      ],
-      "id": "app.api.users:delete_cover:DELETE:/me/cover",
-      "legacy_dependencies": [],
-      "ownership": "canonical_dishka"
-    },
-    {
-      "dishka_dependencies": [
         "app.api.deps.auth.get_current_user_auth_dto",
         "app.api.deps.auth.require_fresh_mfa"
       ],
@@ -1526,19 +1462,6 @@
         "inject"
       ],
       "id": "app.api.users:delete_user_admin:DELETE:/{user_id}",
-      "legacy_dependencies": [],
-      "ownership": "canonical_dishka"
-    },
-    {
-      "dishka_dependencies": [
-        "app.api.deps.auth.get_current_admin_user_from_dishka"
-      ],
-      "dishka_signals": [
-        "FromDishka[AuditService]",
-        "Annotated[AsyncDatabaseSession, FromComponent(READ_COMPONENT)]",
-        "inject"
-      ],
-      "id": "app.api.users:export_access_audit:GET:/audit/export",
       "legacy_dependencies": [],
       "ownership": "canonical_dishka"
     },
@@ -1656,19 +1579,6 @@
       ],
       "dishka_signals": [
         "FromDishka[AsyncDatabaseSession]",
-        "FromDishka[UserMediaService]",
-        "inject"
-      ],
-      "id": "app.api.users:upload_cover:POST:/me/cover",
-      "legacy_dependencies": [],
-      "ownership": "canonical_dishka"
-    },
-    {
-      "dishka_dependencies": [
-        "app.api.deps.auth.get_current_user_auth_dto"
-      ],
-      "dishka_signals": [
-        "FromDishka[AsyncDatabaseSession]",
         "FromDishka[AuthService]",
         "inject"
       ],
@@ -1755,30 +1665,6 @@
     },
     {
       "dishka_dependencies": [
-        "app.api.deps.auth.get_current_admin_user_from_dishka"
-      ],
-      "dishka_signals": [
-        "FromDishka[AsyncDatabaseSession]",
-        "inject"
-      ],
-      "id": "app.routers.notifications:broadcast:POST:/broadcast",
-      "legacy_dependencies": [],
-      "ownership": "canonical_dishka"
-    },
-    {
-      "dishka_dependencies": [
-        "app.api.deps.auth.get_current_admin_user_from_dishka"
-      ],
-      "dishka_signals": [
-        "FromDishka[AsyncDatabaseSession]",
-        "inject"
-      ],
-      "id": "app.routers.notifications:disable_user_push:POST:/admin/disable-user",
-      "legacy_dependencies": [],
-      "ownership": "canonical_dishka"
-    },
-    {
-      "dishka_dependencies": [
         "app.api.deps.auth.get_current_user_from_dishka"
       ],
       "dishka_signals": [
@@ -1843,22 +1729,11 @@
       "id": "app.routers.notifications:update_subscription_topics:PATCH:/subscribe/topics",
       "legacy_dependencies": [],
       "ownership": "canonical_dishka"
-    },
-    {
-      "dishka_dependencies": [],
-      "dishka_signals": [
-        "Annotated[AsyncDatabaseSession, FromComponent(READ_COMPONENT)]",
-        "Annotated[ScheduleService, FromComponent(READ_COMPONENT)]",
-        "inject"
-      ],
-      "id": "app.routers.schedule:download_schedule_ics:GET:/ics",
-      "legacy_dependencies": [],
-      "ownership": "canonical_dishka"
     }
   ],
   "schema_version": 1,
   "summary": {
-    "canonical_dishka": 143,
+    "canonical_dishka": 133,
     "public_no_db": 10,
     "websocket_session": 1,
     "worker_internal": 2

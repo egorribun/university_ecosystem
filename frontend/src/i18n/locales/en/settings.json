@@ -123,7 +123,7 @@
     "snackbar": {
       "revoked": "Session revoked",
       "failed": "Couldn't revoke session",
-      "revokedAll": "Signed out {{count}} other sessions",
+      "revokedAll": "Signed out {{sessions}}",
       "revokeAllFailed": "Couldn't sign out other sessions"
     }
   },
@@ -160,7 +160,7 @@
       "updateButton": "Update password",
       "updating": "Updating…",
       "failed": "Couldn't update password",
-      "updated": "Password updated. Signed out {{count}} other sessions.",
+      "updated": "Password updated. Signed out {{sessions}}.",
       "errors": {
         "currentRequired": "Enter your current password",
         "newRequired": "Enter a new password",
@@ -255,5 +255,11 @@
       "body": "Your email has not changed yet. Check your connection and try again."
     },
     "toSecurity": "Security settings"
+  },
+  "counts": {
+    "otherSessions_one": "{{count}} other session",
+    "otherSessions_few": "{{count}} other sessions",
+    "otherSessions_many": "{{count}} other sessions",
+    "otherSessions_other": "{{count}} other sessions"
   }
 }

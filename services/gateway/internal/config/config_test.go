@@ -562,7 +562,7 @@ func TestGetEnvBool(t *testing.T) {
 	}
 }
 
-func TestLoad_H3AndWebTransportDefaults(t *testing.T) {
+func TestLoad_H3Defaults(t *testing.T) {
 	t.Setenv("JWT_SECRET", "test-secret-at-least-32-chars-long")
 
 	cfg, err := Load()

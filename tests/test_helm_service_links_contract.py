@@ -70,14 +70,11 @@ CHART_WORKLOAD_SUFFIXES = frozenset(
         "-redis-master",
     }
 )
-# Raw manifests that are applied to a cluster: the two release manifests that the
-# apply wrapper allows, the flagd kustomize tree, the SPIRE bootstrap and the
-# disposable chaos target.
+# Raw manifests that are applied to a cluster: the flagd kustomize tree, the
+# SPIRE bootstrap and the disposable chaos target.
 RAW_POD_MANIFESTS = (
-    "k8s/backend/deployment.yaml",
     "k8s/chaos/fixtures/live-chaos-target.yaml",
     "k8s/flagd/deployment.yaml",
-    "k8s/frontend/deployment.yaml",
     "k8s/spire/spire-agent.yaml",
     "k8s/spire/spire-server.yaml",
 )

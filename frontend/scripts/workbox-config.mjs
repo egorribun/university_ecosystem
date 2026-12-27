@@ -38,10 +38,9 @@
  * the browser's offline storage budget. They remain available through the
  * normal network fetch path whenever the map is opened online.
  *
- * raised maximumFileSizeToCacheInBytes from 2 MB → 5 MB
- * to unblock `build-storybook` (Storybook's sb-manager/globals-runtime.js
- * is 3.25 MB). That per-file limit remains independent from the smaller
- * aggregate browser CacheStorage budget handled by the map exclusions above.
+ * `maximumFileSizeToCacheInBytes` is 5 MB (Workbox defaults to 2 MB). That
+ * per-file limit remains independent from the smaller aggregate browser
+ * CacheStorage budget handled by the map exclusions above.
  *
  * `offline.html` stays in the precache manifest. The project uses a custom
  * `injectManifest` worker (rather than Workbox's generated runtime routes),

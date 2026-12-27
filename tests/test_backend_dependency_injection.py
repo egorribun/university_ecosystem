@@ -91,17 +91,10 @@ async def test_content_provider():
     provider = ContentProvider()
     db = MagicMock()
     uow = MagicMock()
-    vector = MagicMock()
 
     assert provider.notification_service(db) is not None
-    vector_scope = provider.vector_service(db)
-    vector_service = await anext(vector_scope)
-    assert vector_service.db is db
-    assert not vector_service._client.is_closed
-    await vector_scope.aclose()
-    assert vector_service._client.is_closed
     assert provider.group_service(db) is not None
-    assert provider.event_service(uow, vector) is not None
+    assert provider.event_service(uow) is not None
     assert provider.story_service(uow) is not None
     assert provider.news_service(uow) is not None
     assert provider.schedule_service(uow) is not None

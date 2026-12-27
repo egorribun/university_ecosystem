@@ -59,28 +59,6 @@ def mock_news_service():
     return service
 
 
-@pytest.fixture
-def mock_vector_service():
-    vs = AsyncMock()
-    vs.get_embedding.return_value = [0.1, 0.2]
-
-    # Create a proper mock News object with all required attributes
-    mock_news = MagicMock()
-    mock_news.id = uuid.UUID("019c1468-f495-7980-9ad0-d8f31705df7d")
-    mock_news.title = "Similar News"
-    mock_news.content = "Similar content"
-    mock_news.title_en = None
-    mock_news.content_en = None
-    mock_news.author_id = uuid.UUID("019c1468-f495-7980-9ad0-d8f31705df7c")
-    mock_news.image_url = None
-    mock_news.created_at = "2024-01-01T00:00:00Z"
-    mock_news.likes = []
-    mock_news.comments = []
-
-    vs.search_similar.return_value = [mock_news]
-    return vs
-
-
 @pytest.mark.asyncio
 async def test_news_interactions_endpoint(async_client: AsyncClient, mock_news_service):
     install_dishka_override(app, NewsService=mock_news_service)
@@ -199,39 +177,6 @@ async def test_delete_comment(async_client: AsyncClient, mock_news_service):
     mock_news_service.delete_comment.side_effect = PermissionError()
     resp = await async_client.delete(f"/news/comments/{uuid.UUID(int=1)}")
     assert resp.status_code == 403
-
-    # Cleaned up by conftest
-    pass
-
-
-@pytest.mark.asyncio
-async def test_semantic_search(
-    async_client: AsyncClient, mock_news_service, mock_vector_service
-):
-    # If semantic search relies on get_vector_service, it was probably injected directly
-    # Wait, what does the router inject? Let me just mock the VectorService class in DI if it's Dishka
-    # But this uses dependency_overrides, so it's FastAPI DI.
-    from app.api.deps import get_current_user
-
-    mock_user = MagicMock(spec=models.User)
-    mock_user.id = uuid.uuid4()
-    mock_user.role = "student"
-    app.dependency_overrides[get_current_user] = lambda: mock_user
-    install_dishka_override(app, NewsService=mock_news_service)
-    install_dishka_override(app, VectorService=mock_vector_service)
-
-    resp = await async_client.get(
-        "/news/search/semantic", params={"query": "test query", "limit": 5}
-    )
-
-    assert resp.status_code == 200
-    data = resp.json()
-    assert len(data) == 1
-    # serialize_news returns a fixed "Test News" title for any input
-    assert data[0]["title"] == "Test News"
-
-    mock_vector_service.get_embedding.assert_awaited()
-    mock_vector_service.search_similar.assert_awaited()
 
     # Cleaned up by conftest
     pass

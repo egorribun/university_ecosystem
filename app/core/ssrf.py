@@ -10,7 +10,6 @@ to prevent DNS rebinding (TOCTOU between validation and HTTP request).
 
 from __future__ import annotations
 
-import asyncio
 import ipaddress
 import socket
 from urllib.parse import urlparse
@@ -147,8 +146,7 @@ def validate_url_not_internal(url: str) -> None:
         This function calls ``socket.getaddrinfo()`` which is a blocking
         syscall.  Calling it inside an asyncio coroutine blocks the entire
         event loop for the duration of the DNS query (potentially hundreds of
-        milliseconds).  Use :func:`validate_url_not_internal_async` for any
-        per-request or async code path instead.
+        milliseconds).
 
     DNS failures are now **fail-closed** (raise ``ValueError``).
     Previously DNS errors silently passed, allowing SSRF when an attacker
@@ -167,29 +165,6 @@ def validate_url_not_internal(url: str) -> None:
         resolved = socket.getaddrinfo(hostname, None)
     except socket.gaierror as exc:
         # Fail-closed — DNS failure MUST NOT silently pass.
-        raise ValueError(f"SSRF blocked: DNS resolution failed for {hostname}") from exc
-
-    _check_resolved(hostname, resolved)  # type: ignore[arg-type]
-
-
-async def validate_url_not_internal_async(url: str) -> None:
-    """Async variant of :func:`validate_url_not_internal`.
-
-    Uses ``loop.getaddrinfo`` to avoid blocking the event loop
-    during DNS resolution.  Suitable for per-request validation paths.
-    """
-    parsed = urlparse(url)
-    hostname = parsed.hostname
-    if not hostname:
-        raise ValueError("URL has no hostname")
-
-    if _check_ip_literal(hostname) is not None:
-        return
-
-    loop = asyncio.get_running_loop()
-    try:
-        resolved = await loop.getaddrinfo(hostname, None)
-    except socket.gaierror as exc:
         raise ValueError(f"SSRF blocked: DNS resolution failed for {hostname}") from exc
 
     _check_resolved(hostname, resolved)  # type: ignore[arg-type]

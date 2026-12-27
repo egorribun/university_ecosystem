@@ -562,10 +562,10 @@ def test_matches_source_accepts_named_workflow_contract_tests() -> None:
 def test_matches_source_normalizes_hyphenated_workflow_contract_names() -> None:
     assert (
         matches_source(
-            "tests/test_quality_promotion_check_workflow_contract.py",
+            "tests/test_unauthenticated_routes_smoke_workflow_contract.py",
             set(),
             [],
-            workflow_paths={".github/workflows/quality-promotion-check.yml"},
+            workflow_paths={".github/workflows/unauthenticated-routes-smoke.yml"},
         )
         is True
     )
@@ -2702,7 +2702,6 @@ async function scan() {
       "**/__tests__/**",
       "**/*.test.{ts,tsx}",
       "**/*.spec.{ts,tsx}",
-      "**/*.stories.{ts,tsx}",
     ],
   })
   expect(files.length).toBeGreaterThan(0)
@@ -2729,7 +2728,6 @@ def _write_typescript_glob_fixture(
         "frontend/src/components/__tests__/fixture.tsx",
         "frontend/src/components/Button.test.tsx",
         "frontend/src/components/Button.spec.tsx",
-        "frontend/src/components/Button.stories.tsx",
         "frontend/src/components/data.json",
         "frontend/src/.hidden.ts",
         "frontend/src/.private/hidden.ts",

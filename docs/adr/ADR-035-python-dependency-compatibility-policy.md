@@ -8,6 +8,11 @@ Accepted
 
 2026-09-10
 
+## Amendment 2026-12-26
+
+Renovate was removed from the repository and Dependabot is the only update bot.
+Read the Renovate mentions below as history.
+
 ## Context
 
 The backend is a Python 3.14 production service with security-sensitive

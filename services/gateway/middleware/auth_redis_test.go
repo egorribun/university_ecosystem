@@ -4,10 +4,9 @@ package middleware
 // paths that need a live Redis protocol peer. A nil *redis.Client now fails
 // required authentication closed and leaves optional authentication anonymous.
 //
-// These tests point a REAL go-redis client at a hand-rolled mock RESP server
-// (the respondRESP idiom from services/cmd/uni-cli/main_test.go) so that
-// verifySession / checkSessionInRedis / checkL1Cache / WarmL1Cache execute for
-// real. The integration tier (//go:build integration, testcontainers) covers
+// These tests point a REAL go-redis client at a hand-rolled mock RESP server so
+// that verifySession / checkSessionInRedis / checkL1Cache / WarmL1Cache execute
+// for real. The integration tier (//go:build integration, testcontainers) covers
 // the live-Redis pub/sub path; these unit tests stay dependency-free.
 //
 // ⚠ XFetch trap: checkL1Cache calls shouldRefreshProbabilistic, which returns a

@@ -1,5 +1,4 @@
 import hashlib
-import json
 import uuid
 from collections.abc import Awaitable, Callable
 from datetime import UTC, date, datetime
@@ -43,11 +42,11 @@ from app.auth.rbac import PermissionChecker, SpiceDBUnavailableError
 from app.core.cache_versioning import events_cache_version
 from app.core.config import settings
 from app.core.di.read_replica import READ_COMPONENT
-from app.core.localization import normalize_locale, resolve_locale, translate
+from app.core.localization import resolve_locale, translate
 from app.core.logging import get_logger
 from app.core.protocols import AsyncDatabaseSession
 from app.core.ratelimit import sensitive_route_limit
-from app.deps.cache import etag_matches, format_etag, get_cache
+from app.deps.cache import etag_matches, format_etag
 from app.models.enums import UserRole
 from app.repositories.event_repository import EventRepository
 from app.schemas import schemas
@@ -69,11 +68,6 @@ from app.services.private_attachments import (
     private_attachment_filename,
     private_attachment_response,
     private_attachment_storage_key,
-)
-from app.services.vector_service import (
-    SEMANTIC_SEARCH_UNAVAILABLE_DETAIL,
-    SemanticSearchUnavailableError,
-    VectorService,
 )
 from app.utils.files import _get_storage_backend, delete_static_file, save_attachment
 from app.utils.pagination import InvalidCursorError
@@ -183,10 +177,6 @@ def _validate_id_type(id_val: uuid.UUID | int, request: Request) -> uuid.UUID:
 
 
 _EVENTS_LIST_CACHE_PREFIX = events_cache_version.prefix
-
-
-async def _get_events_list_version(cache: Any) -> str:
-    return await events_cache_version.get_version(cache)
 
 
 async def _increment_events_list_version(cache: Any | None = None) -> None:
@@ -963,68 +953,6 @@ async def delete_event_file(
     await db.delete(ef)
     await db.commit()
     return {"ok": True}
-
-
-@router.get(
-    "/search/semantic",
-    deprecated=True,
-    response_model=list[schemas.EventOut],
-    dependencies=[
-        Depends(sensitive_route_limit(limit_value=settings.rate_limit_graphql))
-    ],
-)
-@inject
-async def semantic_search(
-    request: Request,
-    response: Response,
-    db: Annotated[AsyncDatabaseSession, FromComponent(READ_COMPONENT)],
-    vector_service: FromDishka[VectorService],
-    events: Annotated[EventService, FromComponent(READ_COMPONENT)],
-    query: str = Query(..., min_length=3),
-    limit: int = Query(5, ge=1, le=20),
-    min_score: float = Query(0.7, ge=0.0, le=1.0),
-    if_none_match: str | None = Header(default=None),
-    _user: models.User = Depends(get_current_user_from_dishka),
-) -> list[schemas.EventOut] | Response:
-    """
-    Semantic search for events using embeddings.
-    """
-    locale = resolve_locale(request=request)
-    normalized_locale = normalize_locale(locale)
-
-    try:
-        embedding = await vector_service.get_embedding(query)
-    except SemanticSearchUnavailableError:
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail=SEMANTIC_SEARCH_UNAVAILABLE_DETAIL,
-        ) from None
-
-    # Use ETag based on events list version
-    cache = get_cache()
-    version = await _get_events_list_version(cache)
-    etag_material = json.dumps(
-        [version, query, limit, min_score, normalized_locale],
-        ensure_ascii=True,
-        separators=(",", ":"),
-        allow_nan=False,
-    )
-    etag_digest = hashlib.sha256(etag_material.encode("ascii")).hexdigest()
-    etag_value = f"semantic_events:{etag_digest}"
-    if etag_matches(etag_value, if_none_match):
-        not_modified = Response(status_code=status.HTTP_304_NOT_MODIFIED)
-        not_modified.headers["ETag"] = format_etag(etag_value)
-        _set_language_headers(not_modified, normalized_locale)
-        return not_modified
-
-    results = await vector_service.search_similar(
-        models.Event, embedding, limit=limit, min_score=min_score
-    )
-
-    items = [events.serialize_event(item, locale) for item in results]
-    response.headers["ETag"] = format_etag(etag_value)
-    _set_language_headers(response, normalized_locale)
-    return items
 
 
 __all__ = ["router"]

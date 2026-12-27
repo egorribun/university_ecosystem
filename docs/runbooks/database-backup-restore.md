@@ -190,8 +190,8 @@ production, and a first production start needs no copy from it.
    Pause operator scripts and external clients as described above; the command does
    not prove that no other writer exists.
 2. Run the CLI from a host that reaches both stores, for example with the loopback
-   publications of `docker-compose.infra.yml` or through an SSH tunnel; `minio` and
-   `postgres` publish no host port in the production stack otherwise. Supply, in the
+   publications of `docker-compose.infra.yml` or through an SSH tunnel; `minio` publishes no host port in the production stack otherwise (`postgres`
+   publishes `127.0.0.1:15432`). Supply, in the
    process environment, `DATABASE_URL` with the `ue_migrator` login (the value of
    `MIGRATION_DATABASE_URL_SOURCE_FILE`, host replaced by the reachable address),
    `STORAGE_BACKEND=minio`, `STORAGE_S3_BUCKET=uploads`,
@@ -721,7 +721,7 @@ minutes apart. After a restore:
   reused) and can already reflect a permission change that the restored
   application does not show. If the dumps come from different rounds (one failed),
   an older SpiceDB lacks newer grants: run
-  `compose run --rm backend python -m scripts.backfill_event_relationships` and
+  `compose run --rm -v "$PWD/scripts:/app/scripts:ro" backend python -m scripts.backfill_event_relationships` and
   `... backfill_group_participants`, which add missing relationships and do not
   remove stale ones.
 - **Temporal.** A workflow can refer to rows that the restored application does not
@@ -800,7 +800,7 @@ replacing an object. Object bytes are restored under
 isolated restored database, the command checks the exact Alembic revision and
 the current schema's allowlisted storage reference columns before updating any
 rows. It maps exact source-base/source-key pairs in `user_profiles.avatar_url`,
-`user_profiles.cover_url`, `stories.cover_url`, `events.image_url`,
+`stories.cover_url`, `events.image_url`,
 `event_files.file_url`, `news.image_url`, and `attachments.url` to the same
 target bucket keys and target public base. External URLs remain unchanged. A
 source-base reference missing from the manifest, incompatible schema, or

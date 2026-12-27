@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import socket
 from ipaddress import IPv4Address
-from unittest.mock import AsyncMock, patch
+from unittest.mock import patch
 
 import pytest
 
@@ -11,7 +11,6 @@ from app.core.ssrf import (
     validate_and_resolve,
     validate_public_https_url,
     validate_url_not_internal,
-    validate_url_not_internal_async,
 )
 
 
@@ -30,15 +29,6 @@ def test_check_resolved_fails_closed_for_malformed_and_blocked_addresses():
 
 def test_sync_validation_accepts_public_ip_literal():
     assert (validate_url_not_internal("https://93.184.216.34/resource")) is None
-
-
-@pytest.mark.asyncio
-async def test_async_validation_resolves_public_hostname():
-    loop = AsyncMock()
-    loop.getaddrinfo.return_value = _resolved("93.184.216.34")
-    with patch("app.core.ssrf.asyncio.get_running_loop", return_value=loop):
-        await validate_url_not_internal_async("https://example.test")
-    loop.getaddrinfo.assert_awaited_once_with("example.test", None)
 
 
 def test_validate_and_resolve_accepts_literal_and_rejects_empty_hostname():
@@ -92,11 +82,8 @@ _REFUSED_ADDRESSES = {
 
 
 @pytest.mark.parametrize("address", _REFUSED_ADDRESSES.values(), ids=_REFUSED_ADDRESSES)
-@pytest.mark.asyncio
-async def test_every_entry_point_refuses_the_address_written_or_resolved(address):
+def test_every_entry_point_refuses_the_address_written_or_resolved(address):
     literal = f"[{address}]" if ":" in address else address
-    loop = AsyncMock()
-    loop.getaddrinfo.return_value = _resolved(address)
 
     with patch("app.core.ssrf.socket.getaddrinfo") as resolver:
         with pytest.raises(ValueError, match=r"private/reserved"):
@@ -105,8 +92,6 @@ async def test_every_entry_point_refuses_the_address_written_or_resolved(address
             validate_url_not_internal(f"https://{literal}/")
         with pytest.raises(ValueError, match=r"^SSRF blocked"):
             validate_and_resolve(f"https://{literal}/")
-        with pytest.raises(ValueError, match=r"^SSRF blocked"):
-            await validate_url_not_internal_async(f"https://{literal}/")
     resolver.assert_not_called()
 
     with patch("app.core.ssrf.socket.getaddrinfo", return_value=_resolved(address)):
@@ -114,9 +99,6 @@ async def test_every_entry_point_refuses_the_address_written_or_resolved(address
             validate_url_not_internal("https://example.test/")
         with pytest.raises(ValueError, match=r"resolves to internal IP"):
             validate_and_resolve("https://example.test/")
-    with patch("app.core.ssrf.asyncio.get_running_loop", return_value=loop):
-        with pytest.raises(ValueError, match=r"resolves to internal IP"):
-            await validate_url_not_internal_async("https://example.test/")
 
 
 @pytest.mark.parametrize(

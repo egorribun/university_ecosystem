@@ -148,7 +148,7 @@ export const resolveAuthLoading = (initializing: boolean, authOperation: boolean
 // See: OWASP WSTG-SESS-09 — sensitive data in localStorage.
 export type CachedUserSnapshot = Pick<
   User,
-  "id" | "full_name" | "group_id" | "avatar_url" | "cover_url" | "is_active"
+  "id" | "full_name" | "group_id" | "avatar_url" | "is_active"
 > &
   Partial<
     Pick<User, "mfa_required" | "mfa_default_method" | "mfa_last_verified_at" | "totp_enrollments">
@@ -333,7 +333,6 @@ export const createOptimisticUser = (snapshot: CachedUserSnapshot): User => {
     role: "student",
     group_id: snapshot.group_id ?? null,
     avatar_url: snapshot.avatar_url ?? null,
-    cover_url: snapshot.cover_url ?? null,
     // Profile_detail and education_path are not cached (contain PII).
     profile_detail: undefined,
     education_path: undefined,
@@ -345,7 +344,6 @@ export const createOptimisticUser = (snapshot: CachedUserSnapshot): User => {
     totp_enrollments: snapshot.totp_enrollments ?? [],
     recovery_codes_left: 0,
     avatar_url_optimized: null,
-    cover_url_optimized: null,
   }
 }
 
@@ -739,7 +737,6 @@ export const persistUserToCacheAsync = async (
         full_name: value.full_name,
         group_id: value.group_id,
         avatar_url: value.avatar_url,
-        cover_url: value.cover_url,
         preferences: value.preferences,
         is_active: value.is_active,
         mfa_required: value.mfa_required,
@@ -928,7 +925,6 @@ export const buildSsrStubUser = (role: string): User => ({
   role: coerceUserRole(role),
   group_id: null,
   avatar_url: null,
-  cover_url: null,
   profile_detail: undefined,
   education_path: undefined,
   preferences: undefined,
@@ -939,7 +935,6 @@ export const buildSsrStubUser = (role: string): User => ({
   totp_enrollments: [],
   recovery_codes_left: 0,
   avatar_url_optimized: null,
-  cover_url_optimized: null,
 })
 
 /**
@@ -955,7 +950,6 @@ export const buildLhciMockUser = (): User => ({
   role: "student",
   group_id: null,
   avatar_url: null,
-  cover_url: null,
   profile_detail: undefined,
   education_path: undefined,
   preferences: null,
@@ -966,7 +960,6 @@ export const buildLhciMockUser = (): User => ({
   totp_enrollments: [],
   recovery_codes_left: 0,
   avatar_url_optimized: null,
-  cover_url_optimized: null,
 })
 
 /**
@@ -1046,7 +1039,6 @@ const resolveInitialUserStateWithoutLhci = ({
     role: "student",
     group_id: null,
     avatar_url: null,
-    cover_url: null,
     profile_detail: undefined,
     education_path: undefined,
     preferences: undefined,
@@ -1057,7 +1049,6 @@ const resolveInitialUserStateWithoutLhci = ({
     totp_enrollments: [],
     recovery_codes_left: 0,
     avatar_url_optimized: null,
-    cover_url_optimized: null,
   } as User
 }
 

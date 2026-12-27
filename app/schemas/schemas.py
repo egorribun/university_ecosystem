@@ -12,7 +12,6 @@ from app.schemas.admin import (
     AuditLogListOut,
     AuditLogOut,
     FeatureFlagOut,
-    TimeTravelResponse,
 )
 from app.schemas.common import (
     BaseModel,
@@ -178,7 +177,6 @@ __all__ = [
     "TeacherAccountOut",
     "TeacherLinkCreate",
     "TeacherLinkOut",
-    "TimeTravelResponse",
     "Token",
     "TokenWithProfile",
     "UnlinkedTeacherOut",

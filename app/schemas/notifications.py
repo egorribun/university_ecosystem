@@ -193,13 +193,6 @@ class PushSubscriptionDelete(SecureBaseModel):
         return text
 
 
-class DisableUserPushRequest(SecureBaseModel):
-    user_id: uuid.UUID = Field(
-        ...,
-        description=translate("notifications.push.disable_user.description"),
-    )
-
-
 class PushTopicsResponse(SecureBaseModel):
     allowed: list[str]
     topics: list[str]

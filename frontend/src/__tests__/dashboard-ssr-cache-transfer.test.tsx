@@ -10,7 +10,6 @@ import { CampusTimezoneProvider } from "@/contexts/CampusTimezoneContext"
 const state = vi.hoisted(() => ({
   user: null as null | { role: string; group_id: string },
   apiGet: vi.fn(() => new Promise(() => undefined)),
-  fetchStories: vi.fn(() => new Promise(() => undefined)),
 }))
 
 vi.mock("react-i18next", async (importOriginal) => {
@@ -67,7 +66,6 @@ vi.mock("framer-motion", async () => {
   }
 })
 vi.mock("@/api/client", () => ({ default: { get: state.apiGet } }))
-vi.mock("@/api/stories", () => ({ fetchStories: state.fetchStories }))
 vi.mock("@/components/ui/SEO", () => ({ SEO: () => null }))
 vi.mock("@/components/layout/PageLayout", () => ({
   PageLayout: ({ children }: { children: ReactNode }) => <main>{children}</main>,
@@ -169,7 +167,6 @@ const storyPayload = [
     published_at: "2026-10-01T00:00:00.000Z",
     short_text: "Public preview",
     title: "Public story",
-    cover_url: null,
     cover_url_optimized: "https://images.example/public-story.webp",
     cta_url: "https://app.example/stories/public-story",
     created_by: "private-story-owner",
@@ -229,7 +226,6 @@ beforeEach(() => {
   vi.setSystemTime(new Date("2026-10-05T10:30:00.000Z"))
   state.user = { role: "student", group_id: "group-1" }
   state.apiGet.mockClear()
-  state.fetchStories.mockClear()
   window.sessionStorage.clear()
   window.sessionStorage.setItem("dash-cascade-done", "1")
   setQueryCacheIdentity(null)
@@ -290,7 +286,6 @@ describe("Dashboard SSR query transfer", () => {
     expect(freshClientResult.recoverableErrors).toBeGreaterThan(0)
     freshBrowserClient.clear()
     state.apiGet.mockClear()
-    state.fetchStories.mockClear()
 
     vi.stubEnv("SSR", false)
     globalThis.__ssrAuthGetter__ = undefined
@@ -322,7 +317,6 @@ describe("Dashboard SSR query transfer", () => {
         published_at: "2026-10-01T00:00:00.000Z",
         short_text: "Public preview",
         title: "Public story",
-        cover_url: null,
         cover_url_optimized: "https://images.example/public-story.webp",
         cta_url: "https://app.example/stories/public-story",
       },
@@ -342,7 +336,6 @@ describe("Dashboard SSR query transfer", () => {
     expect(clientResult.hydratedState).toEqual(serverVisibleState)
     expect(clientResult.recoverableErrors).toBe(0)
     expect(state.apiGet).not.toHaveBeenCalled()
-    expect(state.fetchStories).not.toHaveBeenCalled()
 
     setQueryCacheIdentity("confirmed-owner")
     expect(browserQueryClient.getQueryData(dashboardEventsQueryKey)).toBeUndefined()

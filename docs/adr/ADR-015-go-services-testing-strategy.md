@@ -10,6 +10,9 @@ are defined only in the
 [CI quality gate](../../.github/workflows/ci.yml). Supported Go coverage
 metrics must now meet that contract, alongside integration and race testing.
 
+Amended on 2026-12-26: the `uni-cli` command line tool was removed from the
+repository, so the decision about CLI tools below covers nothing that exists.
+
 > [!NOTE]
 > The remaining sections record the superseded decision and are not current
 > repository policy.
