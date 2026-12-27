@@ -8,12 +8,7 @@ matching USING/WITH CHECK predicates.
 
 from __future__ import annotations
 
-import importlib.util
 import re
-from contextlib import nullcontext
-from pathlib import Path
-from types import ModuleType, SimpleNamespace
-from typing import Any
 
 import pytest
 from sqlalchemy import insert
@@ -27,74 +22,6 @@ from tests.fixtures.baseline_migration import (
     capture_baseline,
     table_statements,
 )
-
-# Compatibility only: the existing password-preflight integration fixture
-# imports this historical recorder for a minimal users schema. Keep its current
-# deleted-revision failure explicit until that fixture is redesigned; do not
-# substitute full public-schema baseline DDL here.
-ROOT = Path(__file__).resolve().parents[1]
-MIGRATION = ROOT / "alembic/versions/202607230001_multi_tenant_rls.py"
-
-
-def _load_migration(path: Path) -> ModuleType:
-    spec = importlib.util.spec_from_file_location(f"audit_{path.stem}", path)
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
-
-
-def capture_tenant_upgrade(
-    monkeypatch: pytest.MonkeyPatch,
-    tables: tuple[str, ...] | None = None,
-    *,
-    missing_tenant_column: bool = False,
-    tenants_present: bool = True,
-    dialect: str = "postgresql",
-) -> tuple[ModuleType, list[str], list[Any]]:
-    """Run the historical upgrade against an inspector/DDL recording adapter."""
-    migration = _load_migration(MIGRATION)
-    selected = tables if tables is not None else migration.CORE_TABLES
-    statements: list[str] = []
-    columns: list[Any] = []
-    bind = SimpleNamespace(dialect=SimpleNamespace(name=dialect))
-    inspector = SimpleNamespace(
-        get_table_names=lambda: [
-            *(["tenants"] if tenants_present else []),
-            *selected,
-        ],
-        get_columns=lambda _name: []
-        if missing_tenant_column
-        else [{"name": "tenant_id"}],
-    )
-
-    class Operations:
-        def get_bind(self) -> Any:
-            return bind
-
-        def execute(self, statement: Any) -> None:
-            statements.append(str(statement))
-
-        def add_column(self, _name: str, column: Any) -> None:
-            columns.append(column)
-
-        def create_table(self, name: str, *_args: Any, **_kwargs: Any) -> None:
-            statements.append(f"-- create_table {name}")
-
-        def get_context(self) -> Any:
-            return self
-
-        def autocommit_block(self) -> Any:
-            return nullcontext()
-
-        def create_index(self, *args: Any, **_kwargs: Any) -> None:
-            statements.append(f"-- create_index {args[0]} {args[1]}")
-
-    monkeypatch.setattr(migration, "op", Operations())
-    monkeypatch.setattr(migration.sa, "inspect", lambda _bind: inspector)
-    migration.upgrade()
-    return migration, statements, columns
-
 
 _TENANT_TABLES = (
     "users",
