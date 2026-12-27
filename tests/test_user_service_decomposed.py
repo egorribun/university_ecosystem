@@ -111,12 +111,6 @@ _USER, _DATA, _REQUEST, _FILTERS = (object() for _ in range(4))
         ("profile_service", "update_user_profile", (_USER, _DATA, _REQUEST), {}),
         ("profile_service", "get_users", (_REQUEST, _USER, _FILTERS), {}),
         ("compliance_service", "admin_delete_user", (_USER, _REQUEST, _DATA), {}),
-        (
-            "compliance_service",
-            "delete_user_data",
-            (_USER, _REQUEST),
-            {"confirm": True},
-        ),
     ],
 )
 async def test_facade_hands_the_whole_request_to_its_component(

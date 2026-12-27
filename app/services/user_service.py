@@ -91,18 +91,6 @@ class UserService:
     async def delete_avatar(self, user: UserDTO) -> UserDTO:
         return await self.media_service.delete_avatar(user)
 
-    async def export_user_data(
-        self, user: UserDTO, request: Request
-    ) -> schemas.DataExportOut:
-        return await self.compliance_service.export_user_data(user, request)
-
-    async def delete_user_data(
-        self, user: UserDTO, request: Request, *, confirm: bool
-    ) -> schemas.DataDeletionOut:
-        return await self.compliance_service.delete_user_data(
-            user, request, confirm=confirm
-        )
-
     async def register_user(self, user_in: schemas.UserCreate) -> UserDTO:
         return await self.compliance_service.register_user(user_in)
 

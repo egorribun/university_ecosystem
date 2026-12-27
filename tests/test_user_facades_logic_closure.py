@@ -27,21 +27,18 @@ def _facade() -> UserService:
         return_value="auth-email"
     )
     service.profile_service.get_auth_user_by_id = AsyncMock(return_value="auth-id")
-    service.compliance_service.delete_user_data = AsyncMock(return_value="deleted")
     return service
 
 
 @pytest.mark.asyncio
-async def test_user_service_delegates_remaining_profile_and_compliance_calls():
+async def test_user_service_delegates_remaining_profile_calls():
     service = _facade()
     user_id = uuid4()
-    request = MagicMock()
 
     assert await service.get_user_by_id(user_id) == "by-id"
     assert await service.get_user_by_email("user@example.com") == "by-email"
     assert await service.get_auth_user_by_email("user@example.com") == "auth-email"
     assert await service.get_auth_user_by_id(user_id) == "auth-id"
-    assert await service.delete_user_data("user", request, confirm=True) == "deleted"
 
 
 @pytest.mark.asyncio
@@ -57,7 +54,6 @@ async def test_user_service_delegates_admin_media_and_registration_calls():
     service.compliance_service.admin_delete_user = AsyncMock(
         return_value={"deleted": True}
     )
-    service.compliance_service.export_user_data = AsyncMock(return_value="export")
     service.compliance_service.register_user = AsyncMock(return_value="registered")
     service.compliance_service.create_user = AsyncMock(return_value="created")
     service.media_service.delete_avatar = AsyncMock(return_value="avatar-deleted")
@@ -73,7 +69,6 @@ async def test_user_service_delegates_admin_media_and_registration_calls():
         "deleted": True
     }
     assert await service.delete_avatar(current_user) == "avatar-deleted"
-    assert await service.export_user_data(current_user, request) == "export"
     assert await service.register_user(data) == "registered"
     assert await service.create_user(data, request, current_user) == "created"
     assert await service.upload_avatar(current_user, file) == "avatar-uploaded"
@@ -86,9 +81,6 @@ async def test_user_service_delegates_admin_media_and_registration_calls():
     )
     service.compliance_service.admin_delete_user.assert_awaited_once_with(
         user_id, request, current_user
-    )
-    service.compliance_service.export_user_data.assert_awaited_once_with(
-        current_user, request
     )
     service.compliance_service.register_user.assert_awaited_once_with(data)
     service.compliance_service.create_user.assert_awaited_once_with(

@@ -571,72 +571,6 @@ export type CwvObservationRequest = {
 }
 
 /**
- * DataDeletionOut
- */
-export type DataDeletionOut = {
-  /**
-   * Anonymized Email
-   */
-  anonymized_email: string
-  /**
-   * Deleted
-   */
-  deleted: boolean
-}
-
-/**
- * DataDeletionRequest
- */
-export type DataDeletionRequest = {
-  /**
-   * Confirm
-   *
-   * Explicit consent to remove personal data
-   */
-  confirm: boolean
-}
-
-/**
- * DataExportOut
- */
-export type DataExportOut = {
-  /**
-   * Access Logs
-   */
-  access_logs?: Array<{
-    [key: string]: unknown
-  }>
-  /**
-   * Mfa Challenge Count
-   */
-  mfa_challenge_count?: number
-  /**
-   * Mfa Enrollments
-   */
-  mfa_enrollments?: Array<{
-    [key: string]: unknown
-  }>
-  /**
-   * Notifications
-   */
-  notifications?: Array<{
-    [key: string]: unknown
-  }>
-  /**
-   * Profile
-   */
-  profile: {
-    [key: string]: unknown
-  }
-  /**
-   * Sessions
-   */
-  sessions?: Array<{
-    [key: string]: unknown
-  }>
-}
-
-/**
  * EmailOtpResendIn
  */
 export type EmailOtpResendIn = {
@@ -7718,33 +7652,6 @@ export type UploadAvatarApiV1UsersMeAvatarPostResponses = {
 export type UploadAvatarApiV1UsersMeAvatarPostResponse =
   UploadAvatarApiV1UsersMeAvatarPostResponses[keyof UploadAvatarApiV1UsersMeAvatarPostResponses]
 
-export type DeleteCurrentUserAccountApiV1UsersMeDeletePostData = {
-  body: DataDeletionRequest
-  path?: never
-  query?: never
-  url: "/api/v1/users/me/delete"
-}
-
-export type DeleteCurrentUserAccountApiV1UsersMeDeletePostErrors = {
-  /**
-   * Validation Error
-   */
-  422: HttpValidationError
-}
-
-export type DeleteCurrentUserAccountApiV1UsersMeDeletePostError =
-  DeleteCurrentUserAccountApiV1UsersMeDeletePostErrors[keyof DeleteCurrentUserAccountApiV1UsersMeDeletePostErrors]
-
-export type DeleteCurrentUserAccountApiV1UsersMeDeletePostResponses = {
-  /**
-   * Successful Response
-   */
-  200: DataDeletionOut
-}
-
-export type DeleteCurrentUserAccountApiV1UsersMeDeletePostResponse =
-  DeleteCurrentUserAccountApiV1UsersMeDeletePostResponses[keyof DeleteCurrentUserAccountApiV1UsersMeDeletePostResponses]
-
 export type ChangeEmailApiV1UsersMeEmailPostData = {
   body: UserEmailChangeIn
   path?: never
@@ -7798,42 +7705,6 @@ export type VerifyEmailChangeApiV1UsersMeEmailConfirmPostResponses = {
 
 export type VerifyEmailChangeApiV1UsersMeEmailConfirmPostResponse =
   VerifyEmailChangeApiV1UsersMeEmailConfirmPostResponses[keyof VerifyEmailChangeApiV1UsersMeEmailConfirmPostResponses]
-
-export type ExportCurrentUserDataApiV1UsersMeExportPostData = {
-  body?: never
-  path?: never
-  query?: never
-  url: "/api/v1/users/me/export"
-}
-
-export type ExportCurrentUserDataApiV1UsersMeExportPostErrors = {
-  /**
-   * Not authenticated, or the session is invalid or expired
-   */
-  401: unknown
-  /**
-   * The CSRF token is missing or does not match the cookie; or The request has no active session for MFA step-up
-   */
-  403: unknown
-  /**
-   * A fresh MFA verification is required first
-   */
-  428: unknown
-  /**
-   * Rate limit exceeded; retry after the Retry-After interval
-   */
-  429: unknown
-}
-
-export type ExportCurrentUserDataApiV1UsersMeExportPostResponses = {
-  /**
-   * Successful Response
-   */
-  200: DataExportOut
-}
-
-export type ExportCurrentUserDataApiV1UsersMeExportPostResponse =
-  ExportCurrentUserDataApiV1UsersMeExportPostResponses[keyof ExportCurrentUserDataApiV1UsersMeExportPostResponses]
 
 export type ChangePasswordApiV1UsersMePasswordPostData = {
   body: UserPasswordChangeIn

@@ -8,8 +8,6 @@ Coverage targets:
 - admin_update_user: forbidden, MFA reset notification
 - admin_delete_user: forbidden, not found, self-delete, success with cleanup
 - delete_avatar/cover: with and without existing file
-- export_user_data: full data export
-- delete_user_data: confirm check, full anonymization
 """
 
 from unittest.mock import AsyncMock, MagicMock, patch

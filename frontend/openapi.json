@@ -938,86 +938,6 @@
         "title": "CwvObservationRequest",
         "type": "object"
       },
-      "DataDeletionOut": {
-        "additionalProperties": false,
-        "properties": {
-          "anonymized_email": {
-            "format": "email",
-            "title": "Anonymized Email",
-            "type": "string"
-          },
-          "deleted": {
-            "title": "Deleted",
-            "type": "boolean"
-          }
-        },
-        "required": ["deleted", "anonymized_email"],
-        "title": "DataDeletionOut",
-        "type": "object"
-      },
-      "DataDeletionRequest": {
-        "additionalProperties": false,
-        "properties": {
-          "confirm": {
-            "description": "Explicit consent to remove personal data",
-            "title": "Confirm",
-            "type": "boolean"
-          }
-        },
-        "required": ["confirm"],
-        "title": "DataDeletionRequest",
-        "type": "object"
-      },
-      "DataExportOut": {
-        "additionalProperties": false,
-        "properties": {
-          "access_logs": {
-            "items": {
-              "additionalProperties": true,
-              "type": "object"
-            },
-            "title": "Access Logs",
-            "type": "array"
-          },
-          "mfa_challenge_count": {
-            "default": 0,
-            "title": "Mfa Challenge Count",
-            "type": "integer"
-          },
-          "mfa_enrollments": {
-            "items": {
-              "additionalProperties": true,
-              "type": "object"
-            },
-            "title": "Mfa Enrollments",
-            "type": "array"
-          },
-          "notifications": {
-            "items": {
-              "additionalProperties": true,
-              "type": "object"
-            },
-            "title": "Notifications",
-            "type": "array"
-          },
-          "profile": {
-            "additionalProperties": true,
-            "title": "Profile",
-            "type": "object"
-          },
-          "sessions": {
-            "items": {
-              "additionalProperties": true,
-              "type": "object"
-            },
-            "title": "Sessions",
-            "type": "array"
-          }
-        },
-        "required": ["profile"],
-        "title": "DataExportOut",
-        "type": "object"
-      },
       "EmailOtpResendIn": {
         "properties": {
           "challenge_token": {
@@ -13215,52 +13135,6 @@
         "tags": ["users"]
       }
     },
-    "/api/v1/users/me/delete": {
-      "post": {
-        "deprecated": true,
-        "description": "Delete Current User Account",
-        "operationId": "delete_current_user_account_api_v1_users_me_delete_post",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/DataDeletionRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/DataDeletionOut"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "security": [
-          {
-            "OAuth2PasswordBearer": []
-          }
-        ],
-        "summary": "Delete Current User Account",
-        "tags": ["users"]
-      }
-    },
     "/api/v1/users/me/email": {
       "post": {
         "description": "Change Email",
@@ -13348,44 +13222,6 @@
           }
         ],
         "summary": "Confirm Email Change",
-        "tags": ["users"]
-      }
-    },
-    "/api/v1/users/me/export": {
-      "post": {
-        "deprecated": true,
-        "description": "Export Current User Data",
-        "operationId": "export_current_user_data_api_v1_users_me_export_post",
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/DataExportOut"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "401": {
-            "description": "Not authenticated, or the session is invalid or expired"
-          },
-          "403": {
-            "description": "The CSRF token is missing or does not match the cookie; or The request has no active session for MFA step-up"
-          },
-          "428": {
-            "description": "A fresh MFA verification is required first"
-          },
-          "429": {
-            "description": "Rate limit exceeded; retry after the Retry-After interval"
-          }
-        },
-        "security": [
-          {
-            "OAuth2PasswordBearer": []
-          }
-        ],
-        "summary": "Export Current User Data",
         "tags": ["users"]
       }
     },
