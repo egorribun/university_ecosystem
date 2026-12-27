@@ -73,6 +73,7 @@ def _cleanup1212_key(path: pathlib.Path) -> str | None:
         **(globals().get("_STAGEAGE_PINS") or {}),
         **(globals().get("_SSRFCOHORT_PINS") or {}),
         **(globals().get("_PWGUARD_PINS") or {}),
+        **(globals().get("_SCORELOG_PINS") or {}),
         **(globals().get("_ERRORFIELD_PINS") or {}),
         **(globals().get("_TEMPOOVERLAY_PINS") or {}),
     }
@@ -76593,6 +76594,8 @@ _PWGUARD_REVERSAL = (
 
 
 def _pwguard_source_predecessor(path: str, actual: bytes) -> bytes:
+    # The newer log wording layer restores its exact predecessor first.
+    actual = _scorelog_source_if_current(path, actual)
     pins = _PWGUARD_PINS.get(path)
     if isinstance(actual, _ProjectedDigest) or pins is None:
         return actual
@@ -76611,6 +76614,8 @@ def _pwguard_source_predecessor(path: str, actual: bytes) -> bytes:
 
 
 def _pwguard_source_if_current(path: str, actual: bytes) -> bytes:
+    # The newer log wording layer restores its exact predecessor first.
+    actual = _scorelog_source_if_current(path, actual)
     if (
         not isinstance(actual, _ProjectedDigest)
         and path in _PWGUARD_PINS
@@ -76621,7 +76626,9 @@ def _pwguard_source_if_current(path: str, actual: bytes) -> bytes:
 
 
 def _pwguard_live_bytes() -> bytes:
-    return (_CLEANUP1212_ROOT / _PWGUARD_SOURCE).read_bytes()
+    actual = (_CLEANUP1212_ROOT / _PWGUARD_SOURCE).read_bytes()
+    # The newer log wording layer restores its exact predecessor first.
+    return _scorelog_source_if_current(_PWGUARD_SOURCE, actual)
 
 
 def test_pwguard_restores_the_exact_predecessor() -> None:
@@ -76666,3 +76673,104 @@ def test_pwguard_structural_checks_decide_for_a_pinned_edit(
     )
     with pytest.raises(AssertionError, match="SHA-256 changed"):
         _pwguard_source_predecessor(path, changed)
+
+
+# The record about a failed strength estimate names the library instead of the
+# password: the code scanner read the old wording as a credential written to a
+# log (2026-12-27). Only the message of that one call changes and the module is
+# bound by digest pins only, so this newest restore-only layer gives every older
+# layer the exact previous bytes and no record or identity changes.
+_SCORELOG_SOURCE = "app/auth/security.py"
+# path -> (exact predecessor digest, exact current digest)
+_SCORELOG_PINS = {
+    _SCORELOG_SOURCE: (
+        bytes.fromhex(
+            "40 08 d5 25 3a 01 85 ea 6a 20 b8 74 47 4e 98 68"
+            " 97 b7 6c 32 a5 07 c4 7f bf b0 7f ce 59 1c 96 8d"
+        ),
+        bytes.fromhex(
+            "80 e7 79 17 11 81 4b 9a 7d fd c2 80 78 e9 1c 46"
+            " d9 06 84 42 46 72 a4 58 75 d7 f6 b3 18 ae 96 eb"
+        ),
+    ),
+}
+# (current line, predecessor line)
+_SCORELOG_REVERSAL = (
+    b'            _logger.error("zxcvbn could not score the input: %s", type(exc).__name__)\n',
+    b'            _logger.error("Password strength estimate failed: %s", type(exc).__name__)\n',
+)
+
+
+def _scorelog_source_predecessor(path: str, actual: bytes) -> bytes:
+    pins = _SCORELOG_PINS.get(path)
+    if isinstance(actual, _ProjectedDigest) or pins is None:
+        return actual
+    previous, current = pins
+    digest = hashlib.sha256(actual).digest()
+    if digest == previous:
+        return actual
+    message = f"conditional disposition source file SHA-256 changed: {path}"
+    assert digest == current, message
+    current_line, predecessor_line = _SCORELOG_REVERSAL
+    assert actual.count(current_line) == 1, message
+    assert actual.count(predecessor_line) == 0, message
+    restored = actual.replace(current_line, predecessor_line, 1)
+    assert hashlib.sha256(restored).digest() == previous, message
+    return restored
+
+
+def _scorelog_source_if_current(path: str, actual: bytes) -> bytes:
+    if (
+        not isinstance(actual, _ProjectedDigest)
+        and path in _SCORELOG_PINS
+        and hashlib.sha256(actual).digest() == _SCORELOG_PINS[path][1]
+    ):
+        return _scorelog_source_predecessor(path, actual)
+    return actual
+
+
+def _scorelog_live_bytes() -> bytes:
+    return (_CLEANUP1212_ROOT / _SCORELOG_SOURCE).read_bytes()
+
+
+def test_scorelog_restores_the_exact_predecessor() -> None:
+    path = _SCORELOG_SOURCE
+    previous, current = _SCORELOG_PINS[path]
+    live = _scorelog_live_bytes()
+    assert hashlib.sha256(live).digest() == current
+    restored = _scorelog_source_predecessor(path, live)
+    assert hashlib.sha256(restored).digest() == previous
+    assert _scorelog_source_predecessor(path, restored) == restored
+    assert _scorelog_source_if_current(path, live) == restored
+    assert _scorelog_source_if_current(path, restored) == restored
+    # An unknown generation passes through to the older layers unchanged.
+    assert _scorelog_source_if_current(path, live + b"\n") == live + b"\n"
+    assert _scorelog_source_predecessor("unrelated", b"same") == b"same"
+    assert _scorelog_source_if_current("unrelated", b"same") == b"same"
+    # The layers below see the generation they pinned.
+    assert _pwguard_live_bytes() == restored
+
+
+@pytest.mark.parametrize("mutation", ["duplicate", "missing", "moved"])
+def test_scorelog_structural_checks_decide_for_a_pinned_edit(
+    mutation: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = _SCORELOG_SOURCE
+    actual = _scorelog_live_bytes()
+    current_line, predecessor_line = _SCORELOG_REVERSAL
+    if mutation == "duplicate":
+        changed = actual.replace(current_line, current_line * 2, 1)
+    elif mutation == "missing":
+        changed = actual.replace(current_line, b"", 1)
+    else:
+        changed = actual.replace(current_line, predecessor_line, 1)
+        changed += current_line
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _scorelog_source_predecessor(path, changed)
+    previous, _current = _SCORELOG_PINS[path]
+    # Pin the edited bytes as current so only the line checks decide.
+    monkeypatch.setitem(
+        _SCORELOG_PINS, path, (previous, hashlib.sha256(changed).digest())
+    )
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _scorelog_source_predecessor(path, changed)
