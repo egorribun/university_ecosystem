@@ -8,11 +8,9 @@ import time
 from collections.abc import AsyncGenerator, Callable
 from contextvars import ContextVar
 from dataclasses import dataclass, field
-from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import Engine, event, text
-from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
     AsyncSession,
@@ -25,19 +23,6 @@ from app.core.config import Settings, settings
 from app.core.db.base import Base as Base
 from app.core.logging import get_logger, is_logger_enabled
 from app.core.protocols import AsyncDatabaseSession
-
-
-# Fix for aiosqlite/sqlite3 deprecation warning
-def adapt_datetime(val: datetime) -> str:
-    return val.isoformat()
-
-
-def configure_database() -> None:
-    """
-    Configure database adapters and global settings.
-    Must be called at application startup.
-    """
-    sqlite3.register_adapter(datetime, adapt_datetime)
 
 
 @event.listens_for(Engine, "connect")
@@ -703,35 +688,6 @@ async def get_read_db() -> AsyncGenerator[AsyncDatabaseSession]:
     async with read_session_factory() as session:
         await require_mvp_tenant(session)
         yield session
-
-
-async def check_replication_lag() -> float | None:
-    """Query the read-replica replication lag in bytes.
-
-    Exposes replication lag for monitoring. Returns None if no
-    read replica is configured or if the query fails.
-    """
-    if _read_replica_engine is None:
-        return None
-    try:
-        async with _read_replica_engine.connect() as conn:
-            result = await conn.execute(
-                text(
-                    "SELECT pg_wal_lsn_diff("
-                    "  pg_last_wal_receive_lsn(), pg_last_wal_replay_lsn()"
-                    ") AS lag_bytes"
-                )
-            )
-            row = result.one_or_none()
-            return float(row[0]) if row and row[0] is not None else 0.0
-    except (
-        OSError,
-        ConnectionError,
-        TimeoutError,
-        SQLAlchemyError,
-    ):  # RZ-25-01 + RZ-22-01: narrowed — DB/network/timeout errors
-        logger.warning("Failed to check replication lag", exc_info=True)
-        return None
 
 
 async def wait_db(

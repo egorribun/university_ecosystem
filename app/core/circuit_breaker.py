@@ -463,12 +463,6 @@ async def get_circuit_breaker(
         return _circuit_breakers[service_name]
 
 
-def get_all_circuit_breakers() -> dict[str, CircuitBreaker]:
-    """Get all registered circuit breakers for metrics collection."""
-    with _get_registry_lock():
-        return dict(_circuit_breakers)
-
-
 async def reset_all_circuit_breakers() -> None:
     """Reset all circuit breakers. Useful for testing."""
     with _get_registry_lock():

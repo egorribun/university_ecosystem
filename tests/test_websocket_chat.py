@@ -156,22 +156,6 @@ class TestConnectionManager:
         assert sent == 1  # Only ws2 succeeded
         assert mock_ws1 not in connection_manager.connection_users
 
-    def test_get_online_users(self, connection_manager: ConnectionManager):
-        """Test get_online_users returns all connected user IDs."""
-        mock_ws1 = AsyncMock(spec=WebSocket)
-        mock_ws2 = AsyncMock(spec=WebSocket)
-        uid1 = uuid.uuid4()
-        uid2 = uuid.uuid4()
-
-        connection_manager.active_connections = {
-            uid1: {mock_ws1},
-            uid2: {mock_ws2},
-        }
-
-        online = connection_manager.get_online_users()
-
-        assert set(online) == {uid1, uid2}
-
     @pytest.mark.asyncio
     async def test_broadcast_presence_targets_chat_participants_only(
         self,

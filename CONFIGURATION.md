@@ -44,7 +44,6 @@ corresponding plaintext variable.
 | `AUTO_CREATE_SCHEMA` | Auto-create DB tables (development/test only; otherwise migrations are required) | `true` in development/test, `false` otherwise |
 | `SLOW_QUERY_LOGGING_ENABLED` | Enable slow query logging | `true` |
 | `SLOW_QUERY_THRESHOLD_MS` | Threshold for slow query alerts | `500.0` |
-| `SLOW_QUERY_EXPLAIN_ENABLED` | Include `EXPLAIN` details for slow queries | `false` |
 
 **Database login roles.** `infrastructure/postgres-roles/bootstrap-app-roles.sql` and `infrastructure/postgres-roles/bootstrap-service-roles.sql` provision the Compose roles inside `postgres-roles-init` on every start, before migrations. The narrower grants of the audit, event-store, tenant and migration-ledger tables (`bootstrap-narrow-grants.sql`) are applied there and again after `alembic upgrade head` by partition maintenance, in the Compose `migrations` service and in the Helm migration Job, so the tables a first migration creates are narrowed without a second start. The file narrows whichever of `ue_app` and `ue_worker` exist (a hand-provisioned database without the notifications worker starts) and fails, naming the grants, when a runtime login would keep one or runs the migrations itself. `ue_app` (backend, outbox worker) and `ue_worker` (notifications worker) are `NOSUPERUSER NOBYPASSRLS` with DML grants only. `ue_migrator` owns the application schema and runs Alembic only; it is a superuser because the baseline creates the non-trusted pgvector extension and comments on it. `ue_spicedb` (`NOSUPERUSER NOBYPASSRLS`) owns only the `spicedb` database and runs both `spicedb-migrate` and `spicedb`; `ue_temporal` (`NOSUPERUSER NOBYPASSRLS`) owns only the `temporal` and `temporal_visibility` databases and runs both `temporal-admin-tools` and `temporal`. Neither service role has `CONNECT` on the application database. In the production Compose stack `bootstrap-backup-role.sql` also provisions `ue_backup` for the `db-backup` sidecar: `NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION BYPASSRLS`, read access to the four databases and nothing else; it exists only where its password is configured.
 
@@ -471,7 +470,6 @@ and are not part of this inventory.
 | `CAMPUS_SUBNETS` | Campus subnets. Defined in `app/core/config/security.py`. | `['192.168.0.0/16', '10.0.0.0/8', '127.0.0.1/32']` |
 | `CONTROL_WORK_GRACE_MINUTES` | Control work grace (minutes). Defined in `app/core/config/security.py`. | `15` |
 | `GEOIP_DATABASE_PATH` | Geoip database path. Defined in `app/core/config/security.py`. | Unset |
-| `MONITORING_HEAVY_PROBE_ENABLED` | Monitoring heavy probe enabled. Defined in `app/core/config/security.py`. | `false` |
 
 ### `app/core/config/storage.py`
 

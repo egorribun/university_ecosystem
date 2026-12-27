@@ -10,7 +10,6 @@ from typing import TYPE_CHECKING, Any
 from sqlalchemy import delete, func, select, true, update
 from sqlalchemy.orm import aliased
 
-from app.core import metrics
 from app.core.database import async_session
 from app.core.logging import get_logger
 from app.models import NotificationQueueJob
@@ -208,30 +207,3 @@ async def cleanup_dead_lettered_jobs(
     if deleted:
         logger.info("Removed %s expired notification queue dead letters", deleted)
     return deleted
-
-
-async def report_enqueue_failure(
-    *,
-    notification_type: str,
-    record_id: uuid.UUID | int,
-    error: Exception,
-    source: str,
-) -> None:
-    """Report a queue failure without retaining unbounded in-process state."""
-    logger.error(
-        "Failed to enqueue %s notification for ID %s (source=%s): %s",
-        notification_type,
-        record_id,
-        source,
-        error,
-    )
-    metrics.record_notification_failed(
-        notification_type=notification_type, reason="enqueue_failure"
-    )
-    if _queue_metrics:
-        try:
-            _queue_metrics.enqueue_failures_total.labels(kind=notification_type).inc()
-        except (
-            Exception
-        ):  # RZ-22-01-JUSTIFIED: metrics guard — best-effort metric recording
-            logger.warning("Failed to record metric for enqueue failure", exc_info=True)

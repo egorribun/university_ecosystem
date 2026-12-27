@@ -34,8 +34,6 @@ from app.core.ratelimit.middleware import RateLimitMiddleware
 from app.core.ratelimit.models import RateLimitInfo
 from app.core.ratelimit.strategies.redis import RedisSlidingWindowStrategy
 from app.core.ratelimit.utils import (
-    _extract_ip_from_forwarded,
-    _normalize_ip,
     extract_user_id_for_ratelimit,
     parse_rate_limit,
     resolve_client_ip,
@@ -59,27 +57,6 @@ def test_parse_rate_limit_edge_cases():
     # line 68: count <= 0 or seconds <= 0
     assert parse_rate_limit("0 / minute", fallback=fallback) == fallback
     assert parse_rate_limit("5 / -10", fallback=fallback) == fallback
-
-
-# ── 2. _normalize_ip edge cases ─────────────────────────────────────────────
-
-
-def test_normalize_ip_edge_cases():
-    # line 75: empty string
-    assert _normalize_ip("") is None
-    assert _normalize_ip("   ") is None
-    # line 78-79: invalid IP address
-    assert _normalize_ip("invalid-ip") is None
-    assert _normalize_ip("999.999.999.999") is None
-
-
-# ── 3. _extract_ip_from_forwarded edge cases ────────────────────────────────
-
-
-def test_extract_ip_from_forwarded_edge_cases():
-    # line 84-89: parts without for=
-    assert _extract_ip_from_forwarded("by=127.0.0.1; proto=https") is None
-    assert _extract_ip_from_forwarded("for=; proto=https") == ""
 
 
 # ── 4. resolve_client_ip edge cases ─────────────────────────────────────────

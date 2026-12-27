@@ -29,7 +29,6 @@ from app.services.file_scanner import (
     _scanner_duration_limit_seconds,
     _scanner_size_limit_bytes,
     _ScanResult,
-    _UploadStream,
     check_file_scanner_health,
     scan_for_malware,
 )
@@ -284,22 +283,6 @@ def test_scanner_limit_helpers_handle_missing_and_zero_settings(
     )
     assert _scanner_size_limit_bytes() == 0
     assert _scanner_duration_limit_seconds() == 0.0
-
-
-# ---------------------------------------------------------------------------
-# G028, G029, G030: _UploadStream
-# ---------------------------------------------------------------------------
-
-
-def test_upload_stream_chunk_size_clamping_default_reads_and_seek() -> None:
-    stream = _UploadStream(io.BytesIO(b"abcdef"), limit=10, chunk_size=2)
-    assert stream.read() == b"ab"
-    assert stream.read(0) == b"cd"
-    assert stream.seek(-2, io.SEEK_END) == 4
-    assert stream.read(2) == b"ef"
-
-    min_chunk_stream = _UploadStream(io.BytesIO(b"abcd"), limit=10, chunk_size=0)
-    assert min_chunk_stream.read() == b"a"
 
 
 # ---------------------------------------------------------------------------

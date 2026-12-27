@@ -128,20 +128,19 @@ def test_record_chat_message():
 
 
 def test_websocket_connections():
-    m.set_ws_connections_active("/ws/chat", 5)
-    assert (
+    before = (
         REGISTRY.get_sample_value("websocket_connections_active", {"path": "/ws/chat"})
-        == 5.0
+        or 0.0
     )
     m.inc_ws_connections("/ws/chat")
     assert (
         REGISTRY.get_sample_value("websocket_connections_active", {"path": "/ws/chat"})
-        == 6.0
+        == before + 1.0
     )
     m.dec_ws_connections("/ws/chat")
     assert (
         REGISTRY.get_sample_value("websocket_connections_active", {"path": "/ws/chat"})
-        == 5.0
+        == before
     )
 
 

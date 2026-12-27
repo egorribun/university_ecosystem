@@ -1038,49 +1038,6 @@ async def test_get_db_and_get_read_db_validate_tenant_against_session(
 
 
 @pytest.mark.asyncio
-async def test_check_replication_lag_values_and_error_logging(
-    isolated_database_state: None,
-) -> None:
-    database_module._read_replica_engine = None
-    assert await database_module.check_replication_lag() is None
-
-    lag_value: list[int | None] = [250]
-    udf_engine = _make_memory_engine()
-
-    @event.listens_for(udf_engine.sync_engine, "connect")
-    def _register_wal_helpers(dbapi_connection: object, _record: object) -> None:
-        raw = _unwrap_sqlite_conn(dbapi_connection)
-        create_fn = raw.create_function
-        create_fn("pg_last_wal_receive_lsn", 0, lambda: 1500)
-        create_fn("pg_last_wal_replay_lsn", 0, lambda: 1250)
-        create_fn("pg_wal_lsn_diff", 2, lambda _a, _b: lag_value[0])
-
-    try:
-        database_module._read_replica_engine = udf_engine
-        assert await database_module.check_replication_lag() == 250.0
-        lag_value[0] = None
-        assert await database_module.check_replication_lag() == 0.0
-    finally:
-        await udf_engine.dispose()
-
-    plain_engine = _make_memory_engine()
-    try:
-        database_module._read_replica_engine = plain_engine
-        with captured_log_events(database_module) as events:
-            assert await database_module.check_replication_lag() is None
-    finally:
-        await plain_engine.dispose()
-
-    assert events == [
-        {
-            "event": "Failed to check replication lag",
-            "log_level": "warning",
-            "exc_info": True,
-        }
-    ]
-
-
-@pytest.mark.asyncio
 async def test_wait_db_retries_backoff_cap_and_exhaustion(
     isolated_database_state: None,
     monkeypatch: pytest.MonkeyPatch,

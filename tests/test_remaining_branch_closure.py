@@ -402,19 +402,3 @@ def test_ws_hub_client_double_checked_lock_returns_racing_instance(monkeypatch):
     monkeypatch.setattr(module, "_client_lock", RacingLock())
 
     assert module._get_client() is sentinel
-
-
-@pytest.mark.asyncio
-async def test_ws_hub_control_wrapper_delegates(monkeypatch):
-    from app.services import ws_hub_client as module
-
-    client = AsyncMock()
-    monkeypatch.setattr(module, "_get_client", lambda: client)
-
-    await module.publish_ws_hub_control("user-1", action="logout", reason="test")
-
-    client.publish_control_event.assert_awaited_once_with(
-        user_id="user-1",
-        action="logout",
-        reason="test",
-    )

@@ -846,11 +846,6 @@ class EventBus:
         if handler in self._handlers[event_type]:
             self._handlers[event_type].remove(handler)
 
-    def unsubscribe_all(self, handler: EventHandler) -> None:
-        """Unsubscribe a handler from all events."""
-        if handler in self._all_handlers:
-            self._all_handlers.remove(handler)
-
     def clear(self) -> None:
         """Clear all handlers and middleware."""
         self._handlers.clear()

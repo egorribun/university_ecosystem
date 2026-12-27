@@ -1,8 +1,7 @@
 """Database configuration, monitoring, and replica runtime-path tests."""
 
 import asyncio
-import datetime
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import MagicMock, patch
 
 import pytest
 
@@ -15,19 +14,10 @@ from app.core.database import (
     _pool_metrics,
     _query_start_time,
     _setup_slow_query_logging,
-    check_replication_lag,
-    configure_database,
     create_session_factory,
     get_read_db,
     init_database,
 )
-
-
-def test_configure_database():
-    # Trigger configure_database to cover line 39
-    with patch("sqlite3.register_adapter") as mock_register:
-        configure_database()
-        mock_register.assert_called_with(datetime.datetime, db_module.adapt_datetime)
 
 
 def test_pool_health_metrics_properties():
@@ -188,39 +178,6 @@ async def test_get_read_db():
     gen = get_read_db()
     async for session in gen:
         assert session is not None
-
-
-@pytest.mark.asyncio
-async def test_check_replication_lag_none():
-    with patch("app.core.database._read_replica_engine", None):
-        res = await check_replication_lag()
-        assert res is None
-
-
-@pytest.mark.asyncio
-async def test_check_replication_lag_success():
-    mock_conn = AsyncMock()
-    mock_result = MagicMock()
-    mock_result.one_or_none.return_value = (100.0,)
-    mock_conn.execute.return_value = mock_result
-
-    mock_engine = MagicMock()
-    mock_engine.connect.return_value = mock_conn
-    mock_engine.connect.return_value.__aenter__.return_value = mock_conn
-
-    with patch("app.core.database._read_replica_engine", mock_engine):
-        res = await check_replication_lag()
-        assert res == 100.0
-
-
-@pytest.mark.asyncio
-async def test_check_replication_lag_error():
-    mock_engine = MagicMock()
-    mock_engine.connect.side_effect = ConnectionError("Connection failed")
-
-    with patch("app.core.database._read_replica_engine", mock_engine):
-        res = await check_replication_lag()
-        assert res is None
 
 
 def test_create_session_factory_replica():

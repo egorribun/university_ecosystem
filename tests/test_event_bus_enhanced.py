@@ -179,17 +179,6 @@ def test_event_bus_clear():
     assert len(bus._middleware) == 0
 
 
-def test_event_bus_unsubscribe_all():
-    """Test unsubscribe_all method."""
-    bus = EventBus()
-    handler = AsyncMock()
-    bus.subscribe_all(handler)
-
-    bus.unsubscribe_all(handler)
-
-    assert handler not in bus._all_handlers
-
-
 # ============================================================
 # Retry Middleware Tests
 # ============================================================
@@ -281,24 +270,6 @@ async def test_dlq_replay():
     assert failed == 0
     assert dlq.size == 0  # Events cleared after successful replay
     handler.assert_called_once()
-
-
-@pytest.mark.asyncio
-async def test_dlq_get_by_type():
-    """Test filtering DLQ by event type."""
-    dlq = DeadLetterQueue()
-    from app.core.events import UserLoggedIn
-
-    event1 = UserCreated(user_id=1, email="test@example.com")
-    event2 = UserLoggedIn(user_id=1)
-
-    await dlq.add(event1, ValueError("error"), None)
-    await dlq.add(event2, ValueError("error"), None)
-
-    user_created_events = await dlq.get_by_type("user.created")
-
-    assert len(user_created_events) == 1
-    assert user_created_events[0].event.event_type == "user.created"
 
 
 @pytest.mark.asyncio

@@ -107,8 +107,8 @@ class Settings(
 ):
     """Consolidated application settings.
 
-    Note: health_storage_probe_enabled, health_storage_probe_min_interval_seconds,
-    and monitoring_heavy_probe_enabled are inherited from parent
+    Note: health_storage_probe_enabled and health_storage_probe_min_interval_seconds
+    are inherited from parent
     mixin classes (AppGeneralSettings / SecuritySettings / StorageSettings).
     Do not re-declare them here — shadowing breaks MRO field resolution.
     """

@@ -456,11 +456,6 @@ def test_observability_resolve_current_trace_id_fallback():
 # ----------------------------------------------------
 
 
-def test_database_adapt_datetime():
-    dt = datetime(2026, 1, 1, 12, 0, 0)
-    assert database_core.adapt_datetime(dt) == "2026-01-01T12:00:00"
-
-
 def test_database_set_sqlite_pragma():
     conn = MagicMock()
     cursor = MagicMock()

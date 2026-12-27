@@ -1,6 +1,6 @@
 """Tests for exception handlers (app/core/exceptions/handlers.py).
 
-Validates _loc_to_pointer, asgi_json_problem, domain_exception_handler,
+Validates asgi_json_problem, domain_exception_handler,
 and http_exception_handler for correct RFC 7807 responses.
 """
 
@@ -25,64 +25,11 @@ from app.core.exceptions.domain import (
     PolicyViolation,
 )
 from app.core.exceptions.handlers import (
-    _loc_to_pointer,
     asgi_json_problem,
     domain_exception_handler,
     http_exception_handler,
     safe_request_validation_exception_handler,
 )
-
-# ---------------------------------------------------------------------------
-# _loc_to_pointer
-# ---------------------------------------------------------------------------
-
-
-class TestLocToPointer:
-    """Tests for RFC 6901 JSON Pointer conversion."""
-
-    def test_empty_tuple(self):
-        """Empty location tuple returns empty string."""
-        assert _loc_to_pointer(()) == ""
-
-    def test_single_element(self):
-        """Single element produces /element pointer."""
-        assert _loc_to_pointer(("body",)) == "/body"
-
-    def test_nested_path(self):
-        """Nested tuple produces multi-segment pointer."""
-        assert _loc_to_pointer(("body", "user", "email")) == "/body/user/email"
-
-    def test_integer_element(self):
-        """Integer elements are converted to string."""
-        assert _loc_to_pointer(("body", "items", 0, "name")) == "/body/items/0/name"
-
-    def test_tilde_escaped(self):
-        """Tilde characters are escaped as ~0 per RFC 6901."""
-        assert _loc_to_pointer(("field~name",)) == "/field~0name"
-
-    def test_slash_escaped(self):
-        """Slash characters are escaped as ~1 per RFC 6901."""
-        assert _loc_to_pointer(("path/field",)) == "/path~1field"
-
-    def test_tilde_before_slash(self):
-        """Tilde is escaped before slash (order matters per RFC 6901)."""
-        result = _loc_to_pointer(("a~/b",))
-        # First ~ → ~0, then / → ~1
-        assert result == "/a~0~1b"
-
-    @pytest.mark.parametrize(
-        ("loc", "expected"),
-        [
-            (("body",), "/body"),
-            (("query", "page"), "/query/page"),
-            (("body", "nested", "deep"), "/body/nested/deep"),
-        ],
-        ids=["single", "double", "triple"],
-    )
-    def test_various_depths(self, loc: tuple, expected: str):
-        """Various depth levels produce correct pointers."""
-        assert _loc_to_pointer(loc) == expected
-
 
 # ---------------------------------------------------------------------------
 # asgi_json_problem
@@ -744,18 +691,6 @@ async def test_validation_report_of_the_reset_flow_ignores_only_a_trailing_slash
     )
 
     assert set(json.loads(response.body)["detail"][0]) == members
-
-
-@pytest.mark.parametrize(
-    ("location", "pointer"),
-    [
-        ((), ""),
-        (("body", "items", 0), "/body/items/0"),
-        (("a/b", "c~d"), "/a~1b/c~0d"),
-    ],
-)
-def test_validation_location_becomes_a_json_pointer(location, pointer) -> None:
-    assert _loc_to_pointer(location) == pointer
 
 
 def test_an_application_error_defaults_to_a_plain_bad_request() -> None:

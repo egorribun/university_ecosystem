@@ -246,14 +246,3 @@ async def invalidate_ws_hub_cache(
         event_id=event_id,
         raise_on_failure=raise_on_failure,
     )
-
-
-async def publish_ws_hub_control(
-    user_id: str | uuid.UUID,
-    action: str = "disconnect",
-    reason: str = "access_revoked",
-) -> None:
-    """Convenience function to publish a ws-hub control disconnect event."""
-    await _get_client().publish_control_event(
-        user_id=user_id, action=action, reason=reason
-    )

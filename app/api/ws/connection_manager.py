@@ -502,10 +502,6 @@ class ConnectionManager:
         )
         return sum(r for r in results if isinstance(r, int))
 
-    def get_online_users(self) -> list[uuid.UUID]:
-        """Return all currently online user IDs."""
-        return list(self.active_connections.keys())
-
 
 # Module-level singleton — assigned by lifespan before the first request.
 # FastAPI route handlers should prefer get_connection_manager() so mocks

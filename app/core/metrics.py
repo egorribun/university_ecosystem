@@ -467,12 +467,6 @@ def record_chat_message(channel: str) -> None:
         _CHAT_MESSAGES_TOTAL.labels(channel=channel).inc()
 
 
-def set_ws_connections_active(path: str, count: int) -> None:
-    """Set the active websocket connections count for a path."""
-    if _WS_CONNECTIONS_ACTIVE is not None:
-        _WS_CONNECTIONS_ACTIVE.labels(path=path).set(float(count))
-
-
 def inc_ws_connections(path: str) -> None:
     """Increment the active websocket connections count for a path."""
     if _WS_CONNECTIONS_ACTIVE is not None:

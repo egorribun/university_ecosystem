@@ -51,14 +51,6 @@ def _owned_event_image_storage(
     return selected_backend, selected_key
 
 
-def _owned_event_image_backend(
-    file_url: str, event_id: uuid.UUID | int
-) -> StaticFSStorage | S3Storage | None:
-    """Preserve the backend-only helper for existing internal callers."""
-    owned_storage = _owned_event_image_storage(file_url, event_id)
-    return owned_storage[0] if owned_storage is not None else None
-
-
 def event_image_owned_by(file_url: str, event_id: uuid.UUID | int) -> bool:
     """Return True only for a canonical image key generated for this event."""
     return _owned_event_image_storage(file_url, event_id) is not None
@@ -72,16 +64,6 @@ def _event_image_storage_key(
         relative_path = backend._extract_relative_path(file_url)
         return relative_path.as_posix() if relative_path is not None else None
     return backend._extract_key(file_url)
-
-
-async def delete_owned_event_image(file_url: str, *, event_id: uuid.UUID | int) -> bool:
-    """Delete a canonical owner key after callers establish it is unreferenced."""
-    backend = _owned_event_image_backend(file_url, event_id)
-    if backend is None:
-        return False
-
-    await backend.delete_file(file_url)
-    return True
 
 
 async def delete_unreferenced_owned_event_image(

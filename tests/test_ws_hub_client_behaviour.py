@@ -15,7 +15,6 @@ from app.services import ws_hub_client
 from app.services.ws_hub_client import (
     WsHubClient,
     invalidate_ws_hub_cache,
-    publish_ws_hub_control,
 )
 from tests.helpers.log_events import captured_log_events
 
@@ -192,24 +191,6 @@ async def test_invalidate_ws_hub_cache_forwards_event_id_alone(
     assert kwargs == {"msg_id": "evt-1"}
     assert payload == _signed_envelope(
         b'{"room_id":"room-1","timestamp":1700000000000000000,"user_id":"user-1"}'
-    )
-
-
-@pytest.mark.asyncio
-async def test_publish_ws_hub_control_uses_default_action_and_reason(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    broker = _RecordingBroker()
-    _install_client_env(monkeypatch, broker)
-
-    await publish_ws_hub_control("user-9")
-
-    assert len(broker.core_calls) == 1
-    subject, payload, kwargs = broker.core_calls[0]
-    assert subject == "ws_hub.control"
-    assert kwargs == {"strict": True}
-    assert payload == _signed_envelope(
-        b'{"action":"disconnect","reason":"access_revoked","timestamp":1700000000000000000,"user_id":"user-9"}'
     )
 
 

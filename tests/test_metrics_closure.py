@@ -151,7 +151,6 @@ def test_metric_recorders_fail_closed_when_prometheus_is_unavailable() -> None:
         assert metrics.record_presence_throttled("online", "web") is None
         assert metrics.record_csp_report("blocked") is None
         assert metrics.record_chat_message("direct") is None
-        assert metrics.set_ws_connections_active("/ws", 1) is None
         assert metrics.inc_ws_connections("/ws") is None
         assert metrics.dec_ws_connections("/ws") is None
         assert metrics.record_cache_hit() is None
@@ -232,13 +231,6 @@ def test_metric_recorders_emit_positive_events_and_values() -> None:
         "_CHAT_MESSAGES_TOTAL",
         lambda: metrics.record_chat_message("group"),
         {"channel": "group"},
-    )
-    exercise_labels(
-        "_WS_CONNECTIONS_ACTIVE",
-        lambda: metrics.set_ws_connections_active("/ws", 4),
-        {"path": "/ws"},
-        "set",
-        4.0,
     )
     exercise_labels(
         "_CACHE_HITS",

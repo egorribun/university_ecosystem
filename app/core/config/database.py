@@ -108,7 +108,6 @@ class DatabaseSettings(BaseAppSettings):
     # Slow query logging configuration
     slow_query_logging_enabled: bool = True
     slow_query_threshold_ms: float = 500.0  # 500ms for production
-    slow_query_explain_enabled: bool = False  # Enable EXPLAIN for slow queries
 
     @field_validator("database_url", mode="before")
     @classmethod

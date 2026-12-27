@@ -15,7 +15,6 @@ from app.core.metrics import (
     _MFA_ADOPTION,
     _NOTIFICATIONS_DELIVERED,
     _NOTIFICATIONS_FAILED,
-    _WS_CONNECTIONS_ACTIVE,
 )
 from tests.helpers.log_events import captured_log_events
 
@@ -156,22 +155,6 @@ def test_record_chat_message():
         record_chat_message("123")
         mock_method.assert_called_once_with(channel="123")
         mock_labels.inc.assert_called_once()
-
-
-@pytest.mark.skipif(
-    _WS_CONNECTIONS_ACTIVE is None, reason="prometheus_client not configured"
-)
-def test_set_ws_connections_active():
-    """Test websocket connections gauge."""
-    from app.core.metrics import set_ws_connections_active
-
-    mock_labels = MagicMock()
-    with patch.object(
-        _WS_CONNECTIONS_ACTIVE, "labels", return_value=mock_labels
-    ) as mock_method:
-        set_ws_connections_active("/ws/chat", 5)
-        mock_method.assert_called_once_with(path="/ws/chat")
-        mock_labels.set.assert_called_once_with(5.0)
 
 
 def test_pool_gauges_follow_the_pool(monkeypatch: pytest.MonkeyPatch) -> None:
