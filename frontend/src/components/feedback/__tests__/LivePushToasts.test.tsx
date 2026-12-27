@@ -39,16 +39,14 @@ vi.mock("framer-motion", async () => {
   return { ...base, AnimatePresence: PresenceProbe, m: motion, motion }
 })
 const translationState = vi.hoisted(() => ({
-  emptySync: false,
   namespaces: [] as unknown[],
 }))
 
 vi.mock("react-i18next", () => ({
   useTranslation: (namespaces: unknown) => {
     translationState.namespaces = Array.isArray(namespaces) ? [...namespaces] : [namespaces]
-    const emptySync = translationState.emptySync
     return {
-      t: (key: string) => (emptySync && key.startsWith("notifications:sync.") ? "" : key),
+      t: (key: string) => key,
       i18n: { language: "en", changeLanguage: () => Promise.resolve() },
     }
   },
@@ -132,7 +130,6 @@ async function dispatchSwMessage(data: unknown) {
 
 describe("LivePushToasts", () => {
   beforeEach(() => {
-    translationState.emptySync = false
     translationState.namespaces = []
     motionCapture.divProps.length = 0
     motionCapture.presenceMounts = 0
@@ -1093,30 +1090,6 @@ describe("LivePushToasts", () => {
     expect(screen.getByText("notifications:defaultBody")).toBeInTheDocument()
   })
 
-  it("renders a sync-complete toast from a SYNC_COMPLETE message (i18n keys)", async () => {
-    render(<LivePushToasts />)
-
-    await dispatchSwMessage({ type: "SYNC_COMPLETE" })
-
-    act(() => {
-      vi.advanceTimersByTime(0)
-    })
-
-    expect(screen.getByText("notifications:sync.title")).toBeInTheDocument()
-    expect(screen.getByText("notifications:sync.body")).toBeInTheDocument()
-    expect(screen.getByRole("status")).toHaveClass("border-l-success-text")
-  })
-
-  it("refreshes the message subscription when the translator changes", async () => {
-    const view = render(<LivePushToasts />)
-    translationState.emptySync = true
-    view.rerender(<LivePushToasts />)
-
-    await dispatchSwMessage({ type: "SYNC_COMPLETE" })
-    act(() => vi.advanceTimersByTime(0))
-    expect(screen.queryByRole("heading", { level: 4 })).not.toBeInTheDocument()
-  })
-
   it("keeps visibility handling stable across renders while flushing newly visible storage", async () => {
     const visibilitySpy = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden")
     const addListenerSpy = vi.spyOn(document, "addEventListener")
@@ -1143,18 +1116,6 @@ describe("LivePushToasts", () => {
       addListenerSpy.mockRestore()
       visibilitySpy.mockRestore()
     }
-  })
-
-  it("ignores an empty localized sync-complete toast", async () => {
-    translationState.emptySync = true
-    render(<LivePushToasts />)
-
-    await dispatchSwMessage({ type: "SYNC_COMPLETE" })
-    act(() => {
-      vi.advanceTimersByTime(0)
-    })
-
-    expect(screen.queryByRole("heading", { level: 4 })).not.toBeInTheDocument()
   })
 
   it("dismisses the current toast when the close button is clicked", async () => {

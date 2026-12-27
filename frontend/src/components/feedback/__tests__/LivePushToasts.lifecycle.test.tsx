@@ -18,8 +18,6 @@ vi.mock("framer-motion", async () =>
 const translations: Record<string, string> = {
   "notifications:defaultTitle": "Notification",
   "notifications:defaultBody": "You have a new notification.",
-  "notifications:sync.title": "Sync complete",
-  "notifications:sync.body": "Your data is up to date.",
   "notifications:toast.open": "Open",
   "common:buttons.close": "Close",
 }

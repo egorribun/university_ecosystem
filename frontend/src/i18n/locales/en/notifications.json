@@ -37,9 +37,5 @@
     "topicDisabled": "Topic “{{label}}” disabled",
     "updateFailed": "Couldn't update notification preferences",
     "detectFailed": "Couldn't determine push subscription"
-  },
-  "sync": {
-    "title": "Synchronization",
-    "body": "Your actions have been successfully saved"
   }
 }

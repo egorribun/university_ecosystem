@@ -25,7 +25,6 @@ const mocks = vi.hoisted(() => ({
   updateNews: vi.fn(),
   uploadNews: vi.fn(),
   subscribe: vi.fn(),
-  storePendingMutation: vi.fn(),
 }))
 
 vi.mock("@/api/client", () => ({ default: { get: mocks.activityGet } }))
@@ -58,10 +57,7 @@ vi.mock("@/api/generated", () => ({
   purgeNotificationDeadLetters: vi.fn(),
   retryNotificationDeadLetters: vi.fn(),
   subscribeApiV1PushSubscribePost: (...args: unknown[]) => mocks.subscribe(...args),
-  sendTestApiV1PushTestPost: vi.fn(),
 }))
-
-vi.mock("@/sw/offline", () => ({ storePendingMutation: mocks.storePendingMutation }))
 
 import { activitySummaryOptions, ActivitySummaryUnavailableError } from "@/api/hooks/activity"
 import { eventsListQueryKey, useEventsListQuery } from "@/api/hooks/events"
@@ -113,7 +109,6 @@ beforeEach(() => {
   useAuthStore.setState({ user: { id: "feed-test-user" } as UserState, loading: false })
   vi.clearAllMocks()
   vi.unstubAllGlobals()
-  mocks.storePendingMutation.mockResolvedValue(undefined)
   window.localStorage.clear()
 })
 
