@@ -27,13 +27,11 @@ from authzed.api.v1.watch_service_pb2_grpc import (
 
 import app.core.spicedb as spicedb
 from app.core.spicedb import (
-    SpiceDBClient,
     _parse_endpoint,
     _StreamBearerTokenInterceptor,
     _UnaryBearerTokenInterceptor,
     close_global_spicedb_channel,
     get_async_spicedb_channel,
-    get_spicedb_client,
 )
 
 
@@ -230,69 +228,6 @@ async def test_watch_once_uses_authenticated_plaintext_transport(spicedb_rpc_ser
     assert request == WatchRequest(optional_object_types=[])
 
 
-def test_spicedb_client_init_existing():
-    """Verify SpiceDBClient returns early if client is already initialized."""
-    client_wrapper = SpiceDBClient()
-    mock_client = MagicMock()
-    client_wrapper.client = mock_client
-
-    assert client_wrapper._init_client() is mock_client
-
-
-def test_spicedb_client_init_missing_token():
-    """Verify warning is logged if spicedb_preshared_key token is missing."""
-    with patch("app.core.spicedb.settings") as mock_settings:
-        mock_settings.spicedb_preshared_key = ""
-        mock_settings.spicedb_endpoint = "localhost:50051"
-
-        with (
-            patch("app.core.spicedb.logger") as mock_logger,
-            patch("app.core.spicedb.InsecureClient"),
-            patch.dict(os.environ, {"SPICEDB_INSECURE": "true"}),
-        ):
-            client_wrapper = SpiceDBClient()
-            client_wrapper._init_client()
-
-            mock_logger.warning.assert_any_call(
-                "SPICEDB_PRESHARED_KEY is not set. SpiceDB integration will fail."
-            )
-
-
-def test_spicedb_client_init_secure_token_and_get_client():
-    with (
-        patch("app.core.spicedb.settings") as mock_settings,
-        patch("app.core.spicedb.Client") as client_class,
-        patch("grpcutil.bearer_token_credentials") as credentials,
-        patch.dict(os.environ, {"SPICEDB_INSECURE": "false"}),
-    ):
-        mock_settings.spicedb_preshared_key = "secure-token"
-        mock_settings.spicedb_endpoint = "grpcs://spicedb.internal:443"
-        credentials.return_value = MagicMock(name="credentials")
-        client = MagicMock(name="client")
-        client_class.return_value = client
-
-        wrapper = SpiceDBClient()
-
-        assert wrapper.get_client() is client
-        client_class.assert_called_once()
-        credentials.assert_called_once_with("secure-token")
-
-
-def test_get_spicedb_client_singleton():
-    """Verify get_spicedb_client returns the same client on subsequent calls."""
-    with patch("app.core.spicedb.SpiceDBClient") as mock_class:
-        mock_instance = MagicMock()
-        mock_class.return_value = mock_instance
-
-        # First call gets client
-        get_spicedb_client()
-        # Second call should use lru_cache
-        get_spicedb_client()
-
-        mock_class.assert_called_once()
-        mock_instance.get_client.assert_called_once()
-
-
 @pytest.mark.asyncio
 async def test_get_async_spicedb_channel_secure():
     """Test get_async_spicedb_channel creates a secure channel when ssl is enabled."""
@@ -373,49 +308,6 @@ async def test_get_async_spicedb_channel_insecure():
         mock_close = AsyncMock()
         mock_channel.close = mock_close
         await close_global_spicedb_channel()
-
-
-@pytest.mark.parametrize(
-    ("endpoint", "target"),
-    [
-        ("spicedb", "spicedb:50051"),
-        ("127.0.0.1:1234", "127.0.0.1:1234"),
-        ("[::1]", "[::1]:50051"),
-        ("[2001:db8::1]:1234", "[2001:db8::1]:1234"),
-        ("https://[::1]", "[::1]:443"),
-        ("grpcs://[::1]", "[::1]:50051"),
-        ("grpc://[fe80::1%eth0]:1234", "[fe80::1%eth0]:1234"),
-    ],
-)
-@pytest.mark.parametrize("insecure", [False, True])
-def test_sync_spicedb_preserves_configured_target(
-    endpoint, target, insecure, monkeypatch
-):
-    import app.core.spicedb as spicedb
-
-    monkeypatch.setenv("SPICEDB_INSECURE", str(insecure).lower())
-    monkeypatch.setattr(
-        spicedb,
-        "settings",
-        SimpleNamespace(
-            spicedb_endpoint=endpoint, spicedb_preshared_key="synthetic-token"
-        ),
-    )
-    with (
-        patch("app.core.spicedb.Client") as secure,
-        patch("app.core.spicedb.InsecureClient") as plain,
-        patch("grpcutil.bearer_token_credentials") as credentials,
-    ):
-        SpiceDBClient().get_client()
-        use_ssl = not insecure or endpoint.startswith(("https://", "grpcs://"))
-        chosen, unused = (secure, plain) if use_ssl else (plain, secure)
-        assert chosen.call_args.kwargs["target"] == target
-        unused.assert_not_called()
-        if use_ssl:
-            credentials.assert_called_once_with("synthetic-token")
-        else:
-            assert chosen.call_args.kwargs["token"] == "synthetic-token"
-            credentials.assert_not_called()
 
 
 @pytest.mark.parametrize(

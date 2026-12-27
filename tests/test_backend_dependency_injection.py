@@ -486,34 +486,7 @@ async def test_spicedb_module_core():
     # Reset global state for isolation
     spicedb_module._global_channel = None
 
-    # Mock synchronous authzed Client/InsecureClient
-    with (
-        patch("app.core.spicedb.Client", MagicMock()),
-        patch("app.core.spicedb.InsecureClient", MagicMock()),
-    ):
-        # 1. SpiceDBClient sync without token warning
-        with patch("app.core.spicedb.settings") as mock_settings:
-            mock_settings.spicedb_endpoint = "localhost:50051"
-            mock_settings.spicedb_preshared_key = ""
-            mock_settings.spicedb_insecure = True
-
-            client = spicedb_module.SpiceDBClient()
-            assert client.get_client() is not None
-
-            assert spicedb_module.get_spicedb_client() is not None
-
-        # 2. SpiceDBClient sync with SSL
-        with patch("app.core.spicedb.settings") as mock_settings:
-            mock_settings.spicedb_endpoint = "dns:///localhost:443"
-            mock_settings.spicedb_preshared_key = "secret"
-            mock_settings.spicedb_insecure = False
-
-            with patch("grpcutil.bearer_token_credentials") as mock_creds:
-                client = spicedb_module.SpiceDBClient()
-                client.get_client()
-                mock_creds.assert_called_once()
-
-    # 3. get_async_spicedb_channel insecure
+    # get_async_spicedb_channel insecure
     with patch("app.core.spicedb.settings") as mock_settings:
         mock_settings.spicedb_endpoint = "localhost:50051"
         mock_settings.spicedb_preshared_key = "secret"
@@ -535,6 +508,3 @@ async def test_spicedb_module_core():
             await spicedb_module.close_global_spicedb_channel()
             mock_channel.close.assert_called_once()
             assert spicedb_module._global_channel is None
-
-            # Clear singleton lru_cache to avoid contaminating other tests
-            spicedb_module.get_spicedb_client.cache_clear()

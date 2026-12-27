@@ -90,43 +90,6 @@ def test_the_insecure_switch_is_read_under_its_exact_name(monkeypatch):
     assert spicedb._parse_endpoint("spicedb:50051") == ("spicedb", 50051, False)
 
 
-@pytest.mark.parametrize(
-    ("insecure", "level", "message"),
-    [
-        (None, "info", "SpiceDB (sync): connecting with TLS to %s"),
-        (
-            "true",
-            "warning",
-            "SpiceDB (sync): connecting WITHOUT TLS to %s. "
-            "Only acceptable in local dev (SPICEDB_INSECURE=true).",
-        ),
-    ],
-)
-def test_the_sync_client_says_where_and_how_it_connects(
-    monkeypatch, insecure, level, message
-):
-    if insecure is None:
-        monkeypatch.delenv("SPICEDB_INSECURE", raising=False)
-    else:
-        monkeypatch.setenv("SPICEDB_INSECURE", insecure)
-    provider = spicedb.SpiceDBClient()
-    assert provider.client is None
-    provider._endpoint = "spicedb:50051"
-
-    with (
-        patch.object(spicedb, "Client"),
-        patch.object(spicedb, "InsecureClient"),
-        captured_log_events(spicedb) as events,
-    ):
-        provider.get_client()
-
-    assert events[-1] == {
-        "event": message,
-        "log_level": level,
-        "positional_args": ("spicedb:50051",),
-    }
-
-
 @pytest.mark.asyncio
 async def test_closing_the_shared_channel_is_recorded(monkeypatch):
     channel = AsyncMock()
