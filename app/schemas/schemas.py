@@ -33,9 +33,7 @@ from app.schemas.grades import (
     GradeUpdate,
 )
 from app.schemas.groups import (
-    GroupCreate,
     GroupOut,
-    GroupUpdate,
 )
 from app.schemas.identity import (
     ActiveSessionOut,
@@ -134,9 +132,7 @@ __all__ = [
     "GradeCreate",
     "GradeOut",
     "GradeUpdate",
-    "GroupCreate",
     "GroupOut",
-    "GroupUpdate",
     "MfaChallengeOut",
     "MfaFactorStatusOut",
     "MfaTotpEnrollmentOut",

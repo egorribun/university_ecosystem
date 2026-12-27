@@ -11,7 +11,7 @@ import uuid
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
-from fastapi import Request, WebSocket
+from fastapi import WebSocket
 from fastapi.encoders import jsonable_encoder
 from starlette.websockets import WebSocketDisconnect
 
@@ -499,14 +499,4 @@ class ConnectionManager:
 
 
 # Module-level singleton — assigned by lifespan before the first request.
-# FastAPI route handlers should prefer get_connection_manager() so mocks
-# can be injected in tests.
 manager: ConnectionManager = ConnectionManager()
-
-
-def get_connection_manager(request: Request) -> ConnectionManager:
-    """FastAPI dependency — returns the app-state ConnectionManager."""
-    cm: ConnectionManager | None = getattr(
-        request.app.state, "connection_manager", None
-    )
-    return manager if cm is None else cm

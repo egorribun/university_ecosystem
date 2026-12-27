@@ -130,7 +130,6 @@ async def test_chat_provider():
     mock_attachments = AsyncMock()
     mock_notifications = AsyncMock()
 
-    assert provider.chat_repository(db=mock_db) is not None
     assert provider.chat_attachment_service() is not None
     assert provider.chat_ws_notification_service(db=mock_db) is not None
     assert provider.chat_query_service(uow=mock_uow) is not None

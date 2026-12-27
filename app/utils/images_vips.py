@@ -103,24 +103,7 @@ def optimize_image_vips(
         raise ValueError(f"Failed to process image with pyvips: {exc}") from exc
 
 
-def get_image_dimensions_vips(data: bytes) -> tuple[int, int]:
-    """Get image dimensions using pyvips (faster than Pillow).
-
-    Args:
-        data: Raw image bytes
-
-    Returns:
-        Tuple of (width, height)
-    """
-    if not VIPS_AVAILABLE:
-        raise RuntimeError("pyvips is not available")
-
-    image = pyvips.Image.new_from_buffer(data, "")
-    return image.width, image.height
-
-
 __all__ = [
     "VIPS_AVAILABLE",
-    "get_image_dimensions_vips",
     "optimize_image_vips",
 ]

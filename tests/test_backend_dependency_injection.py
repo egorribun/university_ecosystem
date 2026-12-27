@@ -110,7 +110,6 @@ def test_chat_provider():
     notifications = MagicMock()
     cache = MagicMock()
 
-    assert provider.chat_repository(db) is not None
     assert provider.chat_attachment_service() is not None
     assert provider.chat_ws_notification_service(db) is not None
     assert provider.chat_query_service(uow) is not None

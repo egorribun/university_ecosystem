@@ -544,38 +544,6 @@ async def test_schedule_service_update_not_found():
 
 
 @pytest.mark.asyncio
-async def test_schedule_service_list_groups():
-    from app.services.schedule_service import ScheduleService
-
-    mock_uow = MagicMock()
-    mock_uow.schedules = AsyncMock()
-    mock_uow.groups = AsyncMock()
-    mock_uow.groups.list_groups = AsyncMock(return_value=[])
-
-    svc = ScheduleService(mock_uow, MagicMock())
-    result = await svc.list_groups()
-    assert result == []
-
-
-@pytest.mark.asyncio
-async def test_schedule_service_create_group():
-    from app.services.schedule_service import ScheduleService
-
-    mock_group = MagicMock()
-    mock_uow = MagicMock()
-    mock_uow.schedules = AsyncMock()
-    mock_uow.groups = AsyncMock()
-    mock_uow.groups.create = AsyncMock(return_value=mock_group)
-    mock_uow.__aenter__ = AsyncMock(return_value=mock_uow)
-    mock_uow.__aexit__ = AsyncMock(return_value=False)
-    mock_uow.commit = AsyncMock()
-
-    svc = ScheduleService(mock_uow, MagicMock())
-    result = await svc.create_group(MagicMock())
-    assert result is mock_group
-
-
-@pytest.mark.asyncio
 async def test_schedule_service_create_with_conflict():
     from app.core.exceptions.domain import BusinessRuleViolation
     from app.services.schedule_service import ScheduleService

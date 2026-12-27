@@ -481,8 +481,7 @@ class AttachmentCleanupRequested(DomainEvent):
     at-least-once delivery semantics so files are eventually removed even if the
     process crashes between commit and the S3 delete call.
 
-    Payload: ``attachment_urls`` is a list of relative or absolute URLs returned
-    by ``ChatAttachmentService.collect_urls()``.
+    Payload: ``attachment_urls`` is a list of relative or absolute URLs.
     """
 
     EVENT_VERSION: ClassVar[int] = 1

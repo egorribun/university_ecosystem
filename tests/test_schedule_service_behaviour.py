@@ -488,21 +488,6 @@ async def test_delete_schedule_commits_the_deletion() -> None:
 
 
 @pytest.mark.asyncio
-async def test_create_group_forwards_payload_and_commits() -> None:
-    payload = schemas.GroupCreate(name="CS-101")
-    created_group = SimpleNamespace(id=uuid.uuid4(), name="CS-101")
-    uow = _make_uow()
-    uow.groups.create = AsyncMock(return_value=created_group)
-    service = ScheduleService(uow, MagicMock())
-
-    result = await service.create_group(payload)
-
-    assert result is created_group
-    uow.groups.create.assert_awaited_once_with(payload)
-    uow.commit.assert_awaited_once_with()
-
-
-@pytest.mark.asyncio
 async def test_created_lesson_is_checked_and_recorded_for_the_audit_trail() -> None:
     group_id, teacher_id, tenant_id, creator_id = (uuid.uuid4() for _ in range(4))
     created = _make_schedule(group_id)

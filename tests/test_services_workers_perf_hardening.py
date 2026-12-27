@@ -91,7 +91,7 @@ async def test_perf_014_chats_for_user_uses_lateral_on_postgresql() -> None:
 
 
 # ---------------------------------------------------------------------------
-#  NewsService.get_news frozen NewsDTO & toggle_like inside uow
+#  NewsService.toggle_like inside uow
 # ---------------------------------------------------------------------------
 
 
@@ -99,21 +99,10 @@ async def test_perf_014_chats_for_user_uses_lateral_on_postgresql() -> None:
 async def test_svc_018_news_service_get_news_handles_frozen_dto_and_toggle_like_uow() -> (
     None
 ):
-    from app.schemas.dtos.news import NewsDTO
     from app.services.news_service import NewsService
 
     news_id = uuid.uuid4()
     user_id = uuid.uuid4()
-    dto = NewsDTO(
-        id=news_id,
-        title="Campus News",
-        content="Body",
-        author_id=user_id,
-        title_en=None,
-        content_en=None,
-        image_url=None,
-        created_at=dt.datetime.now(dt.UTC),
-    )
 
     events_order: list[str] = []
 
@@ -132,8 +121,6 @@ async def test_svc_018_news_service_get_news_handles_frozen_dto_and_toggle_like_
             events_order.append("uow_commit")
 
     repo = MagicMock()
-    repo.get = AsyncMock(return_value=dto)
-    repo.get_with_interactions = AsyncMock(return_value=(7, True))
 
     async def _toggle_like(nid: uuid.UUID, uid: uuid.UUID) -> bool:
         events_order.append("repo_toggle_like")
@@ -143,11 +130,6 @@ async def test_svc_018_news_service_get_news_handles_frozen_dto_and_toggle_like_
     uow = _RecordingUoW(repo)
 
     service = NewsService(uow=cast(Any, uow))
-    enriched = await service.get_news(news_id, user_id)
-    assert enriched is not None
-    assert enriched.likes_count == 7
-    assert enriched.is_liked is True
-
     liked = await service.toggle_like(news_id, user_id)
     assert liked is True
     assert events_order == ["uow_enter", "repo_toggle_like", "uow_commit", "uow_exit"]
@@ -190,33 +172,6 @@ async def test_svc_019_outbox_listen_loop_retries_transient_connect_errors(
     await worker._listen_loop()
     assert attempts == 3
     assert len(sleeps) == 3
-
-
-# ---------------------------------------------------------------------------
-#  StoryRepository.count_active preserves active non-expired contract
-# ---------------------------------------------------------------------------
-
-
-@pytest.mark.asyncio
-async def test_svc_020_story_count_active_filters_active_and_non_expired() -> None:
-    from app.repositories.story_repository import StoryRepository
-
-    captured: list[Any] = []
-
-    async def _fake_execute(stmt: Any) -> Any:
-        captured.append(stmt)
-        res = MagicMock()
-        res.scalar.return_value = 2
-        return res
-
-    db = MagicMock()
-    db.execute = AsyncMock(side_effect=_fake_execute)
-    repo = StoryRepository(db)
-
-    total = await repo.count_active()
-    assert total == 2
-    sql = str(captured[0].compile(dialect=postgresql.dialect())).lower()
-    assert "expires_at >" in sql
 
 
 # ---------------------------------------------------------------------------
@@ -989,17 +944,9 @@ async def test_services_diff_coverage_edge_paths(
     from PIL import Image
 
     from app.services.audit_service import SecureAuditService
-    from app.services.news_service import NewsService
     from app.services.notifications.dedupe import lock_notification_dedupe
     from app.services.storage import StaticFSStorage
     from app.utils import images as img_mod
-
-    # 1. NewsService.get_news returns None when missing
-    news_repo = MagicMock()
-    news_repo.get_with_interactions = AsyncMock(return_value=(0, False))
-    news_repo.get = AsyncMock(return_value=None)
-    svc = NewsService(uow=cast(Any, SimpleNamespace(news=news_repo)))
-    assert await svc.get_news(uuid.uuid4()) is None
 
     # 2. lock_notification_dedupe safely closes coroutine returned by sync get_bind
     async def _dummy_bind() -> None:

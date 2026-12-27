@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime
-from typing import TYPE_CHECKING, Any, TypedDict
+from typing import Any, TypedDict
 
 from sqlalchemy import and_, delete, exists, func, or_, select, update
 from sqlalchemy.orm import contains_eager, selectinload
@@ -16,7 +16,6 @@ from app.auth.mfa.lifecycle import (
     invalidate_email_change_tokens,
     retire_push_subscriptions,
 )
-from app.core.protocols import AsyncDatabaseSession
 from app.models import User, UserProfile
 from app.models.user_loaders import (
     USER_AUTH_WITH_MFA_OPTIONS,
@@ -24,9 +23,6 @@ from app.models.user_loaders import (
 from app.repositories.base import BaseRepository
 from app.schemas import schemas
 from app.schemas.dtos import UserAuthDTO, UserDTO
-
-if TYPE_CHECKING:
-    from app.core.protocols import AsyncDatabaseSession
 
 
 class _MfaEnrollmentExport(TypedDict):
@@ -836,9 +832,4 @@ class UserRepository(BaseRepository[User, UserDTO, schemas.UserCreate, dict[str,
         return list(result.scalars().all())
 
 
-def get_user_repository(db: AsyncDatabaseSession) -> UserRepository:
-    """Factory function for dependency injection."""
-    return UserRepository(db)
-
-
-__all__ = ["UserRepository", "get_user_repository"]
+__all__ = ["UserRepository"]
