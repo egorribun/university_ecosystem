@@ -71926,3 +71926,26 @@ def test_benchcap_rejects_policy_drift(change: str, message: str) -> None:
         records[283][change] += " changed"
     with pytest.raises(AssertionError, match=message):
         _benchcap_restore_rows(policy)
+
+
+def test_benchcap_reads_the_policy_without_the_frozen_rc_record(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sha = "a" * 40
+    live = _benchcap_live_bytes(_BENCHCAP_POLICY)
+    # Built from the live bytes: the module's Path class shows older generations.
+    frozen = json.loads(live)
+    frozen["records"].append(_frozen_rc_expected_record(sha, "2026-12-10"))
+    (tmp_path / "quality").mkdir()
+    (tmp_path / _BENCHCAP_POLICY).write_bytes(_cleanup1212_canonical(frozen))
+    monkeypatch.setitem(globals(), "_frozen_rc_manifest_sha", lambda: sha)
+    monkeypatch.setitem(globals(), "_CLEANUP1212_ROOT", tmp_path)
+
+    assert _benchcap_live_bytes(_BENCHCAP_POLICY) == live
+    # The older rows layer drops that record before the checkpoint rows, too. Its
+    # own later steps are switched off, so only the order of these two decides.
+    monkeypatch.setitem(globals(), "_email_change_mail_restore_rows", lambda rows: rows)
+    monkeypatch.setitem(globals(), "_CLEANUP1212_ROWS", {})
+    assert _cleanup1212_policy_predecessor(frozen) == _benchcap_restore_rows(
+        json.loads(live)
+    )
