@@ -124,14 +124,6 @@ class _Worker:
         await self.operator.serve(self.name)
 
 
-class _CdcWorker(_Worker):
-    async def stop(self) -> None:
-        # The replication connection closes while the worker task still runs.
-        self.operator.record(
-            f"cdc asked to stop, running={self.name in self.operator.running}"
-        )
-
-
 class _Container:
     def __init__(self, operator: Operator) -> None:
         self.operator = operator
@@ -190,7 +182,6 @@ async def operator(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[Operator]:
         "smtp_port": 587,
         "auto_create_schema": False,
         "embedded_outbox_worker_enabled": True,
-        "embedded_cdc_outbox_worker_enabled": False,
         "partition_management_enabled": True,
         "partition_management_interval_seconds": 900,
         "storage_quarantine_sweep_interval_seconds": 120.0,
@@ -344,38 +335,6 @@ async def test_the_process_role_and_switches_choose_the_workers(
     app = _application(operator)
 
     assert await _serve_once(app, operator) == expected_workers
-    _nothing_left_running(app, operator)
-
-
-async def test_the_change_capture_worker_replaces_polling_and_is_stopped_first(
-    operator: Operator, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(settings, "embedded_cdc_outbox_worker_enabled", True)
-    monkeypatch.setattr(
-        lifespan_module,
-        "require_supported_cdc_transport",
-        operator.call("transport checked"),
-    )
-    brokers: list[Any] = []
-
-    def build(*, nats_broker: Any) -> _CdcWorker:
-        brokers.append(nats_broker)
-        return _CdcWorker(operator, "cdc_outbox_worker")
-
-    monkeypatch.setattr(lifespan_module, "CdcOutboxWorker", build)
-    app = _application(operator)
-
-    workers = await _serve_once(app, operator)
-
-    assert workers == API_WORKERS - {"outbox_worker"} | {"cdc_outbox_worker"}
-    assert brokers == [app.state.dishka_container.services[NatsTaskBroker][1]]
-    assert operator.events[0] == "transport checked"
-    stop = operator.events[operator.events.index("serving") + 1 :]
-    assert stop[:3] == [
-        "readiness down",
-        "cdc asked to stop, running=True",
-        "di container closed",
-    ]
     _nothing_left_running(app, operator)
 
 
@@ -782,10 +741,6 @@ async def test_an_unusable_private_key_stops_the_start_outside_development(
             "Embedded OutboxWorker disabled; expecting a standalone worker",
         ),
         (
-            {"embedded_cdc_outbox_worker_enabled": True},
-            "Embedded CdcOutboxWorker enabled; polling OutboxWorker suppressed",
-        ),
-        (
             {"environment": "testing"},
             "Background workers (Outbox, NATS) disabled in testing environment",
         ),
@@ -799,14 +754,6 @@ async def test_the_start_says_which_delivery_workers_it_left_out(
 ) -> None:
     for name, value in overrides.items():
         monkeypatch.setattr(settings, name, value)
-    monkeypatch.setattr(
-        lifespan_module, "require_supported_cdc_transport", lambda: None
-    )
-    monkeypatch.setattr(
-        lifespan_module,
-        "CdcOutboxWorker",
-        lambda **_: _CdcWorker(operator, "cdc_outbox_worker"),
-    )
     app = _application(operator)
     earlier = asyncio.create_task(operator.serve("earlier"), name="earlier")
     app.state.background_tasks = {earlier}

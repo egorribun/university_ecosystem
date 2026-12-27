@@ -36,7 +36,7 @@ This directory contains architectural decision records (ADRs) for the University
 34. [ADR-034: Helm as the Canonical Application Deployment Artifact](ADR-034-helm-canonical-application-deployment.md)
 35. [ADR-035: Python Dependency Compatibility Policy](ADR-035-python-dependency-compatibility-policy.md)
 36. [ADR-036: SQLAlchemy Dual-Defaults Migration Policy](ADR-036-sqlalchemy-dual-default-migration-policy.md)
-37. [ADR-037: CDC Outbox Transport Ownership and Lifecycle Boundary](ADR-037-cdc-outbox-transport-ownership.md)
+37. [ADR-037: CDC Outbox Transport Ownership and Lifecycle Boundary](ADR-037-cdc-outbox-transport-ownership.md) (superseded)
 38. [ADR-038: Go Mutation Diagnostic Boundary](ADR-038-go-mutation-diagnostic-boundary.md)
 39. [ADR-039: Frontend Mutation Shard Cost Model](ADR-039-frontend-mutation-shard-cost-model.md)
 40. [ADR-040: Frontend Mutation Presentation Ignorer](ADR-040-frontend-mutation-presentation-ignorer.md)

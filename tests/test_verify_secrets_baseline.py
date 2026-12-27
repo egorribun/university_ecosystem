@@ -73535,6 +73535,7 @@ def _k8sleft_source_predecessor(path: str, actual: bytes) -> bytes:
 
 
 def _k8sleft_source_if_current(path: str, actual: bytes) -> bytes:
+    actual = _slim_source_if_current(path, actual)
     if (
         not isinstance(actual, _ProjectedDigest)
         and path in _K8SLEFT_PINS
@@ -73545,7 +73546,7 @@ def _k8sleft_source_if_current(path: str, actual: bytes) -> bytes:
 
 
 def _k8sleft_live_bytes(path: str) -> bytes:
-    return (_CLEANUP1212_ROOT / path).read_bytes()
+    return _slim_source_if_current(path, (_CLEANUP1212_ROOT / path).read_bytes())
 
 
 @pytest.mark.parametrize("path", sorted(_K8SLEFT_PINS))
@@ -73605,3 +73606,170 @@ def test_k8sleft_removes_one_ignore_pattern_only() -> None:
     removed = [line.strip() for line in before if line not in after]
     assert len(before) == len(after) + 1
     assert removed == [b"-ignore-filename-pattern 'secrets-example\\.yaml' \\"]
+
+
+# --- compose-slim layer: begin ---
+# Slimming the platform (the change-data-capture outbox worker, the continuous
+# profiler and Temporal in the default stack are gone). Only the listed bound
+# sources change; no identity, record or ledger row is added.
+_SLIM_CI = ".github/workflows/ci.yml"
+_SLIM_PRECOMMIT = ".pre-commit-config.yaml"
+_SLIM_CONFIGURATION = "CONFIGURATION.md"
+_SLIM_VALUES = "charts/university-ecosystem/values.yaml"
+# path -> (exact predecessor digest, exact current digest)
+_SLIM_PINS = {
+    _SLIM_CI: (
+        bytes.fromhex(
+            "55 bc 0f 31 18 a4 47 3e 84 29 1d 31 44 cf 99 11"
+            " 61 d6 42 b7 9d e0 af 3a 49 e2 9f 62 1c 95 8d c0"
+        ),
+        bytes.fromhex(
+            "d5 64 b1 13 e7 e4 d0 7a 62 92 bd 4a ce e1 1b 6e"
+            " 32 65 5a 52 5e db 83 75 e4 af 6d 6a e3 8c 0e a3"
+        ),
+    ),
+    _SLIM_PRECOMMIT: (
+        bytes.fromhex(
+            "03 ca 27 93 18 eb bd 38 b2 82 70 0c 58 11 38 de"
+            " c7 4a ca 4f 72 f3 9a d0 63 fb 21 72 99 8a 5a 8b"
+        ),
+        bytes.fromhex(
+            "02 17 7e 1b 3e 5d bd 3f f8 40 16 7e 77 ee 69 d4"
+            " d0 db 9a 50 d0 ca 81 93 f0 40 9f 14 84 af e0 1d"
+        ),
+    ),
+    _SLIM_CONFIGURATION: (
+        bytes.fromhex(
+            "db cf 90 7a 71 e3 b9 99 34 f5 d5 df f0 61 6c e3"
+            " 43 7f 1d 92 e2 02 20 b1 4b 86 85 09 01 a2 f8 04"
+        ),
+        bytes.fromhex(
+            "f9 83 d4 a3 5b 1d a4 e2 b3 b9 95 34 cf 72 15 e6"
+            " 2d 89 67 83 32 33 3d 9f d1 ce 74 f3 66 9d ed 96"
+        ),
+    ),
+    _SLIM_VALUES: (
+        bytes.fromhex(
+            "8e d5 cf 15 60 7c e3 05 d2 e7 06 d8 3d d2 f7 81"
+            " be 9a d1 bd 2e 9f c2 05 bf f7 4d a8 cc ac 92 dd"
+        ),
+        bytes.fromhex(
+            "9b a3 ef 42 fd eb 1f cc b0 e4 e8 d1 80 2c e2 3f"
+            " 18 05 3e 98 07 b9 cf 40 c0 6a 21 78 c3 ca 29 88"
+        ),
+    ),
+}
+# path -> zlib JSON list of [live start, live count, predecessor lines]
+_SLIM_HUNKS = {
+    _SLIM_CI: bytes.fromhex(
+        "78 da ad cd c1 0a 83 30 0c 06 e0 57 11 cf b2 0d 0f 3b f8 2a 2a 21 b6 a9 14"
+        " 4b 52 9a 38 f0 ed 67 77 18 db 71 b0 1c 02 f9 03 ff 37 8e fd bd ef bb 5b 37"
+        " b6 cd c7 18 a9 e9 b5 6e 70 de 81 62 20 3b 2e f9 18 86 77 26 d9 20 32 04 8c"
+        " 49 61 a1 20 85 20 c5 40 9a 91 a1 90 ca 5e 1c 69 33 4d 6d f7 8f ea 05 dd b6"
+        " 16 d9 d9 83 a1 6e 0a 52 20 4b 4a 91 57 50 4a e4 2c 0a ff ac a9 21 7b 4c c2"
+        " f4 7a 7f 89 4e 98 6b ed 09 54 ab c8 23 ea 69 9c 77 65 e6 79 7e 02 46 f1 70"
+        " f4"
+    ),
+    _SLIM_PRECOMMIT: bytes.fromhex(
+        "78 da 55 8c 31 0e c2 30 10 04 bf b2 0a 6d 14 41 43 43 99 34 48 fc c0 72 61"
+        " 9c 4b 38 c9 b1 9d 3b 3b 52 7e 8f 2b 24 b6 dc d9 1d 63 ee d7 fe d6 9b 0e bf"
+        " 5c 30 4e 23 72 7d 07 f6 ae 70 8a 98 a6 17 aa 92 22 eb e9 53 5e 07 dd c3 f0"
+        " 9c 29 16 5e 98 04 4b 12 a8 5b 08 7b 4d 85 e3 fa e8 fa 3f df c6 22 6d 52 3e"
+        " 84 99 7c 70 42 33 a4 b6 f7 d6 0a e1 a3 29 38 36 cc 0a d6 14 5c 69 7c 3b f3"
+        " 09 8a c7 d0 59 6b bf 62 36 35 70"
+    ),
+    _SLIM_CONFIGURATION: bytes.fromhex(
+        "78 da 65 50 c1 4e c2 40 10 fd 95 09 27 4d 68 c1 98 68 d4 13 d0 9e 50 9b a0"
+        " 44 93 a6 69 97 ee 14 56 cb cc 66 76 57 3c f0 f1 6e 11 4f de e6 bd 99 bc f7"
+        " e6 95 e5 d5 dd cd 78 3a 2e 47 47 68 f2 a7 79 9e 65 79 56 2f b2 45 5d ac 5f"
+        " e7 c5 7b fd 56 ac 96 f9 aa ce 9f 67 f3 c7 3c 6b e0 08 6b 72 c1 5a 16 8f 7a"
+        " a2 b1 43 11 d4 29 2c 11 2d 34 9d ea 1d 36 f7 d0 78 09 d8 80 71 20 f8 81 6d"
+        " 3c 85 0d 76 2c 08 ce 2b f1 c1 46 de 71 90 16 1d a8 c8 b2 45 1a 54 d6 0e c1"
+        " ef 10 2c f7 bd a1 2d 70 f0 1b fe 86 03 cb 27 4a 0a 2f 5e 91 56 3d 13 42 8c"
+        " 38 c8 47 3f fe e7 d1 32 51 24 4e 02 02 56 f8 cb 38 c3 14 f1 c3 80 74 88 3b"
+        " 26 30 e4 71 2b ea 34 0b ee 95 21 07 7f 0f 41 20 8d 02 e5 2c 5b 25 d3 eb db"
+        " ea 42 73 eb 26 4a cb e4 cc 24 ad 6e 93 df 78 89 17 45 6e 68 24 e1 03 a1 b8"
+        " 9d b1 e9 5e 5f a6 b1 ac 73 23 70 1c 55 55 f5 03 8b 60 80 dd"
+    ),
+    _SLIM_VALUES: bytes.fromhex(
+        "78 da 8b 8e 36 33 35 d7 31 d4 89 56 52 00 02 65 85 a0 d4 c2 d2 cc a2 d4 14"
+        " 85 a4 4a 85 92 8c 54 05 1f cf e0 10 57 3f 7d 3f ff 10 4f b7 48 85 fc d2 92"
+        " a4 fc 0a 85 a2 d4 e4 fc b2 d4 a2 4a 85 f2 c4 92 d4 a2 dc c4 a2 6c 6b 85 bc"
+        " 7c 05 67 17 67 85 e2 9c fc 92 62 85 bc d4 d4 94 d4 14 3d a5 d8 d8 58 00 a5"
+        " d3 1f 57"
+    ),
+}
+
+
+def _slim_source_predecessor(path: str, actual: bytes) -> bytes:
+    pins = _SLIM_PINS.get(path)
+    if isinstance(actual, _ProjectedDigest) or pins is None:
+        return actual
+    previous, current = pins
+    digest = hashlib.sha256(actual).digest()
+    if digest == previous:
+        return actual
+    message = f"conditional disposition source file SHA-256 changed: {path}"
+    assert digest == current, message
+    lines = actual.decode("utf-8").split("\n")
+    for start, count, predecessor_lines in sorted(
+        json.loads(zlib.decompress(_SLIM_HUNKS[path])), reverse=True
+    ):
+        lines[start : start + count] = predecessor_lines
+    restored = "\n".join(lines).encode("utf-8")
+    assert hashlib.sha256(restored).digest() == previous, message
+    return restored
+
+
+def _slim_source_if_current(path: str, actual: bytes) -> bytes:
+    if (
+        not isinstance(actual, _ProjectedDigest)
+        and path in _SLIM_PINS
+        and hashlib.sha256(actual).digest() == _SLIM_PINS[path][1]
+    ):
+        return _slim_source_predecessor(path, actual)
+    return actual
+
+
+def _slim_live_bytes(path: str) -> bytes:
+    return (_CLEANUP1212_ROOT / path).read_bytes()
+
+
+@pytest.mark.parametrize("path", sorted(_SLIM_PINS))
+def test_slim_restores_the_exact_predecessor(path: str) -> None:
+    previous, current = _SLIM_PINS[path]
+    live = _slim_live_bytes(path)
+    assert hashlib.sha256(live).digest() == current
+    restored = _slim_source_predecessor(path, live)
+    assert hashlib.sha256(restored).digest() == previous
+    assert _slim_source_predecessor(path, restored) == restored
+    assert _slim_source_if_current(path, live) == restored
+    assert _slim_source_if_current(path, restored) == restored
+    # An unknown generation passes through to the older layers unchanged.
+    assert _slim_source_if_current(path, live + b"\n") == live + b"\n"
+    # The layers below see the generation they pinned.
+    assert _k8sleft_source_if_current(path, live) == _k8sleft_source_if_current(
+        path, restored
+    )
+
+
+@pytest.mark.parametrize("path", sorted(_SLIM_PINS))
+def test_slim_rejects_an_unreviewed_edit(
+    path: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    changed = _slim_live_bytes(path) + b"\n"
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _slim_source_predecessor(path, changed)
+    previous, _current = _SLIM_PINS[path]
+    # Pin the edited bytes as current so only the restored digest decides.
+    monkeypatch.setitem(_SLIM_PINS, path, (previous, hashlib.sha256(changed).digest()))
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _slim_source_predecessor(path, changed)
+
+
+def test_slim_leaves_other_sources_alone() -> None:
+    assert _slim_source_predecessor("unrelated", b"same") == b"same"
+    assert _slim_source_if_current("unrelated", b"same") == b"same"
+
+
+# --- compose-slim layer: end ---

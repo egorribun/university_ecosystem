@@ -208,38 +208,7 @@ _CPU_LOAD = _get_or_create_metric(
     "CPU load percentage",
 )
 
-# NATS JetStream & CDC Observability Metrics
-
-
-CDC_WAL_REPLICATION_LAG_BYTES = _get_or_create_metric(
-    Gauge,
-    "cdc_wal_replication_lag_bytes",
-    "PostgreSQL CDC WAL replication lag in bytes",
-    labelnames=["slot_name"],
-)
-
-PG_CDC_REPLICATION_LAG_SECONDS = _get_or_create_metric(
-    Gauge,
-    "pg_cdc_replication_lag_seconds",
-    "PostgreSQL CDC replication lag in seconds",
-    labelnames=["slot_name"],
-)
-
-OUTBOX_CDC_DISPATCH_DURATION = _get_or_create_metric(
-    Histogram,
-    "outbox_cdc_dispatch_duration_seconds",
-    "End-to-end CDC dispatch latency from WAL parse to NATS PubAck",
-    labelnames=["event_type"],
-    buckets=(0.001, 0.002, 0.005, 0.010, 0.025, 0.050, 0.100, 0.500, 1.0),
-)
-
-OUTBOX_CDC_EVENTS_DISPATCHED = _get_or_create_metric(
-    Counter,
-    "outbox_cdc_events_dispatched_total",
-    "Total CDC outbox events dispatched to NATS JetStream",
-    labelnames=["event_type", "status"],
-)
-
+# NATS JetStream Observability Metrics
 NATS_JETSTREAM_CONSUMER_LAG = _get_or_create_metric(
     Gauge,
     "nats_jetstream_consumer_lag",

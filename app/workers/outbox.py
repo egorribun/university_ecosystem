@@ -155,7 +155,7 @@ class OutboxWorker:
     Worker that picks up unprocessed StoredEvents and publishes them
     to the local event bus.
 
-    Uses Reactive CDC (LISTEN/NOTIFY) to minimize latency and DB load. (Audit 3.2)
+    Uses LISTEN/NOTIFY to minimize latency and DB load. (Audit 3.2)
     """
 
     CHANNEL = "outbox_events"

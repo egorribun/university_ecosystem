@@ -655,7 +655,7 @@ networkPolicy:
 postgres:
   enabled: true  # External — managed by CloudNativePG or external RDS
   config:
-    # Required by the LISTEN/NOTIFY outbox recovery watermark; no CDC slots needed.
+    # Required by the LISTEN/NOTIFY outbox recovery watermark.
     track_commit_timestamp: true
 
 postgresql:
