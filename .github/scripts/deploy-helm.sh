@@ -51,7 +51,6 @@ for name in "${required[@]}"; do
   fi
 done
 
-cwv_enabled=false
 release_args=()
 if [[ "$DEPLOY_ENVIRONMENT" == "staging" || "$DEPLOY_ENVIRONMENT" == "production" ]]; then
   release_required=(
@@ -156,20 +155,6 @@ if [[ "$DEPLOY_ENVIRONMENT" == "staging" || "$DEPLOY_ENVIRONMENT" == "production
     es_out_idx=$((es_out_idx + 1))
   done
 fi
-if [[ "$DEPLOY_ENVIRONMENT" == "staging" ]]; then
-  cwv_enabled=true
-  for name in DEPLOY_VERSION DEPLOYMENT_URL GITHUB_RUN_ID GITHUB_RUN_ATTEMPT; do
-    if [[ -z "${!name:-}" ]]; then
-      echo "Required staging CWV input '$name' is empty." >&2
-      exit 1
-    fi
-  done
-fi
-cwv_release_sha="${DEPLOY_VERSION:-0000000000000000000000000000000000000000}"
-cwv_deployment_url="${DEPLOYMENT_URL:-https://disabled.invalid}"
-cwv_run_id="${GITHUB_RUN_ID:-1}"
-cwv_run_attempt="${GITHUB_RUN_ATTEMPT:-1}"
-
 common_args=(
   --values "$HELM_VALUES_FILE"
   --set-string "global.environment=$DEPLOY_ENVIRONMENT"
@@ -181,13 +166,6 @@ common_args=(
   --set-string "redis.metrics.passwordFileInitImage.tag=$DEPLOY_VERSION"
   --set-string "redis.metrics.passwordFileInitImage.digest=$BACKEND_IMAGE_DIGEST"
   --set-string "redis.metrics.passwordFileInitImage.pullPolicy=Always"
-  --set "cwv.rumEnabled=$cwv_enabled"
-  --set-string "cwv.releaseSHA=$cwv_release_sha"
-  --set-string "cwv.frontendImageDigest=$FRONTEND_IMAGE_DIGEST"
-  --set "cwv.deploymentRunID=$cwv_run_id"
-  --set "cwv.deploymentRunAttempt=$cwv_run_attempt"
-  --set-string "cwv.deploymentURL=$cwv_deployment_url"
-  --set-string "cwv.allowedOrigins[0]=$cwv_deployment_url"
   --set-string "frontend.image.repository=$REGISTRY/$GITHUB_REPOSITORY/frontend"
   --set-string "frontend.image.digest=$FRONTEND_IMAGE_DIGEST"
   --set-string "wsHub.image.repository=$REGISTRY/$GITHUB_REPOSITORY/ws-hub"
