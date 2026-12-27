@@ -104,15 +104,15 @@ services:
       - public
       - revocation_net
       - frontend_net
-    # Override the Dockerfile HEALTHCHECK (/healthz, a full check requiring
-    # ES/SpiceDB/Tempo all reachable) with /health/ready (lean readiness probe:
-    # DB connectivity and not shutting down). Reasons:
+    # Override the Dockerfile HEALTHCHECK (/healthz, a full check of the
+    # database, Redis, SpiceDB, storage, the file scanner and the notification
+    # queue) with /health/ready (lean readiness probe: DB connectivity and not
+    # shutting down). Reasons:
     #   1. file-processor depends_on backend: service_healthy must resolve
-    #      reliably. `/healthz` returns 503 in dev compose when any of
-    #      ES/SpiceDB/Tempo is slow to start, which would prevent
-    #      file-processor from starting even though the backend lifespan
-    #      startup (including NATS broker connect and stream creation) is
-    #      complete.
+    #      reliably. `/healthz` returns 503 in dev compose when any of those
+    #      is slow to start, which would prevent file-processor from starting
+    #      even though the backend lifespan startup (including NATS broker
+    #      connect and stream creation) is complete.
     #   2. `/health/ready` matches the K8s readinessProbe pattern (production
     #      uses K8s readiness probes from the manifest, not Docker HEALTHCHECK).
     # Python stdlib urllib (same as Dockerfile pattern) - no curl/wget needed.

@@ -82,7 +82,7 @@ services:
     # HEALTHY -> the chaos suite's setup `docker compose up -d` (a service_healthy
     # dependency) stops failing exit 1 ("backend-1 is unhealthy") and the 5 chaos
     # tests can run. Endpoint history:
-    #   - base /healthz (docker-compose.yml:111) = FULL check (ES/SpiceDB/Tempo) ->
+    #   - base /healthz (docker-compose.yml:111) = FULL check (SpiceDB and more) ->
     #     503s under load -> UNHEALTHY (round-12/13).
     #   - round-13 tried /health/ready, but it calls
     #     wait_db(max_attempts=1) (app/api/health.py:372) -- a SINGLE no-retry DB
