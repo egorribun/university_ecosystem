@@ -71071,6 +71071,8 @@ def _nightlyenv_current_view(records: list[dict[str, Any]]) -> list[dict[str, An
 def _nightlyenv_source_predecessor(path: str, actual: bytes) -> bytes:
     # The newer database error field layer restores its exact predecessor first.
     actual = _errorfield_source_if_current(path, actual)
+    # The newer receipt layer restores its exact predecessor first.
+    actual = _cleanupreceipt_source_if_current(path, actual)
     pins = _NIGHTLYENV_PINS.get(path)
     if isinstance(actual, _ProjectedDigest) or pins is None:
         return actual
@@ -71094,6 +71096,7 @@ def _nightlyenv_source_if_current(path: str, actual: bytes) -> bytes:
     actual = _errorfield_source_if_current(path, actual)
     # The newer confirmation rounds layer restores its exact predecessor first.
     actual = _mutrounds_source_if_current(path, actual)
+    actual = _cleanupreceipt_source_if_current(path, actual)
     if (
         not isinstance(actual, _ProjectedDigest)
         and path in _NIGHTLYENV_PINS
@@ -76933,3 +76936,141 @@ def test_readyrest_structural_checks_decide_for_a_pinned_edit(
     )
     with pytest.raises(AssertionError, match="SHA-256 changed"):
         _readyrest_source_predecessor(path, changed)
+
+
+# The event image cleanup proofs stand in their own module, and the integration
+# runner holds their cases to the receipt rule in a second table. The runner is a
+# bound source, so this newest restore-only layer gives every older layer the exact
+# previous bytes. No ledger row, identity or expiry changes.
+_CLEANUPRECEIPT_SOURCE = "scripts/ci/backend-run-integration-tests.ps1"
+# path -> (exact predecessor digest, exact current digest)
+_CLEANUPRECEIPT_PINS = {
+    _CLEANUPRECEIPT_SOURCE: (
+        bytes.fromhex(
+            "78 4e 71 a2 f7 8a 22 06 82 85 65 41 a2 41 90 d7"
+            " b4 5d eb a3 93 d1 3f a5 51 00 91 a9 ea 14 e6 1d"
+        ),
+        bytes.fromhex(
+            "c4 dc 40 4e 5c 82 8b 29 40 c2 6c 8f 19 a7 51 b5"
+            " cb f8 0b 5a 20 00 33 f9 e0 62 95 a3 7e 10 1c 1e"
+        ),
+    )
+}
+# (exact current fragment, exact predecessor fragment)
+_CLEANUPRECEIPT_REVERSAL = (
+    b"".join(
+        (
+            b"# Held to the same rule, outside the count that the workflow contracts fix.\n",
+            b"cleanup = {'tests.integration.test_event_image_cleanup_postgres': (\n",
+            b"    'test_the_job_loads_each_name_once_however_many_rows_hold_it',\n",
+            b"    'test_the_search_stands_many_uploads[5000]',\n",
+            b"    'test_the_search_stands_many_uploads[20000]',\n",
+            b"    'test_a_name_in_any_searched_column_keeps_the_upload',\n",
+            b"    'test_a_column_that_cannot_be_read_stops_the_job',\n",
+            b"    'test_event_image_outlives_its_event_only_while_another_record_shows_it[picture replaced-news item]',\n",
+            b"    'test_event_image_outlives_its_event_only_while_another_record_shows_it[picture replaced-chat message]',\n",
+            b"    'test_event_image_outlives_its_event_only_while_another_record_shows_it[picture replaced-no record]',\n",
+            b"    'test_event_image_outlives_its_event_only_while_another_record_shows_it[event deleted-news item]',\n",
+            b"    'test_event_image_outlives_its_event_only_while_another_record_shows_it[event deleted-chat message]',\n",
+            b"    'test_event_image_outlives_its_event_only_while_another_record_shows_it[event deleted-no record]')}\n",
+            b"root = ElementTree.parse(sys.argv[1]).getroot()\n",
+            b"for classname, names in (expected | cleanup).items():\n",
+        )
+    ),
+    b"".join(
+        (
+            b"root = ElementTree.parse(sys.argv[1]).getroot()\n",
+            b"for classname, names in expected.items():\n",
+        )
+    ),
+)
+
+
+def _cleanupreceipt_source_predecessor(path: str, actual: bytes) -> bytes:
+    pins = _CLEANUPRECEIPT_PINS.get(path)
+    if isinstance(actual, _ProjectedDigest) or pins is None:
+        return actual
+    previous, current = pins
+    digest = hashlib.sha256(actual).digest()
+    if digest == previous:
+        return actual
+    message = f"conditional disposition source file SHA-256 changed: {path}"
+    assert digest == current, message
+    current_fragment, predecessor_fragment = _CLEANUPRECEIPT_REVERSAL
+    assert actual.count(current_fragment) == 1, message
+    assert actual.count(predecessor_fragment) == 0, message
+    restored = actual.replace(current_fragment, predecessor_fragment, 1)
+    assert hashlib.sha256(restored).digest() == previous, message
+    return restored
+
+
+def _cleanupreceipt_source_if_current(path: str, actual: bytes) -> bytes:
+    if (
+        not isinstance(actual, _ProjectedDigest)
+        and path in _CLEANUPRECEIPT_PINS
+        and hashlib.sha256(actual).digest() == _CLEANUPRECEIPT_PINS[path][1]
+    ):
+        return _cleanupreceipt_source_predecessor(path, actual)
+    return actual
+
+
+def _cleanupreceipt_live_bytes() -> bytes:
+    return (_CLEANUP1212_ROOT / _CLEANUPRECEIPT_SOURCE).read_bytes()
+
+
+def test_cleanupreceipt_restores_the_exact_predecessor() -> None:
+    previous, current = _CLEANUPRECEIPT_PINS[_CLEANUPRECEIPT_SOURCE]
+    live = _cleanupreceipt_live_bytes()
+    assert hashlib.sha256(live).digest() == current
+    restored = _cleanupreceipt_source_predecessor(_CLEANUPRECEIPT_SOURCE, live)
+    assert hashlib.sha256(restored).digest() == previous
+    for layer in (
+        _cleanupreceipt_source_predecessor,
+        _cleanupreceipt_source_if_current,
+    ):
+        assert layer(_CLEANUPRECEIPT_SOURCE, restored) == restored
+        assert layer("unrelated", b"same") == b"same"
+    assert _cleanupreceipt_source_if_current(_CLEANUPRECEIPT_SOURCE, live) == restored
+    # An unknown generation passes through to the older layers unchanged.
+    changed = live + b"\n"
+    assert _cleanupreceipt_source_if_current(_CLEANUPRECEIPT_SOURCE, changed) == changed
+
+
+def test_cleanupreceipt_layer_heads_the_source_chain() -> None:
+    # Every older layer sees the previous generation whatever path reaches it.
+    live = _cleanupreceipt_live_bytes()
+    restored = _cleanupreceipt_source_predecessor(_CLEANUPRECEIPT_SOURCE, live)
+    for layer in (
+        _nightlyenv_source_if_current,
+        _pushledger_source_if_current,
+        _cleanup1212_source_if_current,
+        _helper1275_source_if_current,
+    ):
+        assert layer(_CLEANUPRECEIPT_SOURCE, live) == layer(
+            _CLEANUPRECEIPT_SOURCE, restored
+        )
+
+
+@pytest.mark.parametrize("mutation", ["duplicate", "missing", "reintroduced", "tail"])
+def test_cleanupreceipt_structural_checks_decide_for_a_pinned_edit(
+    mutation: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    actual = _cleanupreceipt_live_bytes()
+    current_fragment, predecessor_fragment = _CLEANUPRECEIPT_REVERSAL
+    if mutation == "duplicate":
+        changed = actual.replace(current_fragment, current_fragment * 2, 1)
+    elif mutation == "missing":
+        changed = actual.replace(current_fragment, b"", 1)
+    elif mutation == "reintroduced":
+        changed = predecessor_fragment + actual
+    else:
+        changed = actual + b"\n"
+    previous, _current = _CLEANUPRECEIPT_PINS[_CLEANUPRECEIPT_SOURCE]
+    # Pin the edited bytes as current so only the text checks decide.
+    monkeypatch.setitem(
+        _CLEANUPRECEIPT_PINS,
+        _CLEANUPRECEIPT_SOURCE,
+        (previous, hashlib.sha256(changed).digest()),
+    )
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _cleanupreceipt_source_predecessor(_CLEANUPRECEIPT_SOURCE, changed)

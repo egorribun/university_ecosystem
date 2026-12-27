@@ -79,6 +79,23 @@ SCHEDULE_CASES = (
 )
 
 
+# Held by the receipt in a second table, outside the counted cohort.
+CLEANUP_CLASS = "tests.integration.test_event_image_cleanup_postgres"
+_OUTLIVES = "test_event_image_outlives_its_event_only_while_another_record_shows_it"
+CLEANUP_CASES = (
+    "test_the_job_loads_each_name_once_however_many_rows_hold_it",
+    "test_the_search_stands_many_uploads[5000]",
+    "test_the_search_stands_many_uploads[20000]",
+    "test_a_name_in_any_searched_column_keeps_the_upload",
+    "test_a_column_that_cannot_be_read_stops_the_job",
+    *(
+        f"{_OUTLIVES}[{action}-{record}]"
+        for action in ("picture replaced", "event deleted")
+        for record in ("news item", "chat message", "no record")
+    ),
+)
+
+
 def validator():
     runner = RUNNER.read_text()
     marker = "$receiptValidator = @'\n"
@@ -111,6 +128,8 @@ def receipt():
             )
         for name in names:
             ElementTree.SubElement(root, "testcase", classname=classname, name=name)
+    for name in CLEANUP_CASES:
+        ElementTree.SubElement(root, "testcase", classname=CLEANUP_CLASS, name=name)
     return source, root
 
 
@@ -183,3 +202,23 @@ def test_same_length_duplicate_cannot_replace_missing_mfa_case(tmp_path, monkeyp
     assert len(cases) == 49
     with pytest.raises(SystemExit, match=TENANT_CLASS):
         execute(source, root, tmp_path, monkeypatch)
+
+
+@pytest.mark.parametrize("name", CLEANUP_CASES)
+@pytest.mark.parametrize("mutation", ["missing", "skipped", "failure"])
+def test_receipt_requires_every_event_image_cleanup_proof(
+    name, mutation, tmp_path, monkeypatch, capsys
+):
+    source, root = receipt()
+    target = next(
+        case
+        for case in root
+        if case.get("classname") == CLEANUP_CLASS and case.get("name") == name
+    )
+    if mutation == "missing":
+        root.remove(target)
+    else:
+        ElementTree.SubElement(target, mutation)
+    with pytest.raises(SystemExit, match=CLEANUP_CLASS):
+        execute(source, root, tmp_path, monkeypatch)
+    assert "VERIFIED_PASS" not in capsys.readouterr().out
