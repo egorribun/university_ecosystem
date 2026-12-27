@@ -5,6 +5,7 @@ import re
 import shutil
 import subprocess
 import threading
+import time
 from io import BytesIO
 from pathlib import Path
 from types import SimpleNamespace
@@ -12,11 +13,11 @@ from types import SimpleNamespace
 import pytest
 
 from scripts.quality.capture_isolated_benchmarks import (
-    CAPTURE_SIDE_WORKERS,
     CONTAINER_HOME,
     DOCKER_BINARY,
     GO_IMAGE,
     PAIR_COUNT,
+    PAIR_SIDE_COUNT,
     TIMEOUT_BINARY,
     TRUSTED_GO_BENCHMARK_BLOB,
     TRUSTED_GO_BENCHMARK_COMMIT,
@@ -29,12 +30,13 @@ from scripts.quality.capture_isolated_benchmarks import (
     CaptureError,
     TrustedGoBenchmarkOverlay,
     _build_rust_image,
-    _capture_pair_sides_concurrently,
+    _capture_pair_sides_in_turn,
     _container_tool_output,
     _copy_limited_stream,
     _create_private_volume,
     _docker_server_version,
     _force_remove_container,
+    _go_build_program,
     _go_environment,
     _go_prefetch_environment,
     _go_program,
@@ -573,6 +575,7 @@ def test_capture_accepts_worktrees_with_matching_declared_heads(
     observed_commands: list[list[str]] = []
     captured_descriptions: list[str] = []
     captured_harnesses: list[Path | None] = []
+    captured_programs: list[object] = []
     reported_harnesses: list[TrustedGoBenchmarkOverlay | None] = []
     overlay_path = tmp_path / "trusted" / "hub_bench_test.go"
     overlay_path.parent.mkdir()
@@ -627,6 +630,7 @@ def test_capture_accepts_worktrees_with_matching_declared_heads(
         benchmark = kwargs.get("trusted_go_benchmark")
         assert isinstance(benchmark, Path)
         captured_harnesses.append(benchmark)
+        captured_programs.append(kwargs["program"])
 
     monkeypatch.setattr(
         "scripts.quality.capture_isolated_benchmarks._capture_pair",
@@ -674,36 +678,107 @@ def test_capture_accepts_worktrees_with_matching_declared_heads(
     assert len(captured_harnesses) == 2 + (PAIR_COUNT * 2)
     assert set(captured_harnesses) == {overlay_path}
     assert reported_harnesses == [overlay]
-    assert len(captured_descriptions[2:]) == PAIR_COUNT * CAPTURE_SIDE_WORKERS
+    assert len(captured_descriptions[2:]) == PAIR_COUNT * PAIR_SIDE_COUNT
+    # The first side of a pair alternates between base and candidate.
+    assert captured_descriptions[2:] == [
+        f"capture {side} benchmark pair {pair:02d}"
+        for pair in range(1, PAIR_COUNT + 1)
+        for side in (("base", "candidate") if pair % 2 else ("candidate", "base"))
+    ]
+    # Both sides build once before any timing; the timed runs build nothing.
+    assert captured_programs[:2] == [_go_build_program()] * 2
+    assert captured_programs[2:] == [_go_program()] * (PAIR_COUNT * PAIR_SIDE_COUNT)
 
 
-def test_capture_pair_sides_concurrently_starts_both_independent_sides(
+@pytest.mark.parametrize("failing_side", ("base", "candidate"))
+def test_capture_measures_nothing_after_a_failed_build(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, failing_side: str
+) -> None:
+    """A side whose benchmarks do not build turns the capture red."""
+
+    base_worktree = tmp_path / "base"
+    candidate_worktree = tmp_path / "candidate"
+    runner_temp = tmp_path / "runner-temp"
+    runner_temp.mkdir()
+    for worktree in (base_worktree, candidate_worktree):
+        target = worktree / TRUSTED_GO_BENCHMARK_PATH
+        target.parent.mkdir(parents=True)
+        target.write_text("package hub\n", encoding="utf-8")
+    docker_binary = tmp_path / "docker"
+    docker_binary.touch()
+    descriptions: list[str] = []
+
+    def fake_capture_pair(**kwargs: object) -> None:
+        descriptions.append(str(kwargs["description"]))
+        if kwargs["description"] == f"warm {failing_side} benchmark build":
+            raise CaptureError("benchmark build failed")
+
+    for name, value in {
+        "DOCKER_BINARY": docker_binary,
+        "TIMEOUT_BINARY": docker_binary,
+        "_resolve_worktree_head": lambda _worktree, label: (
+            "a" * 40 if label == "base worktree" else "b" * 40
+        ),
+        "_prepare_trusted_go_benchmark_overlay": lambda **_kwargs: SimpleNamespace(
+            path=tmp_path / "overlay_test.go"
+        ),
+        "_remove_trusted_go_benchmark_overlay": lambda *_args: None,
+        "_create_private_volume": lambda _image, _root, side: f"{side}-volume",
+        "_start_cache_holder": lambda **_kwargs: None,
+        "_prefetch": lambda **_kwargs: None,
+        "_capture_pair": fake_capture_pair,
+        "_remove_volume": lambda _volume: None,
+    }.items():
+        monkeypatch.setattr(
+            f"scripts.quality.capture_isolated_benchmarks.{name}", value
+        )
+
+    with pytest.raises(CaptureError, match="benchmark build failed"):
+        capture(
+            CaptureArguments(
+                format_name="go",
+                base_worktree=base_worktree,
+                candidate_worktree=candidate_worktree,
+                artifact_root=runner_temp / "artifacts",
+                runner_temp=runner_temp,
+                base_revision="a" * 40,
+                candidate_revision="b" * 40,
+                rust_dockerfile=None,
+            )
+        )
+
+    assert descriptions[-1] == f"warm {failing_side} benchmark build"
+    assert not any("pair" in description for description in descriptions)
+
+
+@pytest.mark.parametrize("first", ("base", "candidate"))
+def test_capture_pair_sides_in_turn_never_overlaps_the_sides(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
+    first: str,
 ) -> None:
-    """One pair overlaps its independent Docker captures without sharing output."""
+    """One side ends before the other starts, each with its own output."""
 
-    sides = (
-        ("base", tmp_path / "base", "base-cache"),
-        ("candidate", tmp_path / "candidate", "candidate-cache"),
-    )
+    second = "candidate" if first == "base" else "base"
+    sides = tuple((side, tmp_path / side, f"{side}-cache") for side in (first, second))
     started: list[dict[str, object]] = []
+    events: list[str] = []
     lock = threading.Lock()
-    barrier = threading.Barrier(CAPTURE_SIDE_WORKERS, timeout=2)
 
     def fake_capture(**kwargs: object) -> None:
         with lock:
             started.append(kwargs)
-        try:
-            barrier.wait()
-        except threading.BrokenBarrierError as exc:
-            raise AssertionError("pair sides were not started concurrently") from exc
+            events.append(f"start {kwargs['cache_volume']}")
+        # Long enough for a side started beside this one to show up here.
+        time.sleep(0.2)
+        with lock:
+            events.append(f"end {kwargs['cache_volume']}")
 
     monkeypatch.setattr(
         "scripts.quality.capture_isolated_benchmarks._capture_pair", fake_capture
     )
 
-    _capture_pair_sides_concurrently(
+    _capture_pair_sides_in_turn(
         image="example.invalid/performance@sha256:" + "a" * 64,
         ordered_sides=sides,
         workdir="/src",
@@ -713,7 +788,13 @@ def test_capture_pair_sides_concurrently_starts_both_independent_sides(
         pair=3,
     )
 
-    assert len(started) == CAPTURE_SIDE_WORKERS
+    assert events == [
+        f"start {first}-cache",
+        f"end {first}-cache",
+        f"start {second}-cache",
+        f"end {second}-cache",
+    ]
+    assert len(started) == PAIR_SIDE_COUNT
     assert {str(item["description"]) for item in started} == {
         "capture base benchmark pair 03",
         "capture candidate benchmark pair 03",
@@ -831,23 +912,21 @@ def test_go_benchmark_target_guard_checks_symlink_and_junction_flags(
     assert _is_symlink_or_junction(target) is True
 
 
-def test_capture_pair_sides_concurrently_propagates_worker_failure(
+def test_capture_pair_sides_in_turn_propagates_a_side_failure(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A side failure fails the pair after both workers have completed cleanup."""
+    """A side failure fails the pair after both sides have run."""
 
     sides = (
         ("base", tmp_path / "base", "base-cache"),
         ("candidate", tmp_path / "candidate", "candidate-cache"),
     )
-    barrier = threading.Barrier(CAPTURE_SIDE_WORKERS, timeout=2)
     calls: list[str] = []
 
     def fake_capture(**kwargs: object) -> None:
         description = str(kwargs["description"])
         calls.append(description)
-        barrier.wait()
         if description.startswith("capture base"):
             raise CaptureError("base capture failed")
 
@@ -856,7 +935,7 @@ def test_capture_pair_sides_concurrently_propagates_worker_failure(
     )
 
     with pytest.raises(CaptureError, match="base capture failed"):
-        _capture_pair_sides_concurrently(
+        _capture_pair_sides_in_turn(
             image="example.invalid/performance@sha256:" + "b" * 64,
             ordered_sides=sides,
             workdir="/src",
@@ -872,7 +951,7 @@ def test_capture_pair_sides_concurrently_propagates_worker_failure(
     }
 
 
-def test_capture_pair_sides_concurrently_requires_one_base_and_candidate(
+def test_capture_pair_sides_in_turn_requires_one_base_and_candidate(
     tmp_path: Path,
 ) -> None:
     """Reject malformed side lists before creating any benchmark container."""
@@ -881,7 +960,7 @@ def test_capture_pair_sides_concurrently_requires_one_base_and_candidate(
         CaptureError,
         match="exactly one base and one candidate side",
     ):
-        _capture_pair_sides_concurrently(
+        _capture_pair_sides_in_turn(
             image="example.invalid/performance@sha256:" + "c" * 64,
             ordered_sides=(
                 ("base", tmp_path / "base", "base-cache"),
@@ -1774,6 +1853,43 @@ def test_disposable_test_runner_provides_the_pinned_benchmark_compiler() -> None
     assert 'PATH="/usr/local/go/bin:$PATH"' in dockerfile
 
 
+def _run_go_programs(
+    module: Path, environment: dict[str, str]
+) -> subprocess.CompletedProcess[str]:
+    """Build the test binaries and, if that succeeds, measure them."""
+
+    binary_root = str(module / "bench bin")
+    output = ""
+    for program in (_go_build_program(binary_root), _go_program(binary_root)):
+        result = subprocess.run(  # noqa: S603 - fixed runner command and local test fixtures
+            program,
+            cwd=module,
+            env=environment,
+            capture_output=True,
+            text=True,
+            timeout=120,
+            check=False,
+        )
+        output += result.stdout
+        if result.returncode != 0:
+            break
+    return subprocess.CompletedProcess(
+        result.args, result.returncode, output, result.stderr
+    )
+
+
+def _go_fixture_environment(tmp_path: Path) -> dict[str, str]:
+    return {
+        **os.environ,
+        "GOWORK": "off",
+        "GOTOOLCHAIN": "local",
+        "GOPROXY": "off",
+        "GOSUMDB": "off",
+        "GOCACHE": os.environ.get("GOCACHE", str(tmp_path / "go-build")),
+        "GOPATH": os.environ.get("GOPATH", str(tmp_path / "go-path")),
+    }
+
+
 def test_go_measurement_isolates_benchmarks_without_losing_coverage(
     tmp_path: Path,
 ) -> None:
@@ -1806,25 +1922,7 @@ func BenchmarkChecksFreshProcess(b *testing.B) {
     other_package = tmp_path / "other"
     other_package.mkdir()
     (other_package / "isolation_test.go").write_text(fixture)
-    environment = {
-        **os.environ,
-        "GOWORK": "off",
-        "GOTOOLCHAIN": "local",
-        "GOPROXY": "off",
-        "GOSUMDB": "off",
-        "GOCACHE": os.environ.get("GOCACHE", str(tmp_path / "go-build")),
-        "GOPATH": os.environ.get("GOPATH", str(tmp_path / "go-path")),
-    }
-
-    result = subprocess.run(  # noqa: S603 - fixed runner command and local test fixtures
-        _go_program(),
-        cwd=tmp_path,
-        env=environment,
-        capture_output=True,
-        text=True,
-        timeout=120,
-        check=False,
-    )
+    result = _run_go_programs(tmp_path, _go_fixture_environment(tmp_path))
 
     assert result.returncode == 0, result.stdout + result.stderr
     records = re.findall(
@@ -1882,25 +1980,103 @@ func BenchmarkMustNotRun(b *testing.B) {
 }
 """
     )
-    result = subprocess.run(  # noqa: S603 - fixed runner command and local test fixtures
-        _go_program(),
-        cwd=tmp_path,
-        env={
-            **os.environ,
-            "GOWORK": "off",
-            "GOTOOLCHAIN": "local",
-            "GOPROXY": "off",
-            "GOSUMDB": "off",
-            "FAILURE_PHASE": phase,
-            "GOCACHE": os.environ.get("GOCACHE", str(tmp_path / "go-build")),
-            "GOPATH": os.environ.get("GOPATH", str(tmp_path / "go-path")),
-        },
-        capture_output=True,
-        text=True,
-        timeout=120,
-        check=False,
+    result = _run_go_programs(
+        tmp_path, {**_go_fixture_environment(tmp_path), "FAILURE_PHASE": phase}
     )
 
     assert result.returncode != 0, result.stdout + result.stderr
     assert f"intentional {phase} failure" in result.stdout + result.stderr
     assert "later benchmark executed after failure" not in result.stdout
+
+
+@pytest.mark.parametrize("source", ["broken", "without benchmarks"])
+def test_go_build_without_measurable_benchmarks_stays_red(
+    tmp_path: Path, source: str
+) -> None:
+    """A failed build or an empty suite cannot turn into evidence."""
+
+    assert shutil.which("go") is not None, (
+        "Go is required for the real benchmark-process contract"
+    )
+    (tmp_path / "go.mod").write_text("module example.test/red\n\ngo 1.20\n")
+    (tmp_path / "red_test.go").write_text(
+        "package red\n"
+        + ("func broken() { undefined() }\n" if source == "broken" else "")
+    )
+    binary_root = str(tmp_path / "bench bin")
+    environment = _go_fixture_environment(tmp_path)
+
+    for program in (_go_build_program(binary_root), _go_program(binary_root)):
+        result = subprocess.run(  # noqa: S603 - fixed runner command and local test fixtures
+            program,
+            cwd=tmp_path,
+            env=environment,
+            capture_output=True,
+            text=True,
+            timeout=120,
+            check=False,
+        )
+        assert result.returncode != 0, result.stdout + result.stderr
+        assert "Benchmark" not in result.stdout
+
+
+def test_go_measurement_needs_no_toolchain_and_every_built_binary(
+    tmp_path: Path,
+) -> None:
+    """Timing compiles nothing, and a side that lost a binary turns red."""
+
+    assert shutil.which("go") is not None, (
+        "Go is required for the real benchmark-process contract"
+    )
+    shell = shutil.which("sh")
+    assert shell is not None
+    (tmp_path / "go.mod").write_text("module example.test/timed\n\ngo 1.20\n")
+    (tmp_path / "timed_test.go").write_text(
+        """package timed
+
+import "testing"
+
+func BenchmarkTimed(b *testing.B) {
+    for i := 0; i < b.N; i++ {
+    }
+}
+"""
+    )
+    binary_root = tmp_path / "bench bin"
+    environment = _go_fixture_environment(tmp_path)
+    built = subprocess.run(  # noqa: S603 - fixed runner command and local test fixtures
+        _go_build_program(str(binary_root)),
+        cwd=tmp_path,
+        env=environment,
+        capture_output=True,
+        text=True,
+        timeout=120,
+        check=False,
+    )
+    assert built.returncode == 0, built.stdout + built.stderr
+    assert not re.search(r"ns/op", built.stdout), built.stdout
+
+    def measure() -> subprocess.CompletedProcess[str]:
+        program = _go_program(str(binary_root))
+        return subprocess.run(  # noqa: S603 - fixed runner command and local test fixtures
+            (shell, *program[1:]),
+            cwd=tmp_path,
+            env={**environment, "PATH": str(tmp_path / "no tools")},
+            capture_output=True,
+            text=True,
+            timeout=120,
+            check=False,
+        )
+
+    timed = measure()
+    assert timed.returncode == 0, timed.stdout + timed.stderr
+    assert re.search(r"^BenchmarkTimed\S*\s+\d+\s+.*ns/op", timed.stdout, re.MULTILINE)
+
+    (binary_root / "1.test").unlink()
+    missing = measure()
+    assert missing.returncode != 0, missing.stdout + missing.stderr
+    assert "ns/op" not in missing.stdout
+
+    (binary_root / "manifest").unlink()
+    unbuilt = measure()
+    assert unbuilt.returncode != 0, unbuilt.stdout + unbuilt.stderr
