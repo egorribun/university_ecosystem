@@ -5,9 +5,6 @@
   "toast": {
     "open": "Открыть"
   },
-  "reminders": {
-    "startsSoon": "Через {{minutes}} мин."
-  },
   "topics": {
     "newsPublished": "Опубликованные новости",
     "scheduleChanged": "Изменения расписания",

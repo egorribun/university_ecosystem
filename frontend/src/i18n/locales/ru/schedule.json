@@ -233,10 +233,6 @@
   "notes": {
     "hasNote": "Есть заметка"
   },
-  "reminder": {
-    "title": "Скоро пара",
-    "body": "{{subject}} — через {{minutes}} мин"
-  },
   "error": {
     "loadFailed": "Не удалось загрузить расписание",
     "retry": "Повторить"

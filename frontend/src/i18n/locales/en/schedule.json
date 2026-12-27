@@ -233,10 +233,6 @@
   "notes": {
     "hasNote": "Has a note"
   },
-  "reminder": {
-    "title": "Upcoming lesson",
-    "body": "{{subject}} — in {{minutes}} min"
-  },
   "error": {
     "loadFailed": "Failed to load schedule",
     "retry": "Retry"
