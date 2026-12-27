@@ -161,17 +161,11 @@ async def test_finalize_login_embeds_role_for_admin_user(db_session, user_factor
     mock_redis = AsyncMock()
     mock_redis.create_session = AsyncMock()
 
-    mock_geolocation = MagicMock()
-    mock_geolocation.resolve.return_value = MagicMock(
-        country=None, city=None, latitude=None, longitude=None
-    )
-
     mock_audit = MagicMock()
 
     manager = LoginSessionManager(
         session_service=real_session_service,
         redis_session_service=mock_redis,
-        geolocation_service=mock_geolocation,
         audit=mock_audit,
     )
 
@@ -207,17 +201,11 @@ async def test_finalize_login_embeds_role_for_student_user(db_session, user_fact
     mock_redis = AsyncMock()
     mock_redis.create_session = AsyncMock()
 
-    mock_geolocation = MagicMock()
-    mock_geolocation.resolve.return_value = MagicMock(
-        country=None, city=None, latitude=None, longitude=None
-    )
-
     mock_audit = MagicMock()
 
     manager = LoginSessionManager(
         session_service=real_session_service,
         redis_session_service=mock_redis,
-        geolocation_service=mock_geolocation,
         audit=mock_audit,
     )
 
@@ -262,17 +250,11 @@ async def test_finalize_login_role_uses_strenum_canonical_value(
     mock_redis = AsyncMock()
     mock_redis.create_session = AsyncMock()
 
-    mock_geolocation = MagicMock()
-    mock_geolocation.resolve.return_value = MagicMock(
-        country=None, city=None, latitude=None, longitude=None
-    )
-
     mock_audit = MagicMock()
 
     manager = LoginSessionManager(
         session_service=real_session_service,
         redis_session_service=mock_redis,
-        geolocation_service=mock_geolocation,
         audit=mock_audit,
     )
 

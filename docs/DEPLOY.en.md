@@ -529,8 +529,8 @@ reconciliation proof, and an explicit rollout applies the new values.
   after the upgrade. Downgrade drops the table, so devices are unknown until their
   next sign-in; stop the upgraded application first.
 - For databases already at `202612220005`, stop every instance of the previous
-  release, apply `202612260001` and `202612270001` after it (`alembic upgrade
-  head` applies both), then start the new release. **This is not a
+  release, apply `202612260001` and the revisions after it (`alembic upgrade
+  head` applies them all), then start the new release. **This is not a
   rolling upgrade**, and starting the new instances first is not possible: the
   application refuses to start while the database is at another revision. The
   previous release reads the dropped columns, so after the migration it fails on
@@ -588,6 +588,13 @@ reconciliation proof, and an explicit rollout applies the new values.
   deletes them; the browser registers again after its next sign-in
   ([ADR-004](adr/ADR-004-notification-system.md)). Downgrade drops the column;
   stop the upgraded application first.
+- Revision `202612270003` erases the rows of `login_history` (the address, user
+  agent and location of each sign-in, which the application no longer records);
+  the erased rows are lost, so back up the database first if you need them. The
+  empty table stays, so earlier instances keep working during and after the
+  upgrade; a later release drops it. For a database already at `202612270001`,
+  apply it before starting the upgraded application. Downgrade cannot restore
+  the rows.
 - Run Alembic in the designated migrator environment, not with the application's
   runtime login:
 

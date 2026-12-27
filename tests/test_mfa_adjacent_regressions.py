@@ -526,7 +526,7 @@ async def test_complete_step_up_builds_a_session_response_without_access_token()
 ):
     from app.services.auth.login_session_manager import LoginSessionManager
 
-    manager = LoginSessionManager(Mock(), Mock(), Mock(), Mock())
+    manager = LoginSessionManager(Mock(), Mock(), Mock())
     user = SimpleNamespace(id=uuid.uuid4(), mfa_epoch=7)
     session = SimpleNamespace(id=uuid.uuid4(), mfa_epoch=0)
     db_session = object()

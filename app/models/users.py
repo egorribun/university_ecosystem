@@ -225,16 +225,6 @@ class User(Base, EventEmitterMixin, UUID7PrimaryKeyMixin):
         passive_deletes=True,
         lazy="noload",
     )
-    # order_by on a relationship triggers a full-scan sort every time
-    # the collection is accessed.  Use lazy="noload" and load explicitly with
-    # an ordered query when login history is actually needed.
-    login_history = relationship(
-        "LoginHistory",
-        back_populates="user",
-        cascade="all, delete-orphan",
-        passive_deletes=True,
-        lazy="noload",
-    )
     # Chat membership is an explicit bidirectional relation.  Do not use a
     # dynamically generated backref here: its implicit ``lazy="select"``
     # strategy performs synchronous IO when accessed from an async request.

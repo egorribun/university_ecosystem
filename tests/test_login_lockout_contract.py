@@ -12,7 +12,7 @@ from uuid import uuid4
 import httpx
 import pytest
 from argon2 import PasswordHasher
-from fastapi import BackgroundTasks, HTTPException, Request, status
+from fastapi import HTTPException, Request, status
 from pydantic import ValidationError
 from sqlalchemy import select
 from sqlalchemy.exc import OperationalError
@@ -625,7 +625,7 @@ def _request() -> Request:
 
 async def _validate(session, client_ip: str, email: str, password: str):
     return await _validator(session, client_ip).validate_credentials(
-        email, password, _request(), "en", BackgroundTasks()
+        email, password, _request(), "en"
     )
 
 
@@ -740,13 +740,13 @@ async def _released_in_order(
     monkeypatch.setattr(credential_validator.metrics, "record_login_failure", counted)
 
     async def guess(address: str, password: str):
-        audit, background = MagicMock(), BackgroundTasks()
+        audit = MagicMock()
         async with database.async_session() as session:
             validator = _validator(session, address)
             validator.audit = audit
             try:
                 await validator.validate_credentials(
-                    user.email, password, _request(), "en", background
+                    user.email, password, _request(), "en"
                 )
                 answer = ("signed in", None, None, False)
             except HTTPException as error:
@@ -762,7 +762,7 @@ async def _released_in_order(
             (call.args[0], call.kwargs.get("reason"))
             for call in audit.log.call_args_list
         ]
-        return answer, audited, len(background.tasks)
+        return answer, audited
 
     answers = []
     with patch("app.tasks.email.send_lockout_alert.kick", new=AsyncMock()) as mail:
@@ -773,10 +773,10 @@ async def _released_in_order(
         await asyncio.wait_for(all_entered.wait(), _GATE_TIMEOUT_SECONDS)
         for task, password in zip(tasks, passwords, strict=True):
             turns[password].set()
-            answer, audited, history = await task
+            answer, audited = await task
             metric = [call.kwargs["reason"] for call in counted.call_args_list]
             counted.reset_mock()
-            answers.append((answer, audited, history, metric, mail.await_count))
+            answers.append((answer, audited, metric, mail.await_count))
             mail.reset_mock()
             lockout_clock.advance(_STEP_SECONDS)
     return answers, await _stored_sources(db_session, user.email)
@@ -807,12 +807,12 @@ async def test_a_correct_password_cannot_be_told_from_a_wrong_one_under_a_lock(
     )
 
     detail = translate("errors.auth.account_locked", locale="en")
-    for position, (answer, audited, history, metric, mails) in enumerate(answers):
+    for position, (answer, audited, metric, mails) in enumerate(answers):
         retry_after = str(duration - _STEP_SECONDS * position)
         assert answer == (423, detail, {"Retry-After": retry_after}, False), position
         if position:
             assert audited == [("auth.login.failure", "locked")], position
-            assert (history, metric, mails) == (0, ["locked"], 0), position
+            assert (metric, mails) == (["locked"], 0), position
     assert len(sources) == stored
 
 

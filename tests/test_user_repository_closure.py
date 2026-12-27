@@ -970,7 +970,6 @@ def _private_records(owner_id, tag):
             token_hash=f"email-{tag}",
             expires_at=later,
         ),
-        models.LoginHistory(user_id=owner_id, ip_address="127.0.0.1", status="success"),
         models.TrustedDevice(
             user_id=owner_id,
             token_hash=f"trusted-{tag}",
@@ -1001,7 +1000,6 @@ _ERASED_MODELS = (
     models.MfaTotpEnrollment,
     Notification,
     models.EmailChangeToken,
-    models.LoginHistory,
     models.TrustedDevice,
     models.KnownLoginDevice,
     models.PushSubscription,

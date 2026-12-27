@@ -376,11 +376,11 @@ async def test_ensure_mfa_relationships_rejects_unknown_names_without_querying(
         _recorded_statements(db_session) as statements,
         pytest.raises(
             ValueError,
-            match=r"^Unsupported user relationships: \['login_history', 'sessions'\]$",
+            match=r"^Unsupported user relationships: \['chats', 'sessions'\]$",
         ),
     ):
         await ensure_mfa_relationships_loaded(
-            db_session, user, ("profile", "sessions", "login_history")
+            db_session, user, ("profile", "sessions", "chats")
         )
 
     assert statements == []

@@ -11,7 +11,7 @@ from typing import cast
 
 import sqlalchemy as sa
 
-RETAINED_TABLES = frozenset({"user_stats"})
+RETAINED_TABLES = frozenset({"login_history", "user_stats"})
 
 # The squashed MVP baseline is the single revision that owns every migration-owned
 # object below. It replaces the historical revisions these annotations used to name.
@@ -399,3 +399,36 @@ def _register_retained_tables(metadata: sa.MetaData) -> None:
         sa.ForeignKeyConstraint(["user_id"], ["users.id"], ondelete="CASCADE"),
         sa.PrimaryKeyConstraint("user_id"),
     )
+    # The login history was removed and revision 202612270003 erased its rows.
+    login_history = sa.Table(
+        "login_history",
+        metadata,
+        sa.Column("ip_address", sa.String(45), nullable=False),
+        sa.Column("user_agent", sa.String(512)),
+        sa.Column("country", sa.String(2)),
+        sa.Column("city", sa.String(128)),
+        sa.Column("latitude", sa.Numeric(9, 6)),
+        sa.Column("longitude", sa.Numeric(9, 6)),
+        sa.Column("status", sa.String(20), nullable=False),
+        sa.Column(
+            "created_at",
+            sa.DateTime(timezone=True),
+            server_default=sa.func.now(),
+            nullable=False,
+        ),
+        sa.Column(
+            "is_suspicious", sa.Boolean(), server_default="false", nullable=False
+        ),
+        sa.Column("id", sa.UUID(), nullable=False),
+        # The type comes from the foreign key to users.id.
+        sa.Column("user_id", nullable=False),
+        sa.ForeignKeyConstraint(["user_id"], ["users.id"], ondelete="CASCADE"),
+        sa.PrimaryKeyConstraint("id"),
+        # Revision 202612270003 set it; the drift check compares comments.
+        comment=(
+            "The data of the removed login history was erased; "
+            "a later revision drops this table."
+        ),
+    )
+    sa.Index("ix_login_history_created_at", login_history.c.created_at)
+    sa.Index("ix_login_history_user_id", login_history.c.user_id)

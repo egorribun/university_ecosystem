@@ -628,6 +628,16 @@ downgrade and upgrade against PostgreSQL with data, a 2,500-row batched backfill
 a row written during the upgrade, an interrupted first phase and both preflight
 refusals; the schema-agreement and baseline-equivalence proofs cover the model.
 
+## 2026-12-27: login history removal inventory
+
+The `LoginHistory` model is removed; revision `202612270003` erases the rows and
+keeps the empty table in the migration metadata until a later release drops it.
+The inventory follows the models: one table, two dual-declared defaults
+(`created_at`, `is_suspicious`) and one inherited identifier leave it, so the
+expected inventory is 46 tables and 127 effective defaults (86 both, 41
+Python-only and 0 server-only), with `login_history.id` withdrawn from the
+exception list. `quality/model-default-policy.json` holds the current numbers.
+
 ## Related Decisions
 
 - [ADR-003: Background Jobs](ADR-003-background-jobs.md)

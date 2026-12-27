@@ -737,9 +737,6 @@ class UserRepository(BaseRepository[User, UserDTO, schemas.UserCreate, dict[str,
                 models.EmailChangeToken.user_id == user_id
             )
         )
-        await self.db.execute(
-            delete(models.LoginHistory).where(models.LoginHistory.user_id == user_id)
-        )
         failed_logins = [models.FailedLoginAttempt.user_id == user_id]
         if original_email and (normalized_email := original_email.strip().lower()):
             failed_logins.append(

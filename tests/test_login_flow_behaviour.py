@@ -92,7 +92,6 @@ class _StubValidator:
         password: str,
         request: Request,
         locale: str,
-        bg_tasks: BackgroundTasks,
     ) -> User:
         self.calls.append(
             {
@@ -100,7 +99,6 @@ class _StubValidator:
                 "password": password,
                 "request": request,
                 "locale": locale,
-                "bg_tasks": bg_tasks,
             }
         )
         return self.user
@@ -210,7 +208,6 @@ async def test_perform_login_propagates_locales_defaults_and_persists_known_devi
             "password": input_phrase,
             "request": request,
             "locale": "ru",
-            "bg_tasks": bg_tasks,
         }
     ]
     assert mfa_coord.challenge_calls == [

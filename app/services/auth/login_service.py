@@ -57,7 +57,6 @@ class LoginService:
             password=password,
             request=request,
             locale=locale,
-            bg_tasks=bg_tasks,
         )
 
         user_locale = resolve_locale(request=request, user=user)

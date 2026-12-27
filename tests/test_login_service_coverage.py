@@ -74,7 +74,6 @@ def login_service(
     session_manager = LoginSessionManager(
         session_service=mock_session_service,
         redis_session_service=AsyncMock(),
-        geolocation_service=AsyncMock(),
         audit=mock_audit_service,
     )
     validator = CredentialValidator(

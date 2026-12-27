@@ -1,7 +1,6 @@
 import secrets
 import uuid
 from datetime import UTC, datetime
-from decimal import Decimal
 from enum import StrEnum
 from typing import Any
 
@@ -16,7 +15,6 @@ from sqlalchemy import (
     Index,
     Integer,
     LargeBinary,
-    Numeric,
     String,
     UniqueConstraint,
     func,
@@ -566,39 +564,3 @@ class RecoveryCode(Base, UUID7PrimaryKeyMixin, UserFK):
     )
 
     user = relationship("User", back_populates="recovery_codes", lazy="noload")
-
-
-class LoginHistory(Base, UUID7PrimaryKeyMixin, UserFK):
-    __tablename__ = "login_history"
-
-    ip_address: Mapped[str] = mapped_column(String(45), nullable=False)
-    user_agent: Mapped[str | None] = mapped_column(String(512), nullable=True)
-    country: Mapped[str | None] = mapped_column(String(2))  # ISO 3166-1 alpha-2
-    city: Mapped[str | None] = mapped_column(String(128))
-    # Changed from String(20) to Numeric(9,6) to enable
-    # PostGIS spatial queries and correct numeric comparisons.
-    # Numeric(9,6) supports ±179.999999° without floating-point imprecision.
-    latitude: Mapped[Decimal | None] = mapped_column(Numeric(9, 6), nullable=True)
-    longitude: Mapped[Decimal | None] = mapped_column(Numeric(9, 6), nullable=True)
-    status: Mapped[str] = mapped_column(
-        String(20), nullable=False
-    )  # success, failed, locked
-    created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True),
-        default=lambda: datetime.now(UTC),
-        server_default=func.now(),
-        nullable=False,
-        index=True,
-    )
-    is_suspicious: Mapped[bool] = mapped_column(
-        Boolean,
-        default=False,
-        server_default="false",
-        nullable=False,
-    )
-
-    def __init__(self, **kwargs: Any) -> None:
-        kwargs.pop("_allow_system_managed_assignment", False)
-        super().__init__(**kwargs)
-
-    user = relationship("User", back_populates="login_history", lazy="noload")

@@ -376,7 +376,7 @@ async def test_login_session_manager_uses_model_copy_for_mfa_user():
         model_copy=MagicMock(return_value=copied_user),
     )
     session = SimpleNamespace(jti=uuid4(), mfa_verified_at=datetime.now(UTC))
-    manager = LoginSessionManager(AsyncMock(), AsyncMock(), MagicMock(), MagicMock())
+    manager = LoginSessionManager(AsyncMock(), AsyncMock(), MagicMock())
     manager.session_service.create_access_token.return_value = ("token", session)
     manager.extract_client_info = MagicMock(return_value=(None, None))
     manager.build_token_response = AsyncMock(return_value=MagicMock())
@@ -417,9 +417,7 @@ async def test_build_token_response_covers_no_pending_email_and_no_signing_key()
 
     user = SimpleNamespace(id=uuid4())
     session = SimpleNamespace(signing_key="")
-    manager = module.LoginSessionManager(
-        MagicMock(), MagicMock(), MagicMock(), MagicMock()
-    )
+    manager = module.LoginSessionManager(MagicMock(), MagicMock(), MagicMock())
     db = MagicMock(scalar=AsyncMock(return_value=4))
     user_out = MagicMock()
 

@@ -334,7 +334,6 @@ SEARCHED = frozenset(
     groups.demo_seed_key groups.faculty groups.name
     invite_codes.code invite_codes.role
     known_login_devices.token_hash
-    login_history.city login_history.user_agent
     messages.content messages.forwarded_from_name
     mfa_challenges.payload mfa_challenges.session_identifier
     mfa_email_deliveries.message_id
@@ -518,6 +517,16 @@ async def test_a_refused_run_reports_only_the_uploads_nothing_mentions(
     assert backend.deleted == []
 
 
+# Text columns that PostgreSQL keeps although no model maps them any more: the
+# search covers them until a revision drops them.
+RETAINED_SEARCHED = frozenset(
+    {
+        "login_history.city",
+        "login_history.user_agent",
+    }
+)
+
+
 def _names(found: tuple) -> set[str]:
     return {
         f"{table.name}.{column.name}" for table, columns in found for column in columns
@@ -554,7 +563,9 @@ def test_postgresql_tables_without_a_model_are_searched_too(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     assert _names(event_image_cleanup._reference_tables("sqlite")) == SEARCHED
-    assert _names(event_image_cleanup._reference_tables("postgresql")) == SEARCHED
+    assert _names(event_image_cleanup._reference_tables("postgresql")) == (
+        SEARCHED | RETAINED_SEARCHED
+    )
 
     def _with_retained_table(
         metadata: sa.MetaData, *, dialect_name: str

@@ -1,4 +1,11 @@
 {
+  "login_history": {
+    "create_table": "CREATE TABLE login_history (\n\tip_address VARCHAR(45) NOT NULL, \n\tuser_agent VARCHAR(512), \n\tcountry VARCHAR(2), \n\tcity VARCHAR(128), \n\tlatitude NUMERIC(9, 6), \n\tlongitude NUMERIC(9, 6), \n\tstatus VARCHAR(20) NOT NULL, \n\tcreated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, \n\tis_suspicious BOOLEAN DEFAULT 'false' NOT NULL, \n\tid UUID NOT NULL, \n\tuser_id UUID NOT NULL, \n\tPRIMARY KEY (id), \n\tFOREIGN KEY(user_id) REFERENCES users (id) ON DELETE CASCADE\n)",
+    "indexes": [
+      "CREATE INDEX ix_login_history_created_at ON login_history (created_at)",
+      "CREATE INDEX ix_login_history_user_id ON login_history (user_id)"
+    ]
+  },
   "user_stats": {
     "create_table": "CREATE TABLE user_stats (\n\tuser_id UUID NOT NULL, \n\tattendance_percent FLOAT DEFAULT '0.0' NOT NULL, \n\tattendance_present INTEGER DEFAULT '0' NOT NULL, \n\tattendance_total INTEGER DEFAULT '0' NOT NULL, \n\tattendance_trend FLOAT DEFAULT '0.0' NOT NULL, \n\tgrades_average FLOAT DEFAULT '0.0' NOT NULL, \n\tgrades_trend FLOAT DEFAULT '0.0' NOT NULL, \n\tparticipation_events INTEGER DEFAULT '0' NOT NULL, \n\tparticipation_hours FLOAT DEFAULT '0.0' NOT NULL, \n\tparticipation_groups INTEGER DEFAULT '0' NOT NULL, \n\tparticipation_trend INTEGER DEFAULT '0' NOT NULL, \n\tlast_computed_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, \n\tPRIMARY KEY (user_id), \n\tFOREIGN KEY(user_id) REFERENCES users (id) ON DELETE CASCADE\n)",
     "indexes": []

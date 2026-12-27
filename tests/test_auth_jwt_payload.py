@@ -150,17 +150,11 @@ async def test_finalize_login_embeds_is_active_for_active_user(
     mock_redis = AsyncMock()
     mock_redis.create_session = AsyncMock()
 
-    mock_geolocation = MagicMock()
-    mock_geolocation.resolve.return_value = MagicMock(
-        country=None, city=None, latitude=None, longitude=None
-    )
-
     mock_audit = MagicMock()
 
     manager = LoginSessionManager(
         session_service=real_session_service,
         redis_session_service=mock_redis,
-        geolocation_service=mock_geolocation,
         audit=mock_audit,
     )
 
@@ -205,17 +199,11 @@ async def test_finalize_login_rejects_deactivated_user_without_issuing_session(
     mock_redis = AsyncMock()
     mock_redis.create_session = AsyncMock()
 
-    mock_geolocation = MagicMock()
-    mock_geolocation.resolve.return_value = MagicMock(
-        country=None, city=None, latitude=None, longitude=None
-    )
-
     mock_audit = MagicMock()
 
     manager = LoginSessionManager(
         session_service=real_session_service,
         redis_session_service=mock_redis,
-        geolocation_service=mock_geolocation,
         audit=mock_audit,
     )
 
