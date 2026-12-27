@@ -1,8 +1,10 @@
 import {
   cloneElement,
+  createContext,
   createElement,
   isValidElement,
   type ReactNode,
+  useContext,
   useEffect,
   useMemo,
   useState,
@@ -19,6 +21,7 @@ import {
 } from "@/utils/sanitizeArticleHtml"
 import { lexArticle } from "@/utils/articleLexer"
 import { escapeTextAngles } from "@/utils/htmlTags"
+import { getRawHtmlTag, matchRawHtmlTags } from "@/utils/rawHtmlTags"
 import { ensureWasmSanitizerInitialized } from "@/utils/wasmSanitizer"
 import { NewsTableOfContents } from "./NewsTableOfContents"
 import useMediaQuery from "@/hooks/useMediaQuery"
@@ -39,27 +42,13 @@ interface ArticleHeading {
 }
 
 const ARTICLE_CLASS = "news-article-body text-body leading-relaxed text-(--text-secondary)"
-const RAW_VOID_TAGS = new Set([
-  "area",
-  "base",
-  "br",
-  "col",
-  "embed",
-  "hr",
-  "img",
-  "input",
-  "link",
-  "meta",
-  "param",
-  "source",
-  "track",
-  "wbr",
-])
-
 interface RenderedRawNodes {
   source: string
   nodes: ReactNode[]
 }
+
+/** What the sanitizer has returned for one article body, by raw source. */
+const SanitizedSources = createContext(new Map<string, RenderedRawNodes>())
 
 /** Raw elements whose contents the sanitizer drops with the element, so their text is never shown. */
 const DROPPED_RAW_CONTENT_TAGS = new Set([
@@ -75,48 +64,6 @@ const DROPPED_RAW_CONTENT_TAGS = new Set([
   "title",
   "xmp",
 ])
-
-const getRawHtmlTag = (
-  source: string
-): { name: string; closing: boolean; selfClosing: boolean } | null => {
-  const match = /^<\s*(\/?)\s*([a-z][a-z\d:-]*)/i.exec(source)
-  if (!match) return null
-  const name = (match[2] as string).toLowerCase()
-  return {
-    name,
-    closing: match[1] === "/",
-    selfClosing: !match[1] && /\/\s*>$/.test(source),
-  }
-}
-
-/** True for an opening tag that can enclose inline content (not void, not self-closing). */
-const isRawContainerTag = (tag: {
-  name: string
-  closing: boolean
-  selfClosing: boolean
-}): boolean => !tag.closing && !tag.selfClosing && !RAW_VOID_TAGS.has(tag.name)
-
-/**
- * Returns the index of the token closing the inline element opened at startIndex,
- * or -1 when it never closes. An unclosed tag therefore ends at its own token.
- */
-function findRawHtmlClose(tokens: readonly Token[], startIndex: number, name: string): number {
-  const openTags = [name]
-  for (let index = startIndex + 1; index < tokens.length; index += 1) {
-    const token = tokens[index] as Token
-    if (token.type !== "html") continue
-    const tag = getRawHtmlTag(token.raw)
-    if (!tag) continue
-    if (tag.closing) {
-      const matchingOpenTag = openTags.lastIndexOf(tag.name)
-      if (matchingOpenTag !== -1) openTags.length = matchingOpenTag
-    } else if (isRawContainerTag(tag)) {
-      openTags.push(tag.name)
-    }
-    if (openTags.length === 0) return index
-  }
-  return -1
-}
 
 /**
  * Detects whether content uses Markdown syntax.
@@ -230,22 +177,33 @@ function collectArticleHeadings(tokens: readonly Token[]): ArticleHeading[] {
 /**
  * Sanitizes one raw HTML source into React nodes. Null until the sanitizer can run
  * for this exact source; the SSR and hydration render never has nodes.
+ *
+ * A source is sanitized once for the article. When an enclosing tag gets its
+ * element, React mounts everything inside it again, and without the shared
+ * results each level of nesting would sanitize all levels below it once more.
  */
 function useSanitizedRawNodes(source: string): RenderedRawNodes | null {
-  const [rendered, setRendered] = useState<RenderedRawNodes | null>(null)
+  const sanitized = useContext(SanitizedSources)
+  // Only effects add entries, so the server and the hydration render find none.
+  const [rendered, setRendered] = useState(() => sanitized.get(source))
 
   useEffect(() => {
     let active = true
     const render = (): boolean => {
       if (!active) return false
-      try {
-        const fragment = sanitizeArticleFragment(source)
-        if (!fragment) return false
-        setRendered({ source, nodes: articleFragmentToReactNodes(fragment) })
-        return true
-      } catch {
-        return false
+      let result = sanitized.get(source)
+      if (!result) {
+        try {
+          const fragment = sanitizeArticleFragment(source)
+          if (!fragment) return false
+          result = { source, nodes: articleFragmentToReactNodes(fragment) }
+        } catch {
+          return false
+        }
+        sanitized.set(source, result)
       }
+      setRendered(result)
+      return true
     }
 
     if (!render()) {
@@ -257,7 +215,7 @@ function useSanitizedRawNodes(source: string): RenderedRawNodes | null {
     return () => {
       active = false
     }
-  }, [source])
+  }, [source, sanitized])
 
   return rendered?.source === source ? rendered : null
 }
@@ -290,22 +248,28 @@ function SanitizedRawElement({
   return <>{children}</>
 }
 
-function renderInlineTokens(tokens: readonly Token[], path: string): ReactNode[] {
+/** Renders `tokens` from `from` up to `to`; `closes` pairs the raw tags of all of them. */
+function renderInlineTokens(
+  tokens: readonly Token[],
+  path: string,
+  closes = matchRawHtmlTags(tokens),
+  from = 0,
+  to = tokens.length
+): ReactNode[] {
   const parts: ReactNode[] = []
 
-  for (let index = 0; index < tokens.length; index += 1) {
+  for (let index = from; index < to; index += 1) {
     const token = tokens[index] as Token
-    const key = `${path}-inline-${index}`
+    const key = `${path}-inline-${index - from}`
 
     if (token.type === "html") {
       const html = token as Tokens.HTML | Tokens.Tag
       const tag = getRawHtmlTag(html.raw)
-      const closeIndex =
-        tag && isRawContainerTag(tag) ? findRawHtmlClose(tokens, index, tag.name) : -1
-      if (tag && closeIndex !== -1) {
+      const closeIndex = closes.get(index)
+      if (tag && closeIndex !== undefined) {
         // The enclosed Markdown renders as React nodes; it is never sent to the sanitizer as HTML.
         if (!DROPPED_RAW_CONTENT_TAGS.has(tag.name)) {
-          const children = renderInlineTokens(tokens.slice(index + 1, closeIndex), key)
+          const children = renderInlineTokens(tokens, key, closes, index + 1, closeIndex)
           parts.push(
             <SanitizedRawElement key={`${key}-${html.raw}`} openSource={html.raw} name={tag.name}>
               {children}
@@ -544,7 +508,12 @@ function MarkdownArticleBody({
   tokens: readonly Token[]
   taskLabels: TaskCheckboxLabels
 }) {
-  return <div className={ARTICLE_CLASS}>{renderBlockTokens(tokens, "article", taskLabels)}</div>
+  const [sanitized] = useState(() => new Map<string, RenderedRawNodes>())
+  return (
+    <SanitizedSources.Provider value={sanitized}>
+      <div className={ARTICLE_CLASS}>{renderBlockTokens(tokens, "article", taskLabels)}</div>
+    </SanitizedSources.Provider>
+  )
 }
 
 export function NewsDetailBody({ content }: NewsDetailBodyProps) {

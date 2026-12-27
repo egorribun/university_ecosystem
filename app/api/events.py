@@ -746,7 +746,7 @@ async def upload_event_image(
     # The key stays under 'tmp/' even after the event references it, so no
     # bucket lifecycle rule can reap this prefix. The daily event image cleanup
     # (app/services/event_image_cleanup.py) deletes only objects that are old
-    # and referenced by no event.
+    # and named nowhere in the database.
     url = await save_upload(
         file, "tmp/event_images", f"event_{event_id}", locale=locale
     )
