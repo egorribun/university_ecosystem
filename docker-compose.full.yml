@@ -855,10 +855,6 @@ services:
       - "127.0.0.1:8080:8080"
     environment:
       GATEWAY_PORT: "8080"
-      # The gateway's HTTP/3 listener (UDP 8443) is neither published nor routed here;
-      # advertising it only makes browsers cache an unreachable alternative. Caddy
-      # advertises HTTP/3 on :443 itself.
-      GATEWAY_H3_ENABLED: "false"
       # Comma-delimited exact proxy IPs/CIDRs. Empty fails closed and uses the
       # immediate peer; never set this to a broad RFC1918 or cluster range.
       GATEWAY_TRUSTED_PROXIES: "${GATEWAY_TRUSTED_PROXIES:-}"

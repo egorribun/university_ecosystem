@@ -76,7 +76,6 @@ services:
       GATEWAY_PORT: "8080"
       VITE_ENVIRONMENT: production
       GATEWAY_TRUSTED_PROXIES: ${GATEWAY_TRUSTED_PROXIES:?Set GATEWAY_TRUSTED_PROXIES to the Caddy address on the public network for production}
-      GATEWAY_H3_ENABLED: "false"
       GRPC_USE_TLS: "true"
       GRPC_CA_FILE: /run/secrets/internal_tls_ca
       GRPC_CLIENT_CERT_FILE: /run/secrets/gateway_grpc_client_cert

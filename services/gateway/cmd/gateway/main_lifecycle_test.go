@@ -165,7 +165,6 @@ func TestRun_ClosesGRPCConnectionWhenRouterSetupFails(t *testing.T) {
 func TestRun_WaitsForRouterCleanupEvenWhenCleanupFails(t *testing.T) {
 	setValidRunEnvironment(t)
 	t.Setenv("GATEWAY_PORT", "-1")
-	t.Setenv("GATEWAY_H3_ENABLED", "false")
 	hooksMu.Lock()
 	oldTracer := initTracerFunc
 	oldGRPC := initGRPCFunc
