@@ -1327,6 +1327,17 @@ def _normalize_reviewed_step_sources(name: str, source: bytes) -> bytes:
     return source
 
 
+# The Node 24.24.0 update changes only the exact version input of the setup-node
+# steps. Reverse it to the frozen v4 bytes with the exact count.
+_REVIEWED_NODE_VERSION_COUNTS = {
+    "manual-mutation-evidence.yml": 4,
+}
+_REVIEWED_NODE_VERSION_REPLACEMENT = (
+    b'node-version: "24.24.0"',
+    b'node-version: "24.21.0"',
+)
+
+
 def _normalize_reviewed_workflow_pins(name: str, source: bytes) -> bytes:
     for current, frozen in _REVIEWED_MUTATION_SHARD_HUNKS.get(name, ()):
         current_bytes, frozen_bytes = current.encode(), frozen.encode()
@@ -1361,6 +1372,13 @@ def _normalize_reviewed_workflow_pins(name: str, source: bytes) -> bytes:
         )
         assert frozen_sync not in source, "unfrozen uv sync was reintroduced"
         source = source.replace(current_sync, frozen_sync)
+    if name in _REVIEWED_NODE_VERSION_COUNTS:
+        current_node, frozen_node = _REVIEWED_NODE_VERSION_REPLACEMENT
+        assert source.count(current_node) == _REVIEWED_NODE_VERSION_COUNTS[name], (
+            "reviewed Node version population changed"
+        )
+        assert frozen_node not in source, "previous Node version was reintroduced"
+        source = source.replace(current_node, frozen_node)
     return source
 
 

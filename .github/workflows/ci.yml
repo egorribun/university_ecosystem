@@ -1036,7 +1036,7 @@ jobs:
     uses: ./.github/workflows/reusable-security-audit.yml
     with:
       python-version: "3.14"
-      node-version: "24.21.0"
+      node-version: "24.24.0"
 
   # Blocking Semgrep SAST. Rules come from a
   # pinned semgrep/semgrep-rules commit (2026-10-21 develop HEAD), not the

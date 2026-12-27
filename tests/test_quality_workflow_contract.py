@@ -7213,12 +7213,13 @@ def test_local_infra_sandbox_scopes_database_reset_opt_in_to_pytest() -> None:
 
 
 def test_release_evidence_workflows_pin_current_node_lts() -> None:
+    # Only the owner edits the nightly workflow: its patch moves those four pins.
     expected_node_pins = {
-        "nightly-full-gate.yml": 4,
-        "release.yml": 1,
-        "manual-mutation-evidence.yml": 4,
+        "nightly-full-gate.yml": ("24.21.0", 4),
+        "release.yml": ("24.24.0", 1),
+        "manual-mutation-evidence.yml": ("24.24.0", 4),
     }
-    for workflow_name, expected_count in expected_node_pins.items():
+    for workflow_name, (version, expected_count) in expected_node_pins.items():
         workflow = yaml.safe_load(
             (REPOSITORY_ROOT / ".github" / "workflows" / workflow_name).read_text(
                 encoding="utf-8"
@@ -7231,7 +7232,7 @@ def test_release_evidence_workflows_pin_current_node_lts() -> None:
             if isinstance(step, dict)
             and str(step.get("uses", "")).startswith("actions/setup-node@")
         ]
-        assert node_versions.count("24.21.0") == expected_count
+        assert node_versions.count(version) == expected_count
         assert "24.15.0" not in node_versions
 
 

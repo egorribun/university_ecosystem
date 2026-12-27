@@ -71355,7 +71355,9 @@ def _mutrounds_source_if_current(path: str, actual: bytes) -> bytes:
 
 
 def _mutrounds_live_bytes() -> bytes:
-    return (_CLEANUP1212_ROOT / _MUTROUNDS_CONTRACT).read_bytes()
+    # The newer Node 24.24.0 layer restores its predecessor first.
+    live = (_CLEANUP1212_ROOT / _MUTROUNDS_CONTRACT).read_bytes()
+    return _node2424_source_if_current(_MUTROUNDS_CONTRACT, live)
 
 
 def test_mutrounds_restores_the_exact_predecessor() -> None:
@@ -71759,12 +71761,21 @@ def test_depsweek_layer_restores_exact_predecessors() -> None:
 
 
 # The Node 24.24.0 update moves frontend.Dockerfile from node:24.21.0-alpine to
-# node:24.24.0-alpine3.24. This newest restore-only layer gives every older layer
-# the exact previous bytes. No identity is added: the inventory stays 524/242/27/15.
+# node:24.24.0-alpine3.24, the Node pins of the CI and audit workflows, the
+# contracts that name them and the one Semgrep companion digest of the quality
+# contract (record 505, one to one). This newest restore-only layer gives every
+# older layer the exact previous bytes. No identity is added: the inventory stays
+# 524/242/27/15.
+def _node2424_identity(spaced: str) -> bytes:
+    values = bytes.fromhex(spaced)
+    return b",\n          ".join(str(value).encode("ascii") for value in values)
+
+
 def _node2424_literal(spaced: str) -> bytes:
     return bytes.fromhex(spaced).hex().encode("ascii")
 
 
+_NODE2424_RECORD = 505
 # path -> (exact predecessor digest, exact current digest)
 _NODE2424_PINS = {
     "frontend.Dockerfile": (
@@ -71775,6 +71786,76 @@ _NODE2424_PINS = {
         bytes.fromhex(
             "3d 3f b4 15 e7 08 ea 3b c1 30 d8 cb 36 34 67 eb"
             " f0 0a 8c 98 2a 3d 0e f1 69 01 86 28 b7 24 b7 da"
+        ),
+    ),
+    ".github/workflows/ci.yml": (
+        bytes.fromhex(
+            "c5 f3 0f cc 58 b0 f6 b7 0b 89 82 63 5d 30 b3 4f"
+            " f4 52 ba c4 eb 9f db f0 04 73 eb b4 13 c4 b7 a1"
+        ),
+        bytes.fromhex(
+            "4f c2 c4 64 94 28 da ff 29 22 ca 67 82 e1 ac c6"
+            " 74 06 e8 b7 78 29 c2 95 52 54 8f 5f 57 33 d4 d3"
+        ),
+    ),
+    ".github/workflows/reusable-security-audit.yml": (
+        bytes.fromhex(
+            "fd b5 34 da 64 40 e4 0d 0c 0b e8 cd 12 2e 05 f3"
+            " f6 c3 f2 ef ef be 27 da ea 02 4c 8e d3 b9 b1 db"
+        ),
+        bytes.fromhex(
+            "d6 d2 74 88 09 8d 8b 1a 7d ee f5 78 fd c3 81 1b"
+            " e3 e0 19 f5 01 fe 34 c1 6c 36 fc 63 e3 8f 25 76"
+        ),
+    ),
+    "quality/security-false-positive-dispositions.json": (
+        bytes.fromhex(
+            "c5 f7 5a 1d 3d fe 51 3b e2 23 e4 98 f4 e7 5d 34"
+            " 1d 86 38 42 4b 3c 51 7f bb ca ae df 94 81 0c c7"
+        ),
+        bytes.fromhex(
+            "74 2b fa 16 37 84 19 48 7f d5 6d d4 df 38 11 8a"
+            " 6a 4b c0 19 c1 ae ef fd 86 16 d6 78 e8 3c 0a 30"
+        ),
+    ),
+    "quality/semgrep-dispositions.json": (
+        bytes.fromhex(
+            "c5 64 89 71 8d ce c6 a5 70 cd 2b 8a 7f 93 14 18"
+            " 66 39 48 c4 9c d6 47 fa 43 d7 e5 5a 43 23 48 58"
+        ),
+        bytes.fromhex(
+            "f3 84 07 82 ce a4 6f cd 4e 81 12 d4 e6 1b 52 1a"
+            " df 91 3d 68 dd 66 12 71 dc 01 04 e6 a0 62 de 42"
+        ),
+    ),
+    "tests/test_full_backend_reusable_contract.py": (
+        bytes.fromhex(
+            "82 40 88 ea 67 d1 1c 20 06 6a df 58 90 26 95 78"
+            " 1c 5b 12 0f bc ae f8 0e 1c b1 17 50 dd 65 bc 25"
+        ),
+        bytes.fromhex(
+            "95 ef d9 b4 c2 62 87 66 50 54 98 5b 6e e7 55 fb"
+            " 67 e7 18 11 0f c2 d1 a6 11 24 ca 0c 43 94 f7 4e"
+        ),
+    ),
+    "tests/test_quality_workflow_contract.py": (
+        bytes.fromhex(
+            "d4 04 b9 ff 40 d4 e5 8b 68 e7 a5 c2 c2 86 09 0c"
+            " 52 70 c3 b8 ba 3c 88 61 ce b3 6c 7e 99 03 db bf"
+        ),
+        bytes.fromhex(
+            "15 39 93 1c bf f5 85 9c 3b 3e 06 d1 93 33 e1 77"
+            " f6 77 2c 62 21 bb 9a 71 10 a2 c5 c5 c6 62 36 23"
+        ),
+    ),
+    "tests/test_security_hardening_workflow_contract.py": (
+        bytes.fromhex(
+            "c9 ee c1 41 4b 98 f9 2e 6d 04 ce 9b e3 0d af c2"
+            " df b8 f6 2e 69 52 0c 7e 4c 2b aa fb 0d 3c 39 87"
+        ),
+        bytes.fromhex(
+            "13 21 3e 4c b3 c1 77 3e c5 97 a9 48 ad 74 83 05"
+            " a9 a0 bf e6 7b f2 f6 1e df 21 0c e2 c3 89 13 54"
         ),
     ),
 }
@@ -71793,6 +71874,115 @@ _NODE2424_REVERSALS = {
                 " e0 d4 01 c7 0e 0e 76 2c 5b 53 30 2f 90 5e c1 c1"
             ),
             2,
+        ),
+    ),
+    ".github/workflows/ci.yml": (
+        (
+            b'      node-version: "24.24.0"\n',
+            b'      node-version: "24.21.0"\n',
+            1,
+        ),
+    ),
+    ".github/workflows/reusable-security-audit.yml": (
+        (
+            b'        default: "24.24.0"\n',
+            b'        default: "24.21.0"\n',
+            1,
+        ),
+    ),
+    "quality/security-false-positive-dispositions.json": (
+        (
+            _node2424_identity(
+                "62 fe c4 8d 7a 6a 07 77 58 90 bc 20 6d 7a 77 82 6f a8 d7 18"
+            ),
+            _node2424_identity(
+                "5c b3 4e 6e 0e 4f 44 b3 24 db 55 45 00 a0 ac 44 c9 12 b4 c4"
+            ),
+            1,
+        ),
+        (
+            b' Rebound one-to-one on 2026-12-27 for the Node 24.24.0 version pins."',
+            b'"',
+            1,
+        ),
+    ),
+    "quality/semgrep-dispositions.json": (
+        (
+            _node2424_literal(
+                "15 39 93 1c bf f5 85 9c 3b 3e 06 d1 93 33 e1 77"
+                " f6 77 2c 62 21 bb 9a 71 10 a2 c5 c5 c6 62 36 23"
+            ),
+            _node2424_literal(
+                "d4 04 b9 ff 40 d4 e5 8b 68 e7 a5 c2 c2 86 09 0c"
+                " 52 70 c3 b8 ba 3c 88 61 ce b3 6c 7e 99 03 db bf"
+            ),
+            1,
+        ),
+    ),
+    "tests/test_full_backend_reusable_contract.py": (
+        (
+            b"# The Node 24.24.0 update changes only the exact version input of the setup-node\n"
+            b"# steps. Reverse it to the frozen v4 bytes with the exact count.\n"
+            b"_REVIEWED_NODE_VERSION_COUNTS = {\n"
+            b'    "manual-mutation-evidence.yml": 4,\n'
+            b"}\n"
+            b"_REVIEWED_NODE_VERSION_REPLACEMENT = (\n"
+            b"    b'node-version: \"24.24.0\"',\n"
+            b"    b'node-version: \"24.21.0\"',\n"
+            b")\n"
+            b"\n"
+            b"\n",
+            b"",
+            1,
+        ),
+        (
+            b"    if name in _REVIEWED_NODE_VERSION_COUNTS:\n"
+            b"        current_node, frozen_node = _REVIEWED_NODE_VERSION_REPLACEMENT\n"
+            b"        assert source.count(current_node) == _REVIEWED_NODE_VERSION_COUNTS[name], (\n"
+            b'            "reviewed Node version population changed"\n'
+            b"        )\n"
+            b'        assert frozen_node not in source, "previous Node version was reintroduced"\n'
+            b"        source = source.replace(current_node, frozen_node)\n",
+            b"",
+            1,
+        ),
+    ),
+    "tests/test_quality_workflow_contract.py": (
+        (
+            b"    # Only the owner edits the nightly workflow: its patch moves those four pins.\n",
+            b"",
+            1,
+        ),
+        (
+            b'        "nightly-full-gate.yml": ("24.21.0", 4),\n'
+            b'        "release.yml": ("24.24.0", 1),\n'
+            b'        "manual-mutation-evidence.yml": ("24.24.0", 4),\n',
+            b'        "nightly-full-gate.yml": 4,\n'
+            b'        "release.yml": 1,\n'
+            b'        "manual-mutation-evidence.yml": 4,\n',
+            1,
+        ),
+        (
+            b"    for workflow_name, (version, expected_count) in expected_node_pins.items():\n",
+            b"    for workflow_name, expected_count in expected_node_pins.items():\n",
+            1,
+        ),
+        (
+            b"        assert node_versions.count(version) == expected_count\n",
+            b'        assert node_versions.count("24.21.0") == expected_count\n',
+            1,
+        ),
+    ),
+    "tests/test_security_hardening_workflow_contract.py": (
+        (
+            b'    assert triggers["workflow_call"]["inputs"]["node-version"]["default"] == "24.24.0"\n',
+            b'    assert triggers["workflow_call"]["inputs"]["node-version"]["default"] == "24.21.0"\n',
+            1,
+        ),
+        (
+            b'        assert job.get("with", {}).get("node-version", "24.24.0") == "24.24.0", (\n',
+            b'        assert job.get("with", {}).get("node-version", "24.21.0") == "24.21.0", (\n',
+            1,
         ),
     ),
 }
@@ -71874,3 +72064,26 @@ def test_node2424_projection_rejects_unrecognized_source(
     )
     with pytest.raises(AssertionError, match="SHA-256 changed"):
         _node2424_source_predecessor(path, changed)
+
+
+def test_node2424_rebind_moves_one_identity_to_the_new_companion_digest() -> None:
+    path = "quality/security-false-positive-dispositions.json"
+    live = _node2424_live_bytes(path)
+    after = json.loads(live)["records"]
+    before = json.loads(_node2424_source_predecessor(path, live))["records"]
+    assert len(after) == len(before) == 524
+    changed = [
+        index
+        for index, (new, old) in enumerate(zip(after, before, strict=True))
+        if new != old
+    ]
+    assert changed == [_NODE2424_RECORD]
+    companion = hashlib.sha256(
+        _node2424_live_bytes("tests/test_quality_workflow_contract.py")
+    ).hexdigest()
+    assert after[_NODE2424_RECORD]["identity"]["hashed_secret_bytes"] == (
+        _nov15_identity(companion)
+    )
+    ledger = _node2424_live_bytes("quality/semgrep-dispositions.json")
+    assert ledger.count(companion.encode("ascii")) == 1
+    assert "test_quality_workflow_contract.py" in after[_NODE2424_RECORD]["evidence"]
