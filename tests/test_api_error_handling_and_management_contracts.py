@@ -2,7 +2,6 @@
 
 Covers:
 - sessions.py uses request.state.active_session.jti for gateway auth
-- cwv.py uses verified request.state.active_session.jti (ignores spoofed X-Session-ID)
 - schedule.py add_schedule calls raise_conflict("errors.schedule.conflict", locale)
 - errors.stories.not_found localized in ru/en and stories.py uses raise_not_found
 - health.py /ready & /health/ready enforce bounded timeout and return 503
@@ -26,7 +25,6 @@ import pytest
 from fastapi import HTTPException, Request, status
 from pydantic import ValidationError
 
-from app.api import cwv as cwv_api
 from app.api import health as health_api
 from app.api import news as news_api
 from app.api import schedule as schedule_api
@@ -95,35 +93,6 @@ async def test_be_api_003_sessions_uses_active_session_jti_without_jwt_header() 
 
     assert result.revoked == 2
     session_service.revoke_other_sessions.assert_awaited_once_with(user_id, active_jti)
-
-
-@pytest.mark.asyncio
-async def test_be_api_004_cwv_uses_active_session_jti_and_rejects_missing_session(
-    monkeypatch,
-) -> None:
-    user = SimpleNamespace(id=uuid.uuid4())
-    monkeypatch.setattr(cwv_api, "_manual_tester_principal", lambda _u: str(user.id))
-    monkeypatch.setattr(cwv_api, "_binding", lambda: object())
-    issue_mock = MagicMock(return_value=("e" * 32, datetime.now(UTC)))
-    monkeypatch.setattr(cwv_api, "issue_envelope", issue_mock)
-
-    spoofed_req = _http_request(
-        headers=[
-            (b"x-session-id", b"spoofed-header-id"),
-            (b"origin", b"https://s.edu"),
-        ],
-        active_session=SimpleNamespace(jti="verified-session-jti"),
-    )
-    payload = cwv_api.CwvEnvelopeRequest(pathname="/news", device_class="desktop")
-    await cwv_api.create_cwv_envelope(payload, spoofed_req, user)
-    assert issue_mock.call_args.kwargs["gateway_session_id"] == "verified-session-jti"
-
-    missing_session_req = _http_request(
-        headers=[(b"x-session-id", b"spoofed-header-id")]
-    )
-    with pytest.raises(HTTPException) as exc:
-        await cwv_api.create_cwv_envelope(payload, missing_session_req, user)
-    assert exc.value.status_code == status.HTTP_401_UNAUTHORIZED
 
 
 @pytest.mark.asyncio

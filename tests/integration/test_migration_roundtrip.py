@@ -58,7 +58,13 @@ def migration_postgres() -> Iterator[_OwnedMigrationPostgres]:
 
 
 # Tables that revision 202612260001 changes or drops.
-_DATA_DROP_TABLES = ("events", "news", "user_profiles", "vector_chunks")
+_DATA_DROP_TABLES = (
+    "cwv_observations",
+    "events",
+    "news",
+    "user_profiles",
+    "vector_chunks",
+)
 
 
 def _table_shape(engine: sa.Engine, *tables: str) -> list[str]:
@@ -213,12 +219,36 @@ def test_baseline_upgrades_an_empty_database_and_refuses_its_downgrade(
                 ).bindparams(sa.bindparam("user_id", type_=sa.Uuid())),
                 {"user_id": user_id},
             )
+            connection.execute(
+                sa.text(
+                    "INSERT INTO cwv_observations ("
+                    "id, metric, unit, value, metric_id, collector_id, "
+                    "navigation_id, session_id, device_class, route_group, "
+                    "observed_at, sampling_bucket, release_sha, "
+                    "frontend_image_digest, deployment_run_id, "
+                    "deployment_run_attempt, envelope_nonce"
+                    ") VALUES ("
+                    ":id, 'LCP', 'ms', 1200.0, 'm1', 'c1', "
+                    "'n1', 's1', 'desktop', 'core', "
+                    "now(), now(), :release_sha, "
+                    ":digest, 1, 1, 'nonce-1'"
+                    ")"
+                ).bindparams(sa.bindparam("id", type_=sa.Uuid())),
+                {
+                    "id": uuid4(),
+                    "release_sha": "a" * 40,
+                    "digest": "sha256:" + "b" * 64,
+                },
+            )
         command.upgrade(config, "head")
         dropped = _table_shape(inspection_engine, *_DATA_DROP_TABLES)
         assert not [
             item
             for item in dropped
-            if "embedding" in item or "cover_url" in item or "vector_chunks" in item
+            if "embedding" in item
+            or "cover_url" in item
+            or "vector_chunks" in item
+            or "cwv_observations" in item
         ]
         assert set(dropped) < set(data_shape)
         command.downgrade(config, "202612220005")
@@ -228,6 +258,12 @@ def test_baseline_upgrades_an_empty_database_and_refuses_its_downgrade(
             assert (
                 connection.execute(
                     sa.text("SELECT count(*) FROM vector_chunks")
+                ).scalar_one()
+                == 0
+            )
+            assert (
+                connection.execute(
+                    sa.text("SELECT count(*) FROM cwv_observations")
                 ).scalar_one()
                 == 0
             )

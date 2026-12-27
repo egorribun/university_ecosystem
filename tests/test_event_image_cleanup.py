@@ -316,8 +316,6 @@ SEARCHED = frozenset(
     active_sessions.signing_key active_sessions.user_agent
     attachments.file_type attachments.filename attachments.url
     chats.demo_seed_key chats.name
-    cwv_observations.envelope_nonce cwv_observations.navigation_id
-    cwv_observations.session_id
     data_access_logs.resource_id data_access_logs.signature
     data_access_logs.user_agent
     dead_letter_jobs.error_message dead_letter_jobs.job_type

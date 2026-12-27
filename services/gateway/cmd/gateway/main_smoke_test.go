@@ -135,23 +135,6 @@ func TestSetupRouter_WiresRoutesAndProbes(t *testing.T) {
 		}
 	})
 
-	t.Run("CWV routes require a JWT at the edge", func(t *testing.T) {
-		for _, probe := range []struct {
-			method string
-			path   string
-		}{
-			{method: http.MethodGet, path: "/api/v1/cwv/export"},
-			{method: http.MethodPost, path: "/api/v1/cwv/envelope"},
-			{method: http.MethodPost, path: "/api/v1/cwv/observations"},
-		} {
-			rec := httptest.NewRecorder()
-			req := httptest.NewRequestWithContext(t.Context(), probe.method, probe.path, nil)
-			req.Header.Set("Authorization", "Bearer not-an-application-token")
-			router.ServeHTTP(rec, req)
-			assert.Equal(t, http.StatusUnauthorized, rec.Code, probe.path)
-		}
-	})
-
 	t.Run("authenticated protected route reaches the backend proxy", func(t *testing.T) {
 		rec := httptest.NewRecorder()
 		req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/v1/users/me", nil)

@@ -41,7 +41,6 @@ def _testing_environment(monkeypatch: pytest.MonkeyPatch) -> None:
         "INTERNAL_AUTH_TOKEN",
         "STORAGE_S3_ACCESS_KEY_ID",
         "STORAGE_S3_SECRET_ACCESS_KEY",
-        "CWV_RUM_SIGNING_SECRET",
         "MFA_TOTP_ENCRYPTION_KEYS",
         "MFA_TOTP_ACTIVE_ENCRYPTION_KEY_ID",
         "MFA_EMAIL_OTP_HMAC_KEYS",
@@ -64,7 +63,6 @@ def _testing_environment(monkeypatch: pytest.MonkeyPatch) -> None:
         "INTERNAL_AUTH_TOKEN_FILE",
         "STORAGE_S3_ACCESS_KEY_ID_FILE",
         "STORAGE_S3_SECRET_ACCESS_KEY_FILE",
-        "CWV_RUM_SIGNING_SECRET_FILE",
         "MFA_TOTP_ENCRYPTION_KEYS_FILE",
         "MFA_TOTP_ACTIVE_ENCRYPTION_KEY_ID_FILE",
         "MFA_EMAIL_OTP_HMAC_KEYS_FILE",
@@ -98,8 +96,6 @@ def test_full_settings_boot_from_required_file_only_and_preserve_mfa_strings(
     revocation_file = _write_secret(tmp_path, "revocation-url", revocation_url)
     audit_secret = secrets.token_urlsafe(32)
     audit_file = _write_secret(tmp_path, "audit-secret", audit_secret)
-    cwv_secret = secrets.token_urlsafe(32)
-    cwv_file = _write_secret(tmp_path, "cwv-secret", cwv_secret)
     csrf_secret = secrets.token_urlsafe(32)
     csrf_file = _write_secret(tmp_path, "csrf-secret", csrf_secret)
     idempotency_secret = secrets.token_urlsafe(32)
@@ -115,7 +111,6 @@ def test_full_settings_boot_from_required_file_only_and_preserve_mfa_strings(
         ("RATE_LIMIT_STORAGE_URI_FILE", rate_limit_file),
         ("REVOCATION_REDIS_URL_FILE", revocation_file),
         ("AUDIT_LOG_SECRET_FILE", audit_file),
-        ("CWV_RUM_SIGNING_SECRET_FILE", cwv_file),
         ("CSRF_HMAC_SECRET_FILE", csrf_file),
         ("IDEMPOTENCY_HMAC_SECRET_FILE", idempotency_file),
         ("INTERNAL_AUTH_TOKEN_FILE", internal_token_file),
@@ -161,7 +156,6 @@ def test_full_settings_boot_from_required_file_only_and_preserve_mfa_strings(
             str(rate_limit_file),
             str(revocation_file),
             str(audit_file),
-            str(cwv_file),
             str(csrf_file),
             str(idempotency_file),
             str(internal_token_file),
@@ -197,7 +191,6 @@ def test_full_settings_boot_from_required_file_only_and_preserve_mfa_strings(
     assert settings.rate_limit_storage_uri == rate_limit_uri
     assert settings.revocation_redis_url == revocation_url
     assert settings.audit_log_secret == audit_secret
-    assert settings.cwv_rum_signing_secret.get_secret_value() == cwv_secret
     assert settings.csrf_hmac_secret == csrf_secret
     assert settings.idempotency_hmac_secret == idempotency_secret
     assert settings.internal_auth_token == internal_token
@@ -222,7 +215,6 @@ def test_full_settings_boot_from_required_file_only_and_preserve_mfa_strings(
         rate_limit_uri,
         revocation_url,
         audit_secret,
-        cwv_secret,
         csrf_secret,
         idempotency_secret,
         internal_token,

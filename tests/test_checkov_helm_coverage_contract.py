@@ -326,10 +326,6 @@ class CheckovHelmCoverageContracts(unittest.TestCase):
                     "198.51.100.12/32",
                     "2001:db8::12",
                 ],
-                "cwv.releaseSHA": "f" * 40,
-                "cwv.frontendImageDigest": digests["frontend"],
-                "cwv.deploymentRunID": 123,
-                "cwv.deploymentRunAttempt": 1,
             }
             for key, fixture_value in fixture.items():
                 self.assertEqual(

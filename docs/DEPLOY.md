@@ -18,7 +18,7 @@ _[Русская версия](DEPLOY.md) · [English version](DEPLOY.en.md)_
   а canonical release frontend не включает сбор field CWV. Для MVP применяются
   локальные Lighthouse/CI проверки и текущие Compose/Core-проверки. Полная
   приёмка опубликованных образов в kind остаётся планом v1.1 и не является
-  текущим сертификатом. Сертификации field CWV в репозитории нет.
+  текущим сертификатом. Приёма и сертификации field CWV в репозитории нет.
 - Production-запуск `deploy.yml` требует успешного staging-запуска того же
   workflow для того же коммита и тех же образов: передайте его
   `staging-deploy-run-id` и `staging-deploy-run-attempt`. С завершения задания
@@ -537,9 +537,9 @@ Workflow проверяет эти права до мутаций и прину�
   который загружает пользователя, новость или событие, а его `outbox-worker`
   падает на сообщениях о новостях и событиях.
   - Ревизия удаляет колонки `embedding` таблиц `events` и `news` вместе с
-    индексами, таблицу `vector_chunks` (ADR-064) и колонку
-    `user_profiles.cover_url`. Сами новости и события не меняются. Удалённые
-    значения теряются: сначала сделайте резервную копию.
+    индексами, таблицы `vector_chunks` (ADR-064) и `cwv_observations`, а также
+    колонку `user_profiles.cover_url`. Сами новости и события не меняются.
+    Удалённые значения теряются: сначала сделайте резервную копию.
   - Compose: остановите `backend`, `outbox-worker` и работающий
     `notifications-worker`, выполните сервис `migrations`, запустите новые
     контейнеры.
@@ -574,9 +574,10 @@ Workflow проверяет эти права до мутаций и прину�
     `backend.config.storageS3Bucket` в вашем объектном хранилище.
   - Возврат требует downgrade: остановите новые экземпляры, выполните
     `alembic downgrade 202612220005` и запустите прежний релиз. Downgrade
-    воссоздаёт колонки, таблицу и индексы пустыми.
-  - Переменные `SEMANTIC_SEARCH_ENABLED`, `EMBEDDING_*` и `RATE_LIMIT_GRAPHQL`
-    больше не читаются — удалите их из окружения.
+    воссоздаёт колонки, таблицы и индексы пустыми.
+  - Переменные `SEMANTIC_SEARCH_ENABLED`, `EMBEDDING_*`, `RATE_LIMIT_GRAPHQL` и
+    `CWV_*` (а также секция `cwv` и ключ секрета `cwv-manual-tester-user-ids` в
+    чарте) больше не читаются — удалите их из окружения и переопределений values.
 - Ревизия `202612270001` добавляет nullable-колонку
   `push_subscriptions.session_id` без перезаписи таблицы; краткая блокировка
   через 10 секунд завершается ошибкой, не ожидая дольше. Для базы, уже стоящей
@@ -1056,7 +1057,7 @@ API запускает один почасовой планировщик (`app/
 | --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
 | каждый час            | истёкшие stories, устаревшие токены сброса пароля, токены смены e-mail, MFA-челленджи                                                          |
 | каждые 6 часов        | истёкшие и отозванные сессии                                                                                                                   |
-| ежедневно в 02:00 UTC | устаревшие уведомления, задания notification-queue из dead-letter, privacy-артефакты (и CWV-наблюдения), изображения событий без ссылок на них |
+| ежедневно в 02:00 UTC | устаревшие уведомления, задания notification-queue из dead-letter, privacy-артефакты, изображения событий без ссылок на них |
 
 Окна хранения настраиваются (`NOTIFICATIONS_RETENTION_DAYS`, `NOTIFICATION_QUEUE_DEAD_LETTER_RETENTION_DAYS`, `PASSWORD_RESET_CLEANUP_RETENTION_MINUTES`, `EMAIL_CHANGE_CLEANUP_RETENTION_MINUTES`, `MFA_CHALLENGE_CLEANUP_GRACE_PERIOD_SECONDS`, `SESSION_RETENTION_DAYS`, `EVENT_IMAGE_ORPHAN_RETENTION_HOURS`, ...).
 Задачи с точкой входа модуля можно запустить вручную, например `python -m app.services.session_cleanup` или `python -m app.services.mfa_challenge_cleanup`.

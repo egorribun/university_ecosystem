@@ -113,8 +113,6 @@ def _clear_secret_file_inputs(monkeypatch: pytest.MonkeyPatch) -> None:
         "AUDIT_LOG_SECRET_FILE",
         "CACHE_REDIS_URL_FILE",
         "CSRF_HMAC_SECRET_FILE",
-        "CWV_MANUAL_TESTER_USER_IDS_FILE",
-        "CWV_RUM_SIGNING_SECRET_FILE",
         "DATABASE_URL_FILE",
         "ELASTICSEARCH_PASSWORD_FILE",
         "IDEMPOTENCY_HMAC_SECRET_FILE",
