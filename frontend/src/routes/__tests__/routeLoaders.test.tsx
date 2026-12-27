@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { eventDetailQueryOptions } from "@/api/hooks/events"
 import { newsDetailQueryOptions } from "@/api/hooks/news"
+import { sessionsQueryOptions } from "@/api/hooks/sessions"
+import { currentUserQueryOptions } from "@/api/hooks/users"
 import { Route as EventsDetailRoute } from "../_auth/events.$id"
 import { Route as NewsDetailRoute } from "../_auth/news.$id"
 import { Route as EventsIndexRoute } from "../_auth/events.index"
@@ -241,6 +243,31 @@ describe("Route Loaders & validateSearch validation", () => {
   })
 
   describe("settings.tsx Route", () => {
+    const runSettingsLoader = (args: {
+      context: { queryClient: unknown }
+      location: { search: { tab: string } }
+    }) => {
+      const loader = SettingsRoute.options.loader as (loaderArgs: unknown) => Promise<null>
+      expect(loader).toBeTypeOf("function")
+      return loader(args)
+    }
+
+    beforeEach(() => vi.stubEnv("SSR", false))
+    afterEach(() => vi.unstubAllEnvs())
+
+    it("keeps SSR pending without prefetching non-hydrated settings queries", async () => {
+      vi.stubEnv("SSR", true)
+
+      await runSettingsLoader({
+        context: { queryClient: mockQueryClient },
+        location: { search: { tab: SETTINGS_TAB.SESSIONS } },
+      })
+
+      expect(mockQueryClient.ensureQueryData).not.toHaveBeenCalled()
+      expect(currentUserQueryOptions).not.toHaveBeenCalled()
+      expect(sessionsQueryOptions).not.toHaveBeenCalled()
+    })
+
     it("validates search query parameters correctly", () => {
       const validateSearch = SettingsRoute.options.validateSearch
       expect(validateSearch).toBeTypeOf("function")
@@ -290,7 +317,7 @@ describe("Route Loaders & validateSearch validation", () => {
       await (loader as any)({ context, location })
 
       expect(mockQueryClient.ensureQueryData).toHaveBeenCalledWith(
-        expect.objectContaining({ queryKey: ["user", "me"] })
+        expect.objectContaining({ queryKey: ["user", "me"], retry: false })
       )
       expect(mockQueryClient.ensureQueryData).not.toHaveBeenCalledWith(
         expect.objectContaining({ queryKey: ["sessions", expect.any(String)] })
@@ -314,10 +341,10 @@ describe("Route Loaders & validateSearch validation", () => {
       await (loader as any)({ context, location })
 
       expect(mockQueryClient.ensureQueryData).toHaveBeenCalledWith(
-        expect.objectContaining({ queryKey: ["user", "me"] })
+        expect.objectContaining({ queryKey: ["user", "me"], retry: false })
       )
       expect(mockQueryClient.ensureQueryData).toHaveBeenCalledWith(
-        expect.objectContaining({ queryKey: ["sessions", "user-456"] })
+        expect.objectContaining({ queryKey: ["sessions", "user-456"], retry: false })
       )
     })
 
@@ -341,7 +368,7 @@ describe("Route Loaders & validateSearch validation", () => {
       })
 
       expect(mockQueryClient.ensureQueryData).toHaveBeenCalledWith(
-        expect.objectContaining({ queryKey: ["sessions", "user-456"] })
+        expect.objectContaining({ queryKey: ["sessions", "user-456"], retry: false })
       )
     })
   })

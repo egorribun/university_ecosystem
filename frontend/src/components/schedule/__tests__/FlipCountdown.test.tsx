@@ -5,8 +5,12 @@ import { CampusTimezoneProvider } from "@/contexts/CampusTimezoneContext"
 
 const translationMocks = vi.hoisted(() => ({
   useTranslation: vi.fn(() => ({
-    t: (key: string, opts?: Record<string, unknown>) =>
-      opts && "mins" in opts && "secs" in opts ? `${key}:${opts.mins}:${opts.secs}` : key,
+    t: (key: string, opts?: Record<string, unknown>) => {
+      if (key === "schedule:countdown.minutes" || key === "schedule:countdown.seconds") {
+        return String(opts?.count)
+      }
+      return opts && "mins" in opts && "secs" in opts ? `${key}:${opts.mins}:${opts.secs}` : key
+    },
     i18n: { language: "en", changeLanguage: () => Promise.resolve() },
   })),
 }))

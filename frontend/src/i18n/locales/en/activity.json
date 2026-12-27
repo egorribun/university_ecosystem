@@ -158,7 +158,10 @@
     "streak": "Consecutive days of registered events",
     "ringAttendance": "Registration ring showing {{value}}%",
     "ringGrades": "Grade gauge showing {{value}} out of {{max}}",
-    "ringParticipation": "Participation count showing {{value}} events",
+    "ringParticipation_one": "Participation count showing {{value}} event",
+    "ringParticipation_few": "Participation count showing {{value}} events",
+    "ringParticipation_many": "Participation count showing {{value}} events",
+    "ringParticipation_other": "Participation count showing {{value}} events",
     "attendanceTrend": "Line chart showing event registration percentage over time",
     "gradesBySubject": "Bar chart showing grades by subject",
     "heatmapCalendar": "Activity heatmap calendar showing daily contributions"

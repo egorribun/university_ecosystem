@@ -65,7 +65,7 @@ describe("FlipCountdown behavior", () => {
     act(() => {
       vi.advanceTimersByTime(1000)
     })
-    expect(screen.getByRole("timer")).toHaveAttribute("aria-label", "0 minutes 1 seconds remaining")
+    expect(screen.getByRole("timer")).toHaveAttribute("aria-label", "0 minutes 1 second remaining")
     expect(onComplete).not.toHaveBeenCalled()
 
     act(() => {
