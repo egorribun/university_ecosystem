@@ -189,7 +189,7 @@ def test_alembic_history_does_not_require_runtime_secrets() -> None:
     result = _run_alembic_cli(["history", "--verbose"], _alembic_cli_environment())
 
     assert result.returncode == 0, result.stderr
-    assert "Rev: 202612260001 (head)\nParent: 202612220005\n" in result.stdout
+    assert "Rev: 202612270001 (head)\nParent: 202612220005\n" in result.stdout
     assert "Rev: 202612220005\nParent: 202612220004\n" in result.stdout
     assert "Rev: 202612220004\nParent: 202612220003\n" in result.stdout
     assert "Rev: 202612220003\nParent: 202612220002\n" in result.stdout
@@ -299,7 +299,7 @@ def test_baseline_revision_metadata_is_a_fresh_root() -> None:
         "202612220003_add_known_login_devices.py",
         "202612220004_add_schedule_teacher_account.py",
         "202612220005_store_news_bodies_unescaped.py",
-        "202612260001_add_audit_chain_heads.py",
+        "202612270001_add_audit_chain_heads.py",
     ]
 
 

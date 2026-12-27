@@ -87,7 +87,7 @@ docker compose run --rm migrations \
 `verify` first and make sure you accept each `missing` line it prints. A chain
 whose records do not verify is never marked.
 
-After a downgrade and a new upgrade of revision `202612260001` every chain
+After a downgrade and a new upgrade of revision `202612270001` every chain
 written with a mark is `missing`: run the same command.
 
 ## Upgrade and rollback

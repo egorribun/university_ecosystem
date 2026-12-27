@@ -445,9 +445,9 @@ def test_repository_migrations_have_a_valid_fail_closed_downgrade_plan() -> None
         "202612220003_add_known_login_devices.py",
         "202612220004_add_schedule_teacher_account.py",
         "202612220005_store_news_bodies_unescaped.py",
-        "202612260001_add_audit_chain_heads.py",
+        "202612270001_add_audit_chain_heads.py",
     ]
-    assert plan.head_revision == "202612260001"
+    assert plan.head_revision == "202612270001"
     assert plan.safe_target == "202611020000"
     assert plan.boundary_revision == "202611020000"
     assert plan.boundary_parent == "base"
@@ -611,7 +611,7 @@ def test_baseline_adr_matches_current_plan_without_rewriting_historical_scope() 
     assert "There is no upgrade path from a pre-squash database." in normalized
     assert "a downgrade to base is refused." in normalized
     assert plan.safe_target == plan.boundary_revision == "202611020000"
-    assert plan.head_revision == "202612260001"
+    assert plan.head_revision == "202612270001"
     assert plan.boundary_parent == "base"
     assert plan.boundary_reason == BASELINE_BOUNDARY_REASON
     assert (
@@ -702,7 +702,7 @@ def test_baseline_is_the_only_rollback_barrier_in_the_current_graph() -> None:
         "202612220003",
         "202612220004",
         "202612220005",
-        "202612260001",
+        "202612270001",
     ]
     (
         baseline,
