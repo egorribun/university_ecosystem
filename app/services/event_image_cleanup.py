@@ -19,10 +19,13 @@ from functools import lru_cache
 from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import (
+    ARRAY,
     JSON,
     Enum,
     String,
     Text,
+    any_,
+    bindparam,
     cast,
     func,
     literal,
@@ -49,7 +52,7 @@ from app.models import Event
 from app.utils.files import _get_storage_backend
 
 if TYPE_CHECKING:
-    from sqlalchemy import Column, MetaData, Table
+    from sqlalchemy import Column, Executable, MetaData, Table
     from sqlalchemy.sql.elements import ColumnElement
 
     from app.core.protocols import AsyncDatabaseSession as AsyncSession
@@ -79,11 +82,15 @@ _NOT_SEARCHED = frozenset(
 )
 # "event_<uuid>_<32 hex>.jpg": a column declared shorter cannot hold such a name.
 _SHORTEST_NAME = len("event_") + 36 + len("_") + 32 + len(".jpg")
-_EVENT_IMAGE_NAME = re.compile(
+# One pattern, read the same way by Python and by PostgreSQL.
+_NAME_PATTERN = (
     r"event_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
-    r"_[0-9a-f]{32}\.(?:jpg|png|webp)",
-    re.ASCII,
+    r"_[0-9a-f]{32}\.(?:jpg|png|webp)"
 )
+_EVENT_IMAGE_NAME = re.compile(_NAME_PATTERN, re.ASCII)
+# The outline of such a name for LIKE ("/" escapes). It passes over the
+# "event_id" that every stored event carries, so those rows are not read further.
+_NAME_OUTLINE = "%event/_" + "_" * 36 + "/_" + "_" * 32 + ".%"
 _MAX_OBJECTS_PER_RUN = 5000
 _METRICS = get_periodic_task_metrics("event_image_cleanup")
 
@@ -212,24 +219,46 @@ def _expired_uploads(
 async def _without_references(
     db: AsyncSession, candidates: list[StoredObject]
 ) -> list[StoredObject]:
-    rows = await db.execute(
-        union_all(
-            *(
-                select(cast(column, Text).label("reference")).where(
-                    _mentions(column, "event_")
+    """Drop the candidates whose name the database holds anywhere.
+
+    One statement reads all columns, so it sees one state of the database. A
+    query that fails raises, and then nothing is deleted.
+    """
+    names = [stored.key.removeprefix(EVENT_IMAGE_PREFIX) for stored in candidates]
+    dialect = db.get_bind().dialect.name
+    postgresql = dialect == "postgresql"
+    selects = []
+    for _table, columns in _reference_tables(dialect):
+        for column in columns:
+            text = func.lower(cast(column, Text))
+            found: ColumnElement[Any] = text
+            if postgresql:
+                matches = func.regexp_matches(text, _NAME_PATTERN, "g")
+                found = func.unnest(matches, type_=Text)
+            selects.append(
+                select(found.label("reference")).where(
+                    text.like(_NAME_OUTLINE, escape="/")
                 )
-                for _table, columns in _reference_tables(db.get_bind().dialect.name)
-                for column in columns
             )
+    everything = union_all(*selects)
+    query: Executable = everything
+    if postgresql:
+        # The database cuts the names out itself and answers with each listed one
+        # at most once: what is loaded never outgrows the list of uploads.
+        references = everything.subquery()
+        listed = any_(bindparam("names", names, type_=ARRAY(Text)))
+        query = (
+            select(references.c.reference)
+            .where(references.c.reference == listed)
+            .distinct()
         )
-    )
     mentioned: set[str] = set()
-    for value in rows.scalars():
-        mentioned.update(_EVENT_IMAGE_NAME.findall(str(value).lower()))
+    for value in (await db.execute(query)).scalars():
+        mentioned.update(_EVENT_IMAGE_NAME.findall(value))
     return [
         stored
-        for stored in candidates
-        if stored.key.removeprefix(EVENT_IMAGE_PREFIX) not in mentioned
+        for stored, name in zip(candidates, names, strict=True)
+        if name not in mentioned
     ]
 
 
