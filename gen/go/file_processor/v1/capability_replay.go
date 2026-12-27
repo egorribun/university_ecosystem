@@ -42,8 +42,8 @@ func ConsumeCapabilityReplay(ctx context.Context, guard CapabilityReplayGuard, n
 }
 
 // CapabilityReplayRegistry is a bounded, concurrency-safe in-process replay
-// registry. The main file-processor process shares one instance between HTTP
-// GraphQL, gRPC and NATS. Deployments with multiple file-processor replicas
+// registry. The main file-processor process shares one instance between
+// gRPC and NATS. Deployments with multiple file-processor replicas
 // must provide an equivalent shared implementation at the orchestration layer
 // before claiming cross-replica one-time semantics.
 type CapabilityReplayRegistry struct {

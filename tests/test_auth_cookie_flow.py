@@ -545,9 +545,7 @@ async def test_password_sign_in_answers_with_the_stored_profile(
         "position": "Monitor",
     }
     hashed = await get_password_hash(credential)
-    user = await user_factory(
-        hashed_password=hashed, cover_url="/static/cover.webp", **stored
-    )
+    user = await user_factory(hashed_password=hashed, **stored)
     await db_session.commit()
 
     response = await _login(async_client, user.email, credential)
@@ -559,5 +557,5 @@ async def test_password_sign_in_answers_with_the_stored_profile(
     current = me.json()
     assert current["profile_detail"] == stored
     assert signed_in.get("profile_detail") == stored
-    for field in ("about", "telegram", "cover_url", "profile_status", "position"):
+    for field in ("about", "telegram", "profile_status", "position"):
         assert signed_in.get(field) == current[field]

@@ -195,7 +195,7 @@ func admitUpgrade(t *testing.T, h *Hub) (int, int) {
 		return upgradeTicketIdentity{}, http.ErrNoCookie
 	}
 	rec := httptest.NewRecorder()
-	h.HandleWebSocket(rec, httptest.NewRequest(http.MethodGet, "/ws?ticket="+validWTTicket, nil), &config.Config{MaxClients: 100})
+	h.HandleWebSocket(rec, httptest.NewRequest(http.MethodGet, "/ws?ticket="+validTicket, nil), &config.Config{MaxClients: 100})
 	return rec.Code, consumed
 }
 

@@ -16,7 +16,6 @@ import (
 
 	"github.com/alicebob/miniredis/v2"
 	"github.com/nats-io/nats.go"
-	"github.com/quic-go/webtransport-go"
 	"github.com/redis/go-redis/v9"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -272,9 +271,8 @@ func metricsScrapeStatus(ctx context.Context, addr string) int {
 // while the hub runs and stop with it.
 func TestRunServer_MetricsListenerServesScrapeUntilShutdown(t *testing.T) {
 	resetBootstrapSeams(t)
-	webTransportServeFunc = func(*webtransport.Server, net.PacketConn) error { return nil }
 	metricsAddr := freeLoopbackAddr(t)
-	cfg := &config.Config{Port: "0", WebTransportPort: "0", MetricsAddr: metricsAddr}
+	cfg := &config.Config{Port: "0", MetricsAddr: metricsAddr}
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	h := mustNewTestHub(t, nil, logger, nil, cfg, nil)
 	quit := make(chan os.Signal, 1)
@@ -298,8 +296,7 @@ func TestRunServer_MetricsListenerServesScrapeUntilShutdown(t *testing.T) {
 // degradation: the process must not run without its configured scrape boundary.
 func TestRunServer_MetricsListenerBindFailureStopsServer(t *testing.T) {
 	resetBootstrapSeams(t)
-	webTransportServeFunc = func(*webtransport.Server, net.PacketConn) error { return nil }
-	cfg := &config.Config{Port: "0", WebTransportPort: "0", MetricsAddr: "-1"}
+	cfg := &config.Config{Port: "0", MetricsAddr: "-1"}
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	h := mustNewTestHub(t, nil, logger, nil, cfg, nil)
 	done := make(chan error, 1)
@@ -316,7 +313,6 @@ func TestRunServer_MetricsListenerBindFailureStopsServer(t *testing.T) {
 // A failed metrics shutdown is logged; it does not replace the hub's own result.
 func TestRunServer_MetricsShutdownFailureIsLoggedNotReturned(t *testing.T) {
 	resetBootstrapSeams(t)
-	webTransportServeFunc = func(*webtransport.Server, net.PacketConn) error { return nil }
 	metricsAddr := freeLoopbackAddr(t)
 	wantShutdown := errors.New("metrics shutdown failed")
 	shutdownHTTPServerFunc = func(srv *http.Server, ctx context.Context) error {
@@ -328,7 +324,7 @@ func TestRunServer_MetricsShutdownFailureIsLoggedNotReturned(t *testing.T) {
 		}
 		return nil
 	}
-	cfg := &config.Config{Port: "0", WebTransportPort: "0", MetricsAddr: metricsAddr}
+	cfg := &config.Config{Port: "0", MetricsAddr: metricsAddr}
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	h := mustNewTestHub(t, nil, logger, nil, cfg, nil)
 	quit := make(chan os.Signal, 1)
@@ -359,10 +355,7 @@ func TestSetupHub_JWKS(t *testing.T) {
 }
 
 func TestRunServer_Error(t *testing.T) {
-	cfg := &config.Config{
-		Port:             "-1",
-		WebTransportPort: "-1",
-	}
+	cfg := &config.Config{Port: "-1"}
 	logger := initLogger()
 	h := mustNewTestHub(t, nil, logger, nil, cfg, nil)
 	mux := http.NewServeMux()

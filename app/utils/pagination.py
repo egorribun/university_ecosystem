@@ -102,7 +102,7 @@ def decode_datetime_cursor(cursor: str | None) -> tuple[datetime, str] | None:
 def encode_ranked_datetime_cursor(
     dt: datetime, secondary_id: str, score: float | None
 ) -> str:
-    """Encode every sort key; retain explicit null scores for semantic search."""
+    """Encode every sort key; a missing score stays an explicit null."""
     if score is not None and not math.isfinite(score):
         raise ValueError("Ranked cursor score must be finite")
     score_text = "null" if score is None else repr(score)

@@ -133,7 +133,7 @@ RUN rm -rf dist && npm run build
 
 # Stage 5: Production-only dependencies
 # Mirrors the `deps` stage but with `--omit=dev` so the runtime image does
-# not ship Storybook / Vite / Vitest / Playwright / etc. (~60 devDependencies).
+# not ship Vite / Vitest / Playwright / etc. (the devDependencies).
 # `dist/server/server.js` imports external runtime deps (react, @tanstack/*,
 # h3-v2, seroval, jose, ...) that must be resolvable at runtime.
 FROM base AS prod-deps
@@ -220,7 +220,7 @@ RUN addgroup -S -g 10001 app \
 COPY --from=prod-deps --chown=10001:10001 /app/package.json ./package.json
 
 # Production-only node_modules — no devDependencies. ~150 MB → ~80 MB
-# vs full deps (saves Storybook/Playwright/Vitest/etc.).
+# vs full deps (saves Playwright/Vitest/etc.).
 COPY --from=prod-deps --chown=10001:10001 /app/node_modules ./node_modules
 
 # Copy built WASM packages to runtime so Node resolves the file: dependencies at runtime

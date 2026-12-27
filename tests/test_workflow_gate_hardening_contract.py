@@ -20,13 +20,10 @@ WORKFLOWS = ROOT / ".github" / "workflows"
 pytest_plugins = ("pytester",)
 
 PERSIST_CREDENTIAL_FILES = (
-    "auto-merge-patches.yml",
-    "chromatic.yml",
     "contract-validation.yml",
     "dast.yml",
     "go-lint.yml",
     "lhci-linux.yml",
-    "quality-promotion-check.yml",
     "reusable-full-backend-mutation.yml",
     "reusable-helm-dependencies.yml",
     "sbom.yml",
@@ -98,12 +95,6 @@ def test_zizmor_configuration_disables_no_audit() -> None:
     config = yaml.safe_load((ROOT / "zizmor.yml").read_text(encoding="utf-8"))
 
     assert config == {"rules": {}}
-
-
-def test_dependabot_auto_merge_gates_on_immutable_pr_author_id() -> None:
-    job = _load("auto-merge-patches.yml")["jobs"]["auto-merge"]
-
-    assert job["if"] == "github.event.pull_request.user.id == 49699333"
 
 
 def test_deploy_and_lhci_default_to_read_only_repository_contents() -> None:

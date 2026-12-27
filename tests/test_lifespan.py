@@ -5,10 +5,9 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from fastapi import FastAPI
-from sqlalchemy.exc import DBAPIError, SQLAlchemyError
+from sqlalchemy.exc import SQLAlchemyError
 
 from app.core.lifespan import (
-    RuntimeFeatureOverrides,
     _handle_schema_and_extensions,
     _periodic_scheduler_loop,
     _prewarm_jwt_public_key_cache,
@@ -22,10 +21,6 @@ from app.core.lifespan import (
     lifespan,
 )
 from app.workers.outbox import OutboxWorker
-
-
-class _MissingVectorError(Exception):
-    sqlstate = "0A000"
 
 
 @pytest.mark.asyncio
@@ -252,38 +247,6 @@ async def test_handle_schema_and_extensions_disabled() -> None:
 
 
 @pytest.mark.asyncio
-async def test_handle_schema_and_extensions_pgvector_fail() -> None:
-    with (
-        patch("app.core.lifespan.settings") as mock_settings,
-        patch("app.core.lifespan.engine") as mock_engine,
-        patch("app.core.lifespan.runtime_flags") as mock_flags,
-        patch("app.core.lifespan._logger") as mock_logger,
-    ):
-        mock_settings.auto_create_schema = True
-        mock_settings.environment = "testing"
-        mock_settings.semantic_search_enabled = False
-
-        mock_conn = AsyncMock()
-        mock_conn.dialect.name = "postgresql"
-        mock_conn.begin_nested = MagicMock()
-        mock_conn.execute.side_effect = DBAPIError(
-            None, None, _MissingVectorError("extension fail")
-        )
-
-        mock_begin_context = MagicMock()
-        mock_begin_context.__aenter__.return_value = mock_conn
-        mock_engine.begin.return_value = mock_begin_context
-
-        await _handle_schema_and_extensions()
-        mock_flags.disable.assert_called_once_with("semantic_search_enabled")
-        (statement,) = mock_conn.execute.await_args.args
-        assert str(statement) == "CREATE EXTENSION IF NOT EXISTS vector"
-        mock_logger.warning.assert_called_once_with(
-            "pgvector unavailable: %s", mock_conn.execute.side_effect
-        )
-
-
-@pytest.mark.asyncio
 async def test_handle_schema_and_extensions_sqlite_computed_patch() -> None:
     # SQLite dialect should temporarily remove computed tsvector columns.
     mock_computed = MagicMock()
@@ -331,6 +294,48 @@ async def test_handle_schema_and_extensions_sqlite_computed_patch() -> None:
         assert mock_column.computed is mock_computed
         assert mock_column.nullable is False
         mock_conn.run_sync.assert_called_once_with(mock_base.metadata.create_all)
+
+
+@pytest.mark.asyncio
+async def test_handle_schema_and_extensions_keeps_computed_columns_on_postgres() -> (
+    None
+):
+    mock_computed = MagicMock()
+    mock_computed.sqltext = "to_tsvector('english')"
+    mock_column = MagicMock()
+    mock_column.computed = mock_computed
+    mock_column.nullable = False
+    mock_table = MagicMock()
+    mock_table.columns = [mock_column]
+
+    with (
+        patch("app.core.lifespan.settings") as mock_settings,
+        patch("app.core.lifespan.engine") as mock_engine,
+        patch("app.core.lifespan.Base") as mock_base,
+    ):
+        mock_settings.auto_create_schema = True
+        mock_conn = AsyncMock()
+        mock_conn.dialect.name = "postgresql"
+        mock_engine.begin.return_value.__aenter__.return_value = mock_conn
+        mock_base.metadata.tables.values.return_value = [mock_table]
+        observed: list[tuple[object | None, bool]] = []
+
+        async def observe(_create_all: object) -> None:
+            observed.append((mock_column.computed, mock_column.nullable))
+
+        mock_conn.run_sync.side_effect = observe
+
+        await _handle_schema_and_extensions()
+
+        assert observed == [(mock_computed, False)]
+        mock_conn.run_sync.assert_called_once_with(mock_base.metadata.create_all)
+
+        # Outside development a failed schema step stops the start-up.
+        mock_settings.environment = "production"
+        mock_conn.run_sync.side_effect = SQLAlchemyError("DB error")
+        with pytest.raises(SQLAlchemyError, match="DB error"):
+            await _handle_schema_and_extensions()
+        assert (mock_column.computed, mock_column.nullable) == (mock_computed, False)
 
 
 @pytest.mark.asyncio
@@ -977,26 +982,6 @@ async def test_lifespan_edge_cases_coverage() -> None:
             mock_dir.return_value.get_current_head.return_value = "head_rev"
             with pytest.raises(RuntimeError, match="DB schema mismatch"):
                 await _verify_database_readiness()
-
-    # 5. pgvector unavailable with semantic search already disabled
-    with (
-        patch("app.core.lifespan.settings") as mock_settings,
-        patch("app.core.lifespan.engine") as mock_engine,
-        patch("app.core.lifespan.runtime_flags") as mock_flags,
-    ):
-        mock_settings.auto_create_schema = True
-        mock_settings.environment = "development"
-        mock_settings.semantic_search_enabled = False
-        mock_conn = AsyncMock()
-        mock_engine.begin.return_value.__aenter__.return_value = mock_conn
-        mock_conn.dialect.name = "postgresql"
-        mock_conn.begin_nested = MagicMock()
-        mock_conn.execute.side_effect = DBAPIError(
-            None, None, _MissingVectorError("extension unavailable")
-        )
-
-        await _handle_schema_and_extensions()
-        mock_flags.disable.assert_called_once_with("semantic_search_enabled")
 
     # 6. auto_schema failed raises exception in production env
     with (
@@ -2663,12 +2648,3 @@ async def test_shutdown_subsystems_clears_tasks_and_skips_uninitialized_db_dispo
     assert app.state.background_tasks == set()
     assert task.cancelled()
     mock_dispose_db.assert_not_awaited()
-
-
-@pytest.mark.parametrize(
-    ("override", "expected"), [(None, True), (False, False), (True, True)]
-)
-def test_runtime_override_wins_over_the_default(override, expected) -> None:
-    overrides = RuntimeFeatureOverrides(semantic_search_enabled=override)
-
-    assert overrides.resolve("semantic_search_enabled", default=True) is expected

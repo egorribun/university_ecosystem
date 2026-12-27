@@ -95,13 +95,6 @@ class AppGeneralSettings(BaseAppSettings):
     # SecuritySettings (with a proper field_validator).  The duplicate here was
     # removed to avoid shadowing that validator if MRO changes.
 
-    # Semantic Search
-    semantic_search_enabled: bool = True
-    embedding_model: str = "text-embedding-3-small"
-    embedding_dimensions: int = 1536
-    embedding_api_key: str = ""
-    embedding_api_base: str = "https://api.openai.com/v1"
-
     health_storage_probe_min_interval_seconds: int = 3600
 
     @field_validator("environment", mode="before")

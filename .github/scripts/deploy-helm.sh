@@ -55,7 +55,7 @@ cwv_enabled=false
 release_args=()
 if [[ "$DEPLOY_ENVIRONMENT" == "staging" || "$DEPLOY_ENVIRONMENT" == "production" ]]; then
   release_required=(
-    DEPLOYMENT_URL CWV_EXPORT_OIDC_SUBJECT FRONTEND_HOST API_HOST
+    DEPLOYMENT_URL FRONTEND_HOST API_HOST
     TLS_SECRET_NAME CERT_MANAGER_ISSUER_NAME ELASTICSEARCH_URL FLAGD_HOST
     OTLP_ENDPOINT MINIO_ENDPOINT TEMPORAL_HOST REDIS_IMAGE_DIGEST
     REDIS_METRICS_IMAGE_DIGEST NATS_IMAGE_DIGEST
@@ -158,7 +158,7 @@ if [[ "$DEPLOY_ENVIRONMENT" == "staging" || "$DEPLOY_ENVIRONMENT" == "production
 fi
 if [[ "$DEPLOY_ENVIRONMENT" == "staging" ]]; then
   cwv_enabled=true
-  for name in DEPLOY_VERSION DEPLOYMENT_URL GITHUB_RUN_ID GITHUB_RUN_ATTEMPT CWV_EXPORT_OIDC_SUBJECT; do
+  for name in DEPLOY_VERSION DEPLOYMENT_URL GITHUB_RUN_ID GITHUB_RUN_ATTEMPT; do
     if [[ -z "${!name:-}" ]]; then
       echo "Required staging CWV input '$name' is empty." >&2
       exit 1
@@ -169,7 +169,6 @@ cwv_release_sha="${DEPLOY_VERSION:-0000000000000000000000000000000000000000}"
 cwv_deployment_url="${DEPLOYMENT_URL:-https://disabled.invalid}"
 cwv_run_id="${GITHUB_RUN_ID:-1}"
 cwv_run_attempt="${GITHUB_RUN_ATTEMPT:-1}"
-cwv_deployed_at="${CWV_DEPLOYED_AT:-1970-01-01T00:00:00Z}"
 
 common_args=(
   --values "$HELM_VALUES_FILE"
@@ -188,12 +187,7 @@ common_args=(
   --set "cwv.deploymentRunID=$cwv_run_id"
   --set "cwv.deploymentRunAttempt=$cwv_run_attempt"
   --set-string "cwv.deploymentURL=$cwv_deployment_url"
-  --set-string "cwv.deployedAt=$cwv_deployed_at"
   --set-string "cwv.allowedOrigins[0]=$cwv_deployment_url"
-  --set "cwv.exportOIDC.enabled=$cwv_enabled"
-  --set-string "cwv.exportOIDC.repository=$GITHUB_REPOSITORY"
-  --set-string "cwv.exportOIDC.workflowRef=$GITHUB_REPOSITORY/.github/workflows/cwv-field-certification.yml@refs/heads/main"
-  --set-string "cwv.exportOIDC.subject=${CWV_EXPORT_OIDC_SUBJECT:-disabled}"
   --set-string "frontend.image.repository=$REGISTRY/$GITHUB_REPOSITORY/frontend"
   --set-string "frontend.image.digest=$FRONTEND_IMAGE_DIGEST"
   --set-string "wsHub.image.repository=$REGISTRY/$GITHUB_REPOSITORY/ws-hub"

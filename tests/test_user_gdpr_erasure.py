@@ -52,7 +52,6 @@ async def test_anonymize_user_data_clears_email_verification_and_bumps_mfa_epoch
         profile=SimpleNamespace(
             full_name="Alice",
             avatar_url="/static/avatars/a.png",
-            cover_url="/static/covers/c.png",
             about="Bio",
             telegram="@alice",
             achievements="Award",

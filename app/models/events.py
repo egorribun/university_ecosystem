@@ -2,7 +2,6 @@ import uuid
 from datetime import UTC, datetime
 from typing import Any
 
-from pgvector.sqlalchemy import Vector
 from sqlalchemy import (
     UUID,
     Boolean,
@@ -78,9 +77,6 @@ class Event(Base, EventEmitterMixin, UUID7PrimaryKeyMixin):
     image_url: Mapped[str | None] = mapped_column(String())
     about: Mapped[str | None] = mapped_column(Text)
     about_en: Mapped[str | None] = mapped_column(Text)
-    embedding: Mapped[Any | None] = mapped_column(
-        Text().with_variant(Vector(1536), "postgresql"), nullable=True
-    )
 
     __table_args__ = (
         CheckConstraint("ends_at > starts_at", name="ck_event_time_order"),
@@ -93,13 +89,6 @@ class Event(Base, EventEmitterMixin, UUID7PrimaryKeyMixin):
         max_length_check("events", "event_type_en", 128),
         max_length_check("events", "speaker", 512),
         max_length_check("events", "image_url", 2048),
-        Index(
-            "ix_events_embedding",
-            embedding,
-            postgresql_using="hnsw",
-            postgresql_with={"m": 16, "ef_construction": 64},
-            postgresql_ops={"embedding": "vector_cosine_ops"},
-        ),
         Index("ix_events_starts_at_is_active", "starts_at", "is_active"),
         # Full-text GIN index behind Event.search_vector search, restored
         # by revision 202603280001 on every upgrade path.

@@ -203,6 +203,12 @@ def _lesson(**changes):
         {"subject": "s"},
         {"subject": "s" * 512},
         {"teacher": "", "room": "r" * 128, "lesson_type": "l" * 50},
+        # Line breaks, leading spaces and non-ASCII text are stored as written.
+        {
+            "subject": "Математика 日本語\r\n Second",
+            "teacher": "First\rSecond",
+            "room": "First\n\tSecond",
+        },
     ],
 )
 def test_lesson_text_is_accepted_up_to_its_limit(changes):

@@ -92,7 +92,6 @@ const snapshot = (id = "cached-user"): CachedUserSnapshot =>
     full_name: "Cached User",
     group_id: null,
     avatar_url: null,
-    cover_url: null,
     is_active: true,
   }) as CachedUserSnapshot
 
@@ -1146,7 +1145,6 @@ describe("useProfileSync mutation contracts", () => {
       full_name: "Persisted User",
       group_id: "group-1",
       avatar_url: "https://cdn.example.test/avatar.png",
-      cover_url: "https://cdn.example.test/cover.png",
       preferences: {
         dnd_enabled: true,
         timezone: "Europe/Moscow",
@@ -1186,7 +1184,6 @@ describe("useProfileSync mutation contracts", () => {
       full_name: persistedUser.full_name,
       group_id: persistedUser.group_id,
       avatar_url: persistedUser.avatar_url,
-      cover_url: persistedUser.cover_url,
       preferences: persistedUser.preferences,
       is_active: persistedUser.is_active,
       mfa_required: persistedUser.mfa_required,
@@ -3397,7 +3394,6 @@ describe("profile effect lifecycle ownership", () => {
         full_name: nextProfile.full_name,
         group_id: nextProfile.group_id ?? null,
         avatar_url: nextProfile.avatar_url ?? null,
-        cover_url: nextProfile.cover_url ?? null,
         preferences: nextProfile.preferences ?? null,
         is_active: false,
         mfa_required: Boolean(nextProfile.mfa_required),

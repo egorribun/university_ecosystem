@@ -32,7 +32,7 @@ const defaultAuthCacheStartupResetTimeout = 5 * time.Second
 //  2. the local and shared authorization cache is reset, dropping every generation;
 //  3. only then does admission reopen.
 //
-// While the barrier is closed, WebSocket and WebTransport admission return 503 before
+// While the barrier is closed, WebSocket admission returns 503 before
 // the one-time ticket is consumed, and readiness reports not ready.
 //
 // The seven-day CACHE_INVALIDATIONS retention is not part of this contract. Nothing
@@ -52,7 +52,7 @@ func (h *Hub) natsReconnects() uint64 {
 	return h.Nats.Stats().Reconnects
 }
 
-// AdmissionClosed reports whether WebSocket and WebTransport admission and readiness
+// AdmissionClosed reports whether WebSocket admission and readiness
 // must fail closed. It is true while the revocation replay drains, while the
 // authorization cache is unknown, while NATS is disconnected, and during the window
 // between a reconnect and the reset that follows it. Live connection and reconnect

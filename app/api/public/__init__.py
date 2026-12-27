@@ -20,7 +20,6 @@ from app.api.stories import router as stories_router
 from app.api.users import router as users_router
 from app.core.versioning import API_V1_PREFIX
 from app.routers.notifications import router as push_router
-from app.routers.schedule import router as schedule_router
 
 router = APIRouter(prefix=API_V1_PREFIX)
 
@@ -34,7 +33,6 @@ router.include_router(sessions_router)
 router.include_router(notifications_router)
 router.include_router(notification_dead_letters_router)
 router.include_router(push_router)
-router.include_router(schedule_router)
 router.include_router(users_router)
 router.include_router(events_router)
 router.include_router(news_router)

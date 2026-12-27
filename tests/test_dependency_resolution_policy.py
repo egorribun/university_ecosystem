@@ -1,5 +1,4 @@
 import json
-import re
 import tomllib
 from pathlib import Path
 
@@ -8,7 +7,10 @@ import yaml
 from packaging.requirements import Requirement
 
 ROOT = Path(__file__).resolve().parents[1]
-if not (ROOT / "renovate.json").exists() and (ROOT.parent / "renovate.json").exists():
+if (
+    not (ROOT / ".pre-commit-config.yaml").exists()
+    and (ROOT.parent / ".pre-commit-config.yaml").exists()
+):
     ROOT = ROOT.parent
 
 TARGETED_EMERGENCY_COMMAND = (
@@ -30,22 +32,15 @@ REQUIRED_AUDIT_FIELDS = (
     "review the `uv.lock` diff",
     "normal test/vulnerability-gate evidence",
 )
-RENOVATE_PRE_COMMIT_HOOK = """  - repo: https://github.com/renovatebot/pre-commit-hooks
-    rev: 44.142.1 # 79024b1a7a706341245d73344bf413ee29bf5013
-    hooks:
-      - id: renovate-config-validator
-        args: [--strict]
-        pass_filenames: false
-"""
-RENOVATE_VALIDATOR_COMMAND = "pre-commit run renovate-config-validator --all-files"
-CI_RENOVATE_VALIDATOR_COMMAND = (
-    "python -m pre_commit run renovate-config-validator --all-files"
-)
-
 # Local workspace members are versioned with the repository, not independently
 # resolved from PyPI.  Every external production requirement must carry an
 # explicit upper bound; adding an exception requires a reviewed policy change.
 REVIEWED_UNBOUNDED_DEPENDENCIES = frozenset()
+
+# The semver 3.1.3 exception (CVE-2026-140095 / GHSA-3qgw-g8j9-rcg4) closed on
+# 2026-12-03 after its boundary; no package-specific cutoff remains and the
+# ordinary seven-day window applies to every package.
+SEMVER_EXCLUDE_NEWER_PACKAGE: dict[str, str] = {}
 
 
 def _read_toml(relative_path: str) -> dict[str, object]:
@@ -56,43 +51,7 @@ def _read_text(relative_path: str) -> str:
     return (ROOT / relative_path).read_text(encoding="utf-8")
 
 
-def _read_renovate() -> dict[str, object]:
-    return json.loads((ROOT / "renovate.json").read_text(encoding="utf-8"))
-
-
-def _package_rules(renovate: dict[str, object]) -> list[dict[str, object]]:
-    rules = renovate["packageRules"]
-    assert isinstance(rules, list)
-    assert all(isinstance(rule, dict) for rule in rules)
-    return rules
-
-
-def _make_target_body(source: str, target_name: str) -> str:
-    match = re.search(
-        rf"(?m)^{re.escape(target_name)}:\s*\n(?P<body>(?:\t.*(?:\n|$))*)",
-        source,
-    )
-    assert match is not None, f"missing {target_name} target"
-    return match.group("body")
-
-
-def _workflow_named_step(source: str, step_name: str) -> str:
-    marker = f"      - name: {step_name}\n"
-    start = source.find(marker)
-    assert start >= 0, f"missing {step_name} workflow step"
-    end = source.find("\n      - name:", start + len(marker))
-    return source[start:] if end < 0 else source[start:end]
-
-
-# The semver 3.1.3 exception (CVE-2026-140095 / GHSA-3qgw-g8j9-rcg4) closed on
-# 2026-12-03 after its boundary; no package-specific cutoff remains and the
-# ordinary seven-day window applies to every package.
-SEMVER_EXCLUDE_NEWER_PACKAGE: dict[str, str] = {}
-
-
-def test_dependency_resolution_policy_enforces_cooldown_and_security_visibility() -> (
-    None
-):
+def test_dependency_resolution_policy_enforces_cooldown() -> None:
     pyproject = _read_toml("pyproject.toml")
     tool = pyproject["tool"]
     assert isinstance(tool, dict)
@@ -110,20 +69,6 @@ def test_dependency_resolution_policy_enforces_cooldown_and_security_visibility(
     assert "brotli==1.2.1" not in uv["constraint-dependencies"]
     assert "brotli>=1.2.1,<2" in uv["constraint-dependencies"]
     assert "pillow>=13.0.0,<14" in pyproject["project"]["dependencies"]
-
-    renovate = _read_renovate()
-    assert renovate["osvVulnerabilityAlerts"] is True
-    rules = _package_rules(renovate)
-    assert all(rule["minimumReleaseAge"] == "7 days" for rule in rules)
-    assert not any(rule.get("matchCategories") == ["security"] for rule in rules)
-    assert any(rule.get("matchDatasources") == ["pypi"] for rule in rules)
-    assert renovate["vulnerabilityAlerts"] == {
-        "enabled": True,
-        "labels": ["security", "manual-cooldown-override-required"],
-        "automerge": False,
-        "minimumReleaseAge": None,
-        "prCreation": "immediate",
-    }
 
 
 def test_httpx2_requirement_stays_on_the_patched_security_floor() -> None:
@@ -195,108 +140,6 @@ def test_precommit_mypy_installs_locked_logging_dependencies(package_name: str) 
     assert requirements == [f"{package_name}=={locked_version}"]
 
 
-def test_renovate_validator_contract_is_pinned_and_blocking() -> None:
-    pre_commit_text = _read_text(".pre-commit-config.yaml")
-    assert RENOVATE_PRE_COMMIT_HOOK in pre_commit_text
-    pre_commit_config = yaml.safe_load(pre_commit_text)
-    renovate_repo = next(
-        repo
-        for repo in pre_commit_config["repos"]
-        if repo["repo"] == "https://github.com/renovatebot/pre-commit-hooks"
-    )
-    assert renovate_repo["rev"] == "44.142.1"
-    renovate_hook = next(
-        hook
-        for hook in renovate_repo["hooks"]
-        if hook["id"] == "renovate-config-validator"
-    )
-    assert renovate_hook["args"] == ["--strict"]
-    assert renovate_hook["pass_filenames"] is False
-
-    makefile = _read_text("Makefile")
-    assert (
-        _make_target_body(makefile, "renovate-config-validate").strip()
-        == RENOVATE_VALIDATOR_COMMAND
-    )
-
-    workflow_renovate = _read_text(".github/workflows/renovate-config-validation.yml")
-    parsed_workflow = yaml.safe_load(workflow_renovate)
-    validator_job = parsed_workflow["jobs"]["renovate-validation"]
-    workflow_steps = validator_job["steps"]
-    validator_step = next(
-        step
-        for step in workflow_steps
-        if step.get("name") == "Run strict Renovate validator"
-    )
-    assert validator_step["run"].splitlines() == [
-        "set -euo pipefail",
-        "pre-commit run renovate-config-validator --all-files --show-diff-on-failure",
-    ]
-    assert "uses" not in validator_step
-    assert "pre-commit/action" not in workflow_renovate
-    assert "continue-on-error" not in validator_job
-
-    action_refs = [
-        step["uses"]
-        for step in workflow_steps
-        if isinstance(step, dict) and "uses" in step
-    ]
-    assert action_refs
-    assert all(
-        re.fullmatch(r"[^@\s]+@[0-9a-f]{40}", action_ref) for action_ref in action_refs
-    )
-
-    cache_step = next(
-        step
-        for step in workflow_steps
-        if step.get("name") == "Restore fast pre-commit environments"
-    )
-    assert (
-        cache_step["uses"] == "actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9"
-    )
-    assert cache_step["with"]["path"] == "~/.cache/pre-commit"
-    assert (
-        cache_step["with"]["key"]
-        == "pre-commit-fast-v2-${{ runner.os }}-${{ env.pythonLocation }}-${{ hashFiles('.pre-commit-config.yaml', 'uv.lock') }}"
-    )
-
-    install_step = next(
-        step
-        for step in workflow_steps
-        if step.get("name") == "Install hash-verified pre-commit runner"
-    )
-    install_run = install_step["run"]
-    assert "uv export --frozen" in install_run
-    assert "--only-group ci-precommit-runner" in install_run
-    assert "--require-hashes" in install_run
-    assert "--only-binary=:all:" in install_run
-    assert 'test "$(pre-commit --version)" = "pre-commit 4.6.2"' in install_run
-
-    lock_check = next(
-        step
-        for step in workflow_steps
-        if step.get("name") == "Verify uv.lock is up to date"
-    )
-    assert lock_check["run"] == "uv lock --check"
-
-    assert "permissions:\n  contents: read" in workflow_renovate
-    assert "on:\n  push:\n    branches: [main]\n  pull_request:" in workflow_renovate
-    assert (
-        "uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
-        in workflow_renovate
-    )
-    assert (
-        "uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0"
-        in workflow_renovate
-    )
-
-    workflow_ci = _read_text(".github/workflows/ci.yml")
-    assert "Validate Renovate configuration (strict)" not in workflow_ci
-
-    ci_success = workflow_ci.partition("  ci-success:\n")[2]
-    assert "${{ needs.pre-commit-check.result }}" in ci_success
-
-
 def test_cooldown_lock_metadata_and_emergency_runbook_are_auditable() -> None:
     lock_options = _read_toml("uv.lock").get("options")
     assert isinstance(lock_options, dict)
@@ -365,9 +208,8 @@ def test_cooldown_lock_metadata_and_emergency_runbook_are_auditable() -> None:
     ]
     runbook = _read_text("docs/DEPENDENCY_COOLDOWN_EMERGENCY.md")
     assert TARGETED_EMERGENCY_COMMAND in runbook
-    assert "`vulnerabilityAlerts`" in runbook
-    assert "`minimumReleaseAge: null`" in runbook
-    assert "minimumReleaseAge: false" not in runbook
+    assert "Dependabot security updates" in runbook
+    assert "do not enable auto-merge" in runbook
     for audit_field in REQUIRED_AUDIT_FIELDS:
         assert audit_field in runbook
     for prohibited_bypass in PROHIBITED_BYPASSES:

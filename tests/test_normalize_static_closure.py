@@ -70,37 +70,29 @@ def test_normalize_path_advances_through_multiple_collisions(tmp_path: Path):
     )
 
 
-def test_rename_files_handles_missing_subdirs_and_both_mappings(tmp_path: Path):
+def test_rename_files_maps_avatars_and_leaves_old_covers(tmp_path: Path):
     avatars = tmp_path / "avatars"
     avatars.mkdir(exist_ok=True)
     covers = tmp_path / "covers"
     covers.mkdir(exist_ok=True)
-    for stale in list(avatars.glob("*")):
-        if stale.is_file():
-            stale.unlink()
-    for stale in list(covers.glob("*")):
-        if stale.is_file():
-            stale.unlink()
 
     (avatars / "Bad_avatar.jpg").write_bytes(b"avatar")
     (avatars / "safe.jpg").write_bytes(b"safe")
     (avatars / "nested").mkdir(exist_ok=True)
     (covers / "Cover_image.jpg").write_bytes(b"cover")
 
-    avatar_mapping, cover_mapping = normalize_static._rename_files(tmp_path)
+    avatar_mapping = normalize_static._rename_files(tmp_path)
 
     assert avatar_mapping == {
         "/static/avatars/Bad_avatar.jpg": "/static/avatars/bad_avatar.jpg"
     }
-    assert cover_mapping == {
-        "/static/covers/Cover_image.jpg": "/static/covers/cover_image.jpg"
-    }
     assert (avatars / "bad_avatar.jpg").exists()
-    assert (covers / "cover_image.jpg").exists()
+    # No column points at a cover any more, so its file keeps its name.
+    assert [item.name for item in covers.iterdir()] == ["Cover_image.jpg"]
 
 
 def test_rename_files_skips_missing_static_subdirectories(tmp_path: Path):
-    assert normalize_static._rename_files(tmp_path) == ({}, {})
+    assert normalize_static._rename_files(tmp_path) == {}
 
 
 @pytest.mark.asyncio
@@ -130,7 +122,7 @@ async def test_main_returns_without_db_work_when_assets_are_normalized():
 
 
 @pytest.mark.asyncio
-async def test_main_updates_avatar_and_cover_urls_after_renaming(tmp_path: Path):
+async def test_main_updates_avatar_urls_after_renaming(tmp_path: Path):
     session = AsyncMock()
     transaction = MagicMock()
     transaction.__aenter__ = AsyncMock(return_value=session)
@@ -141,7 +133,6 @@ async def test_main_updates_avatar_and_cover_urls_after_renaming(tmp_path: Path)
     session_context.__aexit__ = AsyncMock(return_value=None)
 
     avatars = {"/static/avatars/old.jpg": "/static/avatars/new.jpg"}
-    covers = {"/static/covers/old.jpg": "/static/covers/new.jpg"}
     plans = [
         normalize_static._PlannedRename(
             source=tmp_path / "avatars" / "old.jpg",
@@ -150,20 +141,13 @@ async def test_main_updates_avatar_and_cover_urls_after_renaming(tmp_path: Path)
             old_url="/static/avatars/old.jpg",
             new_url="/static/avatars/new.jpg",
         ),
-        normalize_static._PlannedRename(
-            source=tmp_path / "covers" / "old.jpg",
-            target=tmp_path / "covers" / "new.jpg",
-            subdir="covers",
-            old_url="/static/covers/old.jpg",
-            new_url="/static/covers/new.jpg",
-        ),
     ]
     with (
         patch.object(normalize_static, "_plan_renames", return_value=plans),
         patch.object(
             normalize_static,
             "_apply_planned_renames",
-            return_value=(avatars, covers, []),
+            return_value=(avatars, []),
         ) as apply_renames,
         patch.object(normalize_static, "async_session", return_value=session_context),
         patch.object(normalize_static, "_update_column", new=AsyncMock()) as update,
@@ -171,8 +155,9 @@ async def test_main_updates_avatar_and_cover_urls_after_renaming(tmp_path: Path)
         await normalize_static.main()
 
     apply_renames.assert_called_once_with(plans)
-    assert update.await_args_list[0].args[1:] == (avatars, "avatar_url")
-    assert update.await_args_list[1].args[1:] == (covers, "cover_url")
+    assert [call.args[1:] for call in update.await_args_list] == [
+        (avatars, "avatar_url")
+    ]
 
 
 @pytest.mark.asyncio
@@ -235,7 +220,7 @@ async def test_a_run_reports_every_rename_and_the_rewritten_addresses(
 ):
     (tmp_path / "avatars").mkdir()
     (tmp_path / "covers").mkdir()
-    for name in ("avatars/A B.jpg", "covers/C D.jpg", "covers/E F.jpg"):
+    for name in ("avatars/A B.jpg", "covers/C D.jpg"):
         (tmp_path / name).write_bytes(b"picture")
     session = MagicMock()
     session.flush = AsyncMock()
@@ -254,11 +239,9 @@ async def test_a_run_reports_every_rename_and_the_rewritten_addresses(
         await normalize_static.main()
         await normalize_static.main()
 
-    assert session.execute.await_count == 3
+    assert session.execute.await_count == 1
     assert [(event["event"], event.get("positional_args")) for event in events] == [
         ("Renamed %s -> %s", ("A B.jpg", "a-b.jpg")),
-        ("Renamed %s -> %s", ("C D.jpg", "c-d.jpg")),
-        ("Renamed %s -> %s", ("E F.jpg", "e-f.jpg")),
-        ("Updated %s avatar URLs and %s cover URLs", (1, 2)),
+        ("Updated %s avatar URLs", (1,)),
         ("Static assets already normalized", None),
     ]

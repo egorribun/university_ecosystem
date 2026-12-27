@@ -30,13 +30,10 @@ FIXTURE_UPLOADS = Path(__file__).parent / "fixtures" / "uploads"
 
 @pytest.fixture
 def event_service(db_session):
-    from unittest.mock import MagicMock
-
     from app.services.event_service import EventService
 
     uow = uow_from_session(db_session)
-    vector = MagicMock()
-    return EventService(uow, vector)
+    return EventService(uow)
 
 
 def _fallback_detect_mime(data: bytes) -> str | None:

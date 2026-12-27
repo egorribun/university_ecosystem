@@ -173,7 +173,7 @@ def test_proof_input_paths_match_pull_request_filter(path: str) -> None:
         "Dockerfile.test.dockerignore",
         "go.work",
         "scripts/dev/check.py",
-        ".agents/skills/docker-expert/SKILL.md",
+        ".agents/plugins/university-ecosystem/skills/go-and-docker-stack/SKILL.md",
         "services/file-processor/Dockerfile",
         "services/ws-hub/go.mod",
         "services/pkg/metrics/metrics.go",

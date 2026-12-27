@@ -57,7 +57,6 @@ class RateLimitSettingsMixin:
     rate_limit_upload: str = "10/minute"
     rate_limit_websocket: str = "60/minute"
     rate_limit_static: str = "300/minute"
-    rate_limit_graphql: str = "30/minute"
     rate_limit_storage_backend: str = "memory"
     rate_limit_storage_uri: str = "memory://"
     rate_limit_headers_enabled: bool = True
