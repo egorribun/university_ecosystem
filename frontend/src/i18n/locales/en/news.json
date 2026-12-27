@@ -140,7 +140,6 @@
     "title": "Related articles"
   },
   "keyboard": {
-    "hint": "J/K — navigate",
     "overlayTitle": "Keyboard shortcuts",
     "pressToClose": "Press ? or Esc to close",
     "next": "Next news item",
@@ -155,7 +154,6 @@
     "editNews": "Edit news",
     "deleteNews": "Delete news",
     "shareNews": "Share this news",
-    "bookmarkNews": "Bookmark this news",
     "removeBookmark": "Remove bookmark",
     "completedTask": "Completed task",
     "incompleteTask": "Incomplete task"
