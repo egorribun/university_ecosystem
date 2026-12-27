@@ -91,7 +91,7 @@ export function ConfirmDialog({
                 <p id={messageId} className="text-base leading-relaxed text-text-secondary">
                   {message}
                 </p>
-                <div className="flex justify-end gap-3 pt-4">
+                <div className="flex flex-wrap justify-end gap-3 pt-4">
                   <button
                     type="button"
                     onClick={onCancel}

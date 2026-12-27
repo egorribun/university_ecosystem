@@ -9,11 +9,23 @@
  */
 import { logError } from "@/app/logger"
 import i18n from "@/i18n/config"
+import { localeMeta } from "@/i18n/metadata"
+import { formatDate } from "./date"
 import { registerPdfFont } from "./pdfFont"
 
 export interface ExportResult {
   success: boolean
   error?: string
+}
+
+export interface PdfExportOptions {
+  language?: string
+  timeZone?: string | null
+}
+
+function resolveExportLocale(language?: string): string {
+  const active = (language ?? i18n.language).toLowerCase()
+  return active.startsWith("ru") ? localeMeta.ru.formatterLocale : localeMeta.en.formatterLocale
 }
 
 const IMAGE_LOAD_TIMEOUT_MS = 10_000
@@ -72,7 +84,8 @@ export async function exportScheduleAsPng(
 export async function exportScheduleAsPdf(
   gridElement: HTMLElement,
   title = i18n.t("schedule:title.default"),
-  filename = "schedule.pdf"
+  filename = "schedule.pdf",
+  options?: PdfExportOptions
 ): Promise<ExportResult> {
   try {
     const [{ toPng }, { jsPDF }] = await Promise.all([import("html-to-image"), import("jspdf")])
@@ -98,7 +111,12 @@ export async function exportScheduleAsPdf(
     pdf.setFontSize(14)
     pdf.text(title, 10, 12)
     pdf.setFontSize(8)
-    pdf.text(new Date().toLocaleDateString(), 10, 17)
+    const headerDate = formatDate(
+      new Date(),
+      options?.timeZone ? { timeZone: options.timeZone } : {},
+      resolveExportLocale(options?.language)
+    )
+    pdf.text(headerDate, 10, 17)
 
     // Scale image to fit page with margins
     const margin = 10

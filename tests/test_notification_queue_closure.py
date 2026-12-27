@@ -123,7 +123,7 @@ async def test_report_failure_updates_queue_metrics():
         "event",
         record_id,
         "test",
-        error,
+        str(error),
     )
     record_metric.assert_called_once_with(
         notification_type="event", reason="enqueue_failure"

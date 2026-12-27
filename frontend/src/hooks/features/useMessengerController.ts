@@ -518,7 +518,12 @@ export const useMessengerController = () => {
   // The list omits a group's persisted read receipts, which only its detail has,
   // so a listed group loads the detail as well.
   const detailNeeded = !selectedChatListed || listedChat.chat_type === "group"
-  const { data: singleChatData, isFetching: singleChatFetching } = useQuery({
+  const {
+    data: singleChatData,
+    isFetching: singleChatFetching,
+    isError: singleChatError,
+    refetch: refetchSingleChat,
+  } = useQuery({
     ...chatQueryOptions(chatId, (deniedChatId) => {
       // The server denied the chat: its restored history must not stay readable either.
       queryClient.setQueryData<MessagesListResponse>(["messages", deniedChatId], {
@@ -648,6 +653,17 @@ export const useMessengerController = () => {
     }
     return detail
   }, [selectedChatId, chats, projectedSingleChat])
+
+  const singleChatStatus: "loading" | "error" | "unavailable" | null =
+    !selectedChatId || activeChat
+      ? null
+      : singleChatFetching
+        ? "loading"
+        : singleChatError
+          ? "error"
+          : singleChatData === null
+            ? "unavailable"
+            : "loading"
 
   const transformedMessages = useMemo(() => {
     // Find the LAST message the current user sent that has been
@@ -895,7 +911,7 @@ export const useMessengerController = () => {
     mutationFn: (participantId: string) => chatApi.createChat(participantId),
     onSuccess: (newChat) => {
       queryClient.invalidateQueries({ queryKey: ["chats"] })
-      navigate({ to: "/messenger/$chatId", params: { chatId: newChat.id } })
+      navigate({ to: "/messenger/$chatId", params: { chatId: newChat.id }, ignoreBlocker: true })
       setIsNewChatModalOpen(false)
     },
   })
@@ -908,7 +924,7 @@ export const useMessengerController = () => {
       chatApi.createGroup(name, participantIds),
     onSuccess: (newChat) => {
       queryClient.invalidateQueries({ queryKey: ["chats"] })
-      navigate({ to: "/messenger/$chatId", params: { chatId: newChat.id } })
+      navigate({ to: "/messenger/$chatId", params: { chatId: newChat.id }, ignoreBlocker: true })
       setIsNewChatModalOpen(false)
     },
   })
@@ -943,7 +959,7 @@ export const useMessengerController = () => {
       // Leaving (removing self) exits the chat + closes the panel.
       if (userId === user?.id) {
         setShowGroupInfo(false)
-        navigate({ to: "/messenger" })
+        navigate({ to: "/messenger", ignoreBlocker: true })
       }
     },
   })
@@ -1434,11 +1450,11 @@ export const useMessengerController = () => {
 
   // group member-management handlers (the panel validates
   // owner-gating in the UI; the backend enforces it authoritatively).
-  const handleRenameGroup = (name: string) => {
+  const handleRenameGroup = (name: string, onRenamed?: () => void) => {
     const chatId = selectedChatId
     const trimmed = name.trim()
     if (!chatId || !trimmed) return
-    renameChatMutation.mutate({ chatId, name: trimmed })
+    renameChatMutation.mutate({ chatId, name: trimmed }, { onSuccess: onRenamed })
   }
 
   const handleAddMember = (userId: string) => {
@@ -1665,6 +1681,8 @@ export const useMessengerController = () => {
     // ContactList + ChatWindow error empty-state branches with retry CTA.
     chatsError,
     refetchChats,
+    singleChatStatus,
+    refetchSingleChat,
     messagesError,
     refetchMessages,
 

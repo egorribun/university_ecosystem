@@ -155,7 +155,7 @@ Use the standardized `useDebounced` hook from `@/hooks/useDebounced` with strate
 
 ### 6.1. Hydration Initialization
 
-- React 19 mounts with `hydrateRoot` when server markup is present (`hasRealSsrContent`) and falls back to `createRoot` for SPA client rendering.
+- React 19 mounts a server response with `hydrateRoot` and the static SPA shell, which carries `data-render-mode="static-spa"`, with `createRoot` (`src/main.tsx`).
 - `window.__APP_HYDRATED` flag is set in `AppProviders.tsx` once the hydration lifecycle completes.
 
 ### 6.2. Browser-Only State (`mounted` Pattern)

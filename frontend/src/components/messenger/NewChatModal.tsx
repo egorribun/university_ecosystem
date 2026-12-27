@@ -14,6 +14,7 @@ import { useAppShell } from "@/contexts/AppShellContext"
 // Debounce search to prevent API spam.
 import { useDebounced } from "@/hooks/useDebounced"
 import useFocusTrap from "@/hooks/useFocusTrap"
+import { useDiscardConfirmation } from "@/hooks/useDiscardConfirmation"
 import {
   omitWhenReducedMotion,
   reducedMotionExit,
@@ -68,6 +69,14 @@ export function NewChatModal({
   const [groupName, setGroupName] = useState("")
   const [selectedUsers, setSelectedUsers] = useState<User[]>([])
   const isGroupMode = canCreateGroup && mode === "group"
+  // A typed group name or chosen members are lost with the modal, also when the
+  // request that carries them then fails; a search is not worth asking about.
+  const { requestClose, confirmation, asking } = useDiscardConfirmation({
+    open,
+    dirty: groupName.trim() !== "" || selectedUsers.length > 0,
+    onClose,
+  })
+  const trapPausedRef = useRef(false)
   const titleId = useId()
   const descriptionId = useId()
   // Debounce to prevent API call on every keystroke.
@@ -84,6 +93,12 @@ export function NewChatModal({
   const containerRef = useFocusTrap<HTMLDivElement>({
     active: open,
     onDeactivate: onClose,
+    onPause: () => {
+      trapPausedRef.current = true
+    },
+    onUnpause: () => {
+      trapPausedRef.current = false
+    },
     initialFocus: false,
     escapeDeactivates: false,
     returnFocus: true,
@@ -142,18 +157,21 @@ export function NewChatModal({
     if (!open) return
     const handler = (event: globalThis.KeyboardEvent) => {
       if (event.key === "Escape") {
+        // Ignore Escape while another trap is above this modal, unless this modal's own discard prompt is open.
+        if (event.defaultPrevented || (trapPausedRef.current && !asking)) return
         event.preventDefault()
-        onClose()
+        requestClose()
       }
     }
     document.addEventListener("keydown", handler)
     return () => document.removeEventListener("keydown", handler)
-  }, [open, onClose])
+  }, [open, asking, requestClose])
 
   // reset group-create state when the modal closes so the next
   // open starts clean (DM mode, no name, no selection, no stale search).
   useEffect(() => {
     if (open) return
+    trapPausedRef.current = false
     setMode("dm")
     setGroupName("")
     setSelectedUsers([])
@@ -229,7 +247,7 @@ export function NewChatModal({
   // never meets portalled markup.
   if (typeof document === "undefined") return null
 
-  return createPortal(
+  const overlay = createPortal(
     <AnimatePresence>
       {open && (
         <m.div
@@ -242,7 +260,7 @@ export function NewChatModal({
         >
           <div
             className="absolute inset-0 bg-drawer-overlay cursor-default"
-            onClick={onClose}
+            onClick={requestClose}
             aria-hidden="true"
           />
           <m.div
@@ -271,7 +289,7 @@ export function NewChatModal({
               </p>
               <button
                 type="button"
-                onClick={onClose}
+                onClick={requestClose}
                 aria-label={t("common:buttons.close")}
                 className="min-h-[44px] min-w-[44px] p-2 rounded-md flex items-center justify-center text-text-secondary transition-colors hover:bg-surface-hover hover:text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
               >
@@ -589,5 +607,13 @@ export function NewChatModal({
       )}
     </AnimatePresence>,
     document.body
+  )
+
+  // Beside the overlay, not inside it: its clicks must not reach the backdrop.
+  return (
+    <>
+      {overlay}
+      {confirmation}
+    </>
   )
 }

@@ -5,6 +5,12 @@
 Accepted on 2026-11-19. Records the rules introduced by PR #1456 (notification
 claims) and PR #1464 (event images).
 
+In v1.0.0 the daily job over `tmp/event_images/` did not require
+`row_security_active` to be false and could delete images whose references the
+session did not see. It now applies the rule below, and an operator command does
+the reclaiming with a login that sees every row
+([runbook](../runbooks/event-image-retention.md)).
+
 ## Context
 
 Tenant row-level security (RLS) filters what an ordinary application session can
@@ -34,11 +40,13 @@ commit remain non-atomic.
 ### Event images
 
 Reference-aware deletion of an event image proceeds only when
-`row_security_active('events')` is false. A tenant-filtered empty result is not
-evidence that an object is unreferenced; legacy events can share an image URL.
-Canonical event ownership and the reference check stay mandatory when the
-session already has complete visibility. The database update or deletion of the
-event still completes. Details and operator guidance:
+`row_security_active` is false for every table that could name it. A
+tenant-filtered empty result is not evidence that an object is unreferenced;
+legacy events can share an image URL, and news or messages can show it. Canonical
+event ownership and a search of every text and JSON column stay mandatory when
+the session already has complete visibility. The database update or deletion of the
+event still completes. The daily cleanup of `tmp/event_images/` applies the same
+rule and also refuses to delete while no event is visible. Details and operator guidance:
 [event image retention runbook](../runbooks/event-image-retention.md).
 
 ## Consequences
@@ -47,9 +55,14 @@ event still completes. Details and operator guidance:
   deleted event images are retained, including true orphans. Storage and the claim
   ledger can grow; this decision does not claim complete reclamation.
 - Reclamation needs a separately authorized maintenance session with demonstrably
-  unfiltered visibility. It reuses the same bounded cleanup and must coordinate
-  with writers. Do not add an age-only bucket lifecycle rule for event images:
-  old objects can still have live references.
+  unfiltered visibility. For event uploads that is the operator command
+  `python -m app.management.reclaim_event_images`: it reads the migration login
+  from the environment, proves that row-level security does not filter it, only
+  reports unless the shown list is confirmed (its number at a terminal, otherwise
+  its code), asks again before each deletion and records the run and its keys in
+  the audit log. It is never scheduled or reachable over
+  HTTP. Do not add an age-only bucket lifecycle rule for event images: old
+  objects can still have live references.
 - The reference check and the storage deletion are not atomic. Concurrent
   reference insertion after the check is not resolved by this decision.
 - Owned-PostgreSQL integration tests cover both rules with an ordinary non-bypass

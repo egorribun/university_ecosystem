@@ -112,7 +112,10 @@ function EventDetailContent({ id }: { id: string }) {
   const canManage = canManageEvent(user, event?.created_by)
 
   const refreshEvent = useCallback(async () => {
-    await queryClient.invalidateQueries({ queryKey: ["events", "detail", id] })
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: ["events", "detail", id] }),
+      queryClient.invalidateQueries({ queryKey: ["events", "list"] }),
+    ])
   }, [queryClient, id])
 
   /* ── Firefox fallback: JS-driven reading progress bar ── */

@@ -68,6 +68,7 @@ vi.mock("framer-motion", async () =>
 vi.mock("@tanstack/react-router", () => ({
   useNavigate: () => fixture.navigate,
   useParams: () => fixture.params,
+  useRouter: () => undefined,
   Link: ({ children, params }: { children?: ReactNode; to?: string; params?: { id?: string } }) => (
     <a href={params?.id ? `/news/${params.id}` : "/news"}>{children}</a>
   ),

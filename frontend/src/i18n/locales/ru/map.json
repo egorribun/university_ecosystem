@@ -372,8 +372,8 @@
   },
   "a11y": {
     "mapNavInstructions": "Tab — перемещение между зданиями. Enter — просмотр плана этажа. Escape — возврат.",
-    "building": "{{name}}. {{floors}} этажей, {{rooms}} аудиторий.",
-    "buildingSelected": "Выбран {{name}}. {{floors}} этажей, {{rooms}} аудиторий.",
+    "building": "{{name}}. {{floors}}, {{rooms}}.",
+    "buildingSelected": "Выбран {{name}}. {{floors}}, {{rooms}}.",
     "roomSelected": "Выбрана аудитория {{room}}. {{type}}.",
     "scheduleHighlight": "Ваша следующая пара в ауд. {{room}}.",
     "mapContainer": "Интерактивная карта кампуса",

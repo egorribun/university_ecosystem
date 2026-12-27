@@ -10,7 +10,6 @@ import { CampusTimezoneProvider } from "@/contexts/CampusTimezoneContext"
 const state = vi.hoisted(() => ({
   user: null as null | { role: string; group_id: string },
   apiGet: vi.fn(() => new Promise(() => undefined)),
-  fetchStories: vi.fn(() => new Promise(() => undefined)),
 }))
 
 vi.mock("react-i18next", async (importOriginal) => {
@@ -67,7 +66,6 @@ vi.mock("framer-motion", async () => {
   }
 })
 vi.mock("@/api/client", () => ({ default: { get: state.apiGet } }))
-vi.mock("@/api/stories", () => ({ fetchStories: state.fetchStories }))
 vi.mock("@/components/ui/SEO", () => ({ SEO: () => null }))
 vi.mock("@/components/layout/PageLayout", () => ({
   PageLayout: ({ children }: { children: ReactNode }) => <main>{children}</main>,
@@ -124,9 +122,12 @@ vi.mock("@/contexts/AppShellContext", () => ({
 
 import { queryClient as browserQueryClient, setQueryCacheIdentity } from "@/app/queryClient"
 import Dashboard from "@/pages/Dashboard"
-import { dashboardEventsQueryKey } from "@/hooks/useDashboardEvents"
-import { dashboardStoriesQueryKey } from "@/hooks/useDashboardStories"
+import { createDashboardEventsQueryKey } from "@/hooks/useDashboardEvents"
+import { createDashboardStoriesQueryKey } from "@/hooks/useDashboardStories"
 import { getRouter, type RouterContext } from "../router"
+
+const dashboardEventsQueryKey = createDashboardEventsQueryKey("ru")
+const dashboardStoriesQueryKey = createDashboardStoriesQueryKey("ru")
 
 type SsrAuthGetter = (() => RouterContext["auth"] | undefined) | undefined
 
@@ -225,7 +226,6 @@ beforeEach(() => {
   vi.setSystemTime(new Date("2026-10-05T10:30:00.000Z"))
   state.user = { role: "student", group_id: "group-1" }
   state.apiGet.mockClear()
-  state.fetchStories.mockClear()
   window.sessionStorage.clear()
   window.sessionStorage.setItem("dash-cascade-done", "1")
   setQueryCacheIdentity(null)
@@ -286,7 +286,6 @@ describe("Dashboard SSR query transfer", () => {
     expect(freshClientResult.recoverableErrors).toBeGreaterThan(0)
     freshBrowserClient.clear()
     state.apiGet.mockClear()
-    state.fetchStories.mockClear()
 
     vi.stubEnv("SSR", false)
     globalThis.__ssrAuthGetter__ = undefined
@@ -337,7 +336,6 @@ describe("Dashboard SSR query transfer", () => {
     expect(clientResult.hydratedState).toEqual(serverVisibleState)
     expect(clientResult.recoverableErrors).toBe(0)
     expect(state.apiGet).not.toHaveBeenCalled()
-    expect(state.fetchStories).not.toHaveBeenCalled()
 
     setQueryCacheIdentity("confirmed-owner")
     expect(browserQueryClient.getQueryData(dashboardEventsQueryKey)).toBeUndefined()

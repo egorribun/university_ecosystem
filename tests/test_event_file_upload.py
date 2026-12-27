@@ -820,7 +820,7 @@ async def test_event_image_cleanup_retains_file_when_reference_query_fails(
         nonlocal failed_reference_queries
         normalized_statement = " ".join(statement.lower().replace('"', "").split())
         if (
-            "lower(events.image_url)" in normalized_statement
+            "events.image_url" in normalized_statement
             and " like " in normalized_statement
         ):
             failed_reference_queries += 1

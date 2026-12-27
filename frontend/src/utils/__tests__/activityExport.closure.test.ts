@@ -152,7 +152,11 @@ describe("activityExport closure", () => {
     )
     expect(pdf.setFont).toHaveBeenCalledWith("OnestLatinCyrillic", "normal")
     expect(pdf.text).toHaveBeenCalledWith(title, 10, 12)
-    expect(pdf.text).toHaveBeenCalledWith(new Date().toLocaleDateString(), 10, 17)
+    expect(pdf.text).toHaveBeenCalledWith(
+      new Intl.DateTimeFormat("en-US").format(new Date()),
+      10,
+      17
+    )
   })
 
   it("does not save a PDF if the embedded font asset cannot be loaded", async () => {
@@ -402,7 +406,7 @@ describe("activityExport closure", () => {
   it("lays out a wide capture on a landscape A4 page scaled to the page width", async () => {
     vi.useFakeTimers()
     vi.setSystemTime(new Date(2026, 0, 5, 12, 0, 0))
-    const expectedDate = new Date(2026, 0, 5, 12, 0, 0).toLocaleDateString()
+    const expectedDate = new Intl.DateTimeFormat("en-US").format(new Date(2026, 0, 5, 12, 0, 0))
     stubMicrotaskImage(380, 190)
     const element = document.createElement("section")
 

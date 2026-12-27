@@ -194,6 +194,8 @@ class EventOut(OrmModel):
     my_qr_token: str | None = None
 
     image_url_optimized: str | None = None
+    # Send as If-Match when saving an edit: see docs/api/README.md.
+    version: str | None = None
 
 
 class PaginatedEvents(BaseModel):

@@ -10,6 +10,7 @@ from opentelemetry._logs import LogRecord
 from opentelemetry.sdk._logs import LoggingHandler
 
 from app.core import json_codec
+from app.core.database_error_privacy import add_database_error
 from app.core.logging import (
     REQUEST_FAILURE_DIAGNOSTIC_FIELDS,
     _ExceptionSnapshot,
@@ -64,6 +65,7 @@ class RedactingLoggingHandler(LoggingHandler):
         }
         result: dict[str, Any] = _redacted_value(attributes)
         result.update(_safe_exception_attributes(record.exc_info))
+        add_database_error(None, "", result)
         return result
 
     def _translate(self, record: logging.LogRecord) -> LogRecord:

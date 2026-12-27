@@ -52,9 +52,6 @@ class _PoolEvents(event.Events):
     ) -> None:
         pass
 
-    def checkout_failed(self, exc: Exception, pool: object) -> None:
-        pass
-
 
 class _FakePool:
     dispatch = event.dispatcher(_PoolEvents)
@@ -653,7 +650,7 @@ def test_pool_health_monitoring_custom_pool_clamping_and_failed_checkout(
         database_module._setup_pool_health_monitoring(
             SimpleNamespace(sync_engine=SimpleNamespace(pool=positive_pool))
         )
-        negative_pool.dispatch.checkout_failed(TimeoutError("exhausted"), negative_pool)
+        database_module._on_checkout_failed(TimeoutError("exhausted"), negative_pool)
 
     assert info_events == [
         {
@@ -669,10 +666,11 @@ def test_pool_health_monitoring_custom_pool_clamping_and_failed_checkout(
     ]
     assert pool_events == [
         {
-            "event": "Pool checkout failed (exhausted)",
+            "event": "Pool checkout failed",
             "log_level": "error",
             "failed_total": 1,
             "pool_size": 5,
+            "exception_type": "TimeoutError",
         }
     ]
     assert database_module.get_pool_health_metrics()["failed_checkouts"] == 1

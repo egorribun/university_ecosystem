@@ -70,7 +70,7 @@ async def test_create_session_factory_uses_null_pool_for_development(monkeypatch
     engine_kwargs = captured["engine_kwargs"]
     assert engine_kwargs["pool_pre_ping"] is True
     assert engine_kwargs["echo"] is False
-    assert engine_kwargs["poolclass"] is database_module.NullPool
+    assert engine_kwargs["poolclass"] is database_module._CountingNullPool
     assert "pool_size" not in engine_kwargs
     assert "max_overflow" not in engine_kwargs
     assert "pool_timeout" not in engine_kwargs
@@ -124,6 +124,7 @@ async def test_create_session_factory_uses_pool_settings_for_production(monkeypa
         "pool_pre_ping": True,
         "echo": False,
         "hide_parameters": True,
+        "poolclass": database_module._CountingQueuePool,
         "pool_size": 8,
         "max_overflow": 4,
         "pool_timeout": 45.0,

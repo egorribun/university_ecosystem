@@ -5,19 +5,22 @@ import type { PropsWithChildren } from "react"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import type { StoryItem } from "@/types/Story"
 
-const fetchStoriesMock = vi.hoisted(() => vi.fn())
+const { mockGet } = vi.hoisted(() => ({ mockGet: vi.fn() }))
 
-vi.mock("@/api/stories", () => ({
-  fetchStories: (...args: unknown[]) => fetchStoriesMock(...args),
+vi.mock("@/api/client", () => ({
+  default: { get: mockGet },
 }))
 
 import {
+  createDashboardStoriesQueryKey,
   createDashboardStoriesQueryOptions,
-  dashboardStoriesQueryKey,
   prefetchDashboardStories,
   projectDashboardStories,
   useDashboardStories,
 } from "@/hooks/useDashboardStories"
+
+const ruDashboardStoriesKey = createDashboardStoriesQueryKey("ru")
+const enDashboardStoriesKey = createDashboardStoriesQueryKey("en")
 
 const story: StoryItem = {
   id: "story-1",
@@ -50,7 +53,7 @@ const dashboardStory = {
 const runQuery = async (queryClient: QueryClient, signal?: AbortSignal) => {
   const options = createDashboardStoriesQueryOptions(queryClient)
   return await options.queryFn({
-    queryKey: dashboardStoriesQueryKey,
+    queryKey: ruDashboardStoriesKey,
     pageParam: undefined,
     signal: signal ?? new AbortController().signal,
     client: queryClient,
@@ -59,18 +62,34 @@ const runQuery = async (queryClient: QueryClient, signal?: AbortSignal) => {
 }
 
 beforeEach(() => {
-  fetchStoriesMock.mockReset()
+  mockGet.mockReset()
 })
 
 describe("useDashboardStories query closure", () => {
   it("filters falsey payload entries and handles a non-array payload", async () => {
     const queryClient = new QueryClient()
-    fetchStoriesMock.mockResolvedValueOnce({
+    mockGet.mockResolvedValueOnce({
+      status: 200,
       data: [story, null, false, { ...story, id: "malformed", expires_at: undefined }],
     })
     await expect(runQuery(queryClient)).resolves.toEqual([dashboardStory])
+    expect(mockGet).toHaveBeenCalledWith(
+      "/api/v1/stories",
+      expect.objectContaining({
+        params: { lang: "ru" },
+        etagCacheKey: "dashboard:stories:ru",
+      })
+    )
+    const request = mockGet.mock.calls[0]?.[1] as { validateStatus: (status: number) => boolean }
+    expect(request.validateStatus(199)).toBe(false)
+    expect(request.validateStatus(200)).toBe(true)
+    expect(request.validateStatus(299)).toBe(true)
+    expect(request.validateStatus(300)).toBe(false)
+    expect(request.validateStatus(304)).toBe(true)
+    expect(request.validateStatus(422)).toBe(false)
+    expect(request.validateStatus(500)).toBe(false)
 
-    fetchStoriesMock.mockResolvedValueOnce({ data: { unexpected: true } })
+    mockGet.mockResolvedValueOnce({ status: 200, data: { unexpected: true } })
     await expect(runQuery(queryClient)).resolves.toEqual([])
   })
 
@@ -142,30 +161,30 @@ describe("useDashboardStories query closure", () => {
 
   it("returns the cached snapshot for 304 and an empty list without a snapshot", async () => {
     const queryClient = new QueryClient()
-    queryClient.setQueryData(dashboardStoriesQueryKey, [story])
-    fetchStoriesMock.mockResolvedValueOnce({ status: 304, data: undefined })
+    queryClient.setQueryData(ruDashboardStoriesKey, [story])
+    mockGet.mockResolvedValueOnce({ status: 304, data: undefined })
     await expect(runQuery(queryClient)).resolves.toEqual([dashboardStory])
 
     const emptyClient = new QueryClient()
-    fetchStoriesMock.mockResolvedValueOnce({ status: 304, data: undefined })
+    mockGet.mockResolvedValueOnce({ status: 304, data: undefined })
     await expect(runQuery(emptyClient)).resolves.toEqual([])
   })
 
   it("falls back to cached data on a non-abort error and rethrows otherwise", async () => {
     const cachedClient = new QueryClient()
-    cachedClient.setQueryData(dashboardStoriesQueryKey, [story])
+    cachedClient.setQueryData(ruDashboardStoriesKey, [story])
     const recoverable = new Error("temporary failure")
-    fetchStoriesMock.mockRejectedValueOnce(recoverable)
+    mockGet.mockRejectedValueOnce(recoverable)
     await expect(runQuery(cachedClient)).resolves.toEqual([dashboardStory])
 
     const aborted = new Error("aborted")
     const controller = new AbortController()
     controller.abort()
-    fetchStoriesMock.mockRejectedValueOnce(aborted)
+    mockGet.mockRejectedValueOnce(aborted)
     await expect(runQuery(new QueryClient(), controller.signal)).rejects.toBe(aborted)
 
     const terminal = new Error("terminal failure")
-    fetchStoriesMock.mockRejectedValueOnce(terminal)
+    mockGet.mockRejectedValueOnce(terminal)
     await expect(runQuery(new QueryClient())).rejects.toBe(terminal)
   })
 
@@ -178,11 +197,13 @@ describe("useDashboardStories query closure", () => {
     const prefetch = vi.spyOn(queryClient, "prefetchQuery").mockResolvedValue(undefined)
     await prefetchDashboardStories(queryClient)
     expect(prefetch).toHaveBeenCalledOnce()
+    await prefetchDashboardStories(queryClient, "en")
+    expect(prefetch).toHaveBeenCalledTimes(2)
   })
 
   it("exposes the same query through the React hook", async () => {
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-    fetchStoriesMock.mockResolvedValue({ status: 200, data: [story] })
+    mockGet.mockResolvedValue({ status: 200, data: [story] })
     const wrapper = ({ children }: PropsWithChildren) => (
       <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
     )
@@ -249,12 +270,12 @@ describe("useDashboardStories edge contracts", () => {
 
   it("rethrows aborted story fetches even when cached stories are present", async () => {
     const cachedClient = new QueryClient()
-    cachedClient.setQueryData(dashboardStoriesQueryKey, [story])
+    cachedClient.setQueryData(ruDashboardStoriesKey, [story])
 
     const aborted = new Error("aborted with cached stories")
     const controller = new AbortController()
     controller.abort()
-    fetchStoriesMock.mockRejectedValueOnce(aborted)
+    mockGet.mockRejectedValueOnce(aborted)
 
     await expect(runQuery(cachedClient, controller.signal)).rejects.toBe(aborted)
   })
@@ -264,9 +285,9 @@ describe("useDashboardStories edge contracts", () => {
     const storyB = { ...dashboardStory, id: "story-b" }
     const clientA = new QueryClient()
     const clientB = new QueryClient()
-    clientA.setQueryData(dashboardStoriesQueryKey, [storyA])
-    clientB.setQueryData(dashboardStoriesQueryKey, [storyB], { updatedAt: 0 })
-    fetchStoriesMock.mockResolvedValue({ status: 304, data: undefined })
+    clientA.setQueryData(enDashboardStoriesKey, [storyA])
+    clientB.setQueryData(enDashboardStoriesKey, [storyB], { updatedAt: 0 })
+    mockGet.mockResolvedValue({ status: 304, data: undefined })
 
     const { rerender } = render(
       <QueryClientProvider client={clientA}>
@@ -283,7 +304,44 @@ describe("useDashboardStories edge contracts", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Refetch stories" }))
 
-    await waitFor(() => expect(fetchStoriesMock).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(mockGet).toHaveBeenCalledTimes(1))
     await waitFor(() => expect(screen.getByLabelText("stories-ids")).toHaveTextContent("story-b"))
+  })
+
+  it("respects explicit language override and SSR language getter", async () => {
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const wrapper = ({ children }: PropsWithChildren) => (
+      <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+    )
+
+    mockGet.mockResolvedValueOnce({ status: 200, data: [{ ...story, id: "story-en-explicit" }] })
+    const explicit = renderHook(() => useDashboardStories("en"), { wrapper })
+    await waitFor(() => expect(explicit.result.current.data?.[0]?.id).toBe("story-en-explicit"))
+    expect(mockGet).toHaveBeenCalledWith(
+      "/api/v1/stories",
+      expect.objectContaining({
+        params: { lang: "en" },
+        etagCacheKey: "dashboard:stories:en",
+      })
+    )
+    explicit.unmount()
+
+    const previousGetter = globalThis.__ssrLangGetter__
+    globalThis.__ssrLangGetter__ = () => "ru"
+    try {
+      mockGet.mockResolvedValueOnce({ status: 200, data: [{ ...story, id: "story-ru-ssr" }] })
+      const ssr = renderHook(() => useDashboardStories(), { wrapper })
+      await waitFor(() => expect(ssr.result.current.data?.[0]?.id).toBe("story-ru-ssr"))
+      expect(mockGet).toHaveBeenLastCalledWith(
+        "/api/v1/stories",
+        expect.objectContaining({
+          params: { lang: "ru" },
+          etagCacheKey: "dashboard:stories:ru",
+        })
+      )
+      ssr.unmount()
+    } finally {
+      globalThis.__ssrLangGetter__ = previousGetter
+    }
   })
 })

@@ -140,6 +140,18 @@ describe("ScheduleHeader user-visible behavior", () => {
     }
   )
 
+  it("names the open teacher group listbox from the group label", async () => {
+    await renderHeader({ user: { ...testUser, role: "teacher" } })
+    const user = userEvent.setup()
+    const combobox = screen.getByRole("combobox", { name: "Group" })
+    await user.click(combobox)
+
+    const listbox = screen.getByRole("listbox", { name: "Group" })
+    expect(listbox).toBeInTheDocument()
+    expect(listbox).toHaveAttribute("id", "schedule-group-selector-listbox")
+    expect(combobox).toHaveAttribute("id", "schedule-group-selector-trigger")
+  })
+
   it.each([
     ["en", "My schedule", "Schedule", "Group CS-2024"],
     ["ru", "Моё расписание", "Расписание", "Группа CS-2024"],

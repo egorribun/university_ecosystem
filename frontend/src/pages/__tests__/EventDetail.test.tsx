@@ -508,11 +508,14 @@ describe("EventDetail", () => {
     })
 
     fireEvent.click(screen.getByRole("button", { name: "refresh body" }))
-    await waitFor(() =>
+    await waitFor(() => {
       expect(mocks.invalidateQueries).toHaveBeenCalledWith({
         queryKey: ["events", "detail", "event-1"],
       })
-    )
+      expect(mocks.invalidateQueries).toHaveBeenCalledWith({
+        queryKey: ["events", "list"],
+      })
+    })
 
     fireEvent.click(screen.getByRole("button", { name: "body error" }))
     expect(screen.getByRole("status")).toHaveTextContent("body error")

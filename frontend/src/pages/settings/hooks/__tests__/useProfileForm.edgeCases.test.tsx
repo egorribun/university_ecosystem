@@ -290,3 +290,96 @@ describe("useProfileForm edge cases", () => {
     expect(result.current.snackbar).toBeNull()
   })
 })
+
+describe("useProfileForm sends only what was changed", () => {
+  /** The body of the last save, as it goes over the wire. */
+  const sent = () => JSON.parse(JSON.stringify(mocks.put.mock.calls.at(-1)?.[1])) as unknown
+
+  it("sends nothing when no field was touched, also for a stored name with spaces", async () => {
+    mocks.user = { ...fullUser("user-1"), full_name: " Ada Lovelace " }
+    const { result } = renderHook(() => useProfileForm({ editRequested: true }))
+
+    await act(() => result.current.handleSave())
+
+    expect(mocks.put).toHaveBeenCalledWith("/users/me", expect.anything())
+    expect(sent()).toStrictEqual({})
+  })
+
+  it("sends the changed keys of each part and no other", async () => {
+    const { result } = renderHook(() => useProfileForm({ editRequested: true }))
+    act(() => {
+      result.current.fields.setTelegram("@countess")
+      result.current.fields.setTrack("Calculus")
+    })
+
+    await act(() => result.current.handleSave())
+
+    expect(sent()).toStrictEqual({
+      profile_detail: { telegram: "@countess" },
+      education_path: { track: "Calculus" },
+    })
+  })
+
+  it("sends a cleared field as an empty string", async () => {
+    const { result } = renderHook(() => useProfileForm({ editRequested: true }))
+    act(() => result.current.fields.setAbout(""))
+
+    await act(() => result.current.handleSave())
+
+    expect(sent()).toStrictEqual({ profile_detail: { about: "" } })
+  })
+
+  it.each([
+    ["  Ada King  ", { full_name: "Ada King" }],
+    ["  Ada Lovelace  ", {}],
+  ])("trims the typed name %j and sends it only when it differs", async (typed, body) => {
+    const { result } = renderHook(() => useProfileForm({ editRequested: true }))
+    act(() => result.current.fields.setFullName(typed))
+
+    await act(() => result.current.handleSave())
+
+    expect(sent()).toStrictEqual(body)
+  })
+
+  it("does not write back a value that changed elsewhere while the editor was open", async () => {
+    const { result, rerender } = renderHook(() => useProfileForm({ editRequested: true }))
+    mocks.user = {
+      ...fullUser("user-1"),
+      full_name: "Ada King",
+      profile_detail: { ...fullUser("user-1").profile_detail, about: "Written on the phone" },
+    }
+    rerender()
+    act(() => result.current.fields.setTelegram("@countess"))
+
+    await act(() => result.current.handleSave())
+
+    expect(sent()).toStrictEqual({ profile_detail: { telegram: "@countess" } })
+  })
+
+  it("compares with the account that arrived after an edit link was opened", async () => {
+    mocks.user = null
+    const { result, rerender } = renderHook(() => useProfileForm({ editRequested: true }))
+    mocks.user = fullUser("user-1")
+    rerender()
+
+    await act(() => result.current.handleSave())
+
+    expect(sent()).toStrictEqual({})
+  })
+
+  it("compares the next edit with the account as it is when editing starts", async () => {
+    const { result, rerender } = renderHook(() => useProfileForm())
+    mocks.user = {
+      ...fullUser("user-1"),
+      profile_detail: { ...fullUser("user-1").profile_detail, about: "Written on the phone" },
+    }
+    rerender()
+    act(() => result.current.startEditing())
+    act(() => result.current.fields.setStatus("Teaching"))
+
+    await act(() => result.current.handleSave())
+
+    expect(result.current.fields.about).toBe("Written on the phone")
+    expect(sent()).toStrictEqual({ profile_detail: { status: "Teaching" } })
+  })
+})

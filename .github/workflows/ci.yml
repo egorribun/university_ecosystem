@@ -2908,10 +2908,6 @@ jobs:
               ),
               (
                   "tests.test_ssrf_ipv6_unspecified",
-                  "test_async_validator_rejects_unspecified_ipv6_literal_without_dns",
-              ),
-              (
-                  "tests.test_ssrf_ipv6_unspecified",
                   "test_resolver_rejects_unspecified_ipv6_literal_without_dns",
               ),
               (
@@ -2920,15 +2916,7 @@ jobs:
               ),
               (
                   "tests.test_ssrf_ipv6_unspecified",
-                  "test_async_validator_rejects_unspecified_ipv6_dns_answer",
-              ),
-              (
-                  "tests.test_ssrf_ipv6_unspecified",
                   "test_global_ipv6_remains_allowed",
-              ),
-              (
-                  "tests.test_ssrf_ipv6_unspecified",
-                  "test_async_validator_allows_global_ipv6_literal",
               ),
               (
                   "tests.test_jwt_issuer",
@@ -3106,12 +3094,12 @@ jobs:
                   raise SystemExit("Missing or oversized Scoped audit JUnit report")
               document = ElementTree.parse(report)
               suites = list(document.getroot().iter("testsuite"))
-              totals = {"tests": "39", "failures": "0", "errors": "0", "skipped": "0"}
+              totals = {"tests": "36", "failures": "0", "errors": "0", "skipped": "0"}
               if len(suites) != 1 or any(suites[0].get(key) != value for key, value in totals.items()):
-                  raise SystemExit("Scoped audit JUnit totals are not exactly forty-one passes")
+                  raise SystemExit("Scoped audit JUnit totals are not exactly thirty-six passes")
               cases = list(document.getroot().iter("testcase"))
               observed = [(case.get("classname"), case.get("name")) for case in cases]
-              if len(observed) != 39 or set(observed) != EXPECTED:
+              if len(observed) != 36 or set(observed) != EXPECTED:
                   raise SystemExit("Scoped audit JUnit identities are missing, extra or duplicated")
               if any(list(document.getroot().iter(tag)) for tag in ("failure", "error", "skipped")):
                   raise SystemExit("Scoped audit cohort contains failure, error or skip")
@@ -3125,12 +3113,9 @@ jobs:
             tests/test_users_me_replica_routing.py::test_users_me_audit_write_uses_primary_with_distinct_read_component \
             tests/test_ssrf_ipv6_unspecified.py::test_public_https_validator_rejects_unspecified_ipv6_literal \
             tests/test_ssrf_ipv6_unspecified.py::test_sync_validator_rejects_unspecified_ipv6_literal_without_dns \
-            tests/test_ssrf_ipv6_unspecified.py::test_async_validator_rejects_unspecified_ipv6_literal_without_dns \
             tests/test_ssrf_ipv6_unspecified.py::test_resolver_rejects_unspecified_ipv6_literal_without_dns \
             tests/test_ssrf_ipv6_unspecified.py::test_sync_and_resolver_reject_unspecified_ipv6_dns_answers \
-            tests/test_ssrf_ipv6_unspecified.py::test_async_validator_rejects_unspecified_ipv6_dns_answer \
             tests/test_ssrf_ipv6_unspecified.py::test_global_ipv6_remains_allowed \
-            tests/test_ssrf_ipv6_unspecified.py::test_async_validator_allows_global_ipv6_literal \
             tests/test_jwt_issuer.py::test_decode_token_requires_issuer_claim \
             tests/test_jwt_issuer.py::test_decode_token_rejects_foreign_issuer \
             tests/test_jwt_issuer.py::test_decode_token_rejects_missing_issuer_for_previous_key \

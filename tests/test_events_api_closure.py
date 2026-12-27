@@ -22,6 +22,7 @@ def _request() -> SimpleNamespace:
         method="GET",
         headers={},
         app=SimpleNamespace(state=SimpleNamespace(cache=MagicMock())),
+        is_disconnected=AsyncMock(return_value=False),
     )
 
 

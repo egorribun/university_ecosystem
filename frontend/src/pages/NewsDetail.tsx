@@ -277,6 +277,7 @@ function NewsDetailArticle({ id }: { id: string }) {
       title_en: query.data?.title_en || "",
       content_en: query.data?.content_en || "",
       image_url: query.data?.image_url || "",
+      version: query.data?.version,
     }),
     [query.data]
   )
