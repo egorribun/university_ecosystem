@@ -105,8 +105,7 @@ describe("DashboardStories playback ownership", () => {
   })
 
   it.each(["close", "unmount"])("clears its step timer on %s", (end) => {
-    const onStoryOpen = vi.fn()
-    const { unmount } = render(<DashboardStories stories={stories} onStoryOpen={onStoryOpen} />)
+    const { unmount } = render(<DashboardStories stories={stories} />)
     click("Open One")
     advance(1300)
     if (end === "close") click("Close")
@@ -114,12 +113,10 @@ describe("DashboardStories playback ownership", () => {
     expect(vi.getTimerCount()).toBe(0)
     advance(10_000)
     expect(screen.queryByRole("region", { name: "Playback" })).not.toBeInTheDocument()
-    expect(onStoryOpen).toHaveBeenCalledOnce()
   })
 
   it("advances when a story completes and closes after the last one", () => {
-    const onStoryOpen = vi.fn()
-    render(<DashboardStories stories={stories} onStoryOpen={onStoryOpen} />)
+    render(<DashboardStories stories={stories} />)
     click("Open One")
     advance(6499)
     expect(screen.getByRole("heading", { name: "One" })).toBeInTheDocument()
@@ -129,11 +126,9 @@ describe("DashboardStories playback ownership", () => {
     expect(screen.getByRole("heading", { name: "Two" })).toBeInTheDocument()
     expect(progress()).toBe(0)
     expect(run()).toBe("two#2:0|0|6500|false")
-    expect(onStoryOpen.mock.calls).toEqual([[stories[0]], [stories[1]]])
 
     advance(6500)
     expect(screen.queryByRole("region", { name: "Playback" })).not.toBeInTheDocument()
-    expect(onStoryOpen).toHaveBeenCalledTimes(2)
     expect(vi.getTimerCount()).toBe(0)
   })
 
@@ -210,8 +205,7 @@ describe("DashboardStories playback ownership", () => {
   )
 
   it("starts a reopened viewer from zero after closing mid-story", () => {
-    const onStoryOpen = vi.fn()
-    render(<DashboardStories stories={stories} onStoryOpen={onStoryOpen} />)
+    render(<DashboardStories stories={stories} />)
     click("Open One")
     advance(3900)
     click("Close")
@@ -220,24 +214,20 @@ describe("DashboardStories playback ownership", () => {
     expect(screen.getByRole("heading", { name: "One" })).toBeInTheDocument()
     expect(progress()).toBe(0)
     expect(run()).toBe("one#2:0|0|6500|false")
-    expect(onStoryOpen).toHaveBeenCalledTimes(2)
     expect(vi.getTimerCount()).toBe(1)
     advance(1300)
     expect(progress()).toBe(20)
   })
 
   it("leaves the first story in place and closes after advancing past the last story", () => {
-    const onStoryOpen = vi.fn()
-    render(<DashboardStories stories={stories} onStoryOpen={onStoryOpen} />)
+    render(<DashboardStories stories={stories} />)
     click("Open One")
     click("Previous")
     expect(screen.getByRole("heading", { name: "One" })).toBeInTheDocument()
-    expect(onStoryOpen).toHaveBeenCalledTimes(1)
     click("Next")
     expect(screen.getByRole("heading", { name: "Two" })).toBeInTheDocument()
     click("Next")
     expect(screen.queryByRole("region", { name: "Playback" })).not.toBeInTheDocument()
-    expect(onStoryOpen).toHaveBeenCalledTimes(2)
     expect(vi.getTimerCount()).toBe(0)
   })
 })

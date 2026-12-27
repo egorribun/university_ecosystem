@@ -88,8 +88,6 @@ async function renderStories(
   const props: ComponentProps<typeof DashboardStories> = {
     stories,
     loading: false,
-    onPrefetch: vi.fn(),
-    onStoryOpen: vi.fn(),
     maxVisibleStories: 12,
     ...overrides,
   }
@@ -142,19 +140,16 @@ describe("DashboardStories", () => {
   })
 
   it("opens a story and allows navigation via buttons", async () => {
-    const onStoryOpen = vi.fn()
-    const { user } = await renderStories({ onStoryOpen })
+    const { user } = await renderStories()
 
     const storyTrigger = await screen.findByRole("button", { name: "Story: Orientation" })
     await user.click(storyTrigger)
 
-    expect(onStoryOpen).toHaveBeenCalledWith(stories[0])
     expect(await screen.findByRole("heading", { name: "Orientation" })).toBeInTheDocument()
     expect(screen.getByText("Stories advance automatically.")).toBeInTheDocument()
 
     await user.click(screen.getByLabelText("Next story"))
 
-    expect(onStoryOpen).toHaveBeenLastCalledWith(stories[1])
     expect(await screen.findByRole("heading", { name: "Clubs fair" })).toBeInTheDocument()
 
     await user.click(screen.getByLabelText("Previous story"))

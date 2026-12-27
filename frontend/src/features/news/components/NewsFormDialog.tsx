@@ -59,10 +59,9 @@ function Field({ label, htmlFor, children, error, errorId, required = false }: F
 interface NewsFormDialogProps {
   open: boolean
   onClose: () => void
-  onSuccess?: () => void
 }
 
-export const NewsFormDialog = ({ open, onClose, onSuccess }: NewsFormDialogProps) => {
+export const NewsFormDialog = ({ open, onClose }: NewsFormDialogProps) => {
   const { t } = useTranslation(["news", "common"])
   const titleId = useId()
   const descriptionId = useId()
@@ -198,7 +197,6 @@ export const NewsFormDialog = ({ open, onClose, onSuccess }: NewsFormDialogProps
       resetEtagCache()
       void telemetryContext.run(() => queryClient.invalidateQueries({ queryKey: ["news", "list"] }))
 
-      if (onSuccess) telemetryContext.run(onSuccess)
       onClose()
     } catch (error) {
       setSubmitError(resolveCreateError(error))

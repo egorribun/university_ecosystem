@@ -352,7 +352,6 @@ function NewsDetailArticle({ id }: { id: string }) {
               likesCount={likesCount}
               bookmarked={bookmarked}
               isAdmin={user?.role === "admin"}
-              saving={false}
               deleting={deleting}
               sharing={sharing}
               onShare={() => {

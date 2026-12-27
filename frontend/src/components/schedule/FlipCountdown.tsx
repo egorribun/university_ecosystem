@@ -13,9 +13,6 @@ import { getCampusClockParts } from "@/utils/campusTimezone"
 interface FlipCountdownProps {
   /** Target time in minutes since midnight */
   targetMinutes: number
-  /** Called when countdown reaches zero */
-  onComplete?: () => void
-  className?: string
 }
 
 export function padTwo(n: number): string {
@@ -52,10 +49,6 @@ export function shouldRenderFlipFlaps(flipping: boolean): boolean {
 
 export function shouldCompleteCountdown(secondsLeft: number): boolean {
   return secondsLeft === 0
-}
-
-export function invokeCountdownCompletion(onComplete: (() => void) | undefined): void {
-  onComplete?.()
 }
 
 export function createFlipResetCleanup(onReset: () => void, durationMs: number): () => void {
@@ -109,17 +102,13 @@ function FlipDigit({ value, label }: { value: string; label: string }) {
   )
 }
 
-export function FlipCountdown({ targetMinutes, onComplete, className }: FlipCountdownProps) {
+export function FlipCountdown({ targetMinutes }: FlipCountdownProps) {
   const { t } = useTranslation(["schedule"])
   const timeZone = useCampusTimezone()
   const isClient = useIsClient()
   const [secondsLeft, setSecondsLeft] = useState<number | null>(() =>
     isClient ? getSecondsUntilTarget(targetMinutes, new Date(), timeZone) : null
   )
-  const onCompleteRef = useRef(onComplete)
-  useEffect(() => {
-    onCompleteRef.current = onComplete
-  }, [onComplete])
 
   /* SetInterval(1000) replaces rAF — countdown only needs 1fps.
      Pauses when tab hidden (Page Visibility API) to save battery. */
@@ -134,7 +123,6 @@ export function FlipCountdown({ targetMinutes, onComplete, className }: FlipCoun
       const next = getSecondsUntilTarget(targetMinutes, new Date(), timeZone)
       setSecondsLeft(next)
       if (shouldCompleteCountdown(next)) {
-        invokeCountdownCompletion(onCompleteRef.current)
         clearInterval(id)
       }
     }, 1000)
@@ -150,7 +138,7 @@ export function FlipCountdown({ targetMinutes, onComplete, className }: FlipCoun
 
   return (
     <div
-      className={cn("sched-flip-countdown inline-flex items-center gap-1", className)}
+      className="sched-flip-countdown inline-flex items-center gap-1"
       role="timer"
       aria-live="off"
       aria-label={t("schedule:countdown.ariaLabel", {

@@ -68,13 +68,12 @@ describe("DashboardStories defensive closed selection boundary", () => {
         }
       }
       const collection: StoryItem[] = new StoryCollection(one, two)
-      const onStoryOpen = vi.fn()
       const previousOverflow = document.body.style.overflow
 
       render(
         <StrictMode>
           <AppShellProvider>
-            <DashboardStories stories={collection} onStoryOpen={onStoryOpen} />
+            <DashboardStories stories={collection} />
           </AppShellProvider>
         </StrictMode>
       )
@@ -82,7 +81,6 @@ describe("DashboardStories defensive closed selection boundary", () => {
       if (phase === "after close") {
         click("Story: One")
         expect(screen.getByRole("dialog", { name: "One" })).toBeInTheDocument()
-        expect(onStoryOpen.mock.calls).toEqual([[one]])
         expect(document.body.style.overflow).toBe("hidden")
         closedIndexReads = 0
         click("stories.viewer.aria.close")
@@ -107,12 +105,11 @@ describe("DashboardStories defensive closed selection boundary", () => {
       }
     }
     const collection: StoryItem[] = new StoryCollection(one, two)
-    const onStoryOpen = vi.fn()
 
     render(
       <StrictMode>
         <AppShellProvider>
-          <DashboardStories stories={collection} onStoryOpen={onStoryOpen} />
+          <DashboardStories stories={collection} />
         </AppShellProvider>
       </StrictMode>
     )
@@ -135,6 +132,5 @@ describe("DashboardStories defensive closed selection boundary", () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
     expect(firstCircle).not.toHaveAttribute("data-active")
     expect(secondCircle).not.toHaveAttribute("data-active")
-    expect(onStoryOpen.mock.calls).toEqual([[one], [two]])
   })
 })
