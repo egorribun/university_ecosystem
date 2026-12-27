@@ -1,0 +1,404 @@
+"""Search of news and events in PostgreSQL, as the runtime role under row-level security.
+
+The schema is the migration head: the news trigger and the generated event column
+that hold the searched words exist only there.
+"""
+
+from __future__ import annotations
+
+import datetime as dt
+import uuid
+from collections.abc import AsyncIterator, Callable, Iterator
+from types import SimpleNamespace
+
+import pytest
+import pytest_asyncio
+import sqlalchemy as sa
+from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
+
+from app.core.db.listeners import register_tenant_listeners
+from app.core.tenant import set_current_tenant
+from app.repositories.event_repository import EventRepository
+from app.repositories.news_repository import NewsRepository
+from app.repositories.text_search import MARK_CLOSE, MARK_OPEN, SearchHit
+from tests.fixtures import owned_baseline_postgres as owned
+from tests.fixtures.rls_runtime_role import (
+    RUNTIME_ROLE_FLAGS_QUERY,
+    runtime_role_statements,
+)
+from tests.integration import test_migration_roundtrip as roundtrip
+from tests.integration.test_chat_membership_http_postgres import _committed_head
+
+initialize_database_for_tests = owned.initialize_database_for_tests
+prepare_database = owned.prepare_database
+clean_database = owned.clean_database
+default_database_guard = owned.default_database_guard
+owned_baseline_server = owned.owned_baseline_server
+
+# Same opt-in as the other owned-PostgreSQL proofs: it needs the local Docker daemon.
+pytestmark = [
+    *roundtrip.pytestmark,
+    pytest.mark.timeout(300, method="thread", func_only=False),
+]
+_TENANT_A = uuid.UUID("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa")
+_TENANT_B = uuid.UUID("bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb")
+_NOW = dt.datetime.now(dt.UTC)
+
+
+def _id(number: int) -> uuid.UUID:
+    return uuid.UUID(int=(0x5EA << 112) + number)
+
+
+# number: (tenant, days ago, title, content, title_en, content_en)
+_NEWS = {
+    1: (_TENANT_A, 1, "Открытые лекции по физике", "Приходите слушать.", None, None),
+    2: (_TENANT_A, 2, "Объявление", "В пятницу будет лекция о сетях.", None, None),
+    3: (
+        _TENANT_A,
+        3,
+        "Совет студентов",
+        "Студенты выбирают старосту.",
+        "Student council",
+        "Students elect a new head.",
+    ),
+    4: (_TENANT_A, 4, "Ёлка в холле", "Новогодний праздник.", None, None),
+    5: (
+        _TENANT_A,
+        5,
+        "Расписание группы ИВТ-21",
+        "Пары переносятся в ауд. А-101.",
+        None,
+        None,
+    ),
+    6: (
+        _TENANT_A,
+        6,
+        "Итоги",
+        "Научно-практическая конференция по квантовой электронике.",
+        None,
+        None,
+    ),
+    7: (_TENANT_B, 1, "Лекция другого университета", "students", "Foreign", None),
+}
+# number: (tenant, days ahead, active, title, description, location, type, title_en, description_en)
+_EVENTS = {
+    11: (
+        _TENANT_A,
+        3,
+        True,
+        "Лекция по истории",
+        "Открытое занятие.",
+        "ауд. Б-204",
+        "Лекция",
+        "History lecture",
+        "An open lesson for students.",
+    ),
+    12: (
+        _TENANT_A,
+        2,
+        True,
+        "Семинар",
+        "Разбираем лекции прошлой недели.",
+        "Главный корпус",
+        "Семинар",
+        None,
+        None,
+    ),
+    13: (_TENANT_A, 4, False, "Скрытая лекция", "Нет.", None, None, None, None),
+    14: (_TENANT_A, -9, True, "Прошедшая лекция", "Была.", None, None, None, None),
+    15: (
+        _TENANT_A,
+        5,
+        True,
+        "День карьеры",
+        "Компании ждут.",
+        "Холл",
+        "Встреча",
+        "Career day",
+        "Companies meet students.",
+    ),
+    16: (
+        _TENANT_B,
+        3,
+        True,
+        "Чужая лекция по истории",
+        "-",
+        "ауд. Б-204",
+        "Лекция",
+        None,
+        None,
+    ),
+}
+
+
+def _seed(connection: sa.Connection) -> None:
+    for tenant, name in ((_TENANT_A, "search-a"), (_TENANT_B, "search-b")):
+        connection.execute(
+            sa.text("INSERT INTO tenants (id, name, slug) VALUES (:id, :n, :n)"),
+            {"id": tenant, "n": name},
+        )
+    for number, (tenant, ago, title, content, title_en, content_en) in _NEWS.items():
+        connection.execute(
+            sa.text(
+                "INSERT INTO news (id, tenant_id, created_at, title, content, title_en, "
+                "content_en) VALUES (:id, :tenant, :created, :title, :content, "
+                ":title_en, :content_en)"
+            ),
+            {
+                "id": _id(number),
+                "tenant": tenant,
+                "created": _NOW - dt.timedelta(days=ago),
+                "title": title,
+                "content": content,
+                "title_en": title_en,
+                "content_en": content_en,
+            },
+        )
+    for number, row in _EVENTS.items():
+        tenant, ahead, active, title, description, location, kind, title_en, about = row
+        starts = _NOW + dt.timedelta(days=ahead)
+        connection.execute(
+            sa.text(
+                "INSERT INTO events (id, tenant_id, starts_at, ends_at, is_active, "
+                "title, description, location, event_type, title_en, description_en) "
+                "VALUES (:id, :tenant, :starts, :ends, :active, :title, :description, "
+                ":location, :kind, :title_en, :description_en)"
+            ),
+            {
+                "id": _id(number),
+                "tenant": tenant,
+                "starts": starts,
+                "ends": starts + dt.timedelta(hours=2),
+                "active": active,
+                "title": title,
+                "description": description,
+                "location": location,
+                "kind": kind,
+                "title_en": title_en,
+                "description_en": about,
+            },
+        )
+
+
+@pytest.fixture(scope="module")
+def search_database(request: pytest.FixtureRequest) -> Iterator[SimpleNamespace]:
+    server = request.getfixturevalue("owned_baseline_server")
+    with _committed_head(server) as baseline:
+        role = "search_reader_" + uuid.uuid4().hex
+        credential = uuid.uuid4().hex + uuid.uuid4().hex
+        admin = sa.create_engine(
+            baseline.url,
+            poolclass=sa.pool.NullPool,
+            hide_parameters=True,
+            connect_args={"connect_timeout": 5},
+        )
+        try:
+            with admin.begin() as connection:
+                for statement in runtime_role_statements(role, credential):
+                    connection.exec_driver_sql(statement)
+                flags = connection.execute(
+                    sa.text(RUNTIME_ROLE_FLAGS_QUERY), {"role": role}
+                ).one()
+                assert tuple(flags) == (False, False, False)
+                _seed(connection)
+            yield SimpleNamespace(
+                app_url=baseline.url.set(
+                    drivername="postgresql+asyncpg",
+                    username=role,
+                    password=credential,
+                    query={},
+                )
+            )
+        finally:
+            admin.dispose()
+
+
+@pytest_asyncio.fixture
+async def session_of(
+    search_database: SimpleNamespace,
+) -> AsyncIterator[Callable[..., AsyncSession]]:
+    """Open a session of the runtime role inside the given tenant."""
+    register_tenant_listeners()
+    engine = create_async_engine(search_database.app_url, pool_size=1, max_overflow=0)
+    opened = []
+
+    def open_session(tenant: uuid.UUID = _TENANT_A) -> AsyncSession:
+        # Bound inside the test's task, the way a request binds it.
+        set_current_tenant(tenant)
+        session = AsyncSession(engine, expire_on_commit=False)
+        opened.append(session)
+        return session
+
+    try:
+        yield open_session
+    finally:
+        for session in opened:
+            await session.close()
+        await engine.dispose()
+
+
+def _numbers(hits: list[SearchHit]) -> list[int]:
+    return [hit.id.int & 0xFFFF for hit in hits]
+
+
+async def _news(session: AsyncSession, text: str, limit: int = 10) -> list[int]:
+    repository = NewsRepository(session)
+    return _numbers(await repository.search(text, english=False, limit=limit))
+
+
+async def _events(session: AsyncSession, text: str) -> list[int]:
+    repository = EventRepository(session)
+    return _numbers(await repository.search(text, english=False, limit=10))
+
+
+@pytest.mark.parametrize(
+    ("typed", "found"),
+    [
+        # Word forms of both languages.
+        ("лекция", [1, 2]),
+        ("лекциями", [1, 2]),
+        ("electing", [3]),
+        ("студент", [3]),
+        # ё and е are one letter.
+        ("елка", [4]),
+        ("ЁЛКА", [4]),
+        # Group and room codes, typed with or without the hyphen.
+        ("ИВТ-21", [5]),
+        ("ивт 21", [5]),
+        ("А-101", [5]),
+        ("101", [5]),
+        # A half-typed last word, in a title or in a body.
+        ("Открытые лек", [1, 2]),
+        ("конфер", [6]),
+        ("квантовой электр", [6]),
+        # Typos are not forgiven.
+        ("лекцыя", []),
+        # Any of the words is enough, as before.
+        ("лекция ёлка", [1, 2, 4]),
+        # Stop words and single letters still look at the titles.
+        ("по", [1]),
+        ("в", [2, 3, 4, 5]),
+        # Nothing to search for, and LIKE wildcards are ordinary characters.
+        ("-", []),
+        ("%", []),
+        ("_", []),
+    ],
+)
+async def test_news_search_as_typed(session_of, typed: str, found: list[int]) -> None:
+    assert sorted(await _news(session_of(), typed)) == found
+
+
+async def test_a_title_match_is_listed_before_a_body_match(session_of) -> None:
+    session = session_of()
+
+    assert await _news(session, "лекция") == [1, 2]
+    assert await _news(session, "лекция", limit=1) == [1]
+
+
+@pytest.mark.parametrize(
+    ("typed", "found"),
+    [
+        # Hidden events never, past ones stay searchable.
+        ("лекция", [11, 12, 14]),
+        ("lectures", [11]),
+        ("students", [11, 15]),
+        ("б-204", [11]),
+        ("204", [11]),
+        ("главный корп", [12]),
+        ("встреча", [15]),
+        # A stop word finds titles and places, not bodies.
+        ("по", [11]),
+    ],
+)
+async def test_event_search_as_typed(session_of, typed: str, found: list[int]) -> None:
+    assert sorted(await _events(session_of(), typed)) == found
+
+
+async def test_each_tenant_finds_only_its_own_rows(session_of) -> None:
+    foreign = session_of(_TENANT_B)
+
+    assert await _news(foreign, "лекция") == [7]
+    assert await _news(foreign, "students") == [7]
+    assert await _news(foreign, "ёлка") == []
+    assert await _events(foreign, "лекция") == [16]
+    assert await _events(foreign, "students") == []
+    rows = await EventRepository(foreign).search_events(search_query="лекция")
+    assert [row.event.id for row in rows] == [_id(16)]
+
+
+async def test_a_hit_is_shown_in_the_readers_language_with_marked_words(
+    session_of,
+) -> None:
+    repository = NewsRepository(session_of())
+
+    [english] = await repository.search("elect", english=True, limit=5)
+    assert english.title == "Student council"
+    assert f"Students {MARK_OPEN}elect{MARK_CLOSE} a new head" in english.summary
+    assert english.score > 0
+
+    [russian] = await repository.search("выбирают", english=False, limit=5)
+    assert russian.title == "Совет студентов"
+    assert f"{MARK_OPEN}выбирают{MARK_CLOSE}" in russian.summary
+
+    # Without an English text the stored one is shown.
+    [fallback] = await repository.search("ёлка", english=True, limit=5)
+    assert (fallback.title, fallback.summary) == (
+        "Ёлка в холле",
+        "Новогодний праздник.",
+    )
+
+
+async def test_events_listing_needs_every_word_and_counts_the_same_rows(
+    session_of,
+) -> None:
+    repository = EventRepository(session_of())
+
+    async def listed(typed: str, **kwargs: object) -> list[int]:
+        rows = await repository.search_events(search_query=typed, **kwargs)
+        assert await repository.count_search_events(
+            search_query=typed, is_active=kwargs.get("is_active", True)
+        ) == len(rows)
+        return [row.event.id.int & 0xFFFF for row in rows]
+
+    assert await listed("лекции истории") == [11]
+    assert await listed("лекции физики") == []
+    assert await listed("лекция", order="starts_at_asc") == [12, 11]
+    assert await listed("лекция", is_active=False) == [14]
+    assert await listed("open less") == [11]
+    assert await listed("по", order="starts_at_asc") == [11]
+    assert await listed("-") == []
+
+
+async def test_ranked_events_listing_pages_without_repeating(session_of) -> None:
+    repository = EventRepository(session_of())
+
+    [first] = await repository.search_events(search_query="лекция", limit=1)
+    [second] = await repository.search_events(
+        search_query="лекция",
+        limit=1,
+        cursor=(first.event.starts_at, str(first.event.id), first.rank),
+    )
+    rest = await repository.search_events(
+        search_query="лекция",
+        cursor=(second.event.starts_at, str(second.event.id), second.rank),
+    )
+
+    assert [first.event.id, second.event.id] == [_id(11), _id(12)]
+    assert first.rank > second.rank
+    assert rest == []
+
+
+async def test_changed_texts_are_searched_at_once(session_of) -> None:
+    session = session_of()
+    for statement in (
+        "UPDATE news SET content = :text WHERE id = :news",
+        "UPDATE events SET description = :text WHERE id = :event",
+    ):
+        await session.execute(
+            sa.text(statement),
+            {"text": "Теперь о спектроскопии.", "news": _id(2), "event": _id(12)},
+        )
+
+    assert await _news(session, "спектроскопия") == [2]
+    assert await _events(session, "спектроскопия") == [12]
+    await session.rollback()

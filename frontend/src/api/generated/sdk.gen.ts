@@ -3173,9 +3173,11 @@ export const updateScheduleApiV1ScheduleIdPatch = <ThrowOnError extends boolean 
  *
  * Unified search across news, events and the caller's own chats.
  *
- * News and events come from Elasticsearch full-text search. Chats are matched
- * by title and participant names only, among the chats the caller is a member
- * of. Results are grouped by type for the frontend SearchDialog.
+ * News and events are matched by the words of their texts, Russian and English
+ * word forms included; typos are not forgiven. Chats are matched by title and
+ * participant names only, among the chats the caller is a member of. Results
+ * are grouped by type for the frontend SearchDialog. A failed news or event
+ * search fails the request: an empty group always means nothing was found.
  */
 export const unifiedSearchApiV1SearchGet = <ThrowOnError extends boolean = false>(
   options: Options<UnifiedSearchApiV1SearchGetData, ThrowOnError>

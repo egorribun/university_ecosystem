@@ -15,12 +15,12 @@ from sqlalchemy.exc import OperationalError
 
 from app.api import search as search_api
 from app.api.deps import get_current_user_from_dishka
+from app.core.protocols import AsyncDatabaseSession
 from app.main import app
 from app.models.chat import Chat, Message, chat_participants
 from app.repositories.chat_repository import ChatRepository
 from app.services.chat.query_service import ChatQueryService
-from app.services.search import SearchService
-from app.services.search_listing import SearchListingService
+from tests.helpers.fulltext_sqlite import fulltext_stand_ins
 from tests.helpers.log_events import captured_log_events
 
 _BASE = datetime(2026, 12, 1, 9, 0, tzinfo=UTC)
@@ -205,45 +205,37 @@ async def test_blank_queries_match_nothing_and_long_queries_are_capped(
 
 
 class _SearchProvider(Provider):
-    def __init__(self, search_svc: Any, chat_svc: Any) -> None:
+    def __init__(self, db: AsyncDatabaseSession, chat_svc: Any) -> None:
         super().__init__()
-        self._search_svc = search_svc
+        self._db = db
         self._chat_svc = chat_svc
 
-    @provide(scope=Scope.APP)
-    def search_svc(self) -> SearchService:
-        return self._search_svc
+    @provide(scope=Scope.REQUEST)
+    def db(self) -> AsyncDatabaseSession:
+        return self._db
 
     @provide(scope=Scope.APP)
     def chat_svc(self) -> ChatQueryService:
         return self._chat_svc
 
-    @provide(scope=Scope.APP)
-    def listing(self) -> SearchListingService:
-        # Elasticsearch is down in these tests, so there is nothing to check.
-        service = AsyncMock(spec=SearchListingService)
-        service.keep_listed.return_value = []
-        return service
-
 
 @pytest.fixture
-async def search_http(async_client: AsyncClient):
-    """GET /search as ``user`` with the given chat service and no Elasticsearch."""
+async def search_http(async_client: AsyncClient, db_session):
+    """GET /search as ``user`` with the given chat service, without news or events."""
     original = getattr(app.state, "dishka_container", None)
     containers = []
 
     async def _get(user: Any, chat_svc: Any, **params: Any):
-        search_svc = AsyncMock(spec=SearchService)
-        search_svc.search.side_effect = ConnectionError("elasticsearch is down")
         app.dependency_overrides[get_current_user_from_dishka] = lambda: user
         app.state.dishka_container = make_async_container(
-            _SearchProvider(search_svc, chat_svc)
+            _SearchProvider(db_session, chat_svc)
         )
         containers.append(app.state.dishka_container)
         return await async_client.get("/search", params=params)
 
     try:
-        yield _get
+        async with fulltext_stand_ins(db_session):
+            yield _get
     finally:
         for container in containers:
             await container.close()
@@ -252,7 +244,7 @@ async def search_http(async_client: AsyncClient):
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("search_type", ["all", "chats"])
-async def test_endpoint_returns_own_chats_even_without_elasticsearch(
+async def test_endpoint_returns_own_chats_beside_news_and_events(
     db_session, user_factory, make_chat, search_http, search_type
 ):
     me = await user_factory(full_name="Maria Orlova")

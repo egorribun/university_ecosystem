@@ -5,8 +5,9 @@ against a mocked session. This file complements it with the attendance lifecycle
 event-file URLs, ``get_event_with_details``, and the non-full-text ``search_events``
 filter branches (event_type / location / is_active / cursor) — all clearer to assert
 against the real SQLite ``db_session``. ``events`` / ``event_attendance`` / ``event_files``
-are created via the conftest DDL. ``search_events(search_query=...)`` builds
-PostgreSQL-only expressions; ``test_ranked_content_pagination.py`` covers it.
+are created via the conftest DDL. Search builds PostgreSQL-only expressions, which
+run over the stand-ins of ``tests/helpers/fulltext_sqlite.py``; the ranked
+pagination of the listing is in ``test_ranked_content_pagination.py``.
 """
 
 from __future__ import annotations
@@ -16,7 +17,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
-from sqlalchemy import select, text
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 import app.models as models
@@ -25,6 +26,7 @@ from app.core.events import register_event_listeners
 from app.models import Event
 from app.models.domain_events import StoredEvent
 from app.repositories.event_repository import EventRepository
+from tests.helpers.fulltext_sqlite import fulltext_stand_ins
 
 _NOW = datetime(2026, 10, 17, 12, tzinfo=UTC)
 # Start hour by id number. Ids and hours contradict each other and three events
@@ -115,15 +117,6 @@ async def _add_event(
     db.add(event)
     await db.flush()
     return event
-
-
-@pytest.mark.asyncio
-async def test_search_by_title(event_repo_db, db_session, user_factory):
-    user = await user_factory()
-    await _add_event(db_session, user.id, title="Workshop on Rust")
-    results = await event_repo_db.search("workshop")
-    assert any(e.title == "Workshop on Rust" for e in results)
-    assert await event_repo_db.search("no-such-event") == []
 
 
 @pytest.mark.asyncio
@@ -592,7 +585,7 @@ async def test_listing_and_total_default_to_events_not_yet_ended_in_utc(
     assert await event_repo_db.count_search_events() == 1
 
 
-async def test_listing_and_title_search_stop_at_twenty_rows_by_default(
+async def test_the_listing_stops_at_twenty_rows_by_default(
     event_repo_db, db_session, user_factory
 ):
     user = await user_factory()
@@ -602,7 +595,6 @@ async def test_listing_and_title_search_stop_at_twenty_rows_by_default(
     await db_session.flush()
 
     assert len(await event_repo_db.search_events(now=_NOW)) == 20
-    assert len(await event_repo_db.search("event")) == 20
 
 
 @pytest.mark.parametrize(
@@ -648,63 +640,122 @@ async def test_listing_filters_take_wildcard_characters_literally(
 
 
 @pytest.fixture
-async def case_sensitive_like(db_session: AsyncSession):
-    """Make SQLite compare LIKE patterns with case, as PostgreSQL always does."""
-    if db_session.get_bind().dialect.name != "sqlite":
+async def searching(db_session: AsyncSession):
+    async with fulltext_stand_ins(db_session):
         yield
-        return
-    await db_session.execute(text("PRAGMA case_sensitive_like = ON"))
-    try:
-        yield
-    finally:
-        await db_session.execute(text("PRAGMA case_sensitive_like = OFF"))
+
+
+def _searchable(number: int, *, hours: int = 1, **fields: Any) -> Event:
+    """An event with its words; on PostgreSQL the column generates them."""
+    fields.setdefault("title", f"Event {number}")
+    words = " ".join(
+        fields.get(name) or ""
+        for name in ("title", "title_en", "location", "description", "description_en")
+    )
+    return _fixed_event(
+        number, creator=None, hours=hours, search_vector=words, **fields
+    )
+
+
+async def _found(
+    repo: EventRepository, typed: str, *, english: bool = False, limit: int = 10
+) -> list[int]:
+    hits = await repo.search(typed, english=english, limit=limit)
+    return [hit.id.int - _uid(0).int for hit in hits]
 
 
 @pytest.mark.parametrize(
-    ("query", "expected"),
+    ("typed", "expected"),
     [
-        ("Rust", [1]),
-        ("  ЛЕКЦИЯ ", [2]),
-        ("0%", [3]),
-        ("a_c", [5]),
+        # One typed word is enough; more matched words rank higher.
+        ("rust go", [2, 1]),
+        ("pyth", [3]),
+        # A part of a title or of a place, as plain text.
+        ("ust d", [1]),
+        ("ain hal", [3]),
+        ("lavn", [4]),
+        ("ourtyar", [5]),
+        ("", []),
     ],
 )
-async def test_title_search_ignores_case_and_takes_wildcards_literally(
-    event_repo_db,
-    db_session,
-    user_factory,
-    case_sensitive_like,
-    query,
-    expected,
+async def test_event_search_takes_any_word_among_the_listed_events(
+    event_repo_db, db_session, searching, typed, expected
 ):
-    user = await user_factory()
-    titles = ["RUST Day", "лекция о сетях", "Sale 50%", "Room 0 seats", "a_c", "abc"]
     db_session.add_all(
         [
-            _fixed_event(number, creator=user.id, title=title)
-            for number, title in enumerate(titles, 1)
+            _searchable(1, title="rust day"),
+            _searchable(2, title="go night", description="rust talk"),
+            _searchable(3, title="talk", location="main hall", description="python"),
+            _searchable(4, title="other", title_en="Slavnost"),
+            _searchable(5, title="yard", location_en="Courtyard"),
+            _searchable(6, title="rust go pyth", is_active=False),
         ]
     )
     await db_session.flush()
 
-    found = await event_repo_db.search(query)
+    assert await _found(event_repo_db, typed) == expected
 
-    assert [event.id for event in found] == [_uid(n) for n in expected]
+
+async def test_event_search_lists_equal_matches_latest_first_up_to_the_limit(
+    event_repo_db, db_session, searching
+):
+    hours = ((3, 1), (1, 3), (4, 2), (2, 4), (5, 1))
+    db_session.add_all(
+        [_searchable(n, hours=hour, title="meetup") for n, hour in hours]
+    )
+    await db_session.flush()
+
+    assert await _found(event_repo_db, "meetup") == [2, 1, 4, 5, 3]
+    assert await _found(event_repo_db, "meetup", limit=3) == [2, 1, 4]
 
 
 @pytest.mark.parametrize(
-    "half_cursor", [{"after_starts_at": _NOW}, {"after_id": uuid.UUID(int=1)}]
+    ("english", "expected"),
+    [(False, ("Встреча", "")), (True, ("Meetup", "Bring a friend"))],
 )
-async def test_title_search_ignores_half_a_cursor(
-    event_repo_db, db_session, user_factory, half_cursor
+async def test_an_event_hit_is_shown_in_the_readers_language(
+    event_repo_db, db_session, searching, english, expected
 ):
-    user = await user_factory()
-    db_session.add(_fixed_event(1, creator=user.id))
+    db_session.add(
+        _searchable(
+            1, title="Встреча", title_en="Meetup", description_en="Bring a friend"
+        )
+    )
     await db_session.flush()
 
-    found = await event_repo_db.search("event", **half_cursor)
+    (hit,) = await event_repo_db.search("meetup", english=english, limit=1)
 
-    assert [event.id for event in found] == [_uid(1)]
+    assert (hit.title, hit.summary) == expected
+
+
+@pytest.mark.parametrize(
+    ("typed", "expected"),
+    [
+        # The listing needs every word; only the last one may be unfinished.
+        ("rust day", [1]),
+        ("day rus", [1]),
+        ("rus day", []),
+        ("rust night day", []),
+        ("main hall", [3]),
+    ],
+)
+async def test_the_listing_search_needs_every_word(
+    event_repo_db, db_session, searching, typed, expected
+):
+    db_session.add_all(
+        [
+            _searchable(1, title="rust", description="open day"),
+            _searchable(2, title="rust night"),
+            _searchable(3, title="talk", location="main hall"),
+        ]
+    )
+    await db_session.flush()
+
+    listed = await event_repo_db.search_events(search_query=typed, now=_NOW)
+
+    assert [row.event.id for row in listed] == [_uid(n) for n in expected]
+    total = await event_repo_db.count_search_events(search_query=typed, now=_NOW)
+    assert total == len(expected)
 
 
 async def test_event_update_is_announced_with_the_event_and_its_new_title(

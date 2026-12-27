@@ -20,6 +20,7 @@ from app.core.protocols import AsyncDatabaseSession
 from app.core.tenant import get_current_tenant
 from app.models.news import News, NewsMediaAsset
 from app.repositories.base import BaseRepository
+from app.repositories.text_search import SearchHit, best_hits, match_text
 from app.schemas.dtos import (
     NewsDTO,
     NewsInteractionsDTO,
@@ -176,23 +177,23 @@ class NewsRepository(BaseRepository[News, NewsDTO, dict[str, Any], dict[str, Any
         dtos = [self._to_dto(obj) for obj in news_items]
         return dtos
 
-    async def search(
-        self, query: str, *, skip: int = 0, limit: int = 20
-    ) -> list[NewsDTO]:
-        """Search news by title (case-insensitive)."""
-        # Escape LIKE wildcards before embedding.
-        safe_query = self._escape_like(query.strip().lower())
-        pattern = f"%{safe_query}%"
-        result = await self.db.execute(
-            select(News)
-            .options(selectinload(News.author))
-            .where(func.lower(News.title).like(pattern, escape="\\"))
-            .order_by(News.created_at.desc(), News.id.desc())
-            .offset(skip)
-            .limit(limit)
+    async def search(self, typed: str, *, english: bool, limit: int) -> list[SearchHit]:
+        """News that hold any of the typed words, the best first."""
+        return await best_hits(
+            self.db,
+            key=News.id,
+            title=(News.title, News.title_en),
+            body=(News.content, News.content_en),
+            newest=News.created_at,
+            found=match_text(
+                News.search_vector,
+                (News.title, News.title_en),
+                typed,
+                any_word=True,
+            ),
+            english=english,
+            limit=limit,
         )
-        objs = result.scalars().all()
-        return [self._to_dto(obj) for obj in objs]
 
     async def list_news(
         self,

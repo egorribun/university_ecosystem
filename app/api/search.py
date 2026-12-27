@@ -1,4 +1,4 @@
-"""Unified full-text (Elasticsearch) search endpoint.
+"""Unified search endpoint.
 
 Provides a single search API for the frontend SearchDialog (Cmd+K).
 """
@@ -9,7 +9,6 @@ from typing import Any
 
 from dishka import FromDishka
 from dishka.integrations.fastapi import inject
-from elasticsearch import ApiError, TransportError
 from fastapi import APIRouter, Depends, Request, Response
 from fastapi import Query as QueryParam
 from sqlalchemy.exc import SQLAlchemyError
@@ -18,38 +17,18 @@ from app.api.deps import get_current_user_from_dishka
 from app.core.config import settings
 from app.core.localization import resolve_locale
 from app.core.logging import get_logger
+from app.core.protocols import AsyncDatabaseSession
 from app.core.ratelimit import sensitive_route_limit
 from app.repositories.chat_repository import ChatSearchRow
+from app.repositories.event_repository import EventRepository
+from app.repositories.news_repository import NewsRepository
+from app.repositories.text_search import SearchHit
 from app.services.chat.query_service import ChatQueryService
-from app.services.search import SearchService
-from app.services.search_listing import SearchListingService
 
 logger = get_logger(__name__)
 
-# Elasticsearch SDK failures (TransportError, ApiError) do not subclass the builtins,
-# so the search fallback names them explicitly.
-_SEARCH_UNAVAILABLE = (OSError, ConnectionError, TimeoutError, TransportError, ApiError)
-
 router = APIRouter(prefix="/search", tags=["search"])
 
-_NEWS_FIELDS = [
-    "title",
-    "title_en",
-    "content",
-    "content_en",
-    "summary",
-    "author_name",
-    "tags",
-]
-_EVENTS_FIELDS = [
-    "title",
-    "title_en",
-    "description",
-    "description_en",
-    "location",
-    "organizer_name",
-    "category",
-]
 _MAX_RESULTS = 10
 
 
@@ -63,8 +42,7 @@ _MAX_RESULTS = 10
 async def unified_search(
     request: Request,
     response: Response,
-    search_svc: FromDishka[SearchService],
-    listing: FromDishka[SearchListingService],
+    db: FromDishka[AsyncDatabaseSession],
     chat_svc: FromDishka[ChatQueryService],
     q: str = QueryParam(..., min_length=1, max_length=256, description="Search query"),
     type: str = QueryParam(
@@ -77,54 +55,26 @@ async def unified_search(
 ) -> dict[str, Any]:
     """Unified search across news, events and the caller's own chats.
 
-    News and events come from Elasticsearch full-text search. Chats are matched
-    by title and participant names only, among the chats the caller is a member
-    of. Results are grouped by type for the frontend SearchDialog.
+    News and events are matched by the words of their texts, Russian and English
+    word forms included; typos are not forgiven. Chats are matched by title and
+    participant names only, among the chats the caller is a member of. Results
+    are grouped by type for the frontend SearchDialog. A failed news or event
+    search fails the request: an empty group always means nothing was found.
     """
     # The answer names the caller's own chats: no cache may keep it.
     response.headers["Cache-Control"] = "private, no-store"
-    locale = resolve_locale(request=request, user=_user)
+    english = resolve_locale(request=request, user=_user) == "en"
     results: dict[str, list[dict[str, Any]]] = {}
     search_types = [type] if type != "all" else ["news", "events", "chats"]
 
     for search_type in search_types:
         if search_type == "news":
-            try:
-                raw = await search_svc.search(
-                    index="news",
-                    query=q,
-                    fields=_NEWS_FIELDS,
-                    size=limit,
-                    highlight=True,
-                )
-                hits = _format_hits(raw, "news", locale=locale)
-            except _SEARCH_UNAVAILABLE as exc:
-                logger.warning(
-                    "unified_search_es_unavailable",
-                    search_type="news",
-                    error_type=exc.__class__.__name__,
-                )
-                hits = []
-            results["news"] = await listing.keep_listed("news", hits)
+            news = await NewsRepository(db).search(q, english=english, limit=limit)
+            results["news"] = [_format_hit(hit, "news") for hit in news]
 
         elif search_type == "events":
-            try:
-                raw = await search_svc.search(
-                    index="events",
-                    query=q,
-                    fields=_EVENTS_FIELDS,
-                    size=limit,
-                    highlight=True,
-                )
-                hits = _format_hits(raw, "events", locale=locale)
-            except _SEARCH_UNAVAILABLE as exc:
-                logger.warning(
-                    "unified_search_es_unavailable",
-                    search_type="events",
-                    error_type=exc.__class__.__name__,
-                )
-                hits = []
-            results["events"] = await listing.keep_listed("events", hits)
+            events = await EventRepository(db).search(q, english=english, limit=limit)
+            results["events"] = [_format_hit(hit, "events") for hit in events]
 
         elif search_type == "chats":
             try:
@@ -153,56 +103,13 @@ def _format_chat(row: ChatSearchRow) -> dict[str, Any]:
     }
 
 
-def _format_hits(
-    raw: dict[str, Any], result_type: str, *, locale: str
-) -> list[dict[str, Any]]:
-    """Format Elasticsearch hits into a clean frontend-friendly structure."""
-    hits = raw.get("hits", [])
-    formatted: list[dict[str, Any]] = []
-    base_summary_field = "content" if result_type == "news" else "description"
-    prefer_en = locale == "en"
-
-    for hit in hits:
-        source = hit.get("source", {})
-        highlight = hit.get("highlights", {})
-        title = (
-            (source.get("title_en") or source.get("title", ""))
-            if prefer_en
-            else source.get("title", "")
-        )
-        summary_field = (
-            f"{base_summary_field}_en"
-            if prefer_en
-            and (
-                highlight.get(f"{base_summary_field}_en")
-                or source.get(f"{base_summary_field}_en")
-            )
-            else base_summary_field
-        )
-        formatted.append(
-            {
-                "id": hit.get("id", ""),
-                "type": result_type,
-                "title": title,
-                "summary": _get_highlight_or_field(highlight, source, summary_field),
-                "score": hit.get("score", 0),
-                "url": f"/{result_type}/{hit.get('id', '')}",
-            }
-        )
-
-    return formatted
-
-
-def _get_highlight_or_field(
-    highlight: dict[str, Any],
-    source: dict[str, Any],
-    field: str,
-) -> str:
-    """Return highlighted snippet if available, else first 200 chars of field."""
-    fragments = highlight.get(field)
-    if fragments:
-        return str(fragments[0])[:200]
-    value = source.get(field)
-    if isinstance(value, str):
-        return value[:200]
-    return ""
+def _format_hit(hit: SearchHit, result_type: str) -> dict[str, Any]:
+    """Shape a news item or an event for the SearchDialog."""
+    return {
+        "id": str(hit.id),
+        "type": result_type,
+        "title": hit.title,
+        "summary": hit.summary,
+        "score": hit.score,
+        "url": f"/{result_type}/{hit.id}",
+    }

@@ -23,6 +23,19 @@ from app.core.events import EventEmitterMixin
 from app.models.constraints import max_length_check
 from app.models.mixins import UserFK, UUID7PrimaryKeyMixin
 
+# The searched words (app/repositories/text_search.py): the title weighs most.
+# Migration 202612270020 holds the same expression.
+_SEARCH_VECTOR = " || ".join(
+    "setweight(to_tsvector('russian'::regconfig, "
+    f"translate(coalesce({column}, ''), 'ёЁ-', 'еЕ ')), '{weight}')"
+    for weight, columns in (
+        ("A", ("title", "title_en")),
+        ("B", ("location", "location_en", "event_type")),
+        ("C", ("description", "description_en", "about", "about_en")),
+    )
+    for column in columns
+)
+
 
 class Event(Base, EventEmitterMixin, UUID7PrimaryKeyMixin):
     __tablename__ = "events"
@@ -50,19 +63,7 @@ class Event(Base, EventEmitterMixin, UUID7PrimaryKeyMixin):
     )
     search_vector: Mapped[Any] = mapped_column(
         Text().with_variant(TSVECTOR(), "postgresql"),
-        Computed(
-            "to_tsvector('simple'::regconfig, "
-            "coalesce(title, ''::character varying)::text || ' '::text || "
-            "coalesce(description, ''::text) || ' '::text || "
-            "coalesce(location, ''::character varying)::text || ' '::text || "
-            "coalesce(title_en, ''::character varying)::text || ' '::text || "
-            "coalesce(description_en, ''::text) || ' '::text || "
-            "coalesce(location_en, ''::character varying)::text || ' '::text || "
-            "coalesce(about, ''::text) || ' '::text || "
-            "coalesce(about_en, ''::text) "
-            ")",
-            persisted=True,
-        ),
+        Computed(_SEARCH_VECTOR, persisted=True),
     )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),

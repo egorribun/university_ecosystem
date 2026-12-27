@@ -446,8 +446,9 @@ def test_repository_migrations_have_a_valid_fail_closed_downgrade_plan() -> None
         "202612220004_add_schedule_teacher_account.py",
         "202612220005_store_news_bodies_unescaped.py",
         "202612260001_drop_semantic_search_and_profile_cover.py",
+        "202612270020_search_news_and_events_in_postgresql.py",
     ]
-    assert plan.head_revision == "202612260001"
+    assert plan.head_revision == "202612270020"
     assert plan.safe_target == "202611020000"
     assert plan.boundary_revision == "202611020000"
     assert plan.boundary_parent == "base"
@@ -611,7 +612,7 @@ def test_baseline_adr_matches_current_plan_without_rewriting_historical_scope() 
     assert "There is no upgrade path from a pre-squash database." in normalized
     assert "a downgrade to base is refused." in normalized
     assert plan.safe_target == plan.boundary_revision == "202611020000"
-    assert plan.head_revision == "202612260001"
+    assert plan.head_revision == "202612270020"
     assert plan.boundary_parent == "base"
     assert plan.boundary_reason == BASELINE_BOUNDARY_REASON
     assert (
@@ -703,6 +704,7 @@ def test_baseline_is_the_only_rollback_barrier_in_the_current_graph() -> None:
         "202612220004",
         "202612220005",
         "202612260001",
+        "202612270020",
     ]
     (
         baseline,
@@ -714,6 +716,7 @@ def test_baseline_is_the_only_rollback_barrier_in_the_current_graph() -> None:
         devices,
         teacher,
         bodies,
+        cover,
         head,
     ) = metadata
     assert baseline.parents == ()
@@ -730,7 +733,9 @@ def test_baseline_is_the_only_rollback_barrier_in_the_current_graph() -> None:
     assert devices.parents == (drop.revision,)
     assert teacher.parents == (devices.revision,)
     assert bodies.parents == (teacher.revision,)
-    assert head.parents == (bodies.revision,)
+    assert cover.parents == (bodies.revision,)
+    assert cover.irreversible_reason is None
+    assert head.parents == (cover.revision,)
     assert head.irreversible_reason is None
     assert plan.head_revision == head.revision
     assert plan.safe_target == plan.boundary_revision == baseline.revision

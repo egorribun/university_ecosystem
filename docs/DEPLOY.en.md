@@ -522,6 +522,17 @@ reconciliation proof, and an explicit rollout applies the new values.
   `SHARE ROW EXCLUSIVE` lock on `users`; earlier instances keep working during and
   after the upgrade. Downgrade drops the table, so devices are unknown until their
   next sign-in; stop the upgraded application first.
+- For databases already at `202612260001`, apply `202612270020` before starting
+  the upgraded application. News and events are then searched in PostgreSQL. The
+  revision changes the generated `events.search_vector`, which rewrites `events`
+  and rebuilds its GIN index under an exclusive lock, adds `news.search_vector`
+  with the trigger `ue_search_vector` and fills it in batches of 500 rows. It
+  waits at most 10 seconds for a lock; run it again after a failure. The
+  migration role must not be filtered by row-level security. Previous instances
+  that are already running keep working (they cannot restart), but their event
+  search can miss word forms until they are replaced. Downgrade restores the
+  earlier event words and drops the news column;
+  stop the upgraded application first.
 - For databases already at `202612220005`, stop every instance of the previous
   release, apply `202612260001`, then start the new release. **This is not a
   rolling upgrade**, and starting the new instances first is not possible: the

@@ -578,7 +578,7 @@ async def test_main_feed_explicit_date_order_overrides_search_rank(
     rank_result = await db_session.execute(
         text("""
             SELECT id,
-                ts_rank(search_vector, plainto_tsquery('simple', :term)) AS score
+                ts_rank(search_vector, plainto_tsquery('russian', :term)) AS score
             FROM events WHERE id IN (:early_id, :late_id)
         """),
         {"term": term, "early_id": early_id, "late_id": late_id},

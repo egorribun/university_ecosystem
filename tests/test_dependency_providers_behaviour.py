@@ -19,7 +19,6 @@ from app.services.auth.login_service import LoginService
 from app.services.chat.creation_service import ChatCreationService
 from app.services.chat.query_service import ChatQueryService
 from app.services.news_service import NewsService
-from app.services.search_listing import SearchListingService
 from app.services.user_service import UserService
 
 
@@ -66,9 +65,6 @@ async def test_container_resolves_services_from_every_provider_and_overrides(
             )
             primary_chat_query = await request_container.get(ChatQueryService)
             assert isinstance(await request_container.get(CommandBus), CommandBus)
-            assert isinstance(
-                await request_container.get(SearchListingService), SearchListingService
-            )
 
             primary_session = await request_container.get(AsyncDatabaseSession)
             read_session = await request_container.get(
