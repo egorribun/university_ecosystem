@@ -455,7 +455,7 @@ def test_downgrade_and_upgrade_keep_the_records_and_say_what_was_lost(
 
     assert schema() == ("audit_chain_heads", "audit_chain_heads_guard", 3)
     report = stand.verify()
-    assert report.chain_failure is None
+    assert report.chain_failures == ()
     assert report.unmarked == 1
     assert stand.faults() == [("new", AuditHeadFault.MISSING)]
     with stand.login("ue_app") as connection:
@@ -470,10 +470,130 @@ def test_downgrade_and_upgrade_keep_the_records_and_say_what_was_lost(
     assert stand.marks() == {}
     assert stand.faults() == [("new", AuditHeadFault.MISSING)]
 
-    for chain in (("grade", "new"), ("grade", "old")):
+    # The marking step does not give a lost mark back either.
+    outcomes = [
         stand.commit(
             "ue_migrator",
-            lambda db, chain=chain: _SIGNER.mark_chain(db, chain, accept_missing=True),
+            lambda db, chain=chain: _SIGNER.mark_chain(db, chain),
         )
+        for chain in (("grade", "new"), ("grade", "old"))
+    ]
+    assert outcomes == [AuditMarkOutcome.MISSING, AuditMarkOutcome.MARKED]
+    assert stand.marks() == {"old": 1}
+
+
+def test_a_broken_record_hides_no_fault_of_another_chain(stand: _Stand) -> None:
+    for aggregate_id, count in (("g-1", 2), ("g-2", 3), ("g-3", 1)):
+        stand.commit("ue_app", lambda db, a=aggregate_id, n=count: _write(db, a, n))
+    with stand.login("ue_app") as connection:
+        earlier = connection.execute(
+            "SELECT last_sequence, last_hash, signature "
+            "FROM public.audit_chain_heads WHERE aggregate_id = 'g-3'"
+        ).fetchone()
+
+    async def append(db: AsyncSession) -> None:
+        await _SIGNER.record_domain_event(
+            db,
+            event_type="GRADE_ASSIGNED",
+            aggregate_type="grade",
+            aggregate_id="g-3",
+            payload={},
+            actor_id=None,
+            created_at=_AT,
+        )
+
+    stand.commit("ue_app", append)
+    with stand.login("ue_migrator") as owner:
+        owner.execute(
+            "UPDATE public.stored_events SET payload = '{}' "
+            "WHERE aggregate_id = 'g-1' AND sequence_number = 2"
+        )
+        owner.execute("DELETE FROM public.audit_chain_heads WHERE aggregate_id = 'g-2'")
+        owner.execute(
+            "UPDATE public.audit_chain_heads SET last_sequence = %s, "
+            "last_hash = %s, signature = %s WHERE aggregate_id = 'g-3'",
+            earlier,
+        )
+    stand.remove_record("g-2", 3)
+
+    report = stand.verify()
+
+    assert len(report.chain_failures) == 1
+    assert sorted(stand.faults()) == [
+        ("g-2", AuditHeadFault.MISSING),
+        ("g-3", AuditHeadFault.OUTDATED),
+    ]
+    outcomes = [
+        stand.commit(
+            "ue_migrator",
+            lambda db, a=aggregate_id: _SIGNER.mark_chain(db, ("grade", a)),
+        )
+        for aggregate_id in ("g-1", "g-2", "g-3")
+    ]
+    assert outcomes == [
+        AuditMarkOutcome.BROKEN,
+        AuditMarkOutcome.MISSING,
+        AuditMarkOutcome.SUSPECT,
+    ]
+
+
+def test_a_row_without_a_position_does_not_stop_the_audited_writes(
+    stand: _Stand,
+) -> None:
+    stand.commit("ue_app", lambda db: _write(db, "g-1", 2))
+    with stand.login("ue_app") as connection:
+        connection.execute(
+            "INSERT INTO public.stored_events (id, event_type, aggregate_type, "
+            "aggregate_id, payload, version, status, error_count, created_at) "
+            "VALUES (gen_random_uuid(), 'RAW', 'grade', 'g-1', '{}', 1, "
+            "'pending', 0, now())"
+        )
+
+    async def one(db: AsyncSession) -> None:
+        await _SIGNER.record_domain_event(
+            db,
+            event_type="GRADE_ASSIGNED",
+            aggregate_type="grade",
+            aggregate_id="g-1",
+            payload={},
+            actor_id=None,
+            created_at=_AT,
+        )
+
+    stand.commit("ue_app", one)
+
+    assert stand.marks() == {"g-1": 3}
+
+
+def test_marks_saved_before_a_downgrade_load_back_after_the_upgrade(
+    stand: _Stand, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The way back the runbook gives for a rolled-back release."""
+    stand.commit("ue_app", lambda db: _write(db, "kept", 2))
+    with stand.login("ue_migrator") as owner:
+        saved = owner.execute(
+            "SELECT aggregate_type, aggregate_id, last_sequence, last_hash, "
+            "signature FROM public.audit_chain_heads"
+        ).fetchall()
+    url = stand.url("ue_migrator")
+    monkeypatch.delenv("DATABASE_URL_FILE", raising=False)
+    monkeypatch.setenv("DATABASE_URL", url)
+    config = Config(str(ROOT / "alembic.ini"))
+    config.set_main_option("script_location", str(ROOT / "alembic"))
+    config.set_main_option("sqlalchemy.url", url)
+
+    try:
+        command.downgrade(config, "202612220005")
+    finally:
+        _upgrade_and_maintain(stand.server, stand.passwords["ue_migrator"], monkeypatch)
+    with stand.login("ue_migrator") as owner:
+        for mark in saved:
+            owner.execute(
+                "INSERT INTO public.audit_chain_heads (aggregate_type, "
+                "aggregate_id, last_sequence, last_hash, signature) "
+                "VALUES (%s, %s, %s, %s, %s)",
+                mark,
+            )
+
     assert stand.verify().is_valid
-    assert stand.marks() == {"new": 3, "old": 1}
+    assert stand.marks() == {"kept": 2}

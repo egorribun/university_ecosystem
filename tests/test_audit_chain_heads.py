@@ -356,7 +356,7 @@ async def test_a_chain_cut_at_the_end_is_reported(
     )
     report = await signer.verify_chains(db_session)
     # The records that are left link up: only the mark shows what is missing.
-    assert report.chain_failure is None
+    assert report.chain_failures == ()
     assert not report.is_valid
 
 
@@ -541,11 +541,57 @@ async def test_a_broken_record_is_reported_beside_the_marks(
 
     report = await signer.verify_chains(db_session)
 
-    assert report.chain_failure is not None
-    assert report.chain_failure[0] == str(tampered[0].id)
+    assert [event_id for event_id, _error in report.chain_failures] == [
+        str(tampered[0].id)
+    ]
     assert [problem.chain for problem in report.head_problems] == [other]
     valid, failed_id, _error = await signer.verify_chain_integrity(db_session)
     assert (valid, failed_id) == (False, str(tampered[0].id))
+
+
+@pytest.mark.parametrize("batch_size", [1, 1000])
+async def test_a_broken_chain_hides_no_fault_of_another(
+    db_session, signer: SecureAuditService, batch_size: int
+) -> None:
+    lost, rewound, second = ("schedule", "s-1"), ("schedule", "s-2"), ("x", "x-1")
+    tampered = await _write(signer, db_session, 2)
+    await _write(signer, db_session, 2, chain=lost)
+    await _write(signer, db_session, chain=rewound)
+    earlier = (await _marks(db_session))[rewound]
+    await _write(signer, db_session, chain=rewound)
+    also_tampered = await _write(signer, db_session, chain=second)
+    for record in (tampered[0], also_tampered[0]):
+        await db_session.execute(
+            update(StoredEvent)
+            .where(StoredEvent.id == record.id)
+            .values(payload={"score": 100})
+        )
+    await db_session.execute(
+        delete(AuditChainHead).where(AuditChainHead.aggregate_id.in_([lost[1], "g-1"]))
+    )
+    sequence, last_hash, signature = earlier
+    await _set_mark(
+        db_session,
+        rewound,
+        last_sequence=sequence,
+        last_hash=last_hash,
+        signature=signature,
+    )
+    db_session.expire_all()
+
+    report = await signer.verify_chains(db_session, batch_size=batch_size)
+
+    assert {event_id for event_id, _error in report.chain_failures} == {
+        str(tampered[0].id),
+        str(also_tampered[0].id),
+    }
+    assert sorted(
+        (problem.chain, problem.fault) for problem in report.head_problems
+    ) == [
+        (_CHAIN, AuditHeadFault.MISSING),
+        (lost, AuditHeadFault.MISSING),
+        (rewound, AuditHeadFault.OUTDATED),
+    ]
 
 
 # --- signing keys ---------------------------------------------------------------
@@ -598,20 +644,15 @@ async def test_marking_gives_old_chains_their_mark_once(
     assert await signer.mark_chain(db_session, _CHAIN) is AuditMarkOutcome.SUSPECT
 
 
-async def test_marking_does_not_replace_a_missing_mark_unless_told_to(
+async def test_marking_never_replaces_a_missing_mark(
     db_session, signer: SecureAuditService
 ) -> None:
-    events = await _write(signer, db_session, 2)
+    events = await _write(signer, db_session, 3)
     await db_session.execute(delete(AuditChainHead))
+    await _remove(db_session, events[-1])
 
     assert await signer.mark_chain(db_session, _CHAIN) is AuditMarkOutcome.MISSING
     assert await _marks(db_session) == {}
-
-    outcome = await signer.mark_chain(db_session, _CHAIN, accept_missing=True)
-
-    assert outcome is AuditMarkOutcome.MARKED
-    assert (await _marks(db_session))[_CHAIN][:2] == (2, events[-1].hash)
-    assert (await signer.verify_chains(db_session)).is_valid
 
 
 async def test_marking_skips_a_chain_that_does_not_verify(
