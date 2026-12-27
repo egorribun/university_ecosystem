@@ -162,8 +162,8 @@ body-limit scope and data-plane memory budget above, it needs a non-spoofable
 per-client rate and burst policy and a safe per-client connection policy, each
 covered by rendered contracts. No manual override exists. Route values continue
 to assign API/auth traffic to the Go Gateway, public JWKS to the backend,
-`/ws/ticket` to the Go Gateway, and `/ws/chat` to ws-hub. The backend GraphQL
-HTTP route is excluded from the MVP.
+`/ws/ticket` to the Go Gateway, and `/ws/chat` to ws-hub. The backend has no
+GraphQL route.
 
 This review uses the pinned [Envoy Gateway v1.9 request-buffering](https://gateway.envoyproxy.io/v1.9/tasks/traffic/request-buffering/),
 [local-rate-limit](https://gateway.envoyproxy.io/v1.9/tasks/traffic/local-rate-limit/),

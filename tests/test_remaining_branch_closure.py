@@ -218,46 +218,6 @@ def test_middleware_setup_skips_endpoint_when_parser_returns_none(monkeypatch):
     assert middleware.kwargs["endpoint_limits"] == ()
 
 
-@pytest.mark.asyncio
-async def test_graphql_context_ignores_bearer_payload_without_jti():
-    from app.graphql.schema import get_context
-
-    request = MagicMock()
-    request.app.dependency_overrides = {}
-    request.state.dishka_container.get = AsyncMock(return_value=MagicMock())
-    request.headers = {"Authorization": "Bearer token-without-jti"}
-
-    with (
-        patch("app.auth.security.decode_token", return_value={"sub": "user-123"}),
-        patch(
-            "app.services.auth.graphql_token_validator.GraphQLTokenValidator.validate"
-        ) as validate,
-    ):
-        async for context in get_context(request):
-            assert context.current_user is None
-        validate.assert_not_called()
-
-
-@pytest.mark.asyncio
-async def test_graphql_context_ignores_bearer_with_empty_payload():
-    from app.graphql.schema import get_context
-
-    request = MagicMock()
-    request.app.dependency_overrides = {}
-    request.state.dishka_container.get = AsyncMock(return_value=MagicMock())
-    request.headers = {"Authorization": "Bearer invalid-token"}
-
-    with (
-        patch("app.auth.security.decode_token", return_value=None),
-        patch(
-            "app.services.auth.graphql_token_validator.GraphQLTokenValidator.validate"
-        ) as validate,
-    ):
-        async for context in get_context(request):
-            assert context.current_user is None
-        validate.assert_not_called()
-
-
 def test_push_topics_resolves_settings_when_allowed_topics_omitted(monkeypatch):
     from app.services import push_topics as topics
 

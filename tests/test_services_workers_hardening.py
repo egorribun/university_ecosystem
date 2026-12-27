@@ -1,4 +1,4 @@
-"""TDD regression tests for services, workers and GraphQL fixes.
+"""TDD regression tests for services and workers fixes.
 
 Covers:
 - handle_chat_deleted validates IDs, sets evict_room=True & raise_on_failure=True
@@ -12,8 +12,6 @@ Covers:
 - ScheduleService time-order validation, UTC normalization, locked delete & actor_id
 - schedule_reminders acquires lock_notification_dedupe & outbox-only push (+ NotificationService)
 - DeadLetterQueue quarantined auth rows transition to FAILED without tripping circuit breaker
-- GraphQL gateway HMAC verification fails closed in staging/non-dev environments
-- GraphQLTokenValidator enforces active_session.user_id == user.id and catches SQLAlchemyError
 """
 
 from __future__ import annotations
@@ -37,7 +35,6 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from app.api import schedule as schedule_api
 from app.core.events import ChatDeleted, MessageSent
-from app.graphql import schema as graphql_schema
 from app.models.dead_letter import DeadLetterJob, JobStatus
 from app.models.enums import UserRole
 from app.models.quarantine import QuarantineReservation, QuarantineStorageScope
@@ -49,7 +46,6 @@ from app.services import (
     event_handlers,
     image_proxy,
 )
-from app.services.auth.graphql_token_validator import GraphQLTokenValidator
 from app.services.chat.command_service import ChatMaintenanceService
 from app.services.event_service import EventService
 from app.services.fraud_detection_service import FraudDetectionService
@@ -698,41 +694,3 @@ async def test_be_svc_015_dlq_quarantined_auth_job_marked_failed_without_trippin
     params = upd_stmt.compile().params
     assert params["status"] == JobStatus.FAILED.value
     assert params["next_retry_at"] is None
-
-
-def test_arch_015_graphql_gateway_hmac_fails_closed_in_staging(monkeypatch) -> None:
-    monkeypatch.setattr(
-        graphql_schema,
-        "settings",
-        SimpleNamespace(environment="staging", internal_hmac_secret=""),
-    )
-    req = SimpleNamespace(headers={}, query_params={})
-    with pytest.raises(HTTPException) as exc:
-        graphql_schema._verify_gateway_identity_signature(req, "u1", "s1", "")
-    assert exc.value.status_code == status.HTTP_401_UNAUTHORIZED
-
-
-@pytest.mark.asyncio
-async def test_be_svc_021_graphql_token_validator_checks_owner_and_catches_sqlalchemy() -> (
-    None
-):
-    session = AsyncMock()
-    validator = GraphQLTokenValidator(MagicMock(), session)
-
-    # Rejects when active_session.user_id != user.id
-    user_a = SimpleNamespace(id=uuid.uuid4(), is_active=True, mfa_epoch=0)
-    session_b = SimpleNamespace(
-        user_id=uuid.uuid4(),
-        expires_at=datetime.now(UTC) + timedelta(minutes=5),
-        mfa_epoch=0,
-        fingerprint_hash=None,
-    )
-    validator._redis_jti_check = AsyncMock(return_value=True)
-    validator._load_db_session = AsyncMock(return_value=session_b)
-    validator._load_user = AsyncMock(return_value=user_a)
-    assert await validator.validate(str(user_a.id), "jti-of-user-b") is None
-
-    # Catches SQLAlchemyError in _load_db_session and returns None (fail-closed)
-    session.execute.side_effect = OperationalError("SELECT 1", {}, Exception("db down"))
-    v2 = GraphQLTokenValidator(MagicMock(), session)
-    assert await v2._load_db_session("jti-db-err") is None

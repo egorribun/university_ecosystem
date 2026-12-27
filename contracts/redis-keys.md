@@ -163,27 +163,6 @@ It is never derived from a sliding session-cache TTL.
 
 ---
 
-### GraphQL Rate Limits
-
-The following Python GraphQL keys describe retained source only. They are not
-written by the MVP deployment: FastAPI does not mount `/graphql` and the Compose
-edge does not route it to the Python backend. See
-[ADR-046](../docs/adr/ADR-046-codebase-consolidation-audit.md#deliberately-kept).
-The retained Python GraphQL token validator is likewise not an active MVP
-revocation reader.
-
-| Key Pattern | TTL | Owner (write) | Readers | Purpose |
-|-------------|-----|---------------|---------|---------|
-| `gql:token_bucket:{user_id}` | `ttl` argument (current default 3600s) | Python `app/graphql/extensions.py` | Python (same module) | Authenticated GraphQL token bucket; Lua refreshes expiration on each request |
-| `gql:token_bucket:ip:{ip}` | `ttl` argument (current default 3600s) | Python `app/graphql/extensions.py` | Python (same module) | Anonymous GraphQL token bucket; Lua refreshes expiration on each request |
-| `gql:cost:{user_id}:{window_minute}` | 120s | Python `app/graphql/extensions.py` | Python (same module) | Per-user query-cost counter for a tumbling minute window |
-
-The token-bucket helper accepts a TTL argument; the retained Python GraphQL
-middleware uses its 3600-second default. Both limit families fall back to
-process-local state when Redis is unavailable.
-
----
-
 ### Security Event Store
 
 | Key Pattern | TTL / Bound | Owner (write) | Readers | Purpose |
