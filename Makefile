@@ -1,7 +1,7 @@
 FRONTEND_DIR := $(CURDIR)/frontend
 ENV_FILE ?= $(CURDIR)/.env
 
-.PHONY: install backend-install frontend-install lint lint-backend lint-frontend backend-test frontend-test test backend-typecheck frontend-typecheck frontend-build frontend-dev backend-serve generate-api alembic-check compose-lint docker-build docker-up docker-down coverage test-quick clean go-test go-coverage go-test-gates helm-lint docker-lint sbom-local db-validate pre-commit-all renovate-config-validate test-trace-driven fast-preflight
+.PHONY: install backend-install frontend-install lint lint-backend lint-frontend backend-test frontend-test test backend-typecheck frontend-typecheck frontend-build frontend-dev backend-serve generate-api alembic-check compose-lint docker-build docker-up docker-down coverage test-quick clean go-test go-coverage go-test-gates helm-lint docker-lint sbom-local db-validate pre-commit-all test-trace-driven fast-preflight
 
 install: backend-install frontend-install
 
@@ -55,7 +55,6 @@ go-test:
 	cd services/gateway && go test -race ./...
 	cd services/file-processor && go test -race ./...
 	cd services/ws-hub && go test -race ./...
-	cd services/cmd/uni-cli && go test -race ./...
 	cd services/pkg/logging && go test -race ./...
 	cd services/pkg/spiffe && go test -race ./...
 	cd services/pkg/spicedb && go test -race ./...
@@ -67,7 +66,7 @@ go-coverage:
 # Runs each module's test suite with -coverprofile=coverage.out so the output
 # interoperates directly with scripts/go-coverage-report.ps1 (`make go-coverage`).
 go-test-gates:
-	@for dir in services/gateway services/ws-hub services/file-processor services/cmd/uni-cli services/pkg/logging services/pkg/spiffe services/pkg/spicedb; do \
+	@for dir in services/gateway services/ws-hub services/file-processor services/pkg/logging services/pkg/spiffe services/pkg/spicedb; do \
 		echo "=== $$dir coverage gate ==="; \
 		(cd "$$dir" && go test -race ./... -coverprofile=coverage.out -covermode=atomic) || exit 1; \
 		go tool cover -func="$$dir/coverage.out" | tail -1; \
@@ -195,9 +194,6 @@ db-validate:  ## Validate the MVP baseline (upgrade head, then schema drift chec
 
 pre-commit-all:  ## Run pre-commit on all files (slow but thorough)
 	pre-commit run --all-files
-
-renovate-config-validate:
-	pre-commit run renovate-config-validator --all-files
 
 # Development mode - run backend and frontend
 dev:

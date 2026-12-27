@@ -86,6 +86,8 @@ Compose path. No runnable Compose file references a MinIO image.
   CronJob uploads with rclone instead of `mc` since `ee90ce97e`.
 - Renovate keeps the SeaweedFS image on the manual-review schedule that
   previously covered the MinIO images.
+  Superseded on 2026-12-26: Renovate was removed, so the image is updated by
+  hand.
 
 ## Alternatives considered
 

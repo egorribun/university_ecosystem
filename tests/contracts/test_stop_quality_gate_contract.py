@@ -28,7 +28,6 @@ GO_MODULES = (
     "gateway",
     "ws-hub",
     "file-processor",
-    "cmd/uni-cli",
     "pkg/logging",
     "pkg/spiffe",
     "pkg/spicedb",

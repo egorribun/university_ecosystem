@@ -2,12 +2,12 @@
 
 Routine PyPI releases must remain outside the seven-day maturity window. Use this
 procedure only when a confirmed advisory requires a fixed release sooner. It keeps
-the security Renovate alert visible immediately, but the resulting PR must not
-automerge.
+the Dependabot security alert visible immediately; do not enable auto-merge for the
+resulting pull request.
 
-Renovate expresses this sole immediate-security path through
-`vulnerabilityAlerts` with `minimumReleaseAge: null` and `prCreation: immediate`;
-all routine package rules retain the seven-day maturity window.
+Dependabot security updates are this sole immediate-security path: the seven-day
+`cooldown` in `.github/dependabot.yml` delays version updates only, so every
+routine update keeps the maturity window.
 
 ## Required approval record
 

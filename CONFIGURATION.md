@@ -571,7 +571,7 @@ precedence over the unprefixed name.
 | `GATEWAY_H3_PORT` | HTTP/3 listen port on the gateway. | `8443` |
 | `GATEWAY_H3_ALT_SVC_MAX_AGE` | `Alt-Svc` max-age advertised for HTTP/3, in seconds. | `2592000` |
 | `GATEWAY_TRUSTED_PROXIES` | Comma-separated proxy addresses whose forwarded client IP is trusted. Production Compose requires it (Caddy's address on the `public` network); unset, every user would share one rate-limit bucket. | Unset (no trusted proxies) |
-| `ALLOWED_ORIGINS` | Comma-separated browser origins accepted by the gateway for CORS and by `ws-hub` for WebSocket/WebTransport upgrade `Origin` allow-listing (exact string match; non-empty `Origin` headers outside `ALLOWED_ORIGINS` and `WS_ALLOWED_ORIGINS` are rejected). | Gateway: `http://localhost:3000,http://localhost:5173`; ws-hub: `http://localhost,http://localhost:80,http://localhost:3000,http://localhost:5173` |
+| `ALLOWED_ORIGINS` | Comma-separated browser origins accepted by the gateway for CORS and by `ws-hub` for WebSocket upgrade `Origin` allow-listing (exact string match; non-empty `Origin` headers outside `ALLOWED_ORIGINS` and `WS_ALLOWED_ORIGINS` are rejected). | Gateway: `http://localhost:3000,http://localhost:5173`; ws-hub: `http://localhost,http://localhost:80,http://localhost:3000,http://localhost:5173` |
 | `APP_VERSION` | Version label reported by the gateway; the backend also accepts it as an alias for `SERVICE_VERSION`. | `unknown` (Go gateway); Empty (backend, same as `SERVICE_VERSION`) |
 | `VITE_ENVIRONMENT` | Environment name the gateway and ws-hub read for their runtime mode (`development`, `staging` or `production`). Production Compose sets `production` on both; the gateway then requires TLS for gRPC and OTLP, and ws-hub requires `INTERNAL_AUTH_TOKEN`. | `development` |
 | `GIN_MODE` | Gin mode; the gateway switches to test mode when it is `test`. Read, not set by operators in production. | Unset |
@@ -611,9 +611,7 @@ precedence over the unprefixed name.
 | `WS_NATS_INACTIVE_THRESHOLD_SECONDS` | ws-hub ephemeral consumer inactive threshold in seconds. Must be an integer from 60 through 86400. Helm mirrors these four keys under `wsHub.config.natsConsumer`. | `300` |
 | `ENABLE_JETSTREAM` | Enables JetStream consumers in ws-hub. | `true` |
 | `WS_HUB_PORT` | ws-hub HTTP and WebSocket listen port. | `8081` |
-| `WS_HUB_WT_PORT` | ws-hub WebTransport port; falls back to `WT_PORT`. | `8443` |
-| `WT_PORT` | Fallback WebTransport port when `WS_HUB_WT_PORT` is unset. | `8443` |
-| `WS_ALLOWED_ORIGINS` | Comma-separated additional browser origins accepted (exact string match) for WebSocket/WebTransport upgrades in addition to `ALLOWED_ORIGINS` (requests without an `Origin` header are permitted; `ws-hub` does not perform an implicit same-origin check). | Unset (none added) |
+| `WS_ALLOWED_ORIGINS` | Comma-separated additional browser origins accepted (exact string match) for WebSocket upgrades in addition to `ALLOWED_ORIGINS` (requests without an `Origin` header are permitted; `ws-hub` does not perform an implicit same-origin check). | Unset (none added) |
 | `WS_HUB_MAX_CLIENTS` | Maximum concurrent WebSocket clients per ws-hub process. | `10000` |
 | `WS_UPGRADE_RATE_PER_MINUTE` | WebSocket upgrades allowed per client IP (`{http.request.remote.host}`, the socket peer address) per minute at the Caddy edge and in ws-hub, also the ws-hub burst. Clients behind one NAT share it. | `120` |
 | `WS_SEND_BUFFER_SIZE` | Per-client outbound frame buffer size. | `256` |
@@ -634,9 +632,8 @@ precedence over the unprefixed name.
 | `FP_NATS_URL` | file-processor NATS URL (`_FILE` supported). | `nats://nats:4222` |
 | `FP_PROCESSING_CAPABILITY_SECRET` | file-processor secret that verifies processing capabilities (`_FILE` supported); validated in staging and production. | Unset |
 | `FP_REVOCATION_REDIS_URL` | file-processor revocation Redis URL (`_FILE` supported). | Unset |
-| `FP_SCHEMA_PATH` | Path to a GraphQL schema file that replaces the bundled `schema.graphql`. | Unset (bundled schema) |
 | `FP_GRPC_PORT` | file-processor gRPC listen port. | `50051` |
-| `FP_GRAPHQL_PORT` | file-processor GraphQL listen port. | `8080` |
+| `FP_METRICS_PORT` | Port of the file-processor HTTP listener, which serves `/metrics`. | `8080` |
 | `FP_TEMPORAL_HOST` | Temporal server address. | `temporal:7233` |
 | `FP_TEMPORAL_TLS_DISABLED` | Disables TLS for the local Temporal connection; staging and production require `false`. | `true` |
 | `FP_TEMPORAL_API_KEY_FILE` | Path to the Temporal service token file. | Unset |
@@ -652,7 +649,7 @@ precedence over the unprefixed name.
 | `FP_RSA_PUBLIC_KEY_PEM` | Inline RSA public key for JWT verification. | Unset |
 | `FP_RSA_PUBLIC_KEY_FILE` | Path to an RSA public key for JWT verification. | Unset |
 | `FP_SENTRY_DSN` | Sentry DSN for the file-processor. | Unset |
-| `FP_ENVIRONMENT` | Runtime mode: development, test, testing, staging or production. GraphQL introspection is answered only in `development`; every other mode rejects it. | `development` |
+| `FP_ENVIRONMENT` | Runtime mode: development, test, testing, staging or production. | `development` |
 | `FP_OTLP_ENDPOINT` | OpenTelemetry collector gRPC endpoint. | `tempo:4317` |
 | `FP_OTLP_INSECURE` | Disables TLS for the OpenTelemetry exporter; staging and production require `false`. | `true` |
 | `FP_SPIFFE_ENABLED` | Enables SPIFFE identity on the gRPC listener. | `false` |

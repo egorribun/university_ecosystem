@@ -36,10 +36,6 @@ jobs:
             coverage-threshold: 100
             coverage-component: go-ws-hub
             coverage-canonical-path: artifacts/coverage/go/ws-hub/coverage.out
-          - service-directory: services/cmd/uni-cli
-            coverage-threshold: 100
-            coverage-component: go-shared-fragment
-            coverage-canonical-path: artifacts/coverage/go/shared-inputs/uni-cli/coverage.out
           - service-directory: services/pkg/logging
             coverage-threshold: 100
             coverage-component: go-shared-fragment

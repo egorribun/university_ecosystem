@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import os
 import shutil
 import sys
@@ -82,19 +81,12 @@ def test_workflow_permissions_are_least_privilege_without_read_all() -> None:
             )
 
 
-def test_auto_merge_and_renovate_policy_alignment() -> None:
+def test_auto_merge_workflow_does_not_check_out_pull_request_code() -> None:
     workflow = _load_workflow("auto-merge-patches.yml")
     steps = workflow["jobs"]["auto-merge"]["steps"]
     assert not any(
         str(step.get("uses", "")).startswith("actions/checkout@") for step in steps
     )
-
-    renovate = json.loads(_read("renovate.json"))
-    assert renovate["baseBranchPatterns"] == ["egorribun"]
-    assert renovate["automergeStrategy"] == "merge"
-    for rule in renovate["packageRules"]:
-        if "automergeStrategy" in rule:
-            assert rule["automergeStrategy"] == "merge"
 
 
 def test_secret_strength_checks_yaml_list_syntax_and_unset_directives(
@@ -459,7 +451,6 @@ def test_go_and_python_workflows_and_hygiene_contracts() -> None:
         "services/pkg/logging",
         "services/pkg/spicedb",
         "services/pkg/spiffe",
-        "services/cmd/uni-cli",
         "services/caddy",
     ):
         assert mod in nilaway_run
@@ -474,7 +465,6 @@ def test_go_and_python_workflows_and_hygiene_contracts() -> None:
         "pkg/logging",
         "pkg/spicedb",
         "pkg/spiffe",
-        "cmd/uni-cli",
         "caddy",
     } <= set(lint_services)
     assert (

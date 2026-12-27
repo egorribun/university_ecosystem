@@ -45,7 +45,6 @@ If you discover a vulnerability, do not publish technical details in an issue, p
   - Message types are strictly validated at boundary via `allowedMessageTypes` map.
 - **File Processor Path Traversal Guards**:
   - `sourceKey` and `destKey` path traversal inputs are rejected at gRPC boundary with length capped to 1024 bytes.
-  - GraphQL depth limit (10) and query timeout (30s) enforced.
 - **Tenant Identity Trust Boundary**:
   - Unsigned `X-Tenant-ID` and gRPC metadata are never tenant authority. Gateway assertions bind `user_id:session_id:tenant_id` with HMAC; Go services derive tenant context from a verified JWT claim.
   - In the configured single-organization MVP mode ([ADR-053](docs/adr/ADR-053-operator-scoped-mvp-authentication.md)), the operator sets `MVP_TENANT_ID` to an existing active tenant. After credential verification and any required MFA verification, session issuance locks the stored user row and derives the `tenant_id` claim from `users.tenant_id`; null or foreign membership is rejected and caller-supplied claim overrides are not authoritative.

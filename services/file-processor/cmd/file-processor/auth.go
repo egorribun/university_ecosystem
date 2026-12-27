@@ -1,10 +1,8 @@
 package main
 
-// Authentication for every file-processor ingress lives in this file.  HTTP
-// GraphQL and gRPC must not grow subtly different JWT policies: a token that
-// reaches one transport is validated by exactly the same algorithm, claim,
-// activity and session-revocation contract before any user identity enters a
-// request context.
+// Authentication of the file-processor gRPC ingress lives in this file. A token
+// is validated by the algorithm, claim, activity and session-revocation
+// contract before any user identity enters a request context.
 
 import (
 	"context"
@@ -221,7 +219,7 @@ func validJWTString(value string, maxLen int) bool {
 	return value != "" && len(value) <= maxLen && strings.TrimSpace(value) == value && utf8.ValidString(value) && !strings.ContainsRune(value, '\x00')
 }
 
-// parseAndValidateJWT is the sole JWT verifier used by both transport paths.
+// parseAndValidateJWT is the sole JWT verifier.
 // It intentionally performs application claim checks after the library's
 // signature/time/audience/issuer checks so synthetic or partially-populated
 // claims cannot establish an identity context.

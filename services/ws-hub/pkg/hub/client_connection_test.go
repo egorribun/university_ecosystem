@@ -75,10 +75,6 @@ func (s *recordingSession) RemoteAddr() net.Addr {
 	return &net.TCPAddr{}
 }
 
-func (s *recordingSession) TransportType() string {
-	return "test"
-}
-
 func TestClientSetupConnection_ConfiguresReadLimitAndPongRefresh(t *testing.T) {
 	h := setupTestHub()
 	session := &recordingSession{}

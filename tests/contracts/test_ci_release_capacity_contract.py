@@ -228,7 +228,7 @@ def test_high_fanout_lanes_are_bounded_without_reducing_matrix_cardinality() -> 
     }
     expected_cardinality = {
         "backend-tests": 4,
-        "go-tests": 7,
+        "go-tests": 6,
     }
     for job_name, cap in expected_pr_caps.items():
         strategy = ci_jobs[job_name]["strategy"]

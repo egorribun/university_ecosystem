@@ -2,12 +2,9 @@ package main
 
 // Coverage tests (testing session 9) for the pure auth helpers in main.go:
 // parseRSAPublicKey, jwtKeyFunc (FIX-ALG-01 algorithm-confusion guards),
-// httpJWTMiddlewareWithOptions (incl. the FIX-ALG-02 downgrade pre-check),
 // authFuncWithOptions (gRPC metadata path) and the setupGRPCServer smoke.
 //
-// ⛔ setupGraphQLServer is deliberately NOT called (os.ReadFile of
-// schema.graphql relative to cwd + os.Exit(1) on failure); connectTemporal /
-// startNatsSubscriber / runServers need live infrastructure.
+// connectTemporal / startNatsSubscriber / runServers need live infrastructure.
 
 import (
 	"context"
@@ -18,8 +15,6 @@ import (
 	"crypto/x509"
 	"encoding/pem"
 	"log/slog"
-	"net/http"
-	"net/http/httptest"
 	"os"
 	"testing"
 	"time"
@@ -175,152 +170,6 @@ func TestJWTKeyFunc_AlgorithmMatrix(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// httpJWTMiddlewareWithOptions
-// ---------------------------------------------------------------------------
-
-func runMiddleware(t *testing.T, secret string, rsaPub *rsa.PublicKey, authHeader string) (*httptest.ResponseRecorder, *string) {
-	t.Helper()
-	var capturedSub *string
-	next := http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
-		if sub, ok := r.Context().Value(userIDKey).(string); ok {
-			capturedSub = &sub
-		}
-	})
-	handler := httpJWTMiddlewareWithOptions(secret, rsaPub, testLogger(), jwtAuthOptions{RequireRS256: rsaPub != nil}, next)
-	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/graphql", nil)
-	if authHeader != "" {
-		req.Header.Set("Authorization", authHeader)
-	}
-	rec := httptest.NewRecorder()
-	handler.ServeHTTP(rec, req)
-	return rec, capturedSub
-}
-
-func TestHTTPJWTMiddleware_MissingOrMalformedHeader(t *testing.T) {
-	rec, _ := runMiddleware(t, "secret", nil, "")
-	assert.Equal(t, http.StatusUnauthorized, rec.Code)
-
-	rec, _ = runMiddleware(t, "secret", nil, "Token abc")
-	assert.Equal(t, http.StatusUnauthorized, rec.Code)
-}
-
-func TestHTTPJWTMiddleware_DowngradeRejectedWhenRS256Configured(t *testing.T) {
-	rsaKey := generateRSAKey(t)
-	hs := signedToken(t, jwt.SigningMethodHS256, []byte("secret"), jwt.MapClaims{"sub": "u"})
-	rec, _ := runMiddleware(t, "secret", &rsaKey.PublicKey, "Bearer "+hs)
-	assert.Equal(t, http.StatusUnauthorized, rec.Code)
-}
-
-func TestHTTPJWTMiddleware_DowngradeRejectedWhenRequireRS256WithoutStaticKey(t *testing.T) {
-	hs := signedToken(t, jwt.SigningMethodHS256, []byte("secret"), jwt.MapClaims{"sub": "u"})
-	handler := httpJWTMiddlewareWithOptions("secret", nil, testLogger(), jwtAuthOptions{RequireRS256: true}, http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
-		t.Fatal("downgraded HS256 token reached downstream handler")
-	}))
-	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/graphql", nil)
-	req.Header.Set("Authorization", "Bearer "+hs)
-	rec := httptest.NewRecorder()
-	handler.ServeHTTP(rec, req)
-	assert.Equal(t, http.StatusUnauthorized, rec.Code)
-}
-
-func TestHTTPJWTMiddleware_ValidRS256SetsUserContext(t *testing.T) {
-	rsaKey := generateRSAKey(t)
-	rs := signedToken(t, jwt.SigningMethodRS256, rsaKey, validAuthClaims("user-42", "session-rs"))
-	rec, sub := runMiddleware(t, "", &rsaKey.PublicKey, "Bearer "+rs)
-	assert.Equal(t, http.StatusOK, rec.Code)
-	require.NotNil(t, sub)
-	assert.Equal(t, "user-42", *sub)
-}
-
-func TestHTTPJWTMiddleware_ValidHS256WhenNoRSA(t *testing.T) {
-	hs := signedToken(t, jwt.SigningMethodHS256, []byte("hmac-secret"), validAuthClaims("user-h", "session-h"))
-	rec, sub := runMiddleware(t, "hmac-secret", nil, "Bearer "+hs)
-	assert.Equal(t, http.StatusOK, rec.Code)
-	require.NotNil(t, sub)
-	assert.Equal(t, "user-h", *sub)
-}
-
-func TestHTTPJWTMiddleware_InvalidSignatureRejected(t *testing.T) {
-	hs := signedToken(t, jwt.SigningMethodHS256, []byte("wrong-secret"), jwt.MapClaims{"sub": "u"})
-	rec, _ := runMiddleware(t, "right-secret", nil, "Bearer "+hs)
-	assert.Equal(t, http.StatusUnauthorized, rec.Code)
-}
-
-func TestHTTPJWTMiddleware_NonMapClaimsAreRejected(t *testing.T) {
-	oldParseJWT := parseJWTFunc
-	t.Cleanup(func() { parseJWTFunc = oldParseJWT })
-	parseJWTFunc = func(string, jwt.Keyfunc, ...jwt.ParserOption) (*jwt.Token, error) {
-		return &jwt.Token{Claims: &jwt.RegisteredClaims{}, Valid: true}, nil
-	}
-
-	rec, _ := runMiddleware(t, "test-secret", nil, "Bearer synthetic")
-	assert.Equal(t, http.StatusUnauthorized, rec.Code)
-}
-
-// Synthetic tenant claims specify the trust rule for a future authoritative
-// issuer. The current Python login issuer intentionally emits no tenant scope.
-func TestHTTPJWTMiddleware_TenantContextUsesSignedClaimOnly(t *testing.T) {
-	token := signedToken(t, jwt.SigningMethodHS256, []byte("hmac-secret"), jwt.MapClaims{
-		"sub":       "tenant-user",
-		"tenant_id": "claim-tenant",
-		"jti":       "tenant-session",
-		"aud":       defaultJWTAudience,
-		"iat":       time.Now().UTC().Add(-time.Minute).Unix(),
-		"exp":       time.Now().UTC().Add(time.Hour).Unix(),
-		"is_active": true,
-	})
-
-	for _, tc := range []struct {
-		name       string
-		header     string
-		wantTenant string
-	}{
-		{name: "forged header cannot override claim", header: "header-tenant", wantTenant: "claim-tenant"},
-		{name: "claim is used without header", wantTenant: "claim-tenant"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			var tenant string
-			next := http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
-				tenant, _ = r.Context().Value(tenantIDKey).(string)
-			})
-			handler := httpJWTMiddlewareWithOptions("hmac-secret", nil, testLogger(), jwtAuthOptions{}, next)
-			req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/graphql", nil)
-			if tc.header != "" {
-				req.Header.Set("X-Tenant-ID", tc.header)
-			}
-			req.Header.Set("Authorization", "Bearer "+token)
-			rec := httptest.NewRecorder()
-
-			handler.ServeHTTP(rec, req)
-			assert.Equal(t, http.StatusOK, rec.Code)
-			assert.Equal(t, tc.wantTenant, tenant)
-		})
-	}
-
-	t.Run("forged header without claim is ignored", func(t *testing.T) {
-		claimlessToken := signedToken(
-			t,
-			jwt.SigningMethodHS256,
-			[]byte("hmac-secret"),
-			validAuthClaims("tenant-user", "tenant-session-no-tenant"),
-		)
-		var tenant string
-		next := http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
-			tenant, _ = r.Context().Value(tenantIDKey).(string)
-		})
-		handler := httpJWTMiddlewareWithOptions("hmac-secret", nil, testLogger(), jwtAuthOptions{}, next)
-		req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/graphql", nil)
-		req.Header.Set("Authorization", "Bearer "+claimlessToken)
-		req.Header.Set("X-Tenant-ID", "forged-header-tenant")
-		rec := httptest.NewRecorder()
-
-		handler.ServeHTTP(rec, req)
-		assert.Equal(t, http.StatusOK, rec.Code)
-		assert.Empty(t, tenant)
-	})
-}
-
-// ---------------------------------------------------------------------------
 // authFuncWithOptions — gRPC metadata path
 // ---------------------------------------------------------------------------
 
@@ -339,6 +188,36 @@ func TestAuthFunc_ValidTokenPutsSubInContext(t *testing.T) {
 }
 
 // As above, this exercises verifier behavior, not current token minting.
+// A token signed with the HMAC secret must not pass once RS256 is required,
+// with a static public key and without one.
+func TestAuthFunc_DowngradeRejectedWhenRS256Required(t *testing.T) {
+	rsaKey := generateRSAKey(t)
+	hs := signedToken(t, jwt.SigningMethodHS256, []byte("secret"), validAuthClaims("u", "session-down"))
+
+	for _, tc := range []struct {
+		name string
+		key  *rsa.PublicKey
+	}{
+		{name: "static public key", key: &rsaKey.PublicKey},
+		{name: "no static public key"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx, err := authFuncWithOptions("secret", tc.key, testLogger(), jwtAuthOptions{RequireRS256: true})(metadataCtx(hs))
+			require.Equal(t, codes.Unauthenticated, status.Code(err))
+			require.Nil(t, ctx)
+		})
+	}
+}
+
+func TestAuthFunc_ValidRS256PutsSubInContext(t *testing.T) {
+	rsaKey := generateRSAKey(t)
+	rs := signedToken(t, jwt.SigningMethodRS256, rsaKey, validAuthClaims("user-42", "session-rs"))
+
+	ctx, err := authFuncWithOptions("", &rsaKey.PublicKey, testLogger(), jwtAuthOptions{RequireRS256: true})(metadataCtx(rs))
+	require.NoError(t, err)
+	assert.Equal(t, "user-42", ctx.Value(userIDKey))
+}
+
 func TestAuthFunc_TenantContextUsesSignedClaimOnly(t *testing.T) {
 	fn := authFuncWithOptions("grpc-secret", nil, testLogger(), jwtAuthOptions{})
 	token := signedToken(t, jwt.SigningMethodHS256, []byte("grpc-secret"), jwt.MapClaims{

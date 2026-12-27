@@ -944,8 +944,7 @@ func setupRouter(cfg *config.Config, logger *slog.Logger, grpcConn *grpc.ClientC
 	internalSecret := []byte(cfg.InternalHMACSecret)
 	proxyFn := handlers.ProxyHandler(proxy, internalSecret)
 
-	// ws-hub Reverse Proxy configuration (handles /ws and /ws/*; WebTransport
-	// runs over HTTP/3 QUIC directly on ws-hub:8443/wt rather than HTTP/1.1).
+	// ws-hub Reverse Proxy configuration (handles /ws and /ws/*).
 	wsProxy := httputil.NewSingleHostReverseProxy(wsHubURL)
 	wsProxy.Transport = wsProxyTransport
 	wsProxy.ErrorHandler = func(w http.ResponseWriter, r *http.Request, err error) {
@@ -1197,10 +1196,9 @@ func startH3Server(wg *sync.WaitGroup, cfg *config.Config, router *gin.Engine, l
 	// so without this one the client would take that half for the whole.
 	abortsLikeHTTP := &http.Server{ReadHeaderTimeout: 5 * time.Second}
 	h3Server := &http3.Server{
-		Addr:            h3Addr,
-		Handler:         router,
-		TLSConfig:       http3.ConfigureTLSConfig(tlsConfig),
-		EnableDatagrams: true,
+		Addr:      h3Addr,
+		Handler:   router,
+		TLSConfig: http3.ConfigureTLSConfig(tlsConfig),
 		ConnContext: func(ctx context.Context, _ *quic.Conn) context.Context {
 			return context.WithValue(ctx, http.ServerContextKey, abortsLikeHTTP)
 		},
