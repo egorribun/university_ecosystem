@@ -382,6 +382,22 @@ describe("EventDetailEditDialog", () => {
     }
   })
 
+  it("closes on the server's answer, not on the lists being fetched again", async () => {
+    const user = userEvent.setup()
+    const onClose = vi.fn()
+    const onSuccess = vi.fn()
+    const { client } = renderDialog({ ...baseProps, onClose, onSuccess })
+    // A refetch pauses when the connection drops after the save, and never settles.
+    const invalidate = vi.spyOn(client, "invalidateQueries").mockReturnValue(new Promise(() => {}))
+
+    await user.click(screen.getByRole("button", { name: "common:buttons.save" }))
+
+    await waitFor(() => expect(onClose).toHaveBeenCalledOnce())
+    expect(onSuccess).toHaveBeenCalledWith("events:card.messages.saveSuccess")
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ["events", "detail", baseEvent.id] })
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ["events", "list"] })
+  })
+
   it("uploads a replacement image and revokes its preview URL on close", async () => {
     const user = userEvent.setup()
     const createObjectUrl = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:preview")

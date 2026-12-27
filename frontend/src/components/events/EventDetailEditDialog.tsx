@@ -170,8 +170,9 @@ export function EventDetailEditDialog({
         update.ends_at = next.ends_at
       }
       await api.patch(`/events/${event.id}`, update, { headers: ifMatch(opened.version) })
-      await queryClient.invalidateQueries({ queryKey: ["events", "detail", event.id] })
-      await queryClient.invalidateQueries({ queryKey: ["events", "list"] })
+      // Not awaited: saved is saved, and a refetch may wait for the connection.
+      void queryClient.invalidateQueries({ queryKey: ["events", "detail", event.id] })
+      void queryClient.invalidateQueries({ queryKey: ["events", "list"] })
       void invalidateDashboardEvents(queryClient)
 
       onSuccess(t("events:card.messages.saveSuccess"))

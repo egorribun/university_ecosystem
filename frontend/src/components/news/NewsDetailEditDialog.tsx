@@ -280,7 +280,8 @@ export function NewsDetailEditDialog({
         )
       )
       queryClient.setQueryData(["news", newsId, language], data)
-      await telemetryContext.run(() =>
+      // Not awaited: saved is saved, and a refetch may wait for the connection.
+      void telemetryContext.run(() =>
         Promise.all([
           queryClient.invalidateQueries({ queryKey: ["news", newsId] }),
           queryClient.invalidateQueries({ queryKey: ["news", "list"] }),
