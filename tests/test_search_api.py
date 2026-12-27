@@ -180,3 +180,32 @@ async def test_a_failed_search_is_an_error_and_not_an_empty_group(search_http, k
 
     with pytest.raises(OperationalError):
         await search_http(database, q="session", type=kind)
+
+
+@pytest.mark.asyncio
+async def test_the_longest_search_is_answered(search_http, content):
+    # 256 characters, the most that is accepted: 128 words.
+    typed = ("session " + "z " * 124).ljust(256, "z")
+
+    response = await search_http(content, q=typed, type="all")
+
+    assert response.status_code == 200
+    assert [hit["id"] for hit in response.json()["results"]["news"]] == [str(_NEWS)]
+    assert [hit["id"] for hit in response.json()["results"]["events"]] == [str(_EVENT)]
+
+
+@pytest.mark.asyncio
+async def test_the_events_page_search_takes_any_number_of_words(
+    async_client: AsyncClient, content
+):
+    # The events page sends what was typed or pasted: no length limit.
+    user = MagicMock(spec=models.User)
+    user.id = uuid.uuid4()
+    user.role = "student"
+    app.dependency_overrides[get_current_user_from_dishka] = lambda: user
+    await content.commit()
+
+    response = await async_client.get("/events", params={"search": "session " * 3000})
+
+    assert response.status_code == 200
+    assert [row["id"] for row in response.json()["items"]] == [str(_EVENT)]

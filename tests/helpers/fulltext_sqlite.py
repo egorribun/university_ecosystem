@@ -112,7 +112,7 @@ def _compile_binary(element: Any, compiler: Any, **kwargs: Any) -> str:
 async def fulltext_stand_ins(session: AsyncSession) -> AsyncIterator[AsyncSession]:
     """Let ``session`` (SQLite) run the search SQL until the block ends."""
 
-    def install(driver: Any, _record: Any = None) -> None:
+    def install(driver: Any, *_pool: Any) -> None:
         for name, arguments, function in _FUNCTIONS:
             driver.create_function(name, arguments, function)
 
@@ -120,9 +120,10 @@ async def fulltext_stand_ins(session: AsyncSession) -> AsyncIterator[AsyncSessio
     connection = await session.connection()
     await connection.run_sync(lambda conn: install(conn.connection.dbapi_connection))
     engine = session.bind.sync_engine
-    event.listen(engine, "connect", install)
+    # On checkout: a connection that was pooled before is served too.
+    event.listen(engine, "checkout", install)
     try:
         yield session
     finally:
-        event.remove(engine, "connect", install)
+        event.remove(engine, "checkout", install)
         deregister(BinaryExpression)

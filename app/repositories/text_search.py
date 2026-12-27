@@ -18,7 +18,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from sqlalchemy import false, func, literal, literal_column, or_, select
-from sqlalchemy.sql.elements import ColumnElement, Grouping
+from sqlalchemy.sql.elements import ColumnElement
 
 from app.core.protocols import AsyncDatabaseSession
 from app.repositories.base import BaseRepository
@@ -66,6 +66,28 @@ def _word_query(word: str, *, unfinished: bool) -> ColumnElement[Any]:
     return func.plainto_tsquery(_CONFIGURATION, word)
 
 
+def _any_of(queries: Sequence[ColumnElement[Any]]) -> ColumnElement[Any]:
+    """Join with "||" as a balanced tree: a long search must not nest deeply."""
+    if len(queries) == 1:
+        return queries[0]
+    middle = len(queries) // 2
+    return _any_of(queries[:middle]).op("||")(_any_of(queries[middle:]))
+
+
+def _query(words: Sequence[str], *, any_word: bool) -> ColumnElement[Any]:
+    """The tsquery of the words; only the last one may be unfinished."""
+    *typed, last = words
+    unfinished = _word_query(last, unfinished=True)
+    if not typed:
+        return unfinished
+    if any_word:
+        others = [_word_query(word, unfinished=False) for word in typed]
+        return _any_of([*others, unfinished])
+    # plainto_tsquery needs every word of its text: one parameter for any number.
+    every = func.plainto_tsquery(_CONFIGURATION, " ".join(typed))
+    return every.op("&&")(unfinished)
+
+
 def match_text(
     vector: Any,
     places: Sequence[Any],
@@ -82,14 +104,7 @@ def match_text(
         nothing = func.plainto_tsquery(_CONFIGURATION, "")
         return TextMatch(false(), literal(0.0), nothing)
 
-    query = _word_query(words[0], unfinished=len(words) == 1)
-    for position, word in enumerate(words[1:], start=2):
-        further = _word_query(word, unfinished=position == len(words))
-        query = query.op("||" if any_word else "&&")(further)
-    if len(words) > 1:
-        # "@@" binds like "||" and "&&": without the parentheses it would win.
-        query = Grouping(query)
-
+    query = _query(words, any_word=any_word)
     pattern = f"%{BaseRepository._escape_like(' '.join(words))}%"
     plain = [
         func.translate(

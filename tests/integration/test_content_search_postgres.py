@@ -402,3 +402,17 @@ async def test_changed_texts_are_searched_at_once(session_of) -> None:
     assert await _news(session, "спектроскопия") == [2]
     assert await _events(session, "спектроскопия") == [12]
     await session.rollback()
+
+
+async def test_searches_of_many_words_are_answered(
+    session_of: Callable[..., AsyncSession],
+) -> None:
+    db = session_of()
+    news, events = NewsRepository(db), EventRepository(db)
+
+    # The most /search accepts (128 words), any of them.
+    typed = ("лекция " + "z " * 124).ljust(256, "z")
+    assert await news.search(typed, english=False, limit=5)
+    # The events page has no limit and needs every word.
+    listed = await events.search_events(search_query="лекция " * 3000)
+    assert {row.event.id for row in listed} == {_id(11), _id(12)}
