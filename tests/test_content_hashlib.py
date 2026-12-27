@@ -21,13 +21,26 @@ def test_equal_content_is_hashed_once_and_changed_content_anew() -> None:
     content = _content(b"1")
     equal = bytes(bytearray(content))
     changed = _content(b"2")
+    # Same length, head and tail: a key made of a sample would not see it.
+    middle = len(content) // 2
+    swapped = content[:middle] + b"b" + content[middle + 1 :]
     assert equal == content and equal is not content
+    assert len(swapped) == len(content) and swapped != content
 
-    for data in (content, equal, changed, content):
+    for data in (content, equal, changed, swapped, content):
         assert content_hashlib.sha256(data).digest() == hashlib.sha256(data).digest()
 
     info = content_hashlib._hashed.cache_info()
-    assert (info.misses, info.hits) == (2, 2)
+    assert (info.misses, info.hits) == (3, 2)
+
+
+def test_sha1_and_sha512_are_the_real_algorithms() -> None:
+    content = _content(b"other")
+
+    for name in ("sha1", "sha512"):
+        served = getattr(content_hashlib, name)(content, usedforsecurity=False)
+        real = hashlib.new(name, content, usedforsecurity=False)
+        assert (served.name, served.digest()) == (real.name, real.digest())
 
 
 def test_a_returned_hasher_can_be_updated_without_changing_the_kept_one() -> None:

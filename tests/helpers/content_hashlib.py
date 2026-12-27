@@ -23,7 +23,8 @@ __all__ = ["sha1", "sha256", "sha512"]
 MINIMUM_CACHED_BYTES = 4096
 
 
-# One worker sees about 1,300 distinct contents of this size in a full run.
+# The busier worker of a full ``-n 2`` run held 1,544 contents of this size.
+# Past the limit only speed suffers.
 @functools.lru_cache(maxsize=2048)
 def _hashed(content: bytes) -> hashlib._Hash:
     return hashlib.sha256(content)
