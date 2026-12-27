@@ -378,9 +378,16 @@ async def send_lockout_alert(
     to_email: str,
     full_name: str = "",
     locale: str | None = None,
+    user_id: str | None = None,
 ) -> None:
-    """Distributed task for sending lockout alert emails."""
+    """Distributed task for sending lockout alert emails.
+
+    ``user_id`` names the owner, whose stored language the mail takes;
+    ``locale`` serves only a job queued without one.
+    """
     try:
+        if user_id is not None:
+            _, locale = await _account_owner(user_id)
         outcome = await _deliver_notice(
             to_email,
             email_utils.build_lockout_email_content(full_name, locale=locale),

@@ -179,3 +179,62 @@ async def test_login_lockout_race_condition(
         select(FailedLoginAttempt).where(FailedLoginAttempt.email == user.email)
     )
     assert len(result.scalars().all()) >= 2
+
+
+@pytest.mark.parametrize(
+    ("owner", "asked_in"),
+    [("ru", "en"), ("en", "ru"), (None, "en")],
+    ids=["russian-owner", "english-owner", "owner-of-unknown-language"],
+)
+async def test_the_lockout_mail_is_written_in_the_owners_language(
+    async_client, user_factory, db_session, monkeypatch, owner, asked_in
+):
+    """Whoever failed to sign in may not be the owner, nor read their language."""
+    import uuid
+
+    from app.models import ActiveSession
+    from app.tasks import email as email_tasks
+
+    monkeypatch.setattr(settings, "auth_lockout_thresholds", "2:3")
+    monkeypatch.setattr(settings, "auth_lockout_history_minutes", 5)
+    monkeypatch.setitem(async_client.headers, "Accept-Language", asked_in)
+    user = await user_factory(
+        hashed_password=await get_password_hash("ValidPass123!"),
+        is_active=True,
+        email_verified_at=datetime.now(UTC),
+    )
+    if owner is not None:
+        db_session.add(
+            ActiveSession(
+                user_id=user.id,
+                jti=str(uuid.uuid4()),
+                accept_language=owner,
+                expires_at=datetime.now(UTC) + timedelta(hours=1),
+            )
+        )
+        await db_session.commit()
+
+    with patch.object(
+        email_tasks.send_lockout_alert, "kick", new=AsyncMock()
+    ) as queued:
+        for _ in range(2):
+            refused = await _login(async_client, user.email, "WrongPass!1")
+
+    # The answer keeps the language of the person who asked.
+    assert refused.status_code == status.HTTP_423_LOCKED
+    assert (
+        translate("errors.auth.account_locked", locale=asked_in)
+        in refused.json()["detail"]
+    )
+
+    deliver = AsyncMock()
+    monkeypatch.setattr(email_tasks, "_deliver_email_message", deliver)
+    await email_tasks.send_lockout_alert(
+        *queued.await_args.args, **queued.await_args.kwargs
+    )
+
+    message = deliver.await_args.kwargs["message"]
+    assert message["To"] == user.email
+    assert message["Subject"] == translate(
+        "email.lockout.subject", locale=owner or "ru"
+    )
