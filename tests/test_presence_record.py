@@ -262,6 +262,30 @@ def _verified(payload: dict[str, Any]) -> dict[str, Any]:
 
 
 @pytest.mark.asyncio
+async def test_a_person_removed_from_a_chat_is_no_longer_told(
+    hub: httpx.AsyncClient,
+    record: Any,
+    published: list[tuple[str, dict[str, Any]]],
+    db_session: Any,
+    user_factory: Any,
+) -> None:
+    anna, boris, clara = [await user_factory() for _ in range(3)]
+    chat_id = await _chat(db_session, anna, boris, clara)
+    session = await _session(db_session, anna)
+    await _entry(record, anna.id, 60, "hub-a")
+    await ChatRepository(db_session).remove_participant(chat_id, clara.id)
+    await db_session.commit()
+
+    response = await hub.post(
+        _CALLBACK, json={"changes": [_change(anna, session, connected=True)]}
+    )
+
+    assert response.status_code == 204, response.text
+    [(_, payload)] = published
+    assert _verified(payload)["audience"] == [str(boris.id)]
+
+
+@pytest.mark.asyncio
 async def test_a_connection_is_announced_to_the_people_who_share_a_chat(
     hub: httpx.AsyncClient,
     record: Any,

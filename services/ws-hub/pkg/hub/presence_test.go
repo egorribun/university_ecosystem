@@ -7,17 +7,20 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/alicebob/miniredis/v2"
 	"github.com/google/uuid"
+	"github.com/gorilla/websocket"
 	"github.com/nats-io/nats.go"
 	goredis "github.com/redis/go-redis/v9"
 	"github.com/stretchr/testify/assert"
@@ -121,6 +124,8 @@ type presenceReplica struct {
 	rdb     *goredis.Client
 	backend *presenceBackend
 	logs    *syncedBuffer
+	// revoked makes the hub treat every session as signed out.
+	revoked atomic.Bool
 }
 
 func newPresenceReplica(t *testing.T, redisAddr string) *presenceReplica {
@@ -144,7 +149,12 @@ func newPresenceReplica(t *testing.T, redisAddr string) *presenceReplica {
 		InternalSecret:        presenceTestSecret,
 	}
 	replica.hub = trackTestHub(mustNewFixtureHub(nil, logger, auth, cfg, replica.rdb))
-	replica.hub.sessionRevocationCheck = func(context.Context, string) error { return nil }
+	replica.hub.sessionRevocationCheck = func(context.Context, string) error {
+		if replica.revoked.Load() {
+			return errors.New("session revoked")
+		}
+		return nil
+	}
 	replica.hub.subscribeCacheInvalidations = func(nats.MsgHandler, ...nats.SubOpt) (*nats.Subscription, error) {
 		return nil, nil
 	}
@@ -457,6 +467,34 @@ func TestPresenceFramesReachOnlyTheAudience(t *testing.T) {
 	handler(presenceMessage(t, data, presenceTestSecret))
 	require.Len(t, queued(first), 1)
 	require.Len(t, queued(second), 1)
+}
+
+func TestPresenceIsNotSentToARevokedSession(t *testing.T) {
+	replica := newPresenceReplica(t, miniredis.RunT(t).Addr())
+	handler := presenceHandler(t, replica.hub)
+	viewer := uuid.NewString()
+	server, browser := newConnPair(t)
+	client := newClientOn(replica.hub, server, uuid.NewString(), viewer)
+	replica.hub.Register <- client
+	replica.awaitClients(t, 1)
+	stopped := make(chan struct{})
+	go func() {
+		defer close(stopped)
+		client.WritePump()
+	}()
+	t.Cleanup(func() {
+		client.cancel()
+		<-stopped
+	})
+	replica.revoked.Store(true)
+
+	handler(presenceMessage(t, signedPresence{Active: true, Audience: []string{viewer}, UserID: uuid.NewString()}, presenceTestSecret))
+
+	require.NoError(t, browser.SetReadDeadline(time.Now().Add(presenceWait)))
+	_, frame, err := browser.ReadMessage()
+	var closed *websocket.CloseError
+	require.ErrorAs(t, err, &closed, "the socket got %q", frame)
+	assert.Equal(t, websocket.ClosePolicyViolation, closed.Code)
 }
 
 func TestPresenceMessagesThatAreNotTheBackendsAreDropped(t *testing.T) {
