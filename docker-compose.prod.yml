@@ -545,6 +545,8 @@ services:
     depends_on:
       pgbouncer:
         condition: service_healthy
+    networks:
+      - service_net
     security_opt:
       - no-new-privileges:true
     read_only: true

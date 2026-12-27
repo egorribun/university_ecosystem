@@ -12,6 +12,10 @@ services:
       METRICS_BASIC_AUTH_PASSWORD: ${METRICS_BASIC_AUTH_PASSWORD:?METRICS_BASIC_AUTH_PASSWORD is required - run start-docker.ps1}
       METRICS_ALLOWLIST: ""
 
+  notifications-worker:
+    environment:
+      OTEL_SERVICE_NAME: "notifications-worker"
+
   # ws-hub's scrape-only listener for this Prometheus. The name is an alias on
   # the internal network only, so no other network reaches it; never publish it.
   ws-hub:
@@ -25,15 +29,15 @@ services:
   # Grafana Tempo - Distributed tracing backend
   tempo:
     image: grafana/tempo:3.1.0@sha256:3076b8dcdfb32fd6bc5ccef85e7b7313e6199b9cb84366257fc17ecb696db5fd
-    command: ["-config.file=/etc/tempo/tempo.yaml"]
     # Replace the base Tempo binding instead of merging a second host binding.
     ports: !override
       - "127.0.0.1:3200:3200"   # Tempo API
       - "127.0.0.1:4317:4317"   # OTLP gRPC
       - "127.0.0.1:4318:4318"   # OTLP HTTP
     volumes:
+      # Kept separate from /etc/tempo.yaml so prod-tls.yml's TLS config stays active.
       - ./infrastructure/observability/tempo.yaml:/etc/tempo/tempo.yaml:ro
-      - tempo-data:/var/tempo
+      - tempo_data:/var/tempo
     deploy:
       resources:
         limits:
@@ -314,7 +318,6 @@ services:
     restart: unless-stopped
 
 volumes:
-  tempo-data:
   loki-data:
   pyroscope-data:
   grafana-data:
