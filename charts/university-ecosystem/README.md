@@ -32,12 +32,12 @@ in development; staging and production fail rendering unless it is empty or
 equal to the ingress origin.
 
 `backend.config.campusTimezone` renders `CAMPUS_TIMEZONE` for the backend and
-the outbox worker. It is empty by default, which keeps the application default
+both workers (the reminder worker reads lesson times in it). It is empty by default, which keeps the application default
 `UTC`; `.github/scripts/deploy-helm.sh` sets `Europe/Moscow` for production
 releases only.
 
-`backend.config.mvpTenantId` renders `MVP_TENANT_ID` for the backend and the
-outbox worker, with the Compose semantics of ADR-053. It is empty by default,
+`backend.config.mvpTenantId` renders `MVP_TENANT_ID` for the backend and both
+workers, with the Compose semantics of ADR-053. It is empty by default,
 which means unset: no default tenant is selected and tenant row-level security
 stays fail-closed. A non-empty value must be a canonical hyphenated UUID, and the
 schema rejects anything else, including whitespace-only text. The chart does not
@@ -84,7 +84,7 @@ reported as such.
 When backups are enabled, `backup.postgresImage` and
 `backup.s3ClientImage` must also use `repository@sha256:<digest>` and are
 pulled with `Always`. Staging and production deliberately reject arbitrary
-`backend.env`, `outboxWorker.env`, subchart `extraEnvVars`, sidecars,
+`backend.env`, `outboxWorker.env`, `notificationsWorker.env`, subchart `extraEnvVars`, sidecars,
 initContainers, `extraDeploy`, and unreviewed helper containers. Add a typed,
 reviewed chart field backed by an existing Secret instead of using those
 escape hatches. Kubernetes Secret resource names must be DNS-1123 compliant;
@@ -192,8 +192,9 @@ contract.
   `temporal-api-key`.
 
 `university-connections` must contain `database-url`, `migration-database-url`,
-`redis-backend-url`, `redis-gateway-url`, `rate-limit-storage-uri`, `redis-revocation-url`,
-`nats-url`, and `nats-auth-token`. `redis-credentials` must contain `redis-password`.
+`notifications-database-url`, `redis-backend-url`, `redis-gateway-url`,
+`rate-limit-storage-uri`, `redis-revocation-url`, `nats-url`, and `nats-auth-token`.
+`redis-credentials` must contain `redis-password`.
 
 `database-url` is the runtime `ue_app` login (`NOSUPERUSER NOBYPASSRLS`, DML grants
 only, no `ue_rls_bypass` membership) used by the backend and outbox worker, so the
@@ -202,6 +203,26 @@ is the schema-owner `ue_migrator` login. Only the migration Job and the
 partition-maintenance CronJob project it, and the chart fails rendering when the two
 keys are equal. The chart does not create these roles; provision them with the same
 grants as `infrastructure/postgres-roles/`.
+
+`notifications-database-url` is the `ue_worker` login, a `ue_rls_bypass` member,
+because the schedule-reminder scan spans tenants: the `ue_app` login would match no
+row and fail silently. Only the reminder worker projects it, and the chart fails
+rendering when its key repeats the runtime, migration or rate-limit key.
+
+## Scheduled reminders
+
+`notificationsWorker` (on by default) runs `python -m app.workers.notifications`
+from `backend.image`, as Compose does. It writes reminder notifications and their
+outbox events; the outbox worker delivers them. The chart always runs exactly one
+pod and replaces it with the `Recreate` strategy; there is no replica setting.
+The pod becomes Ready only after a successful scan, so a wrong database login
+fails the rollout, and it is restarted when the scan loop stops for 15 minutes.
+It reaches only PostgreSQL, the OpenTelemetry collector and DNS, and Prometheus
+scrapes its port 9101. The settings it cannot start without (application secrets,
+rate-limit URI, NATS token) are mounted although the scan does not use them.
+
+Before upgrading an existing release, add `notifications-database-url` to the
+connection Secret, or set `notificationsWorker.enabled=false`.
 
 After the partition-maintenance CronJob has created and pruned the partitions, it
 takes away the privileges that `ue_app` and `ue_worker` must not hold on the audit,
@@ -230,7 +251,7 @@ cannot provide an appropriate dedicated identity/keyspace, provision a separate
 Redis endpoint and put its URL in this key. Missing Secret keys fail closed at
 Pod startup.
 
-The backend, outbox worker, migration Job, gateway, ws-hub, and file-processor
+The backend, both workers, the migration Job, gateway, ws-hub, and file-processor
 consume their existing Kubernetes Secret values through projected files. Each
 workload projects only the exact keys it consumes under
 `/run/secrets/<secret-name>/<key>`; the volume mount is read-only and its file

@@ -97,7 +97,7 @@ def test_mvp_tenant_is_unset_in_the_chart_defaults_and_staging() -> None:
 
 
 @pytest.mark.parametrize("environment", ["development", "staging", "production"])
-def test_mvp_tenant_renders_on_the_backend_and_outbox_worker_only(
+def test_mvp_tenant_renders_on_the_backend_and_both_workers_only(
     environment: str,
 ) -> None:
     resources = _render(
@@ -106,6 +106,7 @@ def test_mvp_tenant_renders_on_the_backend_and_outbox_worker_only(
     assert _tenant_env(resources) == {
         ("Deployment", "backend"): [TENANT],
         ("Deployment", "outbox-worker"): [TENANT],
+        ("Deployment", "notifications-worker"): [TENANT],
     }
 
 
@@ -116,6 +117,8 @@ def test_mvp_tenant_has_one_typed_source() -> None:
         f"backend.env.MVP_TENANT_ID={OTHER_TENANT}",
         "--set-string",
         f"outboxWorker.env.MVP_TENANT_ID={OTHER_TENANT}",
+        "--set-string",
+        f"notificationsWorker.env.MVP_TENANT_ID={OTHER_TENANT}",
     )
     typed = _render(
         "development", "--set-string", f"backend.config.mvpTenantId={TENANT}", *inline
@@ -123,6 +126,7 @@ def test_mvp_tenant_has_one_typed_source() -> None:
     assert _tenant_env(typed) == {
         ("Deployment", "backend"): [TENANT],
         ("Deployment", "outbox-worker"): [TENANT],
+        ("Deployment", "notifications-worker"): [TENANT],
     }
     # The reserved name stays unrendered when the typed value is empty.
     assert _tenant_env(_render("development", *inline)) == {}

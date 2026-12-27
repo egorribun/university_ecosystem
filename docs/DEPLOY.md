@@ -43,7 +43,7 @@ _[Русская версия](DEPLOY.md) · [English version](DEPLOY.en.md)_
   - Порядок файлов Compose важен: Docker Compose 5.6 игнорирует `!reset` в третьем и последующих `-f`-файлах, поэтому `docker-compose.prod-tls.yml` задаёт окружение Go-сервисов целиком через `!override`, а не удаляет переменные.
 - Helm chart читает подключения из заранее созданного Secret `university-connections` (полный список ключей приведён в `charts/university-ecosystem/values.yaml`). Кольцо TOTP — ключ application Secret для backend и migration Job. Активный key ID является прямым несекретным значением chart. Оба не-auth worker не получают эти настройки. В production обязательно задайте `applicationSecrets.existingSecret`. Этот Secret должен содержать JWT/RSA-ключи, отдельные HMAC/интеграционные секреты, S3 credentials (ключи `minio-access-key`/`minio-secret-key`) и Temporal API key, перечисленные там же. Production-render отклоняет plaintext S3, Temporal, gRPC и OTLP. Так секреты не попадают в Helm release state, а небезопасная конфигурация не доходит до кластера.
 
-В Kubernetes chart передаёт значения Secret backend, outbox worker, migration Job,
+В Kubernetes chart передаёт значения Secret backend, обоим worker, migration Job,
 gateway, ws-hub и file-processor как projected files. Каждый workload получает
 только используемые им ключи в `items`; файлы доступны по пути
 `/run/secrets/<secret-name>/<key>` через read-only mount с режимом `0440`.
@@ -1051,6 +1051,7 @@ ingress proxy не требуются.
 - Для корректной отправки push-уведомлений запустите отдельный воркер: `python -m app.workers.notifications`.
 - Отдельный воркер по умолчанию слушает `127.0.0.1:9101` для `/healthz` и `/metrics`. Адрес задаётся через `NOTIFICATIONS_WORKER_METRICS_HOST`, порт — через `NOTIFICATIONS_WORKER_METRICS_PORT`; порт `0` отключает listener. `docker-compose.yml` слушает внутри контейнера и публикует доступ на хосте через `127.0.0.1:9102`; `docker-compose.full.yml` не публикует порт воркера на хосте.
 - В docker-compose уже добавлен сервис `notifications-worker` с политикой перезапуска `unless-stopped`.
+- Helm chart тоже запускает этот воркер (`notificationsWorker`): всегда один pod, стратегия `Recreate`. Перед обновлением существующего релиза добавьте в connection Secret ключ `notifications-database-url` с логином `ue_worker` или задайте `notificationsWorker.enabled=false`.
 - Задания из dead-letter очереди автоматически удаляются по истечении 30 дней (управляется `NOTIFICATION_QUEUE_DEAD_LETTER_RETENTION_DAYS`).
 
 ## Расписание периодической очистки

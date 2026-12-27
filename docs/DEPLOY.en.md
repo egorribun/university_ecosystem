@@ -44,7 +44,12 @@ _[Russian version](DEPLOY.md) · [English version](DEPLOY.en.md)_
   - The Compose file order matters: Docker Compose 5.6 ignores `!reset` in the third and later `-f` file, so `docker-compose.prod-tls.yml` restates the Go services' environment with `!override` instead of removing variables.
 - The Helm chart reads connections from the pre-created `university-connections` Secret (all required keys are documented in `charts/university-ecosystem/values.yaml`). The TOTP ring is an application Secret key used by backend and migration; its active key ID is a direct non-secret chart value. The two non-auth workers receive neither TOTP setting. In production, set `applicationSecrets.existingSecret`; it must contain the listed JWT/RSA keys, independent HMAC/integration secrets, S3 credentials (the `minio-access-key`/`minio-secret-key` keys), and Temporal API key. Production rendering rejects plaintext S3, Temporal, gRPC, and OTLP so unsafe configuration never reaches the cluster or Helm release state.
 
-In Kubernetes, the chart delivers Secret values to the backend, outbox worker,
+The chart also runs the reminder scheduler, `python -m app.workers.notifications`
+(`notificationsWorker`): always one pod with the `Recreate` strategy. Before you
+upgrade an existing release, add the `ue_worker` login to the connection Secret
+as `notifications-database-url`, or set `notificationsWorker.enabled=false`.
+
+In Kubernetes, the chart delivers Secret values to the backend, both workers,
 migration Job, gateway, ws-hub, and file-processor as projected files. Each
 workload's `items` list exposes only the keys it consumes under
 `/run/secrets/<secret-name>/<key>`; mounts are read-only and files use mode

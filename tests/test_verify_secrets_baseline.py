@@ -76,6 +76,7 @@ def _cleanup1212_key(path: pathlib.Path) -> str | None:
         **(globals().get("_SCORELOG_PINS") or {}),
         **(globals().get("_ERRORFIELD_PINS") or {}),
         **(globals().get("_TEMPOOVERLAY_PINS") or {}),
+        **(globals().get("_NOTIFWORKER_PINS") or {}),
     }
     if key in sources or key in _CLEANUP1212_RENAMES or key in newer:
         return key
@@ -76331,6 +76332,8 @@ _ERRORFIELD_REVERSALS = {
 
 
 def _errorfield_source_predecessor(path: str, actual: bytes) -> bytes:
+    # The newer reminder scheduler layer restores its exact predecessor first.
+    actual = _notifworker_source_if_current(path, actual)
     pins = _ERRORFIELD_PINS.get(path)
     if isinstance(actual, _ProjectedDigest) or pins is None:
         return actual
@@ -76349,6 +76352,8 @@ def _errorfield_source_predecessor(path: str, actual: bytes) -> bytes:
 
 
 def _errorfield_source_if_current(path: str, actual: bytes) -> bytes:
+    # The newer reminder scheduler layer restores its exact predecessor first.
+    actual = _notifworker_source_if_current(path, actual)
     if (
         not isinstance(actual, _ProjectedDigest)
         and path in _ERRORFIELD_PINS
@@ -76774,3 +76779,229 @@ def test_scorelog_structural_checks_decide_for_a_pinned_edit(
     )
     with pytest.raises(AssertionError, match="SHA-256 changed"):
         _scorelog_source_predecessor(path, changed)
+
+
+# The chart runs the reminder scheduler that only Compose ran (2026-12-27):
+# the values block of the workload, its schema and the mutual-TLS proof that
+# switches it off like the outbox worker. This newest restore-only layer gives
+# every older layer the exact previous bytes; no record or identity changes.
+_NOTIFWORKER_VALUES = "charts/university-ecosystem/values.yaml"
+_NOTIFWORKER_SCHEMA = "charts/university-ecosystem/values.schema.json"
+_NOTIFWORKER_PROOF = "scripts/kind/internal_mtls_proof.sh"
+# path -> (exact predecessor digest, exact current digest)
+_NOTIFWORKER_PINS = {
+    _NOTIFWORKER_VALUES: (
+        bytes.fromhex(
+            "53 3a 60 97 9a 2c b8 a2 29 80 a2 d3 55 b3 0a be"
+            " 5d 21 ff 50 b1 e3 1f 82 11 de d1 1f de 23 89 a6"
+        ),
+        bytes.fromhex(
+            "c2 42 3d 6c 58 e8 a0 b6 84 4d 30 29 8e 0e 78 94"
+            " b8 a7 cf d6 ab df f4 f0 bc 6d fe f0 95 26 5d 83"
+        ),
+    ),
+    _NOTIFWORKER_SCHEMA: (
+        bytes.fromhex(
+            "89 87 24 42 64 06 22 54 43 52 b0 e7 52 2a 2d 90"
+            " 34 ab d2 ab 61 b0 6f 8f fc 21 4f 8e 73 4f de 21"
+        ),
+        bytes.fromhex(
+            "43 a7 13 03 03 05 c3 02 2d 0a 6e 03 19 e3 25 37"
+            " ba 3a 74 8b 0e 9e 6c 64 75 7c 4f 94 07 d9 23 6c"
+        ),
+    ),
+    _NOTIFWORKER_PROOF: (
+        bytes.fromhex(
+            "8b 80 9f 99 77 42 c8 bd 0a a6 41 92 7c df 62 ca"
+            " 7a 1c cb 49 7d d7 00 77 5e a2 57 6d fe 2c 1d 0d"
+        ),
+        bytes.fromhex(
+            "2b 95 36 16 40 09 11 16 e8 66 51 a6 4a 8f 53 26"
+            " f9 2f e8 73 d9 9b 41 d8 77 e9 ab 9b 8b 0c 0d 7a"
+        ),
+    ),
+}
+# ((current fragment, predecessor fragment), ...) per source; each fragment keeps
+# a neighbouring line, so an insertion that moved does not restore.
+_NOTIFWORKER_REVERSALS = {
+    _NOTIFWORKER_VALUES: (
+        (
+            b"#     mounted only into the migration Job; must differ from database-url)\n"
+            b"#   notifications-database-url: postgresql+asyncpg://ue_worker:... (member of\n"
+            b"#     ue_rls_bypass, because the reminder scan spans tenants; reminder worker only)\n",
+            b"#     mounted only into the migration Job; must differ from database-url)\n",
+        ),
+        (
+            b'  migrationDatabaseURLKey: "migration-database-url"\n'
+            b'  notificationsDatabaseURLKey: "notifications-database-url"\n',
+            b'  migrationDatabaseURLKey: "migration-database-url"\n',
+        ),
+        (
+            b"# Scheduled reminders (python -m app.workers.notifications). It is a scheduler,\n"
+            b"# so the chart always runs exactly one pod, from backend.image.\n"
+            b"notificationsWorker:\n"
+            b"  enabled: true\n"
+            b"  resources:\n"
+            b"    requests:\n"
+            b"      cpu: 100m\n"
+            b"      memory: 256Mi\n"
+            b"    limits:\n"
+            b"      cpu: 500m\n"
+            b"      memory: 512Mi\n"
+            b"  # Non-secret extra environment variables; chart-managed names are ignored.\n"
+            b"  env: {}\n"
+            b"\n"
+            b"# Ingress\n",
+            b"# Ingress\n",
+        ),
+    ),
+    _NOTIFWORKER_SCHEMA: (
+        (
+            b'        "notificationsDatabaseURLKey": {\n'
+            b'          "$ref": "#/definitions/secretDataKey"\n'
+            b"        },\n"
+            b'        "redisBackendURLKey": {\n',
+            b'        "redisBackendURLKey": {\n',
+        ),
+        (
+            b'    "notificationsWorker": {\n'
+            b'      "type": "object",\n'
+            b'      "additionalProperties": false,\n'
+            b'      "properties": {\n'
+            b'        "enabled": {\n'
+            b'          "type": "boolean"\n'
+            b"        },\n"
+            b'        "resources": {\n'
+            b'          "$ref": "#/definitions/resources"\n'
+            b"        },\n"
+            b'        "env": {\n'
+            b'          "type": "object",\n'
+            b'          "additionalProperties": {\n'
+            b'            "type": [\n'
+            b'              "string",\n'
+            b'              "number",\n'
+            b'              "boolean"\n'
+            b"            ]\n"
+            b"          }\n"
+            b"        }\n"
+            b"      }\n"
+            b"    },\n"
+            b'    "ingress": {\n',
+            b'    "ingress": {\n',
+        ),
+    ),
+    _NOTIFWORKER_PROOF: (
+        (
+            b"notificationsWorker:\n  enabled: false\n${backend_fields}\n",
+            b"${backend_fields}\n",
+        ),
+    ),
+}
+
+
+def _notifworker_source_predecessor(path: str, actual: bytes) -> bytes:
+    # Older layers name the renamed proof script by its previous path.
+    bound = _cleanup1212_live_path(path)
+    pins = _NOTIFWORKER_PINS.get(bound)
+    if isinstance(actual, _ProjectedDigest) or pins is None:
+        return actual
+    previous, current = pins
+    digest = hashlib.sha256(actual).digest()
+    if digest == previous:
+        return actual
+    message = f"conditional disposition source file SHA-256 changed: {path}"
+    assert digest == current, message
+    restored = actual
+    for current_fragment, predecessor_fragment in _NOTIFWORKER_REVERSALS[bound]:
+        assert restored.count(current_fragment) == 1, message
+        restored = restored.replace(current_fragment, predecessor_fragment, 1)
+    assert hashlib.sha256(restored).digest() == previous, message
+    return restored
+
+
+def _notifworker_source_if_current(path: str, actual: bytes) -> bytes:
+    bound = _cleanup1212_live_path(path)
+    if (
+        not isinstance(actual, _ProjectedDigest)
+        and bound in _NOTIFWORKER_PINS
+        and hashlib.sha256(actual).digest() == _NOTIFWORKER_PINS[bound][1]
+    ):
+        return _notifworker_source_predecessor(path, actual)
+    return actual
+
+
+def _notifworker_live_bytes(path: str) -> bytes:
+    return (_CLEANUP1212_ROOT / path).read_bytes()
+
+
+@pytest.mark.parametrize("path", sorted(_NOTIFWORKER_PINS))
+def test_notifworker_restores_the_exact_predecessor(path: str) -> None:
+    previous, current = _NOTIFWORKER_PINS[path]
+    live = _notifworker_live_bytes(path)
+    assert hashlib.sha256(live).digest() == current
+    restored = _notifworker_source_predecessor(path, live)
+    assert hashlib.sha256(restored).digest() == previous
+    assert _notifworker_source_predecessor(path, restored) == restored
+    assert _notifworker_source_if_current(path, live) == restored
+    assert _notifworker_source_if_current(path, restored) == restored
+    # An unknown generation passes through to the older layers unchanged.
+    assert _notifworker_source_if_current(path, live + b"\n") == live + b"\n"
+    # The layers below see the generation they pinned.
+    assert _errorfield_source_if_current(path, live) == restored
+
+
+def test_notifworker_restores_the_proof_under_its_previous_path() -> None:
+    previous_path = _cleanup1212_previous_path(_NOTIFWORKER_PROOF)
+    assert previous_path != _NOTIFWORKER_PROOF
+    live = _notifworker_live_bytes(_NOTIFWORKER_PROOF)
+    restored = _notifworker_source_predecessor(_NOTIFWORKER_PROOF, live)
+    assert _notifworker_source_predecessor(previous_path, live) == restored
+    assert _notifworker_source_if_current(previous_path, live) == restored
+
+
+@pytest.mark.parametrize(
+    ("path", "index"),
+    [
+        (_NOTIFWORKER_VALUES, 0),
+        (_NOTIFWORKER_VALUES, 1),
+        (_NOTIFWORKER_VALUES, 2),
+        (_NOTIFWORKER_SCHEMA, 0),
+        (_NOTIFWORKER_SCHEMA, 1),
+        (_NOTIFWORKER_PROOF, 0),
+    ],
+)
+@pytest.mark.parametrize("mutation", ["duplicate", "missing", "moved"])
+def test_notifworker_structural_checks_decide_for_a_pinned_edit(
+    path: str, index: int, mutation: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    actual = _notifworker_live_bytes(path)
+    current_fragment, predecessor_fragment = _NOTIFWORKER_REVERSALS[path][index]
+    if mutation == "duplicate":
+        changed = actual.replace(current_fragment, current_fragment * 2, 1)
+    elif mutation == "missing":
+        changed = actual.replace(current_fragment, b"", 1)
+    else:
+        changed = actual.replace(current_fragment, predecessor_fragment, 1)
+        changed += current_fragment
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _notifworker_source_predecessor(path, changed)
+    previous, _current = _NOTIFWORKER_PINS[path]
+    # Pin the edited bytes as current so only the fragment checks decide.
+    monkeypatch.setitem(
+        _NOTIFWORKER_PINS, path, (previous, hashlib.sha256(changed).digest())
+    )
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _notifworker_source_predecessor(path, changed)
+
+
+def test_notifworker_leaves_other_sources_alone() -> None:
+    assert _notifworker_source_predecessor("unrelated", b"same") == b"same"
+    assert _notifworker_source_if_current("unrelated", b"same") == b"same"
+
+
+def test_notifworker_adds_no_identity() -> None:
+    policy = "quality/security-false-positive-dispositions.json"
+    records = json.loads((_CLEANUP1212_ROOT / policy).read_bytes())["records"]
+    assert len(records) == 524
+    baseline = json.loads((_CLEANUP1212_ROOT / ".secrets.baseline").read_bytes())
+    assert sum(len(findings) for findings in baseline["results"].values()) == 238

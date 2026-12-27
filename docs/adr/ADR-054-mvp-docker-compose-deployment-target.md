@@ -106,6 +106,22 @@ so the public TCP/443 Helm egress exception above is unchanged.
 Revisit: after MVP, move push egress behind an egress proxy or an FQDN-aware
 policy together with the public-egress follow-up.
 
+## Addendum 2026-12-27: the Helm chart runs notifications-worker
+
+Finding: the reminder scan has no other scheduler. The backend's periodic loop
+only cleans up, the outbox worker only delivers events, and
+`POST /notifications/check-schedule` builds one user's reminders when that user
+opens the page. A release from the chart therefore sent no scheduled reminders.
+
+Change: the chart renders `notificationsWorker` (one pod, `Recreate`) with the
+`ue_worker` login. It gets no public egress: since the addenda of 2026-11-13 the
+scan stores notifications with `push_via_outbox_only`, so `outbox-worker` sends
+the pushes and this worker reaches only PostgreSQL, telemetry and DNS. The
+Compose attachment to `public` is unchanged.
+
+Open: the chart renders no VAPID settings for any workload, so Web Push is not
+configured on Kubernetes; reminders are visible in the application only.
+
 ## Addendum 2026-11-13b: outbox-worker public egress for Web Push
 
 Finding: the Web Push sender for `notification.delivery_requested` events is

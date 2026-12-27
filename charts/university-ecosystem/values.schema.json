@@ -576,6 +576,9 @@
         "migrationDatabaseURLKey": {
           "$ref": "#/definitions/secretDataKey"
         },
+        "notificationsDatabaseURLKey": {
+          "$ref": "#/definitions/secretDataKey"
+        },
         "redisBackendURLKey": {
           "$ref": "#/definitions/secretDataKey"
         },
@@ -1515,6 +1518,28 @@
         },
         "image": {
           "$ref": "#/definitions/image"
+        },
+        "resources": {
+          "$ref": "#/definitions/resources"
+        },
+        "env": {
+          "type": "object",
+          "additionalProperties": {
+            "type": [
+              "string",
+              "number",
+              "boolean"
+            ]
+          }
+        }
+      }
+    },
+    "notificationsWorker": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean"
         },
         "resources": {
           "$ref": "#/definitions/resources"

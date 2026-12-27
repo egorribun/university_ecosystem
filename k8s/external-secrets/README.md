@@ -46,6 +46,7 @@ This directory declares `external-secrets.io/v1` `ExternalSecret` manifests cove
 - migration-database-url
 - nats-auth-token
 - nats-url
+- notifications-database-url
 - rate-limit-storage-uri
 - redis-backend-url
 - redis-gateway-url

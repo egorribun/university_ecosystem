@@ -424,7 +424,7 @@ def test_the_script_checks_the_tenant_before_any_helm_command() -> None:
     assert "eval" not in re.findall(r"\b\w+\b", script)
 
 
-def test_a_real_render_carries_the_tenant_to_the_backend_and_outbox_worker() -> None:
+def test_a_real_render_carries_the_tenant_to_the_backend_and_both_workers() -> None:
     environment = {
         **_without_tenant(),
         **_environment("development"),
@@ -439,4 +439,5 @@ def test_a_real_render_carries_the_tenant_to_the_backend_and_outbox_worker() -> 
     assert _tenant_env(resources) == {
         ("Deployment", "backend"): [TENANT],
         ("Deployment", "outbox-worker"): [TENANT],
+        ("Deployment", "notifications-worker"): [TENANT],
     }

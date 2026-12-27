@@ -21,6 +21,8 @@ global:
 #     NOBYPASSRLS, DML only, no ue_rls_bypass membership; backend and outbox worker)
 #   migration-database-url: postgresql+asyncpg://ue_migrator:... (schema owner;
 #     mounted only into the migration Job; must differ from database-url)
+#   notifications-database-url: postgresql+asyncpg://ue_worker:... (member of
+#     ue_rls_bypass, because the reminder scan spans tenants; reminder worker only)
 #   redis-backend-url: redis://:PASSWORD@<release>-redis-master:6379/0
 #   redis-gateway-url: redis://:PASSWORD@<release>-redis-master:6379/3
 #   rate-limit-storage-uri: redis://:PASSWORD@<release>-redis-master:6379/1
@@ -34,6 +36,7 @@ connections:
   existingSecret: "university-connections"
   databaseURLKey: "database-url"
   migrationDatabaseURLKey: "migration-database-url"
+  notificationsDatabaseURLKey: "notifications-database-url"
   redisBackendURLKey: "redis-backend-url"
   redisGatewayURLKey: "redis-gateway-url"
   # Python rate-limit state uses a distinct Secret key and Redis DB/ACL.
@@ -480,6 +483,20 @@ outboxWorker:
       memory: 512Mi
   # Non-secret extra environment variables. Database, Redis, NATS, and KEDA
   # connection variables are sourced from connections.existingSecret.
+  env: {}
+
+# Scheduled reminders (python -m app.workers.notifications). It is a scheduler,
+# so the chart always runs exactly one pod, from backend.image.
+notificationsWorker:
+  enabled: true
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi
+  # Non-secret extra environment variables; chart-managed names are ignored.
   env: {}
 
 # Ingress

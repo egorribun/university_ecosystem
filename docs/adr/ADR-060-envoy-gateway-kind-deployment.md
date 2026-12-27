@@ -54,7 +54,7 @@ database, an object store, a SpiceDB, a Temporal, a certificate or a route.
 | Gateway API and Envoy | `templates/gateway-api.yaml` renders Gateway, HTTPRoutes and policies when enabled | The block above. Staging and production profiles are unusable for kind, so the application runs `global.environment=development`, with development guards. The dormant template also renders local rate-limit rules with `sourceCIDR.type: Distinct`, which Envoy Gateway v1.9 does not support per client (chart README). |
 | backend | Deployment, Service, PDB, ServiceAccount, Role | Default image `university-backend:1.0.0` with `pullPolicy: Always` is not a published name. No `SPICEDB_INSECURE`, so the client insists on TLS (`app/core/spicedb.py`). `STORAGE_BACKEND=static` on a read-only root. `MVP_TENANT_ID` is rendered only from `backend.config.mvpTenantId`, which is empty by default; `ue-kind.sh` sets it for the backend and the outbox worker. Egress reaches only public TCP/443, and the pod CIDR sits inside the excepted private ranges, so in-cluster S3 is denied. `ALLOWED_HOSTS` is not rendered, and in development an unset value allows only localhost, so the kubelet probe (Host: pod IP) and the gateway (Host: Service name) get 400; the overlay lists the three hosts that call the backend in `backend.env.ALLOWED_HOSTS` and sets the new chart value `backend.probeHostHeader` so the probes send an allowed Host. |
 | outbox-worker | Deployment | Same S3 egress and `SPICEDB_INSECURE` gaps. |
-| notifications-worker | Not in the chart (ADR-054 addendum, 2026-11-13) | Compose runs it; Helm has no workload for it. |
+| notifications-worker | Deployment, one pod (since 2026-12-27, ADR-054 addendum) | `ue-kind.sh` puts its `ue_worker` login into the connection Secret. |
 | frontend | Deployment, Service | Nothing blocking. Needs an edge: no NetworkPolicy admits an edge controller unless `ingress.enabled` or `gatewayApi.enabled`. |
 | gateway (Go) | Deployment, Service | `/health/ready` follows the file processor's gRPC health, so the file processor and Temporal are on the critical path. OTLP points at `otel-collector:4317`, which nothing runs. |
 | ws-hub | Deployment, Service | Default allowed origins are `http://localhost:3000` and `:5173`; trusted proxies are loopback only. |
@@ -331,7 +331,7 @@ Gateway API bundle (v1.6.1) stays paired with Envoy Gateway 1.9.x.
 6. Is imgproxy still used? If not, remove it from the Caddyfile and the Compose files.
    Answered on 2026-12-22: it was unused, and the service, its Caddy routes and its
    settings have been removed.
-7. A chart workload for notifications-worker, an `ALLOWED_HOSTS` value, a tenant
+7. A chart workload for notifications-worker (added 2026-12-27), an `ALLOWED_HOSTS` value, a tenant
    bootstrap step in the Helm migration Job and in-cluster S3 egress in the chart's
    NetworkPolicies would remove most supplementary files. Which of these are v1.1?
    The first real run added two chart-level findings. Pods got service-link
