@@ -124,9 +124,12 @@ vi.mock("@/contexts/AppShellContext", () => ({
 
 import { queryClient as browserQueryClient, setQueryCacheIdentity } from "@/app/queryClient"
 import Dashboard from "@/pages/Dashboard"
-import { dashboardEventsQueryKey } from "@/hooks/useDashboardEvents"
-import { dashboardStoriesQueryKey } from "@/hooks/useDashboardStories"
+import { createDashboardEventsQueryKey } from "@/hooks/useDashboardEvents"
+import { createDashboardStoriesQueryKey } from "@/hooks/useDashboardStories"
 import { getRouter, type RouterContext } from "../router"
+
+const dashboardEventsQueryKey = createDashboardEventsQueryKey("ru")
+const dashboardStoriesQueryKey = createDashboardStoriesQueryKey("ru")
 
 type SsrAuthGetter = (() => RouterContext["auth"] | undefined) | undefined
 
