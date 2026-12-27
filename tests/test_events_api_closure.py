@@ -383,68 +383,7 @@ async def test_upload_event_file_commit_and_refresh_cleanup() -> None:
 
 
 @pytest.mark.asyncio
-async def test_get_event_files_and_upload_image_paths() -> None:
-    event_id = uuid.uuid4()
-    db = AsyncMock()
-    files = [SimpleNamespace(id=uuid.uuid4())]
-    db.execute.return_value = _result(rows=files)
-    user = _user()
-    checker = MagicMock()
-    checker.check_permission = AsyncMock(return_value=True)
-    db.get.return_value = SimpleNamespace(id=event_id, is_active=True)
-    with patch.object(api, "resolve_locale", return_value="en"):
-        assert (
-            await call_injected(
-                api.get_event_files,
-                event_id,
-                request=_request(),
-                user=user,
-                checker=checker,
-                provides={"AsyncDatabaseSession": db},
-            )
-            == files
-        )
-    checker.check_permission.assert_awaited_once_with(
-        resource_type="event",
-        resource_id=str(event_id),
-        permission="view",
-        user_id=str(user.id),
-    )
-
-    # Authorization must happen before reading attachments.  A caller who
-    # cannot view an event must not be able to enumerate its file metadata.
-    checker.check_permission = AsyncMock(return_value=False)
-    db.execute.reset_mock()
-    with patch.object(api, "resolve_locale", return_value="en"):
-        with pytest.raises(HTTPException) as exc:
-            await call_injected(
-                api.get_event_files,
-                event_id,
-                request=_request(),
-                user=user,
-                checker=checker,
-                provides={"AsyncDatabaseSession": db},
-            )
-    assert exc.value.status_code == 403
-    db.execute.assert_not_awaited()
-
-    # Missing events return the same generic resource error used by the other
-    # event endpoints and do not trigger a permission lookup for an unknown id.
-    db.get.return_value = None
-    checker.check_permission.reset_mock()
-    with patch.object(api, "resolve_locale", return_value="en"):
-        with pytest.raises(HTTPException) as exc:
-            await call_injected(
-                api.get_event_files,
-                uuid.uuid4(),
-                request=_request(),
-                user=user,
-                checker=checker,
-                provides={"AsyncDatabaseSession": db},
-            )
-    assert exc.value.status_code == 404
-    checker.check_permission.assert_not_awaited()
-
+async def test_upload_event_image_paths() -> None:
     event = _event()
     checker = MagicMock()
     checker.check_permission = AsyncMock(return_value=True)
@@ -1130,10 +1069,13 @@ async def test_event_file_routes_report_refusals_in_the_request_locale() -> None
         patch.object(api, "resolve_locale", return_value="ru"),
         patch.object(api, "EventRepository", return_value=repo),
     ):
-        assert await refusal(api.get_event_files, event.id) == (403, "Доступ запрещён")
+        assert await refusal(api.download_event_file, event.id, "notes.pdf") == (
+            403,
+            "Доступ запрещён",
+        )
 
         checker.check_permission.side_effect = SpiceDBUnavailableError("down")
-        assert await refusal(api.get_event_files, event.id) == (
+        assert await refusal(api.download_event_file, event.id, "notes.pdf") == (
             503,
             {
                 "error": "authz_unavailable",
@@ -1143,10 +1085,17 @@ async def test_event_file_routes_report_refusals_in_the_request_locale() -> None
 
         for hidden in (None, _event(active=False)):
             db.get.return_value = hidden
-            assert await refusal(api.get_event_files, event.id) == (
+            assert await refusal(api.download_event_file, event.id, "notes.pdf") == (
                 404,
                 "Событие не найдено",
             )
+
+
+def test_event_files_listing_route_is_removed() -> None:
+    from app.main import app
+
+    assert not hasattr(api, "get_event_files")
+    assert "/api/v1/events/{event_id}/files" not in app.openapi()["paths"]
 
 
 _EVENT_ID = uuid.UUID(int=5)
