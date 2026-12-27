@@ -378,7 +378,7 @@
         },
         {
           "path": "tests/test_quality_workflow_contract.py",
-          "sha256": "e4d66bcfab4c64e2eeee5fe98814667997452411b75a3e073cdbc8a5d447e911"
+          "sha256": "cc10a211f82f2197a73259286d356c5b6d3833a01c482f5be630de709a9ebc79"
         }
       ],
       "expires": "2027-03-15",
@@ -402,7 +402,7 @@
         },
         {
           "path": "app/core/config/mixins/mfa_settings.py",
-          "sha256": "8eab050af0eb6c7011df2aad55318bdcc2afce448781c962685846964581ef51"
+          "sha256": "7a67bc541261c59d08f7f6670bdadca094df2dfc2234f8ae904212b870ed8501"
         },
         {
           "path": "app/schemas/users.py",
