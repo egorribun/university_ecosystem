@@ -602,8 +602,10 @@ describe("service worker offline queues", () => {
 })
 
 describe("service worker push handling", () => {
-  test("in-app push notifications send toast messages to visible clients", async () => {
+  test("confirmed targeted push shows notification and refreshes open windows", async () => {
     const scope = self as unknown as TestServiceWorkerScope
+    const recipientUserId = "00000000-0000-4000-8000-000000000001"
+    const notificationId = "018f10c0-0000-7000-8000-000000000042"
     const postMessage = vi.fn()
     scope.clients.matchAll = vi.fn(async () => [
       {
@@ -611,6 +613,12 @@ describe("service worker push handling", () => {
         visibilityState: "visible",
       } as unknown as WindowClient,
     ])
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response(JSON.stringify({ id: recipientUserId }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      })
+    )
 
     const pushListener = getListener("push")
     const waitUntil = createWaitUntil()
@@ -621,7 +629,11 @@ describe("service worker push handling", () => {
           title: "Campus alert",
           body: "Tap to view",
           url: "/alerts",
-          data: { type: "in-app" },
+          data: {
+            type: "news.published",
+            notificationId,
+            recipientUserId,
+          },
         }),
       },
       waitUntil,
@@ -632,17 +644,23 @@ describe("service worker push handling", () => {
       await pending
     }
 
-    expect(postMessage).toHaveBeenCalledWith(
+    expect(scope.registration.showNotification).toHaveBeenCalledExactlyOnceWith(
+      "Campus alert",
       expect.objectContaining({
-        type: "PUSH_NOTIFICATION",
-        toast: expect.objectContaining({
-          title: "Campus alert",
-          body: "Tap to view",
+        body: "Tap to view",
+        data: expect.objectContaining({
           url: "/alerts",
+          type: "news.published",
+          notificationId,
+          recipientUserId,
         }),
       })
     )
-    expect(scope.registration.showNotification).not.toHaveBeenCalled()
+    expect(postMessage).toHaveBeenCalledExactlyOnceWith({
+      type: "PUSH_NOTIFICATION",
+      notificationId,
+      recipientUserId,
+    })
   })
 })
 

@@ -127,7 +127,6 @@ describe("push message bus edge cases", () => {
       }
     })
     const unsubscribe = bus.subscribeToPushIdentity(onIdentityChange)
-    bus.ensurePushMessageBridge()
 
     window.localStorage.setItem(
       SESSION_GENERATION_KEY,
@@ -193,7 +192,7 @@ describe("push message bus edge cases", () => {
     )
     sessionEpoch.acceptBrowserSessionGeneration()
 
-    bus.ensurePushMessageBridge()
+    bus.getCurrentPushIdentitySnapshot()
     const onIdentityChange = vi.fn(() => {
       if (onIdentityChange.mock.calls.length === 1) {
         window.localStorage.setItem(
@@ -220,17 +219,6 @@ describe("push message bus edge cases", () => {
     unsubscribe()
   })
 
-  it("starts identity tracking during ensurePushMessageBridge before any snapshot read", () => {
-    const bufferKey = bus.getPushBufferStorageKey(TEST_USER_A_ID)
-    window.localStorage.setItem(bufferKey, JSON.stringify([{ id: "stale-toast" }]))
-    vi.stubGlobal("navigator", { serviceWorker: new EventTarget() })
-
-    bus.ensurePushMessageBridge()
-    auth.useAuthStore.setState({ user: createUserState(TEST_USER_B_ID), loading: false })
-
-    expect(window.localStorage.getItem(bufferKey)).toBeNull()
-  })
-
   it("stops notifying an identity subscriber after unsubscribe is called", () => {
     const onIdentityChange = vi.fn()
     const unsubscribe = bus.subscribeToPushIdentity(onIdentityChange)
@@ -241,22 +229,5 @@ describe("push message bus edge cases", () => {
     unsubscribe()
     auth.useAuthStore.setState({ user: createUserState(TEST_USER_A_ID), loading: false })
     expect(onIdentityChange).toHaveBeenCalledTimes(1)
-  })
-
-  it("ignores unrecognized message types and non-object callable payloads", () => {
-    const container = new EventTarget()
-    vi.stubGlobal("navigator", { serviceWorker: container })
-
-    const subscriber = vi.fn()
-    const unsubscribe = bus.subscribeToPushMessages(subscriber)
-
-    container.dispatchEvent(new MessageEvent("message", { data: { type: "UNRELATED_EVENT" } }))
-    const callablePayload = Object.assign(() => undefined, { type: "SYNC_COMPLETE" })
-    container.dispatchEvent(new MessageEvent("message", { data: callablePayload }))
-    expect(subscriber).not.toHaveBeenCalled()
-
-    container.dispatchEvent(new MessageEvent("message", { data: { type: "SYNC_COMPLETE", id: 1 } }))
-    expect(subscriber).toHaveBeenCalledTimes(1)
-    unsubscribe()
   })
 })

@@ -68,12 +68,13 @@ describe("DayColumn behavior", () => {
     const onOpenLesson = vi.fn()
     const onAdd = vi.fn()
     const lesson = makeLesson({ id: "l1", subject: "Linear Algebra", creator_id: "teacher-1" })
+    const untitledLesson = makeLesson({ id: "l2", subject: "", creator_id: "teacher-1" })
 
     render(
       <I18nextProvider i18n={createEnglishI18n()}>
         <DayColumn
           {...makeBaseProps()}
-          lessons={[lesson]}
+          lessons={[lesson, untitledLesson]}
           userRole="teacher"
           userId="teacher-1"
           onOpenLesson={onOpenLesson}
@@ -87,132 +88,14 @@ describe("DayColumn behavior", () => {
     await user.click(detailsButton)
     expect(onOpenLesson).toHaveBeenCalledExactlyOnceWith(lesson)
 
+    const fallbackDetailsButton = screen.getByRole("button", {
+      name: "View details: Lesson details",
+    })
+    await user.click(fallbackDetailsButton)
+    expect(onOpenLesson).toHaveBeenNthCalledWith(2, untitledLesson)
+
     const addButton = screen.getByRole("button", { name: "Add lesson for Monday" })
     expect(addButton).toBeInTheDocument()
-  })
-
-  function stubSortableLessonRects() {
-    const nativeRect = HTMLElement.prototype.getBoundingClientRect
-    return vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (
-      this: HTMLElement
-    ) {
-      if (this.firstElementChild?.getAttribute("aria-label") === "Drag lesson") {
-        if (this.querySelector("#lesson-card-l1")) return new DOMRect(0, 0, 100, 20)
-        if (this.querySelector("#lesson-card-l3")) return new DOMRect(0, 50, 100, 20)
-      }
-      return nativeRect.call(this)
-    })
-  }
-
-  it("enables drag-and-drop and keeps sortable geometry accurate on a mixed-ownership day", async () => {
-    const measure = stubSortableLessonRects()
-
-    try {
-      const user = userEvent.setup()
-      const onLessonReorder = vi.fn()
-      const lessons = [
-        makeLesson({
-          id: "l1",
-          subject: "Linear Algebra",
-          start_time: "09:00",
-          end_time: "10:30",
-          creator_id: "teacher-1",
-        }),
-        makeLesson({
-          id: "l2",
-          subject: "Shared Lecture",
-          start_time: "10:45",
-          end_time: "12:15",
-          creator_id: "teacher-2",
-        }),
-        makeLesson({
-          id: "l3",
-          subject: "Algorithms",
-          start_time: "12:30",
-          end_time: "14:00",
-          creator_id: "teacher-1",
-        }),
-      ]
-
-      render(
-        <I18nextProvider i18n={createEnglishI18n()}>
-          <DayColumn
-            {...makeBaseProps()}
-            lessons={lessons}
-            userRole="teacher"
-            userId="teacher-1"
-            onLessonReorder={onLessonReorder}
-          />
-        </I18nextProvider>
-      )
-
-      const handles = screen.getAllByRole("button", { name: "Drag lesson" })
-      expect(handles).toHaveLength(2)
-      const [firstHandle, secondHandle] = handles
-      if (!firstHandle || !secondHandle) {
-        throw new Error("Expected two drag handles")
-      }
-
-      firstHandle.focus()
-      await user.keyboard(" ")
-      await user.keyboard("{ArrowDown}{ArrowDown}")
-      await user.keyboard(" ")
-      expect(onLessonReorder).toHaveBeenCalledExactlyOnceWith("l1", 2)
-    } finally {
-      measure.mockRestore()
-    }
-  })
-
-  it("uses the latest lessons list and reorder callback after props update", async () => {
-    const measure = stubSortableLessonRects()
-
-    try {
-      const user = userEvent.setup()
-      const firstReorder = vi.fn()
-      const secondReorder = vi.fn()
-      const i18n = createEnglishI18n()
-      const l1 = makeLesson({ id: "l1", subject: "Linear Algebra", creator_id: "teacher-1" })
-      const l2 = makeLesson({ id: "l2", subject: "Discrete Math", creator_id: "teacher-1" })
-      const l3 = makeLesson({ id: "l3", subject: "Algorithms", creator_id: "teacher-1" })
-      const baseProps = makeBaseProps()
-
-      const { rerender } = render(
-        <I18nextProvider i18n={i18n}>
-          <DayColumn
-            {...baseProps}
-            lessons={[l1, l2]}
-            userRole="admin"
-            onLessonReorder={firstReorder}
-          />
-        </I18nextProvider>
-      )
-
-      rerender(
-        <I18nextProvider i18n={i18n}>
-          <DayColumn
-            {...baseProps}
-            lessons={[l1, l3]}
-            userRole="admin"
-            onLessonReorder={secondReorder}
-          />
-        </I18nextProvider>
-      )
-
-      const [firstHandle] = screen.getAllByRole("button", { name: "Drag lesson" })
-      if (!firstHandle) {
-        throw new Error("Expected first drag handle")
-      }
-
-      firstHandle.focus()
-      await user.keyboard(" ")
-      await user.keyboard("{ArrowDown}{ArrowDown}")
-      await user.keyboard(" ")
-
-      expect(secondReorder).toHaveBeenCalledExactlyOnceWith("l1", 1)
-      expect(firstReorder).not.toHaveBeenCalled()
-    } finally {
-      measure.mockRestore()
-    }
   })
 
   it("does not celebrate when dayComplete defaults to false and hides the banner after 2000ms once complete", () => {
@@ -246,5 +129,34 @@ describe("DayColumn behavior", () => {
       vi.advanceTimersByTime(1)
     })
     expect(screen.queryByRole("status")).not.toBeInTheDocument()
+  })
+
+  it("does not render a drag handle for editable lessons", () => {
+    const lessons = [
+      makeLesson({
+        id: "l1",
+        subject: "Linear Algebra",
+        start_time: "09:00",
+        end_time: "10:30",
+        creator_id: "teacher-1",
+      }),
+      makeLesson({
+        id: "l2",
+        subject: "Algorithms",
+        start_time: "10:45",
+        end_time: "12:15",
+        creator_id: "teacher-1",
+      }),
+    ]
+
+    render(
+      <I18nextProvider i18n={createEnglishI18n()}>
+        <DayColumn {...makeBaseProps()} lessons={lessons} userRole="teacher" userId="teacher-1" />
+      </I18nextProvider>
+    )
+
+    expect(screen.getByText("Linear Algebra")).toBeInTheDocument()
+    expect(screen.getByText("Algorithms")).toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Drag lesson" })).not.toBeInTheDocument()
   })
 })

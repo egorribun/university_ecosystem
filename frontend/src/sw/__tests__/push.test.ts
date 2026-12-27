@@ -171,52 +171,9 @@ describe("Service Worker - Push Notifications", () => {
       expect(eventListeners.push).toBeDefined()
     })
 
-    it("posts message to visible clients for in-app push type", async () => {
-      vi.mocked(buildNotificationDetails).mockReturnValueOnce(
-        notificationDetails("Mock Title", "Mock Body", {
-          url: "/mock-url",
-          type: "in-app",
-          notificationId: "018f10c0-0000-7000-8000-000000000001",
-          recipientUserId: "00000000-0000-4000-8000-000000000001",
-          topic: "news.published",
-        })
-      )
-      const mockClient = {
-        visibilityState: "visible",
-        postMessage: vi.fn(),
-      }
-      ;((self as any).clients.matchAll as any).mockResolvedValue([mockClient])
-
-      const mockEvent = {
-        data: { type: "in-app" },
-        waitUntil: vi.fn((promise) => promise),
-      }
-
-      await (eventListeners.push as any)(mockEvent)
-      expect(mockEvent.waitUntil).toHaveBeenCalledExactlyOnceWith(expect.any(Promise))
-      await mockEvent.waitUntil.mock.calls[0]?.[0]
-
-      expect(mockClient.postMessage).toHaveBeenCalledWith({
-        type: "PUSH_NOTIFICATION",
-        notificationId: "018f10c0-0000-7000-8000-000000000001",
-        recipientUserId: "00000000-0000-4000-8000-000000000001",
-        topic: "news.published",
-        toast: {
-          id: "018f10c0-0000-7000-8000-000000000001",
-          title: "Mock Title",
-          body: "Mock Body",
-          url: "/mock-url",
-          data: expect.objectContaining({
-            topic: "news.published",
-            recipientUserId: "00000000-0000-4000-8000-000000000001",
-          }),
-        },
-      })
-      expect((self as any).registration.showNotification).not.toHaveBeenCalled()
-    })
-
-    it("shows system notification if no visible clients or default push type", async () => {
-      ;((self as any).clients.matchAll as any).mockResolvedValue([])
+    it("shows system notification for default push type without probing windows", async () => {
+      const client = { visibilityState: "visible", postMessage: vi.fn() }
+      workerFakes().clients.matchAll.mockResolvedValue([client])
 
       const mockEvent = {
         data: { type: "default" },
@@ -227,101 +184,13 @@ describe("Service Worker - Push Notifications", () => {
       expect(mockEvent.waitUntil).toHaveBeenCalledExactlyOnceWith(expect.any(Promise))
       await mockEvent.waitUntil.mock.calls[0]?.[0]
 
+      expect(workerFakes().clients.matchAll).not.toHaveBeenCalled()
+      expect(client.postMessage).not.toHaveBeenCalled()
       expect((self as any).registration.showNotification).toHaveBeenCalledWith("Mock Title", {
         body: "Mock Body",
         data: { url: "/mock-url", type: "default" },
       })
     })
-
-    const deliveryCases: Array<{
-      scenario: string
-      type: "in-app" | "default"
-      visibility: Array<"visible" | "hidden">
-      recipients: number[]
-      systemNotifications: number
-      recipientUserId: string | undefined
-    }> = [
-      {
-        scenario: "delivers in-app messages only to the visible windows",
-        type: "in-app",
-        visibility: ["visible", "hidden", "visible"],
-        recipients: [0, 2],
-        systemNotifications: 0,
-        recipientUserId: undefined,
-      },
-      {
-        scenario: "shows a system notification when every window is hidden",
-        type: "in-app",
-        visibility: ["hidden", "hidden"],
-        recipients: [],
-        systemNotifications: 1,
-        recipientUserId: "00000000-0000-4000-8000-000000000001",
-      },
-      {
-        scenario: "keeps default pushes as system notifications with a visible window",
-        type: "default",
-        visibility: ["visible", "hidden"],
-        recipients: [],
-        systemNotifications: 1,
-        recipientUserId: undefined,
-      },
-    ]
-    it.each(deliveryCases)(
-      "$scenario",
-      async ({ type, visibility, recipients, systemNotifications, recipientUserId }) => {
-        const clients = visibility.map((visibilityState) => ({
-          visibilityState,
-          postMessage: vi.fn(),
-        }))
-        ;((self as any).clients.matchAll as any).mockResolvedValue(clients)
-        if (recipientUserId) {
-          vi.stubGlobal(
-            "fetch",
-            vi.fn().mockResolvedValue({
-              ok: true,
-              status: 200,
-              json: async () => ({ id: recipientUserId }),
-            })
-          )
-        }
-        const event = {
-          data: { type, ...(recipientUserId ? { recipientUserId } : {}) },
-          waitUntil: vi.fn<(promise: Promise<void>) => void>(),
-        }
-
-        eventListeners.push?.(event)
-        expect(event.waitUntil).toHaveBeenCalledExactlyOnceWith(expect.any(Promise))
-        await event.waitUntil.mock.calls[0]?.[0]
-
-        expect((self as any).clients.matchAll).toHaveBeenCalledExactlyOnceWith({
-          type: "window",
-          includeUncontrolled: true,
-        })
-        for (const [index, client] of clients.entries()) {
-          if (recipients.includes(index)) {
-            expect(client.postMessage).toHaveBeenCalledExactlyOnceWith({
-              type: "PUSH_NOTIFICATION",
-              toast: { title: "Mock Title", body: "Mock Body", url: "/mock-url" },
-            })
-          } else {
-            expect(client.postMessage).not.toHaveBeenCalled()
-          }
-        }
-        expect((self as any).registration.showNotification).toHaveBeenCalledTimes(
-          systemNotifications
-        )
-        if (systemNotifications) {
-          expect((self as any).registration.showNotification).toHaveBeenCalledWith("Mock Title", {
-            body: "Mock Body",
-            data: {
-              url: "/mock-url",
-              type,
-              ...(recipientUserId ? { recipientUserId } : {}),
-            },
-          })
-        }
-      }
-    )
 
     it("shows a topic-only public broadcast without probing the browser account", async () => {
       const helpers = await vi.importActual<typeof import("@/push/notification-helpers")>(
@@ -331,7 +200,8 @@ describe("Service Worker - Push Notifications", () => {
       vi.mocked(buildNotificationDetails).mockImplementationOnce(helpers.buildNotificationDetails)
       const fetchMock = vi.fn()
       vi.stubGlobal("fetch", fetchMock)
-      ;((self as any).clients.matchAll as any).mockResolvedValue([])
+      const client = { visibilityState: "visible", postMessage: vi.fn() }
+      workerFakes().clients.matchAll.mockResolvedValue([client])
       const payload = {
         title: "Campus update",
         body: "A public update was published.",
@@ -350,6 +220,7 @@ describe("Service Worker - Push Notifications", () => {
 
       const details = helpers.buildNotificationDetails(payload)
       expect(fetchMock).not.toHaveBeenCalled()
+      expect(client.postMessage).not.toHaveBeenCalled()
       expect((self as any).registration.showNotification).toHaveBeenCalledExactlyOnceWith(
         details.title,
         details.options
@@ -442,6 +313,214 @@ describe("Service Worker - Push Notifications", () => {
       )
     })
 
+    it("posts refresh to visible and hidden clients for a confirmed targeted push", async () => {
+      const notificationId = "018f10c0-0000-7000-8000-000000000099"
+      const recipientUserId = "00000000-0000-4000-8000-000000000001"
+      const visibleClient = { visibilityState: "visible", postMessage: vi.fn() }
+      const hiddenClient = { visibilityState: "hidden", postMessage: vi.fn() }
+      const expectedData: NotificationData = {
+        url: "/mock-url",
+        type: "news.published",
+        notificationId,
+        recipientUserId,
+      }
+      workerFakes().clients.matchAll.mockResolvedValue([visibleClient, hiddenClient])
+      vi.mocked(parsePushEventData).mockReturnValueOnce({
+        body: "Mock Body",
+        url: "/mock-url",
+        data: {
+          type: "news.published",
+          notificationId,
+          recipientUserId,
+        },
+      })
+      vi.mocked(buildNotificationDetails).mockReturnValueOnce(
+        notificationDetails("Mock Title", "Mock Body", expectedData)
+      )
+      const fetchMock = vi.fn().mockResolvedValue({
+        ok: true,
+        status: 200,
+        json: async () => ({ id: recipientUserId }),
+      })
+      vi.stubGlobal("fetch", fetchMock)
+      const event = {
+        data: {
+          type: "news.published",
+          notificationId,
+          recipientUserId,
+        },
+        waitUntil: vi.fn<(promise: Promise<void>) => void>(),
+      }
+
+      eventListeners.push?.(event)
+      expect(event.waitUntil).toHaveBeenCalledExactlyOnceWith(expect.any(Promise))
+      await event.waitUntil.mock.calls[0]?.[0]
+
+      expect(fetchMock).toHaveBeenCalledExactlyOnceWith(
+        new URL("/api/v1/users/me", self.location.origin),
+        expect.objectContaining({
+          method: "GET",
+          credentials: "include",
+          cache: "no-store",
+        })
+      )
+      expect(workerFakes().registration.showNotification).toHaveBeenCalledExactlyOnceWith(
+        "Mock Title",
+        {
+          body: "Mock Body",
+          data: expectedData,
+        }
+      )
+      expect(workerFakes().clients.matchAll).toHaveBeenCalledExactlyOnceWith({
+        type: "window",
+        includeUncontrolled: true,
+      })
+      const refreshMessage = {
+        type: "PUSH_NOTIFICATION",
+        notificationId,
+        recipientUserId,
+      }
+      expect(visibleClient.postMessage).toHaveBeenCalledExactlyOnceWith(refreshMessage)
+      expect(hiddenClient.postMessage).toHaveBeenCalledExactlyOnceWith(refreshMessage)
+    })
+
+    it("trims whitespace around notificationId before refreshing open windows", async () => {
+      const notificationId = "018f10c0-0000-7000-8000-000000000100"
+      const recipientUserId = "00000000-0000-4000-8000-000000000001"
+      const client = { visibilityState: "visible", postMessage: vi.fn() }
+      const expectedData: NotificationData = {
+        url: "/mock-url",
+        type: "news.published",
+        notificationId: `  ${notificationId}  `,
+        recipientUserId,
+      }
+      workerFakes().clients.matchAll.mockResolvedValue([client])
+      vi.mocked(parsePushEventData).mockReturnValueOnce({
+        body: "Mock Body",
+        url: "/mock-url",
+        data: { type: "news.published", notificationId: `  ${notificationId}  `, recipientUserId },
+      })
+      vi.mocked(buildNotificationDetails).mockReturnValueOnce(
+        notificationDetails("Mock Title", "Mock Body", expectedData)
+      )
+      vi.stubGlobal(
+        "fetch",
+        vi.fn().mockResolvedValue({
+          ok: true,
+          status: 200,
+          json: async () => ({ id: recipientUserId }),
+        })
+      )
+      const event = {
+        data: {},
+        waitUntil: vi.fn<(promise: Promise<void>) => void>(),
+      }
+
+      eventListeners.push?.(event)
+      await event.waitUntil.mock.calls[0]?.[0]
+
+      expect(workerFakes().registration.showNotification).toHaveBeenCalledOnce()
+      expect(client.postMessage).toHaveBeenCalledExactlyOnceWith({
+        type: "PUSH_NOTIFICATION",
+        notificationId,
+        recipientUserId,
+      })
+    })
+
+    it.each([
+      { label: "missing", notificationId: undefined },
+      { label: "non-string", notificationId: 42 },
+      { label: "empty", notificationId: "" },
+      { label: "whitespace-only", notificationId: "   " },
+    ])(
+      "shows the notification without posting a refresh message when notificationId is $label",
+      async ({ notificationId }) => {
+        const recipientUserId = "00000000-0000-4000-8000-000000000001"
+        const client = { visibilityState: "visible", postMessage: vi.fn() }
+        workerFakes().clients.matchAll.mockResolvedValue([client])
+        vi.mocked(parsePushEventData).mockReturnValueOnce({
+          body: "Mock Body",
+          url: "/mock-url",
+          data: { type: "news.published", recipientUserId },
+        })
+        vi.mocked(buildNotificationDetails).mockReturnValueOnce(
+          notificationDetails("Mock Title", "Mock Body", {
+            url: "/mock-url",
+            type: "news.published",
+            recipientUserId,
+            ...(notificationId === undefined ? {} : { notificationId }),
+          } as NotificationData)
+        )
+        vi.stubGlobal(
+          "fetch",
+          vi.fn().mockResolvedValue({
+            ok: true,
+            status: 200,
+            json: async () => ({ id: recipientUserId }),
+          })
+        )
+        const event = {
+          data: {},
+          waitUntil: vi.fn<(promise: Promise<void>) => void>(),
+        }
+
+        eventListeners.push?.(event)
+        await event.waitUntil.mock.calls[0]?.[0]
+
+        expect(workerFakes().registration.showNotification).toHaveBeenCalledOnce()
+        expect(workerFakes().clients.matchAll).not.toHaveBeenCalled()
+        expect(client.postMessage).not.toHaveBeenCalled()
+      }
+    )
+
+    it("continues refreshing sibling windows when one window throws during postMessage", async () => {
+      const notificationId = "018f10c0-0000-7000-8000-000000000101"
+      const recipientUserId = "00000000-0000-4000-8000-000000000001"
+      const throwingClient = {
+        visibilityState: "visible",
+        postMessage: vi.fn(() => {
+          throw new Error("window closed")
+        }),
+      }
+      const siblingClient = { visibilityState: "hidden", postMessage: vi.fn() }
+      workerFakes().clients.matchAll.mockResolvedValue([throwingClient, siblingClient])
+      vi.mocked(parsePushEventData).mockReturnValueOnce({
+        body: "Mock Body",
+        url: "/mock-url",
+        data: { type: "news.published", notificationId, recipientUserId },
+      })
+      vi.mocked(buildNotificationDetails).mockReturnValueOnce(
+        notificationDetails("Mock Title", "Mock Body", {
+          url: "/mock-url",
+          type: "news.published",
+          notificationId,
+          recipientUserId,
+        })
+      )
+      vi.stubGlobal(
+        "fetch",
+        vi.fn().mockResolvedValue({
+          ok: true,
+          status: 200,
+          json: async () => ({ id: recipientUserId }),
+        })
+      )
+      const event = {
+        data: {},
+        waitUntil: vi.fn<(promise: Promise<void>) => void>(),
+      }
+
+      eventListeners.push?.(event)
+      await expect(event.waitUntil.mock.calls[0]?.[0]).resolves.toBeUndefined()
+
+      expect(throwingClient.postMessage).toHaveBeenCalledOnce()
+      expect(siblingClient.postMessage).toHaveBeenCalledExactlyOnceWith({
+        type: "PUSH_NOTIFICATION",
+        notificationId,
+        recipientUserId,
+      })
+    })
+
     it.each([
       {
         scenario: "a different confirmed account",
@@ -452,7 +531,8 @@ describe("Service Worker - Push Notifications", () => {
         },
       },
     ])("suppresses native private content for $scenario", async ({ response }) => {
-      ;((self as any).clients.matchAll as any).mockResolvedValue([])
+      const client = { visibilityState: "visible", postMessage: vi.fn() }
+      workerFakes().clients.matchAll.mockResolvedValue([client])
       vi.mocked(parsePushEventData).mockReturnValueOnce({
         data: { type: "news.published" },
       } as any)
@@ -474,6 +554,7 @@ describe("Service Worker - Push Notifications", () => {
       await event.waitUntil.mock.calls[0]?.[0]
 
       expect((self as any).registration.showNotification).not.toHaveBeenCalled()
+      expect(client.postMessage).not.toHaveBeenCalled()
     })
 
     it.each([
@@ -486,7 +567,8 @@ describe("Service Worker - Push Notifications", () => {
     ])(
       "shows only the neutral notice once the sign-in ended ($status, $target)",
       async ({ status, target, opens }) => {
-        workerFakes().clients.matchAll.mockResolvedValue([])
+        const client = { visibilityState: "visible", postMessage: vi.fn() }
+        workerFakes().clients.matchAll.mockResolvedValue([client])
         vi.mocked(parsePushEventData).mockReturnValueOnce({
           data: { type: "chat.message.created" },
         })
@@ -514,6 +596,7 @@ describe("Service Worker - Push Notifications", () => {
         eventListeners.push?.(event)
         await event.waitUntil.mock.calls[0]?.[0]
 
+        expect(client.postMessage).not.toHaveBeenCalled()
         const shown = workerFakes().registration.showNotification
         expect(shown).toHaveBeenCalledExactlyOnceWith(helpers.getDefaultNotificationTitle(), {
           body: helpers.getDefaultNotificationBody(),
@@ -609,7 +692,8 @@ describe("Service Worker - Push Notifications", () => {
       },
     ])("uses a generic privacy-safe native notification when $scenario", async ({ setupFetch }) => {
       const recipientUserId = "00000000-0000-4000-8000-000000000001"
-      ;((self as any).clients.matchAll as any).mockResolvedValue([])
+      const client = { visibilityState: "visible", postMessage: vi.fn() }
+      workerFakes().clients.matchAll.mockResolvedValue([client])
       vi.mocked(parsePushEventData).mockReturnValueOnce({
         data: { type: "schedule.changed" },
       } as any)
@@ -633,6 +717,7 @@ describe("Service Worker - Push Notifications", () => {
       eventListeners.push?.(event)
       await event.waitUntil.mock.calls[0]?.[0]
 
+      expect(client.postMessage).not.toHaveBeenCalled()
       expect((self as any).registration.showNotification).toHaveBeenCalledExactlyOnceWith(
         helpers.getDefaultNotificationTitle(),
         {
@@ -783,93 +868,6 @@ describe("Service Worker - Push Notifications", () => {
       )
       expect(client.postMessage).not.toHaveBeenCalled()
     })
-
-    it.each([
-      {
-        label: "notification ID without a topic",
-        metadata: {
-          notificationId: "notification-1",
-          recipientUserId: "00000000-0000-4000-8000-000000000001",
-        },
-        messageFields: {
-          notificationId: "notification-1",
-          recipientUserId: "00000000-0000-4000-8000-000000000001",
-        },
-        toastFields: {
-          id: "notification-1",
-          data: {
-            url: "/target",
-            type: "in-app",
-            notificationId: "notification-1",
-            recipientUserId: "00000000-0000-4000-8000-000000000001",
-          },
-        },
-      },
-      {
-        label: "topic without a notification ID",
-        metadata: {
-          topic: "news.published",
-          recipientUserId: "00000000-0000-4000-8000-000000000001",
-        },
-        messageFields: {
-          topic: "news.published",
-          recipientUserId: "00000000-0000-4000-8000-000000000001",
-        },
-        toastFields: {
-          data: {
-            url: "/target",
-            type: "in-app",
-            topic: "news.published",
-            recipientUserId: "00000000-0000-4000-8000-000000000001",
-          },
-        },
-      },
-      {
-        label: "non-string metadata",
-        metadata: { notificationId: 42, topic: true, recipientUserId: 42 },
-        messageFields: {},
-        toastFields: {},
-      },
-    ])(
-      "delivers formatted toast content with $label",
-      async ({ metadata, messageFields, toastFields }) => {
-        const helpers = await vi.importActual<typeof import("@/push/notification-helpers")>(
-          "@/push/notification-helpers"
-        )
-        vi.mocked(parsePushEventData).mockImplementationOnce(helpers.parsePushEventData)
-        vi.mocked(buildNotificationDetails).mockImplementationOnce(helpers.buildNotificationDetails)
-        const client = { visibilityState: "visible", postMessage: vi.fn() }
-        ;((self as any).clients.matchAll as any).mockResolvedValue([client])
-        const event = {
-          data: {
-            json: () => ({
-              title: "  Formatted title  ",
-              body: "  Formatted body  ",
-              url: "/target",
-              data: { type: "in-app", ...metadata },
-            }),
-            text: () => "",
-          },
-          waitUntil: vi.fn<(promise: Promise<void>) => void>(),
-        }
-
-        eventListeners.push?.(event)
-        expect(event.waitUntil).toHaveBeenCalledExactlyOnceWith(expect.any(Promise))
-        await event.waitUntil.mock.calls[0]?.[0]
-
-        expect(client.postMessage).toHaveBeenCalledExactlyOnceWith({
-          type: "PUSH_NOTIFICATION",
-          ...messageFields,
-          toast: {
-            title: "Formatted title",
-            body: "Formatted body",
-            url: "/target",
-            ...toastFields,
-          },
-        })
-        expect((self as any).registration.showNotification).not.toHaveBeenCalled()
-      }
-    )
   })
 
   describe("Notification Click Event Handler", () => {
@@ -1156,42 +1154,6 @@ describe("Service Worker - Push Notifications", () => {
       }
     )
 
-    it("uses the normalized metadata URL when the top-level push URL is empty", async () => {
-      const helpers = await vi.importActual<typeof import("@/push/notification-helpers")>(
-        "@/push/notification-helpers"
-      )
-      vi.mocked(parsePushEventData).mockImplementationOnce(helpers.parsePushEventData)
-      vi.mocked(buildNotificationDetails).mockImplementationOnce(helpers.buildNotificationDetails)
-
-      const mockClient = {
-        visibilityState: "visible",
-        postMessage: vi.fn(),
-      }
-      ;((self as any).clients.matchAll as any).mockResolvedValue([mockClient])
-
-      const mockEvent = {
-        data: {
-          json: () => ({
-            title: "Fallback title",
-            body: "Fallback body",
-            url: "",
-            data: { type: "in-app", url: "/fallback-url" },
-          }),
-          text: () => "",
-        },
-        waitUntil: vi.fn((promise) => promise),
-      }
-
-      await (eventListeners.push as any)(mockEvent)
-      expect(mockEvent.waitUntil).toHaveBeenCalledExactlyOnceWith(expect.any(Promise))
-      await mockEvent.waitUntil.mock.calls[0]?.[0]
-
-      expect(mockClient.postMessage).toHaveBeenCalledWith({
-        type: "PUSH_NOTIFICATION",
-        toast: { title: "Fallback title", body: "Fallback body", url: "/fallback-url" },
-      })
-    })
-
     it("queues navigation when a click has no report URL and opening fails", async () => {
       vi.mocked(storePendingNavigation).mockClear()
       ;((self as any).clients.matchAll as any).mockResolvedValue([])
@@ -1212,70 +1174,6 @@ describe("Service Worker - Push Notifications", () => {
         url: `${window.location.origin}/without-report`,
         timestamp: expect.any(Number),
         sessionNonce: null,
-      })
-    })
-
-    it.each([undefined, null])(
-      "uses root and default body when the in-app payload has no top-level URL and metadata URL is %s",
-      async (url) => {
-        const helpers = await vi.importActual<typeof import("@/push/notification-helpers")>(
-          "@/push/notification-helpers"
-        )
-        vi.mocked(parsePushEventData).mockImplementationOnce(helpers.parsePushEventData)
-        vi.mocked(buildNotificationDetails).mockImplementationOnce(helpers.buildNotificationDetails)
-        const mockClient = { visibilityState: "visible", postMessage: vi.fn() }
-        ;((self as any).clients.matchAll as any).mockResolvedValue([mockClient])
-
-        const mockEvent = {
-          data: {
-            json: () => ({ title: "Root fallback", data: { type: "in-app", url } }),
-            text: () => "",
-          },
-          waitUntil: vi.fn((promise) => promise),
-        }
-        await (eventListeners.push as any)(mockEvent)
-        expect(mockEvent.waitUntil).toHaveBeenCalledExactlyOnceWith(expect.any(Promise))
-        await mockEvent.waitUntil.mock.calls[0]?.[0]
-
-        expect(mockClient.postMessage).toHaveBeenCalledWith({
-          type: "PUSH_NOTIFICATION",
-          toast: {
-            title: "Root fallback",
-            body: helpers.getDefaultNotificationBody(),
-            url: "/",
-          },
-        })
-      }
-    )
-
-    it("delivers a toast when optional notification metadata is absent", async () => {
-      const helpers = await vi.importActual<typeof import("@/push/notification-helpers")>(
-        "@/push/notification-helpers"
-      )
-      vi.mocked(parsePushEventData).mockImplementationOnce(helpers.parsePushEventData)
-      vi.mocked(buildNotificationDetails).mockImplementationOnce(helpers.buildNotificationDetails)
-      const mockClient = { visibilityState: "visible", postMessage: vi.fn() }
-      ;((self as any).clients.matchAll as any).mockResolvedValue([mockClient])
-      const mockEvent = {
-        data: {
-          json: () => ({
-            title: "No metadata",
-            body: "Fallback body",
-            url: "/payload-url",
-            data: { type: "in-app" },
-          }),
-          text: () => "",
-        },
-        waitUntil: vi.fn((promise) => promise),
-      }
-
-      await (eventListeners.push as any)(mockEvent)
-      expect(mockEvent.waitUntil).toHaveBeenCalledExactlyOnceWith(expect.any(Promise))
-      await mockEvent.waitUntil.mock.calls[0]?.[0]
-
-      expect(mockClient.postMessage).toHaveBeenCalledWith({
-        type: "PUSH_NOTIFICATION",
-        toast: { title: "No metadata", body: "Fallback body", url: "/payload-url" },
       })
     })
 
@@ -1491,141 +1389,6 @@ describe("Service Worker - Push Notifications", () => {
         timestamp: expect.any(Number),
         payload: { notificationId: "redirected-report" },
         sessionNonce: null,
-      })
-    })
-
-    it.each([
-      "https://evil.example/phish",
-      "javascript:alert(1)",
-      "/\\evil.com",
-      `${window.location.origin}//evil.com`,
-    ])("sanitizes unsafe in-app toast URL %s to root", async (unsafeUrl) => {
-      const helpers = await vi.importActual<typeof import("@/push/notification-helpers")>(
-        "@/push/notification-helpers"
-      )
-      vi.mocked(parsePushEventData).mockImplementationOnce(helpers.parsePushEventData)
-      vi.mocked(buildNotificationDetails).mockImplementationOnce(helpers.buildNotificationDetails)
-      const mockClient = { visibilityState: "visible", postMessage: vi.fn() }
-      ;((self as any).clients.matchAll as any).mockResolvedValue([mockClient])
-
-      const mockEvent = {
-        data: {
-          json: () => ({
-            title: "Toast security",
-            body: "Body",
-            url: unsafeUrl,
-            data: { type: "in-app", url: unsafeUrl },
-          }),
-          text: () => "",
-        },
-        waitUntil: vi.fn((promise) => promise),
-      }
-      await (eventListeners.push as any)(mockEvent)
-      expect(mockEvent.waitUntil).toHaveBeenCalledExactlyOnceWith(expect.any(Promise))
-      await mockEvent.waitUntil.mock.calls[0]?.[0]
-
-      expect(mockClient.postMessage).toHaveBeenCalledWith(
-        expect.objectContaining({
-          type: "PUSH_NOTIFICATION",
-          toast: expect.objectContaining({ url: "/" }),
-        })
-      )
-    })
-
-    it("falls back from whitespace or unsafe payload.url to safe notificationData.url and strips raw fields from toast.data", async () => {
-      const helpers = await vi.importActual<typeof import("@/push/notification-helpers")>(
-        "@/push/notification-helpers"
-      )
-      vi.mocked(parsePushEventData).mockReturnValueOnce({
-        title: "Toast fallback",
-        body: "Body",
-        url: "   ",
-        data: {
-          type: "in-app",
-          url: "/safe-fallback",
-          notificationId: "notif-safe-1",
-          severity: "warning",
-          reportUrl: "/api/report",
-          reportPayload: { note: "raw" },
-        },
-      } as any)
-      vi.mocked(buildNotificationDetails).mockImplementationOnce(helpers.buildNotificationDetails)
-      const mockClient = { visibilityState: "visible", postMessage: vi.fn() }
-      ;((self as any).clients.matchAll as any).mockResolvedValue([mockClient])
-
-      const mockEvent = {
-        data: { json: () => ({}), text: () => "" },
-        waitUntil: vi.fn((promise) => promise),
-      }
-      await (eventListeners.push as any)(mockEvent)
-      await mockEvent.waitUntil.mock.calls[0]?.[0]
-
-      expect(mockClient.postMessage).toHaveBeenCalledExactlyOnceWith({
-        type: "PUSH_NOTIFICATION",
-        notificationId: "notif-safe-1",
-        toast: {
-          id: "notif-safe-1",
-          title: "Toast fallback",
-          body: "Body",
-          url: "/safe-fallback",
-          data: {
-            url: "/safe-fallback",
-            type: "in-app",
-            notificationId: "notif-safe-1",
-            severity: "warning",
-          },
-        },
-      })
-
-      vi.mocked(parsePushEventData).mockReturnValueOnce({
-        title: "No type field",
-        body: "Body",
-        data: { type: "in-app" },
-      } as any)
-      vi.mocked(buildNotificationDetails).mockReturnValueOnce({
-        title: "No type field",
-        options: { body: "Body", data: { url: "/" } },
-        data: { url: "/", notificationId: "notif-no-type" },
-      } as any)
-      mockClient.postMessage.mockClear()
-      await (eventListeners.push as any)(mockEvent)
-      await mockEvent.waitUntil.mock.calls.at(-1)?.[0]
-      expect(mockClient.postMessage).toHaveBeenCalledExactlyOnceWith({
-        type: "PUSH_NOTIFICATION",
-        notificationId: "notif-no-type",
-        toast: {
-          id: "notif-no-type",
-          title: "No type field",
-          body: "Body",
-          url: "/",
-          data: {
-            url: "/",
-            notificationId: "notif-no-type",
-          },
-        },
-      })
-
-      vi.mocked(parsePushEventData).mockReturnValueOnce({
-        title: "Unsafe URL toast",
-        body: "Body",
-        url: "https://evil.example/payload",
-        data: { type: "in-app", url: "https://evil.example/data" },
-      } as any)
-      vi.mocked(buildNotificationDetails).mockReturnValueOnce({
-        title: "Unsafe URL toast",
-        options: { body: "Body", data: {} },
-        data: { url: "https://evil.example/data" },
-      } as any)
-      mockClient.postMessage.mockClear()
-      await (eventListeners.push as any)(mockEvent)
-      await mockEvent.waitUntil.mock.calls.at(-1)?.[0]
-      expect(mockClient.postMessage).toHaveBeenCalledExactlyOnceWith({
-        type: "PUSH_NOTIFICATION",
-        toast: {
-          title: "Unsafe URL toast",
-          body: "Body",
-          url: "/",
-        },
       })
     })
 

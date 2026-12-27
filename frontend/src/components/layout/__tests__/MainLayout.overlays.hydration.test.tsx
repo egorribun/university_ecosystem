@@ -15,11 +15,9 @@ vi.mock("@/components/motion/BackToTop", () => ({ default: () => null }))
 vi.mock("@/components/layout/MobileBottomNav", () => ({
   default: () => <nav data-testid="mobile-bottom-nav" />,
 }))
-vi.mock("@/push/pushMessageBus", () => ({ ensurePushMessageBridge: () => {} }))
 vi.mock("@/components/search/SearchDialog", () => ({
   SearchDialog: () => <div role="dialog" aria-label="search" data-testid="search-overlay" />,
 }))
-vi.mock("@/components/feedback/LivePushToasts", () => ({ default: () => null }))
 vi.mock("@/components/pwa/InstallPrompt", () => ({ default: () => null }))
 vi.mock("@/components/feedback/OfflineIndicator", () => ({ OfflineIndicator: () => null }))
 
@@ -45,7 +43,7 @@ function Shell() {
   )
 }
 
-// __root passes the deferred overlays (search, toasts, install prompt) through the
+// __root passes the deferred overlays (search, install prompt) through the
 // overlays slot in both its server and client trees. They render nothing on the
 // server, so hydration is unchanged; once promoted they mount beside the chrome,
 // outside <main> and its view-transition stacking context.
