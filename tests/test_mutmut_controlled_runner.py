@@ -808,3 +808,16 @@ def test_the_confirmation_report_is_replaced_with_the_records(tmp_path) -> None:
     assert [path.name for path in tmp_path.glob("confirmation*")] == [
         "confirmation.json"
     ]
+
+
+def test_reset_survivor_verdicts_skips_collection_when_empty() -> None:
+    cli = SimpleNamespace(
+        config=lambda: SimpleNamespace(
+            process_isolation="fork", timeout_constant=6.0, timeout_multiplier=15.0
+        ),
+        collect_source_file_mutation_data=lambda **_k: pytest.fail(
+            "should not scan metadata for empty survivor list"
+        ),
+    )
+
+    reset_survivor_verdicts(cli, ())

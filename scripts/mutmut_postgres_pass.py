@@ -16,12 +16,13 @@ from __future__ import annotations
 
 import contextlib
 import json
+import math
 import os
 import secrets
 import sys
 import time
 import traceback
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -39,6 +40,8 @@ _STATS_PATH = Path("mutants/mutmut-stats.json")
 _READINESS_SECONDS = 90.0
 # The part of the confirmation box that the pass may use, the server included.
 BOX_SHARE_SECONDS = 600
+_OUTCOMES_FILENAME = "postgres-pass.json"
+_ROUNDS_FILENAME = "postgres-pass-rounds.json"
 _KILLED = 1
 _SURVIVED = 0
 
@@ -410,7 +413,10 @@ def _restore_survivors(cli: Any, mutant_names: Sequence[str]) -> dict[str, list[
     """Sort the PostgreSQL run's outcomes; what it did not kill survives again."""
     outcomes: dict[str, list[str]] = {"killed": [], "survived": [], "no_verdict": []}
     changed = {}
-    for data, name, code in _verdicts(cli, mutant_names):
+    verdicts = _verdicts(cli, mutant_names)
+    if {name for _, name, _ in verdicts} != set(mutant_names):
+        raise RuntimeError("the PostgreSQL pass ended with missing verdicts")
+    for data, name, code in verdicts:
         if code == _KILLED:
             outcomes["killed"].append(name)
             continue
@@ -431,7 +437,7 @@ def _unrun(
         tests = POSTGRES_TESTS[function_key(name)]
         record = rounds.get(name) or {
             "mapped_tests": len(tests),
-            "mapped_seconds": sum(tests.values()),
+            "mapped_seconds": math.fsum(tests.values()),
             "run_tests": 0,
             "run_seconds": 0.0,
         }
@@ -439,70 +445,99 @@ def _unrun(
         if missing > 0:
             unrun[name] = {
                 "tests": missing,
-                "seconds": record["mapped_seconds"] - record["run_seconds"],
+                "seconds": max(0.0, record["mapped_seconds"] - record["run_seconds"]),
             }
     return unrun
+
+
+def clear_pass_report(report_path: Path) -> None:
+    """Remove any previous PostgreSQL pass report before a fresh confirmation."""
+    report_path.with_name(_OUTCOMES_FILENAME).unlink(missing_ok=True)
+
+
+def load_unrun(report_path: Path) -> dict[str, dict[str, float | int]]:
+    """Read the unrun PostgreSQL tests recorded beside ``report_path``."""
+    pass_path = report_path.with_name(_OUTCOMES_FILENAME)
+    if not pass_path.is_file():
+        return {}
+    unrun: dict[str, dict[str, float | int]] = json.loads(
+        pass_path.read_text(encoding="utf-8")
+    )["unrun"]
+    return unrun
+
+
+def apply_unrun(
+    rounds: Mapping[str, Mapping[str, float | int]],
+    unrun: Mapping[str, Mapping[str, float | int]],
+) -> dict[str, dict[str, float | int]]:
+    """Return a copy of ``rounds`` with any unrun PostgreSQL tests added."""
+    updated = {name: dict(record) for name, record in rounds.items()}
+    for name, missing in unrun.items():
+        if name in updated:
+            updated[name]["mapped_tests"] += missing["tests"]
+            updated[name]["mapped_seconds"] += missing["seconds"]
+    return updated
 
 
 def mark_unrun(report_path: Path) -> None:
     """Make a survivor the PostgreSQL tests did not judge a survivor of a cut map.
 
-    The confirmation that follows the pass writes its own report. Adding the
-    unrun PostgreSQL tests to a mutant's record there lets the gate and the
+    Adding the unrun PostgreSQL tests to a mutant's record lets the gate and the
     summary treat it like any other cut map: it satisfies no registered
     equivalent.
     """
-    pass_path = report_path.with_name("postgres-pass.json")
-    if not pass_path.is_file():
+    unrun = load_unrun(report_path)
+    if not unrun:
         return
-    unrun = json.loads(pass_path.read_text(encoding="utf-8"))["unrun"]
     report = json.loads(report_path.read_text(encoding="utf-8"))
-    rounds = report["rounds"]
-    for name, missing in unrun.items():
-        if name in rounds:
-            rounds[name]["mapped_tests"] += missing["tests"]
-            rounds[name]["mapped_seconds"] += missing["seconds"]
-    write_round_records(report_path, rounds)
+    write_round_records(report_path, apply_unrun(report["rounds"], unrun))
 
 
 def run_postgres_pass(
     mutant_names: Sequence[str],
     *,
     cli: Any,
-    confirm: Callable[[list[str], int], object],
+    confirm: Callable[[list[str], int, Path], object],
     box_seconds: float,
     report_path: Path,
 ) -> list[str]:
     """Return the survivors that the PostgreSQL tests did not kill.
 
     ``confirm`` is the ordinary confirmation run of the given survivors within
-    the given seconds; here it runs in a child with the PostgreSQL environment.
+    the given seconds, writing its own rounds to the given path; here it runs
+    in a child with the PostgreSQL environment.
 
     The pass runs first, so the full-map confirmation cannot use up its time,
     and everything it spends, the server included, comes out of ``box_seconds``
     but never more than ``BOX_SHARE_SECONDS``. A server that does not start, or
     a run whose unmutated control fails, fails the shard.
     """
-    selected = candidates(mutant_names)
+    clear_pass_report(report_path)
+    selected = list(dict.fromkeys(candidates(mutant_names)))
+    if not selected:
+        return list(mutant_names)
     deadline = time.monotonic() + min(box_seconds, BOX_SHARE_SECONDS)
     full_stats = _STATS_PATH.read_bytes()
+    pg_report = report_path.with_name(_ROUNDS_FILENAME)
+    pg_report.unlink(missing_ok=True)
     with server() as server_url:
         environment = prepare_databases(server_url)
         remaining = max(1, int(deadline - time.monotonic()))
         _STATS_PATH.write_text(json.dumps(postgres_stats(selected)), encoding="utf-8")
         try:
-            _run_in_child(lambda: confirm(selected, remaining), environment)
+            _run_in_child(lambda: confirm(selected, remaining, pg_report), environment)
+            # Read the PostgreSQL pass's own rounds before deleting its report.
+            rounds = json.loads(pg_report.read_text(encoding="utf-8"))["rounds"]
         finally:
+            pg_report.unlink(missing_ok=True)
             _STATS_PATH.write_bytes(full_stats)
         outcomes = _restore_survivors(cli, selected)
-    # The next confirmation replaces this report, so read its rounds now.
-    rounds = json.loads(report_path.read_text(encoding="utf-8"))["rounds"]
     print(
         f"    PostgreSQL tests: {len(selected)} survivors asked, "
         f"{len(outcomes['killed'])} killed, {len(outcomes['survived'])} survived, "
         f"{len(outcomes['no_verdict'])} without a verdict"
     )
-    report_path.with_name("postgres-pass.json").write_text(
+    report_path.with_name(_OUTCOMES_FILENAME).write_text(
         json.dumps(
             {
                 "schema_version": 1,

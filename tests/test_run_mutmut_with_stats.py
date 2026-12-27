@@ -1200,7 +1200,7 @@ def test_a_confirmation_asks_the_postgres_tests_first(monkeypatch) -> None:
             "box_seconds": 2400,
             "report_path": Path("confirmation.json"),
         }
-        confirm(list(names), 600)
+        confirm(list(names), 600, Path("postgres-pass-rounds.json"))
         return [names[1]]
 
     monkeypatch.setattr(run_module, "_parse_args", lambda: args)
@@ -1208,8 +1208,6 @@ def test_a_confirmation_asks_the_postgres_tests_first(monkeypatch) -> None:
     monkeypatch.setattr(run_module, "_load_mutmut_cli", lambda: "cli")
     monkeypatch.setattr(pg, "candidates", list)
     monkeypatch.setattr(pg, "run_postgres_pass", ask)
-    marked: list[Path] = []
-    monkeypatch.setattr(pg, "mark_unrun", marked.append)
     monkeypatch.setattr(run_module.time, "monotonic", lambda: next(clock))
     monkeypatch.setattr(
         run_module, "run_mutmut_from_stats", lambda **options: runs.append(options)
@@ -1220,17 +1218,157 @@ def test_a_confirmation_asks_the_postgres_tests_first(monkeypatch) -> None:
     assert runs[0] == {
         "mutant_names": list(args.mutant_names),
         "max_children": 4,
-        "confirmation_report": Path("confirmation.json"),
+        "confirmation_report": Path("postgres-pass-rounds.json"),
         "box_seconds": 600,
     }
     assert runs[1]["mutant_names"] == ["app.a.fn__mutmut_2"]
+    assert runs[1]["confirmation_report"] == Path("confirmation.json")
     assert runs[1]["box_seconds"] == 2100
-    # Only after the confirmation has written its own report.
-    assert marked == [Path("confirmation.json")]
 
 
-def test_a_confirmation_without_covered_modules_loads_nothing(monkeypatch) -> None:
-    args = SimpleNamespace(mutant_names=("app.a.fn__mutmut_1",), box_seconds=2400)
+def test_unrun_postgres_tests_are_written_on_every_confirmation_round(
+    tmp_path, monkeypatch
+) -> None:
+    mutants = tmp_path / "mutants"
+    mutants.mkdir()
+    (mutants / "mutmut-stats.json").write_text(
+        json.dumps(
+            {
+                "tests_by_mangled_function_name": {
+                    "app.alpha": _SUBSETS["app.alpha"],
+                },
+                "duration_by_test": {
+                    "tests/test_alpha.py::test_alpha": 2.0,
+                },
+                "stats_time": 2.0,
+            }
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.chdir(tmp_path)
+    report = tmp_path / "confirmation.json"
+    report.with_name("postgres-pass.json").write_text(
+        json.dumps(
+            {
+                "unrun": {
+                    "app.alpha__mutmut_1": {"tests": 2, "seconds": 4.0},
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+    meta = _Meta({"app.alpha__mutmut_1": 0})
+    cli = _pool_cli(meta=meta)
+    original_run = cli._run
+
+    def run_and_abort(names, max_children):
+        original_run(names, max_children)
+        raise ControlFailed("late control failed")
+
+    cli._run = run_and_abort
+
+    with pytest.raises(ControlFailed, match="late control failed"):
+        run_mutmut_from_stats(
+            mutant_names=("app.alpha__mutmut_1",),
+            max_children=1,
+            mutmut_cli=cli,
+            confirmation_report=report,
+            box_seconds=600,
+        )
+
+    written = json.loads(report.read_text(encoding="utf-8"))
+    assert written["rounds"]["app.alpha__mutmut_1"] == {
+        "mapped_tests": 3,
+        "mapped_seconds": 6.0,
+        "run_tests": 1,
+        "run_seconds": 2.0,
+    }
+
+
+def test_confirmation_with_no_postgres_candidates_clears_stale_postgres_pass_report(
+    tmp_path, monkeypatch
+) -> None:
+    report = tmp_path / "confirmation.json"
+    stale = report.with_name("postgres-pass.json")
+    stale.write_text("{}", encoding="utf-8")
+    args = SimpleNamespace(
+        mutant_names=("app.a.fn__mutmut_1",),
+        box_seconds=2400,
+        confirm_survivors=report,
+    )
+    monkeypatch.setattr(
+        run_module.mutmut_postgres_pass, "candidates", lambda _names: []
+    )
+    monkeypatch.setattr(
+        run_module, "_load_mutmut_cli", lambda: pytest.fail("mutmut not needed")
+    )
+
+    assert run_module._ask_postgres_tests(args) == (args.mutant_names, 2400)
+    assert not stale.exists()
+
+
+def test_all_survivors_killed_by_postgres_pass_finishes_cleanly(
+    tmp_path, monkeypatch
+) -> None:
+    _write_complete_stats(tmp_path)
+    monkeypatch.chdir(tmp_path)
+    report = tmp_path / "confirmation.json"
+    args = SimpleNamespace(
+        mutant_names=("app.alpha__mutmut_1",),
+        max_children=1,
+        reuse_generated_universe=False,
+        confirm_survivors=report,
+        box_seconds=600,
+    )
+    cli = _pool_cli(meta=_Meta({"app.alpha__mutmut_1": 1}))
+    cli.PytestRunner.execute_pytest = lambda *_a, **_k: 0
+    monkeypatch.setattr(run_module, "_parse_args", lambda: args)
+    monkeypatch.setattr(run_module, "install_mutation_atfork_guard", lambda: None)
+    monkeypatch.setattr(run_module, "_load_mutmut_cli", lambda: cli)
+    monkeypatch.setattr(run_module.mutmut_postgres_pass, "candidates", list)
+    monkeypatch.setattr(
+        run_module.mutmut_postgres_pass,
+        "run_postgres_pass",
+        lambda *_a, **_k: [],
+    )
+
+    run_module.main()
+
+    assert cli.seen.ran == []
+    assert json.loads(report.read_text(encoding="utf-8"))["rounds"] == {}
+
+
+def test_ask_postgres_tests_clamps_remaining_box_to_one_second(
+    tmp_path, monkeypatch
+) -> None:
+    report = tmp_path / "confirmation.json"
+    args = SimpleNamespace(
+        mutant_names=("app.a.fn__mutmut_1",),
+        max_children=1,
+        confirm_survivors=report,
+        box_seconds=100,
+    )
+    clock = iter([10.0, 500.0])
+    monkeypatch.setattr(run_module, "_load_mutmut_cli", lambda: "cli")
+    monkeypatch.setattr(run_module.mutmut_postgres_pass, "candidates", list)
+    monkeypatch.setattr(
+        run_module.mutmut_postgres_pass,
+        "run_postgres_pass",
+        lambda names, **_k: list(names),
+    )
+    monkeypatch.setattr(run_module.time, "monotonic", lambda: next(clock))
+
+    assert run_module._ask_postgres_tests(args) == (["app.a.fn__mutmut_1"], 1)
+
+
+def test_a_confirmation_without_covered_modules_loads_nothing(
+    tmp_path, monkeypatch
+) -> None:
+    args = SimpleNamespace(
+        mutant_names=("app.a.fn__mutmut_1",),
+        box_seconds=2400,
+        confirm_survivors=tmp_path / "confirmation.json",
+    )
     monkeypatch.setattr(
         run_module.mutmut_postgres_pass, "candidates", lambda _names: []
     )

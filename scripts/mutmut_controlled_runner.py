@@ -635,6 +635,8 @@ def reset_survivor_verdicts(cli: Any, mutant_names: Sequence[str]) -> None:
     instead of keeping "survived".
     """
 
+    if not mutant_names:
+        return
     get_mutmut_config(cli)
     found, _ = cli.collect_source_file_mutation_data(mutant_names=list(mutant_names))
     wanted = set(mutant_names)

@@ -26,7 +26,6 @@ implementation.
 from __future__ import annotations
 
 import argparse
-import functools
 import importlib
 import json
 import os
@@ -36,7 +35,7 @@ import tempfile
 import time
 import traceback
 import weakref
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
@@ -584,6 +583,11 @@ def run_mutmut_from_stats(
 
     selected_mutants = tuple(mutant_names)
     selections: list[ConfirmationSelection] = []
+    pg_unrun = (
+        {}
+        if confirmation_report is None
+        else mutmut_postgres_pass.load_unrun(confirmation_report)
+    )
     get_runner: Any = getattr(cli, "get_mutant_runner", None)
     if mutmut_cli is None and (
         get_runner is None or not hasattr(cli.PytestRunner, "execute_pytest")
@@ -699,6 +703,19 @@ def run_mutmut_from_stats(
     def _controlled_runner(max_workers: int) -> ControlledRunner:
         directory = tempfile.TemporaryDirectory(prefix="mutmut-verdicts-")
         verdict_directories.append(directory)
+        on_round: Any = None
+        if confirmation_report is not None:
+            report_file = confirmation_report
+
+            def _record_rounds(
+                rounds: Mapping[str, Mapping[str, float | int]],
+            ) -> None:
+                write_round_records(
+                    report_file,
+                    mutmut_postgres_pass.apply_unrun(rounds, pg_unrun),
+                )
+
+            on_round = _record_rounds
         pool = ControlledRunner(
             get_runner(max_workers),
             fixture_errors=FixtureErrors(Path(directory.name)),
@@ -706,11 +723,7 @@ def run_mutmut_from_stats(
             wall_multiplier=get_mutmut_config(cli).timeout_multiplier,
             deadline=deadline,
             selection=selections[-1] if selections else None,
-            on_round=(
-                None
-                if confirmation_report is None
-                else functools.partial(write_round_records, confirmation_report)
-            ),
+            on_round=on_round,
         )
         pools.append(pool)
         return pool
@@ -767,15 +780,16 @@ def run_mutmut_from_stats(
 def _ask_postgres_tests(args: argparse.Namespace) -> tuple[Sequence[str], int]:
     """Return the survivors and the rest of the box after the PostgreSQL pass."""
 
+    mutmut_postgres_pass.clear_pass_report(args.confirm_survivors)
     if not mutmut_postgres_pass.candidates(args.mutant_names):
         return args.mutant_names, args.box_seconds
     started = time.monotonic()
 
-    def confirm(mutant_names: list[str], seconds: int) -> None:
+    def confirm(mutant_names: list[str], seconds: int, report_path: Path) -> None:
         run_mutmut_from_stats(
             mutant_names=mutant_names,
             max_children=args.max_children,
-            confirmation_report=args.confirm_survivors,
+            confirmation_report=report_path,
             box_seconds=seconds,
         )
 
@@ -804,8 +818,6 @@ def main() -> None:
         confirmation_report=args.confirm_survivors,
         box_seconds=box_seconds,
     )
-    if args.confirm_survivors is not None:
-        mutmut_postgres_pass.mark_unrun(args.confirm_survivors)
 
 
 if __name__ == "__main__":
