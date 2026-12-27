@@ -338,7 +338,9 @@ def test_default_and_layered_stacks_isolate_frontend_and_keep_local_access(
         tmp_path,
         "network-review",
         *files,
-        profiles=("prod",) if "docker-compose.prod.yml" in files else (),
+        profiles=("prod", "temporal")
+        if "docker-compose.prod.yml" in files
+        else ("temporal",),
         environment_overrides=environment_overrides,
     )
     services = model["services"]
@@ -469,7 +471,9 @@ def test_default_and_layered_stacks_isolate_frontend_and_keep_local_access(
 def test_full_stack_frontend_ssr_is_confined_to_internal_frontend_network(
     tmp_path: Path, files: tuple[str, ...]
 ) -> None:
-    model: dict[str, Any] = _rendered(tmp_path, "full-network-review", *files)
+    model: dict[str, Any] = _rendered(
+        tmp_path, "full-network-review", *files, profiles=("temporal",)
+    )
     services = model["services"]
 
     _assert_frontend_segment(model)

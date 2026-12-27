@@ -684,7 +684,6 @@ def _staging_args() -> list[str]:
     args.extend(
         ("--set", "cwv.deploymentRunID=123", "--set", "cwv.deploymentRunAttempt=1")
     )
-    args.extend(("--set", "fileProcessor.enabled=true"))
     return args
 
 

@@ -574,8 +574,6 @@ def prepare(
             "gateway.image.digest": images["gateway"]["digest"],
             "wsHub.image.repository": images["ws-hub"]["repository"],
             "wsHub.image.digest": images["ws-hub"]["digest"],
-            # Off by default in the chart; the scan keeps covering its templates.
-            "fileProcessor.enabled": True,
             "fileProcessor.image.repository": images["file-processor"]["repository"],
             "fileProcessor.image.digest": images["file-processor"]["digest"],
             "outboxWorker.image.repository": images["backend"]["repository"],

@@ -44,6 +44,9 @@ BASE_ARGS = (
     "applicationSecrets.existingSecret=ci-application-secrets",
     "--set-string",
     "global.imageTag=0123456789abcdef0123456789abcdef01234567",
+    # Off by default; these guards cover the file processor's egress too.
+    "--set",
+    "fileProcessor.enabled=true",
 )
 
 

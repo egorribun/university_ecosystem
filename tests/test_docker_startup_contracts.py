@@ -2124,7 +2124,7 @@ def test_helm_references_only_real_workloads_and_services_select_their_pods() ->
     rbac = _read("charts/university-ecosystem/templates/rbac.yaml")
     network_policy = _read("charts/university-ecosystem/templates/network-policy.yaml")
 
-    assert values["fileProcessor"]["enabled"] is True
+    assert values["fileProcessor"]["enabled"] is False
     assert "rustOptimizer" not in values
     assert "rust-optimizer" not in keda
     assert ".Values.global.imagePullSecrets" in file_processor_deployment
@@ -2358,6 +2358,8 @@ def test_rendered_helm_services_and_scalers_target_real_pods() -> None:
         "global.environment=development",
         "--set",
         "global.imageTag=contract-sha",
+        "--set",
+        "fileProcessor.enabled=true",
         "--set",
         "gateway.config.jwtSecret=ci-placeholder",
         "--set",
