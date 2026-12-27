@@ -722,3 +722,16 @@ async def test_the_search_holds_a_batch_however_many_names_the_database_keeps() 
     # Twenty times the names, and nothing like twenty times the memory.
     few = await peak(1_000)
     assert await peak(20_000) - few < 1_000_000
+
+
+@pytest.mark.asyncio
+async def test_the_search_reads_each_table_once() -> None:
+    session = _visible_session(AsyncMock(return_value=_NoValues()))
+
+    await find_unreferenced_event_images(
+        session, _Backend([StoredObject(_key(), OLD)]), cutoff=NOW, limit=1
+    )
+
+    statement = str(session.stream_scalars.await_args.args[0])
+    tables = event_image_cleanup._reference_tables("sqlite")
+    assert statement.count("UNION ALL") == len(tables) - 1
