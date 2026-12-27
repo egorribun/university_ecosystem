@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from functools import lru_cache
 from typing import TYPE_CHECKING, Any
 
 from .dictionary import TRANSLATIONS
@@ -39,33 +38,6 @@ _LESSON_TYPE_ALIASES: Mapping[str, str] = {
     "проектнаядеятельность": "project",
     "projectwork": "project",
 }
-
-_WEEKDAY_INDEX: Mapping[str, int] = {
-    "monday": 0,
-    "tuesday": 1,
-    "wednesday": 2,
-    "thursday": 3,
-    "friday": 4,
-    "saturday": 5,
-    "sunday": 6,
-}
-
-_WEEKDAY_STATIC_ALIASES: Mapping[str, tuple[str, ...]] = {
-    "monday": ("monday", "mon"),
-    "tuesday": ("tuesday", "tue"),
-    "wednesday": ("wednesday", "wed"),
-    "thursday": ("thursday", "thu"),
-    "friday": ("friday", "fri"),
-    "saturday": ("saturday", "sat"),
-    "sunday": ("sunday", "sun"),
-}
-
-
-def _normalize_weekday_token(value: str | None) -> str | None:
-    if not value:
-        return None
-    normalized = "".join(ch for ch in str(value).lower() if ch.isalpha())
-    return normalized or None
 
 
 def translate(
@@ -130,32 +102,3 @@ def translate_lesson_type(
         return translate(translation_key, locale=locale)
 
     return raw_value
-
-
-@lru_cache(maxsize=1)
-def weekday_aliases() -> Mapping[str, int]:
-    aliases: dict[str, int] = {}
-    for canonical, index in _WEEKDAY_INDEX.items():
-        for alias in _WEEKDAY_STATIC_ALIASES.get(canonical, ()):
-            normalized = _normalize_weekday_token(alias)
-            if normalized:
-                aliases.setdefault(normalized, index)
-
-        for key_suffix in ("", "_short"):
-            translation_key = f"schedule.weekday.{canonical}{key_suffix}"
-            entry = TRANSLATIONS.get(translation_key)
-            if not entry:
-                continue
-            for value in entry.values():
-                normalized = _normalize_weekday_token(value)
-                if normalized:
-                    aliases.setdefault(normalized, index)
-
-    return aliases
-
-
-def resolve_weekday_index(value: str | None) -> int | None:
-    normalized = _normalize_weekday_token(value)
-    if not normalized:
-        return None
-    return weekday_aliases().get(normalized)

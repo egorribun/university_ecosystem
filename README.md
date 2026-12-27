@@ -40,7 +40,7 @@
 - 🔒 **Relationship-Based Auth (ReBAC)** – Granular, Zanzibar-inspired permission management powered by **SpiceDB** alongside **OpenFeature** + **flagd** feature flags.
 - 🖼️ **Media Intelligence & Workflows** – Asynchronous background processing and image optimization via **Go file-processor**, **Temporal.io**, and S3-compatible **SeaweedFS** storage; the backend can enforce malware scanning through a configured `clamd` service.
 - ⚡ **Gateway Session-Revocation Cache** – The local L1 cache stores positive revocation tombstones and uses XFetch probabilistic early refresh to spread Redis rechecks; this reduces synchronized-refresh risk but does not guarantee zero cache stampedes.
-- 🗺️ **Vectorized Search & Navigation** – Context-aware semantic search and campus routing leveraging **pgvector** and OpenAI/custom embedding providers.
+- 🗺️ **Search & Navigation** – Full-text search across news, events and chats, and campus routing.
 - 📊 **Full-Spectrum Observability** – End-to-end distributed tracing (**OTEL + Tempo**), metrics (**Prometheus**), profiling (**Pyroscope**), and centralized logs (**Grafana Loki + Alloy/Fluent Bit**).
 
 ## ⚡ Performance & Benchmarks
@@ -209,7 +209,7 @@ sequenceDiagram
 | **Microservices** | Go 1.26, NATS, gRPC, Temporal Go SDK | WebSocket messaging & media orchestration | Policy target: 100%; fresh-SHA evidence required |
 | **Native Performance**| Rust, PyO3, Rayon, Maturin | Schedule conflict solver & HMAC | Policy target: 100%; fresh-SHA evidence required |
 | **Auth & Security** | Argon2id, SpiceDB, TOTP/email OTP, recovery codes, Kyverno, CSRF nonces | Zero-trust ReBAC, step-up MFA & policy enforcement | Implemented; fresh-SHA evidence required |
-| **Data & Cache** | PostgreSQL 17, pgvector, cache Valkey (`volatile-lru`), revocation Valkey (AOF, `noeviction`) | Relational/vector data and isolated durable auth revocation; Gateway L1 caches positive revocation tombstones | Implemented; fresh-SHA evidence required |
+| **Data & Cache** | PostgreSQL 17, pgvector, cache Valkey (`volatile-lru`), revocation Valkey (AOF, `noeviction`) | Relational data and isolated durable auth revocation; Gateway L1 caches positive revocation tombstones | Implemented; fresh-SHA evidence required |
 | **Observability** | OTEL, Tempo, Prometheus, Pyroscope 2.3.1, Loki + Alloy/Fluent Bit | Distributed tracing, metrics, profiling & log aggregation | Implemented; fresh-SHA evidence required |
 
 ## 🚀 Rapid Onboarding

@@ -31409,9 +31409,7 @@ def test_row13_approved_506_binding_preserves_505_prefix_and_zlib_suffix() -> No
     assert len(active["records"]) == 506
     assert active["records"][497:505] == _NOV6_ZLIB_EXPECTED_RECORDS
     assert active["records"][505] == _ROW13_APPROVED_RECORD
-    baseline = json.loads(
-        (repository_root / ".secrets.baseline").read_text(encoding="utf-8")
-    )
+    baseline = _apitrim_baseline(repository_root)
     assert sum(len(records) for records in baseline["results"].values()) == 242
 
 
@@ -37586,7 +37584,7 @@ def test_visual_readiness_policy_projection_preserves_every_other_record() -> No
         previous, sort_keys=True, separators=(",", ":"), ensure_ascii=False
     ).encode("utf-8")
     assert hashlib.sha256(canonical).digest() == _VISUAL_READINESS_POLICY_BEFORE_SHA256
-    baseline = json.loads((root / ".secrets.baseline").read_bytes())
+    baseline = _apitrim_baseline(root)
     assert sum(len(items) for items in baseline["results"].values()) == 242
     assert (
         len(
@@ -40360,7 +40358,7 @@ def test_live_e2e_rotation_rebind_preserves_inventory_and_approval() -> None:
     policy = _auth_dead_code_policy_predecessor(
         json.loads(_cleanup1212_read_policy(root))
     )
-    baseline = json.loads((root / ".secrets.baseline").read_bytes())
+    baseline = _apitrim_baseline(root)
     assert len(ledger["dispositions"]) == 15
     assert len(policy["records"]) == 524
     assert sum(len(items) for items in baseline["results"].values()) == 242
@@ -42532,7 +42530,7 @@ def test_helm_values_rebind_adds_no_identity() -> None:
     assert len(policy["records"]) == 524
     ledger = json.loads((root / "quality/semgrep-dispositions.json").read_bytes())
     assert len(ledger["dispositions"]) == 15
-    baseline = json.loads((root / ".secrets.baseline").read_bytes())
+    baseline = _apitrim_baseline(root)
     assert sum(len(findings) for findings in baseline["results"].values()) == 242
 
 
@@ -44269,7 +44267,7 @@ def test_dompurify_rebind_adds_no_identity() -> None:
     assert len(policy["records"]) == 524
     ledger = json.loads((root / _DOMPURIFY_LEDGER).read_bytes())
     assert len(ledger["dispositions"]) == 15
-    baseline = json.loads((root / ".secrets.baseline").read_bytes())
+    baseline = _apitrim_baseline(root)
     assert sum(len(findings) for findings in baseline["results"].values()) == 242
     # Each rebound record keeps its index; no other record carries either identity.
     for record, _path, _projection, previous, current in _DOMPURIFY_COMPANIONS:
@@ -44825,7 +44823,7 @@ def test_dompurify35_rebind_adds_no_identity() -> None:
     assert len(policy["records"]) == 524
     ledger = json.loads((root / _DOMPURIFY_LEDGER).read_bytes())
     assert len(ledger["dispositions"]) == 15
-    baseline = json.loads((root / ".secrets.baseline").read_bytes())
+    baseline = _apitrim_baseline(root)
     assert sum(len(findings) for findings in baseline["results"].values()) == 242
     # Each rebound record keeps its index; no other record carries any generation's
     # identity of the two companions.
@@ -45242,7 +45240,7 @@ def test_page_header_rebind_adds_no_identity() -> None:
     assert len(policy["records"]) == 524
     ledger = json.loads((root / _PAGE_HEADER_LEDGER).read_bytes())
     assert len(ledger["dispositions"]) == 15
-    baseline = json.loads((root / ".secrets.baseline").read_bytes())
+    baseline = _apitrim_baseline(root)
     assert sum(len(findings) for findings in baseline["results"].values()) == 242
     fingerprints = [
         line
@@ -45494,7 +45492,7 @@ def test_min_length_copy_rebind_adds_no_identity() -> None:
     assert len(policy["records"]) == 524
     ledger = json.loads((root / "quality/semgrep-dispositions.json").read_bytes())
     assert len(ledger["dispositions"]) == 15
-    baseline = json.loads((root / ".secrets.baseline").read_bytes())
+    baseline = _apitrim_baseline(root)
     assert sum(len(findings) for findings in baseline["results"].values()) == 242
     fingerprints = [
         line
@@ -46055,7 +46053,7 @@ def test_serde_json_rebind_adds_no_identity() -> None:
     assert len(policy["records"]) == 524
     ledger = json.loads((root / _SERDE_JSON_LEDGER).read_bytes())
     assert len(ledger["dispositions"]) == 15
-    baseline = json.loads((root / ".secrets.baseline").read_bytes())
+    baseline = _apitrim_baseline(root)
     assert sum(len(findings) for findings in baseline["results"].values()) == 242
     fingerprints = [
         line
@@ -47863,7 +47861,7 @@ def test_mvp_rebind_rebind_adds_no_identity() -> None:
     assert len(policy["records"]) == 524
     ledger = json.loads((root / _mvp_rebind_LEDGER).read_bytes())
     assert len(ledger["dispositions"]) == 15
-    baseline = json.loads((root / ".secrets.baseline").read_bytes())
+    baseline = _apitrim_baseline(root)
     assert sum(len(findings) for findings in baseline["results"].values()) == 242
     fingerprints = [
         line
@@ -48507,7 +48505,7 @@ def test_stdlib_json_rebind_adds_no_identity() -> None:
     assert len(policy["records"]) == 524
     ledger = json.loads((root / _STDLIB_JSON_LEDGER).read_bytes())
     assert len(ledger["dispositions"]) == 15
-    baseline = json.loads((root / ".secrets.baseline").read_bytes())
+    baseline = _apitrim_baseline(root)
     assert sum(len(findings) for findings in baseline["results"].values()) == 242
     fingerprints = [
         line
@@ -49169,7 +49167,7 @@ def test_go12612_rebind_adds_no_identity() -> None:
     assert len(policy["records"]) == 524
     ledger = json.loads((root / _GO12612_LEDGER).read_bytes())
     assert len(ledger["dispositions"]) == 15
-    baseline = json.loads((root / ".secrets.baseline").read_bytes())
+    baseline = _apitrim_baseline(root)
     assert sum(len(findings) for findings in baseline["results"].values()) == 242
     fingerprints = [
         line
@@ -50201,7 +50199,7 @@ def test_dec11_rebind_adds_no_identity() -> None:
     assert len(policy["records"]) == 524
     ledger = json.loads((root / _DEC11_LEDGER).read_bytes())
     assert len(ledger["dispositions"]) == 15
-    baseline = json.loads((root / ".secrets.baseline").read_bytes())
+    baseline = _apitrim_baseline(root)
     assert sum(len(findings) for findings in baseline["results"].values()) == 242
     fingerprints = [
         line
@@ -50845,7 +50843,7 @@ def test_go1275_rebind_adds_no_identity() -> None:
     assert len(policy["records"]) == 524
     ledger = json.loads((root / _GO1275_LEDGER).read_bytes())
     assert len(ledger["dispositions"]) == 15
-    baseline = json.loads((root / ".secrets.baseline").read_bytes())
+    baseline = _apitrim_baseline(root)
     assert sum(len(findings) for findings in baseline["results"].values()) == 242
     fingerprints = [
         line
@@ -51478,7 +51476,7 @@ def test_helper1275_rebind_adds_no_identity() -> None:
     assert len(policy["records"]) == 524
     ledger = json.loads((root / "quality/semgrep-dispositions.json").read_bytes())
     assert len(ledger["dispositions"]) == 15
-    baseline = json.loads((root / ".secrets.baseline").read_bytes())
+    baseline = _apitrim_baseline(root)
     assert sum(len(findings) for findings in baseline["results"].values()) == 242
     fingerprints = [
         line
@@ -55038,7 +55036,7 @@ def test_cleanup1212_rebind_adds_no_identity() -> None:
     assert len(policy["records"]) == 524
     ledger = json.loads((root / _CLEANUP1212_LEDGER).read_bytes())
     assert len(ledger["dispositions"]) == 15
-    baseline = json.loads((root / ".secrets.baseline").read_bytes())
+    baseline = _apitrim_baseline(root)
     assert sum(len(findings) for findings in baseline["results"].values()) == 242
     fingerprints = [
         line
@@ -56413,7 +56411,7 @@ def test_helm_tenant_rebind_adds_no_identity() -> None:
     assert len(policy["records"]) == 524
     ledger = json.loads((root / "quality/semgrep-dispositions.json").read_bytes())
     assert len(ledger["dispositions"]) == 15
-    baseline = json.loads((root / ".secrets.baseline").read_bytes())
+    baseline = _apitrim_baseline(root)
     assert sum(len(findings) for findings in baseline["results"].values()) == 242
     # The inserted fragments hold no digest, credential or key reference.
     for insertions in _HELM_TENANT_INSERTIONS.values():
@@ -56887,7 +56885,7 @@ def test_deploy_tenant_rebind_adds_no_identity() -> None:
     assert len(policy["records"]) == 524
     ledger = json.loads((root / _DEPLOY_TENANT_LEDGER).read_bytes())
     assert len(ledger["dispositions"]) == 15
-    baseline = json.loads((root / ".secrets.baseline").read_bytes())
+    baseline = _apitrim_baseline(root)
     assert sum(len(findings) for findings in baseline["results"].values()) == 242
     identities = Counter(
         (
@@ -60305,7 +60303,7 @@ def test_servicelinks_rebind_adds_no_identity() -> None:
     assert len(policy["records"]) == 524
     ledger = json.loads((root / "quality/semgrep-dispositions.json").read_bytes())
     assert len(ledger["dispositions"]) == 15
-    baseline = json.loads((root / ".secrets.baseline").read_bytes())
+    baseline = _apitrim_baseline(root)
     assert sum(len(findings) for findings in baseline["results"].values()) == 242
 
 
@@ -60635,7 +60633,7 @@ def test_kind_probe_host_rebind_adds_no_identity() -> None:
     assert len(policy["records"]) == 524
     ledger = json.loads((root / "quality/semgrep-dispositions.json").read_bytes())
     assert len(ledger["dispositions"]) == 15
-    baseline = json.loads((root / ".secrets.baseline").read_bytes())
+    baseline = _apitrim_baseline(root)
     assert sum(len(findings) for findings in baseline["results"].values()) == 242
     # The inserted fragments hold no digest, credential or key reference.
     for insertions in _KIND_PROBE_HOST_INSERTIONS.values():
@@ -60944,7 +60942,7 @@ def test_pwglob_rebind_adds_no_identity() -> None:
     assert len(policy["records"]) == 524
     ledger = json.loads((root / "quality/semgrep-dispositions.json").read_bytes())
     assert len(ledger["dispositions"]) == 15
-    baseline = json.loads((root / ".secrets.baseline").read_bytes())
+    baseline = _apitrim_baseline(root)
     assert sum(len(findings) for findings in baseline["results"].values()) == 242
 
 
@@ -61228,7 +61226,7 @@ def test_e2exvfb_rebind_adds_no_identity() -> None:
     assert len(policy["records"]) == 524
     ledger = json.loads((root / "quality/semgrep-dispositions.json").read_bytes())
     assert len(ledger["dispositions"]) == 15
-    baseline = json.loads((root / ".secrets.baseline").read_bytes())
+    baseline = _apitrim_baseline(root)
     assert sum(len(findings) for findings in baseline["results"].values()) == 242
 
 
@@ -61645,7 +61643,7 @@ def test_shard_rerun_rebind_adds_no_identity() -> None:
     assert len(policy["records"]) == 524
     ledger = json.loads((root / "quality/semgrep-dispositions.json").read_bytes())
     assert len(ledger["dispositions"]) == 15
-    baseline = json.loads((root / ".secrets.baseline").read_bytes())
+    baseline = _apitrim_baseline(root)
     assert sum(len(findings) for findings in baseline["results"].values()) == 242
 
 
@@ -61861,7 +61859,7 @@ def test_sarifretire_rebind_adds_no_identity() -> None:
     assert len(policy["records"]) == 524
     ledger = json.loads((root / "quality/semgrep-dispositions.json").read_bytes())
     assert len(ledger["dispositions"]) == 15
-    baseline = json.loads((root / ".secrets.baseline").read_bytes())
+    baseline = _apitrim_baseline(root)
     assert sum(len(findings) for findings in baseline["results"].values()) == 242
 
 
@@ -62437,7 +62435,9 @@ def test_renewal_adds_no_identity() -> None:
     assert len(_renewal_live_policy()["records"]) == 524
     ledger = json.loads(_renewal_live_bytes(_RENEWAL_LEDGER))
     assert len(ledger["dispositions"]) == _RENEWAL_ROWS
-    baseline = json.loads(_renewal_live_bytes(".secrets.baseline"))
+    baseline = _apitrim_restore_identities(
+        _nosemantic_baseline(_renewal_live_bytes(".secrets.baseline"))
+    )
     assert sum(len(findings) for findings in baseline["results"].values()) == 242
     fingerprints = [
         line
@@ -63148,7 +63148,7 @@ def test_mutrerun_rebind_adds_no_identity() -> None:
     assert len(policy["records"]) == 524
     ledger = json.loads((root / "quality/semgrep-dispositions.json").read_bytes())
     assert len(ledger["dispositions"]) == 15
-    baseline = json.loads((root / ".secrets.baseline").read_bytes())
+    baseline = _apitrim_baseline(root)
     assert sum(len(findings) for findings in baseline["results"].values()) == 242
 
 
@@ -63627,7 +63627,7 @@ def test_proofroles_keeps_the_lines_that_ledger_evidence_cites() -> None:
     assert len(policy["records"]) == 524
     ledger = json.loads((root / "quality/semgrep-dispositions.json").read_bytes())
     assert len(ledger["dispositions"]) == 15
-    baseline = json.loads((root / ".secrets.baseline").read_bytes())
+    baseline = _apitrim_baseline(root)
     assert sum(len(findings) for findings in baseline["results"].values()) == 242
     script = _cleanup1212_live_path(_PROOFROLES_SCRIPT)
     lines = (_CLEANUP1212_ROOT / script).read_text("utf-8").splitlines()
@@ -64464,7 +64464,7 @@ def test_mutbatch_rebind_adds_no_identity() -> None:
     assert len(policy["records"]) == 524
     ledger = json.loads((root / "quality/semgrep-dispositions.json").read_bytes())
     assert len(ledger["dispositions"]) == 15
-    baseline = json.loads((root / ".secrets.baseline").read_bytes())
+    baseline = _apitrim_baseline(root)
     assert sum(len(findings) for findings in baseline["results"].values()) == 242
 
 
@@ -65484,7 +65484,7 @@ def test_spotify_rebind_adds_no_identity() -> None:
     assert len(policy["records"]) == 524
     ledger = json.loads((root / "quality/semgrep-dispositions.json").read_bytes())
     assert len(ledger["dispositions"]) == 15
-    baseline = json.loads((root / ".secrets.baseline").read_bytes())
+    baseline = _apitrim_baseline(root)
     assert sum(len(findings) for findings in baseline["results"].values()) == 242
 
 
@@ -66575,7 +66575,7 @@ def test_spanprivacy_rebind_adds_no_identity() -> None:
     assert len(policy["records"]) == 524
     ledger = json.loads((root / _SPANPRIVACY_LEDGER).read_bytes())
     assert len(ledger["dispositions"]) == 15
-    baseline = json.loads((root / ".secrets.baseline").read_bytes())
+    baseline = _apitrim_baseline(root)
     assert sum(len(findings) for findings in baseline["results"].values()) == 242
 
 
@@ -66950,7 +66950,7 @@ def test_hostfix_rebind_adds_no_identity() -> None:
     root = Path(__file__).resolve().parents[1]
     policy = json.loads(_cleanup1212_read_policy(root))
     assert len(policy["records"]) == 524
-    baseline = json.loads((root / ".secrets.baseline").read_bytes())
+    baseline = _apitrim_baseline(root)
     assert sum(len(findings) for findings in baseline["results"].values()) == 242
 
 
@@ -67225,7 +67225,7 @@ def test_sentryquiet_rebind_adds_no_identity() -> None:
     assert len(policy["records"]) == 524
     ledger = json.loads((root / "quality/semgrep-dispositions.json").read_bytes())
     assert len(ledger["dispositions"]) == 15
-    baseline = json.loads((root / ".secrets.baseline").read_bytes())
+    baseline = _apitrim_baseline(root)
     assert sum(len(findings) for findings in baseline["results"].values()) == 242
 
 
@@ -67669,7 +67669,7 @@ def test_spanscrub_rebind_adds_no_identity() -> None:
     assert len(policy["records"]) == 524
     ledger = json.loads((root / "quality/semgrep-dispositions.json").read_bytes())
     assert len(ledger["dispositions"]) == 15
-    baseline = json.loads((root / ".secrets.baseline").read_bytes())
+    baseline = _apitrim_baseline(root)
     assert sum(len(findings) for findings in baseline["results"].values()) == 242
 
 
@@ -69607,7 +69607,7 @@ def test_imgproxy_removal_adds_no_identity() -> None:
     assert len(policy["records"]) == 524
     ledger = json.loads((root / "quality/semgrep-dispositions.json").read_bytes())
     assert len(ledger["dispositions"]) == 15
-    baseline = json.loads((root / ".secrets.baseline").read_bytes())
+    baseline = _apitrim_baseline(root)
     assert sum(len(findings) for findings in baseline["results"].values()) == 242
 
 
@@ -69778,7 +69778,8 @@ def _profiledrop_source_if_current(path: str, actual: bytes) -> bytes:
 
 
 def _profiledrop_live_bytes(path: str) -> bytes:
-    return (_CLEANUP1212_ROOT / path).read_bytes()
+    # The newest layer restores its exact predecessor before this layer reads.
+    return _nosemantic_source_if_current(path, (_CLEANUP1212_ROOT / path).read_bytes())
 
 
 def test_profiledrop_restores_the_exact_predecessors() -> None:
@@ -70178,7 +70179,8 @@ def _kindedge_source_if_current(path: str, actual: bytes) -> bytes:
 
 
 def _kindedge_live_bytes(path: str) -> bytes:
-    return (_CLEANUP1212_ROOT / path).read_bytes()
+    # The newest layer restores its exact predecessor before this layer reads.
+    return _nosemantic_source_if_current(path, (_CLEANUP1212_ROOT / path).read_bytes())
 
 
 def test_kindedge_rebind_restores_exact_predecessors() -> None:
@@ -70222,7 +70224,7 @@ def test_kindedge_rebind_adds_no_identity() -> None:
     assert len(policy["records"]) == 524
     ledger = json.loads((root / "quality/semgrep-dispositions.json").read_bytes())
     assert len(ledger["dispositions"]) == 15
-    baseline = json.loads((root / ".secrets.baseline").read_bytes())
+    baseline = _apitrim_baseline(root)
     assert sum(len(findings) for findings in baseline["results"].values()) == 242
 
 
@@ -70590,7 +70592,7 @@ def test_pushledger_rebind_changes_one_identity_and_adds_none() -> None:
     assert (
         len(json.loads((root / _PUSHLEDGER_LEDGER).read_bytes())["dispositions"]) == 15
     )
-    baseline = json.loads((root / ".secrets.baseline").read_bytes())
+    baseline = _apitrim_baseline(root)
     assert sum(len(findings) for findings in baseline["results"].values()) == 242
 
 
@@ -71312,6 +71314,8 @@ _MUTROUNDS_REVERSALS = (
 
 
 def _mutrounds_source_predecessor(path: str, actual: bytes) -> bytes:
+    # The newer removal layer restores its predecessor first.
+    actual = _nosemantic_source_if_current(path, actual)
     pins = _MUTROUNDS_PINS.get(path)
     if isinstance(actual, _ProjectedDigest) or pins is None:
         return actual
@@ -71331,6 +71335,10 @@ def _mutrounds_source_predecessor(path: str, actual: bytes) -> bytes:
 
 
 def _mutrounds_source_if_current(path: str, actual: bytes) -> bytes:
+    # The newer removal layer restores its predecessor first.
+    actual = _nosemantic_source_if_current(path, actual)
+    # The newer unused API layer restores its exact predecessor first.
+    actual = _apitrim_source_if_current(path, actual)
     if (
         not isinstance(actual, _ProjectedDigest)
         and path in _MUTROUNDS_PINS
@@ -71385,3 +71393,912 @@ def test_mutrounds_structural_checks_decide_for_a_pinned_edit(
     )
     with pytest.raises(AssertionError, match="SHA-256 changed"):
         _mutrounds_source_predecessor(path, changed)
+
+
+# The site never calls GET /schedule/ics (2026-12-26). The route goes with its
+# generator and tests, so the frozen-RC step of the backend workflow selects the
+# ISO-week parity case of the schedule reminders in place of the ICS one. This
+# newest restore-only layer gives every older layer the exact previous bytes. No
+# line moves, and no record or identity changes.
+_APITRIM_WORKFLOW = ".github/workflows/reusable-backend-tests.yml"
+# path -> (exact predecessor digest, exact current digest)
+_APITRIM_PINS = {
+    _APITRIM_WORKFLOW: (
+        bytes.fromhex(
+            "b2 32 1d 3c 7d f7 35 31 92 71 a0 87 3b d3 e4 1f"
+            " ef 3c 54 50 b1 cd 07 8e c4 2c 95 29 07 d2 c5 58"
+        ),
+        bytes.fromhex(
+            "01 ab c4 90 16 d4 00 93 9a 27 ee 5f cc 64 3a 20"
+            " 81 78 cf 3a 1d 55 00 d9 80 5c 89 e1 f7 bf c7 7e"
+        ),
+    ),
+}
+# (current fragment, predecessor fragment)
+_APITRIM_REVERSAL = (
+    (
+        b" tests/test_schedule_reminders_closure.py"
+        b"::test_schedule_occurrence_uses_campus_date_wall_time_and_iso_week_parity"
+    ),
+    (
+        b" tests/test_ical.py::TestGenerateScheduleIcs"
+        b"::test_generated_parity_tracks_iso_week_53_to_week_1"
+    ),
+)
+
+
+def _apitrim_source_predecessor(path: str, actual: bytes) -> bytes:
+    pins = _APITRIM_PINS.get(path)
+    if isinstance(actual, _ProjectedDigest) or pins is None:
+        return actual
+    previous, current = pins
+    digest = hashlib.sha256(actual).digest()
+    if digest == previous:
+        return actual
+    message = f"conditional disposition source file SHA-256 changed: {path}"
+    assert digest == current, message
+    current_fragment, predecessor_fragment = _APITRIM_REVERSAL
+    assert actual.count(current_fragment) == 1, message
+    assert actual.count(predecessor_fragment) == 0, message
+    restored = actual.replace(current_fragment, predecessor_fragment, 1)
+    assert hashlib.sha256(restored).digest() == previous, message
+    return restored
+
+
+def _apitrim_source_if_current(path: str, actual: bytes) -> bytes:
+    if (
+        not isinstance(actual, _ProjectedDigest)
+        and path in _APITRIM_PINS
+        and hashlib.sha256(actual).digest() == _APITRIM_PINS[path][1]
+    ):
+        return _apitrim_source_predecessor(path, actual)
+    return actual
+
+
+def _apitrim_live_bytes() -> bytes:
+    return (_CLEANUP1212_ROOT / _APITRIM_WORKFLOW).read_bytes()
+
+
+def test_apitrim_restores_the_exact_predecessor() -> None:
+    path = _APITRIM_WORKFLOW
+    previous, current = _APITRIM_PINS[path]
+    live = _apitrim_live_bytes()
+    assert hashlib.sha256(live).digest() == current
+    restored = _apitrim_source_predecessor(path, live)
+    assert hashlib.sha256(restored).digest() == previous
+    assert _apitrim_source_predecessor(path, restored) == restored
+    assert _apitrim_source_if_current(path, live) == restored
+    assert _apitrim_source_if_current(path, restored) == restored
+    # An unknown generation passes through to the older layers unchanged.
+    assert _apitrim_source_if_current(path, live + b"\n") == live + b"\n"
+    assert _apitrim_source_predecessor("unrelated", b"same") == b"same"
+    assert _apitrim_source_if_current("unrelated", b"same") == b"same"
+    # The layers below see the generation they pinned.
+    assert _mutrounds_source_if_current(path, live) == restored
+
+
+@pytest.mark.parametrize("mutation", ["duplicate", "missing", "moved"])
+def test_apitrim_structural_checks_decide_for_a_pinned_edit(
+    mutation: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = _APITRIM_WORKFLOW
+    actual = _apitrim_live_bytes()
+    current_fragment, predecessor_fragment = _APITRIM_REVERSAL
+    if mutation == "duplicate":
+        changed = actual.replace(current_fragment, current_fragment * 2, 1)
+    elif mutation == "missing":
+        changed = actual.replace(current_fragment, b"", 1)
+    else:
+        changed = actual.replace(current_fragment, predecessor_fragment, 1)
+        changed += current_fragment
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _apitrim_source_predecessor(path, changed)
+    previous, _current = _APITRIM_PINS[path]
+    # Pin the edited bytes as current so only the fragment checks decide.
+    monkeypatch.setitem(
+        _APITRIM_PINS, path, (previous, hashlib.sha256(changed).digest())
+    )
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _apitrim_source_predecessor(path, changed)
+
+
+# The two cover deletion tests left with their sample passwords. Older layers count
+# the baseline identities, so they read the baseline with those two put back.
+_APITRIM_BASELINE_FILE = "tests/test_user_profile_update.py"
+# (line in the predecessor, SHA-1 identity)
+_APITRIM_REMOVED_IDENTITIES = (
+    (
+        909,
+        bytes.fromhex("43 bf 40 4c f0 1c c8 be dc 85 98 0b 03 62 a4 6e 50 92 e3 a1"),
+    ),
+    (
+        944,
+        bytes.fromhex("ca 3b f8 d7 4d aa ea 75 27 59 b5 9d 82 d6 bc b1 55 18 3c 7b"),
+    ),
+)
+
+
+def _apitrim_restore_identities(baseline: dict[str, Any]) -> dict[str, Any]:
+    findings = baseline["results"][_APITRIM_BASELINE_FILE]
+    removed = {identity.hex() for _line, identity in _APITRIM_REMOVED_IDENTITIES}
+    message = "removed detect-secrets identity is present again"
+    assert not removed & {finding["hashed_secret"] for finding in findings}, message
+    findings.extend(
+        {
+            "type": "Secret Keyword",
+            "filename": _APITRIM_BASELINE_FILE,
+            "hashed_secret": identity.hex(),
+            "is_verified": False,
+            "line_number": line,
+            "is_secret": False,
+        }
+        for line, identity in _APITRIM_REMOVED_IDENTITIES
+    )
+    return baseline
+
+
+def _apitrim_baseline(root: Path) -> dict[str, Any]:
+    return _apitrim_restore_identities(
+        _nosemantic_baseline((root / ".secrets.baseline").read_bytes())
+    )
+
+
+def test_apitrim_puts_back_only_the_two_removed_identities() -> None:
+    # This layer pinned the baseline that the newer removal layer gives back.
+    live = _nosemantic_baseline((_CLEANUP1212_ROOT / ".secrets.baseline").read_bytes())
+    restored = _apitrim_baseline(_CLEANUP1212_ROOT)
+    added = [
+        finding
+        for finding in restored["results"][_APITRIM_BASELINE_FILE]
+        if finding not in live["results"][_APITRIM_BASELINE_FILE]
+    ]
+    assert [finding["line_number"] for finding in added] == [909, 944]
+    for path, findings in live["results"].items():
+        assert [item for item in restored["results"][path] if item not in added] == (
+            findings
+        )
+    assert set(restored["results"]) == set(live["results"])
+    with pytest.raises(AssertionError, match="present again"):
+        _apitrim_restore_identities(restored)
+
+
+# Semantic search and unused data are removed (2026-12-26). The semantic
+# search routes and their embeddings, the retrieval chunk table and the profile
+# cover column are gone, so the bound sources that named them change. This newest
+# restore-only layer gives every older layer the exact previous bytes. One policy
+# record is rebound one to one for the user schemas (owner approval of 2026-12-22
+# for v1.1); no identity is added.
+# path -> (exact predecessor digest, exact current digest)
+_NOSEMANTIC_PINS = {
+    ".github/workflows/ci.yml": (
+        bytes.fromhex(
+            "26 44 1e 9a 4f 8b 13 15 28 71 3a 4b be d3 45 46"
+            " 3c b7 3c cc 1e 67 52 f3 19 38 df 79 44 fa c4 ba"
+        ),
+        bytes.fromhex(
+            "88 17 e3 dc 77 05 78 0b 53 84 12 fc 27 5d 8a d7"
+            " b8 48 d6 6c 6f 23 87 2e 14 5b ea 7c 07 68 17 5f"
+        ),
+    ),
+    "README.md": (
+        bytes.fromhex(
+            "08 79 3f e4 38 3a 6b be 84 5c 48 14 80 7b 4c e4"
+            " a8 41 ed 09 96 3d 2c 17 44 3c dc b2 00 ce 90 11"
+        ),
+        bytes.fromhex(
+            "70 f4 c1 86 f6 cf c3 38 97 13 1d 94 1d 35 e8 9d"
+            " 45 84 ba 8f 40 fb 63 c9 08 bf 87 28 47 a1 09 50"
+        ),
+    ),
+    "charts/university-ecosystem/values.yaml": (
+        bytes.fromhex(
+            "11 04 67 42 15 0a e7 07 db c5 d2 59 92 ec 3c d8"
+            " bb 49 72 2b 3a 56 84 76 cf 2c 3a 54 6e 61 31 32"
+        ),
+        bytes.fromhex(
+            "7f a7 fc f6 ed 73 ec 7d 8d 30 dd db 07 e6 18 d7"
+            " b8 c0 95 bc 9f 57 5d 6d 11 5f 64 ab b3 c4 a4 b5"
+        ),
+    ),
+    "tests/test_quality_workflow_contract.py": (
+        bytes.fromhex(
+            "d4 04 b9 ff 40 d4 e5 8b 68 e7 a5 c2 c2 86 09 0c"
+            " 52 70 c3 b8 ba 3c 88 61 ce b3 6c 7e 99 03 db bf"
+        ),
+        bytes.fromhex(
+            "c6 54 3d 4a 98 29 49 bf c2 ca 33 c6 4d 7a 26 1d"
+            " 7c 99 1c 28 f9 fb 33 b8 7e fd 08 24 12 53 48 13"
+        ),
+    ),
+    "tests/integration/test_mvp_baseline_schema_equivalence.py": (
+        bytes.fromhex(
+            "eb f5 f6 a1 9d cc 73 92 17 a5 ba fb c1 c6 04 6a"
+            " 0d be 32 c4 39 c1 66 bd cb 7a c5 99 65 ec b6 ca"
+        ),
+        bytes.fromhex(
+            "74 d8 d7 ae 7c f4 ce fa 02 be 07 84 9c a7 71 7e"
+            " 8b 5f 71 6b 89 d6 46 2b 48 b3 7e 24 7c 28 25 4b"
+        ),
+    ),
+    "app/core/db/retained_table_metadata.py": (
+        bytes.fromhex(
+            "9a e3 51 65 2c dd 5c 37 d2 f4 68 a1 76 7a 1a 90"
+            " 52 7d 00 99 f4 9a 60 7f e6 cd 4b 01 07 4f f4 20"
+        ),
+        bytes.fromhex(
+            "35 d7 18 94 56 01 0a a3 7d a8 81 eb 42 e3 0a b7"
+            " 3a ef 88 f7 3c 13 61 1a 78 36 f2 4c 74 f9 18 f6"
+        ),
+    ),
+    "app/schemas/users.py": (
+        bytes.fromhex(
+            "67 cf ed d0 65 15 ff bf 68 11 d0 c9 c2 11 d3 b2"
+            " 2b 5a dd 7d f8 40 cc 8e b5 30 5e 40 6a 6a 2e ab"
+        ),
+        bytes.fromhex(
+            "3e f3 d7 10 7f 46 f5 7f 6d 9d f2 e6 01 18 7d 89"
+            " 30 3e 46 0e e9 41 ee d7 79 26 62 11 b0 12 fe bb"
+        ),
+    ),
+    "docs/adr/ADR-047-risk-based-quality-policy.md": (
+        bytes.fromhex(
+            "60 4c 81 ca 9e 15 35 d8 9b db 3b 3d 30 17 a5 05"
+            " 29 02 e6 76 f0 e3 8a db 92 ee e0 b2 b5 f8 8a ef"
+        ),
+        bytes.fromhex(
+            "b0 d5 32 b0 51 2d 9c 88 ea 9a dd 3f c2 61 f7 be"
+            " f7 4b a7 a1 9e 75 e3 0e a0 1b e7 b1 76 23 18 bd"
+        ),
+    ),
+    "quality/security-false-positive-dispositions.json": (
+        bytes.fromhex(
+            "78 51 1d 7e 25 1a 35 d4 94 e7 12 2c db 0f a4 13"
+            " d6 c0 6c 4d 90 e8 5d 21 19 08 6f 87 0b f3 62 a6"
+        ),
+        bytes.fromhex(
+            "02 88 dc 15 45 23 e3 c2 d6 41 be 53 bc b6 4e d8"
+            " f0 7a 02 bb eb ab 8f d2 a1 e4 18 0a dd 2d df d1"
+        ),
+    ),
+    "quality/semgrep-dispositions.json": (
+        bytes.fromhex(
+            "77 da 2e a2 ae 03 f6 35 d1 37 6d e1 ce 04 cd a5"
+            " ee 32 84 59 9e 72 23 39 c1 7d f8 16 93 0a 0a 4f"
+        ),
+        bytes.fromhex(
+            "6b 55 cf c7 96 cf 10 58 fb a6 e0 29 e3 cb 37 90"
+            " 2c b9 5a 03 a7 f2 61 11 87 7a 60 47 21 e8 43 1b"
+        ),
+    ),
+    "tests/test_security_hardening_workflow_contract.py": (
+        bytes.fromhex(
+            "c9 ee c1 41 4b 98 f9 2e 6d 04 ce 9b e3 0d af c2"
+            " df b8 f6 2e 69 52 0c 7e 4c 2b aa fb 0d 3c 39 87"
+        ),
+        bytes.fromhex(
+            "63 72 b0 66 4b 31 de 02 21 c5 2a 9b 00 29 c9 c8"
+            " 8a c6 cb b3 50 fb 65 6f 4d 41 a0 72 26 ff 7d 9e"
+        ),
+    ),
+}
+# ((current fragment, predecessor fragment), ...) per path
+_NOSEMANTIC_REVERSALS = {
+    ".github/workflows/ci.yml": (
+        (
+            (
+                b"              squawk_args=(\n"
+                b"                --exclude ban-drop-table\n"
+                b"              )\n"
+                b"            fi\n"
+                b'            if [[ "$migration" == "alembic/versions/202612260001_drop_semantic_search_and_profile_cover.py" ]]; then\n'
+                b"              squawk_args=(\n"
+                b"                --exclude ban-drop-column\n"
+                b"                --exclude ban-drop-table\n"
+                b"              )\n"
+                b"            fi\n"
+                b'            migration_mode="$(git ls-tree --format=\'%(objectmode)\' HEAD -- "$migration")"\n'
+                b'            if [[ "$migration_mode" != "100644" || ! -f "$migration" || -L "$migration" ]]; then\n'
+                b'              echo "::error::Alembic migration must be a checked-out regular Git blob" >&2\n'
+                b"              exit 1\n"
+            ),
+            (
+                b"              squawk_args=(\n"
+                b"                --exclude ban-drop-table\n"
+                b"              )\n"
+                b"            fi\n"
+                b'            migration_mode="$(git ls-tree --format=\'%(objectmode)\' HEAD -- "$migration")"\n'
+                b'            if [[ "$migration_mode" != "100644" || ! -f "$migration" || -L "$migration" ]]; then\n'
+                b'              echo "::error::Alembic migration must be a checked-out regular Git blob" >&2\n'
+                b"              exit 1\n"
+            ),
+        ),
+        (
+            (
+                b'              "app/api/users.py",\n'
+                b'              "tests/test_users_me_replica_routing.py",\n'
+            ),
+            (
+                b'              "app/api/users.py",\n'
+                b'              "tests/test_semantic_search_etag.py",\n'
+                b'              "tests/test_users_me_replica_routing.py",\n'
+            ),
+        ),
+        (
+            (b"          EXPECTED = {\n              (\n"),
+            (
+                b"          EXPECTED = {\n"
+                b"              (\n"
+                b'                  "tests.test_semantic_search_etag",\n'
+                b'                  "test_semantic_search_cyrillic_etag_is_ascii_and_covers_inputs[news]",\n'
+                b"              ),\n"
+                b"              (\n"
+                b'                  "tests.test_semantic_search_etag",\n'
+                b'                  "test_semantic_search_cyrillic_etag_is_ascii_and_covers_inputs[events]",\n'
+                b"              ),\n"
+                b"              (\n"
+            ),
+        ),
+        (
+            (
+                b'              suites = list(document.getroot().iter("testsuite"))\n'
+                b'              totals = {"tests": "39", "failures": "0", "errors": "0", "skipped": "0"}\n'
+                b"              if len(suites) != 1 or any(suites[0].get(key) != value for key, value in totals.items()):\n"
+            ),
+            (
+                b'              suites = list(document.getroot().iter("testsuite"))\n'
+                b'              totals = {"tests": "41", "failures": "0", "errors": "0", "skipped": "0"}\n'
+                b"              if len(suites) != 1 or any(suites[0].get(key) != value for key, value in totals.items()):\n"
+            ),
+        ),
+        (
+            (
+                b'              observed = [(case.get("classname"), case.get("name")) for case in cases]\n'
+                b"              if len(observed) != 39 or set(observed) != EXPECTED:\n"
+                b'                  raise SystemExit("Scoped audit JUnit identities are missing, extra or duplicated")\n'
+            ),
+            (
+                b'              observed = [(case.get("classname"), case.get("name")) for case in cases]\n'
+                b"              if len(observed) != 41 or set(observed) != EXPECTED:\n"
+                b'                  raise SystemExit("Scoped audit JUnit identities are missing, extra or duplicated")\n'
+            ),
+        ),
+        (
+            (
+                b"            uv run --frozen --no-sync pytest \\\n"
+                b"            tests/test_users_me_replica_routing.py::test_users_me_audit_write_uses_primary_with_distinct_read_component \\\n"
+            ),
+            (
+                b"            uv run --frozen --no-sync pytest \\\n"
+                b"            'tests/test_semantic_search_etag.py::test_semantic_search_cyrillic_etag_is_ascii_and_covers_inputs[news]' \\\n"
+                b"            'tests/test_semantic_search_etag.py::test_semantic_search_cyrillic_etag_is_ascii_and_covers_inputs[events]' \\\n"
+                b"            tests/test_users_me_replica_routing.py::test_users_me_audit_write_uses_primary_with_distinct_read_component \\\n"
+            ),
+        ),
+    ),
+    "README.md": (
+        (
+            (
+                b"- \xe2\x9a\xa1 **Gateway Session-Revocation Cache** \xe2\x80\x93 The local L1 cache stores positive revocation tombstones and uses XFetch probabilistic early refresh to spread Redis rechecks; this reduces synchronized-refresh risk but does not guarantee zero cache stampedes.\n"
+                b"- \xf0\x9f\x97\xba\xef\xb8\x8f **Search & Navigation** \xe2\x80\x93 Full-text search across news, events and chats, and campus routing.\n"
+                b"- \xf0\x9f\x93\x8a **Full-Spectrum Observability** \xe2\x80\x93 End-to-end distributed tracing (**OTEL + Tempo**), metrics (**Prometheus**), profiling (**Pyroscope**), and centralized logs (**Grafana Loki + Alloy/Fluent Bit**).\n"
+            ),
+            (
+                b"- \xe2\x9a\xa1 **Gateway Session-Revocation Cache** \xe2\x80\x93 The local L1 cache stores positive revocation tombstones and uses XFetch probabilistic early refresh to spread Redis rechecks; this reduces synchronized-refresh risk but does not guarantee zero cache stampedes.\n"
+                b"- \xf0\x9f\x97\xba\xef\xb8\x8f **Vectorized Search & Navigation** \xe2\x80\x93 Context-aware semantic search and campus routing leveraging **pgvector** and OpenAI/custom embedding providers.\n"
+                b"- \xf0\x9f\x93\x8a **Full-Spectrum Observability** \xe2\x80\x93 End-to-end distributed tracing (**OTEL + Tempo**), metrics (**Prometheus**), profiling (**Pyroscope**), and centralized logs (**Grafana Loki + Alloy/Fluent Bit**).\n"
+            ),
+        ),
+        (
+            (
+                b"| **Auth & Security** | Argon2id, SpiceDB, TOTP/email OTP, recovery codes, Kyverno, CSRF nonces | Zero-trust ReBAC, step-up MFA & policy enforcement | Implemented; fresh-SHA evidence required |\n"
+                b"| **Data & Cache** | PostgreSQL 17, pgvector, cache Valkey (`volatile-lru`), revocation Valkey (AOF, `noeviction`) | Relational data and isolated durable auth revocation; Gateway L1 caches positive revocation tombstones | Implemented; fresh-SHA evidence required |\n"
+                b"| **Observability** | OTEL, Tempo, Prometheus, Pyroscope 2.3.1, Loki + Alloy/Fluent Bit | Distributed tracing, metrics, profiling & log aggregation | Implemented; fresh-SHA evidence required |\n"
+            ),
+            (
+                b"| **Auth & Security** | Argon2id, SpiceDB, TOTP/email OTP, recovery codes, Kyverno, CSRF nonces | Zero-trust ReBAC, step-up MFA & policy enforcement | Implemented; fresh-SHA evidence required |\n"
+                b"| **Data & Cache** | PostgreSQL 17, pgvector, cache Valkey (`volatile-lru`), revocation Valkey (AOF, `noeviction`) | Relational/vector data and isolated durable auth revocation; Gateway L1 caches positive revocation tombstones | Implemented; fresh-SHA evidence required |\n"
+                b"| **Observability** | OTEL, Tempo, Prometheus, Pyroscope 2.3.1, Loki + Alloy/Fluent Bit | Distributed tracing, metrics, profiling & log aggregation | Implemented; fresh-SHA evidence required |\n"
+            ),
+        ),
+    ),
+    "charts/university-ecosystem/values.yaml": (
+        (
+            (
+                b"  # Required when outbox-worker reaches an external HTTPS endpoint: an external\n"
+                b"  # backend.config.elasticsearchURL (news and event search indexing). The chart\n"
+                b"  # fails to render when that endpoint lacks CIDRs; an in-cluster Elasticsearch\n"
+                b"  # needs the networkPolicy.elasticsearch selectors instead of CIDRs.\n"
+                b"  # Owner-verified CIDRs only, with the same prefix limits as\n"
+                b"  # fileProcessorHTTPSEgress.\n"
+                b"  outboxWorkerHTTPSEgress:\n"
+            ),
+            (
+                b"  # Required when outbox-worker reaches an external HTTPS endpoint: an external\n"
+                b"  # backend.config.elasticsearchURL (event search indexing), or an embedding API\n"
+                b"  # when outboxWorker.env supplies EMBEDDING_API_KEY (default base is external).\n"
+                b"  # The chart fails to render when either lacks CIDRs; an in-cluster Elasticsearch\n"
+                b"  # or embedding base fails closed because no NetworkPolicy peer exists for it.\n"
+                b"  # Owner-verified CIDRs only, with the same prefix limits as fileProcessorHTTPSEgress.\n"
+                b"  outboxWorkerHTTPSEgress:\n"
+            ),
+        ),
+    ),
+    "tests/test_quality_workflow_contract.py": (
+        (
+            (
+                b"def test_postgres_regression_has_explicit_pg_routing() -> None:\n"
+                b'    relative = "tests/integration/test_event_string_bounds_postgres.py"\n'
+                b'    source = (REPOSITORY_ROOT / relative).read_text(encoding="utf-8")\n'
+            ),
+            (
+                b"def test_postgres_regression_has_explicit_pg_routing() -> None:\n"
+                b'    relative = "tests/integration/test_vector_service_postgres.py"\n'
+                b'    source = (REPOSITORY_ROOT / relative).read_text(encoding="utf-8")\n'
+            ),
+        ),
+    ),
+    "tests/integration/test_mvp_baseline_schema_equivalence.py": (
+        (
+            (
+                b"    the reviewed models import ``EncryptedString``, which today's tree no longer has.\n"
+                b"    So do the retained tables, because a later revision drops one of their columns.\n"
+                b'    """\n'
+            ),
+            (
+                b"    the reviewed models import ``EncryptedString``, which today's tree no longer has.\n"
+                b'    """\n'
+            ),
+        ),
+        (
+            (
+                b'        "app/core/db/encryption.py",\n'
+                b'        "app/core/db/retained_table_metadata.py",\n'
+                b"    )\n"
+            ),
+            (b'        "app/core/db/encryption.py",\n    )\n'),
+        ),
+    ),
+    "app/core/db/retained_table_metadata.py": (
+        (
+            (
+                b"import sqlalchemy as sa\n"
+                b"\n"
+                b'RETAINED_TABLES = frozenset({"user_stats"})\n'
+                b"\n"
+            ),
+            (
+                b"import sqlalchemy as sa\n"
+                b"from pgvector.sqlalchemy import Vector\n"
+                b"from sqlalchemy.dialects import postgresql\n"
+                b"\n"
+                b'RETAINED_TABLES = frozenset({"user_stats", "vector_chunks"})\n'
+                b"\n"
+            ),
+        ),
+        (
+            (b'        sa.PrimaryKeyConstraint("user_id"),\n    )\n'),
+            (
+                b'        sa.PrimaryKeyConstraint("user_id"),\n'
+                b"    )\n"
+                b"\n"
+                b"    vector_chunks = sa.Table(\n"
+                b'        "vector_chunks",\n'
+                b"        metadata,\n"
+                b'        sa.Column("tenant_id", postgresql.UUID(), nullable=False),\n'
+                b'        sa.Column("course_id", sa.String(length=256)),\n'
+                b'        sa.Column("document_id", sa.String(length=256), nullable=False),\n'
+                b'        sa.Column("chunk_index", sa.Integer(), server_default="0", nullable=False),\n'
+                b'        sa.Column("content", sa.Text(), nullable=False),\n'
+                b'        sa.Column("embedding", Vector(1536)),\n'
+                b'        sa.Column("payload", sa.JSON()),\n'
+                b'        sa.Column("is_active", sa.Boolean(), server_default="true", nullable=False),\n'
+                b"        sa.Column(\n"
+                b'            "created_at",\n'
+                b"            sa.DateTime(timezone=True),\n"
+                b"            server_default=sa.func.now(),\n"
+                b"            nullable=False,\n"
+                b"        ),\n"
+                b'        sa.Column("updated_at", sa.DateTime(timezone=True)),\n'
+                b'        sa.Column("id", postgresql.UUID()),\n'
+                b'        sa.PrimaryKeyConstraint("id"),\n'
+                b"    )\n"
+                b"    for name, columns in (\n"
+                b'        ("ix_vector_chunks_chunk_index", ["chunk_index"]),\n'
+                b'        ("ix_vector_chunks_course_id", ["course_id"]),\n'
+                b'        ("ix_vector_chunks_created_at", ["created_at"]),\n'
+                b'        ("ix_vector_chunks_document_id", ["document_id"]),\n'
+                b'        ("ix_vector_chunks_embedding", ["embedding"]),\n'
+                b'        ("ix_vector_chunks_is_active", ["is_active"]),\n'
+                b'        ("ix_vector_chunks_tenant_course", ["tenant_id", "course_id"]),\n'
+                b'        ("ix_vector_chunks_tenant_doc", ["tenant_id", "document_id"]),\n'
+                b'        ("ix_vector_chunks_tenant_id", ["tenant_id"]),\n'
+                b"    ):\n"
+                b"        sa.Index(name, *(vector_chunks.c[column] for column in columns))\n"
+            ),
+        ),
+    ),
+    "app/schemas/users.py": (
+        (
+            (b"    avatar_url: str | None = None\n\n"),
+            (
+                b"    avatar_url: str | None = None\n"
+                b"    cover_url: str | None = None\n"
+                b"\n"
+            ),
+        ),
+        (
+            (
+                b"    # HMAC generation in the main event loop during list serialization.\n"
+                b"    avatar_url_optimized: str | None = None\n"
+                b"\n"
+                b'    @field_validator("dnd_enabled", mode="before")\n'
+            ),
+            (
+                b"    # HMAC generation in the main event loop during list serialization.\n"
+                b"    avatar_url_optimized: str | None = None\n"
+                b"    cover_url_optimized: str | None = None\n"
+                b"\n"
+                b'    @field_validator("dnd_enabled", mode="before")\n'
+            ),
+        ),
+        (
+            (
+                b"    avatar_url: str | None = None\n"
+                b"    profile_detail: UserProfileBase | None = None\n"
+            ),
+            (
+                b"    avatar_url: str | None = None\n"
+                b"    cover_url: str | None = None\n"
+                b"    profile_detail: UserProfileBase | None = None\n"
+            ),
+        ),
+    ),
+    "docs/adr/ADR-047-risk-based-quality-policy.md": (
+        (
+            (
+                b"evidence.\n"
+                b"\n"
+                b"### Semantic search and unused data: one Squawk exception (owner approved 2026-12-26)\n"
+                b"\n"
+                b"Squawk's `ban-drop-column` and `ban-drop-table` rules are excluded for one\n"
+                b"revision,\n"
+                b"`alembic/versions/202612260001_drop_semantic_search_and_profile_cover.py`. It\n"
+                b"drops exactly the derived `embedding` columns of `events` and `news`, the table\n"
+                b"`vector_chunks` and the column `user_profiles.cover_url`\n"
+                b"([ADR-064](ADR-064-remove-semantic-search.md)). The lint step selects the\n"
+                b"exclusions by that exact path, and `.squawk.toml` still excludes nothing. The\n"
+                b"contracts of the step pin it and reject another path or a further rule.\n"
+                b"\n"
+                b"Removing `cover_url` from `app/schemas/users.py`, a companion of the SHA-1\n"
+                b"disposition, rebinds that one ledger record one to one (owner approval of\n"
+                b"2026-12-22 for v1.1): reason, category and expiry are unchanged, and the record\n"
+                b"adds no identity, disposition, required check or threshold.\n"
+                b"\n"
+                b"The removed tests held four `Secret Keyword` fixtures, two cover test passwords\n"
+                b"in `tests/test_user_profile_update.py` and two vector service keys in\n"
+                b"`tests/test_services_mock.py`, so the detect-secrets hook dropped them from the\n"
+                b"baseline: 242 to 238 identities. No identity was added, and the restore-only\n"
+                b"layers of `tests/test_verify_secrets_baseline.py` add the four back for older\n"
+                b"layers.\n"
+                b"\n"
+                b"### Spotify removal: one table drop and three rebinds (owner approved 2026-12-22)\n"
+                b"\n"
+            ),
+            (
+                b"evidence.\n"
+                b"\n"
+                b"### Spotify removal: one table drop and three rebinds (owner approved 2026-12-22)\n"
+                b"\n"
+            ),
+        ),
+    ),
+    "quality/security-false-positive-dispositions.json": (
+        (
+            (
+                b'        "hashed_secret_bytes": [\n'
+                b"          151,\n"
+                b"          166,\n"
+                b"          202,\n"
+                b"          217,\n"
+                b"          247,\n"
+                b"          91,\n"
+                b"          171,\n"
+                b"          202,\n"
+                b"          151,\n"
+                b"          108,\n"
+                b"          248,\n"
+                b"          76,\n"
+                b"          74,\n"
+                b"          199,\n"
+                b"          21,\n"
+                b"          56,\n"
+                b"          96,\n"
+                b"          124,\n"
+                b"          93,\n"
+                b"          175\n"
+                b"        ],\n"
+            ),
+            (
+                b'        "hashed_secret_bytes": [\n'
+                b"          50,\n"
+                b"          201,\n"
+                b"          127,\n"
+                b"          58,\n"
+                b"          40,\n"
+                b"          103,\n"
+                b"          209,\n"
+                b"          253,\n"
+                b"          221,\n"
+                b"          230,\n"
+                b"          190,\n"
+                b"          143,\n"
+                b"          171,\n"
+                b"          62,\n"
+                b"          51,\n"
+                b"          99,\n"
+                b"          50,\n"
+                b"          240,\n"
+                b"          121,\n"
+                b"          244\n"
+                b"        ],\n"
+            ),
+        ),
+    ),
+    "quality/semgrep-dispositions.json": (
+        (
+            (
+                b'          "path": "app/schemas/users.py",\n'
+                b'          "sha256": "3ef3d710'
+                b"7f46f57f"
+                b"6d9df2e6"
+                b"01187d89"
+                b"303e460e"
+                b"e941eed7"
+                b"79266211"
+                b'b012febb"\n'
+                b"        },\n"
+            ),
+            (
+                b'          "path": "app/schemas/users.py",\n'
+                b'          "sha256": "67cfedd0'
+                b"6515ffbf"
+                b"6811d0c9"
+                b"c211d3b2"
+                b"2b5add7d"
+                b"f840cc8e"
+                b"b5305e40"
+                b'6a6a2eab"\n'
+                b"        },\n"
+            ),
+        ),
+    ),
+    "tests/test_security_hardening_workflow_contract.py": (
+        (
+            (
+                b'SQUAWK_DROP_RULE = "ban-drop-table"\n'
+                b"# The one revision that drops columns and a table that lost every user (ADR-047).\n"
+                b"SQUAWK_DATA_PATH = (\n"
+                b'    "alembic/versions/202612260001_drop_semantic_search_and_profile_cover.py"\n'
+                b")\n"
+                b'SQUAWK_DATA_RULES = ("ban-drop-column", "ban-drop-table")\n'
+                b"\n"
+            ),
+            (b'SQUAWK_DROP_RULE = "ban-drop-table"\n\n'),
+        ),
+        (
+            (
+                b'        f"--exclude {SQUAWK_DROP_RULE}",\n'
+                b'        ")",\n'
+                b'        "fi",\n'
+                b'        f\'if [[ "$migration" == "{SQUAWK_DATA_PATH}" ]]; then\',\n'
+                b'        "squawk_args=(",\n'
+                b'        *(f"--exclude {rule}" for rule in SQUAWK_DATA_RULES),\n'
+                b'        ")",\n'
+                b'        "fi",\n'
+                b"    ]\n"
+                b"    width = len(expected)\n"
+                b"    matches = sum(\n"
+            ),
+            (
+                b'        f"--exclude {SQUAWK_DROP_RULE}",\n'
+                b'        ")",\n'
+                b'        "fi",\n'
+                b"    ]\n"
+                b"    width = len(expected)\n"
+                b"    matches = sum(\n"
+            ),
+        ),
+        (
+            (
+                b"        matches != 1\n"
+                b'        or run.count("squawk_args") != 5\n'
+                b'        or run.count("--exclude") != len(SQUAWK_EXCLUSIONS) + 3\n'
+                b"    ):\n"
+            ),
+            (
+                b"        matches != 1\n"
+                b'        or run.count("squawk_args") != 4\n'
+                b'        or run.count("--exclude") != len(SQUAWK_EXCLUSIONS) + 1\n'
+                b"    ):\n"
+            ),
+        ),
+        (
+            (
+                b'        "drop-unguarded",\n'
+                b'        "data-wrong-path",\n'
+                b'        "data-extra-rule",\n'
+                b'        "data-unguarded",\n'
+                b"    ],\n"
+            ),
+            (b'        "drop-unguarded",\n    ],\n'),
+        ),
+        (
+            (
+                b'            f\'if [[ "$migration" == "{SQUAWK_DROP_PATH}" ]]; then\',\n'
+                b'            "if true; then",\n'
+                b"            1,\n"
+                b"        )\n"
+                b'    elif defect == "data-wrong-path":\n'
+                b'        changed = run.replace(SQUAWK_DATA_PATH, "alembic/versions/other.py", 1)\n'
+                b'    elif defect == "data-extra-rule":\n'
+                b"        changed = run.replace(\n"
+                b'            "--exclude ban-drop-column",\n'
+                b'            "--exclude ban-drop-column --exclude ban-drop-not-null",\n'
+                b"            1,\n"
+                b"        )\n"
+                b'    elif defect == "data-unguarded":\n'
+                b"        changed = run.replace(\n"
+                b'            f\'if [[ "$migration" == "{SQUAWK_DATA_PATH}" ]]; then\',\n'
+                b'            "if true; then",\n'
+                b"            1,\n"
+                b"        )\n"
+                b"    else:\n"
+                b'        assert defect == "unguarded"\n'
+                b"        changed = run.replace(\n"
+                b'            f\'if [[ "$migration" == "{SQUAWK_BASELINE_PATH}" ]]; then\',\n'
+            ),
+            (
+                b'            f\'if [[ "$migration" == "{SQUAWK_DROP_PATH}" ]]; then\',\n'
+                b'            "if true; then",\n'
+                b"            1,\n"
+                b"        )\n"
+                b"    else:\n"
+                b'        assert defect == "unguarded"\n'
+                b"        changed = run.replace(\n"
+                b'            f\'if [[ "$migration" == "{SQUAWK_BASELINE_PATH}" ]]; then\',\n'
+            ),
+        ),
+    ),
+}
+
+
+def _nosemantic_source_predecessor(path: str, actual: bytes) -> bytes:
+    pins = _NOSEMANTIC_PINS.get(path)
+    if isinstance(actual, _ProjectedDigest) or pins is None:
+        return actual
+    previous, current = pins
+    digest = hashlib.sha256(actual).digest()
+    if digest == previous:
+        return actual
+    message = f"conditional disposition source file SHA-256 changed: {path}"
+    assert digest == current, message
+    restored = actual
+    for current_fragment, predecessor_fragment in _NOSEMANTIC_REVERSALS[path]:
+        assert restored.count(current_fragment) == 1, message
+        assert restored.count(predecessor_fragment) == 0, message
+        restored = restored.replace(current_fragment, predecessor_fragment, 1)
+    assert hashlib.sha256(restored).digest() == previous, message
+    return restored
+
+
+def _nosemantic_source_if_current(path: str, actual: bytes) -> bytes:
+    if (
+        not isinstance(actual, _ProjectedDigest)
+        and path in _NOSEMANTIC_PINS
+        and hashlib.sha256(actual).digest() == _NOSEMANTIC_PINS[path][1]
+    ):
+        return _nosemantic_source_predecessor(path, actual)
+    return actual
+
+
+def _nosemantic_live_bytes(path: str) -> bytes:
+    return (_CLEANUP1212_ROOT / path).read_bytes()
+
+
+@pytest.mark.parametrize("path", sorted(_NOSEMANTIC_PINS))
+def test_nosemantic_restores_the_exact_predecessor(path: str) -> None:
+    previous, current = _NOSEMANTIC_PINS[path]
+    live = _nosemantic_live_bytes(path)
+    assert hashlib.sha256(live).digest() == current
+    restored = _nosemantic_source_predecessor(path, live)
+    assert hashlib.sha256(restored).digest() == previous
+    assert _nosemantic_source_predecessor(path, restored) == restored
+    assert _nosemantic_source_if_current(path, live) == restored
+    assert _nosemantic_source_if_current(path, restored) == restored
+    # An unknown generation passes through to the older layers unchanged.
+    assert _nosemantic_source_if_current(path, live + b"\n") == live + b"\n"
+    assert _nosemantic_source_predecessor("unrelated", b"same") == b"same"
+    assert _nosemantic_source_if_current("unrelated", b"same") == b"same"
+    # The layers below see the generation they pinned.
+    assert _mutrounds_source_if_current(path, live) == restored
+
+
+@pytest.mark.parametrize("mutation", ["duplicate", "missing", "moved"])
+@pytest.mark.parametrize("path", sorted(_NOSEMANTIC_PINS))
+def test_nosemantic_structural_checks_decide_for_a_pinned_edit(
+    path: str, mutation: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    actual = _nosemantic_live_bytes(path)
+    current_fragment, predecessor_fragment = _NOSEMANTIC_REVERSALS[path][0]
+    if mutation == "duplicate":
+        changed = actual.replace(current_fragment, current_fragment * 2, 1)
+    elif mutation == "missing":
+        changed = actual.replace(current_fragment, b"", 1)
+    else:
+        changed = actual.replace(current_fragment, predecessor_fragment, 1)
+        changed += current_fragment
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _nosemantic_source_predecessor(path, changed)
+    previous, _current = _NOSEMANTIC_PINS[path]
+    # Pin the edited bytes as current so only the fragment checks decide.
+    monkeypatch.setitem(
+        _NOSEMANTIC_PINS, path, (previous, hashlib.sha256(changed).digest())
+    )
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _nosemantic_source_predecessor(path, changed)
+
+
+# The two removed vector service tests held fixture keys that were baseline
+# identities, so the hook retired them. Older layers count the inventory with them.
+_NOSEMANTIC_RETIRED_FIXTURES = ((b"key", 595), (b"test-key", 650))
+
+
+def _nosemantic_baseline(raw: bytes) -> dict[str, Any]:
+    baseline = json.loads(raw)
+    rows = baseline["results"]["tests/test_services_mock.py"]
+    present = {row[_HASHED_FIELD] for row in rows}
+    for fixture, line in _NOSEMANTIC_RETIRED_FIXTURES:
+        digest = hashlib.sha1(fixture, usedforsecurity=False).hexdigest()
+        assert digest not in present, "a retired baseline identity is back"
+        rows.append(
+            {
+                "type": "Secret Keyword",
+                "filename": "tests/test_services_mock.py",
+                _HASHED_FIELD: digest,
+                "is_verified": False,
+                "line_number": line,
+                "is_secret": False,
+            }
+        )
+    return baseline
+
+
+def test_nosemantic_retires_exactly_two_baseline_identities() -> None:
+    raw = (_CLEANUP1212_ROOT / ".secrets.baseline").read_bytes()
+    live = json.loads(raw)
+    assert sum(len(findings) for findings in live["results"].values()) == 238
+    restored = _nosemantic_baseline(raw)
+    assert sum(len(findings) for findings in restored["results"].values()) == 240
+    with pytest.raises(AssertionError, match="retired baseline identity is back"):
+        _nosemantic_baseline(json.dumps(restored).encode())
+
+
+def test_nosemantic_rebinds_one_record_and_adds_no_identity() -> None:
+    policy = "quality/security-false-positive-dispositions.json"
+    live = _nosemantic_live_bytes(policy)
+    records = json.loads(live)["records"]
+    previous = json.loads(_nosemantic_source_predecessor(policy, live))["records"]
+    assert len(records) == len(previous) == 524
+    changed = [
+        index
+        for index, (row, prior) in enumerate(zip(records, previous, strict=True))
+        if row != prior
+    ]
+    assert changed == [434]
+    assert {key for key in records[434] if records[434][key] != previous[434][key]} == {
+        "identity"
+    }
+    schema = _nosemantic_live_bytes("app/schemas/users.py")
+    assert records[434]["identity"]["hashed_secret_bytes"] == _nov15_identity(
+        hashlib.sha256(schema).hexdigest()
+    )

@@ -524,6 +524,54 @@ Workflow проверяет эти права до мутаций и прину�
   `SHARE ROW EXCLUSIVE` на `users`; прежние экземпляры работают во время и после
   обновления. Downgrade удаляет таблицу, и устройства становятся неизвестными до
   следующего входа; сначала остановите обновлённое приложение.
+- Для баз с `202612220005` остановите все экземпляры прежнего релиза, примените
+  `202612260001` и только потом запускайте новый релиз. **Это не rolling
+  upgrade**, и запустить новые экземпляры первыми нельзя: приложение не
+  стартует, пока база на другой ревизии. Прежний релиз читает удалённые
+  колонки, поэтому после миграции он отвечает ошибкой на вход и на любой запрос,
+  который загружает пользователя, новость или событие, а его `outbox-worker`
+  падает на сообщениях о новостях и событиях.
+  - Ревизия удаляет колонки `embedding` таблиц `events` и `news` вместе с
+    индексами, таблицу `vector_chunks` (ADR-064) и колонку
+    `user_profiles.cover_url`. Сами новости и события не меняются. Удалённые
+    значения теряются: сначала сделайте резервную копию.
+  - Compose: остановите `backend`, `outbox-worker` и работающий
+    `notifications-worker`, выполните сервис `migrations`, запустите новые
+    контейнеры.
+  - Helm: migration Job идёт `pre-upgrade`-хуком, пока старые поды ещё
+    обслуживают запросы, поэтому перед `helm upgrade` масштабируйте Deployment
+    backend и `outbox-worker` до нуля. При включённом KEDA сначала поставьте их
+    ScaledObject на паузу (аннотация `autoscaling.keda.sh/paused-replicas: "0"`)
+    и снимите аннотацию после обновления. После обновления верните оба Deployment
+    минимум к одной реплике: при `backend.autoscaling.enabled` чарт не задаёт
+    `replicas`, а HPA не трогает цель с нулём реплик.
+  - Загруженные ранее обложки профиля остаются в объектном хранилище в
+    `covers/`. Они по-прежнему раздаются публично и больше не удаляются вместе с
+    аккаунтом, поэтому после обновления удалите этот префикс. На
+    production-стенде Compose, задав в shell `MINIO_ROOT_USER`,
+    `MINIO_ROOT_PASSWORD` и `INTERNAL_TLS_SOURCE_DIR` значениями из `.env`:
+
+    ```bash
+    image=$(sed -n 's/^ *s3ClientImage: "\(.*\)"$/\1/p' charts/university-ecosystem/values.yaml)
+    store=$(docker compose --profile prod -f docker-compose.yml -f docker-compose.go.yml -f docker-compose.prod.yml -f docker-compose.prod-tls.yml ps -q minio)
+    export RCLONE_CONFIG_STORE_ACCESS_KEY_ID="$MINIO_ROOT_USER"
+    export RCLONE_CONFIG_STORE_SECRET_ACCESS_KEY="$MINIO_ROOT_PASSWORD"
+    docker run --rm --network "container:$store" \
+      -v "$INTERNAL_TLS_SOURCE_DIR/internal-ca.crt:/internal-ca.crt:ro" \
+      -e RCLONE_CONFIG_STORE_TYPE=s3 -e RCLONE_CONFIG_STORE_PROVIDER=SeaweedFS \
+      -e RCLONE_CONFIG_STORE_ENDPOINT=https://localhost:9000 \
+      -e RCLONE_CONFIG_STORE_ACCESS_KEY_ID -e RCLONE_CONFIG_STORE_SECRET_ACCESS_KEY \
+      "$image" --ca-cert /internal-ca.crt delete --dry-run store:uploads/covers
+    ```
+
+    Команда только перечисляет, что она удалила бы; чтобы удалить, запустите её
+    ещё раз без `--dry-run`. С Helm так же удалите префикс `covers/` бакета
+    `backend.config.storageS3Bucket` в вашем объектном хранилище.
+  - Возврат требует downgrade: остановите новые экземпляры, выполните
+    `alembic downgrade 202612220005` и запустите прежний релиз. Downgrade
+    воссоздаёт колонки, таблицу и индексы пустыми.
+  - Переменные `SEMANTIC_SEARCH_ENABLED`, `EMBEDDING_*` и `RATE_LIMIT_GRAPHQL`
+    больше не читаются — удалите их из окружения.
 - Запускайте Alembic в выделенном окружении мигратора, а не с runtime-логином
   приложения:
 
@@ -579,9 +627,8 @@ Workflow проверяет эти права до мутаций и прину�
 ### Поиск по событиям
 
 - Поиск по событиям (`EventRepository.search_events`) использует PostgreSQL-тип
-  `tsvector` и GIN-индекс, а при включённом `SEMANTIC_SEARCH_ENABLED` (по
-  умолчанию) и наличии эмбеддинга запроса добавляет косинусную близость pgvector.
-  Fallback для SQLite нет: поиск выполняется только на PostgreSQL.
+  `tsvector` и GIN-индекс. Fallback для SQLite нет: поиск выполняется только на
+  PostgreSQL.
 
 ### Поисковые индексы
 

@@ -24,10 +24,6 @@ from app.schemas import schemas
 from app.schemas.dtos import EventAttendanceDTO, EventDTO, EventFileDTO
 from app.services import attendance_tokens, stats_cache
 from app.services.content_media import delete_unreferenced_owned_event_image
-from app.services.vector_service import (
-    SemanticSearchUnavailableError,
-    VectorService,
-)
 from app.utils.pagination import (
     InvalidCursorError,
     decode_datetime_cursor,
@@ -313,10 +309,9 @@ def _localized_event_field(
 
 
 class EventService:
-    def __init__(self, uow: UnitOfWork, vector_service: VectorService):
+    def __init__(self, uow: UnitOfWork):
         self.uow = uow
         self.repo = uow.events
-        self.vector_service = vector_service
 
     async def get_event_by_id(self, event_id: uuid.UUID | int) -> EventDTO | None:
         """Fetch a single event by primary key.
@@ -433,13 +428,6 @@ class EventService:
                 cursor, order=order, binding=cursor_binding
             )
 
-        query_embedding = None
-        if search:
-            try:
-                query_embedding = await self.vector_service.get_embedding(search)
-            except SemanticSearchUnavailableError:
-                query_embedding = None
-
         # Keep list and total filters on the same time snapshot.
         filter_time = datetime.now(UTC)
 
@@ -453,7 +441,6 @@ class EventService:
             limit=limit + 1,
             cursor=decoded_cursor,
             order=order,
-            query_embedding=query_embedding,
             now=filter_time,
         )
 
@@ -468,7 +455,6 @@ class EventService:
                 event_type=type,
                 location=location,
                 is_active=is_active,
-                query_embedding=query_embedding,
                 now=filter_time,
             )
 

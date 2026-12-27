@@ -69,26 +69,6 @@
 {{- if and .Values.outboxWorker.enabled (eq $elasticsearchClass "external") (eq (len .Values.networkPolicy.outboxWorkerHTTPSEgress.egressCIDRs) 0) -}}
   {{- fail "networkPolicy.outboxWorkerHTTPSEgress.egressCIDRs must contain owner-verified CIDRs when backend.config.elasticsearchURL is external (outbox-worker search indexing would be blocked)" -}}
 {{- end -}}
-{{- /* outbox-worker embedding calls. Embeddings run only when an API key
-       is supplied through outboxWorker.env; the default base is an external HTTPS
-       endpoint, so that combination needs owner-declared TCP 443 CIDRs. */ -}}
-{{- $outboxEnv := .Values.outboxWorker.env | default dict -}}
-{{- $embeddingKey := get $outboxEnv "EMBEDDING_API_KEY" -}}
-{{- $embeddingKeyFile := get $outboxEnv "EMBEDDING_API_KEY_FILE" -}}
-{{- $semanticSearch := lower (toString (get $outboxEnv "SEMANTIC_SEARCH_ENABLED")) -}}
-{{- $embeddingActive := and .Values.outboxWorker.enabled (or $embeddingKey $embeddingKeyFile) (not (has $semanticSearch (list "false" "0" "no"))) -}}
-{{- $embeddingBase := default "https://api.openai.com/v1" (get $outboxEnv "EMBEDDING_API_BASE") -}}
-{{- $embeddingClass := include "university-ecosystem.endpointClass" (dict "endpoint" $embeddingBase "namespace" .Release.Namespace) -}}
-{{- $embeddingPort := include "university-ecosystem.endpointPort" $embeddingBase -}}
-{{- if and $embeddingActive (eq $embeddingClass "in-cluster") -}}
-  {{- fail (printf "outboxWorker.env.EMBEDDING_API_BASE %q names an in-cluster service, but this chart has no NetworkPolicy peer for it; use an external HTTPS endpoint" $embeddingBase) -}}
-{{- end -}}
-{{- if and $embeddingActive (eq $embeddingClass "external") (ne $embeddingPort "") (ne $embeddingPort "443") -}}
-  {{- fail (printf "outboxWorker.env.EMBEDDING_API_BASE %q is external and must use TCP 443" $embeddingBase) -}}
-{{- end -}}
-{{- if and $embeddingActive (eq $embeddingClass "external") (eq (len .Values.networkPolicy.outboxWorkerHTTPSEgress.egressCIDRs) 0) -}}
-  {{- fail "networkPolicy.outboxWorkerHTTPSEgress.egressCIDRs must contain owner-verified CIDRs when outboxWorker.env enables embeddings against an external EMBEDDING_API_BASE" -}}
-{{- end -}}
 {{- if and .Values.outboxWorker.enabled (eq $elasticsearchClass "in-cluster") -}}
   {{- if or (eq (len .Values.networkPolicy.elasticsearch.namespaceSelector) 0) (eq (len .Values.networkPolicy.elasticsearch.podSelector) 0) -}}
     {{- fail (printf "backend.config.elasticsearchURL %q names an in-cluster service; set networkPolicy.elasticsearch.namespaceSelector and podSelector to its pods, or use an external HTTPS endpoint" .Values.backend.config.elasticsearchURL) -}}

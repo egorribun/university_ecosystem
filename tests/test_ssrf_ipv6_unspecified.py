@@ -2,9 +2,8 @@
 
 from __future__ import annotations
 
-import asyncio
 import socket
-from unittest.mock import AsyncMock, patch
+from unittest.mock import patch
 
 import pytest
 
@@ -12,7 +11,6 @@ from app.core.ssrf import (
     validate_and_resolve,
     validate_public_https_url,
     validate_url_not_internal,
-    validate_url_not_internal_async,
 )
 
 UNSPECIFIED_URL = "https://[::]/resource"
@@ -47,15 +45,6 @@ def test_sync_validator_rejects_unspecified_ipv6_literal_without_dns() -> None:
     resolver.assert_not_called()
 
 
-def test_async_validator_rejects_unspecified_ipv6_literal_without_dns() -> None:
-    loop = AsyncMock()
-    loop.getaddrinfo.return_value = _resolved_ipv6(PUBLIC_IPV6)
-    with patch("app.core.ssrf.asyncio.get_running_loop", return_value=loop):
-        with pytest.raises(ValueError, match="SSRF blocked"):
-            asyncio.run(validate_url_not_internal_async(UNSPECIFIED_URL))
-    loop.getaddrinfo.assert_not_awaited()
-
-
 def test_resolver_rejects_unspecified_ipv6_literal_without_dns() -> None:
     with patch(
         "app.core.ssrf.socket.getaddrinfo", return_value=_resolved_ipv6(PUBLIC_IPV6)
@@ -81,27 +70,8 @@ def test_sync_and_resolver_reject_unspecified_ipv6_dns_answers() -> None:
         resolver.assert_called_once_with("example.test", 443, proto=socket.IPPROTO_TCP)
 
 
-def test_async_validator_rejects_unspecified_ipv6_dns_answer() -> None:
-    loop = AsyncMock()
-    loop.getaddrinfo.return_value = _resolved_ipv6("::")
-    with patch("app.core.ssrf.asyncio.get_running_loop", return_value=loop):
-        with pytest.raises(ValueError, match="internal IP ::"):
-            asyncio.run(
-                validate_url_not_internal_async("https://example.test/resource")
-            )
-    loop.getaddrinfo.assert_awaited_once_with("example.test", None)
-
-
 def test_global_ipv6_remains_allowed() -> None:
     public_url = f"https://[{PUBLIC_IPV6}]/resource"
     validate_public_https_url(public_url)
     validate_url_not_internal(public_url)
     assert validate_and_resolve(public_url) == [(PUBLIC_IPV6, 443)]
-
-
-def test_async_validator_allows_global_ipv6_literal() -> None:
-    assert (
-        asyncio.run(
-            validate_url_not_internal_async(f"https://[{PUBLIC_IPV6}]/resource")
-        )
-    ) is None

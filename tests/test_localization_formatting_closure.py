@@ -25,28 +25,6 @@ def test_translate_uses_any_non_empty_translation_as_last_fallback(monkeypatch):
     assert formatting.translate("session.closure.only_fr") == "Bonjour"
 
 
-def test_weekday_aliases_skip_missing_and_non_alphabetic_dictionary_values(
-    monkeypatch,
-):
-    translations = dict(formatting.TRANSLATIONS)
-    translations.pop("schedule.weekday.tuesday", None)
-    translations["schedule.weekday.monday"] = {"en": "123"}
-    monkeypatch.setattr(formatting, "TRANSLATIONS", translations)
-
-    static_aliases = dict(formatting._WEEKDAY_STATIC_ALIASES)
-    static_aliases["monday"] = ("---",)
-    monkeypatch.setattr(formatting, "_WEEKDAY_STATIC_ALIASES", static_aliases)
-    formatting.weekday_aliases.cache_clear()
-    try:
-        aliases = formatting.weekday_aliases()
-    finally:
-        formatting.weekday_aliases.cache_clear()
-
-    assert aliases["tue"] == 1
-    assert "123" not in aliases
-    assert "---" not in aliases
-
-
 def test_the_key_may_be_passed_by_name_and_is_required():
     assert (
         formatting.translate(key="notifications.default_title", locale="en")

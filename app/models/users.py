@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import UTC, datetime, time
-from typing import Any
+from typing import Any, ClassVar
 
 from sqlalchemy import (
     Boolean,
@@ -339,13 +339,16 @@ class UserProfile(Base):
     # Migration required: ALTER COLUMN ... TYPE VARCHAR(N)
     full_name: Mapped[str | None] = mapped_column(String(256), nullable=True)
     avatar_url: Mapped[str | None] = mapped_column(String(2048), nullable=True)
-    cover_url: Mapped[str | None] = mapped_column(String(2048), nullable=True)
     about: Mapped[str | None] = mapped_column(String(4096), nullable=True)
     telegram: Mapped[str | None] = mapped_column(String(128), nullable=True)
     status: Mapped[str | None] = mapped_column(String(256), nullable=True)
     achievements: Mapped[str | None] = mapped_column(String(2048), nullable=True)
     position: Mapped[str | None] = mapped_column(String(256), nullable=True)
     department: Mapped[str | None] = mapped_column(String(256), nullable=True)
+
+    # Not a column: revision 202612260001 dropped it. The protected
+    # compliance_service.py still reads the name; its owner patch removes both.
+    cover_url: ClassVar[None] = None
 
     # Hot-path name search indexes restored by the MVP baseline.
     __table_args__ = (

@@ -262,10 +262,6 @@ and are not part of this inventory.
 | `ATTENDANCE_TOKEN_TTL_SECONDS` | Attendance token TTL (seconds). Defined in `app/core/config/app_gen.py`. | `300` |
 | `CAMPUS_TIMEZONE` | Campus timezone. Defined in `app/core/config/app_gen.py`. Production deployments set `Europe/Moscow` (`docker-compose.prod.yml`, and `backend.config.campusTimezone` from `.github/scripts/deploy-helm.sh`); development, CI and staging keep the default. | `UTC` |
 | `EMAIL_CHANGE_CLEANUP_RETENTION_MINUTES` | Email change cleanup retention (minutes). Defined in `app/core/config/app_gen.py`. | `45` |
-| `EMBEDDING_API_BASE` | Embedding API base. Defined in `app/core/config/app_gen.py`. | `https://api.openai.com/v1` |
-| `EMBEDDING_API_KEY` | Embedding API key. Defined in `app/core/config/app_gen.py`. | Empty |
-| `EMBEDDING_DIMENSIONS` | Embedding dimensions. Defined in `app/core/config/app_gen.py`. | `1536` |
-| `EMBEDDING_MODEL` | Embedding model. Defined in `app/core/config/app_gen.py`. | `text-embedding-3-small` |
 | `ENABLE_METRICS_ENDPOINT` | Enable metrics endpoint. Defined in `app/core/config/app_gen.py`. | `false` |
 | `EVENT_IMAGE_CLEANUP_ENABLED` | Daily cleanup of abandoned event image uploads under `tmp/event_images/`. It deletes only objects that no event references and that are older than `EVENT_IMAGE_ORPHAN_RETENTION_HOURS`. The bucket needs no lifecycle rule, and a rule on that prefix would delete the images of live events. Defined in `app/core/config/app_gen.py`. | `true` |
 | `EVENT_IMAGE_ORPHAN_RETENTION_HOURS` | Minimum age (hours) before an unreferenced event image upload is deleted. Defined in `app/core/config/app_gen.py`. | `24` |
@@ -289,7 +285,6 @@ and are not part of this inventory.
 | `PRESENCE_PUBSUB_ENABLED` | Presence pubsub enabled. Defined in `app/core/config/app_gen.py`. | `false` |
 | `PRIVACY_CLEANUP_INTERVAL_SECONDS` | Privacy cleanup interval (seconds). Defined in `app/core/config/app_gen.py`. | `86400` |
 | `REVOCATION_REDIS_ACCESS_ENABLED` | Revocation redis access enabled. Defined in `app/core/config/app_gen.py`. | `true` |
-| `SEMANTIC_SEARCH_ENABLED` | Semantic Search. Defined in `app/core/config/app_gen.py`. | `true` |
 | `SESSION_RETENTION_DAYS` | Session retention (days). Defined in `app/core/config/app_gen.py`. | `90` |
 | `STORIES_CLEANUP_ENABLED` | Stories cleanup enabled. Defined in `app/core/config/app_gen.py`. | `true` |
 | `WS_MAX_CONNECTIONS_PER_USER` | WS max connections per user. Defined in `app/core/config/app_gen.py`. | `5` |
@@ -408,7 +403,6 @@ and are not part of this inventory.
 | `RATE_LIMIT_CHAT_TYPING` | Per-user limit of the chat typing ping (`POST /chats/{id}/typing`), applied by the global limiter in its own bucket and again on the route. Typing pings therefore never use up the `RATE_LIMIT_CHAT` budget that message sends share. Defined in `app/core/config/mixins/rate_limit_settings.py`. | `180/minute` |
 | `RATE_LIMIT_EVENTS` | Rate limit events. Defined in `app/core/config/mixins/rate_limit_settings.py`. | `120/minute` |
 | `RATE_LIMIT_GRADES` | Per-user limit of the teacher grade routes (`POST /api/v1/grades`, `PATCH /api/v1/grades/{grade_id}`), so marking a whole group does not hit the auth-tier budget. Defined in `app/core/config/mixins/rate_limit_settings.py`. | `60/minute` |
-| `RATE_LIMIT_GRAPHQL` | Rate limit graphql. Defined in `app/core/config/mixins/rate_limit_settings.py`. | `30/minute` |
 | `RATE_LIMIT_HEADERS_ENABLED` | Rate limit headers enabled. Defined in `app/core/config/mixins/rate_limit_settings.py`. | `true` |
 | `RATE_LIMIT_INTERACTIONS` | Rate limit interactions. Defined in `app/core/config/mixins/rate_limit_settings.py`. | `200/minute` |
 | `RATE_LIMIT_MFA_EMAIL_OTP_CLIENT_IP` | Email OTP issue, verify or resend actions per client IP within one OTP lifetime; the per-user budget stays 5. Defined in `app/core/config/mixins/rate_limit_settings.py`. | `5` |

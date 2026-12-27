@@ -520,6 +520,54 @@ reconciliation proof, and an explicit rollout applies the new values.
   `SHARE ROW EXCLUSIVE` lock on `users`; earlier instances keep working during and
   after the upgrade. Downgrade drops the table, so devices are unknown until their
   next sign-in; stop the upgraded application first.
+- For databases already at `202612220005`, stop every instance of the previous
+  release, apply `202612260001`, then start the new release. **This is not a
+  rolling upgrade**, and starting the new instances first is not possible: the
+  application refuses to start while the database is at another revision. The
+  previous release reads the dropped columns, so after the migration it fails on
+  sign-in and on every request that loads a user, a news item or an event, and
+  its `outbox-worker` fails on news and event messages.
+  - The revision drops the `embedding` columns of `events` and `news` with their
+    indexes, the table `vector_chunks` (ADR-064) and the column
+    `user_profiles.cover_url`. News and events themselves do not change. The
+    dropped values are lost: back up the database first.
+  - Compose: stop `backend`, `outbox-worker` and any active
+    `notifications-worker`, run the `migrations` service, start the new
+    containers.
+  - Helm: the migration Job is a `pre-upgrade` hook that runs while the previous
+    pods still serve, so scale the backend and `outbox-worker` Deployments to
+    zero before `helm upgrade`. With KEDA enabled, pause their ScaledObjects
+    first (annotation `autoscaling.keda.sh/paused-replicas: "0"`) and remove the
+    annotation after the upgrade. After the upgrade scale both Deployments back
+    to at least one replica: with `backend.autoscaling.enabled` the chart renders
+    no `replicas`, and an HPA ignores a target at zero.
+  - Profile covers uploaded earlier stay in the object storage under `covers/`.
+    They are still served publicly and are no longer removed with an account, so
+    delete that prefix after the upgrade. On the production Compose stack, with
+    `MINIO_ROOT_USER`, `MINIO_ROOT_PASSWORD` and `INTERNAL_TLS_SOURCE_DIR` set
+    in the shell to their `.env` values:
+
+    ```bash
+    image=$(sed -n 's/^ *s3ClientImage: "\(.*\)"$/\1/p' charts/university-ecosystem/values.yaml)
+    store=$(docker compose --profile prod -f docker-compose.yml -f docker-compose.go.yml -f docker-compose.prod.yml -f docker-compose.prod-tls.yml ps -q minio)
+    export RCLONE_CONFIG_STORE_ACCESS_KEY_ID="$MINIO_ROOT_USER"
+    export RCLONE_CONFIG_STORE_SECRET_ACCESS_KEY="$MINIO_ROOT_PASSWORD"
+    docker run --rm --network "container:$store" \
+      -v "$INTERNAL_TLS_SOURCE_DIR/internal-ca.crt:/internal-ca.crt:ro" \
+      -e RCLONE_CONFIG_STORE_TYPE=s3 -e RCLONE_CONFIG_STORE_PROVIDER=SeaweedFS \
+      -e RCLONE_CONFIG_STORE_ENDPOINT=https://localhost:9000 \
+      -e RCLONE_CONFIG_STORE_ACCESS_KEY_ID -e RCLONE_CONFIG_STORE_SECRET_ACCESS_KEY \
+      "$image" --ca-cert /internal-ca.crt delete --dry-run store:uploads/covers
+    ```
+
+    The command only lists what it would delete; run it again without
+    `--dry-run` to delete. With Helm, delete the `covers/` prefix of the bucket
+    `backend.config.storageS3Bucket` in your object store the same way.
+  - Going back needs the downgrade: stop the new instances, run
+    `alembic downgrade 202612220005`, then start the previous release. The
+    downgrade recreates the columns, the table and the indexes, empty.
+  - The `SEMANTIC_SEARCH_ENABLED`, `EMBEDDING_*` and `RATE_LIMIT_GRAPHQL`
+    variables are no longer read: remove them from the environment.
 - Run Alembic in the designated migrator environment, not with the application's
   runtime login:
 
@@ -573,9 +621,8 @@ reconciliation proof, and an explicit rollout applies the new values.
 ### Event search
 
 - Event search (`EventRepository.search_events`) relies on PostgreSQL's
-  `tsvector` type with a GIN index and, while `SEMANTIC_SEARCH_ENABLED` is on
-  (the default), blends in pgvector cosine similarity when a query embedding is
-  available. There is no SQLite fallback: run search against PostgreSQL.
+  `tsvector` type with a GIN index. There is no SQLite fallback: run search
+  against PostgreSQL.
 
 ### Search indices
 

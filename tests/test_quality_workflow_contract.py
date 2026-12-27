@@ -7559,7 +7559,7 @@ def _assert_backend_integration_helper(
 
 
 def test_postgres_regression_has_explicit_pg_routing() -> None:
-    relative = "tests/integration/test_vector_service_postgres.py"
+    relative = "tests/integration/test_event_string_bounds_postgres.py"
     source = (REPOSITORY_ROOT / relative).read_text(encoding="utf-8")
     module = ast.parse(source)
     skip_conditions = [

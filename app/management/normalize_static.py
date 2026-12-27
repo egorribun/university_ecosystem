@@ -1,4 +1,4 @@
-"""Normalize avatar and cover filenames and update DB references."""
+"""Normalize avatar filenames and update DB references."""
 
 from __future__ import annotations
 
@@ -22,7 +22,7 @@ if TYPE_CHECKING:
 
 logger = get_logger(__name__)
 
-_STATIC_SUBDIRS = ("avatars", "covers")
+_STATIC_SUBDIRS = ("avatars",)
 
 
 @dataclass(frozen=True)
@@ -125,30 +125,26 @@ def _rollback_renames(completed: list[tuple[Path, Path]], cause: BaseException) 
 
 def _apply_planned_renames(
     plans: list[_PlannedRename],
-) -> tuple[dict[str, str], dict[str, str], list[tuple[Path, Path]]]:
+) -> tuple[dict[str, str], list[tuple[Path, Path]]]:
     avatar_mapping: dict[str, str] = {}
-    cover_mapping: dict[str, str] = {}
     completed: list[tuple[Path, Path]] = []
     try:
         for plan in plans:
             plan.target.parent.mkdir(parents=True, exist_ok=True)
             os.replace(plan.source, plan.target)
             completed.append((plan.source, plan.target))
-            if plan.subdir == "avatars":
-                avatar_mapping[plan.old_url] = plan.new_url
-            else:
-                cover_mapping[plan.old_url] = plan.new_url
+            avatar_mapping[plan.old_url] = plan.new_url
             logger.info("Renamed %s -> %s", plan.source.name, plan.target.name)
     except OSError as exc:
         _rollback_renames(completed, exc)
         raise
-    return avatar_mapping, cover_mapping, completed
+    return avatar_mapping, completed
 
 
-def _rename_files(base_dir: Path) -> tuple[dict[str, str], dict[str, str]]:
+def _rename_files(base_dir: Path) -> dict[str, str]:
     plans = _plan_renames(base_dir)
-    avatar_mapping, cover_mapping, _completed = _apply_planned_renames(plans)
-    return avatar_mapping, cover_mapping
+    avatar_mapping, _completed = _apply_planned_renames(plans)
+    return avatar_mapping
 
 
 async def _update_column(
@@ -171,25 +167,19 @@ async def main() -> None:
     if not plans:
         logger.info("Static assets already normalized")
         return
-    avatar_mapping = {p.old_url: p.new_url for p in plans if p.subdir == "avatars"}
-    cover_mapping = {p.old_url: p.new_url for p in plans if p.subdir == "covers"}
+    avatar_mapping = {p.old_url: p.new_url for p in plans}
 
     completed: list[tuple[Path, Path]] = []
     try:
         async with async_session() as session, session.begin():
             await _update_column(session, avatar_mapping, "avatar_url")
-            await _update_column(session, cover_mapping, "cover_url")
             await session.flush()
-            _, _, completed = _apply_planned_renames(plans)
+            _, completed = _apply_planned_renames(plans)
     except Exception as exc:  # RZ-22-01-JUSTIFIED: compensating disk rollback on DB/commit failure before re-raising
         _rollback_renames(completed, exc)
         raise
 
-    logger.info(
-        "Updated %s avatar URLs and %s cover URLs",
-        len(avatar_mapping),
-        len(cover_mapping),
-    )
+    logger.info("Updated %s avatar URLs", len(avatar_mapping))
 
 
 if __name__ == "__main__":

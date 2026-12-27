@@ -606,20 +606,6 @@
         "title": "Body_upload_avatar_api_v1_users_me_avatar_post",
         "type": "object"
       },
-      "Body_upload_cover_api_v1_users_me_cover_post": {
-        "properties": {
-          "file": {
-            "contentMediaType": "application/octet-stream",
-            "title": "File",
-            "type": "string"
-          }
-        },
-        "required": [
-          "file"
-        ],
-        "title": "Body_upload_cover_api_v1_users_me_cover_post",
-        "type": "object"
-      },
       "Body_upload_event_file_api_v1_events__event_id__upload_file_post": {
         "properties": {
           "file": {
@@ -1120,22 +1106,6 @@
           "profile"
         ],
         "title": "DataExportOut",
-        "type": "object"
-      },
-      "DisableUserPushRequest": {
-        "additionalProperties": false,
-        "properties": {
-          "user_id": {
-            "description": "User ID for which push notifications should be disabled",
-            "format": "uuid",
-            "title": "User Id",
-            "type": "string"
-          }
-        },
-        "required": [
-          "user_id"
-        ],
-        "title": "DisableUserPushRequest",
         "type": "object"
       },
       "EmailOtpResendIn": {
@@ -3447,135 +3417,6 @@
         "title": "NotificationsListOut",
         "type": "object"
       },
-      "NotifyBody": {
-        "additionalProperties": false,
-        "properties": {
-          "actions": {
-            "anyOf": [
-              {
-                "items": {
-                  "$ref": "#/components/schemas/NotificationAction"
-                },
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Actions"
-          },
-          "badge": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Badge"
-          },
-          "body": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Body"
-          },
-          "data": {
-            "anyOf": [
-              {
-                "additionalProperties": true,
-                "type": "object"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Data"
-          },
-          "tag": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Tag"
-          },
-          "title": {
-            "title": "Title",
-            "type": "string"
-          },
-          "topic": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Topic"
-          },
-          "ttl": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Ttl"
-          },
-          "type": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Type"
-          },
-          "urgency": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": "normal",
-            "title": "Urgency"
-          },
-          "url": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Url"
-          }
-        },
-        "required": [
-          "title"
-        ],
-        "title": "NotifyBody",
-        "type": "object"
-      },
       "PaginatedEvents": {
         "additionalProperties": false,
         "properties": {
@@ -5210,77 +5051,6 @@
         "title": "TeacherLinkOut",
         "type": "object"
       },
-      "TimeTravelResponse": {
-        "additionalProperties": false,
-        "properties": {
-          "aggregate_id": {
-            "format": "uuid",
-            "title": "Aggregate Id",
-            "type": "string"
-          },
-          "aggregate_type": {
-            "title": "Aggregate Type",
-            "type": "string"
-          },
-          "chain_integrity_valid": {
-            "title": "Chain Integrity Valid",
-            "type": "boolean"
-          },
-          "events_replayed": {
-            "title": "Events Replayed",
-            "type": "integer"
-          },
-          "state_at_timestamp": {
-            "anyOf": [
-              {
-                "additionalProperties": true,
-                "type": "object"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "State At Timestamp"
-          },
-          "tampered_event_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Tampered Event Id"
-          },
-          "target_timestamp": {
-            "format": "date-time",
-            "title": "Target Timestamp",
-            "type": "string"
-          },
-          "version_at_timestamp": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Version At Timestamp"
-          }
-        },
-        "required": [
-          "aggregate_type",
-          "aggregate_id",
-          "target_timestamp",
-          "state_at_timestamp",
-          "events_replayed",
-          "chain_integrity_valid"
-        ],
-        "title": "TimeTravelResponse",
-        "type": "object"
-      },
       "TokenWithProfile": {
         "additionalProperties": false,
         "properties": {
@@ -5528,17 +5298,6 @@
               }
             ],
             "title": "Course"
-          },
-          "cover_url": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Cover Url"
           },
           "dnd_enabled": {
             "default": false,
@@ -5910,28 +5669,6 @@
               }
             ],
             "title": "Course"
-          },
-          "cover_url": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Cover Url"
-          },
-          "cover_url_optimized": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Cover Url Optimized"
           },
           "created_at": {
             "anyOf": [
@@ -6711,17 +6448,6 @@
             ],
             "title": "Course"
           },
-          "cover_url": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Cover Url"
-          },
           "created_at": {
             "anyOf": [
               {
@@ -7099,120 +6825,6 @@
         ]
       }
     },
-    "/admin/audit/time-travel": {
-      "get": {
-        "deprecated": true,
-        "description": "Reconstruct state of an aggregate entity at a target timestamp in history.",
-        "operationId": "get_time_travel_state_admin_audit_time_travel_get",
-        "parameters": [
-          {
-            "description": "Aggregate type: 'schedule', 'grade', 'user', 'assessment'",
-            "in": "query",
-            "name": "aggregate_type",
-            "required": true,
-            "schema": {
-              "description": "Aggregate type: 'schedule', 'grade', 'user', 'assessment'",
-              "title": "Aggregate Type",
-              "type": "string"
-            }
-          },
-          {
-            "description": "UUID of the aggregate entity",
-            "in": "query",
-            "name": "aggregate_id",
-            "required": true,
-            "schema": {
-              "description": "UUID of the aggregate entity",
-              "format": "uuid",
-              "title": "Aggregate Id",
-              "type": "string"
-            }
-          },
-          {
-            "description": "Target timestamp in ISO format",
-            "in": "query",
-            "name": "target_timestamp",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "format": "date-time",
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "Target timestamp in ISO format",
-              "title": "Target Timestamp"
-            }
-          },
-          {
-            "description": "Target timestamp alias",
-            "in": "query",
-            "name": "timestamp",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "format": "date-time",
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "Target timestamp alias",
-              "title": "Timestamp"
-            }
-          },
-          {
-            "description": "Verify HMAC chain integrity up to target timestamp",
-            "in": "query",
-            "name": "verify_chain",
-            "required": false,
-            "schema": {
-              "default": true,
-              "description": "Verify HMAC chain integrity up to target timestamp",
-              "title": "Verify Chain",
-              "type": "boolean"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/TimeTravelResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "security": [
-          {
-            "OAuth2PasswordBearer": []
-          }
-        ],
-        "summary": "Get Time Travel State",
-        "tags": [
-          "admin",
-          "admin-audit"
-        ]
-      }
-    },
     "/admin/feature-flags": {
       "get": {
         "deprecated": true,
@@ -7375,120 +6987,6 @@
           }
         ],
         "summary": "List Audit Logs",
-        "tags": [
-          "admin",
-          "admin-audit"
-        ]
-      }
-    },
-    "/api/v1/admin/audit/time-travel": {
-      "get": {
-        "deprecated": true,
-        "description": "Reconstruct state of an aggregate entity at a target timestamp in history.",
-        "operationId": "get_time_travel_state_api_v1_admin_audit_time_travel_get",
-        "parameters": [
-          {
-            "description": "Aggregate type: 'schedule', 'grade', 'user', 'assessment'",
-            "in": "query",
-            "name": "aggregate_type",
-            "required": true,
-            "schema": {
-              "description": "Aggregate type: 'schedule', 'grade', 'user', 'assessment'",
-              "title": "Aggregate Type",
-              "type": "string"
-            }
-          },
-          {
-            "description": "UUID of the aggregate entity",
-            "in": "query",
-            "name": "aggregate_id",
-            "required": true,
-            "schema": {
-              "description": "UUID of the aggregate entity",
-              "format": "uuid",
-              "title": "Aggregate Id",
-              "type": "string"
-            }
-          },
-          {
-            "description": "Target timestamp in ISO format",
-            "in": "query",
-            "name": "target_timestamp",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "format": "date-time",
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "Target timestamp in ISO format",
-              "title": "Target Timestamp"
-            }
-          },
-          {
-            "description": "Target timestamp alias",
-            "in": "query",
-            "name": "timestamp",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "format": "date-time",
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "Target timestamp alias",
-              "title": "Timestamp"
-            }
-          },
-          {
-            "description": "Verify HMAC chain integrity up to target timestamp",
-            "in": "query",
-            "name": "verify_chain",
-            "required": false,
-            "schema": {
-              "default": true,
-              "description": "Verify HMAC chain integrity up to target timestamp",
-              "title": "Verify Chain",
-              "type": "boolean"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/TimeTravelResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "security": [
-          {
-            "OAuth2PasswordBearer": []
-          }
-        ],
-        "summary": "Get Time Travel State",
         "tags": [
           "admin",
           "admin-audit"
@@ -10483,100 +9981,6 @@
         ]
       }
     },
-    "/api/v1/events/search/semantic": {
-      "get": {
-        "deprecated": true,
-        "description": "Semantic search for events using embeddings.",
-        "operationId": "semantic_search_api_v1_events_search_semantic_get",
-        "parameters": [
-          {
-            "in": "query",
-            "name": "query",
-            "required": true,
-            "schema": {
-              "minLength": 3,
-              "title": "Query",
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "limit",
-            "required": false,
-            "schema": {
-              "default": 5,
-              "maximum": 20,
-              "minimum": 1,
-              "title": "Limit",
-              "type": "integer"
-            }
-          },
-          {
-            "in": "query",
-            "name": "min_score",
-            "required": false,
-            "schema": {
-              "default": 0.7,
-              "maximum": 1.0,
-              "minimum": 0.0,
-              "title": "Min Score",
-              "type": "number"
-            }
-          },
-          {
-            "in": "header",
-            "name": "if-none-match",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "If-None-Match"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/EventOut"
-                  },
-                  "title": "Response Semantic Search Api V1 Events Search Semantic Get",
-                  "type": "array"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "security": [
-          {
-            "OAuth2PasswordBearer": []
-          }
-        ],
-        "summary": "Semantic Search",
-        "tags": [
-          "events"
-        ]
-      }
-    },
     "/api/v1/events/upload_image": {
       "post": {
         "description": "Upload Event Image",
@@ -11545,100 +10949,6 @@
           }
         ],
         "summary": "Update Comment",
-        "tags": [
-          "news"
-        ]
-      }
-    },
-    "/api/v1/news/search/semantic": {
-      "get": {
-        "deprecated": true,
-        "description": "Semantic search for news articles using embeddings.",
-        "operationId": "semantic_search_api_v1_news_search_semantic_get",
-        "parameters": [
-          {
-            "in": "query",
-            "name": "query",
-            "required": true,
-            "schema": {
-              "minLength": 3,
-              "title": "Query",
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "limit",
-            "required": false,
-            "schema": {
-              "default": 5,
-              "maximum": 20,
-              "minimum": 1,
-              "title": "Limit",
-              "type": "integer"
-            }
-          },
-          {
-            "in": "query",
-            "name": "min_score",
-            "required": false,
-            "schema": {
-              "default": 0.7,
-              "maximum": 1.0,
-              "minimum": 0.0,
-              "title": "Min Score",
-              "type": "number"
-            }
-          },
-          {
-            "in": "header",
-            "name": "if-none-match",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "If-None-Match"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/NewsOut"
-                  },
-                  "title": "Response Semantic Search Api V1 News Search Semantic Get",
-                  "type": "array"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "security": [
-          {
-            "OAuth2PasswordBearer": []
-          }
-        ],
-        "summary": "Semantic Search",
         "tags": [
           "news"
         ]
@@ -12643,65 +11953,6 @@
         ]
       }
     },
-    "/api/v1/push/admin/disable-user": {
-      "post": {
-        "deprecated": true,
-        "description": "Disable User Push",
-        "operationId": "disable_user_push_api_v1_push_admin_disable_user_post",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/DisableUserPushRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "additionalProperties": {
-                    "anyOf": [
-                      {
-                        "type": "integer"
-                      },
-                      {
-                        "type": "boolean"
-                      }
-                    ]
-                  },
-                  "title": "Response Disable User Push Api V1 Push Admin Disable User Post",
-                  "type": "object"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "security": [
-          {
-            "OAuth2PasswordBearer": []
-          }
-        ],
-        "summary": "Disable User Push",
-        "tags": [
-          "push"
-        ]
-      }
-    },
     "/api/v1/push/admin/releases": {
       "post": {
         "description": "Announce a released platform version once to every active user.",
@@ -12850,54 +12101,6 @@
           }
         ],
         "summary": "Admin Update User Topics",
-        "tags": [
-          "push"
-        ]
-      }
-    },
-    "/api/v1/push/broadcast": {
-      "post": {
-        "deprecated": true,
-        "description": "Broadcast",
-        "operationId": "broadcast_api_v1_push_broadcast_post",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/NotifyBody"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SendTestResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "security": [
-          {
-            "OAuth2PasswordBearer": []
-          }
-        ],
-        "summary": "Broadcast",
         "tags": [
           "push"
         ]
@@ -13210,46 +12413,6 @@
           }
         ],
         "summary": "Add Schedule",
-        "tags": [
-          "schedule"
-        ]
-      }
-    },
-    "/api/v1/schedule/ics": {
-      "get": {
-        "deprecated": true,
-        "description": "Download Schedule Ics",
-        "operationId": "download_schedule_ics_api_v1_schedule_ics_get",
-        "parameters": [
-          {
-            "description": "Group identifier",
-            "in": "query",
-            "name": "group",
-            "required": true,
-            "schema": {
-              "description": "Group identifier",
-              "format": "uuid",
-              "title": "Group",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Download Schedule Ics",
         "tags": [
           "schedule"
         ]
@@ -14477,78 +13640,6 @@
         ]
       }
     },
-    "/api/v1/users/audit/export": {
-      "get": {
-        "deprecated": true,
-        "description": "Export Access Audit",
-        "operationId": "export_access_audit_api_v1_users_audit_export_get",
-        "parameters": [
-          {
-            "in": "query",
-            "name": "start_at",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "format": "date-time",
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Start At"
-            }
-          },
-          {
-            "in": "query",
-            "name": "end_at",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "format": "date-time",
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "End At"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "security": [
-          {
-            "OAuth2PasswordBearer": []
-          }
-        ],
-        "summary": "Export Access Audit",
-        "tags": [
-          "users"
-        ]
-      }
-    },
     "/api/v1/users/me": {
       "get": {
         "description": "Me",
@@ -14705,92 +13796,8 @@
         ]
       }
     },
-    "/api/v1/users/me/cover": {
-      "delete": {
-        "deprecated": true,
-        "description": "Delete Cover",
-        "operationId": "delete_cover_api_v1_users_me_cover_delete",
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/UserOut"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "401": {
-            "description": "Not authenticated, or the session is invalid or expired"
-          },
-          "403": {
-            "description": "The CSRF token is missing or does not match the cookie"
-          },
-          "429": {
-            "description": "Rate limit exceeded; retry after the Retry-After interval"
-          }
-        },
-        "security": [
-          {
-            "OAuth2PasswordBearer": []
-          }
-        ],
-        "summary": "Delete Cover",
-        "tags": [
-          "users"
-        ]
-      },
-      "post": {
-        "deprecated": true,
-        "description": "Upload Cover",
-        "operationId": "upload_cover_api_v1_users_me_cover_post",
-        "requestBody": {
-          "content": {
-            "multipart/form-data": {
-              "schema": {
-                "$ref": "#/components/schemas/Body_upload_cover_api_v1_users_me_cover_post"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/UserOut"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "security": [
-          {
-            "OAuth2PasswordBearer": []
-          }
-        ],
-        "summary": "Upload Cover",
-        "tags": [
-          "users"
-        ]
-      }
-    },
     "/api/v1/users/me/delete": {
       "post": {
-        "deprecated": true,
         "description": "Delete Current User Account",
         "operationId": "delete_current_user_account_api_v1_users_me_delete_post",
         "requestBody": {
@@ -14932,7 +13939,6 @@
     },
     "/api/v1/users/me/export": {
       "post": {
-        "deprecated": true,
         "description": "Export Current User Data",
         "operationId": "export_current_user_data_api_v1_users_me_export_post",
         "responses": {

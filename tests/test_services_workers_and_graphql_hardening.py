@@ -363,7 +363,7 @@ async def test_be_svc_011_event_service_catches_attendance_token_error(
     uow.events = MagicMock()
     uow.events.search_events = AsyncMock(return_value=[search_item])
     uow.events.count_search_events = AsyncMock(return_value=1)
-    svc = EventService(uow=uow, vector_service=MagicMock())
+    svc = EventService(uow=uow)
     monkeypatch.setattr(
         attendance_tokens,
         "issue_token",

@@ -25,7 +25,6 @@ def test_map_user_orm_to_dict():
     user.profile = MagicMock(
         full_name="John Doe",
         avatar_url="avatar",
-        cover_url="cover",
         about="about",
         telegram="tg",
         status="active",
@@ -57,7 +56,6 @@ def test_map_user_orm_to_dict():
     assert res["email"] == "test@example.com"
     assert res["full_name"] == "John Doe"
     assert res["avatar_url"] == "avatar"
-    assert res["cover_url"] == "cover"
     assert res["about"] == "about"
     assert res["telegram"] == "tg"
     assert res["profile_status"] == "active"
@@ -99,7 +97,6 @@ def test_map_user_orm_to_dict():
     assert res_none["id"] == 999
     assert res_none["full_name"] is None
     assert res_none["avatar_url"] is None
-    assert res_none["cover_url"] is None
     assert res_none["about"] is None
     assert res_none["telegram"] is None
     assert res_none["profile_status"] is None
@@ -123,7 +120,6 @@ def test_map_user_orm_to_public_dict():
     user.profile = MagicMock(
         full_name="John Doe",
         avatar_url="avatar",
-        cover_url="cover",
         about="about",
         status="active",
         department="CS",
@@ -228,7 +224,6 @@ def _populated_user() -> SimpleNamespace:
     profile = SimpleNamespace(
         full_name="Ada Lovelace",
         avatar_url="/static/avatars/ada.png",
-        cover_url="/static/covers/ada.png",
         about="Analytical engine notes",
         telegram="ada_handle",
         status="active",
@@ -301,7 +296,6 @@ def test_map_user_orm_to_dict_flattens_populated_relations() -> None:
         "email_mfa_enabled_at": user.email_mfa_enabled_at,
         "full_name": "Ada Lovelace",
         "avatar_url": "/static/avatars/ada.png",
-        "cover_url": "/static/covers/ada.png",
         "about": "Analytical engine notes",
         "telegram": "ada_handle",
         "profile_status": "active",
@@ -357,7 +351,6 @@ def test_map_user_orm_to_dict_defaults_missing_optional_attributes() -> None:
         "email_mfa_enabled_at": None,
         "full_name": None,
         "avatar_url": None,
-        "cover_url": None,
         "about": None,
         "telegram": None,
         "profile_status": None,
@@ -393,7 +386,6 @@ def test_map_user_orm_to_public_dict_flattens_populated_relations() -> None:
         "is_active": True,
         "full_name": "Ada Lovelace",
         "avatar_url": "/static/avatars/ada.png",
-        "cover_url": "/static/covers/ada.png",
         "about": "Analytical engine notes",
         "profile_status": "active",
         "profile_department": "Mathematics",
@@ -412,7 +404,6 @@ def test_map_user_orm_to_public_dict_defaults_missing_relations() -> None:
         "is_active": False,
         "full_name": None,
         "avatar_url": None,
-        "cover_url": None,
         "about": None,
         "profile_status": None,
         "profile_department": None,
@@ -437,7 +428,6 @@ _PRIVATE_ACCOUNT = _ACCOUNT | {
 _PROFILE = {
     "full_name": "Anna Petrova",
     "avatar_url": "/static/avatar.png",
-    "cover_url": "/static/cover.png",
     "about": "Lecturer",
     "telegram": "@anna",
     "status": "busy",
@@ -456,7 +446,6 @@ _EDUCATION = {
 _PUBLIC_PROFILE_KEYS = {
     "full_name": "full_name",
     "avatar_url": "avatar_url",
-    "cover_url": "cover_url",
     "about": "about",
     "profile_status": "status",
     "profile_department": "department",
@@ -486,7 +475,6 @@ def test_private_mapping_flattens_every_related_value() -> None:
     flat_profile = {
         "full_name": "Anna Petrova",
         "avatar_url": "/static/avatar.png",
-        "cover_url": "/static/cover.png",
         "about": "Lecturer",
         "telegram": "@anna",
         "profile_status": "busy",
@@ -529,7 +517,6 @@ def test_private_mapping_of_an_account_without_related_records() -> None:
     profile_keys = (
         "full_name",
         "avatar_url",
-        "cover_url",
         "about",
         "telegram",
         "profile_status",
