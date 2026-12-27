@@ -639,18 +639,39 @@ the upgrade. The API is unavailable from step 2 until the new pods are ready.
 (`HELM_RELEASE_NAME` and `K8S_NAMESPACE` of the `deploy.yml` environment).
 
 1. Before anything changes:
-   - Render the new chart with the values you will deploy with; the command must
-     exit 0:
+   - With `deploy.yml`, make sure that its environment has a required reviewer
+     (repository settings, Environments), and add one before you start a run.
+     Without a reviewer the `deploy` job does not wait: it upgrades under the
+     running 1.0 pods, whose backend fails on the dropped columns and whose
+     `outbox-worker` moves messages to the dead letter queue.
+   - Check the values against the new chart, in a checkout of the release with the
+     chart dependencies built
+     (`helm dependency build charts/university-ecosystem`). The command must
+     exit 0. For an upgrade by hand, pass every `--values` and `--set` that your
+     `helm upgrade` will have:
 
      ```bash
      helm template "$RELEASE" charts/university-ecosystem --namespace "$NAMESPACE" \
        --values <your values file> > /dev/null
      ```
 
-     Values of 1.0 fail it: remove `cwv.deployedAt`, `cwv.exportOIDC` and
+     With `deploy.yml` the values file alone does not pass, because
+     `.github/scripts/deploy-helm.sh` fills in the rest. Run the script instead:
+
+     ```bash
+     bash .github/scripts/deploy-helm.sh render > /dev/null
+     ```
+
+     Export first what the `env` block of the step `Deploy Helm release atomically`
+     names, as the environment has it, and `REGISTRY` and `GITHUB_REPOSITORY`.
+     `DEPLOY_VERSION` and the image digests can be any well-formed ones (40 hex
+     digits; `sha256:` and 64 hex digits), and staging also needs
+     `GITHUB_RUN_ID=1` and `GITHUB_RUN_ATTEMPT=1`. The `lint` mode of the script,
+     which the workflow runs, does not report a missing required value.
+
+     Values of 1.0 fail the check: remove `cwv.deployedAt`, `cwv.exportOIDC` and
      `backend.config.spotifyTokenSecret`; with `internalHttpMTLS.enabled` also set
-     the new `internalHttpMTLS.frontendSpiffeID`. `deploy.yml` checks its own
-     values just before the upgrade; if it stops there, see the failed run below.
+     the new `internalHttpMTLS.frontendSpiffeID`.
    - Check the TOTP key ring as
      [TOTP enrollment encryption key migration](#totp-enrollment-encryption-key-migration)
      says: 1.1 does not start with a stray character that 1.0 ignored.
@@ -658,7 +679,11 @@ the upgrade. The API is unavailable from step 2 until the new pods are ready.
      (`helm history "$RELEASE" --namespace "$NAMESPACE"`) and the database
      revision (`SELECT version_num FROM alembic_version;` in the application
      database: `202612140001` on 1.0.1, `202612130001` on 1.0.0).
-2. Delete the two Deployments; the upgrade creates them again:
+2. With `deploy.yml`, start the run now, with `rotate-mfa-keys` off (the rotation
+   needs a running `outbox-worker`), and go on only when the `deploy` job waits for
+   the approval of its environment: earlier, the API would be down during the
+   tests and the image checks. Then delete the two Deployments; the upgrade
+   creates them again:
 
    ```bash
    kubectl delete deployment --namespace "$NAMESPACE" \
@@ -667,11 +692,7 @@ the upgrade. The API is unavailable from step 2 until the new pods are ready.
    ```
 
    Two `deleted` lines are expected; `No resources found` means a wrong name, and
-   the upgrade would then run under the old pods. With `deploy.yml`, start the run
-   first, with `rotate-mfa-keys` off (the rotation needs a running
-   `outbox-worker`), and delete only when the `deploy` job waits for the approval
-   of its environment; give the environment a required reviewer if it has none.
-   Earlier, the API would be down during the tests and the image checks.
+   the upgrade would then run under the old pods.
 
    Do not scale them to zero instead. With `backend.autoscaling.enabled` the
    chart renders no `replicas`, so the upgrade leaves the backend at zero, an HPA
@@ -683,6 +704,11 @@ the upgrade. The API is unavailable from step 2 until the new pods are ready.
    without `--rollback-on-failure` a failed upgrade is not rolled back. The backend
    starts with one replica and the HPA raises it to its minimum.
 
+If you stop before step 4 (the backup fails, or the run cannot be approved),
+cancel the waiting run and run
+`helm rollback "$RELEASE" <release revision of step 1> --namespace "$NAMESPACE" --wait`:
+it brings 1.0 back.
+
 **If the run fails**, wait until no migration Job is running
 (`kubectl get jobs --namespace "$NAMESPACE"`), then read the database revision
 again (`SELECT version_num FROM alembic_version;`).
@@ -691,12 +717,15 @@ again (`SELECT version_num FROM alembic_version;`).
   `helm rollback "$RELEASE" <release revision of step 1> --namespace "$NAMESPACE" --wait`:
   it creates the two Deployments again if they are missing. Do not delete them.
   Correct the cause and start again at step 1.
-- **Another one, and the upgrade did not complete** (`helm history` shows the new
-  revision as `failed`). 1.0 does not start on this database
+- **Another one, and the upgrade did not complete** (`helm history` does not show
+  the new revision as `deployed`). 1.0 does not start on this database
   (`DB schema mismatch`), and its `outbox-worker` runs and moves the messages it
   can no longer handle to the dead letter queue. Run the command of step 2 again
   at once, correct the cause and repeat step 4. Revisions that were already
-  applied are not applied again.
+  applied are not applied again. A killed run can leave the revision
+  `pending-upgrade`, and Helm then refuses a new upgrade: in that case run
+  `helm rollback "$RELEASE" <release revision of step 1> --namespace "$NAMESPACE"`
+  first, without `--wait`, and then the command of step 2.
 - **The upgrade completed (`Upgrade complete`) and a later check failed** (smoke
   test, Kyverno): the workflow rolls back to 1.0. The new backend pods keep
   serving, because the 1.0 pods never become ready, but the 1.0 `outbox-worker`
@@ -714,10 +743,10 @@ cannot be requeued: the user asks for a new one.
 image does not contain the new revisions. The downgrade drops what only 1.1 holds:
 the links of lessons to teacher accounts, the known sign-in devices and the
 sign-in links of push subscriptions, and on 1.0.0 also the chat join times. The
-removed tables and columns come back empty. Restore the backup of step 3 only if
-the downgrade fails: everything written after it is lost.
+removed tables and columns come back empty. Restore the backup of step 3 of the
+upgrade only if the downgrade fails: everything written after it is lost.
 
-1. Delete the two Deployments with the command of step 2.
+1. Delete the two Deployments with the command of step 2 of the upgrade.
 2. Write the hooks of the upgrade to a file:
    `helm get hooks "$RELEASE" --namespace "$NAMESPACE" --revision <revision> > downgrade.yaml`.
    Take the newest revision that an upgrade made, not a `Rollback to` revision,
@@ -733,7 +762,7 @@ the downgrade fails: everything written after it is lost.
    `kubectl delete job schema-downgrade --namespace "$NAMESPACE"` before a second
    `apply`: under the same name `apply` does not run it again.
 4. Run
-   `helm rollback "$RELEASE" <release revision of step 1> --namespace "$NAMESPACE" --wait`.
+   `helm rollback "$RELEASE" <release revision of step 1 of the upgrade> --namespace "$NAMESPACE" --wait`.
    `--history-max 10` keeps ten revisions, so return before that one is pruned.
 
 The 1.0 pods need the `spotify-token-secret` entry of the external Secret.

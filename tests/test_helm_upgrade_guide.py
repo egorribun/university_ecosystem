@@ -35,6 +35,9 @@ class _Guide(NamedTuple):
     backup_step: str
     upgrade_step: str
     delete_step: str
+    reviewer: str
+    delete_again: str
+    keep: str
 
 
 _GUIDES = {
@@ -46,6 +49,9 @@ _GUIDES = {
         "Сделайте резервную копию",
         "Выполните обновление",
         "Удалите два Deployment",
+        "есть обязательный проверяющий",
+        "Сразу повторите команду шага 2",
+        "Не удаляйте их",
     ),
     "DEPLOY.en.md": _Guide(
         "Upgrading a running Helm release from 1.0",
@@ -55,6 +61,9 @@ _GUIDES = {
         "Back up the database",
         "Run the upgrade",
         "Delete the two Deployments",
+        "has a required reviewer",
+        "Run the command of step 2 again",
+        "Do not delete them",
     ),
 }
 
@@ -102,7 +111,9 @@ def _commands(part: str) -> list[str]:
 
     flat = re.sub(r"```bash\n(.*?)\n[ \t]*```", inline, part, flags=re.DOTALL)
     spans = (_flat(span) for span in re.findall(r"`([^`]+)`", flat))
-    return [span for span in spans if re.match(r"(helm|kubectl|SELECT) \S+ \S+", span)]
+    return [
+        span for span in spans if re.match(r"(helm|kubectl|bash|SELECT) \S+ \S+", span)
+    ]
 
 
 def _steps(part: str) -> list[str]:
@@ -132,11 +143,15 @@ def test_the_upgrade_checks_everything_before_it_deletes(document: str) -> None:
     steps = _steps(upgrade)
     check, delete, backup, run = (_flat(step) for step in steps)
 
-    # Nothing is deleted before the values, the key ring and both revisions.
+    # Nothing is deleted before the reviewer, the values, the key ring and both
+    # revisions are checked.
     assert "kubectl delete" not in check
-    values, history, revision = _commands(steps[0])
-    assert values.startswith('helm template "$RELEASE" charts/university-ecosystem')
-    assert "--values " in values
+    assert guide.reviewer in check and "`deploy.yml`" in check
+    build, by_hand, by_script, history, revision = _commands(steps[0])
+    assert build == "helm dependency build charts/university-ecosystem"
+    assert by_hand.startswith('helm template "$RELEASE" charts/university-ecosystem')
+    assert "--values " in by_hand and by_hand.endswith("> /dev/null")
+    assert by_script == "bash .github/scripts/deploy-helm.sh render > /dev/null"
     assert history.startswith('helm history "$RELEASE"')
     assert revision == "SELECT version_num FROM alembic_version;"
     assert f"]({_anchor(guide.totp_heading)})" in check
@@ -145,12 +160,20 @@ def test_the_upgrade_checks_everything_before_it_deletes(document: str) -> None:
         assert number in check and release in check
 
     assert _commands(steps[1])[0].startswith("kubectl delete deployment ")
-    assert "`deploy`" in delete and "`rotate-mfa-keys`" in delete
+    # The run is started and waits for the approval before anything is deleted.
+    command = delete.index("kubectl delete deployment")
+    assert delete.index("`deploy`") < command
+    assert delete.index("`rotate-mfa-keys`") < command
+    assert "`No resources found`" in delete
     # The backup is taken when the application can no longer write.
     assert guide.backup_step in backup
     assert guide.upgrade_step in run
     assert "`--rollback-on-failure`" in run
     assert "#safe-render-and-release-sequence)" in run
+    # A stop after the delete has its own way back.
+    (give_up,) = _commands(upgrade.rsplit(steps[-1], 1)[1])
+    assert give_up.startswith('helm rollback "$RELEASE" <')
+    assert re.search(r"<[^>]*1>", give_up) and give_up.endswith(" --wait")
     assert "\n## Safe render and release sequence\n" in _text(_CHART / "README.md")
 
 
@@ -174,7 +197,8 @@ def test_the_upgrade_deletes_exactly_the_deployments_that_use_the_database(
 
 @pytest.mark.parametrize("document", _GUIDES)
 def test_every_command_names_the_namespace(document: str) -> None:
-    commands = [c for c in _commands(_section(document)) if not c.startswith("SELECT")]
+    local = ("SELECT ", "bash ", "helm dependency ")
+    commands = [c for c in _commands(_section(document)) if not c.startswith(local)]
 
     assert len(commands) >= 10
     assert [c for c in commands if '--namespace "$NAMESPACE"' not in c] == []
@@ -182,25 +206,34 @@ def test_every_command_names_the_namespace(document: str) -> None:
 
 @pytest.mark.parametrize("document", _GUIDES)
 def test_a_failed_run_is_decided_by_the_database_revision(document: str) -> None:
+    guide = _GUIDES[document]
     _upgrade, failure, _way_back = _parts(document)
     intro, *cases = re.split(r"\n- ", failure)
     cases[-1] = re.split(r"\n\n(?=\S)", cases[-1])[0]
     unchanged, changed, completed = (_flat(case) for case in cases)
 
-    assert _commands(intro)[-1] == "SELECT version_num FROM alembic_version;"
+    wait, revision = _commands(intro)
+    assert wait.startswith("kubectl get jobs ")
+    assert revision == "SELECT version_num FROM alembic_version;"
     # Unchanged database: 1.0 comes back and nothing is deleted.
     (restore,) = _commands(unchanged)
     assert restore.startswith('helm rollback "$RELEASE" <')
     assert re.search(r"<[^>]*1>", restore), restore
-    assert "kubectl delete" not in unchanged
-    # Migrated and not completed: delete again, never back to the old release.
+    assert restore.endswith(" --wait")
+    assert guide.keep in unchanged and "kubectl delete" not in unchanged
+    # Migrated and not completed: delete again. Only a release that a killed run
+    # left pending goes back first, without waiting for pods that cannot start.
     assert "`DB schema mismatch`" in changed
-    assert "`failed`" in changed
-    assert "helm rollback" not in changed
+    assert "`deployed`" in changed
+    assert guide.delete_again in changed
+    (unstick,) = _commands(changed)
+    assert unstick.startswith('helm rollback "$RELEASE" <')
+    assert not unstick.endswith("--wait")
+    assert changed.index("`pending-upgrade`") < changed.index("helm rollback")
     # Completed, then a later check failed: forward again to the upgrade.
     (forward,) = _commands(completed)
     assert forward.startswith('helm rollback "$RELEASE" <')
-    assert forward != restore
+    assert forward != restore and forward.endswith(" --wait")
     assert "`Upgrade complete`" in completed
 
 
@@ -224,8 +257,29 @@ def test_the_way_back_downgrades_before_it_rolls_back(document: str) -> None:
     assert remove.startswith("kubectl delete job schema-downgrade ")
     (back,) = _commands(rollback)
     assert back.startswith('helm rollback "$RELEASE" <')
+    assert back.endswith(" --wait")
     assert "`spotify-token-secret`" in way_back
     assert "helm upgrade" not in way_back
+
+
+@pytest.mark.parametrize("document", _GUIDES)
+def test_the_check_of_the_deploy_path_is_the_one_that_reads_the_values(
+    document: str,
+) -> None:
+    """`helm lint` skips `required` and `fail`, so only `render` is a check."""
+    check = _steps(_parts(document)[0])[0]
+    script = _text(_ROOT / ".github" / "scripts" / "deploy-helm.sh")
+    workflow = _text(_ROOT / ".github" / "workflows" / "deploy.yml")
+
+    assert re.search(r"\n  render\)\n    helm template ", script)
+    step = "Deploy Helm release atomically"
+    assert f"`{step}`" in _flat(check) and f"- name: {step}\n" in workflow
+    # What the script needs and the `env` block of that step does not carry.
+    for name in ("REGISTRY", "GITHUB_REPOSITORY"):
+        assert f"`{name}`" in check and name in script, name
+    for name in ("GITHUB_RUN_ID", "GITHUB_RUN_ATTEMPT"):
+        assert f"`{name}=1`" in check and name in script, name
+    assert "`DEPLOY_VERSION`" in check and "`lint`" in check
 
 
 @pytest.mark.parametrize("document", _GUIDES)
