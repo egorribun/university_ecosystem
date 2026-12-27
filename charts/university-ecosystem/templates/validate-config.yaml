@@ -552,7 +552,11 @@
     {{- fail "temporal.server.jwks.egressCIDRs must name the JWKS endpoint when temporal.server.enabled" -}}
   {{- end -}}
   {{- include "university-ecosystem.validateEgressCIDRs" (dict "path" "temporal.server.jwks.egressCIDRs" "cidrs" $temporal.jwks.egressCIDRs) -}}
-  {{- if and .Values.fileProcessor.enabled (or (ne .Values.fileProcessor.config.temporalHost "temporal:7233") .Values.fileProcessor.config.temporalTLSDisabled) -}}
+  {{- /* The server pod reads the file processor's token, a Secret key that exists only with it. */ -}}
+  {{- if not .Values.fileProcessor.enabled -}}
+    {{- fail "temporal.server.enabled requires fileProcessor.enabled=true: the file processor is its only client, and the server reads its temporal-api-key" -}}
+  {{- end -}}
+  {{- if or (ne .Values.fileProcessor.config.temporalHost "temporal:7233") .Values.fileProcessor.config.temporalTLSDisabled -}}
     {{- fail "temporal.server.enabled requires fileProcessor.config.temporalHost=temporal:7233 and temporalTLSDisabled=false" -}}
   {{- end -}}
 {{- end -}}

@@ -291,6 +291,7 @@ def test_file_processor_trusts_the_temporal_certificate_authority(
         ("temporal.server.jwks.url=http://ue.example.internal/jwks", "https URL"),
         ("temporal.server.jwks.egressCIDRs=null", "egressCIDRs"),
         ("temporal.server.jwks.egressCIDRs[0]=0.0.0.0/0", "egressCIDRs"),
+        ("fileProcessor.enabled=false", "requires fileProcessor.enabled=true"),
         ("fileProcessor.config.temporalTLSDisabled=true", "temporalTLSDisabled=false"),
         ("fileProcessor.config.temporalHost=other:7233", "temporalHost=temporal:7233"),
         ("temporal.server.image=temporalio/server:latest", "image"),
