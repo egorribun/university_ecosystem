@@ -1203,9 +1203,13 @@ ordinary seven-day maturity period on 2026-12-24: frontend `1.37.0-r35` at
 required. The blocking image scans "Trivy Image Scan - caddy" and "Trivy Image
 Scan - frontend" of run
 [51518504997](https://github.com/egorribun/university_ecosystem/actions/runs/51518504997)
-passed for `main` `7ccedbcde`, which has the same two Dockerfiles, on 2026-12-24.
-They report only CRITICAL and HIGH findings, so they say nothing about a CVE of
-a lower severity. This entry is history, not an active permission.
+passed for `main` `7ccedbcde` on 2026-12-24. They report only CRITICAL and HIGH
+findings, so they say nothing about a CVE of a lower severity. That commit has
+the same three pins and the same `services/caddy/Dockerfile`. Its
+`frontend.Dockerfile` still used `node:24.21.0-alpine`, so the frontend result
+does not cover a later base image: the same blocking scan judges that image on
+the pull request that changes it. This entry is history, not an active
+permission.
 
 ## Exact Alpine apk-tools 3.0.13 replacement exception, 2026-12-18
 
