@@ -3,6 +3,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { describe, expect, it, vi } from "vitest"
 import type { ReactNode } from "react"
 
+import { reactorsQueryKey } from "@/api/hooks/messenger"
 import { ReactionPill } from "@/components/messenger/ReactionPill"
 
 const mocks = vi.hoisted(() => ({
@@ -211,5 +212,15 @@ describe("ReactionPill integration contracts", () => {
       "hover:bg-surface-hover"
     )
     expect(button).not.toHaveClass("border-brand", "bg-brand-subtle-bg")
+  })
+
+  it("uses an empty chat id and keeps the reactor query disabled when chatId is omitted", () => {
+    renderContract({ chatId: undefined })
+    expect(mocks.useQuery).toHaveBeenCalledWith(
+      expect.objectContaining({
+        queryKey: reactorsQueryKey("", "message-1", "👍"),
+        enabled: false,
+      })
+    )
   })
 })

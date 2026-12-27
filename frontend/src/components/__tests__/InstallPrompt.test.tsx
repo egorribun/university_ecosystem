@@ -123,11 +123,9 @@ describe("InstallPrompt", () => {
     const user = userEvent.setup()
     await user.click(screen.getByLabelText("system:installPrompt.closeOffer"))
 
-    await waitFor(() => {
-      expect(
-        screen.queryByText("system:installPrompt.installTitle navigation:brandName")
-      ).not.toBeInTheDocument()
-    })
+    expect(
+      screen.queryByText("system:installPrompt.installTitle navigation:brandName")
+    ).not.toBeInTheDocument()
 
     expect(screen.getByText("system:installPrompt.manageNotifications")).toBeInTheDocument()
   })

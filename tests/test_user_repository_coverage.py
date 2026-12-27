@@ -492,11 +492,11 @@ async def test_list_users_keeps_profiles_without_a_status(user_repo, db_session)
     from app.models.users import UserPreferences, UserProfile
     from app.schemas import schemas
 
-    def make(email: str, status: str | None) -> models.User:
+    def make(email: str, status: str | None, *, is_active: bool = True) -> models.User:
         return models.User(
             email=email,
             hashed_password="hashed_password",
-            is_active=True,
+            is_active=is_active,
             role=UserRole.STUDENT,
             profile=UserProfile(full_name=f"Status {email}", status=status),
             preferences=UserPreferences(),
@@ -504,7 +504,9 @@ async def test_list_users_keeps_profiles_without_a_status(user_repo, db_session)
 
     no_status = make("no-status@example.com", None)
     free_text = make("free-text@example.com", "Учусь и работаю")
-    deleted = make("deleted@example.com", "deleted")
+    # The status is free text: only a deactivated account is a deleted one.
+    active_deleted = make("active-deleted@example.com", "deleted")
+    deleted = make("deleted@example.com", "deleted", is_active=False)
     # A freshly registered account whose profile row is not created yet.
     no_profile = models.User(
         email="no-profile@example.com",
@@ -513,7 +515,7 @@ async def test_list_users_keeps_profiles_without_a_status(user_repo, db_session)
         role=UserRole.STUDENT,
         preferences=UserPreferences(),
     )
-    db_session.add_all([no_status, free_text, deleted, no_profile])
+    db_session.add_all([no_status, free_text, active_deleted, deleted, no_profile])
     await db_session.commit()
 
     listed = {
@@ -523,6 +525,7 @@ async def test_list_users_keeps_profiles_without_a_status(user_repo, db_session)
 
     assert no_status.id in listed
     assert free_text.id in listed
+    assert active_deleted.id in listed
     assert deleted.id not in listed
     assert no_profile.id in listed
     assert listed[no_profile.id].profile is None

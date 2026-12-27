@@ -65,5 +65,7 @@ describe("EventMarker invalid date fallback", () => {
     expect(screen.getByText("GUK-305")).toBeInTheDocument()
     expect(screen.queryByText(/not-a-date/i)).not.toBeInTheDocument()
     expect(screen.queryByText(/Invalid Date/i)).not.toBeInTheDocument()
+    // The popup keeps its date line, with nothing in it.
+    expect(screen.getByText("GUK-305").previousElementSibling).toBeEmptyDOMElement()
   })
 })

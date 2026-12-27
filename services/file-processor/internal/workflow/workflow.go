@@ -79,7 +79,9 @@ func FileProcessingWorkflow(ctx workflow.Context, job ProcessJob) (*ProcessResul
 
 	// Explicit exponential back-off retry policy.
 	// NonRetryableErrorTypes prevents wasting attempts on deterministic errors
-	// (bad dimensions, oversized images) that will never succeed.
+	// (bad dimensions, oversized images) that will never succeed. A cancelled
+	// activity is not one: a worker that stops cancels its activities, and
+	// another worker has to run them.
 	//
 	// added ScheduleToCloseTimeout to bound the entire
 	// retry chain.  Without it, 5 attempts × 5 min each = up to 25 min per
@@ -93,7 +95,7 @@ func FileProcessingWorkflow(ctx workflow.Context, job ProcessJob) (*ProcessResul
 			BackoffCoefficient:     2.0,
 			MaximumInterval:        30 * time.Second,
 			MaximumAttempts:        5,
-			NonRetryableErrorTypes: []string{"InvalidInputError", "FileTooLargeError", "ContextCancelled"},
+			NonRetryableErrorTypes: []string{"InvalidInputError", "FileTooLargeError"},
 		},
 	}
 
@@ -172,10 +174,18 @@ func BuildMinIOClient(cfg *config.Config) (*minio.Client, error) {
 const (
 	// maxImageDimension prevents OOM by limiting any single dimension of processed images.
 	maxImageDimension = 4096
-	// maxImagePixels caps total pixel count to bound RGBA memory allocation.
-	// A 4096×4096 RGBA image = 64 MB. Under 20 concurrent workflows that
-	// becomes 1.28 GB. 8 MP (≈ 3264×2448) keeps peak per-workflow at ~32 MB RGBA.
+	// maxImagePixels caps the pixels of a source and of a target picture
+	// (8 MP, about 3264×2448).
 	maxImagePixels = 8_000_000
+	// maxCatmullRomBufferPixels caps the buffer draw.CatmullRom builds between
+	// its two passes: target width × source height at 32 bytes each, 96 MB here.
+	//
+	// One job holds about 200 MB at most while it decodes (a progressive CMYK
+	// JPEG of maxImagePixels takes 24 bytes per pixel) and no more while it
+	// scales: a 16-bit source (64 MB), the target (32 MB) and this buffer. The
+	// Go heap may grow to twice what is held before it is collected, so one job
+	// at a time fits 512 MB of memory.
+	maxCatmullRomBufferPixels = 3_000_000
 	// maxImageConfigBytes bounds how much untrusted image metadata can be scanned
 	// before DecodeConfig returns the dimensions needed to enforce the pixel limits.
 	maxImageConfigBytes = 1 << 20
@@ -221,6 +231,15 @@ func sanitizeMinIOKey(key string) (string, error) {
 	return objectkey.Normalize(key)
 }
 
+// scalerFor picks draw.CatmullRom unless its buffer would not fit: the larger
+// jobs trade some sharpness for draw.ApproxBiLinear, which needs no buffer.
+func scalerFor(width, sourceHeight int) draw.Scaler {
+	if width*sourceHeight > maxCatmullRomBufferPixels {
+		return draw.ApproxBiLinear
+	}
+	return draw.CatmullRom
+}
+
 // ResizeImageActivity performs the image resizing.
 func (a *FileActivities) ResizeImageActivity(ctx context.Context, job ProcessJob) (*ProcessResult, error) {
 	start := time.Now()
@@ -260,7 +279,7 @@ func (a *FileActivities) ResizeImageActivity(ctx context.Context, job ProcessJob
 
 	// Resize
 	dst := image.NewRGBA(image.Rect(0, 0, width, height))
-	draw.CatmullRom.Scale(dst, dst.Bounds(), img, img.Bounds(), draw.Over, nil)
+	scalerFor(width, img.Bounds().Dy()).Scale(dst, dst.Bounds(), img, img.Bounds(), draw.Over, nil)
 
 	buf, outFormat, err := encodeImage(dst, format)
 	if err != nil {

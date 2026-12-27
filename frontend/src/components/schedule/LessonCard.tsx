@@ -1,4 +1,4 @@
-import { memo } from "react"
+import { memo, useId } from "react"
 import {
   Trash2 as DeleteIcon,
   Clock as AccessTimeIcon,
@@ -77,6 +77,21 @@ export const LessonCard = memo(function LessonCard({
   hasNote = false,
 }: LessonCardProps) {
   const { t } = useTranslation(["schedule"])
+  const labelPrefix = useId()
+  const typeId = `${labelPrefix}-type`
+  const subjectId = `${labelPrefix}-subject`
+  const detailsId = `${labelPrefix}-details`
+  const conflictId = `${labelPrefix}-conflict`
+
+  // The open button covers the card, so no other tooltip can appear: its own
+  // carries the clamped subject, the conflict and the note indicator.
+  const openTitle = [
+    lesson.subject,
+    isConflict ? t("schedule:lesson.conflict") : null,
+    !compact && hasNote ? t("schedule:notes.hasNote") : null,
+  ]
+    .filter(Boolean)
+    .join(" · ")
 
   const accentClass = isConflict ? "sched-conflict" : getLessonAccentClass(lesson.lesson_type)
   const buildingInfo = parseBuildingRoom(lesson.room)
@@ -84,21 +99,7 @@ export const LessonCard = memo(function LessonCard({
   return (
     <div
       id={`lesson-card-${lesson.id}`}
-      onClick={onOpen}
-      onKeyDown={
-        onOpen
-          ? (e) => {
-              if (e.target !== e.currentTarget) return
-              if (e.key === "Enter" || e.key === " ") {
-                e.preventDefault()
-                onOpen()
-              }
-            }
-          : undefined
-      }
-      role={onOpen ? "button" : undefined}
-      tabIndex={onOpen ? 0 : undefined}
-      aria-current={isCurrent ? "time" : undefined}
+      aria-current={!onOpen && isCurrent ? "time" : undefined}
       aria-label={
         onOpen
           ? undefined
@@ -120,7 +121,6 @@ export const LessonCard = memo(function LessonCard({
         // The running lesson is marked by a solid brand border (and
         // aria-current), not by a glow.
         isCurrent && "border-brand hover:border-brand",
-        "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 focus-visible:ring-offset-page",
         // Clear the sticky navbar and, below md, the phone bottom bar when the
         // current lesson is scrolled into view. Keyboard focus keeps the global
         // :focus-visible scroll margin.
@@ -134,12 +134,32 @@ export const LessonCard = memo(function LessonCard({
       }
       title={isConflict ? t("schedule:lesson.conflict") : undefined}
     >
+      {onOpen && (
+        <button
+          type="button"
+          onClick={onOpen}
+          aria-current={isCurrent ? "time" : undefined}
+          aria-labelledby={[
+            typeId,
+            subjectId,
+            !compact ? detailsId : null,
+            isConflict ? conflictId : null,
+          ]
+            .filter(Boolean)
+            .join(" ")}
+          title={openTitle || undefined}
+          // z-1: above the icons with opacity and the animating badge, which
+          // paint above an unlayered sibling. -inset-px covers the border too.
+          className="absolute -inset-px z-1 cursor-pointer rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 focus-visible:ring-offset-page"
+        />
+      )}
+
       {/* ── Type badge ─────────────────────────────────── */}
       {/* Wraps instead of clipping: long labels ("Лабораторная", "Project work")
           and narrow columns cannot fit the type and time badges on one row.
           justify-between keeps the time at the end of a single row and at the
           start of its own row once wrapped. */}
-      <div className="flex min-w-0 flex-wrap items-center justify-between gap-1.5">
+      <div id={typeId} className="flex min-w-0 flex-wrap items-center justify-between gap-1.5">
         <span
           className="sched-type-badge shrink-0"
           style={{ background: getLessonTypeColor(lesson.lesson_type) }}
@@ -157,6 +177,7 @@ export const LessonCard = memo(function LessonCard({
           title with an ellipsis and the tooltip keeps the full subject. lang
           marks Russian subjects, which also appear in the English UI. */}
       <h3
+        id={subjectId}
         lang={subjectLang(lesson.subject)}
         title={lesson.subject ?? undefined}
         className={cn(
@@ -171,7 +192,10 @@ export const LessonCard = memo(function LessonCard({
 
       {/* ── Details row (hidden in compact mode) ────────── */}
       {!compact && (
-        <div className="mt-auto flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-[0.6875rem] text-text-secondary">
+        <div
+          id={detailsId}
+          className="mt-auto flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-[0.6875rem] text-text-secondary"
+        >
           {lesson.teacher && (
             <span className="inline-flex min-w-0 items-center gap-1">
               <TeacherIcon
@@ -222,7 +246,10 @@ export const LessonCard = memo(function LessonCard({
 
       {/* ── Conflict indicator ──────────────────────────── */}
       {isConflict && (
-        <div className="flex items-center gap-1 text-[0.625rem] font-medium text-error-text">
+        <div
+          id={conflictId}
+          className="flex items-center gap-1 text-[0.625rem] font-medium text-error-text"
+        >
           <ConflictIcon size={10} aria-hidden="true" />
           <span>{t("schedule:lesson.conflict")}</span>
         </div>
@@ -238,7 +265,7 @@ export const LessonCard = memo(function LessonCard({
             e.stopPropagation()
             onDelete()
           }}
-          className="group/delete absolute -right-1.5 -top-1.5 flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg text-text-secondary opacity-0 transition-opacity duration-fast [@media(hover:none)]:opacity-100 group-hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+          className="group/delete absolute -right-1.5 -top-1.5 z-2 flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg text-text-secondary opacity-0 transition-opacity duration-fast [@media(hover:none)]:opacity-100 group-hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
         >
           <span className="flex h-6 w-6 items-center justify-center rounded border border-border-subtle bg-surface transition-colors duration-fast group-hover/delete:border-error-text group-hover/delete:bg-error-text group-hover/delete:text-inverse-text">
             <DeleteIcon size={12} aria-hidden="true" />

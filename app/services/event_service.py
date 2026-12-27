@@ -365,6 +365,7 @@ class EventService:
                 record.location_en,
             ),
             "location_en": record.location_en,
+            "location_original": record.location,
             "event_type": _localized_event_field(
                 normalized_locale,
                 record.event_type,

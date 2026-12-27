@@ -268,14 +268,34 @@ def main() -> int:
         "paths", nargs="*", help="Markdown files or directories to check"
     )
     args = parser.parse_args()
-    root = args.root.resolve()
+    root = Path(args.root).resolve()
+    if not root.is_dir():
+        print(
+            f"root path is not an existing directory: {args.root}",
+            file=sys.stderr,
+        )
+        return 1
     if args.paths:
-        documents = []
+        documents: list[Path] = []
+        missing_paths: list[str] = []
         for value in args.paths:
-            path = (root / value).resolve()
-            documents.extend(sorted(path.rglob("*.md")) if path.is_dir() else [path])
+            target = str(value)
+            path = (root / target).resolve()
+            if path.is_dir():
+                documents.extend(sorted(path.rglob("*.md")))
+            elif path.is_file():
+                documents.append(path)
+            else:
+                missing_paths.append(target)
+        if missing_paths:
+            print("missing Markdown link check target(s):", file=sys.stderr)
+            print("\n".join(missing_paths), file=sys.stderr)
+            return 1
     else:
         documents = tracked_markdown(root)
+    if not documents:
+        print("no Markdown files found to check", file=sys.stderr)
+        return 1
     missing = find_missing(
         root,
         documents,

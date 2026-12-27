@@ -199,7 +199,6 @@ export function WeatherParticles({ condition, isDark }: WeatherParticlesProps) {
   const containerRef = useRef<HTMLDivElement>(null)
   const particlesRef = useRef<Particle[]>(createEmptyParticleBuffer())
   const frameRef = useRef<number>(0)
-  const pausedRef = useRef(typeof document !== "undefined" ? document.hidden : false)
 
   // Storm flash state
   const flashRef = useRef<StormFlashState | null>(null)
@@ -241,9 +240,11 @@ export function WeatherParticles({ condition, isDark }: WeatherParticlesProps) {
 
     /* ---------- visibility ---------- */
 
+    let paused = document.hidden
+
     const onVisibilityChange = () => {
-      pausedRef.current = document.hidden
-      if (pausedRef.current) {
+      paused = document.hidden
+      if (paused) {
         // Do not keep a requestAnimationFrame loop alive in a hidden tab. The
         // browser throttles background frames, but cancelling explicitly
         // avoids needless callbacks and lets the effect resume on demand.
@@ -267,7 +268,7 @@ export function WeatherParticles({ condition, isDark }: WeatherParticlesProps) {
     let lastTime = performance.now()
 
     const render = (now: number) => {
-      if (pausedRef.current) {
+      if (paused) {
         lastTime = now
         return
       }

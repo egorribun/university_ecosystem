@@ -81,10 +81,13 @@ test("feature-flag diagnostics remain admin-only and read-only across UI and API
   )
   assert.match(adminGuard, /return state\.user\.role === "admin" \? null : "\/dashboard"/u)
   assert.match(featureFlagHook, /api\.get<FeatureFlag\[\]>\("\/admin\/feature-flags"/u)
-  assert.match(backendRoute, /@router\.get\("",\s*response_model=/u)
+  assert.match(backendRoute, /@router\.get\(\s*"",\s*deprecated=True,\s*response_model=/u)
   assert.match(backendRoute, /Depends\(get_current_admin_user_from_dishka\)/u)
   assert.match(backendRoute, /return list_feature_flag_snapshots\(\)/u)
   assert.match(backendRouter, /include_router\(feature_flags_router\)/u)
-  assert.match(backendRoute, /@router\.patch\("\/\{name\}", include_in_schema=False\)/u)
+  assert.match(
+    backendRoute,
+    /@router\.patch\("\/\{name\}", deprecated=True, include_in_schema=False\)/u
+  )
   assert.match(backendRoute, /status_code=status\.HTTP_405_METHOD_NOT_ALLOWED/u)
 })

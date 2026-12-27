@@ -14,6 +14,7 @@ from typing import Annotated, Any
 from dishka import FromComponent
 from dishka.integrations.fastapi import FromDishka, inject
 from fastapi import APIRouter, Depends, Query
+from fastapi import status as http_status
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select, update
 
@@ -27,6 +28,7 @@ from app.api.deps import (
 )
 from app.api.validation import (
     raise_conflict,
+    raise_http_error,
     raise_not_found,
     raise_validation_error,
 )
@@ -214,6 +216,7 @@ async def trigger_dlq_replay(
             batch_size=request.batch_size,
             circuit_breaker=cb,
             force=request.force,
+            commit_each_batch=True,
         )
         await db.commit()
 
@@ -308,7 +311,11 @@ async def list_dlq_jobs(
             )
         query = query.where(DeadLetterJob.status == status)
 
-    query = query.order_by(DeadLetterJob.created_at.desc()).offset(offset).limit(limit)
+    query = (
+        query.order_by(DeadLetterJob.created_at.desc(), DeadLetterJob.id.desc())
+        .offset(offset)
+        .limit(limit)
+    )
     result = await db.execute(query)
     jobs = result.scalars().all()
 
@@ -353,6 +360,7 @@ async def list_dlq_jobs(
 async def retry_dlq_job(
     job_id: int,
     db: FromDishka[AsyncDatabaseSession],
+    broker: FromDishka[NatsTaskBroker],
     locale: str = Depends(get_locale),
     _: models.User = Depends(get_current_admin_user_from_dishka),
 ) -> dict[str, Any]:
@@ -384,7 +392,22 @@ async def retry_dlq_job(
     job.next_retry_at = datetime.now(UTC)
     job.updated_at = datetime.now(UTC)
 
+    await db.flush()
+    replayed, _failed = await DeadLetterQueue(db).auto_replay_jobs(
+        broker.replay_dead_letter,
+        batch_size=1,
+        max_batches=1,
+        rate_limit_delay=0,
+        force=True,
+        job_id=job.id,
+    )
     await db.commit()
+    if replayed != 1:
+        raise_http_error(
+            http_status.HTTP_503_SERVICE_UNAVAILABLE,
+            "errors.dlq.publish_failed",
+            locale,
+        )
 
     from app.core.localization import translate
 
@@ -443,7 +466,9 @@ async def list_outbox_failures(
             await db.execute(
                 select(FailedOutboxEvent)
                 .where(*condition)
-                .order_by(FailedOutboxEvent.failed_at.desc())
+                .order_by(
+                    FailedOutboxEvent.failed_at.desc(), FailedOutboxEvent.id.desc()
+                )
                 .offset(offset)
                 .limit(limit)
             )

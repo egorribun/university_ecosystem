@@ -1029,6 +1029,10 @@ TRANSLATIONS: Mapping[str, Mapping[str, str]] = {
         "ru": "Событие нельзя повторить: его одноразовые данные уже уничтожены",
         "en": "This event cannot be replayed: its one-time data was already destroyed",
     },
+    "errors.dlq.publish_failed": {
+        "ru": "Не удалось отправить задание из очереди повторно",
+        "en": "Failed to publish the dead letter job for retry",
+    },
     "success.dlq.retry_queued": {
         "ru": "Задание {job_id} поставлено в очередь на повтор",
         "en": "Job {job_id} queued for retry",

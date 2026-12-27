@@ -141,7 +141,7 @@ func configureViper() {
 	viper.SetDefault("nats_url", "nats://nats:4222")
 	viper.SetDefault("temporal_host", "temporal:7233")
 	viper.SetDefault("temporal_tls_disabled", true)
-	viper.SetDefault("max_concurrent_activities", 16)
+	viper.SetDefault("max_concurrent_activities", 1)
 	viper.SetDefault("minio_bucket", "uploads")
 	viper.SetDefault("minio_endpoint", "minio:9000")
 	viper.SetDefault("minio_access_key", defaultMinioCredential)

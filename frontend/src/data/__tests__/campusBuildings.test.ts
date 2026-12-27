@@ -68,6 +68,45 @@ describe("campusBuildings palette and localization", () => {
     expect(emptyLocaleBuildings[0]?.name).toBe(enMapData.buildings["ГУК"].name)
     expect(unsupportedBuildings[0]?.name).toBe(enMapData.buildings["ГУК"].name)
   })
+
+  it("localizes structureId for all buildings across direct, regional, and fallback locales", () => {
+    const expectedEn: Record<(typeof BUILDING_IDS)[number], string> = {
+      ГУК: "bldg. 8",
+      ПА: "bldg. 5",
+      ЛК: "bldg. 4",
+      А: "bldg. 1",
+      Б: "bldg. 3",
+      СК: "bldg. 7",
+      О2: "bldg. 2",
+      О6: "bldg. 6",
+      ЦИТ: "bldg. 16",
+    }
+    const expectedRu: Record<(typeof BUILDING_IDS)[number], string> = {
+      ГУК: "стр. 8",
+      ПА: "стр. 5",
+      ЛК: "стр. 4",
+      А: "стр. 1",
+      Б: "к. 3",
+      СК: "стр. 7",
+      О2: "стр. 2",
+      О6: "к. 6",
+      ЦИТ: "стр. 16",
+    }
+
+    const enStructureIds = Object.fromEntries(
+      getCampusBuildings("en").map((building) => [building.letter, building.structureId])
+    )
+    const ruStructureIds = Object.fromEntries(
+      getCampusBuildings("ru").map((building) => [building.letter, building.structureId])
+    )
+
+    expect(enStructureIds).toEqual(expectedEn)
+    expect(ruStructureIds).toEqual(expectedRu)
+    expect(getBuildingById("ГУК", "en-US")?.structureId).toBe("bldg. 8")
+    expect(getBuildingById("ГУК", "ru-RU")?.structureId).toBe("стр. 8")
+    expect(getBuildingById("ГУК")?.structureId).toBe("bldg. 8")
+    expect(getBuildingById("ГУК", "fr-FR")?.structureId).toBe("bldg. 8")
+  })
 })
 
 describe("extractFloorFromRoomId", () => {

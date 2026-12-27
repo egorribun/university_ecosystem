@@ -13,15 +13,16 @@
   html.classList.toggle("dark", Boolean(dark))
 
   // 2. Language Detection — MUST match SSR's extractLangFromRequest (ssrTheme.ts:resolveLang)
-  // which reads the "ue:language" cookie and defaults to "ru". Prefer that
-  // cookie before the localStorage mirror so the pre-paint and SSR languages
-  // remain identical even when one browser storage was manually cleared.
+  // which reads the "ue:language" cookie and defaults to "ru". Read the cookie
+  // first, and read localStorage only on the static SPA shell
+  // (data-render-mode="static-spa"). SSR documents rely on the cookie here so
+  // pre-paint matches SSR; LanguageContext.tsx reconciles storage after hydration.
   var lang = "ru"
   try {
     var cookieMatch = document.cookie.match(/(?:^|;\s*)ue:language=(ru|en)(?:;|$)/)
     if (cookieMatch) {
       lang = cookieMatch[1]
-    } else {
+    } else if (html.getAttribute("data-render-mode") === "static-spa") {
       var storedLang = localStorage.getItem("ue:language")
       if (storedLang === "en" || storedLang === "ru") {
         lang = storedLang
