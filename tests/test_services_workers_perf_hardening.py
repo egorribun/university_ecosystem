@@ -564,7 +564,9 @@ async def test_svc_031_legacy_idempotency_hit_strips_deleted_attachments(
     monkeypatch.setattr(
         cache_deps, "get_cache_client", AsyncMock(return_value=fake_redis)
     )
-    monkeypatch.setattr(cmd_mod.ws_manager, "is_online", lambda _uid: False)
+    monkeypatch.setattr(
+        cmd_mod.presence_service, "is_online", AsyncMock(return_value=False)
+    )
 
     repo = MagicMock()
     repo.get_by_id = AsyncMock(
