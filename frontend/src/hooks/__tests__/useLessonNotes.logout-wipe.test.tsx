@@ -1,6 +1,6 @@
 import "fake-indexeddb/auto"
 import { act, renderHook, waitFor } from "@testing-library/react"
-import { clear, get } from "idb-keyval"
+import { clear, get, set } from "idb-keyval"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 // The wipe is owned by the query cache identity, which listens to the auth store.
@@ -8,7 +8,7 @@ import "@/app/queryClient"
 import { acceptBrowserSessionGeneration } from "@/stores/sessionEpoch"
 import { useAuthStore } from "@/stores/useAuthStore"
 import { lessonNoteId, lessonNoteKey } from "@/utils/accountLocalData"
-import { useLessonNotes, useLessonNotesMap } from "../useLessonNotes"
+import { useLessonNotesMap } from "../useLessonNotes"
 
 const database = vi.hoisted(() => ({ open: vi.fn() }))
 // Bounded: a load that restarts without end stops at an open that never settles.
@@ -41,22 +41,18 @@ afterEach(() => {
 })
 
 async function writeNote(text: string) {
-  const writer = renderHook(() => useLessonNotes("lesson-1"))
-  await waitFor(() => expect(writer.result.current.isLoading).toBe(false))
-  act(() => writer.result.current.setNote(text))
-  await waitFor(async () =>
-    expect(await get(storageKey("user-a", "lesson-1"))).toMatchObject({ text })
-  )
-  writer.unmount()
+  await set(storageKey("user-a", "lesson-1"), { text, updatedAt: Date.now() })
+  expect(await get(storageKey("user-a", "lesson-1"))).toMatchObject({ text })
 }
 
 describe("lesson notes and logout", () => {
   it("keeps a note across a reload while the account stays signed in (control)", async () => {
     await writeNote("exam on Friday")
 
-    const reopened = renderHook(() => useLessonNotes("lesson-1"))
+    const reopened = renderHook(() => useLessonNotesMap(["lesson-1"]))
 
-    await waitFor(() => expect(reopened.result.current.note?.text).toBe("exam on Friday"))
+    await waitFor(() => expect(reopened.result.current.get("lesson-1")).toBe(true))
+    expect(await get(storageKey("user-a", "lesson-1"))).toMatchObject({ text: "exam on Friday" })
   })
 
   it("erases the note on sign-out, so a fresh sign-in finds none", async () => {
@@ -66,16 +62,11 @@ describe("lesson notes and logout", () => {
     await waitFor(async () => expect(await get(storageKey("user-a", "lesson-1"))).toBeUndefined())
 
     act(() => signIn("user-a"))
-    const freshLogin = renderHook(() => ({
-      note: useLessonNotes("lesson-1"),
-      map: useLessonNotesMap(["lesson-1"]),
-    }))
-    await waitFor(() => expect(freshLogin.result.current.note.isLoading).toBe(false))
-    await waitFor(() => expect(freshLogin.result.current.map.size).toBe(1))
+    const freshLogin = renderHook(() => useLessonNotesMap(["lesson-1"]))
+    await waitFor(() => expect(freshLogin.result.current.size).toBe(1))
 
-    expect(freshLogin.result.current.note.note).toBeNull()
-    expect(freshLogin.result.current.note.hasNote).toBe(false)
-    expect(freshLogin.result.current.map.get("lesson-1")).toBe(false)
+    expect(await get(storageKey("user-a", "lesson-1"))).toBeUndefined()
+    expect(freshLogin.result.current.get("lesson-1")).toBe(false)
   })
 
   it("does not show another account the note after an account switch", async () => {
@@ -83,9 +74,10 @@ describe("lesson notes and logout", () => {
 
     act(() => signIn("user-b"))
     await waitFor(async () => expect(await get(storageKey("user-a", "lesson-1"))).toBeUndefined())
-    const other = renderHook(() => useLessonNotes("lesson-1"))
-    await waitFor(() => expect(other.result.current.isLoading).toBe(false))
+    const other = renderHook(() => useLessonNotesMap(["lesson-1"]))
+    await waitFor(() => expect(other.result.current.size).toBe(1))
 
-    expect(other.result.current.note).toBeNull()
+    expect(await get(storageKey("user-b", "lesson-1"))).toBeUndefined()
+    expect(other.result.current.get("lesson-1")).toBe(false)
   })
 })
