@@ -541,13 +541,8 @@ async def upload_event_file(
         await db.rollback()
         await delete_static_file(str(url))
         raise
-    try:
-        await db.refresh(ef)
-    except (
-        Exception
-    ):  # RZ-22-01-JUSTIFIED: re-raise-after-cleanup — cleanup file then re-raise
-        await delete_static_file(str(url))
-        raise
+    # The row is committed now: its file stays, whatever happens next.
+    await db.refresh(ef)
     return ef
 
 

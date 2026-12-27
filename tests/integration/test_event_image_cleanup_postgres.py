@@ -129,18 +129,25 @@ async def test_the_job_loads_each_name_once_however_many_rows_hold_it(
         uploads = _Uploads([in_metadata, in_payload, orphan])
         loaded: list[Any] = []
         async with _session(rls_schema.admin) as session:
-            execute = session.execute
+            search = session.stream_scalars
 
             async def counted(*args: Any, **kwargs: Any) -> Any:
-                rows = (await execute(*args, **kwargs)).freeze()
-                loaded.extend(rows().scalars())
-                return rows()
+                found = await search(*args, **kwargs)
 
-            monkeypatch.setattr(session, "execute", counted)
+                async def recorded() -> AsyncIterator[str]:
+                    async for value in found:
+                        loaded.append(value)
+                        yield value
+
+                return recorded()
+
+            monkeypatch.setattr(session, "stream_scalars", counted)
             assert await cleanup_orphan_event_images(db=session, backend=uploads) == 1
 
         assert uploads.deleted == [orphan]
-        assert sorted(loaded) == sorted([in_metadata, in_payload, gone])
+        assert sorted(loaded) == sorted(
+            name.rsplit("_", 1)[1] for name in (in_metadata, in_payload, gone)
+        )
     finally:
         with admin.begin() as connection:
             connection.exec_driver_sql(
@@ -255,6 +262,14 @@ async def test_a_name_in_any_searched_column_keeps_the_upload(
             connection,
             News.__table__.columns["content"],
             f"event_id ![a](/{held['first of two']}) ![b](/{held['second of two']})",
+        )
+        # Spellings that still show the picture.
+        held["escaped"], held["percent"] = _name(), _name()
+        _put(
+            connection,
+            News.__table__.columns["content_en"],
+            f"![a](/{held['escaped'].replace('_', chr(92) + '_')}) "
+            f"![b](/{held['percent'].replace('_', '%5F').replace('.', '%2E')})",
         )
     names = [*held.values(), orphan]
 

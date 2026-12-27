@@ -208,6 +208,43 @@ async def test_upload_event_file_cleans_up_on_commit_failure(
 
 
 @pytest.mark.asyncio
+async def test_upload_event_file_keeps_the_file_of_a_committed_row(
+    tmp_path, monkeypatch, db_session, user_factory, mock_checker
+):
+    admin = await user_factory(role="admin")
+    event = await _create_event(db_session, admin)
+    upload = UploadFile(
+        filename="notes.txt",
+        file=io.BytesIO(b"example data"),
+        headers=Headers({"content-type": "text/plain"}),
+    )
+    monkeypatch.setattr(settings, "static_dir", str(tmp_path))
+    monkeypatch.setattr(settings, "event_file_allowed_mime_types", ["text/plain"])
+    monkeypatch.setattr(settings, "event_file_allowed_extensions", [".txt"])
+    monkeypatch.setattr(settings, "event_file_max_size_bytes", 1024)
+
+    async def failing_refresh(*_args, **_kwargs):
+        raise RuntimeError("refresh failed")
+
+    monkeypatch.setattr(db_session, "refresh", failing_refresh)
+
+    with pytest.raises(RuntimeError):
+        await call_injected(
+            events.upload_event_file,
+            event.id,
+            upload,
+            request=None,
+            user=admin,
+            checker=mock_checker,
+            provides={"AsyncDatabaseSession": db_session},
+        )
+
+    stored = await db_session.scalar(select(models.EventFile.file_url))
+    assert stored is not None
+    assert (tmp_path / "event_files" / stored.rsplit("/", 1)[-1]).exists()
+
+
+@pytest.mark.asyncio
 async def test_upload_event_file_rejects_large_payload(
     tmp_path, monkeypatch, db_session, user_factory, mock_checker
 ):

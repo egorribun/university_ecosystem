@@ -387,9 +387,12 @@ async def test_upload_event_file_commit_and_refresh_cleanup() -> None:
                     checker=checker,
                     provides={"AsyncDatabaseSession": db},
                 )
-        cleanup.assert_awaited_once_with("/file.txt")
         if method == "commit":
+            cleanup.assert_awaited_once_with("/file.txt")
             db.rollback.assert_awaited_once()
+        else:
+            # The row is committed: deleting its file would break the attachment.
+            cleanup.assert_not_awaited()
 
 
 @pytest.mark.asyncio
