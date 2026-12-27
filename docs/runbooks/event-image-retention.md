@@ -86,11 +86,13 @@ docker compose --profile prod -f docker-compose.yml -f docker-compose.go.yml -f 
   nothing is deleted: run the report again.
 - `--grace-hours` (default `EVENT_IMAGE_ORPHAN_RETENTION_HOURS`, at least 1)
   leaves younger uploads alone, because their event may not be saved yet.
-- An image counts as used while its name appears in any text or JSON column of
-  the database: addresses and texts of events, event files, news and stories,
-  comments, chat messages, profiles, notifications, queued events. The one text
-  left out that could hold a name is the audit record of this command. In doubt
-  an image is kept, so one that only an old message or log row names stays.
+- An image counts as used while the 32 random characters of its name, followed
+  by an image extension, appear in any text or JSON column of the database:
+  addresses and texts of events, event files, news and stories, comments, chat
+  messages, profiles, notifications, queued events. So an address written with
+  escaped or percent-encoded punctuation counts too. The one text left out that
+  could hold a name is the audit record of this command. In doubt an image is
+  kept, so one that only an old message or log row names stays.
 - Before each deletion it asks the database again and keeps an object that is
   now mentioned, and after it asks the object store whether the object is gone.
   The run stops when the store does not answer, when three deletions in a row

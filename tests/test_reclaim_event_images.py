@@ -405,7 +405,7 @@ async def test_the_code_stands_for_the_exact_list_the_dry_run_showed(
     db_session.add(_event(None))
     await db_session.commit()
     kept, replaced, aged = (
-        f"tmp/event_images/event_{digit * 8}-0000-0000-0000-000000000000_{'0' * 32}.png"
+        f"tmp/event_images/event_{digit * 8}-0000-0000-0000-000000000000_{digit * 32}.png"
         for digit in "19f"
     )
     storage = _Storage(StoredObject(kept, OLD, 1), StoredObject(replaced, OLD, 1))

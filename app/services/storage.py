@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
 from urllib.parse import urlparse, urlsplit
 
-from botocore.exceptions import ClientError, HTTPClientError
+from botocore.exceptions import BotoCoreError, ClientError, HTTPClientError
 from botocore.exceptions import ConnectionError as BotoConnectionError
 
 from app.core.logging import get_logger
@@ -1032,8 +1032,7 @@ class S3Storage(StorageBackend):
         try:
             await self._delete_object_key(key)
         except (
-            BotoConnectionError,
-            HTTPClientError,
+            BotoCoreError,
             ClientError,
             ConnectionError,
             TimeoutError,

@@ -12,7 +12,7 @@ This document defines the architectural invariants, framework constraints, secur
   - `python -m ruff check app/`
   - `python -m ruff format app/`
   - Ruff version is pinned to `v0.14.14` (prevents `except` parentheses stripping regressions).
-  - S104 / S105 are suppressed in test files only via `pyproject.toml` `per-file-ignores`.
+  - `S104` / `S105` suppressions are configured in `pyproject.toml` `per-file-ignores` (`S105`/`S106` in `tests/*`, `S104` in `app/core/config/notifications.py`, and narrow `S105` entries on five config, audit, and schema modules).
 
 ---
 
@@ -112,7 +112,7 @@ from app.core.di.users import NotificationService
 - Always use the tuple form for multiple exception catches: `except (A, B):`.
 - The deprecated Python 2 comma syntax `except A, B:` is strictly blocked by pre-commit gate `no-python2-except` (`scripts/check_no_python2_except.py`).
 
-### 4.2. Narrowed Exception Domains (`# RZ-20-04` / `# RZ-22-01`)
+### 4.2. Narrowed Exception Domains (`# RZ-22-01`)
 Narrow all exception handling to specific error classes:
 - **Database / Network**: `except (OSError, ConnectionError):`
 - **File System Operations**: `except (FileNotFoundError, OSError):`
@@ -156,6 +156,7 @@ except Exception as err:  # RZ-22-01-JUSTIFIED: fail-closed auth fallback with a
   - `settings.storage`
   - `settings.notifications`
   - `settings.integrations`
+  - `settings.app`
 - Phase 2 implementation returns `_NamespaceView[T]` proxy objects instead of leaking monolithic `self`.
 
 ### 5.2. Redis Eviction Isolation (Cache vs. Revocation)
