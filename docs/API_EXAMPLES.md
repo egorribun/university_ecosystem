@@ -13,7 +13,7 @@ POST /api/v1/auth/login/json
 Content-Type: application/json
 
 # pragma: allowlist nextline secret -- documentation-only placeholder; never use as a credential
-{"email":"student@example.test","password":"replace-me","trust_device":false}
+{"email":"student@example.com","password":"replace-me","trust_device":false}
 ```
 
 The successful response contains the user/session payload and sets the

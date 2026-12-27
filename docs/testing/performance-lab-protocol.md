@@ -376,7 +376,7 @@ bash scripts/loadtest/run_scenario.sh --project ue-wsload-cand --teardown-only
 ```
 
 The base Compose file already publishes the backend on `127.0.0.1:8000`; the overlay adds the lab
-port 18000. Neither goes through the gateway, so the gateway rate limiter does not apply. The
+port 18000. Neither goes through the gateway, so the gateway rate limiter does not apply.
 Only the local stand is ever loaded. The preflight, the seeder, the probe, `ws_load.js` and
 `run_scenario.sh` each accept `localhost`, 127.0.0.0/8 and `[::1]` only, written out in full and
 without user info, follow no redirect and use no proxy. There is no switch that turns this off.
