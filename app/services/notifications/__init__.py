@@ -35,11 +35,6 @@ from app.services.notifications.schedule_reminders import (
     build_schedule_reminder_message,
     generate_schedule_reminders,
 )
-from app.services.notifications.scheduler import (
-    _scheduler_loop,
-    start_notifications_scheduler,
-)
-from app.services.notifications.stats import aggregate_notification_delivery_stats
 
 __all__ = [
     # Core utilities
@@ -49,10 +44,6 @@ __all__ = [
     "_fetch_active_user_ids",
     "_normalize_translation_map",
     "_plain_text",
-    # Scheduler
-    "_scheduler_loop",
-    # Stats
-    "aggregate_notification_delivery_stats",
     "async_session",
     # Schedule reminders
     "build_schedule_reminder_message",
@@ -71,5 +62,4 @@ __all__ = [
     "only_active_users",
     "prepare_push_payload_for_user",
     "send_web_push",
-    "start_notifications_scheduler",
 ]

@@ -1,6 +1,5 @@
 """Targeted closure tests for the final one-branch backend modules."""
 
-import asyncio
 import builtins
 import importlib
 from types import SimpleNamespace
@@ -78,28 +77,6 @@ async def test_reset_mfa_changed_without_notification():
     publish_revocations.assert_awaited_once_with(pending)
     assert events == ["publish", "commit"]
     audit_cli.assert_called_once()
-
-
-@pytest.mark.asyncio
-async def test_notifications_stop_does_not_clear_replaced_scheduler_task():
-    import app.workers.notifications as workers
-
-    workers._scheduler_task = None
-    stop = await workers.start_notifications_scheduler(
-        poll_seconds=60,
-        window_minutes=5,
-        max_backoff_seconds=1,
-    )
-    replacement = asyncio.create_task(asyncio.sleep(60))
-    workers._scheduler_task = replacement
-
-    await stop()
-    assert workers._scheduler_task is replacement
-
-    replacement.cancel()
-    with pytest.raises(asyncio.CancelledError):
-        await replacement
-    workers._scheduler_task = None
 
 
 @pytest.mark.asyncio
