@@ -233,7 +233,7 @@ async def test_event_notification_times_use_campus_timezone(monkeypatch) -> None
         await news_events.notify_about_event(AsyncMock(), event, locale="en")
 
     template_payload = render.call_args.args[1]
-    assert template_payload["date"] == "19.10"
+    assert template_payload["date"] == "Oct 19"
     assert template_payload["time"] == "02:00"
 
 
@@ -510,7 +510,7 @@ async def test_an_event_is_sent_with_both_languages_in_campus_time(
         },
         "body_translations": {
             "ru": russian,
-            "en": "Description\n01.06 · 12:30 · Hall · Ann · Lecture",
+            "en": "Description\nJun 1 · 12:30 · Hall · Ann · Lecture",
         },
         "type": "events.new",
         "url": _EVENT_URL,
@@ -573,7 +573,7 @@ async def test_an_event_with_nothing_but_a_time_uses_the_generic_wording(
         "ru": "Новое мероприятие",
         "en": "New event",
     }
-    assert outbox.sent["body"] == "01.06 · 12:30"
+    assert outbox.sent["body"] == "Jun 1 · 12:30"
     assert (outbox.sent["url"], outbox.sent["tag"], outbox.sent["dedupe_key"]) == (
         "/events",
         "event",
@@ -582,7 +582,7 @@ async def test_an_event_with_nothing_but_a_time_uses_the_generic_wording(
     assert outbox.sent["payload_data"] == {
         "url": "/events",
         "category": "events",
-        "startText": "01.06 · 12:30",
+        "startText": "Jun 1 · 12:30",
         "startsAt": "2026-06-01T09:30:00+00:00",
     }
 

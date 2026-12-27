@@ -506,7 +506,7 @@ async def test_news_interactions_success() -> None:
 
     assert result.likes_count == 2
     service.get_interactions.assert_awaited_once_with(
-        NEWS_ID, user.id, limit=10, offset=2
+        NEWS_ID, user.id, limit=10, offset=2, unnamed_user="User"
     )
 
 
@@ -534,7 +534,7 @@ async def test_news_interactions_forwards_later_comment_pages() -> None:
 
     assert result.comments_count == 45
     service.get_interactions.assert_awaited_once_with(
-        NEWS_ID, None, limit=20, offset=40
+        NEWS_ID, None, limit=20, offset=40, unnamed_user="User"
     )
 
 

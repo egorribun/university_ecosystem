@@ -134,7 +134,7 @@ def test_datetime_details_aware() -> None:
     date_part, time_part, iso = _datetime_details(
         datetime(2026, 3, 4, 9, 30, tzinfo=UTC)
     )
-    assert date_part is not None and re.fullmatch(r"\d{2}\.\d{2}", date_part)
+    assert date_part == "Mar 4"
     assert time_part is not None and re.fullmatch(r"\d{2}:\d{2}", time_part)
     assert iso is not None and iso.startswith("2026-03-04")
 

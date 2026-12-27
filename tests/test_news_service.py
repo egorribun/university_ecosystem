@@ -453,6 +453,7 @@ class _RecordingNewsRepo:
         limit: int,
         offset: int,
         cursor: object,
+        unnamed_user: str,
     ) -> dict[str, object]:
         self.get_interactions_calls.append(
             {
@@ -461,6 +462,7 @@ class _RecordingNewsRepo:
                 "limit": limit,
                 "offset": offset,
                 "cursor": cursor,
+                "unnamed_user": unnamed_user,
             }
         )
         return {"ok": True}
@@ -679,6 +681,7 @@ async def test_get_interactions_forwards_default_pagination() -> None:
             "limit": 50,
             "offset": 0,
             "cursor": None,
+            "unnamed_user": "User",
         }
     ]
 
@@ -731,6 +734,7 @@ async def test_get_interactions_forwards_the_requested_page() -> None:
             "limit": 7,
             "offset": 3,
             "cursor": cursor,
+            "unnamed_user": "User",
         }
     ]
 

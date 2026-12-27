@@ -77,7 +77,7 @@ async def test_comment_notification_uses_real_profile_name_without_email(
     render_template = news_events.render_notification_template
 
     def _capture_template(_name, payload, *, locale=None):
-        captured.update(payload)
+        captured[locale] = dict(payload)
         return render_template(_name, payload, locale=locale)
 
     monkeypatch.setattr(
@@ -118,8 +118,11 @@ async def test_comment_notification_uses_real_profile_name_without_email(
         event.remove(engine.sync_engine, "before_cursor_execute", _count_profile_reads)
 
     assert result == 1
-    assert captured["user_name"] == expected_name
-    assert user.email not in str(captured["user_name"])
+    # Russian completes "от" with the genitive of the stand-in for a missing name.
+    if locale == "ru" and expected_name == "User":
+        expected_name = "пользователя"
+    assert captured[locale]["user_name"] == expected_name
+    assert user.email not in str(captured)
     create_notifications.assert_awaited_once()
     assert create_notifications.await_args is not None
     body = create_notifications.await_args.kwargs["body"]

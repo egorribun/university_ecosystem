@@ -204,7 +204,7 @@ def test_build_reminder_real_template_ru_locale_and_full_payload(
     }
     assert body_translations == {
         "ru": "Начало: 23.07 · 10:00\nЛекция · ауд. 204 · Prof. Ada · Group-101",
-        "en": "Starts at: 23.07 · 10:00\nLecture · room 204 · Prof. Ada · Group-101",
+        "en": "Starts at: Jul 23 · 10:00\nLecture · room 204 · Prof. Ada · Group-101",
     }
 
 
