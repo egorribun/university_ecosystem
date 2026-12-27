@@ -73691,8 +73691,8 @@ _SLIM_PINS = {
             " 43 7f 1d 92 e2 02 20 b1 4b 86 85 09 01 a2 f8 04"
         ),
         bytes.fromhex(
-            "a3 3c 4f e8 50 66 90 0b fd f8 86 bf 14 11 f9 b8"
-            " 5a 11 12 fb 40 3b 9c c5 c7 9a f1 2c e2 86 fa 5d"
+            "18 27 a7 c6 78 e9 af 4f a5 e8 0f 1a 74 16 df a9"
+            " 4b 92 b1 b7 79 c2 50 0c 2d 40 43 a2 35 65 32 64"
         ),
     ),
     _SLIM_README: (

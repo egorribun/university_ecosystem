@@ -577,7 +577,7 @@ precedence over the unprefixed name.
 | `BACKEND_INTERNAL_URL` | ws-hub upstream URL for internal calls to the backend. | `http://backend:8000` |
 | `BACKEND_SPIFFE_ID` | SPIFFE ID expected for the backend peer. | `spiffe://university.ecosystem/ns/default/sa/app` |
 | `FILE_PROCESSOR_ADDR` | gRPC address of the file-processor service. | `file-processor:50051` |
-| `FILE_PROCESSING_ENABLED` | Gateway: `false` says that the file processor is not deployed. The gateway then does not dial it, `/health/ready` does not wait for it, and `POST /api/v1/files/process/sync` answers `503 {"error":"file_processing_disabled"}`. Compose defaults it to `false` (the launcher's `-Temporal` sets `true`); the Helm chart takes it from `fileProcessor.enabled`. | `true` |
+| `FILE_PROCESSING_ENABLED` | Gateway: `false` says that the file processor is not deployed. The gateway then does not dial it, `/health/ready` does not wait for it, and `POST /api/v1/files/process/sync` answers `503 {"error":"file_processing_disabled"}`. Compose defaults it to `false` (the launcher's `-Temporal` sets `true`); the Helm chart takes it from `fileProcessor.enabled`. When it is `false`, no gRPC client certificate is required; a value that is not a boolean stops the gateway at startup. | `true` |
 | `FILE_PROCESSOR_SPIFFE_ID` | SPIFFE ID expected for the file-processor peer. | `spiffe://university.ecosystem/ns/default/sa/file-processor` |
 | `FILE_PROCESSING_CAPABILITY_SECRET` | Gateway secret that signs file-processing capabilities (`_FILE` supported); minimum strength enforced at startup. | Validated at startup |
 | `WSHUB_URL` | Gateway upstream URL for the ws-hub service. | `http://ws-hub:8081` |
