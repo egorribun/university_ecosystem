@@ -1,8 +1,10 @@
 import {
   cloneElement,
+  createContext,
   createElement,
   isValidElement,
   type ReactNode,
+  useContext,
   useEffect,
   useMemo,
   useState,
@@ -44,6 +46,9 @@ interface RenderedRawNodes {
   source: string
   nodes: ReactNode[]
 }
+
+/** What the sanitizer has returned for one article body, by raw source. */
+const SanitizedSources = createContext(new Map<string, RenderedRawNodes>())
 
 /** Raw elements whose contents the sanitizer drops with the element, so their text is never shown. */
 const DROPPED_RAW_CONTENT_TAGS = new Set([
@@ -172,22 +177,33 @@ function collectArticleHeadings(tokens: readonly Token[]): ArticleHeading[] {
 /**
  * Sanitizes one raw HTML source into React nodes. Null until the sanitizer can run
  * for this exact source; the SSR and hydration render never has nodes.
+ *
+ * A source is sanitized once for the article. When an enclosing tag gets its
+ * element, React mounts everything inside it again, and without the shared
+ * results each level of nesting would sanitize all levels below it once more.
  */
 function useSanitizedRawNodes(source: string): RenderedRawNodes | null {
-  const [rendered, setRendered] = useState<RenderedRawNodes | null>(null)
+  const sanitized = useContext(SanitizedSources)
+  // Only effects add entries, so the server and the hydration render find none.
+  const [rendered, setRendered] = useState(() => sanitized.get(source))
 
   useEffect(() => {
     let active = true
     const render = (): boolean => {
       if (!active) return false
-      try {
-        const fragment = sanitizeArticleFragment(source)
-        if (!fragment) return false
-        setRendered({ source, nodes: articleFragmentToReactNodes(fragment) })
-        return true
-      } catch {
-        return false
+      let result = sanitized.get(source)
+      if (!result) {
+        try {
+          const fragment = sanitizeArticleFragment(source)
+          if (!fragment) return false
+          result = { source, nodes: articleFragmentToReactNodes(fragment) }
+        } catch {
+          return false
+        }
+        sanitized.set(source, result)
       }
+      setRendered(result)
+      return true
     }
 
     if (!render()) {
@@ -199,7 +215,7 @@ function useSanitizedRawNodes(source: string): RenderedRawNodes | null {
     return () => {
       active = false
     }
-  }, [source])
+  }, [source, sanitized])
 
   return rendered?.source === source ? rendered : null
 }
@@ -492,7 +508,12 @@ function MarkdownArticleBody({
   tokens: readonly Token[]
   taskLabels: TaskCheckboxLabels
 }) {
-  return <div className={ARTICLE_CLASS}>{renderBlockTokens(tokens, "article", taskLabels)}</div>
+  const [sanitized] = useState(() => new Map<string, RenderedRawNodes>())
+  return (
+    <SanitizedSources.Provider value={sanitized}>
+      <div className={ARTICLE_CLASS}>{renderBlockTokens(tokens, "article", taskLabels)}</div>
+    </SanitizedSources.Provider>
+  )
 }
 
 export function NewsDetailBody({ content }: NewsDetailBodyProps) {
