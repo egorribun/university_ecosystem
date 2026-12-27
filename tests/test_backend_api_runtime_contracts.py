@@ -993,21 +993,18 @@ def test_record_pool_metrics():
     mock_pool.size.return_value = 10
     mock_pool.checkedout.return_value = 2
     mock_pool.overflow.return_value = 0
-    mock_pool.checkedin.return_value = 8
 
     with (
         patch("app.core.metrics.engine") as mock_engine,
         patch("app.core.metrics._DB_POOL_SIZE") as mock_size,
         patch("app.core.metrics._DB_POOL_CHECKEDOUT") as mock_checkedout,
         patch("app.core.metrics._DB_POOL_OVERFLOW") as mock_overflow,
-        patch("app.core.metrics._DB_POOL_CHECKEDIN") as mock_checkedin,
     ):
         mock_engine.sync_engine.pool = mock_pool
         metrics_core._record_pool_metrics()
         mock_size.set.assert_called_with(10.0)
         mock_checkedout.set.assert_called_with(2.0)
         mock_overflow.set.assert_called_with(0.0)
-        mock_checkedin.set.assert_called_with(8.0)
 
 
 def test_record_system_metrics():
@@ -1324,7 +1321,6 @@ async def test_notify_new_message_bounds_metrics_and_preserves_broadcast_ids() -
                 "sender_presence": statuses[message.sender_id],
             },
         ),
-        patch("app.api.websocket.metrics.record_chat_message") as record_metric,
         patch("app.api.websocket.manager") as mock_manager,
     ):
         mock_manager.broadcast_to_chat = AsyncMock(return_value=1)
@@ -1336,8 +1332,6 @@ async def test_notify_new_message_bounds_metrics_and_preserves_broadcast_ids() -
         ]
 
     assert results == [1, 1]
-    record_metric.assert_has_calls([call(channel="chat"), call(channel="chat")])
-    assert record_metric.call_count == 2
     mock_manager.broadcast_to_chat.assert_has_awaits(
         [
             call(

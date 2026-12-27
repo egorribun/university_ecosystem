@@ -85,37 +85,6 @@ def test_metric_factory_reuses_existing_collectors_and_reraises_unknown_duplicat
     assert metrics._get_or_create_metric(None, "disabled_metric", "doc") is None
 
 
-def test_optional_event_metric_recorders_swallow_backend_errors() -> None:
-    from app.core import metrics
-
-    watch = MagicMock()
-    revocations = MagicMock()
-    denials = MagicMock()
-    for collector in (watch, revocations, denials):
-        collector.labels.side_effect = RuntimeError("metric backend unavailable")
-    with (
-        patch.object(metrics, "_SPICEDB_WATCH_EVENTS", watch),
-        patch.object(metrics, "_WS_HUB_SESSIONS_REVOKED", revocations),
-        patch.object(metrics, "_ABAC_ACCESS_DENIED", denials),
-    ):
-        metrics.record_spicedb_watch_event()
-        metrics.record_ws_hub_session_revoked()
-        metrics.record_abac_access_denied()
-
-    watch.labels.assert_called_once_with(event_type="update")
-    revocations.labels.assert_called_once_with(reason="access_revoked")
-    denials.labels.assert_called_once_with(rule="unknown")
-
-    with (
-        patch.object(metrics, "_SPICEDB_WATCH_EVENTS", None),
-        patch.object(metrics, "_WS_HUB_SESSIONS_REVOKED", None),
-        patch.object(metrics, "_ABAC_ACCESS_DENIED", None),
-    ):
-        assert metrics.record_spicedb_watch_event() is None
-        assert metrics.record_ws_hub_session_revoked() is None
-        assert metrics.record_abac_access_denied() is None
-
-
 def test_metric_recorders_fail_closed_when_prometheus_is_unavailable() -> None:
     from app.core import metrics
 
@@ -125,14 +94,7 @@ def test_metric_recorders_fail_closed_when_prometheus_is_unavailable() -> None:
         "_LOGIN_FAILURE",
         "_NOTIFICATIONS_DELIVERED",
         "_NOTIFICATIONS_FAILED",
-        "_EVENT_REGISTRATIONS",
-        "_ACTIVE_USERS",
-        "_MFA_ADOPTION",
-        "_PRESENCE_EVENTS",
-        "_PRESENCE_THROTTLED",
         "_CSP_REPORTS",
-        "_CHAT_MESSAGES_TOTAL",
-        "_WS_CONNECTIONS_ACTIVE",
         "_CACHE_HITS",
         "_CACHE_MISSES",
         "_CIRCUIT_BREAKER_STATE",
@@ -144,15 +106,7 @@ def test_metric_recorders_fail_closed_when_prometheus_is_unavailable() -> None:
         assert metrics.record_login_failure() is None
         assert metrics.record_notification_delivered("email") is None
         assert metrics.record_notification_failed("email", "timeout") is None
-        assert metrics.record_event_registration() is None
-        assert metrics.set_active_users(1) is None
-        assert metrics.set_mfa_adoption(1) is None
-        assert metrics.record_presence_event("online", "web") is None
-        assert metrics.record_presence_throttled("online", "web") is None
         assert metrics.record_csp_report("blocked") is None
-        assert metrics.record_chat_message("direct") is None
-        assert metrics.inc_ws_connections("/ws") is None
-        assert metrics.dec_ws_connections("/ws") is None
         assert metrics.record_cache_hit() is None
         assert metrics.record_cache_miss() is None
         assert metrics.record_circuit_breaker_state("redis", "open") is None
@@ -206,31 +160,9 @@ def test_metric_recorders_emit_positive_events_and_values() -> None:
         {"type": "email", "reason": "timeout"},
     )
     exercise_labels(
-        "_ACTIVE_USERS",
-        lambda: metrics.set_active_users(3, period="weekly"),
-        {"period": "weekly"},
-        "set",
-        3.0,
-    )
-    exercise_labels(
-        "_PRESENCE_EVENTS",
-        lambda: metrics.record_presence_event("online", "web"),
-        {"state": "online", "source": "web"},
-    )
-    exercise_labels(
-        "_PRESENCE_THROTTLED",
-        lambda: metrics.record_presence_throttled("away", "mobile"),
-        {"state": "away", "source": "mobile"},
-    )
-    exercise_labels(
         "_CSP_REPORTS",
         lambda: metrics.record_csp_report("blocked"),
         {"outcome": "blocked"},
-    )
-    exercise_labels(
-        "_CHAT_MESSAGES_TOTAL",
-        lambda: metrics.record_chat_message("group"),
-        {"channel": "group"},
     )
     exercise_labels(
         "_CACHE_HITS",
@@ -242,25 +174,6 @@ def test_metric_recorders_emit_positive_events_and_values() -> None:
         lambda: metrics.record_cache_miss("memory"),
         {"backend": "memory"},
     )
-
-    event_registrations = MagicMock()
-    with patch.object(metrics, "_EVENT_REGISTRATIONS", event_registrations):
-        metrics.record_event_registration()
-    event_registrations.inc.assert_called_once()
-
-    mfa_adoption = MagicMock()
-    with patch.object(metrics, "_MFA_ADOPTION", mfa_adoption):
-        metrics.set_mfa_adoption(7)
-    mfa_adoption.set.assert_called_once_with(7.0)
-
-    ws_connections = MagicMock()
-    with patch.object(metrics, "_WS_CONNECTIONS_ACTIVE", ws_connections):
-        metrics.inc_ws_connections("/ws")
-        metrics.dec_ws_connections("/ws")
-    assert ws_connections.labels.call_count == 2
-    ws_connections.labels.assert_called_with(path="/ws")
-    ws_connections.labels.return_value.inc.assert_called_once()
-    ws_connections.labels.return_value.dec.assert_called_once()
 
     circuit_state = MagicMock()
     with patch.object(metrics, "_CIRCUIT_BREAKER_STATE", circuit_state):
@@ -697,25 +610,21 @@ def test_record_pool_metrics_handles_complete_partial_and_broken_pools() -> None
         size=lambda: 5,
         checkedout=lambda: 2,
         overflow=lambda: 1,
-        checkedin=lambda: 3,
     )
     engine = SimpleNamespace(sync_engine=SimpleNamespace(pool=pool))
     size = MagicMock()
     checkedout = MagicMock()
     overflow = MagicMock()
-    checkedin = MagicMock()
     with (
         patch.object(metrics, "engine", engine),
         patch.object(metrics, "_DB_POOL_SIZE", size),
         patch.object(metrics, "_DB_POOL_CHECKEDOUT", checkedout),
         patch.object(metrics, "_DB_POOL_OVERFLOW", overflow),
-        patch.object(metrics, "_DB_POOL_CHECKEDIN", checkedin),
     ):
         metrics._record_pool_metrics()
     size.set.assert_called_once_with(5.0)
     checkedout.set.assert_called_once_with(2.0)
     overflow.set.assert_called_once_with(1.0)
-    checkedin.set.assert_called_once_with(3.0)
 
     size.reset_mock()
     with (
@@ -848,29 +757,25 @@ async def test_metrics_endpoint_security_and_success_paths(monkeypatch) -> None:
     monkeypatch.setattr(settings, "metrics_basic_auth_username", "")
     monkeypatch.setattr(settings, "metrics_basic_auth_password", "")
     monkeypatch.setattr(settings, "metrics_allowlist", "10.0.0.0/8")
-    with patch.object(metrics, "_ensure_notification_queue_metrics_registry"):
-        response = await metrics.metrics_endpoint(_request())
+    response = await metrics.metrics_endpoint(_request())
     assert response.status_code == 503
 
     monkeypatch.setattr(settings, "metrics_basic_auth_username", "user")
     monkeypatch.setattr(settings, "metrics_basic_auth_password", "pass")
     monkeypatch.setattr(settings, "metrics_allowlist", "")
-    with patch.object(metrics, "_ensure_notification_queue_metrics_registry"):
-        response = await metrics.metrics_endpoint(_request())
+    response = await metrics.metrics_endpoint(_request())
     assert response.status_code == 401
     assert response.headers["www-authenticate"] == 'Basic realm="Metrics"'
 
     valid = base64.b64encode(b"user:pass").decode()
     monkeypatch.setattr(settings, "metrics_allowlist", "10.0.0.0/8")
-    with patch.object(metrics, "_ensure_notification_queue_metrics_registry"):
-        response = await metrics.metrics_endpoint(
-            _request(headers={"Authorization": f"Basic {valid}"})
-        )
+    response = await metrics.metrics_endpoint(
+        _request(headers={"Authorization": f"Basic {valid}"})
+    )
     assert response.status_code == 403
 
     monkeypatch.setattr(settings, "metrics_allowlist", "")
     with (
-        patch.object(metrics, "_ensure_notification_queue_metrics_registry") as ensure,
         patch.object(
             metrics, "refresh_runtime_metrics", new_callable=AsyncMock
         ) as refresh,
@@ -882,14 +787,10 @@ async def test_metrics_endpoint_security_and_success_paths(monkeypatch) -> None:
     assert response.status_code == 200
     assert response.body == b"metrics"
     assert response.headers["cache-control"] == "no-store"
-    ensure.assert_called_once_with()
     refresh.assert_awaited_once_with()
     generate.assert_called_once_with(metrics.REGISTRY)
 
-    with (
-        patch.object(metrics, "_ensure_notification_queue_metrics_registry"),
-        patch.object(metrics, "REGISTRY", None),
-    ):
+    with patch.object(metrics, "REGISTRY", None):
         with pytest.raises(RuntimeError, match="prometheus-client"):
             await metrics.metrics_endpoint(
                 _request(headers={"Authorization": f"Basic {valid}"})
@@ -1037,10 +938,8 @@ async def test_cache_and_pool_optional_metric_combinations() -> None:
         size=lambda: 1,
         checkedout=lambda: 2,
         overflow=lambda: 3,
-        checkedin=lambda: 4,
     )
     checkedout = MagicMock()
-    checkedin = MagicMock()
     with (
         patch.object(
             metrics,
@@ -1050,11 +949,9 @@ async def test_cache_and_pool_optional_metric_combinations() -> None:
         patch.object(metrics, "_DB_POOL_SIZE", None),
         patch.object(metrics, "_DB_POOL_CHECKEDOUT", checkedout),
         patch.object(metrics, "_DB_POOL_OVERFLOW", None),
-        patch.object(metrics, "_DB_POOL_CHECKEDIN", checkedin),
     ):
         metrics._record_pool_metrics()
     checkedout.set.assert_called_once_with(2.0)
-    checkedin.set.assert_called_once_with(4.0)
 
     size = MagicMock()
     overflow = MagicMock()
@@ -1067,7 +964,6 @@ async def test_cache_and_pool_optional_metric_combinations() -> None:
         patch.object(metrics, "_DB_POOL_SIZE", size),
         patch.object(metrics, "_DB_POOL_CHECKEDOUT", None),
         patch.object(metrics, "_DB_POOL_OVERFLOW", overflow),
-        patch.object(metrics, "_DB_POOL_CHECKEDIN", None),
     ):
         metrics._record_pool_metrics()
     size.set.assert_called_once_with(1.0)
@@ -1075,10 +971,9 @@ async def test_cache_and_pool_optional_metric_combinations() -> None:
 
 
 @pytest.mark.asyncio
-async def test_db_system_and_registry_guard_branches(monkeypatch) -> None:
-    from app.core import metrics, observability
+async def test_db_system_and_credential_guard_branches(monkeypatch) -> None:
+    from app.core import metrics
     from app.core.config import settings
-    from app.services import notification_queue
 
     with (
         patch.object(metrics, "_DB_HEALTH", None),
@@ -1116,64 +1011,6 @@ async def test_db_system_and_registry_guard_branches(monkeypatch) -> None:
     psutil.cpu_percent.assert_called_once_with(interval=None)
     cpu.set.assert_called_once_with(1.0)
 
-    with (
-        patch.object(metrics, "REGISTRY", None),
-        patch.object(observability, "get_notification_queue_metrics") as get_metrics,
-    ):
-        metrics._ensure_notification_queue_metrics_registry()
-    get_metrics.assert_not_called()
-
-    same_registry = object()
-    with (
-        patch.object(metrics, "REGISTRY", same_registry),
-        patch.object(
-            observability,
-            "get_notification_queue_metrics",
-            return_value=SimpleNamespace(registry=same_registry),
-        ) as get_metrics,
-        patch.object(
-            observability,
-            "reinitialize_notification_queue_metrics",
-        ) as reinitialize,
-    ):
-        metrics._ensure_notification_queue_metrics_registry()
-    get_metrics.assert_called_once_with()
-    reinitialize.assert_not_called()
-
-    with (
-        patch.object(metrics, "REGISTRY", object()),
-        patch.object(
-            observability,
-            "get_notification_queue_metrics",
-            side_effect=RuntimeError("metrics not initialized"),
-        ) as get_metrics,
-        patch.object(observability, "reinitialize_notification_queue_metrics") as reset,
-    ):
-        metrics._ensure_notification_queue_metrics_registry()
-    get_metrics.assert_called_once_with()
-    reset.assert_not_called()
-
-    fresh = object()
-    foreign = object()
-    registry = object()
-    with (
-        patch.object(
-            observability,
-            "get_notification_queue_metrics",
-            return_value=SimpleNamespace(registry=foreign),
-        ),
-        patch.object(
-            observability,
-            "reinitialize_notification_queue_metrics",
-            return_value=fresh,
-        ) as reset,
-        patch.object(metrics, "REGISTRY", registry),
-        patch.object(notification_queue, "_queue_metrics", None),
-    ):
-        metrics._ensure_notification_queue_metrics_registry()
-        assert notification_queue._queue_metrics is fresh
-    reset.assert_called_once_with(registry=registry)
-
     app = FastAPI()
     monkeypatch.setattr(settings, "enable_metrics_endpoint", True)
     monkeypatch.setattr(settings, "metrics_basic_auth_username", "")
@@ -1187,7 +1024,7 @@ def test_configure_metrics_credential_and_otel_branches(monkeypatch) -> None:
     from opentelemetry.sdk import metrics as otel_sdk_metrics
     from opentelemetry.sdk import resources as otel_resources
 
-    from app.core import metrics, observability
+    from app.core import metrics
     from app.core.config import settings
 
     monkeypatch.setattr(settings, "enable_metrics_endpoint", True)
@@ -1248,20 +1085,6 @@ def test_configure_metrics_credential_and_otel_branches(monkeypatch) -> None:
         patch.object(
             otel_resources.Resource, "create", side_effect=RuntimeError("otel")
         ),
-    ):
-        metrics.configure_metrics(app)
-    assert app.state._metrics_configured is True
-
-    app = FastAPI()
-    with patch.object(observability, "get_notification_queue_metrics", None):
-        metrics.configure_metrics(app)
-    assert app.state._metrics_configured is True
-
-    app = FastAPI()
-    with patch.object(
-        observability,
-        "get_notification_queue_metrics",
-        side_effect=RuntimeError("not ready"),
     ):
         metrics.configure_metrics(app)
     assert app.state._metrics_configured is True
@@ -1522,16 +1345,6 @@ def test_timed_operations_are_observed_and_failures_counted(
             "_DB_OPERATION_ERRORS",
             lambda: metrics_module.record_db_operation("read", 1.0, success=False),
             "Failed to record db operation error",
-        ),
-        (
-            "_SPICEDB_WATCH_EVENTS",
-            lambda: metrics_module.record_spicedb_watch_event(),
-            "Failed to record SpiceDB watch event",
-        ),
-        (
-            "_WS_HUB_SESSIONS_REVOKED",
-            lambda: metrics_module.record_ws_hub_session_revoked(),
-            "Failed to record ws_hub session revoked",
         ),
     ],
 )
@@ -1878,11 +1691,9 @@ def test_default_label_recorders_use_canonical_defaults() -> None:
     metrics.record_cache_hit()
     metrics.record_login_success()
     metrics.record_login_failure()
-    metrics.set_active_users(9)
 
     for name, labels in counters.items():
         assert _sample(name, **labels) - before[name] == 1.0, name
-    assert _sample("active_users_count", period="daily") == 9.0
 
 
 @pytest.mark.parametrize(

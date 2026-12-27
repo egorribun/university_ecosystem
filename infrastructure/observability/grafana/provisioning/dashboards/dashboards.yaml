@@ -1,0 +1,14 @@
+# Loads the boards of docs/observability/ into Grafana. The JSON files are
+# mounted one by one, so the other files of that directory are not read.
+apiVersion: 1
+
+providers:
+  - name: university-ecosystem
+    orgId: 1
+    folder: University Ecosystem
+    type: file
+    disableDeletion: true
+    allowUiUpdates: false
+    updateIntervalSeconds: 60
+    options:
+      path: /etc/grafana/dashboards

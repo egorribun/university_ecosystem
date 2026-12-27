@@ -5,7 +5,7 @@ from __future__ import annotations
 import uuid
 from datetime import UTC, datetime, timedelta
 from hashlib import sha256
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from sqlalchemy import delete, func, select, true, update
 from sqlalchemy.orm import aliased
@@ -19,9 +19,6 @@ if TYPE_CHECKING:
     from app.services.audit_service import SecureAuditService
 
 logger = get_logger(__name__)
-
-# Global metrics instance for testing/monitoring
-_queue_metrics: Any | None = None
 
 
 class StaleDeadLetterSelectionError(ValueError):

@@ -511,7 +511,6 @@ async def test_websocket_chat_connect_rejected():
             ),
             patch.object(websocket_api.manager, "connect", new=connect),
             patch("app.api.ws.connection_manager.settings") as ws_settings,
-            patch("app.api.websocket.metrics.inc_ws_connections") as inc_connections,
             patch("app.api.websocket._update_last_seen", update_last_seen),
             patch.object(
                 websocket_api.manager, "broadcast_presence", new=broadcast_presence
@@ -526,7 +525,6 @@ async def test_websocket_chat_connect_rejected():
         )
         ws.close.assert_awaited_once_with(code=1008, reason="Connection limit exceeded")
         ws.accept.assert_not_called()
-        inc_connections.assert_not_called()
         update_last_seen.assert_not_awaited()
         broadcast_presence.assert_not_awaited()
         assert active_connections[user.id] == {existing_connection}

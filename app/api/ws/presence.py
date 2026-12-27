@@ -44,11 +44,6 @@ logger = get_logger(__name__)
 
 # ── Constants ─────────────────────────────────────────────────────────────────
 
-PRESENCE_SOURCE_CONNECT = "connect"
-PRESENCE_SOURCE_DISCONNECT = "disconnect"
-PRESENCE_SOURCE_PING = "ping"
-PRESENCE_SOURCE_PUBSUB = "pubsub"
-
 _PRESENCE_INSTANCE_ID = uuid.uuid4().hex
 
 # ── Audience resolution ───────────────────────────────────────────────────────
@@ -286,7 +281,6 @@ async def _handle_presence_pubsub(payload: dict[str, Any]) -> None:
         user_id,
         active,
         last_seen,
-        source=PRESENCE_SOURCE_PUBSUB,
         force=True,
         publish=False,
     )

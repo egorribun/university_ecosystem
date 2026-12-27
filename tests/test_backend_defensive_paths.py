@@ -388,40 +388,13 @@ def test_api_notifications_fetch_rows_helper_exists() -> None:
 
 
 # ---------------------------------------------------------------------------
-# app/core/metrics.py  line 996  — RuntimeError from get_notification_queue_metrics
+# app/core/metrics.py  — configure_metrics without the OTel exporter
 # ---------------------------------------------------------------------------
 
 
-def test_metrics_ensure_notification_queue_metrics_runtime_error() -> None:
-    """_ensure_notification_queue_metrics_registry must return early on RuntimeError (line 996)."""
-    from app.core import observability as obs_mod
-    from app.core.metrics import _ensure_notification_queue_metrics_registry
-
-    with (
-        patch.object(
-            obs_mod,
-            "get_notification_queue_metrics",
-            side_effect=RuntimeError("prometheus not configured"),
-        ) as get_metrics,
-        patch.object(
-            obs_mod, "reinitialize_notification_queue_metrics"
-        ) as reinitialize,
-        patch("app.core.metrics.REGISTRY", new=MagicMock()),
-    ):
-        assert _ensure_notification_queue_metrics_registry() is None
-
-    get_metrics.assert_called_once_with()
-    reinitialize.assert_not_called()
-
-
-# ---------------------------------------------------------------------------
-# app/core/metrics.py  line 1089  — RuntimeError from configure_metrics
-# ---------------------------------------------------------------------------
-
-
-def test_metrics_configure_metrics_runtime_error() -> None:
-    """configure_metrics must swallow RuntimeError from get_notification_queue_metrics (line 1089)."""
-    from app.core import metrics, observability
+def test_metrics_configure_without_otel_exporter_registers_the_route() -> None:
+    """A missing OTel exporter must not stop configure_metrics."""
+    from app.core import metrics
 
     fake_app = MagicMock()
     fake_app.state = SimpleNamespace()
@@ -430,15 +403,9 @@ def test_metrics_configure_metrics_runtime_error() -> None:
             metrics, "settings", SimpleNamespace(enable_metrics_endpoint=False)
         ),
         patch.dict(sys.modules, {"opentelemetry.exporter.prometheus": None}),
-        patch.object(
-            observability,
-            "get_notification_queue_metrics",
-            side_effect=RuntimeError("no prometheus"),
-        ) as get_metrics,
     ):
         assert metrics.configure_metrics(fake_app) is None
 
-    get_metrics.assert_called_once_with()
     fake_app.add_middleware.assert_called_once_with(
         metrics.PrometheusRequestMetricsMiddleware
     )

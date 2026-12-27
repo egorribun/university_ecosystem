@@ -61,8 +61,6 @@ async def test_presence_stays_online_until_last_socket_and_recovers_after_shutdo
             websocket_api, "_update_last_seen", new=AsyncMock(return_value=last_seen)
         ),
         patch("app.api.ws.dispatcher.MessageDispatcher", return_value=object()),
-        patch.object(websocket_api.metrics, "inc_ws_connections"),
-        patch.object(websocket_api.metrics, "dec_ws_connections"),
     ):
         first_task = asyncio.create_task(websocket_api.websocket_chat(socket_one))
         second_task = asyncio.create_task(websocket_api.websocket_chat(socket_two))

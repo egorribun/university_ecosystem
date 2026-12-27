@@ -47,7 +47,6 @@ def test_be_core_019_pool_overflow_clamped_to_zero(
     monkeypatch.setattr(metrics_mod, "_DB_POOL_OVERFLOW", overflow_gauge)
     monkeypatch.setattr(metrics_mod, "_DB_POOL_SIZE", MagicMock())
     monkeypatch.setattr(metrics_mod, "_DB_POOL_CHECKEDOUT", MagicMock())
-    monkeypatch.setattr(metrics_mod, "_DB_POOL_CHECKEDIN", MagicMock())
     metrics_mod._record_pool_metrics()
     overflow_gauge.set.assert_called_once_with(0.0)
 

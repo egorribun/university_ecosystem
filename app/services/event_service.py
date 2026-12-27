@@ -17,7 +17,6 @@ from app.core.exceptions.domain import EntityNotFound
 from app.core.localization import normalize_locale, translate
 from app.core.log_reference import log_reference
 from app.core.logging import get_logger
-from app.core.metrics import record_event_registration
 from app.models import Event
 from app.repositories.unit_of_work import UnitOfWork
 from app.schemas import schemas
@@ -689,7 +688,6 @@ class EventService:
             async with self.uow:
                 await self.uow.commit()
             await events_cache_version.increment()
-            record_event_registration()
             # No domain event covers attendance, so SpiceDB is synced after commit.
             await sync_event_attendee(data.event_id, user_id, attending=True)
         except IntegrityError as exc:
