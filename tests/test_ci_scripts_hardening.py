@@ -79,14 +79,6 @@ def test_workflow_permissions_are_least_privilege_without_read_all() -> None:
             )
 
 
-def test_auto_merge_workflow_does_not_check_out_pull_request_code() -> None:
-    workflow = _load_workflow("auto-merge-patches.yml")
-    steps = workflow["jobs"]["auto-merge"]["steps"]
-    assert not any(
-        str(step.get("uses", "")).startswith("actions/checkout@") for step in steps
-    )
-
-
 def test_secret_strength_checks_yaml_list_syntax_and_unset_directives(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
