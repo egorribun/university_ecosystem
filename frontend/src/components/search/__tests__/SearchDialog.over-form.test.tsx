@@ -10,6 +10,7 @@ import { Dialog, DialogContent } from "@/components/settings"
 import { createI18nInstance } from "@/i18n/config"
 
 type FocusTrapModule = typeof import("focus-trap")
+type RouterModule = typeof import("@tanstack/react-router")
 
 // Keep the real focus-trap stack and keyboard handling; jsdom has no layout.
 vi.mock("focus-trap", async (importOriginal) => {
@@ -30,7 +31,7 @@ vi.mock("framer-motion", async () =>
   (await import("@/tests/helpers/framerMotionMock")).framerMotionMock()
 )
 vi.mock("@tanstack/react-router", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@tanstack/react-router")>()),
+  ...(await importOriginal<RouterModule>()),
   useNavigate: () => vi.fn(),
 }))
 vi.mock("@/api/client", () => ({ default: { get: vi.fn() } }))
