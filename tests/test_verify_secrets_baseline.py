@@ -70,6 +70,7 @@ def _cleanup1212_key(path: pathlib.Path) -> str | None:
         **(globals().get("_CWVDROP_PINS") or {}),
         **(globals().get("_K8SLEFT_PINS") or {}),
         **(globals().get("_JOINED_PINS") or {}),
+        **(globals().get("_STAGEAGE_PINS") or {}),
     }
     if key in sources or key in _CLEANUP1212_RENAMES or key in newer:
         return key
@@ -75494,6 +75495,7 @@ def _k8sleft_source_predecessor(path: str, actual: bytes) -> bytes:
 
 
 def _k8sleft_source_if_current(path: str, actual: bytes) -> bytes:
+    actual = _stageage_source_if_current(path, actual)
     if (
         not isinstance(actual, _ProjectedDigest)
         and path in _K8SLEFT_PINS
@@ -75504,7 +75506,7 @@ def _k8sleft_source_if_current(path: str, actual: bytes) -> bytes:
 
 
 def _k8sleft_live_bytes(path: str) -> bytes:
-    return (_CLEANUP1212_ROOT / path).read_bytes()
+    return _stageage_source_if_current(path, (_CLEANUP1212_ROOT / path).read_bytes())
 
 
 @pytest.mark.parametrize("path", sorted(_K8SLEFT_PINS))
@@ -75606,8 +75608,8 @@ _JOINED_PINS = {
             " f7 4b a7 a1 9e 75 e3 0e a0 1b e7 b1 76 23 18 bd"
         ),
         bytes.fromhex(
-            "9d 39 0d b9 16 80 b9 ab dc 5b f8 fc b3 2c 81 64"
-            " 31 7b 56 07 1a 8e 84 40 9e 2f dc 59 69 6b 24 e3"
+            "50 0a 91 eb 1d bb 63 80 26 2f 8a e2 82 cf 37 79"
+            " 4d 03 70 38 74 ee b5 49 84 a2 47 f9 26 1f 00 3f"
         ),
     ),
 }
@@ -75627,8 +75629,8 @@ _JOINED_HUNKS = {
         " ec"
     ),
     _JOINED_ADR: bytes.fromhex(
-        "78 da 8b 8e 36 31 b4 b4 d0 31 d1 89 8e 8d d5 89 36 31 31 33 d5 31 b6 04"
-        " 71 62 01 58 ef 06 be"
+        "78 da 8b 8e 36 31 b4 b4 d0 31 d1 89 8e 8d d5 89 36 31 31 33 d5 31 01 73"
+        " 62 01 58 d8 06 ba"
     ),
 }
 
@@ -75739,3 +75741,206 @@ def test_joined_rebinds_only_the_workflow_contract() -> None:
         **prior["identity"],
         "hashed_secret_bytes": _nov15_identity(contract),
     }
+
+
+# Production takes back the 72 hour limit on the staging run, read from the
+# GitHub jobs API. The workflow is a companion of three reviewed Semgrep rows,
+# so its digest and record 476 are rebound one to one; no identity is added.
+_STAGEAGE_DEPLOY = ".github/workflows/deploy.yml"
+_STAGEAGE_POLICY = "quality/security-false-positive-dispositions.json"
+_STAGEAGE_LEDGER = "quality/semgrep-dispositions.json"
+# path -> (exact predecessor digest, exact current digest)
+_STAGEAGE_PINS = {
+    _STAGEAGE_DEPLOY: (
+        bytes.fromhex(
+            "f2 e0 48 92 4d 35 73 05 d7 e8 50 16 d7 7e fb 14"
+            " f4 a3 cc 38 c9 fc 72 b2 05 50 a5 1f 77 4a a8 e4"
+        ),
+        bytes.fromhex(
+            "08 f5 38 a3 52 3f 76 0c f3 eb af 88 5f d0 34 fc"
+            " d7 fc 63 02 b2 b6 ad ce d4 02 ce 74 2c 41 68 49"
+        ),
+    ),
+    _STAGEAGE_POLICY: (
+        bytes.fromhex(
+            "53 f9 eb bf ba 3d 41 42 20 03 e4 7d f6 72 49 eb"
+            " 1d 6a 0a cf da 7a 9b 86 eb e7 04 72 4a 28 89 09"
+        ),
+        bytes.fromhex(
+            "ce c4 80 fd ac 1c a1 28 14 d7 54 cc 17 77 c0 99"
+            " 46 4f 27 32 08 58 a1 c6 2d 05 61 46 99 3d ec cb"
+        ),
+    ),
+    _STAGEAGE_LEDGER: (
+        bytes.fromhex(
+            "93 d0 c5 fa 21 9f d6 96 05 e0 a4 43 d9 a3 5e fc"
+            " 33 98 f6 b7 15 4e 0c e3 49 e5 f2 58 14 55 fd c3"
+        ),
+        bytes.fromhex(
+            "f3 85 9e e5 0c e7 fa 32 d3 bb 50 a8 ec c2 76 3d"
+            " ee a0 c8 fe 02 57 3c 10 87 2e ca f1 b2 2b d8 e9"
+        ),
+    ),
+}
+# path -> zlib JSON list of [live start, live count, predecessor lines]
+_STAGEAGE_HUNKS = {
+    _STAGEAGE_DEPLOY: bytes.fromhex(
+        "78 da 8b 8e 36 31 30 d6 31 34 d2 89 8e 8d 8d 05 00 17 30 03 7b"
+    ),
+    _STAGEAGE_POLICY: bytes.fromhex(
+        "78 da 8d 53 4d 73 9b 30 10 fd 2b 3b 3e 25 33 20 1b f9 3b 39 f5 d6 63 a7"
+        " e9 cd f6 78 64 69 01 35 20 a9 92 b0 c3 bf ef 82 1b 3b d6 a9 5c 40 fb f1"
+        " f4 f6 bd 65 b7 2b 56 c5 66 9b 15 d9 6e 02 e3 b3 9f e0 59 2b 34 12 f7 93"
+        " 17 3a fd e8 4e 8d 96 f0 f6 fd 5b ce 97 2b 08 b6 f3 12 73 6d 22 56 5e c7"
+        " 1e a4 6d 9d 30 da 1a 70 da 80 88 f0 a7 13 0d 25 a6 01 db ca a3 cb 95 0e"
+        " ce 06 1d a9 24 b0 df c1 9a 17 ce 97 50 5a 0f ac d2 b1 ee 4e d3 8b f5 ef"
+        " 65 63 2f 61 aa d0 35 b6 67 7d db 64 a0 50 36 c2 a3 82 53 0f 6f 57 2c f8"
+        " 82 f5 14 9e 1f 40 82 f4 da c5 30 3d d3 ed 4a 44 3c b6 a5 38 86 d6 be e3"
+        " d1 89 58 33 d7 c3 93 eb 63 6d 0d 6b 84 a9 58 40 d9 0d 03 30 d1 29 1d 99"
+        " a2 18 7a db 85 3c 74 27 e7 ad c4 10 f2 2e 60 1e c5 30 ab ca d1 9c 73 e1"
+        " ab f0 ff 95 cf 0c 7e d5 08 f8 21 64 04 92 04 bd 68 a0 15 51 d6 18 20 52"
+        " 86 08 78 34 91 62 a4 dc 55 58 1a 36 52 56 18 05 3a 80 bb 6a 7f 17 bb c5"
+        " 28 68 38 91 81 b1 11 24 a9 43 fd fa 0a 8b 9e 3e 5e 6f 17 d9 56 47 62 c3"
+        " e0 27 9e 6c 47 78 d6 20 44 3b be c8 2c 3e e3 ab bc e0 39 5f 03 25 d1 8f"
+        " 84 6e 41 0e c2 d1 68 a4 e5 a8 f1 b9 60 05 88 32 fe 2b bb ba 04 9f b6 01"
+        " 39 d3 08 49 4e 0d c9 52 63 a3 40 a2 8f ba d4 52 0c 56 41 45 ec e0 42 3e"
+        " 8d 15 21 8a 4a 9b 0a 3e f7 6c 4c bf 12 8a a0 e5 c8 80 7a b0 b2 be cf ee"
+        " 1c 06 3f 47 4d f0 c3 69 df 03 ad 05 b1 96 f5 e0 84 62 fb 49 36 39 1c b2"
+        " 61 93 b7 f3 6c 7e db e4 e1 d9 2e 32 ca de cf c5 8a 3f 06 f8 bc 48 2a 78"
+        " d2 b2 9c 25 05 b3 f5 63 60 93 9c f9 22 85 9c 6f ee 0c d7 59 b1 78 a0 c8"
+        " 39 4f cb b7 09 20 4f 02 03 ca 43 60 9d 70 be dd c7 0b fe e5 df 1e 7b 97"
+        " 29 5d be 4c 03 73 ea 3e fc 05 a4 b7 34 bb"
+    ),
+    _STAGEAGE_LEDGER: bytes.fromhex(
+        "78 da bd cd 31 12 c4 20 08 40 d1 ab 64 a8 2d 10 21 90 bd 8a 5a 10 95 49"
+        " 9f fb cf 64 ab bd c1 e6 57 bf 7b b5 12 71 ca a9 c2 f6 ab c1 7d 39 c9 de"
+        " e0 f3 fd a0 85 6c 07 f1 2c a2 05 65 ea 32 c1 bc 4f d5 15 67 e6 60 2f 63"
+        " 14 1b 47 0c a5 93 50 04 5d 72 a8 b2 bb 2d 6e 00 bd a7 4a 42 af 30 86 ff"
+        " 67 fa 03 fc a6 4d 4c"
+    ),
+}
+
+
+def _stageage_source_predecessor(path: str, actual: bytes) -> bytes:
+    pins = _STAGEAGE_PINS.get(path)
+    if isinstance(actual, _ProjectedDigest) or pins is None:
+        return actual
+    previous, current = pins
+    digest = hashlib.sha256(actual).digest()
+    if digest == previous:
+        return actual
+    message = f"conditional disposition source file SHA-256 changed: {path}"
+    assert digest == current, message
+    lines = actual.decode("utf-8").split("\n")
+    hunks = json.loads(zlib.decompress(_STAGEAGE_HUNKS[path]))
+    for start, count, predecessor_lines in sorted(hunks, reverse=True):
+        lines[start : start + count] = predecessor_lines
+    restored = "\n".join(lines).encode("utf-8")
+    assert hashlib.sha256(restored).digest() == previous, message
+    return restored
+
+
+def _stageage_source_if_current(path: str, actual: bytes) -> bytes:
+    if (
+        not isinstance(actual, _ProjectedDigest)
+        and path in _STAGEAGE_PINS
+        and hashlib.sha256(actual).digest() == _STAGEAGE_PINS[path][1]
+    ):
+        return _stageage_source_predecessor(path, actual)
+    return actual
+
+
+def _stageage_live_bytes(path: str) -> bytes:
+    return (_CLEANUP1212_ROOT / path).read_bytes()
+
+
+@pytest.mark.parametrize("path", sorted(_STAGEAGE_PINS))
+def test_stageage_restores_the_exact_predecessor(path: str) -> None:
+    previous, current = _STAGEAGE_PINS[path]
+    live = _stageage_live_bytes(path)
+    assert hashlib.sha256(live).digest() == current
+    restored = _stageage_source_predecessor(path, live)
+    assert hashlib.sha256(restored).digest() == previous
+    assert _stageage_source_predecessor(path, restored) == restored
+    assert _stageage_source_if_current(path, live) == restored
+    assert _stageage_source_if_current(path, restored) == restored
+    # An unknown generation passes through to the older layers unchanged.
+    assert _stageage_source_if_current(path, live + b"\n") == live + b"\n"
+    # The layers below see the generation they pinned.
+    assert _k8sleft_source_if_current(path, live) == _k8sleft_source_if_current(
+        path, restored
+    )
+
+
+@pytest.mark.parametrize("path", sorted(_STAGEAGE_PINS))
+def test_stageage_rejects_an_unreviewed_edit(
+    path: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    changed = _stageage_live_bytes(path) + b"\n"
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _stageage_source_predecessor(path, changed)
+    previous, _current = _STAGEAGE_PINS[path]
+    # Pin the edited bytes as current so only the restored digest decides.
+    monkeypatch.setitem(
+        _STAGEAGE_PINS, path, (previous, hashlib.sha256(changed).digest())
+    )
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _stageage_source_predecessor(path, changed)
+
+
+def test_stageage_leaves_other_sources_alone() -> None:
+    assert _stageage_source_predecessor("unrelated", b"same") == b"same"
+    assert _stageage_source_if_current("unrelated", b"same") == b"same"
+
+
+def _stageage_documents(path: str) -> tuple[Any, Any]:
+    live = _stageage_live_bytes(path)
+    return (
+        json.loads(_stageage_source_predecessor(path, live)),
+        json.loads(live),
+    )
+
+
+def test_stageage_rebinds_one_companion_record() -> None:
+    previous, live = (
+        document["records"] for document in _stageage_documents(_STAGEAGE_POLICY)
+    )
+    changed = [
+        index
+        for index, (before, after) in enumerate(zip(previous, live, strict=True))
+        if before != after
+    ]
+    assert changed == [476]
+    old, new = previous[476], live[476]
+    for row, digest in zip((old, new), _STAGEAGE_PINS[_STAGEAGE_DEPLOY], strict=True):
+        assert row["identity"]["path"] == _STAGEAGE_LEDGER
+        assert row["identity"]["hashed_secret_bytes"] == _nov15_identity(digest.hex())
+    assert {key for key in old if old[key] != new[key]} == {"evidence", "identity"}
+    assert new["evidence"].startswith(old["evidence"])
+
+
+def test_stageage_ledger_changes_only_the_workflow_digest() -> None:
+    previous, live = (
+        document["dispositions"] for document in _stageage_documents(_STAGEAGE_LEDGER)
+    )
+    rebound = 0
+    for before, after in zip(previous, live, strict=True):
+        assert {key for key in before if before[key] != after[key]} <= {"companions"}
+        for old, new in zip(before["companions"], after["companions"], strict=True):
+            if old != new:
+                assert old["path"] == new["path"] == _STAGEAGE_DEPLOY
+                assert [old["sha256"], new["sha256"]] == [
+                    digest.hex() for digest in _STAGEAGE_PINS[_STAGEAGE_DEPLOY]
+                ]
+                rebound += 1
+    assert rebound == 3
+
+
+def test_stageage_only_adds_the_age_check_to_the_workflow() -> None:
+    live = _stageage_live_bytes(_STAGEAGE_DEPLOY)
+    before = _stageage_source_predecessor(_STAGEAGE_DEPLOY, live).split(b"\n")
+    after = live.split(b"\n")
+    start = next(n for n, line in enumerate(after) if b"at most 72 hours old" in line)
+    added = len(after) - len(before)
+    assert added == 12
+    assert after[:start] + after[start + added :] == before

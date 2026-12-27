@@ -4476,7 +4476,7 @@ approval for v1.1; reason, category, approval date and expiry are unchanged. The
 reviewed context of the i18n scanner finding moves from lines 561-565 to 555-559
 with the same digest. The newest layer in
 `tests/test_verify_secrets_baseline.py` restores the exact predecessor bytes of
-the bound files and of both ledgers. The inventory remains 242 baseline
+the bound files and of both ledgers. The inventory remains 238 baseline
 identities, 524 dispositions, 27 Gitleaks fingerprints and 15 Semgrep rows. This
 record adds no identity and is not scanner, hosted-check or release evidence.
 
@@ -4487,8 +4487,11 @@ record adds no identity and is not scanner, hosted-check or release evidence.
 The owner removed the field Core Web Vitals certification workflow together with
 the production condition that required its certificate. A production run of
 `deploy.yml` now names the successful staging run of the same commit and images,
-and repeats the staging-run checks the certification made; the field verdict and
-its 72 hour age limit are gone with the certificate. The export endpoint, its
+and repeats the staging-run checks the certification made. The 72 hour age limit
+stays: production refuses a `Deploy to staging` job of the named run and attempt
+that did not succeed or completed more than 259200 seconds before the check,
+measured by the completion time the GitHub jobs API records, not by an uploaded
+file. The field verdict is gone with the certificate. The export endpoint, its
 GitHub OIDC policy and its gateway exemption went with the workflow. Collection of
 field data is unchanged and now has no reader.
 
@@ -4496,8 +4499,10 @@ field data is unchanged and now has no reader.
 are companions of the three reviewed Semgrep rows of the MFA smoke path
 validator, so their digests and the identities of their two policy records (476
 and 496) are rebound one to one under the 2026-12-22 approval for v1.1; reason,
-category, approval date and expiry are unchanged. The newest layer in
+category, approval date and expiry are unchanged. Restoring the age limit changed
+`deploy.yml` once more, so record 476 is rebound one to one a second time under
+the same approval. The newest layer in
 `tests/test_verify_secrets_baseline.py` restores the exact predecessor bytes of
-the bound files and of both ledgers. The inventory remains 242 baseline
+the bound files and of both ledgers. The inventory remains 238 baseline
 identities, 524 dispositions, 27 Gitleaks fingerprints and 15 Semgrep rows. This
 record adds no identity and is not scanner, hosted-check or release evidence.

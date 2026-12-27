@@ -401,6 +401,18 @@ jobs:
              .event == "workflow_dispatch" and .head_branch == "main" and
              .path == ".github/workflows/deploy.yml"' \
             artifacts/staging-evidence/provenance/staging-run.json >/dev/null
+          # The staging deployment may be at most 72 hours old, by the completion
+          # time GitHub records for that job of the named run and attempt.
+          gh api --paginate --slurp \
+            -H "Accept: application/vnd.github+json" \
+            -H "X-GitHub-Api-Version: 2022-11-28" \
+            "repos/$GITHUB_REPOSITORY/actions/runs/$STAGING_RUN_ID/attempts/$STAGING_RUN_ATTEMPT/jobs?per_page=100" \
+            > artifacts/staging-evidence/provenance/staging-job-pages.json
+          python scripts/quality/validate_release_artifact_evidence.py \
+            --pages artifacts/staging-evidence/provenance/staging-job-pages.json \
+            --expected-job "Deploy to staging" \
+            --now-epoch "$(date -u +%s)" \
+            --max-age-seconds 259200
           gh api --paginate --slurp \
             -H "Accept: application/vnd.github+json" \
             -H "X-GitHub-Api-Version: 2022-11-28" \

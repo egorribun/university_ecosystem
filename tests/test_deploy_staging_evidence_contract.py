@@ -1,7 +1,14 @@
 from __future__ import annotations
 
+import json
+import os
+import shutil
+import subprocess
+import sys
+from datetime import UTC, datetime
 from pathlib import Path
 
+import pytest
 import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -125,3 +132,254 @@ def test_production_deploy_requires_exact_staging_evidence() -> None:
         ".workflow_run_attempt == $run_attempt",
     ):
         assert invariant in validate_script
+
+
+def test_production_reads_the_staging_job_age_from_github() -> None:
+    deploy = _load(DEPLOY_WORKFLOW)["jobs"]["deploy"]
+    # The job listing names the staging job by the rendered job name.
+    assert deploy["name"] == "Deploy to ${{ inputs.environment }}"
+    assert deploy["permissions"] == {
+        "contents": "read",
+        "actions": "read",
+        "deployments": "write",
+        "id-token": "write",
+    }
+    verify = _step(deploy, "Verify production staging deployment run")
+    assert verify["env"] == {
+        "GH_TOKEN": "${{ github.token }}",
+        "RELEASE_SHA": "${{ inputs.release-sha }}",
+        "FRONTEND_IMAGE_DIGEST": "${{ needs.resolve-images.outputs.frontend-digest }}",
+        "STAGING_RUN_ID": "${{ inputs.staging-deploy-run-id }}",
+        "STAGING_RUN_ATTEMPT": "${{ inputs.staging-deploy-run-attempt }}",
+    }
+    script = verify["run"]
+    for invariant in (
+        "actions/runs/$STAGING_RUN_ID/attempts/$STAGING_RUN_ATTEMPT/jobs?per_page=100",
+        '--expected-job "Deploy to staging"',
+        '--now-epoch "$(date -u +%s)"',
+        "--max-age-seconds 259200",
+    ):
+        assert invariant in script
+    validate = _step(deploy, "Validate production staging evidence")
+    assert validate["env"] == {
+        "RELEASE_SHA": "${{ inputs.release-sha }}",
+        "FRONTEND_IMAGE_DIGEST": "${{ needs.resolve-images.outputs.frontend-digest }}",
+        "IMAGE_MANIFEST_SHA256": "${{ needs.resolve-images.outputs.manifest-sha256 }}",
+        "IMAGE_BUILD_RUN_ID": "${{ inputs.image-build-run-id }}",
+        "IMAGE_BUILD_RUN_ATTEMPT": "${{ inputs.image-build-run-attempt }}",
+        "STAGING_RUN_ID": "${{ inputs.staging-deploy-run-id }}",
+        "STAGING_RUN_ATTEMPT": "${{ inputs.staging-deploy-run-attempt }}",
+    }
+
+
+# The real step script runs; only its outside world is replaced. The clock is
+# fixed so both sides of the limit are exact, and jq is replaced only on a
+# machine without it, by the one filter this step runs.
+_STUBS = r"""
+gh() {
+  printf '%s\n' "$*" >> "$STUB_LOG"
+  local argument endpoint=""
+  for argument in "$@"; do
+    case "$argument" in repos/*) endpoint="$argument" ;; esac
+  done
+  case "$endpoint" in
+    repos/o/r/actions/runs/7) cat "$STUB_FILES/run.json" ;;
+    repos/o/r/actions/runs/7/attempts/*/jobs\?per_page=100)
+      endpoint="${endpoint%/jobs*}"
+      cat "$STUB_FILES/jobs-${endpoint##*/}.json"
+      ;;
+    repos/o/r/actions/runs/7/artifacts\?per_page=100)
+      cat "$STUB_FILES/artifacts.json"
+      ;;
+    *)
+      echo "unexpected call: $*" >&2
+      return 2
+      ;;
+  esac
+}
+date() {
+  if [ "$*" = "-u +%s" ]; then
+    echo "$STUB_NOW"
+  else
+    echo "unexpected date call: $*" >&2
+    return 2
+  fi
+}
+python() { "$STUB_PYTHON" "$@"; }
+if ! command -v jq >/dev/null 2>&1; then
+  jq() { "$STUB_PYTHON" "$STUB_FILES/jq.py" "$@"; }
+fi
+"""
+_JQ_STAND_IN = """
+import json
+import sys
+
+arguments = sys.argv[1:]
+assert arguments[:3] == ["--exit-status", "--arg", "sha"], arguments
+assert arguments[4:6] == ["--argjson", "attempt"], arguments
+with open(arguments[-1], encoding="utf-8") as handle:
+    run = json.load(handle)
+expected = {
+    "head_sha": arguments[3],
+    "conclusion": "success",
+    "run_attempt": int(arguments[6]),
+    "event": "workflow_dispatch",
+    "head_branch": "main",
+    "path": ".github/workflows/deploy.yml",
+}
+sys.exit(0 if all(run.get(key) == value for key, value in expected.items()) else 1)
+"""
+_SHA = "a" * 40
+_NOW = 1_800_000_000
+_LIMIT = 259_200
+
+
+def _bash() -> str:
+    if os.name == "nt":
+        git = shutil.which("git")
+        if git:
+            git_dir = Path(git).resolve().parent
+            for candidate in (git_dir / "bash.exe", git_dir.parent / "bin/bash.exe"):
+                if candidate.is_file():
+                    return str(candidate)
+    executable = shutil.which("bash")
+    if not executable:
+        pytest.fail("Bash is required to execute the production step body")
+    return executable
+
+
+def _staging_job(age: int = 60, **overrides: object) -> dict[str, object]:
+    completed = datetime.fromtimestamp(_NOW - age, UTC)
+    return {
+        "name": "Deploy to staging",
+        "conclusion": "success",
+        "completed_at": completed.strftime("%Y-%m-%dT%H:%M:%SZ"),
+        **overrides,
+    }
+
+
+def _verify_staging(
+    tmp_path: Path, jobs: dict[int, list[dict[str, object]]], *, attempt: int = 1
+) -> tuple[subprocess.CompletedProcess[str], list[str]]:
+    work = tmp_path / "work"
+    validator = "scripts/quality/validate_release_artifact_evidence.py"
+    (work / validator).parent.mkdir(parents=True)
+    shutil.copy(ROOT / validator, work / validator)
+    served = tmp_path / "served"
+    served.mkdir()
+    run = {
+        "head_sha": _SHA,
+        "conclusion": "success",
+        "run_attempt": attempt,
+        "event": "workflow_dispatch",
+        "head_branch": "main",
+        "path": ".github/workflows/deploy.yml",
+    }
+    artifact = {
+        "id": 1,
+        "name": f"staging-deployment-{_SHA}-attempt-{attempt}",
+        "expired": False,
+    }
+    documents: dict[str, object] = {
+        "run.json": run,
+        "artifacts.json": [{"total_count": 1, "artifacts": [artifact]}],
+    }
+    for number, listed in jobs.items():
+        documents[f"jobs-{number}.json"] = [
+            {"total_count": len(listed), "jobs": listed}
+        ]
+    for name, document in documents.items():
+        (served / name).write_text(json.dumps(document), encoding="utf-8")
+    (served / "jq.py").write_text(_JQ_STAND_IN, encoding="utf-8")
+    deploy = _load(DEPLOY_WORKFLOW)["jobs"]["deploy"]
+    step = _step(deploy, "Verify production staging deployment run")
+    (work / "step.sh").write_text(_STUBS + step["run"], encoding="utf-8", newline="\n")
+    log = tmp_path / "gh.log"
+    log.write_text("", encoding="utf-8")
+    environment = {
+        **os.environ,
+        "GH_TOKEN": "token",
+        "GITHUB_REPOSITORY": "o/r",
+        "RELEASE_SHA": _SHA,
+        "FRONTEND_IMAGE_DIGEST": "sha256:" + "b" * 64,
+        "STAGING_RUN_ID": "7",
+        "STAGING_RUN_ATTEMPT": str(attempt),
+        "STUB_FILES": served.as_posix(),
+        "STUB_LOG": log.as_posix(),
+        "STUB_NOW": str(_NOW),
+        "STUB_PYTHON": Path(sys.executable).as_posix(),
+    }
+    completed = subprocess.run(  # noqa: S603  # bash runs the tracked step body
+        [_bash(), "--noprofile", "--norc", "-eo", "pipefail", "step.sh"],
+        cwd=work,
+        env=environment,
+        capture_output=True,
+        text=True,
+        timeout=120,
+        check=False,
+    )
+    return completed, log.read_text(encoding="utf-8").splitlines()
+
+
+@pytest.mark.parametrize("age", [0, 60, _LIMIT])
+def test_production_step_accepts_a_staging_job_within_72_hours(
+    tmp_path: Path, age: int
+) -> None:
+    completed, calls = _verify_staging(tmp_path, {1: [_staging_job(age)]})
+
+    assert completed.returncode == 0, completed.stderr
+    assert f"completed {age} seconds ago" in completed.stdout
+    assert any(call.endswith("/runs/7/artifacts?per_page=100") for call in calls)
+
+
+@pytest.mark.parametrize(
+    ("jobs", "reason"),
+    [
+        ([_staging_job(_LIMIT + 1)], "the limit is 259200"),
+        ([_staging_job(-1)], "completed in the future"),
+        ([_staging_job(completed_at=None)], "has no completion time"),
+        ([{"name": "Deploy to staging", "conclusion": "success"}], "no completion"),
+        ([_staging_job(conclusion="failure")], "did not succeed"),
+        ([_staging_job(conclusion=None)], "did not succeed"),
+        ([], "found 0"),
+        ([_staging_job(name="Deploy to production")], "found 0"),
+        ([_staging_job(), _staging_job()], "found 2"),
+    ],
+    ids=[
+        "one-second-over",
+        "future",
+        "null-time",
+        "missing-time",
+        "failed-job",
+        "unfinished-job",
+        "no-job",
+        "other-job",
+        "two-jobs",
+    ],
+)
+def test_production_step_refuses_the_staging_job(
+    tmp_path: Path, jobs: list[dict[str, object]], reason: str
+) -> None:
+    completed, calls = _verify_staging(tmp_path, {1: jobs})
+
+    assert completed.returncode != 0
+    assert reason in completed.stderr
+    # The step stops before it looks at the uploaded evidence.
+    assert not any("/artifacts" in call for call in calls)
+
+
+@pytest.mark.parametrize(
+    ("first_age", "second_age"), [(_LIMIT + 1, 60), (60, _LIMIT + 1)]
+)
+def test_production_step_ages_the_requested_attempt(
+    tmp_path: Path, first_age: int, second_age: int
+) -> None:
+    completed, calls = _verify_staging(
+        tmp_path,
+        {1: [_staging_job(first_age)], 2: [_staging_job(second_age)]},
+        attempt=2,
+    )
+
+    assert (completed.returncode == 0) == (second_age <= _LIMIT), completed.stderr
+    assert any("/runs/7/attempts/2/jobs?" in call for call in calls)
+    assert not any("/attempts/1/" in call for call in calls)
