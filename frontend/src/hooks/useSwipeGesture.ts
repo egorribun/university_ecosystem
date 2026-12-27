@@ -14,8 +14,6 @@ interface SwipeGestureOptions {
 interface SwipeGestureResult {
   /** Current drag offset in px (0 when not dragging) */
   dragOffset: number
-  /** Whether currently dragging */
-  isDragging: boolean
   /** Event handlers to spread on the swipeable element */
   handlers: {
     onTouchStart: (e: React.TouchEvent) => void
@@ -113,7 +111,6 @@ export function useSwipeGesture({
 
   return {
     dragOffset,
-    isDragging,
     handlers: { onTouchStart, onTouchMove, onTouchEnd, onTouchCancel },
   }
 }

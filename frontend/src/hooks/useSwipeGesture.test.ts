@@ -39,7 +39,6 @@ describe("useSwipeGesture — disabled", () => {
     })
 
     expect(result.current.dragOffset).toBe(0)
-    expect(result.current.isDragging).toBe(false)
     expect(onSwipeClose).not.toHaveBeenCalled()
   })
 })
@@ -58,7 +57,6 @@ describe("useSwipeGesture — direction='right'", () => {
     act(() => {
       result.current.handlers.onTouchStart(touch(100))
     })
-    expect(result.current.isDragging).toBe(true)
 
     act(() => {
       result.current.handlers.onTouchMove(touch(150))
@@ -112,7 +110,6 @@ describe("useSwipeGesture — direction='right'", () => {
     })
     expect(onSwipeClose).toHaveBeenCalledOnce()
     expect(result.current.dragOffset).toBe(0)
-    expect(result.current.isDragging).toBe(false)
   })
 
   it("does not fire below threshold; just resets", () => {
@@ -200,7 +197,11 @@ describe("useSwipeGesture — empty touches list", () => {
         touches: [],
       } as unknown as React.TouchEvent)
     })
-    expect(result.current.isDragging).toBe(false)
+    act(() => {
+      result.current.handlers.onTouchMove(touch(200))
+    })
+    expect(result.current.dragOffset).toBe(0)
+    expect(onSwipeClose).not.toHaveBeenCalled()
   })
 
   it("ignores touchMove with no touches after dragging starts", () => {
@@ -217,7 +218,10 @@ describe("useSwipeGesture — empty touches list", () => {
     })
 
     expect(result.current.dragOffset).toBe(0)
-    expect(result.current.isDragging).toBe(true)
+    act(() => {
+      result.current.handlers.onTouchMove(touch(200))
+    })
+    expect(result.current.dragOffset).toBe(100)
   })
 })
 
@@ -242,7 +246,6 @@ describe("useSwipeGesture — returning to the starting point", () => {
       act(() => result.current.handlers.onTouchEnd(touch()))
 
       expect(onSwipeClose).not.toHaveBeenCalled()
-      expect(result.current.isDragging).toBe(false)
     }
   )
 })
@@ -259,16 +262,13 @@ describe("useSwipeGesture — cancellation when disabled", () => {
     act(() => result.current.handlers.onTouchStart(touch(0)))
     act(() => result.current.handlers.onTouchMove(touch(120)))
     expect(result.current.dragOffset).toBe(120)
-    expect(result.current.isDragging).toBe(true)
 
     // Closing the drawer can disable the hook without delivering touchend.
     rerender({ enabled: false })
     expect(result.current.dragOffset).toBe(0)
-    expect(result.current.isDragging).toBe(false)
 
     rerender({ enabled: true })
     expect(result.current.dragOffset).toBe(0)
-    expect(result.current.isDragging).toBe(false)
     expect(onSwipeClose).not.toHaveBeenCalled()
   })
 })
@@ -295,7 +295,6 @@ describe("useSwipeGesture: reversing past the starting point", () => {
       act(() => result.current.handlers.onTouchEnd(touch()))
       expect(onSwipeClose).not.toHaveBeenCalled()
       expect(result.current.dragOffset).toBe(0)
-      expect(result.current.isDragging).toBe(false)
     }
   )
 })
@@ -304,7 +303,7 @@ describe("useSwipeGesture — browser cancellation", () => {
   it.each(["left", "right"] as const)("resets a cancelled %s drag without closing", (direction) => {
     const onSwipeClose = vi.fn()
     function Drawer() {
-      const { handlers, dragOffset, isDragging } = useSwipeGesture({
+      const { handlers, dragOffset } = useSwipeGesture({
         direction,
         onSwipeClose,
         enabled: true,
@@ -313,7 +312,6 @@ describe("useSwipeGesture — browser cancellation", () => {
         ...handlers,
         "data-testid": "drawer",
         "data-offset": dragOffset,
-        "data-dragging": String(isDragging),
       })
     }
     render(createElement(Drawer))
@@ -326,7 +324,6 @@ describe("useSwipeGesture — browser cancellation", () => {
     expect(Math.abs(Number(drawer.dataset.offset))).toBe(120)
     fireEvent.touchCancel(drawer)
     expect(drawer.dataset.offset).toBe("0")
-    expect(drawer.dataset.dragging).toBe("false")
     expect(onSwipeClose).not.toHaveBeenCalled()
 
     fireEvent.touchMove(drawer, moved)
@@ -339,7 +336,6 @@ describe("useSwipeGesture — browser cancellation", () => {
     fireEvent.touchEnd(drawer, { touches: [] })
     expect(onSwipeClose).toHaveBeenCalledOnce()
     expect(drawer.dataset.offset).toBe("0")
-    expect(drawer.dataset.dragging).toBe("false")
   })
 })
 
@@ -349,7 +345,7 @@ describe("useSwipeGesture — multi-touch", () => {
     (phase) => {
       const onSwipeClose = vi.fn()
       function Drawer() {
-        const { handlers, dragOffset, isDragging } = useSwipeGesture({
+        const { handlers, dragOffset } = useSwipeGesture({
           direction: "right",
           onSwipeClose,
           enabled: true,
@@ -358,7 +354,6 @@ describe("useSwipeGesture — multi-touch", () => {
           ...handlers,
           "data-testid": "drawer",
           "data-offset": dragOffset,
-          "data-dragging": String(isDragging),
         })
       }
       render(createElement(Drawer))
@@ -380,7 +375,6 @@ describe("useSwipeGesture — multi-touch", () => {
       }
       expect(onSwipeClose).not.toHaveBeenCalled()
       expect(drawer.dataset.offset).toBe("0")
-      expect(drawer.dataset.dragging).toBe("false")
 
       if (phase !== "end") {
         if (phase === "start") {
@@ -403,7 +397,7 @@ describe("useSwipeGesture — multi-touch", () => {
 it("cancels a drag when another contact starts and ends on the backdrop", () => {
   const onSwipeClose = vi.fn()
   function Drawer() {
-    const { handlers, dragOffset, isDragging } = useSwipeGesture({
+    const { handlers, dragOffset } = useSwipeGesture({
       direction: "right",
       onSwipeClose,
       enabled: true,
@@ -416,7 +410,6 @@ it("cancels a drag when another contact starts and ends on the backdrop", () => 
         ...handlers,
         "data-testid": "drawer",
         "data-offset": dragOffset,
-        "data-dragging": String(isDragging),
       })
     )
   }
@@ -435,7 +428,6 @@ it("cancels a drag when another contact starts and ends on the backdrop", () => 
 
   fireEvent.touchStart(backdrop, { touches: [moved, second], changedTouches: [second] })
   expect(drawer.dataset.offset).toBe("0")
-  expect(drawer.dataset.dragging).toBe("false")
   fireEvent.touchMove(backdrop, { touches: [moved, movedSecond], changedTouches: [movedSecond] })
   fireEvent.touchEnd(backdrop, { touches: [moved], changedTouches: [movedSecond] })
   const movedAgain = { ...moved, clientX: 340 }
@@ -444,7 +436,6 @@ it("cancels a drag when another contact starts and ends on the backdrop", () => 
 
   expect(onSwipeClose).not.toHaveBeenCalled()
   expect(drawer.dataset.offset).toBe("0")
-  expect(drawer.dataset.dragging).toBe("false")
 
   fireEvent.touchStart(drawer, { touches: [first], changedTouches: [first] })
   fireEvent.touchMove(drawer, { touches: [moved], changedTouches: [moved] })

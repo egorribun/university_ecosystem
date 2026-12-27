@@ -33,7 +33,6 @@ function nonBlank(value?: string | null): string | null {
  */
 export function useMapEvents(): {
   events: MapEvent[]
-  isLoading: boolean
   hasMoreEvents: boolean
   isLoadingMoreEvents: boolean
   loadMoreEvents: () => void
@@ -41,7 +40,6 @@ export function useMapEvents(): {
   const { i18n } = useTranslation()
   const {
     events: rawEvents,
-    isLoading,
     hasNextPage,
     isFetchingNextPage,
     fetchNextPage,
@@ -91,7 +89,6 @@ export function useMapEvents(): {
 
   return {
     events,
-    isLoading,
     hasMoreEvents: Boolean(hasNextPage),
     isLoadingMoreEvents: isFetchingNextPage,
     loadMoreEvents,

@@ -8,9 +8,6 @@ vi.mock("react-i18next", () => ({
     t: (key: string, _options?: unknown) => {
       if (key === "activity:period.labels.90d") return `90 days`
       if (key === "activity:period.options.90d") return `90 days option`
-      if (key === "activity:fallback.attendance.recent") return []
-      if (key === "activity:fallback.grades.recent") return []
-      if (key === "activity:fallback.participation.recent") return []
       return key
     },
   }),
@@ -326,7 +323,7 @@ describe("useActivityData", () => {
     }
   )
 
-  it("handles loading state correctly", () => {
+  it("returns null sections while loading", () => {
     vi.mocked(useActivitySummaryQuery).mockReturnValue({
       data: undefined,
       isFetching: true,
@@ -334,7 +331,7 @@ describe("useActivityData", () => {
     } as unknown as ReturnType<typeof useActivitySummaryQuery>)
 
     const { result } = renderHook(() => useActivityData())
-    expect(result.current.loading).toBe(true)
+    expect(result.current.hasInitiallyLoaded).toBe(false)
     expect(result.current.attendance).toBeNull()
   })
 
@@ -375,7 +372,6 @@ describe("useActivityData", () => {
 
     const { result } = renderHook(() => useActivityData())
     expect(result.current.isError).toBe(true)
-    expect(result.current.error).toEqual(new Error("offline"))
     expect(result.current.refetch).toBe(refetch)
   })
 

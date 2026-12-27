@@ -448,12 +448,13 @@ describe("useNewsInteraction — optimistic mutations and query scoping", () => 
     try {
       await waitFor(() => expect(result.current.interactions?.comments).toHaveLength(2))
 
+      let editPromise!: Promise<unknown>
       act(() => {
-        result.current.updateComment(first.id, "Optimistic edit")
+        editPromise = result.current.updateCommentAsync(first.id, "Optimistic edit")
       })
       await waitFor(() => expect(patch).toHaveBeenCalledOnce())
 
-      expect(result.current.isUpdatingComment).toBe(true)
+      expect(client.isMutating()).toBe(1)
       expect(result.current.interactions?.comments).toEqual([
         { ...first, content: "Optimistic edit" },
         second,
@@ -461,7 +462,7 @@ describe("useNewsInteraction — optimistic mutations and query scoping", () => 
 
       await act(async () => {
         patchGate.resolve(okResponse({ id: first.id, content: "Server canonical" }))
-        await patchGate.promise
+        await editPromise
       })
 
       await waitFor(() =>
@@ -551,18 +552,19 @@ describe("useNewsInteraction — optimistic mutations and query scoping", () => 
     try {
       await waitFor(() => expect(result.current.interactions?.comments).toHaveLength(2))
 
+      let deletePromise!: Promise<unknown>
       act(() => {
-        result.current.deleteComment(first.id)
+        deletePromise = result.current.deleteCommentAsync(first.id)
       })
       await waitFor(() => expect(del).toHaveBeenCalledOnce())
 
-      expect(result.current.isDeletingComment).toBe(true)
+      expect(client.isMutating()).toBe(1)
       expect(result.current.interactions?.comments).toEqual([second])
       expect(result.current.interactions?.comments_count).toBe(1)
 
       await act(async () => {
         deleteGate.resolve(okResponse(null))
-        await deleteGate.promise
+        await deletePromise
       })
     } finally {
       deleteGate.resolve(okResponse(null))
@@ -615,9 +617,14 @@ describe("useNewsInteraction — optimistic mutations and query scoping", () => 
         expect(result.current.other.isLoading).toBe(true)
 
         act(() => {
-          if (operation === "like") result.current.current.toggleLike()
-          if (operation === "edit") result.current.current.updateComment(existing.id, "Updated")
-          if (operation === "delete") result.current.current.deleteComment(existing.id)
+          if (operation === "like")
+            void result.current.current.toggleLikeAsync().catch(() => undefined)
+          if (operation === "edit")
+            void result.current.current
+              .updateCommentAsync(existing.id, "Updated")
+              .catch(() => undefined)
+          if (operation === "delete")
+            void result.current.current.deleteCommentAsync(existing.id).catch(() => undefined)
         })
 
         const activeSpy = operation === "like" ? post : operation === "edit" ? patch : del

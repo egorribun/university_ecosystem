@@ -219,7 +219,7 @@ describe("useNewsListQuery queryFn branches", () => {
 
     await waitFor(() => expect(result.current.isSuccess).toBe(true))
 
-    expect(result.current.pagination).toMatchObject({
+    expect(getLatestNewsPage(result.current.data?.pages)).toMatchObject({
       items: [item],
       total: 1,
       limit: 5,
@@ -294,7 +294,7 @@ describe("useNewsListQuery queryFn branches", () => {
     })
 
     await waitFor(() => expect(result.current.isPending).toBe(true))
-    expect(result.current.pagination).toBeNull()
+    expect(getLatestNewsPage(result.current.data?.pages)).toBeNull()
     await act(async () => resolveRequest(okPage([], null)))
   })
 
@@ -392,7 +392,7 @@ describe("useNewsListQuery queryFn branches", () => {
       )
       expect(result.current.data).toBeUndefined()
       expect(result.current.news).toEqual([])
-      expect(result.current.pagination).toBeNull()
+      expect(getLatestNewsPage(result.current.data?.pages)).toBeNull()
       expect(window.localStorage.getItem("news:list:account:feed-test-user:ru")).toBeNull()
     } finally {
       unmount()
@@ -421,7 +421,7 @@ describe("useNewsListQuery queryFn branches", () => {
       )
       expect(result.current.data).toBeUndefined()
       expect(result.current.news).toEqual([])
-      expect(result.current.pagination).toBeNull()
+      expect(getLatestNewsPage(result.current.data?.pages)).toBeNull()
       expect(window.localStorage.getItem("news:list:account:feed-test-user:ru")).toBeNull()
     } finally {
       unmount()
@@ -441,7 +441,7 @@ describe("useNewsListQuery queryFn branches", () => {
       wrapper: makeWrapper(queryClient),
     })
 
-    expect(result.current.pagination).toBeNull()
+    expect(getLatestNewsPage(result.current.data?.pages)).toBeNull()
     expect(result.current.news).toEqual([])
   })
 
@@ -523,7 +523,7 @@ describe("useNewsListQuery placeholderData offline (news.ts:255-270)", () => {
     })
 
     await waitFor(() => expect(result.current.news).toEqual(stored))
-    expect(result.current.pagination).toMatchObject({
+    expect(getLatestNewsPage(result.current.data?.pages)).toMatchObject({
       total: 2,
       limit: 12,
       has_more: false,
@@ -590,7 +590,7 @@ describe("useNewsListQuery placeholderData offline (news.ts:255-270)", () => {
     })
 
     await waitFor(() => expect(result.current.isPending).toBe(true))
-    expect(result.current.pagination).toBeNull()
+    expect(getLatestNewsPage(result.current.data?.pages)).toBeNull()
     expect(result.current.news).toEqual([])
 
     await act(async () => {

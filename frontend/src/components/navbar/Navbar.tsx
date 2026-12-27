@@ -38,7 +38,6 @@ const Navbar = () => {
   const morph = useNavbarMorph(menuLinks, {
     isScrolled,
     viewport: logic.viewport,
-    prefersReducedMotion,
   })
 
   // Keep one hysteresis-driven compact state on phone and desktop. The shell

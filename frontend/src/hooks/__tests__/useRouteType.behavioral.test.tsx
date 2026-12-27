@@ -56,15 +56,12 @@ async function readRouteTypeAt(pathname: string): Promise<RouteTypeResult> {
 
 describe("useRouteType behavioral route classification", () => {
   it.each(["/login/callback", "/register/verify", "/forgot-password/sent", "/reset-password/tok"])(
-    "matches nested auth/compact route %s by prefix with loading false",
+    "matches nested auth/compact route %s by prefix",
     async (pathname) => {
       await expect(readRouteTypeAt(pathname)).resolves.toEqual({
         isCompactPage: true,
         isMessenger: false,
-        isSettings: false,
-        isAuth: true,
         hideFooter: false,
-        loading: false,
       })
     }
   )
@@ -75,10 +72,7 @@ describe("useRouteType behavioral route classification", () => {
       await expect(readRouteTypeAt(pathname)).resolves.toEqual({
         isCompactPage: false,
         isMessenger: false,
-        isSettings: false,
-        isAuth: false,
         hideFooter: false,
-        loading: false,
       })
     }
   )
@@ -87,10 +81,7 @@ describe("useRouteType behavioral route classification", () => {
     await expect(readRouteTypeAt("/messenger/room-42")).resolves.toEqual({
       isCompactPage: false,
       isMessenger: true,
-      isSettings: false,
-      isAuth: false,
       hideFooter: true,
-      loading: false,
     })
   })
 
@@ -98,39 +89,27 @@ describe("useRouteType behavioral route classification", () => {
     await expect(readRouteTypeAt("/archive/messenger")).resolves.toEqual({
       isCompactPage: false,
       isMessenger: false,
-      isSettings: false,
-      isAuth: false,
       hideFooter: false,
-      loading: false,
     })
 
     await expect(readRouteTypeAt("/dashboard")).resolves.toEqual({
       isCompactPage: false,
       isMessenger: false,
-      isSettings: false,
-      isAuth: false,
       hideFooter: false,
-      loading: false,
     })
   })
 
-  it("matches nested settings routes by prefix and rejects suffix-only settings paths", async () => {
+  it("classifies settings routes as non-compact non-messenger with visible footer", async () => {
     await expect(readRouteTypeAt("/settings/notifications")).resolves.toEqual({
       isCompactPage: false,
       isMessenger: false,
-      isSettings: true,
-      isAuth: false,
       hideFooter: false,
-      loading: false,
     })
 
     await expect(readRouteTypeAt("/admin/settings")).resolves.toEqual({
       isCompactPage: false,
       isMessenger: false,
-      isSettings: false,
-      isAuth: false,
       hideFooter: false,
-      loading: false,
     })
   })
 
@@ -139,7 +118,6 @@ describe("useRouteType behavioral route classification", () => {
     async (pathname) => {
       const routeType = await readRouteTypeAt(pathname)
       expect(routeType.hideFooter).toBe(true)
-      expect(routeType.loading).toBe(false)
     }
   )
 
@@ -148,7 +126,6 @@ describe("useRouteType behavioral route classification", () => {
     async (pathname) => {
       const routeType = await readRouteTypeAt(pathname)
       expect(routeType.hideFooter).toBe(false)
-      expect(routeType.loading).toBe(false)
     }
   )
 })

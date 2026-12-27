@@ -332,11 +332,16 @@ describe("News offline mutations", () => {
       try {
         act(() => {
           if (operation === "like") void result.current.toggleLikeAsync().catch(() => undefined)
-          if (operation === "stale cancellation") result.current.toggleLike()
+          if (operation === "stale cancellation")
+            void result.current.toggleLikeAsync().catch(() => undefined)
           if (operation === "create")
             void result.current.addComment("offline draft").catch(() => undefined)
-          if (operation === "edit") result.current.updateComment(comment.id, "offline edit")
-          if (operation === "delete") result.current.deleteComment(comment.id)
+          if (operation === "edit")
+            void result.current
+              .updateCommentAsync(comment.id, "offline edit")
+              .catch(() => undefined)
+          if (operation === "delete")
+            void result.current.deleteCommentAsync(comment.id).catch(() => undefined)
         })
         await waitFor(
           () => expect(client.getMutationCache().getAll()[0]?.state.status).toBe("error"),
