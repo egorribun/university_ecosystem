@@ -11,7 +11,7 @@ vi.mock("react-i18next", () => ({
   useTranslation: () => ({ t: (key: string) => key }),
 }))
 
-import { OfflineFallback } from "@/components/feedback/OfflineFallback"
+import { NoConnection, OfflineFallback } from "@/components/feedback/OfflineFallback"
 
 describe("OfflineFallback closure paths", () => {
   let originalLocation: Location
@@ -39,6 +39,34 @@ describe("OfflineFallback closure paths", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "offlineFallback.backHome" }))
     expect(navigate).toHaveBeenCalledWith({ to: "/" })
+  })
+
+  it.each([
+    ["the full fallback", OfflineFallback],
+    ["the compact notice", NoConnection],
+  ])("retries from %s by itself once back online, only while shown", (_name, Fallback) => {
+    const onRetry = vi.fn()
+    const { unmount } = render(<Fallback onRetry={onRetry} />)
+
+    fireEvent(window, new Event("online"))
+    expect(onRetry).toHaveBeenCalledTimes(1)
+    // The handler takes no argument: a query's refetch would read the event as options.
+    expect(onRetry).toHaveBeenLastCalledWith()
+
+    unmount()
+    fireEvent(window, new Event("online"))
+    expect(onRetry).toHaveBeenCalledTimes(1)
+  })
+
+  it("offers no retry and listens for nothing without a handler", () => {
+    const listen = vi.spyOn(window, "addEventListener")
+
+    render(<NoConnection />)
+
+    expect(screen.getByRole("status")).toHaveTextContent("common:statuses.noConnection")
+    expect(screen.queryByRole("button")).not.toBeInTheDocument()
+    expect(listen).not.toHaveBeenCalledWith("online", expect.anything())
+    listen.mockRestore()
   })
 
   it("renders cleanly when reduced motion is preferred", () => {

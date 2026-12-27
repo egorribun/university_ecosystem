@@ -4,6 +4,8 @@ import { useTranslation } from "react-i18next"
 
 import { Button } from "@/components/ui/Button"
 import { Card } from "@/components/ui/Card"
+import { NoConnection } from "@/components/feedback/OfflineFallback"
+import { useOnlineStatus } from "@/hooks/useOnlineStatus"
 import { cn } from "@/utils/cn"
 import { useDashboardNews, prefetchDashboardNews } from "@/hooks/useDashboardNews"
 import { useLanguage } from "@/contexts/LanguageContext"
@@ -60,6 +62,9 @@ const NewsCardContent = memo(function NewsCardContent({
   const queryClient = useQueryClient()
 
   const news: NewsItem[] = dashboardNewsQuery.data ?? []
+  const isOnline = useOnlineStatus()
+  const offline =
+    !isOnline && news.length === 0 && (dashboardNewsQuery.isPending || dashboardNewsQuery.isError)
   const loadingNews = dashboardNewsQuery.isLoading && news.length === 0
   // A failed fetch must not read as "no news" (same contract as ScheduleCard/EventsCard);
   // news already on screen stays when only a background refetch fails.
@@ -102,7 +107,9 @@ const NewsCardContent = memo(function NewsCardContent({
           </Button>
         </div>
 
-        {newsQueryFailed ? (
+        {offline ? (
+          <NoConnection onRetry={() => void dashboardNewsQuery.refetch()} />
+        ) : newsQueryFailed ? (
           <p role="alert" className="text-sm text-(--error-text)">
             {t("common:statuses.error")}
           </p>
