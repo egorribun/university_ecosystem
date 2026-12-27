@@ -100,7 +100,7 @@ async def test_list_audit_logs_filtering(root_client, user_factory, db_session):
     # Create logs with different attributes
     log_action = models.DataAccessLog(
         actor_user_id=admin.id,
-        action="data.view",
+        action="read",
         resource_type="profile",
         created_at=datetime.now(UTC),
     )
@@ -116,14 +116,14 @@ async def test_list_audit_logs_filtering(root_client, user_factory, db_session):
 
     # Filter by action
     response = await root_client.get(
-        "/admin/audit?action=data.view",
+        "/admin/audit?action=read",
         headers={
             "Authorization": f"Bearer {token}",
             "X-Query-Budget": "15",
         },
     )
     assert response.status_code == 200
-    assert all(item["action"] == "data.view" for item in response.json()["items"])
+    assert all(item["action"] == "read" for item in response.json()["items"])
 
     # Filter by subject_id
     response = await root_client.get(
