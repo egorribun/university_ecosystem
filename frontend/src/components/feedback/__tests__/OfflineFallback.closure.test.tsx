@@ -63,7 +63,9 @@ describe("OfflineFallback closure paths", () => {
 
     render(<NoConnection />)
 
-    expect(screen.getByRole("status")).toHaveTextContent("common:statuses.noConnection")
+    expect(screen.getByText("common:statuses.noConnection")).toBeInTheDocument()
+    // Several of these stand on one page; the app's offline banner announces.
+    expect(screen.queryByRole("status")).not.toBeInTheDocument()
     expect(screen.queryByRole("button")).not.toBeInTheDocument()
     expect(listen).not.toHaveBeenCalledWith("online", expect.anything())
     listen.mockRestore()

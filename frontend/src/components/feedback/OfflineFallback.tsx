@@ -26,7 +26,10 @@ function useRetryWhenBackOnline(onRetry: (() => void) | undefined) {
   }, [onRetry])
 }
 
-/** For a card or a strip with content that was never loaded and cannot be now. */
+/**
+ * For a card or a strip with content that was never loaded and cannot be now.
+ * Silent for screen readers: the app's offline banner announces the state once.
+ */
 export function NoConnection({
   onRetry,
   className,
@@ -35,10 +38,7 @@ export function NoConnection({
   useRetryWhenBackOnline(onRetry)
 
   return (
-    <div
-      role="status"
-      className={cn("flex flex-wrap items-center justify-between gap-3", className)}
-    >
+    <div className={cn("flex flex-wrap items-center justify-between gap-3", className)}>
       <p className="text-sm font-medium text-text-primary">{t("common:statuses.noConnection")}</p>
       {onRetry && (
         <Button type="button" size="sm" variant="outline" onClick={() => onRetry()}>

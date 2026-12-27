@@ -144,8 +144,9 @@ async function expectNoConnectionEverywhere(page: Page) {
 }
 
 async function expectNoConnection(region: () => HTMLElement) {
-  await waitFor(() => expect(within(region()).getByRole("status")).toBeInTheDocument())
-  expect(within(region()).getByRole("status")).toHaveTextContent("No connection")
+  await waitFor(() => expect(within(region()).getByText("No connection")).toBeInTheDocument())
+  // The app's offline banner announces the state once for the whole page.
+  expect(within(region()).queryByRole("status")).not.toBeInTheDocument()
   expect(within(region()).getByRole("button", { name: "Try again" })).toBeInTheDocument()
   expect(region()).toHaveAttribute("aria-busy", "false")
   expect(region().querySelector('[data-loaded="false"]')).toBeNull()
@@ -240,7 +241,7 @@ describe("Dashboard offline, data never loaded", () => {
     await expectNoConnection(page.news)
 
     expect(within(page.schedule()).getByText("Your lessons are in the full schedule")).toBeVisible()
-    expect(within(page.schedule()).queryByRole("status")).not.toBeInTheDocument()
+    expect(within(page.schedule()).queryByText("No connection")).not.toBeInTheDocument()
   })
 
   it("keeps what was loaded when the connection is lost afterwards", async () => {
