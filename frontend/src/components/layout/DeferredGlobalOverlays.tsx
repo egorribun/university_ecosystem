@@ -1,10 +1,9 @@
 import { lazy, Suspense, useEffect, useRef, useState, useSyncExternalStore } from "react"
 import { OfflineIndicator } from "@/components/feedback/OfflineIndicator"
-import { ensurePushMessageBridge } from "@/push/pushMessageBus"
 
 // Keep optional global surfaces outside the first interaction window. A zero
 // delay timer still runs while React/Lighthouse is hydrating the route and
-// pulls three independent chunks into the same main-thread window as the
+// pulls two independent chunks into the same main-thread window as the
 // first meaningful paint. Four seconds is long enough for the shell and
 // primary route to settle, while still making the conveniences available
 // quickly for a normal user. An explicit interaction promotes them sooner.
@@ -58,7 +57,6 @@ const SearchDialog = lazy(async () => {
   const module = await import("@/components/search/SearchDialog")
   return { default: module.SearchDialog }
 })
-const LivePushToasts = lazy(() => import("@/components/feedback/LivePushToasts"))
 const InstallPrompt = lazy(() => import("@/components/pwa/InstallPrompt"))
 
 type DeferredOverlayStore = {
@@ -80,7 +78,6 @@ export function createDeferredOverlayStore(): DeferredOverlayStore {
   }
 
   const start = () => {
-    ensurePushMessageBridge()
     let active = true
     const lifecycle = createDeferredMountLifecycle(() => {
       if (ready) return
@@ -224,7 +221,6 @@ export function DeferredGlobalOverlays() {
       {ready ? (
         <Suspense fallback={null}>
           <SearchDialog subscribeOpenRequest={store.subscribeOpenRequest} />
-          <LivePushToasts />
           <InstallPrompt />
           <DeferredOverlayReadinessSignal />
         </Suspense>

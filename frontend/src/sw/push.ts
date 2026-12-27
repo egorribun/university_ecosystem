@@ -11,7 +11,10 @@ import {
 import { resolveNotificationDeepLink, resolveOptionalSameOriginUrl } from "@/notifications/contract"
 import { sanitizeReportPayload, storePendingNavigation, storePendingReport } from "./offline"
 import { requestReplayCredentials } from "./replayCredentials"
-import { PUSH_SUBSCRIPTION_CHANGED_MESSAGE_TYPE } from "@/constants/serviceWorkerMessages"
+import {
+  PUSH_NOTIFICATION_MESSAGE_TYPE,
+  PUSH_SUBSCRIPTION_CHANGED_MESSAGE_TYPE,
+} from "@/constants/serviceWorkerMessages"
 
 const USER_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const RECIPIENT_CHECK_TIMEOUT_MS = 2_000
@@ -113,6 +116,31 @@ async function postReport(
 }
 
 /**
+ * Sends a minimal refresh hint to every open window after a targeted push has
+ * been confirmed for the signed-in account. A closing window must not prevent
+ * sibling windows from refreshing.
+ */
+async function notifyOpenPages(notificationId: unknown, recipientUserId: string): Promise<void> {
+  if (typeof notificationId !== "string") return
+  const trimmedId = notificationId.trim()
+  if (!trimmedId) return
+
+  const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true })
+  const message = {
+    type: PUSH_NOTIFICATION_MESSAGE_TYPE,
+    notificationId: trimmedId,
+    recipientUserId,
+  }
+  for (const client of windows) {
+    try {
+      client.postMessage(message)
+    } catch {
+      // A closing window must not block refreshing sibling windows.
+    }
+  }
+}
+
+/**
  * Initialize Push Notification handlers.
  */
 export function initPushHandlers() {
@@ -133,62 +161,12 @@ export function initPushHandlers() {
     const { title, options, data: notificationData } = buildNotificationDetails(payload)
 
     const handlePush = async () => {
-      const clientList = await self.clients.matchAll({ type: "window", includeUncontrolled: true })
-      const visibleClients = clientList.filter((c) => c.visibilityState === "visible")
       const hasRecipientBoundMetadata =
         (payload.data?.type !== undefined && payload.data.type !== "default") ||
         "recipientUserId" in notificationData ||
         typeof notificationData.notificationId === "string"
 
-      if (visibleClients.length > 0 && payload.data?.type === "in-app") {
-        const notificationId =
-          typeof notificationData.notificationId === "string"
-            ? notificationData.notificationId
-            : undefined
-        const topic =
-          typeof notificationData.topic === "string" ? notificationData.topic : undefined
-        const recipientUserId =
-          typeof notificationData.recipientUserId === "string"
-            ? notificationData.recipientUserId
-            : undefined
-        const resolvedToastUrl =
-          resolveOptionalSameOriginUrl(payload.url, self.location.origin) ??
-          resolveOptionalSameOriginUrl(notificationData.url, self.location.origin)
-        const safeToastUrl = resolvedToastUrl
-          ? (() => {
-              const parsedUrl = new URL(resolvedToastUrl)
-              return `${parsedUrl.pathname}${parsedUrl.search}${parsedUrl.hash}`
-            })()
-          : "/"
-
-        const toastData = {
-          url: safeToastUrl,
-          ...(typeof notificationData.type === "string" ? { type: notificationData.type } : {}),
-          ...(notificationId ? { notificationId } : {}),
-          ...(topic ? { topic } : {}),
-          ...(recipientUserId ? { recipientUserId } : {}),
-          ...(typeof notificationData.severity === "string"
-            ? { severity: notificationData.severity }
-            : {}),
-        }
-
-        const message = {
-          type: "PUSH_NOTIFICATION",
-          ...(notificationId ? { notificationId } : {}),
-          ...(topic ? { topic } : {}),
-          ...(recipientUserId ? { recipientUserId } : {}),
-          toast: {
-            ...(notificationId ? { id: notificationId } : {}),
-            title,
-            body: options.body,
-            url: safeToastUrl,
-            ...(notificationId || topic ? { data: toastData } : {}),
-          },
-        }
-        for (const client of visibleClients) {
-          client.postMessage(message)
-        }
-      } else if (hasRecipientBoundMetadata) {
+      if (hasRecipientBoundMetadata) {
         const decision = await checkNativeNotificationRecipient(notificationData.recipientUserId)
         if (decision === "suppress") return
         if (decision !== "deliver") {
@@ -200,6 +178,10 @@ export function initPushHandlers() {
           return
         }
         await self.registration.showNotification(title, options)
+        await notifyOpenPages(
+          notificationData.notificationId,
+          String(notificationData.recipientUserId)
+        )
       } else {
         await self.registration.showNotification(title, options)
       }

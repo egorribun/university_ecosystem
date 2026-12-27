@@ -21,14 +21,8 @@ import enCommon from "@/i18n/locales/en/common.json"
 vi.mock("@/components/feedback/OfflineIndicator", () => ({
   OfflineIndicator: () => null,
 }))
-vi.mock("@/components/feedback/LivePushToasts", () => ({
-  default: () => null,
-}))
 vi.mock("@/components/pwa/InstallPrompt", () => ({
   default: () => null,
-}))
-vi.mock("@/push/pushMessageBus", () => ({
-  ensurePushMessageBridge: vi.fn(),
 }))
 
 const clients: QueryClient[] = []

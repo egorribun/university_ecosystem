@@ -643,8 +643,7 @@ export async function useMockApi(page: Page, options: MockApiOptions = {}) {
       msg.type() === "error" ||
       msg.text().includes("[sw]") ||
       msg.text().includes("[mock]") ||
-      msg.text().includes("[test]") ||
-      msg.text().includes("LivePushToasts")
+      msg.text().includes("[test]")
     ) {
       // eslint-disable-next-line no-console
       console.log(
