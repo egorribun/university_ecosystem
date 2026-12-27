@@ -15,8 +15,10 @@ must not duplicate its thresholds as a second policy source.
   counters retain their current contract representation.
 - [ADR-047](docs/adr/ADR-047-risk-based-quality-policy.md) Q1/Q4 migrations are
   integrated. Full mutation runs remain nightly/manual and do not block release;
-  global 100% mutation closure is not an MVP task. Q2 follow-up is deferred
-  to v1.1; required PR/main checks and current coverage floors remain blocking.
+  global 100% mutation closure is not an MVP task. The Q2 no-regression check
+  (`mutation-score-record.yml`, see [the dashboard](docs/testing/dashboard.md))
+  stays off until the owner sets `MUTATION_SCORE_RECORD_ENABLED`; required
+  PR/main checks and current coverage floors remain blocking.
 - Tier 0 code must remain fully covered for every metric its source report can
   represent.
 - Unsupported counters are reported as unsupported, never converted to a

@@ -5,6 +5,11 @@
 Accepted on 2026-11-19. Records the rules introduced by PR #1456 (notification
 claims) and PR #1464 (event images).
 
+Since v1.0.0 a daily job also removes unreferenced uploads under
+`tmp/event_images/`. The v1.0.0 job did not require `row_security_active` to be
+false; the job now applies the rule below
+([runbook](../runbooks/event-image-retention.md)).
+
 ## Context
 
 Tenant row-level security (RLS) filters what an ordinary application session can

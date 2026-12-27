@@ -998,13 +998,16 @@ ingress proxy не требуются.
 
 API запускает один почасовой планировщик (`app/core/lifespan.py::_periodic_scheduler_loop`; стартовый джиттер 0–60 с разносит нагрузку при rolling deploy). Периодичность задана в коде и не настраивается для отдельных задач:
 
-| Периодичность         | Задачи                                                                                                                                |
-| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
-| каждый час            | истёкшие stories, устаревшие токены сброса пароля, токены смены e-mail, MFA-челленджи, продуктовые gauge (активные пользователи, MFA) |
-| каждые 6 часов        | истёкшие и отозванные сессии                                                                                                          |
-| ежедневно в 02:00 UTC | устаревшие уведомления, задания notification-queue из dead-letter, privacy-артефакты (и CWV-наблюдения)                               |
+| Периодичность         | Задачи                                                                                                                                         |
+| --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| каждый час            | истёкшие stories, устаревшие токены сброса пароля, токены смены e-mail, MFA-челленджи, продуктовые gauge (активные пользователи, MFA)          |
+| каждые 6 часов        | истёкшие и отозванные сессии                                                                                                                   |
+| ежедневно в 02:00 UTC | устаревшие уведомления, задания notification-queue из dead-letter, privacy-артефакты (и CWV-наблюдения), изображения событий без ссылок на них |
 
-Окна хранения настраиваются (`NOTIFICATIONS_RETENTION_DAYS`, `NOTIFICATION_QUEUE_DEAD_LETTER_RETENTION_DAYS`, `PASSWORD_RESET_CLEANUP_RETENTION_MINUTES`, `EMAIL_CHANGE_CLEANUP_RETENTION_MINUTES`, `MFA_CHALLENGE_CLEANUP_GRACE_PERIOD_SECONDS`, `SESSION_RETENTION_DAYS`, ...). Каждую задачу можно запустить вручную, например `python -m app.services.session_cleanup` или `python -m app.services.mfa_challenge_cleanup`. Следите за метриками `periodic_task_*_runs_total`, `_errors_total` и `_deleted_total`.
+Окна хранения настраиваются (`NOTIFICATIONS_RETENTION_DAYS`, `NOTIFICATION_QUEUE_DEAD_LETTER_RETENTION_DAYS`, `PASSWORD_RESET_CLEANUP_RETENTION_MINUTES`, `EMAIL_CHANGE_CLEANUP_RETENTION_MINUTES`, `MFA_CHALLENGE_CLEANUP_GRACE_PERIOD_SECONDS`, `SESSION_RETENTION_DAYS`, `EVENT_IMAGE_ORPHAN_RETENTION_HOURS`, ...).
+Задачи с точкой входа модуля можно запустить вручную, например `python -m app.services.session_cleanup` или `python -m app.services.mfa_challenge_cleanup`.
+Следите за метриками `periodic_task_*_runs_total`, `_errors_total` и `_deleted_total` для задач, которые их публикуют (см. [Метрики фоновых задач](#метрики-фоновых-задач)).
+Очистка изображений событий (`app/services/event_image_cleanup.py`) не имеет точки входа `__main__` (`python -m app.services.event_image_cleanup` завершается с кодом 0 и ничего не делает), а из метрик `periodic_task_*` публикует только одну. Когда она удаляет объекты, в лог пишется `event_image_orphans_removed`. Если row-level security фильтрует её сессию или не видно ни одного события, она ничего не удаляет, пишет в лог `event_image_cleanup_refused` и увеличивает `periodic_task_event_image_cleanup_errors_total`; поэтому под обычными ролями приложения она ничего не удаляет ([регламент](runbooks/event-image-retention.md)).
 
 Успешный logout и операции отзыва сессий помечают существующие строки сессий полем `revoked_at`, а не удаляют их сразу. `/auth/sessions` отфильтровывает отозванные строки. Плановая или ручная очистка сессий удаляет истёкшие или отозванные строки; наличие отозванной строки само по себе не означает, что отзыв не сработал.
 

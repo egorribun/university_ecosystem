@@ -26,9 +26,13 @@ mandatory when the current session already has complete visibility.
 
 ## Daily cleanup of abandoned uploads
 
-The daily task over `tmp/event_images/` follows the same boundary. Before it
-deletes anything it requires `row_security_active('events')` to be false and at
-least one visible event. Otherwise it keeps every object, logs
+The daily task over `tmp/event_images/` (02:00 UTC,
+`EVENT_IMAGE_CLEANUP_ENABLED`) follows the same boundary. It considers only its
+own canonical upload names (`event_<uuid>_<32 hex>.jpg|png|webp`) that are older
+than `EVENT_IMAGE_ORPHAN_RETENTION_HOURS` (24) and leaves other objects under the
+prefix alone. Before it deletes anything it requires
+`row_security_active('events')` to be false and at least one visible event.
+Otherwise it keeps every object, logs
 `event_image_cleanup_refused` with the reason and the number of old candidates,
 and counts `periodic_task_event_image_cleanup_errors_total`. A tenant setting
 such as `MVP_TENANT_ID` does not lift the refusal: rows of another tenant or

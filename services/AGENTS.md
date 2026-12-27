@@ -6,7 +6,7 @@ This document defines the architectural invariants, concurrency models, error ha
 
 ## 1. Go Runtime & Tooling Standards
 
-- **Go Version**: **Go 1.27.5** toolchain (fuzz jobs included), pinned in `go.work` and in CI; module `go` directives stay at 1.26.11.
+- **Go Version**: **Go 1.27.5** toolchain (fuzz jobs included), pinned in `go.work` and in CI; module `go` directives stay at 1.26.11 (1.26.10 in the standalone Caddy module).
 - **Static Analysis & Linting**: `.golangci.yml` must enable:
   - `exhaustive` (with `default-signifies-exhaustive: true` to catch unhandled enum switch cases).
   - `govet`, `errcheck`, `staticcheck`, and `gosec` (SAST vulnerability scanner).
@@ -81,7 +81,7 @@ if exists {
 - When processing NATS JetStream events, transient delivery failures must trigger `NakWithDelay(5 * time.Second)` to prevent cascading message redelivery storms.
 
 ### 3.4.1. JetStream Consumer Recovery
-- The chat, notification, `cache.invalidate` and `cache.revoke` push consumers are ephemeral, so the server deletes one the replica stops listening to for longer than its inactivity threshold. After every NATS reconnect the recovery loop in `aud478_cache_admission.go` recreates all of them, and between reconnects `consumer_recovery.go` probes them every `consumerProbeInterval`. A lost consumer sets `staleConsumers`, which keeps `AdmissionClosed()` (and therefore `/health/ready` and WebSocket admission) closed until its replacement is live.
+- The chat, notification, `cache.invalidate` and `cache.revoke` push consumers are ephemeral, so the server deletes one the replica stops listening to for longer than its inactivity threshold. After every NATS reconnect the recovery loop in `cache_admission.go` recreates all of them, and between reconnects `consumer_recovery.go` probes them every `consumerProbeInterval`. A lost consumer sets `staleConsumers`, which keeps `AdmissionClosed()` (and therefore `/health/ready` and WebSocket admission) closed until its replacement is live.
 - A recreated `cache.revoke` consumer replays the revocation window again, so admission also waits for that replay. If the chat stream itself was recreated, resume replay is switched off rather than served from meaningless positions.
 
 ### 3.5. WebSocket Routing & One-Time Tokens (OTT)
