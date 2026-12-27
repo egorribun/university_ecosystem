@@ -147,8 +147,7 @@ def test_the_upgrade_checks_everything_before_it_deletes(document: str) -> None:
     # revisions are checked.
     assert "kubectl delete" not in check
     assert guide.reviewer in check and "`deploy.yml`" in check
-    build, by_hand, by_script, history, revision = _commands(steps[0])
-    assert build == "helm dependency build charts/university-ecosystem"
+    by_hand, by_script, history, revision = _commands(steps[0])
     assert by_hand.startswith('helm template "$RELEASE" charts/university-ecosystem')
     assert "--values " in by_hand and by_hand.endswith("> /dev/null")
     assert by_script == "bash .github/scripts/deploy-helm.sh render > /dev/null"
@@ -197,7 +196,7 @@ def test_the_upgrade_deletes_exactly_the_deployments_that_use_the_database(
 
 @pytest.mark.parametrize("document", _GUIDES)
 def test_every_command_names_the_namespace(document: str) -> None:
-    local = ("SELECT ", "bash ", "helm dependency ")
+    local = ("SELECT ", "bash ")
     commands = [c for c in _commands(_section(document)) if not c.startswith(local)]
 
     assert len(commands) >= 10
@@ -230,6 +229,7 @@ def test_a_failed_run_is_decided_by_the_database_revision(document: str) -> None
     assert unstick.startswith('helm rollback "$RELEASE" <')
     assert not unstick.endswith("--wait")
     assert changed.index("`pending-upgrade`") < changed.index("helm rollback")
+    assert changed.index("`pending-rollback`") < changed.index("helm rollback")
     # Completed, then a later check failed: forward again to the upgrade.
     (forward,) = _commands(completed)
     assert forward.startswith('helm rollback "$RELEASE" <')

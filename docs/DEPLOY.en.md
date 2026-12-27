@@ -644,11 +644,10 @@ the upgrade. The API is unavailable from step 2 until the new pods are ready.
      Without a reviewer the `deploy` job does not wait: it upgrades under the
      running 1.0 pods, whose backend fails on the dropped columns and whose
      `outbox-worker` moves messages to the dead letter queue.
-   - Check the values against the new chart, in a checkout of the release with the
-     chart dependencies built
-     (`helm dependency build charts/university-ecosystem`). The command must
-     exit 0. For an upgrade by hand, pass every `--values` and `--set` that your
-     `helm upgrade` will have:
+   - Check the values against the new chart, in a checkout of the release (the
+     chart dependencies are committed with it). The command must exit 0. For an
+     upgrade by hand, pass every `--values` and `--set` that your `helm upgrade`
+     will have:
 
      ```bash
      helm template "$RELEASE" charts/university-ecosystem --namespace "$NAMESPACE" \
@@ -723,7 +722,8 @@ again (`SELECT version_num FROM alembic_version;`).
   can no longer handle to the dead letter queue. Run the command of step 2 again
   at once, correct the cause and repeat step 4. Revisions that were already
   applied are not applied again. A killed run can leave the revision
-  `pending-upgrade`, and Helm then refuses a new upgrade: in that case run
+  `pending-upgrade` or `pending-rollback`, and Helm then refuses a new upgrade:
+  in that case run
   `helm rollback "$RELEASE" <release revision of step 1> --namespace "$NAMESPACE"`
   first, without `--wait`, and then the command of step 2.
 - **The upgrade completed (`Upgrade complete`) and a later check failed** (smoke
