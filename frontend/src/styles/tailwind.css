@@ -230,17 +230,6 @@
   }
 }
 
-@keyframes dash-colon-blink {
-  0%,
-  100% {
-    opacity: 1;
-  }
-
-  50% {
-    opacity: var(--opacity-dim);
-  }
-}
-
 @keyframes fade-in {
   /* Removed translateY(0.25rem → 0) that fired 22 times
      per /dashboard initial render (Phase 0 CLSCulprits insight). The 4px
@@ -257,18 +246,6 @@
   }
 }
 
-@keyframes card-hover {
-  0% {
-    transform: translateY(0) scale(1);
-    box-shadow: var(--shadow-sm);
-  }
-
-  100% {
-    transform: translateY(-0.125rem) scale(1.03);
-    box-shadow: var(--shadow-md);
-  }
-}
-
 @keyframes skeleton-wave {
   0% {
     transform: translateX(-100%);
@@ -276,63 +253,6 @@
 
   100% {
     transform: translateX(100%);
-  }
-}
-
-@keyframes aura-pulse {
-  0% {
-    box-shadow: 0 0 0 0 color-mix(in srgb, white calc(var(--opacity-dim) * 100%), transparent);
-  }
-
-  50% {
-    box-shadow: 0 0 0 var(--space-35, 0.875rem)
-      color-mix(in srgb, white calc(var(--opacity-faint) * 100%), transparent);
-  }
-
-  100% {
-    box-shadow: 0 0 0 0 color-mix(in srgb, white calc(var(--opacity-faint) * 100%), transparent);
-  }
-}
-
-@keyframes chip-highlight {
-  0% {
-    border-color: color-mix(in srgb, white calc(var(--opacity-dim) * 100%), transparent);
-  }
-
-  50% {
-    border-color: color-mix(in srgb, white calc(var(--opacity-soft) * 100%), transparent);
-  }
-
-  100% {
-    border-color: color-mix(in srgb, white calc(var(--opacity-dim) * 100%), transparent);
-  }
-}
-
-@keyframes online-pulse {
-  0% {
-    transform: scale(1);
-    opacity: var(--opacity-medium);
-  }
-
-  70% {
-    transform: scale(1.8);
-    opacity: 0;
-  }
-
-  100% {
-    transform: scale(1.8);
-    opacity: 0;
-  }
-}
-
-@keyframes msg-online-pulse {
-  0%,
-  100% {
-    box-shadow: 0 0 0 0 var(--msg-online-pulse);
-  }
-
-  50% {
-    box-shadow: 0 0 0 var(--space-1, 0.25rem) transparent;
   }
 }
 
@@ -347,43 +267,6 @@
   30% {
     opacity: 1;
     transform: translateY(calc(-1 * var(--space-1, 0.25rem)));
-  }
-}
-
-@keyframes pulse-shadow {
-  0%,
-  100% {
-    box-shadow: 0 var(--space-1, 0.25rem) 1rem calc(-1 * var(--space-1, 0.25rem))
-      color-mix(in srgb, var(--primary-main) 40%, transparent 60%);
-  }
-
-  50% {
-    box-shadow: 0 var(--space-15, 0.375rem) 1.5rem calc(-1 * var(--space-1, 0.25rem))
-      color-mix(in srgb, var(--primary-main) 55%, transparent 45%);
-  }
-}
-
-@keyframes nav-bar-enter {
-  0% {
-    transform: scaleX(0);
-    opacity: 0;
-  }
-
-  100% {
-    transform: scaleX(1);
-    opacity: 1;
-  }
-}
-
-@keyframes nav-dot-enter {
-  0% {
-    transform: translateX(-50%) scale(0);
-    opacity: 0;
-  }
-
-  100% {
-    transform: translateX(-50%) scale(1);
-    opacity: 1;
   }
 }
 
@@ -876,16 +759,6 @@ body:has([aria-modal="true"]) .back-to-top-wrap {
 
   .btn-dash:hover {
     border-color: var(--dash-border-hover) !important;
-  }
-
-  @keyframes fade-in-up {
-    from {
-      opacity: 0;
-    }
-
-    to {
-      opacity: 1;
-    }
   }
 
   /* Kinetic & Organic Animations */
