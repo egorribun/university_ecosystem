@@ -120,19 +120,6 @@ spec:
   cooldownPeriod: {{ .Values.keda.backend.cooldownPeriod }}
   pollingInterval: {{ .Values.keda.backend.pollingInterval }}
   triggers:
-    {{- if .Values.keda.backend.redisQueue.enabled }}
-    - type: redis
-      metadata:
-        address: {{ default (printf "%s-redis-master:6379" .Release.Name) .Values.keda.backend.redisQueue.address | quote }}
-        listName: {{ .Values.keda.backend.redisQueue.listName | quote }}
-        listLength: {{ .Values.keda.backend.redisQueue.listLength | quote }}
-        databaseIndex: {{ .Values.keda.backend.redisQueue.databaseIndex | quote }}
-        enableTLS: "false"
-      {{- if .Values.keda.redisAuth.enabled }}
-      authenticationRef:
-        name: {{ include "university-ecosystem.fullname" . }}-trigger-auth-redis
-      {{- end }}
-    {{- end }}
     {{- if .Values.keda.backend.natsJetstream.enabled }}
     - type: nats-jetstream
       metadata:

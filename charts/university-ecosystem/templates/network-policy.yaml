@@ -1059,9 +1059,8 @@ spec:
           port: 53
 {{- if .Values.keda.enabled -}}
 {{- /* The KEDA operator reads the lag of the queue scalers from the in-chart NATS
-       monitoring port and Redis. Both stores admit their clients only, so these
-       additive rules admit the operator on the one port each scaler reads. The
-       schema requires both stores and their own policies. */ -}}
+       monitoring port. NATS admits its clients only, so this additive rule admits
+       the operator on port 8222. */ -}}
 {{- $operator := .Values.keda.operator -}}
 {{- if not (and $operator.namespaceSelector $operator.podSelector) -}}
   {{- fail "keda.operator.namespaceSelector and keda.operator.podSelector must both identify the KEDA operator pods" -}}
@@ -1071,9 +1070,6 @@ spec:
 {{- $stores := list -}}
 {{- if or $backendNats $fileNats -}}
   {{- $stores = append $stores (dict "app" "nats" "port" 8222) -}}
-{{- end -}}
-{{- if and .Values.keda.backend.enabled .Values.keda.backend.redisQueue.enabled -}}
-  {{- $stores = append $stores (dict "app" "redis" "port" 6379) -}}
 {{- end -}}
 {{- range $store := $stores }}
 ---
