@@ -7,7 +7,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { pageScheduleQueryOptions, scheduleGroupsQueryOptions } from "@/api/hooks/schedule"
 import { setQueryCacheIdentity } from "@/app/queryClient"
 import type { Lesson, ScheduleGroup } from "@/components/schedule/scheduleUtils"
-import type { ScheduleDoc } from "@/db/lazy"
 import { useScheduleData } from "@/hooks/useScheduleData"
 import { acceptBrowserSessionGeneration } from "@/stores/sessionEpoch"
 import { useAuthStore } from "@/stores/useAuthStore"
@@ -15,15 +14,8 @@ import type { User } from "@/types/User"
 
 type ApiClientModule = typeof import("@/api/client")
 
-type FakeDatabase = {
-  schedule: {
-    bulkUpsert: (docs: ScheduleDoc[]) => Promise<void>
-  }
-}
-
 const hoisted = vi.hoisted(() => ({
   apiGet: vi.fn<(url: string, config?: unknown) => Promise<{ data: unknown; status?: number }>>(),
-  getDatabaseLazily: vi.fn<() => Promise<FakeDatabase>>(),
 }))
 
 vi.mock("@/api/client", async (importOriginal) => {
@@ -36,10 +28,6 @@ vi.mock("@/api/client", async (importOriginal) => {
     },
   }
 })
-
-vi.mock("@/db/lazy", () => ({
-  getDatabaseLazily: hoisted.getDatabaseLazily,
-}))
 
 const GENERATION_KEY = "ecosystem.session.generation.v1"
 
@@ -100,10 +88,6 @@ describe("useScheduleData — groups retry and refresh recovery", () => {
   beforeEach(() => {
     vi.useFakeTimers()
     hoisted.apiGet.mockReset()
-    hoisted.getDatabaseLazily.mockReset()
-    hoisted.getDatabaseLazily.mockResolvedValue({
-      schedule: { bulkUpsert: vi.fn().mockResolvedValue(undefined) },
-    })
     window.localStorage.clear()
     acceptBrowserSessionGeneration()
     setQueryCacheIdentity(null)

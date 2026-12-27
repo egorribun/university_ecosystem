@@ -1597,6 +1597,91 @@ describe("offline data left at rest by an account", () => {
 
     expect(purgeOfflineDatabase).not.toHaveBeenCalled()
   })
+
+  const legacyPrefix = "rxdb-dexie-university_ecosystem_rxdb--"
+  const legacyDatabases = [
+    `${legacyPrefix}0--_rxdb_internal`,
+    `${legacyPrefix}0--messages`,
+    `${legacyPrefix}0--notes`,
+    `${legacyPrefix}0--schedule`,
+  ]
+  const unrelatedDatabase = "rxdb-dexie-other--0--messages"
+
+  const createRawDatabase = async (name: string, record: { id: string; content: string }) => {
+    await new Promise<void>((resolve, reject) => {
+      const request = indexedDB.open(name, 1)
+      request.onupgradeneeded = () => {
+        request.result.createObjectStore("docs", { keyPath: "id" })
+      }
+      request.onsuccess = () => {
+        const db = request.result
+        const write = db.transaction("docs", "readwrite")
+        write.objectStore("docs").put(record)
+        write.oncomplete = () => {
+          db.close()
+          resolve()
+        }
+        write.onerror = () => {
+          db.close()
+          reject(write.error)
+        }
+      }
+      request.onerror = () => reject(request.error)
+    })
+  }
+
+  const databaseNames = async (prefix: string): Promise<string[]> =>
+    (await indexedDB.databases())
+      .map(({ name }) => name ?? "")
+      .filter((name) => name.startsWith(prefix))
+      .sort()
+
+  const deleteRawDatabase = (name: string): Promise<void> =>
+    new Promise((resolve, reject) => {
+      const request = indexedDB.deleteDatabase(name)
+      request.onsuccess = () => resolve()
+      request.onerror = () => reject(request.error)
+    })
+
+  it("deletes pre-existing legacy IndexedDB databases on sign-out while keeping unrelated databases", async () => {
+    for (const name of legacyDatabases) {
+      await createRawDatabase(name, { id: "legacy-1", content: "private legacy text" })
+    }
+    await createRawDatabase(unrelatedDatabase, { id: "other-1", content: "unrelated text" })
+    try {
+      expect(await databaseNames(legacyPrefix)).toEqual(legacyDatabases)
+      expect(await databaseNames(unrelatedDatabase)).toEqual([unrelatedDatabase])
+
+      publishAccount("A")
+      publishAccount(null)
+
+      await vi.waitFor(async () => expect(await databaseNames(legacyPrefix)).toEqual([]))
+      expect(purgeOfflineDatabase).toHaveBeenCalledOnce()
+      expect(await databaseNames(unrelatedDatabase)).toEqual([unrelatedDatabase])
+    } finally {
+      await deleteRawDatabase(unrelatedDatabase)
+    }
+  })
+
+  it("deletes pre-existing legacy IndexedDB databases on account switch while keeping unrelated databases", async () => {
+    for (const name of legacyDatabases) {
+      await createRawDatabase(name, { id: "legacy-1", content: "private legacy text" })
+    }
+    await createRawDatabase(unrelatedDatabase, { id: "other-1", content: "unrelated text" })
+    try {
+      expect(await databaseNames(legacyPrefix)).toEqual(legacyDatabases)
+      expect(await databaseNames(unrelatedDatabase)).toEqual([unrelatedDatabase])
+
+      publishAccount("A")
+      publishAccount("B")
+
+      await vi.waitFor(async () => expect(await databaseNames(legacyPrefix)).toEqual([]))
+      expect(purgeOfflineDatabase).toHaveBeenCalledOnce()
+      expect(await databaseNames(unrelatedDatabase)).toEqual([unrelatedDatabase])
+    } finally {
+      await deleteRawDatabase(unrelatedDatabase)
+    }
+  })
 })
 
 describe("request-hydrated cache during auth bootstrap", () => {

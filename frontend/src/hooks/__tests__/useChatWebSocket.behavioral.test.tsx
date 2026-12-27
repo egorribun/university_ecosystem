@@ -8,8 +8,6 @@ const mocks = vi.hoisted(() => ({
   apiPost: vi.fn(),
   logError: vi.fn(),
   parseWsMessage: vi.fn(),
-  dbUpsert: vi.fn(),
-  dbLoad: vi.fn(),
 }))
 
 class ScriptedWebSocket {
@@ -60,7 +58,6 @@ class ScriptedWebSocket {
 vi.mock("@/api/client", () => ({ default: { post: mocks.apiPost } }))
 vi.mock("@/app/logger", () => ({ logError: mocks.logError }))
 vi.mock("@/api/schemas/wsMessage", () => ({ parseWsMessage: mocks.parseWsMessage }))
-vi.mock("@/db/lazy", () => ({ getDatabaseLazily: mocks.dbLoad }))
 
 import {
   chatApi,
@@ -183,8 +180,6 @@ beforeEach(() => {
   vi.spyOn(Math, "random").mockReturnValue(0)
   mocks.apiPost.mockReset().mockResolvedValue(TICKET)
   mocks.parseWsMessage.mockReset().mockReturnValue(null)
-  mocks.dbUpsert.mockReset().mockResolvedValue(undefined)
-  mocks.dbLoad.mockReset().mockResolvedValue({ messages: { upsert: mocks.dbUpsert } })
 })
 
 afterEach(() => {

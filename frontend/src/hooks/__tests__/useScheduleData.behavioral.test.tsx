@@ -18,7 +18,6 @@ import { getQueryCacheIdentity, setQueryCacheIdentity } from "@/app/queryClient"
 import type { Lesson, ScheduleGroup } from "@/components/schedule/scheduleUtils"
 import { AuthContext } from "@/contexts/AuthContext"
 import { CampusTimezoneProvider } from "@/contexts/CampusTimezoneContext"
-import type { ScheduleDoc } from "@/db/lazy"
 import { useScheduleData, type ScheduleUpdateReceipt } from "@/hooks/useScheduleData"
 import { SSR_STUB_USER_ID } from "@/stores/authIdentity"
 import { acceptBrowserSessionGeneration, invalidateSessionEpoch } from "@/stores/sessionEpoch"
@@ -29,15 +28,8 @@ import { deferred } from "@/tests/helpers/testHarness"
 
 type ApiClientModule = typeof import("@/api/client")
 
-type FakeDatabase = {
-  schedule: {
-    bulkUpsert: (docs: ScheduleDoc[]) => Promise<void>
-  }
-}
-
 const hoisted = vi.hoisted(() => ({
   apiGet: vi.fn<(url: string, config?: unknown) => Promise<{ data: unknown; status?: number }>>(),
-  getDatabaseLazily: vi.fn<() => Promise<FakeDatabase>>(),
 }))
 
 vi.mock("@/api/client", async (importOriginal) => {
@@ -50,10 +42,6 @@ vi.mock("@/api/client", async (importOriginal) => {
     },
   }
 })
-
-vi.mock("@/db/lazy", () => ({
-  getDatabaseLazily: hoisted.getDatabaseLazily,
-}))
 
 const GENERATION_KEY = "ecosystem.session.generation.v1"
 
@@ -184,10 +172,6 @@ function clientWrapper(
 describe("useScheduleData — identity, session, and selection-scope behavior", () => {
   beforeEach(() => {
     hoisted.apiGet.mockReset()
-    hoisted.getDatabaseLazily.mockReset()
-    hoisted.getDatabaseLazily.mockResolvedValue({
-      schedule: { bulkUpsert: vi.fn().mockResolvedValue(undefined) },
-    })
     window.localStorage.clear()
     acceptBrowserSessionGeneration()
     setQueryCacheIdentity(null)
@@ -598,10 +582,6 @@ describe("useScheduleData — identity, session, and selection-scope behavior", 
 describe("useScheduleData — parity, role selection, scope, and offline persistence", () => {
   beforeEach(() => {
     hoisted.apiGet.mockReset()
-    hoisted.getDatabaseLazily.mockReset()
-    hoisted.getDatabaseLazily.mockResolvedValue({
-      schedule: { bulkUpsert: vi.fn().mockResolvedValue(undefined) },
-    })
     window.localStorage.clear()
     acceptBrowserSessionGeneration()
     setQueryCacheIdentity(null)
@@ -864,161 +844,11 @@ describe("useScheduleData — parity, role selection, scope, and offline persist
     act(() => staleRefresh())
     expect(invalidateSpy).not.toHaveBeenCalled()
   })
-
-  it("cancels a superseded offline write when schedule data changes before the database resolves", async () => {
-    const owner = makeUser({ id: "owner-rxdb-superseded", role: "student", group_id: "group-a" })
-    useAuthStore.setState({ user: owner, loading: false })
-    const client = makeClient()
-    const firstLesson = makeLesson({ id: "l-first", group_id: "group-a", subject: "First" })
-    const secondLesson = makeLesson({ id: "l-second", group_id: "group-a", subject: "Second" })
-    client.setQueryData(scheduleGroupsQueryOptions().queryKey, [{ id: "group-a", name: "A" }])
-    client.setQueryData(pageScheduleQueryOptions("group-a").queryKey, [firstLesson])
-
-    const db1 = deferred<FakeDatabase>()
-    const db2 = deferred<FakeDatabase>()
-    const bulkUpsert1 = vi.fn().mockResolvedValue(undefined)
-    const bulkUpsert2 = vi.fn().mockResolvedValue(undefined)
-    hoisted.getDatabaseLazily.mockReturnValueOnce(db1.promise).mockReturnValueOnce(db2.promise)
-
-    const { result } = renderHook(() => useScheduleData(), { wrapper: clientWrapper(client) })
-    expect(hoisted.getDatabaseLazily).toHaveBeenCalledTimes(1)
-
-    act(() => {
-      result.current.applyScheduleUpdate(() => [secondLesson])
-    })
-    await waitFor(() => expect(hoisted.getDatabaseLazily).toHaveBeenCalledTimes(2))
-
-    await act(async () => {
-      db1.resolve({ schedule: { bulkUpsert: bulkUpsert1 } })
-      await db1.promise
-    })
-    expect(bulkUpsert1).not.toHaveBeenCalled()
-
-    await act(async () => {
-      db2.resolve({ schedule: { bulkUpsert: bulkUpsert2 } })
-      await db2.promise
-    })
-    expect(bulkUpsert2).toHaveBeenCalledOnce()
-    expect(bulkUpsert2).toHaveBeenCalledWith([
-      expect.objectContaining({ id: "l-second", subject: "Second" }),
-    ])
-  })
-
-  it("aborts a delayed offline write when the session epoch changes before the database resolves", async () => {
-    const owner = makeUser({ id: "owner-rxdb-epoch", role: "student", group_id: "group-a" })
-    useAuthStore.setState({ user: owner, loading: false })
-    const client = makeClient()
-    client.setQueryData(scheduleGroupsQueryOptions().queryKey, [{ id: "group-a", name: "A" }])
-    client.setQueryData(pageScheduleQueryOptions("group-a").queryKey, [
-      makeLesson({ id: "l-epoch", group_id: "group-a" }),
-    ])
-
-    const dbPending = deferred<FakeDatabase>()
-    const bulkUpsert = vi.fn().mockResolvedValue(undefined)
-    hoisted.getDatabaseLazily.mockReturnValueOnce(dbPending.promise)
-
-    renderHook(() => useScheduleData(), { wrapper: clientWrapper(client) })
-    expect(hoisted.getDatabaseLazily).toHaveBeenCalledTimes(1)
-
-    await act(async () => {
-      invalidateSessionEpoch()
-      dbPending.resolve({ schedule: { bulkUpsert } })
-      await dbPending.promise
-    })
-    expect(bulkUpsert).not.toHaveBeenCalled()
-  })
-
-  it("skips a delayed offline write after a structurally-shared authoritative refetch bumps revision", async () => {
-    const owner = makeUser({ id: "owner-rxdb-rev", role: "student", group_id: "group-a" })
-    useAuthStore.setState({ user: owner, loading: false })
-    const client = makeClient()
-    const lesson = makeLesson({ id: "l-rev", group_id: "group-a" })
-    client.setQueryData(scheduleGroupsQueryOptions().queryKey, [{ id: "group-a", name: "A" }])
-    client.setQueryData(pageScheduleQueryOptions("group-a").queryKey, [lesson])
-
-    const dbPending = deferred<FakeDatabase>()
-    const bulkUpsert = vi.fn().mockResolvedValue(undefined)
-    hoisted.getDatabaseLazily.mockReturnValueOnce(dbPending.promise)
-
-    renderHook(() => useScheduleData(), { wrapper: clientWrapper(client) })
-    expect(hoisted.getDatabaseLazily).toHaveBeenCalledTimes(1)
-
-    await act(async () => {
-      await client.fetchQuery({
-        ...pageScheduleQueryOptions("group-a"),
-        staleTime: 0,
-        queryFn: async () => [{ ...lesson }],
-      })
-    })
-    expect(hoisted.getDatabaseLazily).toHaveBeenCalledTimes(1)
-
-    await act(async () => {
-      dbPending.resolve({ schedule: { bulkUpsert } })
-      await dbPending.promise
-    })
-    expect(bulkUpsert).not.toHaveBeenCalled()
-  })
-
-  it("persists schedule documents once lessons finish loading asynchronously after mount", async () => {
-    const owner = makeUser({ id: "owner-rxdb-async", role: "student", group_id: "group-a" })
-    useAuthStore.setState({ user: owner, loading: false })
-    const client = makeClient()
-    const lesson = makeLesson({ id: "l-async", group_id: "group-a" })
-    client.setQueryData(scheduleGroupsQueryOptions().queryKey, [{ id: "group-a", name: "A" }])
-
-    const scheduleResponse = deferred<{ data: Lesson[]; status: number }>()
-    hoisted.apiGet.mockReturnValueOnce(scheduleResponse.promise)
-    const bulkUpsert = vi.fn().mockResolvedValue(undefined)
-    hoisted.getDatabaseLazily.mockResolvedValue({ schedule: { bulkUpsert } })
-
-    renderHook(() => useScheduleData(), { wrapper: clientWrapper(client) })
-    expect(hoisted.getDatabaseLazily).not.toHaveBeenCalled()
-
-    await act(async () => {
-      scheduleResponse.resolve({ data: [lesson], status: 200 })
-      await scheduleResponse.promise
-    })
-    await waitFor(() => expect(bulkUpsert).toHaveBeenCalledOnce())
-    expect(bulkUpsert).toHaveBeenCalledWith([expect.objectContaining({ id: "l-async" })])
-  })
-
-  it("does not persist public lessons to the offline database in anonymous read mode", async () => {
-    const client = makeClient()
-    const pubGroup: ScheduleGroup = { id: "pub-1", name: "Public 1" }
-    const publicLesson = makeLesson({
-      id: "pub-l1",
-      group_id: "pub-1",
-      subject: "Public Lecture",
-    })
-    client.setQueryData(anonymousScheduleGroupsQueryKey, [pubGroup])
-    client.setQueryData(anonymousScheduleQueryKey("pub-1"), [publicLesson])
-    useAuthStore.setState({ user: null, loading: false })
-
-    const bulkUpsert = vi.fn().mockResolvedValue(undefined)
-    hoisted.getDatabaseLazily.mockResolvedValue({ schedule: { bulkUpsert } })
-
-    const { result } = renderHook(() => useScheduleData(), { wrapper: clientWrapper(client) })
-    act(() => result.current.setSelectedGroup("pub-1"))
-
-    expect(result.current.selectedGroup).toBe("pub-1")
-    expect(result.current.schedule).toHaveLength(1)
-
-    await act(async () => {
-      await Promise.resolve()
-    })
-
-    expect(hoisted.getDatabaseLazily).not.toHaveBeenCalled()
-    expect(bulkUpsert).not.toHaveBeenCalled()
-  })
 })
 
 describe("useScheduleData — today boundaries, parity conflicts, and calendar days", () => {
   beforeEach(() => {
     hoisted.apiGet.mockReset()
-    hoisted.getDatabaseLazily.mockReset()
-    hoisted.getDatabaseLazily.mockResolvedValue({
-      schedule: { bulkUpsert: vi.fn().mockResolvedValue(undefined) },
-    })
     window.localStorage.clear()
     acceptBrowserSessionGeneration()
     setQueryCacheIdentity(null)

@@ -275,7 +275,6 @@ vi.mock("@/hooks/useScrollToElement", () => ({
 const databaseOpens = vi.hoisted(() => ({ count: 0 }))
 vi.mock("@/db/lazy", () => {
   const open = async () => ({
-    schedule: { bulkUpsert: async () => undefined },
     notes: {
       find: (query?: { selector?: { id?: { $in?: string[] } } }) => ({
         exec: async () => {
