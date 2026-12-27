@@ -389,6 +389,10 @@ services:
       OUTBOX_BATCH_SIZE: ${OUTBOX_BATCH_SIZE:-50}
       OUTBOX_POLL_INTERVAL_SECONDS: ${OUTBOX_POLL_INTERVAL_SECONDS:-1.0}
       OUTBOX_MAX_RETRIES: ${OUTBOX_MAX_RETRIES:-5}
+    # With local storage the worker deletes uploads; without the backend's
+    # volume every delete finds nothing and counts as done.
+    volumes:
+      - static-data:/app/app/static
     depends_on:
       postgres:
         condition: service_healthy

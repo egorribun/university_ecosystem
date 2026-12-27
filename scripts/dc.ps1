@@ -153,7 +153,7 @@ if ($composeCommand -notin $safeCommand) {
 # Temporal and the file processor carry the "temporal" profile; without it these
 # commands would leave containers started with -Temporal untouched.
 $profileArguments = @()
-if ($composeCommand -in @("down", "stop", "ps", "logs")) {
+if ($composeCommand -in @("down", "stop", "ps", "logs", "images", "top", "events", "port", "kill", "rm")) {
   $profileArguments = @("--profile", "temporal")
 }
 & docker compose -f docker-compose.full.yml --env-file $envFile @profileArguments @args

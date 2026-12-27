@@ -182,6 +182,6 @@ fi
 # Temporal and the file processor carry the "temporal" profile; without it these
 # commands would leave containers started with -Temporal untouched.
 case "$compose_command" in
-  down|stop|ps|logs) set -- --profile temporal "$@" ;;
+  down|stop|ps|logs|images|top|events|port|kill|rm) set -- --profile temporal "$@" ;;
 esac
 docker compose -f docker-compose.full.yml --env-file "$ENV_FILE" "$@"

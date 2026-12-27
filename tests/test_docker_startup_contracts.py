@@ -3612,6 +3612,8 @@ def test_temporal_startup_diagnostic_is_scoped_to_full_start_failures() -> None:
     branch = script[start:end]
     assert branch.index("if ($LASTEXITCODE -ne 0)") < branch.index(call)
     assert branch.index(call) < branch.index("exit 1")
+    # A start without Temporal has no Temporal containers to diagnose.
+    assert "if ($Temporal) { " + call + " }" in branch
 
 
 def test_temporal_startup_diagnostic_suppresses_untrusted_output() -> None:
@@ -3866,6 +3868,11 @@ def test_launcher_and_chart_start_the_file_processor_only_on_request() -> None:
         '$env:FILE_PROCESSING_ENABLED = if ($Temporal) { "true" } else { "false" }'
         in script
     )
+    # The helper wrappers read only .env.docker.
+    assert (
+        'Set-EnvEntry -Path $EnvFile -Key "FILE_PROCESSING_ENABLED" '
+        "-Value $env:FILE_PROCESSING_ENABLED"
+    ) in script
     assert 'foreach ($name in @("temporal", "fileprocessor")) {' in script
 
     chart = "charts/university-ecosystem"

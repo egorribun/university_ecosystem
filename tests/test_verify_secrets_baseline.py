@@ -73627,6 +73627,7 @@ _SLIM_GATEWAY_DEPLOYMENT = (
     "charts/university-ecosystem/templates/gateway-deployment.yaml"
 )
 _SLIM_STAGING_VALUES = "charts/university-ecosystem/values-staging.yaml"
+_SLIM_VALUES_SCHEMA = "charts/university-ecosystem/values.schema.json"
 _SLIM_VALUES = "charts/university-ecosystem/values.yaml"
 _SLIM_COMPOSE_FULL = "docker-compose.full.yml"
 _SLIM_COMPOSE = "docker-compose.yml"
@@ -73725,6 +73726,16 @@ _SLIM_PINS = {
             " 22 ca 1f a8 a3 ba 74 ec 8b fb 45 f8 51 ba 41 4b"
         ),
     ),
+    _SLIM_VALUES_SCHEMA: (
+        bytes.fromhex(
+            "89 87 24 42 64 06 22 54 43 52 b0 e7 52 2a 2d 90"
+            " 34 ab d2 ab 61 b0 6f 8f fc 21 4f 8e 73 4f de 21"
+        ),
+        bytes.fromhex(
+            "6b 60 24 bd 5c e9 33 6c f1 bf da 8a 12 3d a7 fb"
+            " 73 b2 21 12 74 ba aa 20 d3 80 76 2e e0 ac 71 97"
+        ),
+    ),
     _SLIM_VALUES: (
         bytes.fromhex(
             "8e d5 cf 15 60 7c e3 05 d2 e7 06 d8 3d d2 f7 81"
@@ -73741,8 +73752,8 @@ _SLIM_PINS = {
             " b8 07 dd 94 b0 78 47 21 9e ce 2d e1 6a 48 ff 3b"
         ),
         bytes.fromhex(
-            "74 82 8e e8 7a 47 07 8a d2 a3 c1 75 08 ce 79 6a"
-            " 74 0f 55 d2 5a ab ff 1f 0a 2f b5 8f 37 f7 ed dc"
+            "86 64 e6 3a 81 2e fd ac 36 51 e1 fa ae 2f b7 f2"
+            " f6 fc ee a5 50 c6 a0 b6 30 c5 98 20 02 aa cf 82"
         ),
     ),
     _SLIM_COMPOSE: (
@@ -73751,8 +73762,8 @@ _SLIM_PINS = {
             " e0 e9 11 c1 4d c6 97 fd fc 08 4d c1 ce d9 7a 00"
         ),
         bytes.fromhex(
-            "96 33 3b 8b be 5b 5a 06 69 0e 27 94 4a fa d0 d2"
-            " f2 60 63 4b 53 c6 8a df 34 e4 4d 5a d7 51 77 ff"
+            "5e d1 85 af 80 13 a9 00 36 76 92 c0 96 34 bd be"
+            " ed 7d e9 e1 ff 08 17 a0 65 dc 5f 27 a5 c1 9d fb"
         ),
     ),
     _SLIM_QUALITY_SECURITY_FALSE_POSITIVE_DISPOSITIONS_JSON: (
@@ -73801,8 +73812,8 @@ _SLIM_PINS = {
             " 3b 09 5e 5a 80 e7 a0 cd 3a 71 53 c4 55 ec 45 e8"
         ),
         bytes.fromhex(
-            "8c 89 60 39 2e d0 87 8d e7 6d 3d c1 97 38 96 76"
-            " 60 02 c3 35 60 dd 03 1c dd 76 d6 19 31 ca c3 88"
+            "cc ee cb f3 73 14 04 8c f3 75 41 c4 72 75 24 0b"
+            " 35 57 17 4a ec 11 97 04 51 50 be e3 97 41 88 c2"
         ),
     ),
     _SLIM_TESTS_TEST_DOCKER_STARTUP_CONTRACTS_PY: (
@@ -73811,8 +73822,8 @@ _SLIM_PINS = {
             " dc 38 bc 4d eb 5a ae 5e e3 87 ad a4 57 cd a3 3d"
         ),
         bytes.fromhex(
-            "83 62 7c 41 86 1f e8 60 4b 84 a4 d5 5b c4 e6 58"
-            " 87 b8 08 7c 14 98 99 66 e8 ca 11 04 2c 31 3f 90"
+            "62 4f a4 a0 14 4f c2 58 ce 3d a1 b0 93 53 76 85"
+            " 1f fe 43 b4 f2 31 ed b6 ed 78 4c 53 09 b5 a9 f2"
         ),
     ),
     _SLIM_TESTS_TEST_LIVE_NATS_TRANSPORT_PY: (
@@ -74014,6 +74025,12 @@ _SLIM_HUNKS = {
         "78 da 8b 8e 36 34 36 d3 31 d0 89 56 52 8a 8d d5 01 72 cc 75 0c 75 a2 63 63"
         " 63 01 4f 01 06 4f"
     ),
+    _SLIM_VALUES_SCHEMA: bytes.fromhex(
+        "78 da 8b 8e 36 34 31 31 d1 31 34 d2 89 56 52 80 83 18 25 95 a2 d4 b4 18 25"
+        " 2b 20 4b 59 3f 25 35 2d 33 2f b3 24 33 3f af 58 bf 38 b5 a8 2c 33 39 35 46"
+        " 49 29 36 56 07 a8 d7 c2 40 07 55 2b 44 7b 49 65 41 2a 44 7b 71 49 51 66 5e"
+        " 3a 58 7d 2c 00 e6 0e 1c 98"
+    ),
     _SLIM_VALUES: bytes.fromhex(
         "78 da 2d cc b1 0a c2 30 00 45 d1 5f 79 d4 35 28 d5 52 44 c7 aa 50 90 0a da"
         " 45 42 86 c4 3c 50 ac 09 a6 89 da bf b7 82 db 85 03 57 ca 62 be 10 85 90 4a"
@@ -74023,42 +74040,42 @@ _SLIM_HUNKS = {
         " 0b 95 d6 2a 3f"
     ),
     _SLIM_COMPOSE_FULL: bytes.fromhex(
-        "78 da 75 52 d1 6e a3 30 10 fc 15 8b 67 a0 d8 18 6c 2c 55 ba 1f b8 2f 20 51"
-        " b5 c0 36 b1 0a 18 d9 26 55 fe be 0e a0 90 e4 7a b6 84 56 33 de dd 99 65 eb"
-        " 5a ca 32 ce e3 fa 78 8c eb 4a e4 31 5b 43 ca b2 87 b8 10 f7 38 e7 74 8f e5"
-        " 8e f3 32 8f b3 b8 8e c8 72 a6 ab 35 ae 35 13 aa 28 de 20 42 5a 33 76 da 6b"
-        " 33 2a e2 d0 5e 74 8b 1f ce 83 f5 d8 45 4b 89 b2 62 5b 89 7f d2 f5 00 27 54"
-        " e4 64 e1 13 46 78 db 79 96 e6 29 fd e3 ce c0 8a 52 c9 12 2a 44 c1 b9 e4 52"
-        " f0 ac 42 e8 24 74 20 a4 90 55 87 a2 11 b2 11 79 25 28 6d 2a d6 14 9d 60 8c"
-        " 03 85 82 43 f3 99 23 36 6c 6b d6 9a 61 80 b1 53 a4 3e 44 09 d8 f6 ac 3d b6"
-        " 7e b6 98 3a 6f 6c 10 f2 7e a1 87 28 26 81 fd b6 81 4b 26 f0 e7 77 3d 9e d0"
-        " 79 b4 1b 73 97 d8 35 69 07 1e d6 47 6f b7 f0 10 1d b7 4e 93 b1 de ed 23 4a"
-        " 42 22 65 22 cd c2 a5 8a 67 3c 5b 3e 87 68 7b 71 31 fd 3c e0 53 c2 bd 4d 72"
-        " ab ac 96 fa bf d2 c1 d4 04 6d d0 ff f0 70 07 7f 4d 19 d0 c3 cd f1 63 ed 1d"
-        " dc 52 3a 9c 7a 73 dd 25 59 74 66 b6 ed a3 4a 42 7a 3d 68 ff 84 84 29 4f b3"
-        " 53 c1 70 96 b2 e2 ee 70 3d 03 0e c6 5e 15 29 28 fb bb 11 23 fa 6f 63 bf 9e"
-        " bc eb 31 8c 7b 84 fe 51 fc dc f4 ba dd 80 20 e5 b6 5e 8a cc 63 8f ce 25 41"
-        " f6 14 fe 47 60 d7 7d 13 05 7d dd b7 d5 e9 92 ff df d1 bd b0 2f 53 0a a5 8f"
-        " 3f 61 c9 f8 af"
+        "78 da 75 52 d1 6e a3 30 10 fc 15 8b 67 a0 d8 18 0c 96 2a dd 0f dc 17 90 a8"
+        " 5a f0 36 b1 0a 18 d9 26 55 fe be 0e a0 90 e4 7a b6 84 56 3b 9e d9 d9 65 9b"
+        " 26 cf ab 98 c7 cd f1 18 37 55 9d c5 f9 1a d6 42 c4 6c 0d 29 cb 1e e2 92 de"
+        " e3 9c 17 7b 5c ef 79 5e 8a 38 8b 9b 88 2c 67 ba 5a e3 3a 33 a1 8c e2 2d 45"
+        " 48 67 46 a5 bd 36 a3 24 0e ed 45 77 f8 e1 3c 58 8f 2a 5a 24 ca ba dc 24 fe"
+        " a1 eb 01 4e 28 c9 c9 c2 27 8c f0 b6 e3 2c cd 53 fa c7 9d 81 15 a5 ac 4a a8"
+        " 11 05 e7 15 af 04 cf 6a 04 55 81 02 51 89 aa 56 28 5a 51 b5 22 af 05 a5 6d"
+        " cd da 42 09 c6 38 50 28 38 b4 9f 39 62 cb b6 62 9d 19 06 18 95 24 cd 21 4a"
+        " c0 76 67 ed b1 f3 b3 c5 d4 79 63 83 91 f7 0b 3d 44 31 09 e8 b7 0d 58 32 81"
+        " 3f bf eb f1 84 ce a3 dd 90 bb 45 d5 a6 0a 3c ac 8f de 6e e1 21 3a 6e 95 26"
+        " 63 bd db 47 94 04 22 65 22 cd c2 a5 92 67 3c 5b 3e 87 68 7b 71 31 fd 3c e0"
+        " 13 e1 5e 26 b9 29 cb 45 ff 57 38 34 35 41 17 fc 3f 3c dc 93 bf 52 06 f4 70"
+        " eb f8 51 7b 4f 6e 14 85 53 6f ae bb 25 8b ce cc b6 7b 74 49 48 af 07 ed 9f"
+        " 32 61 ca d3 ec 64 68 38 4b 59 71 ef 70 3d 03 0e c6 5e 25 29 28 fb bb 01 23"
+        " fa 6f 63 bf 9e 7a d7 63 18 f7 08 fd a3 f9 b9 ed 75 b7 25 82 95 db 7a 49 32"
+        " 8f 3d 3a 97 04 db 53 f8 1f 01 5d f7 4d 14 c5 eb be ad 9d 2e fc ff 8e ee 05"
+        " 7d 99 52 90 3e fe 00 c0 a1 fb 7e"
     ),
     _SLIM_COMPOSE: bytes.fromhex(
-        "78 da 55 51 5d 8f 9b 30 10 fc 2b 2b fa 4a 38 6c 20 06 a4 93 fa f1 d2 97 4a"
-        " 27 9d fa 04 a8 5a cc 26 58 05 1b d9 26 d7 fc fb fa 7a 90 a4 b6 64 8d 67 d6"
-        " e3 59 bb 69 38 2b e2 2c 6e ba 2e 6e 04 4f 63 be c1 42 ec b0 cc 8e 37 58 f2"
-        " 1d 56 bc d8 21 4b ab 2c 4e e3 26 02 58 ae d6 38 69 16 aa a3 38 6c 01 d4 8c"
-        " 67 aa e1 6c f1 84 1a 9f ee 3a 4f b2 84 7d 76 23 f2 e2 58 97 47 ac 88 44 9e"
-        " 97 79 29 f2 b4 22 1c 4a 1c 50 94 a2 ac 06 12 bd 28 7b 91 55 82 b1 be e2 7d"
-        " 31 08 ce 73 64 58 e4 d8 9f 32 a2 9e 6f 97 49 33 cf a8 87 1a 9a 36 3a a0 95"
-        " a3 f2 24 fd 6a 29 71 de d8 10 e4 f9 c2 da 28 86 a0 be d9 a0 1d 16 f4 e3 b3"
-        " d2 67 72 9e ec a6 dc 22 0e 7d 32 a0 c7 8f a2 a7 77 d8 46 dd 76 d3 62 ac 77"
-        " 7b 8f 00 9f e0 ab d2 03 78 03 93 91 38 8d c6 79 30 7a ba 42 bb f2 94 e5 f0"
-        " b2 7b c2 b7 97 9f 70 9a 70 a6 f7 27 59 46 f7 60 41 7f 16 e3 08 64 48 a6 82"
-        " 09 84 72 8b 5e 19 1d b0 d2 9e a6 49 9d 49 4b 4a e0 8b 94 e4 1c 5c 14 c2 eb"
-        " eb 77 f0 ab d6 34 c1 c9 58 b0 34 1b 4f c9 cd f5 10 3a 62 5c 24 69 98 ac ce"
-        " d3 3c fd b7 b4 d1 56 a1 c9 bf 19 fb fb a1 95 03 38 b2 17 25 e9 57 d0 1e d8"
-        " 65 ed 27 25 37 62 a0 65 32 d7 fb 21 4b ce ac 36 84 ba 53 00 93 9a 95 ff 8f"
-        " 09 3f b4 ac ae 0e 99 d2 84 17 b7 10 1f 63 0e d1 ed b5 86 82 f1 1f 41 88 ba"
-        " ae fb 0b 7a a6 bf 77"
+        "78 da 55 51 5d 8f db 20 10 fc 2b 2b f7 d5 f1 19 82 83 6d e9 a4 6b fb d2 97"
+        " 4a 27 9d fa e4 58 d5 1a 6f 62 74 36 58 80 73 cd bf 2f d7 38 1f 05 09 0d 33"
+        " cb 30 0b 4d c3 59 91 6e d3 a6 6d d3 66 5b b1 54 5c a0 e4 22 e5 2b dc b1 2b"
+        " 2c 45 7e 83 e5 ee 0a 2b 5e 5d 21 cb 2b 99 e6 69 93 00 cc 67 67 bd b2 33 d5"
+        " 49 1a b7 00 7a c2 23 d5 70 74 78 40 83 4f 77 9d 67 db 8c bd f8 01 79 b1 ab"
+        " cb 1d 56 44 52 88 52 94 52 e4 15 61 5f 62 8f b2 94 65 d5 93 ec 64 d9 c9 6d"
+        " 25 19 eb 2a de 15 bd e4 5c 20 c3 42 60 77 d8 12 75 7c bd 4c d9 69 42 d3 d7"
+        " d0 ec 93 0d 3a 35 e8 40 2a 2c 8e 32 1f ac 8b 41 9e 4f 6c 9f a4 10 d5 0f 17"
+        " b5 cd 8c 61 78 d6 e6 48 3e 90 5b 95 5b c4 be cb 7a 0c 78 29 7a fa 84 fb a4"
+        " 5d 6f 9a ad 0b fe da 23 c0 17 f8 a6 4d 0f c1 c2 68 15 8e 83 f5 01 ac 19 cf"
+        " b0 5f 78 ce 04 bc 5e 3d e1 fb eb 2f 38 8c 38 d1 e7 93 cc 83 7f b0 a0 3f b3"
+        " f5 04 2a 26 d3 d1 04 62 b9 c3 a0 ad 89 58 9b 40 e3 a8 8f 64 14 65 f0 55 29"
+        " f2 1e 4e 1a e1 ed ed 07 84 c5 18 1a e1 60 1d 38 9a 6c a0 ec e6 ba 89 1d 31"
+        " 2e b3 3c 4e 56 8b 5c e4 ff 96 7d b2 56 18 0a 1f d6 bd 3f b4 b2 01 4f ee a4"
+        " 15 fd 8e da 03 3b 2f dd a8 d5 4a f4 34 8f f6 7c 3f e4 c8 db c5 c5 50 77 0a"
+        " 60 d4 93 0e ff 31 f1 87 e6 c5 d7 31 53 9e f1 e2 16 e2 32 a6 18 dd 9d 6b 28"
+        " 18 ff 19 85 a4 6d db bf d6 d5 c2 42"
     ),
     _SLIM_QUALITY_SECURITY_FALSE_POSITIVE_DISPOSITIONS_JSON: bytes.fromhex(
         "78 da 85 50 c1 6e c2 30 0c fd 15 ab e7 52 48 a1 a5 e5 b6 db 8e 93 d8 0d d0"
@@ -74092,57 +74109,59 @@ _SLIM_HUNKS = {
         "78 da 8b 8e 36 b3 34 d6 31 d2 89 8e 8d 8d 05 00 14 c4 03 55"
     ),
     _SLIM_START_DOCKER_PS1: bytes.fromhex(
-        "78 da b5 54 db 6a db 40 10 fd 95 41 f8 21 01 89 ea ee 38 26 d0 d4 72 eb 07"
-        " b7 5a 7c a1 18 cb 94 c5 1a d9 22 8a 56 ec ae eb 8a 90 7f ef ca 2b 0b 25 6f"
-        " a5 64 9f e6 0c 33 e7 9c 99 5d 76 bb 75 7d d3 37 b7 bb 9d b9 0d 46 a6 a3 a3"
-        " d0 76 9a d0 80 f6 24 06 59 c4 df a7 ab d9 74 bd 4c 0c 53 e1 c7 f9 3c de e8"
-        " 90 6c 16 f1 72 12 93 a9 86 93 c7 28 da fc 9a ad 56 e4 3d 6e 5a 8d 86 de b1"
-        " 87 61 c7 9f 67 70 33 c8 4b 52 d0 3d 7e 61 4c 0a c9 69 15 9f 4b e4 60 d1 32"
-        " 05 ab 64 12 06 11 3b 97 7d 3c 67 07 d1 c7 13 c6 b1 8f 17 98 71 14 c7 15 3f"
-        " 09 89 29 e1 ec 4f 4d 10 b9 b8 85 97 d6 c2 9d 1e f1 15 b0 10 d8 98 f8 20 21"
-        " c7 0d 4c c7 d6 7b 75 5c d7 ee 06 4f 0c 5a 14 ac 6e 96 62 b6 89 aa e6 4c ec"
-        " 59 85 89 a1 9b 5d cf fb a7 7a cf 09 3f e6 e2 2e f4 6e 10 da ef e8 25 3e 57"
-        " 4c d7 17 ec 29 d7 51 cf 56 03 0f 54 e2 99 d6 1a 64 05 3d a4 2d 9f 37 0c 02"
-        " d3 6e f9 ba a6 0b f3 03 7c 7e 01 59 2b f4 a0 9a 8e 52 56 89 31 06 81 fc 77"
-        " be d7 b9 9e c8 18 4e bc 50 c9 9b 6f 28 ad 39 db d3 62 a9 0b d7 2a 6d fd a0"
-        " cf 08 dd ac 60 45 98 d1 53 21 09 e3 12 7c db b7 c1 22 54 1e 15 e3 27 8e 34"
-        " 55 36 c1 fa ca f8 42 c5 79 89 42 dc 8e e1 92 57 fc 83 8c aa b7 02 af ad f9"
-        " 30 34 03 7d af de c8 f6 bb 41 06 9d b3 f5 c5 d5 ff 99 ba ae 6a e4 0c 3b 85"
-        " 9f 3c 97 68 cd 98 90 aa 00 80 5c f5 ee a1 77 de d8 68 87 c2 03 67 a7 32 9d"
-        " b0 82 71 88 28 7f da a0 7a 52 e7 ab c2 dd f5 27 f0 46 be ad ff 82 dd 5f 3e"
-        " 5f 35 b2"
+        "78 da b5 54 db 6a db 40 10 fd 95 41 e8 21 01 89 ea 66 3b ae 09 d4 95 9c fa"
+        " c1 a9 85 2f 14 63 99 b2 48 63 5b 64 a3 15 bb eb b8 22 e4 df bb f2 ca 42 c9"
+        " 5b 29 d9 a7 39 a3 d9 73 ce cc 2c da 6e bd c0 0a ac ed 6e 67 6d 7b 43 cb d5"
+        " 51 df 71 eb d0 80 e6 24 46 bc 98 3f 4e 56 d3 c9 7a 99 18 96 c2 e3 d9 6c be"
+        " d1 61 bc 59 cc 97 e1 3c 9e 68 18 8e a3 68 f3 7b ba 5a c5 1f 71 7d d5 a8 e9"
+        " 5d 67 d0 6f f9 f3 3d dc 98 79 11 53 92 e2 77 c6 a4 90 9c 94 f3 73 81 1c 6c"
+        " 52 64 60 17 4c 82 19 b1 73 d1 c5 33 76 10 5d 1c 32 8e 5d bc c0 3d 47 71 5c"
+        " f1 93 90 98 c5 9c fd a9 62 44 2e 6e e1 b5 b1 70 a7 5b 7c 03 a4 02 6b 13 9f"
+        " 24 e4 7a 3d cb 75 f4 5c 5d cf 73 da c6 13 83 50 ca aa 7a 28 56 93 28 2b ce"
+        " 44 ca 4a 4c 0c 7d d9 f3 fd 7f aa f7 dd fe e7 2c ee 42 ef f5 fa ce 07 7a 89"
+        " cf 25 d3 f5 94 3d e5 3a ea d8 aa e1 81 48 3c 93 4a 83 3d 25 87 ac e1 f3 bd"
+        " 61 ff fa f8 fc 81 f7 9e fb 17 cf 25 da ab 9a 9f 13 ba 94 84 cb 53 19 e5 e4"
+        " 50 30 21 f3 14 ec 90 a9 4f 02 c7 5c 2d c8 ec 02 7b 52 bc 3c e4 14 c1 6c 02"
+        " 2d 36 50 ef db 69 04 5a 87 17 a9 7b f8 f6 0a b2 52 e8 5e 39 3c 4a 59 26 c6"
+        " 08 04 f2 97 3c d5 b9 4e 47 23 38 71 aa 92 37 3f 50 da 33 96 2a 6f ba 70 ad"
+        " d2 f6 4f f2 8c d0 0e 16 ec 08 f7 e4 44 65 cc b8 84 c0 09 1c b0 63 22 8f 8a"
+        " f1 0b 47 92 a9 99 80 fd c0 f8 42 c5 79 81 42 dc 8e e0 92 57 fc e6 9e a8 87"
+        " 09 6f 8d f9 81 63 f5 9a 49 0d 9d bb b6 11 b3 75 b6 be b8 fa 3f 53 d7 bd 0c"
+        " 3d b7 55 d0 7b 98 aa a1 ab 02 80 f8 aa f7 15 3a e7 9d 8d a6 29 3c 70 76 2a"
+        " b2 90 51 c6 21 22 fc 69 83 ea fd 9e af 0a 5e bb f9 61 10 e8 1f cf ee 2f c9"
+        " 8c 58 8e"
     ),
     _SLIM_TESTS_TEST_DOCKER_STARTUP_CONTRACTS_PY: bytes.fromhex(
-        "78 da 85 54 51 6f 9b 30 10 fe 2b 1e 2f 4d 34 92 82 21 01 22 a5 aa b4 4d 7b"
-        " 99 da 68 dd 1e a6 90 59 06 2e 0d 1d c1 91 6d 32 45 d5 fe fb ce 40 08 49 d7"
-        " 95 87 08 93 ef be bb fb be 3b 2f 97 2e 75 6c c7 5e 5a a4 7d 62 6b f1 e3 eb"
-        " fd c3 87 fb c5 a7 d8 b2 ad d5 ca 5e 06 13 af 83 ec 0e 52 a8 54 ec 80 6d 45"
-        " 55 6a 45 e6 44 81 1e 28 90 fb 3c 05 b5 8c ad 0e 11 5b 2b 3c ee 45 51 6d 41"
-        " e1 61 88 74 86 82 2b 44 6b f2 dc 1e 9b a4 5d d4 28 e3 9a cf ae cd af c9 ff"
-        " 6f 4c 2a b6 3b 9e 6a 21 7b e8 d3 c7 d7 e3 b6 a0 b9 42 44 3f cb e9 e3 29 ee"
-        " cf 38 57 aa 4a 4c 67 97 0d 5f 76 f1 7a 59 48 f7 9f e4 b1 d5 4b d2 2b 77 27"
-        " c5 13 a4 fa 4c b9 f6 6f 93 ba 36 24 f4 a2 0b cf 7a a2 37 9e 45 ae 63 bb 2d"
-        " a4 2d b5 80 72 20 81 67 79 09 4a b1 4a 16 ac 30 af 43 32 9f 13 d7 6b a2 22"
-        " fa 16 b1 eb 50 ff 6d 8c 3f e9 30 6d f6 1e 0c 67 e6 16 75 23 a5 d0 24 2f 49"
-        " 8a 92 b0 ae b0 86 c0 eb 25 79 49 80 b1 18 77 9c b9 26 22 70 a7 75 c3 19 ac"
-        " 89 06 a5 59 c1 ab 32 dd 80 64 bf 79 ae 15 5b 0b c9 4e 5e 9e 74 c0 22 d8 53"
-        " 85 78 14 3e 35 1f 94 e6 1a 06 43 32 ba 21 77 a2 84 59 4b 4f bd 4e 4f 28 b5"
-        " 3c 60 13 12 c6 0a b8 4c 37 03 d9 2f 2e 56 ef b1 c1 38 7e 1e 2c 7f c6 71 b9"
-        " 7a 3f 34 93 70 ac 96 25 85 48 7f 0d 8f ac 61 c7 6a 9e ab cf a0 47 5f 44 ca"
-        " 8b 87 06 fe 5d 16 64 74 c7 b7 40 ba ad 24 a3 8f b0 e6 55 a1 17 02 55 f1 1d"
-        " df 21 a3 05 d7 1b 14 e8 da b4 75 88 ad ab 9a 9d ba 74 7a 39 03 7b 5e 54 f5"
-        " 96 ae f3 02 16 4d c7 66 61 cc a6 42 c9 93 02 32 3c 90 5c 91 6f b2 82 86 c6"
-        " 9b 3a 36 b5 97 e6 dd a3 d3 b0 f6 a5 53 f9 24 69 be e5 8f b8 24 5c a3 e8 8a"
-        " e9 0d 30 55 ed 76 58 23 64 ac 1d 6a b6 07 a9 72 51 f6 d5 6d 46 1b dd 41 39"
-        " 0b ae f3 3d b0 9d e9 06 0d 1e c4 56 86 5a 81 ac 17 4b 28 18 1f b6 45 b3 55"
-        " 17 df 45 62 e4 e5 49 5e e4 fa d0 a0 86 b3 de 52 b5 e2 a3 67 ac 0d 19 9c 65"
-        " 1b 62 fb 47 83 1a 31 fa b7 58 8f a8 95 b1 c5 22 ae ee da 48 86 4b d4 5f e3"
-        " 66 33 1e 25 5f f3 92 5f 77 6c 33 3a f6 c6 ee ad da 70 3a 99 ce 62 eb 45 44"
-        " 38 e5 11 40 e0 fb a1 1f 06 be 13 a1 a1 21 cf 78 10 06 61 94 41 90 04 61 12"
-        " 78 51 e0 ba 49 44 93 49 16 50 ea 73 97 4f 7c 9e ac 3d 80 84 9e 51 d6 17 46"
-        " 7b 67 78 1e ce 5a 78 3e 0d 4a 54 32 85 71 6a 2e 36 14 db 98 a5 66 e4 9d 40"
-        " 9b 64 9e 61 5b 43 72 33 27 b4 8d f7 9d b7 f6 de 0b 5d 6a 4f 27 66 56 56 7f"
-        " 01 96 e8 f7 1d"
+        "78 da 85 54 df 6f da 30 10 fe 57 bc bc 94 68 40 f3 0b 92 20 51 55 da a6 bd"
+        " 4c 2d 5a b7 87 89 30 cb 49 8e 92 ce c4 c8 76 98 50 b5 ff 7d e7 24 84 40 d7"
+        " 35 0f c8 67 be fb ee ee bb 3b 2f 97 ae e7 0c 9d e1 d2 22 ed 97 58 8b 1f 5f"
+        " ef 1f 3e dc 2f 3e 25 d6 d0 5a ad 86 cb 70 e2 77 90 dd 41 0a 95 89 1d d0 ad"
+        " a8 4a ad c8 9c 28 d0 03 05 72 5f 64 a0 96 89 d5 21 12 6b 85 e6 5e f0 6a 0b"
+        " 0a 0d 1b e9 0c 05 53 88 d6 e4 b9 35 9b a0 9d d7 28 67 9a cd ae cd af 89 ff"
+        " 6f 4c 26 b6 3b 96 69 21 7b e8 d3 e5 eb 7e 5b d0 4c 21 a2 1f e5 74 79 f2 fb"
+        " 33 2e 94 aa 52 53 d9 65 c1 97 55 bc 9e 16 d2 fd 27 78 62 f5 82 f4 d2 dd 49"
+        " f1 04 99 3e 53 ae fd db 84 ae 1b 12 f9 f1 45 cf 7a a2 37 3d 8b 5d 67 e8 b6"
+        " 90 36 55 0e e5 40 02 cb 8b 12 94 a2 95 e4 94 9b a3 4d e6 73 e2 fa 8d 57 ec"
+        " bd 45 ec 3a 5e f0 36 26 98 74 98 36 7a 0f 86 33 73 8b ba 91 52 68 52 94 24"
+        " 43 49 68 97 58 43 e0 f7 82 bc 24 40 5f f4 3b ce 5c e3 11 ba d3 ba e0 1c d6"
+        " 44 83 d2 94 b3 aa cc 36 20 e9 6f 56 68 45 d7 42 d2 53 2f 4f 3a 60 12 f4 a9"
+        " 42 3c 0a 9f 99 0b a5 99 86 81 4d 46 37 e4 4e 94 30 6b e9 3d bf d3 13 4a 2d"
+        " 0f 58 84 84 b1 02 26 b3 cd 40 f6 93 4b d4 7b 2c 30 49 9e 07 cb 9f 49 52 ae"
+        " de db 66 12 8e d9 d2 94 8b ec 97 7d 64 8d 3a 56 f3 5d 7d 06 3d fa 22 32 c6"
+        " 1f 1a f8 77 c9 c9 e8 8e 6d 81 74 5b 49 46 1f 61 cd 2a ae 17 02 55 09 9c c0"
+        " 21 a3 05 d3 1b 14 e8 da 94 75 48 ac ab 9a dd 73 bd e9 e5 0c ec 19 af ea 2d"
+        " 5d 17 1c 16 4d c5 66 61 cc a6 42 c9 52 0e 39 1a a4 50 e4 9b ac a0 a1 f1 a7"
+        " ce d0 1b 2e cd d9 f7 a6 51 dd 97 4e e5 93 a4 c5 96 3d e2 92 30 8d a2 2b aa"
+        " 37 40 55 b5 db 61 8e 90 d3 76 a8 e9 1e a4 2a 44 d9 57 b7 19 6d ec 0e ca c9"
+        " 99 2e f6 40 77 a6 1a 6c f0 20 b1 72 d4 0a 64 bd 58 42 c1 f8 b0 e5 cd 56 5d"
+        " dc 8b d4 c8 cb d2 82 17 fa d0 a0 ec 59 6f a9 5a f1 b1 67 b4 75 19 9c 45 b3"
+        " b1 fc 63 83 1a 31 fa af 58 8f a8 95 b1 c5 22 ae ae da 48 86 4b d4 5f e3 66"
+        " 33 1e 25 5b b3 92 5d 77 6c 33 6f ec 8f dd 5b b5 61 de 64 3a 4b ac 17 1e d1"
+        " 94 c5 00 61 10 44 41 14 06 4e 8c 0d 8d 58 ce c2 28 8c e2 1c c2 34 8c d2 d0"
+        " 8f 43 d7 4d 63 2f 9d e4 a1 e7 05 cc 65 93 80 a5 6b 1f 20 f5 ce 28 eb 07 a3"
+        " 7d 33 7c 1f 67 2d 3a 9f 06 25 2a 99 c1 38 33 0f 1b 8a 6d 9a a5 66 e4 9d c0"
+        " 36 c9 22 c7 b2 6c 72 33 27 5e eb 1f 38 6f ed bd 3f 75 83 6e 54 22 3c 87 8e"
+        " 31 56 7f 01 3d 7e fa 0f"
     ),
     _SLIM_TESTS_TEST_LIVE_NATS_TRANSPORT_PY: bytes.fromhex(
         "78 da 45 cd d1 0a 83 20 18 05 e0 57 09 af 65 a5 d1 c5 84 2e 5a 09 0d 02 45"

@@ -564,3 +564,19 @@ def test_deploy_passes_declared_cidrs_to_both_policies() -> None:
         "networkPolicy.outboxWorkerHTTPSEgress.egressCIDRs[1]=2001:db8::/32"
         in result.stderr
     )
+
+
+def test_an_empty_temporal_address_is_refused() -> None:
+    """The service would override its default with it and retry a local port."""
+    result = _render("--set-string", "fileProcessor.config.temporalHost=")
+
+    assert result.returncode != 0
+    assert "temporalHost" in result.stderr
+
+
+def test_another_file_processor_port_is_refused() -> None:
+    """The binary, the gateway and the network policies all use 50051."""
+    result = _render("--set", "fileProcessor.service.port=50052")
+
+    assert result.returncode != 0
+    assert "fileProcessor/service/port" in result.stderr

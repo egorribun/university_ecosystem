@@ -1442,7 +1442,18 @@
           "$ref": "#/definitions/image"
         },
         "service": {
-          "$ref": "#/definitions/service"
+          "allOf": [
+            {
+              "$ref": "#/definitions/service"
+            },
+            {
+              "properties": {
+                "port": {
+                  "const": 50051
+                }
+              }
+            }
+          ]
         },
         "resources": {
           "$ref": "#/definitions/resources"
@@ -1467,7 +1478,8 @@
               "type": "boolean"
             },
             "temporalHost": {
-              "type": "string"
+              "type": "string",
+              "minLength": 1
             },
             "temporalTLSDisabled": {
               "type": "boolean"

@@ -3294,6 +3294,10 @@ IDEMPOTENCY_HMAC_SECRET=$idempotencyHmacSecret
 # Enable authenticated Prometheus scraping for fresh and existing setups.
 Ensure-MetricsEnvironment
 
+# The choice of this start stays in .env.docker, so that a later
+# `scripts/dc.ps1 up` does not turn the file processor off behind the gateway.
+Set-EnvEntry -Path $EnvFile -Key "FILE_PROCESSING_ENABLED" -Value $env:FILE_PROCESSING_ENABLED
+
 # Give each application security domain an independent launcher-managed key.
 Ensure-ApplicationSecrets
 Ensure-DatabaseRolePasswords
@@ -3714,7 +3718,7 @@ if ($script:LiveAcceptanceCore) {
     if ($LASTEXITCODE -ne 0) {
         Write-Err "Failed to start containers."
         docker compose @ComposeArgs --env-file $EnvFile ps --all
-        Write-TemporalStartupDiagnostic -ComposeArgs $ComposeArgs -EnvFile $EnvFile
+        if ($Temporal) { Write-TemporalStartupDiagnostic -ComposeArgs $ComposeArgs -EnvFile $EnvFile }
         docker compose @ComposeArgs --env-file $EnvFile logs --tail=50 migrations postgres-databases-init minio-init spicedb-migrate temporal-admin-tools temporal-namespace-init flagd flagd-healthprobe backend outbox-worker 2>$null
         exit 1
     }
@@ -3919,7 +3923,7 @@ if ($script:LiveAcceptanceCore) {
 }
 if (-not $Temporal -and -not $Core -and -not $script:LiveAcceptanceCore) {
     Write-Host ""
-    Write-Host "  Temporal and the file processor are off (server-side image resize answers 503); add -Temporal to start them." -ForegroundColor DarkGray
+    Write-Host "  Temporal and the file processor were not started by this run (server-side image resize answers 503); add -Temporal to start them." -ForegroundColor DarkGray
 }
 Write-Host ""
 Write-Host "Demo seeding and optional live E2E stand (separate from this stack):" -ForegroundColor Cyan
