@@ -65,6 +65,7 @@ def _cleanup1212_key(path: pathlib.Path) -> str | None:
         **(globals().get("_SHARDCTL_PINS") or {}),
         **(globals().get("_MUTROUNDS_PINS") or {}),
         **(globals().get("_ERRORFIELD_PINS") or {}),
+        **(globals().get("_TEMPOOVERLAY_PINS") or {}),
     }
     if key in sources or key in _CLEANUP1212_RENAMES or key in newer:
         return key
@@ -71217,6 +71218,8 @@ _SHARDCTL_REVERSAL = (
 
 
 def _shardctl_source_predecessor(path: str, actual: bytes) -> bytes:
+    # The newer Tempo overlay layer restores its exact predecessor first.
+    actual = _tempooverlay_source_if_current(path, actual)
     pins = _SHARDCTL_PINS.get(path)
     if isinstance(actual, _ProjectedDigest) or pins is None:
         return actual
@@ -71235,6 +71238,8 @@ def _shardctl_source_predecessor(path: str, actual: bytes) -> bytes:
 
 
 def _shardctl_source_if_current(path: str, actual: bytes) -> bytes:
+    # The newer Tempo overlay layer restores its exact predecessor first.
+    actual = _tempooverlay_source_if_current(path, actual)
     # The newer confirmation rounds layer restores its exact predecessor first.
     actual = _mutrounds_source_if_current(path, actual)
     if (
@@ -71247,7 +71252,9 @@ def _shardctl_source_if_current(path: str, actual: bytes) -> bytes:
 
 
 def _shardctl_live_bytes() -> bytes:
-    return (_CLEANUP1212_ROOT / _SHARDCTL_CONTRACT).read_bytes()
+    # The newer Tempo overlay layer restores its predecessor first.
+    live = (_CLEANUP1212_ROOT / _SHARDCTL_CONTRACT).read_bytes()
+    return _tempooverlay_source_if_current(_SHARDCTL_CONTRACT, live)
 
 
 def test_shardctl_restores_the_exact_predecessor() -> None:
@@ -71619,3 +71626,141 @@ def test_errorfield_rebind_changes_one_identity_and_adds_none() -> None:
     assert _errorfield_current_view(records) == records
     with pytest.raises(AssertionError, match="must appear at most once"):
         _errorfield_current_view([*previous, prior])
+
+
+# The observability overlay no longer replaces Tempo's configuration and data
+# volumes, so the canonical-configuration contract reads them from the base and
+# full files and requires the overlay to declare neither. This newest layer
+# restores the exact predecessor of that one bound test. The edit keeps every
+# line number, so no disposition record moves.
+_TEMPOOVERLAY_CONTRACT = "tests/test_docker_startup_contracts.py"
+_TEMPOOVERLAY_PINS = {
+    _TEMPOOVERLAY_CONTRACT: (
+        bytes.fromhex(
+            "7c 0d 03 a7 3e f2 a1 2f 3a 7d 96 41 49 2e 92 f9"
+            " dc 38 bc 4d eb 5a ae 5e e3 87 ad a4 57 cd a3 3d"
+        ),
+        bytes.fromhex(
+            "72 9c 30 64 82 c9 70 36 73 d8 29 f8 48 f4 d4 75"
+            " 4c 6b 3c 87 03 40 83 cc 4d 3c 6f 23 96 e2 b8 8d"
+        ),
+    )
+}
+_TEMPOOVERLAY_REVERSALS = (
+    (
+        (
+            b'    for relative_path in ("docker-compose.yml", "docker-compose.full.yml"):\n'
+            b'        volumes = _compose(relative_path)["services"]["tempo"]["volumes"]\n'
+            b"        assert any(str(volume).startswith(canonical_source) for volume in volumes), (\n"
+            b"            relative_path\n"
+            b"        )\n"
+            b"\n"
+            b'    overlay_tempo = _compose("docker-compose.observability.yml")["services"]["tempo"]\n'
+            b'    assert "command" not in overlay_tempo\n'
+            b'    assert "volumes" not in overlay_tempo\n'
+            b"\n"
+            b'    assert not (ROOT / "config/tempo.yaml").exists()\n'
+        ),
+        (
+            b"    for relative_path in (\n"
+            b'        "docker-compose.yml",\n'
+            b'        "docker-compose.full.yml",\n'
+            b'        "docker-compose.observability.yml",\n'
+            b"    ):\n"
+            b'        volumes = _compose(relative_path)["services"]["tempo"]["volumes"]\n'
+            b"        assert any(str(volume).startswith(canonical_source) for volume in volumes), (\n"
+            b"            relative_path\n"
+            b"        )\n"
+            b"\n"
+            b'    assert not (ROOT / "config/tempo.yaml").exists()\n'
+        ),
+    ),
+)
+
+
+def _tempooverlay_source_predecessor(path: str, actual: bytes) -> bytes:
+    pins = _TEMPOOVERLAY_PINS.get(path)
+    if isinstance(actual, _ProjectedDigest) or pins is None:
+        return actual
+    previous, current = pins
+    digest = hashlib.sha256(actual).digest()
+    if digest == previous:
+        return actual
+    message = f"conditional disposition source file SHA-256 changed: {path}"
+    assert digest == current, message
+    restored = actual
+    for current_fragment, predecessor_fragment in _TEMPOOVERLAY_REVERSALS:
+        assert restored.count(current_fragment) == 1, message
+        assert restored.count(predecessor_fragment) == 0, message
+        restored = restored.replace(current_fragment, predecessor_fragment, 1)
+    assert hashlib.sha256(restored).digest() == previous, message
+    return restored
+
+
+def _tempooverlay_source_if_current(path: str, actual: bytes) -> bytes:
+    if (
+        not isinstance(actual, _ProjectedDigest)
+        and path in _TEMPOOVERLAY_PINS
+        and hashlib.sha256(actual).digest() == _TEMPOOVERLAY_PINS[path][1]
+    ):
+        return _tempooverlay_source_predecessor(path, actual)
+    return actual
+
+
+def _tempooverlay_live_bytes() -> bytes:
+    return (_CLEANUP1212_ROOT / _TEMPOOVERLAY_CONTRACT).read_bytes()
+
+
+def test_tempooverlay_restores_the_exact_predecessor() -> None:
+    path = _TEMPOOVERLAY_CONTRACT
+    previous, current = _TEMPOOVERLAY_PINS[path]
+    live = _tempooverlay_live_bytes()
+    assert hashlib.sha256(live).digest() == current
+    restored = _tempooverlay_source_predecessor(path, live)
+    assert hashlib.sha256(restored).digest() == previous
+    assert live.count(b"\n") == restored.count(b"\n")
+    assert _tempooverlay_source_predecessor(path, restored) == restored
+    assert _tempooverlay_source_if_current(path, live) == restored
+    assert _tempooverlay_source_if_current(path, restored) == restored
+    # An unknown generation passes through to the older layers unchanged.
+    assert _tempooverlay_source_if_current(path, live + b"\n") == live + b"\n"
+    assert _tempooverlay_source_predecessor("unrelated", b"same") == b"same"
+    assert _tempooverlay_source_if_current("unrelated", b"same") == b"same"
+
+
+def test_tempooverlay_layer_heads_the_source_chain() -> None:
+    # Every older layer sees the previous generation whatever path reaches it.
+    path = _TEMPOOVERLAY_CONTRACT
+    live = _tempooverlay_live_bytes()
+    restored = _tempooverlay_source_predecessor(path, live)
+    for layer in (
+        _shardctl_source_if_current,
+        _kindedge_source_if_current,
+        _profiledrop_source_if_current,
+        _imgproxy_source_if_current,
+    ):
+        assert layer(path, live) == layer(path, restored)
+
+
+@pytest.mark.parametrize("mutation", ["duplicate", "missing", "moved"])
+def test_tempooverlay_structural_checks_decide_for_a_pinned_edit(
+    mutation: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = _TEMPOOVERLAY_CONTRACT
+    actual = _tempooverlay_live_bytes()
+    current_fragment, predecessor_fragment = _TEMPOOVERLAY_REVERSALS[0]
+    assert actual.count(current_fragment) == 1
+    if mutation == "duplicate":
+        changed = actual.replace(current_fragment, current_fragment * 2, 1)
+    elif mutation == "missing":
+        changed = actual.replace(current_fragment, b"", 1)
+    else:
+        changed = actual.replace(current_fragment, predecessor_fragment, 1)
+        changed += current_fragment
+    previous, _current = _TEMPOOVERLAY_PINS[path]
+    # Pin the edited bytes as current so only the fragment checks decide.
+    monkeypatch.setitem(
+        _TEMPOOVERLAY_PINS, path, (previous, hashlib.sha256(changed).digest())
+    )
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _tempooverlay_source_predecessor(path, changed)
