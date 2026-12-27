@@ -242,11 +242,7 @@ class RedisCircuitBreaker:
             return self._state == CircuitState.CLOSED
         if admission._state == CircuitState.OPEN:
             return admission._force_open and self._state == CircuitState.OPEN
-        return (
-            admission._state == CircuitState.HALF_OPEN
-            and self._state == CircuitState.HALF_OPEN
-            and self._active_half_open_admission is admission
-        )
+        return self._active_half_open_admission is admission
 
     def _maybe_transition_to_half_open(self) -> None:
         """Transition OPEN → HALF_OPEN if recovery timeout has elapsed.
