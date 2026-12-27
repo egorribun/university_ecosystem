@@ -198,7 +198,7 @@ async def test_a_connection_that_cannot_be_opened_is_counted(
         await engine.dispose()
 
     assert metrics.failed_checkouts == 1
-    # The type only: the text of a connection error names hosts and accounts.
+    # Error type and sanitized failure kind only: driver text names hosts and accounts.
     assert events == [
         {
             "event": "Pool checkout failed",
@@ -206,6 +206,7 @@ async def test_a_connection_that_cannot_be_opened_is_counted(
             "failed_total": 1,
             "pool_size": "N/A",
             "exception_type": "OperationalError",
+            "database_error": "OperationalError: connection or server failure",
         }
     ]
     # The library's pool records stay where the logging setup expects them.
