@@ -2,17 +2,23 @@ from __future__ import annotations
 
 import asyncio
 import hmac
+import http.client
+import io
 import ipaddress
 import json
 import logging
 import re
 import socket
+import time
 import uuid
 from base64 import urlsafe_b64encode
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
+from concurrent.futures import ThreadPoolExecutor
+from contextvars import ContextVar, copy_context
 from copy import deepcopy
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from functools import cache
 from hashlib import sha256
 from threading import Lock
 from typing import (
@@ -99,7 +105,128 @@ _Session: sessionmaker[Session] | None = None
 _sync_init_lock = Lock()
 
 
-class _PinnedHTTPSAdapter(HTTPAdapter):
+# One send, from the name lookup to the last header of the answer, ends within
+# this. A per-wait timeout of the HTTP client bounds nothing of the kind: an
+# answer sent one byte at a time keeps every single wait short. The limit is
+# below _PUSH_CALL_TIMEOUT_SECONDS, so a send that has started ends by itself
+# before its caller gives up.
+_PUSH_SEND_DEADLINE_SECONDS = 10.0
+
+
+class PushDeadlineExceeded(requests.exceptions.Timeout):
+    """A send used up its time; ``request_sent`` says whether it may have arrived."""
+
+    def __init__(self, *, request_sent: bool) -> None:
+        super().__init__("push delivery deadline exceeded")
+        self.request_sent = request_sent
+
+
+@dataclass(slots=True)
+class _SendDeadline:
+    """The limit of one send, read by the transport before each of its waits."""
+
+    ends_at: float
+    request_sent: bool = False
+
+    @property
+    def expired(self) -> bool:
+        return time.monotonic() >= self.ends_at
+
+    def remaining(self) -> float:
+        left = self.ends_at - time.monotonic()
+        if left <= 0:
+            raise TimeoutError("push delivery deadline exceeded")
+        return left
+
+
+_send_deadline: ContextVar[_SendDeadline] = ContextVar("webpush_send_deadline")
+
+
+class _DeadlineReader(io.RawIOBase):
+    """Read a socket so that all reads together stay within the deadline."""
+
+    def __init__(self, sock: socket.socket, deadline: _SendDeadline) -> None:
+        super().__init__()
+        self._sock = sock
+        self._deadline = deadline
+        self._stream = sock.makefile("rb", buffering=0)
+
+    def readable(self) -> bool:
+        return True
+
+    def readinto(self, buffer: Any) -> int | None:
+        self._sock.settimeout(self._deadline.remaining())
+        return self._stream.readinto(buffer)
+
+    def close(self) -> None:
+        self._stream.close()
+        super().close()
+
+
+class _DeadlineResponse(http.client.HTTPResponse):
+    """An answer whose status line and headers are read within the deadline."""
+
+    def __init__(self, sock: socket.socket, *args: Any, **kwargs: Any) -> None:
+        super().__init__(sock, *args, **kwargs)
+        self.fp.close()
+        self.fp = io.BufferedReader(_DeadlineReader(sock, _send_deadline.get()))
+
+
+if TYPE_CHECKING:
+
+    class _ConnectionBase(http.client.HTTPConnection):
+        def _new_conn(self) -> socket.socket: ...
+
+else:
+    _ConnectionBase = object
+
+
+class _DeadlineWaits(_ConnectionBase):
+    """Give each wait of a connection only the time that the send has left."""
+
+    response_class = _DeadlineResponse
+
+    def _new_conn(self) -> socket.socket:
+        deadline = _send_deadline.get()
+        self.timeout = deadline.remaining()
+        sock = super()._new_conn()
+        # The TLS handshake that follows runs under this limit. It is never
+        # zero, which would make the socket non-blocking.
+        sock.settimeout(max(deadline.ends_at - time.monotonic(), 0.001))
+        return sock
+
+    def send(self, data: Any) -> None:
+        if self.sock is not None:
+            self.sock.settimeout(_send_deadline.get().remaining())
+        super().send(data)
+
+    def getresponse(self) -> http.client.HTTPResponse:
+        # The whole request is out: the provider may act on it from here on.
+        _send_deadline.get().request_sent = True
+        return super().getresponse()
+
+
+@cache
+def _deadline_pool_class(pool_class: Any) -> Any:
+    """A pool class of the HTTP library of requests, with connections on time."""
+    connection_class = type(
+        "_DeadlineConnection", (_DeadlineWaits, pool_class.ConnectionCls), {}
+    )
+    return type("_DeadlinePool", (pool_class,), {"ConnectionCls": connection_class})
+
+
+class _DeadlineAdapter(HTTPAdapter):
+    """An HTTP adapter whose connections stop at the deadline of the send."""
+
+    def init_poolmanager(self, *args: Any, **kwargs: Any) -> None:
+        super().init_poolmanager(*args, **kwargs)
+        self.poolmanager.pool_classes_by_scheme = {
+            scheme: _deadline_pool_class(pool_class)
+            for scheme, pool_class in self.poolmanager.pool_classes_by_scheme.items()
+        }
+
+
+class _PinnedHTTPSAdapter(_DeadlineAdapter):
     """Route one HTTPS origin to an address validated immediately beforehand."""
 
     def __init__(
@@ -150,12 +277,20 @@ class _PinnedHTTPSAdapter(HTTPAdapter):
 
 
 class _NoRedirectWebPushSession(requests.Session):
-    """A short-lived session that cannot follow provider redirects."""
+    """A short-lived session: no redirects, one deadline and no answer body."""
 
     def __init__(self) -> None:
         super().__init__()
         # Environment proxies can resolve the hostname outside this adapter.
         self.trust_env = False
+        # The monotonic time by which the send must be over, for a caller whose
+        # earlier work (the name lookup) already counts against the limit.
+        self.ends_at: float | None = None
+        self.mount("http://", _DeadlineAdapter(max_retries=0))
+        self.mount("https://", _DeadlineAdapter(max_retries=0))
+
+    def get_redirect_target(self, resp: requests.Response) -> None:
+        """Report no redirect: requests reads the body of one to prepare it."""
 
     def request(  # type: ignore[override]
         self, method: Any, url: Any, **kwargs: Any
@@ -163,7 +298,34 @@ class _NoRedirectWebPushSession(requests.Session):
         # pywebpush delegates to requests.Session.post(), whose default is to
         # follow redirects.  A redirect would create a new, unvalidated target.
         kwargs["allow_redirects"] = False
-        return super().request(method, url, **kwargs)
+        # The status line answers the question, so the body is never read.
+        kwargs["stream"] = True
+        started = time.monotonic()
+        ends_at = started + _PUSH_SEND_DEADLINE_SECONDS
+        given = kwargs.get("timeout")
+        if isinstance(given, int | float):
+            ends_at = min(ends_at, started + given)
+        if self.ends_at is not None:
+            ends_at = min(ends_at, self.ends_at)
+        if ends_at <= started:
+            raise PushDeadlineExceeded(request_sent=False)
+        kwargs["timeout"] = ends_at - started
+        deadline = _SendDeadline(ends_at)
+        token = _send_deadline.set(deadline)
+        try:
+            response = super().request(method, url, **kwargs)
+        except requests.exceptions.RequestException as exc:
+            # An expired deadline can arrive in another shape, for example as a
+            # broken connection while the request was still going out.
+            if isinstance(exc, requests.exceptions.Timeout) or deadline.expired:
+                raise PushDeadlineExceeded(request_sent=deadline.request_sent) from exc
+            raise
+        finally:
+            _send_deadline.reset(token)
+        if response.raw is not None:
+            response.close()
+            response.raw = io.BytesIO()
+        return response
 
 
 class _PinnedWebPushSession(_NoRedirectWebPushSession):
@@ -325,9 +487,15 @@ async def _ensure_async_sessionmaker() -> sessionmaker[Session]:
 
 
 def cleanup() -> None:
-    """Dispose of cached synchronous engine resources."""
+    """Dispose of cached synchronous engine resources and the push threads."""
 
-    global _sync_engine, _Session
+    global _sync_engine, _Session, _push_executor
+
+    with _push_executor_lock:
+        executor, _push_executor = _push_executor, None
+    if executor is not None:
+        # A send under way ends by its own deadline; do not wait for it here.
+        executor.shutdown(wait=False)
 
     engine: Engine | None = None
     with _sync_init_lock:
@@ -401,6 +569,24 @@ def _get_push_semaphore() -> asyncio.Semaphore:
         return semaphore
 
 
+# Sends wait on threads of their own, as many as may run at once: an endpoint
+# that is slow to answer delays other pushes only, never the other work that the
+# default thread pool of the process serves.
+_PUSH_THREADS = _PUSH_CONCURRENT_LIMIT
+_push_executor: ThreadPoolExecutor | None = None
+_push_executor_lock = Lock()
+
+
+def _get_push_executor() -> ThreadPoolExecutor:
+    global _push_executor
+    with _push_executor_lock:
+        if _push_executor is None:
+            _push_executor = ThreadPoolExecutor(
+                max_workers=_PUSH_THREADS, thread_name_prefix="web-push"
+            )
+        return _push_executor
+
+
 def json_dumps(obj: Any) -> str:
     return json.dumps(obj, ensure_ascii=False)
 
@@ -461,6 +647,9 @@ class WebPushResult:
     error: str | None = None
     # Internal database generation observed before the provider request.
     _binding_version: int | None = field(default=None, repr=False, compare=False)
+    # The request went out and no answer was read in time: the provider may have
+    # delivered it, so repeating the send could show the notification twice.
+    outcome_unknown: bool = False
 
 
 def _prepare_actions(raw_actions: Any) -> tuple[list[dict[str, str]], dict[str, str]]:
@@ -739,6 +928,7 @@ def send_web_push(sub: PushSubscription, data: dict[str, Any]) -> WebPushResult:
     }
     session: _NoRedirectWebPushSession | None = None
     error_stage: _WebPushErrorStage = "endpoint_url_validation"
+    started = time.monotonic()
     try:
         validate_public_https_url(endpoint)
         error_stage = "endpoint_host_validation"
@@ -760,6 +950,8 @@ def send_web_push(sub: PushSubscription, data: dict[str, Any]) -> WebPushResult:
         _reject_non_global_resolved_addresses(resolved_addresses)
         error_stage = "pinned_session_creation"
         session = _create_pinned_webpush_session(endpoint, resolved_addresses[0])
+        # The lookup above spent a part of the same limit.
+        session.ends_at = started + _PUSH_SEND_DEADLINE_SECONDS
         error_stage = "webpush_request"
         response = webpush(
             subscription_info=subscription_info,
@@ -849,6 +1041,9 @@ def send_web_push(sub: PushSubscription, data: dict[str, Any]) -> WebPushResult:
             status="error",
             error=safe_message,
             _binding_version=binding_version,
+            outcome_unknown=(
+                isinstance(exc, PushDeadlineExceeded) and exc.request_sent
+            ),
         )
     finally:
         if session is not None:
@@ -881,15 +1076,27 @@ def send_web_push(sub: PushSubscription, data: dict[str, Any]) -> WebPushResult:
 _PUSH_CALL_TIMEOUT_SECONDS = 15.0
 
 
-async def _send_push_with_slot(
+async def _run_on_push_thread(
+    send: Callable[[PushSubscription, dict[str, Any]], WebPushResult],
     sub: PushSubscription,
-    prepared: dict[str, Any],
-    slot_acquired: asyncio.Event,
+    data: dict[str, Any],
+) -> WebPushResult:
+    return await asyncio.get_running_loop().run_in_executor(
+        _get_push_executor(), copy_context().run, send, sub, data
+    )
+
+
+async def send_in_push_slot(
+    send: Callable[[PushSubscription, dict[str, Any]], WebPushResult],
+    sub: PushSubscription,
+    data: dict[str, Any],
+    slot_acquired: asyncio.Event | None = None,
 ) -> WebPushResult:
     """Run one blocking delivery while retaining its concurrency permit."""
     async with _get_push_semaphore():
-        slot_acquired.set()
-        return await asyncio.to_thread(send_web_push, sub, prepared)
+        if slot_acquired is not None:
+            slot_acquired.set()
+        return await _run_on_push_thread(send, sub, data)
 
 
 def _retrieve_push_task_exception(task: asyncio.Task[WebPushResult]) -> None:
@@ -901,16 +1108,27 @@ def _retrieve_push_task_exception(task: asyncio.Task[WebPushResult]) -> None:
 async def _send_push_async(
     sub: PushSubscription, prepared: dict[str, Any]
 ) -> WebPushResult:
-    """Async wrapper for send_web_push with concurrency limit and per-call timeout.
+    """Async wrapper for send_web_push with concurrency limit and bounded wait.
 
     RED-07 (audit 2026-03-14): Semaphore prevents thread-pool exhaustion;
-    asyncio.timeout bounds caller wait. A started sync worker cannot be cancelled,
-    so its background task retains the semaphore slot until the thread finishes.
+    asyncio.timeout bounds the wait for a slot. A started sync worker cannot be
+    cancelled: it ends by the deadline of the send, and its background task
+    retains the semaphore slot until the thread finishes.
     """
     slot_acquired = asyncio.Event()
-    worker = asyncio.create_task(_send_push_with_slot(sub, prepared, slot_acquired))
+    worker = asyncio.create_task(
+        send_in_push_slot(send_web_push, sub, prepared, slot_acquired)
+    )
     worker.add_done_callback(_retrieve_push_task_exception)
     try:
+        try:
+            async with asyncio.timeout(_PUSH_CALL_TIMEOUT_SECONDS):
+                return await asyncio.shield(worker)
+        except TimeoutError:
+            if not slot_acquired.is_set():
+                raise
+        # The send got its slot late and is under way. It ends by its own
+        # deadline, so wait for it: reported as failed, it would be sent again.
         async with asyncio.timeout(_PUSH_CALL_TIMEOUT_SECONDS):
             return await asyncio.shield(worker)
     except TimeoutError:
@@ -998,6 +1216,7 @@ def coalesce_push_results(results: Sequence[object]) -> list[WebPushResult]:
                 status_code=result.status_code,
                 error=result.error or "invalid push result status",
                 _binding_version=result._binding_version,
+                outcome_unknown=result.outcome_unknown,
             )
         elif result.subscription_id != subscription_id:
             result = WebPushResult(
@@ -1008,6 +1227,7 @@ def coalesce_push_results(results: Sequence[object]) -> list[WebPushResult]:
                 status_code=result.status_code,
                 error=result.error,
                 _binding_version=result._binding_version,
+                outcome_unknown=result.outcome_unknown,
             )
         previous = selected.get(subscription_id)
         if previous is None:

@@ -1,4 +1,4 @@
-"""Closure test for the single-subscription thread-pool adapter."""
+"""Closure test for the single-subscription push thread adapter."""
 
 import asyncio
 from types import SimpleNamespace
@@ -25,13 +25,13 @@ async def test_deliver_to_subscription_delegates_to_thread_pool():
         status="ok",
         error=None,
     )
-    run_in_threadpool = AsyncMock(return_value=expected)
+    send_in_push_slot = AsyncMock(return_value=expected)
 
-    with patch.object(push_service, "run_in_threadpool", new=run_in_threadpool):
+    with patch.object(push_service, "send_in_push_slot", new=send_in_push_slot):
         result = await push_service._deliver_to_subscription(subscription, payload)
 
     assert result is expected
-    run_in_threadpool.assert_awaited_once_with(
+    send_in_push_slot.assert_awaited_once_with(
         push_service.send_web_push,
         subscription,
         payload,

@@ -579,3 +579,87 @@ async def test_each_outcome_is_counted_under_its_reason_and_payload_is_complete(
         "type": None,
         "tag": str(notification_id),
     }
+
+
+def _unanswered_send(
+    attempts: list[uuid.UUID],
+) -> Callable[[PushSubscription, dict[str, object]], Awaitable[WebPushResult]]:
+    """A sender whose request went out and was never answered in time."""
+
+    async def send(sub: PushSubscription, payload: dict[str, object]) -> WebPushResult:
+        attempts.append(uuid.UUID(str(sub.id)))
+        return WebPushResult(
+            subscription_id=sub.id,
+            endpoint=sub.endpoint,
+            user_id=sub.user_id,
+            status="error",
+            error="push delivery deadline exceeded",
+            outcome_unknown=True,
+        )
+
+    return send
+
+
+@pytest.mark.asyncio
+async def test_a_send_that_may_have_arrived_is_not_repeated(
+    db_session: AsyncSession,
+    user_factory: Callable[[], Awaitable[User]],
+    configure_push: None,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    user = await user_factory()
+    await _add_subscription(db_session, user.id)
+    notification = await _add_notification(db_session, user.id)
+    notification_id = uuid.UUID(str(notification.id))
+    await db_session.commit()
+    attempts: list[uuid.UUID] = []
+    monkeypatch.setattr(webpush_module, "_send_push_async", _unanswered_send(attempts))
+
+    first = await delivery.redeliver_notifications(
+        db_session, notification_ids=[notification_id]
+    )
+    second = await delivery.redeliver_notifications(
+        db_session, notification_ids=[notification_id]
+    )
+
+    assert len(attempts) == 1
+    assert (first.sent, first.terminal_failures, first.retryable_failures) == (0, 1, 0)
+    assert (second.already_delivered, second.retryable_failures) == (1, 0)
+    row = (
+        await db_session.execute(
+            select(NotificationDelivery).where(
+                NotificationDelivery.notification_id == notification_id
+            )
+        )
+    ).scalar_one()
+    assert (row.status, row.delivered_at) == ("error", None)
+
+
+@pytest.mark.asyncio
+async def test_the_outbox_does_not_repeat_a_direct_send_that_may_have_arrived(
+    db_session: AsyncSession,
+    user_factory: Callable[[], Awaitable[User]],
+    configure_push: None,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    user = await user_factory()
+    await _add_subscription(db_session, user.id)
+    await db_session.commit()
+    attempts: list[uuid.UUID] = []
+    monkeypatch.setattr(webpush_module, "_send_push_async", _unanswered_send(attempts))
+
+    await delivery.create_notifications_for_users(
+        db_session, title="Once", user_ids=[user.id]
+    )
+    await db_session.commit()
+    notification_id = (
+        await db_session.execute(
+            select(Notification.id).where(Notification.user_id == user.id)
+        )
+    ).scalar_one()
+    repeated = await delivery.redeliver_notifications(
+        db_session, notification_ids=[notification_id]
+    )
+
+    assert len(attempts) == 1
+    assert (repeated.already_delivered, repeated.retryable_failures) == (1, 0)
