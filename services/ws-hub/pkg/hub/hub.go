@@ -344,7 +344,6 @@ type Hub struct {
 	js              nats.JetStreamContext
 	dedupCache      *lru.Cache[string, time.Time]
 	streamChat      string
-	streamNotif     string
 	enableJetStream bool
 	// revocationReplayWindow bounds how far back a late-starting replica replays
 	// room membership revocations from the cache.revoke subject.
@@ -718,7 +717,6 @@ func NewHub(nc *nats.Conn, logger *slog.Logger, authClient RoomAuthClient, cfg *
 	rateLimit := 10.0
 	rateBurst := 20
 	streamChat := "CHAT_EVENTS"
-	streamNotif := "NOTIFICATIONS_EVENTS"
 	enableJS := true
 	revocationReplayWindow := defaultRevocationReplayWindow
 	consumerSettings := config.DefaultNATSConsumerSettings()
@@ -744,9 +742,6 @@ func NewHub(nc *nats.Conn, logger *slog.Logger, authClient RoomAuthClient, cfg *
 		}
 		if cfg.NatsStreamChat != "" {
 			streamChat = cfg.NatsStreamChat
-		}
-		if cfg.NatsStreamNotifications != "" {
-			streamNotif = cfg.NatsStreamNotifications
 		}
 		enableJS = cfg.EnableJetStream
 		if cfg.RevocationReplayWindowSeconds > 0 {
@@ -798,7 +793,6 @@ func NewHub(nc *nats.Conn, logger *slog.Logger, authClient RoomAuthClient, cfg *
 		js:                                js,
 		dedupCache:                        dedupCache,
 		streamChat:                        streamChat,
-		streamNotif:                       streamNotif,
 		enableJetStream:                   enableJS,
 		revocationReplayWindow:            revocationReplayWindow,
 		natsAckWait:                       time.Duration(consumerSettings.AckWaitSeconds) * time.Second,

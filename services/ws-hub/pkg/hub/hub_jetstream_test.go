@@ -16,13 +16,11 @@ import (
 
 func TestJetStreamConfigOptions(t *testing.T) {
 	t.Setenv("NATS_STREAM_CHAT", "CUSTOM_CHAT")
-	t.Setenv("NATS_STREAM_NOTIFICATIONS", "CUSTOM_NOTIF")
 	t.Setenv("ENABLE_JETSTREAM", "true")
 
 	cfg, err := config.LoadConfig()
 	require.NoError(t, err)
 	assert.Equal(t, "CUSTOM_CHAT", cfg.NatsStreamChat)
-	assert.Equal(t, "CUSTOM_NOTIF", cfg.NatsStreamNotifications)
 	assert.True(t, cfg.EnableJetStream)
 }
 
