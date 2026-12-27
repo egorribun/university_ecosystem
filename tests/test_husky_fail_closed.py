@@ -30,7 +30,7 @@ def _pre_commit_is_executable(root: Path) -> bool:
             ["ls-files", "--stage", "--", hook], cwd=root, output_limit=4096
         )
         return staged.startswith(b"100755 ")
-    # Dockerfile.test and mutmut copy the hook without the Git index.
+    # mutmut copies the hook without the Git index.
     return bool((root / hook).stat().st_mode & stat.S_IXUSR)
 
 

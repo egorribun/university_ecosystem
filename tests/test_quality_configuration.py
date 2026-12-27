@@ -361,39 +361,6 @@ def test_backend_dockerfile_uses_the_required_uv_version() -> None:
     assert "ghcr.io/astral-sh/uv:0.12.23@sha256:" in dockerfile
 
 
-def test_test_dockerfile_uses_the_required_uv_version() -> None:
-    dockerfile = (ROOT / "Dockerfile.test").read_text(encoding="utf-8")
-
-    assert "ghcr.io/astral-sh/uv:0.12.23@sha256:" in dockerfile
-
-
-def test_test_image_installs_atheris_toolchain() -> None:
-    dockerfile = (ROOT / "Dockerfile.test").read_text(encoding="utf-8")
-
-    package_install = re.search(
-        r"apt-get install -y --no-install-recommends \\\n(?P<packages>.*?)\n    &&",
-        dockerfile,
-        re.DOTALL,
-    )
-
-    assert package_install is not None
-    package_names = package_install.group("packages").split()
-    assert "clang" in package_names
-    assert "libclang-rt-14-dev" in package_names
-
-
-def test_test_image_installs_git_for_openapi_baseline_regressions() -> None:
-    dockerfile = (ROOT / "Dockerfile.test").read_text(encoding="utf-8")
-    package_install = re.search(
-        r"apt-get install -y --no-install-recommends \\\n(?P<packages>.*?)\n    &&",
-        dockerfile,
-        re.DOTALL,
-    )
-
-    assert package_install is not None
-    assert "git" in package_install.group("packages").split()
-
-
 def test_backend_runtime_image_installs_libmagic_for_upload_detection() -> None:
     """Unit tests stub MIME detection, so only the image contract catches its absence."""
     dockerfile = (ROOT / "backend.Dockerfile").read_text(encoding="utf-8")
@@ -404,16 +371,6 @@ def test_backend_runtime_image_installs_libmagic_for_upload_detection() -> None:
 
     assert package_install is not None
     assert "libmagic1" in package_install.group("packages").split()
-
-
-def test_test_image_copies_rust_benches_declared_in_workspace_manifests() -> None:
-    dockerfile = (ROOT / "Dockerfile.test").read_text(encoding="utf-8")
-
-    assert re.search(
-        r"^COPY native/rust_ext/benches native/rust_ext/benches$",
-        dockerfile,
-        re.MULTILINE,
-    )
 
 
 def test_test_docker_context_excludes_recursive_rust_build_artifacts() -> None:
@@ -430,19 +387,8 @@ def test_docker_context_excludes_local_quality_virtualenv() -> None:
     assert "/.tmp*/" in dockerignore.splitlines()
 
 
-def test_test_image_context_preserves_required_and_safe_inputs() -> None:
-    test_dockerignore = ROOT / "Dockerfile.test.dockerignore"
-
-    assert test_dockerignore.is_file()
-
+def test_docker_context_preserves_required_safety_exclusions() -> None:
     root_patterns = _dockerignore_patterns(".dockerignore")
-    test_patterns = _dockerignore_patterns("Dockerfile.test.dockerignore")
-    required_docker_config = (
-        "!backend.Dockerfile",
-        "!Dockerfile.test",
-        "!Dockerfile.test.dockerignore",
-        "!.gitignore",
-    )
     required_safety_exclusions = (
         ".temporal-bootstrap/",
         "**/.temporal-bootstrap/",
@@ -459,33 +405,9 @@ def test_test_image_context_preserves_required_and_safe_inputs() -> None:
         ".docker-quality-closure/",
     )
     assert "tests/" in root_patterns
-    assert "tests/" not in test_patterns
     assert ".github" in root_patterns
-    assert ".github" not in test_patterns
     for safety_exclusion in required_safety_exclusions:
         assert safety_exclusion in root_patterns
-        assert safety_exclusion in test_patterns
-
-    expected_test_patterns = tuple(
-        pattern for pattern in root_patterns if pattern not in {"tests/", ".github"}
-    )
-    dockerfile_rule_index = expected_test_patterns.index("Dockerfile*")
-    expected_test_patterns = (
-        expected_test_patterns[: dockerfile_rule_index + 1]
-        + required_docker_config
-        + expected_test_patterns[dockerfile_rule_index + 1 :]
-    )
-    assert test_patterns == expected_test_patterns
-    test_dockerfile_rule_index = test_patterns.index("Dockerfile*")
-    assert (
-        test_patterns[
-            test_dockerfile_rule_index + 1 : test_dockerfile_rule_index
-            + 1
-            + len(required_docker_config)
-        ]
-        == required_docker_config
-    )
-    assert 'CMD ["pytest", "tests/",' in _read_text("Dockerfile.test")
 
 
 def test_mutmut_uses_the_unit_population_instead_of_a_single_probe_file() -> None:
@@ -518,8 +440,6 @@ def test_mutmut_uses_the_unit_population_instead_of_a_single_probe_file() -> Non
         "charts/university-ecosystem",
         "charts/revocation-store",
         "scripts",
-        "Dockerfile.test",
-        "Dockerfile.test.dockerignore",
         "backend.Dockerfile",
         "codecov.yml",
         "uv.lock",

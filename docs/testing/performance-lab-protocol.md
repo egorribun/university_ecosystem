@@ -53,7 +53,7 @@ percent, and every slow consumer evicted. The comparison settings below are prop
   `alerts/*.yaml` and validated by `scripts/quality/check_prometheus_alert_rules.py`): `WsHubDown`
   and `WsHubBroadcastDrops` only; proposed limits for latency, memory/RSS and goroutines remain
   proposals in this protocol rather than alert expressions. The portable reference dashboard is
-  `docs/observability/ws-hub-dashboard.json` (matching the `grafana-dashboard.json` schema; Compose
+  `docs/observability/ws-hub-dashboard.json` (Compose
   Grafana does not provision dashboards from `docs/observability/`). The ws-hub image has no shell,
   so host-side probing via `probe.py` uses `compose.metrics.yml` to publish `127.0.0.1:19108` on
   the disposable load stack.

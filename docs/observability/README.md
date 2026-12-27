@@ -1,11 +1,8 @@
-# Observability JSON examples
+# Observability JSON example
 
-The [Grafana dashboard](grafana-dashboard.json),
-[ws-hub dashboard](ws-hub-dashboard.json), and
-[Prometheus alerts](prometheus-alerts.json) are portable reference examples.
-The current Compose stack does not load or provision them. Their thresholds are
-not production SLOs or release gates; review and adapt an example before
-adopting it.
+The [ws-hub dashboard](ws-hub-dashboard.json) is a portable reference example.
+The current Compose stack does not load or provision it. Its thresholds are not
+production SLOs or release gates; review and adapt before adopting it.
 
 ## Active configuration
 
@@ -20,19 +17,6 @@ adopting it.
   It does not provision dashboards from this directory.
 
 ## Metric notes
-
-The dashboard queries backend metrics defined in
-[metrics.py](../../app/core/metrics.py). GPU collection uses the optional
-`GPUtil` package, so `gpu_load_percent` can be absent when that package or a
-supported GPU is unavailable. An empty GPU panel alone does not establish a
-scrape failure.
-
-The CSP example uses
-`sum(rate(csp_reports_total{outcome="accepted"}[5m])) > 20`: more than 20 accepted
-reports per second across all series, averaged over the preceding five minutes.
-With `for: 5m`, the condition must stay true for five minutes before firing.
-The annotation describes this unchanged threshold; the example does not define
-an approved alert policy.
 
 `ws-hub-dashboard.json` and `ws-hub.yaml` query `ws_hub_*` metrics declared in
 [metrics.go](../../services/ws-hub/pkg/hub/metrics.go) plus `go_goroutines`,

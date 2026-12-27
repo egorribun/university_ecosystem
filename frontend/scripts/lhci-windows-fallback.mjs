@@ -112,7 +112,7 @@ const distDir = existsSync(path.join(distClientDir, "index.html")) ? distClientD
 const lhrDir = path.join(frontendRoot, ".lighthouseci")
 
 // CRITICAL: set VITE_LHCI BEFORE any build invocation so Rolldown DCE
-// substitutes %VITE_LHCI% → "true" in dist/index.html (per run-build.mjs:74).
+// substitutes %VITE_LHCI% → "true" in dist/index.html (per post-build-shell.mjs).
 // This enables auth bypass in _auth.tsx + InstallPrompt push-panel skip
 // + InstallPrompt install-panel min-h reservation.
 process.env.VITE_LHCI = "true"

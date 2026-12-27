@@ -118,7 +118,6 @@ MTS_RULE_LANGUAGE_ALIASES = frozenset({"javascript", "js", "typescript", "ts"})
 REVIEWED_UNIGNORED_DOCKERFILE_TARGETS = frozenset(
     {
         "Dockerfile.protogen",
-        "Dockerfile.test",
         "containers/quality/Dockerfile.performance-rust",
         "infrastructure/observability/alloy/Dockerfile.docker-log-proxy",
     }
