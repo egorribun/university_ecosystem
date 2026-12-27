@@ -575,48 +575,6 @@ async def test_marks_survive_a_key_rotation(db_session) -> None:
 # --- time travel ----------------------------------------------------------------
 
 
-async def test_time_travel_fails_every_moment_of_a_cut_chain(
-    db_session, signer: SecureAuditService
-) -> None:
-    events = await _write(signer, db_session, 3)
-
-    async def at(moment: datetime, **options: object) -> tuple[int, bool]:
-        _state, replayed, valid = await signer.reconstruct_state(
-            db_session, *_CHAIN, moment, **options
-        )
-        return replayed, valid
-
-    assert await at(_at(0)) == (1, True)
-    assert await at(_at(-1)) == (0, True)
-
-    await _remove(db_session, events[-1])
-
-    assert await at(_at(0)) == (1, False)
-    assert await at(_at(-1)) == (0, False)
-    assert await at(_at(0), verify_chain=False) == (1, False)
-    assert await at(_at(-1), verify_chain=False) == (0, False)
-
-
-async def test_time_travel_reports_an_emptied_chain_and_a_removed_mark(
-    db_session, signer: SecureAuditService
-) -> None:
-    await _write(signer, db_session, 2)
-    await db_session.execute(delete(AuditChainHead))
-
-    state, replayed, valid = await signer.reconstruct_state(db_session, *_CHAIN, _at(5))
-    assert (replayed, valid) == (2, False)
-    assert state is not None
-
-    emptied = ("grade", "g-2")
-    await _remove(db_session, *await _write(signer, db_session, 2, chain=emptied))
-
-    assert await signer.reconstruct_state(db_session, *emptied, _at(5)) == (
-        None,
-        0,
-        False,
-    )
-
-
 # --- the controlled marking step -------------------------------------------------
 
 

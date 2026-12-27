@@ -64,8 +64,8 @@ owner or a superuser.
 
 ### Verification
 
-`verify_chain_integrity`, the time-travel view of the admin API and
-`python -m app.management.audit_chain verify` report a chain when:
+`verify_chain_integrity` and `python -m app.management.audit_chain verify`
+report a chain when:
 
 | Fault | Meaning |
 | --- | --- |

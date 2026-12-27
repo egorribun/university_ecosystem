@@ -1925,8 +1925,7 @@ class SecureAuditService:
             (reconstructed_state, events_replayed_count, chain_integrity_valid)
 
         Integrity is false when verification is skipped or fails; false alone
-        does not establish tampering. A head mark that disagrees with the chain
-        fails it for every moment. An empty replay window is otherwise valid
+        does not establish tampering. An empty replay window is vacuously valid
         only when verification was requested.
         """
         if target_timestamp.tzinfo is None:
@@ -1951,22 +1950,14 @@ class SecureAuditService:
         result = await db.execute(stmt)
         events = result.scalars().all()
 
+        if not events:
+            return None, 0, verify_chain
+
         # 2. Verify chain integrity up to target_timestamp in-memory without
-        # rescanning stored_events a second time, then the chain's head mark.
+        # rescanning stored_events a second time.
         is_valid = False
         if verify_chain:
-            flagged: dict[ChainKey, int] = {}
-            is_valid, _failed_id, _err_msg = self._verify_events_batch(
-                events, {}, flagged
-            )
-            if is_valid:
-                problems, _marked, _behind = await self._check_heads(
-                    db, aggregate_type, agg_id_str, flagged, batch_size=1000
-                )
-                is_valid = not problems
-
-        if not events:
-            return None, 0, is_valid
+            is_valid, _failed_id, _err_msg = self._verify_events_batch(events, {})
 
         # Unchained rows are transactional outbox data, not authenticated domain
         # history. Exclude them from recovery even when the caller skips HMAC

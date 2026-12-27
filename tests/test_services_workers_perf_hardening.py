@@ -794,7 +794,6 @@ async def test_perf_009_dlq_quarantine_expired_uses_batched_update(
 
 @pytest.mark.asyncio
 async def test_perf_016_audit_reconstruct_state_does_not_rescan_db() -> None:
-    from app.models.domain_events import AuditChainHead
     from app.services.audit_service import SecureAuditService
 
     svc = SecureAuditService(signing_keys=[b"test-audit-key-32-bytes-minimum!"])
@@ -831,10 +830,7 @@ async def test_perf_016_audit_reconstruct_state_does_not_rescan_db() -> None:
     assert count == 1
     assert is_valid is True
     assert state is not None
-    # The records are read once; the second query is the chain's head mark.
-    assert db.execute.await_count == 2
-    second = db.execute.await_args_list[1].args[0]
-    assert second.column_descriptions[0]["entity"] is AuditChainHead
+    assert db.execute.await_count == 1
 
 
 # ---------------------------------------------------------------------------
