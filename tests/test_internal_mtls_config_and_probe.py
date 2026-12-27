@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 import os
+import select
 import threading
-import time
 from collections.abc import Mapping
 from datetime import UTC, datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -301,7 +301,11 @@ class _SlowHealth(BaseHTTPRequestHandler):
     delay = CacheSettings.model_fields["shared_redis_socket_timeout_seconds"].default
 
     def do_GET(self) -> None:
-        time.sleep(self.delay + 0.5)
+        # Hold the answer while watching the caller. The request has no body, so
+        # the socket turns readable only when the probe gives up and closes it.
+        gave_up, _, _ = select.select([self.connection], [], [], self.delay + 0.5)
+        if gave_up:
+            return
         self.send_response(200)
         self.send_header("Content-Length", "0")
         self.end_headers()
