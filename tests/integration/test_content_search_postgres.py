@@ -18,7 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 
 from app.core.db.listeners import register_tenant_listeners
 from app.core.tenant import set_current_tenant
-from app.models import News
+from app.models import Event, News
 from app.repositories.event_repository import EventRepository
 from app.repositories.news_repository import NewsRepository
 from app.repositories.text_search import MARK_CLOSE, MARK_OPEN, SearchHit
@@ -459,4 +459,29 @@ async def test_a_text_over_the_search_limit_is_still_saved(
     await db.flush()
 
     assert await _news(db, "ы7") == [91]
+    await db.rollback()
+
+
+async def test_the_excerpt_keeps_what_the_author_typed_between_angle_brackets(
+    session_of: Callable[..., AsyncSession],
+) -> None:
+    # A search engine reads "<A>" as an HTML tag; for the author it is text.
+    typed = "Обобщения: List<A>, Map<K, V> и <script>x</script> тут"
+    db = session_of()
+    db.add(
+        Event(
+            id=_id(92),
+            title="Лекторий",
+            description=typed,
+            starts_at=_NOW + dt.timedelta(days=1),
+            ends_at=_NOW + dt.timedelta(days=1, hours=1),
+            is_active=True,
+        )
+    )
+    await db.flush()
+
+    repository = EventRepository(db)
+    (hit,) = await repository.search("обобщения", english=False, limit=5)
+    assert hit.summary.replace(MARK_OPEN, "").replace(MARK_CLOSE, "") == typed
+    assert f"{MARK_OPEN}Обобщения{MARK_CLOSE}" in hit.summary
     await db.rollback()

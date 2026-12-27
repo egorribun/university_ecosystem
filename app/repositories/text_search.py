@@ -33,6 +33,9 @@ _SAME_LETTERS = ("ёЁ-", "еЕ ")
 _EDGE_PUNCTUATION = string.punctuation + "«»„“”‘’…–—"
 # PostgreSQL text holds no NUL, so the database marks with two control characters.
 _START, _STOP = "\x02", "\x03"
+# ts_headline drops what reads as an HTML tag, the "<A>" of "List<A>" included:
+# it gets the angle brackets as other characters, and they are put back.
+_ANGLES, _ANGLES_HIDDEN = "<>", "\x04\x05"
 _HEADLINE_OPTIONS = f"StartSel={_START}, StopSel={_STOP}, MaxWords=25, MinWords=12"
 _SUMMARY_LENGTH = 200
 
@@ -124,7 +127,7 @@ def _summary(body: str, headline: str) -> str:
     """Cut to length before the database's marks become the ones of the answer."""
     if _START not in headline:
         return body[:_SUMMARY_LENGTH]
-    cut = headline[:_SUMMARY_LENGTH]
+    cut = headline[:_SUMMARY_LENGTH].translate(str.maketrans(_ANGLES_HIDDEN, _ANGLES))
     if cut.count(_START) > cut.count(_STOP):
         cut += _STOP
     return cut.replace(_START, MARK_OPEN).replace(_STOP, MARK_CLOSE)
@@ -165,7 +168,10 @@ async def best_hits(
             shown(*title),
             text_of_body,
             func.ts_headline(
-                _CONFIGURATION, text_of_body, found.query, _HEADLINE_OPTIONS
+                _CONFIGURATION,
+                func.translate(text_of_body, _ANGLES, _ANGLES_HIDDEN),
+                found.query,
+                _HEADLINE_OPTIONS,
             ),
             page.c.score,
         )
