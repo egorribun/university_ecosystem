@@ -540,7 +540,7 @@ func TestSetupRouter_WSTicketUsesAuthenticatedBackendRoute(t *testing.T) {
 	require.NoError(t, err)
 	preflight.Header.Set("Origin", "http://localhost")
 	preflight.Header.Set("Access-Control-Request-Method", http.MethodPost)
-	preflight.Header.Set("Access-Control-Request-Headers", "x-csrf-token,x-requested-with")
+	preflight.Header.Set("Access-Control-Request-Headers", "x-csrf-token,x-requested-with,if-match")
 	preflightResponse, err := server.Client().Do(preflight)
 	require.NoError(t, err)
 	require.NotNil(t, preflightResponse)
@@ -549,6 +549,8 @@ func TestSetupRouter_WSTicketUsesAuthenticatedBackendRoute(t *testing.T) {
 	allowedHeaders := strings.ToLower(preflightResponse.Header.Get("Access-Control-Allow-Headers"))
 	assert.Contains(t, allowedHeaders, "x-csrf-token")
 	assert.Contains(t, allowedHeaders, "x-requested-with")
+	// A browser on another origin may send the version its edit was made from.
+	assert.Contains(t, allowedHeaders, "if-match")
 	assert.Equal(t, 2, backendHits)
 	assert.Equal(t, 1, wsHubHits)
 }

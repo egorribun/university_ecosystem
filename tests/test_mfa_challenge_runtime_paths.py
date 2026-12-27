@@ -1289,19 +1289,9 @@ async def test_consume_refusals_use_the_request_locale(
     _assert_http(exc_info, 400, detail)
 
 
-def test_session_identifier_outside_ascii_does_not_match_the_challenge() -> None:
-    challenge = _fake_challenge()
-
-    with pytest.raises(HTTPException) as caught:
-        validate_challenge_binding(
-            challenge,
-            client_fingerprint=challenge.client_fingerprint,
-            login_session_identifier="bound-login-session\u00e9",
-            active_session_identifier=None,
-            locale="en",
-        )
-
-    assert caught.value.status_code == 400
+# ---------------------------------------------------------------------------
+# Limits, boundaries and the values a challenge is stored with.
+# ---------------------------------------------------------------------------
 
 
 def _record_rate_limits(
@@ -1695,3 +1685,18 @@ async def test_purge_removes_rows_used_exactly_at_the_cutoff(
     assert purged == 1
     remaining = await db_session.scalars(select(MfaChallenge.id))
     assert remaining.all() == [used_later.id]
+
+
+def test_session_identifier_outside_ascii_does_not_match_the_challenge() -> None:
+    challenge = _fake_challenge()
+
+    with pytest.raises(HTTPException) as caught:
+        validate_challenge_binding(
+            challenge,
+            client_fingerprint=challenge.client_fingerprint,
+            login_session_identifier="bound-login-session\u00e9",
+            active_session_identifier=None,
+            locale="en",
+        )
+
+    assert caught.value.status_code == 400

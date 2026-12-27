@@ -13,10 +13,6 @@ from fastapi.exceptions import RequestValidationError
 
 import app.api.news as news_api
 from app.models.enums import UserRole
-from app.services.vector_service import (
-    SEMANTIC_SEARCH_UNAVAILABLE_DETAIL,
-    SemanticSearchUnavailableError,
-)
 from tests.conftest import call_injected
 
 NEWS_ID = uuid.UUID("019c1468-f495-7980-9ad0-d8f31705df79")
@@ -28,6 +24,7 @@ def _request(*, cache: object | None = None, locale: str = "en") -> SimpleNamesp
         query_params={},
         headers={"Accept-Language": locale},
         app=SimpleNamespace(state=SimpleNamespace(cache=cache)),
+        is_disconnected=AsyncMock(return_value=False),
     )
 
 
@@ -51,10 +48,6 @@ def _user() -> SimpleNamespace:
 
 def _news_record() -> SimpleNamespace:
     return SimpleNamespace(id=NEWS_ID, title="Title", content="Body")
-
-
-def _cache(*, enabled: bool = True) -> SimpleNamespace:
-    return SimpleNamespace(enabled=enabled, invalidate=AsyncMock())
 
 
 async def test_cache_helpers_normalize_fallbacks_and_increment() -> None:
@@ -147,7 +140,6 @@ async def test_news_list_for_anonymous_and_authenticated_users() -> None:
         "limit": 10,
         "cursor": "cursor-1",
         "current_user_id": None,
-        "search": None,
         "locale": "en",
     }
     assert service.list_news.await_args_list[1].kwargs["current_user_id"] == uuid.UUID(
@@ -229,7 +221,7 @@ async def test_update_news_success_and_missing_paths_invalidate_cache() -> None:
         )
     assert result == {"id": NEWS_ID}
     service.update_news.assert_awaited_once_with(
-        NEWS_ID, data, owner_user_id=uuid.UUID(int=1)
+        NEWS_ID, data, owner_user_id=uuid.UUID(int=1), if_match=None
     )
     bump.assert_awaited_once()
 
@@ -673,228 +665,6 @@ async def test_upload_news_image_scans_and_saves() -> None:
     service.register_uploaded_image.assert_awaited_once_with(
         NEWS_IMAGE_URL, owner_user_id=user.id
     )
-
-
-async def test_semantic_search_returns_not_modified_for_matching_etag() -> None:
-    handler = inspect.unwrap(news_api.semantic_search)
-    cache = _cache()
-    vector = AsyncMock()
-    vector.get_embedding.return_value = [0.1, 0.2]
-    vector.search_similar.return_value = []
-    service = AsyncMock()
-    request = _request()
-
-    with (
-        patch.object(news_api, "get_cache", return_value=cache),
-        patch.object(
-            news_api,
-            "_get_news_list_version",
-            new_callable=AsyncMock,
-            return_value="v1",
-        ),
-    ):
-        first_response = Response()
-        await call_injected(
-            handler,
-            request=request,
-            response=first_response,
-            query="query",
-            limit=5,
-            min_score=0.7,
-            if_none_match=None,
-            _user=_user(),
-            provides={
-                "AsyncDatabaseSession": AsyncMock(),
-                "VectorService": vector,
-                "NewsService": service,
-            },
-        )
-        etag = first_response.headers["ETag"]
-
-        result = await call_injected(
-            handler,
-            request=request,
-            response=Response(),
-            query="query",
-            limit=5,
-            min_score=0.7,
-            if_none_match=etag,
-            _user=_user(),
-            provides={
-                "AsyncDatabaseSession": AsyncMock(),
-                "VectorService": vector,
-                "NewsService": service,
-            },
-        )
-
-    assert isinstance(result, Response)
-    assert result.status_code == 304
-    assert result.headers["ETag"] == etag
-    assert vector.get_embedding.await_count == 2
-    vector.get_embedding.assert_awaited_with("query")
-
-
-async def test_semantic_search_etag_is_locale_specific_and_reuses_same_locale() -> None:
-    handler = inspect.unwrap(news_api.semantic_search)
-    cache = _cache()
-    vector = AsyncMock()
-    vector.get_embedding.return_value = [0.1, 0.2]
-    vector.search_similar.return_value = [_news_record()]
-    service = MagicMock()
-    service.serialize_news.side_effect = lambda _item, locale: {"locale": locale}
-    ru_response = Response()
-    en_response = Response()
-    repeated_en_response = Response()
-
-    with (
-        patch.object(news_api, "get_cache", return_value=cache),
-        patch.object(
-            news_api,
-            "_get_news_list_version",
-            new_callable=AsyncMock,
-            return_value="v1",
-        ),
-    ):
-        ru_result = await call_injected(
-            handler,
-            request=_request(locale="ru-RU"),
-            response=ru_response,
-            query="query",
-            limit=5,
-            min_score=0.7,
-            if_none_match=None,
-            _user=_user(),
-            provides={
-                "AsyncDatabaseSession": AsyncMock(),
-                "VectorService": vector,
-                "NewsService": service,
-            },
-        )
-        en_result = await call_injected(
-            handler,
-            request=_request(locale="en-US"),
-            response=en_response,
-            query="query",
-            limit=5,
-            min_score=0.7,
-            if_none_match=ru_response.headers["ETag"],
-            _user=_user(),
-            provides={
-                "AsyncDatabaseSession": AsyncMock(),
-                "VectorService": vector,
-                "NewsService": service,
-            },
-        )
-        repeated_en_result = await call_injected(
-            handler,
-            request=_request(locale="en-US"),
-            response=repeated_en_response,
-            query="query",
-            limit=5,
-            min_score=0.7,
-            if_none_match=en_response.headers["ETag"],
-            _user=_user(),
-            provides={
-                "AsyncDatabaseSession": AsyncMock(),
-                "VectorService": vector,
-                "NewsService": service,
-            },
-        )
-
-    assert ru_result == [{"locale": "ru"}]
-    assert en_result == [{"locale": "en"}]
-    assert en_response.headers["Content-Language"] == "en"
-    assert ru_response.headers["Content-Language"] == "ru"
-    assert "Accept-Language" in en_response.headers["Vary"]
-    assert en_response.headers["ETag"] != ru_response.headers["ETag"]
-    assert isinstance(repeated_en_result, Response)
-    assert repeated_en_result.status_code == 304
-    assert repeated_en_result.headers["ETag"] == en_response.headers["ETag"]
-    assert repeated_en_result.headers["Content-Language"] == "en"
-    assert "Accept-Language" in repeated_en_result.headers["Vary"]
-
-
-async def test_semantic_search_unavailability_precedes_matching_etag() -> None:
-    handler = inspect.unwrap(news_api.semantic_search)
-    cache = _cache()
-    vector = AsyncMock()
-    vector.get_embedding.side_effect = SemanticSearchUnavailableError(
-        "provider credentials and error details must remain private"
-    )
-    service = AsyncMock()
-    response = Response()
-    get_version = AsyncMock(return_value="v1")
-    etag_matches = MagicMock(return_value=True)
-
-    with (
-        patch.object(news_api, "get_cache", return_value=cache),
-        patch.object(news_api, "_get_news_list_version", get_version),
-        patch.object(news_api, "etag_matches", etag_matches),
-    ):
-        with pytest.raises(HTTPException) as exc:
-            await call_injected(
-                handler,
-                request=_request(),
-                response=response,
-                query="query",
-                limit=5,
-                min_score=0.7,
-                if_none_match='"match"',
-                _user=_user(),
-                provides={
-                    "AsyncDatabaseSession": AsyncMock(),
-                    "VectorService": vector,
-                    "NewsService": service,
-                },
-            )
-
-    assert exc.value.status_code == 503
-    assert exc.value.detail == SEMANTIC_SEARCH_UNAVAILABLE_DETAIL
-    vector.get_embedding.assert_awaited_once_with("query")
-    get_version.assert_not_awaited()
-    etag_matches.assert_not_called()
-
-
-async def test_semantic_search_returns_serialized_matches() -> None:
-    handler = inspect.unwrap(news_api.semantic_search)
-    cache = _cache()
-    vector = AsyncMock()
-    vector.get_embedding.return_value = [0.1, 0.2]
-    record = _news_record()
-    vector.search_similar.return_value = [record]
-    service = MagicMock()
-    service.serialize_news.return_value = {"id": NEWS_ID}
-    response = Response()
-
-    with (
-        patch.object(news_api, "get_cache", return_value=cache),
-        patch.object(
-            news_api,
-            "_get_news_list_version",
-            new_callable=AsyncMock,
-            return_value="v1",
-        ),
-    ):
-        result = await call_injected(
-            handler,
-            request=_request(),
-            response=response,
-            query="query",
-            limit=5,
-            min_score=0.7,
-            if_none_match=None,
-            _user=_user(),
-            provides={
-                "AsyncDatabaseSession": AsyncMock(),
-                "VectorService": vector,
-                "NewsService": service,
-            },
-        )
-
-    assert result == [{"id": NEWS_ID}]
-    vector.get_embedding.assert_awaited_once_with("query")
-    vector.search_similar.assert_awaited_once()
-    assert response.headers["ETag"]
 
 
 @pytest.mark.asyncio

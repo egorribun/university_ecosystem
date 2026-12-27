@@ -1,9 +1,7 @@
 // @vitest-environment node
-import { readFile } from "node:fs/promises"
 import { createServer } from "node:http"
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import { exportJWK, generateKeyPair, jwtVerify, SignJWT } from "jose"
-import { parseAllDocuments } from "yaml"
 
 const expectedIssuer = "https://issuer.example.test"
 const audience = "university-ecosystem-api"
@@ -19,36 +17,6 @@ let jwksServer: ReturnType<typeof createServer>
 let validateJwt: typeof import("../ssrAuth").validateJwt
 let SSR_AUTH_UNAUTH: typeof import("../ssrAuth").SSR_AUTH_UNAUTH
 let setJwtVerifyOverrideForTests: typeof import("../ssrAuth")._setJwtVerifyOverrideForTests
-
-type K8sContainer = {
-  name?: string
-  envFrom?: Array<{ configMapRef?: { name?: string; optional?: boolean } }>
-  env?: Array<{
-    name?: string
-    valueFrom?: {
-      configMapKeyRef?: { name?: string; key?: string; optional?: boolean }
-    }
-  }>
-}
-
-type K8sDocument = {
-  kind?: string
-  metadata?: { name?: string; namespace?: string }
-  data?: Record<string, string>
-  spec?: {
-    template?: {
-      spec?: { containers?: K8sContainer[] }
-    }
-  }
-}
-
-async function readK8sDocuments(relativePath: string): Promise<K8sDocument[]> {
-  const relativeDocumentPath = `../../../${relativePath}`
-  const source = await readFile(new URL(relativeDocumentPath, import.meta.url), "utf8")
-  const documents = parseAllDocuments(source)
-  expect(documents.every((document) => document.errors.length === 0)).toBe(true)
-  return documents.map((document) => document.toJSON() as K8sDocument)
-}
 
 async function signedToken(
   issuer?: string,
@@ -117,44 +85,6 @@ describe("ssrAuth issuer validation with real jose and local JWKS", () => {
         jwksServer.close((error) => (error ? reject(error) : resolve()))
       })
     }
-  })
-
-  it("shares the required backend-config issuer with the raw Kubernetes frontend", async () => {
-    const [configMaps, backendManifests, frontendManifests] = await Promise.all([
-      readK8sDocuments("k8s/backend/configmap.yaml"),
-      readK8sDocuments("k8s/backend/deployment.yaml"),
-      readK8sDocuments("k8s/frontend/deployment.yaml"),
-    ])
-    const configMap = configMaps.find((document) => document.kind === "ConfigMap")
-    const backend = backendManifests.find((document) => document.kind === "Deployment")
-    const frontend = frontendManifests.find((document) => document.kind === "Deployment")
-
-    expect(configMap).toMatchObject({
-      metadata: { name: "backend-config", namespace: "university-ecosystem" },
-      data: { JWT_ISSUER: "university-ecosystem" },
-    })
-    expect(backend?.metadata?.namespace).toBe(configMap?.metadata?.namespace)
-    const backendContainer = backend?.spec?.template?.spec?.containers?.find(
-      (container) => container.name === "backend"
-    )
-    expect(backendContainer?.envFrom).toContainEqual({
-      configMapRef: { name: "backend-config" },
-    })
-    const backendConfigRef = backendContainer?.envFrom?.find(
-      (source) => source.configMapRef?.name === "backend-config"
-    )?.configMapRef
-    expect(backendConfigRef?.optional ?? false).toBe(false)
-
-    expect(frontend?.metadata?.namespace).toBe(configMap?.metadata?.namespace)
-    const frontendContainer = frontend?.spec?.template?.spec?.containers?.find(
-      (container) => container.name === "frontend"
-    )
-    const issuerEnv = frontendContainer?.env?.find((entry) => entry.name === "JWT_ISSUER")
-    expect(issuerEnv?.valueFrom?.configMapKeyRef).toEqual({
-      name: "backend-config",
-      key: "JWT_ISSUER",
-      optional: false,
-    })
   })
 
   it("real jose accepts a signed token with the right audience but no issuer, while SSR rejects it", async () => {

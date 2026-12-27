@@ -19,7 +19,6 @@ from app.models import PushSubscription, UserPushTopic
 from app.routers import notifications
 from app.schemas.notifications import (
     AdminUserTopicsUpdate,
-    DisableUserPushRequest,
     PushSubscriptionDelete,
     PushSubscriptionIn,
     PushSubscriptionTopicsUpdate,
@@ -405,32 +404,6 @@ async def test_admin_topic_update_locks_owner_before_synchronizing(
     assert result.topics == ["news.published"]
     assert len(locks) == 1
     assert "FROM users" in locks[0] and "FOR UPDATE" in locks[0]
-
-
-@pytest.mark.asyncio
-async def test_admin_disable_locks_owner_before_removing_devices(
-    db_session, user_factory, push_subscription_factory, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    admin = await user_factory()
-    target = await user_factory()
-    await push_subscription_factory(user=target)
-    original_get = db_session.get
-    locked = []
-
-    async def record(*args, **kwargs):
-        locked.append(kwargs.get("with_for_update"))
-        return await original_get(*args, **kwargs)
-
-    monkeypatch.setattr(db_session, "get", record)
-    result = await call_injected(
-        notifications.disable_user_push,
-        payload=DisableUserPushRequest(user_id=target.id),
-        request=_request(),
-        user=admin,
-        provides={"AsyncDatabaseSession": db_session},
-    )
-    assert result == {"ok": True, "removed": 1}
-    assert locked == [True]
 
 
 @pytest.mark.asyncio

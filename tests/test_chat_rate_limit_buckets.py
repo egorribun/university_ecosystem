@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import secrets
 import uuid
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -10,8 +11,12 @@ import httpx
 import pytest
 from fastapi import FastAPI, status
 
+from app.api.internal import router as internal_router
 from app.core.config import settings
-from app.core.middleware.setup import _configure_rate_limiting
+from app.core.middleware.setup import (
+    _configure_internal_access_middleware,
+    _configure_rate_limiting,
+)
 from app.core.ratelimit import RateLimitMiddleware, clear_memory_state
 from app.core.ratelimit.models import EndpointRateLimit
 from app.core.ratelimit.utils import parse_rate_limit
@@ -21,6 +26,7 @@ _TYPING = f"/api/v1/chats/{_CHAT_ID}/typing"
 _MESSAGES = f"/api/v1/chats/{_CHAT_ID}/messages"
 _CHAT_BUDGET = 120
 _TYPING_BUDGET = 180
+_ROOM_JOIN_CALLBACK = "/api/v1/chat/check-participant"
 
 
 @pytest.fixture(autouse=True)
@@ -144,3 +150,97 @@ def test_endpoint_limit_suffix_scopes_a_bucket_to_matching_paths() -> None:
     assert messages_limit[:2] == (3, 60)
     assert nested[:2] == (3, 60)
     assert typing_limit[2] != messages_limit[2]
+
+
+@pytest.fixture
+def hub_token(monkeypatch: pytest.MonkeyPatch) -> str:
+    token = secrets.token_urlsafe(32)
+    monkeypatch.setattr(settings, "internal_auth_token", token)
+    return token
+
+
+def _callback_app() -> FastAPI:
+    """The room-join callback behind the real access check and limiter."""
+    app = FastAPI()
+    _configure_internal_access_middleware(app, settings)
+    _configure_rate_limiting(app, settings)
+
+    @app.get(_ROOM_JOIN_CALLBACK)
+    async def check_participant() -> dict[str, bool]:
+        return {"participant": True}
+
+    @app.post("/api/v1/chats/{chat_id}/messages")
+    async def send(chat_id: uuid.UUID) -> dict[str, str]:
+        return {"status": "sent"}
+
+    return app
+
+
+@asynccontextmanager
+async def _callback_client() -> AsyncIterator[httpx.AsyncClient]:
+    transport = httpx.ASGITransport(app=_callback_app(), client=("203.0.113.41", 5000))
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        yield client
+
+
+def test_the_hub_calls_the_mounted_room_join_callback() -> None:
+    assert internal_router.url_path_for("check_participant") == _ROOM_JOIN_CALLBACK
+
+
+@pytest.mark.asyncio
+async def test_room_join_lookups_of_the_hub_do_not_spend_a_client_budget(
+    hub_token: str,
+) -> None:
+    """Every user of a replica reaches the backend from the hub's one address."""
+    headers = {settings.internal_auth_header: hub_token}
+
+    async with _callback_client() as client:
+        for _ in range(_CHAT_BUDGET + 30):
+            looked_up = await client.get(_ROOM_JOIN_CALLBACK, headers=headers)
+            assert looked_up.status_code == status.HTTP_200_OK
+        for _ in range(_CHAT_BUDGET):
+            sent = await client.post(_MESSAGES)
+            assert sent.status_code == status.HTTP_200_OK
+        over_budget = await client.post(_MESSAGES)
+
+    assert over_budget.status_code == status.HTTP_429_TOO_MANY_REQUESTS
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("presents_a_token", [True, False])
+async def test_lookups_without_the_token_stay_limited(
+    hub_token: str, presents_a_token: bool
+) -> None:
+    headers = (
+        {settings.internal_auth_header: secrets.token_urlsafe(32)}
+        if presents_a_token
+        else {}
+    )
+
+    async with _callback_client() as client:
+        for _ in range(_CHAT_BUDGET):
+            refused = await client.get(_ROOM_JOIN_CALLBACK, headers=headers)
+            assert refused.status_code == status.HTTP_401_UNAUTHORIZED
+        limited = await client.get(_ROOM_JOIN_CALLBACK, headers=headers)
+        # A spent budget answers the right token like a wrong one; otherwise
+        # guessing could continue until one answer differed.
+        right = await client.get(
+            _ROOM_JOIN_CALLBACK,
+            headers={settings.internal_auth_header: hub_token},
+        )
+
+    assert limited.status_code == status.HTTP_429_TOO_MANY_REQUESTS
+    assert right.status_code == status.HTTP_429_TOO_MANY_REQUESTS
+
+
+@pytest.mark.asyncio
+async def test_the_token_exempts_no_other_route(hub_token: str) -> None:
+    headers = {settings.internal_auth_header: hub_token}
+
+    async with _callback_client() as client:
+        for _ in range(_CHAT_BUDGET):
+            sent = await client.post(_MESSAGES, headers=headers)
+            assert sent.status_code == status.HTTP_200_OK
+        over_budget = await client.post(_MESSAGES, headers=headers)
+
+    assert over_budget.status_code == status.HTTP_429_TOO_MANY_REQUESTS

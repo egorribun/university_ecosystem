@@ -65,7 +65,6 @@ describe("useProfileSync — signPayload (HMAC-SHA256 base64)", () => {
     full_name: "Alice",
     group_id: 1,
     avatar_url: null,
-    cover_url: null,
     is_active: true,
   } as unknown as CachedUserSnapshot
 
@@ -111,7 +110,6 @@ describe("useProfileSync — encryptData (AES-GCM)", () => {
     full_name: "Alice",
     group_id: 1,
     avatar_url: null,
-    cover_url: null,
     is_active: true,
   } as unknown as CachedUserSnapshot
 

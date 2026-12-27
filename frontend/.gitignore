@@ -8,9 +8,6 @@ playwright-report/
 test-results/
 blob-report/
 
-# Storybook
-*storybook.log
-storybook-static/
 
 # Test logs and reports
 *.log

@@ -158,7 +158,10 @@
     "streak": "Подряд идущие дни мероприятий, на которые вы зарегистрированы",
     "ringAttendance": "Кольцо регистраций: {{value}}%",
     "ringGrades": "Шкала оценок: {{value}} из {{max}}",
-    "ringParticipation": "Счётчик участия: {{value}} событий",
+    "ringParticipation_one": "Счётчик участия: {{value}} событие",
+    "ringParticipation_few": "Счётчик участия: {{value}} события",
+    "ringParticipation_many": "Счётчик участия: {{value}} событий",
+    "ringParticipation_other": "Счётчик участия: {{value}} события",
     "attendanceTrend": "Линейный график доли регистраций на мероприятия",
     "gradesBySubject": "Столбчатая диаграмма оценок по предметам",
     "heatmapCalendar": "Тепловая карта активности по дням"

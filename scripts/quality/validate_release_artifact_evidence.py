@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""Fail closed on incomplete or ambiguous release artifact pagination."""
+"""Fail closed on ambiguous release artifact pages or a stale deployment job."""
 
 from __future__ import annotations
 
 import argparse
 import json
 import re
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -28,6 +29,8 @@ _CERTIFICATION_ARTIFACT_NAME = re.compile(
     r"^quality-certification-"
     r"(?P<source_sha>[0-9a-f]{40})-attempt-(?P<attempt>[1-9][0-9]*)$"
 )
+# The form of every timestamp of the GitHub jobs API.
+_JOB_TIMESTAMP = re.compile(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$")
 
 
 def _non_negative_integer(value: Any) -> bool:
@@ -91,6 +94,45 @@ def validate_artifact_pages(pages: object, *, expected_name: str) -> dict[str, A
     if selected["expired"]:
         raise ValueError(f"required artifact {expected_name!r} is expired")
     return selected
+
+
+def validate_job_age(
+    pages: object, *, job_name: str, now_epoch: int, max_age_seconds: int
+) -> int:
+    """Require one successful job of that name, completed within the age limit.
+
+    The completion time is the one GitHub records for the job of the requested
+    run attempt; nothing that the deployment run itself uploaded is read.
+    """
+    if not job_name:
+        raise ValueError("expected job name must not be empty")
+    if not isinstance(pages, list) or any(
+        not isinstance(page, dict) or not isinstance(page.get("jobs"), list)
+        for page in pages
+    ):
+        raise ValueError("GitHub job listing is malformed")
+    jobs = [job for page in pages for job in page["jobs"]]
+    if {page.get("total_count") for page in pages} != {len(jobs)}:
+        raise ValueError("GitHub job listing is incomplete")
+    matches = [
+        job for job in jobs if isinstance(job, dict) and job.get("name") == job_name
+    ]
+    if len(matches) != 1:
+        raise ValueError(f"expected one job {job_name!r}, found {len(matches)}")
+    if matches[0].get("conclusion") != "success":
+        raise ValueError(f"job {job_name!r} did not succeed")
+    completed_at = matches[0].get("completed_at")
+    if not isinstance(completed_at, str) or not _JOB_TIMESTAMP.fullmatch(completed_at):
+        raise ValueError(f"job {job_name!r} has no completion time")
+    age = now_epoch - int(datetime.fromisoformat(completed_at).timestamp())
+    if age < 0:
+        raise ValueError(f"job {job_name!r} completed in the future")
+    if age > max_age_seconds:
+        raise ValueError(
+            f"job {job_name!r} completed {age} seconds ago; "
+            f"the limit is {max_age_seconds}"
+        )
+    return age
 
 
 def _selection_entry(artifact: dict[str, Any], attempt: int) -> dict[str, Any]:
@@ -213,10 +255,25 @@ def main() -> int:
     parser.add_argument("--build-run-id", type=int)
     parser.add_argument("--consumer-run-attempt", type=int)
     parser.add_argument("--output", type=Path)
+    parser.add_argument("--expected-job")
+    parser.add_argument("--now-epoch", type=int)
+    parser.add_argument("--max-age-seconds", type=int)
     args = parser.parse_args()
     try:
         pages = json.loads(args.pages.read_text(encoding="utf-8"))
-        if args.select_release_cohort:
+        if args.expected_job is not None:
+            if args.now_epoch is None or args.max_age_seconds is None:
+                raise ValueError(
+                    "the job age check requires the current time and the age limit"
+                )
+            age = validate_job_age(
+                pages,
+                job_name=args.expected_job,
+                now_epoch=args.now_epoch,
+                max_age_seconds=args.max_age_seconds,
+            )
+            print(f"validated job {args.expected_job!r}, completed {age} seconds ago")
+        elif args.select_release_cohort:
             if None in {
                 args.repository,
                 args.source_sha,

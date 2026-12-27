@@ -30,13 +30,10 @@ FIXTURE_UPLOADS = Path(__file__).parent / "fixtures" / "uploads"
 
 @pytest.fixture
 def event_service(db_session):
-    from unittest.mock import MagicMock
-
     from app.services.event_service import EventService
 
     uow = uow_from_session(db_session)
-    vector = MagicMock()
-    return EventService(uow, vector)
+    return EventService(uow)
 
 
 def _fallback_detect_mime(data: bytes) -> str | None:
@@ -823,7 +820,7 @@ async def test_event_image_cleanup_retains_file_when_reference_query_fails(
         nonlocal failed_reference_queries
         normalized_statement = " ".join(statement.lower().replace('"', "").split())
         if (
-            "lower(events.image_url)" in normalized_statement
+            "events.image_url" in normalized_statement
             and " like " in normalized_statement
         ):
             failed_reference_queries += 1

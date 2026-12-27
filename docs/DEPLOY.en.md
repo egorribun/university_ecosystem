@@ -13,15 +13,19 @@ _[Russian version](DEPLOY.md) · [English version](DEPLOY.en.md)_
 - To enable client-side error monitoring, set `VITE_SENTRY_DSN` and, if needed, `VITE_ENVIRONMENT`. The SDK does not activate automatically in dev builds.
 - The frontend logger (`src/app/logger.ts`) automatically sends `logError`/`logWarning` to Sentry and mirrors the output in the console. Unhandled `Promise`/`axios` errors are captured by global handlers (`initGlobalErrorHandlers()` is invoked in `src/main.tsx`).
 - For separate Web Vitals diagnostics, set `VITE_ENABLE_WEB_VITALS=true` at build time and optionally provide `VITE_WEB_VITALS_ENDPOINT`; metrics go to the console when no endpoint is set. The canonical MVP release image sets the `/api/v1/cwv` endpoint but disables collection with `VITE_ENABLE_WEB_VITALS=false` and `VITE_CWV_TRUSTED_RUM=false`.
-- Field Core Web Vitals (field CWV) collection and certification are outside the
-  MVP: acceptance does not use external staging/production or measurements from
-  physical devices, and the canonical release frontend does not enable field
-  collection. MVP performance acceptance uses local Lighthouse/CI checks and
-  current Compose/Core checks. Full published-image kind acceptance remains
-  planned for v1.1 and is not current certification evidence. The manual
-  `cwv-field-certification.yml` workflow and production-only certificate guard
-  remain for future external deployments; they are not prerequisites for the
-  `v1.0.0` release.
+- Field Core Web Vitals (field CWV) are outside the MVP: acceptance does not use
+  external staging/production or measurements from physical devices, and the
+  canonical release frontend does not enable field collection. MVP performance
+  acceptance uses local Lighthouse/CI checks and current Compose/Core checks.
+  Full published-image kind acceptance remains planned for v1.1 and is not
+  current certification evidence. The repository has no field CWV
+  certification.
+- A production run of `deploy.yml` requires a successful staging run of the same
+  workflow for the same commit and the same images: pass its
+  `staging-deploy-run-id` and `staging-deploy-run-attempt`. Its
+  `Deploy to staging` job of that attempt must have completed no more than
+  72 hours before the production check, by the time the GitHub API records;
+  otherwise deploy to staging again.
 - Production browser traffic to the frontend, API, and asset routes must use HTTPS so browsers do not block mixed content from `/static` or `/storage`. The supported local full-Compose stack intentionally serves the app at same-origin `http://localhost` through Caddy on port 80; this HTTP exception is for local development only.
 - To limit requests, configure the backend with `RATE_LIMIT_STORAGE_BACKEND` and `RATE_LIMIT_STORAGE_URI`. The `redis` backend and a URI supplied from a protected store through environment variables enable shared storage for middleware and sensitive endpoints; keep credentials out of URLs and shell history. For single-process development/testing, set `RATE_LIMIT_STORAGE_BACKEND=memory` and `RATE_LIMIT_STORAGE_URI=memory://`. Staging and production require `RATE_LIMIT_STORAGE_BACKEND=redis` with a valid Redis URI; memory mode is rejected during settings validation.
 - Session revocation must use one shared, dedicated store across services: the backend, gateway, and ws-hub use only `REVOCATION_REDIS_URL`. The supported Compose and Helm topology provisions a separate Redis/Valkey process with AOF, persistent storage, and `maxmemory-policy noeviction`; neither the cache (`CACHE_REDIS_URL`) nor the rate-limit Redis (`REDIS_URL`, DB 3) is authoritative security state. Reusing a cache/rate-limit process is unsupported because evicting `revoked:jti:*` could make a revoked JWT valid again.
@@ -374,10 +378,14 @@ letters and digits, for example `openssl rand -hex 24`.
 `docker compose --profile prod -f docker-compose.yml -f docker-compose.go.yml -f docker-compose.prod.yml -f docker-compose.prod-tls.yml ps db-backup backup-agent`
 shows the state. `unhealthy` means that no backup of some part succeeded for 13
 hours; the reason is an `ERROR:` line in `logs db-backup backup-agent`. The age and
-result of every part are Prometheus metrics with the alert `BackupStale`, which only
+result of every part are Prometheus metrics with the alerts `BackupStale`,
+`BackupFailed` and `BackupMetricsMissing`, which only
 `docker-compose.observability.yml` evaluates. A person gets an e-mail only with
 `docker-compose.backup-alerts.yml` and `BACKUP_ALERT_EMAIL`
-([e-mail alerts](runbooks/database-backup-restore.md#e-mail-alerts)).
+([e-mail alerts](runbooks/database-backup-restore.md#e-mail-alerts)). If a database
+or the bucket suddenly holds much less (no rows or objects, or less than half), the
+new backup is refused and the old ones stay; after a deliberate deletion, confirm it
+by hand: [a refused backup](runbooks/database-backup-restore.md#a-refused-backup).
 
 The backups live on the same host as the data: losing the host or running `down -v`
 removes both. Add `docker-compose.backup-offhost.yml` with your own S3-compatible
@@ -520,6 +528,64 @@ reconciliation proof, and an explicit rollout applies the new values.
   `SHARE ROW EXCLUSIVE` lock on `users`; earlier instances keep working during and
   after the upgrade. Downgrade drops the table, so devices are unknown until their
   next sign-in; stop the upgraded application first.
+- For databases already at `202612220005`, stop every instance of the previous
+  release, apply `202612260001` and `202612270001` after it (`alembic upgrade
+  head` applies both), then start the new release. **This is not a
+  rolling upgrade**, and starting the new instances first is not possible: the
+  application refuses to start while the database is at another revision. The
+  previous release reads the dropped columns, so after the migration it fails on
+  sign-in and on every request that loads a user, a news item or an event, and
+  its `outbox-worker` fails on news and event messages.
+  - The revision drops the `embedding` columns of `events` and `news` with their
+    indexes, the table `vector_chunks` (ADR-064) and the column
+    `user_profiles.cover_url`. News and events themselves do not change. The
+    dropped values are lost: back up the database first.
+  - Compose: stop `backend`, `outbox-worker` and any active
+    `notifications-worker`, run the `migrations` service, start the new
+    containers.
+  - Helm: the migration Job is a `pre-upgrade` hook that runs while the previous
+    pods still serve, so scale the backend and `outbox-worker` Deployments to
+    zero before `helm upgrade`. With KEDA enabled, pause their ScaledObjects
+    first (annotation `autoscaling.keda.sh/paused-replicas: "0"`) and remove the
+    annotation after the upgrade. After the upgrade scale both Deployments back
+    to at least one replica: with `backend.autoscaling.enabled` the chart renders
+    no `replicas`, and an HPA ignores a target at zero.
+  - Profile covers uploaded earlier stay in the object storage under `covers/`.
+    They are still served publicly and are no longer removed with an account, so
+    delete that prefix after the upgrade. On the production Compose stack, with
+    `MINIO_ROOT_USER`, `MINIO_ROOT_PASSWORD` and `INTERNAL_TLS_SOURCE_DIR` set
+    in the shell to their `.env` values:
+
+    ```bash
+    image=$(sed -n 's/^ *s3ClientImage: "\(.*\)"$/\1/p' charts/university-ecosystem/values.yaml)
+    store=$(docker compose --profile prod -f docker-compose.yml -f docker-compose.go.yml -f docker-compose.prod.yml -f docker-compose.prod-tls.yml ps -q minio)
+    export RCLONE_CONFIG_STORE_ACCESS_KEY_ID="$MINIO_ROOT_USER"
+    export RCLONE_CONFIG_STORE_SECRET_ACCESS_KEY="$MINIO_ROOT_PASSWORD"
+    docker run --rm --network "container:$store" \
+      -v "$INTERNAL_TLS_SOURCE_DIR/internal-ca.crt:/internal-ca.crt:ro" \
+      -e RCLONE_CONFIG_STORE_TYPE=s3 -e RCLONE_CONFIG_STORE_PROVIDER=SeaweedFS \
+      -e RCLONE_CONFIG_STORE_ENDPOINT=https://localhost:9000 \
+      -e RCLONE_CONFIG_STORE_ACCESS_KEY_ID -e RCLONE_CONFIG_STORE_SECRET_ACCESS_KEY \
+      "$image" --ca-cert /internal-ca.crt delete --dry-run store:uploads/covers
+    ```
+
+    The command only lists what it would delete; run it again without
+    `--dry-run` to delete. With Helm, delete the `covers/` prefix of the bucket
+    `backend.config.storageS3Bucket` in your object store the same way.
+  - Going back needs the downgrade: stop the new instances, run
+    `alembic downgrade 202612220005`, then start the previous release. The
+    downgrade recreates the columns, the table and the indexes, empty.
+  - The `SEMANTIC_SEARCH_ENABLED`, `EMBEDDING_*` and `RATE_LIMIT_GRAPHQL`
+    variables are no longer read: remove them from the environment.
+- Revision `202612270001` adds the nullable column
+  `push_subscriptions.session_id` without rewriting the table; its brief lock
+  fails after 10 seconds instead of waiting. For a database already at
+  `202612260001`, apply it before starting the upgraded application; earlier
+  instances keep working. Existing subscriptions name no session, so the first
+  password change or reset, email change or ended session of their account
+  deletes them; the browser registers again after its next sign-in
+  ([ADR-004](adr/ADR-004-notification-system.md)). Downgrade drops the column;
+  stop the upgraded application first.
 - Run Alembic in the designated migrator environment, not with the application's
   runtime login:
 
@@ -573,9 +639,8 @@ reconciliation proof, and an explicit rollout applies the new values.
 ### Event search
 
 - Event search (`EventRepository.search_events`) relies on PostgreSQL's
-  `tsvector` type with a GIN index and, while `SEMANTIC_SEARCH_ENABLED` is on
-  (the default), blends in pgvector cosine similarity when a query embedding is
-  available. There is no SQLite fallback: run search against PostgreSQL.
+  `tsvector` type with a GIN index. There is no SQLite fallback: run search
+  against PostgreSQL.
 
 ### Search indices
 
@@ -609,17 +674,44 @@ reconciliation proof, and an explicit rollout applies the new values.
   stores `&`, `>` or a harmless `<` as character references. The value is
   therefore not HTML: a consumer that builds HTML from it must sanitize or escape
   it itself (the web renderer builds React nodes through its own allow-list).
+- A `<` before a Latin letter that belongs to no HTML element (for example
+  `x <y`, `List<String>`, `<name@host>`, `<https://...>`) stays as typed in
+  stored news bodies and push summaries, and stays visible in the web client
+  (`http` and `https` autolinks become links; an e-mail address in angle
+  brackets renders as plain text, not as a `mailto:` link). The same holds for a
+  formatting letter used in prose (`a <b and c = d`): it is a tag only when it
+  is closed on its line (`x <b word>`), or when it runs over several lines and
+  is well formed there (only quoted attribute values or an active attribute, no
+  other `<`, no blank line).
+- A `<` whose tag would take an active attribute (see below) but is never
+  closed by `>` is stored as `&lt;`, so the text after it is kept and nothing
+  can act. A body without Markdown shows such a reference literally.
+- Other real HTML element names are still handled as tags, including inside
+  Markdown code spans (`List<Map>`, `Optional<Object>`), even when no `>` closes
+  them.
+- Complete unknown would-be tags with a value for `on…`, `style`, `class`, `id`, `href`,
+  `xlink:href`, `src`, `srcdoc`, `action`, or `formaction`, or with a dangerous
+  URL scheme (`javascript:`, `data:`, `vbscript:`, `file:`) in any attribute
+  value, angle-bracket links with dangerous schemes, HTML comments and
+  declarations (`<!--`, `<!`, `<?`), and non-allowlisted HTML elements are still
+  removed as before, and handled as tags in the web client.
+- Consumers that build HTML from stored news bodies must still sanitize or
+  escape them and use the same HTML element list
+  (`frontend/src/utils/htmlTags.ts` mirrors `app/utils/sanitization.py`).
 - Upgrade: revision `202612220005` repairs existing rows once, in batches, without
   changing their meaning. It needs a role that row-level security does not filter
   (`ue_migrator`) and stops otherwise. Instances of an earlier release that save
   an article during a rolling update store the old form again; saving that article
   once more repairs it. Cached news lists keep the old text until they expire.
-  Downgrading changes no data.
+  Downgrading changes no data. No new migration is required for the angle-bracket
+  rule, and articles already truncated before the update are not restored
+  automatically.
 
 ### Background task metrics
 
 - `/metrics` publishes counters and histograms for background cleanup jobs:
   - `periodic_task_email_change_cleanup_*` — cleanup of email-change tokens.
+  - `periodic_task_event_image_cleanup_*` — removal of unused event images.
   - `periodic_task_mfa_challenge_cleanup_*` — deletion of expired or consumed MFA challenges.
   - `periodic_task_password_reset_cleanup_*` — cleanup of password reset tokens.
   - `periodic_task_privacy_cleanup_*` — cleanup of privacy artifacts.
@@ -691,6 +783,12 @@ value of its former `SPOTIFY_TOKEN_SECRET` setting), keep that same key material
 under a non-active TOTP key ID while publishing a newly generated active TOTP
 key, and do not delete the old value before the rows are rotated. Never copy key
 material into a command, shell history, log, or documentation.
+
+Upgrading from v1.0.x: check the ring before the upgrade. Older releases ignored
+stray characters in a key, such as a second `:`, a space or a line break; a
+deployment with such a character now stops at start and names the entry number.
+Remove the stray characters, or add a missing `,` between two entries. The key
+itself does not change.
 
 Before any scan or rotation, drain every API/backend instance running
 pre-isolation code that can still write TOTP ciphertext with the former Spotify
@@ -951,9 +1049,14 @@ The API runs one hourly scheduler (`app/core/lifespan.py::_periodic_scheduler_lo
 | ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------- |
 | every hour         | expired stories, stale password-reset tokens, stale e-mail-change tokens, stale MFA challenges, product gauges (active users, MFA adoption) |
 | every 6 hours      | expired and revoked sessions                                                                                                                |
-| daily at 02:00 UTC | stale notifications, dead-lettered notification-queue jobs, privacy artifacts (and CWV observations)                                        |
+| daily at 02:00 UTC | stale notifications, dead-lettered notification-queue jobs, privacy artifacts (and CWV observations), unreferenced event image uploads      |
 
-Retention windows are configurable (`NOTIFICATIONS_RETENTION_DAYS`, `NOTIFICATION_QUEUE_DEAD_LETTER_RETENTION_DAYS`, `PASSWORD_RESET_CLEANUP_RETENTION_MINUTES`, `EMAIL_CHANGE_CLEANUP_RETENTION_MINUTES`, `MFA_CHALLENGE_CLEANUP_GRACE_PERIOD_SECONDS`, `SESSION_RETENTION_DAYS`, ...). Each job can also be run manually, e.g. `python -m app.services.session_cleanup` or `python -m app.services.mfa_challenge_cleanup`. Monitor `periodic_task_*_runs_total`, `_errors_total` and `_deleted_total`.
+Retention windows are configurable (`NOTIFICATIONS_RETENTION_DAYS`, `NOTIFICATION_QUEUE_DEAD_LETTER_RETENTION_DAYS`, `PASSWORD_RESET_CLEANUP_RETENTION_MINUTES`, `EMAIL_CHANGE_CLEANUP_RETENTION_MINUTES`, `MFA_CHALLENGE_CLEANUP_GRACE_PERIOD_SECONDS`, `SESSION_RETENTION_DAYS`, `EVENT_IMAGE_ORPHAN_RETENTION_HOURS`, ...).
+Jobs with a module entry point can also be run manually, e.g. `python -m app.services.session_cleanup` or `python -m app.services.mfa_challenge_cleanup`.
+Monitor `periodic_task_*_runs_total`, `_errors_total` and `_deleted_total` for the jobs that export them (see [Background task metrics](#background-task-metrics)).
+Event image cleanup (`app/services/event_image_cleanup.py`) has no `__main__` entry point (`python -m app.services.event_image_cleanup` exits 0 and does nothing) and exports only one of the `periodic_task_*` metrics.
+When row-level security filters its session or no event is visible, it deletes nothing, and while an old upload looks unused it logs `event_image_cleanup_refused` and counts `periodic_task_event_image_cleanup_errors_total`; under the normal runtime roles it therefore deletes nothing (`event_image_orphans_removed` is its line for a run that deletes).
+To free the storage, run `python -m app.management.reclaim_event_images` with the migration login ([event image retention](runbooks/event-image-retention.md#reclaiming-by-hand)).
 
 Successful logout and session-revocation operations mark existing session rows with `revoked_at` rather than deleting them immediately. `/auth/sessions` filters out revoked rows. Scheduled or manual session cleanup removes expired or revoked rows; the presence of a revoked row alone does not mean revocation failed.
 

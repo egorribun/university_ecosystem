@@ -63,7 +63,7 @@ class ContentSizeLimitMiddleware:
             Upper body size limit in bytes for multipart uploads (and for every
             body when ``max_json_bytes`` is ``None``).  Defaults to 50 MB to match the
             nginx Ingress ``proxy-body-size: "50m"`` annotation
-            (k8s/ingress.yaml).  Both values MUST remain in sync — if you
+            (charts/university-ecosystem/values.yaml).  Both MUST remain in sync — if you
             change one, update the other.
             Mismatched limits (5 MB here, 50 MB at
             Ingress) allowed requests between those sizes to bypass the fast

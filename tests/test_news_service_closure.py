@@ -19,7 +19,7 @@ def _service():
     uow.__aenter__ = AsyncMock(return_value=uow)
     uow.__aexit__ = AsyncMock(return_value=False)
     uow.commit = AsyncMock()
-    return NewsService(uow, AsyncMock()), repo
+    return NewsService(uow), repo
 
 
 @pytest.mark.asyncio
@@ -113,7 +113,7 @@ async def test_list_news_ignores_empty_secondary_cursor_before_repository_cast()
 
     uow = MagicMock()
     uow.news = NewsRepository(db)
-    service = NewsService(uow, AsyncMock())
+    service = NewsService(uow)
 
     result = await service.list_news(limit=1, cursor="0:")
 

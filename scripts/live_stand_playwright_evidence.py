@@ -4067,6 +4067,68 @@ def _validated_group_delivery_diagnostic(value: object) -> dict[str, object] | N
     return projected
 
 
+_NEW_CHAT_KEYS = (
+    "schema",
+    "scenario",
+    "project",
+    "attempt",
+    "dialogs",
+    "searchKept",
+    "options",
+    "matching",
+    "alerts",
+    "statuses",
+    "searches",
+    "identity",
+)
+
+
+def _new_chat_search(value: object) -> bool:
+    entry = _auth_diag_object(value, ("status", "results"))
+    return (
+        entry is not None
+        and _reconnect_integer(entry["status"], 599)
+        and (entry["results"] is None or _reconnect_integer(entry["results"], 32))
+    )
+
+
+def _new_chat_identity(value: object) -> bool:
+    entry = _auth_diag_object(value, ("status", "afterDialog"))
+    return (
+        entry is not None
+        and _reconnect_integer(entry["status"], 599)
+        and type(entry["afterDialog"]) is bool
+    )
+
+
+def _validated_new_chat_diagnostic(value: object) -> dict[str, object] | None:
+    record = _auth_diag_object(value, _NEW_CHAT_KEYS)
+    if record is None or type(record["schema"]) is not int or record["schema"] != 5:
+        return None
+    if record["scenario"] != "new-chat-search" or record["project"] not in (
+        "desktop",
+        "mobile",
+    ):
+        return None
+    if not _reconnect_integer(record["attempt"], 1):
+        return None
+    counts = ("dialogs", "options", "matching", "alerts", "statuses")
+    if any(not _reconnect_integer(record[key], 32) for key in counts):
+        return None
+    if record["searchKept"] is not None and type(record["searchKept"]) is not bool:
+        return None
+    for key, accepted in (
+        ("searches", _new_chat_search),
+        ("identity", _new_chat_identity),
+    ):
+        entries = record[key]
+        if not isinstance(entries, list) or len(entries) > 4:
+            return None
+        if not all(accepted(entry) for entry in entries):
+            return None
+    return dict(record)
+
+
 def _live_playwright_reconnect_diagnostics(
     output: str,
     *,
@@ -4077,6 +4139,7 @@ def _live_playwright_reconnect_diagnostics(
     Schema 1 records reconnects. Schema 2 records initial forwarding receipt.
     Schema 3 records a peer read-receipt observation.
     Schema 4 records the group initial-delivery observers.
+    Schema 5 records what the new chat dialog showed when a search found nobody.
     """
     prefix = "live E2E reconnect " if retained else "UE_LIVE_RECONNECT_V1 "
     records: list[dict[str, object]] = []
@@ -4098,6 +4161,7 @@ def _live_playwright_reconnect_diagnostics(
                 or _validated_forwarding_diagnostic(value)
                 or _validated_read_receipt_diagnostic(value)
                 or _validated_group_delivery_diagnostic(value)
+                or _validated_new_chat_diagnostic(value)
             )
         except (ValueError, RecursionError):
             continue
@@ -4144,7 +4208,7 @@ _HTTP_OPERATION_CASE_LINES = {
     "messenger-map-memory.live.spec.ts": (37, 65),
     "messenger-membership-revocation.live.spec.ts": (340,),
     "messenger-realtime.live.spec.ts": (260, 426, 890, 1131, 1368, 1712, 2093),
-    "messenger-reconnect-ordering.live.spec.ts": (352,),
+    "messenger-reconnect-ordering.live.spec.ts": (361,),
     "messenger-reconnect.live.spec.ts": (261,),
     "messenger-unread-read.live.spec.ts": (322,),
     "navbar-layout-stability.live.spec.ts": (267, 407, 471, 512, 586),

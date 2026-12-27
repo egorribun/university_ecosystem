@@ -1,4 +1,4 @@
-"""Unified search endpoint combining full-text (Elasticsearch) and semantic (pgvector) search.
+"""Unified full-text (Elasticsearch) search endpoint.
 
 Provides a single search API for the frontend SearchDialog (Cmd+K).
 """

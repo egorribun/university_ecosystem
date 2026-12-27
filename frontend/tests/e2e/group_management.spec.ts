@@ -29,8 +29,6 @@ const makeUser = (user: { id: string; email: string; full_name: string }) => ({
   group_id: null,
   avatar_url: null,
   avatar_url_optimized: null,
-  cover_url: null,
-  cover_url_optimized: null,
   profile_detail: null,
   education_path: null,
   preferences: null,

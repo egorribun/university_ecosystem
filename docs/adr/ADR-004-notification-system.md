@@ -31,9 +31,9 @@ section 5.4), so the header is not the preference topic. For a stored
 notification it is an HMAC of the topic, recipient, type and notification id:
 only a retry of the same notification replaces it. Ordinary chat messages use
 the chat link instead of the id, so those of one chat collapse, while replies
-and other chats are kept. An administrator test or broadcast push has no
+and other chats are kept. An administrator test push has no
 stored notification; its key is an HMAC of the topic, recipient and a digest
-of its content, so different announcements all arrive and only a resend of the
+of its content, so different messages all arrive and only a resend of the
 same one replaces it.
 A stored push has a TTL of one hour: the push service drops it after that, so
 it reaches a device that was offline for at most that long.
@@ -54,6 +54,27 @@ normal sign-out removes the subscription, so nothing is sent afterwards.
 - `count_unread()` for badge counts
 - `mark_as_read()` batch operations
 - `get_by_dedupe_key()` for duplicate detection
+
+### Web Push and the end of a sign-in
+Delivery needs only the stored subscription, so ending a session for security
+deletes the subscription with it, in the same transaction.
+`push_subscriptions.session_id` names the session that registered the browser.
+It is not a foreign key: a session that merely expires changes nothing.
+
+| Event | Subscriptions deleted |
+| --- | --- |
+| Password change, "end other sessions", confirmed email change, an MFA factor turned on or off | all of the account except that of the browser which asked |
+| Password reset (also from the command line), email change or MFA reset by an administrator | all of the account |
+| One session ended from the list or by the fingerprint check | the one of that session |
+
+A subscription that names no session (stored before the column existed) is
+deleted in each of these cases, because it may be on any browser. Signing out
+works as before ([ADR-041](ADR-041-canonical-push-topic-preferences.md)), an
+account lock ends no session, and deleting an account deletes its
+subscriptions. A registration checks under the account lock that its session is
+still active, so a revoked session cannot store a row afterwards. The web client
+registers the browser again after every sign-in and shows push as on only while
+the server has accepted it.
 
 ## Consequences
 **Positive:**

@@ -56,7 +56,6 @@ const makeSnapshot = (user: User): CachedUserSnapshot => ({
   full_name: user.full_name,
   group_id: user.group_id,
   avatar_url: user.avatar_url,
-  cover_url: user.cover_url,
   is_active: user.is_active,
 })
 

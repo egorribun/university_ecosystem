@@ -19,8 +19,6 @@ const baseUser: User = {
   group_id: null,
   avatar_url: null,
   avatar_url_optimized: null,
-  cover_url: null,
-  cover_url_optimized: null,
   profile_detail: {
     about: null,
     telegram: null,

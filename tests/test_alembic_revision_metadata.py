@@ -189,7 +189,9 @@ def test_alembic_history_does_not_require_runtime_secrets() -> None:
     result = _run_alembic_cli(["history", "--verbose"], _alembic_cli_environment())
 
     assert result.returncode == 0, result.stderr
-    assert "Rev: 202612220005 (head)\nParent: 202612220004\n" in result.stdout
+    assert "Rev: 202612270001 (head)\nParent: 202612260001\n" in result.stdout
+    assert "Rev: 202612260001\nParent: 202612220005\n" in result.stdout
+    assert "Rev: 202612220005\nParent: 202612220004\n" in result.stdout
     assert "Rev: 202612220004\nParent: 202612220003\n" in result.stdout
     assert "Rev: 202612220003\nParent: 202612220002\n" in result.stdout
     assert "Rev: 202612220002\nParent: 202612220001\n" in result.stdout
@@ -198,7 +200,7 @@ def test_alembic_history_does_not_require_runtime_secrets() -> None:
     assert "Rev: 202612130001\nParent: 202611200001\n" in result.stdout
     assert "Rev: 202611200001\nParent: 202611020000\n" in result.stdout
     assert "Rev: 202611020000\nParent: <base>\n" in result.stdout
-    assert result.stdout.count("Rev: ") == 9
+    assert result.stdout.count("Rev: ") == 11
 
 
 @pytest.mark.parametrize("environment_name", ["staging", "development"])
@@ -298,6 +300,8 @@ def test_baseline_revision_metadata_is_a_fresh_root() -> None:
         "202612220003_add_known_login_devices.py",
         "202612220004_add_schedule_teacher_account.py",
         "202612220005_store_news_bodies_unescaped.py",
+        "202612260001_drop_semantic_search_and_profile_cover.py",
+        "202612270001_add_push_subscription_sign_in.py",
     ]
 
 
@@ -440,6 +444,9 @@ _BASELINE_SQUAWK_EXCLUSIONS = (
 
 
 _DROP_SQUAWK_PATH = "alembic/versions/202612220002_drop_spotify_integration.py"
+_DATA_SQUAWK_PATH = (
+    "alembic/versions/202612260001_drop_semantic_search_and_profile_cover.py"
+)
 
 
 def _assert_squawk_live_scope(step: str) -> None:
@@ -461,17 +468,23 @@ def _assert_squawk_live_scope(step: str) -> None:
         "--exclude ban-drop-table",
         ")",
         "fi",
+        f'if [[ "$migration" == "{_DATA_SQUAWK_PATH}" ]]; then',
+        "squawk_args=(",
+        "--exclude ban-drop-column",
+        "--exclude ban-drop-table",
+        ")",
+        "fi",
     ]
     normalized = "\n".join(lines)
     exception = "\n".join(scoped)
     assert normalized.count(exception) == 1
-    # Removing the exact reset block with its two path-bound exceptions must
+    # Removing the exact reset block with its three path-bound exceptions must
     # leave no exception.
     # All other changed migrations retain every original rule, including index,
     # foreign-key and timeout rules. No extra assignment may leak baseline args.
     ordinary = normalized.replace(exception, "", 1)
     assert "--exclude" not in ordinary
-    assert step.count("squawk_args") == 4
+    assert step.count("squawk_args") == 5
     for rule in _SQUAWK_RULES_THAT_MUST_LINT:
         assert f"--exclude {rule}" not in ordinary
     for rule in (
@@ -502,6 +515,9 @@ def test_squawk_lints_live_sql_with_only_the_approved_exceptions() -> None:
         "drop-wrong-path",
         "drop-extra-rule",
         "drop-unguarded",
+        "data-wrong-path",
+        "data-extra-rule",
+        "data-unguarded",
     ],
 )
 def test_squawk_live_scope_rejects_exception_widening(defect: str) -> None:
@@ -535,6 +551,20 @@ def test_squawk_live_scope_rejects_exception_widening(defect: str) -> None:
     elif defect == "drop-unguarded":
         changed = step.replace(
             f'if [[ "$migration" == "{_DROP_SQUAWK_PATH}" ]]; then',
+            "if true; then",
+            1,
+        )
+    elif defect == "data-wrong-path":
+        changed = step.replace(_DATA_SQUAWK_PATH, "alembic/versions/other.py")
+    elif defect == "data-extra-rule":
+        changed = step.replace(
+            "--exclude ban-drop-column",
+            "--exclude ban-drop-column --exclude ban-drop-not-null",
+            1,
+        )
+    elif defect == "data-unguarded":
+        changed = step.replace(
+            f'if [[ "$migration" == "{_DATA_SQUAWK_PATH}" ]]; then',
             "if true; then",
             1,
         )

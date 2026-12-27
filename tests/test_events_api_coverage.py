@@ -10,7 +10,6 @@ from app.api.events import (
     attend,
     create_event,
     delete_event_file,
-    semantic_search,
     update_event,
     upload_event_file,
     upload_event_image,
@@ -23,6 +22,7 @@ from tests.conftest import call_injected
 def request_mock():
     req = MagicMock(spec=Request)
     req.app.state.cache = MagicMock()
+    req.is_disconnected = AsyncMock(return_value=False)
     return req
 
 
@@ -169,37 +169,6 @@ async def test_delete_event_file_not_found(request_mock):
                 provides={"AsyncDatabaseSession": db},
             )
         assert exc.value.status_code == 404
-
-
-@pytest.mark.asyncio
-async def test_semantic_search_etag_match(request_mock):
-    # Patch the class method to avoid TypeError with slotted dataclass instances
-    vector_service = MagicMock()
-    vector_service.get_embedding = AsyncMock(return_value=[0.1, 0.2])
-    with patch("app.api.events.get_cache", return_value=MagicMock()):
-        with patch(
-            "app.core.cache_versioning.CacheVersionManager.get_version",
-            AsyncMock(return_value="1"),
-        ):
-            with patch("app.api.events.format_etag", return_value='W/"match"'):
-                with patch("app.api.events.etag_matches", return_value=True):
-                    res = await call_injected(
-                        semantic_search,
-                        request_mock,
-                        MagicMock(),
-                        query="test",
-                        if_none_match='W/"match"',
-                        limit=5,
-                        min_score=0.7,
-                        _user=MagicMock(),
-                        provides={
-                            "AsyncDatabaseSession": MagicMock(),
-                            "VectorService": vector_service,
-                            "EventService": MagicMock(),
-                        },
-                    )
-                    assert res.status_code == 304
-                    vector_service.get_embedding.assert_awaited_once_with("test")
 
 
 @pytest.mark.asyncio

@@ -481,32 +481,28 @@ async def test_delete_avatar_removes_file(async_client, user_factory, db_session
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(
-    ("media_kind", "directory"), [("avatar", "avatars"), ("cover", "covers")]
-)
-async def test_delete_profile_media_preserves_foreign_owner_file(
-    tmp_path, monkeypatch, async_client, user_factory, media_kind, directory
+async def test_delete_avatar_preserves_foreign_owner_file(
+    tmp_path, monkeypatch, async_client, user_factory
 ):
     monkeypatch.setattr(settings, "static_dir", str(tmp_path))
     owner_id = uuid.uuid4()
     foreign_id = uuid.uuid4()
-    relative_path = f"{directory}/user_{foreign_id}_{media_kind}_{uuid.uuid4().hex}.png"
+    relative_path = f"avatars/user_{foreign_id}_avatar_{uuid.uuid4().hex}.png"
     file_path = tmp_path / relative_path
     file_path.parent.mkdir(parents=True, exist_ok=True)
     file_path.write_bytes(b"foreign profile media")
-    field_name = f"{media_kind}_url"
     user = await user_factory(
         id=owner_id,
         hashed_password=await get_password_hash("DeleteForeignMedia123!"),
         is_active=True,
-        **{field_name: f"/static/{relative_path}"},
+        avatar_url=f"/static/{relative_path}",
     )
     headers = await _login(async_client, user.email, "DeleteForeignMedia123!")
 
-    response = await async_client.delete(f"/users/me/{media_kind}", headers=headers)
+    response = await async_client.delete("/users/me/avatar", headers=headers)
 
     assert response.status_code == 200
-    assert response.json()[field_name] is None
+    assert response.json()["avatar_url"] is None
     assert file_path.read_bytes() == b"foreign profile media"
 
 
@@ -606,80 +602,17 @@ async def test_upload_avatar_retains_old_file_on_commit_failure(
 
 
 @pytest.mark.asyncio
-async def test_upload_cover_retains_old_file_on_commit_failure(
+async def test_delete_avatar_retains_file_on_commit_failure(
     tmp_path, monkeypatch, db_session, user_factory
-):
-    owner_id = uuid.uuid4()
-    old_url = f"/static/covers/user_{owner_id}_cover_{uuid.uuid4().hex}.png"
-    old_path = tmp_path / "covers" / old_url.rsplit("/", maxsplit=1)[1]
-    old_path.parent.mkdir(parents=True, exist_ok=True)
-    old_path.write_bytes(b"old cover")
-    user = await user_factory(id=owner_id, is_active=True, cover_url=old_url)
-
-    payload = _make_png_bytes(color=(0, 255, 0))
-    upload = UploadFile(
-        filename="cover.png",
-        file=io.BytesIO(payload),
-        headers=Headers({"content-type": "image/png"}),
-    )
-
-    monkeypatch.setattr(settings, "static_dir", str(tmp_path))
-
-    from app.services.user import media_service
-
-    delete_calls: list[tuple[str, uuid.UUID, str]] = []
-    original_delete = media_service.delete_static_file
-
-    async def tracking_delete(
-        url: str, *, owner_id: uuid.UUID, media_kind: str
-    ) -> None:
-        delete_calls.append((url, owner_id, media_kind))
-        await original_delete(url, owner_id=owner_id, media_kind=media_kind)
-
-    monkeypatch.setattr(
-        "app.services.user.media_service.delete_static_file", tracking_delete
-    )
-
-    from unittest.mock import AsyncMock, MagicMock
-
-    commit_error = RuntimeError("commit failed")
-    mock_uow = _make_media_uow(db_session, user, commit_side_effect=commit_error)
-
-    service = UserService(mock_uow, AuditService(), AsyncMock())
-    service.repo.add = MagicMock()
-    # Twin-bug fix: media update paths fetch via the eager-loading method.
-    service.repo.get_orm_for_update_with_relations.return_value = user
-    service.repo._get_orm.return_value = user
-    service.repo._to_dto.return_value = user
-
-    with pytest.raises(RuntimeError) as raised:
-        await service.upload_cover(user, upload)
-
-    assert raised.value is commit_error
-    cover_dir = tmp_path / "covers"
-    assert delete_calls, "delete_static_file should be invoked"
-    assert all(call[1:] == (owner_id, "cover") for call in delete_calls)
-    assert all(call[0] != old_url for call in delete_calls)
-    assert old_path.exists()
-    assert len(list(cover_dir.iterdir())) == 1
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize("media_kind", ["avatar", "cover"])
-async def test_delete_profile_media_retains_file_on_commit_failure(
-    tmp_path, monkeypatch, db_session, user_factory, media_kind
 ):
     from unittest.mock import AsyncMock
 
     owner_id = uuid.uuid4()
-    old_url = (
-        f"/static/{media_kind}/user_{owner_id}_{media_kind}_{uuid.uuid4().hex}.png"
-    )
-    old_path = tmp_path / media_kind / old_url.rsplit("/", maxsplit=1)[1]
+    old_url = f"/static/avatar/user_{owner_id}_avatar_{uuid.uuid4().hex}.png"
+    old_path = tmp_path / "avatar" / old_url.rsplit("/", maxsplit=1)[1]
     old_path.parent.mkdir(parents=True, exist_ok=True)
     old_path.write_bytes(b"old profile media")
-    profile_media = {f"{media_kind}_url": old_url}
-    user = await user_factory(id=owner_id, is_active=True, **profile_media)
+    user = await user_factory(id=owner_id, is_active=True, avatar_url=old_url)
 
     monkeypatch.setattr(settings, "static_dir", str(tmp_path))
     from app.services.user import media_service
@@ -699,7 +632,7 @@ async def test_delete_profile_media_retains_file_on_commit_failure(
     service = UserService(mock_uow, AuditService(), AsyncMock())
 
     with pytest.raises(RuntimeError) as raised:
-        await getattr(service, f"delete_{media_kind}")(user)
+        await service.delete_avatar(user)
 
     assert raised.value is commit_error
     assert old_path.exists()
@@ -811,7 +744,7 @@ async def test_upload_avatar_preserves_commit_error_when_cleanup_fails(
 
 
 @pytest.mark.asyncio
-async def test_shared_cover_reference_prevents_avatar_cleanup(
+async def test_shared_avatar_reference_prevents_avatar_cleanup(
     tmp_path, monkeypatch, db_session, user_factory
 ):
     owner_id = uuid.uuid4()
@@ -820,7 +753,7 @@ async def test_shared_cover_reference_prevents_avatar_cleanup(
     old_path.parent.mkdir(parents=True, exist_ok=True)
     old_path.write_bytes(b"shared avatar")
     owner = await user_factory(id=owner_id, is_active=True, avatar_url=old_url)
-    other_user = await user_factory(is_active=True, cover_url=old_url)
+    other_user = await user_factory(is_active=True, avatar_url=old_url)
     monkeypatch.setattr(settings, "static_dir", str(tmp_path))
 
     from unittest.mock import AsyncMock
@@ -841,7 +774,7 @@ async def test_shared_cover_reference_prevents_avatar_cleanup(
     await service.upload_avatar(owner, upload)
 
     other_profile = await db_session.get(models.UserProfile, other_user.id)
-    assert other_profile is not None and other_profile.cover_url == old_url
+    assert other_profile is not None and other_profile.avatar_url == old_url
     assert old_path.exists()
 
 
@@ -902,74 +835,6 @@ async def test_avatar_cleanup_retains_file_when_primary_reference_check_fails(
     assert profile.avatar_url == new_url
     assert old_path.exists()
     assert delete_calls == []
-
-
-@pytest.mark.asyncio
-async def test_delete_cover_removes_file(async_client, user_factory, db_session):
-    password = "DeleteCover123!"
-    hashed = await get_password_hash(password)
-    owner_id = uuid.uuid4()
-    cover_rel = f"covers/user_{owner_id}_cover_{uuid.uuid4().hex}.png"
-    cover_path = settings.static_dir_path / cover_rel
-    cover_path.parent.mkdir(parents=True, exist_ok=True)
-    cover_path.write_bytes(b"cover")
-
-    user = await user_factory(
-        id=owner_id,
-        hashed_password=hashed,
-        is_active=True,
-        cover_url=f"/static/{cover_rel}",
-    )
-
-    headers = await _login(async_client, user.email, password)
-
-    response = await async_client.delete("/users/me/cover", headers=headers)
-
-    assert response.status_code == 200
-    body = response.json()
-    assert body["cover_url"] is None
-    assert not cover_path.exists()
-
-    user_id = user.id
-    db_session.expire_all()
-    user = await UserRepository(db_session).get(user_id)
-    assert user.profile.cover_url is None
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize("cover_url", ["", "https://example.com/cover.png"])
-async def test_delete_cover_ignores_invalid_path(
-    async_client, user_factory, db_session, cover_url
-):
-    password = "IgnoreCover123!"
-    hashed = await get_password_hash(password)
-    sentinel_rel = f"covers/sentinel-{uuid.uuid4().hex}.txt"
-    sentinel_path = settings.static_dir_path / sentinel_rel
-    sentinel_path.parent.mkdir(parents=True, exist_ok=True)
-    sentinel_path.write_text("keep")
-
-    try:
-        user = await user_factory(
-            hashed_password=hashed,
-            is_active=True,
-            cover_url=cover_url,
-        )
-
-        headers = await _login(async_client, user.email, password)
-
-        response = await async_client.delete("/users/me/cover", headers=headers)
-
-        assert response.status_code == 200
-        body = response.json()
-        assert body["cover_url"] is None
-        assert sentinel_path.exists()
-
-        user_id = user.id
-        db_session.expire_all()
-        user = await UserRepository(db_session).get(user_id)
-        assert user.profile.cover_url is None
-    finally:
-        sentinel_path.unlink(missing_ok=True)
 
 
 @pytest.mark.asyncio

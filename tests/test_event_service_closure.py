@@ -26,7 +26,6 @@ from app.schemas.dtos.event import (
 )
 from app.services import attendance_tokens, event_service
 from app.services.event_service import EventService, MyEventsPaginationRequired
-from app.services.vector_service import VectorService
 from tests.helpers.log_events import captured_log_events
 from tests.helpers.token_clock import set_token_clock
 
@@ -66,7 +65,7 @@ def event_service_closure():
     uow.commit = AsyncMock()
     uow.rollback = AsyncMock()
     repo.count_search_events.return_value = 0
-    return EventService(uow, AsyncMock()), uow, repo
+    return EventService(uow), uow, repo
 
 
 @pytest.mark.asyncio
@@ -157,7 +156,6 @@ async def test_get_events_non_active_first_page_uses_total_count(event_service_c
     assert kwargs["event_type"] == ""
     assert kwargs["location"] == ""
     assert kwargs["is_active"] is False
-    assert kwargs["query_embedding"] is None
     repo.count_upcoming.assert_not_awaited()
     repo.count.assert_not_awaited()
 
@@ -167,7 +165,7 @@ async def test_update_event_accepts_valid_time_window(event_service_closure):
     service, uow, repo = event_service_closure
     event = _event()
     updated = _event(event.id)
-    repo.get.return_value = event
+    repo.get_for_edit.return_value = event
     repo.update.return_value = updated
     data = schemas.EventUpdate.model_construct(
         starts_at=event.starts_at + timedelta(minutes=5),
@@ -350,9 +348,8 @@ async def test_get_attendance_ticket_repairs_attendance_row_for_target_event(
     )
     await db_session.commit()
 
-    async with VectorService(db_session) as vector_service:
-        service = EventService(uow_from_session(db_session), vector_service)
-        ticket = await service.get_attendance_ticket(event.id, student.id)
+    service = EventService(uow_from_session(db_session))
+    ticket = await service.get_attendance_ticket(event.id, student.id)
 
     assert ticket is not None
     assert ticket.event_id == event.id
@@ -425,7 +422,6 @@ def test_serialized_event_carries_its_english_copy_and_speaker(event_service_clo
 @pytest.mark.asyncio
 async def test_listing_shares_one_snapshot_and_every_filter(event_service_closure):
     service, _, repo = event_service_closure
-    service.vector_service.get_embedding.return_value = [0.5]
     repo.search_events.return_value = []
 
     page = await service.get_events(
@@ -445,7 +441,6 @@ async def test_listing_shares_one_snapshot_and_every_filter(event_service_closur
         "event_type": "lecture",
         "location": "Hall",
         "is_active": False,
-        "query_embedding": [0.5],
         "now": moment,
     }
     assert listed == {
@@ -540,7 +535,7 @@ async def test_legacy_registrations_over_capacity_require_pages(event_service_cl
 @pytest.mark.asyncio
 async def test_updating_a_missing_event_names_it(event_service_closure):
     service, _, repo = event_service_closure
-    repo.get.return_value = None
+    repo.get_for_edit.return_value = None
     event_id = uuid4()
 
     with pytest.raises(EntityNotFound) as caught:
@@ -556,7 +551,7 @@ async def test_moving_one_end_of_an_event_past_the_other_is_refused(
 ):
     service, _, repo = event_service_closure
     event = _event()
-    repo.get.return_value = event
+    repo.get_for_edit.return_value = event
     moved = event.ends_at if field == "starts_at" else event.starts_at
 
     with pytest.raises(
@@ -575,7 +570,9 @@ async def test_retitling_an_event_does_not_recheck_its_stored_times(
 ):
     service, _, repo = event_service_closure
     event = _event()
-    repo.get.return_value = event.model_copy(update={"ends_at": event.starts_at})
+    repo.get_for_edit.return_value = event.model_copy(
+        update={"ends_at": event.starts_at}
+    )
 
     await service.update_event(event.id, schemas.EventUpdate(title="New"))
 
@@ -768,7 +765,6 @@ async def test_get_events_refuses_a_cursor_issued_for_another_query(
     event_service_closure, changed
 ):
     service, _, repo = event_service_closure
-    service.vector_service.get_embedding.return_value = None
     repo.search_events.return_value = [
         EventSearchResultDTO(event=_event(), participant_count=0, user_attendance=None),
         EventSearchResultDTO(event=_event(), participant_count=0, user_attendance=None),

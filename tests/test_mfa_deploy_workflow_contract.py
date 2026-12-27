@@ -149,9 +149,6 @@ def test_every_helm_path_receives_ws_digest_and_exact_source_sha() -> None:
         )
         assert env["DEPLOY_VERSION"] == "${{ needs.prepare.outputs.version }}"
         assert env["DEPLOYMENT_URL"] == "${{ vars.DEPLOYMENT_URL }}"
-        assert env["CWV_EXPORT_OIDC_SUBJECT"] == ("${{ vars.CWV_EXPORT_OIDC_SUBJECT }}")
-    required_staging_block = script.split("fi\n", 1)[0]
-    assert "CWV_DEPLOYED_AT" not in required_staging_block
 
 
 def test_helm_paths_pin_dependency_repositories_and_validate_chart_lock() -> None:

@@ -54,21 +54,28 @@ models.
 | --- | --- |
 | Auth and MFA | `/api/v1/auth/login`, `/api/v1/auth/login/json`, `/api/v1/auth/logout`, `/api/v1/auth/register`, `/api/v1/auth/csrf-cookie`; MFA enrollment/verification under `/api/v1/auth/mfa/{email,totp,recovery-codes,step-up,verify}`; sessions under `/api/v1/auth/sessions` and `GET /api/v1/auth/session/signing-key` |
 | Password | `POST /api/v1/password/forgot`, `POST /api/v1/password/reset` |
-| Users and groups | `/api/v1/users`, `/api/v1/users/me`, `/api/v1/groups`, including profile, avatar/cover, email, password, data/audit export, and deletion operations |
+| Users and groups | `/api/v1/users`, `/api/v1/users/me`, `/api/v1/groups`, including profile, avatar, email, password, data export, and deletion operations |
 | Campus and grades | `GET /api/v1/campus/config`, `POST /api/v1/grades`, and `PATCH /api/v1/grades/{grade_id}` |
-| Events | `/api/v1/events`, `/api/v1/events/{event_id}`, `/api/v1/events/my`, `/api/v1/events/my/page`, `/api/v1/events/search/semantic`, `/api/v1/events/attendance`, the attendee's own check-in ticket at `/api/v1/events/{event_id}/ticket`, and event file/image operations |
-| News | `/api/v1/news`, `/api/v1/news/{id}`, comments, likes, interactions, semantic search, and image upload operations |
+| Events | `/api/v1/events`, `/api/v1/events/{event_id}`, `/api/v1/events/my`, `/api/v1/events/my/page`, `/api/v1/events/attendance`, the attendee's own check-in ticket at `/api/v1/events/{event_id}/ticket`, and event file/image operations |
+| News | `/api/v1/news`, `/api/v1/news/{id}`, comments, likes, interactions, and image upload operations |
 | Stories | `/api/v1/stories`, `/api/v1/stories/{story_id}`, and cover upload |
-| Schedule | `/api/v1/schedule`, `/api/v1/schedule/{id}`, `/api/v1/schedule/ics`, `/api/v1/schedule/mine`, `/api/v1/schedule/teacher-accounts`, `/api/v1/schedule/unlinked-teachers`, and `POST /api/v1/schedule/teacher-links` |
+| Schedule | `/api/v1/schedule`, `/api/v1/schedule/{id}`, `/api/v1/schedule/mine`, `/api/v1/schedule/teacher-accounts`, `/api/v1/schedule/unlinked-teachers`, and `POST /api/v1/schedule/teacher-links` |
 | Chats | `/api/v1/chats`, `/api/v1/chats/{chat_id}`, messages, attachments, participants, reactions, read/typing, clear, forward, and group-chat operations |
 | Notifications | `/api/v1/notifications`, read/delete operations, `/api/v1/notifications/read-all`, `POST /api/v1/notifications/check-schedule`, and notification dead-letter operations |
-| Push | `/api/v1/push/subscribe`, `/api/v1/push/unsubscribe`, `/api/v1/push/topics`, VAPID key, broadcast/test, and admin topic operations |
+| Push | `/api/v1/push/subscribe`, `/api/v1/push/unsubscribe`, `/api/v1/push/topics`, VAPID key, test, release announcements and admin topic operations |
 | Search and statistics | `/api/v1/search`, `/api/v1/stats/{summary,attendance,grades,participation}` |
 | Performance and media | `/api/v1/cwv/*`, `POST /api/v1/csp-report`, and `GET /api/v1/img/{path}` |
 | WebSocket bootstrap | `POST /ws/ticket` issues a short-lived upgrade ticket; connect to `/ws/chat` on the same Caddy origin (`/ws` is the upstream path) |
-| Admin read routes (both prefixes) | `GET /admin/audit`, `GET /admin/audit/time-travel`, `GET /admin/feature-flags`, `GET /api/v1/admin/audit`, `GET /api/v1/admin/audit/time-travel`, and `GET /api/v1/admin/feature-flags` |
+| Admin read routes (both prefixes) | `GET /admin/audit`, `GET /admin/feature-flags`, `GET /api/v1/admin/audit`, and `GET /api/v1/admin/feature-flags` |
 
-The three listed admin GET/read routes appear under both the unversioned root and `/api/v1`. The feature-flags PATCH route at `/admin/feature-flags/{name}` (also `/api/v1/admin/feature-flags/{name}`) is intentionally excluded with `include_in_schema=False`, so it is not listed in the public OpenAPI route index. Internal routes are also excluded with `include_in_schema=False`. The backend GraphQL endpoint is not mounted in the MVP; see [ADR-046](../adr/ADR-046-codebase-consolidation-audit.md).
+The two listed admin read routes appear under both the unversioned root and `/api/v1`. The feature-flags PATCH route at `/admin/feature-flags/{name}` (also `/api/v1/admin/feature-flags/{name}`) is intentionally excluded with `include_in_schema=False`, so it is not listed in the public OpenAPI route index. Internal routes are also excluded with `include_in_schema=False`. The backend GraphQL endpoint is not mounted in the MVP; see [ADR-046](../adr/ADR-046-codebase-consolidation-audit.md).
+
+## Personal data export
+
+`POST /api/v1/users/me/export` lists, among the account's data, the access-log
+events in which it is the actor or the subject. `ip_address`, `user_agent` and
+`context` are filled only for the account's own actions. Where somebody else
+acted, for example by finding the person in the member search, they are `null`.
 
 ## Teacher accounts on lessons
 
@@ -88,6 +95,27 @@ no right to create, edit, delete or read anything else.
   because there is no bulk undo (each lesson is then edited on its own).
 - Deleting or anonymising an account clears its links. An account that is no
   longer an active teacher gets no lessons from `GET /schedule/mine`.
+
+## Edits of news and events made at the same time
+
+Every news item and event carries `version`, a value that changes when one of
+the fields an editor can change changes. Likes, comments, registrations,
+attached files and background processing leave it alone, and every language of
+one record has the same value.
+
+`PATCH /api/v1/news/{id}` and `PATCH /api/v1/events/{event_id}` accept it back
+as a precondition: `If-Match: "<version>"`, the `version` member of the response
+body, not the `ETag` header of a `GET`.
+
+- The version is compared with the row locked for the update, so of two saves
+  made from one version exactly one is applied.
+- The other one answers `412 Precondition Failed` with a problem body of type
+  `https://api.university.edu/probs/edit-conflict`; nothing is changed. Read
+  the record again before deciding what to send.
+- A save that is sent again after its answer was lost answers 200 and writes
+  nothing when the record already holds every value it asks for.
+- Without `If-Match` the update is applied as before, so earlier clients keep
+  working.
 
 ## Request examples
 

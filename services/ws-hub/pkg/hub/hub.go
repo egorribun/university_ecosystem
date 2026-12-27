@@ -22,7 +22,6 @@ import (
 	"github.com/lestrrat-go/httprc/v3"
 	"github.com/lestrrat-go/jwx/v3/jwk"
 	"github.com/nats-io/nats.go"
-	"github.com/quic-go/webtransport-go"
 	goredis "github.com/redis/go-redis/v9"
 	"github.com/university-ecosystem/ws-hub/pkg/config"
 	"go.opentelemetry.io/otel"
@@ -249,18 +248,19 @@ type Hub struct {
 	authClient      RoomAuthClient
 	subs            []*nats.Subscription
 	// UpgradeLimiter caps per-IP WebSocket upgrade attempts.
-	UpgradeLimiter     *WSUpgradeRateLimiter
-	webTransportServer *webtransport.Server
-	jwksCache          *jwk.Cache
-	jwksCacheCancel    context.CancelFunc
-	jwksURL            string
-	jwksRefreshID      uint64 // guarded by jwksMu
+	UpgradeLimiter  *WSUpgradeRateLimiter
+	jwksCache       *jwk.Cache
+	jwksCacheCancel context.CancelFunc
+	jwksURL         string
+	jwksRefreshID   uint64 // guarded by jwksMu
 	// Refresh cleanup releases this lock without taking jwksMu.
 	jwksRefreshMu sync.Mutex
 	// jwksRefreshCancels is guarded by jwksRefreshMu.
 	jwksRefreshCancels map[uint64]context.CancelFunc
 	// maxClients caps the number of concurrently connected WebSocket clients.
 	maxClients int
+	// maxConnectionsPerUser caps concurrently connected clients for one user.
+	maxConnectionsPerUser int
 	// broadcastWorkers is the size of the broadcast goroutine pool.
 	broadcastWorkers int
 	// roomMembershipLocks guard authorization epochs and room-write admission.
@@ -351,8 +351,15 @@ type Hub struct {
 	revocationReplayWindow time.Duration
 	// chatReplayAvailable is true only when the live chat subscription itself
 	// uses JetStream. A non-nil JS context is insufficient after core fallback.
-	chatReplayAvailable   atomic.Bool
-	chatStreamIncarnation string
+	chatReplayAvailable atomic.Bool
+	// chatReplayPermanentlyDisabled is set once a recreated CHAT_EVENTS stream
+	// invalidates resume replay until hub restart.
+	chatReplayPermanentlyDisabled atomic.Bool
+	chatStreamIncarnationMu       sync.RWMutex
+	chatStreamIncarnation         string
+	chatSeqMu                     sync.Mutex
+	pendingChatSeqs               map[uint64]struct{}
+	lastChatSeq                   atomic.Uint64
 	// revocationCatchingUp is set while the cache.revoke replay window is still
 	// draining. Admission and readiness fail closed until it clears.
 	revocationCatchingUp atomic.Bool
@@ -524,12 +531,37 @@ func (h *Hub) handleNATSCallbackPanic(ctx context.Context, msg *nats.Msg, callba
 				"callback", callbackName, "subject", subject)
 		}
 		safeNakWithDelay(msg, 5*time.Second)
+		if callback == "chat" {
+			h.recordChatStreamSeqNakFromMsg(msg)
+		}
+		return
+	}
+	if callback == "chat" {
+		h.recordChatStreamSeqFromMsg(msg)
 	}
 }
 
+// currentChatStreamIncarnation returns the active chat stream incarnation.
+func (h *Hub) currentChatStreamIncarnation() string {
+	h.chatStreamIncarnationMu.RLock()
+	incarnation := h.chatStreamIncarnation
+	h.chatStreamIncarnationMu.RUnlock()
+	return incarnation
+}
+
+// setChatStreamIncarnation updates the active chat stream incarnation.
+func (h *Hub) setChatStreamIncarnation(incarnation string) {
+	h.chatStreamIncarnationMu.Lock()
+	h.chatStreamIncarnation = incarnation
+	h.chatStreamIncarnationMu.Unlock()
+}
+
 func (h *Hub) issueResumeToken(userID, room, stream string, sequence uint64) (string, error) {
-	if h == nil || h.internalSecret == "" || h.chatStreamIncarnation == "" ||
-		userID == "" || room == "" || stream == "" || sequence == 0 {
+	if h == nil || h.internalSecret == "" || userID == "" || room == "" || stream == "" || sequence == 0 {
+		return "", fmt.Errorf("resume token prerequisites are incomplete")
+	}
+	incarnation := h.currentChatStreamIncarnation()
+	if incarnation == "" {
 		return "", fmt.Errorf("resume token prerequisites are incomplete")
 	}
 	claims := resumeTokenClaims{
@@ -537,7 +569,7 @@ func (h *Hub) issueResumeToken(userID, room, stream string, sequence uint64) (st
 		UserID:      userID,
 		Room:        room,
 		Stream:      stream,
-		Incarnation: h.chatStreamIncarnation,
+		Incarnation: incarnation,
 		Sequence:    sequence,
 		ExpiresAt:   resumeTokenNowFunc().Add(resumeTokenTTL).Unix(),
 	}
@@ -553,14 +585,21 @@ func (h *Hub) issueResumeToken(userID, room, stream string, sequence uint64) (st
 }
 
 func (h *Hub) verifyResumeToken(token, userID, room string) (uint64, error) {
-	if h == nil || h.internalSecret == "" || h.chatStreamIncarnation == "" {
+	if h == nil || h.internalSecret == "" {
+		return 0, fmt.Errorf("resume tokens are unavailable")
+	}
+	if h.chatReplayPermanentlyDisabled.Load() {
+		return 0, fmt.Errorf("resume replay is disabled after stream recreation")
+	}
+	incarnation := h.currentChatStreamIncarnation()
+	if incarnation == "" {
 		return 0, fmt.Errorf("resume tokens are unavailable")
 	}
 	claims, err := parseResumeToken(token, h.internalSecret)
 	if err != nil {
 		return 0, err
 	}
-	if !h.resumeTokenClaimsMatch(claims, userID, room) {
+	if !h.resumeTokenClaimsMatch(claims, userID, room, incarnation) {
 		return 0, fmt.Errorf("resume token claims mismatch or expired")
 	}
 	return claims.Sequence, nil
@@ -594,9 +633,9 @@ func parseResumeToken(token, secret string) (resumeTokenClaims, error) {
 	return claims, nil
 }
 
-func (h *Hub) resumeTokenClaimsMatch(claims resumeTokenClaims, userID, room string) bool {
+func (h *Hub) resumeTokenClaimsMatch(claims resumeTokenClaims, userID, room, incarnation string) bool {
 	return claims.Version == resumeTokenVersion && claims.UserID == userID && claims.Room == room &&
-		claims.Stream == h.streamChat && claims.Incarnation == h.chatStreamIncarnation &&
+		claims.Stream == h.streamChat && claims.Incarnation == incarnation &&
 		claims.Sequence != 0 && claims.ExpiresAt > resumeTokenNowFunc().Unix()
 }
 
@@ -673,6 +712,7 @@ func wsUpgradeRatePerMinute(cfg *config.Config) int {
 func NewHub(nc *nats.Conn, logger *slog.Logger, authClient RoomAuthClient, cfg *config.Config, rdb *goredis.Client, revocationClients ...*goredis.Client) (*Hub, error) {
 	bufSize := 4096
 	maxC := 10000
+	maxPerUser := config.DefaultMaxConnectionsPerUser
 	workers := 4
 	secret := ""
 	rateLimit := 10.0
@@ -693,6 +733,7 @@ func NewHub(nc *nats.Conn, logger *slog.Logger, authClient RoomAuthClient, cfg *
 			bufSize = cfg.BroadcastBufferSize
 		}
 		maxC = cfg.MaxClients
+		maxPerUser = cfg.MaxConnectionsPerUser
 		workers = cfg.BroadcastWorkers
 		secret = cfg.InternalSecret // #pragma: allowlist secret
 		if cfg.ClientMsgRateLimit > 0 {
@@ -742,9 +783,9 @@ func NewHub(nc *nats.Conn, logger *slog.Logger, authClient RoomAuthClient, cfg *
 		Logger:                            logger,
 		authClient:                        authClient,
 		UpgradeLimiter:                    NewWSUpgradeRateLimiter(wsUpgradeRatePerMinute(cfg), 60),
-		webTransportServer:                &webtransport.Server{CheckOrigin: isUpgradeOriginAllowed},
 		jwksCache:                         nil, // Initialised via SetupJWKS()
 		maxClients:                        maxC,
+		maxConnectionsPerUser:             maxPerUser,
 		broadcastWorkers:                  workers,
 		internalSecret:                    secret,
 		clientMsgRateLimit:                rateLimit,
@@ -1032,7 +1073,7 @@ func (h *Hub) dispatchBroadcast(ctx context.Context, msg *Message, broadcastCh c
 	default:
 		BroadcastDropsTotal.Inc()
 		if msg.replaySequence() > 0 {
-			h.failRoomClients(msg.Room)
+			h.scheduleFailRoomClients(msg.Room)
 		}
 		h.Logger.WarnContext(ctx, "Broadcast worker pool full, dropping message",
 			"type", msg.Type,
@@ -1144,39 +1185,102 @@ func (h *Hub) Run(ctx context.Context) {
 	}
 }
 
-// failRoomClients is called from both Hub.Run and NATS delivery when an
-// ordered message is dropped. Run must clean up directly: it is the only
-// receiver for the unbuffered Unregister channel and would block itself.
-func (h *Hub) failRoomClients(room string) {
+func (h *Hub) snapshotRoomClients(room string) []*Client {
 	if room == "" {
-		return
+		return nil
 	}
 	h.mu.RLock()
+	defer h.mu.RUnlock()
 	clients := make([]*Client, 0, len(h.Rooms[room]))
 	for client := range h.Rooms[room] {
 		clients = append(clients, client)
 	}
-	h.mu.RUnlock()
-	for _, client := range clients {
-		// Fence every authorized action before any transport close can wait on a
-		// socket write, so later room members cannot keep acting during teardown.
+	return clients
+}
+
+func (h *Hub) failRoomClientsList(clients []*Client) {
+	closeClientTransportsInParallel(clients, func(client *Client) {
+		// Fence every authorized action before closing the transport so a member
+		// cannot keep acting during teardown, while running per client so one
+		// blocked sessionGate or writeMu cannot hold up healthy room peers.
 		client.sessionGate.Lock()
 		client.sessionRevoked.Store(true)
 		client.sessionGate.Unlock()
-	}
-	cancelClientWork(clients)
-	closeClientTransportsInParallel(clients, func(client *Client) {
+		client.cancelConnection()
+		client.cancelAllRoomReplays()
 		client.closeTransport("Failed to close replay session")
-	})
-	for _, client := range clients {
 		h.unregisterAfterRegistration(client.ctx, client)
-	}
+	})
 }
 
-func rejectRegistration(client *Client, logMessage string) {
+// claimClientsForEviction returns clients not already scheduled for eviction.
+func claimClientsForEviction(clients []*Client) []*Client {
+	claimed := make([]*Client, 0, len(clients))
+	for _, client := range clients {
+		if client.evictionScheduled.CompareAndSwap(false, true) {
+			claimed = append(claimed, client)
+		}
+	}
+	return claimed
+}
+
+// scheduleFailRoomClients cancels room clients immediately and runs their
+// blocking teardown asynchronously so a stalled socket cannot block the caller.
+func (h *Hub) scheduleFailRoomClients(room string) {
+	clients := claimClientsForEviction(h.snapshotRoomClients(room))
+	if len(clients) == 0 {
+		return
+	}
+	h.lifecycleMu.Lock()
+	if h.stopped.Load() {
+		runCtx := h.ctx
+		h.lifecycleMu.Unlock()
+		if runCtx != nil {
+			for _, client := range clients {
+				client.reserveControlFrameClose(websocket.CloseGoingAway, "server shutting down")
+			}
+			cancelClientWork(clients)
+			return
+		}
+		h.failRoomClientsList(clients)
+		return
+	}
+	h.clientEvictionWG.Add(1)
+	h.lifecycleMu.Unlock()
+	cancelClientWork(clients)
+	startTrackedGoroutine(func() {
+		h.failRoomClientsList(clients)
+	}, h.clientEvictionWG.Done)
+}
+
+func (h *Hub) rejectRegistration(runCtx context.Context, client *Client, closeCode int, closeReason, logMessage string) {
+	if closeCode != 0 {
+		client.reserveControlFrameClose(closeCode, closeReason)
+	}
 	client.cancelConnection()
-	client.closeOnce.Do(func() { safeClose(client.Send) })
-	client.closeTransport(logMessage)
+	h.handleUnregister(runCtx, client)
+
+	closeTransport := func() {
+		if closeCode != 0 {
+			client.closeTransportWithControlFrame(closeCode, closeReason)
+			return
+		}
+		client.closeTransport(logMessage)
+	}
+
+	if runCtx == nil || runCtx.Err() != nil {
+		closeTransport()
+		return
+	}
+	h.lifecycleMu.Lock()
+	if h.stopped.Load() || !h.runStarted {
+		h.lifecycleMu.Unlock()
+		closeTransport()
+		return
+	}
+	h.clientEvictionWG.Add(1)
+	h.lifecycleMu.Unlock()
+	startTrackedGoroutine(closeTransport, h.clientEvictionWG.Done)
 }
 
 func (h *Hub) rejectMaxClients(runCtx context.Context, client *Client) {
@@ -1185,7 +1289,23 @@ func (h *Hub) rejectMaxClients(runCtx context.Context, client *Client) {
 			"id", client.ID,
 			"max", h.maxClients)
 	}
-	rejectRegistration(client, "Failed to close connection after max connections")
+	h.rejectRegistration(runCtx, client, 0, "", "Failed to close connection after max connections")
+}
+
+func (h *Hub) isUserAtCapacityLocked(client *Client) bool {
+	return h.maxConnectionsPerUser > 0 &&
+		client.UserID != "" &&
+		len(h.clientsByUserID[client.UserID]) >= h.maxConnectionsPerUser
+}
+
+func (h *Hub) rejectMaxConnectionsPerUser(runCtx context.Context, client *Client) {
+	AuthFailuresTotal.WithLabelValues("max_connections_per_user").Inc()
+	if h.Logger != nil && h.Logger.Enabled(runCtx, slog.LevelWarn) {
+		h.Logger.WarnContext(runCtx, "WebSocket connection rejected: per-user connection limit reached",
+			"id", client.ID,
+			"limit", h.maxConnectionsPerUser)
+	}
+	h.rejectRegistration(runCtx, client, websocket.ClosePolicyViolation, "max connections per user reached", "")
 }
 
 func (h *Hub) handleRegister(runCtx context.Context, client *Client) {
@@ -1201,13 +1321,18 @@ func (h *Hub) handleRegister(runCtx context.Context, client *Client) {
 	h.mu.Lock()
 	if h.stopped.Load() || runCtx == nil || runCtx.Err() != nil {
 		h.mu.Unlock()
-		rejectRegistration(client, "Failed to close connection after hub shutdown")
+		h.rejectRegistration(runCtx, client, 0, "", "Failed to close connection after hub shutdown")
 		return
 	}
 
 	if h.maxClients > 0 && len(h.Clients) >= h.maxClients {
 		h.mu.Unlock()
 		h.rejectMaxClients(runCtx, client)
+		return
+	}
+	if h.isUserAtCapacityLocked(client) {
+		h.mu.Unlock()
+		h.rejectMaxConnectionsPerUser(runCtx, client)
 		return
 	}
 	if len(h.Clients) > 0 {
@@ -1302,13 +1427,12 @@ func (h *Hub) handleUnregister(ctx context.Context, client *Client) {
 			}
 		}
 		client.mu.Unlock()
-		h.mu.Unlock()
-
 		// Only admitted clients own a gauge increment. The atomic transition
 		// keeps concurrent fallback/Run/Stop cleanup to one decrement.
 		if client.registrationAdmitted.Swap(false) {
 			ActiveConnections.Dec()
 		}
+		h.mu.Unlock()
 	})
 	if h.Logger != nil && h.Logger.Enabled(ctx, slog.LevelInfo) {
 		h.Logger.InfoContext(ctx, "Client disconnected", "id", client.ID)
@@ -1500,7 +1624,7 @@ func (h *Hub) deliverBroadcastRecipient(ctx context.Context, msg *Message, data 
 	}
 	if enqueueResult == roomEnqueueReplayFatal ||
 		(msg.replaySequence() > 0 && enqueueResult == roomEnqueueBackpressured) {
-		recipient.client.failReplayConnection()
+		h.scheduleClientEviction(recipient.client)
 		return
 	}
 	if !recipient.evictOnFull {
@@ -1519,6 +1643,9 @@ func (h *Hub) isRoomMember(room string, client *Client) bool {
 }
 
 func (h *Hub) scheduleClientEviction(client *Client) {
+	if !client.evictionScheduled.CompareAndSwap(false, true) {
+		return
+	}
 	h.lifecycleMu.Lock()
 	if h.stopped.Load() {
 		runCtx := h.ctx
@@ -1538,6 +1665,9 @@ func (h *Hub) scheduleClientEviction(client *Client) {
 		return
 	}
 	h.clientEvictionWG.Add(1)
+	client.reserveControlFrameClose(websocket.CloseTryAgainLater, "slow client evicted")
+	client.cancelConnection()
+	client.cancelAllRoomReplays()
 	h.lifecycleMu.Unlock()
 
 	startTrackedGoroutine(func() {
@@ -1572,7 +1702,9 @@ func (h *Hub) SubscribeToNATS(appCtx context.Context) error {
 	}
 
 	h.chatReplayAvailable.Store(false)
-	h.chatStreamIncarnation = ""
+	h.chatReplayPermanentlyDisabled.Store(false)
+	h.setChatStreamIncarnation("")
+	h.resetChatStreamSeq(0)
 	if err := h.ensureJetStreamContext(); err != nil {
 		return err
 	}
@@ -1646,25 +1778,15 @@ func (h *Hub) subscribeChatAndNotifications(appCtx context.Context) error {
 	return nil
 }
 
-func (h *Hub) subscribeJetStreamChatAndNotifications(appCtx context.Context) (*nats.Subscription, *nats.Subscription, error) {
-	if h.internalSecret == "" {
-		return nil, nil, fmt.Errorf("secure chat replay requires a non-empty signing secret")
-	}
-	streamInfo, err := h.js.StreamInfo(h.streamChat)
-	if err != nil {
-		return nil, nil, fmt.Errorf("load chat stream metadata: %w", err)
-	}
-	if streamInfo == nil || streamInfo.Created.IsZero() {
-		return nil, nil, fmt.Errorf("chat stream incarnation is unavailable")
-	}
-	incarnation := streamInfo.Created.UTC().Format(time.RFC3339Nano)
-	// Chat and notification consumers are ephemeral and start at new messages.
-	// Each replica must receive every live event for its own sockets, so no shared
-	// durable name is used: nats.go rejects a second non-queue subscriber on one push
-	// consumer, and a per-replica durable would retain and redeliver backlog after a
-	// reconnect, duplicating what the signed resume replay already serves.
+func (h *Hub) subscribeJetStreamChatConsumers(
+	appCtx context.Context,
+	chatStartOpt nats.SubOpt,
+) (*nats.Subscription, *nats.Subscription, error) {
+	// Chat and notification consumers are ephemeral. Each replica must receive
+	// every live event for its own sockets, so no shared durable name is used:
+	// nats.go rejects a second non-queue subscriber on one push consumer.
 	chatSub, err := h.js.Subscribe("chat.*", h.handleChat(appCtx),
-		nats.DeliverNew(),
+		chatStartOpt,
 		nats.AckExplicit(),
 		nats.ManualAck(),
 	)
@@ -1680,7 +1802,27 @@ func (h *Hub) subscribeJetStreamChatAndNotifications(appCtx context.Context) (*n
 		cleanupErr := chatSub.Unsubscribe()
 		return nil, nil, fmt.Errorf("subscribe to JetStream notification events: %w", errors.Join(err, cleanupErr))
 	}
-	h.chatStreamIncarnation = incarnation
+	return chatSub, notifSub, nil
+}
+
+func (h *Hub) subscribeJetStreamChatAndNotifications(appCtx context.Context) (*nats.Subscription, *nats.Subscription, error) {
+	if h.internalSecret == "" {
+		return nil, nil, fmt.Errorf("secure chat replay requires a non-empty signing secret")
+	}
+	streamInfo, err := h.js.StreamInfo(h.streamChat)
+	if err != nil {
+		return nil, nil, fmt.Errorf("load chat stream metadata: %w", err)
+	}
+	if streamInfo == nil || streamInfo.Created.IsZero() {
+		return nil, nil, fmt.Errorf("chat stream incarnation is unavailable")
+	}
+	incarnation := streamInfo.Created.UTC().Format(time.RFC3339Nano)
+	chatSub, notifSub, err := h.subscribeJetStreamChatConsumers(appCtx, nats.DeliverNew())
+	if err != nil {
+		return nil, nil, err
+	}
+	h.setChatStreamIncarnation(incarnation)
+	h.recordChatStreamSeq(streamInfo.State.LastSeq)
 	h.chatReplayAvailable.Store(true)
 	return chatSub, notifSub, nil
 }
@@ -1928,8 +2070,7 @@ func (h *Hub) natsConnectionUp() bool {
 }
 
 // RevocationCatchingUp reports whether the cache.revoke replay is still draining.
-// While it reports true, WebSocket and WebTransport admission and readiness fail
-// closed.
+// While it reports true, WebSocket admission and readiness fail closed.
 func (h *Hub) RevocationCatchingUp() bool {
 	return h.revocationCatchingUp.Load()
 }
@@ -2004,6 +2145,9 @@ func (h *Hub) processChatDelivery(ctx context.Context, msg *nats.Msg, requireSeq
 	msgID := natsMessageID(msg)
 	if h.isDuplicateChatMessage(msgID) {
 		JetStreamDedupHitsTotal.Inc()
+		if requireSequence {
+			h.recordChatStreamSeqFromMsg(msg)
+		}
 		safeAck(msg)
 		return
 	}
@@ -2012,6 +2156,9 @@ func (h *Hub) processChatDelivery(ctx context.Context, msg *nats.Msg, requireSeq
 	if err := hubJSONUnmarshalFunc(msg.Data, &wsMsg); err != nil {
 		h.Logger.WarnContext(ctx, "ws-hub: malformed NATS chat message dropped",
 			"size", len(msg.Data), "error_type", fmt.Sprintf("%T", err))
+		if requireSequence {
+			h.recordChatStreamSeqFromMsg(msg)
+		}
 		safeAck(msg)
 		return
 	}
@@ -2106,7 +2253,100 @@ func (h *Hub) terminateChatMessage(ctx context.Context, msg *nats.Msg, reason st
 		h.Logger.WarnContext(ctx, "Failed to terminate rejected NATS chat message",
 			"reason", reason, "error_type", fmt.Sprintf("%T", err))
 		safeNakWithDelay(msg, 5*time.Second)
+		h.recordChatStreamSeqNakFromMsg(msg)
+		return
 	}
+	h.recordChatStreamSeqFromMsg(msg)
+}
+
+// recordChatStreamSeq advances the highest terminally handled chat stream
+// sequence without ever regressing it and clears any pending NAK for it.
+func (h *Hub) recordChatStreamSeq(seq uint64) {
+	if seq == 0 {
+		return
+	}
+	h.chatSeqMu.Lock()
+	delete(h.pendingChatSeqs, seq)
+	if seq > h.lastChatSeq.Load() {
+		h.lastChatSeq.Store(seq)
+	}
+	h.chatSeqMu.Unlock()
+}
+
+// recordChatStreamSeqNak marks seq as unhandled so recovery does not skip it.
+func (h *Hub) recordChatStreamSeqNak(seq uint64) {
+	if seq == 0 {
+		return
+	}
+	h.chatSeqMu.Lock()
+	if h.pendingChatSeqs == nil {
+		h.pendingChatSeqs = make(map[uint64]struct{})
+	}
+	h.pendingChatSeqs[seq] = struct{}{}
+	h.chatSeqMu.Unlock()
+}
+
+// recordChatStreamSeqNakFromMsg marks the JetStream sequence from msg as
+// unhandled when metadata is present.
+func (h *Hub) recordChatStreamSeqNakFromMsg(msg *nats.Msg) {
+	if msg == nil {
+		return
+	}
+	metadata, err := msg.Metadata()
+	if err != nil || metadata.Sequence.Stream == 0 {
+		return
+	}
+	h.recordChatStreamSeqNak(metadata.Sequence.Stream)
+}
+
+// resetChatStreamSeq clears pending NAKs and sets lastChatSeq to seq.
+func (h *Hub) resetChatStreamSeq(seq uint64) {
+	h.chatSeqMu.Lock()
+	clear(h.pendingChatSeqs)
+	h.lastChatSeq.Store(seq)
+	h.chatSeqMu.Unlock()
+}
+
+// advanceChatStreamSeqPastGap clears pending NAKs behind a purged gap and
+// advances lastChatSeq to seq when seq is higher.
+func (h *Hub) advanceChatStreamSeqPastGap(seq uint64) {
+	h.chatSeqMu.Lock()
+	clear(h.pendingChatSeqs)
+	if seq > h.lastChatSeq.Load() {
+		h.lastChatSeq.Store(seq)
+	}
+	h.chatSeqMu.Unlock()
+}
+
+// effectiveLastChatSeq returns the highest sequence before any pending NAK, or
+// lastChatSeq when no earlier sequence is waiting for redelivery.
+func (h *Hub) effectiveLastChatSeq() uint64 {
+	h.chatSeqMu.Lock()
+	defer h.chatSeqMu.Unlock()
+	last := h.lastChatSeq.Load()
+	var minPending uint64
+	for seq := range h.pendingChatSeqs {
+		if minPending == 0 || seq < minPending {
+			minPending = seq
+		}
+	}
+	if minPending > 0 && minPending-1 < last {
+		return minPending - 1
+	}
+	return last
+}
+
+// recordChatStreamSeqFromMsg records the JetStream stream sequence from msg
+// when metadata is present.
+func (h *Hub) recordChatStreamSeqFromMsg(msg *nats.Msg) {
+	if msg == nil {
+		return
+	}
+	metadata, err := msg.Metadata()
+	if err != nil || metadata.Sequence.Stream == 0 {
+		return
+	}
+	h.recordChatStreamSeq(metadata.Sequence.Stream)
 }
 
 // sequencedChatUndeliverableReason reports why a sequenced chat message cannot
@@ -2124,6 +2364,22 @@ func sequencedChatUndeliverableReason(wsMsg *Message) string {
 	return ""
 }
 
+// replaceOversizedChatPayload replaces an oversized message payload with a
+// replay checkpoint while keeping routing, audience, and sequence metadata.
+func replaceOversizedChatPayload(wsMsg *Message) string {
+	checkpointPayload, err := hubJSONMarshalFunc(map[string]any{
+		"type":             "replay_checkpoint",
+		"chat_id":          wsMsg.Room,
+		"refresh_required": true,
+	})
+	if err != nil {
+		return "checkpoint marshal failed"
+	}
+	wsMsg.Payload = checkpointPayload
+	wsMsg.marshaledData = nil
+	return sequencedChatUndeliverableReason(wsMsg)
+}
+
 // rejectUndeliverableSequencedChat terminates the message instead of
 // acknowledging it, then resynchronizes the room: connected clients reconnect
 // and resume from their last delivered sequence instead of continuing past the
@@ -2132,7 +2388,7 @@ func (h *Hub) rejectUndeliverableSequencedChat(ctx context.Context, msg *nats.Ms
 	BroadcastDropsTotal.Inc()
 	h.Logger.WarnContext(ctx, "ws-hub: sequenced chat message cannot be broadcast; resynchronizing room",
 		"sequence", wsMsg.replaySequence(), "reason", reason)
-	h.failRoomClients(wsMsg.Room)
+	h.scheduleFailRoomClients(wsMsg.Room)
 	h.terminateChatMessage(ctx, msg, reason)
 }
 
@@ -2144,7 +2400,11 @@ func (h *Hub) enqueueChatDelivery(
 	requireSequence bool,
 ) {
 	if requireSequence && wsMsg.replaySequence() > 0 {
-		if reason := sequencedChatUndeliverableReason(wsMsg); reason != "" {
+		reason := sequencedChatUndeliverableReason(wsMsg)
+		if reason == "oversized" {
+			reason = replaceOversizedChatPayload(wsMsg)
+		}
+		if reason != "" {
 			h.rejectUndeliverableSequencedChat(ctx, msg, wsMsg, reason)
 			return
 		}
@@ -2154,11 +2414,15 @@ func (h *Hub) enqueueChatDelivery(
 		if msgID != "" && h.dedupCache != nil {
 			h.dedupCache.Add(msgID, time.Now())
 		}
+		if requireSequence {
+			h.recordChatStreamSeq(wsMsg.replaySequence())
+		}
 		safeAck(msg)
 	default:
 		BroadcastDropsTotal.Inc()
 		if requireSequence && wsMsg.replaySequence() > 0 {
-			h.failRoomClients(wsMsg.Room)
+			h.recordChatStreamSeqNak(wsMsg.replaySequence())
+			h.scheduleFailRoomClients(wsMsg.Room)
 		}
 		h.Logger.WarnContext(ctx, "Broadcast channel full, dropping NATS chat message",
 			"queue_capacity", cap(h.Broadcast))

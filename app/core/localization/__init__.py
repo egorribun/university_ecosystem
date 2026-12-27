@@ -8,10 +8,8 @@ from .core import (
     resolve_locale,
 )
 from .formatting import (
-    resolve_weekday_index,
     translate,
     translate_lesson_type,
-    weekday_aliases,
 )
 
 __all__ = [
@@ -20,8 +18,6 @@ __all__ = [
     "localized_text",
     "normalize_locale",
     "resolve_locale",
-    "resolve_weekday_index",
     "translate",
     "translate_lesson_type",
-    "weekday_aliases",
 ]

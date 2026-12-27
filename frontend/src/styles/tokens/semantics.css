@@ -373,8 +373,8 @@
     );
     --msg-online-color: var(--color-emerald-400);
 
-    /* Surface aliases, re-declared so nested `.dark` scopes (e.g.
-       Storybook theme wrappers) resolve them against the dark surfaces. */
+    /* Surface aliases, re-declared so nested `.dark` scopes resolve them
+       against the dark surfaces. */
     --pill-bg: var(--bg-surface);
     --pill-border: var(--border-subtle);
     --nav-hover-bg: var(--bg-surface-hover);

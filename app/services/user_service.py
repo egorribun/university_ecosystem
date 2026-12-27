@@ -91,9 +91,6 @@ class UserService:
     async def delete_avatar(self, user: UserDTO) -> UserDTO:
         return await self.media_service.delete_avatar(user)
 
-    async def delete_cover(self, user: UserDTO) -> UserDTO:
-        return await self.media_service.delete_cover(user)
-
     async def export_user_data(
         self, user: UserDTO, request: Request
     ) -> schemas.DataExportOut:
@@ -116,6 +113,3 @@ class UserService:
 
     async def upload_avatar(self, user: UserDTO, file: UploadFile) -> UserDTO:
         return await self.media_service.upload_avatar(user, file)
-
-    async def upload_cover(self, user: UserDTO, file: UploadFile) -> UserDTO:
-        return await self.media_service.upload_cover(user, file)

@@ -1824,7 +1824,6 @@ def _typescript_glob_references(
         "**/__tests__/**",
         "**/*.test.{ts,tsx}",
         "**/*.spec.{ts,tsx}",
-        "**/*.stories.{ts,tsx}",
     }
     if (
         len(ignored_patterns) != len(supported_ignores)
@@ -1857,7 +1856,7 @@ def _typescript_glob_references(
         ):
             continue
         if candidate.suffix in {".ts", ".tsx"} and candidate.stem.endswith(
-            (".test", ".spec", ".stories")
+            (".test", ".spec")
         ):
             continue
         references.add(candidate.relative_to(repository_root).as_posix())

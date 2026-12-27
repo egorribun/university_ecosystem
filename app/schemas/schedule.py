@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import Mapping
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Literal
 
 from pydantic import ValidationInfo, field_validator, model_validator
@@ -49,6 +49,8 @@ def _validate_time_order(start_time: datetime, end_time: datetime) -> None:
         )
     if end_time <= start_time:
         raise ValueError("end_time must be strictly after start_time")
+    if end_time - start_time >= timedelta(hours=24):
+        raise ValueError("lesson duration must be shorter than 24 hours")
 
 
 def _check_weekday_str(value: str) -> str:

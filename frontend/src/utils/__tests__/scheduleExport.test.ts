@@ -329,7 +329,7 @@ describe("scheduleExport", () => {
     it("lays out a wide grid on a landscape A4 page scaled to the page width", async () => {
       vi.useFakeTimers()
       vi.setSystemTime(new Date(2026, 0, 5, 12, 0, 0))
-      const expectedDate = new Date(2026, 0, 5, 12, 0, 0).toLocaleDateString()
+      const expectedDate = new Intl.DateTimeFormat("en-US").format(new Date(2026, 0, 5, 12, 0, 0))
       stubImage(380, 190)
       const element = document.createElement("div")
 

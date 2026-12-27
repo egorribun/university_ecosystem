@@ -27,7 +27,7 @@ func TestWritePumpChecksDurableSessionBeforePrivateDelivery(t *testing.T) {
 			t.Cleanup(func() { require.NoError(t, redisClient.Close()) })
 			h.revocationRedisClient = redisClient
 			h.sessionRevocationCheck = h.checkJTINotRevoked
-			client, session := newRevocationTestClient(h, "passive", "user", validSessionJTI, "websocket")
+			client, session := newRevocationTestClient(h, "passive", "user", validSessionJTI)
 			t.Cleanup(client.cancel)
 			client.JoinRoom("private-room")
 			if test.rejected {
@@ -54,7 +54,7 @@ func TestWritePumpFailsClosedWhenDeliveryLookupFails(t *testing.T) {
 		assert.LessOrEqual(t, time.Until(deadline), sessionActionRevocationTimeout)
 		return errors.New("security store unavailable")
 	}
-	client, session := newRevocationTestClient(h, "passive", "user", validSessionJTI, "webtransport")
+	client, session := newRevocationTestClient(h, "passive", "user", validSessionJTI)
 	defer client.cancel()
 	client.Send <- []byte(`{"type":"notification","payload":"secret"}`)
 	safeClose(client.Send)
@@ -114,7 +114,7 @@ func TestPassivePongOnlySessionClosesAfterMissedRevocationNotice(t *testing.T) {
 
 func TestClosedRevocationSubscriptionDisconnectsActiveSessions(t *testing.T) {
 	h := setupTestHub()
-	client, session := newRevocationTestClient(h, "listener-lost", "user", validSessionJTI, "websocket")
+	client, session := newRevocationTestClient(h, "listener-lost", "user", validSessionJTI)
 	defer client.cancel()
 	h.Clients[client.ID] = client
 	messages := make(chan *goredis.Message)
@@ -147,7 +147,7 @@ func TestSessionDeliveryCacheIsBoundedAndCannotExtendExpiry(t *testing.T) {
 	h := setupTestHub()
 	calls := 0
 	h.sessionRevocationCheck = func(context.Context, string) error { calls++; return nil }
-	client, _ := newRevocationTestClient(h, "cached", "user", validSessionJTI, "websocket")
+	client, _ := newRevocationTestClient(h, "cached", "user", validSessionJTI)
 	defer client.cancel()
 	now := time.Now().Add(time.Minute)
 	client.SessionExpiresAt = now.Add(2 * time.Second)
@@ -166,7 +166,7 @@ func TestSessionDeliveryCacheIsBoundedAndCannotExtendExpiry(t *testing.T) {
 
 func TestExpiredSessionCannotDeliverEvenAfterTombstoneExpires(t *testing.T) {
 	h := setupTestHub()
-	client, session := newRevocationTestClient(h, "expired", "user", validSessionJTI, "websocket")
+	client, session := newRevocationTestClient(h, "expired", "user", validSessionJTI)
 	defer client.cancel()
 	client.SessionExpiresAt = time.Now().Add(-time.Second)
 	client.sessionCheckedUntil = time.Now().Add(time.Hour)
@@ -181,7 +181,7 @@ func TestExpiredSessionCannotDeliverEvenAfterTombstoneExpires(t *testing.T) {
 
 func TestDeliveryLookupFailureCannotBeReauthorizedBeforeDisconnect(t *testing.T) {
 	h := setupTestHub()
-	client, _ := newRevocationTestClient(h, "lookup-failed", "user", validSessionJTI, "websocket")
+	client, _ := newRevocationTestClient(h, "lookup-failed", "user", validSessionJTI)
 	defer client.cancel()
 	h.sessionRevocationCheck = func(context.Context, string) error { return errors.New("lookup failed") }
 	require.Error(t, client.authorizeSession(client.ctx, time.Now(), true))
@@ -191,7 +191,7 @@ func TestDeliveryLookupFailureCannotBeReauthorizedBeforeDisconnect(t *testing.T)
 
 func TestCancelledSessionCannotUseCachedDeliveryVerdict(t *testing.T) {
 	h := setupTestHub()
-	client, _ := newRevocationTestClient(h, "cancelled", "user", validSessionJTI, "websocket")
+	client, _ := newRevocationTestClient(h, "cancelled", "user", validSessionJTI)
 	require.NoError(t, client.authorizeSession(client.ctx, time.Now(), true))
 	client.cancel()
 	require.Error(t, client.authorizeSession(client.ctx, time.Now(), true))
@@ -203,7 +203,7 @@ func TestRateLimitedFrameDoesNotAmplifyDurableSessionChecks(t *testing.T) {
 	h.clientMsgRateBurst = 1
 	calls := 0
 	h.sessionRevocationCheck = func(context.Context, string) error { calls++; return nil }
-	client, _ := newRevocationTestClient(h, "rate-limited", "user", validSessionJTI, "websocket", []byte(`{"type":"leave"}`), []byte(`{"type":"leave"}`))
+	client, _ := newRevocationTestClient(h, "rate-limited", "user", validSessionJTI, []byte(`{"type":"leave"}`), []byte(`{"type":"leave"}`))
 	defer client.cancel()
 	assert.True(t, client.processNextMessage(client.ctx))
 	assert.True(t, client.processNextMessage(client.ctx))
@@ -218,7 +218,7 @@ func TestRateLimitedFrameDoesNotAmplifyDurableSessionChecks(t *testing.T) {
 
 func TestQueuedDeliveryWithoutTransportIsHarmless(t *testing.T) {
 	h := setupTestHub()
-	client, _ := newRevocationTestClient(h, "detached", "user", validSessionJTI, "websocket")
+	client, _ := newRevocationTestClient(h, "detached", "user", validSessionJTI)
 	defer client.cancel()
 	client.Conn = nil
 	require.NoError(t, client.writeQueuedMessage([]byte(`{"type":"notification"}`), true))
@@ -226,7 +226,7 @@ func TestQueuedDeliveryWithoutTransportIsHarmless(t *testing.T) {
 
 func TestSessionAuthorizationRefreshesPreContentionTime(t *testing.T) {
 	h := setupTestHub()
-	client, _ := newRevocationTestClient(h, "stale-clock", "user", validSessionJTI, "websocket")
+	client, _ := newRevocationTestClient(h, "stale-clock", "user", validSessionJTI)
 	defer client.cancel()
 	// A caller can wait for sessionCheckMu after capturing its timestamp.
 	// Even with a positive cache, that old timestamp cannot extend expiry.

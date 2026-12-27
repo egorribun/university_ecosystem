@@ -2,7 +2,6 @@ import asyncio
 import random
 from collections.abc import AsyncGenerator
 from contextlib import AsyncExitStack, asynccontextmanager
-from dataclasses import dataclass, field
 from typing import Any
 
 from fastapi import FastAPI
@@ -46,38 +45,6 @@ _DISHKA_CONTAINER_CLOSED_STATE: dict[str, bool] = {
 # Module-level stop event so _shutdown_subsystems can
 # interrupt the scheduler sleep instantly instead of waiting 3600 s to expire.
 _SCHEDULER_STOP: asyncio.Event = asyncio.Event()
-
-
-@dataclass
-class RuntimeFeatureOverrides:
-    """Typed container for post-startup feature flag overrides.
-
-    Replaces the raw dict[str, bool] pattern which
-    allowed arbitrary keys and provided no IDE auto-complete or type safety.
-    Callers use resolve() to merge the override with the pydantic Settings default.
-
-    Usage:
-        enabled = runtime_flags.resolve(
-            "semantic_search_enabled",
-            default=settings.semantic_search_enabled,
-        )
-    """
-
-    semantic_search_enabled: bool | None = field(default=None)
-
-    def resolve(self, flag: str, *, default: bool) -> bool:
-        """Return override value if set, otherwise the Settings default."""
-        override = getattr(self, flag, None)
-        return default if override is None else override
-
-    def disable(self, flag: str) -> None:
-        """Disable a feature flag at runtime (e.g. when a dependency is unavailable)."""
-        if not hasattr(self, flag):
-            raise AttributeError(f"Unknown runtime flag: {flag!r}")
-        object.__setattr__(self, flag, False)
-
-
-runtime_flags = RuntimeFeatureOverrides()
 
 
 async def _startup_database_and_di(app: FastAPI) -> None:
@@ -146,47 +113,15 @@ async def _verify_database_readiness() -> None:
 
 
 async def _handle_schema_and_extensions() -> None:
-    """Stage 4: Automated schema maintenance and extension patching."""
+    """Stage 4: Automated schema maintenance."""
     if not settings.auto_create_schema:
         return
-
-    from sqlalchemy import text
-    from sqlalchemy.exc import DBAPIError
 
     try:
         async with engine.begin() as conn:
             sqlite_metadata_snapshot: list[tuple[Any, Any, bool | None]] = []
             try:
-                if conn.dialect.name == "postgresql":
-                    recoverable_extension_error: DBAPIError | None = None
-                    try:
-                        async with conn.begin_nested():
-                            try:
-                                await conn.execute(
-                                    text("CREATE EXTENSION IF NOT EXISTS vector")
-                                )
-                            except DBAPIError as exc:
-                                sqlstate = getattr(
-                                    exc.orig, "sqlstate", None
-                                ) or getattr(exc.orig, "pgcode", None)
-                                # Consumers read settings directly; a runtime
-                                # override cannot safely disable enabled search.
-                                if (
-                                    exc.connection_invalidated
-                                    or settings.semantic_search_enabled
-                                    or sqlstate not in {"0A000", "58P01"}
-                                ):
-                                    raise
-                                recoverable_extension_error = exc
-                                raise
-                    except DBAPIError as exc:
-                        # Continue only after the failed statement's savepoint was
-                        # rolled back; an error during rollback is not recoverable.
-                        if exc is not recoverable_extension_error:
-                            raise
-                        _logger.warning("pgvector unavailable: %s", exc)
-                        runtime_flags.disable("semantic_search_enabled")
-                else:
+                if conn.dialect.name != "postgresql":
                     # SQLite cannot compile PostgreSQL's tsvector expression.
                     # Adapt the shared metadata only for create_all, then restore it
                     # so later startup cycles and tests see the canonical model.

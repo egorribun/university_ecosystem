@@ -108,7 +108,8 @@ export function AchievementsEditor({ value, onChange, controlClassName }: Achiev
     commit(
       rows.map((row) => {
         if (row.key !== key) return row
-        const next = { ...row, [part]: part === "year" ? partValue.replace(/\D/gu, "") : partValue }
+        // Both parts are digits; a month from the list already is.
+        const next = { ...row, [part]: partValue.replace(/\D/gu, "") }
         return { ...next, date: achievementDateValue(next.year, next.month) }
       })
     )

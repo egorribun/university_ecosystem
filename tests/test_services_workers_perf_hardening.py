@@ -142,7 +142,7 @@ async def test_svc_018_news_service_get_news_handles_frozen_dto_and_toggle_like_
     repo.toggle_like = AsyncMock(side_effect=_toggle_like)
     uow = _RecordingUoW(repo)
 
-    service = NewsService(uow=cast(Any, uow), vector_service=MagicMock())
+    service = NewsService(uow=cast(Any, uow))
     enriched = await service.get_news(news_id, user_id)
     assert enriched is not None
     assert enriched.likes_count == 7
@@ -343,51 +343,6 @@ async def test_perf_034_fraud_detection_redis_has_socket_timeouts(
     with pytest.raises(StopAsyncIteration):
         await anext(gen)
     fake_client.aclose.assert_awaited_once()
-
-
-# ---------------------------------------------------------------------------
-#  export_access_logs_stream uses keyset pagination (no db.stream)
-# ---------------------------------------------------------------------------
-
-
-@pytest.mark.asyncio
-async def test_svc_025_export_access_logs_stream_uses_keyset_pagination() -> None:
-    from app.services.data_access import export_access_logs_stream
-
-    t1 = dt.datetime.now(dt.UTC)
-    row1 = SimpleNamespace(
-        id=uuid.uuid4(),
-        created_at=t1,
-        actor_user_id=uuid.uuid4(),
-        subject_user_id=uuid.uuid4(),
-        resource_type="user",
-        resource_id="1",
-        action="read",
-        ip_address="127.0.0.1",
-        user_agent="pytest",
-        context={"ok": True},
-        signature="sig",
-    )
-
-    executed: list[Any] = []
-
-    async def _fake_execute(stmt: Any) -> Any:
-        executed.append(stmt)
-        res = MagicMock()
-        res.scalars.return_value.all.return_value = [row1] if len(executed) == 1 else []
-        return res
-
-    db = MagicMock()
-    db.execute = AsyncMock(side_effect=_fake_execute)
-    db.stream = AsyncMock(side_effect=AssertionError("db.stream must not be called"))
-
-    chunks = [chunk async for chunk in export_access_logs_stream(db)]
-    assert len(chunks) == 2
-    db.stream.assert_not_awaited()
-    assert len(executed) == 1
-    sql = str(executed[0].compile(dialect=postgresql.dialect())).lower()
-    assert "order by" in sql
-    assert "data_access_logs.id desc" in sql
 
 
 # ---------------------------------------------------------------------------
@@ -788,52 +743,6 @@ async def test_perf_009_dlq_quarantine_expired_uses_batched_update(
 
 
 # ---------------------------------------------------------------------------
-#  verify_chain_integrity batches queries & reconstruct_state avoids 2x scan
-# ---------------------------------------------------------------------------
-
-
-@pytest.mark.asyncio
-async def test_perf_016_audit_reconstruct_state_does_not_rescan_db() -> None:
-    from app.services.audit_service import SecureAuditService
-
-    svc = SecureAuditService(signing_keys=[b"test-audit-key-32-bytes-minimum!"])
-    now = dt.datetime.now(dt.UTC)
-    agg_id = str(uuid.uuid4())
-    ev = SimpleNamespace(
-        id=uuid.uuid4(),
-        aggregate_type="schedule",
-        aggregate_id=agg_id,
-        event_type="SCHEDULE_CREATED",
-        payload={"subject": "Math"},
-        metadata_={"audit_chain": True},
-        version=1,
-        sequence_number=1,
-        prev_hash="0" * 64,
-        hash="",
-        created_at=now,
-    )
-    canonical = svc._canonicalize_stored_event(cast(Any, ev))
-    ev.hash = svc.compute_event_hash(ev.prev_hash, canonical, now.isoformat())
-
-    res = MagicMock()
-    res.scalars.return_value.all.return_value = [ev]
-    db = MagicMock()
-    db.execute = AsyncMock(return_value=res)
-
-    state, count, is_valid = await svc.reconstruct_state(
-        db,
-        aggregate_type="schedule",
-        aggregate_id=agg_id,
-        target_timestamp=now + dt.timedelta(seconds=1),
-        verify_chain=True,
-    )
-    assert count == 1
-    assert is_valid is True
-    assert state is not None
-    assert db.execute.await_count == 1
-
-
-# ---------------------------------------------------------------------------
 #  NewsRepository.get_analytics_data avoids cartesian join &
 #            GraphQL skips COUNT(*) unless selected + bounds schedule
 # ---------------------------------------------------------------------------
@@ -1141,7 +1050,6 @@ async def test_services_diff_coverage_edge_paths(
     from PIL import Image
 
     from app.services.audit_service import SecureAuditService
-    from app.services.data_access import export_access_logs_stream
     from app.services.news_service import NewsService
     from app.services.notifications.dedupe import lock_notification_dedupe
     from app.services.storage import StaticFSStorage
@@ -1151,9 +1059,7 @@ async def test_services_diff_coverage_edge_paths(
     news_repo = MagicMock()
     news_repo.get_with_interactions = AsyncMock(return_value=(0, False))
     news_repo.get = AsyncMock(return_value=None)
-    svc = NewsService(
-        uow=cast(Any, SimpleNamespace(news=news_repo)), vector_service=MagicMock()
-    )
+    svc = NewsService(uow=cast(Any, SimpleNamespace(news=news_repo)))
     assert await svc.get_news(uuid.uuid4()) is None
 
     # 2. lock_notification_dedupe safely closes coroutine returned by sync get_bind
@@ -1164,39 +1070,8 @@ async def test_services_diff_coverage_edge_paths(
     coro_db.get_bind = lambda: _dummy_bind()
     await lock_notification_dedupe(cast(Any, coro_db), "k")
 
-    # 3. export_access_logs_stream multi-page keyset cursor
+    # 3. AuditService.verify_chain_integrity with sequence_number=None cursor page
     now = dt.datetime.now(dt.UTC)
-    row1 = SimpleNamespace(
-        id=uuid.uuid4(),
-        actor_user_id=uuid.uuid4(),
-        subject_user_id=uuid.uuid4(),
-        resource_type="user",
-        resource_id="1",
-        action="read",
-        ip_address="127.0.0.1",
-        user_agent="=formula-ua",
-        context={},
-        created_at=now,
-    )
-    page1 = MagicMock()
-    page1.scalars.return_value.all.return_value = [row1]
-    page2 = MagicMock()
-    page2.scalars.return_value.all.return_value = []
-    db_da = MagicMock()
-    db_da.execute = AsyncMock(side_effect=[page1, page2])
-    chunks = [
-        c
-        async for c in export_access_logs_stream(
-            cast(Any, db_da),
-            subject_user_id=row1.subject_user_id,
-            batch_size=1,
-            max_rows=5,
-        )
-    ]
-    assert len(chunks) == 2
-    assert "'=formula-ua" in chunks[1]
-
-    # 4. AuditService.verify_chain_integrity with sequence_number=None cursor page
     ev_none_seq = SimpleNamespace(
         id=uuid.uuid4(),
         aggregate_type="User",
@@ -1222,7 +1097,7 @@ async def test_services_diff_coverage_edge_paths(
     )
     assert ok is True
 
-    # 5. strip_image_metadata converts DecompressionBombError to ImagePixelLimitError
+    # 4. strip_image_metadata converts DecompressionBombError to ImagePixelLimitError
     monkeypatch.setattr(
         Image,
         "open",
@@ -1234,7 +1109,7 @@ async def test_services_diff_coverage_edge_paths(
     with pytest.raises(ValueError, match="Invalid image data"):
         img_mod.strip_image_metadata(b"fake", content_type="image/png", max_pixels=100)
 
-    # 6. StaticFSStorage cleanup removes partial target on write error
+    # 5. StaticFSStorage cleanup removes partial target on write error
     storage = StaticFSStorage(base_dir=tmp_path)
     orig_open = Path.open
 

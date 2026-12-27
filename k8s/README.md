@@ -18,27 +18,23 @@ complete first-party workload set: `backend`, `gateway`, `ws-hub`,
 `file-processor`, `frontend`, and `outbox-worker`. Use the chart's reviewed
 values, digest-pinned images, and release gates for those environments.
 
-The raw `k8s/` tree intentionally does not duplicate the Go service
-Deployments or Services for `gateway`, `ws-hub`, and `file-processor`.
-Applying `k8s/backend/` or `k8s/frontend/` by itself therefore cannot produce
-a routable platform and must not be used as a staging or production release
+The raw `k8s/` tree does not duplicate the Go service Deployments or Services,
+and it holds no `backend`, `frontend` or `outbox-worker` workload either: the
+chart is their only definition. The raw tree therefore cannot produce a
+routable platform and must not be used as a staging or production release
 path. Individual raw files are limited to explicitly approved supporting or
 development/diagnostic operations; they do not replace the Helm release.
 
 ## Structure
 
-- `namespace.yaml` - Application namespace
-- `ingress.yaml` - Edge ingress routing and TLS configuration
 - `gateway-api/gatewayclass.yaml` - Explicit Envoy GatewayClass bootstrap for the opt-in Helm route mode
-- `secrets-example.yaml` - Example secrets (do not commit real secrets)
-- `backend/` - Backend API deployment and service
-- `frontend/` - Frontend SSR deployment and service
-- `outbox-worker/` - Transactional outbox event processor worker
+- `backend/` - Vault `ClusterSecretStore` and the service account it authenticates with
+- `external-secrets/` - `ExternalSecret` manifests that fill the Secrets the staging chart reads
 - `flagd/` - OpenFeature feature flag daemon
+- `external-secrets/` - ExternalSecret manifests for staging Helm releases
 - `kyverno/` - Kyverno admission control and security policies
-- `logging/` - Centralized logging (Fluent Bit / Loki)
-- `monitoring/` - Prometheus monitoring, metrics, and dashboards
-- `chaos/` - Chaos Mesh fault injection and resilience tests
+- `monitoring/` - Prometheus alert rules
+- `chaos/` - Chaos Mesh scenarios for the nightly gate and the live pod-failure proof
 - `spire/` - SPIFFE/SPIRE zero-trust workload attestation
 
 ## Usage
@@ -58,7 +54,7 @@ helm upgrade --install university charts/university-ecosystem \
   --namespace university-ecosystem \
   --values charts/university-ecosystem/values-staging.yaml \
   --values .staging-resolved-nonsecret-values.yaml \
-  --atomic --wait --timeout 20m --history-max 10
+  --rollback-on-failure --wait=legacy --wait-for-jobs --timeout 15m --history-max 10
 ```
 
 **Approved dependency identities:** on 2026-10-23 the owner approved exactly the
@@ -75,35 +71,28 @@ exact-reference review; this approval does not authorize deployment.
 ### Supporting raw manifests
 
 Use raw files only for an explicitly approved supporting operation, such as
-creating the namespace or applying a separately reviewed policy bundle. The
-following example does **not** deploy the application and must not be used as
-a release shortcut:
+applying a separately reviewed policy bundle. None of them deploys the
+application, and none may be used as a release shortcut. The Deploy workflow
+creates the release namespace and labels it `restricted` for Pod Security.
+
+The GatewayClass bootstrap and the Vault store must be rendered through the
+repository wrapper. It allowlists the manifest path, requires every
+placeholder, validates its value and rejects unresolved variables:
 
 ```bash
-kubectl apply -f namespace.yaml
-```
-
-The parameterized ingress, GatewayClass bootstrap, Vault store and development
-Deployments must be rendered through the repository wrapper. It allowlists the
-manifest path, requires every placeholder, rejects unresolved variables and
-empty/`:latest` image tags, requires `IMAGE_REGISTRY` and accepts `IMAGE_TAG`
-only as a 40-character commit SHA or semver (semantic version):
-
-```bash
-IMAGE_REGISTRY=registry.example.com IMAGE_TAG="$GIT_COMMIT_SHA" \
-bash scripts/apply_raw_k8s.sh k8s/backend/deployment.yaml
-IMAGE_REGISTRY=registry.example.com IMAGE_TAG="$GIT_COMMIT_SHA" \
-bash scripts/apply_raw_k8s.sh k8s/frontend/deployment.yaml
-CERT_MANAGER_ISSUER_NAME=letsencrypt-prod \
-FRONTEND_HOST=university.example.com API_HOST=api.university.example.com \
-TLS_SECRET_NAME=university-tls \
-bash scripts/apply_raw_k8s.sh k8s/ingress.yaml
 VAULT_URL=https://vault.example.com \
 bash scripts/apply_raw_k8s.sh k8s/backend/secret-store.yaml
 ```
 
-Rendering and admission are separate trust decisions. The wrapper checks that
-`IMAGE_REGISTRY` is syntactically valid; it does not authorize that publisher.
+The Vault store authenticates with the `backend` service account, so apply
+`backend/serviceaccount.yaml` before it. That account lives in the
+`university-ecosystem` namespace. The Deploy workflow creates the namespace on
+the first release; on a cluster where it has not run yet, create it first:
+
+```bash
+kubectl create namespace university-ecosystem
+```
+
 In `university-ecosystem`, the registry policy allows the exact first-party
 publisher path `ghcr.io/egorribun/university_ecosystem/` for only `backend`,
 `frontend`, `gateway`, `ws-hub`, and `file-processor`, plus the exact pinned
@@ -112,9 +101,7 @@ image, the three owner-approved Docker Hub references above and the existing
 digest-pinned Bitnami dependency patterns. The release
 workflow builds `caddy`, but the application chart does not deploy it into this
 namespace. The chart's default `university-*` image names are development/test
-references and are not trusted by this policy. The `registry.example.com` values
-above are placeholders: the wrapper can render them, but Kyverno rejects them at
-pod admission. Other custom registry
+references and are not trusted by this policy. Other custom registry
 or repository paths require an administrator-reviewed update naming the exact
 publisher and workload images; an application workload cannot opt itself into
 trust by setting pod or namespace metadata.
@@ -207,9 +194,6 @@ and [Helm installation guide](https://gateway.envoyproxy.io/docs/install/install
 Do not call `envsubst | kubectl apply` directly and do not use this wrapper for
 staging or production releases; Kubernetes staging and production environments
 must use the Helm chart.
-
-Create real secrets from `secrets-example.yaml` through the configured secret
-manager; never commit or apply the example file as production credentials.
 
 ## Environment Requirements
 

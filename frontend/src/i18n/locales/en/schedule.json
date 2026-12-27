@@ -222,7 +222,6 @@
     "label": "Week parity"
   },
   "export": {
-    "ics": "iCalendar (.ics)",
     "pdf": "PDF document",
     "png": "Image (PNG)",
     "googleCalendar": "Google Calendar: first lesson of filtered week",
@@ -250,7 +249,15 @@
     "long": "Long break"
   },
   "countdown": {
-    "ariaLabel": "{{mins}} minutes {{secs}} seconds remaining",
+    "ariaLabel": "{{mins}} {{secs}} remaining",
+    "minutes_one": "{{count}} minute",
+    "minutes_few": "{{count}} minutes",
+    "minutes_many": "{{count}} minutes",
+    "minutes_other": "{{count}} minutes",
+    "seconds_one": "{{count}} second",
+    "seconds_few": "{{count}} seconds",
+    "seconds_many": "{{count}} seconds",
+    "seconds_other": "{{count}} seconds",
     "tensOfMinutes": "tens of minutes",
     "unitMinutes": "minutes",
     "tensOfSeconds": "tens of seconds",

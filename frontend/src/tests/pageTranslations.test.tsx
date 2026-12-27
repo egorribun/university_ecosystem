@@ -68,8 +68,6 @@ const {
     group_id: "uuid-101",
     avatar_url: null,
     avatar_url_optimized: null,
-    cover_url: null,
-    cover_url_optimized: null,
     profile_detail: {
       about: "",
       telegram: "testuser",
@@ -167,8 +165,6 @@ const {
       title_en: "Campus orientation",
       short_text: "Welcome week highlights",
       short_text_en: "Welcome week highlights",
-      cover_url: null,
-      cover_url_optimized: null,
       cta_url: "/events",
       published_at: new Date(Date.now() - 600_000).toISOString(),
       expires_at: new Date(Date.now() + 86_400_000).toISOString(),

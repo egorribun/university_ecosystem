@@ -336,7 +336,7 @@ async def test_one_bounded_lock_per_pair_guards_the_direct_chat():
 
     client = await cache._get_client()
     client.lock.assert_called_once_with(
-        f"chat_init:{low}:{high}", timeout=5, blocking_timeout=4
+        f"chat_init:{low}:{high}", timeout=10, blocking_timeout=4
     )
 
 
@@ -419,8 +419,8 @@ async def test_a_new_group_announces_itself_and_shows_who_is_online():
     ("name", "members", "found", "status", "detail"),
     [
         ("  ", 2, 2, 400, "Требуется название группы"),
-        ("Team", 1, 1, 400, "В группе должно быть не менее 3 участников"),
-        ("Team", 100, 100, 400, "В группе не может быть более 100 участников"),
+        ("Team", 1, 1, 400, "Участников в группе должно быть не менее 3"),
+        ("Team", 100, 100, 400, "Участников в группе не может быть более 100"),
         ("Team", 2, 1, 404, "Пользователь не найден"),
     ],
 )

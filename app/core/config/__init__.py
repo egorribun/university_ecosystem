@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import re
 import typing
 from functools import cached_property
 from hmac import compare_digest
@@ -93,6 +94,10 @@ class _NamespaceView[T]:
     def __repr__(self) -> str:
         cls_name = object.__getattribute__(self, "_mixin_cls").__name__
         return f"<_NamespaceView({cls_name})>"
+
+
+# 43 characters of either Base64 alphabet carry the 32 key bytes; padding follows.
+_FERNET_KEY_TEXT = re.compile(r"[A-Za-z0-9+/_-]{43}=+")
 
 
 class Settings(
@@ -286,6 +291,26 @@ class Settings(
         return self
 
     @model_validator(mode="after")
+    def _reject_stray_totp_key_characters(self) -> Settings:
+        """Refuse a mistyped TOTP key that the Base64 decoder would still accept.
+
+        The decoder skips characters outside its alphabet, so a stray ``:`` or a
+        line break inside a key goes unnoticed until the value is edited again.
+        """
+        ring = self.mfa_totp_encryption_keys
+        entries = ring.split(",") if ring else []
+        for number, entry in enumerate(entries, start=1):
+            key = entry.strip().partition(":")[2]
+            if _FERNET_KEY_TEXT.fullmatch(key) is None:
+                raise ValueError(
+                    f"MFA_TOTP_ENCRYPTION_KEYS entry {number} has characters that "
+                    "are not part of its Fernet key: remove the stray characters "
+                    "(for example a ':' or a space), or add the missing ',' between "
+                    "two entries"
+                )
+        return self
+
+    @model_validator(mode="after")
     def _validate_cwv_rum_settings(self) -> Settings:
         """A partially configured trust chain must never collect certifiable data."""
         if not self.cwv_rum_enabled:
@@ -304,8 +329,6 @@ class Settings(
             raise ValueError("CWV_FRONTEND_IMAGE_DIGEST must be an immutable digest")
         if self.cwv_deployment_run_id < 1 or self.cwv_deployment_run_attempt < 1:
             raise ValueError("CWV deployment workflow run binding is required")
-        if self.cwv_deployed_at is None or self.cwv_deployed_at.tzinfo is None:
-            raise ValueError("CWV_DEPLOYED_AT must be a timezone-aware timestamp")
         if not 60 <= self.cwv_envelope_ttl_seconds <= 600:
             raise ValueError("CWV_ENVELOPE_TTL_SECONDS must be between 60 and 600")
         if not 3 <= self.cwv_retention_days <= 30:
@@ -359,20 +382,6 @@ class Settings(
             raise ValueError("CWV manual tester cohort must contain 25 to 50 users")
         if len(canonical_testers) != len(testers):
             raise ValueError("CWV manual tester cohort must contain unique UUIDs")
-        expected_workflow = (
-            f"{self.cwv_export_oidc_repository}/.github/workflows/"
-            "cwv-field-certification.yml@refs/heads/main"
-        )
-        if (
-            not self.cwv_export_oidc_enabled
-            or not self.cwv_export_oidc_repository
-            or self.cwv_export_oidc_workflow_ref != expected_workflow
-            or re.fullmatch(
-                r"repo:[^:]+:environment:staging", self.cwv_export_oidc_subject
-            )
-            is None
-        ):
-            raise ValueError("CWV exporter GitHub OIDC policy is incomplete")
         return self
 
     # Peer guard. Keep it after the pre-existing Settings validators:

@@ -189,7 +189,9 @@ async def disable_email_mfa_endpoint(
     audit: FromDishka[AuditService],
     user: User = Depends(get_current_user_from_dishka),
 ) -> MfaFactorStatusOut:
-    pending = await mfa.disable_email_mfa(db, user=user)
+    pending = await mfa.disable_email_mfa(
+        db, user=user, device_session_id=mfa.current_sign_in_id(request)
+    )
     await _commit_and_publish_mfa_revocations(db, pending)
     audit.log("auth.mfa.email.disabled", request, user_id=user.id, reason="revoked")
     return MfaFactorStatusOut(
@@ -395,7 +397,10 @@ async def delete_totp_enrollment(
     user: User = Depends(get_current_user_from_dishka),
 ) -> MfaFactorStatusOut:
     disabled_count, pending = await mfa.disable_totp(
-        db, user=user, enrollment_id=enrollment_id
+        db,
+        user=user,
+        enrollment_id=enrollment_id,
+        device_session_id=mfa.current_sign_in_id(request),
     )
     await mfa.refresh_user_mfa_preferences(db, user=user)
     payload = MfaFactorStatusOut(

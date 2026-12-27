@@ -7,11 +7,9 @@ import hashlib
 import hmac
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
-from types import SimpleNamespace
 from typing import ClassVar
 from unittest.mock import Mock, patch
 
-import jwt
 import pytest
 
 import app.services.cwv as cwv
@@ -21,7 +19,6 @@ from app.services.cwv import (
     CwvEnvelopeError,
     CwvOriginError,
     CwvRumBinding,
-    GithubActionsOidcVerifier,
     _b64url_decode,
     _b64url_encode,
     _derived_key,
@@ -45,10 +42,6 @@ DIGEST = "sha256:" + "b" * 64
 SECRET = "cwv-signing-secret-with-at-least-32-bytes"  # pragma: allowlist secret
 COLLECTOR = "00000000-0000-0000-0000-000000000001"
 GATEWAY_SESSION = "gateway-session-not-stored"
-WORKFLOW = (
-    "acme/university/.github/workflows/cwv-field-certification.yml@refs/heads/main"
-)
-SUBJECT = "repo:acme/university:environment:staging"
 
 
 def _binding(**overrides: object) -> CwvRumBinding:
@@ -594,104 +587,3 @@ def test_observation_metric_limits_are_inclusive_and_identity_is_server_derived(
     assert observation.session_id == claims.session_id
     assert observation.envelope_nonce == claims.nonce
     assert observation.value == float(value)
-
-
-def _oidc_verifier() -> GithubActionsOidcVerifier:
-    return GithubActionsOidcVerifier(
-        enabled=True,
-        repository="acme/university",
-        workflow_ref=WORKFLOW,
-        subject=SUBJECT,
-    )
-
-
-def _oidc_claims() -> dict[str, str]:
-    return {
-        "sub": SUBJECT,
-        "repository": "acme/university",
-        "ref": "refs/heads/main",
-        "environment": "staging",
-        "event_name": "workflow_dispatch",
-        "workflow_ref": WORKFLOW,
-        "sha": SHA,
-    }
-
-
-def test_oidc_policy_rejects_missing_subject_or_workflow_with_exact_message() -> None:
-    with pytest.raises(
-        CwvConfigurationError,
-        match=r"^CWV exporter OIDC policy is not fully configured$",
-    ):
-        GithubActionsOidcVerifier(
-            enabled=True,
-            repository="acme/university",
-            workflow_ref=WORKFLOW,
-            subject="",
-        ).verify("token", expected_sha=SHA)
-    with pytest.raises(
-        CwvConfigurationError,
-        match=r"^CWV exporter OIDC policy is not fully configured$",
-    ):
-        GithubActionsOidcVerifier(
-            enabled=True, repository="acme/university", workflow_ref="", subject=SUBJECT
-        ).verify("token", expected_sha=SHA)
-
-
-def test_oidc_verifier_rejects_disabled_policy_even_when_other_fields_are_valid(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """The disabled flag is an unconditional fail-closed boundary."""
-
-    verifier = GithubActionsOidcVerifier(
-        enabled=False,
-        repository="acme/university",
-        workflow_ref=WORKFLOW,
-        subject=SUBJECT,
-    )
-    monkeypatch.setattr(
-        verifier._jwks,
-        "get_signing_key_from_jwt",
-        Mock(side_effect=jwt.PyJWTError("disabled policy must short-circuit")),
-    )
-
-    with pytest.raises(
-        CwvConfigurationError,
-        match=r"^CWV exporter OIDC policy is not fully configured$",
-    ):
-        verifier.verify("token", expected_sha=SHA)
-
-
-def test_oidc_verifier_has_distinct_exact_identity_claim_errors(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    verifier = _oidc_verifier()
-    signing_key_lookup = Mock(return_value=SimpleNamespace(key=object()))
-    monkeypatch.setattr(
-        verifier._jwks,
-        "get_signing_key_from_jwt",
-        signing_key_lookup,
-    )
-    valid_claims = _oidc_claims()
-    monkeypatch.setattr(jwt, "decode", Mock(return_value=valid_claims))
-    assert verifier.verify("token", expected_sha=SHA) == valid_claims
-    signing_key_lookup.assert_called_once_with("token")
-
-    malformed = Mock(side_effect=jwt.PyJWTError("bad token"))
-    monkeypatch.setattr(jwt, "decode", malformed)
-    with pytest.raises(CwvEnvelopeError, match=r"^CWV exporter identity is invalid$"):
-        verifier.verify("token", expected_sha=SHA)
-
-    bad_claims = {**valid_claims, "environment": "production"}
-    monkeypatch.setattr(jwt, "decode", Mock(return_value=bad_claims))
-    with pytest.raises(
-        CwvEnvelopeError, match=r"^CWV exporter identity claims are invalid$"
-    ):
-        verifier.verify("token", expected_sha=SHA)
-
-    bad_subject = {**valid_claims, "sub": "repo:acme/university:environment:production"}
-    monkeypatch.setattr(jwt, "decode", Mock(return_value=bad_subject))
-    with pytest.raises(
-        CwvEnvelopeError,
-        match=r"^CWV exporter subject is not staging-bound$",
-    ):
-        verifier.verify("token", expected_sha=SHA)

@@ -119,17 +119,35 @@ def check_file(filepath: str, *, root: str | None = None) -> list[str]:
 
 
 def main() -> None:
-    target_dir = "app"
-    if len(sys.argv) > 1:
-        target_dir = sys.argv[1]
+    targets = sys.argv[1:] or ["app"]
+
+    filepaths: list[str] = []
+    missing_targets: list[str] = []
+    for target in targets:
+        if os.path.isdir(target):
+            for root, _, files in os.walk(target):
+                for file in sorted(files):
+                    if file.endswith(".py"):
+                        filepaths.append(os.path.join(root, file))
+        elif os.path.isfile(target):
+            if target.endswith(".py"):
+                filepaths.append(target)
+        else:
+            missing_targets.append(target)
+
+    if missing_targets:
+        print("AST Linter: Target path does not exist:", file=sys.stderr)
+        for missing_target in missing_targets:
+            print(f"  {missing_target}", file=sys.stderr)
+        sys.exit(1)
+
+    if not filepaths:
+        print("AST Linter: No Python files found to check.", file=sys.stderr)
+        sys.exit(1)
 
     all_violations: list[str] = []
-    for root, _, files in os.walk(target_dir):
-        for file in sorted(files):
-            if file.endswith(".py"):
-                filepath = os.path.join(root, file)
-                violations = check_file(filepath)
-                all_violations.extend(violations)
+    for filepath in filepaths:
+        all_violations.extend(check_file(filepath))
 
     if all_violations:
         print(

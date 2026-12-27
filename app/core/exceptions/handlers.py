@@ -10,6 +10,7 @@ from fastapi.responses import JSONResponse
 
 from app.core.exceptions.domain import (
     BusinessRuleViolation,
+    EditConflict,
     EntityAlreadyExists,
     EntityNotFound,
     PermissionDenied,
@@ -101,6 +102,11 @@ async def domain_exception_handler(request: Request, exc: Exception) -> JSONResp
         title_key = "titles.conflict"
         detail = translate("errors.already_exists", locale=locale, **exc.details)
         error_type = "https://api.university.edu/probs/conflict"
+    elif isinstance(exc, EditConflict):
+        status_code = status.HTTP_412_PRECONDITION_FAILED
+        title_key = "titles.edit_conflict"
+        detail = translate("errors.edit_conflict", locale=locale)
+        error_type = "https://api.university.edu/probs/edit-conflict"
     elif isinstance(exc, PermissionDenied):
         status_code = status.HTTP_403_FORBIDDEN
         title_key = "titles.forbidden"

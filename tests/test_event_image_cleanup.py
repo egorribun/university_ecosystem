@@ -7,16 +7,22 @@ from datetime import UTC, datetime, timedelta
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+import sqlalchemy as sa
+from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 
 from app.core.config import settings
 from app.core.tenant import get_bypass_rls, get_current_tenant
-from app.models import Event
+from app.models import Event, News
 from app.services import event_image_cleanup
 from app.services.event_image_cleanup import (
     EVENT_IMAGE_PREFIX,
     cleanup_orphan_event_images,
+    find_unreferenced_event_images,
+    is_referenced,
 )
 from app.services.storage import StoredObject
+from tests.fixtures.database.database import create_sqlite_schema
+from tests.helpers.log_events import captured_log_events
 
 NOW = datetime(2030, 1, 10, 12, 0, tzinfo=UTC)
 OLD = NOW - timedelta(hours=30)
@@ -47,6 +53,15 @@ def _event(image_url: str | None) -> Event:
         ends_at=NOW + timedelta(days=3, hours=1),
         image_url=image_url,
     )
+
+
+def _visible_session(execute: AsyncMock) -> MagicMock:
+    """A SQLite-like session double in which one event is visible."""
+    session = MagicMock()
+    session.execute = execute
+    session.get_bind.return_value.dialect.name = "sqlite"
+    session.scalar = AsyncMock(return_value=uuid.uuid4())
+    return session
 
 
 @pytest.mark.asyncio
@@ -127,6 +142,8 @@ async def test_default_retention_comes_from_settings(
     key = _key()
     backend = _Backend([StoredObject(key, NOW - timedelta(hours=5))])
     monkeypatch.setattr(settings, "event_image_orphan_retention_hours", 4)
+    db_session.add(_event(None))
+    await db_session.commit()
 
     deleted = await cleanup_orphan_event_images(
         db=db_session, backend=backend, now=NOW.replace(tzinfo=None)
@@ -143,6 +160,8 @@ async def test_current_time_and_configured_backend_are_the_defaults(
     key = _key()
     backend = _Backend([StoredObject(key, datetime.now(UTC) - timedelta(days=3))])
     monkeypatch.setattr(event_image_cleanup, "_get_storage_backend", lambda: backend)
+    db_session.add(_event(None))
+    await db_session.commit()
 
     deleted = await cleanup_orphan_event_images(db=db_session)
 
@@ -156,12 +175,13 @@ async def test_owned_session_binds_the_tenant_or_bypass_for_the_scan(
     tenant: uuid.UUID | None, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     seen: list[tuple[str, bool]] = []
-    session = MagicMock()
-    session.execute = AsyncMock(
-        side_effect=lambda *_a, **_k: seen.append(
-            (get_current_tenant(), get_bypass_rls())
+    session = _visible_session(
+        AsyncMock(
+            side_effect=lambda *_a, **_k: seen.append(
+                (get_current_tenant(), get_bypass_rls())
+            )
+            or MagicMock(scalars=MagicMock(return_value=[]))
         )
-        or MagicMock(scalars=MagicMock(return_value=[]))
     )
     backend = _Backend([StoredObject(_key(), OLD)])
     monkeypatch.setattr(settings, "mvp_tenant_id", tenant)
@@ -187,9 +207,8 @@ async def test_existing_tenant_context_is_left_untouched(
     tenant = uuid.uuid4()
     token = set_current_tenant(tenant)
     try:
-        session = MagicMock()
-        session.execute = AsyncMock(
-            return_value=MagicMock(scalars=MagicMock(return_value=[]))
+        session = _visible_session(
+            AsyncMock(return_value=MagicMock(scalars=MagicMock(return_value=[])))
         )
         with patch.object(event_image_cleanup, "async_session") as factory:
             factory.return_value.__aenter__.return_value = session
@@ -215,3 +234,326 @@ async def test_scheduled_task_honours_the_enable_switch(
     await cleanups.cleanup_event_images_task()
 
     assert cleanup.await_count == int(enabled)
+
+
+def _errors_counted() -> float:
+    return event_image_cleanup._METRICS.errors_total._value.get()
+
+
+async def _refused_run(db: object) -> tuple[list[str], list[dict[str, object]]]:
+    backend = _Backend([StoredObject(_key(), OLD), StoredObject(_key(), OLD)])
+    before = _errors_counted()
+    with captured_log_events(event_image_cleanup) as events:
+        deleted = await cleanup_orphan_event_images(
+            db=db, backend=backend, now=NOW, retention=timedelta(hours=24)
+        )
+    assert deleted == 0
+    assert _errors_counted() == before + 1
+    return backend.deleted, events
+
+
+@pytest.mark.asyncio
+async def test_nothing_is_deleted_while_no_event_is_visible(db_session) -> None:
+    deleted, events = await _refused_run(db_session)
+
+    assert deleted == []
+    assert [
+        (e["event"], e["log_level"], e["reason"], e["candidates"]) for e in events
+    ] == [("event_image_cleanup_refused", "warning", "no_visible_events", 2)]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("dialect", "row_security", "reason"),
+    (
+        ("postgresql", True, "row_security_active"),
+        ("postgresql", None, "row_security_active"),
+        ("mysql", False, "unsupported_dialect"),
+    ),
+)
+async def test_nothing_is_deleted_without_proof_of_complete_visibility(
+    dialect: str, row_security: bool | None, reason: str
+) -> None:
+    session = _visible_session(
+        AsyncMock(return_value=MagicMock(scalars=MagicMock(return_value=[])))
+    )
+    session.get_bind.return_value.dialect.name = dialect
+    session.scalar = AsyncMock(return_value=row_security)
+
+    deleted, events = await _refused_run(session)
+
+    assert deleted == []
+    assert [e["reason"] for e in events] == [reason]
+    # One read of what is visible, to stay quiet while every upload is in use.
+    session.execute.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_an_unfiltered_postgresql_session_still_reclaims() -> None:
+    session = _visible_session(
+        AsyncMock(return_value=MagicMock(scalars=MagicMock(return_value=[])))
+    )
+    session.get_bind.return_value.dialect.name = "postgresql"
+    session.scalar = AsyncMock(side_effect=[False, uuid.uuid4()])
+    key = _key()
+    backend = _Backend([StoredObject(key, OLD)])
+
+    deleted = await cleanup_orphan_event_images(
+        db=session, backend=backend, now=NOW, retention=timedelta(hours=24)
+    )
+
+    assert deleted == 1
+    assert backend.deleted == [key]
+
+
+# Every column the cleanup reads before it calls an upload unused. A new text or
+# JSON column of a model appears here (it is searched without any change to the
+# product code) or, if it can never hold an address, in the service's short list
+# of columns that are not searched.
+SEARCHED = frozenset(
+    """
+    active_sessions.accept_language active_sessions.jti
+    active_sessions.signing_key active_sessions.user_agent
+    attachments.file_type attachments.filename attachments.url
+    chats.demo_seed_key chats.name
+    cwv_observations.envelope_nonce cwv_observations.navigation_id
+    cwv_observations.session_id
+    data_access_logs.resource_id data_access_logs.signature
+    data_access_logs.user_agent
+    dead_letter_jobs.error_message dead_letter_jobs.job_type
+    dead_letter_jobs.payload
+    email_change_tokens.new_email email_change_tokens.token_hash
+    event_attendance.qr_hmac event_attendance.qr_secret
+    event_files.description event_files.file_url
+    events.about events.about_en events.description events.description_en
+    events.event_type events.event_type_en events.image_url events.location
+    events.location_en events.speaker events.title events.title_en
+    failed_login_attempts.email failed_login_attempts.user_agent
+    failed_outbox_events.aggregate_id failed_outbox_events.aggregate_type
+    failed_outbox_events.error_message failed_outbox_events.event_type
+    failed_outbox_events.payload failed_outbox_events.resolution_note
+    grades.subject
+    groups.demo_seed_key groups.faculty groups.name
+    invite_codes.code invite_codes.role
+    known_login_devices.token_hash
+    login_history.city login_history.user_agent
+    messages.content messages.forwarded_from_name
+    mfa_challenges.payload mfa_challenges.session_identifier
+    mfa_email_deliveries.message_id
+    mfa_totp_enrollments.label
+    news.content news.content_en news.image_url news.title news.title_en
+    news_comments.content
+    news_media_assets.storage_url
+    notification_deliveries.channel notification_deliveries.detail
+    notification_deliveries.status
+    notification_queue_jobs.last_error
+    notifications.body notifications.body_en notifications.dedupe_key
+    notifications.title notifications.title_en notifications.type
+    notifications.url
+    password_reset_tokens.token_hash
+    push_subscriptions.auth push_subscriptions.endpoint
+    push_subscriptions.p256dh push_subscriptions.topics
+    push_subscriptions.user_agent
+    quarantine_reservations.object_key
+    quarantine_storage_scopes.inventory_cursor
+    recovery_codes.code_hash
+    schedule.lesson_type schedule.parity schedule.room schedule.subject
+    schedule.teacher schedule.weekday
+    stored_events.aggregate_id stored_events.event_type
+    stored_events.last_error stored_events.metadata stored_events.payload
+    stored_events.subject stored_events.trace_context
+    stories.cover_url stories.cta_url stories.short_text stories.short_text_en
+    stories.title stories.title_en
+    tenants.domain tenants.name
+    trusted_devices.token_hash trusted_devices.user_agent
+    user_education_paths.education_level user_education_paths.institute
+    user_education_paths.program user_education_paths.track
+    user_profiles.about user_profiles.achievements user_profiles.avatar_url
+    user_profiles.cover_url user_profiles.department user_profiles.full_name
+    user_profiles.position user_profiles.status user_profiles.telegram
+    user_push_topics.topics
+    users.demo_seed_key users.email users.hashed_password users.pending_email
+    """.split()
+)
+
+
+def _filler(column: sa.Column, number: int) -> object:
+    kind = column.type
+    if isinstance(kind, sa.types.TypeDecorator):
+        kind = kind.impl_instance
+    if isinstance(kind, sa.Enum):
+        return kind.enums[0]
+    for base, value in (
+        (sa.Uuid, uuid.uuid4()),
+        (sa.JSON, {}),
+        (sa.Boolean, False),
+        (sa.DateTime, NOW),
+        (sa.Date, NOW.date()),
+        (sa.Time, NOW.time()),
+        (sa.LargeBinary, b"0"),
+        (sa.Integer, number),
+        (sa.Numeric, number),
+    ):
+        if isinstance(kind, base):
+            return value
+    return uuid.uuid4().hex
+
+
+def _row_holding(
+    table: sa.Table, name: str, address: str, number: int
+) -> dict[str, object]:
+    """A minimal row of ``table`` whose column ``name`` mentions ``address``."""
+    row = {
+        column.key: _filler(column, number)
+        for column in table.columns
+        if column.primary_key
+        or not (
+            column.nullable
+            or column.default is not None
+            or column.server_default is not None
+        )
+    }
+    column = table.columns[name]
+    row[column.key] = (
+        {"seen": [address]} if isinstance(column.type, sa.JSON) else address
+    )
+    return row
+
+
+@pytest.mark.asyncio
+async def test_an_address_in_any_searched_column_keeps_the_image() -> None:
+    engine = create_async_engine("sqlite+aiosqlite://", poolclass=sa.pool.StaticPool)
+    keys: dict[str, str] = {}
+    try:
+        await create_sqlite_schema(engine)
+        async with engine.connect() as connection:
+            # Only the named column matters here, and PostgreSQL compares LIKE
+            # with case, which SQLite does only when told to.
+            for pragma in (
+                "foreign_keys=OFF",
+                "ignore_check_constraints=ON",
+                "case_sensitive_like=ON",
+            ):
+                await connection.exec_driver_sql(f"PRAGMA {pragma}")
+            for number, target in enumerate(sorted(SEARCHED), start=1):
+                table_name, name = target.split(".")
+                table = Event.metadata.tables[table_name]
+                keys[target] = _key()
+                address = f"HTTPS://CDN.INVALID/{keys[target].upper()}"
+                await connection.execute(
+                    table.insert().values(**_row_holding(table, name, address, number))
+                )
+            await connection.commit()
+            async with AsyncSession(bind=connection) as db:
+                backend = _Backend([StoredObject(key, OLD) for key in keys.values()])
+                orphans = {
+                    stored.key
+                    for stored in await find_unreferenced_event_images(
+                        db, backend, cutoff=NOW, limit=1000
+                    )
+                }
+                forgotten = {
+                    target
+                    for target, key in keys.items()
+                    if key in orphans or not await is_referenced(db, key)
+                }
+    finally:
+        await engine.dispose()
+
+    assert forgotten == set()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("suffix", (".bak", "x", ".part"))
+async def test_an_object_that_is_not_exactly_an_upload_name_is_left_alone(
+    suffix: str, db_session
+) -> None:
+    db_session.add(_event(None))
+    await db_session.commit()
+    backend = _Backend([StoredObject(_key() + suffix, OLD)])
+
+    deleted = await cleanup_orphan_event_images(
+        db=db_session, backend=backend, now=NOW, retention=timedelta(hours=24)
+    )
+
+    assert deleted == 0
+    assert backend.deleted == []
+
+
+@pytest.mark.asyncio
+async def test_a_refused_run_is_quiet_while_every_upload_is_in_use(db_session) -> None:
+    key = _key()
+    # No event is visible, so nothing may be deleted, but the news still names it.
+    db_session.add(News(title="News", content=f"/static/{key}"))
+    await db_session.commit()
+    backend = _Backend([StoredObject(key, OLD)])
+    before = _errors_counted()
+
+    with captured_log_events(event_image_cleanup) as events:
+        deleted = await cleanup_orphan_event_images(
+            db=db_session, backend=backend, now=NOW, retention=timedelta(hours=24)
+        )
+
+    assert (deleted, backend.deleted, events) == (0, [], [])
+    assert _errors_counted() == before
+
+
+@pytest.mark.asyncio
+async def test_a_refused_run_reports_only_the_uploads_nothing_mentions(
+    db_session,
+) -> None:
+    used, unused = _key(), _key()
+    db_session.add(News(title="News", content=f"/static/{used}"))
+    await db_session.commit()
+    backend = _Backend([StoredObject(used, OLD), StoredObject(unused, OLD)])
+    before = _errors_counted()
+
+    with captured_log_events(event_image_cleanup) as events:
+        await cleanup_orphan_event_images(
+            db=db_session, backend=backend, now=NOW, retention=timedelta(hours=24)
+        )
+
+    assert [(e["event"], e["candidates"]) for e in events] == [
+        ("event_image_cleanup_refused", 1)
+    ]
+    assert _errors_counted() == before + 1
+    assert backend.deleted == []
+
+
+def _names(found: tuple) -> set[str]:
+    return {
+        f"{table.name}.{column.name}" for table, columns in found for column in columns
+    }
+
+
+def test_the_searched_columns_are_exactly_the_listed_ones() -> None:
+    assert _names(event_image_cleanup.reference_tables(Event.metadata)) == SEARCHED
+
+
+def test_a_new_column_is_searched_before_anyone_names_it() -> None:
+    metadata = sa.MetaData()
+    sa.Table(
+        "posters",
+        metadata,
+        sa.Column("id", sa.Integer, primary_key=True),
+        sa.Column("artwork", sa.String),
+        sa.Column("caption", sa.Text),
+        sa.Column("layout", sa.JSON),
+        sa.Column("just_long_enough", sa.String(79)),
+        sa.Column("too_short_for_a_name", sa.String(78)),
+        sa.Column("kind", sa.Enum("a", "b", name="poster_kind")),
+    )
+
+    assert _names(event_image_cleanup.reference_tables(metadata)) == {
+        "posters.artwork",
+        "posters.caption",
+        "posters.layout",
+        "posters.just_long_enough",
+    }
+
+
+def test_postgresql_tables_without_a_model_are_searched_too() -> None:
+    retained = _names(event_image_cleanup._reference_tables("postgresql")) - SEARCHED
+
+    assert {"vector_chunks.content", "vector_chunks.payload"} <= retained
+    assert _names(event_image_cleanup._reference_tables("sqlite")) == SEARCHED

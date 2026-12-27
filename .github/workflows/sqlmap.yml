@@ -105,7 +105,6 @@ jobs:
           RATE_LIMIT_UPLOAD: ${{ env.SCAN_RATE_LIMIT_CEILING }}
           RATE_LIMIT_WEBSOCKET: ${{ env.SCAN_RATE_LIMIT_CEILING }}
           RATE_LIMIT_STATIC: ${{ env.SCAN_RATE_LIMIT_CEILING }}
-          RATE_LIMIT_GRAPHQL: ${{ env.SCAN_RATE_LIMIT_CEILING }}
           RATE_LIMIT_MFA_EMAIL_OTP_CLIENT_IP: ${{ env.SCAN_RATE_LIMIT_COUNT_CEILING }}
         run: |
           set -euo pipefail

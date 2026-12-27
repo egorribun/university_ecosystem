@@ -64,7 +64,6 @@ def _sync_go_source_fixture(root: Path, component: str, report_path: str) -> Non
         "go-ws-hub": ("services/ws-hub",),
         "go-file-processor": ("services/file-processor",),
         "go-shared": (
-            "services/cmd/uni-cli",
             "services/pkg/logging",
             "services/pkg/spiffe",
             "services/pkg/spicedb",
@@ -1184,7 +1183,6 @@ def test_normalizes_native_reports_with_provenance_and_honest_metadata(
         "go-file-processor": ["services/file-processor"],
         "go-gateway": ["services/gateway"],
         "go-shared": [
-            "services/cmd/uni-cli",
             "services/pkg/logging",
             "services/pkg/spiffe",
             "services/pkg/spicedb",
@@ -1661,7 +1659,6 @@ def test_source_identity_accepts_in_root_relative_backslash_and_absolute_paths(
         ("go-gateway", "services/gateway"),
         ("go-ws-hub", "services/ws-hub"),
         ("go-file-processor", "services/file-processor"),
-        ("go-shared", "services/cmd/uni-cli"),
         ("go-shared", "services/pkg/logging"),
         ("go-shared", "services/pkg/spiffe"),
         ("go-shared", "services/pkg/spicedb"),
@@ -1707,10 +1704,6 @@ def test_canonical_source_identity_rejects_every_root_directory_itself(
     ("raw_path", "expected"),
     (
         (
-            "github.com/university-ecosystem/uni-cli/main.go",
-            "services/cmd/uni-cli/main.go",
-        ),
-        (
             "github.com/university-ecosystem/services/pkg/spiffe/spiffe.go",
             "services/pkg/spiffe/spiffe.go",
         ),
@@ -1737,7 +1730,6 @@ def test_go_shared_coverprofile_preserves_all_module_sources() -> None:
     """A merged profile must retain every shared module for Tier0 matching."""
     normalizer = _normalizer_module()
     records = (
-        "github.com/university-ecosystem/uni-cli/main.go:1.1,1.10 1 1",
         "github.com/university-ecosystem/services/pkg/logging/logging.go:1.1,1.10 1 1",
         "github.com/university-ecosystem/services/pkg/spiffe/spiffe.go:1.1,1.10 1 1",
         "github.com/university-ecosystem/services/pkg/spicedb/client.go:1.1,1.10 1 1",
@@ -1748,13 +1740,12 @@ def test_go_shared_coverprofile_preserves_all_module_sources() -> None:
     file_metrics = normalizer._parse_tier0_go_files(report, "go-shared")
 
     assert metrics["statements"] == {
-        "covered": 4,
+        "covered": 3,
         "percent": 100.0,
         "status": "native",
-        "total": 4,
+        "total": 3,
     }
     assert set(file_metrics) == {
-        "services/cmd/uni-cli/main.go",
         "services/pkg/logging/logging.go",
         "services/pkg/spiffe/spiffe.go",
         "services/pkg/spicedb/client.go",

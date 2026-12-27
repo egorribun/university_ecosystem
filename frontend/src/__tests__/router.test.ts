@@ -19,10 +19,13 @@ import {
   type DehydratedState,
 } from "@tanstack/react-query"
 import { queryClient as browserQueryClient, setQueryCacheIdentity } from "@/app/queryClient"
-import { dashboardEventsQueryKey } from "@/hooks/useDashboardEvents"
-import { dashboardStoriesQueryKey } from "@/hooks/useDashboardStories"
+import { createDashboardEventsQueryKey } from "@/hooks/useDashboardEvents"
+import { createDashboardStoriesQueryKey } from "@/hooks/useDashboardStories"
 import { RoutePendingState } from "@/components/feedback/RoutePendingState"
 import { getRouter, type RouterContext } from "../router"
+
+const dashboardEventsQueryKey = createDashboardEventsQueryKey("ru")
+const dashboardStoriesQueryKey = createDashboardStoriesQueryKey("ru")
 
 type SsrAuthGetter = (() => RouterContext["auth"] | undefined) | undefined
 declare global {
@@ -231,7 +234,6 @@ describe("router.getRouter() — SSR auth context", { timeout: 60000 }, () => {
         published_at: "2026-10-01T00:00:00.000Z",
         short_text: "Public preview",
         title: "Public story",
-        cover_url: null,
         cover_url_optimized: "https://images.example/story.webp",
         cta_url: "https://app.example/stories/story-1",
         created_by: "creator-field-sentinel",
@@ -271,7 +273,6 @@ describe("router.getRouter() — SSR auth context", { timeout: 60000 }, () => {
         published_at: "2026-10-01T00:00:00.000Z",
         short_text: "Public preview",
         title: "Public story",
-        cover_url: null,
         cover_url_optimized: "https://images.example/story.webp",
         cta_url: "https://app.example/stories/story-1",
       },
@@ -358,7 +359,6 @@ describe("router.getRouter() — SSR auth context", { timeout: 60000 }, () => {
         published_at: "2026-10-01T00:00:00.000Z",
         short_text: "Public preview",
         title: "Public story",
-        cover_url: null,
         cover_url_optimized: "https://images.example/story.webp",
         cta_url: "https://app.example/stories/story-1",
       },

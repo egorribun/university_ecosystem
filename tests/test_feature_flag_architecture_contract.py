@@ -75,11 +75,11 @@ def test_flagd_settings_are_typed_and_validate_the_port() -> None:
 
 
 def test_kubernetes_backend_uses_the_flagd_service_dns() -> None:
-    backend = yaml.safe_load(
-        (ROOT / "k8s/backend/configmap.yaml").read_text(encoding="utf-8")
+    values = yaml.safe_load(
+        (ROOT / "charts/university-ecosystem/values.yaml").read_text(encoding="utf-8")
     )
-    assert backend["data"]["FLAGD_HOST"] == "flagd"
-    assert backend["data"]["FLAGD_PORT"] == "8013"
+    assert values["backend"]["config"]["flagdHost"] == "flagd"
+    assert values["backend"]["config"]["flagdPort"] == 8013
 
     flagd_documents = list(
         yaml.safe_load_all(

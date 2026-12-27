@@ -37,11 +37,9 @@ MESSAGES = {
     "Failed to subscribe to NATS queue": "nats-subscribe-failed",
     "SPIFFE initialization failed": "spiffe-failed",
     "Failed to setup gRPC server": "grpc-setup-failed",
-    "Failed to setup GraphQL server": "graphql-setup-failed",
-    "Failed to parse GraphQL schema": "graphql-schema-failed",
     "Failed to listen for gRPC": "grpc-listen-failed",
     "gRPC Server listening": "grpc-listening",
-    "GraphQL & Metrics Server listening": "http-listening",
+    "Metrics Server listening": "http-listening",
     "Failed to serve HTTP": "http-serve-failed",
 }
 FAILURES = (

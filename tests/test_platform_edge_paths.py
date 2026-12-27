@@ -376,19 +376,6 @@ async def test_redis_session_update_last_seen_skips_hset_when_key_missing(
 
 
 @pytest.mark.asyncio
-async def test_export_access_logs_stream_terminates_when_max_rows_zero() -> None:
-    """Cover app/services/data_access.py:170->exit."""
-    from app.services.data_access import export_access_logs_stream
-
-    db = AsyncMock()
-    chunks = [chunk async for chunk in export_access_logs_stream(db, max_rows=0)]
-
-    assert len(chunks) == 1
-    assert chunks[0].startswith("created_at,actor_user_id,")
-    db.execute.assert_not_awaited()
-
-
-@pytest.mark.asyncio
 async def test_set_user_topics_upsert_handles_missing_identity_map() -> None:
     """Cover app/services/push_topics.py:255->260."""
     from app.services.push_topics import upsert_user_topics

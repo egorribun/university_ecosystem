@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-import json
 import os
 import shutil
+import sys
 import tomllib
 from pathlib import Path
 from typing import Any
@@ -52,7 +52,6 @@ def test_visual_audit_uploads_hidden_screenshots_directory() -> None:
 def test_workflow_permissions_are_least_privilege_without_read_all() -> None:
     single_scope_workflows = (
         "admin-smoke-monitoring.yml",
-        "build-orchestrated-linux.yml",
         "db-perf-gate.yml",
         "generate-openapi.yml",
         "unauthenticated-routes-smoke.yml",
@@ -64,7 +63,6 @@ def test_workflow_permissions_are_least_privilege_without_read_all() -> None:
         assert workflow["permissions"] == {"contents": "read"}, name
 
     per_job_workflows = (
-        "auto-merge-patches.yml",
         "build-release-images.yml",
         "codeql.yml",
         "contract-validation.yml",
@@ -79,21 +77,6 @@ def test_workflow_permissions_are_least_privilege_without_read_all() -> None:
             assert isinstance(job.get("permissions"), dict) and job["permissions"], (
                 f"{name}:{job_id} must declare explicit permissions"
             )
-
-
-def test_auto_merge_and_renovate_policy_alignment() -> None:
-    workflow = _load_workflow("auto-merge-patches.yml")
-    steps = workflow["jobs"]["auto-merge"]["steps"]
-    assert not any(
-        str(step.get("uses", "")).startswith("actions/checkout@") for step in steps
-    )
-
-    renovate = json.loads(_read("renovate.json"))
-    assert renovate["baseBranchPatterns"] == ["egorribun"]
-    assert renovate["automergeStrategy"] == "merge"
-    for rule in renovate["packageRules"]:
-        if "automergeStrategy" in rule:
-            assert rule["automergeStrategy"] == "merge"
 
 
 def test_secret_strength_checks_yaml_list_syntax_and_unset_directives(
@@ -205,6 +188,176 @@ def test_custom_ast_linter_enforces_notification_service_exclusivity(
     assert ast_linter.check_file(str(ok_provider), root=str(tmp_path)) == []
 
 
+def test_custom_ast_linter_main_checks_single_file_and_multiple_arguments(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    clean_dir = tmp_path / "app" / "api"
+    clean_dir.mkdir(parents=True)
+    good_file = clean_dir / "good.py"
+    good_file.write_text(
+        "from app.core.di.content import NotificationService\n",
+        encoding="utf-8",
+    )
+    (clean_dir / "notes.txt").write_text("ignored\n", encoding="utf-8")
+
+    bad_dir = tmp_path / "extra"
+    bad_dir.mkdir()
+    bad_file = bad_dir / "bad.py"
+    bad_file.write_text(
+        "from app.services.notification_service import NotificationService\n",
+        encoding="utf-8",
+    )
+
+    monkeypatch.setattr(sys, "argv", ["custom_ast_linter.py", str(bad_file)])
+    with pytest.raises(SystemExit) as bad_exit:
+        ast_linter.main()
+    assert bad_exit.value.code == 1
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "extra/bad.py:1:" in captured.err
+    assert "Forbidden import of NotificationService" in captured.err
+
+    monkeypatch.setattr(sys, "argv", ["custom_ast_linter.py", str(good_file)])
+    with pytest.raises(SystemExit) as good_exit:
+        ast_linter.main()
+    assert good_exit.value.code == 0
+    captured = capsys.readouterr()
+    assert captured.out.startswith(
+        "AST Linter: All NotificationService imports and providers conform"
+    )
+    assert captured.err == ""
+
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["custom_ast_linter.py", str(good_file), str(bad_file)],
+    )
+    with pytest.raises(SystemExit) as multi_file_exit:
+        ast_linter.main()
+    assert multi_file_exit.value.code == 1
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "extra/bad.py:1:" in captured.err
+
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["custom_ast_linter.py", str(clean_dir), str(bad_file)],
+    )
+    with pytest.raises(SystemExit) as dir_and_file_exit:
+        ast_linter.main()
+    assert dir_and_file_exit.value.code == 1
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "extra/bad.py:1:" in captured.err
+
+
+def test_custom_ast_linter_main_fails_for_missing_path_or_no_python_files(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    good_file = tmp_path / "good.py"
+    good_file.write_text("x = 1\n", encoding="utf-8")
+    notes_file = tmp_path / "notes.txt"
+    notes_file.write_text("not python\n", encoding="utf-8")
+    empty_dir = tmp_path / "empty_dir"
+    empty_dir.mkdir()
+
+    monkeypatch.setattr(sys, "argv", ["custom_ast_linter.py", "does_not_exist"])
+    with pytest.raises(SystemExit) as missing_dir_exit:
+        ast_linter.main()
+    assert missing_dir_exit.value.code == 1
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "does_not_exist" in captured.err
+
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["custom_ast_linter.py", str(good_file), "missing.py"],
+    )
+    with pytest.raises(SystemExit) as mixed_missing_exit:
+        ast_linter.main()
+    assert mixed_missing_exit.value.code == 1
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "missing.py" in captured.err
+
+    monkeypatch.setattr(sys, "argv", ["custom_ast_linter.py"])
+    with pytest.raises(SystemExit) as missing_default_exit:
+        ast_linter.main()
+    assert missing_default_exit.value.code == 1
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "app" in captured.err
+
+    monkeypatch.setattr(sys, "argv", ["custom_ast_linter.py", str(empty_dir)])
+    with pytest.raises(SystemExit) as empty_dir_exit:
+        ast_linter.main()
+    assert empty_dir_exit.value.code == 1
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "No Python files" in captured.err
+
+    monkeypatch.setattr(sys, "argv", ["custom_ast_linter.py", str(notes_file)])
+    with pytest.raises(SystemExit) as non_python_exit:
+        ast_linter.main()
+    assert non_python_exit.value.code == 1
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "No Python files" in captured.err
+
+
+def test_custom_ast_linter_main_preserves_default_no_arg_run(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    content_provider = tmp_path / "app" / "core" / "di" / "content.py"
+    content_provider.parent.mkdir(parents=True)
+    content_provider.write_text(
+        "from dishka import Provider, Scope, provide\n"
+        "from app.services.notification_service import NotificationService\n"
+        "class ContentProvider(Provider):\n"
+        "    @provide(scope=Scope.REQUEST)\n"
+        "    def notification_service(self) -> NotificationService:\n"
+        "        raise NotImplementedError\n",
+        encoding="utf-8",
+    )
+
+    monkeypatch.setattr(sys, "argv", ["custom_ast_linter.py"])
+    with pytest.raises(SystemExit) as ok_exit:
+        ast_linter.main()
+    assert ok_exit.value.code == 0
+    captured = capsys.readouterr()
+    assert captured.out.startswith(
+        "AST Linter: All NotificationService imports and providers conform"
+    )
+    assert captured.err == ""
+
+    bad_file = tmp_path / "app" / "api" / "bad.py"
+    bad_file.parent.mkdir(parents=True)
+    bad_file.write_text(
+        "from app.services.notification_service import NotificationService\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(sys, "argv", ["custom_ast_linter.py"])
+    with pytest.raises(SystemExit) as violation_exit:
+        ast_linter.main()
+    assert violation_exit.value.code == 1
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "AST Linter: Found NotificationService rule violations" in captured.err
+    assert "app/api/bad.py:1:" in captured.err
+    assert "Forbidden import of NotificationService" in captured.err
+
+
 @pytest.mark.parametrize(
     ("override", "expected"),
     [
@@ -288,7 +441,6 @@ def test_go_and_python_workflows_and_hygiene_contracts() -> None:
         "services/pkg/logging",
         "services/pkg/spicedb",
         "services/pkg/spiffe",
-        "services/cmd/uni-cli",
         "services/caddy",
     ):
         assert mod in nilaway_run
@@ -303,7 +455,6 @@ def test_go_and_python_workflows_and_hygiene_contracts() -> None:
         "pkg/logging",
         "pkg/spicedb",
         "pkg/spiffe",
-        "cmd/uni-cli",
         "caddy",
     } <= set(lint_services)
     assert (
@@ -354,38 +505,26 @@ def test_go_and_python_workflows_and_hygiene_contracts() -> None:
 
 
 def _read_agent_document(relative_path: str) -> str:
-    """Read an agent document from the checkout that owns the skill catalog.
+    """Read an agent document from the checkout that owns the project plugin.
 
-    mutmut's isolated tree deliberately omits the skill catalog, which the full
-    suite validates, and sits inside the checkout that holds it. Walk up from the
-    test tree to the first directory with the catalog; in a regular checkout that
-    is ``ROOT`` itself.
+    mutmut's isolated tree deliberately omits the plugin, which the full suite
+    validates, and sits inside the checkout that holds it. Walk up from the test
+    tree to the first directory with the plugin; in a regular checkout that is
+    ``ROOT`` itself.
     """
     owner = next(
         (
             directory
             for directory in (ROOT, *ROOT.parents)
-            if (directory / ".agents" / "skills").is_dir()
+            if (directory / ".agents" / "plugins").is_dir()
         ),
         None,
     )
-    assert owner is not None, f"no .agents/skills directory at or above {ROOT}"
+    assert owner is not None, f"no .agents/plugins directory at or above {ROOT}"
     return (owner / relative_path).read_text(encoding="utf-8")
 
 
 def test_agent_skills_align_with_repository_invariants() -> None:
-    api_sec = _read_agent_document(
-        ".agents/skills/api-security-best-practices/SKILL.md"
-    )
-    assert "Valibot" in api_sec and "Argon2id" in api_sec
-    backend_sec = _read_agent_document(".agents/skills/backend-security-coder/SKILL.md")
-    assert "never bcrypt" in backend_sec
-    docker_skill = _read_agent_document(".agents/skills/docker-expert/SKILL.md")
-    assert "myapp:latest" not in docker_skill
-    fastapi_skill = _read_agent_document(".agents/skills/fastapi-pro/SKILL.md")
-    assert "ADR-046" in fastapi_skill
-    ui_a11y = _read_agent_document(".agents/skills/ui-a11y/SKILL.md")
-    assert "React 19" in ui_a11y
     k8s_skill = _read_agent_document(
         ".agents/plugins/university-ecosystem/skills/k8s-helm-safe-deploy/SKILL.md"
     )

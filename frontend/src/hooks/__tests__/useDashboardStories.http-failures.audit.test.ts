@@ -5,8 +5,8 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import api, { resetEtagCache } from "@/api/client"
 import { fetchStories } from "@/api/stories"
 import {
+  createDashboardStoriesQueryKey,
   createDashboardStoriesQueryOptions,
-  dashboardStoriesQueryKey,
   prefetchDashboardStories,
   type DashboardStory,
 } from "@/hooks/useDashboardStories"
@@ -15,6 +15,8 @@ import { useAuthStore } from "@/stores/useAuthStore"
 import { testUser } from "@/tests/mocks/handlers"
 import { server } from "@/tests/mocks/server"
 import type { UserState } from "@/types/Auth"
+
+const ruDashboardStoriesKey = createDashboardStoriesQueryKey("ru")
 
 type ObservedRequest = { method: string; path: string; body: string }
 const expectedGet: ObservedRequest = { method: "GET", path: "/api/v1/stories", body: "" }
@@ -95,8 +97,8 @@ async function verifyQueryError() {
   expect(observed).toEqual([expectedGet])
   expect(rejected).toBe(true)
   expect(failure).toMatchObject({ response: { status: 422 } })
-  expect(client.getQueryState(dashboardStoriesQueryKey)?.status).toBe("error")
-  expect(client.getQueryData(dashboardStoriesQueryKey)).toBeUndefined()
+  expect(client.getQueryState(ruDashboardStoriesKey)?.status).toBe("error")
+  expect(client.getQueryData(ruDashboardStoriesKey)).toBeUndefined()
 }
 
 async function verifyNotModified() {
@@ -107,7 +109,7 @@ async function verifyNotModified() {
     })
   )
   const client = createClient()
-  client.setQueryData(dashboardStoriesQueryKey, [cachedStory], { updatedAt: 0 })
+  client.setQueryData(ruDashboardStoriesKey, [cachedStory], { updatedAt: 0 })
 
   // The query catches request errors and returns cached data. Inspect the direct
   // wrapper response too, so fallback cannot mask accidental rejection of 304.
@@ -118,7 +120,7 @@ async function verifyNotModified() {
   await prefetchDashboardStories(client)
 
   expect(observed).toEqual([expectedGet, expectedGet])
-  const state = client.getQueryState(dashboardStoriesQueryKey)
+  const state = client.getQueryState(ruDashboardStoriesKey)
   expect(state?.status).toBe("success")
   expect(state?.error).toBeNull()
   expect(state?.data).toEqual([cachedStory])
@@ -157,7 +159,7 @@ async function verifyTransportCancellation() {
 
   try {
     expect(await Promise.race([requestStarted.promise, result])).toBe(true)
-    await client.cancelQueries({ queryKey: dashboardStoriesQueryKey })
+    await client.cancelQueries({ queryKey: ruDashboardStoriesKey })
     expect(isCancelledError(await result)).toBe(true)
     expect(transportSignal?.aborted).toBe(true)
   } finally {

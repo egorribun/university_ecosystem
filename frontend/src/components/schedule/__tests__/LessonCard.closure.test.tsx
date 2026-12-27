@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs"
 import { resolve } from "node:path"
 import { fireEvent, render, screen } from "@testing-library/react"
+import userEvent from "@testing-library/user-event"
 import postcss, { type AnyNode } from "postcss"
 import { describe, expect, it, vi } from "vitest"
 
@@ -92,10 +93,11 @@ describe("LessonCard", () => {
     expect(getLessonAccentClass(undefined)).toBe("sched-accent-default")
   })
 
-  it("renders the rich card and handles click, keyboard, and delete actions", () => {
+  it("renders the rich card and handles click, keyboard, and delete actions", async () => {
+    const user = userEvent.setup()
     const onOpen = vi.fn()
     const onDelete = vi.fn()
-    render(
+    const { container } = render(
       <LessonCard
         {...baseProps}
         lesson={makeLesson()}
@@ -111,27 +113,37 @@ describe("LessonCard", () => {
       />
     )
 
-    const card = screen.getByRole("button", { name: /Linear Algebra/ })
-    expect(card).not.toHaveAttribute("aria-label")
-    expect(card).toHaveAttribute("aria-current", "time")
-    expect(card).toHaveAttribute("title", "schedule:lesson.conflict")
+    const cardRoot = container.firstElementChild!
+    const openButton = screen.getByRole("button", { name: /Linear Algebra/ })
+    expect(openButton.tagName).toBe("BUTTON")
+    expect(openButton).toHaveAttribute("type", "button")
+    expect(openButton).not.toHaveAttribute("aria-label")
+    expect(openButton).toHaveAttribute("aria-current", "time")
+    expect(openButton).toHaveAttribute(
+      "title",
+      "Linear Algebra · schedule:lesson.conflict · schedule:notes.hasNote"
+    )
+    expect(cardRoot).not.toHaveAttribute("role")
+    expect(cardRoot).not.toHaveAttribute("aria-current")
     expect(screen.getByText("schedule:lesson.conflict")).toBeInTheDocument()
     expect(screen.getByTitle("schedule:notes.hasNote")).toBeInTheDocument()
     expect(screen.getByText("ГУК")).toBeInTheDocument()
     expect(screen.getByText("305")).toBeInTheDocument()
 
-    fireEvent.click(card)
-    fireEvent.keyDown(card, { key: "Enter" })
-    fireEvent.keyDown(card, { key: " " })
-    fireEvent.keyDown(card, { key: "Escape" })
+    fireEvent.click(openButton)
+    openButton.focus()
+    await user.keyboard("{Enter}")
+    await user.keyboard(" ")
+    await user.keyboard("{Escape}")
     expect(onOpen).toHaveBeenCalledTimes(3)
 
     fireEvent.click(screen.getByRole("button", { name: "schedule:aria.deleteLesson" }))
     expect(onDelete).toHaveBeenCalledOnce()
+    expect(onOpen).toHaveBeenCalledTimes(3)
     expect(baseProps.getLessonTypeColor).toHaveBeenCalledWith("lecture-seminar")
     expect(baseProps.getLessonTypeLabel).toHaveBeenCalledWith("lecture-seminar", undefined)
 
-    expect(card).toHaveClass(
+    expect(cardRoot).toHaveClass(
       "sched-conflict",
       "gap-1.5",
       "p-3",
@@ -139,7 +151,7 @@ describe("LessonCard", () => {
       "border-brand",
       "cursor-pointer"
     )
-    expect(card).toHaveStyle({ "--sched-stagger-i": "3", "--sched-progress": "42" })
+    expect(cardRoot).toHaveStyle({ "--sched-stagger-i": "3", "--sched-progress": "42" })
   })
 
   it.each([
@@ -256,8 +268,12 @@ describe("LessonCard", () => {
     const fullCard = container.firstElementChild!
     expect(fullCard).toHaveClass("sched-accent-lab", "gap-1.5", "p-3", "cursor-pointer")
     expect(fullCard).not.toHaveClass("sched-conflict", "border-brand", "mt-5")
-    expect(fullCard).toHaveAttribute("role", "button")
-    expect(screen.getByLabelText("schedule:aria.deleteLesson")).toBeInTheDocument()
+    expect(fullCard).not.toHaveAttribute("role")
+    const openButton = screen.getByRole("button", { name: /Linear Algebra/ })
+    const deleteButton = screen.getByLabelText("schedule:aria.deleteLesson")
+    expect(openButton.tagName).toBe("BUTTON")
+    expect(deleteButton).toBeInTheDocument()
+    expect(openButton.contains(deleteButton)).toBe(false)
   })
 
   it("renders teacher, room, and note details only when supplied", () => {
@@ -358,7 +374,7 @@ describe("LessonCard", () => {
     const navbarMargin = "not-focus-visible:scroll-mt-(--navbar-height)"
     const bottomBarMargin = "max-md:scroll-mb-[calc(var(--bottom-nav-h)+var(--safe-area-bottom))]"
     render(<LessonCard {...baseProps} lesson={makeLesson()} isCurrent onOpen={vi.fn()} />)
-    expect(screen.getByRole("button", { name: /Linear Algebra/ })).toHaveClass(
+    expect(document.getElementById("lesson-card-lesson-1")).toHaveClass(
       navbarMargin,
       bottomBarMargin
     )

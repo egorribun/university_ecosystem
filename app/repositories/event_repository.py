@@ -8,7 +8,6 @@ import uuid
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, ClassVar, Literal
 
-from pgvector.sqlalchemy import Vector
 from sqlalchemy import (
     and_,
     delete,
@@ -17,14 +16,12 @@ from sqlalchemy import (
     not_,
     or_,
     select,
-    type_coerce,
     update,
 )
 from sqlalchemy.orm import aliased, selectinload
 from sqlalchemy.orm.attributes import flag_dirty
 
 import app.models as models
-from app.core.config import settings
 from app.core.events import EventCreated, EventUpdated
 from app.core.protocols import AsyncDatabaseSession
 from app.models import Event
@@ -118,6 +115,14 @@ class EventRepository(BaseRepository[Event, EventDTO, dict[str, Any], dict[str, 
         result = await self.db.execute(stmt)
         return result.scalar_one_or_none()
 
+    async def get_for_edit(self, event_id: uuid.UUID | str | int) -> Event | None:
+        """Lock the row and re-read it: an edit is compared with what is stored.
+
+        The update route has already read the event for its permission check, so
+        the locked read has to replace that copy.
+        """
+        return await self.get_for_registration(event_id)
+
     async def count_upcoming(self) -> int:
         """Count upcoming events."""
         now = datetime.now(UTC)
@@ -161,7 +166,6 @@ class EventRepository(BaseRepository[Event, EventDTO, dict[str, Any], dict[str, 
         event_type: str | None,
         location: str | None,
         is_active: bool | None,
-        query_embedding: list[float] | None,
         now: datetime,
     ) -> tuple[list[Any], ColumnElement[float] | None]:
         conditions: list[Any] = []
@@ -171,22 +175,6 @@ class EventRepository(BaseRepository[Event, EventDTO, dict[str, Any], dict[str, 
             ts_query = func.plainto_tsquery("simple", search_query)
             conditions.append(Event.search_vector.op("@@")(ts_query))
             rank_expr = func.coalesce(func.ts_rank(Event.search_vector, ts_query), 0.0)
-
-            if (
-                settings.semantic_search_enabled
-                and query_embedding
-                and any(abs(v) > 1e-9 for v in query_embedding)
-            ):
-                distance = type_coerce(Event.embedding, Vector(1536)).cosine_distance(
-                    query_embedding
-                )
-                # Legacy zero-norm vectors produce NaN in pgvector. Treat these
-                # as absent embeddings in both ranking and cursor predicates.
-                sim_score = 1.0 - func.nullif(distance, float("nan"))
-                rank_expr = (rank_expr + func.coalesce(sim_score, 0.0) * 2.0).label(
-                    "hybrid_rank"
-                )
-                conditions = [or_(and_(*conditions), sim_score > 0.6)]
 
         if event_type:
             safe_type = self._escape_like(event_type)
@@ -225,7 +213,6 @@ class EventRepository(BaseRepository[Event, EventDTO, dict[str, Any], dict[str, 
         event_type: str | None = None,
         location: str | None = None,
         is_active: bool | None = True,
-        query_embedding: list[float] | None = None,
         now: datetime | None = None,
     ) -> int:
         """Count the same filtered event set used by the list query."""
@@ -235,7 +222,6 @@ class EventRepository(BaseRepository[Event, EventDTO, dict[str, Any], dict[str, 
             event_type=event_type,
             location=location,
             is_active=is_active,
-            query_embedding=query_embedding,
             now=current_time,
         )
         stmt = select(func.count(Event.id))
@@ -257,7 +243,6 @@ class EventRepository(BaseRepository[Event, EventDTO, dict[str, Any], dict[str, 
         | tuple[datetime, str, float | None]
         | None = None,
         order: Literal["starts_at_asc", "starts_at_desc"] | None = None,
-        query_embedding: list[float] | None = None,
         now: datetime | None = None,
     ) -> Sequence[EventSearchResultDTO]:
         now = now or datetime.now(UTC)
@@ -267,7 +252,6 @@ class EventRepository(BaseRepository[Event, EventDTO, dict[str, Any], dict[str, 
             event_type=event_type,
             location=location,
             is_active=is_active,
-            query_embedding=query_embedding,
             now=now,
         )
 

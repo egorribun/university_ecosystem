@@ -197,7 +197,6 @@ jobs:
           pre-commit run enforce-secret-strength --all-files --show-diff-on-failure || failed=1
           pre-commit run no-python2-except --all-files --show-diff-on-failure || failed=1
           pre-commit run actionlint --all-files --show-diff-on-failure || failed=1
-          pre-commit run renovate-config-validator --all-files --show-diff-on-failure || failed=1
           exit "$failed"
 
   pre-commit-security-and-types:
@@ -668,7 +667,6 @@ jobs:
         with:
           globs: |
             **/*.md
-            !.agents/skills/**
             !.venv/**
       - name: Run cspell
         id: cspell
@@ -874,10 +872,6 @@ jobs:
             coverage-threshold: 100
             coverage-component: go-ws-hub
             coverage-canonical-path: artifacts/coverage/go/ws-hub/coverage.out
-          - service: services/cmd/uni-cli
-            coverage-threshold: 100
-            coverage-component: go-shared-fragment
-            coverage-canonical-path: artifacts/coverage/go/shared-inputs/uni-cli/coverage.out
           - service: services/pkg/logging
             coverage-threshold: 100
             coverage-component: go-shared-fragment
@@ -1569,6 +1563,12 @@ jobs:
                 --exclude ban-drop-table
               )
             fi
+            if [[ "$migration" == "alembic/versions/202612260001_drop_semantic_search_and_profile_cover.py" ]]; then
+              squawk_args=(
+                --exclude ban-drop-column
+                --exclude ban-drop-table
+              )
+            fi
             migration_mode="$(git ls-tree --format='%(objectmode)' HEAD -- "$migration")"
             if [[ "$migration_mode" != "100644" || ! -f "$migration" || -L "$migration" ]]; then
               echo "::error::Alembic migration must be a checked-out regular Git blob" >&2
@@ -2144,7 +2144,6 @@ jobs:
       - name: Validate static K8s manifests with kubeconform
         run: |
           /tmp/kubeconform -strict -summary \
-            -ignore-filename-pattern 'secrets-example\.yaml' \
             -ignore-filename-pattern '.*bad.*' \
             -ignore-filename-pattern '.*kyverno.*' \
             -ignore-filename-pattern '.*flags\.json' \
@@ -2564,7 +2563,6 @@ jobs:
             tests/test_security_hardening_workflow_contract.py::test_security_audit_checkouts_disable_credentials_and_detect_secrets_is_locked \
             tests/test_security_hardening_workflow_contract.py::test_generated_signing_keys_are_masked_before_environment_export \
             tests/test_quality_configuration.py::test_virtualenv_security_floor_is_dev_only_and_locked \
-            tests/test_dependency_audit_contract.py::test_storybook_security_floor_and_aligned_lock \
             tests/test_dnspython_security.py \
             tests/test_cli_infra_closure.py tests/test_check_mypy_budget.py \
             tests/test_periodic_task_metrics.py \
@@ -2864,7 +2862,6 @@ jobs:
               "app/api/news.py",
               "app/api/events.py",
               "app/api/users.py",
-              "tests/test_semantic_search_etag.py",
               "tests/test_users_me_replica_routing.py",
               "app/core/ssrf.py",
               "app/auth/security.py",
@@ -2897,14 +2894,6 @@ jobs:
               "uv.lock",
           )
           EXPECTED = {
-              (
-                  "tests.test_semantic_search_etag",
-                  "test_semantic_search_cyrillic_etag_is_ascii_and_covers_inputs[news]",
-              ),
-              (
-                  "tests.test_semantic_search_etag",
-                  "test_semantic_search_cyrillic_etag_is_ascii_and_covers_inputs[events]",
-              ),
               (
                   "tests.test_users_me_replica_routing",
                   "test_users_me_audit_write_uses_primary_with_distinct_read_component",
@@ -3117,12 +3106,12 @@ jobs:
                   raise SystemExit("Missing or oversized Scoped audit JUnit report")
               document = ElementTree.parse(report)
               suites = list(document.getroot().iter("testsuite"))
-              totals = {"tests": "41", "failures": "0", "errors": "0", "skipped": "0"}
+              totals = {"tests": "39", "failures": "0", "errors": "0", "skipped": "0"}
               if len(suites) != 1 or any(suites[0].get(key) != value for key, value in totals.items()):
                   raise SystemExit("Scoped audit JUnit totals are not exactly forty-one passes")
               cases = list(document.getroot().iter("testcase"))
               observed = [(case.get("classname"), case.get("name")) for case in cases]
-              if len(observed) != 41 or set(observed) != EXPECTED:
+              if len(observed) != 39 or set(observed) != EXPECTED:
                   raise SystemExit("Scoped audit JUnit identities are missing, extra or duplicated")
               if any(list(document.getroot().iter(tag)) for tag in ("failure", "error", "skipped")):
                   raise SystemExit("Scoped audit cohort contains failure, error or skip")
@@ -3133,8 +3122,6 @@ jobs:
           pytest_status=0
           timeout --signal=TERM --kill-after=5s 90s \
             uv run --frozen --no-sync pytest \
-            'tests/test_semantic_search_etag.py::test_semantic_search_cyrillic_etag_is_ascii_and_covers_inputs[news]' \
-            'tests/test_semantic_search_etag.py::test_semantic_search_cyrillic_etag_is_ascii_and_covers_inputs[events]' \
             tests/test_users_me_replica_routing.py::test_users_me_audit_write_uses_primary_with_distinct_read_component \
             tests/test_ssrf_ipv6_unspecified.py::test_public_https_validator_rejects_unspecified_ipv6_literal \
             tests/test_ssrf_ipv6_unspecified.py::test_sync_validator_rejects_unspecified_ipv6_literal_without_dns \
@@ -3909,16 +3896,6 @@ jobs:
           path: artifacts/coverage/go/file-processor
           merge-multiple: false
 
-      - name: Download Go uni-cli coverage artifact
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          artifact-ids: ${{ fromJSON(steps.select_coverage_producers.outputs.selections).go_uni_cli.artifact_id }}
-          repository: ${{ github.repository }}
-          run-id: ${{ github.run_id }}
-          github-token: ${{ github.token }}
-          path: artifacts/coverage/go/shared-inputs/uni-cli
-          merge-multiple: false
-
       - name: Download Go SPIFFE coverage artifact
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -4067,9 +4044,9 @@ jobs:
           test -s frontend/coverage/lcov.info
           test -s frontend/coverage/coverage-final.json
           test "$(find frontend/coverage -maxdepth 1 -type f | wc -l)" -eq 3
-          test "$(find artifacts/coverage/go/shared-inputs -name 'coverage.out' -type f | wc -l)" -eq 4
-          test "$(find artifacts/coverage/go -name 'coverage.out' -type f | wc -l)" -eq 7
-          test "$(find artifacts/coverage/go -name 'coverage-provenance.json' -type f | wc -l)" -eq 7
+          test "$(find artifacts/coverage/go/shared-inputs -name 'coverage.out' -type f | wc -l)" -eq 3
+          test "$(find artifacts/coverage/go -name 'coverage.out' -type f | wc -l)" -eq 6
+          test "$(find artifacts/coverage/go -name 'coverage-provenance.json' -type f | wc -l)" -eq 6
           test "$(find artifacts/coverage/rust -name 'llvm.json' -type f | wc -l)" -eq 3
           test "$(find artifacts/coverage/rust -name 'branch-llvm.json' -type f | wc -l)" -eq 3
           # Match the three application crates in the coverage contract and
@@ -4118,7 +4095,6 @@ jobs:
           verify_producer artifacts/coverage/go/gateway/coverage-provenance.json test go_gateway
           verify_producer artifacts/coverage/go/ws-hub/coverage-provenance.json test go_ws_hub
           verify_producer artifacts/coverage/go/file-processor/coverage-provenance.json test go_file_processor
-          verify_producer artifacts/coverage/go/shared-inputs/uni-cli/coverage-provenance.json test go_uni_cli
           verify_producer artifacts/coverage/go/shared-inputs/logging/coverage-provenance.json test go_logging
           verify_producer artifacts/coverage/go/shared-inputs/spiffe/coverage-provenance.json test go_spiffe
           verify_producer artifacts/coverage/go/shared-inputs/spicedb/coverage-provenance.json test go_spicedb
@@ -4200,7 +4176,6 @@ jobs:
           set -euo pipefail
           uv run python scripts/quality/merge_go_coverprofiles.py \
             --output artifacts/coverage/go/shared/coverage.out \
-            artifacts/coverage/go/shared-inputs/uni-cli/coverage.out \
             artifacts/coverage/go/shared-inputs/logging/coverage.out \
             artifacts/coverage/go/shared-inputs/spiffe/coverage.out \
             artifacts/coverage/go/shared-inputs/spicedb/coverage.out
@@ -4526,7 +4501,6 @@ jobs:
             artifacts/coverage/go/gateway/coverage-provenance.json
             artifacts/coverage/go/ws-hub/coverage-provenance.json
             artifacts/coverage/go/file-processor/coverage-provenance.json
-            artifacts/coverage/go/shared-inputs/uni-cli/coverage-provenance.json
             artifacts/coverage/go/shared-inputs/logging/coverage-provenance.json
             artifacts/coverage/go/shared-inputs/spiffe/coverage-provenance.json
             artifacts/coverage/go/shared-inputs/spicedb/coverage-provenance.json

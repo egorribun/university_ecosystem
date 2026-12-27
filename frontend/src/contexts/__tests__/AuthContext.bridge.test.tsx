@@ -25,12 +25,12 @@ import { useAuthStore } from "@/stores/useAuthStore"
 import { acceptBrowserSessionGeneration } from "@/stores/sessionEpoch"
 import { SSR_STUB_USER_ID } from "@/stores/authIdentity"
 import {
+  createDashboardEventsQueryKey,
   createDashboardEventsQueryOptions,
-  dashboardEventsQueryKey,
 } from "@/hooks/useDashboardEvents"
 import {
+  createDashboardStoriesQueryKey,
   createDashboardStoriesQueryOptions,
-  dashboardStoriesQueryKey,
 } from "@/hooks/useDashboardStories"
 import {
   PROFILE_CACHE_SCHEMA_VERSION,
@@ -39,6 +39,9 @@ import {
   type CacheSignaturePayload,
 } from "@/hooks/auth/useProfileSync"
 import { getRouter, type RouterContext } from "@/router"
+
+const dashboardEventsQueryKey = createDashboardEventsQueryKey("ru")
+const dashboardStoriesQueryKey = createDashboardStoriesQueryKey("ru")
 
 type SsrAuthGetter = (() => RouterContext["auth"] | undefined) | undefined
 
@@ -285,7 +288,6 @@ describe("useProfileSync bridge", () => {
       full_name: "Cached route owner",
       group_id: null,
       avatar_url: null,
-      cover_url: null,
       is_active: true,
     }
     const payload: CacheSignaturePayload = {
@@ -970,8 +972,6 @@ describe("useProfileSync bridge", () => {
         published_at: "2026-10-18T10:00:00Z",
         short_text: "Synthetic SSR story",
         title: "SSR dashboard story",
-        cover_url: null,
-        cover_url_optimized: null,
         cta_url: null,
       },
     ]

@@ -17,9 +17,9 @@ Configuration:
 
 ## Addendum: room join lookups
 
-A join whose backend lookup fails because the backend did not answer (timeout, connection error, HTTP 5xx) is repeated twice, after 100 ms and 300 ms, before it gives up, so one slow answer under load does not leave an allowed member outside the room. A healthy 403 is a real denial and an open breaker already says the backend is down, so neither is retried. Answers that mean "the backend did not answer" are never cached.
+A join whose backend lookup fails (timeout, connection error, or any non-2xx status other than 403 and 404, including 401, 429, and 5xx) is repeated twice before it gives up, using backoff steps of 100 ms and 300 ms with jitter in the upper half of each step, so one slow or failed lookup under load does not leave an allowed member outside the room. Only HTTP 403 and 404 are cached denials, and an open breaker already says the backend is down, so neither is retried. Failed lookups count toward the circuit breaker and are never cached. A 401 response logs an error and increments `ws_hub_auth_failures_total{reason="backend_token_rejected"}`.
 
-When every attempt fails, the join is reported as unavailable, not as a denial. ws-hub then closes the socket with close code 1013 (try again later) so the client reconnects and joins again. Before this, the hub logged an unauthorized join and left the socket open outside the room, so that member silently received no live messages until the next reconnect. A join can now take up to three per-call deadlines (1.5 s each) plus the two delays when the backend stays silent.
+When every attempt fails, the join is reported as unavailable, not as a denial. ws-hub then closes the socket with close code 1013 (try again later) so the client reconnects and joins again. Before this, the hub logged an unauthorized join and left the socket open outside the room, so that member silently received no live messages until the next reconnect. A join can now take up to three per-call deadlines (1.5 s each) plus the two jittered delays when the backend stays silent.
 
 ## Rationale
 1. **Resilience**: Prevents a single slow service from bringing down the entire ecosystem.

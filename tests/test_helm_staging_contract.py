@@ -77,11 +77,7 @@ def _resolved_staging_args(gateway_jwks_cidr: str | None = "192.0.2.0/24") -> li
         "cwv.releaseSHA": "9d08136558b95d1182f889574f67b1b1d21abc9f",  # pragma: allowlist secret
         "cwv.frontendImageDigest": digest,
         "cwv.deploymentURL": "https://university.staging.example.org",
-        "cwv.deployedAt": "2026-08-26T00:00:00Z",
         "cwv.allowedOrigins[0]": "https://university.staging.example.org",
-        "cwv.exportOIDC.repository": "example/university-ecosystem",
-        "cwv.exportOIDC.workflowRef": "example/university-ecosystem/.github/workflows/cwv-field-certification.yml@refs/heads/main",
-        "cwv.exportOIDC.subject": "repo:example/university-ecosystem:environment:staging",
     }
     overrides["redis.metrics.passwordFileInitImage.tag"] = overrides["global.imageTag"]
     if gateway_jwks_cidr is not None:
@@ -3025,12 +3021,7 @@ def test_backend_cwv_environment_is_typed_and_not_in_backend_env_values() -> Non
         "CWV_DEPLOYMENT_RUN_ID",
         "CWV_DEPLOYMENT_RUN_ATTEMPT",
         "CWV_DEPLOYMENT_URL",
-        "CWV_DEPLOYED_AT",
         "CWV_ALLOWED_ORIGINS",
-        "CWV_EXPORT_OIDC_ENABLED",
-        "CWV_EXPORT_OIDC_REPOSITORY",
-        "CWV_EXPORT_OIDC_WORKFLOW_REF",
-        "CWV_EXPORT_OIDC_SUBJECT",
     ):
         assert name in env
 

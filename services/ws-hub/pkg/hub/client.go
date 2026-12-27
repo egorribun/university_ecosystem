@@ -11,14 +11,12 @@ import (
 	"net"
 	"sort"
 	"strconv"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 
 	"github.com/gorilla/websocket"
 	"github.com/nats-io/nats.go"
-	"github.com/quic-go/webtransport-go"
 	"golang.org/x/time/rate"
 )
 
@@ -27,7 +25,7 @@ type ClientIdentity struct {
 	TenantID string
 }
 
-// Client represents a connected user session (WebSocket or WebTransport).
+// Client represents a connected user session.
 type Client struct {
 	ID     string
 	UserID string
@@ -46,7 +44,9 @@ type Client struct {
 	// sessionGate serializes a revocation with an in-flight authorized action.
 	// It is never acquired while Hub.mu is held: DisconnectSession snapshots
 	// clients first, releases Hub.mu, and only then calls RevokeSession.
-	sessionGate           sync.RWMutex
+	sessionGate sync.RWMutex
+	// evictionScheduled ensures asynchronous eviction runs at most once per client.
+	evictionScheduled     atomic.Bool
 	sessionRevoked        atomic.Bool
 	sessionCheckMu        sync.Mutex
 	sessionCheckedUntil   time.Time
@@ -269,17 +269,6 @@ func isNormalCloseError(err error) bool {
 		websocket.CloseAbnormalClosure) {
 		return true
 	}
-	errStr := err.Error()
-	if strings.Contains(errStr, "normal closure") ||
-		strings.Contains(errStr, "NO_ERROR") ||
-		strings.Contains(errStr, "application error 0x0") ||
-		strings.Contains(errStr, "Application error 0x0") {
-		return true
-	}
-	var sessErr *webtransport.SessionError
-	if errors.As(err, &sessErr) && (sessErr.ErrorCode == 0 || sessErr.ErrorCode == 268) {
-		return true
-	}
 	return false
 }
 
@@ -320,17 +309,6 @@ func (c *Client) setupConnection() {
 	})
 }
 
-func (c *Client) refreshWebTransportReadDeadline(ctx context.Context) {
-	if c.Conn.TransportType() != "webtransport" {
-		return
-	}
-	if err := c.Conn.SetReadDeadline(time.Now().Add(60 * time.Second)); err != nil {
-		if logger := c.log(); logger != nil {
-			logger.ErrorContext(ctx, "Failed to update WebTransport read deadline", "err", err)
-		}
-	}
-}
-
 func (c *Client) processNextMessage(ctx context.Context) bool {
 	_, data, err := c.Conn.ReadMessage()
 	if err != nil {
@@ -340,13 +318,11 @@ func (c *Client) processNextMessage(ctx context.Context) bool {
 			} else {
 				logger.WarnContext(ctx, "Session read error",
 					"client_id", c.ID,
-					"transport", c.Conn.TransportType(),
 					"error_type", fmt.Sprintf("%T", err))
 			}
 		}
 		return false
 	}
-	c.refreshWebTransportReadDeadline(ctx)
 	if c.rejectOversizedMessage(data) {
 		return true
 	}
@@ -1360,6 +1336,11 @@ func (c *Client) deliverValidOfflineMessage(
 	if err != nil {
 		return c.terminateOfflineMessage(ctx, msg, nil, err)
 	}
+	if len(data) > maxBroadcastBytes {
+		return c.deliverOfflineAudienceCheckpoint(
+			ctx, room, msg, stream, sequence, maxSequence, true,
+		)
+	}
 	if !c.sendReplayWithRetry(ctx, data) {
 		c.nakOfflineReplay(ctx, msg)
 		return false
@@ -1918,8 +1899,18 @@ func (c *Client) writeQueuedFrame(msg []byte, ok bool, room string, roomScoped b
 	return c.Conn.WriteMessage(websocket.TextMessage, msg)
 }
 
+func (c *Client) hasReservedControlClose() bool {
+	c.transportCloseStateMu.Lock()
+	reserved := c.controlCloseRequested
+	c.transportCloseStateMu.Unlock()
+	return reserved
+}
+
 // writeQueuedClose is called under writeMu after the outbound queue closes.
 func (c *Client) writeQueuedClose() error {
+	if c.hasReservedControlClose() {
+		return io.EOF
+	}
 	if c.Conn != nil {
 		if err := c.Conn.WriteMessage(websocket.CloseMessage, []byte{}); err != nil && c.Hub != nil && c.Hub.Logger != nil {
 			c.Hub.Logger.ErrorContext(c.ctx, "Failed to write close message", "err", err)

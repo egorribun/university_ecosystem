@@ -61,7 +61,6 @@ func TestMain_InvalidPortExitsCleanly(t *testing.T) {
 		mr := miniredis.RunT(t)
 
 		t.Setenv("WS_HUB_PORT", "-1")
-		t.Setenv("WS_HUB_WEBTRANSPORT_PORT", "-1")
 		t.Setenv("WS_HUB_INTERNAL_SECRET", "test-secret-at-least-32-characters-long")
 		t.Setenv("BACKEND_URL", "http://localhost:8080")
 		t.Setenv("NATS_URL", "nats://"+l.Addr().String())

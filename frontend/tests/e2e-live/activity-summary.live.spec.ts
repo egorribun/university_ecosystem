@@ -115,6 +115,13 @@ function ringLabelsMatchSummary(
   const attendanceValue = Math.round(metrics.attendancePercent)
   const gradeValue = metrics.gradeAverage.toFixed(1)
   const participationValue = String(metrics.participationEvents)
+  // The noun follows the plural rules: 1 event, 2 events; in Russian 1 событие,
+  // 2 события, 5 событий and 21 событие.
+  const englishForm = new Intl.PluralRules("en").select(metrics.participationEvents)
+  const englishNoun = englishForm === "one" ? "event" : "events"
+  const russianForm = new Intl.PluralRules("ru").select(metrics.participationEvents)
+  const russianNoun =
+    russianForm === "one" ? "событие" : russianForm === "many" ? "событий" : "события"
   const expected = [
     [`Registration ring showing ${attendanceValue}%`, `Кольцо регистраций: ${attendanceValue}%`],
     [
@@ -122,8 +129,8 @@ function ringLabelsMatchSummary(
       `Шкала оценок: ${gradeValue} из ${gradeMax}`,
     ],
     [
-      `Participation count showing ${participationValue} events`,
-      `Счётчик участия: ${participationValue} событий`,
+      `Participation count showing ${participationValue} ${englishNoun}`,
+      `Счётчик участия: ${participationValue} ${russianNoun}`,
     ],
   ]
 

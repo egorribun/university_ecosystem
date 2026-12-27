@@ -38,7 +38,7 @@ func TestSessionRevocationListenerResubscribesAfterRedisRestart(t *testing.T) {
 	t.Cleanup(h.Stop)
 	h.Unregister = make(chan *Client, 2)
 	targetJTI := uuid.NewString()
-	target, targetSession := newRevocationTestClient(h, "target", "user-1", targetJTI, "websocket")
+	target, targetSession := newRevocationTestClient(h, "target", "user-1", targetJTI)
 	h.mu.Lock()
 	h.Clients[target.ID] = target
 	h.mu.Unlock()

@@ -81,18 +81,6 @@ async def test_list_audit_logs_forbidden_for_non_admin(root_client, user_factory
 
     assert response.status_code == 403
 
-    time_travel_response = await root_client.get(
-        "/admin/audit/time-travel",
-        params={
-            "aggregate_type": "user",
-            "aggregate_id": str(uuid4()),
-            "target_timestamp": datetime.now(UTC).isoformat(),
-        },
-        headers={"Authorization": f"Bearer {token}"},
-    )
-
-    assert time_travel_response.status_code == 403
-
 
 async def test_list_audit_logs_filtering(root_client, user_factory, db_session):
     password = "FilterPass123!"

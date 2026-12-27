@@ -1092,6 +1092,7 @@ describe("useMessengerController — send ordering and mutation cache invalidati
     expect(mocks.navigate).toHaveBeenCalledWith({
       to: "/messenger/$chatId",
       params: { chatId: "chat-created" },
+      ignoreBlocker: true,
     })
   })
 
@@ -1129,6 +1130,7 @@ describe("useMessengerController — send ordering and mutation cache invalidati
     expect(mocks.navigate).toHaveBeenCalledWith({
       to: "/messenger/$chatId",
       params: { chatId: "group-created" },
+      ignoreBlocker: true,
     })
   })
 
@@ -1264,6 +1266,6 @@ describe("useMessengerController — send ordering and mutation cache invalidati
     })
 
     await waitFor(() => expect(result.current.showGroupInfo).toBe(false))
-    expect(mocks.navigate).toHaveBeenCalledWith({ to: "/messenger" })
+    expect(mocks.navigate).toHaveBeenCalledWith({ to: "/messenger", ignoreBlocker: true })
   })
 })

@@ -252,74 +252,6 @@ def test_disabled_elasticsearch_and_disabled_outbox_need_no_cidrs() -> None:
     )
 
 
-def test_embedding_key_with_default_external_base_needs_declared_cidrs() -> None:
-    _assert_fails(
-        _render("--set-string", "outboxWorker.env.EMBEDDING_API_KEY=placeholder-key"),
-        "outboxWorkerHTTPSEgress.egressCIDRs must contain owner-verified CIDRs when outboxWorker.env enables embeddings",
-    )
-
-
-def test_embedding_with_declared_cidr_renders_outbox_443_rule() -> None:
-    resources = _rendered(
-        "--set-string",
-        "outboxWorker.env.EMBEDDING_API_KEY=placeholder-key",
-        "--set-json",
-        f'networkPolicy.outboxWorkerHTTPSEgress.egressCIDRs=["{TEST_NET_CIDR}"]',
-    )
-    assert _ipblock_egress(_policy(resources, "-outbox-worker-policy")) == [
-        (TEST_NET_CIDR, [{"protocol": "TCP", "port": 443}])
-    ]
-
-
-@pytest.mark.parametrize(
-    "env_overrides",
-    [
-        {"SEMANTIC_SEARCH_ENABLED": "false"},
-        {"EMBEDDING_API_BASE": "https://embeddings.example.test:9000"},
-    ],
-    ids=("semantic-disabled", "explicit-port-9000"),
-)
-def test_embedding_guard_only_applies_when_embeddings_would_run(
-    env_overrides: dict[str, str],
-) -> None:
-    arguments = [
-        "--set-string",
-        "outboxWorker.env.EMBEDDING_API_KEY=placeholder-key",
-    ]
-    for key, value in env_overrides.items():
-        arguments.extend(("--set-string", f"outboxWorker.env.{key}={value}"))
-    if "EMBEDDING_API_BASE" in env_overrides:
-        result = _render(
-            *arguments,
-            "--set-json",
-            f'networkPolicy.outboxWorkerHTTPSEgress.egressCIDRs=["{TEST_NET_CIDR}"]',
-        )
-        _assert_fails(result, "must use TCP 443")
-    else:
-        _rendered(*arguments)
-
-
-def test_embedding_key_without_outbox_worker_needs_no_cidrs() -> None:
-    _rendered(
-        "--set-string",
-        "outboxWorker.env.EMBEDDING_API_KEY=placeholder-key",
-        "--set",
-        "outboxWorker.enabled=false",
-    )
-
-
-def test_in_cluster_embedding_base_fails_closed_without_a_peer() -> None:
-    _assert_fails(
-        _render(
-            "--set-string",
-            "outboxWorker.env.EMBEDDING_API_KEY=placeholder-key",
-            "--set-string",
-            "outboxWorker.env.EMBEDDING_API_BASE=http://embeddings:8080",
-        ),
-        "names an in-cluster service, but this chart has no NetworkPolicy peer",
-    )
-
-
 RELEASE_SCOPED_COMPONENTS = {
     "backend",
     "gateway",
@@ -477,7 +409,6 @@ def _deploy_environment(**overrides: str) -> dict[str, str]:
         "FILE_PROCESSOR_IMAGE_DIGEST": _DIGEST,
         "WS_HUB_IMAGE_DIGEST": _DIGEST,
         "DEPLOYMENT_URL": "https://university.staging.example.org",
-        "CWV_EXPORT_OIDC_SUBJECT": "repo:example/university:environment:staging",
         "FRONTEND_HOST": "university.staging.example.org",
         "API_HOST": "api.university.staging.example.org",
         "TLS_SECRET_NAME": _TLS_RESOURCE_NAME,

@@ -80,7 +80,7 @@ export const EventsList = ({
   // The sentinel exists only off the My tab, so a tab change re-binds the observer.
   useEffect(() => {
     const sentinel = sentinelRef.current
-    if (!sentinel || !hasNextPage || isFetchingNextPage) return
+    if (!sentinel || !hasNextPage || isFetchingNextPage || queryError) return
 
     const observer = new IntersectionObserver(
       ([entry]) => {
@@ -93,7 +93,7 @@ export const EventsList = ({
 
     observer.observe(sentinel)
     return () => observer.disconnect()
-  }, [tab, hasNextPage, isFetchingNextPage, fetchNextPage])
+  }, [tab, hasNextPage, isFetchingNextPage, queryError, fetchNextPage])
 
   const handleRetry = useCallback(() => (onRetry ?? refreshEvents)(), [onRetry, refreshEvents])
 

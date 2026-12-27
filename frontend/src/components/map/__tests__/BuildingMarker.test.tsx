@@ -251,8 +251,14 @@ describe("BuildingMarker", () => {
     expect(document.querySelector(".map-pin-icon")).toHaveStyle({ top: "10px" })
 
     expect(
+      markerMocks.translationCalls.find(({ key }) => key === "tooltip.floors")?.options
+    ).toEqual({ count: BUILDING.floorCount })
+    expect(
+      markerMocks.translationCalls.find(({ key }) => key === "sidebar.roomCount")?.options
+    ).toEqual({ count: 2 })
+    expect(
       markerMocks.translationCalls.find(({ key }) => key === "a11y.building")?.options
-    ).toEqual({ name: BUILDING.name, floors: BUILDING.floorCount, rooms: 2 })
+    ).toEqual({ name: BUILDING.name, floors: "tooltip.floors", rooms: "sidebar.roomCount" })
 
     const badge = screen.getByText("2")
     expect(badge).toHaveClass("map-event-badge")

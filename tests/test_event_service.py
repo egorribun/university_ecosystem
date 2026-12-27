@@ -14,7 +14,6 @@ from app.schemas.dtos.event import (
     EventSearchResultDTO,
 )
 from app.services.event_service import EventService
-from app.services.vector_service import SemanticSearchUnavailableError
 
 
 @pytest.fixture
@@ -31,11 +30,6 @@ def mock_repo():
 
 
 @pytest.fixture
-def mock_vector_service():
-    return AsyncMock()
-
-
-@pytest.fixture
 def mock_uow(mock_repo):
     uow = AsyncMock()
     uow.events = mock_repo
@@ -49,8 +43,8 @@ def mock_uow(mock_repo):
 
 
 @pytest.fixture
-def event_service(mock_uow, mock_vector_service):
-    return EventService(uow=mock_uow, vector_service=mock_vector_service)
+def event_service(mock_uow):
+    return EventService(uow=mock_uow)
 
 
 def create_mock_event(event_id=None):
@@ -79,38 +73,18 @@ def create_mock_event(event_id=None):
 
 
 @pytest.mark.asyncio
-async def test_get_events(event_service, mock_repo, mock_vector_service):
-    mock_vector_service.get_embedding.return_value = [0.1, 0.2, 0.3]
+async def test_get_events(event_service, mock_repo):
     mock_repo.search_events.return_value = []
 
     await event_service.get_events(search="test")
 
-    mock_vector_service.get_embedding.assert_awaited_once_with("test")
     mock_repo.search_events.assert_awaited_once()
     kwargs = mock_repo.search_events.call_args.kwargs
     assert kwargs["search_query"] == "test"
-    assert kwargs["query_embedding"] == [0.1, 0.2, 0.3]
 
 
 @pytest.mark.asyncio
-async def test_get_events_keeps_text_search_when_semantic_search_is_unavailable(
-    event_service, mock_repo, mock_vector_service
-):
-    mock_vector_service.get_embedding.side_effect = SemanticSearchUnavailableError(
-        "provider detail must not escape the text-search path"
-    )
-
-    await event_service.get_events(search="campus policy")
-
-    kwargs = mock_repo.search_events.await_args.kwargs
-    assert kwargs["search_query"] == "campus policy"
-    assert kwargs["query_embedding"] is None
-
-
-@pytest.mark.asyncio
-async def test_get_events_issue_token_fails(
-    event_service, mock_repo, mock_vector_service
-):
+async def test_get_events_issue_token_fails(event_service, mock_repo):
     user_id = uuid4()
     mock_event = create_mock_event()
     mock_dto = EventDTO(
@@ -200,7 +174,7 @@ async def test_update_event(event_service, mock_uow, mock_repo):
     update_data = schemas.EventUpdate(title="Updated Title")
 
     mock_event = create_mock_event(event_id)
-    mock_repo.get.return_value = mock_event
+    mock_repo.get_for_edit.return_value = mock_event
 
     updated_event = create_mock_event(event_id)
     updated_event.title = "Updated Title"
@@ -208,7 +182,7 @@ async def test_update_event(event_service, mock_uow, mock_repo):
 
     result = await event_service.update_event(event_id, update_data)
 
-    mock_repo.get.assert_awaited_once_with(event_id)
+    mock_repo.get_for_edit.assert_awaited_once_with(event_id)
     mock_repo.update.assert_awaited_once()
     mock_uow.commit.assert_awaited_once()
     assert result == updated_event
@@ -218,7 +192,7 @@ async def test_update_event(event_service, mock_uow, mock_repo):
 async def test_update_event_invalid_time(event_service, mock_repo):
     event_id = uuid4()
     mock_event = create_mock_event(event_id)
-    mock_repo.get.return_value = mock_event
+    mock_repo.get_for_edit.return_value = mock_event
 
     update_data = schemas.EventUpdate.model_construct(
         starts_at=mock_event.starts_at,
@@ -230,7 +204,7 @@ async def test_update_event_invalid_time(event_service, mock_repo):
 
 @pytest.mark.asyncio
 async def test_update_event_not_found(event_service, mock_repo):
-    mock_repo.get.return_value = None
+    mock_repo.get_for_edit.return_value = None
     update_data = schemas.EventUpdate(title="New")
 
     from app.core.exceptions.domain import EntityNotFound
@@ -1072,7 +1046,7 @@ def _scheduled(mock_repo, starts_at, ends_at):
     event = create_mock_event()
     event.starts_at = starts_at
     event.ends_at = ends_at
-    mock_repo.get.return_value = event
+    mock_repo.get_for_edit.return_value = event
     mock_repo.update.return_value = event
     return event
 
@@ -1128,7 +1102,7 @@ async def test_update_of_a_missing_event_names_it(event_service, mock_repo):
     from app.core.exceptions.domain import EntityNotFound
 
     event_id = uuid4()
-    mock_repo.get.return_value = None
+    mock_repo.get_for_edit.return_value = None
 
     with pytest.raises(EntityNotFound) as exc_info:
         await event_service.update_event(event_id, schemas.EventUpdate(title="New"))

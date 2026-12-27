@@ -27,10 +27,6 @@ func TestEmpirical_Gateway_AltSvcAndIngress(t *testing.T) {
 			w.WriteHeader(http.StatusOK)
 			//nolint:errcheck
 			_, _ = w.Write([]byte("ws-upgraded"))
-		case "/webtransport":
-			w.WriteHeader(http.StatusOK)
-			//nolint:errcheck
-			_, _ = w.Write([]byte("wt-upgraded"))
 		default:
 			http.NotFound(w, r)
 		}

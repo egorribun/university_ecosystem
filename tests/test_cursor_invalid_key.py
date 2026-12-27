@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from httpx import AsyncClient
+from sqlalchemy.ext.asyncio import AsyncSession
 
 import app.models as models
 from app.api import news as news_api
@@ -15,7 +16,11 @@ from app.main import app
 from app.repositories.event_repository import EventRepository
 from app.repositories.news_repository import NewsRepository
 from app.services.event_service import InvalidEventsCursor
-from app.utils.pagination import InvalidCursorError, encode_datetime_cursor
+from app.utils.pagination import (
+    InvalidCursorError,
+    encode_datetime_cursor,
+    encode_ranked_datetime_cursor,
+)
 from tests.conftest import install_dishka_override
 
 _WHEN = datetime(2030, 1, 1, tzinfo=UTC)
@@ -33,14 +38,6 @@ async def test_news_repository_rejects_a_non_uuid_cursor_id(raw_id: str) -> None
 
     with pytest.raises(InvalidCursorError):
         await repository.list_news(limit=5, cursor=(_WHEN, raw_id))
-
-
-@pytest.mark.asyncio
-async def test_news_repository_rejects_a_non_uuid_ranked_cursor_id() -> None:
-    repository = NewsRepository(AsyncMock())
-
-    with pytest.raises(InvalidCursorError):
-        await repository.list_news(limit=5, cursor=(_WHEN, "abc", None))
 
 
 @pytest.mark.asyncio
@@ -72,6 +69,31 @@ async def test_news_repository_keeps_accepting_a_valid_cursor_id() -> None:
     )
 
     assert rows == []
+
+
+@pytest.mark.asyncio
+async def test_news_list_reads_a_cursor_with_a_relevance_score_by_time_and_id(
+    async_client: AsyncClient, db_session: AsyncSession
+) -> None:
+    """The news list never ranks; a three-part cursor is not an error there."""
+    older = models.News(
+        title="Older", content="Body", created_at=_WHEN - timedelta(days=1)
+    )
+    anchor = models.News(title="Anchor", content="Body", created_at=_WHEN)
+    db_session.add_all([older, anchor])
+    await db_session.commit()
+
+    cursor = encode_ranked_datetime_cursor(_WHEN, str(anchor.id), 0.25)
+    page = await async_client.get("/news", params={"cursor": cursor})
+    assert page.status_code == 200
+    assert [item["id"] for item in page.json()["items"]] == [str(older.id)]
+
+    foreign = encode_ranked_datetime_cursor(_WHEN, "not-a-uuid", None)
+    refused = await async_client.get(
+        "/news", params={"cursor": foreign}, headers={"Accept-Language": "en"}
+    )
+    assert refused.status_code == 400
+    assert refused.json()["detail"] == "Invalid pagination cursor"
 
 
 @pytest.mark.asyncio

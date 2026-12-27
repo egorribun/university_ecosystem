@@ -81,7 +81,11 @@ export function BuildingMarker({
   const Icon = getPrimaryIcon(building.tags)
 
   const roomCount = building.floors.reduce((sum, f) => sum + f.rooms.length, 0)
-  const pinLabelValues = { name: building.name, floors: building.floorCount, rooms: roomCount }
+  const pinLabelValues = {
+    name: building.name,
+    floors: t("tooltip.floors", { count: building.floorCount }),
+    rooms: t("sidebar.roomCount", { count: roomCount }),
+  }
 
   return (
     <>

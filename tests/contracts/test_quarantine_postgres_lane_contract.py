@@ -37,6 +37,8 @@ def test_quarantine_concurrency_cases_fail_closed_outside_postgresql() -> None:
         "test_independent_workers_cannot_overbook_one_storage_scope",
         "test_pending_reservation_survives_absence_observation_and_late_put",
         "test_quarantine_ledger_baseline_has_complete_irreversible_schema",
+        "test_inventory_never_drops_a_charge_over_a_repeated_reservation_id",
+        "test_inventory_skips_an_object_that_is_already_charged",
     }
     markers = [
         node.value

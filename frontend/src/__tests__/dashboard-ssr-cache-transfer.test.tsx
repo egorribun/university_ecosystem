@@ -124,9 +124,12 @@ vi.mock("@/contexts/AppShellContext", () => ({
 
 import { queryClient as browserQueryClient, setQueryCacheIdentity } from "@/app/queryClient"
 import Dashboard from "@/pages/Dashboard"
-import { dashboardEventsQueryKey } from "@/hooks/useDashboardEvents"
-import { dashboardStoriesQueryKey } from "@/hooks/useDashboardStories"
+import { createDashboardEventsQueryKey } from "@/hooks/useDashboardEvents"
+import { createDashboardStoriesQueryKey } from "@/hooks/useDashboardStories"
 import { getRouter, type RouterContext } from "../router"
+
+const dashboardEventsQueryKey = createDashboardEventsQueryKey("ru")
+const dashboardStoriesQueryKey = createDashboardStoriesQueryKey("ru")
 
 type SsrAuthGetter = (() => RouterContext["auth"] | undefined) | undefined
 
@@ -166,7 +169,6 @@ const storyPayload = [
     published_at: "2026-10-01T00:00:00.000Z",
     short_text: "Public preview",
     title: "Public story",
-    cover_url: null,
     cover_url_optimized: "https://images.example/public-story.webp",
     cta_url: "https://app.example/stories/public-story",
     created_by: "private-story-owner",
@@ -319,7 +321,6 @@ describe("Dashboard SSR query transfer", () => {
         published_at: "2026-10-01T00:00:00.000Z",
         short_text: "Public preview",
         title: "Public story",
-        cover_url: null,
         cover_url_optimized: "https://images.example/public-story.webp",
         cta_url: "https://app.example/stories/public-story",
       },
