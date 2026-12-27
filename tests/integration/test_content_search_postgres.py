@@ -18,9 +18,11 @@ from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 
 from app.core.db.listeners import register_tenant_listeners
 from app.core.tenant import set_current_tenant
+from app.models import News
 from app.repositories.event_repository import EventRepository
 from app.repositories.news_repository import NewsRepository
 from app.repositories.text_search import MARK_CLOSE, MARK_OPEN, SearchHit
+from app.schemas.news import NewsCreate
 from tests.fixtures import owned_baseline_postgres as owned
 from tests.fixtures.rls_runtime_role import (
     RUNTIME_ROLE_FLAGS_QUERY,
@@ -416,3 +418,45 @@ async def test_searches_of_many_words_are_answered(
     # The events page has no limit and needs every word.
     listed = await events.search_events(search_query="лекция " * 3000)
     assert {row.event.id for row in listed} == {_id(11), _id(12)}
+
+
+def _different_words(length: int, last: str) -> str:
+    """A text of exactly ``length`` characters in which no word repeats."""
+    words: list[str] = []
+    size = len(last)
+    number = 0
+    while size + len(f"ы{number} ") <= length:
+        words.append(f"ы{number}")
+        size += len(words[-1]) + 1
+        number += 1
+    return " ".join([*words, last]).ljust(length)
+
+
+async def test_the_longest_news_text_is_saved_and_found_to_its_end(
+    session_of: Callable[..., AsyncSession],
+) -> None:
+    accepted = NewsCreate(
+        title="Самая длинная",
+        content=_different_words(50_000, "хвострусский"),
+        content_en=_different_words(50_000, "tailenglish"),
+    )
+    db = session_of()
+    db.add(News(id=_id(90), **accepted.model_dump()))
+    await db.flush()
+
+    assert await _news(db, "хвострусский") == [90]
+    assert await _news(db, "tailenglish") == [90]
+    await db.rollback()
+
+
+async def test_a_text_over_the_search_limit_is_still_saved(
+    session_of: Callable[..., AsyncSession],
+) -> None:
+    # A row no request can write: more different words than one vector holds.
+    huge = _different_words(1_600_000, "последнее")
+    db = session_of()
+    db.add(News(id=_id(91), title="Архив", content=huge))
+    await db.flush()
+
+    assert await _news(db, "ы7") == [91]
+    await db.rollback()

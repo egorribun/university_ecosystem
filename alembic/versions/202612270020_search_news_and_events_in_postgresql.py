@@ -53,6 +53,9 @@ _EVENT_WORDS_BEFORE = (
     "coalesce(about, '') || ' ' || coalesce(about_en, ''))"
 )
 
+# One vector holds 1 MB of words and a longer text would fail the save. The API
+# accepts 50,000 characters, all of them searched; an older, longer row keeps
+# its beginning searchable.
 _CREATE_NEWS_WORDS = """CREATE OR REPLACE FUNCTION public.ue_news_search_vector()
 RETURNS trigger LANGUAGE plpgsql AS $words$
 BEGIN
@@ -62,9 +65,9 @@ BEGIN
     setweight(to_tsvector('russian'::regconfig,
       translate(coalesce(NEW.title_en, ''), 'ёЁ-', 'еЕ ')), 'A') ||
     setweight(to_tsvector('russian'::regconfig,
-      translate(coalesce(NEW.content, ''), 'ёЁ-', 'еЕ ')), 'B') ||
+      translate(left(coalesce(NEW.content, ''), 50000), 'ёЁ-', 'еЕ ')), 'B') ||
     setweight(to_tsvector('russian'::regconfig,
-      translate(coalesce(NEW.content_en, ''), 'ёЁ-', 'еЕ ')), 'B');
+      translate(left(coalesce(NEW.content_en, ''), 50000), 'ёЁ-', 'еЕ ')), 'B');
   RETURN NEW;
 END
 $words$"""
