@@ -278,7 +278,10 @@ class NatsTaskBroker:
                 )
                 if initial_handshake and permanent_protocol_error:
                     raise exc
-                _logger.warning("NATS connection event: %s", exc)
+                # Only the class: the text of a client error can name a server
+                # address. An error of a subscription handler arrives while it
+                # is handled, so the log processor names a database error.
+                _logger.warning("NATS connection event: %s", type(exc).__name__)
 
             try:
                 async with asyncio.timeout_at(deadline):

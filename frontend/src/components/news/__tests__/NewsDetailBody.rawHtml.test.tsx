@@ -270,4 +270,69 @@ describe("NewsDetailBody raw inline HTML handling", () => {
     expect(container.textContent).not.toContain("<div>")
     expect(container.textContent).not.toContain("<b>")
   })
+
+  it("sanitizes each nested raw tag once, not once more for every tag around it", () => {
+    const depth = 100
+    // The titles make every tag a source of its own.
+    const opening = Array.from({ length: depth }, (_, level) => `<b title="${level}">`).join("")
+    const { container } = render(
+      <NewsDetailBody content={`# Article\n\n${opening}<br>deep${"</b>".repeat(depth)}`} />
+    )
+
+    // Every <b> and the <br> inside the innermost one.
+    expect(sanitizeArticleFragment).toHaveBeenCalledTimes(depth + 1)
+    expect(container.querySelector(`p > ${Array(depth).fill("b").join(" > ")} > br`)).not.toBeNull()
+    expect(screen.getByText("deep")).toBeInTheDocument()
+  })
+
+  it("removes unsafe elements and attributes at every level of nested raw tags", () => {
+    const { container } = render(
+      <NewsDetailBody
+        content={[
+          "# Article",
+          "",
+          '<b onclick="x()"><i><a href="javascript:alert(1)">link <img src="/p.png" onerror="x()">' +
+            '<span onmouseover="x()">span</span><script>hidden</script></a></i></b>',
+        ].join("\n")}
+      />
+    )
+
+    expect(container.querySelector("p > b > i > a > img")).toHaveAttribute("src", "/p.png")
+    expect(container.querySelector("p > b > i > a")).not.toHaveAttribute("href")
+    expect(container.querySelector("script, span")).toBeNull()
+    const attributes = [...container.querySelectorAll("p, p *")].flatMap((element) =>
+      element.getAttributeNames()
+    )
+    expect(attributes.filter((name) => name.startsWith("on"))).toEqual([])
+    expect(screen.getByText(/span/)).toBeInTheDocument()
+    expect(screen.queryByText(/hidden/)).not.toBeInTheDocument()
+  })
+})
+
+/** How often the raw token "<b>" is read while the article with `body` renders. */
+const tagReads = (body: string): number => {
+  const exec = RegExp.prototype.exec
+  let reads = 0
+  const spy = vi.spyOn(RegExp.prototype, "exec").mockImplementation(function (
+    this: RegExp,
+    text: string
+  ) {
+    if (text === "<b>") reads += 1
+    return exec.call(this, text)
+  })
+  try {
+    render(<NewsDetailBody content={`# Article\n\n${body}`} />).unmount()
+  } finally {
+    spy.mockRestore()
+  }
+  return reads
+}
+
+describe("NewsDetailBody with many raw tags in one paragraph", () => {
+  it.each([
+    ["never closed", (size: number) => "<b>w ".repeat(size)],
+    ["nested", (size: number) => "<b>".repeat(size) + "w" + "</b>".repeat(size)],
+  ])("reads each tag a few times, not once per earlier tag, when %s", (_shape, body) => {
+    expect(tagReads(body(200))).toBeLessThanOrEqual(2.5 * tagReads(body(100)))
+  })
 })

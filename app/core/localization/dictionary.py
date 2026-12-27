@@ -426,6 +426,12 @@ TRANSLATIONS: Mapping[str, Mapping[str, str]] = {
         "ru": "Пароль слишком простой. Используйте более сложный пароль.",
         "en": "Password is too weak. Use a stronger password.",
     },
+    "errors.auth.password_policy_strength_unavailable": {
+        "ru": "Не удалось проверить надёжность пароля. Попробуйте другой пароль.",
+        "en": (
+            "The password strength could not be checked. Please try another password."
+        ),
+    },
     "errors.auth.password_policy_compromised": {
         "ru": "Пароль был обнаружен в утечках данных. Выберите другой пароль.",
         "en": (
@@ -483,12 +489,12 @@ TRANSLATIONS: Mapping[str, Mapping[str, str]] = {
         "en": "Group name is required",
     },
     "errors.chat.group_too_few_members": {
-        "ru": "В группе должно быть не менее 3 участников",
-        "en": "A group needs at least 3 members",
+        "ru": "Участников в группе должно быть не менее {min_members}",
+        "en": "A group needs at least {min_members} members",
     },
     "errors.chat.group_too_many_members": {
-        "ru": "В группе не может быть более 100 участников",
-        "en": "A group cannot exceed 100 members",
+        "ru": "Участников в группе не может быть более {max_members}",
+        "en": "A group cannot exceed {max_members} members",
     },
     "errors.chat.not_a_group": {
         "ru": "Это действие доступно только в групповых чатах",

@@ -194,25 +194,58 @@ test("Activity live acceptance uses the seeded student and actual summary payloa
     participationEvents: 1,
   })
 
-  const format = (translations) => [
-    renderLabel(translations.ringAttendance, { value: Math.round(metrics.attendancePercent) }),
-    renderLabel(translations.ringGrades, {
-      value: metrics.gradeAverage.toFixed(1),
-      max: metrics.gradeScale === "100" ? 100 : 5,
-    }),
-    renderLabel(translations.ringParticipation, { value: metrics.participationEvents }),
-  ]
-  assert.equal(helpers.ringLabelsMatchSummary(format(enLabels), metrics), true)
-  assert.equal(helpers.ringLabelsMatchSummary(format(ruLabels), metrics), true)
+  const format = (translations, language, values = metrics) => {
+    const form = new Intl.PluralRules(language).select(values.participationEvents)
+    return [
+      renderLabel(translations.ringAttendance, { value: Math.round(values.attendancePercent) }),
+      renderLabel(translations.ringGrades, {
+        value: values.gradeAverage.toFixed(1),
+        max: values.gradeScale === "100" ? 100 : 5,
+      }),
+      renderLabel(translations[`ringParticipation_${form}`], {
+        value: values.participationEvents,
+      }),
+    ]
+  }
+  assert.equal(helpers.ringLabelsMatchSummary(format(enLabels, "en"), metrics), true)
+  assert.equal(helpers.ringLabelsMatchSummary(format(ruLabels, "ru"), metrics), true)
 
-  const wrongAttendance = format(enLabels)
+  // Each count has exactly one correct noun per language.
+  for (const [events, englishNoun, russianNoun] of [
+    [0, "events", "событий"],
+    [1, "event", "событие"],
+    [2, "events", "события"],
+    [5, "events", "событий"],
+    [11, "events", "событий"],
+    [21, "events", "событие"],
+    [22, "events", "события"],
+  ]) {
+    const counted = { ...metrics, participationEvents: events }
+    const english = format(enLabels, "en", counted)
+    const russian = format(ruLabels, "ru", counted)
+    assert.equal(english[2], `Participation count showing ${events} ${englishNoun}`)
+    assert.equal(russian[2], `Счётчик участия: ${events} ${russianNoun}`)
+    assert.equal(helpers.ringLabelsMatchSummary(english, counted), true)
+    assert.equal(helpers.ringLabelsMatchSummary(russian, counted), true)
+    for (const [labels, prefix, noun, nouns] of [
+      [english, "Participation count showing", englishNoun, ["event", "events"]],
+      [russian, "Счётчик участия:", russianNoun, ["событие", "события", "событий"]],
+    ]) {
+      for (const wrong of nouns.filter((candidate) => candidate !== noun)) {
+        const wrongForm = [labels[0], labels[1], `${prefix} ${events} ${wrong}`]
+        assert.equal(helpers.ringLabelsMatchSummary(wrongForm, counted), false)
+      }
+    }
+  }
+
+  const wrongAttendance = format(enLabels, "en")
   wrongAttendance[0] = renderLabel(enLabels.ringAttendance, { value: 100 })
   assert.equal(helpers.ringLabelsMatchSummary(wrongAttendance, metrics), false)
-  const wrongGradeMax = format(enLabels)
+  const wrongGradeMax = format(enLabels, "en")
   wrongGradeMax[1] = renderLabel(enLabels.ringGrades, { value: "3.0", max: 100 })
   assert.equal(helpers.ringLabelsMatchSummary(wrongGradeMax, metrics), false)
-  const wrongParticipation = format(enLabels)
-  wrongParticipation[2] = renderLabel(enLabels.ringParticipation, { value: 10 })
+  const wrongParticipation = format(enLabels, "en")
+  wrongParticipation[2] = renderLabel(enLabels.ringParticipation_other, { value: 10 })
   assert.equal(helpers.ringLabelsMatchSummary(wrongParticipation, metrics), false)
 
   const invalidPayloads = [
