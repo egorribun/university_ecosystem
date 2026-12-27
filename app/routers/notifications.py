@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import uuid
+from collections import defaultdict
 from datetime import UTC, datetime
 from hashlib import sha256
 from typing import Annotated, Any
@@ -63,6 +64,7 @@ from app.services.push_topics import (
     sort_topics,
     synchronize_user_topics,
 )
+from app.services.recipient_language import subscription_languages
 from app.services.webpush import (
     ANNOUNCEMENT_KEY,
     WebPushResult,
@@ -870,21 +872,17 @@ async def send_test(
 
     normalized_topic = normalize_topic(payload.topic if payload else None) or "system"
     base_url = payload.url if payload and payload.url else settings.app_base_url_clean
-    title = (
+    typed_title = (
         payload.title
         if payload and "title" in payload.model_fields_set and payload.title
-        else translate("notifications.push.test.title_default", locale=locale)
+        else None
     )
-    body = (
+    typed_body = (
         payload.body
         if payload and "body" in payload.model_fields_set and payload.body
-        else translate("notifications.push.test.body_default", locale=locale)
+        else None
     )
-    message: dict[str, Any] = {
-        "title": title,
-        "body": body,
-        "url": base_url,
-    }
+    message: dict[str, Any] = {"url": base_url}
     message["topic"] = normalized_topic
 
     optional_fields = ("tag", "badge", "ttl", "urgency", "actions", "data")
@@ -898,17 +896,37 @@ async def send_test(
                     ]
                 else:
                     message[field] = value
-    _mark_announcement(message)
 
-    results = await deliver_and_process_push_results(
-        subscriptions,
-        message,
-        topic=normalized_topic,
-        concurrency=20,
-        # Keep the router-level dependency injectable for focused tests and
-        # preserve the shared push fan-out implementation.
-        deliverer=deliver_push_to_subscriptions,
-    )
+    # A typed text goes out as typed; a default one in the reader's language,
+    # or in the administrator's where that is not known.
+    languages: dict[uuid.UUID, str] = {}
+    if not (typed_title and typed_body):
+        languages = await subscription_languages(db, subscriptions)
+    browsers_by_language: defaultdict[str, list[PushSubscription]] = defaultdict(list)
+    for subscription in subscriptions:
+        browsers_by_language[languages.get(subscription.id, locale)].append(
+            subscription
+        )
+
+    results: list[WebPushResult] = []
+    for language, browsers in browsers_by_language.items():
+        localized: dict[str, Any] = {
+            **message,
+            "title": typed_title
+            or translate("notifications.push.test.title_default", locale=language),
+            "body": typed_body
+            or translate("notifications.push.test.body_default", locale=language),
+        }
+        _mark_announcement(localized)
+        results += await deliver_and_process_push_results(
+            browsers,
+            localized,
+            topic=normalized_topic,
+            concurrency=20,
+            # Keep the router-level dependency injectable for focused tests and
+            # preserve the shared push fan-out implementation.
+            deliverer=deliver_push_to_subscriptions,
+        )
     summary = _aggregate_results(
         results,
         failure_detail=translate("notifications.push.test_failure", locale=locale),

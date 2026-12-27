@@ -439,7 +439,7 @@ async def test_api_027_push_test_request_resolves_locale_defaults_at_runtime(
     monkeypatch.setattr(push_router, "deliver_and_process_push_results", _fake_deliver)
     uid = uuid.uuid4()
     fake_user = SimpleNamespace(id=uid, preferred_locale="ru")
-    fake_sub = SimpleNamespace(id=uuid.uuid4(), user_id=uid)
+    fake_sub = SimpleNamespace(id=uuid.uuid4(), user_id=uid, session_id=None)
     db = MagicMock()
     db.get = AsyncMock(return_value=fake_user)
     exec_res = MagicMock()

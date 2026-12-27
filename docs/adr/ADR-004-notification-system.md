@@ -48,6 +48,21 @@ an ended sign-in a click leads to the sign-in page and then to the named
 section, or to the start page if the address could name a chat or a person. A
 normal sign-out removes the subscription, so nothing is sent afterwards.
 
+### Language of a push
+No setting names a person's language. A push is written in the language of the
+sign-in that registered the browser (`active_sessions.accept_language` of
+`push_subscriptions.session_id`), else of the account's newest sign-in that
+named Russian or English. Where neither is known, the stored Russian text is
+sent, and a test push keeps the administrator's language. Signing in records
+the language, so one changed on the site applies from the next sign-in. The
+lookup reads a whole delivery batch at once, and only when the text also exists
+in another language.
+
+The language lives only as long as the sign-in row: a row is purged by the
+six-hourly cleanup once its access token has expired, so an account that has
+not signed in lately has no known language. A language that outlives the
+sign-in needs a stored column.
+
 ### Repository Pattern
 `NotificationRepository` provides:
 - `get_for_user()` with unread filtering
