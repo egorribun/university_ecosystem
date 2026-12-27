@@ -124,7 +124,7 @@ def test_verify_names_every_cut_chain(
     assert len(lines) == 3
 
 
-def test_verify_names_the_first_record_that_does_not_verify(
+def test_verify_names_the_record_that_does_not_verify(
     cli: _Cli, capsys: pytest.CaptureFixture[str]
 ) -> None:
     (event,) = cli.write("g-1")
@@ -140,7 +140,7 @@ def test_verify_names_the_first_record_that_does_not_verify(
 
     lines = capsys.readouterr().out.splitlines()
     assert lines[0].startswith(f"BROKEN chain at event {event.id}: ")
-    assert lines[1] == "Chains after the first broken record were not read."
+    assert lines[1].startswith("Chains: 1; ")
 
 
 def test_mark_marks_old_chains_and_names_the_ones_it_skips(

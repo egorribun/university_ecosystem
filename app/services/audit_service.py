@@ -1611,12 +1611,13 @@ class SecureAuditService:
             for event in batch:
                 chain = (event.aggregate_type, event.aggregate_id)
                 chains.setdefault(chain, []).append(event)
-                # What the writers count (_WRITTEN_WITH_MARK).
+                # A chained record whose signature scheme covers its metadata.
                 metadata = getattr(event, "metadata_", None)
                 if (
                     getattr(event, "hash", None) is not None
                     and isinstance(metadata, dict)
-                    and metadata.get(_HEAD_MARK_KEY) is not None
+                    and _DOMAIN_EVENT_SIGNATURE_VERSION_KEY in metadata
+                    and metadata.get(_HEAD_MARK_KEY)
                 ):
                     flagged[chain] = max(
                         flagged.get(chain, 0), event.sequence_number or 0

@@ -190,7 +190,7 @@ def test_a_cut_off_last_record_is_found(stand: _Stand) -> None:
     stand.remove_record("g-1", 3)
 
     report = stand.verify()
-    assert report.chain_failure is None
+    assert report.chain_failures == ()
     assert [problem.fault for problem in report.head_problems] == [
         AuditHeadFault.SHORTENED
     ]
