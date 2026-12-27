@@ -9,6 +9,8 @@ export interface MessengerContextType {
   unreadCount: number
   presenceMap: Record<string, { active: boolean; last_seen_at: string | null }>
   isConnected: boolean
+  /** The server turned this tab away because too many are connected. */
+  tooManyTabs?: boolean
   /** Confirmed membership only; replay catch-up may still be in progress. */
   admittedRoom?: string | null
   sendTyping: (chatId: string) => void
