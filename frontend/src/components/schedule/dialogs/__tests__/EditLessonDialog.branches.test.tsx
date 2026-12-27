@@ -108,6 +108,11 @@ const AWARE_ROW: Lesson = {
   end_time: "1970-01-05T10:30:00Z",
 }
 
+/** The body as the server reads it: JSON drops the fields left undefined. */
+const sent = (payload: object) => JSON.parse(JSON.stringify(payload)) as Record<string, unknown>
+
+const patchedBody = () => sent((apiMocks.patch.mock.calls.at(-1) as unknown as [string, object])[1])
+
 const RESPONSE_ROW_UPDATE = {
   subject: "Линейная алгебра",
   teacher: "Иванова Е.А.",
@@ -299,14 +304,14 @@ describe("EditLessonDialog — branches", () => {
     const props = makeBaseProps()
     renderDialog(props)
 
+    await user.type(screen.getByLabelText("schedule:form.subject"), " II")
     await user.click(screen.getByRole("button", { name: "common:buttons.save" }))
 
     await waitFor(() => expect(apiMocks.patch).toHaveBeenCalledTimes(1))
     expect(apiMocks.patch).toHaveBeenCalledWith(
       "/schedule/l1",
       expect.objectContaining({
-        subject: "Линейная алгебра",
-        lesson_type: "lecture",
+        subject: "Линейная алгебра II",
       })
     )
     // Optimistic update applied + refresh fired on success.
@@ -324,13 +329,51 @@ describe("EditLessonDialog — branches", () => {
     expect(logError).not.toHaveBeenCalled()
   })
 
-  it("builds the PATCH body from the edited fields only", () => {
-    expect(buildLessonUpdatePayload(RESPONSE_ROW, "lecture")).toEqual(RESPONSE_ROW_UPDATE)
-    expect(buildLessonUpdatePayload({ ...RESPONSE_ROW, room: null }, "practice")).toEqual({
-      ...RESPONSE_ROW_UPDATE,
-      room: null,
-      lesson_type: "practice",
-    })
+  it("builds every editable field when there is no opening lesson to compare with", () => {
+    expect(buildLessonUpdatePayload(RESPONSE_ROW, "lecture")).toStrictEqual(RESPONSE_ROW_UPDATE)
+    expect(buildLessonUpdatePayload(RESPONSE_ROW, "lecture", null)).toStrictEqual(
+      RESPONSE_ROW_UPDATE
+    )
+  })
+
+  it("leaves every untouched field out of the PATCH body", () => {
+    expect(sent(buildLessonUpdatePayload(RESPONSE_ROW, "lecture", RESPONSE_ROW))).toStrictEqual({})
+    // A field without a value shows as empty: typing and erasing changes nothing.
+    expect(
+      sent(
+        buildLessonUpdatePayload({ ...RESPONSE_ROW, teacher: "", room: "" }, "lecture", {
+          ...RESPONSE_ROW,
+          teacher: null,
+          room: null,
+        })
+      )
+    ).toStrictEqual({})
+    // The same wall time written back in another notation is no change.
+    expect(
+      sent(
+        buildLessonUpdatePayload(
+          { ...AWARE_ROW, start_time: "1970-01-05T09:00:00+00:00", end_time: "10:30" },
+          "lecture",
+          AWARE_ROW
+        )
+      )
+    ).toStrictEqual({})
+  })
+
+  it.each([
+    [{ subject: "Алгебра" }, { subject: "Алгебра" }],
+    [{ teacher: "" }, { teacher: "" }],
+    [{ room: null }, { room: null }],
+    [{ lesson_type: "practice" }, { lesson_type: "practice" }],
+    [{ start_time: "2026-01-15T08:30:00" }, { start_time: "2026-01-15T08:30:00" }],
+    [{ end_time: "2026-01-15T11:00:00" }, { end_time: "2026-01-15T11:00:00" }],
+    [{ parity: "odd" as const }, { parity: "odd" }],
+  ])("sends only the changed field of %o", (change, expected) => {
+    const edited = { ...RESPONSE_ROW, ...change }
+
+    expect(
+      sent(buildLessonUpdatePayload(edited, edited.lesson_type ?? "lecture", RESPONSE_ROW))
+    ).toStrictEqual(expected)
   })
 
   it("changes the teacher's account only of a lesson that is being edited", () => {
@@ -340,14 +383,12 @@ describe("EditLessonDialog — branches", () => {
 
   it("sends the teacher's account only when it was changed", () => {
     const linked = { ...RESPONSE_ROW, teacher_id: "t-1" }
-    expect(buildLessonUpdatePayload(linked, "lecture", linked)).toEqual(RESPONSE_ROW_UPDATE)
-    expect(buildLessonUpdatePayload(linked, "lecture", RESPONSE_ROW)).toEqual({
-      ...RESPONSE_ROW_UPDATE,
+    expect(sent(buildLessonUpdatePayload(linked, "lecture", linked))).toStrictEqual({})
+    expect(sent(buildLessonUpdatePayload(linked, "lecture", RESPONSE_ROW))).toStrictEqual({
       teacher_id: "t-1",
     })
     // Unlinking sends an explicit null.
-    expect(buildLessonUpdatePayload(RESPONSE_ROW, "lecture", linked)).toEqual({
-      ...RESPONSE_ROW_UPDATE,
+    expect(sent(buildLessonUpdatePayload(RESPONSE_ROW, "lecture", linked))).toStrictEqual({
       teacher_id: null,
     })
   })
@@ -363,13 +404,8 @@ describe("EditLessonDialog — branches", () => {
     expect(screen.getByLabelText("schedule:form.teacher")).toHaveValue("Ada Lovelace")
     await user.click(screen.getByRole("button", { name: "common:buttons.save" }))
 
-    await waitFor(() =>
-      expect(apiMocks.patch).toHaveBeenCalledWith("/schedule/l2", {
-        ...RESPONSE_ROW_UPDATE,
-        teacher: "Ada Lovelace",
-        teacher_id: null,
-      })
-    )
+    await waitFor(() => expect(apiMocks.patch).toHaveBeenCalledTimes(1))
+    expect(patchedBody()).toStrictEqual({ teacher: "Ada Lovelace", teacher_id: null })
   })
 
   it("never sends the row id, created_at or lesson_type_display of the selected lesson", async () => {
@@ -380,7 +416,8 @@ describe("EditLessonDialog — branches", () => {
     await user.click(screen.getByRole("button", { name: "common:buttons.save" }))
 
     await waitFor(() => expect(apiMocks.patch).toHaveBeenCalledTimes(1))
-    expect(apiMocks.patch).toHaveBeenCalledWith("/schedule/l2", RESPONSE_ROW_UPDATE)
+    expect((apiMocks.patch.mock.calls[0] as unknown[])[0]).toBe("/schedule/l2")
+    expect(patchedBody()).toStrictEqual({})
     const [, payload] = apiMocks.patch.mock.calls[0] as unknown as [string, object]
     for (const field of ["id", "created_at", "lesson_type_display", "weekday", "group_id"]) {
       expect(payload).not.toHaveProperty(field)
@@ -697,21 +734,13 @@ describe("EditLessonDialog — branches", () => {
   it.each([
     ["start_time", "schedule:form.startTime", "08:30"],
     ["end_time", "schedule:form.endTime", "11:00"],
-  ] as const)(
-    "sends both times timezone-aware after editing only %s",
-    async (field, label, value) => {
-      renderDialog(makeBaseProps(), AWARE_ROW)
-      fireEvent.change(screen.getByLabelText(label), { target: { value } })
-      fireEvent.submit(screen.getByRole("button", { name: "common:buttons.save" }).closest("form")!)
+  ] as const)("sends only the edited %s, timezone-aware", async (field, label, value) => {
+    renderDialog(makeBaseProps(), AWARE_ROW)
+    fireEvent.change(screen.getByLabelText(label), { target: { value } })
+    fireEvent.submit(screen.getByRole("button", { name: "common:buttons.save" }).closest("form")!)
 
-      await waitFor(() => expect(apiMocks.patch).toHaveBeenCalledTimes(1))
-      expect(apiMocks.patch).toHaveBeenCalledWith(
-        `/schedule/${AWARE_ROW.id}`,
-        expect.objectContaining({
-          start_time: field === "start_time" ? `1970-01-05T${value}:00Z` : AWARE_ROW.start_time,
-          end_time: field === "end_time" ? `1970-01-05T${value}:00Z` : AWARE_ROW.end_time,
-        })
-      )
-    }
-  )
+    await waitFor(() => expect(apiMocks.patch).toHaveBeenCalledTimes(1))
+    expect((apiMocks.patch.mock.calls[0] as unknown[])[0]).toBe(`/schedule/${AWARE_ROW.id}`)
+    expect(patchedBody()).toStrictEqual({ [field]: `1970-01-05T${value}:00Z` })
+  })
 })

@@ -28,6 +28,7 @@ def _request(*, cache: object | None = None, locale: str = "en") -> SimpleNamesp
         query_params={},
         headers={"Accept-Language": locale},
         app=SimpleNamespace(state=SimpleNamespace(cache=cache)),
+        is_disconnected=AsyncMock(return_value=False),
     )
 
 
@@ -228,7 +229,7 @@ async def test_update_news_success_and_missing_paths_invalidate_cache() -> None:
         )
     assert result == {"id": NEWS_ID}
     service.update_news.assert_awaited_once_with(
-        NEWS_ID, data, owner_user_id=uuid.UUID(int=1)
+        NEWS_ID, data, owner_user_id=uuid.UUID(int=1), if_match=None
     )
     bump.assert_awaited_once()
 

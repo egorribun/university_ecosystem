@@ -96,6 +96,27 @@ no right to create, edit, delete or read anything else.
 - Deleting or anonymising an account clears its links. An account that is no
   longer an active teacher gets no lessons from `GET /schedule/mine`.
 
+## Edits of news and events made at the same time
+
+Every news item and event carries `version`, a value that changes when one of
+the fields an editor can change changes. Likes, comments, registrations,
+attached files and background processing leave it alone, and every language of
+one record has the same value.
+
+`PATCH /api/v1/news/{id}` and `PATCH /api/v1/events/{event_id}` accept it back
+as a precondition: `If-Match: "<version>"`, the `version` member of the response
+body, not the `ETag` header of a `GET`.
+
+- The version is compared with the row locked for the update, so of two saves
+  made from one version exactly one is applied.
+- The other one answers `412 Precondition Failed` with a problem body of type
+  `https://api.university.edu/probs/edit-conflict`; nothing is changed. Read
+  the record again before deciding what to send.
+- A save that is sent again after its answer was lost answers 200 and writes
+  nothing when the record already holds every value it asks for.
+- Without `If-Match` the update is applied as before, so earlier clients keep
+  working.
+
 ## Request examples
 
 See [API examples](../API_EXAMPLES.md) for cookie-aware login, MFA, event,

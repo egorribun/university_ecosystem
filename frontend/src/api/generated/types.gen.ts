@@ -896,6 +896,10 @@ export type EventOut = {
    * Title En
    */
   title_en?: string | null
+  /**
+   * Version
+   */
+  version?: string | null
 }
 
 /**
@@ -1618,6 +1622,10 @@ export type NewsOut = {
    * Title En
    */
   title_en?: string | null
+  /**
+   * Version
+   */
+  version?: string | null
 }
 
 /**
@@ -5816,6 +5824,12 @@ export type GetEventApiV1EventsEventIdGetResponse =
 
 export type UpdateEventApiV1EventsEventIdPatchData = {
   body: EventUpdate
+  headers?: {
+    /**
+     * If-Match
+     */
+    "if-match"?: string | null
+  }
   path: {
     /**
      * Event Id
@@ -6414,6 +6428,12 @@ export type UpdateNewsApiV1NewsIdPatchData = {
    * Data
    */
   body?: NewsUpdate | null
+  headers?: {
+    /**
+     * If-Match
+     */
+    "if-match"?: string | null
+  }
   path: {
     /**
      * Id

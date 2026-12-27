@@ -339,7 +339,7 @@ and are not part of this inventory.
 | `ALLOWED_HOSTS` | Allowed hosts. Defined in `app/core/config/mixins/cors_settings.py`. | Empty |
 | `APP_BASE_URL` | Base of password-reset and email-change links, push click URLs and the CORS allow-list. Empty follows `FRONTEND_ORIGIN`. In staging/production an explicit value must be a public `https://` origin, so a copied development value stops the API at startup. `docker-compose.prod.yml` defaults it to `https://${PUBLIC_HOSTNAME}`. Defined in `app/core/config/mixins/cors_settings.py`. | Empty |
 | `CORS_ALLOW_CREDENTIALS` | CORS allow credentials. Defined in `app/core/config/mixins/cors_settings.py`. | `true` |
-| `CORS_ALLOW_HEADERS` | CORS allow headers. Defined in `app/core/config/mixins/cors_settings.py`. | `Accept,Accept-Language,Authorization,Content-Language,Content-Type,Origin,X-Requested-With,x-profile-cache-envelope` |
+| `CORS_ALLOW_HEADERS` | CORS allow headers. Defined in `app/core/config/mixins/cors_settings.py`. | `Accept,Accept-Language,Authorization,Content-Language,Content-Type,If-Match,Origin,X-Requested-With,x-profile-cache-envelope` |
 | `CORS_ALLOW_METHODS` | CORS allow methods. Defined in `app/core/config/mixins/cors_settings.py`. | `GET,POST,PUT,PATCH,DELETE,OPTIONS` |
 | `CORS_EXPOSE_HEADERS` | CORS expose headers. Defined in `app/core/config/mixins/cors_settings.py`. | Empty |
 | `FRONTEND_ORIGINS` | Frontend origins. Defined in `app/core/config/mixins/cors_settings.py`. | Empty |

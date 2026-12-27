@@ -82,6 +82,7 @@ describe("SearchDialog", () => {
   it("renders nothing until the Cmd/Ctrl+K shortcut opens it", () => {
     const { container } = render(<SearchDialog />)
     expect(container.firstChild).toBeNull()
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
 
     openDialog()
     expect(screen.getByRole("dialog", { name: "common:search.title" })).toBeInTheDocument()

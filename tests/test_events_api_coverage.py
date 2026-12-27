@@ -23,6 +23,7 @@ from tests.conftest import call_injected
 def request_mock():
     req = MagicMock(spec=Request)
     req.app.state.cache = MagicMock()
+    req.is_disconnected = AsyncMock(return_value=False)
     return req
 
 

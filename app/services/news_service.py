@@ -13,6 +13,7 @@ from app.schemas.dtos import (
     NewsListingDTO,
 )
 from app.services.news_media import canonical_news_image_key
+from app.utils.edit_version import edit_needs_write, edit_version
 
 logger = get_logger(__name__)
 
@@ -150,6 +151,7 @@ class NewsService:
         data: schemas.NewsUpdate,
         *,
         owner_user_id: uuid.UUID | None = None,
+        if_match: str | None = None,
     ) -> NewsDTO:
         async with self.uow:
             news = await self.repo.get_orm_for_update(news_id)
@@ -157,6 +159,13 @@ class NewsService:
                 raise ValueError("news_not_found")
 
             updates = data.model_dump(exclude_unset=True)
+            if not edit_needs_write(
+                news, schemas.NewsUpdate.model_fields, updates, if_match
+            ):
+                stored = NewsDTO.model_validate(news)
+                await self.uow.commit()  # Release the row lock.
+                return stored
+
             requested_image_url = updates.get("image_url")
             image_changed = (
                 "image_url" in updates and requested_image_url != news.image_url
@@ -273,6 +282,10 @@ class NewsService:
             else schemas.NewsOut.model_validate(record)
         )
         data = model_out.model_dump()
+        # An already serialized record holds localized text: keep its version.
+        data["version"] = model_out.version or edit_version(
+            model_out, schemas.NewsUpdate.model_fields
+        )
         normalized_locale = normalize_locale(locale)
 
         data["title"] = (
@@ -300,7 +313,9 @@ class NewsService:
     ) -> schemas.NewsOut:
         from app.core.localization import localized_text, normalize_locale
 
-        data = schemas.NewsOut.model_validate(listing.news).model_dump()
+        model_out = schemas.NewsOut.model_validate(listing.news)
+        data = model_out.model_dump()
+        data["version"] = edit_version(model_out, schemas.NewsUpdate.model_fields)
         normalized_locale = normalize_locale(locale)
 
         data["title"] = (

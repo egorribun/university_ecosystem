@@ -18,6 +18,7 @@ const article = {
   likes_count: 4,
   comments_count: 2,
   is_liked: false,
+  version: "v1",
 }
 
 const mocks = vi.hoisted(() => ({
@@ -244,11 +245,13 @@ vi.mock("@/components/news/NewsDetailNavigation", () => ({ NewsDetailNavigation:
 vi.mock("@/components/news/NewsDetailEditDialog", () => ({
   NewsDetailEditDialog: ({
     open,
+    initialData,
     onClose,
     onSuccess,
     onError,
   }: {
     open: boolean
+    initialData?: { version?: string | null }
     onClose?: () => void
     onSuccess?: (message: string) => void
     onError?: (message: string) => void
@@ -256,6 +259,7 @@ vi.mock("@/components/news/NewsDetailEditDialog", () => ({
     open ? (
       <div>
         <div>edit-dialog</div>
+        <span data-testid="edit-version">{initialData?.version ?? "none"}</span>
         <button onClick={onClose}>edit-close</button>
         <button onClick={() => onSuccess?.("edit-success")}>edit-success</button>
         <button onClick={() => onError?.("edit-error")}>edit-error</button>
@@ -747,6 +751,7 @@ describe("NewsDetail", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "edit" }))
     expect(screen.getByText("edit-dialog")).toBeInTheDocument()
+    expect(screen.getByTestId("edit-version")).toHaveTextContent("v1")
     fireEvent.click(screen.getByRole("button", { name: "edit-success" }))
     expect(screen.getByRole("alert")).toHaveTextContent("edit-success")
     expect(screen.getByRole("alert")).toHaveAttribute("data-severity", "success")

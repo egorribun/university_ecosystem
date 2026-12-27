@@ -259,6 +259,7 @@ async def update_news(
     service: FromDishka[NewsService],
     data: schemas.NewsUpdate | None = Body(default=None),
     user: models.User = Depends(get_current_admin_user_from_dishka),
+    if_match: Annotated[str | None, Header()] = None,
 ) -> schemas.NewsOut:
     locale = resolve_locale(request=request, user=user)
 
@@ -267,6 +268,7 @@ async def update_news(
             id,
             data or schemas.NewsUpdate(),
             owner_user_id=user.id,
+            if_match=if_match,
         )
     except NewsImageOwnershipError:
         raise_forbidden(locale)
@@ -509,6 +511,11 @@ async def upload_news_image(
 ) -> dict[str, str]:
     locale = resolve_locale(request=request, user=user)
     await scan_for_malware(file, locale=locale, size_bytes=file.size)
+    if await request.is_disconnected():
+        raise HTTPException(
+            status_code=499,
+            detail="Client disconnected",
+        )
     url = await save_upload(file, "news_images", "news", locale=locale)
     try:
         await service.register_uploaded_image(url, owner_user_id=user.id)

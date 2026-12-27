@@ -33,6 +33,14 @@ export interface SwipeHandlers {
 const PAN_Y = Object.freeze({ touchAction: "pan-y" } as const)
 const PAN_Y_PINCH_ZOOM = Object.freeze({ touchAction: "pan-y pinch-zoom" } as const)
 
+const TEXT_FIELDS = 'input, textarea, select, [contenteditable]:not([contenteditable="false" i])'
+
+// A drag that starts in a text field selects its text, so it is not a swipe: a
+// page that moved on would discard what was typed. The event path also names the
+// elements inside an open shadow root, which `target` hides.
+const startsInTextField = (e: PointerEvent): boolean =>
+  e.nativeEvent.composedPath().some((node) => node instanceof Element && node.matches(TEXT_FIELDS))
+
 export function useSwipe({
   onSwipeLeft,
   onSwipeRight,
@@ -44,7 +52,7 @@ export function useSwipe({
   const touchStart = useRef<{ x: number; y: number; time: number; pointerId: number } | null>(null)
 
   const onPointerDown = useCallback((e: PointerEvent) => {
-    if (touchStart.current) return
+    if (touchStart.current || startsInTextField(e)) return
     touchStart.current = {
       x: e.clientX,
       y: e.clientY,
