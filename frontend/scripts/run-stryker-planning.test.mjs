@@ -971,7 +971,7 @@ test("isolates the recurrent unmeasured API/core timeout graph in dedicated firs
     ["src/api/mfa.ts", 37],
     ["src/api/news.ts", 65],
     ["src/api/notifications.ts", 110],
-    ["src/api/offlineMutationQueue.ts", 24],
+    ["src/api/offlineSession.ts", 24],
     ["src/api/schemas/wsMessage.ts", 151],
     ["src/api/stories.ts", 16],
     ["src/App.tsx", 9],
@@ -2190,7 +2190,7 @@ function nightlyStaticInventory(staticBlocks = NIGHTLY_STATIC_BLOCKS) {
     ["src/api/hooks/users.ts", 8],
     ["src/api/weather.ts", 174],
     ["src/api/mfa.ts", 40],
-    ["src/api/offlineMutationQueue.ts", 38],
+    ["src/api/offlineSession.ts", 38],
     ...Array.from({ length: 66 }, (_, index) => [
       `src/regular/file-${String(index).padStart(2, "0")}.ts`,
       800,

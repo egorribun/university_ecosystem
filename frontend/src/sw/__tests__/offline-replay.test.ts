@@ -10,10 +10,8 @@ import {
   addRecord,
   initOfflineQueue,
   processOfflineQueues,
-  readPendingMutations,
-  readPendingNavigations,
   readPendingReports,
-  storePendingMutation,
+  readPendingNavigations,
   storePendingNavigation,
   storePendingReport,
   STORES,
@@ -40,6 +38,7 @@ import {
   NOTIFICATION_INTERACTIONS_DB_NAME as REPLAY_DB_NAME,
   NOTIFICATION_INTERACTIONS_DB_VERSION as REPLAY_DB_VERSION,
 } from "@/constants/notificationInteractionsDb"
+import { reportRecord } from "@/tests/helpers/offlineQueue"
 
 vi.mock("../logger", () => ({ log: vi.fn(), warn: vi.fn(), error: vi.fn() }))
 
@@ -88,12 +87,12 @@ function okResponse(status = 204) {
   return new Response(null, { status })
 }
 
-function mutationRecord(overrides: Partial<Parameters<typeof storePendingMutation>[0]> = {}) {
+function queuedRecord(overrides: Record<string, unknown> = {}) {
   return {
     url: "/api/v1/profile",
     method: "PATCH" as const,
     payload: { displayName: "Ada" },
-    mutationId: "m-1",
+    label: "m-1",
     idempotencyKey: "op-1",
     timestamp: 1,
     sessionNonce: SESSION,
@@ -117,9 +116,9 @@ describe(": session-bound records replay under the window's CSRF proof", () => {
     Reflect.deleteProperty(navigator, "locks")
   })
 
-  it("replays a bound mutation with the CSRF header, JSON body and idempotency key, then deletes it", async () => {
+  it("replays a bound record with the CSRF header, JSON body and idempotency key, then deletes it", async () => {
     stubWindows([answeringWindow()])
-    await storePendingMutation(mutationRecord())
+    await addRecord(STORES.REPORT, reportRecord(queuedRecord()))
     const fetchMock = vi.fn().mockResolvedValue(okResponse())
     vi.stubGlobal("fetch", fetchMock)
 
@@ -137,7 +136,7 @@ describe(": session-bound records replay under the window's CSRF proof", () => {
       redirect: "manual",
       signal: expect.any(AbortSignal),
     })
-    expect(await readPendingMutations()).toEqual([])
+    expect(await readPendingReports()).toEqual([])
   })
 
   it("replays a bound report to its same-origin reportUrl and deletes it after a 2xx response", async () => {
@@ -209,7 +208,7 @@ describe(": session-bound records replay under the window's CSRF proof", () => {
     expect(await readPendingReports()).toEqual([])
   })
 
-  it("sends HEAD reports and payload-free DELETE mutations without a body", async () => {
+  it("sends HEAD reports and payload-free DELETE records without a body", async () => {
     stubWindows([answeringWindow()])
     await storePendingReport({
       url: "http://localhost/page",
@@ -219,14 +218,17 @@ describe(": session-bound records replay under the window's CSRF proof", () => {
       method: "HEAD",
       sessionNonce: SESSION,
     })
-    await storePendingMutation(
-      mutationRecord({
-        url: "/api/v1/profile/avatar",
-        method: "DELETE",
-        payload: undefined,
-        mutationId: "m-delete",
-        idempotencyKey: "op-delete",
-      })
+    await addRecord(
+      STORES.REPORT,
+      reportRecord(
+        queuedRecord({
+          url: "/api/v1/profile/avatar",
+          method: "DELETE",
+          payload: undefined,
+          label: "m-delete",
+          idempotencyKey: "op-delete",
+        })
+      )
     )
     const fetchMock = vi.fn().mockResolvedValue(okResponse(200))
     vi.stubGlobal("fetch", fetchMock)
@@ -252,13 +254,13 @@ describe(": session-bound records replay under the window's CSRF proof", () => {
       signal: expect.any(AbortSignal),
     })
     expect(await readPendingReports()).toEqual([])
-    expect(await readPendingMutations()).toEqual([])
   })
 
   it("never sends a bound record to another origin and dead-letters it", async () => {
     stubWindows([answeringWindow()])
-    await storePendingMutation(
-      mutationRecord({ url: "https://evil.example/collect", mutationId: "m-x" })
+    await addRecord(
+      STORES.REPORT,
+      reportRecord(queuedRecord({ url: "https://evil.example/collect", label: "m-x" }))
     )
     const fetchMock = vi.fn()
     vi.stubGlobal("fetch", fetchMock)
@@ -266,23 +268,26 @@ describe(": session-bound records replay under the window's CSRF proof", () => {
     await processOfflineQueues()
 
     expect(fetchMock).not.toHaveBeenCalled()
-    expect(await readPendingMutations()).toEqual([])
+    expect(await readPendingReports()).toEqual([])
     expect(warn).toHaveBeenCalledWith(
       "Dead-lettered offline record",
-      expect.objectContaining({ store: STORES.MUTATION, reason: "cross-origin" })
+      expect.objectContaining({ store: STORES.REPORT, reason: "cross-origin" })
     )
   })
 
   it("dead-letters a URL that cannot be parsed as an origin", async () => {
     stubWindows([answeringWindow()])
-    await storePendingMutation(mutationRecord({ url: "http://[bad", mutationId: "m-bad" }))
+    await addRecord(
+      STORES.REPORT,
+      reportRecord(queuedRecord({ url: "http://[bad", label: "m-bad" }))
+    )
     const fetchMock = vi.fn()
     vi.stubGlobal("fetch", fetchMock)
 
     await processOfflineQueues()
 
     expect(fetchMock).not.toHaveBeenCalled()
-    expect(await readPendingMutations()).toEqual([])
+    expect(await readPendingReports()).toEqual([])
     expect(warn).toHaveBeenCalledWith(
       "Dead-lettered offline record",
       expect.objectContaining({ reason: "cross-origin" })
@@ -291,14 +296,17 @@ describe(": session-bound records replay under the window's CSRF proof", () => {
 
   it("dead-letters a payload that cannot be serialized without stalling the queue", async () => {
     stubWindows([answeringWindow()])
-    await storePendingMutation(mutationRecord({ payload: { big: BigInt(1) }, mutationId: "m-big" }))
+    await addRecord(
+      STORES.REPORT,
+      reportRecord(queuedRecord({ payload: { big: BigInt(1) }, label: "m-big" }))
+    )
     const fetchMock = vi.fn()
     vi.stubGlobal("fetch", fetchMock)
 
     await processOfflineQueues()
 
     expect(fetchMock).not.toHaveBeenCalled()
-    expect(await readPendingMutations()).toEqual([])
+    expect(await readPendingReports()).toEqual([])
     expect(warn).toHaveBeenCalledWith(
       "Dead-lettered offline record",
       expect.objectContaining({ reason: "unserializable" })
@@ -309,15 +317,15 @@ describe(": session-bound records replay under the window's CSRF proof", () => {
     "deletes a bound record rejected with HTTP %s and logs a dead-letter entry",
     async (status) => {
       stubWindows([answeringWindow()])
-      await storePendingMutation(mutationRecord())
+      await addRecord(STORES.REPORT, reportRecord(queuedRecord()))
       vi.stubGlobal("fetch", vi.fn().mockResolvedValue(okResponse(status)))
 
       await processOfflineQueues()
 
-      expect(await readPendingMutations()).toEqual([])
+      expect(await readPendingReports()).toEqual([])
       expect(warn).toHaveBeenCalledWith(
         "Dead-lettered offline record",
-        expect.objectContaining({ store: STORES.MUTATION, reason: `status-${status}` })
+        expect.objectContaining({ store: STORES.REPORT, reason: `status-${status}` })
       )
     }
   )
@@ -326,13 +334,13 @@ describe(": session-bound records replay under the window's CSRF proof", () => {
     "keeps a bound record after retryable HTTP %s and defers its next attempt",
     async (status) => {
       stubWindows([answeringWindow()])
-      await storePendingMutation(mutationRecord())
+      await addRecord(STORES.REPORT, reportRecord(queuedRecord()))
       const fetchMock = vi.fn().mockResolvedValue(okResponse(status))
       vi.stubGlobal("fetch", fetchMock)
 
       await processOfflineQueues()
 
-      expect(await readPendingMutations()).toEqual([
+      expect(await readPendingReports()).toEqual([
         expect.objectContaining({ retryCount: 1, nextAttemptAt: NOW + 500 }),
       ])
       expect(warn).not.toHaveBeenCalled()
@@ -366,12 +374,12 @@ describe(": session-bound records replay under the window's CSRF proof", () => {
 
   it("keeps a bound record after a network failure and retries it later", async () => {
     stubWindows([answeringWindow()])
-    await storePendingMutation(mutationRecord())
+    await addRecord(STORES.REPORT, reportRecord(queuedRecord()))
     vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("Failed to fetch")))
 
     await processOfflineQueues()
 
-    expect(await readPendingMutations()).toEqual([
+    expect(await readPendingReports()).toEqual([
       expect.objectContaining({ retryCount: 1, nextAttemptAt: NOW + 500 }),
     ])
     expect(warn).not.toHaveBeenCalled()
@@ -380,7 +388,7 @@ describe(": session-bound records replay under the window's CSRF proof", () => {
   it("aborts a hung replay after the request timeout and keeps the record for a retry", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] })
     stubWindows([answeringWindow()])
-    await storePendingMutation(mutationRecord())
+    await addRecord(STORES.REPORT, reportRecord(queuedRecord()))
     const fetchMock = vi.fn(
       (_url: string, init: RequestInit) =>
         new Promise<Response>((_resolve, reject) => {
@@ -396,37 +404,39 @@ describe(": session-bound records replay under the window's CSRF proof", () => {
     await vi.advanceTimersByTimeAsync(REPLAY_REQUEST_TIMEOUT_MS)
     await flush
 
-    expect(await readPendingMutations()).toEqual([
+    expect(await readPendingReports()).toEqual([
       expect.objectContaining({ retryCount: 1, nextAttemptAt: NOW + 500 }),
     ])
   })
 
   it("dead-letters a record whose failure repeats until the attempt budget is spent", async () => {
     stubWindows([answeringWindow()])
-    await addRecord(STORES.MUTATION, {
-      mutationId: "m-exhausted",
-      url: "/api/v1/profile",
-      method: "PATCH",
-      payload: {},
-      idempotencyKey: "op-exhausted",
-      timestamp: 1,
-      retryCount: REPLAY_MAX_ATTEMPTS - 1,
-      category: "general",
-      sessionNonce: SESSION,
-    })
+    await addRecord(
+      STORES.REPORT,
+      reportRecord({
+        label: "m-exhausted",
+        url: "/api/v1/profile",
+        method: "PATCH",
+        payload: {},
+        idempotencyKey: "op-exhausted",
+        timestamp: 1,
+        retryCount: REPLAY_MAX_ATTEMPTS - 1,
+        sessionNonce: SESSION,
+      })
+    )
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(okResponse(503)))
 
     await processOfflineQueues()
 
-    expect(await readPendingMutations()).toEqual([])
+    expect(await readPendingReports()).toEqual([])
     expect(warn).toHaveBeenCalledWith(
       "Dead-lettered offline record",
-      expect.objectContaining({ store: STORES.MUTATION, reason: "retries-exhausted:status-503" })
+      expect.objectContaining({ store: STORES.REPORT, reason: "retries-exhausted:status-503" })
     )
   })
 
   it("replays nothing when the answering window refuses or no window is controlled", async () => {
-    await storePendingMutation(mutationRecord())
+    await addRecord(STORES.REPORT, reportRecord(queuedRecord()))
     const fetchMock = vi.fn()
     vi.stubGlobal("fetch", fetchMock)
 
@@ -436,27 +446,36 @@ describe(": session-bound records replay under the window's CSRF proof", () => {
     await processOfflineQueues()
 
     expect(fetchMock).not.toHaveBeenCalled()
-    expect(await readPendingMutations()).toEqual([expect.objectContaining({ mutationId: "m-1" })])
+    expect(await readPendingReports()).toEqual([expect.objectContaining({ label: "m-1" })])
   })
 
   it("never replays another session's record and drops it only after the retention limit", async () => {
     stubWindows([answeringWindow()])
-    await storePendingMutation(mutationRecord({ mutationId: "m-a", idempotencyKey: "op-a" }))
-    await storePendingMutation(
-      mutationRecord({
-        mutationId: "m-b",
-        idempotencyKey: "op-b",
-        timestamp: NOW - 1_000,
-        sessionNonce: "session-B",
-      })
+    await addRecord(
+      STORES.REPORT,
+      reportRecord(queuedRecord({ label: "m-a", idempotencyKey: "op-a" }))
     )
-    await storePendingMutation(
-      mutationRecord({
-        mutationId: "m-c",
-        idempotencyKey: "op-c",
-        timestamp: NOW - OTHER_SESSION_RECORD_TTL_MS,
-        sessionNonce: "session-C",
-      })
+    await addRecord(
+      STORES.REPORT,
+      reportRecord(
+        queuedRecord({
+          label: "m-b",
+          idempotencyKey: "op-b",
+          timestamp: NOW - 1_000,
+          sessionNonce: "session-B",
+        })
+      )
+    )
+    await addRecord(
+      STORES.REPORT,
+      reportRecord(
+        queuedRecord({
+          label: "m-c",
+          idempotencyKey: "op-c",
+          timestamp: NOW - OTHER_SESSION_RECORD_TTL_MS,
+          sessionNonce: "session-C",
+        })
+      )
     )
     const fetchMock = vi.fn().mockResolvedValue(okResponse())
     vi.stubGlobal("fetch", fetchMock)
@@ -467,12 +486,12 @@ describe(": session-bound records replay under the window's CSRF proof", () => {
     expect(fetchMock.mock.calls[0]?.[1]).toMatchObject({
       headers: expect.objectContaining({ "Idempotency-Key": "op-a" }),
     })
-    expect(await readPendingMutations()).toEqual([
-      expect.objectContaining({ mutationId: "m-b", sessionNonce: "session-B" }),
+    expect(await readPendingReports()).toEqual([
+      expect.objectContaining({ label: "m-b", sessionNonce: "session-B" }),
     ])
     expect(warn).toHaveBeenCalledExactlyOnceWith(
       "Dropped expired offline record from another browser session",
-      expect.objectContaining({ store: STORES.MUTATION })
+      expect.objectContaining({ store: STORES.REPORT })
     )
   })
 
@@ -497,7 +516,7 @@ describe(": session-bound records replay under the window's CSRF proof", () => {
 
   it("holds unbound records even when a live window answers the credential request", async () => {
     stubWindows([answeringWindow()])
-    await storePendingMutation(mutationRecord({ sessionNonce: undefined }))
+    await addRecord(STORES.REPORT, reportRecord(queuedRecord({ sessionNonce: undefined })))
     await storePendingReport({
       url: "http://localhost/page",
       reportUrl: "/api/v1/report",
@@ -510,8 +529,7 @@ describe(": session-bound records replay under the window's CSRF proof", () => {
     await processOfflineQueues()
 
     expect(fetchMock).not.toHaveBeenCalled()
-    expect(await readPendingMutations()).toHaveLength(1)
-    expect(await readPendingReports()).toHaveLength(1)
+    expect(await readPendingReports()).toHaveLength(2)
   })
 
   it("serializes replay across two workers through navigator.locks so a record is sent once", async () => {
@@ -519,8 +537,9 @@ describe(": session-bound records replay under the window's CSRF proof", () => {
     Object.defineProperty(navigator, "locks", { value: locks, configurable: true })
     stubWindows([answeringWindow()])
     const first = offline
-    await first.storePendingMutation(
-      mutationRecord({ mutationId: "m-lock", idempotencyKey: "op-lock" })
+    await first.addRecord(
+      STORES.REPORT,
+      reportRecord(queuedRecord({ label: "m-lock", idempotencyKey: "op-lock" }))
     )
     let inFlight = 0
     let maxInFlight = 0
@@ -543,14 +562,15 @@ describe(": session-bound records replay under the window's CSRF proof", () => {
     )
     expect(fetchMock).toHaveBeenCalledOnce()
     expect(maxInFlight).toBe(1)
-    expect(await first.readPendingMutations()).toEqual([])
+    expect(await first.readPendingReports()).toEqual([])
   })
 
   it("replays under the in-process chain alone when Web Locks are unavailable", async () => {
     Object.defineProperty(navigator, "locks", { value: undefined, configurable: true })
     stubWindows([answeringWindow()])
-    await storePendingMutation(
-      mutationRecord({ mutationId: "m-nolock", idempotencyKey: "op-nolock" })
+    await addRecord(
+      STORES.REPORT,
+      reportRecord(queuedRecord({ label: "m-nolock", idempotencyKey: "op-nolock" }))
     )
     const fetchMock = vi.fn().mockResolvedValue(okResponse())
     vi.stubGlobal("fetch", fetchMock)
@@ -558,7 +578,7 @@ describe(": session-bound records replay under the window's CSRF proof", () => {
     await processOfflineQueues()
 
     expect(fetchMock).toHaveBeenCalledOnce()
-    expect(await readPendingMutations()).toEqual([])
+    expect(await readPendingReports()).toEqual([])
   })
 })
 
@@ -628,8 +648,9 @@ describe(": IndexedDB lease takeover never revives a stale replay pass", () => {
       paused.resolve(undefined)
       return resume.promise
     })
-    await first.storePendingMutation(
-      mutationRecord({ mutationId: "m-stale-snapshot", idempotencyKey: "op-stale-snapshot" })
+    await first.addRecord(
+      STORES.REPORT,
+      reportRecord(queuedRecord({ label: "m-stale-snapshot", idempotencyKey: "op-stale-snapshot" }))
     )
     const fetchMock = vi.fn().mockResolvedValue(okResponse())
     vi.stubGlobal("fetch", fetchMock)
@@ -644,7 +665,7 @@ describe(": IndexedDB lease takeover never revives a stale replay pass", () => {
       ])
       vi.mocked(Date.now).mockReturnValue(NOW + REPLAY_LEASE_TTL_MS + 1)
       await second.processOfflineQueues()
-      const afterSecond = await first.readPendingMutations()
+      const afterSecond = await first.readPendingReports()
       resume.resolve(proof)
       await firstPass
 
@@ -656,7 +677,7 @@ describe(": IndexedDB lease takeover never revives a stale replay pass", () => {
           headers: expect.objectContaining({ "Idempotency-Key": "op-stale-snapshot" }),
         })
       )
-      expect(await first.readPendingMutations()).toEqual([])
+      expect(await first.readPendingReports()).toEqual([])
     } finally {
       resume.resolve(null)
       await firstPass
@@ -667,11 +688,12 @@ describe(": IndexedDB lease takeover never revives a stale replay pass", () => {
     const { first, second } = await noLockWorkers()
     const entered = replayGate<void>()
     const response = replayGate<Response>()
-    await first.storePendingMutation(
-      mutationRecord({ mutationId: "m-stale-retry", idempotencyKey: "op-stale-retry" })
+    await first.addRecord(
+      STORES.REPORT,
+      reportRecord(queuedRecord({ label: "m-stale-retry", idempotencyKey: "op-stale-retry" }))
     )
     const observer = await openDB(REPLAY_DB_NAME, REPLAY_DB_VERSION)
-    const [row] = await first.readPendingMutations()
+    const [row] = await first.readPendingReports()
     const fetchMock = vi
       .fn()
       .mockImplementationOnce(() => {
@@ -694,20 +716,20 @@ describe(": IndexedDB lease takeover never revives a stale replay pass", () => {
       secondPass = second.processOfflineQueues()
       await vi.advanceTimersByTimeAsync(REPLAY_LEASE_POLL_MS * 8)
       expect(fetchMock).toHaveBeenCalledOnce()
-      expect(await first.readPendingMutations()).toEqual([row])
+      expect(await first.readPendingReports()).toEqual([row])
 
       // Model a page draining this row while the older network request remains pending.
-      await observer.delete(STORES.MUTATION, row.id)
+      await observer.delete(STORES.REPORT, row.id)
       response.resolve(okResponse(500))
       await firstPass
-      expect(await first.readPendingMutations()).toEqual([])
+      expect(await first.readPendingReports()).toEqual([])
 
       // The successor pass is still alive; after the attempt marker clears it rereads the row.
       await vi.advanceTimersByTimeAsync(REPLAY_LEASE_POLL_MS * 8)
       await secondPass
 
       expect(fetchMock).toHaveBeenCalledOnce()
-      expect(await first.readPendingMutations()).toEqual([])
+      expect(await first.readPendingReports()).toEqual([])
     } finally {
       response.resolve(okResponse())
       await firstPass
@@ -720,14 +742,15 @@ describe(": IndexedDB lease takeover never revives a stale replay pass", () => {
   it("stops renewing the lease once the pass has ended", async () => {
     const { first, firstProof, proof } = await noLockWorkers()
     firstProof.mockResolvedValue(proof)
-    await first.storePendingMutation(
-      mutationRecord({ mutationId: "m-heartbeat", idempotencyKey: "op-heartbeat" })
+    await first.addRecord(
+      STORES.REPORT,
+      reportRecord(queuedRecord({ label: "m-heartbeat", idempotencyKey: "op-heartbeat" }))
     )
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(okResponse()))
 
     await first.processOfflineQueues()
 
-    expect(await first.readPendingMutations()).toEqual([])
+    expect(await first.readPendingReports()).toEqual([])
     expect(vi.getTimerCount()).toBe(0)
   })
 
@@ -878,7 +901,7 @@ describe(": replay mutations are fenced by the shared live lease", () => {
         value: nativeFirst ? locks : undefined,
         configurable: true,
       })
-      await first.worker.storePendingMutation(mutationRecord())
+      await first.worker.addRecord(STORES.REPORT, reportRecord(queuedRecord()))
       const entered = replayGate<void>()
       const response = replayGate<Response>()
       const fetchMock = vi
@@ -930,7 +953,7 @@ describe(": replay mutations are fenced by the shared live lease", () => {
         await secondPass
         expect(fetchMock).toHaveBeenCalledOnce()
         expect(locks.request).toHaveBeenCalledOnce()
-        expect(await first.worker.readPendingMutations()).toEqual([])
+        expect(await first.worker.readPendingReports()).toEqual([])
       } finally {
         response.resolve(okResponse())
         await firstPass
@@ -948,7 +971,7 @@ describe(": replay mutations are fenced by the shared live lease", () => {
       paused.resolve(undefined)
       return resume.promise
     })
-    await first.worker.storePendingMutation(mutationRecord())
+    await first.worker.addRecord(STORES.REPORT, reportRecord(queuedRecord()))
     const fetchMock = vi.fn().mockResolvedValue(okResponse())
     vi.stubGlobal("fetch", fetchMock)
     const pass = first.worker.processOfflineQueues()
@@ -971,7 +994,7 @@ describe(": replay mutations are fenced by the shared live lease", () => {
       resume.resolve(first.proof)
       await pass
       expect(fetchMock).not.toHaveBeenCalled()
-      expect(await first.worker.readPendingMutations()).toHaveLength(1)
+      expect(await first.worker.readPendingReports()).toHaveLength(1)
     } finally {
       resume.resolve(null)
       await pass
@@ -984,10 +1007,13 @@ describe(": replay mutations are fenced by the shared live lease", () => {
     async (outcome) => {
       const first = await fencedReplayWorker()
       const second = await fencedReplayWorker()
-      await first.worker.storePendingMutation(
-        mutationRecord({ retryCount: outcome === "exhausted" ? REPLAY_MAX_ATTEMPTS - 1 : 0 })
+      await first.worker.addRecord(
+        STORES.REPORT,
+        reportRecord(
+          queuedRecord({ retryCount: outcome === "exhausted" ? REPLAY_MAX_ATTEMPTS - 1 : 0 })
+        )
       )
-      const before = await first.worker.readPendingMutations()
+      const before = await first.worker.readPendingReports()
       const entered = replayGate<void>()
       const response = replayGate<Response>()
       const successorEntered = replayGate<void>()
@@ -1016,7 +1042,7 @@ describe(": replay mutations are fenced by the shared live lease", () => {
         successorPass = second.worker.processOfflineQueues()
         await vi.advanceTimersByTimeAsync(REPLAY_LEASE_POLL_MS * 8)
         expect(fetchMock).toHaveBeenCalledOnce()
-        expect(await first.worker.readPendingMutations()).toEqual(before)
+        expect(await first.worker.readPendingReports()).toEqual(before)
         if (outcome === "network") {
           response.resolve(Promise.reject(new TypeError("Controlled network failure")))
         } else {
@@ -1025,7 +1051,7 @@ describe(": replay mutations are fenced by the shared live lease", () => {
           )
         }
         await pass
-        expect(await first.worker.readPendingMutations()).toEqual(before)
+        expect(await first.worker.readPendingReports()).toEqual(before)
         expect(first.notices).not.toHaveBeenCalled()
         expect(first.logger.warn).not.toHaveBeenCalled()
 
@@ -1033,10 +1059,10 @@ describe(": replay mutations are fenced by the shared live lease", () => {
         await vi.advanceTimersByTimeAsync(REPLAY_LEASE_POLL_MS * 8)
         await successorEntered.promise
         expect(fetchMock).toHaveBeenCalledTimes(2)
-        expect(await first.worker.readPendingMutations()).toEqual(before)
+        expect(await first.worker.readPendingReports()).toEqual(before)
         successorResponse.resolve(okResponse())
         await successorPass
-        expect(await first.worker.readPendingMutations()).toEqual([])
+        expect(await first.worker.readPendingReports()).toEqual([])
         expect(first.notices).not.toHaveBeenCalled()
         expect(first.logger.warn).not.toHaveBeenCalled()
       } finally {
@@ -1097,17 +1123,17 @@ describe(": replay mutations are fenced by the shared live lease", () => {
     "does not send a queue snapshot whose %s changed during credential renewal",
     async (change) => {
       const first = await fencedReplayWorker()
-      await first.worker.storePendingMutation(mutationRecord())
+      await first.worker.addRecord(STORES.REPORT, reportRecord(queuedRecord()))
       const observer = await openDB(REPLAY_DB_NAME, REPLAY_DB_VERSION)
-      const [row] = await first.worker.readPendingMutations()
+      const [row] = await first.worker.readPendingReports()
       first.credentialsSpy.mockResolvedValueOnce(first.proof).mockImplementationOnce(async () => {
         if (change === "removed") {
-          await observer.delete(STORES.MUTATION, row.id)
+          await observer.delete(STORES.REPORT, row.id)
         } else {
           await observer.put(
-            STORES.MUTATION,
+            STORES.REPORT,
             change === "identity"
-              ? { ...row, mutationId: "replacement", idempotencyKey: "replacement-key" }
+              ? { ...row, label: "replacement", idempotencyKey: "replacement-key" }
               : change === "session"
                 ? { ...row, sessionNonce: "other-session" }
                 : { ...row, retryCount: 2, nextAttemptAt: NOW + 10_000 }
@@ -1120,12 +1146,12 @@ describe(": replay mutations are fenced by the shared live lease", () => {
       try {
         await first.worker.processOfflineQueues()
         expect(fetchMock).not.toHaveBeenCalled()
-        expect(await first.worker.readPendingMutations()).toEqual(
+        expect(await first.worker.readPendingReports()).toEqual(
           change === "removed"
             ? []
             : [
                 change === "identity"
-                  ? { ...row, mutationId: "replacement", idempotencyKey: "replacement-key" }
+                  ? { ...row, label: "replacement", idempotencyKey: "replacement-key" }
                   : change === "session"
                     ? { ...row, sessionNonce: "other-session" }
                     : { ...row, retryCount: 2, nextAttemptAt: NOW + 10_000 },
@@ -1140,12 +1166,12 @@ describe(": replay mutations are fenced by the shared live lease", () => {
 
   it("replays the current stored payload after credential renewal without losing its identity", async () => {
     const first = await fencedReplayWorker()
-    await first.worker.storePendingMutation(mutationRecord())
+    await first.worker.addRecord(STORES.REPORT, reportRecord(queuedRecord()))
     const observer = await openDB(REPLAY_DB_NAME, REPLAY_DB_VERSION)
-    const [row] = await first.worker.readPendingMutations()
+    const [row] = await first.worker.readPendingReports()
     const payload = { revised: true }
     first.credentialsSpy.mockResolvedValueOnce(first.proof).mockImplementationOnce(async () => {
-      await observer.put(STORES.MUTATION, { ...row, payload })
+      await observer.put(STORES.REPORT, { ...row, payload })
       return first.proof
     })
     const fetchMock = vi.fn().mockResolvedValue(okResponse(500))
@@ -1163,7 +1189,7 @@ describe(": replay mutations are fenced by the shared live lease", () => {
           }),
         })
       )
-      expect(await first.worker.readPendingMutations()).toEqual([
+      expect(await first.worker.readPendingReports()).toEqual([
         { ...row, payload, retryCount: 1, nextAttemptAt: NOW + 500 },
       ])
       expect(first.notices).not.toHaveBeenCalled()
@@ -1176,7 +1202,7 @@ describe(": replay mutations are fenced by the shared live lease", () => {
     "does not replace a queue row whose %s changed while its request was pending",
     async (change) => {
       const first = await fencedReplayWorker()
-      await first.worker.storePendingMutation(mutationRecord())
+      await first.worker.addRecord(STORES.REPORT, reportRecord(queuedRecord()))
       const entered = replayGate<void>()
       const response = replayGate<Response>()
       vi.stubGlobal(
@@ -1190,21 +1216,21 @@ describe(": replay mutations are fenced by the shared live lease", () => {
       const observer = await openDB(REPLAY_DB_NAME, REPLAY_DB_VERSION)
       try {
         await entered.promise
-        const [row] = await first.worker.readPendingMutations()
+        const [row] = await first.worker.readPendingReports()
         if (change === "removed") {
-          await observer.delete(STORES.MUTATION, row.id)
+          await observer.delete(STORES.REPORT, row.id)
         } else {
           await observer.put(
-            STORES.MUTATION,
+            STORES.REPORT,
             change === "identity"
-              ? { ...row, mutationId: "replacement", idempotencyKey: "replacement-key" }
+              ? { ...row, label: "replacement", idempotencyKey: "replacement-key" }
               : { ...row, retryCount: 2, nextAttemptAt: NOW + 10_000 }
           )
         }
-        const replacement = await first.worker.readPendingMutations()
+        const replacement = await first.worker.readPendingReports()
         response.resolve(okResponse(change === "removed" ? 500 : 204))
         await pass
-        expect(await first.worker.readPendingMutations()).toEqual(replacement)
+        expect(await first.worker.readPendingReports()).toEqual(replacement)
         expect(first.notices).not.toHaveBeenCalled()
       } finally {
         response.resolve(okResponse())
@@ -1216,7 +1242,7 @@ describe(": replay mutations are fenced by the shared live lease", () => {
 
   it("preserves unrelated latest-row metadata on an owned retry", async () => {
     const first = await fencedReplayWorker()
-    await first.worker.storePendingMutation(mutationRecord())
+    await first.worker.addRecord(STORES.REPORT, reportRecord(queuedRecord()))
     const entered = replayGate<void>()
     const response = replayGate<Response>()
     vi.stubGlobal(
@@ -1230,11 +1256,11 @@ describe(": replay mutations are fenced by the shared live lease", () => {
     const observer = await openDB(REPLAY_DB_NAME, REPLAY_DB_VERSION)
     try {
       await entered.promise
-      const [row] = await first.worker.readPendingMutations()
-      await observer.put(STORES.MUTATION, { ...row, retainedMetadata: "keep" })
+      const [row] = await first.worker.readPendingReports()
+      await observer.put(STORES.REPORT, { ...row, retainedMetadata: "keep" })
       response.resolve(okResponse(500))
       await pass
-      expect(await first.worker.readPendingMutations()).toEqual([
+      expect(await first.worker.readPendingReports()).toEqual([
         { ...row, retainedMetadata: "keep", retryCount: 1, nextAttemptAt: NOW + 500 },
       ])
     } finally {
@@ -1246,7 +1272,7 @@ describe(": replay mutations are fenced by the shared live lease", () => {
 
   it("keeps takeover outside the transaction that authorizes and updates a queue row", async () => {
     const first = await fencedReplayWorker()
-    await first.worker.storePendingMutation(mutationRecord())
+    await first.worker.addRecord(STORES.REPORT, reportRecord(queuedRecord()))
     const successor = await openDB(REPLAY_DB_NAME, REPLAY_DB_VERSION)
     let takeover: Promise<boolean> | undefined
     let takeoverFinished = false
@@ -1257,7 +1283,7 @@ describe(": replay mutations are fenced by the shared live lease", () => {
     const put = FakeIDBObjectStore.prototype.put
     const operationSpy = vi.spyOn(FakeIDBObjectStore.prototype, "put")
     operationSpy.mockImplementation(function (this: IDBObjectStore, ...args) {
-      if (this.name !== STORES.MUTATION) return put.apply(this, args)
+      if (this.name !== STORES.REPORT) return put.apply(this, args)
       mutationStores = Array.from(this.transaction.objectStoreNames)
       this.transaction.addEventListener(
         "complete",
@@ -1287,11 +1313,11 @@ describe(": replay mutations are fenced by the shared live lease", () => {
       await first.worker.processOfflineQueues()
       expect(takeover).toBeDefined()
       expect(await takeover).toBe(true)
-      expect(mutationStores.sort()).toEqual([STORES.MUTATION, REPLAY_LEASE_STORE].sort())
+      expect(mutationStores.sort()).toEqual([STORES.REPORT, REPLAY_LEASE_STORE].sort())
       expect(mutationCommitted).toBe(true)
       expect(takeoverAtWriteSuccess).toBe(false)
       expect(takeoverBeforeCommit).toBe(false)
-      expect(await first.worker.readPendingMutations()).toEqual([
+      expect(await first.worker.readPendingReports()).toEqual([
         expect.objectContaining({ retryCount: 1, nextAttemptAt: NOW + 500 }),
       ])
       expect(await successor.get(REPLAY_LEASE_STORE, REPLAY_LEASE_KEY)).toEqual({
@@ -1308,8 +1334,8 @@ describe(": replay mutations are fenced by the shared live lease", () => {
 
   it("checks current expiry after reading the row inside its mutation transaction", async () => {
     const first = await fencedReplayWorker()
-    await first.worker.storePendingMutation(mutationRecord())
-    const before = await first.worker.readPendingMutations()
+    await first.worker.addRecord(STORES.REPORT, reportRecord(queuedRecord()))
+    const before = await first.worker.readPendingReports()
     let observed = false
     let fetchEntered = false
     const get = FakeIDBObjectStore.prototype.get
@@ -1318,7 +1344,7 @@ describe(": replay mutations are fenced by the shared live lease", () => {
       const request = get.call(this, key)
       if (
         fetchEntered &&
-        this.name === STORES.MUTATION &&
+        this.name === STORES.REPORT &&
         this.transaction.objectStoreNames.contains(REPLAY_LEASE_STORE)
       ) {
         request.addEventListener(
@@ -1340,21 +1366,21 @@ describe(": replay mutations are fenced by the shared live lease", () => {
     await first.worker.processOfflineQueues()
     expect(fetchMock).toHaveBeenCalledOnce()
     expect(observed).toBe(true)
-    expect(await first.worker.readPendingMutations()).toEqual(before)
+    expect(await first.worker.readPendingReports()).toEqual(before)
     expect(first.notices).not.toHaveBeenCalled()
   })
 
   it("refuses to send when the lease expires during the pre-send row read", async () => {
     const first = await fencedReplayWorker()
-    await first.worker.storePendingMutation(mutationRecord())
-    const before = await first.worker.readPendingMutations()
+    await first.worker.addRecord(STORES.REPORT, reportRecord(queuedRecord()))
+    const before = await first.worker.readPendingReports()
     let observed = false
     const get = FakeIDBObjectStore.prototype.get
     const operationSpy = vi.spyOn(FakeIDBObjectStore.prototype, "get")
     operationSpy.mockImplementation(function (this: IDBObjectStore, key) {
       const request = get.call(this, key)
       if (
-        this.name === STORES.MUTATION &&
+        this.name === STORES.REPORT &&
         this.transaction.objectStoreNames.contains(REPLAY_LEASE_STORE)
       ) {
         request.addEventListener(
@@ -1373,7 +1399,7 @@ describe(": replay mutations are fenced by the shared live lease", () => {
     await first.worker.processOfflineQueues()
     expect(fetchMock).not.toHaveBeenCalled()
     expect(observed).toBe(true)
-    expect(await first.worker.readPendingMutations()).toEqual(before)
+    expect(await first.worker.readPendingReports()).toEqual(before)
     expect(first.notices).not.toHaveBeenCalled()
   })
 
@@ -1381,8 +1407,8 @@ describe(": replay mutations are fenced by the shared live lease", () => {
     "refuses to send if a renewed lease becomes %s before the pre-send fence",
     async (state) => {
       const first = await fencedReplayWorker()
-      await first.worker.storePendingMutation(mutationRecord())
-      const before = await first.worker.readPendingMutations()
+      await first.worker.addRecord(STORES.REPORT, reportRecord(queuedRecord()))
+      const before = await first.worker.readPendingReports()
       const observer = await openDB(REPLAY_DB_NAME, REPLAY_DB_VERSION)
       const renew = first.lease.renewReplayLease
       const renewal = vi
@@ -1407,7 +1433,7 @@ describe(": replay mutations are fenced by the shared live lease", () => {
         await first.worker.processOfflineQueues()
         expect(renewal).toHaveBeenCalledOnce()
         expect(fetchMock).not.toHaveBeenCalled()
-        expect(await first.worker.readPendingMutations()).toEqual(before)
+        expect(await first.worker.readPendingReports()).toEqual(before)
         expect(first.notices).not.toHaveBeenCalled()
       } finally {
         observer.close()
@@ -1417,8 +1443,8 @@ describe(": replay mutations are fenced by the shared live lease", () => {
 
   it("propagates an aborted pre-send fence without sending or changing the queue", async () => {
     const first = await fencedReplayWorker()
-    await first.worker.storePendingMutation(mutationRecord())
-    const before = await first.worker.readPendingMutations()
+    await first.worker.addRecord(STORES.REPORT, reportRecord(queuedRecord()))
+    const before = await first.worker.readPendingReports()
     const get = FakeIDBObjectStore.prototype.get
     vi.spyOn(FakeIDBObjectStore.prototype, "get").mockImplementation(function (
       this: IDBObjectStore,
@@ -1426,7 +1452,7 @@ describe(": replay mutations are fenced by the shared live lease", () => {
     ) {
       const request = get.call(this, key)
       if (
-        this.name === STORES.MUTATION &&
+        this.name === STORES.REPORT &&
         this.transaction.objectStoreNames.contains(REPLAY_LEASE_STORE)
       ) {
         this.transaction.abort()
@@ -1437,7 +1463,7 @@ describe(": replay mutations are fenced by the shared live lease", () => {
     vi.stubGlobal("fetch", fetchMock)
     await expect(first.worker.processOfflineQueues()).rejects.toMatchObject({ name: "AbortError" })
     expect(fetchMock).not.toHaveBeenCalled()
-    expect(await first.worker.readPendingMutations()).toEqual(before)
+    expect(await first.worker.readPendingReports()).toEqual(before)
     expect(first.notices).not.toHaveBeenCalled()
   })
 
@@ -1446,7 +1472,7 @@ describe(": replay mutations are fenced by the shared live lease", () => {
     const second = await fencedReplayWorker()
     const clock = { now: NOW }
     vi.mocked(Date.now).mockImplementation(() => clock.now)
-    await first.worker.storePendingMutation(mutationRecord())
+    await first.worker.addRecord(STORES.REPORT, reportRecord(queuedRecord()))
     const entered = replayGate<void>()
     const response = replayGate<Response>()
     const successorClaimed = replayGate<void>()
@@ -1550,7 +1576,7 @@ describe(": replay mutations are fenced by the shared live lease", () => {
       await firstPass
       expect(activeRequests).toBe(0)
       expect(await observer.get(REPLAY_LEASE_STORE, REPLAY_ACTIVE_ATTEMPT_KEY)).toBeUndefined()
-      expect(await first.worker.readPendingMutations()).toEqual([
+      expect(await first.worker.readPendingReports()).toEqual([
         expect.objectContaining({ idempotencyKey: "op-1", retryCount: 0 }),
       ])
 
@@ -1566,7 +1592,7 @@ describe(": replay mutations are fenced by the shared live lease", () => {
         `${ORIGIN}/api/v1/profile`,
         expect.objectContaining({ headers: expect.objectContaining({ "Idempotency-Key": "op-1" }) })
       )
-      expect(await first.worker.readPendingMutations()).toEqual([
+      expect(await first.worker.readPendingReports()).toEqual([
         expect.objectContaining({
           idempotencyKey: "op-1",
           retryCount: 1,
@@ -1582,7 +1608,7 @@ describe(": replay mutations are fenced by the shared live lease", () => {
         `${ORIGIN}/api/v1/profile`,
         expect.objectContaining({ headers: expect.objectContaining({ "Idempotency-Key": "op-1" }) })
       )
-      expect(await first.worker.readPendingMutations()).toEqual([])
+      expect(await first.worker.readPendingReports()).toEqual([])
     } finally {
       response.resolve(okResponse())
       await firstPass
@@ -1594,7 +1620,7 @@ describe(": replay mutations are fenced by the shared live lease", () => {
 
   it("keeps recovery waiting on an abandoned marker, then resumes at its finite expiry", async () => {
     const first = await fencedReplayWorker()
-    await first.worker.storePendingMutation(mutationRecord())
+    await first.worker.addRecord(STORES.REPORT, reportRecord(queuedRecord()))
     const observer = await openDB(REPLAY_DB_NAME, REPLAY_DB_VERSION)
     const markerExpiresAt = NOW + REPLAY_LEASE_TTL_MS + REPLAY_REQUEST_TIMEOUT_MS
     await observer.put(REPLAY_LEASE_STORE, {
@@ -1645,7 +1671,7 @@ describe(": replay mutations are fenced by the shared live lease", () => {
           headers: expect.objectContaining({ "Idempotency-Key": "op-1" }),
         })
       )
-      expect(await first.worker.readPendingMutations()).toEqual([])
+      expect(await first.worker.readPendingReports()).toEqual([])
       expect(await observer.get(REPLAY_LEASE_STORE, REPLAY_ACTIVE_ATTEMPT_KEY)).toBeUndefined()
     } finally {
       // If an assertion failed, end the pass: with the owner lease expired it stops at its next
@@ -1659,42 +1685,42 @@ describe(": replay mutations are fenced by the shared live lease", () => {
 
   it("propagates a failed queue commit without deletion or a false notice", async () => {
     const first = await fencedReplayWorker()
-    await first.worker.storePendingMutation(mutationRecord())
-    const before = await first.worker.readPendingMutations()
+    await first.worker.addRecord(STORES.REPORT, reportRecord(queuedRecord()))
+    const before = await first.worker.readPendingReports()
     const remove = FakeIDBObjectStore.prototype.delete
     const operationSpy = vi.spyOn(FakeIDBObjectStore.prototype, "delete")
     operationSpy.mockImplementation(function (this: IDBObjectStore, key) {
       const request = remove.call(this, key)
-      if (this.name === STORES.MUTATION) this.transaction.abort()
+      if (this.name === STORES.REPORT) this.transaction.abort()
       return request
     })
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(okResponse(403)))
     await expect(first.worker.processOfflineQueues()).rejects.toMatchObject({ name: "AbortError" })
-    expect(await first.worker.readPendingMutations()).toEqual(before)
+    expect(await first.worker.readPendingReports()).toEqual(before)
     expect(first.logger.warn).not.toHaveBeenCalled()
     expect(first.notices).not.toHaveBeenCalled()
   })
 
   it("announces a real dead letter only after its deletion is committed", async () => {
     const first = await fencedReplayWorker()
-    await first.worker.storePendingMutation(mutationRecord())
+    await first.worker.addRecord(STORES.REPORT, reportRecord(queuedRecord()))
     let observedMessage: unknown
     let rowsAtNotice: unknown
     first.notices.mockImplementation(async (message) => {
       observedMessage = message
-      rowsAtNotice = await first.worker.readPendingMutations()
+      rowsAtNotice = await first.worker.readPendingReports()
     })
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(okResponse(403)))
     await first.worker.processOfflineQueues()
     expect(first.notices).toHaveBeenCalledOnce()
     expect(observedMessage).toEqual({
       type: "offline-dead-letter",
-      store: STORES.MUTATION,
+      store: STORES.REPORT,
       reason: "status-403",
     })
     expect(rowsAtNotice).toEqual([])
     expect(first.logger.warn).toHaveBeenCalledOnce()
-    expect(await first.worker.readPendingMutations()).toEqual([])
+    expect(await first.worker.readPendingReports()).toEqual([])
   })
 })
 
@@ -1734,19 +1760,19 @@ describe(": replay commits never delete a row that changed while its request was
 
   it("keeps a row whose payload was rewritten during a delivered request and sends the rewrite next", async () => {
     const first = await fencedReplayWorker()
-    await first.worker.storePendingMutation(mutationRecord())
+    await first.worker.addRecord(STORES.REPORT, reportRecord(queuedRecord()))
     const observer = await openDB(REPLAY_DB_NAME, REPLAY_DB_VERSION)
     const gate = gateFirstRequest()
     const pass = first.worker.processOfflineQueues()
     try {
       await gate.entered.promise
-      const [row] = await first.worker.readPendingMutations()
+      const [row] = await first.worker.readPendingReports()
       const rewritten = { ...row, payload: { displayName: "Grace" } }
-      await observer.put(STORES.MUTATION, rewritten)
+      await observer.put(STORES.REPORT, rewritten)
       gate.response.resolve(okResponse())
       await pass
 
-      expect(await first.worker.readPendingMutations()).toEqual([rewritten])
+      expect(await first.worker.readPendingReports()).toEqual([rewritten])
       expect(first.notices).not.toHaveBeenCalled()
 
       await first.worker.processOfflineQueues()
@@ -1759,7 +1785,7 @@ describe(": replay commits never delete a row that changed while its request was
           headers: expect.objectContaining({ "Idempotency-Key": "op-1" }),
         })
       )
-      expect(await first.worker.readPendingMutations()).toEqual([])
+      expect(await first.worker.readPendingReports()).toEqual([])
     } finally {
       gate.response.resolve(okResponse())
       await pass
@@ -1769,19 +1795,19 @@ describe(": replay commits never delete a row that changed while its request was
 
   it("keeps a row whose payload was rewritten during a retryable failure without counting that failure", async () => {
     const first = await fencedReplayWorker()
-    await first.worker.storePendingMutation(mutationRecord())
+    await first.worker.addRecord(STORES.REPORT, reportRecord(queuedRecord()))
     const observer = await openDB(REPLAY_DB_NAME, REPLAY_DB_VERSION)
     const gate = gateFirstRequest()
     const pass = first.worker.processOfflineQueues()
     try {
       await gate.entered.promise
-      const [row] = await first.worker.readPendingMutations()
+      const [row] = await first.worker.readPendingReports()
       const rewritten = { ...row, payload: { displayName: "Grace" } }
-      await observer.put(STORES.MUTATION, rewritten)
+      await observer.put(STORES.REPORT, rewritten)
       gate.response.resolve(okResponse(503))
       await pass
 
-      expect(await first.worker.readPendingMutations()).toEqual([rewritten])
+      expect(await first.worker.readPendingReports()).toEqual([rewritten])
       expect(first.notices).not.toHaveBeenCalled()
     } finally {
       gate.response.resolve(okResponse())
@@ -1792,21 +1818,23 @@ describe(": replay commits never delete a row that changed while its request was
 
   it("skips a row whose identity changed during its request and still replays the next row", async () => {
     const first = await fencedReplayWorker()
-    await first.worker.storePendingMutation(
-      mutationRecord({ mutationId: "m-a", idempotencyKey: "op-a" })
+    await first.worker.addRecord(
+      STORES.REPORT,
+      reportRecord(queuedRecord({ label: "m-a", idempotencyKey: "op-a" }))
     )
-    await first.worker.storePendingMutation(
-      mutationRecord({ mutationId: "m-b", idempotencyKey: "op-b" })
+    await first.worker.addRecord(
+      STORES.REPORT,
+      reportRecord(queuedRecord({ label: "m-b", idempotencyKey: "op-b" }))
     )
     const observer = await openDB(REPLAY_DB_NAME, REPLAY_DB_VERSION)
     const gate = gateFirstRequest()
     const pass = first.worker.processOfflineQueues()
     try {
       await gate.entered.promise
-      const [rowA] = await first.worker.readPendingMutations()
-      await observer.put(STORES.MUTATION, {
+      const [rowA] = await first.worker.readPendingReports()
+      await observer.put(STORES.REPORT, {
         ...rowA,
-        mutationId: "replacement",
+        label: "replacement",
         idempotencyKey: "replacement-key",
       })
       gate.response.resolve(okResponse())
@@ -1820,8 +1848,8 @@ describe(": replay commits never delete a row that changed while its request was
           headers: expect.objectContaining({ "Idempotency-Key": "op-b" }),
         })
       )
-      expect(await first.worker.readPendingMutations()).toEqual([
-        expect.objectContaining({ mutationId: "replacement", idempotencyKey: "replacement-key" }),
+      expect(await first.worker.readPendingReports()).toEqual([
+        expect.objectContaining({ label: "replacement", idempotencyKey: "replacement-key" }),
       ])
       expect(first.notices).not.toHaveBeenCalled()
     } finally {
@@ -1833,18 +1861,20 @@ describe(": replay commits never delete a row that changed while its request was
 
   it("skips a row replaced during credential renewal and still replays the next row", async () => {
     const first = await fencedReplayWorker()
-    await first.worker.storePendingMutation(
-      mutationRecord({ mutationId: "m-a", idempotencyKey: "op-a" })
+    await first.worker.addRecord(
+      STORES.REPORT,
+      reportRecord(queuedRecord({ label: "m-a", idempotencyKey: "op-a" }))
     )
-    await first.worker.storePendingMutation(
-      mutationRecord({ mutationId: "m-b", idempotencyKey: "op-b" })
+    await first.worker.addRecord(
+      STORES.REPORT,
+      reportRecord(queuedRecord({ label: "m-b", idempotencyKey: "op-b" }))
     )
     const observer = await openDB(REPLAY_DB_NAME, REPLAY_DB_VERSION)
-    const [rowA] = await first.worker.readPendingMutations()
+    const [rowA] = await first.worker.readPendingReports()
     first.credentialsSpy.mockResolvedValueOnce(first.proof).mockImplementationOnce(async () => {
-      await observer.put(STORES.MUTATION, {
+      await observer.put(STORES.REPORT, {
         ...rowA,
-        mutationId: "replacement",
+        label: "replacement",
         idempotencyKey: "replacement-key",
       })
       return first.proof
@@ -1861,8 +1891,8 @@ describe(": replay commits never delete a row that changed while its request was
           headers: expect.objectContaining({ "Idempotency-Key": "op-b" }),
         })
       )
-      expect(await first.worker.readPendingMutations()).toEqual([
-        expect.objectContaining({ mutationId: "replacement", idempotencyKey: "replacement-key" }),
+      expect(await first.worker.readPendingReports()).toEqual([
+        expect.objectContaining({ label: "replacement", idempotencyKey: "replacement-key" }),
       ])
       expect(first.notices).not.toHaveBeenCalled()
     } finally {
@@ -1872,13 +1902,15 @@ describe(": replay commits never delete a row that changed while its request was
 
   it("stops the pass without deleting or sending further rows when the lease is lost during a request", async () => {
     const first = await fencedReplayWorker()
-    await first.worker.storePendingMutation(
-      mutationRecord({ mutationId: "m-a", idempotencyKey: "op-a" })
+    await first.worker.addRecord(
+      STORES.REPORT,
+      reportRecord(queuedRecord({ label: "m-a", idempotencyKey: "op-a" }))
     )
-    await first.worker.storePendingMutation(
-      mutationRecord({ mutationId: "m-b", idempotencyKey: "op-b" })
+    await first.worker.addRecord(
+      STORES.REPORT,
+      reportRecord(queuedRecord({ label: "m-b", idempotencyKey: "op-b" }))
     )
-    const before = await first.worker.readPendingMutations()
+    const before = await first.worker.readPendingReports()
     const observer = await openDB(REPLAY_DB_NAME, REPLAY_DB_VERSION)
     const gate = gateFirstRequest()
     const pass = first.worker.processOfflineQueues()
@@ -1889,7 +1921,7 @@ describe(": replay commits never delete a row that changed while its request was
       await pass
 
       expect(gate.fetchMock).toHaveBeenCalledOnce()
-      expect(await first.worker.readPendingMutations()).toEqual(before)
+      expect(await first.worker.readPendingReports()).toEqual(before)
       expect(first.notices).not.toHaveBeenCalled()
     } finally {
       gate.response.resolve(okResponse())
@@ -1900,13 +1932,15 @@ describe(": replay commits never delete a row that changed while its request was
 
   it("sends nothing and stops when the lease is lost at the pre-send credential check", async () => {
     const first = await fencedReplayWorker()
-    await first.worker.storePendingMutation(
-      mutationRecord({ mutationId: "m-a", idempotencyKey: "op-a" })
+    await first.worker.addRecord(
+      STORES.REPORT,
+      reportRecord(queuedRecord({ label: "m-a", idempotencyKey: "op-a" }))
     )
-    await first.worker.storePendingMutation(
-      mutationRecord({ mutationId: "m-b", idempotencyKey: "op-b" })
+    await first.worker.addRecord(
+      STORES.REPORT,
+      reportRecord(queuedRecord({ label: "m-b", idempotencyKey: "op-b" }))
     )
-    const before = await first.worker.readPendingMutations()
+    const before = await first.worker.readPendingReports()
     const observer = await openDB(REPLAY_DB_NAME, REPLAY_DB_VERSION)
     first.credentialsSpy.mockResolvedValueOnce(first.proof).mockImplementationOnce(async () => {
       await observer.delete(REPLAY_LEASE_STORE, REPLAY_LEASE_KEY)
@@ -1918,7 +1952,7 @@ describe(": replay commits never delete a row that changed while its request was
       await first.worker.processOfflineQueues()
 
       expect(fetchMock).not.toHaveBeenCalled()
-      expect(await first.worker.readPendingMutations()).toEqual(before)
+      expect(await first.worker.readPendingReports()).toEqual(before)
     } finally {
       observer.close()
     }
@@ -1926,7 +1960,7 @@ describe(": replay commits never delete a row that changed while its request was
 
   it("claims a replay attempt in the lease-fenced transaction before sending", async () => {
     const first = await fencedReplayWorker()
-    await first.worker.storePendingMutation(mutationRecord())
+    await first.worker.addRecord(STORES.REPORT, reportRecord(queuedRecord()))
     const transaction = vi.spyOn(FakeIDBDatabase.prototype, "transaction")
     let fenceAtSend: unknown[] | undefined
     vi.stubGlobal(
@@ -1939,31 +1973,31 @@ describe(": replay commits never delete a row that changed while its request was
 
     await first.worker.processOfflineQueues()
 
-    expect(fenceAtSend).toEqual([[REPLAY_LEASE_STORE, STORES.MUTATION], "readwrite"])
+    expect(fenceAtSend).toEqual([[REPLAY_LEASE_STORE, STORES.REPORT], "readwrite"])
     const observer = await openDB(REPLAY_DB_NAME, REPLAY_DB_VERSION)
     try {
       expect(await observer.get(REPLAY_LEASE_STORE, REPLAY_ACTIVE_ATTEMPT_KEY)).toBeUndefined()
     } finally {
       observer.close()
     }
-    expect(await first.worker.readPendingMutations()).toEqual([])
+    expect(await first.worker.readPendingReports()).toEqual([])
   })
 
   it("keeps a row rewritten during a rejected request, so the rejection never dead-letters the new payload", async () => {
     const first = await fencedReplayWorker()
-    await first.worker.storePendingMutation(mutationRecord())
+    await first.worker.addRecord(STORES.REPORT, reportRecord(queuedRecord()))
     const observer = await openDB(REPLAY_DB_NAME, REPLAY_DB_VERSION)
     const gate = gateFirstRequest()
     const pass = first.worker.processOfflineQueues()
     try {
       await gate.entered.promise
-      const [row] = await first.worker.readPendingMutations()
+      const [row] = await first.worker.readPendingReports()
       const rewritten = { ...row, payload: { displayName: "Grace" } }
-      await observer.put(STORES.MUTATION, rewritten)
+      await observer.put(STORES.REPORT, rewritten)
       gate.response.resolve(okResponse(403))
       await pass
 
-      expect(await first.worker.readPendingMutations()).toEqual([rewritten])
+      expect(await first.worker.readPendingReports()).toEqual([rewritten])
       expect(first.notices).not.toHaveBeenCalled()
       expect(first.logger.warn).not.toHaveBeenCalled()
     } finally {
@@ -1975,8 +2009,11 @@ describe(": replay commits never delete a row that changed while its request was
 
   it("keeps an expired other-session row rewritten before its drop, then drops it on a later pass", async () => {
     const first = await fencedReplayWorker()
-    await first.worker.storePendingMutation(
-      mutationRecord({ sessionNonce: "session-old", timestamp: NOW - OTHER_SESSION_RECORD_TTL_MS })
+    await first.worker.addRecord(
+      STORES.REPORT,
+      reportRecord(
+        queuedRecord({ sessionNonce: "session-old", timestamp: NOW - OTHER_SESSION_RECORD_TTL_MS })
+      )
     )
     const observer = await openDB(REPLAY_DB_NAME, REPLAY_DB_VERSION)
     let rewrite: Promise<unknown> | undefined
@@ -1986,13 +2023,13 @@ describe(": replay commits never delete a row that changed while its request was
       ...args
     ) {
       const request = getAll.apply(this, args)
-      if (this.name === STORES.MUTATION && !rewrite) {
+      if (this.name === STORES.REPORT && !rewrite) {
         // Queued while the snapshot is delivered, so it commits before the drop's transaction.
         request.addEventListener(
           "success",
           () => {
             const [snapshot] = request.result as object[]
-            rewrite = observer.put(STORES.MUTATION, {
+            rewrite = observer.put(STORES.REPORT, {
               ...snapshot,
               payload: { rewritten: true },
             })
@@ -2007,17 +2044,17 @@ describe(": replay commits never delete a row that changed while its request was
       await first.worker.processOfflineQueues()
       await rewrite
 
-      expect(await first.worker.readPendingMutations()).toEqual([
+      expect(await first.worker.readPendingReports()).toEqual([
         expect.objectContaining({ payload: { rewritten: true } }),
       ])
       expect(first.logger.warn).not.toHaveBeenCalled()
 
       await first.worker.processOfflineQueues()
 
-      expect(await first.worker.readPendingMutations()).toEqual([])
+      expect(await first.worker.readPendingReports()).toEqual([])
       expect(first.logger.warn).toHaveBeenCalledExactlyOnceWith(
         "Dropped expired offline record from another browser session",
-        expect.objectContaining({ store: STORES.MUTATION })
+        expect.objectContaining({ store: STORES.REPORT })
       )
     } finally {
       observer.close()

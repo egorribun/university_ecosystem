@@ -50,7 +50,7 @@ const NEWS_ID = "00000000-0000-0000-0000-000000000001"
 const SIGNED_IN_USER_ID = "11111111-1111-4111-8111-111111111111"
 const EXISTING_COMMENT_AUTHOR_ID = "22222222-2222-4222-8222-222222222222"
 const PUBLIC_COMMENT_AUTHOR_ID = "33333333-3333-4333-8333-333333333333"
-const STORE = "pending-news-interactions"
+const STORE = "pending-reports"
 const DB_NAME = "notification-interactions"
 const DB_VERSION = NOTIFICATION_INTERACTIONS_DB_VERSION
 
@@ -260,19 +260,11 @@ type QueueEntry = { url: string; payload: unknown; method: string; timestamp: nu
 /** Creates the stores exactly as the service worker's upgrade does (src/sw/offline.ts). */
 function createWorkerStores(db: IDBDatabase) {
   db.createObjectStore("pending-navigations", { keyPath: "id", autoIncrement: true })
-  db.createObjectStore("pending-reports", { keyPath: "id", autoIncrement: true }).createIndex(
+  db.createObjectStore(STORE, { keyPath: "id", autoIncrement: true }).createIndex(
     "dedupeKey",
     "dedupeKey",
     { unique: false }
   )
-  db.createObjectStore(STORE, { keyPath: "id", autoIncrement: true })
-  const mutations = db.createObjectStore("pending-mutations", {
-    keyPath: "id",
-    autoIncrement: true,
-  })
-  mutations.createIndex("mutationId", "mutationId", { unique: true })
-  mutations.createIndex("category", "category", { unique: false })
-  mutations.createIndex("dedupeKey", "dedupeKey", { unique: false })
 }
 
 function openDatabaseAt(version: number, onUpgrade?: (db: IDBDatabase) => void) {

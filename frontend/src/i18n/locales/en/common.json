@@ -12,10 +12,6 @@
   "prev": "Previous",
   "today": "Today",
   "next": "Next",
-  "sync": {
-    "offline": "Offline ({{count}} queued)",
-    "online": "All synced"
-  },
   "time": {
     "minuteShort": "min"
   },

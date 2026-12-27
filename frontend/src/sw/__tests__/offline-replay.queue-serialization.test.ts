@@ -6,9 +6,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
   initOfflineQueue,
   processOfflineQueues,
-  processPendingMutations,
-  processPendingNavigations,
   processPendingReports,
+  processPendingNavigations,
   STORES,
 } from "../offline"
 
@@ -127,7 +126,7 @@ describe(": overlapping worker queue triggers", () => {
     })
     vi.stubGlobal("__openDbOverride__", open)
 
-    const first = processPendingMutations()
+    const first = processPendingReports()
     const second = processPendingNavigations()
     const third = processPendingReports()
     try {

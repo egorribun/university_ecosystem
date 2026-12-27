@@ -68,7 +68,6 @@ import { eventsListQueryKey, useEventsListQuery } from "@/api/hooks/events"
 import { uploadEventImage } from "@/api/events"
 import { fetchNewsItem, parseNewsList } from "@/api/news"
 import { saveSubscription } from "@/api/notifications"
-import { enqueueOfflineMutation } from "@/api/offlineMutationQueue"
 
 const makeClient = () =>
   new QueryClient({
@@ -301,47 +300,5 @@ describe("push subscription SSR contract", () => {
       },
       throwOnError: true,
     })
-  })
-})
-
-describe("offline mutation service-worker contracts", () => {
-  it("does not read service-worker readiness when no controller exists", async () => {
-    const register = vi.fn()
-    const serviceWorker = {
-      controller: null,
-      get ready(): Promise<unknown> {
-        throw new Error("ready must not be read without a controller")
-      },
-    }
-    vi.stubGlobal("navigator", { serviceWorker })
-
-    await expect(
-      enqueueOfflineMutation({ url: "/api/v1/events/1", method: "PATCH", payload: {} })
-    ).resolves.toBeUndefined()
-    expect(register).not.toHaveBeenCalled()
-  })
-
-  it("does not access a missing sync property before posting a fallback message", async () => {
-    const postMessage = vi.fn()
-    const getSync = vi.fn(() => {
-      throw new Error("sync must not be read when unsupported")
-    })
-    const ready = new Proxy(
-      {},
-      {
-        has: (_target, property) => property !== "sync",
-        get: (target, property, receiver) => {
-          if (property === "sync") return getSync()
-          return Reflect.get(target, property, receiver)
-        },
-      }
-    )
-    vi.stubGlobal("navigator", {
-      serviceWorker: { controller: { postMessage }, ready: Promise.resolve(ready) },
-    })
-
-    await enqueueOfflineMutation({ url: "/api/v1/news/1", method: "PATCH", payload: {} })
-    expect(getSync).not.toHaveBeenCalled()
-    expect(postMessage).toHaveBeenCalledOnce()
   })
 })

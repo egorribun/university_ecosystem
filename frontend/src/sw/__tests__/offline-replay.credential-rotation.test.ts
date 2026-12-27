@@ -5,15 +5,14 @@ import {
   addRecord,
   initOfflineQueue,
   processOfflineQueues,
-  readPendingMutations,
-  readPendingNavigations,
   readPendingReports,
-  storePendingMutation,
+  readPendingNavigations,
   storePendingNavigation,
   storePendingReport,
   STORES,
 } from "../offline"
 import { OTHER_SESSION_RECORD_TTL_MS } from "../replayPolicy"
+import { reportRecord } from "@/tests/helpers/offlineQueue"
 
 vi.mock("../logger", () => ({ log: vi.fn(), warn: vi.fn(), error: vi.fn() }))
 
@@ -63,12 +62,12 @@ function fakeLockManager() {
   }
 }
 
-function mutation(id: string) {
+function queued(id: string) {
   return {
     url: "/api/v1/profile",
     method: "PATCH" as const,
     payload: { displayName: id },
-    mutationId: id,
+    label: id,
     idempotencyKey: `op-${id}`,
     timestamp: NOW,
     sessionNonce: SESSION,
@@ -80,10 +79,10 @@ async function startDelayedBatch() {
   let cookieToken = CSRF
   stubWindow(proof)
 
-  await storePendingMutation(mutation("first"))
-  await storePendingMutation(mutation("second"))
-  const original = await readPendingMutations()
-  expect(original.map((record) => record.mutationId)).toEqual(["first", "second"])
+  await addRecord(STORES.REPORT, reportRecord(queued("first")))
+  await addRecord(STORES.REPORT, reportRecord(queued("second")))
+  const original = await readPendingReports()
+  expect(original.map((record) => record.label)).toEqual(["first", "second"])
 
   let releaseFirst!: () => void
   const firstResponseGate = new Promise<void>((resolve) => {
@@ -172,20 +171,20 @@ describe(": replay credentials remain current between queued writes", () => {
       },
     ]).toContainEqual({
       attempts: batch.attempts.slice(1),
-      remaining: await readPendingMutations(),
+      remaining: await readPendingReports(),
     })
     // The original safety oracle above remains; the selected fix must also make progress.
     expect(batch.attempts.slice(1)).toEqual([
       { idempotencyKey: "op-second", csrfToken: ROTATED_CSRF },
     ])
-    expect(await readPendingMutations()).toEqual([])
+    expect(await readPendingReports()).toEqual([])
   })
 
   it.each([401, 403])(
     "deletes a genuine HTTP %s under stable proof without retrying it on a later trigger",
     async (status) => {
       stubWindow({ sessionNonce: SESSION, csrfToken: CSRF })
-      await storePendingMutation(mutation("rejected"))
+      await addRecord(STORES.REPORT, reportRecord(queued("rejected")))
       const fetchMock = vi.fn().mockResolvedValue(new Response(null, { status }))
       vi.stubGlobal("fetch", fetchMock)
 
@@ -200,13 +199,13 @@ describe(": replay credentials remain current between queued writes", () => {
           }),
         })
       )
-      expect(await readPendingMutations()).toEqual([])
+      expect(await readPendingReports()).toEqual([])
 
       vi.mocked(Date.now).mockReturnValue(NOW + 60_000)
       await processOfflineQueues()
 
       expect(fetchMock).toHaveBeenCalledOnce()
-      expect(await readPendingMutations()).toEqual([])
+      expect(await readPendingReports()).toEqual([])
     }
   )
 
@@ -226,9 +225,9 @@ describe(": replay credentials remain current between queued writes", () => {
     }
 
     expect(batch.attempts.slice(1)).toEqual([])
-    expect(await readPendingMutations()).toEqual([batch.second])
+    expect(await readPendingReports()).toEqual([batch.second])
     expect(batch.second).toMatchObject({
-      mutationId: "second",
+      label: "second",
       sessionNonce: SESSION,
       idempotencyKey: "op-second",
       retryCount: 0,
@@ -238,7 +237,7 @@ describe(": replay credentials remain current between queued writes", () => {
     await processOfflineQueues()
 
     expect(batch.attempts.slice(1)).toEqual([])
-    expect(await readPendingMutations()).toEqual([batch.second])
+    expect(await readPendingReports()).toEqual([batch.second])
   })
 
   it.each([
@@ -259,7 +258,7 @@ describe(": replay credentials remain current between queued writes", () => {
     }
 
     expect(batch.attempts).toEqual([{ idempotencyKey: "op-first", csrfToken: CSRF }])
-    expect(await readPendingMutations()).toEqual([batch.second])
+    expect(await readPendingReports()).toEqual([batch.second])
 
     // Recovery uses another real queue trigger, not a manual lock release.
     stubWindow({ sessionNonce: SESSION, csrfToken: CSRF })
@@ -269,7 +268,7 @@ describe(": replay credentials remain current between queued writes", () => {
       { idempotencyKey: "op-first", csrfToken: CSRF },
       { idempotencyKey: "op-second", csrfToken: CSRF },
     ])
-    expect(await readPendingMutations()).toEqual([])
+    expect(await readPendingReports()).toEqual([])
     if (locks) {
       expect(locks.request).toHaveBeenCalledTimes(2)
       expect(locks.request).toHaveBeenNthCalledWith(
@@ -301,13 +300,16 @@ describe(": replay credentials remain current between queued writes", () => {
         sessionNonce: SESSION,
       })
     }
-    await storePendingMutation({
-      ...mutation("other-owner"),
-      sessionNonce: "session-B",
-      timestamp: NOW - OTHER_SESSION_RECORD_TTL_MS,
-    })
-    const reportsBefore = await readPendingReports()
-    const mutationsBefore = await readPendingMutations()
+    await addRecord(
+      STORES.REPORT,
+      reportRecord({
+        ...queued("other-owner"),
+        sessionNonce: "session-B",
+        timestamp: NOW - OTHER_SESSION_RECORD_TTL_MS,
+      })
+    )
+    const [first, second, otherOwner] = await readPendingReports()
+    const reportsBefore = [first, second]
     expect(reportsBefore.map((record) => record.payload)).toEqual([
       { label: "report-first" },
       { label: "report-second" },
@@ -318,13 +320,13 @@ describe(": replay credentials remain current between queued writes", () => {
     ])
     const firstKey = reportsBefore[0].idempotencyKey
     expect(reportsBefore[1].idempotencyKey).not.toBe(firstKey)
-    expect(mutationsBefore).toEqual([
+    expect(otherOwner).toEqual(
       expect.objectContaining({
-        mutationId: "other-owner",
+        label: "other-owner",
         sessionNonce: "session-B",
         timestamp: NOW - OTHER_SESSION_RECORD_TTL_MS,
-      }),
-    ])
+      })
+    )
 
     let releaseFirst!: () => void
     const firstResponseGate = new Promise<void>((resolve) => {
@@ -361,10 +363,9 @@ describe(": replay credentials remain current between queued writes", () => {
     }
 
     expect(attempts).toEqual([{ idempotencyKey: firstKey, csrfToken: CSRF }])
-    expect(await readPendingReports()).toEqual([reportsBefore[1]])
-    // Continuing to the mutation store under A would prune this expired B row;
-    // switching the pass to B could send it. Neither is allowed after the stop.
-    expect(await readPendingMutations()).toEqual(mutationsBefore)
+    // Continuing to the next row under A would prune the expired B row; switching the pass
+    // to B could send it. Neither is allowed after the stop.
+    expect(await readPendingReports()).toEqual([second, otherOwner])
   })
 
   it("does not refresh proof for held, not-due or other-owner rows and preserves TTL cleanup", async () => {
@@ -379,29 +380,38 @@ describe(": replay credentials remain current between queued writes", () => {
       timestamp: NOW - OTHER_SESSION_RECORD_TTL_MS,
       sessionNonce: "expired-owner",
     })
-    await addRecord(STORES.MUTATION, {
-      ...mutation("future"),
-      retryCount: 2,
-      nextAttemptAt: NOW + 60_000,
-    })
-    await storePendingMutation({
-      ...mutation("other"),
-      sessionNonce: "session-B",
-      timestamp: NOW - 1_000,
-    })
-    await storePendingMutation({
-      ...mutation("expired-other"),
-      sessionNonce: "session-C",
-      timestamp: NOW - OTHER_SESSION_RECORD_TTL_MS,
-    })
-    await storePendingMutation({ ...mutation("unbound"), sessionNonce: null })
+    await addRecord(
+      STORES.REPORT,
+      reportRecord({
+        ...queued("future"),
+        retryCount: 2,
+        nextAttemptAt: NOW + 60_000,
+      })
+    )
+    await addRecord(
+      STORES.REPORT,
+      reportRecord({
+        ...queued("other"),
+        sessionNonce: "session-B",
+        timestamp: NOW - 1_000,
+      })
+    )
+    await addRecord(
+      STORES.REPORT,
+      reportRecord({
+        ...queued("expired-other"),
+        sessionNonce: "session-C",
+        timestamp: NOW - OTHER_SESSION_RECORD_TTL_MS,
+      })
+    )
+    await addRecord(STORES.REPORT, reportRecord({ ...queued("unbound"), sessionNonce: null }))
     const navigationsBefore = await readPendingNavigations()
-    const mutationsBefore = await readPendingMutations()
+    const recordsBefore = await readPendingReports()
     expect(navigationsBefore.map((record) => record.url)).toEqual([
       "/current-navigation",
       "/expired-navigation",
     ])
-    expect(mutationsBefore.map((record) => record.mutationId)).toEqual([
+    expect(recordsBefore.map((record) => record.label)).toEqual([
       "future",
       "other",
       "expired-other",
@@ -415,10 +425,10 @@ describe(": replay credentials remain current between queued writes", () => {
     expect(postMessage).toHaveBeenCalledOnce()
     expect(fetchMock).not.toHaveBeenCalled()
     expect(await readPendingNavigations()).toEqual([navigationsBefore[0]])
-    expect(await readPendingMutations()).toEqual([
-      mutationsBefore[0],
-      mutationsBefore[1],
-      mutationsBefore[3],
+    expect(await readPendingReports()).toEqual([
+      recordsBefore[0],
+      recordsBefore[1],
+      recordsBefore[3],
     ])
   })
 })

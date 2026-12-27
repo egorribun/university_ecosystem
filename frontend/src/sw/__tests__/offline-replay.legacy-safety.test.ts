@@ -10,17 +10,15 @@ import {
   addRecord,
   initOfflineQueue,
   processOfflineQueues,
-  processPendingMutations,
-  processPendingNavigations,
   processPendingReports,
-  readPendingMutations,
-  readPendingNavigations,
+  processPendingNavigations,
   readPendingReports,
-  storePendingMutation,
+  readPendingNavigations,
   storePendingNavigation,
   storePendingReport,
   STORES,
 } from "../offline"
+import { reportRecord } from "@/tests/helpers/offlineQueue"
 
 vi.mock("../logger", () => ({ log: vi.fn(), warn: vi.fn(), error: vi.fn() }))
 
@@ -53,7 +51,9 @@ describe(": legacy news records have no session owner", () => {
       },
       { url: "/api/v1/news/comments/2", method: "DELETE", payload: {}, timestamp: 4 },
     ]
-    for (const record of records) await addRecord(STORES.NEWS_INTERACTION, record)
+    for (const record of records) {
+      await addRecord(STORES.REPORT, { ...record, reportUrl: record.url })
+    }
     const fetchMock = vi.fn().mockResolvedValue(new Response(null, { status: 403 }))
     vi.stubGlobal("fetch", fetchMock)
 
@@ -61,7 +61,7 @@ describe(": legacy news records have no session owner", () => {
 
     const db = await openDB(NOTIFICATION_INTERACTIONS_DB_NAME, NOTIFICATION_INTERACTIONS_DB_VERSION)
     try {
-      const retained = await db.getAll(STORES.NEWS_INTERACTION)
+      const retained = await db.getAll(STORES.REPORT)
       expect(retained).toHaveLength(records.length)
       expect(retained.map(({ url }: { url: string }) => url)).toEqual(records.map(({ url }) => url))
       expect(fetchMock).not.toHaveBeenCalled()
@@ -70,7 +70,7 @@ describe(": legacy news records have no session owner", () => {
     }
   })
 
-  it("retains unbound navigation, report and mutation records in every processor", async () => {
+  it("retains unbound navigation and report records in every processor", async () => {
     await storePendingNavigation({ url: "http://localhost/private-page", timestamp: 1 })
     await storePendingReport({
       url: "http://localhost/private-page",
@@ -79,18 +79,19 @@ describe(": legacy news records have no session owner", () => {
       payload: { action: "click" },
       timestamp: 2,
     })
-    await storePendingMutation({
-      url: "http://localhost/api/v1/profile",
-      method: "PATCH",
-      payload: { text: "queued text" },
-      headers: { "X-Test-Header": "kept" },
-      mutationId: "mutation-one",
-      idempotencyKey: "operation-one",
-    })
+    await addRecord(
+      STORES.REPORT,
+      reportRecord({
+        url: "http://localhost/api/v1/profile",
+        method: "PATCH",
+        payload: { text: "queued text" },
+        headers: { "X-Test-Header": "kept" },
+        idempotencyKey: "operation-one",
+      })
+    )
     const before = {
       navigations: await readPendingNavigations(),
       reports: await readPendingReports(),
-      mutations: await readPendingMutations(),
     }
     const fetchMock = vi.fn().mockResolvedValue(new Response(null, { status: 403 }))
     const openWindow = vi.fn().mockResolvedValue(null)
@@ -108,14 +109,13 @@ describe(": legacy news records have no session owner", () => {
     await processOfflineQueues()
     await processPendingNavigations()
     await processPendingReports()
-    await processPendingMutations()
+    await processPendingReports()
 
     expect.soft(fetchMock).not.toHaveBeenCalled()
     expect.soft(openWindow).not.toHaveBeenCalled()
     expect.soft(postMessage).not.toHaveBeenCalled()
     expect.soft(await readPendingNavigations()).toEqual(before.navigations)
     expect.soft(await readPendingReports()).toEqual(before.reports)
-    expect.soft(await readPendingMutations()).toEqual(before.mutations)
   })
 
   it("keeps unbound records held even when a live window answers the replay-credential request", async () => {
@@ -127,18 +127,19 @@ describe(": legacy news records have no session owner", () => {
       payload: { action: "click" },
       timestamp: 2,
     })
-    await storePendingMutation({
-      url: "http://localhost/api/v1/profile",
-      method: "PATCH",
-      payload: { text: "queued text" },
-      mutationId: "mutation-live-window",
-      idempotencyKey: "operation-live-window",
-      timestamp: 3,
-    })
+    await addRecord(
+      STORES.REPORT,
+      reportRecord({
+        url: "http://localhost/api/v1/profile",
+        method: "PATCH",
+        payload: { text: "queued text" },
+        idempotencyKey: "operation-live-window",
+        timestamp: 3,
+      })
+    )
     const before = {
       navigations: await readPendingNavigations(),
       reports: await readPendingReports(),
-      mutations: await readPendingMutations(),
     }
     const answeringWindow = {
       postMessage: vi.fn((_message: unknown, transfer: MessagePort[]) => {
@@ -155,6 +156,5 @@ describe(": legacy news records have no session owner", () => {
     expect(fetchMock).not.toHaveBeenCalled()
     expect(await readPendingNavigations()).toEqual(before.navigations)
     expect(await readPendingReports()).toEqual(before.reports)
-    expect(await readPendingMutations()).toEqual(before.mutations)
   })
 })

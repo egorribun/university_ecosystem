@@ -39,8 +39,6 @@ const Login = () => {
   const user = useAuthStore((s) => s.user)
   const logoutNotice = useLogoutNoticeStore((s) => s.notice)
   const clearLogoutNotice = useLogoutNoticeStore((s) => s.clear)
-  const offlineChangesDiscarded = useLogoutNoticeStore((s) => s.offlineChangesDiscarded)
-  const clearOfflineChangesDiscarded = useLogoutNoticeStore((s) => s.clearOfflineChangesDiscarded)
   // Any account change clears the registration notice (registrationNoticeStore).
   const registeredEmail = useRegistrationNoticeStore((s) => s.email)
   const { t } = useTranslation("auth")
@@ -50,14 +48,13 @@ const Login = () => {
   useEffect(() => {
     if (user) {
       clearLogoutNotice()
-      clearOfflineChangesDiscarded()
     }
     if (user && !redirectedRef.current) {
       redirectedRef.current = true
       const target = resolveRedirectPath((search as { redirect?: unknown } | null)?.redirect)
       navigate({ href: target, replace: true })
     }
-  }, [clearLogoutNotice, clearOfflineChangesDiscarded, user, navigate, search])
+  }, [clearLogoutNotice, user, navigate, search])
 
   // MFA challenge screen — shown when backend requires second factor
   if (mfa.loginChallenge) {
@@ -80,14 +77,6 @@ const Login = () => {
           role="alert"
         >
           {t("common:errors.sessionEnded")}
-        </p>
-      ) : null}
-      {offlineChangesDiscarded && !user ? (
-        <p
-          className="mb-6 rounded-xs border border-warning-text/40 bg-warning-text/10 p-3 text-sm"
-          role="status"
-        >
-          {t("login.logoutOfflineDiscarded")}
         </p>
       ) : null}
       {registeredEmail && !user ? (
