@@ -32,7 +32,12 @@ _SEARCH_VECTOR = " || ".join(
     f"'ёЁ-'::text, 'еЕ '::text)), '{weight}'::\"char\")"
     for weight, stored, cast, columns in (
         ("A", "character varying", "::text", ("title", "title_en")),
-        ("B", "character varying", "::text", ("location", "location_en", "event_type")),
+        (
+            "B",
+            "character varying",
+            "::text",
+            ("location", "location_en", "event_type", "event_type_en"),
+        ),
         ("C", "text", "", ("description", "description_en", "about", "about_en")),
     )
     for column in columns

@@ -579,7 +579,13 @@ async def test_a_news_hit_is_shown_in_the_readers_language(
         ("a" * 201, "a" * 200),
         ("see rust now", f"see {MARK_OPEN}rust{MARK_CLOSE} now"),
         # Cut inside a marked word: the mark is still closed.
-        ("x" * 196 + " rust", "x" * 196 + f" {MARK_OPEN}ru{MARK_CLOSE}"),
+        (
+            "x" * 140 + " rust" + "y" * 100,
+            "x" * 140 + f" {MARK_OPEN}rust" + "y" * 54 + MARK_CLOSE,
+        ),
+        # Far behind a long run without a space: the cut moves to the match.
+        ("x" * 260 + " rust", "x" * 99 + f" {MARK_OPEN}rust{MARK_CLOSE}"),
+        ("x" * 196 + " rust", "x" * 99 + f" {MARK_OPEN}rust{MARK_CLOSE}"),
         ("rust " + "y" * 300, f"{MARK_OPEN}rust{MARK_CLOSE} " + "y" * 193),
     ],
 )

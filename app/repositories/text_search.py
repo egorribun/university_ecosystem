@@ -43,6 +43,8 @@ _HIDDEN, _STAND_INS = "<>-", "\x04\x05\x06"
 _LEFT_OUT = _START + _STOP + _STAND_INS
 _HEADLINE_OPTIONS = f"StartSel={_START}, StopSel={_STOP}, MaxWords=25, MinWords=12"
 _SUMMARY_LENGTH = 200
+# The longest title or place the database accepts.
+_PLACE_LENGTH = 512
 
 
 @dataclass(frozen=True)
@@ -126,7 +128,11 @@ def match_text(
         return TextMatch(false(), literal(0.0), nothing)
 
     query = _query(words, any_word=any_word)
-    pattern = f"%{BaseRepository._escape_like(' '.join(words))}%"
+    phrase = " ".join(words)
+    # A longer search is inside no title or place: do not scan them for it.
+    if len(phrase) > _PLACE_LENGTH:
+        places = ()
+    pattern = f"%{BaseRepository._escape_like(phrase)}%"
     plain = [
         func.translate(
             func.coalesce(place, ""),
@@ -150,6 +156,9 @@ def _summary(body: str, headline: str) -> str:
     if headline.find(_STOP, first) >= _SUMMARY_LENGTH:
         # The first match would be cut off: start at a word some way before it.
         start = headline.rfind(" ", 0, max(0, first - _SUMMARY_LENGTH // 2)) + 1
+        # A long run without a space, a link for one, must not push the match out.
+        if first - start > _SUMMARY_LENGTH * 3 // 4:
+            start = first - _SUMMARY_LENGTH // 2
     # A mark that opens at the very end has nothing to mark.
     cut = headline[start : start + _SUMMARY_LENGTH].removesuffix(_START)
     cut = cut.translate(str.maketrans(_STAND_INS, _HIDDEN))

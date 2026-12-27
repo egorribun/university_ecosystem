@@ -603,6 +603,17 @@ async def test_the_excerpt_reaches_a_match_far_into_the_text(
     assert _unmarked(summary).startswith("достопримечательности ")
 
 
+async def test_the_excerpt_reaches_a_match_behind_a_long_unbroken_run(
+    session_of: Callable[..., AsyncSession],
+) -> None:
+    text = "Ссылка " + "x" * 260 + " астрономия"
+
+    summary = await _excerpt(session_of(), text, "астрономия")
+
+    assert f"{MARK_OPEN}астрономия{MARK_CLOSE}" in summary
+    assert len(_unmarked(summary)) <= 200
+
+
 async def test_the_excerpt_never_ends_with_an_empty_mark(
     session_of: Callable[..., AsyncSession],
 ) -> None:
@@ -726,6 +737,8 @@ async def test_a_place_or_type_counts_more_than_the_text_and_every_field_is_read
         {"about": "гляциология"},
         {"about_en": "glaciology"},
         {"location_en": "Speleology hall"},
+        {"about_en": "spectroscopy"},
+        {"event_type_en": "Spectroscopy"},
     ]
     for number, words in enumerate(fields, start=101):
         db.add(
@@ -745,6 +758,7 @@ async def test_a_place_or_type_counts_more_than_the_text_and_every_field_is_read
     assert await _events(db, "гляциология") == [103]
     assert await _events(db, "glaciology") == [104]
     assert await _events(db, "speleology") == [105]
+    assert await _events(db, "spectroscopies") == [107, 106]
     await db.rollback()
 
 

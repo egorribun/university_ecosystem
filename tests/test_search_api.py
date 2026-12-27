@@ -13,12 +13,13 @@ from dishka import Provider, Scope, make_async_container, provide
 from httpx import AsyncClient
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.sql import operators, visitors
 
 import app.models as models
 from app.api.deps import get_current_user_from_dishka
 from app.core.protocols import AsyncDatabaseSession
 from app.main import app
-from app.repositories.text_search import MARK_CLOSE, MARK_OPEN
+from app.repositories.text_search import MARK_CLOSE, MARK_OPEN, match_text
 from app.services.chat.query_service import ChatQueryService
 from tests.helpers.fulltext_sqlite import fulltext_stand_ins
 
@@ -241,3 +242,35 @@ async def test_the_events_page_search_takes_any_number_of_words(
 
     assert response.status_code == 200
     assert [row["id"] for row in response.json()["items"]] == [str(_EVENT)]
+
+
+@pytest.mark.asyncio
+async def test_an_events_cursor_that_cannot_be_read_is_answered_400(
+    async_client: AsyncClient, content
+):
+    user = MagicMock(spec=models.User)
+    user.id = uuid.uuid4()
+    user.role = "student"
+    app.dependency_overrides[get_current_user_from_dishka] = lambda: user
+    await content.commit()
+
+    refused = await async_client.get("/events", params={"cursor": "opaque"})
+    first_page = await async_client.get("/events", params={"cursor": ""})
+
+    assert refused.status_code == 400
+    assert first_page.status_code == 200
+
+
+@pytest.mark.parametrize(("length", "scans"), [(512, 4), (513, 0)])
+def test_only_a_search_that_fits_is_looked_for_inside_titles_and_places(
+    length: int, scans: int
+) -> None:
+    event = models.Event
+    places = (event.title, event.title_en, event.location, event.location_en)
+
+    found = match_text(event.search_vector, places, "я" * length, any_word=False)
+
+    parts = visitors.iterate(found.condition)
+    assert sum(getattr(p, "operator", None) is operators.ilike_op for p in parts) == (
+        scans
+    )

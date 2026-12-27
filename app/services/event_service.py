@@ -415,6 +415,8 @@ class EventService:
             decoded_cursor = decode_ranked_datetime_cursor(
                 cursor
             ) or decode_datetime_cursor(cursor)
+            if cursor and decoded_cursor is None:
+                raise InvalidEventsCursor("Invalid events cursor")
         else:
             cursor_binding = _events_cursor_binding(
                 user_id=user_id,
