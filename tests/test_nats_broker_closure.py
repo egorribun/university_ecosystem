@@ -1100,8 +1100,8 @@ async def test_connect_uses_the_configured_server_and_durable_file_streams(
         options = client.connect.await_args.kwargs
         await options["reconnected_cb"]()
         await options["disconnected_cb"]()
-        late_error = nats.errors.AuthorizationError()
-        await options["error_cb"](late_error)
+        await options["error_cb"](nats.errors.AuthorizationError())
+        await options["error_cb"](OSError("Connect call failed ('10.0.0.5', 4222)"))
 
     assert client.connect.await_args.args == ("nats://broker.test:4222",)
     assert options["token"] == token
@@ -1127,8 +1127,12 @@ async def test_connect_uses_the_configured_server_and_durable_file_streams(
         ("NATS reconnected to server", "warning"),
         ("NATS disconnected from server", "warning"),
         ("NATS connection event: %s", "warning"),
+        ("NATS connection event: %s", "warning"),
     ]
-    assert events[-1]["positional_args"] == (late_error,)
+    assert [event["positional_args"] for event in events[-2:]] == [
+        ("AuthorizationError",),
+        ("OSError",),
+    ]
 
 
 async def test_connect_updates_an_existing_stream_and_keeps_its_messages() -> None:
