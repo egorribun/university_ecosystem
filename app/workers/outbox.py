@@ -197,16 +197,17 @@ class OutboxWorker:
         self._is_running = True
         logger.info("OutboxWorker started (Reactive Mode)")
 
-        self._push_worker = OutboxWorker(
+        push_worker = OutboxWorker(
             poll_interval=self.poll_interval,
             batch_size=self.batch_size,
             max_retries=self.max_retries,
             push_only=True,
         )
+        self._push_worker = push_worker
         auxiliary_tasks = [asyncio.create_task(self._listen_loop())]
         if self.heartbeat_path is not None:
             auxiliary_tasks.append(asyncio.create_task(self._heartbeat_loop()))
-        auxiliary_tasks.append(asyncio.create_task(self._push_loop()))
+        auxiliary_tasks.append(asyncio.create_task(self._push_loop(push_worker)))
 
         try:
             await self._drain()
@@ -222,11 +223,8 @@ class OutboxWorker:
             await asyncio.gather(*tasks_to_shutdown, return_exceptions=True)
             self._push_worker = None
 
-    async def _push_loop(self) -> None:
+    async def _push_loop(self, worker: OutboxWorker) -> None:
         """Drain the push events beside the loop that drains everything else."""
-        worker = self._push_worker
-        if worker is None:
-            return
         worker._is_running = True
         await worker._drain()
 

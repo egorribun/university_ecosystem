@@ -12,6 +12,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import ClassVar, Literal, cast
+from unittest.mock import AsyncMock
 
 import asyncpg
 import pytest
@@ -406,7 +407,7 @@ async def test_run_forever_waits_with_poll_interval_after_zero_batch(
         worker._is_running = False
 
     monkeypatch.setattr(worker, "_listen_loop", noop_listen)
-    monkeypatch.setattr(worker, "_push_loop", noop_listen)
+    monkeypatch.setattr(worker, "_push_loop", AsyncMock())
     monkeypatch.setattr(worker, "process_batch", fake_process_batch)
     monkeypatch.setattr(outbox.asyncio, "wait_for", fake_wait_for)
 
@@ -453,7 +454,7 @@ async def test_run_forever_does_not_wait_after_processed_one_without_retry(
         worker._is_running = False
 
     monkeypatch.setattr(worker, "_listen_loop", noop_listen)
-    monkeypatch.setattr(worker, "_push_loop", noop_listen)
+    monkeypatch.setattr(worker, "_push_loop", AsyncMock())
     monkeypatch.setattr(worker, "process_batch", fake_process_batch)
     monkeypatch.setattr(outbox.asyncio, "wait_for", fail_wait_for)
 
@@ -482,7 +483,7 @@ async def test_run_forever_logs_exact_exception_and_delays_poll_interval(
         worker._is_running = False
 
     monkeypatch.setattr(worker, "_listen_loop", noop_listen)
-    monkeypatch.setattr(worker, "_push_loop", noop_listen)
+    monkeypatch.setattr(worker, "_push_loop", AsyncMock())
     monkeypatch.setattr(worker, "process_batch", boom_batch)
     monkeypatch.setattr(outbox.asyncio, "sleep", record_delay)
 

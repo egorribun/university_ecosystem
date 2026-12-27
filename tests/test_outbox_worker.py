@@ -507,7 +507,7 @@ async def test_outbox_worker_run_stop(monkeypatch):
             await asyncio.sleep(0.01)
 
     monkeypatch.setattr(worker, "_listen_loop", mock_listen)
-    monkeypatch.setattr(worker, "_push_loop", mock_listen)
+    monkeypatch.setattr(worker, "_push_loop", AsyncMock())
 
     # Start in task
     task = asyncio.create_task(worker.run_forever())
@@ -557,7 +557,7 @@ async def test_outbox_worker_heartbeat_runs_until_shutdown(tmp_path, monkeypatch
         return 0
 
     monkeypatch.setattr(worker, "_listen_loop", mock_listen)
-    monkeypatch.setattr(worker, "_push_loop", mock_listen)
+    monkeypatch.setattr(worker, "_push_loop", AsyncMock())
     monkeypatch.setattr(worker, "process_batch", mock_process_batch)
 
     await worker.run_forever()
