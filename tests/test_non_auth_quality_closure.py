@@ -62,14 +62,6 @@ async def test_mfa_delivery_event_requires_id_and_commits(
     db.commit.assert_awaited_once()
 
 
-def test_mfa_delivery_event_deserializes_schema_version() -> None:
-    delivery_id = uuid4()
-    payload = {"_schema_version": 1, "delivery_id": str(delivery_id)}
-    event = MfaEmailDeliveryRequested.from_dict(payload)
-    assert event.delivery_id == str(delivery_id)
-    assert "_schema_version" not in payload
-
-
 @pytest.mark.asyncio
 async def test_notification_redelivery_early_contracts(
     monkeypatch: pytest.MonkeyPatch,

@@ -643,38 +643,19 @@ def test_be_core_030_totp_window_reads_settings_dynamically(
 
 
 # ---------------------------------------------------------------------------
-#  Non-mutating DomainEvent.from_dict & idempotent listener reg
+#  Idempotent listener registration
 # ---------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio
-async def test_be_core_031_domain_event_from_dict_non_mutating_and_listeners_idempotent() -> (
-    None
-):
+async def test_be_core_031_listeners_idempotent() -> None:
     from sqlalchemy import event as sa_event
     from sqlalchemy.orm import Session
 
     from app.core.events import (
-        ChatDeleted,
-        ChatParticipantCacheInvalidation,
         capture_domain_events,
         register_event_listeners,
     )
-
-    raw: dict[str, Any] = {
-        "_schema_version": 1,
-        "chat_id": str(uuid.uuid4()),
-        "participant_ids": [],
-    }
-    expected_remaining = {k: v for k, v in raw.items() if k != "_schema_version"}
-    ev = ChatParticipantCacheInvalidation.from_dict(raw)
-    assert raw == expected_remaining
-    assert ev.chat_id == expected_remaining["chat_id"]
-
-    raw2: dict[str, Any] = {"_schema_version": 1, "chat_id": None}
-    expected_remaining2 = {"chat_id": None}
-    ChatDeleted.from_dict(raw2)
-    assert raw2 == expected_remaining2
 
     await register_event_listeners()
     await register_event_listeners()

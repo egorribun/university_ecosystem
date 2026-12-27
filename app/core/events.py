@@ -13,7 +13,7 @@ from collections import defaultdict
 from collections.abc import Callable, Coroutine
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING, Any, ClassVar, Self
+from typing import TYPE_CHECKING, Any, ClassVar
 from uuid import UUID, uuid4
 
 from app.core.logging import get_logger
@@ -76,17 +76,6 @@ class DomainEvent(ABC):  # noqa: B024
         """Return the event type name (backward compatibility)."""
         return self.EVENT_TYPE
 
-    @classmethod
-    def from_dict(cls, data: dict[str, Any]) -> Self:
-        """Deserialize from stored payload, consuming only schema metadata."""
-        data.pop("_schema_version", None)
-        known = {
-            f.name
-            for f in dataclasses.fields(cls)
-            if f.name not in ("event_id", "occurred_at", "metadata")
-        }
-        return cls(**{k: v for k, v in data.items() if k in known})
-
 
 # ── Event Registry ────────────────────────────────────────────────────────────
 
@@ -131,31 +120,6 @@ class UserCreated(DomainEvent):
     email: str = ""
 
     EVENT_TYPE: ClassVar[str] = "user.created"
-
-
-@register_domain_event
-@dataclass
-class UserUpdated(DomainEvent):
-    """Fired when a user profile is updated."""
-
-    EVENT_VERSION: ClassVar[int] = 1  # Increment on breaking schema changes
-
-    user_id: UUID | None = None
-    updated_fields: list[str] = field(default_factory=list)
-
-    EVENT_TYPE: ClassVar[str] = "user.updated"
-
-
-@register_domain_event
-@dataclass
-class UserDeleted(DomainEvent):
-    """Fired when a user is deleted."""
-
-    EVENT_VERSION: ClassVar[int] = 1  # Increment on breaking schema changes
-
-    user_id: UUID | None = None
-
-    EVENT_TYPE: ClassVar[str] = "user.deleted"
 
 
 # Auth Events
@@ -260,11 +224,6 @@ class NotificationDeadLetterRetried(DomainEvent):
 
     EVENT_TYPE: ClassVar[str] = "NOTIFICATION_DEAD_LETTER_RETRY"
 
-    @classmethod
-    def from_dict(cls, data: dict[str, Any]) -> NotificationDeadLetterRetried:
-        data.pop("_schema_version", None)
-        return cls(batch_count=int(data.get("batch_count", 0)))
-
 
 @register_domain_event
 @dataclass
@@ -276,11 +235,6 @@ class NotificationDeadLetterPurged(DomainEvent):
     batch_count: int = 0
 
     EVENT_TYPE: ClassVar[str] = "NOTIFICATION_DEAD_LETTER_PURGE"
-
-    @classmethod
-    def from_dict(cls, data: dict[str, Any]) -> NotificationDeadLetterPurged:
-        data.pop("_schema_version", None)
-        return cls(batch_count=int(data.get("batch_count", 0)))
 
 
 @register_domain_event
@@ -382,27 +336,6 @@ class NewsCommentCreated(DomainEvent):
     comment_id: UUID | None = None
     locale: str | None = None
     EVENT_TYPE: ClassVar[str] = "news.comment_created"
-
-    @classmethod
-    def from_dict(cls, data: dict[str, Any]) -> NewsCommentCreated:
-        data.pop("_schema_version", None)
-        raw_comment_id: object = data.get("comment_id")
-        if isinstance(raw_comment_id, str):
-            comment_id: UUID | None = UUID(raw_comment_id)
-        elif raw_comment_id is None or isinstance(raw_comment_id, UUID):
-            comment_id = raw_comment_id
-        else:
-            raise TypeError("comment_id must be a UUID, UUID string, or None")
-
-        known = {
-            field.name
-            for field in dataclasses.fields(cls)
-            if field.name not in ("event_id", "occurred_at", "metadata")
-        }
-        payload = {key: value for key, value in data.items() if key in known}
-        if "comment_id" in payload:
-            payload["comment_id"] = comment_id
-        return cls(**payload)
 
 
 @register_domain_event
@@ -1040,9 +973,7 @@ __all__ = [
     "NotificationsRequested",
     "ScheduleDeleted",
     "UserCreated",
-    "UserDeleted",
     "UserLoggedIn",
-    "UserUpdated",
     "capture_domain_events",
     "event_bus",
     "register_domain_event",

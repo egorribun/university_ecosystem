@@ -197,26 +197,8 @@ def test_message_mutation_events_are_registered_for_durable_dispatch() -> None:
 
     message_id = uuid.uuid4()
     chat_id = uuid.uuid4()
-    edited = MessageEdited.from_dict(
-        {
-            "message_id": str(message_id),
-            "chat_id": str(chat_id),
-            "_schema_version": 1,
-            "unknown": "ignored",
-            "metadata": {
-                "correlation_id": "payload-controlled",
-                "user_id": str(uuid.uuid4()),
-                "source": "payload",
-            },
-        }
-    )
-    deleted = MessageDeleted.from_dict(
-        {
-            "message_id": str(message_id),
-            "chat_id": str(chat_id),
-            "_schema_version": 1,
-        }
-    )
+    edited = MessageEdited(message_id=str(message_id), chat_id=str(chat_id))
+    deleted = MessageDeleted(message_id=str(message_id), chat_id=str(chat_id))
     assert edited.message_id == message_id and edited.chat_id == chat_id
     if (
         not isinstance(edited.metadata, EventMetadata)
@@ -224,7 +206,7 @@ def test_message_mutation_events_are_registered_for_durable_dispatch() -> None:
         or edited.metadata.correlation_id is not None
         or edited.metadata.source != "app"
     ):
-        raise AssertionError("event_from_dict_metadata_is_internal")
+        raise AssertionError("event_metadata_is_internal")
     assert deleted.message_id == message_id and deleted.chat_id == chat_id
 
 

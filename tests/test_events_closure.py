@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-from datetime import UTC, datetime
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 from uuid import UUID, uuid4
@@ -20,22 +19,14 @@ from app.core.events import (
     EventMetadata,
     EventRegistration,
     EventUpdated,
-    GradeAssigned,
-    GradeModified,
     MessageSent,
     MfaEnabled,
     NewsCreated,
     NewsUpdated,
-    NotificationDeadLetterRetried,
     NotificationSent,
     NotificationsRequested,
-    ScheduleCreated,
-    ScheduleDeleted,
-    ScheduleUpdated,
     UserCreated,
-    UserDeleted,
     UserLoggedIn,
-    UserUpdated,
 )
 from app.core.tenant import set_current_tenant, tenant_id_ctx
 from tests.helpers.log_events import captured_log_events
@@ -55,90 +46,28 @@ def _debug(event: str, *args: object) -> dict[str, object]:
     return entry
 
 
-def test_registry_snapshot_and_all_event_from_dict_variants() -> None:
+def test_registry_snapshot_covers_surviving_events() -> None:
     snapshot = events.get_registered_events()
     assert snapshot["UserCreated"] is UserCreated
     snapshot.pop("UserCreated")
     assert events.get_registered_events()["UserCreated"] is UserCreated
 
-    cases = [
-        (EventUpdated, {"event_id_entity": str(uuid4()), "title": "updated"}),
-        (EventRegistration, {"event_id_entity": str(uuid4()), "user_id": str(uuid4())}),
-        (NewsCreated, {"news_id": str(uuid4()), "title": "news"}),
-        (NewsUpdated, {"news_id": str(uuid4()), "title": "updated"}),
-        (
-            AttachmentCleanupRequested,
-            {"chat_id": str(uuid4()), "attachment_urls": ["a"]},
-        ),
-        (
-            NotificationSent,
-            {"notification_id": "notification", "notification_type": "push"},
-        ),
-        (NotificationsRequested, {"notification_ids": ["one"], "channel": "email"}),
-        (EventCreated, {"event_id_entity": str(uuid4()), "organizer_id": str(uuid4())}),
-        (MessageSent, {"message_id": str(uuid4()), "content_preview": "hello"}),
-        (ChatDeleted, {"chat_id": str(uuid4()), "participant_id": str(uuid4())}),
-        (MfaEnabled, {"user_id": str(uuid4()), "method": "totp"}),
-        (UserDeleted, {"user_id": str(uuid4())}),
-        (UserLoggedIn, {"user_id": str(uuid4()), "ip_address": "127.0.0.1"}),
-        (UserUpdated, {"user_id": str(uuid4()), "updated_fields": ["email"]}),
-    ]
-    for event_class, payload in cases:
-        payload["_schema_version"] = 2
-        payload["unknown"] = "ignored"
-        event = event_class.from_dict(payload)
-        assert event.event_type == event_class.EVENT_TYPE
-
-
-def test_schedule_and_grade_events_filter_schema_metadata() -> None:
-    cases = [
-        (ScheduleCreated, {"schedule_id": str(uuid4()), "subject": "Math"}),
-        (ScheduleUpdated, {"schedule_id": str(uuid4()), "changes": {"room": "A"}}),
-        (GradeAssigned, {"grade_id": str(uuid4()), "score": 95.0}),
-        (GradeModified, {"grade_id": str(uuid4()), "new_score": 98.0}),
-    ]
-    for event_class, payload in cases:
-        payload["_schema_version"] = 2
-        payload["unknown"] = "ignored"
-        event = event_class.from_dict(payload)
-        assert event.event_type == event_class.EVENT_TYPE
-
-
-def test_schedule_deleted_rebuilds_trusted_envelope_and_consumes_schema_version() -> (
-    None
-):
-    forged_time = datetime(2000, 1, 1, tzinfo=UTC)
-    payload = {
-        "_schema_version": 2,
-        "event_id": "forged-event-id",
-        "occurred_at": forged_time,
-        "metadata": EventMetadata(source="forged"),
-        "schedule_id": "lesson-1",
-        "subject": "Mathematics",
-        "unknown": "ignored",
-    }
-
-    event = ScheduleDeleted.from_dict(payload)
-
-    assert event.event_id != "forged-event-id"
-    assert event.occurred_at != forged_time
-    assert event.metadata.source == "app"
-    assert event.schedule_id == "lesson-1"
-    assert event.subject == "Mathematics"
-    assert "_schema_version" not in payload
-    assert (
-        ScheduleDeleted.from_dict({"schedule_id": "lesson-2"}).schedule_id == "lesson-2"
-    )
-
-
-def test_notification_dead_letter_retry_consumes_optional_schema_version() -> None:
-    payload = {"_schema_version": 2, "batch_count": "3"}
-
-    event = NotificationDeadLetterRetried.from_dict(payload)
-
-    assert event.batch_count == 3
-    assert "_schema_version" not in payload
-    assert NotificationDeadLetterRetried.from_dict({"batch_count": 4}).batch_count == 4
+    for event_class in (
+        EventUpdated,
+        EventRegistration,
+        NewsCreated,
+        NewsUpdated,
+        AttachmentCleanupRequested,
+        NotificationSent,
+        NotificationsRequested,
+        EventCreated,
+        MessageSent,
+        ChatDeleted,
+        MfaEnabled,
+        UserLoggedIn,
+    ):
+        assert snapshot[event_class.__name__] is event_class
+        assert snapshot[event_class.EVENT_TYPE] is event_class
 
 
 def test_registry_accepts_class_without_event_type_without_alias() -> None:
@@ -171,7 +100,9 @@ def test_capture_domain_events_serializes_changed_and_tracked_emitters() -> None
     ]
     unsafe = Entity()
     unsafe.id = object()
-    unsafe._pending_domain_events = [UserDeleted(user_id=uuid4())]
+    unsafe._pending_domain_events = [
+        EventCreated(event_id_entity=uuid4(), organizer_id=uuid4(), title="t")
+    ]
     session = SimpleNamespace(
         new={tracked, unsafe},
         dirty=set(),
