@@ -218,10 +218,7 @@ class SessionService:
             ) from exc
 
     async def _enforce_concurrent_limit(self, user_id: UUID, now: datetime) -> None:
-        import os
-
-        is_testing = os.environ.get("ENVIRONMENT") == "testing"
-        limit = 2 if is_testing else settings.max_sessions_per_user
+        limit = settings.max_sessions_per_user
 
         if limit <= 0:
             return

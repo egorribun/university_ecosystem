@@ -46,9 +46,6 @@ def _configured_keyring() -> tuple[dict[str, bytes], str]:
         except (ValueError, TypeError):
             raise RuntimeError("trusted-device key configuration invalid") from None
     active = settings.mfa_trusted_device_active_hmac_key_id
-    if not keys and settings.environment == "testing":
-        active = "test-primary"
-        keys[active] = hashlib.sha256(settings.secret_key.encode()).digest()
     if not active or active not in keys or any(len(key) < 32 for key in keys.values()):
         raise RuntimeError("trusted-device key configuration unavailable")
     return keys, active

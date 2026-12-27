@@ -363,6 +363,11 @@ os.environ.setdefault(
     f"pytest-kek:{base64.urlsafe_b64encode(b'k' * 32).decode('ascii').rstrip('=')}",
 )
 os.environ.setdefault("MFA_EMAIL_DELIVERY_ACTIVE_KEK_ID", "pytest-kek")
+os.environ.setdefault(
+    "MFA_TRUSTED_DEVICE_HMAC_KEYS",
+    f"test-primary:{base64.urlsafe_b64encode(b't' * 32).decode('ascii').rstrip('=')}",
+)
+os.environ.setdefault("MFA_TRUSTED_DEVICE_ACTIVE_HMAC_KEY_ID", "test-primary")
 
 Path(os.environ.get("STATIC_DIR", "app/test-static")).mkdir(parents=True, exist_ok=True)
 
