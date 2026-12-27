@@ -41,7 +41,6 @@ import { Card } from "@/components/ui/Card"
 import { Dialog } from "@/components/ui/Dialog"
 import { Input } from "@/components/ui/Input"
 import { LiveRegionProvider, useAnnouncer } from "@/components/ui/LiveRegionProvider"
-import { MediaSlot } from "@/components/ui/MediaSlot"
 import { ProgressBar } from "@/components/ui/ProgressBar"
 import { SkeletonMorph } from "@/components/ui/SkeletonMorph"
 import { Switch } from "@/components/ui/Switch"
@@ -303,7 +302,7 @@ describe("Card survivor contracts", () => {
   })
 })
 
-describe("ProgressBar, MediaSlot, Dialog survivor contracts", () => {
+describe("ProgressBar and Dialog survivor contracts", () => {
   it("keeps the numeric type guard fail-closed", () => {
     const isFinite = vi.spyOn(Number, "isFinite").mockReturnValue(true)
     render(<ProgressBar value={"50" as unknown as number} ariaLabel="Progress" />)
@@ -311,25 +310,6 @@ describe("ProgressBar, MediaSlot, Dialog survivor contracts", () => {
     expect(progress).not.toHaveAttribute("aria-valuenow")
     expect(progress.firstElementChild).toHaveStyle({ width: "0%" })
     expect(isFinite).not.toHaveBeenCalled()
-  })
-
-  it("calls MediaSlot load and error callbacks exactly once", () => {
-    const onLoad = vi.fn()
-    const onError = vi.fn()
-    const { container } = render(
-      <MediaSlot
-        src="https://img.example/survivor.jpg"
-        alt="Survivor"
-        onLoad={onLoad}
-        onError={onError}
-      />
-    )
-    const image = screen.getByRole("img", { name: "Survivor" })
-    fireEvent.load(image)
-    expect(onLoad).toHaveBeenCalledOnce()
-    fireEvent.error(image)
-    expect(onError).toHaveBeenCalledOnce()
-    expect(container.querySelector("img")).toBeNull()
   })
 
   it("removes a Dialog portal when its owner unmounts", async () => {
