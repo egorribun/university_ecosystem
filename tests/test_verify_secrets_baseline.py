@@ -71584,7 +71584,7 @@ _DEPSWEEK_PINS = {
             "25 af a1 a4 50 fc 7c 28 5e 56 8b df 74 ee 04 5b 6a c1 45 20 cf b4 2d d5 90 82 e3 4f 0b a6 d5 a0"
         ),
         bytes.fromhex(
-            "5c 56 0c c0 f6 20 0a 3f f7 fb 3e 4e b0 76 35 da 70 13 58 cc db b1 a0 d1 2a 82 09 17 88 72 99 04"
+            "2e 02 65 b4 a6 bb 2e e7 cb 4d ef 34 73 0f d1 ae ce 77 ef 3f 95 37 38 43 fc 5c af 65 c8 17 06 8a"
         ),
     ),
     "quality/semgrep-dispositions.json": (
@@ -71625,6 +71625,12 @@ _DEPSWEEK_REVERSALS = {
         ),
     ),
     "frontend/package.json": (
+        (
+            b'    "cross-spawn": "7.1.2",\n    "@hey-api/shared": {\n',
+            b'    "cross-spawn": "7.1.2",\n    "rxdb": {\n      "ws": "8.23.0"\n    },\n'
+            b'    "@hey-api/shared": {\n',
+            1,
+        ),
         (
             b'    "@hookform/resolvers": "^7.0.20",\n',
             b'    "@hookform/resolvers": "^7.0.16",\n',
