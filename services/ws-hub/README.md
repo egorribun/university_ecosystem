@@ -59,6 +59,22 @@ logs an error and increments
 requests carrying a valid internal token to that callback peek the chat
 rate-limit bucket without consuming a slot.
 
+## Presence
+
+The hub records who is connected in the cache Redis (`contracts/redis-keys.md`,
+ADR-067). Register, unregister and each successful ping mark a person as
+changed; one worker writes the changes in batches of at most 200 and reports
+them to `POST /api/v1/chat/presence-changes` with the internal token. An entry
+lives for three pings. A stop in order removes the hub's entries; a reaper
+reports people whose entries expired.
+
+The backend answers with signed events on the core NATS subject
+`ws_hub.presence` (same HMAC as `ws_hub.control`). The hub sends the flat frame
+`{"type":"presence","user_id":...,"active":...,"last_seen":...}` to its sockets
+of the audience and skips a socket whose send queue is half full. An outage of
+Redis or of the backend is logged once when it starts and once when it ends and
+does not affect chat.
+
 ## Oversized chat deliveries
 
 Inbound client frames over 60 KB remain rejected with `message_too_large`.

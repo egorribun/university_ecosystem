@@ -84,6 +84,10 @@ if exists {
 - Broadcast recipients use tracked asynchronous eviction: `evictionScheduled` ensures at most one eviction per client, reserving close code `1013` and cancelling work before unlocking.
 - Room failure teardown (`scheduleFailRoomClients` / `failRoomClientsList`) deduplicates clients via `evictionScheduled` so repeated drops on a stalled room do not spawn extra goroutines (the unused synchronous `failRoomClients` wrapper was removed), and runs per-client fencing, close, and unregister asynchronously in parallel so one stalled socket cannot block `Hub.Run`, NATS delivery, or healthy room peers.
 
+### 3.3.2. Presence Record (ADR-067)
+- The hub only marks a person as changed (under `Hub.mu`, never blocking); one tracked worker writes `presence:user:{user_id}` and `presence:online` in batches and reports to `POST /api/v1/chat/presence-changes`. The backend alone decides `active` and the audience, and answers on core NATS `ws_hub.presence` (signed; not `ws_hub.control`, which carries access revocations).
+- Redis or backend failures are logged once per outage and never affect chat; logs carry no user or session IDs.
+
 ### 3.4. NATS JetStream Consumer Backoff
 - When processing NATS JetStream events, transient delivery failures must trigger `NakWithDelay(5 * time.Second)` to prevent cascading message redelivery storms.
 
