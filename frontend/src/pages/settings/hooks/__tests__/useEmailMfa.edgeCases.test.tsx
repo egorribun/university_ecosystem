@@ -1,4 +1,4 @@
-import { act, render, renderHook } from "@testing-library/react"
+import { act, render, renderHook, waitFor } from "@testing-library/react"
 import { AxiosError, AxiosHeaders, type InternalAxiosRequestConfig } from "axios"
 import { createStrictI18n as createStrictI18nFromBundles } from "@/tests/helpers/lazyI18n"
 import { useLayoutEffect, useRef, type PropsWithChildren } from "react"
@@ -17,6 +17,7 @@ const mocks = vi.hoisted(() => ({
   user: null as User | null,
   loading: false,
   setUser: vi.fn(),
+  endExpiredSession: vi.fn(),
   cancelQueries: vi.fn(),
   fetchQuery: vi.fn(),
   startEmailVerification: vi.fn(),
@@ -27,7 +28,12 @@ const mocks = vi.hoisted(() => ({
 }))
 
 vi.mock("@/contexts/AuthContext", () => ({
-  useAuth: () => ({ user: mocks.user, loading: mocks.loading, setUser: mocks.setUser }),
+  useAuth: () => ({
+    user: mocks.user,
+    loading: mocks.loading,
+    setUser: mocks.setUser,
+    endExpiredSession: mocks.endExpiredSession,
+  }),
 }))
 
 vi.mock("@tanstack/react-query", () => ({
@@ -68,6 +74,26 @@ const challengeA: MfaMethodChallenge = {
   challenge_expires_at: "2026-08-25T16:00:00Z",
   delivery_hint: "a***@example.test",
   resend_available_at: "2026-08-25T15:59:00Z",
+}
+
+const SESSION_GENERATION_KEY = "ecosystem.session.generation.v1"
+
+function withOtherTabSession(run: () => Promise<void> | void) {
+  const previous = localStorage.getItem(SESSION_GENERATION_KEY)
+  localStorage.setItem(SESSION_GENERATION_KEY, JSON.stringify({ nonce: "other-tab", hash: null }))
+  const restore = () => {
+    if (previous === null) localStorage.removeItem(SESSION_GENERATION_KEY)
+    else localStorage.setItem(SESSION_GENERATION_KEY, previous)
+  }
+  try {
+    const result = run()
+    if (result instanceof Promise) return result.finally(restore)
+    restore()
+    return result
+  } catch (error) {
+    restore()
+    throw error
+  }
 }
 
 const challengeB: MfaMethodChallenge = {
@@ -491,6 +517,471 @@ describe("useEmailMfa edge cases", () => {
     })
 
     expect(mocks.disableEmailMfa).not.toHaveBeenCalled()
+    expect(result.current.emailMfaBusy).toBe(false)
+  })
+
+  it("reports emailMfaEnabled and emailVerified flags from user timestamps", async () => {
+    mocks.user = account("user-1", {
+      email_verified_at: "2026-08-01T00:00:00Z",
+      email_mfa_enabled_at: "2026-08-02T00:00:00Z",
+    })
+    const { result, rerender } = await renderEmailMfa()
+    expect(result.current.emailVerified).toBe(true)
+    expect(result.current.emailMfaEnabled).toBe(true)
+
+    mocks.user = account("user-1", {
+      email_verified_at: "2026-08-01T00:00:00Z",
+      email_mfa_enabled_at: null,
+    })
+    rerender()
+    expect(result.current.emailVerified).toBe(true)
+    expect(result.current.emailMfaEnabled).toBe(false)
+
+    mocks.user = account("user-1", {
+      email_verified_at: null,
+      email_mfa_enabled_at: null,
+    })
+    rerender()
+    expect(result.current.emailVerified).toBe(false)
+    expect(result.current.emailMfaEnabled).toBe(false)
+
+    mocks.user = null
+    rerender()
+    expect(result.current.emailVerified).toBe(false)
+    expect(result.current.emailMfaEnabled).toBe(false)
+  })
+
+  it("starts email verification for an unverified user and confirms with the verified message", async () => {
+    mocks.user = account("user-1", { email_verified_at: null })
+    const refreshed = account("user-1", { email_verified_at: "2026-08-25T16:00:00Z" })
+    mocks.fetchQuery.mockResolvedValueOnce(refreshed)
+    const { result, setSnackbar } = await renderEmailMfa()
+
+    await act(() => result.current.handleStartEmailMfa())
+    expect(mocks.startEmailVerification).toHaveBeenCalledOnce()
+    expect(mocks.startEmailMfaEnablement).not.toHaveBeenCalled()
+    expect(result.current.emailChallenge).toEqual(challengeA)
+
+    await act(() => result.current.handleConfirmEmailMfa("654321"))
+    expect(mocks.verifyMfaChallenge).toHaveBeenCalledWith({
+      method: "email_otp",
+      code: "654321",
+      challenge_token: challengeA.challenge_token,
+    })
+    expect(mocks.setUser).toHaveBeenCalledWith(refreshed)
+    expect(result.current.emailChallenge).toBeNull()
+    expect(setSnackbar).toHaveBeenLastCalledWith({
+      text: enSettings.security.snackbar.emailVerified,
+      severity: "success",
+    })
+  })
+
+  it("starts enablement for a verified user and confirms with the enabled message", async () => {
+    const refreshed = account("user-1", { email_mfa_enabled_at: "2026-08-25T16:00:00Z" })
+    mocks.fetchQuery.mockResolvedValueOnce(refreshed)
+    const { result, setSnackbar } = await renderEmailMfa()
+
+    await act(() => result.current.handleStartEmailMfa())
+    expect(mocks.startEmailMfaEnablement).toHaveBeenCalledOnce()
+    expect(mocks.startEmailVerification).not.toHaveBeenCalled()
+
+    await act(() => result.current.handleConfirmEmailMfa("123456"))
+    expect(mocks.setUser).toHaveBeenCalledWith(refreshed)
+    expect(setSnackbar).toHaveBeenLastCalledWith({
+      text: enSettings.security.snackbar.emailMfaEnabled,
+      severity: "success",
+    })
+  })
+
+  it("sends the rotated challenge token when confirming after a resend", async () => {
+    const { result } = await renderEmailMfa()
+
+    await act(() => result.current.handleStartEmailMfa())
+    await act(() => result.current.handleResendEmailMfa())
+    await act(() => result.current.handleConfirmEmailMfa("222333"))
+
+    expect(mocks.resendEmailMfaChallenge).toHaveBeenCalledWith(challengeA.challenge_token)
+    expect(mocks.verifyMfaChallenge).toHaveBeenCalledWith({
+      method: "email_otp",
+      code: "222333",
+      challenge_token: "rotated-token-a",
+    })
+  })
+
+  it("clears both the challenge and error on cancel and ignores account-switched challenge state", async () => {
+    const { result, rerender } = await renderEmailMfa()
+
+    await act(() => result.current.handleStartEmailMfa())
+    mocks.verifyMfaChallenge.mockRejectedValueOnce(createAxiosError(400, { detail: "Bad code" }))
+    await act(() => result.current.handleConfirmEmailMfa("000000"))
+    expect(result.current.emailChallenge).toEqual(challengeA)
+    expect(result.current.emailMfaError).toBe("Bad code")
+
+    act(() => result.current.handleCancelEmailMfa())
+    expect(result.current.emailChallenge).toBeNull()
+    expect(result.current.emailMfaError).toBeNull()
+
+    await act(() => result.current.handleStartEmailMfa())
+    expect(result.current.emailChallenge).toEqual(challengeA)
+    rotateBrowserSession()
+    mocks.user = account("user-2")
+    rerender()
+    expect(result.current.emailChallenge).toBeNull()
+  })
+
+  it("ends the expired session without setting an error on 401 or session-revoked 403", async () => {
+    const { result, setSnackbar } = await renderEmailMfa()
+    await act(() => result.current.handleStartEmailMfa())
+
+    mocks.verifyMfaChallenge.mockRejectedValueOnce(createAxiosError(401, { detail: "Expired" }))
+    await act(() => result.current.handleConfirmEmailMfa("123456"))
+    expect(mocks.endExpiredSession).toHaveBeenCalledTimes(1)
+    expect(result.current.emailMfaError).toBeNull()
+    expect(result.current.emailMfaBusy).toBe(false)
+    expect(setSnackbar).not.toHaveBeenCalled()
+
+    mocks.verifyMfaChallenge.mockRejectedValueOnce(
+      createAxiosError(403, { type: "https://api.university.edu/probs/session-revoked" })
+    )
+    await act(() => result.current.handleConfirmEmailMfa("123456"))
+    expect(mocks.endExpiredSession).toHaveBeenCalledTimes(2)
+    expect(result.current.emailMfaError).toBeNull()
+    expect(setSnackbar).not.toHaveBeenCalled()
+
+    mocks.verifyMfaChallenge.mockRejectedValueOnce(createAxiosError(403, { detail: "Forbidden" }))
+    await act(() => result.current.handleConfirmEmailMfa("123456"))
+    expect(mocks.endExpiredSession).toHaveBeenCalledTimes(2)
+    expect(result.current.emailMfaError).toBe("Forbidden")
+
+    mocks.resendEmailMfaChallenge.mockRejectedValueOnce(
+      createAxiosError(401, { detail: "Expired" })
+    )
+    await act(() => result.current.handleResendEmailMfa())
+    expect(mocks.endExpiredSession).toHaveBeenCalledTimes(3)
+    expect(result.current.emailMfaError).toBeNull()
+    expect(result.current.emailMfaBusy).toBe(false)
+    expect(setSnackbar).not.toHaveBeenCalled()
+  })
+
+  it("ignores confirm and resend without a challenge, and ignores all actions when busy or stale", async () => {
+    const pendingStart = deferred<MfaMethodChallenge>()
+    const openStepUpFor = vi.fn()
+    const { result } = await renderEmailMfa({ openStepUpFor })
+
+    await act(() => result.current.handleConfirmEmailMfa("123456"))
+    await act(() => result.current.handleResendEmailMfa())
+    expect(mocks.verifyMfaChallenge).not.toHaveBeenCalled()
+    expect(mocks.resendEmailMfaChallenge).not.toHaveBeenCalled()
+
+    await withOtherTabSession(async () => {
+      await act(() => result.current.handleStartEmailMfa())
+      act(() => result.current.handleDisableEmailMfa())
+    })
+    expect(mocks.startEmailMfaEnablement).not.toHaveBeenCalled()
+    expect(openStepUpFor).not.toHaveBeenCalled()
+
+    await act(() => result.current.handleStartEmailMfa())
+    await withOtherTabSession(async () => {
+      await act(() => result.current.handleConfirmEmailMfa("123456"))
+      await act(() => result.current.handleResendEmailMfa())
+    })
+    expect(mocks.verifyMfaChallenge).not.toHaveBeenCalled()
+    expect(mocks.resendEmailMfaChallenge).not.toHaveBeenCalled()
+
+    mocks.startEmailMfaEnablement.mockReturnValueOnce(pendingStart.promise)
+    let startOp!: Promise<void>
+    act(() => {
+      startOp = result.current.handleStartEmailMfa()
+    })
+    expect(result.current.emailMfaBusy).toBe(true)
+    await act(() => result.current.handleStartEmailMfa())
+    await act(() => result.current.handleConfirmEmailMfa("123456"))
+    await act(() => result.current.handleResendEmailMfa())
+    act(() => result.current.handleDisableEmailMfa())
+    expect(mocks.startEmailMfaEnablement).toHaveBeenCalledTimes(2)
+    expect(mocks.verifyMfaChallenge).not.toHaveBeenCalled()
+    expect(mocks.resendEmailMfaChallenge).not.toHaveBeenCalled()
+    expect(openStepUpFor).not.toHaveBeenCalled()
+
+    await act(async () => {
+      pendingStart.resolve(challengeA)
+      await startOp
+    })
+    expect(result.current.emailMfaBusy).toBe(false)
+  })
+
+  it.each([
+    ["confirm", "null"],
+    ["confirm", "rejected"],
+    ["disable", "null"],
+    ["disable", "rejected"],
+  ] as const)(
+    "warns when refreshing the user after %s returns %s",
+    async (action, refreshOutcome) => {
+      let replayStepUp: (() => Promise<void>) | undefined
+      const openStepUpFor = vi.fn((fn: () => Promise<void>) => {
+        replayStepUp = fn
+      })
+      const { result, setSnackbar } = await renderEmailMfa({ openStepUpFor })
+
+      if (action === "confirm") {
+        await act(() => result.current.handleStartEmailMfa())
+      }
+      if (refreshOutcome === "null") mocks.fetchQuery.mockResolvedValueOnce(null)
+      else mocks.fetchQuery.mockRejectedValueOnce(new Error("refresh failed"))
+
+      await act(async () => {
+        if (action === "confirm") {
+          await result.current.handleConfirmEmailMfa("123456")
+        } else {
+          result.current.handleDisableEmailMfa()
+          await replayStepUp?.()
+        }
+      })
+
+      expect(result.current.emailMfaBusy).toBe(false)
+      if (action === "confirm") expect(result.current.emailChallenge).toBeNull()
+      expect(setSnackbar).toHaveBeenLastCalledWith({
+        text: enSettings.security.snackbar.emailMfaSavedRefreshFailed,
+        severity: "warning",
+      })
+    }
+  )
+
+  it("reports disable failure with API detail or localized fallback", async () => {
+    let replayStepUp: (() => Promise<void>) | undefined
+    const openStepUpFor = vi.fn((fn: () => Promise<void>) => {
+      replayStepUp = fn
+    })
+    const { result, setSnackbar } = await renderEmailMfa({ openStepUpFor })
+
+    mocks.disableEmailMfa.mockRejectedValueOnce(createAxiosError(400, { detail: "Cannot disable" }))
+    await act(async () => {
+      result.current.handleDisableEmailMfa()
+      await replayStepUp?.()
+    })
+    expect(result.current.emailMfaBusy).toBe(false)
+    expect(setSnackbar).toHaveBeenLastCalledWith({
+      text: "Cannot disable",
+      severity: "error",
+    })
+
+    mocks.disableEmailMfa.mockRejectedValueOnce(new Error("offline"))
+    await act(async () => {
+      result.current.handleDisableEmailMfa()
+      await replayStepUp?.()
+    })
+    expect(result.current.emailMfaBusy).toBe(false)
+    expect(setSnackbar).toHaveBeenLastCalledWith({
+      text: enSettings.security.snackbar.emailMfaDisableFailed,
+      severity: "error",
+    })
+  })
+
+  it("suppresses stale start, confirm, resend, and disable outcomes after switching accounts", async () => {
+    let replayStepUp: (() => Promise<void>) | undefined
+    const openStepUpFor = vi.fn((fn: () => Promise<void>) => {
+      replayStepUp = fn
+    })
+    const { result, rerender, setSnackbar } = await renderEmailMfa({ openStepUpFor })
+
+    // Stale start resolve does not populate the new account's challenge.
+    const startResolve = deferred<MfaMethodChallenge>()
+    mocks.startEmailMfaEnablement.mockReturnValueOnce(startResolve.promise)
+    let op!: Promise<void>
+    act(() => {
+      op = result.current.handleStartEmailMfa()
+    })
+    rotateBrowserSession()
+    mocks.user = account("user-2")
+    rerender()
+    await act(async () => {
+      startResolve.resolve(challengeA)
+      await op
+    })
+    expect(result.current.emailChallenge).toBeNull()
+
+    // Stale start 428 rejection does not open step-up or show an error.
+    const start428 = deferred<MfaMethodChallenge>()
+    mocks.startEmailMfaEnablement.mockReturnValueOnce(start428.promise)
+    act(() => {
+      op = result.current.handleStartEmailMfa()
+    })
+    rotateBrowserSession()
+    mocks.user = account("user-3")
+    rerender()
+    await act(async () => {
+      start428.reject(createAxiosError(428, { detail: "Step-up" }))
+      await op
+    })
+    expect(openStepUpFor).not.toHaveBeenCalled()
+    expect(result.current.emailMfaError).toBeNull()
+    expect(setSnackbar).not.toHaveBeenCalled()
+
+    // Stale confirm 401 rejection does not end the new account's session.
+    await act(() => result.current.handleStartEmailMfa())
+    const confirm401 = deferred<Record<string, never>>()
+    mocks.verifyMfaChallenge.mockReturnValueOnce(confirm401.promise)
+    act(() => {
+      op = result.current.handleConfirmEmailMfa("123456")
+    })
+    rotateBrowserSession()
+    mocks.user = account("user-4")
+    rerender()
+    await act(async () => {
+      confirm401.reject(createAxiosError(401, { detail: "Expired" }))
+      await op
+    })
+    expect(mocks.endExpiredSession).not.toHaveBeenCalled()
+    expect(result.current.emailMfaError).toBeNull()
+    expect(setSnackbar).not.toHaveBeenCalled()
+
+    // Stale resend 401 rejection does not end the new account's session.
+    await act(() => result.current.handleStartEmailMfa())
+    const resend401 = deferred<MfaMethodChallenge>()
+    mocks.resendEmailMfaChallenge.mockReturnValueOnce(resend401.promise)
+    act(() => {
+      op = result.current.handleResendEmailMfa()
+    })
+    rotateBrowserSession()
+    mocks.user = account("user-5")
+    rerender()
+    await act(async () => {
+      resend401.reject(createAxiosError(401, { detail: "Expired" }))
+      await op
+    })
+    expect(mocks.endExpiredSession).not.toHaveBeenCalled()
+    expect(result.current.emailMfaError).toBeNull()
+    expect(setSnackbar).not.toHaveBeenCalled()
+
+    // Stale resend resolve does not overwrite the new account's challenge or show a snackbar.
+    await act(() => result.current.handleStartEmailMfa())
+    const resendResolve = deferred<MfaMethodChallenge>()
+    mocks.resendEmailMfaChallenge.mockReturnValueOnce(resendResolve.promise)
+    act(() => {
+      op = result.current.handleResendEmailMfa()
+    })
+    rotateBrowserSession()
+    mocks.user = account("user-10")
+    rerender()
+    await act(async () => {
+      resendResolve.resolve({ ...challengeA, challenge_token: "stale-rotated-token" })
+      await op
+    })
+    expect(result.current.emailChallenge).toBeNull()
+    expect(setSnackbar).not.toHaveBeenCalled()
+
+    // Stale confirm resolve skips profile refresh and snackbar.
+    await act(() => result.current.handleStartEmailMfa())
+    const confirmResolve = deferred<Record<string, never>>()
+    mocks.verifyMfaChallenge.mockReturnValueOnce(confirmResolve.promise)
+    act(() => {
+      op = result.current.handleConfirmEmailMfa("123456")
+    })
+    rotateBrowserSession()
+    mocks.user = account("user-6")
+    rerender()
+    await act(async () => {
+      confirmResolve.resolve({})
+      await op
+    })
+    expect(mocks.fetchQuery).not.toHaveBeenCalled()
+    expect(setSnackbar).not.toHaveBeenCalled()
+
+    // Stale disable reject suppresses error snackbar.
+    const disableReject = deferred<{ disabled: boolean }>()
+    mocks.disableEmailMfa.mockReturnValueOnce(disableReject.promise)
+    act(() => result.current.handleDisableEmailMfa())
+    act(() => {
+      op = replayStepUp!()
+    })
+    rotateBrowserSession()
+    mocks.user = account("user-7")
+    rerender()
+    await act(async () => {
+      disableReject.reject(createAxiosError(400, { detail: "Old error" }))
+      await op
+    })
+    expect(setSnackbar).not.toHaveBeenCalled()
+
+    // Stale refresh after disable skips snackbar and setUser.
+    const disableRefresh = deferred<User>()
+    mocks.fetchQuery.mockReturnValueOnce(disableRefresh.promise)
+    act(() => result.current.handleDisableEmailMfa())
+    act(() => {
+      op = replayStepUp!()
+    })
+    await waitFor(() => expect(mocks.fetchQuery).toHaveBeenCalledOnce())
+    rotateBrowserSession()
+    mocks.user = account("user-8")
+    rerender()
+    await act(async () => {
+      disableRefresh.resolve(account("user-7"))
+      await op
+    })
+    expect(mocks.setUser).not.toHaveBeenCalled()
+    expect(setSnackbar).not.toHaveBeenCalled()
+
+    // Stale refresh after confirm skips snackbar and setUser.
+    await act(() => result.current.handleStartEmailMfa())
+    const confirmRefresh = deferred<User>()
+    const verifyBeforeRefresh = deferred<Record<string, never>>()
+    mocks.verifyMfaChallenge.mockReturnValueOnce(verifyBeforeRefresh.promise)
+    mocks.fetchQuery.mockReturnValueOnce(confirmRefresh.promise)
+    act(() => {
+      op = result.current.handleConfirmEmailMfa("123456")
+    })
+    await act(async () => {
+      verifyBeforeRefresh.resolve({})
+      await Promise.resolve()
+    })
+    await waitFor(() => expect(mocks.fetchQuery).toHaveBeenCalledTimes(2))
+    rotateBrowserSession()
+    mocks.user = account("user-9")
+    rerender()
+    await act(async () => {
+      confirmRefresh.resolve(account("user-8"))
+      await op
+    })
+    expect(mocks.setUser).not.toHaveBeenCalled()
+    expect(setSnackbar).not.toHaveBeenCalled()
+  })
+
+  it("ignores a stale start 400 error while keeping the next account busy", async () => {
+    const start400 = deferred<MfaMethodChallenge>()
+    const activeStart = deferred<MfaMethodChallenge>()
+    mocks.startEmailMfaEnablement
+      .mockReturnValueOnce(start400.promise)
+      .mockReturnValueOnce(activeStart.promise)
+    const { result, rerender, setSnackbar } = await renderEmailMfa()
+
+    let obsoleteOp!: Promise<void>
+    act(() => {
+      obsoleteOp = result.current.handleStartEmailMfa()
+    })
+    rotateBrowserSession()
+    mocks.user = account("user-2")
+    rerender()
+    let activeOp!: Promise<void>
+    act(() => {
+      activeOp = result.current.handleStartEmailMfa()
+    })
+    expect(result.current.emailMfaBusy).toBe(true)
+
+    try {
+      await act(async () => {
+        start400.reject(createAxiosError(400, { detail: "Stale start failure" }))
+        await obsoleteOp
+      })
+      expect(result.current.emailMfaError).toBeNull()
+      expect(setSnackbar).not.toHaveBeenCalled()
+      expect(result.current.emailMfaBusy).toBe(true)
+    } finally {
+      await act(async () => {
+        activeStart.resolve(challengeB)
+        await activeOp
+      })
+    }
     expect(result.current.emailMfaBusy).toBe(false)
   })
 })
