@@ -141,7 +141,6 @@ describe("MapSidebar branches", () => {
     expect(dialog.querySelector(".overflow-y-auto")).toBeInTheDocument()
     expect(hooks.setOverlayState).toHaveBeenCalledWith("map-sidebar", {
       scrollLocked: true,
-      blurred: false,
     })
   })
 

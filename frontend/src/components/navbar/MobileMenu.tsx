@@ -77,10 +77,7 @@ export function MobileMenu({
   // the page behind is never blurred.
   useEffect(() => {
     if (isOpen) {
-      setOverlayState("mobile-drawer", {
-        scrollLocked: true,
-        blurred: false,
-      })
+      setOverlayState("mobile-drawer", { scrollLocked: true })
     } else {
       setOverlayState("mobile-drawer", null)
     }

@@ -262,7 +262,6 @@ describe("MobileMenu closure paths", () => {
     )
     expect(overlayState.setOverlayState).toHaveBeenCalledWith("mobile-drawer", {
       scrollLocked: true,
-      blurred: false,
     })
 
     const backdrop = screen.getByTestId("mobile-menu-backdrop")
@@ -361,7 +360,6 @@ describe("MobileMenu closure paths", () => {
 
     expect(overlayState.setOverlayState).toHaveBeenCalledWith("mobile-drawer", {
       scrollLocked: true,
-      blurred: false,
     })
     view.rerender(
       <MobileMenu
@@ -412,7 +410,6 @@ describe("MobileMenu closure paths", () => {
     expect(navEntries[0]?.props.transition).toEqual({ duration: 0 })
     expect(overlayState.setOverlayState).toHaveBeenCalledWith("mobile-drawer", {
       scrollLocked: true,
-      blurred: false,
     })
   })
 
@@ -441,7 +438,6 @@ describe("MobileMenu closure paths", () => {
 
     expect(overlayState.setOverlayState).toHaveBeenNthCalledWith(1, "mobile-drawer", {
       scrollLocked: true,
-      blurred: false,
     })
 
     view.rerender(

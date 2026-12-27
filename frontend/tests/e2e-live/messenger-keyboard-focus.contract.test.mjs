@@ -32,10 +32,7 @@ test("live Messenger Escape flow closes its dialog and restores the trigger focu
   assert.match(modal, /aria-modal=["']true["']/u)
   assert.match(modal, /useFocusTrap<.*>\(\s*\{\s*active:\s*open[\s\S]*?returnFocus:\s*true/u)
   assert.match(modal, /event\.key === ["']Escape["']/u)
-  assert.match(
-    modal,
-    /setOverlayState\(overlayStateId,\s*\{\s*blurred:\s*false,\s*scrollLocked:\s*true\s*\}\)/u
-  )
+  assert.match(modal, /setOverlayState\(overlayStateId,\s*\{\s*scrollLocked:\s*true\s*\}\)/u)
   assert.match(modal, /return\s*\(\)\s*=>\s*setOverlayState\(overlayStateId,\s*null\)/u)
   assert.match(sidebar, /id=["']messenger-new-chat-btn["']/u)
   assert.match(sidebar, /aria-label=\{t\(["']messenger:newChat["']\)\}/u)

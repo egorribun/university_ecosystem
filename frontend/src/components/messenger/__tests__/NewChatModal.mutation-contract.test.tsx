@@ -149,7 +149,7 @@ describe("NewChatModal motion/layout mutation contract", () => {
     expect(state.mediaQueries).toHaveBeenCalledWith("(prefers-reduced-motion: reduce)")
   })
 
-  it("keeps overlay and dialog entrance/exit values and accessible shell stable", async () => {
+  it("keeps overlay and dialog entrance/exit values and accessible shell stable", () => {
     const { baseElement } = render(<NewChatModal open onClose={() => {}} onSelect={() => {}} />, {
       wrapper,
     })
@@ -158,7 +158,6 @@ describe("NewChatModal motion/layout mutation contract", () => {
     expect(attr(overlay, "data-motion-animate")).toBe(JSON.stringify({ opacity: 1 }))
     expect(attr(overlay, "data-motion-exit")).toBe(JSON.stringify({ opacity: 0 }))
     expect(overlay).toHaveClass("fixed", "inset-0", "z-modal", "p-4")
-    await waitFor(() => expect(document.body).not.toHaveClass("blurred"))
     expect(baseElement.querySelector(".absolute.inset-0")).toHaveClass(
       "bg-drawer-overlay",
       "cursor-default"

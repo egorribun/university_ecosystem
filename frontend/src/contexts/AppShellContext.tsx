@@ -10,7 +10,6 @@ import {
 } from "react"
 
 interface OverlayState {
-  blurred: boolean
   scrollLocked: boolean
 }
 
@@ -127,17 +126,9 @@ export const AppShellProvider = ({ children }: PropsWithChildren) => {
   const scrollLockActiveRef = useRef(false)
   const pendingScrollFrameRef = useRef<number | null>(null)
 
-  const [overlayStatus, setOverlayStatus] = useState({ blurred: false, scrollLocked: false })
+  const [scrollLocked, setScrollLocked] = useState(false)
 
   useEffect(() => {
-    const { blurred, scrollLocked } = overlayStatus
-
-    if (blurred) {
-      document.body.classList.add("blurred")
-    } else {
-      document.body.classList.remove("blurred")
-    }
-
     if (scrollLocked && !scrollLockActiveRef.current) {
       previousOverflowRef.current = document.body.style.overflow
       scrollLockActiveRef.current = true
@@ -146,7 +137,7 @@ export const AppShellProvider = ({ children }: PropsWithChildren) => {
       document.body.style.overflow = previousOverflowRef.current || ""
       scrollLockActiveRef.current = false
     }
-  }, [overlayStatus])
+  }, [scrollLocked])
 
   const setOverlayState = useCallback((id: string, state: OverlayState | null) => {
     const map = overlaysRef.current
@@ -156,14 +147,8 @@ export const AppShellProvider = ({ children }: PropsWithChildren) => {
       map.delete(id)
     }
 
-    const values = Array.from(map.values())
-    const nextBlurred = values.some((s) => s.blurred)
-    const nextScrollLocked = values.some((s) => s.scrollLocked)
-    setOverlayStatus((prev) =>
-      prev.blurred === nextBlurred && prev.scrollLocked === nextScrollLocked
-        ? prev
-        : { blurred: nextBlurred, scrollLocked: nextScrollLocked }
-    )
+    const nextScrollLocked = Array.from(map.values()).some((s) => s.scrollLocked)
+    setScrollLocked(nextScrollLocked)
   }, [])
 
   const cancelPendingScrollFrame = useCallback(() => {
@@ -175,7 +160,6 @@ export const AppShellProvider = ({ children }: PropsWithChildren) => {
   useEffect(
     () => () => {
       cancelPendingScrollFrame()
-      document.body.classList.remove("blurred")
       if (scrollLockActiveRef.current) {
         document.body.style.overflow = previousOverflowRef.current || ""
         scrollLockActiveRef.current = false

@@ -231,7 +231,6 @@ describe("Navbar", () => {
     expect(screen.queryByTestId("mobile-menu-backdrop")).not.toBeInTheDocument()
     await waitFor(() => expect(burger).toHaveAttribute("aria-expanded", "false"))
     await waitFor(() => expect(burger).toHaveFocus())
-    expect(document.body.classList.contains("blurred")).toBe(false)
     expect(document.body.style.overflow).toBe("")
   })
 

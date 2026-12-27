@@ -105,7 +105,7 @@ export const StoryViewer = ({
   const isOpen = activeStoryIndex !== null
   useEffect(() => {
     if (!isOpen) return undefined
-    setOverlayState(STORY_VIEWER_OVERLAY_ID, { blurred: false, scrollLocked: true })
+    setOverlayState(STORY_VIEWER_OVERLAY_ID, { scrollLocked: true })
     return () => setOverlayState(STORY_VIEWER_OVERLAY_ID, null)
   }, [isOpen, setOverlayState])
 
