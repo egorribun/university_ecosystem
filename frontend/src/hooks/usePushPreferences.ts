@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import type { ChangeEvent } from "react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
+import { isAxiosError } from "axios"
 import { deleteSubscription, fetchPushTopics, updatePushTopics } from "@/api/notifications"
 import { logError, logWarning } from "@/app/logger"
 import {
@@ -71,6 +72,10 @@ async function endpointFingerprint(endpoint: string) {
     .slice(0, 12)
 }
 
+/** No answer from the server: offline, or the service worker gave up waiting. */
+const isUnreachable = (error: unknown) =>
+  isAxiosError(error) && (!error.response || error.response.status === 504)
+
 /** The session answered for another account than the query was keyed by. */
 class PushTopicsAccountChangedError extends Error {}
 
@@ -99,9 +104,14 @@ export function usePushPreferences(options?: UsePushPreferencesOptions) {
   })
   const serverTopics = pushTopicsQuery.data
   const { refetch: refetchTopics } = pushTopicsQuery
+  // A list this device already knows stays usable while the server cannot be
+  // reached. The switch is different: it never trusts an old answer.
+  const knownWhileUnreachable =
+    isUnreachable(pushTopicsQuery.failureReason ?? pushTopicsQuery.error) &&
+    (serverTopics !== undefined || getPersistedTopics({ userId: confirmedUserId }) !== undefined)
   // Until the canonical preference is known, an explicit toggle would
   // overwrite it (e.g. an opt-out) with a placeholder selection.
-  const topicsReady = pushTopicsQuery.isSuccess
+  const topicsReady = pushTopicsQuery.isSuccess || knownWhileUnreachable
   const [topicState, setTopicState] = useState<Record<NotificationTopicKey, boolean>>(() => ({
     ...DEFAULT_NOTIFICATION_TOPICS,
   }))
@@ -527,7 +537,7 @@ export function usePushPreferences(options?: UsePushPreferencesOptions) {
     topicLabels,
     topicState,
     topicsReady,
-    topicsError: pushTopicsQuery.isError,
+    topicsError: pushTopicsQuery.isError && !knownWhileUnreachable,
     topicsFetching: pushTopicsQuery.isFetching,
     refetchTopics,
     setTopicState,

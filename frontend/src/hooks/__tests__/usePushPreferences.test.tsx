@@ -1,4 +1,5 @@
 import { renderHook, render, act, fireEvent, screen, waitFor } from "@testing-library/react"
+import { AxiosError } from "axios"
 import type { PushTopicsResponse } from "@/types/notifications"
 import { useAuthStore } from "@/stores/useAuthStore"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
@@ -225,6 +226,73 @@ describe("usePushPreferences", () => {
   it("keeps push on when the server cannot be asked", async () => {
     const { result } = await renderOwned(async () => {
       throw new Error("offline")
+    })
+
+    expect(result.current.notificationsEnabled).toBe(true)
+  })
+
+  const offline = () => new AxiosError("Network Error", "ERR_NETWORK")
+  const answered = (status: number) =>
+    Object.assign(new AxiosError("Request failed"), { response: { status } })
+
+  /** Renders over an answer kept from earlier (or none) while the next request fails. */
+  const renderFailing = async (error: Error, earlier?: PushTopicsResponse) => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    if (earlier) client.setQueryData(["notifications", "push-topics", "7"], earlier)
+    mockFetchPushTopics.mockRejectedValue(error)
+    const rendered = renderHook(() => usePushPreferences(), {
+      wrapper: ({ children }) => createElement(QueryClientProvider, { client }, children),
+    })
+    await waitFor(() => expect(rendered.result.current.topicsFetching).toBe(false))
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 50))
+    })
+    return rendered
+  }
+
+  const onlyNews = topicStateOf(["news.published"])
+
+  it.each([
+    ["the browser is offline", offline()],
+    ["the service worker gave up waiting", answered(504)],
+  ])("keeps the last fetched topics usable while %s", async (_case, error) => {
+    const { result } = await renderFailing(error, serverTopics(true, ["news.published"]))
+
+    expect(result.current.topicState).toEqual(onlyNews)
+    expect(result.current.topicsReady).toBe(true)
+    expect(result.current.topicsError).toBe(false)
+  })
+
+  it("keeps the topics this device remembers when nothing was fetched yet", async () => {
+    mockGetPersistedTopics.mockReturnValue(["news.published"])
+
+    const { result } = await renderFailing(offline())
+
+    expect(result.current.topicState).toEqual(onlyNews)
+    expect(result.current.topicsReady).toBe(true)
+    expect(result.current.topicsError).toBe(false)
+  })
+
+  it("reports the load error when no list is known", async () => {
+    const { result } = await renderFailing(offline())
+
+    expect(result.current.topicsReady).toBe(false)
+    expect(result.current.topicsError).toBe(true)
+  })
+
+  it("reports a refusal by the server even with a known list", async () => {
+    const { result } = await renderFailing(answered(500), serverTopics(true, ["news.published"]))
+
+    expect(result.current.topicsReady).toBe(false)
+    expect(result.current.topicsError).toBe(true)
+  })
+
+  it("never switches push off on an answer kept from earlier", async () => {
+    mockGetExistingPushSubscription.mockResolvedValue({ endpoint: THIS_BROWSER })
+
+    const { result } = await renderFailing(offline(), {
+      ...serverTopics(false),
+      device_fingerprints: ["000000000000"],
     })
 
     expect(result.current.notificationsEnabled).toBe(true)
