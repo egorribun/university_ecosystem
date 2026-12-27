@@ -354,6 +354,7 @@ class ConnectionManager:
         *,
         propagate_nats_failure: bool = False,
         db_session: AsyncSession | None = None,
+        event_id: str | None = None,
     ) -> int:
         """Broadcast a message to all participants of a chat. Returns total sends.
 
@@ -422,6 +423,9 @@ class ConnectionManager:
                     "audience": sorted({str(p_id) for p_id in participant_ids}),
                     "payload": message,
                 },
+                # The id of the stored event, so that a retried delivery is
+                # recognised as the same frame by JetStream and ws-hub.
+                msg_id=event_id,
                 strict=propagate_nats_failure,
             )
         except (ConnectionError, TimeoutError, OSError, RuntimeError) as exc:
