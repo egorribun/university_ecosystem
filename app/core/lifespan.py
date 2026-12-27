@@ -588,7 +588,6 @@ async def _shutdown_subsystems(app: FastAPI) -> None:
     from app.core.ratelimit import stop_memory_cleanup_task
     from app.core.ratelimit.strategies.base import close_shared_clients
     from app.core.spicedb import close_global_spicedb_channel
-    from app.services.geolocation import shutdown_geolocation_service
 
     # Signal K8s readiness probe to return
     # 503 so the LB drains in-flight connections before we start tearing down.
@@ -629,7 +628,6 @@ async def _shutdown_subsystems(app: FastAPI) -> None:
         cleanup.callback(nats_broker.set_app, None)
         cleanup.push_async_callback(nats_broker.broker.close)
         cleanup.push_async_callback(close_hibp_client)
-        cleanup.callback(shutdown_geolocation_service)
         cleanup.callback(shutdown_observability)
         cleanup.push_async_callback(close_global_spicedb_channel)
         cleanup.push_async_callback(stop_memory_cleanup_task)

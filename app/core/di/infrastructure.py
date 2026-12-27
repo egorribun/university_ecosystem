@@ -18,7 +18,6 @@ from app.services.audit_service import (
     get_secure_audit_service,
 )
 from app.services.auth.redis_session import RedisSessionService
-from app.services.geolocation import GeolocationService
 from app.workers.outbox import OutboxWorker
 
 _logger = get_logger(__name__)
@@ -99,9 +98,3 @@ class InfrastructureProvider(Provider):
     @provide(scope=Scope.APP)
     def redis_session_service(self) -> RedisSessionService:
         return RedisSessionService()
-
-    @provide(scope=Scope.REQUEST)
-    async def geolocation_service(self) -> GeolocationService:
-        from app.services.geolocation import get_geolocation_service_instance
-
-        return await get_geolocation_service_instance()

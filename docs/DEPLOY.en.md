@@ -594,7 +594,8 @@ reconciliation proof, and an explicit rollout applies the new values.
   empty table stays, so earlier instances keep working during and after the
   upgrade; a later release drops it. For a database already at `202612270001`,
   apply it before starting the upgraded application. Downgrade cannot restore
-  the rows.
+  the rows. The `GEOIP_DATABASE_PATH` variable is no longer read: remove it from
+  the environment.
 - Run Alembic in the designated migrator environment, not with the application's
   runtime login:
 

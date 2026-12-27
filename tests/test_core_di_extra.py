@@ -166,14 +166,7 @@ async def test_infrastructure_provider():
     assert provider.suspicious_activity_detector() is not None
     assert provider.redis_session_service() is not None
 
-    # Geolocation and session backend
-    with patch(
-        "app.services.geolocation.get_geolocation_service_instance",
-        new_callable=AsyncMock,
-    ) as mock_geo:
-        mock_geo.return_value = AsyncMock()
-        assert await provider.geolocation_service() is not None
-
+    # Session backend
     with patch(
         "app.auth.redis_session.get_session_backend", new_callable=AsyncMock
     ) as mock_backend:

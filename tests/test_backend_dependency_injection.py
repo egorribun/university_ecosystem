@@ -190,13 +190,6 @@ async def test_infrastructure_provider():
         await provider.session_backend()
         mock_backend.assert_called_once()
 
-    # geolocation_service
-    with patch(
-        "app.services.geolocation.get_geolocation_service_instance", AsyncMock()
-    ) as mock_geo:
-        await provider.geolocation_service()
-        mock_geo.assert_called_once()
-
 
 # 6. app/core/di/users.py
 def test_users_provider():
