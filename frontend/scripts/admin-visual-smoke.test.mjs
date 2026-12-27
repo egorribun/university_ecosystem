@@ -142,7 +142,7 @@ test("admin smoke recognizes the requested locale heading for each configured ad
   const pages = [
     ["/admin/audit", "Secure Audit Logs", "Защищённый аудит"],
     ["/admin/feature-flags", "Feature Flag Diagnostics", "Диагностика флагов функций"],
-    ["/admin/notifications", "Notification queue", "Очередь уведомлений"],
+    ["/admin/notifications", "Notifications", "Уведомления"],
     ["/admin/stories", "Stories management", "Управление сторис"],
     ["/admin/users", "Users", "Пользователи"],
   ]
@@ -1156,9 +1156,13 @@ test("every admin route has a seeded value to show and the API it comes from", a
     "/admin/users",
   ])
   for (const { api, markers } of Object.values(routes)) {
-    assert.match(api, /^\/api\/v1\//u)
+    if (api !== null) assert.match(api, /^\/api\/v1\//u)
     for (const locale of ["en", "ru"]) assert.ok([markers[locale]].flat().every(Boolean))
   }
+  assert.equal(routes["/admin/notifications"].api, null)
+  assert.ok(
+    deniedToNormalUser.includes("/api/v1/push/admin/topics/00000000-0000-0000-0000-000000000000")
+  )
   assert.equal(deniedToNormalUser.length, 4)
 })
 
