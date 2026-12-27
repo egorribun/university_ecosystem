@@ -5,7 +5,6 @@ from __future__ import annotations
 import ast
 import base64
 import copy
-import hashlib
 import importlib.util
 import io
 import json
@@ -24,6 +23,10 @@ from typing import Any
 from urllib.parse import urlsplit
 
 import pytest
+
+# The same calls as ``hashlib``, but each content is hashed once: the restore
+# layers below ask for the same digests thousands of times.
+from tests.helpers import content_hashlib as hashlib
 
 _CLEANUP1212_ROOT = pathlib.Path(__file__).resolve().parents[1]
 _CLEANUP1212_VIEWS: dict[tuple[str, bytes], bytes] = {}
