@@ -93,10 +93,10 @@
   "parityEven": "чётная",
   "parityOdd": "нечётная",
   "timeline": {
-    "lessonCount_one": "{{count}} пара",
-    "lessonCount_few": "{{count}} пары",
-    "lessonCount_many": "{{count}} пар",
-    "lessonCount_other": "{{count}} пары"
+    "lessonCount_one": "{{count}} занятие",
+    "lessonCount_few": "{{count}} занятия",
+    "lessonCount_many": "{{count}} занятий",
+    "lessonCount_other": "{{count}} занятия"
   },
   "viewAll": "Посмотреть все",
   "scope": {

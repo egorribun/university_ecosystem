@@ -605,7 +605,7 @@ def test_reminder_from_the_registered_template_in_both_languages(templates):
     assert data == _default_data(
         lessonType="Lecture", room="room 101", group="G-1", startText=_WHEN_EN
     )
-    assert titles == {"ru": "Скоро пара: Algebra", "en": "Upcoming class: Algebra"}
+    assert titles == {"ru": "Скоро занятие: Algebra", "en": "Upcoming class: Algebra"}
     assert bodies == {"ru": russian, "en": english}
     assert templates.calls[0] == (
         "schedule.reminder",
@@ -633,7 +633,7 @@ def test_reminder_without_a_template_is_worded_from_the_lesson(templates):
         reminders.build_schedule_reminder_message(_algebra(), locale="ru")
     )
 
-    assert title == "Скоро пара: Algebra"
+    assert title == "Скоро занятие: Algebra"
     assert body == f"Начало: {_WHEN}\nЛекция · ауд. 101 · Ann"
     assert tag == dedupe == "schedule-reminder:lesson-1:1784790000"
     assert data == _default_data()

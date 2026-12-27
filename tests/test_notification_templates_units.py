@@ -453,7 +453,7 @@ def test_registered_render_returns_the_scenario_payload() -> None:
     assert rendered == render_notification_template(
         "schedule.change", {"subject": "Physics"}, locale="ru"
     )
-    assert rendered["title"] == "Изменение пары: Physics"
+    assert rendered["title"] == "Изменение занятия: Physics"
 
 
 def test_registered_render_rejects_an_unknown_scenario() -> None:

@@ -205,11 +205,11 @@ TRANSLATIONS: Mapping[str, Mapping[str, str]] = {
         "en": "Check the schedule for the latest information.",
     },
     "notifications.schedule.change.title_with_subject": {
-        "ru": "Изменение пары: {subject}",
+        "ru": "Изменение занятия: {subject}",
         "en": "Class change: {subject}",
     },
     "notifications.schedule.change.title": {
-        "ru": "Изменение пары",
+        "ru": "Изменение занятия",
         "en": "Class change",
     },
     "notifications.system.release.title": {
@@ -221,11 +221,11 @@ TRANSLATIONS: Mapping[str, Mapping[str, str]] = {
         "en": "Reload the page to get the latest improvements.",
     },
     "notifications.schedule.change.updated": {
-        "ru": "Пара перенесена или изменена",
+        "ru": "Занятие перенесено или изменено",
         "en": "The class was rescheduled or changed",
     },
     "notifications.schedule.change.cancelled": {
-        "ru": "Пара отменена",
+        "ru": "Занятие отменено",
         "en": "The class was cancelled",
     },
     "notifications.schedule.reminder.start_line": {
@@ -237,11 +237,11 @@ TRANSLATIONS: Mapping[str, Mapping[str, str]] = {
         "en": "Check the schedule for details.",
     },
     "notifications.schedule.reminder.title_with_subject": {
-        "ru": "Скоро пара: {subject}",
+        "ru": "Скоро занятие: {subject}",
         "en": "Upcoming class: {subject}",
     },
     "notifications.schedule.reminder.title": {
-        "ru": "Скоро пара",
+        "ru": "Скоро занятие",
         "en": "Upcoming class",
     },
     "notifications.news.no_summary": {

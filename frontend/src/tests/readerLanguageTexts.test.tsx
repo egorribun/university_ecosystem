@@ -143,4 +143,21 @@ describe("texts in the reader's language", () => {
       "Version 1.1 was already announced; 1 user who missed it was notified."
     )
   })
+
+  it.each([
+    [1, "1 занятие"],
+    [2, "2 занятия"],
+    [5, "5 занятий"],
+    [21, "21 занятие"],
+  ])("counts %s classes with the schedule's word", (count, expected) => {
+    expect(i18n.t("dashboard:timeline.lessonCount", { count })).toBe(expected)
+  })
+
+  it.each([
+    ["schedule:dayComplete", "Все занятия завершены"],
+    ["schedule:reminder.title", "Скоро занятие"],
+    ["map:a11y.scheduleHighlight", "Ваше следующее занятие"],
+  ])("calls a class one name in %s", (key, expected) => {
+    expect(i18n.t(key, { room: "101" })).toContain(expected)
+  })
 })
