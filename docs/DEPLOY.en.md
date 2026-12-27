@@ -531,10 +531,11 @@ reconciliation proof, and an explicit rollout applies the new values.
   with the trigger `ue_search_vector` and fills it in batches of 500 rows. It
   waits at most 10 seconds for a lock; run it again after a failure. The
   migration role must not be filtered by row-level security. Previous instances
-  that are already running keep working (they cannot restart), but their event
-  search can miss word forms until they are replaced. Downgrade restores the
-  earlier event words and drops the news column;
-  stop the upgraded application first.
+  that are already running keep working (they cannot restart), except for the
+  search of the events page: it looks for words as typed while the column now
+  holds word stems, so it misses most words, exact ones included, until those
+  instances are replaced. Downgrade restores the earlier event words and drops
+  the news column; stop the upgraded application first.
 - For databases already at `202612220005`, stop every instance of the previous
   release, apply `202612260001`, then start the new release. **This is not a
   rolling upgrade**, and starting the new instances first is not possible: the
