@@ -241,6 +241,16 @@ describe("per-user connection limit handling", () => {
     expect(result.current.isConnected).toBe(false)
   })
 
+  it("reads the reason only together with the code of a refusal", async () => {
+    const { result } = setupHook()
+    await flush()
+    act(() => socketAt(0).onopen?.())
+
+    act(() => socketAt(0).close(1006, MAX_CONNECTIONS_REASON))
+
+    expect(result.current.tooManyTabs).toBe(false)
+  })
+
   it("keeps trying for as long as it is turned away, without calling that connected", async () => {
     const { result, queryClient } = await turnedAway()
     const invalidate = vi.spyOn(queryClient, "invalidateQueries")
@@ -257,6 +267,20 @@ describe("per-user connection limit handling", () => {
 
     expect(invalidate).not.toHaveBeenCalled()
     expect(mocks.logError).not.toHaveBeenCalled()
+  })
+
+  it("backs off between refusals like any other retry", async () => {
+    await turnedAway()
+    await act(() => vi.advanceTimersByTimeAsync(500))
+    await flush()
+    act(() => socketAt(1).onopen?.())
+    act(() => socketAt(1).close(POLICY_VIOLATION_CLOSE_CODE, MAX_CONNECTIONS_REASON))
+
+    await act(() => vi.advanceTimersByTimeAsync(999))
+    expect(ScriptedWebSocket.instances).toHaveLength(2)
+    await act(() => vi.advanceTimersByTimeAsync(1))
+    await flush()
+    expect(ScriptedWebSocket.instances).toHaveLength(3)
   })
 
   it("is connected once the server answers a ping, and fetches what it missed", async () => {
@@ -284,6 +308,23 @@ describe("per-user connection limit handling", () => {
     await act(() => vi.advanceTimersByTimeAsync(500))
     await flush()
     expect(ScriptedWebSocket.instances).toHaveLength(3)
+  })
+
+  it("asks once whether it is in again even while the tab is hidden", async () => {
+    const { result } = await turnedAway()
+    vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden")
+
+    await nextAttempt()
+    const socket = socketAt(1)
+    act(() => socket.onopen?.())
+    const nonce = lastHeartbeatNonce(socket)
+    act(() => socket.receiveRaw(JSON.stringify({ type: "heartbeat_pong", nonce })))
+
+    expect(result.current.isConnected).toBe(true)
+    expect(result.current.tooManyTabs).toBe(false)
+    // One question only: a hidden tab keeps no heartbeat.
+    await act(() => vi.advanceTimersByTimeAsync(120_000))
+    expect(socket.send).toHaveBeenCalledTimes(1)
   })
 
   it("fetches nothing on an ordinary ping answer", async () => {
@@ -330,6 +371,18 @@ describe("per-user connection limit handling", () => {
     expect(result.current.tooManyTabs).toBe(false)
     await nextAttempt()
     expect(ScriptedWebSocket.instances).toHaveLength(2)
+  })
+
+  it("keeps retrying when the ticket request fails after many refusals", async () => {
+    await turnedAwayForLong()
+    mocks.apiPost.mockRejectedValueOnce(new Error("offline server"))
+    act(() => socketAt(13).close(POLICY_VIOLATION_CLOSE_CODE, MAX_CONNECTIONS_REASON))
+
+    await nextAttempt()
+    await act(() => vi.advanceTimersByTimeAsync(500))
+    await flush()
+
+    expect(ScriptedWebSocket.instances).toHaveLength(15)
   })
 
   it.each([401, 403])(

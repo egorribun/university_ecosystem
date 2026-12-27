@@ -1076,6 +1076,9 @@ export function useChatWebSocket({
           document.addEventListener("visibilitychange", handleVisibilityChange)
           heartbeatCleanupRef.current = disposeHeartbeat
           startHeartbeat(wasTurnedAway)
+          // A hidden tab keeps no heartbeat, but one that was turned away needs
+          // an answer to know that it is in again.
+          if (wasTurnedAway && heartbeatPaused) sendHeartbeat()
 
           // Rejoin the active room on (re)connect. ws-hub room
           // membership is per-connection: a reconnect is a fresh Client with
