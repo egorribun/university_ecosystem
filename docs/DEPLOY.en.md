@@ -539,12 +539,8 @@ reconciliation proof, and an explicit rollout applies the new values.
     `notifications-worker`, run the `migrations` service, start the new
     containers.
   - Helm: the migration Job is a `pre-upgrade` hook that runs while the previous
-    pods still serve, so scale the backend and `outbox-worker` Deployments to
-    zero before `helm upgrade`. With KEDA enabled, pause their ScaledObjects
-    first (annotation `autoscaling.keda.sh/paused-replicas: "0"`) and remove the
-    annotation after the upgrade. After the upgrade scale both Deployments back
-    to at least one replica: with `backend.autoscaling.enabled` the chart renders
-    no `replicas`, and an HPA ignores a target at zero.
+    pods still serve. Delete the backend and `outbox-worker` Deployments before
+    the upgrade, as in [Upgrading a running Helm release from 1.0](#upgrading-a-running-helm-release-from-10).
   - Profile covers uploaded earlier stay in the object storage under `covers/`.
     They are still served publicly and are no longer removed with an account, so
     delete that prefix after the upgrade. On the production Compose stack, with
@@ -569,7 +565,8 @@ reconciliation proof, and an explicit rollout applies the new values.
     `backend.config.storageS3Bucket` in your object store the same way.
   - Going back needs the downgrade: stop the new instances, run
     `alembic downgrade 202612220005`, then start the previous release. The
-    downgrade recreates the columns, the table and the indexes, empty.
+    downgrade recreates the columns, the table and the indexes, empty. With Helm
+    the downgrade runs as a Job, as in the section named above.
   - The `SEMANTIC_SEARCH_ENABLED`, `EMBEDDING_*` and `RATE_LIMIT_GRAPHQL`
     variables are no longer read: remove them from the environment.
 - Run Alembic in the designated migrator environment, not with the application's
@@ -615,6 +612,54 @@ reconciliation proof, and an explicit rollout applies the new values.
   (owner decision 2026-12-17). Compose runs the `db-backup` sidecar on the same cadence
   (owner decision 2026-12-20, [Database backups](#database-backups));
   see the [backup cadence](runbooks/database-backup-restore.md#backup-cadence).
+
+### Upgrading a running Helm release from 1.0
+
+Revisions `202612220002` and `202612260001` remove tables and columns that release
+1.0 reads, and the chart runs the migrations in a `pre-upgrade` hook, while the
+old pods still serve. So stop the two Deployments that use the database before
+the upgrade. The API is unavailable from step 2 until the new pods are ready.
+
+1. Back up the database, and note the current release revision from
+   `helm history "$RELEASE" --namespace "$NAMESPACE"`.
+2. Delete the two Deployments; the upgrade creates them again:
+
+   ```bash
+   kubectl delete deployment --namespace "$NAMESPACE" \
+     --selector "app.kubernetes.io/instance=$RELEASE,app.kubernetes.io/component in (backend,outbox-worker)" \
+     --cascade=foreground --wait=true --timeout=5m
+   ```
+
+   Do not scale them to zero instead. With `backend.autoscaling.enabled` the
+   chart renders no `replicas`, so the upgrade leaves the backend at zero, an HPA
+   does not start a target from zero, and the smoke test fails.
+
+3. Run the upgrade. In `deploy.yml` leave `rotate-mfa-keys` off: the rotation
+   needs a running `outbox-worker` before the upgrade. The backend starts with one
+   replica and the HPA raises it to its minimum.
+
+**If the run fails after the migration Job started**, Helm or the workflow rolls
+back to 1.0 on the migrated database: the 1.0 backend does not start
+(`DB schema mismatch`), and the 1.0 `outbox-worker` runs and moves the messages
+it can no longer handle to the dead letter queue. Run the command of step 2 again
+at once, correct the cause and repeat step 3. Revisions that were already applied
+are not applied again.
+
+**To return to 1.0**, downgrade the database with the new image first; the 1.0
+image does not contain the new revisions.
+
+1. Delete the two Deployments with the command above.
+2. Write the hooks of the upgrade to a file:
+   `helm get hooks "$RELEASE" --namespace "$NAMESPACE" --revision <upgrade revision> > downgrade.yaml`.
+   Keep only the Job in it, give it a new name and set its command to
+   `["alembic", "downgrade", "<revision>"]`, with `202612140001` for 1.0.1 and
+   `202612130001` for 1.0.0. Keep the labels of its pods: the network policy of
+   the migration selects them.
+3. Run `kubectl apply -f downgrade.yaml` and wait until the Job has completed.
+4. Run `helm rollback "$RELEASE" <revision of step 1> --namespace "$NAMESPACE" --wait`.
+
+The downgrade recreates the removed tables and columns empty. The 1.0 pods need
+the `spotify-token-secret` entry of the external Secret.
 
 ### Database connection pool
 
@@ -795,13 +840,15 @@ The integration is removed ([ADR-062](adr/ADR-062-remove-spotify-integration.md)
 
 1. Stop every instance of a release that still had the integration before this
    upgrade: revision `202612220002` drops the `spotify_integrations` table, which
-   such an instance reads.
+   such an instance reads. With Helm, follow
+   [Upgrading a running Helm release from 1.0](#upgrading-a-running-helm-release-from-10).
 2. The migration deletes every stored Spotify token, profile name and last played
    track. A downgrade does not bring them back. Backups taken before the upgrade
    still hold them, so keep protecting those backups until they expire.
 3. Remove `backend.config.spotifyTokenSecret` from your own Helm values: the chart
    schema rejects it. A `spotify-token-secret` entry in an external Secret is
-   ignored and can be deleted after the rollout.
+   ignored; delete it once you no longer need to return to 1.0, whose pods do not
+   start without it.
 4. `SPOTIFY_CLIENT_ID`, `SPOTIFY_CLIENT_SECRET`, `SPOTIFY_REDIRECT_URI`,
    `SPOTIFY_SCOPES`, `SPOTIFY_OAUTH_STATE_SECRET`, `SPOTIFY_TOKEN_SECRET` and their
    `_FILE` / `_SOURCE_FILE` forms are no longer read. Keep the old token key until
