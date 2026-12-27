@@ -64,6 +64,8 @@ def _cleanup1212_key(path: pathlib.Path) -> str | None:
         **(globals().get("_NIGHTLYENV_PINS") or {}),
         **(globals().get("_SHARDCTL_PINS") or {}),
         **(globals().get("_MUTROUNDS_PINS") or {}),
+        **(globals().get("_ERRORFIELD_PINS") or {}),
+        **(globals().get("_TEMPOOVERLAY_PINS") or {}),
     }
     if key in sources or key in _CLEANUP1212_RENAMES or key in newer:
         return key
@@ -48402,9 +48404,17 @@ def test_stdlib_json_rebind_restores_exact_source_predecessors() -> None:
 
 def test_stdlib_json_companion_binds_the_rebound_identity() -> None:
     root = Path(__file__).resolve().parents[1]
-    ledger = json.loads((root / _STDLIB_JSON_LEDGER).read_bytes())
+    # The newer database error field layer restores its predecessor first.
+    ledger = json.loads(
+        _errorfield_source_if_current(
+            _STDLIB_JSON_LEDGER, (root / _STDLIB_JSON_LEDGER).read_bytes()
+        )
+    )
     current = _STDLIB_JSON_PINS[_STDLIB_JSON_OTEL][1]
-    assert hashlib.sha256((root / _STDLIB_JSON_OTEL).read_bytes()).digest() == current
+    otel = _errorfield_source_if_current(
+        _STDLIB_JSON_OTEL, (root / _STDLIB_JSON_OTEL).read_bytes()
+    )
+    assert hashlib.sha256(otel).digest() == current
     companions = [
         (row["path"], companion["sha256"])
         for row in ledger["dispositions"]
@@ -62152,7 +62162,7 @@ def _renewal_current_view(records: list[dict[str, Any]]) -> list[dict[str, Any]]
             _spanscrub_current_view(_sentryquiet_current_view(rebound))
         )
     )
-    return _pushledger_current_view(rebound)
+    return _errorfield_current_view(_pushledger_current_view(rebound))
 
 
 def _renewal_source_predecessor(path: str, actual: bytes) -> bytes:
@@ -69448,6 +69458,8 @@ _IMGPROXY_REVERSALS = {
 
 
 def _imgproxy_source_predecessor(path: str, actual: bytes) -> bytes:
+    # The newer database error field layer restores its exact predecessor first.
+    actual = _errorfield_source_if_current(path, actual)
     # The newer load profile layer restores its exact predecessor first.
     actual = _profiledrop_source_if_current(path, actual)
     pins = _IMGPROXY_PINS.get(path)
@@ -69469,6 +69481,8 @@ def _imgproxy_source_predecessor(path: str, actual: bytes) -> bytes:
 
 
 def _imgproxy_source_if_current(path: str, actual: bytes) -> bytes:
+    # The newer database error field layer restores its exact predecessor first.
+    actual = _errorfield_source_if_current(path, actual)
     # The newer load profile layer restores its exact predecessor first.
     actual = _profiledrop_source_if_current(path, actual)
     if (
@@ -69520,8 +69534,9 @@ def _imgproxy_current_view(records: list[dict[str, Any]]) -> list[dict[str, Any]
 
 
 def _imgproxy_live_bytes(path: str) -> bytes:
-    # The newer load profile layer restores its predecessor first.
-    return _profiledrop_source_if_current(path, (_CLEANUP1212_ROOT / path).read_bytes())
+    # The newer database error field and load profile layers restore first.
+    live = _errorfield_source_if_current(path, (_CLEANUP1212_ROOT / path).read_bytes())
+    return _profiledrop_source_if_current(path, live)
 
 
 def test_imgproxy_removal_restores_exact_predecessors() -> None:
@@ -71037,6 +71052,8 @@ def _nightlyenv_current_view(records: list[dict[str, Any]]) -> list[dict[str, An
 
 
 def _nightlyenv_source_predecessor(path: str, actual: bytes) -> bytes:
+    # The newer database error field layer restores its exact predecessor first.
+    actual = _errorfield_source_if_current(path, actual)
     pins = _NIGHTLYENV_PINS.get(path)
     if isinstance(actual, _ProjectedDigest) or pins is None:
         return actual
@@ -71056,6 +71073,8 @@ def _nightlyenv_source_predecessor(path: str, actual: bytes) -> bytes:
 
 
 def _nightlyenv_source_if_current(path: str, actual: bytes) -> bytes:
+    # The newer database error field layer restores its exact predecessor first.
+    actual = _errorfield_source_if_current(path, actual)
     # The newer confirmation rounds layer restores its exact predecessor first.
     actual = _mutrounds_source_if_current(path, actual)
     if (
@@ -71069,6 +71088,8 @@ def _nightlyenv_source_if_current(path: str, actual: bytes) -> bytes:
 
 def _nightlyenv_live_bytes(path: str) -> bytes:
     actual = (_CLEANUP1212_ROOT / path).read_bytes()
+    # The newer database error field layer restores its exact predecessor first.
+    actual = _errorfield_source_if_current(path, actual)
     return _mutrounds_source_if_current(path, actual)
 
 
@@ -71197,6 +71218,8 @@ _SHARDCTL_REVERSAL = (
 
 
 def _shardctl_source_predecessor(path: str, actual: bytes) -> bytes:
+    # The newer Tempo overlay layer restores its exact predecessor first.
+    actual = _tempooverlay_source_if_current(path, actual)
     pins = _SHARDCTL_PINS.get(path)
     if isinstance(actual, _ProjectedDigest) or pins is None:
         return actual
@@ -71215,6 +71238,8 @@ def _shardctl_source_predecessor(path: str, actual: bytes) -> bytes:
 
 
 def _shardctl_source_if_current(path: str, actual: bytes) -> bytes:
+    # The newer Tempo overlay layer restores its exact predecessor first.
+    actual = _tempooverlay_source_if_current(path, actual)
     # The newer confirmation rounds layer restores its exact predecessor first.
     actual = _mutrounds_source_if_current(path, actual)
     if (
@@ -71227,7 +71252,9 @@ def _shardctl_source_if_current(path: str, actual: bytes) -> bytes:
 
 
 def _shardctl_live_bytes() -> bytes:
-    return (_CLEANUP1212_ROOT / _SHARDCTL_CONTRACT).read_bytes()
+    # The newer Tempo overlay layer restores its predecessor first.
+    live = (_CLEANUP1212_ROOT / _SHARDCTL_CONTRACT).read_bytes()
+    return _tempooverlay_source_if_current(_SHARDCTL_CONTRACT, live)
 
 
 def test_shardctl_restores_the_exact_predecessor() -> None:
@@ -71385,3 +71412,355 @@ def test_mutrounds_structural_checks_decide_for_a_pinned_edit(
     )
     with pytest.raises(AssertionError, match="SHA-256 changed"):
         _mutrounds_source_predecessor(path, changed)
+
+
+# Log lines and records name the database error being handled: the processor in
+# app/core/logging.py, the exported record in app/core/otel_logging.py. The
+# semgrep companion of the latter and its policy identity are rebound 1:1.
+_ERRORFIELD_LOGGING = "app/core/logging.py"
+_ERRORFIELD_OTEL = "app/core/otel_logging.py"
+_ERRORFIELD_LEDGER = "quality/semgrep-dispositions.json"
+_ERRORFIELD_POLICY = "quality/security-false-positive-dispositions.json"
+_ERRORFIELD_RECORD = 474
+# path -> (exact predecessor digest, exact current digest)
+_ERRORFIELD_PINS = {
+    _ERRORFIELD_LOGGING: (
+        bytes.fromhex(
+            "02 03 c3 ca 1b 76 44 c9 a0 94 b9 64 01 13 9d 67"
+            " bd 4a 87 eb 3c e6 ac 85 dd fd a1 43 6a 10 af 47"
+        ),
+        bytes.fromhex(
+            "be 4e c5 ff 1e 5f ad 5a cb 4c 83 63 06 6a a4 d7"
+            " d0 87 04 7b 81 ee ee 55 b1 0e d4 81 73 61 e1 a2"
+        ),
+    ),
+    _ERRORFIELD_OTEL: (
+        bytes.fromhex(
+            "c3 d4 0c ad 61 ac 3d 68 1b 55 56 56 86 17 82 a2"
+            " ae 24 a2 af 29 61 6e 34 37 55 d7 8e de b8 16 c4"
+        ),
+        bytes.fromhex(
+            "74 02 13 3c 84 e0 64 61 a3 9f cd b8 cd 67 aa 52"
+            " 3c ff 26 b8 f6 5d fe f5 4d e5 d8 6e 39 0a 0b 66"
+        ),
+    ),
+    _ERRORFIELD_LEDGER: (
+        bytes.fromhex(
+            "77 da 2e a2 ae 03 f6 35 d1 37 6d e1 ce 04 cd a5"
+            " ee 32 84 59 9e 72 23 39 c1 7d f8 16 93 0a 0a 4f"
+        ),
+        bytes.fromhex(
+            "1b f6 e9 77 3a d9 73 10 e9 ba bc c1 c6 64 01 e1"
+            " 52 e7 bb 54 c8 bf 48 76 9c 14 1a ed 79 82 5e f3"
+        ),
+    ),
+    _ERRORFIELD_POLICY: (
+        bytes.fromhex(
+            "78 51 1d 7e 25 1a 35 d4 94 e7 12 2c db 0f a4 13"
+            " d6 c0 6c 4d 90 e8 5d 21 19 08 6f 87 0b f3 62 a6"
+        ),
+        bytes.fromhex(
+            "bf e7 37 13 39 b0 3e 47 e1 17 1e aa 03 f4 73 3e"
+            " e3 1c 8f 36 bd 39 21 52 46 1f 7c b4 c5 a1 80 12"
+        ),
+    ),
+}
+# ((current fragment, predecessor fragment), ...) per source
+_ERRORFIELD_REVERSALS = {
+    _ERRORFIELD_LOGGING: (
+        (
+            (
+                b"        _format_safe_exc_info,\n"
+                b"        database_error_privacy.add_database_error,\n"
+            ),
+            (b"        _format_safe_exc_info,\n"),
+        ),
+    ),
+    _ERRORFIELD_OTEL: (
+        ((b"from app.core.database_error_privacy import add_database_error\n"), b""),
+        ((b'        add_database_error(None, "", result)\n'), b""),
+    ),
+    # The ledger holds the handler's digest as hex: derived from its pins.
+    _ERRORFIELD_LEDGER: (
+        (
+            _ERRORFIELD_PINS[_ERRORFIELD_OTEL][1].hex().encode("ascii"),
+            _ERRORFIELD_PINS[_ERRORFIELD_OTEL][0].hex().encode("ascii"),
+        ),
+    ),
+    _ERRORFIELD_POLICY: (
+        (
+            (
+                b'"hashed_secret_bytes": [\n'
+                b"          76,\n"
+                b"          31,\n"
+                b"          250,\n"
+                b"          253,\n"
+                b"          170,\n"
+                b"          229,\n"
+                b"          42,\n"
+                b"          60,\n"
+                b"          7,\n"
+                b"          132,\n"
+                b"          79,\n"
+                b"          48,\n"
+                b"          66,\n"
+                b"          73,\n"
+                b"          104,\n"
+                b"          35,\n"
+                b"          207,\n"
+                b"          117,\n"
+                b"          198,\n"
+                b"          88\n"
+                b"        ]"
+            ),
+            (
+                b'"hashed_secret_bytes": [\n'
+                b"          238,\n"
+                b"          18,\n"
+                b"          235,\n"
+                b"          187,\n"
+                b"          153,\n"
+                b"          40,\n"
+                b"          120,\n"
+                b"          72,\n"
+                b"          183,\n"
+                b"          6,\n"
+                b"          91,\n"
+                b"          71,\n"
+                b"          105,\n"
+                b"          255,\n"
+                b"          33,\n"
+                b"          153,\n"
+                b"          62,\n"
+                b"          83,\n"
+                b"          172,\n"
+                b"          187\n"
+                b"        ]"
+            ),
+        ),
+    ),
+}
+
+
+def _errorfield_source_predecessor(path: str, actual: bytes) -> bytes:
+    pins = _ERRORFIELD_PINS.get(path)
+    if isinstance(actual, _ProjectedDigest) or pins is None:
+        return actual
+    previous, current = pins
+    digest = hashlib.sha256(actual).digest()
+    if digest == previous:
+        return actual
+    message = f"conditional disposition source file SHA-256 changed: {path}"
+    assert digest == current, message
+    restored = actual
+    for current_fragment, predecessor_fragment in _ERRORFIELD_REVERSALS[path]:
+        assert restored.count(current_fragment) == 1, message
+        restored = restored.replace(current_fragment, predecessor_fragment, 1)
+    assert hashlib.sha256(restored).digest() == previous, message
+    return restored
+
+
+def _errorfield_source_if_current(path: str, actual: bytes) -> bytes:
+    if (
+        not isinstance(actual, _ProjectedDigest)
+        and path in _ERRORFIELD_PINS
+        and hashlib.sha256(actual).digest() == _ERRORFIELD_PINS[path][1]
+    ):
+        return _errorfield_source_predecessor(path, actual)
+    return actual
+
+
+def _errorfield_identity(generation: int) -> list[int]:
+    return _nov15_identity(_ERRORFIELD_PINS[_ERRORFIELD_OTEL][generation].hex())
+
+
+def _errorfield_current_view(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Forward-project the previous OTel handler identity to the live one."""
+    rebound = copy.deepcopy(records)
+    holders = [
+        row
+        for row in rebound
+        if isinstance(row, dict)
+        and row.get("identity", {}).get("path") == _ERRORFIELD_LEDGER
+        and row["identity"].get("hashed_secret_bytes") == _errorfield_identity(0)
+    ]
+    assert len(holders) <= 1, "predecessor companion digest must appear at most once"
+    for row in holders:
+        row["identity"]["hashed_secret_bytes"] = _errorfield_identity(1)
+    return rebound
+
+
+def test_errorfield_rebind_restores_exact_predecessors() -> None:
+    for path, (previous, current) in _ERRORFIELD_PINS.items():
+        live = (_CLEANUP1212_ROOT / path).read_bytes()
+        assert hashlib.sha256(live).digest() == current
+        restored = _errorfield_source_predecessor(path, live)
+        assert hashlib.sha256(restored).digest() == previous
+        assert _errorfield_source_predecessor(path, restored) == restored
+        assert _errorfield_source_if_current(path, live) == restored
+        assert _errorfield_source_if_current(path, restored) == restored
+        # An unknown generation passes through to the older layers unchanged.
+        changed = live + b"\n"
+        assert _errorfield_source_if_current(path, changed) == changed
+        with pytest.raises(AssertionError, match="SHA-256 changed"):
+            _errorfield_source_predecessor(path, changed)
+    assert _errorfield_source_predecessor("unrelated", b"same") == b"same"
+
+
+def test_errorfield_rebind_changes_one_identity_and_adds_none() -> None:
+    live = (_CLEANUP1212_ROOT / _ERRORFIELD_POLICY).read_bytes()
+    records = json.loads(live)["records"]
+    previous = json.loads(_errorfield_source_predecessor(_ERRORFIELD_POLICY, live))[
+        "records"
+    ]
+    assert len(records) == len(previous) == 524
+    changed = [
+        index
+        for index, (row, prior) in enumerate(zip(records, previous, strict=True))
+        if row != prior
+    ]
+    assert changed == [_ERRORFIELD_RECORD]
+    row, prior = records[_ERRORFIELD_RECORD], previous[_ERRORFIELD_RECORD]
+    assert {key for key in row if row[key] != prior[key]} == {"identity"}
+    assert _errorfield_current_view(previous) == records
+    assert _errorfield_current_view(records) == records
+    with pytest.raises(AssertionError, match="must appear at most once"):
+        _errorfield_current_view([*previous, prior])
+
+
+# The observability overlay no longer replaces Tempo's configuration and data
+# volumes, so the canonical-configuration contract reads them from the base and
+# full files and requires the overlay to declare neither. This newest layer
+# restores the exact predecessor of that one bound test. The edit keeps every
+# line number, so no disposition record moves.
+_TEMPOOVERLAY_CONTRACT = "tests/test_docker_startup_contracts.py"
+_TEMPOOVERLAY_PINS = {
+    _TEMPOOVERLAY_CONTRACT: (
+        bytes.fromhex(
+            "7c 0d 03 a7 3e f2 a1 2f 3a 7d 96 41 49 2e 92 f9"
+            " dc 38 bc 4d eb 5a ae 5e e3 87 ad a4 57 cd a3 3d"
+        ),
+        bytes.fromhex(
+            "72 9c 30 64 82 c9 70 36 73 d8 29 f8 48 f4 d4 75"
+            " 4c 6b 3c 87 03 40 83 cc 4d 3c 6f 23 96 e2 b8 8d"
+        ),
+    )
+}
+_TEMPOOVERLAY_REVERSALS = (
+    (
+        (
+            b'    for relative_path in ("docker-compose.yml", "docker-compose.full.yml"):\n'
+            b'        volumes = _compose(relative_path)["services"]["tempo"]["volumes"]\n'
+            b"        assert any(str(volume).startswith(canonical_source) for volume in volumes), (\n"
+            b"            relative_path\n"
+            b"        )\n"
+            b"\n"
+            b'    overlay_tempo = _compose("docker-compose.observability.yml")["services"]["tempo"]\n'
+            b'    assert "command" not in overlay_tempo\n'
+            b'    assert "volumes" not in overlay_tempo\n'
+            b"\n"
+            b'    assert not (ROOT / "config/tempo.yaml").exists()\n'
+        ),
+        (
+            b"    for relative_path in (\n"
+            b'        "docker-compose.yml",\n'
+            b'        "docker-compose.full.yml",\n'
+            b'        "docker-compose.observability.yml",\n'
+            b"    ):\n"
+            b'        volumes = _compose(relative_path)["services"]["tempo"]["volumes"]\n'
+            b"        assert any(str(volume).startswith(canonical_source) for volume in volumes), (\n"
+            b"            relative_path\n"
+            b"        )\n"
+            b"\n"
+            b'    assert not (ROOT / "config/tempo.yaml").exists()\n'
+        ),
+    ),
+)
+
+
+def _tempooverlay_source_predecessor(path: str, actual: bytes) -> bytes:
+    pins = _TEMPOOVERLAY_PINS.get(path)
+    if isinstance(actual, _ProjectedDigest) or pins is None:
+        return actual
+    previous, current = pins
+    digest = hashlib.sha256(actual).digest()
+    if digest == previous:
+        return actual
+    message = f"conditional disposition source file SHA-256 changed: {path}"
+    assert digest == current, message
+    restored = actual
+    for current_fragment, predecessor_fragment in _TEMPOOVERLAY_REVERSALS:
+        assert restored.count(current_fragment) == 1, message
+        assert restored.count(predecessor_fragment) == 0, message
+        restored = restored.replace(current_fragment, predecessor_fragment, 1)
+    assert hashlib.sha256(restored).digest() == previous, message
+    return restored
+
+
+def _tempooverlay_source_if_current(path: str, actual: bytes) -> bytes:
+    if (
+        not isinstance(actual, _ProjectedDigest)
+        and path in _TEMPOOVERLAY_PINS
+        and hashlib.sha256(actual).digest() == _TEMPOOVERLAY_PINS[path][1]
+    ):
+        return _tempooverlay_source_predecessor(path, actual)
+    return actual
+
+
+def _tempooverlay_live_bytes() -> bytes:
+    return (_CLEANUP1212_ROOT / _TEMPOOVERLAY_CONTRACT).read_bytes()
+
+
+def test_tempooverlay_restores_the_exact_predecessor() -> None:
+    path = _TEMPOOVERLAY_CONTRACT
+    previous, current = _TEMPOOVERLAY_PINS[path]
+    live = _tempooverlay_live_bytes()
+    assert hashlib.sha256(live).digest() == current
+    restored = _tempooverlay_source_predecessor(path, live)
+    assert hashlib.sha256(restored).digest() == previous
+    assert live.count(b"\n") == restored.count(b"\n")
+    assert _tempooverlay_source_predecessor(path, restored) == restored
+    assert _tempooverlay_source_if_current(path, live) == restored
+    assert _tempooverlay_source_if_current(path, restored) == restored
+    # An unknown generation passes through to the older layers unchanged.
+    assert _tempooverlay_source_if_current(path, live + b"\n") == live + b"\n"
+    assert _tempooverlay_source_predecessor("unrelated", b"same") == b"same"
+    assert _tempooverlay_source_if_current("unrelated", b"same") == b"same"
+
+
+def test_tempooverlay_layer_heads_the_source_chain() -> None:
+    # Every older layer sees the previous generation whatever path reaches it.
+    path = _TEMPOOVERLAY_CONTRACT
+    live = _tempooverlay_live_bytes()
+    restored = _tempooverlay_source_predecessor(path, live)
+    for layer in (
+        _shardctl_source_if_current,
+        _kindedge_source_if_current,
+        _profiledrop_source_if_current,
+        _imgproxy_source_if_current,
+    ):
+        assert layer(path, live) == layer(path, restored)
+
+
+@pytest.mark.parametrize("mutation", ["duplicate", "missing", "moved"])
+def test_tempooverlay_structural_checks_decide_for_a_pinned_edit(
+    mutation: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = _TEMPOOVERLAY_CONTRACT
+    actual = _tempooverlay_live_bytes()
+    current_fragment, predecessor_fragment = _TEMPOOVERLAY_REVERSALS[0]
+    assert actual.count(current_fragment) == 1
+    if mutation == "duplicate":
+        changed = actual.replace(current_fragment, current_fragment * 2, 1)
+    elif mutation == "missing":
+        changed = actual.replace(current_fragment, b"", 1)
+    else:
+        changed = actual.replace(current_fragment, predecessor_fragment, 1)
+        changed += current_fragment
+    previous, _current = _TEMPOOVERLAY_PINS[path]
+    # Pin the edited bytes as current so only the fragment checks decide.
+    monkeypatch.setitem(
+        _TEMPOOVERLAY_PINS, path, (previous, hashlib.sha256(changed).digest())
+    )
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _tempooverlay_source_predecessor(path, changed)

@@ -11,6 +11,7 @@ from redis.exceptions import RedisError
 from sqlalchemy import exc
 from sqlalchemy.dialects.postgresql.asyncpg import AsyncAdapt_asyncpg_dbapi
 
+from app.core.database_error_privacy import fixed_schema_line
 from app.core.logging import get_logger
 
 _SQLSTATE = re.compile(r"[A-Z0-9]{5}", re.ASCII)
@@ -142,12 +143,13 @@ def log_request_failure(error: Exception, request_id: str) -> None:
     repr, str, exception chaining or traceback traversal.
     """
     category, kind, sqlstate = _classify(error)
-    get_logger(__name__).error(
-        "request_failure_diagnostic",
-        exc_info=False,
-        stack_info=False,
-        diagnostic_request_id=_diagnostic_request_id(request_id),
-        diagnostic_category=category,
-        diagnostic_kind=kind,
-        diagnostic_sqlstate=sqlstate,
-    )
+    with fixed_schema_line():
+        get_logger(__name__).error(
+            "request_failure_diagnostic",
+            exc_info=False,
+            stack_info=False,
+            diagnostic_request_id=_diagnostic_request_id(request_id),
+            diagnostic_category=category,
+            diagnostic_kind=kind,
+            diagnostic_sqlstate=sqlstate,
+        )

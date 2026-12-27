@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Any, Literal
 from urllib.parse import urlparse, urlunparse
 
 from app.core.database_error_privacy import (
+    database_error_fields,
     database_error_texts,
     hide_database_values,
     safe_error_text,
@@ -673,6 +674,7 @@ class OutboxWorker:
                 "Failed to process outbox event",
                 extra={
                     "error_type": type(dispatch_exc).__name__,
+                    **database_error_fields(dispatch_exc),
                     "event_type": row.event_type,
                     "error_count": row.error_count,
                 },

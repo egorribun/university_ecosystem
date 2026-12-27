@@ -1190,15 +1190,15 @@ def test_backend_compose_healthchecks_use_lean_readiness_endpoint() -> None:
 def test_tempo_uses_one_canonical_configuration() -> None:
     canonical_source = "./infrastructure/observability/tempo.yaml:"
 
-    for relative_path in (
-        "docker-compose.yml",
-        "docker-compose.full.yml",
-        "docker-compose.observability.yml",
-    ):
+    for relative_path in ("docker-compose.yml", "docker-compose.full.yml"):
         volumes = _compose(relative_path)["services"]["tempo"]["volumes"]
         assert any(str(volume).startswith(canonical_source) for volume in volumes), (
             relative_path
         )
+
+    overlay_tempo = _compose("docker-compose.observability.yml")["services"]["tempo"]
+    assert "command" not in overlay_tempo
+    assert "volumes" not in overlay_tempo
 
     assert not (ROOT / "config/tempo.yaml").exists()
 
