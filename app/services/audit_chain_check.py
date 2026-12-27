@@ -118,7 +118,7 @@ class AuditChainCheck:
                 "chains": report.chains,
                 "unmarked": report.unmarked,
                 "behind": report.behind,
-                "broken_record": report.chain_failure is not None,
+                "broken_chains": len(report.chain_failures),
                 "head_faults": dict(
                     Counter(str(problem.fault) for problem in report.head_problems)
                 ),

@@ -68,37 +68,36 @@ is there, and the mark is left as it is (on the removed record, on the earlier
 record that was put back, or missing), so the chain keeps being reported. If the
 records can be restored from a backup, restore them.
 
-### Accept an explained fault
+### No command accepts a fault
 
-Only after the cause is known and recorded. As the schema owner, delete the mark
-of that one chain and let the controlled step write a new one:
-
-```sql
-DELETE FROM public.audit_chain_heads
- WHERE aggregate_type = 'grade' AND aggregate_id = '<id>';
-```
-
-```bash
-docker compose run --rm migrations \
-  python -m app.management.audit_chain mark --accept-missing-marks
-```
-
-`--accept-missing-marks` marks **every** chain whose mark is gone, so run
-`verify` first and make sure you accept each `missing` line it prints. A chain
-whose records do not verify is never marked.
-
-After a downgrade and a new upgrade of revision `202612270001` every chain
-written with a mark is `missing`: run the same command.
+`mark` never writes over a mark that disagrees with its chain, never replaces a
+mark that is gone and never marks a chain whose records do not verify. Restore
+the records, or the chain's row of `audit_chain_heads`, from a backup; until
+then the chain stays reported.
 
 ## Upgrade and rollback
 
 - The upgrade adds an empty table; old chains are "not yet marked", which is not
   a fault. Run `mark` once afterwards, so they are protected without waiting for
   their next change.
-- An earlier release keeps working against the new schema and writes records
-  without marks. `verify` counts the marks behind the newest record; `mark`
-  moves them.
-- Rolling back the application needs no database change.
+- An earlier release does not start on a database at revision `202612270001`
+  (outside development it requires its own migration head), so rolling back the
+  application means downgrading the database, which drops the marks. Save them
+  first. After the next upgrade load them before the application starts (a write
+  before that leaves its chain `outdated`), then run `mark`:
+
+  ```bash
+  # Before the downgrade.
+  docker compose exec -T postgres sh -c 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" \
+    --data-only --table=public.audit_chain_heads' > audit-chain-heads.sql
+  # After `docker compose run --rm migrations`, before `docker compose up -d`.
+  docker compose exec -T postgres sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" \
+    -d "$POSTGRES_DB"' < audit-chain-heads.sql
+  ```
+
+  Without the saved marks every chain written with one stays `missing`.
+- Records that an earlier release added have no mark flag; `verify` counts the
+  marks behind the newest record and `mark` moves them.
 
 ## Signing keys
 

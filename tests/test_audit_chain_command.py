@@ -124,7 +124,7 @@ def test_verify_names_every_cut_chain(
     assert len(lines) == 3
 
 
-def test_verify_names_the_first_record_that_does_not_verify(
+def test_verify_names_the_record_that_does_not_verify(
     cli: _Cli, capsys: pytest.CaptureFixture[str]
 ) -> None:
     (event,) = cli.write("g-1")
@@ -140,7 +140,7 @@ def test_verify_names_the_first_record_that_does_not_verify(
 
     lines = capsys.readouterr().out.splitlines()
     assert lines[0].startswith(f"BROKEN chain at event {event.id}: ")
-    assert lines[1] == "Chains after the first broken record were not read."
+    assert lines[1].startswith("Chains: 1; ")
 
 
 def test_mark_marks_old_chains_and_names_the_ones_it_skips(
@@ -160,20 +160,17 @@ def test_mark_marks_old_chains_and_names_the_ones_it_skips(
 
     assert cli.run("mark") == 1
 
-    reason = "its records were written with a mark that is gone "
+    reason = "its records were written with a mark that is gone"
     assert capsys.readouterr().out.splitlines() == [
-        f"SKIPPED grade/g-1: {reason}(see --accept-missing-marks in the runbook)",
-        f"SKIPPED grade/g-2: {reason}(see --accept-missing-marks in the runbook)",
+        f"SKIPPED grade/g-1: {reason}",
+        f"SKIPPED grade/g-2: {reason}",
         "SKIPPED grade/g-3: its records do not verify",
         "Chains: 3; marked: 0; advanced: 0; current: 0; broken: 1; suspect: 0; "
         "missing: 2",
     ]
 
-    assert cli.run("mark", "--accept-missing-marks") == 1
-    assert capsys.readouterr().out.splitlines()[-1] == (
-        "Chains: 3; marked: 2; advanced: 0; current: 0; broken: 1; suspect: 0; "
-        "missing: 0"
-    )
+    with pytest.raises(SystemExit):
+        cli.run("mark", "--accept-missing-marks")
 
 
 def test_mark_succeeds_when_nothing_is_skipped(
@@ -239,7 +236,7 @@ def test_verify_reads_postgresql_from_one_read_only_snapshot(
     async def verify_chains(db):
         calls.append("read")
         return SimpleNamespace(
-            chain_failure=None,
+            chain_failures=(),
             head_problems=(),
             chains=0,
             unmarked=0,

@@ -113,7 +113,7 @@ async def test_damage_replaces_the_intact_result_and_logs_counts_only(
     (entry,) = events
     assert entry["log_level"] == "error"
     assert entry["extra"]["head_faults"] == {"shortened": 1}
-    assert entry["extra"]["broken_record"] is False
+    assert entry["extra"]["broken_chains"] == 0
     assert entry["extra"]["chains"] == 1
     assert _CHAIN not in repr(events)
 
@@ -128,7 +128,7 @@ async def test_a_broken_record_is_damage_without_its_id_in_the_log(
         await stand.check.run_once()
 
     assert set(stand.results()) == {"damaged"}
-    assert events[0]["extra"]["broken_record"] is True
+    assert events[0]["extra"]["broken_chains"] == 1
     assert _CHAIN not in repr(events)
 
 
@@ -182,7 +182,7 @@ def _postgres_sessions(lock: bool) -> tuple[MagicMock, list[str]]:
 
 def _report(valid: bool = True) -> SimpleNamespace:
     return SimpleNamespace(
-        chain_failure=None,
+        chain_failures=(),
         head_problems=(),
         chains=0,
         unmarked=0,

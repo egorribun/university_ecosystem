@@ -122,5 +122,7 @@ result; Prometheus alerts on damage and on 36 hours without a complete check
   `stored_events` needs a signed start mark of its own, and removing a whole
   chain needs the owner to remove its mark.
 - Downgrading the migration drops the marks. After a later upgrade the chains
-  written with a mark are reported as `missing` until
-  `audit_chain mark --accept-missing-marks` has run.
+  written with a mark are reported as `missing` until their marks are loaded
+  again from a copy ([runbook](../runbooks/audit-chain.md#upgrade-and-rollback)).
+- No command accepts a fault: a reported chain stays reported until its records
+  or its mark are restored.

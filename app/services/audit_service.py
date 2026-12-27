@@ -444,10 +444,10 @@ class AuditHeadProblem:
 class AuditChainReport:
     """What verifying the chains and their head marks found."""
 
-    # (event id, error) of the first record that does not verify.
-    chain_failure: tuple[str | None, str | None] | None
+    # (event id, error) of the first bad record of every chain that does not verify.
+    chain_failures: tuple[tuple[str | None, str | None], ...]
     head_problems: tuple[AuditHeadProblem, ...]
-    # Chains read up to the first failure.
+    # Chains read.
     chains: int
     # Chains that have no mark yet; older than the marks, so not a fault.
     unmarked: int
@@ -456,7 +456,7 @@ class AuditChainReport:
 
     @property
     def is_valid(self) -> bool:
-        return self.chain_failure is None and not self.head_problems
+        return not self.chain_failures and not self.head_problems
 
 
 class AuditMarkOutcome(StrEnum):
@@ -1217,7 +1217,8 @@ class SecureAuditService:
                 StoredEvent.aggregate_id == agg_id_str,
             )
             .order_by(
-                StoredEvent.sequence_number.desc(),
+                # PostgreSQL would put a row without a position first.
+                StoredEvent.sequence_number.desc().nulls_last(),
                 StoredEvent.created_at.desc(),
                 StoredEvent.id.desc(),
             )
@@ -1307,7 +1308,7 @@ class SecureAuditService:
                 .over(
                     partition_by=StoredEvent.aggregate_id,
                     order_by=(
-                        StoredEvent.sequence_number.desc(),
+                        StoredEvent.sequence_number.desc().nulls_last(),
                         StoredEvent.created_at.desc(),
                         StoredEvent.id.desc(),
                     ),
@@ -1543,8 +1544,13 @@ class SecureAuditService:
         aggregate_id: str | None,
         flagged: dict[ChainKey, int],
         batch_size: int,
-    ) -> tuple[tuple[str | None, str | None] | None, set[ChainKey]]:
-        """Verify the records; return the first failure and the chains read."""
+    ) -> tuple[list[tuple[str | None, str | None]], set[ChainKey]]:
+        """Verify every chain; return the failures and the chains read.
+
+        A chain that fails is not verified further, the others are. ``flagged``
+        takes every record written with a mark, verified or not, so that no
+        record fault can hide a head fault.
+        """
         base_stmt = select(StoredEvent)
         if aggregate_type is not None:
             base_stmt = base_stmt.where(StoredEvent.aggregate_type == aggregate_type)
@@ -1554,7 +1560,7 @@ class SecureAuditService:
         effective_batch_size = max(1, batch_size)
         agg_state: dict[tuple[str, str], tuple[int, str]] = {}
         cursor: tuple[int | None, datetime, uuid.UUID] | None = None
-        failure: tuple[str | None, str | None] | None = None
+        failures: dict[ChainKey, tuple[str | None, str | None]] = {}
 
         while True:
             page_stmt = base_stmt
@@ -1601,12 +1607,29 @@ class SecureAuditService:
             if not batch:
                 break
 
-            is_valid, failed_id, err_msg = self._verify_events_batch(
-                batch, agg_state, flagged
-            )
-            if not is_valid:
-                failure = (failed_id, err_msg)
-                break
+            chains: dict[ChainKey, list[StoredEvent]] = {}
+            for event in batch:
+                chain = (event.aggregate_type, event.aggregate_id)
+                chains.setdefault(chain, []).append(event)
+                # A chained record whose signature scheme covers its metadata.
+                metadata = getattr(event, "metadata_", None)
+                if (
+                    getattr(event, "hash", None) is not None
+                    and isinstance(metadata, dict)
+                    and _DOMAIN_EVENT_SIGNATURE_VERSION_KEY in metadata
+                    and metadata.get(_HEAD_MARK_KEY)
+                ):
+                    flagged[chain] = max(
+                        flagged.get(chain, 0), event.sequence_number or 0
+                    )
+            for chain, events in chains.items():
+                if chain in failures:
+                    continue
+                is_valid, failed_id, err_msg = self._verify_events_batch(
+                    events, agg_state
+                )
+                if not is_valid:
+                    failures[chain] = (failed_id, err_msg)
 
             if len(batch) < effective_batch_size:
                 break
@@ -1617,7 +1640,7 @@ class SecureAuditService:
                 last_event.id,
             )
 
-        return failure, set(agg_state)
+        return list(failures.values()), agg_state.keys() | failures.keys()
 
     def _head_problem(
         self, head: Any, flagged_sequence: int
@@ -1712,14 +1735,14 @@ class SecureAuditService:
         chain_type = aggregate_type or None
         chain_id = str(aggregate_id) if aggregate_id else None
         flagged: dict[ChainKey, int] = {}
-        failure, chains = await self._scan_chains(
+        failures, chains = await self._scan_chains(
             db, chain_type, chain_id, flagged, batch_size
         )
         problems, marked, behind = await self._check_heads(
             db, chain_type, chain_id, flagged, batch_size
         )
         return AuditChainReport(
-            chain_failure=failure,
+            chain_failures=tuple(failures),
             head_problems=tuple(problems),
             chains=len(chains),
             unmarked=len(chains - marked - flagged.keys()),
@@ -1744,8 +1767,8 @@ class SecureAuditService:
         report = await self.verify_chains(
             db, aggregate_type, aggregate_id, batch_size=batch_size
         )
-        if report.chain_failure is not None:
-            return False, *report.chain_failure
+        if report.chain_failures:
+            return False, *report.chain_failures[0]
         if report.head_problems:
             problem = report.head_problems[0]
             return False, None, f"{'/'.join(problem.chain)}: {problem.message}"
@@ -1762,17 +1785,13 @@ class SecureAuditService:
         return [(row.aggregate_type, row.aggregate_id) for row in rows.all()]
 
     async def mark_chain(
-        self,
-        db: AsyncDatabaseSession,
-        chain: ChainKey,
-        *,
-        accept_missing: bool = False,
+        self, db: AsyncDatabaseSession, chain: ChainKey
     ) -> AuditMarkOutcome:
         """Give one chain its head mark: the controlled step for existing chains.
 
         The caller owns the transaction and, on PostgreSQL, is the schema owner.
-        Only a chain that verifies is marked, and a mark that disagrees with its
-        chain is left as it is.
+        Only a chain that verifies is marked; a mark that disagrees with its
+        chain is left as it is, and a mark that is gone is not replaced.
         """
         aggregate_type, aggregate_id = chain
         if db.get_bind().dialect.name == "postgresql":
@@ -1801,7 +1820,7 @@ class SecureAuditService:
             aggregate_id
         )
         if head is None:
-            if flagged and not accept_missing:
+            if flagged:
                 return AuditMarkOutcome.MISSING
             outcome = AuditMarkOutcome.MARKED
         elif self._head_problem(head, flagged.get(chain, 0)) is not None:
