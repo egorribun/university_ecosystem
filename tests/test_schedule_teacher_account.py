@@ -19,7 +19,7 @@ from app.cqrs.commands.schedule import (
     CreateScheduleCommand,
     CreateScheduleHandler,
 )
-from app.models.domain_events import StoredEvent
+from app.models.domain_events import AuditChainHead, StoredEvent
 from app.schemas import schemas
 from app.services import schedule_teacher_links as teacher_links
 from app.services.audit_service import get_secure_audit_service
@@ -477,7 +477,10 @@ async def test_a_set_of_events_locks_every_chain_before_it_reads_the_heads() -> 
 
     db.scalar.return_value = "read committed"
     await record()
-    locks, _heads = db.execute.await_args_list
+    # The locks, the newest records, the head marks, then the marks' move.
+    locks, _newest, _marks, moved = db.execute.await_args_list
+    assert moved.args[0].table is AuditChainHead.__table__
+    assert [row["last_sequence"] for row in moved.args[1]] == [1, 1]
     assert "pg_advisory_xact_lock" in str(locks.args[0])
     assert locks.args[1]["keys"] == sorted(locks.args[1]["keys"])
     assert len(locks.args[1]["keys"]) == len(lessons)

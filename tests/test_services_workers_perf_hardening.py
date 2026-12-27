@@ -794,6 +794,7 @@ async def test_perf_009_dlq_quarantine_expired_uses_batched_update(
 
 @pytest.mark.asyncio
 async def test_perf_016_audit_reconstruct_state_does_not_rescan_db() -> None:
+    from app.models.domain_events import AuditChainHead
     from app.services.audit_service import SecureAuditService
 
     svc = SecureAuditService(signing_keys=[b"test-audit-key-32-bytes-minimum!"])
@@ -830,7 +831,10 @@ async def test_perf_016_audit_reconstruct_state_does_not_rescan_db() -> None:
     assert count == 1
     assert is_valid is True
     assert state is not None
-    assert db.execute.await_count == 1
+    # The records are read once; the second query is the chain's head mark.
+    assert db.execute.await_count == 2
+    second = db.execute.await_args_list[1].args[0]
+    assert second.column_descriptions[0]["entity"] is AuditChainHead
 
 
 # ---------------------------------------------------------------------------
@@ -1045,14 +1049,17 @@ async def test_perf_016_verify_chain_integrity_multi_batch_keyset_pagination() -
     p1.scalars.return_value.all.return_value = events[:2]
     p2 = MagicMock()
     p2.scalars.return_value.all.return_value = events[2:]
+    marks = MagicMock()
+    marks.all.return_value = []
     db = MagicMock()
-    db.execute = AsyncMock(side_effect=[p1, p2])
+    db.execute = AsyncMock(side_effect=[p1, p2, marks])
 
     ok, failed_id, err = await svc.verify_chain_integrity(
         db, aggregate_type="schedule", aggregate_id=agg_id, batch_size=2
     )
     assert (ok, failed_id, err) == (True, None, None)
-    assert db.execute.await_count == 2
+    # Two pages of records, one of head marks.
+    assert db.execute.await_count == 3
 
 
 @pytest.mark.asyncio
@@ -1211,8 +1218,10 @@ async def test_services_diff_coverage_edge_paths(
     p1.scalars.return_value.all.return_value = [ev_none_seq]
     p2 = MagicMock()
     p2.scalars.return_value.all.return_value = []
+    no_marks = MagicMock()
+    no_marks.all.return_value = []
     db_aud = MagicMock()
-    db_aud.execute = AsyncMock(side_effect=[p1, p2])
+    db_aud.execute = AsyncMock(side_effect=[p1, p2, no_marks])
     aud_svc = SecureAuditService()
     monkeypatch.setattr(
         aud_svc, "_verify_events_batch", lambda *a, **kw: (True, None, None)
