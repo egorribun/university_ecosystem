@@ -391,9 +391,13 @@ helm rollback university <revision> --namespace university-ecosystem `
   --wait=legacy --timeout 15m
 ```
 
-Helm rollback cannot undo a database migration. For an incompatible schema,
-drain traffic, restore the verified database snapshot, and only then roll back
-the application. Do not use uninstall or PVC deletion as a rollback mechanism.
+Helm rollback cannot undo a database migration. For an incompatible schema, drain
+traffic, downgrade the database with the new image, and only then roll back the
+application. Restoring the database snapshot is the last resort: everything
+written after it is lost. Do not use uninstall or PVC deletion as a rollback
+mechanism. A release that still runs 1.0 needs
+[its own procedure](../../docs/DEPLOY.en.md#upgrading-a-running-helm-release-from-10),
+both to upgrade and to go back.
 
 ## Frontend SSR over SPIFFE mTLS
 
