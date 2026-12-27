@@ -461,4 +461,284 @@ describe("LessonCard", () => {
     fireEvent.keyDown(deleteBtn, { key: " " })
     expect(onOpen).not.toHaveBeenCalled()
   })
+
+  it("stops delete button clicks from opening an interactive card", () => {
+    const onOpen = vi.fn()
+    const onDelete = vi.fn()
+    render(
+      <LessonCard
+        lesson={makeLesson({ id: "lesson-del" })}
+        isConflict={false}
+        onOpen={onOpen}
+        onDelete={onDelete}
+        canEdit
+        getLessonTypeColor={vi.fn(() => "#6366f1")}
+        getLessonTypeLabel={vi.fn((value?: string | null) => value ?? "Lesson")}
+      />
+    )
+
+    const card = screen.getByRole("button", { name: /Linear Algebra/ })
+    const deleteBtn = screen.getByRole("button", { name: "schedule:aria.deleteLesson" })
+    expect(card).toHaveAttribute("id", "lesson-card-lesson-del")
+    expect(deleteBtn).toHaveAttribute("id", "delete-lesson-lesson-del")
+
+    fireEvent.click(deleteBtn)
+    expect(onDelete).toHaveBeenCalledOnce()
+    expect(onOpen).not.toHaveBeenCalled()
+  })
+
+  it("sets tabIndex, active border, and default CSS variables from interaction and current state", () => {
+    const getLessonTypeColor = vi.fn(() => "#6366f1")
+    const getLessonTypeLabel = vi.fn((value?: string | null) => value ?? "Lesson")
+    const { container, rerender } = render(
+      <LessonCard
+        lesson={makeLesson()}
+        isConflict={false}
+        isCurrent={false}
+        currentProgress={42}
+        onDelete={vi.fn()}
+        getLessonTypeColor={getLessonTypeColor}
+        getLessonTypeLabel={getLessonTypeLabel}
+      />
+    )
+
+    const staticCard = container.firstElementChild!
+    expect(staticCard).not.toHaveAttribute("tabindex")
+    expect(staticCard).not.toHaveAttribute("role")
+    expect(staticCard).not.toHaveAttribute("title")
+    expect(staticCard).not.toHaveAttribute("aria-current")
+    expect(staticCard).not.toHaveClass("border-brand", "hover:border-brand")
+    expect(staticCard).toHaveStyle({ "--sched-stagger-i": "0", "--sched-progress": "0" })
+    expect(screen.queryByText("schedule:lesson.conflict")).not.toBeInTheDocument()
+    expect(screen.getByText("09:00–10:30")).toBeInTheDocument()
+
+    rerender(
+      <LessonCard
+        lesson={makeLesson()}
+        isConflict={false}
+        isCurrent
+        currentProgress={42}
+        index={5}
+        onOpen={vi.fn()}
+        onDelete={vi.fn()}
+        getLessonTypeColor={getLessonTypeColor}
+        getLessonTypeLabel={getLessonTypeLabel}
+      />
+    )
+
+    const activeCard = screen.getByRole("button", { name: /Linear Algebra/ })
+    expect(activeCard).toHaveAttribute("tabindex", "0")
+    expect(activeCard).toHaveAttribute("aria-current", "time")
+    expect(activeCard).toHaveClass("border-brand", "hover:border-brand")
+    expect(activeCard).toHaveStyle({ "--sched-stagger-i": "5", "--sched-progress": "42" })
+
+    rerender(
+      <LessonCard
+        lesson={makeLesson()}
+        isConflict={false}
+        isCurrent={false}
+        currentProgress={42}
+        onOpen={vi.fn()}
+        onDelete={vi.fn()}
+        getLessonTypeColor={getLessonTypeColor}
+        getLessonTypeLabel={getLessonTypeLabel}
+      />
+    )
+
+    const inactiveInteractiveCard = screen.getByRole("button", { name: /Linear Algebra/ })
+    expect(inactiveInteractiveCard).toHaveAttribute("tabindex", "0")
+    expect(inactiveInteractiveCard).not.toHaveAttribute("aria-current")
+    expect(inactiveInteractiveCard).not.toHaveClass("border-brand", "hover:border-brand")
+    expect(inactiveInteractiveCard).toHaveStyle({
+      "--sched-stagger-i": "0",
+      "--sched-progress": "0",
+    })
+  })
+
+  it.each([
+    {
+      subject: "Linear Algebra",
+      room: "ГУК-305",
+      isConflict: false,
+      expected: "Linear Algebra, 09:00–10:30, ГУК-305",
+    },
+    {
+      subject: "Linear Algebra",
+      room: "ГУК-305",
+      isConflict: true,
+      expected: "Linear Algebra, 09:00–10:30, ГУК-305, schedule:lesson.conflict",
+    },
+    {
+      subject: "Linear Algebra",
+      room: null,
+      isConflict: false,
+      expected: "Linear Algebra, 09:00–10:30",
+    },
+    {
+      subject: "Linear Algebra",
+      room: null,
+      isConflict: true,
+      expected: "Linear Algebra, 09:00–10:30, schedule:lesson.conflict",
+    },
+    {
+      subject: null,
+      room: null,
+      isConflict: false,
+      expected: "09:00–10:30",
+    },
+    {
+      subject: null,
+      room: "101",
+      isConflict: true,
+      expected: "09:00–10:30, 101, schedule:lesson.conflict",
+    },
+  ])(
+    "builds the exact aria-label for non-interactive cards ($expected)",
+    ({ subject, room, isConflict, expected }) => {
+      const { container } = render(
+        <LessonCard
+          lesson={makeLesson({ subject, room })}
+          isConflict={isConflict}
+          onDelete={vi.fn()}
+          getLessonTypeColor={vi.fn(() => "#6366f1")}
+          getLessonTypeLabel={vi.fn((value?: string | null) => value ?? "Lesson")}
+        />
+      )
+
+      const card = container.firstElementChild!
+      expect(card).toHaveAttribute("aria-label", expected)
+      if (isConflict) {
+        expect(card).toHaveAttribute("title", "schedule:lesson.conflict")
+      } else {
+        expect(card).not.toHaveAttribute("title")
+      }
+    }
+  )
+
+  it.each([
+    ["lecture-online", "sched-accent-lecture"],
+    ["online-lecture", "sched-accent-lecture"],
+    ["practice-seminar", "sched-accent-practice"],
+    ["workshop-practice", "sched-accent-practice"],
+    ["lab-session", "sched-accent-lab"],
+    ["physics-lab", "sched-accent-lab"],
+    ["project-defense", "sched-accent-project"],
+    ["final-project", "sched-accent-project"],
+    ["LECTURE", "sched-accent-lecture"],
+    ["LAB-WORK", "sched-accent-lab"],
+    ["PROJECT-REVIEW", "sched-accent-project"],
+    ["", "sched-accent-default"],
+  ])("maps lesson type %j to accent class %s", (lessonType, expected) => {
+    expect(getLessonAccentClass(lessonType)).toBe(expected)
+  })
+
+  it("ignores Enter and Space keydown events bubbled from non-delete child elements", () => {
+    const onOpen = vi.fn()
+    const { container, rerender } = render(
+      <LessonCard
+        lesson={makeLesson()}
+        isConflict={false}
+        onOpen={onOpen}
+        onDelete={vi.fn()}
+        getLessonTypeColor={vi.fn(() => "#6366f1")}
+        getLessonTypeLabel={vi.fn((value?: string | null) => value ?? "Lesson")}
+      />
+    )
+
+    const card = screen.getByRole("button", { name: /Linear Algebra/ })
+    const title = screen.getByRole("heading", { level: 3, name: "Linear Algebra" })
+    expect(fireEvent.keyDown(title, { key: "Enter" })).toBe(true)
+    expect(fireEvent.keyDown(title, { key: " " })).toBe(true)
+    expect(onOpen).not.toHaveBeenCalled()
+
+    expect(fireEvent.keyDown(card, { key: "Enter" })).toBe(false)
+    expect(fireEvent.keyDown(card, { key: " " })).toBe(false)
+    expect(fireEvent.keyDown(card, { key: "Tab" })).toBe(true)
+    expect(onOpen).toHaveBeenCalledTimes(2)
+
+    rerender(
+      <LessonCard
+        lesson={makeLesson()}
+        isConflict={false}
+        onDelete={vi.fn()}
+        getLessonTypeColor={vi.fn(() => "#6366f1")}
+        getLessonTypeLabel={vi.fn((value?: string | null) => value ?? "Lesson")}
+      />
+    )
+    const staticCard = container.firstElementChild!
+    expect(fireEvent.keyDown(staticCard, { key: "Enter" })).toBe(true)
+    expect(fireEvent.keyDown(staticCard, { key: " " })).toBe(true)
+  })
+
+  it("handles Cyrillic, non-Cyrillic, empty, and undefined subjects for lang and title", () => {
+    const getLessonTypeColor = vi.fn(() => "#6366f1")
+    const getLessonTypeLabel = vi.fn((value?: string | null) => value ?? "Lesson")
+    const { container, rerender } = render(
+      <LessonCard
+        lesson={makeLesson({ subject: "Линейная алгебра" })}
+        isConflict={false}
+        onDelete={vi.fn()}
+        getLessonTypeColor={getLessonTypeColor}
+        getLessonTypeLabel={getLessonTypeLabel}
+      />
+    )
+
+    const title = container.querySelector("h3")!
+    expect(title).toHaveAttribute("lang", "ru")
+    expect(title).toHaveAttribute("title", "Линейная алгебра")
+
+    rerender(
+      <LessonCard
+        lesson={makeLesson({ subject: "Linear Algebra" })}
+        isConflict={false}
+        onDelete={vi.fn()}
+        getLessonTypeColor={getLessonTypeColor}
+        getLessonTypeLabel={getLessonTypeLabel}
+      />
+    )
+    expect(title).not.toHaveAttribute("lang")
+    expect(title).toHaveAttribute("title", "Linear Algebra")
+
+    rerender(
+      <LessonCard
+        lesson={makeLesson({ subject: "" })}
+        isConflict={false}
+        onDelete={vi.fn()}
+        getLessonTypeColor={getLessonTypeColor}
+        getLessonTypeLabel={getLessonTypeLabel}
+      />
+    )
+    expect(title).not.toHaveAttribute("lang")
+    expect(title).toHaveAttribute("title", "")
+
+    rerender(
+      <LessonCard
+        lesson={makeLesson({ subject: undefined })}
+        isConflict={false}
+        onDelete={vi.fn()}
+        getLessonTypeColor={getLessonTypeColor}
+        getLessonTypeLabel={getLessonTypeLabel}
+      />
+    )
+    expect(title).not.toHaveAttribute("lang")
+    expect(title).not.toHaveAttribute("title")
+  })
+
+  it("hides teacher, room, and note details in compact mode even when all are provided", () => {
+    render(
+      <LessonCard
+        lesson={makeLesson({ teacher: "Dr. Ivanova", room: "ГУК-305" })}
+        isConflict={false}
+        compact
+        hasNote
+        onDelete={vi.fn()}
+        getLessonTypeColor={vi.fn(() => "#6366f1")}
+        getLessonTypeLabel={vi.fn((value?: string | null) => value ?? "Lesson")}
+      />
+    )
+
+    expect(screen.queryByText("Dr. Ivanova")).not.toBeInTheDocument()
+    expect(screen.queryByText("ГУК")).not.toBeInTheDocument()
+    expect(screen.queryByTitle("schedule:notes.hasNote")).not.toBeInTheDocument()
+  })
 })
