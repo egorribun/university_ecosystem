@@ -157,17 +157,9 @@ class MfaTotpEnrollment(Base, UUID7PrimaryKeyMixin, UserFK):
         server_default=func.now(),
         nullable=False,
     )
-    # Belt-and-suspenders replay prevention.
-    # SHA-256 hex digest (64 chars) of the last successfully verified TOTP code;
-    # combined with last_used_at it lets verify_totp_for_user reject a replayed
-    # code even in edge cases where the challenge was already consumed.
-    last_used_code_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
-    last_used_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), nullable=True
-    )
-    # Monotonic RFC 6238 counter accepted for this enrollment.  Unlike a digest
-    # of the submitted digits, this also rejects an older skew-window code after
-    # a newer counter has already succeeded.
+    # Monotonic RFC 6238 counter accepted for this enrollment: it rejects a
+    # replayed code and an older skew-window code after a newer counter has
+    # already succeeded.
     last_used_timecode: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
 
     user = relationship("User", back_populates="totp_enrollments", lazy="noload")
@@ -292,13 +284,11 @@ class FailedLoginAttempt(Base, UUID7PrimaryKeyMixin, UserFK):
     )
 
     email: Mapped[str] = mapped_column(String(254), nullable=False, index=True)
-    # Added ip_address and user_agent for distributed
-    # brute-force analysis. Without ip_address it was impossible to detect an
-    # attacker rotating through multiple email addresses from one IP.
+    # For distributed brute-force analysis: without the address it was impossible
+    # to detect an attacker rotating through many email addresses from one IP.
     ip_address: Mapped[str | None] = mapped_column(
         String(45), nullable=True, index=True
     )
-    user_agent: Mapped[str | None] = mapped_column(String(512), nullable=True)
     attempted_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,
@@ -411,15 +401,9 @@ class TrustedDevice(Base, UUID7PrimaryKeyMixin, UserFK):
     expires_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, index=True
     )
-    last_used_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), nullable=True, index=True
-    )
+    # Kept for audit and display; the binding check uses binding_digest.
     user_agent: Mapped[str | None] = mapped_column(String(512), nullable=True)
     ip_address: Mapped[str | None] = mapped_column(String(45), nullable=True)
-    # P1-W5-07: SHA-256 hex digests used for constant-time binding check.
-    # Raw ip_address/user_agent kept for audit/display; hashes used for comparison.
-    ip_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
-    ua_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
     mfa_epoch: Mapped[int] = mapped_column(
         Integer, nullable=False, default=0, server_default="0"
     )
@@ -502,9 +486,6 @@ class MfaEmailDelivery(Base, UUID7PrimaryKeyMixin):
         default=lambda: datetime.now(UTC),
         server_default=func.now(),
     )
-    sent_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), nullable=True
-    )
     shredded_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
@@ -559,8 +540,4 @@ class RecoveryCode(Base, UUID7PrimaryKeyMixin, UserFK):
         server_default=func.now(),
         nullable=False,
     )
-    used_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), nullable=True
-    )
-
     user = relationship("User", back_populates="recovery_codes", lazy="noload")

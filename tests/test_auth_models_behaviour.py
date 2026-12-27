@@ -21,13 +21,11 @@ def test_failed_login_attempt_accepts_and_drops_assignment_flag(
     record = FailedLoginAttempt(
         email="student@example.edu",
         ip_address="192.0.2.10",
-        user_agent="Browser/1.0",
         **flag_kwargs,
     )
 
     assert record.email == "student@example.edu"
     assert record.ip_address == "192.0.2.10"
-    assert record.user_agent == "Browser/1.0"
     assert not hasattr(record, "_allow_system_managed_assignment")
 
 

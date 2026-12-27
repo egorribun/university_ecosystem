@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
 import hmac
 import time
 from collections.abc import MutableMapping
@@ -496,14 +495,6 @@ async def verify_totp_for_user(
 
         if match is not None:
             matched_enrollment, matched_timecode = match
-            code_hash = hmac.new(
-                settings.secret_key.encode(),
-                (
-                    f"mfa-totp-replay-v1\x1f{user.id}\x1f"
-                    f"{matched_enrollment.id}\x1f{code}"
-                ).encode(),
-                hashlib.sha256,
-            ).hexdigest()
             # One conditional UPDATE is the replay decision.  It remains
             # correct even when an ORM identity-map object was loaded before
             # a concurrent transaction committed, and it provides the same
@@ -515,11 +506,7 @@ async def verify_totp_for_user(
                     (MfaTotpEnrollment.last_used_timecode.is_(None))
                     | (MfaTotpEnrollment.last_used_timecode < matched_timecode)
                 )
-                .values(
-                    last_used_timecode=matched_timecode,
-                    last_used_code_hash=code_hash,
-                    last_used_at=_utcnow(),
-                )
+                .values(last_used_timecode=matched_timecode)
                 .returning(MfaTotpEnrollment)
                 .execution_options(populate_existing=True)
             )

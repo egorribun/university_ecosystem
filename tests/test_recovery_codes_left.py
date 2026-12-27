@@ -9,7 +9,6 @@ account's unused codes, which one COUNT query reads.
 from __future__ import annotations
 
 import secrets
-from datetime import UTC, datetime
 
 import pyotp
 import pytest
@@ -58,7 +57,6 @@ async def _store_recovery_codes(
                 user_id=user.id,
                 code_hash=f"synthetic-{secrets.token_hex(8)}",
                 is_used=True,
-                used_at=datetime.now(UTC),
             )
         )
     await db_session.commit()

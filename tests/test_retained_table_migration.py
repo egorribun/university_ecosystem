@@ -1128,3 +1128,56 @@ def test_retained_columns_declare_nullability_and_uuid_values_explicitly(
     uuid_columns = [column for column in table.c if isinstance(column.type, sa.UUID)]
     assert uuid_columns
     assert all(column.type.as_uuid is True for column in uuid_columns)
+
+
+# Written and never read; the baseline types of the columns no model maps.
+_EXPECTED_RETAINED_COLUMNS = {
+    "failed_login_attempts.user_agent": "VARCHAR(512)",
+    "mfa_email_deliveries.sent_at": "TIMESTAMP WITH TIME ZONE",
+    "mfa_totp_enrollments.last_used_at": "TIMESTAMP WITH TIME ZONE",
+    "mfa_totp_enrollments.last_used_code_hash": "VARCHAR(64)",
+    "recovery_codes.used_at": "TIMESTAMP WITH TIME ZONE",
+    "trusted_devices.ip_hash": "VARCHAR(64)",
+    "trusted_devices.last_used_at": "TIMESTAMP WITH TIME ZONE",
+    "trusted_devices.ua_hash": "VARCHAR(64)",
+}
+
+
+def test_unmapped_columns_stay_in_migration_metadata_only() -> None:
+    from sqlalchemy.dialects import postgresql
+
+    from app import models
+    from app.core.database import Base
+    from app.core.db.retained_table_metadata import build_migration_metadata
+
+    assert models.RecoveryCode.__table__ is Base.metadata.tables["recovery_codes"]
+    metadata = build_migration_metadata(Base.metadata, dialect_name="postgresql")
+    for qualified, expected in _EXPECTED_RETAINED_COLUMNS.items():
+        table_name, column_name = qualified.split(".", 1)
+        assert column_name not in Base.metadata.tables[table_name].c, qualified
+        column = metadata.tables[table_name].c[column_name]
+        assert column.type.compile(dialect=postgresql.dialect()) == expected, qualified
+        assert column.nullable is True, qualified
+        assert column.server_default is None, qualified
+    (index,) = (
+        index
+        for index in metadata.tables["trusted_devices"].indexes
+        if index.name == "ix_trusted_devices_last_used_at"
+    )
+    assert [column.name for column in index.expressions] == ["last_used_at"]
+
+
+def test_a_model_that_maps_a_retained_column_again_is_refused() -> None:
+    from app.core.db.retained_table_metadata import build_migration_metadata
+
+    runtime = sa.MetaData()
+    sa.Table(
+        "recovery_codes",
+        runtime,
+        sa.Column("id", sa.UUID(), primary_key=True),
+        sa.Column("used_at", sa.DateTime(timezone=True)),
+    )
+    sa.Table("users", runtime, sa.Column("id", sa.UUID(), primary_key=True))
+
+    with pytest.raises(ValueError, match=r"recovery_codes\.used_at"):
+        build_migration_metadata(runtime, dialect_name="postgresql")

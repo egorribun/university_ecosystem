@@ -347,7 +347,6 @@ async def test_trusted_device_consume_locks_user_before_device(
     assert before.ip_address == "203.0.113.8"
     assert before.user_agent == "test-agent"
     assert before.expires_at is not None
-    assert before.last_used_at is not None
     await db_session.commit()
     original_execute = db_session.execute
     locked_entities: list[object] = []
@@ -613,20 +612,20 @@ async def test_a_device_expiring_this_instant_is_no_longer_trusted(
 
 
 @pytest.mark.asyncio
-async def test_rotation_issues_a_usable_token_and_records_the_use(
+async def test_rotation_issues_a_usable_token(
     db_session: AsyncSession, test_user: User
 ) -> None:
     token, device = await _issued_device(db_session, test_user)
     assert len(token) == 64
-    used_at = datetime.now(UTC) + timedelta(hours=1)
+    issued_hash = device.token_hash
 
-    with patch.object(trusted_device_module, "_utcnow", return_value=used_at):
-        rotated = await verify_and_rotate_trusted_device_token(
-            db_session, user=test_user, token=token, **BOUND
-        )
+    rotated = await verify_and_rotate_trusted_device_token(
+        db_session, user=test_user, token=token, **BOUND
+    )
 
     assert rotated is not None
-    assert device.last_used_at.replace(tzinfo=UTC) == used_at
+    assert rotated != token
+    assert device.token_hash != issued_hash
     assert await verify_trusted_device_token(
         db_session, user=test_user, token=rotated, **BOUND
     )

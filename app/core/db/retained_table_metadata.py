@@ -7,7 +7,7 @@ autogenerate drift checks; application metadata must not reclaim them implicitly
 
 from __future__ import annotations
 
-from typing import cast
+from typing import Any, cast
 
 import sqlalchemy as sa
 
@@ -32,6 +32,20 @@ MIGRATION_OWNED_TENANT_TABLES = (
     "notifications",
 )
 _MIGRATION_OWNED_TENANT_REVISION = _BASELINE_REVISION
+
+# Baseline columns that the application only ever wrote, so no model maps them.
+# They stay until the revision that drops the login history, so that an earlier
+# release keeps working during a rolling update.
+_RETAINED_COLUMNS: tuple[tuple[str, str, sa.types.TypeEngine[Any]], ...] = (
+    ("failed_login_attempts", "user_agent", sa.String(512)),
+    ("mfa_email_deliveries", "sent_at", sa.DateTime(timezone=True)),
+    ("mfa_totp_enrollments", "last_used_code_hash", sa.String(64)),
+    ("mfa_totp_enrollments", "last_used_at", sa.DateTime(timezone=True)),
+    ("recovery_codes", "used_at", sa.DateTime(timezone=True)),
+    ("trusted_devices", "last_used_at", sa.DateTime(timezone=True)),
+    ("trusted_devices", "ip_hash", sa.String(64)),
+    ("trusted_devices", "ua_hash", sa.String(64)),
+)
 
 # These indexes are created by the MVP baseline rather than runtime models.
 # Register only indexes that the baseline creates for the selected dialect.
@@ -132,6 +146,7 @@ def build_migration_metadata(
         )
     _project_data_access_log_primary_key(metadata, dialect_name=dialect_name)
     _register_retained_tables(metadata)
+    _register_retained_columns(metadata)
     _register_migration_owned_tenant_columns(metadata)
     _register_migration_owned_hot_indexes(metadata, dialect_name=dialect_name)
     for name in RETAINED_TABLES:
@@ -256,6 +271,24 @@ def _validate_runtime_user_tenant_column(metadata: sa.MetaData) -> None:
         or dict(index.dialect_kwargs)
     ):
         raise ValueError(diagnostic)
+
+
+def _register_retained_columns(metadata: sa.MetaData) -> None:
+    """Keep the unmapped columns, and their index, in the migration metadata."""
+    for table_name, column_name, column_type in _RETAINED_COLUMNS:
+        table = metadata.tables.get(table_name)
+        if table is None:
+            # Small isolated metadata fixtures may not model the table.
+            continue
+        if column_name in table.c:
+            raise ValueError(
+                "Retained column has competing runtime ownership: "
+                f"{table_name}.{column_name}"
+            )
+        table.append_column(sa.Column(column_name, column_type, nullable=True))
+    devices = metadata.tables.get("trusted_devices")
+    if devices is not None:
+        sa.Index("ix_trusted_devices_last_used_at", devices.c.last_used_at)
 
 
 def _register_migration_owned_tenant_columns(metadata: sa.MetaData) -> None:

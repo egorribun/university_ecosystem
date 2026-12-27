@@ -326,7 +326,7 @@ SEARCHED = frozenset(
     events.about events.about_en events.description events.description_en
     events.event_type events.event_type_en events.image_url events.location
     events.location_en events.speaker events.title events.title_en
-    failed_login_attempts.email failed_login_attempts.user_agent
+    failed_login_attempts.email
     failed_outbox_events.aggregate_id failed_outbox_events.aggregate_type
     failed_outbox_events.error_message failed_outbox_events.event_type
     failed_outbox_events.payload failed_outbox_events.resolution_note
@@ -521,6 +521,7 @@ async def test_a_refused_run_reports_only_the_uploads_nothing_mentions(
 # search covers them until a revision drops them.
 RETAINED_SEARCHED = frozenset(
     {
+        "failed_login_attempts.user_agent",
         "login_history.city",
         "login_history.user_agent",
     }
