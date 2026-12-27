@@ -247,7 +247,7 @@ function assertSharedSourceLock(lock) {
   const profile = sourceVersionProfile(lock.packages[""]?.devDependencies?.eslint)
   for (const [path, version] of [
     ["node_modules/body-parser", "1.20.9"],
-    ["node_modules/undici", "8.12.4"],
+    ["node_modules/undici", "8.14.1"],
     [COMPILER, "19.1.0-rc.2"],
     [HOOKS, "7.1.1"],
     ["node_modules/eslint", profile.eslint],
