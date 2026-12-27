@@ -6,7 +6,7 @@ import type { Token } from "marked"
  */
 export const MAX_ARTICLE_NESTING = 100
 
-const RAW_VOID_TAGS = new Set([
+export const RAW_VOID_TAGS = new Set([
   "area",
   "base",
   "br",

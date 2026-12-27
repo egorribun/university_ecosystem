@@ -346,15 +346,15 @@ export function sanitizeArticleFragment(
   return parseArticleTemplate(html, headingIds)?.content ?? null
 }
 
-const fragmentNodeToReact = (node: Node, key: string, depth = 0): ReactNode => {
+const fragmentNodeToReact = (node: Node, key: string, depth: number): ReactNode => {
   if (node.nodeType === Node.TEXT_NODE) return (node as Text).data
   if (node.nodeType !== Node.ELEMENT_NODE) return null
 
   const element = node as Element
   const tag = element.tagName.toLowerCase()
   if (!ALLOWED_TAGS.has(tag)) return null
-  // Past the limit an element shows as its plain text.
-  if (depth >= MAX_ARTICLE_NESTING) return element.textContent
+  // Past the limit an element that holds something shows as its plain text.
+  if (depth >= MAX_ARTICLE_NESTING && element.hasChildNodes()) return element.textContent
   sanitizeElement(element)
 
   if (tag === "img" && !element.hasAttribute("src")) {
@@ -384,10 +384,13 @@ const fragmentNodeToReact = (node: Node, key: string, depth = 0): ReactNode => {
   return createElement(tag, { ...props, key } as never, ...children)
 }
 
-/** Converts nodes after `sanitizeArticleFragment` has applied its element and attribute allowlists. */
-export const articleFragmentToReactNodes = (fragment: DocumentFragment): ReactNode[] =>
+/**
+ * Converts nodes after `sanitizeArticleFragment` has applied its element and
+ * attribute allowlists. `depth` counts the article elements around them.
+ */
+export const articleFragmentToReactNodes = (fragment: DocumentFragment, depth = 0): ReactNode[] =>
   Array.from(fragment.childNodes).map((node, index) =>
-    fragmentNodeToReact(node, `article-${index}`)
+    fragmentNodeToReact(node, `article-${index}`, depth)
   )
 
 const escapeHtml = (value: string): string =>
