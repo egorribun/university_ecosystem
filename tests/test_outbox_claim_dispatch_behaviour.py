@@ -406,6 +406,7 @@ async def test_run_forever_waits_with_poll_interval_after_zero_batch(
         worker._is_running = False
 
     monkeypatch.setattr(worker, "_listen_loop", noop_listen)
+    monkeypatch.setattr(worker, "_push_loop", noop_listen)
     monkeypatch.setattr(worker, "process_batch", fake_process_batch)
     monkeypatch.setattr(outbox.asyncio, "wait_for", fake_wait_for)
 
@@ -452,6 +453,7 @@ async def test_run_forever_does_not_wait_after_processed_one_without_retry(
         worker._is_running = False
 
     monkeypatch.setattr(worker, "_listen_loop", noop_listen)
+    monkeypatch.setattr(worker, "_push_loop", noop_listen)
     monkeypatch.setattr(worker, "process_batch", fake_process_batch)
     monkeypatch.setattr(outbox.asyncio, "wait_for", fail_wait_for)
 
@@ -480,6 +482,7 @@ async def test_run_forever_logs_exact_exception_and_delays_poll_interval(
         worker._is_running = False
 
     monkeypatch.setattr(worker, "_listen_loop", noop_listen)
+    monkeypatch.setattr(worker, "_push_loop", noop_listen)
     monkeypatch.setattr(worker, "process_batch", boom_batch)
     monkeypatch.setattr(outbox.asyncio, "sleep", record_delay)
 
