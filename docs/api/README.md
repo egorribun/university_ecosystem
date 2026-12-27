@@ -70,6 +70,13 @@ models.
 
 The three listed admin GET/read routes appear under both the unversioned root and `/api/v1`. The feature-flags PATCH route at `/admin/feature-flags/{name}` (also `/api/v1/admin/feature-flags/{name}`) is intentionally excluded with `include_in_schema=False`, so it is not listed in the public OpenAPI route index. Internal routes are also excluded with `include_in_schema=False`. The backend GraphQL endpoint is not mounted in the MVP; see [ADR-046](../adr/ADR-046-codebase-consolidation-audit.md).
 
+## Personal data export
+
+`POST /api/v1/users/me/export` lists, among the account's data, the access-log
+events in which it is the actor or the subject. `ip_address`, `user_agent` and
+`context` are filled only for the account's own actions. Where somebody else
+acted, for example by finding the person in the member search, they are `null`.
+
 ## Teacher accounts on lessons
 
 A lesson may name its teacher's account (`teacher_id`, optional). The link only
