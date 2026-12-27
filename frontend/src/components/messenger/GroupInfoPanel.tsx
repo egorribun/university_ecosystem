@@ -1,4 +1,4 @@
-import { memo, useEffect, useId, useState } from "react"
+import { memo, useEffect, useId, useRef, useState } from "react"
 import { AnimatePresence, m } from "framer-motion"
 import { Check, Crown, LogOut, Pencil, Search, Trash2, UserPlus, X } from "lucide-react"
 import { useQuery } from "@tanstack/react-query"
@@ -85,7 +85,7 @@ export const GroupInfoPanel = memo(function GroupInfoPanel({
   // A close asked for while the new name is saved happens once the server has it.
   const [closeRequested, setCloseRequested] = useState(false)
   // A name being typed is lost with the panel.
-  const { requestClose, confirmation } = useDiscardConfirmation({
+  const { requestClose, confirmation, asking } = useDiscardConfirmation({
     open,
     dirty:
       nameDraft !== null &&
@@ -95,6 +95,7 @@ export const GroupInfoPanel = memo(function GroupInfoPanel({
     onCloseWhileSaving: () => setCloseRequested(true),
     onClose,
   })
+  const trapPausedRef = useRef(false)
 
   useEffect(() => {
     if (!closeRequested || isRenaming) return
@@ -107,6 +108,12 @@ export const GroupInfoPanel = memo(function GroupInfoPanel({
   const containerRef = useFocusTrap<HTMLDivElement>({
     active: open,
     onDeactivate: onClose,
+    onPause: () => {
+      trapPausedRef.current = true
+    },
+    onUnpause: () => {
+      trapPausedRef.current = false
+    },
     initialFocus: false,
     returnFocus: true,
     escapeDeactivates: false,
@@ -116,17 +123,20 @@ export const GroupInfoPanel = memo(function GroupInfoPanel({
     if (!open) return
     const handler = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
+        // Ignore Escape while another trap is above this panel, unless this panel's own discard prompt is open.
+        if (event.defaultPrevented || (trapPausedRef.current && !asking)) return
         event.preventDefault()
         requestClose()
       }
     }
     document.addEventListener("keydown", handler)
     return () => document.removeEventListener("keydown", handler)
-  }, [open, requestClose])
+  }, [open, asking, requestClose])
 
   // Reset transient sub-state when the panel closes.
   useEffect(() => {
     if (!open) {
+      trapPausedRef.current = false
       setNameDraft(null)
       setShowAddSearch(false)
       setSearch("")

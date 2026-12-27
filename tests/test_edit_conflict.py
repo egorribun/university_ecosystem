@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta, timezone
@@ -23,7 +22,6 @@ from app.repositories.unit_of_work import uow_from_session
 from app.schemas import schemas
 from app.services.event_service import EventService
 from app.services.news_service import NewsService
-from app.services.vector_service import VectorService
 from app.utils.edit_version import edit_needs_write, edit_version
 from tests.fixtures.auth.auth_fixtures import create_access_token
 
@@ -269,10 +267,8 @@ async def test_background_writes_do_not_count_as_an_edit(
     opened = (await _read(editor, url))["version"]
     model = models.News if content.path == "news" else models.Event
     row = await db_session.get(model, UUID(record_id))
-    vector = [0.25] * 1536
-    # SQLite keeps the vector column as text.
-    sqlite = db_session.get_bind().dialect.name == "sqlite"
-    row.embedding = json.dumps(vector) if sqlite else vector
+    assert row is not None
+    row.created_at = row.created_at - timedelta(hours=1)
     await db_session.commit()
 
     saved = await _save(editor, url, {"title": "Still mine"}, opened)
@@ -291,7 +287,7 @@ async def test_a_save_committed_after_an_earlier_read_is_seen(
     model = models.News if content.path == "news" else models.Event
 
     async with database.async_session() as session:
-        uow, vectors = uow_from_session(session), VectorService(session)
+        uow = uow_from_session(session)
         held = await session.get(model, record_id)
         assert (await _save(editor, url, {"title": "Theirs"}, None)).status_code == 200
 
@@ -301,7 +297,7 @@ async def test_a_save_committed_after_an_earlier_read_is_seen(
                     record_id, schemas.NewsUpdate(title="Mine"), if_match=opened
                 )
             else:
-                await EventService(uow, vectors).update_event(
+                await EventService(uow).update_event(
                     record_id, schemas.EventUpdate(title="Mine"), if_match=opened
                 )
         assert held is not None

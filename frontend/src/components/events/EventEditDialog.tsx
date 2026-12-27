@@ -168,6 +168,7 @@ export function EventEditDialog({
 
   return (
     <>
+      {confirmation}
       <Dialog
         open={open}
         onClose={requestClose}
@@ -256,7 +257,6 @@ export function EventEditDialog({
           </DialogActions>
         </form>
       </Dialog>
-      {confirmation}
     </>
   )
 }

@@ -70,9 +70,6 @@ _NOT_SEARCHED = frozenset(
         "data_access_logs.context",
         # Derived from titles and descriptions, which are searched themselves.
         "events.search_vector",
-        # Lists of numbers.
-        "events.embedding",
-        "news.embedding",
         # Encrypted: an address in it could not be read by anyone.
         "mfa_totp_enrollments.secret",
     }

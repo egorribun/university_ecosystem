@@ -182,4 +182,23 @@ describe("useDiscardConfirmation", () => {
     rerender({ open: true, onClose: secondClose })
     expect(secondClose).not.toHaveBeenCalled()
   })
+
+  it("dismisses the question and ignores a stale confirm once a save starts", async () => {
+    const onClose = vi.fn()
+    const { result, rerender } = renderHook(
+      ({ open, saving }: { open: boolean; saving: boolean }) =>
+        useDiscardConfirmation({ open, dirty: true, saving, onClose }),
+      { initialProps: { open: true, saving: false } }
+    )
+
+    act(() => result.current.requestClose())
+    expect(result.current.confirmation.props.open).toBe(true)
+    const staleConfirm = result.current.confirmation.props.onConfirm
+
+    rerender({ open: true, saving: true })
+    expect(result.current.confirmation.props.open).toBe(false)
+
+    act(() => staleConfirm())
+    expect(onClose).not.toHaveBeenCalled()
+  })
 })

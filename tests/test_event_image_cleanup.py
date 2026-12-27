@@ -369,7 +369,7 @@ SEARCHED = frozenset(
     user_education_paths.education_level user_education_paths.institute
     user_education_paths.program user_education_paths.track
     user_profiles.about user_profiles.achievements user_profiles.avatar_url
-    user_profiles.cover_url user_profiles.department user_profiles.full_name
+    user_profiles.department user_profiles.full_name
     user_profiles.position user_profiles.status user_profiles.telegram
     user_push_topics.topics
     users.demo_seed_key users.email users.hashed_password users.pending_email
@@ -552,8 +552,37 @@ def test_a_new_column_is_searched_before_anyone_names_it() -> None:
     }
 
 
-def test_postgresql_tables_without_a_model_are_searched_too() -> None:
-    retained = _names(event_image_cleanup._reference_tables("postgresql")) - SEARCHED
-
-    assert {"vector_chunks.content", "vector_chunks.payload"} <= retained
+def test_postgresql_tables_without_a_model_are_searched_too(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     assert _names(event_image_cleanup._reference_tables("sqlite")) == SEARCHED
+    assert _names(event_image_cleanup._reference_tables("postgresql")) == SEARCHED
+
+    def _with_retained_table(
+        metadata: sa.MetaData, *, dialect_name: str
+    ) -> sa.MetaData:
+        assert dialect_name == "postgresql"
+        combined = sa.MetaData()
+        for table in metadata.tables.values():
+            table.to_metadata(combined)
+        sa.Table(
+            "retired_notes",
+            combined,
+            sa.Column("id", sa.Integer, primary_key=True),
+            sa.Column("body", sa.Text),
+            sa.Column("meta", sa.JSON),
+        )
+        return combined
+
+    monkeypatch.setattr(
+        event_image_cleanup, "build_migration_metadata", _with_retained_table
+    )
+    event_image_cleanup._reference_tables.cache_clear()
+    try:
+        retained = (
+            _names(event_image_cleanup._reference_tables("postgresql")) - SEARCHED
+        )
+        assert retained == {"retired_notes.body", "retired_notes.meta"}
+        assert _names(event_image_cleanup._reference_tables("sqlite")) == SEARCHED
+    finally:
+        event_image_cleanup._reference_tables.cache_clear()

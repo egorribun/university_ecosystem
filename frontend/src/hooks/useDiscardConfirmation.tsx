@@ -31,8 +31,8 @@ export function useDiscardConfirmation({
 }: DiscardConfirmationOptions) {
   const { t } = useTranslation("common")
   const [asking, setAsking] = useState(false)
-  // A form closed from outside takes its question along.
-  if (asking && !open) setAsking(false)
+  // A form closed from outside or locked by a running save takes its question along.
+  if (asking && (!open || saving)) setAsking(false)
 
   const { proceed, cancel } = useLeaveGuard({
     active: open && (dirty || saving),
@@ -87,5 +87,5 @@ export function useDiscardConfirmation({
     />
   )
 
-  return { requestClose, confirmation }
+  return { requestClose, confirmation, asking }
 }

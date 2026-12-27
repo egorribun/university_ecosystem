@@ -232,6 +232,7 @@ export const NewsFormDialog = ({ open, onClose, onSuccess }: NewsFormDialogProps
 
   return (
     <>
+      {confirmation}
       <Dialog
         open={open}
         onClose={requestClose}
@@ -431,7 +432,6 @@ export const NewsFormDialog = ({ open, onClose, onSuccess }: NewsFormDialogProps
           </Button>
         </DialogActions>
       </Dialog>
-      {confirmation}
     </>
   )
 }

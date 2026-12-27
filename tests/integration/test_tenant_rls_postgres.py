@@ -2520,7 +2520,7 @@ async def test_event_image_outlives_its_event_only_while_another_record_shows_it
                 )
         async with async_sessionmaker(admin_engine, expire_on_commit=False)() as db:
             if action == "event deleted":
-                service = EventService(uow_from_session(db), AsyncMock())
+                service = EventService(uow_from_session(db))
                 assert await service.delete_event(event_id) is True
             else:
                 await db.execute(
