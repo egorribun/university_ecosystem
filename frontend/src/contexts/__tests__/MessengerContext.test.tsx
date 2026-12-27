@@ -464,6 +464,49 @@ describe("MessengerContext", () => {
       expect(result.current.presenceMap["user-500"]).toEqual({ active: true, last_seen_at: null })
       expect(result.current.presenceMap["user-501"]).toEqual({ active: true, last_seen_at: null })
     })
+
+    it("shows the state at load, follows a live frame and trusts the refetch after a reconnect", async () => {
+      const chats = (active: boolean, lastSeen: string) => ({
+        items: [
+          {
+            id: "chat-1",
+            participants: [{ id: "peer" }],
+            unread_count: 0,
+            presence: { peer: { active, last_seen_at: lastSeen } },
+          },
+        ],
+        has_more: false,
+        next_cursor: null,
+      })
+      mocks.chatApi.getChats.mockResolvedValue(chats(false, "2026-12-27T08:00:00Z"))
+      const { result } = renderHook(() => useMessenger(), { wrapper })
+      await waitFor(() =>
+        expect(result.current.presenceMap.peer).toEqual({
+          active: false,
+          last_seen_at: "2026-12-27T08:00:00Z",
+        })
+      )
+      const onPresenceUpdate = mocks.useChatWebSocket.mock.calls[0]![0].onPresenceUpdate as (
+        userId: string,
+        active: boolean,
+        lastSeen: string | null
+      ) => void
+
+      act(() => onPresenceUpdate("peer", true, "2026-12-27T09:00:00+00:00"))
+      await waitFor(() => expect(result.current.presenceMap.peer?.active).toBe(true))
+
+      // The person leaves while this socket is down, so no frame arrives. On
+      // reconnect the socket hook invalidates the chats.
+      mocks.chatApi.getChats.mockResolvedValue(chats(false, "2026-12-27T09:30:00Z"))
+      await act(() => currentQueryClient!.invalidateQueries({ queryKey: ["chats"] }))
+
+      await waitFor(() =>
+        expect(result.current.presenceMap.peer).toEqual({
+          active: false,
+          last_seen_at: "2026-12-27T09:30:00Z",
+        })
+      )
+    })
   })
 
   describe("onRead cache updates", () => {
