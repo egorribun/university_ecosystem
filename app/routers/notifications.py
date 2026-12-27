@@ -10,7 +10,7 @@ from hashlib import sha256
 from typing import Annotated, Any
 
 from dishka.integrations.fastapi import FromDishka, inject
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from sqlalchemy import delete, func, select
 from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -764,9 +764,12 @@ async def unsubscribe(
 @router.get("/topics", response_model=PushTopicsResponse, responses=UNAUTHENTICATED)
 @inject
 async def get_push_topics(
+    response: Response,
     db: FromDishka[AsyncDatabaseSession],
     user: Annotated[User, Depends(get_current_user_from_dishka)],
 ) -> PushTopicsResponse:
+    # A stored list would not name a device registered since it was made.
+    response.headers["Cache-Control"] = "private, no-store"
     record = (
         await db.execute(select(UserPushTopic).where(UserPushTopic.user_id == user.id))
     ).scalar_one_or_none()

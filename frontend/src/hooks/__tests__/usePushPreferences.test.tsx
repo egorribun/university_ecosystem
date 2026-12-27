@@ -651,8 +651,6 @@ describe("usePushPreferences", () => {
     expect(mockEnsurePushSubscription).toHaveBeenCalledWith({
       registration,
       requestPermission: false,
-      // Turning push on always tells the server, which may have dropped the device.
-      register: true,
       connect: { timeoutMs: PUSH_SUBSCRIBE_TIMEOUT_MS, onRetry: expect.any(Function) },
     })
     expect(mockUpdatePushTopics).not.toHaveBeenCalled()

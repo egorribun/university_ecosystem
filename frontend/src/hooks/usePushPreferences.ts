@@ -129,6 +129,8 @@ export function usePushPreferences(options?: UsePushPreferencesOptions) {
   }
   // Topics chosen while notifications are off are sent explicitly on enable.
   const pendingExplicitTopicsRef = useRef<string[] | undefined>(undefined)
+  // The endpoint the server no longer has; switching on replaces it.
+  const droppedEndpointRef = useRef<string | undefined>(undefined)
   const [pushSupported, setPushSupported] = useState(true)
   const [notificationPermission, setNotificationPermission] = useState(readNotificationPermission)
   const [pushSubscription, setPushSubscription] = useState<PushSubscription | null>(null)
@@ -236,7 +238,7 @@ export function usePushPreferences(options?: UsePushPreferencesOptions) {
       const subscription = await ensurePushSubscription({
         registration,
         requestPermission: false,
-        register: true,
+        droppedEndpoint: droppedEndpointRef.current,
         connect: {
           timeoutMs: PUSH_SUBSCRIBE_TIMEOUT_MS,
           onRetry: () => setPushConnectStatus("retrying"),
@@ -484,6 +486,7 @@ export function usePushPreferences(options?: UsePushPreferencesOptions) {
       const registered = data?.device_fingerprints
       if (isError || !registered) return
       if (registered.includes(await endpointFingerprint(subscription.endpoint))) return
+      droppedEndpointRef.current = subscription.endpoint
       // Only the subscription that was asked about: the user may have made a new one since.
       setPushSubscription((current) => (current === subscription ? null : current))
     }

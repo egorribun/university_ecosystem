@@ -81,8 +81,9 @@ An account keeps push on at most ten devices. Registering one more deletes, in
 the same transaction and under the account lock, the device that has not
 registered or received anything for the longest time. The replaced device
 learns it from `GET /push/topics`, which lists a digest of every registered
-endpoint of the account, and then shows push as off; switching it on there
-registers it again.
+endpoint of the account (never from a stored copy), and then shows push as
+off. Switching it on there makes a new browser subscription, so a device that
+was dropped because its push service no longer knows the endpoint recovers too.
 
 Push events have their own outbox loop. A batch waits for the slowest provider,
 so it must never hold back the other events, sign-in code mail among them.

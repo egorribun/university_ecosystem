@@ -295,6 +295,7 @@ const pushTopicsSchema = v.object({
   topics: v.optional(v.array(v.pipe(v.string(), v.trim())), []),
   has_preferences: v.optional(v.boolean()),
   updated_at: v.optional(v.nullable(v.string())),
+  device_fingerprints: v.optional(v.array(v.string())),
 })
 
 export async function fetchPushTopics(): Promise<PushTopicsResponse> {
@@ -305,6 +306,7 @@ export async function fetchPushTopics(): Promise<PushTopicsResponse> {
     topics: parsed.topics,
     has_preferences: parsed.has_preferences ?? false,
     updated_at: parsed.updated_at ?? null,
+    device_fingerprints: parsed.device_fingerprints,
   }
 }
 

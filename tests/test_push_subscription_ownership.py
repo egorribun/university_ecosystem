@@ -416,6 +416,8 @@ async def test_get_topics_names_the_callers_registered_devices(
         sha256(endpoint.encode()).hexdigest()[:12] for endpoint in endpoints
     )
     assert not any(endpoint in resp.text for endpoint in endpoints)
+    # The service worker and the browser must not answer from a stored copy.
+    assert resp.headers["cache-control"] == "private, no-store"
 
 
 # ---------------------------------------------------------------------------

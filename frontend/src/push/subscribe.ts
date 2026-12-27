@@ -429,8 +429,8 @@ type EnsurePushSubscriptionOptions = {
   isCurrentSession?: () => boolean
   /** Bound the browser's registration and retry it once; unbounded when omitted. */
   connect?: PushConnectOptions
-  /** Send the subscription even when unchanged: the server may have dropped it. */
-  register?: boolean
+  /** The server no longer has this endpoint: only a new subscription works again. */
+  droppedEndpoint?: string
 }
 
 type EnsureTask = {
@@ -526,7 +526,7 @@ export async function ensurePushSubscription(
   const exclusive =
     options?.topics !== undefined ||
     options?.subscriptionChange === true ||
-    options?.register === true
+    options?.droppedEndpoint !== undefined
   const previous = ensureTail
   if (previous?.owner === owner && !previous.exclusive && !exclusive) {
     return previous.promise
@@ -606,7 +606,7 @@ async function runEnsurePushSubscription(
     const isExpiringSoon =
       expiresAt > 0 && expiresAt - Date.now() < SUBSCRIPTION_EXPIRY_THRESHOLD_MS
 
-    if (!matches || isExpiringSoon) {
+    if (!matches || isExpiringSoon || sub.endpoint === options?.droppedEndpoint) {
       try {
         await sub.unsubscribe()
       } catch (error) {
@@ -631,7 +631,6 @@ async function runEnsurePushSubscription(
   // The owner marker keeps the unchanged-payload shortcut from skipping the
   // POST that re-binds an endpoint after an account change.
   const shouldPersist =
-    options?.register === true ||
     topics !== undefined ||
     pushOwnerStorage.get() !== owner ||
     JSON.stringify(pushSubStorage.get()) !== JSON.stringify(payload)

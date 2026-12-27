@@ -2429,19 +2429,23 @@ describe("subscribe", () => {
         expect(saveSubscription).toHaveBeenLastCalledWith(rotated.toJSON(), [])
       })
 
-      it("sends an unchanged payload again when the user turns push on", async () => {
-        const subscription = makeSub()
-        const registration = makeReg(subscription)
+      it("replaces a subscription the server has dropped with a new one", async () => {
+        const stale = { ...makeSub(), unsubscribe: vi.fn().mockResolvedValue(true) }
+        const fresh = makeSub("https://push.example.com/fresh")
+        const registration = makeReg(stale)
+        registration.pushManager.subscribe.mockResolvedValue(fresh)
         setIdentity("owner-a")
         await ensure(registration)
 
         // A background run that is already under way must not swallow the request.
         const background = ensure(registration)
-        await ensure(registration, { register: true })
+        const renewed = ensure(registration, { droppedEndpoint: stale.endpoint })
+        await expect(renewed).resolves.toBe(fresh)
         await background
 
+        expect(stale.unsubscribe).toHaveBeenCalledOnce()
         expect(saveSubscription).toHaveBeenCalledTimes(2)
-        expect(saveSubscription).toHaveBeenLastCalledWith(subscription.toJSON(), undefined)
+        expect(saveSubscription).toHaveBeenLastCalledWith(fresh.toJSON(), undefined)
       })
 
       it("aborts without caching anything when the identity changes during the server write", async () => {
