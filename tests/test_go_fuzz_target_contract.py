@@ -33,11 +33,6 @@ RUNNER = ROOT / "scripts" / "ci" / "run-go-fuzz.sh"
             "go-fuzz.yml",
             "fuzz",
             {
-                (
-                    "services/file-processor",
-                    "./internal/middleware",
-                    "FuzzEstimateQueryDepth",
-                ),
                 ("services/gateway", "./middleware", "FuzzJWTValidation"),
                 ("services/ws-hub", "./pkg/hub", "FuzzParseMessage"),
                 ("services/ws-hub", "./pkg/hub", "FuzzParseResumeToken"),

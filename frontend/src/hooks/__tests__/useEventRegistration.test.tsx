@@ -11,7 +11,6 @@ describe("useEventRegistration", () => {
     email: "test@example.com",
     is_active: true,
     avatar_url_optimized: null,
-    cover_url_optimized: null,
   } as any
   const eventId = "event-456"
 

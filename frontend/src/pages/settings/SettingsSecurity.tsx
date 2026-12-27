@@ -1,7 +1,7 @@
 import { useTranslation } from "react-i18next"
 import { useAuth } from "@/contexts/AuthContext"
 import { useConfirmedIdentityPending } from "@/hooks/useConfirmedIdentityPending"
-import { useSessionIdentity } from "@/hooks/useSessionIdentity"
+import { useAccountContentKey } from "@/hooks/useAccountContentKey"
 
 import { EmailSection, PasswordSection, RecoveryCodesSection } from "./sections"
 
@@ -39,10 +39,8 @@ interface SettingsSecurityProps {
 const ignoreOtpSubmit = () => undefined
 
 export function SettingsSecurity(props: SettingsSecurityProps) {
-  const { user } = useAuth()
-  const [sessionEpoch, sessionGeneration] = useSessionIdentity()
-  const sessionKey = JSON.stringify([user?.id ?? null, sessionEpoch, sessionGeneration])
-  return <SettingsSecurityContent key={sessionKey} {...props} />
+  const contentKey = useAccountContentKey({ perSession: true })
+  return <SettingsSecurityContent key={contentKey} {...props} />
 }
 
 function SettingsSecurityContent({ setSnackbar, openStepUpFor }: SettingsSecurityProps) {

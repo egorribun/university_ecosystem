@@ -698,9 +698,7 @@
         "deploymentRunID",
         "deploymentRunAttempt",
         "deploymentURL",
-        "deployedAt",
-        "allowedOrigins",
-        "exportOIDC"
+        "allowedOrigins"
       ],
       "properties": {
         "rumEnabled": {
@@ -726,10 +724,6 @@
           "type": "string",
           "minLength": 1
         },
-        "deployedAt": {
-          "type": "string",
-          "minLength": 1
-        },
         "allowedOrigins": {
           "type": "array",
           "minItems": 1,
@@ -737,33 +731,6 @@
           "items": {
             "type": "string",
             "pattern": "^https://\\S+$"
-          }
-        },
-        "exportOIDC": {
-          "type": "object",
-          "additionalProperties": false,
-          "required": [
-            "enabled",
-            "repository",
-            "workflowRef",
-            "subject"
-          ],
-          "properties": {
-            "enabled": {
-              "type": "boolean"
-            },
-            "repository": {
-              "type": "string",
-              "minLength": 1
-            },
-            "workflowRef": {
-              "type": "string",
-              "minLength": 1
-            },
-            "subject": {
-              "type": "string",
-              "minLength": 1
-            }
           }
         }
       }
@@ -1375,6 +1342,13 @@
             "maxClients": {
               "type": "integer",
               "minimum": 1
+            },
+            "maxConnectionsPerUser": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 0
             },
             "clientMessageRateLimit": {
               "type": "number",

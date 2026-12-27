@@ -3,21 +3,16 @@ package main
 
 import (
 	"context"
-	"crypto/tls"
 	"errors"
 	"io"
 	"log/slog"
-	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/nats-io/nats.go"
-	"github.com/quic-go/quic-go/http3"
-	"github.com/quic-go/webtransport-go"
 	"github.com/redis/go-redis/v9"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -45,10 +40,6 @@ func resetBootstrapSeams(t *testing.T) {
 	oldRedisConfigured := healthRedisConfiguredFunc
 	oldRedisPing := healthRedisPingFunc
 	oldJWKSReady := healthJWKSReadyFunc
-	oldLoadTLS := loadTLSCertFunc
-	oldListenUDP := listenUDPFunc
-	oldCloseUDP := closeUDPFunc
-	oldServeWT := webTransportServeFunc
 	oldShutdown := shutdownHTTPServerFunc
 	t.Cleanup(func() {
 		initTracerFunc = oldTracer
@@ -67,10 +58,6 @@ func resetBootstrapSeams(t *testing.T) {
 		healthRedisConfiguredFunc = oldRedisConfigured
 		healthRedisPingFunc = oldRedisPing
 		healthJWKSReadyFunc = oldJWKSReady
-		loadTLSCertFunc = oldLoadTLS
-		listenUDPFunc = oldListenUDP
-		closeUDPFunc = oldCloseUDP
-		webTransportServeFunc = oldServeWT
 		shutdownHTTPServerFunc = oldShutdown
 	})
 	initTracerFunc = func(context.Context, *config.Config) (*sdktrace.TracerProvider, error) {
@@ -197,12 +184,11 @@ func TestRun_InvalidListenPortsFailBeforeExternalInitialization(t *testing.T) {
 		envValue string
 	}{
 		{name: "websocket negative", envName: "WS_HUB_PORT", envValue: "-1"},
-		{name: "webtransport above range", envName: "WS_HUB_WT_PORT", envValue: "65536"},
+		{name: "websocket above range", envName: "WS_HUB_PORT", envValue: "65536"},
 	} {
 		t.Run(testCase.name, func(t *testing.T) {
 			resetBootstrapSeams(t)
 			t.Setenv("WS_HUB_PORT", "0")
-			t.Setenv("WS_HUB_WT_PORT", "0")
 			t.Setenv(testCase.envName, testCase.envValue)
 			natsCalled := false
 			setTestInitNATS(t, func(context.Context, *config.Config, *slog.Logger) (*nats.Conn, error) {
@@ -337,16 +323,13 @@ func TestSetupHub_PropagatesInjectedSPIFFEConfigurationError(t *testing.T) {
 	assert.Nil(t, h)
 }
 
-func TestRunServer_UsesDefaultWebTransportPortAndReportsHTTPShutdownError(t *testing.T) {
+func TestRunServer_ReportsHTTPShutdownError(t *testing.T) {
 	resetBootstrapSeams(t)
 	wantShutdown := errors.New("http shutdown failed")
-	webTransportServeFunc = func(*webtransport.Server, net.PacketConn) error {
-		return errors.New("webtransport stopped")
-	}
 	shutdownHTTPServerFunc = func(*http.Server, context.Context) error { return wantShutdown }
 	quit := make(chan os.Signal, 1)
 	quit <- os.Interrupt
-	cfg := &config.Config{Port: "0", WebTransportPort: ""}
+	cfg := &config.Config{Port: "0"}
 	h := mustNewTestHub(t, nil, slog.New(slog.NewTextHandler(io.Discard, nil)), nil, cfg, nil)
 	assert.NoError(t, runServer(cfg, slog.New(slog.NewTextHandler(io.Discard, nil)), h, http.NewServeMux(), quit))
 }
@@ -369,7 +352,7 @@ func (w *errorResponseWriter) Write(_ []byte) (int, error) {
 	return 0, errors.New("response write failed")
 }
 
-func TestSetupHandlers_EncoderAndTransportBranches(t *testing.T) {
+func TestSetupHandlers_EncoderBranches(t *testing.T) {
 	h := mustNewTestHub(t, nil, slog.New(slog.NewTextHandler(io.Discard, nil)), nil, &config.Config{}, nil)
 	mux := http.NewServeMux()
 	setupHandlers(mux, h, &config.Config{}, slog.New(slog.NewTextHandler(io.Discard, nil)), nil, nil)
@@ -381,7 +364,6 @@ func TestSetupHandlers_EncoderAndTransportBranches(t *testing.T) {
 		{path: "/health/live", wantStatus: http.StatusOK},
 		{path: "/health", wantStatus: http.StatusOK},
 		{path: "/health/ready", wantStatus: http.StatusServiceUnavailable},
-		{path: "/wt", wantStatus: http.StatusUnauthorized},
 	} {
 		t.Run(tc.path, func(t *testing.T) {
 			writer := &errorResponseWriter{header: make(http.Header)}
@@ -405,30 +387,4 @@ func TestSetupHandlers_ReadinessReadyEncodeFailure(t *testing.T) {
 	setupHandlers(mux, h, &config.Config{}, slog.New(slog.NewTextHandler(io.Discard, nil)), nil, nil)
 	writer := &errorResponseWriter{header: make(http.Header)}
 	mux.ServeHTTP(writer, httptest.NewRequest(http.MethodGet, "/health/ready", nil))
-}
-
-func TestServeWebTransport_LoadsConfiguredTLSCertificate(t *testing.T) {
-	resetBootstrapSeams(t)
-	loadTLSCertFunc = func(string, string) (tls.Certificate, error) { return tls.Certificate{}, nil }
-	webTransportServeFunc = func(*webtransport.Server, net.PacketConn) error { return errors.New("serve stopped") }
-	cfg := &config.Config{TLSCertFile: "cert.pem", TLSKeyFile: "key.pem"}
-	err := serveWebTransport(&webtransport.Server{H3: &http3.Server{}}, "0", cfg, slog.New(slog.NewTextHandler(io.Discard, nil)), make(chan struct{}))
-	assert.EqualError(t, err, "serve stopped")
-}
-
-func TestServeWebTransport_ReportsUDPCloseFailure(t *testing.T) {
-	resetBootstrapSeams(t)
-	closeUDPFunc = func(*net.UDPConn) error { return errors.New("udp close failed") }
-	webTransportServeFunc = func(*webtransport.Server, net.PacketConn) error { return errors.New("serve stopped") }
-	err := serveWebTransport(&webtransport.Server{H3: &http3.Server{}}, "0", &config.Config{}, slog.New(slog.NewTextHandler(io.Discard, nil)), make(chan struct{}))
-	assert.EqualError(t, err, "serve stopped")
-}
-
-func TestServeWebTransport_RejectsOccupiedPort(t *testing.T) {
-	listener, err := net.ListenUDP("udp", &net.UDPAddr{IP: net.IPv4zero, Port: 0})
-	require.NoError(t, err)
-	t.Cleanup(func() { _ = listener.Close() }) //nolint:errcheck
-	port := listener.LocalAddr().(*net.UDPAddr).Port
-	err = serveWebTransport(&webtransport.Server{H3: &http3.Server{}}, strconv.Itoa(port), &config.Config{}, slog.New(slog.NewTextHandler(io.Discard, nil)), make(chan struct{}))
-	assert.Error(t, err)
 }

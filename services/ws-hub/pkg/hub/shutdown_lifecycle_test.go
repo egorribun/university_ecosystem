@@ -16,7 +16,6 @@ import (
 	"github.com/gorilla/websocket"
 	"github.com/nats-io/nats.go"
 	"github.com/prometheus/client_golang/prometheus/testutil"
-	"github.com/quic-go/webtransport-go"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/university-ecosystem/ws-hub/pkg/config"
@@ -81,8 +80,6 @@ func (s *blockingShutdownSession) Close() error {
 }
 
 func (s *blockingShutdownSession) RemoteAddr() net.Addr { return &net.TCPAddr{} }
-
-func (s *blockingShutdownSession) TransportType() string { return "test" }
 
 func (s *blockingShutdownSession) SetReadLimit(int64) {}
 
@@ -672,91 +669,6 @@ func TestEnqueueRoomBroadcast_DropsFramesAfterClientDisconnect(t *testing.T) {
 
 	assert.Equal(t, roomEnqueueReplayFatal, result, "a disconnected client must not accept a late room frame")
 	assert.Empty(t, send, "the stale room frame must not be queued for a disconnected client")
-}
-
-func TestHandleWebTransport_RejectsRequestAfterStopBeforeUpgrade(t *testing.T) {
-	h := setupTestHub()
-	h.Stop()
-
-	oldValidate := validateUpgradeTicketIdentityFunc
-	oldUpgrade := upgradeWTFunc
-	t.Cleanup(func() {
-		validateUpgradeTicketIdentityFunc = oldValidate
-		upgradeWTFunc = oldUpgrade
-	})
-	validateUpgradeTicketIdentityFunc = func(*Hub, context.Context, string) (upgradeTicketIdentity, error) {
-		return upgradeTicketIdentity{UserID: "user", SessionJTI: "session", SessionExpiresAt: time.Unix(9999999999, 0)}, nil
-	}
-	upgradeCalled := false
-	upgradeWTFunc = func(*webtransport.Server, http.ResponseWriter, *http.Request) (*webtransport.Session, error) {
-		upgradeCalled = true
-		return nil, nil
-	}
-
-	recorder := httptest.NewRecorder()
-	h.HandleWebTransport(recorder, httptest.NewRequest(http.MethodGet, "/wt?ticket=test-ticket", nil), &config.Config{})
-
-	assert.Equal(t, http.StatusServiceUnavailable, recorder.Code)
-	assert.False(t, upgradeCalled, "a stopped hub must reject before opening a WebTransport session")
-}
-
-func TestHandleWebTransport_ClosesUpgradeWhenStopWinsBeforeRegistration(t *testing.T) {
-	connectionBaseline := testutil.ToFloat64(ActiveConnections)
-	goroutineBaseline := testutil.ToFloat64(ActiveGoroutines)
-	h := setupTestHub()
-
-	oldValidate := validateUpgradeTicketIdentityFunc
-	oldUpgrade := upgradeWTFunc
-	oldSession := newWebTransportSessionFunc
-	t.Cleanup(func() {
-		validateUpgradeTicketIdentityFunc = oldValidate
-		upgradeWTFunc = oldUpgrade
-		newWebTransportSessionFunc = oldSession
-	})
-	validateUpgradeTicketIdentityFunc = func(*Hub, context.Context, string) (upgradeTicketIdentity, error) {
-		return upgradeTicketIdentity{UserID: "user", SessionJTI: "session", SessionExpiresAt: time.Unix(9999999999, 0)}, nil
-	}
-	upgradeStarted := make(chan struct{})
-	continueUpgrade := make(chan struct{})
-	upgradeWTFunc = func(*webtransport.Server, http.ResponseWriter, *http.Request) (*webtransport.Session, error) {
-		close(upgradeStarted)
-		<-continueUpgrade
-		return nil, nil
-	}
-	session := newBlockingShutdownSession()
-	newWebTransportSessionFunc = func(*webtransport.Session) Session { return session }
-
-	handlerDone := make(chan struct{})
-	recorder := httptest.NewRecorder()
-	go func() {
-		defer close(handlerDone)
-		h.HandleWebTransport(recorder, httptest.NewRequest(http.MethodGet, "/wt?ticket=test-ticket", nil), &config.Config{SendBufferSize: 1})
-	}()
-	select {
-	case <-upgradeStarted:
-	case <-time.After(time.Second):
-		t.Fatal("WebTransport handler did not reach the controlled upgrade")
-	}
-
-	h.Stop()
-	close(continueUpgrade)
-	select {
-	case <-handlerDone:
-	case <-time.After(time.Second):
-		t.Fatal("WebTransport handler remained blocked after shutdown won registration")
-	}
-	select {
-	case <-session.closed:
-	case <-time.After(time.Second):
-		t.Fatal("session created by a rejected post-upgrade registration was not closed")
-	}
-
-	h.mu.RLock()
-	clientCount := len(h.Clients)
-	h.mu.RUnlock()
-	assert.Zero(t, clientCount, "a session rejected after upgrade must never enter the hub")
-	assert.Equal(t, connectionBaseline, testutil.ToFloat64(ActiveConnections), "rejected WebTransport session must not leak the active-connection gauge")
-	assert.Equal(t, goroutineBaseline, testutil.ToFloat64(ActiveGoroutines), "rejected WebTransport session must not start client pumps")
 }
 
 func TestRegisterClientRejectsMissingOrCancelledRunContext(t *testing.T) {

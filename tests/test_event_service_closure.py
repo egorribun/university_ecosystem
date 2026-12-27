@@ -26,7 +26,6 @@ from app.schemas.dtos.event import (
 )
 from app.services import attendance_tokens, event_service
 from app.services.event_service import EventService, MyEventsPaginationRequired
-from app.services.vector_service import VectorService
 from tests.helpers.log_events import captured_log_events
 from tests.helpers.token_clock import set_token_clock
 
@@ -66,7 +65,7 @@ def event_service_closure():
     uow.commit = AsyncMock()
     uow.rollback = AsyncMock()
     repo.count_search_events.return_value = 0
-    return EventService(uow, AsyncMock()), uow, repo
+    return EventService(uow), uow, repo
 
 
 @pytest.mark.asyncio
@@ -157,7 +156,6 @@ async def test_get_events_non_active_first_page_uses_total_count(event_service_c
     assert kwargs["event_type"] == ""
     assert kwargs["location"] == ""
     assert kwargs["is_active"] is False
-    assert kwargs["query_embedding"] is None
     repo.count_upcoming.assert_not_awaited()
     repo.count.assert_not_awaited()
 
@@ -350,9 +348,8 @@ async def test_get_attendance_ticket_repairs_attendance_row_for_target_event(
     )
     await db_session.commit()
 
-    async with VectorService(db_session) as vector_service:
-        service = EventService(uow_from_session(db_session), vector_service)
-        ticket = await service.get_attendance_ticket(event.id, student.id)
+    service = EventService(uow_from_session(db_session))
+    ticket = await service.get_attendance_ticket(event.id, student.id)
 
     assert ticket is not None
     assert ticket.event_id == event.id
@@ -425,7 +422,6 @@ def test_serialized_event_carries_its_english_copy_and_speaker(event_service_clo
 @pytest.mark.asyncio
 async def test_listing_shares_one_snapshot_and_every_filter(event_service_closure):
     service, _, repo = event_service_closure
-    service.vector_service.get_embedding.return_value = [0.5]
     repo.search_events.return_value = []
 
     page = await service.get_events(
@@ -445,7 +441,6 @@ async def test_listing_shares_one_snapshot_and_every_filter(event_service_closur
         "event_type": "lecture",
         "location": "Hall",
         "is_active": False,
-        "query_embedding": [0.5],
         "now": moment,
     }
     assert listed == {
@@ -770,7 +765,6 @@ async def test_get_events_refuses_a_cursor_issued_for_another_query(
     event_service_closure, changed
 ):
     service, _, repo = event_service_closure
-    service.vector_service.get_embedding.return_value = None
     repo.search_events.return_value = [
         EventSearchResultDTO(event=_event(), participant_count=0, user_attendance=None),
         EventSearchResultDTO(event=_event(), participant_count=0, user_attendance=None),

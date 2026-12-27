@@ -13,15 +13,19 @@ _[Russian version](DEPLOY.md) · [English version](DEPLOY.en.md)_
 - To enable client-side error monitoring, set `VITE_SENTRY_DSN` and, if needed, `VITE_ENVIRONMENT`. The SDK does not activate automatically in dev builds.
 - The frontend logger (`src/app/logger.ts`) automatically sends `logError`/`logWarning` to Sentry and mirrors the output in the console. Unhandled `Promise`/`axios` errors are captured by global handlers (`initGlobalErrorHandlers()` is invoked in `src/main.tsx`).
 - For separate Web Vitals diagnostics, set `VITE_ENABLE_WEB_VITALS=true` at build time and optionally provide `VITE_WEB_VITALS_ENDPOINT`; metrics go to the console when no endpoint is set. The canonical MVP release image sets the `/api/v1/cwv` endpoint but disables collection with `VITE_ENABLE_WEB_VITALS=false` and `VITE_CWV_TRUSTED_RUM=false`.
-- Field Core Web Vitals (field CWV) collection and certification are outside the
-  MVP: acceptance does not use external staging/production or measurements from
-  physical devices, and the canonical release frontend does not enable field
-  collection. MVP performance acceptance uses local Lighthouse/CI checks and
-  current Compose/Core checks. Full published-image kind acceptance remains
-  planned for v1.1 and is not current certification evidence. The manual
-  `cwv-field-certification.yml` workflow and production-only certificate guard
-  remain for future external deployments; they are not prerequisites for the
-  `v1.0.0` release.
+- Field Core Web Vitals (field CWV) are outside the MVP: acceptance does not use
+  external staging/production or measurements from physical devices, and the
+  canonical release frontend does not enable field collection. MVP performance
+  acceptance uses local Lighthouse/CI checks and current Compose/Core checks.
+  Full published-image kind acceptance remains planned for v1.1 and is not
+  current certification evidence. The repository has no field CWV
+  certification.
+- A production run of `deploy.yml` requires a successful staging run of the same
+  workflow for the same commit and the same images: pass its
+  `staging-deploy-run-id` and `staging-deploy-run-attempt`. Its
+  `Deploy to staging` job of that attempt must have completed no more than
+  72 hours before the production check, by the time the GitHub API records;
+  otherwise deploy to staging again.
 - Production browser traffic to the frontend, API, and asset routes must use HTTPS so browsers do not block mixed content from `/static` or `/storage`. The supported local full-Compose stack intentionally serves the app at same-origin `http://localhost` through Caddy on port 80; this HTTP exception is for local development only.
 - To limit requests, configure the backend with `RATE_LIMIT_STORAGE_BACKEND` and `RATE_LIMIT_STORAGE_URI`. The `redis` backend and a URI supplied from a protected store through environment variables enable shared storage for middleware and sensitive endpoints; keep credentials out of URLs and shell history. For single-process development/testing, set `RATE_LIMIT_STORAGE_BACKEND=memory` and `RATE_LIMIT_STORAGE_URI=memory://`. Staging and production require `RATE_LIMIT_STORAGE_BACKEND=redis` with a valid Redis URI; memory mode is rejected during settings validation.
 - Session revocation must use one shared, dedicated store across services: the backend, gateway, and ws-hub use only `REVOCATION_REDIS_URL`. The supported Compose and Helm topology provisions a separate Redis/Valkey process with AOF, persistent storage, and `maxmemory-policy noeviction`; neither the cache (`CACHE_REDIS_URL`) nor the rate-limit Redis (`REDIS_URL`, DB 3) is authoritative security state. Reusing a cache/rate-limit process is unsupported because evicting `revoked:jti:*` could make a revoked JWT valid again.
@@ -524,13 +528,62 @@ reconciliation proof, and an explicit rollout applies the new values.
   `SHARE ROW EXCLUSIVE` lock on `users`; earlier instances keep working during and
   after the upgrade. Downgrade drops the table, so devices are unknown until their
   next sign-in; stop the upgraded application first.
-- For databases already at `202612220005`, apply `202612220006` before starting
-  the upgraded application. The revision adds the nullable column
+- For databases already at `202612220005`, stop every instance of the previous
+  release, apply `202612260001` and `202612270001` after it (`alembic upgrade
+  head` applies both), then start the new release. **This is not a
+  rolling upgrade**, and starting the new instances first is not possible: the
+  application refuses to start while the database is at another revision. The
+  previous release reads the dropped columns, so after the migration it fails on
+  sign-in and on every request that loads a user, a news item or an event, and
+  its `outbox-worker` fails on news and event messages.
+  - The revision drops the `embedding` columns of `events` and `news` with their
+    indexes, the table `vector_chunks` (ADR-064) and the column
+    `user_profiles.cover_url`. News and events themselves do not change. The
+    dropped values are lost: back up the database first.
+  - Compose: stop `backend`, `outbox-worker` and any active
+    `notifications-worker`, run the `migrations` service, start the new
+    containers.
+  - Helm: the migration Job is a `pre-upgrade` hook that runs while the previous
+    pods still serve, so scale the backend and `outbox-worker` Deployments to
+    zero before `helm upgrade`. With KEDA enabled, pause their ScaledObjects
+    first (annotation `autoscaling.keda.sh/paused-replicas: "0"`) and remove the
+    annotation after the upgrade. After the upgrade scale both Deployments back
+    to at least one replica: with `backend.autoscaling.enabled` the chart renders
+    no `replicas`, and an HPA ignores a target at zero.
+  - Profile covers uploaded earlier stay in the object storage under `covers/`.
+    They are still served publicly and are no longer removed with an account, so
+    delete that prefix after the upgrade. On the production Compose stack, with
+    `MINIO_ROOT_USER`, `MINIO_ROOT_PASSWORD` and `INTERNAL_TLS_SOURCE_DIR` set
+    in the shell to their `.env` values:
+
+    ```bash
+    image=$(sed -n 's/^ *s3ClientImage: "\(.*\)"$/\1/p' charts/university-ecosystem/values.yaml)
+    store=$(docker compose --profile prod -f docker-compose.yml -f docker-compose.go.yml -f docker-compose.prod.yml -f docker-compose.prod-tls.yml ps -q minio)
+    export RCLONE_CONFIG_STORE_ACCESS_KEY_ID="$MINIO_ROOT_USER"
+    export RCLONE_CONFIG_STORE_SECRET_ACCESS_KEY="$MINIO_ROOT_PASSWORD"
+    docker run --rm --network "container:$store" \
+      -v "$INTERNAL_TLS_SOURCE_DIR/internal-ca.crt:/internal-ca.crt:ro" \
+      -e RCLONE_CONFIG_STORE_TYPE=s3 -e RCLONE_CONFIG_STORE_PROVIDER=SeaweedFS \
+      -e RCLONE_CONFIG_STORE_ENDPOINT=https://localhost:9000 \
+      -e RCLONE_CONFIG_STORE_ACCESS_KEY_ID -e RCLONE_CONFIG_STORE_SECRET_ACCESS_KEY \
+      "$image" --ca-cert /internal-ca.crt delete --dry-run store:uploads/covers
+    ```
+
+    The command only lists what it would delete; run it again without
+    `--dry-run` to delete. With Helm, delete the `covers/` prefix of the bucket
+    `backend.config.storageS3Bucket` in your object store the same way.
+  - Going back needs the downgrade: stop the new instances, run
+    `alembic downgrade 202612220005`, then start the previous release. The
+    downgrade recreates the columns, the table and the indexes, empty.
+  - The `SEMANTIC_SEARCH_ENABLED`, `EMBEDDING_*` and `RATE_LIMIT_GRAPHQL`
+    variables are no longer read: remove them from the environment.
+- Revision `202612270001` adds the nullable column
   `push_subscriptions.session_id` without rewriting the table; its brief lock
-  fails after 10 seconds instead of waiting, and earlier instances keep working.
-  Existing subscriptions name no session, so the first password change or reset,
-  email change or ended session of their account deletes them; the browser
-  registers again after its next sign-in
+  fails after 10 seconds instead of waiting. For a database already at
+  `202612260001`, apply it before starting the upgraded application; earlier
+  instances keep working. Existing subscriptions name no session, so the first
+  password change or reset, email change or ended session of their account
+  deletes them; the browser registers again after its next sign-in
   ([ADR-004](adr/ADR-004-notification-system.md)). Downgrade drops the column;
   stop the upgraded application first.
 - Run Alembic in the designated migrator environment, not with the application's
@@ -586,9 +639,8 @@ reconciliation proof, and an explicit rollout applies the new values.
 ### Event search
 
 - Event search (`EventRepository.search_events`) relies on PostgreSQL's
-  `tsvector` type with a GIN index and, while `SEMANTIC_SEARCH_ENABLED` is on
-  (the default), blends in pgvector cosine similarity when a query embedding is
-  available. There is no SQLite fallback: run search against PostgreSQL.
+  `tsvector` type with a GIN index. There is no SQLite fallback: run search
+  against PostgreSQL.
 
 ### Search indices
 

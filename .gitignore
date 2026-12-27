@@ -382,8 +382,6 @@ frontend/.tanstack/
 trace.json
 trace.json.gz
 
-# Storybook build output
-storybook-static/
 
 # Wrangler (Cloudflare) local state
 .wrangler/
@@ -400,8 +398,6 @@ dev-dist/
 # Sentry CLI artifacts
 .sentryclirc
 
-# Chromatic visual regression
-.chromatic/
 
 # Playwright test outputs (any location, not just root/frontend/)
 playwright-report/
@@ -449,7 +445,6 @@ artifacts/
 !.agents/hooks.json
 !.agents/hooks/
 !.agents/plugins/
-!.agents/skills/
 !verify_harness.py
 
 # Ephemeral agent caches and transient runtime state

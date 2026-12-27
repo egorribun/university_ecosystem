@@ -11,14 +11,12 @@ import (
 	"net"
 	"sort"
 	"strconv"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 
 	"github.com/gorilla/websocket"
 	"github.com/nats-io/nats.go"
-	"github.com/quic-go/webtransport-go"
 	"golang.org/x/time/rate"
 )
 
@@ -27,7 +25,7 @@ type ClientIdentity struct {
 	TenantID string
 }
 
-// Client represents a connected user session (WebSocket or WebTransport).
+// Client represents a connected user session.
 type Client struct {
 	ID     string
 	UserID string
@@ -271,17 +269,6 @@ func isNormalCloseError(err error) bool {
 		websocket.CloseAbnormalClosure) {
 		return true
 	}
-	errStr := err.Error()
-	if strings.Contains(errStr, "normal closure") ||
-		strings.Contains(errStr, "NO_ERROR") ||
-		strings.Contains(errStr, "application error 0x0") ||
-		strings.Contains(errStr, "Application error 0x0") {
-		return true
-	}
-	var sessErr *webtransport.SessionError
-	if errors.As(err, &sessErr) && (sessErr.ErrorCode == 0 || sessErr.ErrorCode == 268) {
-		return true
-	}
 	return false
 }
 
@@ -322,17 +309,6 @@ func (c *Client) setupConnection() {
 	})
 }
 
-func (c *Client) refreshWebTransportReadDeadline(ctx context.Context) {
-	if c.Conn.TransportType() != "webtransport" {
-		return
-	}
-	if err := c.Conn.SetReadDeadline(time.Now().Add(60 * time.Second)); err != nil {
-		if logger := c.log(); logger != nil {
-			logger.ErrorContext(ctx, "Failed to update WebTransport read deadline", "err", err)
-		}
-	}
-}
-
 func (c *Client) processNextMessage(ctx context.Context) bool {
 	_, data, err := c.Conn.ReadMessage()
 	if err != nil {
@@ -342,13 +318,11 @@ func (c *Client) processNextMessage(ctx context.Context) bool {
 			} else {
 				logger.WarnContext(ctx, "Session read error",
 					"client_id", c.ID,
-					"transport", c.Conn.TransportType(),
 					"error_type", fmt.Sprintf("%T", err))
 			}
 		}
 		return false
 	}
-	c.refreshWebTransportReadDeadline(ctx)
 	if c.rejectOversizedMessage(data) {
 		return true
 	}

@@ -3,6 +3,11 @@
 ## Status
 Accepted (2026-03-26)
 
+Amended 2026-12-27: the Fluent Bit ConfigMap under `k8s/logging/` was removed,
+because no chart, script or workflow applied it. The Kubernetes collector
+described below is no longer part of this repository; Docker Compose keeps
+Grafana Alloy.
+
 ## Context
 All services produce JSON-structured logs (backend: structlog with the standard-library `json` codec in `app/core/json_codec.py`, Go services: slog, frontend: Node 24 SSR via `frontend/scripts/server-prod.mjs` + `server-request-log.mjs` behind Caddy, emitting structured JSON request logs). Logs are currently only available via `kubectl logs`, making cross-service debugging time-consuming. PII redaction is already enforced at the application layer.
 
@@ -65,3 +70,8 @@ A recovered panic of a gateway handler or of a file-processor GraphQL resolver i
 - No application code changes required — logging format is already compliant
 - Requires: Loki deployment (Helm chart: `grafana/loki`), Fluent Bit DaemonSet
 - Docker Compose uses the pinned Alloy image and persists read positions in the `alloy-data` volume
+
+## Amendment 2026-12-26: file-processor GraphQL removed
+
+The owner removed the GraphQL interface of the file-processor, so it has no
+resolvers. The rule for recovered panics now concerns the gateway handlers.

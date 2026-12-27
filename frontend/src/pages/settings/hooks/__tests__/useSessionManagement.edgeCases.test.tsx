@@ -342,7 +342,7 @@ describe("useSessionManagement edge cases", () => {
       await result.current.handleRevokeAllSessions()
     })
     expect(secondSnackbars).toHaveLength(1)
-    expect(thirdSnackbars).toEqual([{ text: "Signed out 1 other sessions", severity: "success" }])
+    expect(thirdSnackbars).toEqual([{ text: "Signed out 1 other session", severity: "success" }])
     queryClient.clear()
   })
 

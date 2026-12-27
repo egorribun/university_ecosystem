@@ -387,7 +387,19 @@ def _validate_password_policy(password: str, *, locale: str | None = None) -> No
         # maximum strength despite being trivially weak. Truncating is safe: zxcvbn
         # is pattern-sensitive on the prefix, so a 73-char repeated string still
         # scores as weak after truncation.
-        score = zxcvbn(password[:72]).get("score", 0)
+        # The library raises on a line break after digits (it reads the end of a
+        # date there), so a space stands in for it.
+        try:
+            score = zxcvbn(password[:72].replace("\n", " ")).get("score", 0)
+        except Exception as exc:  # RZ-22-01-JUSTIFIED: domain conversion, fail-closed; the library's message quotes the password
+            # The type only, and no cause: neither may carry the password.
+            _logger.error("zxcvbn could not score the input: %s", type(exc).__name__)
+            raise PasswordPolicyError(
+                translate(
+                    "errors.auth.password_policy_strength_unavailable", locale=locale
+                ),
+                code="password_check_unavailable",
+            ) from None
 
         if score < min_score:
             raise PasswordPolicyError(

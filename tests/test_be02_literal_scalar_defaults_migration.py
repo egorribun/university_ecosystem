@@ -29,9 +29,10 @@ VERSIONS = ROOT / "alembic" / "versions"
 
 
 # Retired runtime models remain physical baseline tables with reviewed defaults.
-RETIRED_RUNTIME_TABLES = frozenset({"user_stats", "vector_chunks"})
-# Baseline tables a later revision drops (202612220002): no metadata owns them.
-DROPPED_TABLES = frozenset({"spotify_integrations"})
+RETIRED_RUNTIME_TABLES = frozenset({"user_stats"})
+# Baseline tables a later revision drops (202612220002 and 202612260001): no
+# metadata owns them.
+DROPPED_TABLES = frozenset({"spotify_integrations", "vector_chunks"})
 
 
 def _runtime_specs() -> tuple[ScalarDefault, ...]:
@@ -106,7 +107,7 @@ def test_every_spec_targets_a_reviewed_type_family() -> None:
             spec.qualified.split(".", 1)[0] in RETIRED_RUNTIME_TABLES
             for spec in SCALAR_DEFAULTS
         )
-        == 12
+        == 10
     )
 
 
@@ -140,7 +141,8 @@ def test_baseline_revision_remains_the_graph_root(
         "202612220003_add_known_login_devices.py",
         "202612220004_add_schedule_teacher_account.py",
         "202612220005_store_news_bodies_unescaped.py",
-        "202612220006_add_push_subscription_sign_in.py",
+        "202612260001_drop_semantic_search_and_profile_cover.py",
+        "202612270001_add_push_subscription_sign_in.py",
     ]
 
 

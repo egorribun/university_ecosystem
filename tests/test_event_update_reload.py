@@ -83,7 +83,7 @@ async def test_update_event_reloads_concurrent_commit_before_mutating(
     checker = SimpleNamespace(
         check_permission=AsyncMock(side_effect=commit_concurrent_update)
     )
-    service = EventService(uow_from_session(db_session), AsyncMock())
+    service = EventService(uow_from_session(db_session))
     result = await call_injected(
         events_api.update_event,
         event_id=event_id,
@@ -144,7 +144,7 @@ async def test_update_event_reload_uses_for_update_and_populate_existing(
     db_session.expunge(event)
 
     checker = SimpleNamespace(check_permission=AsyncMock(return_value=True))
-    service = EventService(uow_from_session(db_session), AsyncMock())
+    service = EventService(uow_from_session(db_session))
     get_calls: list[dict[str, object]] = []
     real_get = db_session.get
 
@@ -276,7 +276,7 @@ async def test_update_event_preserves_404_before_403_and_handles_concurrent_dele
         image_checker = SimpleNamespace(
             check_permission=AsyncMock(side_effect=replace_image_during_permission)
         )
-        image_service = EventService(uow_from_session(db_session), AsyncMock())
+        image_service = EventService(uow_from_session(db_session))
         with pytest.raises(HTTPException) as image_exc:
             await call_injected(
                 events_api.update_event,

@@ -138,6 +138,8 @@ export const NewsCardEditDialog: FC<NewsCardEditDialogProps> = ({
   const imageFile = watch("image")
 
   const savingOnly = isSubmitting && !imageLoading
+  // Once upload finishes and the non-abortable save starts, dismiss any open prompt.
+  if (discardConfirmationOpen && savingOnly) setDiscardConfirmationOpen(false)
 
   const { proceed: proceedLeave, cancel: cancelLeave } = useLeaveGuard({
     active: open && isDirty && !savingOnly,

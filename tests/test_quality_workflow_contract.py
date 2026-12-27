@@ -75,9 +75,6 @@ FRONTEND_WORKFLOW_PATH = (
 E2E_WORKFLOW_PATH = REPOSITORY_ROOT / ".github" / "workflows" / "reusable-e2e-tests.yml"
 GO_WORKFLOW_PATH = REPOSITORY_ROOT / ".github" / "workflows" / "reusable-go-tests.yml"
 GO_LINT_WORKFLOW_PATH = REPOSITORY_ROOT / ".github" / "workflows" / "go-lint.yml"
-BUILD_ORCHESTRATED_LINUX_WORKFLOW_PATH = (
-    REPOSITORY_ROOT / ".github" / "workflows" / "build-orchestrated-linux.yml"
-)
 SECURITY_WORKFLOW_PATH = (
     REPOSITORY_ROOT / ".github" / "workflows" / "reusable-security-audit.yml"
 )
@@ -96,7 +93,6 @@ PR_RUN_CANCELLATION_WORKFLOWS = (
     "go-lint.yml",
     "nilaway.yml",
     "python-fuzz.yml",
-    "renovate-config-validation.yml",
     "rust-fuzz.yml",
     "semantic-pr.yml",
     "sqlmap.yml",
@@ -119,9 +115,6 @@ DEPENDENCY_AUDIT_VALIDATOR_PATH = (
 OSV_BATCH_AUDIT_PATH = REPOSITORY_ROOT / "scripts" / "osv_batch_audit.py"
 RUST_AUDIT_CONFIG_PATH = (
     REPOSITORY_ROOT / "native" / "rust_ext" / ".cargo" / "audit.toml"
-)
-QUALITY_PROMOTION_WORKFLOW_PATH = (
-    REPOSITORY_ROOT / ".github" / "workflows" / "quality-promotion-check.yml"
 )
 DAST_WORKFLOW_PATH = REPOSITORY_ROOT / ".github" / "workflows" / "dast.yml"
 MANUAL_MUTATION_EVIDENCE_WORKFLOW_PATH = (
@@ -183,7 +176,6 @@ REQUIRED_CI_CONTEXTS = frozenset(
         "Go Tests (services/gateway) / Test Go Service (services/gateway)",
         "Go Tests (services/ws-hub) / Test Go Service (services/ws-hub)",
         "Go Tests (services/file-processor) / Test Go Service (services/file-processor)",
-        "Go Tests (services/cmd/uni-cli) / Test Go Service (services/cmd/uni-cli)",
         "Go Tests (services/pkg/logging) / Test Go Service (services/pkg/logging)",
         "Go Tests (services/pkg/spiffe) / Test Go Service (services/pkg/spiffe)",
         "Go Tests (services/pkg/spicedb) / Test Go Service (services/pkg/spicedb)",
@@ -257,19 +249,13 @@ def test_ci_triggers_when_draft_pull_request_becomes_ready() -> None:
 def test_pr_branch_push_does_not_duplicate_contract_workflows() -> None:
     """Push validation is reserved for main; PRs use the pull_request event."""
 
-    renovate = yaml.safe_load(
-        (
-            REPOSITORY_ROOT / ".github" / "workflows" / "renovate-config-validation.yml"
-        ).read_text(encoding="utf-8")
-    )
     contract = yaml.safe_load(PACT_WORKFLOW_PATH.read_text(encoding="utf-8"))
 
-    for workflow in (renovate, contract):
-        triggers = _workflow_triggers(workflow)
-        push = triggers.get("push")
-        assert isinstance(push, dict)
-        assert push.get("branches") == ["main"]
-        assert "pull_request" in triggers
+    triggers = _workflow_triggers(contract)
+    push = triggers.get("push")
+    assert isinstance(push, dict)
+    assert push.get("branches") == ["main"]
+    assert "pull_request" in triggers
 
 
 def test_pr_workflows_cancel_superseded_runs_without_cancelling_main() -> None:
@@ -1441,12 +1427,9 @@ def test_iac_scan_exceptions_use_supported_scoped_syntax() -> None:
     exception_files = (
         REPOSITORY_ROOT / ".github" / "workflows" / "lhci-linux.yml",
         REPOSITORY_ROOT / ".github" / "workflows" / "dast.yml",
-        REPOSITORY_ROOT / ".github" / "workflows" / "build-orchestrated-linux.yml",
         REPOSITORY_ROOT / ".github" / "workflows" / "visual-audit.yml",
         REPOSITORY_ROOT / "Dockerfile.test",
         REPOSITORY_ROOT / "Dockerfile.protogen",
-        REPOSITORY_ROOT / "k8s" / "backend" / "deployment.yaml",
-        REPOSITORY_ROOT / "k8s" / "frontend" / "deployment.yaml",
     )
     assert all(
         "# checkov:skip" not in path.read_text(encoding="utf-8")
@@ -1765,7 +1748,6 @@ def test_sbom_go_gate_uses_symbol_aware_reachable_vulnerability_analysis() -> No
         "./services/gateway/...",
         "./services/ws-hub/...",
         "./services/file-processor/...",
-        "./services/cmd/uni-cli/...",
         "./services/pkg/logging/...",
         "./services/pkg/spiffe/...",
         "./services/pkg/spicedb/...",
@@ -2068,7 +2050,6 @@ def test_active_go_toolchain_pins_use_current_security_patch() -> None:
         "go.mod",
         "go.work",
         "gen/go/go.mod",
-        "services/cmd/uni-cli/go.mod",
         "services/file-processor/go.mod",
         "services/gateway/go.mod",
         "services/pkg/logging/go.mod",
@@ -2220,28 +2201,6 @@ def test_frontend_build_memory_budget_keeps_native_headroom_bounded() -> None:
     assert env["FRONTEND_BUILD_MAX_RSS_MB"] == "2048"
     assert env["FRONTEND_BUILD_MAX_OLD_SPACE_MB"] == "1536"
     assert env["ROLLDOWN_WORKER_THREADS"] == "2"
-
-
-def test_linux_build_reproducibility_gate_canonicalizes_known_metadata() -> None:
-    workflow = yaml.safe_load(
-        BUILD_ORCHESTRATED_LINUX_WORKFLOW_PATH.read_text(encoding="utf-8")
-    )
-    run = next(
-        step["run"]
-        for step in workflow["jobs"]["build-validation"]["steps"]
-        if step.get("name") == "Run build-orchestrated.mjs × N"
-    )
-
-    assert "SHELL_STABLE_HASH=$(sed -E" in run
-    assert 'nonce="__CSP_NONCE__"' in run
-    assert "match-updated-at" in run
-    assert "SW_STABLE_HASH=$(sed -E" in run
-    assert "_shell\\.html" in run
-    assert '"url":"_shell.html"' in run
-    assert '"url":"offline.html"' in run
-    assert '"${SHELL_STABLE_HASHES[$i]}"' in run
-    assert '"${SW_STABLE_HASHES[$i]}"' in run
-    assert "grep -q 'nonce=\"__CSP_NONCE__\"'" in run
 
 
 def test_e2e_wasm_build_retries_transient_binaryen_downloads() -> None:
@@ -3012,7 +2971,7 @@ def test_go_fuzz_workflow_executes_all_service_fuzz_targets() -> None:
         for step in workflow["jobs"]["fuzz"]["steps"]
         if isinstance(step, dict)
     )
-    assert "FuzzEstimateQueryDepth" in text
+    # One gateway target and two ws-hub targets; the file processor has none.
     assert "FuzzJWTValidation" in text
     assert "FuzzParseMessage" in text
     assert "FuzzParseResumeToken" in text
@@ -3021,7 +2980,7 @@ def test_go_fuzz_workflow_executes_all_service_fuzz_targets() -> None:
         for line in text.splitlines()
         if line.strip().startswith("bash ../../scripts/ci/run-go-fuzz.sh ")
     ]
-    assert len(fuzz_commands) == 4
+    assert len(fuzz_commands) == 3
     # Go 1.27.5 includes the upstream fix for golang/go#75804, so retain the
     # full bounded smoke budget without relying on retries or ignored failures.
     assert all("-fuzztime=20s" in command for command in fuzz_commands)
@@ -4148,38 +4107,6 @@ def test_former_frontend_mutation_required_context_is_not_a_required_gate() -> N
     assert "Incremental Mutation Tests (frontend)" not in catalog_text
     assert "Full frontend mutation score (100%)" in catalog_text
     assert "Manual Mutation Evidence (frontend Stryker 100%)" in catalog_text
-
-
-def test_quality_promotion_workflow_uses_fail_closed_stabilization_checker() -> None:
-    workflow = yaml.safe_load(
-        QUALITY_PROMOTION_WORKFLOW_PATH.read_text(encoding="utf-8")
-    )
-    triggers = _workflow_triggers(workflow)
-    assert triggers == {"workflow_dispatch": {}}
-    assert workflow["permissions"] == {"actions": "read", "contents": "read"}
-
-    text = QUALITY_PROMOTION_WORKFLOW_PATH.read_text(encoding="utf-8")
-    assert "inputs." not in text
-    assert "github.event.inputs" not in text
-    assert "TARGET_BRANCH: main" in text
-    assert 'REQUIRED_DAYS: "30"' in text
-    assert "nightly-full-gate.yml/runs" in text
-    assert "check_stabilization_window.py" in text
-    assert "Fail when promotion is not yet eligible" in text
-
-    canonical_job = workflow["jobs"]["verify-canonical-ref"]
-    canonical_step = canonical_job["steps"][0]
-    assert canonical_step["env"] == {"WORKFLOW_REF": "${{ github.ref }}"}
-    assert '"$WORKFLOW_REF" != "refs/heads/main"' in canonical_step["run"]
-    assert workflow["jobs"]["stabilization-window"]["needs"] == "verify-canonical-ref"
-
-    checkout = workflow["jobs"]["stabilization-window"]["steps"][0]
-    # The read-only checkout must not persist its token for later steps.
-    assert checkout["with"] == {
-        "ref": "main",
-        "fetch-depth": 1,
-        "persist-credentials": False,
-    }
 
 
 def test_dast_active_scans_do_not_accept_pr_label_authorization() -> None:
@@ -5567,7 +5494,6 @@ def test_benchmark_go_cache_covers_every_workspace_dependency_file() -> None:
         "services/gateway/go.sum",
         "services/file-processor/go.sum",
         "services/ws-hub/go.sum",
-        "services/cmd/uni-cli/go.sum",
         "services/pkg/spiffe/go.sum",
         "services/pkg/spicedb/go.mod",
         "services/pkg/logging/go.mod",
@@ -5591,7 +5517,6 @@ def test_reusable_go_cache_covers_every_workspace_dependency_file() -> None:
         "services/gateway/go.sum",
         "services/file-processor/go.sum",
         "services/ws-hub/go.sum",
-        "services/cmd/uni-cli/go.sum",
         "services/pkg/spiffe/go.sum",
         "services/pkg/spicedb/go.mod",
         "services/pkg/logging/go.mod",
@@ -6119,7 +6044,7 @@ def test_coverage_aggregate_uses_scoped_current_run_artifacts_only() -> None:
         in str(backend_verify["run"])
     )
     assert (
-        "test \"$(find artifacts/coverage/go/shared-inputs -name 'coverage.out' -type f | wc -l)\" -eq 4"
+        "test \"$(find artifacts/coverage/go/shared-inputs -name 'coverage.out' -type f | wc -l)\" -eq 3"
         in verify_run
     )
 
@@ -7559,7 +7484,7 @@ def _assert_backend_integration_helper(
 
 
 def test_postgres_regression_has_explicit_pg_routing() -> None:
-    relative = "tests/integration/test_vector_service_postgres.py"
+    relative = "tests/integration/test_event_string_bounds_postgres.py"
     source = (REPOSITORY_ROOT / relative).read_text(encoding="utf-8")
     module = ast.parse(source)
     skip_conditions = [

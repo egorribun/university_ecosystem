@@ -215,9 +215,7 @@ decision supersedes the historical public-surface choice in
 in the [October audit](../docs/audits/AUDIT-2026-10.md). AUD-353, AUD-367, and
 AUD-448 close for this release by endpoint removal. The `app/graphql`
 implementation and its Python dependencies remain pending a separate source
-inventory; they do not define a supported HTTP contract. The Go file-processor
-GraphQL runtime (AUD-368) is separate and remains governed by
-[`services/AGENTS.md`](../services/AGENTS.md).
+inventory; they do not define a supported HTTP contract.
 
 ---
 

@@ -1370,7 +1370,10 @@ def pytest_configure(config: pytest.Config) -> None:
 
 
 def pytest_runtest_setup(item: pytest.Item) -> None:
-    if "quarantine" in item.keywords and not item.config.getoption("--run-quarantined"):
+    # The marker, not the keywords: those also hold folder names, parameter ids
+    # and function attributes, which would drop a test that nobody quarantined.
+    marked = item.get_closest_marker("quarantine") is not None
+    if marked and not item.config.getoption("--run-quarantined"):
         pytest.skip("skipping quarantined flaky test (use --run-quarantined to run)")
 
 
@@ -1809,7 +1812,6 @@ class _ProvidableTypes(dict):
         "app.services.schedule_service",
         "app.services.group_service",
         "app.services.notification_service",
-        "app.services.vector_service",
         "app.services.user_service",
         "app.services.chat.query_service",
         "app.services.chat.creation_service",

@@ -31,9 +31,9 @@ section 5.4), so the header is not the preference topic. For a stored
 notification it is an HMAC of the topic, recipient, type and notification id:
 only a retry of the same notification replaces it. Ordinary chat messages use
 the chat link instead of the id, so those of one chat collapse, while replies
-and other chats are kept. An administrator test or broadcast push has no
+and other chats are kept. An administrator test push has no
 stored notification; its key is an HMAC of the topic, recipient and a digest
-of its content, so different announcements all arrive and only a resend of the
+of its content, so different messages all arrive and only a resend of the
 same one replaces it.
 A stored push has a TTL of one hour: the push service drops it after that, so
 it reaches a device that was offline for at most that long.

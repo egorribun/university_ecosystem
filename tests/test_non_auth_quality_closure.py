@@ -10,7 +10,6 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 from uuid import UUID, uuid4
 
-import jwt
 import pytest
 from cryptography.fernet import Fernet
 from fastapi import HTTPException
@@ -228,45 +227,6 @@ def test_cwv_navigation_and_device_claims_are_bound_server_side() -> None:
     assert observation.device_class == "desktop"
 
 
-def test_cwv_oidc_maps_jwt_failure_and_rejects_wrong_subject(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    verifier = cwv.GithubActionsOidcVerifier(
-        enabled=True,
-        repository="acme/university",
-        workflow_ref="acme/university/.github/workflows/cwv-field-certification.yml@refs/heads/main",
-        subject="repo:acme/university:environment:staging",
-    )
-    monkeypatch.setattr(
-        verifier._jwks,
-        "get_signing_key_from_jwt",
-        MagicMock(side_effect=jwt.PyJWTError("bad")),
-    )
-    with pytest.raises(cwv.CwvEnvelopeError, match="identity is invalid"):
-        verifier.verify("token", expected_sha=SHA)
-
-    monkeypatch.setattr(
-        verifier._jwks,
-        "get_signing_key_from_jwt",
-        MagicMock(return_value=SimpleNamespace(key=object())),
-    )
-    monkeypatch.setattr(
-        jwt,
-        "decode",
-        lambda *_args, **_kwargs: {
-            "repository": "acme/university",
-            "ref": "refs/heads/main",
-            "environment": "staging",
-            "event_name": "workflow_dispatch",
-            "workflow_ref": verifier.workflow_ref,
-            "sha": SHA,
-            "sub": "wrong",
-        },
-    )
-    with pytest.raises(cwv.CwvEnvelopeError, match="subject"):
-        verifier.verify("token", expected_sha=SHA)
-
-
 @pytest.mark.asyncio
 async def test_cwv_retention_validates_and_can_own_its_session(
     monkeypatch: pytest.MonkeyPatch,
@@ -291,7 +251,7 @@ async def test_cwv_retention_accepts_exact_one_day_boundary() -> None:
     db.commit.assert_awaited_once()
 
 
-def _api_settings(*, deployed_at: datetime | None = NOW) -> SimpleNamespace:
+def _api_settings() -> SimpleNamespace:
     return SimpleNamespace(
         cwv_rum_enabled=True,
         cwv_rum_signing_secret=SecretStr(SECRET),
@@ -304,11 +264,6 @@ def _api_settings(*, deployed_at: datetime | None = NOW) -> SimpleNamespace:
         cwv_envelope_ttl_seconds=300,
         cwv_manual_tester_user_ids=SecretStr(str(uuid4())),
         cwv_retention_days=30,
-        cwv_export_oidc_enabled=True,
-        cwv_export_oidc_repository="acme/university",
-        cwv_export_oidc_workflow_ref="workflow",
-        cwv_export_oidc_subject="subject",
-        cwv_deployed_at=deployed_at,
     )
 
 
@@ -464,132 +419,6 @@ async def test_cwv_api_ingest_commits_and_maps_duplicate(
     assert invalid.value.status_code == 422
 
 
-def test_cwv_api_bearer_parser_is_strict() -> None:
-    for value in (None, "x" * 8193, "Basic token", "Bearer"):
-        with pytest.raises(HTTPException) as invalid:
-            cwv_api._bearer(value)
-        assert invalid.value.status_code == 401
-    assert cwv_api._bearer("bearer token") == "token"
-
-
-class _Rows:
-    def __init__(self, rows: list[object]) -> None:
-        self._rows = rows
-
-    def scalars(self) -> _Rows:
-        return self
-
-    def all(self) -> list[object]:
-        return self._rows
-
-
-@pytest.mark.asyncio
-async def test_cwv_export_bounds_and_serializes_rows(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setattr(cwv_api, "_binding", lambda: _binding())
-    monkeypatch.setattr(cwv_api, "settings", _api_settings())
-    monkeypatch.setattr(cwv_api.asyncio, "to_thread", AsyncMock(return_value={}))
-    db = MagicMock(execute=AsyncMock(return_value=_Rows([])))
-    common = dict(
-        release_sha=SHA,
-        frontend_image_digest=DIGEST,
-        deployment_run_id=123,
-        deployment_run_attempt=2,
-        authorization="Bearer token",
-        provides={"AsyncDatabaseSession": db},
-    )
-    with pytest.raises(HTTPException) as missing:
-        await call_injected(cwv_api.export_cwv_report, **common)
-    assert missing.value.status_code == 404
-
-    row = SimpleNamespace(
-        metric="LCP",
-        unit="ms",
-        value=1000.0,
-        metric_id="metric",
-        collector_id="collector",
-        navigation_id="navigation",
-        session_id="session",
-        device_class="desktop",
-        route_group="core",
-        observed_at=NOW,
-        release_sha=SHA,
-        frontend_image_digest=DIGEST,
-    )
-    db.execute = AsyncMock(return_value=_Rows([row] * 100_001))
-    with pytest.raises(HTTPException) as bounded:
-        await call_injected(cwv_api.export_cwv_report, **common)
-    assert bounded.value.status_code == 503
-
-    later = SimpleNamespace(
-        **{**row.__dict__, "metric": "CLS", "observed_at": NOW + timedelta(minutes=1)}
-    )
-    db.execute = AsyncMock(return_value=_Rows([row, later]))
-    report = await call_injected(cwv_api.export_cwv_report, **common)
-    assert report["window"]["start"] == "2026-08-25T12:00:00Z"
-    assert report["window"]["end"] == "2026-08-25T12:01:00Z"
-    assert [item["metric"] for item in report["observations"]] == ["LCP", "CLS"]
-
-
-@pytest.mark.asyncio
-async def test_cwv_export_rejects_wrong_release_and_unavailable_deployment(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setattr(cwv_api, "_binding", lambda: _binding())
-    with pytest.raises(HTTPException) as mismatch:
-        await call_injected(
-            cwv_api.export_cwv_report,
-            "c" * 40,
-            DIGEST,
-            123,
-            2,
-            authorization="Bearer token",
-            provides={"AsyncDatabaseSession": MagicMock()},
-        )
-    assert mismatch.value.status_code == 404
-    monkeypatch.setattr(cwv_api, "settings", _api_settings(deployed_at=None))
-    monkeypatch.setattr(cwv_api.asyncio, "to_thread", AsyncMock(return_value={}))
-    with pytest.raises(HTTPException) as unavailable:
-        await call_injected(
-            cwv_api.export_cwv_report,
-            SHA,
-            DIGEST,
-            123,
-            2,
-            authorization="Bearer token",
-            provides={"AsyncDatabaseSession": MagicMock()},
-        )
-    assert unavailable.value.status_code == 503
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize(
-    ("error", "expected_status"),
-    [
-        (cwv.CwvConfigurationError("config"), 503),
-        (cwv.CwvEnvelopeError("identity"), 401),
-    ],
-)
-async def test_cwv_export_maps_oidc_verification_errors(
-    monkeypatch: pytest.MonkeyPatch, error: Exception, expected_status: int
-) -> None:
-    monkeypatch.setattr(cwv_api, "_binding", lambda: _binding())
-    monkeypatch.setattr(cwv_api, "settings", _api_settings())
-    monkeypatch.setattr(cwv_api.asyncio, "to_thread", AsyncMock(side_effect=error))
-    with pytest.raises(HTTPException) as rejected:
-        await call_injected(
-            cwv_api.export_cwv_report,
-            SHA,
-            DIGEST,
-            123,
-            2,
-            authorization="Bearer token",
-            provides={"AsyncDatabaseSession": MagicMock()},
-        )
-    assert rejected.value.status_code == expected_status
-
-
 def _settings_values() -> dict[str, object]:
     totp_key = Fernet.generate_key().decode("ascii")
     return {
@@ -631,14 +460,9 @@ def _settings_values() -> dict[str, object]:
         "cwv_deployment_run_id": 123,
         "cwv_deployment_run_attempt": 2,
         "cwv_deployment_url": "https://staging.example.edu",
-        "cwv_deployed_at": "2026-08-25T12:00:00Z",
         "cwv_allowed_origins": "https://staging.example.edu",
         "cwv_manual_tester_user_ids": ",".join(TESTER_IDS),
         "cwv_retention_days": 30,
-        "cwv_export_oidc_enabled": True,
-        "cwv_export_oidc_repository": "acme/university",
-        "cwv_export_oidc_workflow_ref": "acme/university/.github/workflows/cwv-field-certification.yml@refs/heads/main",
-        "cwv_export_oidc_subject": "repo:acme/university:environment:staging",
     }
 
 
@@ -649,7 +473,6 @@ def _settings_values() -> dict[str, object]:
         ({"cwv_release_sha": "dev"}, "commit SHA"),
         ({"cwv_frontend_image_digest": "latest"}, "immutable digest"),
         ({"cwv_deployment_run_id": 0}, "run binding"),
-        ({"cwv_deployed_at": "2026-08-25T12:00:00"}, "timezone-aware"),
         ({"cwv_retention_days": 2}, "between 3 and 30"),
         (
             {"cwv_deployment_url": "https://staging.example.edu/path"},

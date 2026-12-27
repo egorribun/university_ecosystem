@@ -65,13 +65,11 @@ async def test_event_delete_event_not_found_returns_false():
     delete, commit) on a non-existent event — callers use the bool to emit 404.
     """
     from app.services.event_service import EventService
-    from app.services.vector_service import VectorService
 
     uow, repo = _make_mock_uow()
     repo.get = AsyncMock(return_value=None)
-    vector_service = MagicMock(spec=VectorService)
 
-    service = EventService(uow=uow, vector_service=vector_service)
+    service = EventService(uow=uow)
     result = await service.delete_event(uuid.uuid4())
     assert result is False, "delete_event MUST return False when event does not exist"
 
@@ -83,7 +81,6 @@ async def test_event_delete_event_happy_path_returns_true():
     cleaned up) must return True so the router can emit 204.
     """
     from app.services.event_service import EventService
-    from app.services.vector_service import VectorService
 
     event_id = uuid.uuid4()
     mock_event = MagicMock()
@@ -94,9 +91,8 @@ async def test_event_delete_event_happy_path_returns_true():
     repo.get_event_file_urls = AsyncMock(return_value=[])
     repo.delete_event_files = AsyncMock()
     repo.delete = AsyncMock()
-    vector_service = MagicMock(spec=VectorService)
 
-    service = EventService(uow=uow, vector_service=vector_service)
+    service = EventService(uow=uow)
     result = await service.delete_event(event_id)
     assert result is True, (
         "delete_event MUST return True when event exists and is deleted"
@@ -112,7 +108,6 @@ async def test_event_delete_image_oserror_is_non_fatal(caplog):
     import logging
 
     from app.services.event_service import EventService
-    from app.services.vector_service import VectorService
 
     event_id = uuid.uuid4()
     mock_event = MagicMock()
@@ -123,7 +118,6 @@ async def test_event_delete_image_oserror_is_non_fatal(caplog):
     repo.get_event_file_urls = AsyncMock(return_value=[])
     repo.delete_event_files = AsyncMock()
     repo.delete = AsyncMock()
-    vector_service = MagicMock(spec=VectorService)
 
     with (
         patch(
@@ -132,7 +126,7 @@ async def test_event_delete_image_oserror_is_non_fatal(caplog):
         ),
         caplog.at_level(logging.WARNING),
     ):
-        service = EventService(uow=uow, vector_service=vector_service)
+        service = EventService(uow=uow)
         result = await service.delete_event(event_id)
 
     assert result is True, "OSError during image cleanup MUST NOT prevent True return"
@@ -147,7 +141,6 @@ async def test_event_delete_file_urls_oserror_each_logged(caplog):
     import logging
 
     from app.services.event_service import EventService
-    from app.services.vector_service import VectorService
 
     event_id = uuid.uuid4()
     mock_event = MagicMock()
@@ -160,7 +153,6 @@ async def test_event_delete_file_urls_oserror_each_logged(caplog):
     )
     repo.delete_event_files = AsyncMock()
     repo.delete = AsyncMock()
-    vector_service = MagicMock(spec=VectorService)
 
     call_count = 0
 
@@ -173,7 +165,7 @@ async def test_event_delete_file_urls_oserror_each_logged(caplog):
         patch("app.utils.files.delete_static_file", side_effect=_fail),
         caplog.at_level(logging.WARNING),
     ):
-        service = EventService(uow=uow, vector_service=vector_service)
+        service = EventService(uow=uow)
         result = await service.delete_event(event_id)
 
     assert result is True
@@ -198,7 +190,6 @@ async def test_event_register_attendance_integrity_error_retries():
 
     from app.schemas.schemas import EventAttendanceCreate
     from app.services.event_service import EventService
-    from app.services.vector_service import VectorService
 
     event_id = _uuid.uuid4()
     user_id = _uuid.uuid4()
@@ -223,8 +214,7 @@ async def test_event_register_attendance_integrity_error_retries():
     # After rollback, re-fetch finds the record
     repo.get_attendance = AsyncMock(side_effect=[None, existing_record])
 
-    vector_service = MagicMock(spec=VectorService)
-    service = EventService(uow=uow, vector_service=vector_service)
+    service = EventService(uow=uow)
     data = EventAttendanceCreate(event_id=event_id)
 
     with (

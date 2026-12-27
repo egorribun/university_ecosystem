@@ -64,6 +64,17 @@ def _cleanup1212_key(path: pathlib.Path) -> str | None:
         **(globals().get("_NIGHTLYENV_PINS") or {}),
         **(globals().get("_SHARDCTL_PINS") or {}),
         **(globals().get("_MUTROUNDS_PINS") or {}),
+        **(globals().get("_GOFUZZ_PINS") or {}),
+        **(globals().get("_UNICLI_PINS") or {}),
+        **(globals().get("_REPOEXTRAS_PINS") or {}),
+        **(globals().get("_CWVDROP_PINS") or {}),
+        **(globals().get("_K8SLEFT_PINS") or {}),
+        **(globals().get("_JOINED_PINS") or {}),
+        **(globals().get("_STAGEAGE_PINS") or {}),
+        **(globals().get("_SSRFCOHORT_PINS") or {}),
+        **(globals().get("_PWGUARD_PINS") or {}),
+        **(globals().get("_SCORELOG_PINS") or {}),
+        **(globals().get("_READYREST_PINS") or {}),
         **(globals().get("_ERRORFIELD_PINS") or {}),
         **(globals().get("_TEMPOOVERLAY_PINS") or {}),
     }
@@ -31411,9 +31422,7 @@ def test_row13_approved_506_binding_preserves_505_prefix_and_zlib_suffix() -> No
     assert len(active["records"]) == 506
     assert active["records"][497:505] == _NOV6_ZLIB_EXPECTED_RECORDS
     assert active["records"][505] == _ROW13_APPROVED_RECORD
-    baseline = json.loads(
-        (repository_root / ".secrets.baseline").read_text(encoding="utf-8")
-    )
+    baseline = _apitrim_baseline(repository_root)
     assert sum(len(records) for records in baseline["results"].values()) == 242
 
 
@@ -37588,7 +37597,7 @@ def test_visual_readiness_policy_projection_preserves_every_other_record() -> No
         previous, sort_keys=True, separators=(",", ":"), ensure_ascii=False
     ).encode("utf-8")
     assert hashlib.sha256(canonical).digest() == _VISUAL_READINESS_POLICY_BEFORE_SHA256
-    baseline = json.loads((root / ".secrets.baseline").read_bytes())
+    baseline = _apitrim_baseline(root)
     assert sum(len(items) for items in baseline["results"].values()) == 242
     assert (
         len(
@@ -40362,7 +40371,7 @@ def test_live_e2e_rotation_rebind_preserves_inventory_and_approval() -> None:
     policy = _auth_dead_code_policy_predecessor(
         json.loads(_cleanup1212_read_policy(root))
     )
-    baseline = json.loads((root / ".secrets.baseline").read_bytes())
+    baseline = _apitrim_baseline(root)
     assert len(ledger["dispositions"]) == 15
     assert len(policy["records"]) == 524
     assert sum(len(items) for items in baseline["results"].values()) == 242
@@ -42534,7 +42543,7 @@ def test_helm_values_rebind_adds_no_identity() -> None:
     assert len(policy["records"]) == 524
     ledger = json.loads((root / "quality/semgrep-dispositions.json").read_bytes())
     assert len(ledger["dispositions"]) == 15
-    baseline = json.loads((root / ".secrets.baseline").read_bytes())
+    baseline = _apitrim_baseline(root)
     assert sum(len(findings) for findings in baseline["results"].values()) == 242
 
 
@@ -44271,7 +44280,7 @@ def test_dompurify_rebind_adds_no_identity() -> None:
     assert len(policy["records"]) == 524
     ledger = json.loads((root / _DOMPURIFY_LEDGER).read_bytes())
     assert len(ledger["dispositions"]) == 15
-    baseline = json.loads((root / ".secrets.baseline").read_bytes())
+    baseline = _apitrim_baseline(root)
     assert sum(len(findings) for findings in baseline["results"].values()) == 242
     # Each rebound record keeps its index; no other record carries either identity.
     for record, _path, _projection, previous, current in _DOMPURIFY_COMPANIONS:
@@ -44827,7 +44836,7 @@ def test_dompurify35_rebind_adds_no_identity() -> None:
     assert len(policy["records"]) == 524
     ledger = json.loads((root / _DOMPURIFY_LEDGER).read_bytes())
     assert len(ledger["dispositions"]) == 15
-    baseline = json.loads((root / ".secrets.baseline").read_bytes())
+    baseline = _apitrim_baseline(root)
     assert sum(len(findings) for findings in baseline["results"].values()) == 242
     # Each rebound record keeps its index; no other record carries any generation's
     # identity of the two companions.
@@ -45244,7 +45253,7 @@ def test_page_header_rebind_adds_no_identity() -> None:
     assert len(policy["records"]) == 524
     ledger = json.loads((root / _PAGE_HEADER_LEDGER).read_bytes())
     assert len(ledger["dispositions"]) == 15
-    baseline = json.loads((root / ".secrets.baseline").read_bytes())
+    baseline = _apitrim_baseline(root)
     assert sum(len(findings) for findings in baseline["results"].values()) == 242
     fingerprints = [
         line
@@ -45496,7 +45505,7 @@ def test_min_length_copy_rebind_adds_no_identity() -> None:
     assert len(policy["records"]) == 524
     ledger = json.loads((root / "quality/semgrep-dispositions.json").read_bytes())
     assert len(ledger["dispositions"]) == 15
-    baseline = json.loads((root / ".secrets.baseline").read_bytes())
+    baseline = _apitrim_baseline(root)
     assert sum(len(findings) for findings in baseline["results"].values()) == 242
     fingerprints = [
         line
@@ -46057,7 +46066,7 @@ def test_serde_json_rebind_adds_no_identity() -> None:
     assert len(policy["records"]) == 524
     ledger = json.loads((root / _SERDE_JSON_LEDGER).read_bytes())
     assert len(ledger["dispositions"]) == 15
-    baseline = json.loads((root / ".secrets.baseline").read_bytes())
+    baseline = _apitrim_baseline(root)
     assert sum(len(findings) for findings in baseline["results"].values()) == 242
     fingerprints = [
         line
@@ -47865,7 +47874,7 @@ def test_mvp_rebind_rebind_adds_no_identity() -> None:
     assert len(policy["records"]) == 524
     ledger = json.loads((root / _mvp_rebind_LEDGER).read_bytes())
     assert len(ledger["dispositions"]) == 15
-    baseline = json.loads((root / ".secrets.baseline").read_bytes())
+    baseline = _apitrim_baseline(root)
     assert sum(len(findings) for findings in baseline["results"].values()) == 242
     fingerprints = [
         line
@@ -48517,7 +48526,7 @@ def test_stdlib_json_rebind_adds_no_identity() -> None:
     assert len(policy["records"]) == 524
     ledger = json.loads((root / _STDLIB_JSON_LEDGER).read_bytes())
     assert len(ledger["dispositions"]) == 15
-    baseline = json.loads((root / ".secrets.baseline").read_bytes())
+    baseline = _apitrim_baseline(root)
     assert sum(len(findings) for findings in baseline["results"].values()) == 242
     fingerprints = [
         line
@@ -49179,7 +49188,7 @@ def test_go12612_rebind_adds_no_identity() -> None:
     assert len(policy["records"]) == 524
     ledger = json.loads((root / _GO12612_LEDGER).read_bytes())
     assert len(ledger["dispositions"]) == 15
-    baseline = json.loads((root / ".secrets.baseline").read_bytes())
+    baseline = _apitrim_baseline(root)
     assert sum(len(findings) for findings in baseline["results"].values()) == 242
     fingerprints = [
         line
@@ -50211,7 +50220,7 @@ def test_dec11_rebind_adds_no_identity() -> None:
     assert len(policy["records"]) == 524
     ledger = json.loads((root / _DEC11_LEDGER).read_bytes())
     assert len(ledger["dispositions"]) == 15
-    baseline = json.loads((root / ".secrets.baseline").read_bytes())
+    baseline = _apitrim_baseline(root)
     assert sum(len(findings) for findings in baseline["results"].values()) == 242
     fingerprints = [
         line
@@ -50855,7 +50864,7 @@ def test_go1275_rebind_adds_no_identity() -> None:
     assert len(policy["records"]) == 524
     ledger = json.loads((root / _GO1275_LEDGER).read_bytes())
     assert len(ledger["dispositions"]) == 15
-    baseline = json.loads((root / ".secrets.baseline").read_bytes())
+    baseline = _apitrim_baseline(root)
     assert sum(len(findings) for findings in baseline["results"].values()) == 242
     fingerprints = [
         line
@@ -51488,7 +51497,7 @@ def test_helper1275_rebind_adds_no_identity() -> None:
     assert len(policy["records"]) == 524
     ledger = json.loads((root / "quality/semgrep-dispositions.json").read_bytes())
     assert len(ledger["dispositions"]) == 15
-    baseline = json.loads((root / ".secrets.baseline").read_bytes())
+    baseline = _apitrim_baseline(root)
     assert sum(len(findings) for findings in baseline["results"].values()) == 242
     fingerprints = [
         line
@@ -55048,7 +55057,7 @@ def test_cleanup1212_rebind_adds_no_identity() -> None:
     assert len(policy["records"]) == 524
     ledger = json.loads((root / _CLEANUP1212_LEDGER).read_bytes())
     assert len(ledger["dispositions"]) == 15
-    baseline = json.loads((root / ".secrets.baseline").read_bytes())
+    baseline = _apitrim_baseline(root)
     assert sum(len(findings) for findings in baseline["results"].values()) == 242
     fingerprints = [
         line
@@ -56423,7 +56432,7 @@ def test_helm_tenant_rebind_adds_no_identity() -> None:
     assert len(policy["records"]) == 524
     ledger = json.loads((root / "quality/semgrep-dispositions.json").read_bytes())
     assert len(ledger["dispositions"]) == 15
-    baseline = json.loads((root / ".secrets.baseline").read_bytes())
+    baseline = _apitrim_baseline(root)
     assert sum(len(findings) for findings in baseline["results"].values()) == 242
     # The inserted fragments hold no digest, credential or key reference.
     for insertions in _HELM_TENANT_INSERTIONS.values():
@@ -56897,7 +56906,7 @@ def test_deploy_tenant_rebind_adds_no_identity() -> None:
     assert len(policy["records"]) == 524
     ledger = json.loads((root / _DEPLOY_TENANT_LEDGER).read_bytes())
     assert len(ledger["dispositions"]) == 15
-    baseline = json.loads((root / ".secrets.baseline").read_bytes())
+    baseline = _apitrim_baseline(root)
     assert sum(len(findings) for findings in baseline["results"].values()) == 242
     identities = Counter(
         (
@@ -60315,7 +60324,7 @@ def test_servicelinks_rebind_adds_no_identity() -> None:
     assert len(policy["records"]) == 524
     ledger = json.loads((root / "quality/semgrep-dispositions.json").read_bytes())
     assert len(ledger["dispositions"]) == 15
-    baseline = json.loads((root / ".secrets.baseline").read_bytes())
+    baseline = _apitrim_baseline(root)
     assert sum(len(findings) for findings in baseline["results"].values()) == 242
 
 
@@ -60645,7 +60654,7 @@ def test_kind_probe_host_rebind_adds_no_identity() -> None:
     assert len(policy["records"]) == 524
     ledger = json.loads((root / "quality/semgrep-dispositions.json").read_bytes())
     assert len(ledger["dispositions"]) == 15
-    baseline = json.loads((root / ".secrets.baseline").read_bytes())
+    baseline = _apitrim_baseline(root)
     assert sum(len(findings) for findings in baseline["results"].values()) == 242
     # The inserted fragments hold no digest, credential or key reference.
     for insertions in _KIND_PROBE_HOST_INSERTIONS.values():
@@ -60954,7 +60963,7 @@ def test_pwglob_rebind_adds_no_identity() -> None:
     assert len(policy["records"]) == 524
     ledger = json.loads((root / "quality/semgrep-dispositions.json").read_bytes())
     assert len(ledger["dispositions"]) == 15
-    baseline = json.loads((root / ".secrets.baseline").read_bytes())
+    baseline = _apitrim_baseline(root)
     assert sum(len(findings) for findings in baseline["results"].values()) == 242
 
 
@@ -61238,7 +61247,7 @@ def test_e2exvfb_rebind_adds_no_identity() -> None:
     assert len(policy["records"]) == 524
     ledger = json.loads((root / "quality/semgrep-dispositions.json").read_bytes())
     assert len(ledger["dispositions"]) == 15
-    baseline = json.loads((root / ".secrets.baseline").read_bytes())
+    baseline = _apitrim_baseline(root)
     assert sum(len(findings) for findings in baseline["results"].values()) == 242
 
 
@@ -61655,7 +61664,7 @@ def test_shard_rerun_rebind_adds_no_identity() -> None:
     assert len(policy["records"]) == 524
     ledger = json.loads((root / "quality/semgrep-dispositions.json").read_bytes())
     assert len(ledger["dispositions"]) == 15
-    baseline = json.loads((root / ".secrets.baseline").read_bytes())
+    baseline = _apitrim_baseline(root)
     assert sum(len(findings) for findings in baseline["results"].values()) == 242
 
 
@@ -61871,7 +61880,7 @@ def test_sarifretire_rebind_adds_no_identity() -> None:
     assert len(policy["records"]) == 524
     ledger = json.loads((root / "quality/semgrep-dispositions.json").read_bytes())
     assert len(ledger["dispositions"]) == 15
-    baseline = json.loads((root / ".secrets.baseline").read_bytes())
+    baseline = _apitrim_baseline(root)
     assert sum(len(findings) for findings in baseline["results"].values()) == 242
 
 
@@ -62447,7 +62456,9 @@ def test_renewal_adds_no_identity() -> None:
     assert len(_renewal_live_policy()["records"]) == 524
     ledger = json.loads(_renewal_live_bytes(_RENEWAL_LEDGER))
     assert len(ledger["dispositions"]) == _RENEWAL_ROWS
-    baseline = json.loads(_renewal_live_bytes(".secrets.baseline"))
+    baseline = _apitrim_restore_identities(
+        _nosemantic_baseline(_renewal_live_bytes(".secrets.baseline"))
+    )
     assert sum(len(findings) for findings in baseline["results"].values()) == 242
     fingerprints = [
         line
@@ -63158,7 +63169,7 @@ def test_mutrerun_rebind_adds_no_identity() -> None:
     assert len(policy["records"]) == 524
     ledger = json.loads((root / "quality/semgrep-dispositions.json").read_bytes())
     assert len(ledger["dispositions"]) == 15
-    baseline = json.loads((root / ".secrets.baseline").read_bytes())
+    baseline = _apitrim_baseline(root)
     assert sum(len(findings) for findings in baseline["results"].values()) == 242
 
 
@@ -63637,7 +63648,7 @@ def test_proofroles_keeps_the_lines_that_ledger_evidence_cites() -> None:
     assert len(policy["records"]) == 524
     ledger = json.loads((root / "quality/semgrep-dispositions.json").read_bytes())
     assert len(ledger["dispositions"]) == 15
-    baseline = json.loads((root / ".secrets.baseline").read_bytes())
+    baseline = _apitrim_baseline(root)
     assert sum(len(findings) for findings in baseline["results"].values()) == 242
     script = _cleanup1212_live_path(_PROOFROLES_SCRIPT)
     lines = (_CLEANUP1212_ROOT / script).read_text("utf-8").splitlines()
@@ -64474,7 +64485,7 @@ def test_mutbatch_rebind_adds_no_identity() -> None:
     assert len(policy["records"]) == 524
     ledger = json.loads((root / "quality/semgrep-dispositions.json").read_bytes())
     assert len(ledger["dispositions"]) == 15
-    baseline = json.loads((root / ".secrets.baseline").read_bytes())
+    baseline = _apitrim_baseline(root)
     assert sum(len(findings) for findings in baseline["results"].values()) == 242
 
 
@@ -65494,7 +65505,7 @@ def test_spotify_rebind_adds_no_identity() -> None:
     assert len(policy["records"]) == 524
     ledger = json.loads((root / "quality/semgrep-dispositions.json").read_bytes())
     assert len(ledger["dispositions"]) == 15
-    baseline = json.loads((root / ".secrets.baseline").read_bytes())
+    baseline = _apitrim_baseline(root)
     assert sum(len(findings) for findings in baseline["results"].values()) == 242
 
 
@@ -66585,7 +66596,7 @@ def test_spanprivacy_rebind_adds_no_identity() -> None:
     assert len(policy["records"]) == 524
     ledger = json.loads((root / _SPANPRIVACY_LEDGER).read_bytes())
     assert len(ledger["dispositions"]) == 15
-    baseline = json.loads((root / ".secrets.baseline").read_bytes())
+    baseline = _apitrim_baseline(root)
     assert sum(len(findings) for findings in baseline["results"].values()) == 242
 
 
@@ -66960,7 +66971,7 @@ def test_hostfix_rebind_adds_no_identity() -> None:
     root = Path(__file__).resolve().parents[1]
     policy = json.loads(_cleanup1212_read_policy(root))
     assert len(policy["records"]) == 524
-    baseline = json.loads((root / ".secrets.baseline").read_bytes())
+    baseline = _apitrim_baseline(root)
     assert sum(len(findings) for findings in baseline["results"].values()) == 242
 
 
@@ -67235,7 +67246,7 @@ def test_sentryquiet_rebind_adds_no_identity() -> None:
     assert len(policy["records"]) == 524
     ledger = json.loads((root / "quality/semgrep-dispositions.json").read_bytes())
     assert len(ledger["dispositions"]) == 15
-    baseline = json.loads((root / ".secrets.baseline").read_bytes())
+    baseline = _apitrim_baseline(root)
     assert sum(len(findings) for findings in baseline["results"].values()) == 242
 
 
@@ -67679,7 +67690,7 @@ def test_spanscrub_rebind_adds_no_identity() -> None:
     assert len(policy["records"]) == 524
     ledger = json.loads((root / "quality/semgrep-dispositions.json").read_bytes())
     assert len(ledger["dispositions"]) == 15
-    baseline = json.loads((root / ".secrets.baseline").read_bytes())
+    baseline = _apitrim_baseline(root)
     assert sum(len(findings) for findings in baseline["results"].values()) == 242
 
 
@@ -68420,7 +68431,10 @@ def _expiryfake_source_if_current(path: str, actual: bytes) -> bytes:
 
 
 def _expiryfake_live_bytes() -> bytes:
-    return (_CLEANUP1212_ROOT / _EXPIRYFAKE_SOURCE).read_bytes()
+    # The newer removal layers restore their exact predecessors first.
+    return _gofuzz_source_if_current(
+        _EXPIRYFAKE_SOURCE, (_CLEANUP1212_ROOT / _EXPIRYFAKE_SOURCE).read_bytes()
+    )
 
 
 def test_expiryfake_restores_the_exact_predecessor() -> None:
@@ -69534,7 +69548,8 @@ def _imgproxy_current_view(records: list[dict[str, Any]]) -> list[dict[str, Any]
 
 
 def _imgproxy_live_bytes(path: str) -> bytes:
-    # The newer database error field and load profile layers restore first.
+    # The newer load profile layer restores its predecessor first.
+    # The newer database error field layer restores its predecessor first.
     live = _errorfield_source_if_current(path, (_CLEANUP1212_ROOT / path).read_bytes())
     return _profiledrop_source_if_current(path, live)
 
@@ -69622,7 +69637,7 @@ def test_imgproxy_removal_adds_no_identity() -> None:
     assert len(policy["records"]) == 524
     ledger = json.loads((root / "quality/semgrep-dispositions.json").read_bytes())
     assert len(ledger["dispositions"]) == 15
-    baseline = json.loads((root / ".secrets.baseline").read_bytes())
+    baseline = _apitrim_baseline(root)
     assert sum(len(findings) for findings in baseline["results"].values()) == 242
 
 
@@ -69793,7 +69808,8 @@ def _profiledrop_source_if_current(path: str, actual: bytes) -> bytes:
 
 
 def _profiledrop_live_bytes(path: str) -> bytes:
-    return (_CLEANUP1212_ROOT / path).read_bytes()
+    # The newer removal layers restore their exact predecessors first.
+    return _gofuzz_source_if_current(path, (_CLEANUP1212_ROOT / path).read_bytes())
 
 
 def test_profiledrop_restores_the_exact_predecessors() -> None:
@@ -70193,7 +70209,8 @@ def _kindedge_source_if_current(path: str, actual: bytes) -> bytes:
 
 
 def _kindedge_live_bytes(path: str) -> bytes:
-    return (_CLEANUP1212_ROOT / path).read_bytes()
+    # The newer removal layers restore their exact predecessors first.
+    return _gofuzz_source_if_current(path, (_CLEANUP1212_ROOT / path).read_bytes())
 
 
 def test_kindedge_rebind_restores_exact_predecessors() -> None:
@@ -70237,7 +70254,7 @@ def test_kindedge_rebind_adds_no_identity() -> None:
     assert len(policy["records"]) == 524
     ledger = json.loads((root / "quality/semgrep-dispositions.json").read_bytes())
     assert len(ledger["dispositions"]) == 15
-    baseline = json.loads((root / ".secrets.baseline").read_bytes())
+    baseline = _apitrim_baseline(root)
     assert sum(len(findings) for findings in baseline["results"].values()) == 242
 
 
@@ -70605,7 +70622,7 @@ def test_pushledger_rebind_changes_one_identity_and_adds_none() -> None:
     assert (
         len(json.loads((root / _PUSHLEDGER_LEDGER).read_bytes())["dispositions"]) == 15
     )
-    baseline = json.loads((root / ".secrets.baseline").read_bytes())
+    baseline = _apitrim_baseline(root)
     assert sum(len(findings) for findings in baseline["results"].values()) == 242
 
 
@@ -71339,6 +71356,8 @@ _MUTROUNDS_REVERSALS = (
 
 
 def _mutrounds_source_predecessor(path: str, actual: bytes) -> bytes:
+    # The newer removal layers restore their exact predecessors first.
+    actual = _gofuzz_source_if_current(path, actual)
     pins = _MUTROUNDS_PINS.get(path)
     if isinstance(actual, _ProjectedDigest) or pins is None:
         return actual
@@ -71358,6 +71377,10 @@ def _mutrounds_source_predecessor(path: str, actual: bytes) -> bytes:
 
 
 def _mutrounds_source_if_current(path: str, actual: bytes) -> bytes:
+    # The newer password guard layer restores its exact predecessor first.
+    actual = _pwguard_source_if_current(path, actual)
+    # The newer removal layers restore their exact predecessors first.
+    actual = _gofuzz_source_if_current(path, actual)
     if (
         not isinstance(actual, _ProjectedDigest)
         and path in _MUTROUNDS_PINS
@@ -71414,6 +71437,4785 @@ def test_mutrounds_structural_checks_decide_for_a_pinned_edit(
         _mutrounds_source_predecessor(path, changed)
 
 
+# The site never calls GET /schedule/ics (2026-12-26). The route goes with its
+# generator and tests, so the frozen-RC step of the backend workflow selects the
+# ISO-week parity case of the schedule reminders in place of the ICS one. This
+# newest restore-only layer gives every older layer the exact previous bytes. No
+# line moves, and no record or identity changes.
+_APITRIM_WORKFLOW = ".github/workflows/reusable-backend-tests.yml"
+# path -> (exact predecessor digest, exact current digest)
+_APITRIM_PINS = {
+    _APITRIM_WORKFLOW: (
+        bytes.fromhex(
+            "b2 32 1d 3c 7d f7 35 31 92 71 a0 87 3b d3 e4 1f"
+            " ef 3c 54 50 b1 cd 07 8e c4 2c 95 29 07 d2 c5 58"
+        ),
+        bytes.fromhex(
+            "01 ab c4 90 16 d4 00 93 9a 27 ee 5f cc 64 3a 20"
+            " 81 78 cf 3a 1d 55 00 d9 80 5c 89 e1 f7 bf c7 7e"
+        ),
+    ),
+}
+# (current fragment, predecessor fragment)
+_APITRIM_REVERSAL = (
+    (
+        b" tests/test_schedule_reminders_closure.py"
+        b"::test_schedule_occurrence_uses_campus_date_wall_time_and_iso_week_parity"
+    ),
+    (
+        b" tests/test_ical.py::TestGenerateScheduleIcs"
+        b"::test_generated_parity_tracks_iso_week_53_to_week_1"
+    ),
+)
+
+
+def _apitrim_source_predecessor(path: str, actual: bytes) -> bytes:
+    pins = _APITRIM_PINS.get(path)
+    if isinstance(actual, _ProjectedDigest) or pins is None:
+        return actual
+    previous, current = pins
+    digest = hashlib.sha256(actual).digest()
+    if digest == previous:
+        return actual
+    message = f"conditional disposition source file SHA-256 changed: {path}"
+    assert digest == current, message
+    current_fragment, predecessor_fragment = _APITRIM_REVERSAL
+    assert actual.count(current_fragment) == 1, message
+    assert actual.count(predecessor_fragment) == 0, message
+    restored = actual.replace(current_fragment, predecessor_fragment, 1)
+    assert hashlib.sha256(restored).digest() == previous, message
+    return restored
+
+
+def _apitrim_source_if_current(path: str, actual: bytes) -> bytes:
+    # The newer semantic search layer restores its exact predecessor first.
+    actual = _nosemantic_source_if_current(path, actual)
+    if (
+        not isinstance(actual, _ProjectedDigest)
+        and path in _APITRIM_PINS
+        and hashlib.sha256(actual).digest() == _APITRIM_PINS[path][1]
+    ):
+        return _apitrim_source_predecessor(path, actual)
+    return actual
+
+
+def _apitrim_live_bytes() -> bytes:
+    return (_CLEANUP1212_ROOT / _APITRIM_WORKFLOW).read_bytes()
+
+
+def test_apitrim_restores_the_exact_predecessor() -> None:
+    path = _APITRIM_WORKFLOW
+    previous, current = _APITRIM_PINS[path]
+    live = _apitrim_live_bytes()
+    assert hashlib.sha256(live).digest() == current
+    restored = _apitrim_source_predecessor(path, live)
+    assert hashlib.sha256(restored).digest() == previous
+    assert _apitrim_source_predecessor(path, restored) == restored
+    assert _apitrim_source_if_current(path, live) == restored
+    assert _apitrim_source_if_current(path, restored) == restored
+    # An unknown generation passes through to the older layers unchanged.
+    assert _apitrim_source_if_current(path, live + b"\n") == live + b"\n"
+    assert _apitrim_source_predecessor("unrelated", b"same") == b"same"
+    assert _apitrim_source_if_current("unrelated", b"same") == b"same"
+    # The layers below see the generation they pinned.
+    assert _mutrounds_source_if_current(path, live) == restored
+
+
+@pytest.mark.parametrize("mutation", ["duplicate", "missing", "moved"])
+def test_apitrim_structural_checks_decide_for_a_pinned_edit(
+    mutation: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = _APITRIM_WORKFLOW
+    actual = _apitrim_live_bytes()
+    current_fragment, predecessor_fragment = _APITRIM_REVERSAL
+    if mutation == "duplicate":
+        changed = actual.replace(current_fragment, current_fragment * 2, 1)
+    elif mutation == "missing":
+        changed = actual.replace(current_fragment, b"", 1)
+    else:
+        changed = actual.replace(current_fragment, predecessor_fragment, 1)
+        changed += current_fragment
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _apitrim_source_predecessor(path, changed)
+    previous, _current = _APITRIM_PINS[path]
+    # Pin the edited bytes as current so only the fragment checks decide.
+    monkeypatch.setitem(
+        _APITRIM_PINS, path, (previous, hashlib.sha256(changed).digest())
+    )
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _apitrim_source_predecessor(path, changed)
+
+
+# The two cover deletion tests left with their sample passwords. Older layers count
+# the baseline identities, so they read the baseline with those two put back.
+_APITRIM_BASELINE_FILE = "tests/test_user_profile_update.py"
+# (line in the predecessor, SHA-1 identity)
+_APITRIM_REMOVED_IDENTITIES = (
+    (
+        909,
+        bytes.fromhex("43 bf 40 4c f0 1c c8 be dc 85 98 0b 03 62 a4 6e 50 92 e3 a1"),
+    ),
+    (
+        944,
+        bytes.fromhex("ca 3b f8 d7 4d aa ea 75 27 59 b5 9d 82 d6 bc b1 55 18 3c 7b"),
+    ),
+)
+
+
+def _apitrim_restore_identities(baseline: dict[str, Any]) -> dict[str, Any]:
+    findings = baseline["results"][_APITRIM_BASELINE_FILE]
+    removed = {identity.hex() for _line, identity in _APITRIM_REMOVED_IDENTITIES}
+    message = "removed detect-secrets identity is present again"
+    assert not removed & {finding["hashed_secret"] for finding in findings}, message
+    findings.extend(
+        {
+            "type": "Secret Keyword",
+            "filename": _APITRIM_BASELINE_FILE,
+            "hashed_secret": identity.hex(),
+            "is_verified": False,
+            "line_number": line,
+            "is_secret": False,
+        }
+        for line, identity in _APITRIM_REMOVED_IDENTITIES
+    )
+    return baseline
+
+
+def _apitrim_baseline(root: Path) -> dict[str, Any]:
+    return _apitrim_restore_identities(
+        _nosemantic_baseline((root / ".secrets.baseline").read_bytes())
+    )
+
+
+def test_apitrim_puts_back_only_the_two_removed_identities() -> None:
+    # This layer pinned the baseline that the newer removal layer gives back.
+    live = _nosemantic_baseline((_CLEANUP1212_ROOT / ".secrets.baseline").read_bytes())
+    restored = _apitrim_baseline(_CLEANUP1212_ROOT)
+    added = [
+        finding
+        for finding in restored["results"][_APITRIM_BASELINE_FILE]
+        if finding not in live["results"][_APITRIM_BASELINE_FILE]
+    ]
+    assert [finding["line_number"] for finding in added] == [909, 944]
+    for path, findings in live["results"].items():
+        assert [item for item in restored["results"][path] if item not in added] == (
+            findings
+        )
+    assert set(restored["results"]) == set(live["results"])
+    with pytest.raises(AssertionError, match="present again"):
+        _apitrim_restore_identities(restored)
+
+
+# Semantic search and unused data are removed (2026-12-26). The semantic
+# search routes and their embeddings, the retrieval chunk table and the profile
+# cover column are gone, so the bound sources that named them change. This newest
+# restore-only layer gives every older layer the exact previous bytes. One policy
+# record is rebound one to one for the user schemas (owner approval of 2026-12-22
+# for v1.1); no identity is added.
+# path -> (exact predecessor digest, exact current digest)
+_NOSEMANTIC_PINS = {
+    ".github/workflows/ci.yml": (
+        bytes.fromhex(
+            "11 e4 cf 34 f1 02 78 02 40 9c 13 41 a8 fc 5a a6"
+            " 9f 93 65 cf 7d d8 48 6d 82 95 bd a6 76 c4 c4 e7"
+        ),
+        bytes.fromhex(
+            "f3 ac a2 8b 01 29 25 35 8c 11 ee 32 85 dd 46 78"
+            " 1d 0a 52 5d a9 e7 34 26 41 6e ea 69 87 c3 6c 35"
+        ),
+    ),
+    "README.md": (
+        bytes.fromhex(
+            "08 79 3f e4 38 3a 6b be 84 5c 48 14 80 7b 4c e4"
+            " a8 41 ed 09 96 3d 2c 17 44 3c dc b2 00 ce 90 11"
+        ),
+        bytes.fromhex(
+            "70 f4 c1 86 f6 cf c3 38 97 13 1d 94 1d 35 e8 9d"
+            " 45 84 ba 8f 40 fb 63 c9 08 bf 87 28 47 a1 09 50"
+        ),
+    ),
+    "charts/university-ecosystem/values.yaml": (
+        bytes.fromhex(
+            "11 04 67 42 15 0a e7 07 db c5 d2 59 92 ec 3c d8"
+            " bb 49 72 2b 3a 56 84 76 cf 2c 3a 54 6e 61 31 32"
+        ),
+        bytes.fromhex(
+            "7f a7 fc f6 ed 73 ec 7d 8d 30 dd db 07 e6 18 d7"
+            " b8 c0 95 bc 9f 57 5d 6d 11 5f 64 ab b3 c4 a4 b5"
+        ),
+    ),
+    "tests/test_quality_workflow_contract.py": (
+        bytes.fromhex(
+            "7c d0 67 94 4e 7b f9 36 0f d0 46 cd 7e 74 da ad"
+            " 6e 2b 6b 5d 70 fe 37 38 69 1a e4 59 f8 35 bd c8"
+        ),
+        bytes.fromhex(
+            "46 59 4c 8d 9d 3a 5f d7 df 28 c7 ca fc 00 96 8a"
+            " e4 5b 30 68 33 91 b3 94 b6 39 ee cf d2 69 7b 39"
+        ),
+    ),
+    "tests/integration/test_mvp_baseline_schema_equivalence.py": (
+        bytes.fromhex(
+            "eb f5 f6 a1 9d cc 73 92 17 a5 ba fb c1 c6 04 6a"
+            " 0d be 32 c4 39 c1 66 bd cb 7a c5 99 65 ec b6 ca"
+        ),
+        bytes.fromhex(
+            "74 d8 d7 ae 7c f4 ce fa 02 be 07 84 9c a7 71 7e"
+            " 8b 5f 71 6b 89 d6 46 2b 48 b3 7e 24 7c 28 25 4b"
+        ),
+    ),
+    "app/core/db/retained_table_metadata.py": (
+        bytes.fromhex(
+            "9a e3 51 65 2c dd 5c 37 d2 f4 68 a1 76 7a 1a 90"
+            " 52 7d 00 99 f4 9a 60 7f e6 cd 4b 01 07 4f f4 20"
+        ),
+        bytes.fromhex(
+            "35 d7 18 94 56 01 0a a3 7d a8 81 eb 42 e3 0a b7"
+            " 3a ef 88 f7 3c 13 61 1a 78 36 f2 4c 74 f9 18 f6"
+        ),
+    ),
+    "app/schemas/users.py": (
+        bytes.fromhex(
+            "67 cf ed d0 65 15 ff bf 68 11 d0 c9 c2 11 d3 b2"
+            " 2b 5a dd 7d f8 40 cc 8e b5 30 5e 40 6a 6a 2e ab"
+        ),
+        bytes.fromhex(
+            "3e f3 d7 10 7f 46 f5 7f 6d 9d f2 e6 01 18 7d 89"
+            " 30 3e 46 0e e9 41 ee d7 79 26 62 11 b0 12 fe bb"
+        ),
+    ),
+    "docs/adr/ADR-047-risk-based-quality-policy.md": (
+        bytes.fromhex(
+            "60 4c 81 ca 9e 15 35 d8 9b db 3b 3d 30 17 a5 05"
+            " 29 02 e6 76 f0 e3 8a db 92 ee e0 b2 b5 f8 8a ef"
+        ),
+        bytes.fromhex(
+            "b0 d5 32 b0 51 2d 9c 88 ea 9a dd 3f c2 61 f7 be"
+            " f7 4b a7 a1 9e 75 e3 0e a0 1b e7 b1 76 23 18 bd"
+        ),
+    ),
+    "quality/security-false-positive-dispositions.json": (
+        bytes.fromhex(
+            "dc 08 5d 61 f6 94 aa 83 b9 75 02 4b 7f 44 e4 6d"
+            " 40 41 27 18 8b 6a 00 5d cc c2 c7 29 d1 9a c3 ae"
+        ),
+        bytes.fromhex(
+            "40 97 08 e1 42 8b a3 dd 20 48 7d 62 8c c1 08 81"
+            " b8 3a 3a 07 cb 98 65 3a 61 21 fd 85 cb 75 59 52"
+        ),
+    ),
+    "quality/semgrep-dispositions.json": (
+        bytes.fromhex(
+            "cb 53 f3 d6 af e5 65 f3 3d cc c5 31 4f 78 22 16"
+            " de 18 e4 9e af 7c 25 b8 74 03 1a 49 90 e4 9b 0c"
+        ),
+        bytes.fromhex(
+            "28 be 23 e1 a2 2f 3a 26 1d 49 43 bf 3a 58 b5 ed"
+            " f0 10 f4 0b 5d 7d ea de 8f 56 3d dc 52 79 aa b8"
+        ),
+    ),
+    "tests/test_security_hardening_workflow_contract.py": (
+        bytes.fromhex(
+            "c9 ee c1 41 4b 98 f9 2e 6d 04 ce 9b e3 0d af c2"
+            " df b8 f6 2e 69 52 0c 7e 4c 2b aa fb 0d 3c 39 87"
+        ),
+        bytes.fromhex(
+            "63 72 b0 66 4b 31 de 02 21 c5 2a 9b 00 29 c9 c8"
+            " 8a c6 cb b3 50 fb 65 6f 4d 41 a0 72 26 ff 7d 9e"
+        ),
+    ),
+}
+# ((current fragment, predecessor fragment), ...) per path
+_NOSEMANTIC_REVERSALS = {
+    ".github/workflows/ci.yml": (
+        (
+            (
+                b"              squawk_args=(\n"
+                b"                --exclude ban-drop-table\n"
+                b"              )\n"
+                b"            fi\n"
+                b'            if [[ "$migration" == "alembic/versions/202612260001_drop_semantic_search_and_profile_cover.py" ]]; then\n'
+                b"              squawk_args=(\n"
+                b"                --exclude ban-drop-column\n"
+                b"                --exclude ban-drop-table\n"
+                b"              )\n"
+                b"            fi\n"
+                b'            migration_mode="$(git ls-tree --format=\'%(objectmode)\' HEAD -- "$migration")"\n'
+                b'            if [[ "$migration_mode" != "100644" || ! -f "$migration" || -L "$migration" ]]; then\n'
+                b'              echo "::error::Alembic migration must be a checked-out regular Git blob" >&2\n'
+                b"              exit 1\n"
+            ),
+            (
+                b"              squawk_args=(\n"
+                b"                --exclude ban-drop-table\n"
+                b"              )\n"
+                b"            fi\n"
+                b'            migration_mode="$(git ls-tree --format=\'%(objectmode)\' HEAD -- "$migration")"\n'
+                b'            if [[ "$migration_mode" != "100644" || ! -f "$migration" || -L "$migration" ]]; then\n'
+                b'              echo "::error::Alembic migration must be a checked-out regular Git blob" >&2\n'
+                b"              exit 1\n"
+            ),
+        ),
+        (
+            (
+                b'              "app/api/users.py",\n'
+                b'              "tests/test_users_me_replica_routing.py",\n'
+            ),
+            (
+                b'              "app/api/users.py",\n'
+                b'              "tests/test_semantic_search_etag.py",\n'
+                b'              "tests/test_users_me_replica_routing.py",\n'
+            ),
+        ),
+        (
+            (b"          EXPECTED = {\n              (\n"),
+            (
+                b"          EXPECTED = {\n"
+                b"              (\n"
+                b'                  "tests.test_semantic_search_etag",\n'
+                b'                  "test_semantic_search_cyrillic_etag_is_ascii_and_covers_inputs[news]",\n'
+                b"              ),\n"
+                b"              (\n"
+                b'                  "tests.test_semantic_search_etag",\n'
+                b'                  "test_semantic_search_cyrillic_etag_is_ascii_and_covers_inputs[events]",\n'
+                b"              ),\n"
+                b"              (\n"
+            ),
+        ),
+        (
+            (
+                b'              suites = list(document.getroot().iter("testsuite"))\n'
+                b'              totals = {"tests": "39", "failures": "0", "errors": "0", "skipped": "0"}\n'
+                b"              if len(suites) != 1 or any(suites[0].get(key) != value for key, value in totals.items()):\n"
+            ),
+            (
+                b'              suites = list(document.getroot().iter("testsuite"))\n'
+                b'              totals = {"tests": "41", "failures": "0", "errors": "0", "skipped": "0"}\n'
+                b"              if len(suites) != 1 or any(suites[0].get(key) != value for key, value in totals.items()):\n"
+            ),
+        ),
+        (
+            (
+                b'              observed = [(case.get("classname"), case.get("name")) for case in cases]\n'
+                b"              if len(observed) != 39 or set(observed) != EXPECTED:\n"
+                b'                  raise SystemExit("Scoped audit JUnit identities are missing, extra or duplicated")\n'
+            ),
+            (
+                b'              observed = [(case.get("classname"), case.get("name")) for case in cases]\n'
+                b"              if len(observed) != 41 or set(observed) != EXPECTED:\n"
+                b'                  raise SystemExit("Scoped audit JUnit identities are missing, extra or duplicated")\n'
+            ),
+        ),
+        (
+            (
+                b"            uv run --frozen --no-sync pytest \\\n"
+                b"            tests/test_users_me_replica_routing.py::test_users_me_audit_write_uses_primary_with_distinct_read_component \\\n"
+            ),
+            (
+                b"            uv run --frozen --no-sync pytest \\\n"
+                b"            'tests/test_semantic_search_etag.py::test_semantic_search_cyrillic_etag_is_ascii_and_covers_inputs[news]' \\\n"
+                b"            'tests/test_semantic_search_etag.py::test_semantic_search_cyrillic_etag_is_ascii_and_covers_inputs[events]' \\\n"
+                b"            tests/test_users_me_replica_routing.py::test_users_me_audit_write_uses_primary_with_distinct_read_component \\\n"
+            ),
+        ),
+    ),
+    "README.md": (
+        (
+            (
+                b"- \xe2\x9a\xa1 **Gateway Session-Revocation Cache** \xe2\x80\x93 The local L1 cache stores positive revocation tombstones and uses XFetch probabilistic early refresh to spread Redis rechecks; this reduces synchronized-refresh risk but does not guarantee zero cache stampedes.\n"
+                b"- \xf0\x9f\x97\xba\xef\xb8\x8f **Search & Navigation** \xe2\x80\x93 Full-text search across news, events and chats, and campus routing.\n"
+                b"- \xf0\x9f\x93\x8a **Full-Spectrum Observability** \xe2\x80\x93 End-to-end distributed tracing (**OTEL + Tempo**), metrics (**Prometheus**), profiling (**Pyroscope**), and centralized logs (**Grafana Loki + Alloy/Fluent Bit**).\n"
+            ),
+            (
+                b"- \xe2\x9a\xa1 **Gateway Session-Revocation Cache** \xe2\x80\x93 The local L1 cache stores positive revocation tombstones and uses XFetch probabilistic early refresh to spread Redis rechecks; this reduces synchronized-refresh risk but does not guarantee zero cache stampedes.\n"
+                b"- \xf0\x9f\x97\xba\xef\xb8\x8f **Vectorized Search & Navigation** \xe2\x80\x93 Context-aware semantic search and campus routing leveraging **pgvector** and OpenAI/custom embedding providers.\n"
+                b"- \xf0\x9f\x93\x8a **Full-Spectrum Observability** \xe2\x80\x93 End-to-end distributed tracing (**OTEL + Tempo**), metrics (**Prometheus**), profiling (**Pyroscope**), and centralized logs (**Grafana Loki + Alloy/Fluent Bit**).\n"
+            ),
+        ),
+        (
+            (
+                b"| **Auth & Security** | Argon2id, SpiceDB, TOTP/email OTP, recovery codes, Kyverno, CSRF nonces | Zero-trust ReBAC, step-up MFA & policy enforcement | Implemented; fresh-SHA evidence required |\n"
+                b"| **Data & Cache** | PostgreSQL 17, pgvector, cache Valkey (`volatile-lru`), revocation Valkey (AOF, `noeviction`) | Relational data and isolated durable auth revocation; Gateway L1 caches positive revocation tombstones | Implemented; fresh-SHA evidence required |\n"
+                b"| **Observability** | OTEL, Tempo, Prometheus, Pyroscope 2.3.1, Loki + Alloy/Fluent Bit | Distributed tracing, metrics, profiling & log aggregation | Implemented; fresh-SHA evidence required |\n"
+            ),
+            (
+                b"| **Auth & Security** | Argon2id, SpiceDB, TOTP/email OTP, recovery codes, Kyverno, CSRF nonces | Zero-trust ReBAC, step-up MFA & policy enforcement | Implemented; fresh-SHA evidence required |\n"
+                b"| **Data & Cache** | PostgreSQL 17, pgvector, cache Valkey (`volatile-lru`), revocation Valkey (AOF, `noeviction`) | Relational/vector data and isolated durable auth revocation; Gateway L1 caches positive revocation tombstones | Implemented; fresh-SHA evidence required |\n"
+                b"| **Observability** | OTEL, Tempo, Prometheus, Pyroscope 2.3.1, Loki + Alloy/Fluent Bit | Distributed tracing, metrics, profiling & log aggregation | Implemented; fresh-SHA evidence required |\n"
+            ),
+        ),
+    ),
+    "charts/university-ecosystem/values.yaml": (
+        (
+            (
+                b"  # Required when outbox-worker reaches an external HTTPS endpoint: an external\n"
+                b"  # backend.config.elasticsearchURL (news and event search indexing). The chart\n"
+                b"  # fails to render when that endpoint lacks CIDRs; an in-cluster Elasticsearch\n"
+                b"  # needs the networkPolicy.elasticsearch selectors instead of CIDRs.\n"
+                b"  # Owner-verified CIDRs only, with the same prefix limits as\n"
+                b"  # fileProcessorHTTPSEgress.\n"
+                b"  outboxWorkerHTTPSEgress:\n"
+            ),
+            (
+                b"  # Required when outbox-worker reaches an external HTTPS endpoint: an external\n"
+                b"  # backend.config.elasticsearchURL (event search indexing), or an embedding API\n"
+                b"  # when outboxWorker.env supplies EMBEDDING_API_KEY (default base is external).\n"
+                b"  # The chart fails to render when either lacks CIDRs; an in-cluster Elasticsearch\n"
+                b"  # or embedding base fails closed because no NetworkPolicy peer exists for it.\n"
+                b"  # Owner-verified CIDRs only, with the same prefix limits as fileProcessorHTTPSEgress.\n"
+                b"  outboxWorkerHTTPSEgress:\n"
+            ),
+        ),
+    ),
+    "tests/test_quality_workflow_contract.py": (
+        (
+            (
+                b"def test_postgres_regression_has_explicit_pg_routing() -> None:\n"
+                b'    relative = "tests/integration/test_event_string_bounds_postgres.py"\n'
+                b'    source = (REPOSITORY_ROOT / relative).read_text(encoding="utf-8")\n'
+            ),
+            (
+                b"def test_postgres_regression_has_explicit_pg_routing() -> None:\n"
+                b'    relative = "tests/integration/test_vector_service_postgres.py"\n'
+                b'    source = (REPOSITORY_ROOT / relative).read_text(encoding="utf-8")\n'
+            ),
+        ),
+    ),
+    "tests/integration/test_mvp_baseline_schema_equivalence.py": (
+        (
+            (
+                b"    the reviewed models import ``EncryptedString``, which today's tree no longer has.\n"
+                b"    So do the retained tables, because a later revision drops one of their columns.\n"
+                b'    """\n'
+            ),
+            (
+                b"    the reviewed models import ``EncryptedString``, which today's tree no longer has.\n"
+                b'    """\n'
+            ),
+        ),
+        (
+            (
+                b'        "app/core/db/encryption.py",\n'
+                b'        "app/core/db/retained_table_metadata.py",\n'
+                b"    )\n"
+            ),
+            (b'        "app/core/db/encryption.py",\n    )\n'),
+        ),
+    ),
+    "app/core/db/retained_table_metadata.py": (
+        (
+            (
+                b"import sqlalchemy as sa\n"
+                b"\n"
+                b'RETAINED_TABLES = frozenset({"user_stats"})\n'
+                b"\n"
+            ),
+            (
+                b"import sqlalchemy as sa\n"
+                b"from pgvector.sqlalchemy import Vector\n"
+                b"from sqlalchemy.dialects import postgresql\n"
+                b"\n"
+                b'RETAINED_TABLES = frozenset({"user_stats", "vector_chunks"})\n'
+                b"\n"
+            ),
+        ),
+        (
+            (b'        sa.PrimaryKeyConstraint("user_id"),\n    )\n'),
+            (
+                b'        sa.PrimaryKeyConstraint("user_id"),\n'
+                b"    )\n"
+                b"\n"
+                b"    vector_chunks = sa.Table(\n"
+                b'        "vector_chunks",\n'
+                b"        metadata,\n"
+                b'        sa.Column("tenant_id", postgresql.UUID(), nullable=False),\n'
+                b'        sa.Column("course_id", sa.String(length=256)),\n'
+                b'        sa.Column("document_id", sa.String(length=256), nullable=False),\n'
+                b'        sa.Column("chunk_index", sa.Integer(), server_default="0", nullable=False),\n'
+                b'        sa.Column("content", sa.Text(), nullable=False),\n'
+                b'        sa.Column("embedding", Vector(1536)),\n'
+                b'        sa.Column("payload", sa.JSON()),\n'
+                b'        sa.Column("is_active", sa.Boolean(), server_default="true", nullable=False),\n'
+                b"        sa.Column(\n"
+                b'            "created_at",\n'
+                b"            sa.DateTime(timezone=True),\n"
+                b"            server_default=sa.func.now(),\n"
+                b"            nullable=False,\n"
+                b"        ),\n"
+                b'        sa.Column("updated_at", sa.DateTime(timezone=True)),\n'
+                b'        sa.Column("id", postgresql.UUID()),\n'
+                b'        sa.PrimaryKeyConstraint("id"),\n'
+                b"    )\n"
+                b"    for name, columns in (\n"
+                b'        ("ix_vector_chunks_chunk_index", ["chunk_index"]),\n'
+                b'        ("ix_vector_chunks_course_id", ["course_id"]),\n'
+                b'        ("ix_vector_chunks_created_at", ["created_at"]),\n'
+                b'        ("ix_vector_chunks_document_id", ["document_id"]),\n'
+                b'        ("ix_vector_chunks_embedding", ["embedding"]),\n'
+                b'        ("ix_vector_chunks_is_active", ["is_active"]),\n'
+                b'        ("ix_vector_chunks_tenant_course", ["tenant_id", "course_id"]),\n'
+                b'        ("ix_vector_chunks_tenant_doc", ["tenant_id", "document_id"]),\n'
+                b'        ("ix_vector_chunks_tenant_id", ["tenant_id"]),\n'
+                b"    ):\n"
+                b"        sa.Index(name, *(vector_chunks.c[column] for column in columns))\n"
+            ),
+        ),
+    ),
+    "app/schemas/users.py": (
+        (
+            (b"    avatar_url: str | None = None\n\n"),
+            (
+                b"    avatar_url: str | None = None\n"
+                b"    cover_url: str | None = None\n"
+                b"\n"
+            ),
+        ),
+        (
+            (
+                b"    # HMAC generation in the main event loop during list serialization.\n"
+                b"    avatar_url_optimized: str | None = None\n"
+                b"\n"
+                b'    @field_validator("dnd_enabled", mode="before")\n'
+            ),
+            (
+                b"    # HMAC generation in the main event loop during list serialization.\n"
+                b"    avatar_url_optimized: str | None = None\n"
+                b"    cover_url_optimized: str | None = None\n"
+                b"\n"
+                b'    @field_validator("dnd_enabled", mode="before")\n'
+            ),
+        ),
+        (
+            (
+                b"    avatar_url: str | None = None\n"
+                b"    profile_detail: UserProfileBase | None = None\n"
+            ),
+            (
+                b"    avatar_url: str | None = None\n"
+                b"    cover_url: str | None = None\n"
+                b"    profile_detail: UserProfileBase | None = None\n"
+            ),
+        ),
+    ),
+    "docs/adr/ADR-047-risk-based-quality-policy.md": (
+        (
+            (
+                b"evidence.\n"
+                b"\n"
+                b"### Semantic search and unused data: one Squawk exception (owner approved 2026-12-26)\n"
+                b"\n"
+                b"Squawk's `ban-drop-column` and `ban-drop-table` rules are excluded for one\n"
+                b"revision,\n"
+                b"`alembic/versions/202612260001_drop_semantic_search_and_profile_cover.py`. It\n"
+                b"drops exactly the derived `embedding` columns of `events` and `news`, the table\n"
+                b"`vector_chunks` and the column `user_profiles.cover_url`\n"
+                b"([ADR-064](ADR-064-remove-semantic-search.md)). The lint step selects the\n"
+                b"exclusions by that exact path, and `.squawk.toml` still excludes nothing. The\n"
+                b"contracts of the step pin it and reject another path or a further rule.\n"
+                b"\n"
+                b"Removing `cover_url` from `app/schemas/users.py`, a companion of the SHA-1\n"
+                b"disposition, rebinds that one ledger record one to one (owner approval of\n"
+                b"2026-12-22 for v1.1): reason, category and expiry are unchanged, and the record\n"
+                b"adds no identity, disposition, required check or threshold.\n"
+                b"\n"
+                b"The removed tests held four `Secret Keyword` fixtures, two cover test passwords\n"
+                b"in `tests/test_user_profile_update.py` and two vector service keys in\n"
+                b"`tests/test_services_mock.py`, so the detect-secrets hook dropped them from the\n"
+                b"baseline: 242 to 238 identities. No identity was added, and the restore-only\n"
+                b"layers of `tests/test_verify_secrets_baseline.py` add the four back for older\n"
+                b"layers.\n"
+                b"\n"
+                b"### Spotify removal: one table drop and three rebinds (owner approved 2026-12-22)\n"
+                b"\n"
+            ),
+            (
+                b"evidence.\n"
+                b"\n"
+                b"### Spotify removal: one table drop and three rebinds (owner approved 2026-12-22)\n"
+                b"\n"
+            ),
+        ),
+    ),
+    "quality/security-false-positive-dispositions.json": (
+        (
+            (
+                b'        "hashed_secret_bytes": [\n'
+                b"          151,\n"
+                b"          166,\n"
+                b"          202,\n"
+                b"          217,\n"
+                b"          247,\n"
+                b"          91,\n"
+                b"          171,\n"
+                b"          202,\n"
+                b"          151,\n"
+                b"          108,\n"
+                b"          248,\n"
+                b"          76,\n"
+                b"          74,\n"
+                b"          199,\n"
+                b"          21,\n"
+                b"          56,\n"
+                b"          96,\n"
+                b"          124,\n"
+                b"          93,\n"
+                b"          175\n"
+                b"        ],\n"
+            ),
+            (
+                b'        "hashed_secret_bytes": [\n'
+                b"          50,\n"
+                b"          201,\n"
+                b"          127,\n"
+                b"          58,\n"
+                b"          40,\n"
+                b"          103,\n"
+                b"          209,\n"
+                b"          253,\n"
+                b"          221,\n"
+                b"          230,\n"
+                b"          190,\n"
+                b"          143,\n"
+                b"          171,\n"
+                b"          62,\n"
+                b"          51,\n"
+                b"          99,\n"
+                b"          50,\n"
+                b"          240,\n"
+                b"          121,\n"
+                b"          244\n"
+                b"        ],\n"
+            ),
+        ),
+    ),
+    "quality/semgrep-dispositions.json": (
+        (
+            (
+                b'          "path": "app/schemas/users.py",\n'
+                b'          "sha256": "3ef3d710'
+                b"7f46f57f"
+                b"6d9df2e6"
+                b"01187d89"
+                b"303e460e"
+                b"e941eed7"
+                b"79266211"
+                b'b012febb"\n'
+                b"        },\n"
+            ),
+            (
+                b'          "path": "app/schemas/users.py",\n'
+                b'          "sha256": "67cfedd0'
+                b"6515ffbf"
+                b"6811d0c9"
+                b"c211d3b2"
+                b"2b5add7d"
+                b"f840cc8e"
+                b"b5305e40"
+                b'6a6a2eab"\n'
+                b"        },\n"
+            ),
+        ),
+    ),
+    "tests/test_security_hardening_workflow_contract.py": (
+        (
+            (
+                b'SQUAWK_DROP_RULE = "ban-drop-table"\n'
+                b"# The one revision that drops columns and a table that lost every user (ADR-047).\n"
+                b"SQUAWK_DATA_PATH = (\n"
+                b'    "alembic/versions/202612260001_drop_semantic_search_and_profile_cover.py"\n'
+                b")\n"
+                b'SQUAWK_DATA_RULES = ("ban-drop-column", "ban-drop-table")\n'
+                b"\n"
+            ),
+            (b'SQUAWK_DROP_RULE = "ban-drop-table"\n\n'),
+        ),
+        (
+            (
+                b'        f"--exclude {SQUAWK_DROP_RULE}",\n'
+                b'        ")",\n'
+                b'        "fi",\n'
+                b'        f\'if [[ "$migration" == "{SQUAWK_DATA_PATH}" ]]; then\',\n'
+                b'        "squawk_args=(",\n'
+                b'        *(f"--exclude {rule}" for rule in SQUAWK_DATA_RULES),\n'
+                b'        ")",\n'
+                b'        "fi",\n'
+                b"    ]\n"
+                b"    width = len(expected)\n"
+                b"    matches = sum(\n"
+            ),
+            (
+                b'        f"--exclude {SQUAWK_DROP_RULE}",\n'
+                b'        ")",\n'
+                b'        "fi",\n'
+                b"    ]\n"
+                b"    width = len(expected)\n"
+                b"    matches = sum(\n"
+            ),
+        ),
+        (
+            (
+                b"        matches != 1\n"
+                b'        or run.count("squawk_args") != 5\n'
+                b'        or run.count("--exclude") != len(SQUAWK_EXCLUSIONS) + 3\n'
+                b"    ):\n"
+            ),
+            (
+                b"        matches != 1\n"
+                b'        or run.count("squawk_args") != 4\n'
+                b'        or run.count("--exclude") != len(SQUAWK_EXCLUSIONS) + 1\n'
+                b"    ):\n"
+            ),
+        ),
+        (
+            (
+                b'        "drop-unguarded",\n'
+                b'        "data-wrong-path",\n'
+                b'        "data-extra-rule",\n'
+                b'        "data-unguarded",\n'
+                b"    ],\n"
+            ),
+            (b'        "drop-unguarded",\n    ],\n'),
+        ),
+        (
+            (
+                b'            f\'if [[ "$migration" == "{SQUAWK_DROP_PATH}" ]]; then\',\n'
+                b'            "if true; then",\n'
+                b"            1,\n"
+                b"        )\n"
+                b'    elif defect == "data-wrong-path":\n'
+                b'        changed = run.replace(SQUAWK_DATA_PATH, "alembic/versions/other.py", 1)\n'
+                b'    elif defect == "data-extra-rule":\n'
+                b"        changed = run.replace(\n"
+                b'            "--exclude ban-drop-column",\n'
+                b'            "--exclude ban-drop-column --exclude ban-drop-not-null",\n'
+                b"            1,\n"
+                b"        )\n"
+                b'    elif defect == "data-unguarded":\n'
+                b"        changed = run.replace(\n"
+                b'            f\'if [[ "$migration" == "{SQUAWK_DATA_PATH}" ]]; then\',\n'
+                b'            "if true; then",\n'
+                b"            1,\n"
+                b"        )\n"
+                b"    else:\n"
+                b'        assert defect == "unguarded"\n'
+                b"        changed = run.replace(\n"
+                b'            f\'if [[ "$migration" == "{SQUAWK_BASELINE_PATH}" ]]; then\',\n'
+            ),
+            (
+                b'            f\'if [[ "$migration" == "{SQUAWK_DROP_PATH}" ]]; then\',\n'
+                b'            "if true; then",\n'
+                b"            1,\n"
+                b"        )\n"
+                b"    else:\n"
+                b'        assert defect == "unguarded"\n'
+                b"        changed = run.replace(\n"
+                b'            f\'if [[ "$migration" == "{SQUAWK_BASELINE_PATH}" ]]; then\',\n'
+            ),
+        ),
+    ),
+}
+
+
+def _nosemantic_source_predecessor(path: str, actual: bytes) -> bytes:
+    pins = _NOSEMANTIC_PINS.get(path)
+    if isinstance(actual, _ProjectedDigest) or pins is None:
+        return actual
+    previous, current = pins
+    digest = hashlib.sha256(actual).digest()
+    if digest == previous:
+        return actual
+    message = f"conditional disposition source file SHA-256 changed: {path}"
+    assert digest == current, message
+    restored = actual
+    for current_fragment, predecessor_fragment in _NOSEMANTIC_REVERSALS[path]:
+        assert restored.count(current_fragment) == 1, message
+        assert restored.count(predecessor_fragment) == 0, message
+        restored = restored.replace(current_fragment, predecessor_fragment, 1)
+    assert hashlib.sha256(restored).digest() == previous, message
+    return restored
+
+
+def _nosemantic_source_if_current(path: str, actual: bytes) -> bytes:
+    # The newer removal layers restore their exact predecessors first.
+    actual = _joined_source_if_current(path, actual)
+    if (
+        not isinstance(actual, _ProjectedDigest)
+        and path in _NOSEMANTIC_PINS
+        and hashlib.sha256(actual).digest() == _NOSEMANTIC_PINS[path][1]
+    ):
+        return _nosemantic_source_predecessor(path, actual)
+    return actual
+
+
+def _nosemantic_live_bytes(path: str) -> bytes:
+    return _joined_source_if_current(path, (_CLEANUP1212_ROOT / path).read_bytes())
+
+
+@pytest.mark.parametrize("path", sorted(_NOSEMANTIC_PINS))
+def test_nosemantic_restores_the_exact_predecessor(path: str) -> None:
+    previous, current = _NOSEMANTIC_PINS[path]
+    live = _nosemantic_live_bytes(path)
+    assert hashlib.sha256(live).digest() == current
+    restored = _nosemantic_source_predecessor(path, live)
+    assert hashlib.sha256(restored).digest() == previous
+    assert _nosemantic_source_predecessor(path, restored) == restored
+    assert _nosemantic_source_if_current(path, live) == restored
+    assert _nosemantic_source_if_current(path, restored) == restored
+    # An unknown generation passes through to the older layers unchanged.
+    assert _nosemantic_source_if_current(path, live + b"\n") == live + b"\n"
+    assert _nosemantic_source_predecessor("unrelated", b"same") == b"same"
+    assert _nosemantic_source_if_current("unrelated", b"same") == b"same"
+    # The layers below see the generation they pinned.
+    assert _mutrounds_source_if_current(path, live) == _mutrounds_source_if_current(
+        path, restored
+    )
+
+
+@pytest.mark.parametrize("mutation", ["duplicate", "missing", "moved"])
+@pytest.mark.parametrize("path", sorted(_NOSEMANTIC_PINS))
+def test_nosemantic_structural_checks_decide_for_a_pinned_edit(
+    path: str, mutation: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    actual = _nosemantic_live_bytes(path)
+    current_fragment, predecessor_fragment = _NOSEMANTIC_REVERSALS[path][0]
+    if mutation == "duplicate":
+        changed = actual.replace(current_fragment, current_fragment * 2, 1)
+    elif mutation == "missing":
+        changed = actual.replace(current_fragment, b"", 1)
+    else:
+        changed = actual.replace(current_fragment, predecessor_fragment, 1)
+        changed += current_fragment
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _nosemantic_source_predecessor(path, changed)
+    previous, _current = _NOSEMANTIC_PINS[path]
+    # Pin the edited bytes as current so only the fragment checks decide.
+    monkeypatch.setitem(
+        _NOSEMANTIC_PINS, path, (previous, hashlib.sha256(changed).digest())
+    )
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _nosemantic_source_predecessor(path, changed)
+
+
+# The two removed vector service tests held fixture keys that were baseline
+# identities, so the hook retired them. Older layers count the inventory with them.
+_NOSEMANTIC_RETIRED_FIXTURES = ((b"key", 595), (b"test-key", 650))
+
+
+def _nosemantic_baseline(raw: bytes) -> dict[str, Any]:
+    baseline = json.loads(raw)
+    rows = baseline["results"]["tests/test_services_mock.py"]
+    present = {row[_HASHED_FIELD] for row in rows}
+    for fixture, line in _NOSEMANTIC_RETIRED_FIXTURES:
+        digest = hashlib.sha1(fixture, usedforsecurity=False).hexdigest()
+        assert digest not in present, "a retired baseline identity is back"
+        rows.append(
+            {
+                "type": "Secret Keyword",
+                "filename": "tests/test_services_mock.py",
+                _HASHED_FIELD: digest,
+                "is_verified": False,
+                "line_number": line,
+                "is_secret": False,
+            }
+        )
+    return baseline
+
+
+def test_nosemantic_retires_exactly_two_baseline_identities() -> None:
+    raw = (_CLEANUP1212_ROOT / ".secrets.baseline").read_bytes()
+    live = json.loads(raw)
+    assert sum(len(findings) for findings in live["results"].values()) == 238
+    restored = _nosemantic_baseline(raw)
+    assert sum(len(findings) for findings in restored["results"].values()) == 240
+    with pytest.raises(AssertionError, match="retired baseline identity is back"):
+        _nosemantic_baseline(json.dumps(restored).encode())
+
+
+def test_nosemantic_rebinds_one_record_and_adds_no_identity() -> None:
+    policy = "quality/security-false-positive-dispositions.json"
+    live = _nosemantic_live_bytes(policy)
+    records = json.loads(live)["records"]
+    previous = json.loads(_nosemantic_source_predecessor(policy, live))["records"]
+    assert len(records) == len(previous) == 524
+    changed = [
+        index
+        for index, (row, prior) in enumerate(zip(records, previous, strict=True))
+        if row != prior
+    ]
+    assert changed == [434]
+    assert {key for key in records[434] if records[434][key] != previous[434][key]} == {
+        "identity"
+    }
+    schema = _nosemantic_live_bytes("app/schemas/users.py")
+    assert records[434]["identity"]["hashed_secret_bytes"] == _nov15_identity(
+        hashlib.sha256(schema).hexdigest()
+    )
+
+
+# The file processor lost its GraphQL interface and with it its fuzz target
+# (2026-12-26): the fuzz workflow no longer runs it. The workflow contract is a
+# Semgrep companion, so its digest in the ledger and the identity of policy record
+# 505 (the SHA-1 of that hex) are rebound one to one under the owner approval of
+# 2026-12-22 for v1.1, and the record gains a dated note; path, type, category,
+# owner, dates and expiry stay. The contract keeps its line count, so no line
+# reference moves. This newest restore-only layer gives every older layer the exact
+# previous bytes. No identity is added: the inventory stays 524/242/27/15.
+_GOFUZZ_CONTRACT = "tests/test_quality_workflow_contract.py"
+_GOFUZZ_LEDGER = "quality/semgrep-dispositions.json"
+_GOFUZZ_POLICY = "quality/security-false-positive-dispositions.json"
+_GOFUZZ_RECORD = 505
+# path -> (exact predecessor digest, exact current digest)
+_GOFUZZ_PINS = {
+    _GOFUZZ_CONTRACT: (
+        bytes.fromhex(
+            "d4 04 b9 ff 40 d4 e5 8b 68 e7 a5 c2 c2 86 09 0c"
+            " 52 70 c3 b8 ba 3c 88 61 ce b3 6c 7e 99 03 db bf"
+        ),
+        bytes.fromhex(
+            "cd f0 80 81 f1 06 a4 c5 17 f2 4a 07 4e 06 fc 39"
+            " d1 f5 ec 39 d7 68 d4 a1 bf 99 9f 66 94 a7 c5 5c"
+        ),
+    ),
+    _GOFUZZ_LEDGER: (
+        bytes.fromhex(
+            "77 da 2e a2 ae 03 f6 35 d1 37 6d e1 ce 04 cd a5"
+            " ee 32 84 59 9e 72 23 39 c1 7d f8 16 93 0a 0a 4f"
+        ),
+        bytes.fromhex(
+            "f5 e9 eb 79 d7 1f 0b 12 2f f1 11 4e 57 de 6a f5"
+            " 11 3c 27 6e be 65 26 05 ec bf 6f 3f 1d 0b 33 9f"
+        ),
+    ),
+    _GOFUZZ_POLICY: (
+        bytes.fromhex(
+            "78 51 1d 7e 25 1a 35 d4 94 e7 12 2c db 0f a4 13"
+            " d6 c0 6c 4d 90 e8 5d 21 19 08 6f 87 0b f3 62 a6"
+        ),
+        bytes.fromhex(
+            "86 d7 f7 49 ef b3 ac e5 c8 53 7b b1 a3 9f 73 06"
+            " ae 24 70 6b 96 d5 59 3e 3b e9 ef 3d 9b 2b 38 7c"
+        ),
+    ),
+}
+# (current fragment, predecessor fragment)
+_GOFUZZ_REVERSALS = (
+    (
+        b"    # One gateway target and two ws-hub targets; the file processor has none.\n",
+        b'    assert "FuzzEstimateQueryDepth" in text\n',
+    ),
+    (
+        b"    assert len(fuzz_commands) == 3\n",
+        b"    assert len(fuzz_commands) == 4\n",
+    ),
+)
+_GOFUZZ_NOTE = (
+    " Rebound one-to-one on 2026-12-26 after the file processor fuzz target left"
+    " with its GraphQL interface, under the owner approval of 2026-12-22 for v1.1."
+)
+# canonical SHA-256 of policy record 505 (before, after)
+_GOFUZZ_ROW = (
+    bytes.fromhex(
+        "49 07 c6 10 c9 4d 1b 85 94 e2 d3 b5 eb 9e a8 53"
+        " 7d 68 fa 83 a8 a7 41 02 bd 89 26 44 cf 40 fa 73"
+    ),
+    bytes.fromhex(
+        "f7 23 62 29 48 6c 8c 9f d3 c4 0b fa 3e 36 8b 55"
+        " 27 04 f5 af f4 6f 85 12 c2 f6 e6 d8 85 e3 65 dc"
+    ),
+)
+
+
+def _gofuzz_restore_rows(policy: dict[str, Any]) -> dict[str, Any]:
+    records = policy["records"]
+    previous, current = _GOFUZZ_PINS[_GOFUZZ_CONTRACT]
+    if len(records) <= _GOFUZZ_RECORD or records[_GOFUZZ_RECORD]["identity"][
+        "hashed_secret_bytes"
+    ] != _nov15_identity(current.hex()):
+        # Historical layers validate any earlier or unrecognized identity.
+        return policy
+    assert len(records) == 524, "fuzz target disposition count changed"
+    before, after = _GOFUZZ_ROW
+    row = records[_GOFUZZ_RECORD]
+    assert _mvp_rebind_row_digest(row) == after, (
+        "fuzz target disposition approval metadata changed"
+    )
+    row["identity"]["hashed_secret_bytes"] = _nov15_identity(previous.hex())
+    row["evidence"] = row["evidence"].removesuffix(_GOFUZZ_NOTE)
+    assert _mvp_rebind_row_digest(row) == before, (
+        "fuzz target predecessor approval metadata changed"
+    )
+    return policy
+
+
+def _gofuzz_source_predecessor(path: str, actual: bytes) -> bytes:
+    # The newer uni-cli removal layer restores its exact predecessor first.
+    actual = _unicli_source_if_current(path, actual)
+    pins = _GOFUZZ_PINS.get(path)
+    if isinstance(actual, _ProjectedDigest) or pins is None:
+        return actual
+    previous, current = pins
+    digest = hashlib.sha256(actual).digest()
+    if digest == previous:
+        return actual
+    message = f"conditional disposition source file SHA-256 changed: {path}"
+    assert digest == current, message
+    if path == _GOFUZZ_POLICY:
+        restored = _email_change_mail_policy_text(
+            _gofuzz_restore_rows(json.loads(actual))
+        )
+    else:
+        reversals = _GOFUZZ_REVERSALS
+        if path == _GOFUZZ_LEDGER:
+            old_source, new_source = _GOFUZZ_PINS[_GOFUZZ_CONTRACT]
+            reversals = (
+                (new_source.hex().encode("ascii"), old_source.hex().encode("ascii")),
+            )
+        restored = actual
+        for current_fragment, predecessor_fragment in reversals:
+            assert restored.count(current_fragment) == 1, message
+            assert restored.count(predecessor_fragment) == 0, message
+            restored = restored.replace(current_fragment, predecessor_fragment, 1)
+    assert hashlib.sha256(restored).digest() == previous, message
+    return restored
+
+
+def _gofuzz_source_if_current(path: str, actual: bytes) -> bytes:
+    # The newer uni-cli removal layer restores its exact predecessor first.
+    actual = _unicli_source_if_current(path, actual)
+    if (
+        not isinstance(actual, _ProjectedDigest)
+        and path in _GOFUZZ_PINS
+        and hashlib.sha256(actual).digest() == _GOFUZZ_PINS[path][1]
+    ):
+        return _gofuzz_source_predecessor(path, actual)
+    return actual
+
+
+def _gofuzz_live_bytes(path: str) -> bytes:
+    # The newer uni-cli removal layer restores its predecessor first.
+    return _unicli_source_if_current(path, (_CLEANUP1212_ROOT / path).read_bytes())
+
+
+def test_gofuzz_rebind_restores_exact_predecessors() -> None:
+    for path, (previous, current) in _GOFUZZ_PINS.items():
+        live = _gofuzz_live_bytes(path)
+        assert hashlib.sha256(live).digest() == current
+        restored = _gofuzz_source_predecessor(path, live)
+        assert hashlib.sha256(restored).digest() == previous
+        assert _gofuzz_source_predecessor(path, restored) == restored
+        assert _gofuzz_source_if_current(path, live) == restored
+        assert _gofuzz_source_if_current(path, restored) == restored
+        # An unknown generation passes through to the older layers unchanged.
+        assert _gofuzz_source_if_current(path, live + b"\n") == live + b"\n"
+    assert _gofuzz_source_predecessor("unrelated", b"same") == b"same"
+    assert _gofuzz_source_if_current("unrelated", b"same") == b"same"
+
+
+def test_gofuzz_layer_heads_the_source_chain() -> None:
+    # Every older layer sees the generation below this one whatever path reaches it.
+    for path in _GOFUZZ_PINS:
+        live = _gofuzz_live_bytes(path)
+        restored = _gofuzz_source_predecessor(path, live)
+        assert restored != live
+        for layer in (
+            _mutrounds_source_if_current,
+            _mutrounds_source_predecessor,
+            _nightlyenv_source_if_current,
+            _pushledger_source_if_current,
+            _upsarif_source_if_current,
+        ):
+            assert layer(path, live) == layer(path, restored)
+        assert Path(_CLEANUP1212_ROOT / path).read_bytes() == (
+            _cleanup1212_source_if_current(path, restored)
+        )
+
+
+def test_gofuzz_ledger_binds_the_live_contract() -> None:
+    _previous, current = _GOFUZZ_PINS[_GOFUZZ_CONTRACT]
+    assert [
+        item["sha256"]
+        for disposition in json.loads(_gofuzz_live_bytes(_GOFUZZ_LEDGER))[
+            "dispositions"
+        ]
+        for item in disposition.get("companions", [])
+        if item["path"] == _GOFUZZ_CONTRACT
+    ] == [current.hex()]
+    contract = _gofuzz_live_bytes(_GOFUZZ_CONTRACT)
+    assert hashlib.sha256(contract).digest() == current
+    older = _gofuzz_source_predecessor(_GOFUZZ_CONTRACT, contract)
+    assert len(older.split(b"\n")) == len(contract.split(b"\n"))
+
+
+def test_gofuzz_policy_rebind_changes_only_identity_and_note() -> None:
+    policy = json.loads(_gofuzz_live_bytes(_GOFUZZ_POLICY))
+    restored = _gofuzz_restore_rows(copy.deepcopy(policy))
+    assert len(policy["records"]) == len(restored["records"]) == 524
+    assert [
+        index
+        for index, (live, previous) in enumerate(
+            zip(policy["records"], restored["records"], strict=True)
+        )
+        if live != previous
+    ] == [_GOFUZZ_RECORD]
+    live_row = copy.deepcopy(policy["records"][_GOFUZZ_RECORD])
+    before = restored["records"][_GOFUZZ_RECORD]
+    _previous, current = _GOFUZZ_PINS[_GOFUZZ_CONTRACT]
+    assert live_row["identity"]["hashed_secret_bytes"] == _nov15_identity(current.hex())
+    assert live_row["identity"]["path"] == _GOFUZZ_LEDGER
+    assert live_row["category"] == "public_integrity_digest"
+    assert live_row["evidence"] == before["evidence"] + _GOFUZZ_NOTE
+    assert live_row["expires_on"] == "2027-03-15"
+    # Path, type, category, owner, dates and expiry are unchanged.
+    live_row["identity"]["hashed_secret_bytes"] = before["identity"][
+        "hashed_secret_bytes"
+    ]
+    live_row["evidence"] = before["evidence"]
+    assert live_row == before
+    assert _gofuzz_restore_rows(copy.deepcopy(restored)) == restored
+    assert _gofuzz_restore_rows({"records": []}) == {"records": []}
+
+
+@pytest.mark.parametrize(
+    "field",
+    ["category", "owner", "expires_on", "evidence", "approval_status", "reviewed_on"],
+)
+def test_gofuzz_policy_rebind_rejects_approval_drift(field: str) -> None:
+    policy = json.loads(_gofuzz_live_bytes(_GOFUZZ_POLICY))
+    policy["records"][_GOFUZZ_RECORD][field] = "drifted"
+    with pytest.raises(AssertionError, match="approval metadata changed"):
+        _gofuzz_restore_rows(policy)
+
+
+@pytest.mark.parametrize("path", [_GOFUZZ_CONTRACT, _GOFUZZ_LEDGER])
+@pytest.mark.parametrize("mutation", ["duplicate", "missing", "moved"])
+def test_gofuzz_structural_checks_decide_for_a_pinned_edit(
+    path: str, mutation: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    actual = _gofuzz_live_bytes(path)
+    previous, _current = _GOFUZZ_PINS[path]
+    if path == _GOFUZZ_LEDGER:
+        predecessor_digest, current_digest = _GOFUZZ_PINS[_GOFUZZ_CONTRACT]
+        current_fragment = current_digest.hex().encode("ascii")
+        predecessor_fragment = predecessor_digest.hex().encode("ascii")
+    else:
+        current_fragment, predecessor_fragment = _GOFUZZ_REVERSALS[0]
+    assert actual.count(current_fragment) == 1
+    if mutation == "duplicate":
+        changed = actual.replace(current_fragment, current_fragment * 2, 1)
+    elif mutation == "missing":
+        changed = actual.replace(current_fragment, b"", 1)
+    else:
+        changed = actual.replace(current_fragment, predecessor_fragment, 1)
+        changed += current_fragment
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _gofuzz_source_predecessor(path, changed)
+    # Pin the edited bytes as current so only the fragment checks decide.
+    monkeypatch.setitem(
+        _GOFUZZ_PINS, path, (previous, hashlib.sha256(changed).digest())
+    )
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _gofuzz_source_predecessor(path, changed)
+
+
+# The uni-cli tool and Renovate left the repository (2026-12-27): the CI workflow
+# no longer tests or merges the module and no longer runs the Renovate validator,
+# and the workflow contract dropped the same two. The contract is a Semgrep
+# companion, so its digest in the ledger and the identity of policy record 505 (the
+# SHA-1 of that hex) are rebound one to one under the owner approval of 2026-12-22
+# for v1.1, and the record gains a dated note; path, type, category, owner, dates
+# and expiry stay. This newest restore-only layer gives every older layer the exact
+# previous bytes. No identity is added: the inventory stays 524/242/27/15.
+_UNICLI_CI = ".github/workflows/ci.yml"
+_UNICLI_CONTRACT = "tests/test_quality_workflow_contract.py"
+_UNICLI_LEDGER = "quality/semgrep-dispositions.json"
+_UNICLI_POLICY = "quality/security-false-positive-dispositions.json"
+_UNICLI_RECORD = 505
+# path -> (exact predecessor digest, exact current digest)
+_UNICLI_PINS = {
+    _UNICLI_CI: (
+        bytes.fromhex(
+            "26 44 1e 9a 4f 8b 13 15 28 71 3a 4b be d3 45 46"
+            " 3c b7 3c cc 1e 67 52 f3 19 38 df 79 44 fa c4 ba"
+        ),
+        bytes.fromhex(
+            "11 e4 cf 34 f1 02 78 02 40 9c 13 41 a8 fc 5a a6"
+            " 9f 93 65 cf 7d d8 48 6d 82 95 bd a6 76 c4 c4 e7"
+        ),
+    ),
+    _UNICLI_CONTRACT: (
+        bytes.fromhex(
+            "cd f0 80 81 f1 06 a4 c5 17 f2 4a 07 4e 06 fc 39"
+            " d1 f5 ec 39 d7 68 d4 a1 bf 99 9f 66 94 a7 c5 5c"
+        ),
+        bytes.fromhex(
+            "7c d0 67 94 4e 7b f9 36 0f d0 46 cd 7e 74 da ad"
+            " 6e 2b 6b 5d 70 fe 37 38 69 1a e4 59 f8 35 bd c8"
+        ),
+    ),
+    _UNICLI_LEDGER: (
+        bytes.fromhex(
+            "f5 e9 eb 79 d7 1f 0b 12 2f f1 11 4e 57 de 6a f5"
+            " 11 3c 27 6e be 65 26 05 ec bf 6f 3f 1d 0b 33 9f"
+        ),
+        bytes.fromhex(
+            "cb 53 f3 d6 af e5 65 f3 3d cc c5 31 4f 78 22 16"
+            " de 18 e4 9e af 7c 25 b8 74 03 1a 49 90 e4 9b 0c"
+        ),
+    ),
+    _UNICLI_POLICY: (
+        bytes.fromhex(
+            "86 d7 f7 49 ef b3 ac e5 c8 53 7b b1 a3 9f 73 06"
+            " ae 24 70 6b 96 d5 59 3e 3b e9 ef 3d 9b 2b 38 7c"
+        ),
+        bytes.fromhex(
+            "dc 08 5d 61 f6 94 aa 83 b9 75 02 4b 7f 44 e4 6d"
+            " 40 41 27 18 8b 6a 00 5d cc c2 c7 29 d1 9a c3 ae"
+        ),
+    ),
+}
+# path -> (current fragment, predecessor fragment) in the order they are reversed
+_UNICLI_REVERSALS = {
+    _UNICLI_CI: (
+        (
+            (
+                b"          pre-commit run actionlint --all-files --show-d"
+                b"iff-on-failure || failed=1\n"
+                b'          exit "$failed"\n'
+            ),
+            (
+                b"          pre-commit run actionlint --all-files --show-d"
+                b"iff-on-failure || failed=1\n"
+                b"          pre-commit run renovate-config-validator --all"
+                b"-files --show-diff-on-failure || failed=1\n"
+                b'          exit "$failed"\n'
+            ),
+        ),
+        (
+            (
+                b"            coverage-canonical-path: artifacts/coverage/"
+                b"go/ws-hub/coverage.out\n"
+                b"          - service: services/pkg/logging\n"
+            ),
+            (
+                b"            coverage-canonical-path: artifacts/coverage/"
+                b"go/ws-hub/coverage.out\n"
+                b"          - service: services/cmd/uni-cli\n"
+                b"            coverage-threshold: 100\n"
+                b"            coverage-component: go-shared-fragment\n"
+                b"            coverage-canonical-path: artifacts/coverage/"
+                b"go/shared-inputs/uni-cli/coverage.out\n"
+                b"          - service: services/pkg/logging\n"
+            ),
+        ),
+        (
+            (b"\n      - name: Download Go SPIFFE coverage artifact\n"),
+            (
+                b"\n"
+                b"      - name: Download Go uni-cli coverage artifact\n"
+                b"        uses: actions/download-artifact@9000827ccba6bdab"
+                b"643e8b6fd33ac0654aef8333 # v8.0.2\n"
+                b"        with:\n"
+                b"          artifact-ids: ${{ fromJSON(steps.select_covera"
+                b"ge_producers.outputs.selections).go_uni_cli.artifact_id "
+                b"}}\n"
+                b"          repository: ${{ github.repository }}\n"
+                b"          run-id: ${{ github.run_id }}\n"
+                b"          github-token: ${{ github.token }}\n"
+                b"          path: artifacts/coverage/go/shared-inputs/uni-"
+                b"cli\n"
+                b"          merge-multiple: false\n"
+                b"\n"
+                b"      - name: Download Go SPIFFE coverage artifact\n"
+            ),
+        ),
+        (
+            (
+                b'          test "$(find frontend/coverage -maxdepth 1 -ty'
+                b'pe f | wc -l)" -eq 3\n'
+                b'          test "$(find artifacts/coverage/go/shared-inpu'
+                b"ts -name 'coverage.out' -type f | wc -l)\" -eq 3\n"
+                b"          test \"$(find artifacts/coverage/go -name 'cove"
+                b"rage.out' -type f | wc -l)\" -eq 6\n"
+                b"          test \"$(find artifacts/coverage/go -name 'cove"
+                b"rage-provenance.json' -type f | wc -l)\" -eq 6\n"
+                b"          test \"$(find artifacts/coverage/rust -name 'll"
+                b"vm.json' -type f | wc -l)\" -eq 3\n"
+            ),
+            (
+                b'          test "$(find frontend/coverage -maxdepth 1 -ty'
+                b'pe f | wc -l)" -eq 3\n'
+                b'          test "$(find artifacts/coverage/go/shared-inpu'
+                b"ts -name 'coverage.out' -type f | wc -l)\" -eq 4\n"
+                b"          test \"$(find artifacts/coverage/go -name 'cove"
+                b"rage.out' -type f | wc -l)\" -eq 7\n"
+                b"          test \"$(find artifacts/coverage/go -name 'cove"
+                b"rage-provenance.json' -type f | wc -l)\" -eq 7\n"
+                b"          test \"$(find artifacts/coverage/rust -name 'll"
+                b"vm.json' -type f | wc -l)\" -eq 3\n"
+            ),
+        ),
+        (
+            (
+                b"          verify_producer artifacts/coverage/go/file-pro"
+                b"cessor/coverage-provenance.json test go_file_processor\n"
+                b"          verify_producer artifacts/coverage/go/shared-i"
+                b"nputs/logging/coverage-provenance.json test go_logging\n"
+            ),
+            (
+                b"          verify_producer artifacts/coverage/go/file-pro"
+                b"cessor/coverage-provenance.json test go_file_processor\n"
+                b"          verify_producer artifacts/coverage/go/shared-i"
+                b"nputs/uni-cli/coverage-provenance.json test go_uni_cli\n"
+                b"          verify_producer artifacts/coverage/go/shared-i"
+                b"nputs/logging/coverage-provenance.json test go_logging\n"
+            ),
+        ),
+        (
+            (
+                b"            --output artifacts/coverage/go/shared/covera"
+                b"ge.out \\\n"
+                b"            artifacts/coverage/go/shared-inputs/logging/"
+                b"coverage.out \\\n"
+            ),
+            (
+                b"            --output artifacts/coverage/go/shared/covera"
+                b"ge.out \\\n"
+                b"            artifacts/coverage/go/shared-inputs/uni-cli/"
+                b"coverage.out \\\n"
+                b"            artifacts/coverage/go/shared-inputs/logging/"
+                b"coverage.out \\\n"
+            ),
+        ),
+        (
+            (
+                b"            artifacts/coverage/go/file-processor/coverag"
+                b"e-provenance.json\n"
+                b"            artifacts/coverage/go/shared-inputs/logging/"
+                b"coverage-provenance.json\n"
+            ),
+            (
+                b"            artifacts/coverage/go/file-processor/coverag"
+                b"e-provenance.json\n"
+                b"            artifacts/coverage/go/shared-inputs/uni-cli/"
+                b"coverage-provenance.json\n"
+                b"            artifacts/coverage/go/shared-inputs/logging/"
+                b"coverage-provenance.json\n"
+            ),
+        ),
+    ),
+    _UNICLI_CONTRACT: (
+        (
+            (
+                b'    "codeql.yml",\n'
+                b'    "db-perf-gate.yml",\n'
+                b'    "dependency-review.yml",\n'
+                b'    "generate-openapi.yml",\n'
+                b'    "gitleaks.yml",\n'
+                b'    "go-fuzz.yml",\n'
+                b'    "go-lint.yml",\n'
+                b'    "nilaway.yml",\n'
+                b'    "python-fuzz.yml",\n'
+                b'    "rust-fuzz.yml",\n'
+                b'    "semantic-pr.yml",\n'
+                b'    "sqlmap.yml",\n'
+                b'    "trufflehog.yml",\n'
+                b'    "zizmor.yml",\n'
+                b")\n"
+                b"QUALITY_HISTORY_WORKFLOW_PATH = (\n"
+                b'    REPOSITORY_ROOT / ".github" / "workflows" / "quality'
+                b'-history.yml"\n'
+                b")\n"
+            ),
+            (
+                b'    "codeql.yml",\n'
+                b'    "db-perf-gate.yml",\n'
+                b'    "dependency-review.yml",\n'
+                b'    "generate-openapi.yml",\n'
+                b'    "gitleaks.yml",\n'
+                b'    "go-fuzz.yml",\n'
+                b'    "go-lint.yml",\n'
+                b'    "nilaway.yml",\n'
+                b'    "python-fuzz.yml",\n'
+                b'    "renovate-config-validation.yml",\n'
+                b'    "rust-fuzz.yml",\n'
+                b'    "semantic-pr.yml",\n'
+                b'    "sqlmap.yml",\n'
+                b'    "trufflehog.yml",\n'
+                b'    "zizmor.yml",\n'
+                b")\n"
+                b"QUALITY_HISTORY_WORKFLOW_PATH = (\n"
+                b'    REPOSITORY_ROOT / ".github" / "workflows" / "quality'
+                b'-history.yml"\n'
+                b")\n"
+            ),
+        ),
+        (
+            (
+                b'        "Backend Tests (Python 3.14) / Integration Tests'
+                b' (All-Python 3.14)",\n'
+                b'        "Backend Type Check",\n'
+                b'        "Frontend Tests / Lint & Format",\n'
+                b'        "Frontend Tests / Unit Tests",\n'
+                b'        "Frontend Tests / Production Build",\n'
+                b'        "Frontend Tests / Bundle Analysis",\n'
+                b'        "Go Tests (services/gateway) / Test Go Service ('
+                b'services/gateway)",\n'
+                b'        "Go Tests (services/ws-hub) / Test Go Service (s'
+                b'ervices/ws-hub)",\n'
+                b'        "Go Tests (services/file-processor) / Test Go Se'
+                b'rvice (services/file-processor)",\n'
+                b'        "Go Tests (services/pkg/logging) / Test Go Servi'
+                b'ce (services/pkg/logging)",\n'
+                b'        "Go Tests (services/pkg/spiffe) / Test Go Servic'
+                b'e (services/pkg/spiffe)",\n'
+                b'        "Go Tests (services/pkg/spicedb) / Test Go Servi'
+                b'ce (services/pkg/spicedb)",\n'
+                b'        "Rust - cargo test (x3 crates) + wasm-pack + cov'
+                b'erage",\n'
+                b'        "Rust Lint & Format",\n'
+                b'        "Alembic Migrations",\n'
+                b'        "DB Migration Gate (Postgres)",\n'
+                b'        "Helm Lint & Validate",\n'
+                b'        "Contract Tests",\n'
+            ),
+            (
+                b'        "Backend Tests (Python 3.14) / Integration Tests'
+                b' (All-Python 3.14)",\n'
+                b'        "Backend Type Check",\n'
+                b'        "Frontend Tests / Lint & Format",\n'
+                b'        "Frontend Tests / Unit Tests",\n'
+                b'        "Frontend Tests / Production Build",\n'
+                b'        "Frontend Tests / Bundle Analysis",\n'
+                b'        "Go Tests (services/gateway) / Test Go Service ('
+                b'services/gateway)",\n'
+                b'        "Go Tests (services/ws-hub) / Test Go Service (s'
+                b'ervices/ws-hub)",\n'
+                b'        "Go Tests (services/file-processor) / Test Go Se'
+                b'rvice (services/file-processor)",\n'
+                b'        "Go Tests (services/cmd/uni-cli) / Test Go Servi'
+                b'ce (services/cmd/uni-cli)",\n'
+                b'        "Go Tests (services/pkg/logging) / Test Go Servi'
+                b'ce (services/pkg/logging)",\n'
+                b'        "Go Tests (services/pkg/spiffe) / Test Go Servic'
+                b'e (services/pkg/spiffe)",\n'
+                b'        "Go Tests (services/pkg/spicedb) / Test Go Servi'
+                b'ce (services/pkg/spicedb)",\n'
+                b'        "Rust - cargo test (x3 crates) + wasm-pack + cov'
+                b'erage",\n'
+                b'        "Rust Lint & Format",\n'
+                b'        "Alembic Migrations",\n'
+                b'        "DB Migration Gate (Postgres)",\n'
+                b'        "Helm Lint & Validate",\n'
+                b'        "Contract Tests",\n'
+            ),
+        ),
+        (
+            (
+                b'        "synchronize",\n'
+                b'        "reopened",\n'
+                b'        "ready_for_review",\n'
+                b"    }\n"
+                b"\n"
+                b"\n"
+                b"def test_pr_branch_push_does_not_duplicate_contract_work"
+                b"flows() -> None:\n"
+                b'    """Push validation is reserved for main; PRs use the'
+                b' pull_request event."""\n'
+                b"\n"
+                b"    contract = yaml.safe_load(PACT_WORKFLOW_PATH.read_te"
+                b'xt(encoding="utf-8"))\n'
+                b"\n"
+                b"    triggers = _workflow_triggers(contract)\n"
+                b'    push = triggers.get("push")\n'
+                b"    assert isinstance(push, dict)\n"
+                b'    assert push.get("branches") == ["main"]\n'
+                b'    assert "pull_request" in triggers\n'
+                b"\n"
+                b"\n"
+                b"def test_pr_workflows_cancel_superseded_runs_without_can"
+                b"celling_main() -> None:\n"
+                b'    """Stale PR runs must release scarce hosted runners '
+                b'for the newest SHA."""\n'
+                b"\n"
+                b"    expected_group = (\n"
+                b'        "${{ github.workflow }}-${{ github.event.pull_re'
+                b'quest.number || github.ref }}"\n'
+                b"    )\n"
+                b"    expected_cancel = \"${{ github.event_name == 'pull_re"
+                b"quest' }}\"\n"
+            ),
+            (
+                b'        "synchronize",\n'
+                b'        "reopened",\n'
+                b'        "ready_for_review",\n'
+                b"    }\n"
+                b"\n"
+                b"\n"
+                b"def test_pr_branch_push_does_not_duplicate_contract_work"
+                b"flows() -> None:\n"
+                b'    """Push validation is reserved for main; PRs use the'
+                b' pull_request event."""\n'
+                b"\n"
+                b"    renovate = yaml.safe_load(\n"
+                b"        (\n"
+                b'            REPOSITORY_ROOT / ".github" / "workflows" / '
+                b'"renovate-config-validation.yml"\n'
+                b'        ).read_text(encoding="utf-8")\n'
+                b"    )\n"
+                b"    contract = yaml.safe_load(PACT_WORKFLOW_PATH.read_te"
+                b'xt(encoding="utf-8"))\n'
+                b"\n"
+                b"    for workflow in (renovate, contract):\n"
+                b"        triggers = _workflow_triggers(workflow)\n"
+                b'        push = triggers.get("push")\n'
+                b"        assert isinstance(push, dict)\n"
+                b'        assert push.get("branches") == ["main"]\n'
+                b'        assert "pull_request" in triggers\n'
+                b"\n"
+                b"\n"
+                b"def test_pr_workflows_cancel_superseded_runs_without_can"
+                b"celling_main() -> None:\n"
+                b'    """Stale PR runs must release scarce hosted runners '
+                b'for the newest SHA."""\n'
+                b"\n"
+                b"    expected_group = (\n"
+                b'        "${{ github.workflow }}-${{ github.event.pull_re'
+                b'quest.number || github.ref }}"\n'
+                b"    )\n"
+                b"    expected_cancel = \"${{ github.event_name == 'pull_re"
+                b"quest' }}\"\n"
+            ),
+        ),
+        (
+            (
+                b"        step\n"
+                b"        for step in gate_steps\n"
+                b'        if step.get("name") == "Go \xe2\x80\x94 govulncheck reach'
+                b'able vulnerability gate"\n'
+                b"    )\n"
+                b'    scan_script = scan["run"]\n'
+                b"    expected_packages = (\n"
+                b'        "./services/gateway/...",\n'
+                b'        "./services/ws-hub/...",\n'
+                b'        "./services/file-processor/...",\n'
+                b'        "./services/pkg/logging/...",\n'
+                b'        "./services/pkg/spiffe/...",\n'
+                b'        "./services/pkg/spicedb/...",\n'
+                b"    )\n"
+                b'    assert scan_script.strip().startswith("govulncheck \\'
+                b'\\")\n'
+                b"    assert all(package in scan_script for package in exp"
+                b"ected_packages)\n"
+                b'    assert "osv-scanner" not in scan_script\n'
+                b'    assert "max_cvss" not in scan_script\n'
+                b'    assert "score < 0" not in scan_script\n'
+            ),
+            (
+                b"        step\n"
+                b"        for step in gate_steps\n"
+                b'        if step.get("name") == "Go \xe2\x80\x94 govulncheck reach'
+                b'able vulnerability gate"\n'
+                b"    )\n"
+                b'    scan_script = scan["run"]\n'
+                b"    expected_packages = (\n"
+                b'        "./services/gateway/...",\n'
+                b'        "./services/ws-hub/...",\n'
+                b'        "./services/file-processor/...",\n'
+                b'        "./services/cmd/uni-cli/...",\n'
+                b'        "./services/pkg/logging/...",\n'
+                b'        "./services/pkg/spiffe/...",\n'
+                b'        "./services/pkg/spicedb/...",\n'
+                b"    )\n"
+                b'    assert scan_script.strip().startswith("govulncheck \\'
+                b'\\")\n'
+                b"    assert all(package in scan_script for package in exp"
+                b"ected_packages)\n"
+                b'    assert "osv-scanner" not in scan_script\n'
+                b'    assert "max_cvss" not in scan_script\n'
+                b'    assert "score < 0" not in scan_script\n'
+            ),
+        ),
+        (
+            (
+                b"    # The module `go` directives stay one patch behind t"
+                b"he toolchain: the paired\n"
+                b"    # WS-Hub benchmark builds the candidate with the bas"
+                b"e helper's image and\n"
+                b"    # GOTOOLCHAIN=local, and the security fix comes from"
+                b" the pinned toolchain.\n"
+                b'    manifest_expected_version = "1.26.11"\n'
+                b'    workspace_expected_version = "1.27.5"\n'
+                b"    manifests = (\n"
+                b'        "go.mod",\n'
+                b'        "go.work",\n'
+                b'        "gen/go/go.mod",\n'
+                b'        "services/file-processor/go.mod",\n'
+                b'        "services/gateway/go.mod",\n'
+                b'        "services/pkg/logging/go.mod",\n'
+                b'        "services/pkg/spicedb/go.mod",\n'
+                b'        "services/pkg/spiffe/go.mod",\n'
+                b'        "services/ws-hub/go.mod",\n'
+                b"    )\n"
+                b"    for relative_path in manifests:\n"
+                b"        directives = [\n"
+            ),
+            (
+                b"    # The module `go` directives stay one patch behind t"
+                b"he toolchain: the paired\n"
+                b"    # WS-Hub benchmark builds the candidate with the bas"
+                b"e helper's image and\n"
+                b"    # GOTOOLCHAIN=local, and the security fix comes from"
+                b" the pinned toolchain.\n"
+                b'    manifest_expected_version = "1.26.11"\n'
+                b'    workspace_expected_version = "1.27.5"\n'
+                b"    manifests = (\n"
+                b'        "go.mod",\n'
+                b'        "go.work",\n'
+                b'        "gen/go/go.mod",\n'
+                b'        "services/cmd/uni-cli/go.mod",\n'
+                b'        "services/file-processor/go.mod",\n'
+                b'        "services/gateway/go.mod",\n'
+                b'        "services/pkg/logging/go.mod",\n'
+                b'        "services/pkg/spicedb/go.mod",\n'
+                b'        "services/pkg/spiffe/go.mod",\n'
+                b'        "services/ws-hub/go.mod",\n'
+                b"    )\n"
+                b"    for relative_path in manifests:\n"
+                b"        directives = [\n"
+            ),
+        ),
+        (
+            (
+                b'        for step in workflow["jobs"]["benchmark"]["steps'
+                b'"]\n'
+                b"        if isinstance(step, dict)\n"
+                b'        and str(step.get("uses", "")).startswith("action'
+                b's/setup-go")\n'
+                b"    )\n"
+                b'    assert setup_go["with"]["cache"] is True\n'
+                b'    assert setup_go["with"]["cache-dependency-path"].spl'
+                b"itlines() == [\n"
+                b'        "services/gateway/go.sum",\n'
+                b'        "services/file-processor/go.sum",\n'
+                b'        "services/ws-hub/go.sum",\n'
+                b'        "services/pkg/spiffe/go.sum",\n'
+                b'        "services/pkg/spicedb/go.mod",\n'
+                b'        "services/pkg/logging/go.mod",\n'
+                b'        "gen/go/go.sum",\n'
+                b'        "go.sum",\n'
+                b"    ]\n"
+                b"\n"
+                b"\n"
+                b"def test_reusable_go_cache_covers_every_workspace_depend"
+                b"ency_file() -> None:\n"
+            ),
+            (
+                b'        for step in workflow["jobs"]["benchmark"]["steps'
+                b'"]\n'
+                b"        if isinstance(step, dict)\n"
+                b'        and str(step.get("uses", "")).startswith("action'
+                b's/setup-go")\n'
+                b"    )\n"
+                b'    assert setup_go["with"]["cache"] is True\n'
+                b'    assert setup_go["with"]["cache-dependency-path"].spl'
+                b"itlines() == [\n"
+                b'        "services/gateway/go.sum",\n'
+                b'        "services/file-processor/go.sum",\n'
+                b'        "services/ws-hub/go.sum",\n'
+                b'        "services/cmd/uni-cli/go.sum",\n'
+                b'        "services/pkg/spiffe/go.sum",\n'
+                b'        "services/pkg/spicedb/go.mod",\n'
+                b'        "services/pkg/logging/go.mod",\n'
+                b'        "gen/go/go.sum",\n'
+                b'        "go.sum",\n'
+                b"    ]\n"
+                b"\n"
+                b"\n"
+                b"def test_reusable_go_cache_covers_every_workspace_depend"
+                b"ency_file() -> None:\n"
+            ),
+        ),
+        (
+            (
+                b'        for step in workflow["jobs"]["test"]["steps"]\n'
+                b"        if isinstance(step, dict)\n"
+                b'        and str(step.get("uses", "")).startswith("action'
+                b's/setup-go")\n'
+                b"    )\n"
+                b'    assert setup_go["with"]["cache"] is True\n'
+                b'    assert setup_go["with"]["cache-dependency-path"].spl'
+                b"itlines() == [\n"
+                b'        "services/gateway/go.sum",\n'
+                b'        "services/file-processor/go.sum",\n'
+                b'        "services/ws-hub/go.sum",\n'
+                b'        "services/pkg/spiffe/go.sum",\n'
+                b'        "services/pkg/spicedb/go.mod",\n'
+                b'        "services/pkg/logging/go.mod",\n'
+                b'        "gen/go/go.sum",\n'
+                b'        "go.sum",\n'
+                b"    ]\n"
+                b"\n"
+                b"\n"
+                b"def test_performance_history_is_main_only_and_advisory()"
+                b" -> None:\n"
+            ),
+            (
+                b'        for step in workflow["jobs"]["test"]["steps"]\n'
+                b"        if isinstance(step, dict)\n"
+                b'        and str(step.get("uses", "")).startswith("action'
+                b's/setup-go")\n'
+                b"    )\n"
+                b'    assert setup_go["with"]["cache"] is True\n'
+                b'    assert setup_go["with"]["cache-dependency-path"].spl'
+                b"itlines() == [\n"
+                b'        "services/gateway/go.sum",\n'
+                b'        "services/file-processor/go.sum",\n'
+                b'        "services/ws-hub/go.sum",\n'
+                b'        "services/cmd/uni-cli/go.sum",\n'
+                b'        "services/pkg/spiffe/go.sum",\n'
+                b'        "services/pkg/spicedb/go.mod",\n'
+                b'        "services/pkg/logging/go.mod",\n'
+                b'        "gen/go/go.sum",\n'
+                b'        "go.sum",\n'
+                b"    ]\n"
+                b"\n"
+                b"\n"
+                b"def test_performance_history_is_main_only_and_advisory()"
+                b" -> None:\n"
+            ),
+        ),
+        (
+            (
+                b"    assert (\n"
+                b'        "test \\"$(find artifacts/coverage/python/shards '
+                b"-name 'pytest-shard-*.json' -type f | wc -l)\\\" -eq 4\"\n"
+                b'        in str(backend_verify["run"])\n'
+                b"    )\n"
+                b"    assert (\n"
+                b"        'test \"$(find artifacts/coverage/python/shards -"
+                b"type f | wc -l)\" -eq 14'\n"
+                b'        in str(backend_verify["run"])\n'
+                b"    )\n"
+                b"    assert (\n"
+                b'        "test \\"$(find artifacts/coverage/go/shared-inpu'
+                b"ts -name 'coverage.out' -type f | wc -l)\\\" -eq 3\"\n"
+                b"        in verify_run\n"
+                b"    )\n"
+                b"\n"
+                b"\n"
+                b"def test_coverage_api_selection_receipt_is_bound_before_"
+                b"canonical_merge() -> None:\n"
+                b'    """Keep retry-selected producer evidence bound to th'
+                b'e aggregate merge."""\n'
+                b"\n"
+                b"    workflow = yaml.safe_load(CI_WORKFLOW_PATH.read_text"
+                b'(encoding="utf-8"))\n'
+                b'    job = workflow["jobs"]["coverage-policy-gate"]\n'
+            ),
+            (
+                b"    assert (\n"
+                b'        "test \\"$(find artifacts/coverage/python/shards '
+                b"-name 'pytest-shard-*.json' -type f | wc -l)\\\" -eq 4\"\n"
+                b'        in str(backend_verify["run"])\n'
+                b"    )\n"
+                b"    assert (\n"
+                b"        'test \"$(find artifacts/coverage/python/shards -"
+                b"type f | wc -l)\" -eq 14'\n"
+                b'        in str(backend_verify["run"])\n'
+                b"    )\n"
+                b"    assert (\n"
+                b'        "test \\"$(find artifacts/coverage/go/shared-inpu'
+                b"ts -name 'coverage.out' -type f | wc -l)\\\" -eq 4\"\n"
+                b"        in verify_run\n"
+                b"    )\n"
+                b"\n"
+                b"\n"
+                b"def test_coverage_api_selection_receipt_is_bound_before_"
+                b"canonical_merge() -> None:\n"
+                b'    """Keep retry-selected producer evidence bound to th'
+                b'e aggregate merge."""\n'
+                b"\n"
+                b"    workflow = yaml.safe_load(CI_WORKFLOW_PATH.read_text"
+                b'(encoding="utf-8"))\n'
+                b'    job = workflow["jobs"]["coverage-policy-gate"]\n'
+            ),
+        ),
+    ),
+}
+_UNICLI_NOTE = (
+    " Rebound one-to-one on 2026-12-27 after the uni-cli module and Renovate left"
+    " the repository, under the owner approval of 2026-12-22 for v1.1."
+)
+# canonical SHA-256 of policy record 505 (before, after)
+_UNICLI_ROW = (
+    bytes.fromhex(
+        "f7 23 62 29 48 6c 8c 9f d3 c4 0b fa 3e 36 8b 55"
+        " 27 04 f5 af f4 6f 85 12 c2 f6 e6 d8 85 e3 65 dc"
+    ),
+    bytes.fromhex(
+        "a4 5c 7e 82 24 03 e2 fd 8a 9c fe b9 0d 2d 54 c2"
+        " 02 55 ad 08 d3 0d 9d b7 0e 95 6e 53 07 f3 bf b5"
+    ),
+)
+
+
+def _unicli_restore_rows(policy: dict[str, Any]) -> dict[str, Any]:
+    records = policy["records"]
+    previous, current = _UNICLI_PINS[_UNICLI_CONTRACT]
+    if len(records) <= _UNICLI_RECORD or records[_UNICLI_RECORD]["identity"][
+        "hashed_secret_bytes"
+    ] != _nov15_identity(current.hex()):
+        # Historical layers validate any earlier or unrecognized identity.
+        return policy
+    assert len(records) == 524, "uni-cli removal disposition count changed"
+    before, after = _UNICLI_ROW
+    row = records[_UNICLI_RECORD]
+    assert _mvp_rebind_row_digest(row) == after, (
+        "uni-cli removal disposition approval metadata changed"
+    )
+    row["identity"]["hashed_secret_bytes"] = _nov15_identity(previous.hex())
+    row["evidence"] = row["evidence"].removesuffix(_UNICLI_NOTE)
+    assert _mvp_rebind_row_digest(row) == before, (
+        "uni-cli removal predecessor approval metadata changed"
+    )
+    return policy
+
+
+def _unicli_source_predecessor(path: str, actual: bytes) -> bytes:
+    # The newer function removal layers restore their exact predecessors first.
+    actual = _apitrim_source_if_current(path, actual)
+    pins = _UNICLI_PINS.get(path)
+    if isinstance(actual, _ProjectedDigest) or pins is None:
+        return actual
+    previous, current = pins
+    digest = hashlib.sha256(actual).digest()
+    if digest == previous:
+        return actual
+    message = f"conditional disposition source file SHA-256 changed: {path}"
+    assert digest == current, message
+    if path == _UNICLI_POLICY:
+        restored = _email_change_mail_policy_text(
+            _unicli_restore_rows(json.loads(actual))
+        )
+    else:
+        reversals = _UNICLI_REVERSALS.get(path)
+        if reversals is None:
+            old_source, new_source = _UNICLI_PINS[_UNICLI_CONTRACT]
+            reversals = (
+                (new_source.hex().encode("ascii"), old_source.hex().encode("ascii")),
+            )
+        restored = actual
+        for current_fragment, predecessor_fragment in reversals:
+            assert restored.count(current_fragment) == 1, message
+            assert restored.count(predecessor_fragment) == 0, message
+            restored = restored.replace(current_fragment, predecessor_fragment, 1)
+    assert hashlib.sha256(restored).digest() == previous, message
+    return restored
+
+
+def _unicli_source_if_current(path: str, actual: bytes) -> bytes:
+    # The newer function removal layers restore their exact predecessors first.
+    actual = _apitrim_source_if_current(path, actual)
+    if (
+        not isinstance(actual, _ProjectedDigest)
+        and path in _UNICLI_PINS
+        and hashlib.sha256(actual).digest() == _UNICLI_PINS[path][1]
+    ):
+        return _unicli_source_predecessor(path, actual)
+    return actual
+
+
+def _unicli_live_bytes(path: str) -> bytes:
+    return _apitrim_source_if_current(path, (_CLEANUP1212_ROOT / path).read_bytes())
+
+
+def test_unicli_rebind_restores_exact_predecessors() -> None:
+    for path, (previous, current) in _UNICLI_PINS.items():
+        live = _unicli_live_bytes(path)
+        assert hashlib.sha256(live).digest() == current
+        restored = _unicli_source_predecessor(path, live)
+        assert hashlib.sha256(restored).digest() == previous
+        assert _unicli_source_predecessor(path, restored) == restored
+        assert _unicli_source_if_current(path, live) == restored
+        assert _unicli_source_if_current(path, restored) == restored
+        # An unknown generation passes through to the older layers unchanged.
+        assert _unicli_source_if_current(path, live + b"\n") == live + b"\n"
+    assert _unicli_source_predecessor("unrelated", b"same") == b"same"
+    assert _unicli_source_if_current("unrelated", b"same") == b"same"
+
+
+def test_unicli_layer_heads_the_source_chain() -> None:
+    # Every older layer sees the generation below this one whatever path reaches it.
+    for path in _UNICLI_PINS:
+        live = _unicli_live_bytes(path)
+        restored = _unicli_source_predecessor(path, live)
+        assert restored != live
+        for layer in (
+            _gofuzz_source_if_current,
+            _gofuzz_source_predecessor,
+            _mutrounds_source_if_current,
+            _nightlyenv_source_if_current,
+            _upsarif_source_if_current,
+        ):
+            assert layer(path, live) == layer(path, restored)
+        assert Path(_CLEANUP1212_ROOT / path).read_bytes() == (
+            _cleanup1212_source_if_current(path, restored)
+        )
+
+
+def test_unicli_ledger_binds_the_live_contract() -> None:
+    _previous, current = _UNICLI_PINS[_UNICLI_CONTRACT]
+    assert [
+        item["sha256"]
+        for disposition in json.loads(_unicli_live_bytes(_UNICLI_LEDGER))[
+            "dispositions"
+        ]
+        for item in disposition.get("companions", [])
+        if item["path"] == _UNICLI_CONTRACT
+    ] == [current.hex()]
+    assert hashlib.sha256(_unicli_live_bytes(_UNICLI_CONTRACT)).digest() == current
+
+
+def test_unicli_policy_rebind_changes_only_identity_and_note() -> None:
+    policy = json.loads(_unicli_live_bytes(_UNICLI_POLICY))
+    restored = _unicli_restore_rows(copy.deepcopy(policy))
+    assert len(policy["records"]) == len(restored["records"]) == 524
+    assert [
+        index
+        for index, (live, previous) in enumerate(
+            zip(policy["records"], restored["records"], strict=True)
+        )
+        if live != previous
+    ] == [_UNICLI_RECORD]
+    live_row = copy.deepcopy(policy["records"][_UNICLI_RECORD])
+    before = restored["records"][_UNICLI_RECORD]
+    _previous, current = _UNICLI_PINS[_UNICLI_CONTRACT]
+    assert live_row["identity"]["hashed_secret_bytes"] == _nov15_identity(current.hex())
+    assert live_row["identity"]["path"] == _UNICLI_LEDGER
+    assert live_row["category"] == "public_integrity_digest"
+    assert live_row["evidence"] == before["evidence"] + _UNICLI_NOTE
+    assert live_row["expires_on"] == "2027-03-15"
+    # Path, type, category, owner, dates and expiry are unchanged.
+    live_row["identity"]["hashed_secret_bytes"] = before["identity"][
+        "hashed_secret_bytes"
+    ]
+    live_row["evidence"] = before["evidence"]
+    assert live_row == before
+    assert _unicli_restore_rows(copy.deepcopy(restored)) == restored
+    assert _unicli_restore_rows({"records": []}) == {"records": []}
+
+
+@pytest.mark.parametrize(
+    "field",
+    ["category", "owner", "expires_on", "evidence", "approval_status", "reviewed_on"],
+)
+def test_unicli_policy_rebind_rejects_approval_drift(field: str) -> None:
+    policy = json.loads(_unicli_live_bytes(_UNICLI_POLICY))
+    policy["records"][_UNICLI_RECORD][field] = "drifted"
+    with pytest.raises(AssertionError, match="approval metadata changed"):
+        _unicli_restore_rows(policy)
+
+
+@pytest.mark.parametrize("path", [_UNICLI_CI, _UNICLI_CONTRACT, _UNICLI_LEDGER])
+@pytest.mark.parametrize("mutation", ["duplicate", "missing", "moved"])
+def test_unicli_structural_checks_decide_for_a_pinned_edit(
+    path: str, mutation: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    actual = _unicli_live_bytes(path)
+    previous, _current = _UNICLI_PINS[path]
+    if path == _UNICLI_LEDGER:
+        predecessor_digest, current_digest = _UNICLI_PINS[_UNICLI_CONTRACT]
+        current_fragment = current_digest.hex().encode("ascii")
+        predecessor_fragment = predecessor_digest.hex().encode("ascii")
+    else:
+        current_fragment, predecessor_fragment = _UNICLI_REVERSALS[path][0]
+    assert actual.count(current_fragment) == 1
+    if mutation == "duplicate":
+        changed = actual.replace(current_fragment, current_fragment * 2, 1)
+    elif mutation == "missing":
+        changed = actual.replace(current_fragment, b"", 1)
+    else:
+        changed = actual.replace(current_fragment, predecessor_fragment, 1)
+        changed += current_fragment
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _unicli_source_predecessor(path, changed)
+    # Pin the edited bytes as current so only the fragment checks decide.
+    monkeypatch.setitem(
+        _UNICLI_PINS, path, (previous, hashlib.sha256(changed).digest())
+    )
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _unicli_source_predecessor(path, changed)
+
+
+# The owner removed Storybook and four idle workflows for v1.1 (2026-12-26).
+# The bound manifest, lock, workflow, checker, contract tests and both ledgers
+# changed with them. This newest restore-only layer gives every older layer the
+# exact previous bytes. Three companion digests are rebound one to one and one
+# reviewed source range moves with its unchanged lines; the number of records,
+# identities and ledger rows does not change.
+_REPOEXTRAS_CI = ".github/workflows/ci.yml"
+_REPOEXTRAS_DOCKERFILE = "frontend.Dockerfile"
+_REPOEXTRAS_LOCK = "frontend/package-lock.json"
+_REPOEXTRAS_MANIFEST = "frontend/package.json"
+_REPOEXTRAS_FRONTEND = "frontend/scripts/frontend-quality-contract.test.mjs"
+_REPOEXTRAS_SCANNER_TEST = "frontend/scripts/i18n-scanner.test.mjs"
+_REPOEXTRAS_POLICY = "quality/security-false-positive-dispositions.json"
+_REPOEXTRAS_LEDGER = "quality/semgrep-dispositions.json"
+_REPOEXTRAS_ORPHANS = "scripts/quality/check_orphans_and_anti_patterns.py"
+_REPOEXTRAS_MTLS = "tests/test_internal_mtls_kind_contract.py"
+_REPOEXTRAS_INVENTORY = "tests/test_quality_inventory.py"
+_REPOEXTRAS_WORKFLOW_CONTRACT = "tests/test_quality_workflow_contract.py"
+# policy record -> rebound companion
+_REPOEXTRAS_RECORDS = {
+    383: _REPOEXTRAS_SCANNER_TEST,
+    427: _REPOEXTRAS_INVENTORY,
+    505: _REPOEXTRAS_WORKFLOW_CONTRACT,
+}
+# path -> (exact predecessor digest, exact current digest)
+_REPOEXTRAS_PINS = {
+    _REPOEXTRAS_CI: (
+        bytes.fromhex(
+            "f3 ac a2 8b 01 29 25 35 8c 11 ee 32 85 dd 46 78"
+            " 1d 0a 52 5d a9 e7 34 26 41 6e ea 69 87 c3 6c 35"
+        ),
+        bytes.fromhex(
+            "25 b2 95 94 bb c8 6a c2 2c 0d 46 d6 6d 53 a8 68"
+            " e3 78 01 ea 74 4f fc fe f5 8c b2 bc c6 13 3b 2c"
+        ),
+    ),
+    _REPOEXTRAS_DOCKERFILE: (
+        bytes.fromhex(
+            "7f ff 69 6b 11 a7 19 b9 9b 96 1b d5 94 8e fb 3a"
+            " 8d 19 4c 6f 50 9d 69 c5 ca 34 ec 6f a0 64 4a 44"
+        ),
+        bytes.fromhex(
+            "41 55 37 2c bd 53 d2 90 a7 57 bf 69 b5 6e 55 c3"
+            " c8 12 76 d6 a3 70 80 17 b2 d6 00 41 61 59 39 14"
+        ),
+    ),
+    _REPOEXTRAS_LOCK: (
+        bytes.fromhex(
+            "a1 d5 56 4f 61 22 b5 9c 5b e3 ac 33 0a 38 24 7c"
+            " b6 0d cd 5d f1 92 7d d4 4d 72 fd e9 4d 47 8d 93"
+        ),
+        bytes.fromhex(
+            "42 e7 c4 a8 f7 1d a4 f3 e1 12 d5 91 6e a6 e5 59"
+            " 1d 3c ce 88 5f 86 a1 91 fb c5 80 1d 13 57 83 c3"
+        ),
+    ),
+    _REPOEXTRAS_MANIFEST: (
+        bytes.fromhex(
+            "25 af a1 a4 50 fc 7c 28 5e 56 8b df 74 ee 04 5b"
+            " 6a c1 45 20 cf b4 2d d5 90 82 e3 4f 0b a6 d5 a0"
+        ),
+        bytes.fromhex(
+            "43 9f 49 b2 e8 45 cd 0c cf ae ec fe c2 0f cc 99"
+            " 15 4c 83 6a 22 ae fa c9 79 89 2a 5b 39 95 8a f4"
+        ),
+    ),
+    _REPOEXTRAS_FRONTEND: (
+        bytes.fromhex(
+            "ec aa f4 33 a3 d8 96 b4 d0 c3 04 91 08 53 92 f0"
+            " 4e 4a eb d3 34 36 70 a6 2e 9e f3 79 a2 b6 4e 18"
+        ),
+        bytes.fromhex(
+            "81 71 91 16 20 64 cd ca ad 66 90 0b 3e 5f 60 e7"
+            " 5a c1 82 67 1c 6d 3e 42 ac 3f ec 20 cd fc 86 5e"
+        ),
+    ),
+    _REPOEXTRAS_SCANNER_TEST: (
+        bytes.fromhex(
+            "f1 7a c9 be 89 b3 8c cd 67 7c 0e 6e 93 c4 1d 05"
+            " 6e 0a ed 23 6b 84 e8 97 d6 f2 fb 38 70 51 a1 da"
+        ),
+        bytes.fromhex(
+            "86 46 7e eb 77 43 61 a3 77 50 96 4a 9d d2 95 4b"
+            " 96 ec 0a 16 4d 1d 77 cc e7 b3 d2 e0 40 02 c5 e4"
+        ),
+    ),
+    _REPOEXTRAS_POLICY: (
+        bytes.fromhex(
+            "4a 06 d4 2d f9 67 84 8a 79 09 02 be 08 02 99 9d"
+            " 39 f9 9d 56 fd 54 e8 98 a5 78 ae d7 f7 29 8e 2e"
+        ),
+        bytes.fromhex(
+            "98 eb 79 88 2c 49 d1 cc 18 b9 8f 3e af 53 be 47"
+            " 88 54 7f c7 12 62 d9 95 78 a3 fc 75 5a 8e d3 74"
+        ),
+    ),
+    _REPOEXTRAS_LEDGER: (
+        bytes.fromhex(
+            "a7 1e 4d b0 0b 76 f3 52 3d 5b 3b 30 ec e4 b0 9a"
+            " a3 97 17 07 a3 f4 29 f3 c0 ed fa 1f 50 0f 15 21"
+        ),
+        bytes.fromhex(
+            "30 43 46 2c da f3 89 d4 8e 8a 0e e2 53 10 db c8"
+            " 2e 04 d4 af a6 d1 7d 88 1c 45 eb 8d d1 a4 8d c5"
+        ),
+    ),
+    _REPOEXTRAS_ORPHANS: (
+        bytes.fromhex(
+            "8a 57 45 e0 c3 be b8 e0 ea f3 3e ce 42 3d da a9"
+            " f4 e9 fa 23 a2 65 f8 89 ee 98 34 65 e6 f4 82 f9"
+        ),
+        bytes.fromhex(
+            "6f 29 54 37 f7 f8 28 f3 c6 83 fb f0 ea 2d d5 ad"
+            " b8 b6 2e 39 c7 7e 47 7e fb 0d 10 00 ad a3 60 ab"
+        ),
+    ),
+    _REPOEXTRAS_MTLS: (
+        bytes.fromhex(
+            "36 cf f3 7c 89 7b b4 80 39 aa 0d e0 d1 d5 15 84"
+            " 28 69 24 50 60 f0 c1 88 23 62 b1 be 55 71 3a bb"
+        ),
+        bytes.fromhex(
+            "6e e6 84 75 48 47 13 ed 06 4b 50 45 40 81 51 e1"
+            " 44 a1 89 64 3b 23 56 ed 13 ca 41 44 dd 12 17 0a"
+        ),
+    ),
+    _REPOEXTRAS_INVENTORY: (
+        bytes.fromhex(
+            "18 f6 5d b9 13 3f b1 21 f2 b3 30 ce 7a 5a 84 5a"
+            " a4 13 64 97 f6 75 c0 2a 5c a1 69 6e 04 73 2a f9"
+        ),
+        bytes.fromhex(
+            "1a 0b 2c 04 93 3a a3 dc 8a 15 b8 9e 15 eb 7e 52"
+            " 10 ec fe 30 ea 45 09 26 fa 7d 3a 74 61 3e 85 49"
+        ),
+    ),
+    _REPOEXTRAS_WORKFLOW_CONTRACT: (
+        bytes.fromhex(
+            "46 59 4c 8d 9d 3a 5f d7 df 28 c7 ca fc 00 96 8a"
+            " e4 5b 30 68 33 91 b3 94 b6 39 ee cf d2 69 7b 39"
+        ),
+        bytes.fromhex(
+            "e4 d6 6b cf ab 4c 64 e2 ee ee 5f e9 88 14 66 79"
+            " 97 45 24 11 b7 5a 3e 07 3c db c8 a5 d4 47 e9 11"
+        ),
+    ),
+}
+# path -> zlib-compressed JSON of [start line, live line count, previous lines]
+_REPOEXTRAS_HUNKS = {
+    _REPOEXTRAS_CI: bytes.fromhex(
+        "78 da 65 cd 41 0a c2 30 10 85 e1 ab d4 2e 4b 68 45 30 60 af 92 86 21 26"
+        " 63 09 0d 33 25 33 5d e4 f6 56 57 82 6f f1 af 3e 78 ce 59 fb 30 57 e3 fa"
+        " ee 67 97 31 ac 48 2a 93 6c b9 14 99 86 a1 f7 de b8 db dd da 3f ab 28 27"
+        " fc 14 12 ee 48 09 29 36 08 47 ca 0a 91 49 6b 88 3a ee 6d 9e bf 44 94 6b"
+        " 7b 32 6f 20 18 8f 9a b5 c1 ab 30 57 08 94 20 94 bc 12 26 28 1c b7 6e 59"
+        " ce 4f ff 06 82 7d 34 50"
+    ),
+    _REPOEXTRAS_DOCKERFILE: bytes.fromhex(
+        "78 da 8b 8e 36 34 36 d5 31 d4 89 56 52 56 c8 cb"
+        " 2f 51 28 ce c8 2c 50 08 2e c9 2f aa 4c ca cf cf"
+        " 56 d0 57 08 cb 2c 49 85 52 c5 25 40 46 40 4e 62"
+        " 65 79 51 66 7a 06 88 93 5a 92 ac a7 a0 51 67 66"
+        " a0 90 92 5a e6 92 5a 90 9a 97 92 9a 97 9c 99 5a"
+        " ac a9 a7 14 1b ab 13 6d 64 64 04 35 bb ac 58 21"
+        " ad 34 27 07 a8 ae a0 58 41 a3 38 b1 2c b5 18 61"
+        " 8d 3e c2 50 7d 88 45 fa 20 93 c1 86 c4 02 00 6a"
+        " d3 35 0c"
+    ),
+    _REPOEXTRAS_LOCK: bytes.fromhex(
+        "78 da ed bd 69 93 e2 4a 92 2e fc 57 da fa e3 d5"
+        " a1 d0 be 5c b3 19 bb 42 20 d0 82 90 00 b1 f5 74"
+        " 8f 69 97 40 1b da d1 7b e7 fe f6 57 40 2e 64 26"
+        " 99 09 e4 52 a7 4e 57 7d a8 14 a0 08 97 c2 9f f0"
+        " f0 f0 f0 e5 1f ff 20 88 3f c0 3f fe f1 f7 bf dd"
+        " fd fb af bf ff 1f c3 4d a2 40 cb 3c a3 65 44 41"
+        " 3b cd a2 64 a7 47 d1 e6 bf fe fe bf 9b 5f ff 85"
+        " fd c0 7f 40 ff f5 f7 3f fe fe cf 7f fe f1 0f 12"
+        " 7b de f8 e1 f6 b6 66 9a 51 d8 d2 20 68 77 d7 12"
+        " 02 9b a6 d4 be e9 1f 6f b5 30 23 23 bd ae 45 14"
+        " ea 91 96 98 5e e8 5c d7 ae f0 32 2b cd 2e 6d 93"
+        " 58 9a 91 1d da bc 68 b1 1f 0a 0a fe 03 fa e3 1f"
+        " fb 2b 08 c2 1e 2e e1 e7 03 64 a5 be 17 66 ad d8"
+        " cf 1d 2f 6c 3d 1f dc a7 5d 42 e8 73 de bc 7d 3f"
+        " 41 12 d0 43 83 ff fa 7b 18 99 d6 7f 07 91 99 fb"
+        " 56 da 7e 8b ab ff df c3 2b ff d7 df 0b 2b 49 bd"
+        " 28 3c f6 ff c0 eb c7 df 13 2b 8d fc c2 32 8f 37"
+        " b8 59 16 a7 ff bb dd 8c 8d e3 a5 59 b2 fb 11 c6"
+        " c1 3a fd 11 25 ce ab 04 db ad c7 eb d6 81 c0 8f"
+        " cc a9 9f 12 69 46 c8 72 12 2f bb 43 4e ea 6a 18"
+        " 04 b7 b0 61 1a 0b 23 df b5 f4 0d bd 8d 65 d1 dc"
+        " f6 03 6a 62 8e 2c 07 f4 8c 5d 41 e1 c1 6c 4b 32"
+        " d9 3a de 32 5b 21 98 cd b0 08 98 4f 2b cf 34 26"
+        " bb 85 e1 48 b8 2a 4c aa e5 b6 c7 c2 33 d2 ee ee"
+        " a8 40 cd 21 96 a0 ff e3 3f 9e d2 36 ad 62 4f 35"
+        " 4b 72 eb f4 6b df 33 ac 30 bd 63 fd 90 9b 3e 6f"
+        " 14 5b a1 69 85 86 67 a5 4f 47 f4 00 a2 d0 8a 8c"
+        " 28 b4 ad 2c f3 8e 30 ba 67 df 0f f0 07 f8 1c 72"
+        " 0f e3 76 7f 13 f9 03 82 9f b2 61 7f db 3a 6d 7a"
+        " f4 fc 7b 30 ee c7 f1 45 57 0d 4b bc b8 a5 85 a9"
+        " 77 77 17 71 bc eb e1 a6 ff 39 7d 09 2b 6c 20 79"
+        " ee f9 f7 40 3a 76 f0 9f ff 01 83 c7 67 3e df 45"
+        " 6c 59 49 f7 cd b1 78 8e e0 43 77 2d f0 6f ff f7"
+        " ff fe 6d 8f e6 e6 f1 4e 2e 1f bf 87 4f 3f 20 a7"
+        " 1f d0 d3 0f d8 e9 07 fc f1 03 74 4a 05 3a 76 7d"
+        " fa 0e 77 57 ff 73 37 8f 28 0c 3a 99 78 37 62 22"
+        " 8a b3 66 22 69 fe b9 96 6f e3 25 6b 64 84 7e 37"
+        " 3e f0 fe 05 cf 3f ea 1f 67 e7 b9 15 84 5a ec b5"
+        " 4b 2d f5 5a 99 db a0 cd 4c df 9c e3 50 33 b6 f0"
+        " ad 73 fc 0c b1 66 7e 9f 7e 6c 1d fa bf 74 8a 1b"
+        " 14 b6 1d 2d 36 03 73 67 4a 82 9b 1a 9d a9 a5 6f"
+        " 7b 0c c4 cc e8 55 bc db 8e ec 99 dd a9 15 68 eb"
+        " d4 3b 1f 71 6c cb 37 d5 35 e7 38 5d 9d 5b 39 5d"
+        " 21 1d 88 4e 98 0e 01 cf 19 10 53 be 6d d1 5a aa"
+        " cd f2 e1 dd 14 3f 48 54 10 82 e0 57 45 e4 3a 4a"
+        " dd 32 8a f6 0b 49 7b 2f e7 ef a5 f4 51 f2 37 eb"
+        " 92 63 85 ad 6c 17 5b a9 d1 cc ab ec cd 61 05 7f"
+        " 10 4f e7 e3 35 c3 7a e5 83 34 43 7e c1 5d ad c3"
+        " 23 5d ca 89 6d 91 4e 7b 65 8f b5 6c d7 f4 92 fe"
+        " 48 0e 73 6a 1e e3 8c 6b 73 e5 0e 36 3b cc 38 ef"
+        " 4d 55 24 ef 01 a8 c1 00 32 1b 55 c3 89 e7 f5 dc"
+        " 6a 83 fa 23 3f a7 11 d4 a2 c7 03 1a 1c 55 db b4"
+        " a7 2e bb db f1 d0 b1 94 6f 10 b6 8e 1f dd cf 1d"
+        " a8 11 14 2f 05 e7 1b dc 3c cc b7 c3 74 b8 55 bc"
+        " 3d ef ef 3f ff e3 6f 68 23 af aa e7 0f 71 a2 46"
+        " ec 1f f2 28 99 d0 87 2b ec e1 0a 7f b8 22 1e ae"
+        " c8 6b 44 f0 d0 ca b4 f7 9e f3 f4 b7 73 a2 eb e4"
+        " e7 ff 79 4d 68 42 20 89 52 af 4e ad c0 ac 5a eb"
+        " f4 71 f1 7b 75 de 20 8d 70 be 59 e5 38 a5 d2 4c"
+        " 8a 23 a7 0f 3d 5e 0a 7b 1b 00 12 41 54 1c 75 b6"
+        " ec d2 59 8f 51 70 3b 6c 7b 29 84 f5 37 bd 01 05"
+        " 84 2b 79 88 0c 27 e0 d8 a8 66 db 68 6a 6b e5 a0"
+        " e8 fa 13 66 40 f0 fa d0 a5 87 78 ce 23 70 81 58"
+        " 0b b1 10 03 b1 58 f7 73 42 9e 2a e5 77 e8 18 07"
+        " 8e b6 9b 11 78 00 f2 1b 20 b1 f3 f0 5e 5d 7e 89"
+        " 8b 63 07 51 43 cd 88 7c df 32 32 af b0 9e e3 37"
+        " 4f fc a7 ec 78 7a fb 8f bd ca 97 87 9e ed ed d9"
+        " 76 eb 64 ba 7b a7 13 8d e9 3f ff 03 c2 cf ce e7"
+        " d3 9f 5f 47 28 05 3d aa e3 af 2e a0 67 95 b5 37"
+        " 96 4f f0 76 39 ff 82 d4 03 68 0f dd 5e 0a da 8d"
+        " 6f 4c a2 88 71 17 8b 51 cd 05 c0 a4 87 71 dc 84"
+        " a3 43 44 5f d6 4b 5b 5e eb 0b a2 4b 0c a2 ed 4a"
+        " 24 d1 88 b6 9d 71 cf 9a 38 58 31 e1 b4 09 3b 00"
+        " ba 5a bf ae 0b 2e 98 ee e6 16 34 da 25 3c 4e 14"
+        " de 06 bd 5d 31 3e 0e 36 84 13 a7 4a d4 bb 7a 4b"
+        " 54 19 ad 58 4b 52 2b 69 eb de 01 9d ad 46 8f 08"
+        " 10 78 ff c7 7b 67 ad 85 e0 0f ac b6 6f 53 6e 58"
+        " 72 e6 db d6 1d cd 4b 59 34 c5 85 59 97 48 5c b1"
+        " 66 fd b2 3f 5e 0c c3 4a 65 ed 0d b3 ea 92 ec 20"
+        " d4 29 9c 2c 67 8b 39 14 2c 6a 67 cc 1a d8 58 5a"
+        " 8c 3a 4b 38 90 e5 ee 8a 20 2a 4c 0c 09 dc cf c4"
+        " a1 93 c9 0e 68 8c 36 2a 24 4d 92 de 8b e5 d4 88"
+        " f3 3d d5 7f 3c 99 1f c7 a7 3e 99 16 ff fc b0 28"
+        " ba 5d b5 bd d7 18 8d 28 b1 ee 27 10 f5 54 ff 3c"
+        " bd 2d c9 c3 cc 0b de bc 73 7f 5f 2b 49 f7 4a 67"
+        " d0 7a 72 ff bf f6 72 1f fd c0 6e e7 5f cd 66 07"
+        " a2 8e 8b 6e b3 f3 81 f7 fb b0 ab 74 f1 77 90 75"
+        " 56 71 bf 1f 99 37 24 0e f5 61 85 7d 4f a4 01 f6"
+        " fe 4f eb d0 df a5 38 56 19 60 e5 0e 90 45 66 d4"
+        " ca d2 6e 14 3d c4 97 7a 1b 73 de 8e 51 33 e5 a1"
+        " e6 3d 65 62 40 02 89 ab 45 c8 74 3a 1d 8e 20 7a"
+        " ba 6d a3 5d 93 f3 60 64 91 f7 23 76 09 30 35 c8"
+        " 07 8c 6e ce 7c d0 ad a9 f5 ca f8 9c 3d f8 c7 41"
+        " f9 7c cf 74 dc 1c bd 50 20 3f b4 3d bb 05 12 27"
+        " a8 fe 52 54 dc d1 d9 2f 42 c7 ab eb b0 81 a8 28"
+        " 30 e4 e6 03 2e b0 76 39 54 86 c1 6c e7 b8 d8 dc"
+        " 77 ec 65 37 db d9 e0 86 a4 75 d1 1d b2 d5 c8 8b"
+        " 3d d7 c6 c3 64 ce a0 e9 8e 0b da 93 b2 67 59 06"
+        " 18 48 13 cd f6 3c 29 1c f2 a5 5e 6b 6d 2e c5 c5"
+        " f2 27 63 e3 db 99 7d d5 c6 1d fa e2 8d fb c5 7a"
+        " 73 3e e5 38 62 b4 64 81 f6 b0 79 97 61 62 70 a3"
+        " 65 8c ed 46 d9 64 28 76 e6 13 2e 12 e5 d8 70 4a"
+        " 2f 8e 3c 41 f7 3d 7c 83 c0 70 66 44 6c 5a 45 1c"
+        " 57 c9 dd ed 1c 84 26 4a 9f 76 36 11 da ab 57 1e"
+        " dc 91 0a f8 cf c8 fb 83 6e 83 e0 18 f2 be 22 f9"
+        " 9a 29 fc 75 8e be 30 41 5f c3 d2 73 e4 1a 9e 3e"
+        " 7e 68 1d fb bf 94 a5 35 10 2a 3c b8 63 b8 71 54"
+        " 18 ae e5 ef ea 46 af 84 c6 56 be e6 41 d6 9c 1a"
+        " 34 62 0d 77 75 87 a8 87 40 bd d2 55 03 19 8d 70"
+        " 69 db 1d 9a bb a5 e4 36 0f 62 48 ba 3b 1b 60 40"
+        " a9 c1 bc 89 12 e0 c0 1a 85 c5 77 58 00 4e 46 62"
+        " 6f 0c d0 fc 87 93 8b 33 d6 56 ad b2 5a 8f ca 48"
+        " b3 05 87 7f f2 ae e9 c4 40 fa 59 36 d6 7b 5c 5d"
+        " 2e b8 5e 3b 93 f9 26 e8 ee c9 3d 40 77 ff e1 4a"
+        " e8 12 a3 4d b7 31 a0 e7 03 92 51 bb 63 35 4b 67"
+        " 08 da dd 40 45 8a 67 8e de 57 da a5 aa 70 fd a9"
+        " 95 cc b0 12 05 20 c2 07 b0 84 5c b9 f9 64 63 98"
+        " b3 81 1b 55 ae 9d 46 a6 dc 77 3b 40 05 4b c1 06"
+        " 1b 8f e8 2d ef 7c 07 74 9f db 49 ee ed 43 6f 9c"
+        " 4b 79 cd 16 32 3d d9 f4 c3 ef 9e 61 99 51 d0 4a"
+        " 5d 2f 78 8d 75 cf 76 d5 ff 82 f0 1f e4 bd 5d fe"
+        " d1 0a 05 91 8f 97 d4 b9 67 7c 20 f6 b1 6e b2 b4"
+        " 65 5a cd 88 65 4f 0d 1b cf 66 56 78 34 7e 3e dc"
+        " 83 fc c0 7e f5 69 fc d2 fc 71 eb 10 be 2f 10 ae"
+        " b7 20 3e 7f ba 8f da 10 2f 13 44 4f 8f 7a bf 49"
+        " 1c 3d 12 7d 10 4a 8f 5f 5d 29 9a 9a b3 09 d1 e3"
+        " 59 47 44 9d 54 d7 43 61 35 16 da b3 dd 56 57 94"
+        " 0a 1a 53 e8 44 1a 17 fe 12 e0 22 6c 87 63 0c df"
+        " dd d2 b5 6c d7 04 b6 58 1a a4 67 e2 ce 72 04 d0"
+        " 43 c0 6d cc f1 2a 63 4b 76 ea f1 5d 64 d3 fb 1c"
+        " 45 e9 df 77 79 7b 74 04 f8 26 44 1d 09 3e a0 e9"
+        " f8 f1 4a 24 89 40 7f a0 80 0a 3f ce 3c d0 d0 db"
+        " ea 82 b3 d4 d0 73 73 7b cb 00 75 06 ac 8c ae 37"
+        " 41 86 d1 80 89 53 58 98 b0 33 10 ed f1 68 b2 e8"
+        " 74 4b b4 c6 b7 f2 58 5f 01 8c 39 06 6a 1c f2 33"
+        " cc 5d 80 08 ad cd 96 ce 9f 4d 3f 7b 7b a1 fb c5"
+        " 05 fc 1d 0c f4 24 2a 9b 3d e2 83 0a fa e4 14 e8"
+        " c5 80 3c 6d d4 1c fa 69 bb 32 f1 1c 37 bb ac fd"
+        " eb 2e 24 cf cf a7 d2 57 7b fc d0 ba f1 f2 a5 af"
+        " 59 3a ae 19 8c db fb 3d 27 10 be 66 59 d3 73 cf"
+        " 37 9b 27 bf 3f 10 fc 72 01 74 4a 70 6f db 3e f9"
+        " 78 a5 00 5a e5 d0 cc 61 29 99 b1 3b 82 36 c6 75"
+        " 6c 38 52 42 a7 6b 70 93 54 d3 ba ed 32 c8 bb 53"
+        " 56 9c ca 34 2c e9 90 84 ae 6d 67 83 9b 60 57 d0"
+        " e8 78 3e c1 15 85 18 18 ae 5b 8d 7b bb c8 40 ad"
+        " 66 71 83 3a 14 e0 7f 87 3f ce 2b 1a e5 5f 73 d3"
+        " f7 ea b9 f3 95 67 cc 97 43 fa 51 a8 bf e1 58 f6"
+        " 81 53 b3 e7 94 1a 14 1f 2f 5a d8 35 a7 66 ac 31"
+        " da ca f4 82 66 64 90 43 22 be 5d a6 78 3b 49 e4"
+        " 29 35 ef bb 79 73 52 c8 38 64 17 84 35 6a 59 89"
+        " 11 d8 ed 51 35 07 68 14 8d 39 e3 7e 11 28 20 65"
+        " 7b 73 39 df 6c 39 72 45 f7 22 a5 67 ce 55 61 a8"
+        " 98 b7 db 37 2e 1f df 87 75 f0 d5 e1 85 9f 3b 83"
+        " dd 36 bc 07 42 cd e8 1e fe b6 0e 9d 5e 3c b8 95"
+        " 4b 15 cb 78 41 e9 ca 96 b5 06 63 6f 49 ba 30 1d"
+        " 5b e3 7e b7 1e 37 36 c1 92 2f a5 55 9b e6 c6 db"
+        " 70 37 12 06 d5 58 10 81 1d 6b 01 46 d6 db cc f8"
+        " 20 8f b3 71 8f ca a1 41 12 92 ab 95 34 d8 d9 5d"
+        " 41 90 3e 47 39 79 7f 2a dd b4 e3 ba 65 a6 5c 70"
+        " bc fc 49 52 ff d9 e9 f2 55 72 9e 1e 15 98 5a f2"
+        " 49 0e 66 ac d6 f5 03 75 66 4d b0 8c 1d 82 5e 40"
+        " 8a ce 1c a0 f4 44 b1 86 ee 86 4e 12 b7 c0 80 c0"
+        " 8d 2d 6c e9 e1 1a 3c 84 d8 85 00 4e 59 10 df b9"
+        " b5 2d 4d c7 db 34 01 02 bc 8f 41 93 fa cf ac 68"
+        " 5e 69 25 b9 f3 25 ba eb 9c 3c 67 82 f9 80 cf d1"
+        " bf 9f b5 e2 b4 a7 8f 9b 8f fe 3c 86 ac cb 56 e8"
+        " b3 1e 64 d4 de 83 ec 67 59 6b de e7 ce ed bd 7d"
+        " ae 1f da 45 f2 f6 c9 c4 fe 1e c1 fb 40 f2 41 02"
+        " df 7f 71 a5 28 36 22 51 2c c7 78 73 ac 62 ed 06"
+        " ea c2 ef 69 13 b1 c8 76 a3 fe 74 b8 99 26 64 8a"
+        " 4f 20 39 6b 4b 9c 29 ad fb b3 0d ac 49 02 1a 88"
+        " d2 1a a3 a1 a5 4c a9 5d 20 5d 01 65 7b e8 8c 01"
+        " de b1 03 7e 3c 9b 06 42 41 39 ff 56 d6 a3 df 72"
+        " ea 57 b3 16 7f ae fc b9 5d 6e 7c db 16 fd 91 dc"
+        " 83 bc b8 61 7b 6e 8e 63 3a a4 ca 4d bc db 94 cb"
+        " 75 87 6c 4f 9c b2 df ef c1 eb 1d 0a 25 ea c8 53"
+        " 73 19 66 07 29 12 8c 2b 3b c3 f8 bc 0b 6c 89 d9"
+        " b6 8b db d8 22 4b 46 6b b9 ab 03 c8 82 61 62 c2"
+        " 35 fb 89 ab fb f4 68 98 ac bf 25 5c e6 06 3f fc"
+        " 43 24 09 71 66 8e 26 8d 00 c9 e3 f6 b1 87 3c f3"
+        " fc f4 44 09 7c eb a8 ec b9 61 e6 35 15 f0 9c 3a"
+        " ff da bd 56 10 6b 99 fb 10 d9 73 f6 24 2b d0 9c"
+        " 26 64 6a 1f b9 f3 18 ce 76 2e b6 e7 72 d5 f3 00"
+        " c0 87 ae 1a 37 36 f2 e5 11 db de 0d d5 73 5a fb"
+        " c7 4b ff 4a 47 e1 7f 1d ed ef b3 ec 38 3f 29 56"
+        " e0 e0 37 83 91 10 f1 6a 88 c0 51 ae eb 9a 6e f9"
+        " ff fd df ef 7a 41 12 3f 1a e7 4c ec 56 59 fb 82"
+        " d6 de 12 fa f8 a9 75 ec fd e2 58 99 48 89 93 55"
+        " 51 63 a5 c2 f2 e5 b0 bb b5 52 6b bc 98 17 48 b2"
+        " 1d 16 ae 13 eb 0b d6 9e ed e6 ae 5e 51 0b 94 90"
+        " 47 1c 8d 7b 6d c0 5c 58 76 2f 58 09 11 ed 8c b4"
+        " a9 a9 71 8e 34 19 6e 87 9c 8a 43 bb f1 ae fe 16"
+        " 49 7b 78 e7 f6 d1 45 ed 21 44 b0 79 75 e2 85 94"
+        " 3b de 79 18 b7 b7 6f 7c 32 b4 8d 6c b2 12 ad 41"
+        " fe b1 cd ff 7a fb ee ac 91 8f be 76 0f ec f7 6e"
+        " 4e b4 3d 20 1e 6f be 7c 61 7f c9 fd a7 bf 1f df"
+        " b5 71 79 8a 1b f9 7f 94 c4 ad c7 31 7a 0b 92 d4"
+        " 0f e8 66 4c be 4e b5 01 e7 b9 af 5b 77 04 2f 85"
+        " 29 03 b3 b9 16 2b b0 e0 42 a3 70 36 a0 23 d1 c3"
+        " 92 2e d2 ef f0 24 33 d2 29 05 07 a9 29 3e e8 c5"
+        " e2 56 eb d0 11 86 83 72 57 c6 46 55 a7 87 99 0c"
+        " d7 76 9b a0 c8 61 67 d4 06 74 46 5d aa d8 64 05"
+        " 90 2b 7f 06 7c ce d1 f3 45 a1 a7 7b dd 07 fc 32"
+        " 3e 17 9a ef 99 7b a8 b6 bc fd d1 c0 3e 74 e5 02"
+        " 76 13 9f c2 ed 73 b4 1f 99 7e ee d7 23 ef 89 8b"
+        " 25 94 e5 56 fd cd 78 8d 61 6e db b6 c9 de 50 e3"
+        " 01 63 e9 ee 34 c1 1f 70 d5 76 d9 0d 71 12 2e 95"
+        " 2e 31 96 62 4a cd d7 23 25 1d 44 0e 9c 4f c0 04"
+        " 2e ea 04 8d e7 40 ba b0 29 50 b2 2c 6d b7 36 24"
+        " 6d 81 d8 ac f3 cb b3 fe bb 26 f5 c3 34 be 6d e2"
+        " 8e 63 61 be f3 1a 8e c8 24 94 95 d9 84 71 82 1e"
+        " 08 7b 2a 38 0e 65 63 0b 75 25 4c ef f4 f4 58 b5"
+        " e4 46 41 a7 14 a4 5c 34 5e 00 21 c3 27 89 b6 93"
+        " e3 68 e5 59 5b d6 45 ea dd 4a d9 36 ad 05 d0 e9"
+        " 1b c6 f8 1b d7 97 67 ab c6 71 3c cf 6b 24 fa d1"
+        " 85 eb 69 37 a7 eb 53 73 c3 91 ad 77 42 f0 c7 3a"
+        " fd 50 3c 3b 7e ad f5 fe 32 64 3d bc f2 d7 02 eb"
+        " f8 30 ad e3 df 6b 61 d5 5e 08 b1 d0 d5 36 62 bb"
+        " 2d ae 70 5c df 42 8b 74 35 4a cb 7c 6b 71 d8 70"
+        " b5 95 c5 6e 0e 91 11 b2 30 9b 78 23 5b e2 09 dd"
+        " 94 b3 da 09 0d 74 25 4d 00 bd d3 1f cc 40 96 ef"
+        " 93 eb b5 4e 4e 4a 83 41 42 69 a6 28 df 07 ab d7"
+        " 16 e8 53 94 fd f1 46 c3 d7 24 fe 7d 7b e2 83 c0"
+        " fa 88 c8 7a a2 38 bd 85 a1 0f c4 bd 9d 27 f8 a8"
+        " 09 3f 7c d5 3a d2 b9 38 16 c0 66 4d 78 e1 51 f0"
+        " 88 9e c9 cb 74 07 c8 68 48 b4 55 c2 c2 49 db aa"
+        " 40 a0 67 91 ce a4 4f 09 0b c2 8a 9a a0 61 66 ee"
+        " 29 68 6a 56 9b ac 30 7d 50 1f c9 79 bc c8 66 bc"
+        " bc 84 a8 7a 83 f7 ca f9 56 55 48 df f9 59 e2 0a"
+        " fc 0c 2e fe 56 30 ff fa 0a e6 45 cc fe ad 65 fe"
+        " 65 b5 cc b7 f9 ff 5b 21 f8 ad 10 7c 04 5d a7 b6"
+        " 91 37 20 84 ee 03 9e 3f 41 1d b8 27 f7 a8 0d dc"
+        " 7f d3 3a 10 b9 14 52 6e 5b 52 b5 c9 ae 8f f5 76"
+        " 55 87 8b c9 e5 b8 8a d0 f1 d0 82 db 5b c5 29 76"
+        " 51 39 2e 67 c3 da 5d ba 1d 66 24 e9 73 52 56 53"
+        " 07 f5 37 ec 30 71 9d 95 ab 5a 58 8d 88 c8 d0 6b"
+        " 80 57 ec f8 36 a3 c9 1a 4c 93 3f cf 34 76 c6 0e"
+        " ff e9 4a c3 c3 d0 ff d6 19 fe f2 3a c3 25 bc fe"
+        " ad 32 fc 65 55 86 37 d9 ff db 38 f5 db 38 f5 75"
+        " 0b c9 6f 7d f4 b7 3e fa 21 d1 75 72 fc f6 16 84"
+        " c8 4f b2 4f dd d3 3b 51 48 ef be 69 1d a9 5c 0a"
+        " 2a 52 2e 8c 85 4d 80 ce b4 bb ea 38 19 15 67 15"
+        " 4f 5a 7e c7 ea ac 0d 71 44 1b a3 2c 1a b5 03 99"
+        " 5f 67 6b 0f 6a 22 e4 fa fa c0 09 08 22 0a a0 7e"
+        " 92 ca 55 ea f5 80 7c c1 c5 d2 44 c0 51 75 a9 71"
+        " a5 b2 30 51 e5 a7 c9 2b f2 a9 e7 f0 4d 3c fc ad"
+        " 69 fe 1b 68 9a 17 f0 fa b7 a6 f9 d7 d5 34 df 62"
+        " ff 6f 5d e0 b7 2e f0 2a b8 ee 1c b7 30 ec b6 8c"
+        " d8 97 a1 b4 71 63 dc 0f 8c f5 4e 9a 47 f0 76 ef"
+        " da a7 74 1a 14 de 5f b6 0e dd 5e 0a 43 6b c4 0d"
+        " 6a 46 9d 0c 88 c9 d0 8e c2 61 1f 12 53 06 b6 c9"
+        " a2 ea b0 99 1b e1 52 bf 53 87 02 0a 8d 49 74 59"
+        " cb 79 31 e9 d4 89 db 8b 53 04 e1 52 c5 1b cd 29"
+        " 60 26 e2 92 42 75 f5 b5 c2 d7 e1 a6 3d 41 f3 f1"
+        " 69 82 6a 8c c2 d1 77 5c e4 ee 72 bc be 11 fd d7"
+        " a4 2d fc a0 19 b0 a1 d1 8c d1 3e 1b cd b1 b7 8b"
+        " f3 5c a2 a4 6c e5 7c 56 88 51 2a 4d e5 99 6b 87"
+        " 5c 8c 34 a9 ce 10 0d 75 d0 8e 66 12 4b 66 8b 6d"
+        " 70 b4 8b e6 84 54 76 13 3a ca bc 8d 02 60 40 ba"
+        " ce d4 a2 13 54 cc d0 d7 23 c4 9c 89 00 03 9b 32"
+        " 98 cc 07 1f 88 15 7b 06 63 1c 84 c8 f7 f3 76 dd"
+        " 3b 98 3f f8 cd be 95 82 ad f1 e2 fc d8 48 df dd"
+        " 7f f0 f4 3e 5c b5 8e bd 5e 1c 9d 87 4e a6 c1 68"
+        " 21 bb 43 35 1b 0c 80 09 be 0b 9c 1e dc f7 3a 8d"
+        " 33 a1 8d 46 d3 c2 50 56 43 63 50 47 9b 7c 2a ce"
+        " 96 f5 62 da 21 b3 6c 6d 38 d5 68 d6 44 62 c3 7e"
+        " bf ec 99 f5 0a 6c 56 c3 b1 ae 5b 56 a1 ac 21 55"
+        " f9 60 f2 57 9c 24 5e cf 05 7d 17 b3 6f 55 b1 f5"
+        " 6e 32 68 f8 76 7b f6 13 32 cd f0 1e 2f 5a 87 3e"
+        " 2f 1d 5c 2e 02 77 bb d1 38 ec e0 a9 b7 61 fd 8c"
+        " 54 e6 98 40 a4 fe 12 1d ad b7 d2 82 5a 07 bc 02"
+        " c2 4a d7 d4 48 7f 37 c4 3b 58 24 39 b3 79 34 89"
+        " 04 59 33 c8 f6 c6 09 19 b5 ce 07 8a 90 4c c4 2c"
+        " 6f e7 a3 ed b6 c9 4e f0 7d e9 a0 0d 57 f3 1e dc"
+        " 84 e1 33 fe ee 77 83 94 c6 bb 57 46 fc f4 ae 13"
+        " f7 f9 b3 f7 3d a3 f6 32 93 93 17 ee 12 cd 6b 52"
+        " e7 94 1f 8a bc bf c4 77 fc 3e 83 c3 e5 fa d2 53"
+        " bc 9c fd 2d 4e 9a 54 cd bb 96 1d 25 4d 81 8e 2f"
+        " 47 ee 13 6a 7b fb dc e9 e7 2b 71 3c 93 56 de 86"
+        " e4 66 63 7e 3c 4d 28 bb f2 bd 6c 28 58 bc b5 60"
+        " 59 56 02 79 ad 43 c9 03 b9 af 90 92 a0 e8 fd d8"
+        " 5e fb d3 8a aa 47 e8 d8 b2 25 d2 89 09 6b bb 96"
+        " 76 64 b8 13 10 69 15 74 ea 91 6c 71 55 f6 2d a9"
+        " 1a 7e 75 c8 dc cd ac 2f 05 4a 43 63 5f 55 27 de"
+        " 5d 07 8a 82 b6 b5 94 19 59 38 cd 09 04 e8 c9 98"
+        " da 85 20 da 40 53 4f 52 25 9e f2 da 94 bc 42 24"
+        " a1 02 89 b4 8f a7 6a 65 69 0e 24 ce 4d 29 19 ce"
+        " 2d 41 58 76 44 bf ce 05 a0 1f e2 d8 d2 c4 c2 9d"
+        " 88 9b 29 10 96 df 04 8a 07 89 75 c8 4e 83 fc 3a"
+        " 80 78 10 a2 5f 0a 89 03 95 06 14 87 bf d7 c1 c2"
+        " ee c0 33 90 67 13 65 32 4c 99 88 1a 78 93 2d d2"
+        " ab 63 b3 40 bd a5 b6 18 f7 a1 49 45 5a e6 02 19"
+        " 96 95 bd 93 42 12 09 04 af 5f 8f 8c 01 c0 6e aa"
+        " 0c 1d 0e aa 04 d9 a1 b0 ad 78 50 64 d1 5c b8 75"
+        " 16 b0 f2 2d 06 fd d7 a4 f4 2b cb 95 1f e5 f1 63"
+        " 11 0e e8 e5 0d bf ac f0 79 f6 e0 6f ee 14 6e 35"
+        " cf 9e d0 d8 ef e9 1f 3f 1d 76 0c 17 9b 63 a3 18"
+        " 0d d3 e9 18 25 c6 78 0c 16 43 55 8d 96 7e 5b 03"
+        " fc b5 c8 ce 32 df d6 16 1b 51 09 b6 b6 38 86 b6"
+        " 83 40 83 dc f6 2e 5d 6e 50 b7 b7 58 91 24 a8 db"
+        " 30 b3 74 a6 e9 a6 98 6a 6d 0b a2 f0 99 89 99 5d"
+        " 65 f1 8d 56 39 08 7d fd 8c e6 a8 0a 53 27 15 f6"
+        " 5e 65 66 69 e9 4d 08 5e d6 8c 60 63 f6 b2 c2 e2"
+        " 9d 6d c7 07 6a a4 3c a7 b4 d7 8c c3 a2 05 5d 53"
+        " 25 05 d7 24 8a 6a 04 3e 85 0d 3c 6a 92 73 1b 28"
+        " 62 48 d2 a7 22 d0 09 2a 11 0a fb f3 b9 d2 de 34"
+        " 1a 03 34 f0 9c 26 5b 70 a4 45 d3 45 bc cb 98 35"
+        " ce 35 46 99 1d d3 2b 69 6a c3 42 a5 57 a5 d3 bc"
+        " c0 8c 75 ea 84 ce 07 f7 1c 24 8a bf 1a 5c 76 af"
+        " 99 be 91 90 08 d9 2f 22 37 0d e9 be f3 7d 32 fd"
+        " e6 4f eb d0 cf a5 c3 88 d6 92 6b f2 dd b6 37 5a"
+        " 4f 06 20 0d 62 96 06 08 16 3e 54 b1 20 88 15 43"
+        " 57 d2 c9 68 e3 98 9a 3a e4 a9 7a ea 77 a7 dd 76"
+        " 7f e9 97 91 1b 70 3d 38 07 1d ad 1a 2c bd d9 a0"
+        " 17 42 6c 49 05 ab f6 26 e3 e7 ce 77 2c c0 5a da"
+        " 58 af f6 61 7f 2d 2b 49 ee 83 bb 0e c2 11 7a b9"
+        " 27 b0 8c cd b3 db a0 97 b7 99 96 15 b7 ac ed 69"
+        " 86 16 e8 3d 79 fd 62 7f b1 8f 5e 2d 1e b2 bc bc"
+        " 29 ab 2f 9b db e4 1b f3 9a 44 c9 37 e0 f6 e4 a5"
+        " df cc d3 74 3b ea 1e 68 1c c0 f7 f0 e9 90 a8 e9"
+        " 62 0c ca 34 6f 76 f9 3c 8d aa b0 0c a0 59 39 07"
+        " 89 d9 bc 54 25 28 f5 89 34 08 18 64 24 38 4e 11"
+        " 9a 3c ab 99 55 d5 1d ef 58 be b3 68 3b 4e 98 b7"
+        " 85 1e ba 51 e8 0e a1 21 dd 98 b4 db cb 05 03 b1"
+        " be 1a 27 f3 80 fe 3e f9 fb b7 37 2b fe 90 18 08"
+        " 5e 51 84 e6 49 e9 c5 d7 c5 6f 53 90 f1 23 d2 e2"
+        " 8e c6 81 6b f7 25 32 ef fa bc f8 10 13 2f 6b ae"
+        " ea 73 66 77 d8 29 76 cb 39 b3 60 81 19 38 de 19"
+        " 1b 0e 40 36 3e be f1 28 9f 8f 56 56 80 6b a0 6a"
+        " 97 83 ac d7 73 b0 24 1f 8d e3 64 37 8d 73 dc a0"
+        " cc 59 d6 d9 c0 db c9 74 81 56 d9 a6 46 9c 32 fd"
+        " 0e 1d 2d b5 82 e2 c4 70 fd 46 96 e6 b3 ce 16 c7"
+        " 01 3b 36 37 bd 7d e2 47 2f fc 61 ec bd 2c de ac"
+        " a1 79 d1 ad 2d c3 f7 ce dd fe 91 62 99 f0 c7 8a"
+        " 65 3e ab a1 6a ec 1a d5 36 4d 1f f2 1d fc af 1f"
+        " ff eb 18 70 7e 36 3b c9 d3 b6 2f d2 84 5e d7 fc"
+        " 49 3e d0 17 4d 3f 94 19 e4 d5 77 fc 40 8e 90 b7"
+        " de fd d3 ba bd 31 49 e8 41 30 51 20 f9 be 25 fa"
+        " 74 51 7c 33 95 e2 ad 85 5f ee 09 ec 8f 43 ee 2e"
+        " 0f 39 14 2f 2e f9 e2 62 9b 36 a6 62 20 c7 f3 6c"
+        " 5c db 22 1e 8e a8 b5 a6 e5 81 bd 1e b5 6d 58 5a"
+        " 0b ed 68 d9 81 bb eb 3a 40 63 4a 04 90 29 b5 9d"
+        " c7 ab ed 0a 76 9b 5a 30 72 9e 2f b7 54 99 a8 20"
+        " 39 57 76 9d a9 88 f5 75 79 83 29 df 78 a8 fa 64"
+        " ed d8 73 06 06 89 27 35 9b df 5b 32 de a8 e7 fc"
+        " 35 79 62 5e 21 b8 57 e3 cf ff 72 65 da 18 5b 9a"
+        " c7 b5 34 b2 3a 63 c4 65 4d 1d 61 bd 78 ad 94 e9"
+        " 16 44 ec 6a 8b 84 60 3d 2c 29 4a 1f 23 62 9b 08"
+        " ad 65 20 68 11 6c e9 1e 29 77 a7 e1 08 1e a5 71"
+        " 17 d0 c9 29 ea 4e 6b 56 a3 7b 63 10 9f a0 1e eb"
+        " 7e 9f c9 fb 58 ea f4 38 14 4f 7c 65 c8 1f f8 ab"
+        " 39 9c 9e 34 3a 4d 12 73 df e8 56 01 7e ec f2 1e"
+        " 6d e4 dd 56 05 46 08 0c 7c 4d 77 dc d7 75 36 2e"
+        " f1 b7 d9 ab 0b b7 ee 02 4f 89 34 c8 39 fd d8 3a"
+        " f4 7b 29 5a 06 aa 33 c0 31 61 67 ad 13 95 95 8b"
+        " 01 2b eb db d1 12 4c d2 06 36 48 27 c2 4a 1d 0d"
+        " 9d c2 f4 a0 5e cc 2c e7 aa d2 65 b0 19 b0 24 82"
+        " 55 99 02 5d 71 93 a0 c3 76 bb 56 f8 48 0b 73 68"
+        " 22 03 24 d1 2d a0 48 f9 a4 f3 3e 18 c5 21 e4 4b"
+        " 8e ad 1f b6 22 6f 1a f1 6e e5 ce a1 f7 86 2d 87"
+        " bf 07 e3 dd c5 fc 60 cc 7a db 04 55 f0 8c 25 aa"
+        " 04 ac 0f 8a f9 b6 1c 77 3a be 68 0c 7b 19 57 f4"
+        " 93 e6 01 6c 02 dd 0c c3 19 4c 47 fe 84 5a 92 95"
+        " 5a 40 1c a8 b6 87 12 3d 1f ba 1d 5f e0 a2 5d de"
+        " 73 22 1e 6c 94 20 bd 1c e8 a2 f2 78 3e 0d e3 08"
+        " f6 6a 01 e5 93 fd d7 db 87 d3 37 8e cb 5d ff 07"
+        " 57 e5 c3 d5 f1 70 fa 62 17 92 76 98 ba 41 17 c3"
+        " 0c 14 67 73 b6 84 f1 6a d6 ae 58 5a eb 60 03 96"
+        " 5a 98 5a 4c 0c f8 4e 27 4c 04 93 36 f1 76 bf ea"
+        " 76 34 89 86 48 02 1c 11 14 40 e5 96 83 43 c6 4a"
+        " 9c cc 0c 60 a4 b1 be 1d 8c f4 e5 4c f9 ce ad 0e"
+        " fa e3 ad dd 0e dc 38 30 e1 af f1 e6 79 ba a8 57"
+        " 19 b4 77 a5 bc d5 fa 7c 4a e4 24 d5 e1 21 5f d7"
+        " a1 df 4b 59 e5 70 cb 75 36 9b aa a8 c4 cc 57 a1"
+        " de 16 17 b3 c9 dc 66 fc d5 22 5c d7 0b 04 a8 2a"
+        " 0f a7 a6 1b 3b 47 97 69 b0 cc b7 de 68 43 3a 9e"
+        " b8 11 b2 f6 bc ac e6 5b 17 50 71 9c 99 ba a4 b0"
+        " d5 5d 0d ca e5 82 6c 02 8e be cf db e7 a4 a2 d4"
+        " 4b 1f d8 53 67 ce 27 49 6c de b9 f7 8c e3 e7 5b"
+        " 09 72 9e 3e c3 b3 64 49 ef e5 d3 79 3b bb cf a9"
+        " bb ce 61 3f 00 9e c9 8b f6 c2 8d e2 98 7e ec 4c"
+        " 8a b2 67 dd 21 e7 b3 70 bd 48 63 06 bd 4c b1 d5"
+        " ac e3 2d 2f 3c 49 ed 8e 7e d0 08 b4 2f 01 7a 52"
+        " 01 f4 0a fb fc 2d 45 e3 ef 8a cc 7d 78 ee 3d ad"
+        " 0d ff 5a 3d f8 03 b5 8b 93 fd 67 74 8c 2d a6 23"
+        " 6c 30 ae 15 23 5b cb 2a b8 d3 97 e0 78 cc 28 23"
+        " 88 5a b4 49 bb 0a 91 92 d8 c1 b3 66 da ea fd 41"
+        " 57 50 45 79 2a a2 9b 1d 52 74 1a cb 66 3e 71 fa"
+        " 98 14 d3 a2 db 73 bb 72 a1 60 78 59 2c be 2b a1"
+        " f7 eb 55 d9 6f 62 e7 59 27 4a a3 f9 ae 65 27 5a"
+        " 60 7d b9 cb ec 23 a9 43 0d d7 fb 0f 57 3a c4 d2"
+        " 79 4c 68 ea c8 8e 75 5a 75 e0 f1 68 c4 4b 38 57"
+        " 62 36 d5 d8 94 9a 93 5d 30 e0 36 41 3b d0 7c 51"
+        " 61 a5 f6 52 71 46 28 59 32 6b 50 a8 34 24 ed 0d"
+        " f8 42 9e b1 0e 91 7a 63 60 3b e6 c2 72 61 c2 5b"
+        " 57 11 ca 6f f7 a8 bc c0 31 f2 a9 94 58 a7 ad 2c"
+        " da 58 61 fa 54 44 3c 33 25 37 39 ef 9b 13 ba 28"
+        " 49 4f 72 30 42 df 1a 6f 71 01 e2 f6 e9 24 5b cd"
+        " cb 6b df 00 b9 07 5a 07 cc 3d 7c ba 12 74 7e 64"
+        " 4c 37 ca 4e 28 4a ae e7 74 ea 59 93 df 1f a7 90"
+        " e6 48 8a 22 58 58 25 57 83 a6 58 79 d9 5d f0 18"
+        " 1b c2 53 26 96 ca a9 2f 18 9a 20 6e cc 41 14 63"
+        " 46 53 8a 60 c4 f6 88 6d 46 28 14 cf 60 6e 28 48"
+        " 1a de ff 13 7b 61 5f c0 c4 e4 02 81 01 e1 1f 65"
+        " df 63 bd e7 bb 0e 2f f6 9b 17 50 30 1e 59 63 ab"
+        " c3 2f 89 0e c8 2f 70 86 e1 6c 2d 1f 8a b4 06 72"
+        " 7e 91 cf 96 3c a0 ad 3a 4b 71 c6 97 81 a4 4e 8b"
+        " 54 31 7a 39 d8 0b 29 77 36 0c a4 b5 35 51 27 ca"
+        " b2 2c 62 0f e2 9d 45 88 79 01 a7 94 df a9 8a 9d"
+        " ca e5 57 a5 c2 dd dd cf 12 16 fe eb cc e8 bf 14"
+        " 41 fb e9 e0 35 91 76 fb 03 b1 4c 4b 1c 2b 7b 1a"
+        " 50 88 bc dd fc 88 88 56 a3 80 85 e9 de 69 21 bd"
+        " 82 f6 65 f7 5e e1 6e fe 34 07 e3 db 83 f5 52 65"
+        " 7c e3 19 ce c6 59 3e bb 73 9d 78 a6 63 95 96 ef"
+        " 37 58 0e b4 38 7e cc 81 7b 57 d1 f1 99 ed 3e 0a"
+        " 9b 07 c8 5a 69 94 27 86 d5 6a 5a bc 95 59 d7 b4"
+        " f4 dc 79 10 fa 67 ce 0f 1b e6 a7 bb d0 78 90 f8"
+        " 4d 1f 2d bd 31 5a bf d4 58 f7 06 13 ec a4 7a c3"
+        " 0b 0e 3f 39 e7 c0 8f 96 9a cf 5c 3b be 3d 17 ef"
+        " 81 89 9f 29 f8 2e ce 70 f5 71 e9 77 9a db ea 49"
+        " 52 ab 6b e4 e0 6e 9c 99 66 96 18 4b 53 e4 33 d0"
+        " 27 40 4d 26 f2 54 87 97 f1 70 20 2d 68 93 2e f8"
+        " 39 ec 36 e1 27 1a a6 47 63 b4 10 86 93 36 8b 75"
+        " a6 63 2c 55 c5 8d ee 66 54 25 6f da 3d a1 d6 97"
+        " 70 c0 18 f5 30 cf 56 df b9 25 bd 46 06 5c 37 55"
+        " f7 db 8a a7 93 15 dc 03 1e 7e ab 4d 23 3a 8e 13"
+        " f6 59 2b 98 7c 39 d5 1a d5 fd 64 67 08 ff b9 94"
+        " b0 b7 97 80 77 70 8d 7c 4a e8 dc 19 da 8f 91 73"
+        " 67 7e bc 43 fe e5 87 cd f3 8a 47 db b3 c0 4a 11"
+        " c7 d5 8c 35 39 1b f1 3b 44 9a 93 4d 0d 0a 8f 5d"
+        " b6 d1 cc 55 db e2 a4 93 77 7a 4d 99 6f c0 73 d6"
+        " e3 f6 1a 5a 4d 1b df 40 7b 86 cd 1a 87 51 b1 c2"
+        " bd 85 5a 7a 0e 06 e3 aa 39 2a 6c 19 fc 56 0d e0"
+        " 89 9e fc de aa f6 62 5f 71 3c cd 7b b3 e9 5d fd"
+        " c1 c6 da 7f 52 34 11 46 5f 2e 31 7e 92 b7 0c ad"
+        " f1 d6 78 70 74 39 e3 0c f3 d5 8b c7 27 61 fe 58"
+        " 53 29 fd ae 08 d1 3b 72 8f d0 be fb e2 ca 1d 08"
+        " 12 2a 33 95 ce 8a 8d 30 a0 6a cd b5 1b 8f 29 0a"
+        " e7 8d 76 ce 8e 82 35 cd f4 a0 8d 52 93 70 0f f6"
+        " b7 f3 60 d0 71 d6 b5 2e f9 4d 88 17 1c e6 ca d4"
+        " d6 dc 60 6e 29 d9 74 8b 85 4a 1b 95 42 13 a6 a1"
+        " 72 8d d6 f4 2f bc 03 79 aa 85 7a 41 1c 25 d9 b7"
+        " 31 f5 29 d5 47 de 3e fd fe 4a 16 5b eb 41 99 28"
+        " ca d2 08 a8 2a 9c 7a c5 c4 0d 61 ae 3b f2 b9 9a"
+        " 0b 25 04 a5 17 8d c3 e8 96 52 3c a3 60 b2 5e bd"
+        " 85 66 b5 e1 e7 ed 4c 60 49 7e 0b 35 65 ff f8 3e"
+        " dc 17 f1 76 2f 58 3b 29 33 25 fc 85 15 f7 90 ef"
+        " 4c 40 79 46 af 26 2e 5d ab 89 3f a5 ac 38 bb c7"
+        " f9 5a ad ef 35 ca 2f 40 f6 f8 d3 b5 3a e1 ba 36"
+        " e7 54 38 96 f8 85 2e d1 b6 a1 67 f6 8a 26 b0 26"
+        " e2 4e 20 8d b6 3c 0e bd 52 12 21 81 53 f2 4d 63"
+        " 7a 6c 4e e3 31 de 67 fc 26 46 c2 43 3c 73 34 59"
+        " e3 10 94 0d 1d 6f 55 e9 94 9c 0b 0e c4 72 60 a7"
+        " 98 7d 7f 50 f2 cb a9 7f f5 1a 79 a1 ed ed 9d 8d"
+        " e3 57 ed 90 2e f0 b4 3a 73 6e 03 7e c9 4c f8 9d"
+        " 50 e3 57 4d a8 71 29 87 7f a7 d1 f8 0b a5 d1 b8"
+        " 9e e9 8f db 85 ef 65 f8 91 ee 39 66 1f 7f b9 92"
+        " d1 12 b5 ea 25 49 17 d8 cd 31 c7 62 ba 59 67 1b"
+        " 8e a2 2a 18 93 40 26 35 01 5f 79 25 f8 dd 38 e7"
+        " 2b 3b dd c6 1a 6c b2 86 55 69 b5 d7 a7 7b ed 6d"
+        " 34 10 bd 6e 37 b1 66 d2 30 8f ab 7e 30 89 24 7f"
+        " 57 a4 34 e2 fc fa b3 fb db 14 97 47 3d e5 6a b5"
+        " 84 ef 4b fa ae b7 2b 46 74 61 58 62 57 89 46 b8"
+        " de 2e db 03 7d 8e 0b 0b 24 35 e7 4e 22 33 ac 41"
+        " ef 06 b6 db b0 6f 1c 8d 25 08 2d 6c ad 8f f4 57"
+        " 14 e8 c0 e6 4c 20 d4 9e 85 63 8e 17 c5 79 53 05"
+        " cd 0b 3a eb ef d4 7f af b1 41 5f 9e be ef e7 c0"
+        " e6 77 1a c7 df 69 1c 3f 5b 95 bc 30 19 f4 c7 17"
+        " 99 93 34 d0 27 f9 9f af 59 46 e2 7c 0b f4 6d 04"
+        " 8b 38 18 65 2d 09 82 c4 4d a4 2a ec b6 a0 f2 52"
+        " b2 e6 71 b5 58 79 6d de 43 92 31 17 09 74 2d 84"
+        " d5 58 5b 01 fd cd 1a 2c 84 09 b5 62 bc 69 6f 62"
+        " 87 0e 24 51 e2 6e b4 5b 14 11 10 00 7d e7 cf 7a"
+        " 7c f8 d2 c8 fe ab ee db 2f cd ef f8 f1 e5 ee 24"
+        " b3 e3 69 4a c7 6b 16 3c 0d c2 35 97 32 a7 e2 48"
+        " 54 b7 58 47 24 a4 9e cf 13 1b cb b2 9d 36 4c e0"
+        " 85 63 4f ed 5e d5 b5 21 d9 ab 4d 73 a9 47 db 71"
+        " a8 2c ba d3 28 9a c9 3a 38 a3 13 6e 9b 08 16 29"
+        " 88 be e3 86 d3 ca 5f b1 bd 55 a6 fc a5 ce a8 4f"
+        " 8c b5 d7 83 f8 73 4e 8b df 3f 55 7a 7a 42 fb a7"
+        " b3 7b ff ce 93 f7 3b 4f de a7 41 ea f5 03 d4 37"
+        " 12 e0 21 1f 38 33 3c 4f f0 78 24 7e ff a9 75 24"
+        " 71 29 d8 e0 cd 26 6b c2 80 3c 1e 1f 3a 3d b9 62"
+        " 41 7d 69 2a b8 95 ad 34 1a b0 95 a2 6b 88 82 b1"
+        " 71 77 d0 8e 53 46 b5 16 09 eb 4e 67 dd 98 3d 91"
+        " b6 26 ce d6 cb 1e b2 75 c7 19 66 16 43 20 57 77"
+        " 36 e3 e0 aa c0 74 f4 ef 29 31 fd 38 18 47 e7 91"
+        " 66 00 5a 7b 31 fc e8 fd 81 9d f1 c4 be e4 04 1b"
+        " fd 14 7c 5c 94 11 11 f9 40 fe 8e 73 a9 10 91 6b"
+        " 32 77 ec 26 80 82 79 88 db b1 89 7e 67 63 a2 42"
+        " 9f d4 08 ab 23 49 73 a9 2f 4e b5 5e 59 36 01 3f"
+        " de 9a 5b 0e 89 3a f1 97 dd 21 d8 61 17 83 f5 5a"
+        " 9e fb f3 15 34 76 08 55 33 cd 95 c5 75 03 8f 5a"
+        " b3 c8 20 d8 7a 0a 7c 93 81 80 8e f7 27 aa 2d f8"
+        " f9 58 98 ef c4 66 9d 46 7a c1 9f e0 5a f0 59 5a"
+        " fe 13 0f d5 57 99 8f 7e 80 f9 0f 14 0e c1 5f 77"
+        " d7 2d f4 1a f6 8f 4d 5e b5 7d a3 87 18 6a 2d 78"
+        " c3 a6 9c 4b ca e4 20 ce ca 39 a5 9a 1c 3f 02 75"
+        " 6b a9 cb ee 40 42 37 b8 16 3b 7c 23 8a 8d 88 c9"
+        " a6 94 6e 54 a3 78 d9 c9 e2 2e bc 61 86 f8 44 af"
+        " 1d 94 d1 f2 74 de 96 85 cf 88 fc ba 72 b0 9f 9c"
+        " c8 bf 11 65 7b 7b ca 95 07 0a fb 90 ae fb eb 16"
+        " 76 4d c2 15 21 96 e8 b1 42 23 5c 59 00 eb 29 0d"
+        " e6 99 3a 9b e9 89 0b f0 7e 92 40 6c 01 5a 18 de"
+        " ef d7 34 3b 5a 48 84 b9 69 b3 85 a7 75 e7 a4 38"
+        " 08 04 0c ee fa c6 00 9d cb 70 88 3b 1c 59 48 90"
+        " 66 a5 1d d6 89 a8 9b e6 1a 37 61 ae 99 64 3b cd"
+        " 3f f1 89 78 e1 bf 73 33 d7 1e 5d 24 5e 65 d9 de"
+        " 71 e2 d6 c0 e8 63 f7 fb a4 6a 87 8b d6 a1 af 4b"
+        " 99 d5 5f 26 0c dd 2d 9b 34 0b bb 19 b6 b7 c1 b9"
+        " 1b 05 26 56 58 59 0e ab 39 dd 1b 3a 58 23 23 d7"
+        " bb 81 db c6 ba 7a c4 b2 5b dd d4 8b a5 c4 15 ab"
+        " 28 57 9a 0d f1 ce 1a ca d1 74 e4 82 85 29 2f 05"
+        " df 06 57 69 69 2a 9f c2 ac b3 a6 8f 53 77 93 bd"
+        " e9 e3 f8 f9 99 d1 e3 79 a8 19 85 91 57 44 49 27"
+        " 96 a1 a5 d9 3b ca 0d dc 8c 31 74 73 f4 cb 9e c0"
+        " 21 d8 65 7f d1 ba eb ed 52 96 05 2c bd e3 b7 54"
+        " a1 ea 93 29 3d 16 57 6a 41 f7 6c a8 46 96 95 5f"
+        " d0 65 5a ea 41 35 ac e0 40 a6 db c3 49 80 0a 41"
+        " 5c 16 65 e1 a6 83 b6 c4 25 2b 77 37 ca cb 2e 0e"
+        " 8a f5 ae 6c 82 20 48 24 67 74 67 2a 2f bf 27 13"
+        " 4f d6 3a dd 58 81 fb 5d f3 0b 87 22 2b 8d 13 ef"
+        " 3e 6f c6 ff 3b 1b f0 f0 dc 85 f6 ff ed 83 c6 a1"
+        " 73 19 d1 9a 00 ab 42 4b 3c ed 21 c6 0a 7a 9e 3b"
+        " e9 70 67 e3 0b a5 3f 4d 0c f4 81 b5 f5 6f d7 29"
+        " 55 07 2c 3c f9 ee c9 38 bd 81 c1 66 f4 6e 55 b0"
+        " 1f 48 34 28 7c b8 6e 1d bb bc 14 87 6c 31 8f e6"
+        " 4b 7b d2 ac 8b 9b 71 c5 4c 06 c0 b0 2f 0e 38 41"
+        " e8 8f 45 9c c6 e9 39 b1 b2 36 f0 08 81 c7 3d 59"
+        " 19 9b 0e 84 40 28 4c e6 e3 a9 30 ec 2c 69 6b 6c"
+        " 22 8b 05 ad 0d ba 13 1c 9c 37 2c 27 18 53 68 52"
+        " 2c 7f 47 4a c6 4f 65 f7 47 b9 fd 14 cc 6f b0 1b"
+        " bf 79 51 7f 24 b1 5f 25 1e 3e b4 0e 7d 5e ca 6e"
+        " 75 ed 68 71 1e cc 7d 7d e8 6e 3a 4e 3d 25 96 1b"
+        " 03 5b 2e d4 69 13 a1 0c 7a 42 4e 4e fa 8b 2d a8"
+        " 1b a5 8c 99 75 db 05 65 7f 8d 5b 21 bf 5d d7 d0"
+        " 4a df c2 3e 36 d7 b6 cb 30 99 e9 e5 7c 34 1f ee"
+        " 58 84 45 89 9b 8c a3 9d 49 b7 85 b4 18 bf d1 c3"
+        " ac 1b 0e db 1a 86 1f 95 df c3 e2 40 a2 e8 ab 71"
+        " c8 df 90 21 e3 34 27 c6 ad 59 30 a2 41 22 08 49"
+        " 77 1b 17 9c 53 46 24 8e 40 13 7f 30 6e c3 60 3c"
+        " 19 09 93 2c c0 64 05 98 54 8b c5 7a a2 85 3d a0"
+        " 0a 95 32 07 b5 1a 08 89 be d6 69 c2 96 84 d1 a8"
+        " 4e 1c db a3 81 a1 08 44 f0 d4 28 45 5a a1 be c5"
+        " 6c fd f8 f6 47 93 df 49 46 b5 97 fb d9 c7 9b 9b"
+        " 78 b7 f0 d9 5e e8 79 3c 6f 93 ec 66 6f 22 68 26"
+        " 7a a2 25 bb 66 d7 18 dc 2f 00 fb c8 6e e8 dd 06"
+        " eb e6 73 eb a1 d5 9e 19 ef b7 c9 f7 47 59 56 f1"
+        " 18 d0 db c4 c0 e3 2f 57 9b 97 39 c5 df 49 65 fd"
+        " 4e c2 eb 73 e9 18 1f 83 00 9f 2f ae 7a ee f9 e6"
+        " e3 02 4c 1e e3 85 f7 97 d4 c3 65 13 47 fc 70 09"
+        " 3d 5e c2 8f 97 c8 e3 25 fa 78 89 3d 5e e2 8f 97"
+        " c4 e3 e5 99 80 f1 e7 29 44 0e 9a 37 f2 f2 c9 f7"
+        " 61 1e 8f 2c 3c 93 b0 3b aa 9e 75 d3 bc d2 f3 8a"
+        " e3 f7 f7 dd 4d cf bb 3b 21 68 ff 9a f0 cb 28 ee"
+        " 7b 3d f0 d0 19 7c 26 a6 e7 59 86 30 e2 25 b3 1b"
+        " 4c b4 f6 71 3a 2d ab ca ac a4 49 b3 74 c8 75 63"
+        " bd 65 b8 29 1f 13 ba c0 6f c4 71 9e 57 8f 4f 25"
+        " d6 63 72 b0 76 73 d1 b8 95 37 5b b9 b7 ce 07 bf"
+        " 25 36 e7 e4 09 6f f6 7f bb 8f d6 d7 8c 87 99 86"
+        " ff b8 47 32 74 70 86 3b 5e 92 8f 97 d4 d9 c8 d9"
+        " 7d f6 dd 47 a3 2b 7c b8 f5 05 0f f7 d3 70 9f a9"
+        " e8 44 6f 6d 4c bb f7 98 fe 70 4e b1 67 6f 73 7b"
+        " ca af d3 b7 b9 bd 97 27 6f 7b 55 b2 b0 4b b5 a0"
+        " 47 41 fe d4 ca 6c 05 a1 16 7b ef 47 99 36 a3 0f"
+        " dd 5e a9 ed 84 ca 7d 94 e9 b1 c3 8b c3 82 a9 51"
+        " 84 91 15 38 18 c9 58 1d f6 eb 99 bb 9c 53 2a 62"
+        " 61 e5 2c a7 51 91 5e a9 30 dd b7 ea 69 b0 71 47"
+        " 8d 87 b6 32 66 bb 6e d7 41 c3 d0 1a a4 8d e7 36"
+        " 32 0f bd 85 43 29 49 1f 0e b9 85 d8 5e 4d 48 3f"
+        " 24 3f e7 d4 e2 39 7b ae 58 8a ef 86 a5 d4 52 af"
+        " 95 b9 0d 1a cd f4 a1 6e c8 4b d9 f8 54 85 46 af"
+        " b2 25 be c3 fe 24 6f 4e 42 82 6f 40 c0 1d a1 fd"
+        " 3e fc 78 75 25 0e 9a dc 3c 91 35 62 85 41 01 ed"
+        " ca 9e a1 2e f8 6c ae 62 36 c0 27 ed 39 96 ad ba"
+        " c5 ca 73 c8 ae 28 4c f6 19 4a f9 78 3c 52 d0 a4"
+        " a9 a1 23 8d 14 8f 9d 07 da b8 3d 13 58 b4 ce d9"
+        " dd 1c ea 90 bc 99 8f 26 05 2e 3b 3f 19 07 5f c1"
+        " d8 c7 95 79 bf 16 ed 97 98 96 16 9a 49 e4 99 2d"
+        " 2d 09 5a 96 a6 7b ef ed 74 9f 2f e4 d7 b0 fb 02"
+        " f2 fb 42 8d af fc d4 ba a3 7e 29 2a 40 91 21 76"
+        " 16 ea 16 5b 9d 13 2a ba 9e ba 75 91 96 ce 40 64"
+        " 73 98 56 c7 42 bd 14 ad c9 ac 10 cd 1c 9e 76 46"
+        " cb b9 d2 0d 06 e1 b4 39 ea b4 68 8c 22 3a 86 ca"
+        " 54 9e b8 15 d3 09 ca f0 58 1e 71 d8 bc c9 98 fa"
+        " 42 3a 18 71 be a7 fa 8f a7 f6 95 24 38 e1 d6 3f"
+        " bf 14 45 51 7a 86 fe 71 e8 5e 7b 86 0b 33 d8 40"
+        " 27 29 6c 9a a1 ff 06 04 e2 e8 cf 83 1f 8e 9e c7"
+        " 1e 8e 5e 0b 3c 1d db 67 a1 1a e0 b4 8a 31 fc 62"
+        " 20 99 6b 82 5f 53 5c cf 1b 53 bb d9 7a 1d 96 83"
+        " 5a e6 dd fe 6e d0 97 4d 23 5d 4d ea 0e b3 99 50"
+        " fd 8e 3e 43 90 d0 1b 0f 0b 21 73 bb 65 b3 5a 8d"
+        " 79 9b 43 35 60 83 ca c5 d2 b9 14 78 38 fa 1b 7a"
+        " 97 42 cf d4 92 b2 49 7a f9 33 90 77 4a fa 04 78"
+        " a7 5f 5f 8b bb 48 67 7a 64 87 e0 26 c2 86 f7 cc"
+        " b5 ef 16 54 35 ee f3 f2 68 d2 ed c3 cb 1c 97 c7"
+        " 8e 46 8d 73 ad 46 b0 bc e9 61 50 e9 31 24 78 ed"
+        " a5 41 40 65 85 26 6b a4 67 26 01 a8 41 9b ba 0f"
+        " 4d e9 d2 cb c0 92 8d 7f 15 dc 1d 07 ee 97 82 5d"
+        " f5 b3 40 57 9d 83 5c 75 3d e0 78 11 5f e8 18 57"
+        " ca ca 94 4c d4 da 8f d3 05 d1 03 68 c7 36 4c 69"
+        " e3 2f 24 99 8d c9 78 cd 28 0a 36 54 46 4a 84 25"
+        " 59 af 03 e7 1e 80 0c 1c 87 9a 84 c4 92 ea 39 6b"
+        " 7c 39 12 45 6f e0 8a b1 49 5b 10 4c 97 17 01 ae"
+        " fa 0d b7 8b e1 66 27 96 a5 a7 e6 4f c0 db 09 e5"
+        " 13 c0 9d 7c 7b 2d e2 26 5d a5 8d 0c 15 b6 c4 48"
+        " 7b ab d4 c8 0a 92 dd 89 c0 b2 08 1f 31 2c ea 04"
+        " be b4 ae bd 6e 40 2e 40 38 9b 6a 2e 53 82 5b 5e"
+        " 37 09 b6 2f 77 85 12 f2 d0 d9 b4 b3 6a fc 20 29"
+        " 5e de 31 48 30 c8 26 85 07 94 f4 2f 81 b8 bb 51"
+        " fb 35 20 d7 e4 2f ce ab 83 e6 de 94 7c d8 2b ef"
+        " ae fd cd d0 3b f3 04 27 10 3c f3 eb b5 50 a4 0b"
+        " a0 0b 0d b9 6d 3d 03 97 c3 be 3c a5 4a 0b 9e 70"
+        " 2b 6d 28 74 09 a6 4a 51 a6 58 4c aa f6 ae d2 e6"
+        " 03 ab 5c 35 7e 6b eb 89 11 8f 6c cc 73 0c 92 e3"
+        " 44 7a 32 f3 4a 74 3e 0d d7 7e d9 78 be 40 42 3d"
+        " cb ba 83 5f 63 7b 71 18 bd 5f 0d 88 41 9e fa 3f"
+        " 19 89 8f 8f 70 16 8a 8f 3f 5f 8b 45 26 85 6d 93"
+        " 27 0d 39 66 9b 8c fc fa 1a 8f 51 53 73 48 1a 05"
+        " 30 dc 95 8b 15 48 bb 8a 52 fb 9a 98 96 fd 1a ca"
+        " 6a 42 5f 64 50 d8 9b 8a 56 94 24 43 0a a0 87 c6"
+        " 9c 65 37 db ca 68 d2 e8 f5 ed e9 cc 33 97 a4 f3"
+        " 1b 8b 5f 84 c5 66 dd 6b c4 ce cf 82 e1 91 fa 39"
+        " 04 1e 7f b9 16 7c 5b 73 64 4f 8d 29 3e 69 20 93"
+        " 36 91 5d 33 0a ce 77 3d 75 b7 de 36 62 31 e6 3a"
+        " 18 bf 52 fb b8 22 61 66 be 59 9a 00 d1 5e 83 9b"
+        " 05 3e 2c 05 a8 eb 28 6b 84 6a 2a 38 2f bd aa 92"
+        " 3d 6d ac 7a 3d 09 02 40 66 e1 28 5f b8 ed d0 8d"
+        " 97 3d 39 c7 af cf f7 f4 1b b1 0d 32 f6 d2 e9 27"
+        " 42 76 4f fe 15 cc ee 7f ba 16 b4 bd 68 ca ac 42"
+        " 4b 62 d5 b6 0c 6f 93 b8 37 04 c6 83 40 29 33 80"
+        " 29 ba 9b 5d bf 37 e9 e3 5b 37 21 04 cd 72 16 e2"
+        " aa b4 64 5b 4f 36 4c d7 a6 37 64 3b 71 2b bd ab"
+        " ce fa e9 8a 13 17 00 9c 6d e5 9a cd 22 76 4e 7f"
+        " 33 68 8f 2c f9 8d d9 33 a0 89 63 e3 27 4a d9 07"
+        " ea 2f 10 fb f0 cb b5 80 ad 69 71 1d ac 96 4e c5"
+        " 8a 83 f5 c2 ca 4d a3 cb 82 15 db 97 76 e6 94 ce"
+        " 36 b4 b5 a0 13 b8 97 33 10 b1 2b 99 1d 5b 19 81"
+        " 92 68 68 09 76 86 a6 05 2e 9b 33 16 0b ed 78 a8"
+        " 57 f6 a2 de 22 5b 4a 84 8f 5b 1d f1 32 29 7b 78"
+        " e6 df 52 f6 8b 11 9b 78 a9 51 fc 44 cc 9e d0 7f"
+        " 81 da 93 df ae c5 ad 2d cb e4 10 af 15 71 42 f0"
+        " 35 11 51 26 46 27 ea 24 a7 f3 89 80 58 c0 9c 59"
+        " ce 12 26 36 6b ab a9 28 bd f6 cc 6c d5 ab 78 2a"
+        " 5b bb 8d ff a1 89 0c 7a f2 96 1e 77 18 39 30 e3"
+        " 6d d5 9b c8 ec 76 87 a2 c5 a6 73 19 6e ef 9e fa"
+        " 37 72 bf 09 b9 3f 4d 43 38 7d 80 57 b1 7b 8b 96"
+        " 40 70 06 83 d2 11 08 47 4d 75 fb 70 9d 01 8b 76"
+        " c4 a2 2a 1c f8 7e 04 6f a3 c9 a6 c4 9a 9a 22 0b"
+        " 49 10 a9 21 33 4d a7 1e cd e0 38 84 eb d6 28 b7"
+        " 5c b3 ea 1b 61 0d e9 e3 48 66 a0 b1 02 db 50 5f"
+        " e9 9a 12 e0 7c 3b 78 7f eb 09 af 42 27 45 28 b0"
+        " fa 69 32 f7 81 fa 0b d4 3e fc 72 2d 64 63 7d c1"
+        " b9 9e c4 0e a2 ed dc da 76 25 d1 e3 29 7e 13 0f"
+        " 6a 88 1b 52 1b b4 bb d0 70 bc 02 a0 fe 74 3e ec"
+        " 13 9e d8 54 f1 5c 38 3d 0c f1 bc 5c 98 2c ca 60"
+        " 83 d4 dc 32 d0 e4 99 dd 29 1c 83 76 27 18 89 08"
+        " e8 65 f2 f6 f0 cc bf a5 ed 17 23 b6 fa 89 3a 42"
+        " f5 8a 7e 50 dd a6 1b 0c 97 8c 93 77 a8 71 d1 29"
+        " fc 89 89 3b 7a 2e 71 84 52 7a 62 c4 30 b4 df 0f"
+        " fd 31 cf ca 49 2d 72 b8 0a b5 a9 72 c3 b4 e7 02"
+        " 2e 66 1d 5a f5 43 0c 1b 40 4c b6 2d 51 4c 9e 07"
+        " db 24 d2 85 68 e8 a6 4b a5 56 be cc 9a ff 1b a9"
+        " d7 23 f5 a7 e9 04 d5 6b fa 40 75 a3 2e 80 59 4b"
+        " b0 d3 d6 2b 1b aa 38 b5 d2 51 69 34 2d 46 1c 22"
+        " cc b3 8e 62 cb f3 e5 ae c9 43 e3 18 09 93 81 41"
+        " d7 d3 27 ab 9d 33 8b 47 90 5c 93 fa c6 f2 26 2b"
+        " ac 71 01 01 86 20 65 6e 1c a7 8f 0c 48 0e 33 41"
+        " 75 e7 7c 2b 58 7f eb 01 67 e0 b2 f7 8c 76 1b 9b"
+        " 4c d4 c4 a8 fd 0c 47 90 17 f4 4f 10 fb e2 b7 6b"
+        " 41 db f7 4d 50 5b 27 ec 54 5d 48 99 59 c2 a0 3d"
+        " eb e4 53 a5 c2 71 b6 49 39 1b 72 33 07 68 b7 63"
+        " d9 1e 23 e9 62 93 d3 9d 0e 1a 4c 3b ae 8f 24 14"
+        " 2f d5 09 1f 3b f3 76 7b eb 95 95 0d 86 f3 85 3a"
+        " ef f3 13 11 51 95 5f c4 25 e4 64 f4 7e 0d 28 36"
+        " 1e 05 08 7c 6f d4 4c 0b e3 9b 91 f8 9c fc 09 10"
+        " 9f ff 74 2d 0e d5 75 51 a2 0b 40 ec 42 0c d3 57"
+        " 45 a3 29 f6 53 e8 e8 52 9a 45 9d fe 36 03 f8 81"
+        " 23 49 75 bf af 31 5c d0 13 bd 95 b8 41 09 c2 b3"
+        " d5 01 86 38 9c de 23 7a 82 49 21 88 64 4e 3d 18"
+        " e3 e7 bd 84 12 e0 41 b9 28 7f 11 1c 1e 06 ef 57"
+        " 42 a0 a7 35 ff fd 34 00 3e 50 7f 81 bf 87 5f ae"
+        " 76 05 36 ca 4a 18 11 c2 40 51 14 3b 42 55 1b ed"
+        " c0 13 25 71 9d 00 30 78 4d a6 46 05 cb ba 15 06"
+        " 4f 37 0e aa 5b 75 aa 19 39 d9 64 24 86 db 5c 88"
+        " e9 0c 0a 61 aa 65 ed 02 60 b3 30 43 c7 6a 63 44"
+        " a2 4f ec e9 65 f0 db 3f f3 6f f4 5d 83 be ea 67"
+        " 4a bf ea 35 d9 57 dd 28 f9 92 51 12 4e 94 09 a3"
+        " bb 1c bc 89 ca 84 5a 54 3d 22 a0 34 32 52 16 61"
+        " 67 b0 0e 27 f8 9a c2 c4 aa a2 c3 de 0a 04 d8 1a"
+        " 06 e7 fe 78 d1 47 a3 d0 54 74 c0 5a af 33 58 18"
+        " a5 1a 8e a5 3d 1c 00 44 7c a3 9a c0 af e1 23 f7"
+        " a7 46 5e 12 ad 9b 58 b8 f6 45 d1 fd 1f 46 da 29"
+        " b1 87 14 6d 57 02 49 e3 96 0b a5 13 a1 3e a3 8f"
+        " d0 1a 1c 23 ec c0 ca 0d 65 10 b3 28 ee c3 a2 3e"
+        " 34 ab 71 b1 2d f2 71 3e 87 47 95 19 4e 36 46 e8"
+        " 60 1d 12 10 20 38 8d 1d b1 bb a6 90 24 93 10 80"
+        " 87 67 9a d1 9e 72 23 c0 f0 3e 27 d8 e9 d5 70 c5"
+        " 17 61 88 8e 97 b9 b9 7e 0c 3f 8c 9b d0 e1 a6 52"
+        " 66 bb 13 a5 ae 15 7e 12 5f ef e3 49 6f 8b 6f 39"
+        " 13 7f 7a 2d af df 7d 80 b7 22 5c ee e8 5f 0a 89"
+        " 4a 89 98 71 01 38 82 56 51 c2 d4 2c 4d 4d 91 c2"
+        " 26 9b 8f e6 91 61 93 27 9d 70 90 75 93 bf 92 1b"
+        " 8d 6b 57 4f ac 75 d9 9f f0 da 4a 9a 9a 23 7e 30"
+        " c6 6a 4f 74 e0 75 34 ac 46 cc 70 c4 0e a3 26 00"
+        " aa aa 35 38 ff 65 23 5c be 08 35 ef 6c 08 bf 18"
+        " 32 6f 44 a5 5c 09 96 01 8b 45 5e 0f 16 41 6c c7"
+        " 85 f2 92 61 bb 6d 34 af 26 49 6f 35 47 27 39 67"
+        " 87 14 b5 c4 45 a8 0a f9 b0 f6 41 1c e7 c7 c0 90"
+        " 4f e1 84 33 d3 ac 24 69 78 28 fb b4 30 00 20 c4"
+        " 8c 59 59 da 19 eb 6d 5d f4 7f e1 a8 94 cf 84 cb"
+        " c5 71 24 5f 81 96 4b 22 49 ae c4 8a ba 40 73 94"
+        " 62 66 4d 42 2a 52 59 49 3d 51 6b ca b6 0d fb ce"
+        " 90 ee 97 ec 7c d9 93 f5 42 4a 5d 00 49 da 4e 8a"
+        " 4a 0b 44 b0 e3 e6 e8 6b 38 2b c7 ca 14 ec e5 03"
+        " 24 d7 32 ca 1d 62 2b 1f 90 e3 80 8a f9 2e 99 39"
+        " bf 6e 24 c9 17 40 a5 fa 79 40 79 35 fa e3 4a 90"
+        " f0 4d 69 ca 8a 58 76 36 c9 38 e0 81 ca c7 70 a8"
+        " ce c2 e1 bc 67 40 da 68 b7 ee 71 55 c7 eb 2f 20"
+        " 73 a6 23 39 a1 f7 27 a1 3d d2 6d 63 b5 01 64 13"
+        " c8 87 e0 60 45 cb 52 aa 40 55 d1 25 d7 18 4c b7"
+        " 9b b0 db ad a4 fc a2 d1 1f 9f 09 91 4b e3 35 be"
+        " 02 23 ef 47 6c 5c 89 12 7b ec 67 c4 a8 98 68 ca"
+        " 66 be c6 81 5e 77 3a ab b4 72 56 8d fc 2d df 81"
+        " 95 49 d8 b1 37 16 b3 13 d0 71 53 02 ba 6f 64 7a"
+        " 89 74 bc 01 3c d5 89 6e 3d 4c 09 dd db 18 68 67"
+        " dc 89 8b 79 13 e3 cf 52 02 a9 63 e8 ca f9 55 23"
+        " 36 3e 13 26 d7 c6 58 7c 05 5c ae 8f b2 b8 12 3e"
+        " 8e 00 14 b2 6a c8 0a 37 dd f4 cb 8e 10 af fa 89"
+        " d1 1d 4c 7c 15 b7 ba 7d 9f a0 15 cd a8 26 30 d3"
+        " 13 e8 15 d7 19 cc 37 a3 19 6b f1 a5 b8 42 b3 65"
+        " 48 43 9a c1 6f c7 43 ac 81 e0 6e 59 ca cc 6c db"
+        " 1f 70 3c 41 ff 9a 9e ed 5f 03 9e 0b e3 22 be 16"
+        " 3d 97 47 46 5c 89 1f b1 dd 04 bd a6 c4 24 19 09"
+        " bb 76 4d 70 03 60 50 4d d8 f1 76 36 42 e5 5c ec"
+        " 0a 62 af 2f 14 a1 1b 31 9d ce 16 51 79 70 59 f7"
+        " 3b 51 8e 6c 87 b5 46 f7 9d 0d 5f a6 5c b1 80 e3"
+        " 0e 0b 10 d1 ba b6 55 b7 b1 4e 57 ca 6f fc 5c 13"
+        " cb f0 a5 d0 79 37 9a e1 4a c0 30 6a 6f 59 f8 0b"
+        " 88 dd 10 3d 6a a3 0e eb 3c 2d 93 1c e2 a9 81 58"
+        " 0d cb 30 ee 5a 4a 7f ad e4 1c ba 1a 00 9e c4 44"
+        " 1a bc a0 a6 40 5c ec ea 44 4f 1d 9f 98 87 9c 35"
+        " 65 a7 be e4 0f d2 b1 3d 33 6d cc a1 da ce bf 51"
+        " 34 c3 57 a1 ec 5d 4f 82 af 86 d9 7b 11 08 57 02"
+        " 6d e6 49 d0 ca d3 95 5d 55 32 38 d1 8f 23 19 41"
+        " a2 08 98 50 ea 4e 0d 37 51 93 a4 b3 a8 15 9d 02"
+        " 0a 4a 67 a4 22 99 d5 7c be 01 87 63 b3 29 a5 9d"
+        " 15 6d aa b2 c7 c3 19 db b6 b6 03 76 e7 93 cb 91"
+        " b5 db 70 10 a8 fc fb 44 20 7c 3e ce 2e 8b 19 f8"
+        " 3a 98 5d 12 35 70 b5 34 83 52 66 3b 0f dd 7e 53"
+        " 63 11 e3 a0 81 65 0e 36 58 9c af 93 90 48 d3 ee"
+        " 46 ea b4 e9 9e 62 b6 63 13 e9 b6 7b d1 7a 36 71"
+        " 78 d5 8f 75 cd 2e 39 7d e7 36 87 57 b2 c3 d9 9b"
+        " c2 64 e3 b1 3c 9f d0 62 3d cb 03 fa df 28 6a e0"
+        " f3 51 76 a9 9f ff d7 e1 ec 52 4f ff 2b b1 b6 9e"
+        " cf 76 ab 8c 1b 18 1a da d7 29 bc 22 9a 10 54 60"
+        " 87 53 85 6f 79 84 6d af 93 b4 b0 c4 4d 60 c3 2b"
+        " 77 db a3 6b 7c 35 e9 84 4b a8 3f 2f 9c 95 aa ad"
+        " fc 72 25 e3 30 8d 54 5d 90 82 3b 73 8a 50 b0 59"
+        " df f8 09 ce d2 7f 4d b4 fd c4 d5 f3 72 ef fc 6b"
+        " 75 7b 16 a6 22 9d dd 4a 4e 47 75 ba 0b 22 09 54"
+        " 81 18 a2 5d 90 57 fa cd 89 aa bb ac 43 a4 5a 04"
+        " 3d c6 18 a8 94 a6 d0 e6 bc 4f 48 de 12 c4 e0 ed"
+        " 4e 6f f2 b9 f6 cc 72 a0 2c 04 69 3a 5f 2a 44 30"
+        " 4d 77 ba 54 cc ff ad bc f3 3f 1f 6f 97 f9 d3 7f"
+        " 1d d8 2e f1 a8 bf 12 66 80 b4 34 1a 3f 11 66 d0"
+        " d1 33 53 51 10 1a 8d 5d 65 3a c9 67 e3 65 28 0d"
+        " 6a a2 4c 7c 6a 31 a6 e5 5e 54 18 66 b4 f5 c0 40"
+        " 87 04 6c 35 f2 81 b5 d4 d8 aa ba c0 16 aa 6b 64"
+        " 06 16 7e a6 b3 7c 50 5b 06 2f 04 e5 bf 91 47 fd"
+        " e7 a3 ac fa a9 eb e7 7b 5e f0 d7 1e b6 28 db 55"
+        " d7 ec c3 09 3c 70 e9 51 ba ea 39 b9 bd e1 e6 03"
+        " 59 21 49 9c 53 77 39 af 6c a2 55 67 57 d4 ee bc"
+        " b1 94 43 63 54 6d 7c e5 3a 3c bb 99 7a d3 50 74"
+        " 95 d0 71 4a be 29 ac e3 b0 73 01 cd 97 f8 6a c6"
+        " 0d cb 7f 1b 2f f8 af 41 d7 4f 5c 2f df f7 5c bf"
+        " 12 60 88 42 c9 c3 f1 5a f3 e7 9b 29 2e ad d0 b5"
+        " 9d af f3 ed 94 61 cb a8 f1 a5 74 90 1d d2 09 47"
+        " 4e 63 57 47 3b 64 83 1c 54 de 64 5e 53 19 c0 73"
+        " 86 f6 68 20 8d c5 a1 e3 ae 2c 9e 70 63 3b 5e d9"
+        " 28 23 13 c9 8c 18 fd db 78 ae 7f 26 be ae f3 35"
+        " ff 0a 88 5d e7 6d 7e 25 d0 7a fe da da 22 a1 99"
+        " ed 04 77 08 f4 52 52 e4 a6 1e ba f2 61 37 ab f3"
+        " f1 ca 48 e4 21 8b 6c 86 4c 9a 70 62 9d 15 2a 4e"
+        " af 57 08 9b f7 dc c1 40 88 74 59 ed 50 c9 30 ae"
+        " c5 98 97 31 bd bb 5d 70 44 02 78 91 f3 6b 7b 9b"
+        " 7f 26 7c 9a 94 d0 41 e3 8a b8 cf 0c fd ed c0 39"
+        " a1 7d ea 1b f9 f8 ed d5 fe 28 fd ae 2e a5 dc ae"
+        " dc 1a a8 58 a9 08 09 30 53 5e 0a 3b 6d bc c3 12"
+        " 89 6b cd 47 3c 8c 51 3a 6a f5 40 ad 17 5a fe 52"
+        " f7 19 b2 89 5c cc 7a 26 8e e8 31 02 d9 cb d0 c2"
+        " 91 b1 52 53 bc 8e ee 66 21 43 2c bd cb c0 72 7c"
+        " ea 6f 43 cb 65 f9 be 8d 87 62 04 2f 73 6a 9f de"
+        " 77 92 95 fb d5 5b f7 37 b6 1a d7 ba fd 8b b6 9e"
+        " 34 38 14 a3 f8 58 ad 7b 08 bd b2 64 e1 75 18 bf"
+        " 26 06 e2 4b 80 7e 45 14 c4 95 90 f7 e6 15 8c 31"
+        " 9d 9e 33 40 29 af 47 6d 9b b4 e5 bd 3e d7 5e eb"
+        " d0 da c7 36 1b 66 49 d5 b8 8a 8d 1c 9c a8 98 8d"
+        " d2 9e b3 c3 ae 01 f3 98 4a 90 00 dd a3 a0 89 5a"
+        " 0d 61 69 3b 11 5d 9e 21 db b2 68 37 67 0d 41 f9"
+        " cb 46 41 7c 3e 6a aa 9f 8b 99 f7 7d c7 af 3d 22"
+        " 90 23 86 76 85 82 51 a6 7e 9f 28 aa ad d6 59 18"
+        " 41 5e e8 2e 41 74 ec b0 bf 58 93 0e 18 eb c5 6c"
+        " 11 07 10 db 1e 93 49 77 56 6e b9 b9 d1 d3 87 75"
+        " c2 41 7c c1 fb 01 59 10 53 2a 1f ce 14 1d 57 8d"
+        " 6c 38 76 7e 4d df f1 1b d1 f2 56 35 a1 37 6a 40"
+        " 52 37 57 f8 7a 95 e2 be 66 ea dd 65 eb 40 e0 e2"
+        " cc 3f 9c 31 92 34 c0 9d 65 b3 c9 c4 8a 29 75 8a"
+        " ac 57 58 e2 d5 11 dc 49 2b 67 d7 5d aa c4 9c ed"
+        " 62 16 d7 88 16 22 8c 10 92 84 06 7d 4b 6f 2b 9b"
+        " be 9d f2 29 ce 4f 37 4b 48 53 dc 29 91 70 32 43"
+        " 58 00 18 86 df 52 2e 59 33 23 dd 6a 1b e9 be 54"
+        " 6c f4 50 33 17 3d 16 33 f8 e3 99 7c f2 b4 d6 36"
+        " b7 92 dd 5b 95 a7 9a ae 7e 58 a9 a1 c5 a7 65 7b"
+        " 5e 14 28 da 8f b0 66 18 56 9a 7a ba e7 37 c3 d9"
+        " 6a 96 c3 87 8a 31 67 ea 40 c5 4d 19 ab a6 38 4e"
+        " e3 8c fe 56 c5 a6 c4 32 1f 0b 4a 21 cf d7 c0 1b"
+        " 96 d1 e7 04 1a 10 3d 54 05 7e fe db 4e 4b c2 87"
+        " 96 9f b0 f6 3e 2d 68 f5 46 a9 e8 67 75 ae ae 99"
+        " 09 8f 34 f6 25 d5 e2 5d eb d0 db a5 b0 2f 68 5b"
+        " 4b 9b ac 40 38 cd 09 04 e8 c9 98 da 85 20 da 40"
+        " 53 4f 52 25 9e f2 da 94 bc 42 24 a1 02 89 b4 8f"
+        " a7 6a 65 69 0e 24 ce 4d 29 19 ce 2d 41 58 76 44"
+        " bf ce 05 a0 1f e2 d8 d2 c4 c2 9d 88 9b 29 10 7e"
+        " 47 71 cd 7d b5 cb 87 42 61 ff da 2b 4b c8 d5 75"
+        " 9e 2e a9 df 74 1c de 8f 63 c1 4b 5b e5 3b c6 0e"
+        " e4 03 75 8c 8f dd 37 08 38 5e b4 90 6b 2a 18 5b"
+        " 78 52 98 2a e3 29 0c 9d e7 c1 2a f5 ab 31 3f 1f"
+        " b7 bb d1 16 9d c5 f2 98 84 37 5b c3 2f 8c 09 68"
+        " d9 4e 86 22 e0 c4 ef 73 1b 10 2b 4c 46 c2 48 60"
+        " 96 d4 4e c6 19 b6 34 ea ae a3 7a e6 59 fe ce e8"
+        " a2 93 ef 00 41 f3 b2 5e 98 7a a6 d5 7a a8 08 f7"
+        " 20 5b 3e 2c 39 f0 8f e3 e9 5c 20 4e da 28 2d 7b"
+        " b6 26 6e 9e 7e 1c 56 f7 65 e2 de aa d6 08 df 1c"
+        " 57 b5 ef bd c1 d4 fe 4f eb d8 d1 a5 90 5a 3a 9d"
+        " d8 e4 07 f2 4e 81 d5 1e 56 01 ae 3f 59 18 a1 b5"
+        " ae e9 a2 0b ea 30 ac c2 a3 9c 96 01 72 14 fa fc"
+        " 14 90 d7 73 b9 ca 9c a0 bf 15 04 03 18 3b d3 21"
+        " 8e a8 94 23 35 8e 62 c9 be 70 c2 18 9e 4f db ee"
+        " f4 3b 96 53 d3 b2 b5 dc cf 5a 7a 12 95 8f b5 f5"
+        " b0 e6 dd 5f ae 80 96 dd c0 a8 e5 6b f5 6e 1f 7c"
+        " 16 3f 5d b4 fe b8 0e a9 cf 6b e2 f9 ad 3c f3 fc"
+        " d3 12 6c 1f 84 33 f9 4b c0 f9 49 51 c3 2f 8a 16"
+        " 3c 09 4b 6d 9d 7c b8 ba 00 cd c6 e9 a2 db 81 2f"
+        " 11 f3 4a 34 17 a4 2e 2e 4c 4d c5 d0 69 a6 64 34"
+        " e7 b4 57 1d da 6e 0a 7d ac ad 76 10 21 c3 71 37"
+        " 42 64 d0 5d 4d 9c 04 55 89 11 52 d9 0b c0 56 82"
+        " 31 46 cb 20 ca 4f da d3 be b1 12 0d f6 5b 34 c6"
+        " b3 a1 99 a7 15 24 6f c6 d9 bb c1 a4 5f 19 d0 78"
+        " 6e 27 d4 bd 60 24 de 2f d5 75 16 71 17 74 70 34"
+        " 3d 5f d5 fa 79 90 d3 2d 8d ab 1b 9a 3e 0b 87 b8"
+        " aa ed 2b 3e f2 37 f6 f1 d4 55 fa b6 4e 1e 4f 2e"
+        " 6f 6e 7f 7f 36 75 43 07 4f 5c dc 6e 68 ff cc 79"
+        " e9 03 3d 7c e0 25 9e f8 18 dc d0 be fa d0 0b 54"
+        " b7 3e fc d9 c3 9f ab 7a 78 66 ff bf ae ed 19 bb"
+        " ea 0d 1d 3c 49 0d 72 43 fb ea 3c f9 cf 58 9d 4f"
+        " 4b 09 7f 91 f5 ef 89 f1 af f5 e4 e3 b5 b6 bd 12"
+        " cb c4 72 29 21 ab 08 46 4b ac 67 cd f9 35 3f 5f"
+        " 8d 4a 77 b9 9d 66 0c 29 4f e0 0e 94 71 19 d1 59"
+        " a9 cd 59 2d 67 a8 cd 3e 57 99 69 be de 2d 81 64"
+        " 4b 00 74 4e f7 eb d1 60 e3 37 11 32 9e 9d ee 50"
+        " 3f 5e d8 e5 9f 32 9c ff c6 d5 ef a2 50 fe 57 6b"
+        " 46 5f 18 d7 7d 65 fb 97 6b e0 2d cd ab 9b 1a bf"
+        " 58 07 af 6a fd ea 4a 78 63 2f cf d7 c2 db ba 39"
+        " 95 c4 37 f7 f0 28 8d 6f e8 e2 d9 8a 78 43 0f 2f"
+        " d6 c4 0f f4 f1 a1 57 79 b6 2e de d0 43 f5 c1 d7"
+        " a8 6e 7f 85 57 56 c7 ab fa 78 b1 3e 5e d7 fa ec"
+        " 0a 79 43 17 d5 f9 0e 3e ba c6 3d d9 79 bf b5 01"
+        " bd 79 fb f9 40 a1 59 db 1e ae 5b 87 1e 2f 5d d6"
+        " 5c 84 d5 bd 54 83 43 a1 2f 57 4c 1c 90 d4 60 83"
+        " 20 7e 47 4c 43 ad df 29 8c 4c 89 62 ad 33 19 cd"
+        " db 39 97 e2 ec d4 82 e8 e9 8e 0e 05 96 4f ea 59"
+        " 4a 15 71 df 4c a7 16 81 cc 59 64 86 fa 5c ba 41"
+        " fb 9a f1 4d 06 bb f2 1e b8 ff 42 7e 61 a3 c6 3f"
+        " ff f9 c7 3f 60 12 c7 b0 3f c0 3f fe 71 1e 5e 89"
+        " 17 b7 f4 77 ce c0 5e d8 8a ae c0 d1 03 85 bd dd"
+        " ff fe ba 75 e8 f1 62 eb bf 56 d0 c3 f1 62 e4 74"
+        " 66 12 8b 87 bb 5e 2f 10 91 6e 47 80 28 6f 1c 77"
+        " 8d 88 2b e7 40 5a 2a 00 a3 f7 bd 9c f0 d7 39 de"
+        " 64 11 dc f8 34 34 1c 94 56 34 cf 34 b3 b1 07 73"
+        " 93 99 9a 2e c4 5d 77 8b a0 a6 69 94 9f 63 c2 b8"
+        " 88 ff e8 9b cc 21 90 07 e6 fc 39 4c 5e 7b 1e 79"
+        " e1 fd f9 d6 ab a0 40 3f 70 0e 70 4a e4 01 17 c7"
+        " 8f 2d f4 9a 33 81 89 bf 1b 37 a9 f7 4d 17 32 97"
+        " 32 28 d7 86 2f f6 88 04 1c 52 a9 a3 b3 82 30 64"
+        " 17 31 3b 56 87 52 2e b8 ca 44 67 f0 99 c2 f5 eb"
+        " 2d d2 03 b7 a9 5d f4 79 4d 65 79 b9 5f e0 f3 14"
+        " 92 56 6d 57 9b d2 6b 5b 1f 7e 23 34 a0 fd 5a 70"
+        " 00 02 05 a2 e4 6b b3 74 7f 8a d4 0c 4f b1 3f 18"
+        " 7d 87 2b d0 0f e4 e9 99 e6 15 5c 79 4a 66 9f 9b"
+        " ec c9 17 ad 43 df 17 7b ca b3 7a 47 ee 41 11 a5"
+        " d0 cb a2 f0 b4 bc bd 65 b0 49 0f 31 b4 12 86 b6"
+        " 48 b5 29 e6 42 27 5b 6b 58 e1 6c 47 73 6e 30 e0"
+        " 11 2f d2 b6 d0 4c b6 c3 f6 a4 de 1a 59 0d eb 6a"
+        " 3b 5a 5a 4d be cf 76 8d 75 44 40 9e 39 37 73 e6"
+        " d9 b4 a3 40 0a 3d 99 76 5f ca e2 6b 5d a4 4e ce"
+        " 0c df 98 7c cd e1 f5 07 d8 7c 3c 87 bd bb 6a 1d"
+        " 7a bb 94 b1 39 29 a4 f5 a2 e8 db 2a 4e ba 33 63"
+        " 15 8f 07 42 1f 26 a7 e0 26 19 e6 05 dc c7 c2 ae"
+        " eb 0d b4 a1 d8 1c ca 38 5c ce f6 1c 8e 77 35 3e"
+        " 1f e1 d4 76 1d 2e 1c 2c d6 26 89 de 78 7f da 15"
+        " a2 27 52 2e 91 56 13 69 78 64 ec 91 37 10 45 bd"
+        " 3a 13 d2 96 69 bd 2b 9a e0 06 a6 b7 ae 57 0f 14"
+        " f6 e3 73 7f dd 3a f4 78 71 32 1c 9b b7 b8 c1 c6"
+        " 22 76 b0 e5 98 fd be 33 a6 8b 98 29 97 ac 9a 0e"
+        " fc 21 ec c8 46 32 1b 55 ec a6 6e 88 a0 79 ad 10"
+        " 03 36 28 7a 38 e2 b1 83 99 d8 e1 a5 6e be eb 8e"
+        " 14 c7 5b 77 85 76 b6 18 b4 6d 7c 98 ae 9d ef 13"
+        " 4a f8 0f 08 7c 63 c9 a2 60 f0 51 9f 78 15 c4 69"
+        " 73 82 64 7b 4e 63 f9 c9 dc f4 1d 2c c3 1f e0 d6"
+        " 29 99 03 cb 4e bf 68 a1 d7 9c 06 4a d1 0a 6d 2c"
+        " 02 12 21 86 ba 10 52 ca b6 07 69 81 41 75 79 bb"
+        " 2e 56 8b 8a 45 ab ae 56 18 a3 79 06 75 e4 8d 59"
+        " 01 01 00 3a 7c 2e 0f 81 09 58 30 16 51 4f f9 e1"
+        " 52 95 c1 31 19 8f e0 c5 30 01 96 64 24 72 ce 37"
+        " e8 ab eb 34 0a b1 fb a3 8d e6 8d 5f ec 50 02 2f"
+        " f4 02 2f cd 1e 0e f3 e0 1f 2f bc 4a 9e a8 82 9f"
+        " e2 d5 f2 e4 68 fa 0e 3b 18 45 9e aa 3b ef 88 c2"
+        " 3c 8c fd dc f1 c2 77 67 3b 74 ab 26 72 4f a1 81"
+        " ce fd 65 eb d8 e1 c5 b5 00 72 a1 0b 86 5b 6f 39"
+        " ab fd 80 19 a7 20 c4 ba 29 dc 31 37 3d a7 33 41"
+        " 26 f4 4c c6 1b 45 ac 93 e6 02 0a 7b 0c dc e4 b7"
+        " de 55 43 10 1b 07 54 9f 04 b0 60 13 8c b3 7a b8"
+        " ea 2f 49 26 c3 80 c0 6f 52 8a a8 ed f9 77 ec 72"
+        " fe cf 3a f1 4c c7 2a 2d df 6f 46 26 d0 e2 f8 4e"
+        " d9 3c a0 08 d9 7b 06 3f f3 cb 6a dc 92 ef c6 fc"
+        " 5f e4 0f 08 7b 69 eb dd 3b 4f 05 5a 66 b8 4f 1d"
+        " 5e 9e 9d 1a 5b 7a ac 19 9b 56 e1 25 59 ae f9 ad"
+        " 3b 66 9f 38 65 c1 1f dc 6e dd 9f e7 fd f3 9f ff"
+        " fc ff 01 7d 13 b0 6b"
+    ),
+    _REPOEXTRAS_MANIFEST: bytes.fromhex(
+        "78 da 8d 91 d1 8e 83 20 10 45 7f 85 f0 0c 0a b5"
+        " ba 69 9f f6 3f d4 4d 10 58 cb 56 c1 00 6d d2 bf"
+        " 2f 65 0d 21 36 bb 11 5e 66 e0 dc cb 30 d3 b6 f5"
+        " 01 51 d4 42 10 56 07 67 a6 d5 b7 74 de 9d f9 45"
+        " f2 6b 07 cf e1 50 1b 21 41 51 3a 6e d5 e2 5d 39"
+        " 4a 2d 2d f3 12 27 b8 98 7f 1c c0 78 95 a0 b0 7f"
+        " dd 9c 37 f6 31 18 b3 fa a4 14 08 79 07 78 01 0d"
+        " 21 4d ce 0f 37 35 09 fc a7 2a 5e 77 10 f6 3d 6a"
+        " e9 a1 46 24 95 fd c9 2f d6 cc cc 2b 8e b9 99 cb"
+        " 8d c3 57 5d 34 05 7d 3d 14 95 55 95 2b 13 5b 32"
+        " 21 8c c6 8c d2 c7 2a a3 24 e8 4e 79 81 6f b4 30"
+        " dc ed a7 8d 1e 0c b3 42 e9 71 bf e6 ae 7c 68 f1"
+        " 1e de 4a c6 7d e4 df e8 f8 ef 23 79 0d 3a 86 4d"
+        " 95 c2 8f bc 1b d2 4d 4a 7b bc 4c b7 51 e9 ed 20"
+        " b6 7e a7 7c 02 ff b1 fd 13 35 60 b5 0b"
+    ),
+    _REPOEXTRAS_FRONTEND: bytes.fromhex(
+        "78 da 45 cc 41 0a 83 30 10 46 e1 ab 0c 59 d5 90"
+        " a0 42 0f d2 7d cc 22 8d a3 94 96 0c cc fc 15 c4"
+        " cb 2b dd 74 fb 3d 78 29 8d c3 3d 8c 21 39 a2 45"
+        " 94 6e 55 9a 81 56 6e ac 05 3c 3f 0a c0 da 48 16"
+        " 4a 93 eb 0d a2 fb 53 e4 1d 0d 05 af da 7b 3f b9"
+        " 40 57 01 1b a2 b2 7d 3f b0 bf 56 d9 ae cf ca d1"
+        " ff 2c 77 74 b8 9c f3 09 e5 a8 25 a4"
+    ),
+    _REPOEXTRAS_SCANNER_TEST: bytes.fromhex(
+        "78 da a5 53 4d 6f a3 30 10 fd 2b 23 2e 05 c9 0a"
+        " 69 92 56 55 a5 ee a1 52 7b da 43 d5 3d 02 42 8e"
+        " 71 1a 37 c4 c3 7a cc 26 68 ff fc da 98 7c 50 25"
+        " 97 2e 48 60 0d cf f3 de 3c 3f b2 6c 76 7b cf 6e"
+        " 59 16 59 49 36 ce a3 c6 60 d5 0a ab 50 03 59 34"
+        " 4a 12 6c 5d a5 76 6f ae 2b 30 d8 5a bf 34 12 94"
+        " 16 75 5b c9 0a 76 6b 55 4b f8 e5 d0 dd 12 71 03"
+        " 2b e5 d1 64 79 07 72 1f 30 79 c4 20 4e e0 e9 07"
+        " fc 8d 8a 82 65 b3 d9 94 4d 1d 29 b8 2b 8f c8 88"
+        " 54 e0 b6 41 2d b5 a5 74 e0 4d fb 8e 3f 15 d9 c9"
+        " 50 99 58 da bb 4e ee be b8 ef b9 b5 16 75 0f ee"
+        " 0e d0 40 b6 60 b3 9e 8c 13 49 63 27 95 94 cd cb"
+        " ef 96 d7 b1 91 0d ba c2 61 14 06 d9 a8 39 6f 54"
+        " 7a e2 fe 4a 1d bc 48 4b 5e 6d 95 4e fb e7 7f 28"
+        " f5 d0 22 e9 5f d7 64 1e dc fc 2a f3 bb de 8d c6"
+        " 73 c7 7f 61 46 0f 29 4b ff 91 ca f2 82 17 4e 71"
+        " b0 f8 e1 3c 44 5e 2f 29 2f 01 48 70 0d cb 1a c5"
+        " c6 05 49 11 29 fd 01 1b d9 91 8b 0f 0c 59 3b 06"
+        " 2d 04 67 d9 5a 50 1f 1a 8d 5b 1f 43 e5 03 c4 a9"
+        " d3 62 1c a3 f9 a2 a7 05 10 a8 29 34 ea e1 af 3e"
+        " 91 4f d0 70 bb 9e 7c a2 d2 31 61 6b 84 7c 47 b4"
+        " cc 4d 76 32 cc f7 cd a3 2b 6e 0d b3 cd 1f 06 12"
+        " 80 15 1a 88 03 97 17 fb e6 fa 03 ae 20 73 36 79"
+        " 4a 16 fe 8f b0 1c 89 29 92 83 e4 c5 fc d8 8d ef"
+        " b8 b2 b0 33 2a 6c 89 47 3b 18 dc c8 bd 3f f6 61"
+        " b6 3f bc 6e fd 4c de 5f a7 7f 8b fa 71 f0 f3 cc"
+        " a4 24 cf f5 cd 20 fb 6e 71 22 ba 12 28 12 d8 c8"
+        " f3 58 85 ba 1f 6b 2c 26 e9 cf b9 f8 07 8c 15 69"
+        " 34"
+    ),
+    _REPOEXTRAS_POLICY: bytes.fromhex(
+        "78 da cd 55 4d 6f db 30 0c fd 2b 44 ce b6 6b 49 fe 88 db 53 81 01 db a1"
+        " 03 b6 16 db a5 2d 0a c5 96 13 ad 8e e4 c9 72 b2 ec d7 8f 76 da 20 66 80"
+        " b4 bb 0c f3 21 91 08 52 7c 4f 7c cf be bf 67 22 e6 79 c0 82 fb 19 8c cf"
+        " c3 4c 6d 74 a5 4c a9 1e 66 97 b8 fb d2 2f 1a 5d c2 dd a7 eb 90 a7 19 74"
+        " b6 77 a5 0a 17 da 54 da 2c 61 ad bc ac a4 97 a0 0d fc ec 65 a3 fd ee a2"
+        " 53 eb a5 53 6d 58 e9 ae b5 9d f6 da 9a 2e fa d1 59 03 d2 43 a3 8d 02 c6"
+        " 59 00 b5 56 4d 05 dd 4a e2 b1 57 e0 57 0a d4 2f 59 fa 97 0e 50 4a ec 80"
+        " 47 ab d7 4c dc ef ab a5 53 b0 b0 3d 6e b1 e9 50 d7 3a bd c1 44 b8 fe f6"
+        " 21 14 f3 18 5a 59 3e 2b 7f 05 c6 7a 28 9d 42 32 5e cb 06 d6 98 e3 70 11"
+        " 3d cc 82 d9 e3 63 30 50 17 6c a0 fe ba 11 41 7e b8 87 e1 61 f3 3c c0 dc"
+        " e3 40 36 0d 70 64 32 0d 90 8a 22 9e ee 05 c9 c7 b6 24 50 cc 49 80 91 9e"
+        " f1 01 7d 82 e8 e3 29 e2 64 9a 9b d2 d3 d3 ec 3c 1e 1e 17 a4 22 e3 d3 00"
+        " 39 60 ce f6 68 92 94 8b 7f 2c 23 91 8b ff 42 46 48 3d 0f 92 c9 1c 38 4f"
+        " a7 d7 94 90 a9 52 65 09 3a 75 41 ee 39 a7 52 4c 52 3a 39 32 7b c1 e9 ec"
+        " 89 18 72 9a 40 c5 9c 10 2d 14 f9 81 31 7a 85 11 ca 2c 3e 4f 49 50 06 b1"
+        " d8 9f 96 b3 3c 7d bf 74 4a bb 6e a5 41 35 40 a5 97 aa f3 50 5b 07 1e 17"
+        " dd c5 f0 fb f4 a2 9f a7 ad 75 cf 75 63 b7 4f a5 35 de a1 24 a2 76 37 8c"
+        " fa 6e af 2b 38 d2 15 38 bb c5 1b 1f 84 f5 a6 fa 2e c5 9c 45 f0 1d 25 80"
+        " 7a aa 60 b1 db 6b 47 1b 83 bb 4a 79 55 fa b0 53 a8 17 df a1 a2 90 89 da"
+        " 82 ad 8f 84 f9 59 b6 37 7a e1 d4 c5 ed cd 1d bc 62 03 6c e2 f5 5a 2e 55"
+        " 04 b7 6a 2f 4b 6b 54 e8 6d 88 7f b8 c4 f1 f2 2c 64 3c e4 7c 24 dc b7 8d"
+        " 95 55 d8 49 c4 01 49 24 8a 28 07 2c 52 6e ec 64 b7 06 57 b2 6d 9d dd a0"
+        " 64 c7 fe 48 ae 92 bb b1 78 c3 22 f6 66 9f 0c 64 ed 5f ce ab 75 33 f8 c3"
+        " 96 aa eb b0 be ee 7f ff 06 2f dd 52 a1 13 55 ed 61 ab fd 0a 34 32 fe e8"
+        " 64 bb fa 7a 83 f7 8c a5 b5 2c d1 76 e7 50 11 52 ef c2 95 1f e1 ea 8d 0e"
+        " cb 46 c3 da 56 3d 22 1c bc 7d ab 8c 1d 6d 3c 02 1b 92 70 8c c3 04 ad db"
+        " fd 3d 98 83 c7 51 a3 45 c0 63 62 f2 84 3a 4c d0 97 f9 49 80 bf e1 f3 13"
+        " 1b 9f 96 14 19 7d 45 13 a7 71 46 03 89 a0 01 62 ed f4 fc 77 23 3b 6f ed"
+        " 84 7e d5 72 fa 59 39 7d 5b 0d e6 7f fc 03 fa 18 24 3c"
+    ),
+    _REPOEXTRAS_LEDGER: bytes.fromhex(
+        "78 da 7d 8f 41 6a 03 31 0c 45 af 52 66 3d 0b cb b2 24 ab 57 99 09 45 96"
+        " 2c 5a 28 59 34 b9 3f 99 86 50 da 2e f2 57 42 3c 78 ff 6f 1b 00 af b0 6e"
+        " cb cb 4f f6 e5 f2 6e 95 78 5f 5e 8f 3b 41 cc 75 cc ae 03 bb 7b b0 88 97"
+        " c9 53 d1 1b 44 21 9e c5 66 54 e4 d1 db 01 49 70 d6 3c 50 29 04 06 61 fb"
+        " b2 9c 4e eb 06 b5 fc d1 ec cb 3c c7 db e7 c7 79 7e 6b 88 69 7d 60 f5 1f"
+        " 76 b9 da d7 f5 17 08 77 0e e5 79 6b e8 c9 14 43 01 31 07 54 c8 3a 10 8b"
+        " 4f 31 b2 de c8 ac 01 72 53 49 16 f2 52 8d dc 80 f5 d8 d2 04 ab a5 3e 5a"
+        " 63 2f 4f 35 8d 49 9b f7 d0 40 a3 0c 89 ac dd c5 2d bd 14 e5 6e b3 d1 c0"
+        " c2 1d 51 61 a0 b6 c1 a8 73 7a 46 65 95 e3 71 d7 9c 6e fd 95 62 11"
+    ),
+    _REPOEXTRAS_ORPHANS: bytes.fromhex(
+        "78 da 8b 8e 36 b4 30 32 d3 31 d0 89 56 52 80 82"
+        " 18 25 2d 2d 7d 2d bd e2 92 fc a2 cc d4 62 bd ea"
+        " 92 62 9d 92 e2 8a da 18 25 1d a5 d8 58 1d a0 7a"
+        " 53 0b 1d 43 24 f5 20 a0 11 a3 a4 57 92 5a 5c 02"
+        " 54 04 d4 af 57 5c 90 9a 0c 63 42 8c 89 51 d2 04"
+        " ea 8e 05 00 11 83 1d 04"
+    ),
+    _REPOEXTRAS_MTLS: bytes.fromhex(
+        "78 da 8b 8e 36 34 37 d5 31 d4 89 56 52 80 82 18"
+        " 25 bd c4 f4 d4 bc 92 62 fd e2 ec cc 9c 9c 62 fd"
+        " 94 fc e4 ec d4 22 dd d4 8a 82 d4 a2 12 fd 60 6f"
+        " 4f 1f 1f bd dc 94 18 25 1d a5 d8 d8 58 00 43 b2"
+        " 13 45"
+    ),
+    _REPOEXTRAS_INVENTORY: bytes.fromhex(
+        "78 da 65 8f 41 0e 82 30 10 45 af 62 ba 24 a5 45"
+        " 45 59 b9 f1 1a 94 34 58 ab 10 a1 83 9d 21 4a 8c"
+        " 77 17 44 1b 13 67 31 9b 79 79 ff 4f 9e 6f b6 29"
+        " 5f f2 9c 2d 7e 46 31 b2 48 28 a7 ad af 7d d9 d4"
+        " 34 e8 ce 43 0b 54 83 d3 a6 b2 e6 a2 6f e0 2f a7"
+        " 06 6e da 80 23 5f 1a 12 dd a0 18 67 45 c1 47 69"
+        " f6 27 0d 7c 57 52 85 bb 87 62 e2 5c 53 d5 1f e4"
+        " f7 82 f2 93 15 87 ac f8 9d 25 86 b6 51 ec 39 bb"
+        " 57 59 92 f2 24 c8 15 8b 22 19 09 24 f0 b5 45 f1"
+        " 20 e4 84 f7 e7 b7 c9 2a 5b 27 3f f4 c4 9f fc 58"
+        " d8 ba a3 44 6f a4 81 b6 03 67 dd f8 ed be 27 02"
+        " 17 4c a3 65 96 14 2f e2 2f 5e 6f"
+    ),
+    _REPOEXTRAS_WORKFLOW_CONTRACT: bytes.fromhex(
+        "78 da ad 56 81 6e e2 38 10 fd 15 5f ae 12 54 22 29 6d 57 ea 6e 25 4e a2"
+        " 6d 7a a0 e5 48 37 a4 ea 55 04 59 21 71 c0 db 60 b3 b1 53 96 ad f8 f7 1b"
+        " 3b 09 90 52 da ed a9 08 89 c4 f6 cc bc 79 f3 66 cc 70 78 76 d6 68 36 86"
+        " c6 c5 6d b7 77 85 1d f7 b2 63 0f 3c b7 ed d9 57 b8 d7 ed df fe 8b ef 1c"
+        " f7 eb 75 cf b9 c3 37 6d af 83 5a a8 6e 34 0c 04 1f d7 be 71 06 5d cf 71"
+        " ef b1 eb 38 1e 3a 42 be 61 4d a8 9c 66 63 df d0 6f 0b 9e 3e c4 09 5f 88"
+        " e2 7d 9c d1 24 32 79 1a 4e 89 90 69 20 49 64 26 94 65 3f ad e5 2c f1 0d"
+        " 70 7b 68 8c 46 8d e1 f1 71 8e e8 10 56 be dd b6 7b 5d ef 1e df b8 ce 3f"
+        " 8e d7 75 fa 1f 08 e7 47 16 24 54 2e cd 79 ca 67 5c 52 ce 4c 00 16 3e 14"
+        " 68 34 92 4f 27 5f 34 14 54 7c 3e 3a e7 46 11 e6 f4 e4 cd 30 0f 9f d7 2e"
+        " 83 f0 81 b0 a8 78 8b c8 3c e1 cb 19 61 d2 5a 06 b9 cf c6 6f 3a 8a 53 ce"
+        " e4 ab 9e 14 ba 93 93 e6 a9 46 07 ef f0 8d 48 8c 24 e4 82 75 1a 58 e7 87"
+        " 53 02 24 46 59 48 c7 54 51 8a 27 90 28 0e 03 c6 19 0d 81 e4 5f 44 e0 07"
+        " c6 17 0c cf 88 0c a2 40 06 f5 43 64 fe 85 fa 9c 91 f3 02 6e 49 1c 94 54"
+        " 45 b7 44 10 13 9c f0 20 aa 6f e5 f3 7b 22 b5 52 12 44 58 92 9f b2 4e 58"
+        " c8 23 ca 26 2d df c8 64 6c 7e f6 b5 aa 94 ab f2 37 cd 18 84 64 ea f0 56"
+        " 20 21 c9 7c e8 1b b0 e9 1b a3 ad f5 98 a7 7a 0f 51 b6 46 0c e7 be f3 31"
+        " 90 3a 1a 96 f5 7e 84 a4 21 4d d0 54 be aa 4c 44 d5 13 8d b5 23 6b 42 64"
+        " dd 37 58 30 23 80 0d b5 5a 50 08 17 20 ed ea c6 9a 7d 17 c8 cf 9a cd e8"
+        " 0c f5 75 bb 94 69 14 8f 81 10 24 95 60 3f e8 d8 bd 1e 1e 78 ed 8b 9e 8d"
+        " 3b ed 41 a7 75 50 17 24 42 a6 0d 95 06 e0 90 55 d5 a4 06 85 0a 09 70 84"
+        " f1 e5 e0 06 f7 9d fe a5 8d b1 6f d4 5e 3c ed 1b b3 40 86 53 33 9b 47 5a"
+        " cf 81 dc e3 16 90 dc bd 07 06 c4 17 53 92 24 3e 7c ac a9 54 12 7c 19 2e"
+        " 14 33 85 cd f3 d2 a0 38 5c 7b eb 34 8f 63 50 2d 79 eb f8 c1 d3 0e 83 f6"
+        " 60 78 40 47 ab d7 8d ee de 61 e1 1b 13 68 1a 64 fe 58 93 ef 3f a7 1f 16"
+        " 6a 1b 06 54 2b 7e 3a 6e 7e 79 a9 15 8b 49 86 d7 93 0c 97 da c4 99 80 de"
+        " 8b 03 9a e0 30 e1 c0 3e 16 32 50 4d fa 4b ab 13 eb 89 47 d2 ff d9 8e 6f"
+        " 4c e7 77 f5 a1 4c e9 64 42 52 01 01 37 e8 cb c5 7a b9 72 58 65 71 63 d4"
+        " 42 4f 9b e1 8b 23 2a e6 4a a3 50 75 f4 b4 5a 55 8d b6 fa 76 4e d2 19 15"
+        " 02 98 50 dd 59 78 09 42 99 2f 9c 43 95 54 0a 30 09 e1 29 d4 c3 52 56 d6"
+        " 57 9b ee 53 69 02 f6 8f a0 64 2d 11 ca e6 99 14 16 88 80 71 a9 84 a0 0c"
+        " 77 74 a4 af 1f 8b 3c aa c1 9d 5b bc 6e e0 b5 dd bf 6d 0f 5f b8 ed fe 65"
+        " e7 1c cd 02 ca 72 99 ed 1e ae b9 f6 b7 db ae 0b 63 f6 aa 7d 3f 50 79 9f"
+        " 36 0b 45 bf e4 99 d1 c9 54 26 4b 33 ce 92 c4 54 77 80 ba e5 8e 40 bd 62"
+        " 5f 00 a0 55 29 f0 99 2a 17 94 45 7c 61 cd 97 fb cd ae 41 d2 68 31 25 0c"
+        " ad 45 8f a8 d0 69 2f 89 44 24 a1 13 3a 4e 48 c5 41 e1 63 7d 2f 61 18 db"
+        " 50 b2 17 e7 f8 23 49 69 bc 34 d7 67 cd 94 c4 9b 01 be 71 a1 2f 83 56 d5"
+        " e7 d6 c0 1f 36 47 55 e4 55 4b 38 49 d8 e3 46 7a 6b ad b8 f6 75 ae b3 83"
+        " a7 27 54 54 18 10 a0 d5 2a 17 dd b3 d9 53 b5 43 7f b4 b4 42 63 71 34 05"
+        " b9 89 a3 bc c4 ba 6c 3b f1 2b 57 dc 6e 87 6c 18 a9 94 c8 cc 4b 94 ef 30"
+        " 42 a2 b2 7f f6 31 b7 45 bf 2a 38 cf e4 3e e6 f7 c7 d9 25 f5 4f e4 4d 09"
+        " 52 3d 65 72 96 2c 37 be 67 99 90 5a 0c d0 e1 82 c2 33 95 02 49 0e ff 9b"
+        " f4 15 9e 80 36 f3 8b 5c 58 cf ea 53 78 80 70 0b a0 bd 2c cd d6 d0 d3 cc"
+        " e6 c5 c9 79 6d 54 36 63 a2 ee 46 f8 2f 25 f5 f4 39 ae ee 16 70 cc 30 25"
+        " 11 f4 2b 0d 12 3d 4f ae e1 97 94 27 57 30 eb 47 ff 01 45 09 a0 68"
+    ),
+}
+
+
+def _repoextras_source_predecessor(path: str, actual: bytes) -> bytes:
+    pins = _REPOEXTRAS_PINS.get(path)
+    if isinstance(actual, _ProjectedDigest) or pins is None:
+        return actual
+    previous, current = pins
+    digest = hashlib.sha256(actual).digest()
+    if digest == previous:
+        return actual
+    message = f"conditional disposition source file SHA-256 changed: {path}"
+    assert digest == current, message
+    lines = actual.decode("utf-8").split("\n")
+    hunks = json.loads(zlib.decompress(_REPOEXTRAS_HUNKS[path]))
+    for start, count, predecessor_lines in sorted(hunks, reverse=True):
+        lines[start : start + count] = predecessor_lines
+    restored = "\n".join(lines).encode("utf-8")
+    assert hashlib.sha256(restored).digest() == previous, message
+    return restored
+
+
+def _repoextras_source_if_current(path: str, actual: bytes) -> bytes:
+    actual = _cwvdrop_source_if_current(path, actual)
+    if (
+        not isinstance(actual, _ProjectedDigest)
+        and path in _REPOEXTRAS_PINS
+        and hashlib.sha256(actual).digest() == _REPOEXTRAS_PINS[path][1]
+    ):
+        return _repoextras_source_predecessor(path, actual)
+    return actual
+
+
+def _repoextras_live_bytes(path: str) -> bytes:
+    return _cwvdrop_source_if_current(path, (_CLEANUP1212_ROOT / path).read_bytes())
+
+
+@pytest.mark.parametrize("path", sorted(_REPOEXTRAS_PINS))
+def test_repoextras_restores_the_exact_predecessor(path: str) -> None:
+    previous, current = _REPOEXTRAS_PINS[path]
+    live = _repoextras_live_bytes(path)
+    assert hashlib.sha256(live).digest() == current
+    restored = _repoextras_source_predecessor(path, live)
+    assert hashlib.sha256(restored).digest() == previous
+    assert _repoextras_source_predecessor(path, restored) == restored
+    assert _repoextras_source_if_current(path, live) == restored
+    assert _repoextras_source_if_current(path, restored) == restored
+    # An unknown generation passes through to the older layers unchanged.
+    assert _repoextras_source_if_current(path, live + b"\n") == live + b"\n"
+    # The layers below see the generation they pinned.
+    assert _mutrounds_source_if_current(path, live) == _mutrounds_source_if_current(
+        path, restored
+    )
+
+
+@pytest.mark.parametrize("path", sorted(_REPOEXTRAS_PINS))
+def test_repoextras_rejects_an_unreviewed_edit(
+    path: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    changed = _repoextras_live_bytes(path) + b"\n"
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _repoextras_source_predecessor(path, changed)
+    previous, _current = _REPOEXTRAS_PINS[path]
+    # Pin the edited bytes as current so only the restored digest decides.
+    monkeypatch.setitem(
+        _REPOEXTRAS_PINS, path, (previous, hashlib.sha256(changed).digest())
+    )
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _repoextras_source_predecessor(path, changed)
+
+
+def test_repoextras_leaves_other_sources_alone() -> None:
+    assert _repoextras_source_predecessor("unrelated", b"same") == b"same"
+    assert _repoextras_source_if_current("unrelated", b"same") == b"same"
+
+
+def _repoextras_documents(path: str) -> tuple[Any, Any]:
+    live = _repoextras_live_bytes(path)
+    return (
+        json.loads(_repoextras_source_predecessor(path, live)),
+        json.loads(live),
+    )
+
+
+def test_repoextras_rebinds_three_companion_records() -> None:
+    previous, live = (
+        document["records"] for document in _repoextras_documents(_REPOEXTRAS_POLICY)
+    )
+    changed = [
+        index
+        for index, (before, after) in enumerate(zip(previous, live, strict=True))
+        if before != after
+    ]
+    assert changed == sorted(_REPOEXTRAS_RECORDS)
+    for index, companion in _REPOEXTRAS_RECORDS.items():
+        old, new = previous[index], live[index]
+        digests = _REPOEXTRAS_PINS[companion]
+        for row, digest in zip((old, new), digests, strict=True):
+            assert row["identity"]["path"] == _REPOEXTRAS_LEDGER
+            assert row["identity"]["hashed_secret_bytes"] == _nov15_identity(
+                digest.hex()
+            )
+        assert {key for key in old if old[key] != new[key]} == {
+            "evidence",
+            "identity",
+        }
+        assert new["evidence"].startswith(old["evidence"])
+
+
+def test_repoextras_ledger_changes_only_digests_and_one_moved_range() -> None:
+    previous, live = (
+        document["dispositions"]
+        for document in _repoextras_documents(_REPOEXTRAS_LEDGER)
+    )
+    rebound, moved = set(), []
+    for before, after in zip(previous, live, strict=True):
+        for old, new in zip(before["companions"], after["companions"], strict=True):
+            if old != new:
+                path = new["path"]
+                assert old["path"] == path
+                assert [old["sha256"], new["sha256"]] == [
+                    digest.hex() for digest in _REPOEXTRAS_PINS[path]
+                ]
+                rebound.add(path)
+        if before.get("context") != after.get("context"):
+            old, new = before["context"], after["context"]
+            assert old["sha256"] == new["sha256"]
+            assert old["end_line"] - old["start_line"] == (
+                new["end_line"] - new["start_line"]
+            )
+            moved.append(after["path"])
+        keys = {key for key in before if before[key] != after[key]}
+        assert keys <= {"companions", "context"}
+    assert rebound == set(_REPOEXTRAS_RECORDS.values())
+    assert moved == ["frontend/scripts/i18n-scanner.mjs"]
+
+
+# Field certification removal (2026-12-27): the certification workflow, its
+# export endpoint and the certificate gate of the production deployment are
+# gone; production names the successful staging run itself. Restore only: the
+# older layers keep judging the generation they pinned.
+_CWVDROP_HELM_SCRIPT = ".github/scripts/deploy-helm.sh"
+_CWVDROP_DEPLOY = ".github/workflows/deploy.yml"
+_CWVDROP_BACKEND_TEMPLATE = (
+    "charts/university-ecosystem/templates/backend-deployment.yaml"
+)
+_CWVDROP_STAGING_VALUES = "charts/university-ecosystem/values-staging.yaml"
+_CWVDROP_VALUES_SCHEMA = "charts/university-ecosystem/values.schema.json"
+_CWVDROP_VALUES = "charts/university-ecosystem/values.yaml"
+_CWVDROP_POLICY = "quality/security-false-positive-dispositions.json"
+_CWVDROP_LEDGER = "quality/semgrep-dispositions.json"
+_CWVDROP_OVERLAY = "scripts/quality/helm_rendered_target_overlay.py"
+_CWVDROP_STAGING_CONTRACT = "tests/test_helm_staging_contract.py"
+_CWVDROP_MFA_DEPLOY = "tests/test_mfa_deploy_workflow_contract.py"
+_CWVDROP_MFA_HELM = "tests/test_mfa_helm_contract.py"
+
+# policy record -> rebound companion
+_CWVDROP_RECORDS = {
+    476: _CWVDROP_DEPLOY,
+    496: _CWVDROP_MFA_DEPLOY,
+}
+# path -> (exact predecessor digest, exact current digest)
+_CWVDROP_PINS = {
+    _CWVDROP_HELM_SCRIPT: (
+        bytes.fromhex(
+            "72 e2 c1 b5 44 4a 45 bc f4 72 d8 9e 8f 6f ce 76"
+            " b0 f4 c4 b0 dc 69 cb b3 85 a3 ce 6f b1 bb b5 24"
+        ),
+        bytes.fromhex(
+            "42 c2 37 5c 8b 76 c6 f7 61 71 9d de 24 40 69 15"
+            " 60 48 10 fc a3 ea 57 ca 59 60 5e ed d4 4e e4 13"
+        ),
+    ),
+    _CWVDROP_DEPLOY: (
+        bytes.fromhex(
+            "d4 d0 55 87 fe 69 1b e4 a0 0d 15 11 c1 46 7e 3b"
+            " cc a1 cb b0 c0 ac 3f 24 9d 92 a5 6c aa 60 9b ea"
+        ),
+        bytes.fromhex(
+            "f2 e0 48 92 4d 35 73 05 d7 e8 50 16 d7 7e fb 14"
+            " f4 a3 cc 38 c9 fc 72 b2 05 50 a5 1f 77 4a a8 e4"
+        ),
+    ),
+    _CWVDROP_BACKEND_TEMPLATE: (
+        bytes.fromhex(
+            "89 c1 f5 8e c8 67 ee 13 f8 25 dc 88 4d 86 ac 64"
+            " 36 fe 1e 8b ff a8 f8 c0 ef fc c9 b8 55 83 d4 3e"
+        ),
+        bytes.fromhex(
+            "9d 2a 03 1d d0 e2 2b 05 2f 56 c1 03 7a b6 75 8b"
+            " 34 68 cf fe 7f 89 b5 fb b9 25 57 95 c8 35 42 c5"
+        ),
+    ),
+    _CWVDROP_STAGING_VALUES: (
+        bytes.fromhex(
+            "36 2a bc 50 f6 5f 2d d1 d7 f7 13 6a 4e b3 7c 2f"
+            " ae da b6 95 9d d7 6e 35 41 5a 74 e1 ca d6 8a 31"
+        ),
+        bytes.fromhex(
+            "9f 3e 5b b6 f1 30 df 6e 28 66 9e 58 db 27 6f b1"
+            " 99 9f 4b 83 d4 d4 6a b6 f3 15 da 0d aa 5d d7 b0"
+        ),
+    ),
+    _CWVDROP_VALUES_SCHEMA: (
+        bytes.fromhex(
+            "10 49 76 5e 64 eb 20 25 94 14 b1 60 6b ce 83 77"
+            " cb 56 2b 74 e7 77 7b 45 f8 dd 4e 06 87 04 55 4a"
+        ),
+        bytes.fromhex(
+            "89 87 24 42 64 06 22 54 43 52 b0 e7 52 2a 2d 90"
+            " 34 ab d2 ab 61 b0 6f 8f fc 21 4f 8e 73 4f de 21"
+        ),
+    ),
+    _CWVDROP_VALUES: (
+        bytes.fromhex(
+            "7f a7 fc f6 ed 73 ec 7d 8d 30 dd db 07 e6 18 d7"
+            " b8 c0 95 bc 9f 57 5d 6d 11 5f 64 ab b3 c4 a4 b5"
+        ),
+        bytes.fromhex(
+            "53 3a 60 97 9a 2c b8 a2 29 80 a2 d3 55 b3 0a be"
+            " 5d 21 ff 50 b1 e3 1f 82 11 de d1 1f de 23 89 a6"
+        ),
+    ),
+    _CWVDROP_POLICY: (
+        bytes.fromhex(
+            "98 eb 79 88 2c 49 d1 cc 18 b9 8f 3e af 53 be 47"
+            " 88 54 7f c7 12 62 d9 95 78 a3 fc 75 5a 8e d3 74"
+        ),
+        bytes.fromhex(
+            "53 f9 eb bf ba 3d 41 42 20 03 e4 7d f6 72 49 eb"
+            " 1d 6a 0a cf da 7a 9b 86 eb e7 04 72 4a 28 89 09"
+        ),
+    ),
+    _CWVDROP_LEDGER: (
+        bytes.fromhex(
+            "30 43 46 2c da f3 89 d4 8e 8a 0e e2 53 10 db c8"
+            " 2e 04 d4 af a6 d1 7d 88 1c 45 eb 8d d1 a4 8d c5"
+        ),
+        bytes.fromhex(
+            "93 d0 c5 fa 21 9f d6 96 05 e0 a4 43 d9 a3 5e fc"
+            " 33 98 f6 b7 15 4e 0c e3 49 e5 f2 58 14 55 fd c3"
+        ),
+    ),
+    _CWVDROP_OVERLAY: (
+        bytes.fromhex(
+            "40 7b 4d b4 8d 68 f0 9e 15 05 e6 5a 9e fc ed 3e"
+            " 11 8f c5 72 4f 03 f8 3c 3f 25 e4 4a 06 0e 5e d9"
+        ),
+        bytes.fromhex(
+            "04 f7 c0 24 e3 a7 e1 09 ec 39 12 16 12 0c 99 3d"
+            " 53 bf c2 c6 0f 10 e0 ae a1 e4 1a 5f da 5e 54 5b"
+        ),
+    ),
+    _CWVDROP_STAGING_CONTRACT: (
+        bytes.fromhex(
+            "87 24 a2 57 f3 7b 28 2e 75 be 89 d2 ad 15 c2 96"
+            " cb 66 be 3d b4 43 b9 1d aa e4 5c cf 80 1a 30 ac"
+        ),
+        bytes.fromhex(
+            "8d 38 3b 52 6d 4c d1 9a 14 48 89 09 d3 10 d4 44"
+            " 81 f6 a3 f2 a7 28 16 e7 27 9b cc 01 de a3 ac fa"
+        ),
+    ),
+    _CWVDROP_MFA_DEPLOY: (
+        bytes.fromhex(
+            "7f 59 14 b3 eb ab 9d 59 e6 fe c5 87 fa d9 c0 80"
+            " 81 85 f5 6f 37 39 3f 1b cb ae 61 02 45 46 cd ed"
+        ),
+        bytes.fromhex(
+            "bc 16 ce fd 2e f1 1c df c5 a7 17 e8 4e 35 d4 e2"
+            " 10 c2 de 83 6e c3 da 97 b9 50 9c c6 1e 98 9b 5f"
+        ),
+    ),
+    _CWVDROP_MFA_HELM: (
+        bytes.fromhex(
+            "ca c1 a7 fd fa 31 6a be d3 ed 37 d3 8e 1d 2f cf"
+            " bc 2b 58 b2 d1 85 9d 65 8f 53 25 36 db ca 18 8c"
+        ),
+        bytes.fromhex(
+            "df 90 48 79 67 e7 9f 14 1d a6 64 f0 82 4b d0 26"
+            " 75 45 99 36 53 95 2b b1 e5 ae f4 58 50 40 7a 35"
+        ),
+    ),
+}
+_CWVDROP_HUNKS = {
+    _CWVDROP_HELM_SCRIPT: bytes.fromhex(
+        "78 da 8d 91 5d 6b c2 30 14 86 ff 4a 28 5e f6 f3"
+        " 62 73 3a 84 a9 cd 66 87 b6 a5 4d dd 5c 95 50 db"
+        " 54 b3 d5 46 da 38 27 b2 ff be da 0f 10 99 60 38"
+        " 17 39 90 e7 79 0f 27 be 7f d7 16 35 d1 17 40 71"
+        " 74 68 8f ad d9 04 9a 08 7b ce 18 0c df a6 18 be"
+        " db 96 83 b0 65 e8 43 ec 7a 83 57 38 44 e0 d9 b1"
+        " 4c 04 4d 1d 8f 2c 17 81 be 6d 94 17 61 b1 10 7d"
+        " ed 5e ad 6d 31 cb 40 1a 6c 08 a0 69 ed c5 53 e8"
+        " b8 86 65 5e c6 bc 18 68 e4 0d b0 e3 99 d8 d0 cf"
+        " bb 3e 42 70 62 a3 6b 73 3c 82 88 55 a1 6d 4d 54"
+        " 8b d0 70 ff 8d 23 b2 4d d8 81 44 38 e0 bd b9 d0"
+        " 3a 9e d8 2a 0f ea 85 b0 2b 69 9d b6 2a a9 5a 51"
+        " 48 55 bb 65 7d fc ce 85 4a f4 d0 29 45 00 48 52"
+        " 4e b8 94 f3 8c a6 2b 30 3f 99 e5 c6 dc e7 bd d6"
+        " 45 52 83 77 d4 73 bc e6 c8 cf 96 65 fc 34 b8 4c"
+        " d2 60 99 90 a8 e2 eb a6 60 c5 ff 03 cf c0 8c 6c"
+        " 59 4e 39 cb 0e bd 56 b3 20 68 5b ae 81 2c 67 76"
+        " 93 61 cf b2 af 38 61 7b 87 c4 ff 28 14 79 45 f9"
+        " 7a b7 54 9a 67 b9 52 f0 52 4c 49 12 49 21 c9 38"
+        " 8d 69 18 70 ca 52 f9 b0 49 9e 32 12 e7 ca 9a 04"
+        " 51 ae 6c 02 9a de 34 40 be 5b 7e 92 b0 d8 dd f1"
+        " ca 77 76 a5 88 e6 e5 4a aa ef 58 fc 01 ed ed d3"
+        " 3a"
+    ),
+    _CWVDROP_DEPLOY: bytes.fromhex(
+        "78 da ad 58 6d 73 da 38 10 fe 2b 1a 0e 0a b9 43"
+        " 06 1c 1c 02 33 c9 0d 05 b7 a1 93 84 0c 98 f6 7a"
+        " 84 f3 a8 b6 00 37 7e ab 5f 48 33 9d dc 6f bf 95"
+        " 6d c0 af 84 6b c3 87 c4 c8 bb 8f 9e dd 7d b4 92"
+        " 98 cf f9 6e 9d af cf 4b 28 f8 28 8f 1b ac 50 c7"
+        " d3 96 9a 42 3c cd 32 b1 e3 9b 58 53 7b a5 7a 64"
+        " 81 90 4a 5d c5 d1 6c f6 b6 87 ee 4b 53 5f 51 a8"
+        " eb 2e 7d 1d 2d 35 aa ab 78 f0 e9 23 4a 60 20 c0"
+        " 40 35 87 7e f3 35 87 aa 68 69 39 c8 76 2c d5 57"
+        " d8 cb 93 fb 52 69 b1 a8 cf 4f db 2f d2 20 9e 47"
+        " 0d db 3b c0 45 fc 4e 14 ef 20 8d 08 e3 65 3a 82"
+        " 50 6f ed f8 90 e0 9d db 43 0e 25 2a 42 bf a1 8f"
+        " d4 d1 96 4f 88 98 2a 52 ad 47 53 b7 60 98 a6 26"
+        " a7 1b 4d a5 a6 42 53 33 70 21 7e a7 1b c3 c7 c8"
+        " 24 06 ed 6d 61 f7 c6 21 5c 36 8e 10 e3 fc 2c 96"
+        " 33 f6 19 88 13 69 f4 6e 34 e8 4b a3 f1 ad 3c 99"
+        " dd ca a3 61 0f 95 7f fc 40 9a 69 fb 9e cb 15 d5"
+        " 17 3d 3f c7 b2 9a 07 d4 97 24 f1 e6 4e 3a 02 6d"
+        " 9b 62 80 0c 58 76 9b 75 21 c1 72 3e 87 52 95 f3"
+        " b8 de 97 d0 c5 bf e8 9f 79 0b 77 17 f3 26 fc f9"
+        " bd 8c 16 8b 04 b3 22 e7 88 df 11 08 c6 83 aa 39"
+        " 08 db 88 30 e6 50 33 b7 01 81 34 f6 49 c7 f0 b8"
+        " a1 26 81 da 25 1c 57 6b 44 6c 0d a6 77 a8 6d b9"
+        " 8d f2 fb 91 74 35 7b 2b 4f c4 bb f1 74 24 8d 27"
+        " 9f 1b 91 4e 1a 90 06 78 5f 10 e1 fd 7d 02 15 a1"
+        " cb 63 98 34 32 89 e6 be ba 56 24 84 6e 27 26 a6"
+        " 48 52 98 38 2b 66 b1 93 fc 0b 69 03 5a 0c ab dd"
+        " 6c a5 44 05 1f ce 26 de 1a 5d 5c 00 06 b7 d2 bc"
+        " b5 ff a5 f1 68 39 0f 4b dd 7a 0c 28 e3 50 f5 09"
+        " 8a dc 93 a1 df 97 aa d9 70 7f 3e 58 74 d9 50 e9"
+        " a6 61 fa ba 1e 71 3d cb 70 fd a5 ea 34 76 dc fe"
+        " b4 a9 23 db 64 45 2f 5a cd e6 6b 15 6d eb 81 19"
+        " b0 bb af 5f bb d9 cd c4 81 43 a3 d7 99 25 4b 1f"
+        " 63 fa dd a6 8a 47 55 cc 5a 0f a4 2d af 8c 14 97"
+        " 27 e2 b5 d8 9f 8a f2 f4 aa bf 5d d9 f8 90 8e c2"
+        " 80 5a a7 39 dd 6d b8 ed 94 87 fb 5b 84 d0 49 a5"
+        " 24 c4 28 60 b9 ef 49 0e d5 29 71 29 76 d7 04 3a"
+        " d0 9e f2 ff e8 5a f1 4c 45 db df b1 3d 34 a0 ce"
+        " 37 53 ab 91 ad 9e 5e 71 25 63 91 44 00 7c de de"
+        " 40 74 4d 05 93 a3 b2 77 1a 2c e2 f0 51 a8 b7 13"
+        " 6c 14 f5 28 2a 8d 38 ad 78 4a 3c ea 7a 08 bb d1"
+        " 4e b7 a1 8e aa 29 5e 28 e6 e3 cc 38 a8 0d 2f 9c"
+        " 25 ac c3 21 d7 37 40 99 ca 9a 2a 0f 07 fc 82 b0"
+        " da 42 66 c9 54 39 17 5c 0d 22 83 93 cb d2 03 0d"
+        " 8b 0f f6 68 6e c3 92 c7 be 7b 8e 4f d9 50 6a 39"
+        " 20 8e 9a 1b cd b1 4c 83 9a 5e d8 e8 5c 8f ac 34"
+        " 73 05 6b 3f 40 88 74 25 33 5d c1 fb 32 fb 9f 87"
+        " b3 04 10 8f 9a aa ac 19 b0 fc 64 55 5b b1 3c 30"
+        " 8f e8 31 cf 29 b4 35 88 a9 2d c1 44 0e e3 0c 9c"
+        " d2 63 c5 de 5f 7c 4d 57 65 90 a2 1c 46 5a 4e 0c"
+        " 1c e3 b7 5d 02 49 e7 68 34 a7 91 67 2b 14 6f d0"
+        " 79 5a e0 38 78 6f eb d6 13 4b 73 23 ca 30 de 0f"
+        " 15 ab e8 28 cf 3c 61 d5 40 ee 09 67 f4 e6 4d 8e"
+        " da 0e 23 9e 24 20 bf 7e 0b da a7 e6 61 f0 f2 7c"
+        " 37 af bb c2 e6 cb 66 61 9b 6e ac 83 e6 6d 24 a1"
+        " 6d 24 0e 30 7f 37 19 df 4a e2 ed 50 1e dd f4 df"
+        " 8b f2 70 f4 5e 9c 4a c5 8e 69 81 00 42 e8 78 d3"
+        " bf 1d bd 03 57 36 2f bc 28 44 08 ea 96 d0 ca 0e"
+        " e2 ed 6c 74 3d 3c 70 70 c9 f3 8f 9d 36 d2 20 d9"
+        " b3 86 d0 4a 1d 0d 5f 43 96 47 49 a5 48 a9 2b 6a"
+        " 52 07 3a 9e 2a c3 29 42 59 5f 40 18 b5 a0 eb 62"
+        " 1f e1 20 35 35 56 7e 07 9a cd de 94 00 8d ec 62"
+        " 80 ab 04 fa a3 e2 b2 1b 45 7c 06 c5 77 1c 60 91"
+        " 83 9f 63 ec 45 a2 48 d1 02 64 ac b3 4d bb 9c 40"
+        " 2b 70 ae d5 12 56 b0 a3 a4 e0 4e 4e 22 40 5e e8"
+        " f2 cd 66 58 1b b8 a0 34 93 97 8b 4f 1f 65 f1 af"
+        " bb f1 44 92 c7 a3 e1 40 9e ce de 7e 10 07 d1 8d"
+        " 60 43 1c 97 2b b0 d8 6e 8c 42 4b c8 1c 53 87 e2"
+        " dd f5 f8 f3 8d 78 2b c9 b3 c9 75 d1 1c 68 b7 28"
+        " ae c6 53 09 f5 ef 46 c1 43 80 7a ce 77 5e 9b e8"
+        " 39 5c ac 5e 19 b2 75 ca 9f bf 3a a6 c0 b7 62 98"
+        " db 83 c2 80 d8 9e ef d0 48 91 bb 5b a8 a7 19 a0"
+        " 07 62 d8 31 8d b0 93 4d d2 0c 33 b3 b8 c5 32 71"
+        " f6 49 ed 92 d5 68 75 55 93 c7 26 77 4d 75 bd 87"
+        " be 10 77 1d 1b 85 55 db 43 54 59 5b a0 c9 1d 99"
+        " 8b 98 fc ab 95 cf b8 62 e0 8a 2a 55 ae 7a 95 9b"
+        " 5e 65 fa 77 95 29 f3 f2 92 a9 38 3a cf 8f 67 d2"
+        " dd 4c 0a 94 1e 25 e1 34 2f b1 a1 ae c4 21 34 9d"
+        " 30 00 d7 a3 b6 cb e5 04 cb 59 be 17 c4 b6 e3 94"
+        " b9 0c ff 72 a1 ce 3a ed 9c 13 dd 00 7e 4d 80 d0"
+        " a3 1c a6 eb 65 50 8f 40 6a 48 84 70 9e 8e 32 b9"
+        " 72 62 64 52 4b 2a 15 cc af 26 26 64 d3 e5 53 2b"
+        " 39 ff 52 1d 5a 77 9a 7c 8a fb 6e d7 db 35 65 d9"
+        " 77 74 56 e5 24 f9 03 fb 65 e0 19 f4 de bd 5b 10"
+        " d5 7e 7b 69 75 f8 ec c4 28 35 29 24 21 39 50 4f"
+        " 9f 93 e2 73 ed ac 83 6f f5 ed 34 ed 4c 5f 7b ae"
+        " 66 6e 88 45 c7 9d 10 a3 9d bd 76 1f e5 5e b4 91"
+        " d5 d2 c7 7c 76 ee d9 25 a6 2d e4 e8 71 66 07 b7"
+        " b3 a3 f4 d8 11 7e 92 ef c1 1f 03 5e 38 d7 2d 16"
+        " 8b ff 00 48 4b 36 9b"
+    ),
+    _CWVDROP_BACKEND_TEMPLATE: bytes.fromhex(
+        "78 da b5 56 db 6e db 38 10 fd 15 c1 d8 87 04 70"
+        " 83 66 8b 2d 16 7d a3 a9 b1 c5 46 22 05 92 92 eb"
+        " 26 01 e1 36 0a 36 5b 6f ec da 4e d3 20 ed bf 77"
+        " 74 a5 2e 74 50 3f 6c 1e 8c 68 ce e1 5c c8 99 43"
+        " 5e 5e 9e bf f9 73 7c 3e be 1c 79 ad bf e7 e7 57"
+        " de dd ad b7 bc bf f1 4e ee 33 ef e4 61 b3 c9 b6"
+        " de 1f 5f b2 a7 53 ef 6a 14 88 08 ae 46 a7 08 ad"
+        " f7 de c9 3f cb 5d 81 78 27 ab bb dd 1e 61 9f 68"
+        " 32 21 0a 4c 22 c3 ab 11 1a 28 a1 01 18 09 3e 53"
+        " 8d 4d 42 2a 28 d1 4c f0 3e 40 34 98 90 45 4c 1b"
+        " a5 85 24 33 30 13 42 2f 80 fb 87 e0 44 b2 17 20"
+        " 33 65 21 14 38 27 da 86 29 3e 48 a2 03 a3 05 3a"
+        " 2f 6c c0 53 26 05 8f 80 eb e2 5b cb 44 69 f0 4d"
+        " 2c c5 07 06 aa b0 11 4a 41 a9 72 91 81 0f 31 93"
+        " 60 22 c6 13 5d e1 0a a8 04 6d 2e 60 51 d2 c3 99"
+        " 90 4c 07 51 f1 f5 7e ae 31 a6 cf 80 53 68 0c 4c"
+        " a9 04 64 f3 19 4b 96 e6 85 a0 07 13 13 1d 14 00"
+        " e3 1a 24 27 a1 09 22 42 4d 19 a3 00 e6 ca 04 c9"
+        " c4 34 78 0b 6a 6c bd 2a a9 92 d3 81 1f 08 89 d2"
+        " 8c 2a 20 92 06 18 57 a9 b9 90 e5 8e ab 98 51 f0"
+        " 27 98 18 a8 80 e0 61 d9 e2 b0 14 6d 42 31 6b 7b"
+        " 2a 77 a6 ef 9f f9 10 c5 42 63 e1 8b 01 46 e7 a9"
+        " 91 49 64 14 9b 71 c6 67 7d 28 22 3c c1 2a 70 83"
+        " b1 1e 93 28 fc 61 be ea ac 04 4e 26 21 f8 d6 06"
+        " 21 e4 0d 88 f9 36 b6 29 9e 2c c6 f7 0d 8b f2 ce"
+        " f0 d9 0c 1d 36 a8 0f 71 28 16 f9 c9 a3 43 8e 01"
+        " 0e 21 44 6b ac c4 b9 b0 69 f7 c6 8c 7b 45 2c 95"
+        " 84 a1 98 a3 09 1b 62 c6 b8 ad 00 bb 48 48 6d 04"
+        " f3 e9 a0 92 36 26 21 16 8a 61 67 2f 9c 30 1e d8"
+        " c5 14 23 20 6f ea 24 a8 64 f2 1e 68 99 4f 34 25"
+        " d8 12 3a c6 80 54 2e e2 62 0e f1 58 55 17 24 54"
+        " b3 14 7a 9c 7a 73 72 16 44 84 85 26 a7 16 87 da"
+        " f1 60 b1 ca 4d 4d 19 3a f0 21 44 82 5c 20 7a a1"
+        " 0e 61 95 17 a4 d4 0e 5c fa 50 db d4 1b 33 49 d0"
+        " ac fb 56 09 33 2c a4 6f ad c6 ba 95 5d 0b ac 66"
+        " da 72 fa 04 0c 1e 0b d6 6a 81 76 16 6d 25 44 a5"
+        " 60 22 f7 97 48 70 cc 5d 4d 83 34 ef a7 5c b8 8c"
+        " a2 84 73 6c f9 76 63 38 e0 40 54 cd ec c0 f2 0e"
+        " 28 e7 35 8e bb e9 34 33 51 b6 a4 cb 56 b5 29 89"
+        " e2 04 55 8f 45 f0 51 f0 32 f5 28 8d 71 28 39 c1"
+        " 70 ad 71 19 0e b2 15 e0 c3 d3 6c 39 ed cb a3 b5"
+        " b2 7b 83 58 c0 75 8d 0c 15 bf 67 b1 82 68 01 ab"
+        " db d6 e6 52 5d 8b ba a5 d7 b1 da 15 ae 2f c2 16"
+        " 71 2b 71 2b 51 97 1c 5b b8 af c9 16 19 08 73 2b"
+        " 55 b7 3a 5b c2 21 b9 70 30 0e 69 46 97 ea 10 8e"
+        " 43 84 a1 7a b8 98 1d 09 79 91 d0 d1 91 5e 01 d5"
+        " 85 ef 43 8a 9b 7c 28 b5 1e eb a5 fc 0e 29 8c 93"
+        " 31 90 99 8a 75 7a da 7e 6a 75 de 62 f5 93 eb ff"
+        " 7b 34 d9 19 d0 78 16 91 0e 55 47 8a 1c 30 8e 34"
+        " ee b3 c1 3e 9d 4e a1 96 06 07 af be 0e 69 c8 72"
+        " c9 6a f8 aa 6e f3 fc b3 51 56 25 4a 31 cf 37 e3"
+        " e7 cf d1 f5 f5 f8 f2 fc af bf c7 af 7b 0f d7 57"
+        " de fd f2 bf ec 9d d7 bb 83 47 e3 0e cb f3 be 2d"
+        " 57 0f 48 7b 7e f6 ce d2 fc df dd d9 e7 c7 6f 67"
+        " 37 d9 66 b5 7e ca 6e c8 de fb e1 7d 7d 58 ef b3"
+        " 26 d6 db d7 2f c6 72 dc e1 bf 19 33 fb be 59 6f"
+        " f7 f9 c2 b3 ec 7e f9 69 95 dd b4 63 8f 7f 2b a2"
+        " 7d 19 1c 1f 74 9b 6d d6 bb bb fd 7a fb 74 7c dc"
+        " f6 93 e3 f8 c8 8f eb ed 97 db d5 fa 51 66 b7 c7"
+        " 87 ae 1e 33 c7 47 dd 3d 7c fa 37 fb dc 3b e0 eb"
+        " 5f d2 35 c0 07"
+    ),
+    _CWVDROP_STAGING_VALUES: bytes.fromhex(
+        "78 da 4d 8e b1 0a 83 30 18 84 5f 25 64 ce 50 70"
+        " 28 75 b3 1a c1 56 88 8d 8a 48 10 a9 fa 0b 6d a5"
+        " 09 31 62 7d fb 46 c8 e0 76 77 7c 1c 9f 10 de 99"
+        " 9c 88 c0 08 0d a0 26 b9 c1 10 18 1f 71 fa 28 13"
+        " 4e a3 36 a2 59 ca 6a 1b 82 02 37 0d 11 de c5 d1"
+        " f0 53 52 1b 96 44 a1 8f 89 ed 76 f9 3e bb 09 06"
+        " 1f 19 bd 80 db 34 28 39 bf 8c d4 db e1 93 d3 8c"
+        " e5 49 c1 78 ed a8 55 ea cf 38 c9 95 c3 78 c0 2a"
+        " c6 ef 71 ca 2a cb c7 0e 9c 97 ee 0d fd d1 6f 17"
+        " 68 f3 f2 7a a3 e1 2e d8 fc 01 df aa 3d 5d"
+    ),
+    _CWVDROP_VALUES_SCHEMA: bytes.fromhex(
+        "78 da bd 93 41 4f 03 21 10 85 ff 4a c3 99 c3 d6"
+        " 26 36 f1 d6 e8 c5 c4 a4 c6 2b bb 07 56 66 57 14"
+        " 19 1c 68 ea a6 f1 bf 77 d1 46 0b bb db 9e 2a dc"
+        " f8 1e bc c7 30 08 b1 2c 0a 3e e7 82 cd 0e a3 64"
+        " 0a 9c c1 0e d4 2a 94 8c f7 f3 8f 48 63 70 0b 6a"
+        " 4d ba d5 d6 e7 14 3e 1d 52 58 df df dd 96 8c 55"
+        " 15 17 cb ab 6b 5e 4c 1e 7d 33 db 1d 6d 8f 34 74"
+        " 0e e2 7a c9 7c 20 6d db d4 20 2a de b5 7d 00 db"
+        " 86 97 28 9b 1f c1 2f fe e3 b8 58 24 8e 3d 48 45"
+        " 53 79 4f 85 c1 fa 15 9e c3 30 8c 54 4a 07 8d 56"
+        " 9a 47 42 07 14 34 f8 b8 a3 91 c6 43 2e 26 f8 d8"
+        " 68 02 15 05 22 61 df 51 ac ac 4d 84 7c 80 08 1c"
+        " 7a 1d 90 ba 31 ba 45 7a 6b fa 47 79 82 66 0c fb"
+        " cd 21 7b 42 aa 3c 9c 4b f2 ef a6 e3 0d 61 5a aa"
+        " 1a d1 80 b4 99 5f 56 f9 e1 bd ce 1d 3b de 0e 67"
+        " 5a 62 c2 37 a9 d8 7f 1a ff be c5 e5 4c fb 3f 50"
+        " ed 01 87 96 e5 5e"
+    ),
+    _CWVDROP_VALUES: bytes.fromhex(
+        "78 da 6d 8f 31 0f 82 30 10 85 ff 0a e9 5c 68 49 8c 06 26 8d 2e 4e 26 c6"
+        " 49 60 28 ed 55 aa 85 92 b6 88 fc 7b 11 d1 38 98 bc e1 ee e5 bb f7 72 59"
+        " 96 2c 30 c5 19 0a 02 01 ad 36 03 88 8d 4f 83 1c c5 c9 8a 86 34 1e 75 a2"
+        " 34 9d 74 ce 11 2a 0a 9c 25 cb f9 02 1e ad b1 fe b0 df 6d 53 84 c7 7d 74"
+        " 1a 56 6a 10 69 20 99 76 30 9b 16 5a e3 94 37 76 78 05 0b e5 26 86 7c 86"
+        " 31 f5 cd f5 c6 de a4 36 fd 11 e4 5f 90 44 17 e5 ab ae 24 1f d0 11 de df"
+        " 43 a9 40 8b 90 83 f5 4a 2a ce bc 32 4d 34 d4 7a 6d 41 3a 52 01 13 8e d4"
+        " 4c 35 df 1a d7 95 57 e0 fe b7 62 7a ac 78 02 23 42 55 4a"
+    ),
+    _CWVDROP_POLICY: bytes.fromhex(
+        "78 da 8d 54 4d 73 9b 30 10 fd 2b 3b 3e 25 33 80 2d 30 36 24 a7 de 7a ec"
+        " 4c 7a b3 3d 1e 59 5a db 6a 40 a2 92 70 ca bf ef 02 71 12 e4 49 1b 0e 0c"
+        " da cf b7 ab f7 d8 6c d8 8a 15 65 c4 a2 cd 0c 86 67 3b c3 8b 92 a8 05 6e"
+        " 67 0f 74 fa d1 1e 2a 25 e0 e9 fb b7 38 cd 57 e0 4c 6b 05 c6 4a 7b 3c 59"
+        " e5 3b 10 a6 6e b8 56 46 43 a3 34 70 0f bf 5b 5e 91 63 ee b0 3e 59 6c 62"
+        " a9 5c 63 9c f2 14 e2 92 5f ce e8 87 34 cd e1 68 2c 24 27 e5 cf ed 61 fe"
+        " 62 ec f3 b1 32 2f 6e 2e b1 a9 4c 97 74 75 15 81 44 51 71 8b 12 0e 1d 3c"
+        " 8d b5 e0 43 ad 3b 77 3f 29 e2 84 55 8d 77 f3 0b 75 97 dc e3 be 3e f2 bd"
+        " ab cd 33 ee 1b ee cf 49 d3 c1 5d d3 f9 b3 d1 49 c5 f5 29 71 28 da 7e 80"
+        " 84 b7 52 f9 44 92 0d ad 69 5d ec da 43 63 8d 40 e7 e2 d6 61 ec 79 3f ab"
+        " 8c 51 5f 62 6e 4f ee eb 91 f7 09 fc 3c 23 e0 1f 2e 3c d0 4a d0 f2 0a 6a"
+        " ee c5 19 1d 78 f2 10 00 8b da 93 8d 36 37 2e 96 86 f5 e4 e5 5a 82 72 d0"
+        " 8c bb 7f 5f 76 8d 9e d3 70 3c 02 6d 3c 08 da 0e e5 ab b1 2c 5a fa 78 7c"
+        " 6b 64 6a e5 09 4d b2 9d 45 b3 dd 2e ea ef b9 cc 22 96 bf 5d 74 ff 30 b6"
+        " 8c c8 ff 6e 48 97 eb a9 81 65 f9 d4 90 97 61 46 60 c8 96 d7 86 e9 a2 8c"
+        " 96 93 7e e9 b2 08 b2 73 16 f4 5b 07 88 56 61 46 96 dd f6 9b 54 b8 19 a1"
+        " 0c 22 8a 55 50 32 0d 0c 6c 11 64 dc a0 64 8b d7 19 8b d5 17 c4 73 23 9a"
+        " eb 3d 3e 0c 3c 90 e8 51 78 e2 b2 1a ae 93 fc 6a 24 48 2f 3a 06 47 d5 13"
+        " ae b1 94 0e e6 38 61 ce 55 95 53 11 f6 b2 20 16 91 18 fa f7 20 84 51 58"
+        " fb ab d2 f6 c2 68 6f 89 97 24 8b 08 dc f9 1f 3a 03 4b c2 84 22 82 32 1a"
+        " 68 c9 16 8f 03 04 42 25 09 58 0f f5 8b a2 2f 7b 3d 50 f8 38 e5 51 f5 3c"
+        " bf 52 9c 72 fa 70 63 bb 01 79 fc aa 06 a9 4e 74 ba ca e1 13 ce 7f a0 78"
+        " b1 ce 02 c6 2d d3 f0 e6 02 3e b3 3c 8c c8 16 a1 21 38 af 42 82 e5 ff 63"
+        " 20 fd 61 df 10 16 37 22 0c a2 03 32 ae 43 01 84 7c 67 45 d8 3e 04 bc be"
+        " 89 08 67 2e 83 99 53 56 10 e0 dd 5f c0 3d a5 f9"
+    ),
+    _CWVDROP_LEDGER: bytes.fromhex(
+        "78 da bd cf 31 0e c2 30 0c 85 e1 ab a0 cc 1d ec c4 76 63 ae d2 76 b0 1d"
+        " 47 ec dc 5f a2 0c 30 b2 d1 37 bd ed d7 b7 6d b5 d2 82 cb 56 6e df ed e5"
+        " f9 b0 ca b2 97 fb f9 07 0d 60 ee eb 4c 51 f4 24 03 18 c8 88 81 24 6b 36"
+        " 8f 30 0c 77 08 b0 68 b3 92 0e ad c6 12 66 02 ea 69 7b 29 c7 b1 9c 99 fe"
+        " 33 b3 4e 56 24 6f e9 e6 3a 58 53 66 c6 3b 6b 43 03 3a 74 ec 3c 59 66 5b"
+        " 9b b6 89 1e 6e 29 08 95 98 24 46 8e 4f 86 eb 25 1a 96 4b 34 1d 2e d1 74"
+        " fa bf e6 78 01 53 5f a0 8f"
+    ),
+    _CWVDROP_OVERLAY: bytes.fromhex(
+        "78 da 85 d0 cd 4e c3 30 0c 00 e0 57 41 39 27 4d"
+        " 55 89 08 e5 04 82 0b a7 49 13 27 da 1e b2 d4 e9"
+        " 0c f9 a9 92 b4 5d de 9e 8e 8d 1b 30 cb 27 5b fe"
+        " 64 bb 6d 85 b8 a7 35 6d c9 dd 35 3a a2 d7 a5 1a"
+        " 60 b2 a1 c0 f0 94 3b 22 b7 5a 53 37 82 d5 0f ac"
+        " 11 6f 75 2d bf f3 bd 23 94 f4 3d dd 04 f1 8b 00"
+        " a7 29 c4 bc 7b 7d 79 ae 22 4c 21 61 0e b1 5c 30"
+        " 38 29 37 59 e0 b3 c7 05 e2 d6 29 0c 74 48 25 65"
+        " 70 67 94 fe 4d ad 21 7e 1a 1b d6 3d 98 db 16 af"
+        " 46 cc c7 f9 c0 7f a6 12 df 38 66 10 ec c0 34 c4"
+        " 8c 06 b5 ca 18 7c 55 9c 7d 8c 60 12 3f 82 1a 12"
+        " 77 0a fd 8d 4d d2 7c f8 00 7d 7d cf f9 42 f9 df"
+        " 2a 12 fc 82 31 78 07 3e cb 94 d5 88 7e bc fc af"
+        " ff 02 78 0b 7f b4"
+    ),
+    _CWVDROP_STAGING_CONTRACT: bytes.fromhex(
+        "78 da 85 90 5d 6f 82 30 14 86 ff ca c2 35 1f 0d"
+        " 2e ce 71 35 94 9a b8 99 d5 20 9b 73 68 08 c2 01"
+        " bb 41 4b da fa c1 bf 1f 6e 98 2c c6 8d a6 57 ed"
+        " 73 9e bc e7 0d c3 bb 7b 1d e9 a1 76 d3 9e 95 96"
+        " 1c f6 66 0a 55 c1 6b 48 5d b5 d2 9c e6 cd 46 76"
+        " df 40 03 c3 ee 07 08 39 df f7 7d a5 e9 da 7a ad"
+        " 87 03 74 45 00 c7 8a 0b 45 26 de c8 14 50 71 49"
+        " 15 17 f5 8f 0b 8e 71 59 15 60 ed 18 dd 83 68 7e"
+        " 6a 03 12 2e 6b a9 a0 3c 39 f5 bf 55 07 2e 3e b3"
+        " 82 1f 7c c8 ba 5d 96 99 53 b5 dd 6d ac f3 94 b4"
+        " 1a 9d 91 51 28 52 23 01 a1 68 46 93 58 51 ce cc"
+        " ba 2c 1e 04 64 d2 da 42 9c 4a ab 8c 29 eb 48 22"
+        " 77 9b 0f 48 da 76 4e 1b 3a ff 45 71 80 ed a9 e0"
+        " ac 04 a6 1c a9 e2 9c b2 fc 5c 5f 0f d9 bd 8b 02"
+        " 47 8b d7 c8 c3 b3 29 59 62 2f 72 83 5f e4 ed 15"
+        " 12 bf cd 88 1f 44 a7 58 11 7e 76 87 53 ec 5d 86"
+        " bf c4 7c 3c 23 f3 49 40 fc 65 17 b9 20 fe d3 78"
+        " 4a 16 cd c8 b8 8b 9d bf 0c 1f f1 a8 8d bb fe 02"
+        " e7 78 b5 65"
+    ),
+    _CWVDROP_MFA_DEPLOY: bytes.fromhex(
+        "78 da 75 8e 4f 0b 82 30 1c 86 bf ca 8f d1 21 61"
+        " 88 1e 3a 7a 28 dd a1 08 94 b2 7f 6c 63 98 2d 19"
+        " c9 b4 6d 79 11 bf 7b 52 5e 7d cf cf fb f0 50 1a"
+        " ae 42 1c 60 8a 60 5a 61 ad 34 0e a4 ee 28 43 f1"
+        " e5 2c c8 35 4b 0f b9 48 b7 49 2c 8e a7 cd 8e c4"
+        " 39 43 1c a2 08 96 0c 2d fa 1e ba c2 58 7f 86 84"
+        " 61 60 c8 43 f8 a7 37 f2 fd 51 46 3e 84 75 45 a5"
+        " 74 25 ee 75 53 be 20 02 5b 1a d5 3a df b6 b5 72"
+        " a3 f4 a9 18 d3 0c 61 08 3d 1a f0 e9 3c 75 fd 9b"
+        " 12 92 ed d3 1b 49 c4 7a 6c 01 dd 38 50 7a 46 8f"
+        " 38 e7 5f da 77 47 ac"
+    ),
+    _CWVDROP_MFA_HELM: bytes.fromhex(
+        "78 da 8b 8e 36 37 31 d3 31 d0 89 56 52 80 82 18"
+        " 25 e7 f0 b0 78 d7 88 00 ff a0 90 78 7f 4f 17 e7"
+        " f8 e0 50 27 2f 57 e7 90 18 25 2b 05 8d 18 a5 a2"
+        " d4 82 7c ab d4 8a c4 dc 82 9c 54 fd d2 bc cc b2"
+        " d4 a2 e2 cc 92 4a ab d4 bc b2 cc a2 fc bc dc d4"
+        " bc 12 ab e2 92 c4 f4 cc bc f4 18 25 4d 1d a5 d8"
+        " d8 58 00 bf b2 20 06"
+    ),
+}
+
+
+def _cwvdrop_source_predecessor(path: str, actual: bytes) -> bytes:
+    # The newer review left-over layer restores its exact predecessor first.
+    actual = _readyrest_source_if_current(path, actual)
+    pins = _CWVDROP_PINS.get(path)
+    if isinstance(actual, _ProjectedDigest) or pins is None:
+        return actual
+    previous, current = pins
+    digest = hashlib.sha256(actual).digest()
+    if digest == previous:
+        return actual
+    message = f"conditional disposition source file SHA-256 changed: {path}"
+    assert digest == current, message
+    lines = actual.decode("utf-8").split("\n")
+    hunks = json.loads(zlib.decompress(_CWVDROP_HUNKS[path]))
+    for start, count, predecessor_lines in sorted(hunks, reverse=True):
+        lines[start : start + count] = predecessor_lines
+    restored = "\n".join(lines).encode("utf-8")
+    assert hashlib.sha256(restored).digest() == previous, message
+    return restored
+
+
+def _cwvdrop_source_if_current(path: str, actual: bytes) -> bytes:
+    # The newer review left-over layer restores its exact predecessor first.
+    actual = _readyrest_source_if_current(path, actual)
+    actual = _k8sleft_source_if_current(path, actual)
+    if (
+        not isinstance(actual, _ProjectedDigest)
+        and path in _CWVDROP_PINS
+        and hashlib.sha256(actual).digest() == _CWVDROP_PINS[path][1]
+    ):
+        return _cwvdrop_source_predecessor(path, actual)
+    return actual
+
+
+def _cwvdrop_live_bytes(path: str) -> bytes:
+    actual = (_CLEANUP1212_ROOT / path).read_bytes()
+    # The newer review left-over layer restores its exact predecessor first.
+    actual = _readyrest_source_if_current(path, actual)
+    return _k8sleft_source_if_current(path, actual)
+
+
+@pytest.mark.parametrize("path", sorted(_CWVDROP_PINS))
+def test_cwvdrop_restores_the_exact_predecessor(path: str) -> None:
+    previous, current = _CWVDROP_PINS[path]
+    live = _cwvdrop_live_bytes(path)
+    assert hashlib.sha256(live).digest() == current
+    restored = _cwvdrop_source_predecessor(path, live)
+    assert hashlib.sha256(restored).digest() == previous
+    assert _cwvdrop_source_predecessor(path, restored) == restored
+    assert _cwvdrop_source_if_current(path, live) == restored
+    assert _cwvdrop_source_if_current(path, restored) == restored
+    # An unknown generation passes through to the older layers unchanged.
+    assert _cwvdrop_source_if_current(path, live + b"\n") == live + b"\n"
+    # The layers below see the generation they pinned.
+    assert _repoextras_source_if_current(path, live) == _repoextras_source_if_current(
+        path, restored
+    )
+
+
+@pytest.mark.parametrize("path", sorted(_CWVDROP_PINS))
+def test_cwvdrop_rejects_an_unreviewed_edit(
+    path: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    changed = _cwvdrop_live_bytes(path) + b"\n"
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _cwvdrop_source_predecessor(path, changed)
+    previous, _current = _CWVDROP_PINS[path]
+    # Pin the edited bytes as current so only the restored digest decides.
+    monkeypatch.setitem(
+        _CWVDROP_PINS, path, (previous, hashlib.sha256(changed).digest())
+    )
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _cwvdrop_source_predecessor(path, changed)
+
+
+def test_cwvdrop_leaves_other_sources_alone() -> None:
+    assert _cwvdrop_source_predecessor("unrelated", b"same") == b"same"
+    assert _cwvdrop_source_if_current("unrelated", b"same") == b"same"
+
+
+def _cwvdrop_documents(path: str) -> tuple[Any, Any]:
+    live = _cwvdrop_live_bytes(path)
+    return (
+        json.loads(_cwvdrop_source_predecessor(path, live)),
+        json.loads(live),
+    )
+
+
+def test_cwvdrop_rebinds_two_companion_records() -> None:
+    previous, live = (
+        document["records"] for document in _cwvdrop_documents(_CWVDROP_POLICY)
+    )
+    changed = [
+        index
+        for index, (before, after) in enumerate(zip(previous, live, strict=True))
+        if before != after
+    ]
+    assert changed == sorted(_CWVDROP_RECORDS)
+    for index, companion in _CWVDROP_RECORDS.items():
+        old, new = previous[index], live[index]
+        digests = _CWVDROP_PINS[companion]
+        for row, digest in zip((old, new), digests, strict=True):
+            assert row["identity"]["path"] == _CWVDROP_LEDGER
+            assert row["identity"]["hashed_secret_bytes"] == _nov15_identity(
+                digest.hex()
+            )
+        assert {key for key in old if old[key] != new[key]} == {
+            "evidence",
+            "identity",
+        }
+        assert new["evidence"].startswith(old["evidence"])
+
+
+def test_cwvdrop_ledger_changes_only_companion_digests() -> None:
+    previous, live = (
+        document["dispositions"] for document in _cwvdrop_documents(_CWVDROP_LEDGER)
+    )
+    rebound: set[str] = set()
+    for before, after in zip(previous, live, strict=True):
+        assert {key for key in before if before[key] != after[key]} <= {"companions"}
+        for old, new in zip(before["companions"], after["companions"], strict=True):
+            if old != new:
+                path = new["path"]
+                assert old["path"] == path
+                assert [old["sha256"], new["sha256"]] == [
+                    digest.hex() for digest in _CWVDROP_PINS[path]
+                ]
+                rebound.add(path)
+    assert rebound == set(_CWVDROP_RECORDS.values())
+
+
+# Removing the idle Kubernetes leftovers drops one dead kubeconform ignore
+# pattern from CI and the Fluent Bit mentions from the English guide. No
+# identity, record or ledger row changes.
+_K8SLEFT_CI = ".github/workflows/ci.yml"
+_K8SLEFT_README = "README.md"
+# path -> (exact predecessor digest, exact current digest)
+_K8SLEFT_PINS = {
+    _K8SLEFT_CI: (
+        bytes.fromhex(
+            "25 b2 95 94 bb c8 6a c2 2c 0d 46 d6 6d 53 a8 68"
+            " e3 78 01 ea 74 4f fc fe f5 8c b2 bc c6 13 3b 2c"
+        ),
+        bytes.fromhex(
+            "40 17 bf de a3 38 be 19 58 c8 85 cc a7 cb c5 9a"
+            " c6 56 d4 84 39 44 4f 1a d6 05 fb cc 98 87 dc 61"
+        ),
+    ),
+    _K8SLEFT_README: (
+        bytes.fromhex(
+            "70 f4 c1 86 f6 cf c3 38 97 13 1d 94 1d 35 e8 9d"
+            " 45 84 ba 8f 40 fb 63 c9 08 bf 87 28 47 a1 09 50"
+        ),
+        bytes.fromhex(
+            "f4 32 87 cb b7 5f 94 b1 2d 64 a3 93 f3 fa de 45"
+            " bd 5b 03 35 78 a9 ce b0 b7 8b 6f 0f 1e 98 c9 dc"
+        ),
+    ),
+}
+# path -> zlib JSON list of [live start, live count, predecessor lines]
+_K8SLEFT_HUNKS = {
+    _K8SLEFT_CI: bytes.fromhex(
+        "78 da 8b 8e 36 32 34 31 d3 31 d0 89 56 52 40 02 ba 99 e9 79 f9 45 a9 ba"
+        " 69 99 39 a9 79 89 b9 a9 ba 05 89 25 25 a9 45 79 0a ea c5 a9 c9 45 a9 25"
+        " c5 ba a9 15 89 b9 05 39 a9 31 31 7a 95 89 b9 39 ea 0a 31 31 4a b1 b1 b1"
+        " 00 70 a7 18 7d"
+    ),
+    _K8SLEFT_README: bytes.fromhex(
+        "78 da 75 92 4d 4f e3 30 10 86 ff ca a8 07 54 4c 92 36 e9 4a 8b e0 54 28"
+        " ec ae a8 04 da 72 4b 73 70 ed 69 b0 70 ec ac 3f 90 8a fa e3 99 a4 5d 5a"
+        " 40 e4 e0 24 9e 99 67 fc be e3 b2 fc 31 49 f2 a4 1c a4 b0 8c f2 7c 22 69"
+        " 15 82 03 63 b7 51 eb 74 d1 a2 08 2e 36 70 bf f2 e8 5e f8 4a 69 15 36 8c"
+        " 51 72 31 ce 27 70 63 64 1a 6c 8a 46 82 54 3e 38 b5 8a 01 25 04 c7 85 32"
+        " 35 0c 19 bb 7f bc 99 c3 19 3c 62 d3 5a c6 4e 13 68 90 d2 84 ef 62 0f ce"
+        " d2 df 13 46 df 47 5a 67 d7 c4 df d5 3d 6c 9c f5 c2 b6 d8 87 38 35 10 68"
+        " 88 ab d5 2b 35 d0 b6 ee 09 bf 1c 5f 73 c3 61 6e 9f 15 75 99 6a 6d 37 a3"
+        " 5b 1d 29 15 ae 54 a0 da 6c 50 55 49 99 17 e3 5e 25 ec 9f 2e bf 5c 0e 0e"
+        " 92 a5 80 4f ac 03 05 86 73 6a 77 ba 1c 54 3d ab c8 8b 9e b5 25 93 3e db"
+        " b2 85 4e 6f b2 93 9b c0 41 20 7d ff 17 04 45 36 c9 f2 e4 bb 33 13 63 f6"
+        " d5 ca 77 df 8e 6d 3a e9 7c 00 5e d7 0e 6b 1e 94 35 54 fb a7 69 35 36 c4"
+        " 42 79 09 6b 87 fe 29 5d fc 9e 02 be 28 89 46 20 38 fc 17 95 23 f0 76 27"
+        " e6 fc e7 7e fc 1f cd 64 ec 02 ae 3f 1a 7e dc 28 83 99 15 cf e8 e0 da 92"
+        " 50 8f 10 3d fa 77 07 7b 49 10 2c 08 ab 35 5d 20 7a 9b c0 95 a1 fc 6e 70"
+        " 97 40 96 c0 5d 5c a1 33 18 a8 8e 36 eb 4e 8f 44 af 6a b3 63 1d 0c c9 60"
+        " 81 08 e5 74 f6 37 1d e7 45 35 94 56 f8 11 97 6e b4 df 49 8f 2e 46 ba 47"
+        " 65 8d ec 27 5f bd 01 b7 5b f3 44"
+    ),
+}
+
+
+def _k8sleft_source_predecessor(path: str, actual: bytes) -> bytes:
+    pins = _K8SLEFT_PINS.get(path)
+    if isinstance(actual, _ProjectedDigest) or pins is None:
+        return actual
+    previous, current = pins
+    digest = hashlib.sha256(actual).digest()
+    if digest == previous:
+        return actual
+    message = f"conditional disposition source file SHA-256 changed: {path}"
+    assert digest == current, message
+    lines = actual.decode("utf-8").split("\n")
+    hunks = json.loads(zlib.decompress(_K8SLEFT_HUNKS[path]))
+    for start, count, predecessor_lines in sorted(hunks, reverse=True):
+        lines[start : start + count] = predecessor_lines
+    restored = "\n".join(lines).encode("utf-8")
+    assert hashlib.sha256(restored).digest() == previous, message
+    return restored
+
+
+def _k8sleft_source_if_current(path: str, actual: bytes) -> bytes:
+    actual = _stageage_source_if_current(path, actual)
+    if (
+        not isinstance(actual, _ProjectedDigest)
+        and path in _K8SLEFT_PINS
+        and hashlib.sha256(actual).digest() == _K8SLEFT_PINS[path][1]
+    ):
+        return _k8sleft_source_predecessor(path, actual)
+    return actual
+
+
+def _k8sleft_live_bytes(path: str) -> bytes:
+    return _stageage_source_if_current(path, (_CLEANUP1212_ROOT / path).read_bytes())
+
+
+@pytest.mark.parametrize("path", sorted(_K8SLEFT_PINS))
+def test_k8sleft_restores_the_exact_predecessor(path: str) -> None:
+    previous, current = _K8SLEFT_PINS[path]
+    live = _k8sleft_live_bytes(path)
+    assert hashlib.sha256(live).digest() == current
+    restored = _k8sleft_source_predecessor(path, live)
+    assert hashlib.sha256(restored).digest() == previous
+    assert _k8sleft_source_predecessor(path, restored) == restored
+    assert _k8sleft_source_if_current(path, live) == restored
+    assert _k8sleft_source_if_current(path, restored) == restored
+    # An unknown generation passes through to the older layers unchanged.
+    assert _k8sleft_source_if_current(path, live + b"\n") == live + b"\n"
+    # The layers below see the generation they pinned.
+    assert _cwvdrop_source_if_current(path, live) == _cwvdrop_source_if_current(
+        path, restored
+    )
+
+
+@pytest.mark.parametrize("path", sorted(_K8SLEFT_PINS))
+def test_k8sleft_rejects_an_unreviewed_edit(
+    path: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    changed = _k8sleft_live_bytes(path) + b"\n"
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _k8sleft_source_predecessor(path, changed)
+    previous, _current = _K8SLEFT_PINS[path]
+    # Pin the edited bytes as current so only the restored digest decides.
+    monkeypatch.setitem(
+        _K8SLEFT_PINS, path, (previous, hashlib.sha256(changed).digest())
+    )
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _k8sleft_source_predecessor(path, changed)
+
+
+def test_k8sleft_leaves_other_sources_alone() -> None:
+    assert _k8sleft_source_predecessor("unrelated", b"same") == b"same"
+    assert _k8sleft_source_if_current("unrelated", b"same") == b"same"
+
+
+def test_k8sleft_rewrites_the_log_collector_lines_only() -> None:
+    live = _k8sleft_live_bytes(_K8SLEFT_README)
+    before = _k8sleft_source_predecessor(_K8SLEFT_README, live).split(b"\n")
+    after = live.split(b"\n")
+    changed = [(old, new) for old, new in zip(before, after, strict=True) if old != new]
+    assert len(changed) == 4
+    for old, new in changed:
+        assert b"Fluent Bit" in old
+        assert b"Fluent Bit" not in new
+
+
+def test_k8sleft_removes_one_ignore_pattern_only() -> None:
+    live = _k8sleft_live_bytes(_K8SLEFT_CI)
+    before = _k8sleft_source_predecessor(_K8SLEFT_CI, live).splitlines()
+    after = live.splitlines()
+    removed = [line.strip() for line in before if line not in after]
+    assert len(before) == len(after) + 1
+    assert removed == [b"-ignore-filename-pattern 'secrets-example\\.yaml' \\"]
+
+
+# The semantic search removal and the uni-cli removal both changed the workflow
+# contract (2026-12-27). Its companion digest in the ledger and the identity of
+# policy record 505 are bound to the joined file, one to one, under the owner
+# approval of 2026-12-22 for v1.1. Restore only: no record, identity, category,
+# date or expiry changes beyond that one value. The repository cleanup also
+# rewords ADR-047, so this layer gives back the generation that the semantic
+# search layer pinned.
+_JOINED_CONTRACT = "tests/test_quality_workflow_contract.py"
+_JOINED_LEDGER = "quality/semgrep-dispositions.json"
+_JOINED_POLICY = "quality/security-false-positive-dispositions.json"
+_JOINED_ADR = "docs/adr/ADR-047-risk-based-quality-policy.md"
+_JOINED_RECORD = 505
+# path -> (exact predecessor digest, exact current digest)
+_JOINED_PINS = {
+    _JOINED_LEDGER: (
+        bytes.fromhex(
+            "28 be 23 e1 a2 2f 3a 26 1d 49 43 bf 3a 58 b5 ed"
+            " f0 10 f4 0b 5d 7d ea de 8f 56 3d dc 52 79 aa b8"
+        ),
+        bytes.fromhex(
+            "a7 1e 4d b0 0b 76 f3 52 3d 5b 3b 30 ec e4 b0 9a"
+            " a3 97 17 07 a3 f4 29 f3 c0 ed fa 1f 50 0f 15 21"
+        ),
+    ),
+    _JOINED_POLICY: (
+        bytes.fromhex(
+            "40 97 08 e1 42 8b a3 dd 20 48 7d 62 8c c1 08 81"
+            " b8 3a 3a 07 cb 98 65 3a 61 21 fd 85 cb 75 59 52"
+        ),
+        bytes.fromhex(
+            "4a 06 d4 2d f9 67 84 8a 79 09 02 be 08 02 99 9d"
+            " 39 f9 9d 56 fd 54 e8 98 a5 78 ae d7 f7 29 8e 2e"
+        ),
+    ),
+    _JOINED_ADR: (
+        bytes.fromhex(
+            "b0 d5 32 b0 51 2d 9c 88 ea 9a dd 3f c2 61 f7 be"
+            " f7 4b a7 a1 9e 75 e3 0e a0 1b e7 b1 76 23 18 bd"
+        ),
+        bytes.fromhex(
+            "50 0a 91 eb 1d bb 63 80 26 2f 8a e2 82 cf 37 79"
+            " 4d 03 70 38 74 ee b5 49 84 a2 47 f9 26 1f 00 3f"
+        ),
+    ),
+}
+# path -> zlib JSON list of [live start, live count, predecessor lines]
+_JOINED_HUNKS = {
+    _JOINED_LEDGER: bytes.fromhex(
+        "78 da 3d c6 31 0e c0 20 08 00 c0 af 34 cc 1d 50 10 b4 5f 51 07 15 4c f7"
+        " fe 3f 69 a7 de 74 b5 52 c6 33 9c 15 8e 5f 83 e7 1e 31 49 83 eb bb 2e 43"
+        " d1 c2 ec 3a 77 21 c1 6d c8 b2 4c 5d d9 c6 30 f1 38 65 26 53 dc 4e 4a 59"
+        " 4a 18 ce a9 ec 4c 69 da ca 0d a0 f7 fe 02 33 01 1b 00"
+    ),
+    _JOINED_POLICY: bytes.fromhex(
+        "78 da 6d 8f c1 0d c0 30 08 03 57 a9 fa e6 11 93 02 61 96 28 fb af d1 f4"
+        " 53 15 ab fc 6c cc c9 cc 89 40 a4 74 99 e7 f1 8e 43 4e f9 68 f8 45 46 52"
+        " c2 aa d4 b6 f7 6b c9 43 1f 5d e0 05 6f 4c d3 fe 73 5e 12 2d 28 01 25 c3"
+        " 49 5b e3 1f 94 99 54 1a 23 38 91 d5 08 aa 35 98 90 b6 bf 5e 37 2f 72 33"
+        " ec"
+    ),
+    _JOINED_ADR: bytes.fromhex(
+        "78 da 8b 8e 36 31 b4 b4 d0 31 d1 89 8e 8d d5 89 36 31 31 33 d5 31 01 73"
+        " 62 01 58 d8 06 ba"
+    ),
+}
+
+
+def _joined_source_predecessor(path: str, actual: bytes) -> bytes:
+    pins = _JOINED_PINS.get(path)
+    if isinstance(actual, _ProjectedDigest) or pins is None:
+        return actual
+    previous, current = pins
+    digest = hashlib.sha256(actual).digest()
+    if digest == previous:
+        return actual
+    message = f"conditional disposition source file SHA-256 changed: {path}"
+    assert digest == current, message
+    lines = actual.decode("utf-8").split("\n")
+    hunks = json.loads(zlib.decompress(_JOINED_HUNKS[path]))
+    for start, count, predecessor_lines in sorted(hunks, reverse=True):
+        lines[start : start + count] = predecessor_lines
+    restored = "\n".join(lines).encode("utf-8")
+    assert hashlib.sha256(restored).digest() == previous, message
+    return restored
+
+
+def _joined_source_if_current(path: str, actual: bytes) -> bytes:
+    # The newer repository removal layers restore their exact predecessors first.
+    actual = _repoextras_source_if_current(path, actual)
+    if (
+        not isinstance(actual, _ProjectedDigest)
+        and path in _JOINED_PINS
+        and hashlib.sha256(actual).digest() == _JOINED_PINS[path][1]
+    ):
+        return _joined_source_predecessor(path, actual)
+    return actual
+
+
+def _joined_live_bytes(path: str) -> bytes:
+    return _repoextras_source_if_current(path, (_CLEANUP1212_ROOT / path).read_bytes())
+
+
+@pytest.mark.parametrize("path", sorted(_JOINED_PINS))
+def test_joined_restores_the_exact_predecessor(path: str) -> None:
+    previous, current = _JOINED_PINS[path]
+    live = _joined_live_bytes(path)
+    assert hashlib.sha256(live).digest() == current
+    restored = _joined_source_predecessor(path, live)
+    assert hashlib.sha256(restored).digest() == previous
+    assert _joined_source_predecessor(path, restored) == restored
+    assert _joined_source_if_current(path, live) == restored
+    assert _joined_source_if_current(path, restored) == restored
+    # An unknown generation passes through to the older layers unchanged.
+    assert _joined_source_if_current(path, live + b"\n") == live + b"\n"
+    # The layers below see the generation they pinned.
+    assert _mutrounds_source_if_current(path, live) == _mutrounds_source_if_current(
+        path, restored
+    )
+
+
+@pytest.mark.parametrize("path", sorted(_JOINED_PINS))
+def test_joined_rejects_an_unreviewed_edit(
+    path: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    changed = _joined_live_bytes(path) + b"\n"
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _joined_source_predecessor(path, changed)
+    previous, _current = _JOINED_PINS[path]
+    # Pin the edited bytes as current so only the restored digest decides.
+    monkeypatch.setitem(
+        _JOINED_PINS, path, (previous, hashlib.sha256(changed).digest())
+    )
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _joined_source_predecessor(path, changed)
+
+
+def test_joined_leaves_other_sources_alone() -> None:
+    assert _joined_source_predecessor("unrelated", b"same") == b"same"
+    assert _joined_source_if_current("unrelated", b"same") == b"same"
+
+
+def test_joined_rebinds_only_the_workflow_contract() -> None:
+    contract = hashlib.sha256(_joined_live_bytes(_JOINED_CONTRACT)).hexdigest()
+    ledger = _joined_live_bytes(_JOINED_LEDGER)
+    previous_ledger = _joined_source_predecessor(_JOINED_LEDGER, ledger)
+    changed = [
+        (old, new)
+        for before, after in zip(
+            json.loads(previous_ledger)["dispositions"],
+            json.loads(ledger)["dispositions"],
+            strict=True,
+        )
+        for old, new in zip(before["companions"], after["companions"], strict=True)
+        if old != new
+    ]
+    assert [(new["path"], new["sha256"]) for _old, new in changed] == [
+        (_JOINED_CONTRACT, contract)
+    ]
+    policy = _joined_live_bytes(_JOINED_POLICY)
+    records = json.loads(policy)["records"]
+    previous = json.loads(_joined_source_predecessor(_JOINED_POLICY, policy))["records"]
+    assert len(records) == len(previous) == 524
+    assert [
+        index
+        for index, (row, prior) in enumerate(zip(records, previous, strict=True))
+        if row != prior
+    ] == [_JOINED_RECORD]
+    row, prior = records[_JOINED_RECORD], previous[_JOINED_RECORD]
+    assert {key for key in row if row[key] != prior[key]} == {"identity"}
+    assert row["identity"] == {
+        **prior["identity"],
+        "hashed_secret_bytes": _nov15_identity(contract),
+    }
+
+
+# Production takes back the 72 hour limit on the staging run, read from the
+# GitHub jobs API. The workflow is a companion of three reviewed Semgrep rows,
+# so its digest and record 476 are rebound one to one; no identity is added.
+_STAGEAGE_DEPLOY = ".github/workflows/deploy.yml"
+_STAGEAGE_POLICY = "quality/security-false-positive-dispositions.json"
+_STAGEAGE_LEDGER = "quality/semgrep-dispositions.json"
+# path -> (exact predecessor digest, exact current digest)
+_STAGEAGE_PINS = {
+    _STAGEAGE_DEPLOY: (
+        bytes.fromhex(
+            "f2 e0 48 92 4d 35 73 05 d7 e8 50 16 d7 7e fb 14"
+            " f4 a3 cc 38 c9 fc 72 b2 05 50 a5 1f 77 4a a8 e4"
+        ),
+        bytes.fromhex(
+            "08 f5 38 a3 52 3f 76 0c f3 eb af 88 5f d0 34 fc"
+            " d7 fc 63 02 b2 b6 ad ce d4 02 ce 74 2c 41 68 49"
+        ),
+    ),
+    _STAGEAGE_POLICY: (
+        bytes.fromhex(
+            "53 f9 eb bf ba 3d 41 42 20 03 e4 7d f6 72 49 eb"
+            " 1d 6a 0a cf da 7a 9b 86 eb e7 04 72 4a 28 89 09"
+        ),
+        bytes.fromhex(
+            "ce c4 80 fd ac 1c a1 28 14 d7 54 cc 17 77 c0 99"
+            " 46 4f 27 32 08 58 a1 c6 2d 05 61 46 99 3d ec cb"
+        ),
+    ),
+    _STAGEAGE_LEDGER: (
+        bytes.fromhex(
+            "93 d0 c5 fa 21 9f d6 96 05 e0 a4 43 d9 a3 5e fc"
+            " 33 98 f6 b7 15 4e 0c e3 49 e5 f2 58 14 55 fd c3"
+        ),
+        bytes.fromhex(
+            "f3 85 9e e5 0c e7 fa 32 d3 bb 50 a8 ec c2 76 3d"
+            " ee a0 c8 fe 02 57 3c 10 87 2e ca f1 b2 2b d8 e9"
+        ),
+    ),
+}
+# path -> zlib JSON list of [live start, live count, predecessor lines]
+_STAGEAGE_HUNKS = {
+    _STAGEAGE_DEPLOY: bytes.fromhex(
+        "78 da 8b 8e 36 31 30 d6 31 34 d2 89 8e 8d 8d 05 00 17 30 03 7b"
+    ),
+    _STAGEAGE_POLICY: bytes.fromhex(
+        "78 da 8d 53 4d 73 9b 30 10 fd 2b 3b 3e 25 33 20 1b f9 3b 39 f5 d6 63 a7"
+        " e9 cd f6 78 64 69 01 35 20 a9 92 b0 c3 bf ef 82 1b 3b d6 a9 5c 40 fb f1"
+        " f4 f6 bd 65 b7 2b 56 c5 66 9b 15 d9 6e 02 e3 b3 9f e0 59 2b 34 12 f7 93"
+        " 17 3a fd e8 4e 8d 96 f0 f6 fd 5b ce 97 2b 08 b6 f3 12 73 6d 22 56 5e c7"
+        " 1e a4 6d 9d 30 da 1a 70 da 80 88 f0 a7 13 0d 25 a6 01 db ca a3 cb 95 0e"
+        " ce 06 1d a9 24 b0 df c1 9a 17 ce 97 50 5a 0f ac d2 b1 ee 4e d3 8b f5 ef"
+        " 65 63 2f 61 aa d0 35 b6 67 7d db 64 a0 50 36 c2 a3 82 53 0f 6f 57 2c f8"
+        " 82 f5 14 9e 1f 40 82 f4 da c5 30 3d d3 ed 4a 44 3c b6 a5 38 86 d6 be e3"
+        " d1 89 58 33 d7 c3 93 eb 63 6d 0d 6b 84 a9 58 40 d9 0d 03 30 d1 29 1d 99"
+        " a2 18 7a db 85 3c 74 27 e7 ad c4 10 f2 2e 60 1e c5 30 ab ca d1 9c 73 e1"
+        " ab f0 ff 95 cf 0c 7e d5 08 f8 21 64 04 92 04 bd 68 a0 15 51 d6 18 20 52"
+        " 86 08 78 34 91 62 a4 dc 55 58 1a 36 52 56 18 05 3a 80 bb 6a 7f 17 bb c5"
+        " 28 68 38 91 81 b1 11 24 a9 43 fd fa 0a 8b 9e 3e 5e 6f 17 d9 56 47 62 c3"
+        " e0 27 9e 6c 47 78 d6 20 44 3b be c8 2c 3e e3 ab bc e0 39 5f 03 25 d1 8f"
+        " 84 6e 41 0e c2 d1 68 a4 e5 a8 f1 b9 60 05 88 32 fe 2b bb ba 04 9f b6 01"
+        " 39 d3 08 49 4e 0d c9 52 63 a3 40 a2 8f ba d4 52 0c 56 41 45 ec e0 42 3e"
+        " 8d 15 21 8a 4a 9b 0a 3e f7 6c 4c bf 12 8a a0 e5 c8 80 7a b0 b2 be cf ee"
+        " 1c 06 3f 47 4d f0 c3 69 df 03 ad 05 b1 96 f5 e0 84 62 fb 49 36 39 1c b2"
+        " 61 93 b7 f3 6c 7e db e4 e1 d9 2e 32 ca de cf c5 8a 3f 06 f8 bc 48 2a 78"
+        " d2 b2 9c 25 05 b3 f5 63 60 93 9c f9 22 85 9c 6f ee 0c d7 59 b1 78 a0 c8"
+        " 39 4f cb b7 09 20 4f 02 03 ca 43 60 9d 70 be dd c7 0b fe e5 df 1e 7b 97"
+        " 29 5d be 4c 03 73 ea 3e fc 05 a4 b7 34 bb"
+    ),
+    _STAGEAGE_LEDGER: bytes.fromhex(
+        "78 da bd cd 31 12 c4 20 08 40 d1 ab 64 a8 2d 10 21 90 bd 8a 5a 10 95 49"
+        " 9f fb cf 64 ab bd c1 e6 57 bf 7b b5 12 71 ca a9 c2 f6 ab c1 7d 39 c9 de"
+        " e0 f3 fd a0 85 6c 07 f1 2c a2 05 65 ea 32 c1 bc 4f d5 15 67 e6 60 2f 63"
+        " 14 1b 47 0c a5 93 50 04 5d 72 a8 b2 bb 2d 6e 00 bd a7 4a 42 af 30 86 ff"
+        " 67 fa 03 fc a6 4d 4c"
+    ),
+}
+
+
+def _stageage_source_predecessor(path: str, actual: bytes) -> bytes:
+    # The newer scoped audit cohort layer restores its exact predecessor first.
+    actual = _ssrfcohort_source_if_current(path, actual)
+    pins = _STAGEAGE_PINS.get(path)
+    if isinstance(actual, _ProjectedDigest) or pins is None:
+        return actual
+    previous, current = pins
+    digest = hashlib.sha256(actual).digest()
+    if digest == previous:
+        return actual
+    message = f"conditional disposition source file SHA-256 changed: {path}"
+    assert digest == current, message
+    lines = actual.decode("utf-8").split("\n")
+    hunks = json.loads(zlib.decompress(_STAGEAGE_HUNKS[path]))
+    for start, count, predecessor_lines in sorted(hunks, reverse=True):
+        lines[start : start + count] = predecessor_lines
+    restored = "\n".join(lines).encode("utf-8")
+    assert hashlib.sha256(restored).digest() == previous, message
+    return restored
+
+
+def _stageage_source_if_current(path: str, actual: bytes) -> bytes:
+    # The newer scoped audit cohort layer restores its exact predecessor first.
+    actual = _ssrfcohort_source_if_current(path, actual)
+    if (
+        not isinstance(actual, _ProjectedDigest)
+        and path in _STAGEAGE_PINS
+        and hashlib.sha256(actual).digest() == _STAGEAGE_PINS[path][1]
+    ):
+        return _stageage_source_predecessor(path, actual)
+    return actual
+
+
+def _stageage_live_bytes(path: str) -> bytes:
+    actual = (_CLEANUP1212_ROOT / path).read_bytes()
+    # The newer scoped audit cohort layer restores its predecessor first.
+    return _ssrfcohort_source_if_current(path, actual)
+
+
+@pytest.mark.parametrize("path", sorted(_STAGEAGE_PINS))
+def test_stageage_restores_the_exact_predecessor(path: str) -> None:
+    previous, current = _STAGEAGE_PINS[path]
+    live = _stageage_live_bytes(path)
+    assert hashlib.sha256(live).digest() == current
+    restored = _stageage_source_predecessor(path, live)
+    assert hashlib.sha256(restored).digest() == previous
+    assert _stageage_source_predecessor(path, restored) == restored
+    assert _stageage_source_if_current(path, live) == restored
+    assert _stageage_source_if_current(path, restored) == restored
+    # An unknown generation passes through to the older layers unchanged.
+    assert _stageage_source_if_current(path, live + b"\n") == live + b"\n"
+    # The layers below see the generation they pinned.
+    assert _k8sleft_source_if_current(path, live) == _k8sleft_source_if_current(
+        path, restored
+    )
+
+
+@pytest.mark.parametrize("path", sorted(_STAGEAGE_PINS))
+def test_stageage_rejects_an_unreviewed_edit(
+    path: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    changed = _stageage_live_bytes(path) + b"\n"
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _stageage_source_predecessor(path, changed)
+    previous, _current = _STAGEAGE_PINS[path]
+    # Pin the edited bytes as current so only the restored digest decides.
+    monkeypatch.setitem(
+        _STAGEAGE_PINS, path, (previous, hashlib.sha256(changed).digest())
+    )
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _stageage_source_predecessor(path, changed)
+
+
+def test_stageage_leaves_other_sources_alone() -> None:
+    assert _stageage_source_predecessor("unrelated", b"same") == b"same"
+    assert _stageage_source_if_current("unrelated", b"same") == b"same"
+
+
+def _stageage_documents(path: str) -> tuple[Any, Any]:
+    live = _stageage_live_bytes(path)
+    return (
+        json.loads(_stageage_source_predecessor(path, live)),
+        json.loads(live),
+    )
+
+
+def test_stageage_rebinds_one_companion_record() -> None:
+    previous, live = (
+        document["records"] for document in _stageage_documents(_STAGEAGE_POLICY)
+    )
+    changed = [
+        index
+        for index, (before, after) in enumerate(zip(previous, live, strict=True))
+        if before != after
+    ]
+    assert changed == [476]
+    old, new = previous[476], live[476]
+    for row, digest in zip((old, new), _STAGEAGE_PINS[_STAGEAGE_DEPLOY], strict=True):
+        assert row["identity"]["path"] == _STAGEAGE_LEDGER
+        assert row["identity"]["hashed_secret_bytes"] == _nov15_identity(digest.hex())
+    assert {key for key in old if old[key] != new[key]} == {"evidence", "identity"}
+    assert new["evidence"].startswith(old["evidence"])
+
+
+def test_stageage_ledger_changes_only_the_workflow_digest() -> None:
+    previous, live = (
+        document["dispositions"] for document in _stageage_documents(_STAGEAGE_LEDGER)
+    )
+    rebound = 0
+    for before, after in zip(previous, live, strict=True):
+        assert {key for key in before if before[key] != after[key]} <= {"companions"}
+        for old, new in zip(before["companions"], after["companions"], strict=True):
+            if old != new:
+                assert old["path"] == new["path"] == _STAGEAGE_DEPLOY
+                assert [old["sha256"], new["sha256"]] == [
+                    digest.hex() for digest in _STAGEAGE_PINS[_STAGEAGE_DEPLOY]
+                ]
+                rebound += 1
+    assert rebound == 3
+
+
+def test_stageage_only_adds_the_age_check_to_the_workflow() -> None:
+    live = _stageage_live_bytes(_STAGEAGE_DEPLOY)
+    before = _stageage_source_predecessor(_STAGEAGE_DEPLOY, live).split(b"\n")
+    after = live.split(b"\n")
+    start = next(n for n, line in enumerate(after) if b"at most 72 hours old" in line)
+    added = len(after) - len(before)
+    assert added == 12
+    assert after[:start] + after[start + added :] == before
+
+
+# The scoped audit job of the CI workflow no longer names the three tests of the
+# deleted async SSRF validator and counts 36 cases instead of 39. The pre-squash
+# partition proof names the current digest of the schema equivalence test, so the
+# identity of policy record 483 is rebound to it, one to one. Restore only: no
+# record is added or removed and no category, date, expiry or ledger row changes.
+_SSRFCOHORT_CI = ".github/workflows/ci.yml"
+_SSRFCOHORT_PARTITION = "tests/integration/test_notifications_baseline_partition.py"
+_SSRFCOHORT_POLICY = "quality/security-false-positive-dispositions.json"
+# path -> (exact predecessor digest, exact current digest)
+_SSRFCOHORT_PINS = {
+    _SSRFCOHORT_CI: (
+        bytes.fromhex(
+            "40 17 bf de a3 38 be 19 58 c8 85 cc a7 cb c5 9a"
+            " c6 56 d4 84 39 44 4f 1a d6 05 fb cc 98 87 dc 61"
+        ),
+        bytes.fromhex(
+            "5a 0c 4b c6 5a 3c ef b2 8a 30 d8 e1 47 91 d4 93"
+            " 67 e6 39 73 05 b8 04 cb 0f 55 f4 0d 85 66 85 35"
+        ),
+    ),
+    _SSRFCOHORT_PARTITION: (
+        bytes.fromhex(
+            "68 0f d8 40 6d 5d 11 07 46 52 f8 c7 f7 5d 0b 86"
+            " b5 b3 b1 a6 de 19 0c e6 94 44 cf c3 cc 07 27 88"
+        ),
+        bytes.fromhex(
+            "1e d7 eb c1 b6 da 21 b1 7b c8 95 9f 0e a4 2e 7b"
+            " ff 71 28 2d 8e 26 8e 6d 3c fd 6b c8 48 1f 97 c4"
+        ),
+    ),
+    _SSRFCOHORT_POLICY: (
+        bytes.fromhex(
+            "ce c4 80 fd ac 1c a1 28 14 d7 54 cc 17 77 c0 99"
+            " 46 4f 27 32 08 58 a1 c6 2d 05 61 46 99 3d ec cb"
+        ),
+        bytes.fromhex(
+            "16 31 5f 94 22 07 13 ad eb da 2b 25 b3 77 34 02"
+            " 2a be da 7e f5 b2 57 dd 5b d5 ea d7 fe 4f 92 38"
+        ),
+    ),
+}
+# path -> zlib JSON list of [live start, live count, predecessor lines]
+_SSRFCOHORT_HUNKS = {
+    _SSRFCOHORT_CI: bytes.fromhex(
+        "78 da bd 93 d1 4a c3 30 14 86 5f 25 f6 6a 83 3a 5b 87 73 2d ec 4a 7b e3"
+        " 95 30 05 61 1d 21 6b 4f 35 1a 9b 92 73 ba ad 88 ef 6e 6a 3b b6 d1 0d 04"
+        " c7 12 68 e0 87 9e ef 4b 4e 32 9b 5d 07 be e7 7a ee cc 61 9d 11 3b 04 48"
+        " 5c 60 95 27 7c 29 94 4c 05 69 c3 0d bc 43 42 c8 cb 1c 0b 48 64 26 21 e5"
+        " b2 58 8e b8 92 04 46 28 be 92 f4 a6 4b e2 69 8e b1 e3 da b9 5f b6 df 8d"
+        " 7a 9d 64 cb c7 c1 af 05 a2 c9 1a cc 0e b7 2e 3f 9f bb f5 26 c6 27 da 84"
+        " 95 e6 22 c7 15 98 f3 b9 07 07 dc 4f 4c 72 ff 7e 34 42 29 bd 42 fe aa f4"
+        " c2 36 73 b7 b3 1b e5 a1 17 8c 5c bf a3 4c 9a 84 42 36 61 5f ad 53 ec 84"
+        " 16 32 0c ec 7f 76 cd 84 54 a5 81 36 f5 9a 10 8c d1 66 3f c2 0f 59 14 b5"
+        " 75 9b 7d 6f 98 e3 03 cc 7a 18 21 11 d8 b4 42 82 cf 68 2d a9 17 3b d3 44"
+        " db 12 4c 94 a9 24 f6 f0 9c db 6f 6b 27 0c b0 5c 13 83 b5 48 48 55 2c d3"
+        " 86 aa 4b 9d 03 2b 04 62 6d d7 6f 78 be e7 1f e0 c9 8c 29 c8 7b 7a 81 60"
+        " 96 90 f6 d9 c5 84 0d 03 a6 0d 43 a0 fd 38 7a 79 8c ee 9e a2 fb b0 ad e7"
+        " df 74 da fc 7b 4a 57 c7 3b 37 28 aa 30 fc f7 23 64 71 bc 51 b8 3d 87 c2"
+        " f6 09 ed 90 c7 27 24 1f bf a1 0d 70 fe 03 06 4e 74 0a"
+    ),
+    _SSRFCOHORT_PARTITION: bytes.fromhex(
+        "78 da 2d c1 b1 15 c0 20 08 05 c0 55 f2 a8 53 88 0a 3c 66 51 0b f8 ea fe"
+        " 23 a4 c9 dd 18 cd 5e 7e 07 3d bf 49 27 af 5c 0d f6 0d 58 f3 ca 16 92 71"
+        " 13 0c 2d 5d a3 ec 3c ad a2 37 07 ab e6 46 5a 40 dc 55 0e 52 11 93 68 ad"
+        " f5 01 08 29 18 54"
+    ),
+    _SSRFCOHORT_POLICY: bytes.fromhex(
+        "78 da 5d cf b1 0d c0 20 0c 44 d1 55 22 ea 2b 6c 63 70 3c 0b 62 ff 35 48"
+        " 9a 28 3e ca d3 e3 4b 5e 4b a7 77 85 1a 56 bb be a7 62 68 f8 0f 19 75 48"
+        " 25 10 04 ee 44 db 1b 6f df 1d 51 f2 a3 52 93 4e b1 91 14 13 02 92 9c 20"
+        " d0 9d 80 d3 45 c1 3f 94 80 71 33 18 f8 ac c3 b4 e7 e2 7d 00 cf 68 33 88"
+    ),
+}
+
+
+def _ssrfcohort_source_predecessor(path: str, actual: bytes) -> bytes:
+    # The newer review left-over layer restores its exact predecessor first.
+    actual = _readyrest_source_if_current(path, actual)
+    # The newer database error field layer restores its exact predecessor first.
+    actual = _errorfield_source_if_current(path, actual)
+    # Older layers still name the partition proof by its path before the cleanup.
+    key = _cleanup1212_live_path(path)
+    pins = _SSRFCOHORT_PINS.get(key)
+    if isinstance(actual, _ProjectedDigest) or pins is None:
+        return actual
+    previous, current = pins
+    digest = hashlib.sha256(actual).digest()
+    if digest == previous:
+        return actual
+    message = f"conditional disposition source file SHA-256 changed: {path}"
+    assert digest == current, message
+    lines = actual.decode("utf-8").split("\n")
+    hunks = json.loads(zlib.decompress(_SSRFCOHORT_HUNKS[key]))
+    for start, count, predecessor_lines in sorted(hunks, reverse=True):
+        lines[start : start + count] = predecessor_lines
+    restored = "\n".join(lines).encode("utf-8")
+    assert hashlib.sha256(restored).digest() == previous, message
+    return restored
+
+
+def _ssrfcohort_source_if_current(path: str, actual: bytes) -> bytes:
+    # The newer review left-over layer restores its exact predecessor first.
+    actual = _readyrest_source_if_current(path, actual)
+    # The newer database error field layer restores its exact predecessor first.
+    actual = _errorfield_source_if_current(path, actual)
+    pins = _SSRFCOHORT_PINS.get(_cleanup1212_live_path(path))
+    if (
+        not isinstance(actual, _ProjectedDigest)
+        and pins is not None
+        and hashlib.sha256(actual).digest() == pins[1]
+    ):
+        return _ssrfcohort_source_predecessor(path, actual)
+    return actual
+
+
+def _ssrfcohort_live_bytes(path: str) -> bytes:
+    actual = (_CLEANUP1212_ROOT / path).read_bytes()
+    # The newer review left-over layer restores its exact predecessor first.
+    actual = _readyrest_source_if_current(path, actual)
+    # The newer database error field layer restores its exact predecessor first.
+    return _errorfield_source_if_current(path, actual)
+
+
+@pytest.mark.parametrize("path", sorted(_SSRFCOHORT_PINS))
+def test_ssrfcohort_restores_the_exact_predecessor(path: str) -> None:
+    previous, current = _SSRFCOHORT_PINS[path]
+    live = _ssrfcohort_live_bytes(path)
+    assert hashlib.sha256(live).digest() == current
+    restored = _ssrfcohort_source_predecessor(path, live)
+    assert hashlib.sha256(restored).digest() == previous
+    assert _ssrfcohort_source_predecessor(path, restored) == restored
+    assert _ssrfcohort_source_if_current(path, live) == restored
+    assert _ssrfcohort_source_if_current(path, restored) == restored
+    # The older name of a renamed source gives back the same bytes.
+    older_name = _cleanup1212_previous_path(path)
+    assert _ssrfcohort_source_if_current(older_name, live) == restored
+    # An unknown generation passes through to the older layers unchanged.
+    assert _ssrfcohort_source_if_current(path, live + b"\n") == live + b"\n"
+    # The layers below see the generation they pinned.
+    assert _stageage_source_if_current(path, live) == _stageage_source_if_current(
+        path, restored
+    )
+
+
+@pytest.mark.parametrize("path", sorted(_SSRFCOHORT_PINS))
+def test_ssrfcohort_rejects_an_unreviewed_edit(
+    path: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    changed = _ssrfcohort_live_bytes(path) + b"\n"
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _ssrfcohort_source_predecessor(path, changed)
+    previous, _current = _SSRFCOHORT_PINS[path]
+    # Pin the edited bytes as current so only the restored digest decides.
+    monkeypatch.setitem(
+        _SSRFCOHORT_PINS, path, (previous, hashlib.sha256(changed).digest())
+    )
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _ssrfcohort_source_predecessor(path, changed)
+
+
+def test_ssrfcohort_leaves_other_sources_alone() -> None:
+    assert _ssrfcohort_source_predecessor("unrelated", b"same") == b"same"
+    assert _ssrfcohort_source_if_current("unrelated", b"same") == b"same"
+
+
+def test_ssrfcohort_drops_three_cases_and_counts_thirty_six() -> None:
+    live = _ssrfcohort_live_bytes(_SSRFCOHORT_CI)
+    rebuilt = _ssrfcohort_source_predecessor(_SSRFCOHORT_CI, live).decode("utf-8")
+    for name in (
+        "test_async_validator_rejects_unspecified_ipv6_literal_without_dns",
+        "test_async_validator_rejects_unspecified_ipv6_dns_answer",
+        "test_async_validator_allows_global_ipv6_literal",
+    ):
+        case = (
+            "              (\n"
+            '                  "tests.test_ssrf_ipv6_unspecified",\n'
+            f'                  "{name}",\n'
+            "              ),\n"
+        )
+        node = f"            tests/test_ssrf_ipv6_unspecified.py::{name} \\\n"
+        for dropped in (case, node):
+            assert rebuilt.count(dropped) == 1
+            rebuilt = rebuilt.replace(dropped, "")
+    for old, new in (
+        ('"tests": "39"', '"tests": "36"'),
+        ("exactly forty-one passes", "exactly thirty-six passes"),
+        ("len(observed) != 39", "len(observed) != 36"),
+    ):
+        assert rebuilt.count(old) == 1
+        rebuilt = rebuilt.replace(old, new)
+    assert rebuilt == live.decode("utf-8")
+
+
+def test_ssrfcohort_rebinds_one_identity_and_adds_none() -> None:
+    live = _ssrfcohort_live_bytes(_SSRFCOHORT_POLICY)
+    previous = json.loads(_ssrfcohort_source_predecessor(_SSRFCOHORT_POLICY, live))[
+        "records"
+    ]
+    records = json.loads(live)["records"]
+    assert len(records) == len(previous) == 524
+    changed = [
+        index
+        for index, (before, after) in enumerate(zip(previous, records, strict=True))
+        if before != after
+    ]
+    assert changed == [483]
+    old, new = previous[483], records[483]
+    assert {key for key in old if old[key] != new[key]} == {"identity"}
+    partition = _ssrfcohort_live_bytes(_SSRFCOHORT_PARTITION)
+    for row, source in (
+        (old, _ssrfcohort_source_predecessor(_SSRFCOHORT_PARTITION, partition)),
+        (new, partition),
+    ):
+        found = re.search(
+            rb'test_mvp_baseline_schema_equivalence\.py": \(\s*"([0-9a-f]{64})"', source
+        )
+        assert found is not None
+        assert row["identity"]["path"] == _SSRFCOHORT_PARTITION
+        assert row["identity"]["hashed_secret_bytes"] == _nov15_identity(
+            found.group(1).decode("ascii")
+        )
+
+
 # Log lines and records name the database error being handled: the processor in
 # app/core/logging.py, the exported record in app/core/otel_logging.py. The
 # semgrep companion of the latter and its policy identity are rebound 1:1.
@@ -71446,22 +76248,22 @@ _ERRORFIELD_PINS = {
     ),
     _ERRORFIELD_LEDGER: (
         bytes.fromhex(
-            "77 da 2e a2 ae 03 f6 35 d1 37 6d e1 ce 04 cd a5"
-            " ee 32 84 59 9e 72 23 39 c1 7d f8 16 93 0a 0a 4f"
+            "f3 85 9e e5 0c e7 fa 32 d3 bb 50 a8 ec c2 76 3d"
+            " ee a0 c8 fe 02 57 3c 10 87 2e ca f1 b2 2b d8 e9"
         ),
         bytes.fromhex(
-            "1b f6 e9 77 3a d9 73 10 e9 ba bc c1 c6 64 01 e1"
-            " 52 e7 bb 54 c8 bf 48 76 9c 14 1a ed 79 82 5e f3"
+            "6e 57 30 ac ce ae 73 24 ef 44 82 66 b7 a8 40 50"
+            " 72 da 0f 0c 4a 5d a8 bd 16 9e 28 86 95 67 55 15"
         ),
     ),
     _ERRORFIELD_POLICY: (
         bytes.fromhex(
-            "78 51 1d 7e 25 1a 35 d4 94 e7 12 2c db 0f a4 13"
-            " d6 c0 6c 4d 90 e8 5d 21 19 08 6f 87 0b f3 62 a6"
+            "16 31 5f 94 22 07 13 ad eb da 2b 25 b3 77 34 02"
+            " 2a be da 7e f5 b2 57 dd 5b d5 ea d7 fe 4f 92 38"
         ),
         bytes.fromhex(
-            "bf e7 37 13 39 b0 3e 47 e1 17 1e aa 03 f4 73 3e"
-            " e3 1c 8f 36 bd 39 21 52 46 1f 7c b4 c5 a1 80 12"
+            "fa d4 78 82 2c 49 53 43 d5 24 48 61 2b 42 df 06"
+            " 6e fd 92 2c 10 24 38 c1 e1 99 c3 42 30 82 d3 14"
         ),
     ),
 }
@@ -71764,3 +76566,370 @@ def test_tempooverlay_structural_checks_decide_for_a_pinned_edit(
     )
     with pytest.raises(AssertionError, match="SHA-256 changed"):
         _tempooverlay_source_predecessor(path, changed)
+
+
+# A password the strength library cannot judge is now a localized rejection, and
+# a line break no longer makes it raise (2026-12-27). The module is bound by
+# digest pins only, so this newest restore-only layer gives every older layer the
+# exact previous bytes and no record or identity changes.
+_PWGUARD_SOURCE = "app/auth/security.py"
+# path -> (exact predecessor digest, exact current digest)
+_PWGUARD_PINS = {
+    _PWGUARD_SOURCE: (
+        bytes.fromhex(
+            "ea 3b c4 70 3a 7e b9 4b f6 de df 83 c1 71 59 32"
+            " 78 c5 98 11 c1 e2 52 e6 53 dc f9 6b 93 85 18 da"
+        ),
+        bytes.fromhex(
+            "40 08 d5 25 3a 01 85 ea 6a 20 b8 74 47 4e 98 68"
+            " 97 b7 6c 32 a5 07 c4 7f bf b0 7f ce 59 1c 96 8d"
+        ),
+    ),
+}
+# (current fragment, predecessor fragment)
+_PWGUARD_REVERSAL = (
+    (
+        b"        # The library raises on a line break after digits (it reads the end of a\n"
+        b"        # date there), so a space stands in for it.\n"
+        b"        try:\n"
+        b'            score = zxcvbn(password[:72].replace("\\n", " ")).get("score", 0)\n'
+        b"        except Exception as exc:  # RZ-22-01-JUSTIFIED: domain conversion, fail-closed; the library's message quotes the password\n"
+        b"            # The type only, and no cause: neither may carry the password.\n"
+        b'            _logger.error("Password strength estimate failed: %s", type(exc).__name__)\n'
+        b"            raise PasswordPolicyError(\n"
+        b"                translate(\n"
+        b'                    "errors.auth.password_policy_strength_unavailable", locale=locale\n'
+        b"                ),\n"
+        b'                code="password_check_unavailable",\n'
+        b"            ) from None\n"
+    ),
+    b'        score = zxcvbn(password[:72]).get("score", 0)\n',
+)
+
+
+def _pwguard_source_predecessor(path: str, actual: bytes) -> bytes:
+    # The newer log wording layer restores its exact predecessor first.
+    actual = _scorelog_source_if_current(path, actual)
+    pins = _PWGUARD_PINS.get(path)
+    if isinstance(actual, _ProjectedDigest) or pins is None:
+        return actual
+    previous, current = pins
+    digest = hashlib.sha256(actual).digest()
+    if digest == previous:
+        return actual
+    message = f"conditional disposition source file SHA-256 changed: {path}"
+    assert digest == current, message
+    current_fragment, predecessor_fragment = _PWGUARD_REVERSAL
+    assert actual.count(current_fragment) == 1, message
+    assert actual.count(predecessor_fragment) == 0, message
+    restored = actual.replace(current_fragment, predecessor_fragment, 1)
+    assert hashlib.sha256(restored).digest() == previous, message
+    return restored
+
+
+def _pwguard_source_if_current(path: str, actual: bytes) -> bytes:
+    # The newer log wording layer restores its exact predecessor first.
+    actual = _scorelog_source_if_current(path, actual)
+    if (
+        not isinstance(actual, _ProjectedDigest)
+        and path in _PWGUARD_PINS
+        and hashlib.sha256(actual).digest() == _PWGUARD_PINS[path][1]
+    ):
+        return _pwguard_source_predecessor(path, actual)
+    return actual
+
+
+def _pwguard_live_bytes() -> bytes:
+    actual = (_CLEANUP1212_ROOT / _PWGUARD_SOURCE).read_bytes()
+    # The newer log wording layer restores its exact predecessor first.
+    return _scorelog_source_if_current(_PWGUARD_SOURCE, actual)
+
+
+def test_pwguard_restores_the_exact_predecessor() -> None:
+    path = _PWGUARD_SOURCE
+    previous, current = _PWGUARD_PINS[path]
+    live = _pwguard_live_bytes()
+    assert hashlib.sha256(live).digest() == current
+    restored = _pwguard_source_predecessor(path, live)
+    assert hashlib.sha256(restored).digest() == previous
+    assert _pwguard_source_predecessor(path, restored) == restored
+    assert _pwguard_source_if_current(path, live) == restored
+    assert _pwguard_source_if_current(path, restored) == restored
+    # An unknown generation passes through to the older layers unchanged.
+    assert _pwguard_source_if_current(path, live + b"\n") == live + b"\n"
+    assert _pwguard_source_predecessor("unrelated", b"same") == b"same"
+    assert _pwguard_source_if_current("unrelated", b"same") == b"same"
+    # The layers below see the generation they pinned.
+    assert _mutrounds_source_if_current(path, live) == restored
+    assert _cleanup1212_live_bytes(path) == restored
+
+
+@pytest.mark.parametrize("mutation", ["duplicate", "missing", "moved"])
+def test_pwguard_structural_checks_decide_for_a_pinned_edit(
+    mutation: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = _PWGUARD_SOURCE
+    actual = _pwguard_live_bytes()
+    current_fragment, predecessor_fragment = _PWGUARD_REVERSAL
+    if mutation == "duplicate":
+        changed = actual.replace(current_fragment, current_fragment * 2, 1)
+    elif mutation == "missing":
+        changed = actual.replace(current_fragment, b"", 1)
+    else:
+        changed = actual.replace(current_fragment, predecessor_fragment, 1)
+        changed += current_fragment
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _pwguard_source_predecessor(path, changed)
+    previous, _current = _PWGUARD_PINS[path]
+    # Pin the edited bytes as current so only the fragment checks decide.
+    monkeypatch.setitem(
+        _PWGUARD_PINS, path, (previous, hashlib.sha256(changed).digest())
+    )
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _pwguard_source_predecessor(path, changed)
+
+
+# The record about a failed strength estimate names the library instead of the
+# password: the code scanner read the old wording as a credential written to a
+# log (2026-12-27). Only the message of that one call changes and the module is
+# bound by digest pins only, so this newest restore-only layer gives every older
+# layer the exact previous bytes and no record or identity changes.
+_SCORELOG_SOURCE = "app/auth/security.py"
+# path -> (exact predecessor digest, exact current digest)
+_SCORELOG_PINS = {
+    _SCORELOG_SOURCE: (
+        bytes.fromhex(
+            "40 08 d5 25 3a 01 85 ea 6a 20 b8 74 47 4e 98 68"
+            " 97 b7 6c 32 a5 07 c4 7f bf b0 7f ce 59 1c 96 8d"
+        ),
+        bytes.fromhex(
+            "80 e7 79 17 11 81 4b 9a 7d fd c2 80 78 e9 1c 46"
+            " d9 06 84 42 46 72 a4 58 75 d7 f6 b3 18 ae 96 eb"
+        ),
+    ),
+}
+# (current line, predecessor line)
+_SCORELOG_REVERSAL = (
+    b'            _logger.error("zxcvbn could not score the input: %s", type(exc).__name__)\n',
+    b'            _logger.error("Password strength estimate failed: %s", type(exc).__name__)\n',
+)
+
+
+def _scorelog_source_predecessor(path: str, actual: bytes) -> bytes:
+    pins = _SCORELOG_PINS.get(path)
+    if isinstance(actual, _ProjectedDigest) or pins is None:
+        return actual
+    previous, current = pins
+    digest = hashlib.sha256(actual).digest()
+    if digest == previous:
+        return actual
+    message = f"conditional disposition source file SHA-256 changed: {path}"
+    assert digest == current, message
+    current_line, predecessor_line = _SCORELOG_REVERSAL
+    assert actual.count(current_line) == 1, message
+    assert actual.count(predecessor_line) == 0, message
+    restored = actual.replace(current_line, predecessor_line, 1)
+    assert hashlib.sha256(restored).digest() == previous, message
+    return restored
+
+
+def _scorelog_source_if_current(path: str, actual: bytes) -> bytes:
+    if (
+        not isinstance(actual, _ProjectedDigest)
+        and path in _SCORELOG_PINS
+        and hashlib.sha256(actual).digest() == _SCORELOG_PINS[path][1]
+    ):
+        return _scorelog_source_predecessor(path, actual)
+    return actual
+
+
+def _scorelog_live_bytes() -> bytes:
+    return (_CLEANUP1212_ROOT / _SCORELOG_SOURCE).read_bytes()
+
+
+def test_scorelog_restores_the_exact_predecessor() -> None:
+    path = _SCORELOG_SOURCE
+    previous, current = _SCORELOG_PINS[path]
+    live = _scorelog_live_bytes()
+    assert hashlib.sha256(live).digest() == current
+    restored = _scorelog_source_predecessor(path, live)
+    assert hashlib.sha256(restored).digest() == previous
+    assert _scorelog_source_predecessor(path, restored) == restored
+    assert _scorelog_source_if_current(path, live) == restored
+    assert _scorelog_source_if_current(path, restored) == restored
+    # An unknown generation passes through to the older layers unchanged.
+    assert _scorelog_source_if_current(path, live + b"\n") == live + b"\n"
+    assert _scorelog_source_predecessor("unrelated", b"same") == b"same"
+    assert _scorelog_source_if_current("unrelated", b"same") == b"same"
+    # The layers below see the generation they pinned.
+    assert _pwguard_live_bytes() == restored
+
+
+@pytest.mark.parametrize("mutation", ["duplicate", "missing", "moved"])
+def test_scorelog_structural_checks_decide_for_a_pinned_edit(
+    mutation: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = _SCORELOG_SOURCE
+    actual = _scorelog_live_bytes()
+    current_line, predecessor_line = _SCORELOG_REVERSAL
+    if mutation == "duplicate":
+        changed = actual.replace(current_line, current_line * 2, 1)
+    elif mutation == "missing":
+        changed = actual.replace(current_line, b"", 1)
+    else:
+        changed = actual.replace(current_line, predecessor_line, 1)
+        changed += current_line
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _scorelog_source_predecessor(path, changed)
+    previous, _current = _SCORELOG_PINS[path]
+    # Pin the edited bytes as current so only the line checks decide.
+    monkeypatch.setitem(
+        _SCORELOG_PINS, path, (previous, hashlib.sha256(changed).digest())
+    )
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _scorelog_source_predecessor(path, changed)
+
+
+# Left-overs of the ready review in bound files (2026-12-27). Restore only: each
+# older layer gets the exact previous bytes, and no record or identity changes.
+_READYREST_VALUES = "charts/university-ecosystem/values.yaml"
+_READYREST_SCHEMA = "charts/university-ecosystem/values.schema.json"
+_READYREST_CI = ".github/workflows/ci.yml"
+# path -> (exact predecessor digest, exact current digest)
+_READYREST_PINS = {
+    _READYREST_VALUES: (
+        bytes.fromhex(
+            "53 3a 60 97 9a 2c b8 a2 29 80 a2 d3 55 b3 0a be"
+            " 5d 21 ff 50 b1 e3 1f 82 11 de d1 1f de 23 89 a6"
+        ),
+        bytes.fromhex(
+            "26 d9 4b f7 e9 a8 6b 0a 00 60 30 ea a9 de 7f 7e"
+            " 7a 59 72 f5 5a 95 bb 9e 50 09 ac 40 a5 30 bd 72"
+        ),
+    ),
+    _READYREST_SCHEMA: (
+        bytes.fromhex(
+            "89 87 24 42 64 06 22 54 43 52 b0 e7 52 2a 2d 90"
+            " 34 ab d2 ab 61 b0 6f 8f fc 21 4f 8e 73 4f de 21"
+        ),
+        bytes.fromhex(
+            "28 bc 81 c6 6d ab 59 a3 29 92 8f c2 69 ad 17 46"
+            " 3d fd 2d cc 0a 6d 3f 96 eb 09 80 d9 0c 9e fb 58"
+        ),
+    ),
+    _READYREST_CI: (
+        bytes.fromhex(
+            "5a 0c 4b c6 5a 3c ef b2 8a 30 d8 e1 47 91 d4 93"
+            " 67 e6 39 73 05 b8 04 cb 0f 55 f4 0d 85 66 85 35"
+        ),
+        bytes.fromhex(
+            "33 b2 ba 1e a1 a9 68 32 a2 be fb 29 36 cd 8b d7"
+            " 55 b4 56 a4 90 75 53 0a c5 c0 ca 0f 9d ba 9c 67"
+        ),
+    ),
+}
+# path -> (current fragment, predecessor fragment)
+_READYREST_REVERSALS = {
+    _READYREST_VALUES: (
+        (
+            b"    maxClients: 10000\n"
+            b"    # Live connections of one user per ws-hub replica; 0 removes the limit.\n"
+            b"    maxConnectionsPerUser: 20\n"
+        ),
+        (b"    maxClients: 10000\n"),
+    ),
+    _READYREST_SCHEMA: (
+        (
+            b'            "maxConnectionsPerUser": {\n'
+            b'              "type": [\n'
+            b'                "integer",\n'
+            b'                "null"\n'
+            b"              ],\n"
+            b'              "minimum": 0\n'
+            b"            },\n"
+            b'            "clientMessageRateLimit": {\n'
+        ),
+        (b'            "clientMessageRateLimit": {\n'),
+    ),
+    _READYREST_CI: (
+        (b'          PATHS = (\n              "app/api/users.py",\n'),
+        (
+            b"          PATHS = (\n"
+            b'              "app/api/news.py",\n'
+            b'              "app/api/events.py",\n'
+            b'              "app/api/users.py",\n'
+        ),
+    ),
+}
+
+
+def _readyrest_source_predecessor(path: str, actual: bytes) -> bytes:
+    pins = _READYREST_PINS.get(path)
+    if isinstance(actual, _ProjectedDigest) or pins is None:
+        return actual
+    previous, current = pins
+    digest = hashlib.sha256(actual).digest()
+    if digest == previous:
+        return actual
+    message = f"conditional disposition source file SHA-256 changed: {path}"
+    assert digest == current, message
+    current_fragment, predecessor_fragment = _READYREST_REVERSALS[path]
+    assert actual.count(current_fragment) == 1, message
+    restored = actual.replace(current_fragment, predecessor_fragment, 1)
+    assert hashlib.sha256(restored).digest() == previous, message
+    return restored
+
+
+def _readyrest_source_if_current(path: str, actual: bytes) -> bytes:
+    if (
+        not isinstance(actual, _ProjectedDigest)
+        and path in _READYREST_PINS
+        and hashlib.sha256(actual).digest() == _READYREST_PINS[path][1]
+    ):
+        return _readyrest_source_predecessor(path, actual)
+    return actual
+
+
+def _readyrest_live_bytes(path: str) -> bytes:
+    return (_CLEANUP1212_ROOT / path).read_bytes()
+
+
+@pytest.mark.parametrize("path", sorted(_READYREST_PINS))
+def test_readyrest_restores_the_exact_predecessor(path: str) -> None:
+    previous, current = _READYREST_PINS[path]
+    live = _readyrest_live_bytes(path)
+    assert hashlib.sha256(live).digest() == current
+    restored = _readyrest_source_predecessor(path, live)
+    assert hashlib.sha256(restored).digest() == previous
+    assert _readyrest_source_predecessor(path, restored) == restored
+    assert _readyrest_source_if_current(path, live) == restored
+    assert _readyrest_source_if_current(path, restored) == restored
+    # An unknown generation passes through to the older layers unchanged.
+    assert _readyrest_source_if_current(path, live + b"\n") == live + b"\n"
+    assert _readyrest_source_predecessor("unrelated", b"same") == b"same"
+    assert _readyrest_source_if_current("unrelated", b"same") == b"same"
+
+
+@pytest.mark.parametrize("path", sorted(_READYREST_PINS))
+@pytest.mark.parametrize("mutation", ["duplicate", "missing", "moved"])
+def test_readyrest_structural_checks_decide_for_a_pinned_edit(
+    path: str, mutation: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    actual = _readyrest_live_bytes(path)
+    current_fragment, predecessor_fragment = _READYREST_REVERSALS[path]
+    if mutation == "duplicate":
+        changed = actual.replace(current_fragment, current_fragment * 2, 1)
+    elif mutation == "missing":
+        changed = actual.replace(current_fragment, b"", 1)
+    else:
+        changed = actual.replace(current_fragment, predecessor_fragment, 1)
+        changed += current_fragment
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _readyrest_source_predecessor(path, changed)
+    previous, _current = _READYREST_PINS[path]
+    # Pin the edited bytes as current so only the fragment checks decide.
+    monkeypatch.setitem(
+        _READYREST_PINS, path, (previous, hashlib.sha256(changed).digest())
+    )
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _readyrest_source_predecessor(path, changed)

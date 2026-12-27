@@ -451,19 +451,15 @@ describe("NewsDetailEditDialog upload cancel", () => {
   it("hides Cancel upload and preserves discard behavior while updateNews is running", async () => {
     const user = userEvent.setup()
     const deferredSave = createDeferred<{ data: typeof sourceRecord }>()
-    const updateSignalCapture = createSignalCapture()
     mocks.uploadNewsImage.mockResolvedValueOnce("https://example.test/uploaded.png")
-    mocks.updateNews.mockImplementationOnce(
-      (_id: string, _payload: unknown, options?: { signal?: AbortSignal }) => {
-        updateSignalCapture.record(options?.signal)
-        return deferredSave.promise
-      }
-    )
+    mocks.updateNews.mockImplementationOnce(() => deferredSave.promise)
     const { i18n, onClose, onSuccess, onError } = renderDialog("en")
 
     try {
       await editDraftAndStartUpload(user, i18n, "en")
       await waitFor(() => expect(mocks.updateNews).toHaveBeenCalledOnce())
+      // The third argument is the version the form was filled from, not a signal.
+      expect(mocks.updateNews.mock.calls[0]?.[2]).toBe(sourceRecord.version)
 
       expect(screen.queryByRole("button", { name: "Cancel upload" })).not.toBeInTheDocument()
       expect(screen.getByRole("button", { name: i18n.t("common:buttons.saving") })).toBeDisabled()
@@ -477,8 +473,6 @@ describe("NewsDetailEditDialog upload cancel", () => {
 
       await waitFor(() => expect(onClose).toHaveBeenCalledOnce())
       await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument())
-      expect(updateSignalCapture.signal?.aborted).not.toBe(true)
-
       await act(async () => {
         deferredSave.resolve({ data: { ...sourceRecord } })
       })

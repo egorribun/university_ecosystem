@@ -69,15 +69,6 @@ _APPLICATION_STORAGE_REFERENCE_COLUMNS = (
         "WHERE restored.avatar_url = mapping.source_url",
     ),
     (
-        "user_profiles",
-        "cover_url",
-        "SELECT DISTINCT cover_url FROM user_profiles "
-        "WHERE left(cover_url, char_length(%s)) = %s",
-        "UPDATE user_profiles AS restored SET cover_url = mapping.target_url "
-        "FROM _restore_storage_url_map AS mapping "
-        "WHERE restored.cover_url = mapping.source_url",
-    ),
-    (
         "stories",
         "cover_url",
         "SELECT DISTINCT cover_url FROM stories "

@@ -40,50 +40,28 @@ def test_network_policies_scope_prometheus_and_ingress_pod_selectors() -> None:
     helm_np = _read("charts/university-ecosystem/templates/network-policy.yaml")
     assert helm_np.count(".Values.networkPolicy.prometheus.podSelector") >= 3
 
-    backend_docs = _load_yaml_docs("k8s/backend/network-policy.yaml")
-    backend_ingress = backend_docs[0]["spec"]["ingress"]
-    prometheus_rules = [
-        rule
-        for rule in backend_ingress
-        if any(
-            (peer.get("namespaceSelector") or {})
-            .get("matchLabels", {})
-            .get("kubernetes.io/metadata.name")
-            == "monitoring"
-            for peer in rule.get("from", [])
-        )
-    ]
-    assert prometheus_rules
-    assert any("podSelector" in peer for peer in prometheus_rules[0]["from"])
 
-    frontend_docs = _load_yaml_docs("k8s/frontend/network-policy.yaml")
-    frontend_ingress = frontend_docs[0]["spec"]["ingress"]
-    ingress_peers = frontend_ingress[0]["from"]
-    assert any("podSelector" in peer for peer in ingress_peers)
-
-
-def test_apply_raw_k8s_hardens_dns_vault_url_and_latest_check() -> None:
+def test_apply_raw_k8s_hardens_gateway_class_name_and_vault_url() -> None:
     script = _read("scripts/apply_raw_k8s.sh")
     assert "validate_dns_name()" in script
     assert "^https://[A-Za-z0-9][A-Za-z0-9.-]*" in script
-    assert "grep -Eiq" in script
     assert "validate_dns_name GATEWAY_CLASS_NAME" in script
-    assert (
-        "for name in CERT_MANAGER_ISSUER_NAME FRONTEND_HOST API_HOST TLS_SECRET_NAME"
-        in script
+
+
+def test_backend_and_ssr_frontend_take_the_jwt_issuer_from_one_value() -> None:
+    wiring = (
+        "- name: JWT_ISSUER\n"
+        "              value: "
+        '{{ required "global.jwtIssuer must be set" .Values.global.jwtIssuer | quote }}'
     )
+    for component in ("backend", "frontend"):
+        template = _read(
+            f"charts/university-ecosystem/templates/{component}-deployment.yaml"
+        )
+        assert wiring in template, component
 
 
 def test_graceful_shutdown_and_frontend_pdb_without_adding_templates() -> None:
-    backend_k8s = _load_yaml_docs("k8s/backend/deployment.yaml")[0]
-    frontend_k8s = _load_yaml_docs("k8s/frontend/deployment.yaml")[0]
-    assert (
-        backend_k8s["spec"]["template"]["spec"]["terminationGracePeriodSeconds"] >= 40
-    )
-    assert (
-        frontend_k8s["spec"]["template"]["spec"]["terminationGracePeriodSeconds"] >= 45
-    )
-
     backend_tpl = _read("charts/university-ecosystem/templates/backend-deployment.yaml")
     frontend_tpl = _read(
         "charts/university-ecosystem/templates/frontend-deployment.yaml"
@@ -187,9 +165,6 @@ def test_chaos_manifests_target_university_ecosystem_namespace_and_helm_labels()
     chaos_names = (
         "gateway-backend-disconnect.yaml",
         "nats-chaos.yaml",
-        "network-delay.yaml",
-        "network-loss.yaml",
-        "pod-failure.yaml",
         "redis-chaos.yaml",
     )
     for name in chaos_names:
@@ -240,12 +215,6 @@ def test_start_docker_core_services_and_hygiene_fixes() -> None:
     assert '"partition-maintenance"' in launcher
     assert '"temporal-jwks-ca"' in launcher
     assert "$($script:LiveAcceptanceCoreClosure.Count)" in launcher
-
-    external_secret = _read("k8s/backend/external-secret.yaml")
-    assert "every 1 minute" in external_secret
-
-    outbox_hpa = _read("k8s/outbox-worker/hpa.yaml")
-    assert "prometheus-adapter-rule.yaml" not in outbox_hpa
 
     revocation_sts = _read("charts/revocation-store/templates/redis-statefulset.yaml")
     assert "timeoutSeconds: 3" in revocation_sts

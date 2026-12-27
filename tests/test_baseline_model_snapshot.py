@@ -43,6 +43,8 @@ def baseline_repository(tmp_path: Path) -> Path:
     types = root / "app" / "core" / "db" / "encryption.py"
     types.parent.mkdir(parents=True)
     types.write_text("baseline types\n", encoding="utf-8")
+    retained = types.with_name("retained_table_metadata.py")
+    retained.write_text("baseline retained tables\n", encoding="utf-8")
     _git(root, "add", "alembic", "app")
     _git(root, "commit", "-qm", "baseline")
 
@@ -51,6 +53,7 @@ def baseline_repository(tmp_path: Path) -> Path:
     (models / "second.py").write_text("current second\n", encoding="utf-8")
     (models / "current_only.py").write_text("new model\n", encoding="utf-8")
     types.write_text("current types\n", encoding="utf-8")
+    retained.write_text("current retained tables\n", encoding="utf-8")
     _git(root, "add", "alembic", "app")
     _git(root, "commit", "-qm", "successor")
     return root
@@ -73,6 +76,10 @@ def test_baseline_snapshot_uses_one_historical_model_tree(
     assert (target / "app/core/db/encryption.py").read_text(
         encoding="utf-8"
     ) == "baseline types\n"
+    # A later revision drops a column of the retained tables.
+    assert (target / "app/core/db/retained_table_metadata.py").read_text(
+        encoding="utf-8"
+    ) == "baseline retained tables\n"
     assert sorted(path.name for path in (target / "alembic/versions").glob("*.py")) == [
         proof.BASELINE_FILE
     ]

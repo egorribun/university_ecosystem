@@ -128,3 +128,9 @@ production configuration, and a live-stand run cover the rest.
 
 Revisit with a certificate rotation plan that does not need restarts, with
 SPIFFE/SPIRE on Compose, and before Compose services span more than one host.
+
+## Amendment 2026-12-26: file-processor GraphQL removed
+
+The introspection rule above is superseded: the owner removed the GraphQL
+interface of the file-processor, so no schema is served in any environment.
+Its HTTP listener serves only `/metrics`.

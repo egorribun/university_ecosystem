@@ -22,7 +22,6 @@ from app.core.protocols import AsyncDatabaseSession
 from app.repositories.event_repository import EventRepository
 from app.services import attendance_tokens
 from app.services.event_service import EventService
-from app.services.vector_service import VectorService
 from tests.conftest import dishka_overrides
 from tests.helpers.token_clock import set_token_clock
 
@@ -147,9 +146,7 @@ async def test_newest_desc_pages_preserve_global_order_across_equal_timestamps(
     owner = await user_factory()
     events = await _create_events(db_session, owner, 5)
     repo = EventRepository(db_session)
-    service = EventService(
-        cast(Any, SimpleNamespace(events=repo)), cast(VectorService, None)
-    )
+    service = EventService(cast(Any, SimpleNamespace(events=repo)))
     first = await service.get_my_events_page(owner.id, limit=2, sort="newest_desc")
     second = await service.get_my_events_page(
         owner.id, limit=2, sort="newest_desc", cursor=first.next_cursor
@@ -303,7 +300,6 @@ async def test_preexisting_v1_cursor_continues_the_original_order(
     )
     service = EventService(
         cast(Any, SimpleNamespace(events=EventRepository(db_session))),
-        cast(VectorService, None),
     )
 
     page = await service.get_my_events_page(

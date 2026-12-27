@@ -1,6 +1,6 @@
 """Relationship-creation tests for app/services/user/logic.py
 update_user_attributes create-when-None branches (36/49/70/72 + profile-dict)
-and anonymize_user_data's cover_url cleanup branch — the noload-create arms
+and anonymize_user_data's avatar clearing — the noload-create arms
 the existing test_services_mock.py tests skip (they pass users with
 pre-populated relations).
 
@@ -174,7 +174,7 @@ def test_invalid_education_payload_preserves_existing_relation() -> None:
     assert user.education_path.course == "Existing course"
 
 
-async def test_anonymize_user_data_clears_avatar_and_cover(
+async def test_anonymize_user_data_clears_the_avatar(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     deleted: list[str] = []
@@ -189,9 +189,6 @@ async def test_anonymize_user_data_clears_avatar_and_cover(
     user_id = uuid.uuid4()
     profile = SimpleNamespace(
         avatar_url=(f"/static/avatars/user_{user_id}_avatar_{'a' * 32}.png"),
-        cover_url=(
-            f"/static/covers/user_{user_id}_cover_{'b' * 32}.png"
-        ),  # exercises the cover_url cleanup branch
         full_name="Real Name",
         about="bio",
         telegram="@x",
@@ -219,7 +216,6 @@ async def test_anonymize_user_data_clears_avatar_and_cover(
 
     assert email == f"deleted+{user.id}@deleted.example.com"
     assert profile.avatar_url is None
-    assert profile.cover_url is None
     assert deleted == []
     assert user.profile.full_name == "Deleted User"
     assert user.profile.status == "deleted"
@@ -235,13 +231,9 @@ async def test_anonymize_clears_media_references_without_storage_io(
 
     owner_id = uuid.uuid4()
     avatar_rel = f"avatars/user_{owner_id}_avatar_{'a' * 32}.png"
-    legacy_cover_rel = "covers/another-users-file.png"
     avatar_path = tmp_path / avatar_rel
-    legacy_cover_path = tmp_path / legacy_cover_rel
     avatar_path.parent.mkdir(parents=True, exist_ok=True)
-    legacy_cover_path.parent.mkdir(parents=True, exist_ok=True)
     avatar_path.write_bytes(b"owner avatar")
-    legacy_cover_path.write_bytes(b"foreign cover")
     monkeypatch.setattr(
         file_utils, "_get_storage_backend", lambda: StaticFSStorage(tmp_path, "/static")
     )
@@ -250,7 +242,6 @@ async def test_anonymize_clears_media_references_without_storage_io(
         id=owner_id,
         profile=SimpleNamespace(
             avatar_url=f"/static/{avatar_rel}",
-            cover_url=f"/static/{legacy_cover_rel}",
             full_name="Real Name",
             about="bio",
             telegram="@x",
@@ -273,6 +264,4 @@ async def test_anonymize_clears_media_references_without_storage_io(
     await anonymize_user_data(user)  # type: ignore[arg-type]
 
     assert avatar_path.read_bytes() == b"owner avatar"
-    assert legacy_cover_path.read_bytes() == b"foreign cover"
     assert user.profile.avatar_url is None
-    assert user.profile.cover_url is None

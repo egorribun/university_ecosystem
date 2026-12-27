@@ -27,7 +27,6 @@ import (
 	"time"
 
 	"github.com/getsentry/sentry-go"
-	graphql "github.com/graph-gophers/graphql-go"
 	"github.com/minio/minio-go/v7"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -377,108 +376,16 @@ func TestStartNatsSubscriber_FailGracefully(t *testing.T) {
 	})
 }
 
-func useRepositoryGraphQLSchema(t *testing.T) {
-	t.Helper()
-	schemaPath, err := filepath.Abs("../../schema.graphql")
-	require.NoError(t, err)
-	_, err = os.Stat(schemaPath)
-	require.NoError(t, err)
-	t.Setenv("FP_SCHEMA_PATH", schemaPath)
-}
-
-func TestSetupGraphQLServer(t *testing.T) {
-	useRepositoryGraphQLSchema(t)
-
-	cfg := &config.Config{
-		GraphQLPort: "0",
-		MinioBucket: "test-bucket",
-		JWTSecret:   "test-secret",
-	}
-	srv, err := setupGraphQLServer(context.Background(), cfg, nil, nil, discardLogger())
-	require.NoError(t, err)
-	assert.NotNil(t, srv)
-}
-
-func TestSetupGraphQLServer_ParentSchemaFallback(t *testing.T) {
-	content, err := os.ReadFile("../../schema.graphql")
-	require.NoError(t, err)
-
-	tempDir := t.TempDir()
-	parentSchema := filepath.Join(tempDir, "..", "schema.graphql")
-	require.NoError(t, os.WriteFile(parentSchema, content, 0600)) // #nosec G703 -- test-only temp path.
-	t.Chdir(tempDir)
-	t.Setenv("FP_SCHEMA_PATH", "")
-
-	srv, err := setupGraphQLServer(context.Background(), &config.Config{
-		GraphQLPort: "0",
-		MinioBucket: "test-bucket",
-		JWTSecret:   "test-secret",
-	}, nil, nil, discardLogger())
-	require.NoError(t, err)
-	assert.NotNil(t, srv)
-}
-
-func TestSetupGraphQLServer_BundledSchemaFromWorkingDirectory(t *testing.T) {
-	content, err := os.ReadFile("../../schema.graphql")
-	require.NoError(t, err)
-	tempDir := t.TempDir()
-	t.Chdir(tempDir)
-	// #nosec G703 -- the filename is a constant and the working directory is
-	// the unique t.TempDir() selected immediately above, so no external path
-	// can influence this test fixture.
-	require.NoError(t, os.WriteFile("schema.graphql", content, 0600))
-	t.Setenv("FP_SCHEMA_PATH", "")
-
-	srv, err := setupGraphQLServer(context.Background(), &config.Config{
-		GraphQLPort: "0",
-		MinioBucket: "test-bucket",
-		JWTSecret:   "test-secret",
-	}, nil, nil, discardLogger())
-	require.NoError(t, err)
-	assert.NotNil(t, srv)
-}
-
-func TestSetupGraphQLServer_InvalidSchemaReturnsParseError(t *testing.T) {
-	tempSchema := filepath.Join(t.TempDir(), "schema.graphql")
-	require.NoError(t, os.WriteFile(tempSchema, []byte("type Query {"), 0600)) // #nosec G703 -- test-only temp path.
-	t.Setenv("FP_SCHEMA_PATH", tempSchema)
-
-	_, err := setupGraphQLServer(context.Background(), &config.Config{
-		GraphQLPort: "0",
-		MinioBucket: "test-bucket",
-		JWTSecret:   "test-secret",
-	}, nil, nil, discardLogger())
-	require.Error(t, err)
-}
-
-func TestSetupGraphQLServer_ConvertsSchemaParserPanicToError(t *testing.T) {
-	tempSchema := filepath.Join(t.TempDir(), "schema.graphql")
-	require.NoError(t, os.WriteFile(tempSchema, []byte("type Query { health: String }") /* #nosec G306 -- test-only schema */, 0600))
-	t.Setenv("FP_SCHEMA_PATH", tempSchema)
-
-	oldParseSchema := parseGraphQLSchemaFunc
-	t.Cleanup(func() { parseGraphQLSchemaFunc = oldParseSchema })
-	parseGraphQLSchemaFunc = func(string, interface{}, ...graphql.SchemaOpt) (*graphql.Schema, error) {
-		panic("synthetic schema parser panic")
-	}
-
-	_, err := setupGraphQLServer(context.Background(), &config.Config{GraphQLPort: "0"}, nil, nil, discardLogger())
-	require.ErrorContains(t, err, "graphql schema parse panic")
-}
-
 func TestRunServers_CleanShutdown(t *testing.T) {
-	useRepositoryGraphQLSchema(t)
-
 	cfg := &config.Config{
 		GRPCPort:    "0",
-		GraphQLPort: "0",
+		MetricsPort: "0",
 		MinioBucket: "test-bucket",
 		JWTSecret:   "test-secret",
 	}
 	grpcSrv, err := setupGRPCServer(context.Background(), cfg, nil, nil, discardLogger())
 	require.NoError(t, err)
-	graphqlSrv, err := setupGraphQLServer(context.Background(), cfg, nil, nil, discardLogger())
-	require.NoError(t, err)
+	metricsSrv := newMetricsServer(cfg)
 
 	ctx, cancel := context.WithCancel(context.Background())
 	go func() {
@@ -487,34 +394,34 @@ func TestRunServers_CleanShutdown(t *testing.T) {
 	}()
 
 	assert.NotPanics(t, func() {
-		require.NoError(t, runServers(ctx, grpcSrv, graphqlSrv, cfg, discardLogger()))
+		require.NoError(t, runServers(ctx, grpcSrv, metricsSrv, cfg, discardLogger()))
 	})
 }
 
-func TestRunServers_GraphQLListenFailure(t *testing.T) {
+func TestRunServers_MetricsListenFailure(t *testing.T) {
 	grpcSrv := grpc.NewServer()
-	graphqlSrv := &http.Server{
+	metricsSrv := &http.Server{
 		Addr:              ":-1",
 		ReadHeaderTimeout: time.Second,
 	}
-	cfg := &config.Config{GRPCPort: "0", GraphQLPort: "0"}
+	cfg := &config.Config{GRPCPort: "0", MetricsPort: "0"}
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
-	err := runServers(ctx, grpcSrv, graphqlSrv, cfg, discardLogger())
+	err := runServers(ctx, grpcSrv, metricsSrv, cfg, discardLogger())
 	assert.Error(t, err)
 	grpcSrv.Stop()
 }
 
 func TestRunServers_GRPCServeAndShutdownErrors(t *testing.T) {
 	oldGRPCServe := grpcServeFunc
-	oldGraphQLServe := graphqlListenAndServeFunc
-	oldShutdown := graphqlShutdownFunc
+	oldMetricsServe := metricsListenAndServeFunc
+	oldShutdown := metricsShutdownFunc
 	t.Cleanup(func() {
 		grpcServeFunc = oldGRPCServe
-		graphqlListenAndServeFunc = oldGraphQLServe
-		graphqlShutdownFunc = oldShutdown
+		metricsListenAndServeFunc = oldMetricsServe
+		metricsShutdownFunc = oldShutdown
 	})
 	grpcServeFunc = func(_ *grpc.Server, listener net.Listener) error {
 		if err := listener.Close(); err != nil {
@@ -522,8 +429,8 @@ func TestRunServers_GRPCServeAndShutdownErrors(t *testing.T) {
 		}
 		return errors.New("synthetic gRPC serve failure")
 	}
-	graphqlListenAndServeFunc = func(*http.Server) error { return http.ErrServerClosed }
-	graphqlShutdownFunc = func(*http.Server, context.Context) error {
+	metricsListenAndServeFunc = func(*http.Server) error { return http.ErrServerClosed }
+	metricsShutdownFunc = func(*http.Server, context.Context) error {
 		return errors.New("synthetic HTTP shutdown failure")
 	}
 
@@ -531,7 +438,7 @@ func TestRunServers_GRPCServeAndShutdownErrors(t *testing.T) {
 		context.Background(),
 		grpc.NewServer(grpc.Creds(insecure.NewCredentials())),
 		&http.Server{ReadHeaderTimeout: time.Second},
-		&config.Config{GRPCPort: "0", GraphQLPort: "0"},
+		&config.Config{GRPCPort: "0", MetricsPort: "0"},
 		discardLogger(),
 	)
 	require.EqualError(t, err, "synthetic gRPC serve failure")
@@ -702,39 +609,6 @@ func TestMain_ExitOnConfigLoadFailure(t *testing.T) {
 	t.Fatalf("process ran with err %v, want exit status 1", err)
 }
 
-func TestSetupGraphQLServer_NoSchemaFile(t *testing.T) {
-	t.Setenv("FP_SCHEMA_PATH", "/nonexistent/schema.graphql")
-	cfg := &config.Config{
-		GraphQLPort: "0",
-		MinioBucket: "test-bucket",
-		JWTSecret:   "test-secret",
-	}
-	_, err := setupGraphQLServer(context.Background(), cfg, nil, nil, discardLogger())
-	require.Error(t, err)
-}
-
-func TestSetupGraphQLServer_RejectsSchemaPathTraversal(t *testing.T) {
-	t.Setenv("FP_SCHEMA_PATH", "../schema.graphql")
-
-	_, err := setupGraphQLServer(context.Background(), &config.Config{
-		GraphQLPort: "0",
-		MinioBucket: "test-bucket",
-		JWTSecret:   "test-secret",
-	}, nil, nil, discardLogger())
-	require.ErrorContains(t, err, "invalid GraphQL schema path")
-}
-
-func TestSetupGraphQLServer_ConfiguredSchemaMissing(t *testing.T) {
-	t.Setenv("FP_SCHEMA_PATH", filepath.Join(t.TempDir(), "schema.graphql"))
-
-	_, err := setupGraphQLServer(context.Background(), &config.Config{
-		GraphQLPort: "0",
-		MinioBucket: "test-bucket",
-		JWTSecret:   "test-secret",
-	}, nil, nil, discardLogger())
-	require.Error(t, err)
-}
-
 func TestRunServers_GRPCListenFailure(t *testing.T) {
 	if os.Getenv("BE_CRASHER") == "1" {
 		cfg := &config.Config{
@@ -755,22 +629,6 @@ func TestRunServers_GRPCListenFailure(t *testing.T) {
 		return
 	}
 	t.Fatalf("process ran with err %v, want exit status 1", err)
-}
-
-func TestSetupGraphQLServer_RestrictIntrospection(t *testing.T) {
-	useRepositoryGraphQLSchema(t)
-	cfg := &config.Config{
-		GraphQLPort: "0",
-		MinioBucket: "test-bucket",
-		JWTSecret:   "test-secret",
-		Environment: "production",
-	}
-	// The production bootstrap supplies strict issuer/key/revocation settings;
-	// this schema-only test deliberately bypasses token verification.
-	srv, err := setupGraphQLServer(context.Background(), cfg, nil, nil, discardLogger(), jwtAuthOptions{Audience: defaultJWTAudience})
-	require.NoError(t, err)
-	assert.NotNil(t, srv)
-	assert.False(t, denyGraphQLIntrospection(context.Background()))
 }
 
 func TestSetupTemporalWorker_BuildMinIOClientError(t *testing.T) {
@@ -917,7 +775,7 @@ func TestMain_SuccessLifecycle(t *testing.T) {
 		return &mockWorker{}
 	}
 
-	vars := []string{"FP_GRPC_PORT", "FP_GRAPHQL_PORT", "FP_JWT_SECRET", "FP_NATS_URL"}
+	vars := []string{"FP_GRPC_PORT", "FP_METRICS_PORT", "FP_JWT_SECRET", "FP_NATS_URL"}
 	oldEnv := make(map[string]string)
 	for _, v := range vars {
 		oldEnv[v] = os.Getenv(v)
@@ -937,11 +795,9 @@ func TestMain_SuccessLifecycle(t *testing.T) {
 	}()
 
 	require.NoError(t, os.Setenv("FP_GRPC_PORT", "0"))
-	require.NoError(t, os.Setenv("FP_GRAPHQL_PORT", "0"))
+	require.NoError(t, os.Setenv("FP_METRICS_PORT", "0"))
 	require.NoError(t, os.Setenv("FP_JWT_SECRET", "my-secret-key-12345"))
 	require.NoError(t, os.Setenv("FP_NATS_URL", "nats://127.0.0.1:1"))
-
-	useRepositoryGraphQLSchema(t)
 
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
@@ -1079,7 +935,7 @@ func TestStartTemporalWorker_ConnectError(t *testing.T) {
 func configureRunMainStubs(t *testing.T) {
 	t.Helper()
 	t.Setenv("FP_GRPC_PORT", "0")
-	t.Setenv("FP_GRAPHQL_PORT", "0")
+	t.Setenv("FP_METRICS_PORT", "0")
 	t.Setenv("FP_JWT_SECRET", "run-main-test-secret")
 	t.Setenv("FP_NATS_URL", "nats://127.0.0.1:1")
 	t.Setenv("FP_OTLP_ENDPOINT", "127.0.0.1:4317")
@@ -1089,14 +945,12 @@ func configureRunMainStubs(t *testing.T) {
 	oldStartNatsSubscriber := startNatsSubscriberFunc
 	oldInitSpiffeClient := initSpiffeClientFunc
 	oldSetupGRPCServer := setupGRPCServerFunc
-	oldSetupGraphQLServer := setupGraphQLServerFunc
 	oldRunServers := runServersFunc
 	t.Cleanup(func() {
 		startTemporalWorkerFunc = oldStartTemporalWorker
 		startNatsSubscriberFunc = oldStartNatsSubscriber
 		initSpiffeClientFunc = oldInitSpiffeClient
 		setupGRPCServerFunc = oldSetupGRPCServer
-		setupGraphQLServerFunc = oldSetupGraphQLServer
 		runServersFunc = oldRunServers
 	})
 
@@ -1135,22 +989,6 @@ func TestRunMain_PropagatesGRPCSetupFailure(t *testing.T) {
 	require.EqualError(t, err, "grpc setup failed")
 }
 
-func TestRunMain_PropagatesGraphQLSetupFailure(t *testing.T) {
-	configureRunMainStubs(t)
-	initSpiffeClientFunc = func(context.Context, *config.Config, *slog.Logger) (*spiffe.Client, error) {
-		return nil, nil
-	}
-	setupGRPCServerFunc = func(context.Context, *config.Config, *rsa.PublicKey, client.Client, ...any) (*grpc.Server, error) {
-		return grpc.NewServer(), nil
-	}
-	setupGraphQLServerFunc = func(context.Context, *config.Config, *rsa.PublicKey, client.Client, ...any) (*http.Server, error) {
-		return nil, errors.New("graphql setup failed")
-	}
-
-	err := runMain(context.Background())
-	require.EqualError(t, err, "graphql setup failed")
-}
-
 func TestRunMain_PropagatesServerLifecycleFailure(t *testing.T) {
 	configureRunMainStubs(t)
 	initSpiffeClientFunc = func(context.Context, *config.Config, *slog.Logger) (*spiffe.Client, error) {
@@ -1158,9 +996,6 @@ func TestRunMain_PropagatesServerLifecycleFailure(t *testing.T) {
 	}
 	setupGRPCServerFunc = func(context.Context, *config.Config, *rsa.PublicKey, client.Client, ...any) (*grpc.Server, error) {
 		return grpc.NewServer(), nil
-	}
-	setupGraphQLServerFunc = func(context.Context, *config.Config, *rsa.PublicKey, client.Client, ...any) (*http.Server, error) {
-		return &http.Server{ReadHeaderTimeout: time.Second}, nil
 	}
 	runServersFunc = func(context.Context, *grpc.Server, *http.Server, *config.Config, *slog.Logger) error {
 		return errors.New("server lifecycle failed")
@@ -1179,9 +1014,6 @@ func TestRunMain_ClosesInitializedSpiffeClientOnServerFailure(t *testing.T) {
 	}
 	setupGRPCServerFunc = func(context.Context, *config.Config, *rsa.PublicKey, client.Client, ...any) (*grpc.Server, error) {
 		return grpc.NewServer(), nil
-	}
-	setupGraphQLServerFunc = func(context.Context, *config.Config, *rsa.PublicKey, client.Client, ...any) (*http.Server, error) {
-		return &http.Server{ReadHeaderTimeout: time.Second}, nil
 	}
 	runServersFunc = func(context.Context, *grpc.Server, *http.Server, *config.Config, *slog.Logger) error {
 		return errors.New("server lifecycle failed after SPIFFE initialization")
@@ -1227,26 +1059,6 @@ func TestSetupGRPCServer_SpiffeCredentialsAreAttached(t *testing.T) {
 	server.Stop()
 }
 
-func TestSetupGraphQLServer_InvalidSchemaError(t *testing.T) {
-	tmpFile, err := os.CreateTemp("", "invalid_schema_*.graphql")
-	require.NoError(t, err)
-	t.Cleanup(func() {
-		require.NoError(t, os.Remove(tmpFile.Name()))
-	})
-	_, err = tmpFile.WriteString("invalid graphql schema syntax {{{")
-	require.NoError(t, err)
-	require.NoError(t, tmpFile.Close())
-
-	t.Setenv("FP_SCHEMA_PATH", tmpFile.Name())
-	cfg := &config.Config{
-		GraphQLPort: "0",
-		MinioBucket: "test-bucket",
-		JWTSecret:   "test-secret",
-	}
-	_, err = setupGraphQLServer(context.Background(), cfg, nil, nil, discardLogger())
-	require.Error(t, err)
-}
-
 func TestRunMain_ClosesSpiffeClientErrorIsLogged(t *testing.T) {
 	configureRunMainStubs(t)
 	initSpiffeClientFunc = func(context.Context, *config.Config, *slog.Logger) (*spiffe.Client, error) {
@@ -1254,9 +1066,6 @@ func TestRunMain_ClosesSpiffeClientErrorIsLogged(t *testing.T) {
 	}
 	setupGRPCServerFunc = func(context.Context, *config.Config, *rsa.PublicKey, client.Client, ...any) (*grpc.Server, error) {
 		return grpc.NewServer(grpc.Creds(insecure.NewCredentials())), nil
-	}
-	setupGraphQLServerFunc = func(context.Context, *config.Config, *rsa.PublicKey, client.Client, ...any) (*http.Server, error) {
-		return &http.Server{ReadHeaderTimeout: time.Second}, nil
 	}
 	runServersFunc = func(context.Context, *grpc.Server, *http.Server, *config.Config, *slog.Logger) error {
 		return errors.New("synthetic server failure")

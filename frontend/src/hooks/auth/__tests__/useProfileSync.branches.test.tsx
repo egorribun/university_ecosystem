@@ -652,7 +652,6 @@ describe("useProfileSync focused mutation survivor contracts", () => {
         full_name: "First version snapshot",
         group_id: null,
         avatar_url: null,
-        cover_url: null,
         is_active: true,
       } as unknown as CachedUserSnapshot,
     }
@@ -830,7 +829,6 @@ describe("useProfileSync — synchronous bootstrap (useState initFn)", () => {
         full_name: "Cached Alice",
         group_id: null,
         avatar_url: null,
-        cover_url: null,
         is_active: true,
       } as unknown as CachedUserSnapshot,
       mockSigningKey
@@ -862,7 +860,6 @@ describe("useProfileSync — synchronous bootstrap (useState initFn)", () => {
         full_name: "Async Cache User",
         group_id: null,
         avatar_url: null,
-        cover_url: null,
         is_active: true,
       } as unknown as CachedUserSnapshot,
       mockSigningKey
@@ -892,7 +889,6 @@ describe("useProfileSync — synchronous bootstrap (useState initFn)", () => {
       full_name: "Legacy Bob",
       group_id: null,
       avatar_url: null,
-      cover_url: null,
       is_active: true,
     } as unknown as CachedUserSnapshot
     const payload: CacheSignaturePayload = {
@@ -922,7 +918,6 @@ describe("useProfileSync — synchronous bootstrap (useState initFn)", () => {
       full_name: null,
       group_id: undefined,
       avatar_url: undefined,
-      cover_url: undefined,
       preferences: undefined,
       is_active: true,
     } as unknown as CachedUserSnapshot
@@ -943,7 +938,6 @@ describe("useProfileSync — synchronous bootstrap (useState initFn)", () => {
       full_name: null,
       group_id: null,
       avatar_url: null,
-      cover_url: null,
       preferences: null,
     })
     await waitFor(() => expect(result.current.loading).toBe(false))
@@ -1004,7 +998,6 @@ describe("useProfileSync — synchronous bootstrap (useState initFn)", () => {
           full_name: id,
           group_id: null,
           avatar_url: null,
-          cover_url: null,
           is_active: true,
         } as unknown as CachedUserSnapshot,
       }
@@ -2452,7 +2445,6 @@ describe("useProfileSync — cross-tab sync effect", () => {
       full_name: "Storage User",
       group_id: null,
       avatar_url: null,
-      cover_url: null,
       is_active: true,
     } as unknown as CachedUserSnapshot
     const payload: CacheSignaturePayload = {
@@ -2496,7 +2488,6 @@ describe("useProfileSync — cross-tab sync effect", () => {
       full_name: "Cache Only User",
       group_id: null,
       avatar_url: null,
-      cover_url: null,
       is_active: true,
     } as unknown as CachedUserSnapshot
     const payload: CacheSignaturePayload = {
@@ -2527,7 +2518,6 @@ describe("useProfileSync — cross-tab sync effect", () => {
       role: "student",
       group_id: null,
       avatar_url: null,
-      cover_url: null,
       is_active: false,
       mfa_required: false,
       totp_enrollments: [],
@@ -2549,7 +2539,6 @@ describe("useProfileSync — cross-tab sync effect", () => {
       full_name: "Updated From Another Tab",
       group_id: null,
       avatar_url: "https://cdn.example/avatar.png",
-      cover_url: null,
       is_active: true,
       mfa_required: true,
       mfa_default_method: "totp",
@@ -2645,7 +2634,6 @@ describe("useProfileSync — cross-tab sync effect", () => {
           full_name: "Stale peer cache",
           group_id: null,
           avatar_url: null,
-          cover_url: null,
           is_active: true,
         },
         mockSigningKey
@@ -2822,7 +2810,6 @@ describe("useProfileSync — cross-tab sync effect", () => {
           full_name: "Stale peer cache",
           group_id: null,
           avatar_url: null,
-          cover_url: null,
           is_active: true,
         },
         mockSigningKey
@@ -3269,7 +3256,6 @@ describe("useProfileSync crypto failure paths", () => {
     full_name: "Crypto User",
     group_id: null,
     avatar_url: null,
-    cover_url: null,
     is_active: true,
   } as unknown as CachedUserSnapshot
 
@@ -3517,7 +3503,6 @@ it.each([PROFILE_CACHE_STORAGE_KEY, PROFILE_CACHE_VERSION_KEY])(
         full_name: "Unchanged bootstrap snapshot",
         group_id: null,
         avatar_url: null,
-        cover_url: null,
         is_active: true,
       } as CachedUserSnapshot,
     }

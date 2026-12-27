@@ -1,8 +1,6 @@
 import uuid
 from datetime import UTC, datetime
-from typing import Any
 
-from pgvector.sqlalchemy import Vector
 from sqlalchemy import (
     UUID,
     DateTime,
@@ -36,9 +34,6 @@ class News(Base, EventEmitterMixin, UUID7PrimaryKeyMixin):
     title_en: Mapped[str | None] = mapped_column(String())
     content_en: Mapped[str | None] = mapped_column(Text)
     image_url: Mapped[str | None] = mapped_column(String())
-    embedding: Mapped[Any | None] = mapped_column(
-        Text().with_variant(Vector(1536), "postgresql"), nullable=True
-    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         default=lambda: datetime.now(UTC),
@@ -50,13 +45,6 @@ class News(Base, EventEmitterMixin, UUID7PrimaryKeyMixin):
     author = relationship("User", lazy="noload")
 
     __table_args__ = (
-        Index(
-            "ix_news_embedding",
-            embedding,
-            postgresql_using="hnsw",
-            postgresql_with={"m": 16, "ef_construction": 64},
-            postgresql_ops={"embedding": "vector_cosine_ops"},
-        ),
         # The request schema caps these fields at the same limits.
         max_length_check("news", "title", 512),
         max_length_check("news", "title_en", 512),

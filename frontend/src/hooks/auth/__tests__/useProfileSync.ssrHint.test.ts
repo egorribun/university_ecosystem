@@ -18,7 +18,6 @@ describe("buildSsrStubUser", () => {
     expect(user.email).toBe("")
     expect(user.full_name).toBe("")
     expect(user.avatar_url).toBeNull()
-    expect(user.cover_url).toBeNull()
     expect(user.group_id).toBeNull()
     expect(user.profile_detail).toBeUndefined()
     expect(user.education_path).toBeUndefined()

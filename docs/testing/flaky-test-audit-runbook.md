@@ -6,8 +6,8 @@ exercise required before a quality certification is renewed.
 ## 1. Review the quarantine register
 
 1. Read `quality/quality-contract.json` and list every entry in `quarantines`.
-2. Run the complete test command with `--run-quarantined` in the affected
-   component. A quarantine is a temporary diagnostic mode, never a passing
+2. Run the complete test command in the affected component (pass
+   `--run-quarantined` for Python pytest). A quarantine is a temporary diagnostic mode, never a passing
    substitute for the normal gate.
 3. Verify each entry has an owner, issue/evidence link, and a future
    `expires_on` date. Expired entries fail the audit and must be removed or

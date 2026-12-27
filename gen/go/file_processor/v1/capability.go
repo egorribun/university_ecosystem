@@ -56,7 +56,7 @@ type ProcessingCapabilityExpectation struct {
 }
 
 // ProcessingIdentity is the authenticated JWT identity attached to a request.
-// It is kept in a shared package so HTTP/gRPC middleware and the service cannot
+// It is kept in a shared package so gRPC middleware and the service cannot
 // accidentally use different context-key types.
 type ProcessingIdentity struct {
 	UserID    string

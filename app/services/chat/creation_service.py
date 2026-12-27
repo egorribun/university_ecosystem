@@ -189,9 +189,17 @@ class ChatCreationService:
 
         total = len(member_ids) + 1  # + the creator
         if total < settings.chat_group_min_members:
-            raise_validation_error("errors.chat.group_too_few_members", locale)
+            raise_validation_error(
+                "errors.chat.group_too_few_members",
+                locale,
+                min_members=settings.chat_group_min_members,
+            )
         if total > settings.chat_group_max_members:
-            raise_validation_error("errors.chat.group_too_many_members", locale)
+            raise_validation_error(
+                "errors.chat.group_too_many_members",
+                locale,
+                max_members=settings.chat_group_max_members,
+            )
 
         found = {m.id: m for m in await self.repository.get_users_by_ids(member_ids)}
         members: list[User] = []

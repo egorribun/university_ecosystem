@@ -172,6 +172,19 @@ describe("Route Loaders & validateSearch validation", () => {
       expect(parsedValid).toEqual({ w: 1 })
     })
 
+    it("keeps SSR pending without prefetching queries the client does not receive", async () => {
+      // The router transfers only dashboard queries, so a server answer is thrown away.
+      vi.stubEnv("SSR", true)
+      try {
+        const loader = ScheduleRoute.options.loader
+        await (loader as any)({ context: { queryClient: mockQueryClient } })
+
+        expect(mockQueryClient.ensureQueryData).not.toHaveBeenCalled()
+      } finally {
+        vi.unstubAllEnvs()
+      }
+    })
+
     it("prefetches current user and groups in parallel; prefetches page schedule lessons if user has group_id", async () => {
       const loader = ScheduleRoute.options.loader
       expect(loader).toBeTypeOf("function")

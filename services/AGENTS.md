@@ -157,14 +157,9 @@ The global rate limiter checks the trusted-proxy-aware client IP before authenti
 - `sourceKey` and `destKey` RPC arguments must be validated against path traversal (`..`, absolute prefixes).
 - Keys are restricted to a maximum length of 1024 bytes; metadata options maps must contain $\le$ 10 entries.
 
-### 5.3. GraphQL Engine Safeguards
-- The Go file-processor GraphQL engine enforces a maximum query depth limit of
-  **10** and a hard **30s** request timeout middleware; it is independent of
-  the retired FastAPI `/graphql` endpoint.
-- GraphQL introspection (`__schema`, `__type`) is answered only when `FP_ENVIRONMENT=development`. Every other environment rejects the query with a GraphQL error before execution (`RejectIntrospectionMiddleware`) and the schema itself withholds introspection.
+### 5.3. Credentials and Metrics Listener
 - Staging and production reject the development MinIO credential `minioadmin` for both the access key and the secret key.
-- Strict `gql.ID` scalar usage with `graph-gophers/graphql-go v1.9.0+`.
-- Escaped quotes must be handled correctly in `estimateQueryDepth`.
+- Job intake is gRPC `ProcessFile` and NATS. The HTTP listener (`FP_METRICS_PORT`, default `8080`) serves only `/metrics`.
 
 ---
 
@@ -179,8 +174,7 @@ routing tables in lockstep.
 - Edge liveness: `/healthz` responded locally by Caddy.
 - Dynamic APIs: `/api/*` -> `gateway:8080`. The retired backend `/graphql`
   path is not forwarded to the Gateway; on the frontend host it reaches the SSR
-  not-found path, and the Gateway returns a local 404 on its catch-all host. The
-  Go file-processor GraphQL runtime in section 5.3 is separate and unchanged.
+  not-found path, and the Gateway returns a local 404 on its catch-all host.
 - WS Ticket Issuance: `/ws/ticket` -> `gateway:8080`.
 - WebSocket Tunnel: `/ws/chat*` -> `ws-hub:8081` (rewriting path to `/ws`).
 - Static Assets & JWKS: `/static/*` and `/.well-known/*` -> `backend:8000`.

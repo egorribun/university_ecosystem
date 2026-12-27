@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import asyncio
 import threading
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -26,6 +27,7 @@ from structlog.testing import capture_logs
 import app.core.ratelimit as rate_limit
 from app.core.config import settings
 from app.core.logging import get_logger
+from app.core.ratelimit import circuit_breaker as breaker_module
 from app.core.ratelimit import logic
 from app.core.ratelimit.circuit_breaker import (
     CircuitState,
@@ -688,3 +690,84 @@ def test_circuit_breaker_default_threshold_and_recovery_schedule(
         assert breaker.state is CircuitState.OPEN
         now[0] += 0.1
         assert breaker.state is CircuitState.HALF_OPEN
+
+
+# ── State that listeners see and change ──────────────────────────────────────
+
+
+def _clock(monkeypatch: pytest.MonkeyPatch) -> list[float]:
+    """A breaker clock that moves only when the test moves it."""
+    now = [1_000.0]
+    monkeypatch.setattr(
+        breaker_module, "time", SimpleNamespace(monotonic=lambda: now[0])
+    )
+    return now
+
+
+def test_a_failure_reported_while_the_circuit_closes_counts_from_zero(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    now = _clock(monkeypatch)
+    breaker = RedisCircuitBreaker(failure_threshold=2, recovery_timeout=10.0)
+    breaker.record_failure()
+    breaker.record_failure()
+    now[0] += 10.0
+    probe = breaker.admit_request()
+    assert probe.allowed is True
+
+    def report_a_failure(_old: CircuitState, new: CircuitState) -> None:
+        if new is CircuitState.CLOSED:
+            breaker.record_failure()
+
+    breaker.add_state_listener(report_a_failure)
+    breaker.record_success(probe)
+
+    # One failure since closing: below the threshold, and not forgotten.
+    assert breaker.state is CircuitState.CLOSED
+    breaker.record_failure()
+    assert breaker.state is CircuitState.OPEN
+
+
+def test_a_probe_taken_while_the_circuit_closes_stays_the_only_one(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    now = _clock(monkeypatch)
+    breaker = RedisCircuitBreaker(failure_threshold=1, recovery_timeout=10.0)
+    breaker.record_failure()
+    now[0] += 10.0
+    probe = breaker.admit_request()
+    taken: list[bool] = []
+
+    def open_again_and_probe(_old: CircuitState, new: CircuitState) -> None:
+        if new is CircuitState.CLOSED:
+            breaker.record_failure()
+            now[0] += 10.0
+            taken.append(breaker.admit_request().allowed)
+
+    breaker.add_state_listener(open_again_and_probe)
+    breaker.record_success(probe)
+
+    assert taken == [True]
+    assert breaker.state is CircuitState.HALF_OPEN
+    assert breaker.admit_request().allowed is False
+
+
+def test_a_recovered_circuit_starts_over(monkeypatch: pytest.MonkeyPatch) -> None:
+    now = _clock(monkeypatch)
+    breaker = RedisCircuitBreaker(failure_threshold=2, recovery_timeout=10.0)
+    breaker.record_failure()
+    breaker.record_failure()
+    now[0] += 10.0
+    breaker.record_failure(breaker.admit_request())  # the wait doubles
+    now[0] += 20.0
+    breaker.record_success(breaker.admit_request())
+    assert breaker.state is CircuitState.CLOSED
+
+    breaker.record_failure()
+    assert breaker.state is CircuitState.CLOSED
+    breaker.record_failure()
+    assert breaker.state is CircuitState.OPEN
+    now[0] += 9.0
+    assert breaker.state is CircuitState.OPEN
+    now[0] += 1.0
+    assert breaker.state is CircuitState.HALF_OPEN

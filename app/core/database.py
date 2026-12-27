@@ -5,7 +5,8 @@ import logging
 import sqlite3
 import threading
 import time
-from collections.abc import AsyncGenerator, Callable
+from collections.abc import AsyncGenerator, Callable, Iterator
+from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -19,7 +20,12 @@ from sqlalchemy.ext.asyncio import (
     async_sessionmaker,
     create_async_engine,
 )
-from sqlalchemy.pool import NullPool
+from sqlalchemy.pool import (
+    AsyncAdaptedQueuePool,
+    NullPool,
+    Pool,
+    PoolProxiedConnection,
+)
 
 from app.core.config import Settings, settings
 from app.core.database_error_privacy import database_error_fields
@@ -189,6 +195,36 @@ def get_pool_health_metrics() -> dict[str, int]:
     return _pool_metrics.get_snapshot()
 
 
+@contextmanager
+def _counted_checkout(pool: Pool) -> Iterator[None]:
+    """Record failed pool checkouts before propagating the error."""
+    try:
+        yield
+    except Exception as exc:  # RZ-22-01-JUSTIFIED: count and re-raise
+        _on_checkout_failed(exc, pool)
+        raise
+
+
+class _CountingNullPool(NullPool):
+    """NullPool subclass that counts failed connection checkouts."""
+
+    _sqla_logger_namespace = "sqlalchemy.pool.impl.NullPool"
+
+    def connect(self) -> PoolProxiedConnection:
+        with _counted_checkout(self):
+            return super().connect()
+
+
+class _CountingQueuePool(AsyncAdaptedQueuePool):
+    """AsyncAdaptedQueuePool subclass that counts failed connection checkouts."""
+
+    _sqla_logger_namespace = "sqlalchemy.pool.impl.AsyncAdaptedQueuePool"
+
+    def connect(self) -> PoolProxiedConnection:
+        with _counted_checkout(self):
+            return super().connect()
+
+
 def _build_engine_kwargs(current_settings: Settings) -> dict[str, object]:
     kwargs: dict[str, object] = {
         "pool_pre_ping": True,
@@ -197,9 +233,10 @@ def _build_engine_kwargs(current_settings: Settings) -> dict[str, object]:
         "hide_parameters": True,
     }
     if current_settings.database_url.startswith("sqlite"):
-        kwargs["poolclass"] = NullPool
+        kwargs["poolclass"] = _CountingNullPool
         kwargs["connect_args"] = {"timeout": 30.0}
     else:
+        kwargs["poolclass"] = _CountingQueuePool
         # Optimize Postgres pool efficiency and safety
         # Fast-fail pool defaults — see comment below.
         kwargs["connect_args"] = {
@@ -397,12 +434,14 @@ def _on_invalidate(
 
 
 def _on_checkout_failed(exception: Exception, pool: Any) -> None:
-    """Handle failed checkout (pool exhausted)."""
+    """Handle failed checkout."""
     _pool_metrics.record_failed_checkout()
+    size = getattr(pool, "size", None)
     pool_health_logger.error(
-        "Pool checkout failed (exhausted)",
+        "Pool checkout failed",
         failed_total=_pool_metrics.failed_checkouts,
-        pool_size=pool.size(),
+        pool_size=size() if callable(size) else "N/A",
+        exception_type=type(exception).__name__,
         **database_error_fields(exception),
     )
 
@@ -415,10 +454,6 @@ def _setup_pool_health_monitoring(engine: AsyncEngine) -> None:
     event.listen(pool, "checkout", _on_checkout)
     event.listen(pool, "checkin", _on_checkin)
     event.listen(pool, "invalidate", _on_invalidate)
-    # checkout_failed is not a standard SA pool event; guard to avoid
-    # InvalidRequestError on NullPool or older SA versions.
-    if hasattr(pool.dispatch, "checkout_failed"):
-        event.listen(pool, "checkout_failed", _on_checkout_failed)
 
     raw_overflow = getattr(pool, "overflow", lambda: "N/A")()
     clamped_overflow = (
