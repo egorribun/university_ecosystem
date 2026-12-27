@@ -173,10 +173,7 @@ export function NewChatModal({
   const trimmedGroupName = groupName.trim()
   const selectedIds = new Set(selectedUsers.map((u) => String(u.id)))
   const canSubmitGroup =
-    isGroupMode &&
-    trimmedGroupName.length > 0 &&
-    selectedUsers.length >= MIN_GROUP_MEMBERS &&
-    !isCreatingGroup
+    isGroupMode && trimmedGroupName.length > 0 && selectedUsers.length >= MIN_GROUP_MEMBERS
 
   const { setOverlayState } = useAppShell()
   const overlayStateId = `messenger-new-chat:${titleId}`
@@ -281,8 +278,9 @@ export function NewChatModal({
               <button
                 type="button"
                 onClick={requestClose}
+                disabled={isCreatingGroup}
                 aria-label={t("common:buttons.close")}
-                className="min-h-[44px] min-w-[44px] p-2 rounded-md flex items-center justify-center text-text-secondary transition-colors hover:bg-surface-hover hover:text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+                className="min-h-[44px] min-w-[44px] p-2 rounded-md flex items-center justify-center text-text-secondary transition-colors hover:bg-surface-hover hover:text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand disabled:opacity-medium disabled:cursor-not-allowed"
               >
                 <X className="w-5 h-5" aria-hidden="true" />
               </button>
@@ -306,6 +304,7 @@ export function NewChatModal({
                         role="tab"
                         aria-selected={selected}
                         tabIndex={selected ? 0 : -1}
+                        disabled={isCreatingGroup}
                         onClick={() => setMode(tabMode)}
                         onKeyDown={(event) => {
                           if (
@@ -332,7 +331,7 @@ export function NewChatModal({
                           setMode(nextMode)
                           tabs[nextMode === "dm" ? 0 : 1]!.focus()
                         }}
-                        className={`min-h-[44px] inline-flex items-center justify-center gap-1.5 rounded-md px-4 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand ${
+                        className={`min-h-[44px] inline-flex items-center justify-center gap-1.5 rounded-md px-4 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand disabled:cursor-not-allowed ${
                           selected
                             ? "bg-surface text-text-primary shadow-xs"
                             : "text-text-secondary hover:text-text-primary"
@@ -362,6 +361,7 @@ export function NewChatModal({
                     placeholder={t("messenger:groupName")}
                     aria-label={t("messenger:groupName")}
                     maxLength={MAX_GROUP_NAME_LENGTH}
+                    disabled={isCreatingGroup}
                     fullWidth
                   />
                   {selectedUsers.length > 0 && (
@@ -371,8 +371,9 @@ export function NewChatModal({
                           key={u.id}
                           type="button"
                           onClick={() => toggleUserSelection(u)}
+                          disabled={isCreatingGroup}
                           aria-label={t("messenger:removeMember", { name: u.full_name })}
-                          className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-border-subtle bg-page py-1 pl-1 pr-2.5 text-sm font-medium text-text-primary transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+                          className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-border-subtle bg-page py-1 pl-1 pr-2.5 text-sm font-medium text-text-primary transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand disabled:opacity-medium disabled:cursor-not-allowed"
                         >
                           <SmartImage
                             srcRaw={u.avatar_url || AVATAR_PLACEHOLDER_URL}
@@ -574,17 +575,26 @@ export function NewChatModal({
                   until a non-empty name + ≥2 selected (backend ≥3 total). */}
               {isGroupMode && (
                 <div className="mt-4 border-t border-border-subtle pt-4">
+                  {/* Busy, not disabled, during the creation: a disabled button
+                      drops the focus. */}
                   <button
                     type="button"
-                    onClick={handleSubmitGroup}
-                    disabled={!canSubmitGroup}
-                    className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg bg-brand-solid px-5 text-sm font-medium text-on-brand transition-colors hover:bg-brand-solid-hover disabled:opacity-medium disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 focus-visible:ring-offset-surface"
+                    onClick={isCreatingGroup ? undefined : handleSubmitGroup}
+                    disabled={!canSubmitGroup && !isCreatingGroup}
+                    aria-disabled={isCreatingGroup || undefined}
+                    aria-busy={isCreatingGroup || undefined}
+                    className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg bg-brand-solid px-5 text-sm font-medium text-on-brand transition-colors hover:bg-brand-solid-hover disabled:opacity-medium disabled:cursor-not-allowed aria-disabled:opacity-medium aria-disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 focus-visible:ring-offset-surface"
                   >
                     <Users className="size-4" strokeWidth={2.25} aria-hidden="true" />
                     <span>
                       {isCreatingGroup ? t("messenger:creatingGroup") : t("messenger:createGroup")}
                     </span>
                   </button>
+                  {isCreatingGroup && (
+                    <p role="status" className="sr-only">
+                      {t("messenger:creatingGroup")}
+                    </p>
+                  )}
                   {selectedUsers.length < MIN_GROUP_MEMBERS && (
                     <p className="mt-2 text-center text-xs text-text-secondary">
                       {t("messenger:error.minMembers")}
