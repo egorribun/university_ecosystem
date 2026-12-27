@@ -190,19 +190,6 @@ async def test_infrastructure_provider():
     async for s in db_gen:
         assert s is mock_session
 
-    # fraud detection service generator
-    with (
-        patch("app.core.config.settings") as mock_settings,
-        patch("app.core.di.infrastructure.aioredis.from_url") as mock_from_url,
-    ):
-        mock_settings.cache_redis_url = "redis://localhost:6379"
-        mock_client = AsyncMock()
-        mock_from_url.return_value = mock_client
-        fraud_gen = provider.fraud_detection_service()
-        async for svc in fraud_gen:
-            assert svc is not None
-        mock_client.aclose.assert_called_once()
-
     # NATS broker generator - testing environment
     with patch("app.core.config.settings") as mock_settings:
         mock_settings.environment = "testing"

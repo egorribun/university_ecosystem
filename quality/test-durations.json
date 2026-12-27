@@ -527,8 +527,6 @@
     "tests/test_files_mime_edges.py": 0.062,
     "tests/test_fingerprint.py": 0.596,
     "tests/test_focused_live_evidence_workflow.py": 0.785,
-    "tests/test_fraud_detection_service.py": 0.17,
-    "tests/test_fraud_detection_service_closure.py": 0.084,
     "tests/test_frontend_ci_performance_contracts.py": 2.961,
     "tests/test_frontend_coverage_exec.py": 0.754,
     "tests/test_frontend_dist_provenance.py": 1.227,

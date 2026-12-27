@@ -190,20 +190,6 @@ async def test_infrastructure_provider():
             with pytest.raises(StopAsyncIteration):
                 await gen_nats.__anext__()
 
-    # fraud_detection_service
-    with patch("app.core.config.settings", spec=settings) as mock_settings:
-        mock_settings.cache_redis_url = "redis://localhost"
-        mock_client = MagicMock()
-        mock_client.aclose = AsyncMock()
-        with patch("redis.asyncio.from_url", return_value=mock_client) as mock_from_url:
-            gen_fraud = provider.fraud_detection_service()
-            svc = await gen_fraud.__anext__()
-            assert svc is not None
-            mock_from_url.assert_called_once()
-            with pytest.raises(StopAsyncIteration):
-                await gen_fraud.__anext__()
-            mock_client.aclose.assert_called_once()
-
     # session_backend
     with patch(
         "app.auth.redis_session.get_session_backend", AsyncMock()
