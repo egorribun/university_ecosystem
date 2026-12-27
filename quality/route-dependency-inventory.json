@@ -500,27 +500,6 @@
     },
     {
       "dishka_dependencies": [
-        "app.api.deps.auth.get_current_user_from_dishka"
-      ],
-      "dishka_signals": [],
-      "id": "app.api.cwv:create_cwv_envelope:POST:/envelope",
-      "legacy_dependencies": [],
-      "ownership": "canonical_dishka"
-    },
-    {
-      "dishka_dependencies": [
-        "app.api.deps.auth.get_current_user_from_dishka"
-      ],
-      "dishka_signals": [
-        "FromDishka[AsyncDatabaseSession]",
-        "inject"
-      ],
-      "id": "app.api.cwv:ingest_cwv_observation:POST:/observations",
-      "legacy_dependencies": [],
-      "ownership": "canonical_dishka"
-    },
-    {
-      "dishka_dependencies": [
         "app.api.deps.auth.get_current_admin_user_from_dishka"
       ],
       "dishka_signals": [
@@ -1733,7 +1712,7 @@
   ],
   "schema_version": 1,
   "summary": {
-    "canonical_dishka": 133,
+    "canonical_dishka": 131,
     "public_no_db": 10,
     "websocket_session": 1,
     "worker_internal": 2
