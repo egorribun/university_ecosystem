@@ -74,6 +74,7 @@ def _cleanup1212_key(path: pathlib.Path) -> str | None:
         **(globals().get("_SSRFCOHORT_PINS") or {}),
         **(globals().get("_PWGUARD_PINS") or {}),
         **(globals().get("_SCORELOG_PINS") or {}),
+        **(globals().get("_READYREST_PINS") or {}),
         **(globals().get("_ERRORFIELD_PINS") or {}),
         **(globals().get("_TEMPOOVERLAY_PINS") or {}),
     }
@@ -75326,6 +75327,8 @@ _CWVDROP_HUNKS = {
 
 
 def _cwvdrop_source_predecessor(path: str, actual: bytes) -> bytes:
+    # The newer review left-over layer restores its exact predecessor first.
+    actual = _readyrest_source_if_current(path, actual)
     pins = _CWVDROP_PINS.get(path)
     if isinstance(actual, _ProjectedDigest) or pins is None:
         return actual
@@ -75345,6 +75348,8 @@ def _cwvdrop_source_predecessor(path: str, actual: bytes) -> bytes:
 
 
 def _cwvdrop_source_if_current(path: str, actual: bytes) -> bytes:
+    # The newer review left-over layer restores its exact predecessor first.
+    actual = _readyrest_source_if_current(path, actual)
     actual = _k8sleft_source_if_current(path, actual)
     if (
         not isinstance(actual, _ProjectedDigest)
@@ -75356,7 +75361,10 @@ def _cwvdrop_source_if_current(path: str, actual: bytes) -> bytes:
 
 
 def _cwvdrop_live_bytes(path: str) -> bytes:
-    return _k8sleft_source_if_current(path, (_CLEANUP1212_ROOT / path).read_bytes())
+    actual = (_CLEANUP1212_ROOT / path).read_bytes()
+    # The newer review left-over layer restores its exact predecessor first.
+    actual = _readyrest_source_if_current(path, actual)
+    return _k8sleft_source_if_current(path, actual)
 
 
 @pytest.mark.parametrize("path", sorted(_CWVDROP_PINS))
@@ -76774,3 +76782,128 @@ def test_scorelog_structural_checks_decide_for_a_pinned_edit(
     )
     with pytest.raises(AssertionError, match="SHA-256 changed"):
         _scorelog_source_predecessor(path, changed)
+
+
+# Left-overs of the ready review in bound files (2026-12-27). Restore only: each
+# older layer gets the exact previous bytes, and no record or identity changes.
+_READYREST_VALUES = "charts/university-ecosystem/values.yaml"
+_READYREST_SCHEMA = "charts/university-ecosystem/values.schema.json"
+# path -> (exact predecessor digest, exact current digest)
+_READYREST_PINS = {
+    _READYREST_VALUES: (
+        bytes.fromhex(
+            "53 3a 60 97 9a 2c b8 a2 29 80 a2 d3 55 b3 0a be"
+            " 5d 21 ff 50 b1 e3 1f 82 11 de d1 1f de 23 89 a6"
+        ),
+        bytes.fromhex(
+            "26 d9 4b f7 e9 a8 6b 0a 00 60 30 ea a9 de 7f 7e"
+            " 7a 59 72 f5 5a 95 bb 9e 50 09 ac 40 a5 30 bd 72"
+        ),
+    ),
+    _READYREST_SCHEMA: (
+        bytes.fromhex(
+            "89 87 24 42 64 06 22 54 43 52 b0 e7 52 2a 2d 90"
+            " 34 ab d2 ab 61 b0 6f 8f fc 21 4f 8e 73 4f de 21"
+        ),
+        bytes.fromhex(
+            "28 bc 81 c6 6d ab 59 a3 29 92 8f c2 69 ad 17 46"
+            " 3d fd 2d cc 0a 6d 3f 96 eb 09 80 d9 0c 9e fb 58"
+        ),
+    ),
+}
+# path -> (current fragment, predecessor fragment)
+_READYREST_REVERSALS = {
+    _READYREST_VALUES: (
+        (
+            b"    maxClients: 10000\n"
+            b"    # Live connections of one user per ws-hub replica; 0 removes the limit.\n"
+            b"    maxConnectionsPerUser: 20\n"
+        ),
+        (b"    maxClients: 10000\n"),
+    ),
+    _READYREST_SCHEMA: (
+        (
+            b'            "maxConnectionsPerUser": {\n'
+            b'              "type": [\n'
+            b'                "integer",\n'
+            b'                "null"\n'
+            b"              ],\n"
+            b'              "minimum": 0\n'
+            b"            },\n"
+            b'            "clientMessageRateLimit": {\n'
+        ),
+        (b'            "clientMessageRateLimit": {\n'),
+    ),
+}
+
+
+def _readyrest_source_predecessor(path: str, actual: bytes) -> bytes:
+    pins = _READYREST_PINS.get(path)
+    if isinstance(actual, _ProjectedDigest) or pins is None:
+        return actual
+    previous, current = pins
+    digest = hashlib.sha256(actual).digest()
+    if digest == previous:
+        return actual
+    message = f"conditional disposition source file SHA-256 changed: {path}"
+    assert digest == current, message
+    current_fragment, predecessor_fragment = _READYREST_REVERSALS[path]
+    assert actual.count(current_fragment) == 1, message
+    restored = actual.replace(current_fragment, predecessor_fragment, 1)
+    assert hashlib.sha256(restored).digest() == previous, message
+    return restored
+
+
+def _readyrest_source_if_current(path: str, actual: bytes) -> bytes:
+    if (
+        not isinstance(actual, _ProjectedDigest)
+        and path in _READYREST_PINS
+        and hashlib.sha256(actual).digest() == _READYREST_PINS[path][1]
+    ):
+        return _readyrest_source_predecessor(path, actual)
+    return actual
+
+
+def _readyrest_live_bytes(path: str) -> bytes:
+    return (_CLEANUP1212_ROOT / path).read_bytes()
+
+
+@pytest.mark.parametrize("path", sorted(_READYREST_PINS))
+def test_readyrest_restores_the_exact_predecessor(path: str) -> None:
+    previous, current = _READYREST_PINS[path]
+    live = _readyrest_live_bytes(path)
+    assert hashlib.sha256(live).digest() == current
+    restored = _readyrest_source_predecessor(path, live)
+    assert hashlib.sha256(restored).digest() == previous
+    assert _readyrest_source_predecessor(path, restored) == restored
+    assert _readyrest_source_if_current(path, live) == restored
+    assert _readyrest_source_if_current(path, restored) == restored
+    # An unknown generation passes through to the older layers unchanged.
+    assert _readyrest_source_if_current(path, live + b"\n") == live + b"\n"
+    assert _readyrest_source_predecessor("unrelated", b"same") == b"same"
+    assert _readyrest_source_if_current("unrelated", b"same") == b"same"
+
+
+@pytest.mark.parametrize("path", sorted(_READYREST_PINS))
+@pytest.mark.parametrize("mutation", ["duplicate", "missing", "moved"])
+def test_readyrest_structural_checks_decide_for_a_pinned_edit(
+    path: str, mutation: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    actual = _readyrest_live_bytes(path)
+    current_fragment, predecessor_fragment = _READYREST_REVERSALS[path]
+    if mutation == "duplicate":
+        changed = actual.replace(current_fragment, current_fragment * 2, 1)
+    elif mutation == "missing":
+        changed = actual.replace(current_fragment, b"", 1)
+    else:
+        changed = actual.replace(current_fragment, predecessor_fragment, 1)
+        changed += current_fragment
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _readyrest_source_predecessor(path, changed)
+    previous, _current = _READYREST_PINS[path]
+    # Pin the edited bytes as current so only the fragment checks decide.
+    monkeypatch.setitem(
+        _READYREST_PINS, path, (previous, hashlib.sha256(changed).digest())
+    )
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _readyrest_source_predecessor(path, changed)
