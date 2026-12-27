@@ -244,31 +244,6 @@ async def test_storage_delete_file_connection_error() -> None:
 
 
 # ---------------------------------------------------------------------------
-# app/services/webpush.py  line 127  — OSError on engine.dispose
-# ---------------------------------------------------------------------------
-
-
-def test_webpush_cleanup_dispose_os_error(monkeypatch: pytest.MonkeyPatch) -> None:
-    """cleanup() must swallow OSError during engine.dispose (line 127)."""
-    import app.services.webpush as webpush_mod
-    from app.services.webpush import cleanup
-
-    fake_engine = MagicMock()
-    fake_engine.dispose.side_effect = OSError("connection reset")
-    fake_session = MagicMock()
-
-    monkeypatch.setattr(webpush_mod, "_sync_engine", fake_engine)
-    monkeypatch.setattr(webpush_mod, "_Session", fake_session)
-    with patch.object(webpush_mod.logger, "exception") as log_exception:
-        assert cleanup() is None
-
-    fake_engine.dispose.assert_called_once_with()
-    assert webpush_mod._sync_engine is None
-    assert webpush_mod._Session is None
-    log_exception.assert_called_once_with("Failed to dispose webpush engine")
-
-
-# ---------------------------------------------------------------------------
 # app/utils/files.py  line 159  — AttributeError on detector.from_buffer
 # ---------------------------------------------------------------------------
 

@@ -26,60 +26,11 @@ import pytest
 
 import app.services.webpush as webpush_module
 from app.services.webpush import (
-    _get_sync_url,
-    _initialize_sync_resources,
     _mask_endpoint,
     _normalize_payload,
     _redact_urls_in_error,
     send_web_push,
 )
-
-# ---------------------------------------------------------------------------
-# Lazy sync URL + idempotent init (L58, L81)
-# ---------------------------------------------------------------------------
-
-
-class TestSyncUrlAndInit:
-    def test_get_sync_url_rewrites_asyncpg_driver(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        """asyncpg URLs are rewritten to the sync psycopg driver (L58)."""
-        monkeypatch.setattr(webpush_module, "_sync_url_cache", None)
-        monkeypatch.setattr(
-            webpush_module,
-            "settings",
-            SimpleNamespace(
-                database_url="postgresql+asyncpg://u:p@localhost:5432/db"  # pragma: allowlist secret
-            ),
-        )
-        url = _get_sync_url()
-        assert url.drivername == "postgresql+psycopg"
-
-    def test_get_sync_url_rewrites_aiosqlite_driver(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        """aiosqlite URLs are rewritten to plain sqlite (L59-60)."""
-        monkeypatch.setattr(webpush_module, "_sync_url_cache", None)
-        monkeypatch.setattr(
-            webpush_module,
-            "settings",
-            SimpleNamespace(database_url="sqlite+aiosqlite:///./x.db"),
-        )
-        url = _get_sync_url()
-        assert url.drivername == "sqlite"
-
-    def test_initialize_sync_resources_early_return(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        """When _Session is already set, no new engine is created (L81)."""
-        sentinel_factory = MagicMock()
-        fake_create_engine = MagicMock()
-        monkeypatch.setattr(webpush_module, "_Session", sentinel_factory)
-        monkeypatch.setattr(webpush_module, "create_engine", fake_create_engine)
-        _initialize_sync_resources()
-        fake_create_engine.assert_not_called()
-        assert webpush_module._Session is sentinel_factory
-
 
 # ---------------------------------------------------------------------------
 # _mask_endpoint urlparse failure (L188-189)

@@ -288,12 +288,10 @@ async def test_svc_024_perf_034_webpush_skips_sync_engine_and_duplicate_logging(
     from app.services import webpush
 
     assert not hasattr(webpush, "_PUSH_DELIVERY_SEMAPHORE")
+    assert not hasattr(webpush, "_ensure_async_sessionmaker")
+    assert not hasattr(webpush, "_sync_engine")
 
-    ensure_sync_mock = AsyncMock(
-        side_effect=AssertionError("sync engine must not be initialized")
-    )
     apply_mock = AsyncMock()
-    monkeypatch.setattr(webpush, "_ensure_async_sessionmaker", ensure_sync_mock)
     monkeypatch.setattr(webpush, "_apply_push_result_side_effects", apply_mock)
 
     result = webpush.WebPushResult(
@@ -304,7 +302,6 @@ async def test_svc_024_perf_034_webpush_skips_sync_engine_and_duplicate_logging(
         _binding_version=1,
     )
     await webpush.process_push_results([result])
-    ensure_sync_mock.assert_not_awaited()
     apply_mock.assert_awaited_once()
 
     from unittest.mock import patch

@@ -7,13 +7,11 @@ real VAPID credentials.
 from __future__ import annotations
 
 import asyncio
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 
-from app.services import webpush as webpush_mod
 from app.services.webpush import (
     _mask_endpoint,
     _sanitize_vibrate,
-    cleanup,
     json_dumps,
 )
 
@@ -106,144 +104,6 @@ def test_sanitize_vibrate_tuple():
     """Tuples are also accepted."""
     result = _sanitize_vibrate((100, 200))
     assert result == [100, 200]
-
-
-# ---------------------------------------------------------------------------
-# cleanup()
-# ---------------------------------------------------------------------------
-
-
-def test_cleanup_no_op_when_nothing_initialized():
-    """cleanup() should not raise when no engine is initialized."""
-    # Reset module state
-    original_engine = webpush_mod._sync_engine
-    original_session = webpush_mod._Session
-    webpush_mod._sync_engine = None
-    webpush_mod._Session = None
-
-    try:
-        assert (cleanup()) is None  # should not raise
-        assert webpush_mod._sync_engine is None
-        assert webpush_mod._Session is None
-    finally:
-        webpush_mod._sync_engine = original_engine
-        webpush_mod._Session = original_session
-
-
-def test_cleanup_disposes_engine():
-    """cleanup() disposes of the engine and clears state."""
-    mock_engine = MagicMock()
-    mock_session = MagicMock()
-
-    original_engine = webpush_mod._sync_engine
-    original_session = webpush_mod._Session
-    webpush_mod._sync_engine = mock_engine
-    webpush_mod._Session = mock_session
-
-    try:
-        cleanup()
-        mock_engine.dispose.assert_called_once()
-        assert webpush_mod._sync_engine is None
-        assert webpush_mod._Session is None
-    finally:
-        webpush_mod._sync_engine = original_engine
-        webpush_mod._Session = original_session
-
-
-# ---------------------------------------------------------------------------
-# _get_sync_url
-# ---------------------------------------------------------------------------
-
-
-def test_get_sync_url_asyncpg_converts_to_psycopg():
-    """asyncpg driver suffix should be replaced with psycopg."""
-    from app.services.webpush import _get_sync_url
-
-    original_cache = webpush_mod._sync_url_cache
-    webpush_mod._sync_url_cache = None
-
-    try:
-        with patch("app.services.webpush.settings") as mock_settings:
-            mock_settings.database_url = "postgresql+asyncpg://user:pass@localhost/db"  # pragma: allowlist secret
-            url = _get_sync_url()
-            assert "asyncpg" not in url.drivername
-            assert "psycopg" in url.drivername
-    finally:
-        webpush_mod._sync_url_cache = original_cache
-
-
-def test_get_sync_url_aiosqlite_converts_to_sqlite():
-    """aiosqlite driver suffix should be replaced with sqlite."""
-    from app.services.webpush import _get_sync_url
-
-    original_cache = webpush_mod._sync_url_cache
-    webpush_mod._sync_url_cache = None
-
-    try:
-        with patch("app.services.webpush.settings") as mock_settings:
-            mock_settings.database_url = "sqlite+aiosqlite:///./test.db"
-            url = _get_sync_url()
-            assert "aiosqlite" not in url.drivername
-            assert url.drivername == "sqlite"
-    finally:
-        webpush_mod._sync_url_cache = original_cache
-
-
-def test_get_sync_url_caches_result():
-    """Second call returns same cached URL without re-computation."""
-    from app.services.webpush import _get_sync_url
-
-    original_cache = webpush_mod._sync_url_cache
-    webpush_mod._sync_url_cache = None
-
-    try:
-        with patch("app.services.webpush.settings") as mock_settings:
-            mock_settings.database_url = "sqlite+aiosqlite:///./test.db"
-            url1 = _get_sync_url()
-            url2 = _get_sync_url()
-            assert url1 is url2
-    finally:
-        webpush_mod._sync_url_cache = original_cache
-
-
-def test_cleanup_branches():
-    """Test all branches of engine/session cleanup."""
-    from app.services.webpush import cleanup
-
-    # 1. Both None
-    with (
-        patch("app.services.webpush._sync_engine", None),
-        patch("app.services.webpush._Session", None),
-    ):
-        cleanup()
-
-    # 2. _Session is not None, engine is None
-    mock_session = MagicMock()
-    with (
-        patch("app.services.webpush._sync_engine", None),
-        patch("app.services.webpush._Session", mock_session),
-    ):
-        cleanup()
-
-    # 3. _Session is None, engine is not None
-    mock_engine = MagicMock()
-    with (
-        patch("app.services.webpush._sync_engine", mock_engine),
-        patch("app.services.webpush._Session", None),
-    ):
-        cleanup()
-        mock_engine.dispose.assert_called_once()
-
-    # 4. Engine dispose raises error
-    mock_engine_err = MagicMock()
-    mock_engine_err.dispose.side_effect = OSError("dispose failed")
-    with (
-        patch("app.services.webpush._sync_engine", mock_engine_err),
-        patch("app.services.webpush._Session", None),
-        patch("app.services.webpush.logger") as mock_logger,
-    ):
-        cleanup()
-        mock_logger.exception.assert_called_once()
 
 
 def test_get_push_semaphore_is_cached_per_event_loop():

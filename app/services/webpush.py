@@ -34,10 +34,8 @@ from weakref import ReferenceType, WeakKeyDictionary, ref
 import requests
 from pywebpush import WebPushException, webpush
 from requests.adapters import HTTPAdapter
-from sqlalchemy import and_, create_engine, delete, func, or_, update
-from sqlalchemy.engine import URL, Engine, make_url
+from sqlalchemy import and_, delete, func, or_, update
 from sqlalchemy.exc import DBAPIError
-from sqlalchemy.orm import sessionmaker
 
 from app.core.chat_notification_keys import CHAT_MESSAGE_NOTIFICATION_TYPE
 from app.core.config import settings
@@ -56,7 +54,6 @@ if TYPE_CHECKING:
     from typing import NotRequired, TypedDict
 
     from requests.adapters import _HostParams
-    from sqlalchemy.orm import Session
 
     class _PinnedPoolKwargs(TypedDict):
         ssl_context: NotRequired[SSLContext]
@@ -81,29 +78,6 @@ _WebPushErrorStage = Literal[
 logger = get_logger(__name__)
 _URL_IN_ERROR_RE = re.compile(r"https?://[^\s<>\"']+", re.IGNORECASE)
 _MISSING_BINDING_VERSION = object()
-
-# Defer URL computation until first use so that importing this module
-# does not immediately read settings or touch the database driver.
-_sync_url_cache: URL | None = None
-
-
-def _get_sync_url() -> URL:
-    """Return the synchronous SQLAlchemy URL, computed lazily on first call."""
-    global _sync_url_cache
-    if _sync_url_cache is None:
-        url = make_url(settings.database_url)
-        if url.drivername.endswith("+asyncpg"):
-            url = url.set(drivername="postgresql+psycopg")
-        elif url.drivername.endswith("+aiosqlite"):
-            url = url.set(drivername="sqlite")
-        _sync_url_cache = url
-    return _sync_url_cache
-
-
-_sync_engine: Engine | None = None
-_Session: sessionmaker[Session] | None = None
-_sync_init_lock = Lock()
-
 
 # One send, from the name lookup to the last header of the answer, ends within
 # this. A per-wait timeout of the HTTP client bounds nothing of the kind: an
@@ -459,58 +433,16 @@ async def _validate_public_endpoint_dns(endpoint: str) -> None:
     _reject_non_global_resolved_addresses(addresses)
 
 
-def _initialize_sync_resources() -> None:
-    global _sync_engine, _Session
-    if _Session is not None:
-        return
-    # _get_sync_url resolves the URL lazily so that no engine is
-    # created at module import time (avoids side-effects during test collection).
-    engine = create_engine(
-        str(_get_sync_url()), pool_pre_ping=True, future=True, hide_parameters=True
-    )
-    _sync_engine = engine
-    _Session = sessionmaker(bind=engine, autocommit=False, autoflush=False)
-
-
-def _ensure_sync_sessionmaker() -> sessionmaker[Session]:
-    if _Session is None:
-        with _sync_init_lock:
-            if _Session is None:
-                _initialize_sync_resources()
-    return cast("sessionmaker[Session]", _Session)
-
-
-async def _ensure_async_sessionmaker() -> sessionmaker[Session]:
-    if _Session is None:
-        await asyncio.to_thread(_ensure_sync_sessionmaker)
-    return cast("sessionmaker[Session]", _Session)
-
-
 def cleanup() -> None:
-    """Dispose of cached synchronous engine resources and the push threads."""
+    """Shut down the push worker thread pool."""
 
-    global _sync_engine, _Session, _push_executor
+    global _push_executor
 
     with _push_executor_lock:
         executor, _push_executor = _push_executor, None
     if executor is not None:
         # A send under way ends by its own deadline; do not wait for it here.
         executor.shutdown(wait=False)
-
-    engine: Engine | None = None
-    with _sync_init_lock:
-        if _Session is None and _sync_engine is None:
-            return
-        engine = _sync_engine
-        _sync_engine = None
-        _Session = None
-
-    if engine is not None:
-        try:
-            engine.dispose()
-        except (OSError, ConnectionError):
-            # Narrowed — engine dispose during shutdown.
-            logger.exception("Failed to dispose webpush engine")
 
 
 _OPTION_KEYS: set[str] = {
