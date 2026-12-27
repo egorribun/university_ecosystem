@@ -247,6 +247,8 @@ type Hub struct {
 	mu              sync.RWMutex
 	authClient      RoomAuthClient
 	subs            []*nats.Subscription
+	// presence records who is connected; nil without the cache Redis.
+	presence *presenceTracker
 	// UpgradeLimiter caps per-IP WebSocket upgrade attempts.
 	UpgradeLimiter  *WSUpgradeRateLimiter
 	jwksCache       *jwk.Cache
@@ -806,6 +808,7 @@ func NewHub(nc *nats.Conn, logger *slog.Logger, authClient RoomAuthClient, cfg *
 		natsInactiveThreshold:             time.Duration(consumerSettings.InactiveThresholdSeconds) * time.Second,
 	}
 	hub.sessionRevocationCheck = hub.checkJTINotRevoked
+	hub.presence = newPresenceTracker(rdb, authClient, logger, hub.connectedUsers)
 	hub.revocationWatchdogInterval = time.Second
 	hub.consumerProbeInterval = defaultConsumerProbeInterval
 	return hub, nil
@@ -1155,6 +1158,8 @@ func (h *Hub) Run(ctx context.Context) {
 		})
 	}
 
+	h.presence.start(ctx)
+
 	// Sample broadcast queue depth every 5s for Prometheus.
 	queueDepthTicker := time.NewTicker(queueDepthInterval)
 	defer queueDepthTicker.Stop()
@@ -1379,6 +1384,7 @@ func (h *Hub) indexClientLocked(client *Client) {
 	client.indexedJTI = client.SessionJTI
 	client.hubIndexed = true
 	h.indexedClients++
+	h.presence.mark(client.indexedUserID, client.indexedJTI)
 }
 
 func (h *Hub) unindexClientLocked(client *Client) {
@@ -1397,6 +1403,7 @@ func (h *Hub) unindexClientLocked(client *Client) {
 			delete(h.clientsByJTI, client.indexedJTI)
 		}
 	}
+	h.presence.mark(client.indexedUserID, client.indexedJTI)
 	client.indexedUserID = ""
 	client.indexedJTI = ""
 	client.hubIndexed = false
@@ -1724,6 +1731,7 @@ func (h *Hub) SubscribeToNATS(appCtx context.Context) error {
 		return err
 	}
 	h.subscribeKeyRotation(appCtx)
+	h.subscribePresence(appCtx)
 	h.recordRevocationSubscription(revocationSub)
 	h.watchRevocationCatchUp(appCtx, revocationSub)
 	h.startAuthCacheAdmission(appCtx)
@@ -3079,6 +3087,34 @@ func (h *Hub) handleControlMessage(appCtx context.Context) nats.MsgHandler {
 	}
 }
 
+// signedByBackend checks the HMAC-SHA256 that the backend puts over the
+// compact, key-sorted JSON of an event it sends over core NATS.
+func (h *Hub) signedByBackend(ctx context.Context, data any, signature string) bool {
+	if h.internalSecret == "" {
+		h.Logger.WarnContext(ctx, "ws-hub: internalSecret empty, dropping control event")
+		return false
+	}
+
+	dataBytes, err := hubJSONMarshalFunc(data)
+	if err != nil {
+		h.Logger.ErrorContext(ctx, "Failed to marshal control payload data for HMAC verification", "err", err)
+		return false
+	}
+
+	hFunc := hmac.New(sha256.New, []byte(h.internalSecret))
+	if _, err := hmacWriteFunc(hFunc, dataBytes); err != nil {
+		h.Logger.ErrorContext(ctx, "Failed to write data to HMAC", "err", err)
+		return false
+	}
+
+	signatureBytes, decodeErr := hex.DecodeString(signature)
+	if decodeErr != nil || !hmac.Equal(signatureBytes, hFunc.Sum(nil)) {
+		h.Logger.WarnContext(ctx, "Invalid internal NATS control signature — dropping event")
+		return false
+	}
+	return true
+}
+
 func (h *Hub) handleControlMessageCallback(appCtx context.Context, msg *nats.Msg) {
 	const natsCallbackTimeout = 30 * time.Second
 	select {
@@ -3106,27 +3142,7 @@ func (h *Hub) handleControlMessageCallback(appCtx context.Context, msg *nats.Msg
 		return
 	}
 
-	if h.internalSecret == "" {
-		h.Logger.WarnContext(msgCtx, "ws-hub: internalSecret empty, dropping control event")
-		return
-	}
-
-	dataBytes, err := hubJSONMarshalFunc(payload.Data)
-	if err != nil {
-		h.Logger.ErrorContext(msgCtx, "Failed to marshal control payload data for HMAC verification", "err", err)
-		return
-	}
-
-	hFunc := hmac.New(sha256.New, []byte(h.internalSecret))
-	if _, err := hmacWriteFunc(hFunc, dataBytes); err != nil {
-		h.Logger.ErrorContext(msgCtx, "Failed to write data to HMAC", "err", err)
-		return
-	}
-	expectedSigBytes := hFunc.Sum(nil)
-
-	payloadSigBytes, decodeErr := hex.DecodeString(payload.Signature)
-	if decodeErr != nil || !hmac.Equal(payloadSigBytes, expectedSigBytes) {
-		h.Logger.WarnContext(msgCtx, "Invalid internal NATS control signature — dropping event")
+	if !h.signedByBackend(msgCtx, payload.Data, payload.Signature) {
 		return
 	}
 
@@ -3369,6 +3385,7 @@ func (h *Hub) stop(ctx context.Context) {
 		// WaitGroup entry is registered while lifecycleMu is held, before Stop
 		// can set stopped and begin this join.
 		h.sessionRevocationWG.Wait()
+		h.presence.close(ctx)
 		h.subsMu.Lock()
 		subs := append([]*nats.Subscription(nil), h.subs...)
 		h.subsMu.Unlock()

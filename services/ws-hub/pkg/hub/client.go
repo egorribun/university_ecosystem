@@ -1797,6 +1797,9 @@ func (c *Client) writePing() bool {
 			return false
 		}
 	}
+	if c.Hub != nil {
+		c.Hub.presence.mark(c.UserID, "")
+	}
 	return true
 }
 
