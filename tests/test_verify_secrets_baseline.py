@@ -71235,7 +71235,10 @@ def _shardctl_source_if_current(path: str, actual: bytes) -> bytes:
 
 
 def _shardctl_live_bytes() -> bytes:
-    return (_CLEANUP1212_ROOT / _SHARDCTL_CONTRACT).read_bytes()
+    # The newer compose slimming layer restores its exact predecessor first.
+    return _slim_source_if_current(
+        _SHARDCTL_CONTRACT, (_CLEANUP1212_ROOT / _SHARDCTL_CONTRACT).read_bytes()
+    )
 
 
 def test_shardctl_restores_the_exact_predecessor() -> None:
