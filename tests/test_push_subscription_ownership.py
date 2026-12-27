@@ -11,6 +11,7 @@ previous owner's preference.
 from __future__ import annotations
 
 import uuid
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
@@ -389,3 +390,90 @@ async def test_get_topics_reports_when_the_preference_was_updated(
     body = resp.json()
     assert body["topics"] == [NEWS]
     assert body["updated_at"] is not None
+
+
+# ---------------------------------------------------------------------------
+# Router: at most ten devices per account
+# ---------------------------------------------------------------------------
+
+
+def _day(number: int) -> datetime:
+    return datetime(2026, 1, 1, tzinfo=UTC) + timedelta(days=number)
+
+
+async def _endpoints(db: AsyncSession, user_id: uuid.UUID) -> set[str]:
+    return set(
+        await db.scalars(
+            select(PushSubscription.endpoint).where(PushSubscription.user_id == user_id)
+        )
+    )
+
+
+@pytest.mark.asyncio
+async def test_an_eleventh_device_replaces_the_one_not_used_the_longest(
+    async_client: AsyncClient,
+    db_session: AsyncSession,
+    user_factory: Any,
+    push_subscription_factory: Any,
+) -> None:
+    user = await _user(user_factory)
+    other = await _user(user_factory)
+    foreign = await push_subscription_factory(user=other, last_seen_at=_day(0))
+    # Stored first but used recently, so it stays.
+    veteran = await push_subscription_factory(
+        user=user, created_at=_day(0), last_seen_at=_day(90)
+    )
+    # Never used after it was stored: its storing day counts.
+    never_seen = await push_subscription_factory(
+        user=user, created_at=_day(20), last_seen_at=None
+    )
+    # Stored late but silent the longest.
+    silent = await push_subscription_factory(
+        user=user, created_at=_day(50), last_seen_at=_day(10)
+    )
+    rest = [
+        await push_subscription_factory(user=user, last_seen_at=_day(30 + number))
+        for number in range(7)
+    ]
+    endpoint = _endpoint()
+
+    headers = await _login(async_client, user.email)
+    resp = await async_client.post(
+        "/push/subscribe", json=_payload(endpoint), headers=headers
+    )
+
+    assert resp.status_code == 200, resp.text
+    assert await _endpoints(db_session, user.id) == {
+        endpoint,
+        veteran.endpoint,
+        never_seen.endpoint,
+        *(device.endpoint for device in rest),
+    }
+    assert silent.endpoint not in await _endpoints(db_session, user.id)
+    assert await _endpoints(db_session, other.id) == {foreign.endpoint}
+
+
+@pytest.mark.asyncio
+async def test_registering_a_known_device_again_trims_to_ten_and_keeps_it(
+    async_client: AsyncClient,
+    db_session: AsyncSession,
+    user_factory: Any,
+    push_subscription_factory: Any,
+) -> None:
+    user = await _user(user_factory)
+    devices = [
+        await push_subscription_factory(user=user, last_seen_at=_day(number))
+        for number in range(12)
+    ]
+    returning = devices[0].endpoint
+
+    headers = await _login(async_client, user.email)
+    resp = await async_client.post(
+        "/push/subscribe", json=_payload(returning), headers=headers
+    )
+
+    assert resp.status_code == 200, resp.text
+    assert await _endpoints(db_session, user.id) == {
+        returning,
+        *(device.endpoint for device in devices[3:]),
+    }

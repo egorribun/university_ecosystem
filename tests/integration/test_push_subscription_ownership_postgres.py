@@ -174,3 +174,59 @@ async def test_a_registration_waiting_behind_a_sign_out_is_refused(
             select(PushSubscription.id).where(PushSubscription.endpoint == endpoint)
         )
     assert stored is None
+
+
+_BLOCKED_SESSIONS_SQL = text(
+    "SELECT count(*) FROM pg_stat_activity "
+    "WHERE datname = current_database() AND wait_event_type = 'Lock'"
+)
+
+
+async def test_two_new_devices_registering_together_keep_the_limit(
+    user_factory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Both registrations count after the other one, not beside it."""
+    _require_postgres()
+    user_id = (await user_factory()).id
+    limit = notifications.MAX_PUSH_DEVICES
+    async with database.async_session() as session:
+        session.add_all(
+            PushSubscription(
+                user_id=user_id,
+                endpoint=f"https://push.example.test/{uuid.uuid4().hex}",
+                p256dh="p256dh",
+                auth="auth",
+                topics=[],
+                last_seen_at=datetime(2026, 1, day, tzinfo=UTC),
+            )
+            for day in range(1, limit)
+        )
+        await session.commit()
+    new = [f"https://push.example.test/{uuid.uuid4().hex}" for _ in range(2)]
+
+    monkeypatch.setattr(notifications, "_validate_public_endpoint_dns", AsyncMock())
+    monkeypatch.setattr(notifications, "enforce_rate_limit", AsyncMock())
+
+    async with database.async_session() as holder:
+        await holder.execute(
+            select(User.id).where(User.id == user_id).with_for_update()
+        )
+        claims = [asyncio.create_task(_claim(endpoint, user_id)) for endpoint in new]
+        async with asyncio.timeout(30):
+            blocked = 0
+            while blocked < len(claims):
+                async with database.async_session() as watcher:
+                    blocked = await watcher.scalar(_BLOCKED_SESSIONS_SQL)
+        await holder.commit()
+    await asyncio.gather(*claims)
+
+    async with database.async_session() as reader:
+        stored = set(
+            await reader.scalars(
+                select(PushSubscription.endpoint).where(
+                    PushSubscription.user_id == user_id
+                )
+            )
+        )
+    assert len(stored) == limit
+    assert stored.issuperset(new)

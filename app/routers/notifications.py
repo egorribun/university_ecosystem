@@ -74,6 +74,10 @@ from app.services.webpush import (
 
 logger = get_logger(__name__)
 
+# One account keeps push on at most this many devices; one more replaces the
+# device that has not registered or received anything for the longest time.
+MAX_PUSH_DEVICES = 10
+
 router = APIRouter(prefix="/push", tags=["push"])
 
 
@@ -201,6 +205,38 @@ async def _require_live_sign_in(
         raise_unauthorized(locale, "errors.auth.credentials_invalid")
 
 
+async def _retire_devices_over_the_limit(
+    db: AsyncSession, *, user_id: uuid.UUID, keep_id: uuid.UUID
+) -> None:
+    """Delete the account's devices beyond the limit, never the one registering.
+
+    Call under the owner lock, so that registrations made at the same time count
+    one after another.
+    """
+    last_used = func.coalesce(
+        PushSubscription.last_seen_at, PushSubscription.created_at
+    )
+    surplus = (
+        select(PushSubscription.id)
+        .where(PushSubscription.user_id == user_id, PushSubscription.id != keep_id)
+        .order_by(last_used.desc(), PushSubscription.id.desc())
+        .offset(MAX_PUSH_DEVICES - 1)
+    )
+    replaced = (
+        await db.scalars(
+            delete(PushSubscription)
+            .where(PushSubscription.id.in_(surplus))
+            .returning(PushSubscription.id),
+            execution_options={"synchronize_session": False},
+        )
+    ).all()
+    if replaced:
+        logger.info(
+            "push.subscribe.devices_replaced",
+            extra={"user_id": user_id, "replaced": len(replaced)},
+        )
+
+
 async def _commit_subscription_snapshot(
     db: AsyncSession, subscription: PushSubscription
 ) -> PushSubscriptionOut:
@@ -258,6 +294,7 @@ async def _bind_subscription_to_user(
             db, user_id=user_id, requested_topics=requested_topics
         )
     )
+    await _retire_devices_over_the_limit(db, user_id=user_id, keep_id=subscription.id)
 
 
 async def _validate_subscription_payload(
