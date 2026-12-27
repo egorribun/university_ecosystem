@@ -5,7 +5,6 @@ import re
 import shutil
 import subprocess
 import threading
-import time
 from io import BytesIO
 from pathlib import Path
 from types import SimpleNamespace
@@ -764,13 +763,17 @@ def test_capture_pair_sides_in_turn_never_overlaps_the_sides(
     started: list[dict[str, object]] = []
     events: list[str] = []
     lock = threading.Lock()
+    both_started = threading.Event()
 
     def fake_capture(**kwargs: object) -> None:
         with lock:
             started.append(kwargs)
             events.append(f"start {kwargs['cache_volume']}")
-        # Long enough for a side started beside this one to show up here.
-        time.sleep(0.2)
+            if len(started) == PAIR_SIDE_COUNT:
+                both_started.set()
+        # A side started beside this one arrives during this wait. In turn,
+        # nobody does, and the first side goes on after the timeout.
+        both_started.wait(timeout=1)
         with lock:
             events.append(f"end {kwargs['cache_volume']}")
 
