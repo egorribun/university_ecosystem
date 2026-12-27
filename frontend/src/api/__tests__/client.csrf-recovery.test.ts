@@ -466,6 +466,95 @@ describe("marked CSRF recovery", () => {
     expect(fetchSpy).not.toHaveBeenCalled()
   })
 
+  it("does not replay a non-string JSON body after a marked rejection", async () => {
+    const fetchSpy = vi.fn()
+    vi.stubGlobal("fetch", fetchSpy)
+    const { default: client } = await import("@/api/client")
+    let sentError: AxiosError | undefined
+    let attempts = 0
+    client.defaults.adapter = async (config) => {
+      attempts += 1
+      config.data = 123
+      const error = rejection(client, config)
+      sentError = error
+      throw error
+    }
+    const actualError = await client
+      .post("/api/v1/events", { title: "one" }, { headers: { "Content-Type": "application/json" } })
+      .catch((error: unknown) => error)
+    expect(actualError).toBe(sentError)
+    expect(attempts).toBe(1)
+    expect(fetchSpy).not.toHaveBeenCalled()
+  })
+
+  it("rejects with the original error when the response has no request reference", async () => {
+    const fetchSpy = vi.fn()
+    vi.stubGlobal("fetch", fetchSpy)
+    const { default: client } = await import("@/api/client")
+    let sentError: AxiosError | undefined
+    let attempts = 0
+    client.defaults.adapter = async (config) => {
+      attempts += 1
+      const error = rejection(client, config)
+      if (!error.response) throw new Error("Missing synthetic response")
+      delete error.response.request
+      error.request = {}
+      sentError = error
+      throw error
+    }
+    const actualError = await client
+      .post("/api/v1/events", { title: "one" })
+      .catch((error: unknown) => error)
+    expect(actualError).toBe(sentError)
+    expect(attempts).toBe(1)
+    expect(fetchSpy).not.toHaveBeenCalled()
+  })
+
+  it("rejects with the original error when the error has no request reference", async () => {
+    const fetchSpy = vi.fn()
+    vi.stubGlobal("fetch", fetchSpy)
+    const { default: client } = await import("@/api/client")
+    let sentError: AxiosError | undefined
+    let attempts = 0
+    client.defaults.adapter = async (config) => {
+      attempts += 1
+      const error = rejection(client, config)
+      if (!error.response) throw new Error("Missing synthetic response")
+      error.response.request = {}
+      Reflect.deleteProperty(error, "request")
+      sentError = error
+      throw error
+    }
+    const actualError = await client
+      .post("/api/v1/events", { title: "one" })
+      .catch((error: unknown) => error)
+    expect(actualError).toBe(sentError)
+    expect(attempts).toBe(1)
+    expect(fetchSpy).not.toHaveBeenCalled()
+  })
+
+  it("does not refresh when the final response URL is not a string", async () => {
+    const fetchSpy = vi.fn()
+    vi.stubGlobal("fetch", fetchSpy)
+    const { default: client } = await import("@/api/client")
+    let sentError: AxiosError | undefined
+    let attempts = 0
+    client.defaults.adapter = async (config) => {
+      attempts += 1
+      const error = rejection(client, config)
+      const sameOriginUrl = new URL(client.getUri(config), location.origin).href
+      error.request.responseURL = [sameOriginUrl]
+      sentError = error
+      throw error
+    }
+    const actualError = await client
+      .post("/api/v1/events", { title: "one" })
+      .catch((error: unknown) => error)
+    expect(actualError).toBe(sentError)
+    expect(attempts).toBe(1)
+    expect(fetchSpy).not.toHaveBeenCalled()
+  })
+
   it("does not refresh a marked response during server rendering", async () => {
     const fetchSpy = vi.fn()
     vi.stubGlobal("fetch", fetchSpy)

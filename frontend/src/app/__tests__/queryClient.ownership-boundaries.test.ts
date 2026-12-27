@@ -337,4 +337,26 @@ describe("queryClient ownership and persistence boundaries", () => {
     expect(io.setCalls).toHaveLength(1)
     expect(io.setCalls[0]?.key).toBe(ownerKey)
   })
+
+  it("clears both queries and mutations on the restored snapshot when the account changes", async () => {
+    await drainQueueFor("A")
+    store.set(accountKey("A"), buildSnapshot([[["schedule"], ["schedule-a"]]]))
+
+    const restored = await idbPersister.restoreClient()
+    expect(restored?.clientState.queries.map((query) => query.queryKey)).toEqual([["schedule"]])
+
+    publishAccount("B")
+
+    expect(restored?.clientState).toEqual({ queries: [], mutations: [] })
+  })
+
+  it("deletes a snapshot under a malformed percent-encoded owner key even without a profile query", async () => {
+    await drainQueueFor("A")
+    const malformedKey = "reactQuery:v2:%E0%A4%A"
+    store.set(malformedKey, buildSnapshot([]))
+
+    await expect(idbPersister.restoreClient()).resolves.toBeUndefined()
+    expect(store.has(malformedKey)).toBe(false)
+    expect(io.delCalls).toContain(malformedKey)
+  })
 })

@@ -9,6 +9,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 const raceState = vi.hoisted(() => ({
   queueSnapshotAction: null as null | "delete" | "change",
   onQueueWrite: null as null | ((done: Promise<void>) => void),
+  onSlotRead: null as null | ((done: Promise<void>) => void),
+  slotReadCount: 0,
 }))
 
 vi.mock("idb", async (importOriginal) => {
@@ -53,8 +55,17 @@ vi.mock("idb", async (importOriginal) => {
                 storeNames,
                 mode
               )
+              const isReportTx = [storeNames].flat().includes(STORES.REPORT)
+              if (mode === "readonly" && isReportTx) {
+                raceState.slotReadCount += 1
+                const readHook = raceState.onSlotRead
+                if (readHook) {
+                  raceState.onSlotRead = null
+                  readHook(tx.done)
+                }
+              }
               const hook = raceState.onQueueWrite
-              if (hook && mode === "readwrite" && [storeNames].flat().includes(STORES.REPORT)) {
+              if (hook && mode === "readwrite" && isReportTx) {
                 raceState.onQueueWrite = null
                 hook(tx.done)
               }
@@ -127,15 +138,15 @@ function stubWindow(
   return client
 }
 
-function queuedReport() {
+function queuedReport(suffix = "1") {
   return addRecord(
     STORES.REPORT,
     reportRecord({
       url: "/api/v1/profile",
       method: "PATCH",
       payload: { displayName: "Ada" },
-      label: "queue-race-record-1",
-      idempotencyKey: "queue-race-op-1",
+      label: `queue-race-record-${suffix}`,
+      idempotencyKey: `queue-race-op-${suffix}`,
       timestamp: 1,
       sessionNonce: SESSION,
     })
@@ -150,6 +161,8 @@ describe("offline replay snapshot and attempt fences", () => {
   beforeEach(async () => {
     raceState.queueSnapshotAction = null
     raceState.onQueueWrite = null
+    raceState.onSlotRead = null
+    raceState.slotReadCount = 0
     now = NOW
     vi.stubGlobal("indexedDB", new IDBFactory())
     vi.stubGlobal("crypto", webcrypto)
@@ -363,5 +376,69 @@ describe("offline replay snapshot and attempt fences", () => {
       2
     )
     expect(await readPendingReports()).toHaveLength(0)
+  })
+
+  it("stops the pass before the next record when the slot check sees an expired lease", async () => {
+    const client = stubWindow()
+    await queuedReport("1")
+    await queuedReport("2")
+    const fetchMock = vi.fn().mockResolvedValue(new Response(null, { status: 204 }))
+    vi.stubGlobal("fetch", fetchMock)
+    raceState.onSlotRead = (done) => {
+      now = NOW + REPLAY_LEASE_TTL_MS
+      const correctClock = () => {
+        now = NOW
+      }
+      void done.then(correctClock, correctClock)
+    }
+
+    await processOfflineQueues()
+
+    expect(raceState.slotReadCount).toBe(1)
+    expect(client.postMessage).toHaveBeenCalledTimes(1)
+    expect(fetchMock).not.toHaveBeenCalled()
+    expect(await readPendingReports()).toHaveLength(2)
+  })
+
+  it("stops the pass before the next record when ownership lapses during credential renewal", async () => {
+    let messageCount = 0
+    const client = stubWindow((_message, ports) => {
+      messageCount += 1
+      if (messageCount === 2) now = NOW + REPLAY_LEASE_TTL_MS
+      ports[0]?.postMessage(PROOF)
+    })
+    await queuedReport("1")
+    await queuedReport("2")
+    const fetchMock = vi.fn().mockResolvedValue(new Response(null, { status: 204 }))
+    vi.stubGlobal("fetch", fetchMock)
+
+    await processOfflineQueues()
+
+    expect(raceState.slotReadCount).toBe(1)
+    expect(client.postMessage).toHaveBeenCalledTimes(2)
+    expect(fetchMock).not.toHaveBeenCalled()
+    expect(await readPendingReports()).toHaveLength(2)
+  })
+
+  it("stops the pass before the next record when the attempt claim sees an expired lease", async () => {
+    const client = stubWindow()
+    await queuedReport("1")
+    await queuedReport("2")
+    const fetchMock = vi.fn().mockResolvedValue(new Response(null, { status: 204 }))
+    vi.stubGlobal("fetch", fetchMock)
+    raceState.onQueueWrite = (done) => {
+      now = NOW + REPLAY_LEASE_TTL_MS
+      const correctClock = () => {
+        now = NOW
+      }
+      void done.then(correctClock, correctClock)
+    }
+
+    await processOfflineQueues()
+
+    expect(raceState.slotReadCount).toBe(1)
+    expect(client.postMessage).toHaveBeenCalledTimes(2)
+    expect(fetchMock).not.toHaveBeenCalled()
+    expect(await readPendingReports()).toHaveLength(2)
   })
 })

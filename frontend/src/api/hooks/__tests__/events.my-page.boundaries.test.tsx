@@ -87,6 +87,13 @@ describe("My Events page request", () => {
     const { result } = renderHook(() => useMyEventsPageQuery(params), { wrapper })
     await waitFor(() => expect(result.current.isSuccess).toBe(true))
 
+    expect(
+      client
+        .getQueryCache()
+        .findAll()
+        .map((query) => query.queryKey.slice(0, 2))
+    ).toEqual([["events", "my-page-v2"]])
+
     const request = spy.mock.calls[0]?.[0] as unknown as {
       query: Record<string, unknown>
       throwOnError: boolean
