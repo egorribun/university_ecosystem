@@ -677,9 +677,17 @@ class NatsTaskBroker:
         except protection_errors:
             # The rejected attempt rolled back, so its retained row still holds
             # the stored bytes. Replace them in a separate committed unit.
-            await self._quarantine_auth_payload(payload)
+            quarantined = await self._quarantine_auth_payload(payload)
             _logger.warning("nats_auth_email_payload_protection_failed")
-            return False
+            if quarantined:
+                # No later attempt can protect this mail, so it is not kept for
+                # one: nothing of it is stored, and the user asks for a new one.
+                _logger.error(
+                    "nats_auth_email_dropped: id=%s deliveries=%d",
+                    payload.id,
+                    delivered,
+                )
+            return quarantined
         except (SQLAlchemyError, OSError) as exc:
             _logger.error(
                 "nats_task_dlq_persist_failed: task=%s id=%s err=%s",
@@ -696,8 +704,12 @@ class NatsTaskBroker:
         )
         return True
 
-    async def _quarantine_auth_payload(self, payload: _NatsTaskPayload) -> None:
-        """Make the retained auth row for this task unreplayable and plaintext-free."""
+    async def _quarantine_auth_payload(self, payload: _NatsTaskPayload) -> bool:
+        """Make the retained auth row for this task unreplayable and plaintext-free.
+
+        False means that a retained row may still hold the old bytes, because the
+        database did not take the change. The task then stays queued and retries.
+        """
         from sqlalchemy.exc import SQLAlchemyError
 
         from app.core.database import async_session
@@ -714,7 +726,7 @@ class NatsTaskBroker:
             )
         except AuthEmailPayloadError:
             # The incoming task itself is invalid, so no retained row is keyed by it.
-            return
+            return True
         job_hash = compute_job_hash(payload.name, logical)
         try:
             async with async_session() as session:
@@ -722,6 +734,7 @@ class NatsTaskBroker:
                 await session.commit()
         except DeadLetterQuarantineContentionError:
             _logger.error("nats_auth_payload_quarantine_contended")
+            return False
         except (SQLAlchemyError, OSError) as exc:
             _logger.error(
                 "nats_auth_payload_quarantine_failed: task=%s id=%s err=%s",
@@ -729,6 +742,8 @@ class NatsTaskBroker:
                 payload.id,
                 exc,
             )
+            return False
+        return True
 
     async def replay_dead_letter(self, job_type: str, payload: dict[str, Any]) -> None:
         """Re-enqueue a dead-lettered task (handler for ``DeadLetterQueue`` replay)."""
