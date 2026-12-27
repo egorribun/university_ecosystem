@@ -1736,7 +1736,7 @@ async def test_refused_auth_payload_quarantines_the_row_of_the_same_task() -> No
     ]
 
 
-# The ids are explicit: a case id "quarantine" matches the flaky marker and is skipped.
+# The ids name the row that each case fails to write.
 @pytest.mark.parametrize(
     "stage",
     ["dead_letter", "quarantine"],
