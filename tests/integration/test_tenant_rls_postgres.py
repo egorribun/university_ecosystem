@@ -126,6 +126,11 @@ def rls_schema(request: pytest.FixtureRequest) -> Iterator[SimpleNamespace]:
                 connection.exec_driver_sql(
                     f'GRANT SELECT (user_id, used), UPDATE (used) ON public.password_reset_tokens TO "{ordinary_role}"'
                 )
+                # It also consumes pending email-change links: the rows are
+                # picked by id, user_id and used, locked, and marked used.
+                connection.exec_driver_sql(
+                    f'GRANT SELECT (id, user_id, used), UPDATE (used) ON public.email_change_tokens TO "{ordinary_role}"'
+                )
                 for table in _CORE_TABLES:
                     connection.exec_driver_sql(
                         f'ALTER TABLE public.{table} OWNER TO "{ordinary_role}"'
