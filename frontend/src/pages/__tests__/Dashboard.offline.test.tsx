@@ -19,6 +19,8 @@ import { server } from "@/tests/mocks/server"
 
 const FIXED_TIME = new Date("2026-10-05T10:30:00.000Z")
 const auth = vi.hoisted(() => ({ role: "student" as "student" | "teacher" }))
+// A wide window puts the stories inside the greeting card.
+const media = vi.hoisted(() => ({ wide: false }))
 
 vi.mock("framer-motion", async () =>
   (await import("@/tests/helpers/framerMotionMock")).framerMotionMock()
@@ -48,8 +50,12 @@ vi.mock("@/contexts/AuthContext", () => ({
 vi.mock("@/hooks/useClock", () => ({
   useClock: () => ({ hh: "10", mm: "30", dateStr: "Monday", time: FIXED_TIME, isReady: true }),
 }))
-vi.mock("@/hooks/useMediaQuery", () => ({ default: () => false }))
-vi.mock("@/components/dashboard/DashboardHero", () => ({ DashboardHero: () => null }))
+vi.mock("@/hooks/useMediaQuery", () => ({
+  default: (query: string) => media.wide && query.includes("min-width"),
+}))
+vi.mock("@/components/dashboard/DashboardHero", () => ({
+  DashboardHero: ({ storiesSlot }: { storiesSlot?: ReactNode }) => <>{storiesSlot}</>,
+}))
 
 import Dashboard from "@/pages/Dashboard"
 
@@ -65,7 +71,18 @@ const mondayLesson: DashboardLesson = {
   parity: "both",
 }
 
-let network: "up" | "down" = "up"
+const story = {
+  id: "story-1",
+  title: "Open day",
+  short_text: "Come and see",
+  created_at: "2026-10-05T08:00:00Z",
+  published_at: "2026-10-05T08:00:00Z",
+  expires_at: "2026-10-06T08:00:00Z",
+  is_active: true,
+}
+
+// "silent": requests stay unanswered, as on a line that is up but leads nowhere.
+let network: "up" | "down" | "silent" = "up"
 const WIDGETS = ["schedule", "stories", "news", "events"] as const
 type Widget = (typeof WIDGETS)[number]
 let requests: Record<Widget, number>
@@ -73,6 +90,7 @@ let requests: Record<Widget, number>
 function serve(name: Widget, body: JsonBodyType) {
   return () => {
     requests[name] += 1
+    if (network === "silent") return new Promise<never>(() => undefined)
     return network === "up" ? HttpResponse.json(body) : HttpResponse.error()
   }
 }
@@ -159,6 +177,7 @@ describe("Dashboard offline, data never loaded", () => {
 
   beforeEach(() => {
     auth.role = "student"
+    media.wide = false
     network = "up"
     requests = { schedule: 0, stories: 0, news: 0, events: 0 }
     window.sessionStorage.setItem("dash-cascade-done", "1")
@@ -207,6 +226,48 @@ describe("Dashboard offline, data never loaded", () => {
 
     await expectLoaded()
     expect(screen.queryByText("No connection")).not.toBeInTheDocument()
+  })
+
+  it("says so for stories shown beside the greeting too", async () => {
+    media.wide = true
+    onlineManager.setOnline(false)
+    openedOffline()
+    const page = renderDashboard()
+    client = page.queryClient
+
+    await expectNoConnection(page.stories)
+  })
+
+  it("says so while the requests are still waiting for an answer", async () => {
+    openedOffline()
+    network = "silent"
+    const page = renderDashboard()
+    client = page.queryClient
+
+    await waitFor(() => {
+      for (const widget of WIDGETS) expect(requests[widget]).toBeGreaterThan(0)
+    })
+
+    await expectNoConnectionEverywhere(page)
+  })
+
+  it("keeps the loaded story when the language changes without a connection", async () => {
+    server.use(http.get("*/stories", serve("stories", [story])))
+    const page = renderDashboard()
+    client = page.queryClient
+    expect(await screen.findByRole("button", { name: /Open day/ })).toBeInTheDocument()
+
+    connection("down")
+    onlineManager.setOnline(false)
+    await act(async () => {
+      await i18n.changeLanguage("ru")
+    })
+
+    expect(within(page.stories()).getByRole("button", { name: /Open day/ })).toBeInTheDocument()
+    expect(within(page.stories()).queryByText("Нет соединения")).not.toBeInTheDocument()
+    await act(async () => {
+      await i18n.changeLanguage("en")
+    })
   })
 
   it("tries again on request and by itself when it was opened without a connection", async () => {

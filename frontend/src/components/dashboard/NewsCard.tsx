@@ -65,7 +65,7 @@ const NewsCardContent = memo(function NewsCardContent({
   const isOnline = useOnlineStatus()
   const offline =
     !isOnline && news.length === 0 && (dashboardNewsQuery.isPending || dashboardNewsQuery.isError)
-  const loadingNews = dashboardNewsQuery.isLoading && news.length === 0
+  const loadingNews = !offline && dashboardNewsQuery.isLoading && news.length === 0
   // A failed fetch must not read as "no news" (same contract as ScheduleCard/EventsCard);
   // news already on screen stays when only a background refetch fails.
   const newsQueryFailed = dashboardNewsQuery.isError && news.length === 0
