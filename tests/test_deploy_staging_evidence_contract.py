@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import json
 import os
 import shutil
@@ -258,6 +259,42 @@ def _staging_job(age: int = 60, **overrides: object) -> dict[str, object]:
     }
 
 
+def _run_step(
+    command: list[str], cwd: Path, environment: dict[str, str]
+) -> subprocess.CompletedProcess[str]:
+    """Run the tracked step body with a fixed local bash, killed after 120 s."""
+    if sys.platform == "win32":
+        loop = asyncio.ProactorEventLoop()
+    else:
+        loop = asyncio.new_event_loop()
+
+    async def _execute() -> subprocess.CompletedProcess[str]:
+        process = await asyncio.create_subprocess_exec(
+            *command,
+            cwd=cwd,
+            env=environment,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+        )
+        try:
+            stdout, stderr = await asyncio.wait_for(process.communicate(), timeout=120)
+        except TimeoutError:
+            process.kill()
+            await process.communicate()
+            raise
+        assert process.returncode is not None
+        out, err = (
+            stream.decode("utf-8", errors="replace").replace("\r\n", "\n")
+            for stream in (stdout, stderr)
+        )
+        return subprocess.CompletedProcess(command, process.returncode, out, err)
+
+    try:
+        return loop.run_until_complete(_execute())
+    finally:
+        loop.close()
+
+
 def _verify_staging(
     tmp_path: Path, jobs: dict[int, list[dict[str, object]]], *, attempt: int = 1
 ) -> tuple[subprocess.CompletedProcess[str], list[str]]:
@@ -309,14 +346,10 @@ def _verify_staging(
         "STUB_NOW": str(_NOW),
         "STUB_PYTHON": Path(sys.executable).as_posix(),
     }
-    completed = subprocess.run(  # noqa: S603  # bash runs the tracked step body
+    completed = _run_step(
         [_bash(), "--noprofile", "--norc", "-eo", "pipefail", "step.sh"],
-        cwd=work,
-        env=environment,
-        capture_output=True,
-        text=True,
-        timeout=120,
-        check=False,
+        work,
+        environment,
     )
     return completed, log.read_text(encoding="utf-8").splitlines()
 
