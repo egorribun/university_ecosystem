@@ -16,11 +16,12 @@ vi.mock("@/api/client", () => ({ default: { get: vi.fn() }, resetEtagCache: vi.f
 const ACCOUNTS = [
   { id: "t-1", full_name: "Ada Lovelace", email: "ada@example.com" },
   { id: "t-2", full_name: "", email: "noname@example.com" },
+  { id: "t-3", full_name: "Grace Hopper", email: "grace@example.com" },
 ]
 const onChange = vi.fn()
 
-function Field({ initial, active }: { initial: string | null; active: boolean }) {
-  const [value, setValue] = useState(initial)
+function Field({ initial, active }: { initial?: string | null; active: boolean }) {
+  const [value, setValue] = useState<string | null | undefined>(initial)
   return (
     <TeacherAccountField
       id="account"
@@ -34,20 +35,29 @@ function Field({ initial, active }: { initial: string | null; active: boolean })
   )
 }
 
-function renderField({
-  initial = null as string | null,
-  active = true,
-  user = { id: "admin-1" } as { id: string } | null,
-} = {}) {
-  return render(
-    <I18nextProvider i18n={createLazyI18n({ schedule: enSchedule }, { loading: "microtask" })}>
-      <QueryClientProvider client={createTestQueryClient()}>
-        <AuthContext value={{ user } as ContextType<typeof AuthContext>}>
-          <Field initial={initial} active={active} />
-        </AuthContext>
-      </QueryClientProvider>
-    </I18nextProvider>
-  )
+function renderField(
+  options: {
+    initial?: string | null
+    active?: boolean
+    user?: { id: string } | null
+  } = {}
+) {
+  const initial = "initial" in options ? options.initial : null
+  const active = options.active ?? true
+  const user = options.user === undefined ? { id: "admin-1" } : options.user
+  const client = createTestQueryClient()
+  return {
+    client,
+    ...render(
+      <I18nextProvider i18n={createLazyI18n({ schedule: enSchedule }, { loading: "microtask" })}>
+        <QueryClientProvider client={client}>
+          <AuthContext value={{ user } as ContextType<typeof AuthContext>}>
+            <Field initial={initial} active={active} />
+          </AuthContext>
+        </QueryClientProvider>
+      </I18nextProvider>
+    ),
+  }
 }
 
 const trigger = () => screen.getByRole("combobox", { name: "Teacher account" })
@@ -83,12 +93,53 @@ describe("TeacherAccountField", () => {
     expect(onChange).toHaveBeenLastCalledWith(null, undefined)
   })
 
+  it("selects a non-first named account and an unnamed account without showing another account", async () => {
+    const user = userEvent.setup()
+    const { client } = renderField()
+
+    await waitFor(() =>
+      expect(client.getQueryState(["schedule", "teacher-accounts", "admin-1"])?.status).toBe(
+        "success"
+      )
+    )
+    await user.click(trigger())
+    await user.click(
+      await screen.findByRole("option", { name: "Grace Hopper (grace@example.com)" })
+    )
+    expect(onChange).toHaveBeenLastCalledWith("t-3", "Grace Hopper")
+    expect(trigger()).toHaveTextContent("Grace Hopper (grace@example.com)")
+
+    await user.click(trigger())
+    expect(screen.queryByRole("option", { name: "Another account" })).not.toBeInTheDocument()
+    await user.click(screen.getByRole("option", { name: "noname@example.com" }))
+    expect(onChange).toHaveBeenLastCalledWith("t-2", "")
+    expect(trigger()).toHaveTextContent("noname@example.com")
+  })
+
+  it.each([
+    ["empty string", ""],
+    ["undefined", undefined],
+  ])("shows no account without another account when value is %s", async (_label, initial) => {
+    const user = userEvent.setup()
+    renderField({ initial })
+
+    await waitFor(() => expect(trigger()).toHaveTextContent("No account"))
+    await user.click(trigger())
+    expect(
+      await screen.findByRole("option", { name: "Ada Lovelace (ada@example.com)" })
+    ).toBeInTheDocument()
+    expect(screen.queryByRole("option", { name: "Another account" })).not.toBeInTheDocument()
+  })
+
   it("keeps a link this viewer cannot choose, without naming the account", async () => {
     const user = userEvent.setup()
     renderField({ initial: "someone-else" })
 
     await waitFor(() => expect(trigger()).toHaveTextContent("Another account"))
     await user.click(trigger())
+    expect(
+      await screen.findByRole("option", { name: "Ada Lovelace (ada@example.com)" })
+    ).toBeInTheDocument()
     await user.click(screen.getByRole("option", { name: "Another account" }))
     expect(onChange).toHaveBeenLastCalledWith("someone-else", undefined)
   })
