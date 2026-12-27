@@ -892,6 +892,15 @@ async def test_mfa_reset_real_producer_uses_target_owner_under_bypass(
                 "tenant": target_tenant,
             },
         )
+        # The push keys that queue the request also open the inline send, which
+        # looks for devices and records the skipped delivery.
+        role = rls_schema.bypass.username
+        connection.exec_driver_sql(
+            f'GRANT SELECT ON public.push_subscriptions TO "{role}"'
+        )
+        connection.exec_driver_sql(
+            f'GRANT SELECT, INSERT ON public.notification_deliveries TO "{role}"'
+        )
     from app.core.db.listeners import register_tenant_listeners
 
     register_tenant_listeners()
