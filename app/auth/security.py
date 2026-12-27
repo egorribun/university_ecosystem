@@ -397,7 +397,7 @@ def _validate_password_policy(password: str, *, locale: str | None = None) -> No
 
     # HIBP (Have I Been Pwned) check is intentionally excluded here.
     # It requires an async HTTP call and is handled separately by async
-    # service-layer callers (auth_service, user_service) via
+    # service-layer callers (auth_service, compliance_service) via
     # validate_password_hibp().  This keeps get_password_hash() synchronous
     # so it remains usable from CLI commands and MFA code generation.
 

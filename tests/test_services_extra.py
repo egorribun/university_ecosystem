@@ -47,7 +47,7 @@ def test_scenario_context_logic():
 
 @pytest.mark.asyncio
 async def test_user_service_basics():
-    from app.services.user_service import UserService
+    from tests.helpers.user_services import user_services
 
     audit = MagicMock()
     notifications = AsyncMock()
@@ -62,7 +62,7 @@ async def test_user_service_basics():
     # Inject Repos
     user_repo.add = MagicMock()
     user_repo._to_dto = MagicMock()
-    service = UserService(mock_uow, audit, notifications)
+    service = user_services(mock_uow, audit, notifications)
 
     user = models.User(id=1, email="u@e.com", _allow_system_managed_assignment=True)
     user.profile = models.UserProfile(
@@ -94,7 +94,7 @@ async def test_user_service_basics():
             new_callable=AsyncMock,
         ),
     ):
-        await service.update_user_profile(user, data, request)
+        await service.profile.update_user_profile(user, data, request)
         assert user.profile.full_name == "New Name"
 
     # delete_avatar
@@ -109,7 +109,7 @@ async def test_user_service_basics():
             new_callable=AsyncMock,
         ),
     ):
-        await service.delete_avatar(user)
+        await service.media.delete_avatar(user)
         assert user.profile.avatar_url is None
         m_del.assert_called_once()
         db.execute.assert_awaited_once()

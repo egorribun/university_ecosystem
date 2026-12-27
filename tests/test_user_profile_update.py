@@ -19,7 +19,7 @@ from app.core.config import settings
 from app.repositories.user_repository import UserRepository
 from app.schemas.users import UserProfileUpdate
 from app.services.audit_service import AuditService
-from app.services.user_service import UserService
+from tests.helpers.user_services import user_services
 
 
 def _make_png_bytes(color: tuple[int, int, int] = (255, 0, 0)) -> bytes:
@@ -586,7 +586,7 @@ async def test_upload_avatar_retains_old_file_on_commit_failure(
     commit_error = RuntimeError("commit failed")
     mock_uow = _make_media_uow(db_session, user, commit_side_effect=commit_error)
 
-    service = UserService(mock_uow, AuditService(), AsyncMock())
+    service = user_services(mock_uow, AuditService(), AsyncMock())
     service.repo.add = MagicMock()
     # Twin-bug fix: media update paths fetch via the eager-loading method.
     service.repo.get_orm_for_update_with_relations.return_value = user
@@ -594,7 +594,7 @@ async def test_upload_avatar_retains_old_file_on_commit_failure(
     service.repo._to_dto.return_value = user
 
     with pytest.raises(RuntimeError) as raised:
-        await service.upload_avatar(user, upload)
+        await service.media.upload_avatar(user, upload)
 
     assert raised.value is commit_error
     avatar_dir = tmp_path / "avatars"
@@ -645,7 +645,7 @@ async def test_upload_cover_retains_old_file_on_commit_failure(
     commit_error = RuntimeError("commit failed")
     mock_uow = _make_media_uow(db_session, user, commit_side_effect=commit_error)
 
-    service = UserService(mock_uow, AuditService(), AsyncMock())
+    service = user_services(mock_uow, AuditService(), AsyncMock())
     service.repo.add = MagicMock()
     # Twin-bug fix: media update paths fetch via the eager-loading method.
     service.repo.get_orm_for_update_with_relations.return_value = user
@@ -653,7 +653,7 @@ async def test_upload_cover_retains_old_file_on_commit_failure(
     service.repo._to_dto.return_value = user
 
     with pytest.raises(RuntimeError) as raised:
-        await service.upload_cover(user, upload)
+        await service.media.upload_cover(user, upload)
 
     assert raised.value is commit_error
     cover_dir = tmp_path / "covers"
@@ -696,10 +696,10 @@ async def test_delete_profile_media_retains_file_on_commit_failure(
     monkeypatch.setattr(media_service, "delete_static_file", tracking_delete)
     commit_error = RuntimeError("commit failed")
     mock_uow = _make_media_uow(db_session, user, commit_side_effect=commit_error)
-    service = UserService(mock_uow, AuditService(), AsyncMock())
+    service = user_services(mock_uow, AuditService(), AsyncMock())
 
     with pytest.raises(RuntimeError) as raised:
-        await getattr(service, f"delete_{media_kind}")(user)
+        await getattr(service.media, f"delete_{media_kind}")(user)
 
     assert raised.value is commit_error
     assert old_path.exists()
@@ -743,10 +743,10 @@ async def test_upload_avatar_retains_new_file_after_ambiguous_commit(
     mock_uow = _make_media_uow(
         db_session, user, commit_side_effect=commit_then_lose_acknowledgement
     )
-    service = UserService(mock_uow, AuditService(), AsyncMock())
+    service = user_services(mock_uow, AuditService(), AsyncMock())
 
     with pytest.raises(RuntimeError) as raised:
-        await service.upload_avatar(user, upload)
+        await service.media.upload_avatar(user, upload)
 
     assert raised.value is commit_error
     profile = await db_session.get(models.UserProfile, owner_id)
@@ -798,10 +798,10 @@ async def test_upload_avatar_preserves_commit_error_when_cleanup_fails(
             return SimpleNamespace(scalar_one_or_none=lambda: None)
 
         mock_uow.users.db = SimpleNamespace(execute=no_profile_reference)
-    service = UserService(mock_uow, AuditService(), AsyncMock())
+    service = user_services(mock_uow, AuditService(), AsyncMock())
 
     with pytest.raises(RuntimeError) as raised:
-        await service.upload_avatar(user, upload)
+        await service.media.upload_avatar(user, upload)
 
     assert raised.value is commit_error
     avatar_files = list((tmp_path / "avatars").iterdir())
@@ -886,14 +886,14 @@ async def test_avatar_cleanup_retains_file_when_primary_reference_check_fails(
     primary = FailingPrimarySession()
     mock_uow = _make_media_uow(db_session, user, commit_side_effect=db_session.commit)
     mock_uow.users.db = primary
-    service = UserService(mock_uow, AuditService(), AsyncMock())
+    service = user_services(mock_uow, AuditService(), AsyncMock())
     upload = UploadFile(
         filename="avatar.png",
         file=io.BytesIO(_make_png_bytes()),
         headers=Headers({"content-type": "image/png"}),
     )
 
-    await service.upload_avatar(user, upload)
+    await service.media.upload_avatar(user, upload)
 
     assert primary.calls == 1
     db_session.expire_all()
@@ -1278,10 +1278,10 @@ async def test_upload_avatar_preserves_commit_error_when_uow_exit_fails(
     exit_error = RuntimeError("unit of work exit failed")
     mock_uow = _make_media_uow(db_session, user, commit_side_effect=commit_error)
     mock_uow.__aexit__.side_effect = exit_error
-    service = UserService(mock_uow, AuditService(), AsyncMock())
+    service = user_services(mock_uow, AuditService(), AsyncMock())
 
     with pytest.raises(RuntimeError) as raised:
-        await service.upload_avatar(user, upload)
+        await service.media.upload_avatar(user, upload)
 
     assert raised.value is commit_error
     mock_uow.rollback.assert_awaited_once()
@@ -1329,9 +1329,9 @@ async def test_upload_avatar_keeps_durable_new_url_when_old_file_delete_raises_o
 
     monkeypatch.setattr(media_service, "delete_static_file", fail_old_file_delete)
     mock_uow = _make_media_uow(db_session, user, commit_side_effect=db_session.commit)
-    service = UserService(mock_uow, AuditService(), AsyncMock())
+    service = user_services(mock_uow, AuditService(), AsyncMock())
 
-    result = await service.upload_avatar(user, upload)
+    result = await service.media.upload_avatar(user, upload)
 
     profile = await db_session.get(models.UserProfile, owner_id)
     assert profile is not None

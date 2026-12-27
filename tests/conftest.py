@@ -1810,7 +1810,6 @@ class _ProvidableTypes(dict):
         "app.services.group_service",
         "app.services.notification_service",
         "app.services.vector_service",
-        "app.services.user_service",
         "app.services.chat.query_service",
         "app.services.chat.creation_service",
         "app.services.chat.command_service",

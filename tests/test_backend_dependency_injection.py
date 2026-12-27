@@ -227,7 +227,6 @@ def test_users_provider():
     notifications = MagicMock()
     db = MagicMock()
 
-    assert provider.user_service(uow, audit, notifications) is not None
     assert provider.user_profile_service(uow, audit, notifications) is not None
     assert provider.user_compliance_service(uow, audit) is not None
     assert provider.user_media_service(uow) is not None

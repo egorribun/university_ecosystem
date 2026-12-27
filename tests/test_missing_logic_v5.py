@@ -30,7 +30,7 @@ async def test_service_missing_branches():
     assert sanitize_optional_text(123) == "123"
 
     # 3. create_user/register_user error paths
-    from app.services.user_service import UserService
+    from tests.helpers.user_services import user_services
 
     db = AsyncMock()
     db.add = MagicMock()
@@ -46,7 +46,7 @@ async def test_service_missing_branches():
     mock_uow.__aexit__ = AsyncMock(return_value=None)
     mock_uow.commit = AsyncMock()
     mock_uow.rollback = AsyncMock()
-    service = UserService(mock_uow, audit, notifications)
+    service = user_services(mock_uow, audit, notifications)
 
     user_in = schemas.UserCreate(
         email="test@e.com",
@@ -62,7 +62,7 @@ async def test_service_missing_branches():
     repo.get_invite_code.return_value = None
     with patch("app.services.user.profile_service.resolve_locale", return_value="en"):
         with pytest.raises(BusinessRuleViolation) as exc:
-            await service.register_user(user_in)
+            await service.compliance.register_user(user_in)
     assert any(x in str(exc.value).lower() for x in ["инвайт", "invite"])
 
     # Email in use branch
@@ -72,7 +72,7 @@ async def test_service_missing_branches():
     repo.check_email_exists.return_value = True
     with patch("app.services.user.profile_service.resolve_locale", return_value="en"):
         with pytest.raises(EntityAlreadyExists) as exc:
-            await service.register_user(user_in)
+            await service.compliance.register_user(user_in)
     assert any(
         x in str(exc.value).lower() for x in ["используется", "already", "in use"]
     )
