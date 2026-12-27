@@ -44,8 +44,11 @@ export function ConfirmDialog({
   const dialogRef = useFocusTrap<HTMLDivElement>({
     active: open && isClient,
     allowOutsideClick: false,
-    // Handle Escape without releasing containment until the owner closes the dialog.
-    escapeDeactivates: false,
+    // Only the topmost trap hears Escape, wherever the focus is. Containment stays
+    // until the owner closes the dialog.
+    onEscape: () => {
+      if (!isLoading) onCancel()
+    },
   })
 
   return (
@@ -64,11 +67,9 @@ export function ConfirmDialog({
             <m.div
               ref={dialogRef}
               tabIndex={-1}
+              // What lies under this dialog must not answer the same Escape.
               onKeyDown={(event) => {
-                if (event.key !== "Escape") return
-                event.preventDefault()
-                event.stopPropagation()
-                if (!isLoading) onCancel()
+                if (event.key === "Escape") event.stopPropagation()
               }}
               role="alertdialog"
               aria-modal="true"
