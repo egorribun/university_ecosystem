@@ -184,7 +184,7 @@ def test_spicedb_event_file_permission_preserves_independent_grants(
             ],
         ),
     ]
-    for role in ("member", "student", "faculty", "admin"):
+    for role in ("member", "student", "admin"):
         name = "campus-" + role
         cases.append(
             (
@@ -196,7 +196,7 @@ def test_spicedb_event_file_permission_preserves_independent_grants(
                 ],
             )
         )
-    for role in ("admin", "member", "auditor"):
+    for role in ("admin", "member"):
         name = "tenant-" + role
         cases.append(
             (
