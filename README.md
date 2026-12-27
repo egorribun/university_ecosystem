@@ -226,6 +226,8 @@ for every runtime and Prometheus target:
 ```powershell
 .\start-docker.ps1 -Build
 ```
+Temporal and the file processor (server-side image resize) start only with
+`-Temporal`; everything else runs without them.
 
 ### 🌐 Access Points
 - **Digital Hub (Caddy edge, including Frontend SSR)**: [http://localhost](http://localhost)

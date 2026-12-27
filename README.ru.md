@@ -224,6 +224,8 @@ Copy-Item .env.example .env
 ```powershell
 .\start-docker.ps1 -Build
 ```
+Temporal и file-processor (серверное изменение размера изображений) запускаются
+только с `-Temporal`; всё остальное работает без них.
 
 ### 🌐 Точки доступа
 - **Единый цифровой хаб (Caddy edge, включая Frontend SSR)**: [http://localhost](http://localhost)
