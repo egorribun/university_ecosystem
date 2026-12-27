@@ -54583,10 +54583,10 @@ def _cleanup1212_is_live_row(record: int, row: dict[str, Any]) -> bool:
 def _cleanup1212_restore_rows(restored: dict[str, Any]) -> dict[str, Any]:
     # In place, like the helper checkpoint layer it runs ahead of.
     # The newer frozen-RC layer strips its one appended record first, then the
-    # email-change layer restores record 432. The newest helper checkpoint
-    # layer restores records 283-292 ahead of both.
-    _benchcap_restore_rows(restored)
+    # email-change layer restores record 432. In between, the newest helper
+    # checkpoint layer restores records 283-292 of the 524-record generation.
     _frozen_rc_restore_rows(restored)
+    _benchcap_restore_rows(restored)
     _email_change_mail_restore_rows(restored)
     records = restored["records"]
     rebound = [
@@ -71832,6 +71832,10 @@ def _benchcap_restore_rows(restored: dict[str, Any]) -> dict[str, Any]:
 
 
 def _benchcap_live_bytes(path: str) -> bytes:
+    # A release freeze appends its own record; this layer judges the policy
+    # without it, like the other layers.
+    if path == _BENCHCAP_POLICY:
+        return _frozen_rc_read_policy(_CLEANUP1212_ROOT)
     return (_CLEANUP1212_ROOT / path).read_bytes()
 
 

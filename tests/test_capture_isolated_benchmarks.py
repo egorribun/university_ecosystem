@@ -2020,6 +2020,94 @@ def test_go_build_without_measurable_benchmarks_stays_red(
         assert "Benchmark" not in result.stdout
 
 
+@pytest.mark.parametrize("fault", ["build", "list"])
+def test_go_build_rejects_a_bad_package_beside_a_good_one(
+    tmp_path: Path, fault: str
+) -> None:
+    """One package cannot drop out of the evidence while the rest is measured."""
+
+    assert shutil.which("go") is not None, (
+        "Go is required for the real benchmark-process contract"
+    )
+    (tmp_path / "go.mod").write_text("module example.test/mixed\n\ngo 1.20\n")
+    good = """package good
+
+import "testing"
+
+func BenchmarkGood(b *testing.B) {
+    for i := 0; i < b.N; i++ {
+    }
+}
+"""
+    bad = {
+        "build": """package bad
+
+import "testing"
+
+func BenchmarkBad(b *testing.B) { undefined() }
+""",
+        "list": """package bad
+
+import (
+    "flag"
+    "fmt"
+    "os"
+    "testing"
+)
+
+func TestMain(m *testing.M) {
+    flag.Parse()
+    if flag.Lookup("test.list").Value.String() != "" {
+        fmt.Println("intentional discovery failure")
+        os.Exit(23)
+    }
+    os.Exit(m.Run())
+}
+
+func BenchmarkBad(b *testing.B) {
+    for i := 0; i < b.N; i++ {
+    }
+}
+""",
+    }[fault]
+    # `go list` returns the good package first, so a skipped one would pass.
+    for name, source in (("a_good", good), ("b_bad", bad)):
+        (tmp_path / name).mkdir()
+        (tmp_path / name / f"{name}_test.go").write_text(source)
+
+    result = subprocess.run(  # noqa: S603 - fixed runner command and local test fixtures
+        _go_build_program(str(tmp_path / "bench bin")),
+        cwd=tmp_path,
+        env=_go_fixture_environment(tmp_path),
+        capture_output=True,
+        text=True,
+        timeout=120,
+        check=False,
+    )
+
+    assert result.returncode != 0, result.stdout + result.stderr
+    reason = "undefined" if fault == "build" else "intentional discovery failure"
+    assert reason in result.stdout + result.stderr
+
+
+def test_go_measurement_command_line_is_exact() -> None:
+    """The flags `go test` added itself are now written here and must stay."""
+
+    assert _go_program() == (
+        "sh",
+        "-ec",
+        "root=$1\n"
+        '[ -s "$root/manifest" ]\n'
+        "while read -r index benchmark directory; do\n"
+        '    (cd "$directory" && "$root/$index.test" -test.paniconexit0'
+        " -test.timeout=10m0s \"-test.bench=^${benchmark}$\" '-test.run=^$'"
+        " -test.benchmem -test.count=1 -test.benchtime=1s </dev/null)\n"
+        'done < "$root/manifest"',
+        "sh",
+        "/cache/bench-bin",
+    )
+
+
 def test_go_measurement_needs_no_toolchain_and_every_built_binary(
     tmp_path: Path,
 ) -> None:
@@ -2031,12 +2119,22 @@ def test_go_measurement_needs_no_toolchain_and_every_built_binary(
     shell = shutil.which("sh")
     assert shell is not None
     (tmp_path / "go.mod").write_text("module example.test/timed\n\ngo 1.20\n")
-    (tmp_path / "timed_test.go").write_text(
+    package = tmp_path / "timed"
+    package.mkdir()
+    (package / "fixture.txt").write_text("read by the benchmark\n")
+    (package / "timed_test.go").write_text(
         """package timed
 
-import "testing"
+import (
+    "os"
+    "testing"
+)
 
 func BenchmarkTimed(b *testing.B) {
+    // As under `go test`, the working directory is the package directory.
+    if _, err := os.ReadFile("fixture.txt"); err != nil {
+        b.Fatal(err)
+    }
     for i := 0; i < b.N; i++ {
     }
 }
