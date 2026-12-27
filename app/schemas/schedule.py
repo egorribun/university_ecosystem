@@ -5,22 +5,10 @@ from __future__ import annotations
 import uuid
 from collections.abc import Mapping
 from datetime import datetime, timedelta
-from typing import Literal
 
 from pydantic import ValidationInfo, field_validator, model_validator
 
 from app.schemas.common import BaseModel, OrmModel
-
-ScheduleWeekday = Literal[
-    "monday",
-    "tuesday",
-    "wednesday",
-    "thursday",
-    "friday",
-    "saturday",
-    "sunday",
-]
-ScheduleParity = Literal["odd", "even", "both"]
 
 _VALID_WEEKDAYS: frozenset[str] = frozenset(
     {

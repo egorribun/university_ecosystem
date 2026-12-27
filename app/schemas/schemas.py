@@ -66,13 +66,11 @@ from app.schemas.news import (
     PaginatedNews,
 )
 from app.schemas.notification_delivery import (
-    NotificationCreate,
     NotificationDeadLetterJobOut,
     NotificationDeadLetterListOut,
     NotificationDeadLetterMutationOut,
     NotificationDeadLetterPurgeIn,
     NotificationDeadLetterReplayIn,
-    NotificationMarkReadIn,
     NotificationOut,
     NotificationsListOut,
 )
@@ -144,13 +142,11 @@ __all__ = [
     "NewsInteractionsOut",
     "NewsOut",
     "NewsUpdate",
-    "NotificationCreate",
     "NotificationDeadLetterJobOut",
     "NotificationDeadLetterListOut",
     "NotificationDeadLetterMutationOut",
     "NotificationDeadLetterPurgeIn",
     "NotificationDeadLetterReplayIn",
-    "NotificationMarkReadIn",
     "NotificationOut",
     "NotificationsListOut",
     "OrmModel",

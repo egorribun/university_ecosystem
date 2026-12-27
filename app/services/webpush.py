@@ -471,8 +471,6 @@ _TTL_BY_URGENCY: dict[str, int] = {
     "very-low": 24 * 60 * 60,
 }
 
-_RATE_LIMIT_WINDOW_SECONDS = 60
-
 # RED-07 (audit 2026-03-14): Cap concurrent push threads to prevent thread-pool
 # exhaustion under high notification load.  Python's default ThreadPoolExecutor
 # has min(32, os.cpu_count()+4) workers; saturating it with slow push vendors

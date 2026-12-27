@@ -5,8 +5,6 @@ from __future__ import annotations
 import math
 from datetime import UTC, datetime, timedelta
 
-from pydantic import BaseModel, ConfigDict
-
 
 class InvalidCursorError(ValueError):
     """A cursor decoded, but its keyset id is not one the query can bind."""
@@ -81,14 +79,3 @@ def decode_ranked_datetime_cursor(
     except (ValueError, TypeError):
         pass
     return None
-
-
-class PaginatedResponse[T](BaseModel):
-    """Standard paginated response schema."""
-
-    items: list[T]
-    next_cursor: str | None = None
-    has_more: bool = False
-    total_count: int | None = None
-
-    model_config = ConfigDict(from_attributes=True)

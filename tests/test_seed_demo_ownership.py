@@ -17,7 +17,7 @@ from app.models.users import EducationPath, User, UserProfile
 from app.schemas.chat import ChatResponse
 from app.schemas.dtos.chat import ChatDTO
 from app.schemas.dtos.schedule import GroupDTO
-from app.schemas.dtos.user import UserAuthDTO, UserDTO, UserListingDTO
+from app.schemas.dtos.user import UserAuthDTO, UserDTO
 from app.schemas.groups import GroupOut
 from app.schemas.users import (
     UserAdminUpdate,
@@ -253,7 +253,6 @@ def test_user_demo_seed_key_is_nullable_unique_and_absent_from_public_and_write_
         UserCreate,
         UserDTO,
         UserEducationBase,
-        UserListingDTO,
         UserOut,
         UserPreferencesBase,
         UserProfileBase,

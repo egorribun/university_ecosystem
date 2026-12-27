@@ -468,9 +468,8 @@ def test_be_core_024_environment_helpers_and_staging_ci_guard(
     from app.core.config import settings
     from app.core.settings_sources import should_allow_development_defaults
 
-    assert hasattr(settings, "is_development_environment")
+    assert hasattr(settings, "is_development")
     assert hasattr(settings, "is_testing_environment")
-    assert hasattr(settings, "is_production_like")
 
     monkeypatch.setenv("ENVIRONMENT", "production")
     monkeypatch.setenv("CI", "true")
