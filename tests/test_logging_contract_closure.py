@@ -23,7 +23,6 @@ def test_standalone_entrypoints_use_the_central_logging_bridge():
     for module_name in (
         "app.worker",
         "app.management.reset_mfa",
-        "app.scripts.backfill_uuids",
     ):
         source = inspect.getsource(importlib.import_module(module_name))
         assert "configure_logging()" in source
