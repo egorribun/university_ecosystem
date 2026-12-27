@@ -185,17 +185,14 @@ request without an operation of its own: HTTP 404 or 405, or, for
 validation error. Removed:
 
 - `GET /api/v1/admin/audit/time-travel` (also without the `/api/v1` prefix).
-- `GET /api/v1/schedule/ics` (also without the `/api/v1` prefix). It is no
-  longer an anonymous read at the gateway.
-- `GET /api/v1/users/audit/export` (also without the `/api/v1` prefix).
-- `POST` and `DELETE /api/v1/users/me/cover` (also without the `/api/v1`
-  prefix). The user responses no longer carry `cover_url` and
-  `cover_url_optimized`: revision `202612260001` drops the column. Registration
-  and account creation no longer accept `cover_url`.
-- `POST /api/v1/push/broadcast` (also without the `/api/v1` prefix).
-  Release announcements stay at `POST /push/admin/releases`.
-- `POST /api/v1/push/admin/disable-user` (also without the `/api/v1` prefix).
-  The admin topic operations stay.
+- `GET /api/v1/schedule/ics`. It is no longer an anonymous read at the gateway.
+- `GET /api/v1/users/audit/export`.
+- `POST` and `DELETE /api/v1/users/me/cover`. The user responses no longer
+  carry `cover_url` and `cover_url_optimized`: revision `202612260001` drops
+  the column. Registration and account creation no longer accept `cover_url`.
+- `POST /api/v1/push/broadcast`. Release announcements stay at
+  `POST /api/v1/push/admin/releases`.
+- `POST /api/v1/push/admin/disable-user`. The admin topic operations stay.
 
 This exception is limited to the operations listed here and does not authorize
 other breaking v1 changes.
