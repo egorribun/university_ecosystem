@@ -154,8 +154,8 @@ func TestBarrierStaysClosedWithoutRevocationConsumer(t *testing.T) {
 	require.True(t, h.RevocationCatchingUp(), "without a revocation consumer admission must stay closed")
 }
 
-// TestAdmissionBarrierGatesUpgradeBeforeTicketUse checks both upgrade paths.
-// While the replay drains they refuse with 503 before the one-time ticket is
+// TestAdmissionBarrierGatesUpgradeBeforeTicketUse checks the upgrade path.
+// While the replay drains it refuses with 503 before the one-time ticket is
 // consumed. Once the barrier is clear the same request reaches ticket validation.
 func TestAdmissionBarrierGatesUpgradeBeforeTicketUse(t *testing.T) {
 	cases := []struct {
@@ -181,14 +181,9 @@ func TestAdmissionBarrierGatesUpgradeBeforeTicketUse(t *testing.T) {
 			cfg := &config.Config{MaxClients: 100}
 
 			wsRec := httptest.NewRecorder()
-			h.HandleWebSocket(wsRec, httptest.NewRequest(http.MethodGet, "/ws?ticket="+validWTTicket, nil), cfg)
+			h.HandleWebSocket(wsRec, httptest.NewRequest(http.MethodGet, "/ws?ticket="+validTicket, nil), cfg)
 			require.Equal(t, tc.wantCode, wsRec.Code, "WebSocket admission")
 			require.Equal(t, tc.wantConsumed, consumed, "WebSocket ticket consumption")
-
-			wtRec := httptest.NewRecorder()
-			h.HandleWebTransport(wtRec, httptest.NewRequest(http.MethodGet, "/wt?ticket="+validWTTicket, nil), cfg)
-			require.Equal(t, tc.wantCode, wtRec.Code, "WebTransport admission")
-			require.Equal(t, 2*tc.wantConsumed, consumed, "WebTransport ticket consumption")
 		})
 	}
 }

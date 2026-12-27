@@ -114,13 +114,13 @@
       "companions": [
         {
           "path": "frontend/scripts/i18n-scanner.test.mjs",
-          "sha256": "f17ac9be89b38ccd677c0e6e93c41d056e0aed236b84e897d6f2fb387051a1da"
+          "sha256": "86467eeb774361a37750964a9dd2954b96ec0a164d1d77cce7b3d2e04002c5e4"
         }
       ],
       "context": {
-        "end_line": 565,
+        "end_line": 559,
         "sha256": "2d0eb7a9fb8bdfecd87b5c15fde23bf7b4be7b6599bafa4f320306e914dd828a",
-        "start_line": 561
+        "start_line": 555
       },
       "expires": "2027-03-15",
       "line_sha256": "6bc306bcf15c3c9bf8b22e4d824066db0ba56d05fbce8713c29dc965fa846d60",
@@ -222,11 +222,11 @@
       "companions": [
         {
           "path": ".github/workflows/deploy.yml",
-          "sha256": "d6a26ed4803d9fde8593ce5dfac0a394b9155d063470a902e5bb2591432a7b01"
+          "sha256": "6ea60c31a1b891c2ae5f73ae0789cce16b647feb5e38a58f828950a1936f508b"
         },
         {
           "path": "tests/test_mfa_deploy_workflow_contract.py",
-          "sha256": "7f5914b3ebab9d59e6fec587fad9c0808185f56f37393f1bcbae61024546cded"
+          "sha256": "bc16cefd2ef11cdfc5a717e84e35d4e210c2de836ec3da97b9509cc61e989b5f"
         },
         {
           "path": "tests/test_mfa_smoke_private_files.py",
@@ -250,11 +250,11 @@
       "companions": [
         {
           "path": ".github/workflows/deploy.yml",
-          "sha256": "d6a26ed4803d9fde8593ce5dfac0a394b9155d063470a902e5bb2591432a7b01"
+          "sha256": "6ea60c31a1b891c2ae5f73ae0789cce16b647feb5e38a58f828950a1936f508b"
         },
         {
           "path": "tests/test_mfa_deploy_workflow_contract.py",
-          "sha256": "7f5914b3ebab9d59e6fec587fad9c0808185f56f37393f1bcbae61024546cded"
+          "sha256": "bc16cefd2ef11cdfc5a717e84e35d4e210c2de836ec3da97b9509cc61e989b5f"
         },
         {
           "path": "tests/test_mfa_smoke_private_files.py",
@@ -278,11 +278,11 @@
       "companions": [
         {
           "path": ".github/workflows/deploy.yml",
-          "sha256": "d6a26ed4803d9fde8593ce5dfac0a394b9155d063470a902e5bb2591432a7b01"
+          "sha256": "6ea60c31a1b891c2ae5f73ae0789cce16b647feb5e38a58f828950a1936f508b"
         },
         {
           "path": "tests/test_mfa_deploy_workflow_contract.py",
-          "sha256": "7f5914b3ebab9d59e6fec587fad9c0808185f56f37393f1bcbae61024546cded"
+          "sha256": "bc16cefd2ef11cdfc5a717e84e35d4e210c2de836ec3da97b9509cc61e989b5f"
         },
         {
           "path": "tests/test_mfa_smoke_private_files.py",
@@ -374,11 +374,11 @@
         },
         {
           "path": "tests/test_quality_inventory.py",
-          "sha256": "18f65db9133fb121f2b330ce7a5a845aa4136497f675c02a5ca1696e04732af9"
+          "sha256": "1a0b2c04933aa3dc8a15b89e15eb7e5210ecfe30ea450926fa7d3a74613e8549"
         },
         {
           "path": "tests/test_quality_workflow_contract.py",
-          "sha256": "d404b9ff40d4e58b68e7a5c2c286090c5270c3b8ba3c8861ceb36c7e9903dbbf"
+          "sha256": "e4d66bcfab4c64e2eeee5fe98814667997452411b75a3e073cdbc8a5d447e911"
         }
       ],
       "expires": "2027-03-15",
@@ -406,7 +406,7 @@
         },
         {
           "path": "app/schemas/users.py",
-          "sha256": "67cfedd06515ffbf6811d0c9c211d3b22b5add7df840cc8eb5305e406a6a2eab"
+          "sha256": "3ef3d7107f46f57f6d9df2e601187d89303e460ee941eed779266211b012febb"
         },
         {
           "path": "app/schemas/identity.py",

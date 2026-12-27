@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-from collections.abc import AsyncIterator
-
 from dishka import Provider, Scope, provide
 
 from app.core.protocols import AsyncDatabaseSession, UserAnalyticsServiceProtocol
@@ -14,25 +12,12 @@ from app.services.news_service import NewsService
 from app.services.notification_service import NotificationService
 from app.services.schedule_service import ScheduleService
 from app.services.story_service import StoryService
-from app.services.vector_service import VectorService
 
 
 class ContentProvider(Provider):
     @provide(scope=Scope.REQUEST)
     def notification_service(self, db: AsyncDatabaseSession) -> NotificationService:
         return NotificationService(db=db)
-
-    @provide(scope=Scope.REQUEST)
-    async def vector_service(
-        self, db: AsyncDatabaseSession
-    ) -> AsyncIterator[VectorService]:
-        # A generator provider makes Dishka run the finalizer when the request
-        # scope closes; otherwise every request leaked its httpx connection pool.
-        service = VectorService(db=db)
-        try:
-            yield service
-        finally:
-            await service.close()
 
     @provide(scope=Scope.REQUEST)
     def group_service(self, db: AsyncDatabaseSession) -> GroupService:
@@ -42,12 +27,8 @@ class ContentProvider(Provider):
     def event_service(
         self,
         uow: UnitOfWork,
-        vector: VectorService,
     ) -> EventService:
-        return EventService(
-            uow=uow,
-            vector_service=vector,
-        )
+        return EventService(uow=uow)
 
     @provide(scope=Scope.REQUEST)
     def grade_service(self, db: AsyncDatabaseSession) -> GradeService:
@@ -64,12 +45,8 @@ class ContentProvider(Provider):
     def news_service(
         self,
         uow: UnitOfWork,
-        vector: VectorService,
     ) -> NewsService:
-        return NewsService(
-            uow=uow,
-            vector_service=vector,
-        )
+        return NewsService(uow=uow)
 
     @provide(scope=Scope.REQUEST)
     def schedule_service(

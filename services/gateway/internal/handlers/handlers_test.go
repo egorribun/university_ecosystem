@@ -775,3 +775,24 @@ func TestReadinessGateLeavesEveryOtherRouteAlone(t *testing.T) {
 
 	assert.Equal(t, http.StatusNoContent, recorder.Code)
 }
+
+func TestProxyHandlerTellsTheProxyHooksTheRoute(t *testing.T) {
+	backendServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer backendServer.Close()
+	var route string
+	proxy := createTestProxy(backendServer.URL)
+	proxy.ModifyResponse = func(response *http.Response) error {
+		route = ProxiedRoute(response.Request.Context())
+		return nil
+	}
+	router := gin.New()
+	router.GET("/api/*path", ProxyHandler(proxy, nil))
+
+	router.ServeHTTP(newCloseNotifyingRecorder(),
+		httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/api/test", nil))
+
+	assert.Equal(t, "/api/*path", route)
+	assert.Empty(t, ProxiedRoute(context.Background()))
+}

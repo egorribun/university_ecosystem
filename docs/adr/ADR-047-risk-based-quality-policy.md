@@ -4196,6 +4196,10 @@ when a `workbox-build` release accepts glob 14.0.6 or later (or no longer uses
 glob) and Storybook accepts a docgen plugin release without the affected glob.
 This record is not scanner, hosted-check or release evidence.
 
+Status note (2026-12-26): Storybook and its docgen plugin were removed on the
+owner's decision, so only `workbox-build` still needs this override. Drop it when
+a `workbox-build` release accepts glob 14.0.6 or later, or stops using glob.
+
 ### Legacy Semgrep suppression ledger retired (owner approved 2026-12-05)
 
 The owner decided on 2026-12-05 to retire the legacy Semgrep SARIF suppression
@@ -4360,6 +4364,29 @@ The owner approved this exception on 2026-12-22, for this advisory only and
 until 2027-01-15. This record is not scanner, hosted-check or release
 evidence.
 
+### Semantic search and unused data: one Squawk exception (owner approved 2026-12-26)
+
+Squawk's `ban-drop-column` and `ban-drop-table` rules are excluded for one
+revision,
+`alembic/versions/202612260001_drop_semantic_search_and_profile_cover.py`. It
+drops exactly the derived `embedding` columns of `events` and `news`, the table
+`vector_chunks` and the column `user_profiles.cover_url`
+([ADR-064](ADR-064-remove-semantic-search.md)). The lint step selects the
+exclusions by that exact path, and `.squawk.toml` still excludes nothing. The
+contracts of the step pin it and reject another path or a further rule.
+
+Removing `cover_url` from `app/schemas/users.py`, a companion of the SHA-1
+disposition, rebinds that one ledger record one to one (owner approval of
+2026-12-22 for v1.1): reason, category and expiry are unchanged, and the record
+adds no identity, disposition, required check or threshold.
+
+The removed tests held four `Secret Keyword` fixtures, two cover test passwords
+in `tests/test_user_profile_update.py` and two vector service keys in
+`tests/test_services_mock.py`, so the detect-secrets hook dropped them from the
+baseline: 242 to 238 identities. No identity was added, and the restore-only
+layers of `tests/test_verify_secrets_baseline.py` add the four back for older
+layers.
+
 ### Spotify removal: one table drop and three rebinds (owner approved 2026-12-22)
 
 Squawk's `ban-drop-table` rule is excluded for one revision,
@@ -4435,3 +4462,47 @@ the three text files and of both ledgers; the WASM binary is projected by its
 verified digest and size. The inventory remains 242 baseline identities,
 524 dispositions, 27 Gitleaks fingerprints and 15 Semgrep rows. This record adds
 no identity and is not scanner, hosted-check or release evidence.
+
+## Decisions recorded on 2026-12-26
+
+### Companion rebinds after the Storybook and idle-workflow removal
+
+The owner removed Storybook and four idle workflows for v1.1.
+`frontend/scripts/i18n-scanner.test.mjs`, `tests/test_quality_inventory.py` and
+`tests/test_quality_workflow_contract.py` are companions of reviewed Semgrep rows
+and changed with the removal, so their digests and the identities of their three
+policy records (383, 427 and 505) are rebound one to one under the 2026-12-22
+approval for v1.1; reason, category, approval date and expiry are unchanged. The
+reviewed context of the i18n scanner finding moves from lines 561-565 to 555-559
+with the same digest. The newest layer in
+`tests/test_verify_secrets_baseline.py` restores the exact predecessor bytes of
+the bound files and of both ledgers. The inventory remains 238 baseline
+identities, 524 dispositions, 27 Gitleaks fingerprints and 15 Semgrep rows. This
+record adds no identity and is not scanner, hosted-check or release evidence.
+
+## Decisions recorded on 2026-12-27
+
+### Field certification removed; production names the staging run directly
+
+The owner removed the field Core Web Vitals certification workflow together with
+the production condition that required its certificate. A production run of
+`deploy.yml` now names the successful staging run of the same commit and images,
+and repeats the staging-run checks the certification made. The 72 hour age limit
+stays: production refuses a `Deploy to staging` job of the named run and attempt
+that did not succeed or completed more than 259200 seconds before the check,
+measured by the completion time the GitHub jobs API records, not by an uploaded
+file. The field verdict is gone with the certificate. The export endpoint, its
+GitHub OIDC policy and its gateway exemption went with the workflow. Collection of
+field data is unchanged and now has no reader.
+
+`.github/workflows/deploy.yml` and `tests/test_mfa_deploy_workflow_contract.py`
+are companions of the three reviewed Semgrep rows of the MFA smoke path
+validator, so their digests and the identities of their two policy records (476
+and 496) are rebound one to one under the 2026-12-22 approval for v1.1; reason,
+category, approval date and expiry are unchanged. Restoring the age limit changed
+`deploy.yml` once more, so record 476 is rebound one to one a second time under
+the same approval. The newest layer in
+`tests/test_verify_secrets_baseline.py` restores the exact predecessor bytes of
+the bound files and of both ledgers. The inventory remains 238 baseline
+identities, 524 dispositions, 27 Gitleaks fingerprints and 15 Semgrep rows. This
+record adds no identity and is not scanner, hosted-check or release evidence.

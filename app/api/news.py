@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-import hashlib
-import json
 import uuid
 from typing import Annotated, Any
 
@@ -18,7 +16,6 @@ from fastapi import (
     Request,
     Response,
     UploadFile,
-    status,
 )
 from fastapi.exceptions import RequestValidationError
 from pydantic import ValidationError
@@ -31,7 +28,7 @@ from app.api.deps import (
     get_current_user_optional_from_dishka,
 )
 from app.api.deps.auth import ensure_admin, get_permission_checker
-from app.api.deps.etag import _set_language_headers, cached_endpoint
+from app.api.deps.etag import cached_endpoint
 from app.api.utils import save_upload
 from app.api.validation import (
     raise_forbidden,
@@ -50,15 +47,9 @@ from app.core.localization import (
 from app.core.logging import get_logger
 from app.core.protocols import AsyncDatabaseSession
 from app.core.ratelimit import sensitive_route_limit
-from app.deps.cache import etag_matches, format_etag, get_cache
 from app.schemas import schemas
 from app.services.file_scanner import scan_for_malware
 from app.services.news_service import NewsImageOwnershipError, NewsService
-from app.services.vector_service import (
-    SEMANTIC_SEARCH_UNAVAILABLE_DETAIL,
-    SemanticSearchUnavailableError,
-    VectorService,
-)
 from app.utils.pagination import (
     InvalidCursorError,
     decode_datetime_cursor,
@@ -159,7 +150,6 @@ async def news_list(
             limit=limit,
             cursor=cursor,
             current_user_id=user.id if user else None,
-            search=None,
             locale=normalized_locale,
         )
     except InvalidCursorError:
@@ -516,68 +506,6 @@ async def upload_news_image(
     except NewsImageOwnershipError:
         raise_forbidden(locale)
     return {"url": url}
-
-
-@router.get(
-    "/search/semantic",
-    response_model=list[schemas.NewsOut],
-    dependencies=[
-        Depends(sensitive_route_limit(limit_value=settings.rate_limit_graphql))
-    ],
-)
-@inject
-async def semantic_search(
-    request: Request,
-    response: Response,
-    db: Annotated[AsyncDatabaseSession, FromComponent(READ_COMPONENT)],
-    vector_service: FromDishka[VectorService],
-    service: Annotated[NewsService, FromComponent(READ_COMPONENT)],
-    query: str = Query(..., min_length=3),
-    limit: int = Query(5, ge=1, le=20),
-    min_score: float = Query(0.7, ge=0.0, le=1.0),
-    if_none_match: str | None = Header(default=None),
-    _user: models.User = Depends(get_current_user_from_dishka),
-) -> list[schemas.NewsOut] | Response:
-    """
-    Semantic search for news articles using embeddings.
-    """
-    locale = resolve_locale(request=request)
-    normalized_locale = _normalized_cache_locale(locale)
-
-    try:
-        embedding = await vector_service.get_embedding(query)
-    except SemanticSearchUnavailableError:
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail=SEMANTIC_SEARCH_UNAVAILABLE_DETAIL,
-        ) from None
-
-    # Note: We don't cache semantic search results easily due to query variety,
-    # but we can use ETag based on the content version.
-    cache = get_cache()
-    version = await _get_news_list_version(cache)
-    etag_material = json.dumps(
-        [version, query, limit, min_score, normalized_locale],
-        ensure_ascii=True,
-        separators=(",", ":"),
-        allow_nan=False,
-    )
-    etag_digest = hashlib.sha256(etag_material.encode("ascii")).hexdigest()
-    etag_value = f"semantic:{etag_digest}"
-    if etag_matches(etag_value, if_none_match):
-        not_modified = Response(status_code=status.HTTP_304_NOT_MODIFIED)
-        not_modified.headers["ETag"] = format_etag(etag_value)
-        _set_language_headers(not_modified, normalized_locale)
-        return not_modified
-
-    results = await vector_service.search_similar(
-        models.News, embedding, limit=limit, min_score=min_score
-    )
-
-    items = [service.serialize_news(item, normalized_locale) for item in results]
-    response.headers["ETag"] = format_etag(etag_value)
-    _set_language_headers(response, normalized_locale)
-    return items
 
 
 __all__ = ["router"]

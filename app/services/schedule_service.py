@@ -1,6 +1,6 @@
 import uuid
 from collections.abc import Sequence
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 from app.core.exceptions.domain import EntityNotFound
 from app.core.localization import translate
@@ -101,9 +101,6 @@ class ScheduleService:
 
         return schedule
 
-    async def get_schedule(self, group_id: uuid.UUID | str) -> Sequence[ScheduleDTO]:
-        return await self.repo.get_by_group(group_id)  # type: ignore[arg-type]
-
     async def get_by_id(self, schedule_id: uuid.UUID | str) -> ScheduleDTO | None:
         return await self.repo.get(schedule_id)
 
@@ -128,7 +125,7 @@ class ScheduleService:
             if isinstance(raw_time, datetime):
                 utc_time = _ensure_utc(raw_time)
                 update_values[time_field] = utc_time
-                if raw_time.tzinfo is None or raw_time != utc_time:
+                if raw_time.tzinfo is None or raw_time.utcoffset() != timedelta(0):
                     normalized_times[time_field] = utc_time
 
         raw_start = update_values.get("start_time")
@@ -154,7 +151,10 @@ class ScheduleService:
         if (
             isinstance(effective_start, datetime)
             and isinstance(effective_end, datetime)
-            and effective_end <= effective_start
+            and (
+                effective_end <= effective_start
+                or effective_end - effective_start >= timedelta(hours=24)
+            )
         ):
             raise InvalidScheduleTimeRangeError(
                 translate("errors.schedule.invalid_time_range")

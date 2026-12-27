@@ -42,8 +42,6 @@ func (s *blockingEvictionSession) Close() error {
 
 func (s *blockingEvictionSession) RemoteAddr() net.Addr { return &net.TCPAddr{} }
 
-func (s *blockingEvictionSession) TransportType() string { return "test" }
-
 func (s *blockingEvictionSession) SetReadLimit(int64) {}
 
 func (s *blockingEvictionSession) SetReadDeadline(time.Time) error { return nil }

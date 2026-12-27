@@ -7,7 +7,7 @@ This directory declares `external-secrets.io/v1` `ExternalSecret` manifests cove
 - **Target policy**: `creationPolicy: Owner` and `deletionPolicy: Retain` in namespace `university-ecosystem`.
 - **Content scope**: each manifest loads one whole Vault path (`spec.dataFrom` with `extract`), so no manifest names a key or holds a value. The property names inside a path are the key names of the Kubernetes Secret, exactly as listed below (nothing is renamed).
 
-`university/helm-release` belongs to the Helm chart alone. Do not point it at `university/backend`, which `k8s/backend/external-secret.yaml` reads under other names.
+`university/helm-release` belongs to the Helm chart alone. Do not point it at `university/backend` or any other path: the chart reads exactly the key names listed below.
 
 **Not covered here, create them another way before installing:** the image pull Secret `ghcr-pull` (`imagePullSecrets`) and the TLS Secret `university-ecosystem-tls` (registry credentials and certificates come from the platform, for example `kubectl create secret` or cert-manager).
 
@@ -111,4 +111,4 @@ When `temporal.server.database.tls.caKey` is set for a private PostgreSQL CA, ad
 
 - External Secrets Operator itself is **not** installed by this directory; `ClusterSecretStore/vault-store` and its CRDs must already exist in the cluster.
 - Live secret synchronization against the secret store requires a real cluster run.
-- `k8s/backend/external-secret.yaml` remains in place for the legacy `k8s/backend` manifests.
+- `ClusterSecretStore/vault-store` is declared in `k8s/backend/secret-store.yaml`; it authenticates to Vault with the `backend` service account of `k8s/backend/serviceaccount.yaml`.

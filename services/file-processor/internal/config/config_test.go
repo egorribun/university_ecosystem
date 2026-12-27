@@ -14,7 +14,7 @@ const validProcessingCapabilitySecret = "6d4b4a4a-fd2f-4a74-a63a-746cc0f244f1/qX
 // Use FP_ prefix — SetEnvPrefix("FP") in Load() requires it.
 func TestLoad_ReturnsDefaultValues(t *testing.T) {
 	fpEnvVars := []string{
-		"FP_GRPC_PORT", "FP_GRAPHQL_PORT", "FP_NATS_URL",
+		"FP_GRPC_PORT", "FP_METRICS_PORT", "FP_NATS_URL",
 		"FP_TEMPORAL_HOST", "FP_MINIO_BUCKET", "FP_MINIO_ENDPOINT",
 		"FP_MINIO_ACCESS_KEY", "FP_MINIO_SECRET_KEY", "FP_MINIO_SECURE",
 		"FP_TEMPORAL_TLS_DISABLED", "FP_ENVIRONMENT",
@@ -45,7 +45,7 @@ func TestLoad_ReturnsDefaultValues(t *testing.T) {
 	assert.NoError(t, err)
 
 	assert.Equal(t, "50051", cfg.GRPCPort)
-	assert.Equal(t, "8080", cfg.GraphQLPort)
+	assert.Equal(t, "8080", cfg.MetricsPort)
 	assert.Equal(t, "nats://nats:4222", cfg.NatsURL)
 	assert.Equal(t, "temporal:7233", cfg.TemporalHost)
 	assert.Equal(t, "uploads", cfg.MinioBucket)
@@ -61,7 +61,7 @@ func TestLoad_ReturnsDefaultValues(t *testing.T) {
 	assert.Equal(t, defaultJWKSRefreshIntervalSeconds, cfg.JWKSRefreshInterval)
 	assert.Equal(t, "primary", cfg.JWTActiveKID)
 	assert.Empty(t, cfg.RevocationRedisURL)
-	assert.Equal(t, 16, cfg.MaxConcurrentActivities)
+	assert.Equal(t, 1, cfg.MaxConcurrentActivities)
 }
 
 // Use FP_ prefix — SetEnvPrefix("FP") in Load() requires it.

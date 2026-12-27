@@ -81,12 +81,6 @@ COPY --from=builder /app/services/file-processor/file-processor .
 # Copy the locally rebuilt probe for the compose-level healthcheck.
 COPY --from=health-probe /grpc_health_probe /usr/local/bin/grpc_health_probe
 
-# Copy the GraphQL schema. main.go reads it relative to WORKDIR /app.
-# Without this COPY
-# the runtime exits at step 9 with "schema.graphql not found", which blocks
-# the gRPC bind and causes the healthcheck to fail.
-COPY --from=builder /app/services/file-processor/schema.graphql ./schema.graphql
-
 USER 65532:65532
 
 #checkov:skip=CKV_DOCKER_2:health is enforced by the Kubernetes probes and compose grpc-health-probe.

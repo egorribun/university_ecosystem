@@ -46,7 +46,7 @@ type Interrupted = "timed-out" | "stopped"
 /**
  * Settles with `work`'s result, as "timed-out" after `ms`, or as "stopped" once
  * the navbar unmounts (`lifetime`). A rejection of `work` passes through, and
- * `release` runs once however the wait ends.
+ * `release`, which must be safe to repeat, runs however the wait ends.
  */
 const settleWithin = <T>(
   work: Promise<T>,
@@ -55,12 +55,9 @@ const settleWithin = <T>(
   release: () => void = () => undefined
 ) =>
   new Promise<T | Interrupted>((resolve, reject) => {
-    let settled = false
+    // A later finish repeats harmlessly: the promise is settled and `release` may run again.
     const finish = (settle: () => void) => {
-      if (settled) return
-      settled = true
       clearTimeout(timer)
-      lifetime.removeEventListener("abort", stop)
       release()
       settle()
     }
@@ -163,7 +160,6 @@ export const useNavbarLogic = () => {
   const isDesktop = viewport === "desktop"
   const prefersReducedMotion = mounted ? rawPrefersReducedMotion : false
   const { scrollToTop, markScrollFromBottom, isSamePath } = useScrollRestoration(pathname)
-  const prevIsMobile = useRef(isMobile)
   const navRef = useRef<HTMLElement | null>(null)
   const burgerBtnRef = useRef<HTMLButtonElement | null>(null)
 
@@ -174,9 +170,9 @@ export const useNavbarLogic = () => {
     escapeDeactivates: false,
   })
 
+  // The drawer belongs to the phone layout: a wider one closes it.
   useEffect(() => {
-    if (prevIsMobile.current !== isMobile && !isMobile) setMobileMenuStart(false)
-    prevIsMobile.current = isMobile
+    if (!isMobile) setMobileMenuStart(false)
   }, [isMobile])
 
   useEffect(() => {

@@ -350,67 +350,6 @@ export const handlers = [
         : body;
     return respondWithGeneratedStatus(responseJson, init);
   }),
-  http.delete(`${baseURL}/api/v1/users/me/cover`, async ({ request }) => {
-    const shouldEchoRequestBody = false;
-    let requestJson = null;
-    if (shouldEchoRequestBody && ["post", "put", "patch"].includes("delete")) {
-      try {
-        requestJson = await request.clone().json();
-      } catch (e) {
-        requestJson = null;
-      }
-    }
-
-    const resultArray = [
-      [
-        await getDeleteCoverApiV1UsersMeCoverDelete200Response(),
-        { status: 200 },
-      ],
-      [undefined, { status: 401 }],
-      [undefined, { status: 403 }],
-      [undefined, { status: 429 }],
-    ] as [any, { status: number }][];
-
-    const [body, init] =
-      resultArray[next(`delete /api/v1/users/me/cover`) % resultArray.length];
-    const responseJson =
-      requestJson && body && typeof body === "object" && !Array.isArray(body)
-        ? { ...body, ...requestJson }
-        : body;
-    return respondWithGeneratedStatus(responseJson, init);
-  }),
-  http.get(`${baseURL}/api/v1/admin/audit/time-travel`, async ({ request }) => {
-    const shouldEchoRequestBody = false;
-    let requestJson = null;
-    if (shouldEchoRequestBody && ["post", "put", "patch"].includes("get")) {
-      try {
-        requestJson = await request.clone().json();
-      } catch (e) {
-        requestJson = null;
-      }
-    }
-
-    const resultArray = [
-      [
-        await getGetTimeTravelStateApiV1AdminAuditTimeTravelGet200Response(),
-        { status: 200 },
-      ],
-      [
-        await getGetTimeTravelStateApiV1AdminAuditTimeTravelGet422Response(),
-        { status: 422 },
-      ],
-    ] as [any, { status: number }][];
-
-    const [body, init] =
-      resultArray[
-        next(`get /api/v1/admin/audit/time-travel`) % resultArray.length
-      ];
-    const responseJson =
-      requestJson && body && typeof body === "object" && !Array.isArray(body)
-        ? { ...body, ...requestJson }
-        : body;
-    return respondWithGeneratedStatus(responseJson, init);
-  }),
   http.get(`${baseURL}/api/v1/auth/mfa/totp`, async ({ request }) => {
     const shouldEchoRequestBody = false;
     let requestJson = null;
@@ -494,70 +433,6 @@ export const handlers = [
         : body;
     return respondWithGeneratedStatus(responseJson, init);
   }),
-  http.get(`${baseURL}/api/v1/events/search/semantic`, async ({ request }) => {
-    const shouldEchoRequestBody = false;
-    let requestJson = null;
-    if (shouldEchoRequestBody && ["post", "put", "patch"].includes("get")) {
-      try {
-        requestJson = await request.clone().json();
-      } catch (e) {
-        requestJson = null;
-      }
-    }
-
-    const resultArray = [
-      [
-        await getSemanticSearchApiV1EventsSearchSemanticGet200Response(),
-        { status: 200 },
-      ],
-      [
-        await getSemanticSearchApiV1EventsSearchSemanticGet422Response(),
-        { status: 422 },
-      ],
-    ] as [any, { status: number }][];
-
-    const [body, init] =
-      resultArray[
-        next(`get /api/v1/events/search/semantic`) % resultArray.length
-      ];
-    const responseJson =
-      requestJson && body && typeof body === "object" && !Array.isArray(body)
-        ? { ...body, ...requestJson }
-        : body;
-    return respondWithGeneratedStatus(responseJson, init);
-  }),
-  http.get(`${baseURL}/api/v1/news/search/semantic`, async ({ request }) => {
-    const shouldEchoRequestBody = false;
-    let requestJson = null;
-    if (shouldEchoRequestBody && ["post", "put", "patch"].includes("get")) {
-      try {
-        requestJson = await request.clone().json();
-      } catch (e) {
-        requestJson = null;
-      }
-    }
-
-    const resultArray = [
-      [
-        await getSemanticSearchApiV1NewsSearchSemanticGet200Response(),
-        { status: 200 },
-      ],
-      [
-        await getSemanticSearchApiV1NewsSearchSemanticGet422Response(),
-        { status: 422 },
-      ],
-    ] as [any, { status: number }][];
-
-    const [body, init] =
-      resultArray[
-        next(`get /api/v1/news/search/semantic`) % resultArray.length
-      ];
-    const responseJson =
-      requestJson && body && typeof body === "object" && !Array.isArray(body)
-        ? { ...body, ...requestJson }
-        : body;
-    return respondWithGeneratedStatus(responseJson, init);
-  }),
   http.get(
     `${baseURL}/api/v1/notifications/admin/dead-letter`,
     async ({ request }) => {
@@ -590,36 +465,6 @@ export const handlers = [
       return respondWithGeneratedStatus(responseJson, init);
     },
   ),
-  http.get(`${baseURL}/api/v1/users/audit/export`, async ({ request }) => {
-    const shouldEchoRequestBody = false;
-    let requestJson = null;
-    if (shouldEchoRequestBody && ["post", "put", "patch"].includes("get")) {
-      try {
-        requestJson = await request.clone().json();
-      } catch (e) {
-        requestJson = null;
-      }
-    }
-
-    const resultArray = [
-      [
-        await getExportAccessAuditApiV1UsersAuditExportGet200Response(),
-        { status: 200 },
-      ],
-      [
-        await getExportAccessAuditApiV1UsersAuditExportGet422Response(),
-        { status: 422 },
-      ],
-    ] as [any, { status: number }][];
-
-    const [body, init] =
-      resultArray[next(`get /api/v1/users/audit/export`) % resultArray.length];
-    const responseJson =
-      requestJson && body && typeof body === "object" && !Array.isArray(body)
-        ? { ...body, ...requestJson }
-        : body;
-    return respondWithGeneratedStatus(responseJson, init);
-  }),
   http.patch(`${baseURL}/api/v1/push/subscribe/topics`, async ({ request }) => {
     const shouldEchoRequestBody = false;
     let requestJson = null;
@@ -802,41 +647,6 @@ export const handlers = [
       return respondWithGeneratedStatus(responseJson, init);
     },
   ),
-  http.post(
-    `${baseURL}/api/v1/push/admin/disable-user`,
-    async ({ request }) => {
-      const shouldEchoRequestBody = false;
-      let requestJson = null;
-      if (shouldEchoRequestBody && ["post", "put", "patch"].includes("post")) {
-        try {
-          requestJson = await request.clone().json();
-        } catch (e) {
-          requestJson = null;
-        }
-      }
-
-      const resultArray = [
-        [
-          await getDisableUserPushApiV1PushAdminDisableUserPost200Response(),
-          { status: 200 },
-        ],
-        [
-          await getDisableUserPushApiV1PushAdminDisableUserPost422Response(),
-          { status: 422 },
-        ],
-      ] as [any, { status: number }][];
-
-      const [body, init] =
-        resultArray[
-          next(`post /api/v1/push/admin/disable-user`) % resultArray.length
-        ];
-      const responseJson =
-        requestJson && body && typeof body === "object" && !Array.isArray(body)
-          ? { ...body, ...requestJson }
-          : body;
-      return respondWithGeneratedStatus(responseJson, init);
-    },
-  ),
   http.post(`${baseURL}/api/v1/push/admin/releases`, async ({ request }) => {
     const shouldEchoRequestBody = false;
     let requestJson = null;
@@ -893,30 +703,6 @@ export const handlers = [
 
     const [body, init] =
       resultArray[next(`post /api/v1/users/me/avatar`) % resultArray.length];
-    const responseJson =
-      requestJson && body && typeof body === "object" && !Array.isArray(body)
-        ? { ...body, ...requestJson }
-        : body;
-    return respondWithGeneratedStatus(responseJson, init);
-  }),
-  http.post(`${baseURL}/api/v1/users/me/cover`, async ({ request }) => {
-    const shouldEchoRequestBody = false;
-    let requestJson = null;
-    if (shouldEchoRequestBody && ["post", "put", "patch"].includes("post")) {
-      try {
-        requestJson = await request.clone().json();
-      } catch (e) {
-        requestJson = null;
-      }
-    }
-
-    const resultArray = [
-      [await getUploadCoverApiV1UsersMeCoverPost200Response(), { status: 200 }],
-      [await getUploadCoverApiV1UsersMeCoverPost422Response(), { status: 422 }],
-    ] as [any, { status: number }][];
-
-    const [body, init] =
-      resultArray[next(`post /api/v1/users/me/cover`) % resultArray.length];
     const responseJson =
       requestJson && body && typeof body === "object" && !Array.isArray(body)
         ? { ...body, ...requestJson }
@@ -1271,33 +1057,6 @@ export const handlers = [
       resultArray[
         next(`get /api/v1/push/vapid-public-key`) % resultArray.length
       ];
-    const responseJson =
-      requestJson && body && typeof body === "object" && !Array.isArray(body)
-        ? { ...body, ...requestJson }
-        : body;
-    return respondWithGeneratedStatus(responseJson, init);
-  }),
-  http.get(`${baseURL}/api/v1/schedule/ics`, async ({ request }) => {
-    const shouldEchoRequestBody = false;
-    let requestJson = null;
-    if (shouldEchoRequestBody && ["post", "put", "patch"].includes("get")) {
-      try {
-        requestJson = await request.clone().json();
-      } catch (e) {
-        requestJson = null;
-      }
-    }
-
-    const resultArray = [
-      [undefined, { status: 200 }],
-      [
-        await getDownloadScheduleIcsApiV1ScheduleIcsGet422Response(),
-        { status: 422 },
-      ],
-    ] as [any, { status: number }][];
-
-    const [body, init] =
-      resultArray[next(`get /api/v1/schedule/ics`) % resultArray.length];
     const responseJson =
       requestJson && body && typeof body === "object" && !Array.isArray(body)
         ? { ...body, ...requestJson }
@@ -1895,30 +1654,6 @@ export const handlers = [
         : body;
     return respondWithGeneratedStatus(responseJson, init);
   }),
-  http.post(`${baseURL}/api/v1/push/broadcast`, async ({ request }) => {
-    const shouldEchoRequestBody = false;
-    let requestJson = null;
-    if (shouldEchoRequestBody && ["post", "put", "patch"].includes("post")) {
-      try {
-        requestJson = await request.clone().json();
-      } catch (e) {
-        requestJson = null;
-      }
-    }
-
-    const resultArray = [
-      [await getBroadcastApiV1PushBroadcastPost200Response(), { status: 200 }],
-      [await getBroadcastApiV1PushBroadcastPost422Response(), { status: 422 }],
-    ] as [any, { status: number }][];
-
-    const [body, init] =
-      resultArray[next(`post /api/v1/push/broadcast`) % resultArray.length];
-    const responseJson =
-      requestJson && body && typeof body === "object" && !Array.isArray(body)
-        ? { ...body, ...requestJson }
-        : body;
-    return respondWithGeneratedStatus(responseJson, init);
-  }),
   http.post(`${baseURL}/api/v1/push/subscribe`, async ({ request }) => {
     const shouldEchoRequestBody = false;
     let requestJson = null;
@@ -2110,36 +1845,6 @@ export const handlers = [
 
     const [body, init] =
       resultArray[next(`delete /api/v1/notifications`) % resultArray.length];
-    const responseJson =
-      requestJson && body && typeof body === "object" && !Array.isArray(body)
-        ? { ...body, ...requestJson }
-        : body;
-    return respondWithGeneratedStatus(responseJson, init);
-  }),
-  http.get(`${baseURL}/admin/audit/time-travel`, async ({ request }) => {
-    const shouldEchoRequestBody = false;
-    let requestJson = null;
-    if (shouldEchoRequestBody && ["post", "put", "patch"].includes("get")) {
-      try {
-        requestJson = await request.clone().json();
-      } catch (e) {
-        requestJson = null;
-      }
-    }
-
-    const resultArray = [
-      [
-        await getGetTimeTravelStateAdminAuditTimeTravelGet200Response(),
-        { status: 200 },
-      ],
-      [
-        await getGetTimeTravelStateAdminAuditTimeTravelGet422Response(),
-        { status: 422 },
-      ],
-    ] as [any, { status: number }][];
-
-    const [body, init] =
-      resultArray[next(`get /admin/audit/time-travel`) % resultArray.length];
     const responseJson =
       requestJson && body && typeof body === "object" && !Array.isArray(body)
         ? { ...body, ...requestJson }
@@ -4389,55 +4094,6 @@ export function getListAuditLogsAdminAuditGet422Response() {
   };
 }
 
-export function getGetTimeTravelStateAdminAuditTimeTravelGet200Response() {
-  return {
-    aggregate_id: faker.string.uuid(),
-    aggregate_type: faker.lorem.words(),
-    chain_integrity_valid: faker.datatype.boolean(),
-    events_replayed: faker.number.int(),
-    state_at_timestamp: faker.helpers.arrayElement([{}, null]),
-    tampered_event_id: faker.helpers.arrayElement([faker.lorem.words(), null]),
-    target_timestamp: faker.date.anytime().toISOString(),
-    version_at_timestamp: faker.helpers.arrayElement([
-      faker.number.int(),
-      null,
-    ]),
-  };
-}
-
-export function getGetTimeTravelStateAdminAuditTimeTravelGet422Response() {
-  return {
-    detail: (() => {
-      const arrayMin = 1;
-      const arrayMax = MAX_ARRAY_LENGTH;
-      const safeMin = Math.min(arrayMin, arrayMax);
-      return [
-        ...new Array(faker.number.int({ min: safeMin, max: arrayMax })).keys(),
-      ].map((_) => ({
-        ctx: {},
-        input: null,
-        loc: (() => {
-          const arrayMin = 1;
-          const arrayMax = MAX_ARRAY_LENGTH;
-          const safeMin = Math.min(arrayMin, arrayMax);
-          return [
-            ...new Array(
-              faker.number.int({ min: safeMin, max: arrayMax }),
-            ).keys(),
-          ].map((_) =>
-            faker.helpers.arrayElement([
-              faker.lorem.words(),
-              faker.number.int(),
-            ]),
-          );
-        })(),
-        msg: faker.lorem.words(),
-        type: faker.lorem.words(),
-      }));
-    })(),
-  };
-}
-
 export function getListFeatureFlagsAdminFeatureFlagsGet200Response() {
   return (() => {
     const arrayMin = 1;
@@ -4549,55 +4205,6 @@ export function getListAuditLogsApiV1AdminAuditGet422Response() {
   };
 }
 
-export function getGetTimeTravelStateApiV1AdminAuditTimeTravelGet200Response() {
-  return {
-    aggregate_id: faker.string.uuid(),
-    aggregate_type: faker.lorem.words(),
-    chain_integrity_valid: faker.datatype.boolean(),
-    events_replayed: faker.number.int(),
-    state_at_timestamp: faker.helpers.arrayElement([{}, null]),
-    tampered_event_id: faker.helpers.arrayElement([faker.lorem.words(), null]),
-    target_timestamp: faker.date.anytime().toISOString(),
-    version_at_timestamp: faker.helpers.arrayElement([
-      faker.number.int(),
-      null,
-    ]),
-  };
-}
-
-export function getGetTimeTravelStateApiV1AdminAuditTimeTravelGet422Response() {
-  return {
-    detail: (() => {
-      const arrayMin = 1;
-      const arrayMax = MAX_ARRAY_LENGTH;
-      const safeMin = Math.min(arrayMin, arrayMax);
-      return [
-        ...new Array(faker.number.int({ min: safeMin, max: arrayMax })).keys(),
-      ].map((_) => ({
-        ctx: {},
-        input: null,
-        loc: (() => {
-          const arrayMin = 1;
-          const arrayMax = MAX_ARRAY_LENGTH;
-          const safeMin = Math.min(arrayMin, arrayMax);
-          return [
-            ...new Array(
-              faker.number.int({ min: safeMin, max: arrayMax }),
-            ).keys(),
-          ].map((_) =>
-            faker.helpers.arrayElement([
-              faker.lorem.words(),
-              faker.number.int(),
-            ]),
-          );
-        })(),
-        msg: faker.lorem.words(),
-        type: faker.lorem.words(),
-      }));
-    })(),
-  };
-}
-
 export function getListFeatureFlagsApiV1AdminFeatureFlagsGet200Response() {
   return (() => {
     const arrayMin = 1;
@@ -4644,11 +4251,6 @@ export function getLoginApiV1AuthLoginPost200Response() {
           null,
         ]),
         course: faker.helpers.arrayElement([faker.lorem.words(), null]),
-        cover_url: faker.helpers.arrayElement([faker.lorem.words(), null]),
-        cover_url_optimized: faker.helpers.arrayElement([
-          faker.lorem.words(),
-          null,
-        ]),
         created_at: faker.helpers.arrayElement([
           faker.date.anytime().toISOString(),
           null,
@@ -4918,11 +4520,6 @@ export function getLoginJsonApiV1AuthLoginJsonPost200Response() {
           null,
         ]),
         course: faker.helpers.arrayElement([faker.lorem.words(), null]),
-        cover_url: faker.helpers.arrayElement([faker.lorem.words(), null]),
-        cover_url_optimized: faker.helpers.arrayElement([
-          faker.lorem.words(),
-          null,
-        ]),
         created_at: faker.helpers.arrayElement([
           faker.date.anytime().toISOString(),
           null,
@@ -5550,11 +5147,6 @@ export function getVerifyMfaChallengeApiV1AuthMfaVerifyPost200Response() {
         null,
       ]),
       course: faker.helpers.arrayElement([faker.lorem.words(), null]),
-      cover_url: faker.helpers.arrayElement([faker.lorem.words(), null]),
-      cover_url_optimized: faker.helpers.arrayElement([
-        faker.lorem.words(),
-        null,
-      ]),
       created_at: faker.helpers.arrayElement([
         faker.date.anytime().toISOString(),
         null,
@@ -7782,6 +7374,10 @@ export function getAllEventsApiV1EventsGet200Response() {
         ]),
         location: faker.helpers.arrayElement([faker.lorem.words(), null]),
         location_en: faker.helpers.arrayElement([faker.lorem.words(), null]),
+        location_original: faker.helpers.arrayElement([
+          faker.lorem.words(),
+          null,
+        ]),
         my_qr_token: faker.helpers.arrayElement([faker.lorem.words(), null]),
         participant_count: faker.number.int(),
         speaker: faker.helpers.arrayElement([faker.lorem.words(), null]),
@@ -7867,6 +7463,7 @@ export function getCreateEventApiV1EventsPost200Response() {
     is_registered: faker.helpers.arrayElement([faker.datatype.boolean(), null]),
     location: faker.helpers.arrayElement([faker.lorem.words(), null]),
     location_en: faker.helpers.arrayElement([faker.lorem.words(), null]),
+    location_original: faker.helpers.arrayElement([faker.lorem.words(), null]),
     my_qr_token: faker.helpers.arrayElement([faker.lorem.words(), null]),
     participant_count: faker.number.int(),
     speaker: faker.helpers.arrayElement([faker.lorem.words(), null]),
@@ -8079,6 +7676,10 @@ export function getMyEventsApiV1EventsMyGet200Response() {
       ]),
       location: faker.helpers.arrayElement([faker.lorem.words(), null]),
       location_en: faker.helpers.arrayElement([faker.lorem.words(), null]),
+      location_original: faker.helpers.arrayElement([
+        faker.lorem.words(),
+        null,
+      ]),
       my_qr_token: faker.helpers.arrayElement([faker.lorem.words(), null]),
       participant_count: faker.number.int(),
       speaker: faker.helpers.arrayElement([faker.lorem.words(), null]),
@@ -8181,6 +7782,10 @@ export function getMyEventsPageApiV1EventsMyPageGet200Response() {
         ]),
         location: faker.helpers.arrayElement([faker.lorem.words(), null]),
         location_en: faker.helpers.arrayElement([faker.lorem.words(), null]),
+        location_original: faker.helpers.arrayElement([
+          faker.lorem.words(),
+          null,
+        ]),
         my_qr_token: faker.helpers.arrayElement([faker.lorem.words(), null]),
         participant_count: faker.number.int(),
         speaker: faker.helpers.arrayElement([faker.lorem.words(), null]),
@@ -8196,98 +7801,6 @@ export function getMyEventsPageApiV1EventsMyPageGet200Response() {
 }
 
 export function getMyEventsPageApiV1EventsMyPageGet422Response() {
-  return {
-    detail: (() => {
-      const arrayMin = 1;
-      const arrayMax = MAX_ARRAY_LENGTH;
-      const safeMin = Math.min(arrayMin, arrayMax);
-      return [
-        ...new Array(faker.number.int({ min: safeMin, max: arrayMax })).keys(),
-      ].map((_) => ({
-        ctx: {},
-        input: null,
-        loc: (() => {
-          const arrayMin = 1;
-          const arrayMax = MAX_ARRAY_LENGTH;
-          const safeMin = Math.min(arrayMin, arrayMax);
-          return [
-            ...new Array(
-              faker.number.int({ min: safeMin, max: arrayMax }),
-            ).keys(),
-          ].map((_) =>
-            faker.helpers.arrayElement([
-              faker.lorem.words(),
-              faker.number.int(),
-            ]),
-          );
-        })(),
-        msg: faker.lorem.words(),
-        type: faker.lorem.words(),
-      }));
-    })(),
-  };
-}
-
-export function getSemanticSearchApiV1EventsSearchSemanticGet200Response() {
-  return (() => {
-    const arrayMin = 1;
-    const arrayMax = MAX_ARRAY_LENGTH;
-    const safeMin = Math.min(arrayMin, arrayMax);
-    return [
-      ...new Array(faker.number.int({ min: safeMin, max: arrayMax })).keys(),
-    ].map((_) => ({
-      about: faker.helpers.arrayElement([faker.lorem.words(), null]),
-      about_en: faker.helpers.arrayElement([faker.lorem.words(), null]),
-      created_at: faker.date.anytime().toISOString(),
-      created_by: faker.helpers.arrayElement([faker.lorem.words(), null]),
-      description: faker.helpers.arrayElement([faker.lorem.words(), null]),
-      description_en: faker.helpers.arrayElement([faker.lorem.words(), null]),
-      ends_at: faker.date.anytime().toISOString(),
-      event_type: faker.helpers.arrayElement([faker.lorem.words(), null]),
-      event_type_en: faker.helpers.arrayElement([faker.lorem.words(), null]),
-      files: (() => {
-        const arrayMin = 1;
-        const arrayMax = MAX_ARRAY_LENGTH;
-        const safeMin = Math.min(arrayMin, arrayMax);
-        return [
-          ...new Array(
-            faker.number.int({ min: safeMin, max: arrayMax }),
-          ).keys(),
-        ].map((_) => ({
-          created_at: faker.helpers.arrayElement([
-            faker.date.anytime().toISOString(),
-            null,
-          ]),
-          description: faker.helpers.arrayElement([faker.lorem.words(), null]),
-          event_id: faker.string.uuid(),
-          file_url: faker.internet.url(),
-          id: faker.string.uuid(),
-        }));
-      })(),
-      id: faker.string.uuid(),
-      image_url: faker.helpers.arrayElement([faker.lorem.words(), null]),
-      image_url_optimized: faker.helpers.arrayElement([
-        faker.lorem.words(),
-        null,
-      ]),
-      is_active: faker.datatype.boolean(),
-      is_registered: faker.helpers.arrayElement([
-        faker.datatype.boolean(),
-        null,
-      ]),
-      location: faker.helpers.arrayElement([faker.lorem.words(), null]),
-      location_en: faker.helpers.arrayElement([faker.lorem.words(), null]),
-      my_qr_token: faker.helpers.arrayElement([faker.lorem.words(), null]),
-      participant_count: faker.number.int(),
-      speaker: faker.helpers.arrayElement([faker.lorem.words(), null]),
-      starts_at: faker.date.anytime().toISOString(),
-      title: faker.lorem.words(),
-      title_en: faker.helpers.arrayElement([faker.lorem.words(), null]),
-    }));
-  })();
-}
-
-export function getSemanticSearchApiV1EventsSearchSemanticGet422Response() {
   return {
     detail: (() => {
       const arrayMin = 1;
@@ -8434,6 +7947,7 @@ export function getGetEventApiV1EventsEventIdGet200Response() {
     is_registered: faker.helpers.arrayElement([faker.datatype.boolean(), null]),
     location: faker.helpers.arrayElement([faker.lorem.words(), null]),
     location_en: faker.helpers.arrayElement([faker.lorem.words(), null]),
+    location_original: faker.helpers.arrayElement([faker.lorem.words(), null]),
     my_qr_token: faker.helpers.arrayElement([faker.lorem.words(), null]),
     participant_count: faker.number.int(),
     speaker: faker.helpers.arrayElement([faker.lorem.words(), null]),
@@ -8514,6 +8028,7 @@ export function getUpdateEventApiV1EventsEventIdPatch200Response() {
     is_registered: faker.helpers.arrayElement([faker.datatype.boolean(), null]),
     location: faker.helpers.arrayElement([faker.lorem.words(), null]),
     location_en: faker.helpers.arrayElement([faker.lorem.words(), null]),
+    location_original: faker.helpers.arrayElement([faker.lorem.words(), null]),
     my_qr_token: faker.helpers.arrayElement([faker.lorem.words(), null]),
     participant_count: faker.number.int(),
     speaker: faker.helpers.arrayElement([faker.lorem.words(), null]),
@@ -9054,65 +8569,6 @@ export function getUpdateCommentApiV1NewsCommentsCommentIdPatch200Response() {
 }
 
 export function getUpdateCommentApiV1NewsCommentsCommentIdPatch422Response() {
-  return {
-    detail: (() => {
-      const arrayMin = 1;
-      const arrayMax = MAX_ARRAY_LENGTH;
-      const safeMin = Math.min(arrayMin, arrayMax);
-      return [
-        ...new Array(faker.number.int({ min: safeMin, max: arrayMax })).keys(),
-      ].map((_) => ({
-        ctx: {},
-        input: null,
-        loc: (() => {
-          const arrayMin = 1;
-          const arrayMax = MAX_ARRAY_LENGTH;
-          const safeMin = Math.min(arrayMin, arrayMax);
-          return [
-            ...new Array(
-              faker.number.int({ min: safeMin, max: arrayMax }),
-            ).keys(),
-          ].map((_) =>
-            faker.helpers.arrayElement([
-              faker.lorem.words(),
-              faker.number.int(),
-            ]),
-          );
-        })(),
-        msg: faker.lorem.words(),
-        type: faker.lorem.words(),
-      }));
-    })(),
-  };
-}
-
-export function getSemanticSearchApiV1NewsSearchSemanticGet200Response() {
-  return (() => {
-    const arrayMin = 1;
-    const arrayMax = MAX_ARRAY_LENGTH;
-    const safeMin = Math.min(arrayMin, arrayMax);
-    return [
-      ...new Array(faker.number.int({ min: safeMin, max: arrayMax })).keys(),
-    ].map((_) => ({
-      comments_count: faker.number.int(),
-      content: faker.lorem.words(),
-      content_en: faker.helpers.arrayElement([faker.lorem.words(), null]),
-      created_at: faker.date.anytime().toISOString(),
-      id: faker.string.uuid(),
-      image_url: faker.helpers.arrayElement([faker.lorem.words(), null]),
-      image_url_optimized: faker.helpers.arrayElement([
-        faker.lorem.words(),
-        null,
-      ]),
-      is_liked: faker.datatype.boolean(),
-      likes_count: faker.number.int(),
-      title: faker.lorem.words(),
-      title_en: faker.helpers.arrayElement([faker.lorem.words(), null]),
-    }));
-  })();
-}
-
-export function getSemanticSearchApiV1NewsSearchSemanticGet422Response() {
   return {
     detail: (() => {
       const arrayMin = 1;
@@ -9916,50 +9372,6 @@ export function getResetPasswordApiV1PasswordResetPost422Response() {
   };
 }
 
-export function getDisableUserPushApiV1PushAdminDisableUserPost200Response() {
-  return [...new Array(5).keys()]
-    .map((_) => ({
-      [faker.lorem.word()]: faker.helpers.arrayElement([
-        faker.number.int(),
-        faker.datatype.boolean(),
-      ]),
-    }))
-    .reduce((acc, next) => Object.assign(acc, next), {});
-}
-
-export function getDisableUserPushApiV1PushAdminDisableUserPost422Response() {
-  return {
-    detail: (() => {
-      const arrayMin = 1;
-      const arrayMax = MAX_ARRAY_LENGTH;
-      const safeMin = Math.min(arrayMin, arrayMax);
-      return [
-        ...new Array(faker.number.int({ min: safeMin, max: arrayMax })).keys(),
-      ].map((_) => ({
-        ctx: {},
-        input: null,
-        loc: (() => {
-          const arrayMin = 1;
-          const arrayMax = MAX_ARRAY_LENGTH;
-          const safeMin = Math.min(arrayMin, arrayMax);
-          return [
-            ...new Array(
-              faker.number.int({ min: safeMin, max: arrayMax }),
-            ).keys(),
-          ].map((_) =>
-            faker.helpers.arrayElement([
-              faker.lorem.words(),
-              faker.number.int(),
-            ]),
-          );
-        })(),
-        msg: faker.lorem.words(),
-        type: faker.lorem.words(),
-      }));
-    })(),
-  };
-}
-
 export function getAnnouncePlatformReleaseApiV1PushAdminReleasesPost200Response() {
   return {
     already_announced: faker.datatype.boolean(),
@@ -10089,49 +9501,6 @@ export function getAdminUpdateUserTopicsApiV1PushAdminTopicsUserIdPut200Response
 }
 
 export function getAdminUpdateUserTopicsApiV1PushAdminTopicsUserIdPut422Response() {
-  return {
-    detail: (() => {
-      const arrayMin = 1;
-      const arrayMax = MAX_ARRAY_LENGTH;
-      const safeMin = Math.min(arrayMin, arrayMax);
-      return [
-        ...new Array(faker.number.int({ min: safeMin, max: arrayMax })).keys(),
-      ].map((_) => ({
-        ctx: {},
-        input: null,
-        loc: (() => {
-          const arrayMin = 1;
-          const arrayMax = MAX_ARRAY_LENGTH;
-          const safeMin = Math.min(arrayMin, arrayMax);
-          return [
-            ...new Array(
-              faker.number.int({ min: safeMin, max: arrayMax }),
-            ).keys(),
-          ].map((_) =>
-            faker.helpers.arrayElement([
-              faker.lorem.words(),
-              faker.number.int(),
-            ]),
-          );
-        })(),
-        msg: faker.lorem.words(),
-        type: faker.lorem.words(),
-      }));
-    })(),
-  };
-}
-
-export function getBroadcastApiV1PushBroadcastPost200Response() {
-  return {
-    detail: faker.helpers.arrayElement([faker.lorem.words(), null]),
-    failed: faker.number.int(),
-    removed: faker.number.int(),
-    sent: faker.number.int(),
-    total: faker.number.int(),
-  };
-}
-
-export function getBroadcastApiV1PushBroadcastPost422Response() {
   return {
     detail: (() => {
       const arrayMin = 1;
@@ -10431,39 +9800,6 @@ export function getAddScheduleApiV1SchedulePost200Response() {
 }
 
 export function getAddScheduleApiV1SchedulePost422Response() {
-  return {
-    detail: (() => {
-      const arrayMin = 1;
-      const arrayMax = MAX_ARRAY_LENGTH;
-      const safeMin = Math.min(arrayMin, arrayMax);
-      return [
-        ...new Array(faker.number.int({ min: safeMin, max: arrayMax })).keys(),
-      ].map((_) => ({
-        ctx: {},
-        input: null,
-        loc: (() => {
-          const arrayMin = 1;
-          const arrayMax = MAX_ARRAY_LENGTH;
-          const safeMin = Math.min(arrayMin, arrayMax);
-          return [
-            ...new Array(
-              faker.number.int({ min: safeMin, max: arrayMax }),
-            ).keys(),
-          ].map((_) =>
-            faker.helpers.arrayElement([
-              faker.lorem.words(),
-              faker.number.int(),
-            ]),
-          );
-        })(),
-        msg: faker.lorem.words(),
-        type: faker.lorem.words(),
-      }));
-    })(),
-  };
-}
-
-export function getDownloadScheduleIcsApiV1ScheduleIcsGet422Response() {
   return {
     detail: (() => {
       const arrayMin = 1;
@@ -11218,7 +10554,6 @@ export function getGetUsersApiV1UsersGet200Response() {
             null,
           ]),
           course: faker.helpers.arrayElement([faker.lorem.words(), null]),
-          cover_url: faker.helpers.arrayElement([faker.lorem.words(), null]),
           created_at: faker.helpers.arrayElement([
             faker.date.anytime().toISOString(),
             null,
@@ -11313,11 +10648,6 @@ export function getGetUsersApiV1UsersGet200Response() {
             null,
           ]),
           course: faker.helpers.arrayElement([faker.lorem.words(), null]),
-          cover_url: faker.helpers.arrayElement([faker.lorem.words(), null]),
-          cover_url_optimized: faker.helpers.arrayElement([
-            faker.lorem.words(),
-            null,
-          ]),
           created_at: faker.helpers.arrayElement([
             faker.date.anytime().toISOString(),
             null,
@@ -11543,11 +10873,6 @@ export function getCreateUserApiV1UsersPost200Response() {
       null,
     ]),
     course: faker.helpers.arrayElement([faker.lorem.words(), null]),
-    cover_url: faker.helpers.arrayElement([faker.lorem.words(), null]),
-    cover_url_optimized: faker.helpers.arrayElement([
-      faker.lorem.words(),
-      null,
-    ]),
     created_at: faker.helpers.arrayElement([
       faker.date.anytime().toISOString(),
       null,
@@ -11743,43 +11068,6 @@ export function getCreateUserApiV1UsersPost422Response() {
   };
 }
 
-export function getExportAccessAuditApiV1UsersAuditExportGet200Response() {
-  return null;
-}
-
-export function getExportAccessAuditApiV1UsersAuditExportGet422Response() {
-  return {
-    detail: (() => {
-      const arrayMin = 1;
-      const arrayMax = MAX_ARRAY_LENGTH;
-      const safeMin = Math.min(arrayMin, arrayMax);
-      return [
-        ...new Array(faker.number.int({ min: safeMin, max: arrayMax })).keys(),
-      ].map((_) => ({
-        ctx: {},
-        input: null,
-        loc: (() => {
-          const arrayMin = 1;
-          const arrayMax = MAX_ARRAY_LENGTH;
-          const safeMin = Math.min(arrayMin, arrayMax);
-          return [
-            ...new Array(
-              faker.number.int({ min: safeMin, max: arrayMax }),
-            ).keys(),
-          ].map((_) =>
-            faker.helpers.arrayElement([
-              faker.lorem.words(),
-              faker.number.int(),
-            ]),
-          );
-        })(),
-        msg: faker.lorem.words(),
-        type: faker.lorem.words(),
-      }));
-    })(),
-  };
-}
-
 export function getMeApiV1UsersMeGet200Response() {
   return {
     about: faker.helpers.arrayElement([faker.lorem.words(), null]),
@@ -11790,11 +11078,6 @@ export function getMeApiV1UsersMeGet200Response() {
       null,
     ]),
     course: faker.helpers.arrayElement([faker.lorem.words(), null]),
-    cover_url: faker.helpers.arrayElement([faker.lorem.words(), null]),
-    cover_url_optimized: faker.helpers.arrayElement([
-      faker.lorem.words(),
-      null,
-    ]),
     created_at: faker.helpers.arrayElement([
       faker.date.anytime().toISOString(),
       null,
@@ -11967,11 +11250,6 @@ export function getUpdateMeApiV1UsersMePut200Response() {
       null,
     ]),
     course: faker.helpers.arrayElement([faker.lorem.words(), null]),
-    cover_url: faker.helpers.arrayElement([faker.lorem.words(), null]),
-    cover_url_optimized: faker.helpers.arrayElement([
-      faker.lorem.words(),
-      null,
-    ]),
     created_at: faker.helpers.arrayElement([
       faker.date.anytime().toISOString(),
       null,
@@ -12177,11 +11455,6 @@ export function getDeleteAvatarApiV1UsersMeAvatarDelete200Response() {
       null,
     ]),
     course: faker.helpers.arrayElement([faker.lorem.words(), null]),
-    cover_url: faker.helpers.arrayElement([faker.lorem.words(), null]),
-    cover_url_optimized: faker.helpers.arrayElement([
-      faker.lorem.words(),
-      null,
-    ]),
     created_at: faker.helpers.arrayElement([
       faker.date.anytime().toISOString(),
       null,
@@ -12354,11 +11627,6 @@ export function getUploadAvatarApiV1UsersMeAvatarPost200Response() {
       null,
     ]),
     course: faker.helpers.arrayElement([faker.lorem.words(), null]),
-    cover_url: faker.helpers.arrayElement([faker.lorem.words(), null]),
-    cover_url_optimized: faker.helpers.arrayElement([
-      faker.lorem.words(),
-      null,
-    ]),
     created_at: faker.helpers.arrayElement([
       faker.date.anytime().toISOString(),
       null,
@@ -12554,393 +11822,6 @@ export function getUploadAvatarApiV1UsersMeAvatarPost422Response() {
   };
 }
 
-export function getDeleteCoverApiV1UsersMeCoverDelete200Response() {
-  return {
-    about: faker.helpers.arrayElement([faker.lorem.words(), null]),
-    achievements: faker.helpers.arrayElement([faker.lorem.words(), null]),
-    avatar_url: faker.helpers.arrayElement([faker.lorem.words(), null]),
-    avatar_url_optimized: faker.helpers.arrayElement([
-      faker.lorem.words(),
-      null,
-    ]),
-    course: faker.helpers.arrayElement([faker.lorem.words(), null]),
-    cover_url: faker.helpers.arrayElement([faker.lorem.words(), null]),
-    cover_url_optimized: faker.helpers.arrayElement([
-      faker.lorem.words(),
-      null,
-    ]),
-    created_at: faker.helpers.arrayElement([
-      faker.date.anytime().toISOString(),
-      null,
-    ]),
-    dnd_enabled: faker.datatype.boolean(),
-    dnd_end: faker.helpers.arrayElement([
-      new Date().toISOString().substring(11, 16),
-      null,
-    ]),
-    dnd_start: faker.helpers.arrayElement([
-      new Date().toISOString().substring(11, 16),
-      null,
-    ]),
-    education_level: faker.helpers.arrayElement([faker.lorem.words(), null]),
-    education_path: faker.helpers.arrayElement([
-      {
-        course: faker.helpers.arrayElement([
-          faker.string.alpha({ length: { min: 0, max: 64 } }),
-          null,
-        ]),
-        education_level: faker.helpers.arrayElement([
-          faker.string.alpha({ length: { min: 0, max: 128 } }),
-          null,
-        ]),
-        institute: faker.helpers.arrayElement([
-          faker.string.alpha({ length: { min: 0, max: 512 } }),
-          null,
-        ]),
-        program: faker.helpers.arrayElement([
-          faker.string.alpha({ length: { min: 0, max: 512 } }),
-          null,
-        ]),
-        record_book_number: faker.helpers.arrayElement([
-          faker.string.alpha({ length: { min: 0, max: 64 } }),
-          null,
-        ]),
-        track: faker.helpers.arrayElement([
-          faker.string.alpha({ length: { min: 0, max: 256 } }),
-          null,
-        ]),
-      },
-      null,
-    ]),
-    email: faker.internet.email(),
-    email_mfa_enabled_at: faker.helpers.arrayElement([
-      faker.date.anytime().toISOString(),
-      null,
-    ]),
-    email_verified_at: faker.helpers.arrayElement([
-      faker.date.anytime().toISOString(),
-      null,
-    ]),
-    full_name: faker.helpers.arrayElement([faker.lorem.words(), null]),
-    group_id: faker.helpers.arrayElement([faker.string.uuid(), null]),
-    id: faker.string.uuid(),
-    institute: faker.helpers.arrayElement([faker.lorem.words(), null]),
-    is_active: faker.datatype.boolean(),
-    mfa_default_method: faker.helpers.arrayElement([
-      faker.helpers.arrayElement(["totp", "email_otp"]),
-      null,
-    ]),
-    mfa_last_verified_at: faker.helpers.arrayElement([
-      faker.date.anytime().toISOString(),
-      null,
-    ]),
-    mfa_required: faker.datatype.boolean(),
-    pending_email: faker.helpers.arrayElement([faker.internet.email(), null]),
-    position: faker.helpers.arrayElement([faker.lorem.words(), null]),
-    preferences: faker.helpers.arrayElement([
-      {
-        created_at: faker.helpers.arrayElement([
-          faker.date.anytime().toISOString(),
-          null,
-        ]),
-        dnd_enabled: faker.helpers.arrayElement([
-          faker.datatype.boolean(),
-          null,
-        ]),
-        dnd_end: faker.helpers.arrayElement([
-          new Date().toISOString().substring(11, 16),
-          null,
-        ]),
-        dnd_start: faker.helpers.arrayElement([
-          new Date().toISOString().substring(11, 16),
-          null,
-        ]),
-        timezone: faker.helpers.arrayElement([
-          faker.string.alpha({ length: { min: 0, max: 64 } }),
-          null,
-        ]),
-      },
-      null,
-    ]),
-    profile_department: faker.helpers.arrayElement([faker.lorem.words(), null]),
-    profile_detail: faker.helpers.arrayElement([
-      {
-        about: faker.helpers.arrayElement([
-          faker.string.alpha({ length: { min: 0, max: 4096 } }),
-          null,
-        ]),
-        achievements: faker.helpers.arrayElement([
-          faker.string.alpha({ length: { min: 0, max: 2048 } }),
-          null,
-        ]),
-        department: faker.helpers.arrayElement([
-          faker.string.alpha({ length: { min: 0, max: 256 } }),
-          null,
-        ]),
-        position: faker.helpers.arrayElement([
-          faker.string.alpha({ length: { min: 0, max: 256 } }),
-          null,
-        ]),
-        status: faker.helpers.arrayElement([
-          faker.string.alpha({ length: { min: 0, max: 256 } }),
-          null,
-        ]),
-        telegram: faker.helpers.arrayElement([
-          faker.string.alpha({ length: { min: 0, max: 128 } }),
-          null,
-        ]),
-      },
-      null,
-    ]),
-    profile_status: faker.helpers.arrayElement([faker.lorem.words(), null]),
-    program: faker.helpers.arrayElement([faker.lorem.words(), null]),
-    record_book_number: faker.helpers.arrayElement([faker.lorem.words(), null]),
-    recovery_codes_left: faker.number.int(),
-    role: faker.helpers.arrayElement([
-      "student",
-      "teacher",
-      "admin",
-      "superuser",
-      "anonymous",
-    ]),
-    telegram: faker.helpers.arrayElement([faker.lorem.words(), null]),
-    timezone: faker.helpers.arrayElement([faker.lorem.words(), null]),
-    totp_enrollments: (() => {
-      const arrayMin = 1;
-      const arrayMax = MAX_ARRAY_LENGTH;
-      const safeMin = Math.min(arrayMin, arrayMax);
-      return [
-        ...new Array(faker.number.int({ min: safeMin, max: arrayMax })).keys(),
-      ].map((_) => ({
-        confirmed_at: faker.helpers.arrayElement([
-          faker.date.anytime().toISOString(),
-          null,
-        ]),
-        created_at: faker.date.anytime().toISOString(),
-        id: faker.string.uuid(),
-        is_active: faker.datatype.boolean(),
-        label: faker.helpers.arrayElement([faker.lorem.words(), null]),
-        revoked_at: faker.helpers.arrayElement([
-          faker.date.anytime().toISOString(),
-          null,
-        ]),
-        user_id: faker.string.uuid(),
-      }));
-    })(),
-    track: faker.helpers.arrayElement([faker.lorem.words(), null]),
-  };
-}
-
-export function getUploadCoverApiV1UsersMeCoverPost200Response() {
-  return {
-    about: faker.helpers.arrayElement([faker.lorem.words(), null]),
-    achievements: faker.helpers.arrayElement([faker.lorem.words(), null]),
-    avatar_url: faker.helpers.arrayElement([faker.lorem.words(), null]),
-    avatar_url_optimized: faker.helpers.arrayElement([
-      faker.lorem.words(),
-      null,
-    ]),
-    course: faker.helpers.arrayElement([faker.lorem.words(), null]),
-    cover_url: faker.helpers.arrayElement([faker.lorem.words(), null]),
-    cover_url_optimized: faker.helpers.arrayElement([
-      faker.lorem.words(),
-      null,
-    ]),
-    created_at: faker.helpers.arrayElement([
-      faker.date.anytime().toISOString(),
-      null,
-    ]),
-    dnd_enabled: faker.datatype.boolean(),
-    dnd_end: faker.helpers.arrayElement([
-      new Date().toISOString().substring(11, 16),
-      null,
-    ]),
-    dnd_start: faker.helpers.arrayElement([
-      new Date().toISOString().substring(11, 16),
-      null,
-    ]),
-    education_level: faker.helpers.arrayElement([faker.lorem.words(), null]),
-    education_path: faker.helpers.arrayElement([
-      {
-        course: faker.helpers.arrayElement([
-          faker.string.alpha({ length: { min: 0, max: 64 } }),
-          null,
-        ]),
-        education_level: faker.helpers.arrayElement([
-          faker.string.alpha({ length: { min: 0, max: 128 } }),
-          null,
-        ]),
-        institute: faker.helpers.arrayElement([
-          faker.string.alpha({ length: { min: 0, max: 512 } }),
-          null,
-        ]),
-        program: faker.helpers.arrayElement([
-          faker.string.alpha({ length: { min: 0, max: 512 } }),
-          null,
-        ]),
-        record_book_number: faker.helpers.arrayElement([
-          faker.string.alpha({ length: { min: 0, max: 64 } }),
-          null,
-        ]),
-        track: faker.helpers.arrayElement([
-          faker.string.alpha({ length: { min: 0, max: 256 } }),
-          null,
-        ]),
-      },
-      null,
-    ]),
-    email: faker.internet.email(),
-    email_mfa_enabled_at: faker.helpers.arrayElement([
-      faker.date.anytime().toISOString(),
-      null,
-    ]),
-    email_verified_at: faker.helpers.arrayElement([
-      faker.date.anytime().toISOString(),
-      null,
-    ]),
-    full_name: faker.helpers.arrayElement([faker.lorem.words(), null]),
-    group_id: faker.helpers.arrayElement([faker.string.uuid(), null]),
-    id: faker.string.uuid(),
-    institute: faker.helpers.arrayElement([faker.lorem.words(), null]),
-    is_active: faker.datatype.boolean(),
-    mfa_default_method: faker.helpers.arrayElement([
-      faker.helpers.arrayElement(["totp", "email_otp"]),
-      null,
-    ]),
-    mfa_last_verified_at: faker.helpers.arrayElement([
-      faker.date.anytime().toISOString(),
-      null,
-    ]),
-    mfa_required: faker.datatype.boolean(),
-    pending_email: faker.helpers.arrayElement([faker.internet.email(), null]),
-    position: faker.helpers.arrayElement([faker.lorem.words(), null]),
-    preferences: faker.helpers.arrayElement([
-      {
-        created_at: faker.helpers.arrayElement([
-          faker.date.anytime().toISOString(),
-          null,
-        ]),
-        dnd_enabled: faker.helpers.arrayElement([
-          faker.datatype.boolean(),
-          null,
-        ]),
-        dnd_end: faker.helpers.arrayElement([
-          new Date().toISOString().substring(11, 16),
-          null,
-        ]),
-        dnd_start: faker.helpers.arrayElement([
-          new Date().toISOString().substring(11, 16),
-          null,
-        ]),
-        timezone: faker.helpers.arrayElement([
-          faker.string.alpha({ length: { min: 0, max: 64 } }),
-          null,
-        ]),
-      },
-      null,
-    ]),
-    profile_department: faker.helpers.arrayElement([faker.lorem.words(), null]),
-    profile_detail: faker.helpers.arrayElement([
-      {
-        about: faker.helpers.arrayElement([
-          faker.string.alpha({ length: { min: 0, max: 4096 } }),
-          null,
-        ]),
-        achievements: faker.helpers.arrayElement([
-          faker.string.alpha({ length: { min: 0, max: 2048 } }),
-          null,
-        ]),
-        department: faker.helpers.arrayElement([
-          faker.string.alpha({ length: { min: 0, max: 256 } }),
-          null,
-        ]),
-        position: faker.helpers.arrayElement([
-          faker.string.alpha({ length: { min: 0, max: 256 } }),
-          null,
-        ]),
-        status: faker.helpers.arrayElement([
-          faker.string.alpha({ length: { min: 0, max: 256 } }),
-          null,
-        ]),
-        telegram: faker.helpers.arrayElement([
-          faker.string.alpha({ length: { min: 0, max: 128 } }),
-          null,
-        ]),
-      },
-      null,
-    ]),
-    profile_status: faker.helpers.arrayElement([faker.lorem.words(), null]),
-    program: faker.helpers.arrayElement([faker.lorem.words(), null]),
-    record_book_number: faker.helpers.arrayElement([faker.lorem.words(), null]),
-    recovery_codes_left: faker.number.int(),
-    role: faker.helpers.arrayElement([
-      "student",
-      "teacher",
-      "admin",
-      "superuser",
-      "anonymous",
-    ]),
-    telegram: faker.helpers.arrayElement([faker.lorem.words(), null]),
-    timezone: faker.helpers.arrayElement([faker.lorem.words(), null]),
-    totp_enrollments: (() => {
-      const arrayMin = 1;
-      const arrayMax = MAX_ARRAY_LENGTH;
-      const safeMin = Math.min(arrayMin, arrayMax);
-      return [
-        ...new Array(faker.number.int({ min: safeMin, max: arrayMax })).keys(),
-      ].map((_) => ({
-        confirmed_at: faker.helpers.arrayElement([
-          faker.date.anytime().toISOString(),
-          null,
-        ]),
-        created_at: faker.date.anytime().toISOString(),
-        id: faker.string.uuid(),
-        is_active: faker.datatype.boolean(),
-        label: faker.helpers.arrayElement([faker.lorem.words(), null]),
-        revoked_at: faker.helpers.arrayElement([
-          faker.date.anytime().toISOString(),
-          null,
-        ]),
-        user_id: faker.string.uuid(),
-      }));
-    })(),
-    track: faker.helpers.arrayElement([faker.lorem.words(), null]),
-  };
-}
-
-export function getUploadCoverApiV1UsersMeCoverPost422Response() {
-  return {
-    detail: (() => {
-      const arrayMin = 1;
-      const arrayMax = MAX_ARRAY_LENGTH;
-      const safeMin = Math.min(arrayMin, arrayMax);
-      return [
-        ...new Array(faker.number.int({ min: safeMin, max: arrayMax })).keys(),
-      ].map((_) => ({
-        ctx: {},
-        input: null,
-        loc: (() => {
-          const arrayMin = 1;
-          const arrayMax = MAX_ARRAY_LENGTH;
-          const safeMin = Math.min(arrayMin, arrayMax);
-          return [
-            ...new Array(
-              faker.number.int({ min: safeMin, max: arrayMax }),
-            ).keys(),
-          ].map((_) =>
-            faker.helpers.arrayElement([
-              faker.lorem.words(),
-              faker.number.int(),
-            ]),
-          );
-        })(),
-        msg: faker.lorem.words(),
-        type: faker.lorem.words(),
-      }));
-    })(),
-  };
-}
-
 export function getDeleteCurrentUserAccountApiV1UsersMeDeletePost200Response() {
   return {
     anonymized_email: faker.internet.email(),
@@ -12991,11 +11872,6 @@ export function getChangeEmailApiV1UsersMeEmailPost200Response() {
       null,
     ]),
     course: faker.helpers.arrayElement([faker.lorem.words(), null]),
-    cover_url: faker.helpers.arrayElement([faker.lorem.words(), null]),
-    cover_url_optimized: faker.helpers.arrayElement([
-      faker.lorem.words(),
-      null,
-    ]),
     created_at: faker.helpers.arrayElement([
       faker.date.anytime().toISOString(),
       null,
@@ -13201,11 +12077,6 @@ export function getVerifyEmailChangeApiV1UsersMeEmailConfirmPost200Response() {
       null,
     ]),
     course: faker.helpers.arrayElement([faker.lorem.words(), null]),
-    cover_url: faker.helpers.arrayElement([faker.lorem.words(), null]),
-    cover_url_optimized: faker.helpers.arrayElement([
-      faker.lorem.words(),
-      null,
-    ]),
     created_at: faker.helpers.arrayElement([
       faker.date.anytime().toISOString(),
       null,
@@ -13527,11 +12398,6 @@ export function getUpdateUserAdminApiV1UsersUserIdPatch200Response() {
       null,
     ]),
     course: faker.helpers.arrayElement([faker.lorem.words(), null]),
-    cover_url: faker.helpers.arrayElement([faker.lorem.words(), null]),
-    cover_url_optimized: faker.helpers.arrayElement([
-      faker.lorem.words(),
-      null,
-    ]),
     created_at: faker.helpers.arrayElement([
       faker.date.anytime().toISOString(),
       null,

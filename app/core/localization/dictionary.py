@@ -851,14 +851,6 @@ TRANSLATIONS: Mapping[str, Mapping[str, str]] = {
         "ru": "Не удалось отправить тестовое уведомление",
         "en": "Failed to send the test notification",
     },
-    "notifications.push.broadcast_failure": {
-        "ru": "Не удалось отправить уведомления",
-        "en": "Failed to deliver notifications",
-    },
-    "notifications.push.disable_user.description": {
-        "ru": "ID пользователя, для которого нужно отключить push",
-        "en": "User ID for which push notifications should be disabled",
-    },
     "notifications.push.validation.endpoint_required": {
         "ru": "Endpoint обязателен",
         "en": "Endpoint is required",
@@ -874,42 +866,6 @@ TRANSLATIONS: Mapping[str, Mapping[str, str]] = {
     "notifications.push.validation.keys_p256dh_required": {
         "ru": "keys.p256dh не может быть пустым",
         "en": "keys.p256dh must not be empty",
-    },
-    "schedule.ics.calendar_name": {
-        "ru": "Расписание {group}",
-        "en": "Schedule for {group}",
-    },
-    "schedule.ics.calendar_name_generic": {
-        "ru": "Расписание",
-        "en": "Schedule",
-    },
-    "schedule.ics.prodid": {
-        "ru": "-//University Ecosystem//Schedule//RU",
-        "en": "-//University Ecosystem//Schedule//EN",
-    },
-    "schedule.ics.lesson_default_subject": {
-        "ru": "Занятие",
-        "en": "Lesson",
-    },
-    "schedule.ics.description.lesson_type": {
-        "ru": "Тип занятия: {lesson_type}",
-        "en": "Lesson type: {lesson_type}",
-    },
-    "schedule.ics.description.teacher": {
-        "ru": "Преподаватель: {teacher}",
-        "en": "Teacher: {teacher}",
-    },
-    "schedule.ics.description.room": {
-        "ru": "Аудитория: {room}",
-        "en": "Room: {room}",
-    },
-    "schedule.ics.description.parity_odd": {
-        "ru": "Нечётные недели",
-        "en": "Odd weeks",
-    },
-    "schedule.ics.description.parity_even": {
-        "ru": "Чётные недели",
-        "en": "Even weeks",
     },
     "schedule.lesson.type.lecture": {
         "ru": "Лекция",
@@ -940,23 +896,12 @@ TRANSLATIONS: Mapping[str, Mapping[str, str]] = {
         "en": "Lecture",
     },
     "schedule.weekday.monday": {"ru": "Понедельник", "en": "Monday"},
-    "schedule.weekday.monday_short": {"ru": "пн", "en": "mon"},
     "schedule.weekday.tuesday": {"ru": "Вторник", "en": "Tuesday"},
-    "schedule.weekday.tuesday_short": {"ru": "вт", "en": "tue"},
     "schedule.weekday.wednesday": {"ru": "Среда", "en": "Wednesday"},
-    "schedule.weekday.wednesday_short": {"ru": "ср", "en": "wed"},
     "schedule.weekday.thursday": {"ru": "Четверг", "en": "Thursday"},
-    "schedule.weekday.thursday_short": {"ru": "чт", "en": "thu"},
     "schedule.weekday.friday": {"ru": "Пятница", "en": "Friday"},
-    "schedule.weekday.friday_short": {"ru": "пт", "en": "fri"},
     "schedule.weekday.saturday": {"ru": "Суббота", "en": "Saturday"},
-    "schedule.weekday.saturday_short": {"ru": "сб", "en": "sat"},
     "schedule.weekday.sunday": {"ru": "Воскресенье", "en": "Sunday"},
-    "schedule.weekday.sunday_short": {"ru": "вс", "en": "sun"},
-    "schedule.query.group_id_description": {
-        "ru": "Идентификатор группы",
-        "en": "Group identifier",
-    },
     "validation.dnd.times_required": {
         "ru": 'Укажите время начала и окончания режима "Не беспокоить"',
         "en": 'Provide both start and end times for "Do Not Disturb" mode',
@@ -1028,6 +973,10 @@ TRANSLATIONS: Mapping[str, Mapping[str, str]] = {
     "errors.dlq.not_replayable": {
         "ru": "Событие нельзя повторить: его одноразовые данные уже уничтожены",
         "en": "This event cannot be replayed: its one-time data was already destroyed",
+    },
+    "errors.dlq.publish_failed": {
+        "ru": "Не удалось отправить задание из очереди повторно",
+        "en": "Failed to publish the dead letter job for retry",
     },
     "success.dlq.retry_queued": {
         "ru": "Задание {job_id} поставлено в очередь на повтор",

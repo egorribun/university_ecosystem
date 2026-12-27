@@ -42,8 +42,6 @@ const stories = [
     published_at: "2026-10-01T00:00:00.000Z",
     short_text: "Public preview",
     title: "Public story",
-    cover_url: null,
-    cover_url_optimized: null,
     cta_url: null,
   },
 ]

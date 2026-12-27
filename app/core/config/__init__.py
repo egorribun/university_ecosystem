@@ -304,8 +304,6 @@ class Settings(
             raise ValueError("CWV_FRONTEND_IMAGE_DIGEST must be an immutable digest")
         if self.cwv_deployment_run_id < 1 or self.cwv_deployment_run_attempt < 1:
             raise ValueError("CWV deployment workflow run binding is required")
-        if self.cwv_deployed_at is None or self.cwv_deployed_at.tzinfo is None:
-            raise ValueError("CWV_DEPLOYED_AT must be a timezone-aware timestamp")
         if not 60 <= self.cwv_envelope_ttl_seconds <= 600:
             raise ValueError("CWV_ENVELOPE_TTL_SECONDS must be between 60 and 600")
         if not 3 <= self.cwv_retention_days <= 30:
@@ -359,20 +357,6 @@ class Settings(
             raise ValueError("CWV manual tester cohort must contain 25 to 50 users")
         if len(canonical_testers) != len(testers):
             raise ValueError("CWV manual tester cohort must contain unique UUIDs")
-        expected_workflow = (
-            f"{self.cwv_export_oidc_repository}/.github/workflows/"
-            "cwv-field-certification.yml@refs/heads/main"
-        )
-        if (
-            not self.cwv_export_oidc_enabled
-            or not self.cwv_export_oidc_repository
-            or self.cwv_export_oidc_workflow_ref != expected_workflow
-            or re.fullmatch(
-                r"repo:[^:]+:environment:staging", self.cwv_export_oidc_subject
-            )
-            is None
-        ):
-            raise ValueError("CWV exporter GitHub OIDC policy is incomplete")
         return self
 
     # Peer guard. Keep it after the pre-existing Settings validators:

@@ -6,9 +6,9 @@ The FastAPI application publishes semantic API version `1.1.1`. This API contrac
 surface is mounted under `/api/v1`; health, WebSocket, and well-known
 discovery endpoints intentionally use infrastructure-specific root paths. The
 backend GraphQL endpoint is excluded from the MVP and is not a FastAPI route;
-see [ADR-046](adr/ADR-046-codebase-consolidation-audit.md). The Go
-file-processor GraphQL runtime is a separate service. Interactive documentation
-and `/api/openapi.json` are available only in development-like environments.
+see [ADR-046](adr/ADR-046-codebase-consolidation-audit.md). Interactive
+documentation and `/api/openapi.json` are available only in development-like
+environments.
 
 The implementation lives in
 [`app/main.py`](../app/main.py), while the version and prefix constants are
@@ -76,6 +76,13 @@ do not reuse a server-side cached payload, and send `Cache-Control: private,
 no-store`. Conditional 304 responses are based on the freshly derived payload;
 overflow is checked before returning a legacy 304. This contract describes the
 source change, not a claim that deployed clients have already migrated.
+
+## v1 route removal: semantic search (2026-12-26)
+
+The owner decided to remove semantic search. `GET /api/v1/news/search/semantic`
+and `GET /api/v1/events/search/semantic` no longer exist. The frontend never
+called them. `GET /api/v1/search` and the `search` parameter of
+`GET /api/v1/events` stay. This exception is specific to these two routes.
 
 ## Enforcement
 
@@ -167,3 +174,28 @@ calls them must treat that as the integration being unavailable. The user fields
 `spotify_connected`, `spotify_display_name` and `spotify_is_connected` are gone
 from the user responses; a client treats a missing field as not connected. This
 exception does not authorize other breaking v1 changes.
+
+## One-time v1 removal exception: unused operations (2026-12-26)
+
+The owner decided to remove operations of the existing v1 API that the site never
+calls, together with the code only they used. A removed operation is no longer
+served and no replacement is offered. Its old address is answered like any other
+request without an operation of its own: HTTP 404 or 405, or, for
+`/schedule/ics`, which now falls under `/schedule/{id}`, an authentication or
+validation error. Removed:
+
+- `GET /api/v1/admin/audit/time-travel` (also without the `/api/v1` prefix).
+- `GET /api/v1/schedule/ics` (also without the `/api/v1` prefix). It is no
+  longer an anonymous read at the gateway.
+- `GET /api/v1/users/audit/export` (also without the `/api/v1` prefix).
+- `POST` and `DELETE /api/v1/users/me/cover` (also without the `/api/v1`
+  prefix). The user responses no longer carry `cover_url` and
+  `cover_url_optimized`: revision `202612260001` drops the column. Registration
+  and account creation no longer accept `cover_url`.
+- `POST /api/v1/push/broadcast` (also without the `/api/v1` prefix).
+  Release announcements stay at `POST /push/admin/releases`.
+- `POST /api/v1/push/admin/disable-user` (also without the `/api/v1` prefix).
+  The admin topic operations stay.
+
+This exception is limited to the operations listed here and does not authorize
+other breaking v1 changes.

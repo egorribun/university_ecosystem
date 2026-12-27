@@ -2,7 +2,7 @@
 
 The exceptions are deliberately exact: command-line tools invoked through
 config strings, a required peer dependency, generated outputs, and platform
-binaries. Knip follows the local axe-core rule catalog and CSS and MDX imports.
+binaries. Knip follows the local axe-core rule catalog and CSS imports.
 Vitest source tests and handwritten MSW fixtures stay in Knip's graph so new
 unused code is still reported.
 """
@@ -50,7 +50,7 @@ def test_vitest_source_tests_and_setup_keep_fixture_handlers_discoverable() -> N
     assert all(pattern in root_workspace["entry"] for pattern in source_test_globs)
     assert not any(".spec." in pattern for pattern in root_workspace["entry"])
     assert "wasm-sanitizer/tests/**/*.js" in root_workspace["entry"]
-    assert "src/**/*.{ts,tsx,css,mdx}" in root_workspace["project"]
+    assert "src/**/*.{ts,tsx,css}" in root_workspace["project"]
 
     # Vitest loads setupTests before every source test (Knip's Vitest plugin
     # adds it as an entry). That setup imports the handwritten handlers, which

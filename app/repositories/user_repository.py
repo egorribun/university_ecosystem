@@ -200,10 +200,11 @@ class UserRepository(BaseRepository[User, UserDTO, schemas.UserCreate, dict[str,
             .where(
                 # ``status`` is optional free text, so a bare ``!= 'deleted'``
                 # evaluates to NULL for profiles without one and drops them.
-                # Only anonymised accounts (status set to "deleted") are hidden.
-                # A user without a profile row yet has a NULL ``status`` from the
-                # outer join, so the NULL branch keeps it too.
+                # Only inactive anonymised accounts (status set to "deleted"
+                # and is_active false) are hidden. Active users, profile-less
+                # users, and profiles with a NULL status stay listed.
                 or_(
+                    User.is_active.is_(True),
                     UserProfile.status.is_(None),
                     UserProfile.status != "deleted",
                 )
@@ -461,7 +462,6 @@ class UserRepository(BaseRepository[User, UserDTO, schemas.UserCreate, dict[str,
         {
             "full_name",
             "avatar_url",
-            "cover_url",
             "about",
             "telegram",
             "profile_status",

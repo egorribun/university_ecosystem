@@ -14,10 +14,9 @@ _OWNER = UUID("0190d1c2-6c1a-7b3d-8e4f-1234567890ab")
 _FOREIGN_OWNER = UUID("0190d1c2-6c1a-7b3d-8e4f-abcdefabcdef")
 
 
-def _profile_key(owner_id: UUID, kind: str) -> str:
-    folder = "avatars" if kind == "avatar" else "covers"
-    filename = file_utils._gen_name(f"user_{owner_id}_{kind}", ".webp")
-    return f"{folder}/{filename}"
+def _profile_key(owner_id: UUID) -> str:
+    filename = file_utils._gen_name(f"user_{owner_id}_avatar", ".webp")
+    return f"avatars/{filename}"
 
 
 @pytest.mark.asyncio
@@ -27,7 +26,7 @@ async def test_s3_deletes_a_parsed_current_owner_key_without_network(
     storage = S3Storage(
         bucket="profile-media", base_url="https://media.example.test/static"
     )
-    file_url = f"{storage.base_url}/{_profile_key(_OWNER, 'avatar')}"
+    file_url = f"{storage.base_url}/{_profile_key(_OWNER)}"
     delete = AsyncMock()
     monkeypatch.setattr(file_utils, "_get_storage_backend", lambda: storage)
     monkeypatch.setattr(user_logic, "delete_static_file", delete)
@@ -47,7 +46,7 @@ async def test_s3_preserves_a_parsed_foreign_owner_key(
     storage = S3Storage(
         bucket="profile-media", base_url="https://media.example.test/static"
     )
-    file_url = f"{storage.base_url}/{_profile_key(_FOREIGN_OWNER, 'avatar')}"
+    file_url = f"{storage.base_url}/{_profile_key(_FOREIGN_OWNER)}"
     delete = AsyncMock()
     monkeypatch.setattr(file_utils, "_get_storage_backend", lambda: storage)
     monkeypatch.setattr(user_logic, "delete_static_file", delete)
@@ -68,7 +67,7 @@ async def test_an_owned_file_name_outside_its_folder_is_preserved(
     storage = S3Storage(
         bucket="profile-media", base_url="https://media.example.test/static"
     )
-    name = _profile_key(_OWNER, "avatar").split("/", maxsplit=1)[1]
+    name = _profile_key(_OWNER).split("/", maxsplit=1)[1]
     delete = AsyncMock()
     monkeypatch.setattr(file_utils, "_get_storage_backend", lambda: storage)
     monkeypatch.setattr(user_logic, "delete_static_file", delete)
@@ -84,11 +83,11 @@ async def test_an_owned_file_name_outside_its_folder_is_preserved(
 
 
 @pytest.mark.asyncio
-async def test_current_owner_avatar_is_preserved_when_requested_as_cover(
+async def test_current_owner_avatar_is_preserved_for_an_unknown_media_kind(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     storage = StaticFSStorage(tmp_path, base_url="/static")
-    key = _profile_key(_OWNER, "avatar")
+    key = _profile_key(_OWNER)
     target = tmp_path / key
     target.parent.mkdir(parents=True)
     target.write_bytes(b"profile image")
@@ -111,7 +110,7 @@ async def test_unknown_backend_cannot_authorize_profile_media_deletion(
     monkeypatch.setattr(user_logic, "delete_static_file", delete)
 
     deleted = await user_logic.delete_owned_profile_media(
-        f"/static/{_profile_key(_OWNER, 'avatar')}",
+        f"/static/{_profile_key(_OWNER)}",
         owner_id=_OWNER,
         media_kind="avatar",
     )
@@ -125,13 +124,13 @@ async def test_static_filesystem_deletes_the_exact_owned_key(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     storage = StaticFSStorage(tmp_path, base_url="/static")
-    key = _profile_key(_OWNER, "cover")
+    key = _profile_key(_OWNER)
     file_url = await storage.save_file(key, b"profile image")
     target = tmp_path / key
     monkeypatch.setattr(file_utils, "_get_storage_backend", lambda: storage)
 
     deleted = await user_logic.delete_owned_profile_media(
-        file_url, owner_id=_OWNER, media_kind="cover"
+        file_url, owner_id=_OWNER, media_kind="avatar"
     )
 
     assert deleted is True
@@ -145,7 +144,7 @@ async def test_s3_rejects_traversal_and_non_exact_keys_before_delete(
     storage = S3Storage(
         bucket="profile-media", base_url="https://media.example.test/static"
     )
-    filename = _profile_key(_OWNER, "avatar").split("/", maxsplit=1)[1]
+    filename = _profile_key(_OWNER).split("/", maxsplit=1)[1]
     urls = (
         f"{storage.base_url}/avatars/../avatars/{filename}",
         f"{storage.base_url}/avatars//{filename}",
@@ -173,7 +172,7 @@ async def test_static_filesystem_preserves_a_traversal_alias(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     storage = StaticFSStorage(tmp_path, base_url="/static")
-    key = _profile_key(_OWNER, "avatar")
+    key = _profile_key(_OWNER)
     target = tmp_path / key
     target.parent.mkdir(parents=True)
     target.write_bytes(b"profile image")
@@ -194,7 +193,7 @@ async def test_unsupported_profile_media_kind_fails_closed_and_preserves_file(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     storage = StaticFSStorage(tmp_path, base_url="/static")
-    key = _profile_key(_OWNER, "avatar")
+    key = _profile_key(_OWNER)
     target = tmp_path / key
     target.parent.mkdir(parents=True)
     target.write_bytes(b"profile image")

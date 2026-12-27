@@ -112,7 +112,6 @@ def mock_user():
     # Setup profile mock
     user.profile = MagicMock()
     user.profile.avatar_url = None
-    user.profile.cover_url = None
     user.profile.full_name = "Test User"
     user.profile.about = None
     user.profile.telegram = None
@@ -175,22 +174,6 @@ async def test_delete_avatar_without_existing(service, mock_db, mock_user):
         await service.delete_avatar(mock_user)
 
     mock_delete.assert_not_called()
-
-
-@pytest.mark.asyncio
-async def test_delete_cover_with_existing(service, mock_db, mock_user):
-    """Test delete_cover when user has cover."""
-    cover_url = f"/static/covers/user_{mock_user.id}_cover_{'b' * 32}.jpg"
-    mock_user.profile.cover_url = cover_url
-    service.repo._get_orm.return_value = mock_user
-    service.repo._to_dto.return_value = mock_user
-
-    with patch("app.services.user.media_service.delete_static_file") as mock_delete:
-        await service.delete_cover(mock_user)
-
-    mock_delete.assert_called_once_with(
-        cover_url, owner_id=mock_user.id, media_kind="cover"
-    )
 
 
 # ... (skipping unchanged parts) ...

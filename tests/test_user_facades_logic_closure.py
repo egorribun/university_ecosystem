@@ -61,9 +61,7 @@ async def test_user_service_delegates_admin_media_and_registration_calls():
     service.compliance_service.register_user = AsyncMock(return_value="registered")
     service.compliance_service.create_user = AsyncMock(return_value="created")
     service.media_service.delete_avatar = AsyncMock(return_value="avatar-deleted")
-    service.media_service.delete_cover = AsyncMock(return_value="cover-deleted")
     service.media_service.upload_avatar = AsyncMock(return_value="avatar-uploaded")
-    service.media_service.upload_cover = AsyncMock(return_value="cover-uploaded")
 
     user_id = uuid4()
     assert await service.get_users(request, current_user, data) == ["listed"]
@@ -75,12 +73,10 @@ async def test_user_service_delegates_admin_media_and_registration_calls():
         "deleted": True
     }
     assert await service.delete_avatar(current_user) == "avatar-deleted"
-    assert await service.delete_cover(current_user) == "cover-deleted"
     assert await service.export_user_data(current_user, request) == "export"
     assert await service.register_user(data) == "registered"
     assert await service.create_user(data, request, current_user) == "created"
     assert await service.upload_avatar(current_user, file) == "avatar-uploaded"
-    assert await service.upload_cover(current_user, file) == "cover-uploaded"
 
     service.profile_service.get_users.assert_awaited_once_with(
         request, current_user, data
@@ -99,9 +95,7 @@ async def test_user_service_delegates_admin_media_and_registration_calls():
         data, request, current_user
     )
     service.media_service.delete_avatar.assert_awaited_once_with(current_user)
-    service.media_service.delete_cover.assert_awaited_once_with(current_user)
     service.media_service.upload_avatar.assert_awaited_once_with(current_user, file)
-    service.media_service.upload_cover.assert_awaited_once_with(current_user, file)
 
 
 def test_update_user_attributes_creates_all_nested_relations_and_handles_direct_fields():
@@ -180,7 +174,6 @@ async def test_anonymize_user_data_clears_relations_without_storage_io():
         mfa_last_verified_at=object(),
         profile=SimpleNamespace(
             avatar_url=f"/static/avatars/user_{user_id}_avatar_{'a' * 32}.png",
-            cover_url=f"/static/covers/user_{user_id}_cover_{'b' * 32}.png",
             full_name="User",
             about="About",
             telegram="@user",
@@ -263,7 +256,6 @@ async def test_anonymize_user_data_handles_profile_without_media_urls():
         mfa_last_verified_at=None,
         profile=SimpleNamespace(
             avatar_url=None,
-            cover_url=None,
             full_name="User",
             status="active",
         ),
@@ -280,7 +272,6 @@ async def test_anonymize_user_data_handles_profile_without_media_urls():
 _PROFILE_FIELDS = (
     "full_name",
     "avatar_url",
-    "cover_url",
     "about",
     "telegram",
     "status",

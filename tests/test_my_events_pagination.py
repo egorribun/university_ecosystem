@@ -35,7 +35,6 @@ from app.services.event_service import (
     _my_events_cursor_binding,
     _my_events_date_bounds,
 )
-from app.services.vector_service import VectorService
 from tests.conftest import call_injected
 
 # Attendance QR material is never asserted, so per-run random values keep the
@@ -101,9 +100,7 @@ async def test_my_events_pages_are_bounded_unique_and_user_scoped(
     await db_session.flush()
 
     repo = EventRepository(db_session)
-    service = EventService(
-        cast(Any, SimpleNamespace(events=repo)), cast(VectorService, None)
-    )
+    service = EventService(cast(Any, SimpleNamespace(events=repo)))
     select_statements: list[str] = []
 
     def capture_sql(
@@ -244,9 +241,7 @@ async def test_my_event_category_filters_match_serialized_locale_and_precede_lim
     await db_session.flush()
 
     repo = EventRepository(db_session)
-    service = EventService(
-        cast(Any, SimpleNamespace(events=repo)), cast(VectorService, None)
-    )
+    service = EventService(cast(Any, SimpleNamespace(events=repo)))
     with patch(
         "app.services.event_service.attendance_tokens.issue_token",
         side_effect=lambda attendance: f"qr-{attendance.user_id}",
@@ -336,7 +331,6 @@ async def test_my_event_date_filter_uses_campus_half_open_day_before_limit(
     await db_session.flush()
     service = EventService(
         cast(Any, SimpleNamespace(events=EventRepository(db_session))),
-        cast(VectorService, None),
     )
 
     with patch(
@@ -420,7 +414,6 @@ async def test_my_event_popular_and_upcoming_orders_have_stable_keyset_pages(
     await db_session.flush()
     service = EventService(
         cast(Any, SimpleNamespace(events=EventRepository(db_session))),
-        cast(VectorService, None),
     )
 
     with patch(
@@ -474,9 +467,7 @@ async def test_my_event_popular_and_upcoming_orders_have_stable_keyset_pages(
 
 def _empty_my_events_service() -> tuple[EventService, SimpleNamespace]:
     repository = SimpleNamespace(list_user_attended_events=AsyncMock())
-    service = EventService(
-        cast(Any, SimpleNamespace(events=repository)), cast(VectorService, None)
-    )
+    service = EventService(cast(Any, SimpleNamespace(events=repository)))
     return service, repository
 
 

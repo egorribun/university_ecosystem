@@ -669,11 +669,7 @@ def _staging_args() -> list[str]:
         "cwv.releaseSHA": "9d08136558b95d1182f889574f67b1b1d21abc9f",
         "cwv.frontendImageDigest": digest,
         "cwv.deploymentURL": "https://university.staging.example.org",
-        "cwv.deployedAt": "2026-08-26T00:00:00Z",
         "cwv.allowedOrigins[0]": "https://university.staging.example.org",
-        "cwv.exportOIDC.repository": "example/university-ecosystem",
-        "cwv.exportOIDC.workflowRef": "example/university-ecosystem/.github/workflows/cwv-field-certification.yml@refs/heads/main",
-        "cwv.exportOIDC.subject": "repo:example/university-ecosystem:environment:staging",
     }
     values["redis.metrics.passwordFileInitImage.tag"] = values["global.imageTag"]
     args: list[str] = []

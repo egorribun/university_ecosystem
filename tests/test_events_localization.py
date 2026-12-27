@@ -393,10 +393,9 @@ async def test_get_all_events_search_deterministic_order(db_session, user_factor
     # Now search - PostgreSQL has computed search_vector
     from app.repositories.unit_of_work import uow_from_session
     from app.services.event_service import EventService
-    from app.services.vector_service import VectorService
 
     uow = uow_from_session(db_session)
-    e_service = EventService(uow, VectorService(db_session))
+    e_service = EventService(uow)
 
     result_items = await e_service.get_events(
         search=shared_phrase, limit=10, is_active=None
@@ -511,7 +510,6 @@ async def _assert_search_count_parity(db_session, now, phrase, event_ids):
             event_type=event_type,
             location=location,
             is_active=active,
-            query_embedding=None,
             now=now,
             limit=len(event_ids) + 1,
         )
@@ -524,7 +522,6 @@ async def _assert_search_count_parity(db_session, now, phrase, event_ids):
             event_type=event_type,
             location=location,
             is_active=active,
-            query_embedding=None,
             now=now,
         )
         assert total == len(listed_ids) == len(expected_ids), case

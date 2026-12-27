@@ -44,9 +44,6 @@ import type {
   AttendApiV1EventsAttendancePostData,
   AttendApiV1EventsAttendancePostErrors,
   AttendApiV1EventsAttendancePostResponses,
-  BroadcastApiV1PushBroadcastPostData,
-  BroadcastApiV1PushBroadcastPostErrors,
-  BroadcastApiV1PushBroadcastPostResponses,
   ChangeEmailApiV1UsersMeEmailPostData,
   ChangeEmailApiV1UsersMeEmailPostErrors,
   ChangeEmailApiV1UsersMeEmailPostResponses,
@@ -98,9 +95,6 @@ import type {
   DeleteCommentApiV1NewsCommentsCommentIdDeleteData,
   DeleteCommentApiV1NewsCommentsCommentIdDeleteErrors,
   DeleteCommentApiV1NewsCommentsCommentIdDeleteResponses,
-  DeleteCoverApiV1UsersMeCoverDeleteData,
-  DeleteCoverApiV1UsersMeCoverDeleteErrors,
-  DeleteCoverApiV1UsersMeCoverDeleteResponses,
   DeleteCurrentUserAccountApiV1UsersMeDeletePostData,
   DeleteCurrentUserAccountApiV1UsersMeDeletePostErrors,
   DeleteCurrentUserAccountApiV1UsersMeDeletePostResponses,
@@ -137,24 +131,15 @@ import type {
   DisableEmailMfaEndpointApiV1AuthMfaEmailDeleteData,
   DisableEmailMfaEndpointApiV1AuthMfaEmailDeleteErrors,
   DisableEmailMfaEndpointApiV1AuthMfaEmailDeleteResponses,
-  DisableUserPushApiV1PushAdminDisableUserPostData,
-  DisableUserPushApiV1PushAdminDisableUserPostErrors,
-  DisableUserPushApiV1PushAdminDisableUserPostResponses,
   DownloadChatAttachmentApiV1ChatsChatIdAttachmentsFilenameGetData,
   DownloadChatAttachmentApiV1ChatsChatIdAttachmentsFilenameGetErrors,
   DownloadChatAttachmentApiV1ChatsChatIdAttachmentsFilenameGetResponses,
   DownloadEventFileApiV1EventsEventIdFilesFilenameGetData,
   DownloadEventFileApiV1EventsEventIdFilesFilenameGetErrors,
   DownloadEventFileApiV1EventsEventIdFilesFilenameGetResponses,
-  DownloadScheduleIcsApiV1ScheduleIcsGetData,
-  DownloadScheduleIcsApiV1ScheduleIcsGetErrors,
-  DownloadScheduleIcsApiV1ScheduleIcsGetResponses,
   EditMessageApiV1ChatsChatIdMessagesMessageIdPatchData,
   EditMessageApiV1ChatsChatIdMessagesMessageIdPatchErrors,
   EditMessageApiV1ChatsChatIdMessagesMessageIdPatchResponses,
-  ExportAccessAuditApiV1UsersAuditExportGetData,
-  ExportAccessAuditApiV1UsersAuditExportGetErrors,
-  ExportAccessAuditApiV1UsersAuditExportGetResponses,
   ExportCurrentUserDataApiV1UsersMeExportPostData,
   ExportCurrentUserDataApiV1UsersMeExportPostErrors,
   ExportCurrentUserDataApiV1UsersMeExportPostResponses,
@@ -221,12 +206,6 @@ import type {
   GetTeacherAccountsApiV1ScheduleTeacherAccountsGetData,
   GetTeacherAccountsApiV1ScheduleTeacherAccountsGetErrors,
   GetTeacherAccountsApiV1ScheduleTeacherAccountsGetResponses,
-  GetTimeTravelStateAdminAuditTimeTravelGetData,
-  GetTimeTravelStateAdminAuditTimeTravelGetErrors,
-  GetTimeTravelStateAdminAuditTimeTravelGetResponses,
-  GetTimeTravelStateApiV1AdminAuditTimeTravelGetData,
-  GetTimeTravelStateApiV1AdminAuditTimeTravelGetErrors,
-  GetTimeTravelStateApiV1AdminAuditTimeTravelGetResponses,
   GetUnlinkedTeachersApiV1ScheduleUnlinkedTeachersGetData,
   GetUnlinkedTeachersApiV1ScheduleUnlinkedTeachersGetErrors,
   GetUnlinkedTeachersApiV1ScheduleUnlinkedTeachersGetResponses,
@@ -362,12 +341,6 @@ import type {
   RevokeSessionApiV1AuthSessionsSessionIdDeleteData,
   RevokeSessionApiV1AuthSessionsSessionIdDeleteErrors,
   RevokeSessionApiV1AuthSessionsSessionIdDeleteResponses,
-  SemanticSearchApiV1EventsSearchSemanticGetData,
-  SemanticSearchApiV1EventsSearchSemanticGetErrors,
-  SemanticSearchApiV1EventsSearchSemanticGetResponses,
-  SemanticSearchApiV1NewsSearchSemanticGetData,
-  SemanticSearchApiV1NewsSearchSemanticGetErrors,
-  SemanticSearchApiV1NewsSearchSemanticGetResponses,
   SendMessageApiV1ChatsChatIdMessagesPostData,
   SendMessageApiV1ChatsChatIdMessagesPostErrors,
   SendMessageApiV1ChatsChatIdMessagesPostResponses,
@@ -428,9 +401,6 @@ import type {
   UploadAvatarApiV1UsersMeAvatarPostData,
   UploadAvatarApiV1UsersMeAvatarPostErrors,
   UploadAvatarApiV1UsersMeAvatarPostResponses,
-  UploadCoverApiV1UsersMeCoverPostData,
-  UploadCoverApiV1UsersMeCoverPostErrors,
-  UploadCoverApiV1UsersMeCoverPostResponses,
   UploadEventFileApiV1EventsEventIdUploadFilePostData,
   UploadEventFileApiV1EventsEventIdUploadFilePostErrors,
   UploadEventFileApiV1EventsEventIdUploadFilePostResponses,
@@ -507,32 +477,11 @@ export const listAuditLogsAdminAuditGet = <ThrowOnError extends boolean = false>
   })
 
 /**
- * Get Time Travel State
- *
- * Reconstruct state of an aggregate entity at a target timestamp in history.
- */
-export const getTimeTravelStateAdminAuditTimeTravelGet = <ThrowOnError extends boolean = false>(
-  options: Options<GetTimeTravelStateAdminAuditTimeTravelGetData, ThrowOnError>
-): RequestResult<
-  GetTimeTravelStateAdminAuditTimeTravelGetResponses,
-  GetTimeTravelStateAdminAuditTimeTravelGetErrors,
-  ThrowOnError
-> =>
-  (options.client ?? client).get<
-    GetTimeTravelStateAdminAuditTimeTravelGetResponses,
-    GetTimeTravelStateAdminAuditTimeTravelGetErrors,
-    ThrowOnError
-  >({
-    responseType: "json",
-    security: [{ scheme: "bearer", type: "http" }],
-    url: "/admin/audit/time-travel",
-    ...options,
-  })
-
-/**
  * List Feature Flags
  *
  * List registered flags and their effective read-only evaluations.
+ *
+ * @deprecated
  */
 export const listFeatureFlagsAdminFeatureFlagsGet = <ThrowOnError extends boolean = false>(
   options?: Options<ListFeatureFlagsAdminFeatureFlagsGetData, ThrowOnError>
@@ -576,34 +525,11 @@ export const listAuditLogsApiV1AdminAuditGet = <ThrowOnError extends boolean = f
   })
 
 /**
- * Get Time Travel State
- *
- * Reconstruct state of an aggregate entity at a target timestamp in history.
- */
-export const getTimeTravelStateApiV1AdminAuditTimeTravelGet = <
-  ThrowOnError extends boolean = false,
->(
-  options: Options<GetTimeTravelStateApiV1AdminAuditTimeTravelGetData, ThrowOnError>
-): RequestResult<
-  GetTimeTravelStateApiV1AdminAuditTimeTravelGetResponses,
-  GetTimeTravelStateApiV1AdminAuditTimeTravelGetErrors,
-  ThrowOnError
-> =>
-  (options.client ?? client).get<
-    GetTimeTravelStateApiV1AdminAuditTimeTravelGetResponses,
-    GetTimeTravelStateApiV1AdminAuditTimeTravelGetErrors,
-    ThrowOnError
-  >({
-    responseType: "json",
-    security: [{ scheme: "bearer", type: "http" }],
-    url: "/api/v1/admin/audit/time-travel",
-    ...options,
-  })
-
-/**
  * List Feature Flags
  *
  * List registered flags and their effective read-only evaluations.
+ *
+ * @deprecated
  */
 export const listFeatureFlagsApiV1AdminFeatureFlagsGet = <ThrowOnError extends boolean = false>(
   options?: Options<ListFeatureFlagsApiV1AdminFeatureFlagsGetData, ThrowOnError>
@@ -1750,6 +1676,8 @@ export const receiveCspReportApiV1CspReportPost = <ThrowOnError extends boolean 
  * Create Cwv Envelope
  *
  * Create Cwv Envelope
+ *
+ * @deprecated
  */
 export const createCwvEnvelopeApiV1CwvEnvelopePost = <ThrowOnError extends boolean = false>(
   options: Options<CreateCwvEnvelopeApiV1CwvEnvelopePostData, ThrowOnError>
@@ -1777,6 +1705,8 @@ export const createCwvEnvelopeApiV1CwvEnvelopePost = <ThrowOnError extends boole
  * Ingest Cwv Observation
  *
  * Ingest Cwv Observation
+ *
+ * @deprecated
  */
 export const ingestCwvObservationApiV1CwvObservationsPost = <ThrowOnError extends boolean = false>(
   options: Options<IngestCwvObservationApiV1CwvObservationsPostData, ThrowOnError>
@@ -1962,29 +1892,6 @@ export const myEventsPageApiV1EventsMyPageGet = <ThrowOnError extends boolean = 
     responseType: "json",
     security: [{ scheme: "bearer", type: "http" }],
     url: "/api/v1/events/my/page",
-    ...options,
-  })
-
-/**
- * Semantic Search
- *
- * Semantic search for events using embeddings.
- */
-export const semanticSearchApiV1EventsSearchSemanticGet = <ThrowOnError extends boolean = false>(
-  options: Options<SemanticSearchApiV1EventsSearchSemanticGetData, ThrowOnError>
-): RequestResult<
-  SemanticSearchApiV1EventsSearchSemanticGetResponses,
-  SemanticSearchApiV1EventsSearchSemanticGetErrors,
-  ThrowOnError
-> =>
-  (options.client ?? client).get<
-    SemanticSearchApiV1EventsSearchSemanticGetResponses,
-    SemanticSearchApiV1EventsSearchSemanticGetErrors,
-    ThrowOnError
-  >({
-    responseType: "json",
-    security: [{ scheme: "bearer", type: "http" }],
-    url: "/api/v1/events/search/semantic",
     ...options,
   })
 
@@ -2376,29 +2283,6 @@ export const updateCommentApiV1NewsCommentsCommentIdPatch = <ThrowOnError extend
       "Content-Type": "application/json",
       ...options.headers,
     },
-  })
-
-/**
- * Semantic Search
- *
- * Semantic search for news articles using embeddings.
- */
-export const semanticSearchApiV1NewsSearchSemanticGet = <ThrowOnError extends boolean = false>(
-  options: Options<SemanticSearchApiV1NewsSearchSemanticGetData, ThrowOnError>
-): RequestResult<
-  SemanticSearchApiV1NewsSearchSemanticGetResponses,
-  SemanticSearchApiV1NewsSearchSemanticGetErrors,
-  ThrowOnError
-> =>
-  (options.client ?? client).get<
-    SemanticSearchApiV1NewsSearchSemanticGetResponses,
-    SemanticSearchApiV1NewsSearchSemanticGetErrors,
-    ThrowOnError
-  >({
-    responseType: "json",
-    security: [{ scheme: "bearer", type: "http" }],
-    url: "/api/v1/news/search/semantic",
-    ...options,
   })
 
 /**
@@ -2845,33 +2729,6 @@ export const resetPasswordApiV1PasswordResetPost = <ThrowOnError extends boolean
   })
 
 /**
- * Disable User Push
- *
- * Disable User Push
- */
-export const disableUserPushApiV1PushAdminDisableUserPost = <ThrowOnError extends boolean = false>(
-  options: Options<DisableUserPushApiV1PushAdminDisableUserPostData, ThrowOnError>
-): RequestResult<
-  DisableUserPushApiV1PushAdminDisableUserPostResponses,
-  DisableUserPushApiV1PushAdminDisableUserPostErrors,
-  ThrowOnError
-> =>
-  (options.client ?? client).post<
-    DisableUserPushApiV1PushAdminDisableUserPostResponses,
-    DisableUserPushApiV1PushAdminDisableUserPostErrors,
-    ThrowOnError
-  >({
-    responseType: "json",
-    security: [{ scheme: "bearer", type: "http" }],
-    url: "/api/v1/push/admin/disable-user",
-    ...options,
-    headers: {
-      "Content-Type": "application/json",
-      ...options.headers,
-    },
-  })
-
-/**
  * Announce Platform Release
  *
  * Announce a released platform version once to every active user.
@@ -2947,33 +2804,6 @@ export const adminUpdateUserTopicsApiV1PushAdminTopicsUserIdPut = <
     responseType: "json",
     security: [{ scheme: "bearer", type: "http" }],
     url: "/api/v1/push/admin/topics/{user_id}",
-    ...options,
-    headers: {
-      "Content-Type": "application/json",
-      ...options.headers,
-    },
-  })
-
-/**
- * Broadcast
- *
- * Broadcast
- */
-export const broadcastApiV1PushBroadcastPost = <ThrowOnError extends boolean = false>(
-  options: Options<BroadcastApiV1PushBroadcastPostData, ThrowOnError>
-): RequestResult<
-  BroadcastApiV1PushBroadcastPostResponses,
-  BroadcastApiV1PushBroadcastPostErrors,
-  ThrowOnError
-> =>
-  (options.client ?? client).post<
-    BroadcastApiV1PushBroadcastPostResponses,
-    BroadcastApiV1PushBroadcastPostErrors,
-    ThrowOnError
-  >({
-    responseType: "json",
-    security: [{ scheme: "bearer", type: "http" }],
-    url: "/api/v1/push/broadcast",
     ...options,
     headers: {
       "Content-Type": "application/json",
@@ -3162,24 +2992,6 @@ export const addScheduleApiV1SchedulePost = <ThrowOnError extends boolean = fals
       ...options.headers,
     },
   })
-
-/**
- * Download Schedule Ics
- *
- * Download Schedule Ics
- */
-export const downloadScheduleIcsApiV1ScheduleIcsGet = <ThrowOnError extends boolean = false>(
-  options: Options<DownloadScheduleIcsApiV1ScheduleIcsGetData, ThrowOnError>
-): RequestResult<
-  DownloadScheduleIcsApiV1ScheduleIcsGetResponses,
-  DownloadScheduleIcsApiV1ScheduleIcsGetErrors,
-  ThrowOnError
-> =>
-  (options.client ?? client).get<
-    DownloadScheduleIcsApiV1ScheduleIcsGetResponses,
-    DownloadScheduleIcsApiV1ScheduleIcsGetErrors,
-    ThrowOnError
-  >({ url: "/api/v1/schedule/ics", ...options })
 
 /**
  * Get My Lessons
@@ -3654,29 +3466,6 @@ export const createUserApiV1UsersPost = <ThrowOnError extends boolean = false>(
   })
 
 /**
- * Export Access Audit
- *
- * Export Access Audit
- */
-export const exportAccessAuditApiV1UsersAuditExportGet = <ThrowOnError extends boolean = false>(
-  options?: Options<ExportAccessAuditApiV1UsersAuditExportGetData, ThrowOnError>
-): RequestResult<
-  ExportAccessAuditApiV1UsersAuditExportGetResponses,
-  ExportAccessAuditApiV1UsersAuditExportGetErrors,
-  ThrowOnError
-> =>
-  (options?.client ?? client).get<
-    ExportAccessAuditApiV1UsersAuditExportGetResponses,
-    ExportAccessAuditApiV1UsersAuditExportGetErrors,
-    ThrowOnError
-  >({
-    responseType: "json",
-    security: [{ scheme: "bearer", type: "http" }],
-    url: "/api/v1/users/audit/export",
-    ...options,
-  })
-
-/**
  * Me
  *
  * Me
@@ -3762,57 +3551,6 @@ export const uploadAvatarApiV1UsersMeAvatarPost = <ThrowOnError extends boolean 
     responseType: "json",
     security: [{ scheme: "bearer", type: "http" }],
     url: "/api/v1/users/me/avatar",
-    ...options,
-    headers: {
-      "Content-Type": null,
-      ...options.headers,
-    },
-  })
-
-/**
- * Delete Cover
- *
- * Delete Cover
- */
-export const deleteCoverApiV1UsersMeCoverDelete = <ThrowOnError extends boolean = false>(
-  options?: Options<DeleteCoverApiV1UsersMeCoverDeleteData, ThrowOnError>
-): RequestResult<
-  DeleteCoverApiV1UsersMeCoverDeleteResponses,
-  DeleteCoverApiV1UsersMeCoverDeleteErrors,
-  ThrowOnError
-> =>
-  (options?.client ?? client).delete<
-    DeleteCoverApiV1UsersMeCoverDeleteResponses,
-    DeleteCoverApiV1UsersMeCoverDeleteErrors,
-    ThrowOnError
-  >({
-    responseType: "json",
-    security: [{ scheme: "bearer", type: "http" }],
-    url: "/api/v1/users/me/cover",
-    ...options,
-  })
-
-/**
- * Upload Cover
- *
- * Upload Cover
- */
-export const uploadCoverApiV1UsersMeCoverPost = <ThrowOnError extends boolean = false>(
-  options: Options<UploadCoverApiV1UsersMeCoverPostData, ThrowOnError>
-): RequestResult<
-  UploadCoverApiV1UsersMeCoverPostResponses,
-  UploadCoverApiV1UsersMeCoverPostErrors,
-  ThrowOnError
-> =>
-  (options.client ?? client).post<
-    UploadCoverApiV1UsersMeCoverPostResponses,
-    UploadCoverApiV1UsersMeCoverPostErrors,
-    ThrowOnError
-  >({
-    ...formDataBodySerializer,
-    responseType: "json",
-    security: [{ scheme: "bearer", type: "http" }],
-    url: "/api/v1/users/me/cover",
     ...options,
     headers: {
       "Content-Type": null,

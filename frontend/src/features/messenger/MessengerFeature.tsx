@@ -12,6 +12,8 @@ import { MessengerProvider, useMessenger } from "@/contexts/MessengerContext"
 import { WebSocketProvider } from "@/hooks/useChatWebSocket"
 import { useMessengerController } from "@/hooks/features/useMessengerController"
 import useMediaQuery from "@/hooks/useMediaQuery"
+import { useSessionIdentity } from "@/hooks/useSessionIdentity"
+import { getConfirmedUserId } from "@/stores/authIdentity"
 import { breakpoints } from "@/theme/tokens"
 import { AnimatePresence, m } from "framer-motion"
 import { WifiOff } from "lucide-react"
@@ -40,18 +42,40 @@ const CONNECTION_BANNER_DELAY_MS = 2_000
  * both routes render the same component with different `chatId` param.
  */
 /**
+ * The key of the feature content. Another account can arrive without the route
+ * remounting, and its content must start empty, so that nothing typed by the
+ * previous one is shown or sent. The key changes when the confirmed account the
+ * content has served is gone (another account, or a sign-out), and when this
+ * tab's session stops being the browser's. A first load shows a placeholder user
+ * until `/users/me` answers: that is not another account, so the open dialog and
+ * the typed text stay.
+ */
+function useAccountContentKey(): number {
+  const { user } = useAuth()
+  const [, , sessionIsCurrent] = useSessionIdentity()
+  const account = getConfirmedUserId({ user, loading: false })
+  const [content, setContent] = useState({ account, sessionIsCurrent, key: 0 })
+  if (content.account !== account || content.sessionIsCurrent !== sessionIsCurrent) {
+    // Adjusted during render, so no child is rendered with the retired key.
+    const retired =
+      (content.account !== null && content.account !== account) ||
+      (content.sessionIsCurrent && !sessionIsCurrent)
+    setContent({ account, sessionIsCurrent, key: content.key + (retired ? 1 : 0) })
+  }
+  return content.key
+}
+
+/**
  * The realtime providers live at the route boundary rather than in the global
  * shell.  This keeps chat's WebSocket/API graph out of every other route's
  * critical bundle while preserving the same provider order for this feature.
  */
 export default function MessengerFeature() {
-  // Another account can arrive without the route remounting. Its own content
-  // starts empty, so nothing typed by the previous one is shown or sent.
-  const { user } = useAuth()
+  const contentKey = useAccountContentKey()
   return (
     <WebSocketProvider>
       <MessengerProvider>
-        <MessengerFeatureContent key={user?.id} />
+        <MessengerFeatureContent key={contentKey} />
       </MessengerProvider>
     </WebSocketProvider>
   )

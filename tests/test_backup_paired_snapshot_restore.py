@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
+from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import replace
 from pathlib import Path
@@ -1389,21 +1390,21 @@ class FakeStorageReferenceDatabase:
         self.revision = "synthetic_revision"
         self.reference_columns = {
             ("user_profiles", "avatar_url"),
-            ("user_profiles", "cover_url"),
             ("stories", "cover_url"),
             ("events", "image_url"),
             ("event_files", "file_url"),
             ("news", "image_url"),
             ("attachments", "url"),
+            ("news_media_assets", "storage_url"),
         }
         self.storage_reference_max_lengths: dict[tuple[str, str], int | None] = {
             ("user_profiles", "avatar_url"): 2048,
-            ("user_profiles", "cover_url"): 2048,
             ("stories", "cover_url"): None,
             ("events", "image_url"): None,
             ("event_files", "file_url"): None,
             ("news", "image_url"): None,
             ("attachments", "url"): None,
+            ("news_media_assets", "storage_url"): 2048,
         }
         self.storage_reference_types: dict[tuple[str, str], str] = {
             key: "character varying" for key in self.storage_reference_max_lengths
@@ -1417,12 +1418,12 @@ class FakeStorageReferenceDatabase:
         self.missing_catalog_columns: set[tuple[str, str]] = set()
         self.references: dict[tuple[str, str], list[str | None]] = {
             ("user_profiles", "avatar_url"): [],
-            ("user_profiles", "cover_url"): [],
             ("stories", "cover_url"): [],
             ("events", "image_url"): [],
             ("event_files", "file_url"): [],
             ("news", "image_url"): [],
             ("attachments", "url"): [],
+            ("news_media_assets", "storage_url"): [],
         }
         self.pending_stored_event_payloads: list[str] = []
         self.stored_event_status = "pending"
@@ -1604,6 +1605,32 @@ def test_restore_storage_schema_rejects_missing_outbox_reference_column() -> Non
     database.missing_catalog_columns.add(("failed_outbox_events", "resolved_at"))
 
     with pytest.raises(backup_db.BackupArtifactError, match="outbox reference checks"):
+        backup_db._validate_restored_storage_schema(database, ("synthetic_revision",))
+
+
+def test_restore_storage_schema_requires_news_media_assets_storage_url() -> None:
+    database = _empty_restore_reference_connect("unused")
+
+    lengths = backup_db._validate_restored_storage_schema(
+        database, ("synthetic_revision",)
+    )
+
+    assert set(lengths) == {
+        ("user_profiles", "avatar_url"),
+        ("stories", "cover_url"),
+        ("events", "image_url"),
+        ("event_files", "file_url"),
+        ("news", "image_url"),
+        ("attachments", "url"),
+        ("news_media_assets", "storage_url"),
+    }
+    assert lengths[("news_media_assets", "storage_url")] == 2048
+
+    database.reference_columns.remove(("news_media_assets", "storage_url"))
+    with pytest.raises(
+        backup_db.BackupArtifactError,
+        match="missing an application storage reference column",
+    ):
         backup_db._validate_restored_storage_schema(database, ("synthetic_revision",))
 
 
@@ -2026,6 +2053,259 @@ async def test_restore_rebases_storage_references_that_app_can_read_from_target(
     )
     assert await app_storage.read_file(target_url) == object_bytes
     assert store.objects[("synthetic-backups", manifest_key)]
+
+
+@pytest.mark.asyncio
+async def test_restore_rebases_news_media_assets_storage_url(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.services.storage import S3Storage
+
+    store = FakeS3()
+    manifest_key, database_bytes, _object_bytes, _source_key = _seed_paired_backup(
+        store
+    )
+    attached_key = "news_images/news_00000000000000000000000000000001.jpg"
+    attached_bytes = b"synthetic attached news image"
+    unclaimed_key = "news_images/news_00000000000000000000000000000002.jpg"
+    unclaimed_bytes = b"synthetic unclaimed news image"
+    _append_paired_archive_object(
+        store, manifest_key, source_key=attached_key, content=attached_bytes
+    )
+    _append_paired_archive_object(
+        store, manifest_key, source_key=unclaimed_key, content=unclaimed_bytes
+    )
+
+    source_attached_url = f"{SOURCE_PUBLIC_BASE_URL}/{attached_key}"
+    source_unclaimed_url = f"{SOURCE_PUBLIC_BASE_URL}/{unclaimed_key}"
+    target_attached_url = f"{TARGET_PUBLIC_BASE_URL}/{RESTORE_PREFIX}/{attached_key}"
+    target_unclaimed_url = f"{TARGET_PUBLIC_BASE_URL}/{RESTORE_PREFIX}/{unclaimed_key}"
+
+    reference_database = FakeStorageReferenceDatabase(
+        source_base_url=SOURCE_PUBLIC_BASE_URL
+    )
+    reference_database.references[("news", "image_url")].append(source_attached_url)
+    reference_database.references[("news_media_assets", "storage_url")].extend(
+        [source_attached_url, source_unclaimed_url]
+    )
+
+    @asynccontextmanager
+    async def fake_client(_settings: backup_db.S3Settings) -> AsyncIterator[FakeS3]:
+        yield store
+
+    monkeypatch.setattr(backup_db, "s3_client", fake_client)
+
+    def fake_restore(
+        archive_path: Path,
+        _manifest: backup_db.BackupManifest,
+        _admin_url: str,
+        _target_database: str,
+    ) -> None:
+        assert archive_path.read_bytes() == database_bytes
+
+    monkeypatch.setattr(backup_db, "restore_archive", fake_restore)
+
+    def fake_database_connect(_dsn: str, *, autocommit: bool) -> FakeDatabaseConnection:
+        assert autocommit is True
+        return FakeDatabaseConnection()
+
+    def fake_reference_connect(_dsn: str) -> FakeStorageReferenceDatabase:
+        return reference_database
+
+    await backup_db.restore_paired_snapshot_from_s3(
+        manifest_key,
+        "restore_acceptance",
+        "postgresql://synthetic@localhost/admin",
+        _s3_settings("synthetic-backups"),
+        _s3_settings("synthetic-restore"),
+        "synthetic-restore",
+        RESTORE_PREFIX,
+        target_public_base_url=TARGET_PUBLIC_BASE_URL,
+        database_connect=fake_database_connect,
+        database_reference_connect=fake_reference_connect,
+    )
+
+    assert reference_database.committed is True
+    assert reference_database.rolled_back is False
+    assert reference_database.references[("news", "image_url")] == [target_attached_url]
+    assert reference_database.references[("news_media_assets", "storage_url")] == [
+        target_attached_url,
+        target_unclaimed_url,
+    ]
+    app_storage = S3Storage(
+        bucket="synthetic-restore",
+        base_url=TARGET_PUBLIC_BASE_URL,
+        client=store,
+    )
+    assert await app_storage.read_file(target_attached_url) == attached_bytes
+    assert await app_storage.read_file(target_unclaimed_url) == unclaimed_bytes
+
+
+@pytest.mark.asyncio
+async def test_restore_rejects_unknown_news_media_asset_url_and_rolls_back(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    store = FakeS3()
+    manifest_key, _database_bytes, _object_bytes, source_key = _seed_paired_backup(
+        store
+    )
+    source_url = f"{SOURCE_PUBLIC_BASE_URL}/{source_key}"
+    reference_database = FakeStorageReferenceDatabase(
+        source_base_url=SOURCE_PUBLIC_BASE_URL
+    )
+    reference_database.references[("news", "image_url")].append(source_url)
+    reference_database.references[("news_media_assets", "storage_url")].append(
+        f"{SOURCE_PUBLIC_BASE_URL}/news_images/missing-asset.jpg"
+    )
+
+    @asynccontextmanager
+    async def fake_client(_settings: backup_db.S3Settings) -> AsyncIterator[FakeS3]:
+        yield store
+
+    monkeypatch.setattr(backup_db, "s3_client", fake_client)
+
+    def fake_restore(
+        _archive_path: Path,
+        _manifest: backup_db.BackupManifest,
+        _admin_url: str,
+        _target_database: str,
+    ) -> None:
+        return None
+
+    monkeypatch.setattr(backup_db, "restore_archive", fake_restore)
+
+    def fake_database_connect(_dsn: str, *, autocommit: bool) -> FakeDatabaseConnection:
+        assert autocommit is True
+        return FakeDatabaseConnection()
+
+    def fake_reference_connect(_dsn: str) -> FakeStorageReferenceDatabase:
+        return reference_database
+
+    with pytest.raises(
+        backup_db.BackupArtifactError,
+        match="unresolved application storage reference",
+    ):
+        await backup_db.restore_paired_snapshot_from_s3(
+            manifest_key,
+            "restore_acceptance",
+            "postgresql://synthetic@localhost/admin",
+            _s3_settings("synthetic-backups"),
+            _s3_settings("synthetic-restore"),
+            "synthetic-restore",
+            RESTORE_PREFIX,
+            target_public_base_url=TARGET_PUBLIC_BASE_URL,
+            database_connect=fake_database_connect,
+            database_reference_connect=fake_reference_connect,
+        )
+
+    assert reference_database.rolled_back is True
+    assert reference_database.committed is False
+    assert reference_database.references[("news", "image_url")] == [source_url]
+    assert not any(
+        event[0] == "put" and event[1] == "synthetic-restore" for event in store.events
+    )
+
+
+@pytest.mark.parametrize(
+    ("target_length", "should_succeed"),
+    [
+        (2048, True),
+        (2049, False),
+    ],
+)
+@pytest.mark.asyncio
+async def test_restore_enforces_news_media_assets_storage_url_length_limit(
+    monkeypatch: pytest.MonkeyPatch,
+    target_length: int,
+    should_succeed: bool,
+) -> None:
+    store = FakeS3()
+    manifest_key, _database_bytes, _object_bytes, source_key = _seed_paired_backup(
+        store
+    )
+    source_url = f"{SOURCE_PUBLIC_BASE_URL}/{source_key}"
+    target_key = f"{RESTORE_PREFIX}/{source_key}"
+    base_prefix = "https://s3.example.test/"
+    padding = target_length - len(base_prefix) - len(f"/{target_key}")
+    target_base_url = base_prefix + "x" * padding
+    expected_target_url = f"{target_base_url}/{target_key}"
+    assert len(expected_target_url) == target_length
+
+    reference_database = FakeStorageReferenceDatabase(
+        source_base_url=SOURCE_PUBLIC_BASE_URL
+    )
+    reference_database.references[("news_media_assets", "storage_url")].append(
+        source_url
+    )
+
+    @asynccontextmanager
+    async def fake_client(_settings: backup_db.S3Settings) -> AsyncIterator[FakeS3]:
+        yield store
+
+    monkeypatch.setattr(backup_db, "s3_client", fake_client)
+
+    def fake_restore(
+        _archive_path: Path,
+        _manifest: backup_db.BackupManifest,
+        _admin_url: str,
+        _target_database: str,
+    ) -> None:
+        return None
+
+    monkeypatch.setattr(backup_db, "restore_archive", fake_restore)
+
+    def fake_database_connect(_dsn: str, *, autocommit: bool) -> FakeDatabaseConnection:
+        assert autocommit is True
+        return FakeDatabaseConnection()
+
+    def fake_reference_connect(_dsn: str) -> FakeStorageReferenceDatabase:
+        return reference_database
+
+    target_settings = _s3_settings("synthetic-restore", public_base_url=target_base_url)
+    if should_succeed:
+        await backup_db.restore_paired_snapshot_from_s3(
+            manifest_key,
+            "restore_acceptance",
+            "postgresql://synthetic@localhost/admin",
+            _s3_settings("synthetic-backups"),
+            target_settings,
+            "synthetic-restore",
+            RESTORE_PREFIX,
+            target_public_base_url=target_base_url,
+            database_connect=fake_database_connect,
+            database_reference_connect=fake_reference_connect,
+        )
+        assert reference_database.committed is True
+        assert reference_database.references[("news_media_assets", "storage_url")] == [
+            expected_target_url
+        ]
+        return
+
+    with pytest.raises(
+        backup_db.BackupArtifactError,
+        match="exceeds its database column limit",
+    ):
+        await backup_db.restore_paired_snapshot_from_s3(
+            manifest_key,
+            "restore_acceptance",
+            "postgresql://synthetic@localhost/admin",
+            _s3_settings("synthetic-backups"),
+            target_settings,
+            "synthetic-restore",
+            RESTORE_PREFIX,
+            target_public_base_url=target_base_url,
+            database_connect=fake_database_connect,
+            database_reference_connect=fake_reference_connect,
+        )
+
+    assert reference_database.rolled_back is True
+    assert reference_database.committed is False
+    assert reference_database.references[("news_media_assets", "storage_url")] == [
+        source_url
+    ]
+    assert not any(
+        event[0] == "put" and event[1] == "synthetic-restore" for event in store.events
+    )
 
 
 @pytest.mark.parametrize(

@@ -191,11 +191,7 @@ async def test_event_repository_search_events_sqlite_compatible(
 
 
 @pytest.mark.asyncio
-async def test_event_repository_search_events_postgres_query_builder(monkeypatch):
-    from app.core.config import settings
-
-    monkeypatch.setattr(settings, "semantic_search_enabled", True)
-
+async def test_event_repository_search_events_postgres_query_builder():
     # Mock AsyncDatabaseSession to verify generated SQL statement without running on SQLite
     mock_db = AsyncMock()
     mock_result = MagicMock()
@@ -228,11 +224,7 @@ async def test_event_repository_search_events_postgres_query_builder(monkeypatch
 
     repo = EventRepository(mock_db)
 
-    # 1. Run search_events with search_query and mock embedding
-    await repo.search_events(
-        search_query="rust conference",
-        query_embedding=[0.1] * 1536,
-    )
+    await repo.search_events(search_query="rust conference")
 
     # Verify mock execute was called and inspect the compiled SQL
     assert mock_db.execute.called
@@ -242,13 +234,6 @@ async def test_event_repository_search_events_postgres_query_builder(monkeypatch
     # Assert PostgreSQL-specific tsquery and @@ operations exist in compiled query
     assert "@@" in sql_str
     assert "plainto_tsquery" in sql_str
-    assert "<=>" in sql_str
-
-    # 2. Run search_events with search_query but NO embedding to test the False branch
-    await repo.search_events(
-        search_query="rust conference",
-        query_embedding=None,
-    )
 
 
 @pytest.mark.asyncio

@@ -143,7 +143,8 @@ def _bootstrap_metadata():
         for table_name, columns in expected_columns.items():
             assert table_name in metadata.tables
             assert columns <= set(metadata.tables[table_name].c.keys())
-        assert {"user_stats", "vector_chunks"} <= set(metadata.tables)
+        assert "user_stats" in metadata.tables
+        assert "vector_chunks" not in metadata.tables
         expected_indexes = {
             "ix_chat_participants_user_id_chat_id",
             "ix_chat_participants_chat_id_user_id",

@@ -37,8 +37,6 @@ from app.models import PushSubscription, User, UserPushTopic
 from app.schemas.notifications import (
     AdminUserTopicsResponse,
     AdminUserTopicsUpdate,
-    DisableUserPushRequest,
-    NotifyBody,
     PushSubscriptionDelete,
     PushSubscriptionIn,
     PushSubscriptionOut,
@@ -941,53 +939,6 @@ async def admin_update_user_topics(
     )
 
 
-@router.post("/admin/disable-user")
-@inject
-async def disable_user_push(
-    payload: DisableUserPushRequest,
-    request: Request,
-    db: FromDishka[AsyncDatabaseSession],
-    user: Annotated[User, Depends(get_current_admin_user_from_dishka)],
-) -> dict[str, int | bool]:
-    locale = resolve_locale(request=request, user=user)
-
-    target = await db.get(User, payload.user_id, with_for_update=True)
-    if not target:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail={
-                "error": "user_not_found",
-                "message": translate("errors.users.not_found", locale=locale),
-            },
-        )
-
-    existing = (
-        (
-            await db.execute(
-                select(PushSubscription.id).where(PushSubscription.user_id == target.id)
-            )
-        )
-        .scalars()
-        .all()
-    )
-    if not existing:
-        return {"ok": True, "removed": 0}
-
-    await db.execute(
-        delete(PushSubscription).where(PushSubscription.user_id == target.id)
-    )
-    await db.commit()
-    logger.info(
-        "push.admin.disable_all",
-        extra={
-            "user_id": user.id,
-            "target_user_id": target.id,
-            "removed": len(existing),
-        },
-    )
-    return {"ok": True, "removed": len(existing)}
-
-
 @router.post("/admin/releases", response_model=ReleaseAnnouncementResponse)
 @inject
 async def announce_platform_release(
@@ -1037,113 +988,3 @@ async def announce_platform_release(
         created=result.created,
         already_announced=result.already_announced,
     )
-
-
-@router.post("/broadcast", response_model=SendTestResponse)
-@inject
-async def broadcast(
-    data: NotifyBody,
-    request: Request,
-    db: FromDishka[AsyncDatabaseSession],
-    user: Annotated[User, Depends(get_current_admin_user_from_dishka)],
-) -> SendTestResponse:
-    locale = resolve_locale(request=request, user=user)
-    # Auth check BEFORE rate limit — prevents unauthenticated users
-    # from exhausting the admin's rate-limit budget.
-    vapid_ready = bool(settings.VAPID_PRIVATE_KEY and settings.VAPID_PUBLIC_KEY)
-    allow_missing_credentials = settings.is_testing_environment
-    if not vapid_ready and not allow_missing_credentials:
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail=translate("errors.push.not_configured", locale=locale),
-        )
-
-    # Rate limit broadcast — max 5 per hour to prevent DB/WebPush saturation
-    try:
-        await enforce_rate_limit(
-            strategy=get_default_strategy(),
-            identifier=f"push:broadcast:{user.id}",
-            limit=5,
-            window_seconds=3600,
-        )
-    except RateLimitExceeded as exc:
-        retry_after = max(0, int(exc.info.retry_after))
-        raise HTTPException(
-            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-            detail={
-                "error": "rate_limited",
-                "message": translate("errors.rate_limit.push_broadcast", locale=locale),
-                "retry_after": retry_after,
-            },
-            headers={"Retry-After": str(retry_after)},
-        ) from None
-
-    topic = normalize_topic(data.topic)
-    payload = data.model_dump(exclude_none=True)
-    if topic:
-        payload["topic"] = topic
-    else:
-        payload.pop("topic", None)
-    _mark_announcement(payload)
-
-    # Stream subscriptions in batches to avoid loading all ORM objects at once.
-    # Accumulate integer counters per batch so peak memory stays strictly bounded
-    # at BROADCAST_BATCH_SIZE regardless of total subscription count.
-    _BROADCAST_BATCH_SIZE = 500
-    total = 0
-    sent = 0
-    removed = 0
-    failed = 0
-    last_subscription_id: uuid.UUID | None = None
-
-    while True:
-        statement = push_subscription_query().order_by(PushSubscription.id)
-        if last_subscription_id is not None:
-            # Keyset pagination remains correct when the previous batch's
-            # result processing removed stale subscriptions in a separate
-            # transaction; offset pagination would skip rows after deletes.
-            statement = statement.where(PushSubscription.id > last_subscription_id)
-        statement = statement.limit(_BROADCAST_BATCH_SIZE)
-        batch = (await db.execute(statement)).scalars().all()
-        if not batch:
-            break
-
-        batch_results = await deliver_and_process_push_results(
-            batch,
-            payload,
-            topic=topic,
-            concurrency=50,
-            deliverer=deliver_push_to_subscriptions,
-        )
-        total += len(batch_results)
-        sent += sum(1 for r in batch_results if r.status == "sent")
-        removed += sum(1 for r in batch_results if r.status == "gone")
-        failed += sum(1 for r in batch_results if r.status == "error")
-        last_raw_id = getattr(batch[-1], "id", None)
-        try:
-            last_subscription_id = uuid.UUID(str(last_raw_id))
-        except (AttributeError, TypeError, ValueError):
-            # A malformed fixture/provider object must not create a runaway
-            # loop.  The normal ORM path always supplies a UUID primary key.
-            break
-        # Yield to the event loop between batches so other requests are not starved.
-        await asyncio.sleep(0)
-    failure_detail = translate("notifications.push.broadcast_failure", locale=locale)
-    summary = SendTestResponse(
-        total=total,
-        sent=sent,
-        removed=removed,
-        failed=failed,
-        detail=failure_detail if (total and sent == 0 and failed) else None,
-    )
-    logger.info(
-        "push.broadcast.summary",
-        extra={
-            "user_id": user.id,
-            "total": summary.total,
-            "sent": summary.sent,
-            "removed": summary.removed,
-            "failed": summary.failed,
-        },
-    )
-    return summary

@@ -47,9 +47,9 @@ type Config struct {
 	MinioSecretKey          string `mapstructure:"minio_secret_key"`
 	MinioSecure             bool   `mapstructure:"minio_secure"`
 	// ProcessingCapabilitySecret authenticates backend-issued, object-bound
-	// processing capabilities at every ingress (gRPC, GraphQL and NATS).
+	// processing capabilities at every ingress (gRPC and NATS).
 	ProcessingCapabilitySecret string `mapstructure:"processing_capability_secret"`
-	GraphQLPort                string `mapstructure:"graphql_port"`
+	MetricsPort                string `mapstructure:"metrics_port"`
 	JWTSecret                  string `mapstructure:"jwt_secret"`
 	// JWTAudience and JWTIssuer must match the backend token issuer. Issuer is
 	// mandatory for staging/production; development uses the same local default
@@ -137,11 +137,11 @@ func configureViper() {
 
 	// Default values
 	viper.SetDefault("grpc_port", "50051")
-	viper.SetDefault("graphql_port", "8080")
+	viper.SetDefault("metrics_port", "8080")
 	viper.SetDefault("nats_url", "nats://nats:4222")
 	viper.SetDefault("temporal_host", "temporal:7233")
 	viper.SetDefault("temporal_tls_disabled", true)
-	viper.SetDefault("max_concurrent_activities", 16)
+	viper.SetDefault("max_concurrent_activities", 1)
 	viper.SetDefault("minio_bucket", "uploads")
 	viper.SetDefault("minio_endpoint", "minio:9000")
 	viper.SetDefault("minio_access_key", defaultMinioCredential)
@@ -172,7 +172,7 @@ func configureViper() {
 func bindConfigEnvironment() error {
 	bindEnvs := map[string]string{
 		"grpc_port":                    "GRPC_PORT",
-		"graphql_port":                 "GRAPHQL_PORT",
+		"metrics_port":                 "METRICS_PORT",
 		"environment":                  "ENVIRONMENT",
 		"nats_url":                     "NATS_URL",
 		"temporal_host":                "TEMPORAL_HOST",

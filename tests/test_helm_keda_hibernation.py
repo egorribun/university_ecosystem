@@ -126,6 +126,7 @@ def test_nats_jetstream_triggers_use_global_account_host_port_and_no_invalid_aut
     None
 ):
     """INFRA-014: KEDA nats-jetstream triggers use account=$G, bare host:port, and no natsToken."""
+
     _helm()
     resources = _render_staging("--set", "keda.enabled=true")
     for suffix in ("-file-processor", "-backend"):

@@ -97,7 +97,7 @@ class ChatCreationService:
         # outer asyncio.timeout is unsafe because TimeoutError (a subclass of
         # CancelledError in Python 3.11+) can interrupt __aexit__ before
         # lock.release() executes, leaving a ghost key in Valkey until TTL.
-        lock = cache_client.lock(lock_name, timeout=5, blocking_timeout=4)
+        lock = cache_client.lock(lock_name, timeout=10, blocking_timeout=4)
         acquired = False
         try:
             async with asyncio.timeout(5.5):

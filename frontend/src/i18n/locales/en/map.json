@@ -13,6 +13,7 @@
   "buildings": {
     "ГУК": {
       "name": "Main Building (GUK)",
+      "structureId": "bldg. 8",
       "description": "The main educational building — 4 institutes: State Administration and Law, Personnel Management, Economics and Finance, Sectoral Management. The largest building on campus.",
       "address": "99 Ryazansky Prospekt, bldg. 8, Moscow, 109542",
       "hours": { "weekday": "07:00–22:00", "saturday": "09:00–18:00", "sunday": "Closed" },
@@ -20,6 +21,7 @@
     },
     "ПА": {
       "name": "Lecture Hall Building",
+      "structureId": "bldg. 5",
       "description": "Large auditoriums for lectures and exams. Scientific library on the 2nd floor with reading rooms and study spaces.",
       "address": "99 Ryazansky Prospekt, bldg. 5",
       "hours": { "weekday": "08:00–21:00", "saturday": "09:00–17:00", "sunday": "Closed" },
@@ -27,6 +29,7 @@
     },
     "ЛК": {
       "name": "Laboratory Building",
+      "structureId": "bldg. 4",
       "description": "Research and teaching laboratories. Admissions office on the 1st floor.",
       "address": "99 Ryazansky Prospekt, bldg. 4",
       "hours": { "weekday": "08:00–20:00", "saturday": "09:00–16:00", "sunday": "Closed" },
@@ -34,6 +37,7 @@
     },
     "А": {
       "name": "Educational-Administrative Building",
+      "structureId": "bldg. 1",
       "description": "University administration, rector's office, and central services.",
       "address": "99 Ryazansky Prospekt, bldg. 1",
       "hours": { "weekday": "09:00–18:00", "saturday": "Closed", "sunday": "Closed" },
@@ -41,6 +45,7 @@
     },
     "Б": {
       "name": "Swimming Pool",
+      "structureId": "bldg. 3",
       "description": "25m swimming pool with 5 lanes. Built in 2013 as part of the '500 pools' program.",
       "address": "99 Ryazansky Prospekt, bldg. 3",
       "hours": { "weekday": "07:00–22:00", "saturday": "08:00–21:00", "sunday": "09:00–20:00" },
@@ -48,6 +53,7 @@
     },
     "СК": {
       "name": "Sports Complex",
+      "structureId": "bldg. 7",
       "description": "Stadium, football field, 333m running track. Indoor gyms for volleyball, basketball, boxing, table tennis, wrestling.",
       "address": "99 Ryazansky Prospekt, bldg. 7",
       "hours": { "weekday": "07:00–22:00", "saturday": "08:00–21:00", "sunday": "09:00–20:00" },
@@ -55,6 +61,7 @@
     },
     "О2": {
       "name": "Dormitory No. 2 / CECP",
+      "structureId": "bldg. 2",
       "description": "Student dormitory (16 floors, 1976). Center for Educational and Cultural Programs (CECP) — 22 student organizations, concert hall, studios.",
       "address": "99 Ryazansky Prospekt, bldg. 2",
       "hours": { "weekday": "24/7", "saturday": "24/7", "sunday": "24/7" },
@@ -62,6 +69,7 @@
     },
     "О6": {
       "name": "Dormitory No. 6",
+      "structureId": "bldg. 6",
       "description": "Student dormitory with modern amenities. 1,197 capacity. Built in 1987.",
       "address": "99 Ryazansky Prospekt, bldg. 6",
       "hours": { "weekday": "24/7", "saturday": "24/7", "sunday": "24/7" },
@@ -69,6 +77,7 @@
     },
     "ЦИТ": {
       "name": "Business Center",
+      "structureId": "bldg. 16",
       "description": "Sport & Event Management teaching center. Graduate studies and IPNPK.",
       "address": "99 Ryazansky Prospekt, bldg. 16",
       "hours": { "weekday": "09:00–20:00", "saturday": "10:00–17:00", "sunday": "Closed" },

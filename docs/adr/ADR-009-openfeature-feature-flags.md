@@ -4,6 +4,9 @@
 
 Accepted (2026-08-17)
 
+Status note (2026-12-26): `k8s/backend/configmap.yaml`, listed below, was removed with the raw backend
+Deployment. The chart sets the flagd endpoint from `backend.config.flagdHost` and `flagdPort`.
+
 ## Context
 
 The backend needs vendor-neutral boolean evaluation for gradual delivery, kill

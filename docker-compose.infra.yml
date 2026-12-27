@@ -35,6 +35,12 @@ services:
     networks:
       - published_ports
 
+  # The outbox worker indexes news and events; Elasticsearch listens on the
+  # internal network only.
+  outbox-worker:
+    networks:
+      - internal
+
   elasticsearch:
     image: docker.elastic.co/elasticsearch/elasticsearch:8.19.23@sha256:4d0724bb8d78d7a2330693623e26ca4d621079d062ecc8a30b3e1fc180ec14c1
     environment:

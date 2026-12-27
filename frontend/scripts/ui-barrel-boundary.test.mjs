@@ -5,7 +5,7 @@ import test from "node:test"
 import ts from "typescript"
 
 const frontendRoot = path.resolve(import.meta.dirname, "..")
-const scanRoots = ["src", "tests", ".storybook", "scripts"]
+const scanRoots = ["src", "tests", "scripts"]
 const authoredExtensions = new Set([".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs"])
 const ignoredDirectories = new Set([
   "node_modules",

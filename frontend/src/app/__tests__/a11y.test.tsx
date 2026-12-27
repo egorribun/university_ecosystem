@@ -62,8 +62,6 @@ const baseUser: User = {
   group_id: "uuid-101",
   avatar_url: "",
   avatar_url_optimized: null,
-  cover_url: "",
-  cover_url_optimized: null,
   profile_detail: {
     about: "Студент ГУУ",
     telegram: "@testuser",

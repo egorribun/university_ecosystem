@@ -84,9 +84,6 @@ COVERAGE_PRODUCER_SPECS: tuple[CoverageProducerSpec, ...] = (
         "test",
     ),
     CoverageProducerSpec(
-        "go_uni_cli", "go-coverage-services-cmd-uni-cli-attempt-", "test"
-    ),
-    CoverageProducerSpec(
         "go_logging", "go-coverage-services-pkg-logging-attempt-", "test"
     ),
     CoverageProducerSpec(

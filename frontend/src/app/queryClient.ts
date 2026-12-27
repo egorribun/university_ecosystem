@@ -22,6 +22,7 @@ import {
   getConfirmedUserId,
   waitForConfirmedUserId,
 } from "@/stores/authIdentity"
+import { SEND_MESSAGE_MUTATION_KEY } from "@/hooks/sendMessageMutationKey"
 import type { UserState } from "@/types/Auth"
 
 const DEFAULT_STALE_MS = 5 * 60_000 // 5 minutes - standard freshness
@@ -467,7 +468,15 @@ const withoutNonPersistentMutations = (client: PersistedClient): PersistedClient
   ...client,
   clientState: {
     ...client.clientState,
-    mutations: client.clientState.mutations.filter((mutation) => mutation.meta?.persist !== false),
+    mutations: client.clientState.mutations.filter((mutation) => {
+      if (mutation.meta?.persist === false) return false
+      const key = mutation.mutationKey
+      return !(
+        key !== undefined &&
+        key.length === SEND_MESSAGE_MUTATION_KEY.length &&
+        SEND_MESSAGE_MUTATION_KEY.every((segment, index) => key[index] === segment)
+      )
+    }),
   },
 })
 

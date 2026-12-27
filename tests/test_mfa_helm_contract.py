@@ -744,7 +744,6 @@ def test_deploy_renderer_executes_canonical_staging_without_required_markers(
         "GITHUB_REPOSITORY": "example/university",
         "DEPLOY_VERSION": "9d08136558b95d1182f889574f67b1b1d21abc9f",  # pragma: allowlist secret
         "DEPLOYMENT_URL": "https://university.staging.example.org",
-        "CWV_EXPORT_OIDC_SUBJECT": ("repo:example/university:environment:staging"),
         "GITHUB_RUN_ID": "123",
         "GITHUB_RUN_ATTEMPT": "1",
         "FRONTEND_HOST": "university.staging.example.org",

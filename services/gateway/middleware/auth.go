@@ -28,6 +28,8 @@ import (
 	lru "github.com/hashicorp/golang-lru/v2"
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/redis/go-redis/v9"
+
+	"github.com/university-ecosystem/services/pkg/logging"
 )
 
 var errRevocationStoreUnavailable = errors.New("session revocation store unavailable")
@@ -822,8 +824,9 @@ func (m *JWTMiddleware) ListenForRevocations(ctx context.Context) {
 		defer m.revocationWG.Done()
 		defer func() {
 			if r := recover(); r != nil {
+				// The words could quote a notice, which names a session.
 				slog.ErrorContext(ctx, "panic in Redis revocation listener recovered",
-					"panic", r, "event", "revocation_listener_panic")
+					"panic", logging.PanicSummary(r), "event", "revocation_listener_panic")
 			}
 		}()
 

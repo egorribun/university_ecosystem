@@ -14,18 +14,10 @@ from datetime import UTC, datetime, timedelta
 from typing import Any, Final
 from urllib.parse import urlsplit
 
-import jwt
-
 _SHA_RE: Final = re.compile(r"^[0-9a-f]{40}$")
 _DIGEST_RE: Final = re.compile(r"^sha256:[0-9a-f]{64}$")
 _OPAQUE_ID_RE: Final = re.compile(r"^[A-Za-z0-9_-]{16,128}$")
 _DEVICE_CLASSES: Final = frozenset({"mobile", "desktop"})
-_ISSUER: Final = "https://token.actions.githubusercontent.com"
-_AUDIENCE: Final = "university-cwv-exporter"
-_JWKS_URL: Final = f"{_ISSUER}/.well-known/jwks"
-_GITHUB_JWKS_CLIENT: Final = jwt.PyJWKClient(
-    _JWKS_URL, cache_keys=True, cache_jwk_set=True, lifespan=300
-)
 
 
 class CwvError(ValueError):
@@ -41,10 +33,6 @@ class CwvOriginError(CwvError):
 
 
 class CwvEnvelopeError(CwvError):
-    pass
-
-
-class CwvIdentityUnavailableError(CwvError):
     pass
 
 
@@ -441,57 +429,3 @@ def build_observation(
         deployment_run_attempt=claims.deployment_run_attempt,
         envelope_nonce=claims.nonce,
     )
-
-
-class GithubActionsOidcVerifier:
-    """Fail-closed verifier for the one trusted field-report exporter workflow."""
-
-    def __init__(
-        self, *, enabled: bool, repository: str, workflow_ref: str, subject: str
-    ) -> None:
-        self.enabled = enabled
-        self.repository = repository
-        self.workflow_ref = workflow_ref
-        self.subject = subject
-        self._jwks = _GITHUB_JWKS_CLIENT
-
-    def verify(self, token: str, *, expected_sha: str) -> dict[str, Any]:
-        if (
-            not self.enabled
-            or not self.repository
-            or not self.subject
-            or self.workflow_ref
-            != f"{self.repository}/.github/workflows/cwv-field-certification.yml@refs/heads/main"
-        ):
-            raise CwvConfigurationError(
-                "CWV exporter OIDC policy is not fully configured"
-            )
-        try:
-            key = self._jwks.get_signing_key_from_jwt(token)
-            claims = jwt.decode(
-                token,
-                key.key,
-                algorithms=["RS256"],
-                audience=_AUDIENCE,
-                issuer=_ISSUER,
-                options={"require": ["exp", "iat", "sub", "repository", "ref", "sha"]},
-            )
-        except jwt.PyJWKClientConnectionError as exc:
-            raise CwvIdentityUnavailableError(
-                "CWV exporter identity verification unavailable"
-            ) from exc
-        except jwt.PyJWTError as exc:
-            raise CwvEnvelopeError("CWV exporter identity is invalid") from exc
-        expected = {
-            "repository": self.repository,
-            "ref": "refs/heads/main",
-            "environment": "staging",
-            "event_name": "workflow_dispatch",
-            "workflow_ref": self.workflow_ref,
-            "sha": expected_sha,
-        }
-        if any(claims.get(key) != value for key, value in expected.items()):
-            raise CwvEnvelopeError("CWV exporter identity claims are invalid")
-        if claims.get("sub") != self.subject:
-            raise CwvEnvelopeError("CWV exporter subject is not staging-bound")
-        return claims

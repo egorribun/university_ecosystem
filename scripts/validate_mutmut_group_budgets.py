@@ -65,6 +65,7 @@ def _calculate_budget(
             max_children=max_children,
             control_cycle_reserve_seconds=control_cycle_reserve_seconds,
             metadata_and_startup_reserve_seconds=metadata_and_startup_reserve_seconds,
+            control_runs_per_subset=True,
         )
     except (TypeError, ValueError) as error:
         raise GroupBudgetValidationError(str(error)) from error

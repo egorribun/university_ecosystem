@@ -14,8 +14,6 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/gorilla/websocket"
-	"github.com/quic-go/quic-go/http3"
-	"github.com/quic-go/webtransport-go"
 	goredis "github.com/redis/go-redis/v9"
 	"github.com/university-ecosystem/ws-hub/pkg/config"
 )
@@ -64,8 +62,6 @@ var (
 		WriteBufferSize: wsUpgradeBufferSize,
 		CheckOrigin:     isUpgradeOriginAllowed,
 	}
-	upgradeWTFunc                     = upgradeWT
-	newWebTransportSessionFunc        = func(sess *webtransport.Session) Session { return NewWebTransportSession(sess) }
 	validateUpgradeTicketIdentityFunc = func(h *Hub, ctx context.Context, ticket string) (upgradeTicketIdentity, error) {
 		return h.validateUpgradeTicketIdentity(ctx, ticket)
 	}
@@ -128,15 +124,6 @@ func SetAllowedOrigins(origins []string) {
 	allowedOrigins = origins
 }
 
-// ConfigureWebTransportServer binds the exact server used for upgrades to the
-// HTTP/3 listener. Keeping one server instance is required by webtransport-go;
-// upgrading with a different instance leaves sessions detached from the QUIC
-// server that accepted the request.
-func (h *Hub) ConfigureWebTransportServer(addr string, handler http.Handler) *webtransport.Server {
-	h.webTransportServer.H3 = &http3.Server{Addr: addr, Handler: handler}
-	return h.webTransportServer
-}
-
 func (h *Hub) logWarn(ctx context.Context, msg string, args ...any) {
 	if logger := h.log(); logger != nil {
 		logger.WarnContext(ctx, msg, args...)
@@ -162,11 +149,11 @@ func (h *Hub) isAtCapacity() bool {
 	return h.maxClients > 0 && len(h.Clients) >= h.maxClients
 }
 
-func (h *Hub) checkPreTicketAdmission(setupCtx context.Context, w http.ResponseWriter, r *http.Request, cfg *config.Config, transport string) (string, int, bool) {
+func (h *Hub) checkPreTicketAdmission(setupCtx context.Context, w http.ResponseWriter, r *http.Request, cfg *config.Config) (string, int, bool) {
 	// refuse admission until the room-revocation replay has drained. This
 	// runs before the upgrade ticket is consumed, so a refused client keeps its ticket.
 	if h.AdmissionClosed() {
-		h.logWarn(setupCtx, transport+" connection refused: room revocation replay is still draining")
+		h.logWarn(setupCtx, "WebSocket connection refused: room revocation replay is still draining")
 		http.Error(w, "Service Unavailable", http.StatusServiceUnavailable)
 		return "", 0, false
 	}
@@ -174,7 +161,7 @@ func (h *Hub) checkPreTicketAdmission(setupCtx context.Context, w http.ResponseW
 	// per-IP token-bucket check BEFORE any cryptographic work.
 	clientIP, sendBufferSize := resolveUpgradeConfig(r, cfg)
 	if h.UpgradeLimiter != nil && !h.UpgradeLimiter.Allow(clientIP) {
-		h.logWarn(setupCtx, transport+" upgrade rate limit exceeded")
+		h.logWarn(setupCtx, "WebSocket upgrade rate limit exceeded")
 		http.Error(w, "Too Many Requests", http.StatusTooManyRequests)
 		return "", 0, false
 	}
@@ -182,17 +169,17 @@ func (h *Hub) checkPreTicketAdmission(setupCtx context.Context, w http.ResponseW
 	ticket := r.URL.Query().Get("ticket")
 	if ticket == "" {
 		AuthFailuresTotal.WithLabelValues("invalid_token").Inc()
-		h.logWarn(setupCtx, transport+" connection rejected: missing upgrade ticket")
+		h.logWarn(setupCtx, "WebSocket connection rejected: missing upgrade ticket")
 		http.Error(w, "Unauthorized", http.StatusUnauthorized)
 		return "", 0, false
 	}
 	return ticket, sendBufferSize, true
 }
 
-func (h *Hub) authorizePostOriginUpgrade(setupCtx context.Context, w http.ResponseWriter, ticket, transport, emptyIdentityMsg string) (upgradeTicketIdentity, bool) {
+func (h *Hub) authorizePostOriginUpgrade(setupCtx context.Context, w http.ResponseWriter, ticket string) (upgradeTicketIdentity, bool) {
 	if h.isAtCapacity() {
 		AuthFailuresTotal.WithLabelValues("max_clients").Inc()
-		h.logWarn(setupCtx, transport+" rejected: hub at capacity",
+		h.logWarn(setupCtx, "WebSocket rejected: hub at capacity",
 			"max_clients", h.maxClients)
 		http.Error(w, "Service Unavailable", http.StatusServiceUnavailable)
 		return upgradeTicketIdentity{}, false
@@ -201,7 +188,7 @@ func (h *Hub) authorizePostOriginUpgrade(setupCtx context.Context, w http.Respon
 	identity, err := validateUpgradeTicketIdentityFunc(h, setupCtx, ticket)
 	if err != nil {
 		AuthFailuresTotal.WithLabelValues("invalid_token").Inc()
-		h.logWarn(setupCtx, transport+" upgrade ticket invalid", "err", err)
+		h.logWarn(setupCtx, "WebSocket upgrade ticket invalid", "err", err)
 		http.Error(w, "Unauthorized", http.StatusUnauthorized)
 		return upgradeTicketIdentity{}, false
 	}
@@ -210,7 +197,7 @@ func (h *Hub) authorizePostOriginUpgrade(setupCtx context.Context, w http.Respon
 	// generating a predictable nanosecond-timestamp fallback clientID.
 	if identity.UserID == "" || identity.SessionJTI == "" {
 		AuthFailuresTotal.WithLabelValues("invalid_token").Inc()
-		h.logWarn(setupCtx, emptyIdentityMsg)
+		h.logWarn(setupCtx, "WebSocket rejected: JWT sub claim is empty after validation")
 		http.Error(w, "Unauthorized", http.StatusUnauthorized)
 		return upgradeTicketIdentity{}, false
 	}
@@ -287,7 +274,7 @@ func (h *Hub) HandleWebSocket(w http.ResponseWriter, r *http.Request, cfg *confi
 	//   2. Client opens wss://host/ws?ticket=<ott>.
 	//   3. ws-hub validates the ticket via Redis GETDEL (atomic, single-use).
 	//   4. The ticket stores "{user_id}:{jti}:{expires_at_unix}"; we reject revoked JTI values.
-	ticket, sendBufferSize, ok := h.checkPreTicketAdmission(setupCtx, w, r, cfg, "WebSocket")
+	ticket, sendBufferSize, ok := h.checkPreTicketAdmission(setupCtx, w, r, cfg)
 	if !ok {
 		return
 	}
@@ -301,7 +288,7 @@ func (h *Hub) HandleWebSocket(w http.ResponseWriter, r *http.Request, cfg *confi
 		return
 	}
 
-	identity, ok := h.authorizePostOriginUpgrade(setupCtx, w, ticket, "WebSocket", "WebSocket rejected: JWT sub claim is empty after validation")
+	identity, ok := h.authorizePostOriginUpgrade(setupCtx, w, ticket)
 	if !ok {
 		return
 	}
@@ -313,46 +300,6 @@ func (h *Hub) HandleWebSocket(w http.ResponseWriter, r *http.Request, cfg *confi
 	}
 
 	h.registerAndStartClient(r, identity, NewWebSocketSession(conn), sendBufferSize)
-}
-
-// HandleWebTransport upgrades HTTP/3 connections to WebTransport and registers clients.
-func (h *Hub) HandleWebTransport(w http.ResponseWriter, r *http.Request, cfg *config.Config) {
-	if h == nil {
-		http.Error(w, "Service Unavailable", http.StatusServiceUnavailable)
-		return
-	}
-	setupCtx, setupCancel := context.WithTimeout(r.Context(), 5*time.Second)
-	defer setupCancel()
-
-	ticket, sendBufferSize, ok := h.checkPreTicketAdmission(setupCtx, w, r, cfg, "WebTransport")
-	if !ok {
-		return
-	}
-
-	// Reject impossible upgrades before consuming the one-time ticket.
-	if h.webTransportServer == nil {
-		http.Error(w, "Service Unavailable", http.StatusServiceUnavailable)
-		return
-	}
-	if h.webTransportServer.CheckOrigin != nil && !h.webTransportServer.CheckOrigin(r) {
-		AuthFailuresTotal.WithLabelValues("origin_rejected").Inc()
-		h.logWarn(setupCtx, "WebTransport connection rejected: origin not allowed")
-		http.Error(w, "Forbidden", http.StatusForbidden)
-		return
-	}
-
-	identity, ok := h.authorizePostOriginUpgrade(setupCtx, w, ticket, "WebTransport", "WebTransport rejected: empty user_id")
-	if !ok {
-		return
-	}
-
-	sess, err := upgradeWTFunc(h.webTransportServer, w, r)
-	if err != nil {
-		h.logError(setupCtx, "WebTransport upgrade failed", "err", err)
-		return
-	}
-
-	h.registerAndStartClient(r, identity, newWebTransportSessionFunc(sess), sendBufferSize)
 }
 
 func validateTicketFormat(ticket string) error {
@@ -467,10 +414,4 @@ func (h *Hub) tryForceRefreshJWKS(ctx context.Context) {
 	if err := h.refreshJWKS(ctx); err != nil {
 		h.Logger.ErrorContext(ctx, "JWKS force-refresh failed", "err", err)
 	}
-}
-
-// upgradeWT wraps WebTransport srv.Upgrade to differentiate from gorilla.websocket.Upgrader.
-func upgradeWT(srv *webtransport.Server, w http.ResponseWriter, r *http.Request) (*webtransport.Session, error) {
-	var upgradeFn = (*webtransport.Server).Upgrade
-	return upgradeFn(srv, w, r)
 }

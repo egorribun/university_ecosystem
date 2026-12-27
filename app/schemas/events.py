@@ -174,6 +174,7 @@ class EventOut(OrmModel):
     description_en: str | None = None
     location: str | None = None
     location_en: str | None = None
+    location_original: str | None = None
     event_type: str | None = None
     event_type_en: str | None = None
     starts_at: datetime

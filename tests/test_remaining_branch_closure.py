@@ -12,7 +12,6 @@ from fastapi import FastAPI
 from starlette.responses import Response
 
 from app.core.middleware.response_hardening import http_response_hardening
-from tests.conftest import call_injected
 
 
 def test_reset_mfa_audit_without_extra_payload():
@@ -79,34 +78,6 @@ async def test_reset_mfa_changed_without_notification():
     publish_revocations.assert_awaited_once_with(pending)
     assert events == ["publish", "commit"]
     audit_cli.assert_called_once()
-
-
-@pytest.mark.asyncio
-async def test_schedule_ics_omits_content_language_without_locale():
-    import uuid
-
-    from app.routers import schedule
-
-    group_id = uuid.uuid4()
-    group = SimpleNamespace(id=group_id, name="Group A")
-    db = MagicMock()
-    db.get = AsyncMock(return_value=group)
-    schedule_service = MagicMock()
-    schedule_service.get_schedule = AsyncMock(return_value=[])
-    request = MagicMock()
-
-    with (
-        patch.object(schedule, "resolve_locale", return_value=None),
-        patch.object(schedule, "generate_schedule_ics", return_value="BEGIN:VCALENDAR"),
-    ):
-        response = await call_injected(
-            schedule.download_schedule_ics,
-            request=request,
-            group=group_id,
-            provides={"ScheduleService": schedule_service, "AsyncDatabaseSession": db},
-        )
-
-    assert response.headers.get("content-language") is None
 
 
 @pytest.mark.asyncio

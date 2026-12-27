@@ -666,6 +666,7 @@ def _extract_baseline_tree(target: Path) -> None:
 
     The column types in ``app/core/db/encryption.py`` come from the same commit:
     the reviewed models import ``EncryptedString``, which today's tree no longer has.
+    So do the retained tables, because a later revision drops one of their columns.
     """
     git = shutil.which("git")
     if git is None:
@@ -720,6 +721,7 @@ def _extract_baseline_tree(target: Path) -> None:
         revision_text,
         "app/models",
         "app/core/db/encryption.py",
+        "app/core/db/retained_table_metadata.py",
     )
 
     def ignore(directory: str, names: list[str]) -> set[str]:

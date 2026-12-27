@@ -285,7 +285,6 @@ describe("useProfileSync bridge", () => {
       full_name: "Cached route owner",
       group_id: null,
       avatar_url: null,
-      cover_url: null,
       is_active: true,
     }
     const payload: CacheSignaturePayload = {
@@ -970,8 +969,6 @@ describe("useProfileSync bridge", () => {
         published_at: "2026-10-18T10:00:00Z",
         short_text: "Synthetic SSR story",
         title: "SSR dashboard story",
-        cover_url: null,
-        cover_url_optimized: null,
         cta_url: null,
       },
     ]

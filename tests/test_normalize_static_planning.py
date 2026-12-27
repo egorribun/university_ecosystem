@@ -50,16 +50,8 @@ def test_plan_renames_continues_past_missing_and_safe_entries_and_reserves_targe
     cover = covers / "Bad Cover.png"
     cover.write_bytes(b"cover")
 
-    missing_avatars_plans = _plan_renames(tmp_path)
-    assert missing_avatars_plans == [
-        _PlannedRename(
-            source=cover,
-            target=covers / "bad-cover.png",
-            subdir="covers",
-            old_url="/static/covers/Bad Cover.png",
-            new_url="/static/covers/bad-cover.png",
-        )
-    ]
+    # Only avatars are planned: no column points at a cover any more.
+    assert _plan_renames(tmp_path) == []
 
     avatars = tmp_path / "avatars"
     avatars.mkdir()
@@ -85,13 +77,6 @@ def test_plan_renames_continues_past_missing_and_safe_entries_and_reserves_targe
             old_url="/static/avatars/Bad Name_1.png",
             new_url="/static/avatars/bad-name_1-1.png",
         ),
-        _PlannedRename(
-            source=cover,
-            target=covers / "bad-cover.png",
-            subdir="covers",
-            old_url="/static/covers/Bad Cover.png",
-            new_url="/static/covers/bad-cover.png",
-        ),
     ]
 
 
@@ -110,10 +95,9 @@ def test_apply_planned_renames_creates_nested_parent(
         new_url="/static/avatars/old-name.png",
     )
 
-    avatars, covers, completed = _apply_planned_renames([plan])
+    avatars, completed = _apply_planned_renames([plan])
 
     assert target.read_bytes() == b"img"
     assert not source.exists()
     assert avatars == {"/static/avatars/Old Name.png": "/static/avatars/old-name.png"}
-    assert covers == {}
     assert completed == [(source, target)]

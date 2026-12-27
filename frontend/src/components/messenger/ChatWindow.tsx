@@ -102,7 +102,7 @@ interface ChatWindowProps {
    * `onSaveEdit(id)` commits (the controller closes the editor + fires the
    * optimistic PATCH mutation); `onCancelEdit()` discards. `onDeleteMessage(id)`
    * opens the confirm dialog → soft-delete. All optional so the component
-   * still renders standalone in tests/storybook without the messenger wiring.
+   * still renders standalone in tests without the messenger wiring.
    */
   editingMessageId?: string | null
   editingMessageContent?: string
@@ -114,14 +114,14 @@ interface ChatWindowProps {
   /**
    * Toggle an emoji reaction on a message (any participant, any
    * message). Threaded from useMessengerController via ChatArea. Optional so
-   * ChatWindow still renders standalone in tests/storybook: existing reaction
+   * ChatWindow still renders standalone in tests: existing reaction
    * pills display read-only, and the "+react" affordance + picker are hidden.
    */
   onToggleReaction?: (messageId: string, emoji: string) => void
   /**
    * Start replying to a message (rendered on ALL bubbles, not just
    * own). Threaded from useMessengerController via ChatArea. Optional so
-   * ChatWindow renders standalone in tests/storybook (the reply affordance is
+   * ChatWindow renders standalone in tests (the reply affordance is
    * hidden without it).
    */
   onStartReply?: (messageId: string) => void
@@ -129,7 +129,7 @@ interface ChatWindowProps {
    * Forward a message into another chat (rendered on ALL bubbles,
    * like reply). Threaded from useMessengerController via ChatArea; opens the
    * ForwardModal destination picker. Optional so ChatWindow renders standalone
-   * in tests/storybook (the forward affordance is hidden without it).
+   * in tests (the forward affordance is hidden without it).
    */
   onForward?: (messageId: string) => void
   /**
@@ -199,7 +199,7 @@ const SCROLL_KEYS: ReadonlySet<string> = new Set([
   " ",
 ])
 
-// Stable fallback handler shared across standalone/Storybook ChatWindow renders.
+// Stable fallback handler shared across standalone ChatWindow renders.
 const NOOP = () => undefined
 
 export const ChatWindow = memo(function ChatWindow({
@@ -231,7 +231,7 @@ export const ChatWindow = memo(function ChatWindow({
   const { t } = useTranslation()
   // Optional controller callbacks are intentionally normalised once per
   // render.  Event handlers must remain total when ChatWindow is used in
-  // Storybook/standalone contexts; keeping the no-op boundary outside JSX
+  // standalone contexts; keeping the no-op boundary outside JSX
   // also makes every interaction deterministic for keyboard and pointer input.
   const handleEditingContentChange = onEditingContentChange ?? NOOP
   const handleEditMessage = onEditMessage ?? NOOP
@@ -1192,8 +1192,8 @@ export const ChatWindow = memo(function ChatWindow({
                     )}
                     {/* Reaction footer (pills + "+react") + inline emoji
                       picker. Hidden on deleted tombstones + while inline-editing.
-                      Pills render read-only without onToggleReaction (tests/
-                      storybook); the +react affordance + picker need the handler.
+                      Pills render read-only without onToggleReaction (tests);
+                      the +react affordance + picker need the handler.
                       reactedByMe pills get the accent tint; clicking a pill toggles
                       that emoji. data-reaction-ui marks the outside-click exemptions. */}
                     {!message.deletedAt &&

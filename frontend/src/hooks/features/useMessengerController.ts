@@ -826,6 +826,7 @@ export const useMessengerController = () => {
 
   const sendMessageMutation = useMutation({
     mutationKey: SEND_MESSAGE_MUTATION_KEY,
+    meta: { persist: false },
     // ReplyToMessageId threaded into the existing send mutation (no
     // separate mutation): the FormData append is conditional in chatApi.sendMessage.
     mutationFn: ({

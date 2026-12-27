@@ -86,9 +86,6 @@ func TestRunMainUsesSharedRedisReplayAuthority(t *testing.T) {
 	setupGRPCServerFunc = func(context.Context, *config.Config, *rsa.PublicKey, client.Client, ...any) (*grpc.Server, error) {
 		return grpc.NewServer(), nil
 	}
-	setupGraphQLServerFunc = func(context.Context, *config.Config, *rsa.PublicKey, client.Client, ...any) (*http.Server, error) {
-		return &http.Server{}, nil
-	}
 	runServersFunc = func(context.Context, *grpc.Server, *http.Server, *config.Config, *slog.Logger) error {
 		return nil
 	}
@@ -190,50 +187,12 @@ func TestGRPCAuthorizationOptionBranches(t *testing.T) {
 	require.ErrorContains(t, err, "JWT_ISSUER")
 }
 
-func TestGraphQLAuthorizationOptionBranches(t *testing.T) {
-	_, err := setupGraphQLServer(
-		context.Background(),
-		&config.Config{},
-		nil,
-		nil,
-		discardLogger(),
-		jwtAuthOptions{RequireRS256: true},
-		pb.NewCapabilityReplayRegistry(1),
-	)
-	require.ErrorContains(t, err, "RSA public key")
-}
-
 func TestJWTKeyFuncRejectsAlgorithmVariants(t *testing.T) {
 	rsaKey := generateRSAKey(t)
 	_, err := jwtKeyFunc("", &rsaKey.PublicKey)(jwt.New(jwt.SigningMethodRS512))
 	require.ErrorContains(t, err, "unexpected RSA signing method")
 	_, err = jwtKeyFunc("hmac-secret", nil)(jwt.New(jwt.SigningMethodHS384))
 	require.ErrorContains(t, err, "unexpected HMAC signing method")
-}
-
-func TestHTTPMiddlewareMapsRevocationAndInactiveStatuses(t *testing.T) {
-	now := time.Now().UTC()
-	token := signedToken(t, jwt.SigningMethodHS256, []byte("hmac-secret"), validAuthClaims("http-user", "http-session"))
-	revocationOptions := jwtAuthOptions{
-		Audience:          defaultJWTAudience,
-		RequireRevocation: true,
-		Revocations:       &revocationCheckerStub{err: errors.New("redis unavailable")},
-		Now:               func() time.Time { return now },
-	}
-	recorder := httptest.NewRecorder()
-	request := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/graphql", nil)
-	request.Header.Set("Authorization", "Bearer "+token)
-	httpJWTMiddlewareWithOptions("hmac-secret", nil, nil, revocationOptions, http.HandlerFunc(func(http.ResponseWriter, *http.Request) {})).ServeHTTP(recorder, request)
-	require.Equal(t, http.StatusServiceUnavailable, recorder.Code)
-
-	inactiveClaims := validAuthClaims("inactive-user", "inactive-session")
-	inactiveClaims["is_active"] = false
-	inactiveToken := signedToken(t, jwt.SigningMethodHS256, []byte("hmac-secret"), inactiveClaims)
-	recorder = httptest.NewRecorder()
-	request = httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/graphql", nil)
-	request.Header.Set("Authorization", "Bearer "+inactiveToken)
-	httpJWTMiddlewareWithOptions("hmac-secret", nil, discardLogger(), jwtAuthOptions{Audience: defaultJWTAudience, Now: func() time.Time { return now }}, http.HandlerFunc(func(http.ResponseWriter, *http.Request) {})).ServeHTTP(recorder, request)
-	require.Equal(t, http.StatusForbidden, recorder.Code)
 }
 
 func TestGRPCAuthMapsRevocationAndInactiveStatuses(t *testing.T) {

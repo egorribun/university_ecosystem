@@ -25,7 +25,7 @@ import {
   shouldOpenSearchOnFocus,
   updateSearchInputRef,
 } from "@/components/map/MapSearchBar"
-import type { CampusBuilding } from "@/data/campusBuildings"
+import { getCampusBuildings, type CampusBuilding } from "@/data/campusBuildings"
 
 const BUILDING: CampusBuilding = {
   letter: "ГУК",
@@ -984,5 +984,156 @@ describe("MapSearchBar feedback and fit", () => {
     expect(clear).toHaveClass("absolute", "size-11")
     expect(field).toContainElement(clear)
     expect(input).toHaveClass("pr-8")
+  })
+})
+
+describe("MapSearchBar bilingual structure number search", () => {
+  it.each([
+    { query: "bldg. 8", expectedName: "Главный учебный корпус (ГУК)", expectedId: "ГУК" },
+    { query: "bldg. 3", expectedName: "Бассейн ГУУ", expectedId: "Б" },
+    { query: "стр. 8", expectedName: "Главный учебный корпус (ГУК)", expectedId: "ГУК" },
+    { query: "к. 3", expectedName: "Бассейн ГУУ", expectedId: "Б" },
+  ])(
+    "finds the matching building on the Russian page for query $query",
+    ({ query, expectedName, expectedId }) => {
+      const onSelectBuilding = vi.fn()
+      render(
+        <MapSearchBar
+          buildings={getCampusBuildings("ru")}
+          onSelectBuilding={onSelectBuilding}
+          onSelectRoom={vi.fn()}
+        />
+      )
+
+      fireEvent.change(screen.getByRole("combobox"), { target: { value: query } })
+      const option = screen.getByRole("option", { name: (name) => name.includes(expectedName) })
+      fireEvent.click(option)
+
+      expect(onSelectBuilding).toHaveBeenCalledWith(expectedId)
+    }
+  )
+
+  it.each([
+    { query: "стр. 8", expectedName: "Main Building (GUK)", expectedId: "ГУК" },
+    { query: "к. 3", expectedName: "Swimming Pool", expectedId: "Б" },
+    { query: "bldg. 8", expectedName: "Main Building (GUK)", expectedId: "ГУК" },
+    { query: "к. 6", expectedName: "Dormitory No. 6", expectedId: "О6" },
+  ])(
+    "finds the matching building on the English page for query $query",
+    ({ query, expectedName, expectedId }) => {
+      const onSelectBuilding = vi.fn()
+      render(
+        <MapSearchBar
+          buildings={getCampusBuildings("en")}
+          onSelectBuilding={onSelectBuilding}
+          onSelectRoom={vi.fn()}
+        />
+      )
+
+      fireEvent.change(screen.getByRole("combobox"), { target: { value: query } })
+      const option = screen.getByRole("option", { name: (name) => name.includes(expectedName) })
+      fireEvent.click(option)
+
+      expect(onSelectBuilding).toHaveBeenCalledWith(expectedId)
+    }
+  )
+
+  it.each([
+    { locale: "ru", query: "  BLDG. 8  ", expectedName: "Главный учебный корпус (ГУК)" },
+    { locale: "en", query: "  СТР. 8  ", expectedName: "Main Building (GUK)" },
+  ])(
+    "trims whitespace and ignores case for query $query on $locale buildings",
+    ({ locale, query, expectedName }) => {
+      render(
+        <MapSearchBar
+          buildings={getCampusBuildings(locale)}
+          onSelectBuilding={vi.fn()}
+          onSelectRoom={vi.fn()}
+        />
+      )
+
+      fireEvent.change(screen.getByRole("combobox"), { target: { value: query } })
+      expect(
+        screen.getByRole("option", { name: (name) => name.includes(expectedName) })
+      ).toBeInTheDocument()
+    }
+  )
+
+  it.each([
+    { locale: "ru", query: "bldg." },
+    { locale: "ru", query: "стр." },
+    { locale: "ru", query: "к." },
+    { locale: "en", query: "bldg." },
+    { locale: "en", query: "стр." },
+    { locale: "en", query: "к." },
+  ])(
+    "matches no buildings for digitless query $query on $locale buildings",
+    ({ locale, query }) => {
+      render(
+        <MapSearchBar
+          buildings={getCampusBuildings(locale)}
+          onSelectBuilding={vi.fn()}
+          onSelectRoom={vi.fn()}
+        />
+      )
+
+      fireEvent.change(screen.getByRole("combobox"), { target: { value: query } })
+      expect(screen.queryByRole("listbox")).not.toBeInTheDocument()
+      expect(screen.getByRole("status")).toHaveTextContent("search.noResults")
+    }
+  )
+
+  it.each([
+    { locale: "ru", expectedName: "Бизнес-центр" },
+    { locale: "en", expectedName: "Business Center" },
+  ])(
+    "finds the Business Center by partial digit query 16 on $locale buildings",
+    ({ locale, expectedName }) => {
+      const onSelectBuilding = vi.fn()
+      render(
+        <MapSearchBar
+          buildings={getCampusBuildings(locale)}
+          onSelectBuilding={onSelectBuilding}
+          onSelectRoom={vi.fn()}
+        />
+      )
+
+      fireEvent.change(screen.getByRole("combobox"), { target: { value: "16" } })
+      const option = screen.getByRole("option", { name: (name) => name.includes(expectedName) })
+      fireEvent.click(option)
+
+      expect(onSelectBuilding).toHaveBeenCalledWith("ЦИТ")
+    }
+  )
+
+  it("lets a building found by its structure number alone take only a place rooms leave free", () => {
+    const rooms: CampusBuilding["floors"][number]["rooms"] = Array.from(
+      { length: 13 },
+      (_, index) => ({
+        id: `ROOM-${801 + index}`,
+        number: String(801 + index),
+        name: `Room ${801 + index}`,
+        type: "seminar",
+      })
+    )
+    const buildingWithRooms: CampusBuilding = {
+      ...BUILDING,
+      letter: "ГУК",
+      structureId: "стр. 8",
+      name: "Main Building",
+      floors: [{ floor: 1, rooms }],
+    }
+
+    const { rerender } = render(<MapSearchBar {...baseProps} buildings={[buildingWithRooms]} />)
+    const mainBuilding = { name: (name: string) => name.includes("Main Building") }
+
+    fireEvent.change(screen.getByRole("combobox"), { target: { value: "8" } })
+    expect(screen.getAllByRole("option")).toHaveLength(12)
+    expect(screen.queryByRole("option", mainBuilding)).not.toBeInTheDocument()
+
+    const twoRooms = { ...buildingWithRooms, floors: [{ floor: 1, rooms: rooms.slice(0, 2) }] }
+    rerender(<MapSearchBar {...baseProps} buildings={[twoRooms]} />)
+    expect(screen.getAllByRole("option")).toHaveLength(3)
+    expect(screen.getByRole("option", mainBuilding)).toBeInTheDocument()
   })
 })

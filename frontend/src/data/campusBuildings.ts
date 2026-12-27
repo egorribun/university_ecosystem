@@ -163,6 +163,7 @@ function campusStructure(): BuildingStructure[] {
 
 interface LocalizedBuildingMeta {
   name: string
+  structureId: string
   description: string
   address: string
   hours: BuildingHours
@@ -224,7 +225,7 @@ export function getCampusBuildings(locale?: string): CampusBuilding[] {
 
     return {
       letter: struct.letter,
-      structureId: struct.structureId,
+      structureId: meta.structureId,
       name: meta.name,
       description: meta.description,
       address: meta.address,

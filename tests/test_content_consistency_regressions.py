@@ -1,25 +1,19 @@
 """Exercise content writes and retained/legacy rows through real repositories."""
 
-import json
-import sqlite3
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 from uuid import uuid4
 
-import httpx
 import pytest
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
-from app.core.config import settings
 from app.core.events import (
     EventBus,
-    EventCreated,
-    NewsCreated,
     register_event_listeners,
 )
-from app.models import Event, EventAttendance, News, User
+from app.models import Event, EventAttendance, User
 from app.models.domain_events import StoredEvent
 from app.repositories.unit_of_work import uow_from_session
 from app.schemas import schemas
@@ -27,51 +21,20 @@ from app.services import attendance_tokens, event_handlers, search_indexer
 from app.services.event_service import EventService
 from app.services.news_service import NewsService
 from app.services.search import EVENTS_MAPPINGS, NEWS_MAPPINGS
-from app.services.vector_service import SemanticSearchUnavailableError
 from app.workers import outbox
 
 
 @pytest.fixture
 async def projection_io(db_session, monkeypatch):
-    """Real sessions and HTTP client; replace only remote transports/SQLite vector binding."""
+    """Real sessions; replace only the remote search transport."""
     state = SimpleNamespace(
         documents={},
         indices={},
         operations=[],
-        clients=[],
-        provider_error=False,
-        status=200,
-        embedding=[0.5] * 1536,
     )
     sessions = async_sessionmaker(db_session.bind, expire_on_commit=False)
     monkeypatch.setattr(search_indexer, "async_session", sessions)
     monkeypatch.setattr(event_handlers, "async_session", sessions)
-    monkeypatch.setattr(settings, "semantic_search_enabled", True)
-    monkeypatch.setattr(settings, "embedding_api_key", "test-provider-key")
-    monkeypatch.setattr(settings, "embedding_api_base", "https://93.184.216.34")
-    if db_session.bind.dialect.name == "sqlite":
-        # PostgreSQL binds lists through pgvector; SQLite's TEXT stand-in needs JSON.
-        monkeypatch.setitem(
-            sqlite3.adapters, (list, sqlite3.PrepareProtocol), json.dumps
-        )
-    real_client = httpx.AsyncClient
-
-    def provider(request):
-        if state.provider_error:
-            raise RuntimeError("provider boundary failed")
-        return httpx.Response(
-            state.status,
-            content=json.dumps({"data": [{"embedding": state.embedding}]}),
-            headers={"Content-Type": "application/json"},
-        )
-
-    def client_factory(**kwargs):
-        client = real_client(transport=httpx.MockTransport(provider), **kwargs)
-        state.clients.append(client)
-        return client
-
-    monkeypatch.setattr("app.services.vector_service.httpx.AsyncClient", client_factory)
-
     # The indexer creates each index once per process; start every test unensured.
     monkeypatch.setattr(search_indexer, "_ENSURED_INDICES", set())
 
@@ -92,11 +55,7 @@ async def projection_io(db_session, monkeypatch):
     monkeypatch.setattr(event_handlers, "event_bus", bus)
     monkeypatch.setattr(outbox, "event_bus", bus)
     event_handlers.configure_event_handlers()
-    try:
-        yield state
-    finally:
-        for client in state.clients:
-            await client.aclose()
+    yield state
 
 
 @pytest.mark.asyncio
@@ -107,9 +66,8 @@ async def test_content_service_writes_reach_outbox_and_search(
     await register_event_listeners()
     user = await user_factory()
     uow = uow_from_session(db_session)
-    vector = AsyncMock()
     if kind == "event":
-        service = EventService(uow, vector)
+        service = EventService(uow)
         now = datetime.now(UTC)
         record = await service.create_event(
             schemas.EventCreate(
@@ -122,7 +80,7 @@ async def test_content_service_writes_reach_outbox_and_search(
         )
         await service.update_event(record.id, schemas.EventUpdate(title="Updated"))
     else:
-        service = NewsService(uow, vector)
+        service = NewsService(uow)
         record = await service.create_news(
             schemas.NewsCreate(title="Original", content="Body")
         )
@@ -165,15 +123,6 @@ async def test_content_service_writes_reach_outbox_and_search(
     await outbox.OutboxWorker()._dispatch_event(rows[1])
     assert projection_io.documents[(index, str(record.id))]["title"] == "Updated"
     assert projection_io.operations.count(("ensure_index", index)) == 1
-    model = Event if kind == "event" else News
-    embedding = await db_session.scalar(
-        select(model.embedding).where(model.id == record.id)
-    )
-    if isinstance(embedding, str):
-        embedding = json.loads(embedding)
-    assert list(embedding) == [0.5] * 1536
-    assert len(projection_io.clients) == 2
-    assert all(client.is_closed for client in projection_io.clients)
 
 
 @pytest.mark.asyncio
@@ -194,7 +143,7 @@ async def test_retained_event_serializes_after_creator_deleted(
     await db_session.execute(delete(User).where(User.id == user.id))
     await db_session.commit()
     db_session.expire_all()
-    service = EventService(uow_from_session(db_session), AsyncMock())
+    service = EventService(uow_from_session(db_session))
     detail = await service.get_event_detail(event_id, None)
     assert detail is not None
     assert detail.created_by is None
@@ -220,7 +169,7 @@ async def test_detail_repairs_frozen_attendance_and_persists_values(
     )
     db_session.add(attendance)
     await db_session.commit()
-    service = EventService(uow_from_session(db_session), AsyncMock())
+    service = EventService(uow_from_session(db_session))
     detail = await service.get_event_detail(row.id, user.id)
     assert detail is not None
     persisted = await service.repo.get_attendance(row.id, user.id)
@@ -420,47 +369,10 @@ async def test_disappearing_attendance_during_repair_is_not_serialized(
     )
     db_session.add(attendance)
     await db_session.commit()
-    service = EventService(uow_from_session(db_session), AsyncMock())
+    service = EventService(uow_from_session(db_session))
     monkeypatch.setattr(service.repo, "update_attendance", AsyncMock(return_value=None))
     with pytest.raises(EntityNotFound):
         await service.get_event_detail(row.id, user.id)
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize("kind", ["event", "news"])
-@pytest.mark.parametrize("outcome", ["normal", "missing", "error"])
-async def test_embedding_consumers_close_client_on_every_path(
-    db_session, user_factory, projection_io, kind, outcome
-):
-    user = await user_factory()
-    now = datetime.now(UTC)
-    if kind == "event":
-        row = Event(
-            title="Consumer lifecycle",
-            starts_at=now,
-            ends_at=now + timedelta(hours=1),
-            created_by=user.id,
-        )
-        handler = event_handlers.generate_event_embedding
-    else:
-        row = News(title="Consumer lifecycle", content="Body")
-        handler = event_handlers.generate_news_embedding
-    db_session.add(row)
-    await db_session.commit()
-    record_id = uuid4() if outcome == "missing" else row.id
-    event = (
-        EventCreated(event_id_entity=str(record_id))
-        if kind == "event"
-        else NewsCreated(news_id=str(record_id))
-    )
-    projection_io.provider_error = outcome == "error"
-    if outcome == "error":
-        with pytest.raises(RuntimeError, match="provider boundary"):
-            await handler(event)
-    else:
-        await handler(event)
-    assert len(projection_io.clients) == 1
-    assert projection_io.clients[0].is_closed
 
 
 @pytest.mark.asyncio
@@ -520,56 +432,3 @@ async def test_event_detail_repairs_via_primary_with_readonly_replica(
         )
     finally:
         await read_engine.dispose()
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize("kind", ["event", "news"])
-@pytest.mark.parametrize(
-    "mode", ["disabled", "no_key", "failure", "zero", "nan", "empty"]
-)
-async def test_embedding_fallback_is_never_persisted(
-    db_session, user_factory, projection_io, monkeypatch, kind, mode
-):
-    user = await user_factory()
-    now = datetime.now(UTC)
-    if kind == "event":
-        row = Event(
-            title="Fallback",
-            starts_at=now,
-            ends_at=now + timedelta(hours=1),
-            created_by=user.id,
-        )
-        handler = event_handlers.generate_event_embedding
-    else:
-        row = News(title="Fallback", content="Body")
-        handler = event_handlers.generate_news_embedding
-    db_session.add(row)
-    await db_session.commit()
-    event = (
-        EventCreated(event_id_entity=str(row.id))
-        if kind == "event"
-        else NewsCreated(news_id=str(row.id))
-    )
-    if mode == "disabled":
-        monkeypatch.setattr(settings, "semantic_search_enabled", False)
-    elif mode == "no_key":
-        monkeypatch.setattr(settings, "embedding_api_key", "")
-    elif mode == "failure":
-        projection_io.status = 503
-    elif mode == "nan":
-        projection_io.embedding = [float("nan")] * 1536
-    elif mode == "empty":
-        projection_io.embedding = []
-    else:
-        projection_io.embedding = [0.0] * 1536
-    if mode in {"failure", "zero", "nan", "empty"}:
-        with pytest.raises(SemanticSearchUnavailableError):
-            await handler(event)
-    else:
-        await handler(event)
-    model = Event if kind == "event" else News
-    assert (
-        await db_session.scalar(select(model.embedding).where(model.id == row.id))
-        is None
-    )
-    assert all(client.is_closed for client in projection_io.clients)

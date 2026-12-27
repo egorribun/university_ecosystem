@@ -175,49 +175,6 @@ async def test_api_019_admin_create_user_preserves_password_rejected_contract(
 
 
 # ---------------------------------------------------------------------------
-#  export_cwv_report verifies OIDC before deployment metadata
-# ---------------------------------------------------------------------------
-
-
-@pytest.mark.asyncio
-async def test_api_020_cwv_export_authenticates_before_checking_binding(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    from app.api import cwv as cwv_api
-
-    fake_binding = SimpleNamespace(
-        release_sha="a" * 40,
-        frontend_image_digest="sha256:" + "b" * 64,
-        deployment_run_id=123,
-        deployment_run_attempt=1,
-    )
-    monkeypatch.setattr(cwv_api, "_binding", lambda: fake_binding)
-    db = MagicMock()
-
-    # Mismatched deployment metadata returns 404; matching metadata without auth returns 401
-    with pytest.raises(HTTPException) as exc_info:
-        await cwv_api.export_cwv_report.__dishka_orig_func__(
-            release_sha="0" * 40,
-            frontend_image_digest="sha256:" + "0" * 64,
-            deployment_run_id=999,
-            deployment_run_attempt=9,
-            db=db,
-            authorization=None,
-        )
-    assert exc_info.value.status_code == 404
-    with pytest.raises(HTTPException) as auth_exc:
-        await cwv_api.export_cwv_report.__dishka_orig_func__(
-            release_sha=fake_binding.release_sha,
-            frontend_image_digest=fake_binding.frontend_image_digest,
-            deployment_run_id=fake_binding.deployment_run_id,
-            deployment_run_attempt=fake_binding.deployment_run_attempt,
-            db=db,
-            authorization=None,
-        )
-    assert auth_exc.value.status_code == 401
-
-
-# ---------------------------------------------------------------------------
 #  PresencePubSub catches RedisError & closes owned client
 # ---------------------------------------------------------------------------
 
@@ -361,6 +318,7 @@ async def test_api_024_dlq_supports_offset_and_uses_dlq_not_found_key() -> None:
         await dlq_api.retry_dlq_job.__dishka_orig_func__(
             job_id=999,
             db=db,
+            broker=MagicMock(),
             locale="en",
             _=cast(Any, SimpleNamespace(id=uuid.uuid4())),
         )
@@ -524,13 +482,15 @@ async def test_api_027_push_429_includes_retry_after_header(
             )
         ),
     )
-    req = _make_request("/api/v1/push/broadcast", method="POST")
+    req = _make_request("/api/v1/push/admin/releases", method="POST")
     db = MagicMock()
     admin = SimpleNamespace(id=uuid.uuid4(), preferred_locale="en")
-    body = push_router.NotifyBody(title="Hello")
+    body = push_router.ReleaseAnnouncementRequest(
+        version="1.4.0", notes_ru="Заметки", notes_en="Notes"
+    )
 
     with pytest.raises(HTTPException) as exc_info:
-        await push_router.broadcast.__dishka_orig_func__(
+        await push_router.announce_platform_release.__dishka_orig_func__(
             data=body, request=req, db=db, user=cast(Any, admin)
         )
     assert exc_info.value.status_code == 429
@@ -606,7 +566,14 @@ async def test_api_028_perf_015_check_schedule_avoids_n_plus_1_and_locks(
     )
     # 1 schedule query + 1 batched existing-notifications query (NOT 1 + 4 N+1 queries)
     assert len(execute_calls) == 2
-    lock_mock.assert_awaited_once()
+    expected_locks = [
+        (db, f"schedule-check:{user.id}"),
+        *(
+            (db, key)
+            for key in sorted(f"schedule-reminder:{les.id}" for les in lessons)
+        ),
+    ]
+    assert [item.args for item in lock_mock.await_args_list] == expected_locks
     assert create_mock.await_count == 4
 
 
@@ -675,29 +642,6 @@ def test_api_030_schema_validation_hardening() -> None:
         NotifyBody(title="Alert", ttl=-1)
     with pytest.raises(ValidationError):
         NotifyBody(title="Alert", urgency="super-urgent")
-
-
-# ---------------------------------------------------------------------------
-#  export_access_audit preserves empty CSV on inverted range
-# ---------------------------------------------------------------------------
-
-
-@pytest.mark.asyncio
-async def test_api_033_export_access_audit_rejects_range_over_31_days() -> None:
-    from app.api import users as users_api
-
-    now = dt.datetime.now(dt.UTC)
-    req = _make_request("/api/v1/users/audit/export")
-    with pytest.raises(HTTPException) as exc_info:
-        await users_api.export_access_audit.__dishka_orig_func__(
-            request=req,
-            db=MagicMock(),
-            audit=MagicMock(),
-            start_at=now - dt.timedelta(days=40),
-            end_at=now,
-            user=cast(Any, SimpleNamespace(id=uuid.uuid4())),
-        )
-    assert exc_info.value.status_code == 400
 
 
 # ---------------------------------------------------------------------------
@@ -825,26 +769,9 @@ def test_api_035_user_dto_preserves_totp_enrollments() -> None:
 
 
 # ---------------------------------------------------------------------------
-#  Vary on /schedule/ics, async get_locale, RFC 7807 message,
+#  Async get_locale, RFC 7807 message,
 # static WS unknown msg_type, shared DTOModel, GraphQL dead types removed
 # ---------------------------------------------------------------------------
-
-
-@pytest.mark.asyncio
-async def test_api_036_schedule_ics_sets_vary_accept_language() -> None:
-    from app.routers import schedule as sched_router
-
-    gid = uuid.uuid4()
-    db = MagicMock()
-    db.get = AsyncMock(return_value=SimpleNamespace(id=gid, name="CS-101"))
-    sched_svc = MagicMock()
-    sched_svc.get_schedule = AsyncMock(return_value=[])
-    req = _make_request("/api/v1/schedule/ics")
-
-    resp = await sched_router.download_schedule_ics.__dishka_orig_func__(
-        request=req, schedule_service=sched_svc, db=db, group=gid
-    )
-    assert "Accept-Language" in resp.headers.get("Vary", "")
 
 
 @pytest.mark.asyncio
@@ -1306,18 +1233,18 @@ async def test_api_037_connection_manager_bounded_semaphores_and_cleanup(
 
 
 # ---------------------------------------------------------------------------
-#  Push topic PATCH 429 Retry-After & broadcast VAPID 503
+#  Push topic PATCH 429 Retry-After
 # ---------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio
-async def test_api_027_patch_topics_429_and_broadcast_vapid_503(
+async def test_api_027_patch_topics_429_includes_retry_after(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from app.core.ratelimit.exceptions import RateLimitExceeded
     from app.core.ratelimit.models import RateLimitInfo
     from app.routers import notifications as push_router
-    from app.schemas.notifications import NotifyBody, PushSubscriptionTopicsUpdate
+    from app.schemas.notifications import PushSubscriptionTopicsUpdate
 
     monkeypatch.setattr(
         push_router,
@@ -1341,19 +1268,6 @@ async def test_api_027_patch_topics_429_and_broadcast_vapid_503(
         )
     assert exc_429.value.status_code == 429
     assert exc_429.value.headers == {"Retry-After": "12"}
-
-    # broadcast raises 503 upfront when VAPID keys are missing outside testing env
-    monkeypatch.setattr(push_router.settings, "VAPID_PRIVATE_KEY", "")
-    monkeypatch.setattr(push_router.settings, "VAPID_PUBLIC_KEY", "")
-    monkeypatch.setattr(push_router.settings, "environment", "production")
-    with pytest.raises(HTTPException) as exc_503:
-        await push_router.broadcast.__dishka_orig_func__(
-            data=NotifyBody(title="Announcement"),
-            request=_make_request("/api/v1/push/broadcast", method="POST"),
-            db=MagicMock(),
-            user=cast(Any, user),
-        )
-    assert exc_503.value.status_code == 503
 
 
 @pytest.mark.asyncio
@@ -1484,7 +1398,7 @@ async def test_api_diff_coverage_edge_paths(
     monkeypatch.setattr(cli_infra, "engine", SimpleNamespace(connect=lambda: _EngCM()))
     await cli_infra.check_infra()
 
-    # 6. routers/notifications 429 Retry-After on subscribe/unsubscribe/send_test/release + broadcast counters
+    # 6. routers/notifications 429 Retry-After on subscribe/unsubscribe/send_test/release
     monkeypatch.setattr(
         push_router,
         "enforce_rate_limit",
@@ -1530,39 +1444,6 @@ async def test_api_diff_coverage_edge_paths(
             await call()
         assert rl_exc.value.status_code == 429
         assert rl_exc.value.headers == {"Retry-After": "7"}
-
-    # Broadcast integer batch counters (sent, gone, error)
-    monkeypatch.setattr(push_router, "enforce_rate_limit", AsyncMock())
-    monkeypatch.setattr(push_router.settings, "environment", "testing")
-    batch_res = MagicMock()
-    batch_res.scalars.return_value.all.return_value = [SimpleNamespace(id=uuid.uuid4())]
-    empty_res = MagicMock()
-    empty_res.scalars.return_value.all.return_value = []
-    db_bc = MagicMock()
-    db_bc.execute = AsyncMock(side_effect=[batch_res, empty_res])
-    monkeypatch.setattr(
-        push_router,
-        "deliver_and_process_push_results",
-        AsyncMock(
-            return_value=[
-                SimpleNamespace(status="sent"),
-                SimpleNamespace(status="gone"),
-                SimpleNamespace(status="error"),
-            ]
-        ),
-    )
-    summary = await push_router.broadcast.__dishka_orig_func__(
-        data=NotifyBody(title="Broadcast"),
-        request=_make_request("/api/v1/push/broadcast", method="POST"),
-        db=db_bc,
-        user=rl_user,
-    )
-    assert (summary.total, summary.sent, summary.removed, summary.failed) == (
-        3,
-        1,
-        1,
-        1,
-    )
 
     # 7. ConnectionManager._get_lock() outside a running loop (sync helper below)
     assert isinstance(ConnectionManager()._get_lock(), asyncio.Lock)
