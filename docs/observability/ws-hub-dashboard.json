@@ -26,7 +26,7 @@
       "datasource": "Prometheus"
     },
     {
-      "type": "graph",
+      "type": "timeseries",
       "title": "Active Goroutines",
       "targets": [
         {
@@ -41,7 +41,7 @@
       "datasource": "Prometheus"
     },
     {
-      "type": "graph",
+      "type": "timeseries",
       "title": "Broadcast Queue Depth",
       "targets": [
         {
@@ -63,7 +63,7 @@
       "datasource": "Prometheus"
     },
     {
-      "type": "graph",
+      "type": "timeseries",
       "title": "Messages Delivered Rate",
       "targets": [
         {
@@ -74,7 +74,7 @@
       "datasource": "Prometheus"
     },
     {
-      "type": "graph",
+      "type": "timeseries",
       "title": "Auth Failures by Reason",
       "targets": [
         {
@@ -85,7 +85,7 @@
       "datasource": "Prometheus"
     },
     {
-      "type": "graph",
+      "type": "timeseries",
       "title": "Incoming & Unknown Drops",
       "targets": [
         {
@@ -100,7 +100,7 @@
       "datasource": "Prometheus"
     },
     {
-      "type": "graph",
+      "type": "timeseries",
       "title": "JetStream Activity",
       "targets": [
         {
@@ -119,7 +119,7 @@
       "datasource": "Prometheus"
     },
     {
-      "type": "graph",
+      "type": "timeseries",
       "title": "Resident Memory",
       "targets": [
         {

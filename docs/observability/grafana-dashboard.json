@@ -4,7 +4,7 @@
   "version": 1,
   "panels": [
     {
-      "type": "graph",
+      "type": "timeseries",
       "title": "HTTP Latency by Router",
       "targets": [
         {
@@ -48,7 +48,7 @@
       "datasource": "Prometheus"
     },
     {
-      "type": "graph",
+      "type": "timeseries",
       "title": "Redis Command Latency",
       "targets": [
         {
@@ -59,7 +59,7 @@
       "datasource": "Prometheus"
     },
     {
-      "type": "graph",
+      "type": "timeseries",
       "title": "DB Operation Latency",
       "targets": [
         {
@@ -92,7 +92,7 @@
       "datasource": "Prometheus"
     },
     {
-      "type": "graph",
+      "type": "timeseries",
       "title": "CPU Load",
       "targets": [
         {
@@ -103,7 +103,7 @@
       "datasource": "Prometheus"
     },
     {
-      "type": "graph",
+      "type": "timeseries",
       "title": "GPU Load",
       "targets": [
         {
