@@ -20,6 +20,9 @@ import re
 import socket
 import ssl
 import sys
+from collections.abc import Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from typing import Any
 
 from sqlalchemy.exc import StatementError
@@ -189,6 +192,24 @@ def database_error_fields(error: BaseException | None) -> dict[str, str]:
     return {"database_error": "; ".join(described)} if described else {}
 
 
+# True while a line with a fixed schema is written (ADR-012).
+_FIXED_SCHEMA_LINE: ContextVar[bool] = ContextVar("fixed_schema_line", default=False)
+
+
+@contextmanager
+def fixed_schema_line() -> Iterator[None]:
+    """Keep the database error being handled out of a line with a fixed schema.
+
+    The renderers drop other fields themselves, but the exported record of the
+    line is built apart from them.
+    """
+    token = _FIXED_SCHEMA_LINE.set(True)
+    try:
+        yield
+    finally:
+        _FIXED_SCHEMA_LINE.reset(token)
+
+
 def add_database_error(
     logger: Any, method_name: str, event_dict: dict[str, Any]
 ) -> dict[str, Any]:
@@ -197,6 +218,8 @@ def add_database_error(
     A call that passes the text of the error shows only its class, so every line
     written while such an error is handled gets its value-free fields.
     """
+    if _FIXED_SCHEMA_LINE.get():
+        return event_dict
     for name, value in database_error_fields(sys.exception()).items():
         event_dict.setdefault(name, value)
     return event_dict
