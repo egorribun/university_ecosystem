@@ -5,7 +5,7 @@ import { formatRelativeTime } from "@/utils/date"
 
 import api from "@/api/client"
 import { useAuth } from "@/contexts/AuthContext"
-import { useEventRegistration, type EventQrStorageMode } from "@/hooks/useEventRegistration"
+import { useEventRegistration } from "@/hooks/useEventRegistration"
 import { useEditConflict } from "@/hooks/useEditConflict"
 import type { Event, EventEditDraft } from "@/types/Event"
 import { ifMatch, isEditConflict, rebaseOnto } from "@/utils/editConflict"
@@ -28,7 +28,6 @@ interface UseEventCardLogicProps extends Partial<Event> {
   id: string
   // Optional callbacks or initial states if needed
   onChange?: () => void
-  qrStorage?: EventQrStorageMode
 }
 
 export function useEventCardLogic({
@@ -45,12 +44,10 @@ export function useEventCardLogic({
   ends_at = "",
   participant_count = 0,
   is_registered,
-  my_qr_token,
   speaker = "",
   image_url = "",
   version,
   onChange,
-  qrStorage,
 }: UseEventCardLogicProps) {
   const { user } = useAuth()
   const campusTimezone = useCampusTimezone()
@@ -157,8 +154,6 @@ export function useEventCardLogic({
     user,
     initialRegistered: is_registered ?? undefined,
     initialParticipantCount: participant_count,
-    initialQrToken: my_qr_token ?? undefined,
-    qrStorage,
     onNotify: setSnackbar,
   })
 

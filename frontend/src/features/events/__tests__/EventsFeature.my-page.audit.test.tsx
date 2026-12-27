@@ -44,15 +44,9 @@ vi.mock("@/components/error", () => ({
   FeatureErrorBoundary: ({ children }: { children: React.ReactNode }) => children,
 }))
 vi.mock("@/components/events/EventCard/EventCard", () => ({
-  default: ({
-    id,
-    participant_count,
-    qrStorage,
-  }: {
-    id: string
-    participant_count: number
-    qrStorage: string
-  }) => <div data-testid="card">{`${id}:${participant_count}:${qrStorage}`}</div>,
+  default: ({ id, participant_count }: { id: string; participant_count: number }) => (
+    <div data-testid="card">{`${id}:${participant_count}`}</div>
+  ),
 }))
 vi.mock("../components/EventsHeader", () => ({
   EventsHeader: (props: {
@@ -162,22 +156,22 @@ describe("My Events integration", () => {
     const requests: URL[] = []
     installPages(requests)
     const view = renderFeature()
-    await waitFor(() => expect(screen.getByText("event-1:1:memory")).toBeInTheDocument(), {
+    await waitFor(() => expect(screen.getByText("event-1:1")).toBeInTheDocument(), {
       timeout: 1_500,
     })
     expect(screen.getAllByTestId("card")).toHaveLength(12)
     expect(screen.getByTestId("total")).toHaveTextContent("unknown")
     expect(requests).toHaveLength(1)
     fireEvent.click(screen.getByRole("button", { name: enCommon.pagination.nextPage }))
-    await waitFor(() => expect(screen.getByText("event-13:13:memory")).toBeInTheDocument())
-    expect(screen.queryByText("event-1:1:memory")).not.toBeInTheDocument()
+    await waitFor(() => expect(screen.getByText("event-13:13")).toBeInTheDocument())
+    expect(screen.queryByText("event-1:1")).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole("button", { name: enCommon.pagination.nextPage }))
-    await waitFor(() => expect(screen.getByText("event-25:25:memory")).toBeInTheDocument())
+    await waitFor(() => expect(screen.getByText("event-25:25")).toBeInTheDocument())
     expect(screen.getAllByTestId("card")).toHaveLength(1)
     fireEvent.click(screen.getByRole("button", { name: enCommon.pagination.prevPage }))
-    await waitFor(() => expect(screen.getByText("event-13:13:memory")).toBeInTheDocument())
+    await waitFor(() => expect(screen.getByText("event-13:13")).toBeInTheDocument())
     fireEvent.click(screen.getByRole("button", { name: enCommon.pagination.firstPage }))
-    await waitFor(() => expect(screen.getByText("event-1:1:memory")).toBeInTheDocument())
+    await waitFor(() => expect(screen.getByText("event-1:1")).toBeInTheDocument())
     expect(requests.map((url) => url.searchParams.get("cursor"))).toEqual([
       null,
       "page-2",
@@ -192,11 +186,11 @@ describe("My Events integration", () => {
     const requests: URL[] = []
     installPages(requests)
     const view = renderFeature()
-    await waitFor(() => expect(screen.getByText("event-1:1:memory")).toBeInTheDocument(), {
+    await waitFor(() => expect(screen.getByText("event-1:1")).toBeInTheDocument(), {
       timeout: 1_500,
     })
     fireEvent.click(screen.getByRole("button", { name: enCommon.pagination.nextPage }))
-    await waitFor(() => expect(screen.getByText("event-13:13:memory")).toBeInTheDocument())
+    await waitFor(() => expect(screen.getByText("event-13:13")).toBeInTheDocument())
     fireEvent.click(screen.getByRole("button", { name: "category" }))
     view.rerenderFeature()
     await waitFor(() =>
@@ -209,10 +203,10 @@ describe("My Events integration", () => {
     ).toBe(true)
     fireEvent.click(screen.getByRole("button", { name: "popular" }))
     view.rerenderFeature()
-    await waitFor(() => expect(screen.getByText("event-2:37:memory")).toBeInTheDocument())
+    await waitFor(() => expect(screen.getByText("event-2:37")).toBeInTheDocument())
     expect(screen.getAllByTestId("card").map((card) => card.textContent)).toEqual([
-      "event-2:37:memory",
-      "event-1:8:memory",
+      "event-2:37",
+      "event-1:8",
     ])
     expect(requests.at(-1)?.searchParams.get("sort")).toBe("popular")
     view.dispose()
@@ -223,13 +217,13 @@ describe("My Events integration", () => {
     const requests: URL[] = []
     installPages(requests)
     const view = renderFeature()
-    await waitFor(() => expect(screen.getByText("event-1:1:memory")).toBeInTheDocument(), {
+    await waitFor(() => expect(screen.getByText("event-1:1")).toBeInTheDocument(), {
       timeout: 1_500,
     })
     state.clock += 60_000
     view.rerenderFeature()
     fireEvent.click(screen.getByRole("button", { name: enCommon.pagination.nextPage }))
-    await waitFor(() => expect(screen.getByText("event-13:13:memory")).toBeInTheDocument())
+    await waitFor(() => expect(screen.getByText("event-13:13")).toBeInTheDocument())
     expect(requests[0]?.searchParams.get("upcoming_after")).toBe("2026-10-28T12:00:00.000Z")
     expect(requests[1]?.searchParams.get("upcoming_after")).toBe(
       requests[0]?.searchParams.get("upcoming_after")
@@ -246,7 +240,7 @@ describe("My Events integration", () => {
     await act(async () => undefined)
     expect(requests).toHaveLength(0)
     expect(screen.getByRole("alert")).toBeInTheDocument()
-    expect(screen.queryByText("event-1:1:memory")).not.toBeInTheDocument()
+    expect(screen.queryByText("event-1:1")).not.toBeInTheDocument()
     view.dispose()
   })
 })

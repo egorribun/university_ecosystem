@@ -16,27 +16,21 @@ vi.mock("../EventCardSkeleton", () => ({ EventCardSkeleton: () => <div /> }))
 import EventCard from "../EventCard"
 
 describe("event-card memo inputs", () => {
-  it("forwards a changed token, refresh callback and My storage mode to the logic", async () => {
+  it("forwards a changed participant count and refresh callback to the logic", async () => {
     const firstChange = vi.fn()
     const secondChange = vi.fn()
     const { rerender } = render(
-      <EventCard id="event-1" my_qr_token="first" onChange={firstChange} />
+      <EventCard id="event-1" participant_count={1} onChange={firstChange} />
     )
     await screen.findByTestId("event-card-view")
     useLogic.mockClear()
 
-    rerender(<EventCard id="event-1" my_qr_token="second" onChange={firstChange} />)
+    rerender(<EventCard id="event-1" participant_count={2} onChange={firstChange} />)
     await waitFor(() => expect(useLogic).toHaveBeenCalledTimes(1), { timeout: 1_000 })
-    expect(useLogic.mock.calls.at(-1)?.[0]).toMatchObject({ my_qr_token: "second" })
+    expect(useLogic.mock.calls.at(-1)?.[0]).toMatchObject({ participant_count: 2 })
 
-    rerender(<EventCard id="event-1" my_qr_token="second" onChange={secondChange} />)
+    rerender(<EventCard id="event-1" participant_count={2} onChange={secondChange} />)
     await waitFor(() => expect(useLogic).toHaveBeenCalledTimes(2), { timeout: 1_000 })
     expect(useLogic.mock.calls.at(-1)?.[0]).toMatchObject({ onChange: secondChange })
-
-    rerender(
-      <EventCard id="event-1" my_qr_token="second" onChange={secondChange} qrStorage="memory" />
-    )
-    await waitFor(() => expect(useLogic).toHaveBeenCalledTimes(3), { timeout: 1_000 })
-    expect(useLogic.mock.calls.at(-1)?.[0]).toMatchObject({ qrStorage: "memory" })
   })
 })

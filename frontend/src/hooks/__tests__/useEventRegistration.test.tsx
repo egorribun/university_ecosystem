@@ -55,10 +55,9 @@ describe("useEventRegistration", () => {
 
     await waitFor(() => expect(result.current.isRegistered).toBe(true))
     expect(result.current.participantCount).toBe(11)
-    // The optimistic flag above flips before the server answers; the QR token
-    // only arrives with that answer, so wait for it rather than race the request.
-    await waitFor(() => expect(result.current.qrToken).toBe("mock-qr-token"))
-    expect(localStorage.getItem(`event:qr:${eventId}:123`)).toBe("mock-qr-token")
+    // The optimistic flag above flips before the server answers; the persisted
+    // registration flag confirms the request settled.
+    await waitFor(() => expect(localStorage.getItem(`event:reg:${eventId}:123`)).toBe("1"))
   })
 
   it("unregisters from an event optimistically", async () => {
@@ -83,7 +82,6 @@ describe("useEventRegistration", () => {
 
     await waitFor(() => expect(result.current.isRegistered).toBe(false))
     expect(result.current.participantCount).toBe(9)
-    expect(result.current.qrToken).toBeUndefined()
   })
 
   it("reverts optimistic state on API failure", async () => {
@@ -124,7 +122,6 @@ describe("useEventRegistration", () => {
 
   describe("the cached registration flag", () => {
     const cachedFlag = `event:reg:${eventId}:123`
-    const cachedQr = `event:qr:${eventId}:123`
 
     it("stands in for the server's answer until it arrives", () => {
       localStorage.setItem(cachedFlag, "1")
@@ -136,21 +133,17 @@ describe("useEventRegistration", () => {
 
     it("never overrides an answer the server already gave", () => {
       localStorage.setItem(cachedFlag, "1")
-      localStorage.setItem(cachedQr, "stale-qr")
 
       const { result } = renderHook(() =>
         useEventRegistration({ eventId, user: mockUser, initialRegistered: false })
       )
 
       expect(result.current.isRegistered).toBe(false)
-      expect(result.current.qrToken).toBeUndefined()
       expect(localStorage.getItem(cachedFlag)).toBeNull()
-      expect(localStorage.getItem(cachedQr)).toBeNull()
     })
 
-    it("is dropped, with its QR token, when the server then says unregistered", async () => {
+    it("is dropped when the server then says unregistered", async () => {
       localStorage.setItem(cachedFlag, "1")
-      localStorage.setItem(cachedQr, "stale-qr")
       type Props = { initialRegistered?: boolean }
       const { result, rerender } = renderHook(
         ({ initialRegistered }: Props) =>
@@ -163,8 +156,6 @@ describe("useEventRegistration", () => {
 
       await waitFor(() => expect(result.current.isRegistered).toBe(false))
       expect(localStorage.getItem(cachedFlag)).toBeNull()
-      expect(localStorage.getItem(cachedQr)).toBeNull()
-      expect(result.current.qrToken).toBeUndefined()
     })
 
     it("is kept when the server confirms the registration", async () => {

@@ -218,7 +218,6 @@ export const EventsList = ({
                   <EventCard
                     {...event}
                     onChange={handleRetry}
-                    qrStorage={tab === "my" ? "memory" : "persistent"}
                     maxWidth="100%"
                     animationIndex={index}
                     priority={index === 0}

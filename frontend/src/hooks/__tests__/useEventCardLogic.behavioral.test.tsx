@@ -37,7 +37,6 @@ vi.mock("@/hooks/useEventRegistration", () => ({
   useEventRegistration: () => ({
     isRegistered: false,
     participantCount: 0,
-    qrToken: undefined,
     isLoading: false,
     register: vi.fn(),
     unregister: vi.fn(),

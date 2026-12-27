@@ -84,8 +84,6 @@ function EventDetailContent({ id }: { id: string }) {
     user: user ?? null,
     initialRegistered: event?.is_registered ?? undefined,
     initialParticipantCount: event?.participant_count ?? 0,
-    initialQrToken: event?.my_qr_token ?? undefined,
-    qrStorage: "memory",
   })
 
   /* ── Registration window ──

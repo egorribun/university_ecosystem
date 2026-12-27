@@ -1,4 +1,4 @@
-// Behavioral tests for event registration scoping, QR cleanup, i18n, and error recovery.
+// Behavioral tests for event registration scoping, i18n, and error recovery.
 import { Activity, Suspense, use, useLayoutEffect, type ReactNode } from "react"
 import { act, render, renderHook, screen } from "@testing-library/react"
 import { AxiosError, AxiosHeaders } from "axios"
@@ -123,32 +123,6 @@ describe("useEventRegistration (behavioral)", () => {
     expect(onNotify).toHaveBeenCalledWith("You're registered for the event")
   })
 
-  it("preserves a persisted QR token when switching events while still signed in", async () => {
-    mockPost.mockResolvedValueOnce({ data: { qr_token: "qr-event-a" } })
-
-    const initialProps: HookProps = {
-      eventId: "event-a",
-      user: userA,
-      initialRegistered: false,
-    }
-    const { result, rerender } = renderHook((props: HookProps) => useEventRegistration(props), {
-      initialProps,
-    })
-
-    await act(async () => {
-      await result.current.register()
-    })
-    expect(localStorage.getItem("event:qr:event-a:user-1")).toBe("qr-event-a")
-
-    rerender({
-      eventId: "event-b",
-      user: userA,
-      initialRegistered: false,
-    })
-
-    expect(localStorage.getItem("event:qr:event-a:user-1")).toBe("qr-event-a")
-  })
-
   it("keeps isLoading true while a second operation on the active scope is still pending", async () => {
     const firstActiveReq = deferred<{ data: { qr_token: string } }>()
     const secondActiveReq = deferred<{ data: { qr_token: string } }>()
@@ -200,7 +174,7 @@ describe("useEventRegistration (behavioral)", () => {
       await secondActiveReq.promise
     })
     expect(result.current.isLoading).toBe(false)
-    expect(result.current.qrToken).toBe("active-qr-2")
+    expect(result.current.isRegistered).toBe(true)
   })
 
   it("resets participant count when switching to a new event with the same initialParticipantCount prop", async () => {
@@ -231,80 +205,6 @@ describe("useEventRegistration (behavioral)", () => {
     expect(result.current.participantCount).toBe(5)
   })
 
-  it("resets qrToken when switching between registered events and the new event has no token", () => {
-    const initialProps: HookProps = {
-      eventId: "event-a",
-      user: userA,
-      initialRegistered: true,
-      initialQrToken: "qr-a",
-    }
-    const { result, rerender } = renderHook((props: HookProps) => useEventRegistration(props), {
-      initialProps,
-    })
-    expect(result.current.qrToken).toBe("qr-a")
-
-    rerender({
-      eventId: "event-b",
-      user: userA,
-      initialRegistered: true,
-      initialQrToken: undefined,
-    })
-
-    expect(result.current.qrToken).toBeUndefined()
-  })
-
-  it("clears the in-memory QR token when signed out so switching storage mode later cannot reveal it", () => {
-    const initialProps: HookProps = {
-      eventId: "event-a",
-      user: null,
-      initialRegistered: true,
-      initialQrToken: "stale-secret",
-      qrStorage: "memory",
-    }
-    const { result, rerender } = renderHook((props: HookProps) => useEventRegistration(props), {
-      initialProps,
-    })
-    expect(result.current.qrToken).toBeUndefined()
-
-    rerender({
-      eventId: "event-a",
-      user: null,
-      initialRegistered: true,
-      initialQrToken: undefined,
-      qrStorage: "persistent",
-    })
-
-    expect(result.current.qrToken).toBeUndefined()
-  })
-
-  it("never exposes a memory-mode QR token for a signed-out visitor on initial mount or after registration", async () => {
-    const observedTokens: Array<string | undefined> = []
-    mockPost.mockResolvedValueOnce({ data: { qr_token: "anon-memory-qr" } })
-
-    const { result } = renderHook(() => {
-      const registration = useEventRegistration({
-        eventId: "event-a",
-        user: null,
-        initialRegistered: true,
-        initialQrToken: "secret-before-effect",
-        qrStorage: "memory",
-      })
-      useLayoutEffect(() => {
-        observedTokens.push(registration.qrToken)
-      }, [registration.qrToken])
-      return registration
-    })
-
-    expect(observedTokens).toEqual([undefined])
-
-    await act(async () => {
-      await result.current.register()
-    })
-
-    expect(result.current.isRegistered).toBe(true)
-    expect(result.current.qrToken).toBeUndefined()
-  })
-
   it("treats an empty null event payload from sync as unregistered", async () => {
     mockGet.mockResolvedValueOnce({ data: null })
 
@@ -314,7 +214,6 @@ describe("useEventRegistration (behavioral)", () => {
         user: userA,
         initialRegistered: true,
         initialParticipantCount: 9,
-        initialQrToken: "qr-old",
       })
     )
 
@@ -326,32 +225,6 @@ describe("useEventRegistration (behavioral)", () => {
     expect(outcome).toBe("unregistered")
     expect(result.current.isRegistered).toBe(false)
     expect(result.current.participantCount).toBe(9)
-    expect(result.current.qrToken).toBeUndefined()
-    expect(localStorage.getItem("event:qr:event-a:user-1")).toBeNull()
-  })
-
-  it("preserves an existing persistent-mode QR token when sync omits my_qr_token", async () => {
-    mockGet.mockResolvedValueOnce({
-      data: { is_registered: true, participant_count: 5 },
-    })
-
-    const { result } = renderHook(() =>
-      useEventRegistration({
-        eventId: "event-a",
-        user: userA,
-        initialRegistered: true,
-        initialQrToken: "existing-qr",
-        qrStorage: "persistent",
-      })
-    )
-
-    let outcome: "registered" | "unregistered" | null = null
-    await act(async () => {
-      outcome = await result.current.sync()
-    })
-
-    expect(outcome).toBe("registered")
-    expect(result.current.qrToken).toBe("existing-qr")
   })
 
   it("does not request push education when an anonymous visitor registers directly", async () => {
@@ -448,7 +321,6 @@ describe("useEventRegistration (behavioral)", () => {
       await reqB.promise
     })
     expect(result.current.isRegistered).toBe(true)
-    expect(result.current.qrToken).toBe("qr-b")
   })
 
   it("keeps deduplicating the active unregistration after a stale unregistration settles", async () => {
@@ -523,108 +395,6 @@ describe("useEventRegistration (behavioral)", () => {
     })
     expect(mockDelete).toHaveBeenCalledTimes(2)
     expect(result.current.isRegistered).toBe(false)
-  })
-
-  it("clears both the in-memory QR token and cached storage entry when unregistering in memory mode", async () => {
-    mockDelete.mockResolvedValueOnce({ data: null })
-
-    const { result } = renderHook(() =>
-      useEventRegistration({
-        eventId: "event-a",
-        user: userA,
-        initialRegistered: true,
-        initialQrToken: "memory-qr",
-        qrStorage: "memory",
-      })
-    )
-    expect(result.current.qrToken).toBe("memory-qr")
-
-    localStorage.setItem("event:qr:event-a:user-1", "other-card-qr")
-
-    await act(async () => {
-      await result.current.unregister()
-    })
-
-    expect(result.current.isRegistered).toBe(false)
-    expect(result.current.qrToken).toBeUndefined()
-    expect(localStorage.getItem("event:qr:event-a:user-1")).toBeNull()
-  })
-
-  it("still clears an earlier event's persisted QR token on logout after unregistering a different event", async () => {
-    mockPost.mockResolvedValueOnce({ data: { qr_token: "qr-a" } })
-    mockDelete.mockResolvedValueOnce({ data: null })
-
-    const initialProps: HookProps = {
-      eventId: "event-a",
-      user: userA,
-      initialRegistered: false,
-    }
-    const { result, rerender } = renderHook((props: HookProps) => useEventRegistration(props), {
-      initialProps,
-    })
-
-    await act(async () => {
-      await result.current.register()
-    })
-    expect(localStorage.getItem("event:qr:event-a:user-1")).toBe("qr-a")
-
-    rerender({
-      eventId: "event-b",
-      user: userA,
-      initialRegistered: true,
-    })
-
-    await act(async () => {
-      await result.current.unregister()
-    })
-    expect(localStorage.getItem("event:qr:event-a:user-1")).toBe("qr-a")
-
-    rerender({
-      eventId: "event-b",
-      user: null,
-      initialRegistered: false,
-    })
-
-    expect(localStorage.getItem("event:qr:event-a:user-1")).toBeNull()
-  })
-
-  it("stops tracking a persisted QR token for logout cleanup once that same event is unregistered", async () => {
-    mockPost.mockResolvedValueOnce({ data: { qr_token: "qr-a" } })
-    mockDelete.mockResolvedValueOnce({ data: null })
-
-    const initialProps: HookProps = {
-      eventId: "event-a",
-      user: userA,
-      initialRegistered: false,
-    }
-    const { result, rerender } = renderHook((props: HookProps) => useEventRegistration(props), {
-      initialProps,
-    })
-
-    await act(async () => {
-      await result.current.register()
-    })
-    expect(localStorage.getItem("event:qr:event-a:user-1")).toBe("qr-a")
-
-    await act(async () => {
-      await result.current.unregister()
-    })
-    expect(localStorage.getItem("event:qr:event-a:user-1")).toBeNull()
-
-    rerender({
-      eventId: "event-b",
-      user: userA,
-      initialRegistered: false,
-    })
-    localStorage.setItem("event:qr:event-a:user-1", "other-card-qr")
-
-    rerender({
-      eventId: "event-b",
-      user: null,
-      initialRegistered: false,
-    })
-
-    expect(localStorage.getItem("event:qr:event-a:user-1")).toBe("other-card-qr")
   })
 
   it.each([
