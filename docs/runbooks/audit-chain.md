@@ -2,8 +2,8 @@
 
 The domain events in `stored_events` form one signed hash chain per aggregate,
 and `audit_chain_heads` keeps a signed mark of each chain's newest record
-([ADR-064](../adr/ADR-064-signed-audit-chain-head.md)). Nothing in the product
-checks them on a schedule: run the check yourself.
+([ADR-064](../adr/ADR-064-signed-audit-chain-head.md)). The notifications
+worker checks them every night; you can also run the check yourself.
 
 ## Commands
 
@@ -26,6 +26,29 @@ Exit status: `0` nothing is wrong; `1` a chain or a mark is at fault, or `mark`
 skipped a chain.
 
 A rollback of the whole database is not noticed by the marks.
+
+## Nightly check
+
+`notifications-worker` runs the check of `verify`, on one read-only snapshot, a
+minute after it starts and then every night at 02:00 UTC. A database lock leaves
+it to one replica. It serves the time of the last complete check as
+`ue_audit_chain_check_timestamp_seconds{result="intact"}` (or `"damaged"`) with
+its other metrics, and logs counts only. A check that fails publishes nothing
+and is repeated after an hour.
+
+Prometheus judges it ([audit-chain.yaml](../../infrastructure/observability/alerts/audit-chain.yaml));
+Grafana shows the alerts under Alerting. No e-mail is sent.
+
+| Alert | Meaning | What to do |
+| --- | --- | --- |
+| `AuditChainDamaged` | the newest complete check found damage | run `verify` for the chain names and follow the next section |
+| `AuditChainCheckStale` | no complete check for 36 hours | find `Audit chain check failed` in the worker logs and remove the cause |
+
+`docker compose restart notifications-worker` checks again after a minute, and
+an `intact` result clears the alerts.
+
+The Helm chart has no notifications worker, so a Kubernetes installation has no
+nightly check: run `verify` there.
 
 ## When something is reported
 

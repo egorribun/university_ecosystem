@@ -112,6 +112,58 @@
         }
       ],
       "datasource": "Prometheus"
+    },
+    {
+      "type": "row",
+      "title": "Audit chain"
+    },
+    {
+      "type": "stat",
+      "title": "Audit chain: last complete check",
+      "targets": [
+        {
+          "expr": "max by (result) (ue_audit_chain_check_timestamp_seconds) * 1000",
+          "legendFormat": "{{result}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "dateTimeAsIso"
+        }
+      },
+      "options": {
+        "textMode": "value_and_name"
+      },
+      "datasource": "Prometheus"
+    },
+    {
+      "type": "stat",
+      "title": "Audit chain: time since the last complete check",
+      "targets": [
+        {
+          "expr": "time() - max(max_over_time(ue_audit_chain_check_timestamp_seconds[7d]))",
+          "legendFormat": "age"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 129600
+              }
+            ]
+          }
+        }
+      },
+      "datasource": "Prometheus"
     }
   ]
 }

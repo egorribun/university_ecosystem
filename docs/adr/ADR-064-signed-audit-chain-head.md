@@ -79,8 +79,10 @@ decision. It is **not yet marked**, never a fault, and gets its mark with its
 next record or through `audit_chain mark`, which the schema owner runs and which
 marks only chains that verify.
 
-There is no verification job in the product. Running the command is an operator
-task ([runbook](../runbooks/audit-chain.md)).
+`notifications-worker` runs the same check after its start and every night on a
+read-only snapshot. It publishes the time of the last complete check with its
+result; Prometheus alerts on damage and on 36 hours without a complete check
+([runbook](../runbooks/audit-chain.md#nightly-check)).
 
 ## What it protects against
 

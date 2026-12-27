@@ -20,6 +20,7 @@ from sqlalchemy import text
 
 from app.core.database import async_session, engine
 from app.core.logging import configure_logging
+from app.services.audit_chain_check import read_from_one_snapshot
 from app.services.audit_service import (
     AuditMarkOutcome,
     SecureAuditService,
@@ -46,14 +47,7 @@ _SKIPPED = {
 
 async def _verify(service: SecureAuditService) -> int:
     async with async_session() as db:
-        if db.get_bind().dialect.name == "postgresql":
-            # One snapshot for every page: an append in between is no gap.
-            await db.connection(
-                execution_options={
-                    "isolation_level": "REPEATABLE READ",
-                    "postgresql_readonly": True,
-                }
-            )
+        await read_from_one_snapshot(db)
         report = await service.verify_chains(db)
 
     if report.chain_failure is not None:
