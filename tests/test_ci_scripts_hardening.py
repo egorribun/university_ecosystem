@@ -439,7 +439,6 @@ def test_go_and_python_workflows_and_hygiene_contracts() -> None:
         "services/file-processor",
         "services/gateway",
         "services/pkg/logging",
-        "services/pkg/spicedb",
         "services/pkg/spiffe",
         "services/caddy",
     ):
@@ -453,7 +452,6 @@ def test_go_and_python_workflows_and_hygiene_contracts() -> None:
         "file-processor",
         "gateway",
         "pkg/logging",
-        "pkg/spicedb",
         "pkg/spiffe",
         "caddy",
     } <= set(lint_services)

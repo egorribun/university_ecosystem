@@ -84,7 +84,6 @@ flags:
     paths:
       - services/pkg/logging/
       - services/pkg/spiffe/
-      - services/pkg/spicedb/
   rust-native:
     paths:
       - native/rust_ext/

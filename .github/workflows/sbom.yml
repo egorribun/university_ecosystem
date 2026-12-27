@@ -435,8 +435,7 @@ jobs:
             ./services/ws-hub/... \
             ./services/file-processor/... \
             ./services/pkg/logging/... \
-            ./services/pkg/spiffe/... \
-            ./services/pkg/spicedb/...
+            ./services/pkg/spiffe/...
 
       - name: Install cargo-audit
         run: cargo install cargo-audit --version 0.22.2 --locked
@@ -547,8 +546,7 @@ jobs:
             ./services/ws-hub/... \
             ./services/file-processor/... \
             ./services/pkg/logging/... \
-            ./services/pkg/spiffe/... \
-            ./services/pkg/spicedb/...
+            ./services/pkg/spiffe/...
 
       # The Go OSV module inventory also runs on pull requests. It uses
       # the same checksum-pinned scanner and fail-closed SARIF validation as the

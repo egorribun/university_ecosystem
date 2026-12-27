@@ -66,7 +66,6 @@ def _sync_go_source_fixture(root: Path, component: str, report_path: str) -> Non
         "go-shared": (
             "services/pkg/logging",
             "services/pkg/spiffe",
-            "services/pkg/spicedb",
         ),
     }[component]
     try:
@@ -1185,7 +1184,6 @@ def test_normalizes_native_reports_with_provenance_and_honest_metadata(
         "go-shared": [
             "services/pkg/logging",
             "services/pkg/spiffe",
-            "services/pkg/spicedb",
         ],
         "go-ws-hub": ["services/ws-hub"],
         "infrastructure": ["infra", "infrastructure", "k8s", "charts"],
@@ -1323,15 +1321,17 @@ def test_tier0_missing_evidence_is_fail_closed_before_enforcement(
     manifest = json.loads(output.read_text(encoding="utf-8"))
     tier0 = manifest["tier0"]
     assert tier0["status"] == "failed"
-    spicedb = next(
+    shared_auth = next(
         record
         for record in tier0["files"]
-        if record["path"] == "services/pkg/spicedb/client.go"
+        if record["path"] == "services/pkg/spiffe/auth.go"
     )
-    assert spicedb["component"] == "go-shared"
-    assert all(metric["status"] == "missing" for metric in spicedb["metrics"].values())
+    assert shared_auth["component"] == "go-shared"
+    assert all(
+        metric["status"] == "missing" for metric in shared_auth["metrics"].values()
+    )
     assert (
-        "Tier0 source inventory is missing evidence for services/pkg/spicedb/client.go"
+        "Tier0 source inventory is missing evidence for services/pkg/spiffe/auth.go"
         in tier0["errors"]
     )
 
@@ -1661,7 +1661,6 @@ def test_source_identity_accepts_in_root_relative_backslash_and_absolute_paths(
         ("go-file-processor", "services/file-processor"),
         ("go-shared", "services/pkg/logging"),
         ("go-shared", "services/pkg/spiffe"),
-        ("go-shared", "services/pkg/spicedb"),
         ("rust-native", "native/rust_ext"),
         ("rust-wasm-sanitizer", "frontend/wasm-sanitizer"),
         ("infrastructure", "infra"),
@@ -1708,12 +1707,12 @@ def test_canonical_source_identity_rejects_every_root_directory_itself(
             "services/pkg/spiffe/spiffe.go",
         ),
         (
-            "github.com/university-ecosystem/services/pkg/spicedb/client.go",
-            "services/pkg/spicedb/client.go",
+            "github.com/university-ecosystem/services/pkg/logging/logging.go",
+            "services/pkg/logging/logging.go",
         ),
         (
-            "university-ecosystem/services/pkg/spicedb/client.go",
-            "services/pkg/spicedb/client.go",
+            "university-ecosystem/services/pkg/logging/logging.go",
+            "services/pkg/logging/logging.go",
         ),
     ),
 )
@@ -1732,7 +1731,6 @@ def test_go_shared_coverprofile_preserves_all_module_sources() -> None:
     records = (
         "github.com/university-ecosystem/services/pkg/logging/logging.go:1.1,1.10 1 1",
         "github.com/university-ecosystem/services/pkg/spiffe/spiffe.go:1.1,1.10 1 1",
-        "github.com/university-ecosystem/services/pkg/spicedb/client.go:1.1,1.10 1 1",
     )
     report = ("mode: atomic\n" + "\n".join(records) + "\n").encode()
 
@@ -1740,17 +1738,16 @@ def test_go_shared_coverprofile_preserves_all_module_sources() -> None:
     file_metrics = normalizer._parse_tier0_go_files(report, "go-shared")
 
     assert metrics["statements"] == {
-        "covered": 3,
+        "covered": 2,
         "percent": 100.0,
         "status": "native",
-        "total": 3,
+        "total": 2,
     }
     assert set(file_metrics) == {
         "services/pkg/logging/logging.go",
         "services/pkg/spiffe/spiffe.go",
-        "services/pkg/spicedb/client.go",
     }
-    assert file_metrics["services/pkg/spicedb/client.go"]["statements"] == {
+    assert file_metrics["services/pkg/spiffe/spiffe.go"]["statements"] == {
         "covered": 1,
         "percent": 100.0,
         "status": "native",

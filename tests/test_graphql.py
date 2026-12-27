@@ -23,5 +23,8 @@ async def test_backend_graphql_paths_return_not_found(root_client: AsyncClient) 
 def test_backend_registers_no_graphql_route_or_module() -> None:
     route_paths = [str(getattr(route, "path", "")) for route in app.routes]
     assert not [path for path in route_paths if "graphql" in path.lower()]
-    assert importlib.util.find_spec("app.graphql") is None
+    # A left-over app/graphql/__pycache__ of an older checkout still makes the name
+    # a namespace package, which has a spec without an origin and holds no code.
+    spec = importlib.util.find_spec("app.graphql")
+    assert spec is None or spec.origin is None
     assert importlib.util.find_spec("app.services.auth.graphql_token_validator") is None
