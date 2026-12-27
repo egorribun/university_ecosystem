@@ -1,7 +1,7 @@
 import { useState } from "react"
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
-import { AxiosHeaders, CanceledError, type AxiosResponse } from "axios"
+import { AxiosHeaders, type AxiosResponse } from "axios"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import {
   createBrowserHistory,
@@ -247,7 +247,7 @@ describe("NewsCardEditDialog leave guard", () => {
     ).not.toBeInTheDocument()
   })
 
-  it("leaves without asking when back is pressed while saving", async () => {
+  it("stays on the form and asks nothing when back is pressed while saving", async () => {
     const user = userEvent.setup()
     let resolvePatch: (value: AxiosResponse<Record<string, never>>) => void = () => undefined
     const patchSpy = vi.spyOn(api, "patch").mockImplementationOnce(
@@ -264,9 +264,14 @@ describe("NewsCardEditDialog leave guard", () => {
       await waitFor(() => expect(patchSpy).toHaveBeenCalledOnce())
       expect(titleInput()).toBeDisabled()
 
+      const popped = new Promise((resolve) =>
+        window.addEventListener("popstate", resolve, { once: true })
+      )
       window.history.back()
+      await popped
 
-      await waitFor(() => expect(router.state.location.pathname).toBe("/prev"))
+      await waitFor(() => expect(window.location.pathname).toBe("/form"))
+      expect(router.state.location.pathname).toBe("/form")
       expect(
         screen.queryByRole("dialog", { name: t("common:dialogs.unsavedChanges.title") })
       ).not.toBeInTheDocument()
@@ -277,20 +282,14 @@ describe("NewsCardEditDialog leave guard", () => {
     }
   })
 
-  it("asks before leaving when back is pressed while uploading an image and aborts on discard", async () => {
+  it("stays on the form and asks nothing when back is pressed while uploading an image", async () => {
     const user = userEvent.setup()
     let recordedSignal: AbortSignal | undefined
     const getSignal = () => recordedSignal
     const postSpy = vi.spyOn(api, "post").mockImplementationOnce((_url, _data, config) => {
-      const signal = config?.signal instanceof AbortSignal ? config.signal : undefined
-      recordedSignal = signal
-      return new Promise<AxiosResponse<{ url: string }>>((_resolve, reject) => {
-        signal?.addEventListener("abort", () => reject(new CanceledError("canceled")), {
-          once: true,
-        })
-      })
+      recordedSignal = config?.signal instanceof AbortSignal ? config.signal : undefined
+      return new Promise<AxiosResponse<{ url: string }>>(() => undefined)
     })
-    const patchSpy = vi.spyOn(api, "patch").mockResolvedValueOnce(makeAxiosResponse({}))
     const { router, onClose } = await mountOnForm()
 
     const fileInput = document.querySelector<HTMLInputElement>('input[type="file"]')
@@ -299,38 +298,20 @@ describe("NewsCardEditDialog leave guard", () => {
       target: { files: [new File(["image"], "cover.png", { type: "image/png" })] },
     })
     await user.click(screen.getByRole("button", { name: t("common:buttons.save") }))
+    await waitFor(() => expect(postSpy).toHaveBeenCalledOnce())
 
-    await waitFor(() =>
-      expect(postSpy).toHaveBeenCalledWith(
-        "/news/upload_image",
-        expect.any(FormData),
-        expect.objectContaining({
-          headers: { "Content-Type": "multipart/form-data" },
-          signal: expect.any(AbortSignal),
-        })
-      )
+    const popped = new Promise((resolve) =>
+      window.addEventListener("popstate", resolve, { once: true })
     )
-    expect(screen.getByText(t("common:statuses.uploading"))).toBeInTheDocument()
-    expect(getSignal()).toBeInstanceOf(AbortSignal)
-    expect(getSignal()?.aborted).toBe(false)
-
     window.history.back()
+    await popped
 
-    await screen.findByRole("dialog", { name: t("common:dialogs.unsavedChanges.title") })
-    await waitFor(() => {
-      expect(router.state.location.pathname).toBe("/form")
-      expect(window.location.pathname).toBe("/form")
-    })
+    await waitFor(() => expect(window.location.pathname).toBe("/form"))
+    expect(router.state.location.pathname).toBe("/form")
+    expect(
+      screen.queryByRole("dialog", { name: t("common:dialogs.unsavedChanges.title") })
+    ).not.toBeInTheDocument()
     expect(getSignal()?.aborted).toBe(false)
-
-    await user.click(screen.getByRole("button", { name: t("common:buttons.discardChanges") }))
-
-    await waitFor(() => expect(getSignal()?.aborted).toBe(true))
-    await waitFor(() => {
-      expect(router.state.location.pathname).toBe("/prev")
-      expect(window.location.pathname).toBe("/prev")
-    })
-    expect(onClose).toHaveBeenCalledOnce()
-    expect(patchSpy).not.toHaveBeenCalled()
+    expect(onClose).not.toHaveBeenCalled()
   })
 })

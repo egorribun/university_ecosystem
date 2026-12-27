@@ -137,11 +137,13 @@ export const NewsCardEditDialog: FC<NewsCardEditDialogProps> = ({
   // Watch image for preview
   const imageFile = watch("image")
 
-  const savingOnly = isSubmitting && !imageLoading
-
   const { proceed: proceedLeave, cancel: cancelLeave } = useLeaveGuard({
-    active: open && isDirty && !savingOnly,
-    onBlock: () => setDiscardConfirmationOpen(true),
+    active: open && isDirty,
+    // While saving, a leave is dropped without a word: the form stays for the answer.
+    onBlock: () => {
+      if (isSubmitting) cancelLeave()
+      else setDiscardConfirmationOpen(true)
+    },
   })
 
   // What the form holds changes of: the record as it opened, or the newer one
@@ -206,7 +208,7 @@ export const NewsCardEditDialog: FC<NewsCardEditDialogProps> = ({
   }
 
   const requestClose = () => {
-    if (savingOnly) {
+    if (isSubmitting) {
       // Escape deactivates the focus trap. Remounting the same dialog keeps the
       // pending request visible and restores keyboard containment.
       setDialogTrapVersion((current) => current + 1)
@@ -367,10 +369,15 @@ export const NewsCardEditDialog: FC<NewsCardEditDialogProps> = ({
           </>
         ) : (
           <>
+            {isSubmitting ? (
+              <p role="status" className="text-sm text-text-secondary sm:mr-auto">
+                {t("common:statuses.saving")}
+              </p>
+            ) : null}
             <Button
               variant="outline"
               onClick={requestClose}
-              disabled={savingOnly}
+              disabled={isSubmitting}
               className="w-full sm:w-auto"
             >
               {t("common:buttons.cancel")}

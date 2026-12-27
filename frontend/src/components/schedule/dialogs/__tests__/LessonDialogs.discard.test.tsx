@@ -337,31 +337,37 @@ describe("closing a lesson form, particular cases", () => {
         await user.type(screen.getByLabelText("schedule:form.endTime"), "10:00")
       }
       await user.click(button(submit))
-      await user.click(button("common:buttons.cancel"))
       return { user, pending, finish, fail }
     }
 
     const calls = () => apiMocks.post.mock.calls.length + apiMocks.patch.mock.calls.length
 
-    it("asks first, and lets the save finish after a discard", async () => {
-      const { user, pending, finish } = await save()
+    it.each(["Escape", "Cancel"])(
+      "asks nothing on %s, says it is saving, and closes once saved",
+      async (way) => {
+        const { user, pending, finish } = await save()
 
-      expect(question()).toBeInTheDocument()
-      expect(form()).toBeInTheDocument()
-      await user.click(button("common:buttons.discardChanges"))
-      expect(form()).not.toBeInTheDocument()
+        if (way === "Escape") await user.keyboard("{Escape}")
+        else await user.click(button("common:buttons.cancel"))
 
-      await act(async () => {
-        finish()
-        await pending
-      })
-      expect(calls()).toBe(1)
-    })
+        expect(question()).not.toBeInTheDocument()
+        expect(form()).toBeInTheDocument()
+        expect(button("common:buttons.cancel")).toBeDisabled()
+        expect(screen.getByRole("status")).toHaveTextContent("common:statuses.saving")
 
-    it("keeps the typed text when the save then fails", async () => {
+        await act(async () => {
+          finish()
+          await pending
+        })
+        expect(form()).not.toBeInTheDocument()
+        expect(calls()).toBe(1)
+      }
+    )
+
+    it("keeps the form and the typed text when the save then fails", async () => {
       const { user, pending, fail } = await save()
+      await user.keyboard("{Escape}")
 
-      await user.click(button("common:buttons.keepEditing"))
       await act(async () => {
         fail()
         await pending.catch(() => undefined)
@@ -369,11 +375,15 @@ describe("closing a lesson form, particular cases", () => {
 
       expect(form()).toBeInTheDocument()
       expect(subject()).toHaveValue("Physics")
+      expect(screen.queryByText("common:statuses.saving")).not.toBeInTheDocument()
+      expect(button("common:buttons.cancel")).toBeEnabled()
+
+      await user.keyboard("{Escape}")
+      expect(question()).toBeInTheDocument()
     })
 
-    it("gives the focus back to the opener when the save lands behind the question", async () => {
+    it("gives the focus back to the opener when the save lands", async () => {
       const { pending, finish } = await save()
-      expect(question()).toBeInTheDocument()
 
       await act(async () => {
         finish()
@@ -381,7 +391,6 @@ describe("closing a lesson form, particular cases", () => {
       })
 
       expect(form()).not.toBeInTheDocument()
-      expect(question()).not.toBeInTheDocument()
       await waitFor(() => expect(button(opener)).toHaveFocus())
     })
   })

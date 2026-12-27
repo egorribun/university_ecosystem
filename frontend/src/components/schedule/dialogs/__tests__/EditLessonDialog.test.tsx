@@ -486,11 +486,16 @@ describe("EditLessonDialog and a save that settles after its form was left", () 
       )
     let listed: Lesson[] = [SAMPLE]
     function EditListed() {
-      const { openDialog } = useSchedulePage()
+      const { openDialog, closeDialog } = useSchedulePage()
       return (
-        <button type="button" onClick={() => openDialog("edit", listed[0])}>
-          edit listed
-        </button>
+        <>
+          <button type="button" onClick={() => openDialog("edit", listed[0])}>
+            edit listed
+          </button>
+          <button type="button" onClick={closeDialog}>
+            close from the page
+          </button>
+        </>
       )
     }
     render(
@@ -507,9 +512,8 @@ describe("EditLessonDialog and a save that settles after its form was left", () 
       await user.clear(screen.getByLabelText("schedule:form.room"))
       await user.type(screen.getByLabelText("schedule:form.room"), room)
       await user.click(saveButton())
-      await user.click(screen.getByRole("button", { name: "common:buttons.cancel" }))
-      expect(screen.getByRole("alertdialog")).toBeInTheDocument()
-      await user.click(screen.getByRole("button", { name: "common:buttons.discardChanges" }))
+      // Only the page can close the form while its save runs (a group change does).
+      fireEvent.click(screen.getByRole("button", { name: "close from the page" }))
     }
 
     await saveRoom("101")

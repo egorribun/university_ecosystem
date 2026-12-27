@@ -8,7 +8,7 @@ import {
   Outlet,
   RouterProvider,
 } from "@tanstack/react-router"
-import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react"
+import { act, cleanup, render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { CanceledError } from "axios"
 import { useState, type ComponentProps } from "react"
@@ -373,7 +373,7 @@ describe("NewsDetailEditDialog upload cancel", () => {
     expect(onError).not.toHaveBeenCalled()
   })
 
-  it("asks before discarding on Escape while uploading, keeping or aborting based on choice", async () => {
+  it("asks nothing on Escape while uploading, and Cancel upload still stops it", async () => {
     const user = userEvent.setup()
     const capture = createSignalCapture()
     mocks.uploadNewsImage.mockImplementationOnce((_file: File, signal?: AbortSignal) =>
@@ -383,82 +383,52 @@ describe("NewsDetailEditDialog upload cancel", () => {
 
     await editDraftAndStartUpload(user, i18n, "en")
     expect(capture.signal).toBeInstanceOf(AbortSignal)
-    expect(screen.getByRole("button", { name: "Cancel upload" })).toBeInTheDocument()
 
     await user.keyboard("{Escape}")
-    const firstPrompt = await screen.findByRole("alertdialog")
-    expect(within(firstPrompt).getByText("Discard your changes?")).toBeInTheDocument()
+
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument()
     expect(capture.signal?.aborted).toBe(false)
     expect(onClose).not.toHaveBeenCalled()
+    expect(screen.getByRole("button", { name: i18n.t("common:buttons.cancel") })).toBeDisabled()
 
-    await user.click(
-      within(firstPrompt).getByRole("button", { name: i18n.t("common:buttons.keepEditing") })
+    await user.click(screen.getByRole("button", { name: "Cancel upload" }))
+
+    expect(capture.signal?.aborted).toBe(true)
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: i18n.t("common:buttons.cancel") })).toBeEnabled()
     )
-    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument())
-    expect(capture.signal?.aborted).toBe(false)
-    expect(screen.getByRole("button", { name: "Cancel upload" })).toBeInTheDocument()
-    expect(onClose).not.toHaveBeenCalled()
-
-    await user.keyboard("{Escape}")
-    const secondPrompt = await screen.findByRole("alertdialog")
-    await user.click(
-      within(secondPrompt).getByRole("button", { name: i18n.t("common:buttons.discardChanges") })
-    )
-
-    await waitFor(() => expect(capture.signal?.aborted).toBe(true))
-    await waitFor(() => expect(onClose).toHaveBeenCalledOnce())
-    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument())
     expect(mocks.updateNews).not.toHaveBeenCalled()
     expect(onError).not.toHaveBeenCalled()
   })
 
-  it("asks before discarding on Back navigation while uploading and aborts before returning to /prev", async () => {
+  it("stays on the form on Back while uploading, asking nothing", async () => {
     const user = userEvent.setup()
     const capture = createSignalCapture()
     mocks.uploadNewsImage.mockImplementationOnce((_file: File, signal?: AbortSignal) =>
       createAbortablePendingUpload(capture.record(signal))
     )
-    const { i18n, router, onClose, onError } = await mountOnForm("en")
+    const { i18n, router, onClose } = await mountOnForm("en")
 
     await editDraftAndStartUpload(user, i18n, "en")
-    expect(capture.signal).toBeInstanceOf(AbortSignal)
-    expect(screen.getByRole("button", { name: "Cancel upload" })).toBeInTheDocument()
 
+    const popped = new Promise((resolve) =>
+      window.addEventListener("popstate", resolve, { once: true })
+    )
     window.history.back()
-    const prompt = await screen.findByRole("alertdialog")
-    expect(within(prompt).getByText("Discard your changes?")).toBeInTheDocument()
-    await waitFor(() => {
-      expect(router.state.location.pathname).toBe("/form")
-      expect(window.location.pathname).toBe("/form")
-    })
+    await popped
+
+    await waitFor(() => expect(window.location.pathname).toBe("/form"))
+    expect(router.state.location.pathname).toBe("/form")
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument()
     expect(capture.signal?.aborted).toBe(false)
     expect(onClose).not.toHaveBeenCalled()
-
-    await user.click(
-      within(prompt).getByRole("button", { name: i18n.t("common:buttons.discardChanges") })
-    )
-
-    await waitFor(() => expect(capture.signal?.aborted).toBe(true))
-    await waitFor(() => {
-      expect(router.state.location.pathname).toBe("/prev")
-      expect(window.location.pathname).toBe("/prev")
-    })
-    expect(onClose).toHaveBeenCalledOnce()
-    expect(mocks.updateNews).not.toHaveBeenCalled()
-    expect(onError).not.toHaveBeenCalled()
   })
 
-  it("hides Cancel upload and preserves discard behavior while updateNews is running", async () => {
+  it("hides Cancel upload, asks nothing while updateNews runs, then closes", async () => {
     const user = userEvent.setup()
     const deferredSave = createDeferred<{ data: typeof sourceRecord }>()
-    const updateSignalCapture = createSignalCapture()
     mocks.uploadNewsImage.mockResolvedValueOnce("https://example.test/uploaded.png")
-    mocks.updateNews.mockImplementationOnce(
-      (_id: string, _payload: unknown, options?: { signal?: AbortSignal }) => {
-        updateSignalCapture.record(options?.signal)
-        return deferredSave.promise
-      }
-    )
+    mocks.updateNews.mockImplementationOnce(() => deferredSave.promise)
     const { i18n, onClose, onSuccess, onError } = renderDialog("en")
 
     try {
@@ -469,24 +439,15 @@ describe("NewsDetailEditDialog upload cancel", () => {
       expect(screen.getByRole("button", { name: i18n.t("common:buttons.saving") })).toBeDisabled()
 
       await user.keyboard("{Escape}")
-      const prompt = await screen.findByRole("alertdialog")
-      expect(within(prompt).getByText("Discard your changes?")).toBeInTheDocument()
-      await user.click(
-        within(prompt).getByRole("button", { name: i18n.t("common:buttons.discardChanges") })
-      )
-
-      await waitFor(() => expect(onClose).toHaveBeenCalledOnce())
-      await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument())
-      expect(updateSignalCapture.signal?.aborted).not.toBe(true)
+      expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument()
+      expect(onClose).not.toHaveBeenCalled()
 
       await act(async () => {
         deferredSave.resolve({ data: { ...sourceRecord } })
       })
-      await waitFor(() =>
-        expect(onSuccess).toHaveBeenCalledWith(i18n.t("news:notifications.updated"))
-      )
+      await waitFor(() => expect(onClose).toHaveBeenCalledOnce())
+      expect(onSuccess).toHaveBeenCalledWith(i18n.t("news:notifications.updated"))
       expect(onError).not.toHaveBeenCalled()
-      expect(onClose).toHaveBeenCalledOnce()
     } finally {
       await act(async () => {
         deferredSave.resolve({ data: { ...sourceRecord } })

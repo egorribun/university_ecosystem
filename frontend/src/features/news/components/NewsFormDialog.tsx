@@ -145,11 +145,10 @@ export const NewsFormDialog = ({ open, onClose, onSuccess }: NewsFormDialogProps
 
   // The form starts empty, so anything typed or picked is a change.
   const typed = watch(["title", "content", "title_en", "content_en", "image"])
-  const savingOnly = isSubmitting && !imageLoading
   const { requestClose, confirmation } = useDiscardConfirmation({
     open,
     dirty: typed.some(Boolean),
-    locked: savingOnly,
+    saving: isSubmitting,
     onClose: handleClose,
   })
 
@@ -399,7 +398,7 @@ export const NewsFormDialog = ({ open, onClose, onSuccess }: NewsFormDialogProps
           <Button
             variant="ghost"
             onClick={requestClose}
-            disabled={savingOnly}
+            disabled={isSubmitting}
             className="w-full sm:w-auto"
           >
             {t("common:buttons.cancel")}

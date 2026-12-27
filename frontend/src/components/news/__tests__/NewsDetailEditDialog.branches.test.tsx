@@ -396,7 +396,7 @@ describe("NewsDetailEditDialog branches", () => {
 
     await user.click(screen.getByRole("button", { name: "common:buttons.save" }))
     await waitFor(() => expect(updateNews).toHaveBeenCalledOnce())
-    await user.click(screen.getByRole("button", { name: "common:buttons.cancel" }))
+    // The person cannot close the form now; the page still can.
     rerender(
       <QueryClientProvider client={client}>
         <NewsDetailEditDialog {...props} open={false} />
@@ -407,7 +407,7 @@ describe("NewsDetailEditDialog branches", () => {
 
     await waitFor(() => expect(onSuccess).toHaveBeenCalledWith("news:notifications.updated"))
     expect(onError).not.toHaveBeenCalled()
-    expect(onClose).toHaveBeenCalledOnce()
+    expect(onClose).not.toHaveBeenCalled()
   })
 
   it("syncs editData from initialData when the dialog re-opens (effect line 69)", () => {

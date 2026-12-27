@@ -184,10 +184,10 @@ export function AddLessonDialog({
     closeDialog()
   }
 
-  // Leaving while the lesson is being added asks too: a failed request loses the values.
   const { requestClose, confirmation } = useDiscardConfirmation({
     open: isOpen,
     dirty: openedFields !== null && Object.keys(changedFields(addFields, openedFields)).length > 0,
+    saving: isAdding,
     onClose: handleClose,
   })
 
@@ -283,8 +283,8 @@ export function AddLessonDialog({
 
   return (
     <>
-      {/* Before the dialog: when a save closes both, the form's focus trap is
-          released last, so the focus returns to the button that opened it. */}
+      {/* Before the dialog: should the form close with the question up, its focus
+          trap is released last, so the focus returns to the button that opened it. */}
       {confirmation}
       <Dialog
         open={isOpen}
@@ -427,7 +427,18 @@ export function AddLessonDialog({
             </div>
           </DialogContent>
           <DialogActions>
-            <Button id="add-lesson-cancel" variant="ghost" type="button" onClick={requestClose}>
+            {isAdding && (
+              <p role="status" className="mr-auto text-sm text-text-secondary">
+                {t("common:statuses.saving")}
+              </p>
+            )}
+            <Button
+              id="add-lesson-cancel"
+              variant="ghost"
+              type="button"
+              onClick={requestClose}
+              disabled={isAdding}
+            >
               {t("common:buttons.cancel")}
             </Button>
             <Button

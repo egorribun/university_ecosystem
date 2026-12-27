@@ -220,13 +220,13 @@ export function NewsDetailEditDialog({
     onClose()
   }, [cancelUpload, resetPreview, onClose])
 
-  // While the source is loading there is no form, so nothing to lose. Leaving
-  // during a save asks too: a failed save loses the text.
+  // While the source is loading there is no form, so nothing to lose.
   const { requestClose, confirmation } = useDiscardConfirmation({
     open,
     dirty:
       sourceReady &&
       (newImage !== null || Object.keys(changedFields(editData, openedData)).length > 0),
+    saving,
     onClose: handleClose,
   })
 
@@ -341,8 +341,8 @@ export function NewsDetailEditDialog({
 
   return (
     <>
-      {/* Before the dialog: when a save closes both, the form's focus trap is
-          released last, so the focus returns to the button that opened it. */}
+      {/* Before the dialog: should the form close with the question up, its focus
+          trap is released last, so the focus returns to the button that opened it. */}
       {confirmation}
       <Dialog
         open={open}
@@ -476,7 +476,12 @@ export function NewsDetailEditDialog({
           )}
         </DialogContent>
         <DialogActions className="flex-col-reverse gap-3 sm:flex-row p-6">
-          <Button variant="ghost" onClick={requestClose} className="w-full sm:w-auto">
+          <Button
+            variant="ghost"
+            onClick={requestClose}
+            disabled={saving}
+            className="w-full sm:w-auto"
+          >
             {t("common:buttons.cancel")}
           </Button>
           {imageLoading && (

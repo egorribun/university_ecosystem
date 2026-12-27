@@ -82,15 +82,27 @@ export const GroupInfoPanel = memo(function GroupInfoPanel({
   const [showAddSearch, setShowAddSearch] = useState(false)
   const [search, setSearch] = useState("")
   const debouncedSearch = useDebounced(search, "search")
-  // A name being typed is lost with the panel, and so is one whose save then fails.
+  // A close asked for while the new name is saved happens once the server has it.
+  const [closeRequested, setCloseRequested] = useState(false)
+  // A name being typed is lost with the panel.
   const { requestClose, confirmation } = useDiscardConfirmation({
     open,
     dirty:
       nameDraft !== null &&
       nameDraft.trim() !== openedName.trim() &&
       nameDraft.trim() !== (chat?.name ?? "").trim(),
+    saving: isRenaming,
+    onCloseWhileSaving: () => setCloseRequested(true),
     onClose,
   })
+
+  useEffect(() => {
+    if (!closeRequested || isRenaming) return
+    setCloseRequested(false)
+    // The name editor is gone only once the name is saved: a failed rename, or a
+    // newer name typed since, keeps the panel.
+    if (nameDraft === null) onClose()
+  }, [closeRequested, isRenaming, nameDraft, onClose])
 
   const containerRef = useFocusTrap<HTMLDivElement>({
     active: open,
@@ -118,6 +130,7 @@ export const GroupInfoPanel = memo(function GroupInfoPanel({
       setNameDraft(null)
       setShowAddSearch(false)
       setSearch("")
+      setCloseRequested(false)
     }
   }, [open])
 
@@ -241,7 +254,8 @@ export const GroupInfoPanel = memo(function GroupInfoPanel({
                             if (e.key === "Enter") saveRename(nameDraft)
                             if (e.key === "Escape") {
                               e.stopPropagation()
-                              setNameDraft(null)
+                              // A name being saved stays until the server answers.
+                              if (!isRenaming) setNameDraft(null)
                             }
                           }}
                           maxLength={128}
@@ -270,6 +284,11 @@ export const GroupInfoPanel = memo(function GroupInfoPanel({
                         {t("messenger:renameGroup")}
                       </button>
                     )}
+                    {isRenaming ? (
+                      <p role="status" className="mt-2 text-sm text-text-secondary">
+                        {t("common:statuses.saving")}
+                      </p>
+                    ) : null}
                   </div>
 
                   {/* Add members (any member) */}

@@ -106,7 +106,6 @@ export function EventEditDialog({
     { timeZone: campusTimezone, originals: originalTimes }
   )
   const busy = loading || imageLoading
-  const savingOnly = loading && !imageLoading
   const blocked = conflict !== undefined && blocksSaving(conflict.state)
   const canSave = validation.valid && !busy && !blocked
 
@@ -116,7 +115,7 @@ export function EventEditDialog({
     dirty:
       newImage !== null ||
       Object.keys(changedFields(asShown(draft), asShown(openedDraft))).length > 0,
-    locked: savingOnly,
+    saving: busy,
     onClose: () => {
       cancelUpload()
       onClose()
@@ -205,33 +204,31 @@ export function EventEditDialog({
                 onSelect: setNewImage,
               }}
               notice={
-                <>
-                  {conflict !== undefined && conflict.state.status !== "none" ? (
-                    <EditConflictNotice
-                      conflict={conflict.state}
-                      describe={describeLatest}
-                      busy={busy}
-                      saveDisabled={!validation.valid}
-                      onShow={conflict.onShow}
-                      onUseLatest={conflict.onUseLatest}
-                      onSaveAnyway={(latest) => conflict.onSaveAnyway(latest, startUpload())}
-                    />
-                  ) : null}
-                  {busy ? (
-                    <p role="status" className="sr-only">
-                      {t("common:statuses.saving")}
-                    </p>
-                  ) : null}
-                </>
+                conflict !== undefined && conflict.state.status !== "none" ? (
+                  <EditConflictNotice
+                    conflict={conflict.state}
+                    describe={describeLatest}
+                    busy={busy}
+                    saveDisabled={!validation.valid}
+                    onShow={conflict.onShow}
+                    onUseLatest={conflict.onUseLatest}
+                    onSaveAnyway={(latest) => conflict.onSaveAnyway(latest, startUpload())}
+                  />
+                ) : null
               }
             />
           </DialogContent>
           <DialogActions className="flex-col-reverse gap-3 sm:flex-row p-6">
+            {busy ? (
+              <p role="status" className="text-sm text-text-secondary sm:mr-auto">
+                {t("common:statuses.saving")}
+              </p>
+            ) : null}
             <Button
               type="button"
               variant="ghost"
               onClick={requestClose}
-              disabled={savingOnly}
+              disabled={busy}
               className="w-full sm:w-auto"
             >
               {t("common:buttons.cancel")}

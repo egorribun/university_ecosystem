@@ -28,7 +28,13 @@ vi.mock("react-i18next", () => ({
 
 import { useDiscardConfirmation } from "@/hooks/useDiscardConfirmation"
 
-type Props = { open: boolean; dirty: boolean; locked?: boolean; onClose: () => void }
+type Props = {
+  open: boolean
+  dirty: boolean
+  saving?: boolean
+  onCloseWhileSaving?: () => void
+  onClose: () => void
+}
 
 function Form(props: Props) {
   const { requestClose, confirmation } = useDiscardConfirmation(props)
@@ -64,17 +70,27 @@ describe("useDiscardConfirmation", () => {
     expect(question()).not.toBeInTheDocument()
   })
 
-  it("ignores a close request while the dialog is locked, changed or not", async () => {
+  it("ignores a close request while a save runs, changed or not", async () => {
     const user = userEvent.setup()
     const onClose = vi.fn()
-    const view = render(<Form open dirty={false} locked onClose={onClose} />)
+    const view = render(<Form open dirty={false} saving onClose={onClose} />)
 
     await user.click(close())
-    view.rerender(<Form open dirty locked onClose={onClose} />)
+    view.rerender(<Form open dirty saving onClose={onClose} />)
     await user.click(close())
 
     expect(onClose).not.toHaveBeenCalled()
     expect(question()).not.toBeInTheDocument()
+  })
+
+  it("tells the owner that a close was asked for while saving", async () => {
+    const user = userEvent.setup()
+    const onCloseWhileSaving = vi.fn()
+    render(<Form open dirty saving onCloseWhileSaving={onCloseWhileSaving} onClose={vi.fn()} />)
+
+    await user.click(close())
+
+    expect(onCloseWhileSaving).toHaveBeenCalledOnce()
   })
 
   it("asks before closing a changed form, with the shared texts", async () => {

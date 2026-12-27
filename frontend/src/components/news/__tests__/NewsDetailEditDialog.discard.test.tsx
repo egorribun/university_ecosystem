@@ -331,25 +331,24 @@ describe("closing the news edit form", () => {
   }
 
   it.each(CLOSE_WAYS)(
-    "asks on %s while a save is running, and lets the save finish after a discard",
+    "asks nothing on %s while a save runs, and closes once it has landed",
     async (way) => {
       const user = userEvent.setup()
       const held = holdSave()
-      const { rerenderWithProps } = renderDialog()
+      renderDialog()
       await save(user)
 
       await closeBy(user, way)
 
-      expectDiscardPrompt()
+      expect(question()).not.toBeInTheDocument()
       expect(onClose).not.toHaveBeenCalled()
-      await user.click(button("common:buttons.discardChanges"))
-      expect(onClose).toHaveBeenCalledOnce()
-      rerenderWithProps({ open: false })
+      expect(button("common:buttons.cancel")).toBeDisabled()
+      expect(button("common:buttons.saving")).toBeInTheDocument()
 
       held.finish()
-      await waitFor(() => expect(onSuccess).toHaveBeenCalledWith("news:notifications.updated"))
+      await waitFor(() => expect(onClose).toHaveBeenCalledOnce())
+      expect(onSuccess).toHaveBeenCalledWith("news:notifications.updated")
       expect(onError).not.toHaveBeenCalled()
-      expect(onClose).toHaveBeenCalledOnce()
     }
   )
 
@@ -359,13 +358,13 @@ describe("closing the news edit form", () => {
     renderDialog()
     await save(user)
     await user.keyboard("{Escape}")
-    await user.click(button("common:buttons.keepEditing"))
 
     held.fail()
 
     await waitFor(() => expect(onError).toHaveBeenCalledOnce())
     expect(field("title")).toHaveValue(`${initialData.title}!`)
     expect(onClose).not.toHaveBeenCalled()
+    expect(button("common:buttons.cancel")).toBeEnabled()
   })
 
   it("closes the form its own save was made from", async () => {
@@ -485,7 +484,7 @@ describe("closing the news edit form", () => {
     await waitFor(() => expect(button("edit news")).toHaveFocus())
   })
 
-  it("gives the focus back to the opener when the save lands behind the question", async () => {
+  it("gives the focus back to the opener once a save lands that Escape could not stop", async () => {
     const user = userEvent.setup()
     const held = holdSave()
     function Page() {
@@ -516,14 +515,13 @@ describe("closing the news edit form", () => {
     await user.type(field("title"), "!")
     await user.click(button("common:buttons.save"))
     await user.keyboard("{Escape}")
-    expectDiscardPrompt()
+    expect(question()).not.toBeInTheDocument()
 
     await act(async () => {
       held.finish()
     })
 
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument())
-    expect(question()).not.toBeInTheDocument()
     await waitFor(() => expect(button("edit news")).toHaveFocus())
   })
 

@@ -404,7 +404,7 @@ describe("NewChatModal discard confirmation", () => {
   })
 
   it.each(["escape", "close", "backdrop"] as const)(
-    "asks on %s while the group is being created, for a failed request loses it",
+    "asks nothing on %s and stays while the group is being created",
     async (trigger) => {
       const { onClose, rerenderModal } = renderModal()
       fireEvent.click(screen.getByRole("tab", { name: "Group" }))
@@ -416,8 +416,14 @@ describe("NewChatModal discard confirmation", () => {
       rerenderModal({ isCreatingGroup: true })
       closeBy(trigger)
 
-      expectConfirmationOpen()
+      expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument()
       expect(onClose).not.toHaveBeenCalled()
+
+      // The request failed: the name is still there, and leaving asks again.
+      rerenderModal({ isCreatingGroup: false })
+      expect(screen.getByRole("textbox", { name: "Group name" })).toHaveValue("Project Team")
+      closeBy(trigger)
+      expectConfirmationOpen()
     }
   )
 

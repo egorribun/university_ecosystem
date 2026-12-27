@@ -9,8 +9,10 @@ interface DiscardConfirmationOptions {
   open: boolean
   /** Something in the form differs from what it opened with. */
   dirty: boolean
-  /** The dialog may not be closed now: a save it has to wait for is running. */
-  locked?: boolean
+  /** A save made from this form is running: closing waits for it, nothing is asked. */
+  saving?: boolean
+  /** A close or a page leave was asked for while saving. */
+  onCloseWhileSaving?: () => void
   onClose: () => void
 }
 
@@ -23,7 +25,8 @@ interface DiscardConfirmationOptions {
 export function useDiscardConfirmation({
   open,
   dirty,
-  locked = false,
+  saving = false,
+  onCloseWhileSaving,
   onClose,
 }: DiscardConfirmationOptions) {
   const { t } = useTranslation("common")
@@ -32,8 +35,17 @@ export function useDiscardConfirmation({
   if (asking && !open) setAsking(false)
 
   const { proceed, cancel } = useLeaveGuard({
-    active: open && dirty && !locked,
-    onBlock: () => setAsking(true),
+    active: open && dirty,
+    // While saving, a leave is dropped without a word: the form stays for the
+    // answer, so that a save that fails still has the text.
+    onBlock: () => {
+      if (!saving) {
+        setAsking(true)
+        return
+      }
+      cancel()
+      onCloseWhileSaving?.()
+    },
   })
 
   // The form is closed only after the question is gone. Closed in one step, the
@@ -53,8 +65,8 @@ export function useDiscardConfirmation({
     setAsking(false)
   }
   const requestClose = () => {
-    if (locked) return
-    if (asking) keepEditing()
+    if (saving) onCloseWhileSaving?.()
+    else if (asking) keepEditing()
     else if (dirty) setAsking(true)
     else onClose()
   }
