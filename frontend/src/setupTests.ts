@@ -540,19 +540,14 @@ if (typeof window !== "undefined") {
   }
 }
 
-// PointerEvent capture polyfill — jsdom doesn't implement Element.hasPointerCapture /
-// setPointerCapture / releasePointerCapture. StoryList drag-to-scroll, StoryViewer swipe,
-// and various Radix UI triggers call them (polish).
+// PointerEvent capture stubs. Synthetic events never register an active pointer, so
+// jsdom's own setPointerCapture / releasePointerCapture reject every pointer id except
+// the mouse's (1) with NotFoundError. StoryList drag-to-scroll, StoryViewer swipe, the
+// map sheet and various Radix UI triggers call them with test pointer ids.
 if (typeof Element !== "undefined") {
-  if (!Element.prototype.hasPointerCapture) {
-    Element.prototype.hasPointerCapture = () => false
-  }
-  if (!Element.prototype.setPointerCapture) {
-    Element.prototype.setPointerCapture = () => {}
-  }
-  if (!Element.prototype.releasePointerCapture) {
-    Element.prototype.releasePointerCapture = () => {}
-  }
+  Element.prototype.hasPointerCapture = () => false
+  Element.prototype.setPointerCapture = () => {}
+  Element.prototype.releasePointerCapture = () => {}
   // jsdom lacks scrollIntoView too
   if (!Element.prototype.scrollIntoView) {
     Element.prototype.scrollIntoView = () => {}
