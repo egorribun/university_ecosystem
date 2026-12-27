@@ -175,6 +175,7 @@ describe("purging the offline RxDB data", () => {
   it("deletes the known databases where IndexedDB cannot list them", async () => {
     const db = await openOfflineDatabase()
     await db.messages.insert(privateMessage)
+    await createRawDatabase(`${STORAGE_PREFIX}0--notes`, { id: "n", text: "legacy note" })
     const realNames = await databaseNames(STORAGE_PREFIX)
     expect(realNames.length).toBeGreaterThan(0)
 

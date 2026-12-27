@@ -121,7 +121,6 @@ describe("RxDB database lifecycle", () => {
     expect(database.addCollections).toHaveBeenCalledOnce()
     expect(database.addCollections).toHaveBeenCalledWith({
       schedule: expect.objectContaining({ schema: expect.any(Object) }),
-      notes: expect.objectContaining({ schema: expect.any(Object) }),
       messages: expect.objectContaining({ schema: expect.any(Object) }),
     })
   })

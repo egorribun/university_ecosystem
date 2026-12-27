@@ -230,9 +230,6 @@
     "lessonFallback": "Lesson",
     "typePrefix": "Type: {{type}}"
   },
-  "notes": {
-    "hasNote": "Has a note"
-  },
   "error": {
     "loadFailed": "Failed to load schedule",
     "retry": "Retry"

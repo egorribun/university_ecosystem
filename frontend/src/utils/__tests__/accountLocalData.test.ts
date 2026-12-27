@@ -7,8 +7,6 @@ import {
   eventQrKey,
   eventRegistrationKey,
   isStaleLessonNoteKey,
-  lessonNoteId,
-  lessonNoteKey,
   newsListKey,
   recentSearchesKey,
 } from "../accountLocalData"
@@ -40,9 +38,6 @@ describe("account local storage keys", () => {
     expect(eventRegistrationKey("e", 7)).toBe("event:reg:e:7")
     expect(eventQrKey("e", 7)).toBe("event:qr:e:7")
     expect(eventQrKey("e", undefined)).toBe("event:qr:e:anon")
-    expect(lessonNoteKey(lessonNoteId("A", "lesson"))).toBe(
-      `schedule:notes:v2:${JSON.stringify(["A", "lesson"])}`
-    )
   })
 })
 
@@ -254,7 +249,8 @@ describe("the track stored by the removed Spotify integration", () => {
 })
 
 describe("isStaleLessonNoteKey", () => {
-  const noteKey = (owner: string, lesson: string) => lessonNoteKey(lessonNoteId(owner, lesson))
+  const noteKey = (owner: string, lesson: string) =>
+    `schedule:notes:v2:${JSON.stringify([owner, lesson])}`
 
   it("flags every lesson note, including notes saved before they were scoped, when nobody stays", () => {
     expect(isStaleLessonNoteKey(noteKey("A", "l1"), null)).toBe(true)

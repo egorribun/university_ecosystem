@@ -109,7 +109,6 @@ describe("LessonCard", () => {
         onDelete={onDelete}
         hasBreakBefore
         canEdit
-        hasNote
       />
     )
 
@@ -119,14 +118,10 @@ describe("LessonCard", () => {
     expect(openButton).toHaveAttribute("type", "button")
     expect(openButton).not.toHaveAttribute("aria-label")
     expect(openButton).toHaveAttribute("aria-current", "time")
-    expect(openButton).toHaveAttribute(
-      "title",
-      "Linear Algebra · schedule:lesson.conflict · schedule:notes.hasNote"
-    )
+    expect(openButton).toHaveAttribute("title", "Linear Algebra · schedule:lesson.conflict")
     expect(cardRoot).not.toHaveAttribute("role")
     expect(cardRoot).not.toHaveAttribute("aria-current")
     expect(screen.getByText("schedule:lesson.conflict")).toBeInTheDocument()
-    expect(screen.getByTitle("schedule:notes.hasNote")).toBeInTheDocument()
     expect(screen.getByText("ГУК")).toBeInTheDocument()
     expect(screen.getByText("305")).toBeInTheDocument()
 
@@ -223,7 +218,6 @@ describe("LessonCard", () => {
 
     expect(screen.queryByRole("button", { name: /Independent Study/ })).not.toBeInTheDocument()
     expect(screen.getByText("Independent Study")).toBeInTheDocument()
-    expect(screen.queryByText("schedule:notes.hasNote")).not.toBeInTheDocument()
     expect(container.firstElementChild).not.toHaveAttribute("aria-current")
 
     render(
@@ -276,26 +270,21 @@ describe("LessonCard", () => {
     expect(openButton.contains(deleteButton)).toBe(false)
   })
 
-  it("renders teacher, room, and note details only when supplied", () => {
-    const { rerender } = render(
-      <LessonCard {...baseProps} lesson={makeLesson()} compact={false} hasNote />
-    )
+  it("renders teacher and room details only when supplied", () => {
+    const { rerender } = render(<LessonCard {...baseProps} lesson={makeLesson()} compact={false} />)
     expect(screen.getByText("Dr. Ivanova")).toBeInTheDocument()
     expect(screen.getByText("ГУК")).toBeInTheDocument()
     expect(screen.getByText("305")).toBeInTheDocument()
-    expect(screen.getByTitle("schedule:notes.hasNote")).toBeInTheDocument()
 
     rerender(
       <LessonCard
         {...baseProps}
         lesson={makeLesson({ teacher: null, room: "101" })}
         compact={false}
-        hasNote={false}
       />
     )
     expect(screen.queryByText("Dr. Ivanova")).not.toBeInTheDocument()
     expect(screen.getByText("101")).toBeInTheDocument()
-    expect(screen.queryByTitle("schedule:notes.hasNote")).not.toBeInTheDocument()
   })
 
   it("falls back when lesson type and room are absent", () => {

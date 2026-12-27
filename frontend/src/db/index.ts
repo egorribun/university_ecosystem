@@ -4,7 +4,6 @@ import { disableWarnings, RxDBDevModePlugin } from "rxdb/plugins/dev-mode"
 import { wrappedValidateZSchemaStorage } from "rxdb/plugins/validate-z-schema"
 
 import { createScheduleSchema, type ScheduleDoc } from "./schemas/schedule"
-import { createNotesSchema, type NoteDoc } from "./schemas/notes"
 import { createMessagesSchema, type MessageDoc } from "./schemas/messages"
 import {
   offlineDatabaseName,
@@ -23,7 +22,6 @@ import type { RxCollection } from "rxdb"
 
 export type AppCollections = {
   schedule: RxCollection<ScheduleDoc>
-  notes: RxCollection<NoteDoc>
   messages: RxCollection<MessageDoc>
 }
 
@@ -56,7 +54,6 @@ export async function getDatabase(): Promise<AppDatabase> {
         try {
           await db.addCollections({
             schedule: { schema: createScheduleSchema() },
-            notes: { schema: createNotesSchema() },
             messages: { schema: createMessagesSchema() },
           })
           return db
@@ -109,4 +106,4 @@ export async function resetDatabaseForTesting(): Promise<void> {
   }
 }
 
-export type { ScheduleDoc, NoteDoc, MessageDoc }
+export type { ScheduleDoc, MessageDoc }

@@ -31,7 +31,6 @@ import {
   useScheduleUIActions,
   useHiddenWeekdays,
 } from "@/stores/scheduleUIStore"
-import { useLessonNotesMap } from "@/hooks/useLessonNotes"
 import api from "@/api/client"
 import { canManageLesson } from "@/features/schedule/permissions"
 import {
@@ -115,10 +114,6 @@ function ScheduleContent({ settingsReady }: { settingsReady: boolean }) {
 
   /* ── Day complete flag for confetti ── */
   const todayComplete = hasToday && !currentLesson && !nextLesson && todayLessons.length > 0
-
-  /* ── Lesson notes map for card indicators ── */
-  const lessonIds = useMemo(() => schedule.map((l) => l.id), [schedule])
-  const notesMap = useLessonNotesMap(lessonIds)
 
   const {
     snackbarMessage,
@@ -377,7 +372,6 @@ function ScheduleContent({ settingsReady }: { settingsReady: boolean }) {
     getLessonTypeColor,
     currentLesson,
     currentProgress: scheduleData.currentProgress, //: was missing — glow urgency on desktop
-    notesMap,
     todayComplete,
   }
 

@@ -93,7 +93,6 @@ function ScheduleWithNavigation({
         onDeleteLesson={(id) => actions.deleted.push(id)}
         getLessonTypeColor={() => "var(--lt-lecture-badge)"}
         getLessonTypeLabel={() => "Lecture"}
-        notesMap={new Map()}
       />
       {children}
       <output aria-label="Active dialog">{activeDialog ?? "closed"}</output>

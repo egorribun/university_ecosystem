@@ -102,7 +102,6 @@ function baseProps(overrides: Partial<TableProps> = {}): TableProps {
     onDeleteLesson: vi.fn(),
     getLessonTypeColor: () => "var(--lt-lecture-badge)",
     getLessonTypeLabel: (value) => value ?? "Lecture",
-    notesMap: new Map<string, boolean>(),
     ...overrides,
   }
 }

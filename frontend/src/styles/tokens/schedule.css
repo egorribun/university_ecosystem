@@ -15,8 +15,7 @@
     --sched-card-bg: color-mix(in srgb, var(--bg-surface) 95%, var(--color-stone-100) 5%);
     --sched-card-border: color-mix(in srgb, var(--color-stone-300) 40%, transparent);
 
-    /* ── Lesson type — accent + tinted background ──────── */
-    --lt-lab-accent: var(--color-amber-500);
+    /* ── Lesson type — tinted background ───────────────── */
 
     --lt-lecture-bg: color-mix(in srgb, var(--color-blue-500) 5%, var(--sched-card-bg));
     --lt-practice-bg: color-mix(in srgb, var(--color-emerald-500) 5%, var(--sched-card-bg));
@@ -66,8 +65,6 @@
     /* Card — slightly elevated from page bg for depth separation */
     --sched-card-bg: color-mix(in srgb, var(--bg-surface) 82%, var(--color-graphite-600) 18%);
     --sched-card-border: color-mix(in srgb, var(--color-graphite-500) 25%, transparent);
-
-    --lt-lab-accent: var(--color-amber-400);
 
     /* Lesson-type tints stay in the warm graphite family: a few percent of
        each hue over the card. Lectures take the dark accent (cobalt) and

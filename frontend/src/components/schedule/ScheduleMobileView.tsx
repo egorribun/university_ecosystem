@@ -49,8 +49,6 @@ type ScheduleMobileViewProps = Pick<
   onDeleteLesson: (id: string) => void
   getLessonTypeColor: (type?: string | null) => string
   getLessonTypeLabel: LessonTypeLabelResolver
-  /** Lesson note indicators.: non-optional */
-  notesMap: Map<string, boolean>
   /** All today's lessons are past */
   todayComplete?: boolean
 }
@@ -73,7 +71,6 @@ export function ScheduleMobileView({
   getLessonTypeLabel,
   currentLesson,
   currentProgress,
-  notesMap,
   todayComplete,
 }: ScheduleMobileViewProps) {
   const { t } = useTranslation(["schedule"])
@@ -277,7 +274,6 @@ export function ScheduleMobileView({
                   currentLessonId={currentLesson?.id}
                   currentProgress={currentProgress}
                   dayComplete={hasToday && activeDayIdx === todayIdx && todayComplete}
-                  notesMap={notesMap}
                   onAdd={() => {
                     setAddDay(activeDay)
                     openDialog("add")

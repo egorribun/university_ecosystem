@@ -230,9 +230,6 @@
     "lessonFallback": "Занятие",
     "typePrefix": "Тип: {{type}}"
   },
-  "notes": {
-    "hasNote": "Есть заметка"
-  },
   "error": {
     "loadFailed": "Не удалось загрузить расписание",
     "retry": "Повторить"

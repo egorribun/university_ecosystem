@@ -93,7 +93,6 @@ const baseProps = {
   userRole: "teacher",
   userId: "teacher-1",
   conflictedIds: new Set<string>(),
-  notesMap: new Map<string, boolean>(),
   onAdd: vi.fn(),
   onLessonDelete: vi.fn(),
   onRetry: vi.fn(),

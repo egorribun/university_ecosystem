@@ -100,9 +100,6 @@ vi.mock("@/hooks/useMediaQuery", () => ({
   default: (query: string) => query.includes("prefers-reduced-motion"),
 }))
 vi.mock("@/hooks/useScheduleURLSync", () => ({ useScheduleURLSync: vi.fn() }))
-vi.mock("@/hooks/useLessonNotes", () => ({
-  useLessonNotesMap: () => new Map<string, boolean>(),
-}))
 vi.mock("@/hooks/useScheduleKeyboardNav", () => ({ useScheduleKeyboardNav: vi.fn() }))
 vi.mock("@/hooks/useScrollToElement", () => ({ useScrollToElement: vi.fn() }))
 

@@ -43,13 +43,8 @@ export const eventRegistrationKey = (eventId: string, userId: number | string) =
 export const eventQrKey = (eventId: string, userId: number | string | undefined) =>
   `${EVENT_QR_PREFIX}${eventId}:${userId ?? "anon"}`
 
-// idb-keyval
+// idb-keyval (retired lesson notes; prefix retained so sign-out still wipes older entries)
 const LESSON_NOTE_PREFIX = "schedule:notes:"
-
-/** One account's note for one lesson; the id is what the notes hook keys its state by. */
-export const lessonNoteId = (owner: string, lesson: string) => JSON.stringify([owner, lesson])
-/** Notes saved before they were scoped to an account were keyed by lesson alone. */
-export const lessonNoteKey = (noteId: string) => `${LESSON_NOTE_PREFIX}v2:${noteId}`
 
 type LocalFamily = {
   prefix: string
@@ -110,5 +105,5 @@ export function isStaleLessonNoteKey(key: IDBValidKey, keepOwner: string | null)
   if (typeof key !== "string" || !key.startsWith(LESSON_NOTE_PREFIX)) return false
   if (keepOwner === null) return true
   const ownerPrefix = JSON.stringify([keepOwner]).slice(0, -1)
-  return !key.startsWith(lessonNoteKey(`${ownerPrefix},`))
+  return !key.startsWith(`${LESSON_NOTE_PREFIX}v2:${ownerPrefix},`)
 }
