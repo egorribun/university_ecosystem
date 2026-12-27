@@ -71,6 +71,7 @@ def _cleanup1212_key(path: pathlib.Path) -> str | None:
         **(globals().get("_K8SLEFT_PINS") or {}),
         **(globals().get("_JOINED_PINS") or {}),
         **(globals().get("_STAGEAGE_PINS") or {}),
+        **(globals().get("_SSRFCOHORT_PINS") or {}),
     }
     if key in sources or key in _CLEANUP1212_RENAMES or key in newer:
         return key
@@ -75822,6 +75823,8 @@ _STAGEAGE_HUNKS = {
 
 
 def _stageage_source_predecessor(path: str, actual: bytes) -> bytes:
+    # The newer scoped audit cohort layer restores its exact predecessor first.
+    actual = _ssrfcohort_source_if_current(path, actual)
     pins = _STAGEAGE_PINS.get(path)
     if isinstance(actual, _ProjectedDigest) or pins is None:
         return actual
@@ -75841,6 +75844,8 @@ def _stageage_source_predecessor(path: str, actual: bytes) -> bytes:
 
 
 def _stageage_source_if_current(path: str, actual: bytes) -> bytes:
+    # The newer scoped audit cohort layer restores its exact predecessor first.
+    actual = _ssrfcohort_source_if_current(path, actual)
     if (
         not isinstance(actual, _ProjectedDigest)
         and path in _STAGEAGE_PINS
@@ -75851,7 +75856,9 @@ def _stageage_source_if_current(path: str, actual: bytes) -> bytes:
 
 
 def _stageage_live_bytes(path: str) -> bytes:
-    return (_CLEANUP1212_ROOT / path).read_bytes()
+    actual = (_CLEANUP1212_ROOT / path).read_bytes()
+    # The newer scoped audit cohort layer restores its predecessor first.
+    return _ssrfcohort_source_if_current(path, actual)
 
 
 @pytest.mark.parametrize("path", sorted(_STAGEAGE_PINS))
@@ -75944,3 +75951,214 @@ def test_stageage_only_adds_the_age_check_to_the_workflow() -> None:
     added = len(after) - len(before)
     assert added == 12
     assert after[:start] + after[start + added :] == before
+
+
+# The scoped audit job of the CI workflow no longer names the three tests of the
+# deleted async SSRF validator and counts 36 cases instead of 39. The pre-squash
+# partition proof names the current digest of the schema equivalence test, so the
+# identity of policy record 483 is rebound to it, one to one. Restore only: no
+# record is added or removed and no category, date, expiry or ledger row changes.
+_SSRFCOHORT_CI = ".github/workflows/ci.yml"
+_SSRFCOHORT_PARTITION = "tests/integration/test_notifications_baseline_partition.py"
+_SSRFCOHORT_POLICY = "quality/security-false-positive-dispositions.json"
+# path -> (exact predecessor digest, exact current digest)
+_SSRFCOHORT_PINS = {
+    _SSRFCOHORT_CI: (
+        bytes.fromhex(
+            "40 17 bf de a3 38 be 19 58 c8 85 cc a7 cb c5 9a"
+            " c6 56 d4 84 39 44 4f 1a d6 05 fb cc 98 87 dc 61"
+        ),
+        bytes.fromhex(
+            "5a 0c 4b c6 5a 3c ef b2 8a 30 d8 e1 47 91 d4 93"
+            " 67 e6 39 73 05 b8 04 cb 0f 55 f4 0d 85 66 85 35"
+        ),
+    ),
+    _SSRFCOHORT_PARTITION: (
+        bytes.fromhex(
+            "68 0f d8 40 6d 5d 11 07 46 52 f8 c7 f7 5d 0b 86"
+            " b5 b3 b1 a6 de 19 0c e6 94 44 cf c3 cc 07 27 88"
+        ),
+        bytes.fromhex(
+            "1e d7 eb c1 b6 da 21 b1 7b c8 95 9f 0e a4 2e 7b"
+            " ff 71 28 2d 8e 26 8e 6d 3c fd 6b c8 48 1f 97 c4"
+        ),
+    ),
+    _SSRFCOHORT_POLICY: (
+        bytes.fromhex(
+            "ce c4 80 fd ac 1c a1 28 14 d7 54 cc 17 77 c0 99"
+            " 46 4f 27 32 08 58 a1 c6 2d 05 61 46 99 3d ec cb"
+        ),
+        bytes.fromhex(
+            "16 31 5f 94 22 07 13 ad eb da 2b 25 b3 77 34 02"
+            " 2a be da 7e f5 b2 57 dd 5b d5 ea d7 fe 4f 92 38"
+        ),
+    ),
+}
+# path -> zlib JSON list of [live start, live count, predecessor lines]
+_SSRFCOHORT_HUNKS = {
+    _SSRFCOHORT_CI: bytes.fromhex(
+        "78 da bd 93 d1 4a c3 30 14 86 5f 25 f6 6a 83 3a 5b 87 73 2d ec 4a 7b e3"
+        " 95 30 05 61 1d 21 6b 4f 35 1a 9b 92 73 ba ad 88 ef 6e 6a 3b b6 d1 0d 04"
+        " c7 12 68 e0 87 9e ef 4b 4e 32 9b 5d 07 be e7 7a ee cc 61 9d 11 3b 04 48"
+        " 5c 60 95 27 7c 29 94 4c 05 69 c3 0d bc 43 42 c8 cb 1c 0b 48 64 26 21 e5"
+        " b2 58 8e b8 92 04 46 28 be 92 f4 a6 4b e2 69 8e b1 e3 da b9 5f b6 df 8d"
+        " 7a 9d 64 cb c7 c1 af 05 a2 c9 1a cc 0e b7 2e 3f 9f bb f5 26 c6 27 da 84"
+        " 95 e6 22 c7 15 98 f3 b9 07 07 dc 4f 4c 72 ff 7e 34 42 29 bd 42 fe aa f4"
+        " c2 36 73 b7 b3 1b e5 a1 17 8c 5c bf a3 4c 9a 84 42 36 61 5f ad 53 ec 84"
+        " 16 32 0c ec 7f 76 cd 84 54 a5 81 36 f5 9a 10 8c d1 66 3f c2 0f 59 14 b5"
+        " 75 9b 7d 6f 98 e3 03 cc 7a 18 21 11 d8 b4 42 82 cf 68 2d a9 17 3b d3 44"
+        " db 12 4c 94 a9 24 f6 f0 9c db 6f 6b 27 0c b0 5c 13 83 b5 48 48 55 2c d3"
+        " 86 aa 4b 9d 03 2b 04 62 6d d7 6f 78 be e7 1f e0 c9 8c 29 c8 7b 7a 81 60"
+        " 96 90 f6 d9 c5 84 0d 03 a6 0d 43 a0 fd 38 7a 79 8c ee 9e a2 fb b0 ad e7"
+        " df 74 da fc 7b 4a 57 c7 3b 37 28 aa 30 fc f7 23 64 71 bc 51 b8 3d 87 c2"
+        " f6 09 ed 90 c7 27 24 1f bf a1 0d 70 fe 03 06 4e 74 0a"
+    ),
+    _SSRFCOHORT_PARTITION: bytes.fromhex(
+        "78 da 2d c1 b1 15 c0 20 08 05 c0 55 f2 a8 53 88 0a 3c 66 51 0b f8 ea fe"
+        " 23 a4 c9 dd 18 cd 5e 7e 07 3d bf 49 27 af 5c 0d f6 0d 58 f3 ca 16 92 71"
+        " 13 0c 2d 5d a3 ec 3c ad a2 37 07 ab e6 46 5a 40 dc 55 0e 52 11 93 68 ad"
+        " f5 01 08 29 18 54"
+    ),
+    _SSRFCOHORT_POLICY: bytes.fromhex(
+        "78 da 5d cf b1 0d c0 20 0c 44 d1 55 22 ea 2b 6c 63 70 3c 0b 62 ff 35 48"
+        " 9a 28 3e ca d3 e3 4b 5e 4b a7 77 85 1a 56 bb be a7 62 68 f8 0f 19 75 48"
+        " 25 10 04 ee 44 db 1b 6f df 1d 51 f2 a3 52 93 4e b1 91 14 13 02 92 9c 20"
+        " d0 9d 80 d3 45 c1 3f 94 80 71 33 18 f8 ac c3 b4 e7 e2 7d 00 cf 68 33 88"
+    ),
+}
+
+
+def _ssrfcohort_source_predecessor(path: str, actual: bytes) -> bytes:
+    # Older layers still name the partition proof by its path before the cleanup.
+    key = _cleanup1212_live_path(path)
+    pins = _SSRFCOHORT_PINS.get(key)
+    if isinstance(actual, _ProjectedDigest) or pins is None:
+        return actual
+    previous, current = pins
+    digest = hashlib.sha256(actual).digest()
+    if digest == previous:
+        return actual
+    message = f"conditional disposition source file SHA-256 changed: {path}"
+    assert digest == current, message
+    lines = actual.decode("utf-8").split("\n")
+    hunks = json.loads(zlib.decompress(_SSRFCOHORT_HUNKS[key]))
+    for start, count, predecessor_lines in sorted(hunks, reverse=True):
+        lines[start : start + count] = predecessor_lines
+    restored = "\n".join(lines).encode("utf-8")
+    assert hashlib.sha256(restored).digest() == previous, message
+    return restored
+
+
+def _ssrfcohort_source_if_current(path: str, actual: bytes) -> bytes:
+    pins = _SSRFCOHORT_PINS.get(_cleanup1212_live_path(path))
+    if (
+        not isinstance(actual, _ProjectedDigest)
+        and pins is not None
+        and hashlib.sha256(actual).digest() == pins[1]
+    ):
+        return _ssrfcohort_source_predecessor(path, actual)
+    return actual
+
+
+def _ssrfcohort_live_bytes(path: str) -> bytes:
+    return (_CLEANUP1212_ROOT / path).read_bytes()
+
+
+@pytest.mark.parametrize("path", sorted(_SSRFCOHORT_PINS))
+def test_ssrfcohort_restores_the_exact_predecessor(path: str) -> None:
+    previous, current = _SSRFCOHORT_PINS[path]
+    live = _ssrfcohort_live_bytes(path)
+    assert hashlib.sha256(live).digest() == current
+    restored = _ssrfcohort_source_predecessor(path, live)
+    assert hashlib.sha256(restored).digest() == previous
+    assert _ssrfcohort_source_predecessor(path, restored) == restored
+    assert _ssrfcohort_source_if_current(path, live) == restored
+    assert _ssrfcohort_source_if_current(path, restored) == restored
+    # The older name of a renamed source gives back the same bytes.
+    older_name = _cleanup1212_previous_path(path)
+    assert _ssrfcohort_source_if_current(older_name, live) == restored
+    # An unknown generation passes through to the older layers unchanged.
+    assert _ssrfcohort_source_if_current(path, live + b"\n") == live + b"\n"
+    # The layers below see the generation they pinned.
+    assert _stageage_source_if_current(path, live) == _stageage_source_if_current(
+        path, restored
+    )
+
+
+@pytest.mark.parametrize("path", sorted(_SSRFCOHORT_PINS))
+def test_ssrfcohort_rejects_an_unreviewed_edit(
+    path: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    changed = _ssrfcohort_live_bytes(path) + b"\n"
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _ssrfcohort_source_predecessor(path, changed)
+    previous, _current = _SSRFCOHORT_PINS[path]
+    # Pin the edited bytes as current so only the restored digest decides.
+    monkeypatch.setitem(
+        _SSRFCOHORT_PINS, path, (previous, hashlib.sha256(changed).digest())
+    )
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _ssrfcohort_source_predecessor(path, changed)
+
+
+def test_ssrfcohort_leaves_other_sources_alone() -> None:
+    assert _ssrfcohort_source_predecessor("unrelated", b"same") == b"same"
+    assert _ssrfcohort_source_if_current("unrelated", b"same") == b"same"
+
+
+def test_ssrfcohort_drops_three_cases_and_counts_thirty_six() -> None:
+    live = _ssrfcohort_live_bytes(_SSRFCOHORT_CI)
+    rebuilt = _ssrfcohort_source_predecessor(_SSRFCOHORT_CI, live).decode("utf-8")
+    for name in (
+        "test_async_validator_rejects_unspecified_ipv6_literal_without_dns",
+        "test_async_validator_rejects_unspecified_ipv6_dns_answer",
+        "test_async_validator_allows_global_ipv6_literal",
+    ):
+        case = (
+            "              (\n"
+            '                  "tests.test_ssrf_ipv6_unspecified",\n'
+            f'                  "{name}",\n'
+            "              ),\n"
+        )
+        node = f"            tests/test_ssrf_ipv6_unspecified.py::{name} \\\n"
+        for dropped in (case, node):
+            assert rebuilt.count(dropped) == 1
+            rebuilt = rebuilt.replace(dropped, "")
+    for old, new in (
+        ('"tests": "39"', '"tests": "36"'),
+        ("exactly forty-one passes", "exactly thirty-six passes"),
+        ("len(observed) != 39", "len(observed) != 36"),
+    ):
+        assert rebuilt.count(old) == 1
+        rebuilt = rebuilt.replace(old, new)
+    assert rebuilt == live.decode("utf-8")
+
+
+def test_ssrfcohort_rebinds_one_identity_and_adds_none() -> None:
+    live = _ssrfcohort_live_bytes(_SSRFCOHORT_POLICY)
+    previous = json.loads(_ssrfcohort_source_predecessor(_SSRFCOHORT_POLICY, live))[
+        "records"
+    ]
+    records = json.loads(live)["records"]
+    assert len(records) == len(previous) == 524
+    changed = [
+        index
+        for index, (before, after) in enumerate(zip(previous, records, strict=True))
+        if before != after
+    ]
+    assert changed == [483]
+    old, new = previous[483], records[483]
+    assert {key for key in old if old[key] != new[key]} == {"identity"}
+    partition = _ssrfcohort_live_bytes(_SSRFCOHORT_PARTITION)
+    for row, source in (
+        (old, _ssrfcohort_source_predecessor(_SSRFCOHORT_PARTITION, partition)),
+        (new, partition),
+    ):
+        found = re.search(
+            rb'test_mvp_baseline_schema_equivalence\.py": \(\s*"([0-9a-f]{64})"', source
+        )
+        assert found is not None
+        assert row["identity"]["path"] == _SSRFCOHORT_PARTITION
+        assert row["identity"]["hashed_secret_bytes"] == _nov15_identity(
+            found.group(1).decode("ascii")
+        )
