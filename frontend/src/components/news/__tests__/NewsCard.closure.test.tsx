@@ -954,6 +954,18 @@ describe("NewsCard — derived state follows props", () => {
     expect(screen.queryByRole("status")).not.toBeInTheDocument()
   })
 
+  it("handles edit success without an onChange listener", async () => {
+    mocks.user = { role: "admin" }
+    render(<NewsCard {...baseProps} />)
+    await waitFor(() => expect(screen.getByTestId("card-preview")).toHaveTextContent("sanitized:"))
+
+    const view = mocks.viewRender.mock.calls.at(-1)?.[0] as {
+      onEditSuccess: () => void
+    }
+    expect(() => view.onEditSuccess()).not.toThrow()
+    expect(screen.queryByRole("status")).not.toBeInTheDocument()
+  })
+
   it("deletes and notifies using the latest id and onChange", async () => {
     mocks.user = { role: "admin" }
     const user = userEvent.setup()
