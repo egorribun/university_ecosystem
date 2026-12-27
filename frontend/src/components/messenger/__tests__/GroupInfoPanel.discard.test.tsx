@@ -407,6 +407,18 @@ describe("GroupInfoPanel discard confirmation", () => {
     expectConfirmationOpen()
   })
 
+  it("forgets the wish to close once the rename it waited for fails", () => {
+    const { onClose, fail } = startRename("Draft Name")
+    closeBy("close")
+    fail()
+
+    // Giving the name up ends the editor; the panel was not asked to close again.
+    fireEvent.keyDown(screen.getByRole("textbox", { name: "Group name" }), { key: "Escape" })
+
+    expect(screen.queryByRole("textbox", { name: "Group name" })).not.toBeInTheDocument()
+    expect(onClose).not.toHaveBeenCalled()
+  })
+
   it("stays open after a rename during which nobody asked to close", () => {
     const { onClose, succeed } = startRename("Draft Name")
 

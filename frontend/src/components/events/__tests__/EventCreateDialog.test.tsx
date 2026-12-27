@@ -770,6 +770,7 @@ describe("EventCreateDialog", () => {
     await user.click(createButton)
     expect(onCreated).toHaveBeenCalledOnce()
     expect(fieldByLabel("events:form.title")).toBeDisabled()
+    expect(screen.getByRole("button", { name: "common:buttons.cancel" })).toBeDisabled()
     await user.keyboard("{Escape}")
     expect(screen.getByRole("dialog")).toBeInTheDocument()
     expect(onClose).not.toHaveBeenCalled()
