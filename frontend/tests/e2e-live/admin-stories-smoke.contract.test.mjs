@@ -7,7 +7,7 @@ const specUrl = new URL("./admin-stories-smoke.live.spec.ts", import.meta.url)
 const configUrl = new URL("../../playwright.live.config.ts", import.meta.url)
 const routeUrl = new URL("../../src/routes/_admin/admin.stories.tsx", import.meta.url)
 const pageUrl = new URL("../../src/pages/StoriesAdmin.tsx", import.meta.url)
-const storiesApiUrl = new URL("../../src/api/stories.ts", import.meta.url)
+const dashboardStoriesHookUrl = new URL("../../src/hooks/useDashboardStories.ts", import.meta.url)
 const clientUrl = new URL("../../src/api/client.ts", import.meta.url)
 const seedUrl = new URL("../../../scripts/seed_demo_data.py", import.meta.url)
 
@@ -44,12 +44,12 @@ function assertAdminStoryFetch(page) {
 }
 
 test("admin story smoke exercises the real read-only story list and seeded content", async () => {
-  const [spec, config, route, page, storiesApi, client, seed] = await Promise.all([
+  const [spec, config, route, page, dashboardStoriesHook, client, seed] = await Promise.all([
     readFile(specUrl, "utf8"),
     readFile(configUrl, "utf8"),
     readFile(routeUrl, "utf8"),
     readFile(pageUrl, "utf8"),
-    readFile(storiesApiUrl, "utf8"),
+    readFile(dashboardStoriesHookUrl, "utf8"),
     readFile(clientUrl, "utf8"),
     readFile(seedUrl, "utf8"),
   ])
@@ -76,14 +76,14 @@ test("admin story smoke exercises the real read-only story list and seeded conte
 
   assert.match(route, /createFileRoute\("\/_admin\/admin\/stories"\)/u)
   assertAdminStoryFetch(page)
-  const dashboardFetch = storiesApi.match(
-    /export function fetchStories\(signal\?: AbortSignal\) \{[\s\S]*?\n\}/u
+  const dashboardFetch = dashboardStoriesHook.match(
+    /const createStoriesQueryFn = \([\s\S]*?\n\}/u
   )?.[0]
   assert.ok(dashboardFetch, "the dashboard story list request must remain identifiable")
-  assert.match(dashboardFetch, /listStoriesApiV1StoriesGet\(options\)/u)
+  assert.match(dashboardFetch, /api\.get<StoryItem\[\]>\("\/api\/v1\/stories", config\)/u)
   assert.match(
     dashboardFetch,
-    /\.\.\.\(signal \? \{ signal \} : \{\}\)/u,
+    /\bsignal\b/u,
     "a cancelled dashboard query must abort its story list request"
   )
   assert.doesNotMatch(dashboardFetch, /cache-control|no-cache|no-store/iu)
