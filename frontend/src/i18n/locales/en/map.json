@@ -6,7 +6,6 @@
   },
   "campusMap": {
     "ariaLabel": "Interactive isometric campus map with nine buildings of the State University of Management",
-    "groundLabel": "Campus grounds and pathways",
     "loading": "Loading map...",
     "loadError": "Failed to load the map. Please refresh the page."
   },
@@ -242,8 +241,6 @@
     "closedNow": "Closed"
   },
   "sidebar": {
-    "title": "Details",
-    "hours": "Hours",
     "amenities": "Amenities",
     "rooms": "Rooms",
     "roomCount_one": "{{count}} room",
@@ -251,10 +248,7 @@
     "roomCount_many": "{{count}} rooms",
     "roomCount_other": "{{count}} rooms",
     "floor": "Floor",
-    "capacity": "Capacity: {{count}}",
-    "type": "Type",
     "close": "Close sidebar",
-    "emptyState": "Select a building or room to see details",
     "dragToResize": "Drag to resize panel",
     "dragHandleRole": "drag handle",
     "roomFree": "Free",
@@ -300,8 +294,6 @@
     "speedUnit": "m/s"
   },
   "events": {
-    "showOnMap": "Show events",
-    "hideOnMap": "Hide events",
     "markerLabel": "Event: {{title}}",
     "viewDetails": "View details",
     "participants_one": "{{count}} participant",
@@ -326,15 +318,10 @@
     "pitch": "Tilt map"
   },
   "tooltip": {
-    "clickToExplore": "Click to explore",
     "floors_one": "{{count}} floor",
     "floors_few": "{{count}} floors",
     "floors_many": "{{count}} floors",
-    "floors_other": "{{count}} floors",
-    "rooms_one": "{{count}} room",
-    "rooms_few": "{{count}} rooms",
-    "rooms_many": "{{count}} rooms",
-    "rooms_other": "{{count}} rooms"
+    "floors_other": "{{count}} floors"
   },
   "poi": {
     "cafeteria": "Cafeteria",
@@ -371,14 +358,10 @@
     "filterLabel": "Filter places"
   },
   "a11y": {
-    "mapNavInstructions": "Use Tab to move between buildings. Press Enter to view floor plan. Press Escape to return.",
     "building": "{{name}}. {{floors}}, {{rooms}}.",
     "buildingSelected": "{{name}} selected. {{floors}}, {{rooms}}.",
-    "roomSelected": "Room {{room}} selected. {{type}}.",
-    "scheduleHighlight": "Your next class is in {{room}}.",
     "mapContainer": "Interactive campus map",
     "mapRoleDescription": "Campus map",
-    "mapKeyboardHint": "Use arrow keys or click and drag to pan. Press plus or minus to zoom. Use Tab to focus building markers and Enter to open details. Press question mark for the full list of shortcuts.",
-    "miniMapLabel": "Campus overview — click to recenter"
+    "mapKeyboardHint": "Use arrow keys or click and drag to pan. Press plus or minus to zoom. Use Tab to focus building markers and Enter to open details. Press question mark for the full list of shortcuts."
   }
 }

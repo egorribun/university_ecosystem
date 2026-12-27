@@ -1,5 +1,4 @@
 {
-  "skipToContent": "Skip to content",
   "skipToMain": "Skip to main content",
   "dateUnknown": "Date unavailable",
   "noResults": "No results.",
@@ -46,10 +45,6 @@
     "summaryBadge": "AI summary",
     "showLess": "Show less",
     "readMore": "Read more"
-  },
-  "theme": {
-    "switchToLight": "Switch to light theme",
-    "switchToDark": "Switch to dark theme"
   },
   "notifications": {
     "relevance": {

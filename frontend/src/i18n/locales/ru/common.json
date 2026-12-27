@@ -1,5 +1,4 @@
 {
-  "skipToContent": "Перейти к содержанию",
   "skipToMain": "Перейти к основному содержанию",
   "dateUnknown": "Дата недоступна",
   "noResults": "Ничего не найдено.",
@@ -46,10 +45,6 @@
     "summaryBadge": "Сводка ИИ",
     "showLess": "Свернуть",
     "readMore": "Читать далее"
-  },
-  "theme": {
-    "switchToLight": "Включить светлую тему",
-    "switchToDark": "Включить тёмную тему"
   },
   "notifications": {
     "relevance": {
