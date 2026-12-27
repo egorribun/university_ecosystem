@@ -68,7 +68,7 @@ service that shares the Redis instance.
 > closed if the lookup errors. It must also subscribe to this channel and close
 > only connections carrying the published JTI; Pub/Sub improves prompt teardown
 > but is not an authorization source. This protects already-upgraded WebSocket
-> and WebTransport sessions when a notification is missed. Upgrade-ticket JTIs
+> sessions when a notification is missed. Upgrade-ticket JTIs
 > must be UUIDs; malformed identities are rejected before a transport is
 > accepted, rather than relying on the listener to interpret them. Every producer
 > and consumer MUST use the same dedicated revocation store. Backend, gateway,
@@ -170,8 +170,7 @@ written by the MVP deployment: FastAPI does not mount `/graphql` and the Compose
 edge does not route it to the Python backend. See
 [ADR-046](../docs/adr/ADR-046-codebase-consolidation-audit.md#deliberately-kept).
 The retained Python GraphQL token validator is likewise not an active MVP
-revocation reader. This does not describe the Go file processor's GraphQL
-runtime.
+revocation reader.
 
 | Key Pattern | TTL | Owner (write) | Readers | Purpose |
 |-------------|-----|---------------|---------|---------|

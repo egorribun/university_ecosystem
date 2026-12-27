@@ -3024,7 +3024,7 @@ def test_startup_deep_json_is_unavailable_without_interrupting_receipt(source):
 
 
 @pytest.mark.parametrize(
-    "relative", ["services/file-processor/schema.graphql", "entrypoint.sh"]
+    "relative", ["services/file-processor/settings.toml", "entrypoint.sh"]
 )
 def test_source_archive_preserves_committed_modes_inside_private_context(
     committed, relative
@@ -3036,7 +3036,7 @@ def test_source_archive_preserves_committed_modes_inside_private_context(
 
     source = committed / "services/file-processor"
     source.mkdir(parents=True)
-    (source / "schema.graphql").write_text("type Query { health: String! }\n")
+    (source / "settings.toml").write_text("health = true\n")
     (source / "Dockerfile").write_text(
         "FROM fixture AS builder\nFROM fixture AS health-probe\n"
     )

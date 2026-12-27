@@ -135,27 +135,20 @@ func TestSetupRouter_WiresRoutesAndProbes(t *testing.T) {
 		}
 	})
 
-	t.Run("CWV export is OIDC-authenticated by backend only", func(t *testing.T) {
-		rec := httptest.NewRecorder()
-		req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/v1/cwv/export", nil)
-		req.Header.Set("Authorization", "Bearer github-oidc-token")
-		router.ServeHTTP(rec, req)
-		assert.Equal(t, http.StatusBadGateway, rec.Code)
-
+	t.Run("CWV routes require a JWT at the edge", func(t *testing.T) {
 		for _, probe := range []struct {
 			method string
 			path   string
 		}{
-			{method: http.MethodPost, path: "/api/v1/cwv/export"},
+			{method: http.MethodGet, path: "/api/v1/cwv/export"},
 			{method: http.MethodPost, path: "/api/v1/cwv/envelope"},
 			{method: http.MethodPost, path: "/api/v1/cwv/observations"},
 		} {
-			rejected := httptest.NewRecorder()
-			router.ServeHTTP(
-				rejected,
-				httptest.NewRequestWithContext(t.Context(), probe.method, probe.path, nil),
-			)
-			assert.Equal(t, http.StatusUnauthorized, rejected.Code, probe.path)
+			rec := httptest.NewRecorder()
+			req := httptest.NewRequestWithContext(t.Context(), probe.method, probe.path, nil)
+			req.Header.Set("Authorization", "Bearer not-an-application-token")
+			router.ServeHTTP(rec, req)
+			assert.Equal(t, http.StatusUnauthorized, rec.Code, probe.path)
 		}
 	})
 

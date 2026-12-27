@@ -186,7 +186,7 @@ Confirmed by the run: the Envoy pod labels used by the NetworkPolicies, route
 precedence, the `/ws/chat` rewrite, the policy field names against the v1.9.2 CRDs,
 header precedence, the 404 and 405 direct responses, SeaweedFS and SpiceDB as
 non-root with file-based credentials, and no Pod Security warning during `up`.
-Not exercised: per-client rate limits, WebTransport, and anything behind a login.
+Not exercised: per-client rate limits and anything behind a login.
 
 ## Frontend SSR SPIFFE proxy
 

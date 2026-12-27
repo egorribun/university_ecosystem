@@ -112,7 +112,6 @@ COVERAGE_SCOPE_ROOTS = {
     "go-ws-hub": ("services/ws-hub",),
     "go-file-processor": ("services/file-processor",),
     "go-shared": (
-        "services/cmd/uni-cli",
         "services/pkg/logging",
         "services/pkg/spiffe",
         "services/pkg/spicedb",
@@ -130,7 +129,6 @@ SOURCE_ROOTS = {
     "go-ws-hub": ("services/ws-hub",),
     "go-file-processor": ("services/file-processor",),
     "go-shared": (
-        "services/cmd/uni-cli",
         "services/pkg/logging",
         "services/pkg/spiffe",
         "services/pkg/spicedb",
@@ -220,10 +218,6 @@ GO_MODULE_SOURCE_PREFIXES: dict[
         ),
     ),
     "go-shared": (
-        (
-            ("github.com", "university-ecosystem", "uni-cli"),
-            ("services", "cmd", "uni-cli"),
-        ),
         (
             (
                 "github.com",

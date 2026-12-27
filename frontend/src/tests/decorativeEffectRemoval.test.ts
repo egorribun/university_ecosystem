@@ -23,13 +23,7 @@ describe("Decorative effect removal", () => {
   it("no production source or stylesheet reintroduces a removed decorative effect", async () => {
     const files = await glob("**/*.{ts,tsx,css}", {
       cwd: SRC_ROOT,
-      ignore: [
-        "tests/**",
-        "**/__tests__/**",
-        "**/*.test.{ts,tsx}",
-        "**/*.spec.{ts,tsx}",
-        "**/*.stories.{ts,tsx}",
-      ],
+      ignore: ["tests/**", "**/__tests__/**", "**/*.test.{ts,tsx}", "**/*.spec.{ts,tsx}"],
     })
     expect(files.length).toBeGreaterThan(0)
 

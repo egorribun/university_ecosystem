@@ -132,7 +132,6 @@ async def test_create_user_accepts_valid_invite_and_runs_hibp_check():
     service = UserComplianceService(_Uow(repo), audit=MagicMock())
     admin = SimpleNamespace(role="admin")
     untrusted_avatar = "https://media.example.invalid/avatars/other-owner.png"
-    untrusted_cover = "https://media.example.invalid/covers/other-owner.png"
 
     with (
         patch(
@@ -152,7 +151,6 @@ async def test_create_user_accepts_valid_invite_and_runs_hibp_check():
             _user_create(
                 invite_code="INVITE",
                 avatar_url=untrusted_avatar,
-                cover_url=untrusted_cover,
             ),
             _request(),
             admin,
@@ -163,7 +161,6 @@ async def test_create_user_accepts_valid_invite_and_runs_hibp_check():
     created_user = repo.create_with_invite.await_args.args[0]
     assert repo.create_with_invite.await_args.args[1] is invite
     assert "avatar_url" not in created_user
-    assert "cover_url" not in created_user
 
 
 @pytest.mark.asyncio
@@ -184,7 +181,7 @@ async def test_anonymization_retains_owned_media_referenced_by_another_profile(
         b"synthetic profile image",
     )
     owner.profile.avatar_url = file_url
-    other_user.profile.cover_url = file_url
+    other_user.profile.avatar_url = file_url
     await db_session.commit()
     monkeypatch.setattr(file_utils, "_get_storage_backend", lambda: storage)
 
@@ -197,7 +194,7 @@ async def test_anonymization_retains_owned_media_referenced_by_another_profile(
     owner_profile = await db_session.get(models.UserProfile, owner_id)
     other_profile = await db_session.get(models.UserProfile, other_user_id)
     assert owner_profile is not None and owner_profile.avatar_url is None
-    assert other_profile is not None and other_profile.cover_url == file_url
+    assert other_profile is not None and other_profile.avatar_url == file_url
 
 
 @pytest.mark.asyncio
@@ -310,9 +307,7 @@ async def test_anonymization_retains_owned_media_when_reference_query_fails(
     ):
         normalized = " ".join(str(statement).lower().split())
         where_clause = normalized.partition(" where ")[2]
-        if re.search(r"\bavatar_url\b\s*=", where_clause) and re.search(
-            r"\bcover_url\b\s*=", where_clause
-        ):
+        if re.search(r"\bavatar_url\b\s*=", where_clause):
             failed_reference_queries.append(normalized)
             raise SQLAlchemyError("synthetic profile media reference lookup failure")
 

@@ -80,7 +80,6 @@ async def create_admin_user(
             "invite_code",
             "password",
             "avatar_url",
-            "cover_url",
         }
     )
     if tenant_id is not None:

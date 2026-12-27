@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import hashlib
 import hmac
-import socket
 import uuid
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
@@ -677,28 +676,6 @@ class TestAPIDeps:
 # ===========================================================================
 
 
-@pytest.fixture
-def deterministic_embedding_dns(monkeypatch: pytest.MonkeyPatch) -> None:
-    """API tests exercise URL validation without a live embedding provider."""
-    resolve = socket.getaddrinfo
-
-    def lookup(host, port, *args, **kwargs):
-        if host == "api.openai.com":
-            return [
-                (
-                    socket.AF_INET,
-                    socket.SOCK_STREAM,
-                    6,
-                    "",
-                    ("93.184.216.34", port or 443),
-                )
-            ]
-        return resolve(host, port, *args, **kwargs)
-
-    monkeypatch.setattr(socket, "getaddrinfo", lookup)
-
-
-@pytest.mark.usefixtures("deterministic_embedding_dns")
 class TestNewsAPI:
     @pytest.mark.asyncio
     async def test_list_news(self, async_client: AsyncClient, user_factory, db_session):
@@ -715,7 +692,6 @@ class TestNewsAPI:
 # ===========================================================================
 
 
-@pytest.mark.usefixtures("deterministic_embedding_dns")
 class TestEventsAPI:
     @pytest.mark.asyncio
     async def test_list_events(

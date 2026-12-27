@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import hashlib
-import json
 import re
 from pathlib import Path
 
@@ -12,15 +11,11 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 
-MANAGER_DESCRIPTIONS = {
-    "Update the SQLMap workflow exact PyPI version pin": 1,
-    "Update the govulncheck go install release pin": 3,
-    "Update the osv-scanner release binary version and checksum together": 2,
-    "Update the cargo-audit standalone Cargo CLI version": 3,
-    "Update the golangci-lint CLI input to its SHA-pinned action": 2,
-    "Update tested Helm 4.2 CLI inputs to azure/setup-helm": 9,
-    "Update Nuclei CLI input independently of its SHA-pinned action": 1,
-}
+# The osv-scanner release version and its checksum, written on one shell line.
+OSV_RELEASE_PIN = re.compile(
+    r'osv_scanner_version="(?P<currentValue>v\d+\.\d+\.\d+)" '
+    r'osv_scanner_sha256="(?P<currentDigest>[0-9a-f]{64})"'
+)
 
 MANUAL_UPDATE_ROUTES = {
     "Trivy archive version and SHA-256 move together": {
@@ -47,7 +42,7 @@ MANUAL_UPDATE_ROUTES = {
             "HELM_ARCHIVE_SHA256",
         ),
     },
-    "GHCR workflow services lack Docker datasource release timestamps": {
+    "GHCR workflow services move version and digest together by hand": {
         ".github/workflows/nightly-full-gate.yml": (
             "ghcr.io/chrislusf/seaweedfs",
             "ghcr.io/shopify/toxiproxy",
@@ -105,139 +100,6 @@ def _text(relative: str) -> str:
     return (ROOT / relative).read_text(encoding="utf-8")
 
 
-def _compile_renovate_regex(pattern: str) -> re.Pattern[str]:
-    assert pattern.startswith("/") and pattern.endswith("/")
-    return re.compile(pattern[1:-1])
-
-
-def _python_regex(pattern: str) -> re.Pattern[str]:
-    # Renovate uses RE2 named groups `(?<name>...)`; the rest of these patterns
-    # intentionally stays within the shared RE2/Python syntax subset.
-    translated = re.sub(r"\(\?<([A-Za-z][A-Za-z0-9_]*)>", r"(?P<\1>", pattern)
-    return re.compile(translated)
-
-
-def test_renovate_custom_managers_are_narrow_and_cooldown_bound() -> None:
-    renovate = json.loads(_text("renovate.json"))
-    managers = renovate["customManagers"]
-    assert isinstance(managers, list)
-    by_description = {manager["description"]: manager for manager in managers}
-
-    for description, expected_matches in MANAGER_DESCRIPTIONS.items():
-        manager = by_description[description]
-        assert manager["customType"] == "regex"
-        if (
-            description
-            == "Update the osv-scanner release binary version and checksum together"
-        ):
-            assert manager["datasourceTemplate"] == "github-release-attachments"
-            assert "autoReplaceStringTemplate" not in manager
-        else:
-            assert manager["datasourceTemplate"] in {"pypi", "github-releases", "crate"}
-            assert manager["autoReplaceStringTemplate"].count("{{{newValue}}}") == 1
-        assert manager["versioningTemplate"] in {"pep440", "semver", "cargo"}
-        patterns = [
-            _compile_renovate_regex(value) for value in manager["managerFilePatterns"]
-        ]
-        matcher = _python_regex(manager["matchStrings"][0])
-        sources = [
-            path
-            for path in (ROOT / ".github" / "workflows").glob("*.yml")
-            if any(
-                pattern.fullmatch(path.relative_to(ROOT).as_posix())
-                for pattern in patterns
-            )
-        ]
-        actual_matches = sum(
-            len(list(matcher.finditer(path.read_text(encoding="utf-8"))))
-            for path in sources
-        )
-        assert actual_matches == expected_matches, (
-            description,
-            sources,
-            actual_matches,
-        )
-
-    image_manager = by_description[
-        "Update matched Docker Hub service image references with their tag and digest in workflow and test files"
-    ]
-    image_matcher = _python_regex(image_manager["matchStrings"][0])
-    source_paths = list((ROOT / ".github" / "workflows").glob("*.yml")) + list(
-        (ROOT / "tests").rglob("*.py")
-    )
-    image_matches = [
-        match
-        for path in source_paths
-        if any(
-            _compile_renovate_regex(pattern).fullmatch(
-                path.relative_to(ROOT).as_posix()
-            )
-            for pattern in image_manager["managerFilePatterns"]
-        )
-        for match in image_matcher.finditer(path.read_text(encoding="utf-8"))
-    ]
-    assert image_matches
-    assert {match.group("depName") for match in image_matches} <= {
-        "pgvector/pgvector",
-        "redis",
-        "nats",
-    }
-    assert all(
-        match.group("currentDigest").startswith("sha256:") for match in image_matches
-    )
-    image_template = image_manager["autoReplaceStringTemplate"]
-    assert "{{#if newDigest}}" in image_template
-    assert "{{{newDigest}}}" in image_template
-    assert "{{{currentDigest}}}" in image_template
-    assert "{{{currentValue}}}" in image_template
-
-    custom_rule = next(
-        rule
-        for rule in renovate["packageRules"]
-        if rule.get("matchManagers") == ["custom.regex"]
-    )
-    assert custom_rule["minimumReleaseAge"] == "7 days"
-    assert custom_rule["minimumReleaseAgeBehaviour"] == "timestamp-required"
-    assert custom_rule["automerge"] is False
-    assert "manual-review-required" in custom_rule["labels"]
-
-    docker_rule = next(
-        rule
-        for rule in renovate["packageRules"]
-        if rule.get("description")
-        == "Keep workflow Docker Hub image version and digest pairs on manual security review"
-    )
-    assert docker_rule["matchManagers"] == ["custom.regex"]
-    assert docker_rule["matchDatasources"] == ["docker"]
-    assert set(docker_rule["matchPackageNames"]) == {
-        "pgvector/pgvector",
-        "redis",
-        "nats",
-    }
-    assert docker_rule["minimumReleaseAge"] == "7 days"
-    assert docker_rule["minimumReleaseAgeBehaviour"] == "timestamp-required"
-    assert docker_rule["automerge"] is False
-    assert {"security", "docker", "manual-review-required"} <= set(
-        docker_rule["labels"]
-    )
-    assert renovate["vulnerabilityAlerts"] == {
-        "enabled": True,
-        "labels": ["security", "manual-cooldown-override-required"],
-        "automerge": False,
-        "minimumReleaseAge": None,
-        "prCreation": "immediate",
-    }
-
-    helm_cap = next(
-        rule
-        for rule in renovate["packageRules"]
-        if rule.get("matchPackageNames") == ["helm/helm"]
-    )
-    assert helm_cap["allowedVersions"] == "<4.3.0"
-    assert helm_cap["minimumReleaseAge"] == "7 days"
-    assert helm_cap["automerge"] is False
-
-
 def test_dependabot_keeps_ecosystem_coverage_and_seven_day_cooldowns() -> None:
     dependabot = yaml.safe_load(_text(".github/dependabot.yml"))
     updates = dependabot["updates"]
@@ -268,8 +130,7 @@ def test_manual_tool_and_checksum_routes_have_live_contracts() -> None:
             for fragment in required_fragments:
                 assert fragment in source, (route, relative, fragment)
 
-    # GHCR values are deliberately excluded from the Docker Hub regex manager;
-    # these paths retain the digest and version contract for manual paired updates.
+    # GHCR service images are updated by hand and always carry a digest.
     ghcr_images = re.findall(
         r"(?m)^\s*image:\s*(ghcr\.io/[^\s]+)",
         "\n".join(
@@ -308,59 +169,15 @@ def _osv_release_pairs(
     return matches
 
 
-def test_osv_release_manager_tracks_two_identical_version_checksum_pairs() -> None:
-    renovate = json.loads(_text("renovate.json"))
-    managers = [
-        manager
-        for manager in renovate["customManagers"]
-        if manager.get("packageNameTemplate") == "google/osv-scanner"
-    ]
-    assert len(managers) == 1
-    manager = managers[0]
-    assert manager["datasourceTemplate"] == "github-release-attachments"
-    assert manager["versioningTemplate"] == "semver"
-    assert "autoReplaceStringTemplate" not in manager
-    assert manager["managerFilePatterns"] == [r"/^\.github/workflows/sbom\.yml$/"]
-
-    matcher = _python_regex(manager["matchStrings"][0])
-    matches = _osv_release_pairs(_text(".github/workflows/sbom.yml"), matcher)
+def test_osv_release_pins_are_two_identical_version_checksum_pairs() -> None:
+    matches = _osv_release_pairs(_text(".github/workflows/sbom.yml"), OSV_RELEASE_PIN)
     for matched in matches:
         assert matched.group("currentValue") == "v2.6.0"
         assert re.fullmatch(r"[0-9a-f]{64}", matched.group("currentDigest"))
 
 
-def test_osv_release_manager_can_reextract_a_paired_replacement() -> None:
-    renovate = json.loads(_text("renovate.json"))
-    manager = next(
-        manager
-        for manager in renovate["customManagers"]
-        if manager.get("packageNameTemplate") == "google/osv-scanner"
-    )
-    matcher = _python_regex(manager["matchStrings"][0])
-    workflow_text = _text(".github/workflows/sbom.yml")
-    matches = _osv_release_pairs(workflow_text, matcher)
-    current_version = matches[0].group("currentValue")
-    current_digest = matches[0].group("currentDigest")
-    next_version = "v9.8.7"
-    next_digest = hashlib.sha256(b"synthetic future release").hexdigest()
-
-    def replace_pair(original: re.Match[str]) -> str:
-        return (
-            original.group(0)
-            .replace(current_version, next_version, 1)
-            .replace(current_digest, next_digest, 1)
-        )
-
-    updated = matcher.sub(replace_pair, workflow_text)
-    rematched = _osv_release_pairs(updated, matcher)
-    assert len(rematched) == len(matches) == 2
-    for matched in rematched:
-        assert matched.group("currentValue") == next_version
-        assert matched.group("currentDigest") == next_digest
-
-
 def _serialize_osv_workflow_fixture(workflow: dict) -> str:
-    """Preserve literal run bytes without changing the raw Renovate matcher."""
+    """Preserve literal run bytes without changing the raw release matcher."""
 
     class LiteralRunDumper(yaml.SafeDumper):
         pass
@@ -411,13 +228,7 @@ def test_osv_fixture_serialization_preserves_run_bytes_without_global_changes() 
 def test_osv_release_pair_inventory_rejects_missing_extra_or_drift(
     mutation: str,
 ) -> None:
-    renovate = json.loads(_text("renovate.json"))
-    manager = next(
-        manager
-        for manager in renovate["customManagers"]
-        if manager.get("packageNameTemplate") == "google/osv-scanner"
-    )
-    matcher = _python_regex(manager["matchStrings"][0])
+    matcher = OSV_RELEASE_PIN
     workflow = yaml.safe_load(_text(".github/workflows/sbom.yml"))
     # Preserve the producer run strings as literal YAML; the serialized positive
     # must pass before any rejected mutation can satisfy its negative oracle.

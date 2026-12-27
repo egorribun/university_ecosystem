@@ -27,12 +27,12 @@ interface MessageInputProps {
   // Reply/quote compose chip. When set, a "Replying to {name}" chip
   // + snippet + cancel-X renders above the input row. senderName + isMe resolve
   // the author label ("You" vs name); onCancelReply clears the reply context.
-  // Optional so MessageInput renders standalone in tests/storybook.
+  // Optional so MessageInput renders standalone in tests.
   replyingTo?: { senderName: string | null; isMe: boolean; text: string } | null
   onCancelReply?: () => void
   // Fire-and-forget typing signal, called on each keystroke. The hook
   // throttles it to 500ms before POSTing /chats/{id}/typing. Optional so MessageInput
-  // renders standalone in tests/storybook.
+  // renders standalone in tests.
   onTyping?: () => void
 }
 

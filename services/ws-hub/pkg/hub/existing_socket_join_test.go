@@ -207,11 +207,6 @@ func TestNewWebSocketRejectsImmediatelyOnNATSDisconnect(t *testing.T) {
 	require.NotNil(t, response)
 	require.Equal(t, http.StatusServiceUnavailable, response.StatusCode)
 	require.True(t, mr.Exists(wsTicketKeyPrefix+validTicket), "a refused upgrade must preserve its one-time ticket")
-
-	wtransport := httptest.NewRecorder()
-	h.HandleWebTransport(wtransport, httptest.NewRequest(http.MethodGet, "/wt?ticket="+validTicket, nil), &config.Config{})
-	require.Equal(t, http.StatusServiceUnavailable, wtransport.Code)
-	require.True(t, mr.Exists(wsTicketKeyPrefix+validTicket), "the WebTransport refusal must also preserve the ticket")
 }
 
 func TestExistingSocketRejectsCachedAllowImmediatelyOnNATSDisconnect(t *testing.T) {

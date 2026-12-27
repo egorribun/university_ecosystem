@@ -47,7 +47,6 @@ const makeSnapshot = (id: string, fullName = id): CachedUserSnapshot => ({
   full_name: fullName,
   group_id: null,
   avatar_url: null,
-  cover_url: null,
   is_active: true,
 })
 

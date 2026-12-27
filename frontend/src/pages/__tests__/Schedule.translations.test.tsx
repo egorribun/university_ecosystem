@@ -32,8 +32,6 @@ const baseUser: User = {
   group_id: "group-1",
   avatar_url: null,
   avatar_url_optimized: null,
-  cover_url: null,
-  cover_url_optimized: null,
   profile_detail: undefined,
   education_path: undefined,
   preferences: { dnd_enabled: false, timezone: null, dnd_start: null, dnd_end: null },

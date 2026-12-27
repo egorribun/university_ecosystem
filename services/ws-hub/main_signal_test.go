@@ -12,10 +12,7 @@ import (
 
 func TestRunServer_ShutsDownOnInjectedSignal(t *testing.T) {
 	quit := make(chan os.Signal, 1)
-	cfg := &config.Config{
-		Port:             "0",
-		WebTransportPort: "0",
-	}
+	cfg := &config.Config{Port: "0"}
 	logger := slog.New(slog.NewTextHandler(os.Stderr, nil))
 	h := mustNewTestHub(t, nil, logger, nil, cfg, nil)
 

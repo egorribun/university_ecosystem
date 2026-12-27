@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import MagicMock
 from uuid import UUID, uuid4
 
 import pytest
@@ -68,9 +68,7 @@ async def test_event_total_matches_the_requested_type_filter(
     db_session.add_all([matching, wrong_type, wrong_location, ended])
     await db_session.flush()
 
-    service = EventService(
-        SimpleNamespace(events=EventRepository(db_session)), AsyncMock()
-    )
+    service = EventService(SimpleNamespace(events=EventRepository(db_session)))
     page = await service.get_events(
         type=selected_type,
         location=selected_location,

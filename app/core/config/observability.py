@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-from datetime import datetime
-
 from pydantic import AliasChoices, Field, SecretStr
 
 from .base import BaseAppSettings
@@ -32,14 +30,9 @@ class ObservabilitySettings(BaseAppSettings):
     cwv_deployment_run_id: int = 0
     cwv_deployment_run_attempt: int = 0
     cwv_deployment_url: str = ""
-    cwv_deployed_at: datetime | None = None
     cwv_allowed_origins: str = ""
     cwv_envelope_ttl_seconds: int = 300
     # Operator-curated manual staging testers. Kept in the application Secret;
-    # raw UUIDs never enter observations or exported evidence.
+    # raw UUIDs never enter observations.
     cwv_manual_tester_user_ids: SecretStr = SecretStr("")
     cwv_retention_days: int = 30
-    cwv_export_oidc_enabled: bool = False
-    cwv_export_oidc_repository: str = ""
-    cwv_export_oidc_workflow_ref: str = ""
-    cwv_export_oidc_subject: str = ""

@@ -2,12 +2,10 @@ package main
 
 import (
 	"context"
-	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
-	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -20,7 +18,6 @@ import (
 
 	"github.com/nats-io/nats.go"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
-	"github.com/quic-go/webtransport-go"
 	"github.com/redis/go-redis/v9"
 	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
 
@@ -61,10 +58,6 @@ var (
 	healthJWKSReadyFunc = func(h *hub.Hub) bool { return h.HasJWKSCache() }
 	// a replica whose cache.revoke replay is still draining is not ready.
 	healthRevocationCatchingUpFunc = func(h *hub.Hub) bool { return h.AdmissionClosed() }
-	loadTLSCertFunc                = tls.LoadX509KeyPair
-	listenUDPFunc                  = net.ListenUDP
-	closeUDPFunc                   = func(conn *net.UDPConn) error { return conn.Close() }
-	webTransportServeFunc          = func(server *webtransport.Server, conn net.PacketConn) error { return server.Serve(conn) }
 	shutdownHTTPServerFunc         = func(server *http.Server, ctx context.Context) error { return server.Shutdown(ctx) }
 )
 
@@ -154,17 +147,9 @@ func validateInternalAuthToken(cfg *config.Config) error {
 }
 
 func validateListenPorts(cfg *config.Config) error {
-	for _, listen := range []struct {
-		name  string
-		value string
-	}{
-		{name: "WebSocket", value: cfg.Port},
-		{name: "WebTransport", value: cfg.WebTransportPort},
-	} {
-		port, err := strconv.Atoi(listen.value)
-		if err != nil || port < 0 || port > 65535 {
-			return fmt.Errorf("%s invalid port: listen port must be between 0 and 65535", listen.name)
-		}
+	port, err := strconv.Atoi(cfg.Port)
+	if err != nil || port < 0 || port > 65535 {
+		return errors.New("WebSocket invalid port: listen port must be between 0 and 65535")
 	}
 	return nil
 }
@@ -533,10 +518,6 @@ func setupHandlers(mux *http.ServeMux, h *hub.Hub, cfg *config.Config, logger *s
 	mux.Handle("/ws", websocketHandler)
 	mux.Handle("/ws/chat", websocketHandler)
 
-	mux.Handle("/wt", otelhttp.NewHandler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		h.HandleWebTransport(w, r, cfg)
-	}), "webtransport_upgrade"))
-
 	// Separated liveness from readiness.
 	// /health/live — always returns 200 if the process is running (K8s liveness).
 	// /health/ready — checks NATS, Redis, and JWKS (K8s readiness).
@@ -574,65 +555,6 @@ func newMetricsServer(addr string) *http.Server {
 	}
 }
 
-// startupPacketConn exposes a readiness barrier after webtransport.Server.Serve
-// has registered its internal shutdown wait group. webtransport-go's Serve and
-// Close must not be called concurrently before that registration completes.
-type startupPacketConn struct {
-	net.PacketConn
-	ready     chan<- struct{}
-	readyOnce sync.Once
-}
-
-func (c *startupPacketConn) signalReady() {
-	c.readyOnce.Do(func() { close(c.ready) })
-}
-
-func (c *startupPacketConn) LocalAddr() net.Addr {
-	c.signalReady()
-	return c.PacketConn.LocalAddr()
-}
-
-func (c *startupPacketConn) ReadFrom(p []byte) (int, net.Addr, error) {
-	c.signalReady()
-	return c.PacketConn.ReadFrom(p)
-}
-
-func (c *startupPacketConn) WriteTo(p []byte, addr net.Addr) (int, error) {
-	c.signalReady()
-	return c.PacketConn.WriteTo(p, addr)
-}
-
-func serveWebTransport(wtServer *webtransport.Server, wtPort string, cfg *config.Config, logger *slog.Logger, ready chan<- struct{}) error {
-	addr, err := net.ResolveUDPAddr("udp", ":"+wtPort)
-	if err != nil {
-		return err
-	}
-	conn, err := listenUDPFunc("udp", addr)
-	if err != nil {
-		return err
-	}
-	defer func() {
-		if err := closeUDPFunc(conn); err != nil {
-			logger.WarnContext(context.Background(), "WebTransport UDP socket close failed", "err", err)
-		}
-	}()
-
-	if cfg.TLSCertFile != "" && cfg.TLSKeyFile != "" {
-		cert, err := loadTLSCertFunc(cfg.TLSCertFile, cfg.TLSKeyFile)
-		if err != nil {
-			return err
-		}
-		wtServer.H3.TLSConfig = &tls.Config{
-			Certificates: []tls.Certificate{cert},
-			MinVersion:   tls.VersionTLS13,
-		}
-	} else {
-		logger.WarnContext(context.Background(), "WebTransport TLS cert files not configured; attempting ListenAndServe fallback")
-	}
-
-	return webTransportServeFunc(wtServer, &startupPacketConn{PacketConn: conn, ready: ready})
-}
-
 func setupSignalChannel(signalChannels ...chan os.Signal) (<-chan os.Signal, func()) {
 	if len(signalChannels) > 0 && signalChannels[0] != nil {
 		return signalChannels[0], func() {}
@@ -643,28 +565,6 @@ func setupSignalChannel(signalChannels ...chan os.Signal) (<-chan os.Signal, fun
 	return quit, func() { signal.Stop(quit) }
 }
 
-func waitForWebTransportStartup(quit <-chan os.Signal, ready <-chan struct{}, done <-chan struct{}, errChan <-chan error, logger *slog.Logger) (error, bool) {
-	select {
-	case <-ready:
-		return nil, false
-	case <-done:
-		return nil, false
-	case err := <-errChan:
-		logger.ErrorContext(context.Background(), "Server error", "err", err)
-		select {
-		case <-ready:
-		case <-done:
-		}
-		return err, true
-	case <-quit:
-		select {
-		case <-ready:
-		case <-done:
-		}
-		return nil, true
-	}
-}
-
 func waitForShutdown(quit <-chan os.Signal, errChan <-chan error, logger *slog.Logger) error {
 	select {
 	case err := <-errChan:
@@ -672,17 +572,6 @@ func waitForShutdown(quit <-chan os.Signal, errChan <-chan error, logger *slog.L
 		return err
 	case <-quit:
 		return nil
-	}
-}
-
-func shutdownWebTransport(wtServer *webtransport.Server, done <-chan struct{}) {
-	select {
-	case <-done:
-		return
-	default:
-		//nolint:errcheck
-		_ = wtServer.Close()
-		<-done
 	}
 }
 
@@ -697,20 +586,13 @@ func runServer(cfg *config.Config, logger *slog.Logger, h *hub.Hub, mux *http.Se
 		MaxHeaderBytes:    1 << 13,
 	}
 
-	wtPort := cfg.WebTransportPort
-	if wtPort == "" {
-		wtPort = "8443"
-	}
-
-	wtServer := h.ConfigureWebTransportServer(":"+wtPort, mux)
-
 	quit, stopSignals := setupSignalChannel(signalChannels...)
 	defer stopSignals()
 
 	// Use channel-based error propagation instead of os.Exit in
 	// goroutine — ensures deferred cleanup (NATS close, Redis close, tracer
 	// shutdown) always executes. Matches gateway pattern.
-	errChan := make(chan error, 3)
+	errChan := make(chan error, 2)
 	hub.StartTrackedGoroutine(func() {
 		logger.InfoContext(context.Background(), "Starting WebSocket Hub (TCP)", "port", cfg.Port)
 		if err := server.ListenAndServe(); err != nil && err != http.ErrServerClosed {
@@ -731,28 +613,13 @@ func runServer(cfg *config.Config, logger *slog.Logger, h *hub.Hub, mux *http.Se
 		})
 	}
 
-	wtReady := make(chan struct{})
-	wtDone := make(chan struct{})
-	hub.StartTrackedGoroutine(func() {
-		defer close(wtDone)
-		logger.InfoContext(context.Background(), "Starting WebTransport Hub (UDP HTTP/3)", "port", wtPort)
-		err := serveWebTransport(wtServer, wtPort, cfg, logger, wtReady)
-		if err != nil && err != http.ErrServerClosed {
-			logger.WarnContext(context.Background(), "WebTransport HTTP/3 listener stopped", "err", err)
-		}
-	})
-
-	runErr, shutdownRequested := waitForWebTransportStartup(quit, wtReady, wtDone, errChan, logger)
-	if !shutdownRequested {
-		runErr = waitForShutdown(quit, errChan, logger)
-	}
+	runErr := waitForShutdown(quit, errChan, logger)
 
 	logger.InfoContext(context.Background(), "Shutting down...")
 	shutdownCtx, shutdownCancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer shutdownCancel()
 
 	h.Stop()
-	shutdownWebTransport(wtServer, wtDone)
 	if err := shutdownHTTPServerFunc(server, shutdownCtx); err != nil {
 		logger.ErrorContext(context.Background(), "Server forced to shutdown", "err", err)
 	}

@@ -4,12 +4,10 @@ import {
   Button as GlobalButton,
   type ButtonProps as GlobalButtonProps,
 } from "@/components/ui/Button"
-import { Input } from "@/components/ui/Input"
-import { Textarea } from "@/components/ui/Textarea"
 import { Switch } from "@/components/ui/Switch"
 import { RadioGroup, RadioGroupItem as Radio } from "@/components/ui/RadioGroup"
 
-export { Input, Textarea, RadioGroup, Radio }
+export { RadioGroup, Radio }
 
 // Compatible Button wrapper types
 type LegacyVariant = "contained" | "outlined" | "text"

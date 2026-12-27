@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ntpath
 import os
+import re
 import shlex
 import shutil
 import subprocess
@@ -189,20 +190,13 @@ def test_observability_override_defines_tempo_healthprobe() -> None:
     assert "curlimages/curl:8.22.0@sha256:" in probe
 
 
-def test_standalone_ingress_requires_explicit_certificate_issuer() -> None:
-    source = (ROOT / "k8s/ingress.yaml").read_text(encoding="utf-8")
-    assert 'cert-manager.io/cluster-issuer: "${CERT_MANAGER_ISSUER_NAME}"' in source
-    assert 'cert-manager.io/cluster-issuer: "letsencrypt-prod"' not in source
-    assert "CERT_MANAGER_ISSUER_NAME" in source
-
-
 def test_raw_manifest_wrapper_is_allowlisted_and_fail_closed() -> None:
     """Raw parameterized manifests must have one reviewed, safe entrypoint.
 
-    The Helm chart is the release artifact.  This contract protects the small
-    set of supporting manifests that still use ``envsubst`` from being applied
-    with an empty or mutable image value, or from turning an arbitrary path
-    supplied by a shell caller into a deployment primitive.
+    The Helm chart is the release artifact.  This contract protects the two
+    bootstrap manifests that still use ``envsubst`` from being applied with an
+    empty or unsafe value, or from turning an arbitrary path supplied by a shell
+    caller into a deployment primitive.
     """
 
     wrapper = (ROOT / "scripts/apply_raw_k8s.sh").read_text(encoding="utf-8")
@@ -211,29 +205,20 @@ def test_raw_manifest_wrapper_is_allowlisted_and_fail_closed() -> None:
     assert '[[ "$#" -eq 1 ]]' in wrapper
     assert 'envsubst "$substitution_set"' in wrapper
     assert "kubectl apply -f -" in wrapper
-    assert "k8s/ingress.yaml" in wrapper
-    assert "k8s/backend/secret-store.yaml" in wrapper
-    assert "k8s/backend/deployment.yaml" in wrapper
-    assert "k8s/frontend/deployment.yaml" in wrapper
-    assert "IMAGE_TAG" in wrapper
-    assert "IMAGE_REGISTRY" in wrapper
-    assert "^[0-9a-fA-F]{40}$" in wrapper
-    assert (
-        "^[[:space:]-]*image:[[:space:]]*[^[:space:]]+:(latest)?([[:space:]]|#|$)"
-        in wrapper
-    )
+    assert re.findall(r"(?m)^  (k8s/\S+)\)$", wrapper) == [
+        "k8s/gateway-api/gatewayclass.yaml",
+        "k8s/backend/secret-store.yaml",
+    ]
     assert "unresolved template variable" in wrapper
     assert "unsupported raw manifest" in wrapper
-    assert "registry.example.com" not in wrapper
 
     readme = (ROOT / "k8s/README.md").read_text(encoding="utf-8")
     normalized = " ".join(readme.split()).lower()
     assert "apply_raw_k8s.sh" in normalized
-    assert "image_tag" in normalized
-    assert "commit sha or semver" in normalized
+    assert "rejects unresolved variables" in normalized
 
 
-def test_raw_manifest_wrapper_renders_and_rejects_mutable_images(
+def test_raw_manifest_wrapper_renders_the_vault_store_and_rejects_bad_input(
     tmp_path: Path,
 ) -> None:
     """Exercise the wrapper with hermetic envsubst/kubectl stand-ins through Bash."""
@@ -263,9 +248,7 @@ def test_raw_manifest_wrapper_renders_and_rejects_mutable_images(
         "envsubst",
         "import os, sys\n"
         "value = sys.stdin.read()\n"
-        "for name in ('IMAGE_REGISTRY', 'IMAGE_TAG', 'CERT_MANAGER_ISSUER_NAME', 'FRONTEND_HOST', 'API_HOST', 'TLS_SECRET_NAME', 'VAULT_URL'):\n"
-        "    value = value.replace('${' + name + '}', os.environ.get(name, ''))\n"
-        "    value = value.replace('$' + name, os.environ.get(name, ''))\n"
+        "value = value.replace('${VAULT_URL}', os.environ.get('VAULT_URL', ''))\n"
         "sys.stdout.write(value)\n",
     )
     write_python_stub(
@@ -279,35 +262,39 @@ def test_raw_manifest_wrapper_renders_and_rejects_mutable_images(
     environment = os.environ.copy()
     environment["PATH"] = os.pathsep.join((str(bin_dir), environment["PATH"]))
     environment["KUBECTL_CAPTURE"] = str(capture)
-    environment["IMAGE_REGISTRY"] = "registry.example.com"
-    environment["IMAGE_TAG"] = "0" * 40
-    valid = subprocess.run(  # noqa: S603 - fixed local wrapper invocation
-        [bash, str(ROOT / "scripts/apply_raw_k8s.sh"), "k8s/backend/deployment.yaml"],
-        cwd=ROOT,
-        env=environment,
-        check=False,
-        capture_output=True,
-        text=True,
-        timeout=10,
-    )
+    environment["VAULT_URL"] = "https://vault.example.test:8200/v1"
+
+    def run(manifest: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(  # noqa: S603 - fixed local wrapper invocation
+            [bash, str(ROOT / "scripts/apply_raw_k8s.sh"), manifest],
+            cwd=ROOT,
+            env=environment,
+            check=False,
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
+
+    valid = run("k8s/backend/secret-store.yaml")
     assert valid.returncode == 0, valid.stderr
     rendered = capture.read_text(encoding="utf-8")
-    assert "${IMAGE_TAG}" not in rendered
-    assert f"registry.example.com/backend:{'0' * 40}" in rendered
+    assert "${VAULT_URL}" not in rendered
+    assert 'server: "https://vault.example.test:8200/v1"' in rendered
 
     capture.unlink()
-    environment["IMAGE_TAG"] = "latest"
-    rejected = subprocess.run(  # noqa: S603 - fixed local wrapper invocation
-        [bash, str(ROOT / "scripts/apply_raw_k8s.sh"), "k8s/backend/deployment.yaml"],
-        cwd=ROOT,
-        env=environment,
-        check=False,
-        capture_output=True,
-        text=True,
-        timeout=10,
-    )
-    assert rejected.returncode != 0
-    assert "semantic version" in rejected.stderr
+    unlisted = run("k8s/backend/serviceaccount.yaml")
+    assert unlisted.returncode != 0
+    assert "unsupported raw manifest" in unlisted.stderr
+
+    environment["VAULT_URL"] = "http://vault.example.test"
+    insecure = run("k8s/backend/secret-store.yaml")
+    assert insecure.returncode != 0
+    assert "valid HTTPS URL" in insecure.stderr
+
+    environment["VAULT_URL"] = ""
+    empty = run("k8s/backend/secret-store.yaml")
+    assert empty.returncode != 0
+    assert "is empty" in empty.stderr
     assert not capture.exists()
 
 
@@ -327,6 +314,7 @@ def test_raw_k8s_scope_declares_helm_as_canonical_application_producer() -> None
     assert "single canonical deployment artifact" in normalized
     assert "must not be used as a staging or production release path" in normalized
     assert "does not duplicate the go service deployments or services" in normalized
+    assert "the chart is their only definition" in normalized
 
     deployment_templates = sorted(
         path.stem.removesuffix("-deployment")
@@ -343,8 +331,12 @@ def test_raw_k8s_scope_declares_helm_as_canonical_application_producer() -> None
     for component in deployment_templates:
         assert f"`{component}`" in readme
 
-    for component in ("gateway", "ws-hub", "file-processor"):
+    for component in deployment_templates:
         assert not list((ROOT / "k8s").rglob(f"{component}*deployment*.yaml"))
+    # The only raw Deployment file left in the tree is the flagd side service.
+    assert [path.parent.name for path in (ROOT / "k8s").rglob("*deployment*.yaml")] == [
+        "flagd"
+    ]
 
 
 def test_helm_canonical_scope_is_recorded_in_adr_index() -> None:
