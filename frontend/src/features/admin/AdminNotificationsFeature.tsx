@@ -386,6 +386,11 @@ export function AdminNotificationsFeature() {
             <tbody className="divide-y divide-border-subtle">
               {jobs.map((job) => {
                 const isSelected = selected.has(job.id)
+                // The API reports every failure with one fixed English phrase.
+                const lastError =
+                  job.last_error === "Delivery failed"
+                    ? t("admin:notifications.table.deliveryFailed")
+                    : job.last_error
                 return (
                   <tr
                     key={job.id}
@@ -429,14 +434,8 @@ export function AdminNotificationsFeature() {
                       {job.attempts}
                     </td>
                     <td className="max-w-(--w-label-md) px-4 py-3 text-sm text-text-secondary">
-                      <span
-                        className="block max-w-(--w-label-sm) truncate"
-                        title={job.last_error ? t("admin:notifications.table.deliveryFailed") : ""}
-                      >
-                        {job.last_error
-                          ? // The API reports every failure with one fixed English phrase.
-                            t("admin:notifications.table.deliveryFailed")
-                          : t("admin:notifications.table.noError")}
+                      <span className="block max-w-(--w-label-sm) truncate" title={lastError ?? ""}>
+                        {lastError ?? t("admin:notifications.table.noError")}
                       </span>
                     </td>
                     <td className="px-4 py-3 text-right whitespace-nowrap">
