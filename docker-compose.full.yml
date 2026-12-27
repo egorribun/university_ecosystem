@@ -44,7 +44,6 @@ services:
       RATE_LIMIT_STORAGE_URI: "redis://:${REDIS_PASSWORD:?REDIS_PASSWORD is required - run start-docker.ps1}@redis:6379/1"
       MINIO_ENDPOINT: minio:9000
       MINIO_BUCKET: uploads
-      MINIO_SECURE: "false"
       VAPID_SUBJECT: ${VAPID_SUBJECT:-}
       AUTO_CREATE_SCHEMA: "false"
       NATS_URL: "nats://${NATS_USER}:${NATS_PASSWORD:?NATS_PASSWORD is required - run start-docker.ps1}@nats:4222"
