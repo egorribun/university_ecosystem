@@ -1,8 +1,9 @@
 """The head marks on a migrated PostgreSQL, written by the real login roles.
 
 The server is bootstrapped, migrated and maintained as the migrations one-shot
-does it. ``ue_app`` and ``ue_worker`` write through the application's code and
-through plain SQL, to show what the database lets them do to a mark.
+does it, with the read-only backup login of a production stand. ``ue_app`` and
+``ue_worker`` write through the application's code and through plain SQL, to
+show what the database lets them do to a mark.
 """
 
 from __future__ import annotations
@@ -11,7 +12,7 @@ import asyncio
 import signal
 from collections.abc import Awaitable, Callable, Iterator
 from datetime import UTC, datetime
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import psycopg
 import pytest
@@ -25,6 +26,7 @@ from app.management import audit_chain
 from app.services.audit_service import (
     AuditChainReport,
     AuditHeadFault,
+    AuditMarkOutcome,
     SecureAuditService,
 )
 from tests.fixtures.owned_baseline_postgres import (
@@ -43,8 +45,14 @@ from tests.fixtures.owned_baseline_postgres import (
 from tests.fixtures.owned_baseline_postgres import (
     prepare_database as prepare_database,
 )
+from tests.test_backup_role_bootstrap_postgres import _run_in_server
 from tests.test_runtime_grants_postgres import ROOT, _administer, _upgrade_and_maintain
-from tests.test_service_role_bootstrap_postgres import APP_DATABASE, _login, _provision
+from tests.test_service_role_bootstrap_postgres import (
+    APP_DATABASE,
+    _login,
+    _provision,
+    _run_roles_bootstrap,
+)
 
 pytestmark = [
     pytest.mark.integration,
@@ -157,6 +165,13 @@ def stand(request: pytest.FixtureRequest) -> Iterator[_Stand]:
     request.getfixturevalue("default_database_guard")
     with owned_postgres_server() as server, pytest.MonkeyPatch.context() as patch:
         passwords = _provision(server)
+        passwords["ue_backup"] = uuid4().hex + uuid4().hex
+        assert (
+            _run_roles_bootstrap(
+                server, passwords, backup_password=passwords["ue_backup"]
+            ).exit_code
+            == 0
+        )
         _upgrade_and_maintain(server, passwords["ue_migrator"], patch)
         yield _Stand(server, passwords)
 
@@ -316,6 +331,69 @@ def test_concurrent_writers_keep_every_chain_marked(stand: _Stand) -> None:
     assert (report.unmarked, report.behind) == (0, 0)
 
 
+def test_the_backup_login_reads_and_dumps_the_marks_and_changes_none(
+    stand: _Stand,
+) -> None:
+    stand.commit("ue_app", lambda db: _write(db, "g-1", 2))
+
+    with stand.login("ue_backup") as connection:
+        assert connection.execute(
+            "SELECT aggregate_id, last_sequence FROM public.audit_chain_heads"
+        ).fetchall() == [("g-1", 2)]
+        # The session may turn its read-only default off: the grants still hold.
+        connection.execute("SET default_transaction_read_only = off")
+        for statement in (
+            "INSERT INTO public.audit_chain_heads VALUES ('t', 'a', 1, 'h', 's')",
+            "UPDATE public.audit_chain_heads SET signature = 'h1:other'",
+            "DELETE FROM public.audit_chain_heads",
+            "TRUNCATE public.audit_chain_heads",
+        ):
+            with pytest.raises(errors.InsufficientPrivilege):
+                connection.execute(statement)
+
+    # As the backup script reads it: with row security off, data included.
+    dump = (
+        "pg_dump --host=/var/run/postgresql --username=ue_backup "
+        f"--dbname={APP_DATABASE} --data-only --table=public.audit_chain_heads "
+        "| grep -q g-1"
+    )
+    assert _run_in_server(stand.server, dump, stand.passwords["ue_backup"]) == 0
+
+
+def test_two_writers_and_the_marking_step_work_on_one_old_chain(
+    stand: _Stand,
+) -> None:
+    stand.commit("ue_app", lambda db: _write(db, "old", 2, marked=False))
+
+    async def race() -> list[AuditMarkOutcome]:
+        writers = stand.sessions("ue_app")
+        owner = stand.sessions("ue_migrator")
+
+        async def write() -> None:
+            async with writers() as db, db.begin():
+                await _write(db, "old")
+
+        async def mark() -> AuditMarkOutcome:
+            async with owner() as db, db.begin():
+                return await _SIGNER.mark_chain(db, ("grade", "old"))
+
+        results = await asyncio.gather(*(write() for _ in range(6)), mark(), mark())
+        return [result for result in results if result is not None]
+
+    outcomes = asyncio.run(race())
+
+    # Whichever came first, the mark ends on the newest record.
+    assert set(outcomes) <= {
+        AuditMarkOutcome.MARKED,
+        AuditMarkOutcome.ADVANCED,
+        AuditMarkOutcome.CURRENT,
+    }
+    assert stand.marks() == {"old": 8}
+    report = stand.verify()
+    assert report.is_valid
+    assert (report.unmarked, report.behind) == (0, 0)
+
+
 def test_old_chains_are_marked_by_the_owner_in_one_step(
     stand: _Stand,
     monkeypatch: pytest.MonkeyPatch,
@@ -383,6 +461,14 @@ def test_downgrade_and_upgrade_keep_the_records_and_say_what_was_lost(
     with stand.login("ue_app") as connection:
         with pytest.raises(errors.InsufficientPrivilege):
             connection.execute("DELETE FROM public.audit_chain_heads")
+    with stand.login("ue_backup") as connection:
+        assert connection.execute(
+            "SELECT count(*) FROM public.audit_chain_heads"
+        ).fetchone() == (0,)
+    # The application writes on, and the loss stays reported.
+    stand.commit("ue_app", lambda db: _write(db, "new"))
+    assert stand.marks() == {}
+    assert stand.faults() == [("new", AuditHeadFault.MISSING)]
 
     for chain in (("grade", "new"), ("grade", "old")):
         stand.commit(
@@ -390,4 +476,4 @@ def test_downgrade_and_upgrade_keep_the_records_and_say_what_was_lost(
             lambda db, chain=chain: _SIGNER.mark_chain(db, chain, accept_missing=True),
         )
     assert stand.verify().is_valid
-    assert stand.marks() == {"new": 2, "old": 1}
+    assert stand.marks() == {"new": 3, "old": 1}
