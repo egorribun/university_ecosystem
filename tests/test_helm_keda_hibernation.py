@@ -151,3 +151,20 @@ def test_nats_jetstream_triggers_use_global_account_host_port_and_no_invalid_aut
         for auth in trigger_auths
         for ref in auth.get("spec", {}).get("secretTargetRef", [])
     )
+
+
+def test_a_disabled_outbox_worker_leaves_nothing_to_scale_it() -> None:
+    _helm()
+    resources = _render_staging(
+        "--set", "keda.enabled=true", "--set", "outboxWorker.enabled=false"
+    )
+
+    orphans = [
+        f"{item['kind']}/{item['metadata']['name']}"
+        for item in resources
+        if item.get("kind") in {"ScaledObject", "TriggerAuthentication"}
+        and item["metadata"]["name"].endswith(
+            ("-outbox-worker", "-trigger-auth-postgresql")
+        )
+    ]
+    assert orphans == []
