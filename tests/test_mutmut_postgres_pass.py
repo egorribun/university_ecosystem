@@ -603,6 +603,15 @@ def test_operator_server_databases_are_dropped_on_success_and_on_failure(
         "postgresql://test@127.0.0.1:55432/postgres",
         f"postgresql://test:{_PASSWORD}@127.0.0.1:55432/postgres?sslmode=disable",
     ],
+    ids=[
+        "other-address",
+        "host-name",
+        "other-port",
+        "no-port",
+        "other-user",
+        "no-password",
+        "query-option",
+    ],
 )
 def test_invalid_operator_server_url_is_rejected_before_waiting(
     monkeypatch: pytest.MonkeyPatch, bad_url: str
@@ -1148,3 +1157,17 @@ def test_run_postgres_pass_prints_one_line_when_no_survivor_has_a_postgres_test(
     assert capsys.readouterr().out.splitlines() == [
         "    PostgreSQL tests: no survivor has a PostgreSQL test"
     ]
+
+
+def test_no_parametrize_id_carries_the_random_password() -> None:
+    """Each xdist worker draws its own password, and all must collect the same ids."""
+
+    unnamed = [
+        mark.args[1]
+        for test in list(globals().values())
+        for mark in getattr(test, "pytestmark", [])
+        if mark.name == "parametrize" and not mark.kwargs.get("ids")
+    ]
+
+    assert unnamed
+    assert _PASSWORD not in repr(unnamed)
