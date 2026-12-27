@@ -12,6 +12,7 @@ function makeOpts(over: Record<string, unknown> = {}) {
     onOpen: vi.fn(),
     onEdit: vi.fn(),
     onDelete: vi.fn(),
+    onClear: vi.fn(),
     onToggleShortcuts: vi.fn(),
     enabled: true,
     ...over,
@@ -33,7 +34,7 @@ describe("useScheduleKeyboardNav", () => {
     "leaves %s keyboard events untouched",
     (flag) => {
       const opts = makeOpts()
-      const { result } = renderHook(() => useScheduleKeyboardNav(opts))
+      renderHook(() => useScheduleKeyboardNav(opts))
       press("ArrowRight")
       opts.onSelect.mockClear()
 
@@ -59,18 +60,19 @@ describe("useScheduleKeyboardNav", () => {
         act(() => document.dispatchEvent(event))
         expect(event.defaultPrevented).toBe(false)
       }
-      expect(result.current.activeCell).toEqual({ row: 0, col: 1 })
       expect(opts.onSelect).not.toHaveBeenCalled()
       expect(opts.onOpen).not.toHaveBeenCalled()
       expect(opts.onEdit).not.toHaveBeenCalled()
       expect(opts.onDelete).not.toHaveBeenCalled()
       expect(opts.onToggleShortcuts).not.toHaveBeenCalled()
+      press("Enter")
+      expect(opts.onOpen).toHaveBeenCalledWith(0, 1)
     }
   )
 
   it("does not reclaim events already handled by a child", () => {
     const opts = makeOpts()
-    const { result } = renderHook(() => useScheduleKeyboardNav(opts))
+    renderHook(() => useScheduleKeyboardNav(opts))
     press("ArrowRight")
     opts.onSelect.mockClear()
     const child = document.createElement("div")
@@ -81,22 +83,23 @@ describe("useScheduleKeyboardNav", () => {
       act(() => child.dispatchEvent(event))
       expect(event.defaultPrevented).toBe(true)
     }
-    expect(result.current.activeCell).toEqual({ row: 0, col: 1 })
     expect(opts.onSelect).not.toHaveBeenCalled()
     expect(opts.onOpen).not.toHaveBeenCalled()
     expect(opts.onEdit).not.toHaveBeenCalled()
     expect(opts.onDelete).not.toHaveBeenCalled()
     expect(opts.onToggleShortcuts).not.toHaveBeenCalled()
+    press("Enter")
+    expect(opts.onOpen).toHaveBeenCalledWith(0, 1)
   })
 
   it("retains Shift navigation, uppercase actions and the question-mark shortcut", () => {
     const opts = makeOpts()
-    const { result } = renderHook(() => useScheduleKeyboardNav(opts))
+    renderHook(() => useScheduleKeyboardNav(opts))
     press("ArrowRight", { shiftKey: true })
     press("E", { shiftKey: true })
     press("T", { shiftKey: true })
     press("?", { shiftKey: true })
-    expect(result.current.activeCell).toEqual({ row: 0, col: 2 })
+    expect(opts.onSelect).toHaveBeenLastCalledWith(0, 2)
     expect(opts.onEdit).toHaveBeenCalledOnce()
     expect(opts.onToggleShortcuts).toHaveBeenCalledOnce()
     press("Enter")
@@ -105,20 +108,19 @@ describe("useScheduleKeyboardNav", () => {
 
   it("moves the active cell with arrow keys and fires onSelect (clamped to bounds)", () => {
     const opts = makeOpts()
-    const { result } = renderHook(() => useScheduleKeyboardNav(opts))
+    renderHook(() => useScheduleKeyboardNav(opts))
     press("ArrowRight")
-    expect(result.current.activeCell).toEqual({ row: 0, col: 1 })
     expect(opts.onSelect).toHaveBeenLastCalledWith(0, 1)
     press("ArrowDown")
-    expect(result.current.activeCell).toEqual({ row: 1, col: 1 })
+    expect(opts.onSelect).toHaveBeenLastCalledWith(1, 1)
     // clamp: ArrowLeft past col 0 from (1,1)->(1,0); again stays at 0
     press("ArrowLeft")
     press("ArrowLeft")
-    expect(result.current.activeCell).toEqual({ row: 1, col: 0 })
+    expect(opts.onSelect).toHaveBeenLastCalledWith(1, 0)
     // clamp: ArrowUp past row 0
     press("ArrowUp")
     press("ArrowUp")
-    expect(result.current.activeCell).toEqual({ row: 0, col: 0 })
+    expect(opts.onSelect).toHaveBeenLastCalledWith(0, 0)
   })
 
   it("focuses and scrolls the destination cell when it exists", () => {
@@ -179,16 +181,15 @@ describe("useScheduleKeyboardNav", () => {
     expect(opts.onDelete).not.toHaveBeenCalled()
   })
 
-  it("clears the active cell on Escape and clearSelection()", () => {
+  it("clears the active cell on Escape", () => {
     const opts = makeOpts()
-    const { result } = renderHook(() => useScheduleKeyboardNav(opts))
+    renderHook(() => useScheduleKeyboardNav(opts))
     press("ArrowRight")
-    expect(result.current.activeCell).not.toBeNull()
+    expect(opts.onSelect).toHaveBeenLastCalledWith(0, 1)
     press("Escape")
-    expect(result.current.activeCell).toBeNull()
-    press("ArrowRight")
-    act(() => result.current.clearSelection())
-    expect(result.current.activeCell).toBeNull()
+    expect(opts.onClear).toHaveBeenCalledOnce()
+    press("Enter")
+    expect(opts.onOpen).toHaveBeenCalledWith(0, 0)
   })
 
   it("ignores keys when typing in an input and when disabled or empty", () => {
