@@ -23,31 +23,9 @@ docker compose run --rm migrations python -m app.management.audit_chain mark
 and changes nothing.
 
 Exit status: `0` nothing is wrong; `1` a chain or a mark is at fault, or `mark`
-skipped a chain; `3` the database agrees with itself but holds less than the
-checkpoint.
+skipped a chain.
 
-## Checkpoints
-
-A database restored to an earlier time is consistent, so `verify` alone accepts
-it. Keep checkpoints **outside the database and its backups**, for example after
-each backup, and compare against the newest one after every restore.
-
-```bash
-# Write a signed checkpoint (only when nothing is wrong). The directory must be
-# writable by the container's user.
-docker compose run --rm -v "$PWD/audit-checkpoints:/checkpoints" migrations \
-  python -m app.management.audit_chain verify \
-  --write-checkpoint /checkpoints/checkpoint.json
-
-# Compare the database with it.
-docker compose run --rm -v "$PWD/audit-checkpoints:/checkpoints" migrations \
-  python -m app.management.audit_chain verify \
-  --checkpoint /checkpoints/checkpoint.json
-```
-
-A checkpoint holds aggregate identifiers, sequence numbers and record hashes, no
-payloads. It is signed, so it cannot be edited unnoticed, but it can be replaced
-by an older one: keep the history where the database administrator cannot write.
+A rollback of the whole database is not noticed by the marks.
 
 ## When something is reported
 
@@ -56,7 +34,6 @@ happened.
 
 | Report | Usual causes | What to check |
 | --- | --- | --- |
-| `BEHIND CHECKPOINT` (status 3) | the database was restored or rolled back to a time before the checkpoint | the restore history. Without a restore, records were removed |
 | `shortened` | records removed; only some tables restored | restore history, database audit logs, who has owner access |
 | `outdated` | a mark put back to an earlier value; only `audit_chain_heads` restored | as above |
 | `missing` | marks removed; the migration was downgraded and upgraded again | the migration history |

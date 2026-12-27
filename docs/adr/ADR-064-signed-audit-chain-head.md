@@ -79,17 +79,8 @@ decision. It is **not yet marked**, never a fault, and gets its mark with its
 next record or through `audit_chain mark`, which the schema owner runs and which
 marks only chains that verify.
 
-There is no verification job in the product. Running the command, and keeping
-checkpoints, is an operator task
-([runbook](../runbooks/audit-chain.md)).
-
-### An older database is not by itself an attack
-
-A restore or a rollback of the whole database is consistent: every mark matches
-its chain. It can only be seen against a signed **checkpoint** kept outside the
-database (`verify --write-checkpoint`, later `verify --checkpoint`). The command
-then reports the chains that hold less, with an exit status of their own (3) and
-the two explanations: an older state was restored, or records were removed.
+There is no verification job in the product. Running the command is an operator
+task ([runbook](../runbooks/audit-chain.md)).
 
 ## What it protects against
 
@@ -105,8 +96,8 @@ the two explanations: an older state was restored, or records were removed.
 - Anyone who holds `AUDIT_LOG_SECRET`, which includes a compromised application
   process.
 - A database owner who removes records and puts back an earlier mark that they
-  saved, or removes the mark and every record written with one. Only a
-  checkpoint shows this.
+  saved, or removes the mark and every record written with one.
+- A rollback of the whole database is not noticed by the marks.
 - Records removed before their chain got its first mark.
 - Records written by a release without the marks (during a rolling update or
   after an application rollback) until the chain's next write or the next

@@ -390,7 +390,6 @@ _DOMAIN_EVENT_SIGNATURE_VERSION = 2
 # metadata: a chain that holds one must have a mark (ADR-064).
 _HEAD_MARK_KEY = "_audit_head_mark"
 _HEAD_SIGNATURE_PREFIX = "h1:"
-_CHECKPOINT_SIGNATURE_PREFIX = "c1:"
 # Records of a chain that say so. An outbox row cannot: it has no hash.
 _WRITTEN_WITH_MARK = and_(
     StoredEvent.hash.is_not(None),
@@ -448,8 +447,8 @@ class AuditChainReport:
     # (event id, error) of the first record that does not verify.
     chain_failure: tuple[str | None, str | None] | None
     head_problems: tuple[AuditHeadProblem, ...]
-    # The newest verified record of every chain read up to the first failure.
-    chains: Mapping[ChainKey, ChainLink]
+    # Chains read up to the first failure.
+    chains: int
     # Chains that have no mark yet; older than the marks, so not a fault.
     unmarked: int
     # Marks that a newer record has not moved; ``mark`` moves them.
@@ -469,14 +468,6 @@ class AuditMarkOutcome(StrEnum):
     BROKEN = "broken"
     SUSPECT = "suspect"
     MISSING = "missing"
-
-
-@dataclass(frozen=True)
-class AuditCheckpoint:
-    """The newest record of every chain at one moment, kept outside the database."""
-
-    created_at: str
-    chains: Mapping[ChainKey, ChainLink]
 
 
 class SecureAuditService:
@@ -1552,8 +1543,8 @@ class SecureAuditService:
         aggregate_id: str | None,
         flagged: dict[ChainKey, int],
         batch_size: int,
-    ) -> tuple[tuple[str | None, str | None] | None, dict[ChainKey, ChainLink]]:
-        """Verify the records; return the first failure and each chain's end."""
+    ) -> tuple[tuple[str | None, str | None] | None, set[ChainKey]]:
+        """Verify the records; return the first failure and the chains read."""
         base_stmt = select(StoredEvent)
         if aggregate_type is not None:
             base_stmt = base_stmt.where(StoredEvent.aggregate_type == aggregate_type)
@@ -1626,8 +1617,7 @@ class SecureAuditService:
                 last_event.id,
             )
 
-        ends = {chain: (seq - 1, last) for chain, (seq, last) in agg_state.items()}
-        return failure, ends
+        return failure, set(agg_state)
 
     def _head_problem(
         self, head: Any, flagged_sequence: int
@@ -1722,7 +1712,7 @@ class SecureAuditService:
         chain_type = aggregate_type or None
         chain_id = str(aggregate_id) if aggregate_id else None
         flagged: dict[ChainKey, int] = {}
-        failure, ends = await self._scan_chains(
+        failure, chains = await self._scan_chains(
             db, chain_type, chain_id, flagged, batch_size
         )
         problems, marked, behind = await self._check_heads(
@@ -1731,8 +1721,8 @@ class SecureAuditService:
         return AuditChainReport(
             chain_failure=failure,
             head_problems=tuple(problems),
-            chains=ends,
-            unmarked=len(ends.keys() - marked - flagged.keys()),
+            chains=len(chains),
+            unmarked=len(chains - marked - flagged.keys()),
             behind=behind,
         )
 
@@ -1822,93 +1812,6 @@ class SecureAuditService:
             outcome = AuditMarkOutcome.ADVANCED
         await self._store_heads(db, records[-1:])
         return outcome
-
-    def _checkpoint_signature(
-        self, created_at: str, chains: list[list[Any]], key: bytes | None = None
-    ) -> str:
-        data = json.dumps(
-            {
-                "purpose": "audit-chain-checkpoint",
-                "version": 1,
-                "created_at": created_at,
-                "chains": chains,
-            },
-            sort_keys=True,
-            separators=(",", ":"),
-        ).encode()
-        digest = hmac.new(key or self._primary_key, data, sha256).hexdigest()
-        return f"{_CHECKPOINT_SIGNATURE_PREFIX}{digest}"
-
-    def build_checkpoint(
-        self, chains: Mapping[ChainKey, ChainLink], created_at: datetime
-    ) -> str:
-        """A signed document of each chain's newest record, to keep elsewhere."""
-        entries: list[list[Any]] = [
-            [*chain, *link] for chain, link in sorted(chains.items())
-        ]
-        moment = created_at.isoformat()
-        return json.dumps(
-            {
-                "version": 1,
-                "created_at": moment,
-                "chains": entries,
-                "signature": self._checkpoint_signature(moment, entries),
-            },
-            separators=(",", ":"),
-        )
-
-    def read_checkpoint(self, document: str) -> AuditCheckpoint:
-        """Read a checkpoint; ``ValueError`` when it is not one of ours."""
-        try:
-            data = json.loads(document)
-            version, moment = data["version"], data["created_at"]
-            entries, signature = data["chains"], data["signature"]
-            chains = {
-                (str(kind), str(identity)): (int(sequence), str(record_hash))
-                for kind, identity, sequence, record_hash in entries
-            }
-            authentic = any(
-                hmac.compare_digest(
-                    signature.encode(),
-                    self._checkpoint_signature(moment, entries, key).encode(),
-                )
-                for key in self._signing_keys
-            )
-        except (AttributeError, KeyError, TypeError, ValueError) as error:
-            raise ValueError("not an audit chain checkpoint") from error
-        if version != 1 or not authentic:
-            raise ValueError("the checkpoint signature does not verify")
-        return AuditCheckpoint(created_at=moment, chains=chains)
-
-    async def missing_from(
-        self,
-        db: AsyncDatabaseSession,
-        checkpoint: AuditCheckpoint,
-        *,
-        batch_size: int = 500,
-    ) -> list[ChainKey]:
-        """The chains that no longer hold the record the checkpoint saw."""
-        expected = sorted(checkpoint.chains.items())
-        absent: list[ChainKey] = []
-        for start in range(0, len(expected), batch_size):
-            page = expected[start : start + batch_size]
-            rows = await db.execute(
-                select(
-                    StoredEvent.aggregate_type,
-                    StoredEvent.aggregate_id,
-                    StoredEvent.sequence_number,
-                    StoredEvent.hash,
-                ).where(StoredEvent.hash.in_([link[1] for _, link in page]))
-            )
-            found = {
-                (
-                    (row.aggregate_type, row.aggregate_id),
-                    (row.sequence_number, row.hash),
-                )
-                for row in rows.all()
-            }
-            absent.extend(chain for chain, link in page if (chain, link) not in found)
-        return absent
 
     async def reconstruct_state(
         self,
@@ -2064,7 +1967,6 @@ def get_secure_audit_service() -> SecureAuditService:
 
 __all__ = [
     "AuditChainReport",
-    "AuditCheckpoint",
     "AuditHeadFault",
     "AuditHeadProblem",
     "AuditMarkOutcome",

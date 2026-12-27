@@ -88,31 +88,24 @@ def _forget_marks(cli: _Cli) -> None:
     cli.commit(lambda db: db.execute(delete(AuditChainHead)))
 
 
-def test_verify_reports_a_clean_database_and_writes_a_checkpoint(
-    cli: _Cli, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+def test_verify_reports_a_clean_database(
+    cli: _Cli, capsys: pytest.CaptureFixture[str]
 ) -> None:
     cli.write("g-1", 2)
-    target = tmp_path / "checkpoint.json"
 
-    assert cli.run("verify", "--write-checkpoint", str(target)) == 0
+    assert cli.run("verify") == 0
 
     assert capsys.readouterr().out.splitlines() == [
         "Chains: 1; not yet marked: 0; marks behind the newest record: 0; "
         "head faults: 0",
-        f"Checkpoint written: {target}",
         "OK",
     ]
-    checkpoint = cli.signer.read_checkpoint(target.read_text(encoding="utf-8"))
-    assert list(checkpoint.chains) == [("grade", "g-1")]
     assert cli.log_stream_is_stderr == [True]
     cli.disposed.assert_awaited_once()
 
-    assert cli.run("verify", "--checkpoint", str(target)) == 0
-    assert capsys.readouterr().out.splitlines()[-1] == "OK"
 
-
-def test_verify_names_every_cut_chain_and_writes_no_checkpoint(
-    cli: _Cli, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+def test_verify_names_every_cut_chain(
+    cli: _Cli, capsys: pytest.CaptureFixture[str]
 ) -> None:
     removed = [cli.write("g-1", 2)[-1], cli.write("g-2", 2)[-1]]
     cli.commit(
@@ -120,9 +113,7 @@ def test_verify_names_every_cut_chain_and_writes_no_checkpoint(
             delete(StoredEvent).where(StoredEvent.id.in_([e.id for e in removed]))
         )
     )
-    target = tmp_path / "checkpoint.json"
-
-    assert cli.run("verify", "--write-checkpoint", str(target)) == 1
+    assert cli.run("verify") == 1
 
     lines = capsys.readouterr().out.splitlines()
     assert [line.split(":")[0] for line in lines[:2]] == [
@@ -131,7 +122,6 @@ def test_verify_names_every_cut_chain_and_writes_no_checkpoint(
     ]
     assert lines[2].endswith("head faults: 2")
     assert len(lines) == 3
-    assert not target.exists()
 
 
 def test_verify_names_the_first_record_that_does_not_verify(
@@ -151,68 +141,6 @@ def test_verify_names_the_first_record_that_does_not_verify(
     lines = capsys.readouterr().out.splitlines()
     assert lines[0].startswith(f"BROKEN chain at event {event.id}: ")
     assert lines[1] == "Chains after the first broken record were not read."
-
-
-def test_an_older_consistent_database_is_told_apart_by_the_checkpoint(
-    cli: _Cli, tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    cli.write("g-1")
-    target = tmp_path / "checkpoint.json"
-    later = tmp_path / "later.json"
-
-    cli.write("g-2", 2)
-    assert cli.run("verify", "--write-checkpoint", str(target)) == 0
-    capsys.readouterr()
-    # The state before the second chain was written: nothing is inconsistent.
-    cli.commit(
-        lambda db: db.execute(
-            delete(StoredEvent).where(StoredEvent.aggregate_id == "g-2")
-        )
-    )
-    cli.commit(
-        lambda db: db.execute(
-            delete(AuditChainHead).where(AuditChainHead.aggregate_id == "g-2")
-        )
-    )
-
-    arguments = ("--checkpoint", str(target), "--write-checkpoint", str(later))
-    assert cli.run("verify", *arguments) == 3
-
-    checkpoint = cli.signer.read_checkpoint(target.read_text(encoding="utf-8"))
-    assert capsys.readouterr().out.splitlines() == [
-        f"BEHIND CHECKPOINT grade/g-2: record 2 of {checkpoint.created_at} is not "
-        "there",
-        "A restore or a rollback of the database to an earlier time explains this. "
-        "If none happened, records were removed.",
-        "Chains: 1; not yet marked: 0; marks behind the newest record: 0; "
-        "head faults: 0",
-    ]
-    assert not later.exists()
-
-
-@pytest.mark.parametrize("content", [None, "not a checkpoint"])
-def test_verify_refuses_a_checkpoint_it_cannot_use(
-    cli: _Cli, tmp_path: Path, capsys: pytest.CaptureFixture[str], content: str | None
-) -> None:
-    target = tmp_path / "checkpoint.json"
-    if content is not None:
-        target.write_text(content, encoding="utf-8")
-
-    assert cli.run("verify", "--checkpoint", str(target)) == 1
-
-    assert capsys.readouterr().out.startswith(f"Checkpoint {target} cannot be used: ")
-
-
-def test_a_checkpoint_that_cannot_be_written_fails_the_run(
-    cli: _Cli, tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    cli.write("g-1")
-    target = tmp_path / "no-such-directory" / "checkpoint.json"
-
-    assert cli.run("verify", "--write-checkpoint", str(target)) == 1
-
-    last = capsys.readouterr().out.splitlines()[-1]
-    assert last.startswith(f"Checkpoint {target} cannot be written: ")
 
 
 def test_mark_marks_old_chains_and_names_the_ones_it_skips(
@@ -313,7 +241,7 @@ def test_verify_reads_postgresql_from_one_read_only_snapshot(
         return SimpleNamespace(
             chain_failure=None,
             head_problems=(),
-            chains={},
+            chains=0,
             unmarked=0,
             behind=0,
             is_valid=True,

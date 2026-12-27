@@ -7,7 +7,6 @@ record it must hold.
 from __future__ import annotations
 
 import hmac
-import json
 from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 from types import SimpleNamespace
@@ -159,7 +158,7 @@ async def test_every_record_takes_the_head_mark_of_its_chain_with_it(
     assert _flags(events) == [1, 1]
     report = await signer.verify_chains(db_session)
     assert report.is_valid
-    assert report.chains == {_CHAIN: (2, newest.hash)}
+    assert report.chains == 1
     assert (report.unmarked, report.behind) == (0, 0)
 
 
@@ -643,7 +642,7 @@ async def test_outbox_rows_are_not_chains(
 
     assert await signer.list_chains(db_session) == []
     report = await signer.verify_chains(db_session)
-    assert (report.is_valid, report.chains, report.unmarked) == (True, {}, 0)
+    assert (report.is_valid, report.chains, report.unmarked) == (True, 0, 0)
 
 
 class _Postgres:
@@ -687,91 +686,3 @@ async def test_on_postgresql_a_mark_is_written_as_an_upsert(
 
     (statement,) = database.statements
     assert "ON CONFLICT (aggregate_type, aggregate_id) DO UPDATE SET" in statement
-
-
-# --- checkpoints ----------------------------------------------------------------
-
-
-async def test_a_checkpoint_shows_what_an_older_database_lacks(
-    db_session, signer: SecureAuditService
-) -> None:
-    other = ("schedule", "s-1")
-    await _write(signer, db_session, 2)
-    await _write(signer, db_session, 1, chain=other)
-    report = await signer.verify_chains(db_session)
-    document = signer.build_checkpoint(report.chains, _at(9))
-
-    checkpoint = signer.read_checkpoint(document)
-
-    assert checkpoint.created_at == _at(9).isoformat()
-    assert checkpoint.chains == report.chains
-    assert await signer.missing_from(db_session, checkpoint) == []
-
-    # Chains may grow: the checkpoint's record is still there.
-    await _write(signer, db_session, 1, first_minute=3)
-    assert await signer.missing_from(db_session, checkpoint, batch_size=1) == []
-
-    # An older, consistent state: the records and the mark of an earlier moment.
-    await _remove(db_session, *(await db_session.scalars(select(StoredEvent))).all())
-    await db_session.execute(delete(AuditChainHead))
-    db_session.expunge_all()
-    # A record's hash does not cover its row id: another moment, another record.
-    await _write(signer, db_session, 1, chain=other, first_minute=7)
-    assert (await signer.verify_chains(db_session)).is_valid
-    assert await signer.missing_from(db_session, checkpoint, batch_size=1) == [
-        _CHAIN,
-        other,
-    ]
-
-
-def test_a_checkpoint_is_signed_and_keeps_its_bytes(
-    signer: SecureAuditService,
-) -> None:
-    document = signer.build_checkpoint({_CHAIN: (2, "ab"), ("a", "b"): (1, "cd")}, _AT)
-
-    body = (
-        b'{"chains":[["a","b",1,"cd"],["grade","g-1",2,"ab"]],'
-        b'"created_at":"2026-03-04T05:06:07+00:00",'
-        b'"purpose":"audit-chain-checkpoint","version":1}'
-    )
-    assert json.loads(document)["signature"] == (
-        "c1:" + hmac.new(_KEY, body, sha256).hexdigest()
-    )
-    rotated = SecureAuditService(signing_keys=[_NEW_KEY, _KEY])
-    assert rotated.read_checkpoint(document).chains[_CHAIN] == (2, "ab")
-
-
-def _altered(**changes: object) -> str:
-    document = SecureAuditService(signing_key=_KEY).build_checkpoint(
-        {_CHAIN: (2, "ab")}, _AT
-    )
-    return json.dumps({**json.loads(document), **changes})
-
-
-@pytest.mark.parametrize(
-    ("document", "reason"),
-    [
-        ("not json", "not an audit chain checkpoint"),
-        ("[]", "not an audit chain checkpoint"),
-        ("{}", "not an audit chain checkpoint"),
-        (_altered(chains=[["grade", "g-1", 2]]), "not an audit chain checkpoint"),
-        (_altered(signature=None), "not an audit chain checkpoint"),
-        (
-            _altered(chains=[["grade", "g-1", 1, "ab"]]),
-            "the checkpoint signature does not verify",
-        ),
-        (_altered(version=2), "the checkpoint signature does not verify"),
-    ],
-)
-def test_anything_but_a_signed_checkpoint_is_refused(
-    signer: SecureAuditService, document: str, reason: str
-) -> None:
-    with pytest.raises(ValueError, match=f"^{reason}$"):
-        signer.read_checkpoint(document)
-
-
-def test_a_checkpoint_of_another_key_is_refused() -> None:
-    other = SecureAuditService(signing_key=_NEW_KEY)
-
-    with pytest.raises(ValueError, match=r"^the checkpoint signature does not verify$"):
-        other.read_checkpoint(_altered())
