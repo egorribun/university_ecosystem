@@ -25,6 +25,7 @@ import { createI18nInstance } from "@/i18n/config"
 import { useAuthStore } from "@/stores/useAuthStore"
 import { createTestQueryClient } from "@/tests/helpers/renderWithRouter"
 import { testUser } from "@/tests/mocks/handlers"
+import { withExpectedConsole } from "@/tests/strictConsole"
 
 const i18n = createI18nInstance("en")
 const t = (key: string) => i18n.t(key)
@@ -303,9 +304,15 @@ describe("NewsCardEditDialog leave guard", () => {
     await waitFor(() => expect(window.location.pathname).toBe("/form"))
     expect(router.state.location.pathname).toBe("/form")
 
-    await act(async () => {
-      rejectPatch(new Error("refused"))
-    })
+    const refusal = new Error("refused")
+    await withExpectedConsole(
+      "error",
+      (args) => args[0] === refusal,
+      () =>
+        act(async () => {
+          rejectPatch(refusal)
+        })
+    )
     await user.type(titleInput(), " again")
     await user.click(screen.getByRole("button", { name: t("common:buttons.cancel") }))
     await user.click(screen.getByRole("button", { name: t("common:buttons.discardChanges") }))
