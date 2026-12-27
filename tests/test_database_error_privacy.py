@@ -516,7 +516,7 @@ def test_in_memory_event_queue_stores_the_description() -> None:
     queue = EventDeadLetterQueue()
     event = SimpleNamespace(event_type="user.created")
     asyncio.run(queue.add(event, _violation()))
-    (stored,) = asyncio.run(queue.get_all())
+    (stored,) = list(queue._queue)
     assert stored.error.startswith("UniqueViolationError: SQLSTATE 23505")
 
 

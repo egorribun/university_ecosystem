@@ -22,7 +22,7 @@ async def test_handler_failure_logs_class_and_preserves_dlq_record(
     with caplog.at_level(logging.ERROR, logger=events.__name__):
         await bus.publish(event)
 
-    (failed,) = await queue.get_all()
+    (failed,) = list(queue._queue)
     assert failed.event is event
     assert failed.handler_name == "failing_handler"
     assert failed.error_type == "ValueError"
