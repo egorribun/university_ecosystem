@@ -305,6 +305,24 @@ describe("NewsDetailEditDialog branches", () => {
     expect(fileInput.value).toBe("")
   })
 
+  it("clears the selected image input when the edited news item changes", async () => {
+    const user = userEvent.setup()
+    const { client, rerender } = renderDialog()
+    const fileInput = getFileInput()
+
+    await user.upload(fileInput, new File(["x"], "photo.png", { type: "image/png" }))
+    expect(fileInput.value).not.toBe("")
+
+    rerender(
+      <QueryClientProvider client={client}>
+        <NewsDetailEditDialog {...baseProps} newsId="news-2" />
+      </QueryClientProvider>
+    )
+
+    expect(getFileInput()).toBe(fileInput)
+    expect(getFileInput().value).toBe("")
+  })
+
   it("revokes an existing preview when a SECOND image is chosen (line 97 truthy branch)", async () => {
     const user = userEvent.setup()
     renderDialog()

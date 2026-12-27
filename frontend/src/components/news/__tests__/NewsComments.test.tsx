@@ -357,6 +357,7 @@ describe("NewsComments", () => {
       />
     )
     expect(screen.getByRole("alert")).toHaveTextContent("news:states.commentsLoadError")
+    expect(screen.queryByRole("status")).not.toBeInTheDocument()
     const retryButton = screen.getByRole("button", { name: "common:statuses.tryAgain" })
     expect(retryButton).toBeEnabled()
     expect(retryButton).toHaveAttribute("aria-busy", "false")
