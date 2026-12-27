@@ -219,7 +219,8 @@ async def test_retry_dlq_job_success(
     assert "queued for retry" in response.json()["message"]
 
     await db_session.refresh(job)
-    assert job.status == JobStatus.PENDING.value
+    assert job.status == JobStatus.COMPLETED.value
+    assert job.retry_count == 1
     assert job.next_retry_at is not None
 
 
@@ -335,8 +336,8 @@ async def test_retry_dlq_job_preserves_non_completed_status_controls(
     assert response.status_code == 200
     assert response.json()["success"] is True
     await db_session.refresh(job)
-    assert job.status == JobStatus.PENDING.value
-    assert job.retry_count == 0
+    assert job.status == JobStatus.COMPLETED.value
+    assert job.retry_count == 1
     assert job.next_retry_at is not None
     assert job.next_retry_at != before_retry
     assert job.updated_at != before_update

@@ -14,7 +14,6 @@ from app.schemas import schemas
 from app.schemas.dtos.news import NewsCommentDTO, NewsDTO, NewsListingDTO
 from app.services.news_service import NewsImageOwnershipError, NewsService
 from app.services.storage import StaticFSStorage
-from app.services.vector_service import SemanticSearchUnavailableError
 
 
 @pytest.fixture
@@ -26,13 +25,6 @@ def mock_repo():
     # Mock return values for methods to avoid awaiting None
     repo.list_news.return_value = []
     return repo
-
-
-@pytest.fixture
-def mock_vector_service():
-    vs = AsyncMock()
-    vs.get_embedding.return_value = [0.1, 0.2]
-    return vs
 
 
 @pytest.fixture
@@ -49,55 +41,8 @@ def mock_uow(mock_repo):
 
 
 @pytest.fixture
-def news_service(mock_uow, mock_vector_service):
-    return NewsService(uow=mock_uow, vector_service=mock_vector_service)
-
-
-@pytest.mark.asyncio
-async def test_list_news(news_service, mock_uow, mock_repo, mock_vector_service):
-    # Test with search to trigger vector service
-    search_query = "something"
-
-    mock_repo.list_news.return_value = [
-        NewsListingDTO(
-            news=NewsDTO(
-                id=uuid4(),
-                title="News",
-                content="Content",
-                created_at=datetime.now(UTC),
-                author_id=uuid4(),
-                title_en=None,
-                content_en=None,
-                image_url=None,
-            ),
-            likes_count=5,
-            comments_count=2,
-            is_liked=True,
-        )
-    ]
-
-    await news_service.list_news(search=search_query)
-
-    mock_vector_service.get_embedding.assert_awaited_once_with(search_query)
-    mock_repo.list_news.assert_awaited_once()
-    kwargs = mock_repo.list_news.call_args.kwargs
-    assert kwargs["search_query"] == search_query
-    assert kwargs["query_embedding"] == [0.1, 0.2]
-
-
-@pytest.mark.asyncio
-async def test_list_news_keeps_text_search_when_semantic_search_is_unavailable(
-    news_service, mock_repo, mock_vector_service
-):
-    mock_vector_service.get_embedding.side_effect = SemanticSearchUnavailableError(
-        "provider detail must not escape the text-search path"
-    )
-
-    await news_service.list_news(search="campus policy")
-
-    kwargs = mock_repo.list_news.await_args.kwargs
-    assert kwargs["search_query"] == "campus policy"
-    assert kwargs["query_embedding"] is None
+def news_service(mock_uow):
+    return NewsService(uow=mock_uow)
 
 
 @pytest.mark.asyncio
@@ -436,16 +381,12 @@ class _RecordingNewsRepo:
         limit: int,
         cursor: object,
         current_user_id: uuid.UUID | None,
-        search_query: str | None,
-        query_embedding: object,
     ) -> list[NewsListingDTO]:
         self.list_calls.append(
             {
                 "limit": limit,
                 "cursor": cursor,
                 "current_user_id": current_user_id,
-                "search_query": search_query,
-                "query_embedding": query_embedding,
             }
         )
         return list(self.list_result)
@@ -540,15 +481,10 @@ class _RecordingUoW:
         self.commits += 1
 
 
-class _StubVectorService:
-    async def get_embedding(self, text: str) -> list[float]:
-        raise AssertionError(f"unexpected embedding call for {text!r}")
-
-
 def _make_service() -> tuple[NewsService, _RecordingUoW, _RecordingNewsRepo]:
     repo = _RecordingNewsRepo()
     uow = _RecordingUoW(repo)
-    return NewsService(uow, _StubVectorService()), uow, repo
+    return NewsService(uow), uow, repo
 
 
 @pytest.fixture
@@ -558,9 +494,7 @@ def static_storage(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
 
 
 @pytest.mark.asyncio
-async def test_list_news_defaults_forward_limit_locale_user_and_none_embedding() -> (
-    None
-):
+async def test_list_news_defaults_forward_limit_locale_and_user() -> None:
     service, _uow, repo = _make_service()
     user_id = uuid.uuid4()
     repo.list_result = [
@@ -579,8 +513,6 @@ async def test_list_news_defaults_forward_limit_locale_user_and_none_embedding()
             "limit": 21,
             "cursor": None,
             "current_user_id": user_id,
-            "search_query": None,
-            "query_embedding": None,
         }
     ]
     assert page.items[0].title == "Русский"
@@ -751,15 +683,13 @@ async def test_get_interactions_forwards_default_pagination() -> None:
     ]
 
 
-def _listing_at(day: int, *, ranked: bool = False) -> NewsListingDTO:
+def _listing_at(day: int) -> NewsListingDTO:
     created_at = datetime(2026, 5, day, 10, 0, tzinfo=UTC)
     return NewsListingDTO(
         news=_make_dto().model_copy(update={"created_at": created_at}),
         likes_count=0,
         comments_count=0,
         is_liked=False,
-        ranked=ranked,
-        distance=0.25 if ranked else None,
     )
 
 
@@ -783,22 +713,6 @@ async def test_list_news_offers_a_next_page_only_when_an_item_is_left_over() -> 
     assert repo.list_calls[-1]["cursor"] == (
         shown[-1].news.created_at,
         str(shown[-1].news.id),
-    )
-
-
-@pytest.mark.asyncio
-async def test_list_news_continues_a_ranked_search_from_the_last_item() -> None:
-    service, _uow, repo = _make_service()
-    repo.list_result = [_listing_at(2, ranked=True), _listing_at(1, ranked=True)]
-
-    page = await service.list_news(limit=1)
-    await service.list_news(limit=1, cursor=page.next_cursor)
-
-    first = repo.list_result[0]
-    assert repo.list_calls[-1]["cursor"] == (
-        first.news.created_at,
-        str(first.news.id),
-        0.25,
     )
 
 

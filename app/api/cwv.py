@@ -105,6 +105,7 @@ def _raise_contract_error(exc: ValueError) -> None:
 
 @router.post(
     "/envelope",
+    deprecated=True,
     response_model=CwvEnvelopeResponse,
     dependencies=[Depends(sensitive_route_limit(limit=5, window_sec=60))],
 )
@@ -142,6 +143,7 @@ async def create_cwv_envelope(
 
 @router.post(
     "/observations",
+    deprecated=True,
     response_model=CwvObservationAccepted,
     status_code=status.HTTP_202_ACCEPTED,
     dependencies=[Depends(sensitive_route_limit(limit=15, window_sec=60))],

@@ -712,10 +712,12 @@ class ChatRepository(BaseRepository[Chat, ChatDTO, dict[str, Any], dict[str, Any
                 .scalar_subquery()
                 == 2
             )
+            .order_by(Chat.created_at, Chat.id)
+            .limit(1)
             .options(selectinload(Chat.participants))
         )
         result = await self.db.execute(existing_chat_stmt)
-        row = result.scalar_one_or_none()
+        row = result.scalars().first()
         return self._to_dto(row) if row else None
 
     async def create_chat(self, participants: list[User]) -> ChatDTO:
@@ -791,7 +793,17 @@ class ChatRepository(BaseRepository[Chat, ChatDTO, dict[str, Any], dict[str, Any
         )
         result = await self.db.execute(stmt)
         affected = _rowcount(result)
-        return affected if affected > 0 else 0
+        if affected <= 0:
+            return 0
+        await self.db.execute(
+            delete(ChatReadReceipt).where(
+                and_(
+                    ChatReadReceipt.chat_id == chat_id,
+                    ChatReadReceipt.user_id == user_id,
+                )
+            )
+        )
+        return affected
 
     async def select_group_heir(
         self, chat_id: uuid.UUID, leaving_user_id: uuid.UUID
@@ -980,10 +992,14 @@ class ChatRepository(BaseRepository[Chat, ChatDTO, dict[str, Any], dict[str, Any
             .where(Message.chat_id == chat_id)
             .order_by(Message.created_at.desc(), Message.id.desc())
             .limit(1)
-            .options(selectinload(Message.sender), selectinload(Message.attachments))
+            .options(selectinload(Message.attachments))
         )
         row = (await self.db.execute(query)).scalar_one_or_none()
-        return MessageDTO.model_validate(row) if row else None
+        if row is None:
+            return None
+        message = _message_dto_without_senders(row)
+        await self._hydrate_message_senders([message], include_root_senders=True)
+        return message
 
     async def get_messages(
         self,
@@ -1516,8 +1532,16 @@ class ChatRepository(BaseRepository[Chat, ChatDTO, dict[str, Any], dict[str, Any
         folds together with live `read` frames). Group-only in practice — a DM
         has no receipt rows, so this returns [] (DMs keep using read_status).
         """
-        stmt = select(ChatReadReceipt.user_id, ChatReadReceipt.last_read_at).where(
-            ChatReadReceipt.chat_id == chat_id
+        stmt = (
+            select(ChatReadReceipt.user_id, ChatReadReceipt.last_read_at)
+            .join(
+                chat_participants,
+                and_(
+                    chat_participants.c.chat_id == ChatReadReceipt.chat_id,
+                    chat_participants.c.user_id == ChatReadReceipt.user_id,
+                ),
+            )
+            .where(ChatReadReceipt.chat_id == chat_id)
         )
         result = await self.db.execute(stmt)
         return [(row[0], row[1]) for row in result.all()]

@@ -184,11 +184,6 @@ export function MapSidebar({
   useEffect(() => {
     const previous = previousViewportHeight.current
     previousViewportHeight.current = viewportHeight
-    if (previous === viewportHeight) return
-    if (viewportHeight <= 0) {
-      setSheetHeight(0)
-      return
-    }
     if (previous <= 0) {
       setSheetHeight(getSheetSnapPoints(viewportHeight).half)
       return
@@ -293,9 +288,9 @@ export function MapSidebar({
       if (!isDragging.current) return
       isDragging.current = false
       try {
-        ;(e.currentTarget as HTMLElement).releasePointerCapture?.(e.pointerId)
+        ;(e.currentTarget as HTMLElement).releasePointerCapture(e.pointerId)
       } catch {
-        // Ignore NotFoundError if pointer capture was already released.
+        // The capture may already be released, or the browser may not offer it.
       }
       snapToNearest()
     },

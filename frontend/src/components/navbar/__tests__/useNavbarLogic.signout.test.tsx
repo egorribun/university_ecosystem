@@ -208,4 +208,32 @@ describe("useNavbarLogic sign-out and navigation contracts", () => {
       search: { tab: "security" },
     })
   })
+
+  it("stops watching the auth store once the wait for it ends", async () => {
+    vi.useFakeTimers()
+    useAuthStore.setState({ user: SIGNED_IN_USER, loading: false })
+    mocks.logout = vi.fn((): Promise<boolean> => Promise.resolve(true))
+    const subscribe = useAuthStore.subscribe
+    const released = vi.fn()
+    const spy = vi.spyOn(useAuthStore, "subscribe").mockImplementation((listener) => {
+      const unsubscribe = subscribe(listener)
+      return () => {
+        released()
+        unsubscribe()
+      }
+    })
+    const { result } = renderHook(() => useNavbarLogic())
+
+    await act(async () => {
+      result.current.onLogout()
+      await Promise.resolve()
+    })
+    expect(released).not.toHaveBeenCalled()
+    await act(async () => {
+      await vi.runAllTimersAsync()
+    })
+
+    expect(released).toHaveBeenCalled()
+    spy.mockRestore()
+  })
 })

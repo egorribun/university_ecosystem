@@ -140,6 +140,44 @@ describe("My Events page request", () => {
     expect(result.current.error?.message).toBe("Invalid my-events page response")
     client.clear()
   })
+
+  it("accepts items with a string or null location_original", async () => {
+    stubPageRequest({
+      status: 200,
+      data: {
+        ...firstPage(),
+        items: [
+          { ...makeEvent("event-str"), location_original: "ГУК-305" },
+          { ...makeEvent("event-null"), location_original: null },
+        ],
+      },
+    })
+    const { client, wrapper } = makeWrapper()
+    const { result } = renderHook(() => useMyEventsPageQuery(params), { wrapper })
+    await waitFor(() => expect(result.current.isSuccess).toBe(true))
+    expect(result.current.data?.items).toHaveLength(2)
+    expect(result.current.data?.items).toMatchObject([
+      { id: "event-str", location_original: "ГУК-305" },
+      { id: "event-null", location_original: null },
+    ])
+    client.clear()
+  })
+
+  it("rejects an item with a non-string location_original", async () => {
+    stubPageRequest({
+      status: 200,
+      data: {
+        ...firstPage(),
+        items: [{ ...makeEvent("event-bad"), location_original: 123 }],
+      },
+    })
+    const { client, wrapper } = makeWrapper()
+    const { result } = renderHook(() => useMyEventsPageQuery(params), { wrapper })
+    await waitFor(() => expect(result.current.isError).toBe(true))
+    expect(result.current.error?.message).toBe("Invalid my-events page response")
+    expect(result.current.data).toBeUndefined()
+    client.clear()
+  })
 })
 
 describe("My Events page ownership", () => {

@@ -1,5 +1,6 @@
-import { fireEvent, render, screen } from "@testing-library/react"
-import { afterEach, describe, expect, it, vi } from "vitest"
+import { act, fireEvent, render, screen } from "@testing-library/react"
+import { useLayoutEffect } from "react"
+import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest"
 import { AppShellProvider } from "@/contexts/AppShellContext"
 import { CampusTimezoneProvider } from "@/contexts/CampusTimezoneContext"
 import { MapSidebar } from "@/components/map/MapSidebar"
@@ -193,5 +194,68 @@ describe("MapSidebar bottom sheet snapping and floor keyboard navigation", () =>
 
     expect(enterKey.defaultPrevented).toBe(false)
     expect(onFloorChange).toHaveBeenCalledTimes(2)
+  })
+
+  it("drags the sheet in a browser without pointer capture", () => {
+    setViewportHeight(1000)
+    renderSidebar({ isMobile: true })
+    const handle = screen.getByRole("slider", { name: "Drag to resize panel" })
+    // The shared test setup adds both methods; an older browser has neither.
+    for (const method of ["setPointerCapture", "releasePointerCapture"]) {
+      Object.defineProperty(handle, method, { configurable: true, value: undefined })
+    }
+    const errors: unknown[] = []
+    const collect = (event: ErrorEvent) => {
+      event.preventDefault()
+      errors.push(event.error)
+    }
+    window.addEventListener("error", collect)
+    onTestFinished(() => window.removeEventListener("error", collect))
+
+    fireEvent.pointerDown(handle, { pointerId: 1, clientY: 500 })
+    fireEvent.pointerMove(handle, { pointerId: 1, clientY: 200 })
+    expect(handle).toHaveAttribute("aria-valuenow", "800")
+    fireEvent.pointerUp(handle, { pointerId: 1, clientY: 200 })
+
+    expect(errors).toEqual([])
+    // The release still snaps the sheet to the full height.
+    expect(handle).toHaveAttribute("aria-valuenow", "850")
+  })
+
+  it("opens a reopened sheet with its scrolling locked until the entrance ends", () => {
+    vi.useFakeTimers()
+    const committed: string[] = []
+    function Page({ building }: { building?: CampusBuilding }) {
+      // Layout effects see the sheet as it is committed, before any effect unlocks it.
+      useLayoutEffect(() => {
+        const body = document.querySelector(".scrollbar-hide")
+        if (body) committed.push(body.className)
+      })
+      return (
+        <AppShellProvider>
+          <CampusTimezoneProvider timeZone="Europe/Moscow">
+            <MapSidebar
+              building={building}
+              floor={FLOOR_1}
+              selectedFloor={1}
+              selectedRoom={null}
+              onFloorChange={vi.fn()}
+              onRoomClick={vi.fn()}
+              onClose={vi.fn()}
+              isMobile
+            />
+          </CampusTimezoneProvider>
+        </AppShellProvider>
+      )
+    }
+    const view = render(<Page building={THREE_FLOOR_BUILDING} />)
+    act(() => vi.advanceTimersByTime(260))
+    view.rerender(<Page />)
+    committed.length = 0
+
+    view.rerender(<Page building={THREE_FLOOR_BUILDING} />)
+
+    expect(committed[0]).toContain("overflow-hidden")
+    vi.useRealTimers()
   })
 })
