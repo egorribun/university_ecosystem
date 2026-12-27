@@ -519,6 +519,13 @@ async def _redeliver_chunk(
                         notification_type=str(notification.type or "unknown"),
                         reason="gone",
                     )
+                elif result.outcome_unknown:
+                    # It may have arrived, so it is not sent again.
+                    terminal_failures += 1
+                    metrics.record_notification_failed(
+                        notification_type=str(notification.type or "unknown"),
+                        reason="error",
+                    )
                 else:
                     retryable_failures += 1
                     metrics.record_notification_failed(
@@ -551,8 +558,8 @@ async def _redeliver_chunk(
                     reason="exception",
                 )
 
-    # A claim outlives only a successful send. Any other outcome releases
-    # its claim, so the outbox retry can send the pair again.
+    # A claim outlives only a send that succeeded or may have succeeded. Any
+    # other outcome releases its claim, so the outbox retry can send it again.
     await _release_web_push_claims(
         db,
         [
@@ -560,7 +567,10 @@ async def _redeliver_chunk(
             for (notification, subscription), result in zip(
                 send_jobs, results, strict=True
             )
-            if not (isinstance(result, WebPushResult) and result.status == "sent")
+            if not (
+                isinstance(result, WebPushResult)
+                and (result.status == "sent" or result.outcome_unknown)
+            )
         ],
     )
     await _insert_rows(db, NotificationDelivery, delivery_rows)
@@ -855,6 +865,19 @@ async def create_notifications_for_users(
 
             valid_results = [r for r in results if isinstance(r, WebPushResult)]
             await _process_canonical_push_results(valid_results)
+
+            # A send without an answer may have arrived. Claim it, as a
+            # redelivery does, so that the outbox does not send it again.
+            await _claim_web_push_deliveries(
+                db,
+                [
+                    (uuid.UUID(str(notification_id)), uuid.UUID(str(sub.id)))
+                    for (sub, notification_id), result in zip(
+                        send_jobs, results, strict=False
+                    )
+                    if isinstance(result, WebPushResult) and result.outcome_unknown
+                ],
+            )
 
             for (sub, notification_id), result in zip(send_jobs, results, strict=False):
                 attempt_ts = dt.datetime.now(UTC)

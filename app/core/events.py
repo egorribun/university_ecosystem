@@ -944,12 +944,14 @@ class EventBus:
                 if durable and event_type in {
                     MfaEmailDeliveryRequested.EVENT_TYPE,
                     AttachmentCleanupRequested.EVENT_TYPE,
+                    NotificationsRequested.EVENT_TYPE,
                 }:
-                    # SMTP runs in a thread, and a large attachment cleanup
-                    # may require multiple bounded storage operations. Both
-                    # have idempotent durable handlers; cancelling at this
-                    # generic request timer can report failure after external
-                    # work succeeded or starve a large cleanup indefinitely.
+                    # SMTP runs in a thread, a large attachment cleanup may
+                    # require multiple bounded storage operations, and a push
+                    # batch waits for its slowest endpoint. All have idempotent
+                    # durable handlers; cancelling at this generic request timer
+                    # can report failure after external work succeeded, send a
+                    # batch a second time or starve large work indefinitely.
                     # Their own I/O policies govern operation timeouts.
                     logger.warning(
                         _SLOW_EXTERNAL_DELIVERY,
