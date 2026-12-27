@@ -63,3 +63,4 @@ This directory contains architectural decision records (ADRs) for the University
 61. [ADR-061: Per-mutant equivalent registry](ADR-061-per-mutant-equivalent-registry.md)
 62. [ADR-062: Removal of the Spotify integration](ADR-062-remove-spotify-integration.md)
 63. [ADR-063: Login Lockout Keyed on Email and Client Address](ADR-063-login-lockout-email-and-client-address.md) (supersedes ADR-056)
+64. [ADR-064: Signed Head Mark of Each Audit Hash Chain](ADR-064-signed-audit-chain-head.md)

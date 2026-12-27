@@ -793,6 +793,7 @@ Run this clean-up once:
 
 - `AUDIT_LOG_SECRET` signs audit log entries (HMAC-SHA256) and should be distinct from `SECRET_KEY`.
 - `AUDIT_LOG_SECRET` accepts comma-separated keys: the first signs new entries and configured keys verify existing supported signatures. No supported migration is provided for both audit logs and `StoredEvent` chains. Do not retire a key required by retained records until a reviewed migration and verification account for every affected record; do not put a compromised historical key in the serving configuration. See the [MVP master plan](superpowers/plans/MVP_MASTER_PLAN.md) for inventory and legacy-signature limitations.
+- Each hash chain of `stored_events` also keeps a signed mark of its newest record, so that records removed from its end are reported ([ADR-064](adr/ADR-064-signed-audit-chain-head.md)). After the upgrade to revision `202612260001`, run `python -m app.management.audit_chain mark` once in the `migrations` service; checking the chains and keeping checkpoints is described in the [audit chain runbook](runbooks/audit-chain.md).
 
 ## Internal TLS for production Compose
 
