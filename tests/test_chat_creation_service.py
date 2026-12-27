@@ -114,7 +114,7 @@ async def test_create_group_total_counts_creator_and_rejects_two_total_below_min
 
     assert exc.value.status_code == 400
     assert exc.value.detail == translate(
-        "errors.chat.group_too_few_members", locale="en"
+        "errors.chat.group_too_few_members", locale="en", min_members=3
     )
     uow.chats.create_group.assert_not_called()
 
@@ -160,8 +160,34 @@ async def test_create_group_total_counts_creator_and_rejects_101_total_above_max
 
     assert exc.value.status_code == 400
     assert exc.value.detail == translate(
-        "errors.chat.group_too_many_members", locale="en"
+        "errors.chat.group_too_many_members", locale="en", max_members=100
     )
+    uow.chats.create_group.assert_not_called()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("locale", "total", "detail"),
+    [
+        ("ru", 4, "Участников в группе должно быть не менее 5"),
+        ("en", 4, "A group needs at least 5 members"),
+        ("ru", 8, "Участников в группе не может быть более 7"),
+        ("en", 8, "A group cannot exceed 7 members"),
+    ],
+)
+async def test_a_group_size_refusal_names_the_configured_limit(
+    monkeypatch: pytest.MonkeyPatch, locale: str, total: int, detail: str
+) -> None:
+    monkeypatch.setattr(settings, "chat_group_min_members", 5)
+    monkeypatch.setattr(settings, "chat_group_max_members", 7)
+    uow = _mock_uow()
+
+    with pytest.raises(HTTPException) as exc:
+        await _svc(uow).create_group(
+            _mock_user(), "Team", [uuid.uuid4() for _ in range(total - 1)], locale
+        )
+
+    assert (exc.value.status_code, exc.value.detail) == (400, detail)
     uow.chats.create_group.assert_not_called()
 
 
