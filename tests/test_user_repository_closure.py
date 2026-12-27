@@ -6,12 +6,14 @@ from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
+import pyotp
 import pytest
 from pydantic import BaseModel
-from sqlalchemy import select, text
+from sqlalchemy import select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import models
+from app.core import database
 from app.models import (
     ActiveSession,
     DataAccessLog,
@@ -25,6 +27,7 @@ from app.models import (
 from app.models.enums import UserRole
 from app.repositories.user_repository import UserRepository, get_user_repository
 from app.schemas import schemas
+from tests.fixtures.auth.auth_fixtures import create_access_token
 
 _DIGEST = secrets.token_hex(16)
 
@@ -989,3 +992,80 @@ async def test_email_is_taken_only_by_another_account(db_session, user_factory):
     assert await repo.check_email_exists(typed, exclude_user_id=other.id) is True
     assert await repo.check_email_exists(typed, exclude_user_id=str(other.id)) is True
     assert await repo.check_email_exists(typed, exclude_user_id="not-an-id") is False
+
+
+@pytest.mark.asyncio
+async def test_profile_update_still_reports_the_authenticator(
+    async_client, user_factory, db_session
+):
+    """Authentication loads the account without its factors; the row read for the
+    update must not keep that empty list, or Settings shows MFA as switched off."""
+    user = await user_factory()
+    enrollment = models.MfaTotpEnrollment(
+        user_id=user.id,
+        secret=pyotp.random_base32(),
+        label="authenticator",
+        is_active=True,
+        confirmed_at=datetime.now(UTC),
+    )
+    db_session.add(enrollment)
+    await db_session.commit()
+    enrollment_id = enrollment.id
+    token, _session = await create_access_token(str(user.id), db_session)
+
+    response = await async_client.put(
+        "/users/me",
+        json={"about": "Changed"},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert response.status_code == 200
+    assert [item["id"] for item in response.json()["totp_enrollments"]] == [
+        str(enrollment_id)
+    ]
+    async with database.async_session() as other:
+        kept = await other.get(models.MfaTotpEnrollment, enrollment_id)
+        assert kept is not None
+        assert kept.is_active
+
+
+@pytest.mark.asyncio
+async def test_avatar_removal_sees_an_avatar_saved_after_authentication(
+    async_client, user_factory, db_session, monkeypatch
+):
+    """A second request of the same user saves an avatar while this one waits for
+    the row lock: the locked read must work on that value, not on the old one."""
+    user = await user_factory()
+    user_id = user.id
+    token, _session = await create_access_token(str(user_id), db_session)
+    lock = UserRepository.get_orm_for_update_with_relations
+
+    async def lock_after_the_other_request(repository, identity):
+        async with database.async_session() as other:
+            await other.execute(
+                update(models.UserProfile)
+                .where(models.UserProfile.user_id == user_id)
+                .values(avatar_url="/static/avatars/saved-meanwhile.png")
+            )
+            await other.commit()
+        return await lock(repository, identity)
+
+    monkeypatch.setattr(
+        UserRepository,
+        "get_orm_for_update_with_relations",
+        lock_after_the_other_request,
+    )
+
+    response = await async_client.delete(
+        "/users/me/avatar", headers={"Authorization": f"Bearer {token}"}
+    )
+
+    assert response.status_code == 200
+    assert response.json()["avatar_url"] is None
+    async with database.async_session() as other:
+        stored = await other.scalar(
+            select(models.UserProfile.avatar_url).where(
+                models.UserProfile.user_id == user_id
+            )
+        )
+    assert stored is None
