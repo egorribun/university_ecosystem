@@ -380,6 +380,11 @@ class DocsSourceAlignmentTests(unittest.TestCase):
         agents = read(ROOT / "AGENTS.md")
         deploy_en = read(ROOT / "docs/DEPLOY.en.md")
         deploy_ru = read(ROOT / "docs/DEPLOY.md")
+        adr_059 = read(ROOT / "docs/adr/ADR-059-alpine-apk-mirror.md")
+        skill_path = (
+            ".agents/plugins/university-ecosystem/skills/k8s-helm-safe-deploy/SKILL.md"
+        )
+        k8s_skill = read(ROOT / skill_path)
         backend_dockerfile = read(ROOT / "backend.Dockerfile")
         frontend_dockerfile = read(ROOT / "frontend.Dockerfile")
         go_dockerfiles = (
@@ -398,15 +403,26 @@ class DocsSourceAlignmentTests(unittest.TestCase):
             exact_tags[:3],
             (
                 "3.14.8-slim-bookworm",
-                "24.21.0-alpine",
+                "24.24.0-alpine3.24",
                 "1.27.5-alpine3.24",
             ),
         )
         for tag in exact_tags:
             with self.subTest(tag=tag):
                 self.assertIn(tag, agents)
-        self.assertIn("node:24.21.0-alpine", deploy_en)
-        self.assertIn("node:24.21.0-alpine", deploy_ru)
+        self.assertIn("node:24.24.0-alpine3.24", deploy_en)
+        self.assertIn("node:24.24.0-alpine3.24", deploy_ru)
+        self.assertIn("node:24.24.0-alpine3.24", adr_059)
+        self.assertIn("node:24.24.0-alpine3.24", k8s_skill)
+        for doc_name, document in (
+            ("AGENTS.md", agents),
+            ("docs/DEPLOY.en.md", deploy_en),
+            ("docs/DEPLOY.md", deploy_ru),
+            ("docs/adr/ADR-059-alpine-apk-mirror.md", adr_059),
+            (skill_path, k8s_skill),
+        ):
+            with self.subTest(document=doc_name):
+                self.assertNotIn("node:24.21.0-alpine", document)
         self.assertNotIn("digest-pinned `node:24-alpine`", deploy_en)
         self.assertNotIn("закреплённом по digest `node:24-alpine`", deploy_ru)
         self.assertTrue(

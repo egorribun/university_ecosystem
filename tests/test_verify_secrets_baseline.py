@@ -65,6 +65,7 @@ def _cleanup1212_key(path: pathlib.Path) -> str | None:
         **(globals().get("_SHARDCTL_PINS") or {}),
         **(globals().get("_MUTROUNDS_PINS") or {}),
         **(globals().get("_DEPSWEEK_PINS") or {}),
+        **(globals().get("_NODE2424_PINS") or {}),
     }
     if key in sources or key in _CLEANUP1212_RENAMES or key in newer:
         return key
@@ -71708,6 +71709,8 @@ _DEPSWEEK_REVERSALS = {
 
 
 def _depsweek_source_predecessor(path: str, actual: bytes) -> bytes:
+    # The newer Node 24.24.0 layer restores its exact predecessor first.
+    actual = _node2424_source_if_current(path, actual)
     pins = _DEPSWEEK_PINS.get(path)
     if isinstance(actual, _ProjectedDigest) or pins is None:
         return actual
@@ -71727,6 +71730,8 @@ def _depsweek_source_predecessor(path: str, actual: bytes) -> bytes:
 
 
 def _depsweek_source_if_current(path: str, actual: bytes) -> bytes:
+    # The newer Node 24.24.0 layer restores its exact predecessor first.
+    actual = _node2424_source_if_current(path, actual)
     if (
         not isinstance(actual, _ProjectedDigest)
         and path in _DEPSWEEK_PINS
@@ -71738,7 +71743,9 @@ def _depsweek_source_if_current(path: str, actual: bytes) -> bytes:
 
 def test_depsweek_layer_restores_exact_predecessors() -> None:
     for path, (previous, current) in _DEPSWEEK_PINS.items():
-        live = pathlib.Path.read_bytes(_DEPSWEEK_ROOT / path)
+        live = _node2424_source_if_current(
+            path, pathlib.Path.read_bytes(_DEPSWEEK_ROOT / path)
+        )
         assert hashlib.sha256(live).digest() == current
         restored = _depsweek_source_predecessor(path, live)
         assert hashlib.sha256(restored).digest() == previous
@@ -71749,3 +71756,121 @@ def test_depsweek_layer_restores_exact_predecessors() -> None:
             _depsweek_source_predecessor(path, live + b"\n")
     assert _depsweek_source_predecessor("unrelated", b"same") == b"same"
     assert _depsweek_source_if_current("unrelated", b"same") == b"same"
+
+
+# The Node 24.24.0 update moves frontend.Dockerfile from node:24.21.0-alpine to
+# node:24.24.0-alpine3.24. This newest restore-only layer gives every older layer
+# the exact previous bytes. No identity is added: the inventory stays 524/242/27/15.
+def _node2424_literal(spaced: str) -> bytes:
+    return bytes.fromhex(spaced).hex().encode("ascii")
+
+
+# path -> (exact predecessor digest, exact current digest)
+_NODE2424_PINS = {
+    "frontend.Dockerfile": (
+        bytes.fromhex(
+            "7f ff 69 6b 11 a7 19 b9 9b 96 1b d5 94 8e fb 3a"
+            " 8d 19 4c 6f 50 9d 69 c5 ca 34 ec 6f a0 64 4a 44"
+        ),
+        bytes.fromhex(
+            "3d 3f b4 15 e7 08 ea 3b c1 30 d8 cb 36 34 67 eb"
+            " f0 0a 8c 98 2a 3d 0e f1 69 01 86 28 b7 24 b7 da"
+        ),
+    ),
+}
+# path -> ((current fragment, predecessor fragment, exact count), ...)
+_NODE2424_REVERSALS = {
+    "frontend.Dockerfile": (
+        (
+            b"node:24.24.0-alpine3.24@sha256:"
+            + _node2424_literal(
+                "0a 86 78 4c 21 bb eb b1 d9 01 d0 1f cf b0 66 59"
+                " da 58 0c 0d 7e 81 a7 12 d9 3e 4f a2 fb 3a 89 f0"
+            ),
+            b"node:24.21.0-alpine@sha256:"
+            + _node2424_literal(
+                "eb fe 2f 90 46 27 22 a7 a4 de 65 e9 19 90 e9 7f"
+                " e0 d4 01 c7 0e 0e 76 2c 5b 53 30 2f 90 5e c1 c1"
+            ),
+            2,
+        ),
+    ),
+}
+
+
+def _node2424_source_predecessor(path: str, actual: bytes) -> bytes:
+    pins = _NODE2424_PINS.get(path)
+    if isinstance(actual, _ProjectedDigest) or pins is None:
+        return actual
+    previous, current = pins
+    digest = hashlib.sha256(actual).digest()
+    if digest == previous:
+        return actual
+    message = f"conditional disposition source file SHA-256 changed: {path}"
+    assert digest == current, message
+    restored = actual
+    for current_fragment, predecessor_fragment, count in _NODE2424_REVERSALS[path]:
+        assert restored.count(current_fragment) == count, message
+        restored = restored.replace(current_fragment, predecessor_fragment)
+    assert hashlib.sha256(restored).digest() == previous, message
+    return restored
+
+
+def _node2424_source_if_current(path: str, actual: bytes) -> bytes:
+    if (
+        not isinstance(actual, _ProjectedDigest)
+        and path in _NODE2424_PINS
+        and hashlib.sha256(actual).digest() == _NODE2424_PINS[path][1]
+    ):
+        return _node2424_source_predecessor(path, actual)
+    return actual
+
+
+def _node2424_live_bytes(path: str) -> bytes:
+    return (_CLEANUP1212_ROOT / path).read_bytes()
+
+
+@pytest.mark.parametrize("path", sorted(_NODE2424_PINS))
+def test_node2424_layer_restores_exact_predecessors(path: str) -> None:
+    previous, current = _NODE2424_PINS[path]
+    live = _node2424_live_bytes(path)
+    assert hashlib.sha256(live).digest() == current
+    restored = _node2424_source_predecessor(path, live)
+    assert hashlib.sha256(restored).digest() == previous
+    assert _node2424_source_predecessor(path, restored) == restored
+    assert _node2424_source_if_current(path, live) == restored
+    assert _node2424_source_if_current(path, restored) == restored
+    assert _node2424_source_if_current(path, live + b"\n") == live + b"\n"
+    # Every older layer sees the generation below this one.
+    for layer in (
+        _alpine_mirror_source_if_current,
+        _depsweek_source_if_current,
+        _evidenceline_source_if_current,
+        _mutrounds_source_if_current,
+        _nightlyenv_source_if_current,
+        _cleanup1212_source_if_current,
+    ):
+        assert layer(path, live) == layer(path, restored)
+
+
+@pytest.mark.parametrize("path", sorted(_NODE2424_PINS))
+@pytest.mark.parametrize("mutation", ["append", "duplicate", "missing"])
+def test_node2424_projection_rejects_unrecognized_source(
+    path: str, mutation: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    live = _node2424_live_bytes(path)
+    fragment = _NODE2424_REVERSALS[path][0][0]
+    changed = {
+        "append": live + b"\n",
+        "duplicate": live + fragment,
+        "missing": live.replace(fragment, b"", 1),
+    }[mutation]
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _node2424_source_predecessor(path, changed)
+    previous, _current = _NODE2424_PINS[path]
+    # Pin the edited bytes as current so only the later checks decide.
+    monkeypatch.setitem(
+        _NODE2424_PINS, path, (previous, hashlib.sha256(changed).digest())
+    )
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _node2424_source_predecessor(path, changed)

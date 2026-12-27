@@ -74,7 +74,7 @@ A set binds one stage of one Dockerfile to one Alpine branch:
 | --- | --- | --- | --- | --- |
 | `caddy-builder` | `services/caddy/Dockerfile` stage 1 | v3.24 | `golang:1.27.5-alpine3.24` | 2 |
 | `caddy-runtime` | `services/caddy/Dockerfile` stage 2 | v3.23 | `caddy:2.11.7-alpine` | 13 |
-| `frontend-runtime` | `frontend.Dockerfile` stage 6 | v3.24 | `node:24.21.0-alpine` | 7 |
+| `frontend-runtime` | `frontend.Dockerfile` stage 6 | v3.24 | `node:24.24.0-alpine3.24` | 7 |
 
 Every base image is pinned by digest in the manifest, and a test requires it to be
 identical to the stage's `FROM` line. The exact `zlib=1.3.2-r1` pins of both

@@ -7,7 +7,7 @@ ARG TARGETARCH
 ARG WASM_BUILDPLATFORM=linux/amd64
 
 # Stage 1: Base
-FROM node:24.21.0-alpine@sha256:ebfe2f90462722a7a4de65e91990e97fe0d401c70e0e762c5b53302f905ec1c1 AS base
+FROM node:24.24.0-alpine3.24@sha256:0a86784c21bbebb1d901d01fcfb06659da580c0d7e81a712d93e4fa2fb3a89f0 AS base
 WORKDIR /app
 
 # Stage 2: WASM — build the same bytes as the canonical Linux producer.
@@ -176,7 +176,7 @@ RUN --mount=type=cache,target=/root/.npm \
 # thin `scripts/server-prod.mjs` wrapper. Listens on PORT env (default 3000)
 # on 0.0.0.0; Caddy `health_uri` + k8s livenessProbe / readinessProbe hit
 # `/healthz`. Edge routing is owned by `services/caddy/Caddyfile`.
-FROM node:24.21.0-alpine@sha256:ebfe2f90462722a7a4de65e91990e97fe0d401c70e0e762c5b53302f905ec1c1 AS runtime
+FROM node:24.24.0-alpine3.24@sha256:0a86784c21bbebb1d901d01fcfb06659da580c0d7e81a712d93e4fa2fb3a89f0 AS runtime
 
 # CVE-2026-85091: install Alpine's exact backport in the final image.
 # This stage starts from Node directly and does not inherit the build base.
