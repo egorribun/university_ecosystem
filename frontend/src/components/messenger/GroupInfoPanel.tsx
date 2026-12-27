@@ -83,7 +83,7 @@ export const GroupInfoPanel = memo(function GroupInfoPanel({
   const [search, setSearch] = useState("")
   const debouncedSearch = useDebounced(search, "search")
   // A name being typed is lost with the panel, and so is one whose save then fails.
-  const { requestClose, confirmation, asking } = useDiscardConfirmation({
+  const { requestClose, confirmation } = useDiscardConfirmation({
     open,
     dirty:
       nameDraft !== null &&
@@ -111,15 +111,16 @@ export const GroupInfoPanel = memo(function GroupInfoPanel({
     if (!open) return
     const handler = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
-        // Ignore Escape while another trap is above this panel, unless this panel's own discard prompt is open.
-        if (event.defaultPrevented || (trapPausedRef.current && !asking)) return
+        // Ignore Escape while another trap is above this panel. The discard question is
+        // such a trap and answers its own Escape; so is a search opened above it.
+        if (event.defaultPrevented || trapPausedRef.current) return
         event.preventDefault()
         requestClose()
       }
     }
     document.addEventListener("keydown", handler)
     return () => document.removeEventListener("keydown", handler)
-  }, [open, asking, requestClose])
+  }, [open, requestClose])
 
   // Reset transient sub-state when the panel closes.
   useEffect(() => {

@@ -71,7 +71,7 @@ export function NewChatModal({
   const isGroupMode = canCreateGroup && mode === "group"
   // A typed group name or chosen members are lost with the modal, also when the
   // request that carries them then fails; a search is not worth asking about.
-  const { requestClose, confirmation, asking } = useDiscardConfirmation({
+  const { requestClose, confirmation } = useDiscardConfirmation({
     open,
     dirty: groupName.trim() !== "" || selectedUsers.length > 0,
     onClose,
@@ -157,15 +157,16 @@ export function NewChatModal({
     if (!open) return
     const handler = (event: globalThis.KeyboardEvent) => {
       if (event.key === "Escape") {
-        // Ignore Escape while another trap is above this modal, unless this modal's own discard prompt is open.
-        if (event.defaultPrevented || (trapPausedRef.current && !asking)) return
+        // Ignore Escape while another trap is above this modal. The discard question is
+        // such a trap and answers its own Escape; so is a search opened above it.
+        if (event.defaultPrevented || trapPausedRef.current) return
         event.preventDefault()
         requestClose()
       }
     }
     document.addEventListener("keydown", handler)
     return () => document.removeEventListener("keydown", handler)
-  }, [open, asking, requestClose])
+  }, [open, requestClose])
 
   // reset group-create state when the modal closes so the next
   // open starts clean (DM mode, no name, no selection, no stale search).

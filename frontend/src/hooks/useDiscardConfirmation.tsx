@@ -75,5 +75,5 @@ export function useDiscardConfirmation({
     />
   )
 
-  return { requestClose, confirmation, asking }
+  return { requestClose, confirmation }
 }
