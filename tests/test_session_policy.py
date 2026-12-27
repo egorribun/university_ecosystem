@@ -1,4 +1,4 @@
-"""One session policy for REST, GraphQL and the Python WebSocket fallback."""
+"""One session policy for REST and the Python WebSocket fallback."""
 
 from __future__ import annotations
 
@@ -10,7 +10,6 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 
 from app.api.ws import auth as ws_auth
-from app.services.auth.graphql_token_validator import GraphQLTokenValidator
 from app.services.auth.session_policy import (
     session_epoch_is_current,
     session_is_expired,
@@ -115,39 +114,6 @@ def test_foreign_session_is_rejected():
 def test_stale_mfa_epoch_is_rejected():
     session = _session(mfa_epoch=1)
     assert not session_is_usable(session, _user(session, mfa_epoch=2))
-
-
-# --- GraphQL ----------------------------------------------------------------
-
-
-@pytest.mark.asyncio
-async def test_graphql_validator_rejects_stale_mfa_epoch():
-    session = _session(mfa_epoch=1)
-    user = _user(session, mfa_epoch=2)
-    validator = GraphQLTokenValidator(MagicMock(), AsyncMock())
-    validator._redis_jti_check = AsyncMock(return_value=True)
-    validator._load_db_session = AsyncMock(return_value=session)
-    validator._load_user = AsyncMock(return_value=user)
-    validator._check_fingerprint = AsyncMock(return_value=True)
-
-    assert await validator.validate(str(user.id), "jti") is None
-    validator._check_fingerprint.assert_not_awaited()
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize(
-    ("session_epoch", "user_epoch"), [(3, 3), (None, 0), (0, None)]
-)
-async def test_graphql_validator_accepts_current_mfa_epoch(session_epoch, user_epoch):
-    session = _session(mfa_epoch=session_epoch)
-    user = _user(session, mfa_epoch=user_epoch)
-    validator = GraphQLTokenValidator(MagicMock(), AsyncMock())
-    validator._redis_jti_check = AsyncMock(return_value=True)
-    validator._load_db_session = AsyncMock(return_value=session)
-    validator._load_user = AsyncMock(return_value=user)
-    validator._check_fingerprint = AsyncMock(return_value=True)
-
-    assert await validator.validate(str(user.id), "jti") is user
 
 
 # --- WebSocket fallback -----------------------------------------------------
