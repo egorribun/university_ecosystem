@@ -77,6 +77,9 @@ async def test_cleanup_preserves_existing_bypass_rls_and_forwards_retention(
 
     session = AsyncMock()
     session.execute = AsyncMock(side_effect=_execute)
+    session.get_bind = MagicMock()
+    session.get_bind.return_value.dialect.name = "sqlite"
+    session.scalar = AsyncMock(return_value=uuid.uuid4())
     monkeypatch.setattr(settings, "mvp_tenant_id", uuid.uuid4())
     monkeypatch.setattr(settings, "event_image_orphan_retention_hours", 24)
     monkeypatch.setattr(

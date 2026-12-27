@@ -24,9 +24,19 @@ or deleted event images, including genuine orphans. The database event update
 or deletion still completes. Canonical ownership and reference checks remain
 mandatory when the current session already has complete visibility.
 
+## Daily cleanup of abandoned uploads
+
+The daily task over `tmp/event_images/` follows the same boundary. Before it
+deletes anything it requires `row_security_active('events')` to be false and at
+least one visible event. Otherwise it keeps every object, logs
+`event_image_cleanup_refused` with the reason and the number of old candidates,
+and counts `periodic_task_event_image_cleanup_errors_total`. A tenant setting
+such as `MVP_TENANT_ID` does not lift the refusal: rows of another tenant or
+without a tenant stay hidden.
+
 ## Operational consequence
 
-There is no automatic reclamation job for these deferred images. Storage use
+Under the normal runtime roles nothing reclaims these deferred images. Storage use
 can grow after image replacements and event deletion. Do not add an age-only
 bucket lifecycle rule for this prefix: old objects can still have live
 references. A future reclamation process must establish global reference
