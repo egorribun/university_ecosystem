@@ -668,7 +668,10 @@ async def create_notifications_for_users(
     # delivery with at-least-once semantics. Most producers still dispatch
     # directly below and use the outbox for recovery; deduplicated producers
     # leave all network delivery to the worker after their transaction commits.
-    if notification_ids_by_user:  # pragma: no branch - uids is non-empty here
+    # Without Web Push keys there is nothing to deliver: a request queued then
+    # would fail every retry and end in the dead-letter queue. The rows above
+    # are the in-app notification and are written either way.
+    if _push_enabled:
         from app.core.events import NotificationsRequested
         from app.models.domain_events import StoredEvent
 
