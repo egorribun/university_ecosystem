@@ -182,6 +182,13 @@ hooks need their own registration and protocol adapter; see the
 Native Antigravity subagent profiles and project runbook skills live in
 `.agents/plugins/university-ecosystem/` (`agents/*.md` and `skills/*/SKILL.md`).
 
+These hooks run one frontend type check at a time for one user, across all clones
+and worktrees, and start it only while at most 67 % of the memory is used. After
+an edit, a check that cannot start is recorded as not passed and left to the stop
+gate. The stop gate waits at most 25 seconds for it and stays closed when the
+check did not run. A recorded failure is run again at the stop and cleared only
+by a run that passes. Checks on GitHub do not use these hooks.
+
 ## Browser tests
 
 ```powershell

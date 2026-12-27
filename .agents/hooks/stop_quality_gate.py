@@ -27,12 +27,14 @@ if str(current_dir) not in sys.path:
 
 try:
     from .common import (
+        TypeCheckNotStarted,
         find_executable,
         find_repo_root,
         gate_state_lock,
         get_gate_state_path,
         load_gate_state,
         run_process,
+        type_check_slot,
     )
     from .post_tool_linter import (
         ensure_gate_state_initialization_marker,
@@ -41,12 +43,14 @@ try:
     )
 except (ImportError, ValueError):
     from common import (
+        TypeCheckNotStarted,
         find_executable,
         find_repo_root,
         gate_state_lock,
         get_gate_state_path,
         load_gate_state,
         run_process,
+        type_check_slot,
     )
     from post_tool_linter import (
         ensure_gate_state_initialization_marker,
@@ -66,10 +70,14 @@ GO_VET_TOTAL_BUDGET_SECONDS = 95
 GO_VET_MODULE_TIMEOUT_SECONDS = 90
 GO_VET_MIN_START_BUDGET_SECONDS = 1
 
-# .agents/hooks.json stops the Stop hook after 120 seconds. The rest is for the
-# interpreter, the clean-up of a timed-out command and the answer.
-STOP_GATE_DEADLINE_SECONDS = 105
+# .agents/hooks.json stops the Stop hook after 120 seconds. The rest is for git
+# status, the state lock, the clean-up of a timed-out command and the answer.
+STOP_GATE_DEADLINE_SECONDS = 100
 RECHECKABLE_LINTERS = ("tsc", "ruff/py_compile", "gofmt/govet")
+# The type check of the gate is obligatory, so it waits for the slot, but only
+# so long that the compiler still has its time before the deadline.
+TYPE_CHECK_WAIT_SECONDS = 25
+TYPE_CHECK_TIMEOUT_SECONDS = 90
 
 
 def check_python_subsystem(repo_root: Path) -> tuple[bool, str]:
@@ -93,8 +101,14 @@ def check_python_subsystem(repo_root: Path) -> tuple[bool, str]:
     return True, ""
 
 
-def check_frontend_subsystem(repo_root: Path) -> tuple[bool, str]:
-    """Run TypeScript compiler check across frontend."""
+def check_frontend_subsystem(
+    repo_root: Path, *, not_after: float | None = None
+) -> tuple[bool, str]:
+    """Run TypeScript compiler check across frontend.
+
+    A check that did not start or did not finish is never reported as passed.
+    ``not_after`` is the deadline of the gate that asks.
+    """
     frontend_dir = repo_root / "frontend"
     if not frontend_dir.is_dir():
         return False, "Frontend directory is missing or is not a directory."
@@ -108,11 +122,24 @@ def check_frontend_subsystem(repo_root: Path) -> tuple[bool, str]:
         npx_bin = "npx.cmd" if os.name == "nt" else "npx"
         cmd = [npx_bin, "tsc", "--noEmit", "--skipLibCheck"]
 
-    code, stdout, stderr = run_process(
-        cmd,
-        cwd=frontend_dir,
-        timeout=90,
+    if not_after is None:
+        not_after = monotonic() + STOP_GATE_DEADLINE_SECONDS
+    wait_seconds = max(0.0, min(TYPE_CHECK_WAIT_SECONDS, not_after - monotonic()))
+    did_not_run = (
+        "Frontend TypeScript check did NOT run, so nothing is known about the "
+        "frontend and the gate stays closed: {}. Finish again when the other check "
+        "has ended or memory is free."
     )
+    try:
+        with type_check_slot(wait_seconds):
+            timeout = min(TYPE_CHECK_TIMEOUT_SECONDS, int(not_after - monotonic()))
+            if timeout < 1:
+                return False, did_not_run.format("the gate's time budget is used up")
+            code, stdout, stderr = run_process(cmd, cwd=frontend_dir, timeout=timeout)
+    except TypeCheckNotStarted as exc:
+        return False, did_not_run.format(exc)
+    if code == -1:
+        return False, f"Frontend TypeScript check did NOT finish: {stderr.strip()}"
     if code != 0:
         err_msg = stdout.strip() or stderr.strip()
         # Truncate long error output if needed
@@ -422,7 +449,7 @@ def recheck_recorded_failures(repo_root: Path, deadline: float) -> tuple[bool, s
         if entry["linter"] == "tsc":
             # One project-wide run answers for every file.
             if type_check is None:
-                type_check = check_frontend_subsystem(repo_root)
+                type_check = check_frontend_subsystem(repo_root, not_after=deadline)
                 if not type_check[0]:
                     problems.append(type_check[1])
             passed = type_check[0]

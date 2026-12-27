@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import signal
 import subprocess
@@ -43,6 +44,40 @@ GATE_STATE_LOCK_TIMEOUT_SECONDS = 5.0
 GATE_STATE_LOCK_POLL_SECONDS = 0.05
 
 
+def _try_lock(lock_file: Any) -> bool:
+    """Lock an open file without waiting; False while another handle holds it.
+
+    The operating system drops the lock when the owning process ends in any way,
+    so a lock file that is left behind blocks nobody.
+    """
+    try:
+        if os.name == "nt":
+            import msvcrt
+
+            lock_file.seek(0)
+            msvcrt.locking(lock_file.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+
+            fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        return False
+    return True
+
+
+def _unlock(lock_file: Any) -> None:
+    """Release a lock taken by _try_lock."""
+    if os.name == "nt":
+        import msvcrt
+
+        lock_file.seek(0)
+        msvcrt.locking(lock_file.fileno(), msvcrt.LK_UNLCK, 1)
+    else:
+        import fcntl
+
+        fcntl.flock(lock_file.fileno(), fcntl.LOCK_UN)
+
+
 @contextmanager
 def gate_state_lock(state_path: Path) -> Iterator[None]:
     """Acquire the cross-process lock shared by gate-state readers and writers."""
@@ -53,49 +88,118 @@ def gate_state_lock(state_path: Path) -> Iterator[None]:
         raise RuntimeError("Could not open the hook gate state lock.") from exc
 
     with lock_file:
+        lock_file.seek(0, os.SEEK_END)
+        if lock_file.tell() == 0:
+            lock_file.write(b"\0")
+            lock_file.flush()
+
+        deadline = time.monotonic() + GATE_STATE_LOCK_TIMEOUT_SECONDS
+        while not _try_lock(lock_file):
+            if time.monotonic() >= deadline:
+                raise RuntimeError("Timed out acquiring the hook gate state lock.")
+            time.sleep(GATE_STATE_LOCK_POLL_SECONDS)
+        try:
+            yield
+        finally:
+            _unlock(lock_file)
+
+
+# A frontend type check takes a lot of memory. Several agents that each started
+# one after their edits took the developer's computer to 99 %, so only one runs
+# at a time, and it starts only while this share of the memory or less is used.
+TYPE_CHECK_MAX_USED_MEMORY_PERCENT = 67
+TYPE_CHECK_SLOT_POLL_SECONDS = 0.5
+
+
+class TypeCheckNotStarted(RuntimeError):
+    """The type check did not run: the slot is taken or memory is short."""
+
+
+def get_type_check_slot_path() -> Path:
+    """Return the lock file shared by every clone and worktree of one user."""
+    return Path.home() / ".cache" / "university-ecosystem" / "type-check.lock"
+
+
+def _windows_used_memory_percent() -> float:
+    import ctypes
+
+    class MemoryStatus(ctypes.Structure):
+        _fields_ = [("length", ctypes.c_ulong), ("load", ctypes.c_ulong)] + [
+            (f"bytes_{index}", ctypes.c_ulonglong) for index in range(7)
+        ]
+
+    status = MemoryStatus()
+    status.length = ctypes.sizeof(status)
+    if not ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(status)):
+        raise OSError("GlobalMemoryStatusEx failed")
+    return float(status.load)
+
+
+def _linux_used_memory_percent(meminfo: str) -> float:
+    values = dict(re.findall(r"^(\w+):\s+(\d+)", meminfo, re.MULTILINE))
+    return 100 * (1 - int(values["MemAvailable"]) / int(values["MemTotal"]))
+
+
+def _macos_used_memory_percent(vm_stat: str, total_bytes: int) -> float:
+    page_size = int(re.findall(r"page size of (\d+) bytes", vm_stat)[0])
+    pages = dict(re.findall(r"^Pages (\w+):\s+(\d+)\.", vm_stat, re.MULTILINE))
+    available = (int(pages["free"]) + int(pages["inactive"])) * page_size
+    return 100 * (1 - available / total_bytes)
+
+
+def used_memory_percent() -> float | None:
+    """Return the share of physical memory in use, or None when it is unknown.
+
+    Never raises: a system whose memory cannot be read must not break the hook.
+    """
+    try:
         if os.name == "nt":
-            import msvcrt
+            return _windows_used_memory_percent()
+        if sys.platform == "darwin":
+            _, vm_stat, _ = run_process(["vm_stat"], timeout=5)
+            total = os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES")
+            return _macos_used_memory_percent(vm_stat, total)
+        meminfo = Path("/proc/meminfo").read_text(encoding="utf-8")
+        return _linux_used_memory_percent(meminfo)
+    except Exception:
+        return None
 
-            lock_file.seek(0, os.SEEK_END)
-            if lock_file.tell() == 0:
-                lock_file.write(b"\0")
-                lock_file.flush()
 
-            deadline = time.monotonic() + GATE_STATE_LOCK_TIMEOUT_SECONDS
-            while True:
-                lock_file.seek(0)
-                try:
-                    msvcrt.locking(lock_file.fileno(), msvcrt.LK_NBLCK, 1)
+@contextmanager
+def type_check_slot(wait_seconds: float = 0.0) -> Iterator[None]:
+    """Hold the user's one type check slot while enough memory is free.
+
+    Waits at most ``wait_seconds`` for both and then raises TypeCheckNotStarted.
+    Unknown memory does not block: the slot still allows only one check.
+    """
+    deadline = time.monotonic() + wait_seconds
+    try:
+        path = get_type_check_slot_path()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        lock_file = path.open("a+b")
+    except (OSError, RuntimeError) as exc:
+        raise TypeCheckNotStarted(f"the slot file cannot be opened: {exc}") from exc
+
+    with lock_file:
+        while True:
+            if _try_lock(lock_file):
+                used = used_memory_percent()
+                if used is None or used <= TYPE_CHECK_MAX_USED_MEMORY_PERCENT:
                     break
-                except OSError as exc:
-                    if time.monotonic() >= deadline:
-                        raise RuntimeError(
-                            "Timed out acquiring the hook gate state lock."
-                        ) from exc
-                    time.sleep(GATE_STATE_LOCK_POLL_SECONDS)
-            try:
-                yield
-            finally:
-                lock_file.seek(0)
-                msvcrt.locking(lock_file.fileno(), msvcrt.LK_UNLCK, 1)
-        else:
-            import fcntl
-
-            deadline = time.monotonic() + GATE_STATE_LOCK_TIMEOUT_SECONDS
-            while True:
-                try:
-                    fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
-                    break
-                except OSError as exc:
-                    if time.monotonic() >= deadline:
-                        raise RuntimeError(
-                            "Timed out acquiring the hook gate state lock."
-                        ) from exc
-                    time.sleep(GATE_STATE_LOCK_POLL_SECONDS)
-            try:
-                yield
-            finally:
-                fcntl.flock(lock_file.fileno(), fcntl.LOCK_UN)
+                _unlock(lock_file)
+                reason = (
+                    f"memory is short ({used:.0f} % in use, a type check starts "
+                    f"only up to {TYPE_CHECK_MAX_USED_MEMORY_PERCENT} %)"
+                )
+            else:
+                reason = "another type check is running on this computer"
+            if time.monotonic() >= deadline:
+                raise TypeCheckNotStarted(reason)
+            time.sleep(TYPE_CHECK_SLOT_POLL_SECONDS)
+        try:
+            yield
+        finally:
+            _unlock(lock_file)
 
 
 def _validate_gate_state_entry(entry: Any) -> dict[str, Any]:

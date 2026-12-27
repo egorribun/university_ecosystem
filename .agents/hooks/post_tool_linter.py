@@ -2,7 +2,8 @@
 
 Executes language-specific linters and formatters immediately after file edits:
 - Python (.py): uv run ruff check --fix & uv run ruff format
-- TypeScript (.ts/.tsx): npx tsc --noEmit in frontend/
+- TypeScript (.ts/.tsx): npx tsc --noEmit in frontend/, one at a time on the
+  computer; postponed to the stop gate when busy or short of memory
 - Go (.go): gofmt -w & go vet in services/
 
 Always returns an empty dict `{}` on stdout per Antigravity contract.
@@ -23,6 +24,7 @@ if str(current_dir) not in sys.path:
 
 try:
     from .common import (
+        TypeCheckNotStarted,
         find_executable,
         find_repo_root,
         gate_state_lock,
@@ -30,9 +32,11 @@ try:
         get_gate_state_path,
         load_gate_state,
         run_process,
+        type_check_slot,
     )
 except (ImportError, ValueError):
     from common import (
+        TypeCheckNotStarted,
         find_executable,
         find_repo_root,
         gate_state_lock,
@@ -40,6 +44,7 @@ except (ImportError, ValueError):
         get_gate_state_path,
         load_gate_state,
         run_process,
+        type_check_slot,
     )
 
 GATE_STATE_HISTORY_LIMIT = 50
@@ -254,11 +259,16 @@ def check_typescript(file_path: Path, repo_root: Path) -> tuple[bool, str]:
         npx_bin = "npx.cmd" if os.name == "nt" else "npx"
         cmd = [npx_bin, "tsc", "--noEmit", "--skipLibCheck"]
 
-    code, stdout, stderr = run_process(
-        cmd,
-        cwd=frontend_dir,
-        timeout=90,
-    )
+    try:
+        # No waiting after an edit: a postponed check is recorded as not passing,
+        # and the stop gate runs it.
+        with type_check_slot():
+            code, stdout, stderr = run_process(cmd, cwd=frontend_dir, timeout=90)
+    except TypeCheckNotStarted as exc:
+        return (
+            False,
+            f"TypeScript check postponed after this edit: {exc}. It has not run.",
+        )
     if code == -1:
         return (
             False,
