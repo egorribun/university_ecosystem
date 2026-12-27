@@ -88,10 +88,12 @@ async def _session(url: sa.URL, **settings: str) -> AsyncIterator[AsyncSession]:
 
 
 @pytest.mark.asyncio
-async def test_the_job_loads_no_more_rows_than_it_lists_uploads(
+async def test_the_job_loads_each_name_once_however_many_rows_hold_it(
     rls_schema: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     in_metadata, in_payload, orphan = _name(), _name("png"), _name("webp")
+    # Still written in old events although the upload itself is long gone.
+    gone = _name()
     event_id = uuid.uuid4()
     add = sa.text(
         "INSERT INTO stored_events "
@@ -118,6 +120,7 @@ async def test_the_job_loads_no_more_rows_than_it_lists_uploads(
                 (None, None, _UNRELATED_EVENTS),
                 # One upload named by many rows is still loaded once.
                 (None, in_metadata, 500),
+                (None, gone, 500),
                 (f"/api/v1/img/{EVENT_IMAGE_PREFIX}{in_payload}", None, 1),
             ):
                 connection.execute(
@@ -130,14 +133,14 @@ async def test_the_job_loads_no_more_rows_than_it_lists_uploads(
 
             async def counted(*args: Any, **kwargs: Any) -> Any:
                 rows = (await execute(*args, **kwargs)).freeze()
-                loaded.extend(rows.data)
+                loaded.extend(rows().scalars())
                 return rows()
 
             monkeypatch.setattr(session, "execute", counted)
             assert await cleanup_orphan_event_images(db=session, backend=uploads) == 1
 
         assert uploads.deleted == [orphan]
-        assert len(loaded) <= len(uploads.objects)
+        assert sorted(loaded) == sorted([in_metadata, in_payload, gone])
     finally:
         with admin.begin() as connection:
             connection.exec_driver_sql(
@@ -145,6 +148,38 @@ async def test_the_job_loads_no_more_rows_than_it_lists_uploads(
             )
             connection.execute(
                 sa.text("DELETE FROM events WHERE id = :id"), {"id": event_id}
+            )
+        admin.dispose()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("count", [5000, 20000])
+async def test_the_search_stands_many_uploads(
+    rls_schema: SimpleNamespace, count: int
+) -> None:
+    # The server has its default planner settings, which read the many tables with
+    # parallel workers, and Docker's default 64 MB of shared memory for them.
+    names = [_name() for _ in range(count)]
+    news_id = uuid.uuid4()
+    admin = _engine(rls_schema.admin)
+    try:
+        with admin.begin() as connection:
+            connection.execute(
+                sa.text(
+                    "INSERT INTO news (id, title, content, tenant_id) "
+                    "VALUES (:id, 'many', :content, :tenant)"
+                ),
+                {"id": news_id, "content": names[-1], "tenant": _TENANT_A},
+            )
+        async with _session(rls_schema.admin) as session:
+            unused = await find_unreferenced_event_images(
+                session, _Uploads(names), cutoff=datetime.now(UTC), limit=count
+            )
+        assert len(unused) == count - 1
+    finally:
+        with admin.begin() as connection:
+            connection.execute(
+                sa.text("DELETE FROM news WHERE id = :id"), {"id": news_id}
             )
         admin.dispose()
 

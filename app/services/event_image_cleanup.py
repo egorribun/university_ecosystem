@@ -19,13 +19,10 @@ from functools import lru_cache
 from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import (
-    ARRAY,
     JSON,
     Enum,
     String,
     Text,
-    any_,
-    bindparam,
     cast,
     func,
     literal,
@@ -52,7 +49,7 @@ from app.models import Event
 from app.utils.files import _get_storage_backend
 
 if TYPE_CHECKING:
-    from sqlalchemy import Column, Executable, MetaData, Table
+    from sqlalchemy import Column, MetaData, Table
     from sqlalchemy.sql.elements import ColumnElement
 
     from app.core.protocols import AsyncDatabaseSession as AsyncSession
@@ -240,18 +237,11 @@ async def _without_references(
                     text.like(_NAME_OUTLINE, escape="/")
                 )
             )
-    everything = union_all(*selects)
-    query: Executable = everything
-    if postgresql:
-        # The database cuts the names out itself and answers with each listed one
-        # at most once: what is loaded never outgrows the list of uploads.
-        references = everything.subquery()
-        listed = any_(bindparam("names", names, type_=ARRAY(Text)))
-        query = (
-            select(references.c.reference)
-            .where(references.c.reference == listed)
-            .distinct()
-        )
+    references = union_all(*selects).subquery()
+    # Each value once, however many rows repeat it. The names are compared here:
+    # a list of them in the statement goes into every branch, and a parallel plan
+    # then outgrows the database's shared memory.
+    query = select(references.c.reference).distinct()
     mentioned: set[str] = set()
     for value in (await db.execute(query)).scalars():
         mentioned.update(_EVENT_IMAGE_NAME.findall(value))

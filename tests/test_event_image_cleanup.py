@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import re
 import uuid
 from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -557,3 +559,77 @@ def test_postgresql_tables_without_a_model_are_searched_too() -> None:
 
     assert {"vector_chunks.content", "vector_chunks.payload"} <= retained
     assert _names(event_image_cleanup._reference_tables("sqlite")) == SEARCHED
+
+
+def _regexp_matches(text: str, pattern: str, flags: str) -> str:
+    """PostgreSQL's function as far as a scalar can: all matches only with "g"."""
+    found = re.findall(pattern, text)
+    return " ".join(found if flags == "g" else found[:1])
+
+
+class _SqliteAsPostgresql:
+    """Runs the PostgreSQL form of the search and records what it loads."""
+
+    def __init__(self, db: AsyncSession) -> None:
+        self._db = db
+        self.loaded: list[str] = []
+
+    def get_bind(self) -> SimpleNamespace:
+        return SimpleNamespace(dialect=SimpleNamespace(name="postgresql"))
+
+    async def execute(self, statement: sa.Executable) -> sa.Result:
+        frozen = (await self._db.execute(statement)).freeze()
+        self.loaded.extend(frozen().scalars())
+        return frozen()
+
+
+@pytest.mark.asyncio
+async def test_the_postgresql_search_loads_names_only_and_each_once(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    tables = event_image_cleanup._reference_tables("sqlite")
+    monkeypatch.setattr(event_image_cleanup, "_reference_tables", lambda _: tables)
+    keys = [_key(), _key("png"), _key("webp"), _key()]
+    first, second, repeated, orphan = keys
+    deleted_before = _key()
+    names = [key.removeprefix(EVENT_IMAGE_PREFIX) for key in keys]
+    engine = create_async_engine("sqlite+aiosqlite://", poolclass=sa.pool.StaticPool)
+    try:
+        await create_sqlite_schema(engine)
+        async with AsyncSession(engine) as db:
+            raw = await (await db.connection()).get_raw_connection()
+            await raw.driver_connection.create_function(
+                "regexp_matches", 3, _regexp_matches
+            )
+            await raw.driver_connection.create_function("unnest", 1, str)
+            db.add_all(
+                News(title="News", content=content)
+                for content in (
+                    f"![a](/{first}) ![b](/{second.upper()})",
+                    f"/static/{repeated}",
+                    f"/static/{repeated}",
+                    f"/static/{deleted_before}",
+                    '{"event_id": "a stored event, no upload"}',
+                )
+            )
+            await db.flush()
+            session = _SqliteAsPostgresql(db)
+
+            unused = await find_unreferenced_event_images(
+                session,
+                _Backend([StoredObject(key, OLD) for key in keys]),
+                cutoff=NOW,
+                limit=10,
+            )
+    finally:
+        await engine.dispose()
+
+    assert [stored.key for stored in unused] == [orphan]
+    # Names, not the texts around them; also one whose upload is gone already.
+    assert sorted(session.loaded) == sorted(
+        [
+            f"{names[0]} {names[1]}",
+            names[2],
+            deleted_before.removeprefix(EVENT_IMAGE_PREFIX),
+        ]
+    )
