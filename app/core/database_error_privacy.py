@@ -19,6 +19,7 @@ import errno
 import re
 import socket
 import ssl
+import sys
 from typing import Any
 
 from sqlalchemy.exc import StatementError
@@ -116,6 +117,13 @@ def database_error_text(error: BaseException) -> str | None:
         or any(is_database_type(base.__module__) for base in kind.__mro__)
     ):
         return None
+    try:
+        return _describe(error)
+    except Exception:  # RZ-22-01-JUSTIFIED: fail-closed privacy fallback; an error that cannot be read must neither replace itself nor break the line that reports it
+        return f"{kind.__name__}: fields unreadable"
+
+
+def _describe(error: BaseException) -> str:
     original = getattr(error, "orig", None) or error
     driver = original.__cause__ or original
     sources = (original, driver, getattr(original, "diag", None))
@@ -153,9 +161,11 @@ def database_error_texts(error: BaseException) -> list[str]:
         described = database_error_text(item)
         if described is not None:
             found[described] = None
-        pending += [item.__cause__, item.__context__]
-        if isinstance(item, BaseExceptionGroup):
-            pending += item.exceptions
+        # The descriptors of the base classes: no hook of the exception runs.
+        for link in ("__cause__", "__context__"):
+            pending.append(BaseException.__dict__[link].__get__(item))
+        if issubclass(type(item), BaseExceptionGroup):
+            pending += BaseExceptionGroup.__dict__["exceptions"].__get__(item)
     return list(found)
 
 
@@ -171,6 +181,25 @@ def safe_error_text(error: BaseException) -> str:
     text = hide_database_values(str(error))
     wrapped = database_error_texts(error)
     return f"{'; '.join(wrapped)} | {text}" if wrapped else text
+
+
+def database_error_fields(error: BaseException | None) -> dict[str, str]:
+    """The log field of the database errors in ``error``; empty without any."""
+    described = [] if error is None else database_error_texts(error)
+    return {"database_error": "; ".join(described)} if described else {}
+
+
+def add_database_error(
+    logger: Any, method_name: str, event_dict: dict[str, Any]
+) -> dict[str, Any]:
+    """Log processor: name the database error that is being handled.
+
+    A call that passes the text of the error shows only its class, so every line
+    written while such an error is handled gets its value-free fields.
+    """
+    for name, value in database_error_fields(sys.exception()).items():
+        event_dict.setdefault(name, value)
+    return event_dict
 
 
 def _copy_without_values(value: Any, copies: dict[int, Any]) -> Any:
