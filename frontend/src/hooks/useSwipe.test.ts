@@ -28,7 +28,8 @@ afterEach(() => {
 })
 
 function pointerEvent(x: number, y: number, pointerId = 1): PointerEvent {
-  return { clientX: x, clientY: y, pointerId } as unknown as PointerEvent
+  const nativeEvent = { composedPath: () => [] }
+  return { clientX: x, clientY: y, pointerId, nativeEvent } as unknown as PointerEvent
 }
 
 describe("useSwipe — basic detection", () => {

@@ -575,3 +575,31 @@ def test_base_compose_declares_every_upstream_referenced_by_mounted_caddyfile(
         assert caddy_networks & _network_names(services[upstream]), (
             f"caddy shares no network with upstream {upstream!r}"
         )
+
+
+@pytest.mark.parametrize(
+    "files",
+    [
+        pytest.param(
+            (BASE_COMPOSE.name, "docker-compose.infra.yml"), id="infra-overlay"
+        ),
+        pytest.param(
+            (
+                BASE_COMPOSE.name,
+                "docker-compose.infra.yml",
+                "docker-compose.go.yml",
+                "docker-compose.ci-loadtest.yml",
+            ),
+            id="ci-development-stack",
+        ),
+    ],
+)
+def test_outbox_worker_reaches_the_search_index_it_feeds(
+    tmp_path: Path, files: tuple[str, ...]
+) -> None:
+    """The outbox worker runs the indexer; a failed index write is only logged."""
+    services = _rendered(tmp_path, "network-review", *files)["services"]
+
+    assert _effective_network_names(
+        services, "outbox-worker"
+    ) & _effective_network_names(services, "elasticsearch")

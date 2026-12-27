@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/url"
 	"reflect"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -495,6 +496,50 @@ func TestHideEncodedSearchTextReadsAnEqualsSignAsSent(t *testing.T) {
 	} {
 		if got := HideEncodedSearchText(sent); got != want {
 			t.Errorf("HideEncodedSearchText(%q) = %q, want %q", sent, got, want)
+		}
+	}
+}
+
+func TestPanicSummaryNamesAPanicWithoutItsWords(t *testing.T) {
+	typeAssertionFault := func() (recovered any) {
+		defer func() { recovered = recover() }()
+		var value any = 1
+		_ = value.(string)
+		return nil
+	}()
+	boundsFault := func() (recovered any) {
+		defer func() { recovered = recover() }()
+		items := []int{1}
+		index := 1
+		_ = items[index]
+		return nil
+	}()
+
+	for _, test := range []struct {
+		recovered any
+		want      string
+	}{
+		{nil, "<nil>"},
+		{(*runtime.TypeAssertionError)(nil), "*runtime.TypeAssertionError"},
+		{"cannot read the words", "string"},
+		{errors.New("cannot read the words"), "*errors.errorString"},
+		{typeAssertionFault, "interface conversion: interface {} is int, not string"},
+		{boundsFault, "runtime error: index out of range [1] with length 1"},
+	} {
+		if got := PanicSummary(test.recovered); got != test.want {
+			t.Errorf("PanicSummary(%T) = %q, want %q", test.recovered, got, test.want)
+		}
+	}
+}
+
+// A signature or a capability in an address opens what it was made for, so it
+// is hidden like a token.
+func TestRedactQueryHidesSignaturesAndCapabilities(t *testing.T) {
+	for _, name := range []string{
+		"signature", "sig", "capability", "X-Amz-Signature", "X-Amz-Credential", "X-Goog-Signature",
+	} {
+		if got, want := RedactQuery(name+"=zz&page=2"), name+"=[REDACTED]&page=2"; got != want {
+			t.Errorf("RedactQuery = %q, want %q", got, want)
 		}
 	}
 }

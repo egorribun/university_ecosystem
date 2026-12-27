@@ -61,7 +61,7 @@ func TestLoad_ReturnsDefaultValues(t *testing.T) {
 	assert.Equal(t, defaultJWKSRefreshIntervalSeconds, cfg.JWKSRefreshInterval)
 	assert.Equal(t, "primary", cfg.JWTActiveKID)
 	assert.Empty(t, cfg.RevocationRedisURL)
-	assert.Equal(t, 16, cfg.MaxConcurrentActivities)
+	assert.Equal(t, 1, cfg.MaxConcurrentActivities)
 }
 
 // Use FP_ prefix — SetEnvPrefix("FP") in Load() requires it.

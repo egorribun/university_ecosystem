@@ -33,6 +33,7 @@ const meta: Meta<typeof EventEditDialog> = {
   args: {
     open: true,
     draft: DRAFT,
+    openedDraft: DRAFT,
     setDraft: () => {},
     onSave: () => {},
     onClose: () => {},

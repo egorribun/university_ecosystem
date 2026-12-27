@@ -157,9 +157,12 @@ def generate_schedule_ics(
             start_local = _resolve_campus_occurrence(
                 lesson_date, start_time, campus_timezone
             )
-            end_local = _resolve_campus_occurrence(
-                lesson_date, end_time, campus_timezone
+            end_date = (
+                lesson_date + timedelta(days=1)
+                if end_time <= start_time
+                else lesson_date
             )
+            end_local = _resolve_campus_occurrence(end_date, end_time, campus_timezone)
             if start_local is None or end_local is None:
                 continue
             start_dt = start_local.astimezone(UTC)

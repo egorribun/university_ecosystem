@@ -308,6 +308,7 @@ async def disable_totp(
     *,
     user: User,
     enrollment_id: UUID | None = None,
+    device_session_id: UUID | None = None,
 ) -> tuple[int, list[MfaSessionRevocation]]:
     locked_user = (
         await db.execute(select(User).where(User.id == user.id).with_for_update())
@@ -332,6 +333,7 @@ async def disable_totp(
         pending = await collect_mfa_session_revocations(
             db,
             user_id=user.id,
+            device_session_id=device_session_id,
         )
     await db.flush()
     return count, pending

@@ -12,17 +12,14 @@ from uuid import UUID
 
 import pytest
 from sqlalchemy import delete, event
-from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.ext.compiler import compiles, deregister
 from sqlalchemy.sql.elements import BinaryExpression
 
 from app.core.config import settings
-from app.models import Event, News
+from app.models import Event
 from app.repositories.event_repository import EventRepository
-from app.repositories.news_repository import NewsRepository
 from app.repositories.unit_of_work import uow_from_session
 from app.services.event_service import EventService
-from app.services.news_service import NewsService
 from app.utils.pagination import encode_datetime_cursor
 
 
@@ -58,33 +55,20 @@ async def ranked_database(db_session):
         deregister(BinaryExpression)
 
 
-async def _seed(db, user, kind):
+async def _seed(db, user):
     now = datetime.now(UTC)
     dates = [now + timedelta(days=i) for i in [3, 3, 2, 4, 1, 1]]
-    scores = (
-        ["3", "3", "2", "1", "0", "0"]
-        if kind == "event"
-        else ["0.1", "0.1", "0.2", "0.3", None, None]
-    )
+    scores = ["3", "3", "2", "1", "0", "0"]
     records = []
     for position, (date, score) in enumerate(zip(dates, scores, strict=True), 1):
-        if kind == "event":
-            row = Event(
-                id=UUID(int=(0xA << 124) + position),
-                title=f"Result {position}",
-                search_vector=score,
-                starts_at=date,
-                ends_at=date + timedelta(hours=1),
-                created_by=user.id,
-            )
-        else:
-            row = News(
-                id=UUID(int=(0xA << 124) + position),
-                title=f"Result {position}",
-                content="Content",
-                created_at=date,
-                embedding=score,
-            )
+        row = Event(
+            id=UUID(int=(0xA << 124) + position),
+            title=f"Result {position}",
+            search_vector=score,
+            starts_at=date,
+            ends_at=date + timedelta(hours=1),
+            created_by=user.id,
+        )
         db.add(row)
         records.append(row)
     await db.commit()
@@ -92,66 +76,46 @@ async def _seed(db, user, kind):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("kind", ["event", "news"])
 @pytest.mark.parametrize("delete_anchor", [False, True])
 async def test_ranked_pages_cover_every_result_once(
-    ranked_database, user_factory, monkeypatch, kind, delete_anchor
+    ranked_database, user_factory, monkeypatch, delete_anchor
 ):
     user = await user_factory()
-    records = await _seed(ranked_database, user, kind)
-    monkeypatch.setattr(settings, "semantic_search_enabled", kind == "news")
+    records = await _seed(ranked_database, user)
+    monkeypatch.setattr(settings, "semantic_search_enabled", False)
     vector = AsyncMock()
     vector.get_embedding.return_value = [1.0, 0.0]
-    uow = uow_from_session(ranked_database)
-    service = EventService(uow, vector) if kind == "event" else NewsService(uow, vector)
-    fetch = service.get_events if kind == "event" else service.list_news
+    service = EventService(uow_from_session(ranked_database), vector)
     ids = []
     cursor = None
     for page_index in range(7):
-        page = await fetch(search="query", limit=1, cursor=cursor)
+        page = await service.get_events(search="query", limit=1, cursor=cursor)
         ids.extend(item.id for item in page.items)
         if page_index == 0 and delete_anchor:
             await ranked_database.execute(
-                delete(Event if kind == "event" else News).where(
-                    (Event if kind == "event" else News).id == page.items[0].id
-                )
+                delete(Event).where(Event.id == page.items[0].id)
             )
             await ranked_database.commit()
         if not page.has_more:
             break
         assert page.next_cursor != cursor
         cursor = page.next_cursor
-    expected = [row.id for row in records]
-    if kind == "news":
-        expected[:2] = reversed(expected[:2])  # descending UUID tie-breaker
-        expected[-2:] = reversed(expected[-2:])
-    assert ids == expected
+    assert ids == [row.id for row in records]
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("kind", ["event", "news"])
 async def test_legacy_datetime_cursor_resolves_relevance_anchor(
-    ranked_database, user_factory, monkeypatch, kind
+    ranked_database, user_factory, monkeypatch
 ):
     user = await user_factory()
-    records = await _seed(ranked_database, user, kind)
-    monkeypatch.setattr(settings, "semantic_search_enabled", kind == "news")
+    records = await _seed(ranked_database, user)
+    monkeypatch.setattr(settings, "semantic_search_enabled", False)
     vector = AsyncMock()
     vector.get_embedding.return_value = [1.0, 0.0]
-    uow = uow_from_session(ranked_database)
-    service = EventService(uow, vector) if kind == "event" else NewsService(uow, vector)
-    fetch = service.get_events if kind == "event" else service.list_news
-    anchor = records[0] if kind == "event" else records[1]
-    cursor = encode_datetime_cursor(
-        anchor.starts_at if kind == "event" else anchor.created_at, str(anchor.id)
-    )
-    page = await fetch(search="query", limit=10, cursor=cursor)
-    expected = (
-        [row.id for row in records[1:]]
-        if kind == "event"
-        else [records[0].id, records[2].id, records[3].id, records[5].id, records[4].id]
-    )
-    assert [item.id for item in page.items] == expected
+    service = EventService(uow_from_session(ranked_database), vector)
+    cursor = encode_datetime_cursor(records[0].starts_at, str(records[0].id))
+    page = await service.get_events(search="query", limit=10, cursor=cursor)
+    assert [item.id for item in page.items] == [row.id for row in records[1:]]
 
 
 @pytest.mark.asyncio
@@ -159,7 +123,7 @@ async def test_legacy_event_cursor_uses_the_matching_unique_rank_anchor(
     ranked_database, user_factory, monkeypatch
 ):
     user = await user_factory()
-    records = await _seed(ranked_database, user, "event")
+    records = await _seed(ranked_database, user)
     monkeypatch.setattr(settings, "semantic_search_enabled", False)
     vector = AsyncMock()
     vector.get_embedding.return_value = [1.0, 0.0]
@@ -346,18 +310,13 @@ def test_ranked_cursor_rejects_invalid_values(cursor):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("kind", ["event", "news"])
-async def test_missing_legacy_anchor_has_no_next_page(
-    ranked_database, monkeypatch, kind
-):
+async def test_missing_legacy_anchor_has_no_next_page(ranked_database, monkeypatch):
     monkeypatch.setattr(settings, "semantic_search_enabled", True)
     vector = AsyncMock()
     vector.get_embedding.return_value = [1.0, 0.0]
-    uow = uow_from_session(ranked_database)
-    service = EventService(uow, vector) if kind == "event" else NewsService(uow, vector)
-    fetch = service.get_events if kind == "event" else service.list_news
+    service = EventService(uow_from_session(ranked_database), vector)
     cursor = encode_datetime_cursor(datetime.now(UTC), str(UUID(int=42)))
-    result = await fetch(search="query", cursor=cursor)
+    result = await service.get_events(search="query", cursor=cursor)
     assert result.items == []
     assert not result.has_more
 
@@ -367,7 +326,7 @@ async def test_hybrid_rank_retains_full_text_rows_without_embeddings(
     ranked_database, user_factory, monkeypatch
 ):
     user = await user_factory()
-    records = await _seed(ranked_database, user, "event")
+    records = await _seed(ranked_database, user)
     monkeypatch.setattr(settings, "semantic_search_enabled", True)
     vector = AsyncMock()
     vector.get_embedding.return_value = [1.0, 0.0]
@@ -390,21 +349,19 @@ def test_ranked_cursor_never_encodes_nonfinite_score(score):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("kind", ["event", "news"])
-async def test_native_query_binds_pgvector_nan_as_postgresql_float(monkeypatch, kind):
+async def test_native_query_binds_pgvector_nan_as_postgresql_float(monkeypatch):
     from unittest.mock import MagicMock
 
     from app.repositories.event_repository import EventRepository
-    from app.repositories.news_repository import NewsRepository
 
     monkeypatch.setattr(settings, "semantic_search_enabled", True)
     db = AsyncMock()
     result = MagicMock()
     result.all.return_value = []
     db.execute.return_value = result
-    repo = EventRepository(db) if kind == "event" else NewsRepository(db)
-    fetch = repo.search_events if kind == "event" else repo.list_news
-    await fetch(search_query="query", query_embedding=[1.0] * 1536)
+    await EventRepository(db).search_events(
+        search_query="query", query_embedding=[1.0] * 1536
+    )
     statement = db.execute.call_args.args[0]
     from sqlalchemy.dialects.postgresql import asyncpg
 
@@ -414,45 +371,6 @@ async def test_native_query_binds_pgvector_nan_as_postgresql_float(monkeypatch, 
     assert normalization is not None, str(compiled)
     parameter_name = compiled.positiontup[int(normalization.group(1)) - 1]
     assert math.isnan(compiled.params[parameter_name])
-
-
-@pytest.mark.asyncio
-async def test_ranked_news_cursor_uses_same_order_for_tied_scores(
-    ranked_database: AsyncSession, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    now = datetime.now(UTC).replace(microsecond=0)
-    older = News(
-        id=UUID(int=(0xA << 124) + 2),
-        title="Older tied result",
-        content="Content",
-        created_at=now - timedelta(days=2),
-        embedding="0.1",
-    )
-    newer = News(
-        id=UUID(int=(0xA << 124) + 1),
-        title="Newer tied result",
-        content="Content",
-        created_at=now - timedelta(days=1),
-        embedding="0.1",
-    )
-    ranked_database.add_all([older, newer])
-    await ranked_database.commit()
-    monkeypatch.setattr(settings, "semantic_search_enabled", True)
-    vector = AsyncMock()
-    vector.get_embedding.return_value = [1.0, 0.0]
-    service = NewsService(uow_from_session(ranked_database), vector)
-
-    ids = []
-    cursor = None
-    for _ in range(3):
-        page = await service.list_news(search="query", limit=1, cursor=cursor)
-        ids.extend(item.id for item in page.items)
-        if not page.has_more:
-            break
-        assert page.next_cursor != cursor
-        cursor = page.next_cursor
-
-    assert ids == [newer.id, older.id]
 
 
 _RANK_NOW = datetime(2026, 10, 17, 12, tzinfo=UTC)
@@ -602,60 +520,3 @@ async def test_equal_relevance_is_ordered_by_start_then_id(
     )
 
     assert [row.event.id for row in rows] == [_rank_uid(n) for n in (30, 10, 20)]
-
-
-# (id, publication hour, embedding distance)
-_NEWS_ROWS = [
-    (1, 1, "0.3"),
-    (2, 5, "0.2"),
-    (3, 4, "0.5"),
-    (4, 2, None),
-    (5, 3, None),
-    (6, 6, "0.3"),
-]
-_BY_DISTANCE = [(2, 0.2), (6, 0.3), (1, 0.3), (3, 0.5), (5, None), (4, None)]
-
-
-async def _add_ranked_news(db):
-    for number, hours, embedding in _NEWS_ROWS:
-        db.add(
-            News(
-                id=_rank_uid(number),
-                title="rust",
-                content="Body",
-                created_at=_RANK_NOW + timedelta(hours=hours),
-                embedding=embedding,
-            )
-        )
-        await db.flush()
-
-
-@pytest.mark.parametrize("page_size", [1, 2, 6])
-@pytest.mark.parametrize("carry_distance", [True, False])
-async def test_news_relevance_pages_cover_every_item_once(
-    strict_ranked_database, monkeypatch, page_size, carry_distance
-):
-    await _add_ranked_news(strict_ranked_database)
-    monkeypatch.setattr(settings, "semantic_search_enabled", True)
-    repo = NewsRepository(strict_ranked_database)
-
-    seen = []
-    cursor = None
-    for _ in range(len(_BY_DISTANCE) + 1):
-        page = await repo.list_news(
-            search_query="rust",
-            query_embedding=[1.0, 0.0],
-            limit=page_size,
-            cursor=cursor,
-        )
-        if not page:
-            break
-        assert all(row.ranked for row in page)
-        seen.extend((row.news.id, row.distance) for row in page)
-        last = page[-1]
-        hours = next(h for n, h, _ in _NEWS_ROWS if _rank_uid(n) == last.news.id)
-        cursor = (_RANK_NOW + timedelta(hours=hours), str(last.news.id))
-        if carry_distance:
-            cursor = (*cursor, last.distance)
-
-    assert seen == [(_rank_uid(n), distance) for n, distance in _BY_DISTANCE]

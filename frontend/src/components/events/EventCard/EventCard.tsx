@@ -62,11 +62,13 @@ const EventCardComponent: FC<EventCardProps> = (props) => {
     confirmDeleteOpen,
     setConfirmDeleteOpen,
     editData,
+    openedData,
     setEditData,
     newImage,
     setNewImage,
     imageLoading,
     previewUrl,
+    editConflict,
     registration,
     handleEdit,
     handleDelete,
@@ -97,7 +99,8 @@ const EventCardComponent: FC<EventCardProps> = (props) => {
         category={category}
         editOpen={editOpen}
         confirmDeleteOpen={confirmDeleteOpen}
-        editData={editData as Record<string, unknown>}
+        openedDraft={openedData}
+        editConflict={editConflict}
         menuAnchor={menuAnchor}
         setMenuAnchor={setMenuAnchor}
         menuId={menuId}
@@ -107,8 +110,8 @@ const EventCardComponent: FC<EventCardProps> = (props) => {
         onDeleteClose={() => setConfirmDeleteOpen(false)}
         onDeleteConfirm={handleDelete}
         onEditSave={handleEdit}
-        editDraft={editData as Record<string, unknown>}
-        setEditDraft={setEditData as (d: Record<string, unknown>) => void}
+        editDraft={editData}
+        setEditDraft={setEditData}
         imageLoading={imageLoading}
         newImage={newImage}
         setNewImage={setNewImage}
@@ -135,6 +138,7 @@ const areEventCardPropsEqual = (prev: EventCardProps, next: EventCardProps) =>
   prev.location === next.location &&
   prev.location_en === next.location_en &&
   prev.image_url === next.image_url &&
+  prev.version === next.version &&
   prev.starts_at === next.starts_at &&
   prev.ends_at === next.ends_at &&
   prev.is_registered === next.is_registered &&

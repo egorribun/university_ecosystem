@@ -340,6 +340,8 @@ func TestResubscribeChatAndNotificationsDisablesReplayForARecreatedStream(t *tes
 	require.NoError(t, h.resubscribeChatAndNotifications(context.Background()))
 
 	assert.False(t, h.chatReplayAvailable.Load(), "resume positions of a recreated stream are meaningless")
+	assert.True(t, h.chatReplayPermanentlyDisabled.Load())
+	assert.Equal(t, created.Add(time.Hour).UTC().Format(time.RFC3339Nano), h.currentChatStreamIncarnation())
 }
 
 func TestResubscribeChatAndNotificationsFailureModes(t *testing.T) {

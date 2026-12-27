@@ -186,7 +186,7 @@ async def test_news_comment_ownership_or_authoritative_admin(
     )
     uow = AsyncMock()
     uow.news = repo
-    service = NewsService(uow, AsyncMock())
+    service = NewsService(uow)
     checker = SimpleNamespace(
         check_admin=AsyncMock(
             return_value=allowed,

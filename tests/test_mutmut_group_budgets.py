@@ -6,7 +6,9 @@ from pathlib import Path
 
 import pytest
 
+from scripts.mutmut_shard_budget import calculate_shard_budget
 from scripts.mutmut_shard_matrix import build_execution_groups_matrix
+from scripts.plan_mutmut_shards import MutantEstimate, plan_mutant_shards_with_budget
 from scripts.validate_mutmut_group_budgets import (
     GroupBudgetValidationError,
     validate_group_budgets,
@@ -143,7 +145,7 @@ def test_group_budget_validation_splits_expensive_logical_assignments_without_lo
     stats = _write_stats(
         tmp_path,
         [name.split("__", 1)[0] for name in mutant_names],
-        duration=1_200.0,
+        duration=1_100.0,
     )
 
     matrix_64 = tmp_path / "matrix-64.json"
@@ -252,7 +254,7 @@ def test_group_budget_validation_rejects_physical_timeout_over_cap(
             max_children=3,
             control_cycle_reserve_seconds=5,
             metadata_startup_reserve_seconds=120,
-            max_timeout_seconds=235,
+            max_timeout_seconds=245,
         )
 
 
@@ -320,3 +322,110 @@ def test_empty_plan_uses_sentinel_without_reading_stats(tmp_path: Path) -> None:
         max_timeout_seconds=20_880,
     ) == {"group_count": 0, "logical_nonempty_count": 0}
     assert json.loads(manifest_path.read_text(encoding="utf-8"))["groups"] == []
+
+
+def test_group_budget_validation_rejects_group_rejected_by_planner(
+    tmp_path: Path,
+) -> None:
+    plan = _write_plan(
+        tmp_path,
+        {1: ["app.alpha.one__mutmut_1"]},
+        expected_shards=1,
+    )
+    stats = _write_stats(tmp_path, ["app.alpha.one"], duration=1_200.0)
+    expected = calculate_shard_budget(
+        ("app.alpha.one__mutmut_1",),
+        {"app.alpha.one": ["tests/test_1.py::test_case"]},
+        {"tests/test_1.py::test_case": 1_200.0},
+        max_children=3,
+        control_cycle_reserve_seconds=5,
+        metadata_and_startup_reserve_seconds=120,
+        control_runs_per_subset=True,
+    )
+    assert expected.outer_timeout_seconds == 21_821
+
+    with pytest.raises(ValueError, match="requires more than 20880s"):
+        plan_mutant_shards_with_budget(
+            [MutantEstimate("app.alpha.one__mutmut_1", 1_200.0)],
+            {"app.alpha.one": ["tests/test_1.py::test_case"]},
+            {"tests/test_1.py::test_case": 1_200.0},
+            num_shards=1,
+            max_children=3,
+            control_cycle_reserve_seconds=5,
+            metadata_and_startup_reserve_seconds=120,
+            max_timeout_seconds=20_880,
+        )
+
+    matrix_path = tmp_path / "matrix.json"
+    matrix_path.write_text(
+        json.dumps(
+            build_execution_groups_matrix(plan, expected_shards=1, target_groups=1)
+        ),
+        encoding="utf-8",
+    )
+
+    with pytest.raises(GroupBudgetValidationError, match="21821s, maximum 20880s"):
+        validate_group_budgets(
+            matrix_path=matrix_path,
+            plan_directory=plan,
+            stats_path=stats,
+            output_manifest=tmp_path / "group-budgets.json",
+            expected_shards=1,
+            target_groups=1,
+            max_children=3,
+            control_cycle_reserve_seconds=5,
+            metadata_startup_reserve_seconds=120,
+            max_timeout_seconds=20_880,
+        )
+
+
+def test_group_budget_validation_matches_budget_helper_with_control_runs(
+    tmp_path: Path,
+) -> None:
+    plan = _write_plan(
+        tmp_path,
+        {1: ["app.alpha.one__mutmut_1"]},
+        expected_shards=1,
+    )
+    stats = _write_stats(tmp_path, ["app.alpha.one"], duration=1.0)
+    expected = calculate_shard_budget(
+        ("app.alpha.one__mutmut_1",),
+        {"app.alpha.one": ["tests/test_1.py::test_case"]},
+        {"tests/test_1.py::test_case": 1.0},
+        max_children=3,
+        control_cycle_reserve_seconds=5,
+        metadata_and_startup_reserve_seconds=120,
+        control_runs_per_subset=True,
+    )
+    assert expected.outer_timeout_seconds == 239
+
+    matrix_path = tmp_path / "matrix.json"
+    matrix_path.write_text(
+        json.dumps(
+            build_execution_groups_matrix(plan, expected_shards=1, target_groups=1)
+        ),
+        encoding="utf-8",
+    )
+    manifest_path = tmp_path / "group-budgets.json"
+
+    validate_group_budgets(
+        matrix_path=matrix_path,
+        plan_directory=plan,
+        stats_path=stats,
+        output_manifest=manifest_path,
+        expected_shards=1,
+        target_groups=1,
+        max_children=3,
+        control_cycle_reserve_seconds=5,
+        metadata_startup_reserve_seconds=120,
+        max_timeout_seconds=20_880,
+    )
+
+    report = json.loads(manifest_path.read_text(encoding="utf-8"))
+    assert (
+        report["groups"][0]["outer_timeout_seconds"] == expected.outer_timeout_seconds
+    )
+    assert (
+        report["groups"][0]["logical_budgets"][0]["outer_timeout_seconds"]
+        == expected.outer_timeout_seconds
+    )

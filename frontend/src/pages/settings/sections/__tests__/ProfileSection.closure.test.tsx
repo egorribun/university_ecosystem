@@ -239,25 +239,7 @@ describe("ProfileSection closure", () => {
     await user.click(screen.getByRole("button", { name: "profile:form.save" }))
 
     await waitFor(() => expect(profileState.setUser).toHaveBeenCalledOnce())
-    expect(profileState.put).toHaveBeenCalledWith("/users/me", {
-      full_name: "Ada King",
-      profile_detail: {
-        about: "Analyst",
-        status: "Studying",
-        telegram: "@ada",
-        achievements: "",
-        department: "",
-        position: "",
-      },
-      education_path: {
-        record_book_number: "",
-        institute: "Engines",
-        course: "2",
-        education_level: "",
-        track: "",
-        program: "",
-      },
-    })
+    expect(profileState.put).toHaveBeenCalledWith("/users/me", { full_name: "Ada King" })
     expect(onEditEnd).toHaveBeenCalledOnce()
     const feedback = screen.getByTestId("profile-save-feedback")
     expect(feedback).toHaveTextContent("profile:snackbar.profileUpdated")

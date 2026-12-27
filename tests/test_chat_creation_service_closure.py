@@ -336,7 +336,7 @@ async def test_one_bounded_lock_per_pair_guards_the_direct_chat():
 
     client = await cache._get_client()
     client.lock.assert_called_once_with(
-        f"chat_init:{low}:{high}", timeout=5, blocking_timeout=4
+        f"chat_init:{low}:{high}", timeout=10, blocking_timeout=4
     )
 
 

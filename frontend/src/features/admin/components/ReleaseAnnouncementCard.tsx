@@ -27,8 +27,13 @@ function releaseErrorMessage(error: unknown, t: Translate): string {
 }
 
 function releaseOutcome(result: ReleaseAnnouncementResult, t: Translate): string {
+  if (!result.already_announced) {
+    return t("admin:notifications.release.sent", {
+      version: result.version,
+      count: result.created,
+    })
+  }
   const values = { version: result.version, count: result.created }
-  if (!result.already_announced) return t("admin:notifications.release.sent", values)
   if (result.created > 0) return t("admin:notifications.release.caughtUp", values)
   return t("admin:notifications.release.alreadyAnnounced", values)
 }

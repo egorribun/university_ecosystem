@@ -80,7 +80,7 @@ corresponding plaintext variable.
 | Variable | Description | Default |
 |----------|-------------|---------|
 | `MFA_TOTP_ISSUER` | TOTP app name | `University Ecosystem` |
-| `MFA_TOTP_ENCRYPTION_KEYS` | Comma-separated `kid:Fernet-key` ring for TOTP enrollment ciphertext; non-active entries are legacy decrypt keys | Empty in development; required for API and migrations in staging/production |
+| `MFA_TOTP_ENCRYPTION_KEYS` | Comma-separated `kid:Fernet-key` ring for TOTP enrollment ciphertext; non-active entries are legacy decrypt keys. A character that is not part of a key stops the start (older releases ignored it) | Empty in development; required for API and migrations in staging/production |
 | `MFA_TOTP_ACTIVE_ENCRYPTION_KEY_ID` | Non-secret key ID used to encrypt new TOTP enrollments | Empty in development; required for API and migrations in staging/production |
 | `MFA_CHALLENGE_TTL_SECONDS` | Challenge validity | `600` (the local `.env.example` explicitly overrides this to `300`) |
 | `MFA_CHALLENGE_MAX_ATTEMPTS` | Max attempts | `5` |
@@ -267,7 +267,7 @@ and are not part of this inventory.
 | `EMBEDDING_DIMENSIONS` | Embedding dimensions. Defined in `app/core/config/app_gen.py`. | `1536` |
 | `EMBEDDING_MODEL` | Embedding model. Defined in `app/core/config/app_gen.py`. | `text-embedding-3-small` |
 | `ENABLE_METRICS_ENDPOINT` | Enable metrics endpoint. Defined in `app/core/config/app_gen.py`. | `false` |
-| `EVENT_IMAGE_CLEANUP_ENABLED` | Daily cleanup of abandoned event image uploads under `tmp/event_images/`. It deletes only objects that no event references and that are older than `EVENT_IMAGE_ORPHAN_RETENTION_HOURS`. The bucket needs no lifecycle rule, and a rule on that prefix would delete the images of live events. Defined in `app/core/config/app_gen.py`. | `true` |
+| `EVENT_IMAGE_CLEANUP_ENABLED` | Daily cleanup of abandoned event image uploads under `tmp/event_images/`. It deletes only objects that no event references and that are older than `EVENT_IMAGE_ORPHAN_RETENTION_HOURS`, and only when its database session is not filtered by row-level security and sees at least one event; otherwise it deletes nothing, logs `event_image_cleanup_refused` and counts `periodic_task_event_image_cleanup_errors_total` ([retention runbook](docs/runbooks/event-image-retention.md)). The normal runtime roles are subject to row-level security, so with them it only reports. The bucket needs no lifecycle rule, and a rule on that prefix would delete the images of live events. Defined in `app/core/config/app_gen.py`. | `true` |
 | `EVENT_IMAGE_ORPHAN_RETENTION_HOURS` | Minimum age (hours) before an unreferenced event image upload is deleted. Defined in `app/core/config/app_gen.py`. | `24` |
 | `FAILED_LOGIN_RETENTION_DAYS` | Failed login retention (days) for registered accounts. Rows that belong to no account are deleted once older than `AUTH_LOCKOUT_HISTORY_MINUTES` (ADR-063). Defined in `app/core/config/app_gen.py`. | `30` |
 | `HEALTH_STORAGE_PROBE_MIN_INTERVAL_SECONDS` | Health storage probe min interval (seconds). Defined in `app/core/config/app_gen.py`. | `3600` |
@@ -339,7 +339,7 @@ and are not part of this inventory.
 | `ALLOWED_HOSTS` | Allowed hosts. Defined in `app/core/config/mixins/cors_settings.py`. | Empty |
 | `APP_BASE_URL` | Base of password-reset and email-change links, push click URLs and the CORS allow-list. Empty follows `FRONTEND_ORIGIN`. In staging/production an explicit value must be a public `https://` origin, so a copied development value stops the API at startup. `docker-compose.prod.yml` defaults it to `https://${PUBLIC_HOSTNAME}`. Defined in `app/core/config/mixins/cors_settings.py`. | Empty |
 | `CORS_ALLOW_CREDENTIALS` | CORS allow credentials. Defined in `app/core/config/mixins/cors_settings.py`. | `true` |
-| `CORS_ALLOW_HEADERS` | CORS allow headers. Defined in `app/core/config/mixins/cors_settings.py`. | `Accept,Accept-Language,Authorization,Content-Language,Content-Type,Origin,X-Requested-With,x-profile-cache-envelope` |
+| `CORS_ALLOW_HEADERS` | CORS allow headers. Defined in `app/core/config/mixins/cors_settings.py`. | `Accept,Accept-Language,Authorization,Content-Language,Content-Type,If-Match,Origin,X-Requested-With,x-profile-cache-envelope` |
 | `CORS_ALLOW_METHODS` | CORS allow methods. Defined in `app/core/config/mixins/cors_settings.py`. | `GET,POST,PUT,PATCH,DELETE,OPTIONS` |
 | `CORS_EXPOSE_HEADERS` | CORS expose headers. Defined in `app/core/config/mixins/cors_settings.py`. | Empty |
 | `FRONTEND_ORIGINS` | Frontend origins. Defined in `app/core/config/mixins/cors_settings.py`. | Empty |
@@ -621,6 +621,7 @@ precedence over the unprefixed name.
 | `WT_PORT` | Fallback WebTransport port when `WS_HUB_WT_PORT` is unset. | `8443` |
 | `WS_ALLOWED_ORIGINS` | Comma-separated additional browser origins accepted (exact string match) for WebSocket/WebTransport upgrades in addition to `ALLOWED_ORIGINS` (requests without an `Origin` header are permitted; `ws-hub` does not perform an implicit same-origin check). | Unset (none added) |
 | `WS_HUB_MAX_CLIENTS` | Maximum concurrent WebSocket clients per ws-hub process. | `10000` |
+| `WS_HUB_MAX_CONNECTIONS_PER_USER` | Maximum concurrent WebSocket connections of one account per ws-hub process; a further one is refused. `0` turns the limit off. | `20` |
 | `WS_UPGRADE_RATE_PER_MINUTE` | WebSocket upgrades allowed per client IP (`{http.request.remote.host}`, the socket peer address) per minute at the Caddy edge and in ws-hub, also the ws-hub burst. Clients behind one NAT share it. | `120` |
 | `WS_SEND_BUFFER_SIZE` | Per-client outbound frame buffer size. | `256` |
 | `WS_BROADCAST_BUFFER_SIZE` | Broadcast fan-out buffer size. | `4096` |
@@ -646,7 +647,7 @@ precedence over the unprefixed name.
 | `FP_TEMPORAL_HOST` | Temporal server address. | `temporal:7233` |
 | `FP_TEMPORAL_TLS_DISABLED` | Disables TLS for the local Temporal connection; staging and production require `false`. | `true` |
 | `FP_TEMPORAL_API_KEY_FILE` | Path to the Temporal service token file. | Unset |
-| `FP_MAX_CONCURRENT_ACTIVITIES` | Maximum parallel Temporal image-processing activities executed per worker. | `16` |
+| `FP_MAX_CONCURRENT_ACTIVITIES` | Maximum parallel Temporal image-processing activities executed per worker. One job can hold about 200 MB and the Go heap up to twice that, so raise the value only together with the memory limit. | `1` |
 | `FP_MINIO_BUCKET` | S3-compatible storage bucket. | `uploads` |
 | `FP_MINIO_ENDPOINT` | S3-compatible storage endpoint. | `minio:9000` |
 | `FP_MINIO_SECURE` | Enables TLS to S3-compatible storage; staging and production require `true`. | `false` |

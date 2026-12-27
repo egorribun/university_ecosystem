@@ -7,6 +7,7 @@ import { useTranslation } from "react-i18next"
 import { AnimatePresence, m } from "framer-motion"
 import { Download, ChevronDown, FileText, Image, FileDown } from "lucide-react"
 import { logError } from "@/app/logger"
+import { useCampusTimezone } from "@/contexts/CampusTimezoneContext"
 import { cn } from "@/utils/cn"
 import useMediaQuery from "@/hooks/useMediaQuery"
 
@@ -78,6 +79,7 @@ export function ExportDropdown({
   googleCalendarDisabledReason,
 }: ExportDropdownProps) {
   const { t } = useTranslation(["schedule"])
+  const timeZone = useCampusTimezone()
   const [open, setOpen] = useState(false)
   const [hasGrid, setHasGrid] = useState(false)
   const [exporting, setExporting] = useState<string | null>(null)
@@ -164,7 +166,9 @@ export function ExportDropdown({
     setExporting("pdf")
     try {
       const { exportScheduleAsPdf } = await import("@/utils/scheduleExport")
-      const result = await exportScheduleAsPdf(grid, t("schedule:title.default"))
+      const result = await exportScheduleAsPdf(grid, t("schedule:title.default"), undefined, {
+        timeZone,
+      })
       if (!result.success) {
         logError("[schedule:export:pdf]", result.error)
       }
@@ -173,7 +177,7 @@ export function ExportDropdown({
     } finally {
       finishExport()
     }
-  }, [finishExport, gridRef, t])
+  }, [finishExport, gridRef, t, timeZone])
 
   const menuMotion = getExportMenuMotion(prefersReducedMotion)
   const items = [

@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from "@testing-library/react"
+import { act, fireEvent, render, screen, within } from "@testing-library/react"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { MapSearchBar } from "@/components/map/MapSearchBar"
 import type { CampusBuilding } from "@/data/campusBuildings"
@@ -209,5 +209,110 @@ describe("MapSearchBar accessibility and keyboard boundaries", () => {
     const roomMouseDown = new MouseEvent("mousedown", { bubbles: true, cancelable: true })
     fireEvent(roomOption, roomMouseDown)
     expect(roomMouseDown.defaultPrevented).toBe(true)
+  })
+
+  it("names the search listbox and groups matching buildings and rooms", () => {
+    render(<MapSearchBar buildings={BUILDINGS} onSelectBuilding={vi.fn()} onSelectRoom={vi.fn()} />)
+
+    const input = screen.getByRole("combobox", { name: "Search campus map" })
+    fireEvent.change(input, { target: { value: "Campus" } })
+
+    const listbox = screen.getByRole("listbox", { name: "Search campus map" })
+    const buildingsGroup = within(listbox).getByRole("group", { name: "Buildings" })
+    const roomsGroup = within(listbox).getByRole("group", { name: "Rooms" })
+
+    expect(
+      within(buildingsGroup).getByRole("option", { name: /Campus Main Hall/ })
+    ).toBeInTheDocument()
+    expect(
+      within(buildingsGroup).getByRole("option", { name: /Campus Lab Wing/ })
+    ).toBeInTheDocument()
+    expect(
+      within(buildingsGroup).queryByRole("option", { name: /CAMPUS-101/ })
+    ).not.toBeInTheDocument()
+
+    expect(within(roomsGroup).getByRole("option", { name: /CAMPUS-101/ })).toBeInTheDocument()
+    expect(
+      within(roomsGroup).queryByRole("option", { name: /Campus Main Hall/ })
+    ).not.toBeInTheDocument()
+  })
+
+  it("assigns distinct aria-labelledby IDs to building and room groups across two instances", () => {
+    render(
+      <>
+        <MapSearchBar buildings={BUILDINGS} onSelectBuilding={vi.fn()} onSelectRoom={vi.fn()} />
+        <MapSearchBar buildings={BUILDINGS} onSelectBuilding={vi.fn()} onSelectRoom={vi.fn()} />
+      </>
+    )
+
+    const comboboxes = screen.getAllByRole("combobox", { name: "Search campus map" })
+    fireEvent.change(comboboxes[0]!, { target: { value: "Campus" } })
+    fireEvent.change(comboboxes[1]!, { target: { value: "Campus" } })
+
+    const listboxes = screen.getAllByRole("listbox", { name: "Search campus map" })
+    expect(listboxes).toHaveLength(2)
+
+    const firstBuildings = within(listboxes[0]!).getByRole("group", { name: "Buildings" })
+    const secondBuildings = within(listboxes[1]!).getByRole("group", { name: "Buildings" })
+    const firstRooms = within(listboxes[0]!).getByRole("group", { name: "Rooms" })
+    const secondRooms = within(listboxes[1]!).getByRole("group", { name: "Rooms" })
+
+    const firstBuildingsId = firstBuildings.getAttribute("aria-labelledby") ?? ""
+    const secondBuildingsId = secondBuildings.getAttribute("aria-labelledby") ?? ""
+    const firstRoomsId = firstRooms.getAttribute("aria-labelledby") ?? ""
+    const secondRoomsId = secondRooms.getAttribute("aria-labelledby") ?? ""
+
+    expect(firstBuildingsId.length).toBeGreaterThan(0)
+    expect(secondBuildingsId.length).toBeGreaterThan(0)
+    expect(firstBuildingsId).not.toBe(secondBuildingsId)
+    expect(firstRoomsId.length).toBeGreaterThan(0)
+    expect(secondRoomsId.length).toBeGreaterThan(0)
+    expect(firstRoomsId).not.toBe(secondRoomsId)
+    expect(firstBuildingsId).not.toBe(firstRoomsId)
+    expect(secondBuildingsId).not.toBe(secondRoomsId)
+  })
+
+  it("navigates across grouped building and room options with keyboard and preserves option IDs", () => {
+    const onSelectBuilding = vi.fn()
+    const onSelectRoom = vi.fn()
+    render(
+      <MapSearchBar
+        buildings={BUILDINGS}
+        onSelectBuilding={onSelectBuilding}
+        onSelectRoom={onSelectRoom}
+      />
+    )
+
+    const input = screen.getByRole("combobox", { name: "Search campus map" })
+    fireEvent.change(input, { target: { value: "Campus" } })
+
+    const listbox = screen.getByRole("listbox", { name: "Search campus map" })
+    const baseId = listbox.id.replace(/-listbox$/, "")
+    const options = within(listbox).getAllByRole("option")
+    expect(options).toHaveLength(3)
+    expect(options[0]).toHaveAttribute("id", `${baseId}-opt-0`)
+    expect(options[1]).toHaveAttribute("id", `${baseId}-opt-1`)
+    expect(options[2]).toHaveAttribute("id", `${baseId}-opt-2`)
+
+    fireEvent.keyDown(input, { key: "ArrowDown" })
+    expect(input).toHaveAttribute("aria-activedescendant", `${baseId}-opt-0`)
+    fireEvent.keyDown(input, { key: "ArrowDown" })
+    expect(input).toHaveAttribute("aria-activedescendant", `${baseId}-opt-1`)
+    fireEvent.keyDown(input, { key: "ArrowDown" })
+    expect(input).toHaveAttribute("aria-activedescendant", `${baseId}-opt-2`)
+    fireEvent.keyDown(input, { key: "ArrowUp" })
+    expect(input).toHaveAttribute("aria-activedescendant", `${baseId}-opt-1`)
+    fireEvent.keyDown(input, { key: "ArrowDown" })
+    expect(input).toHaveAttribute("aria-activedescendant", `${baseId}-opt-2`)
+    fireEvent.keyDown(input, { key: "Enter" })
+
+    expect(onSelectRoom).toHaveBeenCalledExactlyOnceWith("ГУК", 1, "CAMPUS-101")
+    expect(onSelectBuilding).not.toHaveBeenCalled()
+
+    fireEvent.change(input, { target: { value: "Campus" } })
+    fireEvent.keyDown(input, { key: "ArrowDown" })
+    fireEvent.keyDown(input, { key: "Enter" })
+
+    expect(onSelectBuilding).toHaveBeenCalledExactlyOnceWith("ГУК")
   })
 })

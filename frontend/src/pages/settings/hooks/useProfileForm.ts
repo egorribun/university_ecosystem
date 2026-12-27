@@ -15,6 +15,48 @@ interface UseProfileFormOptions {
 
 type ValidationDetail = string | Array<{ msg?: string; message?: string }>
 
+/** The editable values of an account, each field as its input shows it. */
+const profileValues = (user: User | null) => ({
+  full_name: user?.full_name || "",
+  profile_detail: {
+    about: user?.profile_detail?.about || "",
+    status: user?.profile_detail?.status || "",
+    telegram: user?.profile_detail?.telegram || "",
+    achievements: user?.profile_detail?.achievements || "",
+    department: user?.profile_detail?.department || "",
+    position: user?.profile_detail?.position || "",
+  },
+  education_path: {
+    record_book_number: user?.education_path?.record_book_number || "",
+    institute: user?.education_path?.institute || "",
+    course: user?.education_path?.course || "",
+    education_level: user?.education_path?.education_level || "",
+    track: user?.education_path?.track || "",
+    program: user?.education_path?.program || "",
+  },
+})
+
+/**
+ * What the editor changed since it was filled. `/users/me` keeps every key it
+ * is not sent, so an untouched field cannot write an older value over one that
+ * was changed elsewhere in the meantime.
+ */
+const profileChanges = (
+  filled: ReturnType<typeof profileValues>,
+  draft: ReturnType<typeof profileValues>
+) => {
+  const changed = (before: Record<string, string>, after: Record<string, string>) => {
+    const entries = Object.entries(after).filter(([key, value]) => value !== before[key])
+    return entries.length > 0 ? Object.fromEntries(entries) : undefined
+  }
+  const name = draft.full_name.trim()
+  return {
+    full_name: name === filled.full_name.trim() ? undefined : name,
+    profile_detail: changed(filled.profile_detail, draft.profile_detail),
+    education_path: changed(filled.education_path, draft.education_path),
+  }
+}
+
 /**
  * Inline profile editing for the Settings Account tab: the draft fields, the
  * `/users/me` save and the copy-contact actions, each bound to the session
@@ -25,40 +67,45 @@ export function useProfileForm({ editRequested = false, onEditEnd }: UseProfileF
   const captureOperation = useProfileSessionGuard()
   const [snackbar, setSnackbar] = useState<SnackbarState | null>(null)
   const [edit, setEdit] = useState(editRequested)
-  const [fullName, setFullName] = useState(user?.full_name || "")
+  // The account the editor was filled from: a save is compared with it.
+  const filledFromRef = useRef(user)
+  const [initial] = useState(() => profileValues(user))
+  const [fullName, setFullName] = useState(initial.full_name)
   const [email, setEmail] = useState(user?.email || "")
-  const [about, setAbout] = useState(user?.profile_detail?.about || "")
+  const [about, setAbout] = useState(initial.profile_detail.about)
   const [recordBookNumber, setRecordBookNumber] = useState(
-    user?.education_path?.record_book_number || ""
+    initial.education_path.record_book_number
   )
-  const [status, setStatus] = useState(user?.profile_detail?.status || "")
-  const [institute, setInstitute] = useState(user?.education_path?.institute || "")
-  const [course, setCourse] = useState(user?.education_path?.course || "")
-  const [educationLevel, setEducationLevel] = useState(user?.education_path?.education_level || "")
-  const [track, setTrack] = useState(user?.education_path?.track || "")
-  const [program, setProgram] = useState(user?.education_path?.program || "")
-  const [telegram, setTelegram] = useState(user?.profile_detail?.telegram || "")
-  const [achievements, setAchievements] = useState(user?.profile_detail?.achievements || "")
-  const [department, setDepartment] = useState(user?.profile_detail?.department || "")
-  const [position, setPosition] = useState(user?.profile_detail?.position || "")
+  const [status, setStatus] = useState(initial.profile_detail.status)
+  const [institute, setInstitute] = useState(initial.education_path.institute)
+  const [course, setCourse] = useState(initial.education_path.course)
+  const [educationLevel, setEducationLevel] = useState(initial.education_path.education_level)
+  const [track, setTrack] = useState(initial.education_path.track)
+  const [program, setProgram] = useState(initial.education_path.program)
+  const [telegram, setTelegram] = useState(initial.profile_detail.telegram)
+  const [achievements, setAchievements] = useState(initial.profile_detail.achievements)
+  const [department, setDepartment] = useState(initial.profile_detail.department)
+  const [position, setPosition] = useState(initial.profile_detail.position)
   const [saving, setSaving] = useState(false)
   const initializedEditorUserIdRef = useRef(user?.id ?? null)
 
   const initEditFields = useCallback(() => {
-    setFullName(user?.full_name || "")
+    filledFromRef.current = user
+    const values = profileValues(user)
+    setFullName(values.full_name)
     setEmail(user?.email || "")
-    setAbout(user?.profile_detail?.about || "")
-    setRecordBookNumber(user?.education_path?.record_book_number || "")
-    setStatus(user?.profile_detail?.status || "")
-    setInstitute(user?.education_path?.institute || "")
-    setCourse(user?.education_path?.course || "")
-    setEducationLevel(user?.education_path?.education_level || "")
-    setTrack(user?.education_path?.track || "")
-    setProgram(user?.education_path?.program || "")
-    setTelegram(user?.profile_detail?.telegram || "")
-    setAchievements(user?.profile_detail?.achievements || "")
-    setDepartment(user?.profile_detail?.department || "")
-    setPosition(user?.profile_detail?.position || "")
+    setAbout(values.profile_detail.about)
+    setRecordBookNumber(values.education_path.record_book_number)
+    setStatus(values.profile_detail.status)
+    setInstitute(values.education_path.institute)
+    setCourse(values.education_path.course)
+    setEducationLevel(values.education_path.education_level)
+    setTrack(values.education_path.track)
+    setProgram(values.education_path.program)
+    setTelegram(values.profile_detail.telegram)
+    setAchievements(values.profile_detail.achievements)
+    setDepartment(values.profile_detail.department)
+    setPosition(values.profile_detail.position)
   }, [user])
 
   useEffect(() => {
@@ -96,16 +143,9 @@ export function useProfileForm({ editRequested = false, onEditEnd }: UseProfileF
     if (!isCurrent()) return
     setSaving(true)
     try {
-      const response = await api.put<User>("/users/me", {
-        full_name: fullName.trim(),
-        profile_detail: {
-          about,
-          status,
-          telegram,
-          achievements,
-          department,
-          position,
-        },
+      const draft = {
+        full_name: fullName,
+        profile_detail: { about, status, telegram, achievements, department, position },
         education_path: {
           record_book_number: recordBookNumber,
           institute,
@@ -114,7 +154,9 @@ export function useProfileForm({ editRequested = false, onEditEnd }: UseProfileF
           track,
           program,
         },
-      })
+      }
+      const changes = profileChanges(profileValues(filledFromRef.current), draft)
+      const response = await api.put<User>("/users/me", changes)
       if (!isCurrent() || response.data.id !== user?.id) return
       setUser(response.data)
       finishEditing()

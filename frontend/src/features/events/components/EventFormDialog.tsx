@@ -6,10 +6,28 @@
 import {
   EventCreateDialog,
   EventImageAttachError,
+  EventUploadCancelledError,
   type EventCreateSubmitOptions,
 } from "@/components/events/EventCreateDialog"
 import { logError } from "@/app/logger"
 import { captureActiveTelemetryContext } from "@/utils/telemetryContext"
+
+function raceUpload<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => reject(new DOMException("Upload aborted", "AbortError"))
+    signal.addEventListener("abort", onAbort, { once: true })
+    promise.then(
+      (value) => {
+        signal.removeEventListener("abort", onAbort)
+        resolve(value)
+      },
+      (error: unknown) => {
+        signal.removeEventListener("abort", onAbort)
+        reject(error)
+      }
+    )
+  })
+}
 
 interface EventFormDialogProps {
   open: boolean
@@ -35,6 +53,7 @@ export const EventFormDialog = ({ open, onClose, onSuccess, language }: EventFor
           }
         }
 
+        const createdInThisSubmit = !options?.createdEventId
         let eventId = options?.createdEventId ?? null
         if (!eventId) {
           try {
@@ -47,16 +66,56 @@ export const EventFormDialog = ({ open, onClose, onSuccess, language }: EventFor
           }
         }
 
+        const handleCancelledUpload = async (targetEventId: string): Promise<never> => {
+          if (createdInThisSubmit) {
+            try {
+              const { deleteEventApiV1EventsEventIdDelete } = await import("@/api/generated")
+              await telemetryContext.run(() =>
+                deleteEventApiV1EventsEventIdDelete({
+                  path: { event_id: targetEventId },
+                  throwOnError: true,
+                })
+              )
+            } catch (deleteErr) {
+              logError("[EventFormDialog] rollback delete after cancel failed:", deleteErr)
+              await refreshAfterCreate()
+              throw new EventImageAttachError(targetEventId, deleteErr)
+            }
+          }
+          throw new EventUploadCancelledError()
+        }
+
         const imageFile = options?.imageFile
         if (imageFile) {
+          const signal = options?.signal
+          let uploadedUrl = ""
+          let uploadFailed: { error: unknown } | null = null
+          options?.onUploadPhaseChange?.(true)
           try {
-            const [{ uploadEventImage }, { default: api }] = await Promise.all([
-              import("@/api/events"),
-              import("@/api/client"),
-            ])
-            const uploadedUrl = await telemetryContext.run(() =>
-              uploadEventImage(imageFile, eventId)
+            const { uploadEventImage } = await import("@/api/events")
+            const uploadPromise = telemetryContext.run(() =>
+              signal
+                ? uploadEventImage(imageFile, eventId, signal)
+                : uploadEventImage(imageFile, eventId)
             )
+            uploadedUrl = signal ? await raceUpload(uploadPromise, signal) : await uploadPromise
+          } catch (err) {
+            uploadFailed = { error: err }
+          } finally {
+            options?.onUploadPhaseChange?.(false)
+          }
+
+          if (signal?.aborted) {
+            return await handleCancelledUpload(eventId)
+          }
+          if (uploadFailed !== null) {
+            logError("[EventFormDialog] event image attach failed:", uploadFailed.error)
+            await refreshAfterCreate()
+            throw new EventImageAttachError(eventId, uploadFailed.error)
+          }
+
+          try {
+            const { default: api } = await import("@/api/client")
             const normalizedImageUrl = uploadedUrl.trim()
             if (!normalizedImageUrl) {
               throw new Error("Image upload returned an empty URL")

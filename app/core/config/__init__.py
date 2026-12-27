@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import re
 import typing
 from functools import cached_property
 from hmac import compare_digest
@@ -93,6 +94,10 @@ class _NamespaceView[T]:
     def __repr__(self) -> str:
         cls_name = object.__getattribute__(self, "_mixin_cls").__name__
         return f"<_NamespaceView({cls_name})>"
+
+
+# 43 characters of either Base64 alphabet carry the 32 key bytes; padding follows.
+_FERNET_KEY_TEXT = re.compile(r"[A-Za-z0-9+/_-]{43}=+")
 
 
 class Settings(
@@ -283,6 +288,26 @@ class Settings(
                 "read queries will hit the primary instead of a replica"
             )
 
+        return self
+
+    @model_validator(mode="after")
+    def _reject_stray_totp_key_characters(self) -> Settings:
+        """Refuse a mistyped TOTP key that the Base64 decoder would still accept.
+
+        The decoder skips characters outside its alphabet, so a stray ``:`` or a
+        line break inside a key goes unnoticed until the value is edited again.
+        """
+        ring = self.mfa_totp_encryption_keys
+        entries = ring.split(",") if ring else []
+        for number, entry in enumerate(entries, start=1):
+            key = entry.strip().partition(":")[2]
+            if _FERNET_KEY_TEXT.fullmatch(key) is None:
+                raise ValueError(
+                    f"MFA_TOTP_ENCRYPTION_KEYS entry {number} has characters that "
+                    "are not part of its Fernet key: remove the stray characters "
+                    "(for example a ':' or a space), or add the missing ',' between "
+                    "two entries"
+                )
         return self
 
     @model_validator(mode="after")

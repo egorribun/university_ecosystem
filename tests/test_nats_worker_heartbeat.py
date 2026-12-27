@@ -1,0 +1,437 @@
+"""Tests for in-progress heartbeats during NATS worker batch processing."""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import json
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
+
+import nats
+import pytest
+
+import app.core.nats_broker as nats_broker_module
+from app.core.nats_broker import NatsTaskBroker
+from tests.helpers.log_events import captured_log_events
+
+
+def _payload(name: str) -> bytes:
+    return json.dumps(
+        {
+            "id": f"id-{name}",
+            "name": name,
+            "args": [],
+            "kwargs": {},
+            "trace_context": {},
+        }
+    ).encode()
+
+
+@pytest.mark.asyncio
+async def test_run_worker_sends_in_progress_for_unacked_batch_messages_while_first_runs(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    broker = NatsTaskBroker()
+    mock_js = AsyncMock()
+    mock_sub = AsyncMock()
+    mock_js.pull_subscribe.return_value = mock_sub
+    broker._js = mock_js
+
+    msg1 = AsyncMock()
+    msg1.data = _payload("worker.heartbeat.first")
+    msg1.metadata = SimpleNamespace(num_delivered=1)
+    msg2 = AsyncMock()
+    msg2.data = _payload("worker.heartbeat.second")
+    msg2.metadata = SimpleNamespace(num_delivered=1)
+    mock_sub.fetch.side_effect = [[msg1, msg2], asyncio.CancelledError()]
+
+    first_started = asyncio.Event()
+    release_first = asyncio.Event()
+    second_started = asyncio.Event()
+    release_second = asyncio.Event()
+    second_heartbeated = asyncio.Event()
+    first_calls = 0
+    second_calls = 0
+
+    async def first_in_progress() -> None:
+        nonlocal first_calls
+        first_calls += 1
+
+    async def second_in_progress() -> None:
+        nonlocal second_calls
+        second_calls += 1
+        second_heartbeated.set()
+
+    msg1.in_progress = AsyncMock(side_effect=first_in_progress)
+    msg2.in_progress = AsyncMock(side_effect=second_in_progress)
+
+    @broker.task(name="worker.heartbeat.first")
+    async def first_handler() -> None:
+        first_started.set()
+        await release_first.wait()
+
+    @broker.task(name="worker.heartbeat.second")
+    async def second_handler() -> None:
+        second_started.set()
+        await release_second.wait()
+
+    monkeypatch.setattr(nats_broker_module, "_IN_PROGRESS_INTERVAL_S", 0.001)
+    monkeypatch.setattr(nats_broker_module, "_app", None)
+
+    worker_task = asyncio.create_task(broker.run_worker())
+    try:
+        await asyncio.wait_for(first_started.wait(), timeout=2.0)
+        await asyncio.wait_for(second_heartbeated.wait(), timeout=2.0)
+
+        assert second_calls >= 1
+        assert first_calls >= 1
+        assert not second_started.is_set()
+
+        release_first.set()
+        await asyncio.wait_for(second_started.wait(), timeout=2.0)
+
+        # Flush any in-flight tick, then verify the acked message is quiet.
+        second_heartbeated.clear()
+        await asyncio.wait_for(second_heartbeated.wait(), timeout=2.0)
+        first_calls_after_first_acked = first_calls
+
+        second_heartbeated.clear()
+        await asyncio.wait_for(second_heartbeated.wait(), timeout=2.0)
+        assert first_calls == first_calls_after_first_acked
+
+        release_second.set()
+        with pytest.raises(asyncio.CancelledError):
+            await asyncio.wait_for(worker_task, timeout=2.0)
+    finally:
+        if not worker_task.done():
+            worker_task.cancel()
+            await asyncio.gather(worker_task, return_exceptions=True)
+
+    msg1.ack.assert_awaited_once()
+    msg2.ack.assert_awaited_once()
+    msg1.nak.assert_not_awaited()
+    msg2.nak.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_run_worker_heartbeat_skips_missing_and_failing_in_progress(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    broker = NatsTaskBroker()
+    mock_js = AsyncMock()
+    mock_sub = AsyncMock()
+    mock_js.pull_subscribe.return_value = mock_sub
+    broker._js = mock_js
+
+    msg_no_attr = SimpleNamespace(
+        data=_payload("worker.heartbeat.no_attr"),
+        metadata=SimpleNamespace(num_delivered=1),
+        ack=AsyncMock(),
+        nak=AsyncMock(),
+    )
+    msg_failing = AsyncMock()
+    msg_failing.data = _payload("worker.heartbeat.failing")
+    msg_failing.metadata = SimpleNamespace(num_delivered=1)
+    msg_failing.in_progress = AsyncMock(side_effect=nats.errors.ConnectionClosedError())
+
+    msg_ok = AsyncMock()
+    msg_ok.data = _payload("worker.heartbeat.ok")
+    msg_ok.metadata = SimpleNamespace(num_delivered=1)
+    ok_heartbeated = asyncio.Event()
+
+    async def ok_in_progress() -> None:
+        ok_heartbeated.set()
+
+    msg_ok.in_progress = AsyncMock(side_effect=ok_in_progress)
+    mock_sub.fetch.side_effect = [
+        [msg_no_attr, msg_failing, msg_ok],
+        asyncio.CancelledError(),
+    ]
+
+    first_started = asyncio.Event()
+    release_first = asyncio.Event()
+    order: list[str] = []
+
+    @broker.task(name="worker.heartbeat.no_attr")
+    async def no_attr_handler() -> None:
+        order.append("first")
+        first_started.set()
+        await release_first.wait()
+
+    @broker.task(name="worker.heartbeat.failing")
+    async def failing_handler() -> None:
+        order.append("second")
+
+    @broker.task(name="worker.heartbeat.ok")
+    async def ok_handler() -> None:
+        order.append("third")
+
+    monkeypatch.setattr(nats_broker_module, "_IN_PROGRESS_INTERVAL_S", 0.001)
+    monkeypatch.setattr(nats_broker_module, "_app", None)
+
+    worker_task = asyncio.create_task(broker.run_worker())
+    try:
+        await asyncio.wait_for(first_started.wait(), timeout=2.0)
+        await asyncio.wait_for(ok_heartbeated.wait(), timeout=2.0)
+        release_first.set()
+
+        with pytest.raises(asyncio.CancelledError):
+            await asyncio.wait_for(worker_task, timeout=2.0)
+    finally:
+        if not worker_task.done():
+            worker_task.cancel()
+            await asyncio.gather(worker_task, return_exceptions=True)
+
+    assert order == ["first", "second", "third"]
+    msg_no_attr.ack.assert_awaited_once()
+    msg_failing.ack.assert_awaited_once()
+    msg_ok.ack.assert_awaited_once()
+    msg_no_attr.nak.assert_not_awaited()
+    msg_failing.nak.assert_not_awaited()
+    msg_ok.nak.assert_not_awaited()
+    assert msg_failing.in_progress.await_count >= 1
+
+
+def test_default_heartbeat_interval_is_below_the_jetstream_ack_wait() -> None:
+    assert 0 < nats_broker_module._IN_PROGRESS_INTERVAL_S < 30.0
+
+
+def _message(name: str) -> AsyncMock:
+    msg = AsyncMock()
+    msg.data = _payload(name)
+    msg.metadata = SimpleNamespace(num_delivered=1)
+    return msg
+
+
+def _running_heartbeats() -> list[asyncio.Task[object]]:
+    return [
+        task
+        for task in asyncio.all_tasks()
+        if task.get_coro().__qualname__ == "NatsTaskBroker._heartbeat_pending"
+        and not task.done()
+    ]
+
+
+def _worker_for(
+    monkeypatch: pytest.MonkeyPatch, batch: list[AsyncMock]
+) -> tuple[NatsTaskBroker, asyncio.Event, list[list[asyncio.Task[object]]]]:
+    """A broker that fetches ``batch`` once; the next fetch blocks and reports."""
+    broker = NatsTaskBroker()
+    mock_js = AsyncMock()
+    mock_sub = AsyncMock()
+    mock_js.pull_subscribe.return_value = mock_sub
+    broker._js = mock_js
+    fetched_again = asyncio.Event()
+    heartbeats_at_next_fetch: list[list[asyncio.Task[object]]] = []
+    batches = [batch]
+
+    async def fetch(*_args: object, **_kwargs: object) -> list[AsyncMock]:
+        if batches:
+            return batches.pop()
+        heartbeats_at_next_fetch.append(_running_heartbeats())
+        fetched_again.set()
+        await asyncio.Event().wait()
+        return []
+
+    mock_sub.fetch.side_effect = fetch
+    monkeypatch.setattr(nats_broker_module, "_app", None)
+    return broker, fetched_again, heartbeats_at_next_fetch
+
+
+async def _stop(worker: asyncio.Task[None]) -> None:
+    for task in (worker, *_running_heartbeats()):
+        task.cancel()
+    await asyncio.wait([worker], timeout=2.0)
+
+
+@pytest.mark.asyncio
+async def test_unexpected_heartbeat_error_neither_stops_the_worker_nor_other_beats(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    broken = _message("worker.heartbeat.broken")
+    healthy = _message("worker.heartbeat.healthy")
+    broken.in_progress = AsyncMock(side_effect=RuntimeError("boom"))
+    healthy_beat = asyncio.Event()
+    healthy.in_progress = AsyncMock(side_effect=lambda: healthy_beat.set())
+    broker, fetched_again, heartbeats = _worker_for(monkeypatch, [broken, healthy])
+    monkeypatch.setattr(nats_broker_module, "_IN_PROGRESS_INTERVAL_S", 0)
+
+    @broker.task(name="worker.heartbeat.broken")
+    async def broken_handler() -> None:
+        await healthy_beat.wait()
+
+    @broker.task(name="worker.heartbeat.healthy")
+    async def healthy_handler() -> None:
+        return None
+
+    with captured_log_events(nats_broker_module, "_logger") as logs:
+        worker = asyncio.create_task(broker.run_worker())
+        try:
+            next_fetch = asyncio.create_task(fetched_again.wait())
+            await asyncio.wait(
+                [worker, next_fetch], timeout=2.0, return_when=asyncio.FIRST_COMPLETED
+            )
+            next_fetch.cancel()
+            assert not worker.done()
+            assert fetched_again.is_set()
+        finally:
+            await _stop(worker)
+
+    broken.ack.assert_awaited_once()
+    healthy.ack.assert_awaited_once()
+    assert heartbeats == [[]]
+    warnings = [entry for entry in logs if entry["log_level"] == "warning"]
+    assert warnings
+    assert warnings[0]["event"] == "nats_in_progress_unexpected_error: error_type=%s"
+    assert warnings[0]["positional_args"] == ("RuntimeError",)
+
+
+@pytest.mark.asyncio
+async def test_cancelling_the_worker_while_its_heartbeat_stops_is_not_swallowed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    msg = _message("worker.heartbeat.slow_stop")
+    beating = asyncio.Event()
+    stopping = asyncio.Event()
+    release = asyncio.Event()
+
+    async def slow_to_stop() -> None:
+        beating.set()
+        try:
+            await asyncio.Event().wait()
+        except asyncio.CancelledError:
+            stopping.set()
+            await release.wait()
+            raise
+
+    msg.in_progress = AsyncMock(side_effect=slow_to_stop)
+    broker, fetched_again, _heartbeats = _worker_for(monkeypatch, [msg])
+    monkeypatch.setattr(nats_broker_module, "_IN_PROGRESS_INTERVAL_S", 0)
+
+    @broker.task(name="worker.heartbeat.slow_stop")
+    async def handler() -> None:
+        await beating.wait()
+
+    worker = asyncio.create_task(broker.run_worker())
+    try:
+        await asyncio.wait_for(stopping.wait(), timeout=2.0)
+        worker.cancel()
+        release.set()
+        await asyncio.wait([worker], timeout=2.0)
+
+        assert worker.cancelled()
+        assert not fetched_again.is_set()
+    finally:
+        release.set()
+        await _stop(worker)
+
+
+@pytest.mark.asyncio
+async def test_worker_goes_on_when_the_client_swallows_the_heartbeat_cancellation(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # nats-py's ``Client._flush_pending`` catches ``CancelledError`` itself.
+    msg = _message("worker.heartbeat.swallowed")
+    beating = asyncio.Event()
+
+    async def swallowing() -> None:
+        beating.set()
+        try:
+            await asyncio.Event().wait()
+        except asyncio.CancelledError:
+            return
+
+    msg.in_progress = AsyncMock(side_effect=swallowing)
+    broker, fetched_again, heartbeats = _worker_for(monkeypatch, [msg])
+    monkeypatch.setattr(nats_broker_module, "_IN_PROGRESS_INTERVAL_S", 0)
+
+    @broker.task(name="worker.heartbeat.swallowed")
+    async def handler() -> None:
+        await beating.wait()
+
+    worker = asyncio.create_task(broker.run_worker())
+    try:
+        await asyncio.wait_for(fetched_again.wait(), timeout=2.0)
+        assert heartbeats == [[]]
+    finally:
+        await _stop(worker)
+
+
+@pytest.mark.asyncio
+async def test_abandoned_messages_get_no_heartbeat_during_the_error_pause(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    failing = _message("worker.heartbeat.unsettled")
+    abandoned = _message("worker.heartbeat.abandoned")
+    failing.ack.side_effect = OSError("ack lost")
+    failing.nak.side_effect = OSError("nak lost")
+    abandoned_beat = asyncio.Event()
+    abandoned.in_progress = AsyncMock(side_effect=lambda: abandoned_beat.set())
+    broker, fetched_again, _heartbeats = _worker_for(monkeypatch, [failing, abandoned])
+    monkeypatch.setattr(nats_broker_module, "_IN_PROGRESS_INTERVAL_S", 0)
+
+    @broker.task(name="worker.heartbeat.unsettled")
+    async def handler() -> None:
+        await abandoned_beat.wait()
+
+    yield_once = asyncio.sleep
+    beats_in_pause: list[int] = []
+
+    async def pause(delay: float) -> None:
+        if delay != 1:
+            await yield_once(delay)
+            return
+        before = abandoned.in_progress.await_count
+        for _ in range(20):
+            await yield_once(0)
+        beats_in_pause.append(abandoned.in_progress.await_count - before)
+
+    monkeypatch.setattr(nats_broker_module.asyncio, "sleep", pause)
+
+    worker = asyncio.create_task(broker.run_worker())
+    try:
+        await asyncio.wait_for(fetched_again.wait(), timeout=2.0)
+    finally:
+        await _stop(worker)
+
+    assert beats_in_pause == [0]
+    abandoned.ack.assert_not_awaited()
+    abandoned.nak.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_a_slow_beat_sends_nothing_for_a_message_settled_meanwhile(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    slow = _message("worker.heartbeat.slow_publish")
+    failing = _message("worker.heartbeat.fails_meanwhile")
+    beating = asyncio.Event()
+
+    async def publish_that_outlives_the_batch() -> None:
+        beating.set()
+        # nats-py can swallow a cancellation while it waits for its buffer.
+        with contextlib.suppress(asyncio.CancelledError):
+            await asyncio.Event().wait()
+
+    slow.in_progress = publish_that_outlives_the_batch
+    broker, fetched_again, _ = _worker_for(monkeypatch, [slow, failing])
+    monkeypatch.setattr(nats_broker_module, "_IN_PROGRESS_INTERVAL_S", 0)
+
+    @broker.task(name="worker.heartbeat.slow_publish")
+    async def slow_handler() -> None:
+        await beating.wait()
+
+    @broker.task(name="worker.heartbeat.fails_meanwhile")
+    async def failing_handler() -> None:
+        raise ValueError("retry later")
+
+    worker = asyncio.create_task(broker.run_worker())
+    try:
+        await asyncio.wait_for(fetched_again.wait(), timeout=2.0)
+    finally:
+        await _stop(worker)
+
+    # A beat after the nak would replace its retry delay with the ack wait.
+    failing.nak.assert_awaited_once()
+    failing.in_progress.assert_not_awaited()

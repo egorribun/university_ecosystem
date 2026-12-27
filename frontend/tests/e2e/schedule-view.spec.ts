@@ -7,6 +7,7 @@
  * they pass whether the dev server is running or not (by checking for redirect).
  */
 import { test, expect } from "./test"
+import { useMockApi } from "./utils/mockApi"
 import { readFileSync } from "node:fs"
 import { fileURLToPath } from "node:url"
 import path from "node:path"
@@ -67,4 +68,62 @@ test.describe("Schedule View — ", () => {
       0
     )
   })
+})
+
+// Layout, not markup: an icon with opacity or the animating type badge makes its
+// own stacking context, paints above the stretched open button and takes its
+// clicks. Only a real browser can tell which element a click would reach.
+test("a click anywhere on a lesson card reaches its own controls", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.emulateMedia({ reducedMotion: "reduce" })
+  const mock = await useMockApi(page, { authenticated: true, language: "en" })
+  mock.state.profile.role = "teacher"
+  await page.goto("/schedule", { waitUntil: "domcontentloaded" })
+  await page.waitForFunction(() => window.__APP_HYDRATED === true)
+  const card = page.locator("[id='lesson-card-uuid-101-1']")
+  await expect(card).toBeVisible()
+  await card.scrollIntoViewIfNeeded()
+  // While the route's view transition runs, every hit goes to the root element.
+  await expect
+    .poll(() =>
+      card.evaluate((root) => {
+        const box = root.getBoundingClientRect()
+        return root.contains(
+          document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2)
+        )
+      })
+    )
+    .toBe(true)
+
+  const hits = await card.evaluate((root) => {
+    const opener = root.querySelector(":scope > button:not([id])")!
+    const remove = root.querySelector(":scope > button[id^='delete-lesson-']")!
+    const owner = (x: number, y: number) => {
+      const hit = document.elementFromPoint(x, y)
+      if (hit === opener) return "open"
+      if (remove.contains(hit)) return "delete"
+      return `${hit?.tagName} ${hit?.getAttribute("class")}`
+    }
+    const centre = (element: Element) => {
+      const box = element.getBoundingClientRect()
+      return owner(box.left + box.width / 2, box.top + box.height / 2)
+    }
+    const content = Array.from(root.querySelectorAll("*")).filter(
+      (element) =>
+        element !== opener && !remove.contains(element) && element.getBoundingClientRect().width > 0
+    )
+    const box = root.getBoundingClientRect()
+    return {
+      content: content.length,
+      blocked: content.map(centre).filter((name) => name !== "open" && name !== "delete"),
+      // The one-pixel border belongs to the card as well.
+      border: owner(box.left + 0.5, box.top + box.height / 2),
+      delete: centre(remove),
+    }
+  })
+
+  expect(hits.content).toBeGreaterThan(5)
+  expect(hits.blocked).toEqual([])
+  expect(hits.border).toBe("open")
+  expect(hits.delete).toBe("delete")
 })

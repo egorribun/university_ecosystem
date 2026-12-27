@@ -174,6 +174,7 @@ class EventOut(OrmModel):
     description_en: str | None = None
     location: str | None = None
     location_en: str | None = None
+    location_original: str | None = None
     event_type: str | None = None
     event_type_en: str | None = None
     starts_at: datetime
@@ -193,6 +194,8 @@ class EventOut(OrmModel):
     my_qr_token: str | None = None
 
     image_url_optimized: str | None = None
+    # Send as If-Match when saving an edit: see docs/api/README.md.
+    version: str | None = None
 
 
 class PaginatedEvents(BaseModel):

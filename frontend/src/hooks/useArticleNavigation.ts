@@ -2,6 +2,7 @@ import { useMemo, useSyncExternalStore } from "react"
 import { useQueryClient, type QueryClient } from "@tanstack/react-query"
 import { useSessionIdentity } from "@/hooks/useSessionIdentity"
 import { type NewsItem } from "@/api/news"
+import { preferCachedListItems, useActiveCacheLanguage } from "./useCachedRelatedLists"
 
 interface ArticleNav {
   prevId: string | null
@@ -49,6 +50,7 @@ export function useArticleNavigation(currentId: string): ArticleNav {
   const [, , currentBrowserSession] = useSessionIdentity()
   // The server snapshot reports `null`, so only a browser can see a stale session.
   const sessionIsCurrent = currentBrowserSession !== false
+  const activeLanguage = useActiveCacheLanguage()
 
   const store = useMemo(
     () => createArticleNavigationStore(queryClient, sessionIsCurrent),
@@ -59,26 +61,7 @@ export function useArticleNavigation(currentId: string): ArticleNav {
 
   return useMemo(() => {
     const fallback: ArticleNav = { prevId: null, nextId: null, prevTitle: null, nextTitle: null }
-
-    const allItems: NewsItem[] = []
-    for (const [, data] of queries) {
-      if (data?.pages) {
-        for (const page of data.pages) {
-          if (page.items) allItems.push(...page.items)
-        }
-      }
-    }
-
-    // Deduplicate preserving order
-    const seen = new Set<string>()
-    const ordered: NewsItem[] = []
-    for (const item of allItems) {
-      if (!seen.has(item.id)) {
-        seen.add(item.id)
-        ordered.push(item)
-      }
-    }
-
+    const ordered = preferCachedListItems(queries, activeLanguage)
     const currentIndex = ordered.findIndex((n) => n.id === currentId)
     if (currentIndex === -1) return fallback
 
@@ -93,5 +76,5 @@ export function useArticleNavigation(currentId: string): ArticleNav {
       prevTitle: prev?.title ?? null,
       nextTitle: next?.title ?? null,
     }
-  }, [queries, currentId])
+  }, [queries, currentId, activeLanguage])
 }

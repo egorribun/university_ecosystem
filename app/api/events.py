@@ -737,6 +737,11 @@ async def upload_event_image(
     )
 
     await scan_for_malware(file, locale=locale, size_bytes=file.size)
+    if await request.is_disconnected():
+        raise HTTPException(
+            status_code=499,
+            detail="Client disconnected",
+        )
 
     # The key stays under 'tmp/' even after the event references it, so no
     # bucket lifecycle rule can reap this prefix. The daily event image cleanup
@@ -758,6 +763,7 @@ async def update_event(
     events: FromDishka[EventService],
     user: models.User = Depends(get_current_user_from_dishka),
     checker: PermissionChecker = Depends(get_permission_checker),
+    if_match: Annotated[str | None, Header()] = None,
 ) -> schemas.EventOut:
     ev_id = _validate_id_type(event_id, request)
     locale = resolve_locale(request=request, user=user)
@@ -774,6 +780,17 @@ async def update_event(
         locale=locale,
     )
 
+    q = ensure_exists(
+        await db.get(
+            models.Event,
+            ev_id,
+            populate_existing=True,
+            with_for_update=True,
+        ),
+        "events",
+        locale,
+    )
+
     if (
         data.image_url
         and data.image_url != q.image_url
@@ -784,7 +801,7 @@ async def update_event(
         )
     old_image_url = q.image_url
     try:
-        event_dto = await events.update_event(ev_id, data)
+        event_dto = await events.update_event(ev_id, data, if_match=if_match)
     except ValueError as exc:
         logger.debug("Event update validation failed: %s", exc)
         raise_http_error(
@@ -950,6 +967,7 @@ async def delete_event_file(
 
 @router.get(
     "/search/semantic",
+    deprecated=True,
     response_model=list[schemas.EventOut],
     dependencies=[
         Depends(sensitive_route_limit(limit_value=settings.rate_limit_graphql))

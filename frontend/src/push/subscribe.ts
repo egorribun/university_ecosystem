@@ -724,13 +724,16 @@ export async function getExistingPushSubscription(
 /**
  * Returns this browser's push subscription only for the account that enabled
  * push here (the owner marker). Another account signed in on the same browser
- * sees push as disabled and must opt in itself (ADR-041).
+ * sees push as disabled and must opt in itself (ADR-041). Without a remembered
+ * payload the server has not accepted this browser since the last sign-out or
+ * sign-in, so push is not on.
  */
 export async function getOwnedPushSubscription(
   userId: string | null,
   registration?: ServiceWorkerRegistration
 ): Promise<PushSubscription | null> {
   if (userId === null || pushOwnerStorage.get() !== userId) return null
+  if (pushSubStorage.get() === null) return null
   return getExistingPushSubscription(registration)
 }
 
@@ -809,6 +812,10 @@ export async function syncPushForConfirmedIdentity({
   // A change notice is not a user opt-in. In particular, do not recover a
   // missing consent flag merely because a browser subscription still exists.
   if (subscriptionChange && !hasPushConsent()) return null
+  // Only a completed sign-in passes the account id. The server drops a
+  // browser's subscription when its earlier sign-in is ended for security, so
+  // forget the remembered payload and register again.
+  if (expectedUserId !== undefined) pushSubStorage.remove()
   await recoverPushConsentFromBrowser(registration, owner)
   if (!hasPushConsent()) return null
   return softSyncPushSubscription({ registration, owner, subscriptionChange, isCurrentSession })

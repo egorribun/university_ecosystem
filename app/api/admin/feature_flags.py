@@ -17,7 +17,12 @@ router = APIRouter(prefix="/feature-flags", tags=["admin-feature-flags"])
 _ADMIN_ONLY = combine(UNAUTHENTICATED, ADMIN_FORBIDDEN)
 
 
-@router.get("", response_model=list[schemas.FeatureFlagOut], responses=_ADMIN_ONLY)
+@router.get(
+    "",
+    deprecated=True,
+    response_model=list[schemas.FeatureFlagOut],
+    responses=_ADMIN_ONLY,
+)
 async def list_feature_flags(
     _: models.User = Depends(get_current_admin_user_from_dishka),
 ) -> list[FeatureFlagSnapshot]:
@@ -25,7 +30,7 @@ async def list_feature_flags(
     return list_feature_flag_snapshots()
 
 
-@router.patch("/{name}", include_in_schema=False)
+@router.patch("/{name}", deprecated=True, include_in_schema=False)
 async def reject_feature_flag_update(
     name: str,
     _: models.User = Depends(get_current_admin_user_from_dishka),

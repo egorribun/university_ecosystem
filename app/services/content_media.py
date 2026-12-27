@@ -102,7 +102,7 @@ async def delete_unreferenced_owned_event_image(
     if owned_storage is None:
         return False
     backend, storage_key = owned_storage
-    filename = storage_key.rsplit("/", 1)[-1]
+    filename = storage_key.rpartition("/")[2]
 
     try:
         from sqlalchemy import func, select
@@ -133,24 +133,19 @@ async def delete_unreferenced_owned_event_image(
             referenced_key = _event_image_storage_key(backend, referenced_url)
             if referenced_key is None:
                 return False
-            reference_filename = referenced_key.rsplit("/", 1)[-1]
+            reference_filename = referenced_key.rpartition("/")[2]
+            expected_filename = filename
             if isinstance(backend, StaticFSStorage):
                 # StaticFS URL parsing is intentionally path-oriented. An absolute
                 # alias host can therefore normalize to a different-looking key
                 # with the same leaf; retain rather than risk deleting that object.
-                reference_filename = reference_filename.split("?", 1)[0].split("#", 1)[
-                    0
-                ]
-                same_key = os.path.normcase(referenced_key) == os.path.normcase(
-                    storage_key
+                reference_filename = os.path.normcase(
+                    reference_filename.partition("?")[0].partition("#")[0]
                 )
-                same_filename = os.path.normcase(
-                    reference_filename
-                ) == os.path.normcase(filename)
-            else:
-                same_key = referenced_key == storage_key
-                same_filename = reference_filename == filename
-            if same_key or same_filename:
+                expected_filename = os.path.normcase(filename)
+            # An equal key always has an equal file name, so this also keeps
+            # the object for an exact reference.
+            if reference_filename == expected_filename:
                 return False
     except Exception as exc:  # RZ-22-01-JUSTIFIED: fail closed on uncertainty
         logger.warning(

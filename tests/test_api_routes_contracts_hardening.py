@@ -361,6 +361,7 @@ async def test_api_024_dlq_supports_offset_and_uses_dlq_not_found_key() -> None:
         await dlq_api.retry_dlq_job.__dishka_orig_func__(
             job_id=999,
             db=db,
+            broker=MagicMock(),
             locale="en",
             _=cast(Any, SimpleNamespace(id=uuid.uuid4())),
         )
@@ -606,7 +607,14 @@ async def test_api_028_perf_015_check_schedule_avoids_n_plus_1_and_locks(
     )
     # 1 schedule query + 1 batched existing-notifications query (NOT 1 + 4 N+1 queries)
     assert len(execute_calls) == 2
-    lock_mock.assert_awaited_once()
+    expected_locks = [
+        (db, f"schedule-check:{user.id}"),
+        *(
+            (db, key)
+            for key in sorted(f"schedule-reminder:{les.id}" for les in lessons)
+        ),
+    ]
+    assert [item.args for item in lock_mock.await_args_list] == expected_locks
     assert create_mock.await_count == 4
 
 
@@ -1222,6 +1230,10 @@ async def test_api_031_and_032_cli_db_and_infra_hardening(
     monkeypatch.setattr(cli_db, "revoke_sessions_matching", AsyncMock(return_value=0))
     inv_reset = AsyncMock()
     monkeypatch.setattr(cli_db, "invalidate_password_reset_tokens", inv_reset)
+    inv_email = AsyncMock()
+    monkeypatch.setattr(cli_db, "invalidate_email_change_tokens", inv_email)
+    retire_push = AsyncMock()
+    monkeypatch.setattr(cli_db, "retire_push_subscriptions", retire_push)
 
     candidate_pw = f"Test-{secrets.token_hex(6)}!"
     cli_db.create_admin(
@@ -1237,6 +1249,8 @@ async def test_api_031_and_032_cli_db_and_infra_hardening(
     assert existing_student.role == UserRole.ADMIN
     assert existing_student.is_active is True
     inv_reset.assert_awaited_once()
+    inv_email.assert_awaited_once_with(session, user_id=existing_student.id)
+    retire_push.assert_awaited_once_with(session, user_id=existing_student.id)
     session.commit.assert_awaited()
 
     # 2. cli/infra.py unwraps TieredCache.l2 and probes S3Storage.exists

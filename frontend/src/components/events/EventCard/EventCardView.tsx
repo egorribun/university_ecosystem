@@ -18,6 +18,8 @@ import EventCardHero from "./EventCardHero"
 import { EventQuickView, hasEventQuickViewContent } from "../EventQuickView"
 import { EventCategoryBadge } from "../EventCategoryBadge"
 import type { EventCategory } from "@/features/events/categories"
+import type { EventEditConflict } from "@/components/events/EventEditDialog"
+import type { EventEditDraft } from "@/types/Event"
 import { clearEventsHeroId } from "@/utils/eventsTransition"
 
 const EventAdminActions = lazy(() =>
@@ -47,7 +49,10 @@ export interface EventCardViewProps {
   category: EventCategory
   editOpen: boolean
   confirmDeleteOpen: boolean
-  editData: Record<string, unknown>
+  /** What the edit form opened with. */
+  openedDraft: EventEditDraft
+  /** A refused save of this form. */
+  editConflict?: EventEditConflict
   /* Edit/delete actions */
   menuAnchor: HTMLElement | null
   setMenuAnchor: (el: HTMLElement | null) => void
@@ -58,8 +63,8 @@ export interface EventCardViewProps {
   onDeleteClose: () => void
   onDeleteConfirm: () => void
   onEditSave: () => void
-  editDraft: Record<string, unknown>
-  setEditDraft: (d: Record<string, unknown>) => void
+  editDraft: EventEditDraft
+  setEditDraft: (d: EventEditDraft) => void
   imageLoading: boolean
   newImage: File | null
   setNewImage: (f: File | null) => void
@@ -95,7 +100,8 @@ export const EventCardView: FC<EventCardViewProps> = ({
   category,
   editOpen,
   confirmDeleteOpen,
-  editData: _editData,
+  openedDraft,
+  editConflict,
   menuAnchor,
   setMenuAnchor,
   menuId,
@@ -211,14 +217,19 @@ export const EventCardView: FC<EventCardViewProps> = ({
               open={editOpen}
               onClose={onEditClose}
               draft={editDraft}
+              openedDraft={openedDraft}
               setDraft={setEditDraft}
               onSave={onEditSave}
               loading={loading}
               imageLoading={imageLoading}
-              originalTimes={{ startsAt, endsAt }}
+              originalTimes={{
+                startsAt: openedDraft.starts_at ?? startsAt,
+                endsAt: openedDraft.ends_at ?? endsAt,
+              }}
               newImage={newImage}
               setNewImage={setNewImage}
               previewUrl={previewUrl}
+              conflict={editConflict}
             />
           </Suspense>
         )}

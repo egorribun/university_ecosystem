@@ -672,10 +672,11 @@ describe("useScheduleData — parity, role selection, scope, and offline persist
     const student = makeUser({ id: "student-settled", role: "student", group_id: "group-1" })
     useAuthStore.setState({ user: student, loading: false })
     const client = makeClient()
-    client.setQueryData(scheduleGroupsQueryOptions().queryKey, [
+    const groups = [
       { id: "group-1", name: "Group 1" },
       { id: "group-2", name: "Group 2" },
-    ])
+    ]
+    client.setQueryData(scheduleGroupsQueryOptions().queryKey, groups)
     client.setQueryData(pageScheduleQueryOptions("group-1").queryKey, [])
     client.setQueryData(pageScheduleQueryOptions("group-2").queryKey, [])
 
@@ -687,7 +688,9 @@ describe("useScheduleData — parity, role selection, scope, and offline persist
     client.setQueryData(ownLessons, [])
 
     const response = deferred<{ data: unknown }>()
-    hoisted.apiGet.mockReturnValue(response.promise)
+    hoisted.apiGet.mockImplementation((url) =>
+      url === "/groups" ? Promise.resolve({ data: groups }) : response.promise
+    )
     act(() => {
       result.current.refresh()
     })

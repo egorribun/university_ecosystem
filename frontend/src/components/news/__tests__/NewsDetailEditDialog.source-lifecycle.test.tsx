@@ -416,6 +416,9 @@ describe("NewsDetailEditDialog source lifecycle", () => {
     expect(screen.getByRole("button", { name: "Reset" })).toBeInTheDocument()
 
     await user.click(screen.getByRole("button", { name: "Cancel" }))
+    expect(screen.getByRole("alertdialog")).toBeInTheDocument()
+    expect(onClose).not.toHaveBeenCalled()
+    await user.click(screen.getByRole("button", { name: "Discard changes" }))
 
     expect(onClose).toHaveBeenCalledOnce()
     expect(screen.queryByRole("button", { name: "Reset" })).not.toBeInTheDocument()

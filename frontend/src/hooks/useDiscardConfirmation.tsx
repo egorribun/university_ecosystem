@@ -1,0 +1,79 @@
+import { useEffect, useRef, useState } from "react"
+import { useTranslation } from "react-i18next"
+
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog"
+import { useLeaveGuard } from "./useLeaveGuard"
+
+interface DiscardConfirmationOptions {
+  /** The form is on screen. */
+  open: boolean
+  /** Something in the form differs from what it opened with. */
+  dirty: boolean
+  /** The dialog may not be closed now: a save it has to wait for is running. */
+  locked?: boolean
+  onClose: () => void
+}
+
+/**
+ * Asks before a form dialog throws away what was typed. `requestClose` answers
+ * Escape, a click outside and Cancel; `confirmation` is rendered beside the
+ * dialog, never inside it, and before it when the form can close while the
+ * question is up. While the question is up, closing means "keep editing".
+ */
+export function useDiscardConfirmation({
+  open,
+  dirty,
+  locked = false,
+  onClose,
+}: DiscardConfirmationOptions) {
+  const { t } = useTranslation("common")
+  const [asking, setAsking] = useState(false)
+  // A form closed from outside takes its question along.
+  if (asking && !open) setAsking(false)
+
+  const { proceed, cancel } = useLeaveGuard({
+    active: open && dirty && !locked,
+    onBlock: () => setAsking(true),
+  })
+
+  // The form is closed only after the question is gone. Closed in one step, the
+  // question's focus trap would cancel the form's return of focus to its opener.
+  const askingRef = useRef(false)
+  const discardedRef = useRef(false)
+  useEffect(() => {
+    askingRef.current = asking
+    if (asking || !discardedRef.current) return
+    discardedRef.current = false
+    onClose()
+    proceed()
+  }, [asking, onClose, proceed])
+
+  const keepEditing = () => {
+    cancel()
+    setAsking(false)
+  }
+  const requestClose = () => {
+    if (locked) return
+    if (asking) keepEditing()
+    else if (dirty) setAsking(true)
+    else onClose()
+  }
+
+  const confirmation = (
+    <ConfirmDialog
+      open={asking}
+      title={t("common:dialogs.unsavedChanges.title")}
+      message={t("common:dialogs.unsavedChanges.description")}
+      confirmText={t("common:buttons.discardChanges")}
+      cancelText={t("common:buttons.keepEditing")}
+      onConfirm={() => {
+        if (!askingRef.current) return
+        discardedRef.current = true
+        setAsking(false)
+      }}
+      onCancel={keepEditing}
+    />
+  )
+
+  return { requestClose, confirmation }
+}

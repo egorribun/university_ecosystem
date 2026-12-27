@@ -3457,6 +3457,53 @@ describe("subscribe", () => {
         expect(fetchSessionUserId).not.toHaveBeenCalled()
       })
 
+      it("registers an unchanged endpoint again after a sign-in, but not at app start", async () => {
+        const subscription = makeSub()
+        const registration = makeReg(subscription)
+        mockSWContainer.getRegistration.mockResolvedValue(registration)
+        vi.stubEnv("VITE_VAPID_PUBLIC_KEY", KEY)
+        setIdentity("owner-a")
+        await ensure(registration)
+        mod.setPushConsent(true)
+
+        await mod.syncPushForConfirmedIdentity()
+        expect(saveSubscription).toHaveBeenCalledOnce()
+
+        await expect(mod.syncPushForConfirmedIdentity({ expectedUserId: "owner-a" })).resolves.toBe(
+          subscription
+        )
+        expect(saveSubscription).toHaveBeenCalledTimes(2)
+        expect(saveSubscription).toHaveBeenLastCalledWith(subscription.toJSON(), undefined)
+      })
+
+      it("shows push as off until the server accepts it again after a sign-in", async () => {
+        const subscription = makeSub()
+        const registration = makeReg(subscription)
+        mockSWContainer.getRegistration.mockResolvedValue(registration)
+        vi.stubEnv("VITE_VAPID_PUBLIC_KEY", KEY)
+        setIdentity("owner-a")
+        await ensure(registration)
+        mod.setPushConsent(true)
+        vi.mocked(saveSubscription).mockRejectedValueOnce({ response: { status: 429 } })
+
+        await withExpectedConsole("warn", "Rate limited (429), stopping retries", () =>
+          withExpectedConsole("error", "Failed to persist push subscription", () =>
+            withExpectedConsole("error", "Failed to soft sync push subscription", () =>
+              expect(
+                mod.syncPushForConfirmedIdentity({ expectedUserId: "owner-a" })
+              ).resolves.toBeNull()
+            )
+          )
+        )
+        await expect(mod.getOwnedPushSubscription("owner-a", registration)).resolves.toBeNull()
+
+        // The next app start registers it without any action by the user.
+        await expect(mod.syncPushForConfirmedIdentity()).resolves.toBe(subscription)
+        await expect(mod.getOwnedPushSubscription("owner-a", registration)).resolves.toBe(
+          subscription
+        )
+      })
+
       it("abandons the sync when the account changes while it is in progress", async () => {
         const registration = makeReg(makeSub())
         const ready = deferred<typeof registration>()
@@ -3508,10 +3555,19 @@ describe("subscribe", () => {
         const subscription = makeSub()
         const registration = makeReg(subscription)
         localStorage.setItem("push:last_owner", JSON.stringify("owner-a"))
+        localStorage.setItem("push:last_payload", JSON.stringify(subscription.toJSON()))
 
         await expect(mod.getOwnedPushSubscription("owner-a", registration)).resolves.toBe(
           subscription
         )
+      })
+
+      it("reports push as off while the server has not accepted this browser", async () => {
+        const registration = makeReg(makeSub())
+        localStorage.setItem("push:last_owner", JSON.stringify("owner-a"))
+
+        await expect(mod.getOwnedPushSubscription("owner-a", registration)).resolves.toBeNull()
+        expect(registration.pushManager.getSubscription).not.toHaveBeenCalled()
       })
 
       it.each([

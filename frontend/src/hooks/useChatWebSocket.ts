@@ -518,6 +518,8 @@ export function useChatWebSocket({
       state.pending = false
       state.refreshing = true
       state.nextAllowedAt = Date.now() + REPLAY_REST_RESYNC_MIN_INTERVAL_MS
+      const earlier = queryClient.getQueryState(["messages", chatId])
+      const sharesEarlierRequest = earlier?.fetchStatus === "fetching" && earlier.data === undefined
       void Promise.all([
         queryClient.invalidateQueries({
           queryKey: ["messages", chatId],
@@ -525,6 +527,13 @@ export function useChatWebSocket({
         }),
         queryClient.invalidateQueries({ queryKey: ["chats"], refetchType: "active" }),
       ])
+        .then(() => {
+          if (!sharesEarlierRequest || rooms.get(chatId) !== state) return
+          return queryClient.invalidateQueries({
+            queryKey: ["messages", chatId],
+            refetchType: "active",
+          })
+        })
         .catch(() => undefined)
         .finally(() => {
           if (rooms.get(chatId) !== state) return

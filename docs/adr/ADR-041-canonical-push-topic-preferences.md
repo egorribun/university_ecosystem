@@ -85,6 +85,10 @@ by the account that enabled push there (the `push:last_owner` marker):
 
 - only that account's confirmed login re-binds the endpoint or recovers lost
   consent automatically;
+- every sign-in registers the endpoint again, because the server deletes it when
+  a session is ended for security
+  ([ADR-004](ADR-004-notification-system.md)); until the server has accepted it,
+  the settings switch shows push as off;
 - another account on the same browser sees push as disabled and must enable
   it explicitly;
 - a confirmed sign-out removes the browser subscription. The client first
