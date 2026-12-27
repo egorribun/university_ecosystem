@@ -524,6 +524,43 @@ func TestHub_RejectMaxConnectionsPerUserWithQueuedJoinThroughRunLoop(t *testing.
 	}
 }
 
+// The browser takes a heartbeat_pong as the sign that it was let in, so a
+// connection that is about to be refused must not answer anything.
+func TestHub_RefusedConnectionAnswersNoPingBeforeItsAdmission(t *testing.T) {
+	baselineConnections := testutil.ToFloat64(ActiveConnections)
+	t.Cleanup(func() { ActiveConnections.Set(baselineConnections) })
+
+	logger := slog.New(slog.NewJSONHandler(&lockedLogBuffer{}, nil))
+	h := newPerUserLimitTestHub(t, logger, &config.Config{
+		MaxClients:            10,
+		MaxConnectionsPerUser: 1,
+		BroadcastBufferSize:   16,
+		BroadcastWorkers:      1,
+	})
+	startHubLoopForTest(t, h)
+	registerSocketClient(t, h, "admitted", "user-a")
+	require.Eventually(t, func() bool {
+		h.mu.RLock()
+		defer h.mu.RUnlock()
+		return len(h.Clients) == 1
+	}, time.Second, time.Millisecond)
+
+	serverConn, peerConn := newConnPair(t)
+	refused := newClientOn(h, serverConn, "refused", "user-a")
+	ping := fmt.Appendf(nil, `{"type":"heartbeat_ping","nonce":%q}`, strings.Repeat("0f", 16))
+	require.NoError(t, peerConn.WriteMessage(websocket.TextMessage, ping))
+
+	// Holds the Run loop before it decides about the connection.
+	h.mu.Lock()
+	require.True(t, h.registerClient(refused))
+	h.startClientPumps(refused, refused.ctx)
+	// Long enough for a read pump that does not wait to answer the ping.
+	time.Sleep(200 * time.Millisecond)
+	h.mu.Unlock()
+
+	assertRejectedForPerUserLimit(t, peerConn, refused)
+}
+
 type closeFrameSpySession struct {
 	*recordingSession
 	mu          sync.Mutex

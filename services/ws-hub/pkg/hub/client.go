@@ -433,6 +433,10 @@ func (c *Client) handleHeartbeatPing(data []byte) {
 	frame = append(frame, pongPrefix...)
 	frame = append(frame, request.Nonce...)
 	frame = append(frame, pongSuffix...)
+	// The limits are checked after the upgrade and the browser takes a pong for
+	// admission: answer once the Run loop has decided. A refused connection has
+	// its Send channel closed by then.
+	c.registrationWG.Wait()
 	_ = safeSend(c.Send, frame)
 }
 
