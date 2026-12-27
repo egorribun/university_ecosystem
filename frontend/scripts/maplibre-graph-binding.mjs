@@ -745,14 +745,14 @@ export async function verifyMapLibreBudgetAllowance(clientDir, evidence) {
     requireInput(
       exactKeys(report.toolchain, ["babelParser", "jsdom"]) &&
         report.toolchain.babelParser === "8.1.8" &&
-        report.toolchain.jsdom === "31.0.1"
+        report.toolchain.jsdom === "31.3.0"
     )
     stage = "toolchain-resolver"
     const require = createRequire(path.join(workspace, "frontend/package.json"))
     stage = "lock-json"
     const lock = parseJson(sources.get("frontend/package-lock.json"))
     for (const [name, version] of [
-      ["jsdom", "31.0.1"],
+      ["jsdom", "31.3.0"],
       ["@babel/parser", "8.1.8"],
     ]) {
       stage = "toolchain-manifest-read"

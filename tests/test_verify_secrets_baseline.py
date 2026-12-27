@@ -66,6 +66,7 @@ def _cleanup1212_key(path: pathlib.Path) -> str | None:
         **(globals().get("_MUTROUNDS_PINS") or {}),
         **(globals().get("_DEPSWEEK_PINS") or {}),
         **(globals().get("_NODE2424_PINS") or {}),
+        **(globals().get("_JSDOM313_PINS") or {}),
     }
     if key in sources or key in _CLEANUP1212_RENAMES or key in newer:
         return key
@@ -71717,6 +71718,8 @@ _DEPSWEEK_REVERSALS = {
 
 
 def _depsweek_source_predecessor(path: str, actual: bytes) -> bytes:
+    # The newer jsdom 31.3 layer restores its exact predecessor first.
+    actual = _jsdom313_source_if_current(path, actual)
     # The newer Node 24.24.0 layer restores its exact predecessor first.
     actual = _node2424_source_if_current(path, actual)
     pins = _DEPSWEEK_PINS.get(path)
@@ -71738,6 +71741,8 @@ def _depsweek_source_predecessor(path: str, actual: bytes) -> bytes:
 
 
 def _depsweek_source_if_current(path: str, actual: bytes) -> bytes:
+    # The newer jsdom 31.3 layer restores its exact predecessor first.
+    actual = _jsdom313_source_if_current(path, actual)
     # The newer Node 24.24.0 layer restores its exact predecessor first.
     actual = _node2424_source_if_current(path, actual)
     if (
@@ -71752,7 +71757,10 @@ def _depsweek_source_if_current(path: str, actual: bytes) -> bytes:
 def test_depsweek_layer_restores_exact_predecessors() -> None:
     for path, (previous, current) in _DEPSWEEK_PINS.items():
         live = _node2424_source_if_current(
-            path, pathlib.Path.read_bytes(_DEPSWEEK_ROOT / path)
+            path,
+            _jsdom313_source_if_current(
+                path, pathlib.Path.read_bytes(_DEPSWEEK_ROOT / path)
+            ),
         )
         assert hashlib.sha256(live).digest() == current
         restored = _depsweek_source_predecessor(path, live)
@@ -72093,3 +72101,109 @@ def test_node2424_rebind_moves_one_identity_to_the_new_companion_digest() -> Non
     ledger = _node2424_live_bytes("quality/semgrep-dispositions.json")
     assert ledger.count(companion.encode("ascii")) == 1
     assert "test_quality_workflow_contract.py" in after[_NODE2424_RECORD]["evidence"]
+
+
+# jsdom 31.3 declares @testing-library/dom directly and moves the jsdom range
+# (2026-12-26). This newest restore-only layer gives every older layer the exact
+# previous manifest bytes; no policy record binds a line of the manifest, and no
+# record or identity changes.
+_JSDOM313_ROOT = Path(__file__).resolve().parents[1]
+_JSDOM313_MANIFEST = "frontend/package.json"
+# path -> (exact predecessor digest, exact current digest)
+_JSDOM313_PINS = {
+    _JSDOM313_MANIFEST: (
+        bytes.fromhex(
+            "2e 02 65 b4 a6 bb 2e e7 cb 4d ef 34 73 0f d1 ae ce 77 ef 3f 95 37 38 43 fc 5c af 65 c8 17 06 8a"
+        ),
+        bytes.fromhex(
+            "00 76 74 eb dd d9 15 6c d8 58 ff 82 4f b5 94 e6 c1 e0 8b 53 bb c6 49 a7 1a 8b 5d b7 77 66 59 d1"
+        ),
+    ),
+}
+# (current fragment, predecessor fragment); each occurs exactly once
+_JSDOM313_REVERSALS = (
+    (
+        b'    "@testing-library/dom": "^10.4.2",\n    "@testing-library/jest-dom": "^8.0.0",\n',
+        b'    "@testing-library/jest-dom": "^8.0.0",\n',
+    ),
+    (
+        b'    "jsdom": "^31.3.0",\n',
+        b'    "jsdom": "^31.0.1",\n',
+    ),
+)
+
+
+def _jsdom313_source_predecessor(path: str, actual: bytes) -> bytes:
+    pins = _JSDOM313_PINS.get(path)
+    if isinstance(actual, _ProjectedDigest) or pins is None:
+        return actual
+    previous, current = pins
+    digest = hashlib.sha256(actual).digest()
+    if digest == previous:
+        return actual
+    message = f"conditional disposition source file SHA-256 changed: {path}"
+    assert digest == current, message
+    restored = actual
+    for current_fragment, predecessor_fragment in _JSDOM313_REVERSALS:
+        assert restored.count(current_fragment) == 1, message
+        restored = restored.replace(current_fragment, predecessor_fragment, 1)
+    assert hashlib.sha256(restored).digest() == previous, message
+    return restored
+
+
+def _jsdom313_source_if_current(path: str, actual: bytes) -> bytes:
+    if (
+        not isinstance(actual, _ProjectedDigest)
+        and path in _JSDOM313_PINS
+        and hashlib.sha256(actual).digest() == _JSDOM313_PINS[path][1]
+    ):
+        return _jsdom313_source_predecessor(path, actual)
+    return actual
+
+
+def _jsdom313_live_bytes() -> bytes:
+    return pathlib.Path.read_bytes(_JSDOM313_ROOT / _JSDOM313_MANIFEST)
+
+
+def test_jsdom313_layer_restores_the_exact_predecessor() -> None:
+    path = _JSDOM313_MANIFEST
+    previous, current = _JSDOM313_PINS[path]
+    live = _jsdom313_live_bytes()
+    assert hashlib.sha256(live).digest() == current
+    restored = _jsdom313_source_predecessor(path, live)
+    assert hashlib.sha256(restored).digest() == previous
+    assert _jsdom313_source_predecessor(path, restored) == restored
+    assert _jsdom313_source_if_current(path, live) == restored
+    assert _jsdom313_source_if_current(path, restored) == restored
+    # An unknown generation passes through to the older layers unchanged.
+    assert _jsdom313_source_if_current(path, live + b"\n") == live + b"\n"
+    assert _jsdom313_source_predecessor("unrelated", b"same") == b"same"
+    assert _jsdom313_source_if_current("unrelated", b"same") == b"same"
+    # The dependency batch layer below sees the generation it pinned.
+    assert hashlib.sha256(restored).digest() == _DEPSWEEK_PINS[path][1]
+    assert _depsweek_source_if_current(path, live) == _depsweek_source_if_current(
+        path, restored
+    )
+
+
+@pytest.mark.parametrize("mutation", ["appended", "reverted", "duplicate"])
+def test_jsdom313_layer_rejects_unrecognized_source(
+    mutation: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = _JSDOM313_MANIFEST
+    live = _jsdom313_live_bytes()
+    current_fragment, predecessor_fragment = _JSDOM313_REVERSALS[1]
+    changed = {
+        "appended": live + b"\n",
+        "reverted": live.replace(current_fragment, predecessor_fragment, 1),
+        "duplicate": live + current_fragment,
+    }[mutation]
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _jsdom313_source_predecessor(path, changed)
+    previous, _current = _JSDOM313_PINS[path]
+    # Pin the edited bytes as current so only the later checks decide.
+    monkeypatch.setitem(
+        _JSDOM313_PINS, path, (previous, hashlib.sha256(changed).digest())
+    )
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _jsdom313_source_predecessor(path, changed)

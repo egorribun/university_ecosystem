@@ -54,10 +54,13 @@ function advance(ms: number) {
   act(() => vi.advanceTimersByTime(ms))
 }
 
+const JSDOM_RENDER_FRAME_MS = Math.ceil(1000 / 60)
+
 describe("DashboardStories public opened-view commit contract", () => {
   beforeEach(() => {
-    // jsdom keeps its own focus bookkeeping on setImmediate and setInterval;
-    // faking only the clock the stories use lets the timer count measure them.
+    // jsdom runs focus bookkeeping on setImmediate/setInterval and its rendering
+    // scheduler runs a one-shot 60 Hz focus-fixup frame on setTimeout; faking
+    // only the clock the stories use lets the timer count measure them.
     vi.useFakeTimers({ now: 5_000, toFake: ["setTimeout", "clearTimeout", "performance"] })
     vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible")
     vi.spyOn(window, "matchMedia").mockImplementation(
@@ -110,8 +113,10 @@ describe("DashboardStories public opened-view commit contract", () => {
     expect(screen.getByLabelText("Opened view progress")).toHaveTextContent("One: 0")
     expect(activeProgress()).toHaveAttribute("aria-valuenow", "0")
     unmount()
-    // Only the focus trap's zero-delay focus return remains, and nothing follows it.
+    // Only the focus trap's zero-delay focus return and jsdom's one-shot 60 Hz
+    // focus-fixup frame remain, and nothing follows them.
     advance(0)
+    advance(JSDOM_RENDER_FRAME_MS)
     expect(vi.getTimerCount()).toBe(0)
   })
 
@@ -135,8 +140,10 @@ describe("DashboardStories public opened-view commit contract", () => {
     expect(screen.getByRole("dialog", { name: "One" })).toBeInTheDocument()
     expect(screen.getByLabelText("Opened view progress")).toHaveTextContent("One: 0")
     unmount()
-    // Only the focus trap's zero-delay focus return remains, and nothing follows it.
+    // Only the focus trap's zero-delay focus return and jsdom's one-shot 60 Hz
+    // focus-fixup frame remain, and nothing follows them.
     advance(0)
+    advance(JSDOM_RENDER_FRAME_MS)
     expect(vi.getTimerCount()).toBe(0)
   })
 })
