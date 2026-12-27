@@ -131,14 +131,6 @@ _TARGET_CASES = (
         "test_live_playwright_counts_accept_numeric_durations",
     ),
     (
-        "tests/test_cwv_contract_vectors.py",
-        "test_route_group_allowlist_is_complete_and_normalizes_url_delimiters",
-    ),
-    (
-        "tests/test_cwv_contract_vectors.py",
-        "test_origin_parser_rejects_credentials_paths_and_non_https_exactly",
-    ),
-    (
         "tests/test_logging_pii_redaction_contract.py",
         "test_field_names_normalize_across_naming_styles",
     ),
@@ -375,14 +367,6 @@ _NEAR_MISS_CASES = (
     (
         "tests/test_live_stand.py",
         "test_live_playwright_http_status_auth_session_cap_requires_exact_forbidden_status",
-    ),
-    (
-        "tests/test_live_stand.py",
-        "test_route_group_allowlist_is_complete_and_normalizes_url_delimiters",
-    ),
-    (
-        "tests/test_cwv_contract_vectors.py",
-        "test_route_group_allowlist_is_complete_and_normalizes_url_delimiters_near_miss",
     ),
     (
         "tests/test_owned_nats_correlation.py",

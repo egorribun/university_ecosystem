@@ -14,15 +14,13 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
-from fastapi import HTTPException
 from sqlalchemy import select
 from sqlalchemy.dialects import postgresql
 
-from app.api import cwv as cwv_api
 from app.auth.constants import MFA_METHOD_EMAIL_OTP
 from app.auth.mfa.email_otp import EmailOtpService
 from app.models import ChallengeState
-from app.services import cwv, notification_queue
+from app.services import notification_queue
 from app.services.notifications import core as notifications_core
 from app.services.notifications import delivery, news_events
 from app.services.webpush import WebPushResult
@@ -69,18 +67,6 @@ def test_dead_letter_digest_uses_the_canonical_ascii_codec() -> None:
         b"aaaaaaaa-aaaa-7aaa-8aaa-aaaaaaaaaaaa\nbbbbbbbb-bbbb-7bbb-8bbb-bbbbbbbbbbbb"
     ).hexdigest()
     assert notification_queue._dead_letter_batch_digest(job_ids) == expected
-
-
-def test_cwv_public_errors_keep_stable_details() -> None:
-    for exc, expected_status, expected_detail in (
-        (cwv.CwvConfigurationError(), 503, "CWV collection unavailable"),
-        (cwv.CwvOriginError(), 403, "CWV request rejected"),
-        (cwv.CwvEnvelopeError(), 422, "Invalid CWV evidence"),
-    ):
-        with pytest.raises(HTTPException) as caught:
-            cwv_api._raise_contract_error(exc)
-        assert caught.value.status_code == expected_status
-        assert caught.value.detail == expected_detail
 
 
 def _event() -> SimpleNamespace:

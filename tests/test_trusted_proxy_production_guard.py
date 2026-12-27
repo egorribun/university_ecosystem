@@ -84,14 +84,6 @@ def test_construction_accepts_production_with_explicit_proxies() -> None:
             {"event_file_scanner_enabled": False},
             "EVENT_FILE_SCANNER_ENABLED must be true",
         ),
-        (
-            {
-                "environment": "staging",
-                "cwv_rum_enabled": True,
-                "cwv_rum_signing_secret": secrets.token_urlsafe(8),
-            },
-            "CWV_RUM_SIGNING_SECRET must contain at least 32 bytes",
-        ),
     ],
 )
 def test_peer_guard_does_not_mask_earlier_settings_errors(
