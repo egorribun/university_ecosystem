@@ -16,8 +16,6 @@
     --sched-card-border: color-mix(in srgb, var(--color-stone-300) 40%, transparent);
 
     /* ── Lesson type — accent + tinted background ──────── */
-    --lt-lecture-accent: var(--color-blue-500);
-    --lt-practice-accent: var(--color-emerald-500);
     --lt-lab-accent: var(--color-amber-500);
 
     --lt-lecture-bg: color-mix(in srgb, var(--color-blue-500) 5%, var(--sched-card-bg));
@@ -27,7 +25,6 @@
 
     /* Badge colors — solid fills (: standardized to 600-series for uniform contrast) */
     --lt-lecture-badge: var(--color-blue-600);
-    --lt-practice-badge: var(--color-emerald-600);
 
     /* ── Current day accent ─────────────────────────────── */
     --sched-current-border: var(--color-sky-400);
@@ -70,8 +67,6 @@
     --sched-card-bg: color-mix(in srgb, var(--bg-surface) 82%, var(--color-graphite-600) 18%);
     --sched-card-border: color-mix(in srgb, var(--color-graphite-500) 25%, transparent);
 
-    --lt-lecture-accent: var(--color-blue-400);
-    --lt-practice-accent: var(--color-emerald-400);
     --lt-lab-accent: var(--color-amber-400);
 
     /* Lesson-type tints stay in the warm graphite family: a few percent of
@@ -86,7 +81,6 @@
     --lt-project-bg: color-mix(in srgb, var(--color-violet-400) 6%, var(--sched-card-bg));
 
     --lt-lecture-badge: var(--color-blue-400);
-    --lt-practice-badge: var(--color-emerald-400);
 
     --sched-current-border: var(--color-sky-300);
 

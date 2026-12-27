@@ -225,20 +225,6 @@
   --glow-inset-neg: -10%;
   --glow-inset-subtle-neg: -5%;
 
-  /* Animations */
-  @keyframes bounce-subtle {
-    0%,
-    100% {
-      transform: translateY(-5%);
-      animation-timing-function: cubic-bezier(0.8, 0, 1, 1);
-    }
-
-    50% {
-      transform: none;
-      animation-timing-function: cubic-bezier(0, 0, 0.2, 1);
-    }
-  }
-
   /* Semantic Color Mixtures */
   --color-session-revoked: var(--text-session-revoked);
   --color-session-meta: var(--text-session-meta);
@@ -337,21 +323,6 @@
 }
 
 /* ── Animation Keyframes ── */
-
-@keyframes navbar-fade-in {
-  /* Removed translateY(-0.625rem → 0) that was flagged as
-     a CLS contributor (TARGET_HAS_INCOMPATIBLE_ANIMATIONS + non-composited).
-     Real LHCI runs showed CLS 0.82 on /dashboard + /news despite VT
-     disabled. Opacity-only entrance keeps the fade aesthetic without
-     the 10px translate that forced layout shift. */
-  from {
-    opacity: 0;
-  }
-
-  to {
-    opacity: 1;
-  }
-}
 
 @keyframes dash-colon-blink {
   0%,
@@ -1048,17 +1019,6 @@ body:has([aria-modal="true"]) .back-to-top-wrap {
     border-color: var(--dash-border-hover);
   }
 
-  /* Dashboard buttons — clearly distinct from card bg */
-  .btn-dash {
-    background: var(--dash-btn-bg) !important;
-    border-color: var(--dash-btn-border) !important;
-    font-weight: 600 !important;
-  }
-
-  .btn-dash:hover {
-    border-color: var(--dash-border-hover) !important;
-  }
-
   .animate-premium-in {
     /* Removed initial transform translateY(1.25rem) +
        matching keyframe values. The 20px translate was a major CLS
@@ -1247,13 +1207,6 @@ body:has([aria-modal="true"]) .back-to-top-wrap {
 }
 
 @layer components {
-  /* Legacy decorative-gradient hooks still named in markup; the flat UI
-     paints no gradient, so they resolve to no background image. */
-  .bg-radial-gradient-primary,
-  .dark .bg-radial-gradient-primary-dark {
-    background-image: none;
-  }
-
   /* Flat control surfaces shared by the news and events filters: a solid
      fill with a 1px subtle border. Chips are filter pills and meta pills;
      the input is the search field. */
