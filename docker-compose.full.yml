@@ -1055,9 +1055,9 @@ services:
     #
     # file-processor's Temporal::Connect() succeeds in the startup retry loop
     # because the temporal entrypoint binds 0.0.0.0 (see the temporal service
-    # below). Startup also requires the NATS stream and schema.graphql to be
-    # present in the image; a failure of either aborts startup before the gRPC
-    # server binds and the healthcheck below fails.
+    # below). Startup also requires the NATS stream to exist; if it is
+    # missing, startup aborts before the gRPC server binds and the
+    # healthcheck below fails.
     healthcheck:
       test: ["CMD", "grpc_health_probe", "-addr=:50051"]
       interval: 10s

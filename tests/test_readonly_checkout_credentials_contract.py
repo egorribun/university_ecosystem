@@ -11,7 +11,6 @@ import yaml
 WORKFLOW_ROOT = Path(__file__).resolve().parents[1] / ".github" / "workflows"
 
 READ_ONLY_CHECKOUT_JOBS = (
-    ("build-orchestrated-linux.yml", "build-validation"),
     ("cargo-deny.yml", "cargo-deny-crates"),
     ("contract-tests.yml", "consumer"),
     ("contract-tests.yml", "message-provider-verify"),
@@ -25,7 +24,6 @@ READ_ONLY_CHECKOUT_JOBS = (
     ("nightly-full-gate.yml", "miri"),
     ("nightly-test-order.yml", "shuffled-unit-tests"),
     ("python-fuzz.yml", "fuzz"),
-    ("renovate-config-validation.yml", "renovate-validation"),
     ("reusable-cache-deps.yml", "cache"),
     ("reusable-setup-node.yml", "setup"),
     ("reusable-setup-python.yml", "setup"),

@@ -667,7 +667,7 @@ func isPublicReadRoute(subPath, method string) bool {
 		return false
 	}
 	switch subPath {
-	case "/news", "/groups", "/stories", "/schedule/ics", "/push/vapid-public-key":
+	case "/news", "/groups", "/stories", "/push/vapid-public-key":
 		return true
 	}
 	if rest, ok := strings.CutPrefix(subPath, "/news/"); ok {
@@ -945,8 +945,7 @@ func setupRouter(cfg *config.Config, logger *slog.Logger, grpcConn *grpc.ClientC
 	internalSecret := []byte(cfg.InternalHMACSecret)
 	proxyFn := handlers.ProxyHandler(proxy, internalSecret)
 
-	// ws-hub Reverse Proxy configuration (handles /ws and /ws/*; WebTransport
-	// runs over HTTP/3 QUIC directly on ws-hub:8443/wt rather than HTTP/1.1).
+	// ws-hub Reverse Proxy configuration (handles /ws and /ws/*).
 	wsProxy := httputil.NewSingleHostReverseProxy(wsHubURL)
 	wsProxy.Transport = wsProxyTransport
 	wsProxy.ErrorHandler = func(w http.ResponseWriter, r *http.Request, err error) {
@@ -996,13 +995,6 @@ func setupRouter(cfg *config.Config, logger *slog.Logger, grpcConn *grpc.ClientC
 	{
 		api.Any("/v1/*path", func(c *gin.Context) {
 			subPath := c.Param("path")
-			// Field evidence export carries a GitHub Actions OIDC token, not an
-			// application JWT. Only this exact read-only path bypasses edge JWT;
-			// the backend verifies issuer, audience, workflow, environment and SHA.
-			if subPath == "/cwv/export" && c.Request.Method == http.MethodGet {
-				fileFn(c)
-				return
-			}
 			if (subPath == "/campus/config" && c.Request.Method == http.MethodGet) ||
 				strings.HasPrefix(subPath, "/auth/") || isPublicPasswordRecoveryRoute(subPath, c.Request.Method) ||
 				isPublicCSPReportRoute(subPath, c.Request.Method) ||
@@ -1198,10 +1190,9 @@ func startH3Server(wg *sync.WaitGroup, cfg *config.Config, router *gin.Engine, l
 	// so without this one the client would take that half for the whole.
 	abortsLikeHTTP := &http.Server{ReadHeaderTimeout: 5 * time.Second}
 	h3Server := &http3.Server{
-		Addr:            h3Addr,
-		Handler:         router,
-		TLSConfig:       http3.ConfigureTLSConfig(tlsConfig),
-		EnableDatagrams: true,
+		Addr:      h3Addr,
+		Handler:   router,
+		TLSConfig: http3.ConfigureTLSConfig(tlsConfig),
 		ConnContext: func(ctx context.Context, _ *quic.Conn) context.Context {
 			return context.WithValue(ctx, http.ServerContextKey, abortsLikeHTTP)
 		},

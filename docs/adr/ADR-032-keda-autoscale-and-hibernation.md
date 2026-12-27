@@ -3,6 +3,10 @@
 ## Status
 Accepted and implemented — Vector 17 (2026-07-26)
 
+Status note (2026-12-26): the standalone `k8s/outbox-worker/` manifests named below were removed as
+copies that the chart replaces (their `outbox-worker` Deployment never existed in the raw tree). The
+ScaledObjects live only in `keda-scaledobjects.yaml`; the standalone manifest check no longer applies.
+
 ## Context
 
 The `university-ecosystem` platform relies on both synchronous HTTP services (`frontend`, `gateway`, `backend`) and asynchronous background queue workers (`outbox-worker`, `file-processor`, `backend` task consumers).

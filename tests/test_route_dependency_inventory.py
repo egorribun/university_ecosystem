@@ -194,16 +194,16 @@ async def nested(db: list[tx.Annotated[list[AsyncDatabaseSession], FC("read")]])
     ]
 
 
-def test_real_schedule_ics_reports_component_session_ownership() -> None:
+def test_real_news_read_reports_component_session_ownership() -> None:
     routes = {
         route["id"]: route for route in build_inventory(REPO_ROOT / "app")["routes"]
     }
 
-    ics = routes["app.routers.schedule:download_schedule_ics:GET:/ics"]
-    assert ics["ownership"] == "canonical_dishka"
-    assert ics["dishka_signals"] == [
+    read = routes["app.api.news:get_news:GET:/{id}"]
+    assert read["ownership"] == "canonical_dishka"
+    assert read["dishka_signals"] == [
         "Annotated[AsyncDatabaseSession, FromComponent(READ_COMPONENT)]",
-        "Annotated[ScheduleService, FromComponent(READ_COMPONENT)]",
+        "Annotated[NewsService, FromComponent(READ_COMPONENT)]",
         "inject",
     ]
 

@@ -1,6 +1,6 @@
 import datetime
 import uuid
-from unittest.mock import AsyncMock, MagicMock, call, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from fastapi import UploadFile
@@ -89,14 +89,6 @@ async def test_user_service_mega():
         m_del.assert_awaited_once_with(
             "/url", owner_id=student_user.id, media_kind="avatar"
         )
-
-        # upload_cover error
-        with pytest.raises(BusinessRuleViolation, match="db error"):
-            await service.upload_cover(student_user, file)
-        assert m_del.await_args_list == [
-            call("/url", owner_id=student_user.id, media_kind="avatar"),
-            call("/url", owner_id=student_user.id, media_kind="cover"),
-        ]
 
     # 4. admin create_user branches
     mock_uow.commit.side_effect = None
@@ -233,7 +225,6 @@ async def test_service_advanced_branches():
     # 1. get_events with cursor
     from app.repositories.event_repository import EventRepository
     from app.services.event_service import EventService
-    from app.services.vector_service import VectorService
     from app.utils.pagination import encode_datetime_cursor as _encode_event_cursor
 
     e_repo = EventRepository(db)
@@ -242,7 +233,7 @@ async def test_service_advanced_branches():
     mock_uow_events.__aenter__ = AsyncMock(return_value=mock_uow_events)
     mock_uow_events.__aexit__ = AsyncMock(return_value=None)
     mock_uow_events.commit = AsyncMock()
-    e_service = EventService(mock_uow_events, VectorService(db))
+    e_service = EventService(mock_uow_events)
 
     cursor = _encode_event_cursor(
         datetime.datetime.now(datetime.UTC), str(uuid.uuid4())

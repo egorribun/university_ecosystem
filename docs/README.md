@@ -14,7 +14,7 @@ Hosted evidence for the released v1.0.0 source is recorded in the
 ## Current secret-scanning inventory
 
 **Secret-scanning inventory.**
-- The current baseline contains 242 identities, after the
+- The current baseline contains 238 identities, after the
   [62 deleted-source identities were retired](adr/ADR-047-risk-based-quality-policy.md#deleted-source-baseline-retirement-2026-11-02).
 - The detect-secrets disposition working tree contains 524 approved records.
   The cap is 525: the freeze change appends one more record, the commit identity of the frozen
@@ -123,6 +123,4 @@ history. The audit index records the private rescue bundle and its recovery proc
 Update the canonical source before you adjust summaries or translations. Keep commands, versions and
 configuration descriptions aligned with the executable configuration. Change a generated document
 through its generator, and verify the output. Record runtime results with their source revision and
-scope; a historical pass does not certify a later checkout. The vendored skill catalog under
-`.agents/skills/` keeps the upstream guidance; the current task and repository instructions decide how
-it applies here.
+scope; a historical pass does not certify a later checkout.

@@ -2,20 +2,16 @@ package main
 
 import (
 	"context"
-	"crypto/rand"
 	"crypto/rsa"
 	"errors"
-	"io"
 	"log/slog"
 	"net"
 	"net/http"
 	"net/http/httptest"
-	"strings"
 	"sync"
 	"testing"
 	"time"
 
-	"github.com/golang-jwt/jwt/v5"
 	"github.com/minio/minio-go/v7"
 	"github.com/nats-io/nats.go"
 	"github.com/redis/go-redis/v9"
@@ -28,26 +24,6 @@ import (
 	"github.com/university-ecosystem/services/pkg/spiffe"
 )
 
-type closeErrBody struct {
-	io.Reader
-}
-
-func (b closeErrBody) Close() error { return errors.New("close failed") }
-
-type deadlineCaptureLogHandler struct {
-	hasDeadline bool
-	seen        bool
-}
-
-func (h *deadlineCaptureLogHandler) Enabled(context.Context, slog.Level) bool { return true }
-func (h *deadlineCaptureLogHandler) Handle(ctx context.Context, _ slog.Record) error {
-	_, h.hasDeadline = ctx.Deadline()
-	h.seen = true
-	return nil
-}
-func (h *deadlineCaptureLogHandler) WithAttrs([]slog.Attr) slog.Handler { return h }
-func (h *deadlineCaptureLogHandler) WithGroup(string) slog.Handler      { return h }
-
 type recordingWorker struct {
 	worker.Worker
 	registerWorkflowCalled bool
@@ -57,57 +33,24 @@ type recordingWorker struct {
 func (w *recordingWorker) RegisterWorkflow(any) { w.registerWorkflowCalled = true }
 func (w *recordingWorker) RegisterActivity(any) { w.registerActivityCalled = true }
 
-func TestSetupGraphQLServer_ConfiguresTimeoutsAndAppliesRequestTimeoutBeforeBodyRead(t *testing.T) {
-	useRepositoryGraphQLSchema(t)
+func TestNewMetricsServer_ConfiguresTimeoutsAndServesOnlyMetrics(t *testing.T) {
+	srv := newMetricsServer(&config.Config{MetricsPort: "8080"})
 
-	key, err := rsa.GenerateKey(rand.Reader, 2048)
-	require.NoError(t, err)
-
-	cfg := &config.Config{
-		GraphQLPort: "8080",
-		Environment: "testing",
-		JWTAudience: defaultJWTAudience,
-		JWTIssuer:   "university-ecosystem",
-	}
-	srv, err := setupGraphQLServer(
-		context.Background(),
-		cfg,
-		&key.PublicKey,
-		nil,
-		discardLogger(),
-		jwtAuthOptions{Audience: defaultJWTAudience, Issuer: "university-ecosystem", RequireRS256: true},
-	)
-	require.NoError(t, err)
-
+	require.Equal(t, ":8080", srv.Addr)
 	require.Equal(t, 5*time.Second, srv.ReadHeaderTimeout)
 	require.Equal(t, 15*time.Second, srv.ReadTimeout)
 	require.Equal(t, 35*time.Second, srv.WriteTimeout)
 	require.Equal(t, 120*time.Second, srv.IdleTimeout)
 	require.Equal(t, 1<<13, srv.MaxHeaderBytes)
 
-	claims := validAuthClaims("user-123", "11111111-1111-4111-8111-111111111111")
-	claims["iss"] = "university-ecosystem"
-	token := jwt.NewWithClaims(jwt.SigningMethodRS256, claims)
-	signed, err := token.SignedString(key)
-	require.NoError(t, err)
-
-	oldDefault := slog.Default()
-	capture := &deadlineCaptureLogHandler{}
-	slog.SetDefault(slog.New(capture))
-	t.Cleanup(func() { slog.SetDefault(oldDefault) })
-
-	// Sending a GET request with a body whose Close() returns an error triggers
-	// MaxQueryDepthMiddleware's body-close warning using r.Context() BEFORE
-	// MaxQueryDepthMiddleware invokes its downstream next handler. That proves
-	// RequestTimeoutMiddleware wraps MaxQueryDepthMiddleware (not vice-versa).
-	req := httptest.NewRequest(http.MethodGet, "/graphql", closeErrBody{Reader: strings.NewReader("{}")})
-	req.Header.Set("Authorization", "Bearer "+signed)
-	rec := httptest.NewRecorder()
-	srv.Handler.ServeHTTP(rec, req)
-
-	require.Equal(t, http.StatusMethodNotAllowed, rec.Code)
-	require.True(t, capture.seen, "expected MaxQueryDepthMiddleware body-close warning")
-	require.True(t, capture.hasDeadline, "expected RequestTimeoutMiddleware deadline before MaxQueryDepthMiddleware")
+	for path, wantStatus := range map[string]int{
+		"/metrics": http.StatusOK,
+		"/graphql": http.StatusNotFound,
+	} {
+		rec := httptest.NewRecorder()
+		srv.Handler.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, path, nil))
+		require.Equal(t, wantStatus, rec.Code, path)
+	}
 }
 
 func TestSetupTemporalWorker_SetsBoundedConcurrencyOptions(t *testing.T) {
@@ -282,9 +225,6 @@ func TestRunMain_DrainsNatsBeforeStoppingTemporalAndClosesJWKSLast(t *testing.T)
 	setupGRPCServerFunc = func(context.Context, *config.Config, *rsa.PublicKey, client.Client, ...any) (*grpc.Server, error) {
 		return grpc.NewServer(), nil
 	}
-	setupGraphQLServerFunc = func(context.Context, *config.Config, *rsa.PublicKey, client.Client, ...any) (*http.Server, error) {
-		return &http.Server{ReadHeaderTimeout: time.Second}, nil
-	}
 	runServersFunc = func(serverCtx context.Context, _ *grpc.Server, _ *http.Server, _ *config.Config, _ *slog.Logger) error {
 		cancel()
 		select {
@@ -312,12 +252,12 @@ func TestRunMain_DrainsNatsBeforeStoppingTemporalAndClosesJWKSLast(t *testing.T)
 	require.Equal(t, []string{"nats_stop", "servers_done", "temporal_worker_stop", "redis_close", "jwks_close"}, gotEvents)
 }
 
-func TestRunServers_ClosesGraphQLServerAndCancelsHandlerContextOnShutdownError(t *testing.T) {
-	oldListen := graphqlListenAndServeFunc
-	oldShutdown := graphqlShutdownFunc
+func TestRunServers_ClosesMetricsServerAndCancelsHandlerContextOnShutdownError(t *testing.T) {
+	oldListen := metricsListenAndServeFunc
+	oldShutdown := metricsShutdownFunc
 	t.Cleanup(func() {
-		graphqlListenAndServeFunc = oldListen
-		graphqlShutdownFunc = oldShutdown
+		metricsListenAndServeFunc = oldListen
+		metricsShutdownFunc = oldShutdown
 	})
 
 	httpLis, err := net.Listen("tcp", "127.0.0.1:0")
@@ -333,7 +273,7 @@ func TestRunServers_ClosesGraphQLServerAndCancelsHandlerContextOnShutdownError(t
 	clientDone := make(chan error, 1)
 	runErrCh := make(chan error, 1)
 
-	graphqlSrv := &http.Server{
+	metricsSrv := &http.Server{
 		ReadHeaderTimeout: time.Second,
 		Handler: http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
 			defer close(handlerExited)
@@ -346,10 +286,10 @@ func TestRunServers_ClosesGraphQLServerAndCancelsHandlerContextOnShutdownError(t
 		}),
 	}
 
-	graphqlListenAndServeFunc = func(srv *http.Server) error {
+	metricsListenAndServeFunc = func(srv *http.Server) error {
 		return srv.Serve(httpLis)
 	}
-	graphqlShutdownFunc = func(srv *http.Server, shutdownCtx context.Context) error {
+	metricsShutdownFunc = func(srv *http.Server, shutdownCtx context.Context) error {
 		// Use an already-canceled context so Shutdown closes the listener and
 		// returns context.Canceled immediately while leaving the active
 		// connection open unless runServers closes the server.
@@ -370,7 +310,7 @@ func TestRunServers_ClosesGraphQLServerAndCancelsHandlerContextOnShutdownError(t
 	)
 	t.Cleanup(func() {
 		release()
-		_ = graphqlSrv.Close()
+		_ = metricsSrv.Close()
 		cancelRun()
 		if runStarted && !runWaited {
 			<-runErrCh
@@ -388,13 +328,13 @@ func TestRunServers_ClosesGraphQLServerAndCancelsHandlerContextOnShutdownError(t
 	})
 
 	grpcSrv := grpc.NewServer()
-	cfg := &config.Config{GRPCPort: "0", GraphQLPort: "0"}
+	cfg := &config.Config{GRPCPort: "0", MetricsPort: "0"}
 	runStarted = true
 	go func() {
-		runErrCh <- runServers(runCtx, grpcSrv, graphqlSrv, cfg, discardLogger())
+		runErrCh <- runServers(runCtx, grpcSrv, metricsSrv, cfg, discardLogger())
 	}()
 
-	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "http://"+httpLis.Addr().String()+"/graphql", nil)
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "http://"+httpLis.Addr().String()+"/metrics", nil)
 	require.NoError(t, err)
 	httpClient := &http.Client{}
 	clientStarted = true

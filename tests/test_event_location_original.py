@@ -41,7 +41,7 @@ def _make_event_dto(
 
 
 def _make_event_service() -> EventService:
-    return EventService(uow=MagicMock(), vector_service=MagicMock())
+    return EventService(uow=MagicMock())
 
 
 async def _login(async_client, email: str, credential: str) -> dict[str, str]:

@@ -320,29 +320,6 @@ async def test_user_stats_repository_get_participation_stats_raw():
 # ---------------------------------------------------------------------------
 
 
-def test_normalize_time_none():
-    from app.services.data_access import _normalize_time
-
-    assert _normalize_time(None) is None
-
-
-def test_normalize_time_naive():
-    from app.services.data_access import _normalize_time
-
-    naive = datetime(2026, 1, 1, 12, 0, 0)
-    result = _normalize_time(naive)
-    assert result is not None
-    assert result.tzinfo is not None
-
-
-def test_normalize_time_aware():
-    from app.services.data_access import _normalize_time
-
-    aware = datetime(2026, 1, 1, 12, 0, 0, tzinfo=UTC)
-    result = _normalize_time(aware)
-    assert result.tzinfo is not None
-
-
 @pytest.mark.asyncio
 async def test_cleanup_access_logs_zero_retention():
     from app.services.data_access import cleanup_access_logs
@@ -497,20 +474,6 @@ async def test_cleanup_privacy_artifacts_with_db():
 # ---------------------------------------------------------------------------
 # 7. services/schedule_service.py
 # ---------------------------------------------------------------------------
-
-
-@pytest.mark.asyncio
-async def test_schedule_service_get_schedule():
-    from app.services.schedule_service import ScheduleService
-
-    mock_uow = MagicMock()
-    mock_uow.schedules = AsyncMock()
-    mock_uow.schedules.get_by_group = AsyncMock(return_value=[])
-    mock_uow.groups = AsyncMock()
-
-    svc = ScheduleService(mock_uow, MagicMock())
-    result = await svc.get_schedule(uuid.uuid4())
-    assert result == []
 
 
 @pytest.mark.asyncio

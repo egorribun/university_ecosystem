@@ -7,7 +7,7 @@ description: Use when running Go tests/linters from Windows, editing services/ (
 
 ## 1. Go Checks from Windows (Linux-Equivalent Containers)
 
-Windows hosts without CGO cannot produce authoritative `-race` evidence locally. Use the pinned containers from `services/AGENTS.md` for each module (`services/gateway`, `services/ws-hub`, `services/file-processor`, `services/cmd/uni-cli`, `services/pkg/*`):
+Windows hosts without CGO cannot produce authoritative `-race` evidence locally. Use the pinned containers from `services/AGENTS.md` for each module (`services/gateway`, `services/ws-hub`, `services/file-processor`, `services/pkg/*`):
 
 ```powershell
 docker run --rm -v "${PWD}:/workspace" -w /workspace/services/ws-hub docker.io/library/golang:1.27.5-bookworm@sha256:d4287285014a0f2664e06158c254c19ac707abbdc2120e66cf6a5b6b6d29ed8f bash -c 'CGO_ENABLED=1 go test -race ./...'
@@ -24,7 +24,7 @@ Always use `bash -c` (not a login shell) so the container's Go `PATH` is preserv
 - **Lock order (`ws-hub`)**: always acquire `Hub.mu` BEFORE `Client.mu`.
 - **WebSocket guard**: reject frames > 60 KB (`message_too_large`) before rate-limit accounting; allow only `join`, `leave`, `heartbeat_ping` (32-char lowercase hex nonce).
 - **Gateway**: 30s default gRPC RPC timeout, `X-Internal-Signature` HMAC-SHA256, XFetch L1 refresh, exempt `/grpc.health.v1.Health/`.
-- **File Processor**: all env vars prefixed with `FP_`, path traversal defense on `sourceKey`/`destKey` (<= 1024 bytes), GraphQL depth <= 10 and 30s timeout.
+- **File Processor**: all env vars prefixed with `FP_`, path traversal defense on `sourceKey`/`destKey` (<= 1024 bytes).
 
 ## 3. Docker Compose & Caddy Lockstep
 

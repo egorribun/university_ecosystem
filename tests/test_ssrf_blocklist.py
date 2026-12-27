@@ -10,7 +10,6 @@ from app.core.ssrf import (
     validate_and_resolve,
     validate_public_https_url,
     validate_url_not_internal,
-    validate_url_not_internal_async,
 )
 
 
@@ -159,46 +158,6 @@ class TestValidateAndResolve:
             assert addrs[0][1] == 443
 
 
-class TestAsyncSSRFValidation:
-    """Tests for async SSRF validation."""
-
-    @pytest.mark.asyncio
-    async def test_blocks_internal_ips(self) -> None:
-        with pytest.raises(ValueError, match="SSRF blocked"):
-            await validate_url_not_internal_async("http://169.254.169.254/")
-
-    @pytest.mark.asyncio
-    async def test_allows_public_ips(self) -> None:
-        assert (await validate_url_not_internal_async("http://93.184.216.34/")) is None
-
-    @pytest.mark.asyncio
-    async def test_dns_failure_is_fail_closed(self) -> None:
-        import socket
-
-        with patch("app.core.ssrf.asyncio.get_running_loop") as mock_loop:
-            mock_loop.return_value.getaddrinfo = _make_async_raiser(
-                socket.gaierror("DNS failed")
-            )
-            with pytest.raises(ValueError, match="DNS resolution failed"):
-                await validate_url_not_internal_async(
-                    "https://nonexistent.example.com/"
-                )
-
-    @pytest.mark.asyncio
-    async def test_rejects_empty_hostname(self) -> None:
-        with pytest.raises(ValueError, match="no hostname"):
-            await validate_url_not_internal_async("not-a-url")
-
-
-def _make_async_raiser(exc: Exception):
-    """Create an async callable that raises *exc*."""
-
-    async def _raise(*args, **kwargs):
-        raise exc
-
-    return _raise
-
-
 class TestSSRFErrorDetailsAndBoundaries:
     """Validates exact error details, port bounds, and host normalization."""
 
@@ -275,36 +234,6 @@ class TestSSRFErrorDetailsAndBoundaries:
         with patch("app.core.ssrf.socket.getaddrinfo", return_value=resolved):
             with pytest.raises(ValueError) as exc_info:
                 validate_url_not_internal("https://example.test/")
-        assert (
-            str(exc_info.value)
-            == "SSRF blocked: example.test resolves to internal IP 10.0.0.1"
-        )
-
-    @pytest.mark.asyncio
-    async def test_validate_url_not_internal_async_exact_messages(self) -> None:
-        import socket
-
-        with pytest.raises(ValueError) as exc_info:
-            await validate_url_not_internal_async("not-a-url")
-        assert str(exc_info.value) == "URL has no hostname"
-
-        resolved = [
-            (
-                socket.AF_INET,
-                socket.SOCK_STREAM,
-                socket.IPPROTO_TCP,
-                "",
-                ("10.0.0.1", 443),
-            )
-        ]
-
-        async def _fake_getaddrinfo(*args: object, **kwargs: object):
-            return resolved
-
-        with patch("app.core.ssrf.asyncio.get_running_loop") as mock_loop:
-            mock_loop.return_value.getaddrinfo = _fake_getaddrinfo
-            with pytest.raises(ValueError) as exc_info:
-                await validate_url_not_internal_async("https://example.test/")
         assert (
             str(exc_info.value)
             == "SSRF blocked: example.test resolves to internal IP 10.0.0.1"

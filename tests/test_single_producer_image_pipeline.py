@@ -155,24 +155,10 @@ def test_deploy_and_release_only_consume_the_canonical_manifest() -> None:
     release_resolver = release["jobs"]["resolve-images"]
     assert release_resolver["permissions"]["packages"] == "read"
     assert _run_text(release_resolver).count("verify_release_image_manifest.py") == 1
-    release_inputs = _dispatch_inputs(release)
-    assert "cwv-certification-run-id" not in release_inputs
-    assert "cwv-certification-run-attempt" not in release_inputs
-    release_steps = release_resolver["steps"]
-    assert not any(
-        step.get("name")
-        in {
-            "Verify exact staging field certification",
-            "Download exact staging field certification",
-            "Require field-certified canonical image manifest",
-        }
-        for step in release_steps
-    )
-    assert "cwv-field-certification.yml" not in _run_text(release_resolver)
     assert release["jobs"]["publish"]["needs"] == ["resolve-images"]
 
 
-def test_staging_receipt_and_cwv_certificate_bind_the_canonical_manifest() -> None:
+def test_staging_receipt_binds_the_canonical_manifest() -> None:
     deploy = _workflow(DEPLOY)
     deployment = deploy["jobs"]["deploy"]
     assert "resolve-images" in deployment["needs"]
@@ -190,15 +176,6 @@ def test_staging_receipt_and_cwv_certificate_bind_the_canonical_manifest() -> No
     assert "image_manifest_sha256" in deploy_text
     assert "image_build_run_id" in deploy_text
     assert "image_build_run_attempt" in deploy_text
-
-    cwv = _workflow(WORKFLOWS / "cwv-field-certification.yml")
-    cwv_inputs = _dispatch_inputs(cwv)
-    assert cwv_inputs["image-build-run-id"]["required"] is True
-    assert cwv_inputs["image-build-run-attempt"]["required"] is True
-    cwv_text = _run_text(cwv["jobs"]["certify"])
-    assert "image_manifest_sha256" in cwv_text
-    assert "image_build_run_id" in cwv_text
-    assert "image_build_run_attempt" in cwv_text
 
 
 def test_producer_jobs_grant_the_read_scopes_of_their_api_calls() -> None:

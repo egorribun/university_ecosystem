@@ -371,18 +371,13 @@ def _sql_placeholder_tokens(
     return tokens
 
 
-def _is_vector_distance_placeholder(query: str, position: int) -> bool:
-    return query[:position].rstrip().endswith("<=>")
-
-
 def substitute_placeholders(
     query: str, *, standard_conforming_strings: bool | None = None
 ) -> str:
     """Normalize bind markers to PostgreSQL parameters for generic EXPLAIN.
 
     Named and anonymous binds become numbered parameters, so a bound NULL cannot
-    fold a filter into a constant-false predicate. Vector-distance binds retain
-    the existing valid synthetic vector literal.
+    fold a filter into a constant-false predicate.
     """
     tokens = _sql_placeholder_tokens(
         query, standard_conforming_strings=standard_conforming_strings
@@ -393,14 +388,11 @@ def substitute_placeholders(
     for kind, start, _, value in tokens:
         if kind == "separator":
             continue
-        if _is_vector_distance_placeholder(query, start):
-            continue
         key = (kind, value if kind != "anonymous" else start)
         if key not in slots:
             slots[key] = next_slot
             next_slot += 1
 
-    vector_literal = "array_fill(0::real, ARRAY[1536])::vector"
     parts: list[str] = []
     previous_end = 0
     for kind, start, end, value in tokens:
@@ -409,11 +401,8 @@ def substitute_placeholders(
             parts.append(query[start:end])
             previous_end = end
             continue
-        if _is_vector_distance_placeholder(query, start):
-            parts.append(vector_literal)
-        else:
-            key = (kind, value if kind != "anonymous" else start)
-            parts.append(f"${slots[key]}")
+        key = (kind, value if kind != "anonymous" else start)
+        parts.append(f"${slots[key]}")
         previous_end = end
     parts.append(query[previous_end:])
     return "".join(parts)

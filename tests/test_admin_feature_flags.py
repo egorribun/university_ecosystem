@@ -226,7 +226,6 @@ def test_openapi_preserves_existing_admin_clients(app):
     paths = app.openapi()["paths"]
     expected_operations = {
         "/admin/audit": "list_audit_logs_admin_audit_get",
-        "/admin/audit/time-travel": "get_time_travel_state_admin_audit_time_travel_get",
         "/admin/feature-flags": "list_feature_flags_admin_feature_flags_get",
     }
     for path, operation_id in expected_operations.items():

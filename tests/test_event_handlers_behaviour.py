@@ -1,4 +1,4 @@
-"""Domain event handler registration, embedding text and comment notification lookups."""
+"""Domain event handler registration and comment notification lookups."""
 
 from __future__ import annotations
 
@@ -16,7 +16,6 @@ from sqlalchemy.sql import ClauseElement
 from app import models
 from app.api.ws import connection_manager, presence
 from app.core import events
-from app.core.config import settings
 from app.core.events import (
     AttachmentCleanupRequested,
     ChatDeleted,
@@ -101,44 +100,6 @@ async def test_comment_notification_loads_news_and_author_by_foreign_keys(
     assert session.commit_calls == 1
 
 
-@pytest.mark.parametrize(
-    ("description", "location", "expected_text"),
-    [
-        (None, "Hall A", "Campus Summit  Hall A"),
-        ("Annual talk", None, "Campus Summit Annual talk "),
-    ],
-    ids=["no-description", "no-location"],
-)
-async def test_missing_event_fields_are_embedded_as_empty_text(
-    monkeypatch: pytest.MonkeyPatch,
-    description: str | None,
-    location: str | None,
-    expected_text: str,
-) -> None:
-    record = SimpleNamespace(
-        title="Campus Summit",
-        description=description,
-        location=location,
-        embedding=None,
-    )
-    db = AsyncMock()
-    db.get.return_value = record
-    session = MagicMock()
-    session.__aenter__ = AsyncMock(return_value=db)
-    session.__aexit__ = AsyncMock(return_value=False)
-    service = MagicMock()
-    service.get_embedding = AsyncMock(return_value=[0.25, 0.75])
-    service.close = AsyncMock()
-    monkeypatch.setattr(event_handlers, "async_session", lambda: session)
-    monkeypatch.setattr(event_handlers, "VectorService", lambda **_kwargs: service)
-
-    await event_handlers.generate_event_embedding(
-        events.EventCreated(event_id_entity=uuid4())
-    )
-
-    service.get_embedding.assert_awaited_once_with(expected_text)
-
-
 async def test_shared_cache_invalidation_is_not_reported(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -172,8 +133,8 @@ def test_every_event_type_is_subscribed_to_its_handlers(
         ("Domain event handlers configured", "info")
     ]
     handlers = event_handlers
-    embed_event = [handlers.generate_event_embedding, handlers.index_event_for_search]
-    embed_news = [handlers.generate_news_embedding, handlers.index_news_for_search]
+    index_event = [handlers.index_event_for_search]
+    index_news = [handlers.index_news_for_search]
     audit_only = [handlers.acknowledge_audit_only_event]
     assert bus._all_handlers == [handlers.log_all_events]
     assert dict(bus._handlers) == {
@@ -184,11 +145,11 @@ def test_every_event_type_is_subscribed_to_its_handlers(
         "event.created": [
             handlers.handle_event_created,
             handlers.handle_event_created_notification,
-            *embed_event,
+            *index_event,
         ],
-        "event.updated": embed_event,
-        "news.created": [handlers.handle_news_created_notification, *embed_news],
-        "news.updated": embed_news,
+        "event.updated": index_event,
+        "news.created": [handlers.handle_news_created_notification, *index_news],
+        "news.updated": index_news,
         "news.comment_created": [handlers.handle_news_comment_created_notification],
         "event.registration": [handlers.handle_event_registration],
         "notification.sent": [handlers.handle_notification_sent],
@@ -268,90 +229,6 @@ async def test_news_created_notification_missing_record_uses_event_tenant_scope(
     db.get.assert_awaited_once_with(News, news_id)
     notify.assert_not_awaited()
     db.commit.assert_not_awaited()
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize(
-    ("description", "location", "expected_text"),
-    [
-        (None, "Hall A", "Campus Summit  Hall A"),
-        ("Annual talk", None, "Campus Summit Annual talk "),
-        (None, None, "Campus Summit  "),
-    ],
-)
-async def test_generate_event_embedding_uses_empty_string_for_missing_fields(
-    monkeypatch: pytest.MonkeyPatch,
-    description: str | None,
-    location: str | None,
-    expected_text: str,
-) -> None:
-    event_id = uuid4()
-    db_event = SimpleNamespace(
-        title="Campus Summit",
-        description=description,
-        location=location,
-        embedding=None,
-    )
-    db = AsyncMock()
-    db.get = AsyncMock(return_value=db_event)
-    vector_service = MagicMock()
-    vector_service.get_embedding = AsyncMock(return_value=[0.25, 0.75])
-    vector_service.close = AsyncMock()
-    monkeypatch.setattr(event_handlers, "async_session", lambda: _session_factory(db))
-    monkeypatch.setattr(
-        event_handlers, "VectorService", lambda **_kwargs: vector_service
-    )
-
-    await event_handlers.generate_event_embedding(
-        EventCreated(event_id_entity=event_id)
-    )
-
-    vector_service.get_embedding.assert_awaited_once_with(expected_text)
-    assert db_event.embedding == [0.25, 0.75]
-    db.commit.assert_awaited_once()
-    vector_service.close.assert_awaited_once()
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize(
-    ("enabled", "api_key", "returned_embedding"),
-    [
-        (True, "unit-test-mode", None),
-        (False, None, []),
-    ],
-)
-async def test_generate_event_embedding_skips_none_or_unusable_vector_independently(
-    monkeypatch: pytest.MonkeyPatch,
-    enabled: bool,
-    api_key: str | None,
-    returned_embedding: list[float] | None,
-) -> None:
-    monkeypatch.setattr(settings, "semantic_search_enabled", enabled)
-    monkeypatch.setattr(settings, "embedding_api_key", api_key)
-    db_event = SimpleNamespace(
-        title="Campus Summit",
-        description="Details",
-        location="Room 1",
-        embedding=None,
-    )
-    db = AsyncMock()
-    db.get = AsyncMock(return_value=db_event)
-    vector_service = MagicMock()
-    vector_service.get_embedding = AsyncMock(return_value=returned_embedding)
-    vector_service.close = AsyncMock()
-    monkeypatch.setattr(event_handlers, "async_session", lambda: _session_factory(db))
-    monkeypatch.setattr(
-        event_handlers, "VectorService", lambda **_kwargs: vector_service
-    )
-
-    result = await event_handlers.generate_event_embedding(
-        EventCreated(event_id_entity=uuid4())
-    )
-
-    assert result is None
-    assert db_event.embedding is None
-    db.commit.assert_not_awaited()
-    vector_service.close.assert_awaited_once()
 
 
 @pytest.mark.asyncio
@@ -871,38 +748,6 @@ async def test_redelivery_reports_the_number_of_notifications_and_the_channel(
             (2, "push"),
         )
     ]
-
-
-@pytest.mark.parametrize(
-    ("enabled", "api_key", "raises"),
-    [
-        (False, "unit-test-mode", False),
-        (True, None, False),
-        (True, "unit-test-mode", True),
-    ],
-    ids=["disabled", "no key", "configured"],
-)
-async def test_provider_failure_is_kept_only_for_a_configured_provider(
-    monkeypatch: pytest.MonkeyPatch, enabled: bool, api_key: str | None, raises: bool
-) -> None:
-    monkeypatch.setattr(settings, "semantic_search_enabled", enabled)
-    monkeypatch.setattr(settings, "embedding_api_key", api_key)
-    service = MagicMock()
-    service.get_embedding = AsyncMock(
-        side_effect=event_handlers.SemanticSearchUnavailableError("down")
-    )
-
-    if raises:
-        with pytest.raises(event_handlers.SemanticSearchUnavailableError):
-            await event_handlers._get_content_embedding(service, "text")
-    else:
-        assert await event_handlers._get_content_embedding(service, "text") is None
-    if raises:
-        with pytest.raises(RuntimeError) as caught:
-            event_handlers._usable_content_embedding([0.0])
-        assert str(caught.value) == (
-            "Embedding projection failed: provider returned no usable vector"
-        )
 
 
 def test_a_stored_identifier_is_read_back_as_the_same_uuid() -> None:

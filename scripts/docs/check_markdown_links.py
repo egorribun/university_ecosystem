@@ -19,8 +19,6 @@ from html import unescape
 from pathlib import Path, PurePosixPath
 from urllib.parse import unquote
 
-# Vendored agent skill catalogs mirror upstream content, not project docs.
-VENDORED_PREFIXES = (".agents/skills/",)
 ARCHIVE_PREFIX = "docs/audits/archive/"
 # Legacy archived evidence is not rewritten; its heading fragments may reflect
 # the report's original layout. Current audit/index docs are checked normally.
@@ -228,8 +226,6 @@ def find_missing(
         if not document.is_file():
             continue
         relative_name = document.relative_to(root).as_posix()
-        if relative_name.startswith(VENDORED_PREFIXES):
-            continue
         if not include_archives and relative_name.startswith(ARCHIVE_PREFIX):
             continue
         content = document.read_text(encoding="utf-8")

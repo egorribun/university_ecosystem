@@ -107,11 +107,6 @@ type Config struct {
 	SpiffeTrustDomain    string
 	SpiffeMyID           string
 	BackendSpiffeID      string
-	// WebTransport UDP port and TLS cert paths
-	WebTransportPort string
-	TLSCertFile      string
-	TLSKeyFile       string
-
 	// JetStream configuration options (delivery and deduplication)
 	NatsStreamChat          string
 	NatsStreamNotifications string
@@ -343,9 +338,6 @@ func LoadConfig() (*Config, error) {
 		SpiffeTrustDomain:       getEnv("SPIFFE_TRUST_DOMAIN", "university.ecosystem"),
 		SpiffeMyID:              getEnv("SPIFFE_MY_ID", "spiffe://university.ecosystem/ns/default/sa/ws-hub"),
 		BackendSpiffeID:         getEnv("BACKEND_SPIFFE_ID", "spiffe://university.ecosystem/ns/default/sa/app"),
-		WebTransportPort:        getEnv("WS_HUB_WT_PORT", getEnv("WT_PORT", "8443")),
-		TLSCertFile:             getEnv("TLS_CERT_FILE", ""),
-		TLSKeyFile:              getEnv("TLS_KEY_FILE", ""),
 		NatsStreamChat:          getEnv("NATS_STREAM_CHAT", "CHAT_EVENTS"),
 		NatsStreamNotifications: getEnv("NATS_STREAM_NOTIFICATIONS", "NOTIFICATIONS_EVENTS"),
 		EnableJetStream:         getEnvBool("ENABLE_JETSTREAM", true),

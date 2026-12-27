@@ -101,9 +101,6 @@ class ScheduleService:
 
         return schedule
 
-    async def get_schedule(self, group_id: uuid.UUID | str) -> Sequence[ScheduleDTO]:
-        return await self.repo.get_by_group(group_id)  # type: ignore[arg-type]
-
     async def get_by_id(self, schedule_id: uuid.UUID | str) -> ScheduleDTO | None:
         return await self.repo.get(schedule_id)
 

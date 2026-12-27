@@ -296,8 +296,6 @@
       "runbook": "docs/testing/ci-check-catalog-runbook.md",
       "source_reference": ".github/workflows/ci.yml#jobs.go-tests -> reusable-go-tests.yml#jobs.{test,lint}",
       "declared_contexts": [
-        "Go Tests (services/cmd/uni-cli) / Lint Go Service (services/cmd/uni-cli)",
-        "Go Tests (services/cmd/uni-cli) / Test Go Service (services/cmd/uni-cli)",
         "Go Tests (services/file-processor) / Lint Go Service (services/file-processor)",
         "Go Tests (services/file-processor) / Test Go Service (services/file-processor)",
         "Go Tests (services/gateway) / Lint Go Service (services/gateway)",
@@ -461,34 +459,6 @@
       }
     },
     {
-      "path": ".github/workflows/auto-merge-patches.yml",
-      "name": "Auto-merge dependabot patches",
-      "owner": "@egorribun",
-      "events": [
-        {
-          "event": "pull_request",
-          "guard": "any"
-        }
-      ],
-      "jobs": {
-        "auto-merge": {
-          "profile": "advisory",
-          "check_name_template": "Auto Merge Dependabot Patches",
-          "expected_timeout_minutes": 5,
-          "expected_duration_seconds": 300,
-          "guard": "github.event.pull_request.user.id == 49699333",
-          "needs": [],
-          "artifacts": [],
-          "retry_policy": {
-            "mode": "none",
-            "first_failure_preserved": true,
-            "classifier": "not_applicable",
-            "review_required": false
-          }
-        }
-      }
-    },
-    {
       "path": ".github/workflows/benchmark.yml",
       "name": "Continuous Performance Benchmarking",
       "owner": "@egorribun",
@@ -581,41 +551,6 @@
             "rust-native-regression"
           ],
           "artifacts": [],
-          "retry_policy": {
-            "mode": "none",
-            "first_failure_preserved": true,
-            "classifier": "not_applicable",
-            "review_required": false
-          }
-        }
-      }
-    },
-    {
-      "path": ".github/workflows/build-orchestrated-linux.yml",
-      "name": "Build Orchestrated Linux Validation",
-      "owner": "@egorribun",
-      "events": [
-        {
-          "event": "workflow_dispatch",
-          "guard": "{\"inputs\":{\"runs\":{\"default\":\"3\",\"description\":\"Number of consecutive builds to run for reproducibility check (default 3).\",\"required\":false,\"type\":\"string\"}}}"
-        }
-      ],
-      "jobs": {
-        "build-validation": {
-          "profile": "manual",
-          "check_name_template": "build-orchestrated.mjs on Linux",
-          "expected_timeout_minutes": 20,
-          "expected_duration_seconds": 1200,
-          "guard": "workflow trigger",
-          "needs": [],
-          "artifacts": [
-            {
-              "name_pattern": "dist-linux-validation",
-              "path_pattern": "frontend/dist",
-              "required": false,
-              "provenance": "none"
-            }
-          ],
           "retry_policy": {
             "mode": "none",
             "first_failure_preserved": true,
@@ -797,43 +732,6 @@
             "first_failure_preserved": true,
             "classifier": "not_applicable",
             "review_required": false
-          }
-        }
-      }
-    },
-    {
-      "path": ".github/workflows/chromatic.yml",
-      "name": "Chromatic",
-      "owner": "@egorribun",
-      "events": [
-        {
-          "event": "pull_request",
-          "guard": "{\"paths\":[\"frontend/**\",\".github/workflows/chromatic.yml\"]}"
-        },
-        {
-          "event": "push",
-          "guard": "{\"branches\":[\"main\"],\"paths\":[\"frontend/**\",\".github/workflows/chromatic.yml\"]}"
-        },
-        {
-          "event": "repository_dispatch",
-          "guard": "{\"types\":[\"run-chromatic\"]}"
-        }
-      ],
-      "jobs": {
-        "chromatic": {
-          "profile": "required-pr-main",
-          "check_name_template": "Chromatic Visual Regression",
-          "expected_timeout_minutes": 20,
-          "expected_duration_seconds": 1200,
-          "guard": "${{ vars.CHROMATIC_ENABLED == 'true' && vars.CHROMATIC_BILLING_ACTIVE == 'true' && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'repository_dispatch') }}",
-          "needs": [],
-          "artifacts": [],
-          "retry_policy": {
-            "mode": "review-required",
-            "first_failure_preserved": false,
-            "classifier": "not-yet-classified",
-            "review_required": true,
-            "notes": "Source YAML contains retry-like behavior; prove transient-only classification before relaxing this entry."
           }
         }
       }
@@ -1572,7 +1470,7 @@
             },
             {
               "name_pattern": "quality-evidence-${{ github.sha }}-attempt-${{ github.run_attempt }}",
-              "path_pattern": "coverage.xml\nartifacts/coverage/python/coverage.json\nartifacts/coverage/node-actions/lcov.info\nartifacts/coverage/node-actions/coverage-final.json\nartifacts/coverage/node-actions/coverage-provenance.json\nartifacts/coverage/node-actions/coverage-source-snapshot.json\nfrontend/coverage/lcov.info\nfrontend/coverage/coverage-final.json\nartifacts/coverage/go/gateway/coverage.out\nartifacts/coverage/go/ws-hub/coverage.out\nartifacts/coverage/go/file-processor/coverage.out\nartifacts/coverage/go/shared/coverage.out\nartifacts/coverage/go/shared-inputs/logging/coverage.out\nartifacts/coverage/rust/rust-native/llvm.json\nartifacts/coverage/rust/rust-native/branch-llvm.json\nartifacts/coverage/rust/rust-wasm-sanitizer/llvm.json\nartifacts/coverage/rust/rust-wasm-sanitizer/branch-llvm.json\nartifacts/coverage/rust/rust-crypto/llvm.json\nartifacts/coverage/rust/rust-crypto/branch-llvm.json\nartifacts/coverage/provenance/python.json\nartifacts/coverage/provenance/go-shared.json\nartifacts/coverage/provenance/api-selection.json\nartifacts/coverage/provenance/aggregate.json\nfrontend/coverage/coverage-provenance.json\nartifacts/coverage/rust/coverage-provenance.json\nartifacts/coverage/go/gateway/coverage-provenance.json\nartifacts/coverage/go/ws-hub/coverage-provenance.json\nartifacts/coverage/go/file-processor/coverage-provenance.json\nartifacts/coverage/go/shared-inputs/uni-cli/coverage-provenance.json\nartifacts/coverage/go/shared-inputs/logging/coverage-provenance.json\nartifacts/coverage/go/shared-inputs/spiffe/coverage-provenance.json\nartifacts/coverage/go/shared-inputs/spicedb/coverage-provenance.json\nartifacts/coverage/quality-manifest.json\nartifacts/coverage/quality-manifest.json.sha256\n",
+              "path_pattern": "coverage.xml\nartifacts/coverage/python/coverage.json\nartifacts/coverage/node-actions/lcov.info\nartifacts/coverage/node-actions/coverage-final.json\nartifacts/coverage/node-actions/coverage-provenance.json\nartifacts/coverage/node-actions/coverage-source-snapshot.json\nfrontend/coverage/lcov.info\nfrontend/coverage/coverage-final.json\nartifacts/coverage/go/gateway/coverage.out\nartifacts/coverage/go/ws-hub/coverage.out\nartifacts/coverage/go/file-processor/coverage.out\nartifacts/coverage/go/shared/coverage.out\nartifacts/coverage/go/shared-inputs/logging/coverage.out\nartifacts/coverage/rust/rust-native/llvm.json\nartifacts/coverage/rust/rust-native/branch-llvm.json\nartifacts/coverage/rust/rust-wasm-sanitizer/llvm.json\nartifacts/coverage/rust/rust-wasm-sanitizer/branch-llvm.json\nartifacts/coverage/rust/rust-crypto/llvm.json\nartifacts/coverage/rust/rust-crypto/branch-llvm.json\nartifacts/coverage/provenance/python.json\nartifacts/coverage/provenance/go-shared.json\nartifacts/coverage/provenance/api-selection.json\nartifacts/coverage/provenance/aggregate.json\nfrontend/coverage/coverage-provenance.json\nartifacts/coverage/rust/coverage-provenance.json\nartifacts/coverage/go/gateway/coverage-provenance.json\nartifacts/coverage/go/ws-hub/coverage-provenance.json\nartifacts/coverage/go/file-processor/coverage-provenance.json\nartifacts/coverage/go/shared-inputs/logging/coverage-provenance.json\nartifacts/coverage/go/shared-inputs/spiffe/coverage-provenance.json\nartifacts/coverage/go/shared-inputs/spicedb/coverage-provenance.json\nartifacts/coverage/quality-manifest.json\nartifacts/coverage/quality-manifest.json.sha256\n",
               "required": false,
               "provenance": "run_id_attempt"
             }
@@ -1991,41 +1889,6 @@
       }
     },
     {
-      "path": ".github/workflows/cwv-field-certification.yml",
-      "name": "Field Core Web Vitals certification",
-      "owner": "@egorribun",
-      "events": [
-        {
-          "event": "workflow_dispatch",
-          "guard": "{\"inputs\":{\"deploy-run-attempt\":{\"description\":\"Exact staging deploy workflow run attempt\",\"required\":true,\"type\":\"string\"},\"deploy-run-id\":{\"description\":\"Successful staging deploy workflow run ID\",\"required\":true,\"type\":\"string\"},\"image-build-run-attempt\":{\"description\":\"Exact canonical image producer run attempt\",\"required\":true,\"type\":\"string\"},\"image-build-run-id\":{\"description\":\"Canonical six-image producer workflow run ID\",\"required\":true,\"type\":\"string\"},\"release-sha\":{\"description\":\"Exact protected-main commit deployed to staging\",\"required\":true,\"type\":\"string\"}}}"
-        }
-      ],
-      "jobs": {
-        "certify": {
-          "profile": "manual",
-          "check_name_template": "Certify staging field Core Web Vitals",
-          "expected_timeout_minutes": 30,
-          "expected_duration_seconds": 1800,
-          "guard": "${{ github.ref == 'refs/heads/main' }}",
-          "needs": [],
-          "artifacts": [
-            {
-              "name_pattern": "cwv-field-certificate-${{ inputs.release-sha }}-attempt-${{ github.run_attempt }}",
-              "path_pattern": "artifacts/cwv/certificate/**\nartifacts/cwv/deployment/**\nartifacts/cwv/provenance/**\n",
-              "required": false,
-              "provenance": "run_id_attempt"
-            }
-          ],
-          "retry_policy": {
-            "mode": "none",
-            "first_failure_preserved": true,
-            "classifier": "not_applicable",
-            "review_required": false
-          }
-        }
-      }
-    },
-    {
       "path": ".github/workflows/dast.yml",
       "name": "DAST — Nuclei + ZAP Scan",
       "owner": "@egorribun",
@@ -2180,7 +2043,7 @@
       "events": [
         {
           "event": "workflow_dispatch",
-          "guard": "{\"inputs\":{\"cwv-certification-run-attempt\":{\"default\":\"\",\"description\":\"Exact field-CWV certification run attempt (required for production)\",\"required\":false,\"type\":\"string\"},\"cwv-certification-run-id\":{\"default\":\"\",\"description\":\"Successful field-CWV certification run (required for production)\",\"required\":false,\"type\":\"string\"},\"environment\":{\"default\":\"staging\",\"description\":\"Target environment\",\"options\":[\"staging\",\"production\"],\"required\":true,\"type\":\"choice\"},\"image-build-run-attempt\":{\"description\":\"Exact canonical image producer run attempt\",\"required\":true,\"type\":\"string\"},\"image-build-run-id\":{\"description\":\"Successful canonical six-image producer workflow run ID\",\"required\":true,\"type\":\"string\"},\"quality-run-id\":{\"description\":\"Successful CI run that produced this SHA's quality evidence\",\"required\":true,\"type\":\"string\"},\"release-sha\":{\"description\":\"Exact current main commit to deploy\",\"required\":true,\"type\":\"string\"},\"rotate-mfa-keys\":{\"default\":false,\"description\":\"Reconcile ExternalSecret and restart MFA consumers\",\"required\":true,\"type\":\"boolean\"}}}"
+          "guard": "{\"inputs\":{\"environment\":{\"default\":\"staging\",\"description\":\"Target environment\",\"options\":[\"staging\",\"production\"],\"required\":true,\"type\":\"choice\"},\"image-build-run-attempt\":{\"description\":\"Exact canonical image producer run attempt\",\"required\":true,\"type\":\"string\"},\"image-build-run-id\":{\"description\":\"Successful canonical six-image producer workflow run ID\",\"required\":true,\"type\":\"string\"},\"quality-run-id\":{\"description\":\"Successful CI run that produced this SHA's quality evidence\",\"required\":true,\"type\":\"string\"},\"release-sha\":{\"description\":\"Exact current main commit to deploy\",\"required\":true,\"type\":\"string\"},\"rotate-mfa-keys\":{\"default\":false,\"description\":\"Reconcile ExternalSecret and restart MFA consumers\",\"required\":true,\"type\":\"boolean\"},\"staging-deploy-run-attempt\":{\"default\":\"\",\"description\":\"Exact staging run attempt (required for production)\",\"required\":false,\"type\":\"string\"},\"staging-deploy-run-id\":{\"default\":\"\",\"description\":\"Successful staging run of this workflow for this SHA (required for production)\",\"required\":false,\"type\":\"string\"}}}"
         }
       ],
       "jobs": {
@@ -2247,7 +2110,7 @@
           "artifacts": [
             {
               "name_pattern": "staging-deployment-${{ inputs.release-sha }}-attempt-${{ github.run_attempt }}",
-              "path_pattern": "artifacts/cwv/staging-deployment.json\nartifacts/cwv/staging-deployment.json.sha256\n",
+              "path_pattern": "artifacts/staging-evidence/staging-deployment.json\nartifacts/staging-evidence/staging-deployment.json.sha256\n",
               "required": false,
               "provenance": "run_id_attempt"
             }
@@ -3470,58 +3333,6 @@
       }
     },
     {
-      "path": ".github/workflows/quality-promotion-check.yml",
-      "name": "Quality Promotion Readiness",
-      "owner": "@egorribun",
-      "events": [
-        {
-          "event": "workflow_dispatch",
-          "guard": "{}"
-        }
-      ],
-      "jobs": {
-        "verify-canonical-ref": {
-          "profile": "manual",
-          "check_name_template": "Verify canonical promotion ref",
-          "expected_timeout_minutes": 2,
-          "expected_duration_seconds": 120,
-          "guard": "workflow trigger",
-          "needs": [],
-          "artifacts": [],
-          "retry_policy": {
-            "mode": "none",
-            "first_failure_preserved": true,
-            "classifier": "not_applicable",
-            "review_required": false
-          }
-        },
-        "stabilization-window": {
-          "profile": "manual",
-          "check_name_template": "Verify 30-day nightly stabilization window",
-          "expected_timeout_minutes": 10,
-          "expected_duration_seconds": 600,
-          "guard": "workflow trigger",
-          "needs": [
-            "verify-canonical-ref"
-          ],
-          "artifacts": [
-            {
-              "name_pattern": "quality-stabilization-${{ github.run_id }}",
-              "path_pattern": "artifacts/quality/stabilization-window.json",
-              "required": false,
-              "provenance": "run_id_attempt"
-            }
-          ],
-          "retry_policy": {
-            "mode": "none",
-            "first_failure_preserved": true,
-            "classifier": "not_applicable",
-            "review_required": false
-          }
-        }
-      }
-    },
-    {
       "path": ".github/workflows/release.yml",
       "name": "Release",
       "owner": "@egorribun",
@@ -3556,38 +3367,6 @@
           "needs": [
             "resolve-images"
           ],
-          "artifacts": [],
-          "retry_policy": {
-            "mode": "none",
-            "first_failure_preserved": true,
-            "classifier": "not_applicable",
-            "review_required": false
-          }
-        }
-      }
-    },
-    {
-      "path": ".github/workflows/renovate-config-validation.yml",
-      "name": "Renovate Config Validation",
-      "owner": "@egorribun",
-      "events": [
-        {
-          "event": "push",
-          "guard": "{\"branches\":[\"main\"]}"
-        },
-        {
-          "event": "pull_request",
-          "guard": "any"
-        }
-      ],
-      "jobs": {
-        "renovate-validation": {
-          "profile": "required-pr-main",
-          "check_name_template": "Renovate Config Validator (Strict)",
-          "expected_timeout_minutes": 10,
-          "expected_duration_seconds": 600,
-          "guard": "workflow trigger",
-          "needs": [],
           "artifacts": [],
           "retry_policy": {
             "mode": "none",

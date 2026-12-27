@@ -330,16 +330,6 @@ export type BodyUploadAvatarApiV1UsersMeAvatarPost = {
 }
 
 /**
- * Body_upload_cover_api_v1_users_me_cover_post
- */
-export type BodyUploadCoverApiV1UsersMeCoverPost = {
-  /**
-   * File
-   */
-  file: Blob | File
-}
-
-/**
  * Body_upload_event_file_api_v1_events__event_id__upload_file_post
  */
 export type BodyUploadEventFileApiV1EventsEventIdUploadFilePost = {
@@ -644,18 +634,6 @@ export type DataExportOut = {
   sessions?: Array<{
     [key: string]: unknown
   }>
-}
-
-/**
- * DisableUserPushRequest
- */
-export type DisableUserPushRequest = {
-  /**
-   * User Id
-   *
-   * User ID for which push notifications should be disabled
-   */
-  user_id: string
 }
 
 /**
@@ -1857,58 +1835,6 @@ export type NotificationsListOut = {
 }
 
 /**
- * NotifyBody
- */
-export type NotifyBody = {
-  /**
-   * Actions
-   */
-  actions?: Array<NotificationAction> | null
-  /**
-   * Badge
-   */
-  badge?: string | null
-  /**
-   * Body
-   */
-  body?: string | null
-  /**
-   * Data
-   */
-  data?: {
-    [key: string]: unknown
-  } | null
-  /**
-   * Tag
-   */
-  tag?: string | null
-  /**
-   * Title
-   */
-  title: string
-  /**
-   * Topic
-   */
-  topic?: string | null
-  /**
-   * Ttl
-   */
-  ttl?: number | null
-  /**
-   * Type
-   */
-  type?: string | null
-  /**
-   * Urgency
-   */
-  urgency?: string | null
-  /**
-   * Url
-   */
-  url?: string | null
-}
-
-/**
  * PaginatedEvents
  */
 export type PaginatedEvents = {
@@ -2786,46 +2712,6 @@ export type TeacherLinkOut = {
 }
 
 /**
- * TimeTravelResponse
- */
-export type TimeTravelResponse = {
-  /**
-   * Aggregate Id
-   */
-  aggregate_id: string
-  /**
-   * Aggregate Type
-   */
-  aggregate_type: string
-  /**
-   * Chain Integrity Valid
-   */
-  chain_integrity_valid: boolean
-  /**
-   * Events Replayed
-   */
-  events_replayed: number
-  /**
-   * State At Timestamp
-   */
-  state_at_timestamp: {
-    [key: string]: unknown
-  } | null
-  /**
-   * Tampered Event Id
-   */
-  tampered_event_id?: string | null
-  /**
-   * Target Timestamp
-   */
-  target_timestamp: string
-  /**
-   * Version At Timestamp
-   */
-  version_at_timestamp?: number | null
-}
-
-/**
  * TokenWithProfile
  */
 export type TokenWithProfile = {
@@ -2947,10 +2833,6 @@ export type UserCreate = {
    * Course
    */
   course?: string | null
-  /**
-   * Cover Url
-   */
-  cover_url?: string | null
   /**
    * Dnd Enabled
    */
@@ -3104,14 +2986,6 @@ export type UserOut = {
    * Course
    */
   course?: string | null
-  /**
-   * Cover Url
-   */
-  cover_url?: string | null
-  /**
-   * Cover Url Optimized
-   */
-  cover_url_optimized?: string | null
   /**
    * Created At
    */
@@ -3400,10 +3274,6 @@ export type UserPublicOut = {
    */
   course?: string | null
   /**
-   * Cover Url
-   */
-  cover_url?: string | null
-  /**
    * Created At
    */
   created_at?: string | null
@@ -3661,64 +3531,6 @@ export type ListAuditLogsAdminAuditGetResponses = {
 export type ListAuditLogsAdminAuditGetResponse =
   ListAuditLogsAdminAuditGetResponses[keyof ListAuditLogsAdminAuditGetResponses]
 
-export type GetTimeTravelStateAdminAuditTimeTravelGetData = {
-  body?: never
-  path?: never
-  query: {
-    /**
-     * Aggregate Type
-     *
-     * Aggregate type: 'schedule', 'grade', 'user', 'assessment'
-     */
-    aggregate_type: string
-    /**
-     * Aggregate Id
-     *
-     * UUID of the aggregate entity
-     */
-    aggregate_id: string
-    /**
-     * Target Timestamp
-     *
-     * Target timestamp in ISO format
-     */
-    target_timestamp?: string | null
-    /**
-     * Timestamp
-     *
-     * Target timestamp alias
-     */
-    timestamp?: string | null
-    /**
-     * Verify Chain
-     *
-     * Verify HMAC chain integrity up to target timestamp
-     */
-    verify_chain?: boolean
-  }
-  url: "/admin/audit/time-travel"
-}
-
-export type GetTimeTravelStateAdminAuditTimeTravelGetErrors = {
-  /**
-   * Validation Error
-   */
-  422: HttpValidationError
-}
-
-export type GetTimeTravelStateAdminAuditTimeTravelGetError =
-  GetTimeTravelStateAdminAuditTimeTravelGetErrors[keyof GetTimeTravelStateAdminAuditTimeTravelGetErrors]
-
-export type GetTimeTravelStateAdminAuditTimeTravelGetResponses = {
-  /**
-   * Successful Response
-   */
-  200: TimeTravelResponse
-}
-
-export type GetTimeTravelStateAdminAuditTimeTravelGetResponse =
-  GetTimeTravelStateAdminAuditTimeTravelGetResponses[keyof GetTimeTravelStateAdminAuditTimeTravelGetResponses]
-
 export type ListFeatureFlagsAdminFeatureFlagsGetData = {
   body?: never
   path?: never
@@ -3800,64 +3612,6 @@ export type ListAuditLogsApiV1AdminAuditGetResponses = {
 
 export type ListAuditLogsApiV1AdminAuditGetResponse =
   ListAuditLogsApiV1AdminAuditGetResponses[keyof ListAuditLogsApiV1AdminAuditGetResponses]
-
-export type GetTimeTravelStateApiV1AdminAuditTimeTravelGetData = {
-  body?: never
-  path?: never
-  query: {
-    /**
-     * Aggregate Type
-     *
-     * Aggregate type: 'schedule', 'grade', 'user', 'assessment'
-     */
-    aggregate_type: string
-    /**
-     * Aggregate Id
-     *
-     * UUID of the aggregate entity
-     */
-    aggregate_id: string
-    /**
-     * Target Timestamp
-     *
-     * Target timestamp in ISO format
-     */
-    target_timestamp?: string | null
-    /**
-     * Timestamp
-     *
-     * Target timestamp alias
-     */
-    timestamp?: string | null
-    /**
-     * Verify Chain
-     *
-     * Verify HMAC chain integrity up to target timestamp
-     */
-    verify_chain?: boolean
-  }
-  url: "/api/v1/admin/audit/time-travel"
-}
-
-export type GetTimeTravelStateApiV1AdminAuditTimeTravelGetErrors = {
-  /**
-   * Validation Error
-   */
-  422: HttpValidationError
-}
-
-export type GetTimeTravelStateApiV1AdminAuditTimeTravelGetError =
-  GetTimeTravelStateApiV1AdminAuditTimeTravelGetErrors[keyof GetTimeTravelStateApiV1AdminAuditTimeTravelGetErrors]
-
-export type GetTimeTravelStateApiV1AdminAuditTimeTravelGetResponses = {
-  /**
-   * Successful Response
-   */
-  200: TimeTravelResponse
-}
-
-export type GetTimeTravelStateApiV1AdminAuditTimeTravelGetResponse =
-  GetTimeTravelStateApiV1AdminAuditTimeTravelGetResponses[keyof GetTimeTravelStateApiV1AdminAuditTimeTravelGetResponses]
 
 export type ListFeatureFlagsApiV1AdminFeatureFlagsGetData = {
   body?: never
@@ -5662,54 +5416,6 @@ export type MyEventsPageApiV1EventsMyPageGetResponses = {
 export type MyEventsPageApiV1EventsMyPageGetResponse =
   MyEventsPageApiV1EventsMyPageGetResponses[keyof MyEventsPageApiV1EventsMyPageGetResponses]
 
-export type SemanticSearchApiV1EventsSearchSemanticGetData = {
-  body?: never
-  headers?: {
-    /**
-     * If-None-Match
-     */
-    "if-none-match"?: string | null
-  }
-  path?: never
-  query: {
-    /**
-     * Query
-     */
-    query: string
-    /**
-     * Limit
-     */
-    limit?: number
-    /**
-     * Min Score
-     */
-    min_score?: number
-  }
-  url: "/api/v1/events/search/semantic"
-}
-
-export type SemanticSearchApiV1EventsSearchSemanticGetErrors = {
-  /**
-   * Validation Error
-   */
-  422: HttpValidationError
-}
-
-export type SemanticSearchApiV1EventsSearchSemanticGetError =
-  SemanticSearchApiV1EventsSearchSemanticGetErrors[keyof SemanticSearchApiV1EventsSearchSemanticGetErrors]
-
-export type SemanticSearchApiV1EventsSearchSemanticGetResponses = {
-  /**
-   * Response Semantic Search Api V1 Events Search Semantic Get
-   *
-   * Successful Response
-   */
-  200: Array<EventOut>
-}
-
-export type SemanticSearchApiV1EventsSearchSemanticGetResponse =
-  SemanticSearchApiV1EventsSearchSemanticGetResponses[keyof SemanticSearchApiV1EventsSearchSemanticGetResponses]
-
 export type UploadEventImageApiV1EventsUploadImagePostData = {
   body: BodyUploadEventImageApiV1EventsUploadImagePost
   path?: never
@@ -6269,54 +5975,6 @@ export type UpdateCommentApiV1NewsCommentsCommentIdPatchResponses = {
 
 export type UpdateCommentApiV1NewsCommentsCommentIdPatchResponse =
   UpdateCommentApiV1NewsCommentsCommentIdPatchResponses[keyof UpdateCommentApiV1NewsCommentsCommentIdPatchResponses]
-
-export type SemanticSearchApiV1NewsSearchSemanticGetData = {
-  body?: never
-  headers?: {
-    /**
-     * If-None-Match
-     */
-    "if-none-match"?: string | null
-  }
-  path?: never
-  query: {
-    /**
-     * Query
-     */
-    query: string
-    /**
-     * Limit
-     */
-    limit?: number
-    /**
-     * Min Score
-     */
-    min_score?: number
-  }
-  url: "/api/v1/news/search/semantic"
-}
-
-export type SemanticSearchApiV1NewsSearchSemanticGetErrors = {
-  /**
-   * Validation Error
-   */
-  422: HttpValidationError
-}
-
-export type SemanticSearchApiV1NewsSearchSemanticGetError =
-  SemanticSearchApiV1NewsSearchSemanticGetErrors[keyof SemanticSearchApiV1NewsSearchSemanticGetErrors]
-
-export type SemanticSearchApiV1NewsSearchSemanticGetResponses = {
-  /**
-   * Response Semantic Search Api V1 News Search Semantic Get
-   *
-   * Successful Response
-   */
-  200: Array<NewsOut>
-}
-
-export type SemanticSearchApiV1NewsSearchSemanticGetResponse =
-  SemanticSearchApiV1NewsSearchSemanticGetResponses[keyof SemanticSearchApiV1NewsSearchSemanticGetResponses]
 
 export type UploadNewsImageApiV1NewsUploadImagePostData = {
   body: BodyUploadNewsImageApiV1NewsUploadImagePost
@@ -6967,37 +6625,6 @@ export type ResetPasswordApiV1PasswordResetPostResponses = {
 export type ResetPasswordApiV1PasswordResetPostResponse =
   ResetPasswordApiV1PasswordResetPostResponses[keyof ResetPasswordApiV1PasswordResetPostResponses]
 
-export type DisableUserPushApiV1PushAdminDisableUserPostData = {
-  body: DisableUserPushRequest
-  path?: never
-  query?: never
-  url: "/api/v1/push/admin/disable-user"
-}
-
-export type DisableUserPushApiV1PushAdminDisableUserPostErrors = {
-  /**
-   * Validation Error
-   */
-  422: HttpValidationError
-}
-
-export type DisableUserPushApiV1PushAdminDisableUserPostError =
-  DisableUserPushApiV1PushAdminDisableUserPostErrors[keyof DisableUserPushApiV1PushAdminDisableUserPostErrors]
-
-export type DisableUserPushApiV1PushAdminDisableUserPostResponses = {
-  /**
-   * Response Disable User Push Api V1 Push Admin Disable User Post
-   *
-   * Successful Response
-   */
-  200: {
-    [key: string]: number | boolean
-  }
-}
-
-export type DisableUserPushApiV1PushAdminDisableUserPostResponse =
-  DisableUserPushApiV1PushAdminDisableUserPostResponses[keyof DisableUserPushApiV1PushAdminDisableUserPostResponses]
-
 export type AnnouncePlatformReleaseApiV1PushAdminReleasesPostData = {
   body: ReleaseAnnouncementRequest
   path?: never
@@ -7088,33 +6715,6 @@ export type AdminUpdateUserTopicsApiV1PushAdminTopicsUserIdPutResponses = {
 
 export type AdminUpdateUserTopicsApiV1PushAdminTopicsUserIdPutResponse =
   AdminUpdateUserTopicsApiV1PushAdminTopicsUserIdPutResponses[keyof AdminUpdateUserTopicsApiV1PushAdminTopicsUserIdPutResponses]
-
-export type BroadcastApiV1PushBroadcastPostData = {
-  body: NotifyBody
-  path?: never
-  query?: never
-  url: "/api/v1/push/broadcast"
-}
-
-export type BroadcastApiV1PushBroadcastPostErrors = {
-  /**
-   * Validation Error
-   */
-  422: HttpValidationError
-}
-
-export type BroadcastApiV1PushBroadcastPostError =
-  BroadcastApiV1PushBroadcastPostErrors[keyof BroadcastApiV1PushBroadcastPostErrors]
-
-export type BroadcastApiV1PushBroadcastPostResponses = {
-  /**
-   * Successful Response
-   */
-  200: SendTestResponse
-}
-
-export type BroadcastApiV1PushBroadcastPostResponse =
-  BroadcastApiV1PushBroadcastPostResponses[keyof BroadcastApiV1PushBroadcastPostResponses]
 
 export type SubscribeApiV1PushSubscribePostData = {
   body: PushSubscriptionIn
@@ -7309,37 +6909,6 @@ export type AddScheduleApiV1SchedulePostResponses = {
 
 export type AddScheduleApiV1SchedulePostResponse =
   AddScheduleApiV1SchedulePostResponses[keyof AddScheduleApiV1SchedulePostResponses]
-
-export type DownloadScheduleIcsApiV1ScheduleIcsGetData = {
-  body?: never
-  path?: never
-  query: {
-    /**
-     * Group
-     *
-     * Group identifier
-     */
-    group: string
-  }
-  url: "/api/v1/schedule/ics"
-}
-
-export type DownloadScheduleIcsApiV1ScheduleIcsGetErrors = {
-  /**
-   * Validation Error
-   */
-  422: HttpValidationError
-}
-
-export type DownloadScheduleIcsApiV1ScheduleIcsGetError =
-  DownloadScheduleIcsApiV1ScheduleIcsGetErrors[keyof DownloadScheduleIcsApiV1ScheduleIcsGetErrors]
-
-export type DownloadScheduleIcsApiV1ScheduleIcsGetResponses = {
-  /**
-   * Successful Response
-   */
-  200: unknown
-}
 
 export type GetMyLessonsApiV1ScheduleMineGetData = {
   body?: never
@@ -8040,39 +7609,6 @@ export type CreateUserApiV1UsersPostResponses = {
 export type CreateUserApiV1UsersPostResponse =
   CreateUserApiV1UsersPostResponses[keyof CreateUserApiV1UsersPostResponses]
 
-export type ExportAccessAuditApiV1UsersAuditExportGetData = {
-  body?: never
-  path?: never
-  query?: {
-    /**
-     * Start At
-     */
-    start_at?: string | null
-    /**
-     * End At
-     */
-    end_at?: string | null
-  }
-  url: "/api/v1/users/audit/export"
-}
-
-export type ExportAccessAuditApiV1UsersAuditExportGetErrors = {
-  /**
-   * Validation Error
-   */
-  422: HttpValidationError
-}
-
-export type ExportAccessAuditApiV1UsersAuditExportGetError =
-  ExportAccessAuditApiV1UsersAuditExportGetErrors[keyof ExportAccessAuditApiV1UsersAuditExportGetErrors]
-
-export type ExportAccessAuditApiV1UsersAuditExportGetResponses = {
-  /**
-   * Successful Response
-   */
-  200: unknown
-}
-
 export type MeApiV1UsersMeGetData = {
   body?: never
   path?: never
@@ -8181,65 +7717,6 @@ export type UploadAvatarApiV1UsersMeAvatarPostResponses = {
 
 export type UploadAvatarApiV1UsersMeAvatarPostResponse =
   UploadAvatarApiV1UsersMeAvatarPostResponses[keyof UploadAvatarApiV1UsersMeAvatarPostResponses]
-
-export type DeleteCoverApiV1UsersMeCoverDeleteData = {
-  body?: never
-  path?: never
-  query?: never
-  url: "/api/v1/users/me/cover"
-}
-
-export type DeleteCoverApiV1UsersMeCoverDeleteErrors = {
-  /**
-   * Not authenticated, or the session is invalid or expired
-   */
-  401: unknown
-  /**
-   * The CSRF token is missing or does not match the cookie
-   */
-  403: unknown
-  /**
-   * Rate limit exceeded; retry after the Retry-After interval
-   */
-  429: unknown
-}
-
-export type DeleteCoverApiV1UsersMeCoverDeleteResponses = {
-  /**
-   * Successful Response
-   */
-  200: UserOut
-}
-
-export type DeleteCoverApiV1UsersMeCoverDeleteResponse =
-  DeleteCoverApiV1UsersMeCoverDeleteResponses[keyof DeleteCoverApiV1UsersMeCoverDeleteResponses]
-
-export type UploadCoverApiV1UsersMeCoverPostData = {
-  body: BodyUploadCoverApiV1UsersMeCoverPost
-  path?: never
-  query?: never
-  url: "/api/v1/users/me/cover"
-}
-
-export type UploadCoverApiV1UsersMeCoverPostErrors = {
-  /**
-   * Validation Error
-   */
-  422: HttpValidationError
-}
-
-export type UploadCoverApiV1UsersMeCoverPostError =
-  UploadCoverApiV1UsersMeCoverPostErrors[keyof UploadCoverApiV1UsersMeCoverPostErrors]
-
-export type UploadCoverApiV1UsersMeCoverPostResponses = {
-  /**
-   * Successful Response
-   */
-  200: UserOut
-}
-
-export type UploadCoverApiV1UsersMeCoverPostResponse =
-  UploadCoverApiV1UsersMeCoverPostResponses[keyof UploadCoverApiV1UsersMeCoverPostResponses]
 
 export type DeleteCurrentUserAccountApiV1UsersMeDeletePostData = {
   body: DataDeletionRequest

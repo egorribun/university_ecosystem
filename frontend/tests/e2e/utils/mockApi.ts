@@ -110,8 +110,6 @@ const createBaseProfile = (): User => ({
   group_id: "uuid-101",
   avatar_url: null,
   avatar_url_optimized: null,
-  cover_url: null,
-  cover_url_optimized: null,
   profile_detail: {
     about: null,
     telegram: "@ivan",

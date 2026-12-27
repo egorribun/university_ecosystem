@@ -122,7 +122,6 @@ class UserBase(UserProfileFullFlattened):
     role: UserRole = UserRole.STUDENT
     group_id: uuid.UUID | None = None
     avatar_url: str | None = None
-    cover_url: str | None = None
 
     # Overrides for Identity schemas where these have strict types/defaults
     dnd_enabled: bool = Field(default=False, title="Dnd Enabled")
@@ -171,7 +170,6 @@ class UserOut(OrmModel, UserBase):
     # Optimized URLs are calculated asynchronously or by the client to prevent CPU-blocking
     # HMAC generation in the main event loop during list serialization.
     avatar_url_optimized: str | None = None
-    cover_url_optimized: str | None = None
 
     @field_validator("dnd_enabled", mode="before")
     @classmethod
@@ -196,7 +194,6 @@ class UserPublicOut(OrmModel, UserProfilePublicFlattened):
     role: UserRole = UserRole.STUDENT
     group_id: uuid.UUID | None = None
     avatar_url: str | None = None
-    cover_url: str | None = None
     profile_detail: UserProfileBase | None = None
     education_path: UserEducationBase | None = None
     is_active: bool

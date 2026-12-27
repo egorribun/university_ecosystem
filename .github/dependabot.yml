@@ -123,13 +123,6 @@ updates:
     commit-message:
       prefix: "build"
       include: "scope"
-    # quic-go v0.65.x broke github.com/quic-go/webtransport-go v0.13.0 with
-    # "assignment mismatch: ... HTTPStream returns 2 values"; v0.66.0 restores
-    # the single-value HTTPStream API and is the minimum for webtransport-go
-    # v0.14.0, so only the v0.65 line stays ignored.
-    ignore:
-      - dependency-name: "github.com/quic-go/quic-go"
-        versions: [">= 0.65.0, < 0.66.0"]
     groups:
       go-ws-hub:
         patterns:
@@ -147,13 +140,6 @@ updates:
     commit-message:
       prefix: "build"
       include: "scope"
-    # quic-go v0.65.x broke github.com/quic-go/webtransport-go v0.13.0 with
-    # "assignment mismatch: ... HTTPStream returns 2 values"; v0.66.0 restores
-    # the single-value HTTPStream API and is the minimum for webtransport-go
-    # v0.14.0, so only the v0.65 line stays ignored.
-    ignore:
-      - dependency-name: "github.com/quic-go/quic-go"
-        versions: [">= 0.65.0, < 0.66.0"]
     groups:
       go-gateway:
         patterns:

@@ -228,7 +228,7 @@ def test_high_fanout_lanes_are_bounded_without_reducing_matrix_cardinality() -> 
     }
     expected_cardinality = {
         "backend-tests": 4,
-        "go-tests": 7,
+        "go-tests": 6,
     }
     for job_name, cap in expected_pr_caps.items():
         strategy = ci_jobs[job_name]["strategy"]
@@ -310,7 +310,6 @@ def test_manual_and_active_scan_workflows_serialize_duplicate_dispatches() -> No
             "manual-performance-evidence.yml",
             "manual-performance-evidence-${{ github.ref }}",
         ),
-        ("quality-promotion-check.yml", "quality-promotion-main"),
     ):
         workflow = _workflow(WORKFLOWS / filename)
         concurrency = workflow.get("concurrency")
