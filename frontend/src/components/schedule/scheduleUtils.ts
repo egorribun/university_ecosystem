@@ -6,7 +6,6 @@
 
 // dayjs import removed
 import { toDate } from "@/utils/date"
-import { StorageItem } from "@/utils/storage"
 
 // ============================================================================
 // TYPES
@@ -70,81 +69,6 @@ export type WeekdayConfig = {
 }
 
 // ============================================================================
-// STORAGE
-// ============================================================================
-
-export const STORAGE_SCHEMA_VERSION = 1
-export const GROUPS_STORAGE_TTL_MS = 5 * 60_000
-export const SCHEDULE_STORAGE_TTL_MS = 5 * 60_000
-
-type StoredPayload<T> = {
-  version: number
-  timestamp: number
-  data: T
-}
-
-export type StorageReadResult<T> = {
-  value: T
-  timestamp: number
-}
-
-type StorageReadOptions = {
-  maxAgeMs?: number
-  version?: number
-}
-
-type StorageWriteOptions = {
-  version?: number
-}
-
-export const groupsStorageKey = "sched:groups"
-export const scheduleStorageKey = (groupId: string) => `sched:${groupId}`
-
-export const readFromStorage = <T>(
-  key: string,
-  { maxAgeMs = SCHEDULE_STORAGE_TTL_MS, version = STORAGE_SCHEMA_VERSION }: StorageReadOptions = {}
-): StorageReadResult<T> | undefined => {
-  const storage = new StorageItem<StoredPayload<T>>(key)
-  const parsed = storage.get()
-
-  if (!parsed || typeof parsed !== "object") return undefined
-
-  if (parsed.version !== version) {
-    storage.remove()
-    return undefined
-  }
-
-  const timestamp = parsed.timestamp
-  if (!Number.isFinite(timestamp)) {
-    storage.remove()
-    return undefined
-  }
-  const ts = timestamp
-
-  if (Date.now() - ts > maxAgeMs) {
-    storage.remove()
-    return undefined
-  }
-
-  if (!("data" in parsed)) return undefined
-  return { value: parsed.data, timestamp: ts }
-}
-
-export const writeToStorage = <T>(
-  key: string,
-  value: T,
-  { version = STORAGE_SCHEMA_VERSION }: StorageWriteOptions = {}
-) => {
-  const storage = new StorageItem<StoredPayload<T>>(key)
-  const payload: StoredPayload<T> = {
-    version,
-    timestamp: Date.now(),
-    data: value,
-  }
-  storage.set(payload)
-}
-
-// ============================================================================
 // TIME UTILITIES
 // ============================================================================
 
@@ -198,14 +122,6 @@ export function monthDayNumbers(year: number, monthIndex: number): number[] {
   ]
   // Day 0 of the next month is the last day of this one.
   return longestMonth.slice(0, new Date(year, monthIndex + 1, 0).getDate())
-}
-
-// Moved to utils/date.ts or used directly
-
-export function getTodayIdx(): number {
-  const d = new Date()
-  const day = d.getDay() // 0 (Sun) to 6 (Sat)
-  return day - 1
 }
 
 // ============================================================================

@@ -245,30 +245,6 @@ export function getCampusBuildings(locale?: string): CampusBuilding[] {
 }
 
 /**
- * Find a specific building by its ID.
- */
-export function getBuildingById(letter: BuildingId, locale?: string): CampusBuilding | undefined {
-  return getCampusBuildings(locale).find((b) => b.letter === letter)
-}
-
-/**
- * Find a room by its full ID (e.g. "ГУК-305").
- * Returns the room, its floor, and parent building.
- */
-export function findRoom(
-  roomId: string,
-  locale?: string
-): { room: CampusRoom; floor: BuildingFloor; building: CampusBuilding } | undefined {
-  for (const building of getCampusBuildings(locale)) {
-    for (const floor of building.floors) {
-      const room = floor.rooms.find((r) => r.id === roomId)
-      if (room) return { room, floor, building }
-    }
-  }
-  return undefined
-}
-
-/**
  * Extract floor number from a room ID string.
  * "ГУК-305" → 3, "ПА-102" → 1
  */

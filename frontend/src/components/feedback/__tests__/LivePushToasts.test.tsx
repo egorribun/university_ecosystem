@@ -69,7 +69,6 @@ import LivePushToasts, {
   getStableSnapshot,
   hasCloseTimer,
   isSeverityData,
-  isSyncCompleteMessage,
   isToastPayload,
   readBuffer,
   rememberToastId,
@@ -171,9 +170,6 @@ describe("LivePushToasts", () => {
     expect(shouldBufferPush("hidden", true)).toBe(false)
     expect(shouldFlushBufferedToasts("visible")).toBe(true)
     expect(shouldFlushBufferedToasts("hidden")).toBe(false)
-    expect(isSyncCompleteMessage("SYNC_COMPLETE")).toBe(true)
-    expect(isSyncCompleteMessage("PUSH_NOTIFICATION")).toBe(false)
-    expect(isSyncCompleteMessage(undefined)).toBe(false)
 
     const timer = setTimeout(() => undefined, 1)
     expect(hasCloseTimer(timer)).toBe(true)

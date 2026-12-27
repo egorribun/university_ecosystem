@@ -15,7 +15,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 const mocks = vi.hoisted(() => ({
   activityGet: vi.fn(),
   allEvents: vi.fn(),
-  myEvents: vi.fn(),
   getEvent: vi.fn(),
   createEvent: vi.fn(),
   uploadEvent: vi.fn(),
@@ -33,7 +32,6 @@ vi.mock("@/api/client", () => ({ default: { get: mocks.activityGet } }))
 
 vi.mock("@/api/generated/sdk.gen", () => ({
   allEventsApiV1EventsGet: (...args: unknown[]) => mocks.allEvents(...args),
-  myEventsApiV1EventsMyGet: (...args: unknown[]) => mocks.myEvents(...args),
   getEventApiV1EventsEventIdGet: (...args: unknown[]) => mocks.getEvent(...args),
 }))
 
@@ -66,7 +64,7 @@ vi.mock("@/api/generated", () => ({
 vi.mock("@/sw/offline", () => ({ storePendingMutation: mocks.storePendingMutation }))
 
 import { activitySummaryOptions, ActivitySummaryUnavailableError } from "@/api/hooks/activity"
-import { eventsListQueryKey, useEventsListQuery, useMyEventsQuery } from "@/api/hooks/events"
+import { eventsListQueryKey, useEventsListQuery } from "@/api/hooks/events"
 import { uploadEventImage } from "@/api/events"
 import { fetchNewsItem, parseNewsList } from "@/api/news"
 import { saveSubscription } from "@/api/notifications"
@@ -222,43 +220,6 @@ describe("events query defensive contracts", () => {
       wrapper: wrapperFor(client),
     })
     expect(result.current.pagination).toBeNull()
-  })
-
-  it("rejects status 199 in the my-events validateStatus contract", async () => {
-    mocks.myEvents.mockResolvedValueOnce({ status: 200, data: [makeEvent("my-event")] })
-    const client = makeClient()
-    const { result } = renderHook(() => useMyEventsQuery({ language: "ru", userId: "u-1" }), {
-      wrapper: wrapperFor(client),
-    })
-    await waitFor(() => expect(result.current.isSuccess).toBe(true))
-    expect(result.current.data).toEqual([makeEvent("my-event")])
-    expect(mocks.myEvents).toHaveBeenCalledOnce()
-    const config = mocks.myEvents.mock.calls.at(-1)?.[0] as {
-      validateStatus: (status: number) => boolean
-    }
-    expect(config.validateStatus(199)).toBe(false)
-    expect(config.validateStatus(200)).toBe(true)
-    expect(config.validateStatus(299)).toBe(true)
-    expect(config.validateStatus(300)).toBe(false)
-    expect(config.validateStatus(304)).toBe(true)
-    expect(config.validateStatus(400)).toBe(false)
-  })
-
-  it("recomputes the my-events placeholder when the user id changes", () => {
-    const first = [makeEvent("first")]
-    const second = [makeEvent("second")]
-    window.localStorage.setItem("events:my:ru:u-first", JSON.stringify(first))
-    window.localStorage.setItem("events:my:ru:u-second", JSON.stringify(second))
-    const client = makeClient()
-    const { result, rerender } = renderHook(
-      ({ userId }: { userId: string }) =>
-        useMyEventsQuery({ language: "ru", userId }, { enabled: false }),
-      { initialProps: { userId: "u-first" }, wrapper: wrapperFor(client) }
-    )
-
-    expect(result.current.data).toEqual(first)
-    rerender({ userId: "u-second" })
-    expect(result.current.data).toEqual(second)
   })
 
   it("recomputes the events placeholder when the language changes", () => {

@@ -6,7 +6,6 @@ import {
   defaultLessonTypeColor,
   getEndTimeStr,
   getTimeStr,
-  getTodayIdx,
   minimalLessonTypeFallback,
   minimalWeekdayFallback,
   minutesDiff,
@@ -74,20 +73,6 @@ describe("schedule time parser closure", () => {
     expect(getEndTimeStr({} as Lesson)).toBe("")
     expect(minutesDiff("09:00", "10:30")).toBe(90)
     expect(minutesDiff("not-a-real-date", "10:30")).toBe(630)
-  })
-
-  it("maps Sunday outside the Monday-first schedule", () => {
-    vi.useFakeTimers()
-    vi.setSystemTime(new Date(2026, 7, 16, 12, 0, 0))
-
-    expect(getTodayIdx()).toBe(-1)
-  })
-
-  it("maps Monday to the first schedule index", () => {
-    vi.useFakeTimers()
-    vi.setSystemTime(new Date(2026, 7, 17, 12, 0, 0))
-
-    expect(getTodayIdx()).toBe(0)
   })
 
   it("uses zero defaults when either minutes-diff input is missing or invalid", () => {

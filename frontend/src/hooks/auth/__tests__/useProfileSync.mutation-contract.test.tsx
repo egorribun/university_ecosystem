@@ -55,11 +55,10 @@ import {
   readProfileCachePresence,
   readCachedUserAsync,
   resolveAuthLoading,
-  resolveInitialInitializingState,
+  resolveInitialInitializingStateWithoutLhci,
   resolveInitialUserState,
   shouldBeginAutoFetch,
   shouldEvictDynamicProfileCacheKey,
-  shouldSkipAutoFetch,
   resolveSsrInitialInitializing,
   resolveSsrInitialUserState,
   verifyHmacAsync,
@@ -481,17 +480,6 @@ describe("useProfileSync mutation contracts", () => {
     "resolves whether a cold fetch should expose loading for %s",
     (_label, state, expected) => {
       expect(shouldBeginAutoFetch(state)).toBe(expected)
-    }
-  )
-
-  it.each([
-    ["attempted and settled", { attempted: true, initializing: false }, true],
-    ["attempted and loading", { attempted: true, initializing: true }, false],
-    ["not attempted", { attempted: false, initializing: false }, false],
-  ] as const)(
-    "resolves whether an attempted fetch should be skipped for %s",
-    (_label, state, expected) => {
-      expect(shouldSkipAutoFetch(state)).toBe(expected)
     }
   )
 
@@ -1010,11 +998,9 @@ describe("useProfileSync mutation contracts", () => {
   })
 
   it.each([
-    ["LHCI", { lhci: true, isServer: false, userState: null }, false],
     [
       "authenticated SSR",
       {
-        lhci: false,
         isServer: true,
         ssrAuthHint: { isAuth: true, user: { role: "student" } },
         userState: null,
@@ -1024,22 +1010,21 @@ describe("useProfileSync mutation contracts", () => {
     [
       "anonymous SSR",
       {
-        lhci: false,
         isServer: true,
         ssrAuthHint: { isAuth: false, user: null },
         userState: null,
       },
       true,
     ],
-    ["hydrated user", { lhci: false, isServer: false, userState: testUser }, false],
+    ["hydrated user", { isServer: false, userState: testUser }, false],
     [
       "synthetic LHCI user outside LHCI mode",
-      { lhci: false, isServer: false, userState: buildLhciMockUser() },
+      { isServer: false, userState: buildLhciMockUser() },
       true,
     ],
-    ["cold browser", { lhci: false, isServer: false, userState: null }, true],
+    ["cold browser", { isServer: false, userState: null }, true],
   ] as const)("resolves initial loading flag for %s", (_label, options, expected) => {
-    expect(resolveInitialInitializingState(options)).toBe(expected)
+    expect(resolveInitialInitializingStateWithoutLhci(options)).toBe(expected)
   })
 
   it("keeps the LHCI synthetic profile defaults stable", () => {

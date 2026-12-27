@@ -101,11 +101,6 @@ export function shouldFlushBufferedToasts(visibility: DocumentVisibilityState): 
   return visibility === "visible"
 }
 
-/** @internal Distinguishes the message branch without coupling tests to React effects. */
-export function isSyncCompleteMessage(type: string | undefined): boolean {
-  return type === "SYNC_COMPLETE"
-}
-
 /** @internal Close timers are only cleared after a timer has actually been scheduled. */
 export function hasCloseTimer(
   timer: ReturnType<typeof setTimeout> | null

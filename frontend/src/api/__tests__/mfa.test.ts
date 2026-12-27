@@ -8,9 +8,7 @@ vi.mock("@/api/generated", () => ({
   deleteTotpEnrollmentApiV1AuthMfaTotpEnrollmentIdDelete: vi.fn(),
   disableEmailMfaEndpointApiV1AuthMfaEmailDelete: vi.fn(),
   generateRecoveryCodesEndpointApiV1AuthMfaRecoveryCodesPost: vi.fn(),
-  listTotpEnrollmentsApiV1AuthMfaTotpGet: vi.fn(),
   resendEmailMfaChallengeApiV1AuthMfaEmailResendPost: vi.fn(),
-  requestStepUpApiV1AuthMfaStepUpPost: vi.fn(),
   startEmailMfaEnablementApiV1AuthMfaEmailEnablePost: vi.fn(),
   startEmailVerificationApiV1AuthMfaEmailVerificationStartPost: vi.fn(),
   startTotpEnrollmentEndpointApiV1AuthMfaTotpStartPost: vi.fn(),
@@ -28,9 +26,7 @@ import {
   deleteTotpEnrollment,
   disableEmailMfa,
   generateRecoveryCodes,
-  listTotpEnrollments,
   resendEmailMfaChallenge,
-  requestStepUpChallenge,
   startEmailMfaEnablement,
   startEmailVerification,
   startTotpEnrollment,
@@ -81,14 +77,6 @@ describe("api/mfa — TOTP enrollment wrappers", () => {
       body: payload,
       throwOnError: true,
     })
-  })
-
-  it("listTotpEnrollments passes throwOnError and returns the enrollment list", async () => {
-    const list = [{ id: "e1" }, { id: "e2" }]
-    vi.mocked(gen.listTotpEnrollmentsApiV1AuthMfaTotpGet).mockResolvedValue(ok(list) as never)
-
-    await expect(listTotpEnrollments()).resolves.toEqual(list)
-    expect(gen.listTotpEnrollmentsApiV1AuthMfaTotpGet).toHaveBeenCalledWith({ throwOnError: true })
   })
 
   it("deleteTotpEnrollment sends the enrollment id as a path param", async () => {
@@ -154,14 +142,6 @@ describe("api/mfa — verify + step-up wrappers", () => {
     expect(api.post).toHaveBeenCalledWith("/auth/mfa/verify", payload, {
       skipRateLimitQueue: true,
     })
-  })
-
-  it("requestStepUpChallenge posts with throwOnError and returns the step-up response", async () => {
-    const stepUp = { challenge_id: "su1", methods: [] }
-    vi.mocked(gen.requestStepUpApiV1AuthMfaStepUpPost).mockResolvedValue(ok(stepUp) as never)
-
-    await expect(requestStepUpChallenge()).resolves.toEqual(stepUp)
-    expect(gen.requestStepUpApiV1AuthMfaStepUpPost).toHaveBeenCalledWith({ throwOnError: true })
   })
 })
 

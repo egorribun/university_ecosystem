@@ -5,25 +5,12 @@ import {
   Button,
   fadeDelayStyle,
   FormControlLabel,
-  securityStatusChipClassName,
   SwitchControl,
 } from "@/components/settings/ui/Form"
 
 describe("settings Form compatibility wrappers", () => {
   it("builds the typed fade-delay custom property", () => {
     expect(fadeDelayStyle("120ms")).toEqual({ "--fade-delay": "120ms" })
-  })
-
-  it("keeps the security status chip classes complete", () => {
-    expect(securityStatusChipClassName).toContain("font-medium")
-    expect(securityStatusChipClassName).toContain("px-3")
-    expect(securityStatusChipClassName).toContain("py-1")
-    expect(securityStatusChipClassName).toContain("rounded-full")
-    expect(securityStatusChipClassName).toContain("text-xs")
-    expect(securityStatusChipClassName).toContain("text-text-primary")
-    expect(securityStatusChipClassName).toContain("border-border-subtle")
-    expect(securityStatusChipClassName).toContain("bg-surface-hover")
-    expect(securityStatusChipClassName).not.toMatch(/glass|blur|shadow|font-bold/u)
   })
 
   it("maps all legacy variants and sizes", () => {

@@ -34,7 +34,6 @@ import {
   EventCreateDialog,
   EventImageAttachError,
   createUploadGenerationCleanup,
-  hasInvalidEventDates,
   invalidateUploadGeneration,
 } from "@/components/events/EventCreateDialog"
 import { firstSelectedFile } from "@/components/events/EventFormFields"
@@ -104,18 +103,6 @@ describe("EventCreateDialog", () => {
     expect(normalizeLocalizedValue("   ", "  Fallback title  ")).toBe("Fallback title")
     expect(normalizeLocalizedValue(" ", "\t")).toBe("")
     expect(normalizeLocalizedValue(null, undefined)).toBe("")
-  })
-
-  it("reports date errors only for complete, non-increasing ranges", () => {
-    expect(hasInvalidEventDates("", "2026-01-15T10:00")).toBe(false)
-    expect(hasInvalidEventDates("2026-01-15T10:00", "")).toBe(false)
-    expect(hasInvalidEventDates("2026-01-15T12:00", "2026-01-15T10:00")).toBe(true)
-    expect(hasInvalidEventDates("2026-01-15T10:00", "2026-01-15T12:00")).toBe(false)
-    expect(hasInvalidEventDates("2026-01-15T10:00", "2026-01-15T10:00")).toBe(true)
-    expect(hasInvalidEventDates("2026-01-15T10:00", "not-a-date")).toBe(false)
-    expect(hasInvalidEventDates("not-a-date", "2026-01-15T12:00")).toBe(false)
-
-    expect(hasInvalidEventDates("infinite-start", "infinite-end")).toBe(false)
   })
 
   it("returns only the first selected file and invalidates upload generations monotonically", () => {

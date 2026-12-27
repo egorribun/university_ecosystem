@@ -121,8 +121,6 @@ export const useScheduleUIStore = create<ScheduleUIState>()(
 /** Selector hooks for optimized re-renders */
 export const useWeekOffset = () => useScheduleUIStore((state) => state.weekOffset)
 
-export const useViewMode = () => useScheduleUIStore((state) => state.viewMode)
-
 export const useHiddenWeekdays = () => useScheduleUIStore((state) => state.hiddenWeekdays)
 
 export const useScheduleDisplayPreferences = () =>

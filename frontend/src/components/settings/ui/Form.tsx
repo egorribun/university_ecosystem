@@ -77,11 +77,6 @@ export type ThemeMode = "system" | "light" | "dark"
 export const fadeDelayStyle = (value: string): CSSProperties =>
   ({ "--fade-delay": value }) as CSSProperties
 
-export const securityStatusChipClassName = cn(
-  "font-medium px-3 py-1 rounded-full text-xs",
-  "text-text-primary border border-border-subtle bg-surface-hover"
-)
-
 export { TextField } from "@/components/ui/TextField"
 
 // Ported SwitchControl to use global Switch

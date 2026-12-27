@@ -28,7 +28,7 @@ import {
   currentUserQueryKey,
   encryptData,
   fetchCurrentUser,
-  resolveInitialInitializingState,
+  resolveInitialInitializingStateWithoutLhci,
   signPayload,
   shouldBroadcastProfileUnauthorized,
   useProfileSync,
@@ -187,8 +187,7 @@ afterEach(() => {
 describe("useProfileSync focused mutation survivor contracts", () => {
   it("treats a user object with an absent id as a non-LHCI snapshot", () => {
     expect(
-      resolveInitialInitializingState({
-        lhci: false,
+      resolveInitialInitializingStateWithoutLhci({
         isServer: false,
         userState: { id: undefined } as never,
       })
@@ -197,8 +196,7 @@ describe("useProfileSync focused mutation survivor contracts", () => {
 
   it("recognizes an LHCI-prefixed user id as an initializing snapshot", () => {
     expect(
-      resolveInitialInitializingState({
-        lhci: false,
+      resolveInitialInitializingStateWithoutLhci({
         isServer: false,
         userState: { id: "lhci-synthetic-user" } as never,
       })
@@ -207,8 +205,7 @@ describe("useProfileSync focused mutation survivor contracts", () => {
 
   it("rejects ordinary ids when evaluating the LHCI prefix", () => {
     expect(
-      resolveInitialInitializingState({
-        lhci: false,
+      resolveInitialInitializingStateWithoutLhci({
         isServer: false,
         userState: { id: "ordinary-user" } as never,
       })

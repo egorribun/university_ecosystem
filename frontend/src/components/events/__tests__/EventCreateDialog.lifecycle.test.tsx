@@ -5,11 +5,7 @@ vi.mock("framer-motion", async () =>
   (await import("@/tests/helpers/framerMotionMock")).framerMotionMock()
 )
 
-import {
-  EventCreateDialog,
-  EventImageAttachError,
-  hasInvalidEventDates,
-} from "@/components/events/EventCreateDialog"
+import { EventCreateDialog, EventImageAttachError } from "@/components/events/EventCreateDialog"
 import { CampusTimezoneProvider } from "@/contexts/CampusTimezoneContext"
 import { deferred } from "@/tests/helpers/testHarness"
 
@@ -71,14 +67,6 @@ describe("EventCreateDialog lifecycle and helpers", () => {
     expect(error.eventId).toBe("evt-42")
     expect(error.message).toBe("Event image upload failed")
     expect(error.cause).toBe(cause)
-  })
-
-  it("enforces exact start and end format anchors in hasInvalidEventDates", () => {
-    expect(hasInvalidEventDates("x2026-01-15T12:00", "2026-01-15T10:00")).toBe(false)
-    expect(hasInvalidEventDates("2026-01-15T12:00:00", "2026-01-15T10:00")).toBe(false)
-    expect(hasInvalidEventDates("2026-01-15T12:00", "02026-01-15T10:00")).toBe(false)
-    expect(hasInvalidEventDates("2026-01-15T12:00", "2026-01-15T10:00:00")).toBe(false)
-    expect(hasInvalidEventDates("2026-01-15T12:00", "2026-01-15T10:00")).toBe(true)
   })
 
   it("moves focus to the Create button after creation failure when focus was elsewhere", async () => {

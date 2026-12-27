@@ -1,7 +1,6 @@
 import {
   queryOptions,
   useQuery,
-  type QueryClient,
   type QueryFunctionContext,
   type UseQueryOptions,
   type UseQueryResult,
@@ -94,13 +93,3 @@ export const useAdminAuditLogsQuery = (
   options?: UseAdminAuditLogsOptions
 ): UseQueryResult<AuditLogList, Error> =>
   useQuery({ ...adminAuditLogsQueryOptions(filters, pagination), ...options })
-
-/**
- * Invalidate ALL admin audit log cache slots regardless of filters or
- * pagination. Used when the audit log has new entries and the user
- * should see them on next page load (rare; audit logs are append-only
- * + immutable from the user's perspective).
- */
-export const invalidateAdminAuditLogs = async (queryClient: QueryClient) => {
-  await queryClient.invalidateQueries({ queryKey: ["admin", "audit-logs"] })
-}

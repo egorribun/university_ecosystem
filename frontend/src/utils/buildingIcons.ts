@@ -44,16 +44,3 @@ export function parseBuildingRoom(room: string | null | undefined): BuildingRoom
     (BUILDING_COLORS as Record<string, typeof DEFAULT_COLOR>)[building] ?? DEFAULT_COLOR
   return { building, room: roomNum, ...colors }
 }
-
-/**
- * Extract unique building IDs from a list of lessons.
- * Used for day stats: "корпуса ГУК, ПА, ЛК"
- */
-export function uniqueBuildings(lessons: { room?: string | null }[]): string[] {
-  const buildings = new Set<string>()
-  for (const l of lessons) {
-    const parsed = parseBuildingRoom(l.room)
-    if (parsed) buildings.add(parsed.building)
-  }
-  return [...buildings].sort()
-}
