@@ -618,12 +618,38 @@ reconciliation proof, and an explicit rollout applies the new values.
   stores `&`, `>` or a harmless `<` as character references. The value is
   therefore not HTML: a consumer that builds HTML from it must sanitize or escape
   it itself (the web renderer builds React nodes through its own allow-list).
+- A `<` before a Latin letter that belongs to no HTML element (for example
+  `x <y`, `List<String>`, `<name@host>`, `<https://...>`) stays as typed in
+  stored news bodies and push summaries, and stays visible in the web client
+  (`http` and `https` autolinks become links; an e-mail address in angle
+  brackets renders as plain text, not as a `mailto:` link). The same holds for a
+  formatting letter used in prose (`a <b and c = d`): it is a tag only when it
+  is closed on its line (`x <b word>`), or when it runs over several lines and
+  is well formed there (only quoted attribute values or an active attribute, no
+  other `<`, no blank line).
+- A `<` whose tag would take an active attribute (see below) but is never
+  closed by `>` is stored as `&lt;`, so the text after it is kept and nothing
+  can act. A body without Markdown shows such a reference literally.
+- Other real HTML element names are still handled as tags, including inside
+  Markdown code spans (`List<Map>`, `Optional<Object>`), even when no `>` closes
+  them.
+- Complete unknown would-be tags with a value for `on…`, `style`, `class`, `id`, `href`,
+  `xlink:href`, `src`, `srcdoc`, `action`, or `formaction`, or with a dangerous
+  URL scheme (`javascript:`, `data:`, `vbscript:`, `file:`) in any attribute
+  value, angle-bracket links with dangerous schemes, HTML comments and
+  declarations (`<!--`, `<!`, `<?`), and non-allowlisted HTML elements are still
+  removed as before, and handled as tags in the web client.
+- Consumers that build HTML from stored news bodies must still sanitize or
+  escape them and use the same HTML element list
+  (`frontend/src/utils/htmlTags.ts` mirrors `app/utils/sanitization.py`).
 - Upgrade: revision `202612220005` repairs existing rows once, in batches, without
   changing their meaning. It needs a role that row-level security does not filter
   (`ue_migrator`) and stops otherwise. Instances of an earlier release that save
   an article during a rolling update store the old form again; saving that article
   once more repairs it. Cached news lists keep the old text until they expire.
-  Downgrading changes no data.
+  Downgrading changes no data. No new migration is required for the angle-bracket
+  rule, and articles already truncated before the update are not restored
+  automatically.
 
 ### Background task metrics
 
