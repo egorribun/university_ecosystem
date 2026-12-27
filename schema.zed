@@ -45,18 +45,6 @@ definition group {
     permission manage = course->manage + campus->manage
 }
 
-definition document {
-    relation tenant: tenant
-    relation campus: campus
-    relation viewer: user
-    relation editor: user
-    relation owner: user
-
-    permission view = viewer + editor + owner + campus->view + tenant->view
-    permission edit = editor + owner + campus->admin + tenant->manage
-    permission delete = owner + campus->admin + tenant->manage
-}
-
 definition event {
     relation tenant: tenant
     relation campus: campus
@@ -68,16 +56,4 @@ definition event {
     permission view = attendee + creator + semester->admin + campus->view + tenant->view
     permission edit = creator + semester->admin + campus->manage + tenant->manage
     permission delete = creator + semester->admin + campus->manage + tenant->manage
-}
-
-definition resource {
-    relation tenant: tenant
-    relation campus: campus
-    relation owner: user
-    relation editor: user
-    relation viewer: user
-
-    permission view = viewer + editor + owner + campus->view + tenant->view
-    permission edit = editor + owner + campus->admin + tenant->manage
-    permission delete = owner + campus->admin + tenant->manage
 }

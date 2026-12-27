@@ -133,20 +133,20 @@ means changing both the SpiceDB relationship and the role column operationally.
 
 `app.core.spicedb` owns the single `grpc.aio.Channel` per process and opens it lazily for the first caller. Request authorisation (`SpiceDBProvider`, APP scope), the `/healthz` diagnostics probe, the relationship writers and the backfill scripts share it; the permission Watch stream opens its own channel. The provider only borrows the channel and never closes it. In the API process `close_global_spicedb_channel` in the lifespan shutdown closes it once, after the Dishka container, and drops the reference even if the close fails. Nothing warms the channel at startup: `/health/ready` does not probe SpiceDB, so the first authorised request opens it unless a probe or writer ran earlier. The standalone `app.worker` does not acquire the channel today and does not close it. Transport options, fail-closed handling, the 2 s call timeout, the circuit breaker and the consistency mode are unchanged.
 
-## 2026-12-27: `folder`, `tenant#auditor` and `campus#faculty` are removed
+## 2026-12-27: unused definitions and relations are removed
 
-`schema.zed` no longer defines `folder`; `document` lost its `folder` relation
-and the `folder->view` branch of `view`, `tenant` lost `auditor` and `campus`
-lost `faculty`. No code asks about folders and no code writes any of these
-relationships, so the checks the application makes (`semester`, `event`,
-`group`, `tenant`, `campus`) answer as before for everything it wrote itself.
+`schema.zed` no longer defines `folder`, `document` or `resource`, `tenant` lost
+`auditor` and `campus` lost `faculty`. No code asks about any of them and no code
+writes them, so the checks the application makes (`semester`, `event`) answer as
+before for everything it wrote itself. `course` stays because `group` refers to
+it.
 
 **Upgrading a store.** Write the new schema with the usual tool. SpiceDB refuses
 (`INVALID_ARGUMENT`) to drop a definition or a relation while a relationship of
 it exists, and it names such a relationship; a refused write changes nothing.
 This happens only where an operator added one by hand, and that account loses
 what the relationship granted. Delete them with `DeleteRelationships`, filtered
-by resource type `folder`, by resource type `document` with relation `folder`,
-by resource type `tenant` with relation `auditor` and by resource type `campus`
-with relation `faculty`, then write the schema again. Rolling back is writing
-the previous schema, which only adds to this one.
+by resource type `folder`, by resource type `document`, by resource type
+`resource`, by resource type `tenant` with relation `auditor` and by resource
+type `campus` with relation `faculty`, then write the schema again. Rolling back
+is writing the previous schema, which only adds to this one.
