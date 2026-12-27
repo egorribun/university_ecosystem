@@ -2140,3 +2140,48 @@ async def test_grade_rollback_then_fresh_retry_sends_only_after_commit(
             grade_id=grade_id,
             subscription_id=subscription_id,
         )
+
+
+async def test_sign_in_code_mail_is_not_held_back_by_a_slow_push_batch(
+    db_session, monkeypatch
+):
+    """The push loop holds its claim while the provider keeps it waiting."""
+    _require_postgres()
+
+    def stored(event_type: str) -> StoredEvent:
+        return StoredEvent(
+            id=uuid.uuid4(),
+            event_type=event_type,
+            aggregate_type=event_type,
+            aggregate_id=str(uuid.uuid4()),
+            payload={},
+        )
+
+    push_in_hand = asyncio.Event()
+    provider_answers = asyncio.Event()
+    mail_sent = asyncio.Event()
+
+    async def dispatch(_worker, event) -> None:
+        if event.event_type == "notification.delivery_requested":
+            push_in_hand.set()
+            await provider_answers.wait()
+        else:
+            mail_sent.set()
+
+    monkeypatch.setattr(outbox_module.OutboxWorker, "_dispatch_event", dispatch)
+    worker = outbox_module.OutboxWorker(poll_interval=0.05)
+    monkeypatch.setattr(worker, "_listen_loop", AsyncMock())
+    db_session.add(stored("notification.delivery_requested"))
+    await db_session.commit()
+    running = asyncio.create_task(worker.run_forever())
+    try:
+        await asyncio.wait_for(push_in_hand.wait(), timeout=30)
+        db_session.add(stored("auth.mfa_email.requested"))
+        await db_session.commit()
+
+        await asyncio.wait_for(mail_sent.wait(), timeout=30)
+        assert not provider_answers.is_set()
+    finally:
+        provider_answers.set()
+        await worker.stop()
+        await asyncio.wait_for(running, timeout=30)

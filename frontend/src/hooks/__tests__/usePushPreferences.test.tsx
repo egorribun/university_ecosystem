@@ -1,4 +1,5 @@
 import { renderHook, render, act, fireEvent, screen, waitFor } from "@testing-library/react"
+import { AxiosError } from "axios"
 import type { PushTopicsResponse } from "@/types/notifications"
 import { useAuthStore } from "@/stores/useAuthStore"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
@@ -160,6 +161,143 @@ function installNotification(permission: NotificationPermission) {
 }
 
 describe("usePushPreferences", () => {
+  // The first 12 hex characters of SHA-256 of "https://push.example/this-browser".
+  const THIS_BROWSER = "https://push.example/this-browser"
+  const THIS_BROWSER_FINGERPRINT = "93693797fd1d"
+
+  const renderOwned = async (answer: () => Promise<PushTopicsResponse>) => {
+    mockGetExistingPushSubscription.mockResolvedValue({ endpoint: THIS_BROWSER })
+    mockFetchPushTopics.mockImplementation(answer)
+    const rendered = renderHook(() => usePushPreferences(), { wrapper })
+    await waitFor(() => expect(mockFetchPushTopics).toHaveBeenCalled())
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 50))
+    })
+    return rendered
+  }
+
+  it("shows push as off on a device that a newer one replaced", async () => {
+    const { result } = await renderOwned(async () => ({
+      ...serverTopics(false),
+      device_fingerprints: ["000000000000"],
+    }))
+
+    expect(result.current.notificationsEnabled).toBe(false)
+    expect(result.current.pushSubscription).toBeNull()
+    expect(mockFetchPushTopics).toHaveBeenCalledOnce()
+  })
+
+  it.each([
+    ["the server lists this device", [THIS_BROWSER_FINGERPRINT]],
+    ["the answer names no devices", undefined],
+  ])("keeps push on while %s", async (_case, devices) => {
+    const { result } = await renderOwned(async () => ({
+      ...serverTopics(false),
+      device_fingerprints: devices,
+    }))
+
+    expect(result.current.notificationsEnabled).toBe(true)
+  })
+
+  it("keeps the subscription made while the server was still answering", async () => {
+    installNotification("granted")
+    let answer: (value: PushTopicsResponse) => void = () => {}
+    const { result } = await renderOwned(
+      () =>
+        new Promise<PushTopicsResponse>((resolve) => {
+          answer = resolve
+        })
+    )
+    const renewed = { endpoint: "https://push.example/renewed" }
+    mockResolveServiceWorkerRegistration.mockResolvedValue({})
+    mockEnsurePushSubscription.mockResolvedValue(renewed)
+    await act(async () => {
+      await result.current.enableNotifications()
+    })
+
+    await act(async () => {
+      answer({ ...serverTopics(false), device_fingerprints: [] })
+      await new Promise((resolve) => setTimeout(resolve, 50))
+    })
+
+    expect(result.current.pushSubscription).toBe(renewed)
+  })
+
+  it("keeps push on when the server cannot be asked", async () => {
+    const { result } = await renderOwned(async () => {
+      throw new Error("offline")
+    })
+
+    expect(result.current.notificationsEnabled).toBe(true)
+  })
+
+  const offline = () => new AxiosError("Network Error", "ERR_NETWORK")
+  const answered = (status: number) =>
+    Object.assign(new AxiosError("Request failed"), { response: { status } })
+
+  /** Renders over an answer kept from earlier (or none) while the next request fails. */
+  const renderFailing = async (error: Error, earlier?: PushTopicsResponse) => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    if (earlier) client.setQueryData(["notifications", "push-topics", "7"], earlier)
+    mockFetchPushTopics.mockRejectedValue(error)
+    const rendered = renderHook(() => usePushPreferences(), {
+      wrapper: ({ children }) => createElement(QueryClientProvider, { client }, children),
+    })
+    await waitFor(() => expect(rendered.result.current.topicsFetching).toBe(false))
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 50))
+    })
+    return rendered
+  }
+
+  const onlyNews = topicStateOf(["news.published"])
+
+  it.each([
+    ["the browser is offline", offline()],
+    ["the service worker gave up waiting", answered(504)],
+  ])("keeps the last fetched topics usable while %s", async (_case, error) => {
+    const { result } = await renderFailing(error, serverTopics(true, ["news.published"]))
+
+    expect(result.current.topicState).toEqual(onlyNews)
+    expect(result.current.topicsReady).toBe(true)
+    expect(result.current.topicsError).toBe(false)
+  })
+
+  it("keeps the topics this device remembers when nothing was fetched yet", async () => {
+    mockGetPersistedTopics.mockReturnValue(["news.published"])
+
+    const { result } = await renderFailing(offline())
+
+    expect(result.current.topicState).toEqual(onlyNews)
+    expect(result.current.topicsReady).toBe(true)
+    expect(result.current.topicsError).toBe(false)
+  })
+
+  it("reports the load error when no list is known", async () => {
+    const { result } = await renderFailing(offline())
+
+    expect(result.current.topicsReady).toBe(false)
+    expect(result.current.topicsError).toBe(true)
+  })
+
+  it("reports a refusal by the server even with a known list", async () => {
+    const { result } = await renderFailing(answered(500), serverTopics(true, ["news.published"]))
+
+    expect(result.current.topicsReady).toBe(false)
+    expect(result.current.topicsError).toBe(true)
+  })
+
+  it("never switches push off on an answer kept from earlier", async () => {
+    mockGetExistingPushSubscription.mockResolvedValue({ endpoint: THIS_BROWSER })
+
+    const { result } = await renderFailing(offline(), {
+      ...serverTopics(false),
+      device_fingerprints: ["000000000000"],
+    })
+
+    expect(result.current.notificationsEnabled).toBe(true)
+  })
+
   const renderReady = async (options?: Parameters<typeof usePushPreferences>[0]) => {
     mockFetchPushTopics.mockResolvedValue(serverTopics(false))
     const rendered = renderHook(() => usePushPreferences(options), { wrapper })
