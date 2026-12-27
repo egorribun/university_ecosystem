@@ -9,11 +9,6 @@ from app.repositories.event_repository import EventRepository
 from app.utils.uuid_v7 import generate_uuid7
 
 
-@pytest.fixture
-def clean_events(db_session):
-    pass
-
-
 @pytest.mark.asyncio
 async def test_event_repository_attendance(db_session, user_factory):
     user = await user_factory()

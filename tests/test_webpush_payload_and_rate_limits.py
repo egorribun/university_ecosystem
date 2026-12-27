@@ -288,25 +288,6 @@ class TestNormalizePayloadEdges:
 
 
 # ---------------------------------------------------------------------------
-# _check_rate_limit (L492-502)
-# ---------------------------------------------------------------------------
-
-
-# ---------------------------------------------------------------------------
-# build_payload edge branches (L547, 574-601)
-# ---------------------------------------------------------------------------
-
-
-class TestBuildPayloadEdges:
-    @pytest.fixture
-    def no_template(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        """Force the template-less branch so source == raw input."""
-        monkeypatch.setattr(
-            webpush_module, "render_notification_template", lambda *a, **k: {}
-        )
-
-
-# ---------------------------------------------------------------------------
 # send_web_push Urgency/Topic headers (L618, 621)
 # ---------------------------------------------------------------------------
 

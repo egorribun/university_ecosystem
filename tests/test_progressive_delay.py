@@ -165,24 +165,6 @@ class TestProgressiveDelayTrackerMemory:
 class TestProgressiveDelayTrackerRedis:
     """Tests for ProgressiveDelayTracker with Redis backend."""
 
-    @pytest.fixture
-    def mock_redis_client(self) -> MagicMock:
-        """Create mock Redis client."""
-        client = MagicMock()
-        client.incr = AsyncMock(return_value=1)
-        client.expire = AsyncMock()
-        client.get = AsyncMock(return_value=b"1")
-        client.delete = AsyncMock()
-
-        # Mock pipeline
-        mock_pipe = MagicMock()
-        mock_pipe.incr = MagicMock()
-        mock_pipe.expire = MagicMock()
-        mock_pipe.execute = AsyncMock(return_value=[1, True])
-        client.pipeline.return_value = mock_pipe
-
-        return client
-
     @pytest.mark.asyncio(loop_scope="session")
     async def test_redis_fallback_on_error(self) -> None:
         """Falls back to memory on Redis error."""
