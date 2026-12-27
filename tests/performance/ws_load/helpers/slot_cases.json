@@ -1,5 +1,5 @@
 {
-  "description": "Golden virtual-user to room-member mapping. core.test.mjs and tests/test_ws_load_profiles.py both check it, so helpers/core.js assignSlot and scripts/loadtest/profiles.py cohort_of_member cannot drift apart.",
+  "description": "Golden virtual-user to room-member mapping checked by core.test.mjs and tests/test_ws_load_profiles.py for helpers/core.js assignSlot.",
   "topology": {
     "rooms": 3,
     "receivers_per_room": 4,

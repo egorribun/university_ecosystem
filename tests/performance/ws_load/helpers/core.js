@@ -158,8 +158,7 @@ export class DeliveryLedger {
 }
 
 // Virtual user (1-based) to room member. Member 0 sends; the receivers follow
-// in the order healthy, slow, revoked. scripts/loadtest/profiles.py
-// cohort_of_member implements the same mapping; slot_cases.json pins both.
+// in the order healthy, slow, revoked. slot_cases.json pins this mapping.
 export function assignSlot(vu, topology) {
   const membersPerRoom = topology.receivers_per_room + 1;
   const index = vu - 1;

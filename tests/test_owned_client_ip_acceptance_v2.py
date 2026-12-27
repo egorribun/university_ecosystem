@@ -10,7 +10,8 @@ import json
 import pytest
 
 from scripts.owned_client_ip_acceptance import (
-    decode_observations,
+    ProbeObservations,
+    diagnose_observations,
     evaluate_observations,
 )
 from scripts.owned_nats_process import (
@@ -85,9 +86,9 @@ def _frame() -> dict[str, object]:
     }
 
 
-def _decode(frame: dict[str, object]):
+def _decode(frame: dict[str, object]) -> ProbeObservations | None:
     raw = (json.dumps(frame, separators=(",", ":")) + "\n").encode()
-    return decode_observations(
+    decoded = diagnose_observations(
         PrivateProcessResult(
             ProcessOutcome.EXITED, 0, raw, b"", LocalCleanup.CONFIRMED
         ),
@@ -96,6 +97,7 @@ def _decode(frame: dict[str, object]):
         now_ms=1000,
         deadline_ms=121000,
     )
+    return decoded if isinstance(decoded, ProbeObservations) else None
 
 
 def test_v3_requires_all_four_direct_backend_checks_for_backend_subset() -> None:

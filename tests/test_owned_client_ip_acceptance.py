@@ -15,7 +15,8 @@ import pytest
 from scripts.owned_client_ip_acceptance import (
     AdmissionPins,
     ClientRoute,
-    decode_observations,
+    ProbeObservations,
+    diagnose_observations,
     evaluate_observations,
     validate_admission,
 )
@@ -175,8 +176,26 @@ def _result(wire: object) -> PrivateProcessResult:
     )
 
 
+def _decode_observations(
+    result: PrivateProcessResult,
+    *,
+    expected_source_sha: str,
+    expected_run_id: str,
+    now_ms: int,
+    deadline_ms: int,
+) -> ProbeObservations | None:
+    decoded = diagnose_observations(
+        result,
+        expected_source_sha=expected_source_sha,
+        expected_run_id=expected_run_id,
+        now_ms=now_ms,
+        deadline_ms=deadline_ms,
+    )
+    return decoded if isinstance(decoded, ProbeObservations) else None
+
+
 def _decode(result: PrivateProcessResult):
-    return decode_observations(
+    return _decode_observations(
         result,
         expected_source_sha=SHA,
         expected_run_id=RUN_ID,
@@ -464,7 +483,7 @@ def test_decoder_does_not_confuse_local_reaping_with_remote_socket_closure():
 
 def test_decoder_rejects_success_received_after_the_outer_deadline():
     assert (
-        decode_observations(
+        _decode_observations(
             _result(_wire()),
             expected_source_sha=SHA,
             expected_run_id=RUN_ID,
@@ -531,7 +550,7 @@ def test_matching_but_malformed_expected_bindings_are_not_admitted(field, value)
     wire = _wire()
     wire[field] = value
     assert (
-        decode_observations(
+        _decode_observations(
             _result(wire),
             expected_source_sha=value if field == "source_sha" else SHA,
             expected_run_id=value if field == "run_id" else RUN_ID,

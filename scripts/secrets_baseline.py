@@ -165,9 +165,3 @@ def _canonicalize_baseline_file_unlocked(path: Path) -> bool:
         finally:
             temporary_path.unlink(missing_ok=True)
     raise RuntimeError("baseline changed repeatedly while being canonicalized")
-
-
-def canonicalize_baseline_file(path: Path) -> bool:
-    """Atomically rewrite a baseline while holding its interprocess lock."""
-    with _baseline_lock(path):
-        return _canonicalize_baseline_file_unlocked(path)

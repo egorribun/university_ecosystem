@@ -397,25 +397,6 @@ def _git_environment_for(
     return temporary, _safe_environment(source_environment, global_config)
 
 
-def prepare_scan(
-    repository: Path,
-    event_environment: Mapping[str, str],
-) -> ScanPlan:
-    """Validate event, checkout, and graph identity before any scanner invocation."""
-
-    try:
-        resolved_repository = repository.resolve(strict=True)
-    except (OSError, RuntimeError) as exc:
-        raise GitleaksGateError("GitHub checkout identity is unavailable") from exc
-    temporary, git_environment = _git_environment_for(
-        resolved_repository, event_environment
-    )
-    try:
-        return _prepare_scan(resolved_repository, event_environment, git_environment)
-    finally:
-        temporary.cleanup()
-
-
 def build_gitleaks_command(
     binary: Path,
     repository: Path,
