@@ -12,11 +12,10 @@ vi.mock("react-i18next", () => ({
 import { ActivityBarChart } from "../ActivityBarChart"
 
 describe("ActivityBarChart defensive and reduced-motion branches", () => {
-  it("handles non-finite values, long labels, explicit titles, and reduced motion", () => {
+  it("handles non-finite values, long labels, and reduced motion", () => {
     render(
       <ActivityBarChart
         ariaLabel="Grade chart"
-        title="Custom chart"
         data={[
           { label: "Very Long Subject Name", value: 3, max: 0 },
           { label: "Invalid", value: Number.NaN, max: Number.NaN },
@@ -24,7 +23,7 @@ describe("ActivityBarChart defensive and reduced-motion branches", () => {
       />
     )
 
-    expect(screen.getByText("Custom chart")).toBeInTheDocument()
+    expect(screen.getByText("activity:charts.gradesBySubject")).toBeInTheDocument()
     expect(screen.getByText("Very Long …")).toBeInTheDocument()
     expect(screen.getByRole("img", { name: "Grade chart" })).toBeInTheDocument()
     expect(screen.getAllByRole("row")).toHaveLength(3)

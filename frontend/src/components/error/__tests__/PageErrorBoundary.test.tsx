@@ -109,7 +109,7 @@ describe("PageErrorBoundary", () => {
 
   it("renders the fallback alert + reports to Sentry when a child throws", () => {
     render(
-      <PageErrorBoundary pageName="events">
+      <PageErrorBoundary>
         <Boom />
       </PageErrorBoundary>
     )
@@ -130,15 +130,14 @@ describe("PageErrorBoundary", () => {
       expect.objectContaining({
         contexts: expect.objectContaining({
           react: expect.objectContaining({ componentStack: expect.any(String) }),
-          page: { name: "events" },
         }),
-        tags: { errorBoundary: "page", page: "events" },
+        tags: { errorBoundary: "page" },
       })
     )
-    expect(logErrorMock).toHaveBeenCalledWith(
-      "[PageErrorBoundary]",
-      expect.objectContaining({ page: "events" })
-    )
+    expect(logErrorMock).toHaveBeenCalledWith("[PageErrorBoundary]", {
+      error: expect.any(Error),
+      errorInfo: expect.objectContaining({ componentStack: expect.any(String) }),
+    })
   })
 
   it("records React error information on the class boundary", () => {
@@ -150,16 +149,6 @@ describe("PageErrorBoundary", () => {
     )
 
     expect(ref.current?.state.errorInfo?.componentStack).toEqual(expect.any(String))
-  })
-
-  it("renders a custom fallback when provided", () => {
-    render(
-      <PageErrorBoundary fallback={<div>custom fallback</div>}>
-        <Boom />
-      </PageErrorBoundary>
-    )
-    expect(screen.getByText("custom fallback")).toBeInTheDocument()
-    expect(screen.queryByRole("alert")).not.toBeInTheDocument()
   })
 
   it("shows the loading fallback while translations are not ready", () => {
@@ -193,7 +182,7 @@ describe("PageErrorBoundary", () => {
     }
 
     render(
-      <PageErrorBoundary pageName="news">
+      <PageErrorBoundary>
         <ApiBoom />
       </PageErrorBoundary>
     )
@@ -285,7 +274,7 @@ describe("PageErrorBoundary", () => {
     vi.stubEnv("DEV", false)
 
     render(
-      <PageErrorBoundary pageName="production-page">
+      <PageErrorBoundary>
         <Boom />
       </PageErrorBoundary>
     )

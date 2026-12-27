@@ -175,8 +175,6 @@ function DashboardHeader() {
         mm={mm}
         dateStr={dateStr}
         isClockReady={isReady}
-        isNarrow={false}
-        prefersReducedMotion
       />
     </section>
   )

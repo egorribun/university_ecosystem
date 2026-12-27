@@ -9,13 +9,11 @@ import type { User } from "@/types/User"
  * ProfileModal unit tests.
  *
  * Covers a11y batch regression guards + ProfileModal contract:
- *  - Renders nothing when all 3 inputs (user, loading, error) are falsy.
+ *  - Renders nothing when user is null.
  *  - Renders dialog with role=dialog + aria-modal + aria-labelledby.
  *  Close button has aria-label + min 44x44 touch (WCAG 2.5.8).
  *  - Escape key triggers onClose.
  *  - Backdrop click triggers onClose.
- *  - Loading state renders spinner.
- *  - Error state renders error message.
  *  - User state renders name + email + status badge.
  *
  * Mocking strategy:
@@ -55,16 +53,14 @@ afterEach(async () => {
 })
 
 describe("ProfileModal", () => {
-  it("renders nothing when all inputs are falsy", () => {
-    const { container } = render(
-      <ProfileModal user={null} loading={false} error={null} onClose={() => {}} />
-    )
+  it("renders nothing when user is null", () => {
+    const { container } = render(<ProfileModal user={null} onClose={() => {}} />)
     // AnimatePresence renders nothing when its child returns false-ish.
     expect(container.firstChild).toBeNull()
   })
 
   it("renders dialog with proper ARIA when user is provided", () => {
-    render(<ProfileModal user={testUser} loading={false} error={null} onClose={() => {}} />)
+    render(<ProfileModal user={testUser} onClose={() => {}} />)
 
     const dialog = screen.getByRole("dialog")
     expect(dialog).toBeTruthy()
@@ -78,7 +74,7 @@ describe("ProfileModal", () => {
   })
 
   it("renders a flat dialog with a round avatar and no cover, blur or glass", () => {
-    render(<ProfileModal user={testUser} loading={false} error={null} onClose={() => {}} />)
+    render(<ProfileModal user={testUser} onClose={() => {}} />)
 
     const dialog = screen.getByRole("dialog")
     expect(dialog).toHaveClass("rounded-xl", "border", "border-border-subtle", "bg-surface")
@@ -88,7 +84,7 @@ describe("ProfileModal", () => {
   })
 
   it("close button has proper aria-label + 44x44 touch target", () => {
-    render(<ProfileModal user={testUser} loading={false} error={null} onClose={() => {}} />)
+    render(<ProfileModal user={testUser} onClose={() => {}} />)
 
     const closeButton = screen.getByRole("button", { name: "common:buttons.close" })
     expect(closeButton).toBeTruthy()
@@ -98,7 +94,7 @@ describe("ProfileModal", () => {
 
   it("calls onClose once for Escape", () => {
     const onClose = vi.fn()
-    render(<ProfileModal user={testUser} loading={false} error={null} onClose={onClose} />)
+    render(<ProfileModal user={testUser} onClose={onClose} />)
 
     fireEvent.keyDown(document, { key: "Escape" })
     expect(onClose).toHaveBeenCalledTimes(1)
@@ -109,7 +105,7 @@ describe("ProfileModal", () => {
     const onCloseTop = vi.fn()
     const content = (topOpen: boolean) => (
       <>
-        <ProfileModal user={testUser} loading={false} error={null} onClose={onCloseProfile} />
+        <ProfileModal user={testUser} onClose={onCloseProfile} />
         <Dialog open={topOpen} onClose={onCloseTop} title="Another modal">
           Other content
         </Dialog>
@@ -125,10 +121,8 @@ describe("ProfileModal", () => {
 
   it("does not handle Escape after the profile is closed", () => {
     const onClose = vi.fn()
-    const view = render(
-      <ProfileModal user={testUser} loading={false} error={null} onClose={onClose} />
-    )
-    view.rerender(<ProfileModal user={null} loading={false} error={null} onClose={onClose} />)
+    const view = render(<ProfileModal user={testUser} onClose={onClose} />)
+    view.rerender(<ProfileModal user={null} onClose={onClose} />)
 
     expect(fireEvent.keyDown(document, { key: "Escape" })).toBe(true)
     expect(onClose).not.toHaveBeenCalled()
@@ -136,7 +130,7 @@ describe("ProfileModal", () => {
 
   it("ignores non-Escape keys and closes from the close button", () => {
     const onClose = vi.fn()
-    render(<ProfileModal user={testUser} loading={false} error={null} onClose={onClose} />)
+    render(<ProfileModal user={testUser} onClose={onClose} />)
 
     fireEvent.keyDown(document, { key: "Enter" })
     expect(onClose).not.toHaveBeenCalled()
@@ -146,7 +140,7 @@ describe("ProfileModal", () => {
 
   it("backdrop click triggers onClose", () => {
     const onClose = vi.fn()
-    render(<ProfileModal user={testUser} loading={false} error={null} onClose={onClose} />)
+    render(<ProfileModal user={testUser} onClose={onClose} />)
 
     // role="presentation" backdrop
     const backdrop = document.querySelector('[role="presentation"]')
@@ -157,32 +151,15 @@ describe("ProfileModal", () => {
 
   it("dialog click does NOT propagate to backdrop (stopPropagation)", () => {
     const onClose = vi.fn()
-    render(<ProfileModal user={testUser} loading={false} error={null} onClose={onClose} />)
+    render(<ProfileModal user={testUser} onClose={onClose} />)
 
     const dialog = screen.getByRole("dialog")
     fireEvent.click(dialog)
     expect(onClose).not.toHaveBeenCalled()
   })
 
-  it("loading state renders spinner", () => {
-    const { baseElement } = render(
-      <ProfileModal user={null} loading={true} error={null} onClose={() => {}} />
-    )
-
-    const spinner = baseElement.querySelector(".animate-spin")
-    expect(spinner).toBeTruthy()
-    expect(screen.getByText("messenger:loadingProfile")).toBeTruthy()
-  })
-
-  it("error state renders error message", () => {
-    render(
-      <ProfileModal user={null} loading={false} error="Failed to load profile" onClose={() => {}} />
-    )
-    expect(screen.getByText(/Failed to load profile/)).toBeTruthy()
-  })
-
   it("user state renders email + status badge with data-status=online", () => {
-    render(<ProfileModal user={testUser} loading={false} error={null} onClose={() => {}} />)
+    render(<ProfileModal user={testUser} onClose={() => {}} />)
 
     expect(screen.getByText(testUser.email)).toBeTruthy()
     const statusBadge = document.querySelector('[data-status="online"]')
@@ -196,9 +173,7 @@ describe("ProfileModal", () => {
       avatar_url: testUser.avatar_url,
       is_active: testUser.is_active,
     }
-    const { baseElement } = render(
-      <ProfileModal user={publicUser} loading={false} error={null} onClose={() => {}} />
-    )
+    const { baseElement } = render(<ProfileModal user={publicUser} onClose={() => {}} />)
 
     expect(baseElement.querySelector("h4")?.textContent).toBe(testUser.full_name)
     expect(screen.queryByText(testUser.email)).toBeNull()
@@ -208,12 +183,7 @@ describe("ProfileModal", () => {
 
   it("omits the email line when the email is empty", () => {
     const { baseElement } = render(
-      <ProfileModal
-        user={{ ...testUser, email: "" }}
-        loading={false}
-        error={null}
-        onClose={() => {}}
-      />
+      <ProfileModal user={{ ...testUser, email: "" }} onClose={() => {}} />
     )
 
     expect(baseElement.querySelector("h4 + p")).toBeNull()
@@ -221,7 +191,7 @@ describe("ProfileModal", () => {
 
   it("user state renders status badge with data-status=offline when inactive", () => {
     const inactiveUser = { ...testUser, is_active: false }
-    render(<ProfileModal user={inactiveUser} loading={false} error={null} onClose={() => {}} />)
+    render(<ProfileModal user={inactiveUser} onClose={() => {}} />)
 
     const statusBadge = document.querySelector('[data-status="offline"]')
     expect(statusBadge).toBeTruthy()
@@ -230,33 +200,22 @@ describe("ProfileModal", () => {
   it("uses safe title/avatar fallbacks and reduced-motion animation branches", () => {
     mockUseMediaQuery.mockReturnValue(true)
     const user = { ...testUser, full_name: "", avatar_url: undefined, is_active: false }
-    render(<ProfileModal user={user} loading={true} error="problem" onClose={vi.fn()} />)
+    render(<ProfileModal user={user} onClose={vi.fn()} />)
 
     expect(screen.getByRole("heading", { name: "messenger:profile" })).toBeInTheDocument()
     expect(screen.getByAltText("")).toHaveAttribute("src", "/fallbacks/default_avatar.png")
     expect(screen.queryByText("messenger:viewAvatar")).not.toBeInTheDocument()
-    expect(screen.getByText("messenger:loadingProfile")).toBeInTheDocument()
-    expect(screen.getByText("problem")).toBeInTheDocument()
   })
 
   it("uses an empty image alt for a null profile name", () => {
-    render(
-      <ProfileModal
-        user={{ ...testUser, full_name: null }}
-        loading={false}
-        error={null}
-        onClose={vi.fn()}
-      />
-    )
+    render(<ProfileModal user={{ ...testUser, full_name: null }} onClose={vi.fn()} />)
 
     expect(screen.getByAltText("")).toBeInTheDocument()
   })
 
   it("exposes the avatar link only when an avatar exists and preserves status semantics", () => {
     const onClose = vi.fn()
-    const { rerender } = render(
-      <ProfileModal user={testUser} loading={false} error={null} onClose={onClose} />
-    )
+    const { rerender } = render(<ProfileModal user={testUser} onClose={onClose} />)
 
     const avatarLink = screen.getByRole("link", { name: /messenger:viewAvatar/ })
     expect(avatarLink).toHaveAttribute("href", "/avatar.png")
@@ -266,30 +225,19 @@ describe("ProfileModal", () => {
     expect(document.querySelector(".messenger-online-indicator")).toBeInTheDocument()
 
     const inactive = { ...testUser, avatar_url: null, is_active: false }
-    rerender(<ProfileModal user={inactive} loading={false} error={null} onClose={onClose} />)
+    rerender(<ProfileModal user={inactive} onClose={onClose} />)
     expect(screen.queryByRole("link", { name: /messenger:viewAvatar/ })).toBeNull()
     expect(document.querySelector('[data-status="offline"]')).toBeInTheDocument()
     expect(document.querySelector(".messenger-online-indicator")).toBeNull()
   })
 
   it("consumes the Escape key it handles", () => {
-    render(<ProfileModal user={testUser} loading={false} error={null} onClose={vi.fn()} />)
+    render(<ProfileModal user={testUser} onClose={vi.fn()} />)
     expect(fireEvent.keyDown(document, { key: "Escape" })).toBe(false)
   })
 
-  it("renders no empty error region while loading without an error", () => {
-    render(<ProfileModal user={null} loading error={null} onClose={vi.fn()} />)
-    const paragraphs = screen.getAllByRole("paragraph")
-
-    expect(paragraphs.map((paragraph) => paragraph.textContent?.trim())).toEqual([
-      "messenger:loadingProfile",
-    ])
-  })
-
   it("labels the status and avatar tiles and colours the presence dot by state", () => {
-    const { rerender } = render(
-      <ProfileModal user={testUser} loading={false} error={null} onClose={vi.fn()} />
-    )
+    const { rerender } = render(<ProfileModal user={testUser} onClose={vi.fn()} />)
     const online = document.querySelector('[data-status="online"]')!
 
     expect(screen.getByText("messenger:status")).toBeInTheDocument()
@@ -299,14 +247,7 @@ describe("ProfileModal", () => {
       "var(--messenger-status-online-text)"
     )
 
-    rerender(
-      <ProfileModal
-        user={{ ...testUser, is_active: false }}
-        loading={false}
-        error={null}
-        onClose={vi.fn()}
-      />
-    )
+    rerender(<ProfileModal user={{ ...testUser, is_active: false }} onClose={vi.fn()} />)
     const offline = document.querySelector('[data-status="offline"]')!
     expect(offline).toHaveTextContent("common:inactive")
     expect((offline.querySelector('[aria-hidden="true"]') as HTMLElement).style.background).toBe(
@@ -326,14 +267,7 @@ describe("ProfileModal", () => {
     "//evil.example/avatar.png",
     ["https://user", "pass@example.com/avatar.png"].join(":"),
   ])("blocks unsafe avatar_url links (%s)", (unsafeUrl) => {
-    render(
-      <ProfileModal
-        user={{ ...testUser, avatar_url: unsafeUrl }}
-        loading={false}
-        error={null}
-        onClose={vi.fn()}
-      />
-    )
+    render(<ProfileModal user={{ ...testUser, avatar_url: unsafeUrl }} onClose={vi.fn()} />)
     expect(screen.queryByRole("link", { name: /messenger:viewAvatar/ })).toBeNull()
   })
 
@@ -342,14 +276,7 @@ describe("ProfileModal", () => {
     ["http://cdn.example.com/avatar.png", "http://cdn.example.com/avatar.png"],
     ["data:image/png;base64,iVBORw0KGgo=", "data:image/png;base64,iVBORw0KGgo="],
   ])("preserves safe avatar_url links (%s)", (avatarUrl, expectedHref) => {
-    render(
-      <ProfileModal
-        user={{ ...testUser, avatar_url: avatarUrl }}
-        loading={false}
-        error={null}
-        onClose={vi.fn()}
-      />
-    )
+    render(<ProfileModal user={{ ...testUser, avatar_url: avatarUrl }} onClose={vi.fn()} />)
     expect(screen.getByRole("link", { name: /messenger:viewAvatar/ })).toHaveAttribute(
       "href",
       expectedHref

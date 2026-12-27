@@ -42,25 +42,21 @@ const getSafeAvatarHref = (rawUrl?: string | null): string | null => {
 
 interface ProfileModalProps {
   user: User | UserPublicOut | null
-  /** Only for a profile that is fetched; the messenger shows the peer's known profile at once. */
-  loading?: boolean
-  error?: string | null
   onClose: () => void
 }
 
-export function ProfileModal({ user, loading = false, error = null, onClose }: ProfileModalProps) {
+export function ProfileModal({ user, onClose }: ProfileModalProps) {
   const { t } = useTranslation(["messenger", "common"])
   const titleId = useId()
-  const isOpen = Boolean(user || loading || error)
+  const isOpen = Boolean(user)
   // UseReducedMotion guards on dialog entrance + close button
   // rotate. Framer rotation is the most disorienting interaction for users
   // with vestibular sensitivities; explicit gate ensures the X button just
   // scales rather than rotating under reduced motion preference.
   const prefersReducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)")
 
-  // Focus trap activates whenever modal is open (any of
-  // user/loading/error truthy). returnFocus restores focus to the element
-  // that opened the modal (chat header avatar, typically).
+  // Focus trap activates whenever modal is open. returnFocus restores focus to
+  // the element that opened the modal (chat header avatar, typically).
   const containerRef = useFocusTrap<HTMLDivElement>({
     active: isOpen,
     onDeactivate: onClose,
@@ -127,21 +123,6 @@ export function ProfileModal({ user, loading = false, error = null, onClose }: P
               </div>
 
               <div className="p-6">
-                {loading && (
-                  <div className="flex flex-col items-center py-8">
-                    <div className="h-8 w-8 animate-spin rounded-full border-2 border-border-subtle border-t-brand"></div>
-                    <p className="mt-4 text-sm text-text-secondary">
-                      {t("messenger:loadingProfile")}
-                    </p>
-                  </div>
-                )}
-
-                {error && (
-                  <div className="rounded-md border border-error-text/[calc(var(--opacity-dim)*100%)] bg-error-bg p-4 text-center">
-                    <p className="text-sm font-medium text-error-text"> {error}</p>
-                  </div>
-                )}
-
                 {user && (
                   <div className="flex flex-col gap-6">
                     <div className="flex flex-col items-center text-center">

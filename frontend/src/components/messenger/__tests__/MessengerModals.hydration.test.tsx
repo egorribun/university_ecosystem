@@ -10,10 +10,18 @@ vi.mock("react-i18next", () => ({
   useTranslation: () => ({ t: (key: string) => key }),
 }))
 
+import type { UserPublicOut } from "@/api/generated"
 import { ForwardModal } from "@/components/messenger/ForwardModal"
 import { GroupInfoPanel } from "@/components/messenger/GroupInfoPanel"
 import { NewChatModal } from "@/components/messenger/NewChatModal"
 import { ProfileModal } from "@/components/messenger/ProfileModal"
+
+const PROFILE_USER: UserPublicOut = {
+  id: "peer-1",
+  full_name: "Ada Lovelace",
+  avatar_url: null,
+  is_active: true,
+}
 
 const GROUP_CHAT = {
   id: "group-1",
@@ -72,7 +80,7 @@ describe("messenger overlay portals during hydration", () => {
       "ProfileModal",
       (open: boolean) => (
         <Providers>
-          <ProfileModal user={null} loading={open} error={null} onClose={() => {}} />
+          <ProfileModal user={open ? PROFILE_USER : null} onClose={() => {}} />
         </Providers>
       ),
       "messenger-theme",

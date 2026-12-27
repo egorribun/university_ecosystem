@@ -1,4 +1,4 @@
-import { memo, useId, useMemo, useState, type CSSProperties } from "react"
+import { memo, useId, useMemo, useState } from "react"
 
 import { Link, useNavigate } from "@tanstack/react-router"
 import { useTranslation } from "react-i18next"
@@ -28,10 +28,6 @@ import {
 } from "@/utils/reducedMotion"
 
 interface EventsCardProps {
-  className?: string
-  style?: CSSProperties
-  "data-fade"?: string
-  "data-pop"?: string
   queryResult?: ReturnType<typeof useDashboardEvents>
 }
 
@@ -77,10 +73,7 @@ export const EventsCard = memo(function EventsCard(props: EventsCardProps) {
 })
 
 const EventsCardContent = memo(function EventsCardContent({
-  className,
-  style,
   queryResult: dashboardEventsQuery,
-  ...props
 }: EventsCardPresentationProps) {
   const { t } = useTranslation(["dashboard", "common"])
   const navigate = useNavigate()
@@ -144,12 +137,10 @@ const EventsCardContent = memo(function EventsCardContent({
 
   return (
     <Card
-      className={cn("refetch-shimmer p-6 md:p-7", className)}
+      className="refetch-shimmer p-6 md:p-7"
       padding="none"
       aria-busy={loadingEvents}
       data-refetching={dashboardEventsQuery.isFetching && !dashboardEventsQuery.isLoading}
-      style={style}
-      {...props}
     >
       <div className="relative z-base space-y-5">
         {/* Like the schedule and news cards, the link wraps under the title when

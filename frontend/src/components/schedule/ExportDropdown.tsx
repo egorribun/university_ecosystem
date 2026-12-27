@@ -14,7 +14,6 @@ import useMediaQuery from "@/hooks/useMediaQuery"
 const ENABLED_MENU_ITEM = '[role="menuitem"]:not([disabled])'
 
 interface ExportDropdownProps {
-  isExporting?: boolean
   /** Ref to the grid element for canvas-based export */
   gridRef?: React.RefObject<HTMLElement | null>
   className?: string
@@ -47,11 +46,8 @@ export function shouldListenForExportMenu(open: boolean): boolean {
   return open
 }
 
-export function shouldShowExportSpinner(
-  isExporting: boolean | undefined,
-  exporting: string | null
-) {
-  return Boolean(isExporting || exporting)
+export function shouldShowExportSpinner(exporting: string | null) {
+  return Boolean(exporting)
 }
 
 export function getExportChevronClass(open: boolean): string {
@@ -72,7 +68,6 @@ export function getExportMenuMotion(prefersReducedMotion = false) {
 }
 
 export function ExportDropdown({
-  isExporting,
   gridRef,
   className,
   googleCalendarUrl,
@@ -233,7 +228,7 @@ export function ExportDropdown({
         aria-haspopup="menu"
         className="inline-flex min-h-11 items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-sm font-medium text-text-secondary transition-colors hover:bg-surface-hover hover:text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
       >
-        {shouldShowExportSpinner(isExporting, exporting) ? (
+        {shouldShowExportSpinner(exporting) ? (
           <div
             className="h-3.5 w-3.5 animate-spin motion-reduce:animate-none rounded-full border-2 border-current/30 border-t-current"
             aria-hidden="true"
