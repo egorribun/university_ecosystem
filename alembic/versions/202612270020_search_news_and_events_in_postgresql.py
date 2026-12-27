@@ -8,19 +8,23 @@ It now holds their Russian and English stems, with ``ё`` as ``е``, a hyphen as
 space and the title weighted above the rest. ``news`` had no such column; it gets
 one that a trigger fills.
 
-The event column is generated, so changing its expression rewrites ``events``
-under an exclusive lock, and its GIN index is rebuilt with it. The news column is
-added without a default (no rewrite) and filled in batches of 500 rows that
-commit separately; a generated column would rewrite ``news`` as well. No index is
-added: the application role reads both tables under row-level security, whose
-policy keeps PostgreSQL from using a full-text index (``@@`` is not leakproof).
+The news column is added without a default (no rewrite) and filled in batches of
+500 rows that commit separately; a generated column would rewrite ``news``. The
+event column is generated, so changing its expression rewrites ``events`` under
+an exclusive lock. That is the last step, in the transaction that records the
+revision: running instances keep their event search until then.
 
-News is under forced row-level security. The fill spans every tenant, so it
-fails, instead of skipping rows, when the migration role is subject to the
-policy. Lock waits are limited to 10 seconds; a second run is safe.
+No query can use a full-text index here: the application role reads both tables
+under row-level security, whose policy keeps PostgreSQL from using it (``@@`` is
+not leakproof), and the query also matches parts of titles and places. So no
+index is added for ``news``, and the one on ``events`` is dropped.
 
-Downgrade restores the earlier event expression and drops the news column with
-its trigger. Nothing typed by a person is lost.
+News is under forced row-level security and the fill spans every tenant, so a
+migration role that the policy filters is refused before anything changes. Lock
+waits are limited to 10 seconds; a second run is safe.
+
+Downgrade restores the earlier event expression and its index and drops the news
+column with its trigger. Nothing typed by a person is lost.
 """
 
 from __future__ import annotations
@@ -33,13 +37,15 @@ branch_labels = None
 depends_on = None
 
 # Static SQL. The rule for letters is the one of app/repositories/text_search.py.
+# Written the way PostgreSQL reports it, which is what "alembic check" compares.
 _EVENT_WORDS = " || ".join(
     "setweight(to_tsvector('russian'::regconfig, "
-    f"translate(coalesce({column}, ''), 'ёЁ-', 'еЕ ')), '{weight}')"
-    for weight, columns in (
-        ("A", ("title", "title_en")),
-        ("B", ("location", "location_en", "event_type")),
-        ("C", ("description", "description_en", "about", "about_en")),
+    f"translate(coalesce({column}, ''::{stored}){cast}, "
+    f"'ёЁ-'::text, 'еЕ '::text)), '{weight}'::\"char\")"
+    for weight, stored, cast, columns in (
+        ("A", "character varying", "::text", ("title", "title_en")),
+        ("B", "character varying", "::text", ("location", "location_en", "event_type")),
+        ("C", "text", "", ("description", "description_en", "about", "about_en")),
     )
     for column in columns
 )
@@ -78,16 +84,21 @@ _CREATE_NEWS_TRIGGER = (
     "ON public.news FOR EACH ROW EXECUTE FUNCTION public.ue_news_search_vector()"
 )
 
+# The fill reads and writes the rows of every tenant.
+_REQUIRE_UNFILTERED_ROLE = """DO $$
+BEGIN
+  IF pg_catalog.row_security_active('public.news')
+     AND NOT pg_catalog.pg_has_role(current_user, 'ue_rls_bypass', 'MEMBER') THEN
+    RAISE EXCEPTION 'news search needs a role that row-level security does not filter';
+  END IF;
+END $$"""
+
 # Writing a title unchanged runs the trigger.
 _FILL_NEWS = """DO $$
 DECLARE
   batch uuid[];
   last_id uuid;
 BEGIN
-  IF pg_catalog.row_security_active('public.news')
-     AND NOT pg_catalog.pg_has_role(current_user, 'ue_rls_bypass', 'MEMBER') THEN
-    RAISE EXCEPTION 'news search needs a role that row-level security does not filter';
-  END IF;
   LOOP
     SELECT array_agg(pending.id ORDER BY pending.id) INTO batch
     FROM (
@@ -118,7 +129,8 @@ def _set_event_words(expression: str) -> None:
 
 def upgrade() -> None:
     _set_timeouts()
-    _set_event_words(_EVENT_WORDS)
+    # First of all: the fill commits what was done before it.
+    op.execute(_REQUIRE_UNFILTERED_ROLE)
     op.execute(
         "ALTER TABLE public.news ADD COLUMN IF NOT EXISTS search_vector tsvector"
     )
@@ -131,9 +143,16 @@ def upgrade() -> None:
         op.execute("SET statement_timeout = '15min'")
         try:
             op.execute(_FILL_NEWS)
+            # Before the rewrite below, which would rebuild it.
+            op.execute(
+                "DROP INDEX CONCURRENTLY IF EXISTS public.ix_events_search_vector"
+            )
         finally:
             op.execute("SET lock_timeout = DEFAULT")
             op.execute("SET statement_timeout = DEFAULT")
+
+    _set_timeouts()
+    _set_event_words(_EVENT_WORDS)
 
 
 def downgrade() -> None:
@@ -142,3 +161,7 @@ def downgrade() -> None:
     op.execute("DROP FUNCTION IF EXISTS public.ue_news_search_vector()")
     op.execute("ALTER TABLE public.news DROP COLUMN IF EXISTS search_vector")
     _set_event_words(_EVENT_WORDS_BEFORE)
+    op.execute(
+        "CREATE INDEX IF NOT EXISTS ix_events_search_vector "
+        "ON public.events USING gin (search_vector)"
+    )
