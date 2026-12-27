@@ -119,7 +119,6 @@ export function ScheduleMobileView({
     onSwipeRight: previousWeek,
   })
 
-  // Shared utility (also used by ScheduleListView)
   const lessonsByDay = useMemo(
     () => buildLessonsByDay(schedule, weekdayBackend),
     [schedule, weekdayBackend]

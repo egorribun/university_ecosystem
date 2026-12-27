@@ -201,9 +201,6 @@
     "compactMode": "Compact cards",
     "showPast": "Show past lessons"
   },
-  "list": {
-    "noLessons": "No lessons this week"
-  },
   "snackbar": {
     "updated": "Changes saved",
     "updateError": "Couldn't save changes",

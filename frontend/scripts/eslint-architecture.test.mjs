@@ -32,7 +32,7 @@ async function boundaryMessages(source, virtualPath) {
 
 test("shared alias imports cannot cross into feature or app layers", async () => {
   const featureMessages = await boundaryMessages(
-    'import "@/features/index"\n',
+    'import "@/features/events/index"\n',
     "src/components/__architecture_fixture__.ts"
   )
   const appMessages = await boundaryMessages(
@@ -101,14 +101,14 @@ test("feature UI cannot cross into page or app composition layers", async () => 
 })
 
 test("alias resolution is independent of the process working directory", () => {
-  const result = aliasResolver.resolve("@/features/index", import.meta.filename, {
+  const result = aliasResolver.resolve("@/features/events/index", import.meta.filename, {
     alias: "@",
     target: path.join(frontendRoot, "src"),
   })
 
   assert.equal(path.resolve(process.cwd()), path.resolve(repositoryRoot))
   assert.equal(result.found, true)
-  assert.equal(result.path, path.join(frontendRoot, "src", "features", "index.ts"))
+  assert.equal(result.path, path.join(frontendRoot, "src", "features", "events", "index.ts"))
 })
 
 test("alias traversal is unresolved and remains a lint violation", async () => {

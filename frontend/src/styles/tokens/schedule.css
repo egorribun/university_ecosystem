@@ -821,27 +821,6 @@
 }
 
 /* ═══════════════════════════════════════════════════════
-   LIST VIEW — CONTAINER + STICKY HEADERS
-   ═══════════════════════════════════════════════════════ */
-
-.schedule-list-container {
-  container-type: inline-size;
-  container-name: sched-list;
-}
-
-.sched-list-day-header {
-  transition:
-    background-color 0.15s ease,
-    box-shadow 0.15s ease;
-}
-
-@container sched-list (max-width: 480px) {
-  .sched-list-day-header {
-    padding: 0.5rem 0.75rem;
-  }
-}
-
-/* ═══════════════════════════════════════════════════════
    @supports FALLBACK — CONTAINER QUERIES (Phase 4)
    Browsers without container query support get viewport
    media query fallbacks instead.
@@ -858,12 +837,6 @@
     }
     .sched-time-badge {
       font-size: 0.5625rem;
-    }
-  }
-
-  @media (max-width: 480px) {
-    .sched-list-day-header {
-      padding: 0.5rem 0.75rem;
     }
   }
 }
@@ -923,17 +896,12 @@
   .schedule-theme.schedule-theme [role="tablist"] {
     display: none;
   }
-
-  .schedule-theme.schedule-theme .sched-list-day-header {
-    position: static;
-    break-after: avoid;
-  }
 }
 
 /* ═══════════════════════════════════════════════════════
    REDUCED MOTION
    Covers ALL schedule animations
-   card/column entrance, list headers, flip countdown
+   card/column entrance, flip countdown
    (flaps+colon+urgent), progress ring, type badge,
    calendar hover, confetti dots.
    ═══════════════════════════════════════════════════════ */
@@ -945,10 +913,6 @@
     opacity: 1;
     transform: none;
     will-change: auto; /*: release compositor layer when not animating */
-  }
-
-  .sched-list-day-header {
-    animation: none;
   }
 
   .sched-cal-day {
