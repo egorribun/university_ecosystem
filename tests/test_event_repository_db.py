@@ -758,6 +758,58 @@ async def test_the_listing_search_needs_every_word(
     assert total == len(expected)
 
 
+@pytest.mark.parametrize(
+    ("order", "expected"),
+    [("starts_at_asc", [1, 2]), ("starts_at_desc", [2, 1])],
+)
+async def test_a_search_in_date_order_pages_by_date_alone(
+    event_repo_db, db_session, searching, order, expected
+):
+    # The better match starts later in one order and earlier in the other.
+    db_session.add_all(
+        [
+            _searchable(1, hours=1, title="rust rust rust"),
+            _searchable(2, hours=2, title="rust"),
+        ]
+    )
+    await db_session.flush()
+
+    seen: list[uuid.UUID] = []
+    cursor = None
+    for _ in range(3):
+        rows = await event_repo_db.search_events(
+            search_query="rust", order=order, limit=1, cursor=cursor, now=_NOW
+        )
+        if not rows:
+            break
+        seen.append(rows[0].event.id)
+        cursor = (rows[0].event.starts_at, rows[0].event.id)
+
+    assert seen == [_uid(number) for number in expected]
+
+
+async def test_a_cursor_of_a_hidden_event_does_not_say_whether_it_matches(
+    event_repo_db, db_session, searching
+):
+    db_session.add_all(
+        [
+            _searchable(1, title="rust day"),
+            _searchable(2, title="secret rust rust", is_active=False),
+        ]
+    )
+    await db_session.flush()
+
+    async def after(number: int, typed: str) -> list[uuid.UUID]:
+        # A cursor without a rank: the rank is read from the row it names.
+        rows = await event_repo_db.search_events(
+            search_query=typed, cursor=(_NOW, _uid(number)), now=_NOW
+        )
+        return [row.event.id for row in rows]
+
+    for typed in ("rust", "secret"):
+        assert await after(2, typed) == await after(9, typed) == []
+
+
 async def test_event_update_is_announced_with_the_event_and_its_new_title(
     event_repo_db, db_session, user_factory
 ):

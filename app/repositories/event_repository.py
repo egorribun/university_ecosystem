@@ -262,7 +262,10 @@ class EventRepository(BaseRepository[Event, EventDTO, dict[str, Any], dict[str, 
                     cursor[2]
                     if len(cursor) == 3
                     else await self.db.scalar(
-                        select(rank_expr).where(Event.id == last_id)
+                        # A hidden event answers like a missing one.
+                        select(rank_expr).where(
+                            Event.id == last_id, Event.is_active.is_(True)
+                        )
                     )
                 )
                 if last_rank is None:
