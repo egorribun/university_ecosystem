@@ -15,7 +15,7 @@ from scripts.quality.capture_isolated_benchmarks import (
     CAPTURE_SIDE_WORKERS,
     CONTAINER_HOME,
     DOCKER_BINARY,
-    GO_IMAGE,
+    # The compiler image pin is asserted by the quality workflow contract.
     PAIR_COUNT,
     TIMEOUT_BINARY,
     TRUSTED_GO_BENCHMARK_BLOB,
@@ -1764,14 +1764,6 @@ def test_rust_benchmark_image_cannot_copy_candidate_build_context() -> None:
         f"COPY --from={rust_image} /usr/local/cargo /usr/local/cargo",
     ]
     assert "USER 10001:10001" in lines
-
-
-def test_disposable_test_runner_provides_the_pinned_benchmark_compiler() -> None:
-    """The maintained full Python runner must execute its real Go contracts."""
-    dockerfile = (REPOSITORY_ROOT / "Dockerfile.test").read_text(encoding="utf-8")
-    assert f"COPY --from={GO_IMAGE} /usr/local/go /usr/local/go" in dockerfile
-    assert 'GOTOOLCHAIN="local"' in dockerfile
-    assert 'PATH="/usr/local/go/bin:$PATH"' in dockerfile
 
 
 def test_go_measurement_isolates_benchmarks_without_losing_coverage(

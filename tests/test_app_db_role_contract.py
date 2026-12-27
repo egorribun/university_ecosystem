@@ -41,7 +41,7 @@ RUNTIME_ROLE_BY_SERVICE = {
 # The disposable test-runner stack keeps the bootstrap superuser. Its integration
 # suite creates roles, extensions and fixtures, and it is never deployed. Converting
 # it needs an owner decision, so this exception is named rather than implied.
-TEST_RUNNER_SUPERUSER_EXCEPTIONS = {("docker-compose.test.yml", "tests")}
+TEST_RUNNER_SUPERUSER_EXCEPTIONS: set[tuple[str, str]] = set()
 _ROLE_URL = re.compile(r"postgresql\+asyncpg://([^:/@]+):")
 _WHOLE_VARIABLE = re.compile(r"\$\{([A-Z][A-Z0-9_]*):\?[^}]*\}")
 

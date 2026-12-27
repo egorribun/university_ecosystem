@@ -1574,18 +1574,6 @@ def test_launcher_seed_commands_are_compose_project_safe() -> None:
     assert "Login:" not in launcher
 
 
-def test_sandbox_runner_uses_a_worktree_scoped_compose_project() -> None:
-    runner = _read("scripts/run-test-sandbox.ps1")
-
-    assert "SHA256]::HashData" in runner
-    assert '$composeProject = "ue-sandbox-$worktreeHash"' in runner
-    assert (
-        runner.count("docker compose --project-name $composeProject -f $compose") == 2
-    )
-    assert "docker compose -f $compose up" not in runner
-    assert "docker compose -f $compose down" not in runner
-
-
 def test_smoke_script_is_printable_in_the_windows_launcher_console() -> None:
     """The supported PowerShell flow may inherit the default CP1251 code page."""
     smoke_script = _read("scripts/smoke_test.py")
@@ -3034,7 +3022,7 @@ def test_helm_production_render_accepts_secure_data_planes() -> None:
 
 
 def test_non_root_python_images_create_the_declared_home_directory() -> None:
-    for relative_path in ("backend.Dockerfile", "Dockerfile.test"):
+    for relative_path in ("backend.Dockerfile",):
         dockerfile = _read(relative_path)
         useradd = next(line for line in dockerfile.splitlines() if "useradd" in line)
 
@@ -3447,7 +3435,7 @@ def test_docker_context_excludes_frontend_generated_artifacts() -> None:
         "frontend/.vitest/",
     }
 
-    for relative_path in (".dockerignore", "Dockerfile.test.dockerignore"):
+    for relative_path in (".dockerignore",):
         patterns = {
             line.strip()
             for line in _read(relative_path).splitlines()

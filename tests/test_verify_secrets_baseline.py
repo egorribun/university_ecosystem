@@ -72321,13 +72321,14 @@ def _nosemantic_baseline(raw: bytes) -> dict[str, Any]:
                 "is_secret": False,
             }
         )
-    return baseline
+    # The newer developer leftover layer retired one more identity.
+    return _devdrop_restore_identities(baseline)
 
 
 def test_nosemantic_retires_exactly_two_baseline_identities() -> None:
     raw = (_CLEANUP1212_ROOT / ".secrets.baseline").read_bytes()
     live = json.loads(raw)
-    assert sum(len(findings) for findings in live["results"].values()) == 238
+    assert sum(len(findings) for findings in live["results"].values()) == 237
     restored = _nosemantic_baseline(raw)
     assert sum(len(findings) for findings in restored["results"].values()) == 240
     with pytest.raises(AssertionError, match="retired baseline identity is back"):
@@ -74729,6 +74730,8 @@ _REPOEXTRAS_HUNKS = {
 
 
 def _repoextras_source_predecessor(path: str, actual: bytes) -> bytes:
+    # The newer developer leftover layer restores its exact predecessor first.
+    actual = _devdrop_source_if_current(path, actual)
     pins = _REPOEXTRAS_PINS.get(path)
     if isinstance(actual, _ProjectedDigest) or pins is None:
         return actual
@@ -74748,6 +74751,8 @@ def _repoextras_source_predecessor(path: str, actual: bytes) -> bytes:
 
 
 def _repoextras_source_if_current(path: str, actual: bytes) -> bytes:
+    # The newer developer leftover layer restores its exact predecessor first.
+    actual = _devdrop_source_if_current(path, actual)
     actual = _cwvdrop_source_if_current(path, actual)
     if (
         not isinstance(actual, _ProjectedDigest)
@@ -74759,7 +74764,9 @@ def _repoextras_source_if_current(path: str, actual: bytes) -> bytes:
 
 
 def _repoextras_live_bytes(path: str) -> bytes:
-    return _cwvdrop_source_if_current(path, (_CLEANUP1212_ROOT / path).read_bytes())
+    # The newer developer leftover layer restores its exact predecessor first.
+    live = _devdrop_source_if_current(path, _devdrop_live_bytes(path))
+    return _cwvdrop_source_if_current(path, live)
 
 
 @pytest.mark.parametrize("path", sorted(_REPOEXTRAS_PINS))
@@ -75680,6 +75687,8 @@ _JOINED_HUNKS = {
 
 
 def _joined_source_predecessor(path: str, actual: bytes) -> bytes:
+    # The newer developer leftover layer restores its exact predecessor first.
+    actual = _devdrop_source_if_current(path, actual)
     pins = _JOINED_PINS.get(path)
     if isinstance(actual, _ProjectedDigest) or pins is None:
         return actual
@@ -75699,6 +75708,8 @@ def _joined_source_predecessor(path: str, actual: bytes) -> bytes:
 
 
 def _joined_source_if_current(path: str, actual: bytes) -> bytes:
+    # The newer developer leftover layer restores its exact predecessor first.
+    actual = _devdrop_source_if_current(path, actual)
     # The newer repository removal layers restore their exact predecessors first.
     actual = _repoextras_source_if_current(path, actual)
     if (
@@ -75711,7 +75722,9 @@ def _joined_source_if_current(path: str, actual: bytes) -> bytes:
 
 
 def _joined_live_bytes(path: str) -> bytes:
-    return _repoextras_source_if_current(path, (_CLEANUP1212_ROOT / path).read_bytes())
+    # The newer developer leftover layer restores its exact predecessor first.
+    live = _devdrop_source_if_current(path, _devdrop_live_bytes(path))
+    return _repoextras_source_if_current(path, live)
 
 
 @pytest.mark.parametrize("path", sorted(_JOINED_PINS))
@@ -76348,6 +76361,8 @@ _ERRORFIELD_REVERSALS = {
 
 
 def _errorfield_source_predecessor(path: str, actual: bytes) -> bytes:
+    # The newer developer leftover layer restores its exact predecessor first.
+    actual = _devdrop_source_if_current(path, actual)
     pins = _ERRORFIELD_PINS.get(path)
     if isinstance(actual, _ProjectedDigest) or pins is None:
         return actual
@@ -76366,6 +76381,8 @@ def _errorfield_source_predecessor(path: str, actual: bytes) -> bytes:
 
 
 def _errorfield_source_if_current(path: str, actual: bytes) -> bytes:
+    # The newer developer leftover layer restores its exact predecessor first.
+    actual = _devdrop_source_if_current(path, actual)
     if (
         not isinstance(actual, _ProjectedDigest)
         and path in _ERRORFIELD_PINS
@@ -76397,7 +76414,8 @@ def _errorfield_current_view(records: list[dict[str, Any]]) -> list[dict[str, An
 
 def test_errorfield_rebind_restores_exact_predecessors() -> None:
     for path, (previous, current) in _ERRORFIELD_PINS.items():
-        live = (_CLEANUP1212_ROOT / path).read_bytes()
+        # The newer developer leftover layer restores its exact predecessor first.
+        live = _devdrop_source_if_current(path, _devdrop_live_bytes(path))
         assert hashlib.sha256(live).digest() == current
         restored = _errorfield_source_predecessor(path, live)
         assert hashlib.sha256(restored).digest() == previous
@@ -76413,7 +76431,10 @@ def test_errorfield_rebind_restores_exact_predecessors() -> None:
 
 
 def test_errorfield_rebind_changes_one_identity_and_adds_none() -> None:
-    live = (_CLEANUP1212_ROOT / _ERRORFIELD_POLICY).read_bytes()
+    # The newer developer leftover layer restores its exact predecessor first.
+    live = _devdrop_source_if_current(
+        _ERRORFIELD_POLICY, _devdrop_live_bytes(_ERRORFIELD_POLICY)
+    )
     records = json.loads(live)["records"]
     previous = json.loads(_errorfield_source_predecessor(_ERRORFIELD_POLICY, live))[
         "records"
@@ -76484,6 +76505,8 @@ _TEMPOOVERLAY_REVERSALS = (
 
 
 def _tempooverlay_source_predecessor(path: str, actual: bytes) -> bytes:
+    # The newer developer leftover layer restores its exact predecessor first.
+    actual = _devdrop_source_if_current(path, actual)
     pins = _TEMPOOVERLAY_PINS.get(path)
     if isinstance(actual, _ProjectedDigest) or pins is None:
         return actual
@@ -76503,6 +76526,8 @@ def _tempooverlay_source_predecessor(path: str, actual: bytes) -> bytes:
 
 
 def _tempooverlay_source_if_current(path: str, actual: bytes) -> bytes:
+    # The newer developer leftover layer restores its exact predecessor first.
+    actual = _devdrop_source_if_current(path, actual)
     if (
         not isinstance(actual, _ProjectedDigest)
         and path in _TEMPOOVERLAY_PINS
@@ -76513,7 +76538,9 @@ def _tempooverlay_source_if_current(path: str, actual: bytes) -> bytes:
 
 
 def _tempooverlay_live_bytes() -> bytes:
-    return (_CLEANUP1212_ROOT / _TEMPOOVERLAY_CONTRACT).read_bytes()
+    # The newer developer leftover layer restores its exact predecessor first.
+    live = _devdrop_live_bytes(_TEMPOOVERLAY_CONTRACT)
+    return _devdrop_source_if_current(_TEMPOOVERLAY_CONTRACT, live)
 
 
 def test_tempooverlay_restores_the_exact_predecessor() -> None:
@@ -77074,3 +77101,310 @@ def test_cleanupreceipt_structural_checks_decide_for_a_pinned_edit(
     )
     with pytest.raises(AssertionError, match="SHA-256 changed"):
         _cleanupreceipt_source_predecessor(_CLEANUPRECEIPT_SOURCE, changed)
+
+
+# The developer scripts, the test Compose services and the drag-and-drop packages
+# that nothing used are removed. Restore only: each older layer gets the exact
+# previous bytes of the bound files, and the one retired detect-secrets identity is
+# put back for the older counts.
+_DEVDROP_MANIFEST = "frontend/package.json"
+_DEVDROP_LOCK = "frontend/package-lock.json"
+_DEVDROP_FRONTEND = "frontend/scripts/frontend-quality-contract.test.mjs"
+_DEVDROP_STARTUP = "tests/test_docker_startup_contracts.py"
+_DEVDROP_MTLS = "tests/test_internal_mtls_kind_contract.py"
+# path -> (exact predecessor digest, exact current digest)
+_DEVDROP_PINS = {
+    _DEVDROP_MANIFEST: (
+        bytes.fromhex(
+            "43 9f 49 b2 e8 45 cd 0c cf ae ec fe c2 0f cc 99"
+            " 15 4c 83 6a 22 ae fa c9 79 89 2a 5b 39 95 8a f4"
+        ),
+        bytes.fromhex(
+            "e4 4c 12 00 c7 6d 0a 92 85 63 7b a6 55 72 c8 6b"
+            " a0 04 a4 4a 09 93 22 b9 0b 78 8d 6a 73 72 46 d5"
+        ),
+    ),
+    _DEVDROP_LOCK: (
+        bytes.fromhex(
+            "42 e7 c4 a8 f7 1d a4 f3 e1 12 d5 91 6e a6 e5 59"
+            " 1d 3c ce 88 5f 86 a1 91 fb c5 80 1d 13 57 83 c3"
+        ),
+        bytes.fromhex(
+            "f7 8f c7 9c ba d8 4f ff 92 0b 56 87 4e 0a 35 54"
+            " e4 b4 40 95 b6 f0 c9 b2 1a b8 ec f3 5e 39 f9 20"
+        ),
+    ),
+    _DEVDROP_FRONTEND: (
+        bytes.fromhex(
+            "81 71 91 16 20 64 cd ca ad 66 90 0b 3e 5f 60 e7"
+            " 5a c1 82 67 1c 6d 3e 42 ac 3f ec 20 cd fc 86 5e"
+        ),
+        bytes.fromhex(
+            "6c a0 1c 44 c9 a1 bc 4b c8 9a d4 a8 ce 6a 7a b1"
+            " 54 8e ba 5d 1d 84 3a e4 4f 82 3f d8 96 23 80 6d"
+        ),
+    ),
+    _DEVDROP_STARTUP: (
+        bytes.fromhex(
+            "72 9c 30 64 82 c9 70 36 73 d8 29 f8 48 f4 d4 75"
+            " 4c 6b 3c 87 03 40 83 cc 4d 3c 6f 23 96 e2 b8 8d"
+        ),
+        bytes.fromhex(
+            "85 f9 38 34 11 e1 34 71 62 26 5c 1c 4b ab fd 42"
+            " e1 03 53 55 46 2b 35 08 2d 7a 7c d5 90 cf 89 c1"
+        ),
+    ),
+    _DEVDROP_MTLS: (
+        bytes.fromhex(
+            "6e e6 84 75 48 47 13 ed 06 4b 50 45 40 81 51 e1"
+            " 44 a1 89 64 3b 23 56 ed 13 ca 41 44 dd 12 17 0a"
+        ),
+        bytes.fromhex(
+            "d9 2f 33 ce 26 0a be 9f b7 dd 1b 99 2b 6f 8e de"
+            " fd 7e 34 f5 2f 57 e8 d4 e4 2c 67 ac 55 00 3f 28"
+        ),
+    ),
+}
+# path -> zlib JSON of [live start, live line count, predecessor lines]
+_DEVDROP_HUNKS = {
+    _DEVDROP_MANIFEST: bytes.fromhex(
+        "78 da 75 90 dd 8e 83 20 10 85 5f 85 70 0d 58 b5 db dd 70 d5 f7 50 9b 50"
+        " 65 ed 6c 11 0c 60 7f de be 14 75 b3 24 2e 70 35 f3 9d 33 87 a9 aa bc 20"
+        " 68 47 50 85 51 38 35 3e 4f a0 3a ae 64 2f da 67 8d 79 a8 68 d3 49 c4 32"
+        " d7 5a 18 bd cb ec a4 69 84 d8 f0 e3 6a 4c 30 41 89 d4 5d a4 52 9b ca d1"
+        " 38 3f 4b 69 84 fe 31 b0 72 34 d6 2f 0e e3 80 c2 40 14 3b 88 d2 f0 d6 36"
+        " c1 4d 13 62 e7 5f 49 7c 05 da f3 6f 78 a4 f2 77 75 56 c7 d6 22 2d 53 e9"
+        " 0d dc 24 14 77 83 b9 ca ed fc 4a 3c ef 16 fa 8b a7 33 4b 23 bb 7e 23 7a"
+        " ee 0f 89 67 2f b5 b4 c2 4b 0e ad d1 6e d3 75 45 68 44 d8 1f af 8f cf c4"
+        " eb d8 e9 8e 5e c1 67 ad b1 4b c0 d3 81 95 2c 4f 76 f8 4b b9 b0 25 71 56"
+        " 2b 99 ef 58 b8 db e8 e4 41 81 07 b9 04 3c 95 ac 60 c5 1c a3 79 01 95 92"
+        " a2 9f"
+    ),
+    _DEVDROP_LOCK: bytes.fromhex(
+        "78 da d5 55 69 6f 9b 40 14 fc 2b 16 5f 31 18 b0 a1 4e a4 54 f5 1d 1f d8"
+        " 31 be 82 63 b7 e2 58 60 6d 2e ef ae f1 11 e5 bf d7 77 6a 37 44 56 94 b6"
+        " 2a 7c 60 81 d1 cc 7b 9a d9 7d 4f 4f bc 90 4c 70 c9 c4 13 95 38 5c 23 ea"
+        " 9b e9 9b cc 14 92 94 11 20 30 a2 6e 37 9f be 4b 6c 9a e5 47 54 92 4a 26"
+        " de 42 e2 00 11 4d 77 8f 68 9e 63 37 77 3c 7c 4e a0 0b 09 04 f8 80 4f b3"
+        " 02 2b 6c e1 e3 f1 a6 94 2f 59 49 3a 2b ea e5 48 f3 72 22 1c 51 7e 60 82"
+        " 1f 5e 60 ce 5d 80 53 27 66 cd 30 00 c6 50 df f2 af b6 ec cf af 25 8c a8"
+        " 08 20 0c 03 7f af ba 69 e8 a2 a5 11 85 00 0e dc 08 98 7b 84 43 48 88 6f"
+        " 53 29 04 6c 88 09 5a b1 7e e8 4d 30 1b 20 3b 46 30 c5 9c bf 33 3b 0d 96"
+        " d8 eb 0b 1d e8 13 60 a3 43 89 23 0a 3b 9a c8 0b 8c f0 40 ab b6 f6 58 a6"
+        " 6d 05 57 a1 b3 58 a8 bc 5d c0 ed 8e ea cf 6f 86 ab 89 10 ae b2 53 55 b4"
+        " ca 51 4f e6 67 9e 30 c8 09 73 29 7d a3 48 6a b3 6f f5 32 95 01 a2 87 b2"
+        " e8 cd 4a d8 ba 1f 0e 1b 81 d2 6a ea c0 5b dc dd 5d 88 bb d0 00 3e 3e 78"
+        " 25 57 bb 17 bf 4d 10 02 df 04 be 71 f0 e7 f9 dc 44 82 5d a8 1f 7c 13 f6"
+        " 36 bf 02 5e ce 98 42 00 50 f1 7d 36 04 34 83 ec d9 be de f1 12 9b bd e0"
+        " bb de f9 63 58 e3 0d ff 3d c3 1f 31 7c ab b3 f1 79 fb 60 76 8c 57 db bb"
+        " 9c 56 f2 4a bb ad e9 19 a5 b1 b0 1f 97 c1 ac d4 ad 16 90 d4 11 6b 6e 60"
+        " 6b 96 ee 34 31 34 3d 34 ed 47 82 aa 60 51 6e 2c c2 49 50 16 66 21 ac 4c"
+        " da 24 db b9 c9 05 4b 52 ed 4b 5c 1a 73 95 6a 2f 54 45 a0 b6 3f d9 de f8"
+        " 9d b4 db a7 fc 7b a7 40 ec b6 fe db 01 4a be 81 61 cc c0 fb 94 a0 fd 7a"
+        " d6 c5 87 ed 8d 23 f0 23 69 3b 8a 6d 12 77 5c 32 7b ea ab 63 47 2f 67 8e"
+        " 57 ad ae a3 9c 2a 57 ac bc aa fa 7a 7d de 84 86 d5 c1 d3 8c 32 c5 aa f0"
+        " 68 7a 35 a7 4b df e7 0a 1c ef c3 a5 64 dd 17 d6 a4 27 65 27 41 50 86 72"
+        " 2f cf f1 f5 55 ba cc 95 57 ad c8 a9 a4 f2 43 34 98 da 7f 2a 76 ff 22 43"
+        " 71 03 2f 26 49 9f 92 a2 b3 3e df 1b 52 97 ed 7f 24 45 27 b1 4d 8c 4e 6b"
+        " 66 c7 7d 7d 8c e4 7a ae 56 6a 59 5a 1e 88 1d af 2f 91 74 26 cc 72 b2 5c"
+        " 77 26 51 6f cd 45 0a 8a fa 35 fd a1 cb 0d 4a ee 5a 6b d5 52 fc 12 d3 45"
+        " ba 5e 8c 68 52 4c 35 4b e2 7c 62 a1 82 53 32 b0 63 66 ac 86 cf 2d 42 38"
+        " b3 ff c3 e1 34 1e 8f 7f 02 6d c3 8b 90"
+    ),
+    _DEVDROP_FRONTEND: bytes.fromhex(
+        "78 da a5 57 6d 93 d3 36 10 fe 2b 22 c3 80 5d 7c ce 25 f7 52 48 7b 7c 68"
+        " 0b cc 75 e8 c1 14 f8 94 64 88 ce 96 13 1d b2 e5 ea e5 92 cc 4d fe 7b 57"
+        " 96 5f 64 9d 39 0a fd 10 3b 96 56 ab d5 ee b3 cf ae e6 f3 93 08 4d 22 34"
+        " 1f d1 bc e4 42 a1 3b 94 7f 49 a9 88 cc 4b 91 bc 8c 90 20 38 7d 4d 19 b1"
+        " ff aa 39 91 47 48 2a ac 22 b4 15 54 11 33 8b 0e 28 13 3c 47 8b 51 c1 53"
+        " 32 cb e4 b8 84 4f 2a 89 5c 8c 46 cb 25 ec f0 b3 bf 51 06 cb 3e fd fd f6"
+        " 23 7f 8f d5 26 42 25 3c 3f f2 d7 76 d0 53 a7 05 6b d5 9c bf 88 d0 b1 51"
+        " 94 f0 42 2a 44 e1 f5 4e ab 52 ab 2b 9c 13 89 2e 60 26 42 23 04 4b 33 7c"
+        " 6b 66 8f 26 e7 bb c9 79 5c 16 eb c5 28 f2 e7 4e a6 bb 93 a9 37 87 cb 92"
+        " 91 23 c5 75 b2 39 32 42 de b4 d5 f9 62 3a 34 7c 36 99 0e 6f 14 c3 a3 1e"
+        " 5d 9a 87 f9 61 b9 2f 12 94 e9 22 51 94 17 48 e8 e2 12 24 df 90 82 08 ac"
+        " b8 08 ee d0 35 e3 c9 17 92 da f3 55 67 03 17 80 57 25 2d d6 97 05 8c c1"
+        " 50 86 99 34 ee bf 40 77 87 10 dd d9 7d ad 6f 4c 00 b9 c0 62 0f 93 78 8b"
+        " a9 6a a2 1a dc 70 5a 04 2a 2f 21 9c 41 18 35 d6 af 9b ad 8f e0 4b 09 9c"
+        " a8 a3 c5 28 0c ad 4a 05 6a 6a ed 8d 7e 99 08 5a 2a f9 07 15 24 81 55 66"
+        " 1b ab b8 d9 d7 68 ae 85 40 51 7f 71 a9 af 19 4d 1e 5e 6b 65 9c a5 ed 29"
+        " c0 6e 7f f7 41 21 6f 17 cf 06 c9 b5 48 48 eb 9d 06 ea 41 41 b6 08 50 18"
+        " 2c 46 f1 b8 76 0a a9 a0 20 e3 1b 38 49 84 2c 88 e3 9c 28 1c 03 38 2b 17"
+        " 6a 95 3d bf 77 4a b9 c1 a2 bc b4 90 bf 40 4f 6b f0 57 a3 0d c2 ab 8f c5"
+        " e8 69 6b be 94 04 74 93 7f 34 66 81 b5 30 96 25 a3 2a 70 94 85 31 23 c5"
+        " da e4 cd 74 68 c7 4f 82 c1 76 bd 94 0a 04 68 04 3f c4 82 48 ce 6e 49 d0"
+        " ee 1c 86 f1 46 90 6c 28 b6 26 35 9b c8 f8 fe 36 67 f6 9c 93 df b8 71 1e"
+        " 8f d1 7b d8 8c 88 5b 82 d4 86 a0 df df 5e a2 6b 9e ee 11 2e 52 f0 35 c3"
+        " 8a c2 8c 8d d0 18 31 bc e7 5a 19 96 31 e6 01 c0 11 2f d8 de 1e c7 d1 58"
+        " 39 cd 68 83 60 31 44 c1 54 cc 8c 26 93 40 60 2c 11 30 89 8b 4e ac cb 81"
+        " b4 31 3c ee 03 a5 e5 b0 a0 19 47 ce e9 23 67 d0 c6 42 90 92 e1 84 b8 d1"
+        " 88 d0 ea 7e 64 1f df fd f9 e1 dd 55 2c 95 80 c3 d0 6c 1f 34 91 09 0f ab"
+        " d0 51 db 20 a7 19 69 fd 47 33 14 3c 72 b3 3d ec 12 b0 17 6d 88 50 1d 5c"
+        " 27 a8 be 64 49 77 84 19 0e f9 4d 67 19 11 31 b8 8d 27 c1 f9 29 fa 09 55"
+        " 8f 53 67 45 c6 05 0a 18 51 c8 a4 e5 e4 fc 17 78 ff 8a 4e 9f 9b f7 33 18"
+        " e8 d9 e1 48 ef 6a e9 5d 2d bd 1b 92 6e ec e1 59 26 89 49 8a 60 6f 4d 78"
+        " 86 76 a1 b1 a3 2f 6c cd 8e 41 34 98 9f 41 01 99 1c 4f e1 71 06 65 6b 7a"
+        " 76 06 6c 68 d5 84 ee a2 43 f7 e1 fc b5 c1 ae bc 13 58 a5 11 14 21 81 b7"
+        " 33 78 6d 69 aa 36 33 b0 22 42 1b 42 d7 1b 65 ff 27 00 a5 02 24 67 e8 14"
+        " 18 f6 d0 db c5 f0 7c d0 1f 51 55 ae 59 72 f5 88 a7 4a 16 ad 3f 33 be e6"
+        " b6 42 84 ed da 83 03 ef 8e 0f 13 ce 18 95 80 6b 09 c1 bd 81 41 0b 54 89"
+        " c8 2d 29 d0 76 03 0f f8 82 aa 00 75 03 38 03 09 ce 55 8b ec 2a 24 d6 cf"
+        " 05 94 45 f0 92 57 4b 7a 41 a9 19 87 7f 09 bc 6a 1a d3 22 61 3a 25 32 30"
+        " 5a c2 d0 f7 a6 e5 d8 e1 f3 f6 57 1c fa ec 02 49 ae 99 09 be 2c f1 b6 f8"
+        " 00 75 30 80 7e 21 21 52 c6 64 47 12 db 11 cc bb 2c 84 40 bb d0 df a6 b3"
+        " 2e b1 9d 54 22 c5 2d 44 f3 d0 1b 49 78 0a f9 33 6b d3 cc 99 54 34 27 c0"
+        " 39 33 74 72 fc f9 f8 f8 d8 99 c9 f1 ce a6 c9 cc 26 07 a0 ee b4 9d ee 70"
+        " d0 a3 6a 7b a6 98 08 c1 a1 47 d2 45 4a 32 5a 90 f4 41 61 49 d7 05 66 e0"
+        " 2c cd 98 c7 e3 0d b5 f6 aa ff 40 7c 49 61 2a 33 04 b8 ab 61 03 85 2f aa"
+        " 40 ae 36 06 a0 1f f7 25 01 48 2b a1 a1 6f 08 7b 48 30 94 53 29 8c a9 ac"
+        " b0 1c a2 27 4f d0 57 51 61 45 6d a4 fb 59 6e 6d 33 6d 04 c8 c8 fb 15 76"
+        " 18 33 ae 3e 57 5b 07 d0 46 63 5d fe d0 4b d3 0b ae 1e df 75 2b 0f 28 d7"
+        " 06 f6 5c a1 6b 82 00 24 6a bf ea 29 f3 1d 1b 97 5a 6e dc a3 0c d0 47 fb"
+        " 47 10 a5 45 01 ce 8c e3 d8 c6 30 ba a7 70 76 7f 0b 09 b5 01 7c 59 ab 81"
+        " e6 96 42 d8 99 d3 50 d5 ee c9 dd fe 07 d8 89 24 5a 48 a8 92 36 5a 91 89"
+        " 7b 42 da d0 d5 da cc eb d0 34 95 86 13 02 db cf 35 66 98 da 48 76 14 c2"
+        " 20 75 62 72 2c d3 66 ef aa bc e2 4c 41 c9 84 dc 4b 75 62 6a 2e 90 8b 41"
+        " 53 65 b6 69 74 6c 8f 0a a6 5f bc ec f7 96 6d 06 d7 96 fb cd 6b 6d dc 20"
+        " e8 e1 ea a0 65 d5 c5 b7 23 29 a4 cd 83 4b 8c 80 21 d1 b6 b2 d5 62 29 21"
+        " e5 2b 57 d4 f7 3d f0 08 c4 ca 83 f0 b2 8e 48 ad 6b 80 2e bd 05 0e bc 3b"
+        " 30 76 c6 81 c3 ba ac 58 fd 0e 30 07 03 a0 03 a8 00 09 d5 1e f5 44 7b 81"
+        " 0b 9b c8 39 46 cc 19 be 26 40 0b 7d ce 5e 1a bb ea db cd 1c 6e 16 54 80"
+        " e8 fb ab 37 26 4e f3 c1 eb 0e dc 98 3a 71 3b dd 17 b6 d7 12 57 0c 60 59"
+        " 87 df 36 ba 9e df ec 0d a6 f5 46 85 b6 95 0f 36 e8 90 c0 bb 12 ae 26 94"
+        " 69 41 aa 7e cf 24 2e 2d 34 d4 2f 0b b9 fa 68 e0 a3 ea ac 87 d5 20 d6 fe"
+        " 2b da ee 5d 95 1e e6 e8 06 81 93 61 04 36 bb 92 5d 09 cc e4 32 b0 cf 84"
+        " 70 87 85 c3 04 b6 3c 1a bb 1f f5 ed f8 5a 01 fd 3e f0 7a 76 78 e0 fd f1"
+        " 6a df 3b bb 83 df 57 a6 84 a1 c4 a0 d8 70 c2 20 8c 5d 6f 1d 1e 30 c4 b3"
+        " fd 9b 96 fc 50 26 b5 26 d8 b0 7f 8b 0c 81 c4 31 dc 1c 10 ae 10 5a d1 de"
+        " ce f4 86 15 2a aa 43 e0 e6 96 dd 5c 11 69 8e d7 e4 7f 11 e2 5d ef e2 ee"
+        " 71 f8 0f 80 b4 5e 92 63 95 6c 7c 9a 1c 7f 70 ac 46 4d df b9 58 18 56 a8"
+        " 2a 63 c6 a1 3f 19 eb ef a7 d2 a5 b7 84 13 79 c5 d5 5f 9e 11 d5 45 6e dc"
+        " 04 af de a7 66 ba e5 72 f9 2f 13 05 e4 2d"
+    ),
+    _DEVDROP_STARTUP: bytes.fromhex(
+        "78 da 8d 92 5f 6b c2 30 14 c5 bf ca 25 0c 54 68 3a ff 0b 05 07 03 1f 7c"
+        " 1a 83 3d da 12 62 73 3b 3b 35 29 49 3a f7 f1 77 a3 ed 84 4e c7 0a 79 48"
+        " 9b f3 3b e7 e4 76 b3 19 cd 16 f3 08 86 11 6c 98 c2 02 3c 3a 2f 9c d4 6a"
+        " 6b be 84 ad b5 46 2b 6a 87 4e 48 71 32 76 ef 2d a2 70 b9 a9 50 89 dc 1c"
+        " 2b e3 50 54 d6 7c 60 ee fb 03 e0 4f f0 62 34 26 2c 02 06 f4 5c f4 b0 04"
+        " 61 51 aa 7e ca 5c 6e cb ca bb 47 fa c0 83 13 6f 9c e2 ca 8d 52 36 08 ba"
+        " 56 2b 9d 43 eb 21 65 6f eb e7 f1 6c 9e 25 c9 5a ba dd 4a 7a 99 32 28 75"
+        " c3 ee 9c ee 3d 34 a1 5e 2f 99 c8 3a 65 35 b6 36 fc a1 ed 10 58 29 eb dd"
+        " 05 f5 db fd b5 46 9c 9b 5a 7b 2a a1 4c be a7 56 8d 13 70 de 5c 00 d7 f2"
+        " 88 d0 4d c0 8b 9f 57 d4 10 96 4b 18 b7 ec c1 af ae 5d f4 55 0b 75 45 bd"
+        " b5 f1 77 23 ff a9 56 e6 a4 6f e9 cf 2b cb 68 fa 93 e1 78 1a c1 28 fc 07"
+        " 01 5a 18 0b 16 0f d2 97 9f 34 61 e9 77 41 47 e5 b7 92 3c b4 8a 57 67 af"
+        " a2 3c 50 ab 88 bc af fb 38 0c 96 aa 26 0d 77 3a 59 fc 83 1b 5f c2 97 ef"
+        " da d8 db c8 ce 89 33 3f fb 06 9b 08 e1 52"
+    ),
+    _DEVDROP_MTLS: bytes.fromhex(
+        "78 da 8b 8e 36 34 37 d4 51 30 d0 51 88 56 52 80 82 18 25 97 fc e4 ec d4"
+        " a2 b4 cc 9c 54 bd 92 d4 e2 92 18 25 1d 25 1d 05 dc f2 7a 29 60 7e 66 7a"
+        " 5e 7e 51 2a 48 71 6c 6c 2c 00 0f fe 19 a4"
+    ),
+}
+
+
+def _devdrop_source_predecessor(path: str, actual: bytes) -> bytes:
+    pins = _DEVDROP_PINS.get(path)
+    if isinstance(actual, _ProjectedDigest) or pins is None:
+        return actual
+    previous, current = pins
+    digest = hashlib.sha256(actual).digest()
+    if digest == previous:
+        return actual
+    message = f"conditional disposition source file SHA-256 changed: {path}"
+    assert digest == current, message
+    lines = actual.decode("utf-8").split("\n")
+    hunks = json.loads(zlib.decompress(_DEVDROP_HUNKS[path]))
+    for start, count, predecessor_lines in sorted(hunks, reverse=True):
+        lines[start : start + count] = predecessor_lines
+    restored = "\n".join(lines).encode("utf-8")
+    assert hashlib.sha256(restored).digest() == previous, message
+    return restored
+
+
+def _devdrop_source_if_current(path: str, actual: bytes) -> bytes:
+    if (
+        not isinstance(actual, _ProjectedDigest)
+        and path in _DEVDROP_PINS
+        and hashlib.sha256(actual).digest() == _DEVDROP_PINS[path][1]
+    ):
+        return _devdrop_source_predecessor(path, actual)
+    return actual
+
+
+def _devdrop_live_bytes(path: str) -> bytes:
+    return (_CLEANUP1212_ROOT / path).read_bytes()
+
+
+@pytest.mark.parametrize("path", sorted(_DEVDROP_PINS))
+def test_devdrop_restores_the_exact_predecessor(path: str) -> None:
+    previous, current = _DEVDROP_PINS[path]
+    live = _devdrop_live_bytes(path)
+    assert hashlib.sha256(live).digest() == current
+    restored = _devdrop_source_predecessor(path, live)
+    assert hashlib.sha256(restored).digest() == previous
+    assert _devdrop_source_predecessor(path, restored) == restored
+    assert _devdrop_source_if_current(path, live) == restored
+    assert _devdrop_source_if_current(path, restored) == restored
+    # An unknown generation passes through to the older layers unchanged.
+    assert _devdrop_source_if_current(path, live + b"\n") == live + b"\n"
+    assert _devdrop_source_predecessor("unrelated", b"same") == b"same"
+    assert _devdrop_source_if_current("unrelated", b"same") == b"same"
+
+
+@pytest.mark.parametrize("path", sorted(_DEVDROP_PINS))
+@pytest.mark.parametrize("mutation", ["head", "tail"])
+def test_devdrop_line_checks_decide_for_a_pinned_edit(
+    path: str, mutation: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    actual = _devdrop_live_bytes(path)
+    changed = b"\n" + actual if mutation == "head" else actual + b"\n"
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _devdrop_source_predecessor(path, changed)
+    previous, _current = _DEVDROP_PINS[path]
+    # Pin the edited bytes as current so only the rebuilt predecessor decides.
+    monkeypatch.setitem(
+        _DEVDROP_PINS, path, (previous, hashlib.sha256(changed).digest())
+    )
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _devdrop_source_predecessor(path, changed)
+
+
+# The removed test service held the connection string of the test database, so the
+# detect-secrets hook dropped that identity. Older layers count the inventory with it.
+_DEVDROP_COMPOSE = "docker-compose.test.yml"
+_DEVDROP_RETIRED_TYPE = "Basic Auth Credentials"
+
+
+def _devdrop_restore_identities(baseline: dict[str, Any]) -> dict[str, Any]:
+    rows = baseline["results"][_DEVDROP_COMPOSE]
+    assert all(row["type"] != _DEVDROP_RETIRED_TYPE for row in rows), (
+        "the retired test database identity is back"
+    )
+    rows.append(
+        {
+            "type": _DEVDROP_RETIRED_TYPE,
+            "filename": _DEVDROP_COMPOSE,
+            _HASHED_FIELD: hashlib.sha1(b"test", usedforsecurity=False).hexdigest(),
+            "is_verified": False,
+            "line_number": 68,
+            "is_secret": False,
+        }
+    )
+    return baseline
+
+
+def test_devdrop_retires_exactly_one_baseline_identity() -> None:
+    raw = _devdrop_live_bytes(".secrets.baseline")
+    live = json.loads(raw)
+    assert sum(len(findings) for findings in live["results"].values()) == 237
+    restored = _devdrop_restore_identities(json.loads(raw))
+    assert sum(len(findings) for findings in restored["results"].values()) == 238
+    added = restored["results"][_DEVDROP_COMPOSE][-1]
+    assert [
+        item for item in restored["results"][_DEVDROP_COMPOSE] if item != added
+    ] == live["results"][_DEVDROP_COMPOSE]
+    with pytest.raises(AssertionError, match="identity is back"):
+        _devdrop_restore_identities(restored)
