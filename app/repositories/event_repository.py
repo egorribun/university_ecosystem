@@ -118,14 +118,6 @@ class EventRepository(BaseRepository[Event, EventDTO, dict[str, Any], dict[str, 
         result = await self.db.execute(stmt)
         return result.scalar_one_or_none()
 
-    async def count_upcoming(self) -> int:
-        """Count upcoming events."""
-        now = datetime.now(UTC)
-        result = await self.db.execute(
-            select(func.count(Event.id)).where(Event.starts_at >= now)
-        )
-        return result.scalar() or 0
-
     async def search(
         self,
         query: str,

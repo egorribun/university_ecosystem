@@ -138,7 +138,6 @@ async def test_get_events_cursor_page_builds_next_cursor_without_total(
     assert result.has_more is True
     assert result.next_cursor is not None
     repo.count_search_events.assert_not_awaited()
-    repo.count_upcoming.assert_not_awaited()
     repo.count.assert_not_awaited()
 
 
@@ -158,7 +157,6 @@ async def test_get_events_non_active_first_page_uses_total_count(event_service_c
     assert kwargs["location"] == ""
     assert kwargs["is_active"] is False
     assert kwargs["query_embedding"] is None
-    repo.count_upcoming.assert_not_awaited()
     repo.count.assert_not_awaited()
 
 

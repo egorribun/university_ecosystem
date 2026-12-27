@@ -807,39 +807,8 @@ async def test_perf_016_audit_reconstruct_state_does_not_rescan_db() -> None:
 
 
 # ---------------------------------------------------------------------------
-#  NewsRepository.get_analytics_data avoids cartesian join &
-#            GraphQL skips COUNT(*) unless selected + bounds schedule
+#  GraphQL skips COUNT(*) unless selected + bounds schedule
 # ---------------------------------------------------------------------------
-
-
-@pytest.mark.asyncio
-async def test_perf_032_news_analytics_uses_preaggregated_subqueries() -> None:
-    from app.repositories.news_repository import NewsRepository
-
-    captured: list[Any] = []
-
-    async def _fake_execute(stmt: Any) -> Any:
-        captured.append(stmt)
-        res = MagicMock()
-        res.fetchall.return_value = []
-        res.keys.return_value = [
-            "id",
-            "title",
-            "created_at",
-            "likes_count",
-            "comments_count",
-            "date",
-        ]
-        return res
-
-    db = MagicMock()
-    db.execute = AsyncMock(side_effect=_fake_execute)
-    repo = NewsRepository(db)
-    await repo.get_analytics_data()
-
-    sql = str(captured[0].compile(dialect=postgresql.dialect())).upper()
-    assert "COUNT(DISTINCT" not in sql
-    assert sql.count("GROUP BY") >= 2
 
 
 @pytest.mark.asyncio

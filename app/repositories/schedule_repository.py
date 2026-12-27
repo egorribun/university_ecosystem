@@ -125,15 +125,6 @@ class ScheduleRepository(
         schedule_items = list(result.scalars().all())
         return [self._to_dto(item) for item in schedule_items]
 
-    async def get_by_teacher(self, teacher: str) -> Sequence[ScheduleDTO]:
-        stmt = (
-            select(self.model)
-            .where(self.model.teacher == teacher)
-            .order_by(self.model.weekday, self.model.start_time)
-        )
-        result = await self.db.execute(stmt)
-        return [self._to_dto(s) for s in result.scalars().all()]
-
     async def create(
         self,
         obj_in: schemas.ScheduleCreate | dict[str, Any],

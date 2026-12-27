@@ -14,10 +14,8 @@ from sqlalchemy.orm import selectinload
 from sqlalchemy.orm.attributes import flag_dirty
 
 import app.models as models
-from app.core.cache import cached, news_cache
 from app.core.events import NewsCommentCreated, NewsCreated, NewsUpdated
 from app.core.protocols import AsyncDatabaseSession
-from app.core.tenant import get_current_tenant
 from app.models.news import News, NewsMediaAsset
 from app.repositories.base import BaseRepository
 from app.schemas.dtos import (
@@ -32,11 +30,6 @@ if TYPE_CHECKING:
     from datetime import datetime
 
     from app.core.protocols import AsyncDatabaseSession
-
-
-def build_news_cache_key(self: Any, *, skip: int = 0, limit: int = 20) -> str:
-    tenant_id = get_current_tenant() or "public"
-    return f"news:published:{tenant_id}:{skip}:{limit}"
 
 
 class NewsRepository(BaseRepository[News, NewsDTO, dict[str, Any], dict[str, Any]]):
@@ -157,24 +150,6 @@ class NewsRepository(BaseRepository[News, NewsDTO, dict[str, Any], dict[str, Any
     @property
     def dto_class(self) -> type[NewsDTO]:
         return NewsDTO
-
-    @cached(cache_instance=news_cache, key_builder=build_news_cache_key, _l1_ttl=60)
-    async def get_published(self, *, skip: int = 0, limit: int = 20) -> list[NewsDTO]:
-        """Get public news ordered by creation date descending with caching.
-
-        News has no draft lifecycle: persistence is the publication boundary,
-        so every stored row is intentionally visible through this query.
-        """
-        result = await self.db.execute(
-            select(News)
-            .options(selectinload(News.author))
-            .order_by(News.created_at.desc(), News.id.desc())
-            .offset(skip)
-            .limit(limit)
-        )
-        news_items = list(result.scalars().all())
-        dtos = [self._to_dto(obj) for obj in news_items]
-        return dtos
 
     async def search(
         self, query: str, *, skip: int = 0, limit: int = 20
@@ -437,51 +412,6 @@ class NewsRepository(BaseRepository[News, NewsDTO, dict[str, Any], dict[str, Any
             comments=[NewsCommentListingDTO.model_validate(c) for c in comments],
             comments_count=total_comments,
         )
-
-    async def get_analytics_data(
-        self, start_date: datetime | None = None, end_date: datetime | None = None
-    ) -> tuple[Sequence[Any], Sequence[str]]:
-        """Fetch raw news data for high-performance Polars analytics."""
-        # Pre-aggregate likes and comments in independent subqueries
-        # to eliminate the NewsLike x NewsComment cartesian join explosion.
-        likes_subq = (
-            select(
-                models.NewsLike.news_id.label("news_id"),
-                func.count(models.NewsLike.id).label("likes_count"),
-            )
-            .group_by(models.NewsLike.news_id)
-            .subquery()
-        )
-        comments_subq = (
-            select(
-                models.NewsComment.news_id.label("news_id"),
-                func.count(models.NewsComment.id).label("comments_count"),
-            )
-            .group_by(models.NewsComment.news_id)
-            .subquery()
-        )
-
-        stmt = (
-            select(
-                models.News.id,
-                models.News.title,
-                models.News.created_at,
-                func.coalesce(likes_subq.c.likes_count, 0).label("likes_count"),
-                func.coalesce(comments_subq.c.comments_count, 0).label(
-                    "comments_count"
-                ),
-                func.date_trunc("day", models.News.created_at).label("date"),
-            )
-            .outerjoin(likes_subq, likes_subq.c.news_id == models.News.id)
-            .outerjoin(comments_subq, comments_subq.c.news_id == models.News.id)
-        )
-        if start_date:
-            stmt = stmt.where(models.News.created_at >= start_date)
-        if end_date:
-            stmt = stmt.where(models.News.created_at <= end_date)
-
-        result = await self.db.execute(stmt)
-        return result.fetchall(), list(result.keys())
 
 
 def get_news_repository(db: AsyncDatabaseSession) -> NewsRepository:
