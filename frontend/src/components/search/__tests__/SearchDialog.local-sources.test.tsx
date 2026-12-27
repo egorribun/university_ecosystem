@@ -18,6 +18,7 @@ import i18n from "@/i18n/config"
 import { checkA11y } from "@/tests/axeTest"
 import { searchSettled } from "@/tests/helpers/searchSettled"
 import { useAuthStore } from "@/stores/useAuthStore"
+import { saveRecentSearch } from "@/utils/recentSearches"
 import type { UserState } from "@/types/Auth"
 
 vi.mock("framer-motion", async () =>
@@ -658,6 +659,59 @@ describe("search dialog: the selected row", () => {
     expect(announced()).toContain("Selected result: Zzzz one")
   })
 
+  it("is announced without a dangling comma when the row has no summary", async () => {
+    serverResults = { chats: [chat("c1", "Zzzz club")] }
+    const { input } = renderDialog()
+    await search(input, "zzzz")
+    await group("Chats")
+
+    press(input, "ArrowDown")
+
+    expect(announced()).toBe("Selected result: Zzzz club")
+  })
+
+  it("follows its row to the top of the list", async () => {
+    const [one, two] = ["one", "two"].map((n) => chat(n, `Zzzz ${n}`))
+    serverResults = { chats: [one!, two!] }
+    const { input, client } = renderDialog()
+    await search(input, "zzzz")
+    await group("Chats")
+    press(input, "ArrowDown")
+    press(input, "ArrowDown")
+
+    serverResults = { chats: [two!, one!] }
+    await act(() => client.invalidateQueries({ queryKey: ["search"] }))
+
+    await waitFor(() => expect(rows(screen.getByRole("group"))[0]).toBe("Zzzz two"))
+    expect(announced()).toBe("Selected result: Zzzz two")
+  })
+
+  it.each([
+    [
+      "the text is edited",
+      async (input: HTMLElement) => {
+        await search(input, "passwor")
+      },
+    ],
+    [
+      "another account signs in",
+      async (input: HTMLElement) => {
+        act(() => signIn({ id: "user-2", group_id: undefined }))
+        await search(input, "password")
+      },
+    ],
+  ])("is dropped when %s", async (_why, change) => {
+    const { input } = renderDialog()
+    await search(input, "password")
+    await group("Pages and settings")
+    press(input, "ArrowDown")
+    await waitFor(() => expect(announced()).toContain("Selected result: Password"))
+
+    await change(input)
+
+    await waitFor(() => expect(announced()).toBe("Results found: 1"))
+  })
+
   it.each([
     ["is still waiting for the server", false],
     ["has failed on the server", true],
@@ -738,6 +792,16 @@ describe("search dialog: the typed text belongs to its account", () => {
 
     expect(input).toHaveValue("")
     expect(searchedTexts()).toEqual([])
+  })
+
+  it("keeps the text while the signed-in account cannot be told apart", async () => {
+    const { input } = renderDialog()
+    await search(input, "zzzz")
+
+    act(() => signIn({ id: "" }))
+    await pause()
+
+    expect(input).toHaveValue("zzzz")
   })
 
   it("keeps the text, and sends nothing, while the account is verified again", async () => {
@@ -853,5 +917,467 @@ describe("search dialog: sources that have not answered", () => {
       screen.getAllByText("No connection: news, events and chats were not searched.")
     ).toHaveLength(2)
     expect(nothing()).not.toBeInTheDocument()
+  })
+
+  it("retries both server search and failed schedule from the error alert button", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    let broken = true
+    apiGet.mockImplementation((url: string) => {
+      if (broken) return Promise.reject(new Error("500"))
+      if (url === "/search") {
+        return Promise.resolve({
+          data: { query: "algebra", results: { chats: [chat("c1", "Algebra club")] } },
+        })
+      }
+      return Promise.resolve({ data: LESSONS })
+    })
+    const { input } = renderDialog()
+    type(input, "algebra")
+    await act(() => vi.advanceTimersByTimeAsync(5000))
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("An error occurred")
+    expect(screen.queryByRole("group", { name: "My schedule" })).not.toBeInTheDocument()
+    expect(screen.queryByRole("group", { name: "Chats" })).not.toBeInTheDocument()
+
+    broken = false
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }))
+
+    expect(rows(await group("My schedule"))).toContain("Algebra basics")
+    expect(rows(await group("Chats"))).toEqual(["Algebra club"])
+    await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument())
+    await searchSettled()
+  })
+})
+
+describe("search dialog: controls and platform shortcuts", () => {
+  it("opens on subscribeOpenRequest notifications and unsubscribes on unmount", () => {
+    let openRequest: (() => void) | undefined
+    const unsubscribe = vi.fn()
+    const subscribeOpenRequest = vi.fn((listener: () => void) => {
+      openRequest = listener
+      return unsubscribe
+    })
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false, gcTime: Infinity } },
+    })
+    clients.push(client)
+    const { unmount } = render(
+      <QueryClientProvider client={client}>
+        <SearchDialog subscribeOpenRequest={subscribeOpenRequest} />
+      </QueryClientProvider>
+    )
+
+    expect(subscribeOpenRequest).toHaveBeenCalledTimes(1)
+    expect(openRequest).toBeDefined()
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
+
+    act(() => openRequest?.())
+    expect(screen.getByRole("dialog")).toBeInTheDocument()
+
+    act(() => openRequest?.())
+    expect(screen.getByRole("dialog")).toBeInTheDocument()
+
+    unmount()
+    expect(unsubscribe).toHaveBeenCalledTimes(1)
+  })
+
+  it("handles KeyK, uppercase K, unmodified k, and Escape defaultPrevented", () => {
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false, gcTime: Infinity } },
+    })
+    clients.push(client)
+    render(
+      <QueryClientProvider client={client}>
+        <SearchDialog />
+      </QueryClientProvider>
+    )
+
+    fireEvent.keyDown(document, { key: "k" })
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
+
+    const closedEscape = createEvent.keyDown(document, { key: "Escape", cancelable: true })
+    fireEvent(document, closedEscape)
+    expect(closedEscape.defaultPrevented).toBe(false)
+
+    fireEvent.keyDown(document, { key: "л", code: "KeyK", ctrlKey: true })
+    expect(screen.getByRole("dialog")).toBeInTheDocument()
+
+    const preventedEscape = createEvent.keyDown(document, { key: "Escape", cancelable: true })
+    preventedEscape.preventDefault()
+    fireEvent(document, preventedEscape)
+    expect(screen.getByRole("dialog")).toBeInTheDocument()
+
+    const closeEscape = createEvent.keyDown(document, { key: "Escape", cancelable: true })
+    fireEvent(document, closeEscape)
+    expect(closeEscape.defaultPrevented).toBe(true)
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
+
+    fireEvent.keyDown(document, { key: "K", code: "", metaKey: true })
+    expect(screen.getByRole("dialog")).toBeInTheDocument()
+  })
+
+  it("shows the platform shortcut label for Mac and non-Mac platforms", () => {
+    const descriptor = Object.getOwnPropertyDescriptor(navigator, "platform")
+    try {
+      Object.defineProperty(navigator, "platform", { value: "macintel", configurable: true })
+      const mac = renderDialog()
+      expect(screen.getByText("⌘+K")).toBeInTheDocument()
+      expect(screen.queryByText("Ctrl+K")).not.toBeInTheDocument()
+      mac.unmount()
+
+      Object.defineProperty(navigator, "platform", { value: "Win32", configurable: true })
+      renderDialog()
+      expect(screen.getByText("Ctrl+K")).toBeInTheDocument()
+      expect(screen.queryByText("⌘+K")).not.toBeInTheDocument()
+    } finally {
+      if (descriptor) {
+        Object.defineProperty(navigator, "platform", descriptor)
+      } else {
+        Reflect.deleteProperty(navigator, "platform")
+      }
+    }
+  })
+
+  it("clears query and selection and focuses the input when clear is clicked", async () => {
+    const user = userEvent.setup()
+    const { input } = renderDialog()
+    await search(input, "password")
+    await group("Pages and settings")
+    press(input, "ArrowDown")
+    expect(announced()).toBe("Selected result: Password, Settings · Security")
+
+    await user.click(screen.getByRole("button", { name: "Clear search" }))
+
+    expect(input).toHaveValue("")
+    expect(input).toHaveFocus()
+
+    await search(input, "password")
+    await waitFor(() => expect(announced()).toBe("Results found: 1"))
+  })
+
+  it("closes on backdrop click, stays open on dialog click, and resets state on reopen", async () => {
+    const { input } = renderDialog()
+    await search(input, "password")
+    await group("Pages and settings")
+    press(input, "ArrowDown")
+    expect(announced()).toBe("Selected result: Password, Settings · Security")
+
+    fireEvent.click(screen.getByRole("dialog"))
+    expect(screen.getByRole("dialog")).toBeInTheDocument()
+    expect(input).toHaveValue("password")
+
+    fireEvent.click(screen.getByRole("presentation"))
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
+
+    fireEvent.keyDown(document, { key: "k", ctrlKey: true })
+    const reopened = screen.getByRole("textbox")
+    expect(reopened).toHaveValue("")
+    await search(reopened, "password")
+    await waitFor(() => expect(announced()).toBe("Results found: 1"))
+  })
+
+  it("hides results immediately when query differs from the debounced query", async () => {
+    const { input } = renderDialog()
+    await search(input, "password")
+    await group("Pages and settings")
+    await waitFor(() => expect(announced()).toBe("Results found: 1"))
+
+    type(input, "passwor")
+    expect(screen.queryByRole("group")).not.toBeInTheDocument()
+    expect(announced()).toBe("")
+
+    await searchSettled()
+  })
+
+  it("reloads recent searches when the confirmed account changes while open", () => {
+    localStorage.setItem("ue:recent-searches:user-1", JSON.stringify(["alpha"]))
+    localStorage.setItem("ue:recent-searches:user-2", JSON.stringify(["beta"]))
+
+    renderDialog()
+    expect(screen.getByRole("button", { name: "alpha" })).toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "beta" })).not.toBeInTheDocument()
+
+    act(() => signIn({ id: "user-2", group_id: undefined }))
+    expect(screen.getByRole("button", { name: "beta" })).toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "alpha" })).not.toBeInTheDocument()
+  })
+
+  it("ignores navigation keys before results are shown", () => {
+    const { input } = renderDialog()
+    type(input, "a")
+
+    expect(press(input, "ArrowDown").defaultPrevented).toBe(false)
+    expect(press(input, "ArrowUp").defaultPrevented).toBe(false)
+    expect(press(input, "Enter").defaultPrevented).toBe(false)
+    expect(navigate).not.toHaveBeenCalled()
+  })
+
+  it("keeps the empty results wrapper hidden with empty:hidden when no groups match", async () => {
+    const { input } = renderDialog()
+    await search(input, "zzzz")
+    await screen.findByText("No matching results")
+
+    const resultsWrapper = screen.getByRole("status").nextElementSibling?.firstElementChild
+    expect(resultsWrapper).toHaveClass("empty:hidden")
+    expect(resultsWrapper?.children).toHaveLength(0)
+  })
+})
+
+describe("search dialog: highlighted summaries and result rows", () => {
+  it("renders multiple valid highlights and strips every marker from announcements", async () => {
+    serverResults = {
+      news: [
+        {
+          id: "n1",
+          type: "news",
+          title: "Olympiad",
+          summary:
+            "See \u0000MARK_OPEN\u0000Alg\u0000MARK_CLOSE\u0000ebra and \u0000MARK_OPEN\u0000rul\u0000MARK_CLOSE\u0000es.",
+          score: 1,
+          url: "/news/n1",
+        },
+      ],
+    }
+    const { input } = renderDialog()
+    await search(input, "zzzz")
+    const row = within(await group("News and events")).getByRole("button")
+    const [, summaryEl] = row.querySelectorAll("p")
+
+    expect(summaryEl?.textContent).toBe("See Algebra and rules.")
+    const marks = [...(summaryEl?.querySelectorAll("mark") ?? [])]
+    expect(marks.map((el) => el.textContent)).toEqual(["Alg", "rul"])
+    for (const mark of marks) {
+      expect(mark).toHaveClass("rounded-xs", "bg-brand-subtle", "px-0.5", "text-brand-subtle-text")
+    }
+
+    press(input, "ArrowDown")
+    expect(announced()).toBe("Selected result: Olympiad, See Algebra and rules.")
+  })
+
+  it.each([
+    ["an unclosed open marker", "See \u0000MARK_OPEN\u0000Algebra"],
+    [
+      "a stray close marker before open",
+      "bad\u0000MARK_CLOSE\u0000 \u0000MARK_OPEN\u0000Alg\u0000MARK_CLOSE\u0000ebra",
+    ],
+    [
+      "a duplicate close marker in a segment",
+      "\u0000MARK_OPEN\u0000Alg\u0000MARK_CLOSE\u0000ebra\u0000MARK_CLOSE\u0000",
+    ],
+  ])("falls back to raw text for %s", async (_label, summary) => {
+    serverResults = {
+      news: [{ id: "n1", type: "news", title: "Olympiad", summary, score: 1, url: "/news/n1" }],
+    }
+    const { input } = renderDialog()
+    await search(input, "zzzz")
+    const row = within(await group("News and events")).getByRole("button")
+    const [, summaryEl] = row.querySelectorAll("p")
+
+    expect(summaryEl?.querySelectorAll("mark")).toHaveLength(0)
+    expect(summaryEl?.textContent).toBe(summary)
+  })
+
+  it("omits empty summary paragraphs and distinguishes event badges and active arrows", async () => {
+    serverResults = {
+      news: [
+        { id: "n1", type: "news", title: "Plain news", summary: "", score: 2, url: "/news/n1" },
+      ],
+      events: [
+        {
+          id: "e1",
+          type: "events",
+          title: "Campus fest",
+          summary: "Hall A",
+          score: 1,
+          url: "/events/e1",
+        },
+      ],
+    }
+    const { input } = renderDialog()
+    await search(input, "zzzz")
+    const [newsRow, eventRow] = within(await group("News and events")).getAllByRole("button")
+
+    expect(newsRow?.querySelectorAll("p")).toHaveLength(1)
+    expect(eventRow?.querySelectorAll("p")).toHaveLength(2)
+    expect(newsRow?.firstElementChild).toHaveClass(
+      "bg-brand/[calc(var(--opacity-subtle)*100%)]",
+      "text-brand"
+    )
+    expect(newsRow?.firstElementChild).not.toHaveClass("bg-success-bg", "text-success-text")
+    expect(eventRow?.firstElementChild).toHaveClass("bg-success-bg", "text-success-text")
+    expect(eventRow?.firstElementChild).not.toHaveClass("text-brand")
+
+    press(input, "ArrowDown")
+    expect(newsRow?.lastElementChild).toHaveClass("opacity-100")
+    expect(eventRow?.lastElementChild).toHaveClass("opacity-0")
+  })
+
+  it("falls back to root when a server result url is external", async () => {
+    serverResults = {
+      news: [
+        {
+          id: "n1",
+          type: "news",
+          title: "External",
+          summary: "",
+          score: 1,
+          url: "https://evil.example/phish",
+        },
+      ],
+    }
+    const { input } = renderDialog()
+    await search(input, "zzzz")
+    fireEvent.click(
+      within(await group("News and events")).getByRole("button", { name: "External" })
+    )
+
+    expect(openedUrl()).toBe("/")
+  })
+})
+
+describe("search dialog: keyboard navigation and error edge cases", () => {
+  it("clears selection on ArrowUp, ignores Enter without selection, and scrolls active row", async () => {
+    const scrollIntoView = vi
+      .spyOn(Element.prototype, "scrollIntoView")
+      .mockImplementation(() => {})
+    try {
+      const { input } = renderDialog()
+      await search(input, "password")
+      await group("Pages and settings")
+      await waitFor(() => expect(announced()).toBe("Results found: 1"))
+
+      expect(press(input, "Enter").defaultPrevented).toBe(false)
+      expect(navigate).not.toHaveBeenCalled()
+
+      expect(press(input, "ArrowDown").defaultPrevented).toBe(true)
+      expect(announced()).toBe("Selected result: Password, Settings · Security")
+      expect(scrollIntoView).toHaveBeenCalledWith({ block: "nearest" })
+
+      expect(press(input, "ArrowUp").defaultPrevented).toBe(true)
+      expect(announced()).toBe("Results found: 1")
+
+      expect(press(input, "Enter").defaultPrevented).toBe(false)
+      expect(navigate).not.toHaveBeenCalled()
+    } finally {
+      scrollIntoView.mockRestore()
+    }
+  })
+
+  it("keeps ArrowDown and ArrowUp working when server fails and local results exist", async () => {
+    answerSearch = () => Promise.reject(new Error("503"))
+    const { input } = renderDialog()
+    await search(input, "password")
+    await screen.findByRole("alert")
+    const row = within(await group("Pages and settings")).getByRole("button", {
+      name: /^Password/u,
+    })
+
+    expect(press(input, "ArrowDown").defaultPrevented).toBe(true)
+    expect(announced()).toBe("Selected result: Password, Settings · Security")
+    expect(row).toHaveClass("text-brand")
+
+    expect(press(input, "ArrowUp").defaultPrevented).toBe(true)
+    expect(announced()).toBe("")
+    expect(row).not.toHaveClass("text-brand")
+  })
+
+  it("updates the remembered index when the selected row moves", async () => {
+    const [one, two, three] = ["one", "two", "three"].map((n) => chat(n, `Zzzz ${n}`))
+    serverResults = { chats: [one!, two!] }
+    const { input, client } = renderDialog()
+    await search(input, "zzzz")
+    await group("Chats")
+
+    press(input, "ArrowDown")
+    press(input, "ArrowDown")
+    expect(announced()).toBe("Selected result: Zzzz two")
+
+    serverResults = { chats: [two!, one!] }
+    await act(() => client.invalidateQueries({ queryKey: ["search"] }))
+    await waitFor(() => expect(rows(screen.getByRole("group"))[0]).toBe("Zzzz two"))
+
+    serverResults = { chats: [one!, three!] }
+    await act(() => client.invalidateQueries({ queryKey: ["search"] }))
+    await waitFor(() => expect(announced()).toBe("Selected result: Zzzz one"))
+  })
+
+  it("hides stale server results when a refetch fails", async () => {
+    serverResults = { chats: [chat("c1", "Zzzz club")] }
+    const { input, client } = renderDialog()
+    await search(input, "zzzz")
+    await group("Chats")
+
+    answerSearch = () => Promise.reject(new Error("503"))
+    await act(() => client.invalidateQueries({ queryKey: ["search"] }))
+
+    await screen.findByRole("alert")
+    expect(screen.queryByRole("group", { name: "Chats" })).not.toBeInTheDocument()
+  })
+
+  it("does not announce offline when cached server results exist even if schedule is paused", async () => {
+    onlineManager.setOnline(false)
+    const { input, client } = renderDialog()
+    client.setQueryData(
+      ["search", "zzzz", "user-1"],
+      { query: "zzzz", results: { chats: [chat("c1", "Zzzz club")] } },
+      { updatedAt: 1 }
+    )
+    await search(input, "zzzz")
+
+    expect(rows(await group("Chats"))).toEqual(["Zzzz club"])
+    await waitFor(() => expect(announced()).toBe("Results found: 1"))
+    expect(
+      screen.queryByText("No connection: news, events and chats were not searched.")
+    ).not.toBeInTheDocument()
+  })
+
+  it("clears selection across account switch before clicking a recent search", async () => {
+    saveRecentSearch("user-2", "password")
+    const { input } = renderDialog()
+    await search(input, "password")
+    await waitFor(() => expect(announced()).toBe("Results found: 1"))
+
+    press(input, "ArrowDown")
+    expect(announced()).toBe("Selected result: Password, Settings · Security")
+
+    act(() => {
+      useAuthStore.setState({
+        user: { id: "user-2", role: "student", group_id: "group-1" } as UserState,
+        loading: false,
+      })
+    })
+    expect(input).toHaveValue("")
+
+    fireEvent.click(await screen.findByRole("button", { name: "password" }))
+    await searchSettled()
+    await waitFor(() => expect(announced()).toBe("Results found: 1"))
+  })
+
+  it("updates the remembered key when a replacement row lands at the same index", async () => {
+    const [zero, one, two, three] = ["zero", "one", "two", "three"].map((n) => chat(n, `Zzzz ${n}`))
+    serverResults = { chats: [one!, two!] }
+    const { input, client } = renderDialog()
+    await search(input, "zzzz")
+    await group("Chats")
+
+    press(input, "ArrowDown")
+    expect(announced()).toBe("Selected result: Zzzz one")
+
+    act(() => {
+      client.setQueryData(["search", "zzzz", "user-1"], {
+        query: "zzzz",
+        results: { chats: [two!, three!] },
+      })
+    })
+    await waitFor(() => expect(announced()).toBe("Selected result: Zzzz two"))
+
+    act(() => {
+      client.setQueryData(["search", "zzzz", "user-1"], {
+        query: "zzzz",
+        results: { chats: [zero!, two!, three!] },
+      })
+    })
+    await waitFor(() => expect(rows(screen.getByRole("group"))[0]).toBe("Zzzz zero"))
+    expect(announced()).toBe("Selected result: Zzzz two")
   })
 })

@@ -23,6 +23,26 @@ vi.mock("@/api/client", () => ({
 import { useProfileForm } from "../useProfileForm"
 import { deferred } from "@/tests/helpers/testHarness"
 
+const SESSION_GENERATION_KEY = "ecosystem.session.generation.v1"
+
+function withOtherTabSession(run: () => Promise<void> | void) {
+  const previous = localStorage.getItem(SESSION_GENERATION_KEY)
+  localStorage.setItem(SESSION_GENERATION_KEY, JSON.stringify({ nonce: "other-tab", hash: null }))
+  const restore = () => {
+    if (previous === null) localStorage.removeItem(SESSION_GENERATION_KEY)
+    else localStorage.setItem(SESSION_GENERATION_KEY, previous)
+  }
+  try {
+    const result = run()
+    if (result instanceof Promise) return result.finally(restore)
+    restore()
+    return result
+  } catch (error) {
+    restore()
+    throw error
+  }
+}
+
 const fullUser = (id: string): User => ({
   id,
   email: `${id}@example.test`,
@@ -94,6 +114,85 @@ describe("useProfileForm edge cases", () => {
 
     expect(initialDisabled).toBe(false)
   })
+
+  it.each([
+    [
+      "full profile",
+      fullUser("user-1"),
+      {
+        fullName: "Ada Lovelace",
+        email: "user-1@example.test",
+        about: "Analyst",
+        recordBookNumber: "RB-42",
+        status: "Studying",
+        institute: "Engines",
+        course: "3",
+        educationLevel: "Bachelor",
+        track: "Algorithms",
+        program: "Mathematics",
+        telegram: "@ada",
+        achievements: "First program",
+        department: "Computing",
+        position: "Researcher",
+      },
+    ],
+    [
+      "empty profile",
+      emptyFieldsUser("user-2"),
+      {
+        fullName: "",
+        email: "",
+        about: "",
+        recordBookNumber: "",
+        status: "",
+        institute: "",
+        course: "",
+        educationLevel: "",
+        track: "",
+        program: "",
+        telegram: "",
+        achievements: "",
+        department: "",
+        position: "",
+      },
+    ],
+  ])(
+    "initializes every draft field before passive effects run for the %s",
+    (_label, user, expected) => {
+      mocks.user = user
+      let snapshot: Record<string, string> | undefined
+
+      function InitialFieldsHarness() {
+        const { fields } = useProfileForm({ editRequested: true })
+        const capturedRef = useRef(false)
+        useLayoutEffect(() => {
+          if (!capturedRef.current) {
+            capturedRef.current = true
+            snapshot = {
+              fullName: fields.fullName,
+              email: fields.email,
+              about: fields.about,
+              recordBookNumber: fields.recordBookNumber,
+              status: fields.status,
+              institute: fields.institute,
+              course: fields.course,
+              educationLevel: fields.educationLevel,
+              track: fields.track,
+              program: fields.program,
+              telegram: fields.telegram,
+              achievements: fields.achievements,
+              department: fields.department,
+              position: fields.position,
+            }
+          }
+        }, [fields])
+        return null
+      }
+
+      render(<InitialFieldsHarness />)
+      expect(snapshot).toEqual(expected)
+    }
+  )
 
   it("resets every draft field to an empty string when profile and education details are absent", () => {
     const { result, rerender } = renderHook(() => useProfileForm())
@@ -288,6 +387,189 @@ describe("useProfileForm edge cases", () => {
     act(() => result.current.closeSnackbar())
 
     expect(result.current.snackbar).toBeNull()
+  })
+
+  it("toggles edit mode with startEditing and cancelEditing and notifies onEditEnd", () => {
+    const onEditEnd = vi.fn()
+    const { result } = renderHook(() => useProfileForm({ onEditEnd }))
+
+    expect(result.current.edit).toBe(false)
+    act(() => result.current.startEditing())
+    expect(result.current.edit).toBe(true)
+    act(() => result.current.cancelEditing())
+    expect(result.current.edit).toBe(false)
+    expect(onEditEnd).toHaveBeenCalledOnce()
+
+    const withoutCallback = renderHook(() => useProfileForm())
+    act(() => withoutCallback.result.current.startEditing())
+    expect(withoutCallback.result.current.edit).toBe(true)
+    act(() => withoutCallback.result.current.cancelEditing())
+    expect(withoutCallback.result.current.edit).toBe(false)
+  })
+
+  it("sends trimmed full_name plus all profile and education fields without email", async () => {
+    const onEditEnd = vi.fn()
+    const updatedUser: User = { ...fullUser("user-1"), full_name: "Grace Hopper" }
+    mocks.put.mockResolvedValueOnce({ data: updatedUser })
+    const { result } = renderHook(() => useProfileForm({ editRequested: true, onEditEnd }))
+
+    act(() => {
+      result.current.fields.setFullName("  Grace Hopper  ")
+      result.current.fields.setAbout("Compiler pioneer")
+      result.current.fields.setStatus("Teaching")
+      result.current.fields.setTelegram("@grace")
+      result.current.fields.setAchievements("COBOL")
+      result.current.fields.setDepartment("Math")
+      result.current.fields.setPosition("Admiral")
+      result.current.fields.setRecordBookNumber("RB-99")
+      result.current.fields.setInstitute("Naval")
+      result.current.fields.setCourse("4")
+      result.current.fields.setEducationLevel("Master")
+      result.current.fields.setTrack("Systems")
+      result.current.fields.setProgram("Computer Science")
+    })
+    await act(() => result.current.handleSave())
+
+    expect(mocks.put).toHaveBeenCalledOnce()
+    expect(mocks.put).toHaveBeenCalledWith("/users/me", {
+      full_name: "Grace Hopper",
+      profile_detail: {
+        about: "Compiler pioneer",
+        status: "Teaching",
+        telegram: "@grace",
+        achievements: "COBOL",
+        department: "Math",
+        position: "Admiral",
+      },
+      education_path: {
+        record_book_number: "RB-99",
+        institute: "Naval",
+        course: "4",
+        education_level: "Master",
+        track: "Systems",
+        program: "Computer Science",
+      },
+    })
+    expect(mocks.put.mock.calls[0]?.[1]).not.toHaveProperty("email")
+    expect(mocks.setUser).toHaveBeenCalledWith(updatedUser)
+    expect(result.current.edit).toBe(false)
+    expect(onEditEnd).toHaveBeenCalledOnce()
+    expect(result.current.snackbar).toEqual({ key: "profileUpdated", severity: "success" })
+  })
+
+  it("ignores a save response whose user id does not match the active user", async () => {
+    const onEditEnd = vi.fn()
+    mocks.put.mockResolvedValueOnce({ data: fullUser("user-2") })
+    const { result } = renderHook(() => useProfileForm({ editRequested: true, onEditEnd }))
+
+    await act(() => result.current.handleSave())
+
+    expect(mocks.setUser).not.toHaveBeenCalled()
+    expect(onEditEnd).not.toHaveBeenCalled()
+    expect(result.current.edit).toBe(true)
+    expect(result.current.snackbar).toBeNull()
+    expect(result.current.saving).toBe(false)
+  })
+
+  it.each([
+    [
+      "string detail",
+      { response: { data: { detail: "Profile invalid" } } },
+      { key: undefined, message: "Profile invalid", severity: "error" },
+    ],
+    [
+      "empty string detail",
+      { response: { data: { detail: "" } } },
+      { key: "error", message: undefined, severity: "error" },
+    ],
+    [
+      "empty array detail",
+      { response: { data: { detail: [] } } },
+      { key: undefined, message: "", severity: "error" },
+    ],
+    [
+      "object detail",
+      { response: { data: { detail: { code: "unknown" } } } },
+      { key: "error", message: undefined, severity: "error" },
+    ],
+    ["string rejection", "boom", { key: "error", message: undefined, severity: "error" }],
+    ["number rejection", 42, { key: "error", message: undefined, severity: "error" }],
+  ] as const)(
+    "maps save rejection %s to the expected snackbar",
+    async (_label, rejection, expected) => {
+      mocks.put.mockRejectedValueOnce(rejection)
+      const { result } = renderHook(() => useProfileForm({ editRequested: true }))
+
+      await act(() => result.current.handleSave())
+
+      expect(result.current.saving).toBe(false)
+      expect(result.current.snackbar).toEqual(expected)
+    }
+  )
+
+  it("ignores save and copy when the browser session belongs to another tab at entry", async () => {
+    const writeText = vi.fn<(text: string) => Promise<void>>().mockResolvedValue(undefined)
+    vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } })
+    const { result } = renderHook(() => useProfileForm({ editRequested: true }))
+
+    await withOtherTabSession(async () => {
+      await act(() => result.current.handleSave())
+      await act(() => result.current.copyContact("ada@example.test"))
+    })
+
+    expect(mocks.put).not.toHaveBeenCalled()
+    expect(writeText).not.toHaveBeenCalled()
+    expect(result.current.saving).toBe(false)
+    expect(result.current.snackbar).toBeNull()
+  })
+
+  it("suppresses an obsolete account's save rejection while keeping the new account saving", async () => {
+    const pendingSaveA = deferred<{ data: User }>()
+    const pendingSaveB = deferred<{ data: User }>()
+    mocks.put.mockReturnValueOnce(pendingSaveA.promise).mockReturnValueOnce(pendingSaveB.promise)
+    const { result, rerender } = renderHook(() => useProfileForm({ editRequested: true }))
+
+    let saveA!: Promise<void>
+    act(() => {
+      saveA = result.current.handleSave()
+    })
+    rotateBrowserSession()
+    mocks.user = fullUser("user-2")
+    rerender()
+
+    let saveB!: Promise<void>
+    act(() => {
+      saveB = result.current.handleSave()
+    })
+    expect(result.current.saving).toBe(true)
+
+    try {
+      await act(async () => {
+        pendingSaveA.reject({ response: { data: { detail: "Account A failed" } } })
+        await saveA
+      })
+      expect(result.current.snackbar).toBeNull()
+      expect(result.current.saving).toBe(true)
+    } finally {
+      await act(async () => {
+        pendingSaveB.resolve({ data: fullUser("user-2") })
+        await saveB
+      })
+    }
+    expect(result.current.saving).toBe(false)
+  })
+
+  it("reports a copy error when writing to the clipboard rejects", async () => {
+    const writeText = vi
+      .fn<(text: string) => Promise<void>>()
+      .mockRejectedValueOnce(new Error("denied"))
+    vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } })
+    const { result } = renderHook(() => useProfileForm())
+
+    await act(() => result.current.copyContact("ada@example.test"))
+
+    expect(writeText).toHaveBeenCalledWith("ada@example.test")
+    expect(result.current.snackbar).toEqual({ key: "error", severity: "error" })
   })
 })
 

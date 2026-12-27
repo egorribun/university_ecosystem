@@ -53,7 +53,6 @@ export interface LessonCardProps {
   compact?: boolean
   onDelete: () => void
   onOpen?: () => void
-  hasBreakBefore?: boolean
   getLessonTypeColor: (value?: string | null) => string
   getLessonTypeLabel: LessonTypeLabelResolver
   canEdit?: boolean
@@ -70,7 +69,6 @@ export const LessonCard = memo(function LessonCard({
   compact = false,
   onDelete,
   onOpen,
-  hasBreakBefore = false,
   getLessonTypeColor,
   getLessonTypeLabel,
   canEdit = false,
@@ -117,7 +115,6 @@ export const LessonCard = memo(function LessonCard({
         onOpen && "cursor-pointer",
         accentClass,
         compact ? "gap-1 p-2.5" : "gap-1.5 p-3",
-        hasBreakBefore && "mt-5",
         // The running lesson is marked by a solid brand border (and
         // aria-current), not by a glow.
         isCurrent && "border-brand hover:border-brand",

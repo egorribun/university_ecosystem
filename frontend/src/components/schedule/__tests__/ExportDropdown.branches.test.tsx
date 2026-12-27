@@ -1,5 +1,5 @@
 import { createRef } from "react"
-import { render, screen, fireEvent, waitFor } from "@testing-library/react"
+import { act, render, screen, fireEvent, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { describe, it, expect, vi, beforeEach } from "vitest"
 import { CampusTimezoneProvider } from "@/contexts/CampusTimezoneContext"
@@ -21,9 +21,17 @@ vi.mock("@/utils/scheduleExport", () => ({
   exportScheduleAsPdf: exportMocks.pdf,
 }))
 vi.mock("@/app/logger", () => ({ logError: vi.fn() }))
-vi.mock("framer-motion", async () =>
-  (await import("@/tests/helpers/framerMotionMock")).framerMotionMock()
-)
+vi.mock("framer-motion", async () => {
+  const { createElement } = await import("react")
+  const { framerMotionMock } = await import("@/tests/helpers/framerMotionMock")
+  // The menu is the only animated element: the motion it asks for stays readable.
+  const div = ({ initial, animate, exit, transition, ...rest }: Record<string, unknown>) =>
+    createElement("div", {
+      ...rest,
+      "data-motion": JSON.stringify({ initial, animate, exit, transition }),
+    })
+  return { ...framerMotionMock(), m: { div } }
+})
 vi.mock("react-i18next", () => ({
   useTranslation: translationMocks.useTranslation,
 }))
@@ -39,6 +47,7 @@ import {
   shouldShowExportSpinner,
 } from "@/components/schedule/ExportDropdown"
 import { logError } from "@/app/logger"
+import { deferred } from "@/tests/helpers/testHarness"
 
 function gridRefWithEl() {
   const ref = createRef<HTMLElement>()
@@ -50,6 +59,9 @@ function gridRefWithEl() {
 }
 
 const trigger = () => screen.getByRole("button", { name: /schedule:toolbar.export/ })
+
+const menuMotion = () =>
+  JSON.parse(screen.getByRole("menu").dataset.motion!) as ReturnType<typeof getExportMenuMotion>
 
 const calendarUrl =
   "https://calendar.google.com/calendar/r/eventedit?action=TEMPLATE" +
@@ -111,6 +123,7 @@ describe("ExportDropdown — branches", () => {
   it("passes the schedule namespace to i18next and stays idle without a spinner", () => {
     render(<ExportDropdown />)
     expect(translationMocks.useTranslation).toHaveBeenCalledWith(["schedule"])
+    expect(trigger()).toHaveAttribute("aria-haspopup", "menu")
     expect(trigger().querySelector(".animate-spin")).not.toBeInTheDocument()
   })
 
@@ -210,24 +223,27 @@ describe("ExportDropdown — branches", () => {
     )
   })
 
-  it("keeps the PDF item busy until the PDF promise settles", async () => {
+  it.each([
+    ["pdf", "png"],
+    ["png", "pdf"],
+  ] as const)("keeps the %s item busy until its export settles", async (format, other) => {
     const user = userEvent.setup()
     let resolveExport!: (result: ExportResult) => void
-    exportMocks.pdf.mockImplementationOnce(
+    exportMocks[format].mockImplementationOnce(
       () => new Promise((resolve) => (resolveExport = resolve))
     )
     render(<ExportDropdown gridRef={gridRefWithEl()} />)
     await user.click(trigger())
-    await user.click(screen.getByRole("menuitem", { name: "schedule:export.pdf" }))
+    await user.click(screen.getByRole("menuitem", { name: `schedule:export.${format}` }))
 
-    const pdfItem = screen.getByRole("menuitem", { name: "schedule:export.pdf" })
-    const pngItem = screen.getByRole("menuitem", { name: "schedule:export.png" })
-    await waitFor(() => expect(pdfItem).toBeDisabled())
-    expect(pdfItem).toHaveAttribute("data-export-format", "pdf")
-    expect(pdfItem.querySelector(".animate-spin")).toBeInTheDocument()
-    expect(pngItem).toBeEnabled()
-    expect(pngItem.querySelector(".animate-spin")).not.toBeInTheDocument()
-    expect(pngItem.querySelector("svg")).toBeInTheDocument()
+    const busyItem = screen.getByRole("menuitem", { name: `schedule:export.${format}` })
+    const otherItem = screen.getByRole("menuitem", { name: `schedule:export.${other}` })
+    await waitFor(() => expect(busyItem).toBeDisabled())
+    expect(busyItem).toHaveAttribute("data-export-format", format)
+    expect(busyItem.querySelector(".animate-spin")).toBeInTheDocument()
+    expect(otherItem).toBeEnabled()
+    expect(otherItem.querySelector(".animate-spin")).not.toBeInTheDocument()
+    expect(otherItem.querySelector("svg")).toBeInTheDocument()
     resolveExport({ success: true })
     await waitFor(() => expect(screen.queryByRole("menu")).not.toBeInTheDocument())
   })
@@ -392,11 +408,13 @@ describe("ExportDropdown — branches", () => {
     const dropdown = trigger().parentElement!
     const addLocalSpy = vi.spyOn(dropdown, "addEventListener")
     const removeLocalSpy = vi.spyOn(dropdown, "removeEventListener")
+    expect(addSpy).not.toHaveBeenCalledWith("mousedown", expect.any(Function))
+    expect(addLocalSpy).not.toHaveBeenCalledWith("keydown", expect.any(Function))
     await user.click(trigger())
     await user.click(trigger())
     expect(removeSpy).toHaveBeenCalledWith("mousedown", expect.any(Function))
-    expect(addSpy).toHaveBeenCalledWith("mousedown", expect.any(Function))
-    expect(addLocalSpy).toHaveBeenCalledWith("keydown", expect.any(Function))
+    expect(addSpy.mock.calls.filter(([type]) => type === "mousedown")).toHaveLength(1)
+    expect(addLocalSpy.mock.calls.filter(([type]) => type === "keydown")).toHaveLength(1)
     const keyHandler = addLocalSpy.mock.calls.find(([type]) => type === "keydown")?.[1]
     expect(removeLocalSpy).toHaveBeenCalledWith("keydown", keyHandler)
     addLocalSpy.mockRestore()
@@ -405,12 +423,15 @@ describe("ExportDropdown — branches", () => {
     removeSpy.mockRestore()
   })
 
-  it("applies the complete menu animation contract", async () => {
+  it("slides the menu in and out when motion is welcome", async () => {
     const user = userEvent.setup()
     render(<ExportDropdown gridRef={gridRefWithEl()} />)
     await user.click(trigger())
-    const menu = screen.getByRole("menu")
-    expect(menu).toHaveClass("sched-export-dropdown")
+    const { initial, exit, transition } = menuMotion()
+
+    expect(transition.duration).toBeGreaterThan(0)
+    expect(initial.y).not.toBe(0)
+    expect(exit.y).not.toBe(0)
   })
 
   it("navigates menu items with ArrowDown / ArrowUp (keydown effect arrow branch)", async () => {
@@ -474,6 +495,189 @@ describe("ExportDropdown — branches", () => {
 
     fireEvent.mouseDown(screen.getByTestId("outside"))
     await waitFor(() => expect(screen.queryByRole("menu")).not.toBeInTheDocument())
+  })
+
+  it("keeps the menu open on mousedown inside the dropdown", async () => {
+    const user = userEvent.setup()
+    render(<ExportDropdown gridRef={gridRefWithEl()} />)
+    await user.click(trigger())
+
+    fireEvent.mouseDown(screen.getByRole("menuitem", { name: "schedule:export.pdf" }))
+    expect(screen.getByRole("menu")).toBeInTheDocument()
+    fireEvent.mouseDown(screen.getByRole("menu"))
+    expect(screen.getByRole("menu")).toBeInTheDocument()
+  })
+
+  it("keeps the menu open when focus moves between menu items", async () => {
+    const user = userEvent.setup()
+    render(<ExportDropdown gridRef={gridRefWithEl()} />)
+    await user.click(trigger())
+
+    fireEvent.focusOut(screen.getByRole("menu"), {
+      relatedTarget: screen.getByRole("menuitem", { name: "schedule:export.png" }),
+    })
+    expect(screen.getByRole("menu")).toBeInTheDocument()
+  })
+
+  it("stops Escape keydown propagation when closing the open menu", async () => {
+    const user = userEvent.setup()
+    const parentKeyDown = vi.fn()
+    const docKeyDown = vi.fn()
+    const { container } = render(
+      <div>
+        <ExportDropdown gridRef={gridRefWithEl()} />
+      </div>
+    )
+    const parent = container.firstElementChild!
+    parent.addEventListener("keydown", parentKeyDown)
+    await user.click(trigger())
+    expect(screen.getByRole("menu")).toBeInTheDocument()
+
+    document.addEventListener("keydown", docKeyDown)
+    try {
+      await user.keyboard("{Escape}")
+      expect(screen.queryByRole("menu")).not.toBeInTheDocument()
+      expect(trigger()).toHaveFocus()
+      expect(parentKeyDown).not.toHaveBeenCalled()
+      expect(docKeyDown).not.toHaveBeenCalled()
+    } finally {
+      parent.removeEventListener("keydown", parentKeyDown)
+      document.removeEventListener("keydown", docKeyDown)
+    }
+  })
+
+  it("restores focus to the trigger when a pending export finishes while focus is on another menu item", async () => {
+    const user = userEvent.setup()
+    const exportResult = deferred<ExportResult>()
+    exportMocks.pdf.mockImplementationOnce(() => exportResult.promise)
+    render(<ExportDropdown gridRef={gridRefWithEl()} />)
+    await user.click(trigger())
+    await user.click(screen.getByRole("menuitem", { name: "schedule:export.pdf" }))
+    await waitFor(() =>
+      expect(screen.getByRole("menuitem", { name: "schedule:export.pdf" })).toBeDisabled()
+    )
+
+    const png = screen.getByRole("menuitem", { name: "schedule:export.png" })
+    act(() => {
+      png.focus()
+    })
+    expect(png).toHaveFocus()
+
+    await act(async () => {
+      exportResult.resolve({ success: true })
+    })
+    await waitFor(() => expect(screen.queryByRole("menu")).not.toBeInTheDocument())
+    expect(trigger()).toHaveFocus()
+  })
+
+  it("does not restore focus when a pending export finishes after the menu closed with focus on body", async () => {
+    const user = userEvent.setup()
+    const exportResult = deferred<ExportResult>()
+    exportMocks.pdf.mockImplementationOnce(() => exportResult.promise)
+    render(
+      <>
+        <ExportDropdown gridRef={gridRefWithEl()} />
+        <button type="button">Outside</button>
+      </>
+    )
+    await user.click(trigger())
+    await user.click(screen.getByRole("menuitem", { name: "schedule:export.pdf" }))
+    await waitFor(() =>
+      expect(screen.getByRole("menuitem", { name: "schedule:export.pdf" })).toBeDisabled()
+    )
+
+    fireEvent.focusOut(screen.getByRole("menu"), {
+      relatedTarget: screen.getByRole("button", { name: "Outside" }),
+    })
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument()
+    expect(document.activeElement).toBe(document.body)
+
+    await act(async () => {
+      exportResult.resolve({ success: true })
+    })
+    expect(trigger()).not.toHaveFocus()
+  })
+
+  it("finishes a pending export safely if the dropdown unmounts before settlement", async () => {
+    const user = userEvent.setup()
+    const exportResult = deferred<ExportResult>()
+    exportMocks.png.mockImplementationOnce(() => exportResult.promise)
+    const { unmount } = render(<ExportDropdown gridRef={gridRefWithEl()} />)
+    await user.click(trigger())
+    await user.click(screen.getByRole("menuitem", { name: "schedule:export.png" }))
+    await waitFor(() =>
+      expect(screen.getByRole("menuitem", { name: "schedule:export.png" })).toBeDisabled()
+    )
+
+    unmount()
+    await act(async () => {
+      exportResult.resolve({ success: true })
+      await Promise.resolve()
+    })
+    expect(logError).not.toHaveBeenCalled()
+  })
+
+  it("disables PDF and PNG when gridRef current is null", async () => {
+    const user = userEvent.setup()
+    render(<ExportDropdown gridRef={{ current: null }} />)
+    await user.click(trigger())
+
+    expect(screen.getByRole("menuitem", { name: "schedule:export.pdf" })).toBeDisabled()
+    expect(screen.getByRole("menuitem", { name: "schedule:export.png" })).toBeDisabled()
+  })
+
+  it("shows a custom Google Calendar disabled reason only on the calendar item and clears it with a URL", async () => {
+    const user = userEvent.setup()
+    const gridRef = gridRefWithEl()
+    const customReason = "No eligible lesson"
+    const { rerender } = render(
+      <ExportDropdown gridRef={gridRef} googleCalendarDisabledReason={customReason} />
+    )
+    await user.click(trigger())
+
+    const pdf = screen.getByRole("menuitem", { name: "schedule:export.pdf" })
+    const png = screen.getByRole("menuitem", { name: "schedule:export.png" })
+    const calendar = screen.getByRole("menuitem", { name: "schedule:export.googleCalendar" })
+    const reasonEl = screen.getByText(customReason)
+
+    expect(calendar).toBeDisabled()
+    expect(calendar).toHaveAttribute("title", customReason)
+    expect(calendar).toHaveAttribute("aria-describedby", reasonEl.id)
+    expect(calendar).toHaveAccessibleDescription(customReason)
+    expect(reasonEl).toHaveClass("sr-only")
+    expect(screen.queryByText("schedule:export.googleCalendarUnavailable")).not.toBeInTheDocument()
+    expect(pdf).not.toHaveAttribute("aria-describedby")
+    expect(pdf).not.toHaveAttribute("title")
+    expect(png).not.toHaveAttribute("aria-describedby")
+    expect(png).not.toHaveAttribute("title")
+
+    rerender(
+      <ExportDropdown
+        gridRef={gridRef}
+        googleCalendarDisabledReason={customReason}
+        googleCalendarUrl={calendarUrl}
+      />
+    )
+    expect(calendar).toBeEnabled()
+    expect(calendar).not.toHaveAttribute("aria-describedby")
+    expect(calendar).not.toHaveAttribute("title")
+    expect(pdf).not.toHaveAttribute("aria-describedby")
+    expect(pdf).not.toHaveAttribute("title")
+    expect(png).not.toHaveAttribute("aria-describedby")
+    expect(png).not.toHaveAttribute("title")
+    expect(screen.queryByText(customReason)).not.toBeInTheDocument()
+    expect(screen.queryByText("schedule:export.googleCalendarUnavailable")).not.toBeInTheDocument()
+  })
+
+  it("keeps an explicit empty Google Calendar disabled reason instead of falling back", async () => {
+    const user = userEvent.setup()
+    render(<ExportDropdown gridRef={gridRefWithEl()} googleCalendarDisabledReason="" />)
+    await user.click(trigger())
+
+    const calendar = screen.getByRole("menuitem", { name: "schedule:export.googleCalendar" })
+    expect(calendar).toBeDisabled()
+    expect(calendar).toHaveAttribute("title", "")
+    expect(screen.queryByText("schedule:export.googleCalendarUnavailable")).not.toBeInTheDocument()
   })
 
   it("skips unavailable Google Calendar during keyboard navigation", async () => {
@@ -540,6 +744,7 @@ describe("ExportDropdown — branches", () => {
     }))
     try {
       render(<ExportDropdown isExporting gridRef={gridRefWithEl()} />)
+      expect(matchMediaSpy).toHaveBeenCalledWith("(prefers-reduced-motion: reduce)")
       const button = trigger()
       const triggerSpinner = button.querySelector(".animate-spin")
       expect(triggerSpinner).toHaveClass("motion-reduce:animate-none")
@@ -548,7 +753,10 @@ describe("ExportDropdown — branches", () => {
       expect(icons[icons.length - 1]).toHaveClass("motion-reduce:transition-none")
 
       await user.click(button)
-      expect(screen.getByRole("menu")).toBeInTheDocument()
+      const { initial, exit, transition } = menuMotion()
+      expect(transition.duration).toBe(0)
+      expect(initial).toMatchObject({ y: 0, scale: 1 })
+      expect(exit).toMatchObject({ y: 0, scale: 1 })
     } finally {
       matchMediaSpy.mockRestore()
     }

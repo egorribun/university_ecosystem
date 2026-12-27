@@ -6,6 +6,8 @@ import { renderToStaticMarkup } from "react-dom/server"
 import { act, cleanup, renderHook, waitFor, within } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
+import { AVATAR_PLACEHOLDER_URL } from "@/constants/placeholders"
+import { MAX_IMAGE_UPLOAD_BYTES } from "@/constants/uploads"
 import enSettings from "@/i18n/locales/en/settings.json"
 import { rotateBrowserSession } from "@/stores/sessionEpoch"
 import type { User } from "@/types/User"
@@ -51,6 +53,34 @@ function createSettingsI18n() {
 }
 
 const imageFile = (name = "photo.png") => new File(["image-bytes"], name, { type: "image/png" })
+
+const SESSION_GENERATION_KEY = "ecosystem.session.generation.v1"
+
+function makeImageWithSize(size: number, type = "image/png", name = "photo.png") {
+  const file = new File(["image-bytes"], name, { type })
+  // Spec-compliant File constructors lowercase type, so set the raw value directly.
+  Object.defineProperty(file, "type", { value: type })
+  Object.defineProperty(file, "size", { value: size })
+  return file
+}
+
+function withOtherTabSession(run: () => Promise<void> | void) {
+  const previous = localStorage.getItem(SESSION_GENERATION_KEY)
+  localStorage.setItem(SESSION_GENERATION_KEY, JSON.stringify({ nonce: "other-tab", hash: null }))
+  const restore = () => {
+    if (previous === null) localStorage.removeItem(SESSION_GENERATION_KEY)
+    else localStorage.setItem(SESSION_GENERATION_KEY, previous)
+  }
+  try {
+    const result = run()
+    if (result instanceof Promise) return result.finally(restore)
+    restore()
+    return result
+  } catch (error) {
+    restore()
+    throw error
+  }
+}
 
 describe("useAvatarUpload edge cases", () => {
   let previewSequence = 0
@@ -148,6 +178,35 @@ describe("useAvatarUpload edge cases", () => {
       await operation
     })
   })
+
+  it.each(["upload", "remove"] as const)(
+    "does not ask for a profile when the account changes before the %s is answered",
+    async (operation) => {
+      const pending = deferred<{ data: object }>()
+      mocks.post.mockReturnValueOnce(pending.promise)
+      mocks.delete.mockReturnValueOnce(pending.promise)
+      const setSnackbar = vi.fn()
+      const { wrapper } = createHookWrapper(await createSettingsI18n())
+      const { result, rerender } = renderHook(() => useAvatarUpload(setSnackbar), { wrapper })
+
+      let running!: Promise<void>
+      act(() => {
+        running =
+          operation === "upload" ? result.current.upload(imageFile()) : result.current.remove()
+      })
+      rotateBrowserSession()
+      mocks.user = makeUser("user-2")
+      rerender()
+      await act(async () => {
+        pending.resolve({ data: {} })
+        await running
+      })
+
+      expect(mocks.fetchCurrentUser).not.toHaveBeenCalled()
+      expect(mocks.setUser).not.toHaveBeenCalled()
+      expect(setSnackbar).not.toHaveBeenCalled()
+    }
+  )
 
   it("reports busy while upload and remove mutations are in flight", async () => {
     const pendingUpload = deferred<{ data: object }>()
@@ -314,9 +373,229 @@ describe("useAvatarUpload edge cases", () => {
     })
 
     expect(img.onerror).toBeNull()
-    expect(img.getAttribute("src")).toContain("default_avatar")
+    expect(img.getAttribute("src")).toBe(AVATAR_PLACEHOLDER_URL)
     expect(onError).not.toHaveBeenCalled()
   })
+
+  it("falls back to the placeholder avatar when the user has no avatar URL and triggers the hidden file input", async () => {
+    mocks.user = makeUser("user-1", null)
+    const { wrapper } = createHookWrapper(await createSettingsI18n())
+    const { result } = renderHook(() => useAvatarUpload(vi.fn()), { wrapper })
+
+    expect(result.current.avatarSrc).toBe(AVATAR_PLACEHOLDER_URL)
+    expect(() => result.current.triggerPick()).not.toThrow()
+
+    const input = document.createElement("input")
+    input.type = "file"
+    const clickSpy = vi.spyOn(input, "click")
+    result.current.inputRef.current = input
+    act(() => {
+      result.current.triggerPick()
+    })
+    expect(clickSpy).toHaveBeenCalledOnce()
+  })
+
+  it.each(["IMAGE/PNG", "IMAGE/JPEG", "IMAGE/WEBP"] as const)(
+    "accepts uppercase MIME type %s and uploads the file as multipart form data",
+    async (mimeType) => {
+      const setSnackbar = vi.fn()
+      const file = makeImageWithSize(1024, mimeType, "upper.img")
+      const { wrapper } = createHookWrapper(await createSettingsI18n())
+      const { result } = renderHook(() => useAvatarUpload(setSnackbar), { wrapper })
+
+      await act(async () => {
+        await result.current.upload(file)
+      })
+
+      expect(mocks.post).toHaveBeenCalledOnce()
+      const [url, body, config] = mocks.post.mock.calls[0] ?? []
+      expect(url).toBe("/users/me/avatar")
+      if (!(body instanceof FormData)) throw new Error("Expected multipart FormData payload")
+      expect(body.get("file")).toBe(file)
+      expect(config).toEqual({ headers: { "Content-Type": "multipart/form-data" } })
+      expect(setSnackbar).toHaveBeenCalledWith({
+        text: enSettings.media.avatar.updated,
+        severity: "success",
+      })
+    }
+  )
+
+  it("accepts a file at the exact maximum size and rejects one byte larger", async () => {
+    const setSnackbar = vi.fn()
+    const { wrapper } = createHookWrapper(await createSettingsI18n())
+    const { result } = renderHook(() => useAvatarUpload(setSnackbar), { wrapper })
+
+    await act(async () => {
+      await result.current.upload(
+        makeImageWithSize(MAX_IMAGE_UPLOAD_BYTES + 1, "image/png", "big.png")
+      )
+    })
+    expect(mocks.post).not.toHaveBeenCalled()
+    expect(URL.createObjectURL).not.toHaveBeenCalled()
+    expect(result.current.busy).toBe(false)
+    expect(setSnackbar).toHaveBeenLastCalledWith({
+      text: enSettings.media.validation.fileTooLarge,
+      severity: "error",
+    })
+
+    await act(async () => {
+      await result.current.upload(makeImageWithSize(MAX_IMAGE_UPLOAD_BYTES, "image/png", "max.png"))
+    })
+    expect(mocks.post).toHaveBeenCalledOnce()
+    expect(setSnackbar).toHaveBeenLastCalledWith({
+      text: enSettings.media.avatar.updated,
+      severity: "success",
+    })
+  })
+
+  it.each([
+    ["upload", "null"],
+    ["upload", "rejected"],
+    ["remove", "null"],
+    ["remove", "rejected"],
+  ] as const)(
+    "warns without advancing the avatar version when refresh after %s is %s",
+    async (action, refreshOutcome) => {
+      vi.useFakeTimers()
+      vi.setSystemTime(1_700_000_000_000)
+
+      const setSnackbar = vi.fn()
+      const { wrapper, queryClient } = createHookWrapper(await createSettingsI18n())
+      if (refreshOutcome === "null") {
+        vi.spyOn(queryClient, "fetchQuery").mockResolvedValueOnce(makeUser("user-2"))
+      } else {
+        // Spy on fetchQuery directly so default query retries do not stall fake timers.
+        vi.spyOn(queryClient, "fetchQuery").mockRejectedValueOnce(
+          new Error("profile refresh failed")
+        )
+      }
+      const { result } = renderHook(() => useAvatarUpload(setSnackbar), { wrapper })
+      const initialSrc = result.current.avatarSrc
+      expect(initialSrc).toContain("_v=1700000000000")
+
+      await act(async () => {
+        if (action === "upload") await result.current.upload(imageFile())
+        else await result.current.remove()
+      })
+
+      if (action === "upload") {
+        expect(mocks.post).toHaveBeenCalledOnce()
+      } else {
+        expect(mocks.delete).toHaveBeenCalledWith("/users/me/avatar")
+      }
+      expect(result.current.busy).toBe(false)
+      expect(result.current.avatarSrc).toBe(initialSrc)
+      expect(setSnackbar).toHaveBeenCalledOnce()
+      expect(setSnackbar).toHaveBeenCalledWith({
+        text: enSettings.media.avatar.savedRefreshFailed,
+        severity: "warning",
+      })
+    }
+  )
+
+  it.each(["upload", "remove"] as const)(
+    "reports an error and clears busy state when avatar %s fails in the current session",
+    async (action) => {
+      if (action === "upload") mocks.post.mockRejectedValueOnce(new Error("upload failed"))
+      else mocks.delete.mockRejectedValueOnce(new Error("delete failed"))
+      const setSnackbar = vi.fn()
+      const { wrapper } = createHookWrapper(await createSettingsI18n())
+      const { result } = renderHook(() => useAvatarUpload(setSnackbar), { wrapper })
+      const initialSrc = result.current.avatarSrc
+
+      await act(async () => {
+        if (action === "upload") await result.current.upload(imageFile())
+        else await result.current.remove()
+      })
+
+      expect(result.current.busy).toBe(false)
+      expect(result.current.avatarSrc).toBe(initialSrc)
+      expect(mocks.fetchCurrentUser).not.toHaveBeenCalled()
+      expect(setSnackbar).toHaveBeenCalledWith({
+        text:
+          action === "upload"
+            ? enSettings.media.avatar.uploadFailed
+            : enSettings.media.avatar.deleteFailed,
+        severity: "error",
+      })
+    }
+  )
+
+  it.each(["upload", "remove"] as const)(
+    "suppresses error feedback and keeps the next account's active preview when an obsolete %s rejects",
+    async (action) => {
+      const obsoletePending = deferred<{ data: object }>()
+      const activePending = deferred<{ data: object }>()
+      if (action === "upload") {
+        mocks.post
+          .mockReturnValueOnce(obsoletePending.promise)
+          .mockReturnValueOnce(activePending.promise)
+      } else {
+        mocks.delete.mockReturnValueOnce(obsoletePending.promise)
+        mocks.post.mockReturnValueOnce(activePending.promise)
+      }
+      const setSnackbar = vi.fn()
+      const { wrapper } = createHookWrapper(await createSettingsI18n())
+      const { result, rerender } = renderHook(() => useAvatarUpload(setSnackbar), { wrapper })
+
+      let obsoleteOp!: Promise<void>
+      act(() => {
+        obsoleteOp =
+          action === "upload" ? result.current.upload(imageFile()) : result.current.remove()
+      })
+      rotateBrowserSession()
+      mocks.user = makeUser("user-2")
+      rerender()
+
+      let activeOp!: Promise<void>
+      act(() => {
+        activeOp = result.current.upload(imageFile("account-b.png"))
+      })
+      const activePreview = result.current.avatarSrc
+      expect(activePreview).toMatch(/^blob:preview-/u)
+      expect(result.current.busy).toBe(true)
+
+      try {
+        await act(async () => {
+          obsoletePending.reject(new Error("obsolete failure"))
+          await obsoleteOp
+        })
+
+        expect(setSnackbar).not.toHaveBeenCalled()
+        expect(result.current.busy).toBe(true)
+        expect(result.current.avatarSrc).toBe(activePreview)
+      } finally {
+        await act(async () => {
+          activePending.resolve({ data: {} })
+          await activeOp
+        })
+      }
+      expect(result.current.busy).toBe(false)
+    }
+  )
+
+  it.each(["upload", "remove"] as const)(
+    "ignores %s when the browser session belongs to another tab at entry",
+    async (action) => {
+      const setSnackbar = vi.fn()
+      const { wrapper } = createHookWrapper(await createSettingsI18n())
+      const { result } = renderHook(() => useAvatarUpload(setSnackbar), { wrapper })
+
+      await withOtherTabSession(async () => {
+        await act(async () => {
+          if (action === "upload") await result.current.upload(imageFile())
+          else await result.current.remove()
+        })
+      })
+
+      expect(mocks.post).not.toHaveBeenCalled()
+      expect(mocks.delete).not.toHaveBeenCalled()
+      expect(mocks.fetchCurrentUser).not.toHaveBeenCalled()
+      expect(URL.createObjectURL).not.toHaveBeenCalled()
+      expect(setSnackbar).not.toHaveBeenCalled()
+      expect(result.current.busy).toBe(false)
+    }
+  )
 
   it.each(["upload", "remove"] as const)(
     "stays silent when the profile refresh after an avatar %s fails once the session has changed",

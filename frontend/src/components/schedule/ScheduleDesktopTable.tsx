@@ -55,7 +55,7 @@ export const ScheduleDesktopTable = memo(function ScheduleDesktopTable({
   currentProgress,
   notesMap,
 }: ScheduleDesktopTableProps) {
-  const { t } = useTranslation(["schedule", "common"])
+  const { t } = useTranslation(["schedule"])
   const { openDialog, setAddDay } = useSchedulePage()
   const hiddenWeekdays = useHiddenWeekdays()
   const { compactMode } = useScheduleDisplayPreferences()
@@ -241,14 +241,7 @@ export const ScheduleDesktopTable = memo(function ScheduleDesktopTable({
                         role="gridcell"
                         tabIndex={-1}
                         aria-colindex={colI + 2}
-                        aria-label={
-                          rowIdx === 0
-                            ? undefined
-                            : t("schedule:table.emptyCell", {
-                                day: visibleDays[colI]!.label,
-                                row: rowIdx + 1,
-                              })
-                        }
+                        aria-label={rowIdx === 0 ? undefined : t("schedule:table.emptyCell")}
                         className={cn(
                           "sched-grid-cell sched-day-snap flex items-center justify-center border-b outline-none",
                           isTodayCol && "sched-today-col"
@@ -270,16 +263,12 @@ export const ScheduleDesktopTable = memo(function ScheduleDesktopTable({
                     )
                   }
 
-                  let hasBreakBefore = false
-                  if (rowIdx > 0) {
-                    const prev = tableRows[rowIdx - 1]![colI]!
-                    hasBreakBefore = minutesDiff(prev.end_time, lesson.start_time) > 0
-                  }
-
                   const isConflict = conflictedIds.has(lesson.id)
-                  const breakMinutes = hasBreakBefore
-                    ? minutesDiff(tableRows[rowIdx - 1]?.[colI]?.end_time, lesson.start_time)
-                    : 0
+                  // The first row has no lesson before it; an overlap is not a break.
+                  const breakMinutes =
+                    rowIdx > 0
+                      ? minutesDiff(tableRows[rowIdx - 1]![colI]!.end_time, lesson.start_time)
+                      : 0
 
                   return (
                     <div
@@ -295,7 +284,7 @@ export const ScheduleDesktopTable = memo(function ScheduleDesktopTable({
                       style={{ borderColor: "var(--sched-grid-border)" }}
                     >
                       {/* Break indicator — compact pill */}
-                      {hasBreakBefore && breakMinutes > 0 && (
+                      {breakMinutes > 0 && (
                         <div className="mb-1 flex justify-center">
                           <span className="sched-break-pill">
                             {t("schedule:break", { minutes: breakMinutes })}
