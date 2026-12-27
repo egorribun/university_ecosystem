@@ -1,6 +1,13 @@
 import { describe, it, expect } from "vitest"
 
-import { getWeatherIconMeta, getWeatherLabel, WEATHER_ICON_FALLBACK } from "../weatherIcons"
+import { getWeatherIconMeta, getWeatherLabel } from "../weatherIcons"
+
+const expectedFallback = {
+  label: "Unknown conditions",
+  translationKeySuffix: "unknown",
+  icon: "🌡️",
+  animation: "none",
+} as const
 
 describe("getWeatherIconMeta", () => {
   it("returns the matching meta for a known code", () => {
@@ -16,14 +23,15 @@ describe("getWeatherIconMeta", () => {
   })
 
   it("returns the fallback for null/undefined/non-finite codes", () => {
-    expect(getWeatherIconMeta(null)).toBe(WEATHER_ICON_FALLBACK)
-    expect(getWeatherIconMeta(undefined)).toBe(WEATHER_ICON_FALLBACK)
-    expect(getWeatherIconMeta(Number.NaN)).toBe(WEATHER_ICON_FALLBACK)
-    expect(getWeatherIconMeta(Number.POSITIVE_INFINITY)).toBe(WEATHER_ICON_FALLBACK)
+    const fallback = getWeatherIconMeta(null)
+    expect(fallback).toEqual(expectedFallback)
+    expect(getWeatherIconMeta(undefined)).toBe(fallback)
+    expect(getWeatherIconMeta(Number.NaN)).toBe(fallback)
+    expect(getWeatherIconMeta(Number.POSITIVE_INFINITY)).toBe(fallback)
   })
 
   it("returns the fallback for an unmapped finite code", () => {
-    expect(getWeatherIconMeta(200)).toBe(WEATHER_ICON_FALLBACK)
+    expect(getWeatherIconMeta(200)).toBe(getWeatherIconMeta(null))
   })
 
   it("preserves the complete provider mapping and metadata contract", () => {
@@ -69,15 +77,11 @@ describe("getWeatherIconMeta", () => {
   })
 
   it("keeps fallback metadata stable and immutable", () => {
-    expect(WEATHER_ICON_FALLBACK).toEqual({
-      label: "Unknown conditions",
-      translationKeySuffix: "unknown",
-      icon: "🌡️",
-      animation: "none",
-    })
-    expect(Object.isFrozen(WEATHER_ICON_FALLBACK)).toBe(true)
-    expect(getWeatherIconMeta(-1)).toBe(WEATHER_ICON_FALLBACK)
-    expect(getWeatherIconMeta(-1.9)).toBe(WEATHER_ICON_FALLBACK)
+    const fallback = getWeatherIconMeta(null)
+    expect(fallback).toEqual(expectedFallback)
+    expect(Object.isFrozen(fallback)).toBe(true)
+    expect(getWeatherIconMeta(-1)).toBe(fallback)
+    expect(getWeatherIconMeta(-1.9)).toBe(fallback)
   })
 })
 
@@ -87,6 +91,6 @@ describe("getWeatherLabel", () => {
   })
 
   it("returns the fallback label for an unknown code", () => {
-    expect(getWeatherLabel(null)).toBe(WEATHER_ICON_FALLBACK.label)
+    expect(getWeatherLabel(null)).toBe(expectedFallback.label)
   })
 })
