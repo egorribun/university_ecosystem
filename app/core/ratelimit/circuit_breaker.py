@@ -196,9 +196,6 @@ class RedisCircuitBreaker:
     def _record_success_locked(self) -> None:
         if self._state in (CircuitState.HALF_OPEN, CircuitState.OPEN):
             self._transition(self._state, CircuitState.CLOSED)
-            self._failure_count = 0
-            self._half_open_probe_sent = False  # Reset probe gate
-            self._current_recovery_timeout = self._base_recovery_timeout
         else:
             self._failure_count = 0
 
@@ -287,6 +284,9 @@ class RedisCircuitBreaker:
                 "recovery_timeout": self._current_recovery_timeout,
             },
         )
+        if new_state == CircuitState.CLOSED:
+            self._failure_count = 0
+            self._current_recovery_timeout = self._base_recovery_timeout
 
         listeners = list(self._state_listeners)
         for listener in listeners:
