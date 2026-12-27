@@ -21,6 +21,7 @@ vi.mock("../offline", async (importOriginal) => {
 })
 
 const VALID_USER_ID = "00000000-0000-4000-8000-000000000001"
+const OTHER_VALID_USER_ID = "00000000-0000-4000-8000-000000000002"
 const WINDOW_CSRF = "csrf-edge"
 const WINDOW_SESSION = "session-edge"
 
@@ -235,6 +236,75 @@ describe("Service Worker push handler edge cases", () => {
           data: { url: "/dashboard" },
         })
       )
+    })
+
+    it("suppresses targeted native notifications when recipientUserId is a single-element UUID array", async () => {
+      const fetchMock = vi.fn().mockResolvedValue({
+        ok: true,
+        status: 200,
+        json: async () => ({ id: VALID_USER_ID }),
+      })
+      vi.stubGlobal("fetch", fetchMock)
+
+      await dispatchPush({
+        title: "Private alert",
+        body: "Sensitive preview",
+        data: {
+          type: "news.published",
+          recipientUserId: [VALID_USER_ID],
+        },
+      })
+
+      expect(fetchMock).not.toHaveBeenCalled()
+      expect(mockRegistration.showNotification).not.toHaveBeenCalled()
+    })
+
+    it("falls back to a generic notification when the session profile id is a single-element UUID array", async () => {
+      const fetchMock = vi.fn().mockResolvedValue({
+        ok: true,
+        status: 200,
+        json: async () => ({ id: [VALID_USER_ID] }),
+      })
+      vi.stubGlobal("fetch", fetchMock)
+
+      await dispatchPush({
+        title: "Private alert",
+        body: "Sensitive preview",
+        data: {
+          type: "schedule.changed",
+          recipientUserId: VALID_USER_ID,
+        },
+      })
+
+      expect(mockRegistration.showNotification).toHaveBeenCalledExactlyOnceWith(
+        getDefaultNotificationTitle(),
+        {
+          body: getDefaultNotificationBody(),
+          icon: DEFAULT_ICON,
+          badge: DEFAULT_ICON,
+          data: { url: "/" },
+        }
+      )
+    })
+
+    it("suppresses targeted native notifications when the session profile belongs to another user", async () => {
+      const fetchMock = vi.fn().mockResolvedValue({
+        ok: true,
+        status: 200,
+        json: async () => ({ id: OTHER_VALID_USER_ID }),
+      })
+      vi.stubGlobal("fetch", fetchMock)
+
+      await dispatchPush({
+        title: "Private alert",
+        body: "Sensitive preview",
+        data: {
+          type: "schedule.changed",
+          recipientUserId: VALID_USER_ID,
+        },
+      })
+
+      expect(mockRegistration.showNotification).not.toHaveBeenCalled()
     })
   })
 
