@@ -9,7 +9,16 @@ import {
 import { createTextAngleJudge, startsTextAngle } from "@/utils/htmlTags"
 import { MAX_ARTICLE_NESTING } from "@/utils/rawHtmlTags"
 
-/** A source too deep to lex, as it is written. */
+/**
+ * Marked searches from each "*", "_" and "~" through the rest of its run, which
+ * takes many seconds where they come in thousands.
+ */
+export const MAX_RUN_MARKS = 1_000
+
+const hasTooManyMarks = (run: string) =>
+  run.split(/[*_~]/, MAX_RUN_MARKS + 2).length > MAX_RUN_MARKS + 1
+
+/** A source the lexer leaves as it is written. */
 const plainText = (source: string): Token => ({
   type: "text",
   raw: source,
@@ -25,7 +34,8 @@ type ContainerTokenizers = Record<"blockquote" | "list", (source: string) => Tok
  * one judge of text "<", so that the run is scanned once.
  *
  * Quotes, lists and inline runs pass one gate: nested deeper than the limit of
- * an article, a source stays as it is written.
+ * an article, a source stays as it is written. So does a run with more emphasis
+ * marks than it may have.
  */
 class ArticleLexer extends Lexer {
   judge = startsTextAngle
@@ -71,12 +81,14 @@ class ArticleLexer extends Lexer {
   }
 
   override inlineTokens(source: string, tokens: Token[] = []): Token[] {
+    const asWritten = () => {
+      tokens.push(plainText(source))
+      return tokens
+    }
+    if (hasTooManyMarks(source)) return asWritten()
     return this.nested(
       () => this.judged(source, () => super.inlineTokens(source, tokens)),
-      () => {
-        tokens.push(plainText(source))
-        return tokens
-      }
+      asWritten
     )
   }
 }
