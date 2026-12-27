@@ -2,44 +2,121 @@
 
 The chart runs the migrations in a ``pre-upgrade`` hook, while the old pods still
 serve, and release 1.0 reads tables and columns that the new revisions drop. So the
-guides tell the operator to delete the Deployments that use the database before the
-upgrade, and to run the downgrade from the migration hook's Job on the way back.
+guides tell the operator to check first, then delete the Deployments that use the
+database, and to decide by the database revision what a failed run needs. A wrong
+order here takes the site down, so these contracts pin the order, the commands and
+the facts the text relies on.
 """
 
 from __future__ import annotations
 
+import json
 import re
 from pathlib import Path
+from typing import NamedTuple
 
 import pytest
 
+from app.api.dlq import router as dlq_router
+
 _ROOT = Path(__file__).resolve().parents[1]
-_TEMPLATES = _ROOT / "charts" / "university-ecosystem" / "templates"
+_CHART = _ROOT / "charts" / "university-ecosystem"
 _VERSIONS = _ROOT / "alembic" / "versions"
-_HEADINGS = {
-    "DEPLOY.md": "Обновление работающего Helm-релиза с версии 1.0",
-    "DEPLOY.en.md": "Upgrading a running Helm release from 1.0",
-}
 # The revision each 1.0 release ran with, which is the target of the way back.
 _RELEASE_REVISIONS = {"1.0.0": "202612130001", "1.0.1": "202612140001"}
+_SECTION_LINK = "#upgrading-a-running-helm-release-from-10"
+
+
+class _Guide(NamedTuple):
+    heading: str
+    failed_run: str
+    way_back: str
+    totp_heading: str
+    backup_step: str
+    upgrade_step: str
+    delete_step: str
+
+
+_GUIDES = {
+    "DEPLOY.md": _Guide(
+        "Обновление работающего Helm-релиза с версии 1.0",
+        "**Если запуск упал**",
+        "**Чтобы вернуться на 1.0**",
+        "Ротация ключа шифрования TOTP-enrollment",
+        "Сделайте резервную копию",
+        "Выполните обновление",
+        "Удалите два Deployment",
+    ),
+    "DEPLOY.en.md": _Guide(
+        "Upgrading a running Helm release from 1.0",
+        "**If the run fails**",
+        "**To return to 1.0**",
+        "TOTP enrollment encryption key migration",
+        "Back up the database",
+        "Run the upgrade",
+        "Delete the two Deployments",
+    ),
+}
+
+
+def _text(path: Path) -> str:
+    return path.read_text(encoding="utf-8")
 
 
 def _guide(document: str) -> str:
-    return (_ROOT / "docs" / document).read_text(encoding="utf-8")
+    return _text(_ROOT / "docs" / document)
+
+
+def _anchor(heading: str) -> str:
+    """GitHub builds the anchor of a heading this way."""
+    return "#" + re.sub(r"[^\w\- ]", "", heading.lower()).replace(" ", "-")
 
 
 def _section(document: str) -> str:
-    _before, heading, after = _guide(document).partition(
-        f"\n### {_HEADINGS[document]}\n"
-    )
-    assert heading, f"{document} must document the upgrade of a running release"
+    heading = f"\n### {_GUIDES[document].heading}\n"
+    _before, found, after = _guide(document).partition(heading)
+    assert found, f"{document} must document the upgrade of a running release"
     return re.split(r"\n##+ ", after)[0]
+
+
+def _parts(document: str) -> tuple[str, str, str]:
+    """The upgrade, what to do after a failed run, and the way back to 1.0."""
+    guide = _GUIDES[document]
+    upgrade, failed, rest = _section(document).partition(guide.failed_run)
+    assert failed, f"{document} must say what to do after a failed run"
+    failure, returns, way_back = rest.partition(guide.way_back)
+    assert returns, f"{document} must say how to return to 1.0"
+    return upgrade, failure, way_back
+
+
+def _flat(text: str) -> str:
+    return " ".join(text.split())
+
+
+def _commands(part: str) -> list[str]:
+    """Every command of the text in its order, fenced or inline, on one line."""
+
+    def inline(block: re.Match[str]) -> str:
+        lines = (line.strip().removesuffix("\\") for line in block[1].splitlines())
+        return "`" + " ".join(line.strip() for line in lines) + "`"
+
+    flat = re.sub(r"```bash\n(.*?)\n[ \t]*```", inline, part, flags=re.DOTALL)
+    spans = (_flat(span) for span in re.findall(r"`([^`]+)`", flat))
+    return [span for span in spans if re.match(r"(helm|kubectl|SELECT) \S+ \S+", span)]
+
+
+def _steps(part: str) -> list[str]:
+    """The numbered steps of a part, without the text that follows the last one."""
+    steps = [step for step in re.split(r"\n(?=\d\. )", part) if step[:1].isdigit()]
+    assert steps
+    steps[-1] = re.split(r"\n\n(?=\S)", steps[-1])[0]
+    return steps
 
 
 def _deployments_that_use_the_database() -> set[str]:
     components: set[str] = set()
-    for template in _TEMPLATES.glob("*.yaml"):
-        text = template.read_text(encoding="utf-8")
+    for template in (_CHART / "templates").glob("*.yaml"):
+        text = _text(template)
         _before, kind, manifest = text.partition("\nkind: Deployment\n")
         if kind and "DATABASE_URL" in text:
             component = re.search(r"app\.kubernetes\.io/component: (\S+)", manifest)
@@ -48,48 +125,168 @@ def _deployments_that_use_the_database() -> set[str]:
     return components
 
 
-@pytest.mark.parametrize("document", _HEADINGS)
+@pytest.mark.parametrize("document", _GUIDES)
+def test_the_upgrade_checks_everything_before_it_deletes(document: str) -> None:
+    guide = _GUIDES[document]
+    upgrade, _failure, _way_back = _parts(document)
+    steps = _steps(upgrade)
+    check, delete, backup, run = (_flat(step) for step in steps)
+
+    # Nothing is deleted before the values, the key ring and both revisions.
+    assert "kubectl delete" not in check
+    values, history, revision = _commands(steps[0])
+    assert values.startswith('helm template "$RELEASE" charts/university-ecosystem')
+    assert "--values " in values
+    assert history.startswith('helm history "$RELEASE"')
+    assert revision == "SELECT version_num FROM alembic_version;"
+    assert f"]({_anchor(guide.totp_heading)})" in check
+    assert f"\n### {guide.totp_heading}\n" in _guide(document)
+    for release, number in _RELEASE_REVISIONS.items():
+        assert number in check and release in check
+
+    assert _commands(steps[1])[0].startswith("kubectl delete deployment ")
+    assert "`deploy`" in delete and "`rotate-mfa-keys`" in delete
+    # The backup is taken when the application can no longer write.
+    assert guide.backup_step in backup
+    assert guide.upgrade_step in run
+    assert "`--rollback-on-failure`" in run
+    assert "#safe-render-and-release-sequence)" in run
+    assert "\n## Safe render and release sequence\n" in _text(_CHART / "README.md")
+
+
+@pytest.mark.parametrize("document", _GUIDES)
 def test_the_upgrade_deletes_exactly_the_deployments_that_use_the_database(
     document: str,
 ) -> None:
-    command = re.search(
-        r"kubectl delete deployment (?:[^\n]*\\\n)*[^\n]*", _section(document)
-    )
-    assert command is not None, document
+    upgrade, _failure, _way_back = _parts(document)
+    (command,) = [c for c in _commands(upgrade) if c.startswith("kubectl delete")]
     selector = re.search(
         r"app\.kubernetes\.io/instance=\$RELEASE,"
         r"app\.kubernetes\.io/component in \(([^)]+)\)",
-        command.group(0),
+        command,
     )
-    assert selector is not None, command.group(0)
+    assert selector is not None, command
 
     assert _deployments_that_use_the_database() == set(selector.group(1).split(","))
     # A foreground delete that waits: no old pod may outlive the command.
-    assert "--cascade=foreground --wait=true" in command.group(0)
+    assert "--cascade=foreground --wait=true" in command
 
 
-@pytest.mark.parametrize("document", _HEADINGS)
-def test_the_way_back_names_revisions_and_a_job_that_exist(document: str) -> None:
-    section = _section(document)
+@pytest.mark.parametrize("document", _GUIDES)
+def test_every_command_names_the_namespace(document: str) -> None:
+    commands = [c for c in _commands(_section(document)) if not c.startswith("SELECT")]
 
-    named = set(re.findall(r"`(\d{12})`", section))
+    assert len(commands) >= 10
+    assert [c for c in commands if '--namespace "$NAMESPACE"' not in c] == []
+
+
+@pytest.mark.parametrize("document", _GUIDES)
+def test_a_failed_run_is_decided_by_the_database_revision(document: str) -> None:
+    _upgrade, failure, _way_back = _parts(document)
+    intro, *cases = re.split(r"\n- ", failure)
+    cases[-1] = re.split(r"\n\n(?=\S)", cases[-1])[0]
+    unchanged, changed, completed = (_flat(case) for case in cases)
+
+    assert _commands(intro)[-1] == "SELECT version_num FROM alembic_version;"
+    # Unchanged database: 1.0 comes back and nothing is deleted.
+    (restore,) = _commands(unchanged)
+    assert restore.startswith('helm rollback "$RELEASE" <')
+    assert re.search(r"<[^>]*1>", restore), restore
+    assert "kubectl delete" not in unchanged
+    # Migrated and not completed: delete again, never back to the old release.
+    assert "`DB schema mismatch`" in changed
+    assert "`failed`" in changed
+    assert "helm rollback" not in changed
+    # Completed, then a later check failed: forward again to the upgrade.
+    (forward,) = _commands(completed)
+    assert forward.startswith('helm rollback "$RELEASE" <')
+    assert forward != restore
+    assert "`Upgrade complete`" in completed
+
+
+@pytest.mark.parametrize("document", _GUIDES)
+def test_the_way_back_downgrades_before_it_rolls_back(document: str) -> None:
+    guide = _GUIDES[document]
+    _upgrade, _failure, way_back = _parts(document)
+    delete, edit, apply, rollback = (_flat(step) for step in _steps(way_back))
+
+    assert guide.delete_step in delete
+    (hooks,) = _commands(edit)
+    assert hooks.startswith('helm get hooks "$RELEASE"')
+    assert "`Rollback to`" in edit and "`schema-downgrade`" in edit
+    assert '["alembic", "downgrade", "' in edit
+    for release, number in _RELEASE_REVISIONS.items():
+        assert re.search(rf"`{number}`\s+\S+\s+{re.escape(release)}", edit)
+    start, wait, logs, remove = _commands(apply)
+    assert start.startswith("kubectl apply ") and "downgrade.yaml" in start
+    assert wait.startswith("kubectl wait ") and "condition=complete" in wait
+    assert logs.startswith("kubectl logs ")
+    assert remove.startswith("kubectl delete job schema-downgrade ")
+    (back,) = _commands(rollback)
+    assert back.startswith('helm rollback "$RELEASE" <')
+    assert "`spotify-token-secret`" in way_back
+    assert "helm upgrade" not in way_back
+
+
+@pytest.mark.parametrize("document", _GUIDES)
+def test_the_named_revisions_and_the_migration_hook_exist(document: str) -> None:
+    named = set(re.findall(r"`(\d{12})`", _section(document)))
+
     assert set(_RELEASE_REVISIONS.values()) <= named
     for revision in named:
         assert list(_VERSIONS.glob(f"{revision}_*.py")), revision
-    for release, revision in _RELEASE_REVISIONS.items():
-        assert re.search(rf"`{revision}`\s+\w+\s+{re.escape(release)}", section)
-
     # `helm get hooks` gives the Job only while the migration stays a hook.
-    job = (_TEMPLATES / "migration-job.yaml").read_text(encoding="utf-8")
+    job = _text(_CHART / "templates" / "migration-job.yaml")
     assert "helm.sh/hook: pre-install,pre-upgrade" in job
     assert "alembic upgrade head" in job
-    assert "helm get hooks" in section
-    assert '["alembic", "downgrade", "' in section
 
 
-@pytest.mark.parametrize("document", _HEADINGS)
+@pytest.mark.parametrize("document", _GUIDES)
+def test_the_named_values_are_the_ones_the_new_chart_refuses(document: str) -> None:
+    schema = json.loads(_text(_CHART / "values.schema.json"))["properties"]
+    for block, removed in (
+        (schema["cwv"], ("deployedAt", "exportOIDC")),
+        (schema["backend"]["properties"]["config"], ("spotifyTokenSecret",)),
+    ):
+        assert block["additionalProperties"] is False
+        assert not set(removed) & set(block["properties"])
+    assert "frontendSpiffeID" in schema["internalHttpMTLS"]["properties"]
+
+    upgrade = _parts(document)[0]
+    for name in (
+        "cwv.deployedAt",
+        "cwv.exportOIDC",
+        "backend.config.spotifyTokenSecret",
+        "internalHttpMTLS.frontendSpiffeID",
+    ):
+        assert f"`{name}`" in upgrade, name
+
+
+@pytest.mark.parametrize("document", _GUIDES)
+def test_the_dead_letter_requeue_names_routes_the_application_serves(
+    document: str,
+) -> None:
+    served = {
+        (method, f"/api/v1{route.path}")
+        for route in dlq_router.routes
+        for method in route.methods
+    }
+    named = re.findall(r"`(GET|POST) (/api/v1/admin/dlq/[^`]+)`", _section(document))
+
+    assert [method for method, _path in named] == ["GET", "POST"]
+    assert set(named) <= served
+    assert "`X-Internal-Token`" in _section(document)
+
+
+@pytest.mark.parametrize("document", _GUIDES)
 def test_the_migration_and_spotify_notes_link_to_the_procedure(document: str) -> None:
-    # GitHub builds the anchor of a heading this way.
-    anchor = re.sub(r"[^\w\- ]", "", _HEADINGS[document].lower()).replace(" ", "-")
+    assert _guide(document).count(f"]({_anchor(_GUIDES[document].heading)})") == 2
 
-    assert _guide(document).count(f"](#{anchor})") == 2
+
+def test_the_chart_readme_downgrades_before_it_restores_a_snapshot() -> None:
+    notes = " ".join(_text(_CHART / "README.md").split())
+
+    assert f"](../../docs/DEPLOY.en.md{_SECTION_LINK})" in notes
+    assert _anchor(_GUIDES["DEPLOY.en.md"].heading) == _SECTION_LINK
+    assert "downgrade the database with the new image, and only then roll back" in notes
+    assert "Restoring the database snapshot is the last resort" in notes
