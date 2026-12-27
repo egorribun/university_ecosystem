@@ -71466,7 +71466,8 @@ def _apitrim_source_if_current(path: str, actual: bytes) -> bytes:
 
 
 def _apitrim_live_bytes() -> bytes:
-    return (_CLEANUP1212_ROOT / _APITRIM_WORKFLOW).read_bytes()
+    live = (_CLEANUP1212_ROOT / _APITRIM_WORKFLOW).read_bytes()
+    return _pgsearch_source_if_current(_APITRIM_WORKFLOW, live)
 
 
 def test_apitrim_restores_the_exact_predecessor() -> None:
@@ -75841,6 +75842,8 @@ def _stageage_source_predecessor(path: str, actual: bytes) -> bytes:
 
 
 def _stageage_source_if_current(path: str, actual: bytes) -> bytes:
+    # The newer database search layer restores its exact predecessor first.
+    actual = _pgsearch_source_if_current(path, actual)
     if (
         not isinstance(actual, _ProjectedDigest)
         and path in _STAGEAGE_PINS
@@ -75944,3 +75947,108 @@ def test_stageage_only_adds_the_age_check_to_the_workflow() -> None:
     added = len(after) - len(before)
     assert added == 12
     assert after[:start] + after[start + added :] == before
+
+
+# News and events are searched in PostgreSQL (2026-12-27): a failed search is an
+# error, so the frozen-RC step of the backend workflow selects the test that says
+# so in place of the one that expected empty results from a failing
+# Elasticsearch. This newest restore-only layer gives every older layer the exact
+# previous bytes. No line moves, and no record or identity changes.
+_PGSEARCH_WORKFLOW = ".github/workflows/reusable-backend-tests.yml"
+# path -> (exact predecessor digest, exact current digest)
+_PGSEARCH_PINS = {
+    _PGSEARCH_WORKFLOW: (
+        bytes.fromhex(
+            "01 ab c4 90 16 d4 00 93 9a 27 ee 5f cc 64 3a 20"
+            " 81 78 cf 3a 1d 55 00 d9 80 5c 89 e1 f7 bf c7 7e"
+        ),
+        bytes.fromhex(
+            "ad 34 50 f2 7d 04 a0 de 74 69 36 9a 28 17 ec 80"
+            " 18 ad 43 5b 32 da d8 9f d1 cb 7d 79 25 32 f7 54"
+        ),
+    ),
+}
+# (current fragment, predecessor fragment)
+_PGSEARCH_REVERSAL = (
+    (
+        b" tests/test_search_api.py"
+        b"::test_a_failed_search_is_an_error_and_not_an_empty_group"
+    ),
+    (
+        b" tests/test_search_api.py"
+        b"::test_unified_search_sdk_failures_fall_back_to_empty_results"
+    ),
+)
+
+
+def _pgsearch_source_predecessor(path: str, actual: bytes) -> bytes:
+    pins = _PGSEARCH_PINS.get(path)
+    if isinstance(actual, _ProjectedDigest) or pins is None:
+        return actual
+    previous, current = pins
+    digest = hashlib.sha256(actual).digest()
+    if digest == previous:
+        return actual
+    message = f"conditional disposition source file SHA-256 changed: {path}"
+    assert digest == current, message
+    current_fragment, predecessor_fragment = _PGSEARCH_REVERSAL
+    assert actual.count(current_fragment) == 1, message
+    assert actual.count(predecessor_fragment) == 0, message
+    restored = actual.replace(current_fragment, predecessor_fragment, 1)
+    assert hashlib.sha256(restored).digest() == previous, message
+    return restored
+
+
+def _pgsearch_source_if_current(path: str, actual: bytes) -> bytes:
+    if (
+        not isinstance(actual, _ProjectedDigest)
+        and path in _PGSEARCH_PINS
+        and hashlib.sha256(actual).digest() == _PGSEARCH_PINS[path][1]
+    ):
+        return _pgsearch_source_predecessor(path, actual)
+    return actual
+
+
+def _pgsearch_live_bytes() -> bytes:
+    return (_CLEANUP1212_ROOT / _PGSEARCH_WORKFLOW).read_bytes()
+
+
+def test_pgsearch_restores_the_exact_predecessor() -> None:
+    path = _PGSEARCH_WORKFLOW
+    previous, current = _PGSEARCH_PINS[path]
+    live = _pgsearch_live_bytes()
+    assert hashlib.sha256(live).digest() == current
+    restored = _pgsearch_source_predecessor(path, live)
+    assert hashlib.sha256(restored).digest() == previous
+    assert _pgsearch_source_predecessor(path, restored) == restored
+    assert _pgsearch_source_if_current(path, live) == restored
+    assert _pgsearch_source_if_current(path, restored) == restored
+    # An unknown generation passes through to the older layers unchanged.
+    assert _pgsearch_source_if_current(path, live + b"\n") == live + b"\n"
+    assert _pgsearch_source_predecessor("unrelated", b"same") == b"same"
+    assert _pgsearch_source_if_current("unrelated", b"same") == b"same"
+    # The layers below see the generation they pinned.
+    assert _apitrim_live_bytes() == restored
+
+
+@pytest.mark.parametrize("mutation", ["duplicate", "missing", "appended"])
+def test_pgsearch_rejects_an_unreviewed_edit(
+    mutation: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = _PGSEARCH_WORKFLOW
+    live = _pgsearch_live_bytes()
+    current_fragment, _predecessor_fragment = _PGSEARCH_REVERSAL
+    changed = {
+        "duplicate": live + current_fragment,
+        "missing": live.replace(current_fragment, b"", 1),
+        "appended": live + b"\n",
+    }[mutation]
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _pgsearch_source_predecessor(path, changed)
+    previous, _current = _PGSEARCH_PINS[path]
+    # Pin the edited bytes as current so only the fragment and digest checks decide.
+    monkeypatch.setitem(
+        _PGSEARCH_PINS, path, (previous, hashlib.sha256(changed).digest())
+    )
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _pgsearch_source_predecessor(path, changed)
