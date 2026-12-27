@@ -1429,7 +1429,6 @@ def test_iac_scan_exceptions_use_supported_scoped_syntax() -> None:
         REPOSITORY_ROOT / ".github" / "workflows" / "dast.yml",
         REPOSITORY_ROOT / ".github" / "workflows" / "visual-audit.yml",
         REPOSITORY_ROOT / "Dockerfile.test",
-        REPOSITORY_ROOT / "Dockerfile.protogen",
     )
     assert all(
         "# checkov:skip" not in path.read_text(encoding="utf-8")

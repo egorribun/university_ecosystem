@@ -76983,21 +76983,28 @@ def test_readyrest_structural_checks_decide_for_a_pinned_edit(
 
 
 # Unused Python and browser intake removal (2026-12-27).
-# The browser measurement intake and the unused CLI groups are gone. This
+# The browser measurement intake, the unused CLI groups and code, the
+# protobuf generator image and two email OTP settings are gone. This
 # newest layer restores the exact predecessor of every bound file their
 # removal touched, so each older layer keeps judging the generation it
-# pinned. Restore only: no record or identity changes.
+# pinned. Two semgrep companion digests are rebound one to one; no record
+# is added or removed.
 _PYREMOVALS_HELM_SCRIPT = ".github/scripts/deploy-helm.sh"
 _PYREMOVALS_CI = ".github/workflows/ci.yml"
 _PYREMOVALS_BACKEND_TESTS = ".github/workflows/reusable-backend-tests.yml"
+_PYREMOVALS_MFA_SETTINGS = "app/core/config/mixins/mfa_settings.py"
 _PYREMOVALS_BACKEND_TEMPLATE = (
     "charts/university-ecosystem/templates/backend-deployment.yaml"
 )
 _PYREMOVALS_STAGING_VALUES = "charts/university-ecosystem/values-staging.yaml"
 _PYREMOVALS_SCHEMA = "charts/university-ecosystem/values.schema.json"
 _PYREMOVALS_VALUES = "charts/university-ecosystem/values.yaml"
+_PYREMOVALS_POLICY = "quality/security-false-positive-dispositions.json"
+_PYREMOVALS_LEDGER = "quality/semgrep-dispositions.json"
 _PYREMOVALS_OVERLAY = "scripts/quality/helm_rendered_target_overlay.py"
+_PYREMOVALS_STARTUP_CONTRACT = "tests/test_docker_startup_contracts.py"
 _PYREMOVALS_HELM_CONTRACT = "tests/test_helm_staging_contract.py"
+_PYREMOVALS_WORKFLOW_CONTRACT = "tests/test_quality_workflow_contract.py"
 # path -> (exact predecessor digest, exact current digest)
 _PYREMOVALS_PINS = {
     _PYREMOVALS_HELM_SCRIPT: (
@@ -77028,6 +77035,16 @@ _PYREMOVALS_PINS = {
         bytes.fromhex(
             "de 4e b9 4f e8 ee a4 28 01 38 09 7b 33 5a 86 c6"
             " 70 ef b3 eb 95 75 ae 34 19 a0 10 37 4d c3 d2 60"
+        ),
+    ),
+    _PYREMOVALS_MFA_SETTINGS: (
+        bytes.fromhex(
+            "8e ab 05 0a f0 eb 6c 70 11 df 2a ad 55 31 8b dc"
+            " c2 af ce 44 87 81 c9 62 68 58 46 96 45 81 ef 51"
+        ),
+        bytes.fromhex(
+            "7a 67 bc 54 12 61 c5 9d 08 f7 f6 67 0b da dc a0"
+            " 94 df 2d fc 22 34 f8 ae 90 42 12 b8 70 ed 85 01"
         ),
     ),
     _PYREMOVALS_BACKEND_TEMPLATE: (
@@ -77070,6 +77087,26 @@ _PYREMOVALS_PINS = {
             " e3 b0 98 f9 e8 89 e2 37 26 eb ac fa 8d 2c 77 6c"
         ),
     ),
+    _PYREMOVALS_POLICY: (
+        bytes.fromhex(
+            "fa d4 78 82 2c 49 53 43 d5 24 48 61 2b 42 df 06"
+            " 6e fd 92 2c 10 24 38 c1 e1 99 c3 42 30 82 d3 14"
+        ),
+        bytes.fromhex(
+            "68 3e 82 79 4e 88 5c 08 19 36 11 61 2e 97 44 12"
+            " b6 1a a5 8b f1 a3 c8 c9 d9 ef 7b e6 35 2d cf ae"
+        ),
+    ),
+    _PYREMOVALS_LEDGER: (
+        bytes.fromhex(
+            "6e 57 30 ac ce ae 73 24 ef 44 82 66 b7 a8 40 50"
+            " 72 da 0f 0c 4a 5d a8 bd 16 9e 28 86 95 67 55 15"
+        ),
+        bytes.fromhex(
+            "00 67 6e e5 f8 67 c3 33 bd 1e ec de 0a e3 40 85"
+            " 3a b9 b5 47 be 9f 2d 61 0e c2 7b cb 8c 82 b8 f1"
+        ),
+    ),
     _PYREMOVALS_OVERLAY: (
         bytes.fromhex(
             "04 f7 c0 24 e3 a7 e1 09 ec 39 12 16 12 0c 99 3d"
@@ -77080,6 +77117,16 @@ _PYREMOVALS_PINS = {
             " 7a 04 ea 40 61 e8 1a c0 fc 96 17 4c 4d 4f cd d7"
         ),
     ),
+    _PYREMOVALS_STARTUP_CONTRACT: (
+        bytes.fromhex(
+            "72 9c 30 64 82 c9 70 36 73 d8 29 f8 48 f4 d4 75"
+            " 4c 6b 3c 87 03 40 83 cc 4d 3c 6f 23 96 e2 b8 8d"
+        ),
+        bytes.fromhex(
+            "4f 19 1f 21 2d 69 e5 94 77 20 17 1a 5f 8f 99 af"
+            " 37 a6 49 37 44 a8 7c ce 47 bf 3e 3f 5e 9c 4b 4b"
+        ),
+    ),
     _PYREMOVALS_HELM_CONTRACT: (
         bytes.fromhex(
             "8d 38 3b 52 6d 4c d1 9a 14 48 89 09 d3 10 d4 44"
@@ -77088,6 +77135,16 @@ _PYREMOVALS_PINS = {
         bytes.fromhex(
             "3f 3d b8 92 3e 3f bf dd c5 bb af 4a 66 a2 33 b6"
             " 59 2c 91 e2 4f 5f d4 e0 c5 f7 66 68 09 1b 11 20"
+        ),
+    ),
+    _PYREMOVALS_WORKFLOW_CONTRACT: (
+        bytes.fromhex(
+            "e4 d6 6b cf ab 4c 64 e2 ee ee 5f e9 88 14 66 79"
+            " 97 45 24 11 b7 5a 3e 07 3c db c8 a5 d4 47 e9 11"
+        ),
+        bytes.fromhex(
+            "cc 10 a2 11 f8 2f 21 97 a7 32 59 28 6d 35 6c 5b"
+            " 6d 38 33 a0 1c 48 2f 5b e6 30 de 70 9a 9e bc 79"
         ),
     ),
 }
@@ -77213,6 +77270,12 @@ _PYREMOVALS_HUNKS = {
         " f8 e1 e3 c7 b9 af cd ff 7c f9 a3 fd f9 11 8d d1 3f 7f fc f6 e9 97 6f df"
         " be fd 0f 10 bb 8c 90"
     ),
+    _PYREMOVALS_MFA_SETTINGS: bytes.fromhex(
+        "78 da 8b 8e b6 30 d4 31 d0 89 56 52 00 82 dc b4 c4 f8 d4 dc c4 cc 9c f8"
+        " fc 92 82 f8 92 92 9c f8 e2 d4 e4 fc bc 94 62 2b 85 cc bc 12 05 5b 05 33"
+        " 03 03 25 1d 2c 4a 8b 52 8b 53 f3 52 e2 93 f3 f3 73 52 f2 cb f3 30 b5 29"
+        " c5 c6 c6 02 00 4d af 23 9b"
+    ),
     _PYREMOVALS_BACKEND_TEMPLATE: bytes.fromhex(
         "78 da c5 57 7f 6f db 36 10 fd 2a 84 d7 01 09 60 3b eb 82 02 5b 81 fd 41"
         " 4b b4 cd 45 bf 40 52 4e b3 24 20 64 9b 71 b4 c8 92 23 c9 c9 82 ae df 7d"
@@ -77318,6 +77381,45 @@ _PYREMOVALS_HUNKS = {
         " fd 32 6c 54 11 35 3e 99 4c a4 f2 a3 03 b1 32 fc 4b 4a 9e 47 08 cd 66 a3"
         " 7c 73 aa 54 c6 9f ec 02 88 7e 27 66 59 f6 0d 40 9a bf 03"
     ),
+    _PYREMOVALS_POLICY: bytes.fromhex(
+        "78 da a5 54 df 6f 9b 30 10 fe 57 4e 79 06 1a 1b 12 a0 7d aa 34 69 7b e8"
+        " a4 ad d1 f6 d2 56 95 63 0e e2 15 6c 66 4c d2 ec af df 41 9a 5f 8e b4 56"
+        " 1a 0f e0 33 f7 dd 7d 67 7f 77 0f 0f 2c 49 79 1a b0 e0 61 02 e3 f3 38 c1"
+        " b5 2a 50 4b 7c 9c 5c 93 f5 ad 5f d6 4a c2 e2 cb 6d c8 67 73 e8 4c 6f 25"
+        " 86 4b a5 0b a5 2b 68 d0 89 42 38 01 4a c3 ef 5e d4 ca 6d af 3a 6c 2a 8b"
+        " 6d 58 a8 ae 35 9d 72 ca e8 2e fa d5 19 0d c2 41 ad 34 42 32 65 01 94 0a"
+        " eb 02 ba 95 a0 b0 37 e0 56 08 f8 2a a4 7b cb 00 52 50 06 0a 8d 7b 4f b2"
+        " 77 68 61 11 96 a6 27 93 92 0e b8 d6 aa 35 39 c2 ed 8f 4f 61 9c 4d a1 15"
+        " f2 05 dd 0d 68 e3 40 5a a4 62 9c 12 35 34 e4 63 69 11 3d 4e 82 c9 d3 53"
+        " 30 94 1e b3 60 7a 28 7d 78 b2 59 40 7f 8f 36 9b 9f db 9c a8 7b 1b 3e 62"
+        " ea 39 f0 fc 7c c3 ff ef db 89 b7 e1 31 60 89 b7 91 31 9f b2 8f c8 32 3f"
+        " 44 7c be 91 a4 c7 13 e1 01 cb cf 8e 84 27 17 15 fa 09 52 be 83 a7 2c 9d"
+        " 7d 5c 4b d2 34 ad d0 24 0f 28 54 85 9d 83 d2 58 70 b4 e8 ae 86 f7 f3 9b"
+        " a0 9e 37 c6 be 94 b5 d9 3c 4b a3 9d 25 8d 44 ed 76 b8 fb c5 4e 68 70 22"
+        " 34 b0 66 03 2c 1e 94 f6 ae 1c af e3 8c 45 f0 93 34 41 02 2b 60 b9 dd 89"
+        " 49 69 4d 56 81 0e a5 0b 3b 24 01 b9 8e 24 46 95 e0 06 4c 79 a2 d4 af a2"
+        " bd 53 4b 8b 57 f7 77 0b d8 73 03 4a e2 54 23 2a 8c e0 1e 77 3a 35 1a 43"
+        " 67 42 fa d0 92 2e 9c cf 43 c6 43 ce c7 82 fb b6 36 a2 08 3b 41 3c 20 89"
+        " e2 3c 4a 81 40 68 c7 4c 66 a3 69 25 da d6 9a 35 69 78 cc 4f c5 15 62 3b"
+        " 82 d7 2c 62 ef e6 99 83 28 dd 5b bc 52 d5 43 c3 18 89 5d 47 f8 b2 ff f3"
+        " 07 9c b0 15 52 6b 62 e9 60 a3 dc 0a 14 55 fc d9 8a 76 f5 fd 8e ce 99 a0"
+        " a5 90 d4 87 ff 62 e5 15 f5 21 5e e9 09 af 5e ab 50 d6 0a 1a 53 f4 c4 70"
+        " 68 f6 7b d4 66 ec eb 91 d8 e0 44 d7 38 dc a0 b1 db ff 23 03 ce c0 e5 21"
+        " 1d 23 9e e0 0f 61 f7 81 4e 38 2f 06 26 4b 63 5e 46 ba aa a8 31 dc 4b 95"
+        " a8 36 03 ec 86 16 82 b4 16 d0 3c 73 58 8d cc 0f 21 87 e9 36 42 f1 b5 55"
+        " 76 3b 0e b6 5e cb 95 d0 15 16 c7 29 45 4d 95 07 8c 9d f5 24 9b 73 af 05"
+        " fd 1e 4d fc 39 c5 fd a6 8d 7d 48 9a 9e 6f 5c 38 cc fc c9 73 11 c1 9f 44"
+        " de 28 cb bd b9 c3 19 7b 2f e5 ec 70 0a 39 0b b2 b3 43 f0 f9 5e 8c b5 dc"
+        " 9f 8c b3 9c 82 3d fd 05 39 a0 dc 04"
+    ),
+    _PYREMOVALS_LEDGER: bytes.fromhex(
+        "78 da 7d cd 31 0e c3 30 08 40 d1 ab 54 9e 33 80 0d 18 f7 2a 4e 06 c0 58"
+        " dd 7b 7f a9 91 2a 75 ec 9b fe f6 e7 6c 0a 07 1e b3 3c 7e ce f2 7e 59 65"
+        " 39 cb f3 ee a4 25 e2 b1 cd 29 84 b2 e6 8d 77 0e 55 24 91 3e 46 27 ae 84"
+        " e8 9d ad 25 f4 16 cb 43 8d 17 51 cf 81 78 96 72 5d c7 24 a0 bf 1b 4d 73"
+        " 60 b0 0d e9 12 1d 10 d7 ae 66 8b b9 a1 fa 8a a8 b6 23 89 b4 2b c6 90 2a"
+        " ca 4a 32 84 58 31 37 7f 37 d7 07 0d 2a 34 b9"
+    ),
     _PYREMOVALS_OVERLAY: bytes.fromhex(
         "78 da 95 90 d1 6b c2 30 10 c6 ff 95 91 27 85 58 9b ba a6 ad e0 83 e0 83"
         " c2 60 e0 d8 53 d3 87 d4 5c 63 21 4d 4b 72 ea fc ef 17 a7 8c 0d 65 b0 dc"
@@ -77329,6 +77431,26 @@ _PYREMOVALS_HUNKS = {
         " e9 47 de d2 98 fe 04 ea d5 b5 41 ed cb b8 fa 2f b0 aa 68 c9 b3 e2 fb 8b"
         " a4 d3 3e 68 2e 79 46 3f dc 46 82 4c 26 1e 42 30 7a 17 63 7b b0 9b d5 82"
         " 25 b3 eb f2 2f dd 12 11 ba 01 17 4c 90 f1 8d 3e 0e 27 54 9f 18 cf 7f 63"
+    ),
+    _PYREMOVALS_STARTUP_CONTRACT: bytes.fromhex(
+        "78 da 95 92 6d 6b db 30 14 85 ff 8a 10 83 26 10 c9 96 2d cb 4e c0 23 2b"
+        " db 4a 61 a4 d0 b1 7d 89 83 91 65 f9 85 aa 92 91 e5 d1 32 f6 df 27 67 5d"
+        " d7 6e ac d9 84 c1 d6 e5 9e 47 e7 1e 79 bf 8f 29 cb 56 e1 6a 0f 6b d9 00"
+        " 27 47 57 0e d6 38 53 4d 4d d9 4a 2d 2d 77 c6 96 d3 28 c7 d2 75 b2 b4 72"
+        " 30 63 ef 4b f7 65 6b 4a 67 8c 12 1d ef f5 62 09 d0 6b b0 33 5a 6e e0 0a"
+        " 02 bf 6a 23 6e a4 6d 7a 25 41 0e bc 8c d7 8b 02 be 7d 2c e2 e3 21 fe 80"
+        " 02 2e bd e2 41 c4 c7 51 5a 07 16 0f db 79 15 b0 35 8a eb 76 43 70 94 e2"
+        " 04 71 35 f4 5a c6 38 a2 db b1 e3 51 c2 36 05 7c d6 9e c6 42 54 55 12 56"
+        " 75 ca a5 a4 49 9c ad 39 89 22 9a d5 8c c8 94 35 84 52 9e 51 42 a3 75 92"
+        " 90 a6 66 51 98 45 21 a9 92 38 a9 c2 75 c6 b2 47 dc 12 f4 fa c9 18 cf 2d"
+        " 9e bd b9 be 00 e7 9f de 97 9f df 5d 7f bc bc da e5 05 fc 42 70 1a e3 b0"
+        " 80 67 2f 09 7f d5 b1 30 93 76 3e 95 8b ab f3 cb 5d 1e 4c a3 0d 94 11 5c"
+        " 05 95 d7 b7 c6 53 46 c7 95 f2 09 81 3c 07 f1 6f 06 7c 30 bd eb a6 ca 63"
+        " 6e 03 7f 5b d5 d4 ab 7a fe 08 c4 ed f1 bd 7d f5 f5 89 c1 6f 27 7c cd 39"
+        " 9b d6 bb fa 11 37 36 b6 0d 7e fe 08 47 e2 71 23 90 bf 32 d4 9a ad 1f 36"
+        " 66 98 44 05 fc 5f 68 6b 07 f1 27 10 cd e5 99 ca f0 49 a6 77 84 3e f4 7a"
+        " ba 43 77 19 2b 19 f5 fd da b8 97 35 62 b2 ea 5f fa f8 70 03 78 5d 03 84"
+        " b4 41 82 8b 4e 9e 72 c3 07 e7 67 70 7f 81 cf cf e1 70 f8 0e 91 3d 10 52"
     ),
     _PYREMOVALS_HELM_CONTRACT: bytes.fromhex(
         "78 da 95 54 7f 6f da 30 10 fd 2a 56 f6 4f 90 80 26 65 b4 80 c4 a4 ac c9"
@@ -77358,6 +77480,13 @@ _PYREMOVALS_HUNKS = {
         " de 12 2b 7a d4 b5 ff 03 64 2d 97 ce f4 fe 5f 74 d5 97 e1 1c 61 4d 26 b3"
         " 47 c7 a6 b3 b9 7b eb 7a 8b 13 a4 35 7a 85 3d 1c cc c6 1e f4 0f 93 ea 09"
         " 82 e0 0f eb 87 90 15"
+    ),
+    _PYREMOVALS_WORKFLOW_CONTRACT: bytes.fromhex(
+        "78 da 8b 8e 36 34 31 36 d4 31 d0 89 56 52 80 82 20 d7 00 ff 60 cf 10 ff"
+        " a0 c8 f8 20 7f ff 10 05 7d 85 18 25 97 fc e4 ec d4 a2 b4 cc 9c 54 bd 82"
+        " a2 fc 92 fc f4 d4 bc 18 25 1d a5 d8 58 9d 68 73 53 0b 4b 1d 43 a8 fe c4"
+        " e2 e2 d4 a2 12 85 9c d4 3c 8d e2 d4 9c d4 e4 92 fc a2 62 4d 05 5b 5b 05"
+        " 4b 63 a0 e2 58 00 87 04 1f ae"
     ),
 }
 
@@ -77440,6 +77569,67 @@ def test_pyremovals_leaves_other_sources_alone() -> None:
     assert _pyremovals_source_if_current("unrelated", b"same") == b"same"
 
 
+# policy record -> rebound companion
+_PYREMOVALS_RECORDS = {
+    433: _PYREMOVALS_MFA_SETTINGS,
+    505: _PYREMOVALS_WORKFLOW_CONTRACT,
+}
+
+
+def _pyremovals_documents(path: str) -> tuple[Any, Any]:
+    live = _pyremovals_live_bytes(path)
+    return (
+        json.loads(_pyremovals_source_predecessor(path, live)),
+        json.loads(live),
+    )
+
+
+def test_pyremovals_rebinds_two_companion_records() -> None:
+    previous, live = (
+        document["records"] for document in _pyremovals_documents(_PYREMOVALS_POLICY)
+    )
+    assert len(previous) == len(live) == 524
+    changed = [
+        index
+        for index, (before, after) in enumerate(zip(previous, live, strict=True))
+        if before != after
+    ]
+    assert changed == sorted(_PYREMOVALS_RECORDS)
+    for index, companion in _PYREMOVALS_RECORDS.items():
+        old, new = previous[index], live[index]
+        digests = _PYREMOVALS_PINS.get(companion)
+        assert digests is not None
+        for row, digest in zip((old, new), digests, strict=True):
+            assert row["identity"]["path"] == _PYREMOVALS_LEDGER
+            assert row["identity"]["hashed_secret_bytes"] == _nov15_identity(
+                digest.hex()
+            )
+        assert {key for key in old if old[key] != new[key]} == {
+            "evidence",
+            "identity",
+        }
+        assert new["evidence"].startswith(old["evidence"])
+
+
+def test_pyremovals_ledger_changes_only_two_companion_digests() -> None:
+    previous, live = (
+        document["dispositions"]
+        for document in _pyremovals_documents(_PYREMOVALS_LEDGER)
+    )
+    rebound = []
+    for before, after in zip(previous, live, strict=True):
+        for old, new in zip(before["companions"], after["companions"], strict=True):
+            if old != new:
+                path = new["path"]
+                assert old["path"] == path
+                assert [old["sha256"], new["sha256"]] == [
+                    digest.hex() for digest in _PYREMOVALS_PINS[path]
+                ]
+                rebound.append(path)
+        assert {key for key in before if before[key] != after[key]} <= {"companions"}
+    assert sorted(rebound) == sorted(_PYREMOVALS_RECORDS.values())
+
+
 # Login history, GeoIP and write-only column removal (2026-12-27).
 # Nothing read the login history, the location lookup served only it, and no
 # model maps the columns that were only written. This newest layer restores
@@ -77447,7 +77637,6 @@ def test_pyremovals_leaves_other_sources_alone() -> None:
 # older layer keeps judging the generation it pinned. Restore only: no record
 # or identity changes.
 _LOGINHISTORY_CI = ".github/workflows/ci.yml"
-_LOGINHISTORY_WORKFLOW_TEST = "tests/test_quality_workflow_contract.py"
 _LOGINHISTORY_RETAINED = "app/core/db/retained_table_metadata.py"
 # path -> (exact predecessor digest, exact current digest)
 _LOGINHISTORY_PINS = {
@@ -77471,25 +77660,9 @@ _LOGINHISTORY_PINS = {
             " 3d f4 a0 37 81 10 fe d4 44 10 2e ee 35 b2 5a 39"
         ),
     ),
-    _LOGINHISTORY_WORKFLOW_TEST: (
-        bytes.fromhex(
-            "e4 d6 6b cf ab 4c 64 e2 ee ee 5f e9 88 14 66 79"
-            " 97 45 24 11 b7 5a 3e 07 3c db c8 a5 d4 47 e9 11"
-        ),
-        bytes.fromhex(
-            "46 82 91 bd 84 9d 43 87 e8 bb a6 9b 2f ca 59 f4"
-            " 42 e6 d2 08 1b 3b d6 1a 19 d3 d4 90 2b 64 f8 b7"
-        ),
-    ),
 }
 # path -> (current fragment, predecessor fragment) pairs
 _LOGINHISTORY_REVERSALS = {
-    _LOGINHISTORY_WORKFLOW_TEST: (
-        (
-            b"    assert len(selectors) == 92\n",
-            b"    assert len(selectors) == 93\n",
-        ),
-    ),
     _LOGINHISTORY_CI: (
         (
             (
