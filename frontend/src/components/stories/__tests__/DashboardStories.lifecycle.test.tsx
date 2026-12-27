@@ -95,11 +95,15 @@ function activeMediaSubscriptionCount(): number {
   return mediaLists.reduce((count, listeners) => count + listeners.size, 0)
 }
 
+const JSDOM_RENDER_FRAME_MS = Math.ceil(1000 / 60)
+
 describe("DashboardStories repeated viewer lifecycle", () => {
   beforeEach(() => {
     activeListeners = new Map()
     mediaLists = []
 
+    // jsdom runs focus bookkeeping on setImmediate/setInterval and its rendering
+    // scheduler runs a one-shot 60 Hz focus-fixup frame on setTimeout.
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] })
     vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible")
 
@@ -174,20 +178,24 @@ describe("DashboardStories repeated viewer lifecycle", () => {
       expect(screen.getByRole("dialog", { name: "Lifecycle one" })).toBeInTheDocument()
       expect(listenerSnapshot()["window.keydown"]).toBe(mountedBaseline["window.keydown"]! + 1)
       expect(activeMediaSubscriptionCount()).toBe(1)
-      // After the focus trap's zero-delay initial focus, one step timer plays the story.
+      // After the focus trap's zero-delay initial focus and jsdom's one-shot
+      // 60 Hz focus-fixup frame, one step timer plays the story.
       act(() => vi.advanceTimersByTime(0))
+      act(() => vi.advanceTimersByTime(JSDOM_RENDER_FRAME_MS))
       expect(vi.getTimerCount()).toBe(1)
 
       fireEvent.keyDown(window, { key: "Escape", cancelable: true })
       expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
       expect(listenerSnapshot()).toEqual(mountedBaseline)
       expect(activeMediaSubscriptionCount()).toBe(1)
-      act(() => vi.runOnlyPendingTimers())
+      act(() => vi.advanceTimersByTime(0))
+      act(() => vi.advanceTimersByTime(JSDOM_RENDER_FRAME_MS))
       expect(vi.getTimerCount()).toBe(0)
     }
 
     unmount()
-    act(() => vi.runOnlyPendingTimers())
+    act(() => vi.advanceTimersByTime(0))
+    act(() => vi.advanceTimersByTime(JSDOM_RENDER_FRAME_MS))
     expect(listenerSnapshot()).toEqual(beforeMount)
     expect(activeMediaSubscriptionCount()).toBe(0)
     expect(vi.getTimerCount()).toBe(0)

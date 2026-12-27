@@ -28,10 +28,21 @@ function advance(ms: number) {
   act(() => vi.advanceTimersByTime(ms))
 }
 
+const JSDOM_RENDER_FRAME_MS = Math.ceil(1000 / 60)
+
+function isJsdomRenderingFrame(callback: unknown, delay: unknown): boolean {
+  return (
+    delay === 1000 / 60 &&
+    typeof callback === "function" &&
+    Function.prototype.toString.call(callback).includes("#updateRendering")
+  )
+}
+
 describe("DashboardStories invalidated playback acquisition", () => {
   beforeEach(() => {
-    // jsdom keeps its own focus bookkeeping on setImmediate and setInterval;
-    // faking only the clock the stories use lets the timer count measure them.
+    // jsdom runs focus bookkeeping on setImmediate/setInterval and its rendering
+    // scheduler runs a one-shot 60 Hz focus-fixup frame on setTimeout; faking
+    // only the clock the stories use lets the timer count measure them.
     vi.useFakeTimers({ now: 5_000, toFake: ["setTimeout", "clearTimeout", "performance"] })
     vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible")
     vi.spyOn(window, "matchMedia").mockImplementation(
@@ -81,6 +92,7 @@ describe("DashboardStories invalidated playback acquisition", () => {
     ).toEqual([])
     expect(screen.getByRole("dialog", { name: "Two" })).toBeInTheDocument()
     advance(0)
+    advance(JSDOM_RENDER_FRAME_MS)
     expect(vi.getTimerCount()).toBe(2)
 
     const setTimeoutSpy = vi.spyOn(globalThis, "setTimeout")
@@ -89,8 +101,13 @@ describe("DashboardStories invalidated playback acquisition", () => {
     // Allocation history matters: scheduling and immediately clearing a step
     // for the missing story would still leave the settled queue looking right.
     // Playback steps always wait a positive time; the focus trap's focus
-    // return is the only zero-delay timer.
-    expect(setTimeoutSpy.mock.calls.filter(([, delay]) => (delay ?? 0) > 0)).toEqual([])
+    // return is the only zero-delay timer, and jsdom adds its one-shot 60 Hz
+    // rendering frame.
+    expect(
+      setTimeoutSpy.mock.calls.filter(
+        ([callback, delay]) => (delay ?? 0) > 0 && !isJsdomRenderingFrame(callback, delay)
+      )
+    ).toEqual([])
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
     for (const item of remaining) {
       expect(screen.getByRole("button", { name: `Story: ${item.title}` })).not.toHaveAttribute(
@@ -98,13 +115,14 @@ describe("DashboardStories invalidated playback acquisition", () => {
       )
     }
     advance(0)
+    advance(JSDOM_RENDER_FRAME_MS)
     expect(vi.getTimerCount()).toBe(1)
 
     advance(6_500)
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
     expect(onStoryOpen).toHaveBeenCalledExactlyOnceWith(stories[1])
     expect(outsideCallback).not.toHaveBeenCalled()
-    advance(3_500)
+    advance(3_500 - 2 * JSDOM_RENDER_FRAME_MS)
     expect(outsideCallback).toHaveBeenCalledOnce()
     unmount()
     expect(vi.getTimerCount()).toBe(0)
