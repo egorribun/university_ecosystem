@@ -13,7 +13,10 @@ const { authState, apiState, avatarState } = vi.hoisted(() => ({
     setUser: vi.fn(),
   },
   apiState: { put: vi.fn() },
-  avatarState: { inputRef: { current: null as HTMLInputElement | null } },
+  avatarState: {
+    inputRef: { current: null as HTMLInputElement | null },
+    setSnackbar: null as unknown,
+  },
 }))
 
 vi.mock("react-i18next", () => ({
@@ -29,17 +32,21 @@ vi.mock("@/api/client", () => ({
 }))
 
 vi.mock("@/pages/settings/hooks/useAvatarUpload", () => ({
-  useAvatarUpload: () => ({
-    avatarSrc: "https://example.test/avatar.png",
-    handleError: vi.fn(),
-    triggerPick: vi.fn(),
-    busy: false,
-    remove: vi.fn(),
-    inputRef: avatarState.inputRef,
-    upload: vi.fn(),
-  }),
+  useAvatarUpload: (setSnackbar: unknown) => {
+    avatarState.setSnackbar = setSnackbar
+    return {
+      avatarSrc: "https://example.test/avatar.png",
+      handleError: vi.fn(),
+      triggerPick: vi.fn(),
+      busy: false,
+      remove: vi.fn(),
+      inputRef: avatarState.inputRef,
+      upload: vi.fn(),
+    }
+  },
 }))
 
+import { CampusTimezoneProvider } from "@/contexts/CampusTimezoneContext"
 import { SettingsAccount } from "../SettingsAccount"
 
 // No toast and nothing announced: only the Snackbar's empty live region remains.
@@ -152,6 +159,34 @@ describe("SettingsAccount", () => {
 
     await userAction.keyboard("{Escape}")
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument())
+  })
+
+  it("dates an achievement given as a moment by the campus calendar", async () => {
+    authState.user = {
+      ...user,
+      profile_detail: {
+        ...user.profile_detail,
+        achievements: "Night win|Council|2026-04-30T22:30:00Z",
+      },
+    } as User
+    const userAction = userEvent.setup()
+    render(<CampusTimezoneProvider timeZone="Europe/Moscow">{view()}</CampusTimezoneProvider>)
+
+    await userAction.click(screen.getByRole("button", { name: "Night win" }))
+
+    const dialog = screen.getByRole("dialog", { name: "Night win" })
+    expect(within(dialog).getByText("May 1, 2026")).toBeInTheDocument()
+  })
+
+  it("gives the avatar upload the page's message bar", () => {
+    const setSnackbar = vi.fn()
+    render(
+      <LazyMotion features={domAnimation}>
+        <SettingsAccount setSnackbar={setSnackbar} />
+      </LazyMotion>
+    )
+
+    expect(avatarState.setSnackbar).toBe(setSnackbar)
   })
 
   it("closes an achievement dialog from its backdrop", async () => {

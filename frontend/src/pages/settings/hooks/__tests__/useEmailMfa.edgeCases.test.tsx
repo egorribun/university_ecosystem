@@ -771,6 +771,8 @@ describe("useEmailMfa edge cases", () => {
       result.current.handleDisableEmailMfa()
       await replayStepUp?.()
     })
+    // The second attempt asked for its own step-up and did not replay the first.
+    expect(openStepUpFor).toHaveBeenCalledTimes(2)
     expect(result.current.emailMfaBusy).toBe(false)
     expect(setSnackbar).toHaveBeenLastCalledWith({
       text: enSettings.security.snackbar.emailMfaDisableFailed,

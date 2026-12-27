@@ -395,6 +395,14 @@ describe("useAvatarUpload edge cases", () => {
     expect(clickSpy).toHaveBeenCalledOnce()
   })
 
+  it("shows the placeholder instead of an avatar address that is not safe to load", async () => {
+    mocks.user = makeUser("user-1", "javascript:alert(1)")
+    const { wrapper } = createHookWrapper(await createSettingsI18n())
+    const { result } = renderHook(() => useAvatarUpload(vi.fn()), { wrapper })
+
+    expect(result.current.avatarSrc).toBe(AVATAR_PLACEHOLDER_URL)
+  })
+
   it.each(["IMAGE/PNG", "IMAGE/JPEG", "IMAGE/WEBP"] as const)(
     "accepts uppercase MIME type %s and uploads the file as multipart form data",
     async (mimeType) => {

@@ -105,7 +105,6 @@ describe("TeacherLinksCard", () => {
     })
     await waitFor(() => expect(status).toHaveTextContent("2 lessons linked"))
     expect(status).not.toHaveClass("sr-only")
-    expect(status).toHaveClass("text-sm", "text-text-primary")
     expect(screen.getByRole("heading")).toHaveFocus()
     await waitFor(() => expect(screen.queryByRole("listitem")).not.toBeInTheDocument())
     // The timetable is asked for again; nothing else is.

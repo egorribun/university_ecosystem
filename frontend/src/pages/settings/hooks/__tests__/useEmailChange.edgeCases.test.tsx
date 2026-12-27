@@ -672,6 +672,19 @@ describe("useEmailChange edge cases", () => {
     expect(result.current.pendingEmail).toBeNull()
   })
 
+  it("empties the address field when the account signs out", async () => {
+    const { wrapper } = createHookWrapper(await createSettingsI18n())
+    const { result, rerender } = renderHook(() => useEmailChange({ setSnackbar: vi.fn() }), {
+      wrapper,
+    })
+    expect(result.current.emailValue).toBe("current@example.test")
+
+    mocks.user = null
+    rerender()
+
+    expect(result.current.emailValue).toBe("")
+  })
+
   it("ignores a resolved submit from an earlier account without overwriting the new account", async () => {
     const pendingPost = deferred<{ data: object }>()
     mocks.post.mockReturnValueOnce(pendingPost.promise)

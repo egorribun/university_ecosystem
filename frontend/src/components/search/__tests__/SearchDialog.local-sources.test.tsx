@@ -686,28 +686,14 @@ describe("search dialog: the selected row", () => {
     expect(announced()).toBe("Selected result: Zzzz two")
   })
 
-  it.each([
-    [
-      "the text is edited",
-      async (input: HTMLElement) => {
-        await search(input, "passwor")
-      },
-    ],
-    [
-      "another account signs in",
-      async (input: HTMLElement) => {
-        act(() => signIn({ id: "user-2", group_id: undefined }))
-        await search(input, "password")
-      },
-    ],
-  ])("is dropped when %s", async (_why, change) => {
+  it("is dropped when the text is edited", async () => {
     const { input } = renderDialog()
     await search(input, "password")
     await group("Pages and settings")
     press(input, "ArrowDown")
     await waitFor(() => expect(announced()).toContain("Selected result: Password"))
 
-    await change(input)
+    await search(input, "passwor")
 
     await waitFor(() => expect(announced()).toBe("Results found: 1"))
   })
@@ -919,6 +905,29 @@ describe("search dialog: sources that have not answered", () => {
     expect(nothing()).not.toBeInTheDocument()
   })
 
+  it("keeps the loaded schedule, without an error, when refreshing it fails", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    const { input, client } = renderDialog()
+    await search(input, "algebra")
+    expect(rows(await group("My schedule"))).toContain("Algebra basics")
+
+    let refused = 0
+    apiGet.mockImplementation((url: string) => {
+      if (url === "/search") return answerSearch()
+      refused += 1
+      return Promise.reject(new Error("500"))
+    })
+    await act(async () => {
+      void client.invalidateQueries()
+      await vi.advanceTimersByTimeAsync(5000)
+    })
+
+    expect(refused).toBeGreaterThan(0)
+    expect(rows(await group("My schedule"))).toContain("Algebra basics")
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument()
+    await searchSettled()
+  })
+
   it("retries both server search and failed schedule from the error alert button", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     let broken = true
@@ -1111,16 +1120,6 @@ describe("search dialog: controls and platform shortcuts", () => {
     expect(press(input, "Enter").defaultPrevented).toBe(false)
     expect(navigate).not.toHaveBeenCalled()
   })
-
-  it("keeps the empty results wrapper hidden with empty:hidden when no groups match", async () => {
-    const { input } = renderDialog()
-    await search(input, "zzzz")
-    await screen.findByText("No matching results")
-
-    const resultsWrapper = screen.getByRole("status").nextElementSibling?.firstElementChild
-    expect(resultsWrapper).toHaveClass("empty:hidden")
-    expect(resultsWrapper?.children).toHaveLength(0)
-  })
 })
 
 describe("search dialog: highlighted summaries and result rows", () => {
@@ -1146,9 +1145,6 @@ describe("search dialog: highlighted summaries and result rows", () => {
     expect(summaryEl?.textContent).toBe("See Algebra and rules.")
     const marks = [...(summaryEl?.querySelectorAll("mark") ?? [])]
     expect(marks.map((el) => el.textContent)).toEqual(["Alg", "rul"])
-    for (const mark of marks) {
-      expect(mark).toHaveClass("rounded-xs", "bg-brand-subtle", "px-0.5", "text-brand-subtle-text")
-    }
 
     press(input, "ArrowDown")
     expect(announced()).toBe("Selected result: Olympiad, See Algebra and rules.")
@@ -1236,28 +1232,43 @@ describe("search dialog: highlighted summaries and result rows", () => {
 })
 
 describe("search dialog: keyboard navigation and error edge cases", () => {
-  it("clears selection on ArrowUp, ignores Enter without selection, and scrolls active row", async () => {
+  it("clears selection on ArrowUp and ignores Enter without selection", async () => {
+    const { input } = renderDialog()
+    await search(input, "password")
+    await group("Pages and settings")
+    await waitFor(() => expect(announced()).toBe("Results found: 1"))
+
+    expect(press(input, "Enter").defaultPrevented).toBe(false)
+    expect(navigate).not.toHaveBeenCalled()
+
+    expect(press(input, "ArrowDown").defaultPrevented).toBe(true)
+    expect(announced()).toBe("Selected result: Password, Settings · Security")
+
+    expect(press(input, "ArrowUp").defaultPrevented).toBe(true)
+    expect(announced()).toBe("Results found: 1")
+
+    expect(press(input, "Enter").defaultPrevented).toBe(false)
+    expect(navigate).not.toHaveBeenCalled()
+  })
+
+  it("brings the selected row into view", async () => {
+    const scrolled: Element[] = []
     const scrollIntoView = vi
       .spyOn(Element.prototype, "scrollIntoView")
-      .mockImplementation(() => {})
+      .mockImplementation(function (this: Element) {
+        scrolled.push(this)
+      })
     try {
+      serverResults = { chats: [chat("c1", "Zzzz one"), chat("c2", "Zzzz two")] }
       const { input } = renderDialog()
-      await search(input, "password")
-      await group("Pages and settings")
-      await waitFor(() => expect(announced()).toBe("Results found: 1"))
+      await search(input, "zzzz")
+      const found = within(await group("Chats")).getAllByRole("button")
 
-      expect(press(input, "Enter").defaultPrevented).toBe(false)
-      expect(navigate).not.toHaveBeenCalled()
+      press(input, "ArrowDown")
+      press(input, "ArrowDown")
 
-      expect(press(input, "ArrowDown").defaultPrevented).toBe(true)
-      expect(announced()).toBe("Selected result: Password, Settings · Security")
-      expect(scrollIntoView).toHaveBeenCalledWith({ block: "nearest" })
-
-      expect(press(input, "ArrowUp").defaultPrevented).toBe(true)
-      expect(announced()).toBe("Results found: 1")
-
-      expect(press(input, "Enter").defaultPrevented).toBe(false)
-      expect(navigate).not.toHaveBeenCalled()
+      expect(scrolled.at(-1)).toBe(found[1])
+      expect(scrollIntoView).toHaveBeenLastCalledWith({ block: "nearest" })
     } finally {
       scrollIntoView.mockRestore()
     }

@@ -649,6 +649,31 @@ describe("useProfileForm sends only what was changed", () => {
     expect(sent()).toStrictEqual({})
   })
 
+  it("fills the open editor again when the same account signs back in", () => {
+    const { result, rerender } = renderHook(() => useProfileForm({ editRequested: true }))
+    mocks.user = null
+    rerender()
+    expect(result.current.fields.fullName).toBe("")
+
+    mocks.user = fullUser("user-1")
+    rerender()
+
+    expect(result.current.fields.fullName).toBe("Ada Lovelace")
+  })
+
+  it("keeps the typed text when the account that arrived late is refreshed", () => {
+    mocks.user = null
+    const { result, rerender } = renderHook(() => useProfileForm({ editRequested: true }))
+    mocks.user = fullUser("user-1")
+    rerender()
+    act(() => result.current.fields.setStatus("Teaching"))
+
+    mocks.user = fullUser("user-1")
+    rerender()
+
+    expect(result.current.fields.status).toBe("Teaching")
+  })
+
   it("compares the next edit with the account as it is when editing starts", async () => {
     const { result, rerender } = renderHook(() => useProfileForm())
     mocks.user = {

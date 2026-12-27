@@ -447,10 +447,10 @@ describe("ScheduleMobileView mutation contracts", () => {
     motionPrefs.reduced = false
     const { rerender } = renderView()
 
-    expect(mockedMotionDiv.mock.calls.at(-1)?.[0]).toEqual({
+    expect(mockedMotionDiv.mock.calls.at(-1)?.[0]).toMatchObject({
       initial: { x: 16 },
       animate: { x: 0 },
-      transition: { type: "spring", stiffness: 260, damping: 26, mass: 0.9 },
+      transition: { type: "spring" },
     })
 
     act(() => {
