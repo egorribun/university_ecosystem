@@ -45,24 +45,25 @@ _SURVIVED = 0
 # The PostgreSQL tests of the functions below, with their usual seconds (a module
 # fixture included, because every mutant process builds it again).
 _TEST_SECONDS = {
-    "tests/integration/test_login_lockout_postgres.py::test_sign_ins_of_one_account_take_turns_on_its_row": 20.0,
+    "tests/integration/test_chat_message_notifications_postgres.py::test_soft_delete_removes_every_recipient_entry_of_this_tenant_only": 1.9,
     "tests/integration/test_cli_migrate_passwords_postgres.py::test_global_inventory_denies_empty_and_hidden_rows_without_role_membership[empty]": 10.4,
     "tests/integration/test_cli_migrate_passwords_postgres.py::test_preflight_counts_active_bcrypt_rows_across_rls[empty]": 10.6,
     "tests/integration/test_dlq_retry_postgres.py::test_retry_completed_job_waits_for_worker_and_preserves_state": 1.2,
     "tests/integration/test_email_change_postgres.py::test_two_confirmations_of_one_link_change_the_address_once": 11.5,
     "tests/integration/test_login_lockout_postgres.py::test_queued_guesses_record_one_failure_and_answer_alike[source_lock-first]": 11.6,
+    "tests/integration/test_login_lockout_postgres.py::test_sign_ins_of_one_account_take_turns_on_its_row": 20.0,
     "tests/integration/test_membership_retry_postgres.py::test_removal_waits_for_sender_timestamp_without_deadlock": 1.1,
     "tests/integration/test_mfa_email_otp_postgres.py::test_postgres_baseline_two_connection_security_races": 13.0,
     "tests/integration/test_news_media_claim_postgres.py::test_two_concurrent_news_claims_serialize_on_one_asset": 8.1,
     "tests/integration/test_notification_outbox_postgres.py::test_scheduler_ticks_commit_one_campus_reminder_and_outbox": 5.6,
     "tests/integration/test_pgvector_startup_postgres.py::test_disabled_search_recovers_after_real_postgres_extension_error": 1.2,
-    "tests/integration/test_postgres_integration.py::test_user_create_and_retrieve_roundtrip": 2.0,
+    "tests/integration/test_pgvector_startup_postgres.py::test_enabled_search_fails_closed_on_real_postgres_extension_error": 1.2,
     "tests/integration/test_push_subscription_ownership_postgres.py::test_concurrent_claims_leave_the_row_bound_to_its_final_owner": 1.4,
     "tests/integration/test_quarantine_reservations_postgres.py::test_independent_workers_cannot_overbook_one_storage_scope": 5.2,
+    "tests/integration/test_quarantine_reservations_postgres.py::test_inventory_never_drops_a_charge_over_a_repeated_reservation_id": 5.1,
+    "tests/integration/test_quarantine_reservations_postgres.py::test_inventory_skips_an_object_that_is_already_charged": 5.1,
     "tests/integration/test_quarantine_reservations_postgres.py::test_pending_reservation_survives_absence_observation_and_late_put": 5.1,
     "tests/integration/test_receipt_lifecycle_postgres.py::test_message_deletion_does_not_release_unexpired_receipt[history]": 1.3,
-    "tests/integration/test_rls_messages.py::test_message_edit_event_handler_sets_membership_identity_before_forced_rls_read": 1.2,
-    "tests/integration/test_rls_messages.py::test_rls_allows_sender_to_read_own_message": 1.2,
     "tests/integration/test_schedule_conflicts_postgres.py::test_concurrent_creates_recheck_teacher_conflict_after_transaction_lock": 2.8,
     "tests/integration/test_schedule_conflicts_postgres.py::test_concurrent_updates_recheck_group_conflict_after_commit": 2.4,
     "tests/integration/test_schedule_teacher_account_postgres.py::test_a_teacher_of_another_tenant_is_neither_listed_nor_linked": 12.5,
@@ -80,10 +81,10 @@ _TEST_SECONDS = {
     "tests/test_partition_role_isolation_postgres.py::test_runtime_login_is_refused_before_partition_ddl_and_cannot_prune": 9.5,
     "tests/test_partition_role_isolation_postgres.py::test_strict_maintenance_surfaces_a_failed_creation_after_isolation": 9.6,
     "tests/test_runtime_grants_postgres.py::test_a_fresh_server_is_narrowed_without_a_second_bootstrap": 12.3,
-    "tests/test_schedule_optimizer_coverage.py::test_offset_schedule_persistence_cannot_hide_duplicate_conflicts": 1.1,
 }
 
-# mutmut function key -> the tests that execute its PostgreSQL code.
+# mutmut function key -> the tests that execute its PostgreSQL code in their call
+# phase (a kill is only counted for a failing call).
 # tests/test_mutmut_postgres_pass.py keeps every entry pointing at real code.
 _FUNCTION_TESTS: dict[str, tuple[str, ...]] = {
     "app.auth.mfa.challenge.x_get_challenge": (
@@ -111,21 +112,18 @@ _FUNCTION_TESTS: dict[str, tuple[str, ...]] = {
         "tests/integration/test_cli_migrate_passwords_postgres.py::test_preflight_counts_active_bcrypt_rows_across_rls[empty]",
     ),
     "app.core.db.listeners.x_set_pg_tenant_context": (
-        "tests/integration/test_rls_messages.py::test_rls_allows_sender_to_read_own_message",
-        "tests/test_schedule_optimizer_coverage.py::test_offset_schedule_persistence_cannot_hide_duplicate_conflicts",
+        "tests/integration/test_chat_message_notifications_postgres.py::test_soft_delete_removes_every_recipient_entry_of_this_tenant_only",
     ),
     "app.core.db.schema_drift.x__is_validated_not_null_check": (
         "tests/integration/test_schema_agreement_postgres.py::test_models_and_migrations_produce_the_same_schema",
     ),
     "app.core.lifespan.x__handle_schema_and_extensions": (
         "tests/integration/test_pgvector_startup_postgres.py::test_disabled_search_recovers_after_real_postgres_extension_error",
+        "tests/integration/test_pgvector_startup_postgres.py::test_enabled_search_fails_closed_on_real_postgres_extension_error",
     ),
     "app.management.weekly_cleanup.x__delete_orphaned_subscriptions": (
         "tests/integration/test_tenant_rls_postgres.py::test_weekly_cleanup_preserves_rls_hidden_subscriptions[normal-empty]",
         "tests/integration/test_tenant_rls_postgres.py::test_weekly_cleanup_schema_drift_rejects_before_stale_delete[missing-fk]",
-    ),
-    "app.repositories.base.x\u01c1ReadOnlyRepository\u01c1get": (
-        "tests/test_schedule_optimizer_coverage.py::test_offset_schedule_persistence_cannot_hide_duplicate_conflicts",
     ),
     "app.repositories.chat_repository.x\u01c1ChatRepository\u01c1_send_receipt_clock": (
         "tests/test_durable_replay_postgres.py::test_committed_send_replays_after_pending_state_loss[deleted]",
@@ -158,9 +156,6 @@ _FUNCTION_TESTS: dict[str, tuple[str, ...]] = {
     "app.services.content_media.x_delete_unreferenced_owned_event_image": (
         "tests/integration/test_tenant_rls_postgres.py::test_event_image_cleanup_retains_rls_hidden_legacy_reference",
     ),
-    "app.services.event_handlers.x__set_message_rls_identity": (
-        "tests/integration/test_rls_messages.py::test_message_edit_event_handler_sets_membership_identity_before_forced_rls_read",
-    ),
     "app.services.notifications.schedule_reminders.x__generate_schedule_reminders": (
         "tests/integration/test_notification_outbox_postgres.py::test_scheduler_ticks_commit_one_campus_reminder_and_outbox",
     ),
@@ -168,22 +163,22 @@ _FUNCTION_TESTS: dict[str, tuple[str, ...]] = {
         "tests/integration/test_notification_outbox_postgres.py::test_scheduler_ticks_commit_one_campus_reminder_and_outbox",
     ),
     "app.services.partition_manager.x__has_partition_ddl_authority": (
-        "tests/integration/test_postgres_integration.py::test_user_create_and_retrieve_roundtrip",
+        "tests/test_partition_role_isolation_postgres.py::test_maintenance_created_leaf_is_not_directly_writable_by_runtime",
     ),
     "app.services.partition_manager.x__isolate_audit_partitions": (
-        "tests/integration/test_postgres_integration.py::test_user_create_and_retrieve_roundtrip",
+        "tests/test_partition_role_isolation_postgres.py::test_maintenance_created_leaf_is_not_directly_writable_by_runtime",
     ),
     "app.services.partition_manager.x__prune_expired_partition": (
         "tests/test_partition_role_isolation_postgres.py::test_privileged_maintenance_prunes_an_expired_leaf",
     ),
     "app.services.partition_manager.x__role_exists": (
-        "tests/integration/test_postgres_integration.py::test_user_create_and_retrieve_roundtrip",
+        "tests/test_partition_role_isolation_postgres.py::test_maintenance_created_leaf_is_not_directly_writable_by_runtime",
     ),
     "app.services.partition_manager.x_ensure_partitions_exist": (
-        "tests/integration/test_postgres_integration.py::test_user_create_and_retrieve_roundtrip",
         "tests/test_partition_role_isolation_postgres.py::test_maintenance_created_leaf_is_not_directly_writable_by_runtime",
         "tests/test_partition_role_isolation_postgres.py::test_runtime_login_is_refused_before_partition_ddl_and_cannot_prune",
         "tests/test_partition_role_isolation_postgres.py::test_strict_maintenance_surfaces_a_failed_creation_after_isolation",
+        "tests/test_runtime_grants_postgres.py::test_a_fresh_server_is_narrowed_without_a_second_bootstrap",
     ),
     "app.services.push_topics.x_upsert_user_topics": (
         "tests/integration/test_push_subscription_ownership_postgres.py::test_concurrent_claims_leave_the_row_bound_to_its_final_owner",
@@ -194,8 +189,12 @@ _FUNCTION_TESTS: dict[str, tuple[str, ...]] = {
     "app.services.quarantine.x\u01c1QuarantineService\u01c1_mark_deleting_batch": (
         "tests/integration/test_quarantine_reservations_postgres.py::test_pending_reservation_survives_absence_observation_and_late_put",
     ),
+    "app.services.quarantine.x\u01c1QuarantineService\u01c1ensure_inventory_complete": (
+        "tests/integration/test_quarantine_reservations_postgres.py::test_inventory_never_drops_a_charge_over_a_repeated_reservation_id",
+        "tests/integration/test_quarantine_reservations_postgres.py::test_inventory_skips_an_object_that_is_already_charged",
+    ),
     "app.services.runtime_grants.x_lock_runtime_grants": (
-        "tests/integration/test_postgres_integration.py::test_user_create_and_retrieve_roundtrip",
+        "tests/test_partition_role_isolation_postgres.py::test_maintenance_created_leaf_is_not_directly_writable_by_runtime",
     ),
     "app.services.runtime_grants.x_narrow_runtime_grants": (
         "tests/test_runtime_grants_postgres.py::test_a_fresh_server_is_narrowed_without_a_second_bootstrap",
@@ -347,7 +346,8 @@ def prepare_databases(server_url: str) -> dict[str, str]:
     """Migrate the template and return the environment of the PostgreSQL run."""
     run_id = secrets.token_hex(6)
     template = f"test_mutmut_{run_id}_template"
-    parent = f"test_mutmut_{run_id}_parent"
+    # The one name shape a listed test accepts for a server it did not start.
+    parent = f"test_{secrets.token_hex(10)}"
     _execute(server_url, f'CREATE DATABASE "{template}"')
     _run_in_child(
         _migrate,
@@ -360,10 +360,13 @@ def prepare_databases(server_url: str) -> dict[str, str]:
         },
     )
     _execute(server_url, f'CREATE DATABASE "{parent}" TEMPLATE "{template}"')
+    parent_url = _database_url(server_url, parent, driver="postgresql+asyncpg")
     return {
         SERVER_URL_ENV: server_url,
         TEMPLATE_ENV: template,
-        "DATABASE_URL": _database_url(server_url, parent, driver="postgresql+asyncpg"),
+        "DATABASE_URL": parent_url,
+        # Tests that would otherwise start a server of their own use this one.
+        "MIGRATION_ROUNDTRIP_DATABASE_URL": parent_url,
         "RUN_INTEGRATION_TESTS": "1",
         # Several of the listed tests refuse to run unless pytest-timeout is
         # told not to look for a debugger.

@@ -4,15 +4,20 @@ from __future__ import annotations
 
 import ast
 import json
+import math
+import re
 import secrets
 import sys
+import tomllib
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
 import pytest
+import yaml
 
 from scripts import mutmut_postgres_pass as pg
+from tests.integration.owned_postgres import _LoopbackMigrationPostgres
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 _PASSWORD = secrets.token_hex(8)
@@ -65,26 +70,139 @@ def _functions(path: Path) -> set[tuple[str, str]]:
     return found
 
 
+_LISTED_SECONDS = dict(pg._TEST_SECONDS)
+_LISTED_FUNCTIONS = dict(pg._FUNCTION_TESTS)
+_LISTED_TESTS = dict(pg.POSTGRES_TESTS)
+
+
+def _is_env_database_url_read(node: ast.AST) -> bool:
+    for child in ast.walk(node):
+        if (
+            isinstance(child, ast.Call)
+            and isinstance(child.func, ast.Attribute)
+            and child.func.attr in {"getenv", "get"}
+            and child.args
+            and isinstance(child.args[0], ast.Constant)
+            and child.args[0].value == "DATABASE_URL"
+        ):
+            return True
+        if (
+            isinstance(child, ast.Subscript)
+            and isinstance(child.slice, ast.Constant)
+            and child.slice.value == "DATABASE_URL"
+        ):
+            return True
+    return False
+
+
 def test_every_listed_entry_names_real_code_and_real_tests() -> None:
     """A rename would leave its function without a PostgreSQL opinion."""
+    assert _LISTED_SECONDS
+    assert _LISTED_FUNCTIONS
     assert _LISTED_TESTS
-    for key, tests in _LISTED_TESTS.items():
+    assert list(_LISTED_SECONDS) == sorted(_LISTED_SECONDS)
+    assert list(_LISTED_FUNCTIONS) == sorted(_LISTED_FUNCTIONS)
+    assert set(_LISTED_SECONDS) == {
+        test for tests in _LISTED_FUNCTIONS.values() for test in tests
+    }
+    for test_id, seconds in _LISTED_SECONDS.items():
+        assert isinstance(seconds, int | float) and not isinstance(seconds, bool), (
+            test_id
+        )
+        assert math.isfinite(seconds) and seconds > 0, test_id
+
+    pyproject = tomllib.loads(
+        (PROJECT_ROOT / "pyproject.toml").read_text(encoding="utf-8")
+    )
+    ignored_paths = {
+        arg.removeprefix("--ignore=")
+        for arg in pyproject["tool"]["mutmut"]["pytest_add_cli_args"]
+        if arg.startswith("--ignore=")
+    }
+
+    for key, tests in _LISTED_FUNCTIONS.items():
+        assert tests, key
+        assert list(tests) == sorted(tests), key
+        assert len(tests) == len(set(tests)), key
+        assert key.startswith("app."), key
+        assert "__init__." not in key, key
         module, _, mangled = key.rpartition(".")
+        assert mangled.startswith(("x_", "x\u01c1")), key
         relative = Path(*module.split("."))
         source = (PROJECT_ROOT / relative).with_suffix(".py")
         if not source.is_file():
             source = PROJECT_ROOT / relative / "__init__.py"
         owner, name = "", mangled.removeprefix("x_")
         if mangled.startswith("x\u01c1"):
-            _, owner, name = mangled.split("\u01c1")
+            parts = mangled.split("\u01c1")
+            assert len(parts) == 3 and all(parts[1:]), key
+            _, owner, name = parts
         assert (owner, name) in _functions(source), key
         for node in tests:
-            file_name, _, test_name = node.partition("::")
-            defined = {name for _, name in _functions(PROJECT_ROOT / file_name)}
-            assert test_name.partition("[")[0] in defined, node
+            assert "::" in node, node
+            file_name, _, rest = node.partition("::")
+            assert file_name not in ignored_paths, node
+            test_path = PROJECT_ROOT / file_name
+            assert test_path.is_file(), node
+            if "::" in rest:
+                class_name, _, test_name = rest.partition("::")
+            else:
+                class_name, test_name = "", rest
+            assert (class_name, test_name.partition("[")[0]) in _functions(test_path), (
+                node
+            )
 
 
-_LISTED_TESTS = dict(pg.POSTGRES_TESTS)
+def test_listed_tests_do_not_freeze_database_url_at_import_time() -> None:
+    """Workers rebind DATABASE_URL after parent import; frozen URLs hit parent DB."""
+    offenders: list[tuple[str, str]] = []
+    for file_name in sorted({test.partition("::")[0] for test in _LISTED_SECONDS}):
+        tree = ast.parse((PROJECT_ROOT / file_name).read_text(encoding="utf-8"))
+        frozen_names: set[str] = set()
+        for statement in tree.body:
+            if isinstance(statement, ast.Assign) and _is_env_database_url_read(
+                statement.value
+            ):
+                for target in statement.targets:
+                    if isinstance(target, ast.Name):
+                        frozen_names.add(target.id)
+            elif (
+                isinstance(statement, ast.AnnAssign)
+                and statement.value is not None
+                and isinstance(statement.target, ast.Name)
+                and _is_env_database_url_read(statement.value)
+            ):
+                frozen_names.add(statement.target.id)
+        if not frozen_names:
+            continue
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.Call):
+                continue
+            callee = (
+                node.func.attr
+                if isinstance(node.func, ast.Attribute)
+                else node.func.id
+                if isinstance(node.func, ast.Name)
+                else ""
+            )
+            if callee not in {"create_async_engine", "create_engine", "urlparse"}:
+                continue
+            used = {
+                child.id
+                for arg in (*node.args, *(kw.value for kw in node.keywords))
+                for child in ast.walk(arg)
+                if isinstance(child, ast.Name) and child.id in frozen_names
+            }
+            if used:
+                offenders.append((file_name, f"{callee}({sorted(used)})"))
+    assert offenders == []
+
+
+def test_postgres_image_matches_compose_pin() -> None:
+    compose = yaml.safe_load(
+        (PROJECT_ROOT / "docker-compose.test.yml").read_text(encoding="utf-8")
+    )
+    assert pg.POSTGRES_IMAGE == compose["services"]["postgres"]["image"]
 
 
 @pytest.mark.parametrize(
@@ -325,6 +443,7 @@ def test_the_template_is_migrated_and_the_run_gets_a_copy(
 
     template = environment[pg.TEMPLATE_ENV]
     parent = environment["DATABASE_URL"].rpartition("/")[2]
+    assert re.fullmatch(r"test_[0-9a-f]{20}", parent) is not None
     assert statements == [
         f'CREATE DATABASE "{template}"',
         f'CREATE DATABASE "{parent}" TEMPLATE "{template}"',
@@ -332,6 +451,17 @@ def test_the_template_is_migrated_and_the_run_gets_a_copy(
     run, migration_environment = migrations[0]
     assert run is pg._migrate
     assert migration_environment["DATABASE_URL"].endswith(f"/{template}")
+    assert migration_environment["ENVIRONMENT"] == "testing"
+    assert bool(migration_environment["SECRET_KEY"])
+    assert (
+        environment["MIGRATION_ROUNDTRIP_DATABASE_URL"] == environment["DATABASE_URL"]
+    )
+    assert (
+        _LoopbackMigrationPostgres(
+            environment["MIGRATION_ROUNDTRIP_DATABASE_URL"]
+        ).get_connection_url(driver="asyncpg")
+        == environment["DATABASE_URL"]
+    )
     assert environment["RUN_INTEGRATION_TESTS"] == "1"
     assert environment["PYTEST_ADDOPTS"] == "--timeout-disable-debugger-detection"
     assert environment["UNIVERSITY_ECOSYSTEM_PYTEST_ALLOW_DATABASE_RESET"] == "1"
@@ -423,7 +553,7 @@ def test_the_pass_keeps_its_kills_and_leaves_the_rest_as_survivors(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     names = [_KILLED_NAME, _SURVIVOR_NAME, _UNREACHED_NAME]
-    data = _Data(names)
+    data = _Data([*names, _OTHER_NAME])
     confirm, runs = _arrange_pass(monkeypatch, tmp_path, data)
     report = tmp_path / "confirmation.json"
 
@@ -440,6 +570,7 @@ def test_the_pass_keeps_its_kills_and_leaves_the_rest_as_survivors(
         _KILLED_NAME: 1,
         _SURVIVOR_NAME: 0,
         _UNREACHED_NAME: 0,
+        _OTHER_NAME: 0,
     }
     assert data.saved == 1
     asked, seconds, stats = runs[0]
