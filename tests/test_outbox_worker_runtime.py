@@ -45,10 +45,10 @@ def make_stored_event(
 
 
 @pytest.fixture
-def worker() -> OutboxWorker:
+def worker(monkeypatch) -> OutboxWorker:
     worker = OutboxWorker(poll_interval=0.01, batch_size=5, max_retries=3)
     # The tests below drive one loop; the push loop has tests of its own.
-    worker._push_loop = AsyncMock()  # type: ignore[method-assign]
+    monkeypatch.setattr(worker, "_push_loop", AsyncMock())
     return worker
 
 
