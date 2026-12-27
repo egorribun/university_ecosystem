@@ -142,7 +142,6 @@ def test_readme_access_point_ports_match_full_compose_bindings() -> None:
         ("ws-hub", "8081", "/ws"),
         ("grafana", "3000", ""),
         ("prometheus", "9090", ""),
-        ("pyroscope", "4040", ""),
     ):
         mappings = [str(port).split(":") for port in services[service]["ports"]]
         host_ports = [parts[-2] for parts in mappings if parts[-1] == target_port]

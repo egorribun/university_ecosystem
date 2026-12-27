@@ -403,8 +403,8 @@ Core-режим использует тот же проверенный Compose-
 хранилище SeaweedFS, SpiceDB, flagd, backend, frontend, gateway, ws-hub, workers и Caddy.
 Обработка файлов и зависящие от Temporal сценарии вложений намеренно недоступны:
 `file-processor` исключён из core-топологии. Он останавливает уже работающие контейнеры поиска, Temporal и observability
-(`redis-exporter`, Elasticsearch, Grafana, Prometheus, Tempo, Loki, Alloy,
-Pyroscope и их probe-контейнеры) без удаления образов или именованных томов,
+(`redis-exporter`, Elasticsearch, Grafana, Prometheus, Tempo, Loki, Alloy
+и их probe-контейнеры) без удаления образов или именованных томов,
 поэтому возврат к полному режиму безопасен. Health-check и Prometheus target
 проверки для намеренно не запущенных сервисов не выполняются. Core-режим
 предназначен только для локального resource-constrained запуска и не изменяет

@@ -18,7 +18,7 @@ from unittest.mock import Mock
 import pytest
 
 from app import worker
-from app.core import profiling, uvloop_setup
+from app.core import uvloop_setup
 from app.deps.cache import BaseCache
 
 pytestmark = pytest.mark.filterwarnings(
@@ -39,7 +39,6 @@ def test_runtime_entrypoints_are_part_of_the_coverage_universe() -> None:
             "app/worker.py",
             "app/__main__.py",
             "app/core/uvloop_setup.py",
-            "app/core/profiling.py",
         }
     )
 
@@ -249,79 +248,3 @@ def test_get_loop_implementation_falls_back_when_policy_lookup_fails(
     )
 
     assert uvloop_setup.get_loop_implementation() == "unknown"
-
-
-def test_pyroscope_profiler_uses_explicit_server_address() -> None:
-    profiler = profiling.PyroscopeProfiler(server_address="http://profile:4040")
-
-    assert profiler.server_address == "http://profile:4040"
-
-
-def test_pyroscope_profiler_uses_default_server_address(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.delenv("PYROSCOPE_SERVER_ADDRESS", raising=False)
-
-    profiler = profiling.PyroscopeProfiler()
-
-    assert profiler.server_address == "http://pyroscope:4040"
-
-
-def test_pyroscope_configure_falls_back_when_optional_sdk_is_missing(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    warning = Mock()
-    monkeypatch.setitem(sys.modules, "pyroscope", None)
-    monkeypatch.setattr(profiling._logger, "warning", warning)
-
-    profiling.PyroscopeProfiler().configure()
-
-    warning.assert_called_once()
-
-
-def test_pyroscope_configure_contains_sdk_initialization_failures(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    error = RuntimeError("collector unavailable")
-    configure = Mock(side_effect=error)
-    log_error = Mock()
-    monkeypatch.setitem(
-        sys.modules,
-        "pyroscope",
-        SimpleNamespace(configure=configure),
-    )
-    monkeypatch.setattr(profiling._logger, "error", log_error)
-
-    profiling.PyroscopeProfiler().configure()
-
-    log_error.assert_called_once_with("Failed to initialize Pyroscope: %s", error)
-
-
-def test_noop_profiler_records_disabled_state(monkeypatch: pytest.MonkeyPatch) -> None:
-    debug = Mock()
-    monkeypatch.setattr(profiling._logger, "debug", debug)
-
-    profiling.NoOpProfiler().configure()
-
-    debug.assert_called_once_with("Profiling is disabled (NoOpProfiler active).")
-
-
-@pytest.mark.parametrize("value", [None, "false", "1"])
-def test_get_profiler_defaults_to_noop(
-    monkeypatch: pytest.MonkeyPatch,
-    value: str | None,
-) -> None:
-    if value is None:
-        monkeypatch.delenv("ENABLE_PROFILING", raising=False)
-    else:
-        monkeypatch.setenv("ENABLE_PROFILING", value)
-
-    assert isinstance(profiling.get_profiler(), profiling.NoOpProfiler)
-
-
-def test_get_profiler_enables_pyroscope_case_insensitively(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setenv("ENABLE_PROFILING", "TRUE")
-
-    assert isinstance(profiling.get_profiler(), profiling.PyroscopeProfiler)

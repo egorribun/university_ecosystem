@@ -93,21 +93,8 @@ def has_local_access_point_bindings(document: str, compose: str) -> bool:
         ("ws://localhost:8083/ws", "127.0.0.1:8083:8081"),
         ("localhost:3000", "127.0.0.1:3000:3000"),
         ("localhost:9090", "127.0.0.1:9090:9090"),
-        ("localhost:4040", "127.0.0.1:4040:4040"),
     )
     return all(url in document and binding in compose for url, binding in mappings)
-
-
-def has_current_pyroscope_version(document: str, compose: str) -> bool:
-    image = re.search(r"grafana/pyroscope:([^@\s]+)@sha256:", compose)
-    return (
-        image is not None
-        and image.group(1) == "2.3.1"
-        and "Pyroscope 2.3.1" in document
-        and "grafana/pyroscope:2.3.1" in document
-        and "Pyroscope 1.19" not in document
-        and "grafana/pyroscope:1.19.1" not in document
-    )
 
 
 FRONT_DOOR_DOC_CLAIM = (
@@ -362,17 +349,11 @@ class DocsSourceAlignmentTests(unittest.TestCase):
         self.assertTrue(has_local_access_point_bindings(readme_ru, compose))
         self.assertIn("./infrastructure/Caddyfile:/etc/caddy/Caddyfile:ro", compose)
         self.assertIn("reverse_proxy frontend:3000", caddy)
-        self.assertTrue(has_current_pyroscope_version(readme, compose))
-        self.assertTrue(has_current_pyroscope_version(readme_ru, compose))
 
         wrong_port_mutant = readme.replace("localhost:8080", "localhost:8082")
         self.assertFalse(has_local_access_point_bindings(wrong_port_mutant, compose))
         local_exception_mutant = deploy_en.replace("must use HTTPS", "may use HTTP")
         self.assertFalse(has_local_https_scope(local_exception_mutant, caddy, compose))
-        old_pyroscope_mutant = readme.replace(
-            "grafana/pyroscope:2.3.1", "grafana/pyroscope:1.19.1"
-        )
-        self.assertFalse(has_current_pyroscope_version(old_pyroscope_mutant, compose))
 
     def test_documented_image_tags_match_current_digest_pinned_dockerfiles(
         self,

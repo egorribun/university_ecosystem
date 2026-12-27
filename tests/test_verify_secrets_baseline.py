@@ -73615,7 +73615,19 @@ def test_k8sleft_removes_one_ignore_pattern_only() -> None:
 _SLIM_CI = ".github/workflows/ci.yml"
 _SLIM_PRECOMMIT = ".pre-commit-config.yaml"
 _SLIM_CONFIGURATION = "CONFIGURATION.md"
+_SLIM_README = "README.md"
 _SLIM_VALUES = "charts/university-ecosystem/values.yaml"
+_SLIM_COMPOSE_FULL = "docker-compose.full.yml"
+_SLIM_COMPOSE = "docker-compose.yml"
+_SLIM_QUALITY_SECURITY_FALSE_POSITIVE_DISPOSITIONS_JSON = (
+    "quality/security-false-positive-dispositions.json"
+)
+_SLIM_QUALITY_SEMGREP_DISPOSITIONS_JSON = "quality/semgrep-dispositions.json"
+_SLIM_SCRIPTS_LIVE_STAND_PY = "scripts/live_stand.py"
+_SLIM_START_DOCKER_PS1 = "start-docker.ps1"
+_SLIM_TESTS_TEST_DOCKER_STARTUP_CONTRACTS_PY = "tests/test_docker_startup_contracts.py"
+_SLIM_TESTS_TEST_LIVE_NATS_TRANSPORT_PY = "tests/test_live_nats_transport.py"
+_SLIM_TESTS_TEST_LIVE_STAND_PY = "tests/test_live_stand.py"
 # path -> (exact predecessor digest, exact current digest)
 _SLIM_PINS = {
     _SLIM_CI: (
@@ -73644,8 +73656,18 @@ _SLIM_PINS = {
             " 43 7f 1d 92 e2 02 20 b1 4b 86 85 09 01 a2 f8 04"
         ),
         bytes.fromhex(
-            "f9 83 d4 a3 5b 1d a4 e2 b3 b9 95 34 cf 72 15 e6"
-            " 2d 89 67 83 32 33 3d 9f d1 ce 74 f3 66 9d ed 96"
+            "76 87 c7 92 36 6d 85 c1 bc 97 96 b2 03 ce 31 08"
+            " 3a 26 2d 23 56 bd 83 b3 fb 2f 68 41 84 61 ff ac"
+        ),
+    ),
+    _SLIM_README: (
+        bytes.fromhex(
+            "f4 bc e2 fb 5b 31 68 ab f9 26 21 40 f0 5e cc dd"
+            " 11 13 f6 fe 94 d4 ed 40 9c f9 c6 9e ba b4 8c d4"
+        ),
+        bytes.fromhex(
+            "8a 0e 63 fd 2b c4 a3 69 cf 32 e3 e0 34 ef ca 7c"
+            " 66 d8 8b 1a 75 6a 94 24 37 e7 8a 9b d3 d2 3a ab"
         ),
     ),
     _SLIM_VALUES: (
@@ -73656,6 +73678,96 @@ _SLIM_PINS = {
         bytes.fromhex(
             "9b a3 ef 42 fd eb 1f cc b0 e4 e8 d1 80 2c e2 3f"
             " 18 05 3e 98 07 b9 cf 40 c0 6a 21 78 c3 ca 29 88"
+        ),
+    ),
+    _SLIM_COMPOSE_FULL: (
+        bytes.fromhex(
+            "64 13 da fe a0 6b b8 5a 1f 08 3c 8f 13 4b 50 eb"
+            " b8 07 dd 94 b0 78 47 21 9e ce 2d e1 6a 48 ff 3b"
+        ),
+        bytes.fromhex(
+            "01 2c 49 a3 0c 20 ec ba 0a 4a d3 a8 7c ba 0d 9c"
+            " cb f7 25 51 d3 31 8b 7a 72 bd 05 d5 0a ae 3d 59"
+        ),
+    ),
+    _SLIM_COMPOSE: (
+        bytes.fromhex(
+            "7a 70 f7 23 67 1e 95 d1 26 72 69 c5 29 1f 82 b5"
+            " e0 e9 11 c1 4d c6 97 fd fc 08 4d c1 ce d9 7a 00"
+        ),
+        bytes.fromhex(
+            "49 99 3f b6 db 78 ea 94 97 7e fd 65 9c d4 2f c3"
+            " 23 ce cf b9 88 cd bb a5 66 13 27 67 c4 22 92 4c"
+        ),
+    ),
+    _SLIM_QUALITY_SECURITY_FALSE_POSITIVE_DISPOSITIONS_JSON: (
+        bytes.fromhex(
+            "56 0b bf 19 2c be 73 ec 15 8a ed 21 ad bd 31 a1"
+            " 0a 91 73 1c 62 dc 82 70 5e 75 a7 4a 3c 3e 22 6e"
+        ),
+        bytes.fromhex(
+            "c4 b2 33 48 56 be cb 1e 5d 95 b1 ad 5f 36 e7 04"
+            " 8e f3 28 7c a1 3e 18 50 d5 ad 49 80 05 f5 bd e3"
+        ),
+    ),
+    _SLIM_QUALITY_SEMGREP_DISPOSITIONS_JSON: (
+        bytes.fromhex(
+            "c2 ec a1 2d 8c 15 54 ee d5 9d da 5a 59 64 ca 7c"
+            " 99 25 4a 1b f9 3e 22 31 64 5b 84 e4 ab ae c6 50"
+        ),
+        bytes.fromhex(
+            "05 64 8d 7e b9 e4 cf cd 9b c4 78 5f 6d c5 c2 2e"
+            " fa 44 b1 d1 99 d1 86 84 96 59 2c 04 eb 83 5d d1"
+        ),
+    ),
+    _SLIM_SCRIPTS_LIVE_STAND_PY: (
+        bytes.fromhex(
+            "95 62 69 6e 66 41 c1 d1 af e8 cf 1f a9 2e dd 85"
+            " ab e4 0e eb 23 9b 42 e6 68 17 aa 50 23 77 b7 33"
+        ),
+        bytes.fromhex(
+            "9f 6b d6 d4 66 ab 59 d4 3e af 28 2c 2d 97 6d ea"
+            " 48 2d f0 b1 8b 88 e2 cb a7 f4 0d 3c 55 86 c5 1d"
+        ),
+    ),
+    _SLIM_START_DOCKER_PS1: (
+        bytes.fromhex(
+            "0a e7 2e 7f 3e 5a f1 2b 6f 41 3a db 3e 4a 21 bf"
+            " 3b 09 5e 5a 80 e7 a0 cd 3a 71 53 c4 55 ec 45 e8"
+        ),
+        bytes.fromhex(
+            "3d 1b 83 be 0d 87 86 6a 60 ff 7d 1b 27 b1 b2 02"
+            " ae 65 2f 75 95 32 7e 2e 4f 47 f0 2d 7e f8 92 36"
+        ),
+    ),
+    _SLIM_TESTS_TEST_DOCKER_STARTUP_CONTRACTS_PY: (
+        bytes.fromhex(
+            "7c 0d 03 a7 3e f2 a1 2f 3a 7d 96 41 49 2e 92 f9"
+            " dc 38 bc 4d eb 5a ae 5e e3 87 ad a4 57 cd a3 3d"
+        ),
+        bytes.fromhex(
+            "e4 37 cc b9 5a 60 b6 09 8d af 51 65 9d 2f 19 cb"
+            " b0 7b 39 0d a5 ec b6 5a ac e7 c2 ec d8 51 58 13"
+        ),
+    ),
+    _SLIM_TESTS_TEST_LIVE_NATS_TRANSPORT_PY: (
+        bytes.fromhex(
+            "f4 ea e0 04 18 d4 16 01 d9 c3 69 f3 51 01 b8 e4"
+            " b8 d1 94 bc 94 5b 7c 14 46 1a f3 8b 87 52 2a b4"
+        ),
+        bytes.fromhex(
+            "a5 27 25 53 62 1a b5 b6 32 79 e7 e8 09 6f b9 f2"
+            " dc 59 48 a5 61 f5 55 fb 23 c3 10 16 3d 7e 97 7e"
+        ),
+    ),
+    _SLIM_TESTS_TEST_LIVE_STAND_PY: (
+        bytes.fromhex(
+            "a2 d3 a2 3a 7d 63 a9 aa b9 47 4e 69 cc 91 45 df"
+            " 5a a4 c9 5e df fe 8e d8 6f 14 25 81 fe 8a 14 bd"
+        ),
+        bytes.fromhex(
+            "26 99 e8 8b 91 d4 34 c8 a5 f6 52 b9 2b a7 85 d9"
+            " 61 55 8a fb 7d d0 ad 99 dd f0 64 e3 e1 91 f5 cc"
         ),
     ),
 }
@@ -73679,17 +73791,44 @@ _SLIM_HUNKS = {
         " 09 8a c7 d0 59 6b bf 62 36 35 70"
     ),
     _SLIM_CONFIGURATION: bytes.fromhex(
-        "78 da 65 50 c1 4e c2 40 10 fd 95 09 27 4d 68 c1 98 68 d4 13 d0 9e 50 9b a0"
-        " 44 93 a6 69 97 ee 14 56 cb cc 66 76 57 3c f0 f1 6e 11 4f de e6 bd 99 bc f7"
-        " e6 95 e5 d5 dd cd 78 3a 2e 47 47 68 f2 a7 79 9e 65 79 56 2f b2 45 5d ac 5f"
-        " e7 c5 7b fd 56 ac 96 f9 aa ce 9f 67 f3 c7 3c 6b e0 08 6b 72 c1 5a 16 8f 7a"
-        " a2 b1 43 11 d4 29 2c 11 2d 34 9d ea 1d 36 f7 d0 78 09 d8 80 71 20 f8 81 6d"
-        " 3c 85 0d 76 2c 08 ce 2b f1 c1 46 de 71 90 16 1d a8 c8 b2 45 1a 54 d6 0e c1"
-        " ef 10 2c f7 bd a1 2d 70 f0 1b fe 86 03 cb 27 4a 0a 2f 5e 91 56 3d 13 42 8c"
-        " 38 c8 47 3f fe e7 d1 32 51 24 4e 02 02 56 f8 cb 38 c3 14 f1 c3 80 74 88 3b"
-        " 26 30 e4 71 2b ea 34 0b ee 95 21 07 7f 0f 41 20 8d 02 e5 2c 5b 25 d3 eb db"
-        " ea 42 73 eb 26 4a cb e4 cc 24 ad 6e 93 df 78 89 17 45 6e 68 24 e1 03 a1 b8"
-        " 9d b1 e9 5e 5f a6 b1 ac 73 23 70 1c 55 55 f5 03 8b 60 80 dd"
+        "78 da 65 92 61 6f da 30 10 86 ff ca a9 9f 5a 89 24 ac eb 36 8d 7e 02 92 4d"
+        " 55 59 83 92 d1 6d 42 28 31 f1 51 bc a5 b6 75 76 a0 48 fc f8 9d a1 50 4d fb"
+        " 16 df 39 f7 3e 7e ec f9 fc dd e7 8f bd 7e 6f 7e b1 87 3a fb 36 ca d2 34 4b"
+        " ab 71 3a ae f2 d9 f7 51 fe b3 fa 91 17 f7 59 51 65 0f c3 d1 24 4b 6b d8 c3"
+        " 4c bb ce 5a 43 1e 65 22 71 85 44 28 63 b8 47 b4 50 af 44 eb b0 1e 40 ed a9"
+        " c3 1a 94 03 c2 df d8 f0 56 58 e2 ca 10 82 f3 82 7c 67 b9 ee 4c 47 0d 3a 10"
+        " 5c 35 16 75 98 32 73 08 7e 8d 60 4d db 2a fd 04 a6 f3 4b f3 02 5b 43 7f 90"
+        " 62 28 bd d0 52 b4 46 23 30 62 18 cf 79 e6 bf 8c c6 68 cd 85 c3 00 02 4b 66"
+        " a3 9c 32 9a d7 b7 61 25 3b ee 19 0d 4a 7b 7c 22 71 f8 26 7c 16 4a 3b 38 1d"
+        " 08 3a 2d 91 60 3e 4c 8b a8 ff fe d3 e2 52 9a c6 25 42 52 f2 5a 89 1a d9 44"
+        " 47 bc c8 93 d0 2e 18 89 cc 56 23 b9 b5 b2 f1 b3 bc 8a 59 d6 ab 11 d8 5f 2c"
+        " 16 bd f9 87 eb eb b3 eb 83 d0 6a 5a e4 5f ee 26 77 0f 5f 83 d9 12 5b c6 76"
+        " 07 03 d3 1d 19 d7 b0 97 40 bc 52 2d c3 6c d7 a8 4f 66 2f 1b e1 30 62 62 d4"
+        " 4e 79 b5 c1 ab 5b 10 7a 07 86 ff 25 d8 88 b6 43 e8 1c 1e 67 69 13 19 7b 9e"
+        " 13 43 81 42 f2 e9 a1 16 d6 26 0d 1b 4b 8e 3d 16 14 db 5d fd 2f 77 2f d0 4e"
+        " 7f 15 79 39 ce a7 59 55 66 c5 23 bf 87 61 9a 16 59 59 06 ea 37 52 87 b4 e1"
+        " f4 59 31 09 d9 f2 08 7c 1e 1d ae 0b b5 58 b6 dc e1 6b 64 2a c0 17 db aa 46"
+        " 79 10 52 f2 83 70 61 8b 15 ce 85 a7 c0 a9 6b ef ed 20 49 ec 29 60 70 d3 bf"
+        " e9 1f 5d 2e fe 02 8a ce f3 89"
+    ),
+    _SLIM_README: bytes.fromhex(
+        "78 da 6d 52 5d 6b db 30 14 fd 2b 97 3c 8c 58 93 13 39 f6 68 e2 42 a1 b4 dd"
+        " 3a e8 68 a0 dd 93 63 a8 6c 29 8e a8 6c 79 b2 54 c8 c8 8f 9f 22 e7 c3 ed ea"
+        " 07 83 b9 e7 9c 7b ce f1 cd b2 24 c6 11 ce 46 21 ac 2c 9b c7 cc bd cb 92 02"
+        " 42 df ad 94 e1 53 cb 4b a3 6d 0d 8f 45 c7 f5 1b 2d 84 14 66 8b 90 03 cf 48"
+        " 14 c3 5d c3 42 a3 42 de 30 60 a2 33 5a 14 d6 70 06 46 d3 52 34 15 8c 11 7a"
+        " 7c be 7b 80 af f0 cc eb 56 21 14 60 a8 b9 83 95 dd 7e b6 d4 ca 7d 6d b8 ed"
+        " fc a4 d5 6a ed f4 7b de 72 ab 55 57 aa 96 fb 11 75 0b 4a de 38 5d 29 fe ba"
+        " 05 52 55 5e e1 87 a6 6b da 50 78 50 af c2 6d b9 96 52 39 77 c1 64 94 e7 38"
+        " 8b a2 05 26 2e 1a 1c 9e 93 64 b6 1a 9d c2 b2 d9 b7 f3 00 c6 37 aa 31 a2 b1"
+        " ca 76 b0 3c da 09 56 a3 bc 17 4c e6 27 41 9f 2b 0c af ce 64 0f 99 45 c4 d7"
+        " b9 73 0d 7e ec 6c e7 49 b8 ef 02 c3 39 3d 1e 38 98 4d e2 49 84 df 05 72 c4"
+        " db ff cb 3d 35 39 2c ee cb be 19 a0 55 a5 79 45 8d 50 8d e3 fe ac 5b c9 6b"
+        " 57 1e 67 97 b0 d6 bc db 84 4f f7 d7 c0 df 04 e3 4d c9 41 f3 3f 56 68 27 bc"
+        " eb 13 c4 c9 e1 20 3e 24 80 7b 5b 20 94 42 76 28 3d 1f 6f 8c 69 d3 e9 54 aa"
+        " 92 ca 8d ea 4c 1a 13 42 02 77 1b 84 14 17 90 9d 03 7e 02 5d 90 c5 10 7a cc"
+        " ff 09 32 21 09 09 7a 6b f3 c4 f7 bf b7 36 b8 8f 14 06 7f ed 66 f9 7b fa 8b"
+        " d7 4a 6f 87 f7 f4 52 f5 9e a7 ed 91 96 fa a2 5f fc a9 e4 ff 00 3e a7 fb 6f"
     ),
     _SLIM_VALUES: bytes.fromhex(
         "78 da 8b 8e 36 33 35 d7 31 d4 89 56 52 00 02 65 85 a0 d4 c2 d2 cc a2 d4 14"
@@ -73697,6 +73836,128 @@ _SLIM_HUNKS = {
         " a4 fc 0a 85 a2 d4 e4 fc b2 d4 a2 4a 85 f2 c4 92 d4 a2 dc c4 a2 6c 6b 85 bc"
         " 7c 05 67 17 67 85 e2 9c fc 92 62 85 bc d4 d4 94 d4 14 3d a5 d8 d8 58 00 a5"
         " d3 1f 57"
+    ),
+    _SLIM_COMPOSE_FULL: bytes.fromhex(
+        "78 da 75 52 d1 8e ab 20 10 fd 15 e2 b3 ba 42 b1 28 c9 26 f7 07 ee 17 d8 66"
+        " 33 ca 6c 4b 56 c1 00 76 d3 bf 5f da 92 da f6 ee c5 84 98 39 73 66 ce 19 a6"
+        " eb 28 af ab bc ca bb 8c 5c cf 7c 76 d6 0f 76 46 99 e5 29 44 c8 60 8d d2 41"
+        " 5b 23 89 47 77 d2 03 7e f8 00 2e a0 ca f6 fb bc a3 5b d1 a6 12 ff d0 f5 04"
+        " 07 94 e4 e0 e0 13 0c bc ad 38 2b 37 25 fd e3 8f c0 ea ad 6c b6 d0 22 0a ce"
+        " 1b de 08 5e b5 08 aa 01 05 a2 11 4d ab 50 f4 a2 e9 c5 a6 15 94 f6 2d eb 6b"
+        " 25 18 e3 40 a1 e6 d0 7f 6e 10 7b 96 9a 0d 76 9a c0 28 49 ba 5d 56 80 1b 8e"
+        " 3a e0 10 16 87 a5 0f d6 45 21 ef 27 ba cb 72 12 d1 6f 17 b1 62 86 70 7c d7"
+        " e6 80 3e a0 4b c8 5d a2 ea 4b 05 01 6e 49 6f 97 df 5d b6 4f 9d 66 eb 82 5f"
+        " 47 54 44 22 65 a2 ac e2 47 25 af 78 75 bd 76 59 ca 38 d9 71 99 f0 89 70 6f"
+        " 53 5c 2a cb 6b fd 5f e1 68 6a 86 21 ea 7f 48 5c 83 bf 52 26 0c 70 71 fc 58"
+        " 7b 0d 26 8a c2 79 b4 e7 55 92 43 6f 17 37 3c aa 24 64 d4 93 0e 4f 91 38 e5"
+        " 79 f1 32 1a ae 4a 56 df 1d de ce 84 93 75 67 49 6a ca fe 26 c0 60 f8 b6 ee"
+        " eb c9 bb 36 71 dc 06 c6 47 f1 4b 3f ea 21 05 a2 94 cb 7a 49 b2 98 11 bd 2f"
+        " a2 ec 39 be 47 44 6f fb 26 36 cd eb be dd 9c 5e f9 ff 1d dd 0b fa 32 a5 58"
+        " 7a ff 03 cf ad e7 56"
+    ),
+    _SLIM_COMPOSE: bytes.fromhex(
+        "78 da 55 51 5d 8f db 20 10 fc 2b 2b f7 35 f1 01 c1 87 6d e9 a4 7e bc f4 a5"
+        " d2 49 a7 3e c5 51 b5 c6 9b 18 15 83 05 38 d7 fc fb 72 3d 5f 92 82 84 96 99"
+        " dd d9 59 d8 ef 39 ab d9 86 6d f6 05 c0 7c 09 3e 6a 3f 53 5b 6c f2 15 c0 4c"
+        " 78 a2 16 4e 01 8f e8 f0 e1 c6 8b 72 57 f2 cf 71 44 51 3d b6 f5 23 36 44 4a"
+        " ca 5a d6 4a b2 86 70 a8 71 40 55 ab ba 19 48 f5 aa ee d5 ae 51 9c f7 8d e8"
+        " ab 41 09 21 91 63 25 b1 3f ee 88 7a b1 36 d3 7e 9a d0 0d 2d ec bb 62 8b 41"
+        " 8f 26 91 4e 4b a0 32 26 1f b2 91 a7 33 ef 8a 0d 64 f6 35 64 6e 3b 63 1a 9f"
+        " 8c 3b 51 4c 14 56 e6 6a 71 e8 cb 01 13 be 27 3d bc 85 5d 71 58 3b cd 3e a4"
+        " f8 31 23 c0 27 f8 6a dc 00 c9 83 f5 1a ed e8 63 02 ef ec 05 ba 45 30 2e e1"
+        " f9 43 13 be 3d ff 84 a3 c5 89 de 9e 64 1e e3 9d 04 fd 99 7d 24 d0 d9 99 c9"
+        " 22 90 d3 03 26 e3 5d 8e 8d 4b 64 ad 39 91 d3 54 c2 17 ad 29 46 38 1b 84 97"
+        " 97 ef 90 16 e7 c8 c2 d1 07 08 34 f9 44 e5 55 75 9b 27 e2 42 95 2c 6f de 4a"
+        " 26 d9 bf a3 2b d6 0c 47 e9 d5 87 df 77 a3 6c 21 52 38 1b 4d bf 32 77 87 ce"
+        " 4b 6f 8d 5e 81 81 66 eb 2f b7 a2 40 d1 2f 21 9b ba 41 00 d6 4c 26 fd 87 e4"
+        " 1f 9a 97 d8 66 4f ac 14 d5 d5 c4 fb 9a b2 f5 70 69 a1 e2 e2 47 26 8a c3 e1"
+        " f0 17 20 05 ae d7"
+    ),
+    _SLIM_QUALITY_SECURITY_FALSE_POSITIVE_DISPOSITIONS_JSON: bytes.fromhex(
+        "78 da 65 50 4d 6f c2 30 0c fd 2b 56 cf a5 90 42 4b db db 6e 3b 4e 62 37 40"
+        " 53 96 ba 25 53 9b 64 89 cb c4 bf 5f 52 26 06 c1 27 7f bc f7 fc ec fd 9e 95"
+        " d5 ba 48 59 ba 4f 60 8e 43 82 67 d9 a2 12 78 48 1a 5f bd 4d 9f 83 14 e0 f4"
+        " 64 05 2e a4 22 ec ad a4 0b 8c 48 bc e5 c4 1b a0 13 42 8b 84 82 b4 85 40 a5"
+        " 30 97 6e 1e ec 5e 5f 16 0c 3a a9 7a b4 c6 7a 3a e8 6e 1e 88 c9 5a 0f 9d 01"
+        " 79 51 82 d0 a3 e1 4a 6a 05 46 2a e8 bc 94 13 56 1a 72 cb 41 9e f1 c3 11 57"
+        " 6d 66 bc ae 82 1d 8e bd 45 03 ad 74 46 3b 49 81 64 f5 0f 6c 81 13 7c 4f 7c"
+        " f0 fb 97 ee 0a 5a dc 81 5c f6 e5 b4 6a 58 55 67 f0 7e f2 06 af 66 3b 89 0e"
+        " 38 98 eb a1 9e 13 e0 da 5e fe 6e f6 6b 7a 74 04 7e 7f 38 4a 69 02 61 71 66"
+        " f2 01 46 4e 68 7d 92 1d 92 34 39 1e d3 f9 9f 75 ca aa db 43 43 54 a9 9f fe"
+        " 97 79 be ba 81 8b ea ee f9 21 58 59 3f a2 9f 1a db 3c 02 14 db 48 7f 1d 23"
+        " 36 65 d4 58 e5 31 65 13 8b 46 a6 63 cd 62 fd 58 57 b1 6d 16 35 36 4f b6 8b"
+        " c8 43 54 b3 7a e5 bf 74 fc 05 34 0f aa 8d"
+    ),
+    _SLIM_QUALITY_SEMGREP_DISPOSITIONS_JSON: bytes.fromhex(
+        "78 da 3d ca 21 0e c0 20 0c 40 d1 ab 2c d5 08 5a a0 94 5d 05 10 05 4a e6 77"
+        " ff 64 a8 7d f5 c4 af 15 45 1c ba 0a d7 5f 83 f7 51 4a dc e0 3e 2e 89 89 0b"
+        " 1b 73 c4 89 0b 75 9b cc 8d 5b 0b d9 5a 92 74 58 f4 66 83 42 19 91 ce 26 98"
+        " 55 93 a7 90 f3 c8 21 34 80 de fb 07 2d 6b 1a 8e"
+    ),
+    _SLIM_SCRIPTS_LIVE_STAND_PY: bytes.fromhex(
+        "78 da 8b 8e 36 36 b0 d0 31 d0 89 56 52 00 02 8d 18 a5 80 c8 20 ff 60 67 ff"
+        " 00 d7 18 25 1d 85 18 a5 82 ca a2 fc e2 e4 fc 82 54 10 d7 c4 c0 c4 40 53 47"
+        " 29 36 56 27 da d8 c8 04 ae 0b 55 13 44 da d8 12 bb b4 15 d8 10 90 a2 58 00"
+        " 7c 79 1e 8f"
+    ),
+    _SLIM_START_DOCKER_PS1: bytes.fromhex(
+        "78 da b5 52 d1 6a c2 30 14 fd 95 4b f0 61 83 96 b5 da ce 3a 11 26 d6 cd 07"
+        " b7 06 ad 8c d2 ca 08 1a b5 18 4d 49 e3 a4 8c fd fb 62 53 8b f3 6d 8c e5 e9"
+        " 9e 93 73 cf 3d 37 24 8e dd ce bd 61 1b 31 82 ea 24 08 4f 82 97 61 38 1a ce"
+        " a6 09 32 14 ee 8f c7 41 a4 4b 1c 4d 82 e9 20 c0 43 0d 07 7d df 8f de 47 61"
+        " 88 af f1 a9 15 cd e7 46 6c 37 2d b7 f6 4f 10 61 8c 17 a7 3b a3 22 b2 42 f0"
+        " 7c c1 33 9a a0 4a 6f 7b bf d2 b7 2c fb 7f f2 97 f6 4d d7 71 af ec 25 dd 65"
+        " 5c eb 19 df a6 ba ba 88 75 82 6b 22 e9 91 14 1a ac 18 59 2f 2b bf 56 db b1"
+        " 0c ab f2 ab 9b 4a e7 1e 3c 7e 82 2c 14 ea a9 a6 8d 94 59 82 ba 90 53 f1 91"
+        " 2e 34 77 31 a4 0b 07 c1 14 79 f3 4c a5 39 e6 0b c2 a6 5a 38 53 b4 f9 4a 76"
+        " 14 ea 5d c1 f4 e9 8a 1c 98 c4 5c 48 70 2c c7 02 13 13 b9 51 8e 77 82 92 a5"
+        " 8a 09 e6 13 17 13 55 a7 7b 9a e7 b7 5d 28 79 e5 df 58 11 96 53 f8 d2 e1 3d"
+        " cf a9 c3 37 ea 34 b3 32 c9 df 82 9c 9f c7 eb b4 eb 09 6f 22 95 d4 1c f1 5c"
+        " 2a 01 00 3e cf 7b 80 8b f3 23 46 b5 08 5d 0b 7e d8 2f 07 9c 71 01 3e 11 db"
+        " 88 aa 6f 74 54 13 e6 df 9e ff d8 6a"
+    ),
+    _SLIM_TESTS_TEST_DOCKER_STARTUP_CONTRACTS_PY: bytes.fromhex(
+        "78 da 85 54 5d 6f 9b 40 10 fc 2b 57 5e 62 54 db e1 cb 06 2c 39 8a d4 56 7d"
+        " a9 12 ab 51 1f 2a e3 9e 0e 58 c7 a4 c0 a1 bb c3 95 15 f5 bf 77 0f 30 c6 4e"
+        " 93 f0 80 cc 79 76 76 67 76 f7 d6 6b db b1 c6 d6 78 6d 90 ee 89 8c d5 cf ef"
+        " f7 0f 9f ee 57 5f 22 63 6c 6c 36 e3 b5 3f 73 7b 48 75 10 5c 26 bc 02 5a f0"
+        " ba 54 92 2c 89 04 35 92 20 f6 59 02 72 1d 19 3d 22 32 36 f8 b9 e7 79 5d 80"
+        " c4 0f 13 e9 34 05 93 88 56 e4 b9 fb 6c 93 f6 51 93 94 29 b6 b8 d6 6f 9d ff"
+        " ff 98 84 17 15 4b 14 17 03 f4 e9 f0 f5 b8 02 14 93 88 18 66 39 1d 9e e2 fe"
+        " 4e 33 29 eb 58 2b bb 14 7c a9 e2 f5 b2 90 ee 8d e4 91 31 48 32 28 b7 12 fc"
+        " 09 12 75 e6 5c f7 b7 4e dd 34 24 70 c3 8b 9e 0d 4c 6f 7b 16 da d6 d8 ee 20"
+        " 5d a9 39 94 23 01 2c cd 4a 90 92 d6 22 a7 b9 fe 69 92 e5 92 d8 6e 1b 15 3a"
+        " ef 11 db 96 e3 bd 8f f1 66 3d a6 cb 3e 80 e1 cc dc a2 6f a4 e4 8a 64 25 49"
+        " d0 12 da 17 d6 12 b8 83 24 2f 09 30 16 e3 8e 33 d7 46 f8 f6 bc 11 9c c2 96"
+        " 28 90 8a e6 ac 2e 93 1d 08 fa 87 65 4a d2 2d 17 f4 d4 cb 93 0f 58 04 7d aa"
+        " 11 8f c6 27 fa 40 2a a6 60 64 92 c9 0d b9 e3 25 2c 3a 7a c7 ed fd 84 52 89"
+        " 03 8a 10 30 95 c0 44 b2 1b 89 61 71 91 fc 88 02 a3 e8 79 b4 fe 15 45 e5 e6"
+        " a3 a9 27 e1 58 2d 8d 73 9e fc 36 8f ac 41 cf aa 9f ab af a0 26 df 78 c2 f2"
+        " 87 16 fe 43 e4 64 72 c7 0a 20 fd 56 92 c9 67 d8 b2 3a 57 2b 8e ae 78 96 67"
+        " 91 c9 8a a9 1d 1a 74 ad 65 1d 22 e3 aa 61 77 9d f9 bc 31 b1 b7 e4 a4 3f 2b"
+        " d8 23 4e 34 53 e8 90 a4 6a 07 54 d6 55 85 84 90 d2 6e 02 e9 1e 84 cc 78 39"
+        " b4 a2 9d 43 b4 12 b5 e7 4c 65 7b a0 95 4e 8d dd 18 45 46 8a c2 40 34 5b c0"
+        " 25 4c 0f 45 de ae c0 c5 39 8f b5 17 2c ce f2 4c 1d 5a 94 b9 18 6c 40 e7 14"
+        " 1a 4c bb 90 d1 59 36 13 77 e3 e8 66 7b c7 0c af 9c 01 51 37 38 1d 16 71 8d"
+        " 6a c4 e8 89 1f ee 5c 3b c6 8f 82 6d 59 c9 ae 7b b6 85 33 75 a7 f6 ad dc 31"
+        " 67 36 5f 44 c6 8b 88 60 ce 42 00 df f3 02 2f f0 3d 2b 44 f7 03 96 32 3f f0"
+        " 83 30 05 3f f6 83 d8 77 43 df b6 e3 d0 89 67 a9 ef 38 1e b3 d9 cc 63 f1 d6"
+        " 05 88 9d 33 ca 66 bb bb 05 77 b1 77 e3 e0 7c fe 25 af 45 02 d3 44 df 42 68"
+        " b6 6e 96 5c 90 0f 1c db 24 b2 14 65 99 e4 66 49 9c 2e de 0d de 5e d2 cd 3f"
+        " 0f 3c d9 bd"
+    ),
+    _SLIM_TESTS_TEST_LIVE_NATS_TRANSPORT_PY: bytes.fromhex(
+        "78 da 45 cd d1 0a 83 20 18 05 e0 57 09 af 65 a5 d1 c5 84 2e 5a 09 0d 02 45"
+        " dd 20 54 24 86 d0 45 ac 2d dd 9e 7f c2 62 fb 2f cf 39 7c bf d6 c7 aa 84 05"
+        " d4 20 4b 67 00 1f 05 93 2d e3 d4 00 08 ac 85 1a 61 8c 20 da fb ef 66 38 5f"
+        " a9 3b 35 92 ba 8b 18 0c 20 29 9a 63 7c 90 3c 5f d6 db b4 cc 6b 88 04 17 05"
+        " 42 3f a3 2a ff c6 14 82 df 62 b6 f9 e7 cb 87 78 f0 f7 b7 de c9 9e 49 e5 38"
+        " 13 ca b5 4d d7 8d ae 57 8a 1b 60 b3 ba 4e 1f 76 30 79 f6 03 9f 83 31 11"
+    ),
+    _SLIM_TESTS_TEST_LIVE_STAND_PY: bytes.fromhex(
+        "78 da 8b 8e 36 35 b3 34 d3 31 d0 89 56 52 80 82 18 a5 80 c8 20 ff 60 67 ff"
+        " 00 d7 18 25 1d a5 d8 58 9d 68 0b 53 0c 35 05 95 45 f9 c5 c9 f9 05 a9 10 35"
+        " b1 00 6b 46 12 0b"
     ),
 }
 

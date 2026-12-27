@@ -1008,7 +1008,6 @@
     "tests/test_production_hibp_enforcement.py": 0.058,
     "tests/test_profile_media_ownership.py": 0.168,
     "tests/test_profile_pending_readonly.py": 1.462,
-    "tests/test_profiling_mutmut_contract.py": 0.028,
     "tests/test_progressive_delay.py": 0.561,
     "tests/test_progressive_delay_retention.py": 0.2,
     "tests/test_proof_contracts.py": 5.943,

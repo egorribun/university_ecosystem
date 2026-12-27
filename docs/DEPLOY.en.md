@@ -405,7 +405,7 @@ object storage, SpiceDB, flagd, backend, frontend, gateway, ws-hub, workers, and
 Caddy. File processing and Temporal-backed attachment workflows are intentionally
 unavailable because `file-processor` is omitted. It stops already-running search, Temporal, and observability containers
 (`redis-exporter`, Elasticsearch, Grafana, Prometheus, Tempo, Loki, Alloy,
-Pyroscope, and their probe sidecars) without deleting images or named volumes,
+and their probe sidecars) without deleting images or named volumes,
 so switching back to the full mode is lossless. Health checks and Prometheus
 target validation for intentionally omitted services are skipped. Core mode is
 for local resource-constrained runs only; it does not change production

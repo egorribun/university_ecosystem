@@ -934,8 +934,6 @@ services:
     restart: unless-stopped
   temporal-ui:
     restart: unless-stopped
-  pyroscope:
-    restart: unless-stopped
 
   # ACME_EMAIL and PUBLIC_HOSTNAME default to development values in the base file
   # (`dev@localhost`, a catch-all `:443`), which would leave the site without a

@@ -594,7 +594,7 @@ function Test-CanonicalLivePublishedPorts {
     $expectedNames = [string[]]@(
         "BACKEND", "FRONTEND", "POSTGRES", "GATEWAY", "WS_HUB",
         "TEMPORAL_GRPC", "TEMPORAL_WEB", "GRAFANA",
-        "PROMETHEUS", "ALLOY", "PYROSCOPE", "CADDY_HTTP", "CADDY_HTTPS",
+        "PROMETHEUS", "ALLOY", "CADDY_HTTP", "CADDY_HTTPS",
         "MAILPIT"
     )
     if ($IncludeMinio) {
@@ -1203,8 +1203,7 @@ $CoreOptionalComposeServices = [string[]]@(
     "tempo-healthprobe",
     "loki",
     "loki-healthprobe",
-    "alloy",
-    "pyroscope"
+    "alloy"
 )
 $CoreExcludedHealthServices = [string[]]@(
     "redisexporter",
@@ -1217,8 +1216,7 @@ $CoreExcludedHealthServices = [string[]]@(
     "tempo-healthprobe",
     "loki",
     "loki-healthprobe",
-    "alloy",
-    "pyroscope"
+    "alloy"
 )
 $EnvFile = ".env.docker"
 $WorkerEnvFile = ".env.docker.workers"
@@ -1301,7 +1299,7 @@ function Assert-PrepareOnlyLiveInputs {
     $portNames = @(
         "BACKEND", "FRONTEND", "POSTGRES", "GATEWAY", "WS_HUB",
         "TEMPORAL_GRPC", "TEMPORAL_WEB", "GRAFANA",
-        "PROMETHEUS", "ALLOY", "PYROSCOPE", "CADDY_HTTP", "CADDY_HTTPS"
+        "PROMETHEUS", "ALLOY", "CADDY_HTTP", "CADDY_HTTPS"
     )
     if ($owner.version -in @(10, 11)) { $portNames += "MINIO" }
     $portNames += "MAILPIT"
@@ -2545,7 +2543,7 @@ function Wait-PrometheusTargets {
     # Storage runs on SeaweedFS, which has no scrape job yet (ADR-042).
     $expectedJobs = @(
         "prometheus", "backend", "notifications-worker", "redis-exporter",
-        "tempo", "loki", "pyroscope", "gateway", "flagd"
+        "tempo", "loki", "gateway", "flagd"
     )
     $deadline = (Get-Date).AddSeconds($Timeout)
     $lastProblems = @("Prometheus target API has not responded yet")
@@ -3740,7 +3738,6 @@ $fullReadiness = [ordered]@{
     loki          = @{ type = "docker"; service = "loki-healthprobe"; ready = $false }
     tempo         = @{ type = "docker"; service = "tempo-healthprobe"; ready = $false }
     alloy         = @{ type = "docker"; service = "alloy"; ready = $false }
-    pyroscope     = @{ type = "http"; service = "pyroscope"; url = (Get-LocalServiceUrl -Name PYROSCOPE -DefaultPort 4040 -Path "/ready" -ForReadiness); ready = $false }
 }
 
 if ($script:LiveAcceptanceCore) {
@@ -3885,7 +3882,6 @@ if ($script:LiveAcceptanceCore) {
     $wsHubUrl = Get-LocalServiceUrl -Name WS_HUB -DefaultPort 8083 -Path ""
     $grafanaUrl = Get-LocalServiceUrl -Name GRAFANA -DefaultPort 3000 -Path ""
     $prometheusUrl = Get-LocalServiceUrl -Name PROMETHEUS -DefaultPort 9090 -Path ""
-    $pyroscopeUrl = Get-LocalServiceUrl -Name PYROSCOPE -DefaultPort 4040 -Path ""
     $alloyUrl = Get-LocalServiceUrl -Name ALLOY -DefaultPort 12345 -Path ""
     Write-Host "  >> Site (use this):  $siteUrl" -ForegroundColor Green
     Write-Host "     Caddy reverse proxy routes /api/* -> gateway:8080 -> backend:8000," -ForegroundColor DarkGray
@@ -3899,7 +3895,6 @@ if ($script:LiveAcceptanceCore) {
     Write-Host "  SeaweedFS S3 API:     minio:9000 (internal Compose network only)" -ForegroundColor DarkYellow
     Write-Host "  Grafana:              $grafanaUrl" -ForegroundColor DarkYellow
     Write-Host "  Prometheus:           $prometheusUrl" -ForegroundColor DarkYellow
-    Write-Host "  Pyroscope:            $pyroscopeUrl" -ForegroundColor DarkYellow
     Write-Host "  Alloy:                $alloyUrl" -ForegroundColor DarkYellow
 }
 Write-Host ""
