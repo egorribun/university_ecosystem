@@ -53,10 +53,10 @@ export function ActivityComparativeCard({
       </p>
       <div className="flex flex-wrap items-end gap-x-2">
         <span className="text-2xl font-semibold tracking-tight text-text-primary tabular-nums lining-nums">
-          {formatValue(current, format)}
+          {formatValue(current, format, i18n)}
         </span>
         <span className="mb-0.5 text-xs text-text-tertiary">
-          {t("comparative.vsPrevious", { value: formatValue(previous, format) })}
+          {t("comparative.vsPrevious", { value: formatValue(previous, format, i18n) })}
         </span>
       </div>
       <div className="mt-1.5 flex items-center gap-1">

@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 
 import { FeatureErrorBoundary } from "@/components/error/FeatureErrorBoundary"
 import { ActivityBarChart } from "@/features/activity/components/ActivityBarChart"
+import { ActivityComparativeCard } from "@/features/activity/components/ActivityComparativeCard"
 import AnimatedRing from "@/features/activity/components/AnimatedRing"
 import TrendChip from "@/features/activity/components/TrendChip"
 import { describeSessionLimit } from "@/features/auth/serverErrors"
@@ -56,6 +57,22 @@ describe("texts in the reader's language", () => {
     )
     expect(screen.getByText("4,5")).toBeInTheDocument()
     expect(screen.getByText("4,5 / 5")).toBeInTheDocument()
+  })
+
+  it("compares two periods with a decimal comma", () => {
+    render(
+      <ActivityComparativeCard
+        label="Средний балл"
+        current={84}
+        previous={90}
+        delta={-6.7}
+        format="decimal"
+        colorVar="var(--activity-grade-accent)"
+      />
+    )
+    expect(screen.getByText("84,0")).toBeInTheDocument()
+    expect(screen.getByText("было 90,0")).toBeInTheDocument()
+    expect(screen.getByText("-6,7%")).toBeInTheDocument()
   })
 
   it.each([
