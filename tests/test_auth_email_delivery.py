@@ -2655,7 +2655,7 @@ def _smtp_boundary(
 
 
 @pytest.mark.asyncio
-async def test_auth_and_lockout_mails_carry_the_standard_headers(
+async def test_security_mails_carry_the_standard_headers(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     sent = _smtp_boundary(monkeypatch, AsyncMock())
@@ -2666,8 +2666,13 @@ async def test_auth_and_lockout_mails_carry_the_standard_headers(
     await email_tasks.broker._tasks["app.tasks.email.send_lockout_alert"](
         "student@example.test", "Student", "en"
     )
+    owner = AsyncMock(return_value=("Student", "en"))
+    monkeypatch.setattr(email_tasks, "_account_owner", owner)
+    await email_tasks.broker._tasks["app.tasks.email.send_mfa_reset_notice"](
+        "student@example.test", str(uuid.uuid4())
+    )
 
-    assert len(sent) == 2
+    assert len(sent) == 3
     for message in sent:
         assert message.keys()[:3] == ["Subject", "From", "To"]
         assert message["Subject"]

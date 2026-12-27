@@ -108,6 +108,26 @@ TRANSLATIONS: Mapping[str, Mapping[str, str]] = {
         "ru": "Было слишком много неудачных попыток входа в вашу учетную запись, поэтому вход временно ограничен. Если это были не вы, смените пароль.",
         "en": "There were too many failed attempts to sign in to your account, so sign-in is temporarily limited. If this was not you, change your password.",
     },
+    "email.mfa_reset.subject": {
+        "ru": "Многофакторная аутентификация сброшена — Экосистема ГУУ",
+        "en": "Multi-factor authentication was reset — GUU Ecosystem",
+    },
+    "email.mfa_reset.heading": {
+        "ru": "Многофакторная аутентификация сброшена",
+        "en": "Multi-factor authentication was reset",
+    },
+    "email.mfa_reset.greeting": {
+        "ru": "Здравствуйте{name}!",
+        "en": "Hello{name}!",
+    },
+    "email.mfa_reset.body": {
+        "ru": "Администратор сбросил многофакторную аутентификацию вашей учетной записи: настроенные способы подтверждения удалены, а вы вышли из системы на всех устройствах.",
+        "en": "An administrator reset multi-factor authentication for your account: the verification methods you had set up were removed and you were signed out on all devices.",
+    },
+    "email.mfa_reset.action": {
+        "ru": "Если вы просили об этом, войдите и настройте защиту заново. Если нет, смените пароль и сообщите администратору.",
+        "en": "If you asked for this, sign in and set it up again. If you did not expect it, change your password and tell an administrator.",
+    },
     "errors.already_exists": {
         "ru": "Запись уже существует: {identifier}",
         "en": "Record already exists: {identifier}",

@@ -26,6 +26,7 @@ from app.schemas import schemas
 from app.schemas.dtos import UserAuthDTO, UserDTO
 from app.services.audit_service import AuditService, SecurityEvent, auditable
 from app.services.auth_service import attach_pending_email
+from app.services.mfa_reset_notice import queue_mfa_reset_notice
 from app.services.notification_service import NotificationService
 from app.services.user.logic import update_user_attributes
 
@@ -320,6 +321,12 @@ class UserProfileService:
                     reset_stats.session_revocations
                 )
             await self.uow.commit()
+
+        # Only a committed reset is told; a queue outage leaves it in place.
+        if reset_requested:
+            await queue_mfa_reset_notice(
+                user_id=updated_user.id, email=updated_user.email
+            )
 
         # Best-effort SpiceDB sync after the commit; a failure never fails the update.
         await sync_group_participant(updated_user.id, old_group_id, new_group_id)

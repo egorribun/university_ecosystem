@@ -7,10 +7,11 @@ import contextlib
 import json
 import logging
 import secrets
+import uuid
 from collections.abc import Awaitable, Callable
 from types import SimpleNamespace
 from typing import Any
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import aiosmtplib
 import pytest
@@ -63,14 +64,23 @@ async def _send_lockout() -> None:
     await _inner(email_tasks.send_lockout_alert)(_ADDRESS, "Student")
 
 
+async def _send_mfa_reset() -> None:
+    owner = AsyncMock(return_value=("Student", "en"))
+    with patch.object(email_tasks, "_account_owner", new=owner):
+        await _inner(email_tasks.send_mfa_reset_notice)(_ADDRESS, str(uuid.uuid4()))
+
+
 _TASKS = pytest.mark.parametrize(
-    "send", [_send_auth, _send_lockout], ids=["password-reset", "lockout-alert"]
+    "send",
+    [_send_auth, _send_lockout, _send_mfa_reset],
+    ids=["password-reset", "lockout-alert", "mfa-reset-notice"],
 )
 
 
 _EVENT_PREFIX = {
     _send_auth: "password.reset_email",
     _send_lockout: "auth.lockout_email",
+    _send_mfa_reset: "auth.mfa_reset_email",
 }
 
 
