@@ -64,6 +64,7 @@ def _cleanup1212_key(path: pathlib.Path) -> str | None:
         **(globals().get("_NIGHTLYENV_PINS") or {}),
         **(globals().get("_SHARDCTL_PINS") or {}),
         **(globals().get("_MUTROUNDS_PINS") or {}),
+        **(globals().get("_PWGUARD_PINS") or {}),
         **(globals().get("_ERRORFIELD_PINS") or {}),
         **(globals().get("_TEMPOOVERLAY_PINS") or {}),
     }
@@ -71358,6 +71359,8 @@ def _mutrounds_source_predecessor(path: str, actual: bytes) -> bytes:
 
 
 def _mutrounds_source_if_current(path: str, actual: bytes) -> bytes:
+    # The newer password guard layer restores its exact predecessor first.
+    actual = _pwguard_source_if_current(path, actual)
     if (
         not isinstance(actual, _ProjectedDigest)
         and path in _MUTROUNDS_PINS
@@ -71764,3 +71767,118 @@ def test_tempooverlay_structural_checks_decide_for_a_pinned_edit(
     )
     with pytest.raises(AssertionError, match="SHA-256 changed"):
         _tempooverlay_source_predecessor(path, changed)
+
+
+# A password the strength library cannot judge is now a localized rejection, and
+# a line break no longer makes it raise (2026-12-27). The module is bound by
+# digest pins only, so this newest restore-only layer gives every older layer the
+# exact previous bytes and no record or identity changes.
+_PWGUARD_SOURCE = "app/auth/security.py"
+# path -> (exact predecessor digest, exact current digest)
+_PWGUARD_PINS = {
+    _PWGUARD_SOURCE: (
+        bytes.fromhex(
+            "ea 3b c4 70 3a 7e b9 4b f6 de df 83 c1 71 59 32"
+            " 78 c5 98 11 c1 e2 52 e6 53 dc f9 6b 93 85 18 da"
+        ),
+        bytes.fromhex(
+            "40 08 d5 25 3a 01 85 ea 6a 20 b8 74 47 4e 98 68"
+            " 97 b7 6c 32 a5 07 c4 7f bf b0 7f ce 59 1c 96 8d"
+        ),
+    ),
+}
+# (current fragment, predecessor fragment)
+_PWGUARD_REVERSAL = (
+    (
+        b"        # The library raises on a line break after digits (it reads the end of a\n"
+        b"        # date there), so a space stands in for it.\n"
+        b"        try:\n"
+        b'            score = zxcvbn(password[:72].replace("\\n", " ")).get("score", 0)\n'
+        b"        except Exception as exc:  # RZ-22-01-JUSTIFIED: domain conversion, fail-closed; the library's message quotes the password\n"
+        b"            # The type only, and no cause: neither may carry the password.\n"
+        b'            _logger.error("Password strength estimate failed: %s", type(exc).__name__)\n'
+        b"            raise PasswordPolicyError(\n"
+        b"                translate(\n"
+        b'                    "errors.auth.password_policy_strength_unavailable", locale=locale\n'
+        b"                ),\n"
+        b'                code="password_check_unavailable",\n'
+        b"            ) from None\n"
+    ),
+    b'        score = zxcvbn(password[:72]).get("score", 0)\n',
+)
+
+
+def _pwguard_source_predecessor(path: str, actual: bytes) -> bytes:
+    pins = _PWGUARD_PINS.get(path)
+    if isinstance(actual, _ProjectedDigest) or pins is None:
+        return actual
+    previous, current = pins
+    digest = hashlib.sha256(actual).digest()
+    if digest == previous:
+        return actual
+    message = f"conditional disposition source file SHA-256 changed: {path}"
+    assert digest == current, message
+    current_fragment, predecessor_fragment = _PWGUARD_REVERSAL
+    assert actual.count(current_fragment) == 1, message
+    assert actual.count(predecessor_fragment) == 0, message
+    restored = actual.replace(current_fragment, predecessor_fragment, 1)
+    assert hashlib.sha256(restored).digest() == previous, message
+    return restored
+
+
+def _pwguard_source_if_current(path: str, actual: bytes) -> bytes:
+    if (
+        not isinstance(actual, _ProjectedDigest)
+        and path in _PWGUARD_PINS
+        and hashlib.sha256(actual).digest() == _PWGUARD_PINS[path][1]
+    ):
+        return _pwguard_source_predecessor(path, actual)
+    return actual
+
+
+def _pwguard_live_bytes() -> bytes:
+    return (_CLEANUP1212_ROOT / _PWGUARD_SOURCE).read_bytes()
+
+
+def test_pwguard_restores_the_exact_predecessor() -> None:
+    path = _PWGUARD_SOURCE
+    previous, current = _PWGUARD_PINS[path]
+    live = _pwguard_live_bytes()
+    assert hashlib.sha256(live).digest() == current
+    restored = _pwguard_source_predecessor(path, live)
+    assert hashlib.sha256(restored).digest() == previous
+    assert _pwguard_source_predecessor(path, restored) == restored
+    assert _pwguard_source_if_current(path, live) == restored
+    assert _pwguard_source_if_current(path, restored) == restored
+    # An unknown generation passes through to the older layers unchanged.
+    assert _pwguard_source_if_current(path, live + b"\n") == live + b"\n"
+    assert _pwguard_source_predecessor("unrelated", b"same") == b"same"
+    assert _pwguard_source_if_current("unrelated", b"same") == b"same"
+    # The layers below see the generation they pinned.
+    assert _mutrounds_source_if_current(path, live) == restored
+    assert _cleanup1212_live_bytes(path) == restored
+
+
+@pytest.mark.parametrize("mutation", ["duplicate", "missing", "moved"])
+def test_pwguard_structural_checks_decide_for_a_pinned_edit(
+    mutation: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = _PWGUARD_SOURCE
+    actual = _pwguard_live_bytes()
+    current_fragment, predecessor_fragment = _PWGUARD_REVERSAL
+    if mutation == "duplicate":
+        changed = actual.replace(current_fragment, current_fragment * 2, 1)
+    elif mutation == "missing":
+        changed = actual.replace(current_fragment, b"", 1)
+    else:
+        changed = actual.replace(current_fragment, predecessor_fragment, 1)
+        changed += current_fragment
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _pwguard_source_predecessor(path, changed)
+    previous, _current = _PWGUARD_PINS[path]
+    # Pin the edited bytes as current so only the fragment checks decide.
+    monkeypatch.setitem(
+        _PWGUARD_PINS, path, (previous, hashlib.sha256(changed).digest())
+    )
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _pwguard_source_predecessor(path, changed)

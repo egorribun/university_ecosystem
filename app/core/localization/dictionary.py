@@ -426,6 +426,12 @@ TRANSLATIONS: Mapping[str, Mapping[str, str]] = {
         "ru": "Пароль слишком простой. Используйте более сложный пароль.",
         "en": "Password is too weak. Use a stronger password.",
     },
+    "errors.auth.password_policy_strength_unavailable": {
+        "ru": "Не удалось проверить надёжность пароля. Попробуйте другой пароль.",
+        "en": (
+            "The password strength could not be checked. Please try another password."
+        ),
+    },
     "errors.auth.password_policy_compromised": {
         "ru": "Пароль был обнаружен в утечках данных. Выберите другой пароль.",
         "en": (
