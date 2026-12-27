@@ -13,9 +13,7 @@ import { Dialog } from "@/components/ui/Dialog"
 import {
   Table,
   TableBody,
-  TableCaption,
   TableCell,
-  TableFooter,
   TableHead,
   TableHeader,
   TableRow,
@@ -116,7 +114,6 @@ describe("table primitives", () => {
   it("renders a full semantic table tree", () => {
     render(
       <Table>
-        <TableCaption>Caption</TableCaption>
         <TableHeader>
           <TableRow>
             <TableHead>Name</TableHead>
@@ -127,17 +124,10 @@ describe("table primitives", () => {
             <TableCell>Ada</TableCell>
           </TableRow>
         </TableBody>
-        <TableFooter>
-          <TableRow>
-            <TableCell>Total: 1</TableCell>
-          </TableRow>
-        </TableFooter>
       </Table>
     )
     expect(screen.getByRole("table")).toBeInTheDocument()
-    expect(screen.getByText("Caption")).toBeInTheDocument()
     expect(screen.getByRole("columnheader", { name: "Name" })).toBeInTheDocument()
     expect(screen.getByText("Ada")).toBeInTheDocument()
-    expect(screen.getByText("Total: 1")).toBeInTheDocument()
   })
 })

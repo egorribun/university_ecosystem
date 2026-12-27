@@ -8,9 +8,7 @@ import Snackbar from "@/components/ui/Snackbar"
 import {
   Table,
   TableBody,
-  TableCaption,
   TableCell,
-  TableFooter,
   TableHead,
   TableHeader,
   TableRow,
@@ -211,7 +209,6 @@ describe("table primitive mutation contracts", () => {
   it("preserves semantic elements, classes, and ref forwarding", () => {
     render(
       <Table className="table-custom" data-testid="table">
-        <TableCaption className="caption-custom">Caption</TableCaption>
         <TableHeader className="head-custom">
           <TableRow className="row-custom">
             <TableHead className="th-custom">Name</TableHead>
@@ -222,22 +219,11 @@ describe("table primitive mutation contracts", () => {
             <TableCell className="cell-custom">Ada</TableCell>
           </TableRow>
         </TableBody>
-        <TableFooter className="footer-custom">
-          <TableRow>
-            <TableCell>Total</TableCell>
-          </TableRow>
-        </TableFooter>
       </Table>
     )
     const table = screen.getByRole("table")
     expect(table).toHaveClass("w-full", "caption-bottom", "text-sm", "table-custom")
     expect(table.parentElement).toHaveClass("relative", "w-full", "overflow-auto")
-    expect(screen.getByText("Caption")).toHaveClass(
-      "mt-4",
-      "text-sm",
-      "text-text-tertiary",
-      "caption-custom"
-    )
     expect(screen.getByRole("columnheader")).toHaveClass(
       "h-10",
       "px-2",
@@ -248,7 +234,7 @@ describe("table primitive mutation contracts", () => {
       "th-custom"
     )
     expect(screen.getByText("Ada")).toHaveClass("p-2", "align-middle", "cell-custom")
-    // Row and footer dividers take the base layer's default border colour
+    // Row dividers take the base layer's default border colour
     // (--border-subtle) instead of repeating it.
     expect(screen.getByText("Name").closest("tr")).toHaveClass(
       "border-b",
@@ -265,17 +251,9 @@ describe("table primitive mutation contracts", () => {
     )
     expect(table.querySelector("thead")).toHaveClass("[&_tr]:border-b", "head-custom")
     expect(table.querySelector("tbody")).toHaveClass("[&_tr:last-child]:border-0", "body-custom")
-    expect(table.querySelector("tfoot")).toHaveClass(
-      "border-t",
-      "bg-surface/50",
-      "font-medium",
-      "[&>tr]:last:border-b-0",
-      "footer-custom"
-    )
     for (const element of [
       screen.getByText("Name").closest("tr")!,
       screen.getByText("Ada").closest("tr")!,
-      table.querySelector("tfoot")!,
     ]) {
       expect(element.className).not.toMatch(/(?:^|\s)border-(?:border-|\(|\[)/u)
     }
