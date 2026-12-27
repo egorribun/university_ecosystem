@@ -1812,8 +1812,9 @@ describe("subscribe", () => {
         pushManager: { getSubscription: vi.fn().mockResolvedValue(mockSub), subscribe: vi.fn() },
       }
       vi.stubGlobal("Notification", { permission: "granted" })
+      vi.stubEnv("VITE_VAPID_PUBLIC_KEY", "a2V5")
 
-      await mod.softSyncPushSubscription({ registration: mockReg, vapidPublicKey: "a2V5" })
+      await mod.softSyncPushSubscription({ registration: mockReg })
 
       expect(saveSubscription).toHaveBeenCalledWith(mockSub.toJSON(), undefined)
       expect(saveSubscription).not.toHaveBeenCalledWith(expect.anything(), [])
@@ -1918,12 +1919,11 @@ describe("subscribe", () => {
   describe("softSyncPushSubscription", () => {
     it("returns null when the sync task fails before subscription creation", async () => {
       vi.stubGlobal("Notification", { permission: "granted" })
+      vi.stubEnv("VITE_VAPID_PUBLIC_KEY", "%")
       const mockReg = { pushManager: { getSubscription: vi.fn() } }
 
       await withExpectedConsole("error", "Failed to soft sync push subscription", () =>
-        expect(
-          mod.softSyncPushSubscription({ registration: mockReg, vapidPublicKey: "%" })
-        ).resolves.toBeNull()
+        expect(mod.softSyncPushSubscription({ registration: mockReg })).resolves.toBeNull()
       )
     })
   })
@@ -2343,12 +2343,11 @@ describe("subscribe", () => {
 
       it("does not persist while a real user is still loading", async () => {
         setIdentity("owner-a", true)
+        vi.stubEnv("VITE_VAPID_PUBLIC_KEY", KEY)
         const registration = makeReg()
 
         await expect(ensure(registration)).resolves.toBeNull()
-        await expect(
-          mod.softSyncPushSubscription({ registration, vapidPublicKey: KEY })
-        ).resolves.toBeNull()
+        await expect(mod.softSyncPushSubscription({ registration })).resolves.toBeNull()
 
         expect(saveSubscription).not.toHaveBeenCalled()
       })
@@ -2357,12 +2356,11 @@ describe("subscribe", () => {
         "does not persist for the settled %s placeholder identity",
         async (placeholder) => {
           setIdentity(placeholder)
+          vi.stubEnv("VITE_VAPID_PUBLIC_KEY", KEY)
           const registration = makeReg()
 
           await expect(ensure(registration)).resolves.toBeNull()
-          await expect(
-            mod.softSyncPushSubscription({ registration, vapidPublicKey: KEY })
-          ).resolves.toBeNull()
+          await expect(mod.softSyncPushSubscription({ registration })).resolves.toBeNull()
 
           expect(registration.pushManager.getSubscription).not.toHaveBeenCalled()
           expect(saveSubscription).not.toHaveBeenCalled()
@@ -2374,14 +2372,13 @@ describe("subscribe", () => {
       it("rebinds an A-owned endpoint to B without ever sending topics implicitly", async () => {
         const subscription = makeSub()
         const registration = makeReg(subscription)
+        vi.stubEnv("VITE_VAPID_PUBLIC_KEY", KEY)
         setIdentity("owner-a")
         await ensure(registration, { topics: ["news"] })
         expect(mod.getPersistedTopics({ userId: "owner-a" })).toEqual(["news"])
 
         setIdentity("owner-b")
-        await expect(
-          mod.softSyncPushSubscription({ registration, vapidPublicKey: KEY })
-        ).resolves.toBe(subscription)
+        await expect(mod.softSyncPushSubscription({ registration })).resolves.toBe(subscription)
 
         expect(saveSubscription).toHaveBeenCalledTimes(2)
         expect(saveSubscription).toHaveBeenLastCalledWith(subscription.toJSON(), undefined)
@@ -2593,19 +2590,6 @@ describe("subscribe", () => {
         vi.mocked(saveSubscription).mockResolvedValueOnce({ topics: ["news", "system"] } as any)
         await ensure(registration, { topics: ["news"] })
         expect(mod.getPersistedTopics({ userId: "owner-a" })).toEqual(["news", "system"])
-      })
-
-      it("passes explicit soft-sync topics through unchanged", async () => {
-        const subscription = makeSub()
-        setIdentity("owner-a")
-
-        await mod.softSyncPushSubscription({
-          registration: makeReg(subscription),
-          vapidPublicKey: KEY,
-          topics: ["news"],
-        })
-
-        expect(saveSubscription).toHaveBeenCalledWith(subscription.toJSON(), ["news"])
       })
     })
 

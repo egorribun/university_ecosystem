@@ -47,7 +47,7 @@ describe("useRelatedEvents behavioral contracts", () => {
           ],
         },
       ],
-      () => useRelatedEvents("current", "lecture", 2)
+      () => useRelatedEvents("current", "lecture")
     )
 
     expect(html).toBe("<span>ssr-related-1,ssr-related-2</span>")
@@ -69,7 +69,7 @@ describe("useRelatedEvents behavioral contracts", () => {
       },
     ]
     expect(
-      readRelatedWithPages(entries, () => useRelatedEvents("current", "lecture", 2)).map(
+      readRelatedWithPages(entries, () => useRelatedEvents("current", "lecture")).map(
         (item) => item.id
       )
     ).toEqual(["lecture-1", "seminar-1"])
@@ -80,9 +80,7 @@ describe("useRelatedEvents behavioral contracts", () => {
     )
     expect(isCurrentBrowserSession()).toBe(false)
 
-    expect(readRelatedWithPages(entries, () => useRelatedEvents("current", "lecture", 2))).toEqual(
-      []
-    )
+    expect(readRelatedWithPages(entries, () => useRelatedEvents("current", "lecture"))).toEqual([])
   })
 
   it("fills the remaining slots with other categories without repeating the same-category matches", () => {
@@ -103,7 +101,7 @@ describe("useRelatedEvents behavioral contracts", () => {
           ],
         },
       ],
-      () => useRelatedEvents("current", "lecture", 3)
+      () => useRelatedEvents("current", "lecture")
     )
 
     expect(related.map((item) => item.id)).toEqual(["lecture-1", "seminar-1", "seminar-2"])
@@ -124,13 +122,13 @@ describe("useRelatedEvents behavioral contracts", () => {
           pages: [{ items: [makeEvent("dup-1", "lecture"), makeEvent("unique-3", "lecture")] }],
         },
       ],
-      () => useRelatedEvents("current", "lecture", 4)
+      () => useRelatedEvents("current", "lecture")
     )
 
     expect(related.map((item) => item.id)).toEqual(["dup-1", "unique-3", "unique-2"])
   })
 
-  it("truncates same-category matches strictly to limit when more matches exist", () => {
+  it("truncates same-category matches strictly to three when more matches exist", () => {
     const related = readRelatedWithPages(
       [
         {
@@ -148,54 +146,9 @@ describe("useRelatedEvents behavioral contracts", () => {
           ],
         },
       ],
-      () => useRelatedEvents("current", "lecture", 2)
+      () => useRelatedEvents("current", "lecture")
     )
 
-    expect(related.map((item) => item.id)).toEqual(["lecture-1", "lecture-2"])
-  })
-
-  it("returns an empty list when limit is NaN instead of returning uncapped items", () => {
-    const related = readRelatedWithPages(
-      [
-        {
-          key: ["events", "list", "en"],
-          pages: [
-            {
-              items: [
-                makeEvent("current", "lecture"),
-                makeEvent("lecture-1", "lecture"),
-                makeEvent("seminar-1", "seminar"),
-              ],
-            },
-          ],
-        },
-      ],
-      () => useRelatedEvents("current", "lecture", Number.NaN)
-    )
-
-    expect(related).toEqual([])
-  })
-
-  it("returns an empty list without backfilling other categories when limit is negative", () => {
-    const related = readRelatedWithPages(
-      [
-        {
-          key: ["events", "list", "en"],
-          pages: [
-            {
-              items: [
-                makeEvent("current", "lecture"),
-                makeEvent("seminar-1", "seminar"),
-                makeEvent("seminar-2", "seminar"),
-                makeEvent("seminar-3", "seminar"),
-              ],
-            },
-          ],
-        },
-      ],
-      () => useRelatedEvents("current", "lecture", -1)
-    )
-
-    expect(related).toEqual([])
+    expect(related.map((item) => item.id)).toEqual(["lecture-1", "lecture-2", "lecture-3"])
   })
 })

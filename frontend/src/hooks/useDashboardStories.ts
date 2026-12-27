@@ -150,11 +150,10 @@ export const createDashboardStoriesQueryOptions = (
   } as const
 }
 
-export const useDashboardStories = (language?: ResolvedLang) => {
+export const useDashboardStories = () => {
   const queryClient = useQueryClient()
   const { i18n: activeI18n } = useTranslation()
   const resolvedLanguage =
-    language ??
     globalThis.__ssrLangGetter__?.() ??
     (activeI18n?.language ? resolveLang(activeI18n.language) : resolveLoaderLang())
 

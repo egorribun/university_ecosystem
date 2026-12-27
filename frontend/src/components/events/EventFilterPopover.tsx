@@ -38,7 +38,6 @@ type EventFilterPopoverProps = {
   onDateRangeChange: (value: EventDateRange) => void
   location: string
   onLocationChange: (value: string) => void
-  placement?: Placement
 }
 
 /**
@@ -50,7 +49,6 @@ export function useEventFilterPopover({
   onDateRangeChange,
   location,
   onLocationChange,
-  placement = DEFAULT_EVENT_FILTER_PLACEMENT,
 }: EventFilterPopoverProps) {
   const { t } = useTranslation(["events", "common"])
   const [isOpen, setIsOpen] = useState(false)
@@ -65,7 +63,7 @@ export function useEventFilterPopover({
   } = useFloating({
     open: isOpen,
     onOpenChange: setIsOpen,
-    placement,
+    placement: DEFAULT_EVENT_FILTER_PLACEMENT,
     middleware: EVENT_FILTER_MIDDLEWARE,
     whileElementsMounted: autoUpdate,
   })

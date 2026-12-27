@@ -12,8 +12,8 @@ import { useSwipe } from "./useSwipe"
  * pointer-up sequence:
  *  - is primarily horizontal (|dx| > |dy|);
  *  - completes within ``timeout`` (default 500 ms);
- *  - covers ≥ ``threshold`` (default 50 px) OR has ≥ ``minVelocity``
- *    px/ms (default 0.3 — catches fast short swipes).
+ *  - covers ≥ ``threshold`` (default 50 px) OR has ≥ ``0.3`` px/ms
+ *    velocity (catches fast short swipes).
  *
  * We pin Date.now via vi.useFakeTimers so timing is deterministic.
  */
@@ -99,11 +99,10 @@ describe("useSwipe — gating conditions", () => {
       useSwipe({
         onSwipeRight,
         threshold: 100, // very high threshold
-        minVelocity: 0.3, // 0.3 px/ms
       })
     )
 
-    // 30px in 50ms → 0.6 px/ms → exceeds minVelocity even though
+    // 30px in 50ms → 0.6 px/ms → exceeds minimum velocity (0.3) even though
     // distance < threshold.
     result.current.onPointerDown(pointerEvent(0, 0))
     vi.advanceTimersByTime(50)
@@ -118,7 +117,6 @@ describe("useSwipe — gating conditions", () => {
       useSwipe({
         onSwipeRight,
         threshold: 100,
-        minVelocity: 0.3,
       })
     )
 
@@ -132,9 +130,7 @@ describe("useSwipe — gating conditions", () => {
 
   it("treats a zero-duration gesture as zero velocity", () => {
     const onSwipeRight = vi.fn()
-    const { result } = renderHook(() =>
-      useSwipe({ onSwipeRight, threshold: 100, minVelocity: 0.3 })
-    )
+    const { result } = renderHook(() => useSwipe({ onSwipeRight, threshold: 100 }))
 
     result.current.onPointerDown(pointerEvent(0, 0))
     result.current.onPointerUp(pointerEvent(20, 0))

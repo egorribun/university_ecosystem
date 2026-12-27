@@ -41,13 +41,7 @@ const appendUid = (relativeUrl: string, uid: string | number) => {
   }
 }
 
-type AvatarUrlOptions = ResolveOptions
-
-export function buildAvatarUrl(
-  rawUrl: string | null | undefined,
-  uid: string | number,
-  options: AvatarUrlOptions = {}
-): string {
+export function buildAvatarUrl(rawUrl: string | null | undefined, uid: string | number): string {
   if (!rawUrl) return ""
   const trimmed = String(rawUrl).trim()
   if (!trimmed) return ""
@@ -58,6 +52,6 @@ export function buildAvatarUrl(
 
   const withLeadingSlash = trimmed.startsWith("/") ? trimmed : `/${trimmed}`
   const relativeWithUid = appendUid(withLeadingSlash, uid)
-  const origin = resolveBackendOrigin(options)
+  const origin = resolveBackendOrigin()
   return origin ? `${origin}${relativeWithUid}` : relativeWithUid
 }

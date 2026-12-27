@@ -1,4 +1,4 @@
-import { useCallback, useSyncExternalStore } from "react"
+import { useSyncExternalStore } from "react"
 
 const MINUTE_MS = 60_000
 const floorToMinute = (timestamp: number): number => Math.floor(timestamp / MINUTE_MS) * MINUTE_MS
@@ -43,8 +43,6 @@ function subscribeMinuteClock(listener: () => void): () => void {
   }
 }
 
-const noopSubscribe = () => () => undefined
-
 function getClientMinuteSnapshot(): number {
   if (minuteListeners.size === 0) {
     sharedMinute = floorToMinute(Date.now())
@@ -59,12 +57,11 @@ function getServerMinuteSnapshot(): number {
 /**
  * Current time in epoch ms floored to the minute boundary, refreshed once a
  * minute via a single ref-counted shared timer across all active subscribers.
- * Pass `enabled = false` when a card's relative time badge can no longer change.
  */
-export function useMinuteClock(enabled = true): number {
-  const subscribe = useCallback(
-    (listener: () => void) => (enabled ? subscribeMinuteClock(listener) : noopSubscribe()),
-    [enabled]
+export function useMinuteClock(): number {
+  return useSyncExternalStore(
+    subscribeMinuteClock,
+    getClientMinuteSnapshot,
+    getServerMinuteSnapshot
   )
-  return useSyncExternalStore(subscribe, getClientMinuteSnapshot, getServerMinuteSnapshot)
 }

@@ -74,12 +74,10 @@ describe("useSwipe boundary and update behavior", () => {
 
   it("accepts a slow swipe whose horizontal distance exactly equals the threshold", () => {
     const onSwipeRight = vi.fn()
-    render(
-      createElement(SwipeSurface, { onSwipeRight, threshold: 50, timeout: 500, minVelocity: 0.3 })
-    )
+    render(createElement(SwipeSurface, { onSwipeRight, threshold: 50, timeout: 500 }))
     const surface = screen.getByTestId("swipe-surface")
 
-    // 50px in 250ms => velocity 0.2 px/ms (< minVelocity), distance === threshold
+    // 50px in 250ms => velocity 0.2 px/ms (< 0.3), distance === threshold
     dispatchPointer(surface, "pointerDown", 0, 20)
     vi.advanceTimersByTime(250)
     dispatchPointer(surface, "pointerUp", 50, 20)
@@ -87,17 +85,15 @@ describe("useSwipe boundary and update behavior", () => {
     expect(onSwipeRight).toHaveBeenCalledOnce()
   })
 
-  it("accepts a short swipe whose velocity exactly equals minVelocity", () => {
+  it("accepts a short swipe whose velocity exactly equals the minimum velocity", () => {
     const onSwipeRight = vi.fn()
-    render(
-      createElement(SwipeSurface, { onSwipeRight, threshold: 100, timeout: 500, minVelocity: 0.5 })
-    )
+    render(createElement(SwipeSurface, { onSwipeRight, threshold: 100, timeout: 500 }))
     const surface = screen.getByTestId("swipe-surface")
 
-    // 50px in 100ms => velocity 0.5 px/ms === minVelocity, distance < threshold
+    // 30px in 100ms => velocity 0.3 px/ms === MIN_VELOCITY, distance < threshold
     dispatchPointer(surface, "pointerDown", 0, 20)
     vi.advanceTimersByTime(100)
-    dispatchPointer(surface, "pointerUp", 50, 20)
+    dispatchPointer(surface, "pointerUp", 30, 20)
 
     expect(onSwipeRight).toHaveBeenCalledOnce()
   })
@@ -110,7 +106,6 @@ describe("useSwipe boundary and update behavior", () => {
         onSwipeRight: firstRight,
         threshold: 100,
         timeout: 500,
-        minVelocity: 2,
       })
     )
     const surface = screen.getByTestId("swipe-surface")
@@ -120,12 +115,12 @@ describe("useSwipe boundary and update behavior", () => {
         onSwipeRight: secondRight,
         threshold: 40,
         timeout: 500,
-        minVelocity: 2,
       })
     )
 
+    // 50px in 200ms => velocity 0.25 px/ms (< 0.3), so only the updated threshold accepts it.
     dispatchPointer(surface, "pointerDown", 0, 10)
-    vi.advanceTimersByTime(100)
+    vi.advanceTimersByTime(200)
     dispatchPointer(surface, "pointerUp", 50, 10)
 
     expect(firstRight).not.toHaveBeenCalled()

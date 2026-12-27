@@ -147,11 +147,10 @@ export const createDashboardEventsQueryOptions = (
   } as const
 }
 
-export const useDashboardEvents = (language?: ResolvedLang) => {
+export const useDashboardEvents = () => {
   const queryClient = useQueryClient()
   const { i18n: activeI18n } = useTranslation()
   const resolvedLanguage =
-    language ??
     globalThis.__ssrLangGetter__?.() ??
     (activeI18n?.language ? resolveLang(activeI18n.language) : resolveLoaderLang())
 

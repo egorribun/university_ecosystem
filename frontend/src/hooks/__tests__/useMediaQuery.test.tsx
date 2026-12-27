@@ -42,13 +42,13 @@ describe("useMediaQuery", () => {
     expect(result.current).toBe(true)
   })
 
-  it("uses defaultValue during SSR when window is unavailable", () => {
+  it("returns false during SSR when window is unavailable", () => {
     const descriptor = Object.getOwnPropertyDescriptor(globalThis, "window")
     Reflect.deleteProperty(globalThis, "window")
 
     try {
-      const Probe = () => <span>{String(useMediaQuery("(ssr)", { defaultValue: true }))}</span>
-      expect(renderToString(<Probe />)).toContain(">true<")
+      const Probe = () => <span>{String(useMediaQuery("(ssr)"))}</span>
+      expect(renderToString(<Probe />)).toContain(">false<")
     } finally {
       if (descriptor) Object.defineProperty(globalThis, "window", descriptor)
     }
@@ -79,26 +79,6 @@ describe("useMediaQuery", () => {
     ).toBe(false)
 
     await act(async () => root?.unmount())
-  })
-
-  it("refreshes the external subscription when its fallback store is recreated", () => {
-    const mediaQueryList = createMediaQueryList("(fallback-store)", false)
-    const addEventListener = vi.spyOn(mediaQueryList, "addEventListener")
-    const removeEventListener = vi.spyOn(mediaQueryList, "removeEventListener")
-    vi.mocked(window.matchMedia).mockReturnValue(mediaQueryList)
-
-    const { rerender, unmount } = renderHook(
-      ({ defaultValue }) => useMediaQuery("(fallback-store)", { defaultValue }),
-      { initialProps: { defaultValue: false } }
-    )
-
-    rerender({ defaultValue: true })
-
-    // Changing the fallback creates a new store.  React must detach the
-    // listener that closes over the old store and attach one for the new one.
-    expect(removeEventListener).toHaveBeenCalledTimes(1)
-    expect(addEventListener).toHaveBeenCalledTimes(2)
-    unmount()
   })
 
   it("updates when the media query changes", () => {
@@ -150,15 +130,13 @@ describe("useMediaQuery", () => {
     expect(listeners.size).toBe(0)
   })
 
-  it("uses defaultValue when matchMedia is unavailable or throws", () => {
+  it("returns false when matchMedia is unavailable or throws", () => {
     Object.defineProperty(window, "matchMedia", {
       configurable: true,
       value: undefined,
     })
-    const unavailable = renderHook(() =>
-      useMediaQuery("(forced-unavailable)", { defaultValue: true })
-    )
-    expect(unavailable.result.current).toBe(true)
+    const unavailable = renderHook(() => useMediaQuery("(forced-unavailable)"))
+    expect(unavailable.result.current).toBe(false)
     unavailable.unmount()
 
     Object.defineProperty(window, "matchMedia", {
@@ -167,8 +145,8 @@ describe("useMediaQuery", () => {
         throw new Error("matchMedia unavailable")
       }),
     })
-    const throwing = renderHook(() => useMediaQuery("(forced-throw)", { defaultValue: true }))
-    expect(throwing.result.current).toBe(true)
+    const throwing = renderHook(() => useMediaQuery("(forced-throw)"))
+    expect(throwing.result.current).toBe(false)
   })
 
   it("returns null when the direct media-query resolver throws", () => {
@@ -180,23 +158,6 @@ describe("useMediaQuery", () => {
     })
 
     expect(toMediaQueryList("(resolver-failure)")).toBeNull()
-  })
-
-  it("updates the fallback snapshot when defaultValue changes", () => {
-    Object.defineProperty(window, "matchMedia", {
-      configurable: true,
-      value: undefined,
-    })
-
-    const { result, rerender } = renderHook(
-      ({ defaultValue }) => useMediaQuery("(fallback)", { defaultValue }),
-      { initialProps: { defaultValue: false } }
-    )
-    expect(result.current).toBe(false)
-
-    rerender({ defaultValue: true })
-
-    expect(result.current).toBe(true)
   })
 
   it("supports legacy addListener/removeListener media-query APIs", () => {
