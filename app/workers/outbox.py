@@ -323,11 +323,10 @@ class OutboxWorker:
                 retry_first = (
                     self.batch_size == 1 and self._prefer_membership_retry_next
                 )
+                # A preferred retry ties with ordinary rows here and goes first
+                # through retry_age_order; otherwise ordinary rows rank ahead.
                 sort_priority = case(
-                    (
-                        membership_retry,
-                        0 if retry_first else 1,
-                    ),
+                    (membership_retry, 1),
                     else_=1 if retry_first else 0,
                 )
             else:

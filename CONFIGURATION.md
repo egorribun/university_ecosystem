@@ -80,7 +80,7 @@ corresponding plaintext variable.
 | Variable | Description | Default |
 |----------|-------------|---------|
 | `MFA_TOTP_ISSUER` | TOTP app name | `University Ecosystem` |
-| `MFA_TOTP_ENCRYPTION_KEYS` | Comma-separated `kid:Fernet-key` ring for TOTP enrollment ciphertext; non-active entries are legacy decrypt keys | Empty in development; required for API and migrations in staging/production |
+| `MFA_TOTP_ENCRYPTION_KEYS` | Comma-separated `kid:Fernet-key` ring for TOTP enrollment ciphertext; non-active entries are legacy decrypt keys. A character that is not part of a key stops the start (older releases ignored it) | Empty in development; required for API and migrations in staging/production |
 | `MFA_TOTP_ACTIVE_ENCRYPTION_KEY_ID` | Non-secret key ID used to encrypt new TOTP enrollments | Empty in development; required for API and migrations in staging/production |
 | `MFA_CHALLENGE_TTL_SECONDS` | Challenge validity | `600` (the local `.env.example` explicitly overrides this to `300`) |
 | `MFA_CHALLENGE_MAX_ATTEMPTS` | Max attempts | `5` |

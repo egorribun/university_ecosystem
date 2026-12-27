@@ -275,13 +275,19 @@ class NewsService:
         data = model_out.model_dump()
         normalized_locale = normalize_locale(locale)
 
-        data["title"] = localized_text(
-            normalized_locale, ru=data.get("title"), en=data.get("title_en")
-        ) or (data.get("title") or "")
+        data["title"] = (
+            localized_text(
+                normalized_locale, ru=data.get("title"), en=data.get("title_en")
+            )
+            or ""
+        )
 
-        data["content"] = localized_text(
-            normalized_locale, ru=data.get("content"), en=data.get("content_en")
-        ) or (data.get("content") or "")
+        data["content"] = (
+            localized_text(
+                normalized_locale, ru=data.get("content"), en=data.get("content_en")
+            )
+            or ""
+        )
 
         data["likes_count"] = getattr(record, "likes_count", 0)
         data["comments_count"] = getattr(record, "comments_count", 0)
@@ -297,13 +303,19 @@ class NewsService:
         data = schemas.NewsOut.model_validate(listing.news).model_dump()
         normalized_locale = normalize_locale(locale)
 
-        data["title"] = localized_text(
-            normalized_locale, ru=data.get("title"), en=data.get("title_en")
-        ) or (data.get("title") or "")
+        data["title"] = (
+            localized_text(
+                normalized_locale, ru=data.get("title"), en=data.get("title_en")
+            )
+            or ""
+        )
 
-        data["content"] = localized_text(
-            normalized_locale, ru=data.get("content"), en=data.get("content_en")
-        ) or (data.get("content") or "")
+        data["content"] = (
+            localized_text(
+                normalized_locale, ru=data.get("content"), en=data.get("content_en")
+            )
+            or ""
+        )
 
         data["likes_count"] = listing.likes_count
         data["comments_count"] = listing.comments_count
