@@ -213,7 +213,7 @@ def test_baseline_upgrades_an_empty_database_and_refuses_its_downgrade(
                 ).bindparams(sa.bindparam("user_id", type_=sa.Uuid())),
                 {"user_id": user_id},
             )
-        command.upgrade(config, "head")
+        command.upgrade(config, "202612260001")
         dropped = _table_shape(inspection_engine, *_DATA_DROP_TABLES)
         assert not [
             item
