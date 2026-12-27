@@ -46,7 +46,7 @@ service that shares the Redis instance.
 | Key Pattern | TTL | Owner (write) | Readers | Purpose |
 |-------------|-----|---------------|---------|---------|
 | `session:{jti}` | Remaining supplied session expiry (`expires_at - now`) | Python `app/auth/redis_session.py` | Python API | Active session data keyed by the JWT ID |
-| `session:v2:{jti}` | Configured `access_token_expire_minutes * 60` (currently 60 minutes by default); refreshed by `update_last_seen` | Python `app/services/auth/redis_session.py` | Python API | Active session metadata cache (v2 schema), keyed by the JWT ID |
+| `session:v2:{jti}` | Configured `access_token_expire_minutes * 60` (currently 60 minutes by default); not extended by use | Python `app/services/auth/redis_session.py` | Python API | Active session metadata cache (v2 schema), keyed by the JWT ID |
 | `revoked:jti:{jti}` | remaining JWT lifetime; safe 24h fallback when the session key is missing or unbounded | Python `app/auth/redis_session.py`, `app/services/auth/redis_session.py` via `app/auth/revocation.py` | Python API (`app/api/deps/auth.py`, `app/api/ws/auth.py`), Go gateway (`middleware/auth.go`), Go ws-hub (`pkg/hub/handlers.go`), Go file processor (`cmd/file-processor/auth.go`) | Revocation list for logged-out JWTs and already-upgraded real-time sessions |
 
 **Pub/Sub channels:**

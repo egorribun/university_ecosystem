@@ -144,7 +144,6 @@ class UserProfileService:
 
     async def get_users(
         self,
-        request: Request,
         current_user: UserDTO | None = None,
         filters: schemas.UserSearchFilter | None = None,
         *,

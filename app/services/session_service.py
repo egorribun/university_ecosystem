@@ -6,7 +6,6 @@ from typing import Any
 from uuid import UUID, uuid4
 
 import jwt
-from fastapi import BackgroundTasks
 from redis.exceptions import ConnectionError as RedisConnectionError
 from redis.exceptions import RedisError
 from redis.exceptions import TimeoutError as RedisTimeoutError
@@ -75,7 +74,6 @@ class SessionService:
         sub: str | Any,
         expires_delta_minutes: int | None = None,
         metadata: dict[str, Any] | None = None,
-        bg_tasks: BackgroundTasks | None = None,
         extra_claims: dict[str, Any] | None = None,
     ) -> tuple[str, ActiveSessionDTO]:
         """

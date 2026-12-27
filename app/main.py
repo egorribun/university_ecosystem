@@ -14,7 +14,6 @@ from app.api.well_known import router as well_known_router
 from app.api.ws.ticket import router as ws_ticket_router
 from app.core.config import settings
 from app.core.database import engine
-from app.core.exceptions import AppException, app_exception_handler
 from app.core.exceptions.domain import DomainException
 from app.core.exceptions.handlers import (
     domain_exception_handler,
@@ -78,7 +77,6 @@ app = FastAPI(
 )
 
 # Exception handlers
-app.add_exception_handler(AppException, app_exception_handler)
 app.add_exception_handler(DomainException, domain_exception_handler)
 app.add_exception_handler(HTTPException, http_exception_handler)
 app.add_exception_handler(

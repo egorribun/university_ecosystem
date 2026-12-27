@@ -219,18 +219,13 @@ class _FakeAuditor:
 
 
 @pytest.mark.asyncio
-async def test_auditable_logs_success_with_args_and_result():
+async def test_auditable_logs_success_without_the_arguments_or_the_result():
     auditor = _FakeAuditor()
 
     class Svc:
         audit = auditor
 
-        @auditable(
-            "test.event",
-            user_id_param="user",
-            include_args=True,
-            include_result=True,
-        )
+        @auditable("test.event", user_id_param="user")
         async def do(self, *, user=None, request=None):
             return "all-good"
 
@@ -242,23 +237,7 @@ async def test_auditable_logs_success_with_args_and_result():
     event, user_id, kwargs = auditor.calls[0]
     assert event == "test.event"
     assert user_id == user_obj.id  # resolved via .id on the user object
-    assert kwargs["result"] == "all-good"
-    assert "args" in kwargs
-
-
-@pytest.mark.asyncio
-async def test_auditable_redacts_sensitive_result():
-    auditor = _FakeAuditor()
-
-    class Svc:
-        audit = auditor
-
-        @auditable("test.event", include_result=True)
-        async def do(self, *, request=None):
-            return "your token is sk-secret"
-
-    await Svc().do(request=MagicMock())
-    assert auditor.calls[0][2]["result"] == "***REDACTED_BY_SECURITY_POLICY***"
+    assert kwargs == {}
 
 
 @pytest.mark.asyncio

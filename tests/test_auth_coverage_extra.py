@@ -1,4 +1,5 @@
 from datetime import UTC, datetime, timedelta
+from unittest.mock import AsyncMock
 
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -176,23 +177,23 @@ async def test_trusted_device_coverage(db_session: AsyncSession, user_factory):
     assert token is not None
 
     # Verify success
-    is_valid = await mfa.verify_trusted_device_token(
+    rotated = await mfa.verify_and_rotate_trusted_device_token(
         db_session,
         user=user,
         token=token,
         request_ip="192.0.2.10",
         request_ua="pytest",
     )
-    assert is_valid is True
+    assert rotated is not None
 
-    is_valid_invalid = await mfa.verify_trusted_device_token(
+    is_valid_invalid = await mfa.verify_and_rotate_trusted_device_token(
         db_session,
         user=user,
         token="invalid-token",
         request_ip="192.0.2.10",
         request_ua="pytest",
     )
-    assert is_valid_invalid is False
+    assert is_valid_invalid is None
 
 
 @pytest.mark.asyncio
@@ -217,14 +218,14 @@ async def test_trusted_device_expired_coverage(db_session: AsyncSession, user_fa
     await db_session.commit()
 
     # Verification should fail and delete the device
-    is_valid = await mfa.verify_trusted_device_token(
+    is_valid = await mfa.verify_and_rotate_trusted_device_token(
         db_session,
         user=user,
         token=token,
         request_ip="192.0.2.11",
         request_ua="pytest-expired",
     )
-    assert is_valid is False
+    assert is_valid is None
 
 
 @pytest.mark.asyncio
@@ -266,30 +267,31 @@ async def test_get_challenge_expired_coverage(db_session: AsyncSession, user_fac
 
 
 @pytest.mark.asyncio
-async def test_consume_challenge_coverage(db_session: AsyncSession, user_factory):
-    """Test that challenges are properly marked as consumed.
-
-    Note: The consume_challenge function now performs full MFA verification.
-    This test verifies the basic challenge marking functionality by testing
-    the get_challenge function with consume=True parameter instead.
-    """
+async def test_consume_challenge_coverage(
+    db_session: AsyncSession, user_factory, monkeypatch: pytest.MonkeyPatch
+):
+    """A consumed challenge is marked as consumed."""
+    monkeypatch.setattr(
+        "app.auth.mfa.recovery.verify_recovery_code", AsyncMock(return_value=True)
+    )
     user = await user_factory()
     issued = await mfa.issue_challenge(
         db_session,
         user_id=user.id,
-        challenge_type="totp-verify",
+        challenge_type="recovery_code",
         flow="login",
         session_identifier="consume-session",
         client_fingerprint="f" * 64,
     )
     await db_session.commit()
 
-    # Use get_challenge with consume=True to mark it consumed
-    retrieved = await mfa.get_challenge(
+    retrieved, _session = await mfa.consume_challenge(
         db_session,
-        token=issued.challenge_token,
-        challenge_type="totp-verify",
-        consume=True,
+        challenge_token=issued.challenge_token,
+        challenge_type="recovery_code",
+        provided_code="AAAA-BBBB",
+        client_fingerprint="f" * 64,
+        login_session_identifier="consume-session",
         locale="en",
     )
     assert retrieved.consumed_at is not None

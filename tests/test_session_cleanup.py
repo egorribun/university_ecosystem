@@ -126,7 +126,7 @@ async def test_revoke_sessions_matching():
     with patch(
         "app.services.session_cleanup.get_session_backend", return_value=mock_backend
     ):
-        # 1. With rotate_signing_key = True (default)
+        # 1. Every revocation rotates the signing key
         res = await revoke_sessions_matching(db=db, whereclause=whereclause)
         assert res == 2
         assert session_1.revoked_at is not None
@@ -134,17 +134,6 @@ async def test_revoke_sessions_matching():
             "jti1", expires_at=session_1.expires_at
         )
         assert session_1.signing_key is not None
-
-        # 2. With rotate_signing_key = False
-        session_3 = ActiveSession(revoked_at=None, jti="jti3")
-        mock_exec_res.scalars.return_value = [session_3]
-
-        res = await revoke_sessions_matching(
-            db=db, whereclause=whereclause, rotate_signing_key=False
-        )
-        assert res == 1
-        assert session_3.revoked_at is not None
-        assert getattr(session_3, "signing_key", None) is None
 
     # 3. A backend failure is propagated so bulk revocation cannot report success.
     session_4 = ActiveSession(revoked_at=None, jti="jti4")

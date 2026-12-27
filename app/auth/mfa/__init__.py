@@ -68,7 +68,6 @@ from app.auth.mfa.trusted_device import (
     _base64url_decode,
     create_trusted_device_token,
     verify_and_rotate_trusted_device_token,
-    verify_trusted_device_token,
 )
 from app.models import MfaTotpEnrollment, RecoveryCode
 
@@ -124,5 +123,4 @@ __all__ = [
     "verify_recovery_code",
     "verify_totp",
     "verify_totp_for_user",
-    "verify_trusted_device_token",
 ]

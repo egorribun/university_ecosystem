@@ -439,9 +439,7 @@ async def test_build_token_response_covers_no_pending_email_and_no_signing_key()
             module.schemas, "TokenWithProfile", return_value=MagicMock()
         ) as token_model,
     ):
-        result = await manager.build_token_response(
-            user, "token", session, db, include_token=True
-        )
+        result = await manager.build_token_response(user, session, db)
 
     assert result is token_model.return_value
     assert token_model.call_args.kwargs["session"] is None

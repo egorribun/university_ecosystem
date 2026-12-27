@@ -507,7 +507,3 @@ async def test_invite_lookup_waits_for_the_other_transaction() -> None:
     assert "FOR UPDATE" in sql
     assert "NOWAIT" not in sql
     assert "SKIP LOCKED" not in sql
-
-    await repo.get_invite_code("READ", with_for_update=False)
-    read_sql = str(db.execute.await_args.args[0].compile(dialect=postgresql.dialect()))
-    assert "FOR UPDATE" not in read_sql

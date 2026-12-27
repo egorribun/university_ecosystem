@@ -26,7 +26,6 @@ from app.auth.mfa.recovery import generate_recovery_codes, verify_recovery_code
 from app.auth.mfa.trusted_device import (
     create_trusted_device_token,
     verify_and_rotate_trusted_device_token,
-    verify_trusted_device_token,
 )
 from app.auth.schemas import EmailOtpResendIn, MfaMethodChallengeOut, MfaVerifyIn
 from app.core.config import settings
@@ -114,18 +113,19 @@ async def test_trusted_device_is_bound_to_current_mfa_epoch(
     token, _ = await create_trusted_device_token(
         db_session, user=test_user, ip_address="203.0.113.8", user_agent="test"
     )
-    assert await verify_trusted_device_token(
+    rotated = await verify_and_rotate_trusted_device_token(
         db_session,
         user=test_user,
         token=token,
         request_ip="203.0.113.8",
         request_ua="test",
     )
+    assert rotated is not None
     test_user.mfa_epoch = 8
-    assert not await verify_trusted_device_token(
+    assert not await verify_and_rotate_trusted_device_token(
         db_session,
         user=test_user,
-        token=token,
+        token=rotated,
         request_ip="203.0.113.8",
         request_ua="test",
     )
@@ -149,7 +149,7 @@ async def test_trusted_device_rotation_invalidates_the_presented_token(
     # ``token_urlsafe(48)`` is 64 characters without padding; this bound is
     # part of the cookie/storage contract and catches accidental entropy drift.
     assert len(rotated) == 64
-    assert not await verify_trusted_device_token(
+    assert not await verify_and_rotate_trusted_device_token(
         db_session,
         user=test_user,
         token=token,
@@ -217,7 +217,6 @@ async def test_trusted_device_missing_key_id_never_uses_a_literal_fallback_key()
             token="presented-token",
             request_ip="203.0.113.8",
             request_ua="test-agent",
-            rotate=False,
         )
 
     assert result is None
@@ -270,7 +269,6 @@ async def test_trusted_device_binding_mismatch_log_keeps_user_identity() -> None
             token="presented-token",
             request_ip="203.0.113.8",
             request_ua="test-agent",
-            rotate=False,
         )
 
     assert result is None
@@ -362,18 +360,19 @@ async def test_trusted_device_consume_locks_user_before_device(
         return await original_execute(statement, *args, **kwargs)
 
     monkeypatch.setattr(db_session, "execute", traced_execute)
-    assert await verify_trusted_device_token(
+    rotated = await verify_and_rotate_trusted_device_token(
         db_session,
         user=test_user,
         token=token,
         request_ip="203.0.113.8",
         request_ua="test-agent",
     )
+    assert rotated is not None
 
     assert locked_entities[:2] == [User, TrustedDevice]
     assert lock_nowait[:2] == [False, False]
     await db_session.refresh(before)
-    assert before.token_hash == before_hash
+    assert before.token_hash != before_hash
 
 
 @pytest.mark.asyncio
@@ -540,7 +539,6 @@ async def test_complete_step_up_builds_a_session_response_without_access_token()
         result = await manager.complete_step_up(
             user=user,
             session=session,
-            request=Mock(),
             db_session=db_session,
             method="totp",
         )
@@ -555,10 +553,8 @@ async def test_complete_step_up_builds_a_session_response_without_access_token()
     )
     manager.build_token_response.assert_awaited_once_with(  # type: ignore[attr-defined]
         user,
-        "",
         session,
         db_session,
-        include_token=False,
     )
 
 
@@ -585,14 +581,14 @@ async def test_a_request_without_an_address_leaves_the_device_trusted(
 ) -> None:
     token, _ = await _issued_device(db_session, test_user)
 
-    assert not await verify_trusted_device_token(
+    assert not await verify_and_rotate_trusted_device_token(
         db_session,
         user=test_user,
         token=token,
         request_ip=None,
         request_ua="test",
     )
-    assert await verify_trusted_device_token(
+    assert await verify_and_rotate_trusted_device_token(
         db_session, user=test_user, token=token, **BOUND
     )
 
@@ -607,7 +603,7 @@ async def test_a_device_expiring_this_instant_is_no_longer_trusted(
     await db_session.flush()
 
     with patch.object(trusted_device_module, "_utcnow", return_value=instant):
-        assert not await verify_trusted_device_token(
+        assert not await verify_and_rotate_trusted_device_token(
             db_session, user=test_user, token=token, **BOUND
         )
 
@@ -627,7 +623,7 @@ async def test_rotation_issues_a_usable_token_and_records_the_use(
 
     assert rotated is not None
     assert device.last_used_at.replace(tzinfo=UTC) == used_at
-    assert await verify_trusted_device_token(
+    assert await verify_and_rotate_trusted_device_token(
         db_session, user=test_user, token=rotated, **BOUND
     )
 
@@ -677,7 +673,7 @@ async def test_an_expiry_with_a_zone_is_compared_as_that_instant() -> None:
         "_configured_keyring",
         return_value=({"active": key}, "active"),
     ):
-        assert not await verify_trusted_device_token(
+        assert not await verify_and_rotate_trusted_device_token(
             db, user=user, token="presented-token", **BOUND
         )
 

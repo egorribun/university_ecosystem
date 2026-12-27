@@ -76,7 +76,6 @@ async def revoke_sessions_matching(
     *,
     db: AsyncSession,
     whereclause: ClauseElement[bool],  # type: ignore[type-arg]
-    rotate_signing_key: bool = True,
     lock_rows: bool = False,
 ) -> int:
     """Mark matching sessions as revoked without deleting their rows.
@@ -109,8 +108,7 @@ async def revoke_sessions_matching(
                 session.jti, expires_at=session.expires_at
             )
 
-        if rotate_signing_key:
-            session.signing_key = secrets.token_urlsafe(32)
+        session.signing_key = secrets.token_urlsafe(32)
 
     return revoked
 

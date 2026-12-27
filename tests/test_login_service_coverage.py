@@ -527,7 +527,6 @@ async def test_complete_step_up_forwards_all_bound_context(login_service):
 
     user = MagicMock()
     session = MagicMock()
-    request = MagicMock()
     expected = object()
     complete = AsyncMock(return_value=expected)
     login_service.session_manager.complete_step_up = complete
@@ -535,7 +534,6 @@ async def test_complete_step_up_forwards_all_bound_context(login_service):
     result = await login_service.complete_step_up(
         user=user,
         session=session,
-        request=request,
         method="email_otp",
     )
 
@@ -543,7 +541,6 @@ async def test_complete_step_up_forwards_all_bound_context(login_service):
     complete.assert_awaited_once_with(
         user=user,
         session=session,
-        request=request,
         db_session=login_service.db,
         method="email_otp",
     )
@@ -563,6 +560,4 @@ async def test_build_session_response_preserves_mfa_and_omits_access_token(
         await login_service.build_session_response(user=user, session=session)
         is expected
     )
-    build.assert_awaited_once_with(
-        user, "", session, login_service.db, include_token=False
-    )
+    build.assert_awaited_once_with(user, session, login_service.db)

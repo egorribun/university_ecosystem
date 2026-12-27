@@ -134,7 +134,6 @@ async def test_infrastructure_provider():
         # audit
         assert provider.audit_service() is not None
         assert provider.secure_audit_service() is not None
-        assert provider.suspicious_activity_detector() is not None
         assert provider.redis_session_service() is not None
         assert provider._session_factory() is not None
 

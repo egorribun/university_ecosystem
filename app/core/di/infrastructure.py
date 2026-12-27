@@ -6,7 +6,6 @@ import nats.errors
 from dishka import Provider, Scope, provide
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from app.auth.fingerprint import SuspiciousActivityDetector
 from app.auth.redis_session import SessionBackend
 from app.core.logging import get_logger
 from app.core.nats_broker import NatsTaskBroker
@@ -85,10 +84,6 @@ class InfrastructureProvider(Provider):
     @provide(scope=Scope.APP)
     def secure_audit_service(self) -> SecureAuditService:
         return get_secure_audit_service()
-
-    @provide(scope=Scope.APP)
-    def suspicious_activity_detector(self) -> SuspiciousActivityDetector:
-        return SuspiciousActivityDetector()
 
     @provide(scope=Scope.APP)
     async def session_backend(self) -> SessionBackend:

@@ -110,40 +110,44 @@ async def test_trusted_device_extra_coverage(db_session: AsyncSession, user_fact
     token, _ = await mfa.create_trusted_device_token(
         db_session, user=user, user_agent="Mozilla/5.0", ip_address="192.168.1.1"
     )
-    assert (
-        await mfa.verify_trusted_device_token(
-            db_session,
-            user=user,
-            token=token,
-            request_ip="192.168.1.1",
-            request_ua="Mozilla/5.0",
-        )
-        is True
+    rotated = await mfa.verify_and_rotate_trusted_device_token(
+        db_session,
+        user=user,
+        token=token,
+        request_ip="192.168.1.1",
+        request_ua="Mozilla/5.0",
     )
+    assert rotated is not None
     assert (
-        await mfa.verify_trusted_device_token(
+        await mfa.verify_and_rotate_trusted_device_token(
             db_session,
             user=user,
-            token=token,
+            token=rotated,
             request_ip="10.0.0.1",
             request_ua="Mozilla/5.0",
         )
-        is False
+        is None
     )
     assert (
-        await mfa.verify_trusted_device_token(
+        await mfa.verify_and_rotate_trusted_device_token(
             db_session,
             user=user,
-            token=token,
+            token=rotated,
             request_ip="192.168.1.1",
             request_ua="Safari",
         )
-        is False
+        is None
     )
     # Use 123 to trigger exception handler (raises AttributeError on token.encode)
     assert (
-        await mfa.verify_trusted_device_token(db_session, user=user, token=123)
-    ) is False
+        await mfa.verify_and_rotate_trusted_device_token(
+            db_session,
+            user=user,
+            token=123,
+            request_ip="192.168.1.1",
+            request_ua="Mozilla/5.0",
+        )
+    ) is None
 
 
 def test_ct_verify_totp_length():

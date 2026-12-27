@@ -176,7 +176,6 @@ async def test_invite_and_access_log_queries():
     db = _DB(
         [
             _Result(obj=invite),
-            _Result(obj=invite),
             _Result(objects=logs),
             _Result(objects=logs),
             _Result(objects=logs),
@@ -184,7 +183,6 @@ async def test_invite_and_access_log_queries():
     )
     repo = UserRepository(db)
     assert await repo.get_invite_code("CODE") is invite
-    assert await repo.get_invite_code("CODE", with_for_update=False) is invite
     assert await repo.get_user_access_logs(str(user_id)) == logs
     assert await repo.get_user_access_logs(user_id, before_dt=datetime.now(UTC)) == logs
     assert (

@@ -220,35 +220,8 @@ async def test_svc_020_story_count_active_filters_active_and_non_expired() -> No
 
 
 # ---------------------------------------------------------------------------
-#  RedisSessionService.update_last_seen & handle_mfa_ttl invalidation
+#  handle_mfa_ttl invalidation
 # ---------------------------------------------------------------------------
-
-
-@pytest.mark.asyncio
-async def test_svc_023_update_last_seen_does_not_create_orphan_or_extend_ttl(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    from app.services.auth import redis_session as rs_mod
-
-    eval_calls: list[tuple[Any, ...]] = []
-    fake_client = MagicMock()
-    fake_client.eval = AsyncMock(side_effect=lambda *args: eval_calls.append(args) or 0)
-    fake_client.hset = AsyncMock()
-    fake_client.expire = AsyncMock()
-
-    monkeypatch.setattr(
-        rs_mod, "_get_shared_client", AsyncMock(return_value=fake_client)
-    )
-    svc = rs_mod.RedisSessionService(redis_url="redis://localhost:6379/0")
-    await svc.update_last_seen("missing-jti")
-
-    assert len(eval_calls) == 1
-    script = str(eval_calls[0][0])
-    assert "EXISTS" in script
-    assert "HSET" in script
-    assert "EXPIRE" not in script
-    fake_client.hset.assert_not_awaited()
-    fake_client.expire.assert_not_awaited()
 
 
 @pytest.mark.asyncio
@@ -907,26 +880,10 @@ async def test_perf_016_verify_chain_integrity_multi_batch_keyset_pagination() -
 
 
 @pytest.mark.asyncio
-async def test_svc_023_redis_session_fallback_without_eval_and_nats_decimal(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+async def test_svc_023_nats_publish_serializes_decimal() -> None:
     from decimal import Decimal
 
-    from app.services.auth import redis_session as rs_mod
     from app.services.nats_messaging import NatsService
-
-    # Client without eval falls back to exists + hset (no expire)
-    fallback_client = SimpleNamespace(
-        exists=AsyncMock(return_value=1),
-        hset=AsyncMock(),
-    )
-    monkeypatch.setattr(
-        rs_mod, "_get_shared_client", AsyncMock(return_value=fallback_client)
-    )
-    svc = rs_mod.RedisSessionService(redis_url="redis://localhost:6379/0")
-    await svc.update_last_seen("jti-1")
-    fallback_client.exists.assert_awaited_once()
-    fallback_client.hset.assert_awaited_once()
 
     # NatsService serializes Decimal and rejects unsupported object()
     nats_svc = NatsService()

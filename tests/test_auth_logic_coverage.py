@@ -274,25 +274,25 @@ async def test_trusted_device_flow(db_session, test_user):
     )
     assert token is not None
 
-    is_valid = await mfa.verify_trusted_device_token(
+    rotated = await mfa.verify_and_rotate_trusted_device_token(
         db_session,
         user=test_user,
         token=token,
         request_ip="192.0.2.20",
         request_ua="pytest",
     )
-    assert is_valid is True
+    assert rotated is not None
 
     # Invalid token
     assert (
-        await mfa.verify_trusted_device_token(
+        await mfa.verify_and_rotate_trusted_device_token(
             db_session,
             user=test_user,
             token="invalid",
             request_ip="192.0.2.20",
             request_ua="pytest",
         )
-        is False
+        is None
     )
 
     # Expired token (manual update)
@@ -304,14 +304,14 @@ async def test_trusted_device_flow(db_session, test_user):
     await db_session.commit()
 
     assert (
-        await mfa.verify_trusted_device_token(
+        await mfa.verify_and_rotate_trusted_device_token(
             db_session,
             user=test_user,
-            token=token,
+            token=rotated,
             request_ip="192.0.2.20",
             request_ua="pytest",
         )
-        is False
+        is None
     )
 
 
@@ -404,8 +404,14 @@ async def test_record_mfa_success_with_session(db_session, user_factory):
 async def test_trusted_device_edge_cases(db_session, test_user):
     # Empty token
     assert (
-        await mfa.verify_trusted_device_token(db_session, user=test_user, token="")
-        is False
+        await mfa.verify_and_rotate_trusted_device_token(
+            db_session,
+            user=test_user,
+            token="",
+            request_ip="192.168.1.1",
+            request_ua="Mozilla/5.0",
+        )
+        is None
     )
 
     # A digest backend failure must not authenticate the token.
@@ -413,10 +419,14 @@ async def test_trusted_device_edge_cases(db_session, test_user):
         "app.auth.mfa.trusted_device._token_digest", side_effect=Exception("fail")
     ):
         assert (
-            await mfa.verify_trusted_device_token(
-                db_session, user=test_user, token="any"
+            await mfa.verify_and_rotate_trusted_device_token(
+                db_session,
+                user=test_user,
+                token="any",
+                request_ip=None,
+                request_ua=None,
             )
-            is False
+            is None
         )
 
     # IP and UA mismatch
@@ -428,14 +438,14 @@ async def test_trusted_device_edge_cases(db_session, test_user):
     )
     # Verify with wrong IP
     assert (
-        await mfa.verify_trusted_device_token(
+        await mfa.verify_and_rotate_trusted_device_token(
             db_session,
             user=test_user,
             token=token,
             request_ip="192.168.1.2",
             request_ua="Mozilla/5.0",
         )
-        is False
+        is None
     )
     # A mismatch invalidates the token. Issue a fresh token for each probe.
     token, _ = await mfa.create_trusted_device_token(
@@ -446,14 +456,14 @@ async def test_trusted_device_edge_cases(db_session, test_user):
     )
     # Verify with wrong UA
     assert (
-        await mfa.verify_trusted_device_token(
+        await mfa.verify_and_rotate_trusted_device_token(
             db_session,
             user=test_user,
             token=token,
             request_ip="192.168.1.1",
             request_ua="Firefox/5.0",
         )
-        is False
+        is None
     )
     token, _ = await mfa.create_trusted_device_token(
         db_session,
@@ -463,14 +473,14 @@ async def test_trusted_device_edge_cases(db_session, test_user):
     )
     # Verify with correct IP and correct UA
     assert (
-        await mfa.verify_trusted_device_token(
+        await mfa.verify_and_rotate_trusted_device_token(
             db_session,
             user=test_user,
             token=token,
             request_ip="192.168.1.1",
             request_ua="Mozilla/5.0",
         )
-        is True
+        is not None
     )
 
 

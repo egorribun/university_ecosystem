@@ -589,7 +589,6 @@ async def test_current_user_fails_closed_when_durable_revocation_is_unavailable(
         else None
     )
     redis_service.get_session = AsyncMock(return_value=cache_value)
-    redis_service.update_last_seen = AsyncMock()
     redis_service.create_session = AsyncMock()
 
     request = Request(

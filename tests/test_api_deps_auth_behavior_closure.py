@@ -570,7 +570,6 @@ async def test_uncached_session_is_remembered_with_what_the_row_holds(stores):
         session_id=stores.session.id,
         mfa_epoch=3,
     )
-    stores.cache.update_last_seen.assert_not_awaited()
 
 
 @pytest.mark.asyncio
@@ -584,13 +583,14 @@ async def test_missing_session_details_are_remembered_as_empty(stores):
 
 
 @pytest.mark.asyncio
-async def test_cached_session_is_refreshed_not_written_again(stores):
+async def test_cached_session_is_only_read(stores):
     stores.cache.get_session.return_value = {"user_id": str(_USER_ID)}
 
     assert await stores.sign_in(_gateway_request()) is stores.user
 
-    stores.cache.update_last_seen.assert_awaited_once_with(_SESSION_ID)
-    stores.cache.create_session.assert_not_awaited()
+    assert [name for name, _args, _kwargs in stores.cache.method_calls] == [
+        "get_session"
+    ]
     assert len(stores.queries) == 1
 
 
@@ -600,7 +600,9 @@ async def test_cached_session_of_another_user_is_refused(stores):
 
     await _assert_refused(stores, _gateway_request())
 
-    stores.cache.update_last_seen.assert_not_awaited()
+    assert [name for name, _args, _kwargs in stores.cache.method_calls] == [
+        "get_session"
+    ]
     assert stores.queries == []
 
 

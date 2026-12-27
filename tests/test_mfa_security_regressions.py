@@ -760,7 +760,6 @@ async def test_trusted_device_consume_rejects_deleted_user(
         token="opaque-trusted-device-token",
         request_ip="203.0.113.2",
         request_ua="browser",
-        rotate=True,
     )
 
     assert rotated is None
@@ -797,7 +796,6 @@ async def test_trusted_device_consume_locks_device_with_waiting_semantics(
             token="presented-token",
             request_ip="203.0.113.2",
             request_ua="browser",
-            rotate=False,
         )
         is None
     )
