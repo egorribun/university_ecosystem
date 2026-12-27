@@ -223,6 +223,30 @@ describe("ScheduleDesktopTable behavior", () => {
     expect(headers[3]).not.toHaveAttribute("aria-selected")
   })
 
+  it("shows the revealed weekday although it is hidden, and only that one", () => {
+    useScheduleUIStore.setState({ hiddenWeekdays: [0, 2] })
+    const { rerender } = render(
+      <SchedulePageProvider>
+        <ScheduleDesktopTable {...baseProps({ revealedDayIdx: 2 })} />
+      </SchedulePageProvider>
+    )
+
+    const grid = screen.getByRole("grid", { name: "Schedule" })
+    expect(grid).toHaveAttribute("aria-colcount", "6")
+    expect(within(grid).getByText("Databases")).toBeInTheDocument()
+    expect(within(grid).queryByText("Linear Algebra")).not.toBeInTheDocument()
+    expect(useScheduleUIStore.getState().hiddenWeekdays).toEqual([0, 2])
+
+    rerender(
+      <SchedulePageProvider>
+        <ScheduleDesktopTable {...baseProps()} />
+      </SchedulePageProvider>
+    )
+
+    expect(grid).toHaveAttribute("aria-colcount", "5")
+    expect(within(grid).queryByText("Databases")).not.toBeInTheDocument()
+  })
+
   it("stops click propagation when opening the add-lesson dialog from a column header", () => {
     const parentClick = vi.fn()
     document.body.addEventListener("click", parentClick)

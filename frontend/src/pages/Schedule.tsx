@@ -43,7 +43,7 @@ import {
 } from "@/components/schedule/scheduleUtils"
 import { useCampusTimezone } from "@/contexts/CampusTimezoneContext"
 import { getCampusClockParts, getCampusToday } from "@/utils/campusTimezone"
-import { calendarDateParity } from "@/utils/scheduleUtils"
+import { calendarWeekStart, offsetWeekStart, weekOffsetOfDate } from "@/utils/scheduleUtils"
 import { useAuth } from "@/contexts/AuthContext"
 import { useAuthBootstrapPending } from "@/contexts/AuthBootstrapContext"
 import { getConfirmedUserId } from "@/stores/authIdentity"
@@ -57,24 +57,8 @@ import {
   reducedMotionTransition,
 } from "@/utils/reducedMotion"
 
-const WEEK_MS = 7 * 86_400_000
-
 function toWeekdayIndex(date: Date): number {
   return (date.getDay() + 6) % 7
-}
-
-function getWeekOffsetForDate(date: Date, today: Date): number {
-  const targetMondayUtc = Date.UTC(
-    date.getFullYear(),
-    date.getMonth(),
-    date.getDate() - toWeekdayIndex(date)
-  )
-  const todayMondayUtc = Date.UTC(
-    today.getFullYear(),
-    today.getMonth(),
-    today.getDate() - toWeekdayIndex(today)
-  )
-  return Math.round((targetMondayUtc - todayMondayUtc) / WEEK_MS)
 }
 
 function ScheduleContent({ settingsReady }: { settingsReady: boolean }) {
@@ -84,7 +68,7 @@ function ScheduleContent({ settingsReady }: { settingsReady: boolean }) {
   const isMobile = useMediaQuery(`(max-width: ${breakpoints.desktop})`)
   const weekOffset = useWeekOffset()
   const { showPastLessons } = useScheduleDisplayPreferences()
-  const { resetPreferences, setWeekOffset, toggleWeekday } = useScheduleUIActions()
+  const { resetPreferences, setWeekOffset } = useScheduleUIActions()
   const hiddenWeekdays = useHiddenWeekdays()
 
   const scheduleData = useScheduleData()
@@ -114,7 +98,7 @@ function ScheduleContent({ settingsReady }: { settingsReady: boolean }) {
     lessonDaysForMonth,
     lessonTypeLabels,
     todayLessons,
-    setCurrentParity,
+    showDateParity,
   } = scheduleData
 
   // Once available, keep the view mounted during later loads so day controls
@@ -126,14 +110,22 @@ function ScheduleContent({ settingsReady }: { settingsReady: boolean }) {
   // The mini-calendar navigates months on its own; its lesson dots follow the month it shows.
   // Before user selection it derives from nowTick so SSR epoch placeholders transition cleanly.
   const [selectedMiniCalendarMonth, setSelectedMiniCalendarMonth] = useState<Date | null>(null)
-  const [selectedMiniCalendarDate, setSelectedMiniCalendarDate] = useState<Date | null>(null)
+  // The hidden days are kept with the pick to tell whether they changed since.
+  const [picked, setPicked] = useState<{ date: Date; hiddenWeekdays: number[] } | null>(null)
   const [scrollDayRequest, setScrollDayRequest] = useState<{
     dayIdx: number
     seq: number
   } | null>(null)
-  const selectedDayIdx = selectedMiniCalendarDate
-    ? toWeekdayIndex(selectedMiniCalendarDate)
-    : undefined
+  // The picked day's column stands out only while its week is on screen.
+  const selectedDayIdx =
+    picked &&
+    calendarWeekStart(picked.date) ===
+      offsetWeekStart(getCampusToday(nowTick, timeZone), weekOffset)
+      ? toWeekdayIndex(picked.date)
+      : undefined
+  // A picked day the person has hidden is shown for now; the saved choice stays,
+  // and a later change of the hidden days wins.
+  const revealedDayIdx = picked?.hiddenWeekdays === hiddenWeekdays ? selectedDayIdx : undefined
   const miniCalendarMonth = useMemo(
     () => selectedMiniCalendarMonth ?? getCampusToday(nowTick, timeZone),
     [selectedMiniCalendarMonth, nowTick, timeZone]
@@ -144,25 +136,13 @@ function ScheduleContent({ settingsReady }: { settingsReady: boolean }) {
   )
   const handleMiniCalendarDayClick = useCallback(
     (date: Date) => {
-      const today = getCampusToday(nowTick, timeZone)
+      setPicked({ date, hiddenWeekdays })
+      setWeekOffset(weekOffsetOfDate(date, getCampusToday(nowTick, timeZone)))
+      showDateParity(date)
       const dayIdx = toWeekdayIndex(date)
-      setSelectedMiniCalendarDate(date)
-      setWeekOffset(getWeekOffsetForDate(date, today))
-      setCurrentParity(calendarDateParity(date.getFullYear(), date.getMonth(), date.getDate()))
-      if (dayIdx < weekdayBackend.length && hiddenWeekdays.includes(dayIdx)) {
-        toggleWeekday(dayIdx)
-      }
       setScrollDayRequest((prev) => ({ dayIdx, seq: (prev?.seq ?? 0) + 1 }))
     },
-    [
-      nowTick,
-      timeZone,
-      setWeekOffset,
-      setCurrentParity,
-      weekdayBackend.length,
-      hiddenWeekdays,
-      toggleWeekday,
-    ]
+    [nowTick, timeZone, setWeekOffset, showDateParity, hiddenWeekdays]
   )
 
   /* ── Day complete flag for confetti ── */
@@ -245,8 +225,11 @@ function ScheduleContent({ settingsReady }: { settingsReady: boolean }) {
   }, [schedule, showPastLessons, hasToday, todayIdx, weekdayBackend, minutesNow])
 
   const visibleWeekdayBackend = useMemo(
-    () => weekdayBackend.filter((_, index) => !hiddenWeekdays.includes(index)),
-    [weekdayBackend, hiddenWeekdays]
+    () =>
+      weekdayBackend.filter(
+        (_, index) => index === revealedDayIdx || !hiddenWeekdays.includes(index)
+      ),
+    [weekdayBackend, hiddenWeekdays, revealedDayIdx]
   )
 
   const googleCalendarSelection = useMemo(
@@ -531,6 +514,7 @@ function ScheduleContent({ settingsReady }: { settingsReady: boolean }) {
                           {...sharedViewProps}
                           getLessonTypeLabel={getLessonTypeLabel}
                           selectedDayIdx={selectedDayIdx}
+                          revealedDayIdx={revealedDayIdx}
                         />
                       )}
                     </m.div>
@@ -550,7 +534,7 @@ function ScheduleContent({ settingsReady }: { settingsReady: boolean }) {
                   lessonDays={miniCalendarLessonDays}
                   month={miniCalendarMonth}
                   nowTick={nowTick}
-                  selectedDate={selectedMiniCalendarDate}
+                  selectedDate={picked?.date}
                   onMonthChange={setSelectedMiniCalendarMonth}
                   onDayClick={handleMiniCalendarDayClick}
                   isLoading={isLoading}

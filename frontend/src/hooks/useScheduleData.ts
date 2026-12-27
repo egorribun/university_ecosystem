@@ -32,12 +32,18 @@ import {
   monthDayNumbers,
 } from "@/components/schedule/scheduleUtils"
 import { detectConflicts } from "@/utils/scheduleConflicts"
-import { nowParity } from "@/utils/scheduleUtils"
+import {
+  calendarDateParity,
+  calendarWeekStart,
+  nowParity,
+  offsetWeekStart,
+} from "@/utils/scheduleUtils"
 import { useScheduleConfig } from "./useScheduleConfig"
 import { useScheduleTime } from "./useScheduleTime"
 import { useScheduleClock } from "./useScheduleClock"
 import { useCampusTimezone } from "@/contexts/CampusTimezoneContext"
-import { getCampusClockParts } from "@/utils/campusTimezone"
+import { getCampusClockParts, getCampusToday } from "@/utils/campusTimezone"
+import { useWeekOffset } from "@/stores/scheduleUIStore"
 import { getConfirmedUserId } from "@/stores/authIdentity"
 import { getQueryCacheIdentity } from "@/app/queryClient"
 import {
@@ -47,6 +53,17 @@ import {
   isCurrentBrowserSession,
 } from "@/stores/sessionEpoch"
 import { useAuthStore } from "@/stores/useAuthStore"
+
+type Parity = "odd" | "even"
+
+/**
+ * The person's own parity: chosen by hand for every week (`weekStart` null), or
+ * that of a date picked in the mini-calendar, for the week of that date only.
+ */
+type ParityChoice = { parity: Parity; weekStart: number | null }
+
+const parityInWeek = (choice: ParityChoice | null, weekStart: number) =>
+  choice && (choice.weekStart ?? weekStart) === weekStart ? choice.parity : null
 
 export type ScheduleUpdateReceipt = {
   schedule: Lesson[]
@@ -126,18 +143,27 @@ export function useScheduleData() {
   const nowTick = useScheduleClock()
   const timeZone = useCampusTimezone()
   const automaticParity = timeZone ? nowParity(nowTick, timeZone) : null
-  const [parityOverride, setParityOverride] = useState<"odd" | "even" | null>(null)
-  const currentParity = parityOverride ?? automaticParity
+  const weekOffset = useWeekOffset()
+  const shownWeekStart = offsetWeekStart(getCampusToday(nowTick, timeZone), weekOffset)
+  const [parityChoice, setParityChoice] = useState<ParityChoice | null>(null)
+  const currentParity = parityInWeek(parityChoice, shownWeekStart) ?? automaticParity
   // Even choosing the current value is an explicit choice, not automatic mode.
-  const setCurrentParity = useCallback<Dispatch<SetStateAction<"odd" | "even">>>(
+  const setCurrentParity = useCallback<Dispatch<SetStateAction<Parity>>>(
     (next) => {
-      setParityOverride((previous) => {
-        const effectivePrevious = previous ?? automaticParity ?? "odd"
-        return typeof next === "function" ? next(effectivePrevious) : next
+      setParityChoice((previous) => {
+        const effectivePrevious = parityInWeek(previous, shownWeekStart) ?? automaticParity ?? "odd"
+        const parity = typeof next === "function" ? next(effectivePrevious) : next
+        return { parity, weekStart: null }
       })
     },
-    [automaticParity]
+    [automaticParity, shownWeekStart]
   )
+  const showDateParity = useCallback((date: Date) => {
+    setParityChoice({
+      parity: calendarDateParity(date.getFullYear(), date.getMonth(), date.getDate()),
+      weekStart: calendarWeekStart(date),
+    })
+  }, [])
 
   // ── Config (i18n weekdays + lesson types) ──────────
   const config = useScheduleConfig()
@@ -413,6 +439,7 @@ export function useScheduleData() {
     setSelectedGroup,
     currentParity,
     setCurrentParity,
+    showDateParity,
     schedule: filteredSchedule,
     rawSchedule: groupSchedule,
     isLoading: groupsQuery.isLoading || scheduleQuery.isLoading,

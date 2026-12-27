@@ -1,5 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { pad, fmtTime, nowParity } from "../scheduleUtils"
+import {
+  pad,
+  fmtTime,
+  nowParity,
+  calendarWeekStart,
+  offsetWeekStart,
+  weekOffsetOfDate,
+} from "../scheduleUtils"
 
 // ---------------------------------------------------------------------------
 // pad
@@ -119,5 +126,31 @@ describe("nowParity", () => {
     vi.setSystemTime(new Date("2025-01-01T12:00:00.000Z"))
 
     expect(nowParity(new Date("2025-01-06T12:00:00.000Z"))).toBe("even")
+  })
+})
+
+describe("calendar weeks", () => {
+  // Local calendar dates, as the mini-calendar hands them over.
+  const monday = new Date(2026, 5, 15)
+  const sunday = new Date(2026, 5, 21, 23, 59)
+
+  it("starts a week on its Monday, from the Monday up to the Sunday", () => {
+    expect(calendarWeekStart(monday)).toBe(Date.UTC(2026, 5, 15))
+    expect(calendarWeekStart(sunday)).toBe(Date.UTC(2026, 5, 15))
+    expect(calendarWeekStart(new Date(2026, 5, 22))).toBe(Date.UTC(2026, 5, 22))
+    expect(calendarWeekStart(new Date(2027, 0, 3))).toBe(Date.UTC(2026, 11, 28))
+  })
+
+  it("moves whole weeks from today's week", () => {
+    expect(offsetWeekStart(sunday, 0)).toBe(Date.UTC(2026, 5, 15))
+    expect(offsetWeekStart(sunday, 2)).toBe(Date.UTC(2026, 5, 29))
+    expect(offsetWeekStart(sunday, -1)).toBe(Date.UTC(2026, 5, 8))
+  })
+
+  it("counts the weeks between a date and today, across a year boundary", () => {
+    expect(weekOffsetOfDate(sunday, monday)).toBe(0)
+    expect(weekOffsetOfDate(new Date(2026, 5, 22), sunday)).toBe(1)
+    expect(weekOffsetOfDate(new Date(2026, 5, 14), monday)).toBe(-1)
+    expect(weekOffsetOfDate(new Date(2027, 0, 4), new Date(2026, 11, 27))).toBe(2)
   })
 })

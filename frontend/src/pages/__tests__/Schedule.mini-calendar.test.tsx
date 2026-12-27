@@ -13,7 +13,6 @@ import enSchedule from "@/i18n/locales/en/schedule.json"
 import { acceptBrowserSessionGeneration } from "@/stores/sessionEpoch"
 import { useScheduleUIStore } from "@/stores/scheduleUIStore"
 import { createSyncI18n } from "@/tests/helpers/lazyI18n"
-import { calendarDateParity } from "@/utils/scheduleUtils"
 
 type ScheduleData = ReturnType<typeof useScheduleData>
 
@@ -124,6 +123,7 @@ const { authState, scheduleState, mediaState } = vi.hoisted(() => {
       currentProgress: 0,
       currentParity: "odd",
       setCurrentParity: vi.fn(),
+      showDateParity: vi.fn(),
     } as ScheduleData,
     mediaState: {
       mobile: false,
@@ -345,7 +345,7 @@ describe("Schedule mini-calendar selection integration", () => {
     }
   })
 
-  it("selects a day in the next week, updates weekOffset and parity, marks both grids, and scrolls smoothly", async () => {
+  it("selects a day in the next week, updates weekOffset and the parity date, marks both grids, and scrolls smoothly", async () => {
     const user = userEvent.setup()
     renderSchedule("UTC")
 
@@ -356,8 +356,7 @@ describe("Schedule mini-calendar selection integration", () => {
     await user.click(june24Button)
 
     expect(useScheduleUIStore.getState().weekOffset).toBe(1)
-    expect(scheduleState.setCurrentParity).toHaveBeenCalledWith(calendarDateParity(2026, 5, 24))
-    expect(calendarDateParity(2026, 5, 24)).toBe("even")
+    expect(scheduleState.showDateParity).toHaveBeenCalledWith(new Date(2026, 5, 24))
     expect(getGridcellForDay(calendarGrid, "June 24, 2026")).toHaveAttribute(
       "aria-selected",
       "true"
@@ -391,7 +390,7 @@ describe("Schedule mini-calendar selection integration", () => {
     await user.keyboard("{Enter}")
 
     expect(useScheduleUIStore.getState().weekOffset).toBe(0)
-    expect(scheduleState.setCurrentParity).toHaveBeenLastCalledWith(calendarDateParity(2026, 5, 16))
+    expect(scheduleState.showDateParity).toHaveBeenLastCalledWith(new Date(2026, 5, 16))
     expect(getGridcellForDay(calendarGrid, "June 16, 2026")).toHaveAttribute(
       "aria-selected",
       "true"
@@ -408,7 +407,7 @@ describe("Schedule mini-calendar selection integration", () => {
     await user.keyboard(" ")
 
     expect(useScheduleUIStore.getState().weekOffset).toBe(1)
-    expect(scheduleState.setCurrentParity).toHaveBeenLastCalledWith(calendarDateParity(2026, 5, 25))
+    expect(scheduleState.showDateParity).toHaveBeenLastCalledWith(new Date(2026, 5, 25))
     expect(getGridcellForDay(calendarGrid, "June 25, 2026")).toHaveAttribute(
       "aria-selected",
       "true"
@@ -424,7 +423,7 @@ describe("Schedule mini-calendar selection integration", () => {
     })
   })
 
-  it("unhides a hidden weekday when selected from the mini-calendar and scrolls it into view", async () => {
+  it("shows a hidden weekday picked in the mini-calendar without changing the saved choice", async () => {
     const user = userEvent.setup()
     useScheduleUIStore.setState({ hiddenWeekdays: [2] })
     renderSchedule("UTC")
@@ -435,9 +434,9 @@ describe("Schedule mini-calendar selection integration", () => {
 
     await user.click(within(calendarGrid).getByRole("button", { name: "June 24, 2026" }))
 
-    expect(useScheduleUIStore.getState().hiddenWeekdays).not.toContain(2)
+    expect(useScheduleUIStore.getState().hiddenWeekdays).toEqual([2])
     expect(useScheduleUIStore.getState().weekOffset).toBe(1)
-    expect(scheduleState.setCurrentParity).toHaveBeenCalledWith(calendarDateParity(2026, 5, 24))
+    expect(scheduleState.showDateParity).toHaveBeenCalledWith(new Date(2026, 5, 24))
     expect(getGridcellForDay(calendarGrid, "June 24, 2026")).toHaveAttribute(
       "aria-selected",
       "true"
@@ -463,7 +462,7 @@ describe("Schedule mini-calendar selection integration", () => {
     await user.click(within(calendarGrid).getByRole("button", { name: "June 21, 2026" }))
 
     expect(useScheduleUIStore.getState().weekOffset).toBe(0)
-    expect(scheduleState.setCurrentParity).toHaveBeenCalledWith(calendarDateParity(2026, 5, 21))
+    expect(scheduleState.showDateParity).toHaveBeenCalledWith(new Date(2026, 5, 21))
     expect(getGridcellForDay(calendarGrid, "June 21, 2026")).toHaveAttribute(
       "aria-selected",
       "true"
@@ -511,7 +510,7 @@ describe("Schedule mini-calendar selection integration", () => {
     await user.click(within(calendarGrid).getByRole("button", { name: "June 8, 2026" }))
 
     expect(useScheduleUIStore.getState().weekOffset).toBe(-1)
-    expect(scheduleState.setCurrentParity).toHaveBeenCalledWith(calendarDateParity(2026, 5, 8))
+    expect(scheduleState.showDateParity).toHaveBeenCalledWith(new Date(2026, 5, 8))
     expect(getGridcellForDay(calendarGrid, "June 8, 2026")).toHaveAttribute("aria-selected", "true")
     const mondayHeader = getTimetableColumnHeader(tableGrid, "sched-day-col-0")
     expect(mondayHeader).toHaveAttribute("aria-selected", "true")
@@ -536,7 +535,7 @@ describe("Schedule mini-calendar selection integration", () => {
     await user.click(within(decGrid).getByRole("button", { name: "December 22, 2025" }))
 
     expect(useScheduleUIStore.getState().weekOffset).toBe(-1)
-    expect(scheduleState.setCurrentParity).toHaveBeenCalledWith(calendarDateParity(2025, 11, 22))
+    expect(scheduleState.showDateParity).toHaveBeenCalledWith(new Date(2025, 11, 22))
     expect(getGridcellForDay(decGrid, "December 22, 2025")).toHaveAttribute("aria-selected", "true")
     const mondayHeader = getTimetableColumnHeader(tableGrid, "sched-day-col-0")
     expect(mondayHeader).toHaveAttribute("aria-selected", "true")
@@ -586,9 +585,7 @@ describe("Schedule mini-calendar selection integration", () => {
       await user.click(within(calendarGrid).getByRole("button", { name: targetLabel }))
 
       expect(useScheduleUIStore.getState().weekOffset).toBe(-1)
-      expect(scheduleState.setCurrentParity).toHaveBeenCalledWith(
-        calendarDateParity(year, monthIdx, day)
-      )
+      expect(scheduleState.showDateParity).toHaveBeenCalledWith(new Date(year, monthIdx, day))
       expect(getGridcellForDay(calendarGrid, targetLabel)).toHaveAttribute("aria-selected", "true")
       const mondayHeader = getTimetableColumnHeader(tableGrid, "sched-day-col-0")
       expect(mondayHeader).toHaveAttribute("aria-selected", "true")
