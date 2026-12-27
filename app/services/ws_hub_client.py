@@ -19,11 +19,16 @@ import random
 import threading
 import time
 import uuid
+from typing import TYPE_CHECKING
 
 from nats.errors import Error as NatsError
 from prometheus_client import Counter
 
 from app.core.logging import get_logger
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
+    from datetime import datetime
 
 logger = get_logger(__name__)
 
@@ -201,6 +206,37 @@ class WsHubClient:
             error_type=type(last_exc).__name__,
         )
 
+    async def publish_presence(
+        self,
+        user_id: uuid.UUID,
+        active: bool,
+        last_seen: datetime,
+        audience: Sequence[uuid.UUID],
+    ) -> None:
+        """Publish one signed presence event to Core NATS 'ws_hub.presence'.
+
+        Every ws-hub replica sends it to its connections of the audience. A lost
+        event is corrected by the next read of the REST fields, so there is no
+        retry; publish_core logs and counts a failure.
+        """
+        payload_content = {
+            "user_id": str(user_id),
+            "active": active,
+            "last_seen": last_seen.isoformat(),
+            "audience": [str(viewer) for viewer in audience],
+        }
+        json_payload = json.dumps(
+            payload_content, sort_keys=True, separators=(",", ":")
+        )
+        signature = hmac.new(
+            self._secret.encode(),
+            json_payload.encode(),
+            hashlib.sha256,
+        ).hexdigest()
+        await self._broker.publish_core(
+            "ws_hub.presence", {"data": payload_content, "signature": signature}
+        )
+
 
 # Lazy singleton.  The previous code instantiated
 # WsHubClient() at module import time, which triggered `settings` and `broker`
@@ -257,3 +293,13 @@ async def publish_ws_hub_control(
     await _get_client().publish_control_event(
         user_id=user_id, action=action, reason=reason
     )
+
+
+async def publish_ws_hub_presence(
+    user_id: uuid.UUID,
+    active: bool,
+    last_seen: datetime,
+    audience: Sequence[uuid.UUID],
+) -> None:
+    """Convenience function to publish a ws-hub presence event."""
+    await _get_client().publish_presence(user_id, active, last_seen, audience)

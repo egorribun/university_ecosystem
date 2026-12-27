@@ -426,9 +426,10 @@ class TestSendMessageSuccess:
             uow, _mock_attachment_service(), _mock_notification_service()
         )
 
-        with patch("app.services.chat.command_service.ws_manager") as mock_ws:
-            mock_ws.is_online = MagicMock(return_value=True)
-
+        with patch(
+            "app.services.chat.command_service.presence_service.is_online",
+            AsyncMock(return_value=True),
+        ):
             # Patch Message to capture record_event
             with patch("app.services.chat.command_service.cast") as mock_cast:
                 mock_emitter = MagicMock()
@@ -482,9 +483,11 @@ class TestSendMessageSuccess:
                 new_callable=AsyncMock,
                 return_value=mock_redis,
             ),
-            patch("app.services.chat.command_service.ws_manager") as mock_ws,
+            patch(
+                "app.services.chat.command_service.presence_service.is_online",
+                AsyncMock(return_value=False),
+            ),
         ):
-            mock_ws.is_online = MagicMock(return_value=False)
             result = await dispatcher.send_message(
                 chat_id, user, "Hello", [], "en", idempotency_key="idem-123"
             )
@@ -550,8 +553,10 @@ class TestSendMessageSuccess:
             uow, attachment_svc, _mock_notification_service()
         )
 
-        with patch("app.services.chat.command_service.ws_manager") as mock_ws:
-            mock_ws.is_online = MagicMock(return_value=True)
+        with patch(
+            "app.services.chat.command_service.presence_service.is_online",
+            AsyncMock(return_value=True),
+        ):
             with patch("app.services.chat.command_service.cast") as mc:
                 mc.return_value = MagicMock()
                 result = await dispatcher.send_message(

@@ -1616,3 +1616,36 @@ class ChatRepository(BaseRepository[Chat, ChatDTO, dict[str, Any], dict[str, Any
             audience.discard(user_id)
             span.set_attribute("presence.audience_size", len(audience))
             return audience
+
+    async def get_presence_audiences(
+        self, user_ids: Sequence[uuid.UUID]
+    ) -> dict[uuid.UUID, list[uuid.UUID]]:
+        """get_presence_audience for several people in one query.
+
+        People without a co-participant are left out of the result.
+        """
+        own = chat_participants.alias("own")
+        other = chat_participants.alias("other")
+        pairs = (
+            select(own.c.user_id.label("subject"), other.c.user_id.label("viewer"))
+            .join_from(own, other, other.c.chat_id == own.c.chat_id)
+            .where(own.c.user_id.in_(user_ids), other.c.user_id != own.c.user_id)
+            .distinct()
+            .subquery()
+        )
+        ranked = select(
+            pairs.c.subject,
+            pairs.c.viewer,
+            func.row_number()
+            .over(partition_by=pairs.c.subject, order_by=pairs.c.viewer)
+            .label("position"),
+        ).subquery()
+        result = await self.db.execute(
+            select(ranked.c.subject, ranked.c.viewer).where(
+                ranked.c.position <= self._PRESENCE_AUDIENCE_LIMIT
+            )
+        )
+        audiences: dict[uuid.UUID, list[uuid.UUID]] = {}
+        for subject, viewer in result.all():
+            audiences.setdefault(subject, []).append(viewer)
+        return audiences

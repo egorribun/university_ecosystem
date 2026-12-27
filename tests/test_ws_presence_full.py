@@ -256,11 +256,12 @@ class TestBuildPresenceMap:
         mock_repo.get_last_seen_map = AsyncMock(
             return_value={user_id: datetime.now(UTC)}
         )
-        mock_manager = MagicMock()
-        mock_manager.is_online = MagicMock(return_value=True)
 
         with (
-            patch("app.api.ws.connection_manager.manager", mock_manager),
+            patch(
+                "app.services.presence_service.online_users",
+                AsyncMock(return_value={user_id}),
+            ),
             patch(
                 "app.repositories.session_repository.SessionRepository",
                 return_value=mock_repo,
@@ -277,8 +278,6 @@ class TestBuildPresenceMap:
         user_id = uuid.uuid4()
         mock_repo = MagicMock()
         mock_repo.get_last_seen_map = AsyncMock(return_value={})
-        mock_manager = MagicMock()
-        mock_manager.is_online = MagicMock(return_value=False)
 
         @asynccontextmanager
         async def fake_session():
@@ -286,7 +285,10 @@ class TestBuildPresenceMap:
 
         with (
             patch("app.api.ws.presence.async_session", fake_session),
-            patch("app.api.ws.connection_manager.manager", mock_manager),
+            patch(
+                "app.services.presence_service.online_users",
+                AsyncMock(return_value=set()),
+            ),
             patch(
                 "app.repositories.session_repository.SessionRepository",
                 return_value=mock_repo,
@@ -302,11 +304,12 @@ class TestBuildPresenceMap:
         user_id = uuid.uuid4()
         mock_repo = MagicMock()
         mock_repo.get_last_seen_map = AsyncMock(return_value={})
-        mock_manager = MagicMock()
-        mock_manager.is_online = MagicMock(return_value=False)
 
         with (
-            patch("app.api.ws.connection_manager.manager", mock_manager),
+            patch(
+                "app.services.presence_service.online_users",
+                AsyncMock(return_value=set()),
+            ),
             patch(
                 "app.repositories.session_repository.SessionRepository",
                 return_value=mock_repo,

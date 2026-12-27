@@ -937,7 +937,7 @@ async def test_the_presence_map_reads_through_the_session_it_has(
     monkeypatch: pytest.MonkeyPatch, source: str
 ) -> None:
     from app.api.ws import presence
-    from app.api.ws.connection_manager import manager
+    from app.services import presence_service
 
     online, away = uuid.uuid4(), uuid.uuid4()
     seen_at = datetime(2026, 5, 4, 10, 0, tzinfo=UTC)
@@ -960,7 +960,11 @@ async def test_the_presence_map_reads_through_the_session_it_has(
     monkeypatch.setattr(
         "app.repositories.session_repository.SessionRepository", _Repository
     )
-    monkeypatch.setattr(manager, "is_online", lambda uid: uid == online)
+
+    async def online_users(ids: set[uuid.UUID]) -> set[uuid.UUID]:
+        return ids & {online}
+
+    monkeypatch.setattr(presence_service, "online_users", online_users)
 
     session = given if source == "given-session" else None
 

@@ -786,6 +786,7 @@ async def test_notify_new_message_includes_real_sender_presence(
     from app.api.ws import connection_manager, presence
     from app.models.chat import Message
     from app.repositories import session_repository
+    from app.services import presence_service
 
     sender_id = uuid4()
     chat_id = uuid4()
@@ -824,6 +825,10 @@ async def test_notify_new_message_includes_real_sender_presence(
         captured.append((target_chat_id, payload, exclude_user_id))
         return 1
 
+    async def online_users(user_ids: set[object]) -> set[object]:
+        return user_ids & {sender_id}
+
+    monkeypatch.setattr(presence_service, "online_users", online_users)
     monkeypatch.setattr(presence, "async_session", open_session)
     monkeypatch.setattr(session_repository, "SessionRepository", _FakeSessionRepository)
     monkeypatch.setattr(connection_manager, "manager", manager)

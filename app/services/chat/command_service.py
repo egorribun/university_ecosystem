@@ -90,6 +90,7 @@ from app.schemas.chat import (
     PresenceStatus,
     ReplyPreview,
 )
+from app.services import presence_service
 
 logger = get_logger(__name__)
 
@@ -321,7 +322,7 @@ class ChatMessageDispatcher:
             **message.model_dump(exclude={"replied_to"}),
             reply_to=ReplyPreview.from_message(message.replied_to),
             sender_presence=PresenceStatus(
-                active=ws_manager.is_online(message.sender_id)
+                active=await presence_service.is_online(message.sender_id)
             ),
         )
 
@@ -431,7 +432,9 @@ class ChatMessageDispatcher:
                                 **_full.model_dump(exclude={"replied_to"}),
                                 reply_to=ReplyPreview.from_message(_full.replied_to),
                                 sender_presence=PresenceStatus(
-                                    active=ws_manager.is_online(_full.sender_id)
+                                    active=await presence_service.is_online(
+                                        _full.sender_id
+                                    )
                                 ),
                             )
 
@@ -885,7 +888,7 @@ class ChatMessageDispatcher:
                 sender=message.sender,
                 attachments=cast("list[AttachmentResponse]", message.attachments),
                 sender_presence=PresenceStatus(
-                    active=ws_manager.is_online(message.sender_id)
+                    active=await presence_service.is_online(message.sender_id)
                 ),
                 # Degraded rare path (get_last_messages returned nothing);
                 # replied_to isn't loaded here, so the quote preview is omitted. The
@@ -900,7 +903,7 @@ class ChatMessageDispatcher:
                 **full_message.model_dump(exclude={"replied_to"}),
                 reply_to=ReplyPreview.from_message(full_message.replied_to),
                 sender_presence=PresenceStatus(
-                    active=ws_manager.is_online(message.sender_id)
+                    active=await presence_service.is_online(message.sender_id)
                 ),
             )
 
@@ -1081,8 +1084,8 @@ class ChatMessageDispatcher:
             [m.id for m in created], user_id=user.id
         )
         responses: list[MessageResponse] = []
+        presence = PresenceStatus(active=await presence_service.is_online(user.id))
         for message in created:
-            presence = PresenceStatus(active=ws_manager.is_online(user.id))
             full = reloaded.get(message.id)
             if full is not None:
                 responses.append(

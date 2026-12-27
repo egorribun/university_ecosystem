@@ -77,7 +77,11 @@ async def test_send_message_returns_reloaded_message_from_idempotency_cache(
         patch("app.deps.cache.get_cache_client", AsyncMock(return_value=cache)),
         patch.object(command_service, "MessageResponse", return_value=response),
         patch.object(command_service.ReplyPreview, "from_message", return_value=None),
-        patch.object(command_service.ws_manager, "is_online", return_value=False),
+        patch.object(
+            command_service.presence_service,
+            "is_online",
+            AsyncMock(return_value=False),
+        ),
     ):
         result = await ChatMessageDispatcher(
             uow, MagicMock(), MagicMock()
@@ -108,7 +112,11 @@ async def test_send_message_cached_result_rechecks_membership_before_message_rea
         patch("app.deps.cache.get_cache_client", AsyncMock(return_value=cache)),
         patch.object(command_service, "MessageResponse", return_value=MagicMock()),
         patch.object(command_service.ReplyPreview, "from_message", return_value=None),
-        patch.object(command_service.ws_manager, "is_online", return_value=False),
+        patch.object(
+            command_service.presence_service,
+            "is_online",
+            AsyncMock(return_value=False),
+        ),
     ):
         with pytest.raises(HTTPException) as denied:
             await ChatMessageDispatcher(uow, MagicMock(), MagicMock()).send_message(
@@ -282,7 +290,11 @@ async def test_send_message_does_not_recreate_deleted_cached_message():
     with (
         patch("app.deps.cache.get_cache_client", AsyncMock(return_value=cache)),
         patch.object(command_service, "MessageResponse", return_value=response),
-        patch.object(command_service.ws_manager, "is_online", return_value=False),
+        patch.object(
+            command_service.presence_service,
+            "is_online",
+            AsyncMock(return_value=False),
+        ),
     ):
         with pytest.raises(HTTPException) as exc:
             await ChatMessageDispatcher(uow, MagicMock(), MagicMock()).send_message(

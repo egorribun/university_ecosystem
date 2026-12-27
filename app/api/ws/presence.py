@@ -301,18 +301,18 @@ async def build_presence_map(
 ) -> dict[uuid.UUID, PresenceStatus]:
     """Return presence info for a set of users.
 
-    Accepts an optional open DB session (request-scoped callers) or opens
-    its own session (background tasks / non-request contexts).
+    ``active`` comes from the record ws-hub keeps (app/services/
+    presence_service.py).  Accepts an optional open DB session (request-scoped
+    callers) or opens its own session (background tasks / non-request contexts).
     """
-    # Lazy import avoids a circular dependency with connection_manager.
-    from app.api.ws.connection_manager import manager
-
     ids = {uid for uid in user_ids if uid is not None}
     if not ids:
         return {}
 
+    # Lazy imports avoid a cycle through the repositories.
     from app.repositories.session_repository import SessionRepository
     from app.schemas.chat import PresenceStatus
+    from app.services.presence_service import online_users
 
     if db:
         repo = SessionRepository(db)
@@ -322,9 +322,10 @@ async def build_presence_map(
             repo = SessionRepository(new_session)
             last_seen_map = await repo.get_last_seen_map(list(ids))
 
+    online = await online_users(ids)
     return {
         uid: PresenceStatus(
-            active=manager.is_online(uid),
+            active=uid in online,
             last_seen_at=last_seen_map.get(uid),
         )
         for uid in ids
