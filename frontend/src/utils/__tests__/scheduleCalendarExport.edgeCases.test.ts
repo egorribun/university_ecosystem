@@ -249,4 +249,20 @@ describe("selectGoogleCalendarLesson edge cases", () => {
 
     expect(result).toMatchObject({ status: "ready", lesson: { room: "first-room" } })
   })
+
+  it("ignores unknown weekday configs instead of overwriting a valid offset", () => {
+    const result = selectGoogleCalendarLesson(
+      makeInput({
+        weekdayConfigs: [
+          ...ALL_WEEKDAYS,
+          { id: "unknown", backend: ["monday"], long: "Unknown", short: "Unk" },
+        ],
+      })
+    )
+
+    expect(result).toMatchObject({
+      status: "ready",
+      occurrence: { dateKey: "2026-10-19", timeZone: "UTC" },
+    })
+  })
 })
