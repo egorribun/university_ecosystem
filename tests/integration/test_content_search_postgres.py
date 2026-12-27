@@ -543,3 +543,122 @@ async def test_a_title_word_comes_before_a_newer_text_word(
     await db.execute(sa.text("SET LOCAL enable_nestloop = off"))
     assert await _news(db, "астрономия") == [95, 94]
     await db.rollback()
+
+
+async def _excerpt(session: AsyncSession, description: str, asked: str) -> str:
+    """The excerpt of one event with this description; nothing stays behind."""
+    session.add(
+        Event(
+            id=_id(96),
+            title="Объявление",
+            description=description,
+            starts_at=_NOW + dt.timedelta(days=1),
+            ends_at=_NOW + dt.timedelta(days=1, hours=1),
+            is_active=True,
+        )
+    )
+    await session.flush()
+    hits = await EventRepository(session).search(asked, english=False, limit=20)
+    await session.rollback()
+    return "".join(hit.summary for hit in hits if hit.id == _id(96))
+
+
+def _unmarked(summary: str) -> str:
+    return summary.replace(MARK_OPEN, "").replace(MARK_CLOSE, "")
+
+
+@pytest.mark.parametrize(
+    ("description", "asked", "marked"),
+    [
+        ("Зачёт по физике принимают в среду", "зачет", "Зачёт"),
+        ("Собрание группы ИВТ-21 перенесено", "21", "21"),
+        ("Открытые лекции идут всю неделю", "лекция", "лекции"),
+        ("Набор на курсы программирования открыт", "про", "программирования"),
+        ("A short talk about the History of art", "his", "History"),
+    ],
+)
+async def test_the_excerpt_marks_the_word_that_matched(
+    session_of: Callable[..., AsyncSession], description: str, asked: str, marked: str
+) -> None:
+    summary = await _excerpt(session_of(), description, asked)
+
+    assert f"{MARK_OPEN}{marked}{MARK_CLOSE}" in summary
+    assert _unmarked(summary) == description
+
+
+async def test_the_excerpt_reaches_a_match_far_into_the_text(
+    session_of: Callable[..., AsyncSession],
+) -> None:
+    text = " ".join(["достопримечательности"] * 30) + " астрономия"
+
+    summary = await _excerpt(session_of(), text, "астрономия")
+
+    assert summary.endswith(f"{MARK_OPEN}астрономия{MARK_CLOSE}")
+    assert len(_unmarked(summary)) <= 200
+    assert _unmarked(summary).startswith("достопримечательности ")
+
+
+async def test_the_excerpt_never_ends_with_an_empty_mark(
+    session_of: Callable[..., AsyncSession],
+) -> None:
+    # The second match starts where the 200 characters end.
+    filler = " ".join(["я" * 46] * 3 + ["я" * 44])
+    text = f"астрономия {filler} астрономия"
+
+    summary = await _excerpt(session_of(), text, "астрономия")
+
+    assert summary.startswith(f"{MARK_OPEN}астрономия{MARK_CLOSE} ")
+    assert f"{MARK_OPEN}{MARK_CLOSE}" not in summary
+
+
+async def test_control_characters_of_the_text_are_not_read_as_marks(
+    session_of: Callable[..., AsyncSession],
+) -> None:
+    typed = "Смотрите \x02это\x03 и \x04тег\x05 здесь"
+
+    summary = await _excerpt(session_of(), typed, "смотрите")
+
+    assert summary == f"{MARK_OPEN}Смотрите{MARK_CLOSE} это и тег здесь"
+
+
+async def test_a_text_that_does_not_match_is_shown_from_its_start(
+    session_of: Callable[..., AsyncSession],
+) -> None:
+    # Found by its title, so the excerpt is the start of the text as typed.
+    text = "Расписание <b>меняется</b>: " + "подробности позже " * 20
+
+    summary = await _excerpt(session_of(), text, "объявление")
+
+    assert summary == text[:200]
+
+
+@pytest.mark.parametrize("asked", ["10:30", "a&b", "O'Brien", "c++", "«программист»"])
+async def test_punctuation_typed_with_a_word_is_never_an_operator(
+    session_of: Callable[..., AsyncSession], asked: str
+) -> None:
+    db = session_of()
+    assert await _news(db, asked) == []
+    assert await _events(db, f"лекция {asked}") != []
+
+
+async def test_a_letter_with_two_dots_matches_by_its_words(
+    session_of: Callable[..., AsyncSession],
+) -> None:
+    db = session_of()
+    # In the texts only: a title would also be found as a plain part of it.
+    db.add(News(id=_id(97), title="Объявление", content="Приём зачётов открыт"))
+    db.add(
+        Event(
+            id=_id(98),
+            title="Объявление",
+            description="Ёжик в тумане",
+            starts_at=_NOW + dt.timedelta(days=1),
+            ends_at=_NOW + dt.timedelta(days=1, hours=1),
+            is_active=True,
+        )
+    )
+    await db.flush()
+
+    assert await _news(db, "ЗАЧЕТЫ") == [97]
+    assert await _events(db, "ЕЖИК") == [98]
+    await db.rollback()

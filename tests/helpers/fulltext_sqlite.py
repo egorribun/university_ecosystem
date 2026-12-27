@@ -31,8 +31,14 @@ def _plain(_configuration: str, text: str) -> str:
     return json.dumps([words] if words else [])
 
 
-def _prefix(_configuration: str, text: str) -> str:
-    return json.dumps([[[text.removesuffix(":*").casefold(), True]]])
+def _prefix(configuration: str, text: str) -> str:
+    # What PostgreSQL would refuse, or not read as a prefix, fails here too.
+    stem = text.removesuffix(":*")
+    if configuration not in ("russian", "simple") or stem == text:
+        raise ValueError("not a prefix search of a known configuration")
+    if not stem.isalnum():
+        raise ValueError("syntax error in tsquery")
+    return json.dumps([[[stem.casefold(), True]]])
 
 
 def _either(left: str, right: str) -> str:
@@ -83,7 +89,9 @@ def _headline(_configuration: str, document: str, query: str, options: str) -> s
 
 
 def _translate(text: str | None, old: str, new: str) -> str | None:
-    return None if text is None else text.translate(str.maketrans(old, new))
+    # Like PostgreSQL: characters without a counterpart are removed.
+    table = str.maketrans(old[: len(new)], new, old[len(new) :])
+    return None if text is None else text.translate(table)
 
 
 _FUNCTIONS = (
