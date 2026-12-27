@@ -12,8 +12,6 @@ import { resolveLang, type ResolvedLang } from "@/ssrTheme"
 import { resolveLoaderLang } from "@/utils/loaderLang"
 import type { StoryItem } from "@/types/Story"
 
-export const dashboardStoriesQueryKey = ["dashboard", "stories"] as const
-
 const DASHBOARD_STORIES_QUERY_KEYS: Record<
   ResolvedLang,
   readonly ["dashboard", "stories", ResolvedLang]
