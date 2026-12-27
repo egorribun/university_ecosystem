@@ -84,7 +84,13 @@ bash scripts/apply_raw_k8s.sh k8s/backend/secret-store.yaml
 ```
 
 The Vault store authenticates with the `backend` service account, so apply
-`backend/serviceaccount.yaml` before it.
+`backend/serviceaccount.yaml` before it. That account lives in the
+`university-ecosystem` namespace. The Deploy workflow creates the namespace on
+the first release; on a cluster where it has not run yet, create it first:
+
+```bash
+kubectl create namespace university-ecosystem
+```
 
 In `university-ecosystem`, the registry policy allows the exact first-party
 publisher path `ghcr.io/egorribun/university_ecosystem/` for only `backend`,
