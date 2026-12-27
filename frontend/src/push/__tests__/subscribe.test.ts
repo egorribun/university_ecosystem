@@ -594,6 +594,18 @@ describe("subscribe", () => {
       expect(vi.getTimerCount()).toBe(0)
     })
 
+    it("registers again when `ready` answers with a registration a sign-out removed", async () => {
+      const fresh: any = { active: {} }
+      const { registerServiceWorker } = await import("../register-sw")
+      vi.mocked(registerServiceWorker).mockResolvedValue(fresh)
+      mockSWContainer.ready = Promise.resolve({ active: null })
+
+      await expect(mod.resolveServiceWorkerRegistration()).resolves.toBe(fresh)
+      expect(registerServiceWorker).toHaveBeenCalledOnce()
+      // The new worker's subscription-change notices must reach this page.
+      expect(mockSWContainer.addEventListener).toHaveBeenCalledWith("message", expect.any(Function))
+    })
+
     it("does not auto-register a worker in Lighthouse audit builds", async () => {
       vi.stubEnv("VITE_LHCI", "true")
       const { registerServiceWorker } = await import("../register-sw")
@@ -3522,7 +3534,7 @@ describe("subscribe", () => {
     })
 
     describe("releasePushServerBinding", () => {
-      it("unbinds the endpoint on the server but keeps the browser subscription", async () => {
+      it("only unbinds the server side and leaves the browser state to the sign-out response", async () => {
         const subscription = { ...makeSub(), unsubscribe: vi.fn() }
         const registration = makeReg(subscription)
         mockSWContainer.getRegistration.mockResolvedValue(registration)
@@ -3542,7 +3554,7 @@ describe("subscribe", () => {
         expect(vi.getTimerCount()).toBe(0)
       })
 
-      it("forces the next login to re-persist the same endpoint", async () => {
+      it("forces the next sync of a surviving subscription to persist it again", async () => {
         const subscription = makeSub()
         const registration = makeReg(subscription)
         mockSWContainer.getRegistration.mockResolvedValue(registration)

@@ -24,6 +24,21 @@ const registrationTasksByContainer = new WeakMap<
   Map<string, Promise<ServiceWorkerRegistration | null>>
 >()
 
+// The registration each finished task ended with, to notice one that is gone since.
+const settledRegistrations = new WeakMap<
+  Promise<ServiceWorkerRegistration | null>,
+  ServiceWorkerRegistration
+>()
+// Takes one registration's page listeners down again.
+const pageListenerReleases = new WeakMap<ServiceWorkerRegistration, () => void>()
+
+/**
+ * A registration with no worker at all no longer exists: a confirmed sign-out's
+ * `Clear-Site-Data` unregisters it under the open page, which keeps the object.
+ */
+const isRemoved = (registration: ServiceWorkerRegistration) =>
+  !registration.active && !registration.waiting && !registration.installing
+
 const requestQueueProcessing = (
   registration: ServiceWorkerRegistration,
   serviceWorkerContainer: ServiceWorkerContainer
@@ -49,6 +64,10 @@ const requestQueueProcessing = (
  * A browser that blocks service workers (Playwright's `serviceWorkers: "block"`)
  * resolves `register()` to nothing; that case keeps waiting for readiness
  * instead of failing on the missing registration.
+ *
+ * `container.ready` settles once per document. After the registration it
+ * answered with was removed, it keeps answering with that dead one, so the new
+ * worker's own state is what says it is active.
  */
 function waitForActiveWorker(
   registration: ServiceWorkerRegistration | undefined,
@@ -56,8 +75,9 @@ function waitForActiveWorker(
 ): Promise<unknown> {
   const installing = registration?.installing
   if (!registration || !installing) return serviceWorkerContainer.ready
-  const installFailed = new Promise<never>((_resolve, reject) => {
+  const installation = new Promise<void>((resolve, reject) => {
     installing.addEventListener("statechange", () => {
+      if (installing.state === "activated") resolve()
       if (installing.state !== "redundant") return
       // A newer worker for the same registration supersedes this one; only a
       // registration left without any worker is a failed install.
@@ -65,7 +85,10 @@ function waitForActiveWorker(
       reject(new Error("Service worker installation failed"))
     })
   })
-  return Promise.race([serviceWorkerContainer.ready, installFailed])
+  const ready = serviceWorkerContainer.ready.then((current) =>
+    current && current !== registration && !current.active ? installation : current
+  )
+  return Promise.race([ready, installation])
 }
 
 export function registerServiceWorker(path = "/sw.js"): Promise<ServiceWorkerRegistration | null> {
@@ -79,13 +102,20 @@ export function registerServiceWorker(path = "/sw.js"): Promise<ServiceWorkerReg
     registrationTasksByContainer.get(serviceWorkerContainer) ??
     new Map<string, Promise<ServiceWorkerRegistration | null>>()
   const existingTask = tasksByPath.get(path)
-  if (existingTask) return existingTask
+  if (existingTask) {
+    const settled = settledRegistrations.get(existingTask)
+    if (!settled || !isRemoved(settled)) return existingTask
+    pageListenerReleases.get(settled)?.()
+  }
 
   const initialization = registerServiceWorkerOnce(path, serviceWorkerContainer)
-  const sharedTask = initialization.then((registration) => {
-    if (!registration) tasksByPath.delete(path)
-    return registration
-  })
+  const sharedTask: Promise<ServiceWorkerRegistration | null> = initialization.then(
+    (registration) => {
+      if (!registration) tasksByPath.delete(path)
+      else settledRegistrations.set(sharedTask, registration)
+      return registration
+    }
+  )
   tasksByPath.set(path, sharedTask)
   registrationTasksByContainer.set(serviceWorkerContainer, tasksByPath)
   return sharedTask
@@ -177,12 +207,13 @@ async function registerServiceWorkerOnce(
     installOfflineDeadLetterListener(serviceWorkerContainer)
     sendQueueSignal()
 
-    window.addEventListener("online", sendQueueSignal)
-    document.addEventListener("visibilitychange", () => {
+    const sendQueueSignalWhenVisible = () => {
       if (document.visibilityState === "visible") {
         sendQueueSignal()
       }
-    })
+    }
+    window.addEventListener("online", sendQueueSignal)
+    document.addEventListener("visibilitychange", sendQueueSignalWhenVisible)
 
     const waitingWorker = registration.waiting
     if (waitingWorker && serviceWorkerContainer.controller) {
@@ -212,7 +243,7 @@ async function registerServiceWorkerOnce(
     // Compare worker identity because the first-claim event can still be queued
     // after ready resolves, even though its controller is already assigned.
     let observedController = serviceWorkerContainer.controller
-    serviceWorkerContainer.addEventListener("controllerchange", () => {
+    const onControllerChange = () => {
       if (reloadRequested) return
       const currentController = serviceWorkerContainer.controller
       if (currentController === observedController) return
@@ -223,6 +254,15 @@ async function registerServiceWorkerOnce(
       consent.controllerChanged = true
       showUpdateAvailable(currentController)
       reloadAfterAcceptedUpdate(currentController, consent)
+    }
+    serviceWorkerContainer.addEventListener("controllerchange", onControllerChange)
+
+    // A later registration in this document must not inherit these: the old
+    // controller-change listener would read its first claim as an update.
+    pageListenerReleases.set(registration, () => {
+      window.removeEventListener("online", sendQueueSignal)
+      document.removeEventListener("visibilitychange", sendQueueSignalWhenVisible)
+      serviceWorkerContainer.removeEventListener("controllerchange", onControllerChange)
     })
 
     dispatchServiceWorkerBootstrap("ready")

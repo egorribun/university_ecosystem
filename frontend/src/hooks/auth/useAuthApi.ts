@@ -348,9 +348,9 @@ export const useAuthApi = (
           if (ownsSession()) markOfflineChangesDiscarded()
         }
         if (user) {
-          // Keep the browser subscription so it can be recovered on the next
-          // login, but detach it from this account on the server while the
-          // session is still valid. A failed unbind must not block logout.
+          // Detach this browser from the account on the server while the session
+          // is still valid; the confirmed sign-out then removes the browser
+          // subscription itself (ADR-041). A failed unbind must not block logout.
           if (hasPushConsent()) {
             setPushConsent(false)
           }
