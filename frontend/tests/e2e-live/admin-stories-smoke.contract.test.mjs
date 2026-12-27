@@ -83,7 +83,7 @@ test("admin story smoke exercises the real read-only story list and seeded conte
   assert.match(dashboardFetch, /api\.get<StoryItem\[\]>\("\/api\/v1\/stories", config\)/u)
   assert.match(
     dashboardFetch,
-    /\bsignal\b/u,
+    /^\s*signal,$/mu,
     "a cancelled dashboard query must abort its story list request"
   )
   assert.doesNotMatch(dashboardFetch, /cache-control|no-cache|no-store/iu)
