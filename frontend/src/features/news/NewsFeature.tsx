@@ -167,6 +167,13 @@ export const NewsFeature = () => {
           onAddClick={() => setAddOpen(true)}
           isAdmin={user?.role === "admin"}
           isOnline={isOnline}
+          emptyReason={
+            debouncedSearch.trim() || (activeCategory !== "all" && activeCategory !== "saved")
+              ? "filtered"
+              : activeCategory === "saved"
+                ? "saved"
+                : undefined
+          }
           activeKeyboardIndex={activeIndex}
           registerCardRef={registerRef}
         />

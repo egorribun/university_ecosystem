@@ -30,6 +30,8 @@ interface EventsListProps {
   activeKeyboardIndex?: number
   registerCardRef?: (index: number, el: HTMLElement | null) => void
   filterUnavailable?: boolean
+  /** True while a search, a filter or a narrowing sort is set. */
+  hasActiveFilters?: boolean
   myPagination?: {
     atFirst: boolean
     hasPrevious: boolean
@@ -61,6 +63,7 @@ export const EventsList = ({
   activeKeyboardIndex = -1,
   registerCardRef,
   filterUnavailable = false,
+  hasActiveFilters = false,
   myPagination,
 }: EventsListProps) => {
   const { t } = useTranslation(["events", "common"])
@@ -161,10 +164,12 @@ export const EventsList = ({
           ) : (
             <EmptyState
               icon={<EventIcon className="h-8 w-8" />}
-              title={t("events:states.empty")}
+              title={hasActiveFilters ? t("events:states.empty") : t("events:states.none")}
               description={
                 tab === "my"
-                  ? t("events:states.emptyHint.my")
+                  ? isAdmin
+                    ? t("events:states.emptyHint.myStaff")
+                    : t("events:states.emptyHint.my")
                   : tab === "active"
                     ? t("events:states.emptyHint.active")
                     : t("events:states.emptyHint.archive")

@@ -322,6 +322,7 @@ export function MessageInput({ onSend, replyingTo, onCancelReply, onTyping }: Me
         ? t("messenger:attachmentNotAllowed", {
             count: CHAT_ATTACHMENT_MAX_FILES,
             limit: CHAT_ATTACHMENT_MAX_FILE_BYTES / BYTES_PER_MB,
+            totalLimit: CHAT_ATTACHMENT_MAX_TOTAL_BYTES / BYTES_PER_MB,
           })
         : null
     if (notice !== null) {

@@ -3,6 +3,10 @@
   "pageDescription": "Latest news and updates from the university ecosystem.",
   "states": {
     "empty": "No news yet",
+    "emptyFiltered": "No news matches your filters",
+    "emptyFilteredHint": "Try a different search or category",
+    "emptySaved": "No saved news yet",
+    "emptySavedHint": "Tap the bookmark icon on any article to save it here.",
     "loadError": "Failed to load the news.",
     "listLoadError": "Failed to load the news.",
     "noComments": "No comments yet. Be the first!",
@@ -56,12 +60,12 @@
     },
     "validation": {
       "titleRequired": "Title is required",
-      "titleMaxLength": "Title must be less than 512 characters",
+      "titleMaxLength": "Title must be at most 512 characters",
       "contentRequired": "Content is required",
-      "contentMaxLength": "Content must be less than 50000 characters",
-      "titleEnMaxLength": "Title (EN) must be less than 512 characters",
-      "contentEnMaxLength": "Content (EN) must be less than 50000 characters",
-      "imageMaxSize": "Max image size is 5MB.",
+      "contentMaxLength": "Content must be at most 50,000 characters",
+      "titleEnMaxLength": "Title (EN) must be at most 512 characters",
+      "contentEnMaxLength": "Content (EN) must be at most 50,000 characters",
+      "imageMaxSize": "Max image size is 5 MB.",
       "imageFormats": "Only .jpg, .jpeg, .png and .webp formats are supported."
     }
   },

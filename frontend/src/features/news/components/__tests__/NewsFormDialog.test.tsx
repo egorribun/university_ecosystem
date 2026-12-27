@@ -305,9 +305,7 @@ describe("NewsFormDialog", () => {
     // The optional English fields are outlined only when they exceed their limits.
     fireEvent.change(fields.titleEn, { target: { value: "x".repeat(513) } })
     fireEvent.change(fields.contentEn, { target: { value: "x".repeat(50_001) } })
-    expect(
-      await screen.findByText("Title (EN) must be less than 512 characters")
-    ).toBeInTheDocument()
+    expect(await screen.findByText("Title (EN) must be at most 512 characters")).toBeInTheDocument()
     expect(fields.titleEn).toHaveClass("border-error-text/50")
     expect(fields.contentEn).toHaveClass("border-error-text/50")
 
@@ -396,10 +394,8 @@ describe("NewsFormDialog", () => {
     fireEvent.change(screen.getByLabelText(/News text \(English\)/i), {
       target: { value: "x".repeat(50_001) },
     })
-    expect(
-      await screen.findByText("Title (EN) must be less than 512 characters")
-    ).toBeInTheDocument()
-    expect(screen.getByText("Content (EN) must be less than 50000 characters")).toBeInTheDocument()
+    expect(await screen.findByText("Title (EN) must be at most 512 characters")).toBeInTheDocument()
+    expect(screen.getByText("Content (EN) must be at most 50,000 characters")).toBeInTheDocument()
   })
 })
 

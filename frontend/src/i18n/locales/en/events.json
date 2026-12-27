@@ -29,10 +29,12 @@
   },
   "states": {
     "empty": "No events match your filters",
+    "none": "No events yet",
     "emptyHint": {
       "active": "Try browsing past events",
       "archive": "Check out upcoming events",
-      "my": "Register for events that interest you"
+      "my": "Register for events that interest you",
+      "myStaff": "Event registration is available to students only."
     }
   },
   "tabs": {

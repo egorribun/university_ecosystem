@@ -33,9 +33,13 @@ function releaseOutcome(result: ReleaseAnnouncementResult, t: Translate): string
       count: result.created,
     })
   }
-  const values = { version: result.version, count: result.created }
-  if (result.created > 0) return t("admin:notifications.release.caughtUp", values)
-  return t("admin:notifications.release.alreadyAnnounced", values)
+  if (result.created > 0) {
+    return t("admin:notifications.release.caughtUp", {
+      version: result.version,
+      count: result.created,
+    })
+  }
+  return t("admin:notifications.release.alreadyAnnounced", { version: result.version })
 }
 
 /** Admin form announcing a released platform version (topic system.release). */

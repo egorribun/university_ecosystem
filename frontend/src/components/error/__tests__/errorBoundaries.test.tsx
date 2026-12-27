@@ -96,14 +96,18 @@ describe("FeatureErrorBoundary", () => {
 
   it("renders default fallback on error", () => {
     render(
-      <FeatureErrorBoundary featureName="Schedule">
+      <FeatureErrorBoundary featureName="schedule">
         <BrokenComponent />
       </FeatureErrorBoundary>
     )
 
-    expect(screen.getByText("Schedule unavailable")).toBeInTheDocument()
+    expect(screen.getByText("navigation:menu.schedule unavailable")).toBeInTheDocument()
     expect(screen.getByText("Try again")).toBeInTheDocument()
-    expect(translationMock.useTranslation).toHaveBeenCalledWith(["common"])
+    expect(translationMock.useTranslation).toHaveBeenCalledWith([
+      "common",
+      "navigation",
+      "messenger",
+    ])
     expect(screen.getByText("Something went wrong")).toHaveClass("text-xs")
     // The retry action is a flat 44px text button at the shared medium weight.
     expect(screen.getByRole("button", { name: "Try again" })).toHaveClass(
@@ -119,15 +123,15 @@ describe("FeatureErrorBoundary", () => {
       expect.objectContaining({
         contexts: expect.objectContaining({
           react: expect.objectContaining({ componentStack: expect.any(String) }),
-          feature: { name: "Schedule" },
+          feature: { name: "schedule" },
         }),
-        tags: { errorBoundary: "feature", feature: "Schedule" },
+        tags: { errorBoundary: "feature", feature: "schedule" },
         level: "warning",
       })
     )
     expect(mocks.logError).toHaveBeenCalledWith(
       "[FeatureErrorBoundary]",
-      expect.objectContaining({ feature: "Schedule" })
+      expect.objectContaining({ feature: "schedule" })
     )
   })
 
@@ -150,7 +154,7 @@ describe("FeatureErrorBoundary", () => {
     )
 
     // Error state shown
-    expect(screen.getByText("Test unavailable")).toBeInTheDocument()
+    expect(screen.getByText("common:errors.sectionUnavailable")).toBeInTheDocument()
     expect(screen.getByRole("alert")).toBeInTheDocument()
 
     // Retry button is present and clickable
@@ -161,7 +165,7 @@ describe("FeatureErrorBoundary", () => {
     await user.click(retryButton)
     // The boundary attempts to render children, which throws again
     // This verifies the reset mechanism works
-    expect(screen.getByText("Test unavailable")).toBeInTheDocument()
+    expect(screen.getByText("common:errors.sectionUnavailable")).toBeInTheDocument()
   })
 
   it("calls onError callback", () => {
@@ -187,7 +191,7 @@ describe("FeatureErrorBoundary", () => {
     )
 
     expect(screen.getByRole("alert")).toBeInTheDocument()
-    expect(screen.getByText("Feature unavailable")).toBeInTheDocument()
+    expect(screen.getByText("common:errors.sectionUnavailable")).toBeInTheDocument()
     expect(Sentry.captureException).not.toHaveBeenCalled()
     expect(mocks.logError).not.toHaveBeenCalled()
   })
@@ -205,7 +209,7 @@ describe("FeatureErrorBoundary", () => {
         <FlakyComponent />
       </FeatureErrorBoundary>
     )
-    expect(screen.getByText("Transient feature unavailable")).toBeInTheDocument()
+    expect(screen.getByText("common:errors.sectionUnavailable")).toBeInTheDocument()
 
     shouldThrow = false
     await user.click(screen.getByText("Try again"))

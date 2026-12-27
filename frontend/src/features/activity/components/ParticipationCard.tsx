@@ -1,4 +1,5 @@
 import { useTranslation } from "react-i18next"
+import { formatMeasure } from "@/utils/formatDecimal"
 import { SkeletonMorph } from "@/components/ui/SkeletonMorph"
 import AnimatedRing, { useAnimatedNumber } from "./AnimatedRing"
 import CardShell from "./CardShell"
@@ -32,7 +33,7 @@ export function ParticipationCard({
   separator,
   ringSize,
 }: ParticipationCardProps) {
-  const { t } = useTranslation(["activity"])
+  const { t, i18n } = useTranslation(["activity"])
 
   const goal = participation?.goal ?? 10
   const partEventsAnimated = useAnimatedNumber(
@@ -74,6 +75,7 @@ export function ParticipationCard({
                 participation?.hours != null
                   ? t("activity:sections.participation.summaryHours", {
                       count: participation.hours,
+                      hours: formatMeasure(participation.hours, i18n),
                     })
                   : null,
                 participation?.groups != null

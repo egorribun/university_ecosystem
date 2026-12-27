@@ -19,7 +19,7 @@
   "typingMultiple_other": "{{count}} человека печатают...",
   "isTyping": "Печатает",
   "seen": "Просмотрено · {{time}}",
-  "seenByGroup": "Просмотрено {{count}} из {{total}}",
+  "seenByGroup": "Просмотрели {{count}} из {{total}}",
   "edited": "(изменено)",
   "editMessage": "Изменить сообщение",
   "deleteMessage": "Удалить сообщение",
@@ -94,7 +94,7 @@
     "retry": "Повторить",
     "minMembers": "Выберите минимум двух человек",
     "sendFailed": "Не удалось отправить сообщение. Попробуйте ещё раз.",
-    "actionFailed": "Не удалось. Попробуйте ещё раз.",
+    "actionFailed": "Не удалось выполнить действие. Попробуйте ещё раз.",
     "failedToLoadChat": "Не удалось загрузить чат",
     "failedToLoadChatHint": "Проверьте соединение и попробуйте снова.",
     "chatUnavailable": "Чат недоступен",
@@ -102,9 +102,9 @@
   },
   "reactions": {
     "add": "Добавить реакцию",
-    "react": "Отреагировать {{emoji}}",
+    "react": "Поставить реакцию {{emoji}}",
     "tally": "Переключить реакцию {{emoji}}, {{count}}",
-    "whoReacted": "Отреагировали {{emoji}}",
+    "whoReacted": "Поставили реакцию {{emoji}}",
     "reactorsLoading": "Загрузка…",
     "reactorsError": "Не удалось загрузить список реакций.",
     "reactorsEmpty": "Пока никого"
@@ -120,6 +120,7 @@
   "forwardedFrom": "Переслано от {{name}}",
   "forwardTo": "Переслать в…",
   "forwardNoChats": "Нет чатов для пересылки",
+  "forwardNoMatch": "Среди загруженных чатов ничего не найдено",
   "forwardCurrentChat": "Текущий",
   "unknownUser": "Неизвестный пользователь",
   "senderYou": "Вы",
@@ -159,11 +160,14 @@
     "removeAttachment": "Удалить вложение",
     "attachments": "Вложения",
     "sendMessage": "Отправить сообщение",
-    "unread": "{{count}} непрочитано",
+    "unread_one": "{{count}} непрочитанное сообщение",
+    "unread_few": "{{count}} непрочитанных сообщения",
+    "unread_many": "{{count}} непрочитанных сообщений",
+    "unread_other": "{{count}} непрочитанного сообщения",
     "messageSent": "Отправлено",
     "messageRead": "Прочитано получателем",
     "connectionStatus": "Статус соединения",
     "jumpToLatest": "К последнему сообщению"
   },
-  "attachmentNotAllowed": "Нельзя прикрепить. Допустимы изображения, MP4/MOV, PDF и текст, {{count}} файлов по {{limit}} МБ."
+  "attachmentNotAllowed": "Нельзя прикрепить. Допустимы JPG, PNG, WebP, GIF, MP4, MOV, PDF и TXT: не более {{count}} файлов, до {{limit}} МБ каждый и до {{totalLimit}} МБ вместе."
 }

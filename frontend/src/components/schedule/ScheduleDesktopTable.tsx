@@ -30,6 +30,8 @@ type ScheduleDesktopTableProps = Pick<
   | "currentProgress"
 > & {
   isOnline: boolean
+  /** True once a group is chosen: an empty table then means no lessons. */
+  hasSelectedGroup?: boolean
   getLessonTypeColor: (type?: string | null) => string
   getLessonTypeLabel: LessonTypeLabelResolver
   onDeleteLesson: (id: string) => void
@@ -48,6 +50,7 @@ export const ScheduleDesktopTable = memo(function ScheduleDesktopTable({
   rawSchedule,
   refresh,
   isOnline,
+  hasSelectedGroup = false,
   getLessonTypeColor,
   getLessonTypeLabel,
   onDeleteLesson,
@@ -197,7 +200,13 @@ export const ScheduleDesktopTable = memo(function ScheduleDesktopTable({
                   <EmptyState
                     icon={<TodayIcon size={28} />}
                     title={t("schedule:table.noLessons")}
-                    description={t("schedule:empty.selectGroup")}
+                    description={
+                      !hasSelectedGroup
+                        ? t("schedule:empty.selectGroup")
+                        : rawSchedule.length === 0
+                          ? t("schedule:empty.noSchedule")
+                          : t("schedule:empty.allFiltered")
+                    }
                   />
                 )}
               </div>

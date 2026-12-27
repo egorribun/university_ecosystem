@@ -7,6 +7,7 @@ import { renderToStaticMarkup } from "react-dom/server"
 import { act, cleanup, renderHook, waitFor, within } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
+import enAuth from "@/i18n/locales/en/auth.json"
 import enSettings from "@/i18n/locales/en/settings.json"
 import { rotateBrowserSession } from "@/stores/sessionEpoch"
 import type { User } from "@/types/User"
@@ -290,6 +291,35 @@ describe("useEmailChange edge cases", () => {
     })
     expect(result.current.pendingEmail).toBe("another@example.test")
     expect(result.current.emailError).toBeNull()
+  })
+
+  it.each([
+    [
+      "value is not a valid email address: The part after the @-sign is a special-use or reserved name that cannot be used with email.",
+      enAuth.fieldErrors.emailReserved,
+    ],
+    [
+      "value is not a valid email address: An email address must have an @-sign.",
+      enAuth.validation.emailInvalid,
+    ],
+  ])("words the server's reason for a rejected address: %s", async (msg, shown) => {
+    mocks.post.mockRejectedValueOnce(createHttpError(422, [{ msg }]))
+    const syncI18n = await createSyncI18n(
+      { en: { settings: enSettings, auth: enAuth } },
+      { ns: ["settings", "auth"], defaultNS: "settings" }
+    )
+    const { wrapper } = createHookWrapper(syncI18n)
+    const { result } = renderHook(() => useEmailChange({ setSnackbar: vi.fn() }), { wrapper })
+
+    act(() => {
+      result.current.setEmailValue("next@example.test")
+      result.current.setEmailPassword("current-example-pass")
+    })
+    await act(async () => {
+      await result.current.handleEmailSubmit()
+    })
+
+    expect(result.current.emailError).toBe(shown)
   })
 
   it("ignores primitive entries inside Axios validation detail arrays", async () => {

@@ -97,6 +97,8 @@ function getErrorMessage(error: unknown, fallback: string) {
       if (typeof detail === "string") return detail
       if (typeof detail.detail === "string") return detail.detail
     }
+    // The transport's own message is English and names no cause.
+    return fallback
   }
   if (error instanceof Error && error.message) return error.message
   return fallback
@@ -798,9 +800,12 @@ function StoriesAdminSession({
                 <CircularProgress size={32} />
               </div>
             ) : stories.length === 0 ? (
-              <div className="rounded-xl border border-dashed border-border-subtle py-16 text-center">
-                <p className="text-sm text-text-secondary">{t("stories:list.empty")}</p>
-              </div>
+              // After a failed load nothing is known about the list: the alert above is all.
+              !listError && (
+                <div className="rounded-xl border border-dashed border-border-subtle py-16 text-center">
+                  <p className="text-sm text-text-secondary">{t("stories:list.empty")}</p>
+                </div>
+              )
             ) : (
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
                 {stories.map((story) => (

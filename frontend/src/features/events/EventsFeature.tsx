@@ -374,6 +374,13 @@ export const EventsFeature = () => {
             activeKeyboardIndex={activeIndex}
             registerCardRef={registerRef}
             filterUnavailable={filterUnavailable}
+            hasActiveFilters={Boolean(
+              searchQuery ||
+              locationFilter ||
+              activeCategory !== "all" ||
+              dateRange ||
+              sortMode === "upcoming"
+            )}
             myPagination={
               tab === "my"
                 ? {

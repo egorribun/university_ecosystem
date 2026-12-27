@@ -1,6 +1,8 @@
 import { useMemo, type CSSProperties } from "react"
+import { useTranslation } from "react-i18next"
 import { motion as motionTokens } from "@/theme/tokens"
 import { useAnimatedFloat } from "@/hooks/useAnimatedFloat"
+import { formatDecimal } from "@/utils/formatDecimal"
 
 // Refactored from framer-motion useMotionValue/useTransform/
 // animate (require domMax) to shared rAF helper in @/hooks/useAnimatedFloat.
@@ -12,7 +14,8 @@ function useAnimatedNumber(
   fraction = 0
 ) {
   const val = useAnimatedFloat(target, duration)
-  return useMemo(() => Number(val).toFixed(fraction), [val, fraction])
+  const { i18n } = useTranslation()
+  return formatDecimal(Number(val), fraction, i18n)
 }
 
 type AnimatedRingMode = "percent" | "gauge" | "count"
@@ -45,6 +48,7 @@ export default function AnimatedRing({
   fraction,
   ariaLabel,
 }: AnimatedRingProps) {
+  const { i18n } = useTranslation()
   const stroke = RING_STROKE_WIDTH
   const r = (size - stroke) / 2
   const c = 2 * Math.PI * r
@@ -60,21 +64,17 @@ export default function AnimatedRing({
   const dash = c - (Math.max(0, Math.min(100, animatedFillPercent)) / 100) * c
 
   // Inner label text — NaN guard (M6)
-  const innerLabel = useMemo(() => {
-    const safe = Number.isFinite(value) ? value : 0
-    if (mode === "percent") return `${Math.round(safe)}%`
-    if (mode === "gauge") return `${safe.toFixed(fraction ?? 1)}`
-    return `${Math.round(safe)}`
-  }, [mode, value, fraction])
+  const safeValue = Number.isFinite(value) ? value : 0
+  const innerLabel =
+    mode === "percent"
+      ? `${Math.round(safeValue)}%`
+      : mode === "gauge"
+        ? formatDecimal(safeValue, fraction ?? 1, i18n)
+        : `${Math.round(safeValue)}`
 
   // Sub-label (below number) for gauge mode
-  const subLabel = useMemo(() => {
-    if (mode === "gauge") {
-      const maxDisplay = max === 4 ? "4.0" : String(max)
-      return `/ ${maxDisplay}`
-    }
-    return null
-  }, [mode, max])
+  const subLabel =
+    mode === "gauge" ? `/ ${max === 4 ? formatDecimal(max, 1, i18n) : String(max)}` : null
 
   const strokeColor = colorVar ?? "var(--activity-present-accent)"
 

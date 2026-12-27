@@ -28,8 +28,8 @@ describe("TrendChip", () => {
     )
 
     expect(screen.getByText("+2.5 pp")).toBeVisible()
-    expect(screen.getByText("+1.0 point")).toBeVisible()
-    expect(screen.getByText("-1.0 point")).toBeVisible()
+    expect(screen.getByText("+1.0 points")).toBeVisible()
+    expect(screen.getByText("-1.0 points")).toBeVisible()
     expect(screen.getByText("-3 events")).toBeVisible()
   })
 
@@ -45,7 +45,7 @@ describe("TrendChip", () => {
     expect(screen.getByText("+1234.5%")).toBeVisible()
   })
 
-  it("formats percent unit with a dot decimal while localizing non-percent units in Russian", () => {
+  it("writes percent and non-percent decimals with a comma in Russian", () => {
     const instance = createLazyI18n(LOCALE_BUNDLES, { language: "ru" })
 
     render(
@@ -57,7 +57,7 @@ describe("TrendChip", () => {
       </I18nextProvider>
     )
 
-    expect(screen.getByText("+2.5%")).toBeVisible()
+    expect(screen.getByText("+2,5%")).toBeVisible()
     expect(screen.getByText("+2,5 п.п.")).toBeVisible()
   })
 

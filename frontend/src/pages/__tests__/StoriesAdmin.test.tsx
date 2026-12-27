@@ -681,7 +681,8 @@ describe("StoriesAdmin", () => {
     render(<StoriesAdmin />)
 
     expect(await screen.findByRole("alert")).toHaveTextContent("story service unavailable")
-    expect(screen.getByText("stories:list.empty")).toBeInTheDocument()
+    // Nothing is known about the list after a failed load.
+    expect(screen.queryByText("stories:list.empty")).not.toBeInTheDocument()
   })
 
   it("normalizes a non-array list response to the empty state", async () => {

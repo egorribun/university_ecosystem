@@ -25,6 +25,8 @@ interface NewsListProps {
   isOnline: boolean
   activeKeyboardIndex?: number
   registerCardRef?: (index: number, el: HTMLElement | null) => void
+  /** Why the list is empty, when it is not simply that there is no news yet. */
+  emptyReason?: "filtered" | "saved" | undefined
 }
 
 const SKELETON_COUNT = 6
@@ -44,6 +46,7 @@ export const NewsList = ({
   isOnline,
   activeKeyboardIndex = -1,
   registerCardRef,
+  emptyReason,
 }: NewsListProps) => {
   const { t } = useTranslation(["news", "common"])
   const showEmptyState =
@@ -111,8 +114,20 @@ export const NewsList = ({
         ) : (
           <EmptyState
             icon={<ArticleIcon className="h-8 w-8" />}
-            title={t("news:states.empty")}
-            description={t("news:states.checkLater")}
+            title={
+              emptyReason === "filtered"
+                ? t("news:states.emptyFiltered")
+                : emptyReason === "saved"
+                  ? t("news:states.emptySaved")
+                  : t("news:states.empty")
+            }
+            description={
+              emptyReason === "filtered"
+                ? t("news:states.emptyFilteredHint")
+                : emptyReason === "saved"
+                  ? t("news:states.emptySavedHint")
+                  : t("news:states.checkLater")
+            }
             action={
               isAdmin ? (
                 <Button

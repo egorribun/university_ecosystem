@@ -5,7 +5,7 @@
     "subtitle": "Navigate the campus — buildings, rooms, and key locations"
   },
   "campusMap": {
-    "ariaLabel": "Interactive isometric campus map with eight buildings of the State University of Management",
+    "ariaLabel": "Interactive isometric campus map with nine buildings of the State University of Management",
     "groundLabel": "Campus grounds and pathways",
     "loading": "Loading map...",
     "loadError": "Failed to load the map. Please refresh the page."
@@ -46,7 +46,7 @@
     "Б": {
       "name": "Swimming Pool",
       "structureId": "bldg. 3",
-      "description": "25m swimming pool with 5 lanes. Built in 2013 as part of the '500 pools' program.",
+      "description": "25 m swimming pool with 5 lanes. Built in 2013 as part of the '500 pools' program.",
       "address": "99 Ryazansky Prospekt, bldg. 3",
       "hours": { "weekday": "07:00–22:00", "saturday": "08:00–21:00", "sunday": "09:00–20:00" },
       "amenities": ["Pool", "Lockers", "Showers"]
@@ -54,7 +54,7 @@
     "СК": {
       "name": "Sports Complex",
       "structureId": "bldg. 7",
-      "description": "Stadium, football field, 333m running track. Indoor gyms for volleyball, basketball, boxing, table tennis, wrestling.",
+      "description": "Stadium, football field, 333 m running track. Indoor gyms for volleyball, basketball, boxing, table tennis, wrestling.",
       "address": "99 Ryazansky Prospekt, bldg. 7",
       "hours": { "weekday": "07:00–22:00", "saturday": "08:00–21:00", "sunday": "09:00–20:00" },
       "amenities": ["Stadium", "Gym", "Lockers", "Showers"]
@@ -183,10 +183,10 @@
     "А-405": { "name": "Supply Department" },
     "А-501": { "name": "Office 501" },
     "А-502": { "name": "Office 502" },
-    "Б-101": { "name": "Swimming Pool (25m, 5 lanes)" },
+    "Б-101": { "name": "Swimming Pool (25 m, 5 lanes)" },
     "Б-102": { "name": "Locker Room" },
     "Б-103": { "name": "Coach Office" },
-    "Б-201": { "name": "Dry Swimming Hall" },
+    "Б-201": { "name": "Dryland Training Hall" },
     "Б-202": { "name": "Fitness Room" },
     "СК-101": { "name": "Stadium / Gym" },
     "СК-102": { "name": "Weight Room" },
@@ -359,9 +359,9 @@
       "library-guu": { "name": "GUU Scientific Library" },
       "atm-sber": { "name": "ATM (Sberbank)" },
       "parking-guu": { "name": "Campus Parking" },
-      "pyaterochka": { "name": "Pyaterochka (TC Mayak)" },
+      "pyaterochka": { "name": "Pyaterochka (Mayak Mall)" },
       "gorzdrav": { "name": "Gorzdrav Pharmacy" },
-      "fix-price": { "name": "Fix Price (TC Mayak)" }
+      "fix-price": { "name": "Fix Price (Mayak Mall)" }
     },
     "loadMore": "Show more places",
     "loading": "Loading places…",

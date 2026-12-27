@@ -111,7 +111,7 @@ describe("screenAttachments", () => {
 })
 
 describe("MessageInput attachment notices", () => {
-  const NOTICE = `messenger:attachmentNotAllowed|{"count":${CHAT_ATTACHMENT_MAX_FILES},"limit":15}`
+  const NOTICE = `messenger:attachmentNotAllowed|{"count":${CHAT_ATTACHMENT_MAX_FILES},"limit":15,"totalLimit":30}`
 
   it.each([
     ["type", [fileOfSize("letter.docx", 10)]],

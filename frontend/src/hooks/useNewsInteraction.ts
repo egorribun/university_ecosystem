@@ -480,7 +480,7 @@ export function useNewsInteraction(newsId: string, options: NewsInteractionOptio
           id: optimisticId,
           content,
           user_id: user?.id ?? "",
-          user_name: user?.full_name ?? "You",
+          user_name: user?.full_name || i18n.t("messenger:senderYou"),
           created_at: new Date().toISOString(),
         }
         editCache(write.queryKey, (data) => {

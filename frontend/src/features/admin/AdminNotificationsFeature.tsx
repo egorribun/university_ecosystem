@@ -44,7 +44,8 @@ function getErrorMessage(error: unknown, fallback: string): string {
   if (isAxiosError(error)) {
     const detail = error.response?.data as { detail?: unknown } | undefined
     const message = detail && typeof detail.detail === "string" ? detail.detail : undefined
-    if (message) return message
+    // The transport's own message is English and names no cause.
+    return message || fallback
   }
   if (error instanceof Error && error.message) {
     return error.message
@@ -136,7 +137,12 @@ export function AdminNotificationsFeature() {
   const resetSelection = () => setSelected(new Set())
 
   const onActionError = (error: unknown) => {
-    setActionError(getErrorMessage(error, t("admin:notifications.errors.action")))
+    setActionError(
+      // The only 409 of the queue actions; the server says it in English.
+      isAxiosError(error) && error.response?.status === 409
+        ? t("admin:notifications.errors.staleSelection")
+        : getErrorMessage(error, t("admin:notifications.errors.action"))
+    )
   }
 
   const retryMutation = useMutation({
@@ -425,9 +431,12 @@ export function AdminNotificationsFeature() {
                     <td className="max-w-(--w-label-md) px-4 py-3 text-sm text-text-secondary">
                       <span
                         className="block max-w-(--w-label-sm) truncate"
-                        title={job.last_error ?? ""}
+                        title={job.last_error ? t("admin:notifications.table.deliveryFailed") : ""}
                       >
-                        {job.last_error ?? t("admin:notifications.table.noError")}
+                        {job.last_error
+                          ? // The API reports every failure with one fixed English phrase.
+                            t("admin:notifications.table.deliveryFailed")
+                          : t("admin:notifications.table.noError")}
                       </span>
                     </td>
                     <td className="px-4 py-3 text-right whitespace-nowrap">

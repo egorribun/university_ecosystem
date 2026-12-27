@@ -462,6 +462,7 @@ function ScheduleContent({ settingsReady }: { settingsReady: boolean }) {
                       ) : (
                         <ScheduleDesktopTable
                           {...sharedViewProps}
+                          hasSelectedGroup={selectedGroup != null}
                           getLessonTypeLabel={getLessonTypeLabel}
                         />
                       )}

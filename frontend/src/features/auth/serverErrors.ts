@@ -150,6 +150,16 @@ const formatRetryWait = (seconds: number, t: TFunction): string => {
 }
 
 /**
+ * The refusal of a sign-in because every session slot is taken. The server
+ * answers with the bare code, so the sentence is the UI's.
+ */
+export const describeSessionLimit = (error: unknown, t: TFunction): string | null => {
+  if (!isAxiosError(error)) return null
+  const data = error.response?.data as { detail?: unknown } | null | undefined
+  return data?.detail === "too_many_sessions" ? t("common:errors.tooManySessions") : null
+}
+
+/**
  * The localized message for a rate-limited auth request (a 429), with the
  * Retry-After wait when the server sent one, or `null` for any other failure.
  * Login, registration and password reset share it, so each form words the

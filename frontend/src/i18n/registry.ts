@@ -375,4 +375,16 @@ export const dynamicTranslationRegistry = {
     "settings:appearance.theme.hintOptions.light",
   ],
   "dates.error": ["stories:errors.expirationAfterPublish", "stories:errors.invalidDate"],
+  // FeatureErrorBoundary SECTION_TITLE_KEYS: the title of the failed section.
+  sectionTitleKey: [
+    "navigation:menu.activity",
+    "navigation:menu.audit",
+    "navigation:menu.featureFlags",
+    "navigation:menu.notificationsAdmin",
+    "navigation:menu.users",
+    "navigation:menu.map",
+    "messenger:title",
+    "navigation:menu.news",
+    "navigation:menu.schedule",
+  ],
 } as const satisfies DynamicTranslationRegistry

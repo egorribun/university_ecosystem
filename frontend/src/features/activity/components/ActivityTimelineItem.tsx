@@ -1,5 +1,6 @@
 import { memo, type CSSProperties } from "react"
 import { useTranslation } from "react-i18next"
+import { formatMeasure } from "@/utils/formatDecimal"
 import {
   CalendarCheck as AttendanceIcon,
   GraduationCap as GradeIcon,
@@ -42,7 +43,7 @@ export const ActivityTimelineItem = memo(function ActivityTimelineItem({
   attendanceStatusLabel,
   staggerIndex,
 }: ActivityTimelineItemProps) {
-  const { t } = useTranslation(["activity"])
+  const { t, i18n } = useTranslation(["activity"])
   const dotColor = getDotColor(entry)
 
   const title = (() => {
@@ -53,7 +54,8 @@ export const ActivityTimelineItem = memo(function ActivityTimelineItem({
       })
     }
     if (entry.type === "grade") {
-      const scoreDisplay = entry.max ? `${entry.score}/${entry.max}` : String(entry.score)
+      const score = typeof entry.score === "number" ? formatMeasure(entry.score, i18n) : entry.score
+      const scoreDisplay = entry.max ? `${score}/${entry.max}` : String(score)
       return t("activity:timeline.gradeEntry", { course: entry.course, score: scoreDisplay })
     }
     return t("activity:timeline.participationEntry", { title: entry.title })

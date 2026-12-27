@@ -474,6 +474,16 @@ describe("ScheduleDesktopTable", () => {
     expect(grid).toHaveAttribute("aria-rowcount", "1")
   })
 
+  it.each([
+    [[], "No schedule added yet"],
+    [ALL_LESSONS, "All lessons are hidden by current filters"],
+  ])("does not ask a chosen group to be chosen: %#", async (rawSchedule, description) => {
+    await renderTable(baseProps({ schedule: [], rawSchedule, hasSelectedGroup: true }))
+
+    expect(screen.getByText(description, { exact: false })).toBeInTheDocument()
+    expect(screen.queryByText("Select a group to view schedule")).toBeNull()
+  })
+
   it("renders OfflineFallback (not EmptyState) when offline with no cached schedule", async () => {
     const refresh = vi.fn()
     await renderTable(baseProps({ schedule: [], rawSchedule: [], isOnline: false, refresh }))

@@ -132,7 +132,7 @@ describe("plural forms across localized strings", () => {
         floors: 2,
         rooms: 2,
         isSelected: true,
-        expected: "Выбран Корпус. 2 этажа, 2 аудитории.",
+        expected: "Выбрано здание: Корпус. 2 этажа, 2 аудитории.",
       },
       {
         lang: "en",

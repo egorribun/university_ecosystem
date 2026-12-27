@@ -734,7 +734,7 @@ export const useMessengerController = () => {
         id: m.id,
         senderId: String(m.sender_id),
         senderName: isMe
-          ? (user?.full_name ?? "Me")
+          ? user?.full_name || t("messenger:senderYou")
           : m.sender?.full_name || participant?.full_name || t("messenger:unknownUser"),
         senderAvatar: isMe
           ? user?.avatar_url || ""

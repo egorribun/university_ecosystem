@@ -1,4 +1,6 @@
 import { useTranslation } from "react-i18next"
+import type { i18n as I18n } from "i18next"
+import { formatDecimal } from "@/utils/formatDecimal"
 import { TrendingUp, TrendingDown, Minus } from "lucide-react"
 import { cn } from "@/utils/cn"
 
@@ -11,10 +13,14 @@ type ActivityComparativeCardProps = {
   colorVar: string
 }
 
-function formatValue(value: number, format: ActivityComparativeCardProps["format"]): string {
+function formatValue(
+  value: number,
+  format: ActivityComparativeCardProps["format"],
+  i18n: I18n | undefined
+): string {
   const safe = Number.isFinite(value) ? value : 0 // NaN guard (L4)
   if (format === "percent") return `${Math.round(safe)}%`
-  if (format === "decimal") return safe.toFixed(1)
+  if (format === "decimal") return formatDecimal(safe, 1, i18n)
   return String(Math.round(safe))
 }
 
@@ -26,7 +32,7 @@ export function ActivityComparativeCard({
   format,
   colorVar,
 }: ActivityComparativeCardProps) {
-  const { t } = useTranslation("activity")
+  const { t, i18n } = useTranslation("activity")
 
   const isPositive = delta > 0
   const isNegative = delta < 0
@@ -65,7 +71,9 @@ export function ActivityComparativeCard({
             isNeutral && "text-text-tertiary"
           )}
         >
-          {isNeutral ? t("comparative.unchanged") : `${isPositive ? "+" : ""}${delta.toFixed(1)}%`}
+          {isNeutral
+            ? t("comparative.unchanged")
+            : `${isPositive ? "+" : ""}${formatDecimal(delta, 1, i18n)}%`}
         </span>
       </div>
     </div>
