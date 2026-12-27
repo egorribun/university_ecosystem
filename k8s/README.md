@@ -124,8 +124,10 @@ In `university-ecosystem`, the registry policy allows the exact first-party
 publisher path `ghcr.io/egorribun/university_ecosystem/` for only `backend`,
 `frontend`, `gateway`, `ws-hub`, and `file-processor`, plus the exact pinned
 `ghcr.io/open-feature/flagd:v0.17.0@sha256:c9f21380dfe51d3ad662a116bc350c7692dead7a8d1e640aa0f6b40cd3d966df`
-image, the three owner-approved Docker Hub references above and the existing
-digest-pinned Bitnami dependency patterns. The release
+image, the three owner-approved Docker Hub references above, the two
+digest-pinned Temporal images of the chart values (`temporal.server.image` and
+`temporal.server.adminToolsImage`) and the existing digest-pinned Bitnami
+dependency patterns. The release
 workflow builds `caddy`, but the application chart does not deploy it into this
 namespace. The chart's default `university-*` image names are development/test
 references and are not trusted by this policy. The `registry.example.com` values
