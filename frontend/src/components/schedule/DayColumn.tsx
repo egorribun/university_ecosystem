@@ -1,7 +1,5 @@
-import { useCallback, useRef, useState, useEffect } from "react"
+import { useRef, useState, useEffect } from "react"
 import { useTranslation } from "react-i18next"
-import { DndContext, closestCenter, type DragEndEvent } from "@dnd-kit/core"
-import { SortableContext, verticalListSortingStrategy } from "@dnd-kit/sortable"
 import { Plus as AddIcon, CalendarOff as EmptyDayIcon } from "lucide-react"
 import { cn } from "@/utils/cn"
 import { Badge } from "@/components/ui/Badge"
@@ -11,7 +9,6 @@ import { OfflineFallback } from "@/components/feedback/OfflineFallback"
 import { type Lesson, type LessonTypeLabelResolver, minutesDiff } from "./scheduleUtils"
 import { canAddLesson, canManageLesson } from "@/features/schedule/permissions"
 import { LessonCard } from "./LessonCard"
-import { DraggableLessonCard } from "./DraggableLessonCard"
 
 /** Heatmap thresholds for day load intensity (lesson count) */
 const HEAT_THRESHOLDS = { heavy: 5, medium: 3, light: 1 } as const
@@ -32,7 +29,7 @@ export function shouldCelebrateDay(
   return dayComplete && isToday && !alreadyCelebrated && lessonCount > 0
 }
 
-/** Extracted so DndContext only mounts when a lesson is editable */
+/** Vertical stack of lesson cards with break indicators */
 function LessonList({
   lessons,
   canEditLesson,
@@ -45,8 +42,6 @@ function LessonList({
   onOpenLesson,
   getLessonTypeColor,
   getLessonTypeLabel,
-  handleDragEnd,
-  lessonIds,
 }: {
   lessons: Lesson[]
   canEditLesson: (lesson: Lesson) => boolean
@@ -60,8 +55,6 @@ function LessonList({
   onOpenLesson?: (lesson: Lesson) => void
   getLessonTypeColor: (val?: string | null) => string
   getLessonTypeLabel: LessonTypeLabelResolver
-  handleDragEnd: (event: DragEndEvent) => void
-  lessonIds: string[]
 }) {
   // UseTranslation directly instead of accepting unstable `t` prop
   const { t } = useTranslation(["schedule"])
@@ -71,19 +64,6 @@ function LessonList({
     const isConflict = conflictedIds.has(lesson.id)
     const isCurrent = lesson.id === currentLessonId
     const canEdit = canEditLesson(lesson)
-    const sharedProps = {
-      lesson,
-      isConflict,
-      isCurrent,
-      currentProgress: isCurrent ? (currentProgress ?? 0) : 0, //
-      index: idx,
-      compact,
-      hasNote: notesMap.get(lesson.id) ?? false,
-      onDelete: () => onLessonDelete(lesson.id),
-      canEdit,
-      getLessonTypeColor,
-      getLessonTypeLabel,
-    }
 
     return (
       <div key={lesson.id}>
@@ -96,11 +76,19 @@ function LessonList({
             <div className="h-1.5 w-1.5 shrink-0 rounded-full bg-border-strong" />
           </div>
         )}
-        {canEdit ? (
-          <DraggableLessonCard dragId={lesson.id} dragEnabled {...sharedProps} />
-        ) : (
-          <LessonCard {...sharedProps} />
-        )}
+        <LessonCard
+          lesson={lesson}
+          isConflict={isConflict}
+          isCurrent={isCurrent}
+          currentProgress={isCurrent ? (currentProgress ?? 0) : 0}
+          index={idx}
+          compact={compact}
+          hasNote={notesMap.get(lesson.id) ?? false}
+          onDelete={() => onLessonDelete(lesson.id)}
+          canEdit={canEdit}
+          getLessonTypeColor={getLessonTypeColor}
+          getLessonTypeLabel={getLessonTypeLabel}
+        />
         {onOpenLesson && (
           <button
             type="button"
@@ -115,26 +103,15 @@ function LessonList({
     )
   })
 
-  if (!lessons.some(canEditLesson)) {
-    return <div className="flex flex-col gap-3.5">{cardElements}</div>
-  }
-
-  return (
-    <DndContext collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
-      <SortableContext items={lessonIds} strategy={verticalListSortingStrategy}>
-        <div className="flex flex-col gap-3.5">{cardElements}</div>
-      </SortableContext>
-    </DndContext>
-  )
+  return <div className="flex flex-col gap-3.5">{cardElements}</div>
 }
 
 /**
  * DayColumn — Single-day vertical card stack for mobile schedule view.
  *
- * Renders lesson cards with @dnd-kit drag-to-reorder support, timeline
- * connectors between lessons showing break duration, heatmap background
- * based on lesson count, and a confetti burst when all lessons are past.
- * Wraps each lesson in DraggableLessonCard for drag handle support.
+ * Renders lesson cards, timeline connectors between lessons showing break
+ * duration, heatmap background based on lesson count, and a confetti burst
+ * when all lessons are past.
  */
 interface DayColumnProps {
   day: string
@@ -154,8 +131,6 @@ interface DayColumnProps {
   dayComplete?: boolean
   /** Map of lessonId → hasNote for note indicators */
   notesMap: Map<string, boolean>
-  /** Called when a lesson is reordered via drag-drop */
-  onLessonReorder?: (lessonId: string, newIndex: number) => void
   onAdd: () => void
   onLessonDelete: (id: string) => void
   onOpenLesson?: (lesson: Lesson) => void
@@ -182,7 +157,6 @@ export function DayColumn({
   currentProgress,
   dayComplete = false,
   notesMap,
-  onLessonReorder,
   onAdd,
   onLessonDelete,
   onOpenLesson,
@@ -195,9 +169,6 @@ export function DayColumn({
 
   const viewer = { id: userId, role: userRole }
   const canEditLesson = (lesson: Lesson) => canManageLesson(viewer, lesson.creator_id)
-  // The list is tiny (one day only); deriving IDs directly avoids retaining a
-  // stale memo when a schedule update replaces the lesson array in place.
-  const lessonIds = lessons.filter(canEditLesson).map((lesson) => lesson.id)
 
   // Celebration: show confetti once when today's lessons are all done
   const celebratedRef = useRef(false)
@@ -214,18 +185,6 @@ export function DayColumn({
     const timer = setTimeout(() => setShowConfetti(false), 2000)
     return () => clearTimeout(timer)
   }, [showConfetti])
-
-  // UseCallback (not useMemo) — correct hook for function identity
-  const handleDragEnd = useCallback(
-    (event: DragEndEvent) => {
-      if (!onLessonReorder) return
-      const { active, over } = event
-      if (!over || active.id === over.id) return
-      const newIdx = lessons.findIndex((l) => l.id === over.id)
-      if (newIdx >= 0) onLessonReorder(String(active.id), newIdx)
-    },
-    [lessons, onLessonReorder]
-  )
 
   // Heatmap: color intensity based on lesson count
   const heatClass = getDayHeatClass(lessons.length)
@@ -313,7 +272,6 @@ export function DayColumn({
           )}
         </div>
       ) : (
-        /* DndContext only rendered when canEdit — avoids pointer listeners + collision setup for viewers */
         <LessonList
           lessons={lessons}
           canEditLesson={canEditLesson}
@@ -326,8 +284,6 @@ export function DayColumn({
           onOpenLesson={onOpenLesson}
           getLessonTypeColor={getLessonTypeColor}
           getLessonTypeLabel={getLessonTypeLabel}
-          handleDragEnd={handleDragEnd}
-          lessonIds={lessonIds}
         />
       )}
     </div>

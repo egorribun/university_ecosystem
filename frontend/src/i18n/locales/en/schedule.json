@@ -263,9 +263,6 @@
     "tensOfSeconds": "tens of seconds",
     "unitSeconds": "seconds"
   },
-  "drag": {
-    "handle": "Drag lesson"
-  },
   "offline": {
     "badge": "Offline · data from {{time}}",
     "synced": "Data synced"
