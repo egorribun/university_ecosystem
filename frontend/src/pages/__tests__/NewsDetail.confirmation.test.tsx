@@ -34,7 +34,6 @@ vi.mock("@/components/news/RelatedNews", () => ({ RelatedNews: () => null }))
 import NewsDetail from "../NewsDetail"
 
 const COMMENT_FIELD = /comment|комментари/i
-const commentField = () => screen.queryByRole("textbox", { name: COMMENT_FIELD })
 
 /** A full load of a news page, inside the persisted query cache of the app. */
 function renderFirstLoad() {
@@ -90,7 +89,9 @@ describe("NewsDetail while the signed-in user is being confirmed", () => {
     const answerProfile = renderFirstLoad()
     await waitFor(() => expect(useAuthStore.getState().user?.id).toBe(SSR_STUB_USER_ID))
     // The page waits for the persisted cache, which waits for the account.
-    expect(commentField()).not.toBeInTheDocument()
+    await expect(
+      screen.findByRole("textbox", { name: COMMENT_FIELD }, { timeout: 1500 })
+    ).rejects.toThrow()
 
     await answerProfile()
 

@@ -3,7 +3,7 @@ import { http, HttpResponse } from "msw"
 import { expect } from "vitest"
 
 import { useAuthStore } from "@/stores/useAuthStore"
-import type { User } from "@/types/Auth"
+import type { User } from "@/types/User"
 
 import { server } from "./mocks/server"
 
