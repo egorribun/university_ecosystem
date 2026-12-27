@@ -24,12 +24,9 @@ vi.mock("@/hooks/usePushPreferences", () => ({
     pushBusy: false,
     pushInitializing: false,
     permissionText: "",
-    selectedTopicsDescription: "",
     enableNotifications: vi.fn(),
     disableNotifications: vi.fn(),
     handleTopicToggle: () => () => {},
-    safariIOS: false,
-    safariGuideUrl: "#",
   }),
 }))
 

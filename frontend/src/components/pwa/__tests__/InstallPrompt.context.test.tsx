@@ -32,8 +32,6 @@ vi.mock("@/hooks/usePushPreferences", () => ({
     enableNotifications: pushState.enable,
     disableNotifications: vi.fn(),
     handleTopicToggle: vi.fn(),
-    safariIOS: false,
-    safariGuideUrl: "",
   }),
 }))
 
