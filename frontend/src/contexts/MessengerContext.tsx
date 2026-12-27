@@ -69,7 +69,6 @@ export function MessengerProvider({ children }: { children: ReactNode }) {
 
   const socketState = useChatWebSocket({
     enabled: realtimeEnabled,
-    roomAdmission: true,
     // For the hook's self-echo guard (drops the sender's own
     // new_message/read echo that the room fan-out sends back).
     currentUserId: user?.id,
