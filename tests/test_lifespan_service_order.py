@@ -540,7 +540,6 @@ HOURLY = {
     "cleanup_password_reset_tokens_task",
     "cleanup_email_change_tokens_task",
     "cleanup_mfa_challenges_task",
-    "refresh_business_gauges_task",
 }
 SIX_HOURLY = {"cleanup_sessions_task"}
 NIGHTLY = {
@@ -660,7 +659,7 @@ async def test_the_scheduler_waits_a_random_minute_then_hourly(
     assert rounds == [HOURLY, set(), HOURLY]
     assert scheduler.jitter_range == [(0, 60)]
     assert scheduler.waits == [17.5, 3600, 3600, 3600]
-    assert scheduler.budgets == [300] * 10
+    assert scheduler.budgets == [300] * 8
     assert scheduler.zones == [datetime.UTC] * 3
     assert logged == [
         {
