@@ -978,3 +978,96 @@ def test_tool_runs_in_isolated_mode_from_the_command_line(tmp_path: Path) -> Non
 
     assert result.returncode == 0, result.stderr
     assert result.stdout.strip() == "manifest ok: 2 sets, 3 packages"
+
+
+def test_manifest_accepts_one_active_and_one_staged_revision_per_package() -> None:
+    data = _manifest_data()
+    packages = data["sets"]["runtime-a"]["packages"]
+    staged_body = _body("busybox", "1.37.0-r35", "x86_64")
+    staged_entry = {
+        "name": "busybox",
+        "version": "1.37.0-r35",
+        "repository": "main",
+        "staged": True,
+        "files": {"x86_64": {"digest": _digest(staged_body), "size": len(staged_body)}},
+    }
+    packages.insert(1, staged_entry)
+
+    parsed = mirror.parse_manifest(_raw(data))
+    runtime = parsed.sets[0]
+    assert [
+        (package.name, package.version, package.staged) for package in runtime.packages
+    ] == [
+        ("busybox", "1.37.0-r34", False),
+        ("busybox", "1.37.0-r35", True),
+        ("musl", "1.2.5-r24", False),
+    ]
+
+    two_active = copy.deepcopy(data)
+    two_active["sets"]["runtime-a"]["packages"][1]["staged"] = False
+    with pytest.raises(mirror.MirrorError):
+        mirror.parse_manifest(_raw(two_active))
+
+    two_staged = copy.deepcopy(data)
+    two_staged["sets"]["runtime-a"]["packages"][0]["staged"] = True
+    with pytest.raises(mirror.MirrorError):
+        mirror.parse_manifest(_raw(two_staged))
+
+    same_version = copy.deepcopy(data)
+    same_version["sets"]["runtime-a"]["packages"][1]["version"] = "1.37.0-r34"
+    with pytest.raises(mirror.MirrorError):
+        mirror.parse_manifest(_raw(same_version))
+
+    wrong_order = copy.deepcopy(data)
+    wrong_order["sets"]["runtime-a"]["packages"][:2] = reversed(
+        wrong_order["sets"]["runtime-a"]["packages"][:2]
+    )
+    with pytest.raises(mirror.MirrorError):
+        mirror.parse_manifest(_raw(wrong_order))
+
+
+def test_lock_manifest_keeps_active_and_staged_same_name_digests_distinct() -> None:
+    data = _manifest_data()
+    staged_body = _body("busybox", "1.37.0-r35", "x86_64")
+    staged_spec = {"digest": _digest(staged_body), "size": len(staged_body)}
+    data["sets"]["runtime-a"]["packages"].insert(
+        1,
+        {
+            "name": "busybox",
+            "version": "1.37.0-r35",
+            "repository": "main",
+            "staged": True,
+            "files": {"x86_64": staged_spec},
+        },
+    )
+    active_spec = copy.deepcopy(data["sets"]["runtime-a"]["packages"][0]["files"])
+
+    pending = copy.deepcopy(data)
+    pending["sets"]["runtime-a"]["packages"][1]["files"] = {}
+    network = FakeNetwork(data)
+    locked_new = mirror.lock_manifest(
+        mirror.parse_manifest(_raw(pending), require_files=False),
+        connect=network.connect,
+        runner=FakeDocker(),
+        sleep=network.sleep,
+    )
+    assert locked_new["sets"]["runtime-a"]["packages"][0]["files"] == active_spec
+    assert locked_new["sets"]["runtime-a"]["packages"][1]["files"] == {
+        "x86_64": staged_spec
+    }
+
+    stale = copy.deepcopy(data)
+    for entry in stale["sets"]["runtime-a"]["packages"][:2]:
+        entry["files"]["x86_64"] = {"digest": "sha256:" + "0" * 64, "size": 1}
+    recompute_network = FakeNetwork(data)
+    locked_all = mirror.lock_manifest(
+        _manifest(stale),
+        recompute=True,
+        connect=recompute_network.connect,
+        runner=FakeDocker(),
+        sleep=recompute_network.sleep,
+    )
+    assert locked_all["sets"]["runtime-a"]["packages"][0]["files"] == active_spec
+    assert locked_all["sets"]["runtime-a"]["packages"][1]["files"] == {
+        "x86_64": staged_spec
+    }
