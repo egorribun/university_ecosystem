@@ -37,10 +37,7 @@ _OWNS_MARKS = text(
 _SKIPPED = {
     AuditMarkOutcome.BROKEN: "its records do not verify",
     AuditMarkOutcome.SUSPECT: "its head mark disagrees with its records",
-    AuditMarkOutcome.MISSING: (
-        "its records were written with a mark that is gone "
-        "(see --accept-missing-marks in the runbook)"
-    ),
+    AuditMarkOutcome.MISSING: "its records were written with a mark that is gone",
 }
 
 
@@ -56,10 +53,8 @@ async def _verify(service: SecureAuditService) -> int:
             )
         report = await service.verify_chains(db)
 
-    if report.chain_failure is not None:
-        event_id, detail = report.chain_failure
+    for event_id, detail in report.chain_failures:
         print(f"BROKEN chain at event {event_id}: {detail}")
-        print("Chains after the first broken record were not read.")
     for problem in report.head_problems:
         print(f"BROKEN {'/'.join(problem.chain)} [{problem.fault}]: {problem.message}")
     print(
@@ -74,7 +69,7 @@ async def _verify(service: SecureAuditService) -> int:
     return EXIT_OK
 
 
-async def _mark(service: SecureAuditService, *, accept_missing: bool) -> int:
+async def _mark(service: SecureAuditService) -> int:
     async with async_session() as db:
         if db.get_bind().dialect.name == "postgresql" and not await db.scalar(
             _OWNS_MARKS
@@ -87,7 +82,7 @@ async def _mark(service: SecureAuditService, *, accept_missing: bool) -> int:
     for chain in chains:
         # One chain per transaction: its writers wait for this one only.
         async with async_session() as db, db.begin():
-            outcome = await service.mark_chain(db, chain, accept_missing=accept_missing)
+            outcome = await service.mark_chain(db, chain)
         outcomes[outcome] += 1
         if outcome in _SKIPPED:
             print(f"SKIPPED {'/'.join(chain)}: {_SKIPPED[outcome]}")
@@ -105,12 +100,7 @@ def _build_arg_parser() -> argparse.ArgumentParser:
     )
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("verify", help="check every chain and head mark")
-    mark = commands.add_parser("mark", help="give existing chains their head mark")
-    mark.add_argument(
-        "--accept-missing-marks",
-        action="store_true",
-        help="also mark chains whose mark disappeared, after it was explained",
-    )
+    commands.add_parser("mark", help="give existing chains their head mark")
     return parser
 
 
@@ -119,7 +109,7 @@ async def _run(args: argparse.Namespace) -> int:
         service = get_secure_audit_service()
         if args.command == "verify":
             return await _verify(service)
-        return await _mark(service, accept_missing=args.accept_missing_marks)
+        return await _mark(service)
     finally:
         await engine.dispose()
 
