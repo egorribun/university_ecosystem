@@ -1,5 +1,7 @@
 """Regression contracts for CI-owned mutation and timing inputs."""
 
+import ast
+import re
 import tomllib
 from pathlib import Path
 
@@ -95,3 +97,35 @@ def test_weekly_duration_shards_measure_the_ci_unit_shard_population() -> None:
     assert steps[setup]["with"] == expected_setup["with"]
     assert steps[build]["run"] == expected_build["run"]
     assert setup < build < execution
+
+
+def _defined_test_names(path: Path) -> set[str]:
+    """Qualified names of the functions and classes a test module defines."""
+    names: set[str] = set()
+    todo: list[tuple[str, list[ast.stmt]]] = [
+        ("", ast.parse(path.read_text(encoding="utf-8")).body)
+    ]
+    while todo:
+        prefix, body = todo.pop()
+        for node in body:
+            if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef):
+                names.add(prefix + node.name)
+                if isinstance(node, ast.ClassDef):
+                    todo.append((f"{prefix}{node.name}::", node.body))
+    return names
+
+
+def test_workflows_only_select_tests_that_exist() -> None:
+    """pytest fails at collection when a selected node ID was removed."""
+    selection = re.compile(r"tests/[\w./-]+\.py::[\w:]+")
+    missing: list[str] = []
+    selected = 0
+    for workflow in sorted((ROOT / ".github/workflows").glob("*.yml")):
+        for node_id in selection.findall(workflow.read_text(encoding="utf-8")):
+            selected += 1
+            relative_path, _, name = node_id.partition("::")
+            path = ROOT / relative_path
+            if not path.is_file() or name not in _defined_test_names(path):
+                missing.append(f"{workflow.name}: {node_id}")
+    assert selected
+    assert missing == []
