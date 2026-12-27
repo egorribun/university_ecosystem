@@ -74,7 +74,8 @@ def _visible_session(search: AsyncMock) -> MagicMock:
     session = MagicMock()
     session.stream_scalars = search
     session.get_bind.return_value.dialect.name = "sqlite"
-    session.scalar = AsyncMock(return_value=uuid.uuid4())
+    # The visible event, then the last question before a deletion: nothing.
+    session.scalar = AsyncMock(side_effect=[uuid.uuid4(), None])
     return session
 
 
@@ -114,6 +115,30 @@ async def test_only_old_unreferenced_event_images_are_deleted(db_session) -> Non
     assert deleted == 1
     assert backend.deleted == [orphan]
     assert backend.listed == [(EVENT_IMAGE_PREFIX, 5000)]
+
+
+@pytest.mark.asyncio
+async def test_an_image_attached_while_the_job_deletes_is_kept(db_session) -> None:
+    first, attached_meanwhile = _key(), _key()
+    db_session.add(_event(None))
+    await db_session.commit()
+
+    class _Attaching(_Backend):
+        async def delete_file(self, file_url: str) -> None:
+            await super().delete_file(file_url)
+            db_session.add(_event(f"/api/v1/img/{attached_meanwhile}"))
+            await db_session.commit()
+
+    backend = _Attaching(
+        [StoredObject(first, OLD), StoredObject(attached_meanwhile, OLD)]
+    )
+
+    deleted = await cleanup_orphan_event_images(
+        db=db_session, backend=backend, now=NOW, retention=timedelta(hours=24)
+    )
+
+    assert deleted == 1
+    assert backend.deleted == [first]
 
 
 @pytest.mark.asyncio
@@ -302,7 +327,7 @@ async def test_nothing_is_deleted_without_proof_of_complete_visibility(
 async def test_an_unfiltered_postgresql_session_still_reclaims() -> None:
     session = _visible_session(AsyncMock(return_value=_NoValues()))
     session.get_bind.return_value.dialect.name = "postgresql"
-    session.scalar = AsyncMock(side_effect=[False, uuid.uuid4()])
+    session.scalar = AsyncMock(side_effect=[False, uuid.uuid4(), None])
     key = _key()
     backend = _Backend([StoredObject(key, OLD)])
 

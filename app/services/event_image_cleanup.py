@@ -331,6 +331,9 @@ async def cleanup_orphan_event_images(
 
     deleted = 0
     for stored in unmentioned:
+        # The search and the deletions before this one took a while.
+        if await is_referenced(db, stored.key):
+            continue
         await storage.delete_file(stored.key)
         deleted += 1
     if deleted:
