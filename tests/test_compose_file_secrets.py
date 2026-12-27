@@ -285,7 +285,7 @@ def test_production_profile_renders_only_file_backed_secret_sources(
         tmp_path,
         "file-secrets",
         *_PRODUCTION_COMPOSE_FILES,
-        profiles=("prod",),
+        profiles=("prod", "temporal"),
         environment_overrides=overrides,
     )
 
@@ -388,7 +388,7 @@ def test_production_render_fails_when_required_secret_path_or_key_id_is_missing(
         tmp_path,
         "missing-secret-input",
         *_PRODUCTION_COMPOSE_FILES,
-        profiles=("prod",),
+        profiles=("prod", "temporal"),
         environment_overrides=overrides,
         unset_environment=(missing_variable,),
     )
@@ -406,7 +406,7 @@ def test_production_postgres_bootstrap_healthcheck_and_pgbouncer_dependencies(
         tmp_path,
         "infra005-prod-bootstrap",
         *_PRODUCTION_COMPOSE_FILES,
-        profiles=("prod",),
+        profiles=("prod", "temporal"),
         environment_overrides=overrides,
     )
     services = model["services"]
@@ -527,7 +527,7 @@ def _documented_production_model(
         tmp_path,
         "prod-dropped-env-file-settings",
         *_DOCUMENTED_PRODUCTION_FILES,
-        profiles=("prod",),
+        profiles=("prod", "temporal"),
         environment_overrides=overrides,
     )
     return model, overrides

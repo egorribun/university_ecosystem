@@ -242,7 +242,7 @@ def test_rendered_stack_keeps_docker_socket_behind_the_proxy(
         tmp_path,
         "socket-contract",
         *compose_files,
-        profiles=("prod",) if production else (),
+        profiles=("prod", "temporal") if production else ("temporal",),
         environment_overrides=(
             _production_secret_source_overrides(tmp_path) if production else None
         ),

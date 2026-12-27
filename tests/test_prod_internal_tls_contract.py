@@ -54,14 +54,15 @@ def renders(tmp_path_factory: pytest.TempPathFactory) -> dict[str, dict[str, Any
             tmp_path,
             "tls-three",
             *THREE_FILES,
-            profiles=("prod",),
+            # The temporal profile keeps the on-request services under contract.
+            profiles=("prod", "temporal"),
             environment_overrides=overrides,
         ),
         "four": _rendered(
             tmp_path,
             "tls-four",
             *FOUR_FILES,
-            profiles=("prod",),
+            profiles=("prod", "temporal"),
             environment_overrides=overrides,
         ),
     }
@@ -516,6 +517,7 @@ def test_the_go_overlay_and_full_stack_stay_explicitly_non_production(
         "tls-dev",
         BASE,
         GO,
+        profiles=("temporal",),
         environment_overrides=_overrides(tmp_path),
         unset_environment=("ENVIRONMENT",),
     )
@@ -523,6 +525,7 @@ def test_the_go_overlay_and_full_stack_stay_explicitly_non_production(
         tmp_path,
         "tls-full",
         "docker-compose.full.yml",
+        profiles=("temporal",),
         environment_overrides=_overrides(tmp_path),
         unset_environment=("ENVIRONMENT",),
     )
