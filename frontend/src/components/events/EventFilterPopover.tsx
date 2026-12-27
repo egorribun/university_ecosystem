@@ -80,7 +80,6 @@ export function useEventFilterPopover({
   }
 
   return {
-    isOpen,
     filtersActive,
     referenceProps: { ref: setReference, ...getReferenceProps() },
     popoverNode: isOpen ? (

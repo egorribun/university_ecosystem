@@ -1,6 +1,5 @@
 import { useState, useMemo, useEffect, useCallback, useRef } from "react"
 import { useTranslation } from "react-i18next"
-import { useNavigate } from "@tanstack/react-router"
 import { formatRelativeTime } from "@/utils/date"
 
 import api from "@/api/client"
@@ -51,7 +50,6 @@ export function useEventCardLogic({
 }: UseEventCardLogicProps) {
   const { user } = useAuth()
   const campusTimezone = useCampusTimezone()
-  const navigate = useNavigate()
   const { t, i18n } = useTranslation(["events", "common"])
 
   // -- UI State --
@@ -76,7 +74,6 @@ export function useEventCardLogic({
   const [newImage, setNewImage] = useState<File | null>(null)
   const [imageLoading, setImageLoading] = useState(false)
   const [previewUrl, setPreviewUrl] = useState<string | null>(null)
-  const [cardImageReady, setCardImageReady] = useState(() => !image_url)
 
   // -- Edit Form State --
   // The form stays null until the user edits it, so it always reflects the card's
@@ -310,19 +307,6 @@ export function useEventCardLogic({
     }
   }
 
-  const navigateToDetails = useCallback(
-    () => navigate({ to: "/events/$id", params: { id: String(id) } }),
-    [id, navigate]
-  )
-
-  const handleCardClick = (e: React.MouseEvent) => {
-    if (editOpen) return
-    const target = e.target as HTMLElement
-    // Prevent navigation if clicking interactive elements
-    if (target.closest("button") || target.closest("a") || target.closest('[role="menu"]')) return
-    navigateToDetails()
-  }
-
   return {
     // Objects/Values
     user,
@@ -348,8 +332,6 @@ export function useEventCardLogic({
     newImage,
     setNewImage,
     imageLoading,
-    cardImageReady,
-    setCardImageReady,
     previewUrl,
     editConflict: {
       state: conflict.state,
@@ -364,7 +346,5 @@ export function useEventCardLogic({
     // Methods
     handleEdit,
     handleDelete,
-    navigate: navigateToDetails,
-    onCardClick: handleCardClick,
   }
 }
